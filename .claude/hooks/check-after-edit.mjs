@@ -63,8 +63,15 @@ if (areas.length === 0) process.exit(0);
 
 const app = join(root, 'app');
 const vitest = join(app, 'node_modules', '.bin', 'vitest');
+if (!existsSync(vitest) && process.env.CLAUDE_CODE_REMOTE === 'true') {
+	// A fresh cloud container has no node_modules. Install them on the first guarded edit (about
+	// 12 seconds, once), so threads that never touch these files pay nothing.
+	spawnSync('npm', ['ci', '--no-audit', '--no-fund', '--loglevel=error'], {
+		cwd: app,
+		stdio: 'ignore'
+	});
+}
 if (!existsSync(vitest)) {
-	// A fresh cloud container has no node_modules until someone runs npm ci.
 	respond({
 		hookSpecificOutput: {
 			hookEventName: 'PostToolUse',
