@@ -329,4 +329,3 @@ const Pdf: React.FC<{ frame: number; toPdf: number }> = ({ frame, toPdf }) => {
 		</>
 	);
 };
-
