@@ -99,6 +99,16 @@ describe('getStreetMap on node', () => {
 		expect(error).toHaveBeenCalled();
 		error.mockRestore();
 	});
+
+	it('opens the map again right after a failure instead of keeping the null', async () => {
+		const file = path.join(directory, 'later.pmtiles');
+		env.MAP_TILES_PATH = file;
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		expect(await getStreetMap(1000)).toBeNull();
+		error.mockRestore();
+		writeFileSync(file, archive);
+		expect((await getStreetMap(1000 + 1000))?.version).toMatch(new RegExp(`^${archive.length}-`));
+	});
 });
 
 describe('renderPreview', () => {
@@ -137,6 +147,19 @@ describe('renderPreview', () => {
 		expect(broken).not.toContain('<path');
 		expect(error).toHaveBeenCalled();
 		error.mockRestore();
+	});
+
+	it('rejects instead of drawing an empty area when a tile cannot be read', async () => {
+		const failing: TileReader = async (z, x, y) => {
+			const [cx, cy] = worldPixel(lat, lon, 14).map((value) => Math.floor(value / 256));
+			if (x === cx && y === cy) throw new Error('R2 is unavailable');
+			return reader(tiles)(z, x, y);
+		};
+		await expect(renderPreview(failing, { ...view, zoom: 14 })).rejects.toThrow(
+			'R2 is unavailable'
+		);
+		const [x, y] = worldPixel(lat, lon, 14).map((value) => Math.floor(value / 256));
+		await expect(renderTile(failing, 14, x, y, 14)).rejects.toThrow('R2 is unavailable');
 	});
 
 	it('leaves out other land use, water lines and keeps unknown roads as minor ones', async () => {
