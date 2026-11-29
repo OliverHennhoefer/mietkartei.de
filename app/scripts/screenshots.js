@@ -1,16 +1,15 @@
-// Takes the frames of the README's tour (assets/screenshots/rundgang/), the homepage (website/assets/screenshots/)
-// and the guides of the documentation (docs/assets/screenshots/) from a production build with the
-// demo data of an empty account. Run `npm run build` first, then `npm run screenshots`. The server runs
+// Takes the screenshots of the homepage (website/assets/screenshots/) and the guides of the
+// documentation (docs/assets/screenshots/) from a production build with the demo data of an empty
+// account. Run `npm run build` first, then `npm run screenshots`. The server runs
 // on a fresh database in a temporary folder; PLAYWRIGHT_CHROMIUM_PATH names another Chromium.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 
 const port = 4180;
 const baseURL = `http://localhost:${port}`;
-const tourOutput = path.resolve(import.meta.dirname, '../../assets/screenshots/rundgang');
 const docsOutput = path.resolve(import.meta.dirname, '../../docs/assets/screenshots');
 const websiteOutput = path.resolve(import.meta.dirname, '../../website/assets/screenshots');
 // Launched first, so a missing browser fails before the server starts.
@@ -227,134 +226,6 @@ try {
 	await shootSlide('abrechnung-entwurf', page.url());
 	await page.evaluate(() => window.scrollTo(0, 0));
 	await shoot('abrechnung-entwurf', undefined, docsOutput);
-
-	// The README's tour: whole screens of the main pages in a 1440 × 900 window at twice the pixels,
-	// numbered in the order of the animation that scripts/build_readme_animation.py makes of them.
-	const tourContext = await browser.newContext({
-		...contextOptions,
-		viewport: { width: 1440, height: 900 },
-		deviceScaleFactor: 2,
-		storageState: await context.storageState()
-	});
-	const tourPage = await tourContext.newPage();
-	/** @param {string} selector @param {string} [text] */
-	const scrollTo = async (selector, text) => {
-		const element = tourPage
-			.locator(selector)
-			.filter({ hasText: text ?? '' })
-			.first();
-		await element.evaluate((element) =>
-			window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 24)
-		);
-	};
-	// Nothing in a frame is cut by the window's edges: what starts above the top is blanked, and
-	// whatever reaches past the bottom (rows, cards, a chart) goes from the bottom up, so tables and
-	// cards close with their own border. A heading or table left without content goes too.
-	function fitToWindow() {
-		const main = /** @type {HTMLElement} */ (document.querySelector('main'));
-		const limit = window.innerHeight - 16;
-		const atomic =
-			/^(TR|LI|P|H[1-6]|SVG|IMG|CANVAS|BUTTON|DETAILS|LABEL|DT|DD|A|PRE|FIGURE|SELECT|INPUT)$/;
-		/** @param {Element} element */
-		const shown = (element) =>
-			element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
-		/** @param {Element} element */
-		const hide = (element) =>
-			(element instanceof HTMLElement || element instanceof SVGElement) &&
-			(element.style.display = 'none');
-		const all = () =>
-			[...main.querySelectorAll('*')].filter(
-				(element) =>
-					!(element.closest('svg') && element.tagName !== 'svg') &&
-					!element.closest('details:not([open]) > :not(summary)') &&
-					shown(element)
-			);
-		// The page keeps its height, so the window stays where it was scrolled to.
-		main.style.minHeight = `${main.offsetHeight}px`;
-		if (window.scrollY > 0) {
-			const above = all().filter((element) => element.getBoundingClientRect().top < 0);
-			for (const element of all()) {
-				if (!(element instanceof HTMLElement)) continue;
-				element.style.visibility = above.includes(element) ? 'hidden' : 'visible';
-			}
-		}
-		for (let round = 0; round < 500; round++) {
-			const past = all().filter((element) => element.getBoundingClientRect().bottom > limit);
-			if (!past.length) break;
-			const below = past.filter((element) => element.getBoundingClientRect().top >= limit);
-			if (below.length) {
-				for (const element of below) hide(element);
-				continue;
-			}
-			const whole = past.find((element) => atomic.test(element.tagName.toUpperCase()));
-			if (whole) {
-				hide(whole);
-				continue;
-			}
-			// A box whose padding alone reaches past the bottom loses its last child.
-			const deepest = past.find(
-				(element) => ![...element.children].some((child) => past.includes(child))
-			);
-			const children = [...(deepest?.children ?? [])].filter(shown);
-			hide(children.length ? children[children.length - 1] : /** @type {Element} */ (deepest));
-		}
-		for (let round = 0; round < 10; round++) {
-			const shownNow = all();
-			const empty = shownNow.filter((element) => {
-				if (element.tagName === 'TABLE')
-					return !element.querySelector('tbody tr:not([style*="none"])');
-				if (element.matches('.card, .table-wrap')) return ![...element.children].some(shown);
-				if (!/^H[1-6]$/.test(element.tagName)) return false;
-				const bottom = element.getBoundingClientRect().bottom;
-				return !shownNow.some(
-					(other) => !element.contains(other) && other.getBoundingClientRect().top >= bottom
-				);
-			});
-			if (!empty.length) break;
-			for (const element of empty) hide(element);
-		}
-	}
-	/** @type {[string, string, () => Promise<void>][]} */
-	const tour = [
-		['aufgaben', '/aufgaben', async () => {}],
-		['auswertung', '/auswertung?jahr=gesamt', () => scrollTo('ul.tiles')],
-		['rendite', '/auswertung/rendite', () => scrollTo('ul.tiles')],
-		['mietkonto', '/mietkonto', async () => {}],
-		['bank', '/bank', async () => {}],
-		['betriebskosten', '/betriebskosten', async () => {}],
-		[
-			'abrechnung',
-			'/betriebskosten',
-			async () => {
-				await tourPage.locator('a[href^="/betriebskosten/abrechnungen/"]').first().click();
-				await tourPage.waitForURL(/\/betriebskosten\/abrechnungen\//);
-				await scrollTo('section.lease', 'Armin Schmidt');
-			}
-		],
-		['nebenkosten', `/auswertung/nebenkosten?jahr=${year}`, () => scrollTo('ul.tiles')],
-		['fristen', '/fristen', async () => {}],
-		[
-			'mieter',
-			'/mieter',
-			async () => {
-				await tourPage.getByText('Lena Berger').first().click();
-				await tourPage.waitForURL(/\/mieter\/.+/);
-			}
-		]
-	];
-	mkdirSync(tourOutput, { recursive: true });
-	for (const [index, [name, url, prepare]] of tour.entries()) {
-		await tourPage.goto(url);
-		await prepare();
-		await tourPage.waitForLoadState('networkidle');
-		// Rows that slide in are measured where they end up.
-		await tourPage.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
-		await tourPage.evaluate(fitToWindow);
-		const file = path.join(tourOutput, `${String(index + 1).padStart(2, '0')}-${name}.png`);
-		await tourPage.screenshot({ path: file });
-		console.log(path.relative(path.resolve(import.meta.dirname, '../..'), file));
-	}
-	await tourContext.close();
 } finally {
 	await browser.close();
 	server.kill();
