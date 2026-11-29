@@ -37,6 +37,7 @@ for filename in (
     "_redirects",
     "assets/social.png",
     "assets/rechenbeispiele.js",
+    "assets/film.js",
 ):
     destination = OUTPUT / filename
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -46,8 +47,9 @@ for filename in (
 for screenshot in sorted((ROOT / "website" / "assets" / "screenshots").glob("*.png")):
     copyfile(screenshot, OUTPUT / "assets" / "screenshots" / screenshot.name)
 
-# The introduction film (rendered from video/) and its preview, linked from the README.
-for filename in ("mietkartei-einfuehrung.mp4", "vorschau.webp"):
+# The introduction film (rendered from video/): its poster on the homepage stage and the
+# preview the README links from.
+for filename in ("mietkartei-einfuehrung.mp4", "buehne.webp", "vorschau.webp"):
     destination = OUTPUT / "assets" / "film" / filename
     destination.parent.mkdir(parents=True, exist_ok=True)
     copyfile(ROOT / "website" / "assets" / "film" / filename, destination)

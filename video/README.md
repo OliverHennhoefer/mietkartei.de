@@ -37,7 +37,7 @@ ffmpeg -i out/mietkartei-einfuehrung.mp4 -c:v libx264 -preset slow -crf 24 -pix_
   ../website/assets/film/mietkartei-einfuehrung.mp4
 ```
 
-`vorschau.webp` next to it is frame 8.7 s with a „Film ansehen“ button; renew it by hand when that scene changes.
+Next to it, `buehne.webp` (frame 31.2 s) is the poster on the homepage stage, which `website/assets/film.js` replaces with the playing film, and `vorschau.webp` (frame 8.7 s with a „Film ansehen“ button) is the preview in the repository README. Renew them by hand when those scenes change.
 
 ## Structure
 
