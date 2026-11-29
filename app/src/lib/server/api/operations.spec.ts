@@ -291,6 +291,46 @@ describe('write operations', () => {
 		).rejects.toMatchObject({ status: 404 });
 	});
 
+	it('write a record once when a call is repeated with the same requestId', async () => {
+		const categories = (await run('list_cost_categories')) as {
+			id: string;
+			allocationKeyId: string | null;
+		}[];
+		const calls: [string, Record<string, unknown>][] = [
+			['record_payment', { id: ids.leaseId, date: '2025-01-05', amount: 80000 }],
+			['create_task', { title: 'Heizung warten' }],
+			[
+				'create_cost_item',
+				{
+					propertyId: ids.propertyId,
+					categoryId: categories.find((row) => row.allocationKeyId)!.id,
+					description: 'Versicherung 2026',
+					periodStart: '2026-01-01',
+					periodEnd: '2026-12-31',
+					amount: 45000
+				}
+			],
+			[
+				'create_expense',
+				{ date: '2026-03-05', amount: 1200, category: 'management', description: 'Kontoführung' }
+			]
+		];
+		for (const [name, input] of calls) {
+			const requestId = crypto.randomUUID();
+			const first = await write(name, { ...input, requestId });
+			expect(first, name).toMatchObject({ id: requestId });
+			const entries = (await listAuditLog(db, 'a')).length;
+			// The reply was lost and the caller retries, here even with a value it changed.
+			const changed = 'amount' in input ? { amount: 100 } : { title: 'Anders' };
+			expect(await write(name, { ...input, ...changed, requestId }), name).toEqual(first);
+			expect((await listAuditLog(db, 'a')).length, name).toBe(entries);
+			// Without a requestId, or with a new one, the same input is a new record.
+			expect(await write(name, input), name).not.toMatchObject({ id: requestId });
+		}
+		const ledger = await listLedger(db, 'a', ids.leaseId, { to: '2025-01-31' });
+		expect(ledger.lines.filter((line) => line.kind === 'payment')).toHaveLength(2);
+	});
+
 	it('create a task and tick it off, a repeating one with its next copy', async () => {
 		const task = (await write('create_task', {
 			title: 'Heizung warten',
