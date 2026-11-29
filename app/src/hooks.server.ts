@@ -45,8 +45,8 @@ const publicPrefixes = [
 /**
  * Paths whose posts check a password, hash a new one, create an account or send a reset mail,
  * counted per client address: the forms above, the pages of registration, reset and invitation
- * links, and the account deletion, which asks for the password again. The Selbstauskunft and
- * Mieterportal links count too: anyone who has one may post, without an account.
+ * links, and the account deletion, which asks for the password again. The Selbstauskunft link
+ * counts too: anyone who has it may post, without an account.
  */
 const authPaths = new Set([
 	'/anmelden',
@@ -59,9 +59,18 @@ const authPrefixes = [
 	'/registrieren/',
 	'/passwort-zuruecksetzen/',
 	'/einladung/',
-	'/selbstauskunft/',
-	'/mieterportal/'
+	'/selbstauskunft/'
 ];
+
+/**
+ * The bucket a post counts toward, or null for one that is not limited. Mieterportal posts get
+ * their own: tenants often share the landlord's connection (family, one house), and reporting a
+ * few Zählerstände must not lock the landlord out of signing in, nor the other way round.
+ */
+function limitBucket(pathname: string): 'auth' | 'portal' | null {
+	if (pathname.startsWith('/mieterportal/')) return 'portal';
+	return isAuthPath(pathname) ? 'auth' : null;
+}
 
 function isAuthPath(pathname: string): boolean {
 	return authPaths.has(pathname) || authPrefixes.some((prefix) => pathname.startsWith(prefix));
@@ -149,9 +158,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 		redirect(303, DEMO ? '/demo' : '/anmelden');
 	}
 	// Counted with or without a session: a signed-in client can post to these actions as well.
-	if (event.request.method === 'POST' && isAuthPath(event.url.pathname)) {
+	const bucket = event.request.method === 'POST' ? limitBucket(event.url.pathname) : null;
+	if (bucket) {
 		const limiter = await getAuthLimiter();
-		if (!(await limiter.limit(`auth:${event.getClientAddress()}`))) {
+		if (!(await limiter.limit(`${bucket}:${event.getClientAddress()}`))) {
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}
