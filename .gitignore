@@ -14,7 +14,10 @@ __pycache__/
 # Lokale Anweisungen und Einstellungen für KI-Agenten
 /AGENTS.md
 CLAUDE.local.md
-/.claude/
+/.claude/*
+!/.claude/settings.json
+!/.claude/hooks/
+!/.claude/rules/
 AGENTS.override.md
 
 # Self-hosting on Cloudflare (wrangler.jsonc)
