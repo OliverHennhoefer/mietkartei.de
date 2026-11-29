@@ -35,7 +35,7 @@ import { depositSummary, listDepositMovements } from '../deposits';
 import { createExpense, listExpenses } from '../expenses';
 import { findLawSection, listLawSections } from '../law';
 import { getLease, leaseLabel, listLeases, type LeaseSummary } from '../leases';
-import { createPayment, listBalances, listLedger } from '../ledger';
+import { createPayment, getPayment, listBalances, listLedger } from '../ledger';
 import {
 	createCostItem,
 	ensureDefaults,
@@ -101,6 +101,20 @@ function notFound(what: string): never {
 const AMOUNTS = 'Amounts are integer euro cents; dates are YYYY-MM-DD.';
 
 const id = (what: string) => ({ type: 'string' as const, description: `The id of the ${what}.` });
+
+/**
+ * A reply can get lost although the write went through, e.g. when the client gives up waiting.
+ * With a requestId of the caller's choosing, the new record takes it as its id, and calling
+ * again with the same requestId answers with that record instead of writing a second one.
+ */
+const requestId = {
+	requestId: {
+		type: 'string' as const,
+		format: 'uuid' as const,
+		description:
+			'Optional: a UUID you choose for this call, which becomes the id of the new record. Calling again with the same requestId, e.g. after a timeout, writes nothing and returns the record the first call created. Use a new one for every new record.'
+	}
+};
 
 /** The largest amount a write accepts, as the forms do: 100 million euros, in cents. */
 const MAX_AMOUNT = 100_000_000_00;
@@ -697,7 +711,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'record_payment',
-		description: `Books a payment of the tenant on the rent account (Mietkonto) of a lease, e.g. a rent transfer. A negative amount is a refund to the tenant. Check get_rent_ledger first, so a payment is not booked twice. ${AMOUNTS}`,
+		description: `Books a payment of the tenant on the rent account (Mietkonto) of a lease, e.g. a rent transfer. A negative amount is a refund to the tenant. Check get_rent_ledger first, so a payment is not booked twice, and pass a requestId, so a retry is not booked twice either. ${AMOUNTS}`,
 		method: 'POST',
 		path: '/leases/{id}/payments',
 		scope: 'write',
@@ -712,21 +726,30 @@ export const operations: Operation[] = [
 					maximum: MAX_AMOUNT,
 					description: 'In cents; positive = received, negative = refunded.'
 				},
-				note: { type: 'string', maxLength: 200, description: 'Shown in the rent account.' }
+				note: { type: 'string', maxLength: 200, description: 'Shown in the rent account.' },
+				...requestId
 			},
 			['id', 'date', 'amount']
 		),
 		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const known = input.requestId && (await getPayment(db, accountId, String(input.requestId)));
+			if (known) return known;
 			if (input.amount === 0) invalid('"amount" must not be 0.');
-			const paymentId = await createPayment(db, auditContextOf(caller), {
-				leaseId: String(input.id),
-				date: String(input.date),
-				amount: Number(input.amount),
-				source: 'manual',
-				note: (input.note as string | undefined) || null
-			});
+			const paymentId = await createPayment(
+				db,
+				auditContextOf(caller),
+				{
+					leaseId: String(input.id),
+					date: String(input.date),
+					amount: Number(input.amount),
+					source: 'manual',
+					note: (input.note as string | undefined) || null
+				},
+				input.requestId as string | undefined
+			);
 			if (!paymentId) notFound('Lease');
-			return { id: paymentId, leaseId: input.id, date: input.date, amount: input.amount };
+			return getPayment(db, accountId, paymentId);
 		}
 	},
 	{
@@ -754,11 +777,15 @@ export const operations: Operation[] = [
 				},
 				propertyId: { type: 'string', description: 'The property it concerns.' },
 				leaseId: { type: 'string', description: 'The lease it concerns.' },
-				note: { type: 'string', maxLength: 2000, description: 'Details.' }
+				note: { type: 'string', maxLength: 2000, description: 'Details.' },
+				...requestId
 			},
 			['title']
 		),
 		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const known = input.requestId && (await getTask(db, accountId, String(input.requestId)));
+			if (known) return known;
 			const title = String(input.title);
 			const repeatMonths = (input.repeatMonths as number | undefined) ?? null;
 			if (repeatMonths && !repeatOptions.some((option) => option.months === repeatMonths)) {
@@ -768,19 +795,24 @@ export const operations: Operation[] = [
 			}
 			if (repeatMonths && !input.dueDate) invalid('A repeating task needs "dueDate".');
 			if (input.propertyId && input.leaseId) invalid('Link either "propertyId" or "leaseId".');
-			const result = await createTask(db, auditContextOf(caller), {
-				title,
-				category: (input.category as TaskCategory | undefined) ?? 'other',
-				dueDate: (input.dueDate as string | undefined) ?? null,
-				repeatMonths,
-				propertyId: (input.propertyId as string | undefined) ?? null,
-				leaseId: (input.leaseId as string | undefined) ?? null,
-				note: (input.note as string | undefined) || null
-			});
+			const result = await createTask(
+				db,
+				auditContextOf(caller),
+				{
+					title,
+					category: (input.category as TaskCategory | undefined) ?? 'other',
+					dueDate: (input.dueDate as string | undefined) ?? null,
+					repeatMonths,
+					propertyId: (input.propertyId as string | undefined) ?? null,
+					leaseId: (input.leaseId as string | undefined) ?? null,
+					note: (input.note as string | undefined) || null
+				},
+				input.requestId as string | undefined
+			);
 			if (!result.ok) {
 				notFound(result.reason === 'unknown-lease' ? 'Lease' : 'Property');
 			}
-			return getTask(db, caller.user.accountId, result.id);
+			return getTask(db, accountId, result.id);
 		}
 	},
 	{
@@ -850,12 +882,15 @@ export const operations: Operation[] = [
 					minimum: 0,
 					maximum: 1_000_000_000,
 					description: 'WEG only: the unit’s share of the key, e.g. 85 MEA.'
-				}
+				},
+				...requestId
 			},
 			['propertyId', 'categoryId', 'description', 'periodStart', 'periodEnd', 'amount']
 		),
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
+			const known = input.requestId && (await getCostItem(db, accountId, String(input.requestId)));
+			if (known) return known;
 			const description = String(input.description);
 			if (!description) invalid('"description" must not be empty.');
 			if (String(input.periodEnd) < String(input.periodStart)) {
@@ -895,29 +930,34 @@ export const operations: Operation[] = [
 			if (!resolved) {
 				invalid('The category has no default allocation key; pass "allocationKeyId".');
 			}
-			const created = await createCostItem(db, auditContextOf(caller), {
-				propertyId: String(input.propertyId),
-				categoryId: category.id,
-				allocationKeyId: resolved.allocationKeyId,
-				billingCircleId: resolved.billingCircleId,
-				description,
-				supplier: (input.supplier as string | undefined) || null,
-				invoiceDate: (input.invoiceDate as string | undefined) ?? null,
-				periodStart: String(input.periodStart),
-				periodEnd: String(input.periodEnd),
-				amount: Number(input.amount),
-				allocable: (input.allocable as boolean | undefined) ?? category.allocable,
-				fuel: null,
-				fuelKwh: null,
-				co2Kg: null,
-				co2Cost: null,
-				associationTotal: associationGiven ? Number(input.associationTotal) : null,
-				associationKey: associationGiven
-					? (input.associationKey as string | undefined) || 'MEA'
-					: null,
-				associationKeyTotal: associationGiven ? Number(input.associationKeyTotal) : null,
-				associationKeyShare: associationGiven ? Number(input.associationKeyShare) : null
-			});
+			const created = await createCostItem(
+				db,
+				auditContextOf(caller),
+				{
+					propertyId: String(input.propertyId),
+					categoryId: category.id,
+					allocationKeyId: resolved.allocationKeyId,
+					billingCircleId: resolved.billingCircleId,
+					description,
+					supplier: (input.supplier as string | undefined) || null,
+					invoiceDate: (input.invoiceDate as string | undefined) ?? null,
+					periodStart: String(input.periodStart),
+					periodEnd: String(input.periodEnd),
+					amount: Number(input.amount),
+					allocable: (input.allocable as boolean | undefined) ?? category.allocable,
+					fuel: null,
+					fuelKwh: null,
+					co2Kg: null,
+					co2Cost: null,
+					associationTotal: associationGiven ? Number(input.associationTotal) : null,
+					associationKey: associationGiven
+						? (input.associationKey as string | undefined) || 'MEA'
+						: null,
+					associationKeyTotal: associationGiven ? Number(input.associationKeyTotal) : null,
+					associationKeyShare: associationGiven ? Number(input.associationKeyShare) : null
+				},
+				input.requestId as string | undefined
+			);
 			if (!created.ok) {
 				const what = {
 					missing: 'Cost item',
@@ -947,28 +987,33 @@ export const operations: Operation[] = [
 					maximum: MAX_AMOUNT,
 					description: 'In cents, gross, as paid.'
 				},
-				...expenseFields
+				...expenseFields,
+				...requestId
 			},
 			['date', 'amount', 'category', 'description']
 		),
 		async run({ db, caller }, input) {
-			const description = String(input.description);
-			const created = await createExpense(db, auditContextOf(caller), {
-				date: String(input.date),
-				amount: Number(input.amount),
-				category: input.category as ExpenseCategory,
-				scope: expenseScope(input),
-				description,
-				serviceProviderId: (input.serviceProviderId as string | undefined) ?? null
-			});
+			const { accountId } = caller.user;
+			const expense = async (id: string) => (await listExpenses(db, accountId, { id }))[0];
+			const known = input.requestId && (await expense(String(input.requestId)));
+			if (known) return known;
+			const created = await createExpense(
+				db,
+				auditContextOf(caller),
+				{
+					date: String(input.date),
+					amount: Number(input.amount),
+					category: input.category as ExpenseCategory,
+					scope: expenseScope(input),
+					description: String(input.description),
+					serviceProviderId: (input.serviceProviderId as string | undefined) ?? null
+				},
+				input.requestId as string | undefined
+			);
 			if (!created.ok) {
 				notFound(created.reason === 'unknown-scope' ? 'Property or unit' : 'Service provider');
 			}
-			const rows = await listExpenses(db, caller.user.accountId, {
-				from: String(input.date),
-				to: String(input.date)
-			});
-			return rows.find((row) => row.id === created.id);
+			return expense(created.id);
 		}
 	},
 	{

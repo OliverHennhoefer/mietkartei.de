@@ -10,7 +10,14 @@
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import SelfDisclosureFields from '#lib/components/SelfDisclosureFields.svelte';
 	import { dayOf, formatDate, formatDateTime } from '#lib/dates.ts';
-	import { burdenTone, RETENTION_MONTHS } from '#lib/domain/applicants.ts';
+	import {
+		burdenTone,
+		closedStatuses,
+		isClosedStatus,
+		isOpenStatus,
+		openStatuses,
+		RETENTION_MONTHS
+	} from '#lib/domain/applicants.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import { applicantStatusLabels } from '#lib/labels.ts';
 	import type { PageProps } from './$types';
@@ -23,17 +30,13 @@
 	const base = $derived(`/vermietung/${letting.id}/interessenten/${applicant.id}`);
 	const viewer = $derived(data.role === 'viewer');
 	const editable = $derived(!letting.closedAt && !viewer);
-	const decided = $derived(
-		applicant.status !== 'accepted' && ['rejected', 'withdrawn'].includes(applicant.status)
-	);
-	const undecided = $derived(
-		['new', 'viewing', 'applied', 'shortlisted'].includes(applicant.status)
-	);
+	const decided = $derived(isClosedStatus(applicant.status));
+	const undecided = $derived(isOpenStatus(applicant.status));
 	const values = $derived<Record<string, string>>(
 		(form && 'values' in form ? form.values : undefined) ?? data.values
 	);
 	const errors = $derived(form && 'errors' in form ? form.errors : undefined);
-	const statuses = ['new', 'viewing', 'applied', 'shortlisted', 'rejected', 'withdrawn'] as const;
+	const statuses = [...openStatuses, ...closedStatuses];
 	const greeting = $derived(
 		applicant.salutation === 'Frau'
 			? `Sehr geehrte Frau ${applicant.lastName}`

@@ -456,9 +456,9 @@ export type PaymentInput = {
 export function paymentEntry(
 	db: Database,
 	context: AuditContext,
-	input: PaymentInput
+	input: PaymentInput,
+	id: string = crypto.randomUUID()
 ): { id: string; statement: Statement } {
-	const id = crypto.randomUUID();
 	const statement = db.insert(payments).values({
 		id,
 		accountId: context.accountId,
@@ -478,20 +478,42 @@ function paymentSummary(payment: { date: IsoDate; amount: number }, verb: string
 	return `${what} ${formatCents(Math.abs(payment.amount))} vom ${formatDate(payment.date)} ${verb}`;
 }
 
-/** Books a payment with its audit entry. Returns undefined when the lease is not in the account. */
+/**
+ * Books a payment with its audit entry. Returns undefined when the lease is not in the account.
+ * `id` is the new payment's id, chosen by an API caller to make a repeated call safe.
+ */
 export async function createPayment(
 	db: Database,
 	context: AuditContext,
-	input: PaymentInput
+	input: PaymentInput,
+	id?: string
 ): Promise<string | undefined> {
 	await assertQuota(db, context.accountId, 'payments');
 	if (!(await ownsLease(db, context.accountId, input.leaseId))) return undefined;
-	const { id, statement } = paymentEntry(db, context, input);
+	const entry = paymentEntry(db, context, input, id);
 	await runBatch(db, [
-		statement,
+		entry.statement,
 		auditEntry(db, context, 'lease', input.leaseId, 'create', paymentSummary(input, 'gebucht'))
 	]);
-	return id;
+	return entry.id;
+}
+
+/** A payment of the account, as the API answers for a booked one. */
+export async function getPayment(
+	db: Database,
+	accountId: string,
+	paymentId: string
+): Promise<{ id: string; leaseId: string; date: IsoDate; amount: number } | undefined> {
+	const [row] = await db
+		.select({
+			id: payments.id,
+			leaseId: payments.leaseId,
+			date: payments.date,
+			amount: payments.amount
+		})
+		.from(payments)
+		.where(and(eq(payments.accountId, accountId), eq(payments.id, paymentId)));
+	return row;
 }
 
 /**
