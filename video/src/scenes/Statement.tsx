@@ -80,6 +80,15 @@ export const Statement: React.FC = () => {
 						dim={focus}
 					/>
 				))}
+				{statement.others.keys.map((key, index) => (
+					<Curve
+						key={`others-${key}`}
+						from={[ROW.x + ROW.width, rowCentre(statement.receipts.length)]}
+						to={[KEY.x, keys[key]]}
+						t={progress(frame, 104 + (statement.receipts.length + index) * 5, 46, ease.inOut)}
+						dim={focus}
+					/>
+				))}
 				{keyOrder.flatMap((key, k) =>
 					LEASE.centres.map((y, l) => (
 						<Curve
@@ -133,6 +142,8 @@ export const Statement: React.FC = () => {
 					</div>
 				);
 			})}
+
+			<OtherReceipts frame={frame} focus={focus} />
 
 			{keyOrder.map((key, index) => {
 				const t = progress(frame, 120 + index * 8, 36);
@@ -205,6 +216,36 @@ export const Statement: React.FC = () => {
 			<Capabilities frame={frame} toPdf={toPdf} />
 			<Pdf frame={frame} toPdf={toPdf} />
 		</AbsoluteFill>
+	);
+};
+
+const OtherReceipts: React.FC<{ frame: number; focus: number }> = ({ frame, focus }) => {
+	const index = statement.receipts.length;
+	const t = progress(frame, 30 + index * 8, 36);
+	return (
+		<div
+			style={{
+				position: 'absolute',
+				left: ROW.x,
+				top: ROW.top + index * ROW.height + 6,
+				width: ROW.width,
+				height: ROW.height - 12,
+				display: 'flex',
+				alignItems: 'center',
+				justifyContent: 'space-between',
+				padding: '0 18px',
+				border: `1px dashed ${color.faint}`,
+				borderRadius: 10,
+				opacity: t * (1 - focus),
+				transform: `translateX(${(1 - t) * -30}px)`
+			}}
+		>
+			<span style={{ lineHeight: 1.2 }}>
+				<span style={{ display: 'block', fontSize: 17, fontWeight: 500 }}>{statement.others.count} weitere Belege</span>
+				<span style={{ display: 'block', fontSize: 14, color: color.muted }}>{statement.others.note}</span>
+			</span>
+			<span style={{ fontSize: 17, fontVariantNumeric: 'tabular-nums' }}>{euro(statement.others.amount)}</span>
+		</div>
 	);
 };
 

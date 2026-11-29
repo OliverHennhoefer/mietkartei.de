@@ -51,6 +51,8 @@ export const statement = {
 		{ name: 'Erdgas 2025', category: 'Heizung', amount: 3084.6, key: 'heat' },
 		{ name: 'Wohngebäudeversicherung 01.03.2025 – 28.02.2026', category: 'Sach- und Haftpflichtversicherung', amount: 1249.15, key: 'area' }
 	],
+	/** The nine receipts the film does not list one by one, so the rows add up to the total. */
+	others: { count: 9, amount: 2315.58, note: 'Reinigung, Garten, Strom, Wartung und weitere', keys: ['area', 'heat'] as const },
 	keys: {
 		area: { label: 'Wohnfläche', detail: '196 m²' },
 		persons: { label: 'Personen', detail: '2.555 Personentage' },
