@@ -1,0 +1,28 @@
+{
+	"name": "mietkartei-video",
+	"private": true,
+	"license": "AGPL-3.0-only",
+	"description": "The introduction film of mietkartei, built with Remotion.",
+	"type": "module",
+	"scripts": {
+		"assets": "node scripts/sync-assets.mjs",
+		"studio": "npm run assets && remotion studio src/index.ts",
+		"still": "npm run assets && remotion still src/index.ts Einfuehrungsfilm",
+		"render": "npm run assets && remotion render src/index.ts Einfuehrungsfilm out/mietkartei-einfuehrung.mp4",
+		"frames": "npm run assets && node scripts/frames.mjs",
+		"check": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@remotion/bundler": "4.0.540",
+		"@remotion/cli": "4.0.540",
+		"@remotion/fonts": "4.0.540",
+		"@remotion/renderer": "4.0.540",
+		"react": "19.2.0",
+		"react-dom": "19.2.0",
+		"remotion": "4.0.540"
+	},
+	"devDependencies": {
+		"@types/react": "19.2.2",
+		"typescript": "5.9.3"
+	}
+}
