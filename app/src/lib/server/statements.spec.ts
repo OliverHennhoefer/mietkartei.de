@@ -1,5 +1,5 @@
 import { isHttpError } from '@sveltejs/kit';
-import { and, asc, eq, lte, sum } from 'drizzle-orm';
+import { and, asc, eq, lte, sql, sum } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, formatDate, today } from '../dates';
 import { formatArea } from '../format';
@@ -44,6 +44,7 @@ import {
 	contextA,
 	contextB,
 	createLeaseWithoutCharges,
+	integrityProblems,
 	leaseInput,
 	seedUnit,
 	testDatabase
@@ -577,6 +578,69 @@ describe('createStatement and getStatement', () => {
 		expect((await createStatement(db, contextB, { ...overlapping, propertyId: other })).ok).toBe(
 			true
 		);
+	});
+
+	it('refuses the second of two overlapping periods created at the same time', async () => {
+		const { propertyId } = await seedScenario(db, 'a');
+		// Both pass the check before their batch (a double click, two tabs).
+		const results = await Promise.all([
+			createStatement(db, contextA, {
+				propertyId,
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31'
+			}),
+			createStatement(db, contextA, {
+				propertyId,
+				periodStart: '2025-07-01',
+				periodEnd: '2026-06-30'
+			}),
+			createStatement(db, contextA, {
+				propertyId,
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31'
+			})
+		]);
+		expect(results).toEqual([
+			{ ok: true, id: expect.any(String) },
+			{
+				ok: false,
+				message:
+					'Der Zeitraum überschneidet sich mit der Abrechnung 2025 (Entwurf); jeder Monat darf nur einmal abgerechnet werden.'
+			},
+			{ ok: false, message: 'Für dieses Objekt und diesen Zeitraum gibt es schon einen Entwurf.' }
+		]);
+		expect(await db.select().from(operatingCostStatements)).toHaveLength(1);
+		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('passes on a failed batch that is not an overlap', async () => {
+		const { propertyId } = await seedScenario(db, 'a');
+		await db.run(
+			sql`create trigger refuse_audit before insert on audit_log begin select raise(abort, 'refused'); end`
+		);
+		await expect(
+			createStatement(db, contextA, {
+				propertyId,
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31'
+			})
+		).rejects.toThrow('refused');
+		expect(await db.select().from(operatingCostStatements)).toHaveLength(0);
+	});
+
+	it('lets integrityProblems find overlapping periods but not corrections', async () => {
+		const { propertyId } = await seedScenario(db, 'a');
+		const id = await draft(db, propertyId);
+		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		expect((await createCorrection(db, contextA, id)).ok).toBe(true);
+		expect(await integrityProblems(db)).toEqual([]);
+		await db.insert(operatingCostStatements).values({
+			accountId: 'a',
+			propertyId,
+			periodStart: '2025-07-01',
+			periodEnd: '2026-06-30'
+		});
+		expect(await integrityProblems(db)).toEqual(['3 statements share a month with another period']);
 	});
 });
 

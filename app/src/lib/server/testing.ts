@@ -1,22 +1,33 @@
 import { isActionFailure, isHttpError, isRedirect } from '@sveltejs/kit';
 import Sqlite from 'better-sqlite3';
-import { and, eq, is, sql } from 'drizzle-orm';
+import { and, count, eq, is, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { hashPassword, type SessionUser } from './auth';
 import type { Database } from './db';
 import * as schema from './db/schema';
-import { accounts, properties, rentCharges, tenants, units, users, type Theme } from './db/schema';
+import {
+	accounts,
+	leases,
+	operatingCostStatements,
+	properties,
+	rentCharges,
+	tenants,
+	units,
+	users,
+	type Theme
+} from './db/schema';
 import { createSqliteDatabase } from './db/sqlite';
 import type { Storage } from './storage';
 import { leaseInput } from './lease-fixture';
-import { createLease, type LeaseInput } from './leases';
+import { createLease, overlapsOtherLease, type LeaseInput } from './leases';
 import {
 	createCostItem,
 	ensureDefaults,
 	listCategories,
 	type CostItemInput
 } from './operating-costs';
+import { overlapsOtherPeriod } from './statements';
 import type { TenantInput } from './tenants';
 
 // Fixtures for unit tests of server modules: an in-memory database with two accounts (`a` and
@@ -474,6 +485,21 @@ export async function integrityProblems(db: Database): Promise<string[]> {
 			and not exists (select 1 from operating_cost_statements o where o.id = s.corrects_id)`
 		]
 	];
+	// Two leases of one unit at once would split its operating costs between them.
+	const [{ value: overlapping }] = await db
+		.select({ value: count() })
+		.from(leases)
+		.where(overlapsOtherLease());
+	if (overlapping > 0)
+		problems.push(`${overlapping} leases share a unit on a day with another lease`);
+	// Every month of a property is settled once; versions of one period are its corrections.
+	const [{ value: overlappingPeriods }] = await db
+		.select({ value: count() })
+		.from(operatingCostStatements)
+		.where(overlapsOtherPeriod());
+	if (overlappingPeriods > 0) {
+		problems.push(`${overlappingPeriods} statements share a month with another period`);
+	}
 	for (const [problem, query] of sameProperty) {
 		const [{ value }] = await db.all<{ value: number }>(sql.raw(query));
 		if (value > 0) problems.push(`${value} ${problem}`);

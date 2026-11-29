@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type IsoDate } from '../dates';
 import { mainFirst } from '../domain/addressee';
@@ -330,6 +330,73 @@ async function overlappingLease(
 }
 
 /**
+ * The SQL condition that the lease row of the surrounding query shares a day and a unit (as main
+ * or extra unit, on either side) with another lease of its account. Shared with integrityProblems.
+ */
+export function overlapsOtherLease(): SQL {
+	const lease = leases;
+	return sql`exists (
+		select 1 from leases other
+		where other.account_id = ${lease.accountId} and other.id <> ${lease.id}
+			and other.start_date <= coalesce(${lease.endDate}, '9999-12-31')
+			and ${lease.startDate} <= coalesce(other.end_date, '9999-12-31')
+			and (
+				other.unit_id = ${lease.unitId}
+				or other.unit_id in (select own.unit_id from lease_units own where own.lease_id = ${lease.id})
+				or ${lease.unitId} in (select theirs.unit_id from lease_units theirs where theirs.lease_id = other.id)
+				or exists (
+					select 1 from lease_units own join lease_units theirs on theirs.unit_id = own.unit_id
+					where own.lease_id = ${lease.id} and theirs.lease_id = other.id
+				)
+			)
+	)`;
+}
+
+/**
+ * Batch statements that fail the whole batch when one of the leases, as the batch has written
+ * it, overlaps another lease of one of its units: they copy the lease row onto its own primary
+ * key, which the key refuses. overlappingLease before a batch is only a read, so two requests
+ * (two tabs, owner and Mitverwalter at once) can both pass it; their batches run one after the
+ * other, and the second one fails here. They go last in the batch, after the units are written.
+ */
+export function overlapGuards(
+	db: Database,
+	accountId: string,
+	leaseIds: readonly string[]
+): BatchItem<'sqlite'>[] {
+	return chunkIds([...new Set(leaseIds)]).map((ids) =>
+		db.insert(leases).select(
+			db
+				.select()
+				.from(leases)
+				.where(and(eq(leases.accountId, accountId), inArray(leases.id, ids), overlapsOtherLease()))
+		)
+	);
+}
+
+/**
+ * Runs a batch that ends with overlapGuards for one lease and the term it gets. When the batch
+ * fails and another lease now holds one of the units on a day of the term (written by a request
+ * that ran first), that lease's start comes back; any other error is thrown.
+ */
+async function runOverlapGuarded(
+	db: Database,
+	accountId: string,
+	lease: { id: string; unitIds: string[]; startDate: IsoDate; endDate: IsoDate | null },
+	statements: BatchItem<'sqlite'>[],
+	exceptLeaseId?: string
+): Promise<IsoDate | undefined> {
+	try {
+		await runBatch(db, [...statements, ...overlapGuards(db, accountId, [lease.id])]);
+		return undefined;
+	} catch (cause) {
+		const overlap = await overlappingLease(db, accountId, lease, exceptLeaseId);
+		if (overlap) return overlap;
+		throw cause;
+	}
+}
+
+/**
  * Whether the units and tenants exist in the account and none is archived (a unit counts as
  * archived with its property). What the lease already names stays allowed, so an edit of a lease
  * of a sold property or a moved-out tenant still saves.
@@ -542,11 +609,12 @@ export async function createLease(
 			? [...createdIds, ...leaseInput.tenantIds]
 			: [...leaseInput.tenantIds, ...createdIds]
 	};
-	const overlap = await overlappingLease(db, context.accountId, {
+	const term = {
 		unitIds: [input.unitId, ...input.extraUnitIds],
 		startDate: input.startDate,
 		endDate: input.endDate
-	});
+	};
+	const overlap = await overlappingLease(db, context.accountId, term);
 	if (overlap) return { ok: false, reason: 'overlap', date: overlap };
 	const id = crypto.randomUUID();
 	const ledgerStart = input.ledgerStart ?? input.startDate;
@@ -556,7 +624,7 @@ export async function createLease(
 		await newChargeLeases(db, context.accountId, [{ id, input }]),
 		{ otherCharges: openingBalance ? 1 : 0 }
 	);
-	await runBatch(db, [
+	const raced = await runOverlapGuarded(db, context.accountId, { id, ...term }, [
 		...created.flatMap((tenant) => [
 			db.insert(tenants).values({ ...tenant, accountId: context.accountId }),
 			auditEntry(
@@ -581,6 +649,7 @@ export async function createLease(
 			: []),
 		...charges.statements
 	]);
+	if (raced) return { ok: false, reason: 'overlap', date: raced };
 	return { ok: true, id };
 }
 
@@ -639,16 +708,12 @@ export async function updateLease(
 	if (await leavesSettledProperty(db, accountId, leaseId, input)) {
 		return { ok: false, reason: 'settled-property' };
 	}
-	const overlap = await overlappingLease(
-		db,
-		accountId,
-		{
-			unitIds: [input.unitId, ...input.extraUnitIds],
-			startDate: input.startDate,
-			endDate: input.endDate
-		},
-		leaseId
-	);
+	const term = {
+		unitIds: [input.unitId, ...input.extraUnitIds],
+		startDate: input.startDate,
+		endDate: input.endDate
+	};
+	const overlap = await overlappingLease(db, accountId, term, leaseId);
 	if (overlap) return { ok: false, reason: 'overlap', date: overlap };
 
 	const [changes, personsRows] = await Promise.all([
@@ -706,56 +771,63 @@ export async function updateLease(
 	if (partiesProblem(input, [...kept, ...addedIds.map(() => ({ joinedOn: null, leftOn: null }))])) {
 		return { ok: false, reason: 'party-dates' };
 	}
-	await runBatch(db, [
-		db
-			.update(leases)
-			.set(leaseColumns(input))
-			.where(and(eq(leases.accountId, accountId), eq(leases.id, leaseId))),
-		...chunkIds(
-			existing.parties.map((party) => party.tenant.id).filter((id) => !tenantIds.includes(id))
-		).map((ids) =>
+	const raced = await runOverlapGuarded(
+		db,
+		accountId,
+		{ id: leaseId, ...term },
+		[
 			db
-				.delete(leaseTenants)
-				.where(and(eq(leaseTenants.leaseId, leaseId), inArray(leaseTenants.tenantId, ids)))
-		),
-		...chunk(addedIds, rowsPerStatement(leaseTenants)).map((ids) =>
-			db.insert(leaseTenants).values(ids.map((tenantId) => ({ leaseId, tenantId })))
-		),
-		db.delete(leaseUnits).where(eq(leaseUnits.leaseId, leaseId)),
-		...chunk(extraUnitIds, rowsPerStatement(leaseUnits)).map((ids) =>
-			db.insert(leaseUnits).values(ids.map((unitId) => ({ accountId, leaseId, unitId })))
-		),
-		db
-			.update(rentChanges)
-			.set({ validFrom: input.startDate, ...amounts })
-			.where(
-				and(
-					eq(rentChanges.accountId, accountId),
-					eq(rentChanges.leaseId, leaseId),
-					eq(rentChanges.reason, 'initial')
-				)
+				.update(leases)
+				.set(leaseColumns(input))
+				.where(and(eq(leases.accountId, accountId), eq(leases.id, leaseId))),
+			...chunkIds(
+				existing.parties.map((party) => party.tenant.id).filter((id) => !tenantIds.includes(id))
+			).map((ids) =>
+				db
+					.delete(leaseTenants)
+					.where(and(eq(leaseTenants.leaseId, leaseId), inArray(leaseTenants.tenantId, ids)))
 			),
-		...later.statements,
-		db
-			.update(leasePersons)
-			.set({ validFrom: input.startDate, persons: input.persons })
-			.where(
-				and(
-					eq(leasePersons.accountId, accountId),
-					eq(leasePersons.leaseId, leaseId),
-					eq(leasePersons.validFrom, existing.startDate)
-				)
+			...chunk(addedIds, rowsPerStatement(leaseTenants)).map((ids) =>
+				db.insert(leaseTenants).values(ids.map((tenantId) => ({ leaseId, tenantId })))
 			),
-		auditEntry(
-			db,
-			context,
-			'lease',
-			leaseId,
-			'update',
-			updateSummary(existing, input, later, tenantChange)
-		),
-		...charges.statements
-	]);
+			db.delete(leaseUnits).where(eq(leaseUnits.leaseId, leaseId)),
+			...chunk(extraUnitIds, rowsPerStatement(leaseUnits)).map((ids) =>
+				db.insert(leaseUnits).values(ids.map((unitId) => ({ accountId, leaseId, unitId })))
+			),
+			db
+				.update(rentChanges)
+				.set({ validFrom: input.startDate, ...amounts })
+				.where(
+					and(
+						eq(rentChanges.accountId, accountId),
+						eq(rentChanges.leaseId, leaseId),
+						eq(rentChanges.reason, 'initial')
+					)
+				),
+			...later.statements,
+			db
+				.update(leasePersons)
+				.set({ validFrom: input.startDate, persons: input.persons })
+				.where(
+					and(
+						eq(leasePersons.accountId, accountId),
+						eq(leasePersons.leaseId, leaseId),
+						eq(leasePersons.validFrom, existing.startDate)
+					)
+				),
+			auditEntry(
+				db,
+				context,
+				'lease',
+				leaseId,
+				'update',
+				updateSummary(existing, input, later, tenantChange)
+			),
+			...charges.statements
+		],
+		leaseId
+	);
+	if (raced) return { ok: false, reason: 'overlap', date: raced };
 	return { ok: true };
 }
 
@@ -906,42 +978,45 @@ export async function endLease(
 	if (partiesProblem({ startDate: existing.startDate, endDate: input.endDate }, parties)) {
 		return 'party-dates';
 	}
-	const overlap = await overlappingLease(
+	const term = {
+		unitIds: [existing.unitId, ...existing.extraUnits.map((unit) => unit.id)],
+		startDate: existing.startDate,
+		endDate: input.endDate
+	};
+	const overlap = await overlappingLease(db, context.accountId, term, leaseId);
+	if (overlap) return { overlap };
+	const raced = await runOverlapGuarded(
 		db,
 		context.accountId,
-		{
-			unitIds: [existing.unitId, ...existing.extraUnits.map((unit) => unit.id)],
-			startDate: existing.startDate,
-			endDate: input.endDate
-		},
+		{ id: leaseId, ...term },
+		[
+			db
+				.update(leases)
+				.set({
+					terminatedAt: input.terminatedAt,
+					terminatedBy: input.terminatedBy,
+					endDate: input.endDate
+				})
+				.where(and(eq(leases.accountId, context.accountId), eq(leases.id, leaseId))),
+			...chunkIds(leavingLater.map((party) => party.tenant.id)).map((ids) =>
+				db
+					.update(leaseTenants)
+					.set({ leftOn: null })
+					.where(and(eq(leaseTenants.leaseId, leaseId), inArray(leaseTenants.tenantId, ids)))
+			),
+			auditEntry(
+				db,
+				context,
+				'lease',
+				leaseId,
+				'update',
+				`Mietvertrag ${leaseLabel(existing)} zum ${formatDate(input.endDate)} beendet (Kündigung vom ${formatDate(input.terminatedAt)} ${terminatedByLabels[input.terminatedBy]}${input.earlyEndAgreed ? ', früheres Ende vereinbart' : ''})`
+			),
+			...(await leaseChargeStatements(db, context.accountId, leaseId, { endDate: input.endDate }))
+		],
 		leaseId
 	);
-	if (overlap) return { overlap };
-	await runBatch(db, [
-		db
-			.update(leases)
-			.set({
-				terminatedAt: input.terminatedAt,
-				terminatedBy: input.terminatedBy,
-				endDate: input.endDate
-			})
-			.where(and(eq(leases.accountId, context.accountId), eq(leases.id, leaseId))),
-		...chunkIds(leavingLater.map((party) => party.tenant.id)).map((ids) =>
-			db
-				.update(leaseTenants)
-				.set({ leftOn: null })
-				.where(and(eq(leaseTenants.leaseId, leaseId), inArray(leaseTenants.tenantId, ids)))
-		),
-		auditEntry(
-			db,
-			context,
-			'lease',
-			leaseId,
-			'update',
-			`Mietvertrag ${leaseLabel(existing)} zum ${formatDate(input.endDate)} beendet (Kündigung vom ${formatDate(input.terminatedAt)} ${terminatedByLabels[input.terminatedBy]}${input.earlyEndAgreed ? ', früheres Ende vereinbart' : ''})`
-		),
-		...(await leaseChargeStatements(db, context.accountId, leaseId, { endDate: input.endDate }))
-	]);
+	if (raced) return { overlap: raced };
 	return 'ended';
 }
 

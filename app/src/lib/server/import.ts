@@ -30,7 +30,13 @@ import {
 	type LeaseKind,
 	type OperatingCostModel
 } from './db/schema';
-import { newChargeLeases, newLeaseStatements, termsOverlap, type LeaseInput } from './leases';
+import {
+	newChargeLeases,
+	newLeaseStatements,
+	overlapGuards,
+	termsOverlap,
+	type LeaseInput
+} from './leases';
 import { chargeSyncStatements, type PaymentInput } from './ledger';
 import { assertQuota } from './quotas';
 import type { TenantInput } from './tenants';
@@ -1649,14 +1655,19 @@ export async function commitImport(
 				{ otherCharges: openings.length }
 			);
 			// One batch: every lease with its opening balance, rent charges and the audit line, or
-			// nothing.
+			// nothing. The guards fail it when a lease saved meanwhile holds one of the units.
 			await runBatch(db, [
 				...newLeaseStatements(db, context, entries),
 				...chunk(openings, rowsPerStatement(rentCharges)).map((rows) =>
 					db.insert(rentCharges).values(rows)
 				),
 				...charges.statements,
-				auditEntry(db, context, 'import', importId, 'import', auditSummary(text, skipped.length))
+				auditEntry(db, context, 'import', importId, 'import', auditSummary(text, skipped.length)),
+				...overlapGuards(
+					db,
+					accountId,
+					entries.map((entry) => entry.id)
+				)
 			]);
 			return { kind: plan.kind, count: created.length, created: text, skipped };
 		}

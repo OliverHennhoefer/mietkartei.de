@@ -21,6 +21,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
+- Mietverträge und Betriebskostenabrechnungen: Wer zwei Mietverträge für dieselbe Einheit im selben Zeitraum oder zwei sich überschneidende Abrechnungszeiträume für ein Objekt gleichzeitig speichert, etwa in zwei Tabs oder zusammen mit einem Mitverwalter, bekommt für den zweiten jetzt dieselbe Ablehnung wie sonst auch. Bisher konnten in diesem Fall beide gespeichert werden.
 - KI-Assistenten und REST-API: Ging die Antwort auf eine Buchung verloren, etwa nach einer Zeitüberschreitung, legte ein neuer Versuch die Zahlung, die Aufgabe, den Beleg oder die Ausgabe ein zweites Mal an. Diese Aufrufe nehmen jetzt eine selbst gewählte `requestId` an; derselbe Aufruf mit derselben `requestId` antwortet mit dem schon angelegten Datensatz, statt ihn doppelt anzulegen. Siehe [KI-Assistenten](https://docs.mietkartei.de/anleitungen/ki-assistenten/).
 - Straßenkarten: Konnte ein Teil der Straßenkarte nicht geladen werden, zeigte die Objektliste die kleine Karte eines Objekts oder eine Kachel der Karte bis zu einer Woche lang leer oder lückenhaft an. Jetzt lädt der Browser sie beim nächsten Aufruf neu, und eine Karte, die sich kurz nicht öffnen ließ, fehlt nicht mehr zehn Minuten lang.
 - Selbsthosten: Lässt sich eine Datei im Dokumentenordner nicht lesen, etwa wegen fehlender Rechte, meldet mietkartei einen Fehler, statt das Dokument als fehlend zu behandeln.
