@@ -21,6 +21,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
+- Straßenkarten: Konnte ein Teil der Straßenkarte nicht geladen werden, zeigte die Objektliste die kleine Karte eines Objekts oder eine Kachel der Karte bis zu einer Woche lang leer oder lückenhaft an. Jetzt lädt der Browser sie beim nächsten Aufruf neu, und eine Karte, die sich kurz nicht öffnen ließ, fehlt nicht mehr zehn Minuten lang.
+- Selbsthosten: Lässt sich eine Datei im Dokumentenordner nicht lesen, etwa wegen fehlender Rechte, meldet mietkartei einen Fehler, statt das Dokument als fehlend zu behandeln.
 - Export einspielen: Ein Export einer älteren Version von mietkartei verliert beim Einspielen in eine neuere nichts mehr. Der Export vermerkt jetzt, mit welchem Stand der Datenbank er geschrieben wurde, und das Einspielen holt nach, was sich seitdem geändert hat; Zuordnungsregeln aus einem Export von vor dem 23. November bekommen etwa ihren Namen. Ein Export einer neueren Version wird abgelehnt, statt Angaben wegzulassen, die die Instanz nicht kennt. Siehe [Umziehen und Daten mitnehmen](https://docs.mietkartei.de/anleitungen/umziehen/).
 
 ### Geändert
