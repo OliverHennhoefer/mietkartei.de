@@ -229,6 +229,23 @@ describe('handle', () => {
 		expect(result.result).toMatchObject({ error: 429 });
 	});
 
+	it('counts Mieterportal posts apart from the sign-in forms', async () => {
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const { resolved } = await send('/mieterportal/token', {
+				method: 'POST',
+				clientAddress: '10.0.0.3'
+			});
+			expect(resolved).toBe(true);
+		}
+		const portal = await send('/mieterportal/token', { method: 'POST', clientAddress: '10.0.0.3' });
+		expect(portal.result).toMatchObject({ error: 429 });
+		// The landlord on the same connection can still sign in, and a sign-in does not use up the
+		// tenant's posts.
+		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.3' })).resolved).toBe(
+			true
+		);
+	});
+
 	it('refuses writes of an account whose trial ended without a subscription', async () => {
 		Object.assign(env, { BILLING_REQUIRED: true, STRIPE_SECRET_KEY: 'sk', STRIPE_PRICE_ID: 'p' });
 		await db
