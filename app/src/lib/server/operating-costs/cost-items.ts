@@ -311,13 +311,13 @@ function itemLabel(item: Pick<CostItemInput, 'description' | 'amount'>): string 
 export async function createCostItem(
 	db: Database,
 	context: AuditContext,
-	input: CostItemInput
+	input: CostItemInput,
+	id: string = crypto.randomUUID()
 ): Promise<{ ok: true; id: string } | { ok: false; reason: CostItemError }> {
 	const { accountId } = context;
 	await assertQuota(db, accountId, 'costItems');
 	const checked = await checkReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
-	const id = crypto.randomUUID();
 	await runBatch(db, [
 		db.insert(costItems).values({ id, accountId, ...input }),
 		auditEntry(db, context, 'cost_item', id, 'create', `Beleg ${itemLabel(input)} angelegt`)

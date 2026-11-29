@@ -87,6 +87,8 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab und trägt sie ein. Die Datei selbst legt er nicht in mietkartei ab, das machst du weiterhin unter **Dokumente** oder beim Beleg.
 
+Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg und Ausgabe eine selbst gewählte `requestId` mit (eine UUID). Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
+
 Löschen oder ändern kann der Assistent nichts. Gute Clients fragen vor jedem Schreiben nach, ob sie das wirklich tun sollen. Jede Änderung steht unter deinem Namen im Protokoll unter **Einstellungen → Protokoll**.
 
 Außerdem gilt:

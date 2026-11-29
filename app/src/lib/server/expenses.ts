@@ -105,11 +105,11 @@ export function expenseSummary(expense: {
 	return `Ausgabe ${formatCents(expense.amount)} vom ${formatDate(expense.date)} (${expenseCategoryLabels[expense.category]})`;
 }
 
-/** Newest first, optionally limited to a date range. */
+/** Newest first, optionally limited to a date range or to the expense with `id`. */
 export async function listExpenses(
 	db: Database,
 	accountId: string,
-	range: { from?: string; to?: string } = {}
+	range: { from?: string; to?: string; id?: string } = {}
 ): Promise<ExpenseRow[]> {
 	const [rows, label, names] = await Promise.all([
 		db
@@ -119,7 +119,8 @@ export async function listExpenses(
 				and(
 					eq(expenses.accountId, accountId),
 					range.from ? gte(expenses.date, range.from) : undefined,
-					range.to ? lte(expenses.date, range.to) : undefined
+					range.to ? lte(expenses.date, range.to) : undefined,
+					range.id ? eq(expenses.id, range.id) : undefined
 				)
 			)
 			.orderBy(desc(expenses.date), desc(expenses.createdAt)),
@@ -136,7 +137,8 @@ export async function listExpenses(
 export async function createExpense(
 	db: Database,
 	context: AuditContext,
-	input: ExpenseInput
+	input: ExpenseInput,
+	id: string = crypto.randomUUID()
 ): Promise<
 	{ ok: true; id: string } | { ok: false; reason: 'unknown-scope' | 'unknown-service-provider' }
 > {
@@ -147,7 +149,6 @@ export async function createExpense(
 		return { ok: false, reason: 'unknown-service-provider' };
 	}
 	await assertQuota(db, accountId, 'expenses');
-	const id = crypto.randomUUID();
 	const row = {
 		id,
 		accountId,
