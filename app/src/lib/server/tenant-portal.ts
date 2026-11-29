@@ -446,8 +446,10 @@ async function meterUnit(db: Database, meterId: string): Promise<string | null> 
 
 /**
  * Turns a Schadensmeldung into an open repair task of the lease, with the photos as its
- * documents. The photos are stored after the task, so they can name it; one that cannot be
- * stored (the account's storage is full) leaves the task without it.
+ * documents. The task is due on the day of the report, so the landlord's Hinweise, the
+ * Fristenübersicht and the calendar tell about it, and it stands among the due tasks rather than
+ * after the undated ones. The photos are stored after the task, so they can name it; one that
+ * cannot be stored (the account's storage is full) leaves the task without it.
  */
 export async function reportDamage(
 	db: Database,
@@ -478,7 +480,7 @@ export async function reportDamage(
 			accountId,
 			title,
 			category: 'repair',
-			dueDate: null,
+			dueDate: day,
 			propertyId: lease.property.id,
 			leaseId: lease.id,
 			note: damageNote({
