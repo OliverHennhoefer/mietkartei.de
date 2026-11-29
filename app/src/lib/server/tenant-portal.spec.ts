@@ -322,6 +322,7 @@ describe('reportDamage', () => {
 		expect(task).toMatchObject({
 			title: 'Schaden: Wasserhahn tropft',
 			category: 'repair',
+			dueDate: '2026-11-27',
 			leaseId,
 			propertyId,
 			done: false,
