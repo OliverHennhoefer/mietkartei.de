@@ -22,7 +22,6 @@ import {
 	type LeasePartyRefusal
 } from '#lib/server/leases.ts';
 import { listLedger } from '#lib/server/ledger.ts';
-import { rentOnDate } from '#lib/server/rents.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import { listTenants } from '#lib/server/tenants.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -34,15 +33,14 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
 	const { lease } = await parent();
 	const date = today();
-	const [persons, rent, ledger, movements, deletion, allTenants] = await Promise.all([
+	const [persons, ledger, movements, deletion, allTenants] = await Promise.all([
 		listLeasePersons(locals.db, accountId, lease.id),
-		rentOnDate(locals.db, accountId, lease.id, date),
 		listLedger(locals.db, accountId, lease.id),
 		listDepositMovements(locals.db, accountId, lease.id),
 		leaseDeletion(locals.db, accountId, lease.id),
 		listTenants(locals.db, accountId)
 	]);
-	const current = rent ?? lease.currentRent;
+	const current = lease.currentRent;
 	// ?bearbeiten=<id> opens a later row of the persons history in the edit dialog; the first
 	// one belongs to the lease.
 	const editing = persons.slice(1).find((row) => row.id === url.searchParams.get('bearbeiten'));
