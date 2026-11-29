@@ -8,7 +8,7 @@ export type Field =
 	| {
 			type: 'string';
 			description: string;
-			format?: 'date';
+			format?: 'date' | 'uuid';
 			enum?: readonly string[];
 			maxLength?: number;
 	  }
@@ -31,6 +31,8 @@ export function schema(
 }
 
 export class InputError extends Error {}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Checks the input against the schema and returns it typed. With `fromText`, values arrive as
@@ -70,6 +72,10 @@ function parseValue(name: string, raw: unknown, field: Field, fromText: boolean)
 			}
 			if (field.format === 'date' && !isIsoDate(value)) {
 				throw new InputError(`"${name}" must be a date as YYYY-MM-DD.`);
+			}
+			if (field.format === 'uuid') {
+				if (!UUID.test(value)) throw new InputError(`"${name}" must be a UUID.`);
+				return value.toLowerCase();
 			}
 			if (field.enum && !field.enum.includes(value)) {
 				throw new InputError(`"${name}" must be one of ${field.enum.join(', ')}.`);

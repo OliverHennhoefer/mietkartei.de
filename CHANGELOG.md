@@ -21,6 +21,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
+- KI-Assistenten und REST-API: Ging die Antwort auf eine Buchung verloren, etwa nach einer Zeitüberschreitung, legte ein neuer Versuch die Zahlung, die Aufgabe, den Beleg oder die Ausgabe ein zweites Mal an. Diese Aufrufe nehmen jetzt eine selbst gewählte `requestId` an; derselbe Aufruf mit derselben `requestId` antwortet mit dem schon angelegten Datensatz, statt ihn doppelt anzulegen. Siehe [KI-Assistenten](https://docs.mietkartei.de/anleitungen/ki-assistenten/).
 - Export einspielen: Ein Export einer älteren Version von mietkartei verliert beim Einspielen in eine neuere nichts mehr. Der Export vermerkt jetzt, mit welchem Stand der Datenbank er geschrieben wurde, und das Einspielen holt nach, was sich seitdem geändert hat; Zuordnungsregeln aus einem Export von vor dem 23. November bekommen etwa ihren Namen. Ein Export einer neueren Version wird abgelehnt, statt Angaben wegzulassen, die die Instanz nicht kennt. Siehe [Umziehen und Daten mitnehmen](https://docs.mietkartei.de/anleitungen/umziehen/).
 
 ### Geändert

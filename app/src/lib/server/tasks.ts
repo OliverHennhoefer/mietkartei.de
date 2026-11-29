@@ -318,13 +318,13 @@ function providerOfExpenses(
 export async function createTask(
 	db: Database,
 	context: AuditContext,
-	input: TaskInput
+	input: TaskInput,
+	id: string = crypto.randomUUID()
 ): Promise<{ ok: true; id: string } | { ok: false; reason: TaskError }> {
 	const { accountId } = context;
 	await assertQuota(db, accountId, 'tasks');
 	const reason = await checkLinks(db, accountId, input);
 	if (reason) return { ok: false, reason };
-	const id = crypto.randomUUID();
 	await runBatch(db, [
 		db
 			.insert(tasks)

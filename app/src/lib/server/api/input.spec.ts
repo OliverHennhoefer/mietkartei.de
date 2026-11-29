@@ -8,7 +8,8 @@ const fields = schema(
 		status: { type: 'string', enum: ['open', 'done'], description: 'status' },
 		year: { type: 'integer', minimum: 1900, maximum: 2100, description: 'year' },
 		share: { type: 'number', minimum: 0, maximum: 1000, description: 'share' },
-		all: { type: 'boolean', description: 'all' }
+		all: { type: 'boolean', description: 'all' },
+		requestId: { type: 'string', format: 'uuid', description: 'requestId' }
 	},
 	['id']
 );
@@ -32,6 +33,15 @@ describe('parseInput', () => {
 		});
 	});
 
+	it('takes a UUID in lower case', () => {
+		expect(
+			parseInput({ id: 'a', requestId: '0D6F8E7A-3B1C-4E2A-9F5D-1A2B3C4D5E6F' }, fields)
+		).toEqual({
+			id: 'a',
+			requestId: '0d6f8e7a-3b1c-4e2a-9f5d-1a2b3c4d5e6f'
+		});
+	});
+
 	it('takes decimals for a number, as JSON or as text', () => {
 		expect(parseInput({ id: 'a', share: 85.5 }, fields)).toEqual({ id: 'a', share: 85.5 });
 		expect(parseInput({ id: 'a', share: '85.5' }, fields, true)).toEqual({ id: 'a', share: 85.5 });
@@ -51,6 +61,7 @@ describe('parseInput', () => {
 		[{ id: 'a', share: '85,5' }, 'must be a number'],
 		[{ id: 'a', share: 1000.5 }, 'at most 1000'],
 		[{ id: 'a', all: 'yes' }, 'true or false'],
+		[{ id: 'a', requestId: 'retry-1' }, 'must be a UUID'],
 		[{ id: 1 }, 'must be a string']
 	])('refuses %j', (input, message) => {
 		expect(() => parseInput(input, fields)).toThrow(InputError);
