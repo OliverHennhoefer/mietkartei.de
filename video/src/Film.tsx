@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, Sequence } from 'remotion';
+import { AbsoluteFill, Audio, Sequence, staticFile } from 'remotion';
 import { FoldWipe, Shot } from './components/Transitions';
 import { AppIntro } from './scenes/AppIntro';
 import { Assistant } from './scenes/Assistant';
@@ -18,6 +18,8 @@ const pan = { frames: MOVE };
 /** The whole film: nine scenes on one timeline (timeline.ts). */
 export const Film: React.FC = () => (
 	<AbsoluteFill style={{ background: color.paper, fontFamily, color: color.ink }}>
+		{/* The music, composed in code by scripts/score.mjs to the same timeline. */}
+		<Audio src={staticFile('score.wav')} />
 		<Sequence from={T.problem.from} durationInFrames={T.problem.duration} name="Problem">
 			<Problem />
 		</Sequence>

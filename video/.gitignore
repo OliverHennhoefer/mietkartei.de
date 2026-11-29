@@ -3,3 +3,5 @@
 # Copied and generated from assets/brand by scripts/sync-assets.mjs
 /public/fonts/
 /src/generated/
+# Composed by scripts/score.mjs
+/public/score.wav

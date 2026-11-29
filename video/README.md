@@ -1,9 +1,9 @@
 # Introduction film
 
-The 55-second introduction film of mietkartei, built with [Remotion](https://www.remotion.dev/) (React and TypeScript). Everything on screen is German; the code is English. The film has no sound and is meant to be understood without it, so it can autoplay muted on the website.
+The 55-second introduction film of mietkartei, built with [Remotion](https://www.remotion.dev/) (React and TypeScript). Everything on screen is German; the code is English. The film is meant to be understood without sound, so it works muted, but it has its own music.
 
 - 1920 × 1080, 60 fps, 3,330 frames (55.5 s)
-- H.264, yuv420p, CRF 16, BT.709: plays on the website, YouTube and social networks
+- H.264, yuv420p, CRF 16, BT.709, with AAC stereo sound: plays on the website, YouTube and social networks
 - Geist and the Registerfaltung from `assets/brand/`, copied and parsed at build time, never redrawn
 
 ## Preview, edit, render
@@ -17,7 +17,7 @@ npm run render        # out/mietkartei-einfuehrung.mp4
 npm run check         # TypeScript
 ```
 
-Each command first runs `scripts/sync-assets.mjs`, which copies Geist into `public/fonts/` and turns `assets/brand/register/lockup-highlight.svg` into `src/generated/brand.ts`. Both outputs are generated and ignored by git.
+Each command first runs `scripts/sync-assets.mjs`, which copies Geist into `public/fonts/` and turns `assets/brand/register/lockup-highlight.svg` into `src/generated/brand.ts`, and `scripts/score.mjs`, which composes the music into `public/score.wav`. All three outputs are generated and ignored by git.
 
 Remotion downloads its own Chrome Headless Shell on first use. Where that is not possible, point it at an installed one:
 
@@ -65,6 +65,12 @@ Next to it, `buehne.webp` (frame 31.2 s) is the poster on the homepage stage, wh
 | 0:39 | KI-Assistenten | Read-only access, then „Wer ist mit der Miete im Rückstand?“ answered from the same data. |
 | 0:44 | Prinzipien | Open Source. Deine Daten bleiben deine Daten. Keine Anbieterbindung. 5 € im Monat, egal wie viele Wohnungen, selbst betrieben kostenlos. |
 | 0:51 | Abschluss | The price's yellow block travels into the lockup. „Die Hausverwaltung von Vermietern für Vermieter.“ mietkartei.de, „Demo ausprobieren. Ohne Anmeldung.“ |
+
+## Music
+
+`scripts/score.mjs` composes the music from code: plucked strings (Karplus–Strong), a soft additive piano, pads, a sine bass, and index cards as percussion (flicked cards as hi-hats, a card slapped on the table as the backbeat), with a Freeverb reverb. Nothing is sampled or licensed, so the music is the project's own, and the same script always writes the same file.
+
+It follows `src/timeline.ts`: D major at 120 bpm, with the first downbeat where the mark is complete (4.5 s). The paper pile gets a drone that resolves into the mark. The groove builds through the app and statement, and the bank and money scenes add bass and backbeat. The modules and assistant thin out to a pad, the dark part hits harder, and the lockup ends on a resolved chord. Each scene change has a whoosh, and the yellow block, the assistant's question and the price each get a bell. When the timeline changes, move the times in `CUT` at the top of the script. The mix is set to about −16 LUFS.
 
 ## Motion language
 
