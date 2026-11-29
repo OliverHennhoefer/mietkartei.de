@@ -33,8 +33,10 @@ export function openFileStorage(root = documentsDirectory()): Storage {
 			let size: number;
 			try {
 				size = (await stat(file)).size;
-			} catch {
-				return undefined;
+			} catch (error) {
+				// Only a file that is not there is missing; any other failure is not "no document".
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+				throw error;
 			}
 			const contentType = await readType(`${file}.type`);
 			const body = Readable.toWeb(createReadStream(file)) as ReadableStream;

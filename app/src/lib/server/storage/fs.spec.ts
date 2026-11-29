@@ -45,6 +45,13 @@ describe('openFileStorage', () => {
 		expect(await storage.get(storageKey('a', 'doc-2'))).toBeUndefined();
 	});
 
+	it('throws when the file cannot be read for another reason than being gone', async () => {
+		await storage.put(storageKey('a', 'doc-1'), new Uint8Array([1]), 'text/plain');
+		await expect(storage.get(storageKey('a', 'x'.repeat(300)))).rejects.toMatchObject({
+			code: 'ENAMETOOLONG'
+		});
+	});
+
 	it('falls back to a generic content type when its file is gone or empty', async () => {
 		const key = storageKey('a', 'doc-1');
 		await storage.put(key, new Uint8Array([1, 2, 3]), '');
