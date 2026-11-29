@@ -7,6 +7,7 @@ import {
 	leasePersons,
 	leaseTenants,
 	leaseUnits,
+	leases,
 	operatingCostStatements,
 	payments,
 	rentCharges,
@@ -248,6 +249,60 @@ describe('one lease per unit at a time', () => {
 				endDate: '2025-08-31'
 			})
 		).toEqual({ overlap: '2025-07-01' });
+	});
+
+	it('refuses the second of two leases saved at the same time', async () => {
+		const { unitId: flat } = await seedUnit(db, 'a', { name: 'Wohnung' });
+		const { unitId: parking } = await seedUnit(db, 'a', { name: 'Stellplatz' });
+		// Both pass the check before their batch (two tabs, owner and Mitverwalter at once).
+		const results = await Promise.all([
+			createLease(db, contextA, leaseInput(flat)),
+			createLease(
+				db,
+				contextA,
+				leaseInput(parking, { extraUnitIds: [flat], startDate: '2025-06-01' })
+			)
+		]);
+		expect(results.map((result) => result.ok)).toEqual([true, false]);
+		expect(results[1]).toEqual({ ok: false, reason: 'overlap', date: '2025-01-01' });
+		expect(await db.select().from(leases)).toHaveLength(1);
+		expect(await integrityProblems(db)).toEqual([]);
+
+		// An edit and an end that race a new lease into the same days are refused the same way.
+		const first = results[0];
+		if (!first.ok) throw new Error('setup failed');
+		const ended = await endLease(db, contextA, first.id, {
+			terminatedAt: '2025-03-01',
+			terminatedBy: 'tenant',
+			endDate: '2025-06-30'
+		});
+		expect(ended).toBe('ended');
+		const lease = await getLease(db, 'a', first.id);
+		const [edit, end, next] = await Promise.all([
+			updateLease(db, contextA, first.id, { ...leaseInputOf(lease!), endDate: '2025-08-31' }),
+			endLease(db, contextA, first.id, {
+				terminatedAt: '2025-03-01',
+				terminatedBy: 'tenant',
+				endDate: '2025-09-30'
+			}),
+			createLease(db, contextA, leaseInput(flat, { startDate: '2025-07-01' }))
+		]);
+		expect(edit).toEqual({ ok: true });
+		expect(end).toBe('ended');
+		expect(next).toEqual({ ok: false, reason: 'overlap', date: '2025-01-01' });
+		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('is checked by integrityProblems', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const first = await createLease(db, contextA, leaseInput(unitId, { endDate: '2025-06-30' }));
+		const second = await createLease(db, contextA, leaseInput(unitId, { startDate: '2025-07-01' }));
+		if (!first.ok || !second.ok) throw new Error('setup failed');
+		expect(await integrityProblems(db)).toEqual([]);
+		await db.update(leases).set({ endDate: '2025-07-01' }).where(eq(leases.id, first.id));
+		expect(await integrityProblems(db)).toEqual([
+			'2 leases share a unit on a day with another lease'
+		]);
 	});
 
 	it('does not look at the units of another account', async () => {

@@ -21,6 +21,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
+- Mietverträge und Betriebskostenabrechnungen: Wer zwei Mietverträge für dieselbe Einheit im selben Zeitraum oder zwei sich überschneidende Abrechnungszeiträume für ein Objekt gleichzeitig speichert, etwa in zwei Tabs oder zusammen mit einem Mitverwalter, bekommt für den zweiten jetzt dieselbe Ablehnung wie sonst auch. Bisher konnten in diesem Fall beide gespeichert werden.
 - Export einspielen: Ein Export einer älteren Version von mietkartei verliert beim Einspielen in eine neuere nichts mehr. Der Export vermerkt jetzt, mit welchem Stand der Datenbank er geschrieben wurde, und das Einspielen holt nach, was sich seitdem geändert hat; Zuordnungsregeln aus einem Export von vor dem 23. November bekommen etwa ihren Namen. Ein Export einer neueren Version wird abgelehnt, statt Angaben wegzulassen, die die Instanz nicht kennt. Siehe [Umziehen und Daten mitnehmen](https://docs.mietkartei.de/anleitungen/umziehen/).
 
 ### Geändert

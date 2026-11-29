@@ -1,5 +1,5 @@
 import { mainFirst } from '../domain/addressee';
-import { and, asc, desc, eq, gte, inArray, lt, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import { currentParties } from '../domain/lease-parties';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type DateRange, type IsoDate } from '../dates';
@@ -860,6 +860,64 @@ async function nameOfProperty(
 	return row?.name;
 }
 
+/**
+ * The SQL condition that the statement row of the surrounding query shares a month with a
+ * statement of another period of its property; versions of the same period are corrections.
+ * Shared with integrityProblems.
+ */
+export function overlapsOtherPeriod(): SQL {
+	const statement = operatingCostStatements;
+	return sql`exists (
+		select 1 from operating_cost_statements other
+		where other.account_id = ${statement.accountId}
+			and other.property_id = ${statement.propertyId}
+			and other.id <> ${statement.id}
+			and not (other.period_start = ${statement.periodStart} and other.period_end = ${statement.periodEnd})
+			and other.period_start <= ${statement.periodEnd}
+			and ${statement.periodStart} <= other.period_end
+	)`;
+}
+
+/**
+ * Why a new statement of the property and period is refused, from every statement whose period
+ * touches it: the same period is corrected instead, an overlapping one would settle the shared
+ * months twice. Undefined when nothing is in the way.
+ */
+async function periodConflict(
+	db: Database,
+	accountId: string,
+	input: { propertyId: string; periodStart: IsoDate; periodEnd: IsoDate }
+): Promise<string | undefined> {
+	const overlapping = await db
+		.select({
+			id: operatingCostStatements.id,
+			status: operatingCostStatements.status,
+			periodStart: operatingCostStatements.periodStart,
+			periodEnd: operatingCostStatements.periodEnd
+		})
+		.from(operatingCostStatements)
+		.where(
+			and(
+				eq(operatingCostStatements.accountId, accountId),
+				eq(operatingCostStatements.propertyId, input.propertyId),
+				lte(operatingCostStatements.periodStart, input.periodEnd),
+				gte(operatingCostStatements.periodEnd, input.periodStart)
+			)
+		)
+		.orderBy(asc(operatingCostStatements.periodStart));
+	const existing = overlapping.find(
+		(row) => row.periodStart === input.periodStart && row.periodEnd === input.periodEnd
+	);
+	if (existing) {
+		return existing.status === 'draft'
+			? 'Für dieses Objekt und diesen Zeitraum gibt es schon einen Entwurf.'
+			: 'Für dieses Objekt und diesen Zeitraum gibt es schon eine freigegebene Abrechnung; erstelle dort eine Korrektur.';
+	}
+	const [other] = overlapping;
+	if (!other) return undefined;
+	return `Der Zeitraum überschneidet sich mit der Abrechnung ${periodLabel(other.periodStart, other.periodEnd)} (${other.status === 'draft' ? 'Entwurf' : 'freigegeben'}); jeder Monat darf nur einmal abgerechnet werden.`;
+}
+
 /** Creates a draft for the property and period; its result is computed whenever it is shown. */
 export async function createStatement(
 	db: Database,
@@ -869,71 +927,50 @@ export async function createStatement(
 	const { accountId } = context;
 	const periodError = validatePeriod(input.periodStart, input.periodEnd);
 	if (periodError) return { ok: false, message: periodError };
-	// Every statement of the property whose period touches the new one: the same period is
-	// corrected instead, an overlapping one would settle the shared months twice.
-	const [overlapping, propertyName] = await Promise.all([
-		db
-			.select({
-				id: operatingCostStatements.id,
-				status: operatingCostStatements.status,
-				periodStart: operatingCostStatements.periodStart,
-				periodEnd: operatingCostStatements.periodEnd
-			})
-			.from(operatingCostStatements)
-			.where(
-				and(
-					eq(operatingCostStatements.accountId, accountId),
-					eq(operatingCostStatements.propertyId, input.propertyId),
-					lte(operatingCostStatements.periodStart, input.periodEnd),
-					gte(operatingCostStatements.periodEnd, input.periodStart)
-				)
-			)
-			.orderBy(asc(operatingCostStatements.periodStart)),
+	const [conflict, propertyName] = await Promise.all([
+		periodConflict(db, accountId, input),
 		nameOfProperty(db, accountId, input.propertyId)
 	]);
-	const existing = overlapping.find(
-		(row) => row.periodStart === input.periodStart && row.periodEnd === input.periodEnd
-	);
-	if (existing) {
-		return {
-			ok: false,
-			message:
-				existing.status === 'draft'
-					? 'Für dieses Objekt und diesen Zeitraum gibt es schon einen Entwurf.'
-					: 'Für dieses Objekt und diesen Zeitraum gibt es schon eine freigegebene Abrechnung; erstelle dort eine Korrektur.'
-		};
-	}
-	if (overlapping.length > 0) {
-		const other = overlapping[0];
-		return {
-			ok: false,
-			message: `Der Zeitraum überschneidet sich mit der Abrechnung ${periodLabel(other.periodStart, other.periodEnd)} (${other.status === 'draft' ? 'Entwurf' : 'freigegeben'}); jeder Monat darf nur einmal abgerechnet werden.`
-		};
-	}
+	if (conflict) return { ok: false, message: conflict };
 	if (propertyName === undefined) return { ok: false, message: 'Dieses Objekt gibt es nicht.' };
 	await assertQuota(db, accountId, 'operatingCostStatements');
 
 	const id = crypto.randomUUID();
 	const label = periodLabel(input.periodStart, input.periodEnd);
-	await runBatch(db, [
-		db.insert(operatingCostStatements).values({
-			id,
-			accountId,
-			propertyId: input.propertyId,
-			periodStart: input.periodStart,
-			periodEnd: input.periodEnd,
-			version: 1,
-			status: 'draft'
-		}),
-		auditEntry(
-			db,
-			context,
-			'statement',
-			id,
-			'create',
-			`${statementName(label, propertyName)} als Entwurf angelegt`
-		)
-	]);
+	try {
+		await runBatch(db, [
+			db.insert(operatingCostStatements).values({
+				id,
+				accountId,
+				propertyId: input.propertyId,
+				periodStart: input.periodStart,
+				periodEnd: input.periodEnd,
+				version: 1,
+				status: 'draft'
+			}),
+			auditEntry(
+				db,
+				context,
+				'statement',
+				id,
+				'create',
+				`${statementName(label, propertyName)} als Entwurf angelegt`
+			),
+			// The check above is only a read, so two requests can both pass it: the second batch
+			// copies the new row onto its own primary key, which the key refuses, and fails whole.
+			db.insert(operatingCostStatements).select(
+				db
+					.select()
+					.from(operatingCostStatements)
+					.where(and(eq(operatingCostStatements.id, id), overlapsOtherPeriod()))
+			)
+		]);
+	} catch (cause) {
+		// A request that ran first created this period or one overlapping it: say so as above.
+		const conflict = await periodConflict(db, accountId, input);
+		if (conflict) return { ok: false, message: conflict };
+		throw cause;
+	}
 	return { ok: true, id };
 }
 
