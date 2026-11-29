@@ -1,10 +1,11 @@
 // Composes the film's music and writes it to public/score.wav. Everything is synthesised here,
-// from oscillators, plucked strings and filtered noise, so the music is the project's own and
-// renders the same on every machine. Times are in seconds and follow src/timeline.ts.
+// so the music is the project's own and renders the same on every machine. Times are in seconds
+// and follow src/timeline.ts.
 //
-// The palette comes from the film: index cards flicked like hi-hats, a plucked string for the
-// figures, a soft piano for the chords, a low bass for the dark part. D major, 120 bpm, with
-// the groove's downbeats starting where the mark is complete (4.5 s).
+// A felt piano over a quiet string pad, nothing else: D major, a calm quarter-note pulse of
+// 120 bpm, one chord every two bars. A few single notes over the pile of paper resolve when the
+// mark is complete (4.5 s); the left hand joins with the bank scene; the modules and the
+// assistant thin out; the dark part pulses in low octaves; the lockup ends on the full chord.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -84,336 +85,203 @@ function filter(buffer, type, cutoff, q = 0.7) {
 	return buffer;
 }
 
+
 // ---------- instruments ----------
 
-/** A plucked string (Karplus–Strong), bright and short like a kalimba. */
-function pluck(note, { length = 1.6, brightness = 0.5, decay = 0.996 } = {}) {
-	const frequency = midi(note);
-	const period = Math.max(2, Math.round(RATE / frequency));
-	const line = new Float32Array(period);
-	for (let i = 0; i < period; i++) line[i] = noise();
-	filter(line, 'low', 1500 + 6000 * brightness);
-	const out = new Float32Array(Math.round(length * RATE));
-	let index = 0;
-	let previous = 0;
-	for (let i = 0; i < out.length; i++) {
-		const current = line[index];
-		const next = decay * (0.5 * (current + previous));
-		previous = current;
-		line[index] = next;
-		index = (index + 1) % period;
-		// A short body resonance and a fade at the end.
-		const fade = Math.min(1, (out.length - i) / (0.05 * RATE));
-		out[i] = current * fade;
-	}
-	return out;
-}
-
-/** A soft piano: a few partials with their own decays, a felt-like attack and slight detune. */
-function piano(note, { length = 3.5, velocity = 0.7 } = {}) {
+/**
+ * A felt piano. Each note has two or three slightly detuned strings, stretched partials whose
+ * high ones die first, a two-stage decay (the prompt sound and the long aftersound), a soft
+ * hammer and a damper at the end. Velocity sets loudness and how much high partials come through.
+ */
+function piano(note, { length = 3, velocity = 0.5 } = {}) {
 	const f = midi(note);
-	const out = new Float32Array(Math.round(length * RATE));
-	const partials = [
-		[1, 1, 1.4],
-		[2, 0.42, 1.0],
-		[3, 0.16, 0.7],
-		[4, 0.08, 0.5],
-		[5, 0.04, 0.35],
-		[6, 0.02, 0.25]
-	];
-	const lift = 0.6 + 0.4 * velocity;
-	for (const [k, amp, decay] of partials) {
-		const inharmonic = k * (1 + 0.0004 * k * k);
-		const phase = random() * Math.PI * 2;
-		for (let i = 0; i < out.length; i++) {
-			const t = i / RATE;
-			const env = Math.exp(-t / (decay * (f < 200 ? 1.6 : 1))) * Math.min(1, t / 0.006);
-			out[i] += amp * lift ** k * env * Math.sin(2 * Math.PI * f * inharmonic * t + phase);
-		}
-	}
-	for (let i = 0; i < out.length; i++) out[i] *= velocity * Math.min(1, (out.length - i) / (0.2 * RATE));
-	return out;
-}
-
-/** A pad of detuned, gently filtered additive voices with a slow attack and release. */
-function pad(notes, length, { attack = 1.2, release = 1.5, brightness = 0.35 } = {}) {
-	const out = new Float32Array(Math.round((length + release) * RATE));
-	for (const note of notes) {
-		for (const detune of [-0.006, 0, 0.0055]) {
-			const f = midi(typeof note === 'string' ? n(note) : note) * (1 + detune);
-			const phase = random() * Math.PI * 2;
-			for (let k = 1; k <= 6; k++) {
-				const amp = (1 / k) * Math.exp(-(k - 1) * (1 - brightness) * 1.1);
-				const w = 2 * Math.PI * f * k;
-				for (let i = 0; i < out.length; i++) out[i] += amp * Math.sin(w * (i / RATE) + phase * k);
+	const ring = Math.min(9, 5.5 * Math.sqrt(261.6 / f));
+	const total = Math.min(length, ring) + 0.35;
+	const out = new Float32Array(Math.round(total * RATE));
+	const strings = f < 110 ? [0] : f < 250 ? [-0.6, 0.6] : [-0.9, 0, 0.8];
+	const inharmonicity = 0.00025 * (f / 261.6) ** 0.6;
+	const tone = 0.22 + 0.5 * velocity;
+	for (let k = 1; k <= 18; k++) {
+		const partial = f * k * Math.sqrt(1 + inharmonicity * k * k);
+		if (partial > 9000) break;
+		const amplitude = (1 / k ** 1.15) * Math.exp(-(k - 1) * (1 - tone) * 0.55) * (k === 1 ? 0.85 : 1);
+		const tau = ring / (1 + 0.45 * (k - 1));
+		for (const cents of strings) {
+			const w = (2 * Math.PI * partial * 2 ** (cents / 1200)) / RATE;
+			const c = Math.cos(w);
+			const s = Math.sin(w);
+			let re = Math.cos(random() * Math.PI * 2);
+			let im = Math.sin(Math.acos(re));
+			const a = amplitude / strings.length;
+			const fast = Math.exp(-1 / (0.22 * tau * RATE));
+			const slow = Math.exp(-1 / (tau * RATE));
+			let e1 = 0.65;
+			let e2 = 0.35;
+			for (let i = 0; i < out.length; i++) {
+				out[i] += a * (e1 + e2) * re;
+				const nextRe = re * c - im * s;
+				im = re * s + im * c;
+				re = nextRe;
+				e1 *= fast;
+				e2 *= slow;
 			}
 		}
 	}
-	const scale = 1 / (notes.length * 3);
+	// The felt hammer: a few milliseconds of soft, low noise.
+	for (let i = 0; i < 0.012 * RATE; i++) out[i] += 0.05 * velocity * noise() * Math.exp(-i / (0.003 * RATE));
+	filter(out, 'low', 900 + 3800 * velocity, 0.6);
+	const end = Math.min(length, ring);
 	for (let i = 0; i < out.length; i++) {
 		const t = i / RATE;
-		const env = Math.min(1, t / attack) * (t > length ? Math.max(0, 1 - (t - length) / release) : 1);
-		out[i] *= env * scale;
+		const attack = Math.min(1, t / 0.004);
+		const damper = t < end ? 1 : Math.exp(-(t - end) / 0.09);
+		out[i] *= velocity * attack * damper;
 	}
 	return out;
 }
 
-/** A round bass: sine with a touch of the second harmonic and soft saturation. */
-function bass(note, length, { velocity = 0.8 } = {}) {
-	const f = midi(note);
-	const out = new Float32Array(Math.round((length + 0.08) * RATE));
+/** A soft string pad: detuned voices with a slow vibrato, filtered warm, long attack and release. */
+function pad(notes, length, { attack = 2, release = 2.5, brightness = 0.25 } = {}) {
+	const out = new Float32Array(Math.round((length + release) * RATE));
+	for (const note of notes) {
+		const base = midi(typeof note === 'string' ? n(note) : note);
+		for (const detune of [-0.004, 0.0035]) {
+			const rate = 4.4 + random();
+			const offset = random() * 6;
+			for (let k = 1; k <= 7; k++) {
+				const amplitude = (1 / k) * Math.exp(-(k - 1) * (1 - brightness) * 1.2);
+				let phase = random() * Math.PI * 2;
+				for (let i = 0; i < out.length; i++) {
+					const t = i / RATE;
+					const vibrato = 1 + 0.0016 * Math.sin(2 * Math.PI * rate * t + offset);
+					phase += (2 * Math.PI * base * (1 + detune) * k * vibrato) / RATE;
+					out[i] += amplitude * Math.sin(phase);
+				}
+			}
+		}
+	}
+	filter(out, 'low', 600 + 2400 * brightness, 0.5);
+	const scale = 1 / (notes.length * 2);
 	for (let i = 0; i < out.length; i++) {
 		const t = i / RATE;
-		const env = Math.min(1, t / 0.008) * Math.exp(-t / 1.2) * Math.min(1, (out.length - i) / (0.06 * RATE));
-		const x = Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(4 * Math.PI * f * t);
-		out[i] = velocity * env * Math.tanh(1.4 * x);
+		const rise = Math.min(1, t / attack);
+		const fall = t > length ? Math.max(0, 1 - (t - length) / release) : 1;
+		out[i] *= scale * rise * rise * fall;
 	}
 	return out;
 }
 
-/** A soft kick: a sine falling from 110 to 48 Hz. */
-function kick(velocity = 1) {
-	const out = new Float32Array(Math.round(0.45 * RATE));
-	let phase = 0;
-	for (let i = 0; i < out.length; i++) {
-		const t = i / RATE;
-		const f = 48 + 62 * Math.exp(-t / 0.035);
-		phase += (2 * Math.PI * f) / RATE;
-		out[i] = velocity * Math.sin(phase) * Math.exp(-t / 0.16) * Math.min(1, t / 0.002);
-	}
-	return out;
-}
-
-/** An index card flicked: a short burst of band-passed noise with a click. */
-function flick({ tone = 3800, length = 0.05, velocity = 1 } = {}) {
-	const out = new Float32Array(Math.round(length * 2.5 * RATE));
-	for (let i = 0; i < out.length; i++) out[i] = noise() * Math.exp(-i / (length * RATE * 0.35));
-	filter(out, 'band', tone, 1.4);
-	out[0] += 0.15;
-	for (let i = 0; i < out.length; i++) out[i] *= velocity * 2.2;
-	return out;
-}
-
-/** A card slapped on the table, the backbeat: a low thump under a wider burst of noise. */
-function slap(velocity = 1) {
-	const out = new Float32Array(Math.round(0.3 * RATE));
-	const body = new Float32Array(out.length);
-	for (let i = 0; i < out.length; i++) {
-		const t = i / RATE;
-		out[i] = noise() * Math.exp(-t / 0.045);
-		body[i] = Math.sin(2 * Math.PI * 180 * t) * Math.exp(-t / 0.03);
-	}
-	filter(out, 'band', 1900, 0.9);
-	for (let i = 0; i < out.length; i++) out[i] = velocity * (1.8 * out[i] + 0.5 * body[i]);
-	return out;
-}
-
-/** A bell: two-operator FM with a long, clean decay. */
-function bell(note, { length = 3, velocity = 0.6 } = {}) {
-	const f = midi(note);
+/** A low sine that swells and fades, felt more than heard, under the cut into the dark part. */
+function swell(note, length, peak) {
+	const f = midi(n(note));
 	const out = new Float32Array(Math.round(length * RATE));
-	for (let i = 0; i < out.length; i++) {
-		const t = i / RATE;
-		const index = 2.2 * Math.exp(-t / 0.25);
-		const modulator = Math.sin(2 * Math.PI * f * 3.5 * t);
-		out[i] = velocity * Math.sin(2 * Math.PI * f * t + index * modulator) * Math.exp(-t / 0.9) * Math.min(1, t / 0.002);
-	}
-	return out;
-}
-
-/** Air moving along with a card: noise whose band rises and falls across the move. */
-function whoosh(length, { peak = 0.6, from = 400, to = 5000, velocity = 1 } = {}) {
-	const out = new Float32Array(Math.round(length * RATE));
-	for (let i = 0; i < out.length; i++) out[i] = noise();
-	filter(out, 'band', (t) => from * (to / from) ** Math.min(1, t / (length * peak)), 1.1);
 	for (let i = 0; i < out.length; i++) {
 		const x = i / out.length;
-		const env = x < peak ? (x / peak) ** 2 : ((1 - x) / (1 - peak)) ** 1.5;
-		out[i] *= velocity * env * 1.6;
+		const env = x < peak ? Math.sin((Math.PI / 2) * (x / peak)) : Math.cos((Math.PI / 2) * ((x - peak) / (1 - peak)));
+		out[i] = env * Math.sin((2 * Math.PI * f * i) / RATE);
 	}
 	return out;
 }
 
-/** A riser: filtered noise and a sine sweeping up into a downbeat. */
-function riser(length, { velocity = 1 } = {}) {
-	const out = new Float32Array(Math.round(length * RATE));
-	for (let i = 0; i < out.length; i++) out[i] = noise();
-	filter(out, 'band', (t) => 300 * 20 ** (t / length), 2);
-	let phase = 0;
-	for (let i = 0; i < out.length; i++) {
-		const x = i / out.length;
-		phase += (2 * Math.PI * (220 * 4 ** x)) / RATE;
-		out[i] = velocity * x ** 2.2 * (0.9 * out[i] + 0.12 * Math.sin(phase));
-	}
-	return out;
-}
+// ---------- playing ----------
 
-/** A deep impact for the cut into the dark part. */
-function boom(velocity = 1) {
-	const out = new Float32Array(Math.round(2.6 * RATE));
-	let phase = 0;
-	for (let i = 0; i < out.length; i++) {
-		const t = i / RATE;
-		phase += (2 * Math.PI * (38 + 40 * Math.exp(-t / 0.08))) / RATE;
-		out[i] = velocity * Math.sin(phase) * Math.exp(-t / 0.7) * Math.min(1, t / 0.003);
-	}
-	return out;
+/** Plays a piano note with a little human looseness in time and touch. */
+function play(name, t, velocity, { length = 3, pan = 0, send = 0.45, gain = 0.5 } = {}) {
+	const loose = (random() - 0.5) * 0.016;
+	const touch = velocity * (0.92 + 0.16 * random());
+	add(piano(n(name), { length, velocity: touch }), t + loose, { gain, pan, send });
+}
+/** A chord, rolled a little from the bottom, panned from left (low) to right (high). */
+function chord(names, t, velocity, { length = 4, roll = 0.018, gain = 0.5 } = {}) {
+	names.forEach((name, i) => {
+		const pan = names.length > 1 ? -0.35 + (0.7 * i) / (names.length - 1) : 0;
+		play(name, t + i * roll, velocity * (i === names.length - 1 ? 1.08 : 1), { length, pan, gain });
+	});
 }
 
 // ---------- the score ----------
+// D major. The pulse is a quarter note of 0.5 s (120 bpm), felt as a slow half-time.
 const bar = (k, beat = 0) => START + k * BAR + beat * BEAT;
 
-// Chords of the bright part, two bars each, and the same in a darker order for the dark part.
-const CHORDS = [
-	{ root: 'D2', piano: ['A3', 'D4', 'F#4', 'C#5', 'E5'], arp: ['D4', 'A4', 'C#5', 'E5', 'F#5', 'E5', 'C#5', 'A4'] },
-	{ root: 'B1', piano: ['F#3', 'B3', 'D4', 'A4', 'C#5'], arp: ['B3', 'F#4', 'A4', 'C#5', 'D5', 'C#5', 'A4', 'F#4'] },
-	{ root: 'G1', piano: ['D3', 'G3', 'B3', 'F#4', 'C#5'], arp: ['G3', 'D4', 'F#4', 'B4', 'C#5', 'B4', 'F#4', 'D4'] },
-	{ root: 'A1', piano: ['E3', 'A3', 'B3', 'E4', 'F#4'], arp: ['A3', 'E4', 'F#4', 'B4', 'E5', 'B4', 'F#4', 'E4'] }
+const HARMONY = [
+	{ left: ['D2', 'A2'], right: ['F#3', 'A3', 'C#4', 'E4'], line: ['F#4', 'A4', 'E5', 'A4', 'F#4', 'A4', 'D5', 'A4'], top: 'A5', pad: ['D3', 'A3', 'F#4'] },
+	{ left: ['B1', 'F#2'], right: ['D3', 'A3', 'C#4', 'F#4'], line: ['D4', 'F#4', 'C#5', 'F#4', 'D4', 'F#4', 'B4', 'F#4'], top: 'F#5', pad: ['B2', 'F#3', 'D4'] },
+	{ left: ['G1', 'D2'], right: ['B2', 'F#3', 'A3', 'D4'], line: ['B3', 'D4', 'A4', 'D4', 'B3', 'D4', 'F#4', 'D4'], top: 'D5', pad: ['G2', 'D3', 'B3'] },
+	{ left: ['A1', 'E2'], right: ['D3', 'E3', 'A3', 'C#4'], line: ['C#4', 'E4', 'A4', 'E4', 'D4', 'E4', 'B4', 'E4'], top: 'E5', pad: ['A2', 'E3', 'C#4'] }
 ];
-const chordAt = (k) => CHORDS[Math.floor(k / 2) % 4];
 
-// 1. The pile of paper (0–4.5 s): a low drone, cards falling into place, a tension that resolves
-//    when the mark is complete.
-add(pad(['D2', 'A2', 'Eb3'], 3.4, { attack: 1.8, release: 1.4, brightness: 0.2 }), 0, { gain: 0.32, send: 0.4 });
-for (const [time, tone, pan] of [
-	[0.25, 4200, -0.5], [0.62, 3400, 0.4], [0.95, 4600, -0.2], [1.3, 3000, 0.6], [1.62, 3900, -0.6],
-	[1.9, 4400, 0.2], [2.2, 3600, -0.3], [2.45, 4800, 0.5], [2.7, 3200, -0.5], [2.9, 4100, 0.3],
-	[3.1, 3700, -0.1], [3.27, 4500, 0.4], [3.43, 3300, -0.4], [3.58, 4300, 0.1], [3.72, 3800, -0.2],
-	[3.84, 4700, 0.3], [3.95, 3500, -0.3], [4.05, 4200, 0.2]
-]) {
-	add(flick({ tone, velocity: 0.55 }), time, { gain: 0.5, pan, send: 0.25 });
-}
-add(pluck(n('Eb5'), { length: 1.2, brightness: 0.3 }), at(40), { gain: 0.2, pan: 0.2, send: 0.5 });
-add(pluck(n('D5'), { length: 1.6, brightness: 0.3 }), at(52), { gain: 0.18, pan: -0.2, send: 0.5 });
-add(riser(1.6), START - 1.6, { gain: 0.22, send: 0.3 });
+// 1. The pile of paper (0–4.5 s): a low pad and a few single notes, a suspension (G) that
+//    resolves into F# when the mark is complete.
+add(pad(['D2', 'A2', 'E3'], 3.6, { attack: 2.4, release: 2, brightness: 0.15 }), 0, { gain: 0.5, send: 0.5 });
+play('A4', at(40), 0.32, { length: 3, pan: 0.15 });
+play('E4', at(40) + 1.0, 0.26, { length: 3, pan: -0.1 });
+play('B4', at(40) + 2.0, 0.28, { length: 3, pan: 0.2 });
+play('G4', at(186), 0.3, { length: 2, pan: 0 }); // the papers fold
 
-// 2. The groove: from the mark to the cut into the dark part.
+// 2. From the mark to the cut into the dark part: one chord every two bars, a quiet line in
+//    quarter notes over it, the left hand joining with the bank scene.
 const GROOVE_BARS = Math.round((CUT.principles - START) / BAR); // 20 bars, 4.5 s → 44.5 s
-for (let k = 0; k < GROOVE_BARS; k++) {
-	const chord = chordAt(k);
+for (let k = 0; k < GROOVE_BARS; k += 2) {
+	const h = HARMONY[(k / 2) % 4];
 	const t = bar(k);
 	const section = t < CUT.bank - 0.3 ? 'a' : t < CUT.modules - 0.3 ? 'b' : 'c';
-	const firstOfChord = k % 2 === 0;
+	const strength = section === 'a' ? 0.4 : section === 'b' ? 0.46 : 0.36;
 
-	// Piano: the chord on the first bar of each pair, a lighter echo on the second.
-	if (firstOfChord) {
-		chord.piano.forEach((note, i) =>
-			add(piano(n(note), { length: 4.2, velocity: 0.42 }), t + i * 0.012, { gain: 0.26, pan: -0.25 + i * 0.12, send: 0.35 })
-		);
-	} else if (section !== 'c') {
-		chord.piano.slice(2).forEach((note, i) =>
-			add(piano(n(note), { length: 2.2, velocity: 0.28 }), t + BEAT * 1.5 + i * 0.015, { gain: 0.2, pan: 0.2 - i * 0.1, send: 0.35 })
-		);
-	}
+	chord([...h.left, ...h.right], t, strength, { length: 3.9 });
+	add(pad(h.pad, 2 * BAR - 0.3, { attack: 1.6, release: 2.2, brightness: section === 'b' ? 0.3 : 0.22 }), t, {
+		gain: section === 'c' ? 0.34 : 0.22,
+		send: 0.5
+	});
 
-	// Plucked figures in eighths: sparse at first, full from the second chord, thinned in the break.
-	for (let step = 0; step < 8; step++) {
-		const skip =
-			(k === 0 && step % 2 === 1) ||
-			(section === 'c' && step % 4 !== 0) ||
-			(section === 'a' && k < 2 && step >= 6);
-		if (skip) continue;
-		const note = n(chord.arp[step]) + (section === 'b' && k % 4 >= 2 ? 12 : 0);
-		const accent = step % 4 === 0 ? 1 : 0.7;
-		add(pluck(note, { length: 1.1, brightness: 0.45 + 0.2 * accent }), t + step * (BEAT / 2), {
-			gain: 0.17 * accent,
-			pan: Math.sin(step * 1.3 + k) * 0.55,
-			send: 0.3
-		});
-	}
+	// The line: from the second bar on, quarter notes, softer off the beat. In the break only the
+	// first note of each half bar.
+	h.line.forEach((name, step) => {
+		if (k === 0 && step < 4) return;
+		if (section === 'c' && step % 4 !== 0) return;
+		const velocity = (step % 2 === 0 ? 0.3 : 0.22) + (section === 'b' ? 0.04 : 0);
+		play(name, t + step * BEAT, velocity, { length: 1.4, pan: 0.25 });
+	});
 
-	// Cards as hi-hats on the off-eighths, slaps on two and four from the bank scene on.
-	for (let step = 0; step < 8; step++) {
-		const off = step % 2 === 1;
-		if (section === 'c' && !off) continue;
-		add(flick({ tone: off ? 5200 : 4200, length: off ? 0.04 : 0.025, velocity: off ? 0.5 : 0.25 }), t + step * (BEAT / 2) + 0.008, {
-			gain: section === 'c' ? 0.22 : 0.3,
-			pan: off ? 0.35 : -0.35,
-			send: 0.08
-		});
-	}
+	// The left hand: the root again on beat three, and on every half bar in the bank and money part.
 	if (section === 'b') {
-		add(slap(0.5), bar(k, 1), { gain: 0.32, pan: -0.05, send: 0.18 });
-		add(slap(0.55), bar(k, 3), { gain: 0.34, pan: 0.05, send: 0.18 });
+		play(h.left[0], t + 2 * BEAT, 0.34, { length: 1.8, pan: -0.3 });
+		play(h.left[0], t + 4 * BEAT, 0.36, { length: 1.8, pan: -0.3 });
+		play(h.left[1], t + 6 * BEAT, 0.3, { length: 1.8, pan: -0.25 });
 	}
-
-	// Kick on one and three once the app is up, a little push before each chord change.
-	if (section !== 'c' && k >= 1) {
-		add(kick(0.9), bar(k, 0), { gain: 0.55, send: 0 });
-		add(kick(0.7), bar(k, 2), { gain: 0.45, send: 0 });
-		if (!firstOfChord) add(kick(0.5), bar(k, 3.5), { gain: 0.35, send: 0 });
-	}
-
-	// Bass from the bank scene on: the root, syncopated.
-	if (section === 'b') {
-		const root = n(chord.root) + 12;
-		for (const [beat, length, velocity] of [
-			[0, 0.7, 0.9],
-			[1.5, 0.35, 0.6],
-			[2.5, 0.4, 0.7],
-			[3.5, 0.4, 0.55]
-		]) {
-			add(bass(root, length, { velocity }), bar(k, beat), { gain: 0.4, send: 0.02 });
-		}
-	}
-
-	// The break (modules, assistant): a pad holds the chord.
-	if (section === 'c' && firstOfChord) {
-		add(pad(chord.piano.map(n).map((m) => m - 12), BAR * 2 - 0.2, { attack: 0.8, release: 1.2, brightness: 0.3 }), t, { gain: 0.2, send: 0.45 });
-	}
+	// A long high note on each change from the bank scene on, and in the break.
+	if (section !== 'a') play(h.top, t + 0.02, 0.24, { length: 3.6, pan: 0.35 });
 }
+// The yellow block in the lockup and the question to the assistant: one high note each.
+play('F#5', at(270 + 62), 0.26, { length: 2.4, pan: 0.3 });
+play('A5', CUT.assistant + 0.7, 0.22, { length: 2.4, pan: 0.3 });
+// The break swells into the dark part.
+add(pad(['A2', 'E3', 'A3', 'C#4'], CUT.principles - CUT.wipe + 1.2, { attack: 2.4, release: 0.4, brightness: 0.35 }), CUT.wipe - 1.2, {
+	gain: 0.32,
+	send: 0.5
+});
 
-// Accents at the moments the picture asks for.
-add(kick(1), START, { gain: 0.6, send: 0 });
-add(bell(n('A5'), { velocity: 0.5 }), START, { gain: 0.18, pan: 0.15, send: 0.5 });
-add(bell(n('F#6'), { length: 2, velocity: 0.4 }), at(270 + 62), { gain: 0.13, pan: 0.3, send: 0.5 }); // yellow block
-add(bell(n('E6'), { length: 2, velocity: 0.35 }), CUT.assistant + 0.7, { gain: 0.12, pan: -0.3, send: 0.6 }); // the question
-for (const [time, length, velocity] of [
-	[CUT.statement - 0.75, 0.9, 0.9], // the dive into Betriebskosten
-	[CUT.bank, at(40), 0.7],
-	[CUT.finance, at(40), 0.7],
-	[CUT.modules, at(40), 0.6],
-	[CUT.assistant, at(40), 0.6],
-	[CUT.end, at(40), 0.5]
-]) {
-	add(whoosh(length, { velocity }), time, { gain: 0.16, pan: 0.2, send: 0.25 });
-}
-add(riser(CUT.principles - CUT.wipe + 1.2), CUT.wipe - 1.2, { gain: 0.26, send: 0.3 });
-
-// 3. The dark part (44.5–51.2 s): the same chords lower and fuller, in the darker order.
-const DARK = [CHORDS[1], CHORDS[2], CHORDS[0], CHORDS[3]];
-add(boom(1), CUT.principles, { gain: 0.5, send: 0.25 });
+// 3. The dark part (44.5–51.2 s): one chord a bar, lower, with the left hand pulsing in octaves.
+const DARK = [HARMONY[1], HARMONY[2], HARMONY[0], HARMONY[3]];
+add(swell('D1', 3.2, 0.12), CUT.principles - 0.1, { gain: 0.5, send: 0.1 });
 const DARK_BARS = Math.round((CUT.end + 0.5 - CUT.principles) / BAR);
 for (let k = 0; k < DARK_BARS; k++) {
-	const chord = DARK[Math.floor(k / 1) % 4];
+	const h = DARK[k % 4];
 	const t = CUT.principles + k * BAR;
-	chord.piano.forEach((note, i) =>
-		add(piano(n(note) - 12, { length: 2.6, velocity: 0.5 }), t + i * 0.01, { gain: 0.24, pan: -0.2 + i * 0.1, send: 0.3 })
-	);
-	add(kick(1), t, { gain: 0.42, send: 0 });
-	add(kick(0.8), t + 2 * BEAT, { gain: 0.34, send: 0 });
-	add(slap(0.6), t + BEAT, { gain: 0.26, send: 0.15 });
-	add(slap(0.65), t + 3 * BEAT, { gain: 0.28, send: 0.15 });
-	for (let step = 0; step < 8; step++) {
-		add(flick({ tone: 5600, length: 0.035, velocity: step % 2 ? 0.55 : 0.3 }), t + step * (BEAT / 2) + 0.006, { gain: 0.3, pan: step % 2 ? 0.4 : -0.4, send: 0.06 });
-		const note = n(chord.arp[step]);
-		if (step % 2 === 0) add(pluck(note, { length: 0.9, brightness: 0.6 }), t + step * (BEAT / 2), { gain: 0.15, pan: Math.sin(step + k) * 0.5, send: 0.25 });
+	chord(h.right, t, 0.42, { length: 1.95 });
+	add(pad(h.pad.map((name) => n(name) - 12), BAR - 0.2, { attack: 0.8, release: 1.4, brightness: 0.18 }), t, { gain: 0.3, send: 0.45 });
+	for (let beat = 0; beat < 4; beat++) {
+		const accent = beat === 0 ? 0.48 : 0.34;
+		play(h.left[0], t + beat * BEAT, accent, { length: 0.45, pan: -0.3, send: 0.3 });
+		play(h.left[0].replace(/\d/, (d) => String(Number(d) + 1)), t + beat * BEAT + 0.006, accent * 0.8, { length: 0.45, pan: -0.15, send: 0.3 });
 	}
-	const root = n(chord.root);
-	for (const [beat, length] of [[0, 0.9], [1.5, 0.4], [2.5, 0.9]]) {
-		add(bass(root, length, { velocity: 1 }), t + beat * BEAT, { gain: 0.3, send: 0 });
-	}
+	if (k % 2 === 1) play(h.top.replace(/\d/, (d) => String(Number(d) - 1)), t + BEAT, 0.28, { length: 1.4, pan: 0.3 });
 }
-add(bell(n('D6'), { length: 2.2, velocity: 0.45 }), CUT.price, { gain: 0.14, pan: -0.2, send: 0.5 }); // „5 € im Monat“
+play('D5', CUT.price, 0.26, { length: 2, pan: 0.25 }); // „5 € im Monat“
 
-// 4. The ending: the chord of the opening, now resolved, under the lockup; then a long tail.
-const FINAL = ['D3', 'A3', 'D4', 'F#4', 'A4', 'C#5', 'E5'];
-FINAL.forEach((note, i) => add(piano(n(note), { length: 4.5, velocity: 0.55 }), CUT.lockup + i * 0.018, { gain: 0.26, pan: -0.3 + i * 0.1, send: 0.45 }));
-add(bass(n('D2'), 2.5, { velocity: 0.9 }), CUT.lockup, { gain: 0.4, send: 0.05 });
-add(kick(1), CUT.lockup, { gain: 0.55, send: 0 });
-add(bell(n('A5'), { length: 3.5, velocity: 0.5 }), CUT.lockup + 0.02, { gain: 0.18, pan: 0.2, send: 0.6 });
-add(pad(['D3', 'A3', 'F#4', 'E5'], 2.6, { attack: 0.6, release: 1.4, brightness: 0.3 }), CUT.lockup, { gain: 0.16, send: 0.5 });
-add(flick({ tone: 4200, velocity: 0.7 }), CUT.lockup + 0.9, { gain: 0.35, pan: 0.3, send: 0.4 }); // the last card
+// 4. The ending: the chord of the opening, now complete, under the lockup, and a long tail.
+chord(['D2', 'A2', 'F#3', 'A3', 'C#4', 'E4', 'A4'], CUT.lockup, 0.46, { length: 4.5, roll: 0.03 });
+play('F#5', CUT.lockup + 0.9, 0.22, { length: 3.2, pan: 0.3 });
+add(pad(['D3', 'A3', 'F#4', 'C#5'], 2.8, { attack: 1, release: 1.4, brightness: 0.22 }), CUT.lockup, { gain: 0.24, send: 0.5 });
 
 // ---------- reverb (Freeverb) ----------
 function freeverb(input, offset) {
@@ -422,8 +290,8 @@ function freeverb(input, offset) {
 		return { buffer: new Float32Array(size), index: 0, store: 0 };
 	});
 	const allpasses = [556, 441, 341, 225].map((d) => ({ buffer: new Float32Array(Math.round(((d + offset) * RATE) / 44100)), index: 0 }));
-	const feedback = 0.86;
-	const damp = 0.3;
+	const feedback = 0.88;
+	const damp = 0.45;
 	const out = new Float32Array(input.length);
 	for (let i = 0; i < input.length; i++) {
 		const x = input[i] * 0.015;

@@ -68,9 +68,9 @@ Next to it, `buehne.webp` (frame 31.2 s) is the poster on the homepage stage, wh
 
 ## Music
 
-`scripts/score.mjs` composes the music from code: plucked strings (Karplus–Strong), a soft additive piano, pads, a sine bass, and index cards as percussion (flicked cards as hi-hats, a card slapped on the table as the backbeat), with a Freeverb reverb. Nothing is sampled or licensed, so the music is the project's own, and the same script always writes the same file.
+`scripts/score.mjs` composes the music from code: a felt piano (detuned strings, stretched partials with their own decays, a soft hammer, a damper) over a quiet string pad, with a Freeverb reverb. Nothing is sampled or licensed, so the music is the project's own, and the same script always writes the same file.
 
-It follows `src/timeline.ts`: D major at 120 bpm, with the first downbeat where the mark is complete (4.5 s). The paper pile gets a drone that resolves into the mark. The groove builds through the app and statement, and the bank and money scenes add bass and backbeat. The modules and assistant thin out to a pad, the dark part hits harder, and the lockup ends on a resolved chord. Each scene change has a whoosh, and the yellow block, the assistant's question and the price each get a bell. When the timeline changes, move the times in `CUT` at the top of the script. The mix is set to about −16 LUFS.
+It follows `src/timeline.ts`: D major, a calm quarter-note pulse at 120 bpm, one chord every two bars from where the mark is complete (4.5 s). A few single notes over the paper pile resolve into the first chord. A quiet line in quarter notes runs over the app and the statement, and the left hand joins with the bank scene. The modules and the assistant thin out to the pad, the dark part pulses in low octaves, and the lockup ends on the full chord. When the timeline changes, move the times in `CUT` at the top of the script. The mix is set to about −16 LUFS.
 
 ## Motion language
 
