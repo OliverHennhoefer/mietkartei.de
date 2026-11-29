@@ -1649,7 +1649,10 @@ export const tasks = sqliteTable(
 		repeatAnchor: text('repeat_anchor'),
 		done: bool('done', false),
 		doneAt: integer('done_at', { mode: 'timestamp_ms' }),
-		/** The open copy created when this repeating task was done; reopening removes it again. */
+		/**
+		 * The copy created when this repeating task was done; reopening removes it again while it is
+		 * open, and keeps the link to a copy done already, so the series is not copied twice.
+		 */
 		followUpId: text('follow_up_id'),
 		propertyId: text('property_id').references(() => properties.id, { onDelete: 'set null' }),
 		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'set null' }),

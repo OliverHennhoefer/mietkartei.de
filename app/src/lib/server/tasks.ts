@@ -410,7 +410,15 @@ export async function setDone(
 
 	if (done) {
 		const { dueDate: due, repeatMonths } = existing;
-		if (!due || !repeatMonths) {
+		// A task reopened after its copy was done already: the series goes on from that copy, so
+		// doing the task again leaves no second copy behind.
+		const [continued] = existing.followUpId
+			? await db
+					.select({ id: tasks.id })
+					.from(tasks)
+					.where(and(eq(tasks.accountId, accountId), eq(tasks.id, existing.followUpId)))
+			: [];
+		if (!due || !repeatMonths || continued) {
 			await runBatch(db, [
 				db.update(tasks).set({ done, doneAt: new Date() }).where(where),
 				auditEntry(db, context, 'task', taskId, 'update', `Aufgabe ${describe(existing)} erledigt`)
@@ -469,7 +477,11 @@ export async function setDone(
 		: [];
 	const removeFollowUp = followUp && !followUp.done;
 	await runBatch(db, [
-		db.update(tasks).set({ done, doneAt: null, followUpId: null }).where(where),
+		// A copy done already stays linked, so doing the task again does not copy it once more.
+		db
+			.update(tasks)
+			.set({ done, doneAt: null, followUpId: followUp?.done ? followUp.id : null })
+			.where(where),
 		...(removeFollowUp
 			? [
 					// Still open when the batch runs: a copy done in the meantime keeps its history.
