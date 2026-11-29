@@ -16,7 +16,7 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 
 <br>
 
-<a href="https://demo.mietkartei.de"><img src="assets/screenshots/rundgang.webp" alt="Rundgang durch mietkartei mit Beispieldaten: Aufgaben, Auswertung über mehrere Jahre, Rendite, Mietkonto, Bankabgleich, Betriebskostenabrechnungen, Anteil eines Mieters, Nebenkosten-Vergleich, Fristen und Mieterseite" width="900"></a>
+<a href="https://mietkartei.de/assets/film/mietkartei-einfuehrung.mp4"><img src="website/assets/film/vorschau.webp" alt="Film ansehen: mietkartei in 55 Sekunden, von der Nebenkostenabrechnung über Bankabgleich und Mietkonto bis zur Anlage V" width="900"></a>
 
 </div>
 
@@ -38,6 +38,12 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 - **KI-Assistenten:** Claude und ChatGPT beantworten Fragen wie „Wer ist im Rückstand?“. (siehe [Anleitung](https://docs.mietkartei.de/anleitungen/ki-assistenten/))
 - **Kein Lock-in:** Offener Code, Datenübernahme per CSV, vollständiger Export und Änderungsprotokoll.
 - **Kein Datengeschäft:** Keine Werbung. Selbst betrieben kostenlos, gehostet 5 € im Monat oder 45 € im Jahr, egal wie viele Wohnungen.
+
+<div align="center">
+
+<a href="https://demo.mietkartei.de"><img src="assets/screenshots/rundgang.webp" alt="Rundgang durch mietkartei mit Beispieldaten: Aufgaben, Auswertung über mehrere Jahre, Rendite, Mietkonto, Bankabgleich, Betriebskostenabrechnungen, Anteil eines Mieters, Nebenkosten-Vergleich, Fristen und Mieterseite" width="900"></a>
+
+</div>
 
 ## Ausprobieren: Demo oder selbst hosten
 
