@@ -564,7 +564,14 @@ export async function setApplicantStatus(
 	await runBatch(db, [
 		db
 			.update(applicants)
-			.set({ status, decidedOn: isOpenStatus(status) ? null : date })
+			// A decision saved again, or turned from Absage to withdrawn, keeps its day: the
+			// retention period runs from the first decision.
+			.set({
+				status,
+				decidedOn: isOpenStatus(status)
+					? null
+					: sql`case when ${inArray(applicants.status, [...closedStatuses])} and ${applicants.decidedOn} is not null then ${applicants.decidedOn} else ${date} end`
+			})
 			.where(byId(context.accountId, applicant.id)),
 		auditEntry(
 			db,
