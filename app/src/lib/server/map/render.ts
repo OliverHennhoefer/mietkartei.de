@@ -111,11 +111,14 @@ async function collect(read: TileReader, area: Area, labels: boolean): Promise<L
 	}
 	const decoded = await Promise.all(
 		tiles.map(async ([tx, ty]) => {
+			// A failed read rejects, so no image is drawn and cached with a hole where a tile could
+			// not be loaded. Only a missing or broken tile leaves its area empty.
+			const bytes = await read(dataZoom, tx, ty);
+			if (!bytes) return undefined;
 			try {
-				const bytes = await read(dataZoom, tx, ty);
-				return bytes ? { tx, ty, tile: new VectorTile(new PbfReader(bytes)) } : undefined;
+				return { tx, ty, tile: new VectorTile(new PbfReader(bytes)) };
 			} catch (error) {
-				console.error(`[map] Tile ${dataZoom}/${tx}/${ty} could not be read:`, error);
+				console.error(`[map] Tile ${dataZoom}/${tx}/${ty} is broken:`, error);
 				return undefined;
 			}
 		})
@@ -245,7 +248,10 @@ const svg = (width: number, height: number, body: string) =>
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">` +
 	`<rect width="100%" height="100%" fill="${STYLE.background}"/>${body}</svg>`;
 
-/** The SVG image of the view; tiles that are missing or broken leave their area empty. */
+/**
+ * The SVG image of the view; tiles that are missing or broken leave their area empty, and a read
+ * that fails rejects.
+ */
 export async function renderPreview(read: TileReader, view: Preview): Promise<string> {
 	const [centerX, centerY] = worldPixel(view.lat, view.lon, view.zoom);
 	const area = {

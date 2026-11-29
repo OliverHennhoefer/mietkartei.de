@@ -55,7 +55,10 @@ let opened: { at: number; map: Promise<StreetMap | null> } | undefined;
 /** How long an opened map is kept before the manifest is read again, for a new upload. */
 const KEEP_MS = 10 * 60 * 1000;
 
-/** The street map, or null where none is set up. Opened again every ten minutes. */
+/**
+ * The street map, or null where none is set up or it could not be opened. Opened again every ten
+ * minutes, and with the next call after a failure.
+ */
 export function getStreetMap(now = Date.now()): Promise<StreetMap | null> {
 	if (!opened || now - opened.at > KEEP_MS) {
 		opened = {
@@ -70,6 +73,8 @@ export function getStreetMap(now = Date.now()): Promise<StreetMap | null> {
 					return await openFileMap();
 				} catch (error) {
 					console.error('[map] The street map could not be opened:', error);
+					// Not kept: the next call tries again instead of showing no map for ten minutes.
+					opened = undefined;
 					return null;
 				}
 			})()
