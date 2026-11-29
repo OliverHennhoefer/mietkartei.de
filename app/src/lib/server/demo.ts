@@ -2710,7 +2710,7 @@ export async function createDemoData(
 		accountId,
 		title: `Schaden: ${title}`,
 		category: 'repair' as const,
-		dueDate: null,
+		dueDate: day,
 		done,
 		doneAt: done ? new Date(`${addDays(day, 6)}T15:00:00Z`) : null,
 		propertyId: lindenId,
