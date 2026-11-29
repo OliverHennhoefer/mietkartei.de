@@ -253,8 +253,17 @@ describe('lettings', () => {
 			decidedOn: '2026-11-14',
 			creditProofOn: null
 		});
+		// Saved again later, or turned into an Absage, the decision keeps its first day.
+		await setApplicantStatus(db, contextA, updated, 'withdrawn', '2026-12-01');
+		await setApplicantStatus(db, contextA, updated, 'rejected', '2026-12-02');
+		expect(await getApplicant(db, 'a', lettingId, id)).toMatchObject({
+			status: 'rejected',
+			decidedOn: '2026-11-14'
+		});
 		await setApplicantStatus(db, contextA, updated, 'applied');
 		expect(await getApplicant(db, 'a', lettingId, id)).toMatchObject({ decidedOn: null });
+		await setApplicantStatus(db, contextA, updated, 'rejected', '2026-12-03');
+		expect(await getApplicant(db, 'a', lettingId, id)).toMatchObject({ decidedOn: '2026-12-03' });
 
 		await deleteApplicant(db, contextA, updated);
 		expect(await listApplicants(db, 'a', lettingId)).toEqual([]);

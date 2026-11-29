@@ -300,6 +300,35 @@ describe('setDone on a repeating task', () => {
 		expect(done.map((task) => task.id)).toEqual([followUp.id]);
 	});
 
+	it('leaves no second copy when a task reopened after its copy was done is done again', async () => {
+		const created = await createTask(db, contextA, repeating());
+		if (!created.ok) return;
+		await setDone(db, contextA, created.id, true, '2026-11-25');
+		const [followUp] = (await listTasks(db, 'a')).open;
+		await setDone(db, contextA, followUp.id, true, '2027-11-25');
+		await setDone(db, contextA, created.id, false);
+
+		await setDone(db, contextA, created.id, true, '2027-11-26');
+		const { open, done } = await listTasks(db, 'a');
+		expect(open.map((task) => task.dueDate)).toEqual(['2028-11-30']);
+		expect(done.map((task) => task.id).sort()).toEqual([created.id, followUp.id].sort());
+	});
+
+	it('copies again when the copy of a reopened task was deleted', async () => {
+		const created = await createTask(db, contextA, repeating());
+		if (!created.ok) return;
+		await setDone(db, contextA, created.id, true, '2026-11-25');
+		const [followUp] = (await listTasks(db, 'a')).open;
+		await setDone(db, contextA, followUp.id, true, '2027-11-25');
+		await setDone(db, contextA, created.id, false);
+		const [second] = (await listTasks(db, 'a')).open.filter((task) => task.id !== created.id);
+		await deleteTask(db, contextA, second.id);
+		await deleteTask(db, contextA, followUp.id);
+
+		await setDone(db, contextA, created.id, true, '2027-11-26');
+		expect((await listTasks(db, 'a')).open.map((task) => task.dueDate)).toEqual(['2027-11-30']);
+	});
+
 	it('keeps the day of month across copies', async () => {
 		const created = await createTask(
 			db,
