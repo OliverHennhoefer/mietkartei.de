@@ -27,6 +27,18 @@ REMOTION_BROWSER_EXECUTABLE=/path/to/chrome-headless-shell npm run render
 
 `REMOTION_CONCURRENCY` sets the number of parallel browser tabs. A full render takes about three minutes on four cores. Renders are deterministic: every animation is a pure function of the frame number.
 
+## Web copy
+
+The README and mietkartei.de use a smaller copy of the film in `website/assets/film/` (CRF 24, about 4.7 MB, `faststart` so it starts playing before it has fully loaded). After a new render, replace it:
+
+```sh
+ffmpeg -i out/mietkartei-einfuehrung.mp4 -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p \
+  -color_primaries bt709 -color_trc bt709 -colorspace bt709 -movflags +faststart -an \
+  ../website/assets/film/mietkartei-einfuehrung.mp4
+```
+
+`vorschau.webp` next to it is frame 8.7 s with a „Film ansehen“ button; renew it by hand when that scene changes.
+
 ## Structure
 
 | Path | Content |
