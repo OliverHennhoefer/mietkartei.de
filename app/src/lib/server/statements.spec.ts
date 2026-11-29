@@ -1,5 +1,5 @@
 import { isHttpError } from '@sveltejs/kit';
-import { and, asc, eq, lte, sum } from 'drizzle-orm';
+import { and, asc, eq, lte, sql, sum } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, formatDate, today } from '../dates';
 import { formatArea } from '../format';
@@ -611,6 +611,21 @@ describe('createStatement and getStatement', () => {
 		]);
 		expect(await db.select().from(operatingCostStatements)).toHaveLength(1);
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('passes on a failed batch that is not an overlap', async () => {
+		const { propertyId } = await seedScenario(db, 'a');
+		await db.run(
+			sql`create trigger refuse_audit before insert on audit_log begin select raise(abort, 'refused'); end`
+		);
+		await expect(
+			createStatement(db, contextA, {
+				propertyId,
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31'
+			})
+		).rejects.toThrow('refused');
+		expect(await db.select().from(operatingCostStatements)).toHaveLength(0);
 	});
 
 	it('lets integrityProblems find overlapping periods but not corrections', async () => {

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from './db';
 import {
@@ -231,7 +231,7 @@ describe('one lease per unit at a time', () => {
 		).toMatchObject({ ok: false, reason: 'overlap' });
 		// The day after the end is free.
 		const next = await createLease(db, contextA, leaseInput(flat, { startDate: '2025-07-01' }));
-		expect(next.ok).toBe(true);
+		expect(next).toEqual({ ok: true, id: expect.any(String) });
 		if (!next.ok) return;
 
 		// Neither an edit nor a later end may reach into the next lease.
@@ -291,6 +291,65 @@ describe('one lease per unit at a time', () => {
 		expect(end).toBe('ended');
 		expect(next).toEqual({ ok: false, reason: 'overlap', date: '2025-01-01' });
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('refuses an edit or an end that loses the race against another lease', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const first = await createLease(db, contextA, leaseInput(unitId, { endDate: '2025-03-31' }));
+		if (!first.ok) throw new Error('setup failed');
+		const lease = await getLease(db, 'a', first.id);
+		/** The database as a request sees it while another one saves a lease from `startDate` first. */
+		const racing = (startDate: string) =>
+			new Proxy(db, {
+				get(target, key) {
+					if (key !== 'transaction') return Reflect.get(target, key);
+					return (run: () => void) => {
+						target
+							.insert(leases)
+							.values({ ...leaseInput(unitId, { startDate, endDate: startDate }), accountId: 'a' })
+							.run();
+						return target.transaction(run);
+					};
+				}
+			});
+		expect(
+			await updateLease(racing('2025-05-01'), contextA, first.id, {
+				...leaseInputOf(lease!),
+				endDate: '2025-05-31'
+			})
+		).toEqual({ ok: false, reason: 'overlap', date: '2025-05-01' });
+		expect(
+			await endLease(racing('2025-04-15'), contextA, first.id, {
+				terminatedAt: '2025-03-01',
+				terminatedBy: 'tenant',
+				endDate: '2025-04-30'
+			})
+		).toEqual({ overlap: '2025-04-15' });
+		expect((await getLease(db, 'a', first.id))?.endDate).toBe('2025-03-31');
+		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('passes on a failed batch that is not an overlap', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const first = await createLease(db, contextA, leaseInput(unitId, { endDate: '2025-06-30' }));
+		if (!first.ok) throw new Error('setup failed');
+		const lease = await getLease(db, 'a', first.id);
+		await db.run(
+			sql`create trigger refuse_audit before insert on audit_log begin select raise(abort, 'refused'); end`
+		);
+		await expect(
+			createLease(db, contextA, leaseInput(unitId, { startDate: '2025-07-01' }))
+		).rejects.toThrow('refused');
+		await expect(
+			updateLease(db, contextA, first.id, { ...leaseInputOf(lease!), baseRent: 61000 })
+		).rejects.toThrow('refused');
+		await expect(
+			endLease(db, contextA, first.id, {
+				terminatedAt: '2025-03-01',
+				terminatedBy: 'tenant',
+				endDate: '2025-05-31'
+			})
+		).rejects.toThrow('refused');
 	});
 
 	it('is checked by integrityProblems', async () => {
