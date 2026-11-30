@@ -10,13 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.3.0] - 2026-11-30
+
 ### Neu
 
 - Mieterportal: Im Reiter **Mieterportal** eines Mietvertrags erstellst du einen geheimen Link für die Mieter und gibst ihn selbst weiter, als QR-Code auf einem Brief, per E-Mail oder Messenger. Darüber sehen die Mieter ohne Konto ihre zugestellten Betriebskostenabrechnungen und die Dokumente, die du freigibst. Sie melden Zählerstände mit Foto, die du nach Prüfung übernimmst, und Schäden mit bis zu drei Fotos, die als Reparatur unter **Aufgaben** ankommen, fällig am Tag der Meldung, sodass deine Benachrichtigungen davon erzählen. Der Link gilt bis zwölf Monate nach Vertragsende. Siehe [Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/).
 - Ausgaben übernehmen: Die Datenübernahme kennt die neue Art **Ausgaben**, etwa aus dem Finanzexport einer anderen Software oder einer Excel-Liste: Datum, Betrag, Kategorie und Beschreibung, dazu Objekt und Einheit. Die Kategorie erkennt sie am Namen, und eine Datei mit nur negativen Beträgen wie im Kontoauszug liest sie als Ausgaben. Doppelte Ausgaben legt sie nicht an.
 - Datenübernahme aus Win-CASA: Die Spaltenkürzel der Win-CASA-Vorlage, etwa ONR, EBEZ, WHFL, BVNAME, BNAME, EINZUG, MIETE, BK und HK, ordnet die Datenübernahme selbst zu.
 - Excel-Dateien übernehmen: **Einstellungen → Datenübernahme** liest jetzt auch Excel-Dateien (.xlsx) direkt, das erste Tabellenblatt mit Datumsangaben und Beträgen so, wie Excel sie anzeigt. Das Speichern als CSV entfällt. Siehe [Von Excel umsteigen](https://docs.mietkartei.de/anleitungen/von-excel-umsteigen/).
-
 - Export als Tabellen: Der Export unter **Einstellungen → Export** enthält jetzt auch Objekte und Einheiten, Mieter, Mietverträge, Zahlungen und Ausgaben als CSV-Dateien im Ordner `tabellen/`. Sie öffnen sich in Excel und haben die Spalten der Datenübernahme, lassen sich also unverändert wieder in mietkartei oder in eine andere Software übernehmen. Welche Felder `export.json` enthält, beschreibt die neue [technische Beschreibung des Exportformats](https://github.com/OliverHennhoefer/mietkartei.de/blob/main/.github/EXPORT_FORMAT.md).
 
 ### Behoben
@@ -24,6 +25,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 - Mietverträge und Betriebskostenabrechnungen: Wer zwei Mietverträge für dieselbe Einheit im selben Zeitraum oder zwei sich überschneidende Abrechnungszeiträume für ein Objekt gleichzeitig speichert, etwa in zwei Tabs oder zusammen mit einem Mitverwalter, bekommt für den zweiten jetzt dieselbe Ablehnung wie sonst auch. Bisher konnten in diesem Fall beide gespeichert werden.
 - KI-Assistenten und REST-API: Ging die Antwort auf eine Buchung verloren, etwa nach einer Zeitüberschreitung, legte ein neuer Versuch die Zahlung, die Aufgabe, den Beleg oder die Ausgabe ein zweites Mal an. Diese Aufrufe nehmen jetzt eine selbst gewählte `requestId` an; derselbe Aufruf mit derselben `requestId` antwortet mit dem schon angelegten Datensatz, statt ihn doppelt anzulegen. Siehe [KI-Assistenten](https://docs.mietkartei.de/anleitungen/ki-assistenten/).
 - Straßenkarten: Konnte ein Teil der Straßenkarte nicht geladen werden, zeigte die Objektliste die kleine Karte eines Objekts oder eine Kachel der Karte bis zu einer Woche lang leer oder lückenhaft an. Jetzt lädt der Browser sie beim nächsten Aufruf neu, und eine Karte, die sich kurz nicht öffnen ließ, fehlt nicht mehr zehn Minuten lang.
+- Neuvermietung: Wer bei einem abgelehnten Bewerber den Status erneut speichert oder von Absage auf zurückgezogen wechselt, startet die Löschfrist von drei Monaten nicht mehr neu. Sie zählt weiter ab der ersten Absage.
+- Wiederkehrende Aufgaben: Wer eine erledigte Aufgabe wieder öffnet und erneut erledigt, bekommt keine zweite Folgeaufgabe mehr, solange die erste noch besteht.
 - Selbsthosten: Lässt sich eine Datei im Dokumentenordner nicht lesen, etwa wegen fehlender Rechte, meldet mietkartei einen Fehler, statt das Dokument als fehlend zu behandeln.
 - Export einspielen: Ein Export einer älteren Version von mietkartei verliert beim Einspielen in eine neuere nichts mehr. Der Export vermerkt jetzt, mit welchem Stand der Datenbank er geschrieben wurde, und das Einspielen holt nach, was sich seitdem geändert hat; Zuordnungsregeln aus einem Export von vor dem 23. November bekommen etwa ihren Namen. Ein Export einer neueren Version wird abgelehnt, statt Angaben wegzulassen, die die Instanz nicht kennt. Siehe [Umziehen und Daten mitnehmen](https://docs.mietkartei.de/anleitungen/umziehen/).
 
@@ -137,6 +140,7 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.2.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OliverHennhoefer/mietkartei.de/releases/tag/v0.1.0
