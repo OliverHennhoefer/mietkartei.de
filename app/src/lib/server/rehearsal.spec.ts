@@ -1,6 +1,11 @@
 import Sqlite from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { compareSnapshots, snapshot } from './rehearsal';
+import { createSqliteDatabase } from './db/sqlite';
+import { checkCopy, compareSnapshots, outdatedCheck, snapshot } from './rehearsal';
+
+/** An empty database with the schema of the migrations. */
+const migrated = () =>
+	(createSqliteDatabase(':memory:') as unknown as { $client: Sqlite.Database }).$client;
 
 function database() {
 	const db = new Sqlite(':memory:');
@@ -78,5 +83,54 @@ describe('compareSnapshots', () => {
 			problems: [],
 			notes: ['1 of 1 rows of links are gone', 'parents.amount changed in 2 rows']
 		});
+	});
+});
+
+describe('outdatedCheck', () => {
+	const query =
+		'select count(*) as value from "sessions" child join "users" parent on parent.id = child.user_id';
+	it('matches a dropped column of a table the check reads', () => {
+		expect(
+			outdatedCheck(query, 'no such column: parent.account_id', new Set(['users.account_id']))
+		).toBe(true);
+		expect(
+			outdatedCheck(query, 'no such column: parent.account_id', new Set(['leases.account_id']))
+		).toBe(false);
+		expect(
+			outdatedCheck(query, 'no such column: parent.account_ids', new Set(['users.account_id']))
+		).toBe(false);
+	});
+
+	it('matches a dropped table by the error', () => {
+		expect(outdatedCheck(query, 'no such table: sessions', new Set(['sessions']))).toBe(true);
+		expect(outdatedCheck(query, 'no such table: sessions', new Set(['oauth_codes']))).toBe(false);
+	});
+});
+
+describe('checkCopy', () => {
+	it('runs every rule and keeps a rule broken by an intended change as a note', () => {
+		const db = migrated();
+		expect(checkCopy(db)).toEqual({ problems: [], notes: [] });
+		db.exec('drop table audit_log');
+		const plain = checkCopy(db);
+		expect(plain.notes).toEqual([]);
+		expect(plain.problems).toContainEqual(
+			expect.stringMatching(/could not run: no such table: audit_log/)
+		);
+		const intended = checkCopy(db, new Set(['audit_log']));
+		expect(intended.problems).toEqual([]);
+		expect(intended.notes.length).toBe(plain.problems.length);
+	});
+
+	it('reports rows that break a rule and references to missing rows', () => {
+		const db = migrated();
+		db.pragma('foreign_keys = off');
+		db.exec(`insert into audit_log (id, account_id, user_id, entity, entity_id, action, summary)
+			values ('a1', 'missing', 'gone', 'lease', 'l1', 'create', '')`);
+		const { problems } = checkCopy(db);
+		expect(problems).toContain('1 log entries of a user do not keep the user’s name');
+		expect(problems).toContainEqual(
+			expect.stringMatching(/^audit_log points at a missing row of /)
+		);
 	});
 });

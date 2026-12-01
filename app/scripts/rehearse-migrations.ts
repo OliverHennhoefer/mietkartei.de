@@ -4,17 +4,15 @@
 // wrangler apply there the migrations of drizzle/ that the copy has not applied yet (the same
 // SQLite build and foreign key handling as the hosted database), and fails when one of them fails, loses a row or a
 // value of a column that still exists, or breaks a rule of src/lib/server/integrity.ts that held
-// before, except for the changes a migration names in scripts/rehearsal-intended.json. Used by
+// before, except for the changes a migration names in scripts/rehearsal-intended.json (a rule that
+// can no longer run because such a change dropped what it reads is a note). Used by
 // .github/workflows/rehearse.yml; the log gets names and counts only, never values.
 import Sqlite from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Database } from '../src/lib/server/db';
-import { integrityProblems } from '../src/lib/server/integrity';
-import { compareSnapshots, snapshot, type Snapshot } from '../src/lib/server/rehearsal';
+import { checkCopy, compareSnapshots, snapshot, type Snapshot } from '../src/lib/server/rehearsal';
 
 /**
  * The tables (`table`) and columns (`table.column`) a migration is meant to change, by its file
@@ -40,14 +38,12 @@ const wrangler = (...args: string[]) =>
 	});
 
 /** Reads the local copy: what it holds, which migrations it has, and what is inconsistent. */
-async function read(path: string) {
+function read(path: string, intended: ReadonlySet<string> = new Set()) {
 	const client = new Sqlite(path, { readonly: true, fileMustExist: true });
 	try {
 		const applied = client.prepare('select name from d1_migrations').pluck().all() as string[];
-		const problems = await integrityProblems(drizzle(client) as unknown as Database).catch(
-			(cause: unknown) => [`the integrity check failed: ${String(cause)}`]
-		);
-		return { applied, problems, rows: snapshot(client) };
+		const { problems, notes } = checkCopy(client, intended);
+		return { applied, problems, notes, rows: snapshot(client) };
 	} finally {
 		client.close();
 	}
@@ -77,7 +73,7 @@ try {
 		target.close();
 	}
 
-	const before = await read(path);
+	const before = read(path);
 	const pending = readdirSync('drizzle')
 		.filter((name) => name.endsWith('.sql') && !before.applied.includes(name))
 		.sort();
@@ -90,12 +86,12 @@ try {
 	} else {
 		console.log(`Rehearsing ${pending.join(', ')}.`);
 		wrangler('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', directory);
-		const after = await read(path);
-		const missing = pending.filter((name) => !after.applied.includes(name));
 		const intended = new Set(pending.flatMap((name) => intendedChanges[name] ?? []));
+		const after = read(path, intended);
+		const missing = pending.filter((name) => !after.applied.includes(name));
 		const { problems, notes } = compareSnapshots(before.rows, after.rows, intended);
 		const broken = after.problems.filter((problem) => !before.problems.includes(problem));
-		for (const note of notes) console.log(`- ${note}`);
+		for (const note of [...notes, ...after.notes]) console.log(`- ${note}`);
 		for (const name of missing) console.error(`::error::${name} was not applied`);
 		for (const problem of problems) console.error(`::error::${problem}`);
 		for (const problem of broken) console.error(`::error::After the migrations: ${problem}`);
