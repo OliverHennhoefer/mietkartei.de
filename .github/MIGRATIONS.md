@@ -94,7 +94,7 @@ A new rule goes into `integrityChecks` as a query that counts the rows breaking 
 Time Travel and the weekly copies restore the whole database, so everyone loses what they entered since. When one landlord needs their data back, for example after deleting a property by mistake, restore only their account from the newest weekly copy before the mistake:
 
 1. Note the current time as a Time Travel restore point, and export the account under **Einstellungen → Export** (as its owner, or ask them). Whatever they entered after the copy is replaced.
-2. Fetch the copy and write the SQL for the account, in `app/` (the account id is in `accounts`, found by the owner's e-mail address in `users`):
+2. Fetch the copy and write the SQL for the account, in `app/` (the account id is in `accounts`, found by the owner's e-mail address in `users` and their row in `memberships`):
 
    ```sh
    npx wrangler r2 object get mietkartei-backups/<file> --file copy.sql.gz --jurisdiction eu --remote
