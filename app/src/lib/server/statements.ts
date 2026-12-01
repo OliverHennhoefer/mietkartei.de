@@ -1,5 +1,5 @@
 import { mainFirst } from '../domain/addressee';
-import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, or } from 'drizzle-orm';
 import { currentParties } from '../domain/lease-parties';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type DateRange, type IsoDate } from '../dates';
@@ -27,6 +27,7 @@ import { formatCents } from '../money';
 import { landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
+import { overlapsOtherPeriod } from './integrity';
 import { chunk, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
 import {
 	allocationKeyShares,
@@ -858,24 +859,6 @@ async function nameOfProperty(
 		.from(properties)
 		.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId)));
 	return row?.name;
-}
-
-/**
- * The SQL condition that the statement row of the surrounding query shares a month with a
- * statement of another period of its property; versions of the same period are corrections.
- * Shared with integrityProblems.
- */
-export function overlapsOtherPeriod(): SQL {
-	const statement = operatingCostStatements;
-	return sql`exists (
-		select 1 from operating_cost_statements other
-		where other.account_id = ${statement.accountId}
-			and other.property_id = ${statement.propertyId}
-			and other.id <> ${statement.id}
-			and not (other.period_start = ${statement.periodStart} and other.period_end = ${statement.periodEnd})
-			and other.period_start <= ${statement.periodEnd}
-			and ${statement.periodStart} <= other.period_end
-	)`;
 }
 
 /**

@@ -1,0 +1,113 @@
+name: Rehearse migrations
+
+# Applies the migrations that app.mietkartei.de has not applied yet to a fresh copy of its
+# database, on the runner, and fails when one of them fails, loses a row or a value of a column
+# that still exists, or breaks a rule of app/src/lib/server/integrity.ts (scripts/
+# rehearse-migrations.ts; a migration meant to change values names them in
+# scripts/rehearsal-intended.json). The deploy job of the App workflow runs it before it migrates
+# anything; run it by hand under Actions to rehearse the migrations of a branch before merging it.
+#
+# The copy is a `wrangler d1 export` of the hosted database. It holds personal data, so it stays on
+# the runner: it is never uploaded, the script deletes its working copy, and the runner is thrown
+# away after the job. The log gets table and column names and counts, never values. Only code of
+# this workflow's own commit runs next to the copy: of a rehearsed branch, only its migrations
+# (SQL, run in the local database) and its rehearsal-intended.json (data) are taken, so a branch
+# cannot read the copy. D1 answers no other queries while it exports (a few seconds), so nothing
+# is exported when there is nothing to rehearse.
+
+"on":
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch of this repository whose migrations to rehearse
+        required: true
+        default: main
+  # From the deploy job: the migrations of the deployed commit itself.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearse-${{ inputs.branch || github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  rehearse:
+    name: Rehearse migrations on a copy of production
+    # Copies of the repository, such as those of the Deploy to Cloudflare button, run none of this.
+    if: github.repository == 'OliverHennhoefer/mietkartei.de'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # A branch of this repository only, never a pull request of a fork.
+      - name: Take the migrations of the branch
+        if: inputs.branch != ''
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9._/-]+$' || [[ "$BRANCH" == refs/* ]]; then
+            echo "::error::Not a branch name: $BRANCH"
+            exit 1
+          fi
+          git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
+          rm -r drizzle
+          git checkout FETCH_HEAD -- drizzle
+          git checkout FETCH_HEAD -- scripts/rehearsal-intended.json 2>/dev/null || true
+          echo "Rehearsing the migrations of $BRANCH ($(git rev-parse --short FETCH_HEAD))." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Find the pending migrations
+        id: pending
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler d1 migrations list DB --remote | tee "$RUNNER_TEMP/pending.txt"
+          if grep -q "No migrations to apply" "$RUNNER_TEMP/pending.txt"; then
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            echo "No migrations to rehearse." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Export the hosted database
+        if: steps.pending.outputs.pending == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 export mietkartei --remote --output "$RUNNER_TEMP/production.sql"
+
+      - name: Rehearse
+        if: steps.pending.outputs.pending == 'true'
+        run: |
+          set -o pipefail
+          status=0
+          npx tsx scripts/rehearse-migrations.ts "$RUNNER_TEMP/production.sql" |
+            tee "$RUNNER_TEMP/rehearsal.txt" || status=$?
+          rm "$RUNNER_TEMP/production.sql"
+          { echo '```'; cat "$RUNNER_TEMP/rehearsal.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Remove the copy
+        if: always()
+        run: rm -f "$RUNNER_TEMP/production.sql"

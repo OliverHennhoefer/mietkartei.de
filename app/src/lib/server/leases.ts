@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type IsoDate } from '../dates';
 import { mainFirst } from '../domain/addressee';
@@ -11,6 +11,7 @@ import type { GermanState } from '../working-days';
 import type { AuditContext } from './audit';
 import { auditEntry } from './audit';
 import type { Database } from './db';
+import { overlapsOtherLease } from './integrity';
 import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
 import {
 	chargeStatements,
@@ -327,29 +328,6 @@ async function overlappingLease(
 		.filter((lease) => lease.id !== exceptLeaseId && termsOverlap(lease, term))
 		.map((lease) => lease.startDate);
 	return starts.sort()[0];
-}
-
-/**
- * The SQL condition that the lease row of the surrounding query shares a day and a unit (as main
- * or extra unit, on either side) with another lease of its account. Shared with integrityProblems.
- */
-export function overlapsOtherLease(): SQL {
-	const lease = leases;
-	return sql`exists (
-		select 1 from leases other
-		where other.account_id = ${lease.accountId} and other.id <> ${lease.id}
-			and other.start_date <= coalesce(${lease.endDate}, '9999-12-31')
-			and ${lease.startDate} <= coalesce(other.end_date, '9999-12-31')
-			and (
-				other.unit_id = ${lease.unitId}
-				or other.unit_id in (select own.unit_id from lease_units own where own.lease_id = ${lease.id})
-				or ${lease.unitId} in (select theirs.unit_id from lease_units theirs where theirs.lease_id = other.id)
-				or exists (
-					select 1 from lease_units own join lease_units theirs on theirs.unit_id = own.unit_id
-					where own.lease_id = ${lease.id} and theirs.lease_id = other.id
-				)
-			)
-	)`;
 }
 
 /**

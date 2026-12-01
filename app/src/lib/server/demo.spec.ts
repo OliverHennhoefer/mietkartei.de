@@ -42,7 +42,14 @@ import { addressKey } from './geocoding';
 import { listLeases, termsOverlap } from './leases';
 import { listBalances } from './ledger';
 import { QUOTAS } from './quotas';
-import { contextA, contextB, memoryStorage, seedUnit, testDatabase } from './testing';
+import {
+	contextA,
+	contextB,
+	integrityProblems,
+	memoryStorage,
+	seedUnit,
+	testDatabase
+} from './testing';
 
 let db: Database;
 let storage: ReturnType<typeof memoryStorage>;
@@ -57,6 +64,9 @@ describe('createDemoData', () => {
 		expect(await isEmptyAccount(db, 'a')).toBe(true);
 		const result = await createDemoData(db, contextA, { storage });
 		expect(result).toEqual({ ok: true, leases: 11, statementId: expect.any(String) });
+		// The demo is the canary of every migration (it is migrated before production), so its
+		// data must pass the checker the hosted databases are checked with every night.
+		expect(await integrityProblems(db)).toEqual([]);
 
 		const rows = async (
 			table: typeof properties | typeof units | typeof tenants | typeof leases | typeof tasks
