@@ -103,7 +103,8 @@ describe('tenants', () => {
 		});
 		expect(await deleteTenant(db, contextA, tenantId, { storage })).toBe('deleted');
 		expect(await getDocument(db, 'a', own)).toBeUndefined();
-		expect(storage.files.size).toBe(1);
+		// The own document's file went to the trash, the shared one's stays.
+		expect([...storage.files.keys()].filter((key) => !key.startsWith('trash/'))).toHaveLength(1);
 		expect(await getDocument(db, 'a', shared)).toMatchObject({ tenantId: null, propertyId });
 	});
 });

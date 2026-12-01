@@ -17,6 +17,7 @@ const env = vi.hoisted(() => ({
 vi.mock('$app/env/private', () => env);
 vi.mock('#lib/server/storage/index.ts', () => ({
 	accountPrefix: (accountId: string) => `${accountId}/`,
+	trashPrefix: (accountId: string) => `trash/${accountId}/`,
 	storageKey: (accountId: string, documentId: string) => `${accountId}/${documentId}`,
 	getStorage: async () => memoryStorage()
 }));

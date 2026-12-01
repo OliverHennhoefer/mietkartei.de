@@ -325,11 +325,11 @@ describe('listDocuments', () => {
 });
 
 describe('deleteDocument', () => {
-	it('removes the object and the row, and logs it', async () => {
+	it('moves the file to the trash, removes the row, and logs it', async () => {
 		const id = await store(contextA, { name: 'Beleg.pdf' });
 		expect(await deleteDocument(db, contextA, id, { storage })).toBe(true);
 		expect(await getDocument(db, 'a', id)).toBeUndefined();
-		expect(await storedFiles()).toEqual([]);
+		expect(await storedFiles()).toEqual([`trash/a/${id}`, `trash/a/${id}.type`]);
 
 		const audit = await db.select().from(auditLog).where(eq(auditLog.action, 'delete'));
 		expect(audit.map((entry) => [entry.entity, entry.entityId, entry.summary])).toEqual([

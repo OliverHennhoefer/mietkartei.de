@@ -3458,7 +3458,9 @@ export async function createDemoData(
 			.set({ sharedWithTenant: true })
 			.where(and(eq(documents.accountId, accountId), eq(documents.leaseId, leaseId('berger'))));
 	} catch (error) {
-		for (const id of documentIds) await deleteDocument(db, context, id, options);
+		for (const id of documentIds) {
+			await deleteDocument(db, context, id, { ...options, permanently: true });
+		}
 		const ids = (rows: { id?: string }[]) => chunkIds(rows.map((row) => row.id!));
 		const propertyIds = propertyRows.map((row) => row.id);
 		await runBatch(db, [

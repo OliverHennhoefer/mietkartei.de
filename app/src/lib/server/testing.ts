@@ -97,17 +97,24 @@ export async function seedMember(
  * Document storage in memory, for routes that read and write files. A route test hands it to the
  * route by mocking getStorage of '#lib/server/storage/index.ts'.
  */
-export function memoryStorage(): Storage & { files: Map<string, Uint8Array> } {
+export function memoryStorage(): Storage & {
+	files: Map<string, Uint8Array>;
+	/** When each file was stored or discarded. */
+	times: Map<string, Date>;
+} {
 	const files = new Map<string, Uint8Array>();
 	const types = new Map<string, string>();
+	const times = new Map<string, Date>();
 	return {
 		files,
+		times,
 		async put(key, body, contentType) {
 			files.set(
 				key,
 				body instanceof Uint8Array ? body : new Uint8Array(await new Response(body).arrayBuffer())
 			);
 			types.set(key, contentType);
+			times.set(key, new Date());
 		},
 		async get(key) {
 			const bytes = files.get(key);
@@ -123,6 +130,27 @@ export function memoryStorage(): Storage & { files: Map<string, Uint8Array> } {
 		},
 		async deletePrefix(prefix) {
 			for (const key of [...files.keys()]) if (key.startsWith(prefix)) files.delete(key);
+		},
+		async discard(key) {
+			const bytes = files.get(key);
+			if (!bytes) return;
+			files.set(`trash/${key}`, bytes);
+			types.set(`trash/${key}`, types.get(key)!);
+			times.set(`trash/${key}`, new Date());
+			files.delete(key);
+		},
+		async purgeTrash(before) {
+			let purged = 0;
+			for (const key of [...files.keys()]) {
+				if (key.startsWith('trash/') && times.get(key)! < before) {
+					files.delete(key);
+					purged++;
+				}
+			}
+			return purged;
+		},
+		async backUp() {
+			return 0;
 		}
 	};
 }
