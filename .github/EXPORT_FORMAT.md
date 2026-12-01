@@ -49,27 +49,16 @@
 | `stripeCheckoutSessionId`     | text                                                 |          | The Checkout session last opened for the account, until its webhook arrives. Another Checkout reuses it while it is open, so two sessions cannot both start a subscription. |
 | `createdAt`                   | timestamp (ISO 8601)                                 |          |                                                                                                                                                                             |
 
-### `users`
+### `memberships`
 
-A person who signs in. Each user works in exactly one account.
+That a user works in an account, and as what. Owners manage invitations and bank accounts; managers edit everything else; viewers only read (the hook refuses their writes). Today every user has exactly one membership; the table lets one login reach several accounts later.
 
-| Field                    | Type                         | Required | Description                                                                                                                            |
-| ------------------------ | ---------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                     | text                         |          |                                                                                                                                        |
-| `accountId`              | text                         | yes      | References `accounts.id`.                                                                                                              |
-| `email`                  | text                         | yes      | Stored trimmed and in lower case; unique across all accounts.                                                                          |
-| `passwordHash`           | text                         | yes      |                                                                                                                                        |
-| `role`                   | `owner`, `manager`, `viewer` |          | Owners manage invitations and bank accounts; managers edit everything else; viewers only read (the hook refuses their writes).         |
-| `name`                   | text                         |          |                                                                                                                                        |
-| `showPropertyMaps`       | boolean                      |          | Whether the property list shows each property on a small map of Germany.                                                               |
-| `theme`                  | `system`, `light`, `dark`    |          | Light or dark colours, or whatever the device is set to.                                                                               |
-| `amountInput`            | `comma`, `datev`             |          | How the user types amounts: with a comma, or like DATEV (600 = 6,00 €).                                                                |
-| `deadlineMailOrigin`     | text                         |          | The weekly Fristenübersicht by mail: the address of the app its links lead to, taken when the user turned it on; null while it is off. |
-| `deadlineMailSentOn`     | text                         |          | The day the last Fristenübersicht went out (or was due without anything in it).                                                        |
-| `notificationHour`       | integer                      |          | The hour in Germany from which the day's Hinweise go out, 6 to 21.                                                                     |
-| `notificationWeekends`   | boolean                      |          | Whether Hinweise also go out on Saturdays and Sundays; otherwise they wait for Monday.                                                 |
-| `notificationsCheckedOn` | text                         |          | The day the user's entries were last checked for Hinweise.                                                                             |
-| `createdAt`              | timestamp (ISO 8601)         |          |                                                                                                                                        |
+| Field       | Type                         | Required | Description               |
+| ----------- | ---------------------------- | -------- | ------------------------- |
+| `userId`    | text                         | yes      | References `users.id`.    |
+| `accountId` | text                         | yes      | References `accounts.id`. |
+| `role`      | `owner`, `manager`, `viewer` | yes      |                           |
+| `createdAt` | timestamp (ISO 8601)         |          |                           |
 
 ### `email_changes`
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { registrationRequests, users } from '#lib/server/db/schema.ts';
+import { eq } from 'drizzle-orm';
+import { memberships, registrationRequests, users } from '#lib/server/db/schema.ts';
 import { requestRegistration } from '#lib/server/registration-requests.ts';
 import { outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
@@ -53,8 +54,13 @@ describe('complete', () => {
 		const cookies = new Map<string, string>();
 		expect(await complete(password, cookies)).toEqual({ redirect: '/' });
 		expect(cookies.get('session')).toBeTruthy();
-		const created = (await db.select().from(users)).find((u) => u.email === 'neu@example.org');
-		expect(created?.accountId).not.toMatch(/^[ab]$/);
+		const [created] = await db
+			.select({ accountId: memberships.accountId, role: memberships.role })
+			.from(users)
+			.innerJoin(memberships, eq(memberships.userId, users.id))
+			.where(eq(users.email, 'neu@example.org'));
+		expect(created.accountId).not.toMatch(/^[ab]$/);
+		expect(created.role).toBe('owner');
 		expect(await db.select().from(registrationRequests)).toEqual([]);
 		expect(await complete(password)).toMatchObject({ error: 404 });
 	});
@@ -73,9 +79,7 @@ describe('complete', () => {
 	});
 
 	it('refuses an address that got an account in the meantime', async () => {
-		await db
-			.insert(users)
-			.values({ accountId: 'b', email: 'neu@example.org', passwordHash: 'x', role: 'manager' });
+		await db.insert(users).values({ email: 'neu@example.org', passwordHash: 'x' });
 		expect(await complete(password)).toEqual({ fail: 400, data: { taken: true } });
 	});
 });

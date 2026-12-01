@@ -4,7 +4,17 @@ import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { hashPassword, type SessionUser } from './auth';
 import type { Database } from './db';
-import { accounts, properties, rentCharges, tenants, units, users, type Theme } from './db/schema';
+import {
+	accounts,
+	memberships,
+	properties,
+	rentCharges,
+	tenants,
+	units,
+	users,
+	type Theme,
+	type UserRole
+} from './db/schema';
 import { createSqliteDatabase } from './db/sqlite';
 import type { Storage } from './storage';
 import { leaseInput } from './lease-fixture';
@@ -49,10 +59,38 @@ export async function testDatabase(): Promise<Database> {
 		{ id: 'b', name: 'Konto B' }
 	]);
 	await db.insert(users).values([
-		{ id: 'user-a', accountId: 'a', email: 'a@example.org', passwordHash: 'x' },
-		{ id: 'user-b', accountId: 'b', email: 'b@example.org', passwordHash: 'x' }
+		{ id: 'user-a', email: 'a@example.org', passwordHash: 'x' },
+		{ id: 'user-b', email: 'b@example.org', passwordHash: 'x' }
+	]);
+	await db.insert(memberships).values([
+		{ userId: 'user-a', accountId: 'a', role: 'owner' },
+		{ userId: 'user-b', accountId: 'b', role: 'owner' }
 	]);
 	return db;
+}
+
+/**
+ * A user who is a member of an account in the given role, as an invitation adds them. Returns the
+ * user's id.
+ */
+export async function seedMember(
+	db: Database,
+	member: Omit<typeof users.$inferInsert, 'passwordHash'> & {
+		accountId: string;
+		role?: UserRole;
+		passwordHash?: string;
+	}
+): Promise<string> {
+	const {
+		accountId,
+		role = 'manager',
+		passwordHash = 'x',
+		id = crypto.randomUUID(),
+		...user
+	} = member;
+	await db.insert(users).values({ ...user, id, passwordHash });
+	await db.insert(memberships).values({ userId: id, accountId, role });
+	return id;
 }
 
 /**

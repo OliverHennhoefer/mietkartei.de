@@ -9,7 +9,8 @@ import {
 	routeEvent,
 	seedUnit,
 	setPassword,
-	testDatabase
+	testDatabase,
+	seedMember
 } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
@@ -117,7 +118,7 @@ describe('delete', () => {
 	});
 
 	it('tells the other users that their access ended', async () => {
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'm@example.org',
@@ -132,7 +133,7 @@ describe('delete', () => {
 	});
 
 	it('is for owners only', async () => {
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'm@example.org',
@@ -222,7 +223,7 @@ describe('reset', () => {
 	it('is for owners only', async () => {
 		await seedUnit(db, 'a');
 		for (const role of ['manager', 'viewer'] as const) {
-			await db.insert(users).values({
+			await seedMember(db, {
 				id: `${role}-a`,
 				accountId: 'a',
 				email: `${role}@example.org`,
@@ -243,7 +244,7 @@ describe('reset', () => {
 
 describe('leave', () => {
 	beforeEach(async () => {
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'm@example.org',

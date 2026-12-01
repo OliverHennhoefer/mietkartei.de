@@ -97,9 +97,14 @@ export async function findEmailChange(
 	db: Database,
 	token: string,
 	now = Date.now()
-): Promise<{ id: string; userId: string; email: string } | undefined> {
+): Promise<{ id: string; userId: string; accountId: string; email: string } | undefined> {
 	const [row] = await db
-		.select({ id: emailChanges.id, userId: emailChanges.userId, email: emailChanges.email })
+		.select({
+			id: emailChanges.id,
+			userId: emailChanges.userId,
+			accountId: emailChanges.accountId,
+			email: emailChanges.email
+		})
 		.from(emailChanges)
 		.where(
 			and(eq(emailChanges.id, await hashToken(token)), gt(emailChanges.expiresAt, new Date(now)))
@@ -123,10 +128,7 @@ export async function confirmEmailChange(
 ): Promise<ConfirmEmailChangeResult> {
 	const change = await findEmailChange(db, token, now);
 	if (!change) return { ok: false, reason: 'invalid' };
-	const [user] = await db
-		.select({ id: users.id, accountId: users.accountId })
-		.from(users)
-		.where(eq(users.id, change.userId));
+	const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, change.userId));
 	if (!user) return { ok: false, reason: 'invalid' };
 	const [taken] = await db
 		.select({ id: users.id })
@@ -140,7 +142,7 @@ export async function confirmEmailChange(
 		db.delete(emailChanges).where(eq(emailChanges.userId, user.id)),
 		auditEntry(
 			db,
-			{ accountId: user.accountId, userId: user.id },
+			{ accountId: change.accountId, userId: user.id },
 			'user',
 			user.id,
 			'update',

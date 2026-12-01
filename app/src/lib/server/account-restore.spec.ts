@@ -3,13 +3,14 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { accountRestoreSql, replacedTables } from './account-restore';
 import type { Database } from './db';
-import { payments, rentChanges, users } from './db/schema';
+import { memberships, payments, rentChanges, users } from './db/schema';
 import { createDemoData } from './demo';
 import {
 	contextA,
 	contextB,
 	integrityProblems,
 	memoryStorage,
+	seedMember,
 	seedUnit,
 	testDatabase
 } from './testing';
@@ -43,11 +44,10 @@ beforeEach(async () => {
 	await createDemoData(live, contextA, { storage: memoryStorage() });
 	await createDemoData(live, contextB, { storage: memoryStorage() });
 	// A Mitverwalter who approved a rent change, removed after the copy was taken.
-	await live.insert(users).values({
+	await seedMember(live, {
 		id: 'manager',
 		accountId: 'a',
 		email: 'm@example.org',
-		passwordHash: 'x',
 		role: 'manager'
 	});
 	await live
@@ -72,6 +72,7 @@ describe('accountRestoreSql', () => {
 			.update(rentChanges)
 			.set({ createdBy: null })
 			.where(eq(rentChanges.createdBy, 'manager'));
+		await live.delete(memberships).where(eq(memberships.userId, 'manager'));
 		await live.delete(users).where(eq(users.id, 'manager'));
 		await live.update(users).set({ name: 'Neu' }).where(eq(users.id, 'user-a'));
 
@@ -140,6 +141,9 @@ describe('accountRestoreSql', () => {
 		expect(names).toContain('documents');
 		expect(names).not.toContain('users');
 		expect(names).not.toContain('api_keys');
+		for (const login of ['memberships', 'sessions', 'oauth_codes']) {
+			expect(names).not.toContain(login);
+		}
 		expect(names.indexOf('properties')).toBeLessThan(names.indexOf('units'));
 		expect(names.indexOf('leases')).toBeLessThan(names.indexOf('lease_tenants'));
 	});

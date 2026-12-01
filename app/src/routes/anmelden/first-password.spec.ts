@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { users } from '#lib/server/db/schema.ts';
+import { users, memberships } from '#lib/server/db/schema.ts';
 import { createInvitation } from '#lib/server/invitations.ts';
 import { requestRegistration } from '#lib/server/registration-requests.ts';
 import { contextA, outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
@@ -81,6 +81,7 @@ describe('the first password', () => {
 		'signs in after the first registration with a setup code: %j',
 		async (password) => {
 			env.SETUP_CODE = 'kanal-tulpe-42';
+			await db.delete(memberships);
 			await db.delete(users);
 			expect(
 				await submit(registrationActions.default, {

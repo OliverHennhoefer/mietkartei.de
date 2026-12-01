@@ -163,6 +163,7 @@ async function seedAccount(context: { accountId: string; userId: string }) {
 		.where(eq(users.id, context.userId));
 	await db.insert(sessions).values({
 		id: `session-${context.accountId}`,
+		accountId: context.accountId,
 		userId: context.userId,
 		expiresAt
 	});

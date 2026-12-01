@@ -1,4 +1,4 @@
-import { and, count, eq, ne } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, ne } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
@@ -9,6 +9,7 @@ import {
 	apiKeys,
 	emailChanges,
 	loginAttempts,
+	memberships,
 	oauthCodes,
 	sessions,
 	users,
@@ -117,15 +118,16 @@ export async function registerUser(
 		accountId = account.id;
 	}
 
+	const userId = crypto.randomUUID();
 	try {
-		const [user] = await db
-			.insert(users)
-			.values({ accountId, email, passwordHash })
-			.returning({ id: users.id });
-		return { ok: true, userId: user.id };
+		await runBatch(db, [
+			db.insert(users).values({ id: userId, email, passwordHash }),
+			db.insert(memberships).values({ userId, accountId, role: 'owner' })
+		]);
+		return { ok: true, userId };
 	} catch (error) {
 		// Another registration won a race: for the same address, or for the owner of the default
-		// account (users_account_owner_unique).
+		// account (memberships_account_owner_unique).
 		if (accountId !== DEFAULT_ACCOUNT_ID)
 			await db.delete(accounts).where(eq(accounts.id, accountId));
 		const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
@@ -158,11 +160,45 @@ async function sessionId(token: string): Promise<string> {
 	return toBase64Url(new Uint8Array(digest));
 }
 
-/** Creates a session and returns the token for the cookie. Only its hash is stored. */
-export async function createSession(db: Database, userId: string) {
+/**
+ * The account a user works in when nothing names one: the first they joined. Every user has one
+ * membership today; undefined for a user without any.
+ */
+export async function homeMembership(
+	db: Database,
+	userId: string
+): Promise<{ accountId: string; role: UserRole } | undefined> {
+	const [membership] = await db
+		.select({ accountId: memberships.accountId, role: memberships.role })
+		.from(memberships)
+		.where(eq(memberships.userId, userId))
+		.orderBy(asc(memberships.createdAt), asc(memberships.accountId))
+		.limit(1);
+	return membership;
+}
+
+/** The ids of the account's users, with the given role if one is named: for `inArray`. */
+export function accountMembers(db: Database, accountId: string, role?: UserRole) {
+	return db
+		.select({ id: memberships.userId })
+		.from(memberships)
+		.where(
+			and(eq(memberships.accountId, accountId), role ? eq(memberships.role, role) : undefined)
+		);
+}
+
+/**
+ * Creates a session in the given account, or in the user's home account, and returns the token
+ * for the cookie. Only its hash is stored.
+ */
+export async function createSession(db: Database, userId: string, accountId?: string) {
+	const account = accountId ?? (await homeMembership(db, userId))?.accountId;
+	if (!account) throw new Error('The user is a member of no account');
 	const token = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 	const expiresAt = new Date(Date.now() + SESSION_LIFETIME);
-	await db.insert(sessions).values({ id: await sessionId(token), userId, expiresAt });
+	await db
+		.insert(sessions)
+		.values({ id: await sessionId(token), userId, accountId: account, expiresAt });
 	return { token, expiresAt };
 }
 
@@ -194,14 +230,19 @@ export async function validateSession(
 			user: {
 				id: users.id,
 				email: users.email,
-				accountId: users.accountId,
+				accountId: memberships.accountId,
 				name: users.name,
-				role: users.role,
+				role: memberships.role,
 				amountInput: users.amountInput
 			}
 		})
 		.from(sessions)
 		.innerJoin(users, eq(sessions.userId, users.id))
+		// A session whose membership ended (the user was removed) signs in no one.
+		.innerJoin(
+			memberships,
+			and(eq(memberships.userId, sessions.userId), eq(memberships.accountId, sessions.accountId))
+		)
 		.where(eq(sessions.id, id));
 	if (!row) return undefined;
 
@@ -325,7 +366,9 @@ export async function signedInUser(db: Database, context: AuditContext) {
 	const [user] = await db
 		.select({ id: users.id, email: users.email, passwordHash: users.passwordHash })
 		.from(users)
-		.where(and(eq(users.id, context.userId), eq(users.accountId, context.accountId)));
+		.where(
+			and(eq(users.id, context.userId), inArray(users.id, accountMembers(db, context.accountId)))
+		);
 	return user;
 }
 
@@ -394,7 +437,9 @@ export async function updateName(
 	const [user] = await db
 		.select({ id: users.id })
 		.from(users)
-		.where(and(eq(users.id, context.userId), eq(users.accountId, context.accountId)));
+		.where(
+			and(eq(users.id, context.userId), inArray(users.id, accountMembers(db, context.accountId)))
+		);
 	if (!user) return;
 	await runBatch(db, [
 		db.update(users).set({ name }).where(eq(users.id, user.id)),

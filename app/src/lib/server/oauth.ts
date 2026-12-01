@@ -6,7 +6,7 @@ import { generateToken, hashToken, type SessionUser } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
-import { apiKeys, oauthClients, oauthCodes, users, type ApiKeyScope } from './db/schema';
+import { apiKeys, type ApiKeyScope, memberships, oauthClients, oauthCodes } from './db/schema';
 
 // OAuth 2.1 for the MCP server, as the MCP specification asks of remote servers, so assistants
 // such as the claude.ai and ChatGPT connectors connect with nothing but the server's address: the
@@ -259,6 +259,7 @@ export async function approve(
 		id: await hashToken(code),
 		clientId: request.client.id,
 		userId: user.id,
+		accountId: user.accountId,
 		scope: granted,
 		redirectUri: request.redirectUri,
 		codeChallenge: request.codeChallenge,
@@ -360,10 +361,10 @@ async function exchangeCode(
 		throw invalidGrant('code_verifier does not match the code_challenge.');
 	}
 	const [row] = await db
-		.select({ accountId: users.accountId, role: users.role, client: oauthClients.name })
-		.from(users)
+		.select({ accountId: memberships.accountId, role: memberships.role, client: oauthClients.name })
+		.from(memberships)
 		.innerJoin(oauthClients, eq(oauthClients.id, code.clientId))
-		.where(eq(users.id, code.userId));
+		.where(and(eq(memberships.userId, code.userId), eq(memberships.accountId, code.accountId)));
 	if (!row) throw invalidGrant('The user or the client no longer exists.');
 	const scope = row.role === 'viewer' ? 'read' : code.scope;
 	const tokens = await newTokens(now);

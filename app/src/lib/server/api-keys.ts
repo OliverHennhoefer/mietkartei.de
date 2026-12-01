@@ -4,7 +4,7 @@ import { auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken, type SessionUser } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { apiKeys, users, type ApiKeyScope } from './db/schema';
+import { apiKeys, type ApiKeyScope, memberships, users } from './db/schema';
 
 // API keys (Einstellungen → API-Schlüssel): a user creates a key for the API and the MCP server,
 // and the key acts with that user's rights and no more. The key is shown once; the database
@@ -187,14 +187,19 @@ export async function authenticateApiKey(
 			user: {
 				id: users.id,
 				email: users.email,
-				accountId: users.accountId,
+				accountId: apiKeys.accountId,
 				name: users.name,
-				role: users.role,
+				role: memberships.role,
 				amountInput: users.amountInput
 			}
 		})
 		.from(apiKeys)
 		.innerJoin(users, eq(apiKeys.userId, users.id))
+		// A key of a user who left the account no longer works there.
+		.innerJoin(
+			memberships,
+			and(eq(memberships.userId, apiKeys.userId), eq(memberships.accountId, apiKeys.accountId))
+		)
 		// A key is found by its id, an app's access token by its own column; see the schema.
 		.where(or(eq(apiKeys.id, hash), eq(apiKeys.accessHash, hash)));
 	if (!row) return undefined;

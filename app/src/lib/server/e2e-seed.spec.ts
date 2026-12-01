@@ -12,7 +12,8 @@ import {
 	rentChanges,
 	tenants,
 	units,
-	users
+	users,
+	memberships
 } from './db/schema';
 import { FOREIGN_ACCOUNT_ID, seed, type SeedLeaseResult } from './e2e-seed';
 import { testDatabase } from './testing';
@@ -224,12 +225,10 @@ describe('seed user', () => {
 		const { id } = result.body as { id: string };
 
 		const [user] = await db.select().from(users).where(eq(users.id, id));
-		expect(user).toMatchObject({
-			accountId: 'a',
-			email: 'verwalter@example.org',
-			role: 'manager',
-			name: 'Max Verwalter'
-		});
+		expect(user).toMatchObject({ email: 'verwalter@example.org', name: 'Max Verwalter' });
+		expect(await db.select().from(memberships).where(eq(memberships.userId, id))).toMatchObject([
+			{ accountId: 'a', role: 'manager' }
+		]);
 		expect(await verifyPassword('ein-sicheres-passwort', user.passwordHash)).toBe(true);
 		expect(await verifyPassword('falsch', user.passwordHash)).toBe(false);
 	});
@@ -303,9 +302,9 @@ describe('seed clear', () => {
 
 	it('refuses tables without an account and unknown tables without deleting anything', async () => {
 		await db.insert(auditLog).values(entry('a'));
-		expect(await seed(db, { op: 'clear', tables: ['auditLog', 'sessions'] })).toMatchObject({
+		expect(await seed(db, { op: 'clear', tables: ['auditLog', 'passwordResets'] })).toMatchObject({
 			status: 400,
-			body: { message: 'Die Tabelle „sessions“ gehört zu keinem Konto.' }
+			body: { message: 'Die Tabelle „passwordResets“ gehört zu keinem Konto.' }
 		});
 		expect(await seed(db, { op: 'clear', tables: ['auditLog', 'nope'] })).toMatchObject({
 			status: 400
@@ -329,6 +328,7 @@ describe('seed', () => {
 	});
 
 	it('falls back to the default account while no user exists', async () => {
+		await db.delete(memberships);
 		await db.delete(users);
 		const result = await seed(db, {
 			op: 'rows',

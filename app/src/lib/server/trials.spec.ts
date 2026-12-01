@@ -1,11 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { deleteAccount } from './accounts';
 import { registerUser } from './auth';
 import type { Database } from './db';
-import { runBatch } from './db/batch';
-import { deleteWithDependents } from './db/dependents';
-import { accounts, trialClaims, users } from './db/schema';
-import { testDatabase } from './testing';
+import { accounts, memberships, trialClaims, users } from './db/schema';
+import { memoryStorage, testDatabase } from './testing';
 import { canonicalEmail, claimTrial, TRIAL_CLAIM_RETENTION_MS, trialFingerprint } from './trials';
 
 const env = vi.hoisted(() => ({
@@ -76,7 +75,8 @@ describe('registration', () => {
 		const [row] = await db
 			.select({ trialEndsAt: accounts.trialEndsAt })
 			.from(users)
-			.innerJoin(accounts, eq(accounts.id, users.accountId))
+			.innerJoin(memberships, eq(memberships.userId, users.id))
+			.innerJoin(accounts, eq(accounts.id, memberships.accountId))
 			.where(eq(users.email, email));
 		return row.trialEndsAt;
 	}
@@ -86,11 +86,12 @@ describe('registration', () => {
 		expect(first.ok).toBe(true);
 		expect(await trialEndOf('max@example.org')).toBeNull();
 
-		const [user] = await db.select().from(users).where(eq(users.email, 'max@example.org'));
-		await runBatch(db, [
-			...deleteWithDependents(db, users, eq(users.accountId, user.accountId)),
-			db.delete(accounts).where(eq(accounts.id, user.accountId))
-		]);
+		const [membership] = await db
+			.select({ accountId: memberships.accountId })
+			.from(users)
+			.innerJoin(memberships, eq(memberships.userId, users.id))
+			.where(eq(users.email, 'max@example.org'));
+		expect(await deleteAccount(db, membership.accountId, { storage: memoryStorage() })).toBe(true);
 
 		const again = await registerUser(db, 'max+neu@example.org', 'richtig-langes-passwort');
 		expect(again.ok).toBe(true);

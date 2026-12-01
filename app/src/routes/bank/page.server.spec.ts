@@ -5,7 +5,6 @@ import { commitImport } from '#lib/server/bank/imports.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
 import { listTransactions } from '#lib/server/bank/transactions.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { users } from '#lib/server/db/schema.ts';
 import {
 	contextA,
 	contextB,
@@ -15,7 +14,8 @@ import {
 	seedLease,
 	seedTenant,
 	seedUnit,
-	testDatabase
+	testDatabase,
+	seedMember
 } from '#lib/server/testing.ts';
 import { actions as datevActions, load as loadDatev } from './datev/+page.server';
 import { GET as datevFile } from './datev/export/+server';
@@ -406,7 +406,7 @@ describe('bank/konten', () => {
 		expect(await run(loadAccounts, { user: managerA })).toEqual({
 			data: { ownerOnly: true, bankAccounts: [], sync: null, query: { abruf: null } }
 		});
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'm@example.org',

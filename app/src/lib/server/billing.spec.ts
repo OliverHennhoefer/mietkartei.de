@@ -22,8 +22,8 @@ import {
 	type BillingAccount
 } from './billing';
 import type { Database } from './db';
-import { accounts, auditLog, stripeEvents, users } from './db/schema';
-import { contextA, testDatabase } from './testing';
+import { accounts, auditLog, memberships, stripeEvents, users } from './db/schema';
+import { contextA, testDatabase, seedMember } from './testing';
 
 // The hosted configuration: keys set and writes refused after the trial.
 vi.mock('$app/env/private', () => ({
@@ -255,7 +255,7 @@ describe('with a database', () => {
 		const expired = { createdAt: new Date('2020-01-01'), subscriptionStatus: 'none' as const };
 		await db.update(accounts).set(expired).where(eq(accounts.id, 'a'));
 		expect((await getBillingAccount(db, 'a'))?.free).toBe(false);
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'frei@example.org',
@@ -265,6 +265,7 @@ describe('with a database', () => {
 		expect((await getBillingAccount(db, 'a'))?.free).toBe(false);
 		expect(await apiReadOnly(db, 'a')).toBe(true);
 
+		await db.delete(memberships).where(eq(memberships.userId, 'manager-a'));
 		await db.delete(users).where(eq(users.id, 'manager-a'));
 		await db.update(users).set({ email: 'frei@example.org' }).where(eq(users.id, 'user-a'));
 		expect((await getBillingAccount(db, 'a'))?.free).toBe(true);

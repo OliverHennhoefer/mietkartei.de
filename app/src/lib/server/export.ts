@@ -31,11 +31,12 @@ export const EXPORT_VERSION = 1;
 type AccountTable = SQLiteTable & { accountId: SQLiteColumn };
 
 /**
- * Every table with an accountId column, parents before children. The spec checks that no table
- * of the schema is missing here or in unexportedTables, so a new table cannot be forgotten.
+ * Every table with an accountId column, parents before children; the users of the account go
+ * before their memberships. The spec checks that no table of the schema is missing here or in
+ * unexportedTables, so a new table cannot be forgotten.
  */
 export const exportTables: AccountTable[] = [
-	schema.users,
+	schema.memberships,
 	schema.emailChanges,
 	schema.invitations,
 	schema.auditLog,
@@ -96,7 +97,9 @@ export const unexportedTables: AccountTable[] = [
 	schema.notificationStates,
 	schema.notificationDeliveries,
 	schema.dismissedHints,
-	schema.tenantPortals
+	schema.tenantPortals,
+	schema.sessions,
+	schema.oauthCodes
 ];
 
 /** The tables of the schema that carry an accountId column, for the completeness check. */
@@ -135,6 +138,19 @@ type Source = {
 function exportSources(db: Database, accountId: string): Source[] {
 	const sources: Source[] = [{ table: accounts, where: eq(accounts.id, accountId) }];
 	for (const table of exportTables) {
+		if (table === schema.memberships) {
+			// The users have no accountId column; they go by their membership, before it.
+			sources.push({
+				table: users,
+				where: inArray(
+					users.id,
+					db
+						.select({ id: schema.memberships.userId })
+						.from(schema.memberships)
+						.where(eq(schema.memberships.accountId, accountId))
+				)
+			});
+		}
 		sources.push({
 			table,
 			where: eq(table.accountId, accountId),
