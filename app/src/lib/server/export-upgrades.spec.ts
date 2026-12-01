@@ -50,7 +50,7 @@ describe('export upgrades', () => {
 		expect(upgradesFor(currentSchema)).toEqual({ ok: true, upgrades: [] });
 		expect(upgradesFor('0063_deleted_accounts')).toEqual({
 			ok: true,
-			upgrades: [exportUpgrades['0064_contra_accounts']]
+			upgrades: [exportUpgrades['0064_contra_accounts'], exportUpgrades['0068_audit_actor_name']]
 		});
 		expect(upgradesFor(undefined)).toEqual(upgradesFor(unrecordedSchema));
 		expect(upgradesFor('0999_future')).toEqual({ ok: false });

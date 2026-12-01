@@ -105,16 +105,17 @@ An invitation to join the account as a manager or viewer. Only the hash of the l
 
 Who changed what, as one German sentence per change.
 
-| Field       | Type                 | Required | Description               |
-| ----------- | -------------------- | -------- | ------------------------- |
-| `id`        | text                 |          |                           |
-| `accountId` | text                 | yes      | References `accounts.id`. |
-| `userId`    | text                 |          | References `users.id`.    |
-| `at`        | timestamp (ISO 8601) |          |                           |
-| `entity`    | text                 | yes      |                           |
-| `entityId`  | text                 | yes      |                           |
-| `action`    | text                 | yes      |                           |
-| `summary`   | text                 | yes      |                           |
+| Field       | Type                 | Required | Description                                                                                                                                                                                                                                       |
+| ----------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | text                 |          |                                                                                                                                                                                                                                                   |
+| `accountId` | text                 | yes      | References `accounts.id`.                                                                                                                                                                                                                         |
+| `userId`    | text                 |          | References `users.id`.                                                                                                                                                                                                                            |
+| `actorName` | text                 |          | The name of the user who made the change, or their email address when they have no name, as it was then. It stays when the user is removed (user_id becomes null), so the log keeps saying who did what. Null for changes the app made by itself. |
+| `at`        | timestamp (ISO 8601) |          |                                                                                                                                                                                                                                                   |
+| `entity`    | text                 | yes      |                                                                                                                                                                                                                                                   |
+| `entityId`  | text                 | yes      |                                                                                                                                                                                                                                                   |
+| `action`    | text                 | yes      |                                                                                                                                                                                                                                                   |
+| `summary`   | text                 | yes      |                                                                                                                                                                                                                                                   |
 
 ### `calendar_feeds`
 

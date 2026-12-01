@@ -2267,6 +2267,12 @@ export const auditLog = sqliteTable(
 		id: id(),
 		accountId: accountId(),
 		userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+		/**
+		 * The name of the user who made the change, or their email address when they have no name,
+		 * as it was then. It stays when the user is removed (user_id becomes null), so the log keeps
+		 * saying who did what. Null for changes the app made by itself.
+		 */
+		actorName: text('actor_name'),
 		at: createdAt(),
 		entity: text('entity').notNull(),
 		entityId: text('entity_id').notNull(),

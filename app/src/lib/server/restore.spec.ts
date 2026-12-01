@@ -189,6 +189,27 @@ describe('restoreExport', () => {
 		expect(names).toHaveLength(rules.length);
 	});
 
+	it('keeps the names in the log of an export from before 0068, also of removed managers', async () => {
+		await seedSource();
+		const exported = await collect(source, 'a');
+		exported.schema = '0067_tenant_portal';
+		exported.tables.users.push({ id: 'old-manager', name: 'Mia Mitverwalterin', email: 'm@x.de' });
+		const [first, second] = exported.tables.audit_log;
+		first.userId = 'old-manager';
+		second.userId = null;
+		for (const entry of exported.tables.audit_log) delete entry.actorName;
+		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
+		const entries = new Map(
+			(await collect(target, 'a')).tables.audit_log.map((entry) => [entry.id, entry])
+		);
+		// The manager does not exist here: the entry has no user any more, but keeps the name.
+		expect(entries.get(first.id)).toMatchObject({ userId: null, actorName: 'Mia Mitverwalterin' });
+		expect(entries.get(second.id)).toMatchObject({ userId: null, actorName: null });
+		const owner = exported.tables.users.find((user) => user.role === 'owner')!;
+		const own = exported.tables.audit_log.find((entry) => entry.userId === owner.id)!;
+		expect(entries.get(own.id)).toMatchObject({ userId: 'user-a', actorName: 'a@example.org' });
+	});
+
 	it('takes an export without a schema as one of November 2026', async () => {
 		await seedSource();
 		const exported = await collect(source, 'a');

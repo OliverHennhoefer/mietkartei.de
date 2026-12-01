@@ -39,6 +39,66 @@ describe('listAuditLog', () => {
 	});
 });
 
+describe('the name of who made a change', () => {
+	it('stays in the log when the user is removed, as it was then', async () => {
+		await db.insert(users).values([
+			{
+				id: 'manager',
+				accountId: 'a',
+				email: 'm@example.org',
+				name: 'Mia Mitverwalterin',
+				role: 'manager',
+				passwordHash: 'x'
+			},
+			{
+				id: 'nameless',
+				accountId: 'a',
+				email: 'n@example.org',
+				name: '  ',
+				role: 'viewer',
+				passwordHash: 'x'
+			}
+		]);
+		await runBatch(db, [
+			auditEntry(
+				db,
+				{ accountId: 'a', userId: 'manager' },
+				'tenant',
+				't1',
+				'update',
+				'Mieter geändert'
+			),
+			auditEntry(
+				db,
+				{ accountId: 'a', userId: 'nameless' },
+				'tenant',
+				't2',
+				'update',
+				'Mieter angelegt'
+			)
+		]);
+		await db.update(users).set({ name: 'Mia Neuname' }).where(eq(users.id, 'manager'));
+		const named = async () =>
+			Object.fromEntries(
+				(await listAuditLog(db, 'a', { entity: 'tenant' })).map((entry) => [
+					entry.entityId,
+					[entry.userName, entry.userEmail]
+				])
+			);
+		// While the user exists, the log names them as they are named now.
+		expect(await named()).toEqual({
+			t1: ['Mia Neuname', 'm@example.org'],
+			t2: ['n@example.org', 'n@example.org']
+		});
+		await db.delete(users).where(eq(users.id, 'manager'));
+		await db.delete(users).where(eq(users.id, 'nameless'));
+		expect(await named()).toEqual({
+			t1: ['Mia Mitverwalterin', null],
+			t2: ['n@example.org', null]
+		});
+	});
+});
+
 describe('listAuditLog by entity and listAuditEntities', () => {
 	it('narrow the log to one entity and list the entities of the account', async () => {
 		const properties = await listAuditLog(db, 'a', { entity: 'property' });
