@@ -89,4 +89,32 @@ A new rule goes into `integrityChecks` as a query that counts the rows breaking 
 
 - **Self-hosted on Cloudflare:** the same command with the copy's database name, in the copy's repository.
 
+### Restoring one account
+
+Time Travel and the weekly copies restore the whole database, so everyone loses what they entered since. When one landlord needs their data back, for example after deleting a property by mistake, restore only their account from the newest weekly copy before the mistake:
+
+1. Note the current time as a Time Travel restore point, and export the account under **Einstellungen → Export** (as its owner, or ask them). Whatever they entered after the copy is replaced.
+2. Fetch the copy and write the SQL for the account, in `app/` (the account id is in `accounts`, found by the owner's e-mail address in `users`):
+
+   ```sh
+   npx wrangler r2 object get mietkartei-backups/<file> --file copy.sql.gz --jurisdiction eu --remote
+   gunzip copy.sql.gz
+   npx tsx scripts/restore-account.ts copy.sql <account id> restore.sql
+   ```
+
+   [`restore-account.ts`](../app/scripts/restore-account.ts) loads the copy into a local D1 on your machine, migrates it to the current schema and writes `restore.sql` with [`account-restore.ts`](../app/src/lib/server/account-restore.ts): it deletes the account's rows and inserts the copy's with their ids, so documents, links and Mieterportal codes stay valid. Logins, API keys, calendar feeds and the Hinweise stay as they are now; the copy's references to users who are gone become empty. A weekly copy holds no Mietinteressenten, so the account keeps its current ones.
+
+3. Read `restore.sql` if in doubt, then run it and check the result:
+
+   ```sh
+   npx wrangler d1 execute mietkartei --remote --file restore.sql
+   npx tsx scripts/check-integrity.ts --d1
+   ```
+
+   If it fails partway, return to the restore point of step 1 with Time Travel (which also rolls back everyone else since then) or run it again.
+
+4. Delete `copy.sql` and `restore.sql`: they hold personal data.
+
+Documents deleted since the copy have no file any more and show as missing.
+
 - **Docker:** before the app applies new migrations, it writes a snapshot of the database to `backups/mietkartei-before-<first new migration>.db` next to the database file (in the image: `/data/backups/`) and keeps the last three. To restore, stop the container, copy the snapshot over `mietkartei.db`, remove `mietkartei.db-wal` and `mietkartei.db-shm`, and start the previous image version. See [SELF_HOSTING.md](SELF_HOSTING.md#backups) for regular backups.
