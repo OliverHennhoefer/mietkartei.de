@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from './db';
-import { dismissedHints, users } from './db/schema';
+import { dismissedHints } from './db/schema';
 import { dismissHints, hintKey, isHintKey, restoreHints, withDismissals } from './hints';
-import { ownerA, testDatabase } from './testing';
+import { ownerA, testDatabase, seedMember } from './testing';
 
 let db: Database;
 
@@ -42,7 +42,7 @@ describe('withDismissals', () => {
 		expect(after.map((hint) => hint.dismissed)).toEqual([true, false]);
 		expect(after[0]).toMatchObject({ code: 'above_benchmark', key: before[0].key });
 
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'user-a2',
 			accountId: 'a',
 			email: 'a2@example.org',

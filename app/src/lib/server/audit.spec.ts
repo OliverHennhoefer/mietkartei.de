@@ -5,7 +5,7 @@ import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { users } from './db/schema';
-import { contextA, contextB, testDatabase } from './testing';
+import { contextA, contextB, seedMember, testDatabase } from './testing';
 
 let db: Database;
 
@@ -42,24 +42,20 @@ describe('listAuditLog', () => {
 
 describe('the name of who made a change', () => {
 	it('stays in the log when the user is removed, as it was then', async () => {
-		await db.insert(users).values([
-			{
-				id: 'manager',
-				accountId: 'a',
-				email: 'm@example.org',
-				name: 'Mia Mitverwalterin',
-				role: 'manager',
-				passwordHash: 'x'
-			},
-			{
-				id: 'nameless',
-				accountId: 'a',
-				email: 'n@example.org',
-				name: '  ',
-				role: 'viewer',
-				passwordHash: 'x'
-			}
-		]);
+		await seedMember(db, {
+			id: 'manager',
+			accountId: 'a',
+			email: 'm@example.org',
+			name: 'Mia Mitverwalterin',
+			role: 'manager'
+		});
+		await seedMember(db, {
+			id: 'nameless',
+			accountId: 'a',
+			email: 'n@example.org',
+			name: '  ',
+			role: 'viewer'
+		});
 		await runBatch(db, [
 			auditEntry(
 				db,

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateSession } from '#lib/server/auth.ts';
 import { DEMO_STARTS_PER_HOUR } from '#lib/server/demo-accounts.ts';
-import { accounts, operatingCostStatements, users } from '#lib/server/db/schema.ts';
+import { accounts, memberships, operatingCostStatements, users } from '#lib/server/db/schema.ts';
 import { today } from '#lib/dates.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { memoryStorage, outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
@@ -127,12 +127,15 @@ describe('starting the demo', () => {
 		await db.insert(accounts).values(ids.map((id) => ({ id, name: 'Demo' })));
 		await db.insert(users).values(
 			ids.map((id) => ({
-				accountId: id,
+				id,
 				email: `demo-${id}@demo.invalid`,
 				passwordHash: '!',
 				name: 'Demo'
 			}))
 		);
+		await db
+			.insert(memberships)
+			.values(ids.map((id) => ({ userId: id, accountId: id, role: 'owner' as const })));
 		const result = await outcome(() => actions.default(routeEvent(db, { user: null, form: {} })));
 		expect(result).toEqual({ fail: 503, data: { busy: true } });
 	});

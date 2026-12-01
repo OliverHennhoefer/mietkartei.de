@@ -10,7 +10,14 @@ import {
 } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { emailChanges, oauthCodes, passwordResets, sessions, users } from './db/schema';
+import {
+	emailChanges,
+	oauthCodes,
+	passwordResets,
+	sessions,
+	users,
+	memberships
+} from './db/schema';
 import type { Mail } from './mail';
 import { layoutMail } from './mail-layout';
 
@@ -84,7 +91,7 @@ export async function resetPassword(
 	const reset = await findPasswordReset(db, token, now);
 	if (!reset) return { ok: false };
 	const [user] = await db
-		.select({ id: users.id, accountId: users.accountId, email: users.email })
+		.select({ id: users.id, email: users.email })
 		.from(users)
 		.where(eq(users.id, reset.userId));
 	if (!user) return { ok: false };
@@ -111,13 +118,23 @@ export async function resetPassword(
 		.from(users)
 		.where(eq(users.id, user.id));
 	if (stored?.passwordHash !== passwordHash) return { ok: false };
-	await auditEntry(
+	// Logged in every account the user works in.
+	const accountsOfUser = await db
+		.select({ accountId: memberships.accountId })
+		.from(memberships)
+		.where(eq(memberships.userId, user.id));
+	await runBatch(
 		db,
-		{ accountId: user.accountId, userId: null },
-		'user',
-		user.id,
-		'reset',
-		'Passwort über einen Link zurückgesetzt'
+		accountsOfUser.map(({ accountId }) =>
+			auditEntry(
+				db,
+				{ accountId, userId: null },
+				'user',
+				user.id,
+				'reset',
+				'Passwort über einen Link zurückgesetzt'
+			)
+		)
 	);
 	await clearFailedAttempts(db, user.email);
 	return { ok: true, userId: user.id };

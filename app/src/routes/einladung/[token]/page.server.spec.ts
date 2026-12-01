@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { users } from '#lib/server/db/schema.ts';
+import { eq } from 'drizzle-orm';
+import { memberships, users } from '#lib/server/db/schema.ts';
 import { createInvitation } from '#lib/server/invitations.ts';
 import { contextA, outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
@@ -36,8 +37,12 @@ describe('einladung', () => {
 
 	it('creates a manager of the inviting account and refuses the link a second time', async () => {
 		expect(await accept(form)).toEqual({ redirect: '/' });
-		const [user] = (await db.select().from(users)).filter((u) => u.email === 'neu@example.org');
-		expect(user).toMatchObject({ accountId: 'a', role: 'manager', name: 'Max' });
+		const [member] = await db
+			.select({ accountId: memberships.accountId, role: memberships.role, name: users.name })
+			.from(users)
+			.innerJoin(memberships, eq(memberships.userId, users.id))
+			.where(eq(users.email, 'neu@example.org'));
+		expect(member).toEqual({ accountId: 'a', role: 'manager', name: 'Max' });
 		expect(await accept(form)).toEqual({ fail: 400, data: { refused: 'accepted' } });
 	});
 

@@ -5,6 +5,7 @@ import { validateSession } from './auth';
 import type { Database } from './db';
 import {
 	accounts,
+	memberships,
 	notificationChannels,
 	notificationDeliveries,
 	outbox,
@@ -17,7 +18,7 @@ import {
 	deleteExpiredDemoAccounts,
 	startDemo
 } from './demo-accounts';
-import { memoryStorage, testDatabase } from './testing';
+import { memoryStorage, testDatabase, seedMember } from './testing';
 
 let db: Database;
 const storage = memoryStorage();
@@ -99,12 +100,15 @@ describe('startDemo', () => {
 				.values(rows.map(({ id, createdAt }) => ({ id, name: 'Demo', createdAt })));
 			await db.insert(users).values(
 				rows.map(({ id }) => ({
-					accountId: id,
+					id,
 					email: `demo-${id}@demo.invalid`,
 					passwordHash: '!',
 					name: 'Demo'
 				}))
 			);
+			await db
+				.insert(memberships)
+				.values(rows.map(({ id }) => ({ userId: id, accountId: id, role: 'owner' as const })));
 		};
 		await addDemoAccounts(demoAccounts(2 * 60 * 60 * 1000));
 		expect(await startDemo(db, { storage })).not.toBeNull();
@@ -117,12 +121,15 @@ describe('startDemo', () => {
 		await db.insert(accounts).values(recent.map((id) => ({ id, name: 'Demo' })));
 		await db.insert(users).values(
 			recent.map((id) => ({
-				accountId: id,
+				id,
 				email: `demo-${id}@demo.invalid`,
 				passwordHash: '!',
 				name: 'Demo'
 			}))
 		);
+		await db
+			.insert(memberships)
+			.values(recent.map((id) => ({ userId: id, accountId: id, role: 'owner' as const })));
 		const started = await Promise.all(Array.from({ length: 5 }, () => startDemo(db, { storage })));
 		expect(started.filter(Boolean).length).toBeLessThanOrEqual(2);
 		const demos = await db.select({ id: users.id }).from(users).where(like(users.email, 'demo-%'));
@@ -146,11 +153,12 @@ describe('deleteExpiredDemoAccounts', () => {
 				.insert(accounts)
 				.values({ name: 'Demo' })
 				.returning({ id: accounts.id });
-			await db.insert(users).values({
+			await seedMember(db, {
 				accountId: account.id,
 				email: `demo-${crypto.randomUUID()}@demo.invalid`,
 				passwordHash: 'x',
-				name: 'Demo'
+				name: 'Demo',
+				role: 'owner'
 			});
 			await ageAccount(account.id, DEMO_LIFETIME * 2 + index * 1000);
 		}

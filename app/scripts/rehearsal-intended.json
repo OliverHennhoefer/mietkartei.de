@@ -1,1 +1,3 @@
-{}
+{
+	"0070_memberships.sql": ["users.account_id", "users.role", "sessions", "oauth_codes"]
+}

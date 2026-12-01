@@ -1,8 +1,9 @@
-import { and, eq, inArray, lt, notExists } from 'drizzle-orm';
+import { and, eq, inArray, lt, ne, notExists, notInArray } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from './audit';
 import { bankOfIban } from './bank/bank-codes';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	accounts,
 	allocationKeys,
@@ -40,6 +41,7 @@ import {
 	leaseUnits,
 	lettings,
 	loginAttempts,
+	memberships,
 	matchingRules,
 	meterReadings,
 	meters,
@@ -48,7 +50,6 @@ import {
 	notificationStates,
 	oauthCodes,
 	operatingCostStatements,
-	passwordResets,
 	paymentReminders,
 	payments,
 	properties,
@@ -231,16 +232,31 @@ export async function deleteAccount(
 	const prefix = accountPrefix(accountId);
 	await storage.deletePrefix(prefix);
 
-	const accountUsers = db
-		.select({ id: users.id })
-		.from(users)
-		.where(eq(users.accountId, accountId));
-	const accountEmails = db
+	// Users who work in no other account go with it; the others only lose their membership. Read
+	// before the batch, which deletes the memberships that tell them apart.
+	const onlyHere = (
+		await db
+			.select({ id: memberships.userId })
+			.from(memberships)
+			.where(
+				and(
+					eq(memberships.accountId, accountId),
+					notInArray(
+						memberships.userId,
+						db
+							.select({ id: memberships.userId })
+							.from(memberships)
+							.where(ne(memberships.accountId, accountId))
+					)
+				)
+			)
+	).map((member) => member.id);
+	const onlyHereEmails = db
 		.select({ email: users.email })
 		.from(users)
-		.where(eq(users.accountId, accountId));
+		.where(inArray(users.id, onlyHere));
 
-	// The failed sign-ins go by the users' addresses, the rest by the users' ids.
+	// The failed sign-ins go by the users' addresses, so before the users.
 	await runBatch(db, [
 		db.delete(documents).where(eq(documents.accountId, accountId)),
 		...landlordDataDeletes(db, accountId),
@@ -251,12 +267,12 @@ export async function deleteAccount(
 		db.delete(notificationStates).where(eq(notificationStates.accountId, accountId)),
 		db.delete(notificationChannels).where(eq(notificationChannels.accountId, accountId)),
 		db.delete(dismissedHints).where(eq(dismissedHints.accountId, accountId)),
-		db.delete(sessions).where(inArray(sessions.userId, accountUsers)),
+		db.delete(sessions).where(eq(sessions.accountId, accountId)),
 		db.delete(apiKeys).where(eq(apiKeys.accountId, accountId)),
-		db.delete(passwordResets).where(inArray(passwordResets.userId, accountUsers)),
-		db.delete(oauthCodes).where(inArray(oauthCodes.userId, accountUsers)),
-		db.delete(loginAttempts).where(inArray(loginAttempts.email, accountEmails)),
-		db.delete(users).where(eq(users.accountId, accountId)),
+		db.delete(oauthCodes).where(eq(oauthCodes.accountId, accountId)),
+		db.delete(loginAttempts).where(inArray(loginAttempts.email, onlyHereEmails)),
+		...deleteWithDependents(db, users, inArray(users.id, onlyHere)),
+		db.delete(memberships).where(eq(memberships.accountId, accountId)),
 		db.delete(accounts).where(eq(accounts.id, accountId)),
 		...(options?.remember === false
 			? []

@@ -58,9 +58,7 @@ describe('e-mail-bestaetigen', () => {
 	});
 
 	it('refuses an address taken in the meantime, and unknown links', async () => {
-		await db
-			.insert(users)
-			.values({ accountId: 'b', email: 'neu@example.org', passwordHash: 'x', role: 'manager' });
+		await db.insert(users).values({ email: 'neu@example.org', passwordHash: 'x' });
 		expect(await outcome(() => actions.default(routeEvent(db, { params: { token } })))).toEqual({
 			fail: 400,
 			data: { taken: true }

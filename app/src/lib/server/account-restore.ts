@@ -14,12 +14,16 @@ import * as schema from './db/schema';
 // only the schema, so the script can use it outside the app.
 
 /**
- * Tables of the account that stay as they are in the live database: the users and what belongs
- * to a login (API keys, calendar feeds, pending e-mail changes and invitations, the Hinweise and
- * their channels). The landlord's data is everything else with an account_id.
+ * Tables of the account that stay as they are in the live database: the users, their memberships
+ * and what belongs to a login (sessions, OAuth codes, API keys, calendar feeds, pending e-mail
+ * changes and invitations, the Hinweise and their channels). The landlord's data is everything
+ * else with an account_id.
  */
 const keptTables = new Set([
 	'users',
+	'memberships',
+	'sessions',
+	'oauth_codes',
 	'api_keys',
 	'calendar_feeds',
 	'email_changes',

@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import { addDays, dayOf, formatDate, weekday, type IsoDate } from '../dates';
 import { calendarEntries, type CalendarEntry } from './calendar';
 import type { Database } from './db';
-import { users } from './db/schema';
+import { memberships, users } from './db/schema';
 import { sendMail, type Mail } from './mail';
 
 // Fristenübersicht per E-Mail: once a week, on Monday from 6 o'clock, every user who turned it on
@@ -125,13 +125,15 @@ export async function sendDueDeadlineMails(db: Database, now: Date = new Date())
 	const recipients = await db
 		.select({
 			id: users.id,
-			accountId: users.accountId,
+			accountId: memberships.accountId,
 			email: users.email,
 			name: users.name,
 			origin: users.deadlineMailOrigin,
 			sentOn: users.deadlineMailSentOn
 		})
 		.from(users)
+		// The account the user works in; every user has one today.
+		.innerJoin(memberships, eq(memberships.userId, users.id))
 		.where(
 			and(
 				isNotNull(users.deadlineMailOrigin),

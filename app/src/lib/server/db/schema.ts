@@ -1813,47 +1813,59 @@ export type UserRole = (typeof userRoles)[number];
 export const memberRoles = ['manager', 'viewer'] as const;
 export type MemberRole = (typeof memberRoles)[number];
 
-/** A person who signs in. Each user works in exactly one account. */
-export const users = sqliteTable(
-	'users',
+/**
+ * A person who signs in, with one login for every account they work in (see memberships). The
+ * settings here are the person's own and the same in each account.
+ */
+export const users = sqliteTable('users', {
+	id: id(),
+	/** Stored trimmed and in lower case; unique across all accounts. */
+	email: text('email').notNull().unique(),
+	passwordHash: text('password_hash').notNull(),
+	name: text('name'),
+	/** Whether the property list shows each property on a small map of Germany. */
+	showPropertyMaps: bool('show_property_maps', true),
+	/** Light or dark colours, or whatever the device is set to. */
+	theme: text('theme', { enum: themes }).notNull().default('system'),
+	/** How the user types amounts: with a comma, or like DATEV (600 = 6,00 €). */
+	amountInput: text('amount_input', { enum: amountInputs }).notNull().default('comma'),
+	/**
+	 * The weekly Fristenübersicht by mail: the address of the app its links lead to, taken when
+	 * the user turned it on; null while it is off.
+	 */
+	deadlineMailOrigin: text('deadline_mail_origin'),
+	/** The day the last Fristenübersicht went out (or was due without anything in it). */
+	deadlineMailSentOn: text('deadline_mail_sent_on'),
+	/** The hour in Germany from which the day's Hinweise go out, 6 to 21. */
+	notificationHour: integer('notification_hour').notNull().default(7),
+	/** Whether Hinweise also go out on Saturdays and Sundays; otherwise they wait for Monday. */
+	notificationWeekends: bool('notification_weekends', false),
+	/** The day the user's entries were last checked for Hinweise. */
+	notificationsCheckedOn: text('notifications_checked_on'),
+	createdAt: createdAt()
+});
+
+/**
+ * That a user works in an account, and as what. Owners manage invitations and bank accounts;
+ * managers edit everything else; viewers only read (the hook refuses their writes). Today every
+ * user has exactly one membership; the table lets one login reach several accounts later.
+ */
+export const memberships = sqliteTable(
+	'memberships',
 	{
-		id: id(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'no action' }),
 		accountId: accountId(),
-		/** Stored trimmed and in lower case; unique across all accounts. */
-		email: text('email').notNull().unique(),
-		passwordHash: text('password_hash').notNull(),
-		/**
-		 * Owners manage invitations and bank accounts; managers edit everything else; viewers only
-		 * read (the hook refuses their writes).
-		 */
-		role: text('role', { enum: userRoles }).notNull().default('owner'),
-		name: text('name'),
-		/** Whether the property list shows each property on a small map of Germany. */
-		showPropertyMaps: bool('show_property_maps', true),
-		/** Light or dark colours, or whatever the device is set to. */
-		theme: text('theme', { enum: themes }).notNull().default('system'),
-		/** How the user types amounts: with a comma, or like DATEV (600 = 6,00 €). */
-		amountInput: text('amount_input', { enum: amountInputs }).notNull().default('comma'),
-		/**
-		 * The weekly Fristenübersicht by mail: the address of the app its links lead to, taken when
-		 * the user turned it on; null while it is off.
-		 */
-		deadlineMailOrigin: text('deadline_mail_origin'),
-		/** The day the last Fristenübersicht went out (or was due without anything in it). */
-		deadlineMailSentOn: text('deadline_mail_sent_on'),
-		/** The hour in Germany from which the day's Hinweise go out, 6 to 21. */
-		notificationHour: integer('notification_hour').notNull().default(7),
-		/** Whether Hinweise also go out on Saturdays and Sundays; otherwise they wait for Monday. */
-		notificationWeekends: bool('notification_weekends', false),
-		/** The day the user's entries were last checked for Hinweise. */
-		notificationsCheckedOn: text('notifications_checked_on'),
+		role: text('role', { enum: userRoles }).notNull(),
 		createdAt: createdAt()
 	},
 	(table) => [
-		index('users_account_id_idx').on(table.accountId),
+		primaryKey({ columns: [table.userId, table.accountId] }),
+		index('memberships_account_id_idx').on(table.accountId),
 		// One owner per account. Invitations add managers and viewers; the index also lets only one
 		// of two simultaneous first registrations take over the default account.
-		uniqueIndex('users_account_owner_unique')
+		uniqueIndex('memberships_account_owner_unique')
 			.on(table.accountId)
 			.where(sql`${table.role} = 'owner'`)
 	]
@@ -2044,7 +2056,10 @@ export const notificationDeliveries = sqliteTable(
 	]
 );
 
-/** A signed-in browser. The id is the SHA-256 hash of the cookie token, never the token itself. */
+/**
+ * A signed-in browser, working in one account of the user. The id is the SHA-256 hash of the
+ * cookie token, never the token itself.
+ */
 export const sessions = sqliteTable(
 	'sessions',
 	{
@@ -2052,11 +2067,15 @@ export const sessions = sqliteTable(
 		userId: text('user_id')
 			.notNull()
 			.references(() => users.id, { onDelete: 'no action' }),
+		accountId: accountId(),
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 		/** Sign-in time; renewals never extend a session past SESSION_MAX_AGE from here. */
 		createdAt: createdAt()
 	},
-	(table) => [index('sessions_user_id_idx').on(table.userId)]
+	(table) => [
+		index('sessions_user_id_idx').on(table.userId),
+		index('sessions_account_id_idx').on(table.accountId)
+	]
 );
 
 export const apiKeyScopes = ['read', 'write'] as const;
@@ -2130,6 +2149,8 @@ export const oauthCodes = sqliteTable(
 		userId: text('user_id')
 			.notNull()
 			.references(() => users.id, { onDelete: 'no action' }),
+		/** The account the user approved the app for. */
+		accountId: accountId(),
 		scope: text('scope', { enum: apiKeyScopes }).notNull(),
 		redirectUri: text('redirect_uri').notNull(),
 		codeChallenge: text('code_challenge').notNull(),
@@ -2138,7 +2159,8 @@ export const oauthCodes = sqliteTable(
 	},
 	(table) => [
 		index('oauth_codes_user_id_idx').on(table.userId),
-		index('oauth_codes_client_id_idx').on(table.clientId)
+		index('oauth_codes_client_id_idx').on(table.clientId),
+		index('oauth_codes_account_id_idx').on(table.accountId)
 	]
 );
 

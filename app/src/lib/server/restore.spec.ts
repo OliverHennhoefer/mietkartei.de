@@ -153,6 +153,7 @@ describe('restoreExport', () => {
 		// An export from before the Reparaturen has no links from expenses to tasks either.
 		for (const row of exported.tables.expenses) delete row.taskId;
 		delete (exported.tables as Record<string, unknown>).users;
+		delete (exported.tables as Record<string, unknown>).memberships;
 		for (const row of exported.tables.properties) delete row.notes;
 		delete exported.tables.accounts[0].landlordName;
 		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
@@ -206,9 +207,31 @@ describe('restoreExport', () => {
 		// The manager does not exist here: the entry has no user any more, but keeps the name.
 		expect(entries.get(first.id)).toMatchObject({ userId: null, actorName: 'Mia Mitverwalterin' });
 		expect(entries.get(second.id)).toMatchObject({ userId: null, actorName: null });
-		const owner = exported.tables.users.find((user) => user.role === 'owner')!;
-		const own = exported.tables.audit_log.find((entry) => entry.userId === owner.id)!;
+		const owner = exported.tables.memberships.find((member) => member.role === 'owner')!;
+		const own = exported.tables.audit_log.find((entry) => entry.userId === owner.userId)!;
 		expect(entries.get(own.id)).toMatchObject({ userId: 'user-a', actorName: 'a@example.org' });
+	});
+
+	it('restores an export from before memberships, whose users carry account and role', async () => {
+		await seedSource();
+		const exported = await collect(source, 'a');
+		exported.schema = '0069_foreign_keys_without_actions';
+		for (const member of exported.tables.memberships) {
+			const user = exported.tables.users.find((row) => row.id === member.userId)!;
+			Object.assign(user, { accountId: member.accountId, role: member.role });
+		}
+		const ownerId = exported.tables.memberships.find((member) => member.role === 'owner')!.userId;
+		delete (exported.tables as Record<string, unknown>).memberships;
+		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
+		const again = await collect(target, 'a');
+		// The old owner became a membership again, so their log entries are the restoring owner's.
+		const own = exported.tables.audit_log.filter((entry) => entry.userId === ownerId);
+		expect(own.length).toBeGreaterThan(0);
+		for (const entry of own) {
+			expect(again.tables.audit_log.find((row) => row.id === entry.id)).toMatchObject({
+				userId: 'user-a'
+			});
+		}
 	});
 
 	it('takes an export without a schema as one of November 2026', async () => {
