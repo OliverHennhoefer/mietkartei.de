@@ -297,6 +297,11 @@ try {
 		uebernehmen: reading.getByRole('button', { name: 'Übernehmen' }),
 		schaden: main.getByText('Schaden: Spülkasten im Bad läuft nach')
 	});
+	// Taking the reported reading over, before a new link changes the page.
+	await reading.getByRole('button', { name: 'Übernehmen' }).click();
+	await reading.waitFor({ state: 'detached' });
+	await shoot('portal-uebernommen', { zaehler: main.getByRole('heading', { name: 'Gemeldete Zählerstände' }) });
+	// The tenant's page: it opens with a new link, which the film never shows.
 	await main.getByRole('button', { name: 'Neuen Link erstellen' }).click();
 	const link = await page.getByLabel('Link zum Mieterportal').inputValue();
 	const phone = await browser.newContext({
@@ -320,11 +325,6 @@ try {
 		{ page: tenant, width: 390, max: 2000 }
 	);
 	await phone.close();
-	// The new link is not part of the film: back to the page without it, then take the reading over.
-	await page.goto(`${schmidtContract}/mieterportal`);
-	await reading.getByRole('button', { name: 'Übernehmen' }).click();
-	await reading.waitFor({ state: 'detached' });
-	await shoot('portal-uebernommen', { zaehler: main.getByRole('heading', { name: 'Gemeldete Zählerstände' }) });
 
 	// 10 · Auswertung
 	const year = new Date().getFullYear();

@@ -241,25 +241,25 @@
 			"targets": {
 				"gasag": {
 					"x": 281,
-					"y": 938,
+					"y": 285,
 					"width": 1109,
-					"height": 446
+					"height": 445
 				},
 				"schmidt": {
 					"x": 281,
-					"y": 611,
+					"y": 1057,
 					"width": 1109,
 					"height": 327
 				},
 				"vorschlag": {
 					"x": 426,
-					"y": 767,
+					"y": 1213,
 					"width": 932,
 					"height": 21
 				},
 				"zuordnen": {
 					"x": 1157,
-					"y": 722,
+					"y": 1168,
 					"width": 92,
 					"height": 39
 				},
@@ -445,6 +445,18 @@
 				}
 			}
 		},
+		"portal-uebernommen": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"zaehler": {
+					"x": 280,
+					"y": 557,
+					"width": 1111,
+					"height": 27
+				}
+			}
+		},
 		"portal-mieter": {
 			"width": 390,
 			"height": 2000,
@@ -463,20 +475,8 @@
 				},
 				"schaden": {
 					"x": 24,
-					"y": 1492,
+					"y": 1429,
 					"width": 342,
-					"height": 27
-				}
-			}
-		},
-		"portal-uebernommen": {
-			"width": 1440,
-			"height": 900,
-			"targets": {
-				"zaehler": {
-					"x": 280,
-					"y": 557,
-					"width": 1111,
 					"height": 27
 				}
 			}
