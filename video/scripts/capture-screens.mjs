@@ -144,7 +144,7 @@ try {
 		abrechnung: main.locator('li, a, article').filter({ hasText: 'Betriebskostenabrechnung 2025' }),
 		erhoehung: main.locator('li, a, article').filter({ hasText: 'Zustimmung zur Mieterhöhung' }),
 		versicherung: main.locator('li, a, article').filter({ hasText: 'Kündigungsfrist Wohngebäudeversicherung' })
-	});
+	}, { max: 1100 });
 
 	// 2 · Objekte und Einheiten
 	await page.goto('/objekte');
@@ -201,7 +201,7 @@ try {
 		krueger: main.locator('tr').filter({ hasText: 'Miriam' }),
 		zusage: main.getByText('Zusage', { exact: true }),
 		selbstauskunft: main.getByText('Selbstauskunft als PDF zum Ausdrucken')
-	});
+	}, { max: 1450 });
 
 	// 6 · Bankimport mit Regeln: the rent of Armin Schmidt is assigned with one click
 	await page.goto('/bank');
@@ -225,7 +225,7 @@ try {
 		tabelle: main.locator('table'),
 		nowak: main.locator('tr').filter({ hasText: 'Miete Nowak' }),
 		vorschlag: main.locator('tr').filter({ hasText: 'Miete Berger' })
-	});
+	}, { max: 960 });
 
 	// 7 · Mietkonto
 	await page.goto('/mietkonto');
@@ -376,14 +376,12 @@ try {
 	});
 	await page.goto('/einstellungen/ki-assistenten');
 	// The page shows the address of the server it runs on; the film shows the hosted one.
-	await page.evaluate(() => {
-		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-			if (node.nodeValue?.includes('http://localhost')) {
-				node.nodeValue = node.nodeValue.replace(/http:\/\/localhost:\d+/, 'https://app.mietkartei.de');
-			}
-		}
+	await page.waitForLoadState('networkidle');
+	const address = page.locator('code').filter({ hasText: '/mcp' }).first();
+	await address.evaluate((code) => {
+		code.textContent = 'https://app.mietkartei.de/mcp';
 	});
+	if ((await address.textContent()) !== 'https://app.mietkartei.de/mcp') throw new Error('The address on the KI page was not replaced.');
 	await shoot('ki', {
 		verbinden: page.locator('section, div').filter({ has: page.getByRole('heading', { name: /Mit claude\.ai/ }) }).last(),
 		beispiele: page.getByText('Danach fragst du etwa', { exact: false })

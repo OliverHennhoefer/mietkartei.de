@@ -45,7 +45,7 @@
 		},
 		"fristen": {
 			"width": 1440,
-			"height": 900,
+			"height": 1015,
 			"targets": {
 				"abrechnung": {
 					"x": 280,
@@ -195,7 +195,7 @@
 		},
 		"vermietung": {
 			"width": 1440,
-			"height": 900,
+			"height": 1432,
 			"targets": {
 				"eckdaten": {
 					"x": 280,
@@ -241,9 +241,9 @@
 			"targets": {
 				"gasag": {
 					"x": 281,
-					"y": 285,
+					"y": 611,
 					"width": 1109,
-					"height": 445
+					"height": 446
 				},
 				"schmidt": {
 					"x": 281,
@@ -285,7 +285,7 @@
 		},
 		"regeln": {
 			"width": 1440,
-			"height": 900,
+			"height": 960,
 			"targets": {
 				"tabelle": {
 					"x": 281,

@@ -99,7 +99,7 @@ When the app's demo data or prices change, update `src/data.ts` and check the sc
 The feature film (`src/features/`) takes about two and a half minutes, calmer than the introduction: an opening with the contents, then fifteen chapters in the order of the README's feature list, each showing one feature in the app, and the close with the price and the way to the demo. It has no sound either.
 
 - 1920 × 1080, 60 fps, 8,920 frames (2:29), the same encoding as the introduction film
-- Each chapter says on the left what the feature is for, in one sentence, and lists two or three points. On the right, the app does it: a camera pans and zooms over the real screen, the rest of the screen pales around the element in question, the pointer clicks where the app would be clicked, and the yellow block of the brand marks single figures. The point being shown is dark and carries the yellow block.
+- Each chapter names the feature on the left and lists two or three points. On the right, the app does it: a camera pans and zooms over the real screen, the rest of the screen pales around the element in question, the pointer clicks where the app would be clicked, and the yellow block of the brand marks single figures. The point being shown is dark and carries the yellow block.
 - Below the text, fifteen tabs of a card index show where the film is.
 
 | Chapter | Shown in the app |

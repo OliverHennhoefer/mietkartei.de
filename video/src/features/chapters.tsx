@@ -13,7 +13,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Aufgaben und Fristen',
 		duration: 600,
 		title: ['Aufgaben', 'und Fristen'],
-		body: 'Was zu tun ist, steht oben: von mietkartei erkannt oder selbst angelegt.',
 		points: [
 			{ at: 110, text: 'Rückstände, offene Umsätze und Meldungen der Mieter' },
 			{ at: 360, text: 'Fristen von der Abrechnung bis zur Versicherung' },
@@ -37,7 +36,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Objekte und Einheiten',
 		duration: 540,
 		title: ['Objekte', 'und Einheiten'],
-		body: 'Häuser und Eigentumswohnungen mit ihren Einheiten, Flächen, Zählern, Versicherungen und Lage.',
 		points: [
 			{ at: 100, text: 'Jede Einheit mit Fläche und Mieter' },
 			{ at: 300, text: 'Zähler und Abrechnungskreise' }
@@ -58,7 +56,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Mietverträge und Kaution',
 		duration: 600,
 		title: ['Mietverträge', 'und Kaution'],
-		body: 'Jeder Vertrag an einem Ort: Laufzeit, Miete, Personen, Übergabe und die Kaution samt Zinsen.',
 		points: [
 			{ at: 100, text: 'Vertragsdaten und aktuelle Miete' },
 			{ at: 360, text: 'Kaution mit Zinsen bis heute' }
@@ -82,7 +79,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Index- und Staffelmiete',
 		duration: 480,
 		title: ['Index- und', 'Staffelmiete'],
-		body: 'Erhöhungstermine und neue Miete nach dem Verbraucherpreisindex, automatisch berechnet.',
 		points: [
 			{ at: 100, text: 'Jede Änderung mit Datum und Grund' },
 			{ at: 230, text: 'Indexanpassung mit dem Indexstand' }
@@ -101,7 +97,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Neuvermietung',
 		duration: 570,
 		title: ['Neuvermietung'],
-		body: 'Interessenten sammeln, Selbstauskunft einholen, Bewerber vergleichen. Mieter und Mietvertrag entstehen mit einem Klick.',
 		points: [
 			{ at: 100, text: 'Selbstauskunft per Link oder PDF' },
 			{ at: 250, text: 'Mietbelastung und Nachweise im Vergleich' },
@@ -127,7 +122,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Bankimport mit Regeln',
 		duration: 660,
 		title: ['Bankimport', 'mit Regeln'],
-		body: 'Kontoauszüge gängiger Banken als CSV laden. Bekannte Zahler werden vorgeschlagen, bestätigte Regeln buchen von selbst.',
 		points: [
 			{ at: 140, text: 'Vorschlag: gleiche IBAN wie früher' },
 			{ at: 300, text: 'Mit einem Klick zugeordnet' },
@@ -143,7 +137,7 @@ export const chapters: ChapterSpec[] = [
 		],
 		spots: [
 			{ at: 150, until: 236, screen: 'bank', box: t('bank', 'vorschlag') },
-			{ at: 340, until: 430, screen: 'bank-zugeordnet', box: t('bank-zugeordnet', 'offen'), marker: true },
+			{ at: 384, until: 436, screen: 'bank-zugeordnet', box: t('bank-zugeordnet', 'offen'), marker: true },
 			{ at: 490, until: 650, screen: 'regeln', box: t('regeln', 'nowak') }
 		],
 		pointer: { from: 200, until: 320, path: [{ at: 292, screen: 'bank', point: centre('bank', 'zuordnen') }] }
@@ -152,7 +146,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Mietkonto',
 		duration: 540,
 		title: ['Mietkonto'],
-		body: 'Soll und Ist je Mietvertrag. Wer im Rückstand ist, steht oben, mit Mahnung und Frist.',
 		points: [
 			{ at: 100, text: 'Saldo, offen seit und letzte Zahlung' },
 			{ at: 340, text: 'Nur die Rückstände auf einen Klick' }
@@ -173,7 +166,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Betriebskostenabrechnung',
 		duration: 900,
 		title: ['Betriebskosten-', 'abrechnung'],
-		body: 'Belege erfassen, Umlageschlüssel wählen. Jeder Mieter bekommt seinen Anteil mit Rechenweg als PDF.',
 		points: [
 			{ at: 190, text: 'Belege mit Kostenart und Umlageschlüssel' },
 			{ at: 420, text: 'Jeder Anteil mit Rechenweg' },
@@ -184,16 +176,16 @@ export const chapters: ChapterSpec[] = [
 			{ at: 50, screen: 'betriebskosten', camera: focus('betriebskosten', around(t('betriebskosten', 'faellig'), t('betriebskosten', 'lindenstrasse2024')), { min: 1160 }) },
 			{ at: 150, screen: 'abrechnung', camera: overview('abrechnung') },
 			{ at: 190, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'belege'), { min: 1180, top: true }), move: 70 },
-			{ at: 300, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'heizung'), { min: 1180 }), move: 70 },
-			{ at: 380, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'anteil'), { min: 1180, top: true }), move: 90 },
-			{ at: 470, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'wasser'), { min: 1000 }), move: 70 },
-			{ at: 560, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'gas'), { min: 1000 }), move: 70 }
+			{ at: 280, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'heizung'), { min: 1180 }), move: 60 },
+			{ at: 390, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'anteil'), { min: 1180, top: true }), move: 70 },
+			{ at: 460, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'wasser'), { min: 1000 }), move: 50 },
+			{ at: 545, screen: 'abrechnung', camera: focus('abrechnung', t('abrechnung', 'gas'), { min: 1000 }), move: 50 }
 		],
 		spots: [
 			{ at: 90, until: 140, screen: 'betriebskosten', box: t('betriebskosten', 'lindenstrasse2024') },
-			{ at: 310, until: 380, screen: 'abrechnung', box: t('abrechnung', 'heizung') },
-			{ at: 490, until: 560, screen: 'abrechnung', box: t('abrechnung', 'wasser') },
-			{ at: 580, until: 660, screen: 'abrechnung', box: t('abrechnung', 'gas') }
+			{ at: 330, until: 392, screen: 'abrechnung', box: t('abrechnung', 'heizung') },
+			{ at: 500, until: 548, screen: 'abrechnung', box: t('abrechnung', 'wasser') },
+			{ at: 590, until: 660, screen: 'abrechnung', box: t('abrechnung', 'gas') }
 		],
 		pointer: { from: 70, until: 160, path: [{ at: 132, screen: 'betriebskosten', point: centre('betriebskosten', 'lindenstrasse2024') }] },
 		inside: <PdfPages at={650} />
@@ -202,7 +194,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Mieterportal',
 		duration: 660,
 		title: ['Mieterportal'],
-		body: 'Über einen geheimen Link sehen Mieter ihre Abrechnungen und melden Zählerstände und Schäden, ohne Konto.',
 		points: [
 			{ at: 140, text: 'Abrechnungen und freigegebene Dokumente' },
 			{ at: 270, text: 'Zählerstände und Schäden melden' },
@@ -231,7 +222,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Auswertung',
 		duration: 570,
 		title: ['Auswertung'],
-		body: 'Einnahmen, Ausgaben, Rendite, Cashflow und Prognose, je Objekt und über alle Jahre.',
 		points: [
 			{ at: 120, text: 'Überschuss Monat für Monat' },
 			{ at: 380, text: 'Rendite und Cashflow je Objekt' }
@@ -250,7 +240,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Steuerübersicht',
 		duration: 540,
 		title: ['Steuerübersicht'],
-		body: 'Einnahmen und Werbungskosten nach den Zeilen der Anlage V, als Hilfe für die Steuererklärung.',
 		points: [
 			{ at: 120, text: 'Zeile für Zeile wie im Vordruck' },
 			{ at: 380, text: 'Als PDF und CSV für den Steuerberater' }
@@ -270,7 +259,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Dokumente',
 		duration: 420,
 		title: ['Dokumente'],
-		body: 'Verträge, Belege und Schreiben direkt am Objekt, am Vertrag oder am Beleg ablegen.',
 		points: [
 			{ at: 110, text: 'Verknüpft und schnell gefunden' },
 			{ at: 250, text: 'Filter nach Objekt, Vertrag, Mieter und Beleg' }
@@ -288,7 +276,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Zugänge',
 		duration: 420,
 		title: ['Zugänge'],
-		body: 'Mitverwalter zum Mitarbeiten oder den Steuerberater mit Lesezugriff einladen.',
 		points: [
 			{ at: 110, text: 'Mitverwalter bearbeiten fast alles' },
 			{ at: 230, text: 'Lesezugriff sieht alles und ändert nichts' }
@@ -306,7 +293,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'KI-Assistenten',
 		duration: 660,
 		title: ['KI-Assistenten'],
-		body: 'Auf Wunsch mit Claude oder ChatGPT. Beim Verbinden bestimmst du, ob der Assistent nur liest oder auch einträgt.',
 		points: [
 			{ at: 110, text: 'Verbinden ohne Schlüssel' },
 			{ at: 280, text: 'Fragen in eigenen Worten' }
@@ -322,7 +308,6 @@ export const chapters: ChapterSpec[] = [
 		name: 'Kein Lock-in',
 		duration: 540,
 		title: ['Kein Lock-in'],
-		body: 'Offener Code, Datenübernahme per CSV und ein vollständiger Export, jederzeit.',
 		points: [
 			{ at: 110, text: 'ZIP mit JSON, CSV-Tabellen und allen Dokumenten' },
 			{ at: 290, text: 'Umziehen zwischen gehostet und selbst betrieben' }

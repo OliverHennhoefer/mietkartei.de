@@ -11,7 +11,6 @@ export type ChapterProps = {
 	index: number;
 	total: number;
 	title: string[];
-	body: string;
 	points: Point[];
 	shots: Shot[];
 	spots?: Spot[];
@@ -26,11 +25,10 @@ const LEFT = 120;
 const COLUMN = 520;
 
 /**
- * One feature: what it is for on the left, said in a few words, and the app doing it on the
- * right. The points below the text follow the demonstration; the one being shown is dark and
- * carries the yellow block, the ones shown before stay readable in grey.
+ * One feature: its name and a few points on the left, and the app doing it on the right.
+ * The points follow the demonstration; the one being shown is dark and carries the yellow block, the ones shown before stay readable in grey.
  */
-export const Chapter: React.FC<ChapterProps> = ({ index, total, title, body, points, shots, spots, pointer, inside, over }) => {
+export const Chapter: React.FC<ChapterProps> = ({ index, total, title, points, shots, spots, pointer, inside, over }) => {
 	const frame = useCurrentFrame();
 	const current = points.reduce((last, point, i) => (frame >= point.at ? i : last), -1);
 	return (
@@ -48,19 +46,7 @@ export const Chapter: React.FC<ChapterProps> = ({ index, total, title, body, poi
 						</Reveal>
 					))}
 				</div>
-				<div
-					style={{
-						marginTop: 28,
-						fontSize: 25,
-						lineHeight: 1.45,
-						color: color.muted,
-						opacity: progress(frame, 30, 30),
-						transform: `translateY(${(1 - progress(frame, 30, 40)) * 18}px)`
-					}}
-				>
-					{body}
-				</div>
-				<div style={{ marginTop: 40, display: 'flex', flexDirection: 'column', gap: 16 }}>
+				<div style={{ marginTop: 48, display: 'flex', flexDirection: 'column', gap: 16 }}>
 					{points.map((point, i) => {
 						const on = progress(frame, point.at, 24);
 						const active = i === current;
