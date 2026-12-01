@@ -75,6 +75,19 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 			delete user.accountId;
 			delete user.role;
 		}
+	},
+	// Made the main tenant, the corrected statement and a task's follow-up foreign keys; links to
+	// rows that no longer existed became null.
+	'0071_soft_references_as_foreign_keys': (tables) => {
+		const unlink = (table: string, column: string, target: string) => {
+			const ids = new Set((tables[target] ?? []).map((row) => row.id));
+			for (const row of tables[table] ?? []) {
+				if (row[column] != null && !ids.has(row[column])) row[column] = null;
+			}
+		};
+		unlink('leases', 'mainTenantId', 'tenants');
+		unlink('operating_cost_statements', 'correctsId', 'operating_cost_statements');
+		unlink('tasks', 'followUpId', 'tasks');
 	}
 };
 

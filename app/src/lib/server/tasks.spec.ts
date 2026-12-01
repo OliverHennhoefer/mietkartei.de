@@ -287,6 +287,17 @@ describe('setDone on a repeating task', () => {
 		);
 	});
 
+	it('unlinks the done task when its open copy is deleted', async () => {
+		const created = await createTask(db, contextA, repeating());
+		if (!created.ok) return;
+		await setDone(db, contextA, created.id, true, '2026-11-25');
+		const copy = (await getTask(db, 'a', created.id))!.followUpId!;
+
+		expect(await deleteTask(db, contextA, copy)).toBe(true);
+		expect(await getTask(db, 'a', copy)).toBeUndefined();
+		expect((await getTask(db, 'a', created.id))!.followUpId).toBeNull();
+	});
+
 	it('keeps a copy that was done already when the task is reopened', async () => {
 		const created = await createTask(db, contextA, repeating());
 		if (!created.ok) return;

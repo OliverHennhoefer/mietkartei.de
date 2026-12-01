@@ -296,12 +296,15 @@ export const leases = sqliteTable(
 		 * The tenant the lease names (letters, lists) unless all tenants share a last name, see
 		 * domain/addressee.ts. Null, or one no longer a party: the first party by name.
 		 */
-		mainTenantId: text('main_tenant_id'),
+		mainTenantId: text('main_tenant_id').references((): AnySQLiteColumn => tenants.id, {
+			onDelete: 'no action'
+		}),
 		createdAt: createdAt()
 	},
 	(table) => [
 		index('leases_account_id_idx').on(table.accountId),
-		index('leases_unit_id_idx').on(table.unitId)
+		index('leases_unit_id_idx').on(table.unitId),
+		index('leases_main_tenant_id_idx').on(table.mainTenantId)
 	]
 );
 
@@ -1368,8 +1371,10 @@ export const operatingCostStatements = sqliteTable(
 		periodEnd: text('period_end').notNull(),
 		version: integer('version').notNull().default(1),
 		status: text('status', { enum: statementStatuses }).notNull().default('draft'),
-		/** No foreign key: it points at an approved version, and approved versions are never deleted. */
-		correctsId: text('corrects_id'),
+		/** The approved version this one corrects; approved versions are never deleted. */
+		correctsId: text('corrects_id').references((): AnySQLiteColumn => operatingCostStatements.id, {
+			onDelete: 'no action'
+		}),
 		/** JSON of the computed StatementResult (property level), frozen on approval; null for a draft. */
 		result: text('result'),
 		/** Approval after the 12-month deadline with "Verspätung nicht zu vertreten" (§ 556 Abs. 3). */
@@ -1387,7 +1392,8 @@ export const operatingCostStatements = sqliteTable(
 			table.periodEnd,
 			table.version
 		),
-		index('operating_cost_statements_approved_by_idx').on(table.approvedBy)
+		index('operating_cost_statements_approved_by_idx').on(table.approvedBy),
+		index('operating_cost_statements_corrects_id_idx').on(table.correctsId)
 	]
 );
 
@@ -1651,7 +1657,9 @@ export const tasks = sqliteTable(
 		 * The copy created when this repeating task was done; reopening removes it again while it is
 		 * open, and keeps the link to a copy done already, so the series is not copied twice.
 		 */
-		followUpId: text('follow_up_id'),
+		followUpId: text('follow_up_id').references((): AnySQLiteColumn => tasks.id, {
+			onDelete: 'no action'
+		}),
 		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
 		/**
@@ -1669,7 +1677,8 @@ export const tasks = sqliteTable(
 		index('tasks_account_id_idx').on(table.accountId),
 		index('tasks_property_id_idx').on(table.propertyId),
 		index('tasks_lease_id_idx').on(table.leaseId),
-		index('tasks_service_provider_id_idx').on(table.serviceProviderId)
+		index('tasks_service_provider_id_idx').on(table.serviceProviderId),
+		index('tasks_follow_up_id_idx').on(table.followUpId)
 	]
 );
 
