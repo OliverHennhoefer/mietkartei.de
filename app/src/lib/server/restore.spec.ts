@@ -328,6 +328,7 @@ describe('restoreExport', () => {
 		payments[1].date = '31.12.2025';
 		leases[0].startDate = '2025-02-30';
 		units[0].kind = 'castle';
+		units[0].name = 7;
 		units[1].name = null;
 		expect(await restoreExport(target, contextA, exported)).toEqual({
 			ok: false,
