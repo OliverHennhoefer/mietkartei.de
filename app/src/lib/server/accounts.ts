@@ -46,6 +46,7 @@ import {
 	notificationChannels,
 	notificationDeliveries,
 	notificationStates,
+	oauthCodes,
 	operatingCostStatements,
 	passwordResets,
 	paymentReminders,
@@ -138,9 +139,9 @@ export function addressLines(address: LandlordAddress): string[] {
 }
 
 /**
- * Deletes every row of the landlord's data except the documents, children before parents
- * (`restrict` keys would otherwise stop a cascade). Tables with `accountId` go by it, the lease
- * tenants by their leases. Both the account deletion and the reset run these.
+ * Deletes every row of the landlord's data except the documents. The foreign keys are checked at
+ * the end of the batch, so the order only matters for the lease tenants, which go by their leases;
+ * the other tables go by `accountId`. Both the account deletion and the reset run these.
  */
 function landlordDataDeletes(db: Database, accountId: string) {
 	const accountLeases = db
@@ -204,13 +205,12 @@ function landlordDataDeletes(db: Database, accountId: string) {
 
 /**
  * Removes the account with everything in it: first the stored files, then every row in one
- * batch, in dependency order (children before parents, because `restrict` keys would otherwise
- * stop a cascade). Files first, so a storage failure throws with the account still there and the
- * deletion can be tried again; a failed batch leaves the rows, and a retry finishes the job. The
- * files go by their key prefix, not by the rows, so a file a manager stored meanwhile goes too:
- * an upload between the two steps is caught by a second sweep after the batch, and an upload
- * after the batch finds no account and storeDocument removes its file again. Returns false when
- * there is no such account.
+ * batch. Files first, so a storage failure throws with the account still there and the deletion
+ * can be tried again; a failed batch leaves the rows, and a retry finishes the job. The files go
+ * by their key prefix, not by the rows, so a file a manager stored meanwhile goes too: an upload
+ * between the two steps is caught by a second sweep after the batch, and an upload after the
+ * batch finds no account and storeDocument removes its file again. Returns false when there is no
+ * such account.
  *
  * The id stays in deleted_accounts, so a restore from a backup deletes the account again. The
  * demo passes remember: false, as its database has no backups.
@@ -254,6 +254,7 @@ export async function deleteAccount(
 		db.delete(sessions).where(inArray(sessions.userId, accountUsers)),
 		db.delete(apiKeys).where(eq(apiKeys.accountId, accountId)),
 		db.delete(passwordResets).where(inArray(passwordResets.userId, accountUsers)),
+		db.delete(oauthCodes).where(inArray(oauthCodes.userId, accountUsers)),
 		db.delete(loginAttempts).where(inArray(loginAttempts.email, accountEmails)),
 		db.delete(users).where(eq(users.accountId, accountId)),
 		db.delete(accounts).where(eq(accounts.id, accountId)),
@@ -324,6 +325,11 @@ export async function resetAccount(
 		.where(eq(documents.accountId, accountId));
 	for (const { key } of known) await storage.delete(key);
 
+	// The meter reports go with the rest of the data below; their photos go now.
+	await db
+		.update(tenantMeterReports)
+		.set({ documentId: null })
+		.where(eq(tenantMeterReports.accountId, accountId));
 	const deleted = await db
 		.delete(documents)
 		.where(eq(documents.accountId, accountId))

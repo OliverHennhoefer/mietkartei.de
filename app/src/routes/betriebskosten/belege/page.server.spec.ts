@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Database } from '#lib/server/db/index.ts';
+import { runBatch } from '#lib/server/db/batch.ts';
+import { deleteWithDependents } from '#lib/server/db/dependents.ts';
 import { costItems, documents, leases } from '#lib/server/db/schema.ts';
 import { createPolicy } from '#lib/server/insurance.ts';
 import { MAX_ACCOUNT_DOCUMENT_BYTES } from '#lib/server/documents.ts';
@@ -302,7 +304,7 @@ describe('belege/[id]', () => {
 		const whole = await seedLease(db, 'a', unitId, { startDate: '2024-01-01' });
 		expect(await load()).toMatchObject({ data: { units: [{ id: unitId, leases: [] }] } });
 
-		await db.delete(leases).where(eq(leases.id, whole));
+		await runBatch(db, deleteWithDependents(db, leases, eq(leases.id, whole)));
 		const before = await seedLease(db, 'a', unitId, {
 			startDate: '2024-01-01',
 			endDate: '2025-06-30'

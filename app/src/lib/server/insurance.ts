@@ -5,6 +5,7 @@ import { insuranceKindLabels } from '../labels';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	costCategories,
 	costItems,
@@ -148,9 +149,11 @@ export async function deletePolicy(
 	const existing = await getPolicy(db, accountId, policyId);
 	if (!existing) return false;
 	await runBatch(db, [
-		db
-			.delete(insurancePolicies)
-			.where(and(eq(insurancePolicies.accountId, accountId), eq(insurancePolicies.id, policyId))),
+		...deleteWithDependents(
+			db,
+			insurancePolicies,
+			and(eq(insurancePolicies.accountId, accountId), eq(insurancePolicies.id, policyId))
+		),
 		auditEntry(
 			db,
 			context,

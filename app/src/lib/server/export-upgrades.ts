@@ -59,7 +59,9 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 			const name = typeof user?.name === 'string' ? user.name.trim() : '';
 			entry.actorName = user ? name || user.email : null;
 		}
-	}
+	},
+	// Rebuilt every table with a foreign key to drop its delete action; no row or value changed.
+	'0069_foreign_keys_without_actions': null
 };
 
 export type SchemaCheck = { ok: true; upgrades: ExportUpgrade[] } | { ok: false };

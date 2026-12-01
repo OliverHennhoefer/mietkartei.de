@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelfDisclosure } from '../domain/applicants';
 import type { ApplicantInput, LettingInput } from '../forms/lettings';
 import type { Database } from './db';
+import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { accounts, applicants, auditLog, lettings, tenants, units } from './db/schema';
 import {
 	acceptApplicant,
@@ -400,7 +402,7 @@ describe('lettings', () => {
 		});
 		expect(await lettingLeaseDefaults(db, 'b', lettingId)).toEqual({});
 		// The tenants can be deleted; the applicant forgets them.
-		await db.delete(tenants).where(eq(tenants.id, result.tenantIds[0]));
+		await runBatch(db, deleteWithDependents(db, tenants, eq(tenants.id, result.tenantIds[0])));
 		expect((await getApplicant(db, 'a', lettingId, chosen))?.tenantId).toBeNull();
 		expect(unitId).toBeTruthy();
 	});

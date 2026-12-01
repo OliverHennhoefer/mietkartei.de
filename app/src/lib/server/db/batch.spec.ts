@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Database } from './index';
 import { chunk, chunkIds, rowsPerStatement, runBatch } from './batch';
-import { accounts, properties } from './schema';
+import { accounts, properties, units } from './schema';
 import { createSqliteDatabase } from './sqlite';
 
 const address = { street: 'Lindenstraße 4', postalCode: '10115', city: 'Berlin' };
@@ -30,12 +30,15 @@ describe('runBatch', () => {
 
 	it('hands the statements to batch on D1 and skips an empty list', async () => {
 		const batch = vi.fn(async () => []);
-		const d1 = { batch } as unknown as Database;
+		const defer = { pragma: 'defer_foreign_keys' };
+		const run = vi.fn(() => defer);
+		const d1 = { batch, run } as unknown as Database;
 		const statements = [db.insert(properties).values({ accountId: 'a', name: 'Eins', ...address })];
 		await runBatch(d1, []);
 		expect(batch).not.toHaveBeenCalled();
 		await runBatch(d1, statements);
-		expect(batch).toHaveBeenCalledWith(statements);
+		// The foreign keys are checked at the end of the batch.
+		expect(batch).toHaveBeenCalledWith([defer, ...statements]);
 	});
 
 	it('rolls everything back when one statement fails', async () => {
@@ -46,6 +49,27 @@ describe('runBatch', () => {
 			])
 		).rejects.toThrow();
 		expect(await db.select().from(properties)).toHaveLength(0);
+	});
+
+	it('checks the foreign keys at the end, so a parent may go before its children', async () => {
+		const [property] = await db
+			.insert(properties)
+			.values({ accountId: 'a', name: 'Eins', ...address })
+			.returning();
+		await db
+			.insert(units)
+			.values({ accountId: 'a', propertyId: property.id, name: 'EG', kind: 'apartment' });
+		await runBatch(db, [
+			db.delete(properties).where(eq(properties.id, property.id)),
+			db.delete(units).where(eq(units.propertyId, property.id))
+		]);
+		expect(await db.select().from(units)).toHaveLength(0);
+		// A reference still broken at the end fails the whole batch.
+		await expect(
+			runBatch(db, [
+				db.insert(units).values({ accountId: 'a', propertyId: 'x', name: 'EG', kind: 'apartment' })
+			])
+		).rejects.toThrow(/FOREIGN KEY/);
 	});
 
 	it('does nothing for an empty list', async () => {

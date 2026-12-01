@@ -4,6 +4,7 @@ import type { BankAccountInput } from '../../forms/bank';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
+import { deleteWithDependents } from '../db/dependents';
 import { bankAccounts, bankTransactions } from '../db/schema';
 import { assertQuota } from '../quotas';
 import { bankOfIban } from './bank-codes';
@@ -103,7 +104,7 @@ export async function setLedgerNumber(
 }
 
 /**
- * Deletes the bank account with its imports and transactions (cascade). Refused while a
+ * Deletes the bank account with its imports and transactions (see db/dependents.ts). Refused while a
  * transaction is assigned, because the payments on the ledger would lose their origin.
  */
 export async function deleteBankAccount(
@@ -125,11 +126,11 @@ export async function deleteBankAccount(
 		);
 	if (matched.value > 0) return 'in-use';
 	await runBatch(db, [
-		db
-			.delete(bankAccounts)
-			.where(
-				and(eq(bankAccounts.accountId, context.accountId), eq(bankAccounts.id, bankAccountId))
-			),
+		...deleteWithDependents(
+			db,
+			bankAccounts,
+			and(eq(bankAccounts.accountId, context.accountId), eq(bankAccounts.id, bankAccountId))
+		),
 		auditEntry(
 			db,
 			context,

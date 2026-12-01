@@ -14,6 +14,7 @@ import {
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
+import { deleteWithDependents } from '../db/dependents';
 import {
 	allocationKeys,
 	billingCircles,
@@ -365,7 +366,7 @@ export async function updateCostItem(
 	return { ok: true };
 }
 
-/** Deletes the item after its receipt documents; the per-unit amounts cascade. */
+/** Deletes the item after its receipt documents; the per-unit amounts go with it. */
 export async function deleteCostItem(
 	db: Database,
 	context: AuditContext,
@@ -377,9 +378,11 @@ export async function deleteCostItem(
 	if (!existing) return 'missing';
 	for (const receipt of existing.receipts) await deleteDocument(db, context, receipt.id, options);
 	await runBatch(db, [
-		db
-			.delete(costItems)
-			.where(and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))),
+		...deleteWithDependents(
+			db,
+			costItems,
+			and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))
+		),
 		auditEntry(
 			db,
 			context,
