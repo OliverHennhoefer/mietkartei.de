@@ -1,0 +1,240 @@
+import { is, sql, type SQL } from 'drizzle-orm';
+import { getTableConfig, SQLiteSyncDialect, SQLiteTable } from 'drizzle-orm/sqlite-core';
+import type { Database } from './db';
+import * as schema from './db/schema';
+import { leases, operatingCostStatements } from './db/schema';
+
+// The rules of the data that the schema cannot express, as SQL. The write paths keep them (leases
+// and statements share the two overlap conditions below), and integrityProblems checks a whole
+// database against them: the unit tests after deleting and changing records, the demo seed, the
+// migration rehearsal on a copy of production and the nightly check of the hosted databases
+// (scripts/check-integrity.ts, .github/workflows/integrity.yml). It imports nothing but the
+// schema, so that script can run it outside the app.
+
+/**
+ * The SQL condition that the lease row of the surrounding query shares a day and a unit (as main
+ * or extra unit, on either side) with another lease of its account. Shared with integrityProblems.
+ */
+export function overlapsOtherLease(): SQL {
+	const lease = leases;
+	return sql`exists (
+		select 1 from leases other
+		where other.account_id = ${lease.accountId} and other.id <> ${lease.id}
+			and other.start_date <= coalesce(${lease.endDate}, '9999-12-31')
+			and ${lease.startDate} <= coalesce(other.end_date, '9999-12-31')
+			and (
+				other.unit_id = ${lease.unitId}
+				or other.unit_id in (select own.unit_id from lease_units own where own.lease_id = ${lease.id})
+				or ${lease.unitId} in (select theirs.unit_id from lease_units theirs where theirs.lease_id = other.id)
+				or exists (
+					select 1 from lease_units own join lease_units theirs on theirs.unit_id = own.unit_id
+					where own.lease_id = ${lease.id} and theirs.lease_id = other.id
+				)
+			)
+	)`;
+}
+
+/**
+ * The SQL condition that the statement row of the surrounding query shares a month with a
+ * statement of another period of its property; versions of the same period are corrections.
+ * Shared with integrityProblems.
+ */
+export function overlapsOtherPeriod(): SQL {
+	const statement = operatingCostStatements;
+	return sql`exists (
+		select 1 from operating_cost_statements other
+		where other.account_id = ${statement.accountId}
+			and other.property_id = ${statement.propertyId}
+			and other.id <> ${statement.id}
+			and not (other.period_start = ${statement.periodStart} and other.period_end = ${statement.periodEnd})
+			and other.period_start <= ${statement.periodEnd}
+			and ${statement.periodStart} <= other.period_end
+	)`;
+}
+
+/** One check: what is wrong when the query counts more than zero rows (as `value`). */
+export interface IntegrityCheck {
+	problem: string;
+	query: SQL;
+}
+
+/**
+ * Every check of the database, each a query that counts the rows breaking one rule. They read
+ * only, take no parameters and say nothing about the rows but how many there are, so their
+ * results can go into a public CI log.
+ */
+export function integrityChecks(): IntegrityCheck[] {
+	const checks: IntegrityCheck[] = [];
+	// Every reference stays within one account: compared with the row's own account, or, for a link
+	// table without one (lease_tenants), between the rows it links.
+	for (const table of Object.values(schema)) {
+		if (!is(table, SQLiteTable)) continue;
+		const config = getTableConfig(table);
+		const parents = config.foreignKeys
+			.map((foreignKey) => foreignKey.reference())
+			.map((reference) => ({
+				column: reference.columns[0].name,
+				parent: getTableConfig(reference.foreignTable)
+			}))
+			.filter(
+				({ parent }) =>
+					parent.name !== 'accounts' &&
+					parent.columns.some((column) => column.name === 'account_id')
+			);
+		const own = config.columns.some((column) => column.name === 'account_id');
+		const [first, ...rest] = parents;
+		const pairs = own
+			? parents.map((entry) => ({ entry, other: undefined }))
+			: rest.map((entry) => ({ entry, other: first }));
+		for (const { entry, other } of pairs) {
+			const otherAccount = other
+				? sql`(select account_id from ${sql.identifier(other.parent.name)} where id = child.${sql.identifier(other.column)})`
+				: sql`child.account_id`;
+			checks.push({
+				problem: `rows of ${config.name}.${entry.column} point into another account`,
+				query: sql`select count(*) as value from ${sql.identifier(config.name)} child join ${sql.identifier(entry.parent.name)} parent on parent.id = child.${sql.identifier(entry.column)} where parent.account_id <> ${otherAccount}`
+			});
+		}
+	}
+	checks.push({
+		problem: 'bank transactions whose status disagrees with their assignment',
+		query: sql`select count(*) as value from bank_transactions t
+			where (t.status = 'matched') <> (
+				exists (select 1 from payments where bank_transaction_id = t.id)
+				or exists (select 1 from deposit_transactions where bank_transaction_id = t.id)
+				or exists (select 1 from expenses where bank_transaction_id = t.id)
+				or exists (select 1 from other_bookings where bank_transaction_id = t.id)
+			)`
+	});
+	// Two leases of one unit at once would split its operating costs between them.
+	checks.push({
+		problem: 'leases share a unit on a day with another lease',
+		query: sql`select count(*) as value from ${leases} where ${overlapsOtherLease()}`
+	});
+	// Every month of a property is settled once; versions of one period are its corrections.
+	checks.push({
+		problem: 'statements share a month with another period',
+		query: sql`select count(*) as value from ${operatingCostStatements} where ${overlapsOtherPeriod()}`
+	});
+	// Rows that belong to one property only point at what belongs to the same property.
+	for (const [problem, query] of sameProperty) {
+		checks.push({ problem, query: sql.raw(query) });
+	}
+	return checks;
+}
+
+const sameProperty: [string, string][] = [
+	[
+		'expenses name a unit of another property',
+		`select count(*) as value from expenses e join units u on u.id = e.unit_id
+		where e.property_id is null or e.property_id <> u.property_id`
+	],
+	[
+		'cost items use an allocation key of another property',
+		`select count(*) as value from cost_items i join allocation_keys k on k.id = i.allocation_key_id
+		where k.property_id is not null and k.property_id <> i.property_id`
+	],
+	[
+		'cost items use a billing circle of another property',
+		`select count(*) as value from cost_items i join billing_circles c on c.id = i.billing_circle_id
+		where c.property_id <> i.property_id`
+	],
+	[
+		'cost items belong to an insurance policy of another property',
+		`select count(*) as value from cost_items i join insurance_policies p on p.id = i.insurance_policy_id
+		where p.property_id <> i.property_id`
+	],
+	[
+		'cost items split amounts onto units of another property',
+		`select count(*) as value from cost_item_unit_amounts a
+		join cost_items i on i.id = a.cost_item_id join units u on u.id = a.unit_id
+		where u.property_id <> i.property_id`
+	],
+	[
+		'allocation keys have shares of units of another property',
+		`select count(*) as value from allocation_key_shares s
+		join allocation_keys k on k.id = s.key_id join units u on u.id = s.unit_id
+		where k.property_id is null or u.property_id <> k.property_id`
+	],
+	[
+		'billing circles hold units of another property',
+		`select count(*) as value from billing_circle_units cu
+		join billing_circles c on c.id = cu.circle_id join units u on u.id = cu.unit_id
+		where u.property_id <> c.property_id`
+	],
+	[
+		'meters hang on a unit of another property',
+		`select count(*) as value from meters m join units u on u.id = m.unit_id
+		where u.property_id <> m.property_id`
+	],
+	[
+		'documents name a unit of another property',
+		`select count(*) as value from documents d join units u on u.id = d.unit_id
+		where d.property_id is not null and d.property_id <> u.property_id`
+	],
+	[
+		'documents name a cost item of another property',
+		`select count(*) as value from documents d join cost_items i on i.id = d.cost_item_id
+		where d.property_id is not null and d.property_id <> i.property_id`
+	],
+	[
+		'statement results name a lease without a unit in the statement’s property',
+		`select count(*) as value from statement_results r
+		join operating_cost_statements s on s.id = r.statement_id
+		where not exists (
+			select 1 from leases l join units u on u.id = l.unit_id
+			where l.id = r.lease_id and u.property_id = s.property_id
+		) and not exists (
+			select 1 from lease_units lu join units u on u.id = lu.unit_id
+			where lu.lease_id = r.lease_id and u.property_id = s.property_id
+		)`
+	],
+	[
+		'leases name their main unit again as an extra unit',
+		`select count(*) as value from lease_units lu join leases l on l.id = lu.lease_id
+		where l.unit_id = lu.unit_id`
+	],
+	[
+		'statement postings point at a missing statement',
+		`select count(*) as value from rent_charges c where c.kind = 'statement_balance'
+		and not exists (select 1 from operating_cost_statements s where s.id = c.reference_id)`
+	],
+	[
+		'CO₂ postings point at a missing split',
+		`select count(*) as value from rent_charges c where c.kind = 'co2_reimbursement'
+		and c.reverses_charge_id is null
+		and not exists (select 1 from co2_cost_splits s where s.id = c.reference_id)`
+	],
+	[
+		'corrections point at a missing statement',
+		`select count(*) as value from operating_cost_statements s where s.corrects_id is not null
+		and not exists (select 1 from operating_cost_statements o where o.id = s.corrects_id)`
+	]
+];
+
+/** The SQL of a check, for a database the app does not open itself (scripts/check-integrity.ts). */
+export function checkSql(query: SQL): string {
+	const { sql: text, params } = new SQLiteSyncDialect().sqlToQuery(query);
+	if (params.length > 0) throw new Error(`An integrity check has parameters: ${text}`);
+	return text.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * What is inconsistent in the database, empty when nothing is: references the database lets
+ * through (a foreign key check, rows pointing into another account) and the rules the schema
+ * cannot express. Tests run it after deleting and changing records, so a new table or reference
+ * is covered without naming it here.
+ */
+export async function integrityProblems(db: Database): Promise<string[]> {
+	const problems: string[] = [];
+	for (const row of await db.all<{ table: string; parent: string }>(
+		sql`pragma foreign_key_check`
+	)) {
+		problems.push(`${row.table} points at a missing row of ${row.parent}`);
+	}
+	for (const { problem, query } of integrityChecks()) {
+		const [{ value }] = await db.all<{ value: number }>(query);
+		if (value > 0) problems.push(`${value} ${problem}`);
+	}
+	return problems;
+}

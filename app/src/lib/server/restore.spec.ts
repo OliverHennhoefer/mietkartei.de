@@ -9,7 +9,14 @@ import { currentSchema } from './export-upgrades';
 import { ensureCharges } from './ledger';
 import { canRestore, gunzipText, restoreDocument, restoredTables, restoreExport } from './restore';
 import { storageKey } from './storage';
-import { contextA, contextB, memoryStorage, seedUnit, testDatabase } from './testing';
+import {
+	contextA,
+	contextB,
+	integrityProblems,
+	memoryStorage,
+	seedUnit,
+	testDatabase
+} from './testing';
 
 let source: Database;
 let target: Database;
@@ -62,12 +69,18 @@ describe('restoreExport', () => {
 			const rows = again.tables[name];
 			const expected = exported.tables[name];
 			if (table === auditLog) {
-				expect(rows.slice(0, -1), name).toEqual(expected);
-				expect(rows.at(-1)).toMatchObject({ summary: 'Export eingespielt', userId: 'user-a' });
+				// The restore's own entry is dated now, and the demo dates some entries later today.
+				const own = rows.filter((row) => row.summary === 'Export eingespielt');
+				expect(own).toMatchObject([{ action: 'import', userId: 'user-a' }]);
+				expect(
+					rows.filter((row) => row !== own[0]),
+					name
+				).toEqual(expected);
 			} else {
 				expect(rows, name).toEqual(expected);
 			}
 		}
+		expect(await integrityProblems(target)).toEqual([]);
 		expect(again.tables.accounts[0]).toMatchObject({
 			name: 'Konto A',
 			landlordName: 'Erika Muster',
