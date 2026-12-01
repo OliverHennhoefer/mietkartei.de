@@ -340,11 +340,41 @@ describe('0064_contra_accounts', () => {
 	});
 });
 
-describe('0068_foreign_keys_without_actions', () => {
+describe('0068_audit_actor_name', () => {
+	it('names the log entries of the users that exist, by name or else by email address', () => {
+		const db = new Sqlite(':memory:');
+		db.pragma('foreign_keys = ON');
+		for (const file of files.filter((name) => name < '0068')) apply(db, file);
+		db.exec(`
+			insert into accounts (id, name) values ('a', 'A');
+			insert into users (id, account_id, email, password_hash, name, role)
+				values ('owner', 'a', 'o@example.org', 'x', 'Vera Vermieterin', 'owner'),
+					('manager', 'a', 'm@example.org', 'x', null, 'manager'),
+					('viewer', 'a', 'v@example.org', 'x', ' ', 'viewer');
+			insert into audit_log (id, account_id, user_id, entity, entity_id, action, summary)
+				values ('e1', 'a', 'owner', 'property', 'p', 'create', 'Objekt angelegt'),
+					('e2', 'a', 'manager', 'tenant', 't', 'update', 'Mieter geändert'),
+					('e3', 'a', 'viewer', 'account', 'a', 'export', 'Export erstellt'),
+					('e4', 'a', null, 'user', 'owner', 'reset', 'Passwort zurückgesetzt');
+		`);
+		apply(
+			db,
+			files.find((name) => name.startsWith('0068'))!
+		);
+		expect(db.prepare('select id, user_id, actor_name from audit_log order by id').all()).toEqual([
+			{ id: 'e1', user_id: 'owner', actor_name: 'Vera Vermieterin' },
+			{ id: 'e2', user_id: 'manager', actor_name: 'm@example.org' },
+			{ id: 'e3', user_id: 'viewer', actor_name: 'v@example.org' },
+			{ id: 'e4', user_id: null, actor_name: null }
+		]);
+	});
+});
+
+describe('0069_foreign_keys_without_actions', () => {
 	function migrated() {
 		const db = new Sqlite(':memory:');
 		db.pragma('foreign_keys = ON');
-		for (const file of files.filter((name) => name < '0069')) apply(db, file);
+		for (const file of files.filter((name) => name < '0070')) apply(db, file);
 		db.exec(`
 			insert into accounts (id, name) values ('a', 'A');
 			insert into properties (id, account_id, name, street, postal_code, city)

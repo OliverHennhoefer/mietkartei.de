@@ -49,8 +49,19 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 			rule.name = unit ? `Miete ${String(unit.name)}` : null;
 		}
 	},
+	// Gave every log entry the name of its user, from the users of the export as the migration
+	// took them from the database.
+	'0068_audit_actor_name': (tables) => {
+		const users = new Map((tables.users ?? []).map((user) => [user.id, user]));
+		for (const entry of tables.audit_log ?? []) {
+			if ('actorName' in entry) continue;
+			const user = users.get(entry.userId);
+			const name = typeof user?.name === 'string' ? user.name.trim() : '';
+			entry.actorName = user ? name || user.email : null;
+		}
+	},
 	// Rebuilt every table with a foreign key to drop its delete action; no row or value changed.
-	'0068_foreign_keys_without_actions': null
+	'0069_foreign_keys_without_actions': null
 };
 
 export type SchemaCheck = { ok: true; upgrades: ExportUpgrade[] } | { ok: false };

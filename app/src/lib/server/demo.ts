@@ -34,7 +34,7 @@ import { formatCents } from '../money';
 import type { UnitKind } from '../units';
 import { nthWorkingDay, type GermanState } from '../working-days';
 import { addressLines, landlordAddress } from './accounts';
-import { auditEntry, type AuditContext } from './audit';
+import { actorName, auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken } from './auth';
 import { createCo2Split } from './co2';
 import { addressKey } from './geocoding';
@@ -334,6 +334,8 @@ export async function createDemoData(
 	// Reads and idempotent seeding first; everything else is written in one batch below, so a
 	// failure leaves the account empty and the button offers the demo again.
 	await ensureDefaults(db, accountId);
+	// The Protokoll names who made a change as they were named then, like auditEntry.
+	const ownerName = actorName(context.userId);
 	const categories = await listCategories(db, accountId);
 	const keys = await listKeys(db, accountId);
 	const categoryId = (name: string) => categories.find((row) => row.name === name)!.id;
@@ -2774,7 +2776,8 @@ export async function createDemoData(
 	const audit = (entity: string, entityId: string, summary: string) => ({
 		id: crypto.randomUUID(),
 		accountId,
-		userId: context.userId,
+		userId: context.userId as string | null,
+		actorName: null as string | null,
 		entity,
 		entityId,
 		action: 'create' as const,
@@ -2849,7 +2852,20 @@ export async function createDemoData(
 			),
 			action: 'update',
 			at: new Date(`${addDays(sophieLeft, 1)}T09:05:00Z`)
-		}
+		},
+		// Changes of a Mitverwalterin who helped for a few years and has been removed since: the
+		// Protokoll still names her.
+		...[
+			[-4, '03-14', 'schmidt', 'Telefonnummer der Mieter geändert'],
+			[-4, '09-02', 'fischer', 'Bankverbindung für die Lastschrift eingetragen'],
+			[-3, '05-21', 'schmidt', 'Hinweis zur Wohnungsübergabe ergänzt']
+		].map(([offset, monthDay, key, change]) => ({
+			...audit('lease', leaseId(key as string), `Mietvertrag: ${change}`),
+			userId: null,
+			actorName: 'Petra Lindner',
+			action: 'update' as const,
+			at: new Date(`${at(offset as number, monthDay as string)}T10:15:00Z`)
+		}))
 	];
 
 	// Neuvermietung of Wohnung 14 after Nowak's notice: six Mietinteressenten, viewings in the days
@@ -3182,13 +3198,21 @@ export async function createDemoData(
 			...insert(expenses, expenseRows),
 			...insert(otherBookings, otherRows),
 			...insert(taxYears, taxYearRows),
-			...insert(auditLog, auditRows),
+			...insert(
+				auditLog,
+				auditRows.map((row) => ({
+					...row,
+					// The owner's name is read in the insert (an SQL value), like auditEntry does.
+					actorName: (row.userId ? ownerName : row.actorName) as string | null
+				}))
+			),
 			// The last line is also the guard against a second run at the same time (a double
 			// click): both pass isEmptyAccount, but once one batch is in, the other sees three
 			// properties, the summary is NULL and its whole batch is rolled back.
 			db.insert(auditLog).values({
 				accountId,
 				userId: context.userId,
+				actorName: ownerName,
 				entity: 'account',
 				entityId: accountId,
 				action: 'create',

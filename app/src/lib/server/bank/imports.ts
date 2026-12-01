@@ -9,7 +9,7 @@ import {
 import { formatDate } from '../../dates';
 import { pluralize } from '../../format';
 import { formatCents } from '../../money';
-import { auditEntry, type AuditContext } from '../audit';
+import { actorName, auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
 import {
@@ -348,7 +348,9 @@ async function commitOnce(
 				db.insert(otherBookings).values(rows)
 			),
 			...chunk(auditRows, rowsPerStatement(auditLog)).map((rows) =>
-				db.insert(auditLog).values(rows)
+				db
+					.insert(auditLog)
+					.values(rows.map((row) => ({ ...row, actorName: actorName(context.userId) })))
 			),
 			auditEntry(
 				db,

@@ -10,6 +10,18 @@ const insertOrder = sql`"audit_log"."rowid"`;
 
 export type AuditContext = { accountId: string; userId: string | null };
 
+/**
+ * The user's name as the log keeps it, read in the insert itself (every insert into audit_log
+ * sets actorName with it): it outlives the user, whose
+ * user_id the log loses when they are removed. The email address stands in for a missing name.
+ */
+export function actorName(userId: string | null) {
+	if (userId === null) return null;
+	return sql<
+		string | null
+	>`(select coalesce(nullif(trim(${users.name}), ''), ${users.email}) from ${users} where ${users.id} = ${userId})`;
+}
+
 /** Builds the insert statement, to run in the same runBatch as the change it records. */
 export function auditEntry(
 	db: Database,
@@ -22,6 +34,7 @@ export function auditEntry(
 	return db.insert(auditLog).values({
 		accountId: context.accountId,
 		userId: context.userId,
+		actorName: actorName(context.userId),
 		entity,
 		entityId,
 		action,
@@ -47,7 +60,8 @@ export async function listAuditLog(
 			action: auditLog.action,
 			summary: auditLog.summary,
 			userEmail: users.email,
-			userName: users.name
+			// A removed user is still named, as they were named then.
+			userName: sql<string | null>`coalesce(nullif(trim(${users.name}), ''), ${auditLog.actorName})`
 		})
 		.from(auditLog)
 		.leftJoin(users, eq(auditLog.userId, users.id))

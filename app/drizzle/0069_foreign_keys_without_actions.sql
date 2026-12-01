@@ -287,6 +287,7 @@ CREATE TABLE `audit_log` (
 	`id` text PRIMARY KEY NOT NULL,
 	`account_id` text NOT NULL,
 	`user_id` text,
+	`actor_name` text,
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	`entity` text NOT NULL,
 	`entity_id` text NOT NULL,
@@ -295,7 +296,7 @@ CREATE TABLE `audit_log` (
 	FOREIGN KEY (`account_id`) REFERENCES `accounts`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
 );--> statement-breakpoint
-INSERT INTO `audit_log`("id", "account_id", "user_id", "created_at", "entity", "entity_id", "action", "summary") SELECT "id", "account_id", "user_id", "created_at", "entity", "entity_id", "action", "summary" FROM `__keep_audit_log`;--> statement-breakpoint
+INSERT INTO `audit_log`("id", "account_id", "user_id", "actor_name", "created_at", "entity", "entity_id", "action", "summary") SELECT "id", "account_id", "user_id", "actor_name", "created_at", "entity", "entity_id", "action", "summary" FROM `__keep_audit_log`;--> statement-breakpoint
 DROP TABLE `__keep_audit_log`;--> statement-breakpoint
 CREATE INDEX `audit_log_account_id_at_idx` ON `audit_log` (`account_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `audit_log_user_id_idx` ON `audit_log` (`user_id`);--> statement-breakpoint
