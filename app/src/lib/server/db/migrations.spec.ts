@@ -438,3 +438,54 @@ describe('0069_foreign_keys_without_actions', () => {
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 	});
 });
+
+describe('memberships', () => {
+	it('moves every user’s account and role into a membership and keeps sessions and codes', () => {
+		const migration = files.find((name) => name.endsWith('_memberships.sql'))!;
+		const db = new Sqlite(':memory:');
+		db.pragma('foreign_keys = ON');
+		for (const file of files.filter((name) => name < migration)) apply(db, file);
+		db.exec(`
+			insert into accounts (id, name) values ('a', 'Familie'), ('b', 'Andere');
+			insert into users (id, account_id, email, password_hash, role, name, created_at)
+				values ('owner', 'a', 'o@example.org', 'h1', 'owner', 'Oliver', 1000),
+					('helper', 'a', 'm@example.org', 'h2', 'manager', null, 2000),
+					('reader', 'a', 'v@example.org', 'h3', 'viewer', 'Vera', 3000),
+					('other', 'b', 'b@example.org', 'h4', 'owner', null, 4000);
+			insert into sessions (id, user_id, expires_at) values ('s1', 'owner', 9000), ('s2', 'other', 9000);
+			insert into oauth_clients (id, name, redirect_uris) values ('c', 'Claude', '[]');
+			insert into oauth_codes (id, client_id, user_id, scope, redirect_uri, code_challenge, expires_at)
+				values ('code', 'c', 'helper', 'read', 'https://example.org/cb', 'x', 9000);
+		`);
+		apply(db, migration);
+		expect(
+			db
+				.prepare('select user_id, account_id, role, created_at from memberships order by user_id')
+				.all()
+		).toEqual([
+			{ user_id: 'helper', account_id: 'a', role: 'manager', created_at: 2000 },
+			{ user_id: 'other', account_id: 'b', role: 'owner', created_at: 4000 },
+			{ user_id: 'owner', account_id: 'a', role: 'owner', created_at: 1000 },
+			{ user_id: 'reader', account_id: 'a', role: 'viewer', created_at: 3000 }
+		]);
+		expect(
+			db.prepare('select id, email, password_hash, name from users order by id').all()
+		).toEqual([
+			{ id: 'helper', email: 'm@example.org', password_hash: 'h2', name: null },
+			{ id: 'other', email: 'b@example.org', password_hash: 'h4', name: null },
+			{ id: 'owner', email: 'o@example.org', password_hash: 'h1', name: 'Oliver' },
+			{ id: 'reader', email: 'v@example.org', password_hash: 'h3', name: 'Vera' }
+		]);
+		expect(db.prepare('select id, user_id, account_id from sessions order by id').all()).toEqual([
+			{ id: 's1', user_id: 'owner', account_id: 'a' },
+			{ id: 's2', user_id: 'other', account_id: 'b' }
+		]);
+		expect(db.prepare('select id, user_id, account_id from oauth_codes').all()).toEqual([
+			{ id: 'code', user_id: 'helper', account_id: 'a' }
+		]);
+		expect(() =>
+			db.exec(`insert into memberships (user_id, account_id, role) values ('helper', 'b', 'owner')`)
+		).toThrow(/UNIQUE/);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+	});
+});

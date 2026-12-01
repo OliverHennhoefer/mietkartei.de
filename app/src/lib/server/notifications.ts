@@ -549,7 +549,7 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 	const candidates = await db
 		.selectDistinct({
 			id: users.id,
-			accountId: users.accountId,
+			accountId: notificationChannels.accountId,
 			email: users.email,
 			name: users.name,
 			notificationHour: users.notificationHour,

@@ -152,6 +152,7 @@ describe('restoreExport', () => {
 		// An export from before the Reparaturen has no links from expenses to tasks either.
 		for (const row of exported.tables.expenses) delete row.taskId;
 		delete (exported.tables as Record<string, unknown>).users;
+		delete (exported.tables as Record<string, unknown>).memberships;
 		for (const row of exported.tables.properties) delete row.notes;
 		delete exported.tables.accounts[0].landlordName;
 		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
@@ -205,8 +206,8 @@ describe('restoreExport', () => {
 		// The manager does not exist here: the entry has no user any more, but keeps the name.
 		expect(entries.get(first.id)).toMatchObject({ userId: null, actorName: 'Mia Mitverwalterin' });
 		expect(entries.get(second.id)).toMatchObject({ userId: null, actorName: null });
-		const owner = exported.tables.users.find((user) => user.role === 'owner')!;
-		const own = exported.tables.audit_log.find((entry) => entry.userId === owner.id)!;
+		const owner = exported.tables.memberships.find((member) => member.role === 'owner')!;
+		const own = exported.tables.audit_log.find((entry) => entry.userId === owner.userId)!;
 		expect(entries.get(own.id)).toMatchObject({ userId: 'user-a', actorName: 'a@example.org' });
 	});
 

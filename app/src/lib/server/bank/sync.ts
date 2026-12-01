@@ -6,7 +6,7 @@ import { toHex } from '../../encoding';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
-import { bankAccounts, bankConnections, users } from '../db/schema';
+import { bankAccounts, bankConnections, memberships, users } from '../db/schema';
 import { parseEmailList } from '../email-list';
 import { getBankAccount } from './accounts';
 import {
@@ -55,7 +55,8 @@ export async function bankSyncOffered(
 	const [owner] = await db
 		.select({ email: users.email })
 		.from(users)
-		.where(and(eq(users.accountId, accountId), eq(users.role, 'owner')));
+		.innerJoin(memberships, eq(memberships.userId, users.id))
+		.where(and(eq(memberships.accountId, accountId), eq(memberships.role, 'owner')));
 	return Boolean(owner?.email && emails.includes(owner.email.trim().toLowerCase()));
 }
 

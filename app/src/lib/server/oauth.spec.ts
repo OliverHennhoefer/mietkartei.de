@@ -4,7 +4,7 @@ import { authenticateApiKey, listApiKeys, listConnectedApps, revokeApiKey } from
 import { listAuditLog } from './audit';
 import { changePassword } from './auth';
 import type { Database } from './db';
-import { apiKeys, oauthClients, oauthCodes, users } from './db/schema';
+import { apiKeys, memberships, oauthClients, oauthCodes } from './db/schema';
 import {
 	ACCESS_TOKEN_LIFETIME,
 	approve,
@@ -298,7 +298,7 @@ describe('exchangeToken', () => {
 		const location = new URL(
 			await approve(db, { ...ownerA, role: 'viewer' }, request, 'write', ORIGIN)
 		);
-		await db.update(users).set({ role: 'viewer' }).where(eq(users.id, 'user-a'));
+		await db.update(memberships).set({ role: 'viewer' }).where(eq(memberships.userId, 'user-a'));
 		const tokens = await exchange({
 			grant_type: 'authorization_code',
 			code: location.searchParams.get('code')!,

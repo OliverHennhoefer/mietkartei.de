@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { authenticateApiKey, listApiKeys } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { users } from '#lib/server/db/schema.ts';
-import { contextA, managerA, outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
+import {
+	contextA,
+	managerA,
+	outcome,
+	routeEvent,
+	testDatabase,
+	seedMember
+} from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
 let db: Database;
@@ -65,7 +71,7 @@ describe('api-schluessel', () => {
 	});
 
 	it('lets managers manage their own keys', async () => {
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'm@example.org',

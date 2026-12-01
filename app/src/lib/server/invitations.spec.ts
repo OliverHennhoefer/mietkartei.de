@@ -8,6 +8,7 @@ import {
 	auditLog,
 	emailChanges,
 	invitations,
+	memberships,
 	passwordResets,
 	sessions,
 	users
@@ -32,7 +33,7 @@ import {
 	revokeInvitation
 } from './invitations';
 import { QUOTAS } from './quotas';
-import { contextA, contextB, testDatabase } from './testing';
+import { contextA, contextB, testDatabase, seedMember } from './testing';
 
 // Runs `during` while acceptInvitation hashes the password, so a test can change the invitation
 // between the checks and the batch.
@@ -419,12 +420,10 @@ describe('findInvitation and acceptInvitation', () => {
 		expect(result).toMatchObject({ ok: true, accountId: 'a' });
 		if (!result.ok) return;
 		const [user] = await db.select().from(users).where(eq(users.id, result.userId));
-		expect(user).toMatchObject({
-			accountId: 'a',
-			email: 'neu@example.org',
-			role: 'manager',
-			name: 'Neu Mitverwalter'
-		});
+		expect(user).toMatchObject({ email: 'neu@example.org', name: 'Neu Mitverwalter' });
+		expect(
+			await db.select().from(memberships).where(eq(memberships.userId, result.userId))
+		).toMatchObject([{ accountId: 'a', role: 'manager' }]);
 		expect(await authenticate(db, 'neu@example.org', 'passwort-von-neu')).toBe(result.userId);
 		const [row] = await db.select().from(invitations).where(eq(invitations.id, id));
 		expect(row.acceptedAt?.getTime()).toBe(now);
@@ -449,12 +448,7 @@ describe('findInvitation and acceptInvitation', () => {
 		expect(
 			await acceptInvitation(db, 'unbekannt', { name: 'Neu', password: 'passwort-von-neu' }, now)
 		).toEqual({ ok: false, reason: 'invalid' });
-		await db.insert(users).values({
-			accountId: 'b',
-			email: 'neu@example.org',
-			passwordHash: 'x',
-			role: 'manager'
-		});
+		await db.insert(users).values({ email: 'neu@example.org', passwordHash: 'x' });
 		expect(
 			await acceptInvitation(db, token, { name: 'Neu', password: 'passwort-von-neu' }, now)
 		).toEqual({ ok: false, reason: 'email-taken' });
@@ -483,13 +477,7 @@ describe('findInvitation and acceptInvitation', () => {
 
 	it('refuses an address registered while the password is hashed', async () => {
 		const { token } = await invite();
-		hashing.during = () =>
-			db.insert(users).values({
-				accountId: 'b',
-				email: 'neu@example.org',
-				passwordHash: 'x',
-				role: 'manager'
-			});
+		hashing.during = () => db.insert(users).values({ email: 'neu@example.org', passwordHash: 'x' });
 		const accepted = await acceptInvitation(
 			db,
 			token,
@@ -600,8 +588,11 @@ describe('viewers', () => {
 			now
 		);
 		if (!accepted.ok) throw new Error(accepted.reason);
-		const [user] = await db.select().from(users).where(eq(users.id, accepted.userId));
-		expect(user.role).toBe('viewer');
+		const [membership] = await db
+			.select()
+			.from(memberships)
+			.where(eq(memberships.userId, accepted.userId));
+		expect(membership).toMatchObject({ accountId: 'a', role: 'viewer' });
 		const audit = await db.select().from(auditLog);
 		expect(audit.map((entry) => entry.summary)).toEqual(
 			expect.arrayContaining([
@@ -614,7 +605,7 @@ describe('viewers', () => {
 
 describe('changeRole', () => {
 	beforeEach(async () => {
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'm@example.org',
@@ -646,8 +637,11 @@ describe('changeRole', () => {
 			}
 		]);
 		expect(await changeRole(db, contextA, 'manager-a', 'viewer')).toBe('changed');
-		const [user] = await db.select().from(users).where(eq(users.id, 'manager-a'));
-		expect(user.role).toBe('viewer');
+		const [membership] = await db
+			.select()
+			.from(memberships)
+			.where(eq(memberships.userId, 'manager-a'));
+		expect(membership.role).toBe('viewer');
 		expect((await db.select().from(apiKeys)).map((key) => key.id)).toEqual(['key-read']);
 		expect(await changeRole(db, contextA, 'manager-a', 'viewer')).toBe('unchanged');
 		expect(await changeRole(db, contextA, 'manager-a', 'manager')).toBe('changed');

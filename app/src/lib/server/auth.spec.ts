@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, getTableColumns } from 'drizzle-orm';
 import type { Database } from './db';
 import {
 	accounts,
 	auditLog,
 	emailChanges,
 	loginAttempts,
+	memberships,
 	properties,
 	sessions,
 	users
 } from './db/schema';
 import { createSqliteDatabase } from './db/sqlite';
+import { seedMember } from './testing';
 import { DEFAULT_ACCOUNT_ID, ensureDefaultAccount } from './accounts';
 import {
 	LOCKOUT_WINDOW,
@@ -35,6 +37,15 @@ import {
 } from './auth';
 
 const password = 'richtig-langes-passwort';
+
+/** The user's row with the account of their membership. */
+async function memberOf(userId: string) {
+	return db
+		.select({ ...getTableColumns(users), accountId: memberships.accountId })
+		.from(users)
+		.innerJoin(memberships, eq(memberships.userId, users.id))
+		.where(eq(users.id, userId));
+}
 
 let db: Database;
 
@@ -92,27 +103,27 @@ describe('registration', () => {
 	it('lets managers but no second owner into an account, the default account too', async () => {
 		await registerUser(db, 'erste@example.org', password);
 		const passwordHash = await hashPassword(password);
-		await db.insert(users).values({
+		await seedMember(db, {
 			accountId: DEFAULT_ACCOUNT_ID,
 			email: 'mitverwalter@example.org',
 			passwordHash,
 			role: 'manager'
 		});
-		await db.insert(users).values({
+		await seedMember(db, {
 			accountId: DEFAULT_ACCOUNT_ID,
 			email: 'noch-ein-mitverwalter@example.org',
 			passwordHash,
 			role: 'manager'
 		});
 		await expect(
-			db.insert(users).values({
+			seedMember(db, {
 				accountId: DEFAULT_ACCOUNT_ID,
 				email: 'zweite@example.org',
 				passwordHash,
 				role: 'owner'
 			})
 		).rejects.toThrow();
-		expect(await db.select().from(users)).toHaveLength(3);
+		expect(await db.select().from(memberships)).toHaveLength(3);
 	});
 
 	it('gives every later user a new account', async () => {
@@ -153,17 +164,14 @@ describe('registration races', () => {
 
 	it('reports a taken address and drops the new account when another registration wins', async () => {
 		await registerUser(db, 'erste@example.org', password);
-		const raced = racing(() =>
-			db
-				.insert(users)
-				.values({
-					accountId: DEFAULT_ACCOUNT_ID,
-					email: 'zweite@example.org',
-					passwordHash: 'x',
-					role: 'manager'
-				})
-				.run()
-		);
+		const raced = racing(() => {
+			db.insert(users)
+				.values({ id: 'zweite', email: 'zweite@example.org', passwordHash: 'x' })
+				.run();
+			db.insert(memberships)
+				.values({ userId: 'zweite', accountId: DEFAULT_ACCOUNT_ID, role: 'manager' })
+				.run();
+		});
 		expect(await registerUser(raced, 'zweite@example.org', password)).toEqual({
 			ok: false,
 			reason: 'email-taken'
@@ -172,16 +180,14 @@ describe('registration races', () => {
 	});
 
 	it('asks to try again when someone else became the first user meanwhile', async () => {
-		const raced = racing(() =>
-			db
-				.insert(users)
-				.values({
-					accountId: DEFAULT_ACCOUNT_ID,
-					email: 'schneller@example.org',
-					passwordHash: 'x'
-				})
-				.run()
-		);
+		const raced = racing(() => {
+			db.insert(users)
+				.values({ id: 'schneller', email: 'schneller@example.org', passwordHash: 'x' })
+				.run();
+			db.insert(memberships)
+				.values({ userId: 'schneller', accountId: DEFAULT_ACCOUNT_ID, role: 'owner' })
+				.run();
+		});
 		expect(await registerUser(raced, 'erste@example.org', password)).toEqual({
 			ok: false,
 			reason: 'retry'
@@ -372,7 +378,7 @@ describe('changePassword', () => {
 	async function userWithSessions() {
 		const registered = await registerUser(db, 'erste@example.org', password);
 		if (!registered.ok) throw new Error('registration failed');
-		const [user] = await db.select().from(users).where(eq(users.id, registered.userId));
+		const [user] = await memberOf(registered.userId);
 		const context = { accountId: user.accountId, userId: user.id };
 		const current = await createSession(db, user.id);
 		const other = await createSession(db, user.id);
@@ -481,7 +487,7 @@ describe('confirmPassword', () => {
 	it('confirms the password of the user in their account only and counts wrong ones', async () => {
 		const registered = await registerUser(db, 'erste@example.org', password);
 		if (!registered.ok) throw new Error('registration failed');
-		const [user] = await db.select().from(users).where(eq(users.id, registered.userId));
+		const [user] = await memberOf(registered.userId);
 		const context = { accountId: user.accountId, userId: user.id };
 		expect(await confirmPassword(db, context, password)).toBe('ok');
 		expect(
@@ -502,7 +508,7 @@ describe('updateName', () => {
 	it('changes the name of the user in the account only and logs it', async () => {
 		const registered = await registerUser(db, 'erste@example.org', password);
 		if (!registered.ok) throw new Error('registration failed');
-		const [row] = await db.select().from(users).where(eq(users.id, registered.userId));
+		const [row] = await memberOf(registered.userId);
 		await updateName(db, { accountId: 'other-account', userId: row.id }, 'Fremd');
 		await updateName(db, { accountId: row.accountId, userId: null }, 'Niemand');
 		await updateName(db, { accountId: row.accountId, userId: row.id }, 'Erika');

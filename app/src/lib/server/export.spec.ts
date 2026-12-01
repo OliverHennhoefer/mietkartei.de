@@ -110,13 +110,16 @@ describe('exportJson', () => {
 		expect(Object.keys(data.tables).slice(0, 5)).toEqual([
 			'accounts',
 			'users',
+			'memberships',
 			'email_changes',
-			'invitations',
-			'audit_log'
+			'invitations'
 		]);
 		expect(data.tables.accounts).toEqual([expect.objectContaining({ id: 'a', name: 'Konto A' })]);
 		expect(data.tables.users).toEqual([
-			expect.objectContaining({ id: 'user-a', email: 'a@example.org', role: 'owner' })
+			expect.objectContaining({ id: 'user-a', email: 'a@example.org' })
+		]);
+		expect(data.tables.memberships).toEqual([
+			expect.objectContaining({ userId: 'user-a', accountId: 'a', role: 'owner' })
 		]);
 		expect(data.tables.users[0]).not.toHaveProperty('passwordHash');
 		expect(data.tables.properties).toEqual([expect.objectContaining({ id: own.propertyId })]);
@@ -139,7 +142,8 @@ describe('exportJson', () => {
 		expect(data.tables.lease_persons).toHaveLength(1);
 		expect(data.tables.documents).toEqual([]);
 		expect(data.tables.tasks).toEqual([]);
-		expect(Object.keys(data.tables)).toHaveLength(exportTables.length + 2);
+		// Besides the tables: the account, its users and the join rows of the leases.
+		expect(Object.keys(data.tables)).toHaveLength(exportTables.length + 3);
 
 		// Nothing of account b: every row with an accountId says a, every join row is a's.
 		for (const [name, rows] of Object.entries(data.tables)) {
@@ -189,10 +193,10 @@ describe('exportJson', () => {
 		expect(data.tables.audit_log.map((row) => row.summary)).toEqual(
 			logRows.map((row) => row.summary)
 		);
-		// One query per table (and the account, the join rows and their leases), two more each for
-		// the large ones.
+		// One query per table (and the account, the users with the subquery that finds them, the
+		// join rows and their leases), two more each for the large ones.
 		expect(ownProperties).toHaveLength(count);
-		expect(pagesRead).toBe(exportTables.length + 2 + 1 + 2 * 2);
+		expect(pagesRead).toBe(exportTables.length + 2 + 2 + 1 + 2 * 2);
 	});
 });
 

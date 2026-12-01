@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { auditLog, invitations, outbox, users } from '#lib/server/db/schema.ts';
+import { auditLog, invitations, memberships, outbox, users } from '#lib/server/db/schema.ts';
 import {
 	changeRole,
 	createInvitation,
@@ -15,7 +15,8 @@ import {
 	PASSWORD,
 	routeEvent,
 	setPassword,
-	testDatabase
+	testDatabase,
+	seedMember
 } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
@@ -27,7 +28,7 @@ let db: Database;
 beforeEach(async () => {
 	db = await testDatabase();
 	Object.assign(env, { ORIGIN: '', MAIL_TRANSPORT: 'outbox' });
-	await db.insert(users).values({
+	await seedMember(db, {
 		id: 'manager-a',
 		accountId: 'a',
 		email: 'm@example.org',
@@ -170,7 +171,10 @@ describe('mitverwalter', () => {
 		const role = (userId: string, role: string) =>
 			outcome(() => actions.role(routeEvent(db, { form: { userId, role } })));
 		expect(await role('manager-a', 'viewer')).toEqual({ data: { roleChanged: true } });
-		const [manager] = await db.select().from(users).where(eq(users.id, 'manager-a'));
+		const [manager] = await db
+			.select()
+			.from(memberships)
+			.where(eq(memberships.userId, 'manager-a'));
 		expect(manager.role).toBe('viewer');
 		expect(await role('manager-a', 'owner')).toMatchObject({ fail: 400 });
 		expect(await role('user-a', 'viewer')).toMatchObject({ fail: 400 });
@@ -214,7 +218,9 @@ describe('transfer', () => {
 		expect(await transfer('manager-a', 'falsch')).toMatchObject({ fail: 400 });
 		expect(await transfer('user-b', PASSWORD)).toMatchObject({ fail: 404 });
 		expect(await transfer('manager-a', PASSWORD)).toEqual({ redirect: '/' });
-		const roles = await db.select({ id: users.id, role: users.role }).from(users);
+		const roles = await db
+			.select({ id: memberships.userId, role: memberships.role })
+			.from(memberships);
 		expect(
 			roles.filter((user) => user.id !== 'user-b').sort((a, b) => a.id.localeCompare(b.id))
 		).toEqual([
@@ -244,9 +250,9 @@ describe('transfer', () => {
 			data: { refused: 'Den Zugang des Vermieters kann niemand entfernen.' }
 		});
 		const [owner] = await db
-			.select({ role: users.role })
-			.from(users)
-			.where(eq(users.id, 'manager-a'));
+			.select({ role: memberships.role })
+			.from(memberships)
+			.where(eq(memberships.userId, 'manager-a'));
 		expect(owner.role).toBe('owner');
 	});
 
@@ -265,39 +271,50 @@ describe('transfer', () => {
 	}
 
 	it('keeps the owner when the member leaves during the handover', async () => {
-		const gone = racing(() => db.delete(users).where(eq(users.id, 'manager-a')).run());
+		const gone = racing(() =>
+			db.delete(memberships).where(eq(memberships.userId, 'manager-a')).run()
+		);
 		expect(await transferOwnership(gone, contextA, 'manager-a')).toEqual({
 			ok: false,
 			reason: 'missing'
 		});
-		const [owner] = await db.select({ role: users.role }).from(users).where(eq(users.id, 'user-a'));
+		const [owner] = await db
+			.select({ role: memberships.role })
+			.from(memberships)
+			.where(eq(memberships.userId, 'user-a'));
 		expect(owner.role).toBe('owner');
 		expect(await db.select().from(auditLog)).toEqual([]);
 	});
 
 	it('does not change the role of a member who became the owner in the meantime', async () => {
 		const promoted = racing(() => {
-			db.update(users).set({ role: 'manager' }).where(eq(users.id, 'user-a')).run();
-			db.update(users).set({ role: 'owner' }).where(eq(users.id, 'manager-a')).run();
+			db.update(memberships).set({ role: 'manager' }).where(eq(memberships.userId, 'user-a')).run();
+			db.update(memberships)
+				.set({ role: 'owner' })
+				.where(eq(memberships.userId, 'manager-a'))
+				.run();
 		});
 		await changeRole(promoted, contextA, 'manager-a', 'viewer');
 		const [owner] = await db
-			.select({ role: users.role })
-			.from(users)
-			.where(eq(users.id, 'manager-a'));
+			.select({ role: memberships.role })
+			.from(memberships)
+			.where(eq(memberships.userId, 'manager-a'));
 		expect(owner.role).toBe('owner');
 	});
 
 	it('does not delete a member who became the owner in the meantime', async () => {
 		const promoted = racing(() => {
-			db.update(users).set({ role: 'manager' }).where(eq(users.id, 'user-a')).run();
-			db.update(users).set({ role: 'owner' }).where(eq(users.id, 'manager-a')).run();
+			db.update(memberships).set({ role: 'manager' }).where(eq(memberships.userId, 'user-a')).run();
+			db.update(memberships)
+				.set({ role: 'owner' })
+				.where(eq(memberships.userId, 'manager-a'))
+				.run();
 		});
 		await leaveAccount(promoted, { accountId: 'a', userId: 'manager-a' });
 		const [owner] = await db
-			.select({ role: users.role })
-			.from(users)
-			.where(eq(users.id, 'manager-a'));
+			.select({ role: memberships.role })
+			.from(memberships)
+			.where(eq(memberships.userId, 'manager-a'));
 		expect(owner.role).toBe('owner');
 	});
 });

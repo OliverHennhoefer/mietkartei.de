@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PropertyInput, UnitInput } from '../validation';
 import type { Database } from './db';
-import { auditLog, costCategories, leases, properties, rentCharges, users } from './db/schema';
+import { auditLog, costCategories, leases, properties, rentCharges } from './db/schema';
 import { isConflictError } from './db/errors';
 import { ensureCharges } from './ledger';
 import { createLease } from './leases';
@@ -17,7 +17,8 @@ import {
 	seedLease,
 	seedUnit,
 	tenantInput,
-	testDatabase
+	testDatabase,
+	seedMember
 } from './testing';
 
 // The owner and a co-manager (Mitverwalter) of one account working at the same time. Every
@@ -76,7 +77,7 @@ let db: Database;
 
 beforeEach(async () => {
 	db = await testDatabase();
-	await db.insert(users).values({
+	await seedMember(db, {
 		id: 'manager-a',
 		accountId: 'a',
 		email: 'manager@example.org',

@@ -15,7 +15,8 @@ import {
 	units,
 	userRoles,
 	users,
-	type UserRole
+	type UserRole,
+	memberships
 } from './db/schema';
 import { leaseInput } from './lease-fixture';
 import { newLeaseStatements, type LeaseInput } from './leases';
@@ -56,9 +57,10 @@ function bad(message: string): SeedResult {
 /** The first user (the e2e owner) and their account; the default account while no one exists. */
 async function ownerContext(db: Database): Promise<AuditContext> {
 	const [owner] = await db
-		.select({ id: users.id, accountId: users.accountId })
+		.select({ id: users.id, accountId: memberships.accountId })
 		.from(users)
-		.orderBy(asc(users.createdAt), sql`rowid`)
+		.innerJoin(memberships, eq(memberships.userId, users.id))
+		.orderBy(asc(users.createdAt), sql`${users}.rowid`)
 		.limit(1);
 	if (owner) return { accountId: owner.accountId, userId: owner.id };
 	await ensureDefaultAccount(db);
@@ -213,28 +215,28 @@ async function seedUser(db: Database, accountId: string, body: Row): Promise<See
 	const email = normalizeEmail(body.email);
 	const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
 	if (taken) return bad(`Die E-Mail-Adresse ${email} ist schon vergeben.`);
-	const [user] = await db
-		.insert(users)
-		.values({
-			accountId,
+	const id = crypto.randomUUID();
+	await runBatch(db, [
+		db.insert(users).values({
+			id,
 			email,
 			passwordHash: await hashPassword(body.password),
-			role,
 			name: body.name ?? null
-		})
-		.returning({ id: users.id });
-	return { status: 200, body: { id: user.id } };
+		}),
+		db.insert(memberships).values({ userId: id, accountId, role })
+	]);
+	return { status: 200, body: { id } };
 }
 
 /** A session of a user of the owner's account, as signing in creates it; returns the cookie token. */
 async function seedSession(db: Database, accountId: string, body: Row): Promise<SeedResult> {
 	if (typeof body.userId !== 'string') return bad('Bitte gib die Id des Zugangs an.');
 	const [user] = await db
-		.select({ id: users.id })
-		.from(users)
-		.where(and(eq(users.accountId, accountId), eq(users.id, body.userId)));
+		.select({ id: memberships.userId })
+		.from(memberships)
+		.where(and(eq(memberships.accountId, accountId), eq(memberships.userId, body.userId)));
 	if (!user) return bad('Diesen Zugang gibt es im Konto nicht.');
-	const { token } = await createSession(db, user.id);
+	const { token } = await createSession(db, user.id, accountId);
 	return { status: 200, body: { token } };
 }
 

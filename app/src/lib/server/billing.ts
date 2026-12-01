@@ -12,7 +12,7 @@ import { subscriptionStatusLabels } from '../labels';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { accounts, stripeEvents, users, type SubscriptionStatus } from './db/schema';
+import { accounts, memberships, stripeEvents, type SubscriptionStatus, users } from './db/schema';
 import { parseEmailList } from './email-list';
 import { cancelSubscription, getSubscription, listSubscriptions, StripeError } from './stripe';
 
@@ -217,7 +217,11 @@ export async function getBillingAccount(db: Database, accountId: string) {
 			ownerEmail: users.email
 		})
 		.from(accounts)
-		.leftJoin(users, and(eq(users.accountId, accounts.id), eq(users.role, 'owner')))
+		.leftJoin(
+			memberships,
+			and(eq(memberships.accountId, accounts.id), eq(memberships.role, 'owner'))
+		)
+		.leftJoin(users, eq(users.id, memberships.userId))
 		.where(eq(accounts.id, accountId));
 	if (!row) return undefined;
 	const { ownerEmail, ...account } = row;

@@ -5,7 +5,7 @@ import { runBatch } from './db/batch';
 import { today } from '../dates';
 import { weekStart } from './deadline-mails';
 import type { Database } from './db';
-import { accounts, outbox, users } from './db/schema';
+import { accounts, outbox, users, memberships } from './db/schema';
 import { createDemoData } from './demo';
 import { createDemoNotifications } from './demo-notifications';
 import { createReferenceData } from './reference-demo';
@@ -60,7 +60,6 @@ export async function startDemo(
 		}),
 		db.insert(users).values({
 			id: userId,
-			accountId,
 			email: `demo-${crypto.randomUUID()}${DEMO_EMAIL_DOMAIN}`,
 			// No hash at all, so no password matches: the demo signs in through the session alone.
 			passwordHash: '!',
@@ -68,7 +67,8 @@ export async function startDemo(
 			// The weekly Fristenübersicht is on, as a landlord would have it; the demo sends none.
 			deadlineMailOrigin: 'https://demo.mietkartei.de',
 			deadlineMailSentOn: weekStart(today())
-		})
+		}),
+		db.insert(memberships).values({ userId, accountId, role: 'owner' })
 	]);
 	if ((await countDemoStarts(db, Date.now() - HOUR)) > DEMO_STARTS_PER_HOUR) {
 		await deleteAccount(db, accountId, { storage: options?.storage, remember: false });
@@ -100,10 +100,11 @@ async function countDemoStarts(db: Database, since: number): Promise<number> {
 	const [row] = await db
 		.select({ count: count() })
 		.from(accounts)
-		.innerJoin(users, eq(users.accountId, accounts.id))
+		.innerJoin(memberships, eq(memberships.accountId, accounts.id))
+		.innerJoin(users, eq(users.id, memberships.userId))
 		.where(
 			and(
-				eq(users.role, 'owner'),
+				eq(memberships.role, 'owner'),
 				like(users.email, `demo-%${DEMO_EMAIL_DOMAIN}`),
 				gte(accounts.createdAt, new Date(since))
 			)
@@ -123,10 +124,11 @@ export async function deleteExpiredDemoAccounts(
 	const expired = await db
 		.select({ id: accounts.id })
 		.from(accounts)
-		.innerJoin(users, eq(users.accountId, accounts.id))
+		.innerJoin(memberships, eq(memberships.accountId, accounts.id))
+		.innerJoin(users, eq(users.id, memberships.userId))
 		.where(
 			and(
-				eq(users.role, 'owner'),
+				eq(memberships.role, 'owner'),
 				like(users.email, `demo-%${DEMO_EMAIL_DOMAIN}`),
 				lt(accounts.createdAt, new Date(now - DEMO_LIFETIME))
 			)

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { outbox, registrationRequests, users } from '#lib/server/db/schema.ts';
+import { outbox, registrationRequests, users, memberships } from '#lib/server/db/schema.ts';
 import { outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
@@ -78,6 +78,7 @@ describe('load', () => {
 
 describe('the first person on a self-hosted instance', () => {
 	beforeEach(async () => {
+		await db.delete(memberships);
 		await db.delete(users);
 	});
 

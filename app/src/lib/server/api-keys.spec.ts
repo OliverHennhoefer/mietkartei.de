@@ -11,10 +11,10 @@ import {
 import { listAuditLog } from './audit';
 import { changePassword, hashToken } from './auth';
 import type { Database } from './db';
-import { apiKeys, users } from './db/schema';
+import { apiKeys, memberships } from './db/schema';
 import { removeUser } from './invitations';
 import { requestPasswordReset, resetPassword } from './password-resets';
-import { contextA, contextB, PASSWORD, setPassword, testDatabase } from './testing';
+import { contextA, contextB, PASSWORD, setPassword, testDatabase, seedMember } from './testing';
 
 const DAY = 24 * 60 * 60 * 1000;
 const input = { name: 'Claude', scope: 'read' as const, lifetimeDays: 90 };
@@ -105,7 +105,7 @@ describe('authenticateApiKey', () => {
 		const { key } = await create();
 		await db.update(apiKeys).set({ scope: 'write' });
 		expect((await authenticateApiKey(db, key))?.scope).toBe('write');
-		await db.update(users).set({ role: 'viewer' }).where(eq(users.id, 'user-a'));
+		await db.update(memberships).set({ role: 'viewer' }).where(eq(memberships.userId, 'user-a'));
 		expect((await authenticateApiKey(db, key))?.scope).toBe('read');
 	});
 
@@ -167,7 +167,7 @@ describe('revoking', () => {
 	});
 
 	it('revokes the keys of a removed manager', async () => {
-		await db.insert(users).values({
+		await seedMember(db, {
 			id: 'manager-a',
 			accountId: 'a',
 			email: 'm@example.org',

@@ -14,6 +14,7 @@ import {
 	lte,
 	ne,
 	notExists,
+	notInArray,
 	or,
 	sql
 } from 'drizzle-orm';
@@ -23,7 +24,22 @@ import { generateToken, hashPassword, hashToken, normalizeEmail } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
-import { apiKeys, invitations, users, type MemberRole, type UserRole } from './db/schema';
+import {
+	apiKeys,
+	calendarFeeds,
+	dismissedHints,
+	emailChanges,
+	invitations,
+	memberships,
+	notificationChannels,
+	notificationDeliveries,
+	notificationStates,
+	oauthCodes,
+	sessions,
+	users,
+	type MemberRole,
+	type UserRole
+} from './db/schema';
 import type { Mail } from './mail';
 import { layoutMail } from './mail-layout';
 import { assertQuota } from './quotas';
@@ -60,16 +76,27 @@ export async function listAccountUsers(db: Database, accountId: string): Promise
 			id: users.id,
 			email: users.email,
 			name: users.name,
-			role: users.role,
-			createdAt: users.createdAt
+			role: memberships.role,
+			createdAt: memberships.createdAt
 		})
-		.from(users)
-		.where(eq(users.accountId, accountId))
+		.from(memberships)
+		.innerJoin(users, eq(users.id, memberships.userId))
+		.where(eq(memberships.accountId, accountId))
 		.orderBy(
-			sql`case ${users.role} when 'owner' then 0 else 1 end`,
+			sql`case ${memberships.role} when 'owner' then 0 else 1 end`,
 			asc(users.name),
 			asc(users.email)
 		);
+}
+
+/** The user as a member of the account, with their role there; undefined when they are not. */
+async function accountMember(db: Database, accountId: string, userId: string) {
+	const [member] = await db
+		.select({ id: users.id, email: users.email, name: users.name, role: memberships.role })
+		.from(memberships)
+		.innerJoin(users, eq(users.id, memberships.userId))
+		.where(and(eq(memberships.accountId, accountId), eq(memberships.userId, userId)));
+	return member;
 }
 
 export type PendingInvitation = {
@@ -123,7 +150,7 @@ export async function freeSeats(
 	excluding?: string
 ): Promise<number> {
 	const [[members], pending] = await Promise.all([
-		db.select({ value: count() }).from(users).where(eq(users.accountId, accountId)),
+		db.select({ value: count() }).from(memberships).where(eq(memberships.accountId, accountId)),
 		listPendingInvitations(db, accountId, now)
 	]);
 	const open = pending.filter(
@@ -193,7 +220,8 @@ export async function createInvitation(
 	const [member] = await db
 		.select({ id: users.id })
 		.from(users)
-		.where(and(eq(users.accountId, context.accountId), eq(users.email, email)));
+		.innerJoin(memberships, eq(memberships.userId, users.id))
+		.where(and(eq(memberships.accountId, context.accountId), eq(users.email, email)));
 	if (member) return { ok: false, reason: 'member' };
 	const pending = await listPendingInvitations(db, context.accountId, now);
 	if (pending.some((invitation) => invitation.email === email)) {
@@ -436,14 +464,10 @@ export async function acceptInvitation(
 	try {
 		await runBatch(db, [
 			openGuard(db, invitation.id, now),
-			db.insert(users).values({
-				id: userId,
-				accountId: invitation.accountId,
-				email: invitation.email,
-				passwordHash,
-				role: invitation.role,
-				name
-			}),
+			db.insert(users).values({ id: userId, email: invitation.email, passwordHash, name }),
+			db
+				.insert(memberships)
+				.values({ userId, accountId: invitation.accountId, role: invitation.role }),
 			db
 				.update(invitations)
 				.set({ acceptedAt: new Date(now) })
@@ -494,16 +518,74 @@ function openGuard(db: Database, invitationId: string, now: number) {
 	);
 }
 
-/** Deletes a user with their sessions, resets, address changes, API keys and the like. */
+/**
+ * Ends a user's membership in the account with what they have there: sessions, API keys,
+ * channels, calendar feed and the like. A user who works in no other account goes entirely, with
+ * their resets and address changes.
+ */
 function deleteMember(db: Database, accountId: string, userId: string) {
 	// Every statement only touches a member who is not the owner when the batch runs, so a
 	// handover that promoted them in the meantime is never undone by deleting the new owner.
-	return deleteWithDependents(
-		db,
-		users,
-		and(eq(users.accountId, accountId), eq(users.id, userId), ne(users.role, 'owner'))
-	);
+	const member = db
+		.select({ id: memberships.userId })
+		.from(memberships)
+		.where(
+			and(
+				eq(memberships.accountId, accountId),
+				eq(memberships.userId, userId),
+				ne(memberships.role, 'owner')
+			)
+		);
+	const inAccount = <T extends AccountUserTable>(table: T) =>
+		db.delete(table).where(and(inArray(table.userId, member), eq(table.accountId, accountId)));
+	// The user goes entirely unless they own this account or are a member elsewhere. Neither
+	// changes when the statements below delete the membership, so every statement deleting the
+	// user's rows sees the same answer.
+	const owners = db
+		.select({ id: memberships.userId })
+		.from(memberships)
+		.where(and(eq(memberships.accountId, accountId), eq(memberships.role, 'owner')));
+	const elsewhere = db
+		.select({ id: memberships.userId })
+		.from(memberships)
+		.where(ne(memberships.accountId, accountId));
+	return [
+		inAccount(sessions),
+		inAccount(apiKeys),
+		inAccount(oauthCodes),
+		inAccount(calendarFeeds),
+		inAccount(emailChanges),
+		inAccount(dismissedHints),
+		inAccount(notificationStates),
+		inAccount(notificationDeliveries),
+		inAccount(notificationChannels),
+		...deleteWithDependents(
+			db,
+			users,
+			and(eq(users.id, userId), notInArray(users.id, owners), notInArray(users.id, elsewhere))
+		),
+		db
+			.delete(memberships)
+			.where(
+				and(
+					eq(memberships.accountId, accountId),
+					eq(memberships.userId, userId),
+					ne(memberships.role, 'owner')
+				)
+			)
+	];
 }
+
+type AccountUserTable =
+	| typeof sessions
+	| typeof apiKeys
+	| typeof oauthCodes
+	| typeof calendarFeeds
+	| typeof emailChanges
+	| typeof dismissedHints
+	| typeof notificationStates
+	| typeof notificationDeliveries
+	| typeof notificationChannels;
 
 /**
  * Removes a manager or viewer of the account with their sessions, resets, API keys and address
@@ -517,16 +599,7 @@ export async function removeUser(
 	userId: string
 ): Promise<'removed' | 'missing' | 'self' | 'owner'> {
 	if (userId === context.userId) return 'self';
-	const [user] = await db
-		.select({ id: users.id, email: users.email, name: users.name, role: users.role })
-		.from(users)
-		.where(
-			and(
-				eq(users.accountId, context.accountId),
-				eq(users.id, userId),
-				ne(users.id, context.userId ?? '')
-			)
-		);
+	const user = await accountMember(db, context.accountId, userId);
 	if (!user) return 'missing';
 	if (user.role === 'owner') return 'owner';
 	await runBatch(db, [
@@ -551,10 +624,9 @@ export async function leaveAccount(
 	db: Database,
 	context: AuditContext
 ): Promise<'left' | 'owner' | 'missing'> {
-	const [user] = await db
-		.select({ id: users.id, email: users.email, name: users.name, role: users.role })
-		.from(users)
-		.where(and(eq(users.accountId, context.accountId), eq(users.id, context.userId ?? '')));
+	const user = context.userId
+		? await accountMember(db, context.accountId, context.userId)
+		: undefined;
 	if (!user) return 'missing';
 	if (user.role === 'owner') return 'owner';
 	await runBatch(db, [
@@ -593,35 +665,40 @@ export async function transferOwnership(
 	if (owner?.role !== 'owner') return { ok: false, reason: 'not-owner' };
 	const target = members.find((member) => member.id === userId);
 	if (!target) return { ok: false, reason: 'missing' };
-	const ofTarget = and(eq(users.accountId, context.accountId), eq(users.id, target.id));
+	const ofTarget = and(
+		eq(memberships.accountId, context.accountId),
+		eq(memberships.userId, target.id)
+	);
 	await runBatch(db, [
 		db
-			.update(users)
+			.update(memberships)
 			.set({ role: 'manager' })
 			.where(
 				and(
-					eq(users.accountId, context.accountId),
-					eq(users.id, owner.id),
-					eq(users.role, 'owner'),
-					exists(db.select({ id: users.id }).from(users).where(ofTarget))
+					eq(memberships.accountId, context.accountId),
+					eq(memberships.userId, owner.id),
+					eq(memberships.role, 'owner'),
+					exists(db.select({ id: memberships.userId }).from(memberships).where(ofTarget))
 				)
 			),
 		db
-			.update(users)
+			.update(memberships)
 			.set({ role: 'owner' })
 			.where(
 				and(
 					ofTarget,
 					notExists(
 						db
-							.select({ id: users.id })
-							.from(users)
-							.where(and(eq(users.accountId, context.accountId), eq(users.role, 'owner')))
+							.select({ id: memberships.userId })
+							.from(memberships)
+							.where(
+								and(eq(memberships.accountId, context.accountId), eq(memberships.role, 'owner'))
+							)
 					)
 				)
 			)
 	]);
-	const [promoted] = await db.select({ role: users.role }).from(users).where(ofTarget);
+	const [promoted] = await db.select({ role: memberships.role }).from(memberships).where(ofTarget);
 	if (promoted?.role !== 'owner') return { ok: false, reason: 'missing' };
 	await auditEntry(
 		db,
@@ -676,29 +753,40 @@ export async function changeRole(
 	role: MemberRole
 ): Promise<'changed' | 'unchanged' | 'missing' | 'self' | 'owner'> {
 	if (userId === context.userId) return 'self';
-	const [user] = await db
-		.select({ id: users.id, email: users.email, name: users.name, role: users.role })
-		.from(users)
-		.where(and(eq(users.accountId, context.accountId), eq(users.id, userId)));
+	const user = await accountMember(db, context.accountId, userId);
 	if (!user) return 'missing';
 	if (user.role === 'owner') return 'owner';
 	if (user.role === role) return 'unchanged';
 	// Both statements leave an owner alone, so a handover to this member in the meantime stands.
 	const ofMember = and(
-		eq(users.accountId, context.accountId),
-		eq(users.id, user.id),
-		ne(users.role, 'owner')
+		eq(memberships.accountId, context.accountId),
+		eq(memberships.userId, user.id),
+		ne(memberships.role, 'owner')
 	);
 	const viewer = db
-		.select({ id: users.id })
-		.from(users)
+		.select({ id: memberships.userId })
+		.from(memberships)
 		.where(
-			and(eq(users.accountId, context.accountId), eq(users.id, user.id), eq(users.role, 'viewer'))
+			and(
+				eq(memberships.accountId, context.accountId),
+				eq(memberships.userId, user.id),
+				eq(memberships.role, 'viewer')
+			)
 		);
 	await runBatch(db, [
-		db.update(users).set({ role }).where(ofMember),
+		db.update(memberships).set({ role }).where(ofMember),
 		...(role === 'viewer'
-			? [db.delete(apiKeys).where(and(inArray(apiKeys.userId, viewer), eq(apiKeys.scope, 'write')))]
+			? [
+					db
+						.delete(apiKeys)
+						.where(
+							and(
+								inArray(apiKeys.userId, viewer),
+								eq(apiKeys.accountId, context.accountId),
+								eq(apiKeys.scope, 'write')
+							)
+						)
+				]
 			: []),
 		auditEntry(
 			db,

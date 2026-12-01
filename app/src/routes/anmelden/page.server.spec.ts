@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { users } from '#lib/server/db/schema.ts';
+import { users, memberships } from '#lib/server/db/schema.ts';
 import { outcome, PASSWORD, routeEvent, setPassword, testDatabase } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
@@ -38,6 +38,7 @@ describe('load', () => {
 				redirect: '/'
 			});
 		}
+		await db.delete(memberships);
 		await db.delete(users);
 		expect(await outcome(() => load(routeEvent(db, { user: null })))).toEqual({
 			redirect: '/registrieren'

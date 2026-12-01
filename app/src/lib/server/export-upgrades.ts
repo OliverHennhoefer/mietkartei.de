@@ -61,7 +61,21 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 		}
 	},
 	// Rebuilt every table with a foreign key to drop its delete action; no row or value changed.
-	'0069_foreign_keys_without_actions': null
+	'0069_foreign_keys_without_actions': null,
+	// Moved the account and role of each user into memberships.
+	'0070_memberships': (tables) => {
+		for (const user of tables.users ?? []) {
+			if (!('accountId' in user)) continue;
+			(tables.memberships ??= []).push({
+				userId: user.id,
+				accountId: user.accountId,
+				role: user.role,
+				createdAt: user.createdAt
+			});
+			delete user.accountId;
+			delete user.role;
+		}
+	}
 };
 
 export type SchemaCheck = { ok: true; upgrades: ExportUpgrade[] } | { ok: false };

@@ -18,11 +18,12 @@ import { getStorage, storageKey, type Storage } from './storage';
 
 /**
  * Rows that belong to people or sessions of the old instance, not to the landlord's data: users
- * (the restoring owner and their own logins stay), pending e-mail changes, invitations and
- * calendar feeds (their tokens are for the old address).
+ * and their memberships (the restoring owner and their own logins stay), pending e-mail changes,
+ * invitations and calendar feeds (their tokens are for the old address).
  */
 const skippedTables = new Set<SQLiteTable>([
 	schema.users,
+	schema.memberships,
 	schema.emailChanges,
 	schema.invitations,
 	schema.calendarFeeds
@@ -236,9 +237,9 @@ export async function restoreExport(
 	if (unknown.length > 0) return { ok: false, reason: 'unknown', fields: unknown };
 
 	const owners = new Set(
-		(tables.users ?? [])
-			.filter((user) => isRow(user) && user.role === 'owner')
-			.map((user) => (user as Row).id)
+		(tables.memberships ?? [])
+			.filter((membership) => isRow(membership) && membership.role === 'owner')
+			.map((membership) => (membership as Row).userId)
 	);
 	// Managers of the old account do not exist here; what they did stays, without a name.
 	const mapUser = (id: unknown) => (owners.has(id) ? context.userId : null);
