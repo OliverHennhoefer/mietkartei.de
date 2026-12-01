@@ -37,7 +37,23 @@ Before `0068`, most foreign keys deleted their rows along with the parent (`ON D
 
 A migration that is meant to delete data is not allowed after 2 November 2026. Before that date, such migrations are listed in `intendedLosses` in the test.
 
+Before anything is migrated, **Rehearse migrations** ([rehearse.yml](workflows/rehearse.yml)) exports the hosted database, loads the copy into a local D1 on the runner, applies the pending migrations there and fails when one of them fails, loses a row or a value of a column that still exists, or breaks a rule of [`integrity.ts`](../app/src/lib/server/integrity.ts) that held before ([`rehearse-migrations.ts`](../app/scripts/rehearse-migrations.ts)). Unlike `migrations.spec.ts`, it meets the real data: duplicates a new unique index refuses, shapes a backfill misses, rows a new `CHECK` rejects. The deploy job waits for it. To rehearse the migrations of a branch before merging, run the workflow by hand under Actions with the branch name. A migration that is meant to change existing values (not to lose them) names the tables or columns under its file name in [`rehearsal-intended.json`](../app/scripts/rehearsal-intended.json), for example `{"0070_backfill.sql": ["leases.end_date"]}`. The copy holds personal data: it never leaves the runner, is deleted after the rehearsal, and the log gets names and counts only. Only the code of the workflow's own commit runs next to it; of a branch, only its migrations and that file are taken. The integrity rules therefore come from `main`: a migration that renames or drops a column they read needs them changed in `main` first.
+
+The deploy job then applies new migrations to the demo's database first (`demo.mietkartei.de`, which holds realistic data in nearly every table) and checks it with [`check-integrity.ts`](../app/scripts/check-integrity.ts) before it migrates the hosted database. A migration that fails on the demo, or leaves it breaking a rule of [`integrity.ts`](../app/src/lib/server/integrity.ts), never reaches app.mietkartei.de. After the deploy the same check runs on the hosted database.
+
 Add a focused test to `migrations.spec.ts` for every migration that moves data, like the existing ones for `0028` and `0052`: realistic rows before, the expected rows after.
+
+## Integrity checks
+
+[`integrity.ts`](../app/src/lib/server/integrity.ts) holds the rules of the data that the schema cannot express: foreign keys (D1 enforces them, but a restore or a rebuild can still leave some broken), references that stay within one account, and domain rules such as no two leases of one unit at once. They run
+
+- in the unit tests after deleting and changing records, on the demo data and after a restore,
+- in the deploy job on the demo's database before the hosted one is migrated, and on the hosted database after the deploy,
+- every night on both databases (**Check database integrity**, [integrity.yml](workflows/integrity.yml)).
+
+A finding makes the run fail, and GitHub mails the failure. The log names the rule and how many rows break it, never the rows, since the logs of this repository are public. To find the rows, run the rule's query from `integrity.ts` with `select *` in the D1 console. `npx tsx scripts/check-integrity.ts --file <db.sqlite>` in `app/` checks a Docker database or a restored copy.
+
+A new rule goes into `integrityChecks` as a query that counts the rows breaking it, without parameters.
 
 ## Backups and restore
 

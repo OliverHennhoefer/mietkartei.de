@@ -1,0 +1,65 @@
+name: Check database integrity
+
+# Every night, checks the databases of app.mietkartei.de and demo.mietkartei.de against the rules
+# of app/src/lib/server/integrity.ts: foreign keys, references that stay within one account, and
+# the rules the schema cannot express (no two leases of one unit at once, bank transactions matched
+# exactly when assigned, ...). The queries only read and run on Cloudflare; the log shows how many
+# rows break which rule, never the rows. A failed run sends the usual GitHub mail about a failed
+# workflow. To look into a finding, run the query of that rule in the D1 console. Runs by hand
+# under Actions as well.
+
+"on":
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-integrity
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  check:
+    name: Check ${{ matrix.database }}
+    # Copies of the repository, such as those of the Deploy to Cloudflare button, run none of this.
+    if: github.repository == 'OliverHennhoefer/mietkartei.de'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [app, demo]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run the checks
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE: ${{ matrix.database }}
+        run: |
+          if [ "$DATABASE" = demo ]; then
+            npx tsx scripts/check-integrity.ts --d1 --env demo
+          else
+            npx tsx scripts/check-integrity.ts --d1
+          fi
