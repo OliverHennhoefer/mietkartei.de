@@ -4,35 +4,37 @@
 
 GitHub uses the issue and pull request templates from the default branch `main`. Once these files are merged, the four issue forms and the pull request template are available there. The supported locations are described in [GitHub's documentation on templates](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/about-issue-and-pull-request-templates).
 
-| File | Purpose |
-| --- | --- |
-| `ISSUE_TEMPLATE/01-fehler.yml` | Bug reports with steps to reproduce |
-| `ISSUE_TEMPLATE/02-funktionswunsch.yml` | Feature requests with problem and desired outcome |
-| `ISSUE_TEMPLATE/03-dokumentation.yml` | Reports of missing or unclear documentation |
-| `ISSUE_TEMPLATE/04-frage.yml` | Questions about usage, setup and contributing |
-| `ISSUE_TEMPLATE/config.yml` | Form chooser and confidential reporting channels |
-| `PULL_REQUEST_TEMPLATE.md` | Description, verification and notes for a contribution |
-| `CODEOWNERS` | Review ownership |
-| `labels.json` | German labels and their descriptions |
-| `workflows/labels.yml` | Creates and updates the labels |
-| `workflows/app.yml` | Checks the app, deploys it and the demo, and publishes the Docker image |
-| `workflows/websites.yml` | Checks and deploys homepage and documentation |
-| `workflows/scorecard.yml` | Rates the repository's security practices with OpenSSF Scorecard |
-| `workflows/release.yml` | Attaches the source archive, checksum and SLSA provenance to a published release |
-| `workflows/municipalities.yml` | Monthly update of the bundled Gemeinde table from Destatis |
-| `workflows/registry-cleanup.yml` | Weekly deletion of stale image versions in GHCR |
-| `workflows/backup.yml` | Weekly export of the app database to the R2 bucket `mietkartei-backups` |
-| `workflows/map.yml` | Monthly upload of the street map of Germany to the R2 bucket `mietkartei-map` |
-| `workflows/selfhost-update.yml` | Manual update of a self-hosted copy on Cloudflare to `main` of this repository |
-| `HOMEPAGE.md` | Preview, build and deployment of the homepage |
-| `DOCUMENTATION.md` | Preview, build and deployment of the documentation |
-| `DEPLOYMENT.md` | Cloudflare access, domains and hosting migration |
-| `MIGRATIONS.md` | Data-preserving database migrations, backups and restore |
-| `EXPORT_FORMAT.md` | The files of the account export and every field of `export.json`, generated from the schema |
-| `SELF_HOSTING.md` | Running the app as a Docker container on a small server |
-| `dependabot.yml` | Weekly dependency update proposals |
-| `release.yml` | Categories for automatically generated release notes |
-| `RELEASE_TEMPLATE.md` | Template for a release description, used manually |
+| File                                    | Purpose                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `ISSUE_TEMPLATE/01-fehler.yml`          | Bug reports with steps to reproduce                                                         |
+| `ISSUE_TEMPLATE/02-funktionswunsch.yml` | Feature requests with problem and desired outcome                                           |
+| `ISSUE_TEMPLATE/03-dokumentation.yml`   | Reports of missing or unclear documentation                                                 |
+| `ISSUE_TEMPLATE/04-frage.yml`           | Questions about usage, setup and contributing                                               |
+| `ISSUE_TEMPLATE/config.yml`             | Form chooser and confidential reporting channels                                            |
+| `PULL_REQUEST_TEMPLATE.md`              | Description, verification and notes for a contribution                                      |
+| `CODEOWNERS`                            | Review ownership                                                                            |
+| `labels.json`                           | German labels and their descriptions                                                        |
+| `workflows/labels.yml`                  | Creates and updates the labels                                                              |
+| `workflows/app.yml`                     | Checks the app, deploys it and the demo, and publishes the Docker image                     |
+| `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
+| `workflows/scorecard.yml`               | Rates the repository's security practices with OpenSSF Scorecard                            |
+| `workflows/release.yml`                 | Attaches the source archive, checksum and SLSA provenance to a published release            |
+| `workflows/municipalities.yml`          | Monthly update of the bundled Gemeinde table from Destatis                                  |
+| `workflows/registry-cleanup.yml`        | Weekly deletion of stale image versions in GHCR                                             |
+| `workflows/backup.yml`                  | Weekly export of the app database to the R2 bucket `mietkartei-backups`                     |
+| `workflows/integrity.yml`               | Nightly integrity check of the app and demo databases                                       |
+| `workflows/rehearse.yml`                | Rehearses pending migrations on a copy of the app database, before each deploy and by hand  |
+| `workflows/map.yml`                     | Monthly upload of the street map of Germany to the R2 bucket `mietkartei-map`               |
+| `workflows/selfhost-update.yml`         | Manual update of a self-hosted copy on Cloudflare to `main` of this repository              |
+| `HOMEPAGE.md`                           | Preview, build and deployment of the homepage                                               |
+| `DOCUMENTATION.md`                      | Preview, build and deployment of the documentation                                          |
+| `DEPLOYMENT.md`                         | Cloudflare access, domains and hosting migration                                            |
+| `MIGRATIONS.md`                         | Data-preserving database migrations, backups and restore                                    |
+| `EXPORT_FORMAT.md`                      | The files of the account export and every field of `export.json`, generated from the schema |
+| `SELF_HOSTING.md`                       | Running the app as a Docker container on a small server                                     |
+| `dependabot.yml`                        | Weekly dependency update proposals                                                          |
+| `release.yml`                           | Categories for automatically generated release notes                                        |
+| `RELEASE_TEMPLATE.md`                   | Template for a release description, used manually                                           |
 
 Every file in `.github/` needs a row in this table. [`scripts/check_references.py`](../scripts/check_references.py) fails in the check **Check websites** when one is missing.
 
