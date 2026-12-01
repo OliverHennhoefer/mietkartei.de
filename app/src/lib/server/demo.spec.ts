@@ -67,6 +67,12 @@ describe('createDemoData', () => {
 		// The demo is the canary of every migration (it is migrated before production), so its
 		// data must pass the checker the hosted databases are checked with every night.
 		expect(await integrityProblems(db)).toEqual([]);
+		// Every line the owner wrote names them, and a removed Mitverwalterin is still named.
+		const log = await db.select().from(auditLog).where(eq(auditLog.accountId, 'a'));
+		expect(
+			log.filter((row) => row.userId === 'user-a' && row.actorName !== 'a@example.org')
+		).toEqual([]);
+		expect(log.filter((row) => row.actorName === 'Petra Lindner')).toHaveLength(3);
 
 		const rows = async (
 			table: typeof properties | typeof units | typeof tenants | typeof leases | typeof tasks

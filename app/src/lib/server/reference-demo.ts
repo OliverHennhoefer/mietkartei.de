@@ -8,7 +8,7 @@ import {
 	type ReferenceCategory
 } from '../domain/reference-cases';
 import { monthlyAmounts } from '../domain/rents';
-import type { AuditContext } from './audit';
+import { actorName, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
 import {
@@ -232,6 +232,7 @@ export async function createReferenceData(
 		db.insert(auditLog).values({
 			accountId,
 			userId: context.userId,
+			actorName: actorName(context.userId),
 			entity: 'account',
 			entityId: accountId,
 			action: 'create',

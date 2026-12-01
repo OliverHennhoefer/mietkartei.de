@@ -9,7 +9,7 @@ import { terminatedByLabels } from '../labels';
 import { formatCents } from '../money';
 import type { GermanState } from '../working-days';
 import type { AuditContext } from './audit';
-import { auditEntry } from './audit';
+import { actorName, auditEntry } from './audit';
 import type { Database } from './db';
 import { overlapsOtherLease } from './integrity';
 import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
@@ -485,6 +485,7 @@ export function newLeaseStatements(
 		id: crypto.randomUUID(),
 		accountId,
 		userId: context.userId,
+		actorName: actorName(context.userId),
 		entity: 'lease',
 		entityId: id,
 		action: 'create' as const,

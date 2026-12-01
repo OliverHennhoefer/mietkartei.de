@@ -48,6 +48,17 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 			const unit = units.get(leases.get(rule.leaseId)?.unitId);
 			rule.name = unit ? `Miete ${String(unit.name)}` : null;
 		}
+	},
+	// Gave every log entry the name of its user, from the users of the export as the migration
+	// took them from the database.
+	'0068_audit_actor_name': (tables) => {
+		const users = new Map((tables.users ?? []).map((user) => [user.id, user]));
+		for (const entry of tables.audit_log ?? []) {
+			if ('actorName' in entry) continue;
+			const user = users.get(entry.userId);
+			const name = typeof user?.name === 'string' ? user.name.trim() : '';
+			entry.actorName = user ? name || user.email : null;
+		}
 	}
 };
 

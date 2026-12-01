@@ -106,6 +106,11 @@ export function integrityChecks(): IntegrityCheck[] {
 				or exists (select 1 from other_bookings where bank_transaction_id = t.id)
 			)`
 	});
+	// The log keeps who made a change after the user is gone, so every entry of a user names them.
+	checks.push({
+		problem: 'log entries of a user do not keep the user’s name',
+		query: sql`select count(*) as value from audit_log where user_id is not null and actor_name is null`
+	});
 	// Two leases of one unit at once would split its operating costs between them.
 	checks.push({
 		problem: 'leases share a unit on a day with another lease',
