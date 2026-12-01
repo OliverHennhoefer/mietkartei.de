@@ -211,6 +211,12 @@ describe('sign-in', () => {
 });
 
 describe('sessions', () => {
+	it('signs in no user who is a member of no account', async () => {
+		await db.insert(users).values({ id: 'alone', email: 'allein@example.org', passwordHash: 'x' });
+		await expect(createSession(db, 'alone')).rejects.toThrow(/no account/);
+		expect(await db.select().from(sessions)).toEqual([]);
+	});
+
 	async function signedIn() {
 		const registered = await registerUser(db, 'erste@example.org', password);
 		if (!registered.ok) throw new Error('registration failed');

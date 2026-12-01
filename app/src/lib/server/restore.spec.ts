@@ -211,6 +211,28 @@ describe('restoreExport', () => {
 		expect(entries.get(own.id)).toMatchObject({ userId: 'user-a', actorName: 'a@example.org' });
 	});
 
+	it('restores an export from before memberships, whose users carry account and role', async () => {
+		await seedSource();
+		const exported = await collect(source, 'a');
+		exported.schema = '0069_foreign_keys_without_actions';
+		for (const member of exported.tables.memberships) {
+			const user = exported.tables.users.find((row) => row.id === member.userId)!;
+			Object.assign(user, { accountId: member.accountId, role: member.role });
+		}
+		const ownerId = exported.tables.memberships.find((member) => member.role === 'owner')!.userId;
+		delete (exported.tables as Record<string, unknown>).memberships;
+		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
+		const again = await collect(target, 'a');
+		// The old owner became a membership again, so their log entries are the restoring owner's.
+		const own = exported.tables.audit_log.filter((entry) => entry.userId === ownerId);
+		expect(own.length).toBeGreaterThan(0);
+		for (const entry of own) {
+			expect(again.tables.audit_log.find((row) => row.id === entry.id)).toMatchObject({
+				userId: 'user-a'
+			});
+		}
+	});
+
 	it('takes an export without a schema as one of November 2026', async () => {
 		await seedSource();
 		const exported = await collect(source, 'a');
