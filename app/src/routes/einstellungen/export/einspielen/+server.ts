@@ -12,8 +12,6 @@ const messages = {
 		'Der Export stammt von einer neueren Version von mietkartei. Aktualisiere zuerst diese Instanz und spiele ihn dann ein.',
 	'not-empty':
 		'Dein Konto enthält schon Objekte oder Dokumente. Ein Export lässt sich nur in ein leeres Konto einspielen.',
-	quota:
-		'Der Export enthält mehr Dokumente, als ein Konto haben darf (höchstens 2.000 Dokumente mit zusammen 1 GB).',
 	rejected:
 		'Der Export ließ sich nicht einspielen. Liegt das exportierte Konto noch auf dieser Instanz, lösche es dort zuerst oder nutze eine andere Instanz.'
 };
@@ -35,12 +33,25 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	}
 	const result = await restoreExport(locals.db, auditContext(locals), data);
 	if (!result.ok) {
+		const named = (fields: string[]) =>
+			fields.slice(0, 5).join(', ') + (fields.length > 5 ? ' und weitere' : '');
+		if (result.reason === 'malformed') {
+			error(
+				400,
+				`Der Export enthält Werte, die mietkartei so nie speichert, und wurde deshalb nicht eingespielt: ${named(result.fields)}. Wurde die Datei von Hand oder mit einem anderen Programm bearbeitet, nimm den unveränderten Export.`
+			);
+		}
+		if (result.reason === 'quota') {
+			error(
+				400,
+				`Der Export enthält mehr, als ein Konto haben darf: ${result.limits.join(', ')}. Bei Dokumenten sind es höchstens 2.000 mit zusammen 1 GB.`
+			);
+		}
 		if (result.reason === 'unknown') {
 			error(
 				400,
 				'Der Export enthält Angaben, für die diese Version keinen Platz hat, und wurde deshalb nicht eingespielt: ' +
-					result.fields.slice(0, 5).join(', ') +
-					(result.fields.length > 5 ? ' und weitere' : '') +
+					named(result.fields) +
 					'. Stammt er von einer neueren oder abgewandelten Version von mietkartei, spiele ihn dort oder nach einem Update ein.'
 			);
 		}

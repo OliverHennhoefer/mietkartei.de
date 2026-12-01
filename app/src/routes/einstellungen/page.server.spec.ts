@@ -154,6 +154,29 @@ describe('export', () => {
 		expect(await post(gzipSync(strToU8('{"format":"anders"}')))).toMatchObject({ error: 400 });
 		expect(await post(strToU8('kein gzip'))).toMatchObject({ error: 400 });
 
+		// A changed export is refused with what is wrong, before anything is written.
+		const changed = (
+			change: (data: { tables: Record<string, Record<string, unknown>[]> }) => void
+		) => {
+			const data = JSON.parse(strFromU8(files['export.json']));
+			change(data);
+			return gzipSync(strToU8(JSON.stringify(data)));
+		};
+		const malformed = (await post(
+			changed(({ tables }) => {
+				for (const tenant of tables.tenants) tenant.lastName = null;
+			})
+		)) as { error: number; message: string };
+		expect(malformed).toMatchObject({ error: 400 });
+		expect(malformed.message).toContain('tenants.lastName');
+		const tooLarge = (await post(
+			changed(({ tables }) => {
+				tables.documents[0].size = 2 * 1024 * 1024 * 1024;
+			})
+		)) as { error: number; message: string };
+		expect(tooLarge).toMatchObject({ error: 400 });
+		expect(tooLarge.message).toContain('Dokumente');
+
 		const restored = (await post(gzipped)) as { data: Response };
 		expect(await restored.data.json()).toMatchObject({ documents: 1 });
 		expect(await run(loadExport)).toEqual({ data: { canRestore: false } });
