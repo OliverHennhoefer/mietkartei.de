@@ -1,0 +1,665 @@
+{
+	"captured": "2026-12-01",
+	"screens": {
+		"aufgaben": {
+			"width": 1440,
+			"height": 1500,
+			"targets": {
+				"frist": {
+					"x": 289,
+					"y": 160,
+					"width": 1092,
+					"height": 85
+				},
+				"zaehler": {
+					"x": 281,
+					"y": 332,
+					"width": 1109,
+					"height": 84
+				},
+				"rueckstand": {
+					"x": 281,
+					"y": 416,
+					"width": 1109,
+					"height": 85
+				},
+				"bank": {
+					"x": 281,
+					"y": 501,
+					"width": 1109,
+					"height": 85
+				},
+				"schaden": {
+					"x": 281,
+					"y": 671,
+					"width": 1109,
+					"height": 155
+				},
+				"fristen": {
+					"x": 11,
+					"y": 68,
+					"width": 209,
+					"height": 32
+				}
+			}
+		},
+		"fristen": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"abrechnung": {
+					"x": 280,
+					"y": 117,
+					"width": 1111,
+					"height": 77
+				},
+				"erhoehung": {
+					"x": 280,
+					"y": 368,
+					"width": 1111,
+					"height": 77
+				},
+				"versicherung": {
+					"x": 280,
+					"y": 869,
+					"width": 1111,
+					"height": 77
+				}
+			}
+		},
+		"objekt": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"tabs": {
+					"x": 280,
+					"y": 184,
+					"width": 1111,
+					"height": 48
+				},
+				"einheiten": {
+					"x": 280,
+					"y": 416,
+					"width": 1111,
+					"height": 68
+				},
+				"zaehlerTab": {
+					"x": 362,
+					"y": 184,
+					"width": 40,
+					"height": 48
+				}
+			}
+		},
+		"zaehler": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"zaehler": {
+					"x": 281,
+					"y": 561,
+					"width": 1109,
+					"height": 99
+				},
+				"stand": {
+					"x": 1055,
+					"y": 607,
+					"width": 235,
+					"height": 54
+				}
+			}
+		},
+		"vertrag": {
+			"width": 1440,
+			"height": 1300,
+			"targets": {
+				"vertrag": {
+					"x": 280,
+					"y": 374,
+					"width": 1111,
+					"height": 335
+				},
+				"miete": {
+					"x": 280,
+					"y": 1052,
+					"width": 1111,
+					"height": 128
+				},
+				"kautionTab": {
+					"x": 530,
+					"y": 184,
+					"width": 49,
+					"height": 48
+				},
+				"tabs": {
+					"x": 280,
+					"y": 184,
+					"width": 1111,
+					"height": 48
+				}
+			}
+		},
+		"kaution": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"kacheln": {
+					"x": 280,
+					"y": 259,
+					"width": 1111,
+					"height": 84
+				},
+				"zinsen": {
+					"x": 281,
+					"y": 432,
+					"width": 1109,
+					"height": 347
+				},
+				"bestand": {
+					"x": 650,
+					"y": 260,
+					"width": 371,
+					"height": 82
+				}
+			}
+		},
+		"miethoehe": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"tabelle": {
+					"x": 281,
+					"y": 308,
+					"width": 1109,
+					"height": 393
+				},
+				"index2023": {
+					"x": 281,
+					"y": 405,
+					"width": 1109,
+					"height": 71
+				},
+				"index2026": {
+					"x": 281,
+					"y": 624,
+					"width": 1109,
+					"height": 77
+				},
+				"indexmiete": {
+					"x": 280,
+					"y": 790,
+					"width": 1111,
+					"height": 27
+				}
+			}
+		},
+		"vermietung": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"eckdaten": {
+					"x": 280,
+					"y": 151,
+					"width": 1111,
+					"height": 278
+				},
+				"tabelle": {
+					"x": 281,
+					"y": 564,
+					"width": 1145,
+					"height": 647
+				},
+				"belastung": {
+					"x": 884,
+					"y": 564,
+					"width": 128,
+					"height": 46
+				},
+				"krueger": {
+					"x": 281,
+					"y": 611,
+					"width": 1145,
+					"height": 74
+				},
+				"zusage": {
+					"x": 394,
+					"y": 634,
+					"width": 63,
+					"height": 27
+				},
+				"selbstauskunft": {
+					"x": 280,
+					"y": 429,
+					"width": 298,
+					"height": 24
+				}
+			}
+		},
+		"bank": {
+			"width": 1440,
+			"height": 1455,
+			"targets": {
+				"gasag": {
+					"x": 281,
+					"y": 938,
+					"width": 1109,
+					"height": 446
+				},
+				"schmidt": {
+					"x": 281,
+					"y": 611,
+					"width": 1109,
+					"height": 327
+				},
+				"vorschlag": {
+					"x": 426,
+					"y": 767,
+					"width": 932,
+					"height": 21
+				},
+				"zuordnen": {
+					"x": 1157,
+					"y": 722,
+					"width": 92,
+					"height": 39
+				},
+				"offen": {
+					"x": 280,
+					"y": 200,
+					"width": 134,
+					"height": 24
+				}
+			}
+		},
+		"bank-zugeordnet": {
+			"width": 1440,
+			"height": 1128,
+			"targets": {
+				"offen": {
+					"x": 280,
+					"y": 200,
+					"width": 134,
+					"height": 24
+				}
+			}
+		},
+		"regeln": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"tabelle": {
+					"x": 281,
+					"y": 359,
+					"width": 1109,
+					"height": 564
+				},
+				"nowak": {
+					"x": 281,
+					"y": 404,
+					"width": 1109,
+					"height": 74
+				},
+				"vorschlag": {
+					"x": 281,
+					"y": 552,
+					"width": 1109,
+					"height": 74
+				}
+			}
+		},
+		"mietkonto": {
+			"width": 1440,
+			"height": 1104,
+			"targets": {
+				"berger": {
+					"x": 281,
+					"y": 218,
+					"width": 1139,
+					"height": 74
+				},
+				"saldo": {
+					"x": 648,
+					"y": 233,
+					"width": 92,
+					"height": 21
+				},
+				"filter": {
+					"x": 333,
+					"y": 117,
+					"width": 125,
+					"height": 32
+				},
+				"mahnen": {
+					"x": 1304,
+					"y": 241,
+					"width": 69,
+					"height": 28
+				}
+			}
+		},
+		"mietkonto-rueckstaende": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"berger": {
+					"x": 281,
+					"y": 218,
+					"width": 1109,
+					"height": 74
+				}
+			}
+		},
+		"betriebskosten": {
+			"width": 1440,
+			"height": 1130,
+			"targets": {
+				"lindenstrasse2024": {
+					"x": 281,
+					"y": 401,
+					"width": 1109,
+					"height": 53
+				},
+				"faellig": {
+					"x": 327,
+					"y": 208,
+					"width": 844,
+					"height": 72
+				}
+			}
+		},
+		"abrechnung": {
+			"width": 1440,
+			"height": 4320,
+			"targets": {
+				"kacheln": {
+					"x": 280,
+					"y": 460,
+					"width": 1111,
+					"height": 167
+				},
+				"belege": {
+					"x": 281,
+					"y": 695,
+					"width": 1109,
+					"height": 1113
+				},
+				"heizung": {
+					"x": 281,
+					"y": 1511,
+					"width": 1109,
+					"height": 74
+				},
+				"anteil": {
+					"x": 280,
+					"y": 2546,
+					"width": 1111,
+					"height": 1727
+				},
+				"wasser": {
+					"x": 303,
+					"y": 2986,
+					"width": 1065,
+					"height": 74
+				},
+				"gas": {
+					"x": 303,
+					"y": 3749,
+					"width": 1065,
+					"height": 146
+				},
+				"vergleich": {
+					"x": 280,
+					"y": 1833,
+					"width": 1111,
+					"height": 24
+				}
+			}
+		},
+		"portal": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"erklaerung": {
+					"x": 302,
+					"y": 292,
+					"width": 1067,
+					"height": 72
+				},
+				"stand": {
+					"x": 281,
+					"y": 644,
+					"width": 1109,
+					"height": 71
+				},
+				"uebernehmen": {
+					"x": 1188,
+					"y": 657,
+					"width": 98,
+					"height": 28
+				},
+				"schaden": {
+					"x": 280,
+					"y": 800,
+					"width": 288,
+					"height": 24
+				}
+			}
+		},
+		"portal-mieter": {
+			"width": 390,
+			"height": 2000,
+			"targets": {
+				"abrechnungen": {
+					"x": 24,
+					"y": 277,
+					"width": 342,
+					"height": 27
+				},
+				"zaehlerstand": {
+					"x": 24,
+					"y": 845,
+					"width": 342,
+					"height": 27
+				},
+				"schaden": {
+					"x": 24,
+					"y": 1492,
+					"width": 342,
+					"height": 27
+				}
+			}
+		},
+		"portal-uebernommen": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"zaehler": {
+					"x": 280,
+					"y": 557,
+					"width": 1111,
+					"height": 27
+				}
+			}
+		},
+		"auswertung": {
+			"width": 1440,
+			"height": 1100,
+			"targets": {
+				"kacheln": {
+					"x": 280,
+					"y": 245,
+					"width": 1111,
+					"height": 177
+				},
+				"ueberschuss": {
+					"x": 841,
+					"y": 245,
+					"width": 270,
+					"height": 177
+				},
+				"verlauf": {
+					"x": 280,
+					"y": 564,
+					"width": 1111,
+					"height": 27
+				},
+				"renditeTab": {
+					"x": 364,
+					"y": 117,
+					"width": 49,
+					"height": 48
+				}
+			}
+		},
+		"rendite": {
+			"width": 1440,
+			"height": 1100,
+			"targets": {
+				"kacheln": {
+					"x": 280,
+					"y": 245,
+					"width": 1111,
+					"height": 154
+				},
+				"grafik": {
+					"x": 302,
+					"y": 497,
+					"width": 1067,
+					"height": 385
+				}
+			}
+		},
+		"steuer": {
+			"width": 1440,
+			"height": 1700,
+			"targets": {
+				"export": {
+					"x": 280,
+					"y": 259,
+					"width": 1111,
+					"height": 39
+				},
+				"summen": {
+					"x": 280,
+					"y": 442,
+					"width": 1111,
+					"height": 137
+				},
+				"einnahmen": {
+					"x": 281,
+					"y": 656,
+					"width": 1109,
+					"height": 394
+				},
+				"werbungskosten": {
+					"x": 281,
+					"y": 1127,
+					"width": 1109,
+					"height": 468
+				},
+				"afa": {
+					"x": 281,
+					"y": 1172,
+					"width": 1109,
+					"height": 75
+				}
+			}
+		},
+		"dokumente": {
+			"width": 1440,
+			"height": 1100,
+			"targets": {
+				"filter": {
+					"x": 280,
+					"y": 117,
+					"width": 1111,
+					"height": 146
+				},
+				"tabelle": {
+					"x": 281,
+					"y": 285,
+					"width": 1109,
+					"height": 1409
+				},
+				"verknuepft": {
+					"x": 281,
+					"y": 407,
+					"width": 1109,
+					"height": 76
+				}
+			}
+		},
+		"zugaenge": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"einladen": {
+					"x": 417,
+					"y": 586,
+					"width": 803,
+					"height": 167
+				},
+				"rollen": {
+					"x": 417,
+					"y": 504,
+					"width": 803,
+					"height": 72
+				}
+			}
+		},
+		"ki": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"verbinden": {
+					"x": 417,
+					"y": 187,
+					"width": 803,
+					"height": 285
+				},
+				"beispiele": {
+					"x": 439,
+					"y": 378,
+					"width": 759,
+					"height": 72
+				}
+			}
+		},
+		"export": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"export": {
+					"x": 439,
+					"y": 370,
+					"width": 169,
+					"height": 39
+				},
+				"erklaerung": {
+					"x": 439,
+					"y": 209,
+					"width": 586,
+					"height": 144
+				},
+				"einspielen": {
+					"x": 439,
+					"y": 474,
+					"width": 586,
+					"height": 27
+				}
+			}
+		},
+		"datenuebernahme": {
+			"width": 1440,
+			"height": 900,
+			"targets": {
+				"titel": {
+					"x": 417,
+					"y": 115,
+					"width": 747,
+					"height": 40
+				}
+			}
+		}
+	}
+}

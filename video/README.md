@@ -1,4 +1,8 @@
-# Introduction film
+# Films
+
+Two films of mietkartei live here: the 55-second introduction film (`Einfuehrungsfilm`) and the feature film (`Funktionsfilm`, see [below](#feature-film)), which shows the features one by one in the app. Both share the brand, the type and the motion language.
+
+## Introduction film
 
 The 55-second introduction film of mietkartei, built with [Remotion](https://www.remotion.dev/) (React and TypeScript). Everything on screen is German; the code is English. The film has no sound and is meant to be understood without it, so it can autoplay muted on the website.
 
@@ -14,6 +18,9 @@ npm ci
 npm run studio        # Remotion Studio in the browser: scrub the timeline, edit, hot reload
 npm run frames -- 300 900 1500   # single frames as PNG in out/frames/, for review
 npm run render        # out/mietkartei-einfuehrung.mp4
+npm run render:funktionen        # out/mietkartei-funktionen.mp4
+COMPOSITION=Funktionsfilm npm run frames -- 600 4500   # frames of the feature film
+npm run screens       # the app screens of the feature film (see below)
 npm run check         # TypeScript
 ```
 
@@ -86,3 +93,37 @@ Every figure is from the demo data of the app (Einstellungen → Konto → Demod
 The interface is rebuilt in React from the app's own layout, colours and icons (`app/src/app.css`, `Icon.svelte`), so it can be animated piece by piece. The PDF pages are not rebuilt: `public/abrechnung/` holds pages 1 and 5 (the Prüfprotokoll) of the real statement PDF for Armin Schmidt, rendered at 200 dpi in greyscale. On page 1 the sender block is blank, because the demo account has no landlord profile and printed the placeholder „Standardkonto“ there. To renew them, build the app, create the demo data, release the 2025 statement of Lindenstraße 12 and render the tenant PDF with `pdftoppm -r 200 -gray -png`.
 
 When the app's demo data or prices change, update `src/data.ts` and check the scene that shows them.
+
+## Feature film
+
+The feature film (`src/features/`) takes about two and a half minutes, calmer than the introduction: an opening with the contents, then fifteen chapters in the order of the README's feature list, each showing one feature in the app, and the close with the price and the way to the demo. It has no sound either.
+
+- 1920 × 1080, 60 fps, 8,920 frames (2:29), the same encoding as the introduction film
+- Each chapter says on the left what the feature is for, in one sentence, and lists two or three points. On the right, the app does it: a camera pans and zooms over the real screen, the rest of the screen pales around the element in question, the pointer clicks where the app would be clicked, and the yellow block of the brand marks single figures. The point being shown is dark and carries the yellow block.
+- Below the text, fifteen tabs of a card index show where the film is.
+
+| Chapter | Shown in the app |
+| --- | --- |
+| Aufgaben und Fristen | The tasks mietkartei derives (meter readings from the tenant portal, arrears, open bank transactions), then the deadlines |
+| Objekte und Einheiten | Lindenstraße 12 with its units, then its meters |
+| Mietverträge und Kaution | The lease of Murat Yılmaz, its current rent, then the deposit with its interest |
+| Index- und Staffelmiete | The rent history with the index adjustments of 2023 and 2026 |
+| Neuvermietung | Reletting Wohnung 14: key data, applicants with rent burden and documents, the accepted applicant |
+| Bankimport mit Regeln | Armin Schmidt's rent, suggested by the known IBAN, assigned with one click; then the rules |
+| Mietkonto | Lena Berger's arrears, then the filter „nur Rückstände“ |
+| Betriebskostenabrechnung | The released statement 2024 of Lindenstraße 12: receipts, a tenant's share with its calculation, then the tenant's PDF and its Prüfprotokoll |
+| Mieterportal | The landlord's side, the tenant's page on a phone, then a reported meter reading taken over |
+| Auswertung | Surplus month by month, then return and cash flow |
+| Steuerübersicht | The Anlage V lines of Lindenstraße 12 for 2025, with PDF and CSV |
+| Dokumente | Documents linked to property, lease and receipt, with the filters |
+| Zugänge | Inviting a co-manager or a read-only access |
+| KI-Assistenten | Connecting Claude or ChatGPT, then a question answered from the rent accounts |
+| Kein Lock-in | The full export and moving between hosted and self-hosted |
+
+`src/features/chapters.tsx` holds the whole script: per chapter its text, the camera's shots, the highlights and the clicks, in frames from the chapter's start. Change pacing there.
+
+### Screens
+
+The screens are real pages of the app, not rebuilt: `npm run screens` (`scripts/capture-screens.mjs`) starts a production build of the app on an empty database, loads the demo data and walks through the film in its order, at 1440 CSS pixels and twice the resolution. A click in the film is a click there, so later screens show its result (the assigned payment is gone from the bank and settled in the rent account). It saves the screens as WebP in `public/screens/` and their sizes and the boxes of the elements the film points at in `src/screens.json`; the film reads the camera's targets from there, so a changed layout moves the camera with it. Build the app first (`cd app && npm ci && npm run build`); `ffmpeg`, `pdftoppm` and `pdfinfo` must be installed.
+
+The demo data is relative to the day it is created. The screens in the repository were taken on 01.12.2026 (`captured` in `src/screens.json`); the assistant's answer in the KI chapter (`src/features/overlays.tsx`) quotes the rent account of that day and must be checked after a new capture. Two adjustments are made while capturing: the address on the KI page is shown as `https://app.mietkartei.de/mcp` instead of the local server, and the tenant portal's new link is never shown, only the page it opens. The demo account has no landlord profile, so the tenant's PDF and page name the placeholder „Standardkonto“ as landlord.
