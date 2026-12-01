@@ -34,13 +34,28 @@ function fakeBucket(keys: string[]) {
 		keys.map((key) => [key, new TextEncoder().encode(key)])
 	);
 	const types = new Map<string, string>();
-	const calls = { list: 0, delete: 0 };
+	/** When each object was written; `clock.now` is the time of the next write. */
+	const clock = { now: new Date('2026-01-01') };
+	const uploaded = new Map<string, Date>(keys.map((key) => [key, clock.now]));
+	const calls = { list: 0, delete: 0, put: 0 };
 	return {
 		calls,
+		clock,
 		stored,
-		async put(key: string, body: Uint8Array, options: { httpMetadata: { contentType: string } }) {
-			stored.set(key, body);
-			types.set(key, options.httpMetadata.contentType);
+		uploaded,
+		async put(
+			key: string,
+			body: Uint8Array | ReadableStream,
+			options: { httpMetadata: { contentType?: string } }
+		) {
+			calls.put++;
+			stored.set(
+				key,
+				body instanceof Uint8Array ? body : new Uint8Array(await new Response(body).arrayBuffer())
+			);
+			uploaded.set(key, clock.now);
+			if (options.httpMetadata.contentType) types.set(key, options.httpMetadata.contentType);
+			else types.delete(key);
 		},
 		async get(key: string) {
 			const body = stored.get(key);
@@ -54,18 +69,31 @@ function fakeBucket(keys: string[]) {
 		},
 		async delete(key: string | string[]) {
 			calls.delete++;
-			for (const one of Array.isArray(key) ? key : [key]) stored.delete(one);
+			for (const one of Array.isArray(key) ? key : [key]) {
+				stored.delete(one);
+				uploaded.delete(one);
+			}
 		},
-		async list({ prefix, limit }: { prefix: string; limit: number }) {
+		async list({ prefix, limit, cursor }: { prefix: string; limit: number; cursor?: string }) {
 			calls.list++;
 			const matching = [...stored.keys()].filter((key) => key.startsWith(prefix)).sort();
+			const start = Number(cursor ?? 0);
+			const end = start + limit;
 			return {
-				objects: matching.slice(0, limit).map((key) => ({ key })),
-				truncated: matching.length > limit
+				objects: matching.slice(start, end).map((key) => ({
+					key,
+					size: stored.get(key)!.length,
+					uploaded: uploaded.get(key)!
+				})),
+				truncated: matching.length > end,
+				cursor: String(end)
 			};
 		}
 	};
 }
+
+const days = (from: Date, count: number) => new Date(from.getTime() + count * 86_400_000);
+
 describe('R2 storage', () => {
 	it('stores, reads and deletes a document with its type', async () => {
 		const bucket = fakeBucket([]);
@@ -90,11 +118,82 @@ describe('R2 storage', () => {
 		bindings.env = { DOCUMENTS: bucket };
 		await openR2().deletePrefix('a/');
 		expect([...bucket.stored.keys()].sort()).toEqual(['ab/1', 'b/1']);
-		expect(bucket.calls).toEqual({ list: 3, delete: 3 });
+		expect(bucket.calls).toEqual({ list: 3, delete: 3, put: 0 });
+	});
+
+	it('deletes the copies of a prefix in the backup as well', async () => {
+		const documents = fakeBucket(['a/1', 'b/1']);
+		const backup = fakeBucket(['a/1', 'a/old', 'b/1']);
+		bindings.env = { DOCUMENTS: documents, DOCUMENT_BACKUP: backup };
+		await openR2().deletePrefix('a/');
+		expect([...documents.stored.keys()]).toEqual(['b/1']);
+		expect([...backup.stored.keys()]).toEqual(['b/1']);
 	});
 
 	it('names the missing binding', () => {
 		expect(() => openR2()).toThrow('"DOCUMENTS"');
+	});
+	it('moves a discarded document into the trash and purges the trash by age', async () => {
+		const bucket = fakeBucket([]);
+		bindings.env = { DOCUMENTS: bucket };
+		const storage = openR2();
+		await storage.put('a/1', new TextEncoder().encode('%PDF'), 'application/pdf');
+		await storage.put('a/2', new TextEncoder().encode('%PDF'), 'application/pdf');
+		await storage.discard('a/1');
+		await storage.discard('a/missing');
+		expect(await storage.get('a/1')).toBeUndefined();
+		expect(await storage.get('trash/a/1')).toMatchObject({ contentType: 'application/pdf' });
+
+		const start = bucket.clock.now;
+		bucket.clock.now = days(start, 10);
+		await storage.discard('a/2');
+		expect(await storage.purgeTrash(days(start, 5))).toBe(1);
+		expect([...bucket.stored.keys()].sort()).toEqual(['trash/a/2']);
+	});
+
+	it('purges a trash of more than one page', async () => {
+		const bucket = fakeBucket(Array.from({ length: 1500 }, (_, index) => `trash/a/${index}`));
+		bindings.env = { DOCUMENTS: bucket };
+		expect(await openR2().purgeTrash(days(bucket.clock.now, 1))).toBe(1500);
+		expect(bucket.stored.size).toBe(0);
+	});
+
+	it('copies new, changed and aging documents into the backup, a batch at a time', async () => {
+		const documents = fakeBucket(['a/1', 'a/2', 'a/3', 'trash/a/4']);
+		const backup = fakeBucket([]);
+		bindings.env = { DOCUMENTS: documents, DOCUMENT_BACKUP: backup };
+		const storage = openR2();
+		const start = documents.clock.now;
+
+		expect(await storage.backUp(start, 2)).toBe(2);
+		expect(await storage.backUp(start, 2)).toBe(1);
+		expect(await storage.backUp(start, 2)).toBe(0);
+		expect([...backup.stored.keys()].sort()).toEqual(['a/1', 'a/2', 'a/3']);
+
+		// A document written again after its copy, and copies older than the refresh age.
+		documents.clock.now = days(start, 1);
+		backup.clock.now = days(start, 1);
+		await storage.put('a/2', new TextEncoder().encode('neu'), 'text/plain');
+		expect(await storage.backUp(days(start, 1), 10)).toBe(1);
+		expect(await new Response((await backup.get('a/2'))!.body).text()).toBe('neu');
+		expect(await storage.backUp(days(start, 69), 10)).toBe(0);
+		backup.clock.now = days(start, 71);
+		expect(await storage.backUp(days(start, 71), 10)).toBe(2);
+	});
+
+	it('copies a document whose size differs from its copy', async () => {
+		const documents = fakeBucket(['a/1']);
+		const backup = fakeBucket([]);
+		backup.stored.set('a/1', new Uint8Array(1));
+		backup.uploaded.set('a/1', documents.clock.now);
+		bindings.env = { DOCUMENTS: documents, DOCUMENT_BACKUP: backup };
+		expect(await openR2().backUp(documents.clock.now, 10)).toBe(1);
+		expect(backup.stored.get('a/1')!.length).toBe(3);
+	});
+
+	it('backs up nothing without a backup bucket', async () => {
+		bindings.env = { DOCUMENTS: fakeBucket(['a/1']) };
+		expect(await openR2().backUp(new Date(), 10)).toBe(0);
 	});
 });
 
@@ -133,7 +232,8 @@ describe('wrangler.jsonc', () => {
 		expect(config.d1_databases.map((db: { binding: string }) => db.binding)).toContain('DB');
 		expect(config.r2_buckets.map((bucket: { binding: string }) => bucket.binding)).toEqual([
 			'DOCUMENTS',
-			'MAP'
+			'MAP',
+			'DOCUMENT_BACKUP'
 		]);
 		expect(config.ratelimits.map((limit: { name: string }) => limit.name)).toEqual([
 			'AUTH_LIMITER',
@@ -176,8 +276,9 @@ describe('wrangler.jsonc', () => {
 		expect(demo.d1_databases[0].database_id).not.toBe(config.d1_databases[0].database_id);
 		expect(demo.r2_buckets[0].binding).toBe('DOCUMENTS');
 		expect(demo.r2_buckets[0].bucket_name).not.toBe(config.r2_buckets[0].bucket_name);
-		// The street map is the same for both.
+		// The street map is the same for both; only the app backs its documents up.
 		expect(demo.r2_buckets[1]).toEqual(config.r2_buckets[1]);
+		expect(demo.r2_buckets).toHaveLength(2);
 		// The API answers on the demo too, so a missing API_LIMITER would fail every call.
 		expect(demo.ratelimits).toEqual([
 			expect.objectContaining({

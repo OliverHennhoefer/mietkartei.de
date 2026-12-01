@@ -65,7 +65,7 @@ import {
 	units,
 	users
 } from './db/schema';
-import { accountPrefix, getStorage, type Storage } from './storage';
+import { accountPrefix, getStorage, trashPrefix, type Storage } from './storage';
 
 /**
  * The account that existed before sign-in. The first user to register takes it over, so data
@@ -229,6 +229,8 @@ export async function deleteAccount(
 	// No storage given: the default adapter of the target.
 	const storage = options?.storage ?? (await getStorage());
 	const prefix = accountPrefix(accountId);
+	// The account's trash goes as well: deleting an account deletes its documents at once.
+	await storage.deletePrefix(trashPrefix(accountId));
 	await storage.deletePrefix(prefix);
 
 	const accountUsers = db
@@ -264,9 +266,13 @@ export async function deleteAccount(
 	]);
 	// The account is gone, so a failure here must not report the deletion as failed. Left behind
 	// can only be the file of an upload that landed between the two sweeps.
-	await storage.deletePrefix(prefix).catch((error: unknown) => {
-		console.error('[storage] Files stored while the account was deleted remain:', error);
-	});
+	await Promise.all(
+		[prefix, trashPrefix(accountId)].map((each) =>
+			storage.deletePrefix(each).catch((error: unknown) => {
+				console.error('[storage] Files stored while the account was deleted remain:', error);
+			})
+		)
+	);
 	return true;
 }
 
@@ -323,7 +329,8 @@ export async function resetAccount(
 		.select({ key: documents.storageKey })
 		.from(documents)
 		.where(eq(documents.accountId, accountId));
-	for (const { key } of known) await storage.delete(key);
+	// To the trash, like a single deleted document: a reset by mistake can be undone for a while.
+	for (const { key } of known) await storage.discard(key);
 
 	// The meter reports go with the rest of the data below; their photos go now.
 	await db
@@ -337,7 +344,7 @@ export async function resetAccount(
 	const knownKeys = new Set(known.map(({ key }) => key));
 	for (const { key } of deleted) {
 		if (knownKeys.has(key)) continue;
-		await storage.delete(key).catch((error: unknown) => {
+		await storage.discard(key).catch((error: unknown) => {
 			console.error('[storage] A file uploaded while the account was reset remains:', error);
 		});
 	}
