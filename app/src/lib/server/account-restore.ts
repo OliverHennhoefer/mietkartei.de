@@ -32,8 +32,6 @@ const keptTables = new Set([
 
 interface AccountTable {
 	name: string;
-	/** The columns of the primary key. */
-	key: string[];
 	/** Columns that point at a user: users of the copy who are gone now become null. */
 	userColumns: Set<string>;
 	/** Columns that point at another row of the same table. */
@@ -62,12 +60,8 @@ function accountTables(): AccountTable[] {
 				parent: getTableConfig(reference.foreignTable).name
 			};
 		});
-		const key =
-			config.primaryKeys[0]?.columns.map((column) => column.name) ??
-			config.columns.filter((column) => column.primary).map((column) => column.name);
 		tables.set(config.name, {
 			name: config.name,
-			key,
 			userColumns: new Set(references.filter((r) => r.parent === 'users').map((r) => r.column)),
 			selfColumns: references.filter((r) => r.parent === config.name).map((r) => r.column),
 			parents: new Set(references.map((r) => r.parent).filter((p) => p !== config.name))
@@ -122,17 +116,9 @@ export function accountRestoreSql(
 	// the log, instead of being replaced by nothing.
 	const kept = new Set<string>([...keptTables, ...(weekly ? excludedTables : [])]);
 	const tables = accountTables().filter(({ name }) => !kept.has(name));
-	const keptTablesOfAccount = accountTables().filter(({ name }) => kept.has(name));
 	const statements = ['PRAGMA defer_foreign_keys = on'];
-	// Deleting a replaced row runs the ON DELETE actions of the kept rows that point at it (the
-	// applicants of a letting of a unit, a Hinweis about a lease), so the kept rows are set aside
-	// first and put back at the end, as .github/MIGRATIONS.md does around a table rebuild.
-	for (const { name } of keptTablesOfAccount) {
-		statements.push(
-			`DROP TABLE IF EXISTS ${quoted(`__keep_${name}`)}`,
-			`CREATE TABLE ${quoted(`__keep_${name}`)} AS SELECT * FROM ${quoted(name)} WHERE ${ofAccount(name, accountId)}`
-		);
-	}
+	// No foreign key has a delete action (.github/MIGRATIONS.md), and checks wait for the commit, so
+	// the kept rows may point at replaced rows while those are deleted and inserted again.
 	for (const { name } of [...tables].reverse()) {
 		const keptLines =
 			weekly && name === 'audit_log'
@@ -163,19 +149,6 @@ export function accountRestoreSql(
 		for (const row of parentsFirst(rows, table.selfColumns)) {
 			statements.push(`${insert}(${row.row})`);
 		}
-	}
-	for (const { name, key } of keptTablesOfAccount) {
-		const columns = (copy.pragma(`table_info(${quoted(name)})`) as { name: string }[])
-			.map((column) => column.name)
-			.filter((column) => !key.includes(column));
-		const update =
-			columns.length > 0
-				? `DO UPDATE SET ${columns.map((c) => `${quoted(c)} = excluded.${quoted(c)}`).join(', ')}`
-				: 'DO NOTHING';
-		statements.push(
-			`INSERT INTO ${quoted(name)} SELECT * FROM ${quoted(`__keep_${name}`)} WHERE true ON CONFLICT (${key.map(quoted).join(', ')}) ${update}`,
-			`DROP TABLE ${quoted(`__keep_${name}`)}`
-		);
 	}
 	return statements;
 }

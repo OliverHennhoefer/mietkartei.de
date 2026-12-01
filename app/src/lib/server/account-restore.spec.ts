@@ -61,9 +61,17 @@ describe('accountRestoreSql', () => {
 	it('puts back the account as the copy has it and leaves other accounts and logins alone', async () => {
 		const before = accountRows(copy, 'a');
 		// After the copy: meters deleted with their readings, a new property, payments changed.
-		client(live).exec(`delete from meters where account_id = 'a'`);
+		client(live)
+			.exec(`delete from meter_readings where meter_id in (select id from meters where account_id = 'a');
+		delete from tenant_meter_reports where meter_id in (select id from meters where account_id = 'a');
+		delete from meters where account_id = 'a'`);
 		await seedUnit(live, 'a');
 		await live.update(payments).set({ amount: 1 }).where(eq(payments.accountId, 'a'));
+		// Removing a user clears what points at them, as removing a Mitverwalter does.
+		await live
+			.update(rentChanges)
+			.set({ createdBy: null })
+			.where(eq(rentChanges.createdBy, 'manager'));
 		await live.delete(users).where(eq(users.id, 'manager'));
 		await live.update(users).set({ name: 'Neu' }).where(eq(users.id, 'user-a'));
 
