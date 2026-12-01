@@ -87,6 +87,15 @@ A new rule goes into `integrityChecks` as a query that counts the rows breaking 
 
   If the current database is gone, take the lines `INSERT INTO "deleted_accounts"` from the newest copy in R2 instead.
 
+  **Documents.** A deleted document's file is not deleted at once but moved to `trash/<key>` in `mietkartei-documents`, where it stays for 30 days, as long as Time Travel reaches; the hourly job ([document-safety.ts](../app/src/lib/server/document-safety.ts)) then deletes it. Deleting an account deletes its files, its trash and its copies at once. So a database restore within 30 days finds the files of documents deleted since in the trash; move each back to the key in `documents.storage_key`:
+
+  ```sh
+  npx wrangler r2 object get mietkartei-documents/trash/<key> --file doc --jurisdiction eu --remote
+  npx wrangler r2 object put mietkartei-documents/<key> --file doc --jurisdiction eu --remote
+  ```
+
+  The hourly job also copies every document into `mietkartei-document-backups` (EU), up to 200 per run: new and changed ones, and again every 70 days, while a lifecycle rule deletes each copy 12 weeks after it was written. A file lost in `mietkartei-documents` is therefore in the backup for at least 12 weeks; take it with `r2 object get mietkartei-document-backups/<key>` and put it back as above. The deploy job creates the bucket and its rule. Self-hosted copies and the demo have no backup bucket, and the Docker target keeps its trash in `trash/` of the documents directory.
+
 - **Self-hosted on Cloudflare:** the same command with the copy's database name, in the copy's repository.
 
 ### Restoring one account

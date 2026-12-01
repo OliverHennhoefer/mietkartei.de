@@ -1,9 +1,19 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import {
+	mkdir,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	rmdir,
+	stat,
+	utimes,
+	writeFile
+} from 'node:fs/promises';
 import { dirname, join, normalize, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { DATABASE_PATH, DATA_DIR } from '$app/env/private';
-import type { Storage } from './index';
+import { TRASH_PREFIX, trashKey, type Storage } from './index';
 
 /** DATA_DIR, or a `documents` directory next to the database file. */
 export function documentsDirectory(): string {
@@ -57,6 +67,49 @@ export function openFileStorage(root = documentsDirectory()): Storage {
 			if (resolve(directory) === resolve(root))
 				throw new Error(`Invalid storage prefix: ${prefix}`);
 			await rm(directory, { recursive: true, force: true });
+		},
+		async discard(key) {
+			const file = path(key);
+			const target = path(trashKey(key));
+			await mkdir(dirname(target), { recursive: true });
+			try {
+				await rename(file, target);
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+				throw error;
+			}
+			await rename(`${file}.type`, `${target}.type`).catch(() => undefined);
+			// A rename keeps the time of the upload; the trash counts from the deletion.
+			const now = new Date();
+			await utimes(target, now, now);
+			const directory = dirname(file);
+			if (directory !== root) await rmdir(directory).catch(() => undefined);
+		},
+		async purgeTrash(before) {
+			const trash = path(TRASH_PREFIX);
+			let entries: string[];
+			try {
+				entries = (await readdir(trash, { recursive: true })) as string[];
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+				throw error;
+			}
+			let purged = 0;
+			for (const entry of entries) {
+				if (entry.endsWith('.type')) continue;
+				const file = join(trash, entry);
+				const info = await stat(file).catch(() => undefined);
+				if (!info?.isFile() || info.mtime >= before) continue;
+				await rm(file, { force: true });
+				await rm(`${file}.type`, { force: true });
+				await rmdir(dirname(file)).catch(() => undefined);
+				purged++;
+			}
+			return purged;
+		},
+		async backUp() {
+			// A Docker installation backs up its data directory as a whole (SELF_HOSTING.md).
+			return 0;
 		}
 	};
 }

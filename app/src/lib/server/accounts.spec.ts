@@ -340,6 +340,7 @@ describe('deleteAccount', () => {
 			...storage,
 			deletePrefix: async (prefix) => {
 				await storage.deletePrefix(prefix);
+				if (prefix !== 'a/') return; // the account's trash
 				sweeps += 1;
 				if (sweeps === 1) {
 					await storage.put(
@@ -362,8 +363,8 @@ describe('deleteAccount', () => {
 		const flaky: Storage = {
 			...storage,
 			deletePrefix: async (prefix) => {
-				sweeps += 1;
-				if (sweeps === 2) throw new Error('R2 nicht erreichbar');
+				if (prefix === 'a/') sweeps += 1;
+				if (prefix === 'a/' && sweeps === 2) throw new Error('R2 nicht erreichbar');
 				await storage.deletePrefix(prefix);
 			}
 		};
@@ -458,7 +459,7 @@ describe('resetAccount', () => {
 		await seedAccount(contextA);
 		const failing: Storage = {
 			...storage,
-			delete: () => Promise.reject(new Error('R2 nicht erreichbar'))
+			discard: () => Promise.reject(new Error('R2 nicht erreichbar'))
 		};
 
 		await expect(resetAccount(db, contextA, { storage: failing })).rejects.toThrow(

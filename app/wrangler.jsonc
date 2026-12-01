@@ -67,6 +67,15 @@
 			"binding": "MAP",
 			"bucket_name": "mietkartei-map",
 			"jurisdiction": "eu"
+		},
+		{
+			// A nightly copy of DOCUMENTS (src/lib/server/document-safety.ts), so a document lost in
+			// the documents bucket can be brought back. The deploy job creates the bucket with a rule
+			// that deletes a copy after 12 weeks; copies of documents that still exist are renewed
+			// before. Not on the demo.
+			"binding": "DOCUMENT_BACKUP",
+			"bucket_name": "mietkartei-document-backups",
+			"jurisdiction": "eu"
 		}
 	],
 	// The public demo at demo.mietkartei.de, built with CLOUDFLARE_ENV=demo and deployed after the

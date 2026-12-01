@@ -214,20 +214,25 @@ export async function listDocuments(
 }
 
 /**
- * Deletes the object first, then the row: a row without an object is noticed on download, an
- * object without a row would never be found again. Returns false when the document is not in
- * the account.
+ * Moves the file to the trash first, then deletes the row: a row without a file is noticed on
+ * download, a file without a row would never be found again. The trash keeps the file for
+ * TRASH_DAYS, so it can be put back, and a database restore finds it. Returns false when the
+ * document is not in the account.
  */
 export async function deleteDocument(
 	db: Database,
 	context: AuditContext,
 	documentId: string,
-	options?: StorageOptions
+	options?: StorageOptions & {
+		/** Deletes the file instead, for taking back what a failed step stored a moment ago. */
+		permanently?: boolean;
+	}
 ): Promise<boolean> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return false;
 	const storage = await resolveStorage(options);
-	await storage.delete(document.storageKey);
+	if (options?.permanently) await storage.delete(document.storageKey);
+	else await storage.discard(document.storageKey);
 	await runBatch(db, [
 		...deleteWithDependents(
 			db,

@@ -86,20 +86,26 @@ describe('POST /api/jobs', () => {
 			deadlineMails: 0,
 			notifications: 0,
 			deletedApplicants: 0,
-			redeletedAccounts: 0
+			redeletedAccounts: 0,
+			purgedDocuments: 0,
+			backedUpDocuments: 0
 		});
 		env.DEMO = false;
 		expect(await deadlineMails()).toEqual({
 			deadlineMails: 1,
 			notifications: 1,
 			deletedApplicants: 0,
-			redeletedAccounts: 0
+			redeletedAccounts: 0,
+			purgedDocuments: 0,
+			backedUpDocuments: 0
 		});
 		expect(await deadlineMails()).toEqual({
 			deadlineMails: 0,
 			notifications: 0,
 			deletedApplicants: 0,
-			redeletedAccounts: 0
+			redeletedAccounts: 0,
+			purgedDocuments: 0,
+			backedUpDocuments: 0
 		});
 	});
 
@@ -120,6 +126,8 @@ describe('POST /api/jobs', () => {
 			notifications: 0,
 			deletedApplicants: 0,
 			redeletedAccounts: 0,
+			purgedDocuments: 0,
+			backedUpDocuments: 0,
 			failed: ['deletedApplicants']
 		});
 		expect(logged).toHaveBeenCalledWith('[jobs] deletedApplicants failed:', expect.any(Error));
