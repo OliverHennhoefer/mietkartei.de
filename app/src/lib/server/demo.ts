@@ -34,7 +34,7 @@ import { formatCents } from '../money';
 import type { UnitKind } from '../units';
 import { nthWorkingDay, type GermanState } from '../working-days';
 import { addressLines, landlordAddress } from './accounts';
-import { auditEntry, type AuditContext } from './audit';
+import { actorName, auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken } from './auth';
 import { createCo2Split } from './co2';
 import { addressKey } from './geocoding';
@@ -76,7 +76,6 @@ import {
 	tenantPortals,
 	tenants,
 	units,
-	users,
 	type ContraAccountKind,
 	type ExpenseCategory,
 	type RentChangeReason
@@ -334,14 +333,8 @@ export async function createDemoData(
 	// Reads and idempotent seeding first; everything else is written in one batch below, so a
 	// failure leaves the account empty and the button offers the demo again.
 	await ensureDefaults(db, accountId);
-	// The Protokoll names who made a change as they were named then (actorName), like auditEntry.
-	const [owner] = context.userId
-		? await db
-				.select({ name: users.name, email: users.email })
-				.from(users)
-				.where(eq(users.id, context.userId))
-		: [];
-	const ownerName = owner ? owner.name?.trim() || owner.email : null;
+	// The Protokoll names who made a change as they were named then, like auditEntry.
+	const ownerName = actorName(context.userId);
 	const categories = await listCategories(db, accountId);
 	const keys = await listKeys(db, accountId);
 	const categoryId = (name: string) => categories.find((row) => row.name === name)!.id;
@@ -3206,7 +3199,11 @@ export async function createDemoData(
 			...insert(taxYears, taxYearRows),
 			...insert(
 				auditLog,
-				auditRows.map((row) => ({ ...row, actorName: row.userId ? ownerName : row.actorName }))
+				auditRows.map((row) => ({
+					...row,
+					// The owner's name is read in the insert (an SQL value), like auditEntry does.
+					actorName: (row.userId ? ownerName : row.actorName) as string | null
+				}))
 			),
 			// The last line is also the guard against a second run at the same time (a double
 			// click): both pass isEmptyAccount, but once one batch is in, the other sees three
