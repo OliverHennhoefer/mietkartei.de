@@ -489,3 +489,46 @@ describe('memberships', () => {
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 	});
 });
+
+describe('0071_soft_references_as_foreign_keys', () => {
+	it('keeps the links to rows that exist and clears those to rows that are gone', () => {
+		const migration = files.find((name) => name.endsWith('_soft_references_as_foreign_keys.sql'))!;
+		const db = new Sqlite(':memory:');
+		db.pragma('foreign_keys = ON');
+		for (const file of files.filter((name) => name < migration)) apply(db, file);
+		db.exec(`
+			insert into accounts (id, name) values ('a', 'A');
+			insert into properties (id, account_id, name, street, postal_code, city)
+				values ('p', 'a', 'Haus', 'Weg 1', '10115', 'Berlin');
+			insert into units (id, account_id, property_id, name, kind) values ('u', 'a', 'p', 'EG', 'apartment');
+			insert into tenants (id, account_id, first_name, last_name) values ('t', 'a', 'Eva', 'Muster');
+			insert into leases (id, account_id, unit_id, start_date, base_rent, main_tenant_id)
+				values ('l1', 'a', 'u', '2020-01-01', 1, 't'), ('l2', 'a', 'u', '2025-01-01', 1, 'gone');
+			insert into operating_cost_statements (id, account_id, property_id, period_start, period_end, version, status, corrects_id)
+				values ('s1', 'a', 'p', '2024-01-01', '2024-12-31', 1, 'approved', null),
+					('s2', 'a', 'p', '2024-01-01', '2024-12-31', 2, 'draft', 's1'),
+					('s3', 'a', 'p', '2023-01-01', '2023-12-31', 1, 'draft', 'gone');
+			insert into tasks (id, account_id, title, follow_up_id)
+				values ('k1', 'a', 'Rauchmelder', 'k2'), ('k2', 'a', 'Rauchmelder', 'gone');
+		`);
+		apply(db, migration);
+		expect(db.prepare('select id, main_tenant_id from leases order by id').all()).toEqual([
+			{ id: 'l1', main_tenant_id: 't' },
+			{ id: 'l2', main_tenant_id: null }
+		]);
+		expect(
+			db.prepare('select id, corrects_id from operating_cost_statements order by id').all()
+		).toEqual([
+			{ id: 's1', corrects_id: null },
+			{ id: 's2', corrects_id: 's1' },
+			{ id: 's3', corrects_id: null }
+		]);
+		expect(db.prepare('select id, follow_up_id from tasks order by id').all()).toEqual([
+			{ id: 'k1', follow_up_id: 'k2' },
+			{ id: 'k2', follow_up_id: null }
+		]);
+		expect(() => db.exec(`update tasks set follow_up_id = 'nope' where id = 'k1'`)).toThrow(
+			/FOREIGN KEY/
+		);
+	});
+});

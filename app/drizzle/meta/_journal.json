@@ -498,6 +498,13 @@
       "when": 1796132474082,
       "tag": "0070_memberships",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "6",
+      "when": 1796135553076,
+      "tag": "0071_soft_references_as_foreign_keys",
+      "breakpoints": true
     }
   ]
 }

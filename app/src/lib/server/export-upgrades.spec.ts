@@ -53,11 +53,42 @@ describe('export upgrades', () => {
 			upgrades: [
 				exportUpgrades['0064_contra_accounts'],
 				exportUpgrades['0068_audit_actor_name'],
-				exportUpgrades['0070_memberships']
+				exportUpgrades['0070_memberships'],
+				exportUpgrades['0071_soft_references_as_foreign_keys']
 			]
 		});
 		expect(upgradesFor(undefined)).toEqual(upgradesFor(unrecordedSchema));
 		expect(upgradesFor('0999_future')).toEqual({ ok: false });
 		expect(upgradesFor(null)).toEqual({ ok: false });
+	});
+});
+
+describe('0071_soft_references_as_foreign_keys', () => {
+	it('unlinks the main tenant, correction and follow-up that the export does not hold', () => {
+		const tables = {
+			tenants: [{ id: 't' }],
+			leases: [
+				{ id: 'l1', mainTenantId: 't' },
+				{ id: 'l2', mainTenantId: 'gone' },
+				{ id: 'l3', mainTenantId: null }
+			],
+			operating_cost_statements: [
+				{ id: 's1', correctsId: null },
+				{ id: 's2', correctsId: 's1' },
+				{ id: 's3', correctsId: 'gone' }
+			],
+			tasks: [
+				{ id: 'a', followUpId: 'b' },
+				{ id: 'b', followUpId: 'gone' }
+			]
+		};
+		exportUpgrades['0071_soft_references_as_foreign_keys']!(tables);
+		expect(tables.leases.map((row) => row.mainTenantId)).toEqual(['t', null, null]);
+		expect(tables.operating_cost_statements.map((row) => row.correctsId)).toEqual([
+			null,
+			's1',
+			null
+		]);
+		expect(tables.tasks.map((row) => row.followUpId)).toEqual(['b', null]);
 	});
 });

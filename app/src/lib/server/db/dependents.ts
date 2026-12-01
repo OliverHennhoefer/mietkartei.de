@@ -145,7 +145,13 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[oauthCodes.clientId, 'delete']
 		]
 	],
-	[operatingCostStatements, [[statementResults.statementId, 'delete']]],
+	[
+		operatingCostStatements,
+		[
+			[statementResults.statementId, 'delete'],
+			[operatingCostStatements.correctsId, 'clear']
+		]
+	],
 	[
 		properties,
 		[
@@ -171,9 +177,12 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		tenants,
 		[
 			[applicants.tenantId, 'clear'],
-			[documents.tenantId, 'clear']
+			[documents.tenantId, 'clear'],
+			[leases.mainTenantId, 'clear']
 		]
 	],
+	// A repeating task done leaves a copy behind; deleting the copy unlinks the task it came from.
+	[tasks, [[tasks.followUpId, 'clear']]],
 	[
 		units,
 		[
