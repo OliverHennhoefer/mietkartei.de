@@ -1,8 +1,8 @@
 ---
 paths:
-  - "app/drizzle/**"
-  - "app/src/lib/server/db/schema.ts"
-  - "app/src/lib/server/export-upgrades.ts"
+  - 'app/drizzle/**'
+  - 'app/src/lib/server/db/schema.ts'
+  - 'app/src/lib/server/export-upgrades.ts'
 ---
 
 # Migrations keep existing data
