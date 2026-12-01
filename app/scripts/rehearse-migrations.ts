@@ -4,7 +4,7 @@
 // wrangler apply there the migrations of drizzle/ that the copy has not applied yet (the same
 // SQLite build and foreign key handling as the hosted database), and fails when one of them fails, loses a row or a
 // value of a column that still exists, or breaks a rule of src/lib/server/integrity.ts that held
-// before, except for the changes a migration names in intendedChanges. Used by
+// before, except for the changes a migration names in scripts/rehearsal-intended.json. Used by
 // .github/workflows/rehearse.yml; the log gets names and counts only, never values.
 import Sqlite from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -14,12 +14,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Database } from '../src/lib/server/db';
 import { integrityProblems } from '../src/lib/server/integrity';
-import {
-	compareSnapshots,
-	intendedChanges,
-	snapshot,
-	type Snapshot
-} from '../src/lib/server/rehearsal';
+import { compareSnapshots, snapshot, type Snapshot } from '../src/lib/server/rehearsal';
+
+/**
+ * The tables (`table`) and columns (`table.column`) a migration is meant to change, by its file
+ * name, such as a backfill that rewrites a column; the rehearsal reports their changes as notes
+ * instead of failing. Never a way to let a migration lose data, which is not allowed at all since
+ * 2 November 2026 (.github/MIGRATIONS.md). Data, not code, because the rehearsal of a branch reads
+ * it from the branch.
+ */
+const intendedChanges = JSON.parse(
+	readFileSync('scripts/rehearsal-intended.json', 'utf8')
+) as Record<string, string[]>;
 
 const [input] = process.argv.slice(2);
 if (!input) {

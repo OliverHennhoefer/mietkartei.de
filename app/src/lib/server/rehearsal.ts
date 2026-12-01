@@ -5,14 +5,6 @@ import type Sqlite from 'better-sqlite3';
 // before must still be there afterwards, as migrations.spec.ts demands of its synthetic rows. The
 // report names tables, columns and counts only, never values, since it goes into a public log.
 
-/**
- * The tables (`table`) and columns (`table.column`) a migration is meant to change, by its file
- * name, such as a backfill that rewrites a column. The rehearsal reports their changes as notes
- * instead of failing. Never a way to let a migration lose data: since 2 November 2026 that is not
- * allowed at all (.github/MIGRATIONS.md).
- */
-export const intendedChanges: Record<string, string[]> = {};
-
 /** The rows of one table by primary key, each with its values in the order of `columns`. */
 interface TableSnapshot {
 	columns: string[];

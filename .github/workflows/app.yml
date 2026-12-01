@@ -266,8 +266,6 @@ jobs:
     needs: [check, e2e]
     if: github.repository == 'OliverHennhoefer/mietkartei.de' && github.event_name != 'pull_request' && github.event_name != 'release' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/rehearse.yml
-    with:
-      ref: ${{ github.sha }}
     secrets: inherit
 
   deploy:
