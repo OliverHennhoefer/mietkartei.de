@@ -10,6 +10,7 @@ import { apiReadOnly } from './billing';
 import { calendarEntries, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	notificationChannels,
 	notificationDeliveries,
@@ -432,7 +433,10 @@ async function deliverAndRecord(
 		// The browser unsubscribed or the app was removed from the device: nothing will ever
 		// arrive there again, so the channel goes, with its history.
 		if (error instanceof PushGoneError) {
-			await db.delete(notificationChannels).where(eq(notificationChannels.id, channel.id));
+			await runBatch(
+				db,
+				deleteWithDependents(db, notificationChannels, eq(notificationChannels.id, channel.id))
+			);
 			return false;
 		}
 		const message = (error instanceof Error ? error.message : String(error)).slice(0, 200);
@@ -807,29 +811,29 @@ async function addPushChannel(
 				eq(notificationChannels.url, subscription.endpoint)
 			)
 		);
-	const others = db
-		.delete(notificationChannels)
-		.where(
-			and(
-				eq(notificationChannels.kind, 'push'),
-				eq(notificationChannels.url, subscription.endpoint),
-				ne(notificationChannels.userId, userId)
-			)
-		);
+	const others = deleteWithDependents(
+		db,
+		notificationChannels,
+		and(
+			eq(notificationChannels.kind, 'push'),
+			eq(notificationChannels.url, subscription.endpoint),
+			ne(notificationChannels.userId, userId)
+		)
+	);
 	if (same) {
 		await runBatch(db, [
 			db
 				.update(notificationChannels)
 				.set({ secret, label, origin, failures: 0, lastError: null })
 				.where(eq(notificationChannels.id, same.id)),
-			others
+			...others
 		]);
 		return { ok: true, id: same.id };
 	}
 	if (channels >= MAX_CHANNELS) return { ok: false, reason: 'limit' };
 	const id = crypto.randomUUID();
 	await runBatch(db, [
-		others,
+		...others,
 		db.insert(notificationChannels).values({
 			id,
 			accountId,
@@ -862,7 +866,7 @@ export async function removeChannel(
 	const channel = await ownChannel(db, context, channelId);
 	if (!channel) return false;
 	await runBatch(db, [
-		db.delete(notificationChannels).where(eq(notificationChannels.id, channel.id)),
+		...deleteWithDependents(db, notificationChannels, eq(notificationChannels.id, channel.id)),
 		auditEntry(
 			db,
 			context,

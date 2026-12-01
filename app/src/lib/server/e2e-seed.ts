@@ -4,6 +4,7 @@ import { DEFAULT_ACCOUNT_ID, ensureDefaultAccount } from './accounts';
 import type { AuditContext } from './audit';
 import { createSession, hashPassword, normalizeEmail } from './auth';
 import type { Database } from './db';
+import { deleteWithDependents } from './db/dependents';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
 import * as schema from './db/schema';
 import {
@@ -193,7 +194,7 @@ async function clearTables(db: Database, accountId: string, body: Row): Promise<
 		const { accountId: column } = getTableColumns(table);
 		if (table === consumerPriceIndex) statements.push(db.delete(table));
 		else if (!column) return bad(`Die Tabelle „${name}“ gehört zu keinem Konto.`);
-		else statements.push(db.delete(table).where(eq(column, accountId)));
+		else statements.push(...deleteWithDependents(db, table, eq(column, accountId)));
 	}
 	await runBatch(db, statements);
 	return { status: 200, body: { cleared: body.tables } };

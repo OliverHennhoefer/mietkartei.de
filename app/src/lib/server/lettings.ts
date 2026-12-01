@@ -32,6 +32,7 @@ import { auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken } from './auth';
 import type { Database } from './db';
 import { chunkIds, runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	applicants,
 	auditLog,
@@ -292,7 +293,14 @@ export async function createLetting(
 		.orderBy(sql`${lettings}.rowid`)
 		.limit(1);
 	if (first?.id !== id) {
-		await db.delete(lettings).where(and(eq(lettings.accountId, accountId), eq(lettings.id, id)));
+		await runBatch(
+			db,
+			deleteWithDependents(
+				db,
+				lettings,
+				and(eq(lettings.accountId, accountId), eq(lettings.id, id))
+			)
+		);
 		return { ok: false, reason: 'open-exists' };
 	}
 	await auditEntry(
@@ -402,7 +410,7 @@ function applicantAuditDeletes(db: Database, accountId: string, ids: string[]) {
 
 /**
  * The audit deletes for the applicants of every letting on these units, for deleting a unit or
- * property: the database cascade takes the applicants, but not the lines that name them.
+ * property: deleteWithDependents takes the applicants, but not the lines that name them.
  */
 export async function applicantAuditDeletesOnUnits(
 	db: Database,
@@ -443,9 +451,11 @@ export async function deleteLetting(
 	).map((row) => row.id);
 	await runBatch(db, [
 		...applicantAuditDeletes(db, context.accountId, ids),
-		db
-			.delete(lettings)
-			.where(and(eq(lettings.accountId, context.accountId), eq(lettings.id, lettingId))),
+		...deleteWithDependents(
+			db,
+			lettings,
+			and(eq(lettings.accountId, context.accountId), eq(lettings.id, lettingId))
+		),
 		auditEntry(
 			db,
 			context,
@@ -830,7 +840,9 @@ export async function acceptApplicant(
 					)
 				)
 			),
-		db.delete(tenants).where(
+		...deleteWithDependents(
+			db,
+			tenants,
 			and(
 				eq(tenants.accountId, accountId),
 				inArray(
@@ -937,10 +949,12 @@ export async function deleteExpired(db: Database, date = today()): Promise<numbe
 					.delete(applicants)
 					.where(and(eq(applicants.accountId, accountId), inArray(applicants.id, group)))
 			),
-			...chunkIds(due.lettings).map((group) =>
-				db
-					.delete(lettings)
-					.where(and(eq(lettings.accountId, accountId), inArray(lettings.id, group)))
+			...chunkIds(due.lettings).flatMap((group) =>
+				deleteWithDependents(
+					db,
+					lettings,
+					and(eq(lettings.accountId, accountId), inArray(lettings.id, group))
+				)
 			),
 			auditEntry(
 				db,

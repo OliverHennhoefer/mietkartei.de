@@ -5,6 +5,7 @@ import { formatCents } from '../money';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { co2CostSplits, rentCharges, type Fuel } from './db/schema';
 import { getLease } from './leases';
 import { chargeEntry } from './ledger';
@@ -166,16 +167,16 @@ export async function deleteCo2Split(
 	const [split] = await db.select().from(co2CostSplits).where(ofLease);
 	if (!split) return 'missing';
 	await runBatch(db, [
-		db
-			.delete(rentCharges)
-			.where(
-				and(
-					eq(rentCharges.accountId, accountId),
-					eq(rentCharges.leaseId, leaseId),
-					eq(rentCharges.kind, 'co2_reimbursement'),
-					eq(rentCharges.referenceId, split.id)
-				)
-			),
+		...deleteWithDependents(
+			db,
+			rentCharges,
+			and(
+				eq(rentCharges.accountId, accountId),
+				eq(rentCharges.leaseId, leaseId),
+				eq(rentCharges.kind, 'co2_reimbursement'),
+				eq(rentCharges.referenceId, split.id)
+			)
+		),
 		db.delete(co2CostSplits).where(ofLease),
 		auditEntry(
 			db,

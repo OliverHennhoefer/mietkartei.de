@@ -48,7 +48,9 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 			const unit = units.get(leases.get(rule.leaseId)?.unitId);
 			rule.name = unit ? `Miete ${String(unit.name)}` : null;
 		}
-	}
+	},
+	// Rebuilt every table with a foreign key to drop its delete action; no row or value changed.
+	'0068_foreign_keys_without_actions': null
 };
 
 export type SchemaCheck = { ok: true; upgrades: ExportUpgrade[] } | { ok: false };

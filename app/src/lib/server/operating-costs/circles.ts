@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
+import { deleteWithDependents } from '../db/dependents';
 import { billingCircleUnits, billingCircles, properties, units } from '../db/schema';
 import { assertQuota } from '../quotas';
 
@@ -192,9 +193,11 @@ export async function deleteCircle(
 	const existing = await getCircle(db, accountId, circleId);
 	if (!existing) return 'missing';
 	await runBatch(db, [
-		db
-			.delete(billingCircles)
-			.where(and(eq(billingCircles.accountId, accountId), eq(billingCircles.id, circleId))),
+		...deleteWithDependents(
+			db,
+			billingCircles,
+			and(eq(billingCircles.accountId, accountId), eq(billingCircles.id, circleId))
+		),
 		auditEntry(
 			db,
 			context,

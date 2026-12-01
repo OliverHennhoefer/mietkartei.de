@@ -339,3 +339,72 @@ describe('0064_contra_accounts', () => {
 		expect(db.prepare('select id from matching_rules').all()).toEqual([{ id: 'r2' }]);
 	});
 });
+
+describe('0068_foreign_keys_without_actions', () => {
+	function migrated() {
+		const db = new Sqlite(':memory:');
+		db.pragma('foreign_keys = ON');
+		for (const file of files.filter((name) => name < '0069')) apply(db, file);
+		db.exec(`
+			insert into accounts (id, name) values ('a', 'A');
+			insert into properties (id, account_id, name, street, postal_code, city)
+				values ('p', 'a', 'Haus', 'Weg 1', '10115', 'Berlin');
+			insert into meters (id, account_id, property_id, kind, unit) values ('m', 'a', 'p', 'heat', 'kWh');
+			insert into meter_readings (id, account_id, meter_id, read_at, value)
+				values ('r', 'a', 'm', '2026-01-01', 12.5);
+		`);
+		return db;
+	}
+
+	/** A rebuild of `meters` as drizzle-kit writes one, or in the form of MIGRATIONS.md. */
+	function rebuildMeters(db: Sqlite.Database, form: 'generated' | 'in place') {
+		const definition = (
+			db.prepare(`select sql from sqlite_master where name = 'meters'`).get() as {
+				sql: string;
+			}
+		).sql;
+		db.transaction(() => {
+			db.exec('PRAGMA defer_foreign_keys = on');
+			if (form === 'generated') {
+				db.exec(definition.replace('CREATE TABLE `meters`', 'CREATE TABLE `__new_meters`'));
+				db.exec('INSERT INTO `__new_meters` SELECT * FROM `meters`');
+				db.exec('DROP TABLE `meters`');
+				db.exec('ALTER TABLE `__new_meters` RENAME TO `meters`');
+			} else {
+				db.exec('CREATE TABLE `__keep_meters` AS SELECT * FROM `meters`');
+				db.exec('DROP TABLE `meters`');
+				db.exec(definition);
+				db.exec('INSERT INTO `meters` SELECT * FROM `__keep_meters`');
+				db.exec('DROP TABLE `__keep_meters`');
+			}
+		})();
+	}
+
+	it('leaves no foreign key with a delete action', () => {
+		const db = migrated();
+		const actions = tableNames(db).flatMap((table) =>
+			(db.pragma(`foreign_key_list(${quote(table)})`) as { on_delete: string }[])
+				.map((key) => key.on_delete)
+				.filter((action) => action !== 'NO ACTION')
+				.map((action) => `${table}: ${action}`)
+		);
+		expect(actions).toEqual([]);
+	});
+
+	it('makes a generated rebuild of a parent table fail instead of deleting its children', () => {
+		const db = migrated();
+		expect(() => rebuildMeters(db, 'generated')).toThrow(/FOREIGN KEY/);
+		expect(db.prepare('select id, value from meter_readings').all()).toEqual([
+			{ id: 'r', value: 12.5 }
+		]);
+	});
+
+	it('keeps the children of a table rebuilt in place', () => {
+		const db = migrated();
+		rebuildMeters(db, 'in place');
+		expect(db.prepare('select id, value from meter_readings').all()).toEqual([
+			{ id: 'r', value: 12.5 }
+		]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+	});
+});

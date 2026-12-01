@@ -5,6 +5,7 @@ import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch, selectInChunks } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	allocationKeyShares,
 	costItemUnitAmounts,
@@ -40,10 +41,10 @@ import type { Storage } from './storage';
 // - Anything with history stays: a lease blocks its tenants, units and property; payments,
 //   deposit movements, postings and approved statements block their lease (it is ended instead);
 //   expenses block their unit and property, because they are money already spent.
-// - What only exists for the deleted record goes with it (database cascade): units, meters with
+// - What only exists for the deleted record goes with it (db/dependents.ts): units, meters with
 //   readings, keys, circles, cost items and statement drafts of a property; charges, rules and
 //   reminders of a lease.
-// - Documents lose the link (set null in the schema); one left without any link would be found by
+// - Documents lose the link (cleared, db/dependents.ts); one left without any link would be found by
 //   nobody, so it is deleted with its file. Tasks keep their text and lose the link.
 
 export type DeletionLink = { href: string; label: string };
@@ -251,7 +252,7 @@ function line(value: number, singular: string, plural: string, suffix = ''): str
 	return value === 0 ? [] : [`${pluralize(value, singular, plural)}${suffix}`];
 }
 
-/** The Neuvermietungen of the units, which go with them (database cascade). */
+/** The Neuvermietungen of the units, which go with them (db/dependents.ts). */
 async function lettingLines(db: Database, accountId: string, unitIds: string[]): Promise<string[]> {
 	const counts = await lettingsOnUnits(db, accountId, unitIds);
 	return line(
@@ -309,7 +310,11 @@ export async function deleteTenant(
 	if ((await tenantDeletion(db, accountId, tenantId)).blockers.length > 0) return 'in-use';
 	const orphaned = await orphanedDocuments(db, accountId, { tenantIds: [tenantId] });
 	await runBatch(db, [
-		db.delete(tenants).where(and(eq(tenants.accountId, accountId), eq(tenants.id, tenantId))),
+		...deleteWithDependents(
+			db,
+			tenants,
+			and(eq(tenants.accountId, accountId), eq(tenants.id, tenantId))
+		),
 		auditEntry(db, context, 'tenant', tenantId, 'delete', `Mieter ${personName(existing)} gelöscht`)
 	]);
 	await deleteDocuments(db, context, orphaned, options?.storage);
@@ -460,7 +465,7 @@ export async function propertyDeletion(
 
 /**
  * Deletes the property with its units, meters, keys, circles, cost items and statement drafts
- * (database cascade), and the documents left without any link. Refused while a lease or an
+ * (db/dependents.ts), and the documents left without any link. Refused while a lease or an
  * expense is on it; see propertyDeletion.
  */
 export async function deleteProperty(
@@ -484,9 +489,11 @@ export async function deleteProperty(
 	});
 	await runBatch(db, [
 		...(await applicantAuditDeletesOnUnits(db, accountId, unitIds)),
-		db
-			.delete(properties)
-			.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId))),
+		...deleteWithDependents(
+			db,
+			properties,
+			and(eq(properties.accountId, accountId), eq(properties.id, propertyId))
+		),
 		auditEntry(db, context, 'property', propertyId, 'delete', `Objekt ${existing.name} gelöscht`)
 	]);
 	await deleteDocuments(db, context, orphaned, options?.storage);
@@ -545,7 +552,7 @@ export async function unitDeletion(
 }
 
 /**
- * Deletes the unit with its meters, key shares and circle links (database cascade), and the
+ * Deletes the unit with its meters, key shares and circle links (db/dependents.ts), and the
  * documents left without any link. Refused while a lease, an expense or a direct amount is on it.
  */
 export async function deleteUnit(
@@ -565,7 +572,7 @@ export async function deleteUnit(
 	const orphaned = await orphanedDocuments(db, accountId, { unitIds: [unitId] });
 	await runBatch(db, [
 		...(await applicantAuditDeletesOnUnits(db, accountId, [unitId])),
-		db.delete(units).where(and(eq(units.accountId, accountId), eq(units.id, unitId))),
+		...deleteWithDependents(db, units, and(eq(units.accountId, accountId), eq(units.id, unitId))),
 		auditEntry(
 			db,
 			context,
@@ -630,7 +637,7 @@ export async function leaseDeletion(
 /**
  * A batch statement that fails the whole batch when the lease has history (the blockers of
  * leaseDeletion): then it copies the lease onto its own primary key, which the key refuses. The
- * check before the batch is only a read, and the history would go with the lease by cascade, so a
+ * check before the batch is only a read, and the history would go with the lease (db/dependents.ts), so a
  * payment booked in between (a bank import, another tab) would be lost without it. It goes first
  * in the batch.
  */
@@ -666,7 +673,7 @@ function historyGuard(db: Database, accountId: string, leaseId: string) {
 
 /**
  * Deletes the lease with its rent and persons history, generated rent charges and matching rules
- * (database cascade), and the documents left without any link. A lease with history (payments,
+ * (db/dependents.ts), and the documents left without any link. A lease with history (payments,
  * deposit movements, postings, statements, reminders) is ended instead; see leaseDeletion.
  */
 export async function deleteLease(
@@ -683,7 +690,11 @@ export async function deleteLease(
 	try {
 		await runBatch(db, [
 			historyGuard(db, accountId, leaseId),
-			db.delete(leases).where(and(eq(leases.accountId, accountId), eq(leases.id, leaseId))),
+			...deleteWithDependents(
+				db,
+				leases,
+				and(eq(leases.accountId, accountId), eq(leases.id, leaseId))
+			),
 			auditEntry(
 				db,
 				context,

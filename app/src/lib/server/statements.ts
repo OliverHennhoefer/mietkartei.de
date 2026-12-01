@@ -28,6 +28,7 @@ import { landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	allocationKeyShares,
 	allocationKeys,
@@ -1397,15 +1398,15 @@ export async function deleteDraft(
 	const propertyName = await nameOfProperty(db, accountId, row.propertyId);
 	const label = periodLabel(row.periodStart, row.periodEnd);
 	await runBatch(db, [
-		db
-			.delete(operatingCostStatements)
-			.where(
-				and(
-					eq(operatingCostStatements.accountId, accountId),
-					eq(operatingCostStatements.id, id),
-					eq(operatingCostStatements.status, 'draft')
-				)
-			),
+		...deleteWithDependents(
+			db,
+			operatingCostStatements,
+			and(
+				eq(operatingCostStatements.accountId, accountId),
+				eq(operatingCostStatements.id, id),
+				eq(operatingCostStatements.status, 'draft')
+			)
+		),
 		auditEntry(
 			db,
 			context,

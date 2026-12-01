@@ -15,8 +15,9 @@ import { germanStates, type GermanState } from '../../working-days';
 
 // Every record belongs to an account. The hosted variant serves many accounts from one database;
 // a self-hosted instance simply has a single account. Amounts are integer euro cents, dates are
-// ISO strings (YYYY-MM-DD). Every foreign key column leads an index. Schema changes must keep the
-// existing data, see .github/MIGRATIONS.md.
+// ISO strings (YYYY-MM-DD). Every foreign key column leads an index. No foreign key has a delete
+// action: what deleting a row does to the rows pointing at it is in dependents.ts. Schema changes
+// must keep the existing data, see .github/MIGRATIONS.md.
 
 const id = () =>
 	text('id')
@@ -31,7 +32,7 @@ const createdAt = () =>
 const accountId = () =>
 	text('account_id')
 		.notNull()
-		.references(() => accounts.id, { onDelete: 'cascade' });
+		.references(() => accounts.id, { onDelete: 'no action' });
 
 const bool = (name: string, fallback: boolean) =>
 	integer(name, { mode: 'boolean' }).notNull().default(fallback);
@@ -179,7 +180,7 @@ export const units = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
 		name: text('name').notNull(),
 		kind: text('kind', { enum: unitKinds }).notNull(),
 		/** Floor area in square metres. */
@@ -254,7 +255,7 @@ export const leases = sqliteTable(
 		accountId: accountId(),
 		unitId: text('unit_id')
 			.notNull()
-			.references(() => units.id, { onDelete: 'restrict' }),
+			.references(() => units.id, { onDelete: 'no action' }),
 		/** ISO date (YYYY-MM-DD). */
 		startDate: text('start_date').notNull(),
 		/** ISO date (YYYY-MM-DD); null while the lease runs indefinitely. */
@@ -312,7 +313,7 @@ export const leasePersons = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		validFrom: text('valid_from').notNull(),
 		persons: integer('persons').notNull(),
 		note: text('note'),
@@ -330,10 +331,10 @@ export const leaseTenants = sqliteTable(
 	{
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		tenantId: text('tenant_id')
 			.notNull()
-			.references(() => tenants.id, { onDelete: 'restrict' }),
+			.references(() => tenants.id, { onDelete: 'no action' }),
 		/**
 		 * The day a tenant became a party to the lease after its start (a Nachtrag), and the last
 		 * day of one who left it before its end. Null: from the start, and to the end.
@@ -357,10 +358,10 @@ export const leaseUnits = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		unitId: text('unit_id')
 			.notNull()
-			.references(() => units.id, { onDelete: 'restrict' })
+			.references(() => units.id, { onDelete: 'no action' })
 	},
 	(table) => [
 		primaryKey({ columns: [table.leaseId, table.unitId] }),
@@ -401,7 +402,7 @@ export const rentChanges = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		validFrom: text('valid_from').notNull(),
 		baseRent: integer('base_rent').notNull(),
 		/** The part of baseRent for a parking space or garage, see leases.parkingRent. */
@@ -434,7 +435,7 @@ export const rentChanges = sqliteTable(
 		comparisonDetails: text('comparison_details'),
 		cappingPercent: integer('capping_percent'),
 		consentedOn: text('consented_on'),
-		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'no action' }),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -468,7 +469,7 @@ export const handoverProtocols = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		kind: text('kind', { enum: handoverKinds }).notNull(),
 		date: text('date').notNull(),
 		/** Who was there, as typed. */
@@ -497,7 +498,7 @@ export const depositSettlements = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		/** The date of the letter and of its bookings. */
 		date: text('date').notNull(),
 		/** Paid back to the tenant; 0 when the deductions take the whole deposit. */
@@ -526,29 +527,29 @@ export const depositTransactions = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		date: text('date').notNull(),
 		amount: integer('amount').notNull(),
 		kind: text('kind', { enum: depositTransactionKinds }).notNull(),
 		note: text('note'),
 		/**
-		 * Set when the movement was assigned from a bank transaction. No delete action: SQLite adds
-		 * the column with a bare REFERENCES, and a referenced transaction is never deleted (undo
-		 * deletes the movement first, a bank account with matched transactions is kept).
+		 * Set when the movement was assigned from a bank transaction, which is never deleted while
+		 * referenced (undo deletes the movement first, a bank account with matched transactions is
+		 * kept).
 		 */
 		bankTransactionId: text('bank_transaction_id').references(() => bankTransactions.id, {
-			// Checked at the end of the statement, so deleting the whole account still works; a bank
+			// Checked at the end of the batch, so deleting the whole account still works; a bank
 			// account with assigned transactions is refused by the banking module before that.
 			onDelete: 'no action'
 		}),
 		/**
-		 * Set when the movement is a booking of the Kautionsabrechnung. No delete action, as SQLite
-		 * adds the column with a bare REFERENCES: deleting the settlement deletes its bookings first.
+		 * Set when the movement is a booking of the Kautionsabrechnung; deleting the settlement
+		 * deletes its bookings first.
 		 */
 		settlementId: text('settlement_id').references(() => depositSettlements.id, {
 			onDelete: 'no action'
 		}),
-		/** The Gegenkonto of kind deposit, optional; no delete action, as for payments. */
+		/** The Gegenkonto of kind deposit, optional. */
 		contraAccountId: text('contra_account_id').references(
 			(): AnySQLiteColumn => contraAccounts.id,
 			{ onDelete: 'no action' }
@@ -631,7 +632,7 @@ export const rentCharges = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		/** YYYY-MM */
 		period: text('period').notNull(),
 		/**
@@ -651,7 +652,7 @@ export const rentCharges = sqliteTable(
 		referenceId: text('reference_id'),
 		/** A correction or a late delivery reverses a statement's charge: a row of its own. */
 		reversesChargeId: text('reverses_charge_id').references((): AnySQLiteColumn => rentCharges.id, {
-			onDelete: 'cascade'
+			onDelete: 'no action'
 		}),
 		note: text('note'),
 		createdAt: createdAt()
@@ -688,24 +689,24 @@ export const payments = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		date: text('date').notNull(),
 		amount: integer('amount').notNull(),
 		note: text('note'),
 		source: text('source', { enum: paymentSources }).notNull().default('manual'),
-		/** The bank transaction the payment was assigned from; no delete action, as above. */
+		/** The bank transaction the payment was assigned from. */
 		bankTransactionId: text('bank_transaction_id').references(() => bankTransactions.id, {
-			// Checked at the end of the statement, so deleting the whole account still works; a bank
+			// Checked at the end of the batch, so deleting the whole account still works; a bank
 			// account with assigned transactions is refused by the banking module before that.
 			onDelete: 'no action'
 		}),
-		/** The Kautionsabrechnung of an offset (source deposit); no delete action, as above. */
+		/** The Kautionsabrechnung of an offset (source deposit). */
 		settlementId: text('settlement_id').references(() => depositSettlements.id, {
 			onDelete: 'no action'
 		}),
 		/**
-		 * The Gegenkonto (e.g. 8005 Mieten Rudolf) the payment was booked to, optional. Added to
-		 * an existing table, so SQLite keeps no delete action; deleting a Gegenkonto clears it first.
+		 * The Gegenkonto (e.g. 8005 Mieten Rudolf) the payment was booked to, optional; deleting a
+		 * Gegenkonto clears it first.
 		 */
 		contraAccountId: text('contra_account_id').references(
 			(): AnySQLiteColumn => contraAccounts.id,
@@ -738,7 +739,7 @@ export const paymentReminders = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		level: integer('level').$type<ReminderLevel>().notNull(),
 		/** The date of the letter; the open items are those on this day. */
 		date: text('date').notNull(),
@@ -787,7 +788,7 @@ export const bankConnections = sqliteTable(
 		accountId: accountId(),
 		bankAccountId: text('bank_account_id')
 			.notNull()
-			.references(() => bankAccounts.id, { onDelete: 'cascade' }),
+			.references(() => bankAccounts.id, { onDelete: 'no action' }),
 		/** The bank as Enable Banking names it. */
 		aspspName: text('aspsp_name').notNull(),
 		aspspCountry: text('aspsp_country').notNull(),
@@ -821,12 +822,12 @@ export const bankImports = sqliteTable(
 		accountId: accountId(),
 		bankAccountId: text('bank_account_id')
 			.notNull()
-			.references(() => bankAccounts.id, { onDelete: 'cascade' }),
+			.references(() => bankAccounts.id, { onDelete: 'no action' }),
 		fileName: text('file_name').notNull(),
 		rowCount: integer('row_count').notNull(),
 		importedCount: integer('imported_count').notNull(),
 		duplicateCount: integer('duplicate_count').notNull(),
-		importedBy: text('imported_by').references(() => users.id, { onDelete: 'set null' }),
+		importedBy: text('imported_by').references(() => users.id, { onDelete: 'no action' }),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -847,8 +848,8 @@ export const bankTransactions = sqliteTable(
 		accountId: accountId(),
 		bankAccountId: text('bank_account_id')
 			.notNull()
-			.references(() => bankAccounts.id, { onDelete: 'cascade' }),
-		importId: text('import_id').references(() => bankImports.id, { onDelete: 'set null' }),
+			.references(() => bankAccounts.id, { onDelete: 'no action' }),
+		importId: text('import_id').references(() => bankImports.id, { onDelete: 'no action' }),
 		bookingDate: text('booking_date').notNull(),
 		valueDate: text('value_date'),
 		amount: integer('amount').notNull(),
@@ -889,10 +890,10 @@ export const matchingRules = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
-		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'cascade' }),
+		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
 		contraAccountId: text('contra_account_id').references(
 			(): AnySQLiteColumn => contraAccounts.id,
-			{ onDelete: 'cascade' }
+			{ onDelete: 'no action' }
 		),
 		/** What the rule is for, e.g. „Miete Müller“; null for rules from before names. */
 		name: text('name'),
@@ -942,32 +943,31 @@ export const expenses = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
-		propertyId: text('property_id').references(() => properties.id, { onDelete: 'set null' }),
-		unitId: text('unit_id').references(() => units.id, { onDelete: 'set null' }),
+		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
+		unitId: text('unit_id').references(() => units.id, { onDelete: 'no action' }),
 		date: text('date').notNull(),
 		amount: integer('amount').notNull(),
 		category: text('category', { enum: expenseCategories }).notNull(),
 		description: text('description').notNull(),
-		/** The bank transaction the expense was assigned from; no delete action, as for payments. */
+		/** The bank transaction the expense was assigned from. */
 		bankTransactionId: text('bank_transaction_id').references(() => bankTransactions.id, {
-			// Checked at the end of the statement, so deleting the whole account still works; a bank
+			// Checked at the end of the batch, so deleting the whole account still works; a bank
 			// account with assigned transactions is refused by the banking module before that.
 			onDelete: 'no action'
 		}),
 		/**
-		 * The task (usually a Reparatur) the expense paid for. Added to an existing table, so SQLite
-		 * keeps no delete action; deleting a task clears it first.
+		 * The task (usually a Reparatur) the expense paid for; deleting a task clears it first.
 		 */
 		taskId: text('task_id').references((): AnySQLiteColumn => tasks.id, { onDelete: 'no action' }),
 		/**
-		 * The Dienstleister who was paid, optional ("unbekannt" without). Added to an existing
-		 * table, so SQLite keeps no delete action; deleting a Dienstleister clears it first.
+		 * The Dienstleister who was paid, optional ("unbekannt" without); deleting a Dienstleister
+		 * clears it first.
 		 */
 		serviceProviderId: text('service_provider_id').references(
 			(): AnySQLiteColumn => serviceProviders.id,
 			{ onDelete: 'no action' }
 		),
-		/** The Gegenkonto (e.g. 4401 Grundsteuer), optional; no delete action, as for payments. */
+		/** The Gegenkonto (e.g. 4401 Grundsteuer), optional. */
 		contraAccountId: text('contra_account_id').references(
 			(): AnySQLiteColumn => contraAccounts.id,
 			{ onDelete: 'no action' }
@@ -1031,7 +1031,7 @@ export const contraAccounts = sqliteTable(
 		kind: text('kind', { enum: contraAccountKinds }).notNull(),
 		/** Set for kind expense only. */
 		expenseCategory: text('expense_category', { enum: expenseCategories }),
-		propertyId: text('property_id').references(() => properties.id, { onDelete: 'set null' }),
+		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -1058,11 +1058,10 @@ export const otherBookings = sqliteTable(
 			// Deleting a Gegenkonto clears it first, in the same batch.
 			onDelete: 'no action'
 		}),
-		propertyId: text('property_id').references(() => properties.id, { onDelete: 'set null' }),
+		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		date: text('date').notNull(),
 		amount: integer('amount').notNull(),
 		description: text('description').notNull().default(''),
-		/** No delete action, as for payments. */
 		bankTransactionId: text('bank_transaction_id')
 			.notNull()
 			.references(() => bankTransactions.id, { onDelete: 'no action' }),
@@ -1093,10 +1092,10 @@ export const costCategories = sqliteTable(
 		consumptionBased: bool('consumption_based', false),
 		/** Defaults copied into a new cost item of this category (the agreed key). */
 		allocationKeyId: text('allocation_key_id').references(() => allocationKeys.id, {
-			onDelete: 'set null'
+			onDelete: 'no action'
 		}),
 		billingCircleId: text('billing_circle_id').references(() => billingCircles.id, {
-			onDelete: 'set null'
+			onDelete: 'no action'
 		}),
 		sortOrder: integer('sort_order').notNull().default(0),
 		createdAt: createdAt()
@@ -1136,7 +1135,7 @@ export const allocationKeys = sqliteTable(
 		id: id(),
 		accountId: accountId(),
 		/** Null: usable for every property of the account. */
-		propertyId: text('property_id').references(() => properties.id, { onDelete: 'cascade' }),
+		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		name: text('name').notNull(),
 		kind: text('kind', { enum: allocationKeyKinds }).notNull(),
 		/** For consumption and mixed keys: which meters count. */
@@ -1159,10 +1158,10 @@ export const allocationKeyShares = sqliteTable(
 		accountId: accountId(),
 		keyId: text('key_id')
 			.notNull()
-			.references(() => allocationKeys.id, { onDelete: 'cascade' }),
+			.references(() => allocationKeys.id, { onDelete: 'no action' }),
 		unitId: text('unit_id')
 			.notNull()
-			.references(() => units.id, { onDelete: 'cascade' }),
+			.references(() => units.id, { onDelete: 'no action' }),
 		share: real('share').notNull()
 	},
 	(table) => [
@@ -1180,7 +1179,7 @@ export const billingCircles = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
 		name: text('name').notNull(),
 		createdAt: createdAt()
 	},
@@ -1196,10 +1195,10 @@ export const billingCircleUnits = sqliteTable(
 		accountId: accountId(),
 		circleId: text('circle_id')
 			.notNull()
-			.references(() => billingCircles.id, { onDelete: 'cascade' }),
+			.references(() => billingCircles.id, { onDelete: 'no action' }),
 		unitId: text('unit_id')
 			.notNull()
-			.references(() => units.id, { onDelete: 'cascade' })
+			.references(() => units.id, { onDelete: 'no action' })
 	},
 	(table) => [
 		primaryKey({ columns: [table.circleId, table.unitId] }),
@@ -1219,15 +1218,15 @@ export const costItems = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
 		categoryId: text('category_id')
 			.notNull()
-			.references(() => costCategories.id, { onDelete: 'restrict' }),
+			.references(() => costCategories.id, { onDelete: 'no action' }),
 		allocationKeyId: text('allocation_key_id')
 			.notNull()
-			.references(() => allocationKeys.id, { onDelete: 'restrict' }),
+			.references(() => allocationKeys.id, { onDelete: 'no action' }),
 		billingCircleId: text('billing_circle_id').references(() => billingCircles.id, {
-			onDelete: 'set null'
+			onDelete: 'no action'
 		}),
 		description: text('description').notNull(),
 		supplier: text('supplier'),
@@ -1256,7 +1255,7 @@ export const costItems = sqliteTable(
 		associationKeyShare: real('association_key_share'),
 		/** The Versicherung whose premium this Beleg holds, when it was entered from the policy. */
 		insurancePolicyId: text('insurance_policy_id').references(() => insurancePolicies.id, {
-			onDelete: 'set null'
+			onDelete: 'no action'
 		}),
 		createdAt: createdAt()
 	},
@@ -1282,12 +1281,12 @@ export const costItemUnitAmounts = sqliteTable(
 		accountId: accountId(),
 		costItemId: text('cost_item_id')
 			.notNull()
-			.references(() => costItems.id, { onDelete: 'cascade' }),
+			.references(() => costItems.id, { onDelete: 'no action' }),
 		unitId: text('unit_id')
 			.notNull()
-			.references(() => units.id, { onDelete: 'cascade' }),
+			.references(() => units.id, { onDelete: 'no action' }),
 		/** Null: the amount of the whole unit. */
-		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'cascade' }),
+		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
 		amount: integer('amount').notNull()
 	},
 	(table) => [
@@ -1309,8 +1308,8 @@ export const meters = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
-		unitId: text('unit_id').references(() => units.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
+		unitId: text('unit_id').references(() => units.id, { onDelete: 'no action' }),
 		kind: text('kind', { enum: meterKinds }).notNull(),
 		serialNumber: text('serial_number'),
 		/** m³, kWh or Einheiten (heat cost allocators). */
@@ -1335,7 +1334,7 @@ export const meterReadings = sqliteTable(
 		accountId: accountId(),
 		meterId: text('meter_id')
 			.notNull()
-			.references(() => meters.id, { onDelete: 'cascade' }),
+			.references(() => meters.id, { onDelete: 'no action' }),
 		readAt: text('read_at').notNull(),
 		value: real('value').notNull(),
 		estimated: bool('estimated', false),
@@ -1364,7 +1363,7 @@ export const operatingCostStatements = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
 		periodStart: text('period_start').notNull(),
 		periodEnd: text('period_end').notNull(),
 		version: integer('version').notNull().default(1),
@@ -1376,7 +1375,7 @@ export const operatingCostStatements = sqliteTable(
 		/** Approval after the 12-month deadline with "Verspätung nicht zu vertreten" (§ 556 Abs. 3). */
 		lateApprovalJustified: bool('late_approval_justified', false),
 		approvedAt: integer('approved_at', { mode: 'timestamp_ms' }),
-		approvedBy: text('approved_by').references(() => users.id, { onDelete: 'set null' }),
+		approvedBy: text('approved_by').references(() => users.id, { onDelete: 'no action' }),
 		note: text('note'),
 		createdAt: createdAt()
 	},
@@ -1404,10 +1403,10 @@ export const statementResults = sqliteTable(
 		accountId: accountId(),
 		statementId: text('statement_id')
 			.notNull()
-			.references(() => operatingCostStatements.id, { onDelete: 'cascade' }),
+			.references(() => operatingCostStatements.id, { onDelete: 'no action' }),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'restrict' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		/** Positive = Nachzahlung, negative = Guthaben. */
 		balance: integer('balance').notNull(),
 		/** JSON of the frozen per-lease result (LeaseStatement). */
@@ -1433,7 +1432,7 @@ export const co2CostSplits = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		year: integer('year').notNull(),
 		fuel: text('fuel', { enum: fuels }).notNull(),
 		fuelKwh: real('fuel_kwh'),
@@ -1447,7 +1446,7 @@ export const co2CostSplits = sqliteTable(
 		invoiceDate: text('invoice_date'),
 		/** When the tenant presented the claim; the landlord settles within 12 months. */
 		claimedOn: text('claimed_on').notNull(),
-		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'no action' }),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -1469,19 +1468,18 @@ export const documents = sqliteTable(
 		mimeType: text('mime_type').notNull(),
 		size: integer('size').notNull(),
 		storageKey: text('storage_key').notNull(),
-		propertyId: text('property_id').references(() => properties.id, { onDelete: 'set null' }),
-		unitId: text('unit_id').references(() => units.id, { onDelete: 'set null' }),
-		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'set null' }),
-		tenantId: text('tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
-		costItemId: text('cost_item_id').references(() => costItems.id, { onDelete: 'set null' }),
+		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
+		unitId: text('unit_id').references(() => units.id, { onDelete: 'no action' }),
+		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
+		tenantId: text('tenant_id').references(() => tenants.id, { onDelete: 'no action' }),
+		costItemId: text('cost_item_id').references(() => costItems.id, { onDelete: 'no action' }),
 		/**
-		 * The Schadensmeldung the tenant sent the photo with. Added to an existing table, so SQLite
-		 * keeps no delete action; deleting a task clears it first.
+		 * The Schadensmeldung the tenant sent the photo with; deleting a task clears it first.
 		 */
 		taskId: text('task_id').references((): AnySQLiteColumn => tasks.id, {
 			onDelete: 'no action'
 		}),
-		uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+		uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'no action' }),
 		/** Shown to the tenants of its lease in the Mieterportal. */
 		sharedWithTenant: bool('shared_with_tenant', false),
 		createdAt: createdAt()
@@ -1512,7 +1510,7 @@ export const associationStatements = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
 		periodStart: text('period_start').notNull(),
 		periodEnd: text('period_end').notNull(),
 		/** Umlagefähige Kosten: the share of the costs that may be passed on (§ 2 BetrKV). */
@@ -1550,7 +1548,7 @@ export const taxYears = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
 		year: integer('year').notNull(),
 		/** Schuldzinsen of the year in cents; null = not entered. */
 		loanInterest: integer('loan_interest'),
@@ -1584,7 +1582,7 @@ export const insurancePolicies = sqliteTable(
 		accountId: accountId(),
 		propertyId: text('property_id')
 			.notNull()
-			.references(() => properties.id, { onDelete: 'cascade' }),
+			.references(() => properties.id, { onDelete: 'no action' }),
 		kind: text('kind', { enum: insuranceKinds }).notNull(),
 		insurer: text('insurer').notNull(),
 		policyNumber: text('policy_number'),
@@ -1654,11 +1652,10 @@ export const tasks = sqliteTable(
 		 * open, and keeps the link to a copy done already, so the series is not copied twice.
 		 */
 		followUpId: text('follow_up_id'),
-		propertyId: text('property_id').references(() => properties.id, { onDelete: 'set null' }),
-		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'set null' }),
+		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
+		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
 		/**
-		 * The Dienstleister who does the job, optional. Added to an existing table, so SQLite keeps
-		 * no delete action; deleting a Dienstleister clears it first.
+		 * The Dienstleister who does the job, optional; deleting a Dienstleister clears it first.
 		 */
 		serviceProviderId: text('service_provider_id').references(() => serviceProviders.id, {
 			onDelete: 'no action'
@@ -1689,7 +1686,7 @@ export const lettings = sqliteTable(
 		accountId: accountId(),
 		unitId: text('unit_id')
 			.notNull()
-			.references(() => units.id, { onDelete: 'cascade' }),
+			.references(() => units.id, { onDelete: 'no action' }),
 		/** The day the unit is free; null: by arrangement. */
 		availableFrom: text('available_from'),
 		/** The terms offered, in cents, as in a lease. */
@@ -1740,7 +1737,7 @@ export const applicants = sqliteTable(
 		accountId: accountId(),
 		lettingId: text('letting_id')
 			.notNull()
-			.references(() => lettings.id, { onDelete: 'cascade' }),
+			.references(() => lettings.id, { onDelete: 'no action' }),
 		status: text('status', { enum: applicantStatuses }).notNull().default('new'),
 		salutation: text('salutation'),
 		firstName: text('first_name').notNull(),
@@ -1794,7 +1791,7 @@ export const applicants = sqliteTable(
 		/** The day of the Zusage, Absage or withdrawal; the retention period counts from it. */
 		decidedOn: text('decided_on'),
 		/** The tenant created from an accepted applicant. */
-		tenantId: text('tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
+		tenantId: text('tenant_id').references(() => tenants.id, { onDelete: 'no action' }),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -1874,7 +1871,7 @@ export const calendarFeeds = sqliteTable(
 		userId: text('user_id')
 			.notNull()
 			.unique()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		tokenHash: text('token_hash').notNull().unique(),
 		createdAt: createdAt()
 	},
@@ -1894,7 +1891,7 @@ export const tenantPortals = sqliteTable(
 		leaseId: text('lease_id')
 			.notNull()
 			.unique()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		tokenHash: text('token_hash').notNull().unique(),
 		createdAt: createdAt()
 	},
@@ -1912,14 +1909,14 @@ export const tenantMeterReports = sqliteTable(
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
-			.references(() => leases.id, { onDelete: 'cascade' }),
+			.references(() => leases.id, { onDelete: 'no action' }),
 		meterId: text('meter_id')
 			.notNull()
-			.references(() => meters.id, { onDelete: 'cascade' }),
+			.references(() => meters.id, { onDelete: 'no action' }),
 		readAt: text('read_at').notNull(),
 		value: real('value').notNull(),
 		note: text('note'),
-		documentId: text('document_id').references(() => documents.id, { onDelete: 'set null' }),
+		documentId: text('document_id').references(() => documents.id, { onDelete: 'no action' }),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -1946,7 +1943,7 @@ export const notificationChannels = sqliteTable(
 		accountId: accountId(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		kind: text('kind', { enum: notificationChannelKinds }).notNull(),
 		/** The address posted to (webhook) or the browser's address at its push service (push). */
 		url: text('url'),
@@ -1985,7 +1982,7 @@ export const notificationStates = sqliteTable(
 		accountId: accountId(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		entry: text('entry').notNull(),
 		date: text('date').notNull(),
 		stage: text('stage', { enum: notificationStages }),
@@ -2012,7 +2009,7 @@ export const dismissedHints = sqliteTable(
 		accountId: accountId(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		key: text('key').notNull(),
 		createdAt: createdAt()
 	},
@@ -2030,10 +2027,10 @@ export const notificationDeliveries = sqliteTable(
 		accountId: accountId(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		channelId: text('channel_id')
 			.notNull()
-			.references(() => notificationChannels.id, { onDelete: 'cascade' }),
+			.references(() => notificationChannels.id, { onDelete: 'no action' }),
 		/** German, e.g. "1 überfällig, 2 neu" or "Test". */
 		summary: text('summary').notNull(),
 		/** Why the send failed; null when it went through. */
@@ -2054,7 +2051,7 @@ export const sessions = sqliteTable(
 		id: text('id').primaryKey(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 		/** Sign-in time; renewals never extend a session past SESSION_MAX_AGE from here. */
 		createdAt: createdAt()
@@ -2096,13 +2093,13 @@ export const apiKeys = sqliteTable(
 		accountId: accountId(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		name: text('name').notNull(),
 		prefix: text('prefix').notNull(),
 		scope: text('scope', { enum: apiKeyScopes }).notNull().default('read'),
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 		lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
-		clientId: text('client_id').references(() => oauthClients.id, { onDelete: 'cascade' }),
+		clientId: text('client_id').references(() => oauthClients.id, { onDelete: 'no action' }),
 		/** SHA-256 of the access token of an OAuth app. */
 		accessHash: text('access_hash'),
 		/** SHA-256 of the refresh token of an OAuth app. */
@@ -2129,10 +2126,10 @@ export const oauthCodes = sqliteTable(
 		id: text('id').primaryKey(),
 		clientId: text('client_id')
 			.notNull()
-			.references(() => oauthClients.id, { onDelete: 'cascade' }),
+			.references(() => oauthClients.id, { onDelete: 'no action' }),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		scope: text('scope', { enum: apiKeyScopes }).notNull(),
 		redirectUri: text('redirect_uri').notNull(),
 		codeChallenge: text('code_challenge').notNull(),
@@ -2159,7 +2156,7 @@ export const invitations = sqliteTable(
 		role: text('role', { enum: memberRoles }).notNull().default('manager'),
 		tokenHash: text('token_hash').notNull().unique(),
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
-		invitedBy: text('invited_by').references(() => users.id, { onDelete: 'set null' }),
+		invitedBy: text('invited_by').references(() => users.id, { onDelete: 'no action' }),
 		acceptedAt: integer('accepted_at', { mode: 'timestamp_ms' }),
 		revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
 		createdAt: createdAt()
@@ -2177,7 +2174,7 @@ export const passwordResets = sqliteTable(
 		id: text('id').primaryKey(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 		createdAt: createdAt()
 	},
@@ -2195,7 +2192,7 @@ export const emailChanges = sqliteTable(
 		accountId: accountId(),
 		userId: text('user_id')
 			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+			.references(() => users.id, { onDelete: 'no action' }),
 		email: text('email').notNull(),
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 		createdAt: createdAt()
@@ -2266,7 +2263,7 @@ export const auditLog = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
-		userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+		userId: text('user_id').references(() => users.id, { onDelete: 'no action' }),
 		at: createdAt(),
 		entity: text('entity').notNull(),
 		entityId: text('entity_id').notNull(),

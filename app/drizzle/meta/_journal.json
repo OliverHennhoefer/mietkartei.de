@@ -477,6 +477,13 @@
       "when": 1795795380647,
       "tag": "0067_tenant_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1796128653909,
+      "tag": "0068_foreign_keys_without_actions",
+      "breakpoints": true
     }
   ]
 }

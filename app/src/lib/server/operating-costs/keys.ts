@@ -2,6 +2,7 @@ import { and, asc, count, eq, getTableColumns, inArray, ne } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
+import { deleteWithDependents } from '../db/dependents';
 import {
 	allocationKeyShares,
 	allocationKeys,
@@ -185,9 +186,11 @@ export async function deleteKey(
 	if (!existing) return 'missing';
 	if (existing.costItemCount > 0) return 'in-use';
 	await runBatch(db, [
-		db
-			.delete(allocationKeys)
-			.where(and(eq(allocationKeys.accountId, accountId), eq(allocationKeys.id, keyId))),
+		...deleteWithDependents(
+			db,
+			allocationKeys,
+			and(eq(allocationKeys.accountId, accountId), eq(allocationKeys.id, keyId))
+		),
 		auditEntry(
 			db,
 			context,

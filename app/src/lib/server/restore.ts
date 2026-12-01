@@ -1,4 +1,4 @@
-import { and, count, eq, getTableColumns, getTableName } from 'drizzle-orm';
+import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
@@ -244,9 +244,16 @@ export async function restoreExport(
 	const mapUser = (id: unknown) => (owners.has(id) ? context.userId : null);
 
 	const statements = [];
-	// Children first, so no delete is refused by a reference.
+	// Children first, so the subquery of the lease tenants still finds the leases.
 	for (const table of [...restoredTables].reverse()) {
-		if (table === leaseTenants) continue; // goes with its lease
+		if (table === leaseTenants) {
+			const accountLeases = db
+				.select({ id: leases.id })
+				.from(leases)
+				.where(eq(leases.accountId, accountId));
+			statements.push(db.delete(leaseTenants).where(inArray(leaseTenants.leaseId, accountLeases)));
+			continue;
+		}
 		const column = getTableColumns(table).accountId;
 		statements.push(db.delete(table).where(eq(column, accountId)));
 	}

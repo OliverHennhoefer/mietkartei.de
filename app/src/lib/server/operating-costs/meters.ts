@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, getTableColumns, max } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
+import { deleteWithDependents } from '../db/dependents';
 import { meterReadings, meters, properties, units, type MeterKind } from '../db/schema';
 import { assertQuota } from '../quotas';
 import { formatDate } from '../../dates';
@@ -188,7 +189,7 @@ export async function removeMeter(
 	return 'updated';
 }
 
-/** Deletes the meter with all its readings (the schema cascades). */
+/** Deletes the meter with all its readings (see db/dependents.ts). */
 export async function deleteMeter(
 	db: Database,
 	context: AuditContext,
@@ -202,7 +203,11 @@ export async function deleteMeter(
 		.from(meterReadings)
 		.where(eq(meterReadings.meterId, meterId));
 	await runBatch(db, [
-		db.delete(meters).where(and(eq(meters.accountId, accountId), eq(meters.id, meterId))),
+		...deleteWithDependents(
+			db,
+			meters,
+			and(eq(meters.accountId, accountId), eq(meters.id, meterId))
+		),
 		auditEntry(
 			db,
 			context,

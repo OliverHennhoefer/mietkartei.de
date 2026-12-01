@@ -4,6 +4,7 @@ import { contraAccountKindShortLabels } from '../../labels';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
+import { deleteWithDependents } from '../db/dependents';
 import {
 	contraAccountFor,
 	splitPayment,
@@ -164,9 +165,11 @@ export async function deleteContraAccount(
 			.update(otherBookings)
 			.set({ contraAccountId: null })
 			.where(and(eq(otherBookings.accountId, accountId), eq(otherBookings.contraAccountId, id))),
-		db
-			.delete(contraAccounts)
-			.where(and(eq(contraAccounts.accountId, accountId), eq(contraAccounts.id, id))),
+		...deleteWithDependents(
+			db,
+			contraAccounts,
+			and(eq(contraAccounts.accountId, accountId), eq(contraAccounts.id, id))
+		),
 		auditEntry(db, context, 'contraAccount', id, 'delete', summary(account, 'gelöscht'))
 	]);
 	return true;

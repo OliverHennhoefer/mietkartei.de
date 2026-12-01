@@ -40,6 +40,7 @@ import { createCo2Split } from './co2';
 import { addressKey } from './geocoding';
 import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	applicants,
 	associationStatements,
@@ -3437,26 +3438,36 @@ export async function createDemoData(
 		const ids = (rows: { id?: string }[]) => chunkIds(rows.map((row) => row.id!));
 		const propertyIds = propertyRows.map((row) => row.id);
 		await runBatch(db, [
-			db
-				.delete(operatingCostStatements)
-				.where(inArray(operatingCostStatements.propertyId, propertyIds)),
+			...deleteWithDependents(
+				db,
+				operatingCostStatements,
+				inArray(operatingCostStatements.propertyId, propertyIds)
+			),
 			...ids(expenseRows).map((group) => db.delete(expenses).where(inArray(expenses.id, group))),
 			...ids(otherRows).map((group) =>
 				db.delete(otherBookings).where(inArray(otherBookings.id, group))
 			),
-			db.delete(leases).where(
+			...deleteWithDependents(
+				db,
+				leases,
 				inArray(
 					leases.id,
 					leaseEntries.map((entry) => entry.id)
 				)
 			),
-			db.delete(tenants).where(
+			...deleteWithDependents(
+				db,
+				tenants,
 				inArray(
 					tenants.id,
 					tenantRows.map((row) => row.id)
 				)
 			),
-			db.delete(bankAccounts).where(inArray(bankAccounts.id, [bankAccount.id, reserveAccount.id])),
+			...deleteWithDependents(
+				db,
+				bankAccounts,
+				inArray(bankAccounts.id, [bankAccount.id, reserveAccount.id])
+			),
 			db.delete(tasks).where(
 				inArray(
 					tasks.id,
@@ -3470,13 +3481,15 @@ export async function createDemoData(
 				)
 			),
 			// After the bookings on them and their rules, which go with the leases and bank accounts.
-			db.delete(contraAccounts).where(
+			...deleteWithDependents(
+				db,
+				contraAccounts,
 				inArray(
 					contraAccounts.id,
 					contraRows.map((row) => row.id)
 				)
 			),
-			db.delete(properties).where(inArray(properties.id, propertyIds))
+			...deleteWithDependents(db, properties, inArray(properties.id, propertyIds))
 		]);
 		throw error;
 	}
