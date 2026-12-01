@@ -1,5 +1,6 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
-import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { isIsoDate, isIsoMonth } from '../dates';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
@@ -8,6 +9,7 @@ import { accounts, documents, leaseTenants, leases, properties, users } from './
 import { MAX_ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, MAX_DOCUMENT_BYTES } from './documents';
 import { EXPORT_FORMAT, EXPORT_VERSION, exportTables } from './export';
 import { upgradesFor, type ExportTables } from './export-upgrades';
+import { QUOTAS } from './quotas';
 import { getStorage, storageKey, type Storage } from './storage';
 
 // Restore (Export einspielen): fills an empty account with the export.json of another account,
@@ -49,13 +51,19 @@ const accountFields = [
 	'operatingCostDefaultsSeeded'
 ] as const;
 
-export type RestoreError = 'not-empty' | 'invalid' | 'newer' | 'unknown' | 'quota' | 'rejected';
+export type RestoreError =
+	'not-empty' | 'invalid' | 'newer' | 'unknown' | 'malformed' | 'quota' | 'rejected';
 
 export type RestoreResult =
 	| { ok: true; rows: number; documents: number }
-	| { ok: false; reason: Exclude<RestoreError, 'unknown'> }
-	/** `fields` names what this version has no place for, as `table.field`. */
-	| { ok: false; reason: 'unknown'; fields: string[] };
+	| { ok: false; reason: Exclude<RestoreError, 'unknown' | 'malformed' | 'quota'> }
+	/**
+	 * `fields` names what this version has no place for (unknown) or what holds a value its column
+	 * cannot take (malformed), as `table.field`.
+	 */
+	| { ok: false; reason: 'unknown' | 'malformed'; fields: string[] }
+	/** `limits` names what there is more of than an account may hold, e.g. „Zahlungen“. */
+	| { ok: false; reason: 'quota'; limits: string[] };
 
 type Row = Record<string, unknown>;
 
@@ -201,6 +209,62 @@ function unknownFields(tables: ExportTables): string[] {
 	return unknown;
 }
 
+/** Whether a value fits its column as the app writes it. Null fits where the column allows it. */
+function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
+	if (value === null) return !column.notNull;
+	switch (column.columnType) {
+		case 'SQLiteInteger':
+			return Number.isSafeInteger(value);
+		case 'SQLiteReal':
+			return typeof value === 'number' && Number.isFinite(value);
+		case 'SQLiteBoolean':
+			return typeof value === 'boolean';
+		case 'SQLiteTimestamp':
+			return typeof value === 'string' && !Number.isNaN(Date.parse(value));
+		case 'SQLiteTextJson':
+			return typeof value === 'object';
+		case 'SQLiteText':
+			if (typeof value !== 'string') return false;
+			if (column.enumValues) return column.enumValues.includes(value);
+			// Dates and months are ISO strings everywhere: a „31.12.2025“ would sort and compare wrong.
+			if (key === 'date' || key.endsWith('Date')) return isIsoDate(value);
+			if (key === 'month' || key.endsWith('Month')) return isIsoMonth(value);
+	}
+	return true;
+}
+
+/**
+ * The fields of the restored rows that hold a value the app would never write, as `table.field`:
+ * an export edited by hand or written by another program. SQLite would take most of them (a text
+ * in an amount, an unknown kind), and the app would trip over them later. Account and user columns
+ * are set by the restore itself.
+ */
+function malformedFields(tables: ExportTables): string[] {
+	const malformed: string[] = [];
+	for (const table of restoredTables) {
+		const name = getTableName(table);
+		const users = userColumns(table);
+		for (const [key, column] of Object.entries(getTableColumns(table))) {
+			if (key === 'accountId' || users.has(key)) continue;
+			const rows = tables[name] ?? [];
+			if (rows.some((row) => key in row && !fits(key, column, row[key]))) {
+				malformed.push(`${name}.${key}`);
+			}
+		}
+	}
+	return malformed;
+}
+
+/**
+ * What the export holds more of than an account may have (quotas.ts), by the label of the quota.
+ * The account is empty before a restore, so its rows are all there will be.
+ */
+function exceededQuotas(tables: ExportTables): string[] {
+	return Object.values(QUOTAS)
+		.filter(({ table, max }) => (tables[getTableName(table)] ?? []).length > max)
+		.map(({ label }) => label);
+}
+
 /** Whether nothing the landlord entered is in the account yet, so a restore loses nothing. */
 export async function canRestore(db: Database, accountId: string): Promise<boolean> {
 	const [propertyCount] = await db
@@ -235,6 +299,10 @@ export async function restoreExport(
 	for (const upgrade of schema.upgrades) upgrade(tables);
 	const unknown = unknownFields(tables);
 	if (unknown.length > 0) return { ok: false, reason: 'unknown', fields: unknown };
+	const malformed = malformedFields(tables);
+	if (malformed.length > 0) return { ok: false, reason: 'malformed', fields: malformed };
+	const exceeded = exceededQuotas(tables);
+	if (exceeded.length > 0) return { ok: false, reason: 'quota', limits: exceeded };
 
 	const owners = new Set(
 		(tables.memberships ?? [])
@@ -281,7 +349,7 @@ export async function restoreExport(
 		restoredDocuments.length > MAX_ACCOUNT_DOCUMENTS ||
 		!(documentBytes <= MAX_ACCOUNT_DOCUMENT_BYTES)
 	) {
-		return { ok: false, reason: 'quota' };
+		return { ok: false, reason: 'quota', limits: ['Dokumente'] };
 	}
 
 	let restoredRows = 0;

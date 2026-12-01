@@ -7,6 +7,7 @@ import { storeDocument } from './documents';
 import { exportJson, type ExportData } from './export';
 import { currentSchema } from './export-upgrades';
 import { ensureCharges } from './ledger';
+import { QUOTAS } from './quotas';
 import { canRestore, gunzipText, restoreDocument, restoredTables, restoreExport } from './restore';
 import { storageKey } from './storage';
 import {
@@ -319,7 +320,51 @@ describe('restoreExport', () => {
 		await seedSource();
 		const exported = await collect(source, 'a');
 		exported.tables.documents[0].size = 2 * 1024 * 1024 * 1024;
-		expect(await restoreExport(target, contextA, exported)).toEqual({ ok: false, reason: 'quota' });
+		expect(await restoreExport(target, contextA, exported)).toEqual({
+			ok: false,
+			reason: 'quota',
+			limits: ['Dokumente']
+		});
+	});
+
+	it('refuses more rows than an account may hold, as the forms and the API would', async () => {
+		await seedSource();
+		const exported = await collect(source, 'a');
+		const [property] = exported.tables.properties;
+		exported.tables.properties = Array.from({ length: QUOTAS.properties.max + 1 }, () => ({
+			...property,
+			id: crypto.randomUUID()
+		}));
+		expect(await restoreExport(target, contextA, exported)).toEqual({
+			ok: false,
+			reason: 'quota',
+			limits: ['Objekte']
+		});
+		expect(await canRestore(target, 'a')).toBe(true);
+	});
+
+	it('refuses values the app would never write and names their fields', async () => {
+		await seedSource();
+		const exported = await collect(source, 'a');
+		const { payments, leases, units } = exported.tables;
+		payments[0].amount = '12,50';
+		payments[1].date = '31.12.2025';
+		leases[0].startDate = '2025-02-30';
+		units[0].kind = 'castle';
+		units[0].name = 7;
+		units[1].name = null;
+		expect(await restoreExport(target, contextA, exported)).toEqual({
+			ok: false,
+			reason: 'malformed',
+			fields: expect.arrayContaining([
+				'payments.amount',
+				'payments.date',
+				'leases.startDate',
+				'units.kind',
+				'units.name'
+			])
+		});
+		expect(await canRestore(target, 'a')).toBe(true);
 	});
 
 	it('leaves the account as it was when a row is refused', async () => {
