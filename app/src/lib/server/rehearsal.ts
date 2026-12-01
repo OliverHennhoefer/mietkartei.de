@@ -1,4 +1,5 @@
 import type Sqlite from 'better-sqlite3';
+import { checkSql, integrityChecks } from './integrity';
 
 // The comparison of the migration rehearsal (scripts/rehearse-migrations.ts): a copy of the hosted
 // database is read before and after the new migrations, and every row and value that was there
@@ -104,6 +105,53 @@ export function compareSnapshots(
 	}
 	for (const table of after.keys()) {
 		if (!before.has(table)) notes.push(`table ${table} was added`);
+	}
+	return { problems, notes };
+}
+
+const word = (name: string) => new RegExp(`(^|[^\\w])${name.replace(/[^\w]/g, '\\$&')}($|[^\\w])`);
+
+/**
+ * Whether a check failed because a migration changed on purpose what it reads: the rules come
+ * from the main branch, while the migrations may drop a table or column that a rule still names.
+ * An intended `table.column` matches when the check reads the table and the error names the
+ * column; an intended `table` when the error names the table.
+ */
+export function outdatedCheck(
+	query: string,
+	error: string,
+	intended: ReadonlySet<string>
+): boolean {
+	return [...intended].some((name) => {
+		const [table, column] = name.split('.');
+		return column ? word(table).test(query) && word(column).test(error) : word(table).test(error);
+	});
+}
+
+/**
+ * The rules of integrity.ts on a copy, each on its own, so that one rule that cannot run does not
+ * hide the others. A rule that fails over an intended change (see outdatedCheck) is a note.
+ */
+export function checkCopy(
+	db: Sqlite.Database,
+	intended: ReadonlySet<string> = new Set()
+): Comparison {
+	const problems: string[] = [];
+	const notes: string[] = [];
+	for (const row of db.pragma('foreign_key_check') as { table: string; parent: string }[]) {
+		problems.push(`${row.table} points at a missing row of ${row.parent}`);
+	}
+	for (const { problem, query } of integrityChecks()) {
+		const text = checkSql(query);
+		try {
+			const value = Number(db.prepare(text).pluck().get());
+			if (value > 0) problems.push(`${value} ${problem}`);
+		} catch (cause) {
+			const error = cause instanceof Error ? cause.message : String(cause);
+			(outdatedCheck(text, error, intended) ? notes : problems).push(
+				`the check for ${problem} could not run: ${error}`
+			);
+		}
 	}
 	return { problems, notes };
 }
