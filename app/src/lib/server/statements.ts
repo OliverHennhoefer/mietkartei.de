@@ -300,6 +300,7 @@ export async function loadStatementInput(
 			)
 		).map((tenant) => ({
 			salutation: tenant.salutation,
+			companyName: tenant.companyName,
 			firstName: tenant.firstName,
 			lastName: tenant.lastName,
 			street: tenant.street,

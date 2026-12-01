@@ -63,7 +63,7 @@ describe('createDemoData', () => {
 	it('fills an empty account with properties, leases, history, letters and tasks', async () => {
 		expect(await isEmptyAccount(db, 'a')).toBe(true);
 		const result = await createDemoData(db, contextA, { storage });
-		expect(result).toEqual({ ok: true, leases: 11, statementId: expect.any(String) });
+		expect(result).toEqual({ ok: true, leases: 12, statementId: expect.any(String) });
 		// The demo is the canary of every migration (it is migrated before production), so its
 		// data must pass the checker the hosted databases are checked with every night.
 		expect(await integrityProblems(db)).toEqual([]);
@@ -88,13 +88,17 @@ describe('createDemoData', () => {
 			expect(row.latitude).toBeTypeOf('number');
 			expect(row.geocodedAddress).toBe(addressKey(row));
 		}
-		expect(await rows(units)).toHaveLength(6);
+		expect(await rows(units)).toHaveLength(7);
 		// Every flat changed tenants in the history; the former tenants are archived with the
 		// address they moved to, their deposits paid back. Nowak has given notice, and Krüger's
 		// lease for the same flat starts the day after his ends. Clara Brandt is new and still waits
 		// for her lease, with letters to her current flat.
 		const tenantRows = await db.select().from(tenants).where(eq(tenants.accountId, 'a'));
-		expect(tenantRows).toHaveLength(15);
+		expect(tenantRows).toHaveLength(16);
+		// One tenant is a company: the Stellplatz of an electrician's shop, its owner the contact.
+		expect(tenantRows.filter((row) => row.companyName)).toMatchObject([
+			{ companyName: 'Elektro Hartwig GmbH', firstName: 'Uwe', lastName: 'Hartwig' }
+		]);
 		const former = tenantRows.filter((row) => row.archivedAt);
 		expect(former).toHaveLength(7);
 		const leaseTenantIds = new Set(
@@ -157,7 +161,7 @@ describe('createDemoData', () => {
 		expect(leaseRows.filter((row) => row.startDate > today())).toEqual([
 			expect.objectContaining({ unitId: nowak.unitId, startDate: addDays(nowak.endDate!, 1) })
 		]);
-		expect(await rows(leases)).toHaveLength(11);
+		expect(await rows(leases)).toHaveLength(12);
 		// One lease per unit at a time, extra units included, as createLease demands.
 		const extra = await db.select().from(leaseUnits).where(eq(leaseUnits.accountId, 'a'));
 		const holders = leaseRows.flatMap((lease) => [
@@ -344,14 +348,14 @@ describe('createDemoData', () => {
 		expect(storage.files.size).toBe(18);
 
 		// Only Berger is in arrears, by the two unpaid months before the current one plus the
-		// current month; Schmidt and Yılmaz owe this month (open on the bank account), the CO₂
+		// current month; Schmidt, Yılmaz and Elektro Hartwig owe this month (open on the bank account), the CO₂
 		// share is a credit to Weber and Albrecht, everyone else is settled.
 		const balances = await listBalances(db, 'a');
 		const berger = balances.reduce((max, balance) =>
 			balance.balance > max.balance ? balance : max
 		);
 		expect(berger.balance).toBe(3 * (92000 + 16500 + 12500));
-		expect(balances.filter((balance) => balance.balance > 0)).toHaveLength(3);
+		expect(balances.filter((balance) => balance.balance > 0)).toHaveLength(4);
 		expect(balances.filter((balance) => balance.balance < 0)).toHaveLength(1);
 
 		expect(await isEmptyAccount(db, 'b')).toBe(true);
@@ -371,7 +375,7 @@ describe('createDemoData', () => {
 		await db.run(sql`drop trigger refuse_tasks`);
 		expect(await createDemoData(db, contextA, { storage })).toEqual({
 			ok: true,
-			leases: 11,
+			leases: 12,
 			statementId: expect.any(String)
 		});
 		expect(await db.select().from(tasks).where(eq(tasks.accountId, 'a'))).toHaveLength(19);
@@ -406,7 +410,7 @@ describe('createDemoData', () => {
 		await db.run(sql`drop trigger refuse_documents`);
 		expect(await createDemoData(db, contextA, { storage })).toEqual({
 			ok: true,
-			leases: 11,
+			leases: 12,
 			statementId: expect.any(String)
 		});
 	});
@@ -416,10 +420,10 @@ describe('createDemoData', () => {
 			createDemoData(db, contextA, { storage }),
 			createDemoData(db, contextA, { storage })
 		]);
-		expect(results).toContainEqual({ ok: true, leases: 11, statementId: expect.any(String) });
+		expect(results).toContainEqual({ ok: true, leases: 12, statementId: expect.any(String) });
 		expect(results).toContainEqual({ ok: false, reason: 'not-empty' });
 		expect(await db.select().from(properties).where(eq(properties.accountId, 'a'))).toHaveLength(3);
-		expect(await db.select().from(leases).where(eq(leases.accountId, 'a'))).toHaveLength(11);
+		expect(await db.select().from(leases).where(eq(leases.accountId, 'a'))).toHaveLength(12);
 		const audit = await db.select().from(auditLog).where(eq(auditLog.accountId, 'a'));
 		expect(audit.filter((entry) => entry.summary === 'Demodaten angelegt')).toHaveLength(1);
 	});

@@ -155,6 +155,7 @@ export const readableTables: readonly ReadableTable[] = [
 				.orderBy(asc(tenants.lastName), asc(tenants.firstName));
 			return rows.map((tenant) => [
 				text(tenant.salutation),
+				text(tenant.companyName),
 				tenant.firstName,
 				tenant.lastName,
 				date(tenant.birthDate),

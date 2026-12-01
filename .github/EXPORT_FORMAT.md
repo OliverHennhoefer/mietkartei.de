@@ -170,22 +170,23 @@ Einheit: an apartment, commercial unit or parking space within a property.
 
 Mieter: a party to a lease.
 
-| Field        | Type                 | Required | Description                                                                            |
-| ------------ | -------------------- | -------- | -------------------------------------------------------------------------------------- |
-| `id`         | text                 |          |                                                                                        |
-| `accountId`  | text                 | yes      | References `accounts.id`.                                                              |
-| `salutation` | text                 |          |                                                                                        |
-| `firstName`  | text                 | yes      |                                                                                        |
-| `lastName`   | text                 | yes      |                                                                                        |
-| `birthDate`  | text                 |          | ISO date, optional: e.g. for a Wohnberechtigungsschein or the Mieterselbstauskunft.    |
-| `email`      | text                 |          |                                                                                        |
-| `phone`      | text                 |          |                                                                                        |
-| `street`     | text                 |          | Postal address for letters; usually the rented unit, so optional.                      |
-| `postalCode` | text                 |          |                                                                                        |
-| `city`       | text                 |          |                                                                                        |
-| `notes`      | text                 |          |                                                                                        |
-| `archivedAt` | text                 |          | The day it was archived (moved out); hidden from lists and selects, its history stays. |
-| `createdAt`  | timestamp (ISO 8601) |          |                                                                                        |
+| Field         | Type                 | Required | Description                                                                                                                                                                     |
+| ------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | text                 |          |                                                                                                                                                                                 |
+| `accountId`   | text                 | yes      | References `accounts.id`.                                                                                                                                                       |
+| `salutation`  | text                 |          |                                                                                                                                                                                 |
+| `companyName` | text                 |          | A company that rents (a shop, an office, a garage for a business): it is the tenant the lists and letters name, and the person below is its contact. Null for a private person. |
+| `firstName`   | text                 | yes      |                                                                                                                                                                                 |
+| `lastName`    | text                 | yes      |                                                                                                                                                                                 |
+| `birthDate`   | text                 |          | ISO date, optional: e.g. for a Wohnberechtigungsschein or the Mieterselbstauskunft.                                                                                             |
+| `email`       | text                 |          |                                                                                                                                                                                 |
+| `phone`       | text                 |          |                                                                                                                                                                                 |
+| `street`      | text                 |          | Postal address for letters; usually the rented unit, so optional.                                                                                                               |
+| `postalCode`  | text                 |          |                                                                                                                                                                                 |
+| `city`        | text                 |          |                                                                                                                                                                                 |
+| `notes`       | text                 |          |                                                                                                                                                                                 |
+| `archivedAt`  | text                 |          | The day it was archived (moved out); hidden from lists and selects, its history stays.                                                                                          |
+| `createdAt`   | timestamp (ISO 8601) |          |                                                                                                                                                                                 |
 
 ### `lettings`
 

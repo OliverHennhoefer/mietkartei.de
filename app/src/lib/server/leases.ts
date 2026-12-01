@@ -825,7 +825,11 @@ async function tenantChangeOf(
 	const addedIds = tenantIds.filter((id) => !current.some((tenant) => tenant.id === id));
 	const addedRows = await selectInChunks(addedIds, (ids) =>
 		db
-			.select({ firstName: tenants.firstName, lastName: tenants.lastName })
+			.select({
+				companyName: tenants.companyName,
+				firstName: tenants.firstName,
+				lastName: tenants.lastName
+			})
 			.from(tenants)
 			.where(and(eq(tenants.accountId, accountId), inArray(tenants.id, ids)))
 	);

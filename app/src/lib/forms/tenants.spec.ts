@@ -25,6 +25,7 @@ describe('parseTenant', () => {
 			ok: true,
 			data: {
 				salutation: 'Frau',
+				companyName: null,
 				firstName: 'Erika',
 				lastName: 'Mustermann',
 				birthDate: '1980-03-14',
@@ -44,6 +45,7 @@ describe('parseTenant', () => {
 			ok: true,
 			data: {
 				salutation: null,
+				companyName: null,
 				firstName: 'Max',
 				lastName: 'Mustermann',
 				birthDate: null,

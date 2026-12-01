@@ -38,8 +38,20 @@ export function pluralize(count: number, singular: string, plural: string): stri
 	return `${number.format(count)}\u00a0${count === 1 ? singular : plural}`;
 }
 
-/** Full name of a tenant for lists and letters. */
-export function personName(person: { firstName: string; lastName: string }): string {
+/**
+ * Full name of a tenant for lists and letters; a company by its name (its contact person is
+ * contactName).
+ */
+export function personName(person: {
+	firstName: string;
+	lastName: string;
+	companyName?: string | null;
+}): string {
+	return person.companyName?.trim() || contactName(person);
+}
+
+/** The person's own name, also for the contact of a company: „Erika Muster“. */
+export function contactName(person: { firstName: string; lastName: string }): string {
 	return `${person.firstName} ${person.lastName}`.trim();
 }
 

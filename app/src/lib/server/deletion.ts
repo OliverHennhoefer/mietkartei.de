@@ -225,6 +225,7 @@ async function leaseRows(db: Database, accountId: string, leaseIds: string[]) {
 			db
 				.select({
 					leaseId: leaseTenants.leaseId,
+					companyName: tenants.companyName,
 					firstName: tenants.firstName,
 					lastName: tenants.lastName
 				})

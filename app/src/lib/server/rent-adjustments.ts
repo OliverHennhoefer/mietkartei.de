@@ -21,7 +21,7 @@ import {
 	type CappingPercent,
 	type ComparativeDemand
 } from '../domain/comparative-rent';
-import { addresseeLine } from '../domain/addressee';
+import { addresseeLines } from '../domain/addressee';
 import {
 	letterText as editedLetterText,
 	type Letter,
@@ -801,8 +801,7 @@ export async function removeChange(
  * of the first tenant with one (the main tenant first), else the unit's.
  */
 export function recipientLines(lease: LeaseSummary): string[] {
-	const name = addresseeLine(lease.tenants);
-	const lines = name ? [name] : [];
+	const lines = addresseeLines(lease.tenants);
 	const withAddress = lease.tenants.find((tenant) => tenant.street && tenant.city);
 	const street = withAddress?.street ?? lease.property.street;
 	const postalCode = withAddress?.postalCode ?? lease.property.postalCode;

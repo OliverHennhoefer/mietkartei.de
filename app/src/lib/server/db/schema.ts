@@ -203,6 +203,11 @@ export const tenants = sqliteTable(
 		id: id(),
 		accountId: accountId(),
 		salutation: text('salutation'),
+		/**
+		 * A company that rents (a shop, an office, a garage for a business): it is the tenant the
+		 * lists and letters name, and the person below is its contact. Null for a private person.
+		 */
+		companyName: text('company_name'),
 		firstName: text('first_name').notNull(),
 		lastName: text('last_name').notNull(),
 		/** ISO date, optional: e.g. for a Wohnberechtigungsschein or the Mieterselbstauskunft. */

@@ -163,6 +163,7 @@ export async function seedUnit(
 export function tenantInput(overrides: Partial<TenantInput> = {}): TenantInput {
 	return {
 		salutation: null,
+		companyName: null,
 		firstName: 'Erika',
 		lastName: 'Mustermann',
 		birthDate: null,

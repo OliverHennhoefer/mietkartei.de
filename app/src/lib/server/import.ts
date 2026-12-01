@@ -183,6 +183,12 @@ export const importFields: Record<ImportKind, readonly ImportField[]> = {
 	tenants: [
 		{ name: 'salutation', label: 'Anrede', required: false, synonyms: ['anrede', 'banrede'] },
 		{
+			name: 'companyName',
+			label: 'Firma',
+			required: false,
+			synonyms: ['firma', 'firmenname', 'unternehmen', 'gewerbemieter']
+		},
+		{
 			name: 'firstName',
 			label: 'Vorname',
 			required: true,

@@ -1,4 +1,4 @@
-import { addresseeLine, greeting as addresseeGreeting } from './addressee';
+import { addresseeLines, greeting as addresseeGreeting } from './addressee';
 import { giroCode, paymentPurpose } from './girocode';
 import { formatDate, formatMonth, today } from '../dates';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
@@ -57,7 +57,7 @@ export function statementLetter(statement: LeaseStatement, options: LetterOption
 	const addressTenant = statement.tenants.find((tenant) => tenant.street || tenant.city);
 	const recipient = lines(
 		...(statement.namesOneTenant
-			? [addresseeLine(statement.tenants)]
+			? addresseeLines(statement.tenants)
 			: statement.tenants.map((tenant) => lines(tenant.salutation, personName(tenant)).join(' '))),
 		addressTenant?.street ?? property.street,
 		addressTenant

@@ -42,11 +42,24 @@
 		title="Person"
 		description="So erscheint der Mieter in Listen, Verträgen und Schreiben."
 	>
+		<Field
+			label="Firma (optional)"
+			error={errors.companyName}
+			hint="Für einen Gewerbemieter: Schreiben und Listen nennen die Firma, die Person darunter ist ihre Ansprechperson."
+		>
+			<input
+				name="companyName"
+				defaultValue={values.companyName ?? ''}
+				autocomplete="organization"
+				placeholder="z. B. Bäckerei Krume GmbH"
+				aria-invalid={errors.companyName ? 'true' : undefined}
+			/>
+		</Field>
 		<Field label="Anrede (optional)" error={errors.salutation}>
 			<input
 				name="salutation"
 				defaultValue={values.salutation ?? ''}
-				placeholder="Frau, Herr, Firma"
+				placeholder="Frau, Herr"
 				aria-invalid={errors.salutation ? 'true' : undefined}
 			/>
 		</Field>

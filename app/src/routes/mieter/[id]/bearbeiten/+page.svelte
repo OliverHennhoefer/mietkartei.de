@@ -13,6 +13,7 @@
 	// The tenant's columns as form strings; a failed submit shows what was typed instead.
 	const defaults = $derived<Record<string, string>>({
 		salutation: data.tenant.salutation ?? '',
+		companyName: data.tenant.companyName ?? '',
 		firstName: data.tenant.firstName,
 		lastName: data.tenant.lastName,
 		birthDate: data.tenant.birthDate ?? '',

@@ -111,6 +111,7 @@ export async function loadTaxOverview(
 				db
 					.select({
 						leaseId: leaseTenants.leaseId,
+						companyName: tenants.companyName,
 						firstName: tenants.firstName,
 						lastName: tenants.lastName
 					})

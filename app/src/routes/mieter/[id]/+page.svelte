@@ -10,7 +10,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { formatDate, formatDateTime, formatMonth } from '#lib/dates.ts';
 	import { reminderLevelLabels } from '#lib/domain/reminders.ts';
-	import { personName } from '#lib/format.ts';
+	import { contactName, personName } from '#lib/format.ts';
 	import { expenseCategoryLabels } from '#lib/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -34,7 +34,7 @@
 <PageHeader
 	title={personName(data.tenant)}
 	lead={[
-		data.tenant.salutation,
+		data.tenant.companyName ? null : data.tenant.salutation,
 		running.length > 0 ? `wohnt in ${running.map((lease) => lease.label).join(', ')}` : null,
 		data.tenant.archivedAt ? `archiviert am ${formatDate(data.tenant.archivedAt)}` : null
 	]
@@ -112,6 +112,10 @@
 
 <h2>Kontakt</h2>
 <dl class="details">
+	{#if data.tenant.companyName}
+		<dt>Ansprechperson</dt>
+		<dd>{[data.tenant.salutation, contactName(data.tenant)].filter(Boolean).join(' ')}</dd>
+	{/if}
 	<dt>E-Mail-Adresse</dt>
 	<dd>
 		{#if data.tenant.email}<a href="mailto:{data.tenant.email}">{data.tenant.email}</a>{:else}–{/if}
