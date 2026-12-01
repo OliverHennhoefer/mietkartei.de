@@ -4,6 +4,7 @@ import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { costItems, documents, leases, properties, tasks, tenants, units } from './db/schema';
 import { getStorage, storageKey, type Storage } from './storage';
 
@@ -228,9 +229,11 @@ export async function deleteDocument(
 	const storage = await resolveStorage(options);
 	await storage.delete(document.storageKey);
 	await runBatch(db, [
-		db
-			.delete(documents)
-			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
+		...deleteWithDependents(
+			db,
+			documents,
+			and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))
+		),
 		auditEntry(db, context, 'document', documentId, 'delete', `Dokument ${document.name} gelöscht`)
 	]);
 	return true;

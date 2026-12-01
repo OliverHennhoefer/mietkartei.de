@@ -22,16 +22,8 @@ import { auditEntry, type AuditContext } from './audit';
 import { generateToken, hashPassword, hashToken, normalizeEmail } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import {
-	apiKeys,
-	emailChanges,
-	invitations,
-	passwordResets,
-	sessions,
-	users,
-	type MemberRole,
-	type UserRole
-} from './db/schema';
+import { deleteWithDependents } from './db/dependents';
+import { apiKeys, invitations, users, type MemberRole, type UserRole } from './db/schema';
 import type { Mail } from './mail';
 import { layoutMail } from './mail-layout';
 import { assertQuota } from './quotas';
@@ -502,29 +494,21 @@ function openGuard(db: Database, invitationId: string, now: number) {
 	);
 }
 
-/** Deletes a user with their sessions, resets, address changes and API keys. */
+/** Deletes a user with their sessions, resets, address changes, API keys and the like. */
 function deleteMember(db: Database, accountId: string, userId: string) {
 	// Every statement only touches a member who is not the owner when the batch runs, so a
 	// handover that promoted them in the meantime is never undone by deleting the new owner.
-	const member = db
-		.select({ id: users.id })
-		.from(users)
-		.where(and(eq(users.accountId, accountId), eq(users.id, userId), ne(users.role, 'owner')));
-	return [
-		db.delete(sessions).where(inArray(sessions.userId, member)),
-		db.delete(passwordResets).where(inArray(passwordResets.userId, member)),
-		db.delete(emailChanges).where(inArray(emailChanges.userId, member)),
-		db.delete(apiKeys).where(inArray(apiKeys.userId, member)),
-		db
-			.delete(users)
-			.where(and(eq(users.accountId, accountId), eq(users.id, userId), ne(users.role, 'owner')))
-	] as const;
+	return deleteWithDependents(
+		db,
+		users,
+		and(eq(users.accountId, accountId), eq(users.id, userId), ne(users.role, 'owner'))
+	);
 }
 
 /**
  * Removes a manager or viewer of the account with their sessions, resets, API keys and address
  * changes. Neither oneself nor an owner can be removed, so the account always keeps its owner.
- * References to the user in other tables are set to null by the schema; the audit log keeps the
+ * References to the user in other tables are set to null (see dependents); the audit log keeps the
  * name in its summaries.
  */
 export async function removeUser(

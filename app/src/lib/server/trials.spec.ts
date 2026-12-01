@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerUser } from './auth';
 import type { Database } from './db';
+import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { accounts, trialClaims, users } from './db/schema';
 import { testDatabase } from './testing';
 import { canonicalEmail, claimTrial, TRIAL_CLAIM_RETENTION_MS, trialFingerprint } from './trials';
@@ -85,7 +87,10 @@ describe('registration', () => {
 		expect(await trialEndOf('max@example.org')).toBeNull();
 
 		const [user] = await db.select().from(users).where(eq(users.email, 'max@example.org'));
-		await db.delete(accounts).where(eq(accounts.id, user.accountId));
+		await runBatch(db, [
+			...deleteWithDependents(db, users, eq(users.accountId, user.accountId)),
+			db.delete(accounts).where(eq(accounts.id, user.accountId))
+		]);
 
 		const again = await registerUser(db, 'max+neu@example.org', 'richtig-langes-passwort');
 		expect(again.ok).toBe(true);

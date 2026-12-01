@@ -23,6 +23,7 @@ import type { GermanState } from '../working-days';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	leases,
 	payments,
@@ -268,16 +269,16 @@ async function syncStatementsFrom(
 				})
 				.where(and(eq(rentCharges.accountId, accountId), eq(rentCharges.id, charge.id)))
 		),
-		...chunkIds(removals).map((ids) =>
-			db
-				.delete(rentCharges)
-				.where(
-					and(
-						eq(rentCharges.accountId, accountId),
-						eq(rentCharges.kind, 'rent'),
-						inArray(rentCharges.id, ids)
-					)
+		...chunkIds(removals).flatMap((ids) =>
+			deleteWithDependents(
+				db,
+				rentCharges,
+				and(
+					eq(rentCharges.accountId, accountId),
+					eq(rentCharges.kind, 'rent'),
+					inArray(rentCharges.id, ids)
 				)
+			)
 		)
 	];
 	return {
@@ -431,9 +432,11 @@ export async function deleteCharge(
 		.where(and(eq(rentCharges.accountId, context.accountId), eq(rentCharges.id, chargeId)));
 	if (!charge || charge.kind !== 'adjustment') return false;
 	await runBatch(db, [
-		db
-			.delete(rentCharges)
-			.where(and(eq(rentCharges.accountId, context.accountId), eq(rentCharges.id, chargeId))),
+		...deleteWithDependents(
+			db,
+			rentCharges,
+			and(eq(rentCharges.accountId, context.accountId), eq(rentCharges.id, chargeId))
+		),
 		auditEntry(db, context, 'lease', charge.leaseId, 'delete', chargeSummary(charge, 'gelöscht'))
 	]);
 	return true;

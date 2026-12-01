@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { auditEntry, listAuditEntities, listAuditLog } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { users } from './db/schema';
 import { contextA, contextB, testDatabase } from './testing';
 
@@ -90,8 +91,7 @@ describe('the name of who made a change', () => {
 			t1: ['Mia Neuname', 'm@example.org'],
 			t2: ['n@example.org', 'n@example.org']
 		});
-		await db.delete(users).where(eq(users.id, 'manager'));
-		await db.delete(users).where(eq(users.id, 'nameless'));
+		await runBatch(db, deleteWithDependents(db, users, inArray(users.id, ['manager', 'nameless'])));
 		expect(await named()).toEqual({
 			t1: ['Mia Mitverwalterin', null],
 			t2: ['n@example.org', null]

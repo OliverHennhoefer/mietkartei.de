@@ -11,7 +11,8 @@ Since the go-live on 2 November 2026, app.mietkartei.de, the self-hosted copies 
 
 - Never change or delete a merged migration in `app/drizzle/`; CI fails the pull request. A fix is a new migration.
 - Only add: new tables, nullable columns or columns with a constant default, indexes, backfills in SQL. Rename, retype or drop in two pull requests (expand and contract).
-- Check the generated SQL for `__new_<table>`. drizzle-kit rebuilds a table when a default, `NOT NULL`, a foreign key action or a column type changes, and dropping a referenced table runs every `ON DELETE CASCADE`. Keep the dependent rows yourself as MIGRATIONS.md shows, or avoid the rebuild.
+- Check the generated SQL for `__new_<table>`. drizzle-kit rebuilds a table when a default, `NOT NULL`, a foreign key or a column type changes. Run `node scripts/rebuild-in-place.ts drizzle/<migration>.sql` on it, or the migration fails on commit for every table that has rows pointing at it.
+- No foreign key has a delete action. What a deleted row takes along or unlinks is in `app/src/lib/server/db/dependents.ts`; delete through `deleteWithDependents` and `runBatch`. A new foreign key goes into `dependents` or into `blocking` in `dependents.spec.ts`.
 - A migration that updates, deletes, inserts, renames or drops data needs an entry in `exportUpgrades` in `app/src/lib/server/export-upgrades.ts`, so older exports still restore.
 - A migration that moves data gets a focused test in `migrations.spec.ts` with realistic rows before and the expected rows after, like the ones for `0028` and `0052`.
 

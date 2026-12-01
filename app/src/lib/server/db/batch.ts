@@ -1,4 +1,4 @@
-import { getTableColumns, type Table } from 'drizzle-orm';
+import { getTableColumns, sql, type SQL, type Table } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { Database } from './index';
 
@@ -7,17 +7,25 @@ import type { Database } from './index';
 
 type Statement = BatchItem<'sqlite'>;
 
-/** Runs all statements atomically on either driver. Statements are built on `db` as usual. */
+const deferForeignKeys = sql`PRAGMA defer_foreign_keys = on`;
+
+/**
+ * Runs all statements atomically on either driver. Statements are built on `db` as usual. The
+ * foreign keys are checked once at the end, so a batch may delete a parent before its children
+ * (see deleteWithDependents).
+ */
 export async function runBatch(db: Database, statements: Statement[]): Promise<void> {
 	if (statements.length === 0) return;
 	if ('batch' in db && typeof db.batch === 'function') {
-		await (db.batch as (items: [Statement, ...Statement[]]) => Promise<unknown>)(
-			statements as [Statement, ...Statement[]]
-		);
+		await (db.batch as (items: [Statement, ...Statement[]]) => Promise<unknown>)([
+			db.run(deferForeignKeys) as Statement,
+			...statements
+		]);
 		return;
 	}
-	const sync = db as unknown as { transaction(fn: () => void): void };
+	const sync = db as unknown as { transaction(fn: () => void): void; run(query: SQL): unknown };
 	sync.transaction(() => {
+		sync.run(deferForeignKeys);
 		for (const statement of statements) (statement as unknown as { run(): unknown }).run();
 	});
 }

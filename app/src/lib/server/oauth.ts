@@ -5,6 +5,7 @@ import { auditEntry } from './audit';
 import { generateToken, hashToken, type SessionUser } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { apiKeys, oauthClients, oauthCodes, users, type ApiKeyScope } from './db/schema';
 
 // OAuth 2.1 for the MCP server, as the MCP specification asks of remote servers, so assistants
@@ -122,14 +123,17 @@ export async function registerClient(db: Database, body: unknown, now = Date.now
 	const rawName = typeof input.client_name === 'string' ? input.client_name.trim() : '';
 	const name = (rawName || new URL(uris[0]).hostname).slice(0, 100);
 	// Registrations that never led to a connection pile up otherwise; anyone may register.
-	await db
-		.delete(oauthClients)
-		.where(
+	await runBatch(
+		db,
+		deleteWithDependents(
+			db,
+			oauthClients,
 			and(
 				lt(oauthClients.createdAt, new Date(now - UNUSED_CLIENT_LIFETIME)),
 				notExists(db.select().from(apiKeys).where(eq(apiKeys.clientId, oauthClients.id)))
 			)
-		);
+		)
+	);
 	const id = generateToken();
 	const createdAt = new Date(now);
 	await db.insert(oauthClients).values({ id, name, redirectUris: uris, createdAt });

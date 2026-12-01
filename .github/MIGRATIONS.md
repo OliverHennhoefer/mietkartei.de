@@ -16,17 +16,16 @@ D1 always enforces foreign keys, and SQLite ignores `PRAGMA foreign_keys=OFF` in
 1. **Never change or delete a merged migration.** Deployed databases record it as applied and never run it again; a fix goes into a new migration. CI fails a pull request that changes or removes one.
 2. **Only add.** New tables, new nullable columns or columns with a constant default, new indexes and data backfills are safe. The running Worker uses the new schema for a few seconds before the new code is live, so the old code must keep working with it.
 3. **Remove in two steps (expand and contract).** To rename, retype or drop a column: add the new column and backfill it, release code that uses only the new column, and drop the old column in a later pull request. `ALTER TABLE … RENAME COLUMN` and `DROP COLUMN` work in place on both targets; `DROP COLUMN` needs the column's indexes dropped first.
-4. **Never let drizzle-kit rebuild a referenced table as generated.** Changing a default, `NOT NULL`, a foreign key action or a column type makes drizzle-kit create `__new_<table>`, copy the rows, `DROP TABLE` the old one and rename. Dropping a table deletes its rows first, and that delete runs every `ON DELETE CASCADE` and `SET NULL` of the tables pointing at it, even with `PRAGMA defer_foreign_keys`. Rebuilding `meters` this way silently deletes every `meter_readings` row; rebuilding `accounts` deletes everything.
+4. **Rewrite every table rebuild drizzle-kit generates.** Changing a default, `NOT NULL`, a foreign key or a column type makes drizzle-kit create `__new_<table>`, copy the rows, `DROP TABLE` the old one and rename the copy. Dropping a table deletes its rows first. No foreign key has a delete action since `0069`, so that delete takes no rows of other tables along, but it leaves the rows pointing at the table without their parent, and the rename does not settle that: the migration fails on commit. Run `node scripts/rebuild-in-place.ts drizzle/<migration>.sql` in `app/` on the generated file. It copies the rows aside, drops the table, creates it under its own name and copies the rows back, which keeps every reference intact. The migration test fails until you do.
 5. **Write data backfills in SQL in the migration**, not in app code at startup, so they run exactly once and in the same transaction as the schema change.
 
-When a rebuild of a referenced table cannot be avoided, keep the dependent rows yourself in the same migration and put them back after the rename, for every table that cascades from it (recursively) and every `SET NULL` column pointing at it:
+## Foreign keys and deletes
 
-```sql
-CREATE TABLE `__keep_meter_readings` AS SELECT * FROM `meter_readings`;--> statement-breakpoint
--- the generated CREATE TABLE `__new_meters`, INSERT … SELECT, DROP TABLE `meters`, RENAME
-INSERT INTO `meter_readings` SELECT * FROM `__keep_meter_readings`;--> statement-breakpoint
-DROP TABLE `__keep_meter_readings`;
-```
+Before `0069`, most foreign keys deleted their rows along with the parent (`ON DELETE CASCADE`) or cleared the column (`SET NULL`). A rebuild of a parent table then deleted every row of its children, recursively; rebuilding `accounts` deleted everything. Since `0069`, no foreign key has a delete action, and the app decides what goes with a deleted row:
+
+- [`dependents.ts`](../app/src/lib/server/db/dependents.ts) lists, per table, the keys whose rows go with a deleted row (`delete`) or lose the link (`clear`). `deleteWithDependents` builds the statements for that. A new foreign key goes into that list or into `blocking` in [`dependents.spec.ts`](../app/src/lib/server/db/dependents.spec.ts), which fails until it is in one of them.
+- `runBatch` checks the foreign keys once at the end of the batch (`PRAGMA defer_foreign_keys`), so a batch may delete in any order. A reference still broken at the end fails the whole batch.
+- Deleting an account deletes its tables one by one ([`accounts.ts`](../app/src/lib/server/accounts.ts)); they are not in `dependents`.
 
 ## Exports from older versions
 
@@ -34,7 +33,7 @@ DROP TABLE `__keep_meter_readings`;
 
 ## What CI checks
 
-[`migrations.spec.ts`](../app/src/lib/server/db/migrations.spec.ts) applies all migrations one after the other to a database that has rows in every table, adding a row to each table before every step. It fails when a migration loses a row or a value in a column that still exists, or leaves a broken foreign key, so the cascade of rule 4 shows up before the merge. It also checks that the journal lists every file in order with increasing timestamps (the node migrator skips an older one) and that every foreign key column leads an index, so deleting a parent row does not scan the whole child table.
+[`migrations.spec.ts`](../app/src/lib/server/db/migrations.spec.ts) applies all migrations one after the other to a database that has rows in every table, adding a row to each table before every step. It fails when a migration loses a row or a value in a column that still exists, or leaves a broken foreign key, so a rebuild of rule 4 that was not rewritten fails before the merge. It also checks that the journal lists every file in order with increasing timestamps (the node migrator skips an older one) and that every foreign key column leads an index, so deleting a parent row does not scan the whole child table.
 
 A migration that is meant to delete data is not allowed after 2 November 2026. Before that date, such migrations are listed in `intendedLosses` in the test.
 
