@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { today, type IsoDate } from '../dates';
 import { personName } from '../format';
 import { auditEntry, type AuditContext } from './audit';
@@ -13,6 +13,8 @@ import { assertQuota } from './quotas';
 
 export type TenantInput = {
 	salutation: string | null;
+	/** Null for a private person; a company's contact is firstName and lastName. */
+	companyName: string | null;
 	firstName: string;
 	lastName: string;
 	/** ISO date or null. */
@@ -31,16 +33,23 @@ export async function listTenants(
 	accountId: string,
 	options: { archived?: boolean } = {}
 ) {
-	return db
-		.select()
-		.from(tenants)
-		.where(
-			and(
-				eq(tenants.accountId, accountId),
-				options.archived ? undefined : isNull(tenants.archivedAt)
+	return (
+		db
+			.select()
+			.from(tenants)
+			.where(
+				and(
+					eq(tenants.accountId, accountId),
+					options.archived ? undefined : isNull(tenants.archivedAt)
+				)
 			)
-		)
-		.orderBy(asc(tenants.lastName), asc(tenants.firstName), asc(tenants.createdAt));
+			// A company sorts by its name, a person by the last name.
+			.orderBy(
+				asc(sql`coalesce(${tenants.companyName}, ${tenants.lastName})`),
+				asc(tenants.firstName),
+				asc(tenants.createdAt)
+			)
+	);
 }
 
 export async function getTenant(db: Database, accountId: string, tenantId: string) {

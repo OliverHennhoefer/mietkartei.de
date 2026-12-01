@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addressee, addresseeLine, greeting, leaseTenantName, mainFirst } from './addressee';
+import {
+	addressee,
+	addresseeLine,
+	addresseeLines,
+	greeting,
+	leaseTenantName,
+	mainFirst
+} from './addressee';
 
 const erika = { salutation: 'Frau', firstName: 'Erika', lastName: 'Muster' };
 const max = { salutation: 'Herr', firstName: 'Max', lastName: 'Muster' };
@@ -37,6 +44,22 @@ describe('addressee', () => {
 	it('does not make a family of tenants without a last name', () => {
 		const first = { salutation: null, firstName: 'Anna', lastName: '' };
 		expect(addressee([first, { ...first, firstName: 'Ben' }])?.family).toBeNull();
+	});
+
+	it('names a company and greets its contact person', () => {
+		const company = { ...max, companyName: 'Muster GmbH' };
+		expect(addressee([company, erika])?.family).toBeNull();
+		expect(leaseTenantName([company, erika])).toBe('Muster GmbH');
+		expect(addresseeLine([company])).toBe('Muster GmbH');
+		expect(addresseeLines([company, erika])).toEqual(['Muster GmbH', 'z. Hd. Herr Max Muster']);
+		expect(greeting([company])).toBe('Guten Tag Herr Muster,');
+		const unnamed = { ...kim, companyName: 'Test AG' };
+		expect(addresseeLines([unnamed])).toEqual(['Test AG', 'z. Hd. Kim Test']);
+		expect(greeting([unnamed])).toBe('Guten Tag Kim Test,');
+		const nobody = { salutation: null, firstName: '', lastName: '', companyName: 'Leer KG' };
+		expect(addresseeLines([nobody])).toEqual(['Leer KG']);
+		expect(addresseeLines([erika, max])).toEqual(['Familie Muster']);
+		expect(addresseeLines([])).toEqual([]);
 	});
 });
 

@@ -99,10 +99,10 @@ import type { TenantInput } from './tenants';
 
 // Demo data for an empty account: a small portfolio that touches every feature with as few rows
 // as it takes, but with eight years of history, so the Auswertung, the tax overview and the tenant
-// dossiers have something to show. A Mehrfamilienhaus in Berlin (three flats and a parking space,
+// dossiers have something to show. A Mehrfamilienhaus in Berlin (three flats and two parking spaces,
 // central gas heating with heat meters) and two Eigentumswohnungen in a WEG, in Potsdam and in
-// Munich, with their Hausgeld and the Verwalter's Hausgeldabrechnungen. Eleven leases: a fixed rent
-// with a rise to the Mietspiegel, an index rent, a Staffelmiete, one two months in arrears with a
+// Munich, with their Hausgeld and the Verwalter's Hausgeldabrechnungen. Twelve leases: a fixed rent
+// with a rise to the Mietspiegel, an index rent, a Staffelmiete, a parking space let to a company, one two months in arrears with a
 // Zahlungserinnerung and a Mahnung, and a tenant change in the history of every flat, the former
 // tenants archived with their new address and their deposit settled. The next change is under way:
 // the tenant in Potsdam gave notice this month, and the new tenant's lease starts after it. The properties carry their
@@ -225,6 +225,7 @@ function tenant(
 ): TenantInput {
 	return {
 		salutation,
+		companyName: null,
 		firstName,
 		lastName,
 		birthDate: null,
@@ -456,6 +457,14 @@ export async function createDemoData(
 			rooms: null
 		},
 		{
+			propertyId: lindenId,
+			name: 'Stellplatz 2',
+			kind: 'parking',
+			floorArea: null,
+			floor: null,
+			rooms: null
+		},
+		{
 			propertyId: parkId,
 			name: 'Wohnung 14',
 			kind: 'apartment',
@@ -577,6 +586,15 @@ export async function createDemoData(
 		]),
 		albrecht: tenant('Herr', 'Jonas', 'Albrecht', 'jonas.albrecht@example.org'),
 		krueger: tenant('Frau', 'Miriam', 'Krüger', 'miriam.krueger@example.org', '0160 3318274'),
+		// A company: the Stellplatz for the van of an electrician's shop, its owner the contact.
+		hartwig: {
+			...tenant('Herr', 'Uwe', 'Hartwig', 'buero@elektro-hartwig.example.org', '030 4429170', [
+				'Gürtelstraße 12',
+				'10409',
+				'Berlin'
+			]),
+			companyName: 'Elektro Hartwig GmbH'
+		},
 		// Just entered, the lease still to come: she gets letters at her current flat until then.
 		brandt: {
 			...tenant('Frau', 'Clara', 'Brandt', 'clara.brandt@example.org', '0172 5540318', [
@@ -918,6 +936,28 @@ export async function createDemoData(
 				payer: 'Lena Berger',
 				iban: 'DE18100700240584221300',
 				purpose: (month) => `Miete ${month} Berger 1.OG + Stellplatz`
+			}
+		},
+		{
+			key: 'hartwig',
+			state: 'BE',
+			input: lease(unitId('Stellplatz 2'), [tenantIds.hartwig], {
+				kind: 'parking',
+				startDate: at(-5, '04-01'),
+				operatingCostModel: 'inclusive',
+				heatingCostModel: 'flat',
+				baseRent: 6000,
+				operatingCostPrepayment: 0,
+				heatingCostPrepayment: 0,
+				securityDeposit: 0,
+				persons: 0,
+				notes: 'Stellplatz für den Firmenwagen; Betriebskosten in der Miete enthalten.'
+			}),
+			changes: [{ validFrom: at(-2, '04-01'), reason: 'manual', baseRent: 6500 }],
+			bank: {
+				payer: 'Elektro Hartwig GmbH',
+				iban: 'DE93100500000190667788',
+				purpose: (month) => `Stellplatz 2 Lindenstr. ${month}`
 			}
 		},
 		{

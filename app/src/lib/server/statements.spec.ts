@@ -322,6 +322,7 @@ describe('loadStatementInput', () => {
 		expect(eg.tenants).toEqual([
 			{
 				salutation: 'Herr',
+				companyName: null,
 				firstName: 'Max',
 				lastName: 'Müller',
 				street: null,

@@ -14,6 +14,7 @@ import { FormParser, type ParseResult } from './fields';
 export function parseTenant(form: FormData): ParseResult<TenantInput> {
 	const parser = new FormParser<TenantInput>(form);
 	const salutation = parser.optionalText('salutation', 50);
+	const companyName = parser.optionalText('companyName', 200);
 	const firstName = parser.text('firstName', { max: 100 });
 	const lastName = parser.text('lastName', { max: 100 });
 	const birthDate = parser.date('birthDate', { required: false });
@@ -40,6 +41,7 @@ export function parseTenant(form: FormData): ParseResult<TenantInput> {
 
 	return parser.result(() => ({
 		salutation,
+		companyName,
 		firstName,
 		lastName,
 		birthDate,

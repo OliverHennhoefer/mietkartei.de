@@ -310,6 +310,7 @@ describe('planImport: tenants', () => {
 		expect(result.tenants).toEqual([
 			{
 				salutation: 'Frau',
+				companyName: null,
 				firstName: 'Lena',
 				lastName: 'Importmann',
 				birthDate: '1980-03-14',
@@ -322,6 +323,7 @@ describe('planImport: tenants', () => {
 			},
 			{
 				salutation: null,
+				companyName: null,
 				firstName: 'Jonas',
 				lastName: 'Beispiel',
 				birthDate: null,

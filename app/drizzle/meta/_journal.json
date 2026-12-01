@@ -505,6 +505,13 @@
       "when": 1796135553076,
       "tag": "0071_soft_references_as_foreign_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1796136357785,
+      "tag": "0072_tenant_company_name",
+      "breakpoints": true
     }
   ]
 }

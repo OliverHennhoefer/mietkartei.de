@@ -404,7 +404,7 @@ describe('exportZip', () => {
 			['documents/', 'export.json', ...readableTables.map((table) => table.file)].sort()
 		);
 		expect(strFromU8(files['tabellen/mieter.csv'])).toBe(
-			'Anrede;Vorname;Nachname;Geburtsdatum;E-Mail;Telefon;Straße;PLZ;Ort;Notizen\r\n'
+			'Anrede;Firma;Vorname;Nachname;Geburtsdatum;E-Mail;Telefon;Straße;PLZ;Ort;Notizen\r\n'
 		);
 		const data = JSON.parse(strFromU8(files['export.json'])) as ExportData;
 		expect(data.tables.properties).toEqual([]);
