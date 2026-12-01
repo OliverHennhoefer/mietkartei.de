@@ -19,6 +19,7 @@ import { scopeLabels } from './expenses';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunkIds, runBatch, selectInChunks } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
 	documents,
 	serviceProviders,
@@ -541,7 +542,8 @@ export async function deleteTask(
 			.update(documents)
 			.set({ taskId: null })
 			.where(and(eq(documents.accountId, accountId), eq(documents.taskId, taskId))),
-		db.delete(tasks).where(and(eq(tasks.accountId, accountId), eq(tasks.id, taskId))),
+		// A copy left by a repeating task: the task it came from no longer links to it.
+		...deleteWithDependents(db, tasks, and(eq(tasks.accountId, accountId), eq(tasks.id, taskId))),
 		auditEntry(db, context, 'task', taskId, 'delete', `Aufgabe ${describe(existing)} gelöscht`)
 	]);
 	return true;
