@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, Sequence } from 'remotion';
+import { AbsoluteFill, Audio, interpolate, Sequence, staticFile } from 'remotion';
 import { FoldWipe, Shot } from '../components/Transitions';
 import { color, fontFamily } from '../theme';
 import { Intro, Outro } from './Bookends';
@@ -27,6 +27,12 @@ export const FEATURE_STARTS = starts;
 
 const pan = { frames: MOVE };
 
+// The Aria of the Goldberg Variations, played by Kimiko Ishizaka (Open Goldberg Variations, CC0):
+// its first half once and its second half once, cut from the repeats so it lasts as long as the
+// film. It starts with the first frame and fades out under the last two seconds.
+const FADE = 120;
+const volume = (frame: number) => interpolate(frame, [FEATURE_DURATION - FADE, FEATURE_DURATION], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+
 export const FeatureFilm: React.FC = () => (
 	<AbsoluteFill style={{ background: color.paper, fontFamily, color: color.ink }}>
 		<Shot from={0} duration={INTRO} exit={pan} name="Inhalt">
@@ -41,5 +47,6 @@ export const FeatureFilm: React.FC = () => (
 			<Outro />
 		</Sequence>
 		<FoldWipe from={OUTRO_FROM - 40} cover={40} uncover={44} fill={color.night} />
+		<Audio src={staticFile('musik/goldberg-aria.m4a')} volume={volume} />
 	</AbsoluteFill>
 );

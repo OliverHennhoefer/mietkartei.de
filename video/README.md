@@ -96,9 +96,9 @@ When the app's demo data or prices change, update `src/data.ts` and check the sc
 
 ## Feature film
 
-The feature film (`src/features/`) takes about two and a half minutes, calmer than the introduction: an opening with the contents, then fifteen chapters in the order of the README's feature list, each showing one feature in the app, and the close with the price and the way to the demo. It has no sound either.
+The feature film (`src/features/`) takes about two and a half minutes, calmer than the introduction: an opening with the contents, then fifteen chapters in the order of the README's feature list, each showing one feature in the app, and the close with the price and the way to the demo. Under it plays the Aria of Bach's Goldberg Variations on the piano (see [Music](#music)); it is still understood without sound.
 
-- 1920 × 1080, 60 fps, 8,920 frames (2:29), the same encoding as the introduction film
+- 1920 × 1080, 60 fps, 8,920 frames (2:29), the same encoding as the introduction film, with AAC stereo sound
 - Each chapter names the feature on the left and lists two or three points. On the right, the app does it: a camera pans and zooms over the real screen, the rest of the screen pales around the element in question, the pointer clicks where the app would be clicked, and the yellow block of the brand marks single figures. The point being shown is dark and carries the yellow block.
 - Below the text, fifteen tabs of a card index show where the film is.
 
@@ -127,3 +127,18 @@ The feature film (`src/features/`) takes about two and a half minutes, calmer th
 The screens are real pages of the app, not rebuilt: `npm run screens` (`scripts/capture-screens.mjs`) starts a production build of the app on an empty database, loads the demo data and walks through the film in its order, at 1440 CSS pixels and twice the resolution. A click in the film is a click there, so later screens show its result (the assigned payment is gone from the bank and settled in the rent account). It saves the screens as WebP in `public/screens/` and their sizes and the boxes of the elements the film points at in `src/screens.json`; the film reads the camera's targets from there, so a changed layout moves the camera with it. Build the app first (`cd app && npm ci && npm run build`); `ffmpeg`, `pdftoppm` and `pdfinfo` must be installed.
 
 The demo data is relative to the day it is created. The screens in the repository were taken on 01.12.2026 (`captured` in `src/screens.json`); the assistant's answer in the KI chapter (`src/features/overlays.tsx`) quotes the rent account of that day and must be checked after a new capture. Two adjustments are made while capturing: the address on the KI page is shown as `https://app.mietkartei.de/mcp` instead of the local server, and the tenant portal's new link is never shown, only the page it opens. The demo account has no landlord profile, so the tenant's PDF and page name the placeholder „Standardkonto“ as landlord.
+
+### Music
+
+`public/musik/goldberg-aria.m4a` is the Aria of J. S. Bach's Goldberg Variations (BWV 988), played by Kimiko Ishizaka on a Bösendorfer for the [Open Goldberg Variations](https://archive.org/details/OpenGoldbergVariations) (2012). The recording is dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), so it needs neither a licence fee nor attribution; the composition is long in the public domain.
+
+The Aria takes five minutes with its repeats. The film plays each half once: the second pass of the first half (74.90 to 148.24 s of the original) and the second pass of the second half (221.22 to 296.80 s), joined in the quiet before the second half with a 40 ms crossfade. That lasts 148.9 s, the length of the film. It was raised by 9 dB to about −18.7 LUFS with a peak of −2 dBFS; the fade at the end is in `FeatureFilm.tsx`, so it follows the film's length. To renew it from the original FLAC (`01 Aria.flac`):
+
+```sh
+ffmpeg -i aria.flac -filter_complex "[0:a]atrim=74.90:148.24,asetpts=N/SR/TB[a];[0:a]atrim=221.22:296.80,asetpts=N/SR/TB[b];\
+[a][b]acrossfade=d=0.04:c1=tri:c2=tri,aresample=48000:resampler=soxr:precision=28,volume=9dB,\
+alimiter=limit=0.84:attack=5:release=80:level=false[o]" -map "[o]" -vn -map_metadata -1 \
+  -c:a aac -b:a 256k -movflags +faststart public/musik/goldberg-aria.m4a
+```
+
+If the film's length changes by more than a second, the cut no longer fits: it then ends early or is cut off by the fade.
