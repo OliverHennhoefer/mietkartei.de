@@ -10,6 +10,24 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.4.0] - 2026-12-02
+
+### Neu
+
+- Firmen als Mieter: Ein Mieter kann eine Firma sein, etwa für einen Stellplatz oder einen Laden. Im Mieterformular trägst du unter **Firma (optional)** den Namen ein, Vor- und Nachname bleiben als Ansprechperson. Listen, Mieterseite und Steuerübersicht zeigen die Firma, Briefe gehen an die Firma „z. Hd.“ der Ansprechperson und begrüßen sie mit Namen. Die Datenübernahme liest eine Spalte „Firma“, der Export als Tabelle enthält sie.
+- Papierkorb für Dokumente: Ein gelöschtes Dokument ist nicht sofort weg, sondern bleibt 30 Tage im Papierkorb, bevor mietkartei es endgültig löscht. In der gehosteten Version liegt außerdem von jedem Dokument eine Kopie in einem zweiten Speicher in der EU, die nach zwölf Wochen gelöscht wird. Wer selbst mit Docker hostet, findet den Papierkorb im Ordner `trash/` des Dokumentenordners. Wird ein Konto gelöscht, verschwinden seine Dokumente, ihr Papierkorb und ihre Kopien sofort.
+- Gehostete Version: Wer versehentlich etwas gelöscht hat, etwa ein Objekt, dem kann der Support den Stand seines Kontos aus einer Sicherung zurückholen, ohne andere Konten zurückzusetzen.
+
+### Geändert
+
+- Protokoll: Entfernst du einen Mitverwalter, steht sein Name weiter bei den Änderungen, die er gemacht hat. Bisher stand dort danach niemand. Änderungen von Mitverwaltern, die vor diesem Update entfernt wurden, bleiben ohne Namen.
+- Export einspielen: Das Einspielen prüft jeden Wert, bevor es etwas ändert, und lehnt eine von Hand oder mit einem anderen Programm bearbeitete Datei mit unmöglichen Werten ab, etwa einem Text in einem Betrag, ebenso einen Export mit mehr Einträgen, als ein Konto haben darf. Siehe [Umziehen und Daten mitnehmen](https://docs.mietkartei.de/anleitungen/umziehen/).
+- Datenbank: Die Verknüpfungen zwischen den Einträgen sind strenger abgesichert, damit spätere Updates keine Daten verlieren können. Die gehostete Version prüft ihre Daten jede Nacht auf Widersprüche und probiert jedes Update vorher an einer Kopie aus. Für dich ändert sich nichts.
+
+### Inkompatibel
+
+- Exportformat: In `export.json` stehen Konto und Rolle eines Benutzers nicht mehr bei `users`, sondern in der neuen Liste `memberships`. Das betrifft nur eigene Skripte, die `export.json` lesen. Ältere Exporte lassen sich weiter einspielen. Siehe die [technische Beschreibung des Exportformats](https://github.com/OliverHennhoefer/mietkartei.de/blob/main/.github/EXPORT_FORMAT.md).
+
 ## [0.3.0] - 2026-11-30
 
 ### Neu
@@ -140,7 +158,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.3.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OliverHennhoefer/mietkartei.de/releases/tag/v0.1.0
