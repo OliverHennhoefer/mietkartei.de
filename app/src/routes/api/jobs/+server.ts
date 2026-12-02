@@ -5,7 +5,7 @@ import { sendDueDeadlineMails } from '#lib/server/deadline-mails.ts';
 import { isJobRequest } from '#lib/server/jobs.ts';
 import { deleteExpired } from '#lib/server/lettings.ts';
 import { sendDueNotifications } from '#lib/server/notifications.ts';
-import { purgeTrash, backUpDocuments } from '#lib/server/document-safety.ts';
+import { purgeDiscarded, backUpDocuments } from '#lib/server/document-safety.ts';
 import type { RequestHandler } from './$types';
 
 // The scheduled jobs (the weekly Fristenübersicht, the day's Hinweise, deleting Mietinteressenten
@@ -41,10 +41,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	};
 	const deletedApplicants = await run('deletedApplicants', () => deleteExpired(locals.db));
 	const redeletedAccounts = await run('redeletedAccounts', () => redeleteAccounts(locals.db));
-	const purgedDocuments = await run('purgedDocuments', () => purgeTrash());
+	const purgedDocuments = await run('purgedDocuments', () => purgeDiscarded(locals.db));
 	const deadlineMails = await run('deadlineMails', () => sendDueDeadlineMails(locals.db));
 	const notifications = await run('notifications', () => sendDueNotifications(locals.db));
-	const backedUpDocuments = await run('backedUpDocuments', () => backUpDocuments());
+	const backedUpDocuments = await run('backedUpDocuments', () => backUpDocuments(locals.db));
 	return json(
 		{
 			deadlineMails,

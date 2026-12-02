@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from './db';
-import { allocationKeys, auditLog, costCategories, costItems, documents } from './db/schema';
+import {
+	allocationKeys,
+	auditLog,
+	costCategories,
+	costItems,
+	discardedFiles,
+	documents
+} from './db/schema';
 import {
 	MAX_ACCOUNT_DOCUMENTS,
 	MAX_ACCOUNT_DOCUMENT_BYTES,
@@ -325,11 +332,15 @@ describe('listDocuments', () => {
 });
 
 describe('deleteDocument', () => {
-	it('moves the file to the trash, removes the row, and logs it', async () => {
+	it('removes the row, keeps the file as discarded, and logs it', async () => {
 		const id = await store(contextA, { name: 'Beleg.pdf' });
 		expect(await deleteDocument(db, contextA, id, { storage })).toBe(true);
 		expect(await getDocument(db, 'a', id)).toBeUndefined();
-		expect(await storedFiles()).toEqual([`trash/a/${id}`, `trash/a/${id}.type`]);
+		// The file stays until purgeDiscarded, TRASH_DAYS later.
+		expect(await storedFiles()).toEqual([`a/${id}`, `a/${id}.type`]);
+		expect(await db.select().from(discardedFiles)).toEqual([
+			expect.objectContaining({ storageKey: `a/${id}` })
+		]);
 
 		const audit = await db.select().from(auditLog).where(eq(auditLog.action, 'delete'));
 		expect(audit.map((entry) => [entry.entity, entry.entityId, entry.summary])).toEqual([

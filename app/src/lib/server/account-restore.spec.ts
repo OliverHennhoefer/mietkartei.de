@@ -5,6 +5,8 @@ import { accountRestoreSql, replacedTables } from './account-restore';
 import type { Database } from './db';
 import { memberships, payments, rentChanges, users } from './db/schema';
 import { createDemoData } from './demo';
+import { purgeDiscarded } from './document-safety';
+import { TRASH_DAYS } from './storage';
 import {
 	contextA,
 	contextB,
@@ -161,6 +163,26 @@ describe('accountRestoreSql', () => {
 		expect(one(`select count(*) from applicants where id = '${applicant}'`)).toBe(1);
 		expect(one(`select tenant_id from applicants where id = '${applicant}'`)).toBeNull();
 		expect(await integrityProblems(live)).toEqual([]);
+	});
+
+	it('discards the files of documents the copy does not have, and only those', async () => {
+		const db = client(live);
+		db.exec(`
+			create temp table new_document as select * from documents where account_id = 'a' limit 1;
+			update new_document set id = 'nach-der-kopie', storage_key = 'a/nach-der-kopie';
+			insert into documents select * from new_document;
+		`);
+		const storage = memoryStorage();
+		const keys = db
+			.prepare(`select storage_key from documents where account_id = 'a'`)
+			.pluck()
+			.all() as string[];
+		for (const key of keys) await storage.put(key, new Uint8Array([1]), 'application/pdf');
+		apply(db, accountRestoreSql(copy, 'a'));
+		const later = new Date(Date.now() + (TRASH_DAYS + 1) * 86_400_000);
+		expect(await purgeDiscarded(live, { storage, now: later })).toBe(1);
+		expect(storage.files.has('a/nach-der-kopie')).toBe(false);
+		expect(storage.files.size).toBe(keys.length - 1);
 	});
 
 	it('refuses an account the copy does not have and ids that are not ids', () => {

@@ -4,6 +4,7 @@ import { deleteBankAccount, listBankAccounts } from './bank/accounts';
 import type { Database } from './db';
 import {
 	costItemUnitAmounts,
+	discardedFiles,
 	documents,
 	expenses,
 	leaseTenants,
@@ -103,8 +104,10 @@ describe('tenants', () => {
 		});
 		expect(await deleteTenant(db, contextA, tenantId, { storage })).toBe('deleted');
 		expect(await getDocument(db, 'a', own)).toBeUndefined();
-		// The own document's file went to the trash, the shared one's stays.
-		expect([...storage.files.keys()].filter((key) => !key.startsWith('trash/'))).toHaveLength(1);
+		// The own document's file is discarded, the shared one's is not.
+		expect((await db.select().from(discardedFiles)).map((row) => row.storageKey)).toEqual([
+			`a/${own}`
+		]);
 		expect(await getDocument(db, 'a', shared)).toMatchObject({ tenantId: null, propertyId });
 	});
 });

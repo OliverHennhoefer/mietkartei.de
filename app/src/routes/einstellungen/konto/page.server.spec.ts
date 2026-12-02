@@ -1,7 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { accounts, auditLog, documents, outbox, properties, users } from '#lib/server/db/schema.ts';
+import {
+	accounts,
+	auditLog,
+	discardedFiles,
+	documents,
+	outbox,
+	properties,
+	users
+} from '#lib/server/db/schema.ts';
 import {
 	managerA,
 	outcome,
@@ -203,7 +211,7 @@ describe('reset', () => {
 		expect(await propertyCount()).toBe(1);
 	});
 
-	it('keeps the data when the files cannot be deleted', async () => {
+	it('resets without the file storage: the files are only noted as discarded', async () => {
 		await seedUnit(db, 'a');
 		await db.insert(documents).values({
 			accountId: 'a',
@@ -213,11 +221,13 @@ describe('reset', () => {
 			storageKey: 'a/beleg'
 		});
 		storage.delete.mockRejectedValue(new Error('R2 nicht erreichbar'));
-		vi.spyOn(console, 'error').mockImplementation(() => {});
 		expect(await reset({ confirmation: 'ZURÜCKSETZEN', password: PASSWORD })).toMatchObject({
-			fail: 503
+			redirect: '/'
 		});
-		expect(await propertyCount()).toBe(1);
+		expect(await propertyCount()).toBe(0);
+		expect(await db.select().from(discardedFiles)).toEqual([
+			expect.objectContaining({ storageKey: 'a/beleg' })
+		]);
 	});
 
 	it('is for owners only', async () => {

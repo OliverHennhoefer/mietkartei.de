@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Storage } from './index';
-import { accountPrefix, getStorage, storageKey, trashKey, trashPrefix } from './index';
+import { accountPrefix, getStorage, storageKey } from './index';
 
 const env = vi.hoisted(() => ({ DATABASE_PATH: '/srv/mietkartei/data.db', DATA_DIR: '' }));
 vi.mock('$app/env/private', () => env);
@@ -78,25 +78,19 @@ describe('openFileStorage', () => {
 		expect(await readdir(root)).toEqual(['b']);
 	});
 
-	it('moves a discarded file into the trash and purges it after its time', async () => {
+	it('deletes many keys, missing ones too, and has no backup', async () => {
 		await storage.put(storageKey('a', 'doc-1'), new Uint8Array([1]), 'application/pdf');
 		await storage.put(storageKey('a', 'doc-2'), new Uint8Array([2]), 'application/pdf');
-		await storage.discard(storageKey('a', 'doc-1'));
-		await storage.discard(storageKey('a', 'missing'));
-		expect(await storage.get(storageKey('a', 'doc-1'))).toBeUndefined();
-		expect((await storage.get(trashKey(storageKey('a', 'doc-1'))))!.contentType).toBe(
-			'application/pdf'
-		);
-		// Counted from the deletion: nothing is older than a minute ago.
+		await storage.deleteMany([storageKey('a', 'doc-1'), storageKey('a', 'missing')]);
+		expect(await readdir(join(root, 'a'))).toEqual(['doc-2', 'doc-2.type']);
+		expect(storage.backUp).toBeUndefined();
+	});
+
+	it('purges what version 0.4.0 moved into the trash after its time', async () => {
+		await storage.put('trash/a/doc-1', new Uint8Array([1]), 'application/pdf');
 		expect(await storage.purgeTrash(new Date(Date.now() - 60_000))).toBe(0);
 		expect(await storage.purgeTrash(new Date(Date.now() + 60_000))).toBe(1);
 		expect(await readdir(join(root, 'trash'))).toEqual([]);
-		expect(await readdir(join(root, 'a'))).toEqual(['doc-2', 'doc-2.type']);
-		// The last file of an account takes its directory along.
-		await storage.discard(storageKey('a', 'doc-2'));
-		expect(await readdir(root)).toEqual(['trash']);
-		await storage.deletePrefix(trashPrefix('a'));
-		expect(await storage.backUp(new Date(), 10)).toBe(0);
 	});
 
 	it('purges nothing without a trash', async () => {
@@ -118,10 +112,9 @@ describe('getStorage', () => {
 	it('opens the file storage of the node target once', async () => {
 		const first = await getStorage();
 		expect(Object.keys(first).sort()).toEqual([
-			'backUp',
 			'delete',
+			'deleteMany',
 			'deletePrefix',
-			'discard',
 			'get',
 			'purgeTrash',
 			'put'

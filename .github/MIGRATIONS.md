@@ -87,14 +87,26 @@ A new rule goes into `integrityChecks` as a query that counts the rows breaking 
 
   If the current database is gone, take the lines `INSERT INTO "deleted_accounts"` from the newest copy in R2 instead.
 
-  **Documents.** A deleted document's file is not deleted at once but moved to `trash/<key>` in `mietkartei-documents`, where it stays for 30 days, as long as Time Travel reaches; the hourly job ([document-safety.ts](../app/src/lib/server/document-safety.ts)) then deletes it. Deleting an account deletes its files, its trash and its copies at once. So a database restore within 30 days finds the files of documents deleted since in the trash; move each back to the key in `documents.storage_key`:
+  **Files since then.** The restored database does not know the files of documents uploaded or deleted after its point in time, and the hourly job finds files only through `discarded_files`. So before a restore, also note every current document as discarded and save that table, and add it to the restored one afterwards. Keys a restored document uses keep their file; the others are deleted 30 days after the restore:
+
+  ```sh
+  npx wrangler d1 execute mietkartei --remote --command "INSERT INTO discarded_files (storage_key) SELECT storage_key FROM documents WHERE true ON CONFLICT DO NOTHING"
+  npx wrangler d1 export mietkartei --remote --table discarded_files --no-schema --output discarded-files.sql
+  sed -i 's/^INSERT INTO/INSERT OR IGNORE INTO/' discarded-files.sql
+  # after the restore, into the restored database:
+  npx wrangler d1 execute mietkartei --remote --file discarded-files.sql
+  ```
+
+  Noting the current documents changes nothing for them: the job deletes no file a document uses and only forgets its row.
+
+  **Documents.** A deleted document's file is not deleted at once. It stays under its key in `mietkartei-documents`, and the key goes into `discarded_files` in the same batch that deletes the row; resetting an account and restoring one (below) do the same for all of its documents in one statement. The hourly job ([document-safety.ts](../app/src/lib/server/document-safety.ts)) deletes a file 30 days after it was discarded, as long as Time Travel reaches, unless a document uses the key again by then. So a database restore within 30 days finds the files of the documents it brings back where they were, with nothing to move. Files that version 0.4.0 moved to `trash/<key>` are deleted by the same job after 30 days; within them, move one back with:
 
   ```sh
   npx wrangler r2 object get mietkartei-documents/trash/<key> --file doc --jurisdiction eu --remote
   npx wrangler r2 object put mietkartei-documents/<key> --file doc --jurisdiction eu --remote
   ```
 
-  The hourly job also copies every document into `mietkartei-document-backups` (EU), up to 200 per run: new and changed ones, and again every 70 days, while a lifecycle rule deletes each copy 12 weeks after it was written. A file lost in `mietkartei-documents` is therefore in the backup for at least 12 weeks; take it with `r2 object get mietkartei-document-backups/<key>` and put it back as above. The deploy job creates the bucket and its rule. Self-hosted copies and the demo have no backup bucket, and the Docker target keeps its trash in `trash/` of the documents directory.
+  Deleting an account deletes its files, that trash and its copies at once. The hourly job also copies documents into `mietkartei-document-backups` (EU), up to 200 per run, and notes each copy in `document_backups`: documents without a copy first, then those whose copy is older than 70 days or has another size. It reads that from the database and lists no bucket, so a run costs the same however many files there are. A lifecycle rule deletes each copy 12 weeks after it was written, so a file lost in `mietkartei-documents` is in the backup for at least 12 weeks; take it with `r2 object get mietkartei-document-backups/<key>` and put it back as above. The deploy job creates the bucket and its rule. Self-hosted copies and the demo have no backup bucket; the Docker target discards files the same way in its documents directory.
 
 - **Self-hosted on Cloudflare:** the same command with the copy's database name, in the copy's repository.
 
@@ -124,6 +136,6 @@ Time Travel and the weekly copies restore the whole database, so everyone loses 
 
 4. Delete `copy.sql` and `restore.sql`: they hold personal data.
 
-Documents deleted since the copy have no file any more and show as missing.
+Documents deleted since the copy keep their file for 30 days (see above), so within that time they come back with it. The files of documents uploaded after the copy are discarded like deleted ones.
 
 - **Docker:** before the app applies new migrations, it writes a snapshot of the database to `backups/mietkartei-before-<first new migration>.db` next to the database file (in the image: `/data/backups/`) and keeps the last three. To restore, stop the container, copy the snapshot over `mietkartei.db`, remove `mietkartei.db-wal` and `mietkartei.db-shm`, and start the previous image version. See [SELF_HOSTING.md](SELF_HOSTING.md#backups) for regular backups.

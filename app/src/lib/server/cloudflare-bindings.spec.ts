@@ -133,22 +133,23 @@ describe('R2 storage', () => {
 	it('names the missing binding', () => {
 		expect(() => openR2()).toThrow('"DOCUMENTS"');
 	});
-	it('moves a discarded document into the trash and purges the trash by age', async () => {
-		const bucket = fakeBucket([]);
+	it('deletes many keys in bulk, 1000 per call', async () => {
+		const keys = Array.from({ length: 1500 }, (_, index) => `a/${index}`);
+		const bucket = fakeBucket([...keys, 'b/1']);
 		bindings.env = { DOCUMENTS: bucket };
-		const storage = openR2();
-		await storage.put('a/1', new TextEncoder().encode('%PDF'), 'application/pdf');
-		await storage.put('a/2', new TextEncoder().encode('%PDF'), 'application/pdf');
-		await storage.discard('a/1');
-		await storage.discard('a/missing');
-		expect(await storage.get('a/1')).toBeUndefined();
-		expect(await storage.get('trash/a/1')).toMatchObject({ contentType: 'application/pdf' });
+		await openR2().deleteMany([...keys, 'a/missing']);
+		expect([...bucket.stored.keys()]).toEqual(['b/1']);
+		expect(bucket.calls.delete).toBe(2);
+	});
 
+	it('purges what version 0.4.0 moved into the trash by age', async () => {
+		const bucket = fakeBucket(['trash/a/1']);
+		bindings.env = { DOCUMENTS: bucket };
 		const start = bucket.clock.now;
 		bucket.clock.now = days(start, 10);
-		await storage.discard('a/2');
-		expect(await storage.purgeTrash(days(start, 5))).toBe(1);
-		expect([...bucket.stored.keys()].sort()).toEqual(['trash/a/2']);
+		await openR2().put('trash/a/2', new TextEncoder().encode('%PDF'), 'application/pdf');
+		expect(await openR2().purgeTrash(days(start, 5))).toBe(1);
+		expect([...bucket.stored.keys()]).toEqual(['trash/a/2']);
 	});
 
 	it('purges a trash of more than one page', async () => {
@@ -158,42 +159,20 @@ describe('R2 storage', () => {
 		expect(bucket.stored.size).toBe(0);
 	});
 
-	it('copies new, changed and aging documents into the backup, a batch at a time', async () => {
-		const documents = fakeBucket(['a/1', 'a/2', 'a/3', 'trash/a/4']);
+	it('copies one document into the backup and returns its size', async () => {
+		const documents = fakeBucket(['a/1']);
 		const backup = fakeBucket([]);
 		bindings.env = { DOCUMENTS: documents, DOCUMENT_BACKUP: backup };
 		const storage = openR2();
-		const start = documents.clock.now;
-
-		expect(await storage.backUp(start, 2)).toBe(2);
-		expect(await storage.backUp(start, 2)).toBe(1);
-		expect(await storage.backUp(start, 2)).toBe(0);
-		expect([...backup.stored.keys()].sort()).toEqual(['a/1', 'a/2', 'a/3']);
-
-		// A document written again after its copy, and copies older than the refresh age.
-		documents.clock.now = days(start, 1);
-		backup.clock.now = days(start, 1);
-		await storage.put('a/2', new TextEncoder().encode('neu'), 'text/plain');
-		expect(await storage.backUp(days(start, 1), 10)).toBe(1);
-		expect(await new Response((await backup.get('a/2'))!.body).text()).toBe('neu');
-		expect(await storage.backUp(days(start, 69), 10)).toBe(0);
-		backup.clock.now = days(start, 71);
-		expect(await storage.backUp(days(start, 71), 10)).toBe(2);
+		expect(await storage.backUp!('a/1')).toBe(3);
+		expect(await storage.backUp!('a/missing')).toBeUndefined();
+		expect([...backup.stored.keys()]).toEqual(['a/1']);
+		expect(backup.calls.list).toBe(0);
 	});
 
-	it('copies a document whose size differs from its copy', async () => {
-		const documents = fakeBucket(['a/1']);
-		const backup = fakeBucket([]);
-		backup.stored.set('a/1', new Uint8Array(1));
-		backup.uploaded.set('a/1', documents.clock.now);
-		bindings.env = { DOCUMENTS: documents, DOCUMENT_BACKUP: backup };
-		expect(await openR2().backUp(documents.clock.now, 10)).toBe(1);
-		expect(backup.stored.get('a/1')!.length).toBe(3);
-	});
-
-	it('backs up nothing without a backup bucket', async () => {
+	it('has no backup without a backup bucket', () => {
 		bindings.env = { DOCUMENTS: fakeBucket(['a/1']) };
-		expect(await openR2().backUp(new Date(), 10)).toBe(0);
+		expect(openR2().backUp).toBeUndefined();
 	});
 });
 

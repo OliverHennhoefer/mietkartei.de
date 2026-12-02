@@ -5,6 +5,7 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
+import { discardFiles } from './document-safety';
 import { costItems, documents, leases, properties, tasks, tenants, units } from './db/schema';
 import { getStorage, storageKey, type Storage } from './storage';
 
@@ -214,9 +215,8 @@ export async function listDocuments(
 }
 
 /**
- * Moves the file to the trash first, then deletes the row: a row without a file is noticed on
- * download, a file without a row would never be found again. The trash keeps the file for
- * TRASH_DAYS, so it can be put back, and a database restore finds it. Returns false when the
+ * Deletes the row and notes its file as discarded in the same batch (discardFiles): the file stays
+ * for TRASH_DAYS, so it can be put back, and a database restore finds it. Returns false when the
  * document is not in the account.
  */
 export async function deleteDocument(
@@ -230,15 +230,11 @@ export async function deleteDocument(
 ): Promise<boolean> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return false;
-	const storage = await resolveStorage(options);
-	if (options?.permanently) await storage.delete(document.storageKey);
-	else await storage.discard(document.storageKey);
+	if (options?.permanently) await (await resolveStorage(options)).delete(document.storageKey);
+	const where = and(eq(documents.accountId, context.accountId), eq(documents.id, documentId));
 	await runBatch(db, [
-		...deleteWithDependents(
-			db,
-			documents,
-			and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))
-		),
+		...(options?.permanently ? [] : [discardFiles(db, where)]),
+		...deleteWithDependents(db, documents, where),
 		auditEntry(db, context, 'document', documentId, 'delete', `Dokument ${document.name} gelöscht`)
 	]);
 	return true;

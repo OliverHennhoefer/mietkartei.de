@@ -1,19 +1,9 @@
 import { createReadStream } from 'node:fs';
-import {
-	mkdir,
-	readdir,
-	readFile,
-	rename,
-	rm,
-	rmdir,
-	stat,
-	utimes,
-	writeFile
-} from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, normalize, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { DATABASE_PATH, DATA_DIR } from '$app/env/private';
-import { TRASH_PREFIX, trashKey, type Storage } from './index';
+import { TRASH_PREFIX, type Storage } from './index';
 
 /** DATA_DIR, or a `documents` directory next to the database file. */
 export function documentsDirectory(): string {
@@ -29,7 +19,7 @@ export function openFileStorage(root = documentsDirectory()): Storage {
 		return join(root, safe);
 	}
 
-	return {
+	const storage: Storage = {
 		async put(key, body, contentType) {
 			const file = path(key);
 			await mkdir(dirname(file), { recursive: true });
@@ -68,22 +58,8 @@ export function openFileStorage(root = documentsDirectory()): Storage {
 				throw new Error(`Invalid storage prefix: ${prefix}`);
 			await rm(directory, { recursive: true, force: true });
 		},
-		async discard(key) {
-			const file = path(key);
-			const target = path(trashKey(key));
-			await mkdir(dirname(target), { recursive: true });
-			try {
-				await rename(file, target);
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-				throw error;
-			}
-			await rename(`${file}.type`, `${target}.type`).catch(() => undefined);
-			// A rename keeps the time of the upload; the trash counts from the deletion.
-			const now = new Date();
-			await utimes(target, now, now);
-			const directory = dirname(file);
-			if (directory !== root) await rmdir(directory).catch(() => undefined);
+		async deleteMany(keys) {
+			for (const key of keys) await storage.delete(key);
 		},
 		async purgeTrash(before) {
 			const trash = path(TRASH_PREFIX);
@@ -106,12 +82,10 @@ export function openFileStorage(root = documentsDirectory()): Storage {
 				purged++;
 			}
 			return purged;
-		},
-		async backUp() {
-			// A Docker installation backs up its data directory as a whole (SELF_HOSTING.md).
-			return 0;
 		}
+		// No backUp: a Docker installation backs up its data directory as a whole (SELF_HOSTING.md).
 	};
+	return storage;
 }
 
 async function readType(file: string): Promise<string> {

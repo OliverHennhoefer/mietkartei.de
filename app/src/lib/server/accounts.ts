@@ -67,6 +67,7 @@ import {
 	users
 } from './db/schema';
 import { accountPrefix, getStorage, trashPrefix, type Storage } from './storage';
+import { discardFiles, storageRowsOf } from './document-safety';
 
 /**
  * The account that existed before sign-in. The first user to register takes it over, so data
@@ -260,6 +261,7 @@ export async function deleteAccount(
 
 	// The failed sign-ins go by the users' addresses, so before the users.
 	await runBatch(db, [
+		...storageRowsOf(db, prefix),
 		db.delete(documents).where(eq(documents.accountId, accountId)),
 		...landlordDataDeletes(db, accountId),
 		db.delete(invitations).where(eq(invitations.accountId, accountId)),
@@ -328,44 +330,23 @@ export async function redeleteAccounts(
  * calendar feed, sender block and subscription. The standard cost categories and keys are
  * seeded again on next use; the cleared log keeps one line saying who reset the account.
  *
- * The files of the known documents go first, so a storage failure throws with the rows still
- * there and the reset can be tried again. Then the document rows go in one statement that
- * returns what it deleted, and the files of documents uploaded in between follow. The files go
- * by key and not by prefix, so a document uploaded after the reset keeps its file.
+ * Everything goes in one batch, the files included: they are noted as discarded with the rows
+ * they belong to (discardFiles), so a reset needs no storage call and fails or succeeds as a
+ * whole, and a document uploaded during the reset keeps its file.
  */
-export async function resetAccount(
-	db: Database,
-	context: AuditContext,
-	options?: { storage?: Storage }
-): Promise<void> {
+export async function resetAccount(db: Database, context: AuditContext): Promise<void> {
 	const { accountId } = context;
-	// No storage given: the default adapter of the target.
-	const storage = options?.storage ?? (await getStorage());
-	const known = await db
-		.select({ key: documents.storageKey })
-		.from(documents)
-		.where(eq(documents.accountId, accountId));
-	// To the trash, like a single deleted document: a reset by mistake can be undone for a while.
-	for (const { key } of known) await storage.discard(key);
-
-	// The meter reports go with the rest of the data below; their photos go now.
-	await db
-		.update(tenantMeterReports)
-		.set({ documentId: null })
-		.where(eq(tenantMeterReports.accountId, accountId));
-	const deleted = await db
-		.delete(documents)
-		.where(eq(documents.accountId, accountId))
-		.returning({ key: documents.storageKey });
-	const knownKeys = new Set(known.map(({ key }) => key));
-	for (const { key } of deleted) {
-		if (knownKeys.has(key)) continue;
-		await storage.discard(key).catch((error: unknown) => {
-			console.error('[storage] A file uploaded while the account was reset remains:', error);
-		});
-	}
-
+	const ofAccount = eq(documents.accountId, accountId);
 	await runBatch(db, [
+		// The files stay TRASH_DAYS, like those of a single deleted document: a reset by mistake can
+		// be undone for a while. One statement, however many documents there are.
+		discardFiles(db, ofAccount),
+		// The meter reports go with the rest of the data below; their photos go now.
+		db
+			.update(tenantMeterReports)
+			.set({ documentId: null })
+			.where(eq(tenantMeterReports.accountId, accountId)),
+		db.delete(documents).where(ofAccount),
 		...landlordDataDeletes(db, accountId),
 		db
 			.update(accounts)
