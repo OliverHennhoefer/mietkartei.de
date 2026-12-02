@@ -87,6 +87,18 @@ A new rule goes into `integrityChecks` as a query that counts the rows breaking 
 
   If the current database is gone, take the lines `INSERT INTO "deleted_accounts"` from the newest copy in R2 instead.
 
+  **Files since then.** The restored database does not know the files of documents uploaded or deleted after its point in time, and the hourly job finds files only through `discarded_files`. So before a restore, also note every current document as discarded and save that table, and add it to the restored one afterwards. Keys a restored document uses keep their file; the others are deleted 30 days after the restore:
+
+  ```sh
+  npx wrangler d1 execute mietkartei --remote --command "INSERT INTO discarded_files (storage_key) SELECT storage_key FROM documents WHERE true ON CONFLICT DO NOTHING"
+  npx wrangler d1 export mietkartei --remote --table discarded_files --no-schema --output discarded-files.sql
+  sed -i 's/^INSERT INTO/INSERT OR IGNORE INTO/' discarded-files.sql
+  # after the restore, into the restored database:
+  npx wrangler d1 execute mietkartei --remote --file discarded-files.sql
+  ```
+
+  Noting the current documents changes nothing for them: the job deletes no file a document uses and only forgets its row.
+
   **Documents.** A deleted document's file is not deleted at once. It stays under its key in `mietkartei-documents`, and the key goes into `discarded_files` in the same batch that deletes the row; resetting an account and restoring one (below) do the same for all of its documents in one statement. The hourly job ([document-safety.ts](../app/src/lib/server/document-safety.ts)) deletes a file 30 days after it was discarded, as long as Time Travel reaches, unless a document uses the key again by then. So a database restore within 30 days finds the files of the documents it brings back where they were, with nothing to move. Files that version 0.4.0 moved to `trash/<key>` are deleted by the same job after 30 days; within them, move one back with:
 
   ```sh
