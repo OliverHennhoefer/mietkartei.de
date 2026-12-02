@@ -21,7 +21,7 @@ function database() {
 }
 
 describe('compareSnapshots', () => {
-	it('accepts added tables, columns and rows and dropped columns as notes', () => {
+	it('accepts added tables, columns and rows and intended dropped columns as notes', () => {
 		const db = database();
 		const before = snapshot(db);
 		db.exec(`
@@ -30,15 +30,24 @@ describe('compareSnapshots', () => {
 			insert into parents (id, name, amount) values ('p3', 'Lea', 1);
 			create table extra (id text primary key);
 		`);
-		expect(compareSnapshots(before, snapshot(db))).toEqual({
+		expect(compareSnapshots(before, snapshot(db), new Set(['links.kind']))).toEqual({
 			problems: [],
 			notes: [
-				'column links.kind was dropped',
+				'column links.kind was dropped with 1 values',
 				'column parents.note was added',
 				'1 rows were added to parents',
 				'table extra was added'
 			]
 		});
+	});
+
+	it('reports a dropped column that is not intended, as it loses its values', () => {
+		const db = database();
+		const before = snapshot(db);
+		db.exec(`alter table links drop column kind;`);
+		expect(compareSnapshots(before, snapshot(db)).problems).toEqual([
+			'column links.kind was dropped with 1 values'
+		]);
 	});
 
 	it('reports lost rows, lost tables and changed values, with counts and no values', () => {

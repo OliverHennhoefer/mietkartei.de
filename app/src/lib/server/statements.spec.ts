@@ -1630,6 +1630,22 @@ describe('statementLetter variants', () => {
 		expect(letter.blocks![0]).toEqual({ paragraph: 'Guten Tag Kim Klein, Frau Alt,' });
 	});
 
+	it('names a company with its contact person, not the contact’s salutation before the company', () => {
+		const letter = statementLetter({
+			...base,
+			namesOneTenant: undefined,
+			tenants: [
+				{ ...base.tenants[0], firstName: 'Erika', lastName: 'Muster', companyName: 'Muster GmbH' },
+				{ ...base.tenants[0] }
+			]
+		});
+		expect(letter.recipient.slice(0, 3)).toEqual([
+			'Muster GmbH',
+			'z. Hd. Frau Erika Muster',
+			'Frau Anna Alt'
+		]);
+	});
+
 	it('dates a draft today in the property’s city and adds up the area of flat and parking space', () => {
 		const letter = statementLetter({
 			...base,

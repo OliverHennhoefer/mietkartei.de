@@ -343,6 +343,15 @@ describe('restoreExport', () => {
 		expect(await canRestore(target, 'a')).toBe(true);
 	});
 
+	it('counts only the tables it restores against the quotas', async () => {
+		await seedSource();
+		const exported = await collect(source, 'a');
+		exported.tables.invitations = Array.from({ length: QUOTAS.invitations.max + 1 }, () => ({
+			id: crypto.randomUUID()
+		}));
+		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
+	});
+
 	it('refuses values the app would never write and names their fields', async () => {
 		await seedSource();
 		const exported = await collect(source, 'a');

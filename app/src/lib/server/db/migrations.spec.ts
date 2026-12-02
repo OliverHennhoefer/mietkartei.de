@@ -22,15 +22,27 @@ function apply(db: Sqlite.Database, file: string) {
 }
 
 /**
- * Rows a migration was meant to drop, by migration and table. Data loss was acceptable until
- * 2 November 2026; since then a migration keeps every row and value, so nothing is added here.
+ * Rows (by table) and columns (by `table.column`) a migration was meant to drop. Data loss was
+ * acceptable until 2 November 2026; since then a migration keeps every row and value. A column
+ * may still be dropped once its values live elsewhere and a release no longer reads it
+ * (MIGRATIONS.md rule 3); list it here and in scripts/rehearsal-intended.json.
  */
 const intendedLosses: Record<string, string[]> = {
 	// The sessions table was created anew: everyone signed in again.
 	'0011_session_created_at': ['sessions'],
+	'0027_drop_tenant_portal': ['documents.damage_report_id'],
 	// The index values were refetched for all accounts at once.
-	'0030_global_consumer_price_index': ['consumer_price_index'],
-	'0035_oauth': ['api_keys']
+	'0030_global_consumer_price_index': [
+		'consumer_price_index.id',
+		'consumer_price_index.account_id',
+		'consumer_price_index.created_at',
+		'consumer_price_index'
+	],
+	'0035_oauth': ['api_keys'],
+	'0043_drop_founder': ['accounts.founder'],
+	'0052_service_providers': ['tasks.contractor_id'],
+	// Account and role moved into memberships; the focused test below checks that they arrived.
+	'0070_memberships': ['users.account_id', 'users.role']
 };
 
 type Row = Record<string, unknown>;
@@ -106,13 +118,17 @@ function snapshot(db: Sqlite.Database) {
 	);
 }
 
-/** Tables that lost rows, or values in a column they kept, from `before` to `after`. */
+/** Tables that lost rows or values, and dropped columns, from `before` to `after`. */
 function losses(before: ReturnType<typeof snapshot>, after: ReturnType<typeof snapshot>) {
 	const lost: string[] = [];
 	for (const [table, old] of before) {
 		const current = after.get(table);
 		// A dropped or renamed table is a deliberate step the review sees in the migration.
 		if (!current) continue;
+		// A dropped column loses its values like a deleted row does (MIGRATIONS.md rule 3).
+		for (const column of old.columns) {
+			if (!current.columns.includes(column)) lost.push(`${table}.${column}`);
+		}
 		const kept = old.columns.filter((column) => current.columns.includes(column));
 		const key = (row: Row) => JSON.stringify(kept.map((column) => row[column]));
 		const remaining = new Map<string, number>();

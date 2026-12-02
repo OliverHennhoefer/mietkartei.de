@@ -154,6 +154,19 @@ export function accountRestoreSql(
 			statements.push(`${insert}(${row.row})`);
 		}
 	}
+	if (weekly) {
+		// The live Mietinteressenten stay, but the tenants and units they point at are now the copy's.
+		// What the copy lacks is treated as if it had been deleted (db/dependents.ts): an applicant's
+		// link to a tenant created after the copy is cleared, and a letting of a unit created after
+		// the copy goes with its applicants. Otherwise the deferred checks would fail the commit.
+		const id = `'${accountId}'`;
+		const orphanedLettings = `SELECT id FROM "lettings" WHERE account_id = ${id} AND unit_id NOT IN (SELECT id FROM "units")`;
+		statements.push(
+			`UPDATE "applicants" SET tenant_id = NULL WHERE account_id = ${id} AND tenant_id NOT IN (SELECT id FROM "tenants")`,
+			`DELETE FROM "applicants" WHERE account_id = ${id} AND letting_id IN (${orphanedLettings})`,
+			`DELETE FROM "lettings" WHERE id IN (${orphanedLettings})`
+		);
+	}
 	return statements;
 }
 

@@ -80,6 +80,8 @@ export type StatementUnit = {
 
 export type StatementTenant = {
 	salutation: string | null;
+	/** A tenant that is a company; first and last name are then its contact person. */
+	companyName?: string | null;
 	firstName: string;
 	lastName: string;
 	street: string | null;

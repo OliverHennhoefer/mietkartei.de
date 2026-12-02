@@ -130,6 +130,39 @@ describe('accountRestoreSql', () => {
 		expect(await integrityProblems(live)).toEqual([]);
 	});
 
+	it('drops what the live Mietinteressenten point at when a weekly copy lacks it', async () => {
+		const db = client(live);
+		const one = (sql: string) => db.prepare(sql).pluck().get() as string;
+		copy.exec(
+			`delete from applicants; delete from lettings; delete from audit_log where entity = 'applicant'`
+		);
+		// After the copy: a letting for a new unit with one applicant, and an applicant of the
+		// existing letting linked to a new tenant.
+		const letting = 'letting-after-copy';
+		const applicant = one(`select id from applicants where account_id = 'a' limit 1`);
+		db.exec(`
+			create temp table new_unit as select * from units where account_id = 'a' limit 1;
+			update new_unit set id = 'unit-after-copy', name = 'Nach der Kopie';
+			insert into units select * from new_unit;
+			create temp table new_tenant as select * from tenants where account_id = 'a' limit 1;
+			update new_tenant set id = 'tenant-after-copy';
+			insert into tenants select * from new_tenant;
+			create temp table new_letting as select * from lettings where account_id = 'a' limit 1;
+			update new_letting set id = '${letting}', unit_id = 'unit-after-copy';
+			insert into lettings select * from new_letting;
+			create temp table new_applicant as select * from applicants where id <> '${applicant}' limit 1;
+			update new_applicant set id = 'applicant-after-copy', letting_id = '${letting}', tenant_id = null;
+			insert into applicants select * from new_applicant;
+			update applicants set tenant_id = 'tenant-after-copy' where id = '${applicant}';
+		`);
+		apply(db, accountRestoreSql(copy, 'a', { weekly: true }));
+		expect(one(`select count(*) from lettings where id = '${letting}'`)).toBe(0);
+		expect(one(`select count(*) from applicants where letting_id = '${letting}'`)).toBe(0);
+		expect(one(`select count(*) from applicants where id = '${applicant}'`)).toBe(1);
+		expect(one(`select tenant_id from applicants where id = '${applicant}'`)).toBeNull();
+		expect(await integrityProblems(live)).toEqual([]);
+	});
+
 	it('refuses an account the copy does not have and ids that are not ids', () => {
 		expect(() => accountRestoreSql(copy, 'nope')).toThrow('The copy has no account nope');
 		expect(() => accountRestoreSql(copy, "a' or 1=1 --")).toThrow('Not an account id');

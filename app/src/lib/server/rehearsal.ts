@@ -78,9 +78,13 @@ export function compareSnapshots(
 		const shared = old.columns
 			.map((column, index) => ({ column, index, now: current.columns.indexOf(column) }))
 			.filter(({ now }) => now >= 0);
-		for (const column of old.columns) {
-			if (!current.columns.includes(column)) notes.push(`column ${table}.${column} was dropped`);
-		}
+		// A dropped column loses its values just like a deleted row, so it is a problem unless the
+		// migration names it as intended (the contract step of MIGRATIONS.md rule 3).
+		old.columns.forEach((column, index) => {
+			if (current.columns.includes(column)) return;
+			const values = [...old.rows.values()].filter((row) => row[index] !== 'NULL').length;
+			report(`${table}.${column}`, `column ${table}.${column} was dropped with ${values} values`);
+		});
 		for (const column of current.columns) {
 			if (!old.columns.includes(column)) notes.push(`column ${table}.${column} was added`);
 		}
