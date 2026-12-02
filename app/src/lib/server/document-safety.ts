@@ -1,4 +1,4 @@
-import { asc, eq, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { Database } from './db';
 import { chunkIds } from './db/batch';
 import { discardedFiles, documentBackups, documents } from './db/schema';
@@ -77,8 +77,10 @@ export async function purgeDiscarded(
 
 /**
  * Copies the next batch of documents into the backup bucket: those without a copy first, then
- * those whose copy is older than BACKUP_REFRESH_DAYS or has another size. Returns how many; 0
- * where there is no backup bucket. Rows of keys no document uses any more go.
+ * those whose copy is older than BACKUP_REFRESH_DAYS or has another size. A document whose file
+ * is missing is noted with a null size and tried again a day later, so such documents cannot fill
+ * every batch. Returns how many were copied; 0 where there is no backup bucket. Rows of keys no
+ * document uses any more go.
  */
 export async function backUpDocuments(
 	db: Database,
@@ -89,6 +91,7 @@ export async function backUpDocuments(
 	if (!backUp) return 0;
 	const now = options?.now ?? new Date();
 	const refresh = new Date(now.getTime() - BACKUP_REFRESH_DAYS * day);
+	const retry = new Date(now.getTime() - day);
 	const due = await db
 		.select({ key: documents.storageKey })
 		.from(documents)
@@ -97,20 +100,21 @@ export async function backUpDocuments(
 			or(
 				isNull(documentBackups.storageKey),
 				lt(documentBackups.copiedAt, refresh),
-				ne(documentBackups.size, documents.size)
+				ne(documentBackups.size, documents.size),
+				and(isNull(documentBackups.size), lt(documentBackups.copiedAt, retry))
 			)
 		)
 		.orderBy(sql`${documentBackups.copiedAt} is not null`, asc(documentBackups.copiedAt))
 		.limit(BACKUP_BATCH);
 	let copied = 0;
 	for (const { key } of due) {
-		const size = await backUp(key);
-		if (size === undefined) continue; // the file is missing; the download says so
+		// undefined: the file is missing (the download says so); noted to try again a day later.
+		const size = (await backUp(key)) ?? null;
 		await db
 			.insert(documentBackups)
 			.values({ storageKey: key, size, copiedAt: now })
 			.onConflictDoUpdate({ target: documentBackups.storageKey, set: { size, copiedAt: now } });
-		copied++;
+		if (size !== null) copied++;
 	}
 	await db
 		.delete(documentBackups)

@@ -3485,7 +3485,7 @@
           "name": "size",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "copied_at": {

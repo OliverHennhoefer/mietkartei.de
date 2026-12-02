@@ -6,7 +6,7 @@ CREATE TABLE `discarded_files` (
 CREATE INDEX `discarded_files_discarded_at_idx` ON `discarded_files` (`discarded_at`);--> statement-breakpoint
 CREATE TABLE `document_backups` (
 	`storage_key` text PRIMARY KEY NOT NULL,
-	`size` integer NOT NULL,
+	`size` integer,
 	`copied_at` integer NOT NULL
 );
 --> statement-breakpoint

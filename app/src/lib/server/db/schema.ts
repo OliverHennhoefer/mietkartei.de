@@ -1530,13 +1530,15 @@ export const discardedFiles = sqliteTable(
 /**
  * The copies of documents in the backup bucket of app.mietkartei.de (DOCUMENT_BACKUP): which key
  * was copied when, with what size. The hourly job picks the documents without a current copy from
- * here instead of listing both buckets. Rows of keys no document uses any more are removed.
+ * here instead of listing both buckets. A null size notes that the file was missing at copiedAt, so
+ * the job tries it again a day later instead of every hour. Rows of keys no document uses any more
+ * are removed.
  */
 export const documentBackups = sqliteTable(
 	'document_backups',
 	{
 		storageKey: text('storage_key').primaryKey(),
-		size: integer('size').notNull(),
+		size: integer('size'),
 		copiedAt: integer('copied_at', { mode: 'timestamp_ms' }).notNull()
 	},
 	(table) => [index('document_backups_copied_at_idx').on(table.copiedAt)]

@@ -111,7 +111,7 @@ describe('backUpDocuments', () => {
 		expect(storage.backups.get(key)).toHaveLength(3);
 	});
 
-	it('skips a document whose file is missing and forgets copies of deleted documents', async () => {
+	it('notes a missing file, tries it again a day later and forgets copies of deleted documents', async () => {
 		await db.insert(documents).values({
 			accountId: 'a',
 			name: 'Ohne Datei.pdf',
@@ -123,7 +123,29 @@ describe('backUpDocuments', () => {
 			.insert(documentBackups)
 			.values({ storageKey: 'a/geloescht', size: 1, copiedAt: new Date() });
 		expect(await backUpDocuments(db, { storage })).toBe(0);
-		expect(await db.select().from(documentBackups)).toEqual([]);
+		expect(await db.select().from(documentBackups)).toEqual([
+			expect.objectContaining({ storageKey: 'a/ohne-datei', size: null })
+		]);
+		await storage.put('a/ohne-datei', new Uint8Array([1]), 'application/pdf');
+		expect(await backUpDocuments(db, { storage, now: after(0.5) })).toBe(0);
+		expect(await backUpDocuments(db, { storage, now: after(1.5) })).toBe(1);
+		expect(storage.backups.has('a/ohne-datei')).toBe(true);
+	});
+
+	it('does not let missing files fill every batch', async () => {
+		await db.insert(documents).values(
+			Array.from({ length: BACKUP_BATCH }, (_, index) => ({
+				accountId: 'a',
+				name: `${index}.pdf`,
+				mimeType: 'application/pdf',
+				size: 1,
+				storageKey: `a/fehlt-${index}`
+			}))
+		);
+		expect(await backUpDocuments(db, { storage })).toBe(0);
+		const key = await store();
+		expect(await backUpDocuments(db, { storage })).toBe(1);
+		expect(storage.backups.has(key)).toBe(true);
 	});
 
 	it('does nothing without a backup bucket', async () => {
