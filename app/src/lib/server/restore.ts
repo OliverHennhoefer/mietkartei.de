@@ -260,7 +260,10 @@ function malformedFields(tables: ExportTables): string[] {
  * The account is empty before a restore, so its rows are all there will be.
  */
 function exceededQuotas(tables: ExportTables): string[] {
+	// Only tables the restore writes: pending invitations or e-mail changes in an export stay out.
+	const restored = new Set(restoredTables.map(getTableName));
 	return Object.values(QUOTAS)
+		.filter(({ table }) => restored.has(getTableName(table)))
 		.filter(({ table, max }) => (tables[getTableName(table)] ?? []).length > max)
 		.map(({ label }) => label);
 }

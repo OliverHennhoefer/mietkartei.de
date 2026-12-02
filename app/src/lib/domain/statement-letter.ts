@@ -58,7 +58,7 @@ export function statementLetter(statement: LeaseStatement, options: LetterOption
 	const recipient = lines(
 		...(statement.namesOneTenant
 			? addresseeLines(statement.tenants)
-			: statement.tenants.map((tenant) => lines(tenant.salutation, personName(tenant)).join(' '))),
+			: statement.tenants.flatMap((tenant) => addresseeLines([tenant]))),
 		addressTenant?.street ?? property.street,
 		addressTenant
 			? lines(addressTenant.postalCode, addressTenant.city).join(' ')

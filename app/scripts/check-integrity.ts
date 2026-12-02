@@ -2,7 +2,7 @@
 //   npx tsx scripts/check-integrity.ts --d1 [--env demo]   the hosted database (or the demo's), read
 //                                                           through `wrangler d1 execute --remote`
 //   npx tsx scripts/check-integrity.ts --file <db.sqlite>  a SQLite file, such as a Docker database
-// Used every night by .github/workflows/integrity.yml and after the demo's migrations in the deploy
+// Used every night by .github/workflows/integrity.yml and after the deploys in the deploy
 // job. It prints how many rows break which rule and nothing about the rows themselves, because the
 // log of a workflow in a public repository is public.
 import Sqlite from 'better-sqlite3';

@@ -1,7 +1,7 @@
 {
 	"name": "mietkartei-app",
 	"private": true,
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"license": "AGPL-3.0-only",
 	"type": "module",
 	"engines": {
@@ -78,6 +78,7 @@
 		"@esbuild-kit/core-utils": {
 			"esbuild": "^0.25.12"
 		},
-		"undici": "^7.30.1"
+		"undici": "^7.30.1",
+		"ws": "^8.23.1"
 	}
 }
