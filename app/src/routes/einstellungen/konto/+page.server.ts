@@ -88,8 +88,8 @@ export const actions: Actions = {
 			};
 			return fail(400, { resetErrors });
 		}
-		// No storage given: the default adapter of the target deletes the documents' files. A
-		// failure leaves the data (or at least most of it) in place, so the owner can try again.
+		// One batch, the documents' files only noted as discarded: a failure leaves everything in
+		// place, so the owner can try again.
 		try {
 			await resetAccount(locals.db, context);
 		} catch (error) {

@@ -1,7 +1,14 @@
-import { getStorage, TRASH_DAYS, type Storage } from './storage';
+import { asc, eq, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import type { Database } from './db';
+import { chunkIds } from './db/batch';
+import { discardedFiles, documentBackups, documents } from './db/schema';
+import { BACKUP_REFRESH_DAYS, getStorage, TRASH_DAYS, type Storage } from './storage';
 
-// The hourly upkeep of the documents (routes/api/jobs): files deleted more than TRASH_DAYS ago
-// leave the trash, and documents go to the backup bucket of app.mietkartei.de a batch at a time.
+// The hourly upkeep of the documents (routes/api/jobs). Both jobs read what to do from the
+// database instead of listing the buckets, so a run costs the same few statements and at most a
+// batch of storage calls however many files there are: the files of documents deleted more than
+// TRASH_DAYS ago go (discarded_files), and documents without a current copy go to the backup
+// bucket of app.mietkartei.de a batch at a time (document_backups).
 
 /**
  * How many documents one run copies at most: each takes two subrequests of the Worker, and an
@@ -9,18 +16,117 @@ import { getStorage, TRASH_DAYS, type Storage } from './storage';
  */
 export const BACKUP_BATCH = 200;
 
-/** Deletes the files that went to the trash more than TRASH_DAYS ago; returns how many. */
-export async function purgeTrash(options?: { storage?: Storage; now?: Date }): Promise<number> {
-	const storage = options?.storage ?? (await getStorage());
-	const now = options?.now ?? new Date();
-	return storage.purgeTrash(new Date(now.getTime() - TRASH_DAYS * 86_400_000));
+/** How many discarded files one run deletes at most: one bulk delete on R2. */
+export const PURGE_BATCH = 1000;
+
+const day = 86_400_000;
+
+/**
+ * The statement that notes the files of the documents `where` selects as discarded, for the same
+ * batch that deletes their rows: the files stay for TRASH_DAYS and then purgeDiscarded deletes
+ * them, unless a document uses the key again by then. A key discarded again starts over.
+ */
+export function discardFiles(db: Database, where: SQL | undefined) {
+	return db
+		.insert(discardedFiles)
+		.select(
+			db
+				.select({
+					storageKey: documents.storageKey,
+					discardedAt: sql<Date>`(unixepoch('subsec') * 1000)`.as('discarded_at')
+				})
+				.from(documents)
+				.where(where)
+		)
+		.onConflictDoUpdate({
+			target: discardedFiles.storageKey,
+			set: { discardedAt: sql`excluded.discarded_at` }
+		});
 }
 
-/** Copies the next batch of documents into the backup bucket; 0 where there is none. */
-export async function backUpDocuments(options?: {
-	storage?: Storage;
-	now?: Date;
-}): Promise<number> {
+/**
+ * Deletes the files of documents discarded more than TRASH_DAYS ago, and what version 0.4.0 moved
+ * to the trash before then; returns how many files. A key a document uses again (a database
+ * restore brought it back) keeps its file and only leaves discarded_files.
+ */
+export async function purgeDiscarded(
+	db: Database,
+	options?: { storage?: Storage; now?: Date }
+): Promise<number> {
 	const storage = options?.storage ?? (await getStorage());
-	return storage.backUp(options?.now ?? new Date(), BACKUP_BATCH);
+	const now = options?.now ?? new Date();
+	const before = new Date(now.getTime() - TRASH_DAYS * day);
+	const due = await db
+		.select({
+			key: discardedFiles.storageKey,
+			// Spelled out: inside one table's select, drizzle leaves the column names unqualified.
+			used: sql<number>`exists (select 1 from "documents" where "documents"."storage_key" = "discarded_files"."storage_key")`
+		})
+		.from(discardedFiles)
+		.where(lt(discardedFiles.discardedAt, before))
+		.orderBy(asc(discardedFiles.discardedAt))
+		.limit(PURGE_BATCH);
+	const unused = due.filter((row) => !row.used).map((row) => row.key);
+	// The files first: a failure leaves the rows, and the next run tries again.
+	if (unused.length > 0) await storage.deleteMany(unused);
+	for (const keys of chunkIds(due.map((row) => row.key))) {
+		await db.delete(discardedFiles).where(inArray(discardedFiles.storageKey, keys));
+	}
+	return unused.length + (await storage.purgeTrash(before));
+}
+
+/**
+ * Copies the next batch of documents into the backup bucket: those without a copy first, then
+ * those whose copy is older than BACKUP_REFRESH_DAYS or has another size. Returns how many; 0
+ * where there is no backup bucket. Rows of keys no document uses any more go.
+ */
+export async function backUpDocuments(
+	db: Database,
+	options?: { storage?: Storage; now?: Date }
+): Promise<number> {
+	const storage = options?.storage ?? (await getStorage());
+	const backUp = storage.backUp;
+	if (!backUp) return 0;
+	const now = options?.now ?? new Date();
+	const refresh = new Date(now.getTime() - BACKUP_REFRESH_DAYS * day);
+	const due = await db
+		.select({ key: documents.storageKey })
+		.from(documents)
+		.leftJoin(documentBackups, eq(documentBackups.storageKey, documents.storageKey))
+		.where(
+			or(
+				isNull(documentBackups.storageKey),
+				lt(documentBackups.copiedAt, refresh),
+				ne(documentBackups.size, documents.size)
+			)
+		)
+		.orderBy(sql`${documentBackups.copiedAt} is not null`, asc(documentBackups.copiedAt))
+		.limit(BACKUP_BATCH);
+	let copied = 0;
+	for (const { key } of due) {
+		const size = await backUp(key);
+		if (size === undefined) continue; // the file is missing; the download says so
+		await db
+			.insert(documentBackups)
+			.values({ storageKey: key, size, copiedAt: now })
+			.onConflictDoUpdate({ target: documentBackups.storageKey, set: { size, copiedAt: now } });
+		copied++;
+	}
+	await db
+		.delete(documentBackups)
+		.where(
+			notInArray(
+				documentBackups.storageKey,
+				db.select({ key: documents.storageKey }).from(documents)
+			)
+		);
+	return copied;
+}
+
+/** The discarded files and backup rows of an account, for deleting it. */
+export function storageRowsOf(db: Database, prefix: string) {
+	return [
+		db.delete(discardedFiles).where(sql`${discardedFiles.storageKey} like ${`${prefix}%`}`),
+		db.delete(documentBackups).where(sql`${documentBackups.storageKey} like ${`${prefix}%`}`)
+	];
 }

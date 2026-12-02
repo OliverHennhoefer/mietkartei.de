@@ -1503,8 +1503,43 @@ export const documents = sqliteTable(
 		index('documents_tenant_id_idx').on(table.tenantId),
 		index('documents_cost_item_id_idx').on(table.costItemId),
 		index('documents_uploaded_by_idx').on(table.uploadedBy),
-		index('documents_task_id_idx').on(table.taskId)
+		index('documents_task_id_idx').on(table.taskId),
+		// The hourly jobs look documents up by their key (discarded_files, document_backups).
+		index('documents_storage_key_idx').on(table.storageKey)
 	]
+);
+
+/**
+ * Files of deleted documents. Deleting a document leaves its file where it is and notes the key
+ * here, in the same batch as the row; the hourly job (document-safety.ts) deletes the file
+ * TRASH_DAYS later unless a document uses the key again, as after a database restore. Resetting
+ * an account or restoring one from a backup thus costs one statement, not a storage call per
+ * file. No account_id: the key starts with it, and deleting the account deletes the files.
+ */
+export const discardedFiles = sqliteTable(
+	'discarded_files',
+	{
+		storageKey: text('storage_key').primaryKey(),
+		discardedAt: integer('discarded_at', { mode: 'timestamp_ms' })
+			.notNull()
+			.default(sql`(unixepoch('subsec') * 1000)`)
+	},
+	(table) => [index('discarded_files_discarded_at_idx').on(table.discardedAt)]
+);
+
+/**
+ * The copies of documents in the backup bucket of app.mietkartei.de (DOCUMENT_BACKUP): which key
+ * was copied when, with what size. The hourly job picks the documents without a current copy from
+ * here instead of listing both buckets. Rows of keys no document uses any more are removed.
+ */
+export const documentBackups = sqliteTable(
+	'document_backups',
+	{
+		storageKey: text('storage_key').primaryKey(),
+		size: integer('size').notNull(),
+		copiedAt: integer('copied_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(table) => [index('document_backups_copied_at_idx').on(table.copiedAt)]
 );
 
 /**

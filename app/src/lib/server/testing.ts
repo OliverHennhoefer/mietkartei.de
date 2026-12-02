@@ -97,17 +97,21 @@ export async function seedMember(
  * Document storage in memory, for routes that read and write files. A route test hands it to the
  * route by mocking getStorage of '#lib/server/storage/index.ts'.
  */
-export function memoryStorage(): Storage & {
+export function memoryStorage(options?: { backup?: boolean }): Storage & {
 	files: Map<string, Uint8Array>;
-	/** When each file was stored or discarded. */
+	/** When each file was stored. */
 	times: Map<string, Date>;
+	/** The backup bucket, when there is one. */
+	backups: Map<string, Uint8Array>;
 } {
 	const files = new Map<string, Uint8Array>();
 	const types = new Map<string, string>();
 	const times = new Map<string, Date>();
+	const backups = new Map<string, Uint8Array>();
 	return {
 		files,
 		times,
+		backups,
 		async put(key, body, contentType) {
 			files.set(
 				key,
@@ -131,13 +135,8 @@ export function memoryStorage(): Storage & {
 		async deletePrefix(prefix) {
 			for (const key of [...files.keys()]) if (key.startsWith(prefix)) files.delete(key);
 		},
-		async discard(key) {
-			const bytes = files.get(key);
-			if (!bytes) return;
-			files.set(`trash/${key}`, bytes);
-			types.set(`trash/${key}`, types.get(key)!);
-			times.set(`trash/${key}`, new Date());
-			files.delete(key);
+		async deleteMany(keys) {
+			for (const key of keys) files.delete(key);
 		},
 		async purgeTrash(before) {
 			let purged = 0;
@@ -149,9 +148,14 @@ export function memoryStorage(): Storage & {
 			}
 			return purged;
 		},
-		async backUp() {
-			return 0;
-		}
+		...(options?.backup && {
+			async backUp(key: string) {
+				const bytes = files.get(key);
+				if (!bytes) return undefined;
+				backups.set(key, bytes);
+				return bytes.length;
+			}
+		})
 	};
 }
 

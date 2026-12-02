@@ -386,7 +386,7 @@ describe('resetAccount', () => {
 			phone: null,
 			photos: [jpeg]
 		});
-		await resetAccount(db, contextA, { storage: storage.current });
+		await resetAccount(db, contextA);
 		expect(await db.select().from(tenantMeterReports)).toEqual([]);
 		expect(await db.select().from(tasks)).toEqual([]);
 		expect(await integrityProblems(db)).toEqual([]);

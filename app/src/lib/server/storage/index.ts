@@ -15,39 +15,38 @@ export interface Storage {
 	 * in the backup bucket go as well, so a deleted account leaves no documents behind.
 	 */
 	deletePrefix(prefix: string): Promise<void>;
+	/** Deletes these keys, many per call where the storage allows; missing keys are fine. */
+	deleteMany(keys: string[]): Promise<void>;
 	/**
-	 * Moves the object to the trash (trashKey) instead of deleting it, so a document deleted by
-	 * mistake, or one a database restore brings back, still has its file for TRASH_DAYS. Missing
-	 * keys are fine.
+	 * Deletes what went to `trash/` before `before`; returns how many files. Version 0.4.0 moved
+	 * the files of deleted documents there; since then they stay where they are and
+	 * discarded_files counts their time. Needed until the last of those has expired.
 	 */
-	discard(key: string): Promise<void>;
-	/** Deletes what went to the trash before `before`; returns how many files. */
 	purgeTrash(before: Date): Promise<number>;
 	/**
-	 * Copies documents the backup bucket lacks, or has an aging copy of, into it, at most `limit`
-	 * per call; returns how many. Only the hosted app has a backup bucket, elsewhere this is 0.
+	 * Copies the file under `key` into the backup bucket and returns its size, or undefined when
+	 * there is no such file. Only the hosted app has a backup bucket; elsewhere this is missing.
 	 */
-	backUp(now: Date, limit: number): Promise<number>;
+	backUp?: (key: string) => Promise<number | undefined>;
 }
 
-/** How long a deleted document's file stays in the trash: as long as D1 Time Travel reaches. */
+/**
+ * How long the file of a deleted document stays (discarded_files): as long as D1 Time Travel
+ * reaches, so a database restore finds the files of the documents it brings back.
+ */
 export const TRASH_DAYS = 30;
 
-/** Where discarded files go: `trash/<accountId>/<documentId>`. */
+/** Where version 0.4.0 moved the files of deleted documents: `trash/<accountId>/<documentId>`. */
 export const TRASH_PREFIX = 'trash/';
 
-export function trashKey(key: string): string {
-	return `${TRASH_PREFIX}${key}`;
-}
-
-/** The start of every key of the account in the trash. */
+/** The start of every key of the account in that trash. */
 export function trashPrefix(accountId: string): string {
 	return `${TRASH_PREFIX}${accountId}/`;
 }
 
 /**
  * The backup bucket keeps each copy BACKUP_DAYS (its lifecycle rule, set by the deploy job), and
- * backUp copies a living document again after BACKUP_REFRESH_DAYS. A deleted document therefore
+ * the hourly job copies a living document again after BACKUP_REFRESH_DAYS (document_backups). A deleted document therefore
  * leaves the backup at most 12 weeks after it was deleted, like the weekly copies of the database.
  */
 export const BACKUP_DAYS = 84;

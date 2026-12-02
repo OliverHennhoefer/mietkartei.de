@@ -22,6 +22,8 @@ import {
 	auditLog,
 	costCategories,
 	deletedAccounts,
+	discardedFiles,
+	documentBackups,
 	documents,
 	emailChanges,
 	invitations,
@@ -38,11 +40,12 @@ import {
 	users
 } from './db/schema';
 import { createSqliteDatabase } from './db/sqlite';
+import { purgeDiscarded } from './document-safety';
 import { storeDocument } from './documents';
 import { createPayment, ensureCharges } from './ledger';
 import { createLease } from './leases';
 import { openFileStorage } from './storage/fs';
-import type { Storage } from './storage';
+import { TRASH_DAYS, type Storage } from './storage';
 import { contextA, contextB, leaseInput, seedTenant, seedUnit, testDatabase } from './testing';
 
 let db: Database;
@@ -376,6 +379,19 @@ describe('deleteAccount', () => {
 		logged.mockRestore();
 	});
 
+	it('forgets the discarded files and backup copies of the account', async () => {
+		await seedAccount(contextA);
+		await seedAccount(contextB);
+		await db.insert(discardedFiles).values([{ storageKey: 'a/x' }, { storageKey: 'b/x' }]);
+		await db.insert(documentBackups).values([
+			{ storageKey: 'a/y', size: 1, copiedAt: new Date() },
+			{ storageKey: 'b/y', size: 1, copiedAt: new Date() }
+		]);
+		expect(await deleteAccount(db, 'a', { storage })).toBe(true);
+		expect((await db.select().from(discardedFiles)).map((row) => row.storageKey)).toEqual(['b/x']);
+		expect((await db.select().from(documentBackups)).map((row) => row.storageKey)).toEqual(['b/y']);
+	});
+
 	it('reports a missing account', async () => {
 		expect(await deleteAccount(db, 'nobody', { storage })).toBe(false);
 		expect((await db.select().from(accounts)).length).toBe(2);
@@ -404,7 +420,7 @@ describe('resetAccount', () => {
 		// A file without a row stays: the reset goes by the documents, not by the prefix.
 		await storage.put('a/ohne-zeile', new TextEncoder().encode('x'), 'text/plain');
 
-		await resetAccount(db, contextA, { storage });
+		await resetAccount(db, contextA);
 
 		const [account] = await db.select().from(accounts).where(eq(accounts.id, 'a'));
 		expect(account).toMatchObject({
@@ -451,56 +467,41 @@ describe('resetAccount', () => {
 		expect(
 			(await db.select().from(auditLog).where(eq(auditLog.accountId, 'b'))).length
 		).toBeGreaterThan(0);
+		// The file stays TRASH_DAYS, then the hourly job deletes it.
+		expect(await storedFiles('a')).toHaveLength(2);
+		expect(await db.select().from(discardedFiles)).toHaveLength(1);
+		const later = new Date(Date.now() + (TRASH_DAYS + 1) * 86_400_000);
+		expect(await purgeDiscarded(db, { storage, now: later })).toBe(1);
 		expect(await storedFiles('a')).toEqual(['ohne-zeile']);
 		expect(await storedFiles('b')).toHaveLength(1);
+		expect(await db.select().from(discardedFiles)).toEqual([]);
 	});
 
-	it('keeps every row when the storage fails, so the reset can be retried', async () => {
+	it('keeps the file of a document a database restore brings back', async () => {
 		await seedAccount(contextA);
-		const failing: Storage = {
-			...storage,
-			discard: () => Promise.reject(new Error('R2 nicht erreichbar'))
-		};
-
-		await expect(resetAccount(db, contextA, { storage: failing })).rejects.toThrow(
-			'R2 nicht erreichbar'
-		);
-		expect(await db.select().from(documents)).toHaveLength(1);
-		expect(await db.select().from(leases)).toHaveLength(1);
-
-		await resetAccount(db, contextA, { storage });
-		expect(await db.select().from(documents)).toHaveLength(0);
-		expect(await db.select().from(leases)).toHaveLength(0);
-		expect(await storedFiles('a')).toEqual([]);
-	});
-
-	it('deletes the file of a document uploaded while the reset runs', async () => {
-		await seedAccount(contextA);
-		let uploaded = false;
-		const racing: Storage = {
-			...storage,
-			delete: async (key) => {
-				await storage.delete(key);
-				if (uploaded) return;
-				uploaded = true;
-				const stored = await storeDocument(
-					db,
-					contextA,
-					{ name: 'Beleg.pdf', mimeType: 'application/pdf', bytes: new Uint8Array([1]) },
-					{ storage }
-				);
-				expect(stored.ok).toBe(true);
-			}
-		};
-
-		await resetAccount(db, contextA, { storage: racing });
-		expect(await db.select().from(documents)).toHaveLength(0);
-		expect(await storedFiles('a')).toEqual([]);
+		const [document] = await db.select().from(documents);
+		await resetAccount(db, contextA);
+		// A Time Travel restore brings the row back, with the same key.
+		await db.insert(documents).values({
+			...document,
+			propertyId: null,
+			unitId: null,
+			leaseId: null,
+			tenantId: null,
+			costItemId: null,
+			taskId: null
+		});
+		const later = new Date(Date.now() + (TRASH_DAYS + 1) * 86_400_000);
+		expect(await purgeDiscarded(db, { storage, now: later })).toBe(0);
+		expect(await storedFiles('a')).toHaveLength(1);
+		expect(await db.select().from(discardedFiles)).toEqual([]);
 	});
 
 	it('leaves a document uploaded after the reset with its file', async () => {
 		await seedAccount(contextA);
-		await resetAccount(db, contextA, { storage });
+		await resetAccount(db, contextA);
+		const later = new Date(Date.now() + (TRASH_DAYS + 1) * 86_400_000);
+		await purgeDiscarded(db, { storage, now: later });
 		const stored = await storeDocument(
 			db,
 			contextA,

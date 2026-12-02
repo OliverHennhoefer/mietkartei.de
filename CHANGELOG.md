@@ -10,6 +10,17 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.4.1] - 2026-12-02
+
+### Behoben
+
+- Konto zurücksetzen: Das Zurücksetzen löscht die Dokumente jetzt in einem Schritt und kann nicht mehr auf halbem Weg abbrechen, auch bei sehr vielen Dokumenten. Die Dateien bleiben wie bei jedem gelöschten Dokument 30 Tage aufbewahrt.
+- Gehostete Version: Holt der Support den Stand eines Kontos aus einer Sicherung zurück, werden Dateien von Dokumenten, die erst danach hochgeladen wurden, nach 30 Tagen gelöscht, statt im Speicher liegen zu bleiben.
+
+### Geändert
+
+- Gehostete Version: Die stündliche Sicherung kopiert nur noch Dokumente ohne aktuelle Kopie, statt jedes Mal alle Dateien durchzugehen. Für dich ändert sich nichts.
+
 ## [0.4.0] - 2026-12-02
 
 ### Neu
@@ -158,7 +169,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.1.0...v0.2.0

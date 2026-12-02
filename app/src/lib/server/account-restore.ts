@@ -120,7 +120,13 @@ export function accountRestoreSql(
 	// the log, instead of being replaced by nothing.
 	const kept = new Set<string>([...keptTables, ...(weekly ? excludedTables : [])]);
 	const tables = accountTables().filter(({ name }) => !kept.has(name));
-	const statements = ['PRAGMA defer_foreign_keys = on'];
+	const statements = [
+		'PRAGMA defer_foreign_keys = on',
+		// The files of the account's documents now are noted as discarded, as on deleting them: a
+		// document the copy has again keeps its file (the key is the same), one uploaded after the
+		// copy loses it TRASH_DAYS later instead of staying in storage for good.
+		`INSERT INTO "discarded_files" ("storage_key") SELECT "storage_key" FROM "documents" WHERE account_id = '${accountId}' ON CONFLICT ("storage_key") DO UPDATE SET "discarded_at" = excluded."discarded_at"`
+	];
 	// No foreign key has a delete action (.github/MIGRATIONS.md), and checks wait for the commit, so
 	// the kept rows may point at replaced rows while those are deleted and inserted again.
 	for (const { name } of [...tables].reverse()) {

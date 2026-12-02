@@ -512,6 +512,13 @@
       "when": 1796136357785,
       "tag": "0072_tenant_company_name",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1796213313787,
+      "tag": "0073_document_storage_state",
+      "breakpoints": true
     }
   ]
 }

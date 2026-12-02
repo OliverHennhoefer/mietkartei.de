@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import type { R2Bucket } from '@cloudflare/workers-types';
-import { BACKUP_REFRESH_DAYS, TRASH_PREFIX, trashKey, type Storage } from './index';
+import { TRASH_PREFIX, type Storage } from './index';
 
 /**
  * Documents in the R2 bucket bound as DOCUMENTS in wrangler.jsonc, backed up into the one bound
@@ -31,12 +31,9 @@ export function openR2(): Storage {
 			await deleteAll(bucket, prefix);
 			if (env.DOCUMENT_BACKUP) await deleteAll(env.DOCUMENT_BACKUP, prefix);
 		},
-		async discard(key) {
-			// R2 cannot rename: a copy under the trash key, then the original goes.
-			const object = await bucket.get(key);
-			if (!object) return;
-			await bucket.put(trashKey(key), object.body, { httpMetadata: object.httpMetadata });
-			await bucket.delete(key);
+		async deleteMany(keys) {
+			// One bulk delete per 1000 keys, each a single subrequest.
+			for (let at = 0; at < keys.length; at += 1000) await bucket.delete(keys.slice(at, at + 1000));
 		},
 		async purgeTrash(before) {
 			let purged = 0;
@@ -47,35 +44,14 @@ export function openR2(): Storage {
 			}
 			return purged;
 		},
-		async backUp(now, limit) {
-			const backup = env.DOCUMENT_BACKUP;
-			if (!backup) return 0;
-			const copies = new Map(
-				(await pages(backup, '')).flat().map((object) => [object.key, object])
-			);
-			const refresh = new Date(now.getTime() - BACKUP_REFRESH_DAYS * 86_400_000);
-			const due = (await pages(bucket, ''))
-				.flat()
-				.filter((object) => !object.key.startsWith(TRASH_PREFIX))
-				.filter((object) => {
-					const copy = copies.get(object.key);
-					return (
-						!copy ||
-						copy.size !== object.size ||
-						copy.uploaded < refresh ||
-						copy.uploaded < object.uploaded
-					);
-				})
-				.slice(0, limit);
-			let copied = 0;
-			for (const { key } of due) {
+		...(env.DOCUMENT_BACKUP && {
+			async backUp(key: string) {
 				const object = await bucket.get(key);
-				if (!object) continue; // deleted since the listing
-				await backup.put(key, object.body, { httpMetadata: object.httpMetadata });
-				copied++;
+				if (!object) return undefined; // deleted since it was picked
+				await env.DOCUMENT_BACKUP!.put(key, object.body, { httpMetadata: object.httpMetadata });
+				return object.size;
 			}
-			return copied;
-		}
+		})
 	};
 }
 
