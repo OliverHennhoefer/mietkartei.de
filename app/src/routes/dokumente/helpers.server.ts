@@ -1,8 +1,8 @@
 import { error, fail, redirect, type ActionFailure } from '@sveltejs/kit';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, or } from 'drizzle-orm';
 import type { DocumentLinkIds, DocumentLinkOptions } from '#lib/domain/documents.ts';
 import { leaseTenantName } from '#lib/domain/addressee.ts';
-import { formatDate } from '#lib/dates.ts';
+import { formatDate, today } from '#lib/dates.ts';
 import { personName } from '#lib/format.ts';
 import {
 	documentErrorMessage,
@@ -13,7 +13,7 @@ import {
 } from '#lib/forms/documents.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { costItems, expenses } from '#lib/server/db/schema.ts';
+import { costItems, documents, expenses } from '#lib/server/db/schema.ts';
 import { formatCents } from '#lib/money.ts';
 import {
 	deleteDocument,
@@ -83,7 +83,23 @@ export async function loadDocumentLinkOptions(
 					bankTransactionId: expenses.bankTransactionId
 				})
 				.from(expenses)
-				.where(eq(expenses.accountId, accountId))
+				.where(
+					and(
+						eq(expenses.accountId, accountId),
+						// The recent years to choose from, and the older ones a document already names,
+						// so the page stays small however long the books go back.
+						or(
+							gte(expenses.date, `${Number(today().slice(0, 4)) - 2}-01-01`),
+							inArray(
+								expenses.id,
+								db
+									.select({ id: documents.expenseId })
+									.from(documents)
+									.where(and(eq(documents.accountId, accountId), isNotNull(documents.expenseId)))
+							)
+						)
+					)
+				)
 				.orderBy(desc(expenses.date), desc(expenses.createdAt))
 		]);
 	return {

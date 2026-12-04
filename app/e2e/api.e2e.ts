@@ -105,3 +105,34 @@ test('lets an assistant with a write key add a task that the page then shows', a
 	await page.goto('/aufgaben');
 	await expect(page.getByRole('list', { name: 'Offene Aufgaben' })).toContainText(title);
 });
+
+test('takes a document upload of a script, without a browser, into the inbox', async ({
+	page,
+	baseURL
+}) => {
+	const name = `Rechnung Paperless ${suffix}`;
+	await page.goto('/einstellungen/ki-assistenten?neu');
+	await page.getByLabel('Name').fill(`Paperless ${suffix}`);
+	await page.getByLabel('Rechte').selectOption({ label: 'Lesen und schreiben' });
+	await page.getByRole('button', { name: 'Schlüssel anlegen' }).click();
+	const key = (await page.locator('.created .key code').textContent())!;
+
+	// As curl -F sends it: multipart, with the key and without an Origin.
+	const client = await request.newContext({
+		baseURL,
+		extraHTTPHeaders: { authorization: `Bearer ${key}`, 'cf-connecting-ip': '192.0.2.8' }
+	});
+	const uploaded = await client.post('/api/v1/documents', {
+		multipart: {
+			file: { name: 'beleg.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 x') },
+			name,
+			requestId: crypto.randomUUID()
+		}
+	});
+	expect(uploaded.status()).toBe(200);
+	expect((await uploaded.json()).data).toMatchObject({ name: `${name}.pdf`, propertyId: null });
+	await client.dispose();
+
+	await page.goto('/dokumente?unassigned=1');
+	await expect(page.getByRole('table', { name: 'Dokumente' })).toContainText(`${name}.pdf`);
+});

@@ -2,9 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Database } from '#lib/server/db/index.ts';
 import { documents } from '#lib/server/db/schema.ts';
-import { listDocuments } from '#lib/server/documents.ts';
+import { listDocuments, updateDocumentLinks } from '#lib/server/documents.ts';
+import { deleteCostItem } from '#lib/server/operating-costs/cost-items.ts';
 import { listExpenses } from '#lib/server/expenses.ts';
-import { memoryStorage, outcome, routeEvent, seedUnit, testDatabase } from '#lib/server/testing.ts';
+import {
+	contextA,
+	memoryStorage,
+	outcome,
+	routeEvent,
+	seedCostItem,
+	seedUnit,
+	testDatabase
+} from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
 // The receipts of Ausgaben: uploaded in the dialog, listed with the expense, kept as documents
@@ -141,5 +150,30 @@ describe('auswertung/ausgaben receipts', () => {
 		});
 		expect(await listExpenses(db, 'a')).toHaveLength(1);
 		expect(await listDocuments(db, 'a')).toEqual([]);
+	});
+
+	it('keeps a receipt shared with a Beleg: deleting the Beleg or moving the expense leaves it', async () => {
+		const other = await seedUnit(db, 'a', { propertyName: 'Zweites' });
+		await run(actions.create, {
+			form: { ...expense, scope: `property:${propertyId}`, receipt: pdf() }
+		});
+		const [stored] = await listExpenses(db, 'a');
+		const [receipt] = await listDocuments(db, 'a');
+		const costItemId = await seedCostItem(db, 'a', propertyId);
+		await updateDocumentLinks(db, contextA, receipt.id, {
+			expenseId: stored.id,
+			costItemId,
+			propertyId
+		});
+
+		await run(actions.update, {
+			form: { ...expense, id: stored.id, scope: `property:${other.propertyId}` }
+		});
+		expect((await listDocuments(db, 'a'))[0]).toMatchObject({ propertyId, costItemId });
+
+		expect(await deleteCostItem(db, contextA, costItemId)).toBe('deleted');
+		expect(await listDocuments(db, 'a')).toMatchObject([
+			{ id: receipt.id, expenseId: stored.id, costItemId: null }
+		]);
 	});
 });

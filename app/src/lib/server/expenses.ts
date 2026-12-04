@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, min, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, min, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
 import { scopeValue, type ExpenseInput, type ExpenseScope } from '../forms/expenses';
 import { expenseCategoryLabels } from '../labels';
@@ -194,7 +194,8 @@ export async function updateExpense(
 	};
 	await runBatch(db, [
 		db.update(expenses).set(row).where(ofAccount),
-		// Receipts filed where the expense was move along; links set on purpose elsewhere stay.
+		// Receipts filed where the expense was move along; links set on purpose elsewhere stay, and
+		// so does a receipt that is also a Beleg of the Betriebskosten, which belongs to its property.
 		db
 			.update(documents)
 			.set({ propertyId: scope.propertyId, unitId: scope.unitId })
@@ -202,6 +203,7 @@ export async function updateExpense(
 				and(
 					eq(documents.accountId, accountId),
 					eq(documents.expenseId, expenseId),
+					isNull(documents.costItemId),
 					sql`${documents.propertyId} is ${existing.propertyId}`,
 					sql`${documents.unitId} is ${existing.unitId}`
 				)
