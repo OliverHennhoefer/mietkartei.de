@@ -219,6 +219,34 @@ describe('/api/v1/documents', () => {
 		expect((await call('/documents?unassigned=true')).body.data).toEqual([]);
 	});
 
+	it('answers an overlapping retry with the document of the call that won', async () => {
+		const writer = await writeKey();
+		const requestId = '0f8a2b7c-6c1e-4f55-8d1b-2a4e9c3d7b61';
+		const files = memoryStorage();
+		const put = files.put.bind(files);
+		let overlapped = false;
+		// While this call writes its file, the first call finishes and stores the document.
+		files.put = async (key, body, type) => {
+			await put(key, body, type);
+			if (overlapped) return;
+			overlapped = true;
+			await call('/documents', {
+				method: 'POST',
+				key: writer,
+				body: upload({ requestId, name: 'Erster' })
+			});
+		};
+		storage.current = files;
+		const retry = await call('/documents', {
+			method: 'POST',
+			key: writer,
+			body: upload({ requestId, name: 'Zweiter' })
+		});
+		expect(retry.status).toBe(200);
+		expect(retry.body.data).toMatchObject({ id: requestId, name: 'Erster.pdf' });
+		expect((await call('/documents')).body.data).toHaveLength(1);
+	});
+
 	it('assigns a document from the inbox to an expense', async () => {
 		const writer = await writeKey();
 		const { propertyId } = await seedUnit(db, 'a');

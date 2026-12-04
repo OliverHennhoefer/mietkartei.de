@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, isNull, lte, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNull, lte, sql, sum } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
@@ -296,7 +296,9 @@ export async function updateDocumentLinks(
 				tenantId: links.tenantId ?? null,
 				costItemId: links.costItemId ?? null,
 				expenseId: links.expenseId ?? null,
-				...((links.leaseId ?? null) === document.leaseId ? {} : { sharedWithTenant: false })
+				// Decided on the row as it is at the update, so a share in the meantime cannot follow
+				// the document to another lease.
+				sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`
 			})
 			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
 		auditEntry(

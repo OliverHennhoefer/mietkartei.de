@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, min } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, min, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
 import { scopeValue, type ExpenseInput, type ExpenseScope } from '../forms/expenses';
 import { expenseCategoryLabels } from '../labels';
@@ -7,7 +7,7 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
-import { expenses, properties, serviceProviders, units } from './db/schema';
+import { documents, expenses, properties, serviceProviders, units } from './db/schema';
 import { assertQuota } from './quotas';
 
 // Ausgaben: money the landlord paid out, for a unit, a property or the portfolio as a whole.
@@ -194,6 +194,18 @@ export async function updateExpense(
 	};
 	await runBatch(db, [
 		db.update(expenses).set(row).where(ofAccount),
+		// Receipts filed where the expense was move along; links set on purpose elsewhere stay.
+		db
+			.update(documents)
+			.set({ propertyId: scope.propertyId, unitId: scope.unitId })
+			.where(
+				and(
+					eq(documents.accountId, accountId),
+					eq(documents.expenseId, expenseId),
+					sql`${documents.propertyId} is ${existing.propertyId}`,
+					sql`${documents.unitId} is ${existing.unitId}`
+				)
+			),
 		auditEntry(db, context, 'expense', expenseId, 'update', `${expenseSummary(row)} geändert`)
 	]);
 	return 'updated';

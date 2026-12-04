@@ -126,7 +126,7 @@ Alle weiteren Felder sind freiwillig:
 
 - `name`: der Name in mietkartei, sonst der Dateiname. Die Dateiendung bleibt erhalten.
 - `propertyId`, `unitId`, `leaseId`, `tenantId`, `costItemId`, `expenseId`: wozu das Dokument gehört, also Objekt, Einheit, Mietvertrag, Mieter, Beleg der Betriebskosten oder Ausgabe. Die Ids liefern die übrigen Endpunkte, etwa `GET /api/v1/expenses`.
-- `requestId`: eine selbst gewählte UUID. Kommt dieselbe noch einmal, legt mietkartei die Datei nicht doppelt ab und antwortet mit dem Dokument vom ersten Mal. Für Paperless-ngx eignet sich eine UUID, die aus der Dokumentnummer abgeleitet ist, dann bleibt auch ein zweiter Lauf des Skripts folgenlos.
+- `requestId`: eine selbst gewählte UUID. Kommt dieselbe noch einmal, legt mietkartei die Datei nicht doppelt ab und antwortet mit dem Dokument vom ersten Mal. Für Paperless-ngx eignet sich eine UUID, die aus der Dokumentnummer abgeleitet ist (siehe Beispiel unten), dann bleibt auch ein zweiter Lauf des Skripts folgenlos. Eine `requestId` gilt für die ganze Installation: Zwei Konten können nicht dieselbe verwenden.
 
 Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
 
@@ -134,30 +134,42 @@ Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (1 GB oder 2.000 Dokumente je Konto) mit `403`.
 
-Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit dem Tag „mietkartei“, lädt sie hoch und entfernt danach das Tag. Es braucht `curl`, `jq` und `uuidgen`, die Tag-Id steht in Paperless-ngx in der Adresse des Tags.
+Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit den Tags „Mietkartei“ und „Posteingang“, lädt sie hoch und entfernt danach nur das Tag „Posteingang“, und das nur, wenn mietkartei den Upload mit `200` oder `201` bestätigt hat. Es braucht `curl`, `jq` und `uuidgen`. Die Tag-Ids stehen in Paperless-ngx in der Adresse des jeweiligen Tags. `IMPORT_ID` erzeugst du einmal mit `uuidgen` und behältst sie: Aus ihr und der Paperless-Nummer entsteht die `requestId`, so legt auch ein zweiter Lauf nichts doppelt an. Beliefert ein Paperless mehrere mietkartei-Konten, bekommt jedes Konto seine eigene `IMPORT_ID`.
 
 ```sh
 #!/bin/sh
 set -eu
 PAPERLESS=https://paperless.example.org
 PAPERLESS_TOKEN=…     # Paperless-ngx: Profil → API-Token
+MIETKARTEI=https://app.mietkartei.de
 MIETKARTEI_KEY=mk_…   # mietkartei: Einstellungen → KI-Assistenten, mit Schreibrechten
-TAG=12                # Id des Tags „mietkartei“
+TAG_MIETKARTEI=11     # Id des Tags „Mietkartei“
+TAG_POSTEINGANG=12    # Id des Tags „Posteingang“, wird nach dem Upload entfernt
+IMPORT_ID=…           # einmal mit uuidgen erzeugen und behalten
+
+FILE=$(mktemp)
+trap 'rm -f "$FILE"' EXIT
 
 curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" \
-  "$PAPERLESS/api/documents/?tags__id__all=$TAG&page_size=100" |
+  "$PAPERLESS/api/documents/?tags__id__all=$TAG_MIETKARTEI,$TAG_POSTEINGANG&page_size=100" |
   jq -r '.results[] | "\(.id)\t\(.title)"' |
   while IFS="$(printf '\t')" read -r id title; do
     curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" \
-      -o /tmp/beleg.pdf "$PAPERLESS/api/documents/$id/download/"
-    curl -sf -H "Authorization: Bearer $MIETKARTEI_KEY" \
-      -F "file=@/tmp/beleg.pdf;filename=$title.pdf;type=application/pdf" \
-      -F "requestId=$(uuidgen --sha1 --namespace @url --name "$PAPERLESS/documents/$id")" \
-      https://app.mietkartei.de/api/v1/documents > /dev/null
+      -o "$FILE" "$PAPERLESS/api/documents/$id/download/"
+    status=$(curl -s -o /dev/null -w '%{http_code}' \
+      -H "Authorization: Bearer $MIETKARTEI_KEY" \
+      -F "file=@$FILE;filename=beleg.pdf;type=application/pdf" \
+      --form-string "name=$title" \
+      --form-string "requestId=$(uuidgen --sha1 --namespace "$IMPORT_ID" --name "$id")" \
+      "$MIETKARTEI/api/v1/documents")
+    if [ "$status" != 200 ] && [ "$status" != 201 ]; then
+      echo "Paperless-Dokument $id: mietkartei antwortet mit $status, das Tag bleibt." >&2
+      continue
+    fi
     curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" -H "Content-Type: application/json" \
-      -d "{\"documents\": [$id], \"method\": \"remove_tag\", \"parameters\": {\"tag\": $TAG}}" \
+      -d "{\"documents\": [$id], \"method\": \"remove_tag\", \"parameters\": {\"tag\": $TAG_POSTEINGANG}}" \
       "$PAPERLESS/api/documents/bulk_edit/" > /dev/null
   done
 ```
 
-Bei einer selbst gehosteten Installation ersetzt du `https://app.mietkartei.de` durch deine Adresse.
+Bei einer selbst gehosteten Installation setzt du `MIETKARTEI` auf deine Adresse.

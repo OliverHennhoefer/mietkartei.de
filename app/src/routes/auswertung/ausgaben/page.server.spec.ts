@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import type { Database } from '#lib/server/db/index.ts';
+import { documents } from '#lib/server/db/schema.ts';
 import { listDocuments } from '#lib/server/documents.ts';
 import { listExpenses } from '#lib/server/expenses.ts';
 import { memoryStorage, outcome, routeEvent, seedUnit, testDatabase } from '#lib/server/testing.ts';
@@ -97,5 +99,47 @@ describe('auswertung/ausgaben receipts', () => {
 		const [document] = await listDocuments(db, 'a');
 		expect(document).toMatchObject({ name: 'Quittung.pdf', expenseId: null });
 		expect(await listDocuments(db, 'a', { unassigned: true })).toHaveLength(1);
+	});
+
+	it('moves receipts along when the expense moves, but keeps links set on purpose', async () => {
+		const other = await seedUnit(db, 'a', { propertyName: 'Zweites' });
+		await run(actions.create, { form: { ...expense, scope: `unit:${unitId}`, receipt: pdf() } });
+		const [stored] = await listExpenses(db, 'a');
+		const [receipt] = await listDocuments(db, 'a');
+		// A second receipt the user filed under the property alone, on purpose.
+		await run(actions.update, {
+			form: { ...expense, id: stored.id, scope: `unit:${unitId}`, receipt: pdf('Quittung.pdf') }
+		});
+		const quittung = (await listDocuments(db, 'a')).find((row) => row.name === 'Quittung.pdf')!;
+		await db.update(documents).set({ unitId: null }).where(eq(documents.id, quittung.id));
+
+		await run(actions.update, {
+			form: { ...expense, id: stored.id, scope: `property:${other.propertyId}` }
+		});
+		const after = await listDocuments(db, 'a', { expenseId: stored.id });
+		expect(after.find((row) => row.id === receipt.id)).toMatchObject({
+			propertyId: other.propertyId,
+			unitId: null
+		});
+		expect(after.find((row) => row.id === quittung.id)).toMatchObject({
+			propertyId,
+			unitId: null
+		});
+	});
+
+	it('keeps the saved expense when the storage fails, with a note on the receipt', async () => {
+		const failing = memoryStorage();
+		failing.put = async () => {
+			throw new Error('R2 down');
+		};
+		storage.current = failing;
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const created = await run(actions.create, { form: { ...expense, receipt: pdf() } });
+		spy.mockRestore();
+		expect(created).toMatchObject({
+			data: { year: 2025, receiptError: expect.stringContaining('Die Ausgabe ist gespeichert') }
+		});
+		expect(await listExpenses(db, 'a')).toHaveLength(1);
+		expect(await listDocuments(db, 'a')).toEqual([]);
 	});
 });

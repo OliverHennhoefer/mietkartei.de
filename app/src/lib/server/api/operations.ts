@@ -98,6 +98,8 @@ export type Operation = {
 	scope: ApiKeyScope;
 	/** Changes nothing; MCP clients may call it without asking. */
 	readOnly: boolean;
+	/** May remove something, such as the links assign_document replaces; MCP clients ask first. */
+	destructive?: boolean;
 	/**
 	 * Only under /api/v1, not an MCP tool: it sends or answers a file, which a tool call cannot
 	 * carry. Such an operation may answer with a Response, which the route returns as it is.
@@ -1300,13 +1302,22 @@ export const operations: Operation[] = [
 			const known = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
 			if (known) return documentEntry(known);
 			if (!file) invalid('Send the file in the multipart field "file".');
-			const stored = await storeDocument(db, auditContextOf(caller), {
-				id: input.requestId as string | undefined,
-				name: documentName((input.name as string | undefined) ?? null, file.name),
-				mimeType: file.type,
-				bytes: new Uint8Array(await file.arrayBuffer()),
-				links: documentLinks(input)
-			});
+			let stored;
+			try {
+				stored = await storeDocument(db, auditContextOf(caller), {
+					id: input.requestId as string | undefined,
+					name: documentName((input.name as string | undefined) ?? null, file.name),
+					mimeType: file.type,
+					bytes: new Uint8Array(await file.arrayBuffer()),
+					links: documentLinks(input)
+				});
+			} catch (error) {
+				// A retry that overlapped the first call: answer with what that call stored.
+				const winner =
+					input.requestId && (await getDocument(db, accountId, String(input.requestId)));
+				if (winner) return documentEntry(winner);
+				throw error;
+			}
 			if (!stored.ok) documentRefused(stored.reason);
 			return documentEntry((await getDocument(db, accountId, stored.id))!);
 		}
@@ -1335,6 +1346,7 @@ export const operations: Operation[] = [
 		path: '/documents/{id}/links',
 		scope: 'write',
 		readOnly: false,
+		destructive: true,
 		input: schema({ id: id('document'), ...documentLinkFields }, ['id']),
 		async run({ db, caller }, input) {
 			const documentId = String(input.id);

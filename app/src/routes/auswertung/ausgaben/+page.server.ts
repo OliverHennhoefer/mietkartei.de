@@ -109,12 +109,19 @@ async function storeReceipt(
 	if (!(receipt instanceof File) || !receipt.name) return undefined;
 	const [expense] = await listExpenses(db, context.accountId, { id: expenseId });
 	if (!expense) return undefined;
-	const stored = await storeDocument(db, context, {
-		name: documentName(null, receipt.name),
-		mimeType: receipt.type,
-		bytes: new Uint8Array(await receipt.arrayBuffer()),
-		links: { expenseId, propertyId: expense.propertyId, unitId: expense.unitId }
-	});
+	let stored;
+	try {
+		stored = await storeDocument(db, context, {
+			name: documentName(null, receipt.name),
+			mimeType: receipt.type,
+			bytes: new Uint8Array(await receipt.arrayBuffer()),
+			links: { expenseId, propertyId: expense.propertyId, unitId: expense.unitId }
+		});
+	} catch (error) {
+		// The expense is saved: answering with an error page would invite sending it twice.
+		console.error('Beleg einer Ausgabe nicht gespeichert', error);
+		return 'Die Ausgabe ist gespeichert, der Beleg konnte gerade nicht abgelegt werden. Hänge ihn später über „Bearbeiten“ an.';
+	}
 	if (stored.ok) return undefined;
 	return `Die Ausgabe ist gespeichert, der Beleg nicht: ${documentErrorMessage(stored.reason)}`;
 }

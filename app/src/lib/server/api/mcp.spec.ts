@@ -52,6 +52,11 @@ describe('handleMessage', () => {
 				.map((operation) => operation.name)
 		);
 		expect(result.result.tools.map((tool) => tool.name)).not.toContain('download_document');
+		expect(
+			listTools({ ...reader, scope: 'write' }).find((tool) => tool.name === 'assign_document')
+		).toMatchObject({
+			annotations: { readOnlyHint: false, destructiveHint: true }
+		});
 		expect(listTools(reader)[0]).toMatchObject({
 			name: 'list_properties',
 			inputSchema: { type: 'object', properties: {} },
