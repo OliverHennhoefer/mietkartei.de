@@ -153,7 +153,10 @@ export async function storeDocument(
 	const name = input.name.trim().slice(0, MAX_DOCUMENT_NAME).trim() || 'Dokument';
 	const mimeType = storedMimeType(input.mimeType, input.bytes);
 	const id = input.id ?? crypto.randomUUID();
-	const key = storageKey(accountId, id);
+	// A caller's id may arrive twice at once (a retry while the first call still runs); each call
+	// then writes a file of its own, so the call that loses the insert cannot overwrite the bytes
+	// of the one that won.
+	const key = storageKey(accountId, input.id ? crypto.randomUUID() : id);
 	const storage = await resolveStorage(options);
 
 	await storage.put(key, input.bytes, mimeType);
@@ -178,13 +181,8 @@ export async function storeDocument(
 			auditEntry(db, context, 'document', id, 'upload', `Dokument ${name} hochgeladen`)
 		]);
 	} catch (error) {
-		// A retry with the same id may have stored the same key a moment earlier; its file stays.
-		const [taken] = await db
-			.select({ id: documents.id })
-			.from(documents)
-			.where(eq(documents.storageKey, key));
 		// The original error is what the caller needs to see, even if the cleanup fails too.
-		if (!taken) await storage.delete(key).catch(() => undefined);
+		await storage.delete(key).catch(() => undefined);
 		throw error;
 	}
 	return { ok: true, id };
@@ -273,7 +271,9 @@ export async function countUnassignedDocuments(db: Database, accountId: string):
 
 /**
  * Replaces what the document belongs to, e.g. when a document from the inbox is assigned. The
- * Schadensmeldung of a tenant's photo stays. Undefined when the document is not in the account.
+ * Schadensmeldung of a tenant's photo stays. A document shared in the Mieterportal of its lease
+ * is no longer shared once it leaves that lease: the tenants of another lease see it only when it
+ * is shared with them on purpose.
  */
 export async function updateDocumentLinks(
 	db: Database,
@@ -295,7 +295,8 @@ export async function updateDocumentLinks(
 				leaseId: links.leaseId ?? null,
 				tenantId: links.tenantId ?? null,
 				costItemId: links.costItemId ?? null,
-				expenseId: links.expenseId ?? null
+				expenseId: links.expenseId ?? null,
+				...((links.leaseId ?? null) === document.leaseId ? {} : { sharedWithTenant: false })
 			})
 			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
 		auditEntry(
