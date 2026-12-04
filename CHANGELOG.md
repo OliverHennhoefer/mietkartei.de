@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.5.0] - 2026-12-04
+
 ### Neu
 
 - Dokumente über die REST-API hochladen: `POST /api/v1/documents` nimmt eine Datei als `multipart/form-data` an, wahlweise gleich zugeordnet und mit `requestId` gegen doppelte Uploads. So übernimmt ein Skript etwa Belege aus Paperless-ngx; die Anleitung unter [KI-Assistenten](https://docs.mietkartei.de/anleitungen/ki-assistenten/#dokumente-hochladen) enthält ein Beispiel. Dazu kommen `GET /api/v1/documents`, `GET /api/v1/documents/{id}/file` und `POST /api/v1/documents/{id}/links`.
@@ -175,7 +177,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.1...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.2.0...v0.3.0
