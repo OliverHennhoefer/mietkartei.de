@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { allocationKeys, costCategories, costItems, documents } from '#lib/server/db/schema.ts';
+import {
+	allocationKeys,
+	costCategories,
+	costItems,
+	documents,
+	expenses
+} from '#lib/server/db/schema.ts';
 import { createLease } from '#lib/server/leases.ts';
 import {
 	contextA,
@@ -61,6 +67,40 @@ describe('loadDocumentLinkOptions', () => {
 			costItems: [{ id: costItemId, label: 'Grundsteuer 2025' }],
 			expenses: []
 		});
+	});
+
+	it('lists expenses newest first, each leading to its year and, unless from the bank, its dialog', async () => {
+		const db = await testDatabase();
+		await db.insert(expenses).values([
+			{
+				id: 'e1',
+				accountId: 'a',
+				date: '2024-05-02',
+				amount: 24000,
+				category: 'maintenance',
+				description: 'Heizungswartung'
+			},
+			{
+				id: 'e2',
+				accountId: 'a',
+				date: '2025-01-15',
+				amount: 9800,
+				category: 'other',
+				description: 'Schornsteinfeger'
+			}
+		]);
+		expect((await loadDocumentLinkOptions(db, 'a')).expenses).toEqual([
+			{
+				id: 'e2',
+				label: '15.01.2025 · Schornsteinfeger · 98,00\u00a0€',
+				href: '/auswertung/ausgaben?jahr=2025&bearbeiten=e2'
+			},
+			{
+				id: 'e1',
+				label: '02.05.2024 · Heizungswartung · 240,00\u00a0€',
+				href: '/auswertung/ausgaben?jahr=2024&bearbeiten=e1'
+			}
+		]);
 	});
 
 	it('labels a lease without tenants by unit and property alone', async () => {
