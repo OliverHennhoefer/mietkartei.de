@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
-import { contextA, memoryStorage, seedLease, seedUnit, testDatabase } from '#lib/server/testing.ts';
+import {
+	contextA,
+	contextB,
+	memoryStorage,
+	seedLease,
+	seedUnit,
+	testDatabase
+} from '#lib/server/testing.ts';
 import { GET, POST } from './+server';
 
 const env = vi.hoisted(() => ({
@@ -245,6 +253,26 @@ describe('/api/v1/documents', () => {
 		expect(retry.status).toBe(200);
 		expect(retry.body.data).toMatchObject({ id: requestId, name: 'Erster.pdf' });
 		expect((await call('/documents')).body.data).toHaveLength(1);
+	});
+
+	it('says when a requestId is taken by a document of another account', async () => {
+		const writer = await writeKey();
+		const requestId = '3c9e6a1d-8b2f-4e7a-9d5c-1f0b2a3c4d5e';
+		const foreign = await storeDocument(db, contextB, {
+			id: requestId,
+			name: 'Fremd.pdf',
+			mimeType: 'application/pdf',
+			bytes: new TextEncoder().encode('%PDF-1.4 b')
+		});
+		expect(foreign.ok).toBe(true);
+		const taken = await call('/documents', {
+			method: 'POST',
+			key: writer,
+			body: upload({ requestId })
+		});
+		expect(taken.status).toBe(409);
+		expect(taken.body.error.code).toBe('request_id_taken');
+		expect((await call('/documents')).body.data).toEqual([]);
 	});
 
 	it('assigns a document from the inbox to an expense', async () => {

@@ -134,7 +134,7 @@ Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (1 GB oder 2.000 Dokumente je Konto) mit `403`.
 
-Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit den Tags „Mietkartei“ und „Posteingang“, lädt sie hoch und entfernt danach nur das Tag „Posteingang“. Das tut es nur, wenn Paperless wirklich ein PDF geliefert und mietkartei den Upload mit `200` oder `201` bestätigt hat; sonst bleibt das Tag und der nächste Lauf versucht es noch einmal. Kann es die Liste aus Paperless nicht laden, bricht es ab. Es braucht `curl`, `jq` und `uuidgen`. Die Tag-Ids stehen in Paperless-ngx in der Adresse des jeweiligen Tags. `IMPORT_ID` erzeugst du einmal mit `uuidgen` und behältst sie: Aus ihr und der Paperless-Nummer entsteht die `requestId`, so legt auch ein zweiter Lauf nichts doppelt an. Beliefert ein Paperless mehrere mietkartei-Konten, bekommt jedes Konto seine eigene `IMPORT_ID`.
+Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit den Tags „Mietkartei“ und „Posteingang“, lädt sie hoch und entfernt danach nur das Tag „Posteingang“. Das tut es nur, wenn Paperless wirklich ein PDF geliefert und mietkartei den Upload mit `200` oder `201` bestätigt hat; sonst bleibt das Tag und der nächste Lauf versucht es noch einmal. Kann es die Liste aus Paperless nicht laden, bricht es ab. Es braucht `curl`, `jq` und `uuidgen` aus util-linux (unter Linux meist vorhanden, unter macOS nicht). Bricht die Verbindung zu Paperless oder mietkartei ab, beendet sich das Skript; ein späterer Lauf macht dort weiter, ohne etwas doppelt anzulegen. Die Tag-Ids stehen in Paperless-ngx in der Adresse des jeweiligen Tags. `IMPORT_ID` erzeugst du einmal mit `uuidgen` und behältst sie: Aus ihr und der Paperless-Nummer entsteht die `requestId`, so legt auch ein zweiter Lauf nichts doppelt an. Beliefert ein Paperless mehrere mietkartei-Konten, bekommt jedes Konto seine eigene `IMPORT_ID`.
 
 ```sh
 #!/bin/sh
@@ -155,7 +155,7 @@ trap 'rm -f "$FILE" "$LIST"' EXIT
 url="$PAPERLESS/api/documents/?tags__id__all=$TAG_MIETKARTEI,$TAG_POSTEINGANG&page_size=100"
 while [ -n "$url" ]; do
   page=$(curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" "$url")
-  printf '%s\n' "$page" | jq -r '.results[] | "\(.id)\t\(.title)"' >> "$LIST"
+  printf '%s\n' "$page" | jq -r '.results[] | [.id, .title] | @tsv' >> "$LIST"
   url=$(printf '%s\n' "$page" | jq -r '.next // empty')
 done
 

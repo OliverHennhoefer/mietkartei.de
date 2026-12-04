@@ -107,10 +107,10 @@ async function storeReceipt(
 ): Promise<string | undefined> {
 	const receipt = form.get('receipt');
 	if (!(receipt instanceof File) || !receipt.name) return undefined;
-	const [expense] = await listExpenses(db, context.accountId, { id: expenseId });
-	if (!expense) return undefined;
 	let stored;
 	try {
+		const [expense] = await listExpenses(db, context.accountId, { id: expenseId });
+		if (!expense) return undefined;
 		stored = await storeDocument(db, context, {
 			name: documentName(null, receipt.name),
 			mimeType: receipt.type,
