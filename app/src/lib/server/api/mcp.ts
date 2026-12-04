@@ -46,7 +46,7 @@ export function listTools(caller: ApiCaller) {
 			inputSchema: operation.input,
 			annotations: {
 				readOnlyHint: operation.readOnly,
-				destructiveHint: false,
+				destructiveHint: operation.destructive ?? false,
 				openWorldHint: false
 			}
 		}));
