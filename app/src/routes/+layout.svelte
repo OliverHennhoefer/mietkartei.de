@@ -292,12 +292,12 @@
 	<!-- The link preview of every app page; the demo page adds its own title and description. -->
 	<meta property="og:site_name" content="mietkartei" />
 	<meta property="og:locale" content="de_DE" />
-	<meta property="og:image" content="https://mietkartei.de/assets/social.png?v=auswertung" />
+	<meta property="og:image" content="https://mietkartei.de/assets/social.png?v=hausverwaltung" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
 	<meta
 		property="og:image:alt"
-		content="mietkartei: Vermieten. Mit Überblick. Mieten, Bankumsätze und die Betriebskostenabrechnung ohne Excel-Chaos, daneben die Übersicht der App."
+		content="mietkartei: Die Hausverwaltung für private Vermieter. Ohne Excel-Chaos: Mietkonto, Bankumsätze, Nebenkostenabrechnung, Belege und Steuer an einem Ort, daneben die Auswertung der App."
 	/>
 	<meta name="twitter:card" content="summary_large_image" />
 </svelte:head>
