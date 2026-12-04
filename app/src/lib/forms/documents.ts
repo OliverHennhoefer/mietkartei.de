@@ -4,7 +4,8 @@ import {
 	MAX_DOCUMENT_BYTES,
 	MAX_DOCUMENT_NAME,
 	type DocumentError,
-	type DocumentFilter
+	type DocumentFilter,
+	type DocumentLinks
 } from '../server/documents';
 import { FormParser, type ParseResult } from './fields';
 
@@ -68,16 +69,38 @@ export function documentErrorMessage(reason: DocumentError): string {
 	return errorMessages[reason];
 }
 
-const filterKeys = ['propertyId', 'unitId', 'leaseId', 'tenantId', 'costItemId'] as const;
+const linkKeys = [
+	'propertyId',
+	'unitId',
+	'leaseId',
+	'tenantId',
+	'costItemId',
+	'expenseId'
+] as const;
 
-/** The filter of /dokumente from its query parameters; empty or overlong values are ignored. */
+/** An id of a form or query, or undefined when it is empty or overlong. */
+function idOf(value: FormDataEntryValue | null): string | undefined {
+	const id = typeof value === 'string' ? value.trim() : '';
+	return id && id.length <= 64 ? id : undefined;
+}
+
+/**
+ * The filter of /dokumente from its query parameters; empty or overlong values are ignored.
+ * `unassigned=1` shows the inbox: documents linked to nothing yet.
+ */
 export function parseDocumentFilter(params: URLSearchParams): DocumentFilter {
 	const filter: DocumentFilter = {};
-	for (const key of filterKeys) {
-		const value = params.get(key)?.trim();
-		if (value && value.length <= 64) filter[key] = value;
+	for (const key of linkKeys) {
+		const value = idOf(params.get(key));
+		if (value) filter[key] = value;
 	}
+	if (params.get('unassigned') === '1') filter.unassigned = true;
 	return filter;
+}
+
+/** The links the assign dialog sends; a select left at "Keine Verknüpfung" clears its link. */
+export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId'> {
+	return Object.fromEntries(linkKeys.map((key) => [key, idOf(form.get(key)) ?? null]));
 }
 
 /** The `documentId` a delete button sends, or undefined when it is missing or malformed. */

@@ -66,6 +66,7 @@ type DocumentLinkIds = {
 	leaseIds?: string[];
 	tenantIds?: string[];
 	costItemIds?: string[];
+	expenseIds?: string[];
 };
 
 const documentLinkColumns = {
@@ -73,7 +74,8 @@ const documentLinkColumns = {
 	unitIds: documents.unitId,
 	leaseIds: documents.leaseId,
 	tenantIds: documents.tenantId,
-	costItemIds: documents.costItemId
+	costItemIds: documents.costItemId,
+	expenseIds: documents.expenseId
 } as const;
 
 const documentLinkFields = {
@@ -81,7 +83,8 @@ const documentLinkFields = {
 	unitIds: 'unitId',
 	leaseIds: 'leaseId',
 	tenantIds: 'tenantId',
-	costItemIds: 'costItemId'
+	costItemIds: 'costItemId',
+	expenseIds: 'expenseId'
 } as const;
 
 /** The documents linked to the deleted records whose every link points at a deleted record. */

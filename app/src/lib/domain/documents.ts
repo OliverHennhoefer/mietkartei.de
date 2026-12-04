@@ -123,9 +123,14 @@ export type DocumentLinkOptions = {
 	leases: LinkOption[];
 	tenants: LinkOption[];
 	costItems: LinkOption[];
+	/** Each with the page of its year, as an expense has no page of its own. */
+	expenses: ExpenseOption[];
 };
 
-export type LinkKind = 'propertyId' | 'unitId' | 'leaseId' | 'tenantId' | 'costItemId';
+export type ExpenseOption = LinkOption & { href: string };
+
+export type LinkKind =
+	'propertyId' | 'unitId' | 'leaseId' | 'tenantId' | 'costItemId' | 'expenseId';
 
 export type DocumentLinkIds = Record<LinkKind, string | null>;
 
@@ -136,7 +141,8 @@ export const linkKindLabels: Record<LinkKind, string> = {
 	unitId: 'Einheit',
 	leaseId: 'Mietvertrag',
 	tenantId: 'Mieter',
-	costItemId: 'Beleg'
+	costItemId: 'Beleg',
+	expenseId: 'Ausgabe'
 };
 
 function option<T extends LinkOption>(list: T[], id: string | null): T | undefined {
@@ -145,7 +151,7 @@ function option<T extends LinkOption>(list: T[], id: string | null): T | undefin
 
 /**
  * The links of a document as texts with the page they lead to, in the order property, unit,
- * lease, tenant, cost item. A link whose row is not among the options (gone, or of another
+ * lease, tenant, cost item, expense. A link whose row is not among the options (gone, or of another
  * account) is left out; `omit` drops kinds the page already shows, such as the lease on its tab.
  */
 export function describeDocumentLinks(
@@ -181,6 +187,10 @@ export function describeDocumentLinks(
 			label: costItem.label,
 			href: `/betriebskosten/belege/${costItem.id}`
 		});
+	}
+	const expense = option(options.expenses, document.expenseId);
+	if (expense && !omit.includes('expenseId')) {
+		links.push({ kind: 'expenseId', label: expense.label, href: expense.href });
 	}
 	return links;
 }

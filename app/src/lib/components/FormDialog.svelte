@@ -21,6 +21,7 @@
 		deleteMessage,
 		close,
 		error,
+		upload = false,
 		submitLabel = 'Speichern',
 		submitMessage,
 		onsaved,
@@ -42,6 +43,8 @@
 		close: string;
 		/** Why the server refused to save or delete, shown in the dialog, above the buttons. */
 		error?: string;
+		/** The fields include a file input. */
+		upload?: boolean;
 		children: Snippet;
 	} = $props();
 
@@ -143,7 +146,13 @@
 			onclick={leave}><Icon name="close" size={20} /></button
 		>
 	</div>
-	<form method="POST" action={saveTarget ?? deleteTarget} class="form" use:enhance={submit}>
+	<form
+		method="POST"
+		action={saveTarget ?? deleteTarget}
+		enctype={upload ? 'multipart/form-data' : undefined}
+		class="form"
+		use:enhance={submit}
+	>
 		{@render children()}
 		{#if error}<p class="error form-wide" role="alert">{error}</p>{/if}
 		<div class="form-actions">

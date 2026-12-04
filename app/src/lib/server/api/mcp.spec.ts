@@ -48,9 +48,10 @@ describe('handleMessage', () => {
 		const result = (await call('tools/list')) as { result: { tools: { name: string }[] } };
 		expect(result.result.tools.map((tool) => tool.name)).toEqual(
 			operations
-				.filter((operation) => operation.scope === 'read')
+				.filter((operation) => operation.scope === 'read' && !operation.restOnly)
 				.map((operation) => operation.name)
 		);
+		expect(result.result.tools.map((tool) => tool.name)).not.toContain('download_document');
 		expect(listTools(reader)[0]).toMatchObject({
 			name: 'list_properties',
 			inputSchema: { type: 'object', properties: {} },

@@ -73,7 +73,7 @@ Danach startest du den Client neu.
 
 Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht alle Daten deines Kontos, auch die persönlichen Daten deiner Mieter. Gib ihn nur Programmen, denen du vertraust.
 
-**Lesen** kann der Assistent Objekte und Einheiten, Mieter, Mietverträge mit Mietänderungen und Kaution, das Mietkonto jedes Vertrags, Salden und Rückstände, den Mahnstand mit Verzugszinsen, Belege, Kostenarten und Umlageschlüssel, Betriebskostenabrechnungen, Hausgeldabrechnungen von Eigentumswohnungen, Ausgaben, Bankumsätze mit dem Zuordnungsvorschlag, Zähler mit dem letzten Stand, Dienstleister, die Auswertung, die [Steuerübersicht](steuer.md) je Objekt und Jahr, Fristen und Aufgaben. Zu jeder gesetzlichen Frist nennt mietkartei die Rechtsgrundlage, und den Wortlaut der Paragraphen, die mietkartei anwendet (Mietrecht des BGB, Betriebskostenverordnung, Heizkostenverordnung, CO2-Kostenaufteilungsgesetz und einzelne Paragraphen des EStG), liest der Assistent in der aktuellen Fassung von [gesetze-im-internet.de](https://www.gesetze-im-internet.de/). So zitiert er das Gesetz statt aus dem Gedächtnis. Eine Rechtsberatung ersetzt das nicht.
+**Lesen** kann der Assistent Objekte und Einheiten, Mieter, Mietverträge mit Mietänderungen und Kaution, das Mietkonto jedes Vertrags, Salden und Rückstände, den Mahnstand mit Verzugszinsen, Belege, Kostenarten und Umlageschlüssel, Betriebskostenabrechnungen, Hausgeldabrechnungen von Eigentumswohnungen, Ausgaben, Bankumsätze mit dem Zuordnungsvorschlag, Zähler mit dem letzten Stand, Dienstleister, Dokumente mit ihrer Zuordnung, die Auswertung, die [Steuerübersicht](steuer.md) je Objekt und Jahr, Fristen und Aufgaben. Zu jeder gesetzlichen Frist nennt mietkartei die Rechtsgrundlage, und den Wortlaut der Paragraphen, die mietkartei anwendet (Mietrecht des BGB, Betriebskostenverordnung, Heizkostenverordnung, CO2-Kostenaufteilungsgesetz und einzelne Paragraphen des EStG), liest der Assistent in der aktuellen Fassung von [gesetze-im-internet.de](https://www.gesetze-im-internet.de/). So zitiert er das Gesetz statt aus dem Gedächtnis. Eine Rechtsberatung ersetzt das nicht.
 
 **Schreiben** darf der Assistent mit Schreibrechten nur Dinge, die etwas hinzufügen:
 
@@ -83,13 +83,14 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 - einen Beleg der Betriebskosten erfassen, bei einer Eigentumswohnung mit den Zahlen der Hausgeldabrechnung,
 - eine Ausgabe erfassen, etwa eine Handwerkerrechnung, für eine Einheit, ein Objekt oder den ganzen Bestand,
 - einen Zählerstand eintragen,
-- einen offenen Bankumsatz einem Mietvertrag zuordnen (als Miete oder Kaution) oder als Ausgabe buchen.
+- einen offenen Bankumsatz einem Mietvertrag zuordnen (als Miete oder Kaution) oder als Ausgabe buchen,
+- ein Dokument zuordnen, etwa eine Rechnung aus dem Posteingang der Ausgabe, zu der sie gehört.
 
-So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab und trägt sie ein. Die Datei selbst legt er nicht in mietkartei ab, das machst du weiterhin unter **Dokumente** oder beim Beleg.
+So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab und trägt sie ein. Die Datei selbst legt er nicht in mietkartei ab, das machst du weiterhin unter **Dokumente**, beim Beleg oder bei der Ausgabe, oder ein Programm lädt sie über die [REST-API](#dokumente-hochladen) hoch.
 
-Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg und Ausgabe eine selbst gewählte `requestId` mit (eine UUID). Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
+Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
 
-Löschen oder ändern kann der Assistent nichts. Gute Clients fragen vor jedem Schreiben nach, ob sie das wirklich tun sollen. Jede Änderung steht unter deinem Namen im Protokoll unter **Einstellungen → Protokoll**.
+Löschen kann der Assistent nichts, ändern nur die Zuordnung eines Dokuments. Gute Clients fragen vor jedem Schreiben nach, ob sie das wirklich tun sollen. Jede Änderung steht unter deinem Namen im Protokoll unter **Einstellungen → Protokoll**.
 
 Außerdem gilt:
 
@@ -108,3 +109,55 @@ curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 ```
 
 `GET /api/v1` listet alle Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
+
+### Dokumente hochladen
+
+Rechnungen, Bescheide und Belege kann ein Programm direkt in mietkartei ablegen, etwa ein Skript, das sie aus [Paperless-ngx](https://docs.paperless-ngx.com/) übernimmt. Dafür braucht der Schlüssel Schreibrechte. Die Datei geht als `multipart/form-data` im Feld `file` an `POST /api/v1/documents`, höchstens 10 MB:
+
+```sh
+curl -H "Authorization: Bearer mk_…" \
+  -F "file=@Rechnung.pdf" \
+  -F "name=Rechnung Heizungswartung" \
+  -F "requestId=7d4f7c55-2a51-4d7c-9a0e-3c1f5b2b8e10" \
+  https://app.mietkartei.de/api/v1/documents
+```
+
+Alle weiteren Felder sind freiwillig:
+
+- `name`: der Name in mietkartei, sonst der Dateiname. Die Dateiendung bleibt erhalten.
+- `propertyId`, `unitId`, `leaseId`, `tenantId`, `costItemId`, `expenseId`: wozu das Dokument gehört, also Objekt, Einheit, Mietvertrag, Mieter, Beleg der Betriebskosten oder Ausgabe. Die Ids liefern die übrigen Endpunkte, etwa `GET /api/v1/expenses`.
+- `requestId`: eine selbst gewählte UUID. Kommt dieselbe noch einmal, legt mietkartei die Datei nicht doppelt ab und antwortet mit dem Dokument vom ersten Mal. Für Paperless-ngx eignet sich eine UUID, die aus der Dokumentnummer abgeleitet ist, dann bleibt auch ein zweiter Lauf des Skripts folgenlos.
+
+Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
+
+`GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
+
+Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (1 GB oder 2.000 Dokumente je Konto) mit `403`.
+
+Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit dem Tag „mietkartei“, lädt sie hoch und entfernt danach das Tag. Es braucht `curl`, `jq` und `uuidgen`, die Tag-Id steht in Paperless-ngx in der Adresse des Tags.
+
+```sh
+#!/bin/sh
+set -eu
+PAPERLESS=https://paperless.example.org
+PAPERLESS_TOKEN=…     # Paperless-ngx: Profil → API-Token
+MIETKARTEI_KEY=mk_…   # mietkartei: Einstellungen → KI-Assistenten, mit Schreibrechten
+TAG=12                # Id des Tags „mietkartei“
+
+curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" \
+  "$PAPERLESS/api/documents/?tags__id__all=$TAG&page_size=100" |
+  jq -r '.results[] | "\(.id)\t\(.title)"' |
+  while IFS="$(printf '\t')" read -r id title; do
+    curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" \
+      -o /tmp/beleg.pdf "$PAPERLESS/api/documents/$id/download/"
+    curl -sf -H "Authorization: Bearer $MIETKARTEI_KEY" \
+      -F "file=@/tmp/beleg.pdf;filename=$title.pdf;type=application/pdf" \
+      -F "requestId=$(uuidgen --sha1 --namespace @url --name "$PAPERLESS/documents/$id")" \
+      https://app.mietkartei.de/api/v1/documents > /dev/null
+    curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" -H "Content-Type: application/json" \
+      -d "{\"documents\": [$id], \"method\": \"remove_tag\", \"parameters\": {\"tag\": $TAG}}" \
+      "$PAPERLESS/api/documents/bulk_edit/" > /dev/null
+  done
+```
+
+Bei einer selbst gehosteten Installation ersetzt du `https://app.mietkartei.de` durch deine Adresse.

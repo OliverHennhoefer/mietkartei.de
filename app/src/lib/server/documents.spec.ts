@@ -16,11 +16,13 @@ import {
 	MAX_ACCOUNT_DOCUMENTS,
 	MAX_ACCOUNT_DOCUMENT_BYTES,
 	MAX_DOCUMENT_BYTES,
+	countUnassignedDocuments,
 	deleteDocument,
 	getDocument,
 	listDocuments,
 	openDocument,
-	storeDocument
+	storeDocument,
+	updateDocumentLinks
 } from './documents';
 import { createLease } from './leases';
 import { openFileStorage } from './storage/fs';
@@ -354,5 +356,41 @@ describe('deleteDocument', () => {
 		expect(await getDocument(db, 'b', id)).toBeDefined();
 		expect(await exists(join(root, 'b', id))).toBe(true);
 		expect(await db.select().from(auditLog).where(eq(auditLog.accountId, 'a'))).toEqual([]);
+	});
+});
+
+describe('storeDocument with an id of the caller', () => {
+	it('keeps the file of the first call when a retry with the same id fails', async () => {
+		const id = '7d4f7c55-2a51-4d7c-9a0e-3c1f5b2b8e10';
+		expect(await storeDocument(db, contextA, { ...pdf, id }, { storage })).toEqual({
+			ok: true,
+			id
+		});
+		const before = await storedFiles();
+		await expect(storeDocument(db, contextA, { ...pdf, id }, { storage })).rejects.toThrow();
+		expect(await storedFiles()).toEqual(before);
+		const opened = await openDocument(db, 'a', id, { storage });
+		expect(await readBody(opened!.body)).toBe('%PDF-1.4 test');
+	});
+});
+
+describe('updateDocumentLinks', () => {
+	it('replaces the links and refuses rows of another account', async () => {
+		const { propertyId } = await seedUnit(db, 'a');
+		const id = await store(contextA, {});
+		expect(await listDocuments(db, 'a', { unassigned: true })).toHaveLength(1);
+		expect(await countUnassignedDocuments(db, 'a')).toBe(1);
+		expect(await updateDocumentLinks(db, contextA, id, { propertyId })).toEqual({ ok: true });
+		expect(await countUnassignedDocuments(db, 'a')).toBe(0);
+		const foreign = await seedUnit(db, 'b');
+		expect(await updateDocumentLinks(db, contextA, id, { propertyId: foreign.propertyId })).toEqual(
+			{ ok: false, reason: 'unknown-link' }
+		);
+		expect(await updateDocumentLinks(db, contextB, id, {})).toEqual({
+			ok: false,
+			reason: 'missing'
+		});
+		expect(await updateDocumentLinks(db, contextA, id, {})).toEqual({ ok: true });
+		expect(await getDocument(db, 'a', id)).toMatchObject({ propertyId: null });
 	});
 });

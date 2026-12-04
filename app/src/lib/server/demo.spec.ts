@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { countUnmatched } from './bank/transactions';
 import type { Database } from './db';
+import { countUnassignedDocuments } from './documents';
 import {
 	associationStatements,
 	auditLog,
@@ -339,13 +340,18 @@ describe('createDemoData', () => {
 		expect(
 			await db.select().from(co2CostSplits).where(eq(co2CostSplits.accountId, 'a'))
 		).toHaveLength(1);
-		// Berger's Mietvertrag and Übergabeprotokoll, and a Grundsteuerbescheid and a gas bill per
-		// past year.
+		// Berger's Mietvertrag and Übergabeprotokoll, a Grundsteuerbescheid and a gas bill per past
+		// year, the craftsmen's invoices of the Ausgaben and two letters in the inbox.
 		const files = await db.select().from(documents).where(eq(documents.accountId, 'a'));
-		expect(files).toHaveLength(2 + 8 + 8);
+		const receipts = files.filter((row) => row.expenseId);
 		expect(files.every((row) => row.mimeType === 'application/pdf')).toBe(true);
 		expect(files.filter((row) => row.costItemId)).toHaveLength(16);
-		expect(storage.files.size).toBe(18);
+		expect(receipts.length).toBeGreaterThanOrEqual(5);
+		// Dated over several years: the year closes the name, e.g. „… 14.07.2021.pdf“.
+		expect(new Set(receipts.map((row) => row.name.slice(-8, -4))).size).toBeGreaterThan(3);
+		expect(await countUnassignedDocuments(db, 'a')).toBe(2);
+		expect(files).toHaveLength(2 + 16 + receipts.length + 2);
+		expect(storage.files.size).toBe(files.length);
 
 		// Only Berger is in arrears, by the two unpaid months before the current one plus the
 		// current month; Schmidt, Yılmaz and Elektro Hartwig owe this month (open on the bank account), the CO₂

@@ -6,6 +6,7 @@ import { formatCents } from '../money';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { expenses, properties, serviceProviders, units } from './db/schema';
 import { assertQuota } from './quotas';
 
@@ -212,7 +213,12 @@ export async function deleteExpense(
 	if (!existing) return 'missing';
 	if (existing.bankTransactionId) return 'from-bank';
 	await runBatch(db, [
-		db.delete(expenses).where(and(eq(expenses.accountId, accountId), eq(expenses.id, expenseId))),
+		// Its receipts stay as documents, without the link.
+		...deleteWithDependents(
+			db,
+			expenses,
+			and(eq(expenses.accountId, accountId), eq(expenses.id, expenseId))
+		),
 		auditEntry(db, context, 'expense', expenseId, 'delete', `${expenseSummary(existing)} gelöscht`)
 	]);
 	return 'deleted';
