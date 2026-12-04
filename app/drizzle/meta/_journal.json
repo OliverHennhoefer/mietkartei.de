@@ -519,6 +519,13 @@
       "when": 1796213313787,
       "tag": "0073_document_storage_state",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1796375900120,
+      "tag": "0074_document_expense",
+      "breakpoints": true
     }
   ]
 }

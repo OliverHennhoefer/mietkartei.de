@@ -31,6 +31,17 @@ import {
 	type TaskCategory
 } from '../db/schema';
 import { deadlineLegalBasis, listDeadlines } from '../deadlines';
+import { documentResponse } from '../document-response';
+import {
+	getDocument,
+	listDocuments,
+	MAX_DOCUMENT_BYTES,
+	openDocument,
+	storeDocument,
+	updateDocumentLinks,
+	type Document,
+	type DocumentLinks
+} from '../documents';
 import { depositSummary, listDepositMovements } from '../deposits';
 import { createExpense, listExpenses } from '../expenses';
 import { findLawSection, listLawSections } from '../law';
@@ -55,6 +66,7 @@ import { loadTaxOverview } from '../tax';
 import { getTenant, listTenants } from '../tenants';
 import { listServiceProviders } from '../service-providers';
 import { expenseCategoryLabels } from '../../labels';
+import { documentName } from '../../forms/documents';
 import type { ExpenseScope } from '../../forms/expenses';
 import { schema, type InputSchema } from './input';
 
@@ -63,10 +75,16 @@ import { schema, type InputSchema } from './input';
 // same checks. Every operation reads and writes through the functions the pages use, scoped to the
 // account of the key's user; writes are audited under that user like a change on the page. Only a
 // few writes are offered, each one adding something and none deleting: a payment, a task (and
-// ticking it off), a cost item, an expense, a meter reading and the assignment of an open bank
-// transaction. So an assistant that reads an invoice or a photo of a meter can book it.
+// ticking it off), a cost item, an expense, a meter reading, the assignment of an open bank
+// transaction, a document and its links. So an assistant that reads an invoice or a photo of a
+// meter can book it, and a document archive such as Paperless-ngx can hand over the file.
 
-export type ApiContext = { db: Database; caller: ApiCaller };
+export type ApiContext = {
+	db: Database;
+	caller: ApiCaller;
+	/** The uploaded file of a multipart call (upload_document). */
+	file?: File;
+};
 
 export type Operation = {
 	/** The MCP tool name. */
@@ -80,6 +98,13 @@ export type Operation = {
 	scope: ApiKeyScope;
 	/** Changes nothing; MCP clients may call it without asking. */
 	readOnly: boolean;
+	/**
+	 * Only under /api/v1, not an MCP tool: it sends or answers a file, which a tool call cannot
+	 * carry. Such an operation may answer with a Response, which the route returns as it is.
+	 */
+	restOnly?: boolean;
+	/** The POST body is multipart/form-data: its text fields are the input, `file` the upload. */
+	multipart?: boolean;
 	input: InputSchema;
 	run(context: ApiContext, input: Record<string, string | number | boolean>): Promise<unknown>;
 };
@@ -206,6 +231,67 @@ function assignmentResult(
 	}
 	if (outcome === 'amount-mismatch') invalid('A transaction of 0 cents cannot be assigned.');
 	return { id: transactionId, status: 'matched' };
+}
+
+const documentLinkFields = {
+	propertyId: { type: 'string', description: 'The property (Objekt) it belongs to.' },
+	unitId: { type: 'string', description: 'The unit (Einheit) it belongs to.' },
+	leaseId: { type: 'string', description: 'The lease (Mietvertrag) it belongs to.' },
+	tenantId: { type: 'string', description: 'The tenant (Mieter) it belongs to.' },
+	costItemId: {
+		type: 'string',
+		description: 'The cost item (Beleg of the Betriebskosten) it is the receipt of.'
+	},
+	expenseId: { type: 'string', description: 'The expense (Ausgabe) it is the receipt of.' }
+} as const;
+
+/** The links of a document call; a link left out is null. */
+function documentLinks(input: Record<string, string | number | boolean>): DocumentLinks {
+	return Object.fromEntries(
+		Object.keys(documentLinkFields).map((key) => [key, (input[key] as string | undefined) ?? null])
+	);
+}
+
+/** A document as the API shows it: without its storage key and uploader. */
+function documentEntry(document: Document) {
+	return {
+		id: document.id,
+		name: document.name,
+		mimeType: document.mimeType,
+		size: document.size,
+		createdAt: document.createdAt,
+		propertyId: document.propertyId,
+		unitId: document.unitId,
+		leaseId: document.leaseId,
+		tenantId: document.tenantId,
+		costItemId: document.costItemId,
+		expenseId: document.expenseId,
+		taskId: document.taskId,
+		sharedWithTenant: document.sharedWithTenant
+	};
+}
+
+/** The answer to a refused upload or assignment. */
+function documentRefused(
+	reason: 'too-large' | 'empty' | 'unknown-link' | 'quota' | 'missing'
+): never {
+	if (reason === 'missing') notFound('Document');
+	if (reason === 'unknown-link') {
+		notFound('A linked record (or a unit or cost item of another property)');
+	}
+	if (reason === 'too-large') {
+		throw new ApiError(
+			413,
+			'too_large',
+			`The file may have at most ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB.`
+		);
+	}
+	if (reason === 'empty') invalid('The file is empty.');
+	throw new ApiError(
+		403,
+		'quota',
+		'The document storage of the account is full. Delete documents that are no longer needed.'
+	);
 }
 
 export const operations: Operation[] = [
@@ -1165,6 +1251,101 @@ export const operations: Operation[] = [
 		input: schema({}),
 		async run({ db, caller }) {
 			return listContraAccounts(db, caller.user.accountId);
+		}
+	},
+	{
+		name: 'list_documents',
+		description:
+			'Lists the documents (Dokumente) of the account, newest first: uploaded files such as a signed lease, an invoice or a letter, with what each belongs to (property, unit, lease, tenant, cost item, expense). unassigned=true lists only the documents linked to nothing yet, e.g. receipts uploaded through the API that still wait to be assigned. The file itself is at GET /api/v1/documents/{id}/file (REST only).',
+		method: 'GET',
+		path: '/documents',
+		scope: 'read',
+		readOnly: true,
+		input: schema({
+			...documentLinkFields,
+			unassigned: {
+				type: 'boolean',
+				description: 'Only documents linked to nothing yet (the inbox).'
+			}
+		}),
+		async run({ db, caller }, input) {
+			const rows = await listDocuments(db, caller.user.accountId, {
+				...(documentLinks(input) as Record<string, string>),
+				unassigned: input.unassigned === true
+			});
+			return rows.map(documentEntry);
+		}
+	},
+	{
+		name: 'upload_document',
+		description: `Uploads a file as a document (REST only): POST /api/v1/documents as multipart/form-data with the file in the field "file" (at most ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB) and the other parameters as text fields. Without links the document lands in the inbox (list_documents with unassigned=true) and is assigned later in the app or with assign_document. PDFs and images are shown in the app; other types are only offered for download.`,
+		method: 'POST',
+		path: '/documents',
+		scope: 'write',
+		readOnly: false,
+		restOnly: true,
+		multipart: true,
+		input: schema({
+			name: {
+				type: 'string',
+				maxLength: 200,
+				description:
+					'The name shown in the app; the file name if left out. The extension of the file is kept.'
+			},
+			...documentLinkFields,
+			...requestId
+		}),
+		async run({ db, caller, file }, input) {
+			const { accountId } = caller.user;
+			const known = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
+			if (known) return documentEntry(known);
+			if (!file) invalid('Send the file in the multipart field "file".');
+			const stored = await storeDocument(db, auditContextOf(caller), {
+				id: input.requestId as string | undefined,
+				name: documentName((input.name as string | undefined) ?? null, file.name),
+				mimeType: file.type,
+				bytes: new Uint8Array(await file.arrayBuffer()),
+				links: documentLinks(input)
+			});
+			if (!stored.ok) documentRefused(stored.reason);
+			return documentEntry((await getDocument(db, accountId, stored.id))!);
+		}
+	},
+	{
+		name: 'download_document',
+		description:
+			'Downloads the file of a document (REST only): GET /api/v1/documents/{id}/file answers with the bytes as uploaded, its type and its name in Content-Disposition.',
+		method: 'GET',
+		path: '/documents/{id}/file',
+		scope: 'read',
+		readOnly: true,
+		restOnly: true,
+		input: schema({ id: id('document') }, ['id']),
+		async run({ db, caller }, input) {
+			const opened = await openDocument(db, caller.user.accountId, String(input.id));
+			if (!opened) notFound('Document');
+			return documentResponse(opened);
+		}
+	},
+	{
+		name: 'assign_document',
+		description:
+			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg). Replaces all links: a link left out is removed, so pass every link the document should keep (see list_documents). A unit or cost item must belong to the given property.',
+		method: 'POST',
+		path: '/documents/{id}/links',
+		scope: 'write',
+		readOnly: false,
+		input: schema({ id: id('document'), ...documentLinkFields }, ['id']),
+		async run({ db, caller }, input) {
+			const documentId = String(input.id);
+			const result = await updateDocumentLinks(
+				db,
+				auditContextOf(caller),
+				documentId,
+				documentLinks(input)
+			);
+			if (!result.ok) documentRefused(result.reason === 'missing' ? 'missing' : 'unknown-link');
+			return documentEntry((await getDocument(db, caller.user.accountId, documentId))!);
 		}
 	}
 ];

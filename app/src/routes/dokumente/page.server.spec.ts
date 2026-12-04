@@ -135,6 +135,45 @@ describe('dokumente', () => {
 	});
 });
 
+describe('dokumente inbox', () => {
+	it('shows the documents linked to nothing and assigns one, back to the filtered list', async () => {
+		await run(actions.upload, { form: { file: pdf('Rechnung.pdf') } });
+		await run(actions.upload, { form: { file: pdf(), propertyId } });
+		expect(await run(load)).toMatchObject({ data: { unassigned: 1 } });
+		const inbox = await documents('/dokumente?unassigned=1');
+		expect(inbox).toMatchObject([{ name: 'Rechnung.pdf' }]);
+
+		expect(
+			await run(actions.assign, {
+				url: `/dokumente?unassigned=1&bearbeiten=${inbox[0].id}&/assign`,
+				form: { documentId: inbox[0].id, propertyId, leaseId }
+			})
+		).toEqual({ redirect: '/dokumente?unassigned=1' });
+		expect(await documents('/dokumente?unassigned=1')).toEqual([]);
+		expect(await documents(`/dokumente?leaseId=${leaseId}`)).toMatchObject([
+			{ name: 'Rechnung.pdf', propertyId, leaseId }
+		]);
+	});
+
+	it('refuses links of another account and unknown documents', async () => {
+		await run(actions.upload, { form: { file: pdf() } });
+		const [document] = await documents();
+		const foreign = await seedUnit(db, 'b');
+		expect(
+			await run(actions.assign, {
+				form: { documentId: document.id, propertyId: foreign.propertyId }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { message: 'Die gewählte Verknüpfung gibt es nicht mehr.' }
+		});
+		expect(
+			await run(actions.assign, { form: { documentId: 'unknown', propertyId } })
+		).toMatchObject({ error: 404 });
+		expect(await run(actions.assign, { form: {} })).toMatchObject({ error: 400 });
+	});
+});
+
 describe('vertraege/[id]/dokumente', () => {
 	it('links an upload to the lease and its property, whatever the form says', async () => {
 		const other = await seedUnit(db, 'a', { propertyName: 'Zweites' });

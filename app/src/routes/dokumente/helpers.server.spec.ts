@@ -58,7 +58,8 @@ describe('loadDocumentLinkOptions', () => {
 			units: [{ id: unitId, label: 'EG links · Lindenstraße 4', propertyId }],
 			leases: [{ id: lease.id, label: 'EG links · Lindenstraße 4 · Erika Mustermann' }],
 			tenants: [{ id: tenantId, label: 'Erika Mustermann' }],
-			costItems: [{ id: costItemId, label: 'Grundsteuer 2025' }]
+			costItems: [{ id: costItemId, label: 'Grundsteuer 2025' }],
+			expenses: []
 		});
 	});
 
@@ -85,7 +86,8 @@ describe('loadDocumentLinkOptions', () => {
 			units: [],
 			leases: [],
 			tenants: [],
-			costItems: []
+			costItems: [],
+			expenses: []
 		});
 		const own = await loadDocumentLinkOptions(db, 'b');
 		expect(own.properties).toHaveLength(1);
@@ -109,6 +111,7 @@ describe('documentRow', () => {
 			leaseId: 'l1',
 			tenantId: null,
 			costItemId: null,
+			expenseId: 'e1',
 			taskId: null,
 			uploadedBy: 'user-a',
 			sharedWithTenant: false,
@@ -124,7 +127,8 @@ describe('documentRow', () => {
 			unitId: null,
 			leaseId: 'l1',
 			tenantId: null,
-			costItemId: null
+			costItemId: null,
+			expenseId: 'e1'
 		});
 	});
 });

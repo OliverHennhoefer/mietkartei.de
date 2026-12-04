@@ -304,16 +304,22 @@ describe('integrity', () => {
 		expect(
 			(await db.select().from(expenses).where(eq(expenses.accountId, 'a'))).length
 		).toBeGreaterThan(0);
-		// The receipts went with their Belege; the lease documents stay with the leases that stay.
+		// The receipts went with their Belege; the lease documents stay with the leases that stay,
+		// the receipts of Ausgaben with the expenses, and the inbox, linked to nothing, stays as well.
 		const kept = new Set(
 			(await db.select().from(leases).where(eq(leases.accountId, 'a'))).map((row) => row.id)
 		);
 		const left = await db.select().from(documents).where(eq(documents.accountId, 'a'));
-		expect(left.map((row) => row.name).sort()).toEqual([
+		const byLease = left.filter((row) => row.leaseId);
+		expect(byLease.map((row) => row.name).sort()).toEqual([
 			'Mietvertrag Berger (unterschrieben).pdf',
 			'Übergabeprotokoll Einzug Berger.pdf'
 		]);
-		expect(left.every((row) => row.leaseId && kept.has(row.leaseId))).toBe(true);
+		expect(byLease.every((row) => kept.has(row.leaseId!))).toBe(true);
+		const others = left.filter((row) => !row.leaseId);
+		expect(others.filter((row) => !row.expenseId).map((row) => row.name)).toHaveLength(2);
+		expect(others.filter((row) => row.expenseId).length).toBeGreaterThan(0);
+		expect(others.every((row) => !row.costItemId)).toBe(true);
 		expect(await db.select().from(tasks).where(eq(tasks.accountId, 'a'))).not.toEqual([]);
 	});
 });

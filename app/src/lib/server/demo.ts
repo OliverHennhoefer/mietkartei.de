@@ -3402,7 +3402,8 @@ export async function createDemoData(
 
 		// Documents to open in the preview: Berger's signed Mietvertrag and Übergabeprotokoll, and
 		// the Grundsteuerbescheid and the gas bill of every past year as the receipts of the
-		// Lindenstraße's Belege, so each statement has a Belegpaket.
+		// Lindenstraße's Belege, so each statement has a Belegpaket; the craftsmen's invoices as the
+		// receipts of their Ausgaben; two letters in the inbox of unassigned documents.
 		const landlord = addressLines(await landlordAddress(db, accountId));
 		const berger = ['Frau Lena Berger', 'Lindenstraße 12', '10969 Berlin'];
 		const moveIn = at(-7, '01-01');
@@ -3480,7 +3481,69 @@ export async function createDemoData(
 						]
 					)
 				}))
-			))
+			)),
+			// The craftsmen's invoices of the repairs and modernisations, as receipts of their
+			// Ausgaben, back to the oldest one.
+			...(await Promise.all(
+				expenseRows
+					.filter(
+						(row) =>
+							(row.category === 'maintenance' || row.category === 'modernization') &&
+							row.serviceProviderId &&
+							row.date < date
+					)
+					.map(async (row) => {
+						const provider = serviceProviderRows.find((p) => p.id === row.serviceProviderId)!;
+						return {
+							name: `Rechnung ${provider.name} ${formatDate(row.date)}.pdf`,
+							links: {
+								expenseId: row.id!,
+								propertyId: row.propertyId ?? null,
+								unitId: row.unitId ?? null
+							},
+							bytes: await letter(
+								[provider.name, provider.service, `Tel. ${provider.phone}`],
+								landlord,
+								row.date,
+								`Rechnung: ${row.description}`,
+								[
+									`Für die ausgeführten Arbeiten berechnen wir ${formatCents(row.amount)} einschließlich 19 % Umsatzsteuer.`,
+									'Der Betrag ist innerhalb von 14 Tagen ohne Abzug fällig.'
+								]
+							)
+						};
+					})
+			)),
+			// The inbox: two letters a document archive such as Paperless-ngx handed over through
+			// the API, not yet assigned to anything.
+			{
+				name: `Feuerstättenbescheid ${Y}.pdf`,
+				links: {},
+				bytes: await letter(
+					[chimneySweep.name, chimneySweep.service, `Tel. ${chimneySweep.phone}`],
+					landlord,
+					soFar(at(0, '03-18')),
+					'Feuerstättenbescheid Lindenstraße 12',
+					[
+						'Für die Gaszentralheizung im Keller sind jährlich eine Abgasmessung und alle zwei Jahre eine Feuerstättenschau durchzuführen.',
+						'Die nächste Feuerstättenschau ist bis zum 30.06. des übernächsten Jahres fällig.'
+					]
+				)
+			},
+			{
+				name: `Angebot Winterdienst ${Y}-${Y + 1}.pdf`,
+				links: {},
+				bytes: await letter(
+					[caretaker.name, caretaker.service, `Tel. ${caretaker.phone}`],
+					landlord,
+					soFar(at(0, '10-02')),
+					'Angebot Winterdienst Lindenstraße 12',
+					[
+						`Für Räumen und Streuen des Gehwegs und des Hofs vom 1. November bis 31. März bieten wir eine Pauschale von ${formatCents(Math.round(54000 * thisYearIndex))} an.`,
+						'Bei Auftrag bis Ende Oktober ist der Winterdienst ab dem ersten Schneefall eingeplant.'
+					]
+				)
+			}
 		];
 		for (const file of files) {
 			const stored = await storeDocument(
@@ -3509,7 +3572,9 @@ export async function createDemoData(
 				operatingCostStatements,
 				inArray(operatingCostStatements.propertyId, propertyIds)
 			),
-			...ids(expenseRows).map((group) => db.delete(expenses).where(inArray(expenses.id, group))),
+			...ids(expenseRows).flatMap((group) =>
+				deleteWithDependents(db, expenses, inArray(expenses.id, group))
+			),
 			...ids(otherRows).map((group) =>
 				db.delete(otherBookings).where(inArray(otherBookings.id, group))
 			),

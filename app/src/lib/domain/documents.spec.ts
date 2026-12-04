@@ -107,13 +107,27 @@ describe('describeDocumentLinks', () => {
 		units: [{ id: 'u1', label: 'EG links · Lindenstraße 4', propertyId: 'p1' }],
 		leases: [{ id: 'l1', label: 'EG links · Lindenstraße 4 · Erika Mustermann' }],
 		tenants: [{ id: 't1', label: 'Erika Mustermann' }],
-		costItems: [{ id: 'c1', label: 'Grundsteuer 2025' }]
+		costItems: [{ id: 'c1', label: 'Grundsteuer 2025' }],
+		expenses: [
+			{
+				id: 'e1',
+				label: '03.03.2025 · Heizungswartung · 240,00 €',
+				href: '/auswertung/ausgaben?jahr=2025&bearbeiten=e1'
+			}
+		]
 	};
 
 	it('lists every known link with its page, in a fixed order', () => {
 		expect(
 			describeDocumentLinks(
-				{ propertyId: 'p1', unitId: 'u1', leaseId: 'l1', tenantId: 't1', costItemId: 'c1' },
+				{
+					propertyId: 'p1',
+					unitId: 'u1',
+					leaseId: 'l1',
+					tenantId: 't1',
+					costItemId: 'c1',
+					expenseId: 'e1'
+				},
 				options
 			)
 		).toEqual([
@@ -125,21 +139,40 @@ describe('describeDocumentLinks', () => {
 				href: '/vertraege/l1'
 			},
 			{ kind: 'tenantId', label: 'Erika Mustermann', href: '/mieter/t1' },
-			{ kind: 'costItemId', label: 'Grundsteuer 2025', href: '/betriebskosten/belege/c1' }
+			{ kind: 'costItemId', label: 'Grundsteuer 2025', href: '/betriebskosten/belege/c1' },
+			{
+				kind: 'expenseId',
+				label: '03.03.2025 · Heizungswartung · 240,00 €',
+				href: '/auswertung/ausgaben?jahr=2025&bearbeiten=e1'
+			}
 		]);
 	});
 
 	it('skips null links, unknown ids and omitted kinds', () => {
 		expect(
 			describeDocumentLinks(
-				{ propertyId: null, unitId: 'gone', leaseId: 'l1', tenantId: null, costItemId: null },
+				{
+					propertyId: null,
+					unitId: 'gone',
+					leaseId: 'l1',
+					tenantId: null,
+					costItemId: null,
+					expenseId: null
+				},
 				options,
 				['leaseId']
 			)
 		).toEqual([]);
 		expect(
 			describeDocumentLinks(
-				{ propertyId: 'p1', unitId: null, leaseId: 'l1', tenantId: null, costItemId: null },
+				{
+					propertyId: 'p1',
+					unitId: null,
+					leaseId: 'l1',
+					tenantId: null,
+					costItemId: null,
+					expenseId: null
+				},
 				options,
 				['leaseId']
 			)

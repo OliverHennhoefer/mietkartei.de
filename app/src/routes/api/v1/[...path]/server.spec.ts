@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { contextA, seedLease, seedUnit, testDatabase } from '#lib/server/testing.ts';
+import { createExpense } from '#lib/server/expenses.ts';
+import { contextA, memoryStorage, seedLease, seedUnit, testDatabase } from '#lib/server/testing.ts';
 import { GET, POST } from './+server';
 
 const env = vi.hoisted(() => ({
@@ -14,10 +15,17 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock('$app/env/private', () => env);
 
+const storage = vi.hoisted(() => ({ current: undefined as unknown }));
+vi.mock('#lib/server/storage/index.ts', async (original) => ({
+	...(await original<typeof import('#lib/server/storage/index.ts')>()),
+	getStorage: async () => storage.current
+}));
+
 let db: Database;
 let key: string;
 
 beforeEach(async () => {
+	storage.current = memoryStorage();
 	db = await testDatabase();
 	const created = await createApiKey(db, contextA, {
 		name: 'Test',
@@ -31,7 +39,12 @@ beforeEach(async () => {
 /** Calls the API at the path below /api/v1, with the key unless told otherwise. */
 async function call(
 	path: string,
-	options: { method?: 'GET' | 'POST'; key?: string | null; body?: string; address?: string } = {}
+	options: {
+		method?: 'GET' | 'POST';
+		key?: string | null;
+		body?: string | FormData;
+		address?: string;
+	} = {}
 ) {
 	const url = new URL(`/api/v1${path}`, 'http://localhost');
 	const headers = new Headers();
@@ -48,7 +61,33 @@ async function call(
 		getClientAddress: () => options.address ?? '10.0.0.1'
 	} as never;
 	const response = await (method === 'GET' ? GET : POST)(event);
-	return { status: response.status, headers: response.headers, body: await response.json() };
+	const json = response.headers.get('content-type')?.startsWith('application/json');
+	return {
+		status: response.status,
+		headers: response.headers,
+		body: json ? await response.json() : await response.text()
+	};
+}
+
+async function writeKey() {
+	const created = await createApiKey(db, contextA, {
+		name: 'Paperless',
+		scope: 'write',
+		lifetimeDays: 30
+	});
+	if (!created.ok) throw new Error(created.reason);
+	return created.key;
+}
+
+/** A multipart body with a PDF in `file` and the given text fields. */
+function upload(fields: Record<string, string> = {}, file?: File) {
+	const form = new FormData();
+	form.set(
+		'file',
+		file ?? new File(['%PDF-1.4 Rechnung'], 'Rechnung.pdf', { type: 'application/pdf' })
+	);
+	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+	return form;
 }
 
 describe('/api/v1', () => {
@@ -135,5 +174,123 @@ describe('/api/v1', () => {
 		expect((await call('/leases?sort=name')).status).toBe(400);
 		expect((await call('/leases', { method: 'POST', body: '{}' })).status).toBe(405);
 		expect((await call('/tasks/x/done')).status).toBe(405);
+	});
+});
+
+describe('/api/v1/documents', () => {
+	it('uploads a file into the inbox, lists and downloads it', async () => {
+		const writer = await writeKey();
+		const uploaded = await call('/documents', {
+			method: 'POST',
+			key: writer,
+			body: upload({ name: 'Schornsteinfeger 2026' })
+		});
+		expect(uploaded.status).toBe(200);
+		expect(uploaded.body.data).toMatchObject({
+			name: 'Schornsteinfeger 2026.pdf',
+			mimeType: 'application/pdf',
+			size: 17,
+			propertyId: null,
+			expenseId: null
+		});
+		expect(uploaded.body.data).not.toHaveProperty('storageKey');
+		const { id } = uploaded.body.data;
+
+		const inbox = await call('/documents?unassigned=true');
+		expect(inbox.body.data).toMatchObject([{ id }]);
+		const file = await call(`/documents/${id}/file`);
+		expect(file.status).toBe(200);
+		expect(file.headers.get('content-type')).toBe('application/pdf');
+		expect(file.headers.get('content-disposition')).toContain('attachment');
+		expect(file.body).toBe('%PDF-1.4 Rechnung');
+		expect((await call('/documents/unknown/file')).status).toBe(404);
+	});
+
+	it('stores a file once per requestId and links it on upload', async () => {
+		const writer = await writeKey();
+		const { propertyId } = await seedUnit(db, 'a');
+		const requestId = '7d4f7c55-2a51-4d7c-9a0e-3c1f5b2b8e10';
+		const body = () => upload({ requestId, propertyId });
+		const first = await call('/documents', { method: 'POST', key: writer, body: body() });
+		const again = await call('/documents', { method: 'POST', key: writer, body: body() });
+		expect(first.body.data).toMatchObject({ id: requestId, propertyId });
+		expect(again.body.data).toEqual(first.body.data);
+		expect((await call('/documents')).body.data).toHaveLength(1);
+		expect((await call('/documents?unassigned=true')).body.data).toEqual([]);
+	});
+
+	it('assigns a document from the inbox to an expense', async () => {
+		const writer = await writeKey();
+		const { propertyId } = await seedUnit(db, 'a');
+		const expense = await createExpense(db, contextA, {
+			date: '2026-03-01',
+			amount: 24000,
+			category: 'maintenance',
+			scope: { kind: 'property', id: propertyId },
+			description: 'Heizungswartung'
+		});
+		if (!expense.ok) throw new Error(expense.reason);
+		const { id } = (await call('/documents', { method: 'POST', key: writer, body: upload() })).body
+			.data;
+		const linked = await call(`/documents/${id}/links`, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ expenseId: expense.id, propertyId })
+		});
+		expect(linked.body.data).toMatchObject({ id, expenseId: expense.id, propertyId });
+		expect((await call(`/documents?expenseId=${expense.id}`)).body.data).toHaveLength(1);
+		const foreign = await seedUnit(db, 'b');
+		const refused = await call(`/documents/${id}/links`, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ propertyId: foreign.propertyId })
+		});
+		expect(refused.status).toBe(404);
+		expect(
+			(
+				await call('/documents/unknown/links', {
+					method: 'POST',
+					key: writer,
+					body: JSON.stringify({})
+				})
+			).status
+		).toBe(404);
+	});
+
+	it('refuses uploads without a write key, a file or a multipart body', async () => {
+		expect((await call('/documents', { method: 'POST', body: upload() })).body.error.code).toBe(
+			'forbidden'
+		);
+		const writer = await writeKey();
+		const missing = new FormData();
+		missing.set('name', 'Ohne Datei');
+		const noFile = await call('/documents', { method: 'POST', key: writer, body: missing });
+		expect(noFile.status).toBe(400);
+		expect(noFile.body.error.message).toBe('Send the file in the multipart field "file".');
+		const json = await call('/documents', { method: 'POST', key: writer, body: '{}' });
+		expect(json.status).toBe(415);
+		const empty = await call('/documents', {
+			method: 'POST',
+			key: writer,
+			body: upload({}, new File([''], 'leer.pdf'))
+		});
+		expect(empty.status).toBe(400);
+		const unknown = await call('/documents', {
+			method: 'POST',
+			key: writer,
+			body: upload({ color: 'blau' })
+		});
+		expect(unknown.body.error.message).toBe('Unknown parameter "color".');
+	});
+
+	it('lists the upload and the download in the index, but not as MCP tools', async () => {
+		const { body } = await call('');
+		expect(body.operations).toContainEqual(
+			expect.objectContaining({ method: 'POST', path: '/api/v1/documents', body: 'multipart' })
+		);
+		const download = body.operations.find(
+			(operation: { path: string }) => operation.path === '/api/v1/documents/{id}/file'
+		);
+		expect(download).not.toHaveProperty('tool');
 	});
 });

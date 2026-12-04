@@ -10,6 +10,12 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Dokumente über die REST-API hochladen: `POST /api/v1/documents` nimmt eine Datei als `multipart/form-data` an, wahlweise gleich zugeordnet und mit `requestId` gegen doppelte Uploads. So übernimmt ein Skript etwa Belege aus Paperless-ngx; die Anleitung unter [KI-Assistenten](https://docs.mietkartei.de/anleitungen/ki-assistenten/#dokumente-hochladen) enthält ein Beispiel. Dazu kommen `GET /api/v1/documents`, `GET /api/v1/documents/{id}/file` und `POST /api/v1/documents/{id}/links`.
+- Posteingang unter **Dokumente**: Dokumente ohne Zuordnung zeigt mietkartei mit einem Hinweis an und filtert auf Wunsch nach ihnen. Ein Klick auf den Namen öffnet das Dokument, dort ordnest du es einem Objekt, einer Einheit, einem Mietvertrag, einem Mieter, einem Beleg oder einer Ausgabe zu, auch nachträglich.
+- Belege für Ausgaben: Beim Erfassen oder Bearbeiten einer Ausgabe hängst du die Rechnung als PDF oder Foto an. Die Liste der Ausgaben zeigt sie in der Spalte **Beleg**, unter **Dokumente** steht sie bei der Ausgabe. Wird die Ausgabe gelöscht, bleibt das Dokument erhalten.
+
 ## [0.4.1] - 2026-12-02
 
 ### Behoben
