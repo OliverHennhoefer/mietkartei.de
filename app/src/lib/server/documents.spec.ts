@@ -27,7 +27,15 @@ import {
 import { createLease } from './leases';
 import { openFileStorage } from './storage/fs';
 import type { Storage } from './storage';
-import { contextA, contextB, leaseInput, seedTenant, seedUnit, testDatabase } from './testing';
+import {
+	contextA,
+	contextB,
+	leaseInput,
+	seedLease,
+	seedTenant,
+	seedUnit,
+	testDatabase
+} from './testing';
 
 let db: Database;
 let root: string;
@@ -367,7 +375,9 @@ describe('storeDocument with an id of the caller', () => {
 			id
 		});
 		const before = await storedFiles();
-		await expect(storeDocument(db, contextA, { ...pdf, id }, { storage })).rejects.toThrow();
+		await expect(
+			storeDocument(db, contextA, { ...pdf, id, bytes: bytes('%PDF-1.4 other') }, { storage })
+		).rejects.toThrow();
 		expect(await storedFiles()).toEqual(before);
 		const opened = await openDocument(db, 'a', id, { storage });
 		expect(await readBody(opened!.body)).toBe('%PDF-1.4 test');
@@ -392,5 +402,22 @@ describe('updateDocumentLinks', () => {
 		});
 		expect(await updateDocumentLinks(db, contextA, id, {})).toEqual({ ok: true });
 		expect(await getDocument(db, 'a', id)).toMatchObject({ propertyId: null });
+	});
+
+	it('stops sharing a document with tenants once it leaves their lease', async () => {
+		const { unitId, propertyId } = await seedUnit(db, 'a');
+		const second = await seedUnit(db, 'a', { name: 'OG' });
+		const lease = { id: await seedLease(db, 'a', unitId) };
+		const other = { id: await seedLease(db, 'a', second.unitId) };
+		const id = await store(contextA, { links: { leaseId: lease.id } });
+		await db.update(documents).set({ sharedWithTenant: true }).where(eq(documents.id, id));
+		// Linking more to the same lease keeps the sharing.
+		await updateDocumentLinks(db, contextA, id, { leaseId: lease.id, propertyId });
+		expect(await getDocument(db, 'a', id)).toMatchObject({ sharedWithTenant: true });
+		await updateDocumentLinks(db, contextA, id, { leaseId: other.id });
+		expect(await getDocument(db, 'a', id)).toMatchObject({
+			leaseId: other.id,
+			sharedWithTenant: false
+		});
 	});
 });
