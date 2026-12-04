@@ -1318,7 +1318,13 @@ export const operations: Operation[] = [
 				if (winner) return documentEntry(winner);
 				throw error;
 			}
-			if (!stored.ok) documentRefused(stored.reason);
+			if (!stored.ok) {
+				// The first call may have filled the quota with this very document.
+				const winner =
+					input.requestId && (await getDocument(db, accountId, String(input.requestId)));
+				if (winner) return documentEntry(winner);
+				documentRefused(stored.reason);
+			}
 			return documentEntry((await getDocument(db, accountId, stored.id))!);
 		}
 	},

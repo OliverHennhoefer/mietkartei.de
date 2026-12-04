@@ -69,36 +69,49 @@ describe('loadDocumentLinkOptions', () => {
 		});
 	});
 
-	it('lists expenses newest first, each leading to its year and, unless from the bank, its dialog', async () => {
+	it('offers the expenses of the last three years and older ones a document names', async () => {
 		const db = await testDatabase();
-		await db.insert(expenses).values([
-			{
-				id: 'e1',
-				accountId: 'a',
-				date: '2024-05-02',
-				amount: 24000,
-				category: 'maintenance',
-				description: 'Heizungswartung'
-			},
-			{
-				id: 'e2',
-				accountId: 'a',
-				date: '2025-01-15',
-				amount: 9800,
-				category: 'other',
-				description: 'Schornsteinfeger'
-			}
-		]);
+		const year = Number(new Date().toISOString().slice(0, 4));
+		const expense = (id: string, date: string, amount: number, description: string) => ({
+			id,
+			accountId: 'a',
+			date,
+			amount,
+			category: 'maintenance' as const,
+			description
+		});
+		await db
+			.insert(expenses)
+			.values([
+				expense('e1', `${year - 2}-05-02`, 24000, 'Heizungswartung'),
+				expense('e2', `${year}-01-15`, 9800, 'Schornsteinfeger'),
+				expense('old', `${year - 5}-03-01`, 5000, 'Alt'),
+				expense('linked', `${year - 6}-03-01`, 7000, 'Alt mit Beleg')
+			]);
+		await db.insert(documents).values({
+			id: 'd1',
+			accountId: 'a',
+			name: 'Rechnung.pdf',
+			mimeType: 'application/pdf',
+			size: 1,
+			storageKey: 'a/d1',
+			expenseId: 'linked'
+		});
 		expect((await loadDocumentLinkOptions(db, 'a')).expenses).toEqual([
 			{
 				id: 'e2',
-				label: '15.01.2025 · Schornsteinfeger · 98,00\u00a0€',
-				href: '/auswertung/ausgaben?jahr=2025&bearbeiten=e2'
+				label: `15.01.${year} · Schornsteinfeger · 98,00\u00a0€`,
+				href: `/auswertung/ausgaben?jahr=${year}&bearbeiten=e2`
 			},
 			{
 				id: 'e1',
-				label: '02.05.2024 · Heizungswartung · 240,00\u00a0€',
-				href: '/auswertung/ausgaben?jahr=2024&bearbeiten=e1'
+				label: `02.05.${year - 2} · Heizungswartung · 240,00\u00a0€`,
+				href: `/auswertung/ausgaben?jahr=${year - 2}&bearbeiten=e1`
+			},
+			{
+				id: 'linked',
+				label: `01.03.${year - 6} · Alt mit Beleg · 70,00\u00a0€`,
+				href: `/auswertung/ausgaben?jahr=${year - 6}&bearbeiten=linked`
 			}
 		]);
 	});

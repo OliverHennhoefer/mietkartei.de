@@ -17,9 +17,20 @@ const mutating = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 /** Paths that take form posts from anywhere. */
 const openPaths = new Set(['/oauth/token']);
 
-/** Whether a request is a form post from another site (or none), which has to be refused. */
+/**
+ * Whether a request is a form post from another site (or none), which has to be refused. A call of
+ * the REST API with an API key is none: a form of another site cannot send an Authorization
+ * header, and the API never looks at the session cookie. An upload script (POST /api/v1/documents
+ * as multipart/form-data) sends no Origin.
+ */
 export function isCrossSiteForm(request: Request, url: URL): boolean {
 	if (!mutating.has(request.method) || openPaths.has(url.pathname)) return false;
+	if (
+		url.pathname.startsWith('/api/v1/') &&
+		/^Bearer\s/i.test(request.headers.get('authorization') ?? '')
+	) {
+		return false;
+	}
 	const type = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
 	if (type && !formTypes.has(type)) return false;
 	return request.headers.get('origin') !== url.origin;

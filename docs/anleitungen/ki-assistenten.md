@@ -134,7 +134,7 @@ Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (1 GB oder 2.000 Dokumente je Konto) mit `403`.
 
-Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit den Tags „Mietkartei“ und „Posteingang“, lädt sie hoch und entfernt danach nur das Tag „Posteingang“, und das nur, wenn mietkartei den Upload mit `200` oder `201` bestätigt hat. Es braucht `curl`, `jq` und `uuidgen`. Die Tag-Ids stehen in Paperless-ngx in der Adresse des jeweiligen Tags. `IMPORT_ID` erzeugst du einmal mit `uuidgen` und behältst sie: Aus ihr und der Paperless-Nummer entsteht die `requestId`, so legt auch ein zweiter Lauf nichts doppelt an. Beliefert ein Paperless mehrere mietkartei-Konten, bekommt jedes Konto seine eigene `IMPORT_ID`.
+Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit den Tags „Mietkartei“ und „Posteingang“, lädt sie hoch und entfernt danach nur das Tag „Posteingang“. Das tut es nur, wenn Paperless wirklich ein PDF geliefert und mietkartei den Upload mit `200` oder `201` bestätigt hat; sonst bleibt das Tag und der nächste Lauf versucht es noch einmal. Kann es die Liste aus Paperless nicht laden, bricht es ab. Es braucht `curl`, `jq` und `uuidgen`. Die Tag-Ids stehen in Paperless-ngx in der Adresse des jeweiligen Tags. `IMPORT_ID` erzeugst du einmal mit `uuidgen` und behältst sie: Aus ihr und der Paperless-Nummer entsteht die `requestId`, so legt auch ein zweiter Lauf nichts doppelt an. Beliefert ein Paperless mehrere mietkartei-Konten, bekommt jedes Konto seine eigene `IMPORT_ID`.
 
 ```sh
 #!/bin/sh
@@ -148,28 +148,40 @@ TAG_POSTEINGANG=12    # Id des Tags „Posteingang“, wird nach dem Upload entf
 IMPORT_ID=…           # einmal mit uuidgen erzeugen und behalten
 
 FILE=$(mktemp)
-trap 'rm -f "$FILE"' EXIT
+LIST=$(mktemp)
+trap 'rm -f "$FILE" "$LIST"' EXIT
 
-curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" \
-  "$PAPERLESS/api/documents/?tags__id__all=$TAG_MIETKARTEI,$TAG_POSTEINGANG&page_size=100" |
-  jq -r '.results[] | "\(.id)\t\(.title)"' |
-  while IFS="$(printf '\t')" read -r id title; do
-    curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" \
-      -o "$FILE" "$PAPERLESS/api/documents/$id/download/"
-    status=$(curl -s -o /dev/null -w '%{http_code}' \
-      -H "Authorization: Bearer $MIETKARTEI_KEY" \
-      -F "file=@$FILE;filename=beleg.pdf;type=application/pdf" \
-      --form-string "name=$title" \
-      --form-string "requestId=$(uuidgen --sha1 --namespace "$IMPORT_ID" --name "$id")" \
-      "$MIETKARTEI/api/v1/documents")
-    if [ "$status" != 200 ] && [ "$status" != 201 ]; then
-      echo "Paperless-Dokument $id: mietkartei antwortet mit $status, das Tag bleibt." >&2
-      continue
-    fi
-    curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" -H "Content-Type: application/json" \
-      -d "{\"documents\": [$id], \"method\": \"remove_tag\", \"parameters\": {\"tag\": $TAG_POSTEINGANG}}" \
-      "$PAPERLESS/api/documents/bulk_edit/" > /dev/null
-  done
+# Erst alle passenden Dokumente sammeln, Seite für Seite. Scheitert eine Seite, bricht das Skript ab.
+url="$PAPERLESS/api/documents/?tags__id__all=$TAG_MIETKARTEI,$TAG_POSTEINGANG&page_size=100"
+while [ -n "$url" ]; do
+  page=$(curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" "$url")
+  printf '%s\n' "$page" | jq -r '.results[] | "\(.id)\t\(.title)"' >> "$LIST"
+  url=$(printf '%s\n' "$page" | jq -r '.next // empty')
+done
+
+while IFS="$(printf '\t')" read -r id title; do
+  code=$(curl -s -o "$FILE" -w '%{http_code}' -H "Authorization: Token $PAPERLESS_TOKEN" \
+    "$PAPERLESS/api/documents/$id/download/")
+  if [ "$code" != 200 ] || [ "$(head -c 5 "$FILE")" != "%PDF-" ]; then
+    echo "Paperless-Dokument $id: kein PDF erhalten (Status $code), übersprungen." >&2
+    continue
+  fi
+  request_id=$(uuidgen --sha1 --namespace "$IMPORT_ID" --name "$id")
+  [ -n "$request_id" ]
+  status=$(curl -s -o /dev/null -w '%{http_code}' \
+    -H "Authorization: Bearer $MIETKARTEI_KEY" \
+    -F "file=@$FILE;filename=beleg.pdf;type=application/pdf" \
+    --form-string "name=$title" \
+    --form-string "requestId=$request_id" \
+    "$MIETKARTEI/api/v1/documents")
+  if [ "$status" != 200 ] && [ "$status" != 201 ]; then
+    echo "Paperless-Dokument $id: mietkartei antwortet mit $status, das Tag bleibt." >&2
+    continue
+  fi
+  curl -sf -H "Authorization: Token $PAPERLESS_TOKEN" -H "Content-Type: application/json" \
+    -d "{\"documents\": [$id], \"method\": \"remove_tag\", \"parameters\": {\"tag\": $TAG_POSTEINGANG}}" \
+    "$PAPERLESS/api/documents/bulk_edit/" > /dev/null
+done < "$LIST"
 ```
 
 Bei einer selbst gehosteten Installation setzt du `MIETKARTEI` auf deine Adresse.

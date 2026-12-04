@@ -138,6 +138,29 @@ describe('handle', () => {
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
+	it('lets an upload script post multipart to the API with its key and without an Origin', async () => {
+		const upload = (headers: Record<string, string>) => {
+			const form = new FormData();
+			form.set('file', new File(['%PDF-1.4 x'], 'beleg.pdf', { type: 'application/pdf' }));
+			const request = new Request('http://localhost/api/v1/documents', {
+				method: 'POST',
+				headers,
+				body: form
+			});
+			return { url: new URL(request.url), request, locals: {}, cookies: new Map() };
+		};
+		const resolve = vi.fn(async () => new Response('ok'));
+		const keyed = (await handle({
+			event: upload({ authorization: 'Bearer mk_test' }),
+			resolve
+		} as never)) as Response;
+		expect(keyed.status).toBe(200);
+		expect(resolve).toHaveBeenCalledTimes(1);
+		const keyless = (await handle({ event: upload({}), resolve } as never)) as Response;
+		expect(keyless.status).toBe(403);
+		expect(resolve).toHaveBeenCalledTimes(1);
+	});
+
 	it('lets a page widen form-action for the redirect its form answers with', async () => {
 		const { token } = await createSession(db, 'user-a');
 		const event = routeEvent(db, {
