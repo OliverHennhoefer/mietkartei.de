@@ -5,6 +5,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import CreateButton from '#lib/components/CreateButton.svelte';
+	import DocumentLink from '#lib/components/DocumentLink.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import Sections from '../Sections.svelte';
@@ -69,6 +70,17 @@
 	});
 	const createdShown = $derived(
 		creating ? undefined : (createdYear ?? (form && 'created' in form ? form.year : undefined))
+	);
+	// A receipt the create dialog's server refused, while the expense itself was saved.
+	let createdReceiptError = $state<string>();
+	$effect(() => {
+		if (creating) createdReceiptError = undefined;
+	});
+	const receiptRefused = $derived(
+		creating
+			? undefined
+			: (createdReceiptError ??
+					(form && 'receiptError' in form ? (form.receiptError as string | undefined) : undefined))
 	);
 
 	/**
@@ -137,6 +149,9 @@
 			<a href="?jahr={createdShown}">Ausgaben {createdShown} anzeigen</a>{/if}
 	</p>
 {/if}
+{#if receiptRefused}
+	<p class="error" role="alert">{receiptRefused}</p>
+{/if}
 
 <h2>Ausgaben {data.year}</h2>
 {#if data.expenses.length === 0}
@@ -155,6 +170,7 @@
 					<SortHeader {sort} key="scope">Betrifft</SortHeader>
 					<SortHeader {sort} key="serviceProvider">Dienstleister</SortHeader>
 					<SortHeader {sort} key="amount" class="num">Betrag</SortHeader>
+					<th>Beleg</th>
 					<th><span class="visually-hidden">Aktion</span></th>
 				</tr>
 			</thead>
@@ -177,6 +193,13 @@
 							{expense.serviceProviderName ?? 'Unbekannt'}
 						</td>
 						<td class="number"><Money cents={expense.amount} /></td>
+						<td class="receipts">
+							{#each data.receipts[expense.id] ?? [] as receipt (receipt.id)}
+								<DocumentLink document={receipt} />
+							{:else}
+								<span class="muted">–</span>
+							{/each}
+						</td>
 						<td class="action">
 							{#if expense.bankTransactionId}
 								<a href="/bank?umsatz={expense.bankTransactionId}"><Badge>aus Bank</Badge></a>
@@ -227,7 +250,11 @@
 		action="?/create"
 		submitLabel="Ausgabe erfassen"
 		close="/auswertung/ausgaben?jahr={data.year}"
-		onsaved={(saved) => (createdYear = Number(saved?.year))}
+		onsaved={(saved) => {
+			createdYear = Number(saved?.year);
+			createdReceiptError = saved?.receiptError as string | undefined;
+		}}
+		upload
 	>
 		{@render expenseFields(values, errors, true)}
 		<datalist id="expense-descriptions">
@@ -317,6 +344,12 @@
 				{/each}
 			</select>
 		</Field>
+		<Field
+			label={create ? 'Beleg (optional)' : 'Beleg hinzufügen'}
+			hint="Die Rechnung oder Quittung als PDF oder Foto, höchstens 10 MB. Sie liegt danach auch unter Dokumente."
+		>
+			<input type="file" name="receipt" accept="application/pdf,image/*" />
+		</Field>
 	</div>
 {/snippet}
 
@@ -331,9 +364,20 @@
 			)} wirklich löschen?"
 			close="/auswertung/ausgaben?jahr={data.year}"
 			error={form && 'message' in form ? form.message : undefined}
+			upload
 		>
 			<input type="hidden" name="id" value={data.editing.id} />
 			{@render expenseFields(editValues, editErrors, false)}
+			{#if data.receipts[data.editing.id]?.length}
+				<dl class="details">
+					<dt>Beleg</dt>
+					<dd>
+						{#each data.receipts[data.editing.id] as receipt (receipt.id)}
+							<DocumentLink document={receipt} /><br />
+						{/each}
+					</dd>
+				</dl>
+			{/if}
 		</FormDialog>
 	{/key}
 {/if}
@@ -353,6 +397,13 @@
 	}
 	.action {
 		text-align: right;
+	}
+	.receipts {
+		max-width: 14rem;
+		overflow-wrap: anywhere;
+	}
+	.receipts > :global(a) {
+		display: block;
 	}
 	.action a {
 		text-decoration: none;

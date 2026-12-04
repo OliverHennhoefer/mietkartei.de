@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNull, lte, sql, sum } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
@@ -6,7 +6,16 @@ import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { discardFiles } from './document-safety';
-import { costItems, documents, leases, properties, tasks, tenants, units } from './db/schema';
+import {
+	costItems,
+	documents,
+	expenses,
+	leases,
+	properties,
+	tasks,
+	tenants,
+	units
+} from './db/schema';
 import { getStorage, storageKey, type Storage } from './storage';
 
 // Documents (Dokumente): uploaded files such as the signed lease, a receipt or a letter. The
@@ -30,6 +39,8 @@ export type DocumentLinks = {
 	leaseId?: string | null;
 	tenantId?: string | null;
 	costItemId?: string | null;
+	/** The Ausgabe the document is the receipt of. */
+	expenseId?: string | null;
 	/** The Schadensmeldung a photo came with; set by the Mieterportal only. */
 	taskId?: string | null;
 };
@@ -40,6 +51,9 @@ export type DocumentFilter = {
 	leaseId?: string;
 	tenantId?: string;
 	costItemId?: string;
+	expenseId?: string;
+	/** Only the documents linked to nothing yet: the inbox of uploads, e.g. from the API. */
+	unassigned?: boolean;
 };
 
 export type DocumentError = 'too-large' | 'empty' | 'unknown-link' | 'quota';
@@ -59,6 +73,7 @@ const linkTables: [keyof DocumentLinks, LinkedTable][] = [
 	['leaseId', leases],
 	['tenantId', tenants],
 	['costItemId', costItems],
+	['expenseId', expenses],
 	['taskId', tasks]
 ];
 
@@ -106,7 +121,14 @@ async function linksBelongToAccount(
 export async function storeDocument(
 	db: Database,
 	context: AuditContext,
-	input: { name: string; mimeType: string; bytes: Uint8Array; links?: DocumentLinks },
+	input: {
+		name: string;
+		mimeType: string;
+		bytes: Uint8Array;
+		links?: DocumentLinks;
+		/** The id of the new document, e.g. the requestId of an API call; a new UUID if left out. */
+		id?: string;
+	},
 	options?: StorageOptions
 ): Promise<{ ok: true; id: string } | { ok: false; reason: DocumentError }> {
 	const { accountId } = context;
@@ -130,8 +152,11 @@ export async function storeDocument(
 
 	const name = input.name.trim().slice(0, MAX_DOCUMENT_NAME).trim() || 'Dokument';
 	const mimeType = storedMimeType(input.mimeType, input.bytes);
-	const id = crypto.randomUUID();
-	const key = storageKey(accountId, id);
+	const id = input.id ?? crypto.randomUUID();
+	// A caller's id may arrive twice at once (a retry while the first call still runs); each call
+	// then writes a file of its own, so the call that loses the insert cannot overwrite the bytes
+	// of the one that won.
+	const key = storageKey(accountId, input.id ? crypto.randomUUID() : id);
 	const storage = await resolveStorage(options);
 
 	await storage.put(key, input.bytes, mimeType);
@@ -149,6 +174,7 @@ export async function storeDocument(
 				leaseId: links.leaseId ?? null,
 				tenantId: links.tenantId ?? null,
 				costItemId: links.costItemId ?? null,
+				expenseId: links.expenseId ?? null,
 				taskId: links.taskId ?? null,
 				uploadedBy: context.userId
 			}),
@@ -195,6 +221,98 @@ export async function openDocument(
 	return { document, body: object.body, contentType: document.mimeType, size: object.size };
 }
 
+/** The receipts of the expenses of a date range, by expense id, for the list of Ausgaben. */
+export async function expenseReceipts(
+	db: Database,
+	accountId: string,
+	range: { from: string; to: string }
+): Promise<Record<string, { id: string; name: string; mimeType: string }[]>> {
+	const rows = await db
+		.select({
+			id: documents.id,
+			name: documents.name,
+			mimeType: documents.mimeType,
+			expenseId: documents.expenseId
+		})
+		.from(documents)
+		.innerJoin(expenses, eq(expenses.id, documents.expenseId))
+		.where(
+			and(
+				eq(documents.accountId, accountId),
+				gte(expenses.date, range.from),
+				lte(expenses.date, range.to)
+			)
+		)
+		.orderBy(asc(documents.createdAt), asc(documents.name));
+	const receipts: Record<string, { id: string; name: string; mimeType: string }[]> = {};
+	for (const { expenseId, ...receipt } of rows) (receipts[expenseId!] ??= []).push(receipt);
+	return receipts;
+}
+
+/** A document linked to nothing: no record of the account says what it belongs to. */
+const unassigned = [
+	isNull(documents.propertyId),
+	isNull(documents.unitId),
+	isNull(documents.leaseId),
+	isNull(documents.tenantId),
+	isNull(documents.costItemId),
+	isNull(documents.expenseId),
+	isNull(documents.taskId)
+];
+
+/** How many documents wait in the inbox, for the hint on the Dokumente page. */
+export async function countUnassignedDocuments(db: Database, accountId: string): Promise<number> {
+	const [row] = await db
+		.select({ value: count() })
+		.from(documents)
+		.where(and(eq(documents.accountId, accountId), ...unassigned));
+	return row.value;
+}
+
+/**
+ * Replaces what the document belongs to, e.g. when a document from the inbox is assigned. The
+ * Schadensmeldung of a tenant's photo stays. A document shared in the Mieterportal of its lease
+ * is no longer shared once it leaves that lease: the tenants of another lease see it only when it
+ * is shared with them on purpose.
+ */
+export async function updateDocumentLinks(
+	db: Database,
+	context: AuditContext,
+	documentId: string,
+	links: Omit<DocumentLinks, 'taskId'>
+): Promise<{ ok: true } | { ok: false; reason: 'missing' | 'unknown-link' }> {
+	const document = await getDocument(db, context.accountId, documentId);
+	if (!document) return { ok: false, reason: 'missing' };
+	if (!(await linksBelongToAccount(db, context.accountId, links))) {
+		return { ok: false, reason: 'unknown-link' };
+	}
+	await runBatch(db, [
+		db
+			.update(documents)
+			.set({
+				propertyId: links.propertyId ?? null,
+				unitId: links.unitId ?? null,
+				leaseId: links.leaseId ?? null,
+				tenantId: links.tenantId ?? null,
+				costItemId: links.costItemId ?? null,
+				expenseId: links.expenseId ?? null,
+				// Decided on the row as it is at the update, so a share in the meantime cannot follow
+				// the document to another lease.
+				sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`
+			})
+			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
+		auditEntry(
+			db,
+			context,
+			'document',
+			documentId,
+			'update',
+			`Zuordnung von Dokument ${document.name} geändert`
+		)
+	]);
+	return { ok: true };
+}
+
 /** The documents of the account, newest first, narrowed to what the given links point at. */
 export async function listDocuments(
 	db: Database,
@@ -207,6 +325,8 @@ export async function listDocuments(
 	if (filter.leaseId) conditions.push(eq(documents.leaseId, filter.leaseId));
 	if (filter.tenantId) conditions.push(eq(documents.tenantId, filter.tenantId));
 	if (filter.costItemId) conditions.push(eq(documents.costItemId, filter.costItemId));
+	if (filter.expenseId) conditions.push(eq(documents.expenseId, filter.expenseId));
+	if (filter.unassigned) conditions.push(...unassigned);
 	return db
 		.select()
 		.from(documents)

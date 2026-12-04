@@ -1,16 +1,19 @@
 import { json } from '@sveltejs/kit';
-import { ApiError, operations, type Operation } from '#lib/server/api/operations.ts';
+import { ApiError, operations, permits, type Operation } from '#lib/server/api/operations.ts';
 import {
 	authenticateRequest,
 	errorResponse,
 	readJsonBody,
+	readMultipartBody,
 	runOperation
 } from '#lib/server/api/request.ts';
 import type { RequestHandler } from './$types';
 
 // The REST API: every operation of operations.ts at its path, e.g. GET /api/v1/leases?status=active
 // or GET /api/v1/leases/<id>/ledger. Query and path parameters are the operation's input; a POST
-// takes its input as a JSON body. GET /api/v1 lists the operations.
+// takes its input as a JSON body, an upload (POST /documents) as multipart/form-data with the
+// file in `file`. A download (GET /documents/<id>/file) answers with the file itself.
+// GET /api/v1 lists the operations.
 
 /** `/leases/{id}/ledger` as a pattern whose group is the id. */
 function pattern(path: string): RegExp {
@@ -35,8 +38,9 @@ function index() {
 		operations: operations.map((operation) => ({
 			method: operation.method,
 			path: `/api/v1${operation.path}`,
-			tool: operation.name,
+			tool: operation.restOnly ? undefined : operation.name,
 			scope: operation.scope,
+			body: operation.method === 'GET' ? undefined : operation.multipart ? 'multipart' : 'json',
 			description: operation.description,
 			input: operation.input
 		}))
@@ -55,10 +59,20 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 				? new ApiError(405, 'method_not_allowed', `${request.method} is not allowed here.`)
 				: new ApiError(404, 'not_found', `There is no operation at ${url.pathname}.`);
 		}
+		// Before reading an upload of up to 10 MB that a read key may not send anyway.
+		if (!permits(caller, found.operation)) {
+			throw new ApiError(403, 'forbidden', 'This API key may only read.');
+		}
 		let input: Record<string, unknown>;
 		let fromText: boolean;
+		let file: File | undefined;
 		if (request.method === 'GET') {
 			input = Object.fromEntries(url.searchParams);
+			fromText = true;
+		} else if (found.operation.multipart) {
+			const body = await readMultipartBody(request);
+			input = body.fields;
+			file = body.file;
 			fromText = true;
 		} else {
 			const body = await readJsonBody(request);
@@ -72,7 +86,8 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			fromText = false;
 		}
 		if (found.id !== undefined) input.id = found.id;
-		const data = await runOperation(locals.db, caller, found.operation, input, fromText);
+		const data = await runOperation(locals.db, caller, found.operation, input, fromText, file);
+		if (data instanceof Response) return data;
 		return json({ data });
 	} catch (error) {
 		if (error instanceof ApiError) return errorResponse(error);

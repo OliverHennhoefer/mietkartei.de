@@ -8,6 +8,18 @@ function post(headers: Record<string, string>, method = 'POST', target = url) {
 }
 
 describe('isCrossSiteForm', () => {
+	it('lets an upload with an API key through, but not a form without one', () => {
+		const api = new URL('https://app.example/api/v1/documents');
+		const multipart = 'multipart/form-data; boundary=x';
+		expect(post({ 'content-type': multipart, authorization: 'Bearer mk_abc' }, 'POST', api)).toBe(
+			false
+		);
+		expect(post({ 'content-type': multipart }, 'POST', api)).toBe(true);
+		expect(post({ 'content-type': multipart, authorization: 'Bearer mk_abc' }, 'POST', url)).toBe(
+			true
+		);
+	});
+
 	it('refuses form posts from other origins or without one, as SvelteKit does', () => {
 		const form = 'application/x-www-form-urlencoded';
 		expect(post({ 'content-type': form, origin: 'https://evil.example' })).toBe(true);

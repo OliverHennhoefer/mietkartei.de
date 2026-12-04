@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import DocumentLink from './DocumentLink.svelte';
+	import Field from './Field.svelte';
 	import FormDialog from './FormDialog.svelte';
 	import Icon from './Icon.svelte';
 	import PreviewLink from './PreviewLink.svelte';
@@ -22,7 +23,8 @@
 	// upload time, the links as text, view and download. The name opens the document's dialog
 	// (?bearbeiten=<id>, the page's other parameters kept) with "Löschen". `deleteAction` is the
 	// page's action that takes the hidden `documentId`; `omit` hides link kinds the page already
-	// shows.
+	// shows. With `assignAction`, the dialog also offers what the document belongs to, as selects
+	// saved by that action (the page's documents inbox is assigned this way).
 	type Row = DocumentLinkIds & {
 		id: string;
 		name: string;
@@ -35,13 +37,27 @@
 		documents,
 		options,
 		deleteAction,
+		assignAction,
+		error,
 		omit = []
 	}: {
 		documents: Row[];
 		options: DocumentLinkOptions;
 		deleteAction: string;
+		assignAction?: string;
+		/** Why the server refused to save the dialog. */
+		error?: string;
 		omit?: LinkKind[];
 	} = $props();
+
+	const selects: { kind: LinkKind; options: { id: string; label: string }[] }[] = $derived([
+		{ kind: 'propertyId', options: options.properties },
+		{ kind: 'unitId', options: options.units },
+		{ kind: 'leaseId', options: options.leases },
+		{ kind: 'tenantId', options: options.tenants },
+		{ kind: 'costItemId', options: options.costItems },
+		{ kind: 'expenseId', options: options.expenses }
+	]);
 
 	/** The page with its query, and the dialog of a document or none. */
 	function withDocument(id?: string) {
@@ -131,6 +147,8 @@
 	{#key opened.id}
 		<FormDialog
 			title={opened.name}
+			action={assignAction}
+			{error}
 			{deleteAction}
 			deleteMessage={`Dokument „${opened.name}“ wirklich löschen?`}
 			close={withDocument()}
@@ -141,18 +159,41 @@
 				<dd>{documentTypeLabel(opened.mimeType)}, {formatFileSize(opened.size)}</dd>
 				<dt>Hochgeladen</dt>
 				<dd>{formatDateTime(opened.createdAt)}</dd>
-				{#each links as link (link.kind)}
-					<dt>{linkKindLabels[link.kind]}</dt>
-					<dd><a href={link.href}>{link.label}</a></dd>
-				{/each}
+				{#if !assignAction}
+					{#each links as link (link.kind)}
+						<dt>{linkKindLabels[link.kind]}</dt>
+						<dd><a href={link.href}>{link.label}</a></dd>
+					{/each}
+				{/if}
 				<dt>Datei</dt>
 				<dd><DocumentLink document={opened} /></dd>
 			</dl>
+			{#if assignAction}
+				<div class="assign">
+					{#each selects as select (select.kind)}
+						<Field label={linkKindLabels[select.kind]}>
+							<select name={select.kind}>
+								<option value="">Keine Verknüpfung</option>
+								{#each select.options as option (option.id)}
+									<option value={option.id} selected={opened[select.kind] === option.id}>
+										{option.label}
+									</option>
+								{/each}
+							</select>
+						</Field>
+					{/each}
+				</div>
+			{/if}
 		</FormDialog>
 	{/key}
 {/if}
 
 <style>
+	.assign {
+		display: grid;
+		gap: 0.75rem;
+		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	}
 	.links {
 		list-style: none;
 		margin: 0;

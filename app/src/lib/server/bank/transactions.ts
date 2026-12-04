@@ -10,6 +10,7 @@ import { formatCents } from '../../money';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch, selectInChunks } from '../db/batch';
+import { deleteWithDependents } from '../db/dependents';
 import {
 	bankAccounts,
 	bankTransactions,
@@ -851,11 +852,11 @@ export async function undoAssignment(
 					eq(depositTransactions.bankTransactionId, transaction.id)
 				)
 			),
-		db
-			.delete(expenses)
-			.where(
-				and(eq(expenses.accountId, accountId), eq(expenses.bankTransactionId, transaction.id))
-			),
+		...deleteWithDependents(
+			db,
+			expenses,
+			and(eq(expenses.accountId, accountId), eq(expenses.bankTransactionId, transaction.id))
+		),
 		db
 			.delete(otherBookings)
 			.where(

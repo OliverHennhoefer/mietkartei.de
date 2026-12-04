@@ -1,6 +1,7 @@
 import { isHttpError } from '@sveltejs/kit';
 import { authenticateApiKey, type ApiCaller } from '../api-keys';
 import { apiReadOnly } from '../billing';
+import { MAX_DOCUMENT_BYTES } from '../documents';
 import type { Database } from '../db';
 import { isConflictError } from '../db/errors';
 import { getApiLimiter } from '../rate-limit';
@@ -55,7 +56,8 @@ export async function runOperation(
 	caller: ApiCaller,
 	operation: Operation,
 	rawInput: unknown,
-	fromText = false
+	fromText = false,
+	file?: File
 ): Promise<unknown> {
 	if (!permits(caller, operation)) {
 		throw new ApiError(403, 'forbidden', 'This API key may only read.');
@@ -75,7 +77,9 @@ export async function runOperation(
 		throw error;
 	}
 	try {
-		return toJson(await operation.run({ db, caller }, input));
+		const result = await operation.run({ db, caller, file }, input);
+		// A file download answers with its own Response.
+		return result instanceof Response ? result : toJson(result);
 	} catch (error) {
 		// Thrown by the functions the pages share, e.g. a quota that is reached.
 		if (isHttpError(error)) throw new ApiError(error.status, 'refused', error.body.message);
@@ -104,11 +108,16 @@ export function errorResponse(error: ApiError): Response {
 /** Request bodies of the API are small JSON objects; anything larger is refused unread. */
 const MAX_BODY_BYTES = 64 * 1024;
 
-/** The parsed JSON body; throws ApiError for one that is too large or not JSON. */
-export async function readJsonBody(request: Request): Promise<unknown> {
+/** An upload: the largest document and room for the other fields and the multipart framing. */
+const MAX_UPLOAD_BYTES = MAX_DOCUMENT_BYTES + MAX_BODY_BYTES;
+
+/**
+ * The body as a Blob, read in chunks, so a body sent without a length is cut off at the limit as
+ * well; throws ApiError for one that is larger than `limit`.
+ */
+async function readBody(request: Request, limit: number): Promise<Blob> {
 	const declared = Number(request.headers.get('content-length') ?? 0);
-	if (declared > MAX_BODY_BYTES) throw bodyTooLarge();
-	// Read in chunks, so a body sent without a length is cut off at the limit as well.
+	if (declared > limit) throw bodyTooLarge(limit);
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	if (request.body) {
@@ -117,14 +126,58 @@ export async function readJsonBody(request: Request): Promise<unknown> {
 			const { done, value } = await reader.read();
 			if (done) break;
 			size += value.length;
-			if (size > MAX_BODY_BYTES) {
+			if (size > limit) {
 				await reader.cancel();
-				throw bodyTooLarge();
+				throw bodyTooLarge(limit);
 			}
 			chunks.push(value);
 		}
 	}
-	const text = await new Blob(chunks as Uint8Array<ArrayBuffer>[]).text();
+	return new Blob(chunks as Uint8Array<ArrayBuffer>[]);
+}
+
+/**
+ * The text fields and the file of a multipart/form-data body (an upload); throws ApiError for one
+ * that is too large or not multipart. Every field but `file` must be text.
+ */
+export async function readMultipartBody(
+	request: Request
+): Promise<{ fields: Record<string, string>; file?: File }> {
+	const type = request.headers.get('content-type') ?? '';
+	if (!/^multipart\/form-data\s*;/i.test(type)) {
+		throw new ApiError(
+			415,
+			'unsupported_media_type',
+			'Send the body as multipart/form-data, with the file in the field "file".'
+		);
+	}
+	const body = await readBody(request, MAX_UPLOAD_BYTES);
+	let form: FormData;
+	try {
+		form = await new Response(body, { headers: { 'content-type': type } }).formData();
+	} catch {
+		throw new ApiError(400, 'invalid_body', 'The body is not valid multipart/form-data.');
+	}
+	const fields: Record<string, string> = {};
+	let file: File | undefined;
+	for (const [name, value] of form) {
+		if (name === 'file') {
+			if (typeof value === 'string' || file) {
+				throw new ApiError(400, 'invalid_input', 'Send exactly one file in the field "file".');
+			}
+			file = value;
+		} else if (typeof value === 'string') {
+			fields[name] = value;
+		} else {
+			throw new ApiError(400, 'invalid_input', `"${name}" must be text, not a file.`);
+		}
+	}
+	return { fields, file };
+}
+
+/** The parsed JSON body; throws ApiError for one that is too large or not JSON. */
+export async function readJsonBody(request: Request): Promise<unknown> {
+	const text = await (await readBody(request, MAX_BODY_BYTES)).text();
 	if (!text.trim()) return undefined;
 	try {
 		return JSON.parse(text);
@@ -133,6 +186,6 @@ export async function readJsonBody(request: Request): Promise<unknown> {
 	}
 }
 
-function bodyTooLarge() {
-	return new ApiError(413, 'too_large', `The body may have at most ${MAX_BODY_BYTES} bytes.`);
+function bodyTooLarge(limit: number) {
+	return new ApiError(413, 'too_large', `The body may have at most ${limit} bytes.`);
 }

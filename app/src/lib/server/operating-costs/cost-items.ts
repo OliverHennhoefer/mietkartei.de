@@ -366,7 +366,10 @@ export async function updateCostItem(
 	return { ok: true };
 }
 
-/** Deletes the item after its receipt documents; the per-unit amounts go with it. */
+/**
+ * Deletes the item after its receipt documents; the per-unit amounts go with it. A receipt that is
+ * also the receipt of an Ausgabe stays with that expense and only loses the link to the item.
+ */
 export async function deleteCostItem(
 	db: Database,
 	context: AuditContext,
@@ -376,7 +379,17 @@ export async function deleteCostItem(
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return 'missing';
-	for (const receipt of existing.receipts) await deleteDocument(db, context, receipt.id, options);
+	const ownReceipts = await db
+		.select({ id: documents.id })
+		.from(documents)
+		.where(
+			and(
+				eq(documents.accountId, accountId),
+				eq(documents.costItemId, costItemId),
+				isNull(documents.expenseId)
+			)
+		);
+	for (const receipt of ownReceipts) await deleteDocument(db, context, receipt.id, options);
 	await runBatch(db, [
 		...deleteWithDependents(
 			db,

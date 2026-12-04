@@ -39,14 +39,14 @@ function failure(id: JsonRpcId, code: number, message: string): JsonRpcResponse 
 /** The tools the caller's key may use; a read key does not see the writing ones. */
 export function listTools(caller: ApiCaller) {
 	return operations
-		.filter((operation) => permits(caller, operation))
+		.filter((operation) => permits(caller, operation) && !operation.restOnly)
 		.map((operation) => ({
 			name: operation.name,
 			description: operation.description,
 			inputSchema: operation.input,
 			annotations: {
 				readOnlyHint: operation.readOnly,
-				destructiveHint: false,
+				destructiveHint: operation.destructive ?? false,
 				openWorldHint: false
 			}
 		}));
@@ -101,7 +101,7 @@ export async function handleMessage(
 			return ok({ tools: listTools(caller) });
 		case 'tools/call': {
 			const operation = typeof args.name === 'string' ? operationByName.get(args.name) : undefined;
-			if (!operation || !permits(caller, operation)) {
+			if (!operation || !permits(caller, operation) || operation.restOnly) {
 				return failure(id, INVALID_PARAMS, `Unknown tool "${String(args.name)}".`);
 			}
 			try {
