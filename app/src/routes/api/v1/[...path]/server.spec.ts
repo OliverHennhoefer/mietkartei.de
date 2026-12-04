@@ -283,6 +283,55 @@ describe('/api/v1/documents', () => {
 		expect(unknown.body.error.message).toBe('Unknown parameter "color".');
 	});
 
+	it('refuses malformed multipart bodies and files over the limit', async () => {
+		const writer = await writeKey();
+		const twoFiles = upload();
+		twoFiles.append('file', new File(['%PDF-1.4 b'], 'b.pdf', { type: 'application/pdf' }));
+		expect(
+			(await call('/documents', { method: 'POST', key: writer, body: twoFiles })).body
+		).toEqual({
+			error: { code: 'invalid_input', message: 'Send exactly one file in the field "file".' }
+		});
+		const fileAsName = upload();
+		fileAsName.set('name', new File(['x'], 'x.txt'));
+		expect(
+			(await call('/documents', { method: 'POST', key: writer, body: fileAsName })).body.error
+				.message
+		).toBe('"name" must be text, not a file.');
+		const textAsFile = new FormData();
+		textAsFile.set('file', 'kein PDF');
+		expect(
+			(await call('/documents', { method: 'POST', key: writer, body: textAsFile })).status
+		).toBe(400);
+		const large = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'gross.pdf');
+		const tooLarge = await call('/documents', {
+			method: 'POST',
+			key: writer,
+			body: upload({}, large)
+		});
+		expect(tooLarge.status).toBe(413);
+		expect(tooLarge.body.error.message).toBe('The file may have at most 10 MB.');
+		const huge = new File([new Uint8Array(11 * 1024 * 1024)], 'riesig.pdf');
+		expect(
+			(await call('/documents', { method: 'POST', key: writer, body: upload({}, huge) })).status
+		).toBe(413);
+		const broken = await POST({
+			request: new Request('http://localhost/api/v1/documents', {
+				method: 'POST',
+				headers: {
+					authorization: `Bearer ${writer}`,
+					'content-type': 'multipart/form-data; boundary=x'
+				},
+				body: 'not multipart'
+			}),
+			url: new URL('http://localhost/api/v1/documents'),
+			params: { path: 'documents' },
+			locals: { db, user: undefined },
+			getClientAddress: () => '10.0.0.1'
+		} as never);
+		expect(broken.status).toBe(400);
+	});
+
 	it('lists the upload and the download in the index, but not as MCP tools', async () => {
 		const { body } = await call('');
 		expect(body.operations).toContainEqual(
