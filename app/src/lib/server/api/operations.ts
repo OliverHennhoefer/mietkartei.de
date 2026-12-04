@@ -31,6 +31,7 @@ import {
 	type TaskCategory
 } from '../db/schema';
 import { deadlineLegalBasis, listDeadlines } from '../deadlines';
+import { isConflictError } from '../db/errors';
 import { documentResponse } from '../document-response';
 import {
 	getDocument,
@@ -74,9 +75,9 @@ import { schema, type InputSchema } from './input';
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
 // same checks. Every operation reads and writes through the functions the pages use, scoped to the
 // account of the key's user; writes are audited under that user like a change on the page. Only a
-// few writes are offered, each one adding something and none deleting: a payment, a task (and
-// ticking it off), a cost item, an expense, a meter reading, the assignment of an open bank
-// transaction, a document and its links. So an assistant that reads an invoice or a photo of a
+// few writes are offered, none deleting a record: a payment, a task (and ticking it off), a cost
+// item, an expense, a meter reading, the assignment of an open bank transaction, a document, and
+// the links of a document, which assign_document replaces. So an assistant that reads an invoice or a photo of a
 // meter can book it, and a document archive such as Paperless-ngx can hand over the file.
 
 export type ApiContext = {
@@ -1316,6 +1317,14 @@ export const operations: Operation[] = [
 				const winner =
 					input.requestId && (await getDocument(db, accountId, String(input.requestId)));
 				if (winner) return documentEntry(winner);
+				// The id is taken by a document of another account: no retry will get through.
+				if (input.requestId && isConflictError(error)) {
+					throw new ApiError(
+						409,
+						'request_id_taken',
+						'This requestId is already in use. Choose a new UUID for this upload.'
+					);
+				}
 				throw error;
 			}
 			if (!stored.ok) {

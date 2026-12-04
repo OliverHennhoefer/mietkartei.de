@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { ApiError, operations, type Operation } from '#lib/server/api/operations.ts';
+import { ApiError, operations, permits, type Operation } from '#lib/server/api/operations.ts';
 import {
 	authenticateRequest,
 	errorResponse,
@@ -58,6 +58,10 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			throw known
 				? new ApiError(405, 'method_not_allowed', `${request.method} is not allowed here.`)
 				: new ApiError(404, 'not_found', `There is no operation at ${url.pathname}.`);
+		}
+		// Before reading an upload of up to 10 MB that a read key may not send anyway.
+		if (!permits(caller, found.operation)) {
+			throw new ApiError(403, 'forbidden', 'This API key may only read.');
 		}
 		let input: Record<string, unknown>;
 		let fromText: boolean;
