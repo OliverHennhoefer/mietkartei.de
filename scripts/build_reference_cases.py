@@ -527,13 +527,23 @@ def build_reference_cases(website: Path, output: Path) -> None:
     for case in cases:
         copyfile(folder / "muster" / f"{case.slug}.pdf", output / "rechenbeispiele" / case.slug / SAMPLE)
 
-    # The page on the Nebenkostenabrechnung lists the cases with their sample PDFs.
-    topic = output / "nebenkostenabrechnung" / "index.html"
-    text = topic.read_text(encoding="utf-8")
-    if text.count("<!-- reference-cases -->") != 1:
-        raise ValueError("website/nebenkostenabrechnung/index.html: needs one <!-- reference-cases --> marker")
+    # Search engines list a sample PDF as its own result; the canonical header points them to the
+    # case's page, which explains the PDF and links the free tool.
+    headers = output / "_headers"
+    headers.write_text(
+        headers.read_text(encoding="utf-8")
+        + "".join(f'\n{case.path}{SAMPLE}\n  Link: <{SITE}{case.path}>; rel="canonical"\n' for case in cases),
+        encoding="utf-8",
+    )
+
+    # The page on the Nebenkostenabrechnung and the free tool list the cases with their sample PDFs.
     cards = f'<ul class="case-list topic-cases">{case_cards(cases, sample_links=True)}</ul>'
-    topic.write_text(text.replace("<!-- reference-cases -->", cards), encoding="utf-8")
+    for name in ("nebenkostenabrechnung/index.html", "nebenkostenabrechnung/erstellen/index.html"):
+        topic = output / name
+        text = topic.read_text(encoding="utf-8")
+        if text.count("<!-- reference-cases -->") != 1:
+            raise ValueError(f"website/{name}: needs one <!-- reference-cases --> marker")
+        topic.write_text(text.replace("<!-- reference-cases -->", cards), encoding="utf-8")
 
     sitemap = output / "sitemap.xml"
     entries = "".join(

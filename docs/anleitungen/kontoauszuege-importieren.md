@@ -83,4 +83,4 @@ Auf app.mietkartei.de gibt es den Bankabruf vorerst nicht für Abo-Konten, dort 
 
 ## Weiter
 
-Was die gebuchten Zahlungen im Mietkonto bewirken und wie die Vorauszahlungen in die Abrechnung kommen, steht unter [Nebenkostenabrechnung erstellen](nebenkostenabrechnung.md).
+Was die gebuchten Zahlungen im Mietkonto bewirken und wie die Vorauszahlungen in die Abrechnung kommen, steht unter [Nebenkostenabrechnung](nebenkostenabrechnung.md).

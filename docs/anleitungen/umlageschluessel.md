@@ -49,4 +49,4 @@ Auch eine leere Wohnung bekommt ihren Anteil. Diesen Anteil trägst du als Vermi
 
 ## Weiter
 
-Wie die Schlüssel in der Abrechnung zusammenkommen, zeigt [Nebenkostenabrechnung erstellen](nebenkostenabrechnung.md).
+Wie die Schlüssel in der Abrechnung zusammenkommen, zeigt die Anleitung zur [Nebenkostenabrechnung](nebenkostenabrechnung.md).
