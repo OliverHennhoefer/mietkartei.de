@@ -6,6 +6,14 @@ description: Die Abrechnung für 2025 muss bis Ende 2026 beim Mieter sein. Was d
 ---
 Wer nach Kalenderjahr abrechnet, hat für die Betriebskosten 2025 noch bis zum **31. Dezember 2026** Zeit. Dann muss die Abrechnung beim Mieter angekommen sein. Das steht in § 556 Abs. 3 BGB: spätestens zwölf Monate nach Ende des Abrechnungszeitraums.
 
+## Die Frist für jedes Abrechnungsjahr
+
+- Abrechnung für 2024: bis zum 31. Dezember 2025, die Frist ist abgelaufen.
+- Abrechnung für 2025: bis zum **31. Dezember 2026**.
+- Abrechnung für 2026: bis zum 31. Dezember 2027.
+
+Rechnest du nicht nach Kalenderjahr ab, etwa von Juli bis Juni, endet die Frist zwölf Monate nach dem letzten Tag des Zeitraums. Für Juli 2025 bis Juni 2026 ist das der 30. Juni 2027.
+
 ## Es zählt der Zugang, nicht das Abschicken
 
 Entscheidend ist, wann die Abrechnung beim Mieter ankommt. Ein Brief, der erst am Silvesterabend in den Briefkasten fällt, gilt unter Umständen erst im neuen Jahr als zugegangen. Wer knapp dran ist, wählt einen Weg, bei dem sich der Zugang belegen lässt:
