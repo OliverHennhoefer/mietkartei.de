@@ -36,6 +36,7 @@ for filename in (
     "_headers",
     "_redirects",
     "assets/social.png",
+    "assets/social-nebenkostenabrechnung.png",
     "assets/rechenbeispiele.js",
     "assets/film.js",
 ):
