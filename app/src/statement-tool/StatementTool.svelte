@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { formatDate, today as berlinToday } from '../lib/dates';
 	import { fuelLabels } from '../lib/labels';
 	import { formatCents } from '../lib/money';
@@ -70,21 +71,26 @@
 	// The example house is loaded; its entries are not the landlord's own.
 	let isExample = $state(false);
 
-	// "Mit Beispiel ausprobieren" on the page above the tool links here with ?beispiel; it never
-	// replaces entries someone already made.
-	const query = location.search.slice(1).split('&').filter(Boolean);
-	const rest = query.filter((part) => part.split('=')[0] !== 'beispiel');
-	if (rest.length < query.length) {
-		if (restored) {
-			notice =
-				'Deine letzten Eingaben aus diesem Browser sind wieder da. Das Beispiel lädst du nach „Neu beginnen“ ganz unten.';
+	// "Mit Beispiel ausprobieren" links here with #beispiel. A fragment rather than a query, so
+	// search engines see one page. It never replaces entries someone already made.
+	function openRequestedExample(kept: string) {
+		if (location.hash !== '#beispiel') return;
+		history.replaceState(null, '', `${location.pathname}${location.search}#ergebnis`);
+		if (hasEntries && !isExample) {
+			notice = `${kept} Das Beispiel lädst du nach „Neu beginnen“ ganz unten.`;
 		} else {
 			form = exampleToolState(today);
 			isExample = true;
+			notice = '';
 		}
-		const search = rest.length ? `?${rest.join('&')}` : '';
-		history.replaceState(null, '', `${location.pathname}${search}${location.hash}`);
+		void tick().then(() => document.getElementById('ergebnis')?.scrollIntoView({ block: 'start' }));
 	}
+	openRequestedExample('Deine letzten Eingaben aus diesem Browser sind wieder da.');
+	$effect(() => {
+		const onHashChange = () => openRequestedExample('Deine Eingaben bleiben stehen.');
+		window.addEventListener('hashchange', onHashChange);
+		return () => window.removeEventListener('hashchange', onHashChange);
+	});
 	let savedOn = $state(fileSavedOn());
 	let busy = $state('');
 	// The step that replaces or clears entries waits for a second click.

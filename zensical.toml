@@ -17,7 +17,7 @@ overrides/
 nav = [
   { "Dokumentation" = "index.md" },
   { "Anleitungen" = [
-    { "Nebenkostenabrechnung erstellen" = "anleitungen/nebenkostenabrechnung.md" },
+    { "Nebenkostenabrechnung" = "anleitungen/nebenkostenabrechnung.md" },
     { "Umlageschlüssel" = "anleitungen/umlageschluessel.md" },
     { "Eigentumswohnung vermieten" = "anleitungen/eigentumswohnung.md" },
     { "Steuerübersicht für die Anlage V" = "anleitungen/steuer.md" },

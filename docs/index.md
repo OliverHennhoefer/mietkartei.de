@@ -25,7 +25,7 @@ Danach steht auf Aufgaben alles, was zu tun ist: deine eigenen Aufgaben und Erin
 
 ## Anleitungen
 
-- [Nebenkostenabrechnung erstellen](anleitungen/nebenkostenabrechnung.md): von den Belegen bis zum PDF für jeden Mieter.
+- [Nebenkostenabrechnung](anleitungen/nebenkostenabrechnung.md): von den Belegen bis zum PDF für jeden Mieter.
 - [Umlageschlüssel](anleitungen/umlageschluessel.md): welcher Schlüssel für welche Kostenart passt.
 - [Kontoauszüge importieren](anleitungen/kontoauszuege-importieren.md): Mietzahlungen per camt.053 oder CSV zuordnen.
 - [Von Excel umsteigen](anleitungen/von-excel-umsteigen.md): Objekte, Mieter, Verträge und Zahlungen per CSV übernehmen.
