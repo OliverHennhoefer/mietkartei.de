@@ -1,20 +1,24 @@
 import { error, fail, redirect, type ActionFailure } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, or } from 'drizzle-orm';
 import type { DocumentLinkIds, DocumentLinkOptions } from '#lib/domain/documents.ts';
 import { leaseTenantName } from '#lib/domain/addressee.ts';
+import { formatDate, today } from '#lib/dates.ts';
 import { personName } from '#lib/format.ts';
 import {
 	documentErrorMessage,
 	parseDocumentId,
+	parseDocumentLinks,
 	parseDocumentUpload,
 	type DocumentUploadInput
 } from '#lib/forms/documents.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { costItems } from '#lib/server/db/schema.ts';
+import { costItems, documents, expenses } from '#lib/server/db/schema.ts';
+import { formatCents } from '#lib/money.ts';
 import {
 	deleteDocument,
 	storeDocument,
+	updateDocumentLinks,
 	type Document,
 	type DocumentLinks
 } from '#lib/server/documents.ts';
@@ -46,7 +50,8 @@ export function documentRow(document: Document): DocumentRow {
 		unitId: document.unitId,
 		leaseId: document.leaseId,
 		tenantId: document.tenantId,
-		costItemId: document.costItemId
+		costItemId: document.costItemId,
+		expenseId: document.expenseId
 	};
 }
 
@@ -58,17 +63,45 @@ export async function loadDocumentLinkOptions(
 	db: Database,
 	accountId: string
 ): Promise<DocumentLinkOptions> {
-	const [propertyRows, unitRows, leaseRows, tenantRows, costItemRows] = await Promise.all([
-		listProperties(db, accountId, { archived: true }),
-		listUnitsWithProperty(db, accountId, { archived: true }),
-		listLeases(db, accountId),
-		listTenants(db, accountId, { archived: true }),
-		db
-			.select({ id: costItems.id, description: costItems.description })
-			.from(costItems)
-			.where(eq(costItems.accountId, accountId))
-			.orderBy(asc(costItems.description), asc(costItems.createdAt))
-	]);
+	const [propertyRows, unitRows, leaseRows, tenantRows, costItemRows, expenseRows] =
+		await Promise.all([
+			listProperties(db, accountId, { archived: true }),
+			listUnitsWithProperty(db, accountId, { archived: true }),
+			listLeases(db, accountId),
+			listTenants(db, accountId, { archived: true }),
+			db
+				.select({ id: costItems.id, description: costItems.description })
+				.from(costItems)
+				.where(eq(costItems.accountId, accountId))
+				.orderBy(asc(costItems.description), asc(costItems.createdAt)),
+			db
+				.select({
+					id: expenses.id,
+					date: expenses.date,
+					description: expenses.description,
+					amount: expenses.amount,
+					bankTransactionId: expenses.bankTransactionId
+				})
+				.from(expenses)
+				.where(
+					and(
+						eq(expenses.accountId, accountId),
+						// The recent years to choose from, and the older ones a document already names,
+						// so the page stays small however long the books go back.
+						or(
+							gte(expenses.date, `${Number(today().slice(0, 4)) - 2}-01-01`),
+							inArray(
+								expenses.id,
+								db
+									.select({ id: documents.expenseId })
+									.from(documents)
+									.where(and(eq(documents.accountId, accountId), isNotNull(documents.expenseId)))
+							)
+						)
+					)
+				)
+				.orderBy(desc(expenses.date), desc(expenses.createdAt))
+		]);
 	return {
 		properties: propertyRows.map((property) => ({ id: property.id, label: property.name })),
 		units: unitRows.map(({ unit, property }) => ({
@@ -81,7 +114,17 @@ export async function loadDocumentLinkOptions(
 			return { id: lease.id, label: names ? `${leaseLabel(lease)} · ${names}` : leaseLabel(lease) };
 		}),
 		tenants: tenantRows.map((tenant) => ({ id: tenant.id, label: personName(tenant) })),
-		costItems: costItemRows.map((item) => ({ id: item.id, label: item.description }))
+		costItems: costItemRows.map((item) => ({ id: item.id, label: item.description })),
+		expenses: expenseRows.map((expense) => {
+			const year = expense.date.slice(0, 4);
+			// One from a bank transaction is changed under Bank, so its year's list is the page.
+			const edit = expense.bankTransactionId ? '' : `&bearbeiten=${expense.id}`;
+			return {
+				id: expense.id,
+				label: `${formatDate(expense.date)} · ${expense.description} · ${formatCents(expense.amount)}`,
+				href: `/auswertung/ausgaben?jahr=${year}${edit}`
+			};
+		})
 	};
 }
 
@@ -139,5 +182,24 @@ export async function removeDocument(
 	if (!(await deleteDocument(locals.db, context, documentId))) {
 		error(404, 'Dieses Dokument gibt es nicht.');
 	}
+	redirect(303, back);
+}
+
+/**
+ * The assign action of the document dialog on /dokumente: replaces what the document belongs to,
+ * then goes `back` to the list without the dialog.
+ */
+export async function assignDocument(
+	locals: App.Locals,
+	request: Request,
+	back: string
+): Promise<ActionFailure<{ message: string }> | never> {
+	const form = await request.formData();
+	const documentId = parseDocumentId(form);
+	if (!documentId) error(400, 'Bitte gib an, welches Dokument zugeordnet werden soll.');
+	const links = parseDocumentLinks(form);
+	const result = await updateDocumentLinks(locals.db, auditContext(locals), documentId, links);
+	if (!result.ok && result.reason === 'missing') error(404, 'Dieses Dokument gibt es nicht.');
+	if (!result.ok) return fail(400, { message: documentErrorMessage('unknown-link') });
 	redirect(303, back);
 }

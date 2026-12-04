@@ -651,7 +651,14 @@ export async function setDocumentShared(
 		db
 			.update(documents)
 			.set({ sharedWithTenant: shared })
-			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
+			// Only while it still belongs to the lease: a move to another lease in the meantime wins.
+			.where(
+				and(
+					eq(documents.accountId, context.accountId),
+					eq(documents.id, documentId),
+					eq(documents.leaseId, leaseId)
+				)
+			),
 		auditEntry(
 			db,
 			context,

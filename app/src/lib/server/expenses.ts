@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, min } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, min, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
 import { scopeValue, type ExpenseInput, type ExpenseScope } from '../forms/expenses';
 import { expenseCategoryLabels } from '../labels';
@@ -6,7 +6,8 @@ import { formatCents } from '../money';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { expenses, properties, serviceProviders, units } from './db/schema';
+import { deleteWithDependents } from './db/dependents';
+import { documents, expenses, properties, serviceProviders, units } from './db/schema';
 import { assertQuota } from './quotas';
 
 // Ausgaben: money the landlord paid out, for a unit, a property or the portfolio as a whole.
@@ -193,6 +194,20 @@ export async function updateExpense(
 	};
 	await runBatch(db, [
 		db.update(expenses).set(row).where(ofAccount),
+		// Receipts filed where the expense was move along; links set on purpose elsewhere stay, and
+		// so does a receipt that is also a Beleg of the Betriebskosten, which belongs to its property.
+		db
+			.update(documents)
+			.set({ propertyId: scope.propertyId, unitId: scope.unitId })
+			.where(
+				and(
+					eq(documents.accountId, accountId),
+					eq(documents.expenseId, expenseId),
+					isNull(documents.costItemId),
+					sql`${documents.propertyId} is ${existing.propertyId}`,
+					sql`${documents.unitId} is ${existing.unitId}`
+				)
+			),
 		auditEntry(db, context, 'expense', expenseId, 'update', `${expenseSummary(row)} geändert`)
 	]);
 	return 'updated';
@@ -212,7 +227,12 @@ export async function deleteExpense(
 	if (!existing) return 'missing';
 	if (existing.bankTransactionId) return 'from-bank';
 	await runBatch(db, [
-		db.delete(expenses).where(and(eq(expenses.accountId, accountId), eq(expenses.id, expenseId))),
+		// Its receipts stay as documents, without the link.
+		...deleteWithDependents(
+			db,
+			expenses,
+			and(eq(expenses.accountId, accountId), eq(expenses.id, expenseId))
+		),
 		auditEntry(db, context, 'expense', expenseId, 'delete', `${expenseSummary(existing)} gelöscht`)
 	]);
 	return 'deleted';

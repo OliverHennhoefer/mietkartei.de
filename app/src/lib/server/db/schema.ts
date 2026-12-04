@@ -1484,6 +1484,8 @@ export const documents = sqliteTable(
 		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
 		tenantId: text('tenant_id').references(() => tenants.id, { onDelete: 'no action' }),
 		costItemId: text('cost_item_id').references(() => costItems.id, { onDelete: 'no action' }),
+		/** The Ausgabe the document is the receipt of. */
+		expenseId: text('expense_id').references(() => expenses.id, { onDelete: 'no action' }),
 		/**
 		 * The Schadensmeldung the tenant sent the photo with; deleting a task clears it first.
 		 */
@@ -1502,6 +1504,7 @@ export const documents = sqliteTable(
 		index('documents_unit_id_idx').on(table.unitId),
 		index('documents_tenant_id_idx').on(table.tenantId),
 		index('documents_cost_item_id_idx').on(table.costItemId),
+		index('documents_expense_id_idx').on(table.expenseId),
 		index('documents_uploaded_by_idx').on(table.uploadedBy),
 		index('documents_task_id_idx').on(table.taskId),
 		// The hourly jobs look documents up by their key (discarded_files, document_backups).

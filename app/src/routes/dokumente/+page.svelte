@@ -18,11 +18,21 @@
 		{ kind: 'unitId', options: data.options.units },
 		{ kind: 'leaseId', options: data.options.leases },
 		{ kind: 'tenantId', options: data.options.tenants },
-		{ kind: 'costItemId', options: data.options.costItems }
+		{ kind: 'costItemId', options: data.options.costItems },
+		{ kind: 'expenseId', options: data.options.expenses }
 	]);
 </script>
 
 <PageHeader title="Dokumente" />
+
+{#if data.unassigned > 0 && !data.filter.unassigned}
+	<p class="inbox" role="status">
+		{data.unassigned === 1
+			? 'Ein Dokument ist noch nicht zugeordnet.'
+			: `${data.unassigned} Dokumente sind noch nicht zugeordnet.`}
+		<a href="/dokumente?unassigned=1">Anzeigen und zuordnen</a>
+	</p>
+{/if}
 
 <form method="GET" class="card filter" aria-label="Filter">
 	{#each filters as filter (filter.kind)}
@@ -38,6 +48,16 @@
 			</select>
 		</label>
 	{/each}
+	<label class="inline">
+		<input
+			type="checkbox"
+			name="unassigned"
+			value="1"
+			checked={data.filter.unassigned}
+			onchange={(event) => event.currentTarget.form?.requestSubmit()}
+		/>
+		Nur nicht zugeordnete
+	</label>
 	<div class="form-actions">
 		<noscript><button type="submit" class="secondary">Anzeigen</button></noscript>
 		{#if data.filtered}<a href="/dokumente">Alle anzeigen</a>{/if}
@@ -45,7 +65,14 @@
 </form>
 
 {#if data.documents.length === 0}
-	{#if data.filtered}
+	{#if data.filter.unassigned && Object.keys(data.filter).length === 1}
+		<EmptyState
+			title="Alles zugeordnet"
+			text="Jedes Dokument gehört zu einem Objekt, Vertrag, Mieter, Beleg oder einer Ausgabe."
+		>
+			<a href="/dokumente">Alle Dokumente anzeigen</a>
+		</EmptyState>
+	{:else if data.filtered}
 		<EmptyState title="Keine Dokumente für diese Auswahl.">
 			<a href="/dokumente">Alle Dokumente anzeigen</a>
 		</EmptyState>
@@ -56,7 +83,13 @@
 		/>
 	{/if}
 {:else}
-	<DocumentTable documents={data.documents} options={data.options} deleteAction="?/delete" />
+	<DocumentTable
+		documents={data.documents}
+		options={data.options}
+		deleteAction="?/delete"
+		assignAction="?/assign"
+		error={form && 'message' in form ? form.message : undefined}
+	/>
 {/if}
 
 <h2>Dokument hochladen</h2>
@@ -65,6 +98,9 @@
 <style>
 	.filter {
 		margin-bottom: 1.5rem;
+	}
+	.inbox {
+		margin-bottom: 1rem;
 	}
 	/* On a phone two filters share a line, so the list starts on the first screen. */
 	@media (max-width: 40rem) {

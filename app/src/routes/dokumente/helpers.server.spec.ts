@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { allocationKeys, costCategories, costItems, documents } from '#lib/server/db/schema.ts';
+import {
+	allocationKeys,
+	costCategories,
+	costItems,
+	documents,
+	expenses
+} from '#lib/server/db/schema.ts';
 import { createLease } from '#lib/server/leases.ts';
 import {
 	contextA,
@@ -58,8 +64,56 @@ describe('loadDocumentLinkOptions', () => {
 			units: [{ id: unitId, label: 'EG links · Lindenstraße 4', propertyId }],
 			leases: [{ id: lease.id, label: 'EG links · Lindenstraße 4 · Erika Mustermann' }],
 			tenants: [{ id: tenantId, label: 'Erika Mustermann' }],
-			costItems: [{ id: costItemId, label: 'Grundsteuer 2025' }]
+			costItems: [{ id: costItemId, label: 'Grundsteuer 2025' }],
+			expenses: []
 		});
+	});
+
+	it('offers the expenses of the last three years and older ones a document names', async () => {
+		const db = await testDatabase();
+		const year = Number(new Date().toISOString().slice(0, 4));
+		const expense = (id: string, date: string, amount: number, description: string) => ({
+			id,
+			accountId: 'a',
+			date,
+			amount,
+			category: 'maintenance' as const,
+			description
+		});
+		await db
+			.insert(expenses)
+			.values([
+				expense('e1', `${year - 2}-05-02`, 24000, 'Heizungswartung'),
+				expense('e2', `${year}-01-15`, 9800, 'Schornsteinfeger'),
+				expense('old', `${year - 5}-03-01`, 5000, 'Alt'),
+				expense('linked', `${year - 6}-03-01`, 7000, 'Alt mit Beleg')
+			]);
+		await db.insert(documents).values({
+			id: 'd1',
+			accountId: 'a',
+			name: 'Rechnung.pdf',
+			mimeType: 'application/pdf',
+			size: 1,
+			storageKey: 'a/d1',
+			expenseId: 'linked'
+		});
+		expect((await loadDocumentLinkOptions(db, 'a')).expenses).toEqual([
+			{
+				id: 'e2',
+				label: `15.01.${year} · Schornsteinfeger · 98,00\u00a0€`,
+				href: `/auswertung/ausgaben?jahr=${year}&bearbeiten=e2`
+			},
+			{
+				id: 'e1',
+				label: `02.05.${year - 2} · Heizungswartung · 240,00\u00a0€`,
+				href: `/auswertung/ausgaben?jahr=${year - 2}&bearbeiten=e1`
+			},
+			{
+				id: 'linked',
+				label: `01.03.${year - 6} · Alt mit Beleg · 70,00\u00a0€`,
+				href: `/auswertung/ausgaben?jahr=${year - 6}&bearbeiten=linked`
+			}
+		]);
 	});
 
 	it('labels a lease without tenants by unit and property alone', async () => {
@@ -85,7 +139,8 @@ describe('loadDocumentLinkOptions', () => {
 			units: [],
 			leases: [],
 			tenants: [],
-			costItems: []
+			costItems: [],
+			expenses: []
 		});
 		const own = await loadDocumentLinkOptions(db, 'b');
 		expect(own.properties).toHaveLength(1);
@@ -109,6 +164,7 @@ describe('documentRow', () => {
 			leaseId: 'l1',
 			tenantId: null,
 			costItemId: null,
+			expenseId: 'e1',
 			taskId: null,
 			uploadedBy: 'user-a',
 			sharedWithTenant: false,
@@ -124,7 +180,8 @@ describe('documentRow', () => {
 			unitId: null,
 			leaseId: 'l1',
 			tenantId: null,
-			costItemId: null
+			costItemId: null,
+			expenseId: 'e1'
 		});
 	});
 });

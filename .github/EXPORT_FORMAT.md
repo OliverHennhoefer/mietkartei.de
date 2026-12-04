@@ -849,6 +849,7 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `leaseId`          | text                 |          | References `leases.id`.                                                                                     |
 | `tenantId`         | text                 |          | References `tenants.id`.                                                                                    |
 | `costItemId`       | text                 |          | References `cost_items.id`.                                                                                 |
+| `expenseId`        | text                 |          | The Ausgabe the document is the receipt of. References `expenses.id`.                                       |
 | `taskId`           | text                 |          | The Schadensmeldung the tenant sent the photo with; deleting a task clears it first. References `tasks.id`. |
 | `uploadedBy`       | text                 |          | References `users.id`.                                                                                      |
 | `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                                      |
