@@ -134,5 +134,14 @@ test('takes a document upload of a script, without a browser, into the inbox', a
 	await client.dispose();
 
 	await page.goto('/dokumente?unassigned=1');
-	await expect(page.getByRole('table', { name: 'Dokumente' })).toContainText(`${name}.pdf`);
+	const table = page.getByRole('table', { name: 'Dokumente' });
+	await expect(table).toContainText(`${name}.pdf`);
+
+	// Its dialog offers the links; deleted again, so the account's export keeps its one document.
+	await table.getByRole('link', { name: `${name}.pdf`, exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: `${name}.pdf` });
+	await expect(dialog.getByLabel('Ausgabe')).toBeVisible();
+	page.once('dialog', (confirm) => confirm.accept());
+	await dialog.getByRole('button', { name: 'Löschen' }).click();
+	await expect(table.getByRole('link', { name: `${name}.pdf`, exact: true })).toHaveCount(0);
 });
