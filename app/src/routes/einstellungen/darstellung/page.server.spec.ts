@@ -4,7 +4,11 @@ import type { Database } from '#lib/server/db/index.ts';
 import { users } from '#lib/server/db/schema.ts';
 import { outcome, ownerA, routeEvent, seedUnit, testDatabase } from '#lib/server/testing.ts';
 import { load as loadProperties } from '../../objekte/+page.server';
+import { optionalNavSections } from '#lib/navigation.ts';
+import { load as loadLayout } from '../../+layout.server';
 import { actions, load } from './+page.server';
+
+const shownSections = optionalNavSections.map((section) => section.href);
 
 let db: Database;
 
@@ -20,24 +24,60 @@ describe('einstellungen/darstellung', () => {
 	it('hides and shows the maps of the property list', async () => {
 		await seedUnit(db, 'a');
 		expect(await run(load)).toEqual({
-			data: { theme: 'system', amountInput: 'comma', showPropertyMaps: true }
+			data: { theme: 'system', amountInput: 'comma', showPropertyMaps: true, hiddenNavSections: [] }
 		});
 		expect(await run(loadProperties)).toMatchObject({
 			data: { showMaps: true, properties: [{ position: [expect.any(Number), expect.any(Number)] }] }
 		});
 
-		expect(await run(actions.default, { form: {} })).toEqual({ data: { saved: true } });
+		expect(await run(actions.default, { form: { navSection: shownSections } })).toEqual({
+			data: { saved: true }
+		});
 		expect(await run(load)).toEqual({
-			data: { theme: 'system', amountInput: 'comma', showPropertyMaps: false }
+			data: {
+				theme: 'system',
+				amountInput: 'comma',
+				showPropertyMaps: false,
+				hiddenNavSections: []
+			}
 		});
 		expect(await run(loadProperties)).toMatchObject({
 			data: { showMaps: false, properties: [{ position: null }] }
 		});
 
-		await run(actions.default, { form: { showPropertyMaps: 'on' } });
+		await run(actions.default, { form: { showPropertyMaps: 'on', navSection: shownSections } });
 		expect(await run(load)).toEqual({
-			data: { theme: 'system', amountInput: 'comma', showPropertyMaps: true }
+			data: { theme: 'system', amountInput: 'comma', showPropertyMaps: true, hiddenNavSections: [] }
 		});
+	});
+
+	it('hides the unticked optional sections of the sidebar and keeps the essential ones', async () => {
+		await seedUnit(db, 'a');
+		expect(await run(loadLayout)).toMatchObject({ data: { hiddenNavSections: [] } });
+
+		// Ticked: Fristen and Dokumente; essential paths and unknown ones change nothing.
+		await run(actions.default, {
+			form: { navSection: ['/dokumente', '/fristen', '/objekte', '/nirgends'] }
+		});
+		const hidden = ['/auswertung', '/vermietung', '/dienstleister', '/bank', '/betriebskosten'];
+		expect(await run(load)).toMatchObject({ data: { hiddenNavSections: hidden } });
+		expect(await run(loadLayout)).toMatchObject({ data: { hiddenNavSections: hidden } });
+
+		// Only this user's sidebar changes.
+		const stored = await db.select({ id: users.id, hidden: users.hiddenNavSections }).from(users);
+		expect(
+			stored.filter((row) => row.id !== ownerA.id).every((row) => row.hidden.length === 0)
+		).toBe(true);
+
+		// A path stored by hand that names no optional section is not hidden.
+		await db
+			.update(users)
+			.set({ hiddenNavSections: ['/aufgaben', '/bank'] })
+			.where(eq(users.id, ownerA.id));
+		expect(await run(load)).toMatchObject({ data: { hiddenNavSections: ['/bank'] } });
+
+		await run(actions.default, { form: { navSection: shownSections } });
+		expect(await run(loadLayout)).toMatchObject({ data: { hiddenNavSections: [] } });
 	});
 
 	it('saves the colour scheme and ignores unknown ones', async () => {

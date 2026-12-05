@@ -1,5 +1,6 @@
 import { DEMO, HOSTED } from '$app/env/private';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
+import { hiddenNavSections } from '#lib/server/preferences.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
@@ -9,6 +10,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		role: locals.user?.role,
 		theme: locals.theme,
 		amountInput: locals.user?.amountInput ?? 'comma',
+		hiddenNavSections: locals.user ? await hiddenNavSections(locals.db, locals.user.id) : [],
 		billingEnabled: billingEnabled(),
 		demo: DEMO,
 		// The hosted variant before its public launch; the demo and self-hosted instances never are.

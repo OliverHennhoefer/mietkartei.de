@@ -2,10 +2,11 @@
 	import appleTouchIcon from '../../../assets/brand/apple-touch-icon.png?no-inline';
 	import favicon from '../../../assets/brand/favicon.svg';
 	import { untrack, type Component } from 'svelte';
-	import Icon, { type IconName } from '#lib/components/Icon.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
 	import WebsiteFooter from '#lib/components/WebsiteFooter.svelte';
 	import WebsiteHeader from '#lib/components/WebsiteHeader.svelte';
+	import { navGroups, visibleNavGroups, type NavSection } from '#lib/navigation.ts';
 	import { settingsSectionOf, settingsSections } from '#lib/settings.ts';
 	import { viewerWritesOn } from '#lib/viewer-paths.ts';
 	import { goto, preloadData } from '$app/navigation';
@@ -55,43 +56,15 @@
 		'/einstellungen/konto': Account
 	};
 
-	type Section = { href: string; label: string; icon: IconName };
-	const groups: { label: string; sections: Section[] }[] = [
-		{
-			label: 'Alltag',
-			sections: [
-				{ href: '/aufgaben', label: 'Aufgaben', icon: 'check' },
-				{ href: '/fristen', label: 'Fristen', icon: 'calendar' },
-				{ href: '/auswertung', label: 'Auswertung', icon: 'trend' }
-			]
-		},
-		{
-			label: 'Bestand',
-			sections: [
-				{ href: '/objekte', label: 'Objekte', icon: 'building' },
-				{ href: '/mieter', label: 'Mieter', icon: 'people' },
-				{ href: '/vermietung', label: 'Neuvermietung', icon: 'key' },
-				{ href: '/dienstleister', label: 'Dienstleister', icon: 'wrench' },
-				{ href: '/vertraege', label: 'Mietverträge', icon: 'file' }
-			]
-		},
-		{
-			label: 'Verwaltung',
-			sections: [
-				{ href: '/mietkonto', label: 'Mietkonto', icon: 'wallet' },
-				{ href: '/bank', label: 'Bank', icon: 'bank' },
-				{ href: '/betriebskosten', label: 'Betriebskosten', icon: 'receipt' },
-				{ href: '/dokumente', label: 'Dokumente', icon: 'folder' }
-			]
-		}
-	];
+	// The sidebar without the sections the user hid under Einstellungen › Darstellung.
+	const groups = $derived(visibleNavGroups(data.hiddenNavSections));
 
 	// The bar on a phone names the section the page belongs to, so a long page keeps its bearings.
 	const section = $derived(
-		groups.flatMap((group) => group.sections).find((item) => current(item))?.label
+		navGroups.flatMap((group) => group.sections).find((item) => current(item))?.label
 	);
 
-	function current(item: Section): 'page' | undefined {
+	function current(item: NavSection): 'page' | undefined {
 		const path = page.url.pathname;
 		return path === item.href || path.startsWith(`${item.href}/`) ? 'page' : undefined;
 	}

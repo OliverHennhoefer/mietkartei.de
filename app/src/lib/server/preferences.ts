@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { AmountInput } from '../money.ts';
+import { hideableNavSections } from '../navigation.ts';
 import type { Database } from './db/index.ts';
 import { users, type Theme } from './db/schema.ts';
 
@@ -32,4 +33,26 @@ export async function setAmountInput(
 	amountInput: AmountInput
 ): Promise<void> {
 	await db.update(users).set({ amountInput }).where(eq(users.id, userId));
+}
+
+/** The sidebar sections the user hid; none for an unknown user. */
+export async function hiddenNavSections(db: Database, userId: string): Promise<string[]> {
+	const [user] = await db
+		.select({ hidden: users.hiddenNavSections })
+		.from(users)
+		.where(eq(users.id, userId));
+	// Only sections that may still be hidden: one made essential later shows again.
+	return hideableNavSections(user?.hidden ?? []);
+}
+
+/** Hides the given sidebar sections and shows all others; paths of no optional section are ignored. */
+export async function setHiddenNavSections(
+	db: Database,
+	userId: string,
+	hidden: readonly unknown[]
+): Promise<void> {
+	await db
+		.update(users)
+		.set({ hiddenNavSections: hideableNavSections(hidden) })
+		.where(eq(users.id, userId));
 }
