@@ -547,7 +547,12 @@ export function bookingCalendar(page: BookedPage, now = new Date()): string | un
 	const compact = (value: string) => value.replace(/[-:]/g, '');
 	const end = `${slot.startsAt.slice(0, 11)}${slotEnd(slot)}`;
 	const escape = (value: string) =>
-		value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,');
+		value
+			.replace(/\\/g, '\\\\')
+			.replace(/;/g, '\\;')
+			.replace(/,/g, '\\,')
+			// A line break would end the content line and could start a property of its own.
+			.replace(/\r?\n/g, '\\n');
 	const lines = [
 		'BEGIN:VCALENDAR',
 		'VERSION:2.0',
