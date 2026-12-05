@@ -8,8 +8,7 @@
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import TaskFields from '#lib/components/TaskFields.svelte';
-	import { dayOf, daysBetween, formatDate } from '#lib/dates.ts';
-	import { pluralize } from '#lib/format.ts';
+	import { dayOf, daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import { linkValue } from '#lib/forms/tasks.ts';
 	import { taskCategoryLabels } from '#lib/labels.ts';
 	import { repeatLabel, taskTemplates } from '#lib/task-templates.ts';
@@ -80,15 +79,6 @@
 	} as const;
 	const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 
-	/** "heute", "morgen", "in 7 Tagen", "in 3 Monaten" or "überfällig seit 2 Tagen". */
-	function relative(date: string): string {
-		const days = daysBetween(data.today, date);
-		if (days < 0) return `überfällig seit ${pluralize(-days, 'Tag', 'Tagen')}`;
-		if (days === 0) return 'heute';
-		if (days === 1) return 'morgen';
-		if (days < 60) return `in ${pluralize(days, 'Tag', 'Tagen')}`;
-		return `in ${pluralize(Math.round(days / 30), 'Monat', 'Monaten')}`;
-	}
 	/** Due within two weeks: marked in neon. */
 	const soon = (date: string) => daysBetween(data.today, date) <= 14;
 
@@ -180,7 +170,7 @@
 				<span class="kicker"
 					>{index === 0 ? 'Nächste Frist' : 'Frist'} ·
 					<span class="when" class:soon={!deadline.overdue && soon(deadline.date)}
-						>{relative(deadline.date)}</span
+						>{dueIn(data.today, deadline.date)}</span
 					></span
 				>
 				<strong title={deadline.title}>{deadline.title}</strong>
@@ -276,7 +266,7 @@
 				</div>
 				{#if task.dueDate}
 					<div class="due" class:soon={!late && soon(task.dueDate)}>
-						<span class="relative">{relative(task.dueDate)}</span>
+						<span class="relative">{dueIn(data.today, task.dueDate)}</span>
 						<span class="muted">bis {formatDate(task.dueDate)}</span>
 					</div>
 				{/if}
