@@ -1,11 +1,11 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { addMonths, firstOfMonth, monthOf, type DateRange, type IsoDate } from '../dates';
 import { returns, type Returns } from '../domain/returns';
-import { auditEntry, type AuditContext } from './audit';
+import type { AuditContext } from './audit';
 import type { Database } from './db';
-import { runBatch } from './db/batch';
 import { expenses, leases, payments, properties, rentCharges, taxYears, units } from './db/schema';
 import { ensureCharges } from './ledger';
+import { setPropertyFields } from './properties';
 
 // Loads the rows of Rendite und Cashflow and hands them to the domain, and keeps what the page
 // asks for beyond the bookings: the Anschaffungskosten (shared with the AfA of the Steuer tab) and
@@ -130,25 +130,11 @@ export async function saveFinancing(
 	propertyId: string,
 	input: FinancingInput
 ): Promise<boolean> {
-	const { accountId } = context;
-	const [property] = await db
-		.select({ name: properties.name })
-		.from(properties)
-		.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId)));
-	if (!property) return false;
-	await runBatch(db, [
-		db
-			.update(properties)
-			.set(input)
-			.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId))),
-		auditEntry(
-			db,
-			context,
-			'property',
-			propertyId,
-			'update',
-			`Anschaffungskosten und Darlehen für Objekt ${property.name} geändert`
-		)
-	]);
-	return true;
+	return setPropertyFields(
+		db,
+		context,
+		propertyId,
+		input,
+		(name) => `Anschaffungskosten und Darlehen für Objekt ${name} geändert`
+	);
 }
