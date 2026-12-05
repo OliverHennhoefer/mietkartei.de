@@ -33,7 +33,7 @@ test('creates a property and adds units to it', async ({ page }) => {
 	await page.getByRole('link', { name: 'Einheit anlegen' }).click();
 	await page.getByLabel('Bezeichnung').fill('Wohnung EG links');
 	await page.getByLabel('Art').selectOption({ label: 'Wohnung' });
-	await page.getByLabel('Fläche in m² (optional)').fill('72,5');
+	await page.getByLabel('Fläche in m² (optional)', { exact: true }).fill('72,5');
 	await page.getByLabel('Etage (optional)').fill('EG');
 	await page.getByLabel('Zimmer (optional)').fill('3');
 	await page.getByRole('button', { name: 'Einheit anlegen' }).click();
@@ -176,9 +176,10 @@ test('opens a unit, shows its lease and edits the unit', async ({ page }) => {
 		'aria-current',
 		'page'
 	);
-	await expect(page.getByLabel('Fläche in m² (optional)')).toHaveValue('64');
+	await expect(page.getByLabel('Fläche in m² (optional)', { exact: true })).toHaveValue('64');
 	await page.getByLabel('Bezeichnung').fill(`${unitName} rechts`);
-	await page.getByLabel('Fläche in m² (optional)').fill('65,5');
+	await page.getByLabel('Fläche in m² (optional)', { exact: true }).fill('65,5');
+	await page.getByLabel('Beheizte Fläche in m² (optional)').fill('61');
 	await page.getByLabel('Etage (optional)').fill('1. OG');
 	await page.getByLabel('Zimmer (optional)').fill('2,5');
 	await page.getByLabel('Notizen').fill('Balkon nach Süden');
@@ -190,6 +191,8 @@ test('opens a unit, shows its lease and edits the unit', async ({ page }) => {
 		page.getByRole('heading', { level: 2, name: `Einheit ${unitName} rechts` })
 	).toBeVisible();
 	await expect(details).toContainText('65,5 m²');
+	await expect(details).toContainText('Beheizte Fläche');
+	await expect(details).toContainText('61 m²');
 	await expect(details).toContainText('1. OG');
 	await expect(details).toContainText('2,5');
 	await expect(details).toContainText('Balkon nach Süden');

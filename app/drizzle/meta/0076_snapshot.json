@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f024095d-dd77-49a5-a2bd-23d2bb0ae1a1",
+  "id": "bbcb6431-9e52-4505-a0a7-81853fd3728c",
   "prevId": "ea9cb4d5-fcb4-4950-a758-32cf90c7146f",
   "tables": {
     "accounts": {
@@ -319,6 +319,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "heated_area": {
+          "name": "heated_area",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -659,20 +667,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "viewing_slot_id": {
-          "name": "viewing_slot_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "booking_token_hash": {
-          "name": "booking_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "birth_date": {
           "name": "birth_date",
           "type": "text",
@@ -893,21 +887,6 @@
           ],
           "isUnique": false
         },
-        "applicants_viewing_slot_id_idx": {
-          "name": "applicants_viewing_slot_id_idx",
-          "columns": [
-            "viewing_slot_id"
-          ],
-          "isUnique": false
-        },
-        "applicants_booking_token_unique": {
-          "name": "applicants_booking_token_unique",
-          "columns": [
-            "booking_token_hash"
-          ],
-          "isUnique": true,
-          "where": "\"applicants\".\"booking_token_hash\" is not null"
-        },
         "applicants_disclosure_token_unique": {
           "name": "applicants_disclosure_token_unique",
           "columns": [
@@ -937,19 +916,6 @@
           "tableTo": "lettings",
           "columnsFrom": [
             "letting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "applicants_viewing_slot_id_viewing_slots_id_fk": {
-          "name": "applicants_viewing_slot_id_viewing_slots_id_fk",
-          "tableFrom": "applicants",
-          "tableTo": "viewing_slots",
-          "columnsFrom": [
-            "viewing_slot_id"
           ],
           "columnsTo": [
             "id"
@@ -5227,13 +5193,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "booking_token_hash": {
-          "name": "booking_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -5257,14 +5216,6 @@
             "unit_id"
           ],
           "isUnique": false
-        },
-        "lettings_booking_token_unique": {
-          "name": "lettings_booking_token_unique",
-          "columns": [
-            "booking_token_hash"
-          ],
-          "isUnique": true,
-          "where": "\"lettings\".\"booking_token_hash\" is not null"
         }
       },
       "foreignKeys": {
@@ -9042,6 +8993,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "heated_area": {
+          "name": "heated_area",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "floor": {
           "name": "floor",
           "type": "text",
@@ -9239,109 +9197,6 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "viewing_slots": {
-      "name": "viewing_slots",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "letting_id": {
-          "name": "letting_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "starts_at": {
-          "name": "starts_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "minutes": {
-          "name": "minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "capacity": {
-          "name": "capacity",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 1
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch('subsec') * 1000)"
-        }
-      },
-      "indexes": {
-        "viewing_slots_account_id_idx": {
-          "name": "viewing_slots_account_id_idx",
-          "columns": [
-            "account_id"
-          ],
-          "isUnique": false
-        },
-        "viewing_slots_letting_id_idx": {
-          "name": "viewing_slots_letting_id_idx",
-          "columns": [
-            "letting_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "viewing_slots_account_id_accounts_id_fk": {
-          "name": "viewing_slots_account_id_accounts_id_fk",
-          "tableFrom": "viewing_slots",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "viewing_slots_letting_id_lettings_id_fk": {
-          "name": "viewing_slots_letting_id_lettings_id_fk",
-          "tableFrom": "viewing_slots",
-          "tableTo": "lettings",
-          "columnsFrom": [
-            "letting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}

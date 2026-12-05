@@ -185,6 +185,11 @@ export const units = sqliteTable(
 		kind: text('kind', { enum: unitKinds }).notNull(),
 		/** Floor area in square metres. */
 		floorArea: real('floor_area'),
+		/**
+		 * The floor area of the heated rooms (§ 7 Abs. 1 Satz 5 HeizKV), for keys that split heating
+		 * by it; null: the floor area.
+		 */
+		heatedArea: real('heated_area'),
 		floor: text('floor'),
 		rooms: real('rooms'),
 		notes: text('notes'),
@@ -1150,6 +1155,11 @@ export const allocationKeys = sqliteTable(
 		meterKind: text('meter_kind', { enum: meterKinds }),
 		/** For mixed keys: percent by consumption, the rest by area (§§ 7, 8 HeizKV: 50–70). */
 		consumptionPercent: integer('consumption_percent'),
+		/**
+		 * For area and mixed keys of heating: weigh the units by the floor area of their heated rooms
+		 * (§ 7 Abs. 1 Satz 5 HeizKV) instead of their whole floor area.
+		 */
+		heatedArea: bool('heated_area', false),
 		createdAt: createdAt()
 	},
 	(table) => [

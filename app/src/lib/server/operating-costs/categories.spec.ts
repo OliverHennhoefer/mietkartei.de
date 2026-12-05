@@ -48,7 +48,8 @@ describe('categories', () => {
 			kind: 'units',
 			propertyId: null,
 			meterKind: null,
-			consumptionPercent: null
+			consumptionPercent: null,
+			heatedArea: false
 		});
 		const circle = await createCircle(db, contextA, propertyId, {
 			name: 'Haus A',
@@ -158,7 +159,8 @@ describe('categories', () => {
 			kind: 'area',
 			propertyId: null,
 			meterKind: null,
-			consumptionPercent: null
+			consumptionPercent: null,
+			heatedArea: false
 		});
 		if (!key.ok) throw new Error('setup failed');
 		await db.insert(costItems).values({
@@ -201,7 +203,8 @@ describe('categories', () => {
 			kind: 'area',
 			propertyId: null,
 			meterKind: null,
-			consumptionPercent: null
+			consumptionPercent: null,
+			heatedArea: false
 		});
 		if (!key.ok) throw new Error('setup failed');
 		expect(

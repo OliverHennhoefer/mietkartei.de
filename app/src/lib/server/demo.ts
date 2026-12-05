@@ -42,6 +42,7 @@ import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
+	allocationKeys,
 	applicants,
 	associationStatements,
 	auditLog,
@@ -430,8 +431,11 @@ export async function createDemoData(
 			name: 'Wohnung EG links',
 			kind: 'apartment',
 			floorArea: 62,
+			// The heated Hobbyraum in the cellar counts for the heating, not for the Wohnfläche.
+			heatedArea: 74,
 			floor: 'EG',
-			rooms: 2
+			rooms: 2,
+			notes: 'Beheizter Hobbyraum im Keller (12 m²), nicht in der Wohnfläche.'
 		},
 		{
 			propertyId: lindenId,
@@ -446,8 +450,11 @@ export async function createDemoData(
 			name: 'Wohnung 1. OG',
 			kind: 'apartment',
 			floorArea: 76,
+			// The unheated Wintergarten counts half for the Wohnfläche (§ 4 WoFlV), not for the heating.
+			heatedArea: 70,
 			floor: '1. OG',
-			rooms: 3
+			rooms: 3,
+			notes: 'Unbeheizter Wintergarten, zur Hälfte (6 m²) in der Wohnfläche.'
 		},
 		{
 			propertyId: lindenId,
@@ -1723,6 +1730,19 @@ export async function createDemoData(
 		}
 	}
 
+	// The Lindenstraße splits the Grundkosten of its heating by the heated area (§ 7 Abs. 1 Satz 5
+	// HeizKV): a heated Hobbyraum and an unheated Wintergarten differ from the Wohnfläche.
+	const lindenHeatingKey = {
+		id: crypto.randomUUID(),
+		accountId,
+		propertyId: lindenId,
+		name: 'Heizung 70/30 nach beheizter Fläche',
+		kind: 'mixed' as const,
+		meterKind: 'heat' as const,
+		consumptionPercent: 70,
+		heatedArea: true
+	};
+
 	// The Mehrfamilienhaus: the bills of the year, paid when they came.
 	const lindenBills: [string, string, string, number, string?][] = [
 		['Wasserversorgung', 'Frischwasser', 'Berliner Wasserbetriebe', 52000, 'Personen'],
@@ -1770,7 +1790,11 @@ export async function createDemoData(
 				`${description} ${year}`,
 				supplier,
 				amount,
-				key ? { allocationKeyId: keyId(key) } : {}
+				key
+					? { allocationKeyId: keyId(key) }
+					: category === 'Heizung'
+						? { allocationKeyId: lindenHeatingKey.id }
+						: {}
 			);
 			const id = expense(
 				`${year}-12-10`,
@@ -1795,6 +1819,7 @@ export async function createDemoData(
 					}
 				: { fuel: 'gas' as const, fuelKwh: kwh };
 		const gasId = yearItem(lindenId, year, 'Heizung', `Erdgas ${year}`, 'GASAG', gasCost(year), {
+			allocationKeyId: lindenHeatingKey.id,
 			invoiceDate: `${year + 1}-01-25`,
 			...co2
 		});
@@ -3271,6 +3296,7 @@ export async function createDemoData(
 			...insert(payments, paymentRows),
 			...insert(matchingRules, ruleRows),
 			...insert(insurancePolicies, [buildingPolicy, liabilityPolicy, legalPolicy]),
+			...insert(allocationKeys, [lindenHeatingKey]),
 			...insert(costItems, costItemRows),
 			...insert(costItemUnitAmounts, unitAmountRows),
 			...insert(meters, meterRows),

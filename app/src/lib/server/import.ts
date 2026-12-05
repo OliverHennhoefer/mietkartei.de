@@ -178,6 +178,20 @@ export const importFields: Record<ImportKind, readonly ImportField[]> = {
 				'whfl'
 			],
 			hint: 'in m², z. B. 72,5'
+		},
+		{
+			name: 'heatedArea',
+			label: 'Beheizte Fläche',
+			required: false,
+			synonyms: [
+				'beheizte fläche',
+				'beheizte flaeche',
+				'beheizbare fläche',
+				'beheizbare flaeche',
+				'heizfläche',
+				'heizflaeche'
+			],
+			hint: 'in m², nur wenn sie von der Wohnfläche abweicht'
 		}
 	],
 	tenants: [
@@ -778,7 +792,12 @@ function labelsOf(kind: ImportKind): Record<string, string> {
 }
 
 const propertyLabels = { name: 'Objekt', street: 'Straße', postalCode: 'PLZ', city: 'Ort' };
-const unitLabels = { name: 'Einheit', kind: 'Art', floorArea: 'Fläche' };
+const unitLabels = {
+	name: 'Einheit',
+	kind: 'Art',
+	floorArea: 'Fläche',
+	heatedArea: 'Beheizte Fläche'
+};
 const tenantLabels = labelsOf('tenants');
 const paymentLabels = labelsOf('payments');
 const leaseLabels = {
@@ -1062,7 +1081,8 @@ function planProperties(rows: DataRow[], context: ImportContext): ImportPlan {
 			formDataOf({
 				name: values.unitName,
 				kind: word(unitKindWords, values.unitKind, 'apartment'),
-				floorArea: values.floorArea
+				floorArea: values.floorArea,
+				heatedArea: values.heatedArea
 			})
 		);
 		if (!unit.ok) {

@@ -1,4 +1,5 @@
 import { and, asc, count, eq, getTableColumns, inArray, ne } from 'drizzle-orm';
+import { allowsHeatedArea } from '../../domain/operating-costs';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
@@ -27,6 +28,8 @@ export type AllocationKeyInput = {
 	propertyId: string | null;
 	meterKind: MeterKind | null;
 	consumptionPercent: number | null;
+	/** Area and mixed keys of heating: weigh the heated area (§ 7 Abs. 1 Satz 5 HeizKV). */
+	heatedArea: boolean;
 };
 
 export type AllocationKeyWithUsage = AllocationKey & {
@@ -95,7 +98,10 @@ async function checkInput(
 	return undefined;
 }
 
-/** Only consumption and mixed keys carry a meter kind, only mixed ones a percentage. */
+/**
+ * Only consumption and mixed keys carry a meter kind, only mixed ones a percentage, only area and
+ * heating keys the heated area.
+ */
 function keyColumns(input: AllocationKeyInput) {
 	const byMeter = input.kind === 'consumption' || input.kind === 'mixed';
 	return {
@@ -103,7 +109,8 @@ function keyColumns(input: AllocationKeyInput) {
 		kind: input.kind,
 		propertyId: input.propertyId,
 		meterKind: byMeter ? input.meterKind : null,
-		consumptionPercent: input.kind === 'mixed' ? input.consumptionPercent : null
+		consumptionPercent: input.kind === 'mixed' ? input.consumptionPercent : null,
+		heatedArea: input.heatedArea && allowsHeatedArea(input.kind, byMeter ? input.meterKind : null)
 	};
 }
 

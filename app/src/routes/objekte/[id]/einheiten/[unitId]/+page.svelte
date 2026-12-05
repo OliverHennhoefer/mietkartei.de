@@ -49,6 +49,10 @@
 		<dd>{unitKindLabels[data.unit.kind]}</dd>
 		<dt>Fläche</dt>
 		<dd>{data.unit.floorArea === null ? '–' : formatArea(data.unit.floorArea)}</dd>
+		{#if data.unit.heatedArea !== null}
+			<dt>Beheizte Fläche</dt>
+			<dd>{formatArea(data.unit.heatedArea)}</dd>
+		{/if}
 		<dt>Etage</dt>
 		<dd>{data.unit.floor ?? '–'}</dd>
 		<dt>Zimmer</dt>

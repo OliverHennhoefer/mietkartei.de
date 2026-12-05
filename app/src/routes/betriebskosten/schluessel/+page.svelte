@@ -43,7 +43,9 @@
 			{#each sort.rows(data.keys) as key (key.id)}
 				<tr>
 					<td><a href="/betriebskosten/schluessel/{key.id}">{key.name}</a></td>
-					<td>{allocationKeyKindLabels[key.kind]}</td>
+					<td>
+						{allocationKeyKindLabels[key.kind]}{#if key.heatedArea}, beheizte Fläche{/if}
+					</td>
 					<td>{key.propertyName ?? 'alle Objekte'}</td>
 					<td>{key.meterKind ? meterKindLabels[key.meterKind] : '–'}</td>
 					<td class="num">

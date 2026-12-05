@@ -153,18 +153,19 @@ Objekt: a building or plot with one or more units, or an Eigentumswohnung in a W
 
 Einheit: an apartment, commercial unit or parking space within a property.
 
-| Field        | Type                                 | Required | Description                  |
-| ------------ | ------------------------------------ | -------- | ---------------------------- |
-| `id`         | text                                 |          |                              |
-| `accountId`  | text                                 | yes      | References `accounts.id`.    |
-| `propertyId` | text                                 | yes      | References `properties.id`.  |
-| `name`       | text                                 | yes      |                              |
-| `kind`       | `apartment`, `commercial`, `parking` | yes      |                              |
-| `floorArea`  | number                               |          | Floor area in square metres. |
-| `floor`      | text                                 |          |                              |
-| `rooms`      | number                               |          |                              |
-| `notes`      | text                                 |          |                              |
-| `createdAt`  | timestamp (ISO 8601)                 |          |                              |
+| Field        | Type                                 | Required | Description                                                                                                             |
+| ------------ | ------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `id`         | text                                 |          |                                                                                                                         |
+| `accountId`  | text                                 | yes      | References `accounts.id`.                                                                                               |
+| `propertyId` | text                                 | yes      | References `properties.id`.                                                                                             |
+| `name`       | text                                 | yes      |                                                                                                                         |
+| `kind`       | `apartment`, `commercial`, `parking` | yes      |                                                                                                                         |
+| `floorArea`  | number                               |          | Floor area in square metres.                                                                                            |
+| `heatedArea` | number                               |          | The floor area of the heated rooms (§ 7 Abs. 1 Satz 5 HeizKV), for keys that split heating by it; null: the floor area. |
+| `floor`      | text                                 |          |                                                                                                                         |
+| `rooms`      | number                               |          |                                                                                                                         |
+| `notes`      | text                                 |          |                                                                                                                         |
+| `createdAt`  | timestamp (ISO 8601)                 |          |                                                                                                                         |
 
 ### `tenants`
 
@@ -638,16 +639,17 @@ A rule "transactions whose <field> contains <pattern> belong to this lease" or "
 
 Umlageschlüssel: how a cost is split over the units.
 
-| Field                | Type                                                                   | Required | Description                                                                       |
-| -------------------- | ---------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------- |
-| `id`                 | text                                                                   |          |                                                                                   |
-| `accountId`          | text                                                                   | yes      | References `accounts.id`.                                                         |
-| `propertyId`         | text                                                                   |          | Null: usable for every property of the account. References `properties.id`.       |
-| `name`               | text                                                                   | yes      |                                                                                   |
-| `kind`               | `area`, `persons`, `units`, `consumption`, `mixed`, `custom`, `direct` | yes      |                                                                                   |
-| `meterKind`          | `cold_water`, `hot_water`, `heat`, `gas`, `electricity`                |          | For consumption and mixed keys: which meters count.                               |
-| `consumptionPercent` | integer                                                                |          | For mixed keys: percent by consumption, the rest by area (§§ 7, 8 HeizKV: 50–70). |
-| `createdAt`          | timestamp (ISO 8601)                                                   |          |                                                                                   |
+| Field                | Type                                                                   | Required | Description                                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                 | text                                                                   |          |                                                                                                                                                           |
+| `accountId`          | text                                                                   | yes      | References `accounts.id`.                                                                                                                                 |
+| `propertyId`         | text                                                                   |          | Null: usable for every property of the account. References `properties.id`.                                                                               |
+| `name`               | text                                                                   | yes      |                                                                                                                                                           |
+| `kind`               | `area`, `persons`, `units`, `consumption`, `mixed`, `custom`, `direct` | yes      |                                                                                                                                                           |
+| `meterKind`          | `cold_water`, `hot_water`, `heat`, `gas`, `electricity`                |          | For consumption and mixed keys: which meters count.                                                                                                       |
+| `consumptionPercent` | integer                                                                |          | For mixed keys: percent by consumption, the rest by area (§§ 7, 8 HeizKV: 50–70).                                                                         |
+| `heatedArea`         | boolean                                                                |          | For area and mixed keys of heating: weigh the units by the floor area of their heated rooms (§ 7 Abs. 1 Satz 5 HeizKV) instead of their whole floor area. |
+| `createdAt`          | timestamp (ISO 8601)                                                   |          |                                                                                                                                                           |
 
 ### `allocation_key_shares`
 

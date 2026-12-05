@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Field from './Field.svelte';
+	import { allowsHeatedArea } from '../domain/operating-costs';
 	import type { FieldErrors } from '../forms/fields';
 	import { allocationKeyKindLabels, meterKindLabels } from '../labels';
 	import type { AllocationKeyKind, MeterKind } from '../server/db/schema';
@@ -10,8 +11,8 @@
 	const meterKinds = Object.keys(meterKindLabels) as MeterKind[];
 
 	// The fields of an Umlageschlüssel, used by the list page (create) and the detail page (edit).
-	// The meter kind only matters for consumption and mixed keys, the percentage for mixed ones;
-	// the kind select shows and hides them.
+	// The meter kind only matters for consumption and mixed keys, the percentage for mixed ones,
+	// the heated area for area keys and mixed keys of heating; the selects show and hide them.
 	let {
 		properties,
 		key,
@@ -30,6 +31,11 @@
 	// svelte-ignore state_referenced_locally
 	let kind = $state(values?.kind ?? key?.kind ?? 'custom');
 	const byMeter = $derived(kind === 'consumption' || kind === 'mixed');
+	// svelte-ignore state_referenced_locally
+	let meterKind = $state(values?.meterKind ?? key?.meterKind ?? 'heat');
+	const heatedAreaShown = $derived(allowsHeatedArea(kind, byMeter ? meterKind : null));
+	// svelte-ignore state_referenced_locally
+	const heatedAreaChecked = values ? values.heatedArea === 'on' : (key?.heatedArea ?? false);
 </script>
 
 <Field label="Bezeichnung" error={errors?.name}>
@@ -68,14 +74,13 @@
 </Field>
 {#if byMeter}
 	<Field label="Zählerart" error={errors?.meterKind}>
-		<select name="meterKind" aria-invalid={errors?.meterKind ? 'true' : undefined}>
+		<select
+			name="meterKind"
+			bind:value={meterKind}
+			aria-invalid={errors?.meterKind ? 'true' : undefined}
+		>
 			{#each meterKinds as candidate (candidate)}
-				<option
-					value={candidate}
-					selected={value('meterKind', key?.meterKind ?? 'heat') === candidate}
-				>
-					{meterKindLabels[candidate]}
-				</option>
+				<option value={candidate}>{meterKindLabels[candidate]}</option>
 			{/each}
 		</select>
 	</Field>
@@ -93,4 +98,17 @@
 			aria-invalid={errors?.consumptionPercent ? 'true' : undefined}
 		/>
 	</Field>
+{/if}
+{#if heatedAreaShown}
+	<div class="stack">
+		<label class="inline">
+			<input type="checkbox" name="heatedArea" checked={heatedAreaChecked} />
+			nach beheizter Fläche verteilen
+		</label>
+		<span class="muted">
+			Für Heizkosten darf statt der Wohnfläche die Fläche der beheizten Räume zählen (§ 7 Abs. 1
+			HeizKV). Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche. Ändere den Maßstab nur
+			zum Beginn eines Abrechnungszeitraums und teile es den Mietern vorher mit (§ 6 Abs. 4 HeizKV).
+		</span>
+	</div>
 {/if}
