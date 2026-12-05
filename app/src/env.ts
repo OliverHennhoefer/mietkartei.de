@@ -33,6 +33,14 @@ export const variables = defineEnvVars({
 			'instances, also on Cloudflare, leave it unset.',
 		schema: (value) => value === 'true'
 	},
+	ACCOUNT_LIMITS: {
+		description:
+			'"on": every account has upper limits, e.g. 2,000 documents or 1 GB of them, 500 ' +
+			'properties (src/lib/server/quotas.ts), so one account cannot fill a database that many ' +
+			'share. Always on with HOSTED. A self-hosted instance has none unless it sets "on", e.g. ' +
+			'when people it does not know may register.',
+		schema: (value) => value === 'on'
+	},
 	TURNSTILE_SITE_KEY: {
 		description:
 			'Site key of a Cloudflare Turnstile widget. Together with TURNSTILE_SECRET_KEY it puts the ' +

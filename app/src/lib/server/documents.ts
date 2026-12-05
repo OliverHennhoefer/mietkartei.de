@@ -17,6 +17,7 @@ import {
 	units
 } from './db/schema';
 import { getStorage, storageKey, type Storage } from './storage';
+import { accountLimits } from './quotas';
 
 // Documents (Dokumente): uploaded files such as the signed lease, a receipt or a letter. The
 // bytes live in the storage adapter under `<accountId>/<documentId>`, the row in `documents`
@@ -144,8 +145,9 @@ export async function storeDocument(
 		.from(documents)
 		.where(eq(documents.accountId, accountId));
 	if (
-		stored.documents >= MAX_ACCOUNT_DOCUMENTS ||
-		Number(stored.bytes ?? 0) + size > MAX_ACCOUNT_DOCUMENT_BYTES
+		accountLimits() &&
+		(stored.documents >= MAX_ACCOUNT_DOCUMENTS ||
+			Number(stored.bytes ?? 0) + size > MAX_ACCOUNT_DOCUMENT_BYTES)
 	) {
 		return { ok: false, reason: 'quota' };
 	}

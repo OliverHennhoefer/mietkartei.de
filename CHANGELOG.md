@@ -19,6 +19,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 - **Neuvermietung** steht wieder als eigener Bereich im Menü unter Bestand.
 - Selbst hosten: Das Docker-Image `stable` zeigt immer auf das neueste Release und ist jetzt die Empfehlung in der [Anleitung](https://docs.mietkartei.de/selbst-hosten/). `latest` bleibt der laufende Entwicklungsstand. Das **Update** einer Kopie im eigenen Cloudflare-Konto holt jetzt das neueste Release statt des Entwicklungsstands; ist die Kopie schon weiter, bleibt sie bis zum nächsten Release, wie sie ist. Startet die Docker-Version mit einer Datenbank, die eine neuere Version schon aktualisiert hat, meldet sie das im Protokoll.
+- Selbst hosten: Die Obergrenzen je Konto von app.mietkartei.de, etwa 2.000 Dokumente mit zusammen 1 GB, gelten auf einer eigenen Installation nicht mehr, auch nicht beim Einspielen eines Exports. So lässt sich auch ein großer Bestand jederzeit sichern und zurückholen. Mit `ACCOUNT_LIMITS=on` gelten sie wieder.
 
 ## [0.5.0] - 2026-12-04
 

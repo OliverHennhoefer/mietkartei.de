@@ -34,6 +34,10 @@ function withScheduledJobs(adapter: Adapter): Adapter {
 
 // The same code builds for self-hosting (Node, one SQLite file) and for Cloudflare Workers (D1).
 const target = process.env.DEPLOY_TARGET || 'node';
+// The tests of the limits per account need them on, as on the hosted variant;
+// quotas.self-hosted.spec.ts checks an instance without. Set here, since the variables of
+// $app/env/private are read before test.env applies.
+if (process.env.VITEST) process.env.ACCOUNT_LIMITS ??= 'on';
 if (target !== 'node' && target !== 'cloudflare') {
 	throw new Error('DEPLOY_TARGET must be "node" or "cloudflare"');
 }

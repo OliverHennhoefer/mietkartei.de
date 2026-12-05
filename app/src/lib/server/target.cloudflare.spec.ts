@@ -12,6 +12,8 @@ const workers = vi.hoisted(() => ({
 vi.mock('cloudflare:workers', () => workers);
 
 const mailEnv = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
+	HOSTED: false,
 	MAIL_TRANSPORT: 'console' as 'outbox' | 'resend' | 'console',
 	MAIL_API_KEY: '',
 	MAIL_FROM: 'mietkartei <noreply@example.org>',
