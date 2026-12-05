@@ -1879,6 +1879,11 @@ export const users = sqliteTable('users', {
 	name: text('name'),
 	/** Whether the property list shows each property on a small map of Germany. */
 	showPropertyMaps: bool('show_property_maps', true),
+	/** The sidebar sections the user hid (their paths, see lib/navigation.ts); all show by default. */
+	hiddenNavSections: text('hidden_nav_sections', { mode: 'json' })
+		.$type<string[]>()
+		.notNull()
+		.default(sql`'[]'`),
 	/** Light or dark colours, or whatever the device is set to. */
 	theme: text('theme', { enum: themes }).notNull().default('system'),
 	/** How the user types amounts: with a comma, or like DATEV (600 = 6,00 €). */
