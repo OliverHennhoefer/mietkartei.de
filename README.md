@@ -14,7 +14,14 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 [![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-111111)](LICENSE)
 [![Docker-Image](https://img.shields.io/badge/Docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/OliverHennhoefer/mietkartei.de/pkgs/container/mietkartei)
 
-<br>
+</div>
+
+> [!NOTE]
+> **mietkartei ist noch in aktiver Entwicklung (Version 0.x).** Updates behalten deine Daten: Jede Änderung an der Datenbank wird vorab automatisch auf Datenverlust geprüft, auch an einer Kopie echter Daten, und die Docker-Version legt vor jeder solchen Änderung eine Sicherung an. Eine Garantie können wir trotzdem nicht geben. Lade deshalb regelmäßig und vor jedem Update unter **Einstellungen → Export** eine Sicherung herunter. Wer selbst hostet, nimmt am besten eine Release-Version wie `0.5` statt `latest`, denn `latest` folgt dem laufenden Entwicklungsstand.
+
+<div align="center">
+
+### mietkartei in 55 Sekunden
 
 <a href="https://mietkartei.de/assets/film/mietkartei-einfuehrung.mp4"><img src="website/assets/film/vorschau.webp" alt="Film ansehen: mietkartei in 55 Sekunden, von der Nebenkostenabrechnung über Bankabgleich und Mietkonto bis zur Anlage V" width="900"></a>
 
