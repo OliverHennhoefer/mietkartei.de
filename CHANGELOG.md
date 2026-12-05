@@ -12,7 +12,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Neu
 
-- Heizkosten nach beheizter Fläche: Jede Einheit hat ein optionales Feld **Beheizte Fläche**. Setzt du im Umlageschlüssel der Heizung das Häkchen **nach beheizter Fläche verteilen**, verteilt die Abrechnung den Flächenanteil der Heizkosten nach dieser Fläche (§ 7 Abs. 1 HeizKV); Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche. Warmwasser bleibt bei der Wohnfläche. Der Import und Export von Objekten und Einheiten hat dafür die Spalte **Beheizte Fläche**. Danke an Markus für den Vorschlag ([#414](https://github.com/OliverHennhoefer/mietkartei.de/issues/414)).
+- Heizkosten nach beheizter Fläche: Jede Einheit hat ein optionales Feld **Beheizte Fläche**. Setzt du im Umlageschlüssel der Heizung das Häkchen **nach beheizter Fläche verteilen**, verteilt die Abrechnung den Flächenanteil der Heizkosten nach dieser Fläche (§ 7 Abs. 1 HeizKV); Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche. Warmwasser bleibt bei der Wohnfläche. Der Import und Export von Objekten und Einheiten hat dafür die Spalte **Beheizte Fläche**. Danke an [@ms1600](https://github.com/ms1600) für den Vorschlag ([#414](https://github.com/OliverHennhoefer/mietkartei.de/issues/414)).
 
 ## [0.5.0] - 2026-12-04
 
