@@ -5,6 +5,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import Sections from '../Sections.svelte';
+	import PropertySelect from '../PropertySelect.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
 	import { cappingLimit } from '#lib/domain/forecast.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
@@ -70,17 +71,7 @@
 {:else}
 	{#if data.propertyOptions.length > 1}
 		<form method="GET" class="toolbar filters">
-			<label class="inline">
-				Objekt
-				<select name="objekt" onchange={(event) => event.currentTarget.form?.requestSubmit()}>
-					<option value="" selected={!data.propertyId}>alle Objekte</option>
-					{#each data.propertyOptions as property (property.id)}
-						<option value={property.id} selected={data.propertyId === property.id}>
-							{property.name}
-						</option>
-					{/each}
-				</select>
-			</label>
+			<PropertySelect propertyId={data.propertyId} propertyOptions={data.propertyOptions} />
 			<noscript><button type="submit" class="secondary small">Anzeigen</button></noscript>
 		</form>
 	{/if}
