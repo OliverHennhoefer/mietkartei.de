@@ -9,7 +9,7 @@ The app has an email and password login with password reset by mail and a lockou
 | Part | Where | Credentials |
 | --- | --- | --- |
 | Image build | GitHub Actions, job **Publish image** in [app.yml](workflows/app.yml), after every push to `main` with passing checks | Built-in `GITHUB_TOKEN`, nothing to set up |
-| Image | `ghcr.io/oliverhennhoefer/mietkartei`: `latest` and `sha-<first 7 characters of the commit>` from `main`; `1.2.3` and `1.2` from a published release `v1.2.3`. [registry-cleanup.yml](workflows/registry-cleanup.yml) keeps only the ten newest `sha-*` tags | Public package: none |
+| Image | `ghcr.io/oliverhennhoefer/mietkartei`: `latest` and `sha-<first 7 characters of the commit>` from `main`; `1.2.3` and `1.2` from a published release `v1.2.3`; `stable` for the newest release. [registry-cleanup.yml](workflows/registry-cleanup.yml) keeps only the ten newest `sha-*` tags | Public package: none |
 | Deployment | Started by hand from a laptop with SSH access to the server | The laptop's existing SSH key; it never leaves the laptop |
 | Data | Docker volume `mietkartei-data` on the server | – |
 
@@ -44,11 +44,12 @@ From a checkout of this repository on the laptop:
 
 ```sh
 export MIETKARTEI_BIND=100.x.y.z   # the server's Tailscale address
+export MIETKARTEI_TAG=stable       # the newest release
 docker --context mietkartei compose -f app/compose.yml pull
 docker --context mietkartei compose -f app/compose.yml up -d
 ```
 
-[compose.yml](../app/compose.yml) is read on the laptop and the container runs on the server. Without `MIETKARTEI_BIND` the port is bound to `127.0.0.1` on the server and is not reachable at all. The app is then available at `http://100.x.y.z:3000` from every device in the tailnet. To pin a version, set `MIETKARTEI_TAG` to a release such as `0.2` (receives patch releases) or `0.2.0`, or to a commit tag such as `sha-c3fd874`; to roll back, set it to an older tag and run `up -d` again.
+[compose.yml](../app/compose.yml) is read on the laptop and the container runs on the server. Without `MIETKARTEI_BIND` the port is bound to `127.0.0.1` on the server and is not reachable at all. The app is then available at `http://100.x.y.z:3000` from every device in the tailnet. `latest` is the state of `main` and changes with every merge; for real data set `MIETKARTEI_TAG=stable` (the newest release). To pin a version, set `MIETKARTEI_TAG` to a release such as `0.2` (receives patch releases) or `0.2.0`, or to a commit tag such as `sha-c3fd874`; to roll back, set it to an older tag and run `up -d` again.
 
 Migrations run when the container starts. Before it applies new ones, the app writes a snapshot of the database to `/data/backups/` and keeps the last three, see [MIGRATIONS.md](MIGRATIONS.md#backups-and-restore); take a [backup](#backups) off the server before every update all the same. Settings such as `ORIGIN` or `MAIL_TRANSPORT` (all listed in [app/README.md](../app/README.md)) belong in an `environment:` entry in the compose file, and secrets such as `MAIL_API_KEY` in a file on the server with mode `600` passed as `env_file`; never in the repository.
 

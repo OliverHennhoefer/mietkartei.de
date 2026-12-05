@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { mergeWranglerConfig, parseJsonc } from '../../../../scripts/selfhost-update.mjs';
+import {
+	mergeWranglerConfig,
+	migrationsAhead,
+	newestRelease,
+	parseJsonc
+} from '../../../../scripts/selfhost-update.mjs';
 
 // The update of a self-hosted copy on Cloudflare keeps what Cloudflare gave the copy.
 
@@ -43,5 +48,28 @@ describe('wrangler.jsonc of a self-hosted copy after an update', () => {
 			r2_buckets: [...buckets, { binding: 'MAP', bucket_name: 'mietkartei-map' }]
 		};
 		expect(mergeWranglerConfig(upstream, withMap).r2_buckets).toEqual(withMap.r2_buckets);
+	});
+});
+
+describe('release a self-hosted copy updates to', () => {
+	it('is the highest version, compared by number', () => {
+		const lines = [
+			'a1\trefs/tags/v0.9.0',
+			'b2\trefs/tags/v0.10.0',
+			'c3\trefs/tags/v0.10.1-rc1',
+			'd4\trefs/tags/v0.2.0',
+			'e5\trefs/tags/vorschau'
+		].join('\n');
+		expect(newestRelease(lines)).toBe('v0.10.0');
+		expect(newestRelease('')).toBeUndefined();
+	});
+
+	it('is skipped while the copy has a migration the release lacks', () => {
+		const release = ['0074_document_expense.sql', 'meta'];
+		expect(migrationsAhead(['0074_document_expense.sql', 'meta'], release)).toEqual([]);
+		expect(
+			migrationsAhead(['0074_document_expense.sql', '0075_nav_sections.sql'], release)
+		).toEqual(['0075_nav_sections.sql']);
+		expect(migrationsAhead(['0073_x.sql'], [...release, '0073_x.sql', '0075_y.sql'])).toEqual([]);
 	});
 });

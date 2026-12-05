@@ -432,7 +432,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # main publishes latest; a release v1.2.3 publishes 1.2.3 and 1.2 so self-hosters can pin.
+      # main publishes latest; a release v1.2.3 publishes 1.2.3 and 1.2 so self-hosters can pin,
+      # and the step after the push points stable at the newest release.
       - name: Build image
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -480,6 +481,24 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+      # stable is the image of the newest release, which the self-hosting guide recommends: latest
+      # follows main, the state in development. Set again after every push, so it also comes back
+      # when a release's run failed; it only moves the tag to an image already published.
+      - name: Point stable at the newest release
+        run: |
+          release=$(git ls-remote --tags --refs "https://github.com/${GITHUB_REPOSITORY}.git" 'v*' \
+            | sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' | sort -V | tail -n 1)
+          if [ -z "$release" ]; then
+            echo "No release yet, stable stays unset."
+            exit 0
+          fi
+          if ! docker buildx imagetools inspect "$IMAGE:$release" > /dev/null 2>&1; then
+            echo "::warning::The image of release $release is not published yet; stable stays where it is."
+            exit 0
+          fi
+          docker buildx imagetools create -t "$IMAGE:stable" "$IMAGE:$release"
+          echo "stable is now $release."
 
       - name: Log out of the registry
         if: ${{ always() }}

@@ -1,11 +1,10 @@
 name: Update
 
 # Only for a self-hosted copy on Cloudflare, made with the Deploy to Cloudflare button (see
-# docs/selbst-hosten.md): brings the copy to the state of main of OliverHennhoefer/mietkartei.de
-# with scripts/selfhost-update.mjs, as upstream has it, and pushes; Cloudflare then builds and
-# deploys the copy. Runs by hand only, since an update may still change data while the app is in
-# development. Copies keep this file as it was when they were made, so the work belongs in the
-# script.
+# docs/selbst-hosten.md): brings the copy to the newest release of OliverHennhoefer/mietkartei.de
+# with scripts/selfhost-update.mjs, which it takes from main as upstream has it, and pushes;
+# Cloudflare then builds and deploys the copy. Runs by hand only, so the landlord chooses when to
+# update. Copies keep this file as it was when they were made, so the work belongs in the script.
 
 "on":
   workflow_dispatch:

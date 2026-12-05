@@ -18,6 +18,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 ### Geändert
 
 - **Neuvermietung** steht wieder als eigener Bereich im Menü unter Bestand.
+- Selbst hosten: Das Docker-Image `stable` zeigt immer auf das neueste Release und ist jetzt die Empfehlung in der [Anleitung](https://docs.mietkartei.de/selbst-hosten/). `latest` bleibt der laufende Entwicklungsstand. Das **Update** einer Kopie im eigenen Cloudflare-Konto holt jetzt das neueste Release statt des Entwicklungsstands; ist die Kopie schon weiter, bleibt sie bis zum nächsten Release, wie sie ist. Startet die Docker-Version mit einer Datenbank, die eine neuere Version schon aktualisiert hat, meldet sie das im Protokoll.
 
 ## [0.5.0] - 2026-12-04
 
