@@ -160,6 +160,7 @@ export function referenceInput(c: ReferenceCase): StatementInput {
 			kind: item.key,
 			meterKind,
 			consumptionPercent: item.consumptionPercent ?? null,
+			heatedArea: false,
 			shares: []
 		});
 	}
@@ -218,7 +219,8 @@ export function referenceInput(c: ReferenceCase): StatementInput {
 			id: unit.id,
 			name: unit.name,
 			kind: 'apartment',
-			floorArea: unit.area
+			floorArea: unit.area,
+			heatedArea: null
 		})),
 		leases,
 		items: c.items.map((item) => ({

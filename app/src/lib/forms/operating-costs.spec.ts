@@ -59,7 +59,8 @@ describe('parseKey', () => {
 				kind: 'area',
 				propertyId: null,
 				meterKind: null,
-				consumptionPercent: null
+				consumptionPercent: null,
+				heatedArea: false
 			}
 		});
 		const mixed = parseKey(
@@ -77,9 +78,24 @@ describe('parseKey', () => {
 				kind: 'mixed',
 				propertyId: null,
 				meterKind: 'heat',
-				consumptionPercent: 60
+				consumptionPercent: 60,
+				heatedArea: false
 			}
 		});
+	});
+
+	it('keeps the heated area for area and heating keys, never for hot water (§ 8 HeizKV)', () => {
+		const heatedArea = (fields: Record<string, string>) => {
+			const result = parseKey(formDataOf({ name: 'Heizung', heatedArea: 'on', ...fields }));
+			return result.ok && result.data.heatedArea;
+		};
+		expect(heatedArea({ kind: 'area' })).toBe(true);
+		expect(heatedArea({ kind: 'mixed', meterKind: 'heat', consumptionPercent: '70' })).toBe(true);
+		expect(heatedArea({ kind: 'mixed', meterKind: 'hot_water', consumptionPercent: '70' })).toBe(
+			false
+		);
+		expect(heatedArea({ kind: 'persons' })).toBe(false);
+		expect(heatedArea({ kind: 'consumption', meterKind: 'heat' })).toBe(false);
 	});
 
 	it('refuses a heat or hot water split outside 50–70 %, but allows it for water', () => {

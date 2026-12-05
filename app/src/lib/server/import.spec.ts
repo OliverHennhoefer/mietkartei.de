@@ -195,6 +195,7 @@ describe('planImport: properties and units', () => {
 					name: 'EG links',
 					kind: 'apartment',
 					floorArea: 72.5,
+					heatedArea: null,
 					floor: null,
 					rooms: null,
 					notes: null
@@ -206,6 +207,7 @@ describe('planImport: properties and units', () => {
 					name: 'OG rechts',
 					kind: 'apartment',
 					floorArea: 64,
+					heatedArea: null,
 					floor: null,
 					rooms: null,
 					notes: null
@@ -217,6 +219,7 @@ describe('planImport: properties and units', () => {
 					name: 'Stellplatz 1',
 					kind: 'parking',
 					floorArea: null,
+					heatedArea: null,
 					floor: null,
 					rooms: null,
 					notes: null

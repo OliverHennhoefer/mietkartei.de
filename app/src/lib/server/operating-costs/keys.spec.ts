@@ -27,6 +27,7 @@ function input(overrides: Partial<AllocationKeyInput> = {}): AllocationKeyInput 
 		propertyId: null,
 		meterKind: null,
 		consumptionPercent: null,
+		heatedArea: false,
 		...overrides
 	};
 }

@@ -16,6 +16,7 @@
 			name: string;
 			kind: UnitKind;
 			floorArea: number | null;
+			heatedArea: number | null;
 			floor: string | null;
 			rooms: number | null;
 			notes: string | null;
@@ -65,6 +66,18 @@
 			defaultValue={initial('floorArea', unit?.floorArea)}
 			inputmode="decimal"
 			aria-invalid={errors?.floorArea ? 'true' : undefined}
+		/>
+	</Field>
+	<Field
+		label="Beheizte Fläche in m² (optional)"
+		error={errors?.heatedArea}
+		hint="Nur wenn die beheizten Räume von der Wohnfläche abweichen, etwa bei einem unbeheizten Balkon oder einem beheizten Hobbyraum. Zählt bei Umlageschlüsseln, die nach beheizter Fläche verteilen; leer zählt die Wohnfläche."
+	>
+		<input
+			name="heatedArea"
+			defaultValue={initial('heatedArea', unit?.heatedArea)}
+			inputmode="decimal"
+			aria-invalid={errors?.heatedArea ? 'true' : undefined}
 		/>
 	</Field>
 	<Field label="Etage (optional)" error={errors?.floor}>

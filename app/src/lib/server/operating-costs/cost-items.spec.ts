@@ -156,7 +156,8 @@ describe('cost items', () => {
 			kind: 'units',
 			propertyId: other.propertyId,
 			meterKind: null,
-			consumptionPercent: null
+			consumptionPercent: null,
+			heatedArea: false
 		});
 		const otherCircle = await createCircle(db, contextA, other.propertyId, {
 			name: 'Dort',
