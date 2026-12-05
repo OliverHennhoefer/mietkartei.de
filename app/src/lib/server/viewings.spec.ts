@@ -75,7 +75,6 @@ const guest = (slotId: string, overrides: Partial<BookingInput> = {}): BookingIn
 	lastName: 'Krüger',
 	email: 'miriam@example.org',
 	phone: null,
-	message: null,
 	...overrides
 });
 

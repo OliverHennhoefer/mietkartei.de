@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import Alert from '#lib/components/Alert.svelte';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
 	import GuestFooter from '#lib/components/GuestFooter.svelte';
 	import type { PageProps } from './$types';
+
+	// Opened right after booking and later from a bookmark, mostly on a phone: the appointment
+	// first, then what can be done with it.
 
 	let { data, form }: PageProps = $props();
 
@@ -12,6 +14,11 @@
 	const invalid = $derived(data.state === 'invalid' || Boolean(form && 'invalid' in form));
 	// The page's own address without ?gebucht, to keep for later.
 	const own = $derived(`${page.url.origin}${page.url.pathname}`);
+	let copied = $state(false);
+	async function copy() {
+		await navigator.clipboard.writeText(own);
+		copied = true;
+	}
 </script>
 
 <svelte:head>
@@ -19,47 +26,35 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<div class="narrow">
-	<h1>Ihre Besichtigung</h1>
-
+<div class="booking">
 	{#if cancelled}
-		<p>Ihr Termin ist abgesagt. Der Vermieter sieht das. Sie können diese Seite schließen.</p>
+		<h1>Termin abgesagt</h1>
+		<p>Der Vermieter sieht die Absage. Sie können diese Seite schließen.</p>
 	{:else if invalid || data.state !== 'open'}
+		<h1>Ihre Besichtigung</h1>
 		<p>
 			Dieser Link gilt nicht mehr. Der Termin wurde abgesagt oder die Wohnung ist vergeben. Bitte
 			wenden Sie sich an den Vermieter.
 		</p>
 	{:else}
-		{#if data.booked}
-			<Alert tone="success">
-				<p>Ihr Termin ist gebucht. Vielen Dank, {data.name}!</p>
-			</Alert>
-		{/if}
-		<div class="card">
-			<dl class="details">
-				<dt>Termin</dt>
-				<dd><strong>{data.slot ?? 'Der Vermieter meldet sich mit einem Termin.'}</strong></dd>
-				<dt>Wohnung</dt>
-				<dd>{data.unit}</dd>
-				<dt>Adresse</dt>
-				<dd>{data.address}</dd>
-				<dt>Vermieter</dt>
-				<dd>{data.landlordName}</dd>
-			</dl>
+		<h1>{data.booked ? 'Termin gebucht' : 'Ihre Besichtigung'}</h1>
+
+		<div class="appointment">
+			<p class="when">{data.slot ?? 'Der Vermieter meldet sich mit einem Termin.'}</p>
+			<p>{data.unit}, {data.address}</p>
+			<p class="muted">Vermieter: {data.landlordName}</p>
 			{#if data.slot}
-				<p>
-					<a class="button secondary" href="{page.url.pathname}/termin.ics" download
-						>In den Kalender eintragen</a
-					>
-				</p>
+				<a class="button" href="{page.url.pathname}/termin.ics" download>In den Kalender</a>
 			{/if}
 		</div>
 
-		<p>
-			Bewahren Sie diesen Link auf, etwa als Lesezeichen. Darüber können Sie den Termin verlegen
-			oder absagen:
+		<p class="keep">
+			Über diese Seite können Sie den Termin später verlegen oder absagen. Speichern Sie sie als
+			Lesezeichen oder kopieren Sie den Link.
 		</p>
-		<p class="link"><code>{own}</code></p>
+		<button type="button" class="secondary wide" onclick={copy}
+			>{copied ? 'Link kopiert' : 'Link kopieren'}</button
+		>
 
 		{#if data.slots.length}
 			<h2>Termin verlegen</h2>
@@ -78,38 +73,73 @@
 
 		<h2>Termin absagen</h2>
 		<p class="muted">
-			Können Sie nicht kommen oder haben Sie kein Interesse mehr, sagen Sie bitte ab. Dann wird der
-			Termin für andere frei.
+			Sagen Sie bitte ab, wenn Sie nicht kommen. Dann wird der Termin wieder frei.
 		</p>
 		<ConfirmButton
 			action="?/cancel"
 			label="Termin absagen"
-			message="Den Termin wirklich absagen? Sie können ihn danach nicht mehr über diesen Link buchen."
+			message="Den Termin wirklich absagen? Danach gilt dieser Link nicht mehr."
 		/>
 
-		<section class="notice">
-			<h2>Datenschutzhinweis</h2>
+		<details class="notice">
+			<summary>Datenschutzhinweis</summary>
 			{#each data.notice as paragraph, index (index)}<p>{paragraph}</p>{/each}
-		</section>
+		</details>
 	{/if}
 	<GuestFooter hosted={data.hosted} />
 </div>
 
 <style>
-	.link code {
-		word-break: break-all;
-		font-size: 0.85rem;
+	.booking {
+		max-width: 36rem;
+		margin: 0 auto;
+	}
+	.appointment {
+		padding: 1rem 1.25rem;
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
+		background: var(--color-surface);
+	}
+	.appointment p {
+		margin: 0.15rem 0;
+	}
+	.appointment .button {
+		margin-top: 0.75rem;
+	}
+	.when {
+		font-size: 1.2rem;
+		font-weight: 600;
+	}
+	.keep {
+		margin: 1.25rem 0 0.5rem;
+	}
+	.wide {
+		width: 100%;
+	}
+	h2 {
+		margin-top: 2rem;
+		font-size: 1.1rem;
 	}
 	.move {
 		display: flex;
-		flex-wrap: wrap;
 		gap: 0.5rem;
-		align-items: center;
+	}
+	.move label {
+		flex: 1;
+		min-width: 0;
+	}
+	.move select {
+		width: 100%;
 	}
 	.error {
 		color: var(--color-danger);
 	}
-	.notice p {
+	.notice {
+		margin-top: 2rem;
 		font-size: 0.9rem;
+	}
+	.notice summary {
+		cursor: pointer;
+		color: var(--color-muted);
 	}
 </style>

@@ -254,7 +254,6 @@ export type BookingInput = {
 	lastName: string;
 	email: string | null;
 	phone: string | null;
-	message: string | null;
 };
 
 /** What a Mietinteressent sends with a booking: the slot, the name and one way to reach them. */
@@ -268,6 +267,5 @@ export function parseBooking(form: FormData): ParseResult<BookingInput> {
 	if (!email && !phone) {
 		parser.fail('email', 'Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an.');
 	}
-	const message = parser.optionalText('message', 1000);
-	return parser.result(() => ({ slotId, firstName, lastName, email, phone, message }));
+	return parser.result(() => ({ slotId, firstName, lastName, email, phone }));
 }

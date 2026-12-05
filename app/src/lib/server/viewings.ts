@@ -413,7 +413,6 @@ export async function bookViewing(
 				lastName: input.lastName,
 				email: input.email,
 				phone: input.phone,
-				message: input.message,
 				viewingAt: slot.startsAt,
 				viewingSlotId: slot.id,
 				bookingTokenHash: tokenHash,

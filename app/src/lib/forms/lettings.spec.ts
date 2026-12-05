@@ -243,8 +243,7 @@ describe('viewing slots', () => {
 				firstName: 'Miriam',
 				lastName: 'Krüger',
 				email: null,
-				phone: '0160 1',
-				message: null
+				phone: '0160 1'
 			}
 		});
 		expect(
