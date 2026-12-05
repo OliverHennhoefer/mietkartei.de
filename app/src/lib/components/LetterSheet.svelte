@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { giroCodeModules, type GiroCode } from '#lib/domain/girocode.ts';
 	import type { Letter, LetterBlock, PdfTable } from '#lib/domain/letters.ts';
+	import { modulesPath } from '#lib/domain/qr.ts';
 
 	// A letter as an A4 sheet in HTML, laid out like renderLetter draws it (DIN 5008 form B, the
 	// measures of pdf.ts), so its text can be edited where it stands. The paragraphs are editable;
@@ -27,20 +28,7 @@
 	/** The dark modules as one SVG path in module units, like writeGiroCode in pdf.ts. */
 	function giroCodePath(code: GiroCode): { size: number; path: string } {
 		const modules = giroCodeModules(code.payload);
-		const runs: string[] = [];
-		modules.forEach((row, y) => {
-			let x = 0;
-			while (x < row.length) {
-				if (!row[x]) {
-					x++;
-					continue;
-				}
-				const start = x;
-				while (x < row.length && row[x]) x++;
-				runs.push(`M${start} ${y}h${x - start}v1h${start - x}z`);
-			}
-		});
-		return { size: modules.length, path: runs.join('') };
+		return { size: modules.length, path: modulesPath(modules) };
 	}
 
 	/** Column widths as percentages, like columnWidths in pdf.ts. */
