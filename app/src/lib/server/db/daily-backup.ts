@@ -38,8 +38,8 @@ function dailyName(databasePath: string, day: string): string {
 }
 
 /**
- * Brings the mirror of the documents up to date, then writes today's copy of the database unless
- * there is one and keeps the last `keptDailyBackups`. Returns 1 when it wrote a copy, else 0. The
+ * Writes today's copy of the database unless there is one, then brings the mirror of the
+ * documents up to date and keeps the last `keptDailyBackups` copies. Returns 1 when it wrote a copy, else 0. The
  * mirror is brought up to date on every run, so one that failed is retried an hour later. Files are
  * copied without blocking the app; when the disk of the backup directory would run (nearly) full,
  * nothing is written and the run fails, so the hourly jobs report it in the log.
@@ -58,11 +58,15 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 	const target = join(backupDirectory, dailyName(databasePath, now.toISOString().slice(0, 10)));
 	const copyDue = !existsSync(target);
 	const mirror = join(backupDirectory, 'documents');
-	const wanted = files(documentsDirectory);
-	const present = files(mirror) ?? new Map<string, number>();
-	const changed = wanted ? [...wanted].filter(([path, size]) => present.get(path) !== size) : [];
+	const changedFiles = () => {
+		const wanted = files(documentsDirectory);
+		const present = files(mirror) ?? new Map<string, number>();
+		const changed = wanted ? [...wanted].filter(([path, size]) => present.get(path) !== size) : [];
+		return { wanted, present, changed };
+	};
+	const estimate = changedFiles().changed;
 	const needed =
-		changed.reduce((sum, [, size]) => sum + size, 0) + (copyDue ? databaseSize(client) : 0);
+		estimate.reduce((sum, [, size]) => sum + size, 0) + (copyDue ? databaseSize(client) : 0);
 	const { free, total } = await spaceLeft(backupDirectory);
 	const reserve = Math.min(maximumReserve, Math.max(minimumReserve, total * reserveShare));
 	if (needed > 0 && free - needed < reserve) {
@@ -70,6 +74,16 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 			`Daily backup skipped: it needs ${megabytes(needed)} MB, but only ${megabytes(free)} MB are free in ${backupDirectory} and ${megabytes(reserve)} MB stay free for the app. Free space there or point BACKUP_DIR at a larger disk.`
 		);
 	}
+	// The database first and the documents after it: a document stores its file before its row, so
+	// every document in the copy has its file in the mirror once the mirror below is through.
+	if (copyDue) {
+		// Written under another name first, so a copy cut short never counts as the day's copy.
+		const partial = `${target}.partial`;
+		rmSync(partial, { force: true });
+		client.prepare('VACUUM INTO ?').run(partial);
+		renameSync(partial, target);
+	}
+	const { wanted, present, changed } = changedFiles();
 	if (wanted) {
 		for (const [path] of changed) {
 			await mkdir(dirname(join(mirror, path)), { recursive: true });
@@ -96,11 +110,6 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 		}
 	}
 	if (!copyDue) return 0;
-	// Written under another name first, so a copy cut short never counts as the day's copy.
-	const partial = `${target}.partial`;
-	rmSync(partial, { force: true });
-	client.prepare('VACUUM INTO ?').run(partial);
-	renameSync(partial, target);
 	for (const old of copies().slice(0, -keptDailyBackups)) rmSync(join(backupDirectory, old));
 	return 1;
 }
