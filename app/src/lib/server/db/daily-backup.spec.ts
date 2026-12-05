@@ -164,6 +164,20 @@ describe('backUpDaily', () => {
 		expect(await backUpDaily(client, full)).toBe(0);
 	});
 
+	it('keeps at most 5 GB free on a large disk', async () => {
+		// 20 TB with 900 GB free: 5 % would be 1 TB, the backup still runs.
+		const large = {
+			...backup(day('2026-12-01')),
+			spaceLeft: async () => ({ free: 900 * 2 ** 30, total: 20 * 2 ** 40 })
+		};
+		expect(await backUpDaily(client, large)).toBe(1);
+		const nearlyFull = {
+			...backup(day('2026-12-02')),
+			spaceLeft: async () => ({ free: 4 * 2 ** 30, total: 20 * 2 ** 40 })
+		};
+		await expect(backUpDaily(client, nearlyFull)).rejects.toThrow(/Daily backup skipped/);
+	});
+
 	it('works without a documents directory', async () => {
 		expect(await backUpDaily(client, backup(day('2026-12-01')))).toBe(1);
 		expect(existsSync(join(root, 'backups', 'documents'))).toBe(false);

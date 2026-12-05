@@ -58,6 +58,10 @@ describe('baseline-release.sh', () => {
 		expect(baseline('0.6.0', tags, ['0.4.0', '0.5.0'])).toBe('0.5.0');
 	});
 
+	it('fails when a release is published but no image can be read', () => {
+		expect(() => baseline('0.6.0', tags, [])).toThrow();
+	});
+
 	it('never is a tag above the newest published release', () => {
 		expect(baseline('0.5.0', tags, ['0.5.0', '0.6.0', '0.7.0'])).toBe('0.5.0');
 	});

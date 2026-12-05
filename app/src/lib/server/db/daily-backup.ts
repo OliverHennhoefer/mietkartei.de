@@ -64,7 +64,7 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 	const needed =
 		changed.reduce((sum, [, size]) => sum + size, 0) + (copyDue ? databaseSize(client) : 0);
 	const { free, total } = await spaceLeft(backupDirectory);
-	const reserve = Math.max(minimumReserve, total * reserveShare);
+	const reserve = Math.min(maximumReserve, Math.max(minimumReserve, total * reserveShare));
 	if (needed > 0 && free - needed < reserve) {
 		throw new Error(
 			`Daily backup skipped: it needs ${megabytes(needed)} MB, but only ${megabytes(free)} MB are free in ${backupDirectory} and ${megabytes(reserve)} MB stay free for the app. Free space there or point BACKUP_DIR at a larger disk.`
@@ -105,8 +105,12 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 	return 1;
 }
 
-/** What always stays free on the disk of the backup directory: the larger of the two. */
+/**
+ * What always stays free on the disk of the backup directory: 5 % of it, at least 256 MB and at
+ * most 5 GB, so a large disk that is fairly full still takes the backup.
+ */
 const minimumReserve = 256 * 1024 * 1024;
+const maximumReserve = 5 * 1024 * 1024 * 1024;
 const reserveShare = 0.05;
 
 function megabytes(bytes: number): number {
