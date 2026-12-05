@@ -26,7 +26,7 @@ Statt Termine hin und her zu schreiben, bietest du Zeitfenster an, und die Inter
 3. Wer den Link öffnet, sieht die Wohnung, die Miete und die freien Termine. Wer schon gebucht hat, sieht niemand. Zum Buchen genügen Name und E-Mail-Adresse oder Telefonnummer. Das verlangt auch die Datenschutzaufsicht: vor der Besichtigung nur Kontakt, die Selbstauskunft erst danach.
 4. Jede Buchung steht sofort als Interessent mit dem Status Besichtigung in der Liste, mit dem Vermerk „selbst gebucht“. Unter **Besichtigungstermine** siehst du, wer wann kommt.
 
-Nach der Buchung bekommt der Interessent einen eigenen Link. Darüber trägt er den Termin in seinen Kalender ein, verlegt ihn auf einen anderen freien Termin oder sagt ab. Wer absagt, bekommt den Status Zurückgezogen, und der Termin ist wieder frei. mietkartei verschickt dabei keine E-Mails.
+Mit derselben E-Mail-Adresse oder Telefonnummer lässt sich nur ein Termin buchen. Nach der Buchung bekommt der Interessent einen eigenen Link. Darüber trägt er den Termin in seinen Kalender ein, verlegt ihn auf einen anderen freien Termin oder sagt ab. Wer absagt, bekommt den Status Zurückgezogen, und der Termin ist wieder frei. mietkartei verschickt dabei keine E-Mails.
 
 Gibst du einem Interessenten von Hand eine andere Zeit, wird sein gebuchter Termin frei. Einen Termin ohne Buchung löschst du in der Liste. Mit **Link sperren** nimmt niemand mehr neue Termine an; gebuchte Termine bleiben. Endet die Neuvermietung, gilt der Link nicht mehr.
 
