@@ -9,7 +9,7 @@ import { accounts, documents, leaseTenants, leases, properties, users } from './
 import { MAX_ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, MAX_DOCUMENT_BYTES } from './documents';
 import { EXPORT_FORMAT, EXPORT_VERSION, exportTables } from './export';
 import { upgradesFor, type ExportTables } from './export-upgrades';
-import { QUOTAS } from './quotas';
+import { accountLimits, QUOTAS } from './quotas';
 import { getStorage, storageKey, type Storage } from './storage';
 
 // Restore (Export einspielen): fills an empty account with the export.json of another account,
@@ -260,6 +260,7 @@ function malformedFields(tables: ExportTables): string[] {
  * The account is empty before a restore, so its rows are all there will be.
  */
 function exceededQuotas(tables: ExportTables): string[] {
+	if (!accountLimits()) return [];
 	// Only tables the restore writes: pending invitations or e-mail changes in an export stay out.
 	const restored = new Set(restoredTables.map(getTableName));
 	return Object.values(QUOTAS)
@@ -348,9 +349,11 @@ export async function restoreExport(
 	if (!referencesStayInside(restored)) return { ok: false, reason: 'invalid' };
 	const restoredDocuments = restored.get(documents)!;
 	const documentBytes = restoredDocuments.reduce((total, row) => total + Number(row.size), 0);
+	if (!Number.isFinite(documentBytes))
+		return { ok: false, reason: 'malformed', fields: ['documents.size'] };
 	if (
-		restoredDocuments.length > MAX_ACCOUNT_DOCUMENTS ||
-		!(documentBytes <= MAX_ACCOUNT_DOCUMENT_BYTES)
+		accountLimits() &&
+		(restoredDocuments.length > MAX_ACCOUNT_DOCUMENTS || documentBytes > MAX_ACCOUNT_DOCUMENT_BYTES)
 	) {
 		return { ok: false, reason: 'quota', limits: ['Dokumente'] };
 	}

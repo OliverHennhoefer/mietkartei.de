@@ -35,7 +35,7 @@ import { leaseLabel, leasePlace, type LeaseSummary } from '../leases';
 import { contraAccountLabel, depositContraAccount, planPayments } from './contra-accounts';
 import type { PaymentPart } from '../../domain/contra-accounts';
 import { listRules, ruleEntry, unconfirmEntries } from './rules';
-import { assertQuota, QUOTAS, usage } from '../quotas';
+import { accountLimits, assertQuota, QUOTAS, usage } from '../quotas';
 
 // Umsätze: the imported statement lines and their assignment to leases, as an expense or as an
 // other booking (Kapitalertrag, Privat), each optionally on one of the landlord's Gegenkonten.
@@ -508,7 +508,11 @@ async function rememberStatements(
 			rules.filter((rule) => ids.has(rule.id))
 		);
 	}
-	if ((await usage(db, context.accountId, 'matchingRules')) >= QUOTAS.matchingRules.max) return [];
+	if (
+		accountLimits() &&
+		(await usage(db, context.accountId, 'matchingRules')) >= QUOTAS.matchingRules.max
+	)
+		return [];
 	const { field, pattern } = step;
 	const [target] = booking.targets;
 	return ruleEntry(db, context, {

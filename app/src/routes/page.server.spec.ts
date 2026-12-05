@@ -23,6 +23,7 @@ import { load } from './+page.server';
 // The start page, the root layout, the balances of all leases and the health check.
 
 const env = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
 	DEMO: false,
 	HOSTED: false,
 	STRIPE_SECRET_KEY: '',

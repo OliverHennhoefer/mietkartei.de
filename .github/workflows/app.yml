@@ -233,6 +233,21 @@ jobs:
           docker logs mietkartei
           exit 1
 
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefix app
+
+      # The rehearsal of rehearse.yml meets real data on D1 only; this is the path of a Docker
+      # installation: the newest release with demo data, then this image on the same volume.
+      - name: Update from the newest release
+        run: app/scripts/docker-upgrade.sh mietkartei:ci
+
   # The required check for main: green when every app job passed, or when the pull request
   # needed none of them. Without it a red unit or end-to-end test would not block a merge.
   gate:
@@ -432,7 +447,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # main publishes latest; a release v1.2.3 publishes 1.2.3 and 1.2 so self-hosters can pin.
+      # main publishes latest; a release v1.2.3 publishes 1.2.3 and 1.2 so self-hosters can pin,
+      # and the step after the push points stable at the newest release.
       - name: Build image
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -480,6 +496,26 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+      # stable is the image of the newest release, which the self-hosting guide recommends: latest
+      # follows main, the state in development. Set again after every push, so it also comes back
+      # when a release's run failed. It only ever points at the newest release: when that image
+      # cannot be read, stable stays where it is, and the run of the release itself fails.
+      - name: Point stable at the newest release
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          release=$(app/scripts/baseline-release.sh --newest)
+          if [ -z "$release" ]; then
+            if [ "$EVENT" = release ]; then
+              echo "::error::The newest release has no readable image, stable was not moved."
+              exit 1
+            fi
+            echo "stable stays where it is."
+            exit 0
+          fi
+          docker buildx imagetools create -t "$IMAGE:stable" "$IMAGE:$release"
+          echo "stable is now $release."
 
       - name: Log out of the registry
         if: ${{ always() }}

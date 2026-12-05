@@ -14,6 +14,8 @@ import {
 import { GET, POST } from './+server';
 
 const env = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
+	HOSTED: false,
 	BILLING_REQUIRED: false,
 	STRIPE_SECRET_KEY: '',
 	STRIPE_PRICE_ID: '',

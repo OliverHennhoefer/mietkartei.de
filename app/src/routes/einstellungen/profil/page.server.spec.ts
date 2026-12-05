@@ -13,7 +13,12 @@ import {
 } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
-const env = vi.hoisted(() => ({ ORIGIN: '', MAIL_TRANSPORT: 'outbox' }));
+const env = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
+	HOSTED: false,
+	ORIGIN: '',
+	MAIL_TRANSPORT: 'outbox'
+}));
 vi.mock('$app/env/private', () => env);
 
 let db: Database;

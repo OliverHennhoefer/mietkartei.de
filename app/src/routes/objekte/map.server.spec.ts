@@ -15,7 +15,12 @@ import { load } from './+page.server';
 
 // The street maps of the property list: the link of each property's image, and the image.
 
-const env = vi.hoisted(() => ({ MAP_TILES_PATH: '', GEOCODER_URL: 'off' }));
+const env = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
+	HOSTED: false,
+	MAP_TILES_PATH: '',
+	GEOCODER_URL: 'off'
+}));
 vi.mock('$app/env/private', () => env);
 
 const directory = mkdtempSync(path.join(tmpdir(), 'mietkartei-karte-'));

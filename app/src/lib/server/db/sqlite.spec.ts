@@ -83,6 +83,26 @@ describe('createSqliteDatabase', () => {
 		});
 		backup.close();
 	});
+
+	it('warns, and keeps the data, when an older version opens a database a newer one migrated', () => {
+		const path = join(root, 'mietkartei.db');
+		const current = createSqliteDatabase(path);
+		client(current).exec(`insert into accounts (id, name) values ('a', 'Hausverwaltung')`);
+		client(current).close();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			client(createSqliteDatabase(path)).close();
+			expect(warn).not.toHaveBeenCalled();
+			const older = createSqliteDatabase(path, olderMigrations(2));
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('newer version of mietkartei'));
+			expect(client(older).prepare('select name from accounts').all()).toEqual([
+				{ name: 'Hausverwaltung' }
+			]);
+			client(older).close();
+		} finally {
+			warn.mockRestore();
+		}
+	});
 });
 
 describe('openSqlite', () => {

@@ -1,6 +1,9 @@
-// Updates a self-hosted copy of mietkartei on Cloudflare (see docs/selbst-hosten.md) to main of
-// OliverHennhoefer/mietkartei.de, which the workflow Update (.github/workflows/selfhost-update.yml)
-// fetched as FETCH_HEAD. The copy takes over every file of upstream except two: its workflows,
+// Updates a self-hosted copy of mietkartei on Cloudflare (see docs/selbst-hosten.md) to the newest
+// release of OliverHennhoefer/mietkartei.de, not to main: main is the state in development, which
+// the workflow Update (.github/workflows/selfhost-update.yml) only fetches to run this file. A copy
+// that already has a migration the newest release lacks (it was updated to main before updates
+// followed releases) stays as it is until a newer release has all of them, since going back would
+// run older code on a newer schema. The copy takes over every file of upstream except two: its workflows,
 // since the token of a workflow may not push changes to them, and its wrangler.jsonc, which keeps
 // the name and the ids Cloudflare gave it but takes the rest from upstream. The push then makes
 // Cloudflare build and deploy the copy.
@@ -69,13 +72,66 @@ export function mergeWranglerConfig(own, upstream) {
 	return merged;
 }
 
-/** @param {string[]} args */
-function git(...args) {
-	return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+const UPSTREAM = 'https://github.com/OliverHennhoefer/mietkartei.de.git';
+
+const RELEASES = 'https://github.com/OliverHennhoefer/mietkartei.de/releases';
+
+/**
+ * The tag (v1.2.3) named by the redirect of /releases/latest, which GitHub points at the newest
+ * published release that is neither a draft nor a pre-release; undefined when there is none.
+ * @param {string | null} location
+ * @returns {string | undefined}
+ */
+export function releaseFromLocation(location) {
+	return /\/releases\/tag\/(v\d+\.\d+\.\d+)$/.exec(location ?? '')?.[1];
 }
 
-function update() {
-	const upstream = git('rev-parse', 'FETCH_HEAD').trim();
+/** The newest published release, asked of GitHub's web page, which needs no token. */
+async function latestRelease() {
+	const response = await fetch(`${RELEASES}/latest`, { method: 'HEAD', redirect: 'manual' });
+	if (response.status < 300 || response.status >= 400) {
+		throw new Error(`${RELEASES}/latest answered ${response.status}.`);
+	}
+	return releaseFromLocation(response.headers.get('location'));
+}
+
+/**
+ * The migrations the copy has applied (its files in app/drizzle) that the release does not have.
+ * @param {string[]} own
+ * @param {string[]} release
+ * @returns {string[]}
+ */
+export function migrationsAhead(own, release) {
+	const known = new Set(release);
+	return own.filter((file) => file.endsWith('.sql') && !known.has(file));
+}
+
+/** @param {string} tree */
+function migrationFiles(tree) {
+	return git('ls-tree', '--name-only', `${tree}:app/drizzle`).split('\n').filter(Boolean);
+}
+
+/** @param {string[]} args */
+function git(...args) {
+	return execFileSync('git', args, {
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'inherit']
+	});
+}
+
+async function update() {
+	const release = await latestRelease();
+	if (!release) throw new Error('mietkartei.de has no release to update to.');
+	git('fetch', '-q', '--depth', '1', UPSTREAM, `refs/tags/${release}`);
+	const upstream = git('rev-parse', 'FETCH_HEAD^{commit}').trim();
+	const ahead = migrationsAhead(migrationFiles('HEAD'), migrationFiles(upstream));
+	if (ahead.length > 0) {
+		console.log(
+			`mietkartei ist schon weiter als das neueste Release ${release} ` +
+				`(Migration ${ahead[0]}) und bleibt bis zum nächsten Release auf seinem Stand.`
+		);
+		return;
+	}
 	const own = parseJsonc(git('show', 'HEAD:wrangler.jsonc'));
 	git('rm', '-rq', '--', '.', ':!:.github/workflows');
 	git('checkout', upstream, '--', '.', ':!:.github/workflows');
@@ -88,7 +144,7 @@ function update() {
 	);
 	git('add', '-A', '--', '.', ':!:.github/workflows');
 	if (git('status', '--porcelain', '--untracked-files=no').trim() === '') {
-		console.log('mietkartei ist schon auf dem neuesten Stand.');
+		console.log(`mietkartei ist schon auf dem Stand von ${release}.`);
 		return;
 	}
 	git(
@@ -98,10 +154,10 @@ function update() {
 		'user.email=41898282+github-actions[bot]@users.noreply.github.com',
 		'commit',
 		'-qm',
-		`Update to mietkartei.de ${upstream.slice(0, 7)}`
+		`Update to mietkartei.de ${release}`
 	);
 	git('push', '-q', 'origin', 'HEAD');
-	console.log(`mietkartei ist jetzt auf dem Stand ${upstream.slice(0, 7)}; Cloudflare baut es neu.`);
+	console.log(`mietkartei ist jetzt auf dem Stand von ${release}; Cloudflare baut es neu.`);
 }
 
-if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) update();
+if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await update();

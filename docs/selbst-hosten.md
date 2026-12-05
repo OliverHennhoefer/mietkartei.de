@@ -55,6 +55,8 @@ Neue Versionen von mietkartei holst du dir selbst, wann du willst:
 2. Öffne deine Kopie auf GitHub, gehe auf **Actions → Update → Run workflow** und bestätige mit **Run workflow**.
 3. Nach etwa einer Minute ist das Update in deiner Kopie. Cloudflare baut mietkartei dann neu, nach ein paar Minuten läuft die neue Version.
 
+Das Update holt immer das neueste [Release](https://github.com/OliverHennhoefer/mietkartei.de/releases), nicht den laufenden Entwicklungsstand. Was sich geändert hat, steht in den [Änderungen](https://github.com/OliverHennhoefer/mietkartei.de/blob/main/CHANGELOG.md). Hast du vor Dezember 2026 schon einen neueren Stand als das letzte Release geholt, meldet das Update das und lässt deine Kopie bis zum nächsten Release, wie sie ist.
+
 ### Weitere Einstellungen
 
 Optionale Funktionen schaltest du im Cloudflare-Dashboard unter **Workers & Pages → mietkartei → Einstellungen → Variablen und geheime Schlüssel** ein. Lege jeden Wert als Typ **Geheim** an; sie bleiben bei jedem Update erhalten.
@@ -73,8 +75,10 @@ mietkartei läuft als ein einziger Docker-Container. Alle Daten liegen in einer 
 ```sh
 docker run -d --name mietkartei -p 127.0.0.1:3000:3000 \
   -v mietkartei-data:/data \
-  ghcr.io/oliverhennhoefer/mietkartei
+  ghcr.io/oliverhennhoefer/mietkartei:stable
 ```
+
+Der Tag `stable` steht für das neueste [Release](https://github.com/OliverHennhoefer/mietkartei.de/releases). Ohne Tag oder mit `latest` bekommst du den laufenden Entwicklungsstand, der sich mehrmals am Tag ändert und für echte Daten nicht gedacht ist. Willst du genau eine Version, nimm ihre Nummer, etwa `0.5.0`.
 
 Öffne danach <http://localhost:3000> und lege ein Konto an. Die erste Person übernimmt die Instanz, danach ist die Registrierung geschlossen. Unter **Einstellungen → Konto → Demodaten anlegen** füllst du ein leeres Konto mit einem Beispielbestand.
 
@@ -86,16 +90,22 @@ docker run -d --name mietkartei -p 127.0.0.1:3000:3000 \
 
 Auf einem NAS legst du mietkartei meist über die Oberfläche an statt mit `docker run`. Wichtig ist dabei dasselbe wie oben:
 
-1. **Image:** `ghcr.io/oliverhennhoefer/mietkartei`, **Port:** Container-Port `3000`.
+1. **Image:** `ghcr.io/oliverhennhoefer/mietkartei:stable`, **Port:** Container-Port `3000`.
 2. **Pfad:** Lege einen Ordner an, bei Unraid etwa `/mnt/user/appdata/mietkartei`, und binde ihn als **Container-Pfad `/data`** ein. Genau `/data`, sonst landen die Daten nicht in diesem Ordner.
 3. **Rechte:** mietkartei läuft im Container als Benutzer mit der Nummer 1000. Gib ihm den Ordner einmal in einem Terminal auf dem NAS: `chown 1000:1000 /mnt/user/appdata/mietkartei`. Ohne diese Rechte kann mietkartei nichts speichern, und das Protokoll des Containers meldet `The data directory /data is not writable`.
 4. **Prüfen:** Lege ein Objekt an und starte den Container dann über die Oberfläche neu, bei Unraid auch einmal mit **Bearbeiten → Übernehmen**, denn dabei wird er neu angelegt. Das Objekt muss danach noch da sein, und im Ordner liegt die Datei `mietkartei.db`.
 
 Rufst du mietkartei im eigenen Netz über die Adresse des NAS auf, etwa `http://192.168.1.10:3000`, setze außerdem `ORIGIN` auf genau diese Adresse.
 
-**Aktualisieren:** `docker pull ghcr.io/oliverhennhoefer/mietkartei`, dann den Container löschen und mit demselben Befehl neu starten. Die Daten bleiben im Volume `mietkartei-data`.
+**Aktualisieren:** Sichere zuerst deine Daten (siehe unten). Dann `docker pull ghcr.io/oliverhennhoefer/mietkartei:stable`, den Container löschen und mit demselben Befehl neu starten. Die Daten bleiben im Volume `mietkartei-data`. Lass automatische Updates, etwa über Watchtower oder die Auto-Update-Funktion deines NAS, besser aus und aktualisiere bewusst, nachdem du die [Änderungen](https://github.com/OliverHennhoefer/mietkartei.de/blob/main/CHANGELOG.md) gelesen hast.
 
-**Sichern:** Halte den Container mit `docker stop mietkartei` an und kopiere den Inhalt von `/data`. Unter **Einstellungen → Export** lädst du außerdem jederzeit alle Daten deines Kontos als ZIP-Datei herunter.
+Nutzt du bisher `latest` und wechselst auf `stable`, kann deine Datenbank schon neuer sein als das letzte Release. mietkartei läuft dann weiter, meldet das aber beim Start im Protokoll. Am sichersten wechselst du direkt nach einem neuen Release.
+
+**Sichern:** mietkartei legt jede Nacht selbst eine Sicherung an: eine Kopie der Datenbank je Tag im Ordner `/data/backups`, von denen die letzten sieben bleiben, und daneben ein Abbild der Dokumente. Aus dem Abbild verschwindet ein Dokument erst, wenn auch keine der sieben Kopien es mehr kennt. Würde der Datenträger dabei fast voll (weniger als 5 % frei, mindestens 256 MB und höchstens 5 GB), lässt mietkartei die Sicherung aus und meldet das im Protokoll des Containers. Diese Sicherung liegt aber auf demselben Datenträger wie deine Daten. Binde deshalb besser einen zweiten Ordner ein, etwa auf einer anderen Platte oder Freigabe deines NAS, und setze `BACKUP_DIR` auf seinen Pfad im Container, zum Beispiel `-v /mnt/sicherung/mietkartei:/backups -e BACKUP_DIR=/backups`. Auch dieser Ordner braucht die Rechte für Benutzer 1000.
+
+Zurückholen: Halte den Container an, kopiere eine Tageskopie wie `mietkartei-2026-12-05.db` als `mietkartei.db` nach `/data`, lösche dort `mietkartei.db-wal` und `mietkartei.db-shm`, kopiere die Dokumente aus der Sicherung zurück nach `/data/documents` und starte den Container wieder.
+
+Für eine Sicherung außer Haus hältst du den Container mit `docker stop mietkartei` an und kopierst den Inhalt von `/data`. Unter **Einstellungen → Export** lädst du außerdem jederzeit alle Daten deines Kontos als ZIP-Datei herunter.
 
 **Umziehen:** Nutzt du bisher app.mietkartei.de, lade dort den Export herunter und spiele ihn in deiner eigenen Instanz unter **Einstellungen → Export → Export einspielen** ein. Alle Einträge und Dokumente kommen mit; wie das genau geht, steht unter [Umziehen und Daten mitnehmen](anleitungen/umziehen.md). Andersherum geht es genauso.
 

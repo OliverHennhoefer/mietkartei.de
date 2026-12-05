@@ -14,10 +14,17 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 - Besichtigungstermine zum Selbstbuchen: In einer Neuvermietung legst du unter **Besichtigungstermine** Zeitfenster an, etwa einen Abend in 20-Minuten-Terminen oder eine Sammelbesichtigung für mehrere Personen. Den Link zur Terminbuchung schickst du Interessenten, zum Beispiel in deiner Antwort auf dem Immobilienportal. Sie wählen einen freien Termin und geben nur Name und E-Mail oder Telefon an, ohne Konto. Danach stehen sie mit dem Termin in der Liste der Interessenten, wo du sie wie gewohnt bewertest und vergleichst. Über einen eigenen Link verlegen oder sagen sie den Termin ab und tragen ihn in ihren Kalender ein. Siehe [Neuvermietung und Mietinteressenten](https://docs.mietkartei.de/anleitungen/neuvermietung/).
 - Heizkosten nach beheizter Fläche: Jede Einheit hat ein optionales Feld **Beheizte Fläche**. Setzt du im Umlageschlüssel der Heizung das Häkchen **nach beheizter Fläche verteilen**, verteilt die Abrechnung den Flächenanteil der Heizkosten nach dieser Fläche (§ 7 Abs. 1 HeizKV); Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche. Warmwasser bleibt bei der Wohnfläche. Der Import und Export von Objekten und Einheiten hat dafür die Spalte **Beheizte Fläche**. Danke an [@ms1600](https://github.com/ms1600) für den Vorschlag ([#414](https://github.com/OliverHennhoefer/mietkartei.de/issues/414)).
+- Selbst hosten mit Docker: mietkartei sichert sich jede Nacht selbst. Es legt eine Kopie der Datenbank je Tag an, behält die letzten sieben und spiegelt die Dokumente daneben. Mit `BACKUP_DIR` legst du die Sicherung auf eine zweite Platte oder Freigabe, siehe [Selbst hosten](https://docs.mietkartei.de/selbst-hosten/).
 
 ### Geändert
 
 - **Neuvermietung** steht wieder als eigener Bereich im Menü unter Bestand.
+- Selbst hosten: Das Docker-Image `stable` zeigt immer auf das neueste Release und ist jetzt die Empfehlung in der [Anleitung](https://docs.mietkartei.de/selbst-hosten/). `latest` bleibt der laufende Entwicklungsstand. Das **Update** einer Kopie im eigenen Cloudflare-Konto holt jetzt das neueste Release statt des Entwicklungsstands; ist die Kopie schon weiter, bleibt sie bis zum nächsten Release, wie sie ist. Startet die Docker-Version mit einer Datenbank, die eine neuere Version schon aktualisiert hat, meldet sie das im Protokoll.
+- Selbst hosten: Die Obergrenzen je Konto von app.mietkartei.de, etwa 2.000 Dokumente mit zusammen 1 GB, gelten auf einer eigenen Installation nicht mehr, auch nicht beim Einspielen eines Exports. So lässt sich auch ein großer Bestand jederzeit sichern und zurückholen. Mit `ACCOUNT_LIMITS=on` gelten sie wieder.
+
+### Behoben
+
+- Gehostete Version: Die wöchentlichen Sicherungen der Datenbank schreiben jetzt erst alle Tabellen und dann die Daten. Bisher lehnte Cloudflare das Einspielen dieser Sicherungen ab, weil Daten vor ihrer Tabelle kamen; das betraf alle Sicherungen seit Anfang November. Jede neue Sicherung wird gleich nach dem Schreiben probeweise eingespielt und geprüft. Für dich ändert sich nichts.
 
 ## [0.5.0] - 2026-12-04
 

@@ -23,6 +23,8 @@ import {
 import { actions, load } from './+page.server';
 
 const env = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
+	HOSTED: false,
 	STRIPE_SECRET_KEY: '',
 	STRIPE_PRICE_ID: '',
 	STRIPE_YEARLY_PRICE_ID: '',

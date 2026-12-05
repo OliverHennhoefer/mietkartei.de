@@ -93,6 +93,15 @@ function backUpBeforeMigrating(client: Sqlite.Database, path: string, migrations
 	) as {
 		entries: { when: number; tag: string }[];
 	};
+	// An older image on a database a newer one migrated, e.g. after switching from latest to
+	// stable. The older code works on the newer schema, since migrations only add, but say so.
+	const newest = journal.entries.at(-1)?.when ?? 0;
+	if (Number(last.at ?? 0) > newest) {
+		console.warn(
+			`The database ${path} was migrated by a newer version of mietkartei than this one. ` +
+				'It keeps working; update to that version or newer when it is released.'
+		);
+	}
 	// The migrator applies every migration newer than the last one applied.
 	const next = journal.entries.find((entry) => entry.when > Number(last.at ?? 0));
 	if (!next) return;

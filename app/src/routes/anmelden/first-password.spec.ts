@@ -13,6 +13,7 @@ import { actions } from './+page.server';
 // was created, also with spaces, umlauts, emoji or the longest allowed length.
 
 const env = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
 	FREE_ACCOUNT_EMAILS: '',
 	REGISTRATION_EMAILS: '',
 	SETUP_CODE: '',

@@ -10,7 +10,8 @@ import type { RequestHandler } from './$types';
 
 // The scheduled jobs (the weekly Fristenübersicht, the day's Hinweise, deleting Mietinteressenten
 // whose retention period is over, deleting again accounts a restore brought back, emptying the
-// trash of documents and copying documents to the backup bucket), posted every hour by server.js
+// trash of documents, copying documents to the backup bucket and, on the node target, the daily
+// copy of the database and the documents), posted every hour by server.js
 // or worker.js; see
 // #lib/server/jobs.ts. Any other request gets 404, like a page that does not exist. The demo sends
 // nothing, and its accounts are deleted after a day anyway.
@@ -23,7 +24,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			deletedApplicants: 0,
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
-			backedUpDocuments: 0
+			backedUpDocuments: 0,
+			backedUpDatabase: 0
 		});
 	}
 	// Each job on its own: one that fails is logged and reported, and the others still run, so a
@@ -45,6 +47,14 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const deadlineMails = await run('deadlineMails', () => sendDueDeadlineMails(locals.db));
 	const notifications = await run('notifications', () => sendDueNotifications(locals.db));
 	const backedUpDocuments = await run('backedUpDocuments', () => backUpDocuments(locals.db));
+	// After the deletions, so a copy holds nothing past its deletion date.
+	const backedUpDatabase =
+		__DEPLOY_TARGET__ === 'node'
+			? await run('backedUpDatabase', async () => {
+					const { backUpDatabase } = await import('#lib/server/db/daily-backup.ts');
+					return backUpDatabase(locals.db);
+				})
+			: 0;
 	return json(
 		{
 			deadlineMails,
@@ -53,6 +63,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			redeletedAccounts,
 			purgedDocuments,
 			backedUpDocuments,
+			backedUpDatabase,
 			...(failed.length > 0 ? { failed } : {})
 		},
 		// The caller logs any answer that is not 2xx.

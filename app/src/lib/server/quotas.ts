@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { ACCOUNT_LIMITS, HOSTED } from '$app/env/private';
 import { count, eq } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { Database } from './db';
@@ -43,6 +44,13 @@ import {
 // Upper limits per account. A private landlord stays far below every one of them; they exist so
 // that a script with one account cannot fill the shared hosted database, whose every list query
 // and its cost grow with the rows of the account. Each check is one count over an indexed column.
+// A self-hosted instance belongs to its landlord, so it has no limits unless ACCOUNT_LIMITS is on:
+// its data must never outgrow what the app accepts, nor its export what a restore takes back.
+
+/** Whether accounts have the limits of QUOTAS and of documents.ts. */
+export function accountLimits(): boolean {
+	return HOSTED || ACCOUNT_LIMITS;
+}
 
 type Quota = { table: SQLiteTable & { accountId: SQLiteColumn }; max: number; label: string };
 
@@ -129,6 +137,7 @@ export async function assertQuota(
 	kind: QuotaKind,
 	adding = 1
 ): Promise<void> {
+	if (!accountLimits()) return;
 	const { max, label } = QUOTAS[kind];
 	if ((await usage(db, accountId, kind)) + adding > max) {
 		error(

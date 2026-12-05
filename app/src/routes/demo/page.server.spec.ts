@@ -9,6 +9,8 @@ import { memoryStorage, outcome, routeEvent, testDatabase } from '#lib/server/te
 import { actions, load } from './+page.server';
 
 const env = vi.hoisted(() => ({
+	ACCOUNT_LIMITS: true,
+	HOSTED: false,
 	DEMO: true,
 	GENESIS_API_TOKEN: '',
 	TURNSTILE_SITE_KEY: '',

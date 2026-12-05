@@ -15,7 +15,7 @@ interface TableSnapshot {
 /** Every table of a database except SQLite's and the migration bookkeeping. */
 export type Snapshot = Map<string, TableSnapshot>;
 
-const bookkeeping = /^(sqlite_|_cf_|d1_migrations$|__drizzle_migrations$)/;
+export const bookkeeping = /^(sqlite_|_cf_|d1_migrations$|__drizzle_migrations$)/;
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
