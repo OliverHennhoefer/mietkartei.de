@@ -109,6 +109,20 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 			}
 		}
 	}
+	// Only a backup with every document counts: until then, the older copies stay too.
+	if (wanted === null) {
+		throw new Error(
+			`Daily backup incomplete: the documents in ${documentsDirectory} cannot be read.`
+		);
+	}
+	const missing = (
+		client.prepare('select storage_key from documents').pluck().all() as string[]
+	).filter((key) => !existsSync(join(mirror, ...key.split('/'))));
+	if (missing.length > 0) {
+		throw new Error(
+			`Daily backup incomplete: ${missing.length} documents are neither in ${documentsDirectory} nor in the backup, for example ${missing[0]}.`
+		);
+	}
 	if (!copyDue) return 0;
 	for (const old of copies().slice(0, -keptDailyBackups)) rmSync(join(backupDirectory, old));
 	return 1;
@@ -141,14 +155,17 @@ function escape(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Every file below `root`, as paths relative to it; undefined when it cannot be read. */
-function files(root: string): Map<string, number> | undefined {
+/**
+ * Every file below `root`, as paths relative to it; undefined when there is no such directory and
+ * null when it cannot be read.
+ */
+function files(root: string): Map<string, number> | undefined | null {
 	const found = new Map<string, number>();
 	let entries: Dirent[];
 	try {
 		entries = readdirSync(root, { recursive: true, withFileTypes: true });
-	} catch {
-		return undefined;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : null;
 	}
 	for (const entry of entries) {
 		if (!entry.isFile()) continue;

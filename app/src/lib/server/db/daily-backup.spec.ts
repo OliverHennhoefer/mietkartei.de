@@ -98,14 +98,32 @@ describe('backUpDaily', () => {
 		expect(readFileSync(join(mirror, 'eins'), 'utf8')).toBe('Mietvertrag, unterschrieben');
 	});
 
-	it('keeps the mirror when the documents cannot be read', async () => {
+	it('fails and keeps the mirror and the older copies when documents are missing', async () => {
 		const documents = join(root, 'documents', 'a');
 		mkdirSync(documents, { recursive: true });
 		writeFileSync(join(documents, 'eins'), 'Mietvertrag');
-		await backUpDaily(client, backup(day('2026-12-01')));
+		client.exec(`insert into documents values ('a/eins')`);
+		for (let date = 1; date <= keptDailyBackups; date += 1) {
+			await backUpDaily(client, backup(day(`2026-12-0${date}`)));
+		}
 		rmSync(join(root, 'documents'), { recursive: true });
-		await backUpDaily(client, backup(day('2026-12-02')));
+		// The file is still in the mirror: the backup is complete.
+		expect(await backUpDaily(client, backup(day('2026-12-08')))).toBe(1);
 		expect(readdirSync(join(root, 'backups', 'documents', 'a'))).toEqual(['eins']);
+		// A document that is in neither place makes the run fail, and no older copy goes.
+		client.exec(`insert into documents values ('a/zwei')`);
+		await expect(backUpDaily(client, backup(day('2026-12-09')))).rejects.toThrow(
+			'1 documents are neither'
+		);
+		const copies = readdirSync(join(root, 'backups')).filter((file) => file.endsWith('.db'));
+		expect(copies).toHaveLength(keptDailyBackups + 1);
+	});
+
+	it('fails when the documents cannot be read, after copying the database', async () => {
+		// A file where the folder should be cannot be listed, like a folder without permission.
+		writeFileSync(join(root, 'documents'), '');
+		await expect(backUpDaily(client, backup(day('2026-12-01')))).rejects.toThrow('cannot be read');
+		expect(readdirSync(join(root, 'backups'))).toContain('mietkartei-2026-12-01.db');
 	});
 
 	it('mirrors the documents again within the day, after a copy of the database', async () => {

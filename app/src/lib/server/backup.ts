@@ -22,39 +22,44 @@ export const excludedAuditEntities = ['applicant'] as const;
 const insert = /^INSERT INTO "([^"]+)" \(([^)]*)\) VALUES\(/;
 
 /**
- * The leading literals of a VALUES list, as far as they are plain strings, numbers or NULL;
- * parsing stops at anything else (such as replace(…)). Strings come back unquoted.
+ * The leading values of a VALUES list, split at the commas outside strings and parentheses, so an
+ * expression such as replace('…','\n',char(10)) counts as one value. A plain string comes back
+ * unquoted, NULL as null and anything else as `{ expression }`. Undefined when the list ends
+ * before `count` values.
  */
-function leadingValues(values: string, count: number): (string | null)[] {
-	const result: (string | null)[] = [];
+function leadingValues(
+	values: string,
+	count: number
+): (string | null | { expression: string })[] | undefined {
+	const result: (string | null | { expression: string })[] = [];
+	let start = 0;
+	let depth = 0;
 	let index = 0;
-	while (result.length < count && index < values.length) {
-		if (values[index] === "'") {
-			let text = '';
-			index++;
-			for (;;) {
-				const end = values.indexOf("'", index);
-				if (end === -1) return result;
-				text += values.slice(index, end);
-				if (values[end + 1] === "'") {
-					text += "'";
-					index = end + 2;
-				} else {
-					index = end + 1;
-					break;
-				}
-			}
-			result.push(text);
-		} else {
-			const match = /^(NULL|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/i.exec(values.slice(index));
-			if (!match) return result;
-			result.push(match[1].toUpperCase() === 'NULL' ? null : match[1]);
-			index += match[1].length;
+	while (result.length < count) {
+		if (index >= values.length) return undefined;
+		const char = values[index];
+		if (char === "'") {
+			const end = values.indexOf("'", index + 1);
+			if (end === -1) return undefined;
+			// A doubled quote inside a string is read as the end of one string and the start of the next.
+			index = end + 1;
+			continue;
 		}
-		if (values[index] !== ',') return result;
+		if (char === '(') depth++;
+		if (char === ')') depth--;
+		if ((char === ',' && depth === 0) || depth < 0) {
+			result.push(value(values.slice(start, index).trim()));
+			start = index + 1;
+		}
 		index++;
 	}
 	return result;
+}
+
+function value(text: string): string | null | { expression: string } {
+	if (/^NULL$/i.test(text)) return null;
+	if (/^'(?:[^']|'')*'$/.test(text)) return text.slice(1, -1).replaceAll("''", "'");
+	return { expression: text };
 }
 
 /**
@@ -76,6 +81,11 @@ export function keepBackupLine(line: string): boolean {
 	const columns = columnList.split(',').map((column) => column.trim().replace(/^"|"$/g, ''));
 	const position = columns.indexOf('entity');
 	if (position === -1) return true;
-	const entity = leadingValues(line.slice(prefix.length), position + 1)[position];
+	const entity = leadingValues(line.slice(prefix.length), position + 1)?.[position];
+	// A log line whose entity cannot be read might be one of an applicant: the copy is not written
+	// rather than written with it.
+	if (entity === undefined || (entity !== null && typeof entity !== 'string')) {
+		throw new Error(`The entity of a line of audit_log cannot be read: ${line.slice(0, 80)}`);
+	}
 	return !(excludedAuditEntities as readonly string[]).includes(entity ?? '');
 }

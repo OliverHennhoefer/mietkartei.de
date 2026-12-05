@@ -42,16 +42,27 @@ describe('keepBackupLine', () => {
 				`INSERT INTO "audit_log" ("id","account_id","entity","summary") VALUES('it''s','a1','applicant','x');`
 			)
 		).toBe(false);
-		// What the parser does not understand stays in the copy.
+		// An expression before the entity, as the export writes a name with a line break, is one value.
+		expect(
+			keepBackupLine(
+				`INSERT INTO "audit_log" ("id","actor_name","entity","summary") VALUES('l1',replace('Erika\\nMuster, Bonn','\\n',char(10)),'applicant','x');`
+			)
+		).toBe(false);
 		expect(
 			keepBackupLine(
 				`INSERT INTO "audit_log" ("id","account_id","entity") VALUES(x'00','a1','applicant');`
 			)
-		).toBe(true);
+		).toBe(false);
 		expect(keepBackupLine(`INSERT INTO "audit_log" ("id","account_id") VALUES('l1','a1');`)).toBe(
 			true
 		);
-		expect(keepBackupLine(`INSERT INTO "audit_log" ("id","entity") VALUES('l1`)).toBe(true);
+		// A line whose entity cannot be read stops the copy rather than slip through.
+		expect(() => keepBackupLine(`INSERT INTO "audit_log" ("id","entity") VALUES('l1`)).toThrow(
+			'cannot be read'
+		);
+		expect(() =>
+			keepBackupLine(`INSERT INTO "audit_log" ("id","entity") VALUES('l1',lower('APPLICANT'));`)
+		).toThrow('cannot be read');
 	});
 });
 

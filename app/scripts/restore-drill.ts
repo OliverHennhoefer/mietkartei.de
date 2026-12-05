@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkCopy, snapshot } from '../src/lib/server/rehearsal';
+import { bookkeeping, checkCopy } from '../src/lib/server/rehearsal';
 
 const [input] = process.argv.slice(2);
 if (!input) {
@@ -21,11 +21,10 @@ if (!input) {
 	process.exit(2);
 }
 
+// wrangler prints a result for every statement it imports, many megabytes for a real copy, which
+// nothing here reads; its errors still reach the log.
 const wrangler = (...args: string[]) =>
-	execFileSync('npx', ['wrangler', ...args], {
-		encoding: 'utf8',
-		stdio: ['ignore', 'pipe', 'inherit']
-	});
+	execFileSync('npx', ['wrangler', ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
 
 // The copy holds personal data, so it lives in a directory of its own that goes in any case.
 const directory = mkdtempSync(join(tmpdir(), 'restore-drill-'));
@@ -33,9 +32,10 @@ const failures: string[] = [];
 try {
 	try {
 		wrangler('d1', 'execute', 'DB', '--local', '--persist-to', directory, '--file', input);
-	} catch {
+	} catch (cause) {
 		throw new Error(
-			'D1 refused to import the copy with the command of the restore; see the error above.'
+			'D1 refused to import the copy with the command of the restore; see the error above.',
+			{ cause }
 		);
 	}
 	wrangler('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', directory);
@@ -48,11 +48,22 @@ try {
 
 	const client = new Sqlite(path, { readonly: true, fileMustExist: true });
 	try {
-		const rows = snapshot(client);
-		const accounts = rows.get('accounts')?.rows.size ?? 0;
-		const total = [...rows.values()].reduce((sum, table) => sum + table.rows.size, 0);
+		// Counts only: the rows themselves are personal data that need not be read here.
+		const tables = (
+			client
+				.prepare(`select name from sqlite_master where type = 'table'`)
+				.pluck()
+				.all() as string[]
+		).filter((name) => !bookkeeping.test(name));
+		const count = (table: string) =>
+			client
+				.prepare(`select count(*) from "${table.replaceAll('"', '""')}"`)
+				.pluck()
+				.get() as number;
+		const accounts = tables.includes('accounts') ? count('accounts') : 0;
+		const total = tables.reduce((sum, table) => sum + count(table), 0);
 		console.log(
-			`The restored copy has ${rows.size} tables with ${total} rows, ${accounts} accounts.`
+			`The restored copy has ${tables.length} tables with ${total} rows, ${accounts} accounts.`
 		);
 		if (accounts === 0) failures.push('The copy holds no accounts.');
 		const applied = new Set(client.prepare('select name from d1_migrations').pluck().all());
