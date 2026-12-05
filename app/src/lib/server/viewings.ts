@@ -38,8 +38,12 @@ export function slotEnd(slot: Pick<ViewingSlot, 'startsAt' | 'minutes'>): string
 }
 
 export type SlotRow = ViewingSlot & {
-	/** The open applicants who booked the slot or were given it. */
-	booked: { id: string; name: string; viaLink: boolean }[];
+	/**
+	 * The applicants who booked the slot or were given it, also those decided on since; an
+	 * applicant who cancelled has left it.
+	 */
+	booked: { id: string; name: string; viaLink: boolean; open: boolean }[];
+	/** Places left: only open applicants take one. */
 	free: number;
 	past: boolean;
 };
@@ -63,16 +67,11 @@ export async function listViewingSlots(
 				firstName: applicants.firstName,
 				lastName: applicants.lastName,
 				viewingSlotId: applicants.viewingSlotId,
-				bookingTokenHash: applicants.bookingTokenHash
+				bookingTokenHash: applicants.bookingTokenHash,
+				status: applicants.status
 			})
 			.from(applicants)
-			.where(
-				and(
-					eq(applicants.accountId, accountId),
-					eq(applicants.lettingId, lettingId),
-					inArray(applicants.status, [...openStatuses])
-				)
-			)
+			.where(and(eq(applicants.accountId, accountId), eq(applicants.lettingId, lettingId)))
 			.orderBy(asc(applicants.createdAt))
 	]);
 	const minute = localMinute(now);
@@ -82,12 +81,13 @@ export async function listViewingSlots(
 			.map((row) => ({
 				id: row.id,
 				name: personName(row),
-				viaLink: row.bookingTokenHash !== null
+				viaLink: row.bookingTokenHash !== null,
+				open: isOpenStatus(row.status)
 			}));
 		return {
 			...slot,
 			booked,
-			free: Math.max(0, slot.capacity - booked.length),
+			free: Math.max(0, slot.capacity - booked.filter((row) => row.open).length),
 			past: slot.startsAt < minute
 		};
 	});

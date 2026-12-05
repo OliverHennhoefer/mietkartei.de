@@ -221,9 +221,10 @@
 							<span class="slot-time">{slot.label.split(', ')[2]}</span>
 							<span class="slot-booked">
 								{#each slot.booked as person, index (person.id)}{index ? ', ' : ''}<a
-										href="{base}/interessenten/{person.id}">{person.name}</a
+										href="{base}/interessenten/{person.id}"
+										class:muted={!person.open}>{person.name}</a
 									>{/each}
-								{#if slot.free > 0}
+								{#if open && slot.free > 0}
 									<span class="muted"
 										>{slot.booked.length ? ' · ' : ''}{slot.capacity === 1
 											? 'frei'
@@ -231,7 +232,7 @@
 									>
 								{/if}
 							</span>
-							{#if open && !viewer && slot.booked.length === 0}
+							{#if open && !viewer && slot.free === slot.capacity}
 								<form method="POST" action="?/deleteSlot" use:enhance>
 									<input type="hidden" name="slotId" value={slot.id} />
 									<button
@@ -294,7 +295,7 @@
 	</div>
 {/if}
 
-<div class="toolbar">
+<div class="toolbar pdf-link">
 	<PreviewLink href="{base}/selbstauskunft" title="Mieterselbstauskunft {letting.unit.name}"
 		>Selbstauskunft als PDF zum Ausdrucken</PreviewLink
 	>
@@ -508,6 +509,9 @@
 	}
 	.decided td {
 		color: var(--color-muted);
+	}
+	.pdf-link {
+		margin-top: 1rem;
 	}
 	.slot-day + .slot-day {
 		margin-top: 1rem;

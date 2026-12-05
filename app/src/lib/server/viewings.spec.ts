@@ -155,7 +155,9 @@ describe('booking link', () => {
 			phone: '0160 1'
 		});
 		const listed = await listViewingSlots(db, 'a', lettingId);
-		expect(listed[1].booked).toEqual([{ id: row.id, name: 'Miriam Krüger', viaLink: true }]);
+		expect(listed[1].booked).toEqual([
+			{ id: row.id, name: 'Miriam Krüger', viaLink: true, open: true }
+		]);
 		expect(listed[1].free).toBe(0);
 		const lines = await db.select().from(auditLog).where(eq(auditLog.entityId, row.id));
 		expect(lines.map((line) => line.summary)).toEqual([
@@ -196,7 +198,9 @@ describe('booking link', () => {
 		await bookViewing(db, token, guest(slots[0].id));
 		const [row] = await db.select().from(applicants).where(eq(applicants.lettingId, lettingId));
 		await setApplicantStatus(db, contextA, row, 'rejected');
-		expect((await listViewingSlots(db, 'a', lettingId))[0].free).toBe(1);
+		const [slot] = await listViewingSlots(db, 'a', lettingId);
+		expect(slot.free).toBe(1);
+		expect(slot.booked).toMatchObject([{ name: 'Miriam Krüger', open: false }]);
 	});
 });
 
