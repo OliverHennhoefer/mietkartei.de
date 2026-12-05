@@ -37,6 +37,10 @@ Den Teil der Heizkosten, der nicht nach Verbrauch verteilt wird, darfst du statt
 
 Einheiten ohne beheizte Fläche zählen in diesem Schlüssel mit ihrer Wohnfläche. Die Abrechnung nennt dann „nach beheizter Fläche“ und die Quadratmeter, mit denen jede Einheit zählt. Für Warmwasser bietet mietkartei das Häkchen nicht an: Dort schreibt die Heizkostenverordnung die Wohnfläche vor (§ 8 Abs. 1). Auch die Stufe der CO₂-Kostenaufteilung richtet sich weiter nach der Wohnfläche.
 
+Den Maßstab darfst du nicht beliebig wechseln: Nach § 6 Abs. 4 Heizkostenverordnung gilt eine Änderung nur ab dem Beginn eines Abrechnungszeitraums, aus sachgerechtem Grund und mit einer Erklärung an die Mieter vorab. Setz das Häkchen also zum Jahreswechsel und schreib deinen Mietern, dass die Grundkosten ab dann nach beheizter Fläche verteilt werden.
+
+Die beheizte Fläche kannst du auch per Tabelle übernehmen: Der Import von Objekten und Einheiten kennt die Spalte **Beheizte Fläche**, und der Export schreibt sie mit.
+
 Hat eine Einheit im Zeitraum des Belegs den Mieter gewechselt oder stand sie leer, fragt der Beleg beim Schlüssel **Beträge je Einheit** die Beträge je Mietvertrag ab, so wie sie der Messdienst nach der Zwischenablesung ausweist (§ 9b Heizkostenverordnung). Was auf den Leerstand entfällt, trägst du nicht ein; es bleibt bei dir. Gibt es keine Zwischenablesung, trägst du stattdessen den Betrag der ganzen Einheit ein; er wird dann nach Tagen auf die Mietverträge und den Leerstand verteilt.
 
 ## Eigene Schlüssel anlegen

@@ -140,7 +140,8 @@ export const readableTables: readonly ReadableTable[] = [
 				property.city,
 				unit.name,
 				unitKindLabels[unit.kind],
-				unit.floorArea === null ? '' : String(unit.floorArea).replace('.', ',')
+				unit.floorArea === null ? '' : String(unit.floorArea).replace('.', ','),
+				unit.heatedArea === null ? '' : String(unit.heatedArea).replace('.', ',')
 			]);
 		}
 	},

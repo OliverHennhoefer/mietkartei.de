@@ -107,7 +107,8 @@
 		</label>
 		<span class="muted">
 			Für Heizkosten darf statt der Wohnfläche die Fläche der beheizten Räume zählen (§ 7 Abs. 1
-			HeizKV). Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche.
+			HeizKV). Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche. Ändere den Maßstab nur
+			zum Beginn eines Abrechnungszeitraums und teile es den Mietern vorher mit (§ 6 Abs. 4 HeizKV).
 		</span>
 	</div>
 {/if}
