@@ -371,7 +371,7 @@ describe('/vermietung/[id] viewing slots', () => {
 	async function openLetting() {
 		const { unitId } = await seedUnit(db, 'a', { name: 'Wohnung 14' });
 		const created = await run(newPage.actions.create, { form: { unitId, ...offer } });
-		const id = String(created.redirect).split('/').at(-1)!;
+		const id = (created as { redirect: string }).redirect.split('/').at(-1)!;
 		return { id, params: { id } };
 	}
 
@@ -409,7 +409,7 @@ describe('/vermietung/[id] viewing slots', () => {
 			data: { bookingRevoked: true }
 		});
 
-		const slotId = (page.data as { slots: { id: string }[] }).slots[0].id;
+		const slotId = (page as { data: { slots: { id: string }[] } }).data.slots[0].id;
 		expect(await run(lettingPage.actions.deleteSlot, { params, form: { slotId } })).toEqual({
 			data: { slotDeleted: true }
 		});
@@ -425,11 +425,9 @@ describe('/vermietung/[id] viewing slots', () => {
 			form: { date: '2026-11-17', from: '17:00', to: '17:20', minutes: '20', capacity: '1' }
 		});
 		const linked = await run(lettingPage.actions.bookingLink, { params });
-		const token = String((linked.data as { bookingUrl: string }).bookingUrl)
-			.split('/')
-			.at(-1)!;
+		const token = (linked as { data: { bookingUrl: string } }).data.bookingUrl.split('/').at(-1)!;
 		const page = await run(lettingPage.load, { params, url: `/vermietung/${params.id}` });
-		const slotId = (page.data as { slots: { id: string }[] }).slots[0].id;
+		const slotId = (page as { data: { slots: { id: string }[] } }).data.slots[0].id;
 		await bookViewing(db, token, {
 			slotId,
 			firstName: 'Miriam',
