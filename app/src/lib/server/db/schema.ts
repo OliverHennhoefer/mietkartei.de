@@ -1763,11 +1763,45 @@ export const lettings = sqliteTable(
 		notes: text('notes'),
 		/** The day it was closed; null while the landlord is looking for a tenant. */
 		closedAt: text('closed_at'),
+		/**
+		 * The secret link through which Mietinteressenten book a viewing slot: only the hash of its
+		 * token is stored; null while there is none or it was locked.
+		 */
+		bookingTokenHash: text('booking_token_hash'),
 		createdAt: createdAt()
 	},
 	(table) => [
 		index('lettings_account_id_idx').on(table.accountId),
-		index('lettings_unit_id_idx').on(table.unitId)
+		index('lettings_unit_id_idx').on(table.unitId),
+		uniqueIndex('lettings_booking_token_unique')
+			.on(table.bookingTokenHash)
+			.where(sql`${table.bookingTokenHash} is not null`)
+	]
+);
+
+/**
+ * Besichtigungstermin of a Neuvermietung that Mietinteressenten book themselves through the
+ * letting's booking link: a single viewing (capacity 1) or a group viewing for several people.
+ * It goes with its letting.
+ */
+export const viewingSlots = sqliteTable(
+	'viewing_slots',
+	{
+		id: id(),
+		accountId: accountId(),
+		lettingId: text('letting_id')
+			.notNull()
+			.references(() => lettings.id, { onDelete: 'no action' }),
+		/** Local time as YYYY-MM-DDTHH:MM, like applicants.viewingAt. */
+		startsAt: text('starts_at').notNull(),
+		minutes: integer('minutes').notNull(),
+		/** How many applicants may book it. */
+		capacity: integer('capacity').notNull().default(1),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('viewing_slots_account_id_idx').on(table.accountId),
+		index('viewing_slots_letting_id_idx').on(table.lettingId)
 	]
 );
 
@@ -1814,6 +1848,15 @@ export const applicants = sqliteTable(
 		city: text('city'),
 		/** The viewing appointment, local time as YYYY-MM-DDTHH:MM. */
 		viewingAt: text('viewing_at'),
+		/** The slot the applicant booked through the booking link; cleared when the time changes. */
+		viewingSlotId: text('viewing_slot_id').references(() => viewingSlots.id, {
+			onDelete: 'no action'
+		}),
+		/**
+		 * The applicant's own link to see, move or cancel the booked viewing: only the hash of its
+		 * token is stored.
+		 */
+		bookingTokenHash: text('booking_token_hash'),
 		/** Selbstauskunft, all optional: who moves in and what they live on. */
 		birthDate: text('birth_date'),
 		adults: integer('adults'),
@@ -1862,6 +1905,10 @@ export const applicants = sqliteTable(
 		index('applicants_account_id_idx').on(table.accountId),
 		index('applicants_letting_id_idx').on(table.lettingId),
 		index('applicants_tenant_id_idx').on(table.tenantId),
+		index('applicants_viewing_slot_id_idx').on(table.viewingSlotId),
+		uniqueIndex('applicants_booking_token_unique')
+			.on(table.bookingTokenHash)
+			.where(sql`${table.bookingTokenHash} is not null`),
 		uniqueIndex('applicants_disclosure_token_unique')
 			.on(table.disclosureTokenHash)
 			.where(sql`${table.disclosureTokenHash} is not null`)

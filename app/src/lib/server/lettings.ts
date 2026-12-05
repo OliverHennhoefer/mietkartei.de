@@ -546,7 +546,9 @@ export async function updateApplicant(
 			.set({
 				...input,
 				// A viewing booked for someone new moves them on.
-				status: applicant.status === 'new' && input.viewingAt ? 'viewing' : applicant.status
+				status: applicant.status === 'new' && input.viewingAt ? 'viewing' : applicant.status,
+				// Another time than the booked slot's frees the slot.
+				...(input.viewingAt !== applicant.viewingAt ? { viewingSlotId: null } : {})
 			})
 			.where(byId(context.accountId, applicant.id)),
 		auditEntry(

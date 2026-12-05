@@ -40,6 +40,7 @@ import {
 	leaseTenants,
 	leaseUnits,
 	lettings,
+	viewingSlots,
 	loginAttempts,
 	memberships,
 	matchingRules,
@@ -153,6 +154,7 @@ function landlordDataDeletes(db: Database, accountId: string) {
 	const scoped = [
 		// Before the tenants and units they point at.
 		applicants,
+		viewingSlots,
 		lettings,
 		// Before the tasks they paid for.
 		expenses,

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { applicants, tenants } from '#lib/server/db/schema.ts';
 import { getApplicant, listApplicants, listLettings } from '#lib/server/lettings.ts';
+import { bookViewing } from '#lib/server/viewings.ts';
 import { outcome, routeEvent, seedLease, seedUnit, testDatabase } from '#lib/server/testing.ts';
 import * as applicantPage from './[id]/interessenten/[applicantId]/+page.server';
 import * as filledPdf from './[id]/interessenten/[applicantId]/selbstauskunft/+server';
@@ -363,5 +364,100 @@ describe('/vermietung', () => {
 			data: { message: 'Nach der Zusage lässt sich der Status nicht mehr ändern.' }
 		});
 		expect(await run(applicantPage.actions.link, { params })).toMatchObject({ fail: 400 });
+	});
+});
+
+describe('/vermietung/[id] viewing slots', () => {
+	async function openLetting() {
+		const { unitId } = await seedUnit(db, 'a', { name: 'Wohnung 14' });
+		const created = await run(newPage.actions.create, { form: { unitId, ...offer } });
+		const id = (created as { redirect: string }).redirect.split('/').at(-1)!;
+		return { id, params: { id } };
+	}
+
+	it('adds slots, creates and locks the booking link and deletes a free slot', async () => {
+		const { id, params } = await openLetting();
+		expect(
+			await run(lettingPage.actions.addSlots, {
+				params,
+				form: { date: '2026-11-17', from: '17:00', to: '17:20', minutes: '20', capacity: '1' }
+			})
+		).toEqual({ data: { slotsAdded: 1, slotsDay: '17.11.2026' } });
+		expect(
+			await run(lettingPage.actions.addSlots, {
+				params,
+				form: { date: '2026-11-17', from: '18:00', to: '17:00', minutes: '20', capacity: '1' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { slotsRefused: true, errors: { to: expect.any(String) } }
+		});
+
+		const linked = await run(lettingPage.actions.bookingLink, { params });
+		expect(linked).toMatchObject({
+			data: { bookingUrl: expect.stringMatching(/^http:\/\/localhost\/besichtigung\//) }
+		});
+		const page = await run(lettingPage.load, { params, url: `/vermietung/${id}` });
+		expect(page).toMatchObject({
+			data: {
+				bookingLinkActive: true,
+				slots: [{ label: 'Di., 17.11.2026, 17:00–17:20 Uhr', free: 1, booked: [] }]
+			}
+		});
+		expect(JSON.stringify(page)).not.toContain('bookingTokenHash');
+		expect(await run(lettingPage.actions.revokeBookingLink, { params })).toEqual({
+			data: { bookingRevoked: true }
+		});
+
+		const slotId = (page as { data: { slots: { id: string }[] } }).data.slots[0].id;
+		expect(await run(lettingPage.actions.deleteSlot, { params, form: { slotId } })).toEqual({
+			data: { slotDeleted: true }
+		});
+		expect(await run(lettingPage.actions.deleteSlot, { params, form: { slotId } })).toMatchObject({
+			error: 404
+		});
+	});
+
+	it('keeps a booked slot', async () => {
+		const { params } = await openLetting();
+		await run(lettingPage.actions.addSlots, {
+			params,
+			form: { date: '2026-11-17', from: '17:00', to: '17:20', minutes: '20', capacity: '1' }
+		});
+		const linked = await run(lettingPage.actions.bookingLink, { params });
+		const token = (linked as { data: { bookingUrl: string } }).data.bookingUrl.split('/').at(-1)!;
+		const page = await run(lettingPage.load, { params, url: `/vermietung/${params.id}` });
+		const slotId = (page as { data: { slots: { id: string }[] } }).data.slots[0].id;
+		await bookViewing(db, token, {
+			slotId,
+			firstName: 'Miriam',
+			lastName: 'Krüger',
+			email: 'm@example.org',
+			phone: null
+		});
+		expect(await run(lettingPage.actions.deleteSlot, { params, form: { slotId } })).toMatchObject({
+			fail: 409
+		});
+		expect(await run(lettingPage.load, { params, url: `/vermietung/${params.id}` })).toMatchObject({
+			data: {
+				slots: [{ free: 0, booked: [{ name: 'Miriam Krüger', viaLink: true, open: true }] }],
+				applicants: [{ name: 'Miriam Krüger', bookedViaLink: true }]
+			}
+		});
+	});
+
+	it('answers 404 for an unknown letting', async () => {
+		expect(await run(lettingPage.actions.bookingLink, { params: { id: 'unknown' } })).toMatchObject(
+			{ error: 404 }
+		);
+		expect(
+			await run(lettingPage.actions.addSlots, {
+				params: { id: 'unknown' },
+				form: { date: '2026-11-17', from: '17:00', to: '17:20', minutes: '20', capacity: '1' }
+			})
+		).toMatchObject({ error: 404 });
+		expect(
+			await run(lettingPage.actions.revokeBookingLink, { params: { id: 'unknown' } })
+		).toMatchObject({ error: 404 });
 	});
 });

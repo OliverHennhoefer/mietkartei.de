@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formDataOf } from './fields';
-import { parseApplicant, parseLetting, parseSelfDisclosure } from './lettings';
+import {
+	parseApplicant,
+	parseBooking,
+	parseLetting,
+	parseSelfDisclosure,
+	parseViewingSlots,
+	slotStarts
+} from './lettings';
 
 describe('parseLetting', () => {
 	it('reads the terms and needs a unit and a Kaltmiete', () => {
@@ -167,5 +174,83 @@ describe('parseApplicant', () => {
 		expect(
 			parseApplicant(formDataOf({ firstName: 'A', lastName: 'B', viewingAt: '2026-13-45T10:00' }))
 		).toMatchObject({ ok: false, errors: { viewingAt: expect.any(String) } });
+	});
+});
+
+describe('viewing slots', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-14T10:00:00Z'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('splits a block into slots that end by its end', () => {
+		expect(slotStarts({ from: '17:00', to: '18:00', minutes: 20 })).toEqual([
+			'17:00',
+			'17:20',
+			'17:40'
+		]);
+		expect(slotStarts({ from: '17:00', to: '17:50', minutes: 20 })).toEqual(['17:00', '17:20']);
+		expect(slotStarts({ from: '11:00', to: '12:00', minutes: 60 })).toEqual(['11:00']);
+	});
+
+	it('reads a block and refuses one that makes no slot or too many', () => {
+		const form = (overrides: Record<string, string> = {}) =>
+			parseViewingSlots(
+				formDataOf({
+					date: '2026-11-17',
+					from: '17:00',
+					to: '18:00',
+					minutes: '20',
+					capacity: '1',
+					...overrides
+				})
+			);
+		expect(form()).toEqual({
+			ok: true,
+			data: { date: '2026-11-17', from: '17:00', to: '18:00', minutes: 20, capacity: 1 }
+		});
+		expect(form({ to: '16:00' })).toMatchObject({ ok: false, errors: { to: expect.any(String) } });
+		expect(form({ minutes: '90' })).toMatchObject({
+			ok: false,
+			errors: { to: 'In diese Zeit passt kein Termin dieser Länge.' }
+		});
+		expect(form({ from: '00:00', to: '23:55', minutes: '5' })).toMatchObject({
+			ok: false,
+			errors: { minutes: expect.any(String) }
+		});
+		expect(form({ date: '2026-11-13' })).toMatchObject({
+			ok: false,
+			errors: { date: 'Der Tag liegt in der Vergangenheit.' }
+		});
+		expect(form({ from: '7 Uhr' })).toMatchObject({
+			ok: false,
+			errors: { from: expect.any(String) }
+		});
+	});
+
+	it('needs a name and one way to reach the applicant for a booking', () => {
+		expect(
+			parseBooking(
+				formDataOf({ slotId: 's1', firstName: 'Miriam', lastName: 'Krüger', phone: '0160 1' })
+			)
+		).toEqual({
+			ok: true,
+			data: {
+				slotId: 's1',
+				firstName: 'Miriam',
+				lastName: 'Krüger',
+				email: null,
+				phone: '0160 1'
+			}
+		});
+		expect(
+			parseBooking(formDataOf({ slotId: 's1', firstName: 'Miriam', lastName: 'Krüger' }))
+		).toMatchObject({ ok: false, errors: { email: expect.any(String) } });
+		expect(
+			parseBooking(formDataOf({ firstName: 'Miriam', lastName: 'Krüger', email: 'a@b.de' }))
+		).toMatchObject({ ok: false, errors: { slotId: expect.any(String) } });
 	});
 });

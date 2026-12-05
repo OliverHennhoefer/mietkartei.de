@@ -147,13 +147,14 @@ const writablePaths = new Set(['/abo', '/abmelden', '/api/webhooks/stripe', '/hi
 
 /**
  * The pages of reset and address confirmation links, which secure the sign-in as well, and of
- * registration and Selbstauskunft links, which have nothing to do with the signed-in account.
+ * registration, Selbstauskunft and viewing booking links, which have nothing to do with the signed-in account.
  */
 const writablePrefixes = [
 	'/passwort-zuruecksetzen/',
 	'/e-mail-bestaetigen/',
 	'/registrieren/',
-	'/selbstauskunft/'
+	'/selbstauskunft/',
+	'/besichtigung/'
 ];
 
 /**

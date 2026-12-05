@@ -1,0 +1,274 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import Field from '#lib/components/Field.svelte';
+	import GuestFooter from '#lib/components/GuestFooter.svelte';
+	import Money from '#lib/components/Money.svelte';
+	import { formatDate } from '#lib/dates.ts';
+	import type { PageProps } from './$types';
+
+	// Mostly opened on a phone, from a message on a listing portal: two steps on one page, a slot
+	// and a name with one way to reach the person, with large targets and nothing else to read
+	// before the button. The Datenschutzhinweis sits folded right under it.
+
+	let { data, form }: PageProps = $props();
+
+	const values = $derived<Record<string, string | null>>(form?.values ?? {});
+	const errors = $derived<Partial<Record<string, string>>>(form?.errors ?? {});
+	// The slots by day; the label reads "Di., 08.12.2026, 17:00–17:20 Uhr".
+	const days = $derived.by(() => {
+		if (data.state !== 'open') return [];
+		const groups: { day: string; slots: ((typeof data.slots)[number] & { time: string })[] }[] = [];
+		for (const slot of data.slots) {
+			const [weekday, date, time] = slot.label.split(', ');
+			const day = `${weekday}, ${date}`;
+			const entry = { ...slot, time: time.split('–')[0] };
+			const group = groups.at(-1);
+			if (group?.day === day) group.slots.push(entry);
+			else groups.push({ day, slots: [entry] });
+		}
+		return groups;
+	});
+	const bookable = $derived(data.state === 'open' && data.slots.some((slot) => slot.free > 0));
+	// Writable: the radio buttons set it; a refused post starts it from the sent values again.
+	let chosen = $derived<string | undefined>(values.slotId || undefined);
+	// "Termin am Di. 08.12. um 17:20 Uhr buchen", so the choice is confirmed where it is sent.
+	const submitLabel = $derived.by(() => {
+		const label =
+			data.state === 'open' ? data.slots.find((slot) => slot.id === chosen)?.label : undefined;
+		if (!label) return 'Termin buchen';
+		const [weekday, date, time] = label.split(', ');
+		return `Termin am ${weekday} ${date.slice(0, 6)} um ${time.split('–')[0]} Uhr buchen`;
+	});
+</script>
+
+<svelte:head>
+	<title>Besichtigung buchen | mietkartei</title>
+	<meta name="robots" content="noindex" />
+</svelte:head>
+
+<div class="booking">
+	<h1>Besichtigung buchen</h1>
+
+	{#if data.state !== 'open'}
+		<p>
+			Dieser Link gilt nicht mehr. Die Wohnung ist vergeben oder der Vermieter bietet keine Termine
+			mehr an. Bitte wenden Sie sich an den Vermieter.
+		</p>
+	{:else}
+		<div class="offer">
+			<p class="offer-unit">{data.offer.unit}</p>
+			<p>{data.offer.address}</p>
+			<p class="muted">
+				Kaltmiete <Money cents={data.offer.baseRent} />
+				{#if data.offer.operatingCostPrepayment || data.offer.heatingCostPrepayment}
+					&middot; Nebenkosten <Money
+						cents={data.offer.operatingCostPrepayment + data.offer.heatingCostPrepayment}
+					/>
+				{/if}
+				{#if data.offer.availableFrom}&middot; frei ab {formatDate(data.offer.availableFrom)}{/if}
+			</p>
+		</div>
+
+		{#if !bookable}
+			<p>
+				Im Moment ist kein Termin frei. Schauen Sie später noch einmal vorbei oder wenden Sie sich
+				an den Vermieter.
+			</p>
+		{:else}
+			<form method="POST" use:enhance>
+				<fieldset class="step">
+					<legend><span class="step-number">1</span> Termin wählen</legend>
+					{#if errors.slotId}<p class="error" role="alert">{errors.slotId}</p>{/if}
+					{#each days as group (group.day)}
+						<p class="day">{group.day}</p>
+						<div class="slots">
+							{#each group.slots as slot (slot.id)}
+								<label class="slot" class:taken={slot.free === 0}>
+									<input
+										class="visually-hidden"
+										type="radio"
+										name="slotId"
+										value={slot.id}
+										disabled={slot.free === 0}
+										bind:group={chosen}
+										aria-label="{slot.label}{slot.free === 0 ? ', belegt' : ''}"
+										required
+									/>
+									<span class="slot-time">{slot.time}</span>
+									{#if slot.free === 0}<span class="slot-note">belegt</span>{/if}
+								</label>
+							{/each}
+						</div>
+					{/each}
+				</fieldset>
+
+				<fieldset class="step">
+					<legend><span class="step-number">2</span> Ihre Angaben</legend>
+					<div class="fields">
+						<Field label="Vorname" error={errors.firstName}>
+							<input
+								name="firstName"
+								autocomplete="given-name"
+								value={values.firstName ?? ''}
+								required
+							/>
+						</Field>
+						<Field label="Nachname" error={errors.lastName}>
+							<input
+								name="lastName"
+								autocomplete="family-name"
+								value={values.lastName ?? ''}
+								required
+							/>
+						</Field>
+						<Field label="E-Mail" error={errors.email}>
+							<input
+								name="email"
+								type="email"
+								inputmode="email"
+								autocomplete="email"
+								value={values.email ?? ''}
+							/>
+						</Field>
+						<Field label="Telefon" error={errors.phone}>
+							<input name="phone" type="tel" autocomplete="tel" value={values.phone ?? ''} />
+						</Field>
+					</div>
+					<p class="muted small">E-Mail oder Telefon genügt.</p>
+				</fieldset>
+
+				<div class="submit">
+					<button type="submit">{submitLabel}</button>
+				</div>
+			</form>
+		{/if}
+
+		<details class="notice">
+			<summary>Datenschutzhinweis</summary>
+			{#each data.notice as paragraph, index (index)}<p>{paragraph}</p>{/each}
+		</details>
+	{/if}
+	<GuestFooter hosted={data.hosted} />
+</div>
+
+<style>
+	.booking {
+		max-width: 36rem;
+		margin: 0 auto;
+	}
+	.offer {
+		margin-bottom: 1.5rem;
+	}
+	.offer p {
+		margin: 0.15rem 0;
+	}
+	.offer-unit {
+		font-weight: 600;
+		font-size: 1.1rem;
+	}
+	.step {
+		border: 0;
+		padding: 0;
+		margin: 0 0 1.75rem;
+		min-width: 0;
+	}
+	.step legend {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-weight: 600;
+		font-size: 1.15rem;
+		margin-bottom: 0.75rem;
+		padding: 0;
+	}
+	.step-number {
+		display: inline-grid;
+		place-items: center;
+		width: 1.6rem;
+		height: 1.6rem;
+		border-radius: 50%;
+		background: var(--color-text);
+		color: var(--color-background);
+		font-size: 0.85rem;
+	}
+	.day {
+		margin: 0.75rem 0 0.4rem;
+		font-weight: 600;
+	}
+	.slots {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+		gap: 0.5rem;
+	}
+	.slot {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		min-height: 3rem;
+		padding: 0.4rem;
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
+		background: var(--color-surface);
+		cursor: pointer;
+		font-variant-numeric: tabular-nums;
+		font-size: 1.05rem;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.slot:hover:not(.taken) {
+		border-color: var(--color-text);
+	}
+	.slot:has(input:checked) {
+		background: var(--color-text);
+		border-color: var(--color-text);
+		color: var(--color-background);
+	}
+	.slot:has(input:focus-visible) {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 2px;
+	}
+	.slot.taken {
+		cursor: not-allowed;
+		color: var(--color-muted);
+		background: transparent;
+		border-style: dashed;
+	}
+	.slot.taken .slot-time {
+		text-decoration: line-through;
+	}
+	.slot-note {
+		font-size: 0.75rem;
+	}
+	.fields {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.75rem 1rem;
+	}
+	.fields input {
+		font-size: 1rem;
+	}
+	.submit button {
+		width: 100%;
+		min-height: 3rem;
+		font-size: 1.05rem;
+	}
+	.error {
+		color: var(--color-danger);
+	}
+	.notice {
+		margin-top: 1.5rem;
+		font-size: 0.9rem;
+	}
+	.notice summary {
+		cursor: pointer;
+		color: var(--color-muted);
+	}
+	@media (max-width: 30rem) {
+		.fields {
+			grid-template-columns: 1fr;
+		}
+		.slots {
+			grid-template-columns: repeat(3, 1fr);
+		}
+	}
+</style>

@@ -60,7 +60,8 @@ import {
 	tenantPortals,
 	tenants,
 	units,
-	users
+	users,
+	viewingSlots
 } from './schema';
 
 // The schema declares no delete action on any foreign key: SQLite rebuilds a table to change it,
@@ -130,7 +131,13 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[tenantPortals.leaseId, 'delete']
 		]
 	],
-	[lettings, [[applicants.lettingId, 'delete']]],
+	[
+		lettings,
+		[
+			[applicants.lettingId, 'delete'],
+			[viewingSlots.lettingId, 'delete']
+		]
+	],
 	[
 		meters,
 		[
@@ -218,7 +225,8 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[rentChanges.createdBy, 'clear'],
 			[sessions.userId, 'delete']
 		]
-	]
+	],
+	[viewingSlots, [[applicants.viewingSlotId, 'clear']]]
 ]);
 
 type Statement = BatchItem<'sqlite'>;

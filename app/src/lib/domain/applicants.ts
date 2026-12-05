@@ -164,6 +164,19 @@ export function privacyNotice(landlord: Landlord): string[] {
 	];
 }
 
+/**
+ * Datenschutzhinweis on the booking page of the viewing slots: before a viewing only name and
+ * contact are asked, and the Selbstauskunft comes later on its own.
+ */
+export function bookingPrivacyNotice(landlord: Landlord): string[] {
+	return [
+		`Verantwortlich für Ihre Angaben ist ${landlordLine(landlord) || 'der Vermieter'}.`,
+		'Ihr Name und Ihre Kontaktdaten dienen nur dazu, die Besichtigung zu vereinbaren und Sie bei Rückfragen zu erreichen (Art. 6 Abs. 1 lit. b DSGVO). Weitere Angaben, etwa zu Einkommen oder Haushalt, fragt der Vermieter erst nach der Besichtigung, wenn Sie die Wohnung mieten möchten.',
+		`Der Vermieter speichert die Angaben in der Mietverwaltung mietkartei. Der Betreiber der Software und dessen Hosting-Anbieter verarbeiten sie nur im Auftrag des Vermieters (Art. 28 DSGVO). Sagen Sie den Termin ab oder kommt kein Mietvertrag zustande, werden Ihre Angaben ${RETENTION_MONTHS} Monate danach gelöscht.`,
+		'Sie haben das Recht auf Auskunft, Berichtigung, Löschung und Einschränkung der Verarbeitung sowie auf Widerspruch (Art. 15 bis 21 DSGVO). Wenden Sie sich dazu an den Vermieter. Sie können sich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren.'
+	];
+}
+
 /** The fields of the Selbstauskunft as the applicant fills them in. */
 export type SelfDisclosure = {
 	salutation: string | null;

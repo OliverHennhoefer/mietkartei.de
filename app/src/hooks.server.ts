@@ -36,8 +36,10 @@ const publicPrefixes = [
 	'/e-mail-bestaetigen/',
 	// Calendar apps subscribe without a session; the token in the path is the credential.
 	'/api/calendar/',
-	// Mietinteressenten fill in the Selbstauskunft; the token in the path is the credential.
+	// Mietinteressenten fill in the Selbstauskunft and book viewings; the token in the path is the
+	// credential.
 	'/selbstauskunft/',
+	'/besichtigung/',
 	// Tenants open their Mieterportal the same way.
 	'/mieterportal/'
 ];
@@ -45,8 +47,8 @@ const publicPrefixes = [
 /**
  * Paths whose posts check a password, hash a new one, create an account or send a reset mail,
  * counted per client address: the forms above, the pages of registration, reset and invitation
- * links, and the account deletion, which asks for the password again. The Selbstauskunft link
- * counts too: anyone who has it may post, without an account.
+ * links, and the account deletion, which asks for the password again. The Selbstauskunft and
+ * booking links count too: anyone who has them may post, without an account.
  */
 const authPaths = new Set([
 	'/anmelden',
@@ -59,7 +61,8 @@ const authPrefixes = [
 	'/registrieren/',
 	'/passwort-zuruecksetzen/',
 	'/einladung/',
-	'/selbstauskunft/'
+	'/selbstauskunft/',
+	'/besichtigung/'
 ];
 
 /**

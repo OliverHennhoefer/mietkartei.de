@@ -194,3 +194,78 @@ export function parseApplicant(form: FormData): ParseResult<ApplicantInput> {
 	const rating = parser.number('rating', { required: false, min: 1, max: 5, integer: true });
 	return parser.result(() => ({ ...fields(), viewingAt, notes, rating }));
 }
+
+/** The most slots one block may produce, so a slip in the times cannot flood the letting. */
+export const MAX_SLOTS_PER_BLOCK = 48;
+
+export type ViewingSlotsInput = {
+	date: string;
+	from: string;
+	to: string;
+	/** Length of one slot. */
+	minutes: number;
+	/** People per slot: 1 for single viewings, more for a group viewing. */
+	capacity: number;
+};
+
+const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const timeOf = (minutes: number) =>
+	`${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/**
+ * The start times of the slots a block makes: from `from` in steps of `minutes`, each ending by
+ * `to`. "17:00" to "18:00" in 20 minutes gives 17:00, 17:20 and 17:40.
+ */
+export function slotStarts(input: Pick<ViewingSlotsInput, 'from' | 'to' | 'minutes'>): string[] {
+	const end = minutesOf(input.to);
+	const starts: string[] = [];
+	for (let start = minutesOf(input.from); start + input.minutes <= end; start += input.minutes) {
+		starts.push(timeOf(start));
+	}
+	return starts;
+}
+
+/** A block of viewing slots on one day, as the landlord offers it. */
+export function parseViewingSlots(form: FormData): ParseResult<ViewingSlotsInput> {
+	const parser = new FormParser<ViewingSlotsInput>(form);
+	const date = parser.date('date') ?? '';
+	if (date && date < today()) parser.fail('date', 'Der Tag liegt in der Vergangenheit.');
+	const from = parser.raw('from');
+	if (!clock.test(from)) parser.fail('from', 'Bitte gib eine Uhrzeit an, z. B. 17:00.');
+	const to = parser.raw('to');
+	if (!clock.test(to)) parser.fail('to', 'Bitte gib eine Uhrzeit an, z. B. 18:00.');
+	const minutes = parser.number('minutes', { min: 5, max: 240, integer: true }) ?? 0;
+	const capacity = parser.number('capacity', { min: 1, max: 50, integer: true }) ?? 1;
+	if (clock.test(from) && clock.test(to) && minutes >= 5) {
+		const count = slotStarts({ from, to, minutes }).length;
+		if (minutesOf(to) <= minutesOf(from)) parser.fail('to', 'Das Ende liegt vor dem Beginn.');
+		else if (count === 0) parser.fail('to', 'In diese Zeit passt kein Termin dieser Länge.');
+		else if (count > MAX_SLOTS_PER_BLOCK) {
+			parser.fail('minutes', `Das wären mehr als ${MAX_SLOTS_PER_BLOCK} Termine an einem Tag.`);
+		}
+	}
+	return parser.result(() => ({ date, from, to, minutes, capacity }));
+}
+
+export type BookingInput = {
+	slotId: string;
+	firstName: string;
+	lastName: string;
+	email: string | null;
+	phone: string | null;
+};
+
+/** What a Mietinteressent sends with a booking: the slot, the name and one way to reach them. */
+export function parseBooking(form: FormData): ParseResult<BookingInput> {
+	const parser = new FormParser<BookingInput>(form);
+	const slotId = parser.id('slotId') ?? '';
+	const firstName = parser.text('firstName', { max: 100 });
+	const lastName = parser.text('lastName', { max: 100 });
+	const email = parser.raw('email') ? parser.email('email') : null;
+	const phone = parser.optionalText('phone', 50);
+	if (!email && !phone) {
+		parser.fail('email', 'Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an.');
+	}
+	return parser.result(() => ({ slotId, firstName, lastName, email, phone }));
+}
