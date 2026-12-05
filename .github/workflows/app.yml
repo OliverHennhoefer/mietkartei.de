@@ -233,6 +233,21 @@ jobs:
           docker logs mietkartei
           exit 1
 
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefix app
+
+      # The rehearsal of rehearse.yml meets real data on D1 only; this is the path of a Docker
+      # installation: the newest release with demo data, then this image on the same volume.
+      - name: Update from the newest release
+        run: app/scripts/docker-upgrade.sh mietkartei:ci
+
   # The required check for main: green when every app job passed, or when the pull request
   # needed none of them. Without it a red unit or end-to-end test would not block a merge.
   gate:

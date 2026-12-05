@@ -1,0 +1,77 @@
+// Restores a weekly copy of the hosted database the way .github/MIGRATIONS.md describes it and
+// checks that the result is usable:
+//   npx tsx scripts/restore-drill.ts <copy.sql>
+// <copy.sql> is a copy from the R2 bucket mietkartei-backups, unzipped. The script loads it into a
+// local D1, applies the migrations it does not have yet, as the deploy after a restore would, and
+// fails when the copy does not load, holds no accounts, a migration fails, or a foreign key or a
+// rule of src/lib/server/integrity.ts is broken. Used by .github/workflows/backup.yml right after
+// each copy is written; the log gets names and counts only, never values.
+import Sqlite from 'better-sqlite3';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkCopy, snapshot } from '../src/lib/server/rehearsal';
+
+const [input] = process.argv.slice(2);
+if (!input) {
+	console.error('Usage: npx tsx scripts/restore-drill.ts <copy.sql>');
+	process.exit(2);
+}
+
+const wrangler = (...args: string[]) =>
+	execFileSync('npx', ['wrangler', ...args], {
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'inherit']
+	});
+
+// The copy holds personal data, so it lives in a directory of its own that goes in any case.
+const directory = mkdtempSync(join(tmpdir(), 'restore-drill-'));
+const failures: string[] = [];
+try {
+	wrangler('d1', 'execute', 'DB', '--local', '--persist-to', directory, '--command', 'select 1');
+	const store = join(directory, 'v3', 'd1', 'miniflare-D1DatabaseObject');
+	const [file] = readdirSync(store).filter(
+		(name) => name.endsWith('.sqlite') && name !== 'metadata.sqlite'
+	);
+	if (!file) throw new Error('wrangler wrote no local database');
+	const path = join(store, file);
+	const target = new Sqlite(path);
+	try {
+		// As in the rehearsal: a copy may create a table after the rows that refer to it.
+		target.pragma('foreign_keys = off');
+		target.exec(readFileSync(input, 'utf8'));
+	} finally {
+		target.close();
+	}
+	wrangler('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', directory);
+
+	const client = new Sqlite(path, { readonly: true, fileMustExist: true });
+	try {
+		const rows = snapshot(client);
+		const accounts = rows.get('accounts')?.rows.size ?? 0;
+		const total = [...rows.values()].reduce((sum, table) => sum + table.rows.size, 0);
+		console.log(
+			`The restored copy has ${rows.size} tables with ${total} rows, ${accounts} accounts.`
+		);
+		if (accounts === 0) failures.push('The copy holds no accounts.');
+		const applied = new Set(client.prepare('select name from d1_migrations').pluck().all());
+		const missing = readdirSync('drizzle').filter(
+			(name) => name.endsWith('.sql') && !applied.has(name)
+		);
+		for (const name of missing) failures.push(`${name} was not applied to the copy`);
+		// One line per broken rule, however many rows break it.
+		failures.push(...new Set(checkCopy(client).problems));
+	} finally {
+		client.close();
+	}
+} finally {
+	rmSync(directory, { recursive: true, force: true });
+}
+for (const failure of failures) console.error(`::error::${failure}`);
+console.log(
+	failures.length > 0
+		? 'The copy cannot be restored as it is.'
+		: 'The copy restores and passes every check.'
+);
+process.exit(failures.length > 0 ? 1 : 0);

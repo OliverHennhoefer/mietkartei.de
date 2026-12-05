@@ -41,6 +41,8 @@ Before anything is migrated, **Rehearse migrations** ([rehearse.yml](workflows/r
 
 The deploy job then applies new migrations to the demo's database first (`demo.mietkartei.de`, which holds realistic data in nearly every table), so a migration that fails there never reaches app.mietkartei.de. Both databases run the previous code on the new schema until their deploy, which is why rules 2 and 3 matter. After both deploys, [`check-integrity.ts`](../app/scripts/check-integrity.ts) checks the demo's and the hosted database against the rules of [`integrity.ts`](../app/src/lib/server/integrity.ts). It runs last so that a problem that was there before can hold back neither the fix nor the demo's deploy; the rehearsal above is what stops a migration that breaks a rule.
 
+Every pull request also updates a Docker installation of the newest release, filled with the demo data, to the image of the pull request ([docker-upgrade.sh](../app/scripts/docker-upgrade.sh), job **Docker image** in [app.yml](workflows/app.yml)): it fails when the new image does not start, the session is lost, a table loses rows or an integrity rule breaks. That is the path of the self-hosted installations, whose migrations the rehearsal on D1 does not run.
+
 Add a focused test to `migrations.spec.ts` for every migration that moves data, like the existing ones for `0028` and `0052`: realistic rows before, the expected rows after.
 
 ## Integrity checks
@@ -74,7 +76,7 @@ A new rule goes into `integrityChecks` as a query that counts the rows breaking 
   npx wrangler d1 execute mietkartei-restore --remote --file backup.sql
   ```
 
-  Then point `database_id` in `app/wrangler.jsonc` at the restored database and deploy. The copies leave out the rows of `lettings` and `applicants` and the log lines of applicants (see [filter-backup.ts](../app/scripts/filter-backup.ts)): Mietinteressenten must be deleted at most six months after the Absage, so only Time Travel holds them.
+  Then point `database_id` in `app/wrangler.jsonc` at the restored database and deploy. The copies leave out the rows of `lettings` and `applicants` and the log lines of applicants (see [filter-backup.ts](../app/scripts/filter-backup.ts)): Mietinteressenten must be deleted at most six months after the Absage, so only Time Travel holds them. Right after writing a copy, the workflow fetches it back from R2, restores it into a local D1 with the current migrations and runs every integrity rule on it ([restore-drill.ts](../app/scripts/restore-drill.ts)), so a copy that cannot be restored fails the run and GitHub mails it.
 
   **Accounts deleted since then.** Either restore brings back the accounts deleted after its point in time. Their ids are in `deleted_accounts`, and the hourly job deletes every account listed there again. So before a restore, save the ids of the current database, and add them to the restored one afterwards:
 
