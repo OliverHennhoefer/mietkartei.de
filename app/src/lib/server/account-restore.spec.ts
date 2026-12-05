@@ -117,7 +117,7 @@ describe('accountRestoreSql', () => {
 		expect(applicants).toBeGreaterThan(0);
 		expect(lines).toBeGreaterThan(0);
 		copy.exec(
-			`delete from applicants; delete from lettings; delete from audit_log where entity = 'applicant'`
+			`delete from applicants; delete from viewing_slots; delete from lettings; delete from audit_log where entity = 'applicant'`
 		);
 		apply(client(live), accountRestoreSql(copy, 'a', { weekly: true }));
 		expect(count(client(live), `select count(*) from applicants where account_id = 'a'`)).toBe(
@@ -136,7 +136,7 @@ describe('accountRestoreSql', () => {
 		const db = client(live);
 		const one = (sql: string) => db.prepare(sql).pluck().get() as string;
 		copy.exec(
-			`delete from applicants; delete from lettings; delete from audit_log where entity = 'applicant'`
+			`delete from applicants; delete from viewing_slots; delete from lettings; delete from audit_log where entity = 'applicant'`
 		);
 		// After the copy: a letting for a new unit with one applicant, and an applicant of the
 		// existing letting linked to a new tenant.
@@ -153,13 +153,16 @@ describe('accountRestoreSql', () => {
 			update new_letting set id = '${letting}', unit_id = 'unit-after-copy';
 			insert into lettings select * from new_letting;
 			create temp table new_applicant as select * from applicants where id <> '${applicant}' limit 1;
-			update new_applicant set id = 'applicant-after-copy', letting_id = '${letting}', tenant_id = null;
+			insert into viewing_slots (id, account_id, letting_id, starts_at, minutes)
+				values ('slot-after-copy', 'a', '${letting}', '2026-11-17T17:00', 20);
+			update new_applicant set id = 'applicant-after-copy', letting_id = '${letting}', tenant_id = null, viewing_slot_id = 'slot-after-copy';
 			insert into applicants select * from new_applicant;
 			update applicants set tenant_id = 'tenant-after-copy' where id = '${applicant}';
 		`);
 		apply(db, accountRestoreSql(copy, 'a', { weekly: true }));
 		expect(one(`select count(*) from lettings where id = '${letting}'`)).toBe(0);
 		expect(one(`select count(*) from applicants where letting_id = '${letting}'`)).toBe(0);
+		expect(one(`select count(*) from viewing_slots where letting_id = '${letting}'`)).toBe(0);
 		expect(one(`select count(*) from applicants where id = '${applicant}'`)).toBe(1);
 		expect(one(`select tenant_id from applicants where id = '${applicant}'`)).toBeNull();
 		expect(await integrityProblems(live)).toEqual([]);
