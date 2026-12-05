@@ -30,6 +30,8 @@ export type UnitInput = {
 	name: string;
 	kind: UnitKind;
 	floorArea: number | null;
+	/** The floor area of the heated rooms (§ 7 Abs. 1 HeizKV); null: the floor area. */
+	heatedArea: number | null;
 	floor: string | null;
 	rooms: number | null;
 	notes: string | null;
@@ -146,6 +148,12 @@ export function parseUnit(form: FormData): ParseResult<UnitInput> {
 		100_000,
 		'Bitte gib die Fläche als positive Zahl in m² an.'
 	);
+	const heatedArea = positiveNumber(
+		parser,
+		'heatedArea',
+		100_000,
+		'Bitte gib die beheizte Fläche als positive Zahl in m² an.'
+	);
 	const typedFloor = parser.optionalText('floor', 50);
 	const floor = typedFloor && normalizeFloor(typedFloor);
 	const rooms = positiveNumber(
@@ -160,6 +168,7 @@ export function parseUnit(form: FormData): ParseResult<UnitInput> {
 		name,
 		kind: kind as UnitKind,
 		floorArea,
+		heatedArea,
 		floor,
 		rooms,
 		notes

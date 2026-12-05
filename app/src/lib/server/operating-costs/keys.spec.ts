@@ -27,6 +27,7 @@ function input(overrides: Partial<AllocationKeyInput> = {}): AllocationKeyInput 
 		propertyId: null,
 		meterKind: null,
 		consumptionPercent: null,
+		heatedArea: false,
 		...overrides
 	};
 }
@@ -97,6 +98,21 @@ describe('keys', () => {
 			meterKind: 'heat',
 			consumptionPercent: 60
 		});
+	});
+
+	it('keeps the heated area only for area and heating keys, never for hot water', async () => {
+		const heated = (name: string, overrides: Partial<AllocationKeyInput>) =>
+			create(contextA, { name, heatedArea: true, ...overrides }).then(
+				async (id) => (await getKey(db, 'a', id))?.heatedArea
+			);
+		expect(await heated('Fläche beheizt', { kind: 'area' })).toBe(true);
+		expect(
+			await heated('Heizung beheizt', { kind: 'mixed', meterKind: 'heat', consumptionPercent: 70 })
+		).toBe(true);
+		expect(
+			await heated('Warmwasser', { kind: 'mixed', meterKind: 'hot_water', consumptionPercent: 70 })
+		).toBe(false);
+		expect(await heated('Personen beheizt', { kind: 'persons' })).toBe(false);
 	});
 
 	it('refuses a duplicate name and a property of another account', async () => {

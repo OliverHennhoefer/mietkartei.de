@@ -437,6 +437,7 @@ export function toolInput(state: ToolState): StatementInput {
 		meterKind:
 			item.key === 'consumption' || item.key === 'mixed' ? (item.meter as MeterKind) : null,
 		consumptionPercent: item.key === 'mixed' ? item.consumptionPercent : null,
+		heatedArea: false,
 		shares: []
 	}));
 	const statementItems: StatementItem[] = items.map((item) => {
@@ -518,7 +519,8 @@ export function toolInput(state: ToolState): StatementInput {
 				id: unit.id,
 				name: unit.name.trim() || 'Wohnung',
 				kind: 'apartment',
-				floorArea: area !== null && area >= 0 ? area : null
+				floorArea: area !== null && area >= 0 ? area : null,
+				heatedArea: null
 			};
 		}),
 		leases: state.units.flatMap((unit) =>

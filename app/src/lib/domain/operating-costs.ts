@@ -107,3 +107,12 @@ export function sumByCategory<T extends { categoryName: string; amount: number }
 	}
 	return [...totals.values()];
 }
+
+/**
+ * Whether a key may weigh the heated area instead of the floor area: § 7 Abs. 1 Satz 5 HeizKV
+ * allows it for the fixed part of the heating cost; hot water goes by floor area alone (§ 8
+ * Abs. 1 HeizKV).
+ */
+export function allowsHeatedArea(kind: string | null, meterKind: string | null): boolean {
+	return kind === 'area' || (kind === 'mixed' && meterKind !== 'hot_water');
+}

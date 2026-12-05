@@ -104,7 +104,8 @@ describe('proposeMapping', () => {
 			city: 3,
 			unitName: 4,
 			unitKind: null,
-			floorArea: 5
+			floorArea: 5,
+			heatedArea: null
 		});
 	});
 
@@ -195,6 +196,7 @@ describe('planImport: properties and units', () => {
 					name: 'EG links',
 					kind: 'apartment',
 					floorArea: 72.5,
+					heatedArea: null,
 					floor: null,
 					rooms: null,
 					notes: null
@@ -206,6 +208,7 @@ describe('planImport: properties and units', () => {
 					name: 'OG rechts',
 					kind: 'apartment',
 					floorArea: 64,
+					heatedArea: null,
 					floor: null,
 					rooms: null,
 					notes: null
@@ -217,6 +220,7 @@ describe('planImport: properties and units', () => {
 					name: 'Stellplatz 1',
 					kind: 'parking',
 					floorArea: null,
+					heatedArea: null,
 					floor: null,
 					rooms: null,
 					notes: null
@@ -1064,6 +1068,24 @@ describe('content encoding', () => {
 		expect(decodeContent(encodeContent(text))).toBe(text);
 		expect(decodeContent('not base64!')).toBeUndefined();
 		expect(decodeContent('/w==')).toBeUndefined();
+	});
+});
+
+describe('planImport: heated area', () => {
+	it('takes the heated area of a unit, the export’s column and its synonyms', () => {
+		const result = plan(
+			'properties',
+			'Objekt;Straße;PLZ;Ort;Einheit;Wohnfläche;Heizfläche\nHaus;Weg 1;10115;Berlin;EG;62;74,5\nHaus;Weg 1;10115;Berlin;OG;76;\n'
+		);
+		if (result.kind !== 'properties') throw new Error(result.kind);
+		expect(result.units.map((unit) => unit.input.heatedArea)).toEqual([74.5, null]);
+		const invalid = plan(
+			'properties',
+			'Objekt;Straße;PLZ;Ort;Einheit;Beheizte Fläche\nHaus;Weg 1;10115;Berlin;EG;-3\n'
+		);
+		expect(reasons(invalid)).toEqual([
+			[2, 'Beheizte Fläche: Bitte gib die beheizte Fläche als positive Zahl in m² an.']
+		]);
 	});
 });
 

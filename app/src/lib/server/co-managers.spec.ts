@@ -43,7 +43,15 @@ function propertyInput(name: string): PropertyInput {
 }
 
 function unitInput(name: string, floorArea = 64): UnitInput {
-	return { name, kind: 'apartment', floorArea, floor: null, rooms: null, notes: null };
+	return {
+		name,
+		kind: 'apartment',
+		floorArea,
+		heatedArea: null,
+		floor: null,
+		rooms: null,
+		notes: null
+	};
 }
 
 function categoryInput(name: string): CostCategoryInput {

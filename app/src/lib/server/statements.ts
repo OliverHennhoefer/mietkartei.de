@@ -365,7 +365,8 @@ export async function loadStatementInput(
 			id: unit.id,
 			name: unit.name,
 			kind: unit.kind,
-			floorArea: unit.floorArea
+			floorArea: unit.floorArea,
+			heatedArea: unit.heatedArea
 		})),
 		leases: statementLeases,
 		items: itemRows.map((item) => ({
@@ -413,6 +414,7 @@ export async function loadStatementInput(
 				kind: key.kind,
 				meterKind: key.meterKind,
 				consumptionPercent: key.consumptionPercent,
+				heatedArea: key.heatedArea,
 				shares: shareRows
 					.filter((row) => row.keyId === key.id)
 					.map((row) => ({ unitId: row.unitId, share: row.share }))

@@ -193,6 +193,7 @@ describe('parseUnit', () => {
 				name: 'EG links',
 				kind: 'apartment',
 				floorArea: '72,5',
+				heatedArea: '80,25',
 				floor: 'EG',
 				rooms: '2,5',
 				notes: 'Garten'
@@ -204,6 +205,7 @@ describe('parseUnit', () => {
 				name: 'EG links',
 				kind: 'apartment',
 				floorArea: 72.5,
+				heatedArea: 80.25,
 				floor: 'EG',
 				rooms: 2.5,
 				notes: 'Garten'
@@ -226,6 +228,7 @@ describe('parseUnit', () => {
 				name: 'Stellplatz 3',
 				kind: 'parking',
 				floorArea: null,
+				heatedArea: null,
 				floor: null,
 				rooms: null,
 				notes: null

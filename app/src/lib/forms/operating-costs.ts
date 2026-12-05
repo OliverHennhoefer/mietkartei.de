@@ -1,4 +1,4 @@
-import { CIRCLE_FROM_CATEGORY } from '../domain/operating-costs';
+import { allowsHeatedArea, CIRCLE_FROM_CATEGORY } from '../domain/operating-costs';
 import { allocationKeyKinds, fuels, meterKinds } from '../server/db/schema';
 import type { CostCategoryInput } from '../server/operating-costs/categories';
 import type { BillingCircleInput } from '../server/operating-costs/circles';
@@ -65,6 +65,7 @@ export function parseKey(form: FormData): ParseResult<AllocationKeyInput> {
 			'Heiz- und Warmwasserkosten werden zu 50 bis 70 % nach Verbrauch verteilt (§§ 7, 8 HeizKV).'
 		);
 	}
+	const heatedArea = parser.flag('heatedArea') && allowsHeatedArea(kind, meterKind);
 	if (kind === 'custom' && !propertyId) {
 		parser.fail('propertyId', 'Eigene Anteile gelten für ein Objekt; bitte wähle eines aus.');
 	}
@@ -73,7 +74,8 @@ export function parseKey(form: FormData): ParseResult<AllocationKeyInput> {
 		kind: kind!,
 		propertyId,
 		meterKind: byMeter ? meterKind : null,
-		consumptionPercent: kind === 'mixed' ? consumptionPercent : null
+		consumptionPercent: kind === 'mixed' ? consumptionPercent : null,
+		heatedArea
 	}));
 }
 

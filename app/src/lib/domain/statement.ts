@@ -76,6 +76,8 @@ export type StatementUnit = {
 	name: string;
 	kind: UnitKind;
 	floorArea: number | null;
+	/** The floor area of the heated rooms; null: the floor area. */
+	heatedArea: number | null;
 };
 
 export type StatementTenant = {
@@ -148,6 +150,8 @@ export type StatementKey = {
 	kind: AllocationKeyKind;
 	meterKind: MeterKind | null;
 	consumptionPercent: number | null;
+	/** Area and mixed keys: the area part weighs the heated area (§ 7 Abs. 1 Satz 5 HeizKV). */
+	heatedArea: boolean;
 	shares: { unitId: string; share: number }[];
 };
 
@@ -939,19 +943,28 @@ function countsByAreaAndUnits(unit: StatementUnit, circleUnits: StatementUnit[])
 	return unit.kind !== 'parking' || circleUnits.every((other) => other.kind === 'parking');
 }
 
-/** The floor area the area key weighs the unit with; see countsByAreaAndUnits. */
-function weighedArea(unit: StatementUnit, circleUnits: StatementUnit[]): number {
-	return countsByAreaAndUnits(unit, circleUnits) ? (unit.floorArea ?? 0) : 0;
+/**
+ * The floor area the area key weighs the unit with; see countsByAreaAndUnits. A key by heated
+ * area takes the heated area where the unit has one and its floor area otherwise.
+ */
+function weighedArea(unit: StatementUnit, circleUnits: StatementUnit[], heated = false): number {
+	if (!countsByAreaAndUnits(unit, circleUnits)) return 0;
+	return (heated ? (unit.heatedArea ?? unit.floorArea) : unit.floorArea) ?? 0;
 }
 
 function areaComponent(
 	ctx: Context,
 	amount: number,
 	circleUnits: StatementUnit[],
-	label: string
+	label: string,
+	heated: boolean
 ): Component {
 	const weights = circleUnits.map((unit) => {
-		if (unit.floorArea === null && unit.kind !== 'parking') {
+		if (
+			unit.floorArea === null &&
+			(!heated || unit.heatedArea === null) &&
+			unit.kind !== 'parking'
+		) {
 			warn(ctx, {
 				code: 'missing_area',
 				blocking: true,
@@ -960,7 +973,7 @@ function areaComponent(
 				message: `Für die Einheit ${unit.name} fehlt die Wohnfläche; ohne sie bekämen die anderen Einheiten ihren Anteil nach Fläche. Trag die Fläche ein, bevor du die Abrechnung freigibst.`
 			});
 		}
-		return weighedArea(unit, circleUnits);
+		return weighedArea(unit, circleUnits, heated);
 	});
 	const total = weights.reduce((sum, weight) => sum + weight, 0);
 	return {
@@ -993,7 +1006,8 @@ function consumptionComponent(
 	// by the fixed-cost key (the floor area) alone.
 	const area = (filter: (index: number) => boolean) =>
 		circleUnits.reduce(
-			(sum, unit, index) => sum + (filter(index) ? weighedArea(unit, circleUnits) : 0),
+			(sum, unit, index) =>
+				sum + (filter(index) ? weighedArea(unit, circleUnits, key.heatedArea) : 0),
 			0
 		);
 	const estimatedArea = area((index) => usages[index].estimated);
@@ -1005,7 +1019,10 @@ function consumptionComponent(
 			href: zaehlerHref(ctx),
 			message: `Geschätzte Verbräuche (${meterKindLabels[kind]}) betreffen mehr als 25 % der Fläche; deshalb werden diese Kosten nur nach Fläche verteilt (§ 9a Abs. 2 HeizKV). Prüfe die Zählerstände.`
 		});
-		return { ...areaComponent(ctx, amount, circleUnits, fallbackLabel), areaFallback: true };
+		return {
+			...areaComponent(ctx, amount, circleUnits, fallbackLabel, key.heatedArea),
+			areaFallback: true
+		};
 	}
 
 	return {
@@ -1036,7 +1053,15 @@ function componentsOf(
 	const occupancy = (unit: StatementUnit) => occupancyIn(ctx, unit, range);
 	switch (key.kind) {
 		case 'area':
-			return [areaComponent(ctx, allocated, circleUnits, '')];
+			return [
+				areaComponent(
+					ctx,
+					allocated,
+					circleUnits,
+					key.heatedArea ? 'nach beheizter Fläche: ' : '',
+					key.heatedArea
+				)
+			];
 		case 'persons': {
 			// The persons live in the lease, not in each of its units: a lease that rents a parking
 			// space with the flat counts its person-days once, on its first unit in the circle (the
@@ -1110,6 +1135,7 @@ function componentsOf(
 		case 'mixed': {
 			const percent = key.consumptionPercent ?? HEIZKV_CONSUMPTION_PERCENT.max;
 			const byConsumption = proRata(allocated, percent, 100);
+			const area = key.heatedArea ? 'beheizter Fläche' : 'Fläche';
 			return [
 				consumptionComponent(
 					ctx,
@@ -1117,13 +1143,14 @@ function componentsOf(
 					circleUnits,
 					key,
 					`${percent} % nach Verbrauch: `,
-					`${percent} % nach Fläche statt Verbrauch (§ 9a Abs. 2 HeizKV): `
+					`${percent} % nach ${area} statt Verbrauch (§ 9a Abs. 2 HeizKV): `
 				),
 				areaComponent(
 					ctx,
 					allocated - byConsumption,
 					circleUnits,
-					`${100 - percent} % nach Fläche: `
+					`${100 - percent} % nach ${area}: `,
+					key.heatedArea
 				)
 			];
 		}

@@ -152,6 +152,7 @@ const key = (
 		kind,
 		meterKind: null,
 		consumptionPercent: null,
+		heatedArea: false,
 		shares: [],
 		...extra
 	}) as StatementKey;
@@ -169,9 +170,9 @@ function scenario(): StatementInput {
 		},
 		period,
 		units: [
-			{ id: 'eg', name: 'EG', kind: 'apartment', floorArea: 72.5 },
-			{ id: 'og', name: 'OG', kind: 'apartment', floorArea: 64 },
-			{ id: 'dg', name: 'DG', kind: 'apartment', floorArea: 48 }
+			{ id: 'eg', name: 'EG', kind: 'apartment', floorArea: 72.5, heatedArea: null },
+			{ id: 'og', name: 'OG', kind: 'apartment', floorArea: 64, heatedArea: null },
+			{ id: 'dg', name: 'DG', kind: 'apartment', floorArea: 48, heatedArea: null }
 		],
 		leases: [
 			lease(
@@ -491,6 +492,64 @@ describe('computeStatement with the reference scenario', () => {
 	});
 });
 
+describe('computeStatement by heated area (§ 7 Abs. 1 Satz 5 HeizKV)', () => {
+	// EG has a heated Hobbyraum (82,5 m² heated of 72,5 m²), OG an unheated Wintergarten (54 of
+	// 64 m²), DG none: it counts with its 48 m² floor area. Total 82,5 + 54 + 48 = 184,5 m².
+	function heated() {
+		const input = scenario();
+		input.units = input.units.map((unit) =>
+			unit.id === 'eg'
+				? { ...unit, heatedArea: 82.5 }
+				: unit.id === 'og'
+					? { ...unit, heatedArea: 54 }
+					: unit
+		);
+		return input;
+	}
+
+	it('weighs the area part of a heating key by the heated area, the floor area where none', () => {
+		const input = heated();
+		input.keys = input.keys.map((k) => (k.id === 'k-heat' ? { ...k, heatedArea: true } : k));
+		const eg = computeStatement(input, options).leases.find((l) => l.leaseId === 'l-eg')!;
+		const heating = eg.lines.find((line) => line.categoryName === 'Heizung')!;
+		expect(heating.keyTotal).toBe(
+			'70 % nach Verbrauch: 2.200 kWh · 30 % nach beheizter Fläche: 184,5 m²'
+		);
+		expect(heating.share).toBe(
+			'70 % nach Verbrauch: 1.000 von 2.200 kWh · 30 % nach beheizter Fläche: 82,5 m² von 184,5 m² · 365 von 365 Tagen'
+		);
+		// 864 € × 82,5 / 184,5 = 386,341… → 386,34 € by area, plus the same 916,37 € by consumption.
+		expect(heating.amount).toBe(91637 + 38634);
+		// The Grundsteuer stays on the floor area.
+		expect(lineAmounts(eg).Grundsteuer).toBe(47154);
+	});
+
+	it('keeps the floor area for a key that does not choose the heated area', () => {
+		const eg = computeStatement(heated(), options).leases.find((l) => l.leaseId === 'l-eg')!;
+		expect(lineAmounts(eg).Heizung).toBe(125588);
+	});
+
+	it('takes the heated area for an area key that chooses it', () => {
+		const input = heated();
+		input.keys = input.keys.map((k) => (k.id === 'k-area' ? { ...k, heatedArea: true } : k));
+		const eg = computeStatement(input, options).leases.find((l) => l.leaseId === 'l-eg')!;
+		expect(eg.lines.find((line) => line.categoryName === 'Grundsteuer')).toMatchObject({
+			keyTotal: 'nach beheizter Fläche: 184,5 m²',
+			share: 'nach beheizter Fläche: 82,5 m² von 184,5 m² · 365 von 365 Tagen'
+		});
+	});
+
+	it('does not block a unit with a heated area but no floor area', () => {
+		const input = heated();
+		input.units[0].floorArea = null;
+		input.keys = input.keys.map((k) =>
+			k.id === 'k-heat' || k.id === 'k-area' ? { ...k, heatedArea: true } : k
+		);
+		const codes = computeStatement(input, options).property.warnings.map((w) => w.code);
+		expect(codes).not.toContain('missing_area');
+	});
+});
+
 describe('computeStatement prepayments', () => {
 	// EG alone, rent account from January: 600 + 150 + 50 € charged each month of 2025.
 	function eg(payments: LedgerPayment[], extra: LedgerCharge[] = []): LeaseStatement {
@@ -616,8 +675,8 @@ describe('computeStatement warnings', () => {
 		return {
 			...base,
 			units: [
-				{ id: 'eg', name: 'EG', kind: 'apartment', floorArea: 60 },
-				{ id: 'og', name: 'OG', kind: 'apartment', floorArea: 40 }
+				{ id: 'eg', name: 'EG', kind: 'apartment', floorArea: 60, heatedArea: null },
+				{ id: 'og', name: 'OG', kind: 'apartment', floorArea: 40, heatedArea: null }
 			],
 			leases: [
 				lease(
@@ -1442,7 +1501,7 @@ describe('computeStatement CO₂ split (CO2KostAufG)', () => {
 		const input = scenario();
 		input.units = [
 			...input.units.map((unit) => (unit.id === 'og' ? { ...unit, floorArea: null } : unit)),
-			{ id: 'sp', name: 'Stellplatz 1', kind: 'parking', floorArea: null }
+			{ id: 'sp', name: 'Stellplatz 1', kind: 'parking', floorArea: null, heatedArea: null }
 		];
 		const result = computeStatement(input, options);
 		expect(result.property.warnings.filter((entry) => entry.code === 'co2_missing_area')).toEqual([
@@ -1707,7 +1766,7 @@ describe('computeStatement edge cases', () => {
 		const input = scenario();
 		input.units = [
 			...input.units,
-			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null }
+			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null, heatedArea: null }
 		];
 		input.circles = [{ id: 'c-sp', name: 'Tiefgarage', unitIds: ['sp'] }];
 		input.items = input.items.map((entry) =>
@@ -1728,7 +1787,7 @@ describe('computeStatement edge cases', () => {
 		const input = scenario();
 		input.units = [
 			...input.units,
-			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null }
+			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null, heatedArea: null }
 		];
 		input.leases = input.leases.map((entry) =>
 			entry.id === 'l-eg' ? { ...entry, unitIds: [...entry.unitIds, 'sp'] } : entry
@@ -1748,7 +1807,7 @@ describe('computeStatement edge cases', () => {
 		const input = scenario();
 		input.units = [
 			...input.units,
-			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null }
+			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null, heatedArea: null }
 		];
 		input.leases = input.leases.map((entry) =>
 			entry.id === 'l-eg' ? { ...entry, unitIds: [...entry.unitIds, 'sp'] } : entry
@@ -1766,7 +1825,7 @@ describe('computeStatement edge cases', () => {
 		const input = scenario();
 		input.units = [
 			...input.units,
-			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null }
+			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null, heatedArea: null }
 		];
 		// Lease A of the OG rents the parking space with the flat until 30 June; from July a
 		// tenant of the next house rents it alone, its one person counted here.
@@ -1806,7 +1865,7 @@ describe('computeStatement edge cases', () => {
 		const input = scenario();
 		input.units = [
 			...input.units,
-			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null }
+			{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea: null, heatedArea: null }
 		];
 		// Let with the DG flat until 31 August, then empty like the flat: only the flat counts its
 		// vacancy with one person, as "Personen bei Leerstand" says.
@@ -1828,7 +1887,10 @@ describe('computeStatement edge cases', () => {
 	describe('a parking space next to the flats', () => {
 		const withParking = (floorArea: number | null, leaseId?: string) => {
 			const input = scenario();
-			input.units = [...input.units, { id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea }];
+			input.units = [
+				...input.units,
+				{ id: 'sp', name: 'Stellplatz', kind: 'parking', floorArea, heatedArea: null }
+			];
 			input.leases = input.leases.map((entry) =>
 				entry.id === leaseId ? { ...entry, unitIds: [...entry.unitIds, 'sp'] } : entry
 			);
@@ -1879,8 +1941,8 @@ describe('computeStatement edge cases', () => {
 			const input = scenario();
 			input.units = [
 				...input.units,
-				{ id: 'sp1', name: 'Stellplatz 1', kind: 'parking', floorArea: null },
-				{ id: 'sp2', name: 'Stellplatz 2', kind: 'parking', floorArea: null }
+				{ id: 'sp1', name: 'Stellplatz 1', kind: 'parking', floorArea: null, heatedArea: null },
+				{ id: 'sp2', name: 'Stellplatz 2', kind: 'parking', floorArea: null, heatedArea: null }
 			];
 			input.circles = [{ id: 'c-sp', name: 'Tiefgarage', unitIds: ['sp1', 'sp2'] }];
 			input.items = [
@@ -1950,7 +2012,9 @@ describe('computeStatement: costs of a WEG', () => {
 	function condominium(): StatementInput {
 		const input = scenario();
 		input.property = { ...input.property, id: 'etw', name: 'ETW Lindenstraße' };
-		input.units = [{ id: 'w', name: 'Wohnung 3', kind: 'apartment', floorArea: 72.3 }];
+		input.units = [
+			{ id: 'w', name: 'Wohnung 3', kind: 'apartment', floorArea: 72.3, heatedArea: null }
+		];
 		input.leases = [
 			lease(
 				'l-w',
@@ -2006,7 +2070,7 @@ describe('computeStatement: costs of a WEG', () => {
 		const input = condominium();
 		input.units = [
 			...input.units,
-			{ id: 's', name: 'Stellplatz', kind: 'apartment', floorArea: 10 }
+			{ id: 's', name: 'Stellplatz', kind: 'apartment', floorArea: 10, heatedArea: null }
 		];
 		const [statement] = computeStatement(input, options).leases;
 		const line = statement.lines.find((entry) => entry.itemId === 'i-hausmeister')!;

@@ -39,6 +39,7 @@ function unitInput(overrides: Partial<UnitInput> = {}): UnitInput {
 		name: 'EG links',
 		kind: 'apartment',
 		floorArea: 64,
+		heatedArea: null,
 		floor: null,
 		rooms: null,
 		notes: null,

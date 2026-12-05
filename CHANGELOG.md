@@ -10,11 +10,15 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Heizkosten nach beheizter Fläche: Jede Einheit hat ein optionales Feld **Beheizte Fläche**. Setzt du im Umlageschlüssel der Heizung das Häkchen **nach beheizter Fläche verteilen**, verteilt die Abrechnung den Flächenanteil der Heizkosten nach dieser Fläche (§ 7 Abs. 1 HeizKV); Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche. Warmwasser bleibt bei der Wohnfläche. Der Import und Export von Objekten und Einheiten hat dafür die Spalte **Beheizte Fläche**. Danke an [@ms1600](https://github.com/ms1600) für den Vorschlag ([#414](https://github.com/OliverHennhoefer/mietkartei.de/issues/414)).
+
 ## [0.5.0] - 2026-12-04
 
 ### Neu
 
-- Dokumente über die REST-API hochladen: `POST /api/v1/documents` nimmt eine Datei als `multipart/form-data` an, wahlweise gleich zugeordnet und mit `requestId` gegen doppelte Uploads. So übernimmt ein Skript etwa Belege aus Paperless-ngx; die Anleitung unter [KI-Assistenten](https://docs.mietkartei.de/anleitungen/ki-assistenten/#dokumente-hochladen) enthält ein Beispiel. Dazu kommen `GET /api/v1/documents`, `GET /api/v1/documents/{id}/file` und `POST /api/v1/documents/{id}/links`.
+- Dokumente über die REST-API hochladen: `POST /api/v1/documents` nimmt eine Datei als `multipart/form-data` an, wahlweise gleich zugeordnet und mit `requestId` gegen doppelte Uploads. So übernimmt ein Skript etwa Belege aus Paperless-ngx; die Anleitung unter [KI-Assistenten](https://docs.mietkartei.de/anleitungen/ki-assistenten/#dokumente-hochladen) enthält ein Beispiel. Dazu kommen `GET /api/v1/documents`, `GET /api/v1/documents/{id}/file` und `POST /api/v1/documents/{id}/links`. Danke an [@ms1600](https://github.com/ms1600) für den Vorschlag ([#409](https://github.com/OliverHennhoefer/mietkartei.de/issues/409)).
 - Posteingang unter **Dokumente**: Dokumente ohne Zuordnung zeigt mietkartei mit einem Hinweis an und filtert auf Wunsch nach ihnen. Ein Klick auf den Namen öffnet das Dokument, dort ordnest du es einem Objekt, einer Einheit, einem Mietvertrag, einem Mieter, einem Beleg oder einer Ausgabe zu, auch nachträglich.
 - Belege für Ausgaben: Beim Erfassen oder Bearbeiten einer Ausgabe hängst du die Rechnung als PDF oder Foto an. Die Liste der Ausgaben zeigt sie in der Spalte **Beleg**, unter **Dokumente** steht sie bei der Ausgabe. Wird die Ausgabe gelöscht, bleibt das Dokument erhalten.
 

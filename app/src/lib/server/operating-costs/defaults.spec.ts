@@ -153,7 +153,8 @@ describe('ensureDefaults', () => {
 			kind: 'units',
 			propertyId: null,
 			meterKind: null,
-			consumptionPercent: null
+			consumptionPercent: null,
+			heatedArea: false
 		});
 		const grundsteuer = await createCategory(db, contextA, {
 			name: 'Grundsteuer',
