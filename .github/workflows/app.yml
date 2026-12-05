@@ -499,12 +499,19 @@ jobs:
 
       # stable is the image of the newest release, which the self-hosting guide recommends: latest
       # follows main, the state in development. Set again after every push, so it also comes back
-      # when a release's run failed; it only moves the tag to an image already published.
+      # when a release's run failed. It only ever points at the newest release: when that image
+      # cannot be read, stable stays where it is, and the run of the release itself fails.
       - name: Point stable at the newest release
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          release=$(app/scripts/baseline-release.sh)
+          release=$(app/scripts/baseline-release.sh --newest)
           if [ -z "$release" ]; then
-            echo "No published release with an image yet, stable stays where it is."
+            if [ "$EVENT" = release ]; then
+              echo "::error::The newest release has no readable image, stable was not moved."
+              exit 1
+            fi
+            echo "stable stays where it is."
             exit 0
           fi
           docker buildx imagetools create -t "$IMAGE:stable" "$IMAGE:$release"

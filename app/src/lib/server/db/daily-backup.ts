@@ -1,6 +1,6 @@
-import type Sqlite from 'better-sqlite3';
+import Sqlite from 'better-sqlite3';
 import {
-	copyFileSync,
+	existsSync,
 	mkdirSync,
 	readdirSync,
 	renameSync,
@@ -8,6 +8,7 @@ import {
 	statSync,
 	type Dirent
 } from 'node:fs';
+import { copyFile, mkdir, statfs } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 
 // The daily backup of the node target (Docker): once a day, the hourly jobs write a consistent copy
@@ -27,6 +28,8 @@ export type DailyBackup = {
 	/** Where the copies go. */
 	backupDirectory: string;
 	now: Date;
+	/** Free and total bytes on the disk of a directory; the real disk unless a test says otherwise. */
+	spaceLeft?: (directory: string) => Promise<{ free: number; total: number }>;
 };
 
 /** `mietkartei-2026-12-05.db`, the copy of one day; other files in the directory are left alone. */
@@ -37,29 +40,88 @@ function dailyName(databasePath: string, day: string): string {
 /**
  * Brings the mirror of the documents up to date, then writes today's copy of the database unless
  * there is one and keeps the last `keptDailyBackups`. Returns 1 when it wrote a copy, else 0. The
- * mirror is brought up to date on every run, so one that failed is retried an hour later.
+ * mirror is brought up to date on every run, so one that failed is retried an hour later. Files are
+ * copied without blocking the app; when the disk of the backup directory would run (nearly) full,
+ * nothing is written and the run fails, so the hourly jobs report it in the log.
  */
-export function backUpDaily(client: Sqlite.Database, backup: DailyBackup): number {
+export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup): Promise<number> {
 	const { databasePath, documentsDirectory, backupDirectory, now } = backup;
+	const spaceLeft = backup.spaceLeft ?? freeSpace;
 	mkdirSync(backupDirectory, { recursive: true });
-	mirrorDocuments(documentsDirectory, join(backupDirectory, 'documents'), knownKeys(client));
-	const day = now.toISOString().slice(0, 10);
-	const target = join(backupDirectory, dailyName(databasePath, day));
-	const existing = readdirSync(backupDirectory);
-	if (existing.includes(basename(target))) return 0;
+	const pattern = new RegExp(
+		`^${escape(basename(databasePath).replace(/\.db$/, ''))}-\\d{4}-\\d{2}-\\d{2}\\.db$`
+	);
+	const copies = () =>
+		readdirSync(backupDirectory)
+			.filter((file) => pattern.test(file))
+			.sort();
+	const target = join(backupDirectory, dailyName(databasePath, now.toISOString().slice(0, 10)));
+	const copyDue = !existsSync(target);
+	const mirror = join(backupDirectory, 'documents');
+	const wanted = files(documentsDirectory);
+	const present = files(mirror) ?? new Map<string, number>();
+	const changed = wanted ? [...wanted].filter(([path, size]) => present.get(path) !== size) : [];
+	const needed =
+		changed.reduce((sum, [, size]) => sum + size, 0) + (copyDue ? databaseSize(client) : 0);
+	const { free, total } = await spaceLeft(backupDirectory);
+	const reserve = Math.max(minimumReserve, total * reserveShare);
+	if (needed > 0 && free - needed < reserve) {
+		throw new Error(
+			`Daily backup skipped: it needs ${megabytes(needed)} MB, but only ${megabytes(free)} MB are free in ${backupDirectory} and ${megabytes(reserve)} MB stay free for the app. Free space there or point BACKUP_DIR at a larger disk.`
+		);
+	}
+	if (wanted) {
+		for (const [path] of changed) {
+			await mkdir(dirname(join(mirror, path)), { recursive: true });
+			await copyFile(join(documentsDirectory, path), join(mirror, path));
+		}
+		const known = knownKeys(
+			client,
+			copies().map((file) => join(backupDirectory, file))
+		);
+		// A file leaves the mirror only once no database, neither the open one nor a daily copy,
+		// knows its key, i.e. its document was deleted and its 30 days in discarded_files are over.
+		// The copies matter after a lost data folder: the app then starts on an empty database, and
+		// the mirror has to keep the documents of the copy that is restored. When a copy cannot be
+		// read, nothing leaves the mirror.
+		if (known) {
+			for (const path of present.keys()) {
+				// The content type of a document lies next to its file as `<key>.type`.
+				const key = path
+					.split(sep)
+					.join('/')
+					.replace(/\.type$/, '');
+				if (!wanted.has(path) && !known.has(key)) rmSync(join(mirror, path));
+			}
+		}
+	}
+	if (!copyDue) return 0;
 	// Written under another name first, so a copy cut short never counts as the day's copy.
 	const partial = `${target}.partial`;
 	rmSync(partial, { force: true });
 	client.prepare('VACUUM INTO ?').run(partial);
 	renameSync(partial, target);
-	const pattern = new RegExp(
-		`^${escape(basename(databasePath).replace(/\.db$/, ''))}-\\d{4}-\\d{2}-\\d{2}\\.db$`
-	);
-	const copies = readdirSync(backupDirectory)
-		.filter((file) => pattern.test(file))
-		.sort();
-	for (const old of copies.slice(0, -keptDailyBackups)) rmSync(join(backupDirectory, old));
+	for (const old of copies().slice(0, -keptDailyBackups)) rmSync(join(backupDirectory, old));
 	return 1;
+}
+
+/** What always stays free on the disk of the backup directory: the larger of the two. */
+const minimumReserve = 256 * 1024 * 1024;
+const reserveShare = 0.05;
+
+function megabytes(bytes: number): number {
+	return Math.round(bytes / 1024 / 1024);
+}
+
+function databaseSize(client: Sqlite.Database): number {
+	const pages = client.pragma('page_count', { simple: true }) as number;
+	const size = client.pragma('page_size', { simple: true }) as number;
+	return pages * size;
+}
+
+async function freeSpace(directory: string): Promise<{ free: number; total: number }> {
+	const stats = await statfs(directory);
+	return { free: stats.bavail * stats.bsize, total: stats.blocks * stats.bsize };
 }
 
 function escape(text: string): string {
@@ -84,42 +146,24 @@ function files(root: string): Map<string, number> | undefined {
 }
 
 /**
- * The storage keys the database still knows: those of its documents and of the discarded files
- * whose 30 days are not over. Their files stay in the mirror whatever happens in the source.
+ * The storage keys the open database and the daily copies know: those of their documents and of
+ * the discarded files whose 30 days are not over. Undefined when a copy cannot be read.
  */
-function knownKeys(client: Sqlite.Database): Set<string> {
-	return new Set(
-		client
-			.prepare('select storage_key from documents union select storage_key from discarded_files')
-			.pluck()
-			.all() as string[]
-	);
-}
-
-/**
- * Copies the documents that are new or changed into the mirror. A file leaves the mirror only once
- * the database no longer knows its key, i.e. the document was deleted and its 30 days in
- * discarded_files are over; a file that is merely gone from the source, deleted by mistake or on
- * a disk that failed, stays, since that is when the mirror is needed. A source that cannot be read
- * at all leaves the mirror as it is.
- */
-function mirrorDocuments(source: string, mirror: string, known: ReadonlySet<string>) {
-	const wanted = files(source);
-	if (!wanted) return;
-	const present = files(mirror) ?? new Map<string, number>();
-	for (const [path, size] of wanted) {
-		if (present.get(path) === size) continue;
-		mkdirSync(dirname(join(mirror, path)), { recursive: true });
-		copyFileSync(join(source, path), join(mirror, path));
+function knownKeys(client: Sqlite.Database, copies: string[]): Set<string> | undefined {
+	const query = 'select storage_key from documents union select storage_key from discarded_files';
+	const known = new Set(client.prepare(query).pluck().all() as string[]);
+	for (const path of copies) {
+		let copy: Sqlite.Database | undefined;
+		try {
+			copy = new Sqlite(path, { readonly: true, fileMustExist: true });
+			for (const key of copy.prepare(query).pluck().all() as string[]) known.add(key);
+		} catch {
+			return undefined;
+		} finally {
+			copy?.close();
+		}
 	}
-	for (const path of present.keys()) {
-		// The content type of a document lies next to its file as `<key>.type`.
-		const key = path
-			.split(sep)
-			.join('/')
-			.replace(/\.type$/, '');
-		if (!wanted.has(path) && !known.has(key)) rmSync(join(mirror, path));
-	}
+	return known;
 }
 
 /** The daily backup of the database the app has open, as the hourly jobs run it. */
@@ -130,7 +174,7 @@ export async function backUpDatabase(db: unknown, now = new Date()): Promise<num
 	// A database in memory (the tests) has nothing to keep.
 	if (!client || client.memory) return 0;
 	const { documentsDirectory } = await import('../storage/fs');
-	return backUpDaily(client, {
+	return await backUpDaily(client, {
 		databasePath: client.name,
 		documentsDirectory: documentsDirectory(),
 		backupDirectory: BACKUP_DIR || join(dirname(client.name), 'backups'),

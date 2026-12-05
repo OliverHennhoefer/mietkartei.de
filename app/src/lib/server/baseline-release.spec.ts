@@ -22,7 +22,12 @@ function stub(name: string, script: string) {
 	chmodSync(join(bin, name), 0o755);
 }
 
-function baseline(latest: string | undefined, tags: string[], images: string[]): string {
+function baseline(
+	latest: string | undefined,
+	tags: string[],
+	images: string[],
+	args: string[] = []
+): string {
 	stub(
 		'curl',
 		latest
@@ -35,7 +40,7 @@ function baseline(latest: string | undefined, tags: string[], images: string[]):
 		'docker',
 		`case "$4" in ${images.map((version) => `*:${version}`).join('|') || 'none'}) exit 0;; *) exit 1;; esac`
 	);
-	return execFileSync('bash', ['scripts/baseline-release.sh'], {
+	return execFileSync('bash', ['scripts/baseline-release.sh', ...args], {
 		encoding: 'utf8',
 		env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
 		stdio: ['ignore', 'pipe', 'ignore']
@@ -55,6 +60,12 @@ describe('baseline-release.sh', () => {
 
 	it('never is a tag above the newest published release', () => {
 		expect(baseline('0.5.0', tags, ['0.5.0', '0.6.0', '0.7.0'])).toBe('0.5.0');
+	});
+
+	it('with --newest is the newest release only, never one before it', () => {
+		expect(baseline('0.6.0', tags, ['0.5.0', '0.6.0', '0.7.0'], ['--newest'])).toBe('0.6.0');
+		// The image is being published, or the registry did not answer: stable must not move back.
+		expect(baseline('0.6.0', tags, ['0.4.0', '0.5.0'], ['--newest'])).toBe('');
 	});
 
 	it('is nothing without a published release', () => {

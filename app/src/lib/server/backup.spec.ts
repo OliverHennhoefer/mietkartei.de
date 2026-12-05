@@ -56,7 +56,7 @@ describe('keepBackupLine', () => {
 });
 
 describe('the weekly copy', () => {
-	// As the export of the hosted database has it since 0070 rebuilt users: the table comes after
+	// As the export of the hosted database has it for a rebuilt table such as users: it comes after
 	// a table that refers to it, so its rows cannot go in before it exists.
 	const exported = [
 		'PRAGMA defer_foreign_keys=TRUE;',
@@ -64,7 +64,12 @@ describe('the weekly copy', () => {
 		`INSERT INTO "memberships" ("user_id") VALUES('u1');`,
 		'CREATE TABLE "users" ("id" text PRIMARY KEY NOT NULL);',
 		`INSERT INTO "users" ("id") VALUES('u1');`,
-		`INSERT INTO "applicants" ("id") VALUES('i1');`
+		`INSERT INTO "applicants" ("id") VALUES('i1');`,
+		'CREATE TABLE "logs" ("id" integer PRIMARY KEY AUTOINCREMENT);',
+		'INSERT INTO "logs" ("id") VALUES(7);',
+		// At the end, the export sets the counters of the AUTOINCREMENT tables afresh.
+		'DELETE FROM sqlite_sequence;',
+		`INSERT INTO "sqlite_sequence" VALUES('logs',7);`
 	].join('\n');
 
 	const load = (sql: string) => {
@@ -73,7 +78,10 @@ describe('the weekly copy', () => {
 		try {
 			// D1 imports a file as one batch, in which the deferred foreign keys hold until the end.
 			db.exec(`BEGIN;\n${sql}\nCOMMIT;`);
-			return db.prepare('select count(*) from memberships').pluck().get();
+			return [
+				db.prepare('select count(*) from memberships').pluck().get(),
+				db.prepare('select count(*) from sqlite_sequence').pluck().get()
+			];
 		} finally {
 			db.close();
 		}
@@ -92,9 +100,12 @@ describe('the weekly copy', () => {
 			const copy = readFileSync(join(directory, 'copy.sql'), 'utf8');
 			expect(copy.split('\n').filter((line) => line.startsWith('INSERT'))).toEqual([
 				`INSERT INTO "memberships" ("user_id") VALUES('u1');`,
-				`INSERT INTO "users" ("id") VALUES('u1');`
+				`INSERT INTO "users" ("id") VALUES('u1');`,
+				'INSERT INTO "logs" ("id") VALUES(7);',
+				`INSERT INTO "sqlite_sequence" VALUES('logs',7);`
 			]);
-			expect(load(copy)).toBe(1);
+			// The counters are cleared after the rows, as in the export, so each is there once.
+			expect(load(copy)).toEqual([1, 1]);
 			expect(existsSync(join(directory, 'copy.sql.rows'))).toBe(false);
 		} finally {
 			rmSync(directory, { recursive: true, force: true });
@@ -105,5 +116,6 @@ describe('the weekly copy', () => {
 		expect(isRowLine(`INSERT INTO "users" ("id") VALUES('u1');`)).toBe(true);
 		expect(isRowLine('CREATE TABLE "users" ("id" text);')).toBe(false);
 		expect(isRowLine('PRAGMA defer_foreign_keys=TRUE;')).toBe(false);
+		expect(isRowLine('DELETE FROM sqlite_sequence;')).toBe(true);
 	});
 });

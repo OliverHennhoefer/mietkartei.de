@@ -3,8 +3,13 @@
 # the registry, or nothing. "Published" is what GitHub's /releases/latest names, so a draft, a
 # pre-release or a tag without a release never counts. While a release is being published its
 # image comes only after the checks, so then the release before it is printed. Used by
-# docker-upgrade.sh and the job Publish image in .github/workflows/app.yml.
+# docker-upgrade.sh. With --newest it prints only the newest release, and nothing while its image
+# is missing, never one before it: the job Publish image in .github/workflows/app.yml points stable
+# at it, which must not move back to an older release when the registry fails for a moment.
 set -euo pipefail
+
+newest_only=false
+if [ "${1:-}" = --newest ]; then newest_only=true; fi
 
 repository=https://github.com/OliverHennhoefer/mietkartei.de
 registry=ghcr.io/oliverhennhoefer/mietkartei
@@ -13,6 +18,14 @@ latest=$(curl -fsSI "$repository/releases/latest" |
 	sed -n 's|^[Ll]ocation: .*/releases/tag/v\([0-9]*\.[0-9]*\.[0-9]*\)[[:space:]]*$|\1|p')
 if [ -z "$latest" ]; then
 	echo "No published release." >&2
+	exit 0
+fi
+if $newest_only; then
+	if docker buildx imagetools inspect "$registry:$latest" > /dev/null 2>&1; then
+		echo "$latest"
+	else
+		echo "The image of release $latest is not published (yet) or the registry did not answer." >&2
+	fi
 	exit 0
 fi
 for version in $(git ls-remote --tags --refs "$repository.git" 'v*' |

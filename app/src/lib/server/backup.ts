@@ -8,8 +8,9 @@
 // else, including the schema, so a restored copy has the tables and its migrations stay in step.
 //
 // The export lists each table's CREATE TABLE and then its rows, in the order the tables were
-// created. A table rebuilt by a later migration (users in 0070) thus comes after tables that refer
-// to it, and D1, which checks foreign keys, refuses their rows on import with "no such table".
+// created. A table rebuilt by a later migration (such as tenants or users) thus comes after tables
+// that refer to it, and D1, which checks foreign keys, refuses their rows on import with "no such
+// table". Every weekly copy before 5 December 2026 had that problem.
 // The copy therefore holds the whole schema first and the rows after it (isRowLine).
 
 /** The tables whose rows stay out of the weekly copy; their schema stays in. */
@@ -56,9 +57,13 @@ function leadingValues(values: string, count: number): (string | null)[] {
 	return result;
 }
 
-/** Whether a line of the export is a row; the copy puts every row after the whole schema. */
+/**
+ * Whether a line of the export belongs to the rows, which the copy puts after the whole schema.
+ * That includes the export's clearing of the AUTOINCREMENT counters before it sets them, which has
+ * to stay after the rows: inserting them sets the counters again, and they would be there twice.
+ */
 export function isRowLine(line: string): boolean {
-	return line.startsWith('INSERT INTO ');
+	return line.startsWith('INSERT INTO ') || line === 'DELETE FROM sqlite_sequence;';
 }
 
 /** Whether a line of the export goes into the weekly copy. */

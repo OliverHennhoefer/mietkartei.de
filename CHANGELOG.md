@@ -24,7 +24,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
-- Gehostete Version: Die wöchentlichen Sicherungen der Datenbank schreiben jetzt erst alle Tabellen und dann die Daten. Seit dem 1. Dezember 2026 lehnte Cloudflare das Einspielen einer solchen Sicherung ab, weil Daten vor ihrer Tabelle kamen. Jede neue Sicherung wird gleich nach dem Schreiben probeweise eingespielt und geprüft. Für dich ändert sich nichts.
+- Gehostete Version: Die wöchentlichen Sicherungen der Datenbank schreiben jetzt erst alle Tabellen und dann die Daten. Bisher lehnte Cloudflare das Einspielen dieser Sicherungen ab, weil Daten vor ihrer Tabelle kamen; das betraf alle Sicherungen seit Anfang November. Jede neue Sicherung wird gleich nach dem Schreiben probeweise eingespielt und geprüft. Für dich ändert sich nichts.
 
 ## [0.5.0] - 2026-12-04
 
