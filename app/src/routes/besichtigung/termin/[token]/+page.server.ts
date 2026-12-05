@@ -24,7 +24,12 @@ export const load: PageServerLoad = async ({ locals, params, setHeaders, url }) 
 		name: `${applicant.firstName} ${applicant.lastName}`,
 		unit: letting.unit.name,
 		address: `${address.street}, ${address.postalCode} ${address.city}`,
-		slot: slot ? slotLabel(slot) : null,
+		// The landlord may have given another time by hand, which frees the slot.
+		slot: slot
+			? slotLabel(slot)
+			: applicant.viewingAt
+				? `${slotLabel({ startsAt: applicant.viewingAt, minutes: 0 }).split('–')[0]} Uhr`
+				: null,
 		landlordName: landlord.name,
 		notice: bookingPrivacyNotice(landlord),
 		slots: slots.map(({ id, label }) => ({ id, label }))

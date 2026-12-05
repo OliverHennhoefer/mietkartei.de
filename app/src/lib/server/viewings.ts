@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { formatDate, localMinute, today, weekday } from '../dates';
 import { isOpenStatus, openStatuses } from '../domain/applicants';
 import { personName } from '../format';
@@ -7,7 +7,8 @@ import { landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken } from './auth';
 import type { Database } from './db';
-import { runBatch } from './db/batch';
+import { chunk, rowsPerStatement, runBatch } from './db/batch';
+import { isConflictError } from './db/errors';
 import { applicants, lettings, properties, viewingSlots } from './db/schema';
 import { getLetting, lettingLabel, type Applicant, type LettingWithPlace } from './lettings';
 import { assertQuota } from './quotas';
@@ -120,16 +121,18 @@ export async function addViewingSlots(
 		.filter((startsAt) => !existing.has(startsAt));
 	if (starts.length === 0) return 0;
 	await assertQuota(db, context.accountId, 'viewingSlots', starts.length);
+	const rows = starts.map((startsAt) => ({
+		id: crypto.randomUUID(),
+		accountId: context.accountId,
+		lettingId,
+		startsAt,
+		minutes: input.minutes,
+		capacity: input.capacity
+	}));
 	await runBatch(db, [
-		db.insert(viewingSlots).values(
-			starts.map((startsAt) => ({
-				id: crypto.randomUUID(),
-				accountId: context.accountId,
-				lettingId,
-				startsAt,
-				minutes: input.minutes,
-				capacity: input.capacity
-			}))
+		// D1 binds at most 100 parameters per statement.
+		...chunk(rows, rowsPerStatement(viewingSlots)).map((group) =>
+			db.insert(viewingSlots).values(group)
 		),
 		auditEntry(
 			db,
@@ -322,20 +325,35 @@ export async function bookingByToken(
 }
 
 /**
- * Whether the applicant still fits into the slot: the open applicants of the slot in the order
- * they took it, and the applicant among the first `capacity`. Two bookings of the last place at
- * once both pass the check before either writes; this tells the later one it lost.
+ * A batch statement that fails the whole batch when the slot holds more open applicants than it
+ * has places: it then copies the slot onto its own primary key, which the key refuses. It goes
+ * last in the batch that books or moves, so two requests for the last place cannot both win:
+ * SQLite runs one batch after the other, and the later one sees the earlier one's row.
  */
-async function fitsInSlot(db: Database, slot: ViewingSlot, applicantId: string): Promise<boolean> {
-	const rows = await db
-		.select({ id: applicants.id })
+function capacityGuard(db: Database, slotId: string) {
+	const taken = db
+		.select({ count: sql<number>`count(*)` })
 		.from(applicants)
 		.where(
-			and(eq(applicants.viewingSlotId, slot.id), inArray(applicants.status, [...openStatuses]))
-		)
-		.orderBy(asc(applicants.createdAt), asc(applicants.id));
-	const index = rows.findIndex((row) => row.id === applicantId);
-	return index >= 0 && index < slot.capacity;
+			and(eq(applicants.viewingSlotId, slotId), inArray(applicants.status, [...openStatuses]))
+		);
+	return db.insert(viewingSlots).select(
+		db
+			.select()
+			.from(viewingSlots)
+			.where(and(eq(viewingSlots.id, slotId), gt(sql`(${taken})`, viewingSlots.capacity)))
+	);
+}
+
+/** Runs a booking batch; false when the guard refused it because the slot was full. */
+async function withinCapacity(run: () => Promise<unknown>): Promise<boolean> {
+	try {
+		await run();
+		return true;
+	} catch (cause) {
+		if (isConflictError(cause)) return false;
+		throw cause;
+	}
 }
 
 async function slotOfLetting(
@@ -383,34 +401,36 @@ export async function bookViewing(
 	await assertQuota(db, letting.accountId, 'applicants');
 	const id = crypto.randomUUID();
 	const own = generateToken();
-	await db.insert(applicants).values({
-		id,
-		accountId: letting.accountId,
-		lettingId: letting.id,
-		status: 'viewing',
-		firstName: input.firstName,
-		lastName: input.lastName,
-		email: input.email,
-		phone: input.phone,
-		message: input.message,
-		viewingAt: slot.startsAt,
-		viewingSlotId: slot.id,
-		bookingTokenHash: await hashToken(own),
-		createdAt: now
-	});
-	if (!(await fitsInSlot(db, slot, id))) {
-		await db.delete(applicants).where(eq(applicants.id, id));
-		return { ok: false, reason: 'full' };
-	}
-	await auditEntry(
-		db,
-		{ accountId: letting.accountId, userId: null },
-		'applicant',
-		id,
-		'create',
-		`Mietinteressent ${personName(input)} hat für ${lettingLabel(letting)} die Besichtigung ${slotLabel(slot)} gebucht`
+	const tokenHash = await hashToken(own);
+	const booked = await withinCapacity(() =>
+		runBatch(db, [
+			db.insert(applicants).values({
+				id,
+				accountId: letting.accountId,
+				lettingId: letting.id,
+				status: 'viewing',
+				firstName: input.firstName,
+				lastName: input.lastName,
+				email: input.email,
+				phone: input.phone,
+				message: input.message,
+				viewingAt: slot.startsAt,
+				viewingSlotId: slot.id,
+				bookingTokenHash: tokenHash,
+				createdAt: now
+			}),
+			auditEntry(
+				db,
+				{ accountId: letting.accountId, userId: null },
+				'applicant',
+				id,
+				'create',
+				`Mietinteressent ${personName(input)} hat für ${lettingLabel(letting)} die Besichtigung ${slotLabel(slot)} gebucht`
+			),
+			capacityGuard(db, slot.id)
+		])
 	);
-	return { ok: true, token: own };
+	return booked ? { ok: true, token: own } : { ok: false, reason: 'full' };
 }
 
 export type BookedPage = Offer & {
@@ -464,24 +484,24 @@ export async function moveBooking(
 	if (!slot) return { ok: false, reason: 'invalid' };
 	if (slot.startsAt < localMinute(now)) return { ok: false, reason: 'past' };
 	if (!page.slots.some((open) => open.id === slot.id)) return { ok: false, reason: 'full' };
-	const before = { viewingAt: applicant.viewingAt, viewingSlotId: applicant.viewingSlotId };
-	await db
-		.update(applicants)
-		.set({ viewingAt: slot.startsAt, viewingSlotId: slot.id })
-		.where(eq(applicants.id, applicant.id));
-	if (!(await fitsInSlot(db, slot, applicant.id))) {
-		await db.update(applicants).set(before).where(eq(applicants.id, applicant.id));
-		return { ok: false, reason: 'full' };
-	}
-	await auditEntry(
-		db,
-		{ accountId: letting.accountId, userId: null },
-		'applicant',
-		applicant.id,
-		'update',
-		`Mietinteressent ${personName(applicant)} hat die Besichtigung auf ${slotLabel(slot)} verlegt`
+	const moved = await withinCapacity(() =>
+		runBatch(db, [
+			db
+				.update(applicants)
+				.set({ viewingAt: slot.startsAt, viewingSlotId: slot.id })
+				.where(eq(applicants.id, applicant.id)),
+			auditEntry(
+				db,
+				{ accountId: letting.accountId, userId: null },
+				'applicant',
+				applicant.id,
+				'update',
+				`Mietinteressent ${personName(applicant)} hat die Besichtigung auf ${slotLabel(slot)} verlegt`
+			),
+			capacityGuard(db, slot.id)
+		])
 	);
-	return { ok: true };
+	return moved ? { ok: true } : { ok: false, reason: 'full' };
 }
 
 /**
@@ -520,7 +540,10 @@ export async function cancelBooking(
 
 /** The booked slot as an iCalendar event, for the applicant's own calendar. */
 export function bookingCalendar(page: BookedPage, now = new Date()): string | undefined {
-	const { slot, letting, address } = page;
+	const { letting, address, applicant } = page;
+	// Without a slot, the time the landlord gave by hand, for the usual half hour.
+	const slot =
+		page.slot ?? (applicant.viewingAt ? { startsAt: applicant.viewingAt, minutes: 30 } : undefined);
 	if (!slot) return undefined;
 	const compact = (value: string) => value.replace(/[-:]/g, '');
 	const end = `${slot.startsAt.slice(0, 11)}${slotEnd(slot)}`;

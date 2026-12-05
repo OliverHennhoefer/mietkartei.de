@@ -183,6 +183,30 @@ describe('booking link', () => {
 		expect((await bookViewing(db, token, guest(slots[2].id))).ok).toBe(true);
 	});
 
+	it('gives the last place to one of two bookings at once', async () => {
+		const { lettingId, token, slots } = await offered();
+		const results = await Promise.all([
+			bookViewing(db, token, guest(slots[0].id)),
+			bookViewing(db, token, guest(slots[0].id, { firstName: 'Paul' })),
+			bookViewing(db, token, guest(slots[0].id, { firstName: 'Lea' }))
+		]);
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		expect(results.filter((result) => !result.ok)).toEqual([
+			{ ok: false, reason: 'full' },
+			{ ok: false, reason: 'full' }
+		]);
+		expect(
+			await db.select().from(applicants).where(eq(applicants.lettingId, lettingId))
+		).toHaveLength(1);
+	});
+
+	it('adds a long block in several statements', async () => {
+		const lettingId = await letting();
+		expect(
+			await addViewingSlots(db, contextA, lettingId, block({ from: '09:00', to: '17:00' }))
+		).toBe(24);
+	});
+
 	it('fills a group viewing up to its places', async () => {
 		const lettingId = await letting();
 		await addViewingSlots(db, contextA, lettingId, block({ minutes: 60, capacity: 2 }));
