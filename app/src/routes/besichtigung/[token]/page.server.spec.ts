@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
+import { applicants } from '#lib/server/db/schema.ts';
 import { createLetting, listApplicants } from '#lib/server/lettings.ts';
 import { addViewingSlots, createBookingLink, listViewingSlots } from '#lib/server/viewings.ts';
 import { contextA, outcome, routeEvent, seedUnit, testDatabase } from '#lib/server/testing.ts';
@@ -100,6 +101,54 @@ describe('/besichtigung/[token]', () => {
 		expect(await run(ownActions.cancel, { params: own })).toEqual({ data: { cancelled: true } });
 		expect(await run(ownLoad, { params: own })).toEqual({ data: { state: 'invalid' } });
 		expect((await listApplicants(db, 'a', lettingId))[0].status).toBe('withdrawn');
+	});
+
+	it('refuses moves to taken slots, keeps a time given by hand and ends with the booking', async () => {
+		const { token, slots } = await offer();
+		const book = async (slotId: string, firstName: string, email: string) => {
+			const booked = (await run(actions.default, {
+				params: { token },
+				form: { slotId, firstName, lastName: 'Test', email }
+			})) as { redirect: string };
+			return { token: booked.redirect.split('/')[3].split('?')[0] };
+		};
+		const own = await book(slots[0].id, 'Miriam', 'm@example.org');
+
+		expect(
+			await run(actions.default, { params: { token }, form: { slotId: slots[0].id } })
+		).toMatchObject({ fail: 400 });
+		expect(
+			await run(actions.default, {
+				params: { token },
+				form: { slotId: slots[1].id, firstName: 'M', lastName: 'K', email: 'M@example.org' }
+			})
+		).toMatchObject({ fail: 409, data: { values: { slotId: slots[1].id } } });
+
+		await book(slots[1].id, 'Paul', 'p@example.org');
+
+		expect(await run(ownActions.move, { params: own, form: { slotId: '' } })).toMatchObject({
+			fail: 409,
+			data: { error: 'Bitte wählen Sie einen Termin aus.' }
+		});
+		expect(
+			await run(ownActions.move, { params: own, form: { slotId: slots[1].id } })
+		).toMatchObject({ fail: 409, data: { error: expect.stringContaining('inzwischen vergeben') } });
+
+		await db.update(applicants).set({ viewingSlotId: null, viewingAt: '2026-11-18T18:00' });
+		expect(await run(ownLoad, { params: own })).toMatchObject({
+			data: { state: 'open', booked: false, slot: 'Mi., 18.11.2026, 18:00 Uhr' }
+		});
+		const file = (await calendar(routeEvent(db, { user: null, params: own }) as never)) as Response;
+		expect(await file.text()).toContain('DTSTART:20261118T180000');
+
+		const unknown = { token: 'x'.repeat(43) };
+		expect(await run(ownActions.cancel, { params: unknown })).toEqual({
+			fail: 400,
+			data: { invalid: true }
+		});
+		await expect(
+			calendar(routeEvent(db, { user: null, params: unknown }) as never)
+		).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('shows a notice for an unknown link', async () => {
