@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { scrollFade } from '#lib/scroll-fade.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { axisLabel, niceStep } from '#lib/chart.ts';
 
 	// What was charged (Soll) against what came in (Ist), per year: the charge as a dashed frame,
 	// the money received as the bar inside it, so a gap at the top is rent still missing. Each
@@ -14,13 +15,6 @@
 	const padding = { top: 28, right: 8, bottom: 24, left: 64 };
 	const plotWidth = width - padding.left - padding.right;
 	const plotHeight = height - padding.top - padding.bottom;
-
-	function niceStep(range: number): number {
-		const rough = range / 4;
-		const power = 10 ** Math.floor(Math.log10(rough));
-		const factor = rough / power;
-		return (factor <= 1 ? 1 : factor <= 2 ? 2 : factor <= 5 ? 5 : 10) * power;
-	}
 
 	const scale = $derived.by(() => {
 		const rawMax = Math.max(0, ...points.flatMap((point) => [point.charged, point.received]));
@@ -38,12 +32,6 @@
 
 	let active = $state<number | null>(null);
 	const shown = $derived(active === null ? null : points[active]);
-
-	function axisLabel(cents: number): string {
-		const euros = cents / 100;
-		if (Math.abs(euros) >= 10_000) return `${Math.round(euros / 1000)} T€`;
-		return `${Math.round(euros).toLocaleString('de-DE')} €`;
-	}
 
 	/** "36,4 T€" on the bars: the full amount is in the readout and the table. */
 	function short(cents: number): string {

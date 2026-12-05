@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { scrollFade } from '#lib/scroll-fade.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { axisLabel, valueScale } from '#lib/chart.ts';
 
 	// From the money received down to the cashflow, as steps: each cost hangs from where the one
 	// before left off, and the last bar is what is left. The repayment is hatched, since it builds
@@ -31,35 +32,17 @@
 		});
 	});
 
-	function niceStep(range: number): number {
-		const rough = range / 4;
-		const power = 10 ** Math.floor(Math.log10(rough));
-		const factor = rough / power;
-		return (factor <= 1 ? 1 : factor <= 2 ? 2 : factor <= 5 ? 5 : 10) * power;
-	}
-
-	const scale = $derived.by(() => {
-		const values = bars.flatMap((bar) => [bar.from, bar.to]);
-		const rawMax = Math.max(0, ...values);
-		const rawMin = Math.min(0, ...values);
-		const step = niceStep(Math.max(rawMax - rawMin, 100_00));
-		const max = Math.ceil(rawMax / step) * step || step;
-		const min = Math.floor(rawMin / step) * step;
-		const ticks: number[] = [];
-		for (let tick = min; tick <= max + step / 2; tick += step) ticks.push(tick);
-		const y = (value: number) => padding.top + ((max - value) / (max - min)) * plotHeight;
-		return { ticks, y };
-	});
+	const scale = $derived(
+		valueScale(
+			bars.flatMap((bar) => [bar.from, bar.to]),
+			padding.top,
+			plotHeight
+		)
+	);
 
 	const slot = $derived(plotWidth / Math.max(steps.length, 1));
 	const barWidth = $derived(Math.min(110, slot * 0.66));
 	const left = (index: number) => padding.left + slot * index + (slot - barWidth) / 2;
-
-	function axisLabel(cents: number): string {
-		const euros = cents / 100;
-		if (Math.abs(euros) >= 10_000) return `${Math.round(euros / 1000)} T€`;
-		return `${Math.round(euros).toLocaleString('de-DE')} €`;
-	}
 
 	function amountLabel(bar: (typeof bars)[number]): string {
 		const sign = bar.kind === 'out' || bar.kind === 'saving' ? '−' : bar.amount < 0 ? '−' : '';
