@@ -35,12 +35,14 @@ function dailyName(databasePath: string, day: string): string {
 }
 
 /**
- * Writes today's copy of the database unless there is one, keeps the last `keptDailyBackups`, and
- * brings the mirror of the documents up to date. Returns 1 when it wrote a copy, else 0.
+ * Brings the mirror of the documents up to date, then writes today's copy of the database unless
+ * there is one and keeps the last `keptDailyBackups`. Returns 1 when it wrote a copy, else 0. The
+ * mirror is brought up to date on every run, so one that failed is retried an hour later.
  */
 export function backUpDaily(client: Sqlite.Database, backup: DailyBackup): number {
 	const { databasePath, documentsDirectory, backupDirectory, now } = backup;
 	mkdirSync(backupDirectory, { recursive: true });
+	mirrorDocuments(documentsDirectory, join(backupDirectory, 'documents'));
 	const day = now.toISOString().slice(0, 10);
 	const target = join(backupDirectory, dailyName(databasePath, day));
 	const existing = readdirSync(backupDirectory);
@@ -57,7 +59,6 @@ export function backUpDaily(client: Sqlite.Database, backup: DailyBackup): numbe
 		.filter((file) => pattern.test(file))
 		.sort();
 	for (const old of copies.slice(0, -keptDailyBackups)) rmSync(join(backupDirectory, old));
-	mirrorDocuments(documentsDirectory, join(backupDirectory, 'documents'));
 	return 1;
 }
 
@@ -65,14 +66,14 @@ function escape(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Every file below `root`, as paths relative to it; none when it does not exist. */
-function files(root: string): Map<string, number> {
+/** Every file below `root`, as paths relative to it; undefined when it cannot be read. */
+function files(root: string): Map<string, number> | undefined {
 	const found = new Map<string, number>();
 	let entries: Dirent[];
 	try {
 		entries = readdirSync(root, { recursive: true, withFileTypes: true });
 	} catch {
-		return found;
+		return undefined;
 	}
 	for (const entry of entries) {
 		if (!entry.isFile()) continue;
@@ -85,11 +86,13 @@ function files(root: string): Map<string, number> {
 /**
  * Copies the documents that are new or changed into the mirror and removes the files gone from
  * the source. A deleted document's file stays in the source for 30 days (discarded_files), so it
- * stays in the mirror as long.
+ * stays in the mirror as long. A source that cannot be read, such as a DATA_DIR whose disk is
+ * gone, leaves the mirror as it is: that is when it is needed.
  */
 function mirrorDocuments(source: string, mirror: string) {
 	const wanted = files(source);
-	const present = files(mirror);
+	if (!wanted) return;
+	const present = files(mirror) ?? new Map<string, number>();
 	for (const [path, size] of wanted) {
 		if (present.get(path) === size) continue;
 		mkdirSync(dirname(join(mirror, path)), { recursive: true });

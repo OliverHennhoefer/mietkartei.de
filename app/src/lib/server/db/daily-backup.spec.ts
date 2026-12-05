@@ -78,6 +78,25 @@ describe('backUpDaily', () => {
 		expect(readFileSync(join(mirror, 'eins'), 'utf8')).toBe('Mietvertrag, unterschrieben');
 	});
 
+	it('keeps the mirror when the documents cannot be read', () => {
+		const documents = join(root, 'documents', 'a');
+		mkdirSync(documents, { recursive: true });
+		writeFileSync(join(documents, 'eins'), 'Mietvertrag');
+		backUpDaily(client, backup(day('2026-12-01')));
+		rmSync(join(root, 'documents'), { recursive: true });
+		backUpDaily(client, backup(day('2026-12-02')));
+		expect(readdirSync(join(root, 'backups', 'documents', 'a'))).toEqual(['eins']);
+	});
+
+	it('mirrors the documents again within the day, after a copy of the database', () => {
+		backUpDaily(client, backup(day('2026-12-01')));
+		const documents = join(root, 'documents', 'a');
+		mkdirSync(documents, { recursive: true });
+		writeFileSync(join(documents, 'eins'), 'Mietvertrag');
+		expect(backUpDaily(client, backup(new Date('2026-12-01T04:00:00Z')))).toBe(0);
+		expect(readdirSync(join(root, 'backups', 'documents', 'a'))).toEqual(['eins']);
+	});
+
 	it('works without a documents directory', () => {
 		expect(backUpDaily(client, backup(day('2026-12-01')))).toBe(1);
 		expect(existsSync(join(root, 'backups', 'documents'))).toBe(false);
