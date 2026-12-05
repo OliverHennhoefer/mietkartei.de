@@ -8,7 +8,7 @@ import {
 	statSync,
 	type Dirent
 } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 
 // The daily backup of the node target (Docker): once a day, the hourly jobs write a consistent copy
 // of the database into the backup directory and mirror the documents next to it, so a broken
@@ -42,7 +42,7 @@ function dailyName(databasePath: string, day: string): string {
 export function backUpDaily(client: Sqlite.Database, backup: DailyBackup): number {
 	const { databasePath, documentsDirectory, backupDirectory, now } = backup;
 	mkdirSync(backupDirectory, { recursive: true });
-	mirrorDocuments(documentsDirectory, join(backupDirectory, 'documents'));
+	mirrorDocuments(documentsDirectory, join(backupDirectory, 'documents'), knownKeys(client));
 	const day = now.toISOString().slice(0, 10);
 	const target = join(backupDirectory, dailyName(databasePath, day));
 	const existing = readdirSync(backupDirectory);
@@ -84,12 +84,26 @@ function files(root: string): Map<string, number> | undefined {
 }
 
 /**
- * Copies the documents that are new or changed into the mirror and removes the files gone from
- * the source. A deleted document's file stays in the source for 30 days (discarded_files), so it
- * stays in the mirror as long. A source that cannot be read, such as a DATA_DIR whose disk is
- * gone, leaves the mirror as it is: that is when it is needed.
+ * The storage keys the database still knows: those of its documents and of the discarded files
+ * whose 30 days are not over. Their files stay in the mirror whatever happens in the source.
  */
-function mirrorDocuments(source: string, mirror: string) {
+function knownKeys(client: Sqlite.Database): Set<string> {
+	return new Set(
+		client
+			.prepare('select storage_key from documents union select storage_key from discarded_files')
+			.pluck()
+			.all() as string[]
+	);
+}
+
+/**
+ * Copies the documents that are new or changed into the mirror. A file leaves the mirror only once
+ * the database no longer knows its key, i.e. the document was deleted and its 30 days in
+ * discarded_files are over; a file that is merely gone from the source, deleted by mistake or on
+ * a disk that failed, stays, since that is when the mirror is needed. A source that cannot be read
+ * at all leaves the mirror as it is.
+ */
+function mirrorDocuments(source: string, mirror: string, known: ReadonlySet<string>) {
 	const wanted = files(source);
 	if (!wanted) return;
 	const present = files(mirror) ?? new Map<string, number>();
@@ -99,7 +113,12 @@ function mirrorDocuments(source: string, mirror: string) {
 		copyFileSync(join(source, path), join(mirror, path));
 	}
 	for (const path of present.keys()) {
-		if (!wanted.has(path)) rmSync(join(mirror, path));
+		// The content type of a document lies next to its file as `<key>.type`.
+		const key = path
+			.split(sep)
+			.join('/')
+			.replace(/\.type$/, '');
+		if (!wanted.has(path) && !known.has(key)) rmSync(join(mirror, path));
 	}
 }
 

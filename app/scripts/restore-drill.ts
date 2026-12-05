@@ -1,14 +1,16 @@
 // Restores a weekly copy of the hosted database the way .github/MIGRATIONS.md describes it and
 // checks that the result is usable:
 //   npx tsx scripts/restore-drill.ts <copy.sql>
-// <copy.sql> is a copy from the R2 bucket mietkartei-backups, unzipped. The script loads it into a
-// local D1, applies the migrations it does not have yet, as the deploy after a restore would, and
-// fails when the copy does not load, holds no accounts, a migration fails, or a foreign key or a
-// rule of src/lib/server/integrity.ts is broken. Used by .github/workflows/backup.yml right after
+// <copy.sql> is a copy from the R2 bucket mietkartei-backups, unzipped. The script imports it into
+// a local D1 with `wrangler d1 execute --file`, the command a restore uses, so D1 checks foreign
+// keys and the order of the statements as it would there. It then applies the migrations the copy
+// does not have yet, as the deploy after a restore would, and fails when the import fails, the
+// copy holds no accounts, a migration fails, or a foreign key or a rule of
+// src/lib/server/integrity.ts is broken. Used by .github/workflows/backup.yml right after
 // each copy is written; the log gets names and counts only, never values.
 import Sqlite from 'better-sqlite3';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkCopy, snapshot } from '../src/lib/server/rehearsal';
@@ -29,22 +31,20 @@ const wrangler = (...args: string[]) =>
 const directory = mkdtempSync(join(tmpdir(), 'restore-drill-'));
 const failures: string[] = [];
 try {
-	wrangler('d1', 'execute', 'DB', '--local', '--persist-to', directory, '--command', 'select 1');
+	try {
+		wrangler('d1', 'execute', 'DB', '--local', '--persist-to', directory, '--file', input);
+	} catch {
+		throw new Error(
+			'D1 refused to import the copy with the command of the restore; see the error above.'
+		);
+	}
+	wrangler('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', directory);
 	const store = join(directory, 'v3', 'd1', 'miniflare-D1DatabaseObject');
 	const [file] = readdirSync(store).filter(
 		(name) => name.endsWith('.sqlite') && name !== 'metadata.sqlite'
 	);
 	if (!file) throw new Error('wrangler wrote no local database');
 	const path = join(store, file);
-	const target = new Sqlite(path);
-	try {
-		// As in the rehearsal: a copy may create a table after the rows that refer to it.
-		target.pragma('foreign_keys = off');
-		target.exec(readFileSync(input, 'utf8'));
-	} finally {
-		target.close();
-	}
-	wrangler('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', directory);
 
 	const client = new Sqlite(path, { readonly: true, fileMustExist: true });
 	try {

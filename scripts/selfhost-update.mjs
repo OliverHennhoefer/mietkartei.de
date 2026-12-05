@@ -74,22 +74,25 @@ export function mergeWranglerConfig(own, upstream) {
 
 const UPSTREAM = 'https://github.com/OliverHennhoefer/mietkartei.de.git';
 
+const RELEASES = 'https://github.com/OliverHennhoefer/mietkartei.de/releases';
+
 /**
- * The newest release tag (v1.2.3) among the lines of `git ls-remote --tags --refs`, or undefined.
- * @param {string} lines
+ * The tag (v1.2.3) named by the redirect of /releases/latest, which GitHub points at the newest
+ * published release that is neither a draft nor a pre-release; undefined when there is none.
+ * @param {string | null} location
  * @returns {string | undefined}
  */
-export function newestRelease(lines) {
-	/** @type {{ tag: string, parts: number[] }[]} */
-	const releases = [];
-	for (const line of lines.split('\n')) {
-		const match = /refs\/tags\/(v(\d+)\.(\d+)\.(\d+))$/.exec(line.trim());
-		if (match) releases.push({ tag: match[1], parts: match.slice(2).map(Number) });
+export function releaseFromLocation(location) {
+	return /\/releases\/tag\/(v\d+\.\d+\.\d+)$/.exec(location ?? '')?.[1];
+}
+
+/** The newest published release, asked of GitHub's web page, which needs no token. */
+async function latestRelease() {
+	const response = await fetch(`${RELEASES}/latest`, { method: 'HEAD', redirect: 'manual' });
+	if (response.status < 300 || response.status >= 400) {
+		throw new Error(`${RELEASES}/latest answered ${response.status}.`);
 	}
-	releases.sort(
-		(a, b) => b.parts[0] - a.parts[0] || b.parts[1] - a.parts[1] || b.parts[2] - a.parts[2]
-	);
-	return releases[0]?.tag;
+	return releaseFromLocation(response.headers.get('location'));
 }
 
 /**
@@ -116,8 +119,8 @@ function git(...args) {
 	});
 }
 
-function update() {
-	const release = newestRelease(git('ls-remote', '--tags', '--refs', UPSTREAM, 'v*'));
+async function update() {
+	const release = await latestRelease();
 	if (!release) throw new Error('mietkartei.de has no release to update to.');
 	git('fetch', '-q', '--depth', '1', UPSTREAM, `refs/tags/${release}`);
 	const upstream = git('rev-parse', 'FETCH_HEAD^{commit}').trim();
@@ -157,4 +160,4 @@ function update() {
 	console.log(`mietkartei ist jetzt auf dem Stand von ${release}; Cloudflare baut es neu.`);
 }
 
-if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) update();
+if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await update();

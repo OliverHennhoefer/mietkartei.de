@@ -9,10 +9,9 @@ set -euo pipefail
 
 new_image=${1:?Usage: app/scripts/docker-upgrade.sh <new image>}
 registry=ghcr.io/oliverhennhoefer/mietkartei
-release=$(git ls-remote --tags --refs https://github.com/OliverHennhoefer/mietkartei.de.git 'v*' |
-	sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' | sort -V | tail -n 1)
+release=$(app/scripts/baseline-release.sh)
 if [ -z "$release" ]; then
-	echo "No release to update from."
+	echo "No published release to update from."
 	exit 0
 fi
 

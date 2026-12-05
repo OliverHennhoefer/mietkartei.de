@@ -6,6 +6,11 @@
 // `wrangler d1 export` writes one statement per line: newlines inside a value come out as
 // replace('…\n…','\n',char(10)), so dropping a line drops exactly one row. Kept is everything
 // else, including the schema, so a restored copy has the tables and its migrations stay in step.
+//
+// The export lists each table's CREATE TABLE and then its rows, in the order the tables were
+// created. A table rebuilt by a later migration (users in 0070) thus comes after tables that refer
+// to it, and D1, which checks foreign keys, refuses their rows on import with "no such table".
+// The copy therefore holds the whole schema first and the rows after it (isRowLine).
 
 /** The tables whose rows stay out of the weekly copy; their schema stays in. */
 export const excludedTables = ['applicants', 'lettings', 'viewing_slots'] as const;
@@ -49,6 +54,11 @@ function leadingValues(values: string, count: number): (string | null)[] {
 		index++;
 	}
 	return result;
+}
+
+/** Whether a line of the export is a row; the copy puts every row after the whole schema. */
+export function isRowLine(line: string): boolean {
+	return line.startsWith('INSERT INTO ');
 }
 
 /** Whether a line of the export goes into the weekly copy. */

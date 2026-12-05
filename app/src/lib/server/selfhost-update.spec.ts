@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	mergeWranglerConfig,
 	migrationsAhead,
-	newestRelease,
+	releaseFromLocation,
 	parseJsonc
 } from '../../../../scripts/selfhost-update.mjs';
 
@@ -52,16 +52,13 @@ describe('wrangler.jsonc of a self-hosted copy after an update', () => {
 });
 
 describe('release a self-hosted copy updates to', () => {
-	it('is the highest version, compared by number', () => {
-		const lines = [
-			'a1\trefs/tags/v0.9.0',
-			'b2\trefs/tags/v0.10.0',
-			'c3\trefs/tags/v0.10.1-rc1',
-			'd4\trefs/tags/v0.2.0',
-			'e5\trefs/tags/vorschau'
-		].join('\n');
-		expect(newestRelease(lines)).toBe('v0.10.0');
-		expect(newestRelease('')).toBeUndefined();
+	it('is the published release GitHub names as the latest', () => {
+		const releases = 'https://github.com/OliverHennhoefer/mietkartei.de/releases';
+		expect(releaseFromLocation(`${releases}/tag/v0.10.0`)).toBe('v0.10.0');
+		// Without a release GitHub sends the list; a pre-release is never latest, nor a bare tag.
+		expect(releaseFromLocation(releases)).toBeUndefined();
+		expect(releaseFromLocation(`${releases}/tag/v0.10.1-rc1`)).toBeUndefined();
+		expect(releaseFromLocation(null)).toBeUndefined();
 	});
 
 	it('is skipped while the copy has a migration the release lacks', () => {

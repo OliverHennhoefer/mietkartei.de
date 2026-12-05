@@ -24,7 +24,8 @@ let client: Sqlite.Database;
 beforeEach(async () => {
 	root = await mkdtemp(join(tmpdir(), 'mietkartei-daily-'));
 	client = new Sqlite(join(root, 'mietkartei.db'));
-	client.exec(`create table notes (text text); insert into notes values ('Zählerstand')`);
+	client.exec(`create table notes (text text); insert into notes values ('Zählerstand');
+		create table documents (storage_key text); create table discarded_files (storage_key text)`);
 });
 
 afterEach(async () => {
@@ -62,7 +63,7 @@ describe('backUpDaily', () => {
 		expect(files).not.toContain('mietkartei-2026-12-03.db');
 	});
 
-	it('mirrors the documents: new and changed files in, files gone from the source out', () => {
+	it('mirrors the documents: new and changed files in, files the database forgot out', () => {
 		const documents = join(root, 'documents', 'a');
 		mkdirSync(documents, { recursive: true });
 		writeFileSync(join(documents, 'eins'), 'Mietvertrag');
@@ -75,6 +76,20 @@ describe('backUpDaily', () => {
 		rmSync(join(documents, 'zwei'));
 		backUpDaily(client, backup(day('2026-12-02')));
 		expect(readdirSync(mirror).sort()).toEqual(['drei', 'eins']);
+		// A file gone from the source whose document still exists, or was deleted less than 30 days
+		// ago, is lost there, not deleted: the mirror keeps it, with its content type.
+		client.exec(
+			`insert into documents values ('a/eins'); insert into discarded_files values ('a/drei')`
+		);
+		writeFileSync(join(documents, 'eins.type'), 'application/pdf');
+		backUpDaily(client, backup(day('2026-12-03')));
+		rmSync(join(root, 'documents', 'a'), { recursive: true });
+		mkdirSync(join(root, 'documents', 'b'), { recursive: true });
+		backUpDaily(client, backup(day('2026-12-04')));
+		expect(readdirSync(mirror).sort()).toEqual(['drei', 'eins', 'eins.type']);
+		client.exec(`delete from discarded_files`);
+		backUpDaily(client, backup(day('2026-12-05')));
+		expect(readdirSync(mirror).sort()).toEqual(['eins', 'eins.type']);
 		expect(readFileSync(join(mirror, 'eins'), 'utf8')).toBe('Mietvertrag, unterschrieben');
 	});
 

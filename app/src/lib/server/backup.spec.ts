@@ -1,5 +1,10 @@
+import Sqlite from 'better-sqlite3';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { keepBackupLine } from './backup';
+import { isRowLine, keepBackupLine } from './backup';
 
 // Lines as `wrangler d1 export` writes them.
 const audit = (entity: string, summary = "'Mieter Erika Muster angelegt'") =>
@@ -47,5 +52,58 @@ describe('keepBackupLine', () => {
 			true
 		);
 		expect(keepBackupLine(`INSERT INTO "audit_log" ("id","entity") VALUES('l1`)).toBe(true);
+	});
+});
+
+describe('the weekly copy', () => {
+	// As the export of the hosted database has it since 0070 rebuilt users: the table comes after
+	// a table that refers to it, so its rows cannot go in before it exists.
+	const exported = [
+		'PRAGMA defer_foreign_keys=TRUE;',
+		'CREATE TABLE "memberships" ("user_id" text NOT NULL REFERENCES "users"("id"));',
+		`INSERT INTO "memberships" ("user_id") VALUES('u1');`,
+		'CREATE TABLE "users" ("id" text PRIMARY KEY NOT NULL);',
+		`INSERT INTO "users" ("id") VALUES('u1');`,
+		`INSERT INTO "applicants" ("id") VALUES('i1');`
+	].join('\n');
+
+	const load = (sql: string) => {
+		const db = new Sqlite(':memory:');
+		db.pragma('foreign_keys = on');
+		try {
+			// D1 imports a file as one batch, in which the deferred foreign keys hold until the end.
+			db.exec(`BEGIN;\n${sql}\nCOMMIT;`);
+			return db.prepare('select count(*) from memberships').pluck().get();
+		} finally {
+			db.close();
+		}
+	};
+
+	it('holds the whole schema before the rows, so D1 can import it', () => {
+		expect(() => load(exported)).toThrow('no such table: main.users');
+		const directory = mkdtempSync(join(tmpdir(), 'backup-'));
+		try {
+			writeFileSync(join(directory, 'export.sql'), exported);
+			execFileSync(process.execPath, [
+				'scripts/filter-backup.ts',
+				join(directory, 'export.sql'),
+				join(directory, 'copy.sql')
+			]);
+			const copy = readFileSync(join(directory, 'copy.sql'), 'utf8');
+			expect(copy.split('\n').filter((line) => line.startsWith('INSERT'))).toEqual([
+				`INSERT INTO "memberships" ("user_id") VALUES('u1');`,
+				`INSERT INTO "users" ("id") VALUES('u1');`
+			]);
+			expect(load(copy)).toBe(1);
+			expect(existsSync(join(directory, 'copy.sql.rows'))).toBe(false);
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+
+	it('counts every INSERT as a row and nothing else', () => {
+		expect(isRowLine(`INSERT INTO "users" ("id") VALUES('u1');`)).toBe(true);
+		expect(isRowLine('CREATE TABLE "users" ("id" text);')).toBe(false);
+		expect(isRowLine('PRAGMA defer_foreign_keys=TRUE;')).toBe(false);
 	});
 });
