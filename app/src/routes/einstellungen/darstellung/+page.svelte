@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import Alert from '#lib/components/Alert.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import { optionalNavSections } from '#lib/navigation.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -72,6 +73,25 @@
 		liegt; übermittelt wird nur die Adresse des Objekts. Bis dahin zeigt die Karte die Gegend der
 		Postleitzahl. Die Karten selbst kommen von mietkartei, nicht von anderen Diensten.
 	</p>
+	<fieldset class="sections">
+		<legend>Bereiche in der Seitenleiste</legend>
+		{#each optionalNavSections as section (section.href)}
+			<label class="inline">
+				<input
+					type="checkbox"
+					name="navSection"
+					value={section.href}
+					checked={!data.hiddenNavSections.includes(section.href)}
+				/>
+				{section.label}
+			</label>
+		{/each}
+	</fieldset>
+	<p class="muted hint">
+		Blende aus, was du nicht brauchst. Aufgaben, Objekte, Mieter, Mietverträge und das Mietkonto
+		bleiben immer sichtbar. Ausgeblendete Bereiche erreichst du weiter über ihre Links, etwa von
+		einem Objekt aus. Die Einstellung gilt nur für dich.
+	</p>
 	{#if form?.saved}
 		<Alert tone="success"><p>Gespeichert.</p></Alert>
 	{/if}
@@ -89,7 +109,16 @@
 		padding: 0;
 		margin: 0;
 	}
-	.themes legend {
+	.sections {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+		gap: 0.5rem 1.5rem;
+		border: 0;
+		padding: 0;
+		margin: 0;
+	}
+	.themes legend,
+	.sections legend {
 		font-weight: 500;
 		font-size: var(--text-sm);
 		padding: 0;

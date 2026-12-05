@@ -338,6 +338,7 @@ describe('layout', () => {
 				role: 'owner',
 				theme: 'system',
 				amountInput: 'comma',
+				hiddenNavSections: [],
 				billingEnabled: false,
 				demo: false,
 				prelaunch: false,

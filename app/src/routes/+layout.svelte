@@ -2,10 +2,11 @@
 	import appleTouchIcon from '../../../assets/brand/apple-touch-icon.png?no-inline';
 	import favicon from '../../../assets/brand/favicon.svg';
 	import { untrack, type Component } from 'svelte';
-	import Icon, { type IconName } from '#lib/components/Icon.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
 	import WebsiteFooter from '#lib/components/WebsiteFooter.svelte';
 	import WebsiteHeader from '#lib/components/WebsiteHeader.svelte';
+	import { navGroups, visibleNavGroups, type NavSection } from '#lib/navigation.ts';
 	import { settingsSectionOf, settingsSections } from '#lib/settings.ts';
 	import { viewerWritesOn } from '#lib/viewer-paths.ts';
 	import { goto, preloadData } from '$app/navigation';
@@ -55,50 +56,17 @@
 		'/einstellungen/konto': Account
 	};
 
-	// `also`: further paths that belong to the section, such as the Neuvermietung, which leads to a
-	// lease and is reached from Aufgaben, the unit and the Mietverträge.
-	type Section = { href: string; label: string; icon: IconName; also?: string[] };
-	const groups: { label: string; sections: Section[] }[] = [
-		{
-			label: 'Alltag',
-			sections: [
-				{ href: '/aufgaben', label: 'Aufgaben', icon: 'check' },
-				{ href: '/fristen', label: 'Fristen', icon: 'calendar' },
-				{ href: '/auswertung', label: 'Auswertung', icon: 'trend' }
-			]
-		},
-		{
-			label: 'Bestand',
-			sections: [
-				{ href: '/objekte', label: 'Objekte', icon: 'building' },
-				{ href: '/mieter', label: 'Mieter', icon: 'people' },
-				{ href: '/dienstleister', label: 'Dienstleister', icon: 'wrench' },
-				{ href: '/vertraege', label: 'Mietverträge', icon: 'file', also: ['/vermietung'] }
-			]
-		},
-		{
-			label: 'Verwaltung',
-			sections: [
-				{ href: '/mietkonto', label: 'Mietkonto', icon: 'wallet' },
-				{ href: '/bank', label: 'Bank', icon: 'bank' },
-				{ href: '/betriebskosten', label: 'Betriebskosten', icon: 'receipt' },
-				{ href: '/dokumente', label: 'Dokumente', icon: 'folder' }
-			]
-		}
-	];
+	// The sidebar without the sections the user hid under Einstellungen › Darstellung.
+	const groups = $derived(visibleNavGroups(data.hiddenNavSections));
 
 	// The bar on a phone names the section the page belongs to, so a long page keeps its bearings.
 	const section = $derived(
-		groups.flatMap((group) => group.sections).find((item) => current(item))?.label
+		navGroups.flatMap((group) => group.sections).find((item) => current(item))?.label
 	);
 
-	function current(item: Section): 'page' | undefined {
+	function current(item: NavSection): 'page' | undefined {
 		const path = page.url.pathname;
-		return [item.href, ...(item.also ?? [])].some(
-			(href) => path === href || path.startsWith(`${href}/`)
-		)
-			? 'page'
-			: undefined;
+		return path === item.href || path.startsWith(`${item.href}/`) ? 'page' : undefined;
 	}
 
 	// First letters of the first and last name ("Max Muster" → "MM"), else of the email address.
@@ -192,11 +160,13 @@
 	const sections = $derived(settingsSections(data.role, data.billingEnabled));
 	// A settings page opened by its address renders the dialog itself (see SettingsFrame).
 	const onSettingsPage = $derived(!!settingsSectionOf(page.url.pathname));
-	// The Selbstauskunft and the Mieterportal belong to the landlord, and the applicant or tenant is
-	// their guest: they stand without the website's frame and bring their own short footer.
+	// The Selbstauskunft, the viewing booking and the Mieterportal belong to the landlord, and the
+	// applicant or tenant is their guest: they stand without the website's frame and bring their own
+	// short footer.
 	const guestPage = $derived(
-		page.url.pathname.startsWith('/selbstauskunft/') ||
-			page.url.pathname.startsWith('/mieterportal/')
+		['/selbstauskunft/', '/besichtigung/', '/mieterportal/'].some((prefix) =>
+			page.url.pathname.startsWith(prefix)
+		)
 	);
 	const settings = $derived(onSettingsPage ? undefined : page.state.settings);
 	const SettingsView = $derived(settings && settingsViews[settings.href]);

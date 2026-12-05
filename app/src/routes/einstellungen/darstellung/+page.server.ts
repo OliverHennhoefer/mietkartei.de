@@ -1,7 +1,10 @@
 import { themes, type Theme } from '#lib/server/db/schema.ts';
 import { amountInputs, type AmountInput } from '#lib/money.ts';
+import { optionalNavSections } from '#lib/navigation.ts';
 import {
+	hiddenNavSections,
 	setAmountInput,
+	setHiddenNavSections,
 	setShowPropertyMaps,
 	setTheme,
 	showsPropertyMaps
@@ -16,7 +19,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 	return {
 		theme: locals.theme,
 		amountInput: user.amountInput,
-		showPropertyMaps: await showsPropertyMaps(locals.db, user.id)
+		showPropertyMaps: await showsPropertyMaps(locals.db, user.id),
+		hiddenNavSections: await hiddenNavSections(locals.db, user.id)
 	};
 };
 
@@ -38,6 +42,13 @@ export const actions: Actions = {
 			locals.user = { ...user, amountInput: amounts as AmountInput };
 		}
 		await setShowPropertyMaps(locals.db, user.id, form.get('showPropertyMaps') === 'on');
+		// The form ticks the sections that show; every optional one left unticked is hidden.
+		const shown = form.getAll('navSection');
+		await setHiddenNavSections(
+			locals.db,
+			user.id,
+			optionalNavSections.map((section) => section.href).filter((href) => !shown.includes(href))
+		);
 		return { saved: true };
 	}
 };

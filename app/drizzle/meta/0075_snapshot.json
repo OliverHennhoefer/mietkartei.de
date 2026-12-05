@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "354051b1-7338-4a79-ba48-96e5094cc298",
+  "id": "ea9cb4d5-fcb4-4950-a758-32cf90c7146f",
   "prevId": "b0a44c2e-2155-4116-93b9-a97fd27b89c4",
   "tables": {
     "accounts": {
@@ -319,14 +319,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "heated_area": {
-          "name": "heated_area",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -8993,13 +8985,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "heated_area": {
-          "name": "heated_area",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "floor": {
           "name": "floor",
           "type": "text",
@@ -9116,6 +9101,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": true
+        },
+        "hidden_nav_sections": {
+          "name": "hidden_nav_sections",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "theme": {
           "name": "theme",
