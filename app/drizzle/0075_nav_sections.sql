@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `hidden_nav_sections` text DEFAULT '[]' NOT NULL;
