@@ -1082,7 +1082,7 @@ function planProperties(rows: DataRow[], context: ImportContext): ImportPlan {
 				name: values.unitName,
 				kind: word(unitKindWords, values.unitKind, 'apartment'),
 				floorArea: values.floorArea,
-				heatedArea: values.heatedArea ?? ''
+				heatedArea: values.heatedArea
 			})
 		);
 		if (!unit.ok) {
