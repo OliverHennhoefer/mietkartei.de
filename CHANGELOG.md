@@ -10,11 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.6.0] - 2026-12-05
+
 ### Neu
 
 - Besichtigungstermine zum Selbstbuchen: In einer Neuvermietung legst du unter **Besichtigungstermine** Zeitfenster an, etwa einen Abend in 20-Minuten-Terminen oder eine Sammelbesichtigung für mehrere Personen. Den Link zur Terminbuchung schickst du Interessenten, zum Beispiel in deiner Antwort auf dem Immobilienportal. Sie wählen einen freien Termin und geben nur Name und E-Mail oder Telefon an, ohne Konto. Danach stehen sie mit dem Termin in der Liste der Interessenten, wo du sie wie gewohnt bewertest und vergleichst. Über einen eigenen Link verlegen oder sagen sie den Termin ab und tragen ihn in ihren Kalender ein. Siehe [Neuvermietung und Mietinteressenten](https://docs.mietkartei.de/anleitungen/neuvermietung/).
 - Heizkosten nach beheizter Fläche: Jede Einheit hat ein optionales Feld **Beheizte Fläche**. Setzt du im Umlageschlüssel der Heizung das Häkchen **nach beheizter Fläche verteilen**, verteilt die Abrechnung den Flächenanteil der Heizkosten nach dieser Fläche (§ 7 Abs. 1 HeizKV); Einheiten ohne beheizte Fläche zählen mit ihrer Wohnfläche. Warmwasser bleibt bei der Wohnfläche. Der Import und Export von Objekten und Einheiten hat dafür die Spalte **Beheizte Fläche**. Danke an [@ms1600](https://github.com/ms1600) für den Vorschlag ([#414](https://github.com/OliverHennhoefer/mietkartei.de/issues/414)).
 - Selbst hosten mit Docker: mietkartei sichert sich jede Nacht selbst. Es legt eine Kopie der Datenbank je Tag an, behält die letzten sieben und spiegelt die Dokumente daneben. Mit `BACKUP_DIR` legst du die Sicherung auf eine zweite Platte oder Freigabe, siehe [Selbst hosten](https://docs.mietkartei.de/selbst-hosten/).
+- Bereiche der Seitenleiste ausblenden: Unter **Einstellungen → Darstellung** wählst du ab, welche Bereiche du nicht brauchst, etwa Fristen, Bank oder Dienstleister. Sie verschwinden aus der Seitenleiste und dem Handymenü, bleiben über ihre Links aber erreichbar. Aufgaben, Objekte, Mieter, Mietverträge und Mietkonto bleiben immer sichtbar. Die Einstellung gilt pro Person.
 
 ### Geändert
 
@@ -193,7 +196,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.5.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.3.0...v0.4.0
