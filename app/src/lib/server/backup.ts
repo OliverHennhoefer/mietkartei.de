@@ -1,6 +1,6 @@
 // What the weekly copy of the hosted database leaves out (see .github/workflows/backup.yml).
 // Mietinteressenten have a deletion deadline of their own (the DSK allows at most six months after
-// the Absage), so their lettings, their answers and the log lines that name them stay out of the
+// the Absage), so their lettings with the viewing slots, their answers and the log lines that name them stay out of the
 // copies, which R2 keeps for 12 weeks. D1 Time Travel still covers them for 30 days.
 //
 // `wrangler d1 export` writes one statement per line: newlines inside a value come out as
@@ -8,7 +8,7 @@
 // else, including the schema, so a restored copy has the tables and its migrations stay in step.
 
 /** The tables whose rows stay out of the weekly copy; their schema stays in. */
-export const excludedTables = ['applicants', 'lettings'] as const;
+export const excludedTables = ['applicants', 'lettings', 'viewing_slots'] as const;
 
 /** The audit entities whose log lines stay out of the weekly copy. */
 export const excludedAuditEntities = ['applicant'] as const;

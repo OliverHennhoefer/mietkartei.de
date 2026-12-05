@@ -18,6 +18,7 @@ import {
 	expenses,
 	insurancePolicies,
 	lettings,
+	viewingSlots,
 	applicants,
 	associationStatements,
 	taxYears,
@@ -89,6 +90,8 @@ export const QUOTAS = {
 	serviceProviders: { table: serviceProviders, max: 2_000, label: 'Dienstleister' },
 	insurancePolicies: { table: insurancePolicies, max: 2_000, label: 'Versicherungen' },
 	lettings: { table: lettings, max: 2_000, label: 'Neuvermietungen' },
+	/** Deleted with their letting after the retention period. */
+	viewingSlots: { table: viewingSlots, max: 10_000, label: 'Besichtigungstermine' },
 	/** Deleted again after the retention period, so this only bounds a burst. */
 	applicants: { table: applicants, max: 20_000, label: 'Mietinteressenten' },
 	associationStatements: {

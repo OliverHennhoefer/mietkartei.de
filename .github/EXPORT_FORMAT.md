@@ -192,20 +192,35 @@ Mieter: a party to a lease.
 
 Neuvermietung: finding a tenant for a unit that is or becomes free. It holds the terms the unit is offered at, which the applicants' rent burden and the lease of the chosen one start from. Once closed (a tenant was chosen or the landlord stopped), it is deleted with all its applicants after the retention period, see domain/applicants.ts.
 
-| Field                     | Type                 | Required | Description                                                             |
-| ------------------------- | -------------------- | -------- | ----------------------------------------------------------------------- |
-| `id`                      | text                 |          |                                                                         |
-| `accountId`               | text                 | yes      | References `accounts.id`.                                               |
-| `unitId`                  | text                 | yes      | References `units.id`.                                                  |
-| `availableFrom`           | text                 |          | The day the unit is free; null: by arrangement.                         |
-| `baseRent`                | integer              |          | The terms offered, in cents, as in a lease.                             |
-| `operatingCostPrepayment` | integer              |          |                                                                         |
-| `heatingCostPrepayment`   | integer              |          |                                                                         |
-| `securityDeposit`         | integer              |          |                                                                         |
-| `requiresWbs`             | boolean              |          | Geförderter Wohnraum: the tenant needs a Wohnberechtigungsschein (WBS). |
-| `notes`                   | text                 |          |                                                                         |
-| `closedAt`                | text                 |          | The day it was closed; null while the landlord is looking for a tenant. |
-| `createdAt`               | timestamp (ISO 8601) |          |                                                                         |
+| Field                     | Type                 | Required | Description                                                                                                                                           |
+| ------------------------- | -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                      | text                 |          |                                                                                                                                                       |
+| `accountId`               | text                 | yes      | References `accounts.id`.                                                                                                                             |
+| `unitId`                  | text                 | yes      | References `units.id`.                                                                                                                                |
+| `availableFrom`           | text                 |          | The day the unit is free; null: by arrangement.                                                                                                       |
+| `baseRent`                | integer              |          | The terms offered, in cents, as in a lease.                                                                                                           |
+| `operatingCostPrepayment` | integer              |          |                                                                                                                                                       |
+| `heatingCostPrepayment`   | integer              |          |                                                                                                                                                       |
+| `securityDeposit`         | integer              |          |                                                                                                                                                       |
+| `requiresWbs`             | boolean              |          | Geförderter Wohnraum: the tenant needs a Wohnberechtigungsschein (WBS).                                                                               |
+| `notes`                   | text                 |          |                                                                                                                                                       |
+| `closedAt`                | text                 |          | The day it was closed; null while the landlord is looking for a tenant.                                                                               |
+| `bookingTokenHash`        | text                 |          | The secret link through which Mietinteressenten book a viewing slot: only the hash of its token is stored; null while there is none or it was locked. |
+| `createdAt`               | timestamp (ISO 8601) |          |                                                                                                                                                       |
+
+### `viewing_slots`
+
+Besichtigungstermin of a Neuvermietung that Mietinteressenten book themselves through the letting's booking link: a single viewing (capacity 1) or a group viewing for several people. It goes with its letting.
+
+| Field       | Type                 | Required | Description                                                |
+| ----------- | -------------------- | -------- | ---------------------------------------------------------- |
+| `id`        | text                 |          |                                                            |
+| `accountId` | text                 | yes      | References `accounts.id`.                                  |
+| `lettingId` | text                 | yes      | References `lettings.id`.                                  |
+| `startsAt`  | text                 | yes      | Local time as YYYY-MM-DDTHH:MM, like applicants.viewingAt. |
+| `minutes`   | integer              | yes      |                                                            |
+| `capacity`  | integer              |          | How many applicants may book it.                           |
+| `createdAt` | timestamp (ISO 8601) |          |                                                            |
 
 ### `applicants`
 
@@ -226,6 +241,8 @@ Mietinteressent of a Neuvermietung, with the Mieterselbstauskunft. The questions
 | `postalCode`            | text                                                                            |          |                                                                                                                                                                          |
 | `city`                  | text                                                                            |          |                                                                                                                                                                          |
 | `viewingAt`             | text                                                                            |          | The viewing appointment, local time as YYYY-MM-DDTHH:MM.                                                                                                                 |
+| `viewingSlotId`         | text                                                                            |          | The slot the applicant booked through the booking link; cleared when the time changes. References `viewing_slots.id`.                                                    |
+| `bookingTokenHash`      | text                                                                            |          | The applicant's own link to see, move or cancel the booked viewing: only the hash of its token is stored.                                                                |
 | `birthDate`             | text                                                                            |          | Selbstauskunft, all optional: who moves in and what they live on.                                                                                                        |
 | `adults`                | integer                                                                         |          |                                                                                                                                                                          |
 | `children`              | integer                                                                         |          |                                                                                                                                                                          |

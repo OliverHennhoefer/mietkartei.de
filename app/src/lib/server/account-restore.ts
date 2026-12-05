@@ -170,6 +170,7 @@ export function accountRestoreSql(
 		statements.push(
 			`UPDATE "applicants" SET tenant_id = NULL WHERE account_id = ${id} AND tenant_id NOT IN (SELECT id FROM "tenants")`,
 			`DELETE FROM "applicants" WHERE account_id = ${id} AND letting_id IN (${orphanedLettings})`,
+			`DELETE FROM "viewing_slots" WHERE account_id = ${id} AND letting_id IN (${orphanedLettings})`,
 			`DELETE FROM "lettings" WHERE id IN (${orphanedLettings})`
 		);
 	}

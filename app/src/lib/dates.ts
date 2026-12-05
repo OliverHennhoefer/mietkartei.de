@@ -66,6 +66,22 @@ export function today(): IsoDate {
 	return dayOf(new Date());
 }
 
+const berlinMinute = new Intl.DateTimeFormat('sv-SE', {
+	timeZone: 'Europe/Berlin',
+	year: 'numeric',
+	month: '2-digit',
+	day: '2-digit',
+	hour: '2-digit',
+	minute: '2-digit',
+	hourCycle: 'h23'
+});
+
+/** The local time in Germany as YYYY-MM-DDTHH:MM, the form of appointments such as viewings. */
+export function localMinute(date: Date = new Date()): string {
+	// sv-SE formats as "YYYY-MM-DD HH:MM".
+	return berlinMinute.format(date).replace(' ', 'T');
+}
+
 /** `31.12.2026` (also `31.12.26`, `1.2.2026`) → `2026-12-31`; undefined when not a date. */
 export function parseGermanDate(value: string): IsoDate | undefined {
 	const trimmed = value.trim();

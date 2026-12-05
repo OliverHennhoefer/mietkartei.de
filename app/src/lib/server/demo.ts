@@ -77,6 +77,7 @@ import {
 	tenantPortals,
 	tenants,
 	units,
+	viewingSlots,
 	type ContraAccountKind,
 	type ExpenseCategory,
 	type RentChangeReason
@@ -2909,8 +2910,8 @@ export async function createDemoData(
 	];
 
 	// Neuvermietung of Wohnung 14 after Nowak's notice: six Mietinteressenten, viewings in the days
-	// after, Selbstauskünfte through the link, and the Zusage to Miriam Krüger, whose lease follows
-	// his. The others got the Absage that day; all of it is deleted three months later. Earlier
+	// after (three evenings of half-hour slots, most of them booked through the booking link),
+	// Selbstauskünfte through the link, and the Zusage to Miriam Krüger, whose lease follows his. The others got the Absage that day; all of it is deleted three months later. Earlier
 	// lettings are gone that way, and only their lines in the Protokoll remain.
 	const lettingId = crypto.randomUUID();
 	const decisionDay = soFar(addDays(noticeDay, 8));
@@ -2933,6 +2934,29 @@ export async function createDemoData(
 		return day < decisionDay ? day : decisionDay;
 	};
 	const viewing = (days: number, time: string) => `${lettingDay(days)}T${time}`;
+	const slotRows = (
+		[
+			[2, '17:00'],
+			[2, '17:30'],
+			[2, '18:00'],
+			[3, '17:00'],
+			[3, '17:30'],
+			[4, '18:00'],
+			[4, '18:30']
+		] as const
+	).map(([days, time]) => ({
+		id: crypto.randomUUID(),
+		accountId,
+		lettingId,
+		startsAt: viewing(days, time),
+		minutes: 30,
+		capacity: 1,
+		createdAt: new Date(`${lettingDay(1)}T08:00:00Z`)
+	}));
+	const slotAt = (days: number, time: string) =>
+		slotRows.find((slot) => slot.startsAt === viewing(days, time))!.id;
+	// The links of applicants who booked themselves; they no longer open anything.
+	const bookedSelf = async () => ({ bookingTokenHash: await hashToken(generateToken()) });
 	const submitted = (days: number) => new Date(`${lettingDay(days)}T19:30:00Z`);
 	const applicantBase = {
 		accountId,
@@ -2968,6 +2992,8 @@ export async function createDemoData(
 		disclosureTokenHash: null,
 		disclosureExpiresAt: null,
 		disclosureSubmittedAt: null,
+		viewingSlotId: null,
+		bookingTokenHash: null,
 		tenantId: null
 	};
 	const applicantRows = (
@@ -2986,6 +3012,8 @@ export async function createDemoData(
 				city: 'Potsdam',
 				birthDate: '1991-04-07',
 				viewingAt: viewing(2, '17:30'),
+				viewingSlotId: slotAt(2, '17:30'),
+				...(await bookedSelf()),
 				adults: 1,
 				children: 0,
 				occupation: 'Bauingenieurin',
@@ -3012,6 +3040,7 @@ export async function createDemoData(
 				lastName: 'Hoffmann',
 				email: 'd.hoffmann@example.org',
 				viewingAt: viewing(2, '18:00'),
+				viewingSlotId: slotAt(2, '18:00'),
 				adults: 2,
 				children: 2,
 				occupation: 'Erzieher',
@@ -3039,6 +3068,8 @@ export async function createDemoData(
 				lastName: 'Demir',
 				email: 'aylin.demir@example.org',
 				viewingAt: viewing(3, '17:00'),
+				viewingSlotId: slotAt(3, '17:00'),
+				...(await bookedSelf()),
 				adults: 1,
 				children: 0,
 				occupation: 'Softwareentwicklerin',
@@ -3061,6 +3092,8 @@ export async function createDemoData(
 				lastName: 'Neumann',
 				email: 'paul.neumann@example.org',
 				viewingAt: viewing(3, '17:30'),
+				viewingSlotId: slotAt(3, '17:30'),
+				...(await bookedSelf()),
 				adults: 1,
 				children: 0,
 				occupation: 'Student',
@@ -3107,12 +3140,33 @@ export async function createDemoData(
 			...audit('letting', lettingId, `Neuvermietung ${lettingLabelOf} angelegt`),
 			at: new Date(`${noticeDay}T16:00:00Z`)
 		},
+		{
+			...audit(
+				'letting',
+				lettingId,
+				`Neuvermietung ${lettingLabelOf}: ${slotRows.length} Besichtigungstermine angelegt`
+			),
+			action: 'update' as const,
+			at: slotRows[0].createdAt
+		},
+		{
+			...audit(
+				'letting',
+				lettingId,
+				`Neuvermietung ${lettingLabelOf}: Link zur Terminbuchung erstellt`
+			),
+			action: 'update' as const,
+			at: slotRows[0].createdAt
+		},
 		...applicantRows.map((row) => ({
 			...audit(
 				'applicant',
 				row.id!,
-				`Mietinteressent ${row.firstName} ${row.lastName} für ${lettingLabelOf} angelegt`
+				row.bookingTokenHash
+					? `Mietinteressent ${row.firstName} ${row.lastName} hat für ${lettingLabelOf} eine Besichtigung gebucht`
+					: `Mietinteressent ${row.firstName} ${row.lastName} für ${lettingLabelOf} angelegt`
 			),
+			...(row.bookingTokenHash ? { userId: null } : {}),
 			at: row.createdAt
 		})),
 		{
@@ -3168,7 +3222,8 @@ export async function createDemoData(
 		['expenses', expenseRows.length],
 		['tasks', taskRows.length + portalDamageRows.length],
 		['serviceProviders', serviceProviderRows.length],
-		['applicants', applicantRows.length]
+		['applicants', applicantRows.length],
+		['viewingSlots', slotRows.length]
 	];
 	for (const [kind, rows] of adding) await assertQuota(db, accountId, kind, rows);
 
@@ -3202,6 +3257,7 @@ export async function createDemoData(
 			...insert(units, unitRows),
 			...insert(tenants, tenantRows),
 			...insert(lettings, [lettingRow]),
+			...insert(viewingSlots, slotRows),
 			...insert(applicants, applicantRows),
 			...newLeaseStatements(db, context, leaseEntries),
 			...partyStatements,

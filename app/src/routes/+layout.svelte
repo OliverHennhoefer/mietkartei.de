@@ -55,9 +55,7 @@
 		'/einstellungen/konto': Account
 	};
 
-	// `also`: further paths that belong to the section, such as the Neuvermietung, which leads to a
-	// lease and is reached from Aufgaben, the unit and the Mietverträge.
-	type Section = { href: string; label: string; icon: IconName; also?: string[] };
+	type Section = { href: string; label: string; icon: IconName };
 	const groups: { label: string; sections: Section[] }[] = [
 		{
 			label: 'Alltag',
@@ -72,8 +70,9 @@
 			sections: [
 				{ href: '/objekte', label: 'Objekte', icon: 'building' },
 				{ href: '/mieter', label: 'Mieter', icon: 'people' },
+				{ href: '/vermietung', label: 'Neuvermietung', icon: 'key' },
 				{ href: '/dienstleister', label: 'Dienstleister', icon: 'wrench' },
-				{ href: '/vertraege', label: 'Mietverträge', icon: 'file', also: ['/vermietung'] }
+				{ href: '/vertraege', label: 'Mietverträge', icon: 'file' }
 			]
 		},
 		{
@@ -94,11 +93,7 @@
 
 	function current(item: Section): 'page' | undefined {
 		const path = page.url.pathname;
-		return [item.href, ...(item.also ?? [])].some(
-			(href) => path === href || path.startsWith(`${href}/`)
-		)
-			? 'page'
-			: undefined;
+		return path === item.href || path.startsWith(`${item.href}/`) ? 'page' : undefined;
 	}
 
 	// First letters of the first and last name ("Max Muster" → "MM"), else of the email address.
@@ -192,11 +187,13 @@
 	const sections = $derived(settingsSections(data.role, data.billingEnabled));
 	// A settings page opened by its address renders the dialog itself (see SettingsFrame).
 	const onSettingsPage = $derived(!!settingsSectionOf(page.url.pathname));
-	// The Selbstauskunft and the Mieterportal belong to the landlord, and the applicant or tenant is
-	// their guest: they stand without the website's frame and bring their own short footer.
+	// The Selbstauskunft, the viewing booking and the Mieterportal belong to the landlord, and the
+	// applicant or tenant is their guest: they stand without the website's frame and bring their own
+	// short footer.
 	const guestPage = $derived(
-		page.url.pathname.startsWith('/selbstauskunft/') ||
-			page.url.pathname.startsWith('/mieterportal/')
+		['/selbstauskunft/', '/besichtigung/', '/mieterportal/'].some((prefix) =>
+			page.url.pathname.startsWith(prefix)
+		)
 	);
 	const settings = $derived(onSettingsPage ? undefined : page.state.settings);
 	const SettingsView = $derived(settings && settingsViews[settings.href]);
