@@ -69,11 +69,12 @@ const block = (overrides = {}) => ({
 	...overrides
 });
 
+// Each first name books with an address of its own: one person books one slot.
 const guest = (slotId: string, overrides: Partial<BookingInput> = {}): BookingInput => ({
 	slotId,
 	firstName: 'Miriam',
 	lastName: 'Krüger',
-	email: 'miriam@example.org',
+	email: `${(overrides.firstName ?? 'Miriam').toLowerCase()}@example.org`,
 	phone: null,
 	...overrides
 });
@@ -168,7 +169,10 @@ describe('booking link', () => {
 	it('refuses a full slot, a past one and one of another letting', async () => {
 		const { token, slots } = await offered();
 		expect((await bookViewing(db, token, guest(slots[0].id))).ok).toBe(true);
-		expect(await bookViewing(db, token, guest(slots[0].id))).toEqual({ ok: false, reason: 'full' });
+		expect(await bookViewing(db, token, guest(slots[0].id, { firstName: 'Paul' }))).toEqual({
+			ok: false,
+			reason: 'full'
+		});
 		expect(await bookViewing(db, token, guest('unknown'))).toEqual({
 			ok: false,
 			reason: 'invalid'
@@ -179,7 +183,7 @@ describe('booking link', () => {
 			ok: false,
 			reason: 'past'
 		});
-		expect((await bookViewing(db, token, guest(slots[2].id))).ok).toBe(true);
+		expect((await bookViewing(db, token, guest(slots[2].id, { firstName: 'Lea' }))).ok).toBe(true);
 	});
 
 	it('gives the last place to one of two bookings at once', async () => {
@@ -204,6 +208,25 @@ describe('booking link', () => {
 		expect(
 			await addViewingSlots(db, contextA, lettingId, block({ from: '09:00', to: '17:00' }))
 		).toBe(24);
+	});
+
+	it('books one slot per email or phone', async () => {
+		const { lettingId, token, slots } = await offered();
+		const mine = await bookViewing(db, token, guest(slots[0].id, { phone: '0160 123456' }));
+		expect(
+			await bookViewing(db, token, guest(slots[1].id, { email: 'MIRIAM@example.org' }))
+		).toEqual({ ok: false, reason: 'booked' });
+		expect(
+			await bookViewing(db, token, guest(slots[1].id, { email: null, phone: '0160-123456' }))
+		).toEqual({ ok: false, reason: 'booked' });
+		// Someone else, and the same person again once they cancelled.
+		const other = guest(slots[1].id, { email: 'paul@example.org' });
+		expect((await bookViewing(db, token, other)).ok).toBe(true);
+		if (!mine.ok) throw new Error('not booked');
+		await cancelBooking(db, mine.token);
+		expect((await bookViewing(db, token, guest(slots[2].id))).ok).toBe(true);
+		const rows = await db.select().from(applicants).where(eq(applicants.lettingId, lettingId));
+		expect(rows).toHaveLength(3);
 	});
 
 	it('fills a group viewing up to its places', async () => {

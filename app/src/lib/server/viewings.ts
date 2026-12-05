@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { formatDate, localMinute, today, weekday } from '../dates';
 import { isOpenStatus, openStatuses } from '../domain/applicants';
 import { personName } from '../format';
@@ -376,12 +376,45 @@ async function slotOfLetting(
 }
 
 export type BookingResult =
-	{ ok: true; token: string } | { ok: false; reason: 'invalid' | 'full' | 'past' };
+	{ ok: true; token: string } | { ok: false; reason: 'invalid' | 'full' | 'past' | 'booked' };
+
+/** Phone numbers compared by their digits: "0160 123" and "0160-123" are the same. */
+const digits = (phone: string) => phone.replace(/\D/g, '');
+
+/**
+ * Whether someone with this email or phone already has an open booking in the letting: one
+ * person books one slot and moves it through their own link. It keeps out double bookings by
+ * mistake; someone who makes up addresses is not stopped by it.
+ */
+async function alreadyBooked(
+	db: Database,
+	letting: LettingWithPlace,
+	input: Pick<BookingInput, 'email' | 'phone'>
+): Promise<boolean> {
+	const rows = await db
+		.select({ email: applicants.email, phone: applicants.phone })
+		.from(applicants)
+		.where(
+			and(
+				eq(applicants.accountId, letting.accountId),
+				eq(applicants.lettingId, letting.id),
+				isNotNull(applicants.viewingSlotId),
+				inArray(applicants.status, [...openStatuses])
+			)
+		);
+	const email = input.email?.toLowerCase();
+	const phone = input.phone ? digits(input.phone) : '';
+	return rows.some(
+		(row) =>
+			(email && row.email?.toLowerCase() === email) ||
+			(phone.length >= 5 && row.phone !== null && digits(row.phone) === phone)
+	);
+}
 
 /**
  * Books a slot through the letting's link: a new applicant with the status Besichtigung and a
  * link of their own. 'invalid' when the link or slot no longer exists, 'full' when the slot has no
- * place left, 'past' when it has begun.
+ * place left, 'past' when it has begun, 'booked' when the email or phone has a booking already.
  */
 export async function bookViewing(
 	db: Database,
@@ -398,6 +431,7 @@ export async function bookViewing(
 	if (!page.slots.some((open) => open.id === slot.id && open.free > 0)) {
 		return { ok: false, reason: 'full' };
 	}
+	if (await alreadyBooked(db, letting, input)) return { ok: false, reason: 'booked' };
 	await assertQuota(db, letting.accountId, 'applicants');
 	const id = crypto.randomUUID();
 	const own = generateToken();

@@ -32,7 +32,9 @@ export const load: PageServerLoad = async ({ locals, params, setHeaders }) => {
 const refused = {
 	invalid: 'Dieser Termin ist nicht mehr buchbar.',
 	full: 'Dieser Termin ist inzwischen vergeben. Bitte wählen Sie einen anderen.',
-	past: 'Dieser Termin hat schon begonnen. Bitte wählen Sie einen anderen.'
+	past: 'Dieser Termin hat schon begonnen. Bitte wählen Sie einen anderen.',
+	booked:
+		'Mit dieser E-Mail-Adresse oder Telefonnummer ist schon ein Termin gebucht. Verlegen oder absagen können Sie ihn über den Link, den Sie nach der Buchung bekommen haben.'
 };
 
 export const actions: Actions = {
@@ -43,7 +45,10 @@ export const actions: Actions = {
 		if (!booking.ok) {
 			return fail(409, {
 				errors: { slotId: refused[booking.reason] },
-				values: { ...result.data, slotId: '' } as Record<string, string | null>
+				values: {
+					...result.data,
+					slotId: booking.reason === 'booked' ? result.data.slotId : ''
+				} as Record<string, string | null>
 			});
 		}
 		redirect(303, `${bookedPath(booking.token)}?gebucht`);
