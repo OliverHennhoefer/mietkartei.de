@@ -55,6 +55,8 @@ Migrations run when the container starts. Before it applies new ones, the app wr
 
 ## Backups
 
+Once a day, the hourly jobs write a consistent copy of the database to `/data/backups/mietkartei-<date>.db`, keep the last seven and mirror `/data/documents` to `/data/backups/documents` ([daily-backup.ts](../app/src/lib/server/db/daily-backup.ts)). They sit on the same disk as the data, so set `BACKUP_DIR` to a directory mounted from another disk to survive that one; `BACKUP_DIR=off` turns them off. For a copy off the server:
+
 All data is in `/data/mietkartei.db` inside the volume, uploaded documents are files in `/data/documents`. A plain file copy of a running database is not reliable, so make a consistent snapshot with SQLite's `VACUUM INTO` and copy it off the server:
 
 ```sh

@@ -101,7 +101,11 @@ Rufst du mietkartei im eigenen Netz über die Adresse des NAS auf, etwa `http://
 
 Nutzt du bisher `latest` und wechselst auf `stable`, kann deine Datenbank schon neuer sein als das letzte Release. mietkartei läuft dann weiter, meldet das aber beim Start im Protokoll. Am sichersten wechselst du direkt nach einem neuen Release.
 
-**Sichern:** Halte den Container mit `docker stop mietkartei` an und kopiere den Inhalt von `/data`. Unter **Einstellungen → Export** lädst du außerdem jederzeit alle Daten deines Kontos als ZIP-Datei herunter.
+**Sichern:** mietkartei legt jede Nacht selbst eine Sicherung an: eine Kopie der Datenbank je Tag im Ordner `/data/backups`, von denen die letzten sieben bleiben, und daneben ein Abbild der Dokumente. Diese Sicherung liegt aber auf demselben Datenträger wie deine Daten. Binde deshalb besser einen zweiten Ordner ein, etwa auf einer anderen Platte oder Freigabe deines NAS, und setze `BACKUP_DIR` auf seinen Pfad im Container, zum Beispiel `-v /mnt/sicherung/mietkartei:/backups -e BACKUP_DIR=/backups`. Auch dieser Ordner braucht die Rechte für Benutzer 1000.
+
+Zurückholen: Halte den Container an, kopiere eine Tageskopie wie `mietkartei-2026-12-05.db` als `mietkartei.db` nach `/data`, lösche dort `mietkartei.db-wal` und `mietkartei.db-shm`, kopiere die Dokumente aus der Sicherung zurück nach `/data/documents` und starte den Container wieder.
+
+Für eine Sicherung außer Haus hältst du den Container mit `docker stop mietkartei` an und kopierst den Inhalt von `/data`. Unter **Einstellungen → Export** lädst du außerdem jederzeit alle Daten deines Kontos als ZIP-Datei herunter.
 
 **Umziehen:** Nutzt du bisher app.mietkartei.de, lade dort den Export herunter und spiele ihn in deiner eigenen Instanz unter **Einstellungen → Export → Export einspielen** ein. Alle Einträge und Dokumente kommen mit; wie das genau geht, steht unter [Umziehen und Daten mitnehmen](anleitungen/umziehen.md). Andersherum geht es genauso.
 

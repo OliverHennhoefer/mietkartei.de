@@ -11,6 +11,13 @@ export const variables = defineEnvVars({
 			'"documents" directory next to the database file, so one volume holds both.',
 		schema: (value) => value || ''
 	},
+	BACKUP_DIR: {
+		description:
+			'Directory for the daily copies of the database and the mirror of the documents. Only used ' +
+			'by the node target. Defaults to a "backups" directory next to the database file; point it ' +
+			'at a second disk or share so a copy survives the data folder. "off" turns them off.',
+		schema: (value) => value || ''
+	},
 	REGISTRATION_EMAILS: {
 		description:
 			'Email addresses that may register, besides those of FREE_ACCOUNT_EMAILS on the hosted variant, separated by commas, semicolons or whitespace. Set, only they can, each through ' +
