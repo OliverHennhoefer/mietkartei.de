@@ -416,22 +416,29 @@ describe('restoreDocument', () => {
 		expect(row.mimeType).toBe('application/octet-stream');
 
 		// Real PDF bytes keep application/pdf without modifying the document row.
+		const [property] = await source.select({ id: properties.id }).from(properties).limit(1);
 		const pdfBytes = new TextEncoder().encode('%PDF-1.4\nrestored');
-		const validId = await storeDocument(
+		const valid = await storeDocument(
 			source,
 			contextA,
-			{ name: 'echt.pdf', mimeType: 'application/pdf', bytes: pdfBytes },
+			{
+				name: 'echt.pdf',
+				mimeType: 'application/pdf',
+				bytes: pdfBytes,
+				links: { propertyId: property.id }
+			},
 			{ storage: memoryStorage() }
 		);
+		if (!valid.ok) throw new Error(valid.reason);
 		const freshTarget = await testDatabase();
 		const freshStorage = memoryStorage();
 		expect(await restoreExport(freshTarget, contextB, await collect(source, 'a'))).toMatchObject({
 			ok: true
 		});
 		expect(
-			await restoreDocument(freshTarget, 'b', validId, pdfBytes, { storage: freshStorage })
+			await restoreDocument(freshTarget, 'b', valid.id, pdfBytes, { storage: freshStorage })
 		).toEqual({ ok: true });
-		const [validRow] = await freshTarget.select().from(documents).where(eq(documents.id, validId));
+		const [validRow] = await freshTarget.select().from(documents).where(eq(documents.id, valid.id));
 		expect(validRow.mimeType).toBe('application/pdf');
 	});
 
