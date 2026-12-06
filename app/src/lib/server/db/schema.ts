@@ -683,7 +683,10 @@ export const rentCharges = sqliteTable(
 			.where(sql`${table.referenceId} is not null and ${table.reversesChargeId} is null`),
 		uniqueIndex('rent_charges_reversal_unique')
 			.on(table.reversesChargeId, table.referenceId)
-			.where(sql`${table.reversesChargeId} is not null`)
+			.where(sql`${table.reversesChargeId} is not null`),
+		index('rent_charges_account_reference_idx')
+			.on(table.accountId, table.referenceId)
+			.where(sql`${table.referenceId} is not null`)
 	]
 );
 
@@ -887,7 +890,8 @@ export const bankTransactions = sqliteTable(
 		index('bank_transactions_status_idx').on(table.accountId, table.status),
 		// The same statement line is never imported twice.
 		uniqueIndex('bank_transactions_fingerprint_unique').on(table.bankAccountId, table.fingerprint),
-		index('bank_transactions_import_id_idx').on(table.importId)
+		index('bank_transactions_import_id_idx').on(table.importId),
+		index('bank_transactions_bank_account_status_idx').on(table.bankAccountId, table.status)
 	]
 );
 
@@ -1775,7 +1779,10 @@ export const lettings = sqliteTable(
 		index('lettings_unit_id_idx').on(table.unitId),
 		uniqueIndex('lettings_booking_token_unique')
 			.on(table.bookingTokenHash)
-			.where(sql`${table.bookingTokenHash} is not null`)
+			.where(sql`${table.bookingTokenHash} is not null`),
+		index('lettings_closed_at_idx')
+			.on(table.closedAt)
+			.where(sql`${table.closedAt} is not null`)
 	]
 );
 
@@ -1911,7 +1918,10 @@ export const applicants = sqliteTable(
 			.where(sql`${table.bookingTokenHash} is not null`),
 		uniqueIndex('applicants_disclosure_token_unique')
 			.on(table.disclosureTokenHash)
-			.where(sql`${table.disclosureTokenHash} is not null`)
+			.where(sql`${table.disclosureTokenHash} is not null`),
+		index('applicants_decided_on_idx')
+			.on(table.decidedOn)
+			.where(sql`${table.decidedOn} is not null`)
 	]
 );
 
@@ -2416,6 +2426,7 @@ export const auditLog = sqliteTable(
 	},
 	(table) => [
 		index('audit_log_account_id_at_idx').on(table.accountId, table.at),
-		index('audit_log_user_id_idx').on(table.userId)
+		index('audit_log_user_id_idx').on(table.userId),
+		index('audit_log_account_entity_idx').on(table.accountId, table.entity, table.entityId)
 	]
 );
