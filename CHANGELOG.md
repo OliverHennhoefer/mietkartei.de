@@ -10,6 +10,30 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.6.1] - 2026-12-06
+
+### Geändert
+
+- Im Mietvertrag heißen die Kostenbeträge jetzt nach dem gewählten Kostenmodell, etwa „Betriebskostenpauschale“, „Heizkostenpauschale“ oder „Betriebskosten zusätzlich zur Kaltmiete“. Das gilt im Vertragsformular, auf der Vertragsseite und bei einer Mietänderung. Bei Inklusivmiete steht dabei, dass der Betrag zur Kaltmiete addiert wird.
+- Selbst hosten mit Docker: Die mitgelieferte `compose.yml` nimmt ohne `MIETKARTEI_TAG` jetzt das Image `stable`, also das neueste Release, statt des Entwicklungsstands `latest`.
+- Schnellere Abfragen durch zusätzliche Indizes in der Datenbank, etwa für das Löschen alter Mietinteressenten, den Abgleich von Bankumsätzen und das Änderungsprotokoll.
+
+### Behoben
+
+- Fotos einer Aufgabe, etwa zu einem Schaden, bleiben erhalten, wenn der zugehörige Mietvertrag, die Einheit oder das Objekt gelöscht wird.
+- Anlage V: Ein Guthaben, das mit Mietforderungen verrechnet wird, verteilt sich jetzt richtig auf Miete und Umlagen.
+- Die Nebenkostenabrechnung zum Herunterladen stürzt bei zwei gleichen Hinweisen nicht mehr ab und verliert nach dem Öffnen einer gespeicherten Datei aus dem Beispiel keine Änderungen mehr.
+- **Darstellung** öffnet sich im Einstellungsdialog wieder im Dialog. Die Karte für Push-Benachrichtigungen bleibt in Browsern ohne Service Worker nicht mehr beim Prüfen hängen.
+- Das Belegpaket einer Abrechnung entsteht jetzt Stück für Stück und bricht bei vielen Belegen nicht mehr ab. Auf Cloudflare führen gleichzeitige Kartenanfragen und große Bankzuordnungen nicht mehr zu Fehlern.
+- Selbst hosten mit Docker: Beim Stoppen schließt mietkartei die Datenbank sauber. Die Sicherung vor einem Update und die nächtliche Sicherung schreiben ihre Kopien erst unter einem vorläufigen Namen. Die nächtliche Sicherung meldet keinen Fehler mehr, wenn während des Laufs ein Dokument hochgeladen oder gelöscht wird.
+
+### Sicherheit
+
+- Webhooks für Benachrichtigungen erreichen keine Link-Local- und Cloud-Metadaten-Adressen mehr, auf app.mietkartei.de auch keine internen Adressen.
+- Beim Einspielen eines Exports prüft mietkartei die Dateitypen der Dokumente und die Kontoangaben.
+- Weiterleitungen nach der Anmeldung nehmen nur noch Pfade innerhalb von mietkartei an. Seiten mit Einladungs- und Passwort-Links werden nicht mehr zwischengespeichert. Für E-Mail-Bestätigungen und Push-Tests gilt eine Begrenzung der Anfragen.
+- Die Programmteile, die Kontoauszüge (CAMT) und Excel-Dateien lesen, sind gegen manipulierte Dateien gehärtet.
+
 ## [0.6.0] - 2026-12-05
 
 ### Neu
@@ -196,7 +220,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.0...v0.4.1
