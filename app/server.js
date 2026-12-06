@@ -33,9 +33,13 @@ const port = Number(process.env.PORT || 3000);
 // /api/jobs with a token only this process knows; see src/lib/server/jobs.ts.
 const JOB_INTERVAL_MS = 60 * 60 * 1000;
 globalThis.__mietkartei_job_token = randomBytes(32).toString('hex');
-const jobHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+const jobHost = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host;
+
+let jobsRunning = false;
 
 async function runJobs() {
+	if (jobsRunning) return;
+	jobsRunning = true;
 	try {
 		const response = await fetch(
 			`http://${jobHost.includes(':') ? `[${jobHost}]` : jobHost}:${port}/api/jobs`,
@@ -46,14 +50,20 @@ async function runJobs() {
 					authorization: `Bearer ${globalThis.__mietkartei_job_token}`,
 					'content-type': 'application/json'
 				},
-				body: '{}'
+				body: '{}',
+				signal: AbortSignal.timeout(5 * 60_000)
 			}
 		);
 		if (!response.ok) console.error(`[jobs] /api/jobs answered ${response.status}`);
 	} catch (error) {
 		console.error('[jobs] /api/jobs failed:', error);
+	} finally {
+		jobsRunning = false;
 	}
 }
+
+let jobStartTimer;
+let jobIntervalTimer;
 
 server.listen(port, host, () => {
 	console.log(
@@ -62,14 +72,33 @@ server.listen(port, host, () => {
 	// Without ORIGIN the Host header of each request names the app, and anyone can send any Host,
 	// so password reset mails only go out for requests to localhost.
 	if (!origin) console.warn('ORIGIN is not set: password reset mails only work at localhost.');
-	setTimeout(runJobs, 60_000).unref();
-	setInterval(runJobs, JOB_INTERVAL_MS).unref();
+	jobStartTimer = setTimeout(runJobs, 60_000).unref();
+	jobIntervalTimer = setInterval(runJobs, JOB_INTERVAL_MS).unref();
 });
 
+function closeDatabase() {
+	try {
+		globalThis.__mietkartei_close_db?.();
+	} catch (error) {
+		console.error('Closing database failed:', error);
+	}
+}
+
+let shuttingDown = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
 	process.on(signal, () => {
-		server.close(() => process.exit(0));
+		if (shuttingDown) return;
+		shuttingDown = true;
+		clearTimeout(jobStartTimer);
+		clearInterval(jobIntervalTimer);
+		server.close(() => {
+			closeDatabase();
+			process.exit(0);
+		});
 		server.closeIdleConnections();
-		setTimeout(() => process.exit(0), 10_000).unref();
+		setTimeout(() => {
+			closeDatabase();
+			process.exit(1);
+		}, 10_000).unref();
 	});
 }

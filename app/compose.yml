@@ -6,7 +6,8 @@ name: mietkartei
 
 services:
   app:
-    image: ghcr.io/oliverhennhoefer/mietkartei:${MIETKARTEI_TAG:-latest}
+    image: ghcr.io/oliverhennhoefer/mietkartei:${MIETKARTEI_TAG:-stable}
+    init: true
     restart: unless-stopped
     # Bound to localhost by default. Set MIETKARTEI_BIND to a private address such as the server's
     # Tailscale IP, or keep localhost and put an HTTPS reverse proxy in front with ORIGIN set.

@@ -200,6 +200,45 @@ describe('backUpDaily', () => {
 		expect(await backUpDaily(client, backup(day('2026-12-01')))).toBe(1);
 		expect(existsSync(join(root, 'backups', 'documents'))).toBe(false);
 	});
+
+	it('prunes old copies on a later run the same day after a missing file is restored', async () => {
+		const documents = join(root, 'documents', 'a');
+		mkdirSync(documents, { recursive: true });
+		writeFileSync(join(documents, 'eins'), 'Mietvertrag');
+		client.exec(`insert into documents values ('a/eins')`);
+		for (let date = 1; date <= keptDailyBackups; date += 1) {
+			await backUpDaily(client, backup(day(`2026-12-0${date}`)));
+		}
+		client.exec(`insert into documents values ('a/zwei')`);
+		await expect(backUpDaily(client, backup(day('2026-12-08')))).rejects.toThrow('neither');
+		writeFileSync(join(documents, 'zwei'), 'Nachtrag');
+		expect(await backUpDaily(client, backup(new Date('2026-12-08T04:00:00Z')))).toBe(0);
+		const copies = readdirSync(join(root, 'backups')).filter((file) => file.endsWith('.db'));
+		expect(copies).toHaveLength(keptDailyBackups);
+	});
+
+	it('still cleans the mirror when an older daily copy predates discarded_files', async () => {
+		const documents = join(root, 'documents', 'a');
+		mkdirSync(documents, { recursive: true });
+		writeFileSync(join(documents, 'eins'), 'Mietvertrag');
+		writeFileSync(join(documents, 'alt'), 'Veraltet');
+		await backUpDaily(client, backup(day('2026-12-02')));
+		// Pre-0073 backup has only `documents`, not `discarded_files`.
+		const oldCopy = new Sqlite(join(root, 'backups', 'mietkartei-2026-12-01.db'));
+		oldCopy.exec(
+			`create table documents (storage_key text); insert into documents values ('a/eins')`
+		);
+		oldCopy.close();
+		rmSync(join(documents, 'alt'));
+		await backUpDaily(client, backup(day('2026-12-03')));
+		expect(readdirSync(join(root, 'backups', 'documents', 'a'))).toEqual(['eins']);
+	});
+
+	it('cleans up partial snapshots when VACUUM INTO fails', async () => {
+		client.close();
+		await expect(backUpDaily(client, backup(day('2026-12-01')))).rejects.toThrow();
+		expect(readdirSync(join(root, 'backups'))).toEqual([]);
+	});
 });
 
 describe('backUpDatabase', () => {

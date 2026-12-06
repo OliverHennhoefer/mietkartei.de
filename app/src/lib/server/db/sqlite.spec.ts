@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from './index';
-import { assertWritable, createSqliteDatabase, openSqlite } from './sqlite';
+import { assertWritable, closeSqlite, createSqliteDatabase, openSqlite } from './sqlite';
 
 const env = vi.hoisted(() => ({ databasePath: '' }));
 vi.mock('$app/env/private', () => ({
@@ -113,11 +113,30 @@ describe('openSqlite', () => {
 			const db = openSqlite();
 			expect(existsSync(env.databasePath)).toBe(true);
 			expect(openSqlite()).toBe(db);
+			expect(client(db).pragma('busy_timeout', { simple: true })).toBe(5000);
 			expect(warn).toHaveBeenCalledOnce();
 			expect(warn.mock.calls[0][0]).toContain(`No database at ${env.databasePath}`);
-			client(db).close();
+			closeSqlite();
+			closeSqlite();
+			expect(client(db).open).toBe(false);
 		} finally {
 			warn.mockRestore();
+		}
+	});
+
+	it('closes the SQLite handle when migration fails and cleans up failed pre-migration backups', () => {
+		const path = join(root, 'broken.db');
+		expect(() => createSqliteDatabase(path, join(root, 'no-such-migrations'))).toThrow();
+		// A database with pending migrations fails cleanly when backups/ is not writable.
+		const staged = join(root, 'staged.db');
+		client(createSqliteDatabase(staged, olderMigrations(1))).close();
+		const backups = join(root, 'backups');
+		mkdirSync(backups, { recursive: true });
+		chmodSync(backups, 0o555);
+		try {
+			expect(() => createSqliteDatabase(staged)).toThrow();
+		} finally {
+			chmodSync(backups, 0o755);
 		}
 	});
 
@@ -125,10 +144,11 @@ describe('openSqlite', () => {
 		env.databasePath = join(root, 'mietkartei.db');
 		client(createSqliteDatabase(env.databasePath)).close();
 		vi.resetModules();
-		const { openSqlite: openFresh } = await import('./sqlite');
+		const { openSqlite: openFresh, closeSqlite: closeFresh } = await import('./sqlite');
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		try {
-			client(openFresh()).close();
+			openFresh();
+			closeFresh();
 			expect(warn).not.toHaveBeenCalled();
 		} finally {
 			warn.mockRestore();
