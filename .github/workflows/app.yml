@@ -105,7 +105,15 @@ jobs:
           npm audit --audit-level=high
 
       - name: Verify package signatures
-        run: npm audit signatures
+        run: |
+          for attempt in 1 2 3; do
+            if npm audit signatures; then
+              exit 0
+            fi
+            echo "::warning::npm audit signatures attempt $attempt failed, retrying."
+            sleep $((attempt * 5))
+          done
+          exit 1
 
       # The /api/e2e routes seed data without signing in; only the test servers may enable them.
       - name: Check that the test routes stay off in production

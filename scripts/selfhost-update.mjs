@@ -26,24 +26,45 @@ import { fileURLToPath } from 'node:url';
  * @returns {WranglerConfig}
  */
 export function parseJsonc(text) {
-	let json = '';
+	let noComments = '';
 	for (let index = 0; index < text.length; index += 1) {
 		const char = text[index];
 		if (char === '"') {
 			const start = index;
-			for (index += 1; text[index] !== '"'; index += 1) if (text[index] === '\\') index += 1;
-			json += text.slice(start, index + 1);
+			for (index += 1; index < text.length && text[index] !== '"'; index += 1) {
+				if (text[index] === '\\') index += 1;
+			}
+			if (index >= text.length) throw new Error('Unterminated string');
+			noComments += text.slice(start, index + 1);
 		} else if (char === '/' && text[index + 1] === '/') {
 			while (index < text.length && text[index] !== '\n') index += 1;
-			json += '\n';
+			noComments += '\n';
 		} else if (char === '/' && text[index + 1] === '*') {
-			index = text.indexOf('*/', index + 2) + 1;
-			if (index === 0) throw new Error('Unterminated comment');
+			const close = text.indexOf('*/', index + 2);
+			if (close === -1) throw new Error('Unterminated comment');
+			index = close + 1;
+		} else {
+			noComments += char;
+		}
+	}
+	let json = '';
+	for (let index = 0; index < noComments.length; index += 1) {
+		const char = noComments[index];
+		if (char === '"') {
+			const start = index;
+			for (index += 1; noComments[index] !== '"'; index += 1) {
+				if (noComments[index] === '\\') index += 1;
+			}
+			json += noComments.slice(start, index + 1);
+		} else if (char === ',') {
+			let next = index + 1;
+			while (next < noComments.length && /\s/.test(noComments[next])) next += 1;
+			if (noComments[next] !== '}' && noComments[next] !== ']') json += char;
 		} else {
 			json += char;
 		}
 	}
-	return JSON.parse(json.replace(/,(\s*[}\]])/g, '$1'));
+	return JSON.parse(json);
 }
 
 /**

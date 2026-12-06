@@ -10,6 +10,13 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.6.2] - 2026-12-06
+
+### Behoben
+
+- Mietvertrag und Mietänderung: Bei der Betriebskostenart „In der Miete enthalten“ bleibt das Betragsfeld für Betriebskosten jetzt ausgeblendet und es wird kein zusätzlicher Betrag gespeichert (analog zu Heizkosten bei eigenem Versorgungsvertrag des Mieters). Bestehende Inklusiv-Verträge mit einem früher gespeicherten Betrag behalten diesen beim Bearbeiten weiterhin ([#433](https://github.com/OliverHennhoefer/mietkartei.de/issues/433), [#434](https://github.com/OliverHennhoefer/mietkartei.de/pull/434)).
+- Selbst betreiben auf Cloudflare: Das Update-Skript (`scripts/selfhost-update.mjs`) liest benutzerdefinierte `wrangler.jsonc`-Dateien robuster, auch wenn Zeichenketten Kommas vor Klammern enthalten.
+
 ## [0.6.1] - 2026-12-06
 
 ### Geändert
@@ -220,7 +227,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.1...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.4.1...v0.5.0
