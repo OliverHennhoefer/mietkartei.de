@@ -5,6 +5,7 @@
 		heatingCostValueLabels,
 		leaseKindLabels,
 		operatingCostModelLabels,
+		operatingCostInclusiveHint,
 		operatingCostValueLabels,
 		rentModelLabels,
 		terminatedByLabels
@@ -275,9 +276,7 @@
 		<Field
 			label={operatingCostValueLabels[operatingCostModel]}
 			error={errors.operatingCostPrepayment}
-			hint={operatingCostModel === 'inclusive'
-				? 'Wird zur Kaltmiete addiert. Sind die Betriebskosten in der Kaltmiete enthalten, lass das Feld auf 0.'
-				: undefined}
+			hint={operatingCostModel === 'inclusive' ? operatingCostInclusiveHint : undefined}
 		>
 			<input
 				name="operatingCostPrepayment"

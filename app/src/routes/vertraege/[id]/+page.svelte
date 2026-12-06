@@ -17,8 +17,10 @@
 	import { personName } from '#lib/format.ts';
 	import {
 		heatingCostModelLabels,
+		heatingCostValueLabels,
 		leaseKindLabels,
 		operatingCostModelLabels,
+		operatingCostValueLabels,
 		rentModelLabels,
 		terminatedByLabels
 	} from '#lib/labels.ts';
@@ -255,10 +257,12 @@
 		<dt>Garage/Stellplatz</dt>
 		<dd><Money cents={data.currentRent.parkingRent} /></dd>
 	{/if}
-	<dt>Betriebskostenvorauszahlung</dt>
-	<dd><Money cents={data.currentRent.operatingCostPrepayment} /></dd>
+	{#if lease.operatingCostModel !== 'inclusive' || data.currentRent.operatingCostPrepayment !== 0}
+		<dt>{operatingCostValueLabels[lease.operatingCostModel]}</dt>
+		<dd><Money cents={data.currentRent.operatingCostPrepayment} /></dd>
+	{/if}
 	{#if lease.heatingCostModel !== 'tenant_contract' || data.currentRent.heatingCostPrepayment !== 0}
-		<dt>Heizkostenvorauszahlung</dt>
+		<dt>{heatingCostValueLabels[lease.heatingCostModel]}</dt>
 		<dd><Money cents={data.currentRent.heatingCostPrepayment} /></dd>
 	{/if}
 	<dt>Gesamtmiete</dt>
