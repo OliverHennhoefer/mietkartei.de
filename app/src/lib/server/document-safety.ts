@@ -1,6 +1,19 @@
-import { and, asc, eq, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	ne,
+	notInArray,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 import type { Database } from './db';
-import { chunkIds } from './db/batch';
+import { chunk, chunkIds, rowsPerStatement, runBatch } from './db/batch';
 import { discardedFiles, documentBackups, documents } from './db/schema';
 import { BACKUP_REFRESH_DAYS, getStorage, TRASH_DAYS, type Storage } from './storage';
 
@@ -69,9 +82,16 @@ export async function purgeDiscarded(
 	const unused = due.filter((row) => !row.used).map((row) => row.key);
 	// The files first: a failure leaves the rows, and the next run tries again.
 	if (unused.length > 0) await storage.deleteMany(unused);
-	for (const keys of chunkIds(due.map((row) => row.key))) {
-		await db.delete(discardedFiles).where(inArray(discardedFiles.storageKey, keys));
-	}
+	await runBatch(
+		db,
+		chunkIds(due.map((row) => row.key)).map((keys) =>
+			db
+				.delete(discardedFiles)
+				.where(
+					and(inArray(discardedFiles.storageKey, keys), lt(discardedFiles.discardedAt, before))
+				)
+		)
+	);
 	return unused.length + (await storage.purgeTrash(before));
 }
 
@@ -107,14 +127,31 @@ export async function backUpDocuments(
 		.orderBy(sql`${documentBackups.copiedAt} is not null`, asc(documentBackups.copiedAt))
 		.limit(BACKUP_BATCH);
 	let copied = 0;
-	for (const { key } of due) {
-		// undefined: the file is missing (the download says so); noted to try again a day later.
-		const size = (await backUp(key)) ?? null;
-		await db
-			.insert(documentBackups)
-			.values({ storageKey: key, size, copiedAt: now })
-			.onConflictDoUpdate({ target: documentBackups.storageKey, set: { size, copiedAt: now } });
-		if (size !== null) copied++;
+	const recorded: { storageKey: string; size: number | null; copiedAt: Date }[] = [];
+	try {
+		for (const { key } of due) {
+			// undefined: the file is missing (the download says so); noted to try again a day later.
+			const size = (await backUp(key)) ?? null;
+			recorded.push({ storageKey: key, size, copiedAt: now });
+			if (size !== null) copied++;
+		}
+	} finally {
+		// Record what already copied in one batch (cutting 200 D1 roundtrips down to a few
+		// statements), even if a later file fails.
+		if (recorded.length > 0) {
+			await runBatch(
+				db,
+				chunk(recorded, rowsPerStatement(documentBackups)).map((rows) =>
+					db
+						.insert(documentBackups)
+						.values(rows)
+						.onConflictDoUpdate({
+							target: documentBackups.storageKey,
+							set: { size: sql`excluded.size`, copiedAt: sql`excluded.copied_at` }
+						})
+				)
+			);
+		}
 	}
 	await db
 		.delete(documentBackups)
@@ -129,8 +166,16 @@ export async function backUpDocuments(
 
 /** The discarded files and backup rows of an account, for deleting it. */
 export function storageRowsOf(db: Database, prefix: string) {
+	if (!prefix.endsWith('/')) throw new Error(`Invalid storage prefix: ${prefix}`);
+	// '0' (0x30) follows '/' (0x2F) in ASCII, so >= prefix AND < end is an exact, wildcard-free
+	// range scan over the PRIMARY KEY index.
+	const end = `${prefix.slice(0, -1)}0`;
 	return [
-		db.delete(discardedFiles).where(sql`${discardedFiles.storageKey} like ${`${prefix}%`}`),
-		db.delete(documentBackups).where(sql`${documentBackups.storageKey} like ${`${prefix}%`}`)
+		db
+			.delete(discardedFiles)
+			.where(and(gte(discardedFiles.storageKey, prefix), lt(discardedFiles.storageKey, end))),
+		db
+			.delete(documentBackups)
+			.where(and(gte(documentBackups.storageKey, prefix), lt(documentBackups.storageKey, end)))
 	];
 }

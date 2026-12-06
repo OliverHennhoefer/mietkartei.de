@@ -9,7 +9,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	const accountId = requireAccount(locals);
 	const receipts = await receiptPackage(locals.db, accountId, params.id);
 	if (!receipts) error(404, 'Diese Abrechnung gibt es nicht.');
-	return new Response(receipts.bytes as Uint8Array<ArrayBuffer>, {
+	return new Response(receipts.body, {
 		headers: {
 			'content-type': 'application/zip',
 			'content-disposition': contentDisposition(receipts.filename),

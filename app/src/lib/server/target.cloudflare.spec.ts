@@ -45,13 +45,16 @@ describe('bindings on the cloudflare target', () => {
 
 	it('keeps documents in the R2 binding', async () => {
 		const put = vi.fn(async () => undefined);
-		workers.env.DOCUMENTS = { put };
+		const head = vi.fn(async (key: string) => (key === 'a/1' ? { key } : null));
+		workers.env.DOCUMENTS = { put, head };
 		const { getStorage } = await import('./storage');
 		const storage = await getStorage();
 		await storage.put('a/1', new Uint8Array([1]), 'application/pdf');
 		expect(put).toHaveBeenCalledWith('a/1', new Uint8Array([1]), {
 			httpMetadata: { contentType: 'application/pdf' }
 		});
+		expect(await storage.exists!('a/1')).toBe(true);
+		expect(await storage.exists!('a/2')).toBe(false);
 		expect(await getStorage()).toBe(storage);
 	});
 

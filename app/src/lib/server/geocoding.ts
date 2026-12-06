@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { GEOCODER_URL } from '$app/env/private';
 import type { Database } from './db/index.ts';
 import { properties } from './db/schema.ts';
@@ -95,8 +95,10 @@ export async function locateProperties(
 				and(
 					eq(properties.id, property.id),
 					eq(properties.accountId, accountId),
-					// Not over a newer answer for an address changed in the meantime.
-					or(isNull(properties.geocodedAddress), ne(properties.geocodedAddress, key))
+					// Only while the property still carries the address that was asked for.
+					eq(properties.street, property.street),
+					eq(properties.postalCode, property.postalCode),
+					eq(properties.city, property.city)
 				)
 			);
 	}

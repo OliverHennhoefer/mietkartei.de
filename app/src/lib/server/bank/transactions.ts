@@ -9,7 +9,7 @@ import { otherBookingKindLabels } from '../../labels';
 import { formatCents } from '../../money';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
-import { runBatch, selectInChunks } from '../db/batch';
+import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
 import {
 	bankAccounts,
@@ -549,10 +549,12 @@ export async function assignTransaction(
 	if (!transaction) return 'missing';
 	if (transaction.status !== 'unmatched') return 'not-open';
 	const leaseIds = [...new Set(input.parts.map((part) => part.leaseId))];
-	const ownLeases = await db
-		.select({ id: leases.id })
-		.from(leases)
-		.where(and(eq(leases.accountId, accountId), inArray(leases.id, leaseIds)));
+	const ownLeases = await selectInChunks(leaseIds, (group) =>
+		db
+			.select({ id: leases.id })
+			.from(leases)
+			.where(and(eq(leases.accountId, accountId), inArray(leases.id, group)))
+	);
 	if (ownLeases.length !== leaseIds.length) return 'unknown-lease';
 	const sum = input.parts.reduce((total, part) => total + part.amount, 0);
 	if (sum !== transaction.amount || input.parts.some((part) => part.amount === 0)) {
@@ -739,7 +741,10 @@ export async function assignExpense(
 		'matched',
 		'assign',
 		`${transactionLabel(transaction)} als ${rows.map(expenseSummary).join(', ')} zugeordnet`,
-		[db.insert(expenses).values(rows), ...remembered]
+		[
+			...chunk(rows, rowsPerStatement(expenses)).map((group) => db.insert(expenses).values(group)),
+			...remembered
+		]
 	);
 	return done ? 'assigned' : 'not-open';
 }

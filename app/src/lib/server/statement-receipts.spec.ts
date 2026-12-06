@@ -64,6 +64,10 @@ async function seed(storage: ReturnType<typeof memoryStorage>) {
 	return { statementId: created.id };
 }
 
+async function readStream(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+	return new Uint8Array(await new Response(body).arrayBuffer());
+}
+
 describe('receiptPackage', () => {
 	it('packs the overview and the documents of the allocable items, numbered', async () => {
 		const storage = memoryStorage();
@@ -74,7 +78,7 @@ describe('receiptPackage', () => {
 		const receipts = (await receiptPackage(db, 'a', statementId, { storage }))!;
 		expect(receipts.filename).toBe('Belege Betriebskostenabrechnung 2025 Haus.zip');
 		expect(receipts).toMatchObject({ files: 2, missing: 0 });
-		const files = unzipSync(receipts.bytes);
+		const files = unzipSync(await readStream(receipts.body));
 		// The overview first; the Kontoführung is not allocable and stays out.
 		expect(Object.keys(files)).toEqual([
 			RECEIPTS_OVERVIEW,
@@ -92,8 +96,28 @@ describe('receiptPackage', () => {
 		storage.files.delete(first);
 		const receipts = (await receiptPackage(db, 'a', statementId, { storage }))!;
 		expect(receipts).toMatchObject({ files: 1, missing: 1 });
-		expect(Object.keys(unzipSync(receipts.bytes))).toHaveLength(2);
+		expect(Object.keys(unzipSync(await readStream(receipts.body)))).toHaveLength(2);
 		expect(await receiptPackage(db, 'b', statementId, { storage })).toBeUndefined();
+	});
+
+	it('streams via get fallback when storage has no exists() and cleans up on cancel or error', async () => {
+		const storage = memoryStorage();
+		const { statementId } = await seed(storage);
+		const withoutExists = { ...storage, exists: undefined };
+		const receipts = (await receiptPackage(db, 'a', statementId, { storage: withoutExists }))!;
+		expect(receipts).toMatchObject({ files: 2, missing: 0 });
+		const reader = receipts.body.getReader();
+		await reader.read();
+		await reader.cancel('aborted');
+
+		const failingStorage = {
+			...storage,
+			get: async () => {
+				throw new Error('storage down');
+			}
+		};
+		const broken = (await receiptPackage(db, 'a', statementId, { storage: failingStorage }))!;
+		await expect(readStream(broken.body)).rejects.toThrow('storage down');
 	});
 
 	it('finds the documents of a statement with more items than D1 binds parameters', async () => {

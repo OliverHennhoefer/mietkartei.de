@@ -50,37 +50,30 @@ export function partedSource(
 
 export type StreetMap = { tiles: PMTiles; version: string };
 
-let opened: { at: number; map: Promise<StreetMap | null> } | undefined;
+let opened: { at: number; map: StreetMap | null } | undefined;
 
 /** How long an opened map is kept before the manifest is read again, for a new upload. */
 const KEEP_MS = 10 * 60 * 1000;
 
 /**
  * The street map, or null where none is set up or it could not be opened. Opened again every ten
- * minutes, and with the next call after a failure.
+ * minutes, and with the next call after a failure. Only the resolved value is cached, never an
+ * in-flight promise, so concurrent Workers requests never share R2 I/O.
  */
-export function getStreetMap(now = Date.now()): Promise<StreetMap | null> {
-	if (!opened || now - opened.at > KEEP_MS) {
-		opened = {
-			at: now,
-			map: (async () => {
-				try {
-					if (__DEPLOY_TARGET__ === 'cloudflare') {
-						const { openR2Map } = await import('./tiles-r2');
-						return await openR2Map();
-					}
-					const { openFileMap } = await import('./tiles-fs');
-					return await openFileMap();
-				} catch (error) {
-					console.error('[map] The street map could not be opened:', error);
-					// Not kept: the next call tries again instead of showing no map for ten minutes.
-					opened = undefined;
-					return null;
-				}
-			})()
-		};
+export async function getStreetMap(now = Date.now()): Promise<StreetMap | null> {
+	if (opened && now - opened.at <= KEEP_MS) return opened.map;
+	try {
+		const map =
+			__DEPLOY_TARGET__ === 'cloudflare'
+				? await (await import('./tiles-r2')).openR2Map()
+				: await (await import('./tiles-fs')).openFileMap();
+		opened = { at: now, map };
+		return map;
+	} catch (error) {
+		console.error('[map] The street map could not be opened:', error);
+		// Not kept: the next call tries again instead of showing no map for ten minutes.
+		return null;
 	}
-	return opened.map;
 }
 
 /** Forgets the opened map, so the next call opens it again; for tests. */

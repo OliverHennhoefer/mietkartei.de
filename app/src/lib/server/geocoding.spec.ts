@@ -146,4 +146,26 @@ describe('locateProperties', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('does not overwrite coordinates when the property address changed while geocoding', async () => {
+		const pending = await propertiesToLocate(db, 'a', 5);
+		const fetcher = vi.fn<typeof fetch>(async () => {
+			await db
+				.update(properties)
+				.set({
+					street: 'Neue Straße 9',
+					latitude: 48.137,
+					longitude: 11.576,
+					geocodedAddress: 'Neue Straße 9, 10115 Berlin'
+				})
+				.where(eq(properties.id, propertyId));
+			return hit('52.5', '13.4');
+		});
+		await locateProperties(db, 'a', pending, fetcher, async () => {});
+		expect(await stored()).toEqual({
+			latitude: 48.137,
+			longitude: 11.576,
+			geocodedAddress: 'Neue Straße 9, 10115 Berlin'
+		});
+	});
 });
