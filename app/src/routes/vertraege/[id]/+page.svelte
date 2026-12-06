@@ -257,8 +257,10 @@
 		<dt>Garage/Stellplatz</dt>
 		<dd><Money cents={data.currentRent.parkingRent} /></dd>
 	{/if}
-	<dt>{operatingCostValueLabels[lease.operatingCostModel]}</dt>
-	<dd><Money cents={data.currentRent.operatingCostPrepayment} /></dd>
+	{#if lease.operatingCostModel !== 'inclusive' || data.currentRent.operatingCostPrepayment !== 0}
+		<dt>{operatingCostValueLabels[lease.operatingCostModel]}</dt>
+		<dd><Money cents={data.currentRent.operatingCostPrepayment} /></dd>
+	{/if}
 	{#if lease.heatingCostModel !== 'tenant_contract' || data.currentRent.heatingCostPrepayment !== 0}
 		<dt>{heatingCostValueLabels[lease.heatingCostModel]}</dt>
 		<dd><Money cents={data.currentRent.heatingCostPrepayment} /></dd>

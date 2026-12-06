@@ -259,9 +259,9 @@
 	</table>
 </div>
 <p class="muted small">
-	Vorauszahlungen für Betriebs- und Heizkosten je Monat. Eine Änderung gilt auch für spätere
-	Einträge, die den bisherigen Betrag übernommen hatten: Eine Anpassung der Vorauszahlungen gilt
-	also auch nach einer schon angelegten Staffel. Die Miete bei Vertragsbeginn änderst du unter
+	Betriebs- und Heizkosten je Monat. Eine Änderung gilt auch für spätere Einträge, die den
+	bisherigen Betrag übernommen hatten: Eine Anpassung der Betriebs- oder Heizkosten gilt also auch
+	nach einer schon angelegten Staffel. Die Miete bei Vertragsbeginn änderst du unter
 	<a href="/vertraege/{lease.id}/bearbeiten">Mietvertrag bearbeiten</a>.
 </p>
 

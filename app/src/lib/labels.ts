@@ -79,7 +79,7 @@ export const heatingCostModelLabels: Record<HeatingCostModel, string> = {
 export const heatingCostValueLabels: Record<HeatingCostModel, string> = {
 	prepayment: 'Heizkostenvorauszahlung',
 	flat: 'Heizkostenpauschale',
-	tenant_contract: 'Heizkosten zahlt Mieter direkt'
+	tenant_contract: 'Heizkosten'
 };
 
 export const terminatedByLabels: Record<TerminatedBy, string> = {
