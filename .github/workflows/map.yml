@@ -59,12 +59,15 @@ jobs:
       - name: Install go-pmtiles
         env:
           GH_TOKEN: ${{ github.token }}
+          PMTILES_VERSION: "1.31.2"
+          PMTILES_SHA256: "3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f"
         run: |
           mkdir -p "$RUNNER_TEMP/pmtiles"
-          gh release download --repo protomaps/go-pmtiles --pattern '*_Linux_x86_64.tar.gz' \
-            --dir "$RUNNER_TEMP/pmtiles"
-          tar -xzf "$RUNNER_TEMP"/pmtiles/*.tar.gz -C "$RUNNER_TEMP/pmtiles" pmtiles
-          echo "$RUNNER_TEMP/pmtiles" >> "$GITHUB_PATH"
+          archive="go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          gh release download "v${PMTILES_VERSION}" --repo protomaps/go-pmtiles \
+            --pattern "$archive" --dir "$RUNNER_TEMP/pmtiles"
+          echo "${PMTILES_SHA256}  $RUNNER_TEMP/pmtiles/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/pmtiles/$archive" -C "$RUNNER_TEMP/pmtiles" pmtiles
 
       # Protomaps keeps the builds of the last days; take the newest one there is.
       - name: Find the newest Protomaps build
@@ -85,9 +88,9 @@ jobs:
         env:
           VERSION: ${{ steps.build.outputs.version }}
         run: |
-          pmtiles extract "https://build.protomaps.com/$VERSION.pmtiles" "$RUNNER_TEMP/germany.pmtiles" \
-            --bbox="$BBOX" --maxzoom="$MAX_ZOOM" --download-threads=8
-          pmtiles show "$RUNNER_TEMP/germany.pmtiles"
+          "$RUNNER_TEMP/pmtiles/pmtiles" extract "https://build.protomaps.com/$VERSION.pmtiles" \
+            "$RUNNER_TEMP/germany.pmtiles" --bbox="$BBOX" --maxzoom="$MAX_ZOOM" --download-threads=8
+          "$RUNNER_TEMP/pmtiles/pmtiles" show "$RUNNER_TEMP/germany.pmtiles"
           mkdir "$RUNNER_TEMP/parts"
           split -b "$PART_SIZE" -d -a 3 "$RUNNER_TEMP/germany.pmtiles" "$RUNNER_TEMP/parts/part-"
           size=$(stat -c %s "$RUNNER_TEMP/germany.pmtiles")

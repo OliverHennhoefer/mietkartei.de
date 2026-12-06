@@ -72,7 +72,7 @@ jobs:
           node scripts/filter-backup.ts "$RUNNER_TEMP/export.sql" "$RUNNER_TEMP/backup.sql" >> "$GITHUB_STEP_SUMMARY"
           rm "$RUNNER_TEMP/export.sql"
           # Should the export format change, the filter would keep everything: stop instead.
-          if grep -qE '^INSERT INTO "?(applicants|lettings)"? ' "$RUNNER_TEMP/backup.sql"; then
+          if grep -qE '^INSERT INTO "?(applicants|lettings|viewing_slots)"? ' "$RUNNER_TEMP/backup.sql"; then
             echo "The copy still holds Mietinteressenten; the export format may have changed." >&2
             exit 1
           fi
@@ -83,6 +83,10 @@ jobs:
           rm "$RUNNER_TEMP/backup.sql.gz"
           echo "Uploaded $name to the R2 bucket mietkartei-backups." >> "$GITHUB_STEP_SUMMARY"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Remove temporary copies
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/export.sql "$RUNNER_TEMP"/backup.sql "$RUNNER_TEMP"/backup.sql.rows "$RUNNER_TEMP"/backup.sql.gz
     outputs:
       name: ${{ steps.upload.outputs.name }}
 
@@ -125,5 +129,9 @@ jobs:
         run: |
           status=0
           npx tsx scripts/restore-drill.ts "$RUNNER_TEMP/copy.sql" || status=$?
-          rm "$RUNNER_TEMP/copy.sql"
+          rm -f "$RUNNER_TEMP/copy.sql"
           exit $status
+
+      - name: Remove temporary copy
+        if: always()
+        run: rm -f "$RUNNER_TEMP/copy.sql" "$RUNNER_TEMP/copy.sql.gz"

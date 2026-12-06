@@ -40,7 +40,7 @@ jobs:
           # A release image also carries a sha-* tag; only that tag is removed, the image stays.
           delete-tags: sha-*
           keep-n-tagged: 10
-          exclude-tags: latest,*.*
+          exclude-tags: latest,stable,*.*
           delete-untagged: true
           delete-orphaned-images: true
           dry-run: ${{ github.event_name == 'workflow_dispatch' && !inputs.delete }}

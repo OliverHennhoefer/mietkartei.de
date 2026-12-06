@@ -18,6 +18,11 @@ describe('keepBackupLine', () => {
 			)
 		).toBe(false);
 		expect(keepBackupLine(`INSERT INTO "lettings" ("id") VALUES('l1');`)).toBe(false);
+		expect(keepBackupLine(`INSERT INTO "viewing_slots" ("id") VALUES('v1');`)).toBe(false);
+		expect(keepBackupLine(`INSERT INTO viewing_slots VALUES ('v1');`)).toBe(false);
+		expect(() => keepBackupLine(`INSERT INTO "audit_log" VALUES('l1','a1');`)).toThrow(
+			'cannot be read'
+		);
 		expect(keepBackupLine('CREATE TABLE `applicants` (')).toBe(true);
 		expect(
 			keepBackupLine('CREATE INDEX `applicants_account_id_idx` ON `applicants` (`account_id`);')
