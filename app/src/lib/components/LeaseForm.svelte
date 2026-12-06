@@ -2,8 +2,10 @@
 	import { enhance } from '$app/forms';
 	import {
 		heatingCostModelLabels,
+		heatingCostValueLabels,
 		leaseKindLabels,
 		operatingCostModelLabels,
+		operatingCostValueLabels,
 		rentModelLabels,
 		terminatedByLabels
 	} from '../labels';
@@ -84,7 +86,12 @@
 	let rentModel = $state(values.rentModel || 'fixed');
 	// Follows the select, so the heating prepayment field disappears for a tenant's own contract.
 	// svelte-ignore state_referenced_locally
-	let heatingCostModel = $state(values.heatingCostModel || 'prepayment');
+	let heatingCostModel = $state((values.heatingCostModel || 'prepayment') as HeatingCostModel);
+	// Follows the select, so the amount fields are named after the chosen models.
+	// svelte-ignore state_referenced_locally
+	let operatingCostModel = $state(
+		(values.operatingCostModel || 'prepayment') as OperatingCostModel
+	);
 </script>
 
 <form method="POST" {action} class="card" use:enhance>
@@ -251,16 +258,27 @@
 				aria-invalid={invalid('securityDeposit')}
 			/>
 		</Field>
-		<Field label="Betriebskosten" error={errors.operatingCostModel}>
-			<select name="operatingCostModel" aria-invalid={invalid('operatingCostModel')} required>
+		<Field label="Betriebskostenart" error={errors.operatingCostModel} rowStart>
+			<select
+				name="operatingCostModel"
+				bind:value={operatingCostModel}
+				aria-invalid={invalid('operatingCostModel')}
+				required
+			>
 				{#each operatingCostModels as model (model)}
-					<option value={model} selected={(values.operatingCostModel || 'prepayment') === model}>
+					<option value={model}>
 						{operatingCostModelLabels[model]}
 					</option>
 				{/each}
 			</select>
 		</Field>
-		<Field label="Betriebskostenvorauszahlung" error={errors.operatingCostPrepayment}>
+		<Field
+			label={operatingCostValueLabels[operatingCostModel]}
+			error={errors.operatingCostPrepayment}
+			hint={operatingCostModel === 'inclusive'
+				? 'Wird zur Kaltmiete addiert. Sind die Betriebskosten in der Kaltmiete enthalten, lass das Feld auf 0.'
+				: undefined}
+		>
 			<input
 				name="operatingCostPrepayment"
 				defaultValue={values.operatingCostPrepayment ?? ''}
@@ -270,7 +288,7 @@
 			/>
 		</Field>
 		<Field
-			label="Heizkosten"
+			label="Heizkostenart"
 			error={errors.heatingCostModel}
 			hint={heatingCostModel === 'tenant_contract'
 				? 'Etwa bei einer Etagenheizung mit eigenem Gasvertrag: Der Mieter zahlt dir keine Heizkostenvorauszahlung. Wartung und Abgasmessung der Heizung legst du mit den Betriebskosten um.'
@@ -290,7 +308,7 @@
 			</select>
 		</Field>
 		{#if heatingCostModel !== 'tenant_contract'}
-			<Field label="Heizkostenvorauszahlung" error={errors.heatingCostPrepayment}>
+			<Field label={heatingCostValueLabels[heatingCostModel]} error={errors.heatingCostPrepayment}>
 				<input
 					name="heatingCostPrepayment"
 					defaultValue={values.heatingCostPrepayment ?? ''}

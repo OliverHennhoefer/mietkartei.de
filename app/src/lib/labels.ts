@@ -58,10 +58,24 @@ export const operatingCostModelLabels: Record<OperatingCostModel, string> = {
 	inclusive: 'In der Miete enthalten'
 };
 
+/** Label of the operating cost amount field, after the operating cost model. */
+export const operatingCostValueLabels: Record<OperatingCostModel, string> = {
+	prepayment: 'Betriebskostenvorauszahlung',
+	flat: 'Betriebskostenpauschale',
+	inclusive: 'Betriebskosten zusätzlich zur Kaltmiete'
+};
+
 export const heatingCostModelLabels: Record<HeatingCostModel, string> = {
 	prepayment: 'Vorauszahlung (wird abgerechnet)',
 	flat: 'Pauschale (wird nicht abgerechnet)',
 	tenant_contract: 'Mieter zahlt direkt an den Versorger (eigener Vertrag)'
+};
+
+/** Label of the heating cost amount field, after the heating cost model. */
+export const heatingCostValueLabels: Record<HeatingCostModel, string> = {
+	prepayment: 'Heizkostenvorauszahlung',
+	flat: 'Heizkostenpauschale',
+	tenant_contract: 'Heizkosten zahlt Mieter direkt'
 };
 
 export const terminatedByLabels: Record<TerminatedBy, string> = {
