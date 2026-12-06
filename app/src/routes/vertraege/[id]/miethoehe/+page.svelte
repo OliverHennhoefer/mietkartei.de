@@ -22,7 +22,14 @@
 	import { effectiveFrom, formatIndexValue, formatPercent } from '#lib/domain/index-rent.ts';
 	import { formatArea } from '#lib/format.ts';
 	import { rentOn, total } from '#lib/domain/rents.ts';
-	import { comparisonSourceLabels, rentChangeReasonLabels, rentModelLabels } from '#lib/labels.ts';
+	import {
+		comparisonSourceLabels,
+		heatingCostValueLabels,
+		operatingCostInclusiveHint,
+		operatingCostValueLabels,
+		rentChangeReasonLabels,
+		rentModelLabels
+	} from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain, parseAmount } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
@@ -682,7 +689,11 @@
 			aria-invalid={changeErrors?.parkingRent ? 'true' : undefined}
 		/>
 	</Field>
-	<Field label="Betriebskostenvorauszahlung" error={changeErrors?.operatingCostPrepayment}>
+	<Field
+		label={operatingCostValueLabels[lease.operatingCostModel]}
+		error={changeErrors?.operatingCostPrepayment}
+		hint={lease.operatingCostModel === 'inclusive' ? operatingCostInclusiveHint : undefined}
+	>
 		<input
 			name="operatingCostPrepayment"
 			inputmode="decimal"
@@ -693,7 +704,10 @@
 	</Field>
 	<!-- A tenant with an own supply contract pays no heating prepayment; the field stays away. -->
 	{#if lease.heatingCostModel !== 'tenant_contract'}
-		<Field label="Heizkostenvorauszahlung" error={changeErrors?.heatingCostPrepayment}>
+		<Field
+			label={heatingCostValueLabels[lease.heatingCostModel]}
+			error={changeErrors?.heatingCostPrepayment}
+		>
 			<input
 				name="heatingCostPrepayment"
 				inputmode="decimal"
