@@ -120,6 +120,14 @@ describe('parseLease', () => {
 		});
 	});
 
+	it('stores no operating cost prepayment when operating costs are included in the rent', () => {
+		const result = parse({ operatingCostModel: 'inclusive', operatingCostPrepayment: '120' });
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.data.operatingCostModel).toBe('inclusive');
+		expect(result.data.operatingCostPrepayment).toBe(0);
+	});
+
 	it('stores no heating prepayment for a tenant who pays the supplier directly', () => {
 		const result = parse({ heatingCostModel: 'tenant_contract', heatingCostPrepayment: '70' });
 		expect(result.ok).toBe(true);

@@ -95,7 +95,11 @@ export function parseLease(
 	const heatingCostModel = parser.oneOf('heatingCostModel', heatingCostModels);
 
 	const { baseRent, parkingRent } = parseRentAmounts(parser);
-	const operatingCostPrepayment = parser.money('operatingCostPrepayment', { required: false }) ?? 0;
+	// Under an inclusive rent the operating costs are already part of the base rent.
+	const operatingCostPrepayment =
+		operatingCostModel === 'inclusive'
+			? 0
+			: (parser.money('operatingCostPrepayment', { required: false }) ?? 0);
 	// A tenant with an own supply contract pays no heating prepayment to the landlord.
 	const heatingCostPrepayment =
 		heatingCostModel === 'tenant_contract'

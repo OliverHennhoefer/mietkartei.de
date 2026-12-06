@@ -25,7 +25,6 @@
 	import {
 		comparisonSourceLabels,
 		heatingCostValueLabels,
-		operatingCostInclusiveHint,
 		operatingCostValueLabels,
 		rentChangeReasonLabels,
 		rentModelLabels
@@ -689,19 +688,21 @@
 			aria-invalid={changeErrors?.parkingRent ? 'true' : undefined}
 		/>
 	</Field>
-	<Field
-		label={operatingCostValueLabels[lease.operatingCostModel]}
-		error={changeErrors?.operatingCostPrepayment}
-		hint={lease.operatingCostModel === 'inclusive' ? operatingCostInclusiveHint : undefined}
-	>
-		<input
-			name="operatingCostPrepayment"
-			inputmode="decimal"
-			defaultValue={changeValues?.operatingCostPrepayment ??
-				formatCentsPlain(data.changeDefaults.operatingCostPrepayment)}
-			aria-invalid={changeErrors?.operatingCostPrepayment ? 'true' : undefined}
-		/>
-	</Field>
+	<!-- Under an inclusive rent the operating costs are part of the base rent; the field stays away. -->
+	{#if lease.operatingCostModel !== 'inclusive'}
+		<Field
+			label={operatingCostValueLabels[lease.operatingCostModel]}
+			error={changeErrors?.operatingCostPrepayment}
+		>
+			<input
+				name="operatingCostPrepayment"
+				inputmode="decimal"
+				defaultValue={changeValues?.operatingCostPrepayment ??
+					formatCentsPlain(data.changeDefaults.operatingCostPrepayment)}
+				aria-invalid={changeErrors?.operatingCostPrepayment ? 'true' : undefined}
+			/>
+		</Field>
+	{/if}
 	<!-- A tenant with an own supply contract pays no heating prepayment; the field stays away. -->
 	{#if lease.heatingCostModel !== 'tenant_contract'}
 		<Field
