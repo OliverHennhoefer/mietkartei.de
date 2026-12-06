@@ -251,6 +251,7 @@
 				aria-invalid={invalid('securityDeposit')}
 			/>
 		</Field>
+		<div class="hidden sm:block" aria-hidden="true"></div> <!-- Platzhalter -->
 		<Field label="Betriebskosten" error={errors.operatingCostModel}>
 			<select name="operatingCostModel" aria-invalid={invalid('operatingCostModel')} required>
 				{#each operatingCostModels as model (model)}
