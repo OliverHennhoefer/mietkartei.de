@@ -1,3 +1,4 @@
+import { isIsoDate } from '../lib/dates';
 import { parseToolFile, toolFile, type ToolState } from '../lib/domain/statement-tool';
 
 // The draft of the tool in the browser's localStorage, so a reload or a second visit keeps the
@@ -78,7 +79,8 @@ export function clearRescuedDraft(): void {
 /** The day the entries were last saved as a file, or null. */
 export function fileSavedOn(): string | null {
 	try {
-		return localStorage.getItem(FILE_KEY);
+		const value = localStorage.getItem(FILE_KEY);
+		return value && isIsoDate(value) ? value : null;
 	} catch {
 		return null;
 	}

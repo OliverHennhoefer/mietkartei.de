@@ -80,5 +80,7 @@ describe('draft', () => {
 		forgetDraft();
 		expect(loadDraft(today)).toEqual({ rescued: false });
 		expect(fileSavedOn()).toBe(today);
+		markFileSaved('kein-datum');
+		expect(fileSavedOn()).toBeNull();
 	});
 });
