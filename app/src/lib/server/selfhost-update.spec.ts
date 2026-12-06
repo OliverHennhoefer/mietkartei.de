@@ -15,10 +15,14 @@ describe('wrangler.jsonc of a self-hosted copy after an update', () => {
 	const buckets = upstream.r2_buckets ?? [];
 
 	it('reads the comments and trailing commas of wrangler.jsonc', () => {
-		expect(parseJsonc('{\n// a\n"a": "x//y", /* b */ "b": [1, 2,],\n}')).toEqual({
-			a: 'x//y',
-			b: [1, 2]
-		});
+		expect(parseJsonc('{\n// a\n"a": "x//y, } \\" ,]", /* b */ "b": [1, 2 /* c */ ,],\n}')).toEqual(
+			{
+				a: 'x//y, } " ,]',
+				b: [1, 2]
+			}
+		);
+		expect(() => parseJsonc('{"a": "unterminated')).toThrow('Unterminated string');
+		expect(() => parseJsonc('{/* unterminated')).toThrow('Unterminated comment');
 		expect(database.binding).toBe('DB');
 	});
 

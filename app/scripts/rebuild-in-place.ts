@@ -18,7 +18,7 @@ const breakpoint = '--> statement-breakpoint';
 const statements = readFileSync(file, 'utf8')
 	.split(breakpoint)
 	.map((statement) => statement.trim())
-	.filter((statement) => statement && !/^PRAGMA foreign_keys=(OFF|ON);$/.test(statement));
+	.filter((statement) => statement && !/^PRAGMA foreign_keys\s*=\s*(OFF|ON);$/i.test(statement));
 
 const out = ['PRAGMA defer_foreign_keys = on;'];
 let rebuilt = 0;
@@ -40,13 +40,24 @@ for (let index = 0; index < statements.length; index++) {
 		console.error(`The rebuild of ${table} does not have the generated form; edit it by hand.`);
 		process.exit(1);
 	}
+	const create = statement.replace(`CREATE TABLE \`__new_${table}\``, `CREATE TABLE \`${table}\``);
+	const copyBack = insert
+		.replace(`INSERT INTO \`__new_${table}\``, `INSERT INTO \`${table}\``)
+		.replace(new RegExp(`FROM \`${table}\`;$`), `FROM \`__keep_${table}\`;`);
+	if (
+		create === statement ||
+		copyBack === insert ||
+		copyBack.includes(`\`__new_${table}\``) ||
+		!copyBack.includes(`FROM \`__keep_${table}\`;`)
+	) {
+		console.error(`Rewriting the rebuild of ${table} failed; edit it by hand.`);
+		process.exit(1);
+	}
 	out.push(
 		`CREATE TABLE \`__keep_${table}\` AS SELECT * FROM \`${table}\`;`,
 		drop,
-		statement.replace(`CREATE TABLE \`__new_${table}\``, `CREATE TABLE \`${table}\``),
-		insert
-			.replace(`INSERT INTO \`__new_${table}\``, `INSERT INTO \`${table}\``)
-			.replace(new RegExp(`FROM \`${table}\`;$`), `FROM \`__keep_${table}\`;`),
+		create,
+		copyBack,
 		`DROP TABLE \`__keep_${table}\`;`
 	);
 	rebuilt++;
