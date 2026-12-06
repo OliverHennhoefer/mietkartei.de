@@ -198,18 +198,33 @@ describe('leases', () => {
 		expect(await deleteLease(db, contextA, leaseId)).toBe('in-use');
 	});
 
-	it('deletes a lease without history with its rent rows and own documents', async () => {
-		const { unitId } = await seedUnit(db, 'a');
+	it('deletes a lease without history with its rent rows and own documents, keeping task photos', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
 		const tenantId = await seedTenant(db, 'a');
 		const leaseId = await seedLease(db, 'a', unitId, { tenantIds: [tenantId] });
+		const task = await createTask(db, contextA, {
+			title: 'Wasserschaden',
+			category: 'repair',
+			dueDate: null,
+			repeatMonths: null,
+			propertyId,
+			leaseId,
+			note: null
+		});
+		if (!task.ok) throw new Error(task.reason);
 		const contract = await store({ leaseId });
 		const withTenant = await store({ leaseId, tenantId });
+		const damagePhoto = await store({ leaseId, taskId: task.id });
 		const check = await leaseDeletion(db, 'a', leaseId);
 		expect(check.blockers).toEqual([]);
 		expect(check.removes).toContain('1 Dokument ohne andere Zuordnung');
 		expect(await deleteLease(db, contextA, leaseId, { storage })).toBe('deleted');
 		expect(await getDocument(db, 'a', contract)).toBeUndefined();
 		expect(await getDocument(db, 'a', withTenant)).toMatchObject({ leaseId: null, tenantId });
+		expect(await getDocument(db, 'a', damagePhoto)).toMatchObject({
+			leaseId: null,
+			taskId: task.id
+		});
 		expect(await db.select().from(leaseTenants)).toEqual([]);
 		expect(await deleteTenant(db, contextA, tenantId, { storage })).toBe('deleted');
 		expect(await integrityProblems(db)).toEqual([]);

@@ -1,10 +1,10 @@
-import { and, asc, count, eq, exists, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, exists, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { formatDate } from '../dates';
 import { personName, pluralize } from '../format';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
-import { runBatch, selectInChunks } from './db/batch';
+import { chunkIds, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
 	allocationKeyShares,
@@ -31,7 +31,7 @@ import {
 	tenants,
 	units
 } from './db/schema';
-import { deleteDocument } from './documents';
+import { discardFiles } from './document-safety';
 import { applicantAuditDeletesOnUnits, lettingsOnUnits } from './lettings';
 import type { Storage } from './storage';
 
@@ -69,6 +69,8 @@ type DocumentLinkIds = {
 	expenseIds?: string[];
 };
 
+type OrphanedDocument = { id: string; name: string };
+
 const documentLinkColumns = {
 	propertyIds: documents.propertyId,
 	unitIds: documents.unitId,
@@ -92,7 +94,7 @@ async function orphanedDocuments(
 	db: Database,
 	accountId: string,
 	deleted: DocumentLinkIds
-): Promise<string[]> {
+): Promise<OrphanedDocument[]> {
 	// One query per kind of link and group of ids, all side by side.
 	const groups = await Promise.all(
 		(Object.keys(documentLinkColumns) as (keyof DocumentLinkIds)[]).map((key) =>
@@ -112,22 +114,51 @@ async function orphanedDocuments(
 		])
 	) as Record<keyof DocumentLinkIds, Set<string>>;
 	return [...found.values()]
-		.filter((row) =>
-			(Object.keys(documentLinkFields) as (keyof DocumentLinkIds)[]).every((key) => {
-				const value = row[documentLinkFields[key]];
-				return value === null || sets[key].has(value);
-			})
+		.filter(
+			(row) =>
+				// Tasks survive lease/property deletion (only their link is cleared), so photos
+				// attached to a task stay attached to it and are never orphaned.
+				row.taskId === null &&
+				(Object.keys(documentLinkFields) as (keyof DocumentLinkIds)[]).every((key) => {
+					const value = row[documentLinkFields[key]];
+					return value === null || sets[key].has(value);
+				})
 		)
-		.map((row) => row.id);
+		.map((row) => ({ id: row.id, name: row.name }));
 }
 
-async function deleteDocuments(
+/**
+ * Statements to discard and delete orphaned documents in the same batch as the parent deletion,
+ * gated on every link column actually being null after deleteWithDependents cleared them.
+ */
+function deleteOrphanedDocumentStatements(
 	db: Database,
 	context: AuditContext,
-	ids: string[],
-	storage: Storage | undefined
-): Promise<void> {
-	for (const id of ids) await deleteDocument(db, context, id, { storage });
+	orphaned: readonly OrphanedDocument[],
+	options?: { storage?: Storage }
+) {
+	void options;
+	const statements = [];
+	for (const ids of chunkIds(orphaned.map((doc) => doc.id))) {
+		const where = and(
+			eq(documents.accountId, context.accountId),
+			inArray(documents.id, ids),
+			isNull(documents.propertyId),
+			isNull(documents.unitId),
+			isNull(documents.leaseId),
+			isNull(documents.tenantId),
+			isNull(documents.costItemId),
+			isNull(documents.expenseId),
+			isNull(documents.taskId)
+		);
+		statements.push(discardFiles(db, where), ...deleteWithDependents(db, documents, where));
+	}
+	for (const doc of orphaned) {
+		statements.push(
+			auditEntry(db, context, 'document', doc.id, 'delete', `Dokument ${doc.name} gelöscht`)
+		);
+	}
+	return statements;
 }
 
 async function countRows(
@@ -246,10 +277,10 @@ async function leaseRows(db: Database, accountId: string, leaseIds: string[]) {
 	return rows.map((row) => ({ ...row, tenantNames: names.get(row.id) ?? [] }));
 }
 
-function documentsLine(ids: string[]): string[] {
-	return ids.length === 0
+function documentsLine(orphaned: readonly OrphanedDocument[]): string[] {
+	return orphaned.length === 0
 		? []
-		: [`${pluralize(ids.length, 'Dokument', 'Dokumente')} ohne andere Zuordnung`];
+		: [`${pluralize(orphaned.length, 'Dokument', 'Dokumente')} ohne andere Zuordnung`];
 }
 
 function line(value: number, singular: string, plural: string, suffix = ''): string[] {
@@ -319,9 +350,9 @@ export async function deleteTenant(
 			tenants,
 			and(eq(tenants.accountId, accountId), eq(tenants.id, tenantId))
 		),
+		...deleteOrphanedDocumentStatements(db, context, orphaned, options),
 		auditEntry(db, context, 'tenant', tenantId, 'delete', `Mieter ${personName(existing)} gelöscht`)
 	]);
-	await deleteDocuments(db, context, orphaned, options?.storage);
 	return 'deleted';
 }
 
@@ -498,9 +529,9 @@ export async function deleteProperty(
 			properties,
 			and(eq(properties.accountId, accountId), eq(properties.id, propertyId))
 		),
+		...deleteOrphanedDocumentStatements(db, context, orphaned, options),
 		auditEntry(db, context, 'property', propertyId, 'delete', `Objekt ${existing.name} gelöscht`)
 	]);
-	await deleteDocuments(db, context, orphaned, options?.storage);
 	return 'deleted';
 }
 
@@ -577,6 +608,7 @@ export async function deleteUnit(
 	await runBatch(db, [
 		...(await applicantAuditDeletesOnUnits(db, accountId, [unitId])),
 		...deleteWithDependents(db, units, and(eq(units.accountId, accountId), eq(units.id, unitId))),
+		...deleteOrphanedDocumentStatements(db, context, orphaned, options),
 		auditEntry(
 			db,
 			context,
@@ -586,7 +618,6 @@ export async function deleteUnit(
 			`Einheit ${existing.name} in ${existing.propertyName} gelöscht`
 		)
 	]);
-	await deleteDocuments(db, context, orphaned, options?.storage);
 	return 'deleted';
 }
 
@@ -699,6 +730,7 @@ export async function deleteLease(
 				leases,
 				and(eq(leases.accountId, accountId), eq(leases.id, leaseId))
 			),
+			...deleteOrphanedDocumentStatements(db, context, orphaned, options),
 			auditEntry(
 				db,
 				context,
@@ -712,6 +744,5 @@ export async function deleteLease(
 		if ((await leaseDeletion(db, accountId, leaseId)).blockers.length > 0) return 'in-use';
 		throw cause;
 	}
-	await deleteDocuments(db, context, orphaned, options?.storage);
 	return 'deleted';
 }

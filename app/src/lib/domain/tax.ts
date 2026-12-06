@@ -267,17 +267,105 @@ function leaseIncome(input: TaxInput): TaxLeaseIncome[] {
 				}
 			];
 		}
-		const split = {
-			baseRent: share(received, baseRent, charged),
-			prepayments: share(received, prepayments, charged),
-			settlements: share(received, settlements, charged)
+		const components = { baseRent, prepayments, settlements, other };
+		const positiveTotal =
+			(baseRent > 0 ? baseRent : 0) +
+			(prepayments > 0 ? prepayments : 0) +
+			(settlements > 0 ? settlements : 0) +
+			(other > 0 ? other : 0);
+		const negativeTotal =
+			(baseRent < 0 ? baseRent : 0) +
+			(prepayments < 0 ? prepayments : 0) +
+			(settlements < 0 ? settlements : 0) +
+			(other < 0 ? other : 0);
+
+		const prorate = (
+			basis: typeof components,
+			whole: number
+		): Omit<TaxLeaseIncome, 'leaseId' | 'unitKind' | 'received' | 'charged' | 'prorated'> => {
+			const split = {
+				baseRent: share(received, basis.baseRent, whole),
+				prepayments: share(received, basis.prepayments, whole),
+				settlements: share(received, basis.settlements, whole),
+				other: share(received, basis.other, whole)
+			};
+			const residual =
+				received - (split.baseRent + split.prepayments + split.settlements + split.other);
+			if (residual !== 0) {
+				const keys = ['baseRent', 'prepayments', 'settlements', 'other'] as const;
+				let largest: (typeof keys)[number] = 'baseRent';
+				let max = -1;
+				for (const key of keys) {
+					const weight = Math.abs(basis[key]);
+					if (weight > max) {
+						max = weight;
+						largest = key;
+					}
+				}
+				split[largest] += residual;
+			}
+			const splitParking =
+				basis.baseRent > 0 && parkingRent > 0
+					? share(split.baseRent, parkingRent, basis.baseRent)
+					: 0;
+			return { ...split, parkingRent: splitParking };
 		};
+
+		if (received === 0) {
+			return [
+				{
+					...row,
+					baseRent: 0,
+					parkingRent: 0,
+					prepayments: 0,
+					settlements: 0,
+					other: 0,
+					prorated: true
+				}
+			];
+		}
+
+		const mixedSigns = positiveTotal > 0 && negativeTotal < 0;
+		const oppositeSign = (received > 0 && charged < 0) || (received < 0 && charged > 0);
+		if (oppositeSign || (mixedSigns && Math.abs(received) > Math.abs(charged))) {
+			// Positive charges and credits cancel in `charged`, so dividing by `charged` would
+			// invert signs or amplify amounts. Prorate across the charges of the payment's sign.
+			const sameSignTotal = received > 0 ? positiveTotal : negativeTotal;
+			if (sameSignTotal === 0) {
+				return [
+					{
+						...row,
+						baseRent: received > 0 ? received : 0,
+						parkingRent: 0,
+						prepayments: 0,
+						settlements: received < 0 ? received : 0,
+						other: 0,
+						prorated: true
+					}
+				];
+			}
+			const keep = (value: number) => ((received > 0 ? value > 0 : value < 0) ? value : 0);
+			return [
+				{
+					...row,
+					...prorate(
+						{
+							baseRent: keep(baseRent),
+							prepayments: keep(prepayments),
+							settlements: keep(settlements),
+							other: keep(other)
+						},
+						sameSignTotal
+					),
+					prorated: true
+				}
+			];
+		}
+
 		return [
 			{
 				...row,
-				...split,
-				parkingRent: share(received, parkingRent, charged),
-				other: received - split.baseRent - split.prepayments - split.settlements,
+				...prorate(components, charged),
 				prorated: true
 			}
 		];

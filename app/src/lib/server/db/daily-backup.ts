@@ -80,14 +80,25 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 		// Written under another name first, so a copy cut short never counts as the day's copy.
 		const partial = `${target}.partial`;
 		rmSync(partial, { force: true });
-		client.prepare('VACUUM INTO ?').run(partial);
-		renameSync(partial, target);
+		try {
+			client.prepare('VACUUM INTO ?').run(partial);
+			renameSync(partial, target);
+		} catch (error) {
+			rmSync(partial, { force: true });
+			throw error;
+		}
 	}
 	const { wanted, present, changed } = changedFiles();
 	if (wanted) {
 		for (const [path] of changed) {
 			await mkdir(dirname(join(mirror, path)), { recursive: true });
-			await copyFile(join(documentsDirectory, path), join(mirror, path));
+			try {
+				await copyFile(join(documentsDirectory, path), join(mirror, path));
+			} catch (error) {
+				// A file deleted while the backup was running is fine; snapshot verification below
+				// still catches any document missing from the mirror.
+				if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+			}
 		}
 		const known = knownKeys(
 			client,
@@ -105,7 +116,7 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 					.split(sep)
 					.join('/')
 					.replace(/\.type$/, '');
-				if (!wanted.has(path) && !known.has(key)) rmSync(join(mirror, path));
+				if (!wanted.has(path) && !known.has(key)) rmSync(join(mirror, path), { force: true });
 			}
 		}
 	}
@@ -115,17 +126,18 @@ export async function backUpDaily(client: Sqlite.Database, backup: DailyBackup):
 			`Daily backup incomplete: the documents in ${documentsDirectory} cannot be read.`
 		);
 	}
-	const missing = (
-		client.prepare('select storage_key from documents').pluck().all() as string[]
-	).filter((key) => !existsSync(join(mirror, ...key.split('/'))));
+	// Verify against today's snapshot so a document uploaded while the mirror copied does not
+	// fail the run falsely.
+	const missing = documentKeys(target).filter(
+		(key) => !existsSync(join(mirror, ...key.split('/')))
+	);
 	if (missing.length > 0) {
 		throw new Error(
 			`Daily backup incomplete: ${missing.length} documents are neither in ${documentsDirectory} nor in the backup, for example ${missing[0]}.`
 		);
 	}
-	if (!copyDue) return 0;
 	for (const old of copies().slice(0, -keptDailyBackups)) rmSync(join(backupDirectory, old));
-	return 1;
+	return copyDue ? 1 : 0;
 }
 
 /**
@@ -170,9 +182,33 @@ function files(root: string): Map<string, number> | undefined | null {
 	for (const entry of entries) {
 		if (!entry.isFile()) continue;
 		const path = join(entry.parentPath, entry.name);
-		found.set(relative(root, path), statSync(path).size);
+		try {
+			found.set(relative(root, path), statSync(path).size);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+		}
 	}
 	return found;
+}
+
+function documentKeys(path: string): string[] {
+	const snapshot = new Sqlite(path, { readonly: true, fileMustExist: true });
+	try {
+		snapshot.pragma('busy_timeout = 5000');
+		return snapshot.prepare('select storage_key from documents').pluck().all() as string[];
+	} finally {
+		snapshot.close();
+	}
+}
+
+function keysInDatabase(db: Sqlite.Database): string[] {
+	const hasDiscarded = db
+		.prepare("select 1 from sqlite_master where type = 'table' and name = 'discarded_files'")
+		.get();
+	const query = hasDiscarded
+		? 'select storage_key from documents union select storage_key from discarded_files'
+		: 'select storage_key from documents';
+	return db.prepare(query).pluck().all() as string[];
 }
 
 /**
@@ -180,13 +216,13 @@ function files(root: string): Map<string, number> | undefined | null {
  * the discarded files whose 30 days are not over. Undefined when a copy cannot be read.
  */
 function knownKeys(client: Sqlite.Database, copies: string[]): Set<string> | undefined {
-	const query = 'select storage_key from documents union select storage_key from discarded_files';
-	const known = new Set(client.prepare(query).pluck().all() as string[]);
+	const known = new Set(keysInDatabase(client));
 	for (const path of copies) {
 		let copy: Sqlite.Database | undefined;
 		try {
 			copy = new Sqlite(path, { readonly: true, fileMustExist: true });
-			for (const key of copy.prepare(query).pluck().all() as string[]) known.add(key);
+			copy.pragma('busy_timeout = 5000');
+			for (const key of keysInDatabase(copy)) known.add(key);
 		} catch {
 			return undefined;
 		} finally {

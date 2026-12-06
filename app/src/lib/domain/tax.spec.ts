@@ -200,6 +200,95 @@ describe('taxOverview', () => {
 		expect(taxOverview(input({ charges: [], payments: [] })).leases).toEqual([]);
 	});
 
+	it('does not invert or amplify prorated income when Guthaben credits offset rent charges', () => {
+		const janRent = { ...rents('l1')[0], parkingRent: 60_00 };
+		const bigCredit = {
+			...rents('l1')[0],
+			kind: 'statement_balance' as const,
+			baseRent: 0,
+			parkingRent: 0,
+			amount: -900_00
+		};
+		// Charged is -100 € (+600 rent +200 prepayments -900 credit), tenant paid January rent (+800 €).
+		const paidRentOnly = taxOverview(
+			input({
+				charges: [janRent, bigCredit],
+				payments: [{ leaseId: 'l1', date: '2025-01-03', amount: 800_00 }]
+			})
+		);
+		expect(paidRentOnly.leases[0]).toMatchObject({
+			baseRent: 600_00,
+			parkingRent: 60_00,
+			prepayments: 200_00,
+			settlements: 0,
+			other: 0,
+			prorated: true
+		});
+		// Near-zero net charged (+50 €) with +800 € paid does not amplify by 16x.
+		const nearZero = taxOverview(
+			input({
+				charges: [janRent, { ...bigCredit, amount: -750_00 }],
+				payments: [{ leaseId: 'l1', date: '2025-01-03', amount: 800_00 }]
+			})
+		);
+		expect(nearZero.leases[0]).toMatchObject({
+			baseRent: 600_00,
+			prepayments: 200_00,
+			settlements: 0,
+			other: 0
+		});
+		// Negative payout when rent was unpaid allocates to settlements, not negative Kaltmiete.
+		const paidCreditOnly = taxOverview(
+			input({
+				charges: [janRent, bigCredit],
+				payments: [{ leaseId: 'l1', date: '2025-02-01', amount: -900_00 }]
+			})
+		);
+		expect(paidCreditOnly.leases[0]).toMatchObject({
+			baseRent: 0,
+			parkingRent: 0,
+			prepayments: 0,
+			settlements: -900_00,
+			other: 0
+		});
+		// Opposite sign with no matching-sign charges falls back cleanly, and zero payment yields zeros.
+		const opposite = taxOverview(
+			input({
+				charges: [janRent],
+				payments: [{ leaseId: 'l1', date: '2025-02-01', amount: -50_00 }]
+			})
+		);
+		expect(opposite.leases[0]).toMatchObject({ baseRent: 0, settlements: -50_00, other: 0 });
+		const unpaid = taxOverview(input({ charges: [janRent], payments: [] }));
+		expect(unpaid.leases[0]).toMatchObject({
+			baseRent: 0,
+			prepayments: 0,
+			settlements: 0,
+			other: 0,
+			prorated: true
+		});
+		// Cent rounding residuals stay out of `other` when there are no `other` charges.
+		const rounding = taxOverview(
+			input({
+				charges: [
+					{
+						...rents('l1')[0],
+						baseRent: 100_00,
+						operatingCostPrepayment: 100_00,
+						heatingCostPrepayment: 0,
+						amount: 200_00
+					},
+					{ ...bigCredit, amount: 100_00 }
+				],
+				payments: [{ leaseId: 'l1', date: '2025-01-03', amount: 100_00 }]
+			})
+		);
+		expect(rounding.leases[0].other).toBe(0);
+		expect(
+			rounding.leases[0].baseRent + rounding.leases[0].prepayments + rounding.leases[0].settlements
+		).toBe(100_00);
+	});
+
 	it('sorts the expenses into the lines and keeps what is not deductible apart', () => {
 		const overview = taxOverview(
 			input({
