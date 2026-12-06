@@ -58,9 +58,11 @@ describe('entities', () => {
 	});
 
 	it('handles > inside quoted attributes and refuses excessive nesting depth', () => {
-		const root = parseXml('<a label="x > y">ok</a>');
+		const root = parseXml(`<a label="x > y" alt='p > q'>ok</a>`);
 		expect(root.attributes.label).toBe('x > y');
+		expect(root.attributes.alt).toBe('p > q');
 		expect(root.text).toBe('ok');
+		expect(() => parseXml('<a label="unclosed')).toThrow(XmlError);
 		const deep = '<a>'.repeat(260) + '</a>'.repeat(260);
 		expect(() => parseXml(deep)).toThrow(XmlError);
 	});

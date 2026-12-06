@@ -414,6 +414,25 @@ describe('restoreDocument', () => {
 		expect(row.storageKey).toBe(storageKey('b', documentId));
 		// Non-PDF bytes are downgraded to application/octet-stream instead of trusting export.json.
 		expect(row.mimeType).toBe('application/octet-stream');
+
+		// Real PDF bytes keep application/pdf without modifying the document row.
+		const pdfBytes = new TextEncoder().encode('%PDF-1.4\nrestored');
+		const validId = await storeDocument(
+			source,
+			contextA,
+			{ name: 'echt.pdf', mimeType: 'application/pdf', bytes: pdfBytes },
+			{ storage: memoryStorage() }
+		);
+		const freshTarget = await testDatabase();
+		const freshStorage = memoryStorage();
+		expect(await restoreExport(freshTarget, contextB, await collect(source, 'a'))).toMatchObject({
+			ok: true
+		});
+		expect(
+			await restoreDocument(freshTarget, 'b', validId, pdfBytes, { storage: freshStorage })
+		).toEqual({ ok: true });
+		const [validRow] = await freshTarget.select().from(documents).where(eq(documents.id, validId));
+		expect(validRow.mimeType).toBe('application/pdf');
 	});
 
 	it('rejects non-positive document sizes and malformed account fields in export.json', async () => {

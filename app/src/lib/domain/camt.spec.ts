@@ -380,6 +380,12 @@ describe('parseBankUpload', () => {
 			if (bombView.getUint32(offset, true) === 0x02014b50) bombView.setUint32(offset + 24, 0, true);
 		}
 		expect(unzipXml(bomb, 1024)).toBeUndefined();
+		const noEocd = new Uint8Array(30);
+		noEocd.set([0x50, 0x4b, 0x03, 0x04]);
+		expect(unzipXml(noEocd)).toBeUndefined();
+		const corrupt = zipSync({ 'a.xml': strToU8(camt053v8) }, { level: 9 });
+		corrupt[35] ^= 0xff;
+		expect(unzipXml(corrupt)).toBeUndefined();
 		expect(parseBankUpload(strToU8('<Document><toString/></Document>'))).toEqual({
 			ok: false,
 			reason: 'Die XML-Datei ist kein lesbarer camt-Kontoauszug.'

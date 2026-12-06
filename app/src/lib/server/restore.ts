@@ -358,11 +358,7 @@ export async function restoreExport(
 	}
 	if (!referencesStayInside(restored)) return { ok: false, reason: 'invalid' };
 	const restoredDocuments = restored.get(documents)!;
-	if (
-		restoredDocuments.some(
-			(row) => typeof row.size !== 'number' || !Number.isSafeInteger(row.size) || row.size <= 0
-		)
-	) {
+	if (restoredDocuments.some((row) => Number(row.size) <= 0)) {
 		return { ok: false, reason: 'malformed', fields: ['documents.size'] };
 	}
 	const documentBytes = restoredDocuments.reduce((total, row) => total + Number(row.size), 0);

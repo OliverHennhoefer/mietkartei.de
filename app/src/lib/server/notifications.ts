@@ -741,13 +741,9 @@ function isPrivateV4([a, b]: [number, number, number, number]): boolean {
 	);
 }
 
-/** Extracts an IPv4-mapped IPv6 address (e.g. `::ffff:7f00:1` or `::ffff:127.0.0.1`). */
+/** Extracts an IPv4-mapped IPv6 address (WHATWG URL normalizes it to `::ffff:xxxx:yyyy`). */
 function mappedIpv4(ipv6: string): [number, number, number, number] | undefined {
-	if (!ipv6.startsWith('::ffff:')) return undefined;
-	const tail = ipv6.slice(7);
-	const dotted = ipv4Octets(tail);
-	if (dotted) return dotted;
-	const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+	const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ipv6);
 	if (!hex) return undefined;
 	const high = parseInt(hex[1], 16);
 	const low = parseInt(hex[2], 16);
@@ -761,7 +757,6 @@ function mappedIpv4(ipv6: string): [number, number, number, number] | undefined 
  */
 function allowedWebhookHost(hostname: string, allowPrivate: boolean): boolean {
 	const host = hostname.toLowerCase().replace(/\.$/, '');
-	if (!host) return false;
 	if (host.startsWith('[') && host.endsWith(']')) {
 		const ipv6 = host.slice(1, -1);
 		const mapped = mappedIpv4(ipv6);

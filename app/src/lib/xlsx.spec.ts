@@ -147,6 +147,13 @@ describe('readXlsx with files of real spreadsheet programs', () => {
 		);
 		expect(() => readXlsx(bomb)).toThrow(XlsxError);
 
+		const corrupt = zipSync(
+			{ 'xl/worksheets/sheet1.xml': strToU8('<worksheet/>'.repeat(100)) },
+			{ level: 9 }
+		);
+		corrupt[58] ^= 0xff;
+		expect(() => readXlsx(corrupt)).toThrow(XlsxError);
+
 		expect(rowsToCsv([['a\rb', 'c']])).toBe('"a\rb";c\n');
 	});
 });
