@@ -105,20 +105,6 @@ describe('stripeRequest', () => {
 		);
 	});
 
-	it('wraps network and timeout errors in StripeError', async () => {
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async () => {
-				throw new TypeError('fetch failed');
-			})
-		);
-		await expect(stripeRequest('/v1/charges', {})).rejects.toMatchObject({
-			name: 'StripeError',
-			status: 0,
-			message: 'fetch failed'
-		});
-	});
-
 	it('builds a subscription checkout with the remaining trial days', async () => {
 		const calls = fakeFetch(200, { id: 'cs_1', url: 'http://stripe.test/pay' });
 		const session = await createCheckoutSession({

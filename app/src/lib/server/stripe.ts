@@ -54,22 +54,16 @@ export async function stripeRequest<T = Record<string, unknown>>(
 	const base = STRIPE_API_BASE.replace(/\/$/, '');
 	const body = encodeForm(params);
 	const url = method !== 'POST' && body ? `${base}${path}?${body}` : `${base}${path}`;
-	let response: Response;
-	let text: string;
-	try {
-		response = await fetch(url, {
-			method,
-			headers: {
-				authorization: `Bearer ${STRIPE_SECRET_KEY}`,
-				'content-type': 'application/x-www-form-urlencoded'
-			},
-			body: method === 'POST' ? body : undefined,
-			signal: AbortSignal.timeout(15_000)
-		});
-		text = await response.text();
-	} catch (cause) {
-		throw new StripeError(0, cause instanceof Error ? cause.message : String(cause));
-	}
+	const response = await fetch(url, {
+		method,
+		headers: {
+			authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+			'content-type': 'application/x-www-form-urlencoded'
+		},
+		body: method === 'POST' ? body : undefined,
+		signal: AbortSignal.timeout(15_000)
+	});
+	const text = await response.text();
 	let parsed: unknown;
 	try {
 		parsed = text ? JSON.parse(text) : {};

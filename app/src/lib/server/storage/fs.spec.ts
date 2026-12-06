@@ -120,6 +120,7 @@ describe('getStorage', () => {
 			'delete',
 			'deleteMany',
 			'deletePrefix',
+			'exists',
 			'get',
 			'purgeTrash',
 			'put'
