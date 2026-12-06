@@ -251,8 +251,19 @@ function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
 const isXmlEntry = (name: string) =>
 	/\.xml$/i.test(name) && !name.split('/').some((part) => part === '__MACOSX');
 
-/** Rejects archives whose central directory declares more than MAX_UNZIPPED_BYTES of XML. */
-function declaredXmlBytesExceedLimit(bytes: Uint8Array): boolean {
+/** Whether the archive ends with a ZIP end-of-central-directory record (not a truncated stub). */
+function hasEndOfCentralDirectory(bytes: Uint8Array): boolean {
+	if (bytes.length < 22) return false;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const earliest = Math.max(0, bytes.length - 65_557);
+	for (let offset = bytes.length - 22; offset >= earliest; offset--) {
+		if (view.getUint32(offset, true) === 0x06054b50) return true;
+	}
+	return false;
+}
+
+/** Rejects archives whose central directory declares more than `maxBytes` of XML. */
+function declaredXmlBytesExceedLimit(bytes: Uint8Array, maxBytes: number): boolean {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const decoder = new TextDecoder();
 	let declared = 0;
@@ -264,7 +275,7 @@ function declaredXmlBytesExceedLimit(bytes: Uint8Array): boolean {
 		const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
 		if (isXmlEntry(name)) {
 			declared += size;
-			if (declared > MAX_UNZIPPED_BYTES) return true;
+			if (declared > maxBytes) return true;
 		}
 	}
 	return false;
@@ -274,8 +285,17 @@ function declaredXmlBytesExceedLimit(bytes: Uint8Array): boolean {
  * The XML files of a ZIP in name order (banks number the statements, so the order is the
  * booking order). Undefined when the archive cannot be read or would unpack too large.
  */
-function unzipXml(bytes: Uint8Array): string[] | undefined {
-	if (!isZip(bytes) || declaredXmlBytesExceedLimit(bytes)) return undefined;
+export function unzipXml(
+	bytes: Uint8Array,
+	maxBytes: number = MAX_UNZIPPED_BYTES
+): string[] | undefined {
+	if (
+		!isZip(bytes) ||
+		!hasEndOfCentralDirectory(bytes) ||
+		declaredXmlBytesExceedLimit(bytes, maxBytes)
+	) {
+		return undefined;
+	}
 	const files: Record<string, Uint8Array> = {};
 	let total = 0;
 	let broken = false;
@@ -291,7 +311,7 @@ function unzipXml(bytes: Uint8Array): string[] | undefined {
 			}
 			partBytes += chunk.byteLength;
 			total += chunk.byteLength;
-			if (total > MAX_UNZIPPED_BYTES) {
+			if (total > maxBytes) {
 				broken = true;
 				entry.terminate();
 				return;

@@ -6,7 +6,8 @@ import {
 	parseBankUpload,
 	parseCamt,
 	parseCamtAmount,
-	restrictToAccount
+	restrictToAccount,
+	unzipXml
 } from './camt';
 
 // camt files as banks write them: 001.02 (still the most common in Germany) with a rent, an
@@ -373,15 +374,12 @@ describe('parseBankUpload', () => {
 			reason: 'Die ZIP-Datei lässt sich nicht entpacken.'
 		});
 		// Even when the central directory lies and declares 0 bytes, streaming inflation stops.
-		const bomb = zipSync({ 'a.xml': new Uint8Array(51 * 1024 * 1024) });
+		const bomb = zipSync({ 'a.xml': strToU8('<a/>'.repeat(1024)) });
 		const bombView = new DataView(bomb.buffer);
 		for (let offset = 0; offset < bomb.length - 4; offset++) {
 			if (bombView.getUint32(offset, true) === 0x02014b50) bombView.setUint32(offset + 24, 0, true);
 		}
-		expect(parseBankUpload(bomb)).toEqual({
-			ok: false,
-			reason: 'Die ZIP-Datei lässt sich nicht entpacken.'
-		});
+		expect(unzipXml(bomb, 1024)).toBeUndefined();
 		expect(parseBankUpload(strToU8('<Document><toString/></Document>'))).toEqual({
 			ok: false,
 			reason: 'Die XML-Datei ist kein lesbarer camt-Kontoauszug.'

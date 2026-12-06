@@ -360,11 +360,7 @@ export async function restoreExport(
 	const restoredDocuments = restored.get(documents)!;
 	if (
 		restoredDocuments.some(
-			(row) =>
-				typeof row.size !== 'number' ||
-				!Number.isSafeInteger(row.size) ||
-				row.size <= 0 ||
-				row.size > MAX_DOCUMENT_BYTES
+			(row) => typeof row.size !== 'number' || !Number.isSafeInteger(row.size) || row.size <= 0
 		)
 	) {
 		return { ok: false, reason: 'malformed', fields: ['documents.size'] };

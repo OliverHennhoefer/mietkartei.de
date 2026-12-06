@@ -141,7 +141,10 @@ describe('readXlsx with files of real spreadsheet programs', () => {
 		).join('');
 		expect(() => readXlsx(workbook(sparseRows))).toThrow(XlsxError);
 
-		const bomb = zipSync({ 'xl/worksheets/sheet1.xml': new Uint8Array(17 * 1024 * 1024) });
+		const bomb = zipSync(
+			{ 'xl/worksheets/sheet1.xml': new Uint8Array(17 * 1024 * 1024) },
+			{ level: 1 }
+		);
 		expect(() => readXlsx(bomb)).toThrow(XlsxError);
 
 		expect(rowsToCsv([['a\rb', 'c']])).toBe('"a\rb";c\n');
