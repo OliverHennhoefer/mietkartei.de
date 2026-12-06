@@ -159,3 +159,38 @@ export function checkCopy(
 	}
 	return { problems, notes };
 }
+
+/**
+ * Parses checkCopy() problem lines into counts keyed by rule or foreign-key pair:
+ * - `"N <rule>"` -> key `<rule>`, count `N`
+ * - repeated identical lines (e.g. `"<table> points at a missing row of <parent>"`) -> count of occurrences
+ */
+function countProblems(problems: readonly string[]): Map<string, { count: number; line: string }> {
+	const counts = new Map<string, { count: number; line: string }>();
+	for (const line of problems) {
+		const numbered = /^(\d+) (.+)$/.exec(line);
+		const key = numbered ? numbered[2] : line;
+		const value = numbered ? Number(numbered[1]) : 1;
+		counts.set(key, { count: (counts.get(key)?.count ?? 0) + value, line });
+	}
+	return counts;
+}
+
+/**
+ * Problems introduced or worsened by a migration: a rule or foreign-key pair counts as a
+ * regression when its violation count increased, while partial fixes (count decreased) pass.
+ */
+export function rehearsalRegressions(
+	before: readonly string[],
+	after: readonly string[]
+): string[] {
+	const prev = countProblems(before);
+	const next = countProblems(after);
+	const broken: string[] = [];
+	for (const [key, { count, line }] of next) {
+		const had = prev.get(key)?.count ?? 0;
+		if (count <= had) continue;
+		broken.push(had > 0 ? `${line} (${count}, was ${had})` : line);
+	}
+	return broken;
+}

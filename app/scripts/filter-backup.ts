@@ -20,17 +20,25 @@ const schema = createWriteStream(output);
 const rows = createWriteStream(rowsPath);
 let kept = 0;
 let dropped = 0;
-for await (const line of createInterface({ input: createReadStream(input), crlfDelay: Infinity })) {
-	if (keepBackupLine(line)) {
-		kept++;
-		const out = isRowLine(line) ? rows : schema;
-		if (!out.write(`${line}\n`)) await once(out, 'drain');
-	} else {
-		dropped++;
+try {
+	for await (const line of createInterface({
+		input: createReadStream(input),
+		crlfDelay: Infinity
+	})) {
+		if (keepBackupLine(line)) {
+			kept++;
+			const out = isRowLine(line) ? rows : schema;
+			if (!out.write(`${line}\n`)) await once(out, 'drain');
+		} else {
+			dropped++;
+		}
 	}
+	rows.end();
+	await once(rows, 'finish');
+	await pipeline(createReadStream(rowsPath), schema);
+} finally {
+	rows.destroy();
+	schema.destroy();
+	rmSync(rowsPath, { force: true });
 }
-rows.end();
-await once(rows, 'finish');
-await pipeline(createReadStream(rowsPath), schema);
-rmSync(rowsPath);
 console.log(`Kept ${kept} lines, left out ${dropped} rows of Mietinteressenten.`);

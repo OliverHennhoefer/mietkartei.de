@@ -19,7 +19,8 @@ export const excludedTables = ['applicants', 'lettings', 'viewing_slots'] as con
 /** The audit entities whose log lines stay out of the weekly copy. */
 export const excludedAuditEntities = ['applicant'] as const;
 
-const insert = /^INSERT INTO "([^"]+)" \(([^)]*)\) VALUES\(/;
+const insert =
+	/^INSERT INTO (?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*\(([^)]*)\))?\s+VALUES\s*\(/i;
 
 /**
  * The leading values of a VALUES list, split at the commas outside strings and parentheses, so an
@@ -75,9 +76,14 @@ export function isRowLine(line: string): boolean {
 export function keepBackupLine(line: string): boolean {
 	const match = insert.exec(line);
 	if (!match) return true;
-	const [prefix, table, columnList] = match;
+	const prefix = match[0];
+	const table = match[1] ?? match[2];
+	const columnList = match[3];
 	if ((excludedTables as readonly string[]).includes(table)) return false;
 	if (table !== 'audit_log') return true;
+	if (!columnList) {
+		throw new Error(`The columns of a line of audit_log cannot be read: ${line.slice(0, 80)}`);
+	}
 	const columns = columnList.split(',').map((column) => column.trim().replace(/^"|"$/g, ''));
 	const position = columns.indexOf('entity');
 	if (position === -1) return true;

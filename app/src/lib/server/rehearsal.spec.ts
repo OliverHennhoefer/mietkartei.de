@@ -1,7 +1,13 @@
 import Sqlite from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { createSqliteDatabase } from './db/sqlite';
-import { checkCopy, compareSnapshots, outdatedCheck, snapshot } from './rehearsal';
+import {
+	checkCopy,
+	compareSnapshots,
+	outdatedCheck,
+	rehearsalRegressions,
+	snapshot
+} from './rehearsal';
 
 /** An empty database with the schema of the migrations. */
 const migrated = () =>
@@ -141,5 +147,18 @@ describe('checkCopy', () => {
 		expect(problems).toContainEqual(
 			expect.stringMatching(/^audit_log points at a missing row of /)
 		);
+	});
+});
+
+describe('rehearsalRegressions', () => {
+	it('flags increased foreign-key or rule counts and accepts unchanged or improved counts', () => {
+		const fk = 'leases points at a missing row of units';
+		expect(rehearsalRegressions([fk], [fk, fk, fk])).toEqual([`${fk} (3, was 1)`]);
+		expect(rehearsalRegressions(['2 broken rules'], ['1 broken rules'])).toEqual([]);
+		expect(rehearsalRegressions(['1 broken rules'], ['1 broken rules'])).toEqual([]);
+		expect(rehearsalRegressions(['1 broken rules'], ['3 broken rules'])).toEqual([
+			'3 broken rules (3, was 1)'
+		]);
+		expect(rehearsalRegressions([], ['1 new problem'])).toEqual(['1 new problem']);
 	});
 });
