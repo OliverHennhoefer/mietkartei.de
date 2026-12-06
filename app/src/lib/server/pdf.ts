@@ -6,6 +6,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { contentDisposition } from '../domain/documents';
 import { giroCodeModules, type GiroCode } from '../domain/girocode';
+import { modulesPath } from '../domain/qr';
 import {
 	blocksOf,
 	type Letter,
@@ -337,22 +338,8 @@ function writeGiroCode(ctx: Context, code: GiroCode): void {
 	ensureSpace(ctx, height);
 	const { page, y: top } = ctx.cursor;
 
-	// One path of horizontal runs, so no seams show between neighbouring modules.
 	const modules = giroCodeModules(code.payload);
-	const runs: string[] = [];
-	modules.forEach((row, y) => {
-		let x = 0;
-		while (x < row.length) {
-			if (!row[x]) {
-				x++;
-				continue;
-			}
-			const start = x;
-			while (x < row.length && row[x]) x++;
-			runs.push(`M${start} ${y}h${x - start}v1h${start - x}z`);
-		}
-	});
-	page.drawSvgPath(runs.join(''), {
+	page.drawSvgPath(modulesPath(modules), {
 		x: MARGIN_LEFT,
 		y: top,
 		scale: GIROCODE_SIZE / modules.length,

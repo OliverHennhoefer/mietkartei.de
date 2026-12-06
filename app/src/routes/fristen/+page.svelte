@@ -1,7 +1,6 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import { daysBetween, formatDate } from '#lib/dates.ts';
-	import { pluralize } from '#lib/format.ts';
+	import { daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -9,15 +8,6 @@
 	const monthFormat = new Intl.DateTimeFormat('de-DE', { month: 'short', timeZone: 'UTC' });
 	const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 
-	/** "heute", "morgen", "in 7 Tagen", "in 3 Monaten" or "überfällig seit 2 Tagen". */
-	function relative(date: string): string {
-		const days = daysBetween(data.today, date);
-		if (days < 0) return `überfällig seit ${pluralize(-days, 'Tag', 'Tagen')}`;
-		if (days === 0) return 'heute';
-		if (days === 1) return 'morgen';
-		if (days < 60) return `in ${pluralize(days, 'Tag', 'Tagen')}`;
-		return `in ${pluralize(Math.round(days / 30), 'Monat', 'Monaten')}`;
-	}
 	/** Due within two weeks: marked in neon. */
 	const soon = (date: string) => daysBetween(data.today, date) <= 14;
 </script>
@@ -39,7 +29,7 @@
 					{#if deadline.detail}<span class="muted small">{deadline.detail}</span>{/if}
 				</span>
 				<span class="due">
-					<span class="relative">{relative(deadline.date)}</span>
+					<span class="relative">{dueIn(data.today, deadline.date)}</span>
 					<span class="muted">{formatDate(deadline.date)}</span>
 				</span>
 			</li>
