@@ -419,18 +419,14 @@ describe('restoreDocument', () => {
 	it('rejects non-positive document sizes and malformed account fields in export.json', async () => {
 		await seedSource();
 		const exported = await collect(source, 'a');
-		const negDocs = structuredClone(exported) as {
-			tables: { documents: Record<string, unknown>[]; accounts: Record<string, unknown>[] };
-		};
+		const negDocs = structuredClone(exported);
 		negDocs.tables.documents[0].size = -500;
 		expect(await restoreExport(target, contextB, negDocs)).toEqual({
 			ok: false,
 			reason: 'malformed',
 			fields: ['documents.size']
 		});
-		const badAccount = structuredClone(exported) as {
-			tables: { accounts: Record<string, unknown>[] };
-		};
+		const badAccount = structuredClone(exported);
 		badAccount.tables.accounts[0].name = null;
 		expect(await restoreExport(target, contextB, badAccount)).toEqual({
 			ok: false,

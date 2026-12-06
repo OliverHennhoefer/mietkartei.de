@@ -104,7 +104,7 @@ export const actions: Actions = {
 		const user = requireUser(locals);
 		if (DEMO) return fail(400, { refused: 'In der Demo werden keine Hinweise verschickt.' });
 		const limiter = await getAuthLimiter();
-		if (!(await limiter.limit(`notification-test:${user.id}`))) {
+		if (!(await limiter.limit(`notification-push:${user.id}`))) {
 			return fail(429, {
 				refused: 'Zu viele Tests in kurzer Zeit. Bitte warte eine Minute.'
 			});

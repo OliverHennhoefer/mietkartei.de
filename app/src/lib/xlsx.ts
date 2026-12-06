@@ -89,10 +89,6 @@ function unpackXlsx(bytes: Uint8Array): Record<string, Uint8Array> {
 		const wanted =
 			(entry.name.startsWith('xl/') && entry.name.endsWith('.xml')) || entry.name.endsWith('.rels');
 		if (!wanted) return;
-		if ((entry.originalSize ?? 0) > MAX_PART_BYTES) {
-			failure = new XlsxError('Teil zu groß');
-			return;
-		}
 		const chunks: Uint8Array[] = [];
 		let partBytes = 0;
 		entry.ondata = (error, chunk, final) => {
@@ -124,7 +120,6 @@ function unpackXlsx(bytes: Uint8Array): Record<string, Uint8Array> {
 	} catch (error) {
 		throw error instanceof XlsxError ? error : new XlsxError('Keine ZIP-Datei');
 	}
-	if (failure) throw failure;
 	return files;
 }
 

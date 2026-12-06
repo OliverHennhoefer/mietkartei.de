@@ -281,10 +281,6 @@ function unzipXml(bytes: Uint8Array): string[] | undefined {
 	let broken = false;
 	const unzip = new Unzip((entry: UnzipFile) => {
 		if (broken || !isXmlEntry(entry.name)) return;
-		if ((entry.originalSize ?? 0) > MAX_UNZIPPED_BYTES) {
-			broken = true;
-			return;
-		}
 		const chunks: Uint8Array[] = [];
 		let partBytes = 0;
 		entry.ondata = (error, chunk, final) => {
@@ -316,7 +312,6 @@ function unzipXml(bytes: Uint8Array): string[] | undefined {
 	} catch {
 		return undefined;
 	}
-	if (broken) return undefined;
 	return Object.keys(files)
 		.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
 		.map((name) => decodeCsv(files[name]));
