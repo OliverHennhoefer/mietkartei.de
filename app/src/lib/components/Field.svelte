@@ -15,8 +15,17 @@
 		error,
 		hint,
 		note,
+		rowStart = false,
 		children
-	}: { label: string; error?: string; hint?: string; note?: string; children: Snippet } = $props();
+	}: {
+		label: string;
+		error?: string;
+		hint?: string;
+		note?: string;
+		/** Starts a new row of the form grid, so a select and its amount field share one row. */
+		rowStart?: boolean;
+		children: Snippet;
+	} = $props();
 
 	const tipId = $props.id();
 	let labelElement: HTMLLabelElement;
@@ -39,7 +48,7 @@
 </script>
 
 <!-- The (?) is outside the label: a button inside it would take the label's click and name. -->
-<div class="field">
+<div class="field" class:row-start={rowStart}>
 	<label bind:this={labelElement}>
 		<span class="title"><FieldLabel {label} /></span>
 		<span class="control">
@@ -66,6 +75,9 @@
 	:global(:is(form.card, .form)) > .field {
 		grid-row: span 2;
 		grid-template-rows: subgrid;
+	}
+	.row-start {
+		grid-column-start: 1;
 	}
 	.field > label {
 		display: contents;
