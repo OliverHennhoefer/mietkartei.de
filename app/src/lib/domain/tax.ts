@@ -268,16 +268,9 @@ function leaseIncome(input: TaxInput): TaxLeaseIncome[] {
 			];
 		}
 		const components = { baseRent, prepayments, settlements, other };
-		const positiveTotal =
-			(baseRent > 0 ? baseRent : 0) +
-			(prepayments > 0 ? prepayments : 0) +
-			(settlements > 0 ? settlements : 0) +
-			(other > 0 ? other : 0);
-		const negativeTotal =
-			(baseRent < 0 ? baseRent : 0) +
-			(prepayments < 0 ? prepayments : 0) +
-			(settlements < 0 ? settlements : 0) +
-			(other < 0 ? other : 0);
+		const values = Object.values(components);
+		const positiveTotal = values.reduce((sum, value) => sum + (value > 0 ? value : 0), 0);
+		const negativeTotal = values.reduce((sum, value) => sum + (value < 0 ? value : 0), 0);
 
 		const prorate = (
 			basis: typeof components,

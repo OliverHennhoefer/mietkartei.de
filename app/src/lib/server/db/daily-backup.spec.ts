@@ -233,6 +233,12 @@ describe('backUpDaily', () => {
 		await backUpDaily(client, backup(day('2026-12-03')));
 		expect(readdirSync(join(root, 'backups', 'documents', 'a'))).toEqual(['eins']);
 	});
+
+	it('cleans up partial snapshots when VACUUM INTO fails', async () => {
+		client.close();
+		await expect(backUpDaily(client, backup(day('2026-12-01')))).rejects.toThrow();
+		expect(readdirSync(join(root, 'backups'))).toEqual([]);
+	});
 });
 
 describe('backUpDatabase', () => {

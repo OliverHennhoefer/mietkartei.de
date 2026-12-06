@@ -259,6 +259,17 @@ describe('taxOverview', () => {
 			})
 		);
 		expect(opposite.leases[0]).toMatchObject({ baseRent: 0, settlements: -50_00, other: 0 });
+		const oppositePositive = taxOverview(
+			input({
+				charges: [bigCredit],
+				payments: [{ leaseId: 'l1', date: '2025-02-01', amount: 50_00 }]
+			})
+		);
+		expect(oppositePositive.leases[0]).toMatchObject({
+			baseRent: 50_00,
+			settlements: 0,
+			other: 0
+		});
 		const unpaid = taxOverview(input({ charges: [janRent], payments: [] }));
 		expect(unpaid.leases[0]).toMatchObject({
 			baseRent: 0,

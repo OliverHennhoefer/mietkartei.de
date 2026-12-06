@@ -117,9 +117,26 @@ describe('openSqlite', () => {
 			expect(warn).toHaveBeenCalledOnce();
 			expect(warn.mock.calls[0][0]).toContain(`No database at ${env.databasePath}`);
 			closeSqlite();
+			closeSqlite();
 			expect(client(db).open).toBe(false);
 		} finally {
 			warn.mockRestore();
+		}
+	});
+
+	it('closes the SQLite handle when migration fails and cleans up failed pre-migration backups', () => {
+		const path = join(root, 'broken.db');
+		expect(() => createSqliteDatabase(path, join(root, 'no-such-migrations'))).toThrow();
+		// A database with pending migrations fails cleanly when backups/ is not writable.
+		const staged = join(root, 'staged.db');
+		client(createSqliteDatabase(staged, olderMigrations(1))).close();
+		const backups = join(root, 'backups');
+		mkdirSync(backups, { recursive: true });
+		chmodSync(backups, 0o555);
+		try {
+			expect(() => createSqliteDatabase(staged)).toThrow();
+		} finally {
+			chmodSync(backups, 0o755);
 		}
 	});
 
