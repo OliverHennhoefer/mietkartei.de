@@ -62,12 +62,8 @@ export const operatingCostModelLabels: Record<OperatingCostModel, string> = {
 export const operatingCostValueLabels: Record<OperatingCostModel, string> = {
 	prepayment: 'Betriebskostenvorauszahlung',
 	flat: 'Betriebskostenpauschale',
-	inclusive: 'Betriebskosten zusätzlich zur Kaltmiete'
+	inclusive: 'Betriebskosten'
 };
-
-/** Hint at the operating cost amount under an inclusive rent: the total rent adds it to the base rent. */
-export const operatingCostInclusiveHint =
-	'Wird zur Kaltmiete addiert. Sind die Betriebskosten in der Kaltmiete enthalten, lass das Feld auf 0.';
 
 export const heatingCostModelLabels: Record<HeatingCostModel, string> = {
 	prepayment: 'Vorauszahlung (wird abgerechnet)',

@@ -5,7 +5,6 @@
 		heatingCostValueLabels,
 		leaseKindLabels,
 		operatingCostModelLabels,
-		operatingCostInclusiveHint,
 		operatingCostValueLabels,
 		rentModelLabels,
 		terminatedByLabels
@@ -92,6 +91,13 @@
 	// svelte-ignore state_referenced_locally
 	let operatingCostModel = $state(
 		(values.operatingCostModel || 'prepayment') as OperatingCostModel
+	);
+	// Keep the field visible only when editing a legacy inclusive lease that already stored a
+	// non-zero amount, so saving an unrelated edit does not silently drop it to 0.
+	const keepLegacyInclusiveOperatingCost = $derived(
+		mode === 'edit' &&
+			lease?.operatingCostModel === 'inclusive' &&
+			lease.operatingCostPrepayment !== 0
 	);
 </script>
 
@@ -259,7 +265,14 @@
 				aria-invalid={invalid('securityDeposit')}
 			/>
 		</Field>
-		<Field label="Betriebskostenart" error={errors.operatingCostModel} rowStart>
+		<Field
+			label="Betriebskostenart"
+			error={errors.operatingCostModel}
+			hint={operatingCostModel === 'inclusive'
+				? 'Die Betriebskosten sind in der Kaltmiete enthalten; es fällt kein gesonderter Betrag an und es wird keine Betriebskostenabrechnung erstellt.'
+				: undefined}
+			rowStart
+		>
 			<select
 				name="operatingCostModel"
 				bind:value={operatingCostModel}
@@ -273,25 +286,27 @@
 				{/each}
 			</select>
 		</Field>
-		<Field
-			label={operatingCostValueLabels[operatingCostModel]}
-			error={errors.operatingCostPrepayment}
-			hint={operatingCostModel === 'inclusive' ? operatingCostInclusiveHint : undefined}
-		>
-			<input
-				name="operatingCostPrepayment"
-				defaultValue={values.operatingCostPrepayment ?? ''}
-				inputmode="decimal"
-				placeholder="0"
-				aria-invalid={invalid('operatingCostPrepayment')}
-			/>
-		</Field>
+		{#if operatingCostModel !== 'inclusive' || keepLegacyInclusiveOperatingCost}
+			<Field
+				label={operatingCostValueLabels[operatingCostModel]}
+				error={errors.operatingCostPrepayment}
+			>
+				<input
+					name="operatingCostPrepayment"
+					defaultValue={values.operatingCostPrepayment ?? ''}
+					inputmode="decimal"
+					placeholder="0"
+					aria-invalid={invalid('operatingCostPrepayment')}
+				/>
+			</Field>
+		{/if}
 		<Field
 			label="Heizkostenart"
 			error={errors.heatingCostModel}
 			hint={heatingCostModel === 'tenant_contract'
 				? 'Etwa bei einer Etagenheizung mit eigenem Gasvertrag: Der Mieter zahlt dir keine Heizkostenvorauszahlung. Wartung und Abgasmessung der Heizung legst du mit den Betriebskosten um.'
 				: undefined}
+			rowStart
 		>
 			<select
 				name="heatingCostModel"
