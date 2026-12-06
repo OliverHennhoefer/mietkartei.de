@@ -62,7 +62,7 @@ export const operatingCostModelLabels: Record<OperatingCostModel, string> = {
 export const operatingCostValueLabels: Record<OperatingCostModel, string> = {
 	prepayment: 'Betriebskostenvorauszahlung',
 	flat: 'Betriebskostenpauschale',
-	inclusive: 'Betriebskostenanteil'
+	inclusive: 'Betriebskosten zusätzlich zur Kaltmiete'
 };
 
 export const heatingCostModelLabels: Record<HeatingCostModel, string> = {
