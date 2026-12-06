@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate';
+import { Unzip, UnzipInflate, type UnzipFile } from 'fflate';
 import { child, children, parseXml, XmlError, type XmlElement } from './xml';
 
 // Reads the first worksheet of an Excel file (.xlsx, Office Open XML) into rows of text, for the
@@ -12,8 +12,10 @@ export function isXlsx(bytes: Uint8Array): boolean {
 	return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 }
 
-/** What one file of the archive may unpack to; an upload of 2 MB is far below in practice. */
-const MAX_PART_BYTES = 64 * 1024 * 1024;
+/** What one file and the whole archive may unpack to; an upload of 2 MB is far below in practice. */
+const MAX_PART_BYTES = 16 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const MAX_CELLS = 2_000_000;
 
 export class XlsxError extends Error {}
 
@@ -53,6 +55,7 @@ function serialDate(serial: number, date1904: boolean): string {
 	// Day 0 of the 1900 system is 1899-12-30 once Excel's phantom 29 February 1900 is skipped.
 	const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
 	const date = new Date(epoch + Math.floor(serial) * 86_400_000);
+	if (Number.isNaN(date.getTime())) return germanNumber(serial);
 	const pad = (value: number) => String(value).padStart(2, '0');
 	return `${pad(date.getUTCDate())}.${pad(date.getUTCMonth() + 1)}.${date.getUTCFullYear()}`;
 }
@@ -60,6 +63,69 @@ function serialDate(serial: number, date1904: boolean): string {
 /** A number as a German spreadsheet shows it without grouping: `650,5`, `-12`. */
 function germanNumber(value: number): string {
 	return String(Number(value.toPrecision(15))).replace('.', ',');
+}
+
+function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
+	const out = new Uint8Array(total);
+	let offset = 0;
+	for (const part of parts) {
+		out.set(part, offset);
+		offset += part.byteLength;
+	}
+	return out;
+}
+
+/**
+ * Unpacks only workbook XML / .rels entries while counting actual inflated bytes (both per file
+ * and across the archive), so a forged ZIP header cannot expand into Worker memory.
+ */
+function unpackXlsx(bytes: Uint8Array): Record<string, Uint8Array> {
+	if (!isXlsx(bytes)) throw new XlsxError('Keine ZIP-Datei');
+	const files: Record<string, Uint8Array> = {};
+	let totalBytes = 0;
+	let failure: Error | undefined;
+	const unzip = new Unzip((entry: UnzipFile) => {
+		if (failure) return;
+		const wanted =
+			(entry.name.startsWith('xl/') && entry.name.endsWith('.xml')) || entry.name.endsWith('.rels');
+		if (!wanted) return;
+		if ((entry.originalSize ?? 0) > MAX_PART_BYTES) {
+			failure = new XlsxError('Teil zu groß');
+			return;
+		}
+		const chunks: Uint8Array[] = [];
+		let partBytes = 0;
+		entry.ondata = (error, chunk, final) => {
+			if (failure) return;
+			if (error) {
+				failure = new XlsxError('Keine ZIP-Datei');
+				return;
+			}
+			partBytes += chunk.byteLength;
+			totalBytes += chunk.byteLength;
+			if (partBytes > MAX_PART_BYTES || totalBytes > MAX_TOTAL_BYTES) {
+				failure = new XlsxError('Teil zu groß');
+				entry.terminate();
+				return;
+			}
+			chunks.push(chunk);
+			if (final) files[entry.name] = concatBytes(chunks, partBytes);
+		};
+		entry.start();
+	});
+	unzip.register(UnzipInflate);
+	try {
+		const step = 65_536;
+		for (let offset = 0; offset < bytes.length; offset += step) {
+			const end = Math.min(offset + step, bytes.length);
+			unzip.push(bytes.subarray(offset, end), end === bytes.length);
+			if (failure) throw failure;
+		}
+	} catch (error) {
+		throw error instanceof XlsxError ? error : new XlsxError('Keine ZIP-Datei');
+	}
+	if (failure) throw failure;
+	return files;
 }
 
 function part(files: Record<string, Uint8Array>, path: string): XmlElement | undefined {
@@ -77,19 +143,7 @@ function resolve(target: string): string {
  * Throws XlsxError when the file is not a readable workbook.
  */
 export function readXlsx(bytes: Uint8Array): string[][] {
-	let files: Record<string, Uint8Array>;
-	try {
-		files = unzipSync(bytes, {
-			filter: (file) => {
-				if (file.originalSize > MAX_PART_BYTES) throw new XlsxError('Teil zu groß');
-				return (
-					(file.name.startsWith('xl/') && file.name.endsWith('.xml')) || file.name.endsWith('.rels')
-				);
-			}
-		});
-	} catch (error) {
-		throw error instanceof XlsxError ? error : new XlsxError('Keine ZIP-Datei');
-	}
+	const files = unpackXlsx(bytes);
 	try {
 		const workbook = part(files, 'xl/workbook.xml');
 		if (!workbook) throw new XlsxError('Keine Arbeitsmappe');
@@ -117,6 +171,7 @@ export function readXlsx(bytes: Uint8Array): string[][] {
 		});
 
 		const rows: string[][] = [];
+		let totalCells = 0;
 		for (const row of children(child(sheet, 'sheetData'), 'row')) {
 			const index = Number(row.attributes.r ?? rows.length + 1) - 1;
 			// The row number decides how many empty rows are filled in, so it is checked first.
@@ -129,6 +184,11 @@ export function readXlsx(bytes: Uint8Array): string[][] {
 			for (const cell of children(row, 'c')) {
 				const column = columnOf(cell.attributes.r ?? '') ?? cells.length;
 				if (column >= MAX_COLUMNS) throw new XlsxError('Ungültige Spalte');
+				const nextLength = Math.max(cells.length, column + 1);
+				if (totalCells + nextLength - cells.length > MAX_CELLS) {
+					throw new XlsxError('Zu viele Zellen');
+				}
+				totalCells += nextLength - cells.length;
 				const raw = child(cell, 'v')?.text ?? '';
 				let value: string;
 				switch (cell.attributes.t) {
@@ -167,7 +227,8 @@ export function readXlsx(bytes: Uint8Array): string[][] {
 	}
 }
 
-const cell = (value: string) => (/[;"\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+const cell = (value: string) =>
+	/[;"\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 
 /** Rows as semicolon CSV, which the import reads like an uploaded CSV file. */
 export function rowsToCsv(rows: readonly string[][]): string {

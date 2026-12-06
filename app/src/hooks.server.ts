@@ -61,6 +61,7 @@ const authPrefixes = [
 	'/registrieren/',
 	'/passwort-zuruecksetzen/',
 	'/einladung/',
+	'/e-mail-bestaetigen/',
 	'/selbstauskunft/',
 	'/besichtigung/'
 ];
@@ -100,6 +101,7 @@ function isPublic(pathname: string): boolean {
 	if (DEMO) {
 		return (
 			pathname === '/demo' ||
+			pathname === '/api/jobs' ||
 			pathname === '/health' ||
 			pathname === '/robots.txt' ||
 			pathname === '/manifest.webmanifest'

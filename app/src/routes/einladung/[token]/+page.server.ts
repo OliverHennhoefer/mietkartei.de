@@ -5,7 +5,8 @@ import { acceptInvitation, findInvitation } from '#lib/server/invitations.ts';
 import { setSessionCookie } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async ({ locals, params, setHeaders }) => {
+	setHeaders({ 'cache-control': 'private, no-store' });
 	const invitation = await findInvitation(locals.db, params.token);
 	if (!invitation) error(404, 'Diese Einladung gibt es nicht.');
 	return { email: invitation.email, role: invitation.role, status: invitation.status };

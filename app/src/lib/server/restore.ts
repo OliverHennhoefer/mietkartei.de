@@ -1,6 +1,7 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { isIsoDate, isIsoMonth } from '../dates';
+import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
@@ -241,6 +242,15 @@ function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
  */
 function malformedFields(tables: ExportTables): string[] {
 	const malformed: string[] = [];
+	const [exportedAccount] = tables.accounts ?? [];
+	if (isRow(exportedAccount)) {
+		const accountColumns = getTableColumns(accounts);
+		for (const field of accountFields) {
+			if (field in exportedAccount && !fits(field, accountColumns[field], exportedAccount[field])) {
+				malformed.push(`accounts.${field}`);
+			}
+		}
+	}
 	for (const table of restoredTables) {
 		const name = getTableName(table);
 		const users = userColumns(table);
@@ -348,6 +358,17 @@ export async function restoreExport(
 	}
 	if (!referencesStayInside(restored)) return { ok: false, reason: 'invalid' };
 	const restoredDocuments = restored.get(documents)!;
+	if (
+		restoredDocuments.some(
+			(row) =>
+				typeof row.size !== 'number' ||
+				!Number.isSafeInteger(row.size) ||
+				row.size <= 0 ||
+				row.size > MAX_DOCUMENT_BYTES
+		)
+	) {
+		return { ok: false, reason: 'malformed', fields: ['documents.size'] };
+	}
 	const documentBytes = restoredDocuments.reduce((total, row) => total + Number(row.size), 0);
 	if (!Number.isFinite(documentBytes))
 		return { ok: false, reason: 'malformed', fields: ['documents.size'] };
@@ -425,6 +446,15 @@ export async function restoreDocument(
 		await existing.body.cancel();
 		return { ok: false, reason: 'exists' };
 	}
-	await storage.put(document.key, bytes, document.mimeType);
+	// Verify magic bytes just like storeDocument() so inline serving never trusts an unverified
+	// MIME type from export.json.
+	const mimeType = storedMimeType(document.mimeType, bytes);
+	await storage.put(document.key, bytes, mimeType);
+	if (mimeType !== document.mimeType) {
+		await db
+			.update(documents)
+			.set({ mimeType })
+			.where(and(eq(documents.id, documentId), eq(documents.accountId, accountId)));
+	}
 	return { ok: true };
 }

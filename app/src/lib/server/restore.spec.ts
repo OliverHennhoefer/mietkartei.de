@@ -412,6 +412,31 @@ describe('restoreDocument', () => {
 		});
 		const [row] = await target.select().from(documents).where(eq(documents.id, documentId));
 		expect(row.storageKey).toBe(storageKey('b', documentId));
+		// Non-PDF bytes are downgraded to application/octet-stream instead of trusting export.json.
+		expect(row.mimeType).toBe('application/octet-stream');
+	});
+
+	it('rejects non-positive document sizes and malformed account fields in export.json', async () => {
+		await seedSource();
+		const exported = await collect(source, 'a');
+		const negDocs = structuredClone(exported) as {
+			tables: { documents: Record<string, unknown>[]; accounts: Record<string, unknown>[] };
+		};
+		negDocs.tables.documents[0].size = -500;
+		expect(await restoreExport(target, contextB, negDocs)).toEqual({
+			ok: false,
+			reason: 'malformed',
+			fields: ['documents.size']
+		});
+		const badAccount = structuredClone(exported) as {
+			tables: { accounts: Record<string, unknown>[] };
+		};
+		badAccount.tables.accounts[0].name = null;
+		expect(await restoreExport(target, contextB, badAccount)).toEqual({
+			ok: false,
+			reason: 'malformed',
+			fields: ['accounts.name']
+		});
 	});
 });
 

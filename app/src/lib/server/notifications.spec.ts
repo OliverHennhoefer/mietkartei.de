@@ -289,6 +289,32 @@ describe('channel addresses', () => {
 		expect(validChannelUrl('https://user:pw@example.de/', false)).toBe(false);
 		expect(validChannelUrl('ftp://example.de/', true)).toBe(false);
 	});
+
+	it('blocks private and internal addresses on hosted instances and link-local metadata everywhere', () => {
+		for (const blocked of [
+			'https://127.0.0.1/hook',
+			'https://10.0.0.5/hook',
+			'https://172.16.0.1/hook',
+			'https://192.168.1.2/hook',
+			'https://100.64.0.1/hook',
+			'https://169.254.169.254/latest/meta-data/',
+			'https://[::1]/hook',
+			'https://[fc00::1]/hook',
+			'https://[fe80::1]/hook',
+			'https://[::ffff:127.0.0.1]/hook',
+			'https://localhost/hook',
+			'https://service.internal/hook',
+			'https://intranet/hook'
+		]) {
+			expect(validChannelUrl(blocked, false), blocked).toBe(false);
+		}
+		// Self-hosted instances may post into their LAN, but cloud metadata stays blocked.
+		expect(validChannelUrl('http://192.168.1.2:8123/hook', true)).toBe(true);
+		expect(validChannelUrl('http://[::1]:8123/hook', true)).toBe(true);
+		expect(validChannelUrl('http://169.254.169.254/latest/meta-data/', true)).toBe(false);
+		expect(validChannelUrl('http://[fe80::1]/hook', true)).toBe(false);
+		expect(validChannelUrl('http://[::ffff:169.254.169.254]/hook', true)).toBe(false);
+	});
 });
 
 describe('noticesDue', () => {

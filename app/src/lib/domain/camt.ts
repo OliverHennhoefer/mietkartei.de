@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate';
+import { Unzip, UnzipInflate, type UnzipFile } from 'fflate';
 import { decodeCsv } from '../csv';
 import { isIsoDate, type IsoDate } from '../dates';
 import { child, children, parseXml, textAt, XmlError, type XmlElement } from '../xml';
@@ -39,7 +39,8 @@ export type ParsedCamt = {
 export function parseCamtAmount(value: string): number | undefined {
 	const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
 	if (!match) return undefined;
-	return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+	const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+	return Number.isSafeInteger(cents) ? cents : undefined;
 }
 
 /** `<BookgDt><Dt>` or `<DtTm>` (date and time; its date is the booking day). */
@@ -164,7 +165,7 @@ export function parseCamt(text: string, seen: SeenEntries = new Map()): ParsedCa
 		if (error instanceof XmlError) return undefined;
 		throw error;
 	}
-	const message = root.children.find((element) => element.name in MESSAGES);
+	const message = root.children.find((element) => Object.hasOwn(MESSAGES, element.name));
 	if (root.name !== 'Document' || !message) return undefined;
 	const { container, name } = MESSAGES[message.name];
 
@@ -237,26 +238,85 @@ function isZip(bytes: Uint8Array): boolean {
 /** What a ZIP of statements may unpack to; a year of daily camt files is a few megabytes. */
 const MAX_UNZIPPED_BYTES = 50 * 1024 * 1024;
 
+function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
+	const out = new Uint8Array(total);
+	let offset = 0;
+	for (const part of parts) {
+		out.set(part, offset);
+		offset += part.byteLength;
+	}
+	return out;
+}
+
+const isXmlEntry = (name: string) =>
+	/\.xml$/i.test(name) && !name.split('/').some((part) => part === '__MACOSX');
+
+/** Rejects archives whose central directory declares more than MAX_UNZIPPED_BYTES of XML. */
+function declaredXmlBytesExceedLimit(bytes: Uint8Array): boolean {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const decoder = new TextDecoder();
+	let declared = 0;
+	for (let offset = 0; offset + 46 <= bytes.length; offset++) {
+		if (view.getUint32(offset, true) !== 0x02014b50) continue;
+		const size = view.getUint32(offset + 24, true);
+		const nameLength = view.getUint16(offset + 28, true);
+		if (offset + 46 + nameLength > bytes.length) continue;
+		const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+		if (isXmlEntry(name)) {
+			declared += size;
+			if (declared > MAX_UNZIPPED_BYTES) return true;
+		}
+	}
+	return false;
+}
+
 /**
  * The XML files of a ZIP in name order (banks number the statements, so the order is the
  * booking order). Undefined when the archive cannot be read or would unpack too large.
  */
 function unzipXml(bytes: Uint8Array): string[] | undefined {
+	if (!isZip(bytes) || declaredXmlBytesExceedLimit(bytes)) return undefined;
+	const files: Record<string, Uint8Array> = {};
 	let total = 0;
-	let files: Record<string, Uint8Array>;
-	try {
-		files = unzipSync(bytes, {
-			filter: (file) => {
-				if (!/\.xml$/i.test(file.name) || file.name.split('/').some((part) => part === '__MACOSX'))
-					return false;
-				total += file.originalSize;
-				if (total > MAX_UNZIPPED_BYTES) throw new RangeError('zip too large');
-				return true;
+	let broken = false;
+	const unzip = new Unzip((entry: UnzipFile) => {
+		if (broken || !isXmlEntry(entry.name)) return;
+		if ((entry.originalSize ?? 0) > MAX_UNZIPPED_BYTES) {
+			broken = true;
+			return;
+		}
+		const chunks: Uint8Array[] = [];
+		let partBytes = 0;
+		entry.ondata = (error, chunk, final) => {
+			if (broken) return;
+			if (error) {
+				broken = true;
+				return;
 			}
-		});
+			partBytes += chunk.byteLength;
+			total += chunk.byteLength;
+			if (total > MAX_UNZIPPED_BYTES) {
+				broken = true;
+				entry.terminate();
+				return;
+			}
+			chunks.push(chunk);
+			if (final) files[entry.name] = concatBytes(chunks, partBytes);
+		};
+		entry.start();
+	});
+	unzip.register(UnzipInflate);
+	try {
+		const step = 65_536;
+		for (let offset = 0; offset < bytes.length; offset += step) {
+			const end = Math.min(offset + step, bytes.length);
+			unzip.push(bytes.subarray(offset, end), end === bytes.length);
+			if (broken) return undefined;
+		}
 	} catch {
 		return undefined;
 	}
+	if (broken) return undefined;
 	return Object.keys(files)
 		.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
 		.map((name) => decodeCsv(files[name]));

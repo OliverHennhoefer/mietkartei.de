@@ -130,4 +130,17 @@ describe('readXlsx with files of real spreadsheet programs', () => {
 			expect(readXlsx(bytes)).toEqual(expected);
 		});
 	}
+
+	it('guards out-of-range serial dates, sparse cell bombs, and carriage returns in CSV', () => {
+		const weirdDate = workbook('<row r="1"><c r="A1" s="1"><v>1e20</v></c></row>');
+		expect(readXlsx(weirdDate)[0][0]).not.toContain('NaN');
+
+		const sparseRows = Array.from(
+			{ length: 130 },
+			(_, index) => `<row r="${index + 1}"><c r="XFD${index + 1}"><v>1</v></c></row>`
+		).join('');
+		expect(() => readXlsx(workbook(sparseRows))).toThrow(XlsxError);
+
+		expect(rowsToCsv([['a\rb', 'c']])).toBe('"a\rb";c\n');
+	});
 });

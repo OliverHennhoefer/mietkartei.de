@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { returnPath } from '#lib/return-path.ts';
 import { createSession, hasUsers, signIn } from '#lib/server/auth.ts';
 import { registrationOffered, registrationRule } from '#lib/server/registration.ts';
 import { setSessionCookie } from '#lib/server/session.ts';
@@ -9,8 +10,7 @@ import type { Actions, PageServerLoad } from './$types';
  * of this app, so a link cannot send someone elsewhere.
  */
 function nextPath(url: URL): string {
-	const next = url.searchParams.get('weiter');
-	return next && /^\/(?![/\\])/.test(next) ? next : '/';
+	return returnPath(url.searchParams.get('weiter')) ?? '/';
 }
 
 export const load: PageServerLoad = async ({ locals, url }) => {

@@ -372,6 +372,11 @@ describe('parseBankUpload', () => {
 			ok: false,
 			reason: 'Die ZIP-Datei lässt sich nicht entpacken.'
 		});
+		expect(parseBankUpload(strToU8('<Document><toString/></Document>'))).toEqual({
+			ok: false,
+			reason: 'Die XML-Datei ist kein lesbarer camt-Kontoauszug.'
+		});
+		expect(parseCamtAmount('999999999999999999.00')).toBeUndefined();
 	});
 
 	it('still reads a CSV export, without account IBANs', () => {
