@@ -232,4 +232,19 @@ describe('einstellungen/benachrichtigungen', () => {
 		});
 		expect(await getDeadlineMail(db, 'user-a')).toEqual({ origin: null, sentOn: null });
 	});
+
+	it('handles a missing webhook url field and rate-limits repeated push tests', async () => {
+		expect(await run(actions.add, { form: { kind: 'webhook' } })).toMatchObject({
+			fail: 400,
+			data: { kind: 'webhook', url: '' }
+		});
+		const results = [];
+		for (let post = 0; post <= AUTH_LIMIT; post++) {
+			results.push(await run(actions.push, { form: {} }));
+		}
+		expect(results[AUTH_LIMIT]).toMatchObject({
+			fail: 429,
+			data: { refused: 'Zu viele Tests in kurzer Zeit. Bitte warte eine Minute.' }
+		});
+	});
 });

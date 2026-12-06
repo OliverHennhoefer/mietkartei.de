@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { returnPath } from '#lib/return-path.ts';
 import { dismissHints, isHintKey, MAX_HINT_KEYS, restoreHints } from '#lib/server/hints.ts';
 import { requireUser } from '#lib/server/session.ts';
 import type { RequestHandler } from './$types';
@@ -9,9 +10,7 @@ import type { RequestHandler } from './$types';
 
 /** The page to return to: a path of this app, never another site. */
 function backPath(value: FormDataEntryValue | null): string {
-	return typeof value === 'string' && value.startsWith('/') && !/^\/[/\\]/.test(value)
-		? value
-		: '/';
+	return returnPath(typeof value === 'string' ? value : null) ?? '/';
 }
 
 export const POST: RequestHandler = async ({ locals, request }) => {
