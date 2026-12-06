@@ -35,16 +35,18 @@ let cachedKey: { pem: string; key: Promise<CryptoKey> } | undefined;
 
 function signingKey(pem: string): Promise<CryptoKey> {
 	if (cachedKey?.pem !== pem) {
-		cachedKey = {
-			pem,
-			key: crypto.subtle.importKey(
-				'pkcs8',
-				pkcs8Bytes(pem),
-				{ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-				false,
-				['sign']
-			)
-		};
+		const key = crypto.subtle.importKey(
+			'pkcs8',
+			pkcs8Bytes(pem),
+			{ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+			false,
+			['sign']
+		);
+		const entry = { pem, key };
+		cachedKey = entry;
+		key.catch(() => {
+			if (cachedKey === entry) cachedKey = undefined;
+		});
 	}
 	return cachedKey.key;
 }
@@ -80,17 +82,23 @@ async function call<T>(
 	body?: unknown
 ): Promise<T> {
 	const token = await applicationToken(ENABLE_BANKING_APP_ID, ENABLE_BANKING_PRIVATE_KEY);
-	const response = await fetch(`${ENABLE_BANKING_API_BASE.replace(/\/$/, '')}${path}`, {
-		method,
-		headers: {
-			authorization: `Bearer ${token}`,
-			...(body === undefined ? {} : { 'content-type': 'application/json' })
-		},
-		body: body === undefined ? undefined : JSON.stringify(body),
-		// A bank that does not answer must not hold the page or the hourly job.
-		signal: AbortSignal.timeout(TIMEOUT_MS)
-	});
-	const text = await response.text();
+	let response: Response;
+	let text: string;
+	try {
+		response = await fetch(`${ENABLE_BANKING_API_BASE.replace(/\/$/, '')}${path}`, {
+			method,
+			headers: {
+				authorization: `Bearer ${token}`,
+				...(body === undefined ? {} : { 'content-type': 'application/json' })
+			},
+			body: body === undefined ? undefined : JSON.stringify(body),
+			// A bank that does not answer must not hold the page or the hourly job.
+			signal: AbortSignal.timeout(TIMEOUT_MS)
+		});
+		text = await response.text();
+	} catch (cause) {
+		throw new EnableBankingError(0, cause instanceof Error ? cause.message : String(cause));
+	}
 	if (!response.ok) {
 		let message = `Enable Banking answered ${response.status}`;
 		try {
@@ -101,7 +109,12 @@ async function call<T>(
 		}
 		throw new EnableBankingError(response.status, message);
 	}
-	return (text ? JSON.parse(text) : {}) as T;
+	if (!text) return {} as T;
+	try {
+		return JSON.parse(text) as T;
+	} catch {
+		throw new EnableBankingError(response.status, 'Enable Banking answered with invalid JSON');
+	}
 }
 
 export type Aspsp = {

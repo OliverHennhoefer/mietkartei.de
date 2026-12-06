@@ -24,6 +24,9 @@ export function openR2(): Storage {
 				size: object.size
 			};
 		},
+		async exists(key) {
+			return (await bucket.head(key)) !== null;
+		},
 		async delete(key) {
 			await bucket.delete(key);
 		},

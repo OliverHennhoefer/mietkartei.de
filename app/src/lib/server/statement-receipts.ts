@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { zipSync, type Zippable } from 'fflate';
+import { Zip, ZipPassThrough } from 'fflate';
 import { formatDate, today } from '../dates';
 import { periodLabel, type PropertyItem } from '../domain/statement';
 import { formatCents } from '../money';
@@ -64,9 +64,17 @@ function safeName(name: string): string {
 	);
 }
 
+async function hasStoredObject(storage: Storage, key: string): Promise<boolean> {
+	if (storage.exists) return storage.exists(key);
+	const object = await storage.get(key);
+	if (!object) return false;
+	await object.body.cancel();
+	return true;
+}
+
 export type ReceiptPackage = {
 	filename: string;
-	bytes: Uint8Array;
+	body: ReadableStream<Uint8Array>;
 	/** Documents in the ZIP. */
 	files: number;
 	/** Documents whose file is gone from storage; the overview names them. */
@@ -74,10 +82,10 @@ export type ReceiptPackage = {
 };
 
 /**
- * The Belegpaket of a statement, draft or approved, built in memory: the overview first, then
- * `01 Grundsteuer - Bescheid.pdf` and so on, one number per cost item as in the overview, with
- * `-2`, `-3` for further documents of the same item. Undefined when the statement is not in the
- * account.
+ * The Belegpaket of a statement, draft or approved, streamed one chunk at a time: the overview
+ * first, then `01 Grundsteuer - Bescheid.pdf` and so on, one number per cost item as in the
+ * overview, with `-2`, `-3` for further documents of the same item. Undefined when the statement
+ * is not in the account.
  */
 export async function receiptPackage(
 	db: Database,
@@ -92,8 +100,7 @@ export async function receiptPackage(
 	// Opened on the first document, so a package without documents needs no storage.
 	let storage = options.storage;
 
-	// The overview comes first in the ZIP; its bytes are filled in once the table is known.
-	const files: Zippable = { [RECEIPTS_OVERVIEW]: new Uint8Array(0) };
+	const entries: { path: string; storageKey: string }[] = [];
 	const tableRows: string[][] = [];
 	let count = 0;
 	let missing = 0;
@@ -103,16 +110,14 @@ export async function receiptPackage(
 		const names: string[] = [];
 		for (const [position, document] of own.entries()) {
 			storage ??= await getStorage();
-			const object = await storage.get(document.storageKey);
-			if (!object) {
+			if (!(await hasStoredObject(storage, document.storageKey))) {
 				missing++;
 				names.push(`${document.name} (Datei fehlt)`);
 				continue;
 			}
 			const suffix = position > 0 ? `-${position + 1}` : '';
 			const path = `${number}${suffix} ${safeName(item.categoryName)} - ${safeName(document.name)}`;
-			// Documents are mostly PDFs and photos, already compressed: stored, not deflated.
-			files[path] = [new Uint8Array(await new Response(object.body).arrayBuffer()), { level: 0 }];
+			entries.push({ path, storageKey: document.storageKey });
 			names.push(document.name);
 			count++;
 		}
@@ -171,11 +176,87 @@ export async function receiptPackage(
 				: [])
 		]
 	};
-	files[RECEIPTS_OVERVIEW] = [await renderReport(report), { level: 0 }];
+	const overview = await renderReport(report);
+
+	// Stream the archive chunk by chunk (like exportZip), so large receipt bundles stay well
+	// within the Worker's memory limit. Documents are mostly PDFs and photos, already compressed:
+	// stored, not deflated.
+	const pending: Uint8Array[] = [];
+	let finished = false;
+	let failure: Error | undefined;
+	const zip = new Zip((error, piece, final) => {
+		if (error) failure = error;
+		else pending.push(piece);
+		if (final) finished = true;
+	});
+	let wroteOverview = false;
+	let next = 0;
+	let current:
+		{ file: ZipPassThrough; reader: ReadableStreamDefaultReader<Uint8Array> } | undefined;
+
+	async function step(): Promise<void> {
+		if (!wroteOverview) {
+			wroteOverview = true;
+			const file = new ZipPassThrough(RECEIPTS_OVERVIEW);
+			zip.add(file);
+			file.push(overview, true);
+			return;
+		}
+		if (current) {
+			const { done, value } = await current.reader.read();
+			if (done) {
+				current.file.push(new Uint8Array(0), true);
+				current = undefined;
+			} else {
+				current.file.push(value);
+			}
+			return;
+		}
+		if (next < entries.length) {
+			const entry = entries[next++];
+			const object = await storage!.get(entry.storageKey);
+			if (!object) return;
+			const file = new ZipPassThrough(entry.path);
+			zip.add(file);
+			current = { file, reader: object.body.getReader() };
+			return;
+		}
+		zip.end();
+	}
+
+	const body = new ReadableStream<Uint8Array>(
+		{
+			async pull(controller) {
+				try {
+					while (pending.length === 0 && !finished && !failure) await step();
+				} catch (error) {
+					await current?.reader.cancel(error).catch(() => undefined);
+					current = undefined;
+					zip.terminate();
+					controller.error(error);
+					return;
+				}
+				if (failure) {
+					await current?.reader.cancel(failure).catch(() => undefined);
+					current = undefined;
+					controller.error(failure);
+					return;
+				}
+				for (const piece of pending.splice(0)) controller.enqueue(piece);
+				if (finished) controller.close();
+			},
+			async cancel(reason) {
+				await current?.reader.cancel(reason);
+				current = undefined;
+				zip.terminate();
+			}
+		},
+		{ highWaterMark: 0 }
+	);
 
 	return {
 		filename: `Belege Betriebskostenabrechnung ${label} ${safeName(view.property.name)}.zip`,
-		bytes: zipSync(files),
+		body,
 		files: count,
 		missing
 	};

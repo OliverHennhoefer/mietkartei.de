@@ -22,9 +22,18 @@ export default {
 			body: '{}'
 		});
 		ctx.waitUntil(
-			app.fetch(request, env, ctx).then((response) => {
-				if (!response.ok) console.error(`[jobs] /api/jobs answered ${response.status}`);
-			})
+			(async () => {
+				try {
+					const response = await app.fetch(request, env, ctx);
+					if (!response.ok) {
+						const body = await response.text().catch(() => '');
+						console.error(`[jobs] /api/jobs answered ${response.status}${body ? `: ${body}` : ''}`);
+						throw new Error(`/api/jobs answered ${response.status}`);
+					}
+				} finally {
+					if (globalThis.__mietkartei_job_token === token) delete globalThis.__mietkartei_job_token;
+				}
+			})()
 		);
 	}
 };

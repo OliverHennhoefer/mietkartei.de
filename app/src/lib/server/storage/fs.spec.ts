@@ -42,12 +42,17 @@ describe('openFileStorage', () => {
 		const stored = await storage.get(key);
 		expect(stored).toMatchObject({ contentType: 'text/plain', size: 5 });
 		expect(await text(stored!.body)).toBe('Hallo');
+		expect(await storage.exists!(key)).toBe(true);
+		expect(await storage.exists!(storageKey('a', 'doc-2'))).toBe(false);
 		expect(await storage.get(storageKey('a', 'doc-2'))).toBeUndefined();
 	});
 
 	it('throws when the file cannot be read for another reason than being gone', async () => {
 		await storage.put(storageKey('a', 'doc-1'), new Uint8Array([1]), 'text/plain');
 		await expect(storage.get(storageKey('a', 'x'.repeat(300)))).rejects.toMatchObject({
+			code: 'ENAMETOOLONG'
+		});
+		await expect(storage.exists!(storageKey('a', 'x'.repeat(300)))).rejects.toMatchObject({
 			code: 'ENAMETOOLONG'
 		});
 	});
