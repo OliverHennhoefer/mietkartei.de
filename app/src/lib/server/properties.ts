@@ -73,6 +73,27 @@ export async function addProperty(
 	return { id };
 }
 
+/**
+ * Sets the given fields of the property, audited with `summary` of its name; false when it does
+ * not exist in this account.
+ */
+export async function setPropertyFields(
+	db: Database,
+	context: AuditContext,
+	propertyId: string,
+	fields: Partial<typeof properties.$inferInsert>,
+	summary: (name: string) => string
+): Promise<boolean> {
+	const where = and(eq(properties.accountId, context.accountId), eq(properties.id, propertyId));
+	const [property] = await db.select({ name: properties.name }).from(properties).where(where);
+	if (!property) return false;
+	await runBatch(db, [
+		db.update(properties).set(fields).where(where),
+		auditEntry(db, context, 'property', propertyId, 'update', summary(property.name))
+	]);
+	return true;
+}
+
 /** Updates every field of the property; false when it does not exist in this account. */
 export async function updateProperty(
 	db: Database,
@@ -80,16 +101,13 @@ export async function updateProperty(
 	propertyId: string,
 	input: PropertyInput
 ): Promise<boolean> {
-	const existing = await getProperty(db, context.accountId, propertyId);
-	if (!existing) return false;
-	await runBatch(db, [
-		db
-			.update(properties)
-			.set(input)
-			.where(and(eq(properties.accountId, context.accountId), eq(properties.id, propertyId))),
-		auditEntry(db, context, 'property', propertyId, 'update', `${propertyLabel(input)} geändert`)
-	]);
-	return true;
+	return setPropertyFields(
+		db,
+		context,
+		propertyId,
+		input,
+		() => `${propertyLabel(input)} geändert`
+	);
 }
 
 export async function getUnit(

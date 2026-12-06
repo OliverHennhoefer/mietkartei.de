@@ -29,6 +29,7 @@ import {
 import { ensureCharges } from './ledger';
 import type { PdfTable } from '../domain/letters';
 import type { Report } from './pdf';
+import { setPropertyFields } from './properties';
 import { assertQuota } from './quotas';
 
 // Loads the rows of the Steuerübersicht of one property and year and hands them to the domain;
@@ -213,27 +214,13 @@ export async function saveDepreciation(
 	propertyId: string,
 	input: DepreciationInput
 ): Promise<boolean> {
-	const { accountId } = context;
-	const [property] = await db
-		.select({ name: properties.name })
-		.from(properties)
-		.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId)));
-	if (!property) return false;
-	await runBatch(db, [
-		db
-			.update(properties)
-			.set(input)
-			.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId))),
-		auditEntry(
-			db,
-			context,
-			'property',
-			propertyId,
-			'update',
-			`Angaben zur AfA für Objekt ${property.name} geändert`
-		)
-	]);
-	return true;
+	return setPropertyFields(
+		db,
+		context,
+		propertyId,
+		input,
+		(name) => `Angaben zur AfA für Objekt ${name} geändert`
+	);
 }
 
 /** Saves the interest of the year from the Zinsbescheinigung; null removes it. */

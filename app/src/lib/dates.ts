@@ -1,6 +1,8 @@
 // Dates are ISO strings (YYYY-MM-DD) and months YYYY-MM. All arithmetic is done in UTC so the
 // result never depends on the server's time zone.
 
+import { pluralize } from './format';
+
 export type IsoDate = string;
 export type IsoMonth = string;
 
@@ -205,4 +207,14 @@ export function formatDateTime(date: Date): string {
 		timeStyle: 'short',
 		timeZone: 'Europe/Berlin'
 	}).format(date);
+}
+
+/** "heute", "morgen", "in 7 Tagen", "in 3 Monaten" or "überfällig seit 2 Tagen". */
+export function dueIn(today: IsoDate, date: IsoDate): string {
+	const days = daysBetween(today, date);
+	if (days < 0) return `überfällig seit ${pluralize(-days, 'Tag', 'Tagen')}`;
+	if (days === 0) return 'heute';
+	if (days === 1) return 'morgen';
+	if (days < 60) return `in ${pluralize(days, 'Tag', 'Tagen')}`;
+	return `in ${pluralize(Math.round(days / 30), 'Monat', 'Monaten')}`;
 }

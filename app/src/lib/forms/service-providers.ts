@@ -1,9 +1,7 @@
 import type { ServiceProviderInput } from '../server/service-providers';
-import { FormParser, type FieldErrors, type ParseResult } from './fields';
+import { FormParser, type ParseResult } from './fields';
 
 // Parses the form of a Dienstleister: a name, the rest optional.
-
-export type ServiceProviderFormErrors = FieldErrors<ServiceProviderInput>;
 
 export function parseServiceProvider(form: FormData): ParseResult<ServiceProviderInput> {
 	const parser = new FormParser<ServiceProviderInput>(form);

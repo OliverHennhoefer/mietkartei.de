@@ -617,23 +617,16 @@ export async function assignTransaction(
 	const what = input.target === 'rent' ? 'als Zahlung' : 'auf die Kaution';
 	const parts =
 		input.parts.length > 1 ? ` (aufgeteilt auf ${input.parts.length} Mietverträge)` : '';
-	const done = await runGuarded(db, accountId, transaction.id, 'unmatched', [
-		...statements,
-		db
-			.update(bankTransactions)
-			.set({ status: 'matched' })
-			.where(
-				and(eq(bankTransactions.accountId, accountId), eq(bankTransactions.id, transaction.id))
-			),
-		auditEntry(
-			db,
-			context,
-			'bankTransaction',
-			transaction.id,
-			'assign',
-			`${transactionLabel(transaction)} ${what} zugeordnet${parts}`
-		)
-	]);
+	const done = await setStatus(
+		db,
+		context,
+		transaction,
+		'unmatched',
+		'matched',
+		'assign',
+		`${transactionLabel(transaction)} ${what} zugeordnet${parts}`,
+		statements
+	);
 	return done ? 'assigned' : 'not-open';
 }
 
@@ -738,24 +731,16 @@ export async function assignExpense(
 					name: contraAccountLabel(contra)
 				})
 			: [];
-	const done = await runGuarded(db, accountId, transaction.id, 'unmatched', [
-		db.insert(expenses).values(rows),
-		...remembered,
-		db
-			.update(bankTransactions)
-			.set({ status: 'matched' })
-			.where(
-				and(eq(bankTransactions.accountId, accountId), eq(bankTransactions.id, transaction.id))
-			),
-		auditEntry(
-			db,
-			context,
-			'bankTransaction',
-			transaction.id,
-			'assign',
-			`${transactionLabel(transaction)} als ${rows.map(expenseSummary).join(', ')} zugeordnet`
-		)
-	]);
+	const done = await setStatus(
+		db,
+		context,
+		transaction,
+		'unmatched',
+		'matched',
+		'assign',
+		`${transactionLabel(transaction)} als ${rows.map(expenseSummary).join(', ')} zugeordnet`,
+		[db.insert(expenses).values(rows), ...remembered]
+	);
 	return done ? 'assigned' : 'not-open';
 }
 
@@ -798,34 +783,29 @@ export async function assignOther(
 				name: contraAccountLabel(contra)
 			})
 		: [];
-	const done = await runGuarded(db, accountId, transaction.id, 'unmatched', [
-		db.insert(otherBookings).values({
-			id: crypto.randomUUID(),
-			accountId,
-			kind,
-			contraAccountId: contra?.id ?? null,
-			propertyId,
-			date: transaction.bookingDate,
-			amount: transaction.amount,
-			description: input.description,
-			bankTransactionId: transaction.id
-		}),
-		...remembered,
-		db
-			.update(bankTransactions)
-			.set({ status: 'matched' })
-			.where(
-				and(eq(bankTransactions.accountId, accountId), eq(bankTransactions.id, transaction.id))
-			),
-		auditEntry(
-			db,
-			context,
-			'bankTransaction',
-			transaction.id,
-			'assign',
-			`${transactionLabel(transaction)} als ${otherBookingKindLabels[kind]} gebucht`
-		)
-	]);
+	const done = await setStatus(
+		db,
+		context,
+		transaction,
+		'unmatched',
+		'matched',
+		'assign',
+		`${transactionLabel(transaction)} als ${otherBookingKindLabels[kind]} gebucht`,
+		[
+			db.insert(otherBookings).values({
+				id: crypto.randomUUID(),
+				accountId,
+				kind,
+				contraAccountId: contra?.id ?? null,
+				propertyId,
+				date: transaction.bookingDate,
+				amount: transaction.amount,
+				description: input.description,
+				bankTransactionId: transaction.id
+			}),
+			...remembered
+		]
+	);
 	return done ? 'assigned' : 'not-open';
 }
 
@@ -842,62 +822,62 @@ export async function undoAssignment(
 	const transaction = await getTransaction(db, accountId, transactionId);
 	if (!transaction) return 'missing';
 	if (transaction.status !== 'matched') return 'not-matched';
-	const done = await runGuarded(db, accountId, transaction.id, 'matched', [
-		db
-			.delete(payments)
-			.where(
-				and(eq(payments.accountId, accountId), eq(payments.bankTransactionId, transaction.id))
+	const done = await setStatus(
+		db,
+		context,
+		transaction,
+		'matched',
+		'unmatched',
+		'undo',
+		`Zuordnung von ${transactionLabel(transaction)} aufgehoben`,
+		[
+			db
+				.delete(payments)
+				.where(
+					and(eq(payments.accountId, accountId), eq(payments.bankTransactionId, transaction.id))
+				),
+			db
+				.delete(depositTransactions)
+				.where(
+					and(
+						eq(depositTransactions.accountId, accountId),
+						eq(depositTransactions.bankTransactionId, transaction.id)
+					)
+				),
+			...deleteWithDependents(
+				db,
+				expenses,
+				and(eq(expenses.accountId, accountId), eq(expenses.bankTransactionId, transaction.id))
 			),
-		db
-			.delete(depositTransactions)
-			.where(
-				and(
-					eq(depositTransactions.accountId, accountId),
-					eq(depositTransactions.bankTransactionId, transaction.id)
+			db
+				.delete(otherBookings)
+				.where(
+					and(
+						eq(otherBookings.accountId, accountId),
+						eq(otherBookings.bankTransactionId, transaction.id)
+					)
 				)
-			),
-		...deleteWithDependents(
-			db,
-			expenses,
-			and(eq(expenses.accountId, accountId), eq(expenses.bankTransactionId, transaction.id))
-		),
-		db
-			.delete(otherBookings)
-			.where(
-				and(
-					eq(otherBookings.accountId, accountId),
-					eq(otherBookings.bankTransactionId, transaction.id)
-				)
-			),
-		db
-			.update(bankTransactions)
-			.set({ status: 'unmatched' })
-			.where(
-				and(eq(bankTransactions.accountId, accountId), eq(bankTransactions.id, transaction.id))
-			),
-		auditEntry(
-			db,
-			context,
-			'bankTransaction',
-			transaction.id,
-			'undo',
-			`Zuordnung von ${transactionLabel(transaction)} aufgehoben`
-		)
-	]);
+		]
+	);
 	return done ? 'undone' : 'not-matched';
 }
 
-/** Moves the transaction from `from` to `status`; false when another request moved it first. */
+/**
+ * Moves the transaction from `from` to `status` after `statements`, in one batch; false when
+ * another request moved it first.
+ */
 async function setStatus(
 	db: Database,
 	context: AuditContext,
 	transaction: BankTransaction,
 	from: BankTransactionStatus,
 	status: BankTransactionStatus,
-	action: 'ignore' | 'update',
-	summary: string
+	action: 'assign' | 'undo' | 'ignore' | 'update',
+	summary: string,
+	statements: BatchItem<'sqlite'>[] = []
 ): Promise<boolean> {
 	return runGuarded(db, context.accountId, transaction.id, from, [
+		...statements,
 		db
 			.update(bankTransactions)
 			.set({ status })

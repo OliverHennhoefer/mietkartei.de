@@ -6,6 +6,7 @@ import {
 	dayOf,
 	daysBetween,
 	daysInclusive,
+	dueIn,
 	formatDate,
 	formatDateTime,
 	formatMonth,
@@ -120,5 +121,19 @@ describe('today', () => {
 		// 00:30 on 1 July in Berlin (CEST, UTC+2) is 22:30 on 30 June in UTC.
 		expect(dayOf(new Date('2026-06-30T22:30:00Z'))).toBe('2026-07-01');
 		expect(dayOf(new Date('2026-06-30T21:59:00Z'))).toBe('2026-06-30');
+	});
+});
+
+describe('dueIn', () => {
+	it('says how far off a date is, counted from today', () => {
+		const today = '2026-03-10';
+		expect(dueIn(today, '2026-03-08')).toBe('überfällig seit 2\u00a0Tagen');
+		expect(dueIn(today, '2026-03-09')).toBe('überfällig seit 1\u00a0Tag');
+		expect(dueIn(today, '2026-03-10')).toBe('heute');
+		expect(dueIn(today, '2026-03-11')).toBe('morgen');
+		expect(dueIn(today, '2026-03-17')).toBe('in 7\u00a0Tagen');
+		expect(dueIn(today, '2026-05-08')).toBe('in 59\u00a0Tagen');
+		expect(dueIn(today, '2026-05-09')).toBe('in 2\u00a0Monaten');
+		expect(dueIn(today, '2026-09-10')).toBe('in 6\u00a0Monaten');
 	});
 });

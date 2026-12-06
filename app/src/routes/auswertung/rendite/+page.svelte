@@ -6,6 +6,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import Sections from '../Sections.svelte';
+	import PropertySelect from '../PropertySelect.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { formatCentsPlain } from '#lib/money.ts';
 	import { percent } from '../figures';
@@ -70,17 +71,7 @@
 		</select>
 	</label>
 	{#if data.propertyOptions.length > 1}
-		<label class="inline">
-			Objekt
-			<select name="objekt" onchange={(event) => event.currentTarget.form?.requestSubmit()}>
-				<option value="" selected={!data.propertyId}>alle Objekte</option>
-				{#each data.propertyOptions as property (property.id)}
-					<option value={property.id} selected={data.propertyId === property.id}>
-						{property.name}
-					</option>
-				{/each}
-			</select>
-		</label>
+		<PropertySelect propertyId={data.propertyId} propertyOptions={data.propertyOptions} />
 	{/if}
 	<noscript><button type="submit" class="secondary small">Anzeigen</button></noscript>
 </form>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PropertySelect from './PropertySelect.svelte';
+
 	// The period and property selects above an Auswertung page. They submit on change, so the URL
 	// always says what is shown; without JavaScript a button does it. `years` empty hides the year.
 	let {
@@ -28,17 +30,7 @@
 			</label>
 		{/if}
 		{#if propertyOptions.length > 1}
-			<label class="inline">
-				Objekt
-				<select name="objekt" onchange={(event) => event.currentTarget.form?.requestSubmit()}>
-					<option value="" selected={!propertyId}>alle Objekte</option>
-					{#each propertyOptions as property (property.id)}
-						<option value={property.id} selected={propertyId === property.id}>
-							{property.name}
-						</option>
-					{/each}
-				</select>
-			</label>
+			<PropertySelect {propertyId} {propertyOptions} />
 		{/if}
 		<noscript><button type="submit" class="secondary small">Anzeigen</button></noscript>
 	</form>
