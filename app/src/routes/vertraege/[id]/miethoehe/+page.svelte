@@ -688,8 +688,8 @@
 			aria-invalid={changeErrors?.parkingRent ? 'true' : undefined}
 		/>
 	</Field>
-	<!-- Under an inclusive rent the operating costs are part of the base rent; the field stays away. -->
-	{#if lease.operatingCostModel !== 'inclusive'}
+	<!-- Under an inclusive rent the operating costs are part of the base rent; keep only legacy non-zero amounts. -->
+	{#if lease.operatingCostModel !== 'inclusive' || data.changeDefaults.operatingCostPrepayment !== 0}
 		<Field
 			label={operatingCostValueLabels[lease.operatingCostModel]}
 			error={changeErrors?.operatingCostPrepayment}

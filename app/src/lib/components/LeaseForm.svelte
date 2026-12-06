@@ -92,6 +92,13 @@
 	let operatingCostModel = $state(
 		(values.operatingCostModel || 'prepayment') as OperatingCostModel
 	);
+	// Keep the field visible only when editing a legacy inclusive lease that already stored a
+	// non-zero amount, so saving an unrelated edit does not silently drop it to 0.
+	const keepLegacyInclusiveOperatingCost = $derived(
+		mode === 'edit' &&
+			lease?.operatingCostModel === 'inclusive' &&
+			lease.operatingCostPrepayment !== 0
+	);
 </script>
 
 <form method="POST" {action} class="card" use:enhance>
@@ -279,7 +286,7 @@
 				{/each}
 			</select>
 		</Field>
-		{#if operatingCostModel !== 'inclusive'}
+		{#if operatingCostModel !== 'inclusive' || keepLegacyInclusiveOperatingCost}
 			<Field
 				label={operatingCostValueLabels[operatingCostModel]}
 				error={errors.operatingCostPrepayment}

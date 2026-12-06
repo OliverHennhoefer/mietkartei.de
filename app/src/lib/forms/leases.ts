@@ -65,7 +65,7 @@ export function parseNewTenants(
  */
 export function parseLease(
 	form: FormData,
-	options: { newTenants?: boolean } = {}
+	options: { newTenants?: boolean; keepInclusiveOperatingCost?: boolean } = {}
 ): ParseResult<LeaseInput> {
 	const parser = new FormParser<LeaseInput>(form);
 
@@ -96,8 +96,10 @@ export function parseLease(
 
 	const { baseRent, parkingRent } = parseRentAmounts(parser);
 	// Under an inclusive rent the operating costs are already part of the base rent.
+	// Legacy inclusive leases that already stored a non-zero amount keep it on edit so an
+	// unrelated edit (e.g. notes) never silently reduces the rent.
 	const operatingCostPrepayment =
-		operatingCostModel === 'inclusive'
+		operatingCostModel === 'inclusive' && !options.keepInclusiveOperatingCost
 			? 0
 			: (parser.money('operatingCostPrepayment', { required: false }) ?? 0);
 	// A tenant with an own supply contract pays no heating prepayment to the landlord.
@@ -234,7 +236,10 @@ export function parseLeaseEdit(form: FormData, current: LeaseInput): ParseResult
 	merged.set('unitId', current.unitId);
 	merged.delete('extraUnitIds');
 	for (const unitId of current.extraUnitIds) merged.append('extraUnitIds', unitId);
-	return parseLease(merged);
+	return parseLease(merged, {
+		keepInclusiveOperatingCost:
+			current.operatingCostModel === 'inclusive' && current.operatingCostPrepayment !== 0
+	});
 }
 
 export const openingBalanceSides = ['arrears', 'credit'] as const;

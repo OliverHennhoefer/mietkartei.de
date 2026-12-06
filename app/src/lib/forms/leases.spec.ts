@@ -400,6 +400,30 @@ describe('parseLeaseEdit', () => {
 		if (result.ok) return;
 		expect(result.errors.startDate).toBe('Bitte gib ein Datum an.');
 	});
+
+	it('preserves a legacy non-zero operating cost on inclusive edits, and zeroes it when switching to inclusive', () => {
+		const base = {
+			tenantIds: ['tenant-1'],
+			startDate: '2025-01-01',
+			kind: 'residential',
+			rentModel: 'fixed',
+			operatingCostModel: 'inclusive',
+			heatingCostModel: 'flat',
+			baseRent: '600,00',
+			operatingCostPrepayment: '120,00',
+			notes: 'aktualisiert'
+		};
+		const legacy = {
+			...current,
+			operatingCostModel: 'inclusive' as const,
+			operatingCostPrepayment: 12000
+		};
+		const kept = parseLeaseEdit(formDataOf(base), legacy);
+		expect(kept.ok && kept.data.operatingCostPrepayment).toBe(12000);
+
+		const switched = parseLeaseEdit(formDataOf(base), current);
+		expect(switched.ok && switched.data.operatingCostPrepayment).toBe(0);
+	});
 });
 
 describe('parseOpeningBalance', () => {
