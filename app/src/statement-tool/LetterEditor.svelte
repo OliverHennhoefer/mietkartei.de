@@ -125,7 +125,7 @@
 				Text darunter ist jetzt ein anderer, darum steht im Brief wieder der neue Text. Übernimm deine
 				Formulierung bei Bedarf neu.
 			</p>
-			{#each stale as edit, index (edit.original)}
+			{#each stale as edit, index (index)}
 				{#if staleKept[index]}
 					<div class="stale-edit">
 						<blockquote>{edit.text || '(Absatz gelöscht)'}</blockquote>
