@@ -12,7 +12,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkCopy, compareSnapshots, snapshot, type Snapshot } from '../src/lib/server/rehearsal';
+import {
+	checkCopy,
+	compareSnapshots,
+	rehearsalRegressions,
+	snapshot,
+	type Snapshot
+} from '../src/lib/server/rehearsal';
 
 /**
  * The tables (`table`) and columns (`table.column`) a migration is meant to change, by its file
@@ -33,8 +39,7 @@ if (!input) {
 
 const wrangler = (...args: string[]) =>
 	execFileSync('npx', ['wrangler', ...args], {
-		encoding: 'utf8',
-		stdio: ['ignore', 'pipe', 'inherit']
+		stdio: ['ignore', 'ignore', 'inherit']
 	});
 
 /** Reads the local copy: what it holds, which migrations it has, and what is inconsistent. */
@@ -90,7 +95,7 @@ try {
 		const after = read(path, intended);
 		const missing = pending.filter((name) => !after.applied.includes(name));
 		const { problems, notes } = compareSnapshots(before.rows, after.rows, intended);
-		const broken = after.problems.filter((problem) => !before.problems.includes(problem));
+		const broken = rehearsalRegressions(before.problems, after.problems);
 		for (const note of [...notes, ...after.notes]) console.log(`- ${note}`);
 		for (const name of missing) console.error(`::error::${name} was not applied`);
 		for (const problem of problems) console.error(`::error::${problem}`);

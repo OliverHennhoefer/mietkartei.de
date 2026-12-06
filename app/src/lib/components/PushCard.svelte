@@ -61,10 +61,15 @@
 			status = 'denied';
 			return;
 		}
-		const registration = await navigator.serviceWorker.getRegistration();
-		const subscription = await registration?.pushManager.getSubscription();
-		current = subscription?.endpoint ?? null;
-		status = 'ready';
+		try {
+			const registration = await navigator.serviceWorker.getRegistration();
+			const subscription = await registration?.pushManager.getSubscription();
+			current = subscription?.endpoint ?? null;
+			status = 'ready';
+		} catch {
+			// Firefox Private Browsing exposes navigator.serviceWorker but rejects getRegistration().
+			status = 'unsupported';
+		}
 	});
 
 	function encode(buffer: ArrayBuffer | null): string {
@@ -73,10 +78,11 @@
 
 	/** The promise, or an error once `seconds` have passed without an answer. */
 	function within<T>(promise: Promise<T>, seconds: number): Promise<T> {
-		const timeout = new Promise<never>((_, reject) =>
-			setTimeout(() => reject(new Error('timeout')), seconds * 1000)
-		);
-		return Promise.race([promise, timeout]);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timeout = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => reject(new Error('timeout')), seconds * 1000);
+		});
+		return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 	}
 
 	async function enable() {

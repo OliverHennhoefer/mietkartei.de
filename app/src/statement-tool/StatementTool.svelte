@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { formatDate, today as berlinToday } from '../lib/dates';
+	import { formatDate, isIsoDate, today as berlinToday } from '../lib/dates';
 	import { fuelLabels } from '../lib/labels';
 	import { formatCents } from '../lib/money';
 	import { balanceLabel, periodLabel, type LeaseStatement } from '../lib/domain/statement';
@@ -189,6 +189,8 @@
 		try {
 			const { downloadLetter } = await import('./files');
 			await downloadLetter(letter, statementFilename(lease));
+		} catch {
+			notice = 'Die PDF-Datei konnte nicht erstellt werden. Bitte versuche es noch einmal.';
 		} finally {
 			busy = '';
 		}
@@ -211,22 +213,28 @@
 				result.statement.leases.map((lease) => letterOf(lease).letter),
 				`Betriebskostenabrechnung ${periodLabel(form.periodStart, form.periodEnd)} alle Mieter.pdf`
 			);
+		} catch {
+			notice = 'Die PDF-Datei konnte nicht erstellt werden. Bitte versuche es noch einmal.';
 		} finally {
 			busy = '';
 		}
 	}
 
 	async function saveFile() {
-		const { download } = await import('./files');
-		download(
-			toolFile($state.snapshot(form) as ToolState),
-			`Nebenkostenabrechnung ${periodLabel(form.periodStart, form.periodEnd)}.json`,
-			'application/json'
-		);
-		markFileSaved(today);
-		savedOn = today;
-		notice =
-			'Die Datei liegt in deinen Downloads. Öffne sie hier wieder, um weiterzumachen, oder übernimm sie in ein mietkartei-Konto unter Einstellungen → Datenübernahme.';
+		try {
+			const { download } = await import('./files');
+			download(
+				toolFile($state.snapshot(form) as ToolState),
+				`Nebenkostenabrechnung ${periodLabel(form.periodStart, form.periodEnd)}.json`,
+				'application/json'
+			);
+			markFileSaved(today);
+			savedOn = today;
+			notice =
+				'Die Datei liegt in deinen Downloads. Öffne sie hier wieder, um weiterzumachen, oder übernimm sie in ein mietkartei-Konto unter Einstellungen → Datenübernahme.';
+		} catch {
+			notice = 'Die Datei konnte nicht gespeichert werden. Bitte versuche es noch einmal.';
+		}
 	}
 
 	async function saveRescued() {
@@ -235,11 +243,15 @@
 			rescued = false;
 			return;
 		}
-		const { download } = await import('./files');
-		download(content, 'Nebenkostenabrechnung früherer Entwurf.json', 'application/json');
-		clearRescuedDraft();
-		rescued = false;
-		notice = 'Der frühere Entwurf liegt als Datei in deinen Downloads.';
+		try {
+			const { download } = await import('./files');
+			download(content, 'Nebenkostenabrechnung früherer Entwurf.json', 'application/json');
+			clearRescuedDraft();
+			rescued = false;
+			notice = 'Der frühere Entwurf liegt als Datei in deinen Downloads.';
+		} catch {
+			notice = 'Der frühere Entwurf konnte nicht gespeichert werden.';
+		}
 	}
 
 	function loadExample() {
@@ -259,18 +271,29 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
-		const opened = parseToolFile(await file.text(), today);
-		if (!opened) {
-			notice = 'Diese Datei ist keine gespeicherte Abrechnung aus diesem Rechner.';
-			return;
+		try {
+			const opened = parseToolFile(await file.text(), today);
+			if (!opened) {
+				notice = 'Diese Datei ist keine gespeicherte Abrechnung aus diesem Rechner.';
+				return;
+			}
+			form = opened;
+			isExample = false;
+			confirming = '';
+			notice = `„${file.name}“ ist geöffnet.`;
+		} catch {
+			notice = 'Die Datei konnte nicht gelesen werden.';
 		}
-		form = opened;
-		confirming = '';
-		notice = `„${file.name}“ ist geöffnet.`;
 	}
 
 	function startNextPeriod() {
+		if (!isIsoDate(form.periodStart) || !isIsoDate(form.periodEnd)) {
+			confirming = '';
+			notice = 'Trag zuerst Anfang und Ende des Abrechnungszeitraums ein.';
+			return;
+		}
 		form = nextPeriod($state.snapshot(form) as ToolState);
+		isExample = false;
 		confirming = '';
 		notice = `Der Zeitraum ist jetzt ${formatDate(form.periodStart)} bis ${formatDate(form.periodEnd)}. Haus, Wohnungen und Mieter sind übernommen, trag die neuen Beträge ein.`;
 		document.getElementById('kosten')?.scrollIntoView();
@@ -686,10 +709,10 @@
 
 		{#if filledItems(form).length > 0 && (blocking.length > 0 || warnings.length > 0)}
 			<ul class="findings">
-				{#each blocking as issue (issue.message)}
+				{#each blocking as issue, index (index)}
 					<li class="blocking">{issue.message}</li>
 				{/each}
-				{#each warnings as warning (warning.message)}
+				{#each warnings as warning, index (index)}
 					<li class:blocking={warning.blocking}>{warning.message}</li>
 				{/each}
 			</ul>

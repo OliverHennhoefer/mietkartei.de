@@ -3,7 +3,7 @@ import type { ContraAccountInput } from '../../forms/contra-accounts';
 import { contraAccountKindShortLabels } from '../../labels';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
-import { runBatch } from '../db/batch';
+import { runBatch, selectInChunks } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
 import {
 	contraAccountFor,
@@ -181,12 +181,13 @@ async function leaseProperties(
 	accountId: string,
 	leaseIds: readonly string[]
 ): Promise<Map<string, string>> {
-	if (!leaseIds.length) return new Map();
-	const rows = await db
-		.select({ leaseId: leases.id, propertyId: units.propertyId })
-		.from(leases)
-		.innerJoin(units, eq(units.id, leases.unitId))
-		.where(and(eq(leases.accountId, accountId), inArray(leases.id, [...leaseIds])));
+	const rows = await selectInChunks(leaseIds, (group) =>
+		db
+			.select({ leaseId: leases.id, propertyId: units.propertyId })
+			.from(leases)
+			.innerJoin(units, eq(units.id, leases.unitId))
+			.where(and(eq(leases.accountId, accountId), inArray(leases.id, group)))
+	);
 	return new Map(rows.map((row) => [row.leaseId, row.propertyId]));
 }
 
@@ -216,39 +217,39 @@ export async function planPayments(
 	const [all, propertyOf, monthlyRows, statementRows] = await Promise.all([
 		accounts ?? listContraAccounts(db, accountId),
 		leaseProperties(db, accountId, leaseIds),
-		leaseIds.length
-			? db
-					.select({
-						leaseId: rentCharges.leaseId,
-						period: rentCharges.period,
-						amount: rentCharges.amount,
-						operatingCostPrepayment: rentCharges.operatingCostPrepayment,
-						heatingCostPrepayment: rentCharges.heatingCostPrepayment
-					})
-					.from(rentCharges)
-					.where(
-						and(
-							eq(rentCharges.accountId, accountId),
-							inArray(rentCharges.leaseId, leaseIds),
-							eq(rentCharges.kind, 'rent'),
-							lte(rentCharges.period, month)
-						)
+		selectInChunks(leaseIds, (group) =>
+			db
+				.select({
+					leaseId: rentCharges.leaseId,
+					period: rentCharges.period,
+					amount: rentCharges.amount,
+					operatingCostPrepayment: rentCharges.operatingCostPrepayment,
+					heatingCostPrepayment: rentCharges.heatingCostPrepayment
+				})
+				.from(rentCharges)
+				.where(
+					and(
+						eq(rentCharges.accountId, accountId),
+						inArray(rentCharges.leaseId, group),
+						eq(rentCharges.kind, 'rent'),
+						lte(rentCharges.period, month)
 					)
-					.orderBy(desc(rentCharges.period))
-			: [],
-		leaseIds.length
-			? db
-					.select({ leaseId: rentCharges.leaseId, amount: rentCharges.amount })
-					.from(rentCharges)
-					.where(
-						and(
-							eq(rentCharges.accountId, accountId),
-							inArray(rentCharges.leaseId, leaseIds),
-							eq(rentCharges.kind, 'statement_balance'),
-							gte(rentCharges.period, monthsBefore(date, STATEMENT_WINDOW_MONTHS))
-						)
+				)
+				.orderBy(desc(rentCharges.period))
+		),
+		selectInChunks(leaseIds, (group) =>
+			db
+				.select({ leaseId: rentCharges.leaseId, amount: rentCharges.amount })
+				.from(rentCharges)
+				.where(
+					and(
+						eq(rentCharges.accountId, accountId),
+						inArray(rentCharges.leaseId, group),
+						eq(rentCharges.kind, 'statement_balance'),
+						gte(rentCharges.period, monthsBefore(date, STATEMENT_WINDOW_MONTHS))
 					)
-			: []
+				)
+		)
 	]);
 	const result = new Map<string, PaymentPart[]>();
 	for (const part of parts) {

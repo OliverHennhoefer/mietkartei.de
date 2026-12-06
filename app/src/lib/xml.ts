@@ -14,6 +14,8 @@ export type XmlElement = {
 
 export class XmlError extends Error {}
 
+const MAX_DEPTH = 256;
+
 const NAMED_ENTITIES: Record<string, string> = {
 	amp: '&',
 	lt: '<',
@@ -22,17 +24,45 @@ const NAMED_ENTITIES: Record<string, string> = {
 	apos: "'"
 };
 
+function decodeCodePoint(codePoint: number): string {
+	if (
+		!Number.isInteger(codePoint) ||
+		codePoint < 0 ||
+		codePoint > 0x10ffff ||
+		(codePoint >= 0xd800 && codePoint <= 0xdfff)
+	) {
+		throw new XmlError('Ungültiges Zeichen in XML');
+	}
+	return String.fromCodePoint(codePoint);
+}
+
 function decodeEntities(value: string): string {
 	return value.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (whole, entity: string) => {
-		if (entity.startsWith('#x')) return String.fromCodePoint(parseInt(entity.slice(2), 16));
-		if (entity.startsWith('#')) return String.fromCodePoint(parseInt(entity.slice(1), 10));
-		return NAMED_ENTITIES[entity] ?? whole;
+		if (entity.startsWith('#x')) return decodeCodePoint(parseInt(entity.slice(2), 16));
+		if (entity.startsWith('#')) return decodeCodePoint(parseInt(entity.slice(1), 10));
+		return Object.hasOwn(NAMED_ENTITIES, entity) ? NAMED_ENTITIES[entity] : whole;
 	});
 }
 
 function localName(name: string): string {
 	const colon = name.indexOf(':');
 	return colon >= 0 ? name.slice(colon + 1) : name;
+}
+
+/** Finds the closing `>` of a start tag while ignoring `>` inside quoted attribute values. */
+function findTagEnd(text: string, open: number): number {
+	let quote = '';
+	for (let i = open + 1; i < text.length; i++) {
+		const ch = text[i];
+		if (quote) {
+			if (ch === quote) quote = '';
+		} else if (ch === '"' || ch === "'") {
+			quote = ch;
+		} else if (ch === '>') {
+			return i;
+		}
+	}
+	return -1;
 }
 
 const ATTRIBUTE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -80,7 +110,7 @@ export function parseXml(text: string): XmlElement {
 			if (!current || current.name !== name) throw new XmlError(`Unerwartetes Endtag </${name}>`);
 			position = end + 1;
 		} else {
-			const end = text.indexOf('>', open);
+			const end = findTagEnd(text, open);
 			if (end < 0) throw new XmlError('Starttag ohne Ende');
 			const selfClosing = text[end - 1] === '/';
 			const inner = text.slice(open + 1, selfClosing ? end - 1 : end);
@@ -93,13 +123,18 @@ export function parseXml(text: string): XmlElement {
 			};
 			if (!element.name) throw new XmlError('Element ohne Namen');
 			for (const match of inner.slice(nameEnd).matchAll(ATTRIBUTE)) {
-				element.attributes[localName(match[1])] = decodeEntities(match[2] ?? match[3]);
+				const attrName = localName(match[1]);
+				if (attrName !== '__proto__')
+					element.attributes[attrName] = decodeEntities(match[2] ?? match[3]);
 			}
 			const parent = stack.at(-1);
 			if (parent) parent.children.push(element);
 			else if (root) throw new XmlError('Mehr als ein Wurzelelement');
 			else root = element;
-			if (!selfClosing) stack.push(element);
+			if (!selfClosing) {
+				if (stack.length >= MAX_DEPTH) throw new XmlError('XML zu tief verschachtelt');
+				stack.push(element);
+			}
 			position = end + 1;
 		}
 	}

@@ -129,6 +129,9 @@ export function memoryStorage(options?: { backup?: boolean }): Storage & {
 				size: bytes.length
 			};
 		},
+		async exists(key) {
+			return files.has(key);
+		},
 		async delete(key) {
 			files.delete(key);
 		},

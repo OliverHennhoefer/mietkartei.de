@@ -77,12 +77,14 @@ export const actions: Actions = {
 		if (!kinds.has(kind as NotificationChannelKind)) {
 			return fail(400, { refused: 'Diesen Kanal gibt es nicht.' });
 		}
+		const rawUrl = form.get('url');
+		const urlValue = typeof rawUrl === 'string' ? rawUrl : '';
 		const result = await addChannel(
 			locals.db,
 			auditContext(locals),
 			{
 				kind: kind as NotificationChannelKind,
-				url: String(form.get('url') ?? ''),
+				url: urlValue,
 				urgentOnly: form.get('urgentOnly') === 'on',
 				details: form.get('details') === 'on'
 			},
@@ -90,7 +92,7 @@ export const actions: Actions = {
 			!HOSTED
 		);
 		if (!result.ok) {
-			return fail(400, { refused: channelErrors[result.reason], kind, url: form.get('url') });
+			return fail(400, { refused: channelErrors[result.reason], kind, url: urlValue });
 		}
 		// The only time the webhook's secret is shown; the receiver checks requests with it.
 		return { added: kind, secret: result.secret };
@@ -101,6 +103,12 @@ export const actions: Actions = {
 	push: async ({ locals, request }) => {
 		const user = requireUser(locals);
 		if (DEMO) return fail(400, { refused: 'In der Demo werden keine Hinweise verschickt.' });
+		const limiter = await getAuthLimiter();
+		if (!(await limiter.limit(`notification-push:${user.id}`))) {
+			return fail(429, {
+				refused: 'Zu viele Tests in kurzer Zeit. Bitte warte eine Minute.'
+			});
+		}
 		const form = await request.formData();
 		const result = await addChannel(
 			locals.db,

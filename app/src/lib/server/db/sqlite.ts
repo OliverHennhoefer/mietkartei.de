@@ -8,6 +8,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -15,9 +16,18 @@ import { DATABASE_PATH } from '$app/env/private';
 import type { Database } from './index';
 
 let database: Database | undefined;
+let activeClient: Sqlite.Database | undefined;
 
 /** How many snapshots taken before a migration are kept next to the database. */
 const keptBackups = 3;
+
+/** Closes the open SQLite database (checkpointing WAL cleanly), for graceful shutdown. */
+export function closeSqlite(): void {
+	const client = activeClient;
+	activeClient = undefined;
+	database = undefined;
+	if (client?.open) client.close();
+}
 
 /** Opens the SQLite file once per process and brings its schema up to date. */
 export function openSqlite(): Database {
@@ -32,6 +42,9 @@ export function openSqlite(): Database {
 			);
 		}
 		database = createSqliteDatabase(DATABASE_PATH);
+		activeClient = (database as unknown as { $client: Sqlite.Database }).$client;
+		// Exposed for server.js (outside the SvelteKit bundle) to checkpoint WAL on SIGTERM/SIGINT.
+		(globalThis as Record<string, unknown>).__mietkartei_close_db = closeSqlite;
 	}
 	return database;
 }
@@ -66,12 +79,18 @@ export function assertWritable(path: string) {
 export function createSqliteDatabase(path: string, migrationsFolder = 'drizzle'): Database {
 	if (path !== ':memory:') assertWritable(path);
 	const client = new Sqlite(path);
-	client.pragma('journal_mode = WAL');
-	client.pragma('foreign_keys = ON');
-	if (path !== ':memory:') backUpBeforeMigrating(client, path, migrationsFolder);
-	const db = drizzle(client);
-	migrate(db, { migrationsFolder });
-	return db;
+	try {
+		client.pragma('busy_timeout = 5000');
+		client.pragma('journal_mode = WAL');
+		client.pragma('foreign_keys = ON');
+		if (path !== ':memory:') backUpBeforeMigrating(client, path, migrationsFolder);
+		const db = drizzle(client);
+		migrate(db, { migrationsFolder });
+		return db;
+	} catch (error) {
+		client.close();
+		throw error;
+	}
 }
 
 /**
@@ -109,8 +128,15 @@ function backUpBeforeMigrating(client: Sqlite.Database, path: string, migrations
 	mkdirSync(folder, { recursive: true });
 	const name = basename(path).replace(/\.db$/, '');
 	const target = join(folder, `${name}-before-${next.tag}.db`);
-	rmSync(target, { force: true });
-	client.prepare('VACUUM INTO ?').run(target);
+	const partial = `${target}.partial`;
+	rmSync(partial, { force: true });
+	try {
+		client.prepare('VACUUM INTO ?').run(partial);
+		renameSync(partial, target);
+	} catch (error) {
+		rmSync(partial, { force: true });
+		throw error;
+	}
 	const backups = readdirSync(folder)
 		.filter((file) => file.startsWith(`${name}-before-`) && file.endsWith('.db'))
 		.sort();

@@ -65,6 +65,10 @@ export const operatingCostValueLabels: Record<OperatingCostModel, string> = {
 	inclusive: 'Betriebskosten zusätzlich zur Kaltmiete'
 };
 
+/** Hint at the operating cost amount under an inclusive rent: the total rent adds it to the base rent. */
+export const operatingCostInclusiveHint =
+	'Wird zur Kaltmiete addiert. Sind die Betriebskosten in der Kaltmiete enthalten, lass das Feld auf 0.';
+
 export const heatingCostModelLabels: Record<HeatingCostModel, string> = {
 	prepayment: 'Vorauszahlung (wird abgerechnet)',
 	flat: 'Pauschale (wird nicht abgerechnet)',
@@ -75,7 +79,7 @@ export const heatingCostModelLabels: Record<HeatingCostModel, string> = {
 export const heatingCostValueLabels: Record<HeatingCostModel, string> = {
 	prepayment: 'Heizkostenvorauszahlung',
 	flat: 'Heizkostenpauschale',
-	tenant_contract: 'Heizkosten zahlt Mieter direkt'
+	tenant_contract: 'Heizkosten'
 };
 
 export const terminatedByLabels: Record<TerminatedBy, string> = {

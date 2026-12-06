@@ -282,6 +282,11 @@ describe('handle', () => {
 			error: 403
 		});
 	});
+
+	it('keeps /api/jobs reachable in DEMO mode instead of redirecting to /demo', async () => {
+		env.DEMO = true;
+		expect((await send('/api/jobs', { method: 'POST' })).resolved).toBe(true);
+	});
 });
 
 describe('handleError', () => {

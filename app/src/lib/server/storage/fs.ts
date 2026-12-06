@@ -42,6 +42,15 @@ export function openFileStorage(root = documentsDirectory()): Storage {
 			const body = Readable.toWeb(createReadStream(file)) as ReadableStream;
 			return { body, contentType, size };
 		},
+		async exists(key) {
+			try {
+				await stat(path(key));
+				return true;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+				throw error;
+			}
+		},
 		async delete(key) {
 			const file = path(key);
 			await rm(file, { force: true });

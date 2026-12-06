@@ -472,4 +472,24 @@ describe('Bankabruf', () => {
 		expect(await endConnection(db, contextA, bankAccountId)).toBe(true);
 		expect(await listConnections(db, 'a')).toEqual([]);
 	});
+
+	it('wraps network failures and non-JSON 200 answers in EnableBankingError', async () => {
+		const { EnableBankingError, listAspsps } = await import('./enable-banking');
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				throw new TypeError('fetch failed');
+			})
+		);
+		await expect(listAspsps()).rejects.toMatchObject({
+			name: 'EnableBankingError',
+			status: 0,
+			message: 'fetch failed'
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('<html>Gateway</html>', { status: 200 }))
+		);
+		await expect(listAspsps()).rejects.toBeInstanceOf(EnableBankingError);
+	});
 });

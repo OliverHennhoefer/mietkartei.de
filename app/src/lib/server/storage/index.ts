@@ -7,6 +7,8 @@ export interface Storage {
 	get(
 		key: string
 	): Promise<{ body: ReadableStream; contentType: string; size: number } | undefined>;
+	/** Whether an object is stored under `key`, without reading its bytes. */
+	exists?(key: string): Promise<boolean>;
 	/** Missing keys are fine. */
 	delete(key: string): Promise<void>;
 	/**
@@ -55,14 +57,20 @@ export const BACKUP_REFRESH_DAYS = 70;
 let storage: Promise<Storage> | undefined;
 
 export function getStorage(): Promise<Storage> {
-	storage ??= (async () => {
-		if (__DEPLOY_TARGET__ === 'cloudflare') {
-			const { openR2 } = await import('./r2');
-			return openR2();
-		}
-		const { openFileStorage } = await import('./fs');
-		return openFileStorage();
-	})();
+	if (!storage) {
+		const pending = (async () => {
+			if (__DEPLOY_TARGET__ === 'cloudflare') {
+				const { openR2 } = await import('./r2');
+				return openR2();
+			}
+			const { openFileStorage } = await import('./fs');
+			return openFileStorage();
+		})();
+		storage = pending;
+		pending.catch(() => {
+			if (storage === pending) storage = undefined;
+		});
+	}
 	return storage;
 }
 

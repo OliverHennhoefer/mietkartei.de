@@ -25,6 +25,7 @@
 	import DataImport from './einstellungen/datenuebernahme/+page.svelte';
 	import AuditLog from './einstellungen/protokoll/+page.svelte';
 	import PriceIndex from './einstellungen/vpi/+page.svelte';
+	import Appearance from './einstellungen/darstellung/+page.svelte';
 
 	let { data, children }: LayoutProps = $props();
 	let open = $state(false);
@@ -44,6 +45,7 @@
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	const settingsViews: Record<string, Component<any>> = {
 		'/einstellungen/profil': Profile,
+		'/einstellungen/darstellung': Appearance,
 		'/einstellungen/zugaenge': Members,
 		'/einstellungen/benachrichtigungen': Notifications,
 		'/einstellungen/kalender': Calendar,
@@ -181,7 +183,15 @@
 		// or by a navigation is dropped once its data arrives.
 		const request = ++settingsRequest;
 		const from = page.url.href;
-		const result = await preloadData(href);
+		let result: Awaited<ReturnType<typeof preloadData>>;
+		try {
+			result = await preloadData(href);
+		} catch {
+			if (request !== settingsRequest || page.url.href !== from) return;
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- a path from settings.ts
+			await goto(href);
+			return;
+		}
 		if (request !== settingsRequest || page.url.href !== from || (replace && !settings)) return;
 		if (href !== settings?.href) settingsForm = null;
 		if (!settings) pageTitle = { url: page.url.href, title: document.title };

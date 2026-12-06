@@ -49,7 +49,21 @@ describe('parseXml', () => {
 });
 
 describe('entities', () => {
-	it('keeps an unknown named entity as written', () => {
-		expect(textAt(parseXml('<a><b>Haus &nbsp; Hof</b></a>'), 'b')).toBe('Haus &nbsp; Hof');
+	it('keeps an unknown or prototype-named entity as written and rejects invalid code points', () => {
+		expect(textAt(parseXml('<a><b>Haus &nbsp; &toString; Hof</b></a>'), 'b')).toBe(
+			'Haus &nbsp; &toString; Hof'
+		);
+		expect(() => parseXml('<a>&#9999999;</a>')).toThrow(XmlError);
+		expect(() => parseXml('<a>&#xD800;</a>')).toThrow(XmlError);
+	});
+
+	it('handles > inside quoted attributes and refuses excessive nesting depth', () => {
+		const root = parseXml(`<a label="x > y" alt='p > q'>ok</a>`);
+		expect(root.attributes.label).toBe('x > y');
+		expect(root.attributes.alt).toBe('p > q');
+		expect(root.text).toBe('ok');
+		expect(() => parseXml('<a label="unclosed')).toThrow(XmlError);
+		const deep = '<a>'.repeat(260) + '</a>'.repeat(260);
+		expect(() => parseXml(deep)).toThrow(XmlError);
 	});
 });

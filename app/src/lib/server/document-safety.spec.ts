@@ -153,4 +153,45 @@ describe('backUpDocuments', () => {
 		expect(await backUpDocuments(db, { storage: memoryStorage() })).toBe(0);
 		expect(await db.select().from(documentBackups)).toEqual([]);
 	});
+
+	it('records earlier copies even when a later file in the batch fails', async () => {
+		const first = await store('1.pdf');
+		await store('2.pdf');
+		let seen = 0;
+		const flaky = {
+			...storage,
+			async backUp(key: string) {
+				seen++;
+				if (seen > 1) throw new Error('R2 timeout');
+				return storage.backUp!(key);
+			}
+		};
+		await expect(backUpDocuments(db, { storage: flaky })).rejects.toThrow('R2 timeout');
+		expect(await db.select().from(documentBackups)).toEqual([
+			expect.objectContaining({ storageKey: first, size: 3 })
+		]);
+	});
+});
+
+describe('storageRowsOf', () => {
+	it('deletes only exact prefix matches without treating SQL LIKE wildcards specially', async () => {
+		const { storageRowsOf } = await import('./document-safety');
+		const { runBatch } = await import('./db/batch');
+		await db
+			.insert(discardedFiles)
+			.values([{ storageKey: 'a_1/doc' }, { storageKey: 'ax1/doc' }, { storageKey: 'a_10/doc' }]);
+		await db.insert(documentBackups).values([
+			{ storageKey: 'a_1/doc', size: 1, copiedAt: new Date() },
+			{ storageKey: 'ax1/doc', size: 1, copiedAt: new Date() }
+		]);
+		await runBatch(db, storageRowsOf(db, 'a_1/'));
+		expect((await db.select().from(discardedFiles)).map((row) => row.storageKey).sort()).toEqual([
+			'a_10/doc',
+			'ax1/doc'
+		]);
+		expect((await db.select().from(documentBackups)).map((row) => row.storageKey)).toEqual([
+			'ax1/doc'
+		]);
+		expect(() => storageRowsOf(db, 'a_1')).toThrow('Invalid storage prefix');
+	});
 });

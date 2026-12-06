@@ -8,7 +8,8 @@ import type { Actions, PageServerLoad } from './$types';
 const INVALID_LINK =
 	'Dieser Link ist ungültig oder abgelaufen. Fordere unter „Passwort vergessen“ einen neuen an.';
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async ({ locals, params, setHeaders }) => {
+	setHeaders({ 'cache-control': 'private, no-store' });
 	// A used token is deleted, so unknown, expired and used links all end here.
 	const reset = await findPasswordReset(locals.db, params.token);
 	if (!reset) error(404, INVALID_LINK);

@@ -9,7 +9,8 @@ import type { Actions, PageServerLoad } from './$types';
 const INVALID_LINK =
 	'Dieser Link ist ungültig oder abgelaufen. Beantrage die neue E-Mail-Adresse noch einmal in deinem Profil.';
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async ({ locals, params, setHeaders }) => {
+	setHeaders({ 'cache-control': 'private, no-store' });
 	// A used token is deleted, so unknown, expired and used links all end here.
 	const change = await findEmailChange(locals.db, params.token);
 	if (!change) error(404, INVALID_LINK);
