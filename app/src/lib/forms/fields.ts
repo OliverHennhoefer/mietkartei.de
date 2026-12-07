@@ -17,14 +17,32 @@ export function amountInputOf(value: unknown): AmountInput {
 
 export type FieldErrors<T> = Partial<Record<keyof T, string>>;
 
-export type ParseResult<T> =
-	{ ok: true; data: T } | { ok: false; errors: FieldErrors<T>; values: Record<string, string> };
+export type ParseResult<T, E = T> =
+	{ ok: true; data: T } | { ok: false; errors: FieldErrors<E>; values: Record<string, string> };
+
+/** ParseResult that also keeps raw values on success so an action can re-render after a refusal. */
+export type ParseResultWithValues<T, E = T> =
+	| { ok: true; data: T; values: Record<string, string> }
+	| { ok: false; errors: FieldErrors<E>; values: Record<string, string> };
 
 /** Every string field of the form as sent, for re-rendering it after a refusal; files are left out. */
-export function stringValues(form: FormData): Record<string, string> {
+export function stringValues(
+	form: FormData,
+	options: { trim?: boolean } = {}
+): Record<string, string> {
 	const values: Record<string, string> = {};
-	for (const [name, value] of form.entries()) if (typeof value === 'string') values[name] = value;
+	for (const [name, value] of form.entries()) {
+		if (typeof value === 'string') values[name] = options.trim ? value.trim() : value;
+	}
 	return values;
+}
+
+/** A non-empty record id of at most 64 characters from a form field, or null when missing/overlong. */
+export function formId(form: FormData, name = 'id'): string | null {
+	const value = form.get(name);
+	if (typeof value !== 'string') return null;
+	const id = value.trim();
+	return id && id.length <= 64 ? id : null;
 }
 
 /** Collects errors while fields are parsed; `result()` builds the ParseResult. */
@@ -226,14 +244,39 @@ export class FormParser<T> {
 		return value;
 	}
 
+	/** A `<kind>:<id>` value from a combined select, e.g. `property:<id>` or `lease:<id>`. */
+	taggedId<K extends string>(
+		name: keyof T & string,
+		kinds: readonly K[],
+		options: { required?: boolean } = {}
+	): { kind: K; id: string } | null {
+		const value = this.raw(name);
+		if (!value) {
+			if (options.required) this.fail(name, 'Bitte wähle einen Eintrag aus.');
+			return null;
+		}
+		const match = /^([a-z]+):([\w-]{1,64})$/.exec(value);
+		if (!match || !(kinds as readonly string[]).includes(match[1])) {
+			this.fail(name, 'Bitte wähle einen gültigen Eintrag aus.');
+			return null;
+		}
+		return { kind: match[1] as K, id: match[2] };
+	}
+
 	get hasErrors(): boolean {
 		return Object.keys(this.errors).length > 0;
 	}
 
 	/** The result for the given data, or the errors when a field failed. */
-	result(data: () => T): ParseResult<T> {
+	result<R = T>(data: () => R): ParseResult<R, T> {
 		if (this.hasErrors) return { ok: false, errors: this.errors, values: this.values };
 		return { ok: true, data: data() };
+	}
+
+	/** Like `result`, keeping the raw values on success for re-rendering after a server refusal. */
+	resultWithValues<R = T>(data: () => R): ParseResultWithValues<R, T> {
+		if (this.hasErrors) return { ok: false, errors: this.errors, values: this.values };
+		return { ok: true, data: data(), values: this.values };
 	}
 }
 
