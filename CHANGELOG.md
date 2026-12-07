@@ -10,6 +10,19 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.6.3] - 2026-12-07
+
+### Geändert
+
+- Schnellere Seiten und Hinweise: Die Liste der Mietverträge lädt nur noch die Einheiten und Objekte, die sie braucht. Die täglichen Hinweise und Fristen-Mails werden je Konto nur einmal zusammengestellt, auch wenn mehrere Personen sie bekommen. Die REST-API rechnet bei bereits zugeordneten Bankumsätzen keine Vorschläge mehr aus.
+- Auswertung „Ausgaben“: Beträge stehen in Ziffern gleicher Breite, wie auf den anderen Seiten der Auswertung.
+- Selbst hosten mit Docker: Das Image baut auf dem aktuellen Node-26-Image auf. Die übrigen Abhängigkeiten sind auf den neuesten Stand gebracht.
+
+### Behoben
+
+- Beim Löschen eines Belegs der Betriebskosten werden dessen Dokumente jetzt im selben Schritt gelöscht. Bricht das Löschen ab, bleiben Beleg und Dokumente vollständig erhalten. Die Dateien liegen wie bisher noch eine Zeit lang im Papierkorb.
+- Bricht der Export „Alle Daten herunterladen“ oder ein Belegpaket mittendrin ab, werden die offenen Dateien sauber geschlossen.
+
 ## [0.6.2] - 2026-12-06
 
 ### Behoben
@@ -227,7 +240,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.2...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.5.0...v0.6.0
