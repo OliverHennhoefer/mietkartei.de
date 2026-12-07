@@ -10,9 +10,16 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.6.4] - 2026-12-07
+
 ### Neu
 
+- Bank → Konten zeigt je Bankverbindung den letzten Umsatz und den letzten Import, der Import zeigt beides unter der gewählten Bankverbindung. Die Erinnerung „Kontoauszug importieren“ in den Aufgaben öffnet den Import gleich mit dem richtigen Konto.
 - Sicherheitskontakt nach RFC 9116: Die App, die Demo und die Dokumentation nennen unter `/.well-known/security.txt` die Adresse für Sicherheitsmeldungen, wie es die Website schon tut. Selbst gehostete Instanzen liefern die Datei ebenfalls aus, ohne Angabe einer kanonischen Adresse.
+
+### Geändert
+
+- Mietkonto: Die Übersicht zeigt zunächst nur aktive Mietverträge, über „Alle“ und „nur Rückstände“ lässt sich umschalten. Stehen beendete oder künftige Verträge im Rückstand, weist ein Hinweis darauf hin. Verträge im Rückstand stehen weiter oben, danach aktive, künftige und beendete.
 
 ## [0.6.3] - 2026-12-07
 
@@ -244,7 +251,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.3...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.0...v0.6.1
