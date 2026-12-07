@@ -8,6 +8,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
+	import { pluralize } from '#lib/format.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { byDate, byNumber, bySeverity, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
@@ -20,7 +21,17 @@
 	// The letter, under it its deadline: „Mahnung 14.09.“, „Frist abgelaufen“.
 	const levelLabels = { 1: 'Erinnerung', 2: 'Mahnung', 3: 'Letzte Mahnung' };
 	const dayMonth = (date: string) => formatDate(date).slice(0, 6);
-	const sort = new TableSort<PageProps['data']['rows'][number]>({
+	type Row = PageProps['data']['rows'][number];
+	type RowGroup = 'current' | 'upcoming' | 'ended';
+	const groupLabels: Record<Exclude<RowGroup, 'current'>, string> = {
+		upcoming: 'Beginnt später',
+		ended: 'Beendet'
+	};
+	function rowGroup(row: Row): RowGroup {
+		if (row.overdue > 0 || row.status === 'active') return 'current';
+		return row.status;
+	}
+	const sort = new TableSort<Row>({
 		lease: byText((row) => row.label),
 		tenants: byText((row) => row.tenants),
 		balance: byNumber((row) => row.balance),
@@ -34,6 +45,7 @@
 					: 0
 		)
 	});
+	const sortedRows = $derived(sort.rows(data.rows));
 </script>
 
 <PageHeader title="Mietkonto" />
@@ -58,14 +70,34 @@
 	{/if}
 
 	<nav class="toolbar" aria-label="Filter">
-		<a href="/mietkonto" aria-current={data.onlyArrears ? undefined : 'page'}>Alle</a>
-		<a href="/mietkonto?filter=rueckstaende" aria-current={data.onlyArrears ? 'page' : undefined}>
+		<a href="/mietkonto" aria-current={data.filter === 'active' ? 'page' : undefined}>Aktive</a>
+		<a href="/mietkonto?filter=alle" aria-current={data.filter === 'all' ? 'page' : undefined}>
+			Alle
+		</a>
+		<a
+			href="/mietkonto?filter=rueckstaende"
+			aria-current={data.filter === 'arrears' ? 'page' : undefined}
+		>
 			nur Rückstände
 		</a>
 	</nav>
 
+	{#if data.filter === 'active' && data.otherArrearsCount > 0}
+		<p class="muted small other-arrears">
+			Außerdem {data.otherArrearsCount === 1 ? 'ist' : 'sind'}
+			{pluralize(data.otherArrearsCount, 'weiterer Mietvertrag', 'weitere Mietverträge')} im Rückstand.
+			<a href="/mietkonto?filter=rueckstaende">Rückstände anzeigen</a>
+		</p>
+	{/if}
+
 	{#if data.rows.length === 0}
-		<p class="muted">Kein Mietvertrag ist im Rückstand.</p>
+		{#if data.filter === 'active'}
+			<p class="muted">
+				Kein aktiver Mietvertrag. <a href="/mietkonto?filter=alle">Alle anzeigen</a>
+			</p>
+		{:else}
+			<p class="muted">Kein Mietvertrag ist im Rückstand.</p>
+		{/if}
 	{:else}
 		<div class="table-wrap">
 			<table class="table" aria-label="Salden">
@@ -81,7 +113,13 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each sort.rows(data.rows) as row (row.leaseId)}
+					{#each sortedRows as row, index (row.leaseId)}
+						{@const group = rowGroup(row)}
+						{#if !sort.active && group !== 'current' && (index === 0 || rowGroup(sortedRows[index - 1]) !== group)}
+							<tr class="group-heading">
+								<th colspan={7} scope="colgroup">{groupLabels[group]}</th>
+							</tr>
+						{/if}
 						<tr>
 							<td>
 								<!-- The status leads the row: green while the lease runs, a grey ring once it has ended. -->
@@ -249,12 +287,33 @@
 		background: var(--color-hover);
 		color: var(--color-text);
 	}
+	.other-arrears {
+		margin: -0.75rem 0 1.25rem;
+	}
+	.table tbody .group-heading th {
+		padding-top: 1.5rem;
+		padding-bottom: 0.5rem;
+		color: var(--color-text);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		text-align: left;
+	}
+	.table tbody .group-heading:hover {
+		background: none;
+	}
 	.toolbar a[aria-current='page'] {
 		font-weight: 600;
 		text-decoration: none;
 	}
 	/* On a phone the arrow sits at the top right of the row's card, not in a line of its own. */
 	@media (max-width: 40rem) {
+		.table tbody .group-heading {
+			padding-top: 1.25rem;
+			padding-bottom: 0.4rem;
+		}
+		.table tbody .group-heading th {
+			padding: 0;
+		}
 		.table tbody tr {
 			position: relative;
 		}

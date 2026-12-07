@@ -41,6 +41,22 @@ export type BalanceRow = {
 	reminder: { level: ReminderLevel; date: string; paymentDeadline: string } | null;
 };
 
+export type LedgerFilter = 'active' | 'all' | 'arrears';
+
+const statusOrder: Record<BalanceRow['status'], number> = {
+	active: 0,
+	upcoming: 1,
+	ended: 2
+};
+
+const labelCollator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+
+function filterOf(value: string | null): LedgerFilter {
+	if (value === 'alle') return 'all';
+	if (value === 'rueckstaende') return 'arrears';
+	return 'active';
+}
+
 /** What "Miete ist da" books: the balance, at most the current monthly rent. */
 function rentReceivedAmount(lease: LeaseSummary, balance: number): number | null {
 	if (!lease.active || balance <= 0) return null;
@@ -50,7 +66,7 @@ function rentReceivedAmount(lease: LeaseSummary, balance: number): number | null
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
-	const onlyArrears = url.searchParams.get('filter') === 'rueckstaende';
+	const filter = filterOf(url.searchParams.get('filter'));
 	const [leases, balances, reminders] = await Promise.all([
 		listLeases(locals.db, accountId),
 		listBalances(locals.db, accountId),
@@ -81,17 +97,32 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				: null
 		};
 	});
+	// Overdue leases stay at the top so no unpaid balance is buried; within settled leases,
+	// active ones come first, then upcoming, then ended.
 	rows.sort((a, b) => {
 		const arrearsA = a.overdue > 0 ? 1 : 0;
 		const arrearsB = b.overdue > 0 ? 1 : 0;
-		return arrearsB - arrearsA || a.label.localeCompare(b.label, 'de');
+		return (
+			arrearsB - arrearsA ||
+			statusOrder[a.status] - statusOrder[b.status] ||
+			labelCollator.compare(a.label, b.label) ||
+			labelCollator.compare(a.tenants, b.tenants)
+		);
 	});
 
-	const arrears = rows.filter((row) => row.overdue > 0);
+	const filtered =
+		filter === 'active'
+			? rows.filter((row) => row.status === 'active')
+			: filter === 'arrears'
+				? rows.filter((row) => row.overdue > 0)
+				: rows;
+	const otherArrearsCount = rows.filter((row) => row.status !== 'active' && row.overdue > 0).length;
+
 	return {
 		leaseCount: rows.length,
-		rows: onlyArrears ? arrears : rows,
-		onlyArrears,
+		rows: filtered,
+		filter,
+		otherArrearsCount,
 		today: today()
 	};
 };

@@ -134,7 +134,7 @@
 		</label>
 		<button type="submit" class="secondary small">Anzeigen</button>
 	</form>
-	<a class="small" href="/mietkonto">Alle Mietkonten</a>
+	<a class="small" href="/mietkonto?filter=alle">Alle Mietkonten</a>
 </div>
 
 {#if form && 'message' in form}

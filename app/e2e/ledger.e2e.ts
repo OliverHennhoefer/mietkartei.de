@@ -162,7 +162,24 @@ test('shows a charge that is not due yet without counting it as Rückstand', asy
 		{ leaseId, kind: 'adjustment', period: monthOf(dueDate), dueDate, amount: 12500, note: 'Test' }
 	]);
 
+	// The default "Aktive" view hides leases that have not started yet; "Alle" shows them.
 	await page.goto('/mietkonto');
+	const filterNav = page.getByRole('navigation', { name: 'Filter' });
+	await expect(filterNav.getByRole('link', { name: 'Aktive' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await expect(
+		page.getByRole('table', { name: 'Salden' }).locator('tr', { hasText: later })
+	).toHaveCount(0);
+
+	await filterNav.getByRole('link', { name: 'Alle' }).click();
+	await expect(page).toHaveURL(/\/mietkonto\?filter=alle$/);
+	await expect(
+		page
+			.getByRole('table', { name: 'Salden' })
+			.getByRole('columnheader', { name: 'Beginnt später' })
+	).toBeVisible();
 	const row = page.getByRole('table', { name: 'Salden' }).locator('tr', { hasText: later });
 	await expect(row).toContainText('125,00 €');
 	await expect(row).toContainText('noch nicht fällig');
