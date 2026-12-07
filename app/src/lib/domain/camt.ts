@@ -1,7 +1,7 @@
-import { Unzip, UnzipInflate, type UnzipFile } from 'fflate';
 import { decodeCsv } from '../csv';
 import { isIsoDate, type IsoDate } from '../dates';
 import { child, children, parseXml, textAt, XmlError, type XmlElement } from '../xml';
+import { isZip, unpackZip } from '../zip-reader';
 import {
 	formatIban,
 	normalizeIban,
@@ -230,23 +230,8 @@ export function looksLikeXml(text: string): boolean {
 	return /^\ufeff?\s*</.test(text);
 }
 
-/** Local file header of a ZIP archive: `PK\x03\x04`. */
-function isZip(bytes: Uint8Array): boolean {
-	return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
-}
-
 /** What a ZIP of statements may unpack to; a year of daily camt files is a few megabytes. */
 const MAX_UNZIPPED_BYTES = 50 * 1024 * 1024;
-
-function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
-	const out = new Uint8Array(total);
-	let offset = 0;
-	for (const part of parts) {
-		out.set(part, offset);
-		offset += part.byteLength;
-	}
-	return out;
-}
 
 const isXmlEntry = (name: string) =>
 	/\.xml$/i.test(name) && !name.split('/').some((part) => part === '__MACOSX');
@@ -296,45 +281,11 @@ export function unzipXml(
 	) {
 		return undefined;
 	}
-	const files: Record<string, Uint8Array> = {};
-	let total = 0;
-	let broken = false;
-	const unzip = new Unzip((entry: UnzipFile) => {
-		if (broken || !isXmlEntry(entry.name)) return;
-		const chunks: Uint8Array[] = [];
-		let partBytes = 0;
-		entry.ondata = (error, chunk, final) => {
-			if (broken) return;
-			if (error) {
-				broken = true;
-				return;
-			}
-			partBytes += chunk.byteLength;
-			total += chunk.byteLength;
-			if (total > maxBytes) {
-				broken = true;
-				entry.terminate();
-				return;
-			}
-			chunks.push(chunk);
-			if (final) files[entry.name] = concatBytes(chunks, partBytes);
-		};
-		entry.start();
-	});
-	unzip.register(UnzipInflate);
-	try {
-		const step = 65_536;
-		for (let offset = 0; offset < bytes.length; offset += step) {
-			const end = Math.min(offset + step, bytes.length);
-			unzip.push(bytes.subarray(offset, end), end === bytes.length);
-			if (broken) return undefined;
-		}
-	} catch {
-		return undefined;
-	}
-	return Object.keys(files)
+	const result = unpackZip(bytes, { filter: isXmlEntry, maxTotalBytes: maxBytes });
+	if (!result.ok) return undefined;
+	return Object.keys(result.files)
 		.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
-		.map((name) => decodeCsv(files[name]));
+		.map((name) => decodeCsv(result.files[name]));
 }
 
 /** The parsed upload, or the German sentence why it cannot be read. */
