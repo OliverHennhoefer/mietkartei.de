@@ -9,6 +9,7 @@ import { giroCodeModules, type GiroCode } from '../domain/girocode';
 import { modulesPath } from '../domain/qr';
 import {
 	blocksOf,
+	columnWidths as scaledColumnWidths,
 	type Letter,
 	type LetterBlock,
 	type PdfColumn,
@@ -247,11 +248,7 @@ function writeParagraph(ctx: Context, text: string, font: PDFFont): void {
 
 /** Column widths in points. Fractions that add up to more than 1 are scaled down to the text width. */
 function columnWidths(columns: PdfColumn[]): number[] {
-	const given = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
-	const missing = columns.filter((column) => column.width === undefined).length;
-	const share = missing ? Math.max(0, 1 - given) / missing : 0;
-	const scale = TEXT_WIDTH / Math.max(1, given);
-	return columns.map((column) => (column.width ?? share) * scale);
+	return scaledColumnWidths(columns, TEXT_WIDTH);
 }
 
 type Row = {

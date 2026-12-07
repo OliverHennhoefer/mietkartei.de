@@ -1,8 +1,8 @@
-import { and, asc, count, eq, getTableColumns, inArray, ne } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, ne } from 'drizzle-orm';
 import { allowsHeatedArea } from '../../domain/operating-costs';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
-import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
+import { insertInChunks, runBatch } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
 import {
 	allocationKeyShares,
@@ -14,6 +14,7 @@ import {
 	type MeterKind
 } from '../db/schema';
 import { assertQuota } from '../quotas';
+import { unitsBelongToProperty } from './circles';
 
 // Umlageschlüssel: how a cost is split over the units. The shares of a custom key are kept in
 // allocation_key_shares, one row per unit of the key's property; every other kind computes its
@@ -241,28 +242,13 @@ export async function replaceKeyShares(
 	const rows = shares.filter((share) => share.share > 0);
 	const unitIds = [...new Set(rows.map((share) => share.unitId))];
 	if (unitIds.length !== rows.length) return 'unknown-unit';
-	const { propertyId } = key;
-	const own = await selectInChunks(unitIds, (ids) =>
-		db
-			.select({ id: units.id })
-			.from(units)
-			.where(
-				and(
-					eq(units.accountId, accountId),
-					eq(units.propertyId, propertyId),
-					inArray(units.id, ids)
-				)
-			)
-	);
-	if (own.length !== unitIds.length) return 'unknown-unit';
+	if (!(await unitsBelongToProperty(db, accountId, key.propertyId, unitIds))) return 'unknown-unit';
 	await runBatch(db, [
 		db.delete(allocationKeyShares).where(eq(allocationKeyShares.keyId, keyId)),
-		...chunk(rows, rowsPerStatement(allocationKeyShares)).map((group) =>
-			db
-				.insert(allocationKeyShares)
-				.values(
-					group.map((share) => ({ accountId, keyId, unitId: share.unitId, share: share.share }))
-				)
+		...insertInChunks(
+			db,
+			allocationKeyShares,
+			rows.map((share) => ({ accountId, keyId, unitId: share.unitId, share: share.share }))
 		),
 		auditEntry(
 			db,

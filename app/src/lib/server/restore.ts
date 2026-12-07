@@ -5,6 +5,7 @@ import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
+import { orderParentsFirst } from './db/order';
 import * as schema from './db/schema';
 import { accounts, documents, leaseTenants, leases, properties, users } from './db/schema';
 import { MAX_ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, MAX_DOCUMENT_BYTES } from './documents';
@@ -115,21 +116,11 @@ function parentsFirst(table: SQLiteTable, rows: Row[]): Row[] {
 		.filter((reference) => reference.foreignTable === table)
 		.flatMap((reference) => reference.columns.map((column) => keyOf(table, column)));
 	if (keys.length === 0) return rows;
-	const byId = new Map(rows.map((row) => [row.id, row]));
-	const sorted: Row[] = [];
-	const placed = new Set<unknown>();
-	const place = (row: Row, path: Set<unknown>) => {
-		if (placed.has(row.id) || path.has(row.id)) return;
-		path.add(row.id);
-		for (const key of keys) {
-			const parent = byId.get(row[key]);
-			if (parent) place(parent, path);
-		}
-		placed.add(row.id);
-		sorted.push(row);
-	};
-	for (const row of rows) place(row, new Set());
-	return sorted;
+	return orderParentsFirst(
+		rows,
+		(row) => row.id,
+		(row) => keys.map((key) => row[key])
+	);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

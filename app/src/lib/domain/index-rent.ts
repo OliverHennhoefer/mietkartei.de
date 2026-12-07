@@ -12,7 +12,7 @@ import {
 import { formatCents, proRata } from '../money';
 import type { RentChangeReason } from '../server/db/schema';
 import { rentOn, total, type RentChange } from './rents';
-import { greeting } from './addressee';
+import { greeting, type AddressedTenant } from './addressee';
 
 // Index rent (§ 557b BGB) and graduated rent (§ 557a BGB): the pure part of the rent feature.
 // The reference index, the proposal, the waiting periods and the letter text are computed here
@@ -145,12 +145,11 @@ export function effectiveFrom(deliveredOn: IsoDate): IsoDate {
 }
 
 /**
- * § 557b Abs. 2 BGB: the rent must stay unchanged for a year. Returns the day the year after the
- * latest approved base rent change ends: the first day the next adjustment may take effect.
- * Changes after a statement (§ 560) only touch the prepayments and are ignored; the lease start
- * counts as the first change. Undefined without an approved change.
+ * The first day of the latest approved change of the Kaltmiete, the lease start included.
+ * § 560 changes after a statement only touch the prepayments and do not count. Undefined without
+ * an approved change.
  */
-export function waitingPeriodEnd(changes: readonly HistoryChange[]): IsoDate | undefined {
+export function lastBaseRentChange(changes: readonly HistoryChange[]): IsoDate | undefined {
 	const approved = changes
 		.filter((change) => change.status === 'approved' && change.reason !== 'statement')
 		.sort(byValidFrom);
@@ -160,6 +159,17 @@ export function waitingPeriodEnd(changes: readonly HistoryChange[]): IsoDate | u
 		if (previous === undefined || change.baseRent !== previous) last = change.validFrom;
 		previous = change.baseRent;
 	}
+	return last;
+}
+
+/**
+ * § 557b Abs. 2 BGB: the rent must stay unchanged for a year. Returns the day the year after the
+ * latest approved base rent change ends: the first day the next adjustment may take effect.
+ * Changes after a statement (§ 560) only touch the prepayments and are ignored; the lease start
+ * counts as the first change. Undefined without an approved change.
+ */
+export function waitingPeriodEnd(changes: readonly HistoryChange[]): IsoDate | undefined {
+	const last = lastBaseRentChange(changes);
 	return last ? addMonths(last, 12) : undefined;
 }
 
@@ -248,11 +258,7 @@ export function indexSituation(
 	return { reference, latest, waitingUntil, provisionalFrom, pending, proposal, refusal };
 }
 
-export type LetterTenant = {
-	salutation: string | null;
-	firstName: string;
-	lastName: string;
-};
+export type LetterTenant = AddressedTenant;
 
 export type LetterFigures = {
 	reference: IndexPoint;
