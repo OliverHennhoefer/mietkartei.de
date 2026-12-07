@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { GENESIS_API_TOKEN } from '$app/env/private';
 import type { IsoMonth } from '../dates';
 import type { IndexPoint, IndexValueRow } from '../domain/index-rent';
+import { isZip } from '../zip-reader';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
 import { consumerPriceIndex, consumerPriceIndexFetches } from './db/schema';
@@ -126,8 +127,7 @@ export function parseGenesisTable(text: string): IndexPoint[] {
  * error as plain JSON. Only codes and numbers are read, so the encoding of labels does not matter.
  */
 function genesisText(bytes: Uint8Array): string {
-	const zipped = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
-	if (!zipped) return strFromU8(bytes);
+	if (!isZip(bytes)) return strFromU8(bytes);
 	let files: Record<string, Uint8Array>;
 	try {
 		files = unzipSync(bytes);
