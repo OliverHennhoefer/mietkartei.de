@@ -6,7 +6,7 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { depositTransactions, type DepositTransactionKind } from './db/schema';
-import { getLease } from './leases';
+import { findLeaseRow } from './leases';
 import { assertQuota } from './quotas';
 
 // The deposit ledger (Kaution) of a lease, kept apart from the rent. Amounts are signed from the
@@ -88,7 +88,7 @@ export async function addDepositMovement(
 	input: DepositMovementInput
 ): Promise<string | undefined> {
 	await assertQuota(db, context.accountId, 'depositTransactions');
-	if (!(await getLease(db, context.accountId, input.leaseId))) return undefined;
+	if (!(await findLeaseRow(db, context.accountId, input.leaseId))) return undefined;
 	const id = crypto.randomUUID();
 	await runBatch(db, [
 		db.insert(depositTransactions).values({

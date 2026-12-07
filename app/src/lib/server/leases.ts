@@ -12,7 +12,7 @@ import type { AuditContext } from './audit';
 import { actorName, auditEntry } from './audit';
 import type { Database } from './db';
 import { overlapsOtherLease } from './integrity';
-import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
+import { chunkIds, insertInChunks, runBatch, selectInChunks } from './db/batch';
 import {
 	chargeStatements,
 	chargeSyncStatements,
@@ -137,14 +137,42 @@ export function leaseLabel(lease: Place): string {
 	return property ? `${unit} · ${property}` : unit;
 }
 
+/** Lightweight single-row lookup for existence or column checks without decorating the lease. */
+export async function findLeaseRow(
+	db: Database,
+	accountId: string,
+	leaseId: string
+): Promise<Lease | undefined> {
+	const [row] = await db
+		.select()
+		.from(leases)
+		.where(and(eq(leases.accountId, accountId), eq(leases.id, leaseId)));
+	return row;
+}
+
+function groupByLease<T extends { leaseId: string }>(items: readonly T[]): Map<string, T[]> {
+	const map = new Map<string, T[]>();
+	for (const item of items) {
+		const list = map.get(item.leaseId);
+		if (list) list.push(item);
+		else map.set(item.leaseId, [item]);
+	}
+	return map;
+}
+
 async function decorate(db: Database, accountId: string, rows: Lease[]): Promise<LeaseSummary[]> {
 	if (rows.length === 0) return [];
 	// D1 binds at most 100 parameters per statement: the lease ids go in groups, one query per
 	// table and group (selectInChunks).
 	const leaseIds = rows.map((row) => row.id);
-	const [allUnits, allProperties, tenantLinks, extraLinks, changeRows] = await Promise.all([
-		db.select().from(units).where(eq(units.accountId, accountId)),
-		db.select().from(properties).where(eq(properties.accountId, accountId)),
+	const unitIds = [...new Set(rows.map((row) => row.unitId))];
+	const [matchedUnits, tenantLinks, extraLinks, changeRows] = await Promise.all([
+		selectInChunks(unitIds, (ids) =>
+			db
+				.select()
+				.from(units)
+				.where(and(eq(units.accountId, accountId), inArray(units.id, ids)))
+		),
 		selectInChunks(leaseIds, (ids) =>
 			db
 				.select({
@@ -171,6 +199,13 @@ async function decorate(db: Database, accountId: string, rows: Lease[]): Promise
 				.where(and(eq(rentChanges.accountId, accountId), inArray(rentChanges.leaseId, ids)))
 		)
 	]);
+	const propertyIds = [...new Set(matchedUnits.map((unit) => unit.propertyId))];
+	const matchedProperties = await selectInChunks(propertyIds, (ids) =>
+		db
+			.select()
+			.from(properties)
+			.where(and(eq(properties.accountId, accountId), inArray(properties.id, ids)))
+	);
 	// Ordered as SQLite's ORDER BY did (binary), across the groups.
 	const binary = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 	const tenantRows = tenantLinks.sort(
@@ -178,19 +213,24 @@ async function decorate(db: Database, accountId: string, rows: Lease[]): Promise
 			binary(a.tenant.lastName, b.tenant.lastName) || binary(a.tenant.firstName, b.tenant.firstName)
 	);
 	const extraRows = extraLinks.sort((a, b) => binary(a.unit.name, b.unit.name));
-	const unitById = new Map(allUnits.map((unit) => [unit.id, unit]));
-	const propertyById = new Map(allProperties.map((property) => [property.id, property]));
+	const unitById = new Map(matchedUnits.map((unit) => [unit.id, unit]));
+	const propertyById = new Map(matchedProperties.map((property) => [property.id, property]));
+	const changesByLease = groupByLease(changeRows);
+	const tenantsByLease = groupByLease(tenantRows);
+	const extrasByLease = groupByLease(extraRows);
 	const date = today();
 
 	return rows.flatMap((lease) => {
 		const unit = unitById.get(lease.unitId);
 		const property = unit && propertyById.get(unit.propertyId);
 		if (!unit || !property) return [];
-		const history: RentHistoryEntry[] = changeRows.filter((row) => row.leaseId === lease.id);
+		const history: RentHistoryEntry[] = changesByLease.get(lease.id) ?? [];
 		const parties = mainFirst(
-			tenantRows
-				.filter((row) => row.leaseId === lease.id)
-				.map(({ tenant, joinedOn, leftOn }) => ({ tenant, joinedOn, leftOn })),
+			(tenantsByLease.get(lease.id) ?? []).map(({ tenant, joinedOn, leftOn }) => ({
+				tenant,
+				joinedOn,
+				leftOn
+			})),
 			lease.mainTenantId,
 			(party) => party.tenant.id
 		);
@@ -209,7 +249,7 @@ async function decorate(db: Database, accountId: string, rows: Lease[]): Promise
 				property,
 				tenants: currentParties(lease, parties, date),
 				parties,
-				extraUnits: extraRows.filter((row) => row.leaseId === lease.id).map((row) => row.unit),
+				extraUnits: (extrasByLease.get(lease.id) ?? []).map((row) => row.unit),
 				currentRent: {
 					baseRent: current.baseRent,
 					parkingRent: current.parkingRent,
@@ -492,20 +532,12 @@ export function newLeaseStatements(
 		summary: 'Mietvertrag angelegt'
 	}));
 	return [
-		...chunk(leaseRows, rowsPerStatement(leases)).map((rows) => db.insert(leases).values(rows)),
-		...chunk(tenantRows, rowsPerStatement(leaseTenants)).map((rows) =>
-			db.insert(leaseTenants).values(rows)
-		),
-		...chunk(extraUnitRows, rowsPerStatement(leaseUnits)).map((rows) =>
-			db.insert(leaseUnits).values(rows)
-		),
-		...chunk(rentChangeRows, rowsPerStatement(rentChanges)).map((rows) =>
-			db.insert(rentChanges).values(rows)
-		),
-		...chunk(personsRows, rowsPerStatement(leasePersons)).map((rows) =>
-			db.insert(leasePersons).values(rows)
-		),
-		...chunk(auditRows, rowsPerStatement(auditLog)).map((rows) => db.insert(auditLog).values(rows))
+		...insertInChunks(db, leases, leaseRows),
+		...insertInChunks(db, leaseTenants, tenantRows),
+		...insertInChunks(db, leaseUnits, extraUnitRows),
+		...insertInChunks(db, rentChanges, rentChangeRows),
+		...insertInChunks(db, leasePersons, personsRows),
+		...insertInChunks(db, auditLog, auditRows)
 	];
 }
 
@@ -766,12 +798,16 @@ export async function updateLease(
 					.delete(leaseTenants)
 					.where(and(eq(leaseTenants.leaseId, leaseId), inArray(leaseTenants.tenantId, ids)))
 			),
-			...chunk(addedIds, rowsPerStatement(leaseTenants)).map((ids) =>
-				db.insert(leaseTenants).values(ids.map((tenantId) => ({ leaseId, tenantId })))
+			...insertInChunks(
+				db,
+				leaseTenants,
+				addedIds.map((tenantId) => ({ leaseId, tenantId }))
 			),
 			db.delete(leaseUnits).where(eq(leaseUnits.leaseId, leaseId)),
-			...chunk(extraUnitIds, rowsPerStatement(leaseUnits)).map((ids) =>
-				db.insert(leaseUnits).values(ids.map((unitId) => ({ accountId, leaseId, unitId })))
+			...insertInChunks(
+				db,
+				leaseUnits,
+				extraUnitIds.map((unitId) => ({ accountId, leaseId, unitId }))
 			),
 			db
 				.update(rentChanges)
@@ -1034,7 +1070,7 @@ export async function addLeasePersons(
 > {
 	await assertQuota(db, context.accountId, 'leasePersons');
 	const { accountId } = context;
-	const existing = await getLease(db, accountId, leaseId);
+	const existing = await findLeaseRow(db, accountId, leaseId);
 	if (!existing) return { ok: false, reason: 'missing' };
 	if (input.validFrom < existing.startDate) return { ok: false, reason: 'before-start' };
 	const rows = await listLeasePersons(db, accountId, leaseId);
@@ -1068,7 +1104,7 @@ export async function updateLeasePersons(
 	input: LeasePersonsInput
 ): Promise<'updated' | 'initial' | 'missing' | 'duplicate' | 'before-start'> {
 	const { accountId } = context;
-	const existing = await getLease(db, accountId, leaseId);
+	const existing = await findLeaseRow(db, accountId, leaseId);
 	if (!existing) return 'missing';
 	const rows = await listLeasePersons(db, accountId, leaseId);
 	const row = rows.find((candidate) => candidate.id === rowId);
@@ -1106,7 +1142,7 @@ export async function deleteLeasePersons(
 	rowId: string
 ): Promise<'deleted' | 'initial' | 'missing'> {
 	const { accountId } = context;
-	const existing = await getLease(db, accountId, leaseId);
+	const existing = await findLeaseRow(db, accountId, leaseId);
 	if (!existing) return 'missing';
 	const [row] = await db
 		.select()
