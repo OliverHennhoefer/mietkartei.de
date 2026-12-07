@@ -1,12 +1,14 @@
 import { isHttpError } from '@sveltejs/kit';
-import { eq, sql } from 'drizzle-orm';
+import { eq, isNull, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { listBankAccounts } from './bank/accounts';
 import { countUnmatched } from './bank/transactions';
 import type { Database } from './db';
 import { countUnassignedDocuments } from './documents';
 import {
 	associationStatements,
 	auditLog,
+	bankTransactions,
 	co2CostSplits,
 	serviceProviders,
 	statementResults,
@@ -352,6 +354,20 @@ describe('createDemoData', () => {
 		expect(await countUnassignedDocuments(db, 'a')).toBe(2);
 		expect(files).toHaveLength(2 + 16 + receipts.length + 2);
 		expect(storage.files.size).toBe(files.length);
+
+		// Each bank account shows its newest booking and when its statements were last imported:
+		// the Mietkonto days ago, the Rücklagenkonto about two months ago, so the tasks ask for it.
+		const [rentAccount, reserve] = await listBankAccounts(db, 'a');
+		expect(rentAccount.lastImportAt).toBeInstanceOf(Date);
+		expect(rentAccount.lastBookingDate! > addDays(today(), -40)).toBe(true);
+		expect(reserve.name).toBe('Rücklagenkonto DKB');
+		expect(reserve.lastImportAt!.getTime()).toBeLessThan(Date.now() - 25 * 86_400_000);
+		expect(reserve.lastImportAt!.getTime()).toBeGreaterThan(Date.now() - 70 * 86_400_000);
+		const unimported = await db
+			.select()
+			.from(bankTransactions)
+			.where(isNull(bankTransactions.importId));
+		expect(unimported).toEqual([]);
 
 		// Only Berger is in arrears, by the two unpaid months before the current one plus the
 		// current month; Schmidt, Yılmaz and Elektro Hartwig owe this month (open on the bank account), the CO₂
