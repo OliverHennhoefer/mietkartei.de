@@ -12,7 +12,8 @@
 	.auswertung :global(.filters) {
 		margin-bottom: 1rem;
 	}
-	.auswertung :global(.tiles) {
+	/* :where keeps this below the pages' own .tiles rules (wider tiles, more space below). */
+	:where(.auswertung) :global(.tiles) {
 		list-style: none;
 		padding: 0;
 		display: grid;
