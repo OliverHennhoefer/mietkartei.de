@@ -10,6 +10,7 @@ import {
 	outcome,
 	routeEvent,
 	seedLease,
+	seedTenant,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
@@ -244,29 +245,91 @@ describe('fristen', () => {
 });
 
 describe('mietkonto', () => {
-	it('lists balances with arrears first and filters them', async () => {
-		const first = await seedUnit(db, 'a', { name: 'A' });
-		const second = await seedUnit(db, 'a', { name: 'B' });
-		const paid = await seedLease(db, 'a', first.unitId, { startDate: '2026-03-01' });
-		const owing = await seedLease(db, 'a', second.unitId, { startDate: '2026-02-01' });
-		await createPayment(db, contextA, {
-			leaseId: paid,
-			date: '2026-03-01',
-			amount: 100000,
-			source: 'manual',
-			note: null
+	it('defaults to active leases, puts upcoming and ended ones last, and filters by mode', async () => {
+		const w14 = await seedUnit(db, 'a', { name: 'Wohnung 14' });
+		const w9 = await seedUnit(db, 'a', { name: 'Wohnung 9' });
+		const w2 = await seedUnit(db, 'a', { name: 'Wohnung 2' });
+		const w3 = await seedUnit(db, 'a', { name: 'Wohnung 3' });
+		const w1 = await seedUnit(db, 'a', { name: 'Wohnung 1' });
+		const paid14 = await seedLease(db, 'a', w14.unitId, { startDate: '2026-03-01' });
+		const paid9 = await seedLease(db, 'a', w9.unitId, { startDate: '2026-03-01' });
+		const owing = await seedLease(db, 'a', w2.unitId, { startDate: '2026-02-01' });
+		const upcoming = await seedLease(db, 'a', w3.unitId, { startDate: '2026-04-01' });
+		// Two settled ended leases on the same unit to cover the tenant tie-breaker, plus one ended
+		// lease that still has arrears.
+		const weber = await seedTenant(db, 'a', { firstName: 'Julia', lastName: 'Weber' });
+		const bauer = await seedTenant(db, 'a', { firstName: 'Anna', lastName: 'Bauer' });
+		const offen = await seedTenant(db, 'a', { firstName: 'Max', lastName: 'Offen' });
+		const endedSettledB = await seedLease(db, 'a', w1.unitId, {
+			startDate: '2024-01-01',
+			endDate: '2024-01-31',
+			tenantIds: [weber]
 		});
-		// Starts next month: nothing due yet, listed after A by its name.
-		const third = await seedUnit(db, 'a', { name: 'C' });
-		const upcoming = await seedLease(db, 'a', third.unitId, { startDate: '2026-04-01' });
+		const endedSettledA = await seedLease(db, 'a', w1.unitId, {
+			startDate: '2024-02-01',
+			endDate: '2024-02-29',
+			tenantIds: [bauer]
+		});
+		const endedOwing = await seedLease(db, 'a', w1.unitId, {
+			startDate: '2025-12-01',
+			endDate: '2026-01-31',
+			tenantIds: [offen]
+		});
+		for (const [leaseId, amount, date] of [
+			[paid14, 100000, '2026-03-01'],
+			[paid9, 80000, '2026-03-01'],
+			[endedSettledB, 80000, '2024-01-05'],
+			[endedSettledA, 80000, '2024-02-05']
+		] as const) {
+			await createPayment(db, contextA, {
+				leaseId,
+				date,
+				amount,
+				source: 'manual',
+				note: null
+			});
+		}
+
+		// Default (/mietkonto) shows only active leases, arrears first then natural label order
+		// (Wohnung 9 before Wohnung 14), and counts arrears on non-active leases.
 		expect(await run(loadBalances, { url: '/mietkonto' })).toMatchObject({
 			data: {
-				leaseCount: 3,
-				rows: [{ leaseId: owing }, { leaseId: paid, balance: -20000 }, { leaseId: upcoming }]
+				leaseCount: 7,
+				filter: 'active',
+				otherArrearsCount: 1,
+				rows: [{ leaseId: owing }, { leaseId: paid9 }, { leaseId: paid14, balance: -20000 }]
 			}
 		});
+		// Unknown filter values fall back to active.
+		expect(await run(loadBalances, { url: '/mietkonto?filter=unknown' })).toMatchObject({
+			data: {
+				filter: 'active',
+				rows: [{ leaseId: owing }, { leaseId: paid9 }, { leaseId: paid14 }]
+			}
+		});
+		// "Alle" keeps overdue leases at the top (active before ended), then settled active,
+		// upcoming, and ended leases last.
+		expect(await run(loadBalances, { url: '/mietkonto?filter=alle' })).toMatchObject({
+			data: {
+				leaseCount: 7,
+				filter: 'all',
+				rows: [
+					{ leaseId: owing, status: 'active' },
+					{ leaseId: endedOwing, status: 'ended' },
+					{ leaseId: paid9, status: 'active' },
+					{ leaseId: paid14, status: 'active', balance: -20000 },
+					{ leaseId: upcoming, status: 'upcoming' },
+					{ leaseId: endedSettledA, status: 'ended' },
+					{ leaseId: endedSettledB, status: 'ended' }
+				]
+			}
+		});
+		// "nur Rückstände" includes overdue leases across all statuses.
 		expect(await run(loadBalances, { url: '/mietkonto?filter=rueckstaende' })).toMatchObject({
-			data: { onlyArrears: true, rows: [{ leaseId: owing }] }
+			data: {
+				filter: 'arrears',
+				rows: [{ leaseId: owing }, { leaseId: endedOwing }]
+			}
 		});
 	});
 
@@ -315,7 +378,7 @@ describe('mietkonto', () => {
 			dueDate: '2026-03-01',
 			amount: 5000
 		});
-		const loaded = (await run(loadBalances, { url: '/mietkonto' })) as {
+		const loaded = (await run(loadBalances, { url: '/mietkonto?filter=alle' })) as {
 			data: { rows: { leaseId: string; balance: number; rentReceived: number | null }[] };
 		};
 		expect(loaded.data.rows.find((row) => row.leaseId === endedLease)).toMatchObject({
