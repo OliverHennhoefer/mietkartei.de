@@ -2,6 +2,7 @@ import type Sqlite from 'better-sqlite3';
 import { is } from 'drizzle-orm';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { excludedAuditEntities, excludedTables } from './backup';
+import { orderParentsFirst } from './db/order';
 import * as schema from './db/schema';
 
 // Restoring one account from a backup of the whole database, for support: a landlord deleted a
@@ -180,19 +181,9 @@ export function accountRestoreSql(
 /** Rows that point at another row of their table after that row (a reversal after its charge). */
 function parentsFirst(rows: Record<string, string>[], selfColumns: string[]) {
 	if (selfColumns.length === 0) return rows;
-	const byId = new Map(rows.map((row) => [row.id_value, row]));
-	const sorted: Record<string, string>[] = [];
-	const placed = new Set<string>();
-	const place = (row: Record<string, string>, path: Set<string>) => {
-		if (placed.has(row.id_value) || path.has(row.id_value)) return;
-		path.add(row.id_value);
-		for (const column of selfColumns) {
-			const parent = byId.get(row[`self:${column}`]);
-			if (parent) place(parent, path);
-		}
-		placed.add(row.id_value);
-		sorted.push(row);
-	};
-	for (const row of rows) place(row, new Set());
-	return sorted;
+	return orderParentsFirst(
+		rows,
+		(row) => row.id_value,
+		(row) => selfColumns.map((column) => row[`self:${column}`])
+	);
 }
