@@ -565,6 +565,8 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 			)
 		);
 	let sent = 0;
+	const entriesByAccount = new Map<string, ReturnType<typeof notificationEntries>>();
+	const syncedAccounts = new Set<string>();
 	for (const user of candidates) {
 		if (!noticesDue(user, now)) continue;
 		try {
@@ -576,14 +578,21 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 			if (!channels.some((channel) => channel.failures < MAX_FAILURES)) continue;
 			// Whether rent came in depends on the newest transactions: a Bankabruf that is due runs
 			// first, as when someone opens the Umsätze. Its failure stays on the connection.
-			if (!(await apiReadOnly(db, user.accountId))) {
-				await syncDue(db, { accountId: user.accountId, userId: null }, now).catch(() => undefined);
+			if (!syncedAccounts.has(user.accountId)) {
+				syncedAccounts.add(user.accountId);
+				if (!(await apiReadOnly(db, user.accountId))) {
+					await syncDue(db, { accountId: user.accountId, userId: null }, now).catch(
+						() => undefined
+					);
+				}
 			}
 			// Relative links; each channel's lead to the address it was added at.
-			const [entries, states] = await Promise.all([
-				notificationEntries(db, user.accountId, '', today),
-				loadStates(db, user.id)
-			]);
+			let entriesPromise = entriesByAccount.get(user.accountId);
+			if (!entriesPromise) {
+				entriesPromise = notificationEntries(db, user.accountId, '', today);
+				entriesByAccount.set(user.accountId, entriesPromise);
+			}
+			const [entries, states] = await Promise.all([entriesPromise, loadStates(db, user.id)]);
 			const notices = dueNotices(entries, states, today);
 			// A notice is handled once a channel took it, or when no channel wants it (nothing
 			// urgent for an urgent-only channel). One whose working channels all failed is left for

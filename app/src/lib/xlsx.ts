@@ -1,5 +1,5 @@
-import { Unzip, UnzipInflate, type UnzipFile } from 'fflate';
 import { child, children, parseXml, XmlError, type XmlElement } from './xml';
+import { isZip, unpackZip } from './zip-reader';
 
 // Reads the first worksheet of an Excel file (.xlsx, Office Open XML) into rows of text, for the
 // data import: most landlord software exports Excel, and saving each sheet as CSV first is a
@@ -8,9 +8,7 @@ import { child, children, parseXml, XmlError, type XmlElement } from './xml';
 // web-standard APIs and fflate, so it runs on Node and on Cloudflare Workers alike.
 
 /** An .xlsx file starts like every ZIP archive. */
-export function isXlsx(bytes: Uint8Array): boolean {
-	return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
-}
+export const isXlsx = isZip;
 
 /** What one file and the whole archive may unpack to; an upload of 2 MB is far below in practice. */
 const MAX_PART_BYTES = 16 * 1024 * 1024;
@@ -65,62 +63,20 @@ function germanNumber(value: number): string {
 	return String(Number(value.toPrecision(15))).replace('.', ',');
 }
 
-function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
-	const out = new Uint8Array(total);
-	let offset = 0;
-	for (const part of parts) {
-		out.set(part, offset);
-		offset += part.byteLength;
-	}
-	return out;
-}
-
 /**
  * Unpacks only workbook XML / .rels entries while counting actual inflated bytes (both per file
  * and across the archive), so a forged ZIP header cannot expand into Worker memory.
  */
 function unpackXlsx(bytes: Uint8Array): Record<string, Uint8Array> {
-	if (!isXlsx(bytes)) throw new XlsxError('Keine ZIP-Datei');
-	const files: Record<string, Uint8Array> = {};
-	let totalBytes = 0;
-	let failure: Error | undefined;
-	const unzip = new Unzip((entry: UnzipFile) => {
-		if (failure) return;
-		const wanted =
-			(entry.name.startsWith('xl/') && entry.name.endsWith('.xml')) || entry.name.endsWith('.rels');
-		if (!wanted) return;
-		const chunks: Uint8Array[] = [];
-		let partBytes = 0;
-		entry.ondata = (error, chunk, final) => {
-			if (failure) return;
-			if (error) {
-				failure = new XlsxError('Keine ZIP-Datei');
-				return;
-			}
-			partBytes += chunk.byteLength;
-			totalBytes += chunk.byteLength;
-			if (partBytes > MAX_PART_BYTES || totalBytes > MAX_TOTAL_BYTES) {
-				failure = new XlsxError('Teil zu groß');
-				entry.terminate();
-				return;
-			}
-			chunks.push(chunk);
-			if (final) files[entry.name] = concatBytes(chunks, partBytes);
-		};
-		entry.start();
+	const result = unpackZip(bytes, {
+		filter: (name) => (name.startsWith('xl/') && name.endsWith('.xml')) || name.endsWith('.rels'),
+		maxPartBytes: MAX_PART_BYTES,
+		maxTotalBytes: MAX_TOTAL_BYTES
 	});
-	unzip.register(UnzipInflate);
-	try {
-		const step = 65_536;
-		for (let offset = 0; offset < bytes.length; offset += step) {
-			const end = Math.min(offset + step, bytes.length);
-			unzip.push(bytes.subarray(offset, end), end === bytes.length);
-			if (failure) throw failure;
-		}
-	} catch (error) {
-		throw error instanceof XlsxError ? error : new XlsxError('Keine ZIP-Datei');
+	if (!result.ok) {
+		throw new XlsxError(result.reason === 'too-large' ? 'Teil zu groß' : 'Keine ZIP-Datei');
 	}
-	return files;
+	return result.files;
 }
 
 function part(files: Record<string, Uint8Array>, path: string): XmlElement | undefined {

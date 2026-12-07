@@ -88,30 +88,30 @@ async function linksBelongToAccount(
 	accountId: string,
 	links: DocumentLinks
 ): Promise<boolean> {
+	const checks: Promise<boolean>[] = [];
 	for (const [key, table] of linkTables) {
 		const id = links[key];
 		if (!id) continue;
-		const [row] = await db
-			.select({ id: table.id })
-			.from(table)
-			.where(and(eq(table.accountId, accountId), eq(table.id, id)));
-		if (!row) return false;
+		if (links.propertyId && (table === units || table === costItems)) {
+			const owned = table as typeof units | typeof costItems;
+			checks.push(
+				db
+					.select({ propertyId: owned.propertyId })
+					.from(owned)
+					.where(and(eq(owned.accountId, accountId), eq(owned.id, id)))
+					.then(([row]) => row?.propertyId === links.propertyId)
+			);
+			continue;
+		}
+		checks.push(
+			db
+				.select({ id: table.id })
+				.from(table)
+				.where(and(eq(table.accountId, accountId), eq(table.id, id)))
+				.then(([row]) => Boolean(row))
+		);
 	}
-	if (links.propertyId && links.unitId) {
-		const [unit] = await db
-			.select({ propertyId: units.propertyId })
-			.from(units)
-			.where(eq(units.id, links.unitId));
-		if (unit.propertyId !== links.propertyId) return false;
-	}
-	if (links.propertyId && links.costItemId) {
-		const [item] = await db
-			.select({ propertyId: costItems.propertyId })
-			.from(costItems)
-			.where(eq(costItems.id, links.costItemId));
-		if (item.propertyId !== links.propertyId) return false;
-	}
-	return true;
+	return (await Promise.all(checks)).every(Boolean);
 }
 
 /**

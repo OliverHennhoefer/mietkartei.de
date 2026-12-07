@@ -134,10 +134,8 @@ async function orphanedDocuments(
 function deleteOrphanedDocumentStatements(
 	db: Database,
 	context: AuditContext,
-	orphaned: readonly OrphanedDocument[],
-	options?: { storage?: Storage }
+	orphaned: readonly OrphanedDocument[]
 ) {
-	void options;
 	const statements = [];
 	for (const ids of chunkIds(orphaned.map((doc) => doc.id))) {
 		const where = and(
@@ -302,11 +300,11 @@ async function lettingLines(db: Database, accountId: string, unitIds: string[]):
 
 // Tenants
 
-export async function tenantDeletion(
+async function checkTenantDeletion(
 	db: Database,
 	accountId: string,
 	tenantId: string
-): Promise<DeletionCheck> {
+): Promise<{ check: DeletionCheck; orphaned: OrphanedDocument[] }> {
 	const [leaseRows, orphaned] = await Promise.all([
 		db
 			.select({ id: leaseTenants.leaseId })
@@ -326,7 +324,15 @@ export async function tenantDeletion(
 			)
 		});
 	}
-	return { blockers, removes: documentsLine(orphaned), unlinks: [] };
+	return { check: { blockers, removes: documentsLine(orphaned), unlinks: [] }, orphaned };
+}
+
+export async function tenantDeletion(
+	db: Database,
+	accountId: string,
+	tenantId: string
+): Promise<DeletionCheck> {
+	return (await checkTenantDeletion(db, accountId, tenantId)).check;
 }
 
 /** A tenant on a lease, ended ones too, stays; the leases keep the history. */
@@ -336,21 +342,22 @@ export async function deleteTenant(
 	tenantId: string,
 	options?: { storage?: Storage }
 ): Promise<'deleted' | 'in-use' | 'missing'> {
+	void options;
 	const { accountId } = context;
 	const [existing] = await db
 		.select()
 		.from(tenants)
 		.where(and(eq(tenants.accountId, accountId), eq(tenants.id, tenantId)));
 	if (!existing) return 'missing';
-	if ((await tenantDeletion(db, accountId, tenantId)).blockers.length > 0) return 'in-use';
-	const orphaned = await orphanedDocuments(db, accountId, { tenantIds: [tenantId] });
+	const { check, orphaned } = await checkTenantDeletion(db, accountId, tenantId);
+	if (check.blockers.length > 0) return 'in-use';
 	await runBatch(db, [
 		...deleteWithDependents(
 			db,
 			tenants,
 			and(eq(tenants.accountId, accountId), eq(tenants.id, tenantId))
 		),
-		...deleteOrphanedDocumentStatements(db, context, orphaned, options),
+		...deleteOrphanedDocumentStatements(db, context, orphaned),
 		auditEntry(db, context, 'tenant', tenantId, 'delete', `Mieter ${personName(existing)} gelöscht`)
 	]);
 	return 'deleted';
@@ -418,11 +425,11 @@ async function meterLines(db: Database, accountId: string, where: SQL): Promise<
 	);
 }
 
-export async function propertyDeletion(
+async function checkPropertyDeletion(
 	db: Database,
 	accountId: string,
 	propertyId: string
-): Promise<DeletionCheck> {
+): Promise<{ check: DeletionCheck; unitIds: string[]; orphaned: OrphanedDocument[] }> {
 	const unitIds = await unitIdsOf(db, accountId, propertyId);
 	const costItemIds = await costItemIdsOf(db, accountId, propertyId);
 	const ofProperty = (column: SQLiteColumn) => and(eq(column, propertyId));
@@ -474,28 +481,40 @@ export async function propertyDeletion(
 		lettingLines(db, accountId, unitIds)
 	]);
 	return {
-		blockers: [
-			...leasesBlocker(leaseList, 'den Einheiten des Objekts'),
-			...expensesBlocker(expenseCount, 'das Objekt')
-		],
-		removes: [
-			...line(unitIds.length, 'Einheit', 'Einheiten'),
-			...lettingLine,
-			...meterLine,
-			...line(costItemIds.length, 'Beleg', 'Belege'),
-			...line(
-				statementCount,
-				'Betriebskostenabrechnung',
-				'Betriebskostenabrechnungen',
-				' (Entwürfe)'
-			),
-			...line(policyCount, 'Versicherung', 'Versicherungen'),
-			...line(associationCount, 'Hausgeldabrechnung', 'Hausgeldabrechnungen'),
-			...documentsLine(orphaned),
-			'die Umlageschlüssel und Abrechnungskreise des Objekts'
-		],
-		unlinks: line(taskCount, 'Aufgabe bleibt', 'Aufgaben bleiben', ' ohne Verknüpfung')
+		check: {
+			blockers: [
+				...leasesBlocker(leaseList, 'den Einheiten des Objekts'),
+				...expensesBlocker(expenseCount, 'das Objekt')
+			],
+			removes: [
+				...line(unitIds.length, 'Einheit', 'Einheiten'),
+				...lettingLine,
+				...meterLine,
+				...line(costItemIds.length, 'Beleg', 'Belege'),
+				...line(
+					statementCount,
+					'Betriebskostenabrechnung',
+					'Betriebskostenabrechnungen',
+					' (Entwürfe)'
+				),
+				...line(policyCount, 'Versicherung', 'Versicherungen'),
+				...line(associationCount, 'Hausgeldabrechnung', 'Hausgeldabrechnungen'),
+				...documentsLine(orphaned),
+				'die Umlageschlüssel und Abrechnungskreise des Objekts'
+			],
+			unlinks: line(taskCount, 'Aufgabe bleibt', 'Aufgaben bleiben', ' ohne Verknüpfung')
+		},
+		unitIds,
+		orphaned
 	};
+}
+
+export async function propertyDeletion(
+	db: Database,
+	accountId: string,
+	propertyId: string
+): Promise<DeletionCheck> {
+	return (await checkPropertyDeletion(db, accountId, propertyId)).check;
 }
 
 /**
@@ -509,19 +528,15 @@ export async function deleteProperty(
 	propertyId: string,
 	options?: { storage?: Storage }
 ): Promise<'deleted' | 'in-use' | 'missing'> {
+	void options;
 	const { accountId } = context;
 	const [existing] = await db
 		.select()
 		.from(properties)
 		.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId)));
 	if (!existing) return 'missing';
-	if ((await propertyDeletion(db, accountId, propertyId)).blockers.length > 0) return 'in-use';
-	const unitIds = await unitIdsOf(db, accountId, propertyId);
-	const orphaned = await orphanedDocuments(db, accountId, {
-		propertyIds: [propertyId],
-		unitIds,
-		costItemIds: await costItemIdsOf(db, accountId, propertyId)
-	});
+	const { check, unitIds, orphaned } = await checkPropertyDeletion(db, accountId, propertyId);
+	if (check.blockers.length > 0) return 'in-use';
 	await runBatch(db, [
 		...(await applicantAuditDeletesOnUnits(db, accountId, unitIds)),
 		...deleteWithDependents(
@@ -529,17 +544,17 @@ export async function deleteProperty(
 			properties,
 			and(eq(properties.accountId, accountId), eq(properties.id, propertyId))
 		),
-		...deleteOrphanedDocumentStatements(db, context, orphaned, options),
+		...deleteOrphanedDocumentStatements(db, context, orphaned),
 		auditEntry(db, context, 'property', propertyId, 'delete', `Objekt ${existing.name} gelöscht`)
 	]);
 	return 'deleted';
 }
 
-export async function unitDeletion(
+async function checkUnitDeletion(
 	db: Database,
 	accountId: string,
 	unitId: string
-): Promise<DeletionCheck> {
+): Promise<{ check: DeletionCheck; orphaned: OrphanedDocument[] }> {
 	const [leaseList, expenseCount, directItems, shareCount, meterLine, orphaned, lettingLine] =
 		await Promise.all([
 			leasesOnUnits(db, accountId, [unitId]),
@@ -575,15 +590,26 @@ export async function unitDeletion(
 		});
 	}
 	return {
-		blockers,
-		removes: [
-			...lettingLine,
-			...meterLine,
-			...line(shareCount, 'Anteil in einem Umlageschlüssel', 'Anteile in Umlageschlüsseln'),
-			...documentsLine(orphaned)
-		],
-		unlinks: []
+		check: {
+			blockers,
+			removes: [
+				...lettingLine,
+				...meterLine,
+				...line(shareCount, 'Anteil in einem Umlageschlüssel', 'Anteile in Umlageschlüsseln'),
+				...documentsLine(orphaned)
+			],
+			unlinks: []
+		},
+		orphaned
 	};
+}
+
+export async function unitDeletion(
+	db: Database,
+	accountId: string,
+	unitId: string
+): Promise<DeletionCheck> {
+	return (await checkUnitDeletion(db, accountId, unitId)).check;
 }
 
 /**
@@ -596,6 +622,7 @@ export async function deleteUnit(
 	unitId: string,
 	options?: { storage?: Storage }
 ): Promise<'deleted' | 'in-use' | 'missing'> {
+	void options;
 	const { accountId } = context;
 	const [existing] = await db
 		.select({ name: units.name, propertyName: properties.name })
@@ -603,12 +630,12 @@ export async function deleteUnit(
 		.innerJoin(properties, eq(properties.id, units.propertyId))
 		.where(and(eq(units.accountId, accountId), eq(units.id, unitId)));
 	if (!existing) return 'missing';
-	if ((await unitDeletion(db, accountId, unitId)).blockers.length > 0) return 'in-use';
-	const orphaned = await orphanedDocuments(db, accountId, { unitIds: [unitId] });
+	const { check, orphaned } = await checkUnitDeletion(db, accountId, unitId);
+	if (check.blockers.length > 0) return 'in-use';
 	await runBatch(db, [
 		...(await applicantAuditDeletesOnUnits(db, accountId, [unitId])),
 		...deleteWithDependents(db, units, and(eq(units.accountId, accountId), eq(units.id, unitId))),
-		...deleteOrphanedDocumentStatements(db, context, orphaned, options),
+		...deleteOrphanedDocumentStatements(db, context, orphaned),
 		auditEntry(
 			db,
 			context,
@@ -623,11 +650,11 @@ export async function deleteUnit(
 
 // Leases
 
-export async function leaseDeletion(
+async function checkLeaseDeletion(
 	db: Database,
 	accountId: string,
 	leaseId: string
-): Promise<DeletionCheck> {
+): Promise<{ check: DeletionCheck; orphaned: OrphanedDocument[] }> {
 	const ofLease = <T extends { accountId: SQLiteColumn; leaseId: SQLiteColumn }>(table: T) =>
 		and(eq(table.accountId, accountId), eq(table.leaseId, leaseId));
 	const [paid, deposit, posted, settled, reminded, rentRows, rules, taskCount, orphaned] =
@@ -659,14 +686,25 @@ export async function leaseDeletion(
 					}
 				];
 	return {
-		blockers,
-		removes: [
-			...line(rentRows, 'Monatsmiete', 'Monatsmieten', ' im Mietkonto'),
-			...line(rules, 'Regel', 'Regeln', ' für den Bankabgleich'),
-			...documentsLine(orphaned)
-		],
-		unlinks: line(taskCount, 'Aufgabe bleibt', 'Aufgaben bleiben', ' ohne Verknüpfung')
+		check: {
+			blockers,
+			removes: [
+				...line(rentRows, 'Monatsmiete', 'Monatsmieten', ' im Mietkonto'),
+				...line(rules, 'Regel', 'Regeln', ' für den Bankabgleich'),
+				...documentsLine(orphaned)
+			],
+			unlinks: line(taskCount, 'Aufgabe bleibt', 'Aufgaben bleiben', ' ohne Verknüpfung')
+		},
+		orphaned
 	};
+}
+
+export async function leaseDeletion(
+	db: Database,
+	accountId: string,
+	leaseId: string
+): Promise<DeletionCheck> {
+	return (await checkLeaseDeletion(db, accountId, leaseId)).check;
 }
 
 /**
@@ -717,11 +755,12 @@ export async function deleteLease(
 	leaseId: string,
 	options?: { storage?: Storage }
 ): Promise<'deleted' | 'in-use' | 'missing'> {
+	void options;
 	const { accountId } = context;
 	const [existing] = await leaseRows(db, accountId, [leaseId]);
 	if (!existing) return 'missing';
-	if ((await leaseDeletion(db, accountId, leaseId)).blockers.length > 0) return 'in-use';
-	const orphaned = await orphanedDocuments(db, accountId, { leaseIds: [leaseId] });
+	const { check, orphaned } = await checkLeaseDeletion(db, accountId, leaseId);
+	if (check.blockers.length > 0) return 'in-use';
 	try {
 		await runBatch(db, [
 			historyGuard(db, accountId, leaseId),
@@ -730,7 +769,7 @@ export async function deleteLease(
 				leases,
 				and(eq(leases.accountId, accountId), eq(leases.id, leaseId))
 			),
-			...deleteOrphanedDocumentStatements(db, context, orphaned, options),
+			...deleteOrphanedDocumentStatements(db, context, orphaned),
 			auditEntry(
 				db,
 				context,

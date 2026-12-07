@@ -13,7 +13,7 @@ import {
 } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
-import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
+import { chunkIds, insertInChunks, runBatch, selectInChunks } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
 import {
 	allocationKeys,
@@ -29,10 +29,11 @@ import {
 	type Fuel
 } from '../db/schema';
 import { MAX_YEAR, MIN_YEAR } from '../../dates';
-import { deleteDocument } from '../documents';
+import { discardFiles } from '../document-safety';
 import { assertQuota } from '../quotas';
 import type { Storage } from '../storage';
 import { formatCents } from '../../money';
+import { unitsBelongToProperty } from './circles';
 
 // Belege: an invoice or cost of a property for a period, with the category it belongs to, the
 // key it is split by and, optionally, the circle of units it concerns. A direct key carries the
@@ -376,11 +377,12 @@ export async function deleteCostItem(
 	costItemId: string,
 	options?: { storage?: Storage }
 ): Promise<'deleted' | 'missing'> {
+	void options;
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return 'missing';
 	const ownReceipts = await db
-		.select({ id: documents.id })
+		.select({ id: documents.id, name: documents.name })
 		.from(documents)
 		.where(
 			and(
@@ -389,8 +391,19 @@ export async function deleteCostItem(
 				isNull(documents.expenseId)
 			)
 		);
-	for (const receipt of ownReceipts) await deleteDocument(db, context, receipt.id, options);
+	const receiptStatements = chunkIds(ownReceipts.map((receipt) => receipt.id)).flatMap((ids) => {
+		const where = and(
+			eq(documents.accountId, accountId),
+			inArray(documents.id, ids),
+			isNull(documents.expenseId)
+		);
+		return [discardFiles(db, where), ...deleteWithDependents(db, documents, where)];
+	});
 	await runBatch(db, [
+		...receiptStatements,
+		...ownReceipts.map((receipt) =>
+			auditEntry(db, context, 'document', receipt.id, 'delete', `Dokument ${receipt.name} gelöscht`)
+		),
 		...deleteWithDependents(
 			db,
 			costItems,
@@ -463,26 +476,15 @@ export async function replaceUnitAmounts(
 			.where(and(eq(leases.accountId, accountId), inArray(leases.id, ids)))
 	);
 	if (ownLeases.length !== leaseIds.length) return 'unknown-unit';
-	const { propertyId } = item;
-	const ownUnits = await selectInChunks(unitIds, (ids) =>
-		db
-			.select({ id: units.id })
-			.from(units)
-			.where(
-				and(
-					eq(units.accountId, accountId),
-					eq(units.propertyId, propertyId),
-					inArray(units.id, ids)
-				)
-			)
-	);
-	if (ownUnits.length !== unitIds.length) return 'unknown-unit';
+	if (!(await unitsBelongToProperty(db, accountId, item.propertyId, unitIds))) {
+		return 'unknown-unit';
+	}
 	await runBatch(db, [
 		db.delete(costItemUnitAmounts).where(eq(costItemUnitAmounts.costItemId, costItemId)),
-		...chunk(rows, rowsPerStatement(costItemUnitAmounts)).map((group) =>
-			db
-				.insert(costItemUnitAmounts)
-				.values(group.map((entry) => ({ accountId, costItemId, ...entry })))
+		...insertInChunks(
+			db,
+			costItemUnitAmounts,
+			rows.map((entry) => ({ accountId, costItemId, ...entry }))
 		),
 		auditEntry(
 			db,
