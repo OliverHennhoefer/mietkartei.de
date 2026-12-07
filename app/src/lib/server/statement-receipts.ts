@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { Zip, ZipPassThrough } from 'fflate';
+import { ZipPassThrough } from 'fflate';
 import { formatDate, today } from '../dates';
 import { periodLabel, type PropertyItem } from '../domain/statement';
 import { formatCents } from '../money';
@@ -9,6 +9,7 @@ import { documents } from './db/schema';
 import { renderReport, type Report } from './pdf';
 import { getStatement } from './statements';
 import { getStorage, type Storage } from './storage';
+import { createZipStream, sanitizeFilename } from './zip';
 
 // The Belegpaket of a statement: one ZIP for the tenants' Belegeinsicht (§ 259 BGB) with an
 // overview PDF and the documents attached to the allocable cost items, numbered like the
@@ -55,13 +56,7 @@ export async function receiptCount(
 
 /** A file name for every system: path separators and reserved characters become underscores. */
 function safeName(name: string): string {
-	return (
-		Array.from(name, (char) =>
-			char.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(char) ? '_' : char
-		)
-			.join('')
-			.trim() || 'Beleg'
-	);
+	return sanitizeFilename(name, 'Beleg');
 }
 
 async function hasStoredObject(storage: Storage, key: string): Promise<boolean> {
@@ -181,78 +176,30 @@ export async function receiptPackage(
 	// Stream the archive chunk by chunk (like exportZip), so large receipt bundles stay well
 	// within the Worker's memory limit. Documents are mostly PDFs and photos, already compressed:
 	// stored, not deflated.
-	const pending: Uint8Array[] = [];
-	let finished = false;
-	let failure: Error | undefined;
-	const zip = new Zip((error, piece, final) => {
-		if (error) failure = error;
-		else pending.push(piece);
-		if (final) finished = true;
+	const body = createZipStream(({ zip, stream }) => {
+		let wroteOverview = false;
+		let next = 0;
+
+		return {
+			async step() {
+				if (!wroteOverview) {
+					wroteOverview = true;
+					const file = new ZipPassThrough(RECEIPTS_OVERVIEW);
+					zip.add(file);
+					file.push(overview, true);
+					return;
+				}
+				if (next < entries.length) {
+					const entry = entries[next++];
+					const object = await storage!.get(entry.storageKey);
+					if (!object) return;
+					stream(entry.path, object.body);
+					return;
+				}
+				zip.end();
+			}
+		};
 	});
-	let wroteOverview = false;
-	let next = 0;
-	let current:
-		{ file: ZipPassThrough; reader: ReadableStreamDefaultReader<Uint8Array> } | undefined;
-
-	async function step(): Promise<void> {
-		if (!wroteOverview) {
-			wroteOverview = true;
-			const file = new ZipPassThrough(RECEIPTS_OVERVIEW);
-			zip.add(file);
-			file.push(overview, true);
-			return;
-		}
-		if (current) {
-			const { done, value } = await current.reader.read();
-			if (done) {
-				current.file.push(new Uint8Array(0), true);
-				current = undefined;
-			} else {
-				current.file.push(value);
-			}
-			return;
-		}
-		if (next < entries.length) {
-			const entry = entries[next++];
-			const object = await storage!.get(entry.storageKey);
-			if (!object) return;
-			const file = new ZipPassThrough(entry.path);
-			zip.add(file);
-			current = { file, reader: object.body.getReader() };
-			return;
-		}
-		zip.end();
-	}
-
-	const body = new ReadableStream<Uint8Array>(
-		{
-			async pull(controller) {
-				try {
-					while (pending.length === 0 && !finished && !failure) await step();
-				} catch (error) {
-					await current?.reader.cancel(error).catch(() => undefined);
-					current = undefined;
-					zip.terminate();
-					controller.error(error);
-					return;
-				}
-				if (failure) {
-					await current?.reader.cancel(failure).catch(() => undefined);
-					current = undefined;
-					controller.error(failure);
-					return;
-				}
-				for (const piece of pending.splice(0)) controller.enqueue(piece);
-				if (finished) controller.close();
-			},
-			async cancel(reason) {
-				await current?.reader.cancel(reason);
-				current = undefined;
-				zip.terminate();
-			}
-		},
-		{ highWaterMark: 0 }
-	);
 
 	return {
 		filename: `Belege Betriebskostenabrechnung ${label} ${safeName(view.property.name)}.zip`,
