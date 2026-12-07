@@ -2,7 +2,7 @@ import { isIsoDate } from '../dates';
 import { matchingFieldIds, type ColumnMapping } from '../domain/bank-matching';
 import { formatCents } from '../money';
 import type { MatchingField } from '../server/db/schema';
-import { FormParser, type FieldErrors, type ParseResult } from './fields';
+import { FormParser, type ParseResult } from './fields';
 
 // Parsers of the banking forms: bank accounts, the two-step CSV import, the inline assignment of
 // a transaction and the matching rules. Ids are checked against the account by the server module.
@@ -135,9 +135,7 @@ export type AssignmentFields = {
  * Parses the inline form of one open transaction. Amounts are typed as positive numbers; the
  * sign of the transaction is applied. Without a second lease the whole amount goes to the lease.
  */
-export type AssignmentResult =
-	| { ok: true; data: AssignmentInput }
-	| { ok: false; errors: FieldErrors<AssignmentFields>; values: Record<string, string> };
+export type AssignmentResult = ParseResult<AssignmentInput, AssignmentFields>;
 
 export function parseAssignment(form: FormData, transactionAmount: number): AssignmentResult {
 	const parser = new FormParser<AssignmentFields>(form);
@@ -176,14 +174,10 @@ export function parseAssignment(form: FormData, transactionAmount: number): Assi
 		parser.raw('splitAmount');
 	}
 
-	if (parser.hasErrors) return { ok: false, errors: parser.errors, values: parser.values };
-	return {
-		ok: true,
-		data: {
-			target: target!,
-			parts: parts.map((part) => ({ leaseId: part.leaseId, amount: sign * part.amount }))
-		}
-	};
+	return parser.result(() => ({
+		target: target!,
+		parts: parts.map((part) => ({ leaseId: part.leaseId, amount: sign * part.amount }))
+	}));
 }
 
 /** Exactly one of leaseId and contraAccountId is set. */
@@ -207,33 +201,24 @@ export type RuleFields = {
 	confirmed: string;
 };
 
-export type RuleParseResult =
-	| { ok: true; data: RuleInput }
-	| { ok: false; errors: FieldErrors<RuleFields>; values: Record<string, string> };
+export type RuleParseResult = ParseResult<RuleInput, RuleFields>;
 
 export function parseRule(form: FormData): RuleParseResult {
 	const parser = new FormParser<RuleFields>(form);
 	const name = parser.text('name', { max: 100 });
-	const target = parser.raw('target');
-	const match = /^(lease|contra):([\w-]{1,64})$/.exec(target);
-	if (!target) parser.fail('target', 'Bitte wähle einen Eintrag aus.');
-	else if (!match) parser.fail('target', 'Bitte wähle einen gültigen Eintrag aus.');
+	const target = parser.taggedId('target', ['lease', 'contra'], { required: true });
 	const field = parser.oneOf('field', matchingFieldIds);
 	const pattern = parser.text('pattern', { max: 200 });
 	if (pattern && pattern.length < 2) parser.fail('pattern', 'Mindestens zwei Zeichen.');
 	const confirmed = parser.flag('confirmed');
-	if (parser.hasErrors) return { ok: false, errors: parser.errors, values: parser.values };
-	return {
-		ok: true,
-		data: {
-			name,
-			leaseId: match![1] === 'lease' ? match![2] : null,
-			contraAccountId: match![1] === 'contra' ? match![2] : null,
-			field: field!,
-			pattern,
-			confirmed
-		}
-	};
+	return parser.result(() => ({
+		name,
+		leaseId: target!.kind === 'lease' ? target!.id : null,
+		contraAccountId: target!.kind === 'contra' ? target!.id : null,
+		field: field!,
+		pattern,
+		confirmed
+	}));
 }
 
 export type DatevNumbersInput = { advisorNumber: string; clientNumber: string };

@@ -6,7 +6,7 @@ import {
 	type ExpenseCategory,
 	type OtherBookingKind
 } from '../server/db/schema';
-import { FormParser, type FieldErrors, type ParseResult } from './fields';
+import { FormParser, type ParseResult, type ParseResultWithValues } from './fields';
 
 // Parsers of the Gegenkonto form and of booking a bank transaction as an other booking
 // (Kapitalertrag, Privat, sonstige Einnahme). Whether the ids belong to the account is checked by
@@ -69,9 +69,7 @@ export type OtherBookingFields = {
 	description: string;
 };
 
-export type OtherBookingResult =
-	| { ok: true; data: OtherBookingInput; values: Record<string, string> }
-	| { ok: false; errors: FieldErrors<OtherBookingFields>; values: Record<string, string> };
+export type OtherBookingResult = ParseResultWithValues<OtherBookingInput, OtherBookingFields>;
 
 export function parseOtherBooking(form: FormData): OtherBookingResult {
 	const parser = new FormParser<OtherBookingFields>(form);
@@ -79,10 +77,5 @@ export function parseOtherBooking(form: FormData): OtherBookingResult {
 	const kind = parser.oneOf('kind', otherBookingKinds, { required: !contraAccountId });
 	const propertyId = parser.id('propertyId', { required: false });
 	const description = parser.text('description', { required: false, max: 200 });
-	if (parser.hasErrors) return { ok: false, errors: parser.errors, values: parser.values };
-	return {
-		ok: true,
-		data: { kind, contraAccountId, propertyId, description },
-		values: parser.values
-	};
+	return parser.resultWithValues(() => ({ kind, contraAccountId, propertyId, description }));
 }

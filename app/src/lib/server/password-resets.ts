@@ -90,11 +90,6 @@ export async function resetPassword(
 ): Promise<{ ok: true; userId: string } | { ok: false }> {
 	const reset = await findPasswordReset(db, token, now);
 	if (!reset) return { ok: false };
-	const [user] = await db
-		.select({ id: users.id, email: users.email })
-		.from(users)
-		.where(eq(users.id, reset.userId));
-	if (!user) return { ok: false };
 	const passwordHash = await hashPassword(password);
 	const open = exists(
 		db
@@ -106,23 +101,23 @@ export async function resetPassword(
 		db
 			.update(users)
 			.set({ passwordHash })
-			.where(and(eq(users.id, user.id), open)),
-		db.delete(sessions).where(and(eq(sessions.userId, user.id), open)),
-		db.delete(emailChanges).where(and(eq(emailChanges.userId, user.id), open)),
-		revokeAllApiKeys(db, user.id, open),
-		db.delete(oauthCodes).where(and(eq(oauthCodes.userId, user.id), open)),
-		db.delete(passwordResets).where(and(eq(passwordResets.userId, user.id), open))
+			.where(and(eq(users.id, reset.userId), open)),
+		db.delete(sessions).where(and(eq(sessions.userId, reset.userId), open)),
+		db.delete(emailChanges).where(and(eq(emailChanges.userId, reset.userId), open)),
+		revokeAllApiKeys(db, reset.userId, open),
+		db.delete(oauthCodes).where(and(eq(oauthCodes.userId, reset.userId), open)),
+		db.delete(passwordResets).where(and(eq(passwordResets.userId, reset.userId), open))
 	]);
 	const [stored] = await db
 		.select({ passwordHash: users.passwordHash })
 		.from(users)
-		.where(eq(users.id, user.id));
+		.where(eq(users.id, reset.userId));
 	if (stored?.passwordHash !== passwordHash) return { ok: false };
 	// Logged in every account the user works in.
 	const accountsOfUser = await db
 		.select({ accountId: memberships.accountId })
 		.from(memberships)
-		.where(eq(memberships.userId, user.id));
+		.where(eq(memberships.userId, reset.userId));
 	await runBatch(
 		db,
 		accountsOfUser.map(({ accountId }) =>
@@ -130,14 +125,14 @@ export async function resetPassword(
 				db,
 				{ accountId, userId: null },
 				'user',
-				user.id,
+				reset.userId,
 				'reset',
 				'Passwort über einen Link zurückgesetzt'
 			)
 		)
 	);
-	await clearFailedAttempts(db, user.email);
-	return { ok: true, userId: user.id };
+	await clearFailedAttempts(db, reset.email);
+	return { ok: true, userId: reset.userId };
 }
 
 /** The mail with the reset link; `link` is the absolute URL of /passwort-zuruecksetzen/<token>. */

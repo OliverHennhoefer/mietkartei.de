@@ -3,7 +3,13 @@ import { parseCents } from '../money';
 import { parseDecimal } from '../format';
 import { meterKindLabels } from '../labels';
 import type { Fuel, MeterKind } from '../server/db/schema';
-import { blocksOf, type Letter, type LetterBlock } from './letters';
+import {
+	blocksOf,
+	cleanLetterParagraph,
+	letterParagraphs,
+	type Letter,
+	type LetterBlock
+} from './letters';
 import { co2KgFromKwh } from './co2';
 import { defaultCategories, defaultKeyNameFor, defaultKeys } from './operating-cost-defaults';
 import { monthlyAmounts } from './rents';
@@ -789,10 +795,7 @@ export function parseToolFile(content: string, today: IsoDate): ToolState | unde
 	};
 }
 
-/** The paragraph blocks of a letter, in order. */
-export function letterParagraphs(letter: Letter): string[] {
-	return blocksOf(letter).flatMap((block) => ('paragraph' in block ? [block.paragraph] : []));
-}
+export { letterParagraphs };
 
 /**
  * The letter with the landlord's wording in place of the computed paragraphs, and the edits whose
@@ -819,9 +822,8 @@ export function applyLetterEdits(
 /** The edits that turn the computed paragraphs into the ones on the sheet. */
 export function letterEditsOf(originals: string[], texts: string[]): ToolLetterEdit[] {
 	// The sheet turns spaces into non-breaking ones and may add a line break at the end.
-	const clean = (text: string) => text.replace(/\u00a0/g, ' ').trim();
 	return originals.flatMap((original, index) => {
-		const text = clean(texts[index] ?? '');
-		return text === clean(original) ? [] : [{ original, text }];
+		const text = cleanLetterParagraph(texts[index] ?? '');
+		return text === cleanLetterParagraph(original) ? [] : [{ original, text }];
 	});
 }

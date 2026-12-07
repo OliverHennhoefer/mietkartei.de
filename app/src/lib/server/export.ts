@@ -10,7 +10,7 @@ import {
 	type SQL
 } from 'drizzle-orm';
 import { SQLiteTable, type SQLiteColumn } from 'drizzle-orm/sqlite-core';
-import { Zip, ZipDeflate, ZipPassThrough, strToU8 } from 'fflate';
+import { ZipDeflate, ZipPassThrough, strToU8 } from 'fflate';
 import { auditEntry, type AuditContext } from './audit';
 import { readableCsv, readableTables } from './export-csv';
 import { currentSchema } from './export-upgrades';
@@ -19,6 +19,7 @@ import * as schema from './db/schema';
 import { accounts, auditLog, leaseTenants, leases, users } from './db/schema';
 import { listDocuments } from './documents';
 import { getStorage, type Storage } from './storage';
+import { createZipStream, sanitizeFilename } from './zip';
 
 // Export (Alle Daten herunterladen): a ZIP with export.json, every table of the account as an
 // array of rows keyed by the SQL table name, and the uploaded documents. Parents come before
@@ -231,14 +232,7 @@ function withoutPasswordHash(row: Record<string, unknown>): Record<string, unkno
 
 /** `documents/<id>-<name>`, with anything a file system would mind replaced. */
 export function documentPath(document: { id: string; name: string }): string {
-	// Path separators, Windows' reserved characters and control characters become underscores.
-	const name =
-		Array.from(document.name, (char) =>
-			char.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(char) ? '_' : char
-		)
-			.join('')
-			.trim() || 'Dokument';
-	return `documents/${document.id}-${name}`;
+	return `documents/${document.id}-${sanitizeFilename(document.name, 'Dokument')}`;
 }
 
 /**
@@ -270,113 +264,75 @@ export async function exportZip(
 	const rows = await listDocuments(db, context.accountId);
 	const storage = options?.storage ?? (await getStorage());
 
-	// fflate calls back synchronously with every piece of the archive it has written.
-	const pending: Uint8Array[] = [];
-	let finished = false;
-	let failure: Error | undefined;
-	const zip = new Zip((error, piece, final) => {
-		if (error) failure = error;
-		else pending.push(piece);
-		if (final) finished = true;
-	});
-	const json = new ZipDeflate('export.json', { level: 6 });
-	zip.add(json);
-	const pieces = exportJson(db, context.accountId);
-	let writingJson = true;
-	let nextTable = 0;
+	return createZipStream(({ zip, stream }) => {
+		const json = new ZipDeflate('export.json', { level: 6 });
+		zip.add(json);
+		const pieces = exportJson(db, context.accountId);
+		let writingJson = true;
+		let nextTable = 0;
+		let next = 0;
+		const missing: { id: string; name: string }[] = [];
 
-	let next = 0;
-	const missing: { id: string; name: string }[] = [];
-	let current:
-		{ file: ZipPassThrough; reader: ReadableStreamDefaultReader<Uint8Array> } | undefined;
-
-	/**
-	 * Adds the next piece: a page of export.json, a chunk of the current document, the next
-	 * document, or the end.
-	 */
-	async function step(): Promise<void> {
-		if (writingJson) {
-			const { done, value } = await pieces.next();
-			if (!done) {
-				json.push(strToU8(value));
-				return;
-			}
-			json.push(new Uint8Array(0), true);
-			writingJson = false;
-			return;
-		}
-		if (nextTable < readableTables.length) {
-			const table = readableTables[nextTable++];
-			const file = new ZipDeflate(table.file, { level: 6 });
-			zip.add(file);
-			file.push(strToU8(await readableCsv(db, context.accountId, table)), true);
-			if (nextTable < readableTables.length) return;
-			const folder = new ZipPassThrough('documents/');
-			zip.add(folder);
-			folder.push(new Uint8Array(0), true);
-			return;
-		}
-		if (current) {
-			const { done, value } = await current.reader.read();
-			if (done) {
-				current.file.push(new Uint8Array(0), true);
-				current = undefined;
-			} else {
-				current.file.push(value);
-			}
-			return;
-		}
-		if (next < rows.length) {
-			const document = rows[next++];
-			const object = await storage.get(document.storageKey);
-			if (!object) {
-				missing.push(document);
-				return;
-			}
-			const file = new ZipPassThrough(documentPath(document));
-			zip.add(file);
-			current = { file, reader: object.body.getReader() };
-			return;
-		}
-		if (missing.length > 0) {
-			const note = new ZipDeflate(MISSING_DOCUMENTS_FILE, { level: 6 });
-			zip.add(note);
-			note.push(strToU8(missingDocumentsNote(missing)), true);
-		}
-		await auditEntry(
-			db,
-			context,
-			'account',
-			context.accountId,
-			'export',
-			'Alle Daten als ZIP-Datei exportiert' +
-				(missing.length === 0
-					? ''
-					: missing.length === 1
-						? ' (1 Dokument ohne Datei im Speicher)'
-						: ` (${missing.length} Dokumente ohne Datei im Speicher)`)
-		);
-		zip.end();
-	}
-
-	return new ReadableStream<Uint8Array>(
-		{
-			async pull(controller) {
-				while (pending.length === 0 && !finished && !failure) await step();
-				if (failure) {
-					controller.error(failure);
+		return {
+			/**
+			 * Adds the next piece: a page of export.json, a readable CSV table, the next document,
+			 * or the end.
+			 */
+			async step() {
+				if (writingJson) {
+					const { done, value } = await pieces.next();
+					if (!done) {
+						json.push(strToU8(value));
+						return;
+					}
+					json.push(new Uint8Array(0), true);
+					writingJson = false;
 					return;
 				}
-				for (const piece of pending.splice(0)) controller.enqueue(piece);
-				if (finished) controller.close();
+				if (nextTable < readableTables.length) {
+					const table = readableTables[nextTable++];
+					const file = new ZipDeflate(table.file, { level: 6 });
+					zip.add(file);
+					file.push(strToU8(await readableCsv(db, context.accountId, table)), true);
+					if (nextTable < readableTables.length) return;
+					const folder = new ZipPassThrough('documents/');
+					zip.add(folder);
+					folder.push(new Uint8Array(0), true);
+					return;
+				}
+				if (next < rows.length) {
+					const document = rows[next++];
+					const object = await storage.get(document.storageKey);
+					if (!object) {
+						missing.push(document);
+						return;
+					}
+					stream(documentPath(document), object.body);
+					return;
+				}
+				if (missing.length > 0) {
+					const note = new ZipDeflate(MISSING_DOCUMENTS_FILE, { level: 6 });
+					zip.add(note);
+					note.push(strToU8(missingDocumentsNote(missing)), true);
+				}
+				await auditEntry(
+					db,
+					context,
+					'account',
+					context.accountId,
+					'export',
+					'Alle Daten als ZIP-Datei exportiert' +
+						(missing.length === 0
+							? ''
+							: missing.length === 1
+								? ' (1 Dokument ohne Datei im Speicher)'
+								: ` (${missing.length} Dokumente ohne Datei im Speicher)`)
+				);
+				zip.end();
 			},
-			async cancel(reason) {
+			async cancel() {
 				await pieces.return(undefined);
-				await current?.reader.cancel(reason);
-				zip.terminate();
 			}
-		},
-		// No read ahead: pull runs only when the reader asks.
-		{ highWaterMark: 0 }
-	);
+		};
+	});
 }

@@ -1,5 +1,6 @@
 import { getTableColumns, sql, type SQL, type Table } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
+import type { SQLiteInsertValue, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { Database } from './index';
 
 // D1 has no interactive transactions, only `batch`, which runs statements atomically. better-sqlite3
@@ -48,6 +49,15 @@ export function chunk<T>(items: readonly T[], size: number): T[][] {
  */
 export function rowsPerStatement(table: Table): number {
 	return Math.max(1, Math.floor(100 / Object.keys(getTableColumns(table)).length));
+}
+
+/** Builds chunked `db.insert(table).values(...)` statements respecting D1's 100-parameter limit. */
+export function insertInChunks<T extends SQLiteTable>(
+	db: Database,
+	table: T,
+	rows: readonly SQLiteInsertValue<T>[]
+) {
+	return chunk(rows, rowsPerStatement(table)).map((group) => db.insert(table).values(group));
 }
 
 /**

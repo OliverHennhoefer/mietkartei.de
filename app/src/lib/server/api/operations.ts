@@ -46,7 +46,7 @@ import {
 import { depositSummary, listDepositMovements } from '../deposits';
 import { createExpense, listExpenses } from '../expenses';
 import { findLawSection, listLawSections } from '../law';
-import { getLease, leaseLabel, listLeases, type LeaseSummary } from '../leases';
+import { findLeaseRow, getLease, leaseLabel, listLeases, type LeaseSummary } from '../leases';
 import { createPayment, getPayment, listBalances, listLedger } from '../ledger';
 import {
 	createCostItem,
@@ -426,7 +426,7 @@ export const operations: Operation[] = [
 		),
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
-			const lease = await getLease(db, accountId, String(input.id));
+			const lease = await findLeaseRow(db, accountId, String(input.id));
 			if (!lease) notFound('Lease');
 			return listLedger(db, accountId, lease.id, {
 				from: input.from as string | undefined,
@@ -465,7 +465,7 @@ export const operations: Operation[] = [
 		input: schema({ id: id('lease') }, ['id']),
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
-			const lease = await getLease(db, accountId, String(input.id));
+			const lease = await findLeaseRow(db, accountId, String(input.id));
 			if (!lease) notFound('Lease');
 			return reminderState(db, accountId, lease.id);
 		}
@@ -764,6 +764,7 @@ export const operations: Operation[] = [
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
 			const status = (input.status as BankTransactionStatus | 'all' | undefined) ?? 'unmatched';
+			const needsSuggestions = status === 'unmatched' || status === 'all';
 			const [listed, leases, rules, byIban] = await Promise.all([
 				listTransactions(db, accountId, {
 					status,
@@ -772,11 +773,11 @@ export const operations: Operation[] = [
 					limit: (input.limit as number | undefined) ?? 50,
 					offset: (input.offset as number | undefined) ?? 0
 				}),
-				listLeases(db, accountId),
-				listRules(db, accountId),
-				leaseByIban(db, accountId)
+				needsSuggestions ? listLeases(db, accountId) : Promise.resolve([]),
+				needsSuggestions ? listRules(db, accountId) : Promise.resolve([]),
+				needsSuggestions ? leaseByIban(db, accountId) : Promise.resolve(new Map<string, string>())
 			]);
-			const hints = leaseHints(leases);
+			const hints = needsSuggestions ? leaseHints(leases) : [];
 			return {
 				transactions: listed.rows.map((row) => ({
 					id: row.id,

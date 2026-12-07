@@ -5,7 +5,7 @@ import type { BillingCircleInput } from '../server/operating-costs/circles';
 import type { CostItemInput, UnitAmount } from '../server/operating-costs/cost-items';
 import type { AllocationKeyInput, KeyShare } from '../server/operating-costs/keys';
 import type { MeterInput, ReadingInput } from '../server/operating-costs/meters';
-import { FormParser, type ParseResult } from './fields';
+import { FormParser, stringValues, type ParseResult } from './fields';
 
 // Parsers of the operating costs setup forms. Whether the ids belong to the account is checked
 // by the server module; the parsers only check shape and the rules a form can check on its own
@@ -93,11 +93,7 @@ function perUnit<T>(parser: FormParser<Record<string, number>>, data: T): PerUni
 
 /** Every string field of the form, for re-rendering it after a refusal of the server module. */
 export function formValues(form: FormData): Record<string, string> {
-	const values: Record<string, string> = {};
-	for (const [name, value] of form.entries()) {
-		if (typeof value === 'string') values[name] = value.trim();
-	}
-	return values;
+	return stringValues(form, { trim: true });
 }
 
 /** One input `share-<unitId>` per unit of the property; empty means no share. */

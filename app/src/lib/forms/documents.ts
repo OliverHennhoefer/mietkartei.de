@@ -7,7 +7,7 @@ import {
 	type DocumentFilter,
 	type DocumentLinks
 } from '../server/documents';
-import { FormParser, type ParseResult } from './fields';
+import { formId, FormParser, type ParseResult } from './fields';
 
 // Parses the upload form of /dokumente and the lease's Dokumente tab, the filter of the list
 // and the id a delete button sends. The limit is the one the server module enforces.
@@ -105,6 +105,5 @@ export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId'
 
 /** The `documentId` a delete button sends, or undefined when it is missing or malformed. */
 export function parseDocumentId(form: FormData): string | undefined {
-	const value = form.get('documentId');
-	return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : undefined;
+	return formId(form, 'documentId') ?? undefined;
 }

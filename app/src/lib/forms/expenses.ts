@@ -1,6 +1,6 @@
 import { expenseCategories, type ExpenseCategory } from '../server/db/schema';
 import { EXPENSE_SPLITS, type ExpenseSplit } from '../expense-splits';
-import { FormParser, type FieldErrors } from './fields';
+import { FormParser, type ParseResultWithValues } from './fields';
 
 export type { ExpenseSplit };
 
@@ -46,21 +46,12 @@ export type ExpenseFields = {
 	[split: `split${number}Target` | `split${number}Amount`]: string;
 };
 
-export type ExpenseParseResult<T> =
-	| { ok: true; data: T; values: Record<string, string> }
-	| { ok: false; errors: FieldErrors<ExpenseFields>; values: Record<string, string> };
+export type ExpenseParseResult<T> = ParseResultWithValues<T, ExpenseFields>;
 
 export const scopeValue = (kind: 'property' | 'unit', id: string) => `${kind}:${id}`;
 
 function parseScope(parser: FormParser<ExpenseFields>): ExpenseScope {
-	const value = parser.raw('scope');
-	if (!value) return { kind: 'portfolio' };
-	const match = /^(property|unit):([\w-]{1,64})$/.exec(value);
-	if (!match) {
-		parser.fail('scope', 'Bitte wähle einen gültigen Eintrag aus.');
-		return { kind: 'portfolio' };
-	}
-	return { kind: match[1] as 'property' | 'unit', id: match[2] };
+	return parser.taggedId('scope', ['property', 'unit']) ?? { kind: 'portfolio' };
 }
 
 function parseServiceProvider(parser: FormParser<ExpenseFields>): string | null {
@@ -87,12 +78,14 @@ export function parseExpenseAssignment(
 	const description = parser.text('description', { max: 200 });
 	const serviceProviderId = parseServiceProvider(parser);
 	const splits = parseSplits(parser);
-	if (parser.hasErrors) return { ok: false, errors: parser.errors, values: parser.values };
-	return {
-		ok: true,
-		data: { category, scope, description, serviceProviderId, contraAccountId, splits },
-		values: parser.values
-	};
+	return parser.resultWithValues(() => ({
+		category,
+		scope,
+		description,
+		serviceProviderId,
+		contraAccountId,
+		splits
+	}));
 }
 
 /** The further parts: a row counts once it has an account; it then needs an amount. */
@@ -125,17 +118,12 @@ export function parseExpense(form: FormData): ExpenseParseResult<ExpenseInput> {
 	const scope = parseScope(parser);
 	const description = parser.text('description', { max: 200 });
 	const serviceProviderId = parseServiceProvider(parser);
-	if (parser.hasErrors) return { ok: false, errors: parser.errors, values: parser.values };
-	return {
-		ok: true,
-		data: {
-			date: date!,
-			amount: amount!,
-			category: category!,
-			scope,
-			description,
-			serviceProviderId
-		},
-		values: parser.values
-	};
+	return parser.resultWithValues(() => ({
+		date: date!,
+		amount: amount!,
+		category: category!,
+		scope,
+		description,
+		serviceProviderId
+	}));
 }

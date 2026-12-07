@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { giroCodeModules, type GiroCode } from '#lib/domain/girocode.ts';
-	import type { Letter, LetterBlock, PdfTable } from '#lib/domain/letters.ts';
+	import {
+		columnWidths,
+		type Letter,
+		type LetterBlock,
+		type PdfTable
+	} from '#lib/domain/letters.ts';
 	import { modulesPath } from '#lib/domain/qr.ts';
 
 	// A letter as an A4 sheet in HTML, laid out like renderLetter draws it (DIN 5008 form B, the
@@ -33,11 +38,7 @@
 
 	/** Column widths as percentages, like columnWidths in pdf.ts. */
 	function widths(table: PdfTable): number[] {
-		const given = table.columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
-		const missing = table.columns.filter((column) => column.width === undefined).length;
-		const share = missing ? Math.max(0, 1 - given) / missing : 0;
-		const scale = 100 / Math.max(1, given);
-		return table.columns.map((column) => (column.width ?? share) * scale);
+		return columnWidths(table.columns, 100);
 	}
 
 	let width = $state(0);
