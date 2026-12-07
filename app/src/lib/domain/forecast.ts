@@ -11,8 +11,10 @@ import {
 	type IsoMonth
 } from '../dates';
 import type { ExpenseCategory, HeatingCostModel, OperatingCostModel } from '../server/db/schema';
+import { cappingBase } from './comparative-rent';
 import {
 	indexSituation,
+	lastBaseRentChange,
 	type HistoryChange,
 	type IndexLease,
 	type IndexValueRow
@@ -111,23 +113,6 @@ function forecastMonths(today: IsoDate): IsoMonth[] {
 	return monthsInRange(first, addMonthsToMonth(first, 11));
 }
 
-/**
- * The day of the latest approved change of the base rent up to today, the lease start included;
- * only called for a lease with a rent today, so there is one.
- */
-function lastBaseChange(changes: readonly HistoryChange[], today: IsoDate): IsoDate {
-	let previous: number | undefined;
-	let last = '';
-	const approved = changes
-		.filter((change) => change.status === 'approved' && change.validFrom <= today)
-		.sort(byValidFrom);
-	for (const change of approved) {
-		if (previous === undefined || change.baseRent !== previous) last = change.validFrom;
-		previous = change.baseRent;
-	}
-	return last;
-}
-
 function rentIncrease(
 	lease: ForecastLease,
 	values: readonly IndexValueRow[],
@@ -164,16 +149,14 @@ function rentIncrease(
 	if (lease.kind !== 'residential') return undefined;
 	// § 558: a year after the last change the landlord may ask, and the new rent applies from the
 	// third month after; it may not rise by more than the Kappungsgrenze in three years.
-	const last = lastBaseChange(lease.changes, today);
+	const last =
+		lastBaseRentChange(lease.changes.filter((change) => change.validFrom <= today)) ?? '';
 	const earliest = firstOfMonth(addMonthsToMonth(monthOf(addMonths(last, 12)), 3));
 	const nextMonth = firstOfMonth(addMonthsToMonth(monthOf(today), 3));
 	const from = earliest > nextMonth ? earliest : nextMonth;
-	// A lease younger than three years counts from its first rent.
-	const threeYearsBefore =
-		rentOn(lease.changes, addMonths(from, -36)) ??
-		lease.changes.filter((change) => change.status === 'approved').sort(byValidFrom)[0];
 	// A garage rented with the flat keeps its share; only the flat's rent rises.
-	const increase = Math.round(unitRent(threeYearsBefore) * (1 + cappingLimit)) - unitRent(current);
+	const increase =
+		Math.round(cappingBase(lease.changes, from) * (1 + cappingLimit)) - unitRent(current);
 	return increase > 0 ? { ...base, kind: 'comparative', from, increase } : undefined;
 }
 

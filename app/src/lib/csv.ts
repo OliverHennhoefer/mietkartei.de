@@ -166,3 +166,16 @@ export function toRecords(rows: string[][], headerIndex: number): Record<string,
 	}
 	return records;
 }
+
+/** Escapes one cell for semicolon-separated CSV (RFC 4180). */
+export function csvCell(value: string): string {
+	return /[;"\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+/**
+ * Serializes rows as German semicolon-separated CSV with UTF-8 BOM and CRLF line endings so Excel
+ * opens umlauts directly.
+ */
+export function formatCsv(rows: readonly (readonly string[])[]): string {
+	return '\ufeff' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+}

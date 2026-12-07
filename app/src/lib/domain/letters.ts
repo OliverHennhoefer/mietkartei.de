@@ -52,6 +52,25 @@ export function blocksOf(letter: Letter): LetterBlock[] {
 	];
 }
 
+/** Column widths scaled to `totalWidth` (points in pdf.ts, 100 for percentages in LetterSheet). */
+export function columnWidths(columns: readonly PdfColumn[], totalWidth: number): number[] {
+	const given = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
+	const missing = columns.filter((column) => column.width === undefined).length;
+	const share = missing ? Math.max(0, 1 - given) / missing : 0;
+	const scale = totalWidth / Math.max(1, given);
+	return columns.map((column) => (column.width ?? share) * scale);
+}
+
+/** The paragraph blocks of a letter, in order. */
+export function letterParagraphs(letter: Letter): string[] {
+	return blocksOf(letter).flatMap((block) => ('paragraph' in block ? [block.paragraph] : []));
+}
+
+/** Normalizes non-breaking spaces and surrounding whitespace from an editable letter sheet. */
+export function cleanLetterParagraph(text: string): string {
+	return text.replace(/\u00a0/g, ' ').trim();
+}
+
 export const MAX_LETTER_PARAGRAPHS = 30;
 export const MAX_PARAGRAPH_LENGTH = 4000;
 
