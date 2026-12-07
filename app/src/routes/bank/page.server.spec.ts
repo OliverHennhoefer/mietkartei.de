@@ -199,7 +199,16 @@ describe('bank/import', () => {
 
 	it('previews a known format and commits it from the hidden field', async () => {
 		expect(await run(loadImport)).toMatchObject({
-			data: { bankAccounts: [{ id: bankAccountId }] }
+			data: {
+				bankAccountId: null,
+				bankAccounts: [{ id: bankAccountId, lastBookingDate: null, lastImportAt: null }]
+			}
+		});
+		expect(await run(loadImport, { url: `/bank/import?konto=${bankAccountId}` })).toMatchObject({
+			data: { bankAccountId }
+		});
+		expect(await run(loadImport, { url: '/bank/import?konto=unknown' })).toMatchObject({
+			data: { bankAccountId: null }
 		});
 		const preview = (await run(importActions.preview, {
 			form: { bankAccountId, file: csv() }
@@ -214,6 +223,18 @@ describe('bank/import', () => {
 		};
 		expect(await run(importActions.commit, { form })).toMatchObject({
 			data: { result: { imported: 2 } }
+		});
+		expect(await run(loadImport)).toMatchObject({
+			data: {
+				bankAccounts: [
+					{
+						id: bankAccountId,
+						transactionCount: 2,
+						lastBookingDate: '2026-10-02',
+						lastImportAt: expect.any(Date)
+					}
+				]
+			}
 		});
 		// The same file again only finds duplicates.
 		expect(

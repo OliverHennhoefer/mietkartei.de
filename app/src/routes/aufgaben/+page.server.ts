@@ -1,12 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { count, eq, max } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { addMonths, daysBetween, formatDate, today } from '#lib/dates.ts';
 import { parseTask, type TaskFormErrors } from '#lib/forms/tasks.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
 import { bankSyncOffered, connectionActive, listConnections } from '#lib/server/bank/sync.ts';
 import { serviceProviderOptions } from '#lib/server/service-providers.ts';
 import { countUnmatched } from '#lib/server/bank/transactions.ts';
-import { bankTransactions, costCategories } from '#lib/server/db/schema.ts';
+import { costCategories } from '#lib/server/db/schema.ts';
 import { listDeadlines } from '#lib/server/deadlines.ts';
 import { leaseLabel, listLeases, listUnitsWithProperty } from '#lib/server/leases.ts';
 import { lettingLabel, lettingSuggestions, listLettings } from '#lib/server/lettings.ts';
@@ -102,7 +102,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		unmatched,
 		bankAccounts,
 		[categories],
-		latestBookings,
 		connections,
 		serviceProviders,
 		editingExpenses,
@@ -122,14 +121,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			.select({ value: count() })
 			.from(costCategories)
 			.where(eq(costCategories.accountId, accountId)),
-		locals.db
-			.select({
-				bankAccountId: bankTransactions.bankAccountId,
-				date: max(bankTransactions.bookingDate)
-			})
-			.from(bankTransactions)
-			.where(eq(bankTransactions.accountId, accountId))
-			.groupBy(bankTransactions.bankAccountId),
 		// A Bankabruf the account no longer gets fetches nothing, so its statements are reminded.
 		bankSyncOffered(locals.db, accountId).then((offered) =>
 			offered ? listConnections(locals.db, accountId) : []
@@ -218,7 +209,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				});
 				continue;
 			}
-			const latest = latestBookings.find((row) => row.bankAccountId === bankAccount.id)?.date;
+			const latest = bankAccount.lastBookingDate;
 			if (latest && daysBetween(latest, date) <= STATEMENT_DAYS) continue;
 			reminders.push({
 				id: `bank_import:${bankAccount.id}`,
@@ -227,7 +218,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				detail: latest
 					? `Der letzte Umsatz ist vom ${formatDate(latest)}.`
 					: 'Auf diesem Konto sind noch keine Umsätze.',
-				href: '/bank/import'
+				href: `/bank/import?konto=${encodeURIComponent(bankAccount.id)}`
 			});
 		}
 		// A vacant unit asks for its lease; past five, one row leads to the rest.

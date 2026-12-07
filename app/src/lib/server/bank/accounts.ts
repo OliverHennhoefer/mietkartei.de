@@ -1,32 +1,64 @@
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, max } from 'drizzle-orm';
+import type { IsoDate } from '../../dates';
 import { formatIban } from '../../domain/bank-matching';
 import type { BankAccountInput } from '../../forms/bank';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
-import { bankAccounts, bankTransactions } from '../db/schema';
+import { bankAccounts, bankImports, bankTransactions } from '../db/schema';
 import { assertQuota } from '../quotas';
 import { bankOfIban } from './bank-codes';
 
 // Bankverbindungen: the landlord's accounts rent comes in on. Owners only (the pages enforce it).
 
 export type BankAccount = typeof bankAccounts.$inferSelect;
-export type BankAccountSummary = BankAccount & { transactionCount: number };
+export type BankAccountSummary = BankAccount & {
+	transactionCount: number;
+	/** Booking date of the newest imported transaction, or null before any import. */
+	lastBookingDate: IsoDate | null;
+	/** When a statement was last imported for this account, or null before any import. */
+	lastImportAt: Date | null;
+};
 
-/** All bank accounts of the account by name, each with the number of transactions imported. */
+/**
+ * All bank accounts of the account by name, each with its transaction count, newest booking date
+ * and last import time.
+ */
 export async function listBankAccounts(
 	db: Database,
 	accountId: string
 ): Promise<BankAccountSummary[]> {
-	const rows = await db
-		.select({ account: bankAccounts, transactionCount: count(bankTransactions.id) })
-		.from(bankAccounts)
-		.leftJoin(bankTransactions, eq(bankTransactions.bankAccountId, bankAccounts.id))
-		.where(eq(bankAccounts.accountId, accountId))
-		.groupBy(bankAccounts.id)
-		.orderBy(asc(bankAccounts.name));
-	return rows.map((row) => ({ ...row.account, transactionCount: row.transactionCount }));
+	const [rows, imports] = await Promise.all([
+		db
+			.select({
+				account: bankAccounts,
+				transactionCount: count(bankTransactions.id),
+				lastBookingDate: max(bankTransactions.bookingDate)
+			})
+			.from(bankAccounts)
+			.leftJoin(bankTransactions, eq(bankTransactions.bankAccountId, bankAccounts.id))
+			.where(eq(bankAccounts.accountId, accountId))
+			.groupBy(bankAccounts.id)
+			.orderBy(asc(bankAccounts.name)),
+		db
+			.select({
+				bankAccountId: bankImports.bankAccountId,
+				lastImportAt: max(bankImports.createdAt)
+			})
+			.from(bankImports)
+			.where(eq(bankImports.accountId, accountId))
+			.groupBy(bankImports.bankAccountId)
+	]);
+	const importedAt = new Map(
+		imports.map((row) => [row.bankAccountId, row.lastImportAt ? new Date(row.lastImportAt) : null])
+	);
+	return rows.map((row) => ({
+		...row.account,
+		transactionCount: row.transactionCount,
+		lastBookingDate: row.lastBookingDate ?? null,
+		lastImportAt: importedAt.get(row.account.id) ?? null
+	}));
 }
 
 export async function getBankAccount(

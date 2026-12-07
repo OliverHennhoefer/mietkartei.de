@@ -7,7 +7,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
-	import { formatDate } from '#lib/dates.ts';
+	import { dayOf, formatDate } from '#lib/dates.ts';
 	import { GENERIC_PRESET_ID } from '#lib/domain/bank-matching.ts';
 	import { mappingFieldNames } from '#lib/forms/bank.ts';
 	import { pluralize } from '#lib/format.ts';
@@ -23,6 +23,30 @@
 	const accountNames = $derived(
 		new Map(data.bankAccounts.map((account) => [account.id, account.name]))
 	);
+	let chosenBankAccountId = $state<string>();
+	const selectedBankAccountId = $derived(
+		chosenBankAccountId ??
+			values?.bankAccountId ??
+			data.bankAccountId ??
+			data.bankAccounts[0]?.id ??
+			''
+	);
+	const selectedAccount = $derived(
+		data.bankAccounts.find((account) => account.id === selectedBankAccountId)
+	);
+	const accountNote = $derived.by(() => {
+		if (!selectedAccount) return undefined;
+		const booking = selectedAccount.lastBookingDate
+			? `Letzter Umsatz vom ${formatDate(selectedAccount.lastBookingDate)}`
+			: null;
+		const imported = selectedAccount.lastImportAt
+			? `letzter Import am ${formatDate(dayOf(selectedAccount.lastImportAt))}`
+			: null;
+		if (booking && imported) return `${booking} · ${imported}.`;
+		if (booking) return `${booking}.`;
+		if (imported) return `Noch keine Umsätze · ${imported}.`;
+		return 'Noch keine Umsätze importiert.';
+	});
 
 	const mappingLabels: Record<(typeof mappingFieldNames)[number], string> = {
 		bookingDate: 'Buchungstag',
@@ -189,10 +213,15 @@
 {:else}
 	<!-- Step 1: choose the account and the file. -->
 	<form method="POST" action="?/preview" class="card" enctype="multipart/form-data" use:enhance>
-		<Field label="Bankverbindung" error={errors?.bankAccountId}>
-			<select name="bankAccountId" aria-invalid={errors?.bankAccountId ? 'true' : undefined}>
+		<Field label="Bankverbindung" error={errors?.bankAccountId} note={accountNote}>
+			<select
+				name="bankAccountId"
+				value={selectedBankAccountId}
+				onchange={(event) => (chosenBankAccountId = event.currentTarget.value)}
+				aria-invalid={errors?.bankAccountId ? 'true' : undefined}
+			>
 				{#each data.bankAccounts as account (account.id)}
-					<option value={account.id} selected={values?.bankAccountId === account.id}>
+					<option value={account.id} selected={selectedBankAccountId === account.id}>
 						{account.name}
 					</option>
 				{/each}

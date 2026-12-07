@@ -98,12 +98,13 @@ describe('start page', () => {
 		const { unitId } = await seedUnit(db, 'a');
 		await seedUnit(db, 'a', { name: 'Leer', propertyName: 'Zweites' });
 		await seedLease(db, 'a', unitId, { startDate: '2026-01-01' });
-		await createBankAccount(db, contextA, {
+		const bank = await createBankAccount(db, contextA, {
 			name: 'Mietkonto',
 			iban: 'DE02120300000000202051',
 			bic: null,
 			holder: 'Oliver'
 		});
+		if (!bank.ok) throw new Error('setup failed');
 		const other = await seedUnit(db, 'b');
 		await seedLease(db, 'b', other.unitId);
 		const result = await run(loadTasks);
@@ -114,7 +115,7 @@ describe('start page', () => {
 					{
 						kind: 'bank_import',
 						title: 'Kontoauszug laden: Mietkonto',
-						href: '/bank/import'
+						href: `/bank/import?konto=${bank.id}`
 					},
 					{ kind: 'vacancy', title: 'Mietvertrag anlegen: Leer · Zweites' }
 				]
