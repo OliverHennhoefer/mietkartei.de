@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { stringValues } from '#lib/forms/fields.ts';
+import { formId, stringValues, type ParseResult } from '#lib/forms/fields.ts';
 import { addMonthsToMonth, firstOfMonth, monthOf, today } from '#lib/dates.ts';
 import { comparativeSituation } from '#lib/domain/comparative-rent.ts';
 import { effectiveFrom, indexSituation, nextGraduatedStepAllowed } from '#lib/domain/index-rent.ts';
@@ -91,11 +91,44 @@ async function requireLease(locals: App.Locals, leaseId: string): Promise<LeaseS
 }
 
 function changeIdOf(form: FormData): string {
-	const value = form.get('changeId');
-	if (typeof value !== 'string' || !value || value.length > 64)
-		error(404, 'Diese Mietänderung gibt es nicht.');
-	return value;
+	const id = formId(form, 'changeId');
+	if (!id) error(404, 'Diese Mietänderung gibt es nicht.');
+	return id;
 }
+
+type AdjustmentOutcome = { ok: true } | { ok: false; message: string } | undefined;
+
+async function handleOutcome(
+	source: string,
+	outcome: AdjustmentOutcome,
+	options: { missing: string; form?: FormData; redirectTo?: string }
+) {
+	if (!outcome) error(404, options.missing);
+	if (!outcome.ok) {
+		return fail(
+			400,
+			options.form
+				? { source, refusal: outcome.message, values: stringValues(options.form) }
+				: { source, refusal: outcome.message }
+		);
+	}
+	if (options.redirectTo) redirect(303, options.redirectTo);
+	return { source, saved: true };
+}
+
+async function runParsedAction<T>(
+	source: string,
+	form: FormData,
+	result: ParseResult<T>,
+	run: (data: T) => Promise<AdjustmentOutcome>,
+	options: { missing: string; redirectTo?: string }
+) {
+	if (!result.ok) return fail(400, { source, errors: result.errors, values: result.values });
+	return handleOutcome(source, await run(result.data), { ...options, form });
+}
+
+const MISSING_LEASE = 'Diesen Mietvertrag gibt es nicht.';
+const MISSING_CHANGE = 'Diese Mietänderung gibt es nicht.';
 
 export const actions: Actions = {
 	change: async ({ request, locals, params }) => {
@@ -107,136 +140,92 @@ export const actions: Actions = {
 			// § 557a Abs. 2 / § 557b Abs. 2 BGB exclude § 558 increases on residential leases.
 			noteRequiredOnBaseRentChange: lease.kind === 'residential' && lease.rentModel !== 'fixed'
 		});
-		if (!result.ok) {
-			return fail(400, { source: 'change', errors: result.errors, values: result.values });
-		}
-		const outcome = await manualChange(locals.db, auditContext(locals), lease.id, result.data);
-		if (!outcome) error(404, 'Diesen Mietvertrag gibt es nicht.');
-		if (!outcome.ok) {
-			return fail(400, { source: 'change', refusal: outcome.message, values: stringValues(form) });
-		}
-		return { source: 'change', saved: true };
+		return runParsedAction(
+			'change',
+			form,
+			result,
+			(data) => manualChange(locals.db, auditContext(locals), lease.id, data),
+			{ missing: MISSING_LEASE }
+		);
 	},
 
 	step: async ({ request, locals, params }) => {
 		const lease = await requireLease(locals, params.id);
 		const form = await request.formData();
-		const result = parseGraduatedStep(form);
-		if (!result.ok) {
-			return fail(400, { source: 'step', errors: result.errors, values: result.values });
-		}
-		const outcome = await addGraduatedStep(locals.db, auditContext(locals), lease.id, result.data);
-		if (!outcome) error(404, 'Diesen Mietvertrag gibt es nicht.');
-		if (!outcome.ok) {
-			return fail(400, { source: 'step', refusal: outcome.message, values: stringValues(form) });
-		}
-		return { source: 'step', saved: true };
+		return runParsedAction(
+			'step',
+			form,
+			parseGraduatedStep(form),
+			(data) => addGraduatedStep(locals.db, auditContext(locals), lease.id, data),
+			{ missing: MISSING_LEASE }
+		);
 	},
 
 	propose: async ({ locals, params }) => {
 		const lease = await requireLease(locals, params.id);
 		const outcome = await proposeIndexChange(locals.db, auditContext(locals), lease.id);
-		if (!outcome) error(404, 'Diesen Mietvertrag gibt es nicht.');
-		if (!outcome.ok) return fail(400, { source: 'propose', refusal: outcome.message });
-		return { source: 'propose', saved: true };
+		return handleOutcome('propose', outcome, { missing: MISSING_LEASE });
 	},
 
 	approve: async ({ request, locals, params }) => {
 		const lease = await requireLease(locals, params.id);
 		const form = await request.formData();
 		const changeId = changeIdOf(form);
-		const result = parseApproval(form, { editableValidFrom: lease.kind !== 'residential' });
-		if (!result.ok) {
-			return fail(400, { source: 'approve', errors: result.errors, values: result.values });
-		}
-		const outcome = await approveChange(
-			locals.db,
-			auditContext(locals),
-			lease.id,
-			changeId,
-			result.data
+		return runParsedAction(
+			'approve',
+			form,
+			parseApproval(form, { editableValidFrom: lease.kind !== 'residential' }),
+			(data) => approveChange(locals.db, auditContext(locals), lease.id, changeId, data),
+			{ missing: MISSING_CHANGE }
 		);
-		if (!outcome) error(404, 'Diese Mietänderung gibt es nicht.');
-		if (!outcome.ok) {
-			return fail(400, { source: 'approve', refusal: outcome.message, values: stringValues(form) });
-		}
-		return { source: 'approve', saved: true };
 	},
 
 	delivery: async ({ request, locals, params }) => {
 		const lease = await requireLease(locals, params.id);
 		const form = await request.formData();
 		const changeId = changeIdOf(form);
-		const result = parseDelivery(form);
-		if (!result.ok) {
-			return fail(400, { source: 'delivery', errors: result.errors, values: result.values });
-		}
-		const outcome = await correctDelivery(
-			locals.db,
-			auditContext(locals),
-			lease.id,
-			changeId,
-			result.data.deliveredOn
+		return runParsedAction(
+			'delivery',
+			form,
+			parseDelivery(form),
+			(data) =>
+				correctDelivery(locals.db, auditContext(locals), lease.id, changeId, data.deliveredOn),
+			{ missing: MISSING_CHANGE, redirectTo: `/vertraege/${params.id}/miethoehe` }
 		);
-		if (!outcome) error(404, 'Diese Mietänderung gibt es nicht.');
-		if (!outcome.ok) {
-			return fail(400, {
-				source: 'delivery',
-				refusal: outcome.message,
-				values: stringValues(form)
-			});
-		}
-		redirect(303, `/vertraege/${params.id}/miethoehe`);
 	},
 
 	demand: async ({ request, locals, params }) => {
 		const lease = await requireLease(locals, params.id);
 		const form = await request.formData();
-		const result = parseComparativeDemand(form);
-		if (!result.ok) {
-			return fail(400, { source: 'demand', errors: result.errors, values: result.values });
-		}
-		const outcome = await demandComparativeIncrease(
-			locals.db,
-			auditContext(locals),
-			lease.id,
-			result.data
+		return runParsedAction(
+			'demand',
+			form,
+			parseComparativeDemand(form),
+			(data) => demandComparativeIncrease(locals.db, auditContext(locals), lease.id, data),
+			{ missing: MISSING_LEASE }
 		);
-		if (!outcome) error(404, 'Diesen Mietvertrag gibt es nicht.');
-		if (!outcome.ok) {
-			return fail(400, { source: 'demand', refusal: outcome.message, values: stringValues(form) });
-		}
-		return { source: 'demand', saved: true };
 	},
 
 	consent: async ({ request, locals, params }) => {
 		const lease = await requireLease(locals, params.id);
 		const form = await request.formData();
 		const changeId = changeIdOf(form);
-		const result = parseConsent(form);
-		if (!result.ok) {
-			return fail(400, { source: 'consent', errors: result.errors, values: result.values });
-		}
-		const outcome = await recordConsent(
-			locals.db,
-			auditContext(locals),
-			lease.id,
-			changeId,
-			result.data
+		return runParsedAction(
+			'consent',
+			form,
+			parseConsent(form),
+			(data) => recordConsent(locals.db, auditContext(locals), lease.id, changeId, data),
+			{ missing: MISSING_CHANGE }
 		);
-		if (!outcome) error(404, 'Diese Mietänderung gibt es nicht.');
-		if (!outcome.ok) {
-			return fail(400, { source: 'consent', refusal: outcome.message, values: stringValues(form) });
-		}
-		return { source: 'consent', saved: true };
 	},
 
 	delete: async ({ request, locals, params }) => {
 		const lease = await requireLease(locals, params.id);
 		const changeId = changeIdOf(await request.formData());
 		const outcome = await removeChange(locals.db, auditContext(locals), lease.id, changeId);
-		if (!outcome) error(404, 'Diese Mietänderung gibt es nicht.');
-		if (!outcome.ok) return fail(400, { source: 'delete', refusal: outcome.message });
-		redirect(303, `/vertraege/${params.id}/miethoehe`);
+		return handleOutcome('delete', outcome, {
+			missing: MISSING_CHANGE,
+			redirectTo: `/vertraege/${params.id}/miethoehe`
+		});
 	}
 };

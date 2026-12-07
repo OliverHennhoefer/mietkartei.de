@@ -2,7 +2,7 @@ import { taskCategoryLabels } from '../labels';
 import type { TaskCategory } from '../server/db/schema';
 import type { TaskInput } from '../server/tasks';
 import { repeatOptions } from '../task-templates';
-import { FormParser, type FieldErrors } from './fields';
+import { FormParser, type FieldErrors, type ParseResultWithValues } from './fields';
 
 // Parses the task form. The link is one select over properties and leases, so its value carries
 // the kind: `property:<id>` or `lease:<id>`. Whether the id belongs to the account is checked by
@@ -14,9 +14,7 @@ export type TaskForm = TaskInput & { link: string };
 export type TaskFormErrors = FieldErrors<TaskForm>;
 
 /** The success branch keeps the raw values too, so an action can re-render after a later refusal. */
-export type TaskParseResult =
-	| { ok: true; data: TaskInput; values: Record<string, string> }
-	| { ok: false; errors: TaskFormErrors; values: Record<string, string> };
+export type TaskParseResult = ParseResultWithValues<TaskInput, TaskForm>;
 
 export const linkValue = (kind: 'property' | 'lease', id: string) => `${kind}:${id}`;
 
@@ -42,20 +40,18 @@ export function parseTask(form: FormData): TaskParseResult {
 	}
 	const serviceProviderId = serviceProvider || null;
 
-	const link = parser.raw('link');
-	let propertyId: string | null = null;
-	let leaseId: string | null = null;
-	if (link) {
-		const match = /^(property|lease):([\w-]{1,64})$/.exec(link);
-		if (!match) parser.fail('link', 'Bitte wähle einen gültigen Eintrag aus.');
-		else if (match[1] === 'property') propertyId = match[2];
-		else leaseId = match[2];
-	}
+	const link = parser.taggedId('link', ['property', 'lease']);
+	const propertyId = link?.kind === 'property' ? link.id : null;
+	const leaseId = link?.kind === 'lease' ? link.id : null;
 
-	if (parser.hasErrors) return { ok: false, errors: parser.errors, values: parser.values };
-	return {
-		ok: true,
-		data: { title, category, dueDate, repeatMonths, propertyId, leaseId, serviceProviderId, note },
-		values: parser.values
-	};
+	return parser.resultWithValues(() => ({
+		title,
+		category,
+		dueDate,
+		repeatMonths,
+		propertyId,
+		leaseId,
+		serviceProviderId,
+		note
+	}));
 }
