@@ -203,28 +203,12 @@
 
 <style>
 	.tiles {
-		list-style: none;
-		padding: 0;
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-		gap: 0.75rem;
-		margin: 0 0 1.5rem;
-	}
-	.tile {
-		display: grid;
-		gap: 0.125rem;
-		align-content: start;
+		margin-bottom: 1.5rem;
 	}
 	@media (min-width: 60rem) {
 		.tile.wide {
 			grid-column: span 2;
 		}
-	}
-	.tile .value {
-		font-size: var(--text-xl);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		letter-spacing: -0.01em;
 	}
 	.value-note {
 		font-size: var(--text-base);
@@ -232,19 +216,10 @@
 		color: var(--color-muted);
 		letter-spacing: 0;
 	}
-	.tile .label {
-		color: var(--color-muted);
-		font-size: var(--text-base);
-	}
 	.change {
 		margin-top: 0.6rem;
 		font-size: var(--text-base);
 		font-weight: 500;
-	}
-	mark {
-		padding: 0 0.2em;
-		background: var(--color-highlight);
-		color: var(--color-highlight-text);
 	}
 	.progress {
 		display: flex;
@@ -274,19 +249,8 @@
 		font-size: var(--text-sm);
 		color: var(--color-muted);
 	}
-	.negative {
-		color: var(--color-danger);
-	}
 	section {
 		margin-bottom: 1.5rem;
-	}
-	.as-table {
-		margin-top: 0.5rem;
-	}
-	.number {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
 	}
 	.trend {
 		width: 40%;

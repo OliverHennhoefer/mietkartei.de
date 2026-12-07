@@ -268,25 +268,7 @@
 				{/if}
 			</select>
 		</label>
-		<div class="row buttons">
-			<button
-				type="submit"
-				class={primary ? undefined : 'secondary'}
-				disabled={pending === transaction.id}
-			>
-				Zuordnen
-			</button>
-			{#if primary}
-				<button
-					type="submit"
-					class="secondary"
-					formaction={action('ignore')}
-					disabled={pending === transaction.id}
-				>
-					Ignorieren
-				</button>
-			{/if}
-		</div>
+		{@render submitRow(transaction, primary, 'Zuordnen')}
 		{#if transaction.suggestion}
 			<p class="muted small hint">
 				Vorschlag: {sourceLabels[transaction.suggestion.source]}
@@ -535,25 +517,7 @@
 				<span class="error">{expenseErrors.description}</span>
 			{/if}
 		</label>
-		<div class="row buttons">
-			<button
-				type="submit"
-				class={primary ? undefined : 'secondary'}
-				disabled={pending === transaction.id}
-			>
-				{expenseLabel(transaction)}
-			</button>
-			{#if primary}
-				<button
-					type="submit"
-					class="secondary"
-					formaction={action('ignore')}
-					disabled={pending === transaction.id}
-				>
-					Ignorieren
-				</button>
-			{/if}
-		</div>
+		{@render submitRow(transaction, primary, expenseLabel(transaction))}
 	</form>
 {/snippet}
 
@@ -637,29 +601,33 @@
 					: transaction.purpose.slice(0, 200)}
 			/>
 		</label>
-		<div class="row buttons">
-			<button
-				type="submit"
-				class={primary ? undefined : 'secondary'}
-				disabled={pending === transaction.id}
-			>
-				Buchen
-			</button>
-			{#if primary}
-				<button
-					type="submit"
-					class="secondary"
-					formaction={action('ignore')}
-					disabled={pending === transaction.id}
-				>
-					Ignorieren
-				</button>
-			{/if}
-		</div>
+		{@render submitRow(transaction, primary, 'Buchen')}
 		<p class="muted small hint">
 			Kapitalerträge, Privatentnahmen und -einlagen zählen nicht als Mieteinnahme oder Ausgabe.
 		</p>
 	</form>
+{/snippet}
+
+{#snippet submitRow(transaction: Transaction, primary: boolean, label: string)}
+	<div class="row buttons">
+		<button
+			type="submit"
+			class={primary ? undefined : 'secondary'}
+			disabled={pending === transaction.id}
+		>
+			{label}
+		</button>
+		{#if primary}
+			<button
+				type="submit"
+				class="secondary"
+				formaction={action('ignore')}
+				disabled={pending === transaction.id}
+			>
+				Ignorieren
+			</button>
+		{/if}
+	</div>
 {/snippet}
 
 <!-- The heading and the tab bar come from +layout.svelte; this page is the "Umsätze" tab. -->

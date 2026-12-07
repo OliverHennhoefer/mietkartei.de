@@ -388,12 +388,8 @@
 		gap: 0.75rem;
 		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
 	}
-	.date,
-	.number {
+	.date {
 		white-space: nowrap;
-	}
-	.number {
-		text-align: right;
 	}
 	.action {
 		text-align: right;

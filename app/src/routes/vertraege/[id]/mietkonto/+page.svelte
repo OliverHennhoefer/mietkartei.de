@@ -419,39 +419,15 @@
 				</button>
 			</p>
 		{/if}
-		<Field label="Datum" error={paymentErrors?.date}>
-			<input
-				type="date"
-				name="date"
-				defaultValue={paymentValues?.date ?? data.today}
-				aria-invalid={paymentErrors?.date ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		<Field label="Art" error={paymentErrors?.side}>
-			{@render paymentSide(paymentValues?.side)}
-		</Field>
-		<Field
-			label="Betrag in €"
-			error={paymentErrors?.amount}
-			hint="Vorbelegt mit dem offenen Saldo, sonst der Gesamtmiete."
-		>
-			<input
-				name="amount"
-				inputmode="decimal"
-				defaultValue={paymentValues?.amount ?? formatCentsPlain(data.paymentDefault)}
-				aria-invalid={paymentErrors?.amount ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		<Field label="Vermerk (optional)" error={paymentErrors?.note}>
-			<input
-				name="note"
-				defaultValue={paymentValues?.note ?? ''}
-				placeholder="z. B. Überweisung, bar erhalten"
-				aria-invalid={paymentErrors?.note ? 'true' : undefined}
-			/>
-		</Field>
+		{@render entryFields({
+			kind: 'payment',
+			errors: paymentErrors,
+			values: paymentValues,
+			defaultDate: data.today,
+			defaultAmount: formatCentsPlain(data.paymentDefault),
+			amountHint: 'Vorbelegt mit dem offenen Saldo, sonst der Gesamtmiete.',
+			notePlaceholder: 'z. B. Überweisung, bar erhalten'
+		})}
 	</FormDialog>
 {:else if creating === 'korrektur'}
 	<FormDialog
@@ -466,39 +442,65 @@
 			(„Mietkonto führen ab“), buchst du den Stand an diesem Tag hier mit dem Vermerk
 			„Anfangssaldo“: einen Rückstand als Forderung, ein Guthaben als Gutschrift.
 		</p>
-		<Field label="Datum" error={adjustmentErrors?.date}>
-			<input
-				type="date"
-				name="date"
-				defaultValue={adjustmentValues?.date ?? data.today}
-				aria-invalid={adjustmentErrors?.date ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		<Field label="Art" error={adjustmentErrors?.side}>
-			{@render adjustmentSide(adjustmentValues?.side)}
-		</Field>
-		<Field label="Betrag in €" error={adjustmentErrors?.amount}>
-			<input
-				name="amount"
-				inputmode="decimal"
-				defaultValue={adjustmentValues?.amount ?? ''}
-				placeholder="z. B. 50,00"
-				aria-invalid={adjustmentErrors?.amount ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		<Field label="Vermerk" error={adjustmentErrors?.note}>
-			<input
-				name="note"
-				defaultValue={adjustmentValues?.note ?? ''}
-				placeholder="z. B. Anfangssaldo, Mietminderung"
-				aria-invalid={adjustmentErrors?.note ? 'true' : undefined}
-				required
-			/>
-		</Field>
+		{@render entryFields({
+			kind: 'adjustment',
+			errors: adjustmentErrors,
+			values: adjustmentValues,
+			defaultDate: data.today,
+			defaultAmount: '',
+			amountPlaceholder: 'z. B. 50,00',
+			notePlaceholder: 'z. B. Anfangssaldo, Mietminderung'
+		})}
 	</FormDialog>
 {/if}
+
+{#snippet entryFields(config: {
+	kind: 'payment' | 'adjustment';
+	errors: Partial<Record<'date' | 'side' | 'amount' | 'note', string>> | undefined;
+	values: Record<string, string> | undefined;
+	defaultDate: string;
+	defaultAmount: string;
+	amountHint?: string;
+	amountPlaceholder?: string;
+	notePlaceholder?: string;
+})}
+	{@const isPayment = config.kind === 'payment'}
+	<Field label="Datum" error={config.errors?.date}>
+		<input
+			type="date"
+			name="date"
+			defaultValue={config.values?.date ?? config.defaultDate}
+			aria-invalid={config.errors?.date ? 'true' : undefined}
+			required
+		/>
+	</Field>
+	<Field label="Art" error={config.errors?.side}>
+		{#if isPayment}
+			{@render paymentSide(config.values?.side)}
+		{:else}
+			{@render adjustmentSide(config.values?.side)}
+		{/if}
+	</Field>
+	<Field label="Betrag in €" error={config.errors?.amount} hint={config.amountHint}>
+		<input
+			name="amount"
+			inputmode="decimal"
+			defaultValue={config.values?.amount ?? config.defaultAmount}
+			placeholder={config.amountPlaceholder}
+			aria-invalid={config.errors?.amount ? 'true' : undefined}
+			required
+		/>
+	</Field>
+	<Field label={isPayment ? 'Vermerk (optional)' : 'Vermerk'} error={config.errors?.note}>
+		<input
+			name="note"
+			defaultValue={config.values?.note ?? ''}
+			placeholder={config.notePlaceholder}
+			aria-invalid={config.errors?.note ? 'true' : undefined}
+			required={!isPayment}
+		/>
+	</Field>
+{/snippet}
 
 {#if data.editing && editValues}
 	{@const payment = data.editing.kind === 'payment'}
@@ -514,39 +516,13 @@
 			error={form && 'message' in form ? form.message : undefined}
 		>
 			<input type="hidden" name="id" value={data.editing.id} />
-			<Field label="Datum" error={editErrors?.date}>
-				<input
-					type="date"
-					name="date"
-					defaultValue={editValues.date}
-					aria-invalid={editErrors?.date ? 'true' : undefined}
-					required
-				/>
-			</Field>
-			<Field label="Art" error={editErrors?.side}>
-				{#if payment}
-					{@render paymentSide(editValues.side)}
-				{:else}
-					{@render adjustmentSide(editValues.side)}
-				{/if}
-			</Field>
-			<Field label="Betrag in €" error={editErrors?.amount}>
-				<input
-					name="amount"
-					inputmode="decimal"
-					defaultValue={editValues.amount}
-					aria-invalid={editErrors?.amount ? 'true' : undefined}
-					required
-				/>
-			</Field>
-			<Field label={payment ? 'Vermerk (optional)' : 'Vermerk'} error={editErrors?.note}>
-				<input
-					name="note"
-					defaultValue={editValues.note}
-					aria-invalid={editErrors?.note ? 'true' : undefined}
-					required={!payment}
-				/>
-			</Field>
+			{@render entryFields({
+				kind: payment ? 'payment' : 'adjustment',
+				errors: editErrors,
+				values: editValues,
+				defaultDate: editValues.date,
+				defaultAmount: editValues.amount
+			})}
 		</FormDialog>
 	{/key}
 {/if}
