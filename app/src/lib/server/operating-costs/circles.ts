@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
-import { chunk, rowsPerStatement, runBatch, selectInChunks } from '../db/batch';
+import { insertInChunks, runBatch, selectInChunks } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
 import { billingCircleUnits, billingCircles, properties, units } from '../db/schema';
 import { assertQuota } from '../quotas';
@@ -87,7 +87,7 @@ export async function getCircle(
 }
 
 /** Whether every unit belongs to the property of the account. */
-async function unitsBelong(
+export async function unitsBelongToProperty(
 	db: Database,
 	accountId: string,
 	propertyId: string,
@@ -109,8 +109,10 @@ async function unitsBelong(
 }
 
 function unitInserts(db: Database, accountId: string, circleId: string, unitIds: string[]) {
-	return chunk(unitIds, rowsPerStatement(billingCircleUnits)).map((ids) =>
-		db.insert(billingCircleUnits).values(ids.map((unitId) => ({ accountId, circleId, unitId })))
+	return insertInChunks(
+		db,
+		billingCircleUnits,
+		unitIds.map((unitId) => ({ accountId, circleId, unitId }))
 	);
 }
 
@@ -128,7 +130,7 @@ export async function createCircle(
 		.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId)));
 	if (!property) return { ok: false, reason: 'unknown-property' };
 	const unitIds = [...new Set(input.unitIds)];
-	if (!(await unitsBelong(db, accountId, propertyId, unitIds))) {
+	if (!(await unitsBelongToProperty(db, accountId, propertyId, unitIds))) {
 		return { ok: false, reason: 'unknown-unit' };
 	}
 	const id = crypto.randomUUID();
@@ -158,7 +160,7 @@ export async function updateCircle(
 	const existing = await getCircle(db, accountId, circleId);
 	if (!existing) return { ok: false, reason: 'missing' };
 	const unitIds = [...new Set(input.unitIds)];
-	if (!(await unitsBelong(db, accountId, existing.propertyId, unitIds))) {
+	if (!(await unitsBelongToProperty(db, accountId, existing.propertyId, unitIds))) {
 		return { ok: false, reason: 'unknown-unit' };
 	}
 	await runBatch(db, [

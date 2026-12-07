@@ -13,6 +13,7 @@ import {
 import {
 	diffCharges,
 	expectedRentCharges,
+	trackedFrom,
 	type ChargeTerm,
 	type ExpectedCharge
 } from '../domain/charges';
@@ -715,10 +716,7 @@ export async function listLedger(
 			chargeRows = await readCharges();
 		}
 	}
-	const chargesStart =
-		lease?.ledgerStart && lease.ledgerStart > lease.startDate
-			? lease.ledgerStart
-			: lease?.startDate;
+	const chargesStart = lease ? trackedFrom(lease) : undefined;
 	/** The day a charge stands on the ledger; see LedgerLine.date. */
 	const chargeDate = (row: (typeof chargeRows)[number]): IsoDate => {
 		if (row.kind !== 'rent') return row.dueDate ?? dayOf(row.createdAt);

@@ -141,10 +141,17 @@ export async function sendDueDeadlineMails(db: Database, now: Date = new Date())
 			)
 		);
 	let sent = 0;
+	const entriesCache = new Map<string, ReturnType<typeof digestEntries>>();
 	for (const recipient of recipients) {
 		if (!recipient.origin || !digestDue(recipient.sentOn, now)) continue;
 		try {
-			const entries = await digestEntries(db, recipient.accountId, recipient.origin, today);
+			const cacheKey = `${recipient.accountId}\0${recipient.origin}`;
+			let entriesPromise = entriesCache.get(cacheKey);
+			if (!entriesPromise) {
+				entriesPromise = digestEntries(db, recipient.accountId, recipient.origin, today);
+				entriesCache.set(cacheKey, entriesPromise);
+			}
+			const entries = await entriesPromise;
 			if (entries.length > 0) {
 				await sendMail(db, digestMail(recipient, entries, recipient.origin, today));
 				sent += 1;
