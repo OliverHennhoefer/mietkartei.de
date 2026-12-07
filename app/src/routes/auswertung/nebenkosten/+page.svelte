@@ -193,55 +193,11 @@
 {/if}
 
 <style>
-	.filters {
-		margin-bottom: 1rem;
-	}
-	.tiles {
-		list-style: none;
-		padding: 0;
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-		gap: 0.75rem;
-		margin: 0 0 0.75rem;
-	}
-	.tile {
-		display: grid;
-		gap: 0.125rem;
-		align-content: start;
-	}
-	.tile .value {
-		font-size: var(--text-xl);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		letter-spacing: -0.01em;
-	}
-	.tile .label {
-		color: var(--color-muted);
-		font-size: var(--text-base);
-	}
-	.tile .note {
-		margin-top: 0.5rem;
-		font-size: var(--text-sm);
-		color: var(--color-muted);
-	}
-	mark {
-		padding: 0 0.2em;
-		background: var(--color-highlight);
-		color: var(--color-highlight-text);
-	}
 	.above {
 		color: var(--color-danger);
 	}
 	section {
 		margin: 1.5rem 0;
-	}
-	.as-table {
-		margin-top: 0.5rem;
-	}
-	.number {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
 	}
 	.source {
 		margin-top: 2rem;

@@ -147,15 +147,7 @@
 {/if}
 
 <style>
-	.negative {
-		color: var(--color-danger);
-	}
 	section {
 		margin-bottom: 1.5rem;
-	}
-	.number {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
 	}
 </style>

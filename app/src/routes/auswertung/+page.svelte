@@ -273,17 +273,11 @@
 
 <style>
 	.tiles {
-		list-style: none;
-		padding: 0;
-		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-		gap: 0.75rem;
-		margin: 0 0 0.75rem;
 	}
 	.tiles.small {
 		margin-bottom: 1.5rem;
 	}
-	.tile,
 	.tile a {
 		display: grid;
 		gap: 0.125rem;
@@ -291,26 +285,11 @@
 		text-decoration: none;
 		color: inherit;
 	}
-	.tile .value {
-		font-size: var(--text-xl);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		letter-spacing: -0.01em;
-	}
 	.tiles.small .value {
 		font-size: var(--text-lg);
 	}
-	.tile .label {
-		color: var(--color-muted);
-		font-size: var(--text-base);
-	}
 	.tile a:hover .value {
 		text-decoration: underline;
-	}
-	mark {
-		padding: 0 0.2em;
-		background: var(--color-highlight);
-		color: var(--color-highlight-text);
 	}
 	mark :global(.money) {
 		color: inherit;
@@ -328,19 +307,8 @@
 		font-size: var(--text-xs);
 		font-weight: 500;
 	}
-	.negative {
-		color: var(--color-danger);
-	}
 	section {
 		margin-bottom: 1.5rem;
-	}
-	.as-table {
-		margin-top: 0.5rem;
-	}
-	.number {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
 	}
 	.split {
 		display: grid;
