@@ -1,5 +1,5 @@
 # Self-hosting image: the app with one SQLite file as database.
-# Build from the repository root, because the app uses the shared brand assets:
+# Build from the repository root, because the app uses the shared brand assets and security.txt:
 #   docker build -f app/Dockerfile -t mietkartei .
 
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
@@ -9,6 +9,8 @@ COPY app/package.json app/package-lock.json ./
 # node-gyp, which the slim image cannot. No other install script is needed for the node build.
 RUN npm ci --ignore-scripts
 COPY assets/brand /src/assets/brand
+# Served at /.well-known/security.txt.
+COPY website/.well-known/security.txt /src/website/.well-known/security.txt
 COPY app ./
 RUN DEPLOY_TARGET=node npm run build && npm prune --omit=dev
 

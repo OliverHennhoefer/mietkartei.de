@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Sicherheitskontakt nach RFC 9116: Die App, die Demo und die Dokumentation nennen unter `/.well-known/security.txt` die Adresse für Sicherheitsmeldungen, wie es die Website schon tut. Selbst gehostete Instanzen liefern die Datei ebenfalls aus, ohne Angabe einer kanonischen Adresse.
+
 ## [0.6.3] - 2026-12-07
 
 ### Geändert
