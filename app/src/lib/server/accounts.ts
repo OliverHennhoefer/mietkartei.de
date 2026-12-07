@@ -6,67 +6,21 @@ import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
 	accounts,
-	allocationKeys,
-	contraAccounts,
-	otherBookings,
-	allocationKeyShares,
-	apiKeys,
-	applicants,
-	associationStatements,
-	auditLog,
-	bankAccounts,
 	bankConnections,
-	bankImports,
-	bankTransactions,
-	billingCircles,
-	billingCircleUnits,
 	calendarFeeds,
-	co2CostSplits,
-	costCategories,
-	costItems,
-	costItemUnitAmounts,
 	deletedAccounts,
-	depositSettlements,
-	depositTransactions,
-	dismissedHints,
 	documents,
 	emailChanges,
-	expenses,
-	handoverProtocols,
-	insurancePolicies,
 	invitations,
-	leasePersons,
 	leases,
 	leaseTenants,
-	leaseUnits,
-	lettings,
-	viewingSlots,
 	loginAttempts,
 	memberships,
-	matchingRules,
-	meterReadings,
-	meters,
-	notificationChannels,
-	notificationDeliveries,
-	notificationStates,
-	oauthCodes,
-	operatingCostStatements,
-	paymentReminders,
-	payments,
-	properties,
-	rentChanges,
-	rentCharges,
-	serviceProviders,
-	sessions,
-	statementResults,
-	tasks,
 	tenantMeterReports,
 	tenantPortals,
-	taxYears,
-	tenants,
-	units,
 	users
 } from './db/schema';
+import { exportTables, unexportedTables } from './export';
 import { accountPrefix, getStorage, trashPrefix, type Storage } from './storage';
 import { discardFiles, storageRowsOf } from './document-safety';
 
@@ -141,6 +95,36 @@ export function addressLines(address: LandlordAddress): string[] {
 	return lines;
 }
 
+/** Exported tables kept on a factory reset (plus documents, which resetAccount handles itself). */
+const resetKeptExportTables = new Set<unknown>([
+	memberships,
+	emailChanges,
+	invitations,
+	calendarFeeds,
+	documents
+]);
+
+/** Unexported tables that belong to the landlord's data and go with a factory reset. */
+const resetDeletedUnexportedTables = new Set<unknown>([bankConnections, tenantPortals]);
+
+/**
+ * Landlord-data tables with an accountId column, derived from export.ts (which has a schema
+ * completeness test) so a new account-scoped table cannot be forgotten on reset or deletion.
+ */
+const landlordDataTables = [
+	...[...exportTables].reverse().filter((table) => !resetKeptExportTables.has(table)),
+	...unexportedTables.filter((table) => resetDeletedUnexportedTables.has(table))
+];
+
+/** Remaining account-scoped tables deleted only when the whole account is removed. */
+const accountOnlyTables = [
+	invitations,
+	emailChanges,
+	calendarFeeds,
+	...unexportedTables.filter((table) => !resetDeletedUnexportedTables.has(table)),
+	memberships
+];
+
 /**
  * Deletes every row of the landlord's data except the documents. The foreign keys are checked at
  * the end of the batch, so the order only matters for the lease tenants, which go by their leases;
@@ -151,59 +135,12 @@ function landlordDataDeletes(db: Database, accountId: string) {
 		.select({ id: leases.id })
 		.from(leases)
 		.where(eq(leases.accountId, accountId));
-	const scoped = [
-		// Before the tenants and units they point at.
-		applicants,
-		viewingSlots,
-		lettings,
-		// Before the tasks they paid for.
-		expenses,
-		tenantMeterReports,
-		tenantPortals,
-		otherBookings,
-		tasks,
-		serviceProviders,
-		insurancePolicies,
-		associationStatements,
-		taxYears,
-		co2CostSplits,
-		statementResults,
-		operatingCostStatements,
-		meterReadings,
-		meters,
-		costItemUnitAmounts,
-		costItems,
-		costCategories,
-		allocationKeyShares,
-		allocationKeys,
-		billingCircleUnits,
-		billingCircles,
-		matchingRules,
-		paymentReminders,
-		payments,
-		contraAccounts,
-		depositTransactions,
-		depositSettlements,
-		handoverProtocols,
-		rentCharges,
-		bankTransactions,
-		bankImports,
-		bankConnections,
-		bankAccounts,
-		rentChanges,
-		leasePersons,
-		leaseUnits
-	];
 	return [
 		// A photo of a Schadensmeldung uploaded after the documents went still points at its task.
 		db.update(documents).set({ taskId: null }).where(eq(documents.accountId, accountId)),
-		...scoped.map((table) => db.delete(table).where(eq(table.accountId, accountId))),
+		// leaseTenants has no accountId column and goes by its leases, so before deleting leases.
 		db.delete(leaseTenants).where(inArray(leaseTenants.leaseId, accountLeases)),
-		db.delete(leases).where(eq(leases.accountId, accountId)),
-		db.delete(tenants).where(eq(tenants.accountId, accountId)),
-		db.delete(units).where(eq(units.accountId, accountId)),
-		db.delete(properties).where(eq(properties.accountId, accountId)),
-		db.delete(auditLog).where(eq(auditLog.accountId, accountId))
+		...landlordDataTables.map((table) => db.delete(table).where(eq(table.accountId, accountId)))
 	];
 }
 
@@ -266,19 +203,9 @@ export async function deleteAccount(
 		...storageRowsOf(db, prefix),
 		db.delete(documents).where(eq(documents.accountId, accountId)),
 		...landlordDataDeletes(db, accountId),
-		db.delete(invitations).where(eq(invitations.accountId, accountId)),
-		db.delete(emailChanges).where(eq(emailChanges.accountId, accountId)),
-		db.delete(calendarFeeds).where(eq(calendarFeeds.accountId, accountId)),
-		db.delete(notificationDeliveries).where(eq(notificationDeliveries.accountId, accountId)),
-		db.delete(notificationStates).where(eq(notificationStates.accountId, accountId)),
-		db.delete(notificationChannels).where(eq(notificationChannels.accountId, accountId)),
-		db.delete(dismissedHints).where(eq(dismissedHints.accountId, accountId)),
-		db.delete(sessions).where(eq(sessions.accountId, accountId)),
-		db.delete(apiKeys).where(eq(apiKeys.accountId, accountId)),
-		db.delete(oauthCodes).where(eq(oauthCodes.accountId, accountId)),
+		...accountOnlyTables.map((table) => db.delete(table).where(eq(table.accountId, accountId))),
 		db.delete(loginAttempts).where(inArray(loginAttempts.email, onlyHereEmails)),
 		...deleteWithDependents(db, users, inArray(users.id, onlyHere)),
-		db.delete(memberships).where(eq(memberships.accountId, accountId)),
 		db.delete(accounts).where(eq(accounts.id, accountId)),
 		...(options?.remember === false
 			? []

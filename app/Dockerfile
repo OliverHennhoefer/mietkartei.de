@@ -2,7 +2,7 @@
 # Build from the repository root, because the app uses the shared brand assets:
 #   docker build -f app/Dockerfile -t mietkartei .
 
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
 WORKDIR /src/app
 COPY app/package.json app/package-lock.json ./
 # better-sqlite3 ships prebuilt binaries, but some npm versions still try to compile it with
@@ -12,7 +12,7 @@ COPY assets/brand /src/assets/brand
 COPY app ./
 RUN DEPLOY_TARGET=node npm run build && npm prune --omit=dev
 
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 ENV NODE_ENV=production \
 	PORT=3000 \
 	DATABASE_PATH=/data/mietkartei.db \
