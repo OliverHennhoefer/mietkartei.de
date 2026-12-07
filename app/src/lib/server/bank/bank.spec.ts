@@ -104,11 +104,35 @@ async function openTransactions() {
 }
 
 describe('bank accounts', () => {
-	it('lists the accounts of one account with their transaction counts', async () => {
+	it('lists the accounts of one account with their transaction counts and latest import dates', async () => {
+		expect(await listBankAccounts(db, 'a')).toMatchObject([
+			{ name: 'Mietkonto', transactionCount: 0, lastBookingDate: null, lastImportAt: null }
+		]);
 		await importSparkasse();
 		const list = await listBankAccounts(db, 'a');
-		expect(list.map((row) => [row.name, row.transactionCount])).toEqual([['Mietkonto', 3]]);
-		expect(await listBankAccounts(db, 'b')).toMatchObject([{ name: 'Fremd', transactionCount: 0 }]);
+		expect(list).toMatchObject([
+			{
+				name: 'Mietkonto',
+				transactionCount: 3,
+				lastBookingDate: '2026-10-02',
+				lastImportAt: expect.any(Date)
+			}
+		]);
+		expect(await listBankAccounts(db, 'b')).toMatchObject([
+			{ name: 'Fremd', transactionCount: 0, lastBookingDate: null, lastImportAt: null }
+		]);
+
+		// Importing an older statement later keeps the newest booking date and advances lastImportAt.
+		const firstImportAt = list[0].lastImportAt!.getTime();
+		const older = [
+			sparkasse.split('\r\n')[0],
+			'DE02120300000000202051;15.09.26;15.09.26;GUTSCHR. UEBERWEISUNG;Miete September;;;;;;;Max Mieter;DE12500105175407324931;INGDDEFFXXX;850,00;EUR;Umsatz gebucht'
+		].join('\r\n');
+		await importSparkasse(older);
+		const [after] = await listBankAccounts(db, 'a');
+		expect(after.transactionCount).toBe(4);
+		expect(after.lastBookingDate).toBe('2026-10-02');
+		expect(after.lastImportAt!.getTime()).toBeGreaterThanOrEqual(firstImportAt);
 	});
 
 	it('takes a missing BIC from the IBAN and keeps a given one', async () => {
