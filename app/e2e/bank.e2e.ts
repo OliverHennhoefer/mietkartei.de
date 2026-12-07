@@ -112,6 +112,9 @@ test('imports a Sparkasse export and recognises it as duplicates the second time
 	await expect(page.getByRole('status')).toContainText(
 		'Import abgeschlossen: 3 neue Umsätze, 0 Duplikate, 0 per Regel zugeordnet.'
 	);
+	await expect(
+		page.getByText(/Letzter Umsatz vom 02\.10\.2026 · letzter Import am /)
+	).toBeVisible();
 
 	await uploadSparkasse(page);
 	await expect(page.getByRole('status')).toContainText(
@@ -123,12 +126,10 @@ test('imports a Sparkasse export and recognises it as duplicates the second time
 	);
 
 	await page.goto('/bank/konten');
-	await expect(
-		page
-			.getByRole('row', { name: new RegExp(accountName) })
-			.getByRole('cell')
-			.nth(5)
-	).toHaveText('3');
+	const accountRow = page.getByRole('row', { name: new RegExp(accountName) });
+	await expect(accountRow.getByRole('cell').nth(5)).toHaveText('3');
+	await expect(accountRow.getByRole('cell').nth(6)).toContainText('02.10.2026');
+	await expect(accountRow.getByRole('cell').nth(6)).toContainText(/Import \d{2}\.\d{2}\.\d{4}/);
 });
 
 test('suggests the lease by the tenant name, assigns and remembers a rule', async ({ page }) => {

@@ -48,6 +48,7 @@ import {
 	auditLog,
 	lettings,
 	bankAccounts,
+	bankImports,
 	bankTransactions,
 	contraAccounts,
 	otherBookings,
@@ -2489,7 +2490,7 @@ export async function createDemoData(
 		id: transactions[index].id,
 		accountId,
 		bankAccountId: bankAccount.id,
-		importId: null,
+		importId: null as string | null,
 		status: transactions[index].status as 'matched' | 'unmatched' | 'ignored',
 		...row
 	}));
@@ -2565,6 +2566,37 @@ export async function createDemoData(
 			bankTransactionId: id
 		});
 	}
+
+	// The statements were imported a month at a time, a day or two after their last booking; the
+	// Rücklagenkonto's last one two months ago. Each import holds the transactions it brought.
+	const statementFile = (bankAccountId: string, month: string, lastDay: IsoDate) =>
+		bankAccountId === bankAccount.id
+			? `${lastDay.replaceAll('-', '')}-6600099110-umsatz.CSV`
+			: `DKB_Umsaetze_${month}.csv`;
+	const latestImport = Date.now() - 60 * 60 * 1000;
+	const statements = new Map<string, typeof transactionRows>();
+	for (const row of transactionRows) {
+		const key = `${row.bankAccountId} ${monthOf(row.bookingDate)}`;
+		statements.set(key, [...(statements.get(key) ?? []), row]);
+	}
+	const importRows = [...statements.values()].map((rows) => {
+		const lastDay = rows.map((row) => row.bookingDate).reduce((a, b) => (a > b ? a : b));
+		const id = crypto.randomUUID();
+		for (const row of rows) row.importId = id;
+		return {
+			id,
+			accountId,
+			bankAccountId: rows[0].bankAccountId,
+			fileName: statementFile(rows[0].bankAccountId, monthOf(lastDay), lastDay),
+			rowCount: rows.length,
+			importedCount: rows.length,
+			duplicateCount: 0,
+			importedBy: context.userId,
+			createdAt: new Date(
+				Math.min(new Date(`${addDays(lastDay, 2)}T17:40:00Z`).getTime(), latestImport)
+			)
+		};
+	});
 
 	// Drafts of the Betriebskostenabrechnungen of every history year but the last, approved below.
 	const drafts = historyYears.slice(0, -1).flatMap((year) =>
@@ -3292,6 +3324,7 @@ export async function createDemoData(
 			...insert(depositTransactions, depositRows),
 			...insert(handoverProtocols, handoverRows),
 			...insert(bankAccounts, [bankAccount, reserveAccount]),
+			...insert(bankImports, importRows),
 			...insert(bankTransactions, transactionRows),
 			...insert(payments, paymentRows),
 			...insert(matchingRules, ruleRows),

@@ -7,9 +7,9 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
-	import { formatDate } from '#lib/dates.ts';
+	import { dayOf, formatDate, formatDateTime } from '#lib/dates.ts';
 	import { formatIban } from '#lib/domain/bank-matching.ts';
-	import { byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
+	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -40,13 +40,8 @@
 		bic: byText((account) => account.bic),
 		holder: byText((account) => account.holder),
 		ledgerNumber: byText((account) => account.ledgerNumber ?? ''),
-		transactions: byNumber((account) => account.transactionCount)
-	});
-
-	const dateTime = new Intl.DateTimeFormat('de-DE', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-		timeZone: 'Europe/Berlin'
+		transactions: byNumber((account) => account.transactionCount),
+		lastBooking: byDate((account) => account.lastBookingDate)
 	});
 </script>
 
@@ -99,6 +94,7 @@
 						<SortHeader {sort} key="bic">BIC</SortHeader>
 						<SortHeader {sort} key="holder">Kontoinhaber</SortHeader>
 						<SortHeader {sort} key="transactions" class="num">Umsätze</SortHeader>
+						<SortHeader {sort} key="lastBooking">Letzter Umsatz</SortHeader>
 						{#if data.sync}<th>Bankabruf</th>{/if}
 					</tr>
 				</thead>
@@ -113,6 +109,15 @@
 							<td>{account.bic ?? '–'}</td>
 							<td>{account.holder}</td>
 							<td class="num">{account.transactionCount}</td>
+							<td class="latest">
+								<div>
+									<span>{account.lastBookingDate ? formatDate(account.lastBookingDate) : '–'}</span>
+									{#if account.lastImportAt}
+										<span class="muted small">Import {formatDate(dayOf(account.lastImportAt))}</span
+										>
+									{/if}
+								</div>
+							</td>
 							{#if data.sync}
 								{@const sync = data.sync[account.id]}
 								<td class="sync">
@@ -120,7 +125,7 @@
 										<span>{sync.bank}, freigegeben bis {formatDate(sync.validUntil!)}</span>
 										{#if sync.lastSyncedAt}
 											<span class="muted small"
-												>Zuletzt abgerufen {dateTime.format(new Date(sync.lastSyncedAt))}</span
+												>Zuletzt abgerufen {formatDateTime(new Date(sync.lastSyncedAt))}</span
 											>
 										{/if}
 										{#if sync.lastError}
@@ -243,6 +248,10 @@
 				<dd>{opened.holder}</dd>
 				<dt>Umsätze</dt>
 				<dd>{opened.transactionCount}</dd>
+				<dt>Letzter Umsatz</dt>
+				<dd>{opened.lastBookingDate ? formatDate(opened.lastBookingDate) : '–'}</dd>
+				<dt>Letzter Import</dt>
+				<dd>{opened.lastImportAt ? formatDateTime(opened.lastImportAt) : '–'}</dd>
 			</dl>
 			{#if !data.ownerOnly}
 				<Field
@@ -264,6 +273,13 @@
 {/if}
 
 <style>
+	.latest > div {
+		display: flex;
+		flex-direction: column;
+		gap: 0.125rem;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
 	.sync {
 		display: flex;
 		flex-direction: column;

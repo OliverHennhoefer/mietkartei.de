@@ -30,9 +30,12 @@ import type { Actions, PageServerLoad } from './$types';
 /** How many rows of a large file the preview table shows; the counts cover every row. */
 const PREVIEW_ROWS = 500;
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
-	return { bankAccounts: await listBankAccounts(locals.db, accountId) };
+	const bankAccounts = await listBankAccounts(locals.db, accountId);
+	const requested = url.searchParams.get('konto');
+	const bankAccountId = bankAccounts.some((account) => account.id === requested) ? requested : null;
+	return { bankAccounts, bankAccountId };
 };
 
 type ReadFile = { bytes: Uint8Array; content: string };
