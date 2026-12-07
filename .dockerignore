@@ -1,8 +1,9 @@
-# The app image (app/Dockerfile) is built from the repository root and only needs app/ and
-# assets/brand/.
+# The app image (app/Dockerfile) is built from the repository root and only needs app/,
+# assets/brand/ and the security.txt of the homepage.
 *
 !app/
 !assets/brand/
+!website/.well-known/security.txt
 app/node_modules/
 app/.svelte-kit/
 app/build/

@@ -10,6 +10,7 @@ name: App
       - package.json
       - scripts/selfhost-update.mjs
       - website/rechenbeispiele/**
+      - website/.well-known/security.txt
       - .dockerignore
       - .github/workflows/app.yml
       - .github/workflows/rehearse.yml
@@ -64,7 +65,7 @@ jobs:
           # Git matches the paths itself, so file names with umlauts, which its output would
           # quote, count too. An error counts as a change and runs the app jobs.
           if [ "$EVENT_NAME" = pull_request ] &&
-            git diff --quiet --no-renames HEAD^1 HEAD -- app assets/brand wrangler.jsonc package.json scripts/selfhost-update.mjs website/rechenbeispiele .dockerignore .github/workflows/app.yml .github/workflows/rehearse.yml; then
+            git diff --quiet --no-renames HEAD^1 HEAD -- app assets/brand wrangler.jsonc package.json scripts/selfhost-update.mjs website/rechenbeispiele website/.well-known/security.txt .dockerignore .github/workflows/app.yml .github/workflows/rehearse.yml; then
             echo "app=false" >> "$GITHUB_OUTPUT"
           else
             echo "app=true" >> "$GITHUB_OUTPUT"

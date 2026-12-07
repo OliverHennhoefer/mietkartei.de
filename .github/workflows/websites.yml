@@ -60,6 +60,7 @@ jobs:
               documentation = shared or any(
                   path.startswith('docs/') or path in {
                       'scripts/prepare_docs_assets.py', 'zensical.toml',
+                      'website/.well-known/security.txt',
                   }
                   for path in paths
               )
@@ -116,6 +117,11 @@ jobs:
         run: |
           python scripts/prepare_docs_assets.py
           zensical build --clean --strict
+          # The homepage's security.txt (RFC 9116), with the docs' own address as Canonical.
+          mkdir -p site/.well-known
+          sed 's|^Canonical: https://mietkartei.de/|Canonical: https://docs.mietkartei.de/|' \
+            website/.well-known/security.txt > site/.well-known/security.txt
+          grep -q '^Canonical: https://docs.mietkartei.de/' site/.well-known/security.txt
 
       - name: Upload homepage for deployment
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.changes.outputs.homepage == 'true'
@@ -134,6 +140,8 @@ jobs:
         with:
           name: docs
           path: site
+          # Keeps .well-known/security.txt, which the action skips by default.
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
