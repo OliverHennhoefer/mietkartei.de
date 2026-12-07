@@ -14,6 +14,7 @@ import {
 	type IsoMonth
 } from '../dates';
 import { leaseTenantName } from './addressee';
+import { trackedFrom } from './charges';
 import { formatArea, formatNumber } from '../format';
 import { meterKindLabels } from '../labels';
 import { distributeCents, formatCents, proRata } from '../money';
@@ -1356,8 +1357,7 @@ function prepaymentsOf(lease: StatementLease, range: DateRange, asOf: IsoDate): 
 			.map((charge) => [charge.period, charge])
 	);
 	const paidByMonth = paidRent(lease, asOf);
-	const ledgerStart =
-		lease.ledgerStart && lease.ledgerStart > lease.startDate ? lease.ledgerStart : lease.startDate;
+	const ledgerStart = trackedFrom(lease);
 	return monthsInRange(monthOf(range.start), monthOf(range.end)).map((period) => {
 		const charge = rentByMonth.get(period);
 		const history = period < monthOf(ledgerStart);

@@ -7,7 +7,7 @@
 		letterParagraphs,
 		type ToolLetterEdit
 	} from '../lib/domain/statement-tool';
-	import type { Letter } from '../lib/domain/letters';
+	import { cleanLetterParagraph, type Letter } from '../lib/domain/letters';
 
 	// One tenant's letter as a sheet of paper whose paragraphs are edited where they stand, like the
 	// letters in the app. Tables, amounts and addresses come from the computation and stay as they
@@ -50,14 +50,11 @@
 	let staleKept = $state(stale.map(() => true));
 
 	const changed = $derived(
-		paragraphs.some((text, index) => clean(text) !== clean(start[index])) ||
-			staleKept.some((kept) => !kept)
+		paragraphs.some(
+			(text, index) => cleanLetterParagraph(text) !== cleanLetterParagraph(start[index])
+		) || staleKept.some((kept) => !kept)
 	);
 	const edited = $derived(letterEditsOf(originals, paragraphs).length > 0);
-
-	function clean(text: string): string {
-		return text.replace(/\u00a0/g, ' ').trim();
-	}
 
 	function current(): ToolLetterEdit[] {
 		return [

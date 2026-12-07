@@ -1,4 +1,5 @@
 import { and, eq, inArray, or } from 'drizzle-orm';
+import { formatCsv } from '../csv';
 import { formatDate, monthOf, today } from '../dates';
 import {
 	FORM_YEAR,
@@ -270,9 +271,6 @@ export function taxFilename(property: { name: string }, year: number, extension:
 	return `Anlage V ${property.name} ${year}.${extension}`;
 }
 
-const csvCell = (value: string) =>
-	/[;"\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
-
 /**
  * The overview as CSV for the Steuerberater or a spreadsheet: semicolons and decimal commas, as
  * German Excel expects, one row per amount with its line of the Anlage V.
@@ -316,7 +314,7 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 		[]
 	];
 	// A byte order mark, so Excel reads the umlauts as UTF-8.
-	return '﻿' + [...head, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+	return formatCsv([...head, ...rows]);
 }
 
 export function csvResponse(text: string, filename: string): Response {

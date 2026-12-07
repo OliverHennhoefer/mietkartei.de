@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import LetterSheet from '#lib/components/LetterSheet.svelte';
-	import type { Letter, LetterBlock } from '#lib/domain/letters.ts';
+	import { letterParagraphs, type Letter, type LetterBlock } from '#lib/domain/letters.ts';
 
 	// A link to a PDF or image that opens it in a dialog over the page instead of on its own,
 	// with a download button. Without JavaScript, with a modifier key, or in a browser that shows
@@ -64,7 +64,7 @@
 			return;
 		}
 		const loaded: Letter & { blocks: LetterBlock[] } = await response.json();
-		const texts = loaded.blocks.flatMap((block) => ('paragraph' in block ? [block.paragraph] : []));
+		const texts = letterParagraphs(loaded);
 		paragraphs = [...texts];
 		saved = [...texts];
 		letter = loaded;

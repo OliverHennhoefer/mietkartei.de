@@ -1,4 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
+import { formatCsv } from '../csv';
 import { formatDate, type IsoDate } from '../dates';
 import { formatCentsPlain } from '../money';
 import { expenseCategoryLabels } from '../labels';
@@ -271,9 +272,6 @@ export const readableTables: readonly ReadableTable[] = [
 	}
 ];
 
-const cell = (value: string) =>
-	/[;"\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
-
 /** One readable table as CSV text: a byte order mark, so Excel reads UTF-8, and CRLF lines. */
 export async function readableCsv(db: Database, accountId: string, table: ReadableTable) {
 	const header = importFields[table.kind].map((field) => field.label);
@@ -281,5 +279,5 @@ export async function readableCsv(db: Database, accountId: string, table: Readab
 	for (const row of rows) {
 		if (row.length !== header.length) throw new Error(`${table.file}: row does not fit the header`);
 	}
-	return '﻿' + [header, ...rows].map((row) => row.map(cell).join(';')).join('\r\n') + '\r\n';
+	return formatCsv([header, ...rows]);
 }

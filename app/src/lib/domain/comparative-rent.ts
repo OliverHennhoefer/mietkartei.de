@@ -11,7 +11,12 @@ import { formatArea } from '../format';
 import { formatCents } from '../money';
 import type { ComparisonSource } from '../server/db/schema';
 import { greeting } from './addressee';
-import { formatPercent, type HistoryChange, type LetterTenant } from './index-rent';
+import {
+	formatPercent,
+	lastBaseRentChange,
+	type HistoryChange,
+	type LetterTenant
+} from './index-rent';
 import { rentOn, total, unitRent, type RentChange } from './rents';
 
 // Mieterhöhung bis zur ortsüblichen Vergleichsmiete (§§ 558–558b BGB): the pure part. The rent
@@ -38,23 +43,7 @@ export type ComparativeLease = {
 	floorArea: number | null;
 };
 
-/**
- * The first day of the latest approved change of the Kaltmiete, the lease start included.
- * § 560 changes after a statement only touch the prepayments and do not count. Undefined without
- * an approved change.
- */
-export function lastBaseRentChange(changes: readonly HistoryChange[]): IsoDate | undefined {
-	const approved = changes
-		.filter((change) => change.status === 'approved' && change.reason !== 'statement')
-		.sort((a, b) => a.validFrom.localeCompare(b.validFrom));
-	let previous: number | undefined;
-	let last: IsoDate | undefined;
-	for (const change of approved) {
-		if (previous === undefined || change.baseRent !== previous) last = change.validFrom;
-		previous = change.baseRent;
-	}
-	return last;
-}
+export { lastBaseRentChange };
 
 /** § 558b Abs. 2 BGB: the tenant may consent until the end of the second month after receipt. */
 export function consentDeadline(deliveredOn: IsoDate): IsoDate {
