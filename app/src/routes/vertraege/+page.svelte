@@ -11,14 +11,20 @@
 
 	let { data }: PageProps = $props();
 
+	type Lease = PageProps['data']['leases'][number];
+	type Sort = TableSort<Lease>;
+
 	const statusWeights = { active: 2, upcoming: 1, ended: 0 };
-	const sort = new TableSort<PageProps['data']['leases'][number]>({
-		label: byText((lease) => lease.label),
-		tenants: byText((lease) => lease.tenants),
-		period: byDate((lease) => lease.startDate),
-		total: byNumber((lease) => lease.total),
-		status: bySeverity((lease) => statusWeights[lease.status])
+	const columns = () => ({
+		label: byText((lease: Lease) => lease.label),
+		tenants: byText((lease: Lease) => lease.tenants),
+		period: byDate((lease: Lease) => lease.startDate),
+		total: byNumber((lease: Lease) => lease.total),
+		status: bySeverity((lease: Lease) => statusWeights[lease.status])
 	});
+	// One sort each, so sorting the ended leases leaves the current ones as they are.
+	const sort: Sort = new TableSort<Lease>(columns());
+	const endedSort: Sort = new TableSort<Lease>(columns());
 </script>
 
 <PageHeader title="Mietverträge">
@@ -27,7 +33,7 @@
 	{/snippet}
 </PageHeader>
 
-{#if data.leases.length === 0}
+{#if data.leases.length === 0 && data.ended.length === 0}
 	<EmptyState
 		title="Du hast noch keine Mietverträge angelegt."
 		text={data.prerequisites.units
@@ -41,19 +47,35 @@
 		{/if}
 	</EmptyState>
 {:else}
+	{#if data.leases.length > 0}
+		{@render table(sort, data.leases, 'Mietverträge', true)}
+	{:else}
+		<p class="muted">Gerade läuft kein Mietvertrag.</p>
+	{/if}
+	{#if data.ended.length > 0}
+		<details class="ended">
+			<summary>Beendet ({data.ended.length})</summary>
+			{@render table(endedSort, data.ended, 'Beendete Mietverträge', false)}
+		</details>
+	{/if}
+{/if}
+
+{#snippet table(sort: Sort, leases: Lease[], name: string, withStatus: boolean)}
 	<div class="table-wrap">
-		<table class="table" aria-label="Mietverträge">
+		<table class="table" aria-label={name}>
 			<thead>
 				<tr>
 					<SortHeader {sort} key="label">Einheit · Objekt</SortHeader>
 					<SortHeader {sort} key="tenants">Mieter</SortHeader>
 					<SortHeader {sort} key="period">Laufzeit</SortHeader>
 					<SortHeader {sort} key="total" class="num">Gesamtmiete</SortHeader>
-					<SortHeader {sort} key="status">Status</SortHeader>
+					{#if withStatus}
+						<SortHeader {sort} key="status">Status</SortHeader>
+					{/if}
 				</tr>
 			</thead>
 			<tbody>
-				{#each sort.rows(data.leases) as lease (lease.id)}
+				{#each sort.rows(leases) as lease (lease.id)}
 					<tr>
 						<td>
 							<a href="/vertraege/{lease.id}"><strong>{lease.label}</strong></a>
@@ -67,12 +89,28 @@
 							{lease.endDate ? formatDate(lease.endDate) : 'unbefristet'}
 						</td>
 						<td class="num"><Money cents={lease.total} /></td>
-						<td>
-							<LeaseStatus status={lease.status} />
-						</td>
+						{#if withStatus}
+							<td>
+								<LeaseStatus status={lease.status} />
+							</td>
+						{/if}
 					</tr>
 				{/each}
 			</tbody>
 		</table>
 	</div>
-{/if}
+{/snippet}
+
+<style>
+	/* The ended leases, folded away below the current ones like the archive of the tenant list. */
+	.ended {
+		margin-top: 2rem;
+	}
+	.ended summary {
+		cursor: pointer;
+		font-weight: 600;
+	}
+	.ended .table-wrap {
+		margin-top: 1rem;
+	}
+</style>

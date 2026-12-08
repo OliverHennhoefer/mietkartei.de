@@ -12,9 +12,10 @@ function leaseStatus(lease: { active: boolean; startDate: string }, date: string
 	return lease.startDate > date ? 'upcoming' : 'ended';
 }
 
-// All leases, active first, then the ones that have not started yet, then the ended ones; within
-// a group the newest start first. The empty state needs to know whether units and tenants exist,
-// so it can name what is missing.
+// The current leases, active first, then the ones that have not started yet, and the ended ones
+// apart, below the list, so years of past tenancies do not crowd the current ones; within a group
+// the newest start first. The empty state needs to know whether units exist, so it can name what
+// is missing.
 export const load: PageServerLoad = async ({ locals }) => {
 	const accountId = requireAccount(locals);
 	const leases = await listLeases(locals.db, accountId);
@@ -41,5 +42,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 	if (leases.length === 0) {
 		prerequisites = { units: (await listUnitsWithProperty(locals.db, accountId)).length > 0 };
 	}
-	return { leases: rows, prerequisites };
+	return {
+		leases: rows.filter((lease) => lease.status !== 'ended'),
+		ended: rows.filter((lease) => lease.status === 'ended'),
+		prerequisites
+	};
 };

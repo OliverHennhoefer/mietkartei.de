@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Mietverträge zeigt beendete Verträge nicht mehr zwischen den laufenden, sondern zugeklappt darunter unter „Beendet“ (#453). Die Anleitung zur Neuvermietung erklärt jetzt auch, wie du ausgezogene Mieter archivierst.
+
 ## [0.6.4] - 2026-12-07
 
 ### Neu

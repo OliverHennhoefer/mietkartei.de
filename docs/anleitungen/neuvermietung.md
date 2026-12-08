@@ -58,6 +58,12 @@ Die Tabelle **Interessenten** zeigt alle Bewerber nebeneinander: Status, Persone
 
 **Zusage geben und Mietvertrag anlegen** legt den Interessenten und einen zweiten Vertragspartner als Mieter an. Die übrigen offenen Bewerber bekommen eine Absage, und die Neuvermietung ist abgeschlossen. Danach öffnet sich das Formular für den Mietvertrag, schon ausgefüllt mit Einheit, Mietern, Miete, Kaution und Einzugsdatum.
 
+## Nach dem Auszug: Listen kurz halten
+
+Beendete Mietverträge stehen unter **Mietverträge** nicht mehr zwischen den laufenden, sondern zugeklappt darunter unter **Beendet**. Ein Klick klappt sie auf. Mietkonto, Abrechnungen und Dokumente bleiben unverändert.
+
+Den ausgezogenen Mieter archivierst du auf seiner Seite mit **Mieter archivieren**, sobald kein Vertrag mit ihm mehr läuft. Er verschwindet dann aus den Listen und Auswahlfeldern und steht zugeklappt unter **Archiviert** in der Mieterliste. Mit **Aus dem Archiv holen** holst du ihn jederzeit zurück. Bei einem verkauften Objekt geht das genauso.
+
 ## Automatische Löschung
 
 Daten abgelehnter Bewerber dürfen nicht unbegrenzt liegen bleiben. Drei Monate nach der Absage löscht mietkartei einen Interessenten samt seiner Selbstauskunft automatisch. Das gilt auch für Bewerber, die zurückgezogen haben. Drei Monate nach dem Abschluss löscht es die ganze Neuvermietung mit ihren Besichtigungsterminen. Name, Geburtsdatum und Kontakt des neuen Mieters bleiben in den Mieterdaten. Die Seite des Interessenten zeigt, wann gelöscht wird, und das Protokoll vermerkt jede Löschung ohne Namen.

@@ -69,7 +69,7 @@ async function overview(id: string) {
 describe('vertraege', () => {
 	it('names what is missing before the first lease', async () => {
 		expect(await run(load)).toMatchObject({
-			data: { leases: [], prerequisites: { units: true } }
+			data: { leases: [], ended: [], prerequisites: { units: true } }
 		});
 		const empty = await testDatabase();
 		expect(await outcome(() => load(routeEvent(empty)))).toMatchObject({
@@ -77,7 +77,7 @@ describe('vertraege', () => {
 		});
 	});
 
-	it('lists active leases before upcoming and ended ones', async () => {
+	it('lists active leases before upcoming ones, the ended ones apart', async () => {
 		const ended = await seedLease(db, 'a', unitId, {
 			startDate: '2024-01-01',
 			endDate: '2025-06-30'
@@ -91,9 +91,9 @@ describe('vertraege', () => {
 			data: {
 				leases: [
 					{ id: active, status: 'active', total: 80000 },
-					{ id: upcoming, status: 'upcoming' },
-					{ id: ended, status: 'ended' }
-				]
+					{ id: upcoming, status: 'upcoming' }
+				],
+				ended: [{ id: ended, status: 'ended' }]
 			}
 		});
 	});

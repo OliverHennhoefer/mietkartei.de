@@ -345,10 +345,15 @@ test('creates a lease with an opening balance, keeps its history and ends it', a
 	await expect(page.getByText('Noch keine Bewegungen.')).toBeVisible();
 	await expect(outstanding).toContainText(/1\.500,00\s€/);
 
-	// The list shows the ended lease after the active ones.
+	// The list folds the ended lease away below the current ones.
 	await page.goto('/vertraege');
-	const row = page.getByRole('table', { name: 'Mietverträge' }).getByRole('row', { name: label });
-	await expect(row).toContainText('Beendet');
+	await expect(
+		page.getByRole('table', { name: 'Mietverträge' }).getByRole('row', { name: label })
+	).toHaveCount(0);
+	await page.getByText(/^Beendet \(\d+\)$/).click();
+	const row = page
+		.getByRole('table', { name: 'Beendete Mietverträge' })
+		.getByRole('row', { name: label });
 	await expect(row).toContainText('01.01.2025 – 31.05.2026');
 	await expect(row).toContainText(/800,00\s€/);
 });
