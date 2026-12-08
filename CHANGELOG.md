@@ -10,9 +10,11 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.6.5] - 2026-12-08
+
 ### Geändert
 
-- Mietverträge zeigt beendete Verträge nicht mehr zwischen den laufenden, sondern zugeklappt darunter unter „Beendet“ (#453). Die Anleitung zur Neuvermietung erklärt jetzt auch, wie du ausgezogene Mieter archivierst.
+- Mietverträge zeigt beendete Verträge nicht mehr zwischen den laufenden, sondern zugeklappt darunter unter „Beendet“, die zuletzt beendeten zuerst (#453). Die Anleitung zur Neuvermietung erklärt jetzt auch, wie du ausgezogene Mieter archivierst.
 
 ## [0.6.4] - 2026-12-07
 
@@ -255,7 +257,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.4...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.5...HEAD
+[0.6.5]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.1...v0.6.2
