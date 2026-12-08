@@ -14,7 +14,7 @@ function leaseStatus(lease: { active: boolean; startDate: string }, date: string
 
 // The current leases, active first, then the ones that have not started yet, and the ended ones
 // apart, below the list, so years of past tenancies do not crowd the current ones. The current
-// ones newest start first, the ended ones latest end first. The empty state needs to know whether units exist, so it can name what
+// ones newest start first, the ended ones (which always have an end) latest end first. The empty state needs to know whether units exist, so it can name what
 // is missing.
 export const load: PageServerLoad = async ({ locals }) => {
 	const accountId = requireAccount(locals);
@@ -46,7 +46,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		leases: rows.filter((lease) => lease.status !== 'ended'),
 		ended: rows
 			.filter((lease) => lease.status === 'ended')
-			.sort((a, b) => (b.endDate ?? '').localeCompare(a.endDate ?? '')),
+			.sort((a, b) => b.endDate!.localeCompare(a.endDate!)),
 		prerequisites
 	};
 };
