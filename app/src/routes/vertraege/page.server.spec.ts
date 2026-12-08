@@ -77,10 +77,16 @@ describe('vertraege', () => {
 		});
 	});
 
-	it('lists active leases before upcoming ones, the ended ones apart', async () => {
+	it('lists active leases before upcoming ones, the ended ones apart, latest end first', async () => {
 		const ended = await seedLease(db, 'a', unitId, {
 			startDate: '2024-01-01',
 			endDate: '2025-06-30'
+		});
+		// Started long before the other ended lease, but ended after it.
+		const { unitId: otherUnitId } = await seedUnit(db, 'a');
+		const longEnded = await seedLease(db, 'a', otherUnitId, {
+			startDate: '2010-01-01',
+			endDate: '2025-12-31'
 		});
 		const upcoming = await seedLease(db, 'a', unitId, { startDate: '2026-06-01' });
 		const active = await seedLease(db, 'a', unitId, {
@@ -93,7 +99,10 @@ describe('vertraege', () => {
 					{ id: active, status: 'active', total: 80000 },
 					{ id: upcoming, status: 'upcoming' }
 				],
-				ended: [{ id: ended, status: 'ended' }]
+				ended: [
+					{ id: longEnded, status: 'ended' },
+					{ id: ended, status: 'ended' }
+				]
 			}
 		});
 	});
