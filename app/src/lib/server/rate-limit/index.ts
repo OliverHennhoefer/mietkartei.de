@@ -23,11 +23,19 @@ export const AUTH_PERIOD_SECONDS = 60;
 export const API_LIMIT = 120;
 export const API_PERIOD_SECONDS = 60;
 
+/**
+ * Posts to the central feedback endpoint per client address and minute, whatever they hold. A
+ * self-hosted server relays one feedback now and then; anything faster is refused unread.
+ */
+export const FEEDBACK_LIMIT = 1;
+export const FEEDBACK_PERIOD_SECONDS = 60;
+
 let authLimiter: Promise<RateLimiter> | undefined;
+let feedbackLimiter: Promise<RateLimiter> | undefined;
 let apiLimiter: Promise<RateLimiter> | undefined;
 
 async function openLimiter(
-	binding: 'AUTH_LIMITER' | 'API_LIMITER',
+	binding: 'AUTH_LIMITER' | 'API_LIMITER' | 'FEEDBACK_LIMITER',
 	limit: number,
 	periodSeconds: number
 ): Promise<RateLimiter> {
@@ -47,4 +55,9 @@ export function getAuthLimiter(): Promise<RateLimiter> {
 export function getApiLimiter(): Promise<RateLimiter> {
 	apiLimiter ??= openLimiter('API_LIMITER', API_LIMIT, API_PERIOD_SECONDS);
 	return apiLimiter;
+}
+
+export function getFeedbackLimiter(): Promise<RateLimiter> {
+	feedbackLimiter ??= openLimiter('FEEDBACK_LIMITER', FEEDBACK_LIMIT, FEEDBACK_PERIOD_SECONDS);
+	return feedbackLimiter;
 }

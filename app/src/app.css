@@ -506,6 +506,27 @@ button.settings-close {
 .nav-version a:hover {
 	color: var(--color-text);
 }
+/* "Feedback" opens the feedback form; it sits quietly beside the version. */
+.nav-version {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+button.nav-feedback {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--color-muted);
+	font: inherit;
+	cursor: pointer;
+}
+button.nav-feedback:hover {
+	color: var(--color-text);
+}
 
 /* The account card at the foot of the sidebar; its menu opens above it. */
 .account {

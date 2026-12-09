@@ -35,7 +35,8 @@ const env = vi.hoisted(() => ({
 	GENESIS_API_TOKEN: '',
 	ENABLE_BANKING_APP_ID: 'app-unit',
 	ENABLE_BANKING_PRIVATE_KEY: 'key',
-	BANK_SYNC_EMAILS: ''
+	BANK_SYNC_EMAILS: '',
+	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback'
 }));
 vi.mock('$app/env/private', () => env);
 
@@ -408,7 +409,8 @@ describe('layout', () => {
 				demo: false,
 				prelaunch: false,
 				hosted: false,
-				notice: undefined
+				notice: undefined,
+				feedback: 'relay'
 			}
 		});
 		expect(await run(loadLayout, { user: null })).toMatchObject({

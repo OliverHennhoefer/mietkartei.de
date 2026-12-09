@@ -2386,6 +2386,22 @@ export const outbox = sqliteTable('outbox', {
 });
 
 /**
+ * One row per feedback sent in the last 24 hours, for its rate limits (#lib/server/feedback.ts).
+ * `sender` is "user:<user id>" for the in-app form, "ip:<keyed hash>" for posts to the central
+ * endpoint, never an address in the clear; the feedback itself is mailed, not kept. Rows older
+ * than a day are deleted with every new one.
+ */
+export const feedbackSends = sqliteTable(
+	'feedback_sends',
+	{
+		id: id(),
+		sender: text('sender').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [index('feedback_sends_sender_idx').on(table.sender, table.createdAt)]
+);
+
+/**
  * The verbs used in audit_log.action. The column is plain text so a feature can add a verb
  * without a schema change.
  */

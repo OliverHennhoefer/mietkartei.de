@@ -143,7 +143,14 @@ export function noticeFor(
  * Paths that still accept every POST while the account is read-only; closing a Hinweis changes
  * only what the user sees.
  */
-const writablePaths = new Set(['/abo', '/abmelden', '/api/webhooks/stripe', '/hinweise']);
+// Feedback (/feedback) is no change of the account: a read-only account can still send it.
+const writablePaths = new Set([
+	'/abo',
+	'/abmelden',
+	'/api/webhooks/stripe',
+	'/feedback',
+	'/hinweise'
+]);
 
 /**
  * The pages of reset and address confirmation links, which secure the sign-in as well, and of

@@ -7,7 +7,8 @@ const PRUNE_ABOVE = 10_000;
 export function createMemoryLimiter(
 	limit: number,
 	periodMs: number,
-	now: () => number = Date.now
+	// Read at every call, so tests that fake the clock count with it.
+	now: () => number = () => Date.now()
 ): RateLimiter {
 	const windows = new Map<string, { count: number; endsAt: number }>();
 	return {

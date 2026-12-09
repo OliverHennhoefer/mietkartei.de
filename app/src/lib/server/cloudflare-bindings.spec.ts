@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openD1 } from './db/d1';
-import { API_LIMIT, API_PERIOD_SECONDS, AUTH_LIMIT, AUTH_PERIOD_SECONDS } from './rate-limit';
+import {
+	API_LIMIT,
+	API_PERIOD_SECONDS,
+	AUTH_LIMIT,
+	AUTH_PERIOD_SECONDS,
+	FEEDBACK_LIMIT,
+	FEEDBACK_PERIOD_SECONDS
+} from './rate-limit';
 import { openCloudflareLimiter } from './rate-limit/cloudflare';
 import { openR2 } from './storage/r2';
 
@@ -216,8 +223,16 @@ describe('wrangler.jsonc', () => {
 		]);
 		expect(config.ratelimits.map((limit: { name: string }) => limit.name)).toEqual([
 			'AUTH_LIMITER',
-			'API_LIMITER'
+			'API_LIMITER',
+			'FEEDBACK_LIMITER'
 		]);
+	});
+
+	it('limits posts to the central feedback endpoint as the node target does', () => {
+		const limiter = wranglerConfig().ratelimits.find(
+			(limit: { name: string }) => limit.name === 'FEEDBACK_LIMITER'
+		);
+		expect(limiter.simple).toEqual({ limit: FEEDBACK_LIMIT, period: FEEDBACK_PERIOD_SECONDS });
 	});
 
 	it('limits sign-in attempts as the node target does', () => {

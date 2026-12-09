@@ -2,6 +2,7 @@
 	import appleTouchIcon from '../../../assets/brand/apple-touch-icon.png?no-inline';
 	import favicon from '../../../assets/brand/favicon.svg';
 	import { untrack, type Component } from 'svelte';
+	import FeedbackDialog from '#lib/components/FeedbackDialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
 	import WebsiteFooter from '#lib/components/WebsiteFooter.svelte';
@@ -33,6 +34,8 @@
 	let accountOpen = $state(false);
 	let accountButton = $state<HTMLButtonElement>();
 	let accountMenu = $state<HTMLDivElement>();
+	let feedbackOpen = $state(false);
+	let feedbackButton = $state<HTMLButtonElement>();
 	// The answer of the last form sent from the settings dialog; one from the page behind it is
 	// not shown in the dialog.
 	let settingsForm = $state<unknown>(null);
@@ -394,6 +397,18 @@
 						</noscript>
 					</div>
 					<p class="nav-version">
+						{#if data.feedback !== 'off'}
+							<button
+								bind:this={feedbackButton}
+								type="button"
+								class="nav-feedback"
+								aria-haspopup="dialog"
+								onclick={() => {
+									open = false;
+									feedbackOpen = true;
+								}}><Icon name="message" size={13} />Feedback</button
+							>
+						{/if}
 						<a
 							href="https://github.com/OliverHennhoefer/mietkartei.de/releases"
 							target="_blank"
@@ -454,6 +469,17 @@
 		</main>
 	</div>
 	{#if !data.email && !guestPage}<WebsiteFooter />{/if}
+	{#if feedbackOpen && data.feedback !== 'off'}
+		<FeedbackDialog
+			mode={data.feedback}
+			email={data.email}
+			onclose={() => {
+				feedbackOpen = false;
+				if (feedbackButton?.checkVisibility()) feedbackButton.focus();
+				else menuButton?.focus();
+			}}
+		/>
+	{/if}
 	{#if settings && SettingsView}
 		<SettingsDialog
 			{sections}
