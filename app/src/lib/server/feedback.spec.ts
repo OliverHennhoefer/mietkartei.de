@@ -231,3 +231,16 @@ describe('readJson', () => {
 		});
 	});
 });
+
+describe('takeFeedbackSlot in parallel', () => {
+	it('lets only one of several simultaneous posts of a sender through', async () => {
+		const now = Date.UTC(2026, 11, 9, 12);
+		const results = await Promise.all(
+			Array.from({ length: 5 }, () =>
+				takeFeedbackSlot(db, 'ip:x', 5, { prefix: 'ip:', limit: 200 }, now)
+			)
+		);
+		expect(results.filter((result) => result === 'ok')).toHaveLength(1);
+		expect(await db.select().from(feedbackSends)).toHaveLength(1);
+	});
+});

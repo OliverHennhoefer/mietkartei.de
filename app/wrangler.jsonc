@@ -41,7 +41,10 @@
 	"ratelimits": [
 		{ "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
 		// Calls of the API and the MCP server per key, and calls with a wrong key per address.
-		{ "name": "API_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }
+		{ "name": "API_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+		// Posts to the central feedback endpoint per client address; see src/routes/api/feedback.
+		// The demo has no such endpoint, so it has no binding of its own.
+		{ "name": "FEEDBACK_LIMITER", "namespace_id": "1005", "simple": { "limit": 1, "period": 60 } }
 	],
 	"d1_databases": [
 		{

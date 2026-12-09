@@ -68,6 +68,12 @@ describe('POST /api/feedback', () => {
 		expect(await post(relayed)).toMatchObject({ data: { status: 202 } });
 	});
 
+	it('takes one post a minute per address, valid or not', async () => {
+		expect(await post('{', '198.51.100.200')).toMatchObject({ data: { status: 400 } });
+		expect(await post(relayed, '198.51.100.200')).toMatchObject({ data: { status: 429 } });
+		expect(await db.select().from(outbox)).toHaveLength(0);
+	});
+
 	it('refuses broken posts', async () => {
 		expect(await post('{')).toMatchObject({ data: { status: 400 } });
 		expect(await post({ ...relayed, description: '' })).toMatchObject({ data: { status: 400 } });

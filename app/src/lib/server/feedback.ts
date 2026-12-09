@@ -1,5 +1,5 @@
 import { DEMO, FEEDBACK_URL, HOSTED, MAIL_API_KEY } from '$app/env/private';
-import { and, count, desc, eq, gt, like, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, lt, sql } from 'drizzle-orm';
 import type { Database } from './db';
 import { feedbackSends } from './db/schema';
 import { sendMail } from './mail';
@@ -212,7 +212,8 @@ export type LimitResult = 'ok' | 'too-soon' | 'daily';
 /**
  * Counts a feedback of `sender` if it is within its limits: at most `daily` in 24 hours, the
  * last at least MIN_INTERVAL_MS ago, and, with `global`, at most that many of all senders with
- * the same prefix. Rows older than a day go.
+ * the same prefix. The checks and the insert are one statement, so parallel posts cannot all pass
+ * on the same counts. Rows older than a day go.
  */
 export async function takeFeedbackSlot(
 	db: Database,
@@ -221,26 +222,29 @@ export async function takeFeedbackSlot(
 	global?: { prefix: string; limit: number },
 	now = Date.now()
 ): Promise<LimitResult> {
-	const since = new Date(now - DAY_MS);
-	await db.delete(feedbackSends).where(lt(feedbackSends.createdAt, since));
-	const recent = await db
+	const since = now - DAY_MS;
+	await db.delete(feedbackSends).where(lt(feedbackSends.createdAt, new Date(since)));
+	const globalCheck = global
+		? sql`and (select count(*) from feedback_sends where sender like ${`${global.prefix}%`} and created_at > ${since}) < ${global.limit}`
+		: sql``;
+	const taken = await db.all<{ id: string }>(sql`
+		insert into feedback_sends (id, sender, created_at)
+		select ${crypto.randomUUID()}, ${sender}, ${now}
+		where not exists (
+			select 1 from feedback_sends
+			where sender = ${sender} and created_at > ${now - MIN_INTERVAL_MS}
+		)
+		and (select count(*) from feedback_sends where sender = ${sender} and created_at > ${since}) < ${daily}
+		${globalCheck}
+		returning id`);
+	if (taken.length) return 'ok';
+	const [recent] = await db
 		.select({ at: feedbackSends.createdAt })
 		.from(feedbackSends)
-		.where(and(eq(feedbackSends.sender, sender), gt(feedbackSends.createdAt, since)))
-		.orderBy(desc(feedbackSends.createdAt));
-	if (recent[0] && now - recent[0].at.getTime() < MIN_INTERVAL_MS) return 'too-soon';
-	if (recent.length >= daily) return 'daily';
-	if (global) {
-		const [{ total }] = await db
-			.select({ total: count() })
-			.from(feedbackSends)
-			.where(
-				and(like(feedbackSends.sender, `${global.prefix}%`), gt(feedbackSends.createdAt, since))
-			);
-		if (total >= global.limit) return 'daily';
-	}
-	await db.insert(feedbackSends).values({ sender, createdAt: new Date(now) });
-	return 'ok';
+		.where(and(eq(feedbackSends.sender, sender), gt(feedbackSends.createdAt, new Date(since))))
+		.orderBy(desc(feedbackSends.createdAt))
+		.limit(1);
+	return recent && now - recent.at.getTime() < MIN_INTERVAL_MS ? 'too-soon' : 'daily';
 }
 
 export const LIMIT_MESSAGES: Record<Exclude<LimitResult, 'ok'>, string> = {

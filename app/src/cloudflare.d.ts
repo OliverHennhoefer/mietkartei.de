@@ -11,6 +11,7 @@ declare module 'cloudflare:workers' {
 		MAP?: R2Bucket;
 		AUTH_LIMITER?: RateLimit;
 		API_LIMITER?: RateLimit;
+		FEEDBACK_LIMITER?: RateLimit;
 	};
 
 	/** Keeps the request's work alive until the promise settles, after the response is sent. */
