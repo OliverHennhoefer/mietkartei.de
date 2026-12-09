@@ -58,6 +58,47 @@ describe('POST /feedback', () => {
 		expect(mail.text).toContain(`Version: ${__APP_VERSION__}`);
 	});
 
+	it('mails it on the hosted variant with the sender as reply address', async () => {
+		env.DEMO = false;
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 200 }));
+		vi.stubGlobal('fetch', fetch);
+		Object.assign(env, { MAIL_TRANSPORT: 'resend' });
+		try {
+			expect(await post(feedback)).toMatchObject({ data: { status: 200 } });
+			const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+			expect(body).toMatchObject({ to: ['feedback@mietkartei.de'], reply_to: 'a@example.org' });
+			expect(body.text).toContain('Konto: a');
+			expect(body.text).toContain('Rolle: owner');
+		} finally {
+			Object.assign(env, { MAIL_TRANSPORT: 'outbox' });
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('passes on a failed delivery', async () => {
+		env.DEMO = false;
+		env.HOSTED = false;
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal('fetch', async () => new Response(null, { status: 429 }));
+		try {
+			expect(await post(feedback)).toMatchObject({ data: { status: 429 } });
+		} finally {
+			env.HOSTED = true;
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('refuses a post that is no JSON', async () => {
+		const event = routeEvent(db, { url: '/feedback' }) as { request: Request };
+		event.request = new Request('http://localhost/feedback', {
+			method: 'POST',
+			body: 'title=x',
+			headers: { 'content-type': 'text/plain', origin: 'http://localhost' }
+		});
+		const response = await POST(event as never);
+		expect(response.status).toBe(415);
+	});
+
 	it('limits each user', async () => {
 		await post(feedback);
 		expect(await post(feedback)).toMatchObject({ data: { status: 429 } });

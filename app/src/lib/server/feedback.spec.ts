@@ -244,3 +244,76 @@ describe('takeFeedbackSlot in parallel', () => {
 		expect(await db.select().from(feedbackSends)).toHaveLength(1);
 	});
 });
+
+describe('edge cases', () => {
+	it('names the installation of the instance', async () => {
+		const { currentInstallation } = await import('./feedback.ts');
+		expect(currentInstallation()).toBe('docker');
+		env.HOSTED = true;
+		expect(currentInstallation()).toBe('hosted');
+		env.DEMO = true;
+		expect(currentInstallation()).toBe('demo');
+	});
+
+	it('refuses a title that is too long and a description that is no text', () => {
+		expect(parseFeedback('x'.repeat(200), 'lang genug hier', {}).ok).toBe(false);
+		expect(parseFeedback('Titel', null, {}).ok).toBe(false);
+	});
+
+	it('drops empty fields and a relay without context or installation', () => {
+		expect(browserContext({ viewport: '\n', language: 3 })).toEqual({});
+		const parsed = parseRelayed({ title: 'Titel', description: 'Eine Beschreibung', context: 'x' });
+		expect(parsed.ok && parsed.feedback.context).toEqual({});
+	});
+
+	it('names a relay of unknown kind and the screen with its pixel ratio', () => {
+		const relayed = feedbackMail(
+			{ title: 'T', description: 'D', context: { screen: '1920×1080' } },
+			{ relayed: true }
+		);
+		expect(relayed.text).toContain('Installation: unbekannt, über den zentralen Endpunkt');
+		expect(relayed.text).toContain('Bildschirm: 1920×1080 @1x');
+		const local = feedbackMail({
+			title: 'T',
+			description: 'D',
+			context: { installation: 'hosted', screen: '390×844', pixelRatio: '3' }
+		});
+		expect(local.text).toContain('Installation: app.mietkartei.de\n');
+		expect(local.text).toContain('Bildschirm: 390×844 @3x');
+		expect(feedbackMail({ title: 'T', description: 'D', context: {} }).text).not.toContain(
+			'Installation'
+		);
+	});
+
+	it('sends nothing when turned off and reports a mail that failed', async () => {
+		const feedback = { title: 'Titel', description: 'Eine Beschreibung', context: {} };
+		env.FEEDBACK_URL = 'off';
+		expect(await deliverFeedback(db, feedback, sender)).toMatchObject({ ok: false, status: 404 });
+		env.HOSTED = true;
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(db, 'insert').mockImplementationOnce(() => {
+			throw new Error('outbox broken');
+		});
+		expect(await deliverFeedback(db, feedback, sender)).toMatchObject({ ok: false, status: 502 });
+	});
+
+	it('hides any other answer of the central endpoint', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal('fetch', async () => new Response(null, { status: 500 }));
+		const feedback = { title: 'Titel', description: 'Eine Beschreibung', context: {} };
+		expect(await deliverFeedback(db, feedback, sender)).toMatchObject({ ok: false, status: 502 });
+	});
+
+	it('refuses a declared size above the limit unread and reads an empty post', async () => {
+		const { readLimited } = await import('./feedback.ts');
+		const large = new Request('http://localhost/feedback', {
+			method: 'POST',
+			body: '{}',
+			headers: { 'content-length': String(BODY_MAX_BYTES + 1) }
+		});
+		expect(await readLimited(large)).toBeNull();
+		expect(await readLimited(new Request('http://localhost/feedback', { method: 'POST' }))).toBe(
+			''
+		);
+	});
+});

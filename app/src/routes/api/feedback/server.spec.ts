@@ -80,6 +80,14 @@ describe('POST /api/feedback', () => {
 		expect(await db.select().from(outbox)).toHaveLength(0);
 	});
 
+	it('answers 502 when the mail cannot be sent', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(db, 'insert').mockImplementationOnce(() => {
+			throw new Error('outbox broken');
+		});
+		expect(await post(relayed)).toMatchObject({ data: { status: 502 } });
+	});
+
 	it('does not exist outside the hosted variant', async () => {
 		env.DEMO = true;
 		expect(await post(relayed)).toMatchObject({ error: 404 });
