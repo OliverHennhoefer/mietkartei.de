@@ -9,6 +9,7 @@ import {
 	FEEDBACK_ADDRESS,
 	parseRelayed,
 	readJson,
+	releaseFeedbackSlot,
 	takeFeedbackSlot
 } from '#lib/server/feedback.ts';
 import { sendMail } from '#lib/server/mail.ts';
@@ -25,7 +26,7 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 	const address = getClientAddress();
 	const limiter = await getFeedbackLimiter();
 	if (!(await limiter.limit(address))) {
-		return json({ error: LIMIT_MESSAGES['too-soon'] }, { status: 429 });
+		return json({ error: LIMIT_MESSAGES['too-soon'], limit: 'too-soon' }, { status: 429 });
 	}
 	const read = await readJson(request);
 	if (!read.ok) return json({ error: 'Ungültige Anfrage.' }, { status: read.status });
@@ -36,7 +37,9 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 		prefix: 'ip:',
 		limit: RELAY_GLOBAL_DAILY_LIMIT
 	});
-	if (slot !== 'ok') return json({ error: LIMIT_MESSAGES[slot] }, { status: 429 });
+	if (!slot.ok) {
+		return json({ error: LIMIT_MESSAGES[slot.reason], limit: slot.reason }, { status: 429 });
+	}
 
 	try {
 		await sendMail(locals.db, {
@@ -45,6 +48,7 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 		});
 	} catch (failure) {
 		console.error('[feedback] Relayed feedback not sent:', failure);
+		await releaseFeedbackSlot(locals.db, slot.id);
 		return json({ error: 'Nicht verschickt.' }, { status: 502 });
 	}
 	return json({ ok: true }, { status: 202 });

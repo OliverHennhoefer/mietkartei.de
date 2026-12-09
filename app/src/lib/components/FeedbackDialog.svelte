@@ -160,8 +160,9 @@
 				</summary>
 				<p>
 					Titel und Beschreibung, dazu technische Angaben, damit wir Fehler nachvollziehen können:
-					App-Version, Art der Installation, die Seite (ohne Inhalte), Browser, Fenstergröße,
-					Sprache, Zeitzone, Farbschema und deine Rolle im Konto.
+					App-Version, Art der Installation, die Seite (ohne Inhalte), Browser, Fenster- und
+					Bildschirmgröße, ob sie als App installiert ist, Sprache, Zeitzone, Farbschema und deine
+					Rolle im Konto.
 					{#if mode === 'hosted'}
 						Außerdem die Kennung deines Kontos und deine E-Mail-Adresse ({email}), damit wir
 						antworten können.

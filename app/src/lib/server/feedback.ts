@@ -69,7 +69,7 @@ export type FeedbackContext = Partial<Record<ContextField, string>>;
 export type Feedback = { title: string; description: string; context: FeedbackContext };
 
 /** One line of plain text: no control characters, no line breaks, whitespace collapsed. */
-function oneLine(value: string): string {
+export function oneLine(value: string): string {
 	return (
 		value
 			// eslint-disable-next-line no-control-regex -- control characters are what this removes
@@ -207,7 +207,17 @@ export function feedbackMail(
 	};
 }
 
-export type LimitResult = 'ok' | 'too-soon' | 'daily';
+export type LimitReason = 'too-soon' | 'daily';
+export type SlotResult = { ok: true; id: string } | { ok: false; reason: LimitReason };
+
+/** Deletes rate-limit rows older than 24 hours; called by the hourly jobs and on every post. */
+export async function purgeFeedbackSends(db: Database, now = Date.now()): Promise<number> {
+	const removed = await db
+		.delete(feedbackSends)
+		.where(lt(feedbackSends.createdAt, new Date(now - DAY_MS)))
+		.returning({ id: feedbackSends.id });
+	return removed.length;
+}
 
 /**
  * Counts a feedback of `sender` if it is within its limits: at most `daily` in 24 hours, the
@@ -221,9 +231,9 @@ export async function takeFeedbackSlot(
 	daily: number,
 	global?: { prefix: string; limit: number },
 	now = Date.now()
-): Promise<LimitResult> {
+): Promise<SlotResult> {
 	const since = now - DAY_MS;
-	await db.delete(feedbackSends).where(lt(feedbackSends.createdAt, new Date(since)));
+	await purgeFeedbackSends(db, now);
 	const globalCheck = global
 		? sql`and (select count(*) from feedback_sends where sender like ${`${global.prefix}%`} and created_at > ${since}) < ${global.limit}`
 		: sql``;
@@ -237,17 +247,25 @@ export async function takeFeedbackSlot(
 		and (select count(*) from feedback_sends where sender = ${sender} and created_at > ${since}) < ${daily}
 		${globalCheck}
 		returning id`);
-	if (taken.length) return 'ok';
+	if (taken.length) return { ok: true, id: taken[0].id };
 	const [recent] = await db
 		.select({ at: feedbackSends.createdAt })
 		.from(feedbackSends)
 		.where(and(eq(feedbackSends.sender, sender), gt(feedbackSends.createdAt, new Date(since))))
 		.orderBy(desc(feedbackSends.createdAt))
 		.limit(1);
-	return recent && now - recent.at.getTime() < MIN_INTERVAL_MS ? 'too-soon' : 'daily';
+	return {
+		ok: false,
+		reason: recent && now - recent.at.getTime() < MIN_INTERVAL_MS ? 'too-soon' : 'daily'
+	};
 }
 
-export const LIMIT_MESSAGES: Record<Exclude<LimitResult, 'ok'>, string> = {
+/** Frees a reserved slot when delivering the feedback failed, so the sender can try again. */
+export async function releaseFeedbackSlot(db: Database, id: string): Promise<void> {
+	await db.delete(feedbackSends).where(eq(feedbackSends.id, id));
+}
+
+export const LIMIT_MESSAGES: Record<LimitReason, string> = {
 	'too-soon': 'Du hast gerade schon Feedback geschickt. Bitte warte eine Minute.',
 	daily: 'Für heute ist genug Feedback angekommen, danke! Bitte versuch es morgen wieder.'
 };
@@ -311,7 +329,9 @@ async function relayFeedback(feedback: Feedback): Promise<Delivery> {
 		});
 		if (response.ok) return { ok: true };
 		if (response.status === 429) {
-			return { ok: false, error: LIMIT_MESSAGES.daily, status: 429 };
+			const answer = (await response.json().catch(() => null)) as { limit?: unknown } | null;
+			const reason: LimitReason = answer?.limit === 'too-soon' ? 'too-soon' : 'daily';
+			return { ok: false, error: LIMIT_MESSAGES[reason], status: 429 };
 		}
 		console.error(`[feedback] ${FEEDBACK_URL} answered ${response.status}`);
 	} catch (error) {

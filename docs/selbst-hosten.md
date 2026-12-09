@@ -157,7 +157,7 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 
 ## Feedback
 
-Über „Feedback“ unten in der Seitenleiste schicken die Nutzer deiner Installation Wünsche und Fehler direkt an die Entwickler von mietkartei, nicht an dich. Das Formular sagt ihnen das. Dein Server leitet dazu Titel, Beschreibung und technische Angaben (Version, Art der Installation, Seite ohne Inhalte, Browser, Fenstergröße, Sprache, Zeitzone, Farbschema, Rolle im Konto) an `https://app.mietkartei.de/api/feedback` weiter, ohne E-Mail-Adresse und ohne Daten aus dem Konto. Jeder Nutzer kann höchstens drei Feedbacks am Tag schicken. Mit `FEEDBACK_URL=off` verschwindet das Formular.
+Über „Feedback“ unten in der Seitenleiste schicken die Nutzer deiner Installation Wünsche und Fehler direkt an die Entwickler von mietkartei, nicht an dich. Das Formular sagt ihnen das. Dein Server leitet dazu Titel, Beschreibung und technische Angaben (Version, Art der Installation, Seite ohne Inhalte, Browser, Fenster- und Bildschirmgröße, ob sie als App installiert ist, Sprache, Zeitzone, Farbschema, Rolle im Konto) an `https://app.mietkartei.de/api/feedback` weiter, ohne E-Mail-Adresse und ohne Daten aus dem Konto. Jeder Nutzer kann höchstens drei Feedbacks am Tag schicken. Mit `FEEDBACK_URL=off` verschwindet das Formular.
 
 ## Weiterführend
 

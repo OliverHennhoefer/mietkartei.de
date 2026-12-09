@@ -75,13 +75,27 @@ describe('POST /feedback', () => {
 		}
 	});
 
-	it('passes on a failed delivery', async () => {
+	it('passes on a failed delivery and releases the slot for a retry', async () => {
 		env.DEMO = false;
 		env.HOSTED = false;
 		vi.spyOn(console, 'error').mockImplementation(() => {});
-		vi.stubGlobal('fetch', async () => new Response(null, { status: 429 }));
+		vi.stubGlobal(
+			'fetch',
+			async () =>
+				new Response(JSON.stringify({ limit: 'too-soon' }), {
+					status: 429,
+					headers: { 'content-type': 'application/json' }
+				})
+		);
 		try {
-			expect(await post(feedback)).toMatchObject({ data: { status: 429 } });
+			expect(await post(feedback)).toMatchObject({
+				data: {
+					status: 429,
+					body: { error: 'Du hast gerade schon Feedback geschickt. Bitte warte eine Minute.' }
+				}
+			});
+			vi.stubGlobal('fetch', async () => new Response(null, { status: 202 }));
+			expect(await post(feedback)).toEqual({ data: { status: 200, body: { ok: true } } });
 		} finally {
 			env.HOSTED = true;
 			vi.unstubAllGlobals();

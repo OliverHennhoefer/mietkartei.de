@@ -145,17 +145,17 @@ describe('takeFeedbackSlot', () => {
 	it('allows one a minute and a few a day per sender', async () => {
 		let now = Date.UTC(2026, 11, 9, 12);
 		const take = (key = 'user:a') => takeFeedbackSlot(db, key, USER_DAILY_LIMIT, undefined, now);
-		expect(await take()).toBe('ok');
-		expect(await take()).toBe('too-soon');
-		expect(await take('user:b')).toBe('ok');
+		expect(await take()).toMatchObject({ ok: true });
+		expect(await take()).toEqual({ ok: false, reason: 'too-soon' });
+		expect(await take('user:b')).toMatchObject({ ok: true });
 		for (let i = 1; i < USER_DAILY_LIMIT; i++) {
 			now += MIN_INTERVAL_MS;
-			expect(await take()).toBe('ok');
+			expect(await take()).toMatchObject({ ok: true });
 		}
 		now += MIN_INTERVAL_MS;
-		expect(await take()).toBe('daily');
+		expect(await take()).toEqual({ ok: false, reason: 'daily' });
 		now += 24 * 60 * 60 * 1000;
-		expect(await take()).toBe('ok');
+		expect(await take()).toMatchObject({ ok: true });
 		// The rows of the day before are gone.
 		expect(await db.select().from(feedbackSends)).toHaveLength(1);
 	});
@@ -163,10 +163,13 @@ describe('takeFeedbackSlot', () => {
 	it('caps all senders of a prefix together', async () => {
 		const now = Date.UTC(2026, 11, 9, 12);
 		const global = { prefix: 'ip:', limit: 2 };
-		expect(await takeFeedbackSlot(db, 'ip:1', 5, global, now)).toBe('ok');
-		expect(await takeFeedbackSlot(db, 'ip:2', 5, global, now)).toBe('ok');
-		expect(await takeFeedbackSlot(db, 'ip:3', 5, global, now)).toBe('daily');
-		expect(await takeFeedbackSlot(db, 'user:a', 5, undefined, now)).toBe('ok');
+		expect(await takeFeedbackSlot(db, 'ip:1', 5, global, now)).toMatchObject({ ok: true });
+		expect(await takeFeedbackSlot(db, 'ip:2', 5, global, now)).toMatchObject({ ok: true });
+		expect(await takeFeedbackSlot(db, 'ip:3', 5, global, now)).toEqual({
+			ok: false,
+			reason: 'daily'
+		});
+		expect(await takeFeedbackSlot(db, 'user:a', 5, undefined, now)).toMatchObject({ ok: true });
 	});
 });
 
@@ -204,8 +207,25 @@ describe('deliverFeedback', () => {
 
 	it('passes on the limit of the central endpoint and hides other failures', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			async () =>
+				new Response(JSON.stringify({ limit: 'too-soon' }), {
+					status: 429,
+					headers: { 'content-type': 'application/json' }
+				})
+		);
+		expect(await deliverFeedback(db, feedback, sender)).toEqual({
+			ok: false,
+			status: 429,
+			error: 'Du hast gerade schon Feedback geschickt. Bitte warte eine Minute.'
+		});
 		vi.stubGlobal('fetch', async () => new Response(null, { status: 429 }));
-		expect(await deliverFeedback(db, feedback, sender)).toMatchObject({ ok: false, status: 429 });
+		expect(await deliverFeedback(db, feedback, sender)).toEqual({
+			ok: false,
+			status: 429,
+			error: 'Für heute ist genug Feedback angekommen, danke! Bitte versuch es morgen wieder.'
+		});
 		vi.stubGlobal('fetch', async () => {
 			throw new Error('offline');
 		});
@@ -240,7 +260,7 @@ describe('takeFeedbackSlot in parallel', () => {
 				takeFeedbackSlot(db, 'ip:x', 5, { prefix: 'ip:', limit: 200 }, now)
 			)
 		);
-		expect(results.filter((result) => result === 'ok')).toHaveLength(1);
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
 		expect(await db.select().from(feedbackSends)).toHaveLength(1);
 	});
 });

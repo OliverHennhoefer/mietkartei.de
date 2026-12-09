@@ -6,8 +6,10 @@ import {
 	currentInstallation,
 	deliverFeedback,
 	feedbackMode,
+	oneLine,
 	parseFeedback,
 	readJson,
+	releaseFeedbackSlot,
 	takeFeedbackSlot
 } from '#lib/server/feedback.ts';
 import type { RequestHandler } from './$types';
@@ -27,19 +29,23 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	if (!read.ok) return json({ error: 'Ungültige Anfrage.' }, { status: read.status });
 	const body = (read.body ?? {}) as Record<string, unknown>;
 
+	const userAgent = oneLine(request.headers.get('user-agent') ?? '').slice(0, 300) || undefined;
 	const parsed = parseFeedback(body.title, body.description, {
 		...browserContext(body.context),
 		version: __APP_VERSION__,
 		installation: currentInstallation(),
-		userAgent: request.headers.get('user-agent')?.slice(0, 300) ?? undefined,
+		userAgent,
 		role: user.role
 	});
 	if (!parsed.ok) return json({ error: parsed.error }, { status: 400 });
 
 	const slot = await takeFeedbackSlot(locals.db, `user:${user.id}`, USER_DAILY_LIMIT);
-	if (slot !== 'ok') return json({ error: LIMIT_MESSAGES[slot] }, { status: 429 });
+	if (!slot.ok) return json({ error: LIMIT_MESSAGES[slot.reason] }, { status: 429 });
 
 	const delivery = await deliverFeedback(locals.db, parsed.feedback, user);
-	if (!delivery.ok) return json({ error: delivery.error }, { status: delivery.status });
+	if (!delivery.ok) {
+		await releaseFeedbackSlot(locals.db, slot.id);
+		return json({ error: delivery.error }, { status: delivery.status });
+	}
 	return json({ ok: true });
 };

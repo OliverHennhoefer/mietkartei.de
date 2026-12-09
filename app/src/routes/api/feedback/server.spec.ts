@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { outbox } from '#lib/server/db/schema.ts';
+import { feedbackSends, outbox } from '#lib/server/db/schema.ts';
 import { RELAY_DAILY_LIMIT, MIN_INTERVAL_MS } from '#lib/server/feedback.ts';
 import { outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
 import { POST } from './+server';
@@ -64,13 +64,17 @@ describe('POST /api/feedback', () => {
 			expect(await post(relayed, '198.51.100.250')).toMatchObject({ data: { status: 202 } });
 			vi.setSystemTime(Date.now() + MIN_INTERVAL_MS);
 		}
-		expect(await post(relayed, '198.51.100.250')).toMatchObject({ data: { status: 429 } });
+		expect(await post(relayed, '198.51.100.250')).toMatchObject({
+			data: { status: 429, body: { limit: 'daily' } }
+		});
 		expect(await post(relayed)).toMatchObject({ data: { status: 202 } });
 	});
 
 	it('takes one post a minute per address, valid or not', async () => {
 		expect(await post('{', '198.51.100.200')).toMatchObject({ data: { status: 400 } });
-		expect(await post(relayed, '198.51.100.200')).toMatchObject({ data: { status: 429 } });
+		expect(await post(relayed, '198.51.100.200')).toMatchObject({
+			data: { status: 429, body: { limit: 'too-soon' } }
+		});
 		expect(await db.select().from(outbox)).toHaveLength(0);
 	});
 
@@ -80,12 +84,13 @@ describe('POST /api/feedback', () => {
 		expect(await db.select().from(outbox)).toHaveLength(0);
 	});
 
-	it('answers 502 when the mail cannot be sent', async () => {
+	it('answers 502 when the mail cannot be sent and releases the slot', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(db, 'insert').mockImplementationOnce(() => {
 			throw new Error('outbox broken');
 		});
 		expect(await post(relayed)).toMatchObject({ data: { status: 502 } });
+		expect(await db.select().from(feedbackSends)).toHaveLength(0);
 	});
 
 	it('does not exist outside the hosted variant', async () => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { setDeadlineMail } from '#lib/server/deadline-mails.ts';
-import { tasks } from '#lib/server/db/schema.ts';
+import { feedbackSends, tasks } from '#lib/server/db/schema.ts';
 import { isJobRequest } from '#lib/server/jobs.ts';
 import { addChannel } from '#lib/server/notifications.ts';
 import { outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
@@ -81,6 +81,10 @@ describe('POST /api/jobs', () => {
 			'https://app.example.org',
 			false
 		);
+		await db.insert(feedbackSends).values({
+			sender: 'user:a',
+			createdAt: new Date('2026-11-01T06:00:00Z')
+		});
 		env.DEMO = true;
 		expect(await deadlineMails()).toEqual({
 			deadlineMails: 0,
@@ -88,6 +92,7 @@ describe('POST /api/jobs', () => {
 			deletedApplicants: 0,
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
+			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0
 		});
@@ -98,6 +103,7 @@ describe('POST /api/jobs', () => {
 			deletedApplicants: 0,
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
+			purgedFeedbackSends: 1,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0
 		});
@@ -107,6 +113,7 @@ describe('POST /api/jobs', () => {
 			deletedApplicants: 0,
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
+			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0
 		});
@@ -130,6 +137,7 @@ describe('POST /api/jobs', () => {
 			deletedApplicants: 0,
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
+			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0,
 			failed: ['deletedApplicants']
