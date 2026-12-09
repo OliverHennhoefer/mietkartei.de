@@ -188,6 +188,15 @@ export const variables = defineEnvVars({
 			'long random string, a secret on the hosted variant.',
 		schema: (value) => value || ''
 	},
+	FEEDBACK_URL: {
+		description:
+			'Where the feedback form in the app sends what people write: by default the central ' +
+			'endpoint of mietkartei.de (https://app.mietkartei.de/api/feedback), which mails it to the ' +
+			'developers, so a self-hosted instance reaches them as well. It sends the title, the ' +
+			'description and technical context (version, page, browser), never an email address or ' +
+			'data of the account. "off" hides the form. The hosted variant mails it itself.',
+		schema: (value) => value || 'https://app.mietkartei.de/api/feedback'
+	},
 	DEMO: {
 		description:
 			'"true" makes the instance the public demo: every visitor starts an account of their own ' +

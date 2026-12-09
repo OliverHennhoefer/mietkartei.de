@@ -3,11 +3,12 @@
 
 /**
  * Paths that accept every POST of a viewer: signing out, their own display settings, Hinweise and
- * calendar link, API keys, connecting an app, which gets read access only, and closing a Hinweis
- * on a page, which hides it only for them.
+ * calendar link, API keys, connecting an app, which gets read access only, closing a Hinweis
+ * on a page, which hides it only for them, and sending feedback, which changes nothing.
  */
 export const viewerPaths = new Set([
 	'/abmelden',
+	'/feedback',
 	'/einstellungen/benachrichtigungen',
 	'/einstellungen/darstellung',
 	'/einstellungen/kalender',

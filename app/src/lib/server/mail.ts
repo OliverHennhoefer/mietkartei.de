@@ -5,7 +5,14 @@ import { outbox } from './db/schema';
 // Mails are German, with a plain text part and, for the account mails, an HTML part laid out by
 // mail-layout.ts. The transport is chosen by MAIL_TRANSPORT, see env.ts.
 
-export type Mail = { to: string; subject: string; text: string; html?: string };
+export type Mail = {
+	to: string;
+	subject: string;
+	text: string;
+	html?: string;
+	/** Where answers go instead of MAIL_FROM, e.g. the sender of a feedback. */
+	replyTo?: string;
+};
 
 export async function sendMail(db: Database, mail: Mail): Promise<void> {
 	switch (MAIL_TRANSPORT) {
@@ -18,7 +25,8 @@ export async function sendMail(db: Database, mail: Mail): Promise<void> {
 					to: [mail.to],
 					subject: mail.subject,
 					text: mail.text,
-					...(mail.html ? { html: mail.html } : {})
+					...(mail.html ? { html: mail.html } : {}),
+					...(mail.replyTo ? { reply_to: mail.replyTo } : {})
 				}),
 				signal: AbortSignal.timeout(10_000)
 			});

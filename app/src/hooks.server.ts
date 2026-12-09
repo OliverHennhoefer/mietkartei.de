@@ -22,6 +22,8 @@ const publicPaths = new Set([
 	'/api/webhooks/stripe',
 	// Posted by server.js or worker.js with a token of the process instead of a session.
 	'/api/jobs',
+	// The central endpoint for the feedback of self-hosted instances, posted by their servers.
+	'/api/feedback',
 	'/health',
 	'/robots.txt',
 	// Fetched by the browser without the session cookie when the app is added to the home screen.

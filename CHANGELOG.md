@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Feedback direkt aus der App: „Feedback“ unten in der Seitenleiste öffnet ein kleines Formular mit Titel und Beschreibung, das mit technischen Angaben (Version, Seite, Browser) an die Entwickler geht. Selbst gehostete Installationen schicken es ohne E-Mail-Adresse an mietkartei.de; `FEEDBACK_URL=off` blendet es aus.
+
 ## [0.6.5] - 2026-12-08
 
 ### Geändert

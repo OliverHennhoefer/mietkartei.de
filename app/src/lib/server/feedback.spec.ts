@@ -1,0 +1,233 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database } from './db/index.ts';
+import { feedbackSends, outbox } from './db/schema.ts';
+import {
+	BODY_MAX_BYTES,
+	DESCRIPTION_MAX,
+	MIN_INTERVAL_MS,
+	USER_DAILY_LIMIT,
+	addressSender,
+	browserContext,
+	deliverFeedback,
+	feedbackMail,
+	feedbackMode,
+	parseFeedback,
+	parseRelayed,
+	readJson,
+	takeFeedbackSlot
+} from './feedback.ts';
+import { testDatabase } from './testing.ts';
+
+const env = vi.hoisted(() => ({
+	DEMO: false,
+	HOSTED: false,
+	FEEDBACK_URL: 'https://central.example/api/feedback',
+	MAIL_TRANSPORT: 'outbox',
+	MAIL_API_KEY: 'secret',
+	MAIL_FROM: 'noreply@example.org'
+}));
+vi.mock('$app/env/private', () => env);
+
+let db: Database;
+
+beforeEach(async () => {
+	db = await testDatabase();
+	Object.assign(env, {
+		DEMO: false,
+		HOSTED: false,
+		FEEDBACK_URL: 'https://central.example/api/feedback'
+	});
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+const sender = { accountId: 'a', email: 'a@example.org' };
+
+describe('feedbackMode', () => {
+	it('mails on the hosted variant, keeps it in the demo, relays or is off elsewhere', () => {
+		expect(feedbackMode()).toBe('relay');
+		env.FEEDBACK_URL = 'off';
+		expect(feedbackMode()).toBe('off');
+		env.HOSTED = true;
+		expect(feedbackMode()).toBe('hosted');
+		env.DEMO = true;
+		expect(feedbackMode()).toBe('demo');
+	});
+});
+
+describe('parseFeedback', () => {
+	it('keeps the title on one line and the description in paragraphs', () => {
+		const parsed = parseFeedback(
+			'  Export\r\nBcc: x@example.org  ',
+			'Zeile eins\r\n\r\n\r\n\r\nZeile zwei\u0007',
+			{}
+		);
+		expect(parsed).toEqual({
+			ok: true,
+			feedback: {
+				title: 'Export Bcc: x@example.org',
+				description: 'Zeile eins\n\nZeile zwei',
+				context: {}
+			}
+		});
+	});
+
+	it('refuses an empty title, a short description and one that is too long', () => {
+		expect(parseFeedback(' ', 'lang genug hier', {}).ok).toBe(false);
+		expect(parseFeedback('Titel', 'kurz', {}).ok).toBe(false);
+		expect(parseFeedback('Titel', 'x'.repeat(DESCRIPTION_MAX + 1), {}).ok).toBe(false);
+		expect(parseFeedback(42, 'lang genug hier', {}).ok).toBe(false);
+	});
+});
+
+describe('browserContext', () => {
+	it('keeps the known fields, clipped, and only a route without query', () => {
+		expect(
+			browserContext({
+				route: '/mieter/[id]',
+				viewport: '1440×900',
+				language: 'de-DE\n',
+				timeZone: 'x'.repeat(100),
+				name: 'Max Muster'
+			})
+		).toEqual({
+			route: '/mieter/[id]',
+			viewport: '1440×900',
+			language: 'de-DE',
+			timeZone: 'x'.repeat(60)
+		});
+		expect(browserContext({ route: '/mieter?name=Max' })).toEqual({});
+		expect(browserContext('nonsense')).toEqual({});
+	});
+});
+
+describe('parseRelayed', () => {
+	it('lets a relay name only a self-hosted installation', () => {
+		const relayed = (installation: string) =>
+			parseRelayed({
+				title: 'Titel',
+				description: 'Eine Beschreibung',
+				context: { installation, version: '1.0.0', accountId: 'x' }
+			});
+		expect(relayed('docker')).toMatchObject({
+			ok: true,
+			feedback: { context: { installation: 'docker', version: '1.0.0' } }
+		});
+		const hosted = relayed('hosted');
+		expect(hosted.ok && hosted.feedback.context).toEqual({ version: '1.0.0' });
+		expect(parseRelayed(null).ok).toBe(false);
+	});
+});
+
+describe('feedbackMail', () => {
+	it('is plain text with the context under the description', () => {
+		const mail = feedbackMail(
+			{
+				title: 'Export fehlt',
+				description: '<b>Bitte</b> als PDF',
+				context: { version: '0.7.0', installation: 'docker', route: '/bank', viewport: '390×844' }
+			},
+			{ relayed: true }
+		);
+		expect(mail.subject).toBe('Feedback: Export fehlt');
+		expect(mail.text).toContain('<b>Bitte</b> als PDF');
+		expect(mail.text).toContain(
+			'Installation: selbst gehostet (Docker), über den zentralen Endpunkt'
+		);
+		expect(mail.text).toContain('Seite: /bank');
+		expect(mail.text).not.toContain('Konto:');
+	});
+});
+
+describe('takeFeedbackSlot', () => {
+	it('allows one a minute and a few a day per sender', async () => {
+		let now = Date.UTC(2026, 11, 9, 12);
+		const take = (key = 'user:a') => takeFeedbackSlot(db, key, USER_DAILY_LIMIT, undefined, now);
+		expect(await take()).toBe('ok');
+		expect(await take()).toBe('too-soon');
+		expect(await take('user:b')).toBe('ok');
+		for (let i = 1; i < USER_DAILY_LIMIT; i++) {
+			now += MIN_INTERVAL_MS;
+			expect(await take()).toBe('ok');
+		}
+		now += MIN_INTERVAL_MS;
+		expect(await take()).toBe('daily');
+		now += 24 * 60 * 60 * 1000;
+		expect(await take()).toBe('ok');
+		// The rows of the day before are gone.
+		expect(await db.select().from(feedbackSends)).toHaveLength(1);
+	});
+
+	it('caps all senders of a prefix together', async () => {
+		const now = Date.UTC(2026, 11, 9, 12);
+		const global = { prefix: 'ip:', limit: 2 };
+		expect(await takeFeedbackSlot(db, 'ip:1', 5, global, now)).toBe('ok');
+		expect(await takeFeedbackSlot(db, 'ip:2', 5, global, now)).toBe('ok');
+		expect(await takeFeedbackSlot(db, 'ip:3', 5, global, now)).toBe('daily');
+		expect(await takeFeedbackSlot(db, 'user:a', 5, undefined, now)).toBe('ok');
+	});
+});
+
+describe('addressSender', () => {
+	it('keeps no address in the clear', async () => {
+		const key = await addressSender('203.0.113.7');
+		expect(key).toMatch(/^ip:[0-9a-f]{32}$/);
+		expect(key).not.toContain('203');
+		expect(await addressSender('203.0.113.7')).toBe(key);
+		expect(await addressSender('203.0.113.8')).not.toBe(key);
+	});
+});
+
+describe('deliverFeedback', () => {
+	const feedback = { title: 'Titel', description: 'Eine Beschreibung', context: {} };
+
+	it('mails it on the hosted variant with the account and a reply address', async () => {
+		env.HOSTED = true;
+		expect(await deliverFeedback(db, feedback, sender)).toEqual({ ok: true });
+		const [mail] = await db.select().from(outbox);
+		expect(mail.to).toBe('feedback@mietkartei.de');
+		expect(mail.text).toContain('Konto: a');
+	});
+
+	it('relays it from a self-hosted instance without account or address', async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 202 }));
+		vi.stubGlobal('fetch', fetch);
+		expect(await deliverFeedback(db, feedback, sender)).toEqual({ ok: true });
+		const [url, init] = fetch.mock.calls[0];
+		expect(url).toBe('https://central.example/api/feedback');
+		expect(String(init?.body)).not.toContain('a@example.org');
+		expect(JSON.parse(String(init?.body))).toEqual(feedback);
+		expect(await db.select().from(outbox)).toHaveLength(0);
+	});
+
+	it('passes on the limit of the central endpoint and hides other failures', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal('fetch', async () => new Response(null, { status: 429 }));
+		expect(await deliverFeedback(db, feedback, sender)).toMatchObject({ ok: false, status: 429 });
+		vi.stubGlobal('fetch', async () => {
+			throw new Error('offline');
+		});
+		expect(await deliverFeedback(db, feedback, sender)).toMatchObject({ ok: false, status: 502 });
+	});
+});
+
+describe('readJson', () => {
+	const post = (body: string, type = 'application/json') =>
+		new Request('http://localhost/feedback', {
+			method: 'POST',
+			body,
+			headers: { 'content-type': type }
+		});
+
+	it('reads JSON up to the size limit', async () => {
+		expect(await readJson(post('{"a":1}'))).toEqual({ ok: true, body: { a: 1 } });
+		expect(await readJson(post('{'))).toEqual({ ok: false, status: 400 });
+		expect(await readJson(post('{}', 'text/plain'))).toEqual({ ok: false, status: 415 });
+		expect(await readJson(post(`"${'x'.repeat(BODY_MAX_BYTES)}"`))).toEqual({
+			ok: false,
+			status: 413
+		});
+	});
+});

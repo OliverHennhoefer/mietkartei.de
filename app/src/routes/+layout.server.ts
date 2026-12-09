@@ -1,5 +1,6 @@
 import { DEMO, HOSTED } from '$app/env/private';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
+import { feedbackMode } from '#lib/server/feedback.ts';
 import { hiddenNavSections } from '#lib/server/preferences.ts';
 import type { LayoutServerLoad } from './$types';
 
@@ -18,6 +19,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		// Only app.mietkartei.de and its demo link the privacy policy and the processing agreement
 		// on the website; a self-hosted instance, also on Cloudflare, has another operator.
 		hosted: HOSTED,
-		notice: locals.user ? await billingNotice(locals) : undefined
+		notice: locals.user ? await billingNotice(locals) : undefined,
+		// How the feedback form at the foot of the sidebar sends; 'off' hides it (FEEDBACK_URL).
+		feedback: feedbackMode()
 	};
 };

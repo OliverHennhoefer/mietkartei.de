@@ -155,6 +155,10 @@ pmtiles extract https://build.protomaps.com/20261025.pmtiles deutschland.pmtiles
 
 Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.pmtiles`. mietkartei fragt dann einmal je Adresse beim Geocoder von OpenStreetMap nach, wo ein Objekt liegt; übermittelt wird nur die Adresse. Mit `GEOCODER_URL=off` unterbleibt das, die Karte zeigt dann die Gegend der Postleitzahl.
 
+## Feedback
+
+Über „Feedback“ unten in der Seitenleiste schicken die Nutzer deiner Installation Wünsche und Fehler direkt an die Entwickler von mietkartei, nicht an dich. Das Formular sagt ihnen das. Dein Server leitet dazu Titel, Beschreibung und technische Angaben (Version, Art der Installation, Seite ohne Inhalte, Browser, Fenstergröße, Sprache, Zeitzone, Farbschema, Rolle im Konto) an `https://app.mietkartei.de/api/feedback` weiter, ohne E-Mail-Adresse und ohne Daten aus dem Konto. Jeder Nutzer kann höchstens drei Feedbacks am Tag schicken. Mit `FEEDBACK_URL=off` verschwindet das Formular.
+
 ## Weiterführend
 
 - Alle Einstellungen über Umgebungsvariablen, etwa für den Mailversand, stehen in der [Beschreibung der Anwendung](https://github.com/OliverHennhoefer/mietkartei.de/blob/main/app/README.md).
