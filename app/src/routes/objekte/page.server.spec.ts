@@ -114,7 +114,7 @@ describe('objekte/[id]', () => {
 
 	it('adds units and lists them with their occupancy', async () => {
 		expect(await run(propertyActions.createUnit, { params: params(), form: unit })).toEqual({
-			data: { created: 'DG' }
+			data: { created: 'DG', id: expect.any(String) }
 		});
 		expect(
 			await run(propertyActions.createUnit, { params: params(), form: { ...unit, kind: 'burg' } })
