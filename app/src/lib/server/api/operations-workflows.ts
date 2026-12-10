@@ -14,11 +14,11 @@ import {
 	taskCategories
 } from '../db/schema';
 import { listExpenses } from '../expenses';
-import { getLetting } from '../lettings';
+import { getApplicant, getLetting } from '../lettings';
 import { getCategory, getCostItem, getKey } from '../operating-costs';
 import { listServiceProviders } from '../service-providers';
 import { getTask } from '../tasks';
-import { cents, date, flag, id, ids, integer, number, oneOf, text } from './fields';
+import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
 
@@ -1089,6 +1089,7 @@ const applicantFields: Record<string, ActionField> = {
 	salutation: text('Salutation.', 50),
 	firstName: text('First name.', 100),
 	lastName: text('Last name.', 100),
+	birthDate: date('Birth date.'),
 	email: text('E-mail.', 254),
 	phone: text('Phone.', 50),
 	street: text('Street of their current address.'),
@@ -1100,9 +1101,12 @@ const applicantFields: Record<string, ActionField> = {
 	employer: text('Employer.', 120),
 	netIncome: cents('Monthly net income of the household.'),
 	pets: text('Pets.'),
+	insolvency: yesNo('Whether they went through an insolvency in the last five years.'),
+	hasWbs: yesNo('Whether they hold a Wohnberechtigungsschein.'),
 	moveInDate: date('Wished move-in day.'),
 	coFirstName: text('First name of a second adult.', 100),
 	coLastName: text('Last name of a second adult.', 100),
+	coBirthDate: date('Birth date of the second adult.'),
 	coOccupation: text('Occupation of the second adult.', 120),
 	coEmployer: text('Employer of the second adult.', 120),
 	message: text('Their message.', 2000),
@@ -1212,10 +1216,12 @@ const lettingOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_applicant',
-		description: `Changes an applicant’s details, viewing, notes and rating. ${ALL}`,
+		description: `Changes an applicant’s details, viewing, notes and rating. ${KEEP}`,
 		path: '/applicants/{id}',
 		fields: { ...applicantKeys, ...applicantFields },
-		required: ['id', 'lettingId', 'firstName', 'lastName'],
+		required: ['id', 'lettingId'],
+		current: ({ db, caller }, input) =>
+			getApplicant(db, caller.user.accountId, String(input.lettingId), String(input.id)),
 		route: '/vermietung/[id]/interessenten/[applicantId]',
 		action: 'update',
 		params: applicantParams,

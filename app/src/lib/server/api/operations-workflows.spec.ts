@@ -4,6 +4,7 @@ import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
 import { listExpenses } from '../expenses';
 import { getLease } from '../leases';
+import { getApplicant } from '../lettings';
 import { listServiceProviders } from '../service-providers';
 import { getTask } from '../tasks';
 import { getCategory, getCostItem, getKey } from '../operating-costs';
@@ -145,13 +146,31 @@ describe('workflow tools', () => {
 			minutes: 20,
 			capacity: 2
 		});
-		await call('add_applicant', { id: lettingId, firstName: 'Max', lastName: 'Neu' });
+		await call('add_applicant', {
+			id: lettingId,
+			firstName: 'Max',
+			lastName: 'Neu',
+			birthDate: '1990-04-01',
+			insolvency: false,
+			hasWbs: true,
+			notes: 'Ruft zurück'
+		});
 		const letting = (await call('get_letting', { id: lettingId })) as {
 			applicants: { id: string }[];
 			slots: unknown[];
 		};
 		expect(letting.slots).toHaveLength(3);
 		expect(JSON.stringify(letting)).not.toContain('TokenHash');
+		const applicantId = letting.applicants[0].id;
+		await call('update_applicant', { id: applicantId, lettingId, rating: 4 });
+		expect(await getApplicant(db, 'a', String(lettingId), applicantId)).toMatchObject({
+			firstName: 'Max',
+			birthDate: '1990-04-01',
+			insolvency: false,
+			hasWbs: true,
+			rating: 4,
+			notes: 'Ruft zurück'
+		});
 		const accepted = await call('accept_applicant', {
 			id: letting.applicants[0].id,
 			lettingId

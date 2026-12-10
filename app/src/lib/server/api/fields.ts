@@ -53,6 +53,14 @@ export const number = (description: string, minimum?: number, maximum?: number):
 
 export const flag = (description: string): ActionField => ({ type: 'boolean', description });
 
+/** A yes/no select of the forms: true, false, or left out for not answered. */
+export const yesNo = (description: string): ActionField => ({
+	type: 'boolean',
+	description,
+	on: 'ja',
+	off: 'nein'
+});
+
 export const oneOf = (values: readonly string[], description: string): ActionField => ({
 	type: 'string',
 	enum: values,

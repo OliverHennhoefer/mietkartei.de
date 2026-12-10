@@ -19,6 +19,8 @@ export type ActionField = Field & {
 	list?: true;
 	as?: string;
 	on?: string;
+	/** What a yes/no select sends when false; without it, false sends nothing. */
+	off?: string;
 	/** Not sent as it is; extraForm makes form fields of it. */
 	skip?: true;
 };
@@ -86,6 +88,7 @@ export function centsText(cents: number): string {
 }
 
 function formValue(field: ActionField | undefined, value: unknown): FormValue | undefined {
+	if (value === false && field?.off) return field.off;
 	if (value === undefined || value === null || value === false || value === '') return undefined;
 	if (value === true) return field?.on ?? true;
 	if (field?.money && typeof value === 'number') return centsText(value);
@@ -106,8 +109,8 @@ function notFound(): never {
 export function pageOperation(spec: PageOperationSpec): Operation {
 	const properties = Object.fromEntries(
 		Object.entries(spec.fields).map(([name, field]) => {
-			const { money, list, as, on, skip, ...plain } = field;
-			void [money, list, as, on, skip];
+			const { money, list, as, on, off, skip, ...plain } = field;
+			void [money, list, as, on, off, skip];
 			return [name, plain as Field];
 		})
 	);
