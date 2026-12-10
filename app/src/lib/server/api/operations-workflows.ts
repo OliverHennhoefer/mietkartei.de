@@ -659,7 +659,12 @@ const propertyOperations: Operation[] = [
 		fields: { id: id('property'), ...meterFields },
 		required: ['id', 'kind', 'unit'],
 		route: '/objekte/[id]/zaehler',
-		action: 'createMeter'
+		action: 'createMeter',
+		// The page goes on to the new meter: /objekte/<property>/zaehler?meter=<id>.
+		result: (_, outcome) => ({
+			ok: true,
+			id: new URLSearchParams(outcome.location?.split('?')[1]).get('meter')
+		})
 	}),
 	pageOperation({
 		name: 'update_meter_reading',
@@ -838,6 +843,7 @@ const everydayOperations: Operation[] = [
 		current: async ({ db, caller }, input) =>
 			(await listExpenses(db, caller.user.accountId, { id: String(input.id) }))[0],
 		keep: ['propertyId', 'unitId'],
+		exclusive: ['propertyId', 'unitId'],
 		extraForm: expenseScope
 	}),
 	pageOperation({
@@ -862,6 +868,7 @@ const everydayOperations: Operation[] = [
 		route: '/aufgaben',
 		action: 'update',
 		current: ({ db, caller }, input) => getTask(db, caller.user.accountId, String(input.id)),
+		exclusive: ['propertyId', 'leaseId'],
 		extraForm: (input) => ({ link: tagged(input, { leaseId: 'lease', propertyId: 'property' }) })
 	}),
 	pageOperation({

@@ -100,6 +100,11 @@ describe('workflow tools', () => {
 			leaseId: ids.leaseId,
 			dueDate: '2027-03-01'
 		});
+		await call('update_task', { id: task.id, propertyId: ids.propertyId });
+		expect(await getTask(db, 'a', String(task.id))).toMatchObject({
+			propertyId: ids.propertyId,
+			leaseId: null
+		});
 		await call('delete_task', { id: task.id });
 		expect(await getTask(db, 'a', String(task.id))).toBeUndefined();
 
@@ -115,6 +120,11 @@ describe('workflow tools', () => {
 			amount: 35000,
 			unitId: ids.unitId,
 			description: 'Rohrbruch'
+		});
+		await call('update_expense', { id: expense.id, propertyId: ids.propertyId });
+		expect((await listExpenses(db, 'a', { id: String(expense.id) }))[0]).toMatchObject({
+			propertyId: ids.propertyId,
+			unitId: null
 		});
 	});
 
@@ -145,6 +155,17 @@ describe('workflow tools', () => {
 			lettingId
 		});
 		expect(accepted).toMatchObject({ unitId: ids.unitId, tenantIds: [expect.any(String)] });
+	});
+
+	it('answer the id of a new meter, so its readings can follow', async () => {
+		const meter = await call('create_meter', {
+			id: ids.propertyId,
+			unitId: ids.unitId,
+			kind: 'cold_water',
+			unit: 'm³'
+		});
+		expect(meter.id).not.toBe(ids.propertyId);
+		await call('record_meter_reading', { id: meter.id, date: '2026-01-01', value: 12.5 });
 	});
 
 	it('answer a refusal of the page with its message', async () => {

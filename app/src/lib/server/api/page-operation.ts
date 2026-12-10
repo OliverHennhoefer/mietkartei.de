@@ -44,6 +44,11 @@ export type PageOperationSpec = {
 	 * so fields left out keep their value. Undefined when the record does not exist.
 	 */
 	current?: (context: ApiContext, input: Input) => Promise<Record<string, unknown> | undefined>;
+	/**
+	 * Fields of which a record has at most one, e.g. a task's propertyId and leaseId: one given in
+	 * the input replaces the current value of the others.
+	 */
+	exclusive?: string[];
 	/** Values of `current` the form needs although the tool does not take them. */
 	keep?: string[];
 	/** Form fields built from the input, e.g. `scope=property:<id>` from propertyId. */
@@ -128,6 +133,10 @@ export function pageOperation(spec: PageOperationSpec): Operation {
 				const current = await spec.current(context, input);
 				if (!current) notFound();
 				const kept = new Set([...Object.keys(spec.fields), ...(spec.keep ?? [])]);
+				const exclusive = spec.exclusive ?? [];
+				if (exclusive.some((name) => input[name] !== undefined)) {
+					for (const name of exclusive) kept.delete(name);
+				}
 				values = {
 					...Object.fromEntries(Object.entries(current).filter(([name]) => kept.has(name))),
 					...input
