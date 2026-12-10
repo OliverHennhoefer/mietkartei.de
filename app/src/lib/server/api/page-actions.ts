@@ -1,4 +1,4 @@
-import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
+import { isActionFailure, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import { AMOUNT_INPUT_FIELD } from '../../forms/fields';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
@@ -137,6 +137,5 @@ export async function runPageAction(
 	if (isActionFailure(result)) {
 		throw new ApiError(result.status === 404 ? 404 : 400, 'refused', failureMessage(result.data));
 	}
-	if (isHttpError(result)) throw result;
 	return result && typeof result === 'object' ? { data: result as Record<string, unknown> } : {};
 }

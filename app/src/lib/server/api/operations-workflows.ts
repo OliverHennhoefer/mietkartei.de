@@ -717,7 +717,7 @@ const propertyOperations: Operation[] = [
 		description: 'Records an insurance policy of a property.',
 		path: '/properties/{id}/insurance',
 		fields: { id: id('property'), ...policyFields },
-		required: ['id', 'kind', 'insurer'],
+		required: ['id', 'kind', 'insurer', 'annualPremium', 'renewalDate', 'noticeMonths'],
 		route: '/objekte/[id]/versicherungen',
 		action: 'create'
 	}),
@@ -726,7 +726,15 @@ const propertyOperations: Operation[] = [
 		description: `Changes an insurance policy. ${ALL}`,
 		path: '/insurance/{id}',
 		fields: { id: id('insurance policy'), propertyId: id('property'), ...policyFields },
-		required: ['id', 'propertyId', 'kind', 'insurer'],
+		required: [
+			'id',
+			'propertyId',
+			'kind',
+			'insurer',
+			'annualPremium',
+			'renewalDate',
+			'noticeMonths'
+		],
 		route: '/objekte/[id]/versicherungen/[policyId]',
 		action: 'update',
 		params: paramsFrom({ id: 'propertyId', policyId: 'id' }),
