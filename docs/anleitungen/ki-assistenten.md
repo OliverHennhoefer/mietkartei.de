@@ -75,30 +75,36 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 
 **Lesen** kann der Assistent Objekte und Einheiten, Mieter, Mietverträge mit Mietänderungen und Kaution, das Mietkonto jedes Vertrags, Salden und Rückstände, den Mahnstand mit Verzugszinsen, Belege, Kostenarten und Umlageschlüssel, Betriebskostenabrechnungen, Hausgeldabrechnungen von Eigentumswohnungen, Ausgaben, Bankumsätze mit dem Zuordnungsvorschlag, Zähler mit dem letzten Stand, Dienstleister, Dokumente mit ihrer Zuordnung, die Auswertung, die [Steuerübersicht](steuer.md) je Objekt und Jahr, Fristen und Aufgaben. Zu jeder gesetzlichen Frist nennt mietkartei die Rechtsgrundlage, und den Wortlaut der Paragraphen, die mietkartei anwendet (Mietrecht des BGB, Betriebskostenverordnung, Heizkostenverordnung, CO2-Kostenaufteilungsgesetz und einzelne Paragraphen des EStG), liest der Assistent in der aktuellen Fassung von [gesetze-im-internet.de](https://www.gesetze-im-internet.de/). So zitiert er das Gesetz statt aus dem Gedächtnis. Eine Rechtsberatung ersetzt das nicht.
 
-**Schreiben** darf der Assistent mit Schreibrechten nur Dinge, die etwas hinzufügen:
+**Schreiben** kann der Assistent mit Schreibrechten fast alles, was du auch in mietkartei selbst machst:
 
-- eine Zahlung auf dem Mietkonto buchen,
-- eine Aufgabe anlegen,
-- eine Aufgabe erledigen,
-- einen Beleg der Betriebskosten erfassen, bei einer Eigentumswohnung mit den Zahlen der Hausgeldabrechnung,
-- eine Ausgabe erfassen, etwa eine Handwerkerrechnung, für eine Einheit, ein Objekt oder den ganzen Bestand,
-- einen Zählerstand eintragen,
-- einen offenen Bankumsatz einem Mietvertrag zuordnen (als Miete oder Kaution) oder als Ausgabe buchen,
-- ein Dokument zuordnen, etwa eine Rechnung aus dem Posteingang der Ausgabe, zu der sie gehört.
+- Objekte, Einheiten und Mieter anlegen, ändern, archivieren und wieder zurückholen,
+- Mietverträge anlegen und ändern, Mieter hinzufügen, den Personenstand fortschreiben, eine Kündigung mit Vertragsende eintragen,
+- die Kaution buchen und abrechnen,
+- Zahlungen und Korrekturen auf dem Mietkonto buchen, Zahlungserinnerungen und Mahnungen schreiben,
+- Mietänderungen, Staffelstufen, Indexmieterhöhungen und Mieterhöhungen auf die Vergleichsmiete samt Zustimmung eintragen,
+- Belege, Kostenarten, Umlageschlüssel und Abrechnungskreise pflegen, die Betriebskostenabrechnung erstellen, freigeben und die Zustellung eintragen,
+- Hausgeldabrechnungen, Zähler und Zählerstände, Versicherungen, AfA, Schuldzinsen und Finanzierung erfassen,
+- Ausgaben, Aufgaben und Dienstleister anlegen, ändern und löschen,
+- Bankumsätze zuordnen, ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
+- eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
+- den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
+- Dokumente hochladen, lesen und zuordnen.
 
-So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab und trägt sie ein. Die Datei selbst legt er nicht in mietkartei ab, das machst du weiterhin unter **Dokumente**, beim Beleg oder bei der Ausgabe, oder ein Programm lädt sie über die [REST-API](#dokumente-hochladen) hoch.
+So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
 
-Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
+Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei. Lehnt mietkartei eine Eingabe ab, bekommt der Assistent dieselbe Meldung, die du im Formular sehen würdest, und kann sie dir erklären. Briefe wie Mahnungen, Mieterhöhungen und Abrechnungen erstellt der Assistent nur. Ausdrucken oder verschicken musst du sie weiterhin selbst.
 
-Löschen kann der Assistent nichts, ändern nur die Zuordnung eines Dokuments. Gute Clients fragen vor jedem Schreiben nach, ob sie das wirklich tun sollen. Jede Änderung steht unter deinem Namen im Protokoll unter **Einstellungen → Protokoll**.
+Nicht erreichbar sind dein Konto und deine Einstellungen, Zugänge für Mitverwalter, das Abo, das Verbinden von Bankkonten mit dem Kontoabruf, die Datenübernahme aus Dateien und Übergabeprotokolle.
+
+Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Bei allem anderen schaut der Assistent nach einem Fehler besser erst nach, ob der Eintrag schon da ist. Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
+
+Löschen kann der Assistent nur, was du auch in mietkartei löschen kannst, also etwa keinen Mieter mit Mietvertrag. Löschen, Beenden und Zurücknehmen sind als folgenreich gekennzeichnet, gute Clients fragen dann vorher nach. Jede Änderung steht unter deinem Namen im Protokoll unter **Einstellungen → Protokoll**.
 
 Außerdem gilt:
 
 - Hast du als Mitverwalter nur **Lesezugriff** auf ein Konto, darf auch der Assistent nur lesen, egal welche Rechte du beim Anlegen gewählt hast.
 - Läuft dein Testzeitraum ohne Abo ab, ist das Konto schreibgeschützt, auch für den Assistenten.
 - Änderst du dein Passwort, werden alle deine Schlüssel widerrufen und alle Apps getrennt. Einzelne Schlüssel und Apps widerrufst du unter **Einstellungen → KI-Assistenten**.
-
-Mahnungen, Mieterhöhungen und Abrechnungen erstellst du weiterhin in mietkartei selbst. Der Assistent kann dir aber sagen, was ansteht und welche Beträge offen sind.
 
 ## REST-API
 

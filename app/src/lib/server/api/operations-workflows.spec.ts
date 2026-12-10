@@ -1,0 +1,358 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, today } from '../../dates';
+import type { ApiCaller } from '../api-keys';
+import type { Database } from '../db';
+import { listExpenses } from '../expenses';
+import { getLease } from '../leases';
+import { getApplicant } from '../lettings';
+import { listServiceProviders } from '../service-providers';
+import { getTask } from '../tasks';
+import { getCategory, getCostItem, getKey } from '../operating-costs';
+import { listContraAccounts } from '../bank/contra-accounts';
+import { ownerA, seedCostItem, seedLease, seedTenant, seedUnit, testDatabase } from '../testing';
+import { handleMessage } from './mcp';
+import { operationByName, operations } from './operations';
+import { hasPageAction } from './page-actions';
+import { runOperation } from './request';
+
+vi.mock(import('$app/env/private'), async (importOriginal) => ({
+	...(await importOriginal()),
+	GEOCODER_URL: 'off'
+}));
+
+let db: Database;
+const writer: ApiCaller = { user: ownerA, scope: 'write', keyId: 'key-a' };
+let ids: { propertyId: string; unitId: string; tenantId: string; leaseId: string };
+
+const call = (name: string, input: Record<string, unknown> = {}) =>
+	runOperation(db, writer, operationByName.get(name)!, input) as Promise<Record<string, unknown>>;
+
+beforeEach(async () => {
+	db = await testDatabase();
+	const { propertyId, unitId } = await seedUnit(db, 'a');
+	const tenantId = await seedTenant(db, 'a');
+	const leaseId = await seedLease(db, 'a', unitId, { tenantIds: [tenantId] });
+	ids = { propertyId, unitId, tenantId, leaseId };
+});
+
+describe('page operations', () => {
+	it('name an action every page offers', async () => {
+		const missing = [];
+		for (const operation of operations) {
+			if (!operation.pageAction) continue;
+			const { route, action } = operation.pageAction;
+			if (!(await hasPageAction(route, action)))
+				missing.push(`${operation.name}: ${route} ${action}`);
+		}
+		expect(missing).toEqual([]);
+	});
+});
+
+describe('workflow tools', () => {
+	it('change the rent and book a correction on the Mietkonto', async () => {
+		const from = '2026-01-01';
+		await call('record_rent_change', {
+			id: ids.leaseId,
+			validFrom: from,
+			baseRent: 70000,
+			operatingCostPrepayment: 16000,
+			reason: 'manual'
+		});
+		expect((await call('get_lease', { id: ids.leaseId })).rentChanges).toEqual(
+			expect.arrayContaining([expect.objectContaining({ validFrom: from, baseRent: 70000 })])
+		);
+		await call('record_ledger_adjustment', {
+			id: ids.leaseId,
+			date: '2026-01-15',
+			side: 'claim',
+			amount: 12000,
+			note: 'Schlüssel nachgemacht'
+		});
+		const ledger = (await call('get_rent_ledger', { id: ids.leaseId })) as unknown as {
+			lines?: { note?: string }[];
+		};
+		expect(JSON.stringify(ledger)).toContain('Schlüssel nachgemacht');
+	});
+
+	it('create a statement draft and delete it again', async () => {
+		await seedCostItem(db, 'a', ids.propertyId);
+		const { id } = await call('create_statement', {
+			propertyId: ids.propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		expect(await call('get_statement', { id })).toMatchObject({ statement: { id } });
+		await call('delete_statement', { id });
+		await expect(call('get_statement', { id })).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('keep the fields left out of a change', async () => {
+		await call('create_service_provider', { name: 'Klempner Kurz', phone: '030 1' });
+		const [provider] = await listServiceProviders(db, 'a');
+		await call('update_service_provider', { id: provider.id, service: 'Sanitär' });
+		expect((await listServiceProviders(db, 'a'))[0]).toMatchObject({
+			name: 'Klempner Kurz',
+			phone: '030 1',
+			service: 'Sanitär'
+		});
+
+		const task = await call('create_task', { title: 'Dach prüfen', leaseId: ids.leaseId });
+		await call('update_task', { id: task.id, dueDate: '2027-03-01' });
+		expect(await getTask(db, 'a', String(task.id))).toMatchObject({
+			title: 'Dach prüfen',
+			leaseId: ids.leaseId,
+			dueDate: '2027-03-01'
+		});
+		await call('update_task', { id: task.id, propertyId: ids.propertyId });
+		expect(await getTask(db, 'a', String(task.id))).toMatchObject({
+			propertyId: ids.propertyId,
+			leaseId: null
+		});
+		await call('delete_task', { id: task.id });
+		expect(await getTask(db, 'a', String(task.id))).toBeUndefined();
+
+		const expense = await call('create_expense', {
+			date: '2026-02-01',
+			amount: 30000,
+			category: 'maintenance',
+			description: 'Rohrbruch',
+			unitId: ids.unitId
+		});
+		await call('update_expense', { id: expense.id, amount: 35000 });
+		expect((await listExpenses(db, 'a', { id: String(expense.id) }))[0]).toMatchObject({
+			amount: 35000,
+			unitId: ids.unitId,
+			description: 'Rohrbruch'
+		});
+		await call('update_expense', { id: expense.id, propertyId: ids.propertyId });
+		expect((await listExpenses(db, 'a', { id: String(expense.id) }))[0]).toMatchObject({
+			propertyId: ids.propertyId,
+			unitId: null
+		});
+	});
+
+	it('run a Neuvermietung up to the Zusage', async () => {
+		const day = addDays(today(), 7);
+		const { id: lettingId } = await call('create_letting', {
+			unitId: ids.unitId,
+			availableFrom: day,
+			baseRent: 72000
+		});
+		await call('add_viewing_slots', {
+			id: lettingId,
+			date: day,
+			from: '17:00',
+			to: '18:00',
+			minutes: 20,
+			capacity: 2
+		});
+		await call('add_applicant', {
+			id: lettingId,
+			firstName: 'Max',
+			lastName: 'Neu',
+			birthDate: '1990-04-01',
+			insolvency: false,
+			hasWbs: true,
+			notes: 'Ruft zurück'
+		});
+		const letting = (await call('get_letting', { id: lettingId })) as {
+			applicants: { id: string }[];
+			slots: unknown[];
+		};
+		expect(letting.slots).toHaveLength(3);
+		expect(JSON.stringify(letting)).not.toContain('TokenHash');
+		const applicantId = letting.applicants[0].id;
+		await call('update_applicant', { id: applicantId, lettingId, rating: 4 });
+		expect(await getApplicant(db, 'a', String(lettingId), applicantId)).toMatchObject({
+			firstName: 'Max',
+			birthDate: '1990-04-01',
+			insolvency: false,
+			hasWbs: true,
+			rating: 4,
+			notes: 'Ruft zurück'
+		});
+		const accepted = await call('accept_applicant', {
+			id: letting.applicants[0].id,
+			lettingId
+		});
+		expect(accepted).toMatchObject({ unitId: ids.unitId, tenantIds: [expect.any(String)] });
+	});
+
+	it('answer the id of a new meter, so its readings can follow', async () => {
+		const meter = await call('create_meter', {
+			id: ids.propertyId,
+			unitId: ids.unitId,
+			kind: 'cold_water',
+			unit: 'm³'
+		});
+		expect(meter.id).not.toBe(ids.propertyId);
+		await call('record_meter_reading', { id: meter.id, date: '2026-01-01', value: 12.5 });
+	});
+
+	it('answer a refusal of the page with its message', async () => {
+		await expect(call('delete_tenant', { id: ids.tenantId })).rejects.toMatchObject({
+			status: 400,
+			message: expect.stringMatching(/\w+ \w+/)
+		});
+		expect(await getLease(db, 'a', ids.leaseId)).toBeDefined();
+	});
+});
+
+describe('document tools over MCP', () => {
+	it('upload a file as base64 and hand it back as an image', async () => {
+		const png =
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const upload = await handleMessage(db, writer, {
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'tools/call',
+			params: {
+				name: 'upload_document_content',
+				arguments: {
+					fileName: 'zaehler.png',
+					mimeType: 'image/png',
+					contentBase64: png,
+					leaseId: ids.leaseId
+				}
+			}
+		});
+		const document = (upload as { result: { structuredContent: { id: string } } }).result
+			.structuredContent;
+		expect(document).toMatchObject({ leaseId: ids.leaseId, mimeType: 'image/png' });
+		const read = await handleMessage(db, writer, {
+			jsonrpc: '2.0',
+			id: 2,
+			method: 'tools/call',
+			params: { name: 'read_document', arguments: { id: document.id } }
+		});
+		expect(read).toMatchObject({
+			result: { content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] }
+		});
+	});
+});
+
+describe('more tools', () => {
+	it('change cost items, categories and keys, keeping what is left out', async () => {
+		const itemId = await seedCostItem(db, 'a', ids.propertyId);
+		await call('update_cost_item', { id: itemId, supplier: 'Stadtkasse' });
+		expect(await getCostItem(db, 'a', itemId)).toMatchObject({
+			description: 'Grundsteuer',
+			supplier: 'Stadtkasse'
+		});
+		const item = await getCostItem(db, 'a', itemId);
+		await call('update_cost_category', { id: item!.categoryId, sortOrder: 7 });
+		expect(await getCategory(db, 'a', item!.categoryId)).toMatchObject({ sortOrder: 7 });
+		await call('create_allocation_key', {
+			name: 'MEA',
+			kind: 'custom',
+			propertyId: ids.propertyId
+		});
+		const keys = (await call('list_allocation_keys')) as unknown as { id: string; name: string }[];
+		const key = keys.find((row) => row.name === 'MEA')!;
+		await call('set_allocation_key_shares', { id: key.id, shares: `${ids.unitId}:85` });
+		await call('update_allocation_key', { id: key.id, name: 'Miteigentumsanteile' });
+		expect(await getKey(db, 'a', key.id)).toMatchObject({ name: 'Miteigentumsanteile' });
+	});
+
+	it('keep bank rules, contra accounts, insurance and circles', async () => {
+		await call('create_bank_rule', {
+			name: 'Miete Muster',
+			leaseId: ids.leaseId,
+			field: 'counterpartName',
+			pattern: 'Muster'
+		});
+		const [rule] = (await call('list_bank_rules')) as unknown as { id: string }[];
+		await call('update_bank_rule', {
+			id: rule.id,
+			name: 'Miete Muster',
+			leaseId: ids.leaseId,
+			field: 'counterpartName',
+			pattern: 'Mustermann'
+		});
+		expect(await call('list_bank_rules')).toEqual([
+			expect.objectContaining({ pattern: 'Mustermann' })
+		]);
+		await call('create_contra_account', { name: 'Privat', kind: 'private' });
+		const [account] = await listContraAccounts(db, 'a');
+		await call('update_contra_account', { id: account.id, number: '1800' });
+		expect((await listContraAccounts(db, 'a'))[0]).toMatchObject({
+			name: 'Privat',
+			number: '1800'
+		});
+
+		const created = await call('create_insurance_policy', {
+			id: ids.propertyId,
+			kind: 'building',
+			insurer: 'Allianz',
+			annualPremium: 45000,
+			renewalDate: '2027-01-01',
+			noticeMonths: 3
+		});
+		const [policy] = (await call('list_insurance_policies', { id: ids.propertyId })) as unknown as {
+			id: string;
+		}[];
+		expect(created.id).toBe(policy.id);
+		await call('update_insurance_policy', {
+			id: created.id,
+			propertyId: ids.propertyId,
+			kind: 'building',
+			insurer: 'HUK',
+			annualPremium: 45000,
+			renewalDate: '2027-01-01',
+			noticeMonths: 3
+		});
+		expect(await call('list_insurance_policies', { id: ids.propertyId })).toEqual([
+			expect.objectContaining({ insurer: 'HUK' })
+		]);
+		await expect(call('list_insurance_policies', { id: 'fremd' })).rejects.toMatchObject({
+			status: 404
+		});
+		const circle = await call('create_billing_circle', {
+			id: ids.propertyId,
+			name: 'Aufzug',
+			unitIds: ids.unitId
+		});
+		expect(await call('list_billing_circles', { propertyId: ids.propertyId })).toEqual([
+			expect.objectContaining({ id: circle.id, name: 'Aufzug' })
+		]);
+	});
+
+	it('change a Neuvermietung and reopen a task', async () => {
+		const { id } = await call('create_letting', {
+			unitId: ids.unitId,
+			availableFrom: addDays(today(), 30),
+			baseRent: 72000
+		});
+		await call('update_letting', { id, baseRent: 75000 });
+		expect(await call('list_lettings')).toEqual([expect.objectContaining({ baseRent: 75000 })]);
+		await expect(call('get_letting', { id: 'fremd' })).rejects.toMatchObject({ status: 404 });
+		await expect(call('update_letting', { id: 'fremd', baseRent: 1 })).rejects.toMatchObject({
+			status: 404
+		});
+
+		const task = await call('create_task', { title: 'Zähler ablesen' });
+		await call('complete_task', { id: task.id });
+		await call('reopen_task', { id: task.id });
+		expect(await getTask(db, 'a', String(task.id))).toMatchObject({ done: false });
+	});
+
+	it('refuse a broken upload and an unknown document', async () => {
+		const tool = (name: string, args: Record<string, unknown>) =>
+			handleMessage(db, writer, {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name, arguments: args }
+			});
+		expect(
+			await tool('upload_document_content', {
+				fileName: 'x.pdf',
+				mimeType: 'application/pdf',
+				contentBase64: '%%%'
+			})
+		).toMatchObject({ result: { isError: true } });
+		expect(await tool('read_document', { id: 'fremd' })).toMatchObject({
+			result: { isError: true }
+		});
+	});
+});

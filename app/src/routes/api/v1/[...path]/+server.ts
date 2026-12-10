@@ -20,7 +20,10 @@ function pattern(path: string): RegExp {
 	return new RegExp(`^${path.replace('{id}', '([^/]+)')}$`);
 }
 
-const routes = operations.map((operation) => ({ operation, pattern: pattern(operation.path) }));
+// Tools that answer a file as MCP content are not offered here; download_document is.
+const restOperations = operations.filter((operation) => !operation.mcpOnly);
+
+const routes = restOperations.map((operation) => ({ operation, pattern: pattern(operation.path) }));
 
 function match(method: string, path: string): { operation: Operation; id?: string } | undefined {
 	for (const route of routes) {
@@ -35,7 +38,7 @@ function match(method: string, path: string): { operation: Operation; id?: strin
 /** The operations as a table of contents, for people writing a client. */
 function index() {
 	return {
-		operations: operations.map((operation) => ({
+		operations: restOperations.map((operation) => ({
 			method: operation.method,
 			path: `/api/v1${operation.path}`,
 			tool: operation.restOnly ? undefined : operation.name,
@@ -86,7 +89,15 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			fromText = false;
 		}
 		if (found.id !== undefined) input.id = found.id;
-		const data = await runOperation(locals.db, caller, found.operation, input, fromText, file);
+		const data = await runOperation(
+			locals.db,
+			caller,
+			found.operation,
+			input,
+			fromText,
+			file,
+			url.origin
+		);
 		if (data instanceof Response) return data;
 		return json({ data });
 	} catch (error) {

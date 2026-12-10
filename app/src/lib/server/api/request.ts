@@ -6,7 +6,7 @@ import type { Database } from '../db';
 import { isConflictError } from '../db/errors';
 import { getApiLimiter } from '../rate-limit';
 import { InputError, parseInput } from './input';
-import { ApiError, permits, toJson, type Operation } from './operations';
+import { ApiError, MAX_TOOL_FILE_BYTES, permits, toJson, type Operation } from './operations';
 
 // What the REST routes and the MCP server share around an operation: the key from the
 // Authorization header, the rate limit, the scope and the read-only state of the account.
@@ -57,7 +57,9 @@ export async function runOperation(
 	operation: Operation,
 	rawInput: unknown,
 	fromText = false,
-	file?: File
+	file?: File,
+	/** The app's own origin, for links in results (e.g. a booking link) and the page actions. */
+	origin = 'http://localhost'
 ): Promise<unknown> {
 	if (!permits(caller, operation)) {
 		throw new ApiError(403, 'forbidden', 'This API key may only read.');
@@ -77,7 +79,7 @@ export async function runOperation(
 		throw error;
 	}
 	try {
-		const result = await operation.run({ db, caller, file }, input);
+		const result = await operation.run({ db, caller, file, origin }, input);
 		// A file download answers with its own Response.
 		return result instanceof Response ? result : toJson(result);
 	} catch (error) {
@@ -175,9 +177,15 @@ export async function readMultipartBody(
 	return { fields, file };
 }
 
+/**
+ * A JSON body of an MCP call, which may carry a file as base64 (upload_document_content): a
+ * third larger than the file, and room for the rest of the call.
+ */
+export const MAX_MCP_BODY_BYTES = Math.ceil((MAX_TOOL_FILE_BYTES * 4) / 3) + MAX_BODY_BYTES;
+
 /** The parsed JSON body; throws ApiError for one that is too large or not JSON. */
-export async function readJsonBody(request: Request): Promise<unknown> {
-	const text = await (await readBody(request, MAX_BODY_BYTES)).text();
+export async function readJsonBody(request: Request, limit = MAX_BODY_BYTES): Promise<unknown> {
+	const text = await (await readBody(request, limit)).text();
 	if (!text.trim()) return undefined;
 	try {
 		return JSON.parse(text);

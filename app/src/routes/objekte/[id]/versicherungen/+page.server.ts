@@ -1,4 +1,4 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { parseInsurancePolicy } from '#lib/forms/insurance.ts';
 import { createPolicy, listPolicies } from '#lib/server/insurance.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
@@ -16,6 +16,6 @@ export const actions: Actions = {
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 		const created = await createPolicy(locals.db, auditContext(locals), params.id, result.data);
 		if (!created.ok) error(404, 'Dieses Objekt gibt es nicht.');
-		redirect(303, `/objekte/${params.id}/versicherungen`);
+		return { created: true, id: created.id };
 	}
 };
