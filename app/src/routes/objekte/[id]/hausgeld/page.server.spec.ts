@@ -40,11 +40,7 @@ async function createStatement(form: Record<string, string> = fields, id = prope
 
 describe('objekte/[id]/hausgeld', () => {
 	it('creates a Hausgeldabrechnung and lists it reconciled', async () => {
-		expect(await createStatement()).toEqual({
-			redirect: expect.stringMatching(
-				new RegExp(`^/objekte/${propertyId}/hausgeld\\?angelegt=[0-9a-f-]{36}$`)
-			)
-		});
+		expect(await createStatement()).toEqual({ data: { created: true, id: expect.any(String) } });
 		expect(await run(load, { params: { id: propertyId } })).toMatchObject({
 			data: {
 				statements: [

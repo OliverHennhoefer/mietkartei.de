@@ -26,12 +26,6 @@ import { pageOperation, paramsFrom, type ActionField, type Input } from './page-
 // their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, and the
 // Neuvermietung. Every write runs the form action of the page that offers it.
 
-/** The new record's id, which a page that returns to its list sends as `angelegt`. */
-const createdId = (_: unknown, outcome: { location?: string }) => ({
-	ok: true,
-	id: new URLSearchParams(outcome.location?.split('?')[1]).get('angelegt')
-});
-
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
 const ALL = 'Send every field the record should keep: fields left out are emptied.';
 
@@ -522,8 +516,7 @@ const costOperations: Operation[] = [
 		},
 		required: ['id', 'name', 'unitIds'],
 		route: '/objekte/[id]/abrechnungskreise',
-		action: 'create',
-		result: createdId
+		action: 'create'
 	}),
 	pageOperation({
 		name: 'update_billing_circle',
@@ -623,8 +616,7 @@ const costOperations: Operation[] = [
 		fields: { id: id('property'), ...associationStatementFields },
 		required: ['id', 'periodStart', 'periodEnd'],
 		route: '/objekte/[id]/hausgeld',
-		action: 'create',
-		result: createdId
+		action: 'create'
 	}),
 	pageOperation({
 		name: 'update_association_statement',
@@ -727,8 +719,7 @@ const propertyOperations: Operation[] = [
 		fields: { id: id('property'), ...policyFields },
 		required: ['id', 'kind', 'insurer', 'annualPremium', 'renewalDate', 'noticeMonths'],
 		route: '/objekte/[id]/versicherungen',
-		action: 'create',
-		result: createdId
+		action: 'create'
 	}),
 	pageOperation({
 		name: 'update_insurance_policy',

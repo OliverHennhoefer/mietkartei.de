@@ -1,4 +1,4 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import {
 	associationStatementInput,
 	associationStatementMessages,
@@ -53,6 +53,6 @@ export const actions: Actions = {
 			}
 			error(404, associationStatementMessages[created.reason]);
 		}
-		redirect(303, `/objekte/${params.id}/hausgeld?angelegt=${created.id}`);
+		return { created: true, id: created.id };
 	}
 };
