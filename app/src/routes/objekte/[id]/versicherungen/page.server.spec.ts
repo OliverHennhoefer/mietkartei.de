@@ -34,7 +34,11 @@ async function createPolicy(form: Record<string, string> = fields, id = property
 
 describe('objekte/[id]/versicherungen', () => {
 	it('creates a policy and lists it with its insurance years', async () => {
-		expect(await createPolicy()).toEqual({ redirect: `/objekte/${propertyId}/versicherungen` });
+		expect(await createPolicy()).toEqual({
+			redirect: expect.stringMatching(
+				new RegExp(`^/objekte/${propertyId}/versicherungen\\?angelegt=[0-9a-f-]{36}$`)
+			)
+		});
 		expect(await run(load, { params: { id: propertyId } })).toMatchObject({
 			data: {
 				policies: [

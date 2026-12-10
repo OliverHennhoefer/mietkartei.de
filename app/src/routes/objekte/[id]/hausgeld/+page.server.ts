@@ -53,6 +53,6 @@ export const actions: Actions = {
 			}
 			error(404, associationStatementMessages[created.reason]);
 		}
-		redirect(303, `/objekte/${params.id}/hausgeld`);
+		redirect(303, `/objekte/${params.id}/hausgeld?angelegt=${created.id}`);
 	}
 };

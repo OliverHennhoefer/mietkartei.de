@@ -16,6 +16,6 @@ export const actions: Actions = {
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 		const created = await createPolicy(locals.db, auditContext(locals), params.id, result.data);
 		if (!created.ok) error(404, 'Dieses Objekt gibt es nicht.');
-		redirect(303, `/objekte/${params.id}/versicherungen`);
+		redirect(303, `/objekte/${params.id}/versicherungen?angelegt=${created.id}`);
 	}
 };

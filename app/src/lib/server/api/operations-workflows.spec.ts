@@ -280,7 +280,7 @@ describe('more tools', () => {
 			number: '1800'
 		});
 
-		await call('create_insurance_policy', {
+		const created = await call('create_insurance_policy', {
 			id: ids.propertyId,
 			kind: 'building',
 			insurer: 'Allianz',
@@ -291,8 +291,9 @@ describe('more tools', () => {
 		const [policy] = (await call('list_insurance_policies', { id: ids.propertyId })) as unknown as {
 			id: string;
 		}[];
+		expect(created.id).toBe(policy.id);
 		await call('update_insurance_policy', {
-			id: policy.id,
+			id: created.id,
 			propertyId: ids.propertyId,
 			kind: 'building',
 			insurer: 'HUK',
@@ -306,13 +307,13 @@ describe('more tools', () => {
 		await expect(call('list_insurance_policies', { id: 'fremd' })).rejects.toMatchObject({
 			status: 404
 		});
-		await call('create_billing_circle', {
+		const circle = await call('create_billing_circle', {
 			id: ids.propertyId,
 			name: 'Aufzug',
 			unitIds: ids.unitId
 		});
 		expect(await call('list_billing_circles', { propertyId: ids.propertyId })).toEqual([
-			expect.objectContaining({ name: 'Aufzug' })
+			expect.objectContaining({ id: circle.id, name: 'Aufzug' })
 		]);
 	});
 

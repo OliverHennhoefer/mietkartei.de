@@ -29,6 +29,6 @@ export const actions: Actions = {
 				values: formValues(form)
 			});
 		}
-		redirect(303, `/objekte/${params.id}/abrechnungskreise`);
+		redirect(303, `/objekte/${params.id}/abrechnungskreise?angelegt=${created.id}`);
 	}
 };
