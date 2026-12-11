@@ -38,6 +38,7 @@ function propertyInput(name: string): PropertyInput {
 		buildingUse: 'residential',
 		state: null,
 		vacancyPersons: 1,
+		acquisitionDate: null,
 		notes: null
 	};
 }

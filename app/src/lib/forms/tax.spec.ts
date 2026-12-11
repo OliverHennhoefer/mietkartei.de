@@ -39,6 +39,24 @@ describe('parseDepreciation', () => {
 			'depreciationRate'
 		]);
 	});
+
+	it('takes the Kaufdatum alone, for the vacancy, but not the AfA figures without it', () => {
+		expect(parseDepreciation(formDataOf({ acquisitionDate: '2026-01-01' }))).toEqual({
+			ok: true,
+			data: {
+				acquisitionDate: '2026-01-01',
+				acquisitionCost: null,
+				buildingShare: null,
+				depreciationRate: null
+			}
+		});
+		const withoutDate = parseDepreciation(
+			formDataOf({ acquisitionCost: '100.000,00', buildingShare: '80', depreciationRate: '2' })
+		);
+		expect(withoutDate.ok).toBe(false);
+		if (withoutDate.ok) return;
+		expect(Object.keys(withoutDate.errors)).toEqual(['acquisitionDate']);
+	});
 });
 
 describe('parseLoanInterest', () => {

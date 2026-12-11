@@ -31,12 +31,13 @@ describe('parseProperty', () => {
 				buildingUse: 'residential',
 				state: null,
 				vacancyPersons: 1,
+				acquisitionDate: null,
 				notes: null
 			}
 		});
 	});
 
-	it('reads building use, Bundesland, vacancy persons and notes', () => {
+	it('reads building use, Bundesland, vacancy persons, Kaufdatum and notes', () => {
 		const result = parseProperty(
 			form({
 				name: 'Gewerbehof',
@@ -46,6 +47,7 @@ describe('parseProperty', () => {
 				buildingUse: 'non_residential',
 				state: 'SN',
 				vacancyPersons: '0',
+				acquisitionDate: '2026-01-01',
 				notes: ' Hinterhof '
 			})
 		);
@@ -63,6 +65,7 @@ describe('parseProperty', () => {
 				buildingUse: 'non_residential',
 				state: 'SN',
 				vacancyPersons: 0,
+				acquisitionDate: '2026-01-01',
 				notes: 'Hinterhof'
 			}
 		});
@@ -77,12 +80,14 @@ describe('parseProperty', () => {
 				city: '',
 				buildingUse: 'castle',
 				state: 'XX',
-				vacancyPersons: '11'
+				vacancyPersons: '11',
+				acquisitionDate: '1.1.2026'
 			})
 		);
 		expect(result.ok).toBe(false);
 		if (result.ok) return;
 		expect(Object.keys(result.errors).sort()).toEqual([
+			'acquisitionDate',
 			'buildingUse',
 			'city',
 			'name',

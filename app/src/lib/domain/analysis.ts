@@ -13,15 +13,27 @@ import type { ExpenseCategory, RentChargeKind } from '../server/db/schema';
 // comes in follows the lease to its main unit; expenses belong to the unit or property they were
 // booked on, and portfolio-wide ones only count when no property is filtered.
 
-export type AnalysisProperty = { id: string; name: string };
+export type AnalysisProperty = {
+	id: string;
+	name: string;
+	/** Kaufdatum; null when not given, then vacancy counts from each unit's own start. */
+	acquisitionDate: IsoDate | null;
+};
+
+/** Why vacancy counts from `since`: the Kaufdatum, else the first lease or the unit's creation. */
+export type VacancyStart = 'acquisition' | 'lease' | 'created';
 
 export type AnalysisUnit = {
 	id: string;
 	propertyId: string;
 	name: string;
 	floorArea: number | null;
-	/** From when the unit counts for vacancy: its creation or its first lease, whichever is first. */
+	/**
+	 * From when the unit counts for vacancy: the Kaufdatum of its property when given, else its
+	 * creation or its first lease, whichever is first.
+	 */
 	since: IsoDate;
+	sinceSource: VacancyStart;
 };
 
 export type AnalysisLease = {
@@ -103,6 +115,9 @@ export type UnitRow = Flow &
 		baseRent: number;
 		/** Average monthly base rent per m² over the charged months; null without area. */
 		rentPerSqm: number | null;
+		/** From when vacancy counts for the unit, and why. */
+		vacancySince: IsoDate;
+		vacancySinceSource: VacancyStart;
 	};
 
 export type PropertyRow = Flow &
@@ -113,6 +128,7 @@ export type PropertyRow = Flow &
 		floorArea: number;
 		baseRent: number;
 		rentPerSqm: number | null;
+		acquisitionDate: IsoDate | null;
 	};
 
 export type Analysis = {
@@ -343,6 +359,8 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 			floorArea: unit.floorArea,
 			baseRent: row.baseRent,
 			rentPerSqm: perSqm(row),
+			vacancySince: unit.since,
+			vacancySinceSource: unit.sinceSource,
 			...flow(row.charged, row.received, row.expenses),
 			...occupancy.get(unit.id)!
 		};
@@ -362,6 +380,7 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 				floorArea: sum((row) => row.floorArea ?? 0),
 				baseRent: sum((row) => row.baseRent),
 				rentPerSqm: perSqm(combine(rents)),
+				acquisitionDate: property.acquisitionDate,
 				...flow(
 					sum((row) => row.charged),
 					sum((row) => row.received),

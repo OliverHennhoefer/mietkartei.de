@@ -57,6 +57,20 @@
 	const propertyMax = $derived(
 		Math.max(1, ...data.properties.map((row) => Math.max(row.received, row.expenses)))
 	);
+	/**
+	 * Properties with units but no Kaufdatum: their vacancy counts only from the first lease or
+	 * the unit's creation, from the earliest of these days.
+	 */
+	const withoutAcquisition = $derived(
+		data.properties
+			.filter((row) => row.unitCount > 0 && !row.acquisitionDate)
+			.map((row) => ({
+				...row,
+				since: data.units
+					.filter((unit) => unit.propertyId === row.id)
+					.reduce((first, unit) => (unit.vacancySince < first ? unit.vacancySince : first), '9999')
+			}))
+	);
 	const query = $derived(
 		`jahr=${all ? 'gesamt' : data.period}${data.propertyId ? `&objekt=${data.propertyId}` : ''}`
 	);
@@ -148,6 +162,17 @@
 			<span class="label">Kautionen, die du heute verwahrst</span>
 		</li>
 	</ul>
+	{#if withoutAcquisition.length > 0}
+		<p class="muted small vacancy-note">
+			Leerstand zählt ab dem Kaufdatum. Wo es fehlt, zählt er erst ab dem ersten Mietvertrag oder
+			dem Anlegen der Einheit:
+			{#each withoutAcquisition as row, index (row.id)}{index > 0 ? ', ' : ''}<a
+					href="/objekte/{row.id}/bearbeiten">{row.name}</a
+				>
+				ab {formatDate(row.since)}{/each}. Trag dort das Kaufdatum ein, damit die Zeit davor
+			mitzählt.
+		</p>
+	{/if}
 
 	<section aria-labelledby="flow">
 		<h2 id="flow">{all ? 'Verlauf nach Jahren' : `Verlauf ${data.period}`}</h2>
@@ -277,6 +302,9 @@
 	}
 	.tiles.small {
 		margin-bottom: 1.5rem;
+	}
+	.vacancy-note {
+		margin: -0.75rem 0 1.5rem;
 	}
 	.tile a {
 		display: grid;

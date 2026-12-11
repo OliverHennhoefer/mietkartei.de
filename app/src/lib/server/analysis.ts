@@ -1,6 +1,6 @@
 import { and, eq, lte } from 'drizzle-orm';
 import { dayOf, monthOf, today, type IsoDate } from '../dates';
-import { analyse, type Analysis } from '../domain/analysis';
+import { analyse, type Analysis, type AnalysisUnit } from '../domain/analysis';
 import type { Database } from './db';
 import {
 	depositTransactions,
@@ -48,7 +48,11 @@ export async function loadAnalysis(
 		depositRows
 	] = await Promise.all([
 		db
-			.select({ id: properties.id, name: properties.name })
+			.select({
+				id: properties.id,
+				name: properties.name,
+				acquisitionDate: properties.acquisitionDate
+			})
 			.from(properties)
 			.where(eq(properties.accountId, accountId))
 			.orderBy(properties.name),
@@ -111,8 +115,12 @@ export async function loadAnalysis(
 			.where(and(eq(depositTransactions.accountId, accountId), lte(depositTransactions.date, date)))
 	]);
 
-	// A unit counts for vacancy from its creation, or from its first lease when that is earlier
-	// (a lease entered for a unit created today that started years ago).
+	// A unit counts for vacancy from the Kaufdatum of its property when given. Without it, from its
+	// creation, or from its first lease when that is earlier (a lease entered for a unit created
+	// today that started years ago).
+	const acquiredOn = new Map(
+		propertyRows.map((property) => [property.id, property.acquisitionDate])
+	);
 	const firstLease = new Map<string, IsoDate>();
 	const extraByLease = new Map<string, string[]>();
 	for (const row of extraRows) {
@@ -135,7 +143,8 @@ export async function loadAnalysis(
 		...leaseRows.map((lease) => lease.ledgerStart ?? lease.startDate),
 		...paymentRows.map((payment) => payment.date),
 		...expenseRows.map((expense) => expense.date),
-		// A unit counts for vacancy from its creation, so its history starts there too.
+		// A unit counts for vacancy from its creation, so its history starts there too. Not from the
+		// Kaufdatum: years before anything was entered would only show vacancy, no rent.
 		...unitRows.map((unit) => dayOf(unit.createdAt))
 	]) {
 		firstYear = Math.min(firstYear, Number(day.slice(0, 4)));
@@ -152,14 +161,20 @@ export async function loadAnalysis(
 		{
 			properties: propertyRows,
 			units: unitRows.map((unit) => {
+				const acquired = acquiredOn.get(unit.propertyId);
 				const created = dayOf(unit.createdAt);
 				const first = firstLease.get(unit.id);
+				const start: Pick<AnalysisUnit, 'since' | 'sinceSource'> = acquired
+					? { since: acquired, sinceSource: 'acquisition' }
+					: first && first < created
+						? { since: first, sinceSource: 'lease' }
+						: { since: created, sinceSource: 'created' };
 				return {
 					id: unit.id,
 					propertyId: unit.propertyId,
 					name: unit.name,
 					floorArea: unit.floorArea,
-					since: first && first < created ? first : created
+					...start
 				};
 			}),
 			leases: leaseRows.map((lease) => ({
