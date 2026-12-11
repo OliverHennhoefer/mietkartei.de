@@ -10,6 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.8.1] - 2026-12-11
+
+### Behoben
+
+- Dialoge mit mehreren Abschnitten, etwa „Einheit anlegen“, „Versicherung anlegen“, „Hausgeldabrechnung erfassen“ und „Neuvermietung bearbeiten“, zeigen ihre Abschnitte wieder untereinander statt verschoben nebeneinander ([#463](https://github.com/OliverHennhoefer/mietkartei.de/issues/463)).
+- Lange Titel und Feldnamen wie „Wohnungseigentümergemeinschaft“ werden umbrochen, statt in die Felder daneben zu laufen.
+- Hinweise, Warnungen und die Kostenliste in Dialogen nutzen wieder die ganze Breite.
+
 ## [0.8.0] - 2026-12-11
 
 ### Neu
@@ -279,7 +287,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.5...v0.7.0
 [0.6.5]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.4...v0.6.5

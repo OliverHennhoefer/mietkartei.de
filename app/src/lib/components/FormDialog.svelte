@@ -178,18 +178,9 @@
 	.delete {
 		margin-left: auto;
 	}
-	/* What a row holds when it cannot be changed: term and value in two columns. */
+	/* What a row holds when it cannot be changed: full width of the form grid, tighter than on a page. */
 	.form :global(dl.details) {
 		grid-column: 1 / -1;
-		display: grid;
-		grid-template-columns: max-content minmax(0, 1fr);
 		gap: 0.5rem 1.5rem;
-		margin: 0;
-	}
-	.form :global(dl.details dt) {
-		color: var(--color-muted);
-	}
-	.form :global(dl.details dd) {
-		margin: 0;
 	}
 </style>

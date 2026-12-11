@@ -360,7 +360,7 @@
 			{#if data.editingExpenses}
 				{@const costs = [...data.editingExpenses.linked, ...data.editingExpenses.candidates]}
 				<input type="hidden" name="expenses" value="1" />
-				<fieldset class="costs">
+				<fieldset class="costs form-wide">
 					<legend>Kosten</legend>
 					{#if costs.length === 0}
 						<p class="muted small">
@@ -404,6 +404,8 @@
 	.costs {
 		display: grid;
 		gap: 0.4rem;
+		margin: 0;
+		min-width: 0;
 	}
 	.cost {
 		display: grid;

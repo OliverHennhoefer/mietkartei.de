@@ -277,7 +277,7 @@
 				<dt>Frist</dt>
 				<dd>{formatDate(split.deadline)}</dd>
 			</dl>
-			<p class="muted small">
+			<p class="muted small form-wide">
 				Ändern lässt sich eine Aufteilung nicht. Lösche sie und erfasse sie oben neu; die Gutschrift
 				im Mietkonto wird mit gelöscht.
 			</p>

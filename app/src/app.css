@@ -1146,8 +1146,10 @@ form.card,
 	grid-column: 1 / -1;
 }
 /* A longer form in titled sections (FormSection.svelte): the title on the left, the fields in up
-   to two columns on the right; on a narrow form the title sits above the fields. */
-form.card:has(> .form-section) {
+   to two columns on the right; on a narrow form the title sits above the fields. The same holds
+   for the form in a dialog (FormDialog.svelte), whose sections would else sit side by side as
+   items of the form grid. */
+:is(form.card, .form):has(> .form-section) {
 	display: block;
 	container-type: inline-size;
 }
@@ -1161,6 +1163,12 @@ form.card:has(> .form-section) {
 .form-section:first-of-type {
 	padding-top: 0.25rem;
 	border-top: 0;
+}
+.form-section-head {
+	/* A long compound such as "Wohnungseigentümergemeinschaft" or "Betriebskostenabrechnung" is
+	   wider than the title column. */
+	hyphens: auto;
+	overflow-wrap: anywhere;
 }
 .form-section-title {
 	margin: 0;
@@ -1176,11 +1184,11 @@ form.card:has(> .form-section) {
 	align-content: start;
 	max-width: 44rem;
 }
-form.card:has(> .form-section) > .form-actions {
+.form-section ~ .form-actions {
 	padding-top: 1.5rem;
 	border-top: 1px solid var(--color-border);
 }
-form.card:has(> .form-section) > .form-actions ~ .form-actions {
+.form-section ~ .form-actions ~ .form-actions {
 	padding-top: 0;
 	border-top: 0;
 }
