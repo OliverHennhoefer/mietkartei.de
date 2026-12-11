@@ -345,6 +345,24 @@
 {:else if lease.endDate}
 	<p>Der Vertrag endet am {formatDate(lease.endDate)}.</p>
 {/if}
+<!-- Leases are not archived; this tells where an ended one goes and what can be archived instead. -->
+{#if lease.endDate && !lease.active && !lease.upcoming}
+	<p class="muted small">
+		Der Vertrag steht unter <a href="/vertraege">Mietverträge</a> zugeklappt bei „Beendet“. Mietkonto,
+		Abrechnungen und Dokumente bleiben erhalten. Ausgezogene Mieter archivierst du auf ihrer Seite.
+	</p>
+{:else if lease.endDate}
+	<p class="muted small">
+		Ab dem Tag nach dem Vertragsende steht der Vertrag unter Mietverträge zugeklappt bei „Beendet“.
+		Mietkonto, Abrechnungen und Dokumente bleiben erhalten.
+	</p>
+{:else}
+	<p class="muted small">
+		Einen Mietvertrag archivierst du nicht, du beendest ihn: Trag die Kündigung ein. Nach dem
+		Vertragsende steht er unter Mietverträge zugeklappt bei „Beendet“, Mietkonto, Abrechnungen und
+		Dokumente bleiben erhalten.
+	</p>
+{/if}
 {#if data.deadlines}
 	<ul class="deadlines" aria-label="Fristen">
 		<li>Zählerstände ablesen am {formatDate(data.deadlines.readMeters)}</li>

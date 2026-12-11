@@ -60,7 +60,7 @@ Die Tabelle **Interessenten** zeigt alle Bewerber nebeneinander: Status, Persone
 
 ## Nach dem Auszug: Listen kurz halten
 
-Beendete Mietverträge stehen unter **Mietverträge** nicht mehr zwischen den laufenden, sondern zugeklappt darunter unter **Beendet**. Ein Klick klappt sie auf. Mietkonto, Abrechnungen und Dokumente bleiben unverändert.
+Beendete Mietverträge stehen unter **Mietverträge** nicht mehr zwischen den laufenden, sondern zugeklappt darunter unter **Beendet**. Ein Klick klappt sie auf. Mietkonto, Abrechnungen und Dokumente bleiben unverändert. Einen eigenen Knopf zum Archivieren gibt es für Mietverträge deshalb nicht: Du trägst auf der Seite des Vertrags mit **Kündigung eintragen** das Vertragsende ein, und ab dem Tag danach steht er unter **Beendet**.
 
 Den ausgezogenen Mieter archivierst du auf seiner Seite mit **Mieter archivieren**, sobald kein Vertrag mit ihm mehr läuft. Er verschwindet dann aus den Listen und Auswahlfeldern und steht zugeklappt unter **Archiviert** in der Mieterliste. Mit **Aus dem Archiv holen** holst du ihn jederzeit zurück. Bei einem verkauften Objekt geht das genauso.
 
