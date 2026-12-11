@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.8.0] - 2026-12-11
+
 ### Neu
 
 - Ein KI-Assistent steuert über den MCP-Server und die REST-API jetzt fast die ganze App: Objekte, Einheiten, Mieter und Mietverträge anlegen, ändern, archivieren und löschen, Kündigungen, Kaution und Kautionsabrechnung, Mietänderungen und Mieterhöhungen, Mietkonto und Mahnungen, Betriebskosten mit Abrechnung, Zähler, Versicherungen, Steuerangaben, Ausgaben, Aufgaben, Dienstleister, Bank, Mieterportal und Neuvermietung mit Besichtigungen und Interessenten. Jede Änderung läuft durch dieselben Prüfungen wie das Formular in der App. Dokumente lädt der Assistent jetzt auch über MCP hoch und liest sie. Konto, Einstellungen, Zugänge, Abo und Kontoabruf bleiben der App vorbehalten.
@@ -277,7 +279,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.7.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.5...v0.7.0
 [0.6.5]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.3...v0.6.4
