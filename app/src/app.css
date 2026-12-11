@@ -1149,7 +1149,7 @@ form.card,
    to two columns on the right; on a narrow form the title sits above the fields. The same holds
    for the form in a dialog (FormDialog.svelte), whose sections would else sit side by side as
    items of the form grid. */
-:is(form.card, form.form):has(> .form-section) {
+:is(form.card, .form):has(> .form-section) {
 	display: block;
 	container-type: inline-size;
 }
@@ -1164,11 +1164,14 @@ form.card,
 	padding-top: 0.25rem;
 	border-top: 0;
 }
+.form-section-head {
+	/* A long compound such as "Wohnungseigentümergemeinschaft" or "Betriebskostenabrechnung" is
+	   wider than the title column. */
+	hyphens: auto;
+	overflow-wrap: anywhere;
+}
 .form-section-title {
 	margin: 0;
-	/* A long compound such as "Wohnungseigentümergemeinschaft" is wider than the title column. */
-	hyphens: auto;
-	overflow-wrap: break-word;
 }
 .form-section-head p {
 	margin: 0.35rem 0 0;
@@ -1181,11 +1184,11 @@ form.card,
 	align-content: start;
 	max-width: 44rem;
 }
-:is(form.card, form.form):has(> .form-section) > .form-actions {
+.form-section ~ .form-actions {
 	padding-top: 1.5rem;
 	border-top: 1px solid var(--color-border);
 }
-:is(form.card, form.form):has(> .form-section) > .form-actions ~ .form-actions {
+.form-section ~ .form-actions ~ .form-actions {
 	padding-top: 0;
 	border-top: 0;
 }

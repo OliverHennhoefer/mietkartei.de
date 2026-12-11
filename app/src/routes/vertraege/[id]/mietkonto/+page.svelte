@@ -342,12 +342,14 @@
 			/>
 		</Field>
 		{#if !data.landlordComplete}
-			<Alert tone="warning">
-				<p>
-					Der Absender für das Schreiben ist unvollständig.
-					<a href="/einstellungen/profil">Vermieterdaten ergänzen</a>
-				</p>
-			</Alert>
+			<div class="form-wide">
+				<Alert tone="warning">
+					<p>
+						Der Absender für das Schreiben ist unvollständig.
+						<a href="/einstellungen/profil">Vermieterdaten ergänzen</a>
+					</p>
+				</Alert>
+			</div>
 		{/if}
 		<div class="form-actions">
 			<button type="submit" class="secondary">Schreiben erstellen</button>

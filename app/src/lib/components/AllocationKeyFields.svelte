@@ -100,7 +100,7 @@
 	</Field>
 {/if}
 {#if heatedAreaShown}
-	<div class="stack">
+	<div class="stack form-wide">
 		<label class="inline">
 			<input type="checkbox" name="heatedArea" checked={heatedAreaChecked} />
 			nach beheizter Fläche verteilen

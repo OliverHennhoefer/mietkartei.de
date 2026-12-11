@@ -85,6 +85,7 @@
 	.title {
 		grid-row: 1;
 		grid-column: 1;
+		overflow-wrap: anywhere;
 	}
 	.field > :global(.tip) {
 		grid-row: 1;

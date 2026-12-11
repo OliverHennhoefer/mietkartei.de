@@ -169,7 +169,7 @@
 				<dd><DocumentLink document={opened} /></dd>
 			</dl>
 			{#if assignAction}
-				<div class="assign">
+				<div class="assign form-wide">
 					{#each selects as select (select.kind)}
 						<Field label={linkKindLabels[select.kind]}>
 							<select name={select.kind}>

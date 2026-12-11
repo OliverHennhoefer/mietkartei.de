@@ -527,7 +527,7 @@
 					aria-invalid={editPartyForm?.errors.leftOn ? 'true' : undefined}
 				/>
 			</Field>
-			<p class="muted small">
+			<p class="muted small form-wide">
 				Wer versehentlich eingetragen wurde, entfernst du unter „Bearbeiten“; ein Austritt bleibt
 				mit Datum im Vertrag stehen.
 			</p>

@@ -796,11 +796,11 @@
 						required
 					/>
 				</Field>
-				<p class="muted small">
+				<p class="muted small form-wide">
 					Die Beträge ändern sich nicht. Für andere Beträge lösche die Änderung und lege sie neu an.
 				</p>
 			{:else}
-				<p class="muted small">
+				<p class="muted small form-wide">
 					Ändern lässt sich eine Mietänderung nicht. Lösche sie und lege sie unten neu an; die
 					Sollstellungen werden neu berechnet.
 				</p>
