@@ -46,7 +46,16 @@ import {
 import { depositSummary, listDepositMovements } from '../deposits';
 import { createExpense, listExpenses } from '../expenses';
 import { findLawSection, listLawSections } from '../law';
-import { findLeaseRow, getLease, leaseLabel, listLeases, type LeaseSummary } from '../leases';
+import {
+	findLeaseRow,
+	getLease,
+	leaseLabel,
+	listLeasePersons,
+	listLeases,
+	type LeaseSummary
+} from '../leases';
+import { listCo2Splits } from '../co2';
+import { listDamageReports, listMeterReports } from '../tenant-portal';
 import { createPayment, getPayment, listBalances, listLedger } from '../ledger';
 import {
 	createCostItem,
@@ -59,7 +68,7 @@ import {
 } from '../operating-costs';
 import { createReading, listMeters } from '../operating-costs/meters';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
-import { reminderState } from '../reminders';
+import { listRemindersByLease, reminderState } from '../reminders';
 import { listRentChanges } from '../rents';
 import { getStatement, listStatements } from '../statements';
 import { createTask, getTask, listTasks, setDone } from '../tasks';
@@ -68,23 +77,31 @@ import { getTenant, listTenants } from '../tenants';
 import { listServiceProviders } from '../service-providers';
 import { expenseCategoryLabels } from '../../labels';
 import { documentName } from '../../forms/documents';
+import { fromBase64 } from '../../encoding';
 import type { ExpenseScope } from '../../forms/expenses';
+import { ApiError } from './errors';
 import { schema, type InputSchema } from './input';
+import { recordOperations } from './operations-records';
+import { workflowOperations } from './operations-workflows';
+import { readOperations } from './operations-reads';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
 // same checks. Every operation reads and writes through the functions the pages use, scoped to the
-// account of the key's user; writes are audited under that user like a change on the page. Only a
-// few writes are offered, none deleting a record: a payment, a task (and ticking it off), a cost
-// item, an expense, a meter reading, the assignment of an open bank transaction, a document, and
-// the links of a document, which assign_document replaces. So an assistant that reads an invoice or a photo of a
-// meter can book it, and a document archive such as Paperless-ngx can hand over the file.
+// account of the key's user; writes are audited under that user like a change on the page. The
+// writes defined here take a requestId, so a retry books nothing twice: a payment, a task, a cost
+// item, an expense, a meter reading, the assignment of a bank transaction and a document. All
+// other writes run the form action of their page (operations-records.ts, operations-workflows.ts),
+// so that the API changes what the app changes, with the same checks. Account, settings, access,
+// subscription and the bank connection stay with the app.
 
 export type ApiContext = {
 	db: Database;
 	caller: ApiCaller;
 	/** The uploaded file of a multipart call (upload_document). */
 	file?: File;
+	/** The app's own origin, e.g. https://app.mietkartei.de. */
+	origin: string;
 };
 
 export type Operation = {
@@ -106,21 +123,30 @@ export type Operation = {
 	 * carry. Such an operation may answer with a Response, which the route returns as it is.
 	 */
 	restOnly?: boolean;
+	/** Only an MCP tool, not under /api/v1: it answers a file as tool content, see ToolFile. */
+	mcpOnly?: boolean;
+	/** The form action of a page the operation runs, see page-operation.ts. */
+	pageAction?: { route: string; action: string };
 	/** The POST body is multipart/form-data: its text fields are the input, `file` the upload. */
 	multipart?: boolean;
 	input: InputSchema;
 	run(context: ApiContext, input: Record<string, string | number | boolean>): Promise<unknown>;
 };
 
-export class ApiError extends Error {
+export { ApiError };
+
+/** A file a tool answers with: the MCP server sends it as an image or a resource. */
+export class ToolFile {
 	constructor(
-		readonly status: number,
-		readonly code: string,
-		message: string
-	) {
-		super(message);
-	}
+		readonly uri: string,
+		readonly name: string,
+		readonly mimeType: string,
+		readonly bytes: Uint8Array
+	) {}
 }
+
+/** The largest file a tool hands over: larger ones are downloaded through the REST API. */
+export const MAX_TOOL_FILE_BYTES = 5 * 1024 * 1024;
 
 function notFound(what: string): never {
 	throw new ApiError(404, 'not_found', `${what} not found.`);
@@ -297,6 +323,64 @@ function documentRefused(
 	);
 }
 
+/** The upload of a file sent as multipart/form-data, see upload_document_content for MCP. */
+const uploadDocument: Operation = {
+	name: 'upload_document',
+	description: `Uploads a file as a document (REST only): POST /api/v1/documents as multipart/form-data with the file in the field "file" (at most ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB) and the other parameters as text fields. Without links the document lands in the inbox (list_documents with unassigned=true) and is assigned later in the app or with assign_document. PDFs and images are shown in the app; other types are only offered for download.`,
+	method: 'POST',
+	path: '/documents',
+	scope: 'write',
+	readOnly: false,
+	restOnly: true,
+	multipart: true,
+	input: schema({
+		name: {
+			type: 'string',
+			maxLength: 200,
+			description:
+				'The name shown in the app; the file name if left out. The extension of the file is kept.'
+		},
+		...documentLinkFields,
+		...requestId
+	}),
+	async run({ db, caller, file }, input) {
+		const { accountId } = caller.user;
+		const known = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
+		if (known) return documentEntry(known);
+		if (!file) invalid('Send the file in the multipart field "file".');
+		let stored;
+		try {
+			stored = await storeDocument(db, auditContextOf(caller), {
+				id: input.requestId as string | undefined,
+				name: documentName((input.name as string | undefined) ?? null, file.name),
+				mimeType: file.type,
+				bytes: new Uint8Array(await file.arrayBuffer()),
+				links: documentLinks(input)
+			});
+		} catch (error) {
+			// A retry that overlapped the first call: answer with what that call stored.
+			const winner = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
+			if (winner) return documentEntry(winner);
+			// The id is taken by a document of another account: no retry will get through.
+			if (input.requestId && isConflictError(error)) {
+				throw new ApiError(
+					409,
+					'request_id_taken',
+					'This requestId is already in use. Choose a new UUID for this upload.'
+				);
+			}
+			throw error;
+		}
+		if (!stored.ok) {
+			// The first call may have filled the quota with this very document.
+			const winner = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
+			if (winner) return documentEntry(winner);
+			documentRefused(stored.reason);
+		}
+		return documentEntry((await getDocument(db, accountId, stored.id))!);
+	}
+};
+
 export const operations: Operation[] = [
 	{
 		name: 'list_properties',
@@ -387,7 +471,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_lease',
-		description: `Returns one lease in full: unit, property, tenants, rent model, the history of rent changes and the security deposit (Kaution) with what was received and is held. ${AMOUNTS}`,
+		description: `Returns one lease in full: unit, property, tenants, rent model, the history of rent changes (with pending proposals and demands), the security deposit (Kaution) with its movements, the persons history, the reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}',
 		scope: 'read',
@@ -397,15 +481,25 @@ export const operations: Operation[] = [
 			const { accountId } = caller.user;
 			const lease = await getLease(db, accountId, String(input.id));
 			if (!lease) notFound('Lease');
-			const [rentChanges, movements] = await Promise.all([
-				listRentChanges(db, accountId, lease.id),
-				listDepositMovements(db, accountId, lease.id)
-			]);
+			const [rentChanges, movements, persons, reminders, co2Splits, meterReports, damageReports] =
+				await Promise.all([
+					listRentChanges(db, accountId, lease.id),
+					listDepositMovements(db, accountId, lease.id),
+					listLeasePersons(db, accountId, lease.id),
+					listRemindersByLease(db, accountId),
+					listCo2Splits(db, accountId, lease.id),
+					listMeterReports(db, accountId, lease.id),
+					listDamageReports(db, accountId, lease.id)
+				]);
 			return {
 				...lease,
 				label: leaseLabel(lease),
 				rentChanges,
-				deposit: { ...depositSummary(movements, lease.securityDeposit), movements }
+				deposit: { ...depositSummary(movements, lease.securityDeposit), movements },
+				persons,
+				reminders: reminders.get(lease.id) ?? [],
+				co2Splits,
+				portal: { meterReports, damageReports }
 			};
 		}
 	},
@@ -1280,64 +1374,7 @@ export const operations: Operation[] = [
 			return rows.map(documentEntry);
 		}
 	},
-	{
-		name: 'upload_document',
-		description: `Uploads a file as a document (REST only): POST /api/v1/documents as multipart/form-data with the file in the field "file" (at most ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB) and the other parameters as text fields. Without links the document lands in the inbox (list_documents with unassigned=true) and is assigned later in the app or with assign_document. PDFs and images are shown in the app; other types are only offered for download.`,
-		method: 'POST',
-		path: '/documents',
-		scope: 'write',
-		readOnly: false,
-		restOnly: true,
-		multipart: true,
-		input: schema({
-			name: {
-				type: 'string',
-				maxLength: 200,
-				description:
-					'The name shown in the app; the file name if left out. The extension of the file is kept.'
-			},
-			...documentLinkFields,
-			...requestId
-		}),
-		async run({ db, caller, file }, input) {
-			const { accountId } = caller.user;
-			const known = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
-			if (known) return documentEntry(known);
-			if (!file) invalid('Send the file in the multipart field "file".');
-			let stored;
-			try {
-				stored = await storeDocument(db, auditContextOf(caller), {
-					id: input.requestId as string | undefined,
-					name: documentName((input.name as string | undefined) ?? null, file.name),
-					mimeType: file.type,
-					bytes: new Uint8Array(await file.arrayBuffer()),
-					links: documentLinks(input)
-				});
-			} catch (error) {
-				// A retry that overlapped the first call: answer with what that call stored.
-				const winner =
-					input.requestId && (await getDocument(db, accountId, String(input.requestId)));
-				if (winner) return documentEntry(winner);
-				// The id is taken by a document of another account: no retry will get through.
-				if (input.requestId && isConflictError(error)) {
-					throw new ApiError(
-						409,
-						'request_id_taken',
-						'This requestId is already in use. Choose a new UUID for this upload.'
-					);
-				}
-				throw error;
-			}
-			if (!stored.ok) {
-				// The first call may have filled the quota with this very document.
-				const winner =
-					input.requestId && (await getDocument(db, accountId, String(input.requestId)));
-				if (winner) return documentEntry(winner);
-				documentRefused(stored.reason);
-			}
-			return documentEntry((await getDocument(db, accountId, stored.id))!);
-		}
-	},
+	uploadDocument,
 	{
 		name: 'download_document',
 		description:
@@ -1352,6 +1389,82 @@ export const operations: Operation[] = [
 			const opened = await openDocument(db, caller.user.accountId, String(input.id));
 			if (!opened) notFound('Document');
 			return documentResponse(opened);
+		}
+	},
+	{
+		name: 'upload_document_content',
+		description: `Uploads a file as a document, sent as base64 in the call (MCP only; at most ${MAX_TOOL_FILE_BYTES / 1024 / 1024} MB), e.g. a photo of an invoice or a letter. Link it to what it belongs to, or leave the links out: then it lands in the inbox (list_documents with unassigned=true). PDFs and images are shown in the app.`,
+		method: 'POST',
+		path: '/documents/content',
+		scope: 'write',
+		readOnly: false,
+		mcpOnly: true,
+		input: schema(
+			{
+				fileName: {
+					type: 'string',
+					maxLength: 200,
+					description: 'The file name with its extension, e.g. "Rechnung-Klempner.pdf".'
+				},
+				mimeType: {
+					type: 'string',
+					maxLength: 100,
+					description: 'E.g. "application/pdf", "image/jpeg".'
+				},
+				contentBase64: {
+					type: 'string',
+					maxLength: Math.ceil((MAX_TOOL_FILE_BYTES * 4) / 3) + 4,
+					description: 'The file, base64-encoded.'
+				},
+				name: {
+					type: 'string',
+					maxLength: 200,
+					description: 'The name shown in the app; the file name if left out.'
+				},
+				...documentLinkFields,
+				...requestId
+			},
+			['fileName', 'mimeType', 'contentBase64']
+		),
+		run(context, input) {
+			const { fileName, mimeType, contentBase64, ...rest } = input;
+			let bytes: Uint8Array<ArrayBuffer>;
+			try {
+				bytes = fromBase64(String(contentBase64).replace(/\s+/g, ''));
+			} catch {
+				invalid('"contentBase64" is not valid base64.');
+			}
+			const file = new File([bytes], String(fileName), { type: String(mimeType) });
+			return uploadDocument.run({ ...context, file }, rest);
+		}
+	},
+	{
+		name: 'read_document',
+		description: `Returns the file of a document for you to read (MCP only; at most ${MAX_TOOL_FILE_BYTES / 1024 / 1024} MB): an image as an image, other files such as PDFs as an embedded resource.`,
+		method: 'GET',
+		path: '/documents/{id}/content',
+		scope: 'read',
+		readOnly: true,
+		mcpOnly: true,
+		input: schema({ id: id('document') }, ['id']),
+		async run({ db, caller }, input) {
+			const opened = await openDocument(db, caller.user.accountId, String(input.id));
+			if (!opened) notFound('Document');
+			if (opened.size > MAX_TOOL_FILE_BYTES) {
+				await opened.body.cancel();
+				throw new ApiError(
+					413,
+					'too_large',
+					'The file is too large to hand over here; download it with GET /api/v1/documents/{id}/file.'
+				);
+			}
+			const bytes = new Uint8Array(await new Response(opened.body).arrayBuffer());
+			return new ToolFile(
+				`mietkartei://documents/${opened.document.id}`,
+				opened.document.name,
+				opened.contentType,
+				bytes
+			);
 		}
 	},
 	{
@@ -1375,7 +1488,10 @@ export const operations: Operation[] = [
 			if (!result.ok) documentRefused(result.reason === 'missing' ? 'missing' : 'unknown-link');
 			return documentEntry((await getDocument(db, caller.user.accountId, documentId))!);
 		}
-	}
+	},
+	...readOperations,
+	...recordOperations,
+	...workflowOperations
 ];
 
 export const operationByName = new Map(operations.map((operation) => [operation.name, operation]));
@@ -1390,6 +1506,7 @@ export function permits(caller: ApiCaller, operation: Operation): boolean {
  * which the caller knows and which says nothing about the data.
  */
 export function toJson(value: unknown): unknown {
+	if (value instanceof ToolFile) return value;
 	if (value instanceof Date) return value.toISOString();
 	if (Array.isArray(value)) return value.map(toJson);
 	if (value && typeof value === 'object') {

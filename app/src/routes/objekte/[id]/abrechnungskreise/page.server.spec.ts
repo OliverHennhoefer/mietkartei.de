@@ -27,7 +27,7 @@ async function createCircle(form: Record<string, string | string[]>, id = proper
 describe('abrechnungskreise', () => {
 	it('creates a circle of the property’s units', async () => {
 		expect(await createCircle({ name: 'Heizkreis', unitIds: [unitId] })).toEqual({
-			redirect: `/objekte/${propertyId}/abrechnungskreise`
+			data: { created: true, id: expect.any(String) }
 		});
 		expect(await run(load, { params: { id: propertyId } })).toMatchObject({
 			data: { circles: [{ name: 'Heizkreis', unitIds: [unitId] }], units: [{ id: unitId }] }

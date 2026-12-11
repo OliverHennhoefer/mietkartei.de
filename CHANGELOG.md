@@ -10,9 +10,23 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Ein KI-Assistent steuert über den MCP-Server und die REST-API jetzt fast die ganze App: Objekte, Einheiten, Mieter und Mietverträge anlegen, ändern, archivieren und löschen, Kündigungen, Kaution und Kautionsabrechnung, Mietänderungen und Mieterhöhungen, Mietkonto und Mahnungen, Betriebskosten mit Abrechnung, Zähler, Versicherungen, Steuerangaben, Ausgaben, Aufgaben, Dienstleister, Bank, Mieterportal und Neuvermietung mit Besichtigungen und Interessenten. Jede Änderung läuft durch dieselben Prüfungen wie das Formular in der App. Dokumente lädt der Assistent jetzt auch über MCP hoch und liest sie. Konto, Einstellungen, Zugänge, Abo und Kontoabruf bleiben der App vorbehalten.
+
+### Geändert
+
+- Mietvertrag: Unter „Vertragsende“ steht jetzt, dass ein Vertrag nicht archiviert, sondern beendet wird und nach dem Vertragsende unter „Beendet“ in der Liste steht (#457).
+
 ### Behoben
 
 - Die Auswertung zählt den Leerstand jetzt ab dem Kaufdatum des Objekts, nicht erst ab dem Anlegen der Einheit oder dem ersten Mietvertrag (#458). Das Kaufdatum lässt sich dafür beim Objekt unter „Bearbeiten“ eintragen, auf der Steuer-Seite auch ohne die übrigen AfA-Angaben. Fehlt es, nennt die Auswertung, ab wann sie den Leerstand zählt, und der Vergleich zeigt das für jede Einheit.
+
+## [0.7.0] - 2026-12-09
+
+### Neu
+
+- Feedback direkt aus der App: „Feedback“ unten in der Seitenleiste öffnet ein kleines Formular mit Titel und Beschreibung, das mit technischen Angaben (Version, Seite, Browser) an die Entwickler geht. Selbst gehostete Installationen schicken es ohne E-Mail-Adresse an mietkartei.de; `FEEDBACK_URL=off` blendet es aus. Es geht nur etwas raus, wenn jemand das Formular abschickt (#455).
 
 ## [0.6.5] - 2026-12-08
 
@@ -261,7 +275,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.5...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.5...v0.7.0
 [0.6.5]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.2...v0.6.3

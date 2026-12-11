@@ -475,6 +475,12 @@ jobs:
               exit 1
             fi
             version="${GITHUB_REF_NAME#v}"
+            # The app shows the version from package.json, so the tag must name the same one.
+            declared=$(node -p "require('./app/package.json').version")
+            if [ "$version" != "$declared" ]; then
+              echo "::error::Release tag $GITHUB_REF_NAME does not match version $declared in app/package.json."
+              exit 1
+            fi
             tags+=(-t "$IMAGE:$version" -t "$IMAGE:${version%.*}")
           else
             tags+=(-t "$IMAGE:latest")

@@ -1,7 +1,12 @@
 import { json } from '@sveltejs/kit';
 import { handleMessage, PARSE_ERROR } from '#lib/server/api/mcp.ts';
 import { ApiError } from '#lib/server/api/operations.ts';
-import { authenticateRequest, errorResponse, readJsonBody } from '#lib/server/api/request.ts';
+import {
+	authenticateRequest,
+	errorResponse,
+	MAX_MCP_BODY_BYTES,
+	readJsonBody
+} from '#lib/server/api/request.ts';
 import type { RequestHandler } from './$types';
 
 // The MCP server for assistants such as Claude: POST JSON-RPC messages here with an API key or an
@@ -19,7 +24,7 @@ export const POST: RequestHandler = async ({ request, url, locals, getClientAddr
 		const caller = await authenticateRequest(locals.db, request, getClientAddress());
 		let message: unknown;
 		try {
-			message = await readJsonBody(request);
+			message = await readJsonBody(request, MAX_MCP_BODY_BYTES);
 		} catch (error) {
 			if (error instanceof ApiError && error.code === 'invalid_json') {
 				return json(
@@ -29,7 +34,7 @@ export const POST: RequestHandler = async ({ request, url, locals, getClientAddr
 			}
 			throw error;
 		}
-		const response = await handleMessage(locals.db, caller, message);
+		const response = await handleMessage(locals.db, caller, message, url.origin);
 		if (!response) return new Response(null, { status: 202 });
 		return json(response);
 	} catch (error) {

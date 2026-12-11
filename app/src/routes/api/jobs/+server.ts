@@ -2,6 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import { DEMO } from '$app/env/private';
 import { redeleteAccounts } from '#lib/server/accounts.ts';
 import { sendDueDeadlineMails } from '#lib/server/deadline-mails.ts';
+import { purgeFeedbackSends } from '#lib/server/feedback.ts';
 import { isJobRequest } from '#lib/server/jobs.ts';
 import { deleteExpired } from '#lib/server/lettings.ts';
 import { sendDueNotifications } from '#lib/server/notifications.ts';
@@ -10,9 +11,9 @@ import type { RequestHandler } from './$types';
 
 // The scheduled jobs (the weekly Fristenübersicht, the day's Hinweise, deleting Mietinteressenten
 // whose retention period is over, deleting again accounts a restore brought back, emptying the
-// trash of documents, copying documents to the backup bucket and, on the node target, the daily
-// copy of the database and the documents), posted every hour by server.js
-// or worker.js; see
+// trash of documents, purging old feedback rate-limit rows, copying documents to the backup bucket
+// and, on the node target, the daily copy of the database and the documents), posted every hour by
+// server.js or worker.js; see
 // #lib/server/jobs.ts. Any other request gets 404, like a page that does not exist. The demo sends
 // nothing, and its accounts are deleted after a day anyway.
 export const POST: RequestHandler = async ({ locals, request }) => {
@@ -24,6 +25,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			deletedApplicants: 0,
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
+			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0
 		});
@@ -44,6 +46,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const deletedApplicants = await run('deletedApplicants', () => deleteExpired(locals.db));
 	const redeletedAccounts = await run('redeletedAccounts', () => redeleteAccounts(locals.db));
 	const purgedDocuments = await run('purgedDocuments', () => purgeDiscarded(locals.db));
+	const purgedFeedbackSends = await run('purgedFeedbackSends', () => purgeFeedbackSends(locals.db));
 	const deadlineMails = await run('deadlineMails', () => sendDueDeadlineMails(locals.db));
 	const notifications = await run('notifications', () => sendDueNotifications(locals.db));
 	const backedUpDocuments = await run('backedUpDocuments', () => backUpDocuments(locals.db));
@@ -62,6 +65,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			deletedApplicants,
 			redeletedAccounts,
 			purgedDocuments,
+			purgedFeedbackSends,
 			backedUpDocuments,
 			backedUpDatabase,
 			...(failed.length > 0 ? { failed } : {})

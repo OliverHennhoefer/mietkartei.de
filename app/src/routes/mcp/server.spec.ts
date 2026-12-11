@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { MAX_MCP_BODY_BYTES } from '#lib/server/api/request.ts';
 import { contextA, seedUnit, testDatabase } from '#lib/server/testing.ts';
 import { DELETE, GET, POST } from './+server';
 
@@ -90,10 +91,12 @@ describe('/mcp', () => {
 		).toBe(200);
 	});
 
-	it('refuses bodies over 64 KB', async () => {
-		expect((await post(' '.repeat(70 * 1024))).status).toBe(413);
+	it('refuses bodies larger than a file of the largest upload', async () => {
+		expect((await post(' '.repeat(MAX_MCP_BODY_BYTES + 1))).status).toBe(413);
 		// A declared length over the limit is refused before the body is read.
-		expect((await post('{}', { 'content-length': String(1024 * 1024) })).status).toBe(413);
+		expect((await post('{}', { 'content-length': String(MAX_MCP_BODY_BYTES + 1) })).status).toBe(
+			413
+		);
 	});
 
 	it('offers no event stream', async () => {

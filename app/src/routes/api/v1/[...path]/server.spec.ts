@@ -182,7 +182,7 @@ describe('/api/v1', () => {
 		expect(invalid.status).toBe(400);
 		expect(invalid.body.error.message).toBe('"year" must be an integer.');
 		expect((await call('/leases?sort=name')).status).toBe(400);
-		expect((await call('/leases', { method: 'POST', body: '{}' })).status).toBe(405);
+		expect((await call('/balances', { method: 'POST', body: '{}' })).status).toBe(405);
 		expect((await call('/tasks/x/done')).status).toBe(405);
 	});
 });

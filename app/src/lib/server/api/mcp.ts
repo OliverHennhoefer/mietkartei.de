@@ -1,6 +1,7 @@
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
-import { ApiError, operationByName, operations, permits } from './operations';
+import { toBase64 } from '../../encoding';
+import { ApiError, operationByName, operations, permits, ToolFile } from './operations';
 import { runOperation } from './request';
 
 // The MCP server (Model Context Protocol, transport "Streamable HTTP"): an assistant such as
@@ -18,7 +19,9 @@ const INSTRUCTIONS =
 	'costs (Betriebskosten) with their statements, dunning (Mahnwesen), expenses (Ausgaben), the ' +
 	'analysis (Auswertung), deadlines and tasks. Amounts are integer euro cents, dates YYYY-MM-DD. ' +
 	'Start with list_properties, list_leases or list_balances and follow ' +
-	'the ids. Where a result cites German law, get_law_section returns the wording of that section; ' +
+	'the ids. Read a record before changing it, and confirm changes that end, delete or undo ' +
+	'something with the landlord first. A refused change answers with the form’s messages in ' +
+	'German; fix the input and retry. Where a result cites German law, get_law_section returns the wording of that section; ' +
 	'quote it rather than the law from memory. Answer the landlord in German unless asked otherwise.';
 
 type JsonRpcId = string | number | null;
@@ -54,6 +57,13 @@ export function listTools(caller: ApiCaller) {
 
 /** A tool's result: the JSON as text for every client, and as structured content for newer ones. */
 function toolResult(data: unknown) {
+	if (data instanceof ToolFile) {
+		const blob = toBase64(data.bytes);
+		const content = data.mimeType.startsWith('image/')
+			? { type: 'image', data: blob, mimeType: data.mimeType }
+			: { type: 'resource', resource: { uri: data.uri, mimeType: data.mimeType, blob } };
+		return { content: [{ type: 'text', text: data.name }, content] };
+	}
 	return {
 		content: [{ type: 'text', text: JSON.stringify(data) }],
 		// structuredContent has to be an object.
@@ -69,7 +79,8 @@ function toolResult(data: unknown) {
 export async function handleMessage(
 	db: Database,
 	caller: ApiCaller,
-	message: unknown
+	message: unknown,
+	origin = 'http://localhost'
 ): Promise<JsonRpcResponse | undefined> {
 	if (!message || typeof message !== 'object' || Array.isArray(message)) {
 		return failure(null, INVALID_REQUEST, 'Expected a JSON-RPC message.');
@@ -105,7 +116,11 @@ export async function handleMessage(
 				return failure(id, INVALID_PARAMS, `Unknown tool "${String(args.name)}".`);
 			}
 			try {
-				return ok(toolResult(await runOperation(db, caller, operation, args.arguments)));
+				return ok(
+					toolResult(
+						await runOperation(db, caller, operation, args.arguments, false, undefined, origin)
+					)
+				);
 			} catch (error) {
 				if (!(error instanceof ApiError)) throw error;
 				return ok({ content: [{ type: 'text', text: error.message }], isError: true });

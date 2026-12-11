@@ -17,6 +17,6 @@ export const actions: Actions = {
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 		const unit = await addUnit(locals.db, auditContext(locals), params.id, result.data);
 		if (!unit) error(404, 'Dieses Objekt gibt es nicht.');
-		return { created: result.data.name };
+		return { created: result.data.name, id: unit.id };
 	}
 };

@@ -32,6 +32,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # The app shows the version from package.json, so the tag must name the same one.
+      - name: Check tag against app version
+        run: |
+          declared=$(node -p "require('./app/package.json').version")
+          if [ "${TAG#v}" != "$declared" ]; then
+            echo "::error::Release tag $TAG does not match version $declared in app/package.json."
+            exit 1
+          fi
+
       - name: Build archive and checksum
         id: archive
         run: |
