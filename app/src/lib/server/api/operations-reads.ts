@@ -72,7 +72,8 @@ export const readOperations: Operation[] = [
 		scope: 'read',
 		readOnly: true,
 		input: schema(),
-		run: ({ db, caller }) => listLettings(db, caller.user.accountId)
+		run: async ({ db, caller }) =>
+			(await listLettings(db, caller.user.accountId)).map(withoutTokens)
 	},
 	{
 		name: 'get_letting',

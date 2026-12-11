@@ -158,7 +158,14 @@ export function pageOperation(spec: PageOperationSpec): Operation {
 				params,
 				form
 			});
-			const id = idOfLocation(outcome.location);
+			// Back on the page of a parent (a list, the property) the location names no record of
+			// this call, so its id is not answered as if it were.
+			const located = idOfLocation(outcome.location);
+			const parent =
+				located !== undefined &&
+				located !== String(input.id ?? '') &&
+				Object.values(params).includes(located);
+			const id = parent ? undefined : located;
 			if (spec.result) return spec.result(context, { ...outcome, id }, input);
 			return { ok: true, ...(id ? { id } : {}), ...publicData(outcome.data) };
 		}

@@ -143,6 +143,14 @@ describe('objekte/[id]', () => {
 		// Without AfA figures the date can go again.
 		await run(editActions.update, { params: params(), form: property });
 		expect((await getProperty(db, 'a', propertyId))?.acquisitionDate).toBeNull();
+		// The Anschaffungskosten of the Rendite alone need no Kaufdatum.
+		await db
+			.update(properties)
+			.set({ acquisitionCost: 300_000_00 })
+			.where(eq(properties.id, propertyId));
+		expect(await run(editActions.update, { params: params(), form: property })).toEqual({
+			redirect: `/objekte/${propertyId}`
+		});
 
 		await db
 			.update(properties)

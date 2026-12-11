@@ -16,10 +16,13 @@ import {
 import { listExpenses } from '../expenses';
 import { getApplicant, getLetting } from '../lettings';
 import { getCategory, getCostItem, getKey } from '../operating-costs';
+import { getMeter } from '../operating-costs/meters';
+import { getProperty } from '../properties';
 import { listServiceProviders } from '../service-providers';
 import { getTask } from '../tasks';
+import { ApiError } from './errors';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
-import type { Operation } from './operations';
+import type { ApiContext, Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
@@ -403,6 +406,27 @@ const associationStatementFields: Record<string, ActionField> = {
 	note: text('Note.', 2000)
 };
 
+const UNIT_SHARE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*:\s*(\S+)$/i;
+
+/**
+ * The pairs of `unitId:share,unitId:share`. A pair ends only where the next unit id starts, so a
+ * decimal comma ("85,5") stays in its share; anything else than pairs is refused, since leaving it
+ * out would remove the shares of those units.
+ */
+export function sharePairs(text: string): [string, string][] {
+	return text
+		.split(/[,;]\s*(?=[0-9a-f]{8}-)/i)
+		.map((pair) => pair.trim())
+		.filter(Boolean)
+		.map((pair) => {
+			const match = UNIT_SHARE.exec(pair);
+			if (!match) {
+				throw new ApiError(400, 'invalid_input', `"shares": "${pair}" is not "unitId:share".`);
+			}
+			return [match[1], match[2]];
+		});
+}
+
 const costOperations: Operation[] = [
 	pageOperation({
 		name: 'update_cost_item',
@@ -476,7 +500,7 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'set_allocation_key_shares',
 		description:
-			'Sets the shares per unit of a custom allocation key (e.g. MEA), as "unitId:share,unitId:share". Units left out get no share.',
+			'Sets the shares per unit of a custom allocation key (e.g. MEA), as "unitId:share,unitId:share" (";" works as well; a share may have a decimal comma or point, e.g. "85,5"). Units left out get no share.',
 		path: '/allocation-keys/{id}/shares',
 		fields: {
 			id: id('allocation key'),
@@ -487,11 +511,7 @@ const costOperations: Operation[] = [
 		action: 'shares',
 		extraForm: (input) =>
 			Object.fromEntries(
-				String(input.shares ?? '')
-					.split(',')
-					.map((pair) => pair.split(':').map((part) => part.trim()))
-					.filter(([unitId, share]) => unitId && share)
-					.map(([unitId, share]) => [`share-${unitId}`, share])
+				sharePairs(String(input.shares ?? '')).map(([unitId, share]) => [`share-${unitId}`, share])
 			)
 	}),
 	pageOperation({
@@ -649,7 +669,18 @@ const costOperations: Operation[] = [
 
 // Meters, insurance, tax
 
-const meterParams = { id: id('property'), meterId: id('meter') };
+// A meter is named by its own id, as in record_meter_reading; the Zähler page of its property
+// takes it as meterId.
+const meterField: Record<string, ActionField> = { id: { ...id('meter'), as: 'meterId' } };
+const meterRoute = {
+	route: '/objekte/[id]/zaehler',
+	params: async ({ db, caller }: ApiContext, input: Input) => {
+		const meter = await getMeter(db, caller.user.accountId, String(input.id));
+		if (!meter) throw new ApiError(404, 'not_found', 'Meter not found.');
+		return { id: meter.propertyId };
+	},
+	paramFields: []
+};
 
 const propertyOperations: Operation[] = [
 	pageOperation({
@@ -671,16 +702,15 @@ const propertyOperations: Operation[] = [
 		description: `Changes a reading of a meter. ${ALL}`,
 		path: '/meters/{id}/readings/update',
 		fields: {
-			id: id('property'),
-			meterId: id('meter'),
+			...meterField,
 			readingId: id('reading'),
 			readAt: date('The day of the reading.'),
 			value: number('The value.', 0),
 			estimated: flag('Estimated, not read.'),
 			note: text('Note.')
 		},
-		required: ['id', 'meterId', 'readingId', 'readAt', 'value'],
-		route: '/objekte/[id]/zaehler',
+		required: ['id', 'readingId', 'readAt', 'value'],
+		...meterRoute,
 		action: 'updateReading'
 	}),
 	pageOperation({
@@ -688,18 +718,18 @@ const propertyOperations: Operation[] = [
 		description: 'Deletes a reading of a meter.',
 		path: '/meters/{id}/readings/delete',
 		destructive: true,
-		fields: { ...meterParams, readingId: id('reading') },
-		required: ['id', 'meterId', 'readingId'],
-		route: '/objekte/[id]/zaehler',
+		fields: { ...meterField, readingId: id('reading') },
+		required: ['id', 'readingId'],
+		...meterRoute,
 		action: 'deleteReading'
 	}),
 	pageOperation({
 		name: 'remove_meter',
 		description: 'Records that a meter was removed (Ausbau), e.g. when it was replaced.',
 		path: '/meters/{id}/remove',
-		fields: { ...meterParams, removedAt: date('The day it was removed.') },
-		required: ['id', 'meterId', 'removedAt'],
-		route: '/objekte/[id]/zaehler',
+		fields: { ...meterField, removedAt: date('The day it was removed.') },
+		required: ['id', 'removedAt'],
+		...meterRoute,
 		action: 'removeMeter'
 	}),
 	pageOperation({
@@ -707,9 +737,9 @@ const propertyOperations: Operation[] = [
 		description: 'Deletes a meter with its readings.',
 		path: '/meters/{id}/delete',
 		destructive: true,
-		fields: meterParams,
-		required: ['id', 'meterId'],
-		route: '/objekte/[id]/zaehler',
+		fields: meterField,
+		required: ['id'],
+		...meterRoute,
 		action: 'deleteMeter'
 	}),
 	pageOperation({
@@ -754,8 +784,7 @@ const propertyOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'set_depreciation',
-		description:
-			'Sets the basis of the AfA of a property: acquisition date and cost, the building’s share and the rate.',
+		description: `Sets the basis of the AfA of a property: acquisition date and cost, the building’s share and the rate. The AfA needs all four; the date alone starts the vacancy of the analysis. ${KEEP}`,
 		path: '/properties/{id}/depreciation',
 		fields: {
 			id: id('property'),
@@ -766,7 +795,8 @@ const propertyOperations: Operation[] = [
 		},
 		required: ['id'],
 		route: '/objekte/[id]/steuer',
-		action: 'depreciation'
+		action: 'depreciation',
+		current: ({ db, caller }, input) => getProperty(db, caller.user.accountId, String(input.id))
 	}),
 	pageOperation({
 		name: 'set_loan_interest',
@@ -783,8 +813,7 @@ const propertyOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'set_financing',
-		description:
-			'Sets the purchase price and the loan of a property, for the yield (Rendite) of the analysis.',
+		description: `Sets the purchase price and the loan of a property, for the yield (Rendite) of the analysis. ${KEEP}`,
 		path: '/financing',
 		fields: {
 			propertyId: id('property'),
@@ -793,7 +822,9 @@ const propertyOperations: Operation[] = [
 		},
 		required: ['propertyId'],
 		route: '/auswertung/rendite',
-		action: 'financing'
+		action: 'financing',
+		current: ({ db, caller }, input) =>
+			getProperty(db, caller.user.accountId, String(input.propertyId))
 	})
 ];
 
@@ -1074,8 +1105,8 @@ const bankOperations: Operation[] = [
 
 // Neuvermietung: lettings, viewings, applicants
 
-const lettingFields: Record<string, ActionField> = {
-	unitId: id('unit to let'),
+// The unit of a Neuvermietung is fixed once it started, so the terms are all an update changes.
+const lettingTermFields: Record<string, ActionField> = {
 	availableFrom: date('From when it is free.'),
 	baseRent: cents('Asked monthly Kaltmiete.'),
 	operatingCostPrepayment: cents('Monthly Betriebskosten prepayment.'),
@@ -1083,6 +1114,11 @@ const lettingFields: Record<string, ActionField> = {
 	securityDeposit: cents('Kaution.'),
 	requiresWbs: flag('Only with a Wohnberechtigungsschein.'),
 	notes: text('Notes.', 2000)
+};
+
+const lettingFields: Record<string, ActionField> = {
+	unitId: id('unit to let'),
+	...lettingTermFields
 };
 
 const applicantFields: Record<string, ActionField> = {
@@ -1133,7 +1169,7 @@ const lettingOperations: Operation[] = [
 		name: 'update_letting',
 		description: `Changes the terms of a Neuvermietung. ${KEEP}`,
 		path: '/lettings/{id}',
-		fields: { id: id('letting'), ...lettingFields },
+		fields: { id: id('letting'), ...lettingTermFields },
 		required: ['id'],
 		route: '/vermietung/[id]',
 		action: 'update',
@@ -1250,7 +1286,7 @@ const lettingOperations: Operation[] = [
 			key: oneOf(['idCheckedOn', 'creditProofOn', 'incomeProofOn', 'wbsProofOn'], 'The proof.'),
 			shown: { ...flag('true when shown, false to take it back.'), on: '1' }
 		},
-		required: ['id', 'lettingId', 'key'],
+		required: ['id', 'lettingId', 'key', 'shown'],
 		route: '/vermietung/[id]/interessenten/[applicantId]',
 		action: 'proof',
 		params: applicantParams,

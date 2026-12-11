@@ -6,8 +6,10 @@ import { listExpenses } from '../expenses';
 import { getLease } from '../leases';
 import { getApplicant } from '../lettings';
 import { listServiceProviders } from '../service-providers';
+import { getProperty } from '../properties';
 import { getTask } from '../tasks';
 import { getCategory, getCostItem, getKey } from '../operating-costs';
+import { listKeyShares } from '../operating-costs/keys';
 import { listContraAccounts } from '../bank/contra-accounts';
 import { ownerA, seedCostItem, seedLease, seedTenant, seedUnit, testDatabase } from '../testing';
 import { handleMessage } from './mcp';
@@ -189,6 +191,55 @@ describe('workflow tools', () => {
 		await call('record_meter_reading', { id: meter.id, date: '2026-01-01', value: 12.5 });
 	});
 
+	it('name a meter by its own id when changing it, and answer no id of its property', async () => {
+		const meter = await call('create_meter', {
+			id: ids.propertyId,
+			unitId: ids.unitId,
+			kind: 'cold_water',
+			unit: 'm³'
+		});
+		const reading = await call('record_meter_reading', {
+			id: meter.id,
+			date: '2026-01-01',
+			value: 12.5
+		});
+		const updated = await call('update_meter_reading', {
+			id: meter.id,
+			readingId: reading.id,
+			readAt: '2026-01-02',
+			value: 13
+		});
+		expect(updated).toEqual({ ok: true });
+		expect(await call('list_meters', { id: ids.propertyId })).toMatchObject([
+			{ id: meter.id, lastReading: { readAt: '2026-01-02', value: 13 } }
+		]);
+		await expect(call('delete_meter', { id: ids.propertyId })).rejects.toMatchObject({
+			status: 404
+		});
+		await call('delete_meter', { id: meter.id });
+		expect(await call('list_meters', { id: ids.propertyId })).toEqual([]);
+	});
+
+	it('keep the AfA and the purchase price when only some figures are sent', async () => {
+		await call('set_financing', { propertyId: ids.propertyId, acquisitionCost: 300_000_00 });
+		await call('set_financing', { propertyId: ids.propertyId, loanAmount: 200_000_00 });
+		await call('set_depreciation', { id: ids.propertyId, acquisitionDate: '2020-04-01' });
+		expect(await getProperty(db, 'a', ids.propertyId)).toMatchObject({
+			acquisitionDate: '2020-04-01',
+			acquisitionCost: 300_000_00,
+			loanAmount: 200_000_00,
+			buildingShare: null
+		});
+		await call('set_depreciation', { id: ids.propertyId, buildingShare: 80, depreciationRate: 2 });
+		await call('set_depreciation', { id: ids.propertyId, depreciationRate: 3 });
+		expect(await getProperty(db, 'a', ids.propertyId)).toMatchObject({
+			acquisitionDate: '2020-04-01',
+			acquisitionCost: 300_000_00,
+			buildingShare: 80,
+			depreciationRate: 3
+		});
+	});
+
 	it('answer a refusal of the page with its message', async () => {
 		await expect(call('delete_tenant', { id: ids.tenantId })).rejects.toMatchObject({
 			status: 400,
@@ -249,7 +300,17 @@ describe('more tools', () => {
 		});
 		const keys = (await call('list_allocation_keys')) as unknown as { id: string; name: string }[];
 		const key = keys.find((row) => row.name === 'MEA')!;
-		await call('set_allocation_key_shares', { id: key.id, shares: `${ids.unitId}:85` });
+		await call('set_allocation_key_shares', { id: key.id, shares: `${ids.unitId}:85,5` });
+		expect(await listKeyShares(db, 'a', key.id)).toEqual([
+			expect.objectContaining({ unitId: ids.unitId, share: 85.5 })
+		]);
+		// A broken list is refused instead of removing the shares it could not read.
+		await expect(
+			call('set_allocation_key_shares', { id: key.id, shares: `${ids.unitId}=90` })
+		).rejects.toMatchObject({ status: 400 });
+		expect(await listKeyShares(db, 'a', key.id)).toEqual([
+			expect.objectContaining({ share: 85.5 })
+		]);
 		await call('update_allocation_key', { id: key.id, name: 'Miteigentumsanteile' });
 		expect(await getKey(db, 'a', key.id)).toMatchObject({ name: 'Miteigentumsanteile' });
 	});
@@ -292,7 +353,7 @@ describe('more tools', () => {
 			id: string;
 		}[];
 		expect(created.id).toBe(policy.id);
-		await call('update_insurance_policy', {
+		const updated = await call('update_insurance_policy', {
 			id: created.id,
 			propertyId: ids.propertyId,
 			kind: 'building',
@@ -301,6 +362,8 @@ describe('more tools', () => {
 			renewalDate: '2027-01-01',
 			noticeMonths: 3
 		});
+		// Back on the list of the property, the answer names no id but the policy's.
+		expect(updated.id ?? created.id).toBe(created.id);
 		expect(await call('list_insurance_policies', { id: ids.propertyId })).toEqual([
 			expect.objectContaining({ insurer: 'HUK' })
 		]);
@@ -324,7 +387,17 @@ describe('more tools', () => {
 			baseRent: 72000
 		});
 		await call('update_letting', { id, baseRent: 75000 });
-		expect(await call('list_lettings')).toEqual([expect.objectContaining({ baseRent: 75000 })]);
+		const [listed] = (await call('list_lettings')) as unknown as Record<string, unknown>[];
+		expect(listed).toMatchObject({ baseRent: 75000 });
+		expect(listed).not.toHaveProperty('bookingTokenHash');
+		// The unit of a Neuvermietung stays; the tool does not pretend to move it.
+		await expect(call('update_letting', { id, unitId: ids.unitId })).rejects.toMatchObject({
+			status: 400
+		});
+		// Leaving out shown would take a proof back.
+		await expect(
+			call('set_applicant_proof', { id, lettingId: id, key: 'idCheckedOn' })
+		).rejects.toMatchObject({ status: 400, message: 'Missing parameter "shown".' });
 		await expect(call('get_letting', { id: 'fremd' })).rejects.toMatchObject({ status: 404 });
 		await expect(call('update_letting', { id: 'fremd', baseRent: 1 })).rejects.toMatchObject({
 			status: 404
