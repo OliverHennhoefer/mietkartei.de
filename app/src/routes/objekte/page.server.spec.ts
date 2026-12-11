@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { properties } from '#lib/server/db/schema.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { getProperty, getUnit } from '#lib/server/properties.ts';
 import { outcome, routeEvent, seedLease, seedUnit, testDatabase } from '#lib/server/testing.ts';
@@ -132,6 +134,30 @@ describe('objekte/[id]', () => {
 		expect(
 			await run(editActions.update, { params: params(), form: { ...property, city: '' } })
 		).toMatchObject({ fail: 400 });
+	});
+
+	it('saves the Kaufdatum, but keeps it while the AfA needs it', async () => {
+		const dated = { ...property, acquisitionDate: '2026-01-01' };
+		await run(editActions.update, { params: params(), form: dated });
+		expect((await getProperty(db, 'a', propertyId))?.acquisitionDate).toBe('2026-01-01');
+		// Without AfA figures the date can go again.
+		await run(editActions.update, { params: params(), form: property });
+		expect((await getProperty(db, 'a', propertyId))?.acquisitionDate).toBeNull();
+
+		await db
+			.update(properties)
+			.set({
+				acquisitionDate: '2026-01-01',
+				acquisitionCost: 300_000_00,
+				buildingShare: 80,
+				depreciationRate: 2
+			})
+			.where(eq(properties.id, propertyId));
+		expect(await run(editActions.update, { params: params(), form: property })).toMatchObject({
+			fail: 400,
+			data: { errors: { acquisitionDate: expect.stringContaining('AfA') } }
+		});
+		expect((await getProperty(db, 'a', propertyId))?.acquisitionDate).toBe('2026-01-01');
 	});
 
 	it('keeps a property and unit with a lease and names the lease', async () => {
