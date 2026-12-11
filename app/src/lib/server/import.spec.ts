@@ -185,6 +185,7 @@ describe('planImport: properties and units', () => {
 					buildingUse: 'residential',
 					state: null,
 					vacancyPersons: 1,
+					acquisitionDate: null,
 					notes: null
 				}
 			}

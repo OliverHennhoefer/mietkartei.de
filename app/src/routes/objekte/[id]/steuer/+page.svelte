@@ -211,7 +211,7 @@
 		<Field
 			label="Kaufdatum"
 			error={depreciationErrors?.acquisitionDate}
-			hint="Übergang von Nutzen und Lasten laut Kaufvertrag."
+			hint="Übergang von Nutzen und Lasten laut Kaufvertrag. Ab diesem Tag zählt auch der Leerstand in der Auswertung; dafür reicht das Datum allein."
 		>
 			<input
 				type="date"

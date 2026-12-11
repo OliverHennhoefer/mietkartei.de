@@ -82,7 +82,8 @@ describe('property and unit tools', () => {
 			name: 'Lindenstraße 5',
 			street: 'Lindenstraße 5',
 			postalCode: '10115',
-			city: 'Berlin'
+			city: 'Berlin',
+			acquisitionDate: '2026-01-01'
 		});
 		const { id: unitId } = await write('create_unit', {
 			id: propertyId,
@@ -101,7 +102,8 @@ describe('property and unit tools', () => {
 		await write('update_property', { id: propertyId, city: 'Potsdam', postalCode: '14467' });
 		expect(await getProperty(db, 'a', String(propertyId))).toMatchObject({
 			name: 'Lindenstraße 5',
-			city: 'Potsdam'
+			city: 'Potsdam',
+			acquisitionDate: '2026-01-01'
 		});
 		await write('delete_unit', { id: unitId });
 		expect(await listUnits(db, 'a', String(propertyId))).toHaveLength(0);

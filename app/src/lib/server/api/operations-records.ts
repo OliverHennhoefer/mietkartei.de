@@ -58,6 +58,9 @@ const propertyFields: Record<string, ActionField> = {
 		0,
 		10
 	),
+	acquisitionDate: date(
+		'Kaufdatum (Übergang von Nutzen und Lasten). Vacancy in the analysis counts from it; also the start of the AfA.'
+	),
 	notes: text('Notes.', 2000)
 };
 

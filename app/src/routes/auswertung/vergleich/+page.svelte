@@ -6,7 +6,8 @@
 	import Sections from '../Sections.svelte';
 	import { formatArea, pluralize } from '#lib/format.ts';
 	import Filters from '../Filters.svelte';
-	import { percent, perSqm } from '../figures';
+	import { percent, perSqm, vacancySinceLabels } from '../figures';
+	import { formatDate } from '#lib/dates.ts';
 	import { byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -136,6 +137,9 @@
 								<td class="number">{perSqm(row.rentPerSqm)}</td>
 								<td class="number">
 									{row.vacantDays > 0 ? pluralize(row.vacantDays, 'Tag', 'Tage') : '–'}
+									<span class="muted small since">
+										ab {formatDate(row.vacancySince)} ({vacancySinceLabels[row.vacancySinceSource]})
+									</span>
 								</td>
 							</tr>
 						{/each}
@@ -149,5 +153,9 @@
 <style>
 	section {
 		margin-bottom: 1.5rem;
+	}
+	.since {
+		display: block;
+		white-space: nowrap;
 	}
 </style>

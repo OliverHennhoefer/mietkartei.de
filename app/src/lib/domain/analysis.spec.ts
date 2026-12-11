@@ -16,13 +16,34 @@ function input(overrides: Partial<AnalysisInput> = {}): AnalysisInput {
 		}));
 	return {
 		properties: [
-			{ id: 'haus', name: 'Haus' },
-			{ id: 'hof', name: 'Hof' }
+			{ id: 'haus', name: 'Haus', acquisitionDate: null },
+			{ id: 'hof', name: 'Hof', acquisitionDate: null }
 		],
 		units: [
-			{ id: 'eg', propertyId: 'haus', name: 'EG', floorArea: 60, since: '2020-01-01' },
-			{ id: 'og', propertyId: 'haus', name: 'OG', floorArea: 40, since: '2020-01-01' },
-			{ id: 'hof1', propertyId: 'hof', name: 'Hof 1', floorArea: null, since: '2026-07-01' }
+			{
+				id: 'eg',
+				propertyId: 'haus',
+				name: 'EG',
+				floorArea: 60,
+				since: '2020-01-01',
+				sinceSource: 'created'
+			},
+			{
+				id: 'og',
+				propertyId: 'haus',
+				name: 'OG',
+				floorArea: 40,
+				since: '2020-01-01',
+				sinceSource: 'created'
+			},
+			{
+				id: 'hof1',
+				propertyId: 'hof',
+				name: 'Hof 1',
+				floorArea: null,
+				since: '2026-07-01',
+				sinceSource: 'created'
+			}
 		],
 		leases: [
 			{ id: 'l-eg', unitId: 'eg', extraUnitIds: [], startDate: '2024-01-01', endDate: null },

@@ -29,6 +29,7 @@ function propertyInput(overrides: Partial<PropertyInput> = {}): PropertyInput {
 		buildingUse: 'residential',
 		state: null,
 		vacancyPersons: 1,
+		acquisitionDate: null,
 		notes: null,
 		...overrides
 	};
@@ -115,6 +116,7 @@ describe('properties', () => {
 			city: 'Hamburg',
 			buildingUse: 'non_residential',
 			vacancyPersons: 2,
+			acquisitionDate: '2026-01-01',
 			notes: 'geändert'
 		});
 		expect(await updateProperty(db, contextA, id, changed)).toBe(true);

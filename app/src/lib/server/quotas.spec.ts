@@ -14,6 +14,7 @@ const property = {
 	buildingUse: 'residential' as const,
 	state: null,
 	vacancyPersons: 1,
+	acquisitionDate: null,
 	notes: null
 };
 

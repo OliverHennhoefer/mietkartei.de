@@ -28,6 +28,7 @@
 			buildingUse: BuildingUse;
 			state: GermanState | null;
 			vacancyPersons: number;
+			acquisitionDate: string | null;
 			notes: string | null;
 		};
 	} = $props();
@@ -177,6 +178,24 @@
 		</Field>
 	</FormSection>
 {/if}
+
+<FormSection
+	title="Bestand"
+	description="Ab wann das Objekt dir gehört. Davor zählt in der Auswertung kein Leerstand."
+>
+	<Field
+		label="Kaufdatum"
+		error={errors?.acquisitionDate}
+		hint="Übergang von Nutzen und Lasten laut Kaufvertrag. Ohne Angabe zählt der Leerstand ab dem Anlegen der Einheit oder dem ersten Mietvertrag. Auch Beginn der AfA."
+	>
+		<input
+			type="date"
+			name="acquisitionDate"
+			defaultValue={initial('acquisitionDate', property?.acquisitionDate)}
+			aria-invalid={errors?.acquisitionDate ? 'true' : undefined}
+		/>
+	</Field>
+</FormSection>
 
 <FormSection title="Abrechnung" description="Angaben für die Betriebskostenabrechnung.">
 	<Field label="Gebäudeart" error={errors?.buildingUse} hint="Für die CO₂-Kostenaufteilung.">

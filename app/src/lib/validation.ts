@@ -23,6 +23,11 @@ export type PropertyInput = {
 	state: GermanState | null;
 	/** Persons a vacant unit counts with in the persons key, 0–10. */
 	vacancyPersons: number;
+	/**
+	 * Kaufdatum (Übergang von Nutzen und Lasten); null when not given. Vacancy in the Auswertung
+	 * counts from it, and it is the start of the AfA.
+	 */
+	acquisitionDate: string | null;
 	notes: string | null;
 };
 
@@ -96,6 +101,7 @@ export function parseProperty(form: FormData): ParseResult<PropertyInput> {
 		min: 0,
 		max: 10
 	});
+	const acquisitionDate = parser.date('acquisitionDate', { required: false });
 	const notes = parser.optionalText('notes', 2000);
 
 	return parser.result(() => ({
@@ -110,6 +116,7 @@ export function parseProperty(form: FormData): ParseResult<PropertyInput> {
 		buildingUse: buildingUse ?? 'residential',
 		state,
 		vacancyPersons: vacancyPersons ?? 1,
+		acquisitionDate,
 		notes
 	}));
 }

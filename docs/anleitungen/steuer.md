@@ -43,7 +43,7 @@ Sind in den ersten drei Jahren nach dem Kauf Instandhaltung und Modernisierung z
 
 Für die Abschreibung gibst du einmal je Objekt vier Angaben ein:
 
-- **Kaufdatum:** der Übergang von Nutzen und Lasten laut Kaufvertrag. Im ersten Jahr zählen die Monate ab diesem Monat.
+- **Kaufdatum:** der Übergang von Nutzen und Lasten laut Kaufvertrag. Im ersten Jahr zählen die Monate ab diesem Monat. Du kannst es auch beim Objekt unter „Bearbeiten“ eintragen; ab diesem Tag zählt der Leerstand in der Auswertung.
 - **Anschaffungskosten:** Kaufpreis plus Nebenkosten wie Grunderwerbsteuer, Notar, Grundbuch und Makler.
 - **Gebäudeanteil:** der Anteil des Gebäudes an den Anschaffungskosten. Grund und Boden wird nicht abgeschrieben. Bei der Aufteilung hilft die Arbeitshilfe des Bundesfinanzministeriums.
 - **AfA-Satz:** meist 2 % im Jahr, für Gebäude, die vor 1925 fertiggestellt wurden, 2,5 %, für Gebäude, die ab 2023 fertiggestellt wurden, 3 %.

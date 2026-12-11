@@ -18,6 +18,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 - Mietvertrag: Unter „Vertragsende“ steht jetzt, dass ein Vertrag nicht archiviert, sondern beendet wird und nach dem Vertragsende unter „Beendet“ in der Liste steht (#457).
 
+### Behoben
+
+- Die Auswertung zählt den Leerstand jetzt ab dem Kaufdatum des Objekts, nicht erst ab dem Anlegen der Einheit oder dem ersten Mietvertrag (#458). Das Kaufdatum lässt sich dafür beim Objekt unter „Bearbeiten“ eintragen, auf der Steuer-Seite auch ohne die übrigen AfA-Angaben. Fehlt es, nennt die Auswertung, ab wann sie den Leerstand zählt, und der Vergleich zeigt das für jede Einheit.
+
 ## [0.7.0] - 2026-12-09
 
 ### Neu

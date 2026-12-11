@@ -1,3 +1,4 @@
+import type { VacancyStart } from '#lib/domain/analysis.ts';
 import { formatNumber } from '#lib/format.ts';
 
 // How the Auswertung pages write shares and rents per m².
@@ -14,3 +15,10 @@ const perSqmFormat = new Intl.NumberFormat('de-DE', {
 export function perSqm(value: number | null): string {
 	return value === null ? '–' : `${perSqmFormat.format(value)} €/m²`;
 }
+
+/** Why vacancy counts from a unit's start date, as the Vergleich shows it. */
+export const vacancySinceLabels: Record<VacancyStart, string> = {
+	acquisition: 'Kaufdatum',
+	lease: 'erster Mietvertrag',
+	created: 'Einheit angelegt'
+};

@@ -4,7 +4,7 @@ import { archiveProperty, propertyArchiving, restoreProperty } from '#lib/server
 import { deleteProperty, propertyDeletion } from '#lib/server/deletion.ts';
 import { locateInBackground } from '#lib/server/geocoding.ts';
 import { showsPropertyMaps } from '#lib/server/preferences.ts';
-import { updateProperty } from '#lib/server/properties.ts';
+import { getProperty, updateProperty } from '#lib/server/properties.ts';
 import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import { parseProperty } from '#lib/validation.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -22,8 +22,22 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 
 export const actions: Actions = {
 	update: async ({ request, locals, params }) => {
-		const result = parseProperty(await request.formData());
+		const form = await request.formData();
+		const result = parseProperty(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
+		// The AfA needs the Kaufdatum: clearing it here would drop the depreciation silently.
+		const saved = await getProperty(locals.db, requireAccount(locals), params.id);
+		if (!result.data.acquisitionDate && saved && saved.acquisitionCost !== null) {
+			return fail(400, {
+				errors: {
+					acquisitionDate:
+						'Die AfA auf der Steuer-Seite braucht das Kaufdatum. Entferne dort erst die AfA-Angaben.'
+				},
+				values: Object.fromEntries(
+					[...form.entries()].map(([name, value]) => [name, String(value)])
+				)
+			});
+		}
 		const updated = await updateProperty(locals.db, auditContext(locals), params.id, result.data);
 		if (!updated) error(404, 'Dieses Objekt gibt es nicht.');
 		// A changed address is placed again in the background.
