@@ -14,6 +14,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 - Ein KI-Assistent steuert über den MCP-Server und die REST-API jetzt fast die ganze App: Objekte, Einheiten, Mieter und Mietverträge anlegen, ändern, archivieren und löschen, Kündigungen, Kaution und Kautionsabrechnung, Mietänderungen und Mieterhöhungen, Mietkonto und Mahnungen, Betriebskosten mit Abrechnung, Zähler, Versicherungen, Steuerangaben, Ausgaben, Aufgaben, Dienstleister, Bank, Mieterportal und Neuvermietung mit Besichtigungen und Interessenten. Jede Änderung läuft durch dieselben Prüfungen wie das Formular in der App. Dokumente lädt der Assistent jetzt auch über MCP hoch und liest sie. Konto, Einstellungen, Zugänge, Abo und Kontoabruf bleiben der App vorbehalten.
 
+### Geändert
+
+- Mietvertrag: Unter „Vertragsende“ steht jetzt, dass ein Vertrag nicht archiviert, sondern beendet wird und nach dem Vertragsende unter „Beendet“ in der Liste steht (#457).
+
 ## [0.7.0] - 2026-12-09
 
 ### Neu
