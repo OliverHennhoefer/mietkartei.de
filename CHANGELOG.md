@@ -21,6 +21,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 ### Behoben
 
 - Die Auswertung zählt den Leerstand jetzt ab dem Kaufdatum des Objekts, nicht erst ab dem Anlegen der Einheit oder dem ersten Mietvertrag (#458). Das Kaufdatum lässt sich dafür beim Objekt unter „Bearbeiten“ eintragen, auf der Steuer-Seite auch ohne die übrigen AfA-Angaben. Fehlt es, nennt die Auswertung, ab wann sie den Leerstand zählt, und der Vergleich zeigt das für jede Einheit.
+- Ein Objekt mit Kaufpreis aus der Rendite, aber ohne Kaufdatum, ließ sich nicht mehr bearbeiten, weil die App fälschlich eine AfA annahm. Auf der Steuer-Seite lässt sich das Kaufdatum jetzt auch dann allein speichern, wenn der Kaufpreis aus der Rendite schon eingetragen ist.
+- MCP und REST-API: Finanzierung und AfA behalten Angaben, die ein Aufruf weglässt, statt sie zu leeren. Umlageanteile mit Dezimalkomma („85,5“) kommen vollständig an, und eine unlesbare Liste wird abgelehnt, statt alle Anteile zu löschen. Ein Nachweis eines Interessenten wird nur noch zurückgenommen, wenn der Aufruf das ausdrücklich sagt. Zähler werden beim Ändern und Löschen über ihre eigene ID angesprochen, Änderungen geben nicht mehr die ID des Objekts als ihre aus, und die Liste der Neuvermietungen enthält keine Token-Hashes mehr.
 
 ## [0.7.0] - 2026-12-09
 

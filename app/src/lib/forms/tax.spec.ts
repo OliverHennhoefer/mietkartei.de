@@ -57,6 +57,18 @@ describe('parseDepreciation', () => {
 		if (withoutDate.ok) return;
 		expect(Object.keys(withoutDate.errors)).toEqual(['acquisitionDate']);
 	});
+
+	it('keeps the Anschaffungskosten of the Rendite with the Kaufdatum alone', () => {
+		expect(
+			parseDepreciation(
+				formDataOf({ acquisitionDate: '2026-01-01', acquisitionCost: '250.000,00' })
+			)
+		).toMatchObject({ ok: true, data: { acquisitionCost: 250_000_00, buildingShare: null } });
+		expect(parseDepreciation(formDataOf({ acquisitionCost: '250.000,00' })).ok).toBe(true);
+		expect(
+			parseDepreciation(formDataOf({ acquisitionDate: '2026-01-01', depreciationRate: '2' })).ok
+		).toBe(false);
+	});
 });
 
 describe('parseLoanInterest', () => {

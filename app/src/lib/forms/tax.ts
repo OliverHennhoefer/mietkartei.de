@@ -5,8 +5,9 @@ import { FormParser, type ParseResult } from './fields';
 // year from the bank's Zinsbescheinigung. The property comes from the route, never from the form.
 
 /**
- * The AfA basis: the Kaufdatum alone (it also starts the vacancy in the Auswertung), or with all
- * three other fields; all empty removes it.
+ * The AfA basis: the Kaufdatum and the Anschaffungskosten each alone (the date also starts the
+ * vacancy in the Auswertung, the cost is the purchase price of the Rendite), all four together for
+ * the AfA; all empty removes it.
  */
 export function parseDepreciation(form: FormData): ParseResult<DepreciationInput> {
 	const parser = new FormParser<DepreciationInput>(form);
@@ -15,10 +16,11 @@ export function parseDepreciation(form: FormData): ParseResult<DepreciationInput
 	const buildingShare = parser.number('buildingShare', { required: false, min: 0, max: 100 });
 	const depreciationRate = parser.number('depreciationRate', { required: false, min: 0, max: 100 });
 	const values = { acquisitionDate, acquisitionCost, buildingShare, depreciationRate };
-	const given = [acquisitionCost, buildingShare, depreciationRate].filter(
-		(value) => value !== null
+	// Gebäudeanteil or Satz make it an AfA, and that needs all four.
+	const depreciates = ['buildingShare', 'depreciationRate'].some(
+		(name) => String(form.get(name) ?? '').trim() !== ''
 	);
-	if (given.length > 0 && (given.length < 3 || acquisitionDate === null)) {
+	if (depreciates && Object.values(values).some((value) => value === null)) {
 		for (const [name, value] of Object.entries(values)) {
 			if (value === null && !parser.errors[name as keyof DepreciationInput]) {
 				parser.fail(name as keyof DepreciationInput, 'Für die AfA braucht es alle vier Angaben.');

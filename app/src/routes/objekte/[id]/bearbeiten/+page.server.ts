@@ -25,9 +25,12 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const result = parseProperty(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
-		// The AfA needs the Kaufdatum: clearing it here would drop the depreciation silently.
+		// The AfA needs the Kaufdatum: clearing it here would drop the depreciation silently. The
+		// Anschaffungskosten alone do not count: the Rendite keeps them without a Kaufdatum.
 		const saved = await getProperty(locals.db, requireAccount(locals), params.id);
-		if (!result.data.acquisitionDate && saved && saved.acquisitionCost !== null) {
+		const hasDepreciation =
+			!!saved && (saved.buildingShare !== null || saved.depreciationRate !== null);
+		if (!result.data.acquisitionDate && hasDepreciation) {
 			return fail(400, {
 				errors: {
 					acquisitionDate:
