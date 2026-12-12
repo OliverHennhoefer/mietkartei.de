@@ -73,7 +73,7 @@ The build renders `/ratgeber/` (all guides, newest first), `/ratgeber/<slug>/` p
 
 ## Search engines and AI search
 
-Each page has a German title in the form `Page | mietkartei` (the homepage: `mietkartei – Open-Source-Hausverwaltung für Privatvermieter`), a description of at most about 160 characters and a canonical URL. The homepage also carries Open Graph tags for link previews and structured data (`Organization`, `WebSite`, `SoftwareApplication`) as JSON-LD. When the product changes, keep the description, the `featureList` in the JSON-LD and `llms.txt` in line with the README. A new page needs its own title, description and canonical URL and an entry in `sitemap.xml`.
+Each page has a German title in the form `Page | mietkartei` (the homepage: `mietkartei – Open-Source-Hausverwaltung`), a description of at most about 160 characters and a canonical URL. The homepage also carries Open Graph tags for link previews and structured data (`Organization`, `WebSite`, `SoftwareApplication`) as JSON-LD. When the product changes, keep the description, the `featureList` in the JSON-LD and `llms.txt` in line with the README. A new page needs its own title, description and canonical URL and an entry in `sitemap.xml`.
 
 The legal notice is available at `/impressum/`. Keep the provider and contact details current and remove optional details that do not apply.
 
