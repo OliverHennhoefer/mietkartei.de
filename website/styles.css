@@ -113,8 +113,8 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 .hero-lead { max-width: 660px; margin: 28px auto 0 !important; color: var(--muted); font-size: var(--text-xl); line-height: 1.6; }
 /* The neon block of the logo marks the one task landlords dread most; black text in both schemes. */
 .hero-lead mark { padding: .02em .2em; background: var(--highlight); color: #000; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-/* The scope sentence always starts its own line, so it never breaks mid-sentence after the list. */
-.hero-lead-scope { display: block; margin-top: .35em; text-wrap: balance; }
+/* The scope sentence starts its own line (a plain line break, no paragraph gap), so it never breaks mid-sentence. */
+.hero-lead-scope { display: block; text-wrap: balance; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 40px; }
 
 .stage { position: relative; padding-top: 24px; }
