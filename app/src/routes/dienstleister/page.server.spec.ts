@@ -105,3 +105,23 @@ describe('dienstleister', () => {
 		expect(await listServiceProviders(db, 'b')).toHaveLength(1);
 	});
 });
+
+describe('dienstleister: from a bank transaction', () => {
+	it('goes back to the transaction with the new Dienstleister, only inside the app', async () => {
+		const back = encodeURIComponent('/bank?umsatz=t1&buchen=expense&gegenkonto=c1');
+		const result = await run(actions.create, {
+			url: `/dienstleister?neu&return=${back}`,
+			form: fields
+		});
+		const [created] = await listServiceProviders(db, 'a');
+		expect(result).toEqual({
+			redirect: `/bank?umsatz=t1&buchen=expense&gegenkonto=c1&dienstleister=${created.id}`
+		});
+		expect(
+			await run(actions.create, {
+				url: `/dienstleister?neu&return=${encodeURIComponent('https://evil.example/')}`,
+				form: { ...fields, name: 'Zweiter' }
+			})
+		).toEqual({ data: { created: 'Zweiter' } });
+	});
+});
