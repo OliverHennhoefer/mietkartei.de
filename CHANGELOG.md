@@ -10,6 +10,17 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Zuordnungsregeln auf ein Gegenkonto haben eine Richtung: Eingänge und Ausgänge, nur Eingänge oder nur Ausgänge. Bezahlst du einen Mieter etwa für die Hausordnung, bucht eine Regel für seine Ausgänge diese Zahlungen, ohne seine Miete zu berühren.
+- Gegenkonten und Dienstleister legst du direkt am offenen Umsatz an; danach geht es zurück zum Umsatz, und der neue Eintrag ist schon gewählt.
+
+### Geändert
+
+- Unter jedem offenen Umsatz wählst du bei „Buchen als“ sichtbar zwischen Miete oder Kaution, Ausgabe (oder Erstattung) und Privat oder Sonstiges, statt die anderen Wege aufzuklappen.
+- Für Geld, das du überweist, schlägt mietkartei keinen Mietvertrag mehr vor, auch wenn es an einen Mieter geht.
+- Eine Ausgabe an einen Mieter macht seine Mietregel nicht mehr zum bloßen Vorschlag.
+
 ## [0.8.1] - 2026-12-11
 
 ### Behoben

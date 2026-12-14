@@ -88,6 +88,14 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 		unlink('leases', 'mainTenantId', 'tenants');
 		unlink('operating_cost_statements', 'correctsId', 'operating_cost_statements');
 		unlink('tasks', 'followUpId', 'tasks');
+	},
+	// Gave every rule a direction: incoming for the rules of a lease, which only ever took
+	// incoming money, both for the rules of a Gegenkonto.
+	'0080_rule_direction': (tables) => {
+		for (const rule of tables.matching_rules ?? []) {
+			if ('direction' in rule) continue;
+			rule.direction = rule.leaseId ? 'incoming' : 'both';
+		}
 	}
 };
 

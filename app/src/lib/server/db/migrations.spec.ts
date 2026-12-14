@@ -548,3 +548,30 @@ describe('0071_soft_references_as_foreign_keys', () => {
 		);
 	});
 });
+
+describe('0080_rule_direction', () => {
+	it('gives the rules of a lease the direction incoming and the others both', () => {
+		const migration = files.find((name) => name.endsWith('_rule_direction.sql'))!;
+		const db = new Sqlite(':memory:');
+		db.pragma('foreign_keys = ON');
+		for (const file of files.filter((name) => name < migration)) apply(db, file);
+		db.exec(`
+			insert into accounts (id, name) values ('a', 'A');
+			insert into properties (id, account_id, name, street, postal_code, city)
+				values ('p', 'a', 'Haus', 'Weg 1', '10115', 'Berlin');
+			insert into units (id, account_id, property_id, name, kind) values ('u', 'a', 'p', 'EG', 'apartment');
+			insert into leases (id, account_id, unit_id, start_date, base_rent) values ('l', 'a', 'u', '2025-01-01', 1);
+			insert into contra_accounts (id, account_id, name, kind) values ('c', 'a', 'Hausordnung', 'expense');
+			insert into matching_rules (id, account_id, lease_id, contra_account_id, name, field, pattern, confirmed)
+				values ('rent', 'a', 'l', null, 'Miete EG', 'counterpartIban', 'DE02120300000000202051', 1),
+					('cost', 'a', null, 'c', 'Hausordnung', 'counterpartName', 'Muster', 1);
+		`);
+		apply(db, migration);
+		expect(
+			db.prepare('select id, direction, confirmed from matching_rules order by id').all()
+		).toEqual([
+			{ id: 'cost', direction: 'both', confirmed: 1 },
+			{ id: 'rent', direction: 'incoming', confirmed: 1 }
+		]);
+	});
+});

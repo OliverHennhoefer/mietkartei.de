@@ -2,7 +2,7 @@ import { findHeaderRow, parseCsv, toRecords } from '../csv';
 import { parseGermanDate, type IsoDate } from '../dates';
 import { sha256Hex } from '../encoding';
 import { parseCents } from '../money';
-import type { MatchingField } from '../server/db/schema';
+import type { MatchingField, RuleDirection } from '../server/db/schema';
 
 // Bank import and matching without a database: which columns of a bank's CSV export mean what
 // (presets), how a record becomes a transaction, the fingerprint that keeps a re-imported file
@@ -416,6 +416,20 @@ export const matchingFieldLabels: Record<MatchingField, string> = {
 /** The fields a rule may test, in the order the selects list them; the schema's list, client-safe. */
 export const matchingFieldIds = Object.keys(matchingFieldLabels) as MatchingField[];
 
+export const ruleDirectionLabels: Record<RuleDirection, string> = {
+	both: 'Eingänge und Ausgänge',
+	incoming: 'nur Eingänge',
+	outgoing: 'nur Ausgänge'
+};
+
+/** The directions in the order the select lists them; the schema's list, client-safe. */
+export const ruleDirectionIds = Object.keys(ruleDirectionLabels) as RuleDirection[];
+
+/** The direction of a transaction's money: incoming for positive amounts, else outgoing. */
+export function directionOf(transaction: Pick<BankRow, 'amount'>): 'incoming' | 'outgoing' {
+	return transaction.amount > 0 ? 'incoming' : 'outgoing';
+}
+
 /** Exactly one of leaseId and contraAccountId is set. */
 export type Rule = {
 	id: string;
@@ -423,6 +437,8 @@ export type Rule = {
 	contraAccountId: string | null;
 	field: MatchingField;
 	pattern: string;
+	/** Which transactions the rule takes; a lease rule takes incoming ones whatever it says. */
+	direction: RuleDirection;
 	confirmed: boolean;
 };
 
@@ -436,11 +452,16 @@ export function targetKey(target: {
 
 type Matchable = Pick<BankRow, 'amount' | 'counterpartName' | 'counterpartIban' | 'purpose'>;
 
-/** Whether the rule's field contains its pattern, case-insensitively (IBANs without spaces). */
+/**
+ * Whether the rule takes the transaction: its direction fits (a lease rule takes incoming money
+ * only, as rent) and its field contains its pattern, case-insensitively (IBANs without spaces).
+ */
 export function ruleMatches(
-	rule: Pick<Rule, 'field' | 'pattern'>,
+	rule: Pick<Rule, 'field' | 'pattern' | 'direction' | 'leaseId'>,
 	transaction: Matchable
 ): boolean {
+	const direction = rule.leaseId ? 'incoming' : rule.direction;
+	if (direction !== 'both' && direction !== directionOf(transaction)) return false;
 	if (rule.field === 'counterpartIban') {
 		const pattern = normalizeIban(rule.pattern);
 		return (
@@ -454,14 +475,10 @@ export function ruleMatches(
 
 /**
  * The confirmed rule that books the transaction on import; the first matching rule wins. A lease
- * rule takes incoming amounts only (rent); a Gegenkonto rule takes either direction.
+ * rule takes incoming amounts only (rent); a Gegenkonto rule the direction it names.
  */
 export function applyRules(rules: readonly Rule[], transaction: Matchable): Rule | undefined {
-	const rule = rules.find(
-		(candidate) => candidate.confirmed && ruleMatches(candidate, transaction)
-	);
-	if (!rule || (rule.leaseId && transaction.amount <= 0)) return undefined;
-	return rule;
+	return rules.find((candidate) => candidate.confirmed && ruleMatches(candidate, transaction));
 }
 
 /**
@@ -488,7 +505,8 @@ export type LeaseHints = {
 /**
  * The lease an open transaction most likely belongs to: a rule (unconfirmed ones too, in creation
  * order), the IBAN of an earlier assignment, then a tenant's last name or a unit name contained in
- * counterpart or purpose. Names shorter than three characters are not searched for.
+ * counterpart or purpose. Names shorter than three characters are not searched for. Only for
+ * incoming money.
  */
 export function suggestLease(
 	transaction: Matchable,
@@ -498,6 +516,8 @@ export function suggestLease(
 		leases: readonly LeaseHints[];
 	}
 ): { leaseId: string; source: SuggestionSource } | undefined {
+	// Rent comes in: money paid to a tenant (for the Hausordnung, say) is no rent of theirs.
+	if (directionOf(transaction) !== 'incoming') return undefined;
 	const rule = context.rules.find((candidate) => ruleMatches(candidate, transaction));
 	if (rule?.leaseId) return { leaseId: rule.leaseId, source: 'rule' };
 
@@ -521,18 +541,23 @@ export function suggestLease(
 	return undefined;
 }
 
-/** The rule an assignment remembers: on the IBAN when the transaction has one, else the name. */
+/**
+ * The rule an assignment remembers: on the IBAN when the transaction has one, else the name, for
+ * money in the transaction's direction only. A tenant paying rent and getting paid for the
+ * Hausordnung thus gets one rule for each.
+ */
 export function rememberedRule(
-	transaction: Pick<BankRow, 'counterpartName' | 'counterpartIban'>
-): { field: MatchingField; pattern: string } | undefined {
+	transaction: Pick<BankRow, 'amount' | 'counterpartName' | 'counterpartIban'>
+): { field: MatchingField; pattern: string; direction: RuleDirection } | undefined {
+	const direction = directionOf(transaction);
 	if (transaction.counterpartIban)
-		return { field: 'counterpartIban', pattern: transaction.counterpartIban };
+		return { field: 'counterpartIban', pattern: transaction.counterpartIban, direction };
 	const name = normalizeText(transaction.counterpartName);
-	return name ? { field: 'counterpartName', pattern: name } : undefined;
+	return name ? { field: 'counterpartName', pattern: name, direction } : undefined;
 }
 
 export type RememberStep =
-	| { kind: 'create'; field: MatchingField; pattern: string }
+	| { kind: 'create'; field: MatchingField; pattern: string; direction: RuleDirection }
 	| { kind: 'unconfirm'; ruleIds: string[] };
 
 /**
@@ -542,10 +567,12 @@ export type RememberStep =
  * two flats, the town taking Grundsteuer and Müll) must not book on its own: when the landlord
  * books money a confirmed rule matches anywhere else (another lease or Gegenkonto, a split, a
  * deposit on another lease), that rule drops back to a suggestion, and a
- * counterpart whose money went elsewhere before gets no rule. Undefined when nothing changes,
- * also when a rule for the target already matches.
+ * counterpart whose money went elsewhere before gets no rule. Rules and history count in the
+ * transaction's direction only: paying a tenant for the Hausordnung leaves their rent rule alone.
+ * Undefined when nothing changes, also when a rule for the target already matches.
  *
  * `targets` are the targetKeys of the booking (two for a split; a deposit names its lease);
+ * `earlierTargets` those of earlier bookings of the counterpart in the same direction;
  * `remember` says whether the booking may create a rule: incoming rent or a Gegenkonto, not a
  * deposit.
  */

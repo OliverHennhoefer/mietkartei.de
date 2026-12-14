@@ -243,6 +243,8 @@ describe('parseRule', () => {
 					target: 'lease:l1',
 					field: 'purpose',
 					pattern: ' Wohnung 2 ',
+					// Rent comes in, whatever the form says.
+					direction: 'outgoing',
 					confirmed: 'on'
 				})
 			)
@@ -254,6 +256,7 @@ describe('parseRule', () => {
 				contraAccountId: null,
 				field: 'purpose',
 				pattern: 'Wohnung 2',
+				direction: 'incoming',
 				confirmed: true
 			}
 		});
@@ -267,7 +270,32 @@ describe('parseRule', () => {
 		const result = parseRule(
 			formDataOf({ name: 'Wasser', target: 'contra:c1', field: 'counterpartIban', pattern: 'DE12' })
 		);
-		expect(result.ok && result.data).toMatchObject({ leaseId: null, contraAccountId: 'c1' });
+		expect(result.ok && result.data).toMatchObject({
+			leaseId: null,
+			contraAccountId: 'c1',
+			direction: 'both'
+		});
+		const paidOut = parseRule(
+			formDataOf({
+				name: 'Hausordnung',
+				target: 'contra:c1',
+				field: 'counterpartIban',
+				pattern: 'DE12',
+				direction: 'outgoing'
+			})
+		);
+		expect(paidOut.ok && paidOut.data.direction).toBe('outgoing');
+		expect(
+			parseRule(
+				formDataOf({
+					name: 'x',
+					target: 'contra:c1',
+					field: 'purpose',
+					pattern: 'ab',
+					direction: 'sideways'
+				})
+			).ok
+		).toBe(false);
 	});
 
 	it('rejects a rule without a name, an unknown target or field and a one-character pattern', () => {

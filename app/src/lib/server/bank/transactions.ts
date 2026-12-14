@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { formatDate } from '../../dates';
 import { rememberStep, targetKey, type LeaseHints } from '../../domain/bank-matching';
@@ -427,18 +427,23 @@ export type AssignOutcome =
 	'assigned' | 'missing' | 'not-open' | 'unknown-lease' | 'amount-mismatch';
 
 /**
- * Where earlier money from the counterpart went, as targetKeys: the leases of its payments and
- * deposit movements, the Gegenkonten of its expenses and other bookings. Four queries.
+ * Where earlier money from the counterpart in the same direction went, as targetKeys: the leases
+ * of its payments and deposit movements, the Gegenkonten of its expenses and other bookings. Four
+ * queries.
  */
 async function earlierTargets(
 	db: Database,
 	accountId: string,
-	transaction: Pick<BankTransaction, 'counterpartIban' | 'counterpartName'>
+	transaction: Pick<BankTransaction, 'amount' | 'counterpartIban' | 'counterpartName'>
 ): Promise<string[]> {
-	const counterpart = transaction.counterpartIban
-		? eq(bankTransactions.counterpartIban, transaction.counterpartIban)
-		: // Name rules match case-insensitively, so the history does too (SQLite lowers ASCII only).
-			sql`lower(${bankTransactions.counterpartName}) = lower(${transaction.counterpartName})`;
+	const counterpart = and(
+		transaction.counterpartIban
+			? eq(bankTransactions.counterpartIban, transaction.counterpartIban)
+			: // Name rules match case-insensitively, so the history does too (SQLite lowers ASCII only).
+				sql`lower(${bankTransactions.counterpartName}) = lower(${transaction.counterpartName})`,
+		// Rules take one direction, so only money in the same direction counts.
+		transaction.amount > 0 ? gt(bankTransactions.amount, 0) : lte(bankTransactions.amount, 0)
+	);
 	const [paymentRows, depositRows, expenseRows, otherRows] = await Promise.all([
 		db
 			.selectDistinct({ leaseId: payments.leaseId })
@@ -513,7 +518,7 @@ async function rememberStatements(
 		(await usage(db, context.accountId, 'matchingRules')) >= QUOTAS.matchingRules.max
 	)
 		return [];
-	const { field, pattern } = step;
+	const { field, pattern, direction } = step;
 	const [target] = booking.targets;
 	return ruleEntry(db, context, {
 		name: booking.name.slice(0, 100),
@@ -521,6 +526,7 @@ async function rememberStatements(
 		contraAccountId: target.contraAccountId ?? null,
 		field,
 		pattern,
+		direction,
 		confirmed: true
 	}).statements;
 }

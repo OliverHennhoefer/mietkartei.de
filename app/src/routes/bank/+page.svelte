@@ -107,9 +107,9 @@
 		name: 'category' | 'scope' | 'serviceProviderId' | 'contraAccountId'
 	): string {
 		if (formId === transaction.id) return values?.[name] ?? '';
-		const suggested = transaction.contraSuggestion
-			? contraAccounts.get(transaction.contraSuggestion)
-			: undefined;
+		const preset = presetOf(transaction);
+		if (name === 'serviceProviderId' && preset?.serviceProviderId) return preset.serviceProviderId;
+		const suggested = suggestedContra(transaction);
 		if (suggested?.kind === 'expense') {
 			if (name === 'contraAccountId') return suggested.id;
 			if (name === 'category') return suggested.expenseCategory ?? '';
@@ -130,15 +130,34 @@
 		return field === 'Amount' ? formatCentsPlain(split.amount) : splitTargetValue(split);
 	}
 
+	/** What the landlord came back with after creating a Gegenkonto or Dienstleister for the row. */
+	function presetOf(transaction: Transaction) {
+		return data.preset?.transactionId === transaction.id ? data.preset : undefined;
+	}
+
+	/** The Gegenkonto a row starts with: one just created for it, else the rule's. */
+	function suggestedContra(transaction: Transaction) {
+		const id = presetOf(transaction)?.contraAccountId ?? transaction.contraSuggestion;
+		return id ? contraAccounts.get(id) : undefined;
+	}
+
+	/**
+	 * Where creating a Gegenkonto or Dienstleister for a row leads: the dialog on its page, which
+	 * then comes back to this row with the new entry chosen.
+	 */
+	function createHref(transaction: Transaction, target: string, mode: Mode, kind?: string): string {
+		const back = `/bank?umsatz=${encodeURIComponent(transaction.id)}&buchen=${mode}`;
+		const art = kind ? `&art=${kind}` : '';
+		return `${target}?neu${art}&return=${encodeURIComponent(back)}`;
+	}
+
 	/** A field of the other booking form: what was typed before an error, else the suggestion. */
 	function otherValue(
 		transaction: (typeof data.transactions)[number],
 		name: 'contraAccountId' | 'kind' | 'propertyId'
 	): string {
 		if (formId === transaction.id) return values?.[name] ?? '';
-		const suggested = transaction.contraSuggestion
-			? contraAccounts.get(transaction.contraSuggestion)
-			: undefined;
+		const suggested = suggestedContra(transaction);
 		if (!suggested || !otherKinds.has(suggested.kind)) return '';
 		if (name === 'contraAccountId') return suggested.id;
 		if (name === 'kind') return suggested.kind;
@@ -163,11 +182,38 @@
 		}
 	}
 
-	/** Which form leads an open row: a Gegenkonto rule's kind, else rent or expense as before. */
-	function leadingForm(transaction: Transaction): 'rent' | 'expense' | 'other' {
-		const suggested = transaction.contraSuggestion
-			? contraAccounts.get(transaction.contraSuggestion)
-			: undefined;
+	type Mode = 'rent' | 'expense' | 'other';
+
+	/**
+	 * The booking chosen when the row shows: the form an error belongs to, the one the landlord came
+	 * back to after creating a Gegenkonto or Dienstleister, else the one that fits the transaction.
+	 */
+	function bookingMode(transaction: Transaction): Mode {
+		if (formId === transaction.id) {
+			if (expenseErrors) return 'expense';
+			if (otherErrors) return 'other';
+			if (errors) return 'rent';
+		}
+		if (data.preset?.transactionId === transaction.id && data.preset.mode) return data.preset.mode;
+		return leadingForm(transaction);
+	}
+
+	/** The choices of an open row; their words follow the direction of the money. */
+	function bookingModes(transaction: Transaction): { mode: Mode; label: string }[] {
+		const incoming = transaction.amount > 0;
+		return [
+			{ mode: 'rent', label: data.depositAgreed ? 'Miete oder Kaution' : 'Miete' },
+			{ mode: 'expense', label: incoming ? 'Erstattung einer Ausgabe' : 'Ausgabe' },
+			{
+				mode: 'other',
+				label: incoming ? 'Zinsen, Privat oder Sonstiges' : 'Privat oder Sonstiges'
+			}
+		];
+	}
+
+	/** Which form fits an open row: a Gegenkonto rule's kind, else rent or expense as before. */
+	function leadingForm(transaction: Transaction): Mode {
+		const suggested = suggestedContra(transaction);
 		if (suggested && otherKinds.has(suggested.kind)) return 'other';
 		if (suggested?.kind === 'expense') return 'expense';
 		return expenseFirst(transaction) ? 'expense' : 'rent';
@@ -228,9 +274,9 @@
 	}
 </script>
 
-<!-- An open transaction offers the lease assignment and the expense form: the one that fits it
-	leads with the main button, the other waits folded underneath. Ignoring sits with the leader. -->
-{#snippet rentForm(transaction: Transaction, primary: boolean)}
+<!-- The three forms of an open transaction: the lease assignment, the expense and the other
+	booking. „Buchen als“ above them shows one at a time; each can also ignore the transaction. -->
+{#snippet rentForm(transaction: Transaction)}
 	<form
 		method="POST"
 		action={action('assign')}
@@ -256,7 +302,7 @@
 			{/if}
 		</label>
 		<label>
-			Buchen als
+			Zahlung als
 			<select name="target">
 				<option value="rent" selected={rowValue(transaction, 'target') !== 'deposit'}>
 					Miete (Zahlung)
@@ -268,7 +314,7 @@
 				{/if}
 			</select>
 		</label>
-		{@render submitRow(transaction, primary, 'Zuordnen')}
+		{@render submitRow(transaction, 'Zuordnen')}
 		{#if transaction.suggestion}
 			<p class="muted small hint">
 				Vorschlag: {sourceLabels[transaction.suggestion.source]}
@@ -330,7 +376,7 @@
 	</form>
 {/snippet}
 
-{#snippet expenseForm(transaction: Transaction, primary: boolean)}
+{#snippet expenseForm(transaction: Transaction)}
 	<form
 		method="POST"
 		action={action('expense')}
@@ -341,7 +387,7 @@
 		{#if transaction.expensePreset}
 			<p class="muted small preset">Vorbelegt wie die letzte Ausgabe an diesen Empfänger.</p>
 		{/if}
-		{#if expenseAccounts.length > 0}
+		<div class="field">
 			<label>
 				Gegenkonto
 				<select
@@ -367,7 +413,12 @@
 					<span class="error">{expenseErrors.contraAccountId}</span>
 				{/if}
 			</label>
-		{/if}
+			<a
+				class="small create"
+				href={createHref(transaction, '/bank/gegenkonten', 'expense', 'expense')}
+				>Neues Gegenkonto</a
+			>
+		</div>
 		<label>
 			Kategorie
 			<select
@@ -413,7 +464,7 @@
 				<span class="error">{expenseErrors.scope}</span>
 			{/if}
 		</label>
-		{#if data.serviceProviders.length > 0}
+		<div class="field">
 			<label>
 				Dienstleister
 				<select
@@ -438,7 +489,10 @@
 					<span class="error">{expenseErrors.serviceProviderId}</span>
 				{/if}
 			</label>
-		{/if}
+			<a class="small create" href={createHref(transaction, '/dienstleister', 'expense')}
+				>Neuer Dienstleister</a
+			>
+		</div>
 		<details class="split" open={splitValue(transaction, 1, 'Target') !== ''}>
 			<summary>Auf mehrere Konten aufteilen? Etwa Hausgeld oder Darlehensrate</summary>
 			<p class="muted small hint">
@@ -517,11 +571,11 @@
 				<span class="error">{expenseErrors.description}</span>
 			{/if}
 		</label>
-		{@render submitRow(transaction, primary, expenseLabel(transaction))}
+		{@render submitRow(transaction, expenseLabel(transaction))}
 	</form>
 {/snippet}
 
-{#snippet otherForm(transaction: Transaction, primary: boolean)}
+{#snippet otherForm(transaction: Transaction)}
 	<form
 		method="POST"
 		action={action('other')}
@@ -529,7 +583,7 @@
 		use:enhance={submitting(transaction.id)}
 	>
 		<input type="hidden" name="id" value={transaction.id} />
-		{#if otherAccounts.length > 0}
+		<div class="field">
 			<label>
 				Gegenkonto
 				<select
@@ -554,9 +608,13 @@
 					<span class="error">{otherErrors.contraAccountId}</span>
 				{/if}
 			</label>
-		{/if}
+			<a
+				class="small create"
+				href={createHref(transaction, '/bank/gegenkonten', 'other', 'private')}>Neues Gegenkonto</a
+			>
+		</div>
 		<label>
-			Art{otherAccounts.length > 0 ? ' (ohne Gegenkonto)' : ''}
+			Art (ohne Gegenkonto)
 			<select
 				name="kind"
 				aria-invalid={formId === transaction.id && otherErrors?.kind ? 'true' : undefined}
@@ -601,32 +659,26 @@
 					: transaction.purpose.slice(0, 200)}
 			/>
 		</label>
-		{@render submitRow(transaction, primary, 'Buchen')}
+		{@render submitRow(transaction, 'Buchen')}
 		<p class="muted small hint">
 			Kapitalerträge, Privatentnahmen und -einlagen zählen nicht als Mieteinnahme oder Ausgabe.
+			Steuern auf dein Einkommen zahlst du privat: Buche sie als Privatentnahme. Die Grundsteuer
+			dagegen ist eine Ausgabe (Betriebskosten).
 		</p>
 	</form>
 {/snippet}
 
-{#snippet submitRow(transaction: Transaction, primary: boolean, label: string)}
+{#snippet submitRow(transaction: Transaction, label: string)}
 	<div class="row buttons">
+		<button type="submit" disabled={pending === transaction.id}>{label}</button>
 		<button
 			type="submit"
-			class={primary ? undefined : 'secondary'}
+			class="secondary"
+			formaction={action('ignore')}
 			disabled={pending === transaction.id}
 		>
-			{label}
+			Ignorieren
 		</button>
-		{#if primary}
-			<button
-				type="submit"
-				class="secondary"
-				formaction={action('ignore')}
-				disabled={pending === transaction.id}
-			>
-				Ignorieren
-			</button>
-		{/if}
 	</div>
 {/snippet}
 
@@ -693,8 +745,10 @@
 {#if data.transactionId}
 	<Alert tone="info">
 		<p>
-			Es wird nur ein Umsatz angezeigt, der aus dem Mietkonto oder der Kaution verlinkt ist.
-			<a href="/bank?status=all">Alle Umsätze anzeigen</a>
+			{data.preset?.mode
+				? 'Es wird nur der Umsatz angezeigt, den du gerade buchst.'
+				: 'Es wird nur ein Umsatz angezeigt, der aus dem Mietkonto oder der Kaution verlinkt ist.'}
+			<a href={data.preset?.mode ? '/bank' : '/bank?status=all'}>Alle Umsätze anzeigen</a>
 		</p>
 	</Alert>
 {/if}
@@ -805,39 +859,28 @@
 				</div>
 
 				{#if transaction.status === 'unmatched'}
-					{@const lead = leadingForm(transaction)}
+					{@const mode = bookingMode(transaction)}
+					<!-- What the money was is chosen first, always visible: rent or deposit, an expense or
+					     refund, or something else (private, interest, taxes on income). The choice is a
+					     radio group that shows its form by CSS, so it works without JavaScript too. -->
 					<div class="work">
-						{#if lead === 'rent'}
-							{@render rentForm(transaction, true)}
-						{:else if lead === 'expense'}
-							{@render expenseForm(transaction, true)}
-						{:else}
-							{@render otherForm(transaction, true)}
-						{/if}
-						{#if lead !== 'rent'}
-							<details class="alternative" open={formId === transaction.id && errors !== undefined}>
-								<summary>Stattdessen einem Mietvertrag zuordnen</summary>
-								{@render rentForm(transaction, false)}
-							</details>
-						{/if}
-						{#if lead !== 'expense'}
-							<details
-								class="alternative"
-								open={formId === transaction.id && expenseErrors !== undefined}
-							>
-								<summary>{expenseLabel(transaction)}</summary>
-								{@render expenseForm(transaction, false)}
-							</details>
-						{/if}
-						{#if lead !== 'other'}
-							<details
-								class="alternative"
-								open={formId === transaction.id && otherErrors !== undefined}
-							>
-								<summary>Kapitalertrag, Privat oder sonstige Einnahme buchen</summary>
-								{@render otherForm(transaction, false)}
-							</details>
-						{/if}
+						<fieldset class="modes">
+							<legend>Buchen als</legend>
+							{#each bookingModes(transaction) as option (option.mode)}
+								<label class="mode">
+									<input
+										type="radio"
+										name="mode-{transaction.id}"
+										value={option.mode}
+										checked={mode === option.mode}
+									/>
+									<span>{option.label}</span>
+								</label>
+							{/each}
+						</fieldset>
+						<div class="pane rent">{@render rentForm(transaction)}</div>
+						<div class="pane expense">{@render expenseForm(transaction)}</div>
+						<div class="pane other">{@render otherForm(transaction)}</div>
 					</div>
 				{/if}
 			</li>
@@ -976,16 +1019,76 @@
 		grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
 		margin-top: 0.5rem;
 	}
-	.alternative {
-		border-top: 1px solid var(--color-border);
-		padding-top: 0.75rem;
-	}
 	.preset,
 	.hint {
 		margin: 0;
 	}
-	.alternative .assign {
-		margin-top: 0.5rem;
+	/* „Buchen als“: three pills, the chosen one filled; its form shows below. */
+	.modes {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		min-width: 0;
+	}
+	.modes legend {
+		float: left;
+		margin-right: 0.35rem;
+		padding: 0;
+		font-weight: 600;
+	}
+	.mode {
+		position: relative;
+		display: inline-flex;
+		margin: 0;
+		font-weight: 400;
+	}
+	.mode input {
+		position: absolute;
+		opacity: 0;
+		inset: 0;
+		margin: 0;
+		cursor: pointer;
+	}
+	.mode span {
+		padding: 0.3rem 0.8rem;
+		border: 1px solid var(--color-border);
+		border-radius: 999px;
+		background: var(--color-surface);
+		font-size: var(--text-sm);
+		white-space: nowrap;
+	}
+	.mode input:checked + span {
+		border-color: var(--color-accent);
+		background: var(--color-accent);
+		color: var(--color-accent-text);
+		font-weight: 600;
+	}
+	.mode input:focus-visible + span {
+		outline: 2px solid var(--color-text);
+		outline-offset: 2px;
+	}
+	.pane {
+		display: none;
+	}
+	.work:has(input[value='rent']:checked) .pane.rent,
+	.work:has(input[value='expense']:checked) .pane.expense,
+	.work:has(input[value='other']:checked) .pane.other {
+		display: block;
+	}
+	.field {
+		display: grid;
+		gap: 0.2rem;
+		min-width: 0;
+	}
+	.create {
+		justify-self: start;
+		color: var(--color-muted);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 	nav a[aria-current='page'] {
 		font-weight: 600;

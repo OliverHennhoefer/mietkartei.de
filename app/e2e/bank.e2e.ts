@@ -235,6 +235,38 @@ test('books an outgoing line as an expense and undoes it', async ({ page }) => {
 	await expect(card(page, `Hausmeister ${suffix}`)).toHaveCount(1);
 });
 
+test('chooses what an open line is and creates a Gegenkonto for it on the way', async ({
+	page
+}) => {
+	await page.goto('/bank');
+	const outgoing = card(page, `Hausmeister ${suffix}`);
+	// Money paid out starts as an expense; the other bookings are one click away.
+	await expect(outgoing.getByRole('radio', { name: 'Ausgabe' })).toBeChecked();
+	await outgoing.getByText('Privat oder Sonstiges').click();
+	await expect(outgoing.getByRole('button', { name: 'Buchen', exact: true })).toBeVisible();
+	await expect(outgoing.getByRole('button', { name: 'Als Ausgabe buchen' })).toBeHidden();
+	await outgoing.getByText('Ausgabe', { exact: true }).click();
+
+	await outgoing.getByRole('link', { name: /Neues Gegenkonto/ }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Name').fill(`Hausordnung ${suffix}`);
+	await dialog.getByLabel('Kategorie der Ausgaben').selectOption({ label: 'Betriebskosten' });
+	await dialog.getByRole('button', { name: 'Gegenkonto anlegen' }).click();
+
+	// Back at the line, with the new Gegenkonto chosen in the expense form.
+	await expect(page).toHaveURL(/\/bank\?umsatz=/);
+	const back = card(page, `Hausmeister ${suffix}`);
+	const expenseForm = back.locator('form', {
+		has: page.getByRole('button', { name: 'Als Ausgabe buchen' })
+	});
+	await expect(expenseForm.getByLabel('Gegenkonto').locator('option:checked')).toHaveText(
+		`Hausordnung ${suffix}`
+	);
+	await expect(expenseForm.getByLabel('Kategorie').locator('option:checked')).toHaveText(
+		'Betriebskosten'
+	);
+});
+
 test('imports a file without a known header through a column mapping', async ({ page }) => {
 	await page.goto('/bank/import');
 	await page.getByLabel('Bankverbindung').selectOption({ label: accountName });
@@ -309,7 +341,7 @@ test('splits a line over two leases and books a deposit', async ({ page }) => {
 
 	const deposit = card(page, `Kaution ${suffix}`);
 	await deposit.locator('select[name="leaseId"]').selectOption(leaseId);
-	await deposit.getByLabel('Buchen als').selectOption('deposit');
+	await deposit.getByLabel('Zahlung als').selectOption('deposit');
 	await deposit.getByRole('button', { name: 'Zuordnen' }).click();
 	await expect(card(page, `Kaution ${suffix}`)).toHaveCount(0);
 

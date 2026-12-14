@@ -418,6 +418,7 @@ describe('rules', () => {
 			contraAccountId: null,
 			field: 'purpose',
 			pattern: 'wohnung 1',
+			direction: 'incoming',
 			confirmed: true
 		},
 		{
@@ -426,6 +427,7 @@ describe('rules', () => {
 			contraAccountId: null,
 			field: 'counterpartName',
 			pattern: 'müller',
+			direction: 'incoming',
 			confirmed: false
 		},
 		{
@@ -434,6 +436,7 @@ describe('rules', () => {
 			contraAccountId: null,
 			field: 'counterpartIban',
 			pattern: 'DE12 5001 0517 5407 3249 31',
+			direction: 'incoming',
 			confirmed: true
 		}
 	];
@@ -442,7 +445,9 @@ describe('rules', () => {
 		expect(ruleMatches(rules[0], transaction)).toBe(false);
 		expect(ruleMatches(rules[1], transaction)).toBe(true);
 		expect(ruleMatches(rules[2], transaction)).toBe(true);
-		expect(ruleMatches({ field: 'purpose', pattern: '' }, transaction)).toBe(false);
+		expect(
+			ruleMatches({ field: 'purpose', pattern: '', direction: 'both', leaseId: null }, transaction)
+		).toBe(false);
 		expect(ruleMatches(rules[2], { ...transaction, counterpartIban: null })).toBe(false);
 	});
 
@@ -452,11 +457,44 @@ describe('rules', () => {
 		expect(applyRules([rules[1]], transaction)).toBeUndefined();
 	});
 
-	it('books either direction to a Gegenkonto rule', () => {
-		const contra: Rule = { ...rules[2], id: 'r4', leaseId: null, contraAccountId: 'c1' };
-		expect(applyRules([contra], { ...transaction, amount: -85000 })?.id).toBe('r4');
+	it('books a Gegenkonto rule in the direction it names', () => {
+		const contra: Rule = {
+			...rules[2],
+			id: 'r4',
+			leaseId: null,
+			contraAccountId: 'c1',
+			direction: 'both'
+		};
+		const outgoing = { ...transaction, amount: -85000 };
+		expect(applyRules([contra], outgoing)?.id).toBe('r4');
 		expect(applyRules([contra], transaction)?.id).toBe('r4');
-		expect(applyRules([rules[2], contra], { ...transaction, amount: -85000 })).toBeUndefined();
+		// The lease rule ahead takes incoming money only, so the outgoing goes on to the next rule.
+		expect(applyRules([rules[2], contra], outgoing)?.id).toBe('r4');
+		const paidOut: Rule = { ...contra, direction: 'outgoing' };
+		expect(applyRules([paidOut], outgoing)?.id).toBe('r4');
+		expect(applyRules([paidOut], transaction)).toBeUndefined();
+		const paidIn: Rule = { ...contra, direction: 'incoming' };
+		expect(applyRules([paidIn], outgoing)).toBeUndefined();
+		expect(applyRules([paidIn], transaction)?.id).toBe('r4');
+	});
+
+	it('keeps rent and money paid to the same tenant apart', () => {
+		// The tenant pays rent and is paid for the Hausordnung from the same IBAN.
+		const hausordnung: Rule = {
+			...rules[2],
+			id: 'r5',
+			leaseId: null,
+			contraAccountId: 'c2',
+			direction: 'outgoing'
+		};
+		const both = [rules[2], hausordnung];
+		const outgoing = { ...transaction, amount: -4500 };
+		expect(applyRules(both, transaction)?.id).toBe('r3');
+		expect(applyRules(both, outgoing)?.id).toBe('r5');
+		expect(suggestContraAccount(outgoing, both)).toBe('c2');
+		expect(suggestContraAccount(transaction, both)).toBeUndefined();
+		// A lease rule says incoming, whatever its column holds.
+		expect(ruleMatches({ ...rules[2], direction: 'both' }, outgoing)).toBe(false);
 	});
 
 	it('suggests a Gegenkonto when the first matching rule names one', () => {
@@ -475,31 +513,39 @@ describe('rules', () => {
 			{ id: 'l2', lastNames: ['Müller'], unitNames: ['Wohnung 2', 'Stellplatz 3'] }
 		];
 		const leaseByIban = new Map([['DE12500105175407324931', 'l1']]);
-		const outgoing = { ...transaction, amount: -85000 };
+		const incoming = transaction;
 
-		expect(suggestLease(outgoing, { rules, leaseByIban, leases })).toEqual({
+		expect(suggestLease(incoming, { rules, leaseByIban, leases })).toEqual({
 			leaseId: 'l2',
 			source: 'rule'
 		});
-		expect(suggestLease(outgoing, { rules: [], leaseByIban, leases })).toEqual({
+		expect(suggestLease(incoming, { rules: [], leaseByIban, leases })).toEqual({
 			leaseId: 'l1',
 			source: 'iban'
 		});
-		expect(suggestLease(outgoing, { rules: [], leaseByIban: new Map(), leases })).toEqual({
+		expect(suggestLease(incoming, { rules: [], leaseByIban: new Map(), leases })).toEqual({
 			leaseId: 'l2',
 			source: 'name'
 		});
 		expect(
 			suggestLease(
-				{ ...outgoing, counterpartName: 'Unbekannt', purpose: 'Miete Stellplatz 3' },
+				{ ...incoming, counterpartName: 'Unbekannt', purpose: 'Miete Stellplatz 3' },
 				{ rules: [], leaseByIban: new Map(), leases }
 			)
 		).toEqual({ leaseId: 'l2', source: 'unit' });
 		expect(
 			suggestLease(
-				{ ...outgoing, counterpartName: 'Unbekannt', purpose: 'Spende' },
+				{ ...incoming, counterpartName: 'Unbekannt', purpose: 'Spende' },
 				{ rules: [], leaseByIban: new Map(), leases }
 			)
+		).toBeUndefined();
+	});
+
+	it('suggests no lease for money paid out, even to a tenant', () => {
+		const leases = [{ id: 'l2', lastNames: ['Müller'], unitNames: ['Wohnung 2'] }];
+		const leaseByIban = new Map([['DE12500105175407324931', 'l1']]);
+		expect(
+			suggestLease({ ...transaction, amount: -4500 }, { rules, leaseByIban, leases })
 		).toBeUndefined();
 	});
 
@@ -516,13 +562,15 @@ describe('rules', () => {
 	it('remembers the IBAN when there is one, else the name', () => {
 		expect(rememberedRule(transaction)).toEqual({
 			field: 'counterpartIban',
-			pattern: 'DE12500105175407324931'
+			pattern: 'DE12500105175407324931',
+			direction: 'incoming'
 		});
-		expect(rememberedRule({ counterpartName: ' Max  Müller', counterpartIban: null })).toEqual({
-			field: 'counterpartName',
-			pattern: 'Max Müller'
-		});
-		expect(rememberedRule({ counterpartName: '', counterpartIban: null })).toBeUndefined();
+		expect(
+			rememberedRule({ amount: -100, counterpartName: ' Max  Müller', counterpartIban: null })
+		).toEqual({ field: 'counterpartName', pattern: 'Max Müller', direction: 'outgoing' });
+		expect(
+			rememberedRule({ amount: 100, counterpartName: '', counterpartIban: null })
+		).toBeUndefined();
 	});
 
 	describe('rememberStep', () => {
@@ -532,6 +580,7 @@ describe('rules', () => {
 			contraAccountId: null,
 			field: 'counterpartIban',
 			pattern: 'DE12500105175407324931',
+			direction: 'incoming',
 			confirmed: true,
 			...overrides
 		});
@@ -544,7 +593,8 @@ describe('rules', () => {
 			expect(rememberStep(transaction, rent('l1'), none)).toEqual({
 				kind: 'create',
 				field: 'counterpartIban',
-				pattern: 'DE12500105175407324931'
+				pattern: 'DE12500105175407324931',
+				direction: 'incoming'
 			});
 			expect(
 				rememberStep({ ...transaction, amount: -100 }, { ...rent('l1'), remember: false }, none)
@@ -605,7 +655,7 @@ describe('rules', () => {
 			expect(rememberStep({ ...transaction, amount: -100 }, contra('c1'), none)).toMatchObject({
 				kind: 'create'
 			});
-			const rules = [rule({ leaseId: null, contraAccountId: 'c1' })];
+			const rules = [rule({ leaseId: null, contraAccountId: 'c1', direction: 'both' })];
 			expect(rememberStep(transaction, contra('c1'), { ...none, rules })).toBeUndefined();
 			expect(rememberStep(transaction, contra('c2'), { ...none, rules })).toEqual({
 				kind: 'unconfirm',
@@ -617,6 +667,28 @@ describe('rules', () => {
 			});
 			expect(
 				rememberStep(transaction, contra('c1'), { ...none, earlierTargets: ['contra:c2'] })
+			).toBeUndefined();
+		});
+
+		it('pays a tenant for the Hausordnung without touching their rent rule', () => {
+			const hausordnung = { targets: ['contra:c1'], remember: true };
+			const paidOut = { ...transaction, amount: -4500 };
+			// The rent rule takes incoming money only: it neither blocks nor drops back.
+			expect(rememberStep(paidOut, hausordnung, { ...none, rules: [rule()] })).toEqual({
+				kind: 'create',
+				field: 'counterpartIban',
+				pattern: 'DE12500105175407324931',
+				direction: 'outgoing'
+			});
+			// The new rule in turn leaves the next rent alone.
+			const outgoingRule = rule({
+				id: 'r2',
+				leaseId: null,
+				contraAccountId: 'c1',
+				direction: 'outgoing'
+			});
+			expect(
+				rememberStep(transaction, rent('l1'), { ...none, rules: [rule(), outgoingRule] })
 			).toBeUndefined();
 		});
 	});

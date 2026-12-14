@@ -6,6 +6,7 @@ import {
 	listServiceProviders,
 	updateServiceProvider
 } from '#lib/server/service-providers.ts';
+import { returnPath } from '#lib/return-path.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -24,11 +25,14 @@ const missing = 'Diesen Dienstleister gibt es nicht.';
 const idOf = (form: FormData) => String(form.get('id') ?? '');
 
 export const actions: Actions = {
-	create: async ({ request, locals }) => {
+	create: async ({ request, locals, url }) => {
 		const form = await request.formData();
 		const result = parseServiceProvider(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
-		await createServiceProvider(locals.db, auditContext(locals), result.data);
+		const id = await createServiceProvider(locals.db, auditContext(locals), result.data);
+		// Created from a bank transaction (?return=): back to it, with the new Dienstleister chosen.
+		const back = returnPath(url.searchParams.get('return'));
+		if (back) redirect(303, `${back}${back.includes('?') ? '&' : '?'}dienstleister=${id}`);
 		return { created: result.data.name };
 	},
 	update: async ({ request, locals }) => {
