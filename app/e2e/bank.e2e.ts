@@ -266,16 +266,17 @@ test('chooses what an open line is and creates a Gegenkonto for it on the way', 
 		'Betriebskosten'
 	);
 
-	// A Dienstleister created next keeps the new Gegenkonto chosen.
+	// A Dienstleister created next keeps the new Gegenkonto chosen. Its name must not contain
+	// „art“: the task dialog of tasks.e2e.ts finds its „Art“ select by a part of its label.
 	await expenseForm.getByRole('link', { name: 'Neuer Dienstleister' }).click();
-	await page.getByRole('dialog').getByLabel('Name').fill(`Hauswart ${suffix}`);
+	await page.getByRole('dialog').getByLabel('Name').fill(`Hausdienst ${suffix}`);
 	await page.getByRole('dialog').getByRole('button', { name: 'Dienstleister anlegen' }).click();
 	await expect(page).toHaveURL(/dienstleister=/);
 	const again = card(page, `Hausmeister ${suffix}`).locator('form', {
 		has: page.getByRole('button', { name: 'Als Ausgabe buchen' })
 	});
 	await expect(again.getByLabel('Dienstleister').locator('option:checked')).toHaveText(
-		`Hauswart ${suffix}`
+		`Hausdienst ${suffix}`
 	);
 	await expect(again.getByLabel('Gegenkonto').locator('option:checked')).toHaveText(
 		`Hausordnung ${suffix}`
