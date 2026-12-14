@@ -146,7 +146,14 @@
 	 * then comes back to this row with the new entry chosen.
 	 */
 	function createHref(transaction: Transaction, target: string, mode: Mode, kind?: string): string {
-		const back = `/bank?umsatz=${encodeURIComponent(transaction.id)}&buchen=${mode}`;
+		// What was created for the row before stays chosen; what is created now comes on top.
+		const preset = presetOf(transaction);
+		const kept =
+			target === '/dienstleister'
+				? preset?.contraAccountId && `&gegenkonto=${encodeURIComponent(preset.contraAccountId)}`
+				: preset?.serviceProviderId &&
+					`&dienstleister=${encodeURIComponent(preset.serviceProviderId)}`;
+		const back = `/bank?umsatz=${encodeURIComponent(transaction.id)}&buchen=${mode}${kept || ''}`;
 		const art = kind ? `&art=${kind}` : '';
 		return `${target}?neu${art}&return=${encodeURIComponent(back)}`;
 	}

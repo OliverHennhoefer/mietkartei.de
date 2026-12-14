@@ -265,6 +265,21 @@ test('chooses what an open line is and creates a Gegenkonto for it on the way', 
 	await expect(expenseForm.getByLabel('Kategorie').locator('option:checked')).toHaveText(
 		'Betriebskosten'
 	);
+
+	// A Dienstleister created next keeps the new Gegenkonto chosen.
+	await expenseForm.getByRole('link', { name: 'Neuer Dienstleister' }).click();
+	await page.getByRole('dialog').getByLabel('Name').fill(`Hauswart ${suffix}`);
+	await page.getByRole('dialog').getByRole('button', { name: 'Dienstleister anlegen' }).click();
+	await expect(page).toHaveURL(/dienstleister=/);
+	const again = card(page, `Hausmeister ${suffix}`).locator('form', {
+		has: page.getByRole('button', { name: 'Als Ausgabe buchen' })
+	});
+	await expect(again.getByLabel('Dienstleister').locator('option:checked')).toHaveText(
+		`Hauswart ${suffix}`
+	);
+	await expect(again.getByLabel('Gegenkonto').locator('option:checked')).toHaveText(
+		`Hausordnung ${suffix}`
+	);
 });
 
 test('imports a file without a known header through a column mapping', async ({ page }) => {
