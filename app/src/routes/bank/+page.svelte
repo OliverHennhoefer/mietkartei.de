@@ -566,7 +566,7 @@
 				</div>
 			{/each}
 		</details>
-		<label>
+		<label class="wide">
 			Beschreibung
 			<input
 				name="description"
@@ -656,7 +656,7 @@
 				{/if}
 			</label>
 		{/if}
-		<label>
+		<label class="wide">
 			Beschreibung
 			<input
 				name="description"
@@ -1013,6 +1013,8 @@
 		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
 		align-items: start;
 	}
+	/* The description is free text: it takes the whole width, the selects share a line. */
+	.assign .wide,
 	.assign .split,
 	.assign .row,
 	.assign .hint,
