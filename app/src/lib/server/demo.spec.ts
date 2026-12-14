@@ -259,7 +259,9 @@ describe('createDemoData', () => {
 			allExpenses.filter((row) => row.serviceProviderId === caretakerId).length
 		).toBeGreaterThanOrEqual(7);
 		expect(allExpenses.some((row) => row.serviceProviderId === null)).toBe(true);
-		expect(await countUnmatched(db, 'a')).toBe(3);
+		// Schmidt's and Yılmaz's rent, the GASAG Abschlag, the Hausordnung paid to Schmidt and the
+		// Einkommensteuer.
+		expect(await countUnmatched(db, 'a')).toBe(5);
 
 		// Every history year but the last is settled: three properties over seven years, each
 		// statement approved; the WEG figures and the Zinsbescheinigungen cover all eight years.

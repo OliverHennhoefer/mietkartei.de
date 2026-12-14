@@ -898,6 +898,10 @@ export const bankTransactions = sqliteTable(
 export const matchingFields = ['counterpartIban', 'counterpartName', 'purpose'] as const;
 export type MatchingField = (typeof matchingFields)[number];
 
+/** Which transactions a rule takes: money coming in, going out, or both. Lease rules: incoming. */
+export const ruleDirections = ['both', 'incoming', 'outgoing'] as const;
+export type RuleDirection = (typeof ruleDirections)[number];
+
 /**
  * A rule "transactions whose <field> contains <pattern> belong to this lease" or "… are booked to
  * this Gegenkonto". Exactly one of leaseId and contraAccountId is set.
@@ -916,6 +920,11 @@ export const matchingRules = sqliteTable(
 		name: text('name'),
 		field: text('field', { enum: matchingFields }).notNull(),
 		pattern: text('pattern').notNull(),
+		/**
+		 * Which transactions the rule takes, so a tenant who also gets money (e.g. for the
+		 * Hausordnung) has a rule for each direction. Always incoming for a lease rule.
+		 */
+		direction: text('direction', { enum: ruleDirections }).notNull().default('both'),
 		/** Confirmed rules assign automatically on import; others only suggest. */
 		confirmed: bool('confirmed', false),
 		createdAt: createdAt()

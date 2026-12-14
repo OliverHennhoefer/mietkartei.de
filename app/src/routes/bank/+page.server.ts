@@ -104,10 +104,31 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		expensePreset: row.status === 'unmatched' ? (expensePreset(row, presets) ?? null) : null,
 		assignments: (assignments.get(row.id) ?? []) as Assignment[]
 	}));
+	// Back from creating a Gegenkonto or Dienstleister for the one row of ?umsatz=: the form it was
+	// created from (?buchen=), with the new entry chosen.
+	const asked = url.searchParams.get('buchen');
+	const mode = (['rent', 'expense', 'other'] as const).find((value) => value === asked) ?? null;
+	const preset = transactionId
+		? {
+				transactionId,
+				mode,
+				contraAccountId: contraAccounts.some(
+					(account) => account.id === url.searchParams.get('gegenkonto')
+				)
+					? url.searchParams.get('gegenkonto')
+					: null,
+				serviceProviderId: serviceProviders.some(
+					(provider) => provider.id === url.searchParams.get('dienstleister')
+				)
+					? url.searchParams.get('dienstleister')
+					: null
+			}
+		: null;
 	return {
 		status,
 		bankAccountId,
 		transactionId,
+		preset,
 		bankAccounts,
 		transactions,
 		more: listed.more,

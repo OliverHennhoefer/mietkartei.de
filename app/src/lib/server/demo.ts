@@ -1385,12 +1385,31 @@ export async function createDemoData(
 			field: 'counterpartIban' as const,
 			pattern: 'DE54100500006603058742',
 			confirmed: false
+		},
+		{
+			// Schmidt pays his rent from this IBAN too; the rule takes only what he is paid.
+			name: 'Hausordnung Schmidt',
+			contraAccountId: contraIds.caretaker,
+			field: 'counterpartIban' as const,
+			pattern: 'DE80100500001062734591',
+			direction: 'outgoing' as const,
+			confirmed: false
+		},
+		{
+			name: 'Einkommensteuer',
+			contraAccountId: contraIds.privat,
+			field: 'counterpartIban' as const,
+			pattern: 'DE94100500006600046463',
+			direction: 'outgoing' as const,
+			confirmed: false
 		}
 	].map((row) => ({
 		id: crypto.randomUUID(),
 		accountId,
 		leaseId: null,
 		contraAccountId: null,
+		// Rent comes in; the Gegenkonten here are all paid out.
+		direction: row.leaseId ? ('incoming' as const) : ('outgoing' as const),
 		...row
 	}));
 
@@ -2459,6 +2478,71 @@ export async function createDemoData(
 		});
 	}
 
+	// Armin Schmidt, tenant in the Lindenstraße, does the Hausordnung (bins and stairwell) for 25 €
+	// a month, paid from the Mietkonto to the IBAN he pays his rent from: an expense, not rent. The
+	// rule for his outgoing money only leaves his rent alone; this month's payment is still open.
+	const schmidtIban = 'DE80100500001062734591';
+	for (const month of monthsInRange(`${Y - 4}-01`, currentMonth)) {
+		const day = soFar(`${month}-15`);
+		const purpose = `Hausordnung ${month.slice(5)}/${month.slice(0, 4)}`;
+		if (!onBank(month)) {
+			expense(day, 2500, 'operating_costs', `${purpose} Armin Schmidt`, lindenId);
+			continue;
+		}
+		const open = month === currentMonth;
+		const bankTransactionId = bankTransaction(
+			day,
+			-2500,
+			'Armin Schmidt',
+			schmidtIban,
+			purpose,
+			open ? 'unmatched' : 'matched'
+		);
+		if (!open) {
+			expense(
+				day,
+				2500,
+				'operating_costs',
+				`${purpose} Armin Schmidt`,
+				lindenId,
+				null,
+				bankTransactionId
+			);
+		}
+	}
+
+	// The Einkommensteuer-Vorauszahlung, paid to the Finanzamt from the Mietkonto each quarter: a
+	// Privatentnahme, not an expense of the rentals (the Grundsteuer is one). The latest is open.
+	const taxMonths = monthsInRange(bankFrom, currentMonth).filter(
+		(month) => ['03', '06', '09', '12'].includes(month.slice(5)) && `${month}-10` <= date
+	);
+	for (const month of taxMonths) {
+		const day = `${month}-10` as IsoDate;
+		const amount = -96000;
+		const open = month === taxMonths[taxMonths.length - 1];
+		const purpose = `ESt-Vorauszahlung ${Number(month.slice(5)) / 3}. Quartal ${month.slice(0, 4)} StNr 27/512/04418`;
+		const bankTransactionId = bankTransaction(
+			day,
+			amount,
+			'Finanzamt Charlottenburg',
+			'DE94100500006600046463',
+			purpose,
+			open ? 'unmatched' : 'matched'
+		);
+		if (open) continue;
+		otherRows.push({
+			id: crypto.randomUUID(),
+			accountId,
+			kind: 'private',
+			contraAccountId: contraIds.privat,
+			propertyId: null,
+			date: day,
+			amount,
+			description: 'Einkommensteuer-Vorauszahlung',
+			bankTransactionId
+		});
+	}
+
 	// The Gegenkonten of the expenses, by what they paid for, over the whole history: what the
 	// landlord would have booked them to.
 	const contraOfExpense = (row: (typeof expenseRows)[number]): string | null => {
@@ -2472,7 +2556,8 @@ export async function createDemoData(
 			if (text.includes('grundsteuer')) return contraIds.propertyTax;
 			if (/erdgas|heizung/.test(text)) return contraIds.gas;
 			if (/wasser|abwasser|müll|abfall|straßenreinigung/.test(text)) return contraIds.water;
-			if (/hausmeister|winterdienst|treppenhaus|reinigung/.test(text)) return contraIds.caretaker;
+			if (/hausmeister|hausordnung|winterdienst|treppenhaus|reinigung/.test(text))
+				return contraIds.caretaker;
 			if (/garten|grün/.test(text)) return contraIds.garden;
 			return null;
 		}

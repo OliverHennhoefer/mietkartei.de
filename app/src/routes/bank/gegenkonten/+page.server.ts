@@ -12,6 +12,7 @@ import {
 	type ContraAccountRefusal
 } from '#lib/server/bank/contra-accounts.ts';
 import { listProperties } from '#lib/server/properties.ts';
+import { returnPath } from '#lib/return-path.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -53,7 +54,7 @@ const refusals: Record<ContraAccountRefusal, FieldErrors<ContraAccountFields>> =
 };
 
 export const actions: Actions = {
-	create: async ({ request, locals }) => {
+	create: async ({ request, locals, url }) => {
 		const form = await request.formData();
 		const result = parseContraAccount(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
@@ -61,6 +62,9 @@ export const actions: Actions = {
 		if (!outcome.ok) {
 			return fail(400, { errors: refusals[outcome.reason], values: stringValues(form) });
 		}
+		// Created from a bank transaction (?return=): back to it, with the new Gegenkonto chosen.
+		const back = returnPath(url.searchParams.get('return'));
+		if (back) redirect(303, `${back}${back.includes('?') ? '&' : '?'}gegenkonto=${outcome.id}`);
 		return { created: true };
 	},
 

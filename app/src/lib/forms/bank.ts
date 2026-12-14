@@ -1,7 +1,7 @@
 import { isIsoDate } from '../dates';
-import { matchingFieldIds, type ColumnMapping } from '../domain/bank-matching';
+import { matchingFieldIds, ruleDirectionIds, type ColumnMapping } from '../domain/bank-matching';
 import { formatCents } from '../money';
-import type { MatchingField } from '../server/db/schema';
+import type { MatchingField, RuleDirection } from '../server/db/schema';
 import { FormParser, type ParseResult } from './fields';
 
 // Parsers of the banking forms: bank accounts, the two-step CSV import, the inline assignment of
@@ -188,6 +188,8 @@ export type RuleInput = {
 	contraAccountId: string | null;
 	field: MatchingField;
 	pattern: string;
+	/** Which transactions the rule takes; always incoming for a lease. */
+	direction: RuleDirection;
 	/** Confirmed rules assign on import; unconfirmed ones only suggest. */
 	confirmed: boolean;
 };
@@ -198,6 +200,7 @@ export type RuleFields = {
 	target: string;
 	field: string;
 	pattern: string;
+	direction: string;
 	confirmed: string;
 };
 
@@ -210,6 +213,8 @@ export function parseRule(form: FormData): RuleParseResult {
 	const field = parser.oneOf('field', matchingFieldIds);
 	const pattern = parser.text('pattern', { max: 200 });
 	if (pattern && pattern.length < 2) parser.fail('pattern', 'Mindestens zwei Zeichen.');
+	// Missing means both, as for the rules from before directions; rent is always incoming.
+	const direction = parser.oneOf('direction', ruleDirectionIds, { required: false }) ?? 'both';
 	const confirmed = parser.flag('confirmed');
 	return parser.result(() => ({
 		name,
@@ -217,6 +222,7 @@ export function parseRule(form: FormData): RuleParseResult {
 		contraAccountId: target!.kind === 'contra' ? target!.id : null,
 		field: field!,
 		pattern,
+		direction: target!.kind === 'lease' ? 'incoming' : direction,
 		confirmed
 	}));
 }

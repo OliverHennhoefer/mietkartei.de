@@ -6,7 +6,12 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
-	import { matchingFieldIds, matchingFieldLabels } from '#lib/domain/bank-matching.ts';
+	import {
+		matchingFieldIds,
+		matchingFieldLabels,
+		ruleDirectionIds,
+		ruleDirectionLabels
+	} from '#lib/domain/bank-matching.ts';
 	import { bySeverity, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -34,6 +39,7 @@
 					: `contra:${data.editing.contraAccountId}`,
 				field: data.editing.field,
 				pattern: data.editing.pattern,
+				direction: data.editing.direction,
 				confirmed: data.editing.confirmed ? 'on' : ''
 			})
 	);
@@ -57,6 +63,7 @@
 		lease: byText(targetLabel),
 		field: byText((rule) => matchingFieldLabels[rule.field]),
 		pattern: byText((rule) => rule.pattern),
+		direction: byText((rule) => ruleDirectionLabels[rule.direction]),
 		status: bySeverity((rule) => (rule.confirmed ? 0 : 1))
 	});
 </script>
@@ -67,14 +74,17 @@
 <p class="muted">
 	Regeln gelten in der Reihenfolge, in der sie angelegt wurden; die erste passende gewinnt.
 	Bestätigte Regeln buchen Umsätze beim Import automatisch, unbestätigte machen nur einen Vorschlag.
-	Eine Regel auf einen Mietvertrag bucht nur eingehende Umsätze, eine Regel auf ein Gegenkonto (etwa
-	„4403 Stadtwerke“) beide Richtungen.
+	Eine Regel auf einen Mietvertrag bucht nur eingehende Umsätze. Eine Regel auf ein Gegenkonto (etwa
+	„4403 Stadtwerke“) gilt für die Richtung, die du wählst: Bekommt ein Mieter auch Geld von dir,
+	etwa für die Hausordnung, bucht eine Regel für „nur Ausgänge“ diese Zahlungen, ohne seine Miete zu
+	berühren.
 </p>
 <p class="muted">
 	Wenn du einen Umsatz als Miete einem Mietvertrag zuordnest oder auf ein Gegenkonto buchst, merkt
-	sich Mietkartei die IBAN (ohne IBAN den Namen) als bestätigte Regel. Buchst du einen Umsatz, zu
-	dem eine Regel passt, woandershin, wird die Regel wieder zum Vorschlag – so landet Geld von einem
-	Zahler für mehrere Mietverträge (etwa dem Jobcenter) nicht automatisch beim falschen.
+	sich Mietkartei die IBAN (ohne IBAN den Namen) als bestätigte Regel für diese Richtung. Buchst du
+	einen Umsatz, zu dem eine Regel passt, woandershin, wird die Regel wieder zum Vorschlag – so
+	landet Geld von einem Zahler für mehrere Mietverträge (etwa dem Jobcenter) nicht automatisch beim
+	falschen.
 </p>
 
 {#if data.rules.length === 0}
@@ -91,6 +101,7 @@
 					<SortHeader {sort} key="lease">Bucht auf</SortHeader>
 					<SortHeader {sort} key="field">Feld</SortHeader>
 					<SortHeader {sort} key="pattern">Enthält</SortHeader>
+					<SortHeader {sort} key="direction">Richtung</SortHeader>
 					<SortHeader {sort} key="status">Status</SortHeader>
 					<th class="actions"><span class="visually-hidden">Aktionen</span></th>
 				</tr>
@@ -104,6 +115,7 @@
 						<td>{targetLabel(rule)}</td>
 						<td>{matchingFieldLabels[rule.field]}</td>
 						<td>{rule.pattern}</td>
+						<td>{ruleDirectionLabels[rule.direction]}</td>
 						<td>
 							{#if rule.confirmed}
 								<Badge tone="success">bestätigt</Badge>
@@ -203,6 +215,19 @@
 			aria-invalid={errors?.pattern ? 'true' : undefined}
 			required
 		/>
+	</Field>
+	<Field
+		label="Richtung"
+		error={errors?.direction}
+		hint="Eine Regel auf einen Mietvertrag gilt immer nur für Eingänge."
+	>
+		<select name="direction" aria-invalid={errors?.direction ? 'true' : undefined}>
+			{#each ruleDirectionIds as direction (direction)}
+				<option value={direction} selected={(values?.direction ?? 'both') === direction}>
+					{ruleDirectionLabels[direction]}
+				</option>
+			{/each}
+		</select>
 	</Field>
 	<label class="inline form-wide">
 		<input type="checkbox" name="confirmed" checked={values ? values.confirmed === 'on' : true} />

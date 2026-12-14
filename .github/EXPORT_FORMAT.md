@@ -623,17 +623,18 @@ Sonstige Buchung: a bank transaction booked neither to a lease nor as an expense
 
 A rule "transactions whose <field> contains <pattern> belong to this lease" or "… are booked to this Gegenkonto". Exactly one of leaseId and contraAccountId is set.
 
-| Field             | Type                                            | Required | Description                                                                  |
-| ----------------- | ----------------------------------------------- | -------- | ---------------------------------------------------------------------------- |
-| `id`              | text                                            |          |                                                                              |
-| `accountId`       | text                                            | yes      | References `accounts.id`.                                                    |
-| `leaseId`         | text                                            |          | References `leases.id`.                                                      |
-| `contraAccountId` | text                                            |          | References `contra_accounts.id`.                                             |
-| `name`            | text                                            |          | What the rule is for, e.g. „Miete Müller“; null for rules from before names. |
-| `field`           | `counterpartIban`, `counterpartName`, `purpose` | yes      |                                                                              |
-| `pattern`         | text                                            | yes      |                                                                              |
-| `confirmed`       | boolean                                         |          | Confirmed rules assign automatically on import; others only suggest.         |
-| `createdAt`       | timestamp (ISO 8601)                            |          |                                                                              |
+| Field             | Type                                            | Required | Description                                                                                                                                                    |
+| ----------------- | ----------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | text                                            |          |                                                                                                                                                                |
+| `accountId`       | text                                            | yes      | References `accounts.id`.                                                                                                                                      |
+| `leaseId`         | text                                            |          | References `leases.id`.                                                                                                                                        |
+| `contraAccountId` | text                                            |          | References `contra_accounts.id`.                                                                                                                               |
+| `name`            | text                                            |          | What the rule is for, e.g. „Miete Müller“; null for rules from before names.                                                                                   |
+| `field`           | `counterpartIban`, `counterpartName`, `purpose` | yes      |                                                                                                                                                                |
+| `pattern`         | text                                            | yes      |                                                                                                                                                                |
+| `direction`       | `both`, `incoming`, `outgoing`                  |          | Which transactions the rule takes, so a tenant who also gets money (e.g. for the Hausordnung) has a rule for each direction. Always incoming for a lease rule. |
+| `confirmed`       | boolean                                         |          | Confirmed rules assign automatically on import; others only suggest.                                                                                           |
+| `createdAt`       | timestamp (ISO 8601)                            |          |                                                                                                                                                                |
 
 ### `allocation_keys`
 

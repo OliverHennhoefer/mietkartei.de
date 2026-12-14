@@ -217,6 +217,7 @@ describe('import', () => {
 			contraAccountId: null,
 			field: 'counterpartIban',
 			pattern: 'DE12 5001 0517 5407 3249 31',
+			direction: 'incoming',
 			confirmed: true
 		});
 		await createRule(db, contextA, {
@@ -225,6 +226,7 @@ describe('import', () => {
 			contraAccountId: null,
 			field: 'counterpartName',
 			pattern: 'Hausmeister',
+			direction: 'incoming',
 			confirmed: true
 		});
 		const preview = await previewImport(db, 'a', bankAccountId, rows(sparkasse));
@@ -256,6 +258,7 @@ describe('import', () => {
 			contraAccountId: null,
 			field: 'counterpartIban',
 			pattern: 'DE12500105175407324931',
+			direction: 'incoming',
 			confirmed: true
 		});
 		// Both commits analyse the file before either writes, as two clicks on "Importieren" do.
@@ -290,6 +293,7 @@ describe('import', () => {
 			contraAccountId: null,
 			field: 'counterpartIban',
 			pattern: 'DE12500105175407324931',
+			direction: 'incoming',
 			confirmed: true
 		});
 		// 30 transfers of 1,00 € to 30,00 €: 30 payments, more than one insert's worth of rows.
@@ -684,6 +688,7 @@ describe('rules', () => {
 			contraAccountId: null,
 			field: 'purpose',
 			pattern: 'Wohnung 1',
+			direction: 'incoming',
 			confirmed: false
 		});
 		const second = await createRule(db, contextA, {
@@ -692,6 +697,7 @@ describe('rules', () => {
 			contraAccountId: null,
 			field: 'counterpartName',
 			pattern: 'Müller',
+			direction: 'incoming',
 			confirmed: false
 		});
 		if (!first.ok || !second.ok) throw new Error('rule not created');
@@ -711,6 +717,7 @@ describe('rules', () => {
 				contraAccountId: null,
 				field: 'purpose',
 				pattern: 'Miete',
+				direction: 'incoming',
 				confirmed: true
 			})
 		).toEqual({ ok: false, reason: 'unknown-lease' });
@@ -720,6 +727,7 @@ describe('rules', () => {
 			contraAccountId: null,
 			field: 'purpose',
 			pattern: 'Miete',
+			direction: 'incoming',
 			confirmed: false
 		});
 		if (!foreign.ok) throw new Error('rule not created');

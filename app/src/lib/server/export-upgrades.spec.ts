@@ -54,7 +54,8 @@ describe('export upgrades', () => {
 				exportUpgrades['0064_contra_accounts'],
 				exportUpgrades['0068_audit_actor_name'],
 				exportUpgrades['0070_memberships'],
-				exportUpgrades['0071_soft_references_as_foreign_keys']
+				exportUpgrades['0071_soft_references_as_foreign_keys'],
+				exportUpgrades['0080_rule_direction']
 			]
 		});
 		expect(upgradesFor(undefined)).toEqual(upgradesFor(unrecordedSchema));
@@ -90,5 +91,23 @@ describe('0071_soft_references_as_foreign_keys', () => {
 			null
 		]);
 		expect(tables.tasks.map((row) => row.followUpId)).toEqual(['b', null]);
+	});
+});
+
+describe('0080_rule_direction', () => {
+	it('gives the rules of a lease the direction incoming, the others both', () => {
+		const tables = {
+			matching_rules: [
+				{ id: 'rent', leaseId: 'l', contraAccountId: null },
+				{ id: 'cost', leaseId: null, contraAccountId: 'c' },
+				{ id: 'new', leaseId: null, contraAccountId: 'c', direction: 'outgoing' }
+			]
+		};
+		exportUpgrades['0080_rule_direction']!(tables);
+		expect(tables.matching_rules.map((rule) => [rule.id, rule.direction])).toEqual([
+			['rent', 'incoming'],
+			['cost', 'both'],
+			['new', 'outgoing']
+		]);
 	});
 });

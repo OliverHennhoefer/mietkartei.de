@@ -7,6 +7,7 @@
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { pluralize } from '#lib/format.ts';
+	import { returnPath } from '#lib/return-path.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -18,6 +19,8 @@
 	$effect(() => {
 		if (creating) created = undefined;
 	});
+	// Opened from a bank transaction: ?return= leads back to it.
+	const backTo = $derived(returnPath(page.url.searchParams.get('return')));
 	const createdName = $derived(created ?? (form && 'created' in form ? form.created : undefined));
 
 	// A refused edit belongs to the edit dialog, everything else to the create dialog.
@@ -110,9 +113,12 @@
 		title="Dienstleister anlegen"
 		action="?/create"
 		submitLabel="Dienstleister anlegen"
-		close="/dienstleister"
+		close={backTo ?? '/dienstleister'}
 		onsaved={(saved) => (created = String(saved?.created ?? ''))}
 	>
+		{#if backTo}
+			<p class="muted form-wide">Danach geht es zurück zum Umsatz, mit dem neuen Dienstleister.</p>
+		{/if}
 		{@render serviceProviderFields(values, errors)}
 	</FormDialog>
 {/if}

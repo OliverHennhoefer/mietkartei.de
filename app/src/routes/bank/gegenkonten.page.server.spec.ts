@@ -278,3 +278,38 @@ describe('bank/konten: Kontonummer', () => {
 		expect((await listBankAccounts(db, 'a'))[0].ledgerNumber).toBeNull();
 	});
 });
+
+describe('bank/gegenkonten: from a bank transaction', () => {
+	it('goes back to the transaction with the new Gegenkonto, which the row then chooses', async () => {
+		const { tax } = await importFile();
+		const back = `/bank?umsatz=${tax.id}&buchen=expense`;
+		const result = await run(contraActions.create, {
+			url: `/bank/gegenkonten?neu&return=${encodeURIComponent(back)}`,
+			form: fields
+		});
+		const [created] = await listContraAccounts(db, 'a');
+		expect(result).toEqual({ redirect: `${back}&gegenkonto=${created.id}` });
+
+		const page = (await run(load, { url: `${back}&gegenkonto=${created.id}` })) as {
+			data: { preset: unknown };
+		};
+		expect(page.data.preset).toEqual({
+			transactionId: tax.id,
+			mode: 'expense',
+			contraAccountId: created.id,
+			serviceProviderId: null
+		});
+		// Unknown entries and modes are not taken over; without ?umsatz= nothing is preset.
+		const unknown = (await run(load, {
+			url: `/bank?umsatz=${tax.id}&buchen=nonsense&gegenkonto=x&dienstleister=y`
+		})) as { data: { preset: unknown } };
+		expect(unknown.data.preset).toEqual({
+			transactionId: tax.id,
+			mode: null,
+			contraAccountId: null,
+			serviceProviderId: null
+		});
+		const list = (await run(load, { url: '/bank' })) as { data: { preset: unknown } };
+		expect(list.data.preset).toBeNull();
+	});
+});

@@ -10,6 +10,7 @@
 		contraAccountKindShortLabels,
 		expenseCategoryLabels
 	} from '#lib/labels.ts';
+	import { returnPath } from '#lib/return-path.ts';
 	import { byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -42,6 +43,13 @@
 		new Map(data.properties.map((property) => [property.id, property.name]))
 	);
 	const kinds = Object.entries(contraAccountKindLabels);
+	// Opened from a bank transaction: ?art= picks the kind, ?return= leads back to the transaction.
+	const backTo = $derived(returnPath(page.url.searchParams.get('return')));
+	const presetKind = $derived(
+		kinds.some(([kind]) => kind === page.url.searchParams.get('art'))
+			? page.url.searchParams.get('art')!
+			: 'expense'
+	);
 	const categories = Object.entries(expenseCategoryLabels);
 
 	type Row = PageProps['data']['contraAccounts'][number];
@@ -146,9 +154,12 @@
 		title="Gegenkonto anlegen"
 		action="?/create"
 		submitLabel="Gegenkonto anlegen"
-		close="/bank/gegenkonten"
+		close={backTo ?? '/bank/gegenkonten'}
 		onsaved={() => (created = true)}
 	>
+		{#if backTo}
+			<p class="muted form-wide">Danach geht es zurück zum Umsatz, mit dem neuen Gegenkonto.</p>
+		{/if}
 		{@render fields(values, errors)}
 	</FormDialog>
 {/if}
@@ -184,7 +195,7 @@
 	<Field label="Art" error={errors?.kind}>
 		<select name="kind" aria-invalid={errors?.kind ? 'true' : undefined} required>
 			{#each kinds as [value, label] (value)}
-				<option {value} selected={(values?.kind ?? 'expense') === value}>{label}</option>
+				<option {value} selected={(values?.kind ?? presetKind) === value}>{label}</option>
 			{/each}
 		</select>
 	</Field>
