@@ -43,9 +43,14 @@ updates:
         update-types: [minor, patch]
     # 4.2 moves the text of inline elements (span, option, button) onto lines of its own, which
     # adds visible spaces in 55 components. Stays on 4.1 until that is reformatted and checked.
+    # 10 reads cloudflare.config.ts instead of wrangler.jsonc and needs the cf CLI to deploy (GA
+    # since 2026-12-08). The Deploy to Cloudflare button of self-hosted copies still reads
+    # wrangler.jsonc, and keep_vars has no equivalent. Stays on 9 until both are covered; see #472.
     ignore:
       - dependency-name: prettier-plugin-svelte
         versions: [">=4.2.0"]
+      - dependency-name: "@sveltejs/adapter-cloudflare"
+        update-types: ["version-update:semver-major"]
     labels:
       - abhängigkeiten
       - wartung
