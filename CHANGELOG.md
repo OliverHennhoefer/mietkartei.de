@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.9.0] - 2026-12-14
+
 ### Neu
 
 - Zuordnungsregeln auf ein Gegenkonto haben eine Richtung: Eingänge und Ausgänge, nur Eingänge oder nur Ausgänge. Bezahlst du einen Mieter etwa für die Hausordnung, bucht eine Regel für seine Ausgänge diese Zahlungen, ohne seine Miete zu berühren.
@@ -298,7 +300,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.1...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.6.5...v0.7.0
