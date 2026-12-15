@@ -44,5 +44,23 @@ describe('chatMarkdown', () => {
 		expect(chatMarkdown('## Schritte\nerst das\ndann das')).toBe(
 			'<p><strong>Schritte</strong><br>erst das<br>dann das</p>'
 		);
+		expect(chatMarkdown('### **Schritt 1**')).toBe('<p><strong>Schritt 1</strong></p>');
+	});
+
+	it('does not nest links, mangle inline code or inject tags into URLs', () => {
+		expect(
+			chatMarkdown('Siehe [Anleitung https://docs.mietkartei.de/](https://docs.mietkartei.de/)')
+		).toBe(
+			'<p>Siehe <a href="https://docs.mietkartei.de/" target="_blank" rel="noreferrer">Anleitung https://docs.mietkartei.de/</a></p>'
+		);
+		expect(chatMarkdown('Nutze `**fett** [x](/a) https://docs.mietkartei.de/`.')).toBe(
+			'<p>Nutze <code>**fett** [x](/a) https://docs.mietkartei.de/</code>.</p>'
+		);
+		expect(chatMarkdown('**[Belege](/betriebskosten/belege)** und [**Bank**](/bank)')).toBe(
+			'<p><strong><a href="/betriebskosten/belege" class="app-link" data-app-link>Belege</a></strong> und <a href="/bank" class="app-link" data-app-link><strong>Bank</strong></a></p>'
+		);
+		expect(chatMarkdown('[x](https://example.org/**a**) [y](https://example.org/"on="1)')).toBe(
+			'<p><a href="https://example.org/**a**" target="_blank" rel="noreferrer">x</a> <a href="https://example.org/&quot;on=&quot;1" target="_blank" rel="noreferrer">y</a></p>'
+		);
 	});
 });

@@ -41,25 +41,9 @@ function stripFrontMatter(source: string): { title: string; body: string } {
 	return { title, body: source.slice(match[0].length) };
 }
 
-/**
- * Text with every HTML tag removed and no angle bracket left over, even from nested or broken tags.
- * Only a `<` before a letter, `/` or `!` opens a tag, so the text after a comparison such as `x < 300` stays.
- */
-function withoutTags(text: string): string {
-	let result = '';
-	let inTag = false;
-	for (let i = 0; i < text.length; i++) {
-		const char = text[i];
-		if (char === '<' && /[a-z/!]/i.test(text[i + 1] ?? '')) inTag = true;
-		else if (char === '>' && inTag) inTag = false;
-		else if (!inTag && char !== '<' && char !== '>') result += char;
-	}
-	return result;
-}
-
-/** Markdown reduced to what reads well as plain text: no images, no admonition markers, no link targets, no HTML. */
+/** Markdown reduced to what reads well as plain text: no images, no admonition markers, no link targets. */
 export function plainMarkdown(text: string): string {
-	return withoutTags(text)
+	return text
 		.replace(/!\[[^\]]*\]\([^)]*\)(\{[^}]*\})?/g, '')
 		.replace(/^!!!\s*\w+\s*"([^"]*)"\s*$/gm, '$1:')
 		.replace(/^!!!\s*\w+\s*$/gm, '')
@@ -117,9 +101,9 @@ export function knowledge(): KnowledgeChunk[] {
 const STOPWORDS = new Set(
 	(
 		'aber alle als also auch auf aus bei bin bis bitte dann das dass dem den der des die dies diese ' +
-		'dieser doch dort durch ein eine einem einen einer eines etwa für gibt hab habe haben hat hier ' +
+		'dieser doch dort durch ein eine einem einen einer eines etwa fur gibt hab habe haben hat hier ' +
 		'ich ihr ihre ist jetzt kann kein keine man mehr mein meine mich mir mit muss nach nicht noch nur ' +
-		'oder ohne sich sie sind soll über und uns unter vom von vor war was weil welche wenn wer wie ' +
+		'oder ohne sich sie sind soll uber und uns unter vom von vor war was weil welche wenn wer wie ' +
 		'wieso will wir wird wo zum zur zu'
 	).split(' ')
 );
@@ -130,7 +114,7 @@ export function terms(text: string): string[] {
 		text
 			.toLowerCase()
 			.normalize('NFKD')
-			.replace(/[̀-ͯ]/g, '')
+			.replace(/[\u0300-\u036f]/g, '')
 			.match(/[a-z0-9ß]{3,}/g) ?? []
 	)
 		.filter((word) => !STOPWORDS.has(word))

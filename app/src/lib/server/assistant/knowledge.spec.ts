@@ -33,9 +33,10 @@ describe('knowledge', () => {
 		).toBe('Ohne Konto:\n    Siehe Rechner.');
 	});
 
-	it('leaves no HTML tags behind, not even nested ones', () => {
-		expect(plainMarkdown('a <scr<script>ipt>b</span> c')).toBe('a iptb c');
-		expect(plainMarkdown('x < 300 und y > 2')).toBe('x  300 und y  2');
+	it('keeps autolinks, placeholders and comparisons intact', () => {
+		expect(plainMarkdown('Öffne <http://localhost:3000>, prüfe `t=<Zeitpunkt>` und x < 300.')).toBe(
+			'Öffne <http://localhost:3000>, prüfe `t=<Zeitpunkt>` und x < 300.'
+		);
 	});
 
 	it('folds words to rough stems without common words', () => {
@@ -43,6 +44,7 @@ describe('knowledge', () => {
 			'erstell',
 			'nebenkostenabrechnung'
 		]);
+		expect(terms('Frage für Mieter über Kosten')).toEqual(['frag', 'miet', 'kost']);
 	});
 
 	it('finds the sections that fit a question, within the budget', () => {
@@ -68,9 +70,5 @@ describe('knowledge', () => {
 	it('keeps to the budget and finds nothing for words it does not know', () => {
 		expect(relevantKnowledge('Nebenkostenabrechnung Umlageschlüssel', 10)).toEqual([]);
 		expect(relevantKnowledge('xyzzy quux')).toEqual([]);
-	});
-
-	it('keeps a lone angle bracket out of the text', () => {
-		expect(plainMarkdown('Ende <')).toBe('Ende');
 	});
 });

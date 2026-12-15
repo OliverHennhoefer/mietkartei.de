@@ -6,6 +6,7 @@ import { hiddenNavSections, showsAssistant } from '#lib/server/preferences.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
+	const notice = locals.user ? await billingNotice(locals) : undefined;
 	return {
 		email: locals.user?.email,
 		name: locals.user?.name,
@@ -20,13 +21,15 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		// Only app.mietkartei.de and its demo link the privacy policy and the processing agreement
 		// on the website; a self-hosted instance, also on Cloudflare, has another operator.
 		hosted: HOSTED,
-		notice: locals.user ? await billingNotice(locals) : undefined,
+		notice,
 		// How the feedback form at the foot of the sidebar sends; 'off' hides it (FEEDBACK_URL).
 		feedback: feedbackMode(),
-		// The chat assistant at the bottom right: only with a provider and key, and in the demo, and
-		// not for a user who hid it under Einstellungen › Darstellung.
+		// The chat assistant at the bottom right: only with a provider and key, and in the demo, not
+		// while an account is read-only after its trial, and not for a user who hid it under
+		// Einstellungen › Darstellung.
 		assistant:
 			!!locals.user &&
+			notice?.tone !== 'danger' &&
 			(await assistantAvailable(locals.db, locals.user.accountId)) &&
 			(await showsAssistant(locals.db, locals.user.id))
 	};

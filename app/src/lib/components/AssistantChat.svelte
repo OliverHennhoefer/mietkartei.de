@@ -39,6 +39,7 @@
 		content: string;
 		fixed?: boolean;
 		error?: boolean;
+		failed?: boolean;
 		pending?: Pending;
 	};
 
@@ -65,6 +66,7 @@
 		read: 'Liest dein Konto',
 		write: 'Ändert nach Bestätigung'
 	};
+	const glowTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
 	const id = $props.id();
 	let open = $state(false);
@@ -76,6 +78,7 @@
 	let agreed = $state(false);
 	let consenting = $state(false);
 	let launcher = $state<HTMLButtonElement>();
+	let panel = $state<HTMLDivElement>();
 	let input = $state<HTMLTextAreaElement>();
 	let log = $state<HTMLDivElement>();
 
@@ -105,7 +108,7 @@
 		open = true;
 		if (!status) await load();
 		await tick();
-		input?.focus();
+		(input ?? panel?.querySelector<HTMLElement>('.body input, .body button, button'))?.focus();
 	}
 
 	function hide() {
@@ -132,10 +135,19 @@
 		event.preventDefault();
 		if (!agreed || consenting) return;
 		consenting = true;
+		loadError = '';
 		try {
 			const response = await fetch('/assistent/zustimmung', { method: 'POST' });
-			if (!response.ok) throw new Error(String(response.status));
-			status = (await response.json()) as Status;
+			const body = (await response.json().catch(() => ({}))) as Partial<Status> & {
+				error?: string;
+				message?: string;
+			};
+			if (!response.ok) {
+				loadError =
+					body.error ?? body.message ?? 'Das hat nicht geklappt. Bitte versuch es noch einmal.';
+				return;
+			}
+			status = body as Status;
 			await tick();
 			input?.focus();
 		} catch {
@@ -148,12 +160,13 @@
 	async function ask(question: string) {
 		const text = question.trim();
 		if (!text || sending || !status) return;
+		const questionIndex = messages.length;
 		messages.push({ role: 'user', content: text });
 		draft = '';
 		sending = true;
 		void scrollDown();
 		const conversation = messages
-			.filter((message) => !message.error)
+			.filter((message) => !message.error && !message.failed)
 			.slice(-(HISTORY + 1))
 			.map(({ role, content }) => ({ role, content }));
 		try {
@@ -167,6 +180,7 @@
 				used?: number;
 				fixed?: boolean;
 				error?: string;
+				message?: string;
 				consentNeeded?: boolean;
 				pending?: Omit<Pending, 'state'>;
 			};
@@ -179,14 +193,22 @@
 				});
 				if (typeof body.used === 'number') status.used = body.used;
 			} else {
-				if (body.consentNeeded) status.consentNeeded = true;
+				messages[questionIndex].failed = true;
+				if (body.consentNeeded) {
+					status.consentNeeded = true;
+					void load();
+				}
 				messages.push({
 					role: 'assistant',
-					content: body.error ?? 'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
+					content:
+						body.error ??
+						body.message ??
+						'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
 					error: true
 				});
 			}
 		} catch {
+			messages[questionIndex].failed = true;
 			messages.push({
 				role: 'assistant',
 				content: 'Keine Verbindung. Bitte versuch es später noch einmal.',
@@ -283,7 +305,15 @@
 	 */
 	async function openAppLink(event: MouseEvent) {
 		const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-app-link]');
-		if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+		if (
+			!link ||
+			event.button !== 0 ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.shiftKey ||
+			event.altKey
+		)
+			return;
 		event.preventDefault();
 		const path = link.getAttribute('href') ?? '/';
 		if (matchMedia('(max-width: 40rem)').matches) open = false;
@@ -302,10 +332,18 @@
 		const heading = document.querySelector<HTMLElement>('#main-content h1');
 		for (const element of [item, heading]) {
 			if (!element) continue;
+			const previous = glowTimers.get(element);
+			if (previous) clearTimeout(previous);
 			element.classList.remove('assistant-glow');
 			void element.offsetWidth;
 			element.classList.add('assistant-glow');
-			setTimeout(() => element.classList.remove('assistant-glow'), 4000);
+			glowTimers.set(
+				element,
+				setTimeout(() => {
+					element.classList.remove('assistant-glow');
+					glowTimers.delete(element);
+				}, 4000)
+			);
 		}
 	}
 
@@ -323,7 +361,13 @@
 
 <div class="chat" class:open>
 	{#if open}
-		<div class="panel" role="dialog" aria-labelledby="{id}-title" aria-modal="false">
+		<div
+			class="panel"
+			bind:this={panel}
+			role="dialog"
+			aria-labelledby="{id}-title"
+			aria-modal="false"
+		>
 			<header class="panel-head">
 				<span class="badge" aria-hidden="true"><Icon name="robot" size={18} /></span>
 				<div class="titles">

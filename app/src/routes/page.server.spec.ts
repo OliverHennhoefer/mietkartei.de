@@ -39,6 +39,7 @@ const env = vi.hoisted(() => ({
 	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback',
 	ASSISTANT_PROVIDER: '',
 	ASSISTANT_API_KEY: '',
+	ASSISTANT_MODEL: '',
 	ASSISTANT_KEY_SECRET: ''
 }));
 vi.mock('$app/env/private', () => env);
@@ -431,6 +432,37 @@ describe('layout', () => {
 		expect(await run(loadLayout)).toMatchObject({
 			data: { billingEnabled: true, notice: { href: '/abo' } }
 		});
+	});
+
+	it('hides the assistant while an account is read-only after its trial', async () => {
+		Object.assign(env, {
+			STRIPE_SECRET_KEY: 'sk',
+			STRIPE_PRICE_ID: 'price',
+			BILLING_REQUIRED: true,
+			ASSISTANT_PROVIDER: 'anthropic',
+			ASSISTANT_API_KEY: 'key'
+		});
+		try {
+			await db
+				.update(accounts)
+				.set({ trialEndsAt: new Date('2020-01-01T00:00:00Z') })
+				.where(eq(accounts.id, 'a'));
+			expect(await run(loadLayout)).toMatchObject({
+				data: { notice: { tone: 'danger' }, assistant: false }
+			});
+			await db.update(accounts).set({ subscriptionStatus: 'active' }).where(eq(accounts.id, 'a'));
+			expect(await run(loadLayout)).toMatchObject({
+				data: { notice: undefined, assistant: true }
+			});
+		} finally {
+			Object.assign(env, {
+				STRIPE_SECRET_KEY: '',
+				STRIPE_PRICE_ID: '',
+				BILLING_REQUIRED: false,
+				ASSISTANT_PROVIDER: '',
+				ASSISTANT_API_KEY: ''
+			});
+		}
 	});
 });
 

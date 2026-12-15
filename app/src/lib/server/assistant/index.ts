@@ -15,6 +15,7 @@ import { navGroups } from '../../navigation';
 import { settingsSections } from '../../settings';
 import { auditEntry, type AuditContext } from '../audit';
 import type { SessionUser } from '../auth';
+import { billingEnabled } from '../billing';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import {
@@ -328,8 +329,8 @@ export async function assistantStatus(db: Database, user: SessionUser): Promise<
 			? !(await hasConsent(db, user.accountId, config.provider, 'help', role))
 			: false,
 		privacyUrl: privacyUrl(),
-		used: await usedInPeriod(db, user.accountId, currentPeriod()),
-		limit: config?.own ? null : assistantLimit(),
+		used: config ? await usedInPeriod(db, user.accountId, currentPeriod()) : 0,
+		limit: !config || config.own ? null : assistantLimit(),
 		demo: DEMO,
 		period: DEMO ? 'demo' : 'monat',
 		role,
@@ -406,7 +407,6 @@ const subPages: [string, string][] = [
 	['/mieter/neu', 'Mieter anlegen'],
 	['/vermietung/neu', 'Neuvermietung anlegen'],
 	['/betriebskosten/belege', 'Betriebskosten › Belege'],
-	['/betriebskosten/abrechnungen', 'Betriebskosten › Abrechnungen'],
 	['/betriebskosten/kostenarten', 'Betriebskosten › Kostenarten'],
 	['/betriebskosten/schluessel', 'Betriebskosten › Umlageschlüssel'],
 	['/bank/import', 'Bank › Kontoauszüge importieren'],
@@ -422,10 +422,14 @@ const subPages: [string, string][] = [
 export function appPages(): string {
 	return [
 		...navGroups.flatMap((group) =>
-			group.sections.map((section) => `${section.href}: ${section.label}`)
+			group.sections.map((section) =>
+				section.href === '/betriebskosten'
+					? `${section.href}: ${section.label} (Abrechnungen)`
+					: `${section.href}: ${section.label}`
+			)
 		),
 		...subPages.map(([href, label]) => `${href}: ${label}`),
-		...settingsSections('owner', HOSTED && !DEMO).map(
+		...settingsSections('owner', billingEnabled()).map(
 			(section) => `${section.href}: Einstellungen › ${section.label}`
 		)
 	].join('\n');
@@ -489,6 +493,7 @@ export function parseConversation(
 ): { ok: true; messages: ChatTurn[] } | { ok: false; error: string } {
 	if (!Array.isArray(value) || value.length === 0) return { ok: false, error: 'Keine Frage.' };
 	const messages: ChatTurn[] = [];
+	let lastLength = 0;
 	for (const item of value.slice(-(HISTORY_TURNS + 1))) {
 		if (!item || typeof item !== 'object') return { ok: false, error: 'Ungültige Anfrage.' };
 		const { role, content } = item as Record<string, unknown>;
@@ -496,6 +501,7 @@ export function parseConversation(
 			return { ok: false, error: 'Ungültige Anfrage.' };
 		const text = content.trim();
 		if (!text) continue;
+		lastLength = text.length;
 		messages.push({
 			role,
 			content: text.slice(0, role === 'user' ? QUESTION_MAX : HISTORY_TURN_MAX)
@@ -505,8 +511,7 @@ export function parseConversation(
 	while (messages.length && messages[0].role !== 'user') messages.shift();
 	const last = messages.at(-1);
 	if (!last || last.role !== 'user') return { ok: false, error: 'Keine Frage.' };
-	const question = (value.at(-1) as { content: string }).content.trim();
-	if (question.length > QUESTION_MAX)
+	if (lastLength > QUESTION_MAX)
 		return { ok: false, error: `Bitte fasse dich kürzer (höchstens ${QUESTION_MAX} Zeichen).` };
 	// Two turns of the same role in a row are joined, as the providers expect them to alternate.
 	const merged: ChatTurn[] = [];
@@ -552,8 +557,8 @@ export async function answer(
 		return {
 			ok: true,
 			answer: DEMO_TEXT,
-			used: await usedInPeriod(db, accountId, period),
-			limit,
+			used: 0,
+			limit: null,
 			fixed: true
 		};
 	}
