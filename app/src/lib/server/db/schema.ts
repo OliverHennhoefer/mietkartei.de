@@ -40,6 +40,10 @@ const bool = (name: string, fallback: boolean) =>
 export const subscriptionStatuses = ['none', 'trialing', 'active', 'past_due', 'canceled'] as const;
 export type SubscriptionStatus = (typeof subscriptionStatuses)[number];
 
+/** What the chat assistant may do in an account, see accounts.assistantRole. */
+export const assistantRoles = ['help', 'read', 'write'] as const;
+export type AssistantRole = (typeof assistantRoles)[number];
+
 export const accounts = sqliteTable(
 	'accounts',
 	{
@@ -73,6 +77,12 @@ export const accounts = sqliteTable(
 		 * Checkout reuses it while it is open, so two sessions cannot both start a subscription.
 		 */
 		stripeCheckoutSessionId: text('stripe_checkout_session_id'),
+		/**
+		 * What the chat assistant may do in the account, set by the owner under Zugänge: answer from
+		 * the documentation only ('help'), also read the account's data ('read'), or also change it
+		 * after the user confirmed each change ('write').
+		 */
+		assistantRole: text('assistant_role', { enum: assistantRoles }).notNull().default('help'),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -2425,9 +2435,51 @@ export const assistantConsents = sqliteTable(
 		accountId: accountId(),
 		provider: text('provider').notNull(),
 		version: text('version').notNull(),
+		/**
+		 * What was agreed to: 'help' that questions go to the provider, 'data' (by the owner, for the
+		 * roles 'read' and 'write') that the data of the account, tenants' included, goes along.
+		 */
+		scope: text('scope', { enum: ['help', 'data'] })
+			.notNull()
+			.default('help'),
 		createdAt: createdAt()
 	},
 	(table) => [index('assistant_consents_account_id_idx').on(table.accountId, table.provider)]
+);
+
+/**
+ * An account's own API key for the chat assistant, which the owner stored under Zugänge: the
+ * assistant then asks this provider with this key, without the instance's limits. The key is
+ * encrypted with ASSISTANT_KEY_SECRET (AES-GCM) and never shown again; `hint` keeps its last
+ * four characters, so the owner recognises it.
+ */
+export const assistantKeys = sqliteTable('assistant_keys', {
+	accountId: text('account_id')
+		.primaryKey()
+		.references(() => accounts.id, { onDelete: 'no action' }),
+	provider: text('provider').notNull(),
+	ciphertext: text('ciphertext').notNull(),
+	hint: text('hint').notNull(),
+	createdAt: createdAt()
+});
+
+/**
+ * A change the chat assistant proposed, until the user confirms or discards it in the chat: the
+ * tool of the API (#lib/server/api/operations.ts) and its input as JSON. Deleted once decided,
+ * and an hour after it was proposed.
+ */
+export const assistantActions = sqliteTable(
+	'assistant_actions',
+	{
+		id: id(),
+		accountId: accountId(),
+		/** Who asked; only they may confirm. No foreign key: the row is short-lived. */
+		userId: text('user_id').notNull(),
+		tool: text('tool').notNull(),
+		input: text('input').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [index('assistant_actions_account_id_idx').on(table.accountId)]
 );
 
 /**

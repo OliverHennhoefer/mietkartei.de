@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { answerText, buildRequest, complete, type CompletionRequest } from './providers';
+import {
+	answerText,
+	buildRequest,
+	complete,
+	rawAnswer,
+	toolCalls,
+	type CompletionRequest
+} from './providers';
 
 const base: Omit<CompletionRequest, 'provider'> = {
 	apiKey: 'key',
@@ -121,5 +128,98 @@ describe('providers', () => {
 	it('reads no text from answers of an unexpected shape', () => {
 		expect(answerText('openai', null)).toBe('');
 		expect(answerText('openai', { output: [null, { content: [{ type: 'refusal' }] }] })).toBe('');
+	});
+
+	it('offers tools and passes earlier rounds back as each provider wants them', () => {
+		const tool = { name: 'call_tool', description: 'Ruft auf.', parameters: { type: 'object' } };
+		const step = { raw: 'RAW', results: [{ id: 'c1', name: 'call_tool', output: '[]' }] };
+		const withTools = { ...base, tools: [tool], steps: [step] };
+		expect(buildRequest({ ...withTools, provider: 'anthropic' }).body).toMatchObject({
+			tools: [{ name: 'call_tool', input_schema: { type: 'object' } }],
+			messages: [
+				...base.messages,
+				{ role: 'assistant', content: 'RAW' },
+				{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: '[]' }] }
+			]
+		});
+		const openaiStep = { ...step, raw: [{ type: 'function_call', call_id: 'c1' }] };
+		expect(
+			buildRequest({ ...withTools, steps: [openaiStep], provider: 'openai' }).body
+		).toMatchObject({
+			tools: [{ type: 'function', name: 'call_tool', parameters: { type: 'object' } }],
+			include: ['reasoning.encrypted_content'],
+			input: [
+				...base.messages,
+				{ type: 'function_call', call_id: 'c1' },
+				{ type: 'function_call_output', call_id: 'c1', output: '[]' }
+			]
+		});
+		expect(buildRequest({ ...withTools, provider: 'gemini' }).body).toMatchObject({
+			tools: [{ functionDeclarations: [{ name: 'call_tool' }] }],
+			contents: [
+				...base.messages.map(() => expect.anything()),
+				'RAW',
+				{
+					role: 'user',
+					parts: [{ functionResponse: { name: 'call_tool', response: { result: '[]' } } }]
+				}
+			]
+		});
+	});
+
+	it('reads the calls each provider asks for', () => {
+		expect(
+			toolCalls('anthropic', {
+				content: [
+					{ type: 'text', text: 'Moment.' },
+					{ type: 'tool_use', id: 't1', name: 'search_tools', input: { query: 'Miete' } }
+				]
+			})
+		).toEqual([{ id: 't1', name: 'search_tools', input: { query: 'Miete' } }]);
+		expect(
+			toolCalls('openai', {
+				output: [
+					{ type: 'reasoning' },
+					{ type: 'function_call', call_id: 'c1', name: 'call_tool', arguments: '{"name":"x"}' },
+					{ type: 'function_call', call_id: 'c2', name: 'call_tool', arguments: 'kaputt' }
+				]
+			})
+		).toEqual([
+			{ id: 'c1', name: 'call_tool', input: { name: 'x' } },
+			{ id: 'c2', name: 'call_tool', input: {} }
+		]);
+		const gemini = {
+			candidates: [
+				{
+					content: {
+						role: 'model',
+						parts: [{ functionCall: { name: 'search_tools', args: { query: 'Frist' } } }]
+					}
+				}
+			]
+		};
+		expect(toolCalls('gemini', gemini)).toEqual([
+			{ id: 'search_tools-0', name: 'search_tools', input: { query: 'Frist' } }
+		]);
+		expect(rawAnswer('gemini', gemini)).toEqual(gemini.candidates[0].content);
+		expect(rawAnswer('openai', { output: [1] })).toEqual([1]);
+		expect(rawAnswer('anthropic', { content: [2] })).toEqual([2]);
+		expect(toolCalls('gemini', {})).toEqual([]);
+	});
+
+	it('takes an answer of calls only as an answer', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json({
+					content: [{ type: 'tool_use', id: 't1', name: 'search_tools', input: {} }]
+				})
+			)
+		);
+		expect(await complete({ ...base, provider: 'anthropic' })).toMatchObject({
+			ok: true,
+			text: '',
+			calls: [{ id: 't1' }]
+		});
 	});
 });

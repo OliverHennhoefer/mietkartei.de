@@ -1,5 +1,5 @@
 // One adapter per provider of language models: each turns the same conversation into its own
-// HTTP request and reads the text of the answer back. Plain fetch, as for Resend and Stripe, so
+// HTTP request and reads the text of the answer back, and the tools the model wants to call. Plain fetch, as for Resend and Stripe, so
 // the same code runs on Cloudflare Workers and Node without an SDK per provider.
 
 export const providers = ['anthropic', 'openai', 'gemini'] as const;
@@ -36,6 +36,18 @@ export const providerInfo: Record<
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
+/** A tool the model may call, with a JSON schema of its input. */
+export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
+
+/** A call the model asked for; `id` pairs it with its result. */
+export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
+
+/**
+ * One round of tools: the model's answer as the provider sent it (`raw`, passed back unchanged,
+ * with any reasoning in it) and the results of the calls it asked for.
+ */
+export type ToolStep = { raw: unknown; results: { id: string; name: string; output: string }[] };
+
 export type CompletionRequest = {
 	provider: Provider;
 	apiKey: string;
@@ -45,9 +57,14 @@ export type CompletionRequest = {
 	maxTokens: number;
 	/** Another origin for the provider's API, e.g. a fake in tests; its path stays. */
 	apiBase?: string;
+	tools?: ToolSpec[];
+	/** The rounds of tools of this answer so far, after `messages`. */
+	steps?: ToolStep[];
 };
 
-export type Completion = { ok: true; text: string } | { ok: false; status: number; error: string };
+export type Completion =
+	| { ok: true; text: string; calls: ToolCall[]; raw: unknown }
+	| { ok: false; status: number; error: string };
 
 /** Answers longer than this are cut off by the provider: a few paragraphs, plus what a model spends on thinking first. */
 export const MAX_ANSWER_TOKENS = 2000;
@@ -68,6 +85,8 @@ export function buildRequest(request: CompletionRequest): HttpRequest {
 
 function providerRequest(request: CompletionRequest): HttpRequest {
 	const { provider, apiKey, model, system, messages, maxTokens } = request;
+	const tools = request.tools ?? [];
+	const steps = request.steps ?? [];
 	switch (provider) {
 		case 'anthropic':
 			return {
@@ -77,7 +96,29 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 					model,
 					max_tokens: maxTokens,
 					system,
-					messages,
+					messages: [
+						...messages,
+						...steps.flatMap((step) => [
+							{ role: 'assistant', content: step.raw },
+							{
+								role: 'user',
+								content: step.results.map((result) => ({
+									type: 'tool_result',
+									tool_use_id: result.id,
+									content: result.output
+								}))
+							}
+						])
+					],
+					...(tools.length
+						? {
+								tools: tools.map((tool) => ({
+									name: tool.name,
+									description: tool.description,
+									input_schema: tool.parameters
+								}))
+							}
+						: {}),
 					// Short help answers need little reasoning; low keeps them fast and cheap.
 					output_config: { effort: 'low' }
 				}
@@ -89,8 +130,30 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 				body: {
 					model,
 					instructions: system,
-					input: messages.map((turn) => ({ role: turn.role, content: turn.content })),
+					input: [
+						...messages.map((turn) => ({ role: turn.role, content: turn.content })),
+						...steps.flatMap((step) => [
+							...(Array.isArray(step.raw) ? step.raw : []),
+							...step.results.map((result) => ({
+								type: 'function_call_output',
+								call_id: result.id,
+								output: result.output
+							}))
+						])
+					],
 					max_output_tokens: maxTokens,
+					...(tools.length
+						? {
+								tools: tools.map((tool) => ({
+									type: 'function',
+									name: tool.name,
+									description: tool.description,
+									parameters: tool.parameters
+								})),
+								// Without a stored copy, the reasoning comes back encrypted to be passed along.
+								include: ['reasoning.encrypted_content']
+							}
+						: {}),
 					// No copy of the conversation at OpenAI for later requests.
 					store: false
 				}
@@ -101,10 +164,34 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 				headers: { 'x-goog-api-key': apiKey },
 				body: {
 					systemInstruction: { parts: [{ text: system }] },
-					contents: messages.map((turn) => ({
-						role: turn.role === 'assistant' ? 'model' : 'user',
-						parts: [{ text: turn.content }]
-					})),
+					contents: [
+						...messages.map((turn) => ({
+							role: turn.role === 'assistant' ? 'model' : 'user',
+							parts: [{ text: turn.content }]
+						})),
+						...steps.flatMap((step) => [
+							step.raw,
+							{
+								role: 'user',
+								parts: step.results.map((result) => ({
+									functionResponse: { name: result.name, response: { result: result.output } }
+								}))
+							}
+						])
+					],
+					...(tools.length
+						? {
+								tools: [
+									{
+										functionDeclarations: tools.map((tool) => ({
+											name: tool.name,
+											description: tool.description,
+											parameters: tool.parameters
+										}))
+									}
+								]
+							}
+						: {}),
 					generationConfig: { maxOutputTokens: maxTokens }
 				}
 			};
@@ -147,6 +234,67 @@ export function answerText(provider: Provider, body: unknown): string {
 	}
 }
 
+function object(value: unknown): Json {
+	return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+}
+
+function parsedArguments(value: unknown): Json {
+	if (typeof value !== 'string') return object(value);
+	try {
+		return object(JSON.parse(value));
+	} catch {
+		return {};
+	}
+}
+
+/** The tools a provider's answer asks to call. */
+export function toolCalls(provider: Provider, body: unknown): ToolCall[] {
+	const json = object(body);
+	const list = (value: unknown) => (Array.isArray(value) ? value.map(object) : []);
+	switch (provider) {
+		case 'anthropic':
+			return list(json.content)
+				.filter((block) => block.type === 'tool_use' && typeof block.name === 'string')
+				.map((block) => ({
+					id: String(block.id),
+					name: String(block.name),
+					input: object(block.input)
+				}));
+		case 'openai':
+			return list(json.output)
+				.filter((item) => item.type === 'function_call' && typeof item.name === 'string')
+				.map((item) => ({
+					id: String(item.call_id),
+					name: String(item.name),
+					input: parsedArguments(item.arguments)
+				}));
+		case 'gemini': {
+			const [candidate] = list(json.candidates);
+			return list(object(candidate?.content).parts)
+				.map((part) => object(part.functionCall))
+				.filter((call) => typeof call.name === 'string')
+				.map((call, index) => ({
+					id: typeof call.id === 'string' ? call.id : `${String(call.name)}-${index}`,
+					name: String(call.name),
+					input: object(call.args)
+				}));
+		}
+	}
+}
+
+/** The model's answer as it goes back to the provider in the next round of tools. */
+export function rawAnswer(provider: Provider, body: unknown): unknown {
+	const json = object(body);
+	switch (provider) {
+		case 'anthropic':
+			return json.content;
+		case 'openai':
+			return json.output;
+		case 'gemini':
+			return object(Array.isArray(json.candidates) ? json.candidates[0] : undefined).content;
+	}
+}
+
 /** Sends the conversation to the provider. Errors come back as a German message for the chat. */
 export async function complete(request: CompletionRequest): Promise<Completion> {
 	const http = buildRequest(request);
@@ -176,12 +324,13 @@ export async function complete(request: CompletionRequest): Promise<Completion> 
 		};
 	}
 	const text = answerText(request.provider, body);
-	if (!text) {
+	const calls = toolCalls(request.provider, body);
+	if (!text && !calls.length) {
 		return {
 			ok: false,
 			status: 502,
 			error: 'Darauf hat der Assistent keine Antwort gegeben. Formuliere die Frage bitte anders.'
 		};
 	}
-	return { ok: true, text };
+	return { ok: true, text, calls, raw: rawAnswer(request.provider, body) };
 }

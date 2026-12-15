@@ -250,6 +250,13 @@ export const variables = defineEnvVars({
 			"Another origin for the API of ASSISTANT_PROVIDER, e.g. a company's proxy; the screenshots point it at a fake.",
 		schema: (value) => value || ''
 	},
+	ASSISTANT_KEY_SECRET: {
+		description:
+			'Secret that encrypts the API keys accounts store for the chat assistant under Zugänge. ' +
+			'Unset, accounts cannot store a key of their own. A long random string, a secret; ' +
+			'changing it makes the stored keys unreadable, so their owners enter them again.',
+		schema: (value) => value || ''
+	},
 	ASSISTANT_PRIVACY_URL: {
 		description:
 			'Address of the privacy notice the consent step of the chat assistant links to. The hosted ' +

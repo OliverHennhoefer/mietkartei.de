@@ -1,7 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { auditLog, invitations, memberships, outbox, users } from '#lib/server/db/schema.ts';
+import {
+	accounts,
+	assistantKeys,
+	auditLog,
+	invitations,
+	memberships,
+	outbox,
+	users
+} from '#lib/server/db/schema.ts';
 import {
 	changeRole,
 	createInvitation,
@@ -24,9 +32,18 @@ const env = vi.hoisted(() => ({
 	ACCOUNT_LIMITS: true,
 	HOSTED: false,
 	ORIGIN: '',
-	MAIL_TRANSPORT: 'outbox'
+	MAIL_TRANSPORT: 'outbox',
+	ASSISTANT_PROVIDER: '' as '' | 'anthropic',
+	ASSISTANT_API_KEY: '',
+	ASSISTANT_KEY_SECRET: ''
 }));
-vi.mock('$app/env/private', () => env);
+// The other variables keep their defaults; these follow what a test sets.
+vi.mock('$app/env/private', async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return new Proxy(actual, {
+		get: (target, name: string) => (name in env ? env[name as keyof typeof env] : target[name])
+	});
+});
 
 let db: Database;
 
@@ -62,7 +79,10 @@ describe('mitverwalter', () => {
 			actions.revoke,
 			actions.role,
 			actions.remove,
-			actions.transfer
+			actions.transfer,
+			actions.assistantRole,
+			actions.assistantKey,
+			actions.deleteAssistantKey
 		]) {
 			expect(await outcome(() => action(routeEvent(db, manager)))).toMatchObject({ error: 403 });
 		}
@@ -321,5 +341,95 @@ describe('transfer', () => {
 			.from(memberships)
 			.where(eq(memberships.userId, 'manager-a'));
 		expect(owner.role).toBe('owner');
+	});
+
+	describe('help assistant', () => {
+		afterEach(() => {
+			Object.assign(env, {
+				ASSISTANT_PROVIDER: '',
+				ASSISTANT_API_KEY: '',
+				ASSISTANT_KEY_SECRET: ''
+			});
+		});
+
+		const role = (form: Record<string, string>) =>
+			outcome(() => actions.assistantRole(routeEvent(db, { form })));
+
+		it('is not shown without a provider or own keys', async () => {
+			expect(await outcome(() => load(routeEvent(db)))).toMatchObject({
+				data: { assistant: undefined }
+			});
+		});
+
+		it("sets its role only with the owner's consent to send the data", async () => {
+			Object.assign(env, { ASSISTANT_PROVIDER: 'anthropic', ASSISTANT_API_KEY: 'key' });
+			expect(await outcome(() => load(routeEvent(db)))).toMatchObject({
+				data: {
+					assistant: {
+						role: 'help',
+						available: true,
+						company: 'Anthropic, PBC',
+						ownKeys: false,
+						consentMissing: false
+					}
+				}
+			});
+			expect(await role({ role: 'admin' })).toMatchObject({ fail: 400 });
+			expect(await role({ role: 'read' })).toMatchObject({
+				fail: 400,
+				data: { refused: expect.stringContaining('bestätige') }
+			});
+			expect(await role({ role: 'read', consent: 'on' })).toEqual({
+				data: { assistantRoleChanged: true }
+			});
+			// Every step up is confirmed again, so the owner sees what the new role sends.
+			expect(await role({ role: 'write' })).toMatchObject({ fail: 400 });
+			expect(await role({ role: 'write', consent: 'on' })).toEqual({
+				data: { assistantRoleChanged: true }
+			});
+			const [account] = await db
+				.select({ role: accounts.assistantRole })
+				.from(accounts)
+				.where(eq(accounts.id, 'a'));
+			expect(account.role).toBe('write');
+			expect(await role({ role: 'help' })).toEqual({ data: { assistantRoleChanged: true } });
+		});
+
+		it('says when no provider is set up', async () => {
+			Object.assign(env, { ASSISTANT_KEY_SECRET: 'geheim-genug-fuer-tests' });
+			expect(await role({ role: 'read', consent: 'on' })).toMatchObject({
+				fail: 400,
+				data: { refused: expect.stringContaining('kein Anbieter') }
+			});
+		});
+
+		it("stores and deletes the account's own key", async () => {
+			const save = (form: Record<string, string>) =>
+				outcome(() => actions.assistantKey(routeEvent(db, { form })));
+			expect(
+				await save({ provider: 'openai', apiKey: 'sk-proj-0123456789abcdefghij' })
+			).toMatchObject({ fail: 404 });
+			Object.assign(env, { ASSISTANT_KEY_SECRET: 'geheim-genug-fuer-tests' });
+			expect(await save({ provider: 'openai', apiKey: 'kurz' })).toMatchObject({ fail: 400 });
+			expect(await save({ provider: 'openai', apiKey: 'sk-proj-0123456789abcdefghij' })).toEqual({
+				data: { assistantKeySaved: true }
+			});
+			expect(await outcome(() => load(routeEvent(db)))).toMatchObject({
+				data: {
+					assistant: {
+						available: true,
+						ownKeys: true,
+						ownKey: { provider: 'openai', hint: 'ghij' },
+						company: 'OpenAI, L.L.C.'
+					}
+				}
+			});
+			expect(await outcome(() => actions.deleteAssistantKey(routeEvent(db, { form: {} })))).toEqual(
+				{
+					data: { assistantKeyDeleted: true }
+				}
+			);
+			expect(await db.select().from(assistantKeys)).toEqual([]);
+		});
 	});
 });

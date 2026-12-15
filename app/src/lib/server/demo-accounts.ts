@@ -2,10 +2,10 @@ import { and, asc, count, eq, gte, like, lt } from 'drizzle-orm';
 import { deleteAccount } from './accounts';
 import { createSession } from './auth';
 import { runBatch } from './db/batch';
-import { today } from '../dates';
+import { addDays, today } from '../dates';
 import { weekStart } from './deadline-mails';
 import type { Database } from './db';
-import { accounts, outbox, users, memberships } from './db/schema';
+import { accounts, auditLog, outbox, users, memberships } from './db/schema';
 import { createDemoData } from './demo';
 import { createDemoNotifications } from './demo-notifications';
 import { createReferenceData } from './reference-demo';
@@ -56,7 +56,10 @@ export async function startDemo(
 			bankName: 'Berliner Sparkasse',
 			// DATEV's own sample Berater and Mandant, so the demo's Buchungsstapel can be downloaded.
 			datevAdvisorNumber: '29098',
-			datevClientNumber: '55003'
+			datevClientNumber: '55003',
+			// The help assistant may read and, after a confirmation in the chat, change the demo's
+			// made-up data, so visitors see what it can do.
+			assistantRole: 'write'
 		}),
 		db.insert(users).values({
 			id: userId,
@@ -68,7 +71,28 @@ export async function startDemo(
 			deadlineMailOrigin: 'https://demo.mietkartei.de',
 			deadlineMailSentOn: weekStart(today())
 		}),
-		db.insert(memberships).values({ userId, accountId, role: 'owner' })
+		db.insert(memberships).values({ userId, accountId, role: 'owner' }),
+		// How the owner got there, as the Protokoll of a real account shows it.
+		db.insert(auditLog).values(
+			(
+				[
+					[
+						-420,
+						'Hilfe-Assistent darf Daten lesen; Zustimmung zur Weitergabe der Kontodaten an den Anbieter'
+					],
+					[-75, 'Hilfe-Assistent darf Daten lesen und nach Bestätigung ändern']
+				] as const
+			).map(([days, summary]) => ({
+				accountId,
+				userId,
+				actorName: 'Demo',
+				at: new Date(`${addDays(today(), days)}T09:30:00Z`),
+				entity: 'account',
+				entityId: accountId,
+				action: 'update',
+				summary
+			}))
+		)
 	]);
 	if ((await countDemoStarts(db, Date.now() - HOUR)) > DEMO_STARTS_PER_HOUR) {
 		await deleteAccount(db, accountId, { storage: options?.storage, remember: false });

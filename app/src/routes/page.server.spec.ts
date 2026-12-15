@@ -38,7 +38,8 @@ const env = vi.hoisted(() => ({
 	BANK_SYNC_EMAILS: '',
 	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback',
 	ASSISTANT_PROVIDER: '',
-	ASSISTANT_API_KEY: ''
+	ASSISTANT_API_KEY: '',
+	ASSISTANT_KEY_SECRET: ''
 }));
 vi.mock('$app/env/private', () => env);
 

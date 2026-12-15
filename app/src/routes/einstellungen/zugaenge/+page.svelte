@@ -22,6 +22,18 @@
 		email: byText((user) => user.email),
 		role: byText((user) => userRoleLabels[user.role])
 	});
+	const assistantRoles = [
+		['help', 'Nur Hilfe'],
+		['read', 'Leser'],
+		['write', 'Verwalter']
+	] as const;
+	let assistantRole = $state<string | undefined>(undefined);
+	const chosenAssistantRole = $derived(assistantRole ?? data.assistant?.role ?? 'help');
+	const assistantConsentNeeded = $derived(
+		!!data.assistant &&
+			chosenAssistantRole !== 'help' &&
+			(chosenAssistantRole !== data.assistant.role || data.assistant.consentMissing)
+	);
 	const invitationSort = new TableSort<PageProps['data']['invitations'][number]>({
 		email: byText((invitation) => invitation.email),
 		role: byText((invitation) => userRoleLabels[invitation.role]),
@@ -41,6 +53,21 @@
 	<Alert tone="success"><p>Die Rolle wurde geändert.</p></Alert>
 {:else if form && 'removed' in form}
 	<Alert tone="success"><p>Der Zugang wurde entfernt.</p></Alert>
+{:else if form && 'assistantRoleChanged' in form}
+	<Alert tone="success"><p>Die Rolle des Hilfe-Assistenten wurde geändert.</p></Alert>
+{:else if form && 'assistantKeySaved' in form}
+	<Alert tone="success"><p>Der Schlüssel ist gespeichert. Er wird nicht wieder angezeigt.</p></Alert
+	>
+{:else if form && 'assistantKeyDeleted' in form}
+	<Alert tone="success"><p>Der Schlüssel wurde gelöscht.</p></Alert>
+{/if}
+{#if data.assistant?.consentMissing}
+	<Alert tone="warning">
+		<p>
+			Der Hilfe-Assistent antwortet zurzeit nur aus der Dokumentation: Für {data.assistant.company}
+			fehlt deine Zustimmung, dass er Daten des Kontos dorthin schickt. Bestätige seine Rolle unten erneut.
+		</p>
+	</Alert>
 {/if}
 
 <h2>Personen</h2>
@@ -94,9 +121,99 @@
 					</td>
 				</tr>
 			{/each}
+			{#if data.assistant?.available}
+				<tr>
+					<td>Hilfe-Assistent <span class="muted">(KI)</span></td>
+					<td class="muted">{data.assistant.company ?? '–'}</td>
+					<td>
+						<form method="POST" action="?/assistantRole" class="assistant-role" use:enhance>
+							<span class="role">
+								<select
+									name="role"
+									aria-label="Rolle des Hilfe-Assistenten"
+									bind:value={() => chosenAssistantRole, (value) => (assistantRole = value)}
+								>
+									{#each assistantRoles as [value, label] (value)}
+										<option {value}>{label}</option>
+									{/each}
+								</select>
+								<button type="submit" class="secondary small">Ändern</button>
+							</span>
+							{#if assistantConsentNeeded}
+								<label class="consent">
+									<input type="checkbox" name="consent" required />
+									<span>
+										Ich bin einverstanden, dass der Assistent dafür Daten dieses Kontos, auch Namen,
+										Verträge und Zahlungen von Mietern, an {data.assistant.company} schickt.
+									</span>
+								</label>
+							{/if}
+						</form>
+					</td>
+					<td class="actions"></td>
+				</tr>
+			{/if}
 		</tbody>
 	</table>
 </div>
+{#if data.assistant?.available}
+	<p class="muted">
+		Der Hilfe-Assistent unten rechts antwortet als <strong>Nur Hilfe</strong> aus der Dokumentation.
+		Als <strong>Leser</strong> liest er die Daten des Kontos und beantwortet Fragen wie „Wer ist mit
+		der Miete im Rückstand?“. Als <strong>Verwalter</strong> schlägt er außerdem Änderungen vor, die erst
+		ausgeführt werden, wenn die fragende Person sie im Chat bestätigt. Für Personen mit Lesezugriff liest
+		er höchstens. Jede Änderung steht im Protokoll unter der Person, die sie bestätigt hat.
+	</p>
+{/if}
+
+{#if data.assistant?.ownKeys}
+	<h2>Eigener Schlüssel für den Hilfe-Assistenten</h2>
+	<p class="muted">
+		Mit einem eigenen API-Schlüssel fragt der Assistent deinen Anbieter, und das Monatslimit
+		entfällt. Die Kosten rechnet der Anbieter mit dir ab; die Fragen gehen dann an ihn. Der
+		Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt.
+	</p>
+	{#if data.assistant.ownKey}
+		<div class="card">
+			<p>
+				{data.assistant.providers.find((item) => item.value === data.assistant?.ownKey?.provider)
+					?.label}, Schlüssel endet auf <code>…{data.assistant.ownKey.hint}</code>, hinterlegt am
+				{formatDateTime(data.assistant.ownKey.createdAt)}.
+			</p>
+			<ConfirmButton
+				action="?/deleteAssistantKey"
+				small
+				label="Schlüssel löschen"
+				message="Eigenen Schlüssel löschen? Der Assistent nutzt dann wieder den Anbieter dieser Installation, falls es einen gibt."
+			/>
+		</div>
+	{/if}
+	<form method="POST" action="?/assistantKey" class="card" use:enhance>
+		<Field label="Anbieter">
+			<select name="provider" required>
+				{#each data.assistant.providers as provider (provider.value)}
+					<option
+						value={provider.value}
+						selected={provider.value === data.assistant.ownKey?.provider}>{provider.label}</option
+					>
+				{/each}
+			</select>
+		</Field>
+		<PasswordField
+			label={data.assistant.ownKey ? 'Neuer API-Schlüssel' : 'API-Schlüssel'}
+			name="apiKey"
+			subject="Schlüssel"
+			autocomplete="off"
+			maxlength={500}
+			required
+		/>
+		<div class="form-actions">
+			<button type="submit"
+				>{data.assistant.ownKey ? 'Schlüssel ersetzen' : 'Schlüssel speichern'}</button
+			>
+		</div>
+	</form>
+{/if}
 
 <h2>Einladungen</h2>
 {#if data.invitations.length === 0}
@@ -211,5 +328,13 @@
 		display: inline-flex;
 		gap: 0.5rem;
 		align-items: center;
+	}
+	.consent {
+		display: flex;
+		gap: 0.5rem;
+		align-items: flex-start;
+		max-width: 28rem;
+		margin-top: 0.5rem;
+		font-size: var(--text-sm, 0.875rem);
 	}
 </style>

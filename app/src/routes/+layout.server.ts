@@ -1,5 +1,5 @@
 import { DEMO, HOSTED } from '$app/env/private';
-import { assistantEnabled } from '#lib/server/assistant/index.ts';
+import { assistantAvailable } from '#lib/server/assistant/index.ts';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
 import { feedbackMode } from '#lib/server/feedback.ts';
 import { hiddenNavSections, showsAssistant } from '#lib/server/preferences.ts';
@@ -26,6 +26,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		// The chat assistant at the bottom right: only with a provider and key, and in the demo, and
 		// not for a user who hid it under Einstellungen › Darstellung.
 		assistant:
-			!!locals.user && assistantEnabled() && (await showsAssistant(locals.db, locals.user.id))
+			!!locals.user &&
+			(await assistantAvailable(locals.db, locals.user.accountId)) &&
+			(await showsAssistant(locals.db, locals.user.id))
 	};
 };
