@@ -90,7 +90,11 @@ export async function loadLeaseProfitability(
 			leases: leaseRows.map((lease) => ({
 				id: lease.id,
 				label: leaseLabel(lease),
-				tenants: lease.tenants.map(personName),
+				parties: lease.parties.map((party) => ({
+					name: personName(party.tenant),
+					joinedOn: party.joinedOn,
+					leftOn: party.leftOn
+				})),
 				unitId: lease.unitId,
 				extraUnitIds: lease.extraUnits.map((unit) => unit.id),
 				startDate: lease.startDate,

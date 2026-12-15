@@ -25,7 +25,8 @@ export type ProfitabilityInput = {
 	leases: readonly {
 		id: string;
 		label: string;
-		tenants: readonly string[];
+		/** Every tenant the lease had, with the days they joined and left (null: start or end). */
+		parties: readonly { name: string; joinedOn: IsoDate | null; leftOn: IsoDate | null }[];
 		unitId: string;
 		extraUnitIds: readonly string[];
 		startDate: IsoDate;
@@ -61,7 +62,11 @@ export type ProfitabilityInput = {
 export type LeaseProfitability = {
 	leaseId: string;
 	label: string;
-	tenants: string[];
+	/**
+	 * The tenants who were parties in the period, with the days they joined and left. The figures
+	 * are the lease's: when the tenants changed in the period, they cover all of them together.
+	 */
+	tenants: { name: string; joinedOn: IsoDate | null; leftOn: IsoDate | null }[];
 	propertyId: string;
 	propertyName: string;
 	units: string[];
@@ -245,7 +250,13 @@ export function leaseProfitability(
 		leases.push({
 			leaseId: lease.id,
 			label: lease.label,
-			tenants: [...lease.tenants],
+			tenants: lease.parties
+				.filter(
+					(party) =>
+						(party.joinedOn === null || party.joinedOn <= ran.end) &&
+						(party.leftOn === null || party.leftOn >= ran.start)
+				)
+				.map((party) => ({ ...party })),
 			propertyId: unit.propertyId,
 			propertyName: propertyName.get(unit.propertyId) ?? '',
 			units: leaseUnits.map((leaseUnit) => leaseUnit.name),

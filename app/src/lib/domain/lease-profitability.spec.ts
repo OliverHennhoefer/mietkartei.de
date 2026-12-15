@@ -30,7 +30,7 @@ function input(overrides: Partial<ProfitabilityInput> = {}): ProfitabilityInput 
 			{
 				id: 'a',
 				label: 'EG · Haus',
-				tenants: ['Anna A'],
+				parties: [{ name: 'Anna A', joinedOn: null, leftOn: null }],
 				unitId: 'u1',
 				extraUnitIds: ['g'],
 				startDate: '2020-01-01',
@@ -40,7 +40,11 @@ function input(overrides: Partial<ProfitabilityInput> = {}): ProfitabilityInput 
 			{
 				id: 'b',
 				label: 'OG · Haus',
-				tenants: ['Bernd B'],
+				parties: [
+					{ name: 'Bernd B', joinedOn: null, leftOn: '2025-09-30' },
+					{ name: 'Clara C', joinedOn: '2025-10-01', leftOn: null },
+					{ name: 'Future F', joinedOn: '2026-02-01', leftOn: null }
+				],
 				unitId: 'u2',
 				extraUnitIds: [],
 				startDate: '2025-07-01',
@@ -50,7 +54,7 @@ function input(overrides: Partial<ProfitabilityInput> = {}): ProfitabilityInput 
 			{
 				id: 'old',
 				label: 'OG · Haus',
-				tenants: ['Olga O'],
+				parties: [{ name: 'Olga O', joinedOn: null, leftOn: null }],
 				unitId: 'u2',
 				extraUnitIds: [],
 				startDate: '2010-01-01',
@@ -141,7 +145,7 @@ describe('leaseProfitability', () => {
 		expect(result.leases.map((lease) => lease.leaseId)).toEqual(['b', 'a']);
 		const [b, a] = result.leases;
 		expect(a).toMatchObject({
-			tenants: ['Anna A'],
+			tenants: [{ name: 'Anna A', joinedOn: null, leftOn: null }],
 			units: ['EG', 'Garage'],
 			floorArea: 60,
 			days: 365,
@@ -160,6 +164,8 @@ describe('leaseProfitability', () => {
 			overdueToday: 0,
 			reminders: 0
 		});
+		// Both tenants of the period are named with their days, the one joining later is not.
+		expect(b.tenants.map((tenant) => tenant.name)).toEqual(['Bernd B', 'Clara C']);
 		expect(b).toMatchObject({
 			days: 184,
 			months: 6,
