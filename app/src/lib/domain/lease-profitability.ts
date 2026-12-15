@@ -143,6 +143,19 @@ export type Profitability = {
 
 const within = (date: IsoDate, range: DateRange) => date >= range.start && date <= range.end;
 
+/** The rows by a key, so each lease reads only its own instead of scanning all of them. */
+function groupBy<T>(rows: readonly T[], key: (row: T) => string | null): Map<string, T[]> {
+	const groups = new Map<string, T[]>();
+	for (const row of rows) {
+		const value = key(row);
+		if (value === null) continue;
+		const group = groups.get(value);
+		if (group) group.push(row);
+		else groups.set(value, [row]);
+	}
+	return groups;
+}
+
 export function leaseProfitability(
 	input: ProfitabilityInput,
 	options: { range: DateRange; propertyId: string | null }
@@ -183,6 +196,27 @@ export function leaseProfitability(
 	}
 
 	const overdue = new Map(input.balances.map((balance) => [balance.leaseId, balance]));
+	// Only the rows of the period, grouped once: each lease then reads its own.
+	const firstMonth = range.start.slice(0, 7);
+	const lastMonth = range.end.slice(0, 7);
+	const chargesOf = groupBy(
+		input.charges.filter((charge) => charge.period >= firstMonth && charge.period <= lastMonth),
+		(charge) => charge.leaseId
+	);
+	const paymentsOf = groupBy(
+		input.payments.filter((payment) => within(payment.date, range)),
+		(payment) => payment.leaseId
+	);
+	const remindersOf = groupBy(
+		input.reminders.filter((reminder) => within(reminder.date, range)),
+		(reminder) => reminder.leaseId
+	);
+	const expensesOf = groupBy(
+		input.expenses.filter(
+			(expense) => within(expense.date, range) && !FINANCING.has(expense.category)
+		),
+		(expense) => expense.unitId
+	);
 	const assigned = new Map<string, number>();
 	const leases: LeaseProfitability[] = [];
 	for (const lease of input.leases) {
@@ -207,10 +241,7 @@ export function leaseProfitability(
 		let statementResults = 0;
 		let otherCharges = 0;
 		let charged = 0;
-		for (const charge of input.charges) {
-			if (charge.leaseId !== lease.id) continue;
-			if (charge.period < range.start.slice(0, 7) || charge.period > range.end.slice(0, 7))
-				continue;
+		for (const charge of chargesOf.get(lease.id) ?? []) {
 			charged += charge.amount;
 			if (charge.kind === 'rent') {
 				months++;
@@ -220,16 +251,13 @@ export function leaseProfitability(
 			} else if (charge.kind === 'statement_balance') statementResults += charge.amount;
 			else otherCharges += charge.amount;
 		}
-		const received = input.payments
-			.filter((payment) => payment.leaseId === lease.id && within(payment.date, range))
-			.reduce((sum, payment) => sum + payment.amount, 0);
+		const received = (paymentsOf.get(lease.id) ?? []).reduce(
+			(sum, payment) => sum + payment.amount,
+			0
+		);
 
-		const unitRows = input.expenses.filter(
-			(expense) =>
-				expense.unitId !== null &&
-				unitIds.has(expense.unitId) &&
-				!FINANCING.has(expense.category) &&
-				within(expense.date, ran)
+		const unitRows = [...unitIds].flatMap((id) =>
+			(expensesOf.get(id) ?? []).filter((expense) => within(expense.date, ran))
 		);
 		const unitExpenses = unitRows.reduce((sum, expense) => sum + expense.amount, 0);
 
@@ -285,9 +313,7 @@ export function leaseProfitability(
 					: null,
 			overdueToday: balance?.overdue ?? 0,
 			overdueSince: balance?.openSince ?? null,
-			reminders: input.reminders.filter(
-				(reminder) => reminder.leaseId === lease.id && within(reminder.date, range)
-			).length,
+			reminders: remindersOf.get(lease.id)?.length ?? 0,
 			largestExpenses: [...unitRows]
 				.sort((a, b) => b.amount - a.amount)
 				.slice(0, LARGEST)
