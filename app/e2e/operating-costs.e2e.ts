@@ -404,6 +404,8 @@ test('edits and deletes categories, keys, circles, cost items, meters and readin
 
 	// The item is edited to amounts per unit, which are entered on its page.
 	await page.goto(itemUrl);
+	// The form binds its selects; a choice made before hydration is reset to the item's.
+	await page.waitForLoadState('networkidle');
 	await page
 		.getByRole('combobox', { name: 'Umlageschlüssel' })
 		.selectOption({ label: 'Beträge je Einheit' });
