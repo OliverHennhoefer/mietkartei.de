@@ -1,0 +1,183 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database } from '../db';
+import { assistantConsents, assistantUsage } from '../db/schema';
+import { testDatabase } from '../testing';
+import {
+	answer,
+	assistantEnabled,
+	assistantLimit,
+	assistantStatus,
+	CONSENT_VERSION,
+	currentPeriod,
+	DEMO_TEXT,
+	parseConversation,
+	recordConsent,
+	systemPrompt
+} from './index';
+import type { Completion } from './providers';
+
+const env = vi.hoisted(() => ({
+	DEMO: false,
+	HOSTED: true,
+	ASSISTANT_PROVIDER: 'anthropic' as '' | 'anthropic' | 'openai' | 'gemini',
+	ASSISTANT_API_KEY: 'key',
+	ASSISTANT_MODEL: '',
+	ASSISTANT_MONTHLY_LIMIT: undefined as number | undefined,
+	ASSISTANT_PRIVACY_URL: '',
+	ASSISTANT_API_BASE: ''
+}));
+vi.mock('$app/env/private', () => env);
+
+let db: Database;
+const question = [{ role: 'user' as const, content: 'Welche Kosten darf ich umlegen?' }];
+const ok = vi.fn(async (): Promise<Completion> => ({ ok: true, text: 'Die 17 Kostenarten.' }));
+
+beforeEach(async () => {
+	Object.assign(env, {
+		DEMO: false,
+		HOSTED: true,
+		ASSISTANT_PROVIDER: 'anthropic',
+		ASSISTANT_API_KEY: 'key',
+		ASSISTANT_MONTHLY_LIMIT: undefined
+	});
+	ok.mockClear();
+	db = await testDatabase();
+});
+
+describe('assistant', () => {
+	it('is off without provider or key, except in the demo', () => {
+		expect(assistantEnabled()).toBe(true);
+		env.ASSISTANT_API_KEY = '';
+		expect(assistantEnabled()).toBe(false);
+		env.DEMO = true;
+		expect(assistantEnabled()).toBe(true);
+	});
+
+	it('limits the hosted variant per month, a self-hosted one only when asked', () => {
+		expect(assistantLimit()).toBe(50);
+		env.ASSISTANT_MONTHLY_LIMIT = 10;
+		expect(assistantLimit()).toBe(10);
+		Object.assign(env, { HOSTED: false, ASSISTANT_MONTHLY_LIMIT: undefined });
+		expect(assistantLimit()).toBeNull();
+		env.DEMO = true;
+		expect(assistantLimit()).toBe(2);
+	});
+
+	it('counts by the month in Berlin', () => {
+		expect(currentPeriod(new Date('2026-12-31T23:30:00Z'))).toBe('2027-01');
+		expect(currentPeriod(new Date('2026-12-31T22:30:00Z'))).toBe('2026-12');
+	});
+
+	it('answers only after consent, per provider and notice version', async () => {
+		expect(await answer(db, 'a', question, ok)).toMatchObject({
+			ok: false,
+			status: 403,
+			consentNeeded: true
+		});
+		expect(ok).not.toHaveBeenCalled();
+		expect(await assistantStatus(db, 'a')).toMatchObject({
+			consentNeeded: true,
+			provider: { company: 'Anthropic, PBC' },
+			privacyUrl: 'https://mietkartei.de/datenschutz/#chat-assistent',
+			used: 0,
+			limit: 50
+		});
+		await recordConsent(db, 'a');
+		await recordConsent(db, 'a');
+		expect(await db.select().from(assistantConsents)).toMatchObject([
+			{ accountId: 'a', provider: 'anthropic', version: CONSENT_VERSION }
+		]);
+		expect(await answer(db, 'a', question, ok)).toEqual({
+			ok: true,
+			answer: 'Die 17 Kostenarten.',
+			used: 1,
+			limit: 50
+		});
+		// Another provider asks again; another key does not.
+		env.ASSISTANT_API_KEY = 'other';
+		expect((await assistantStatus(db, 'a')).consentNeeded).toBe(false);
+		env.ASSISTANT_PROVIDER = 'openai';
+		expect((await assistantStatus(db, 'a')).consentNeeded).toBe(true);
+		// Another account has its own consent.
+		env.ASSISTANT_PROVIDER = 'anthropic';
+		expect((await assistantStatus(db, 'b')).consentNeeded).toBe(true);
+	});
+
+	it('sends the question with matching documentation, never more than asked', async () => {
+		await recordConsent(db, 'a');
+		await answer(db, 'a', question, ok);
+		const request = ok.mock.calls[0][0 as never] as unknown as {
+			system: string;
+			messages: unknown;
+			model: string;
+		};
+		expect(request.model).toBe('claude-haiku-5-5');
+		expect(request.messages).toEqual(question);
+		expect(request.system).toContain('https://mietkartei.de/ratgeber/umlagefaehige-nebenkosten/');
+		expect(request.system).toContain('/betriebskosten/belege: Betriebskosten › Belege');
+	});
+
+	it('stops at the monthly limit and gives a question back when the provider fails', async () => {
+		env.ASSISTANT_MONTHLY_LIMIT = 2;
+		await recordConsent(db, 'a');
+		const failing = vi.fn(async (): Promise<Completion> => ({
+			ok: false,
+			status: 502,
+			error: 'Weg.'
+		}));
+		expect(await answer(db, 'a', question, failing)).toEqual({
+			ok: false,
+			status: 502,
+			error: 'Weg.'
+		});
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: true, used: 1 });
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: true, used: 2 });
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: false, status: 429 });
+		expect(ok).toHaveBeenCalledTimes(2);
+		expect(await db.select().from(assistantUsage)).toMatchObject([{ accountId: 'a', requests: 2 }]);
+	});
+
+	it('gives the demo two real answers, then the fixed text', async () => {
+		env.DEMO = true;
+		await recordConsent(db, 'a');
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: true, used: 1, limit: 2 });
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: true, used: 2 });
+		expect(await answer(db, 'a', question, ok)).toEqual({
+			ok: true,
+			answer: DEMO_TEXT,
+			used: 2,
+			limit: 2,
+			fixed: true
+		});
+		expect(ok).toHaveBeenCalledTimes(2);
+	});
+
+	it('gives the demo without a key the fixed text at once, with no consent', async () => {
+		Object.assign(env, { DEMO: true, ASSISTANT_API_KEY: '' });
+		expect((await assistantStatus(db, 'a')).consentNeeded).toBe(false);
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ answer: DEMO_TEXT, fixed: true });
+		expect(ok).not.toHaveBeenCalled();
+	});
+
+	it('takes alternating turns that end with a question', () => {
+		expect(
+			parseConversation([
+				{ role: 'assistant', content: 'Hallo!' },
+				{ role: 'user', content: ' Frage ' },
+				{ role: 'user', content: 'Nachtrag' }
+			])
+		).toEqual({ ok: true, messages: [{ role: 'user', content: 'Frage\n\nNachtrag' }] });
+		expect(parseConversation([{ role: 'assistant', content: 'x' }])).toMatchObject({ ok: false });
+		expect(parseConversation([{ role: 'system', content: 'x' }])).toMatchObject({ ok: false });
+		expect(parseConversation([{ role: 'user', content: 'x'.repeat(1001) }])).toMatchObject({
+			ok: false,
+			error: expect.stringContaining('1000')
+		});
+		expect(parseConversation('nope')).toMatchObject({ ok: false });
+	});
+
+	it('tells the model when it runs on a self-hosted instance', () => {
+		expect(systemPrompt([], true)).toContain('selbst betriebenen Installation');
+		expect(systemPrompt([], false)).not.toContain('selbst betriebenen Installation');
+	});
+});

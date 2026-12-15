@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Database } from '#lib/server/db/index.ts';
 import { users } from '#lib/server/db/schema.ts';
@@ -7,6 +7,21 @@ import { load as loadProperties } from '../../objekte/+page.server';
 import { optionalNavSections } from '#lib/navigation.ts';
 import { load as loadLayout } from '../../+layout.server';
 import { actions, load } from './+page.server';
+
+const env = vi.hoisted(() => ({
+	DEMO: false,
+	HOSTED: false,
+	ASSISTANT_PROVIDER: '',
+	ASSISTANT_API_KEY: '',
+	FEEDBACK_URL: 'off'
+}));
+// The other variables keep their defaults; these follow what a test sets.
+vi.mock('$app/env/private', async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return new Proxy(actual, {
+		get: (target, name: string) => (name in env ? env[name as keyof typeof env] : target[name])
+	});
+});
 
 const shownSections = optionalNavSections.map((section) => section.href);
 
@@ -24,7 +39,14 @@ describe('einstellungen/darstellung', () => {
 	it('hides and shows the maps of the property list', async () => {
 		await seedUnit(db, 'a');
 		expect(await run(load)).toEqual({
-			data: { theme: 'system', amountInput: 'comma', showPropertyMaps: true, hiddenNavSections: [] }
+			data: {
+				theme: 'system',
+				amountInput: 'comma',
+				showPropertyMaps: true,
+				hiddenNavSections: [],
+				assistant: false,
+				showAssistant: true
+			}
 		});
 		expect(await run(loadProperties)).toMatchObject({
 			data: { showMaps: true, properties: [{ position: [expect.any(Number), expect.any(Number)] }] }
@@ -38,7 +60,9 @@ describe('einstellungen/darstellung', () => {
 				theme: 'system',
 				amountInput: 'comma',
 				showPropertyMaps: false,
-				hiddenNavSections: []
+				hiddenNavSections: [],
+				assistant: false,
+				showAssistant: true
 			}
 		});
 		expect(await run(loadProperties)).toMatchObject({
@@ -47,8 +71,32 @@ describe('einstellungen/darstellung', () => {
 
 		await run(actions.default, { form: { showPropertyMaps: 'on', navSection: shownSections } });
 		expect(await run(load)).toEqual({
-			data: { theme: 'system', amountInput: 'comma', showPropertyMaps: true, hiddenNavSections: [] }
+			data: {
+				theme: 'system',
+				amountInput: 'comma',
+				showPropertyMaps: true,
+				hiddenNavSections: [],
+				assistant: false,
+				showAssistant: true
+			}
 		});
+	});
+
+	it('hides the chat assistant for the user, where the instance has one', async () => {
+		Object.assign(env, { ASSISTANT_PROVIDER: 'anthropic', ASSISTANT_API_KEY: 'key' });
+		try {
+			expect(await run(loadLayout)).toMatchObject({ data: { assistant: true } });
+			await run(actions.default, { form: { navSection: shownSections } });
+			expect(await run(load)).toMatchObject({ data: { assistant: true, showAssistant: false } });
+			expect(await run(loadLayout)).toMatchObject({ data: { assistant: false } });
+			await run(actions.default, { form: { showAssistant: 'on', navSection: shownSections } });
+			expect(await run(loadLayout)).toMatchObject({ data: { assistant: true } });
+		} finally {
+			Object.assign(env, { ASSISTANT_PROVIDER: '', ASSISTANT_API_KEY: '' });
+		}
+		// Without one, saving the page leaves the choice as it was.
+		await run(actions.default, { form: { navSection: shownSections } });
+		expect(await run(load)).toMatchObject({ data: { assistant: false, showAssistant: true } });
 	});
 
 	it('hides the unticked optional sections of the sidebar and keeps the essential ones', async () => {

@@ -1951,3 +1951,29 @@ dl.details dd {
 .read-only form[method='POST' i] :is(input, select, textarea) {
 	pointer-events: none;
 }
+
+/* A page the chat assistant led to: its entry in the sidebar and its heading light up in the
+   neon of the logo for a moment (AssistantChat.svelte). */
+.assistant-glow {
+	border-radius: var(--radius);
+	animation: assistant-glow 1.3s ease-in-out 3;
+}
+
+@keyframes assistant-glow {
+	0%,
+	100% {
+		box-shadow: 0 0 0 0 rgb(245 255 0 / 0%);
+	}
+	50% {
+		box-shadow:
+			0 0 0 3px var(--color-highlight),
+			0 0 22px 4px rgb(245 255 0 / 55%);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.assistant-glow {
+		animation: none;
+		box-shadow: 0 0 0 3px var(--color-highlight);
+	}
+}

@@ -159,6 +159,12 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 
 Über „Feedback“ unten in der Seitenleiste schicken die Nutzer deiner Installation Wünsche und Fehler direkt an die Entwickler von mietkartei, nicht an dich. Das Formular sagt ihnen das. Dein Server leitet dazu Titel, Beschreibung und technische Angaben (Version, Art der Installation, Seite ohne Inhalte, Browser, Fenster- und Bildschirmgröße, ob sie als App installiert ist, Sprache, Zeitzone, Farbschema, Rolle im Konto) an `https://app.mietkartei.de/api/feedback` weiter, ohne E-Mail-Adresse und ohne Daten aus dem Konto. Jeder Nutzer kann höchstens drei Feedbacks am Tag schicken. Mit `FEEDBACK_URL=off` verschwindet das Formular.
 
+## Hilfe-Assistent
+
+Unten rechts in der App kann ein Hilfe-Assistent Fragen zur Bedienung und zur Vermietung beantworten, etwa zur Nebenkostenabrechnung oder zu Umlageschlüsseln. Er antwortet aus der Dokumentation, die in der Anwendung steckt, und sieht keine Daten aus den Konten. Ohne Einstellung gibt es ihn nicht.
+
+Zum Einschalten brauchst du einen API-Schlüssel bei Anthropic, OpenAI oder Google und setzt `ASSISTANT_PROVIDER` auf `anthropic`, `openai` oder `gemini` und `ASSISTANT_API_KEY` auf den Schlüssel. Mit `ASSISTANT_MONTHLY_LIMIT` begrenzt du die Fragen je Konto und Monat; ohne gibt es kein Limit. Die Fragen deiner Nutzer gehen dann an diesen Anbieter. Dafür bist du als Betreiber verantwortlich: Der Chat fragt vor der ersten Frage nach der Zustimmung, und mit `ASSISTANT_PRIVACY_URL` verlinkt er deine Datenschutzhinweise. Jeder Nutzer kann den Assistenten unter Einstellungen → Darstellung für sich ausblenden.
+
 ## Weiterführend
 
 - Alle Einstellungen über Umgebungsvariablen, etwa für den Mailversand, stehen in der [Beschreibung der Anwendung](https://github.com/OliverHennhoefer/mietkartei.de/blob/main/app/README.md).

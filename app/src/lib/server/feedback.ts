@@ -340,10 +340,10 @@ async function relayFeedback(feedback: Feedback): Promise<Delivery> {
 	return { ok: false, error: FAILED, status: 502 };
 }
 
-/** The body of a post, or null when it is larger than BODY_MAX_BYTES; reading stops there. */
-export async function readLimited(request: Request): Promise<string | null> {
+/** The body of a post, or null when it is larger than `max` bytes; reading stops there. */
+export async function readLimited(request: Request, max = BODY_MAX_BYTES): Promise<string | null> {
 	const declared = Number(request.headers.get('content-length'));
-	if (declared > BODY_MAX_BYTES) return null;
+	if (declared > max) return null;
 	if (!request.body) return '';
 	const reader = request.body.getReader();
 	const chunks: Uint8Array[] = [];
@@ -352,7 +352,7 @@ export async function readLimited(request: Request): Promise<string | null> {
 		const { done, value } = await reader.read();
 		if (done) break;
 		size += value.byteLength;
-		if (size > BODY_MAX_BYTES) {
+		if (size > max) {
 			await reader.cancel();
 			return null;
 		}
@@ -369,11 +369,12 @@ export async function readLimited(request: Request): Promise<string | null> {
 
 /** The JSON object of a post, or the status to refuse it with. */
 export async function readJson(
-	request: Request
+	request: Request,
+	max = BODY_MAX_BYTES
 ): Promise<{ ok: true; body: unknown } | { ok: false; status: number }> {
 	const type = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
 	if (type !== 'application/json') return { ok: false, status: 415 };
-	const text = await readLimited(request);
+	const text = await readLimited(request, max);
 	if (text === null) return { ok: false, status: 413 };
 	try {
 		return { ok: true, body: JSON.parse(text) };

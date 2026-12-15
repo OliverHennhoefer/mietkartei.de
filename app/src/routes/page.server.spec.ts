@@ -36,7 +36,9 @@ const env = vi.hoisted(() => ({
 	ENABLE_BANKING_APP_ID: 'app-unit',
 	ENABLE_BANKING_PRIVATE_KEY: 'key',
 	BANK_SYNC_EMAILS: '',
-	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback'
+	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback',
+	ASSISTANT_PROVIDER: '',
+	ASSISTANT_API_KEY: ''
 }));
 vi.mock('$app/env/private', () => env);
 
@@ -410,7 +412,8 @@ describe('layout', () => {
 				prelaunch: false,
 				hosted: false,
 				notice: undefined,
-				feedback: 'relay'
+				feedback: 'relay',
+				assistant: false
 			}
 		});
 		expect(await run(loadLayout, { user: null })).toMatchObject({

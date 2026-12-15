@@ -1955,6 +1955,8 @@ export const users = sqliteTable('users', {
 	name: text('name'),
 	/** Whether the property list shows each property on a small map of Germany. */
 	showPropertyMaps: bool('show_property_maps', true),
+	/** Whether the chat assistant shows at the bottom right, where the instance has one. */
+	showAssistant: bool('show_assistant', true),
 	/** The sidebar sections the user hid (their paths, see lib/navigation.ts); all show by default. */
 	hiddenNavSections: text('hidden_nav_sections', { mode: 'json' })
 		.$type<string[]>()
@@ -2408,6 +2410,42 @@ export const feedbackSends = sqliteTable(
 		createdAt: createdAt()
 	},
 	(table) => [index('feedback_sends_sender_idx').on(table.sender, table.createdAt)]
+);
+
+/**
+ * Consents to the chat assistant (#lib/server/assistant): someone of the account ticked that
+ * their questions go to `provider`, under the notice of `version`. The assistant asks again when
+ * the provider or the notice changes, not when only the API key does. Rows are kept as the
+ * record of who agreed to what and when; they go with the account.
+ */
+export const assistantConsents = sqliteTable(
+	'assistant_consents',
+	{
+		id: id(),
+		accountId: accountId(),
+		provider: text('provider').notNull(),
+		version: text('version').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [index('assistant_consents_account_id_idx').on(table.accountId, table.provider)]
+);
+
+/**
+ * Questions to the chat assistant per account and period, for its limit: `period` is the month
+ * ("2026-12"), or "demo" for the few answers a demo account gets in all. Only the count, never
+ * a question or an answer.
+ */
+export const assistantUsage = sqliteTable(
+	'assistant_usage',
+	{
+		id: id(),
+		accountId: accountId(),
+		period: text('period').notNull(),
+		requests: integer('requests').notNull().default(0)
+	},
+	(table) => [
+		uniqueIndex('assistant_usage_account_period_unique').on(table.accountId, table.period)
+	]
 );
 
 /**

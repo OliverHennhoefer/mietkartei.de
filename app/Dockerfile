@@ -1,5 +1,6 @@
 # Self-hosting image: the app with one SQLite file as database.
-# Build from the repository root, because the app uses the shared brand assets and security.txt:
+# Build from the repository root, because the app uses the shared brand assets, security.txt and
+# the documentation the chat assistant answers from:
 #   docker build -f app/Dockerfile -t mietkartei .
 
 FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
@@ -11,6 +12,10 @@ RUN npm ci --ignore-scripts
 COPY assets/brand /src/assets/brand
 # Served at /.well-known/security.txt.
 COPY website/.well-known/security.txt /src/website/.well-known/security.txt
+# What the chat assistant answers from (src/lib/server/assistant/knowledge.ts).
+COPY docs/index.md docs/selbst-hosten.md /src/docs/
+COPY docs/anleitungen /src/docs/anleitungen
+COPY website/ratgeber /src/website/ratgeber
 COPY app ./
 RUN DEPLOY_TARGET=node npm run build && npm prune --omit=dev
 

@@ -158,6 +158,20 @@ The hosted app runs the application in restricted mode and offers the Bankabruf 
 4. **Secrets.** In `app/`, run `npx wrangler secret put ENABLE_BANKING_APP_ID` and paste the application id, then `npx wrangler secret put ENABLE_BANKING_PRIVATE_KEY` and paste the whole `.pem` file (PKCS#8, `-----BEGIN PRIVATE KEY-----`). Line breaks may also be written as `\n`.
 5. **Check.** After the deploy, open **Bank → Konten**, choose **Einrichten** for an account, authorize at the bank and come back. The account then shows the bank, how long the authorization lasts and when it last fetched; a failure shows the answer of Enable Banking.
 
+### Chat assistant
+
+The help assistant at the bottom right of the app answers questions about using mietkartei and about renting from the documentation (`docs/`) and the guides (`website/ratgeber/`), which the build bundles. Each question goes with the earlier turns of the chat and the matching sections of the documentation to the provider of `ASSISTANT_PROVIDER` (`anthropic`, `openai` or `gemini`), never data of the account. Before the first question, someone of the account agrees in the chat; the consent is stored per account with provider and notice version (`assistant_consents`). Every account gets 50 questions per month (`ASSISTANT_MONTHLY_LIMIT`, counted in `assistant_usage`). Without `ASSISTANT_PROVIDER` and `ASSISTANT_API_KEY` the app shows no assistant. Users hide it for themselves under **Einstellungen → Darstellung**.
+
+Complete these steps only after the privacy policy and the processing agreement name the provider, and after subscribers were told of the new sub-processor four weeks ahead (§ 6 of the processing agreement).
+
+1. **Key.** Create an API key at the provider (for Anthropic in the Console under **API Keys**), ideally in a workspace of its own with a monthly spend limit.
+2. **Provider.** Add `"ASSISTANT_PROVIDER": "anthropic"` under `vars` in `app/wrangler.jsonc`. `ASSISTANT_MODEL` picks another model than the small default of `src/lib/server/assistant/providers.ts`.
+3. **Secret.** In `app/`, run `npx wrangler secret put ASSISTANT_API_KEY` and paste the key, or add it under **Workers & Pages → mietkartei-app → Settings → Variables and Secrets** as type **Secret**.
+4. **Demo.** The demo shows the assistant without a key, answering every question with a fixed text about how it works in an account of one's own. For two real answers per visitor, add the same variable under `env.demo.vars` and the key with `npx wrangler secret put ASSISTANT_API_KEY --env demo`.
+5. **Check.** After the deploy, open the assistant, tick the consent and ask a question. A failure at the provider is logged with its status code only, never with the question.
+
+When the notice in the consent step or the privacy policy changes what goes where, raise `CONSENT_VERSION` in `src/lib/server/assistant/index.ts`, so everyone is asked again.
+
 ### Subscription (Stripe)
 
 The hosted app charges a monthly subscription through Stripe Checkout and the Stripe Customer Portal. Every account has a 30-day trial; once it ends, `BILLING_REQUIRED` decides whether an account without a running subscription can only read. The app shows nothing about billing until both `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID` are set, so it can be deployed before Stripe is ready. Set everything up in **test mode** first (the toggle in the Stripe dashboard); live mode repeats the same steps with live keys.

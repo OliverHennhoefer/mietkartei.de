@@ -568,6 +568,13 @@
       "when": 1797252775971,
       "tag": "0080_rule_direction",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "6",
+      "when": 1797336410004,
+      "tag": "0081_assistant",
+      "breakpoints": true
     }
   ]
 }
