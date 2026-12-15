@@ -202,6 +202,29 @@ describe('leaseProfitability', () => {
 		expect(leaseProfitability(base, { range, propertyId: 'other' }).leases).toEqual([]);
 	});
 
+	it('puts a lease charged nothing last and skips one of a unit not there', () => {
+		const base = input();
+		const result = leaseProfitability(
+			input({
+				leases: [
+					...base.leases,
+					{ ...base.leases[1], id: 'new', startDate: '2025-12-01', label: 'Neu' },
+					{ ...base.leases[1], id: 'gone', unitId: 'missing' }
+				],
+				balances: []
+			}),
+			{ range, propertyId: 'p' }
+		);
+		expect(result.leases.map((lease) => lease.leaseId)).toEqual(['b', 'a', 'new']);
+		expect(result.leases.at(-1)).toMatchObject({
+			margin: null,
+			collectionRate: null,
+			overdueToday: 0
+		});
+		// With a property chosen, expenses of the whole portfolio are not counted.
+		expect(result.portfolioExpenses).toBe(0);
+	});
+
 	it('shares the property equally when no unit has an area', () => {
 		const result = leaseProfitability(
 			input({
