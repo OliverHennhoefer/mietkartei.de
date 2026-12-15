@@ -58,4 +58,19 @@ describe('knowledge', () => {
 		expect(bank[0].url).toBe('https://docs.mietkartei.de/anleitungen/kontoauszuege-importieren/');
 		expect(relevantKnowledge('und')).toEqual([]);
 	});
+
+	it('takes the title from the front matter, and pages without any', () => {
+		const long = 'Ein Abschnitt mit genug Text, damit er als eigener Teil zählt.';
+		expect(chunkPage(`---\ntitle: "Vom Titel"\n---\n${long}`, 'u')[0].page).toBe('Vom Titel');
+		expect(chunkPage(`${long}\n\n## Kurz\n\nzu kurz`, 'u')).toMatchObject([{ page: '' }]);
+	});
+
+	it('keeps to the budget and finds nothing for words it does not know', () => {
+		expect(relevantKnowledge('Nebenkostenabrechnung Umlageschlüssel', 10)).toEqual([]);
+		expect(relevantKnowledge('xyzzy quux')).toEqual([]);
+	});
+
+	it('keeps a lone angle bracket out of the text', () => {
+		expect(plainMarkdown('Ende <')).toBe('Ende');
+	});
 });

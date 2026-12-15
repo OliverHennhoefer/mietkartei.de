@@ -94,4 +94,32 @@ describe('providers', () => {
 		});
 		expect(String(vi.mocked(console.error).mock.calls)).not.toContain('geheim');
 	});
+
+	it('says so when the provider cannot be reached or gives no text', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				throw new TypeError('fetch failed');
+			})
+		);
+		expect(await complete({ ...base, provider: 'gemini' })).toEqual({
+			ok: false,
+			status: 502,
+			error: 'Der Assistent ist gerade nicht erreichbar.'
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => Response.json({ candidates: [] }))
+		);
+		expect(await complete({ ...base, provider: 'gemini' })).toMatchObject({
+			ok: false,
+			error: expect.stringContaining('keine Antwort')
+		});
+	});
+
+	it('reads no text from answers of an unexpected shape', () => {
+		expect(answerText('openai', null)).toBe('');
+		expect(answerText('openai', { output: [null, { content: [{ type: 'refusal' }] }] })).toBe('');
+	});
 });

@@ -13,6 +13,7 @@ import {
 	currentPeriod,
 	DEMO_TEXT,
 	parseConversation,
+	privacyUrl,
 	recordConsent,
 	systemPrompt
 } from './index';
@@ -225,5 +226,51 @@ describe('assistant', () => {
 	it('tells the model when it runs on a self-hosted instance', () => {
 		expect(systemPrompt([], true)).toContain('selbst betriebenen Installation');
 		expect(systemPrompt([], false)).not.toContain('selbst betriebenen Installation');
+	});
+
+	it("links the hosted notice, an operator's own, or none", () => {
+		expect(privacyUrl()).toBe('https://mietkartei.de/datenschutz/#chat-assistent');
+		env.HOSTED = false;
+		expect(privacyUrl()).toBe('');
+		env.ASSISTANT_PRIVACY_URL = 'https://example.org/datenschutz';
+		expect(privacyUrl()).toBe('https://example.org/datenschutz');
+		env.ASSISTANT_PRIVACY_URL = '';
+	});
+
+	it('answers without any limit on a self-hosted instance and gives nothing back to count', async () => {
+		env.HOSTED = false;
+		await recordConsent(db, 'a');
+		const failing = vi.fn(async (): Promise<Completion> => ({
+			ok: false,
+			status: 502,
+			error: 'Weg.'
+		}));
+		expect(await answer(db, 'a', question, failing)).toMatchObject({ ok: false });
+		const long = [
+			{
+				role: 'user' as const,
+				content: 'Wie rechne ich die Grundsteuer ab, wenn ein Haus mehrere Wohnungen hat?'
+			}
+		];
+		expect(await answer(db, 'a', long, ok)).toMatchObject({ ok: true, used: 1, limit: null });
+		expect(await db.select().from(assistantBudget)).toEqual([]);
+	});
+
+	it('is not there without a key outside the demo', async () => {
+		env.ASSISTANT_API_KEY = '';
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: false, status: 404 });
+	});
+
+	it('refuses turns that are not objects and skips empty ones', () => {
+		expect(parseConversation([null])).toEqual({ ok: false, error: 'Ungültige Anfrage.' });
+		expect(
+			parseConversation([
+				{ role: 'user', content: '  ' },
+				{ role: 'user', content: 'Frage?' }
+			])
+		).toEqual({
+			ok: true,
+			messages: [{ role: 'user', content: 'Frage?' }]
+		});
 	});
 });

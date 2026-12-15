@@ -78,8 +78,41 @@ describe('/assistent', () => {
 		});
 		env.ASSISTANT_API_KEY = '';
 		expect(await request(GET, '/assistent')).toMatchObject({ error: 404 });
+		expect(await request(POST, '/assistent', ask)).toMatchObject({ error: 404 });
 		expect(await request(CONSENT, '/assistent/zustimmung', {})).toMatchObject({
 			error: 404
+		});
+	});
+
+	it('refuses broken posts and gives the provider failure back', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('down', { status: 503 }))
+		);
+		expect(await request(CONSENT, '/assistent/zustimmung', {})).toMatchObject({
+			data: { status: 200 }
+		});
+		expect(
+			await request(POST, '/assistent', {
+				messages: [{ role: 'user', content: 'x'.repeat(70_000) }]
+			})
+		).toMatchObject({ data: { status: 413 } });
+		expect(await request(POST, '/assistent', { messages: [] })).toEqual({
+			data: { status: 400, body: { error: 'Keine Frage.' } }
+		});
+		expect(await request(POST, '/assistent', ask)).toMatchObject({
+			data: { status: 502, body: { error: expect.stringContaining('ausgelastet') } }
+		});
+		expect(await request(GET, '/assistent')).toMatchObject({ data: { body: { used: 0 } } });
+		expect(await request(GET, '/assistent', undefined, { user: null })).toMatchObject({
+			error: 401
+		});
+		expect(
+			await request(CONSENT, '/assistent/zustimmung', {}, { origin: 'https://evil.example' })
+		).toMatchObject({ error: 403 });
+		expect(await request(CONSENT, '/assistent/zustimmung', {}, { user: null })).toMatchObject({
+			error: 401
 		});
 	});
 
