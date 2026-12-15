@@ -10,7 +10,6 @@ import {
 	chatTools,
 	decideAction,
 	RESULT_MAX,
-	readToolCatalog,
 	runChatTool,
 	searchTools
 } from './tools';
@@ -44,8 +43,8 @@ describe('chat tools', () => {
 	});
 
 	it('tells a reader that it may only read', () => {
-		expect(chatTools('read')[1].description).toContain('only read');
-		expect(chatTools('write')[1].description).toContain('confirms or discards');
+		expect(chatTools('read').at(-1)!.description).toContain('only read');
+		expect(chatTools('write').at(-1)!.description).toContain('confirms or discards');
 	});
 
 	it('finds the operations for a task, the writing ones only for a writer', () => {
@@ -68,16 +67,36 @@ describe('chat tools', () => {
 		expect(names('Mieterhöhung möglich')).toContain('get_rent_increase_options');
 	});
 
-	it('lists every reading tool with its inputs for the system prompt, no writing one', () => {
-		const catalog = readToolCatalog();
-		expect(catalog).toContain('- get_lease_profitability(year?, allYears?, propertyId?): ');
-		expect(catalog).toContain('- get_rent_increase_options(id): ');
-		expect(catalog).not.toContain('create_task');
-		// "e.g." ends no sentence.
-		expect(catalog).toContain('- list_expenses(');
-		expect(catalog.split('\n').find((line) => line.startsWith('- list_expenses'))).not.toMatch(
-			/e\.g\.$/
+	it('offers every reading tool on its own, with an input schema every provider takes', async () => {
+		const tools = chatTools('read');
+		const profitability = tools.find((tool) => tool.name === 'get_lease_profitability')!;
+		expect(profitability.parameters).toMatchObject({
+			type: 'object',
+			properties: { year: { type: 'integer' }, propertyId: { type: 'string' } }
+		});
+		expect(profitability.parameters).not.toHaveProperty('additionalProperties');
+		expect(profitability.parameters).not.toHaveProperty('required');
+		expect(tools.find((tool) => tool.name === 'get_lease')!.parameters).toMatchObject({
+			required: ['id']
+		});
+		expect(JSON.stringify(tools)).not.toContain('"format"');
+		expect(tools.map((tool) => tool.name)).not.toContain('create_task');
+		expect(tools.map((tool) => tool.name)).toContain('search_tools');
+		// Called by its own name, it reads at once.
+		const read = await runChatTool(
+			db,
+			chatCaller(ownerA, 'read'),
+			{ name: 'get_lease_profitability', input: {} },
+			{ origin, mayPropose: false }
 		);
+		expect(JSON.parse(read.output)).toMatchObject({ leases: [] });
+		const refused = await runChatTool(
+			db,
+			chatCaller(ownerA, 'read'),
+			{ name: 'get_lease', input: {} },
+			{ origin, mayPropose: false }
+		);
+		expect(refused.output).toMatch(/^Fehler: /);
 	});
 
 	it('answers a search and refuses unknown or file-transfer tools in words', async () => {

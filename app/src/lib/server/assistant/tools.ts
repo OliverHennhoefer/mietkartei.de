@@ -1,6 +1,13 @@
 import { and, eq, gt, lt } from 'drizzle-orm';
 import type { ApiCaller } from '../api-keys';
-import { ApiError, operationByName, operations, permits, ToolFile } from '../api/operations';
+import {
+	ApiError,
+	operationByName,
+	operations,
+	permits,
+	ToolFile,
+	type Operation
+} from '../api/operations';
 import { runOperation } from '../api/request';
 import type { SessionUser } from '../auth';
 import type { Database } from '../db';
@@ -10,9 +17,10 @@ import type { ToolSpec } from './providers';
 
 // The chat assistant works in the account through the operations of the API, the same tools an
 // MCP client gets (#lib/server/api/operations.ts), so the chat and outside assistants can do the
-// same with the same checks. The model gets two tools of its own instead of all ~150: one finds
-// the operations for a task, the other calls one. Reading runs at once; a change is only proposed
-// and waits in assistant_actions until the user confirms it in the chat.
+// same with the same checks. The model gets every reading operation as a tool of its own and two
+// more for the ~110 that change data: one finds them for a task, the other calls one. Reading runs
+// at once; a change is only proposed and waits in assistant_actions until the user confirms it in
+// the chat.
 
 /** Operations search_tools names at most per call. */
 const SEARCH_RESULTS = 8;
@@ -26,14 +34,54 @@ export function chatCaller(user: SessionUser, role: AssistantRole): ApiCaller {
 	return { user, scope: role === 'write' ? 'write' : 'read', keyId: `assistant:${user.id}` };
 }
 
-/** The tools of the model for the roles 'read' and 'write'. */
+/** The reading operations the chat offers the model as tools of their own. */
+function readOperations() {
+	return operations.filter(
+		(operation) => operation.readOnly && !operation.restOnly && !operation.mcpOnly
+	);
+}
+
+/**
+ * The input schema of an operation as every provider takes it: the plain JSON Schema subset that
+ * Gemini's function declarations accept, without additionalProperties and string formats, which
+ * the operation checks itself.
+ */
+function parametersOf(operation: Operation): Record<string, unknown> {
+	const properties = Object.fromEntries(
+		Object.entries(operation.input.properties).map(([key, field]) => {
+			if (field.type !== 'string') return [key, field];
+			const { format, ...rest } = field;
+			const hint = format === 'date' ? ' (YYYY-MM-DD)' : '';
+			return [key, { ...rest, description: `${field.description}${hint}` }];
+		})
+	);
+	return {
+		type: 'object',
+		properties,
+		...(operation.input.required?.length ? { required: [...operation.input.required] } : {})
+	};
+}
+
+/**
+ * The tools of the model for the roles 'read' and 'write': every reading operation as a tool of its
+ * own, so the model picks one by what the question means and fills in typed inputs; the ~110 that
+ * change data stay behind search_tools and call_tool, as there are too many to send each time and
+ * each waits for the user's confirmation anyway.
+ */
 export function chatTools(role: AssistantRole): ToolSpec[] {
 	const writes = role === 'write';
+	const reads: ToolSpec[] = readOperations().map((operation) => ({
+		name: operation.name,
+		description: operation.description,
+		parameters: parametersOf(operation)
+	}));
 	return [
+		...reads,
 		{
 			name: 'search_tools',
-			description:
-				'Finds the tools of mietkartei for a task by the words of their names and descriptions, which are English with the German terms in brackets, e.g. "create task", "rent balances" or "Nebenkostenabrechnung". Returns up to 8 tools with their description and input schema; then call one with call_tool. The reading tools are also listed in the instructions and can be called directly.',
+			description: writes
+				? 'Finds the tools of mietkartei that change data, by the words of their names and descriptions, which are English with the German terms in brackets, e.g. "create task", "record payment" or "Zählerstand". Returns up to 8 tools with their description and input schema; then propose one with call_tool. The reading tools are your other tools; call them directly.'
+				: 'Finds tools of mietkartei by the words of their names and descriptions. Your other tools already read everything you may read; call them directly.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -49,7 +97,7 @@ export function chatTools(role: AssistantRole): ToolSpec[] {
 			name: 'call_tool',
 			description: writes
 				? 'Calls a tool found with search_tools. Reading tools answer at once. A tool that changes data is not run: the user sees your proposal with its input and confirms or discards it in the chat. Propose at most one change per answer.'
-				: 'Calls a reading tool found with search_tools and returns its result. You may only read; tools that change data are refused.',
+				: 'Calls a tool found with search_tools by its name. You may only read; tools that change data are refused.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -91,29 +139,6 @@ function matches(wanted: string, word: string): boolean {
 		(word.length >= PART_MIN && wanted.includes(word)) ||
 		(wanted.length >= PART_MIN && word.includes(wanted))
 	);
-}
-
-/** Characters of a tool's description in the catalog of the system prompt. */
-const CATALOG_LINE_MAX = 160;
-
-/**
- * Every reading tool with the first sentence of its description, for the system prompt: the model
- * picks one by what the question means and calls it directly; search_tools stays for the writes.
- */
-export function readToolCatalog(): string {
-	return operations
-		.filter((operation) => operation.readOnly && !operation.restOnly && !operation.mcpOnly)
-		.map((operation) => {
-			const first = title(operation.description);
-			const line =
-				first.length > CATALOG_LINE_MAX ? `${first.slice(0, CATALOG_LINE_MAX - 1)}…` : first;
-			const required = new Set(operation.input.required ?? []);
-			const inputs = Object.keys(operation.input.properties)
-				.map((key) => (required.has(key) ? key : `${key}?`))
-				.join(', ');
-			return `- ${operation.name}(${inputs}): ${line}`;
-		})
-		.join('\n');
 }
 
 /** The operations that fit a query best, by the words of their name and, less, of their description. */
@@ -245,6 +270,9 @@ export async function runChatTool(
 				: 'Nichts gefunden. Versuche andere Wörter, etwa das Fachwort aus der Oberfläche.'
 		};
 	}
+	const direct = operationByName.get(call.name);
+	if (direct && readOperations().includes(direct))
+		return runRead(db, caller, direct, call.input, options.origin);
 	if (call.name !== 'call_tool') return { output: `Unbekanntes Werkzeug "${call.name}".` };
 	const name = String(call.input.name ?? '');
 	const operation = operationByName.get(name);
@@ -287,16 +315,19 @@ export async function runChatTool(
 			}
 		};
 	}
+	return runRead(db, caller, operation, input, options.origin);
+}
+
+/** Runs a reading operation; a refused input comes back as text, so the model can try again. */
+async function runRead(
+	db: Database,
+	caller: ApiCaller,
+	operation: Operation,
+	input: Record<string, unknown>,
+	origin: string
+): Promise<ToolOutcome> {
 	try {
-		const result = await runOperation(
-			db,
-			caller,
-			operation,
-			input,
-			false,
-			undefined,
-			options.origin
-		);
+		const result = await runOperation(db, caller, operation, input, false, undefined, origin);
 		if (result instanceof ToolFile || result instanceof Response)
 			return { output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.' };
 		return { output: cut(JSON.stringify(result)) };

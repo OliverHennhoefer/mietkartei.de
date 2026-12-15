@@ -438,7 +438,14 @@ describe('assistant', () => {
 			used: 1,
 			pending: { tool: 'create_task', input: { title: 'Rauchmelder prüfen' } }
 		});
-		expect(requests[0].tools?.map((tool) => tool.name)).toEqual(['search_tools', 'call_tool']);
+		expect(requests[0].tools?.map((tool) => tool.name)).toEqual(
+			expect.arrayContaining([
+				'get_lease_profitability',
+				'list_balances',
+				'search_tools',
+				'call_tool'
+			])
+		);
 		expect(requests[0].system).toContain('Änderungen schlägst du mit call_tool vor');
 		expect(requests[1].steps?.[0]).toMatchObject({
 			raw: ['erste Runde'],

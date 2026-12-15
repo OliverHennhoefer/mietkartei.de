@@ -208,10 +208,14 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 						? {
 								tools: [
 									{
+										// Gemini refuses an object without properties: a tool without input has none.
 										functionDeclarations: tools.map((tool) => ({
 											name: tool.name,
 											description: tool.description,
-											parameters: tool.parameters
+											...(Object.keys((tool.parameters.properties as object | undefined) ?? {})
+												.length
+												? { parameters: tool.parameters }
+												: {})
 										}))
 									}
 								]
