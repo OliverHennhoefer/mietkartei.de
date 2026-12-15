@@ -143,6 +143,20 @@ describe('chat tools', () => {
 		});
 		expect(await db.select().from(tasks)).toEqual([]);
 		expect(await db.select().from(assistantActions)).toHaveLength(1);
+		const summarised = await runChatTool(
+			db,
+			chatCaller(ownerA, 'write'),
+			{
+				name: 'call_tool',
+				input: {
+					name: 'create_task',
+					arguments: '{"title":"x"}',
+					summary: 'Aufgabe „x“ anlegen'
+				}
+			},
+			{ origin, mayPropose: true }
+		);
+		expect(summarised.pending?.title).toBe('Aufgabe „x“ anlegen');
 		const second = await runChatTool(
 			db,
 			chatCaller(ownerA, 'write'),

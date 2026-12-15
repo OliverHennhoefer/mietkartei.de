@@ -3,6 +3,9 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { chatMarkdown } from '#lib/chat-markdown.ts';
 	import Icon from '#lib/components/Icon.svelte';
+	import { formatDate } from '#lib/dates.ts';
+	import { expenseCategoryLabels, taskCategoryLabels } from '#lib/labels.ts';
+	import { formatCents } from '#lib/money.ts';
 
 	// The chat assistant at the bottom right of every page of a signed-in user
 	// (#lib/server/assistant): a round button that opens a panel. Before the first question it
@@ -221,8 +224,41 @@
 		}
 	}
 
-	/** A value of a proposed change as the card shows it. */
-	function shown(value: unknown): string {
+	/** German names of the input fields a proposed change has most often; others show as they are. */
+	const fieldLabels: Record<string, string> = {
+		title: 'Titel',
+		description: 'Beschreibung',
+		note: 'Notiz',
+		category: 'Kategorie',
+		dueDate: 'Fällig am',
+		date: 'Datum',
+		amount: 'Betrag',
+		repeatMonths: 'Wiederholen alle (Monate)',
+		propertyId: 'Objekt',
+		leaseId: 'Mietvertrag',
+		unitId: 'Wohnung',
+		tenantId: 'Mieter',
+		id: 'Datensatz',
+		reading: 'Zählerstand',
+		meterId: 'Zähler'
+	};
+	const categoryLabels: Record<string, string> = {
+		...expenseCategoryLabels,
+		...taskCategoryLabels
+	};
+
+	/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
+	function fields(input: Record<string, unknown>): [string, string][] {
+		return Object.entries(input)
+			.filter(([key]) => key !== 'requestId')
+			.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value)]);
+	}
+
+	/** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */
+	function shown(key: string, value: unknown): string {
+		if (typeof value === 'number' && /amount/i.test(key)) return formatCents(value);
+		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
+		if (key === 'category' && typeof value === 'string') return categoryLabels[value] ?? value;
 		if (typeof value === 'string') return value;
 		if (typeof value === 'boolean') return value ? 'ja' : 'nein';
 		return JSON.stringify(value);
@@ -355,7 +391,10 @@
 					{/if}
 					<label class="check">
 						<input type="checkbox" bind:checked={agreed} />
-						<span>Ich bin einverstanden, dass meine Fragen an {status.provider.company} gehen.</span
+						<span
+							>Ich bin einverstanden, dass meine Fragen{status.role === 'help'
+								? ''
+								: ' und die dafür nötigen Daten des Kontos'} an {status.provider.company} gehen.</span
 						>
 					</label>
 					{#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
@@ -413,9 +452,9 @@
 											{pending.title}
 										</p>
 										<dl>
-											{#each Object.entries(pending.input) as [key, value] (key)}
-												<dt>{key}</dt>
-												<dd>{shown(value)}</dd>
+											{#each fields(pending.input) as [label, value] (label)}
+												<dt>{label}</dt>
+												<dd>{value}</dd>
 											{/each}
 										</dl>
 										{#if pending.state === 'open' || pending.state === 'running'}
@@ -778,9 +817,6 @@
 
 	.proposal dt {
 		color: var(--color-muted);
-		font-family: var(--font-mono, monospace);
-		font-size: var(--text-xs);
-		line-height: 1.6;
 	}
 
 	.proposal dd {

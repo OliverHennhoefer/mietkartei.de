@@ -57,7 +57,16 @@ export function chatTools(role: AssistantRole): ToolSpec[] {
 					arguments: {
 						type: 'string',
 						description: 'The input of the tool as a JSON object, e.g. {"id": "…"}; "{}" for none.'
-					}
+					},
+					...(writes
+						? {
+								summary: {
+									type: 'string',
+									description:
+										'For a tool that changes data: what will change, as one short German sentence for the user, e.g. "Aufgabe „Rauchmelder prüfen“ bis 31.01.2027 anlegen".'
+								}
+							}
+						: {})
 				},
 				required: ['name', 'arguments']
 			}
@@ -99,7 +108,7 @@ export function searchTools(caller: ApiCaller, query: string) {
 export type PendingAction = {
 	id: string;
 	tool: string;
-	/** The first sentence of the tool's description, for the card. */
+	/** What will change, in German as the model put it, else the tool's description; for the card. */
 	title: string;
 	input: Record<string, unknown>;
 };
@@ -173,7 +182,15 @@ export async function runChatTool(
 		return {
 			output:
 				'Vorgeschlagen, nicht ausgeführt. Der Nutzer sieht die Änderung mit ihren Angaben und bestätigt oder verwirft sie. Sag in einem Satz, was passiert, wenn er bestätigt.',
-			pending: { id: row.id, tool: operation.name, title: title(operation.description), input }
+			pending: {
+				id: row.id,
+				tool: operation.name,
+				title:
+					typeof call.input.summary === 'string' && call.input.summary.trim()
+						? call.input.summary.trim().slice(0, 200)
+						: title(operation.description),
+				input
+			}
 		};
 	}
 	try {
