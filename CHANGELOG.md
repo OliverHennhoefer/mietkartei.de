@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.10.0] - 2026-12-15
+
 ### Neu
 
 - Hilfe-Assistent unten rechts in der App: Er beantwortet Fragen zur Bedienung und zur Vermietung aus der Dokumentation, verlinkt die passende Seite der App und hebt sie beim Öffnen in Neon hervor. Daten aus dem Konto sieht er nicht. Vor der ersten Frage zeigt der Chat, an welchen Anbieter die Fragen gehen, und fragt nach der Zustimmung. Jedes Konto hat ein monatliches Kontingent mit sichtbarem Zähler, die Demo beantwortet zwei Fragen. Unter Einstellungen → Darstellung blendest du ihn für dich aus. Selbst gehostete Installationen schalten ihn mit `ASSISTANT_PROVIDER` und `ASSISTANT_API_KEY` ein (Anthropic, OpenAI oder Google); ohne gibt es keinen Assistenten.
@@ -305,7 +307,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.9.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.7.0...v0.8.0
