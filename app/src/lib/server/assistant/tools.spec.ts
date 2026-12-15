@@ -10,6 +10,7 @@ import {
 	chatTools,
 	decideAction,
 	RESULT_MAX,
+	readToolCatalog,
 	runChatTool,
 	searchTools
 } from './tools';
@@ -65,6 +66,18 @@ describe('chat tools', () => {
 		expect(names('Prognose')).toContain('get_forecast');
 		expect(names('Betriebskostenspiegel Mieterbund')).toContain('get_cost_benchmark');
 		expect(names('Mieterhöhung möglich')).toContain('get_rent_increase_options');
+	});
+
+	it('lists every reading tool with its inputs for the system prompt, no writing one', () => {
+		const catalog = readToolCatalog();
+		expect(catalog).toContain('- get_lease_profitability(year?, allYears?, propertyId?): ');
+		expect(catalog).toContain('- get_rent_increase_options(id): ');
+		expect(catalog).not.toContain('create_task');
+		// "e.g." ends no sentence.
+		expect(catalog).toContain('- list_expenses(');
+		expect(catalog.split('\n').find((line) => line.startsWith('- list_expenses'))).not.toMatch(
+			/e\.g\.$/
+		);
 	});
 
 	it('answers a search and refuses unknown or file-transfer tools in words', async () => {

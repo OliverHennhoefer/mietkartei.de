@@ -33,7 +33,7 @@ export function chatTools(role: AssistantRole): ToolSpec[] {
 		{
 			name: 'search_tools',
 			description:
-				'Finds the tools of mietkartei for a task by the words of their names and descriptions, which are English with the German terms in brackets, e.g. "create task", "rent balances" or "Nebenkostenabrechnung". Returns up to 8 tools with their description and input schema. Search first, then call one with call_tool.',
+				'Finds the tools of mietkartei for a task by the words of their names and descriptions, which are English with the German terms in brackets, e.g. "create task", "rent balances" or "Nebenkostenabrechnung". Returns up to 8 tools with their description and input schema; then call one with call_tool. The reading tools are also listed in the instructions and can be called directly.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -91,6 +91,29 @@ function matches(wanted: string, word: string): boolean {
 		(word.length >= PART_MIN && wanted.includes(word)) ||
 		(wanted.length >= PART_MIN && word.includes(wanted))
 	);
+}
+
+/** Characters of a tool's description in the catalog of the system prompt. */
+const CATALOG_LINE_MAX = 160;
+
+/**
+ * Every reading tool with the first sentence of its description, for the system prompt: the model
+ * picks one by what the question means and calls it directly; search_tools stays for the writes.
+ */
+export function readToolCatalog(): string {
+	return operations
+		.filter((operation) => operation.readOnly && !operation.restOnly && !operation.mcpOnly)
+		.map((operation) => {
+			const first = title(operation.description);
+			const line =
+				first.length > CATALOG_LINE_MAX ? `${first.slice(0, CATALOG_LINE_MAX - 1)}…` : first;
+			const required = new Set(operation.input.required ?? []);
+			const inputs = Object.keys(operation.input.properties)
+				.map((key) => (required.has(key) ? key : `${key}?`))
+				.join(', ');
+			return `- ${operation.name}(${inputs}): ${line}`;
+		})
+		.join('\n');
 }
 
 /** The operations that fit a query best, by the words of their name and, less, of their description. */
@@ -200,7 +223,8 @@ function parseArguments(value: unknown): Record<string, unknown> | undefined {
 }
 
 function title(description: string): string {
-	return description.split(/(?<=\.)\s/)[0];
+	// Not after "e.g.", which ends no sentence.
+	return description.split(/(?<!e\.g\.)(?<=\.)\s/)[0];
 }
 
 /**
