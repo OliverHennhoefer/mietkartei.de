@@ -199,6 +199,23 @@ describe('operations', () => {
 			leaseId: ids.leaseId,
 			comparative: expect.any(Object)
 		});
+		// An Indexmiete gets its index situation, a Staffelmiete whether a next step may follow.
+		const indexed = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId, {
+			rentModel: 'indexed',
+			indexBaseMonth: '2024-10',
+			indexBaseValue: 1200
+		});
+		expect(await run('get_rent_increase_options', { id: indexed })).toMatchObject({
+			rentModel: 'indexed',
+			index: expect.any(Object)
+		});
+		const graduated = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId, {
+			rentModel: 'graduated'
+		});
+		expect(await run('get_rent_increase_options', { id: graduated })).toMatchObject({
+			rentModel: 'graduated',
+			nextGraduatedStepAllowed: expect.anything()
+		});
 		await expect(run('get_returns', { year: 2999 })).rejects.toMatchObject({ status: 400 });
 		await expect(run('get_forecast', { propertyId: 'other' })).rejects.toMatchObject({
 			status: 404

@@ -195,6 +195,23 @@ describe('providers', () => {
 		});
 	});
 
+	it('sends Gemini the parameters only of a tool that has inputs', () => {
+		const tools = [
+			{ name: 'list_tasks', description: 'Liest.', parameters: { type: 'object', properties: {} } },
+			{
+				name: 'get_lease',
+				description: 'Liest einen.',
+				parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+			}
+		];
+		const body = buildRequest({ ...base, tools, provider: 'gemini' }).body as {
+			tools: { functionDeclarations: Record<string, unknown>[] }[];
+		};
+		const [none, some] = body.tools[0].functionDeclarations;
+		expect(none).toEqual({ name: 'list_tasks', description: 'Liest.' });
+		expect(some.parameters).toEqual(tools[1].parameters);
+	});
+
 	it('reads the calls each provider asks for', () => {
 		expect(
 			toolCalls('anthropic', {
