@@ -36,4 +36,21 @@ describe('environment variables', () => {
 			expect(read(name, '1')).toEqual({ value: false });
 		}
 	});
+
+	it('takes only the known assistant providers and whole-number limits', () => {
+		expect(read('ASSISTANT_PROVIDER', 'gemini')).toEqual({ value: 'gemini' });
+		expect(read('ASSISTANT_PROVIDER', 'mistral').issues).toBeDefined();
+		for (const name of ['ASSISTANT_MONTHLY_LIMIT', 'ASSISTANT_DAILY_LIMIT'] as const) {
+			expect(read(name, '30')).toEqual({ value: 30 });
+			expect(read(name, '0')).toEqual({ value: 0 });
+			expect(read(name, '-1').issues).toBeDefined();
+			expect(read(name, 'viele').issues).toBeDefined();
+		}
+		expect(read('ASSISTANT_API_BASE', 'http://localhost:4300')).toEqual({
+			value: 'http://localhost:4300'
+		});
+		expect(read('ASSISTANT_PRIVACY_URL', 'https://example.org/datenschutz')).toEqual({
+			value: 'https://example.org/datenschutz'
+		});
+	});
 });

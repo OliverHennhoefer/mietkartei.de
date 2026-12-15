@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Hilfe-Assistent unten rechts in der App: Er beantwortet Fragen zur Bedienung und zur Vermietung aus der Dokumentation, verlinkt die passende Seite der App und hebt sie beim Öffnen in Neon hervor. Daten aus dem Konto sieht er nicht. Vor der ersten Frage zeigt der Chat, an welchen Anbieter die Fragen gehen, und fragt nach der Zustimmung. Jedes Konto hat ein monatliches Kontingent mit sichtbarem Zähler, die Demo beantwortet zwei Fragen. Unter Einstellungen → Darstellung blendest du ihn für dich aus. Selbst gehostete Installationen schalten ihn mit `ASSISTANT_PROVIDER` und `ASSISTANT_API_KEY` ein (Anthropic, OpenAI oder Google); ohne gibt es keinen Assistenten.
+
 ## [0.9.0] - 2026-12-14
 
 ### Neu

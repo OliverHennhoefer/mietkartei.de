@@ -197,6 +197,66 @@ export const variables = defineEnvVars({
 			'data of the account. "off" hides the form. The hosted variant mails it itself.',
 		schema: (value) => value || 'https://app.mietkartei.de/api/feedback'
 	},
+	ASSISTANT_PROVIDER: {
+		description:
+			'Provider of the chat assistant at the bottom right of the app, which answers questions ' +
+			'about using mietkartei and about renting from the documentation: "anthropic", "openai" or ' +
+			'"gemini". Together with ASSISTANT_API_KEY it turns the assistant on; unset, the app shows ' +
+			'none. Questions go to that provider, never data of the account. The demo shows the ' +
+			'assistant with a fixed text without a key.',
+		schema: (value) => {
+			if (!value) return '' as const;
+			if (value === 'anthropic' || value === 'openai' || value === 'gemini') return value;
+			throw new Error('ASSISTANT_PROVIDER is "anthropic", "openai" or "gemini"');
+		}
+	},
+	ASSISTANT_API_KEY: {
+		description: 'API key at the provider of ASSISTANT_PROVIDER. A secret.',
+		schema: (value) => value || ''
+	},
+	ASSISTANT_MODEL: {
+		description:
+			'Model of the chat assistant. Unset, a small, inexpensive model of the provider ' +
+			'(src/lib/server/assistant/providers.ts).',
+		schema: (value) => value || ''
+	},
+	ASSISTANT_MONTHLY_LIMIT: {
+		description:
+			'Questions per account and calendar month. Unset, 50 on the hosted variant and no limit on ' +
+			'a self-hosted instance. The demo always allows 2 real answers per visitor.',
+		schema: (value) => {
+			if (!value) return undefined;
+			const limit = Number(value);
+			if (!Number.isInteger(limit) || limit < 0)
+				throw new Error('ASSISTANT_MONTHLY_LIMIT is a whole number, 0 for no limit');
+			return limit;
+		}
+	},
+	ASSISTANT_DAILY_LIMIT: {
+		description:
+			'Answers per day for the whole instance, all accounts together, so a flood of demo or ' +
+			'sign-up accounts cannot run up the provider bill. Unset, 200 in the demo, 1000 on the ' +
+			'hosted variant and no limit on a self-hosted instance; 0 for no limit.',
+		schema: (value) => {
+			if (!value) return undefined;
+			const limit = Number(value);
+			if (!Number.isInteger(limit) || limit < 0)
+				throw new Error('ASSISTANT_DAILY_LIMIT is a whole number, 0 for no limit');
+			return limit;
+		}
+	},
+	ASSISTANT_API_BASE: {
+		description:
+			"Another origin for the API of ASSISTANT_PROVIDER, e.g. a company's proxy; the screenshots point it at a fake.",
+		schema: (value) => value || ''
+	},
+	ASSISTANT_PRIVACY_URL: {
+		description:
+			'Address of the privacy notice the consent step of the chat assistant links to. The hosted ' +
+			"variant links its own; a self-hosted instance names its operator's, as the operator is " +
+			'responsible for passing the questions on.',
+		schema: (value) => value || ''
+	},
 	DEMO: {
 		description:
 			'"true" makes the instance the public demo: every visitor starts an account of their own ' +

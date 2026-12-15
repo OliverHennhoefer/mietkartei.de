@@ -23,6 +23,19 @@ export async function setShowPropertyMaps(
 	await db.update(users).set({ showPropertyMaps: show }).where(eq(users.id, userId));
 }
 
+/** Whether the user sees the chat assistant; true for an unknown user. */
+export async function showsAssistant(db: Database, userId: string): Promise<boolean> {
+	const [user] = await db
+		.select({ showAssistant: users.showAssistant })
+		.from(users)
+		.where(eq(users.id, userId));
+	return user?.showAssistant ?? true;
+}
+
+export async function setShowAssistant(db: Database, userId: string, show: boolean): Promise<void> {
+	await db.update(users).set({ showAssistant: show }).where(eq(users.id, userId));
+}
+
 export async function setTheme(db: Database, userId: string, theme: Theme): Promise<void> {
 	await db.update(users).set({ theme }).where(eq(users.id, userId));
 }

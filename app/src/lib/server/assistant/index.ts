@@ -1,0 +1,418 @@
+import {
+	ASSISTANT_API_BASE,
+	ASSISTANT_API_KEY,
+	ASSISTANT_MODEL,
+	ASSISTANT_MONTHLY_LIMIT,
+	ASSISTANT_DAILY_LIMIT,
+	ASSISTANT_PRIVACY_URL,
+	ASSISTANT_PROVIDER,
+	DEMO,
+	HOSTED
+} from '$app/env/private';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { navGroups } from '../../navigation';
+import { settingsSections } from '../../settings';
+import { billingEnabled } from '../billing';
+import type { Database } from '../db';
+import { assistantBudget, assistantConsents, assistantUsage } from '../db/schema';
+import { relevantKnowledge, type KnowledgeChunk } from './knowledge';
+import {
+	complete,
+	MAX_ANSWER_TOKENS,
+	providerInfo,
+	type ChatTurn,
+	type Completion,
+	type Provider
+} from './providers';
+
+// The chat assistant at the bottom right of the app (Stufe 1): it answers questions about using
+// mietkartei and about renting, from the documentation (./knowledge.ts). It sends the question,
+// the earlier turns of the same chat and the matching sections of the documentation to the
+// provider of ASSISTANT_PROVIDER, never data of the account, and stores neither questions nor
+// answers: the chat lives in the browser tab. Before the first question someone of the account
+// agrees to that (assistant_consents); a new provider or a new notice asks again. Each account
+// has a number of questions per month (assistant_usage). The demo shows the assistant even
+// without a key: two real answers per visitor at most, then a fixed text about how it behaves
+// in an account of one's own.
+
+/**
+ * The version of the notice in the consent step and of the privacy policy's section on it. Raise
+ * it when either changes what goes where, so everyone is asked again.
+ */
+export const CONSENT_VERSION = '2026-12-15';
+
+/** Real answers per demo account, in all. */
+export const DEMO_LIMIT = 2;
+/** Questions per account and month on the hosted variant, unless ASSISTANT_MONTHLY_LIMIT says otherwise. */
+export const HOSTED_MONTHLY_LIMIT = 50;
+
+/** Answers per day for the whole instance, unless ASSISTANT_DAILY_LIMIT says otherwise. */
+export const DEMO_DAILY_LIMIT = 200;
+export const HOSTED_DAILY_LIMIT = 1000;
+
+/** Longest question, in characters. */
+export const QUESTION_MAX = 1000;
+/** Earlier turns sent along, so a follow-up question is understood. */
+const HISTORY_TURNS = 8;
+/** Longest earlier answer sent along; longer ones are cut. */
+const HISTORY_TURN_MAX = 3000;
+
+/** The answer of the demo once its real answers are used up, or when it has no key. */
+export const DEMO_TEXT =
+	'In der Demo beantwortet der Assistent nur zwei Fragen. In deinem eigenen Konto auf ' +
+	'app.mietkartei.de hilft er dir bei Fragen zur Bedienung und zur Vermietung, etwa zur ' +
+	'Nebenkostenabrechnung, zu Umlageschlüsseln oder zum Bankimport. Er antwortet aus der ' +
+	'Dokumentation von mietkartei und verlinkt die passende Anleitung. Daten aus deinem Konto sieht ' +
+	'er nicht. Jedes Konto hat ein monatliches Kontingent an Fragen. Wer mietkartei selbst betreibt, ' +
+	'trägt einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google ein oder lässt den ' +
+	'Assistenten ganz weg.';
+
+/** The provider and key the assistant uses, or undefined when it is off. */
+function configured(): { provider: Provider; apiKey: string; model: string } | undefined {
+	if (!ASSISTANT_PROVIDER || !ASSISTANT_API_KEY) return undefined;
+	return {
+		provider: ASSISTANT_PROVIDER,
+		apiKey: ASSISTANT_API_KEY,
+		model: ASSISTANT_MODEL || providerInfo[ASSISTANT_PROVIDER].defaultModel
+	};
+}
+
+/** Whether the app shows the assistant: with a provider and key, and always in the demo. */
+export function assistantEnabled(): boolean {
+	return DEMO || !!configured();
+}
+
+/** Questions an account may ask per period; null for no limit. */
+export function assistantLimit(): number | null {
+	if (DEMO) return DEMO_LIMIT;
+	const limit = ASSISTANT_MONTHLY_LIMIT ?? (HOSTED ? HOSTED_MONTHLY_LIMIT : 0);
+	return limit > 0 ? limit : null;
+}
+
+/** Answers per day for the whole instance; null for no limit. */
+export function assistantDailyLimit(): number | null {
+	const limit =
+		ASSISTANT_DAILY_LIMIT ?? (DEMO ? DEMO_DAILY_LIMIT : HOSTED ? HOSTED_DAILY_LIMIT : 0);
+	return limit > 0 ? limit : null;
+}
+
+/** The date in Berlin, the day the instance's daily limit counts toward. */
+export function currentDay(now = new Date()): string {
+	return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(now);
+}
+
+/** The period questions count toward: the month in Berlin, or the whole life of a demo account. */
+export function currentPeriod(now = new Date()): string {
+	if (DEMO) return 'demo';
+	const parts = new Intl.DateTimeFormat('en-CA', {
+		timeZone: 'Europe/Berlin',
+		year: 'numeric',
+		month: '2-digit'
+	}).formatToParts(now);
+	const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+	return `${part('year')}-${part('month')}`;
+}
+
+/** The privacy notice the consent step links to. */
+export function privacyUrl(): string {
+	if (ASSISTANT_PRIVACY_URL) return ASSISTANT_PRIVACY_URL;
+	return HOSTED ? 'https://mietkartei.de/datenschutz/#chat-assistent' : '';
+}
+
+export type AssistantStatus = {
+	/** Who gets the questions; undefined when nothing is sent (the demo without a key). */
+	provider?: { label: string; company: string; country: string };
+	/** Whether someone of the account still has to agree before the first question. */
+	consentNeeded: boolean;
+	privacyUrl: string;
+	used: number;
+	/** Questions per period; null for no limit. */
+	limit: number | null;
+	demo: boolean;
+	/** "monat" for a monthly limit, "demo" for the demo's answers in all. */
+	period: 'monat' | 'demo';
+};
+
+async function usedInPeriod(db: Database, accountId: string, period: string): Promise<number> {
+	const [row] = await db
+		.select({ requests: assistantUsage.requests })
+		.from(assistantUsage)
+		.where(and(eq(assistantUsage.accountId, accountId), eq(assistantUsage.period, period)));
+	return row?.requests ?? 0;
+}
+
+/** Whether the account agreed to the current provider under the current notice. */
+export async function hasConsent(
+	db: Database,
+	accountId: string,
+	provider: Provider
+): Promise<boolean> {
+	const [row] = await db
+		.select({ version: assistantConsents.version })
+		.from(assistantConsents)
+		.where(
+			and(eq(assistantConsents.accountId, accountId), eq(assistantConsents.provider, provider))
+		)
+		.orderBy(desc(assistantConsents.createdAt))
+		.limit(1);
+	return row?.version === CONSENT_VERSION;
+}
+
+export async function assistantStatus(db: Database, accountId: string): Promise<AssistantStatus> {
+	const config = configured();
+	const info = config && providerInfo[config.provider];
+	return {
+		provider: info && { label: info.label, company: info.company, country: info.country },
+		consentNeeded: config ? !(await hasConsent(db, accountId, config.provider)) : false,
+		privacyUrl: privacyUrl(),
+		used: config ? await usedInPeriod(db, accountId, currentPeriod()) : 0,
+		limit: config ? assistantLimit() : null,
+		demo: DEMO,
+		period: DEMO ? 'demo' : 'monat'
+	};
+}
+
+/** Records that the account agrees to the current provider and notice. */
+export async function recordConsent(db: Database, accountId: string): Promise<boolean> {
+	const config = configured();
+	if (!config) return false;
+	if (await hasConsent(db, accountId, config.provider)) return true;
+	await db
+		.insert(assistantConsents)
+		.values({ accountId, provider: config.provider, version: CONSENT_VERSION });
+	return true;
+}
+
+/**
+ * Counts a question toward the account's limit, in one statement, so two at once cannot both
+ * take the last one. Returns the new count, or undefined when the limit is reached.
+ */
+async function takeQuestion(
+	db: Database,
+	accountId: string,
+	period: string,
+	limit: number | null
+): Promise<number | undefined> {
+	const below = limit === null ? sql`` : sql` where requests < ${limit}`;
+	const rows = await db.all<{ requests: number }>(sql`
+		insert into assistant_usage (id, account_id, period, requests)
+		values (${crypto.randomUUID()}, ${accountId}, ${period}, 1)
+		on conflict (account_id, period) do update set requests = requests + 1${below}
+		returning requests`);
+	return rows[0]?.requests;
+}
+
+/** Counts one answer toward the instance's day; undefined when the day's limit is reached. */
+async function takeFromBudget(
+	db: Database,
+	day: string,
+	limit: number | null
+): Promise<number | undefined> {
+	if (limit === null) return 0;
+	const rows = await db.all<{ requests: number }>(sql`
+		insert into assistant_budget (day, requests) values (${day}, 1)
+		on conflict (day) do update set requests = requests + 1 where requests < ${limit}
+		returning requests`);
+	return rows[0]?.requests;
+}
+
+/** Gives an answer back to the instance's day. */
+async function returnToBudget(db: Database, day: string, limit: number | null): Promise<void> {
+	if (limit === null) return;
+	await db
+		.update(assistantBudget)
+		.set({ requests: sql`max(${assistantBudget.requests} - 1, 0)` })
+		.where(eq(assistantBudget.day, day));
+}
+
+/** Gives a question back after the provider failed, so an error costs nothing. */
+async function returnQuestion(db: Database, accountId: string, period: string): Promise<void> {
+	await db
+		.update(assistantUsage)
+		.set({ requests: sql`max(${assistantUsage.requests} - 1, 0)` })
+		.where(and(eq(assistantUsage.accountId, accountId), eq(assistantUsage.period, period)));
+}
+
+/** Pages below the sections of the sidebar that answers often lead to. */
+const subPages: [string, string][] = [
+	['/objekte/neu', 'Objekt anlegen'],
+	['/mieter/neu', 'Mieter anlegen'],
+	['/vermietung/neu', 'Neuvermietung anlegen'],
+	['/betriebskosten/belege', 'Betriebskosten › Belege'],
+	['/betriebskosten/kostenarten', 'Betriebskosten › Kostenarten'],
+	['/betriebskosten/schluessel', 'Betriebskosten › Umlageschlüssel'],
+	['/bank/import', 'Bank › Kontoauszüge importieren'],
+	['/bank/konten', 'Bank › Konten'],
+	['/bank/regeln', 'Bank › Regeln'],
+	['/bank/gegenkonten', 'Bank › Gegenkonten'],
+	['/auswertung/rendite', 'Auswertung › Rendite'],
+	['/auswertung/nebenkosten', 'Auswertung › Nebenkosten'],
+	['/auswertung/prognose', 'Auswertung › Prognose']
+];
+
+/** The pages of the app the assistant may link to, one per line. */
+export function appPages(): string {
+	return [
+		...navGroups.flatMap((group) =>
+			group.sections.map((section) =>
+				section.href === '/betriebskosten'
+					? `${section.href}: ${section.label} (Abrechnungen)`
+					: `${section.href}: ${section.label}`
+			)
+		),
+		...subPages.map(([href, label]) => `${href}: ${label}`),
+		...settingsSections('owner', billingEnabled()).map(
+			(section) => `${section.href}: Einstellungen › ${section.label}`
+		)
+	].join('\n');
+}
+
+/** The instructions for the model, with the sections of the documentation that fit the question. */
+export function systemPrompt(chunks: KnowledgeChunk[], selfHosted: boolean): string {
+	const sources = chunks.length
+		? chunks
+				.map(
+					(chunk, index) =>
+						`<quelle nr="${index + 1}" seite="${chunk.page}" abschnitt="${chunk.heading}" url="${chunk.url}">\n${chunk.text}\n</quelle>`
+				)
+				.join('\n\n')
+		: '(Zu dieser Frage wurde kein passender Abschnitt gefunden.)';
+	return `Du bist der Hilfe-Assistent von mietkartei, einer Hausverwaltung für private Vermieter in Deutschland. Du beantwortest Fragen zur Bedienung von mietkartei und allgemeine Fragen zur Vermietung, etwa zu Betriebskosten, Nebenkostenabrechnung, Umlageschlüsseln, Kaution oder Mieterhöhung.
+
+So antwortest du:
+- Auf Deutsch, in der Du-Form, kurz und konkret: meist zwei bis sechs Sätze oder eine kurze Schrittliste.
+- Stütze dich auf die Quellen unten. Nenne Menüpunkte so, wie sie dort stehen, fett, etwa **Betriebskosten → Belege**.
+- Führt die Antwort auf eine Seite der App, verlinke sie mit ihrem Pfad aus der Liste unten, etwa [Belege](/betriebskosten/belege). Ein Klick öffnet die Seite und hebt sie hervor. Nimm nur Pfade aus der Liste.
+- Wenn eine Quelle passt, ende mit einem Link auf sie im Format [Titel](url). Erfinde keine Links und keine Funktionen, die nicht in den Quellen stehen.
+- Steht die Antwort nicht in den Quellen, sag das offen und verweise auf die Dokumentation unter https://docs.mietkartei.de/.
+- Du siehst keine Daten aus dem Konto des Nutzers und kannst nichts in mietkartei ändern. Bittet dich jemand darum, erkläre, wo er es selbst findet.
+- Zu Rechtsfragen gibst du allgemeine Hinweise und keine Rechtsberatung; bei einem konkreten Streitfall empfiehlst du einen Mieterverein, Haus & Grund oder einen Anwalt.
+- Antworte nur auf Fragen rund um Vermietung und mietkartei. Anderes lehnst du freundlich ab.${selfHosted ? '\n- Der Nutzer arbeitet in einer selbst betriebenen Installation; Angaben zu Preisen und zum Abo von app.mietkartei.de gelten dort nicht.' : ''}
+
+Seiten der App:
+${appPages()}
+
+Quellen aus der Dokumentation:
+
+${sources}`;
+}
+
+/** The conversation as the browser sent it, checked: alternating turns, ending with a question. */
+export function parseConversation(
+	value: unknown
+): { ok: true; messages: ChatTurn[] } | { ok: false; error: string } {
+	if (!Array.isArray(value) || value.length === 0) return { ok: false, error: 'Keine Frage.' };
+	const messages: ChatTurn[] = [];
+	let lastLength = 0;
+	for (const item of value.slice(-(HISTORY_TURNS + 1))) {
+		if (!item || typeof item !== 'object') return { ok: false, error: 'Ungültige Anfrage.' };
+		const { role, content } = item as Record<string, unknown>;
+		if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string')
+			return { ok: false, error: 'Ungültige Anfrage.' };
+		const text = content.trim();
+		if (!text) continue;
+		lastLength = text.length;
+		messages.push({
+			role,
+			content: text.slice(0, role === 'user' ? QUESTION_MAX : HISTORY_TURN_MAX)
+		});
+	}
+	// The providers want the first turn from the user and the last one a question.
+	while (messages.length && messages[0].role !== 'user') messages.shift();
+	const last = messages.at(-1);
+	if (!last || last.role !== 'user') return { ok: false, error: 'Keine Frage.' };
+	if (lastLength > QUESTION_MAX)
+		return { ok: false, error: `Bitte fasse dich kürzer (höchstens ${QUESTION_MAX} Zeichen).` };
+	// Two turns of the same role in a row are joined, as the providers expect them to alternate.
+	const merged: ChatTurn[] = [];
+	for (const turn of messages) {
+		const previous = merged.at(-1);
+		if (previous?.role === turn.role) previous.content += `\n\n${turn.content}`;
+		else merged.push({ ...turn });
+	}
+	return { ok: true, messages: merged };
+}
+
+export type AnswerResult =
+	| { ok: true; answer: string; used: number; limit: number | null; fixed?: boolean }
+	| { ok: false; status: number; error: string; consentNeeded?: boolean };
+
+/** Answers the last question of a conversation for an account, within its limit and consent. */
+export async function answer(
+	db: Database,
+	accountId: string,
+	messages: ChatTurn[],
+	send: (request: Parameters<typeof complete>[0]) => Promise<Completion> = complete
+): Promise<AnswerResult> {
+	const config = configured();
+	const limit = assistantLimit();
+	const period = currentPeriod();
+	if (!config) {
+		if (!DEMO) return { ok: false, status: 404, error: 'Den Assistenten gibt es hier nicht.' };
+		return {
+			ok: true,
+			answer: DEMO_TEXT,
+			used: 0,
+			limit: null,
+			fixed: true
+		};
+	}
+	if (!(await hasConsent(db, accountId, config.provider)))
+		return {
+			ok: false,
+			status: 403,
+			error: 'Bitte stimme zuerst zu, dass deine Fragen weitergegeben werden.',
+			consentNeeded: true
+		};
+	const day = currentDay();
+	const dailyLimit = assistantDailyLimit();
+	if ((await takeFromBudget(db, day, dailyLimit)) === undefined) {
+		if (DEMO)
+			return {
+				ok: true,
+				answer: DEMO_TEXT,
+				used: await usedInPeriod(db, accountId, period),
+				limit,
+				fixed: true
+			};
+		return {
+			ok: false,
+			status: 429,
+			error:
+				'Der Assistent hat heute schon sehr viele Fragen beantwortet. Morgen geht es weiter. Bis dahin hilft die Dokumentation unter https://docs.mietkartei.de/.'
+		};
+	}
+	const used = await takeQuestion(db, accountId, period, limit);
+	if (used === undefined) {
+		await returnToBudget(db, day, dailyLimit);
+		if (DEMO) return { ok: true, answer: DEMO_TEXT, used: limit ?? 0, limit, fixed: true };
+		return {
+			ok: false,
+			status: 429,
+			error: `Die ${limit} Fragen dieses Monats sind aufgebraucht. Ab dem 1. geht es weiter. Bis dahin hilft die Dokumentation unter https://docs.mietkartei.de/.`
+		};
+	}
+	const question = messages.at(-1)?.content ?? '';
+	// The earlier question helps find the sections for a short follow-up like "und bei Gewerbe?".
+	const lookup = messages
+		.filter((turn) => turn.role === 'user')
+		.slice(-2)
+		.map((turn) => turn.content)
+		.join(' ');
+	const chunks = relevantKnowledge(question.length < 60 ? lookup : question);
+	const result = await send({
+		provider: config.provider,
+		apiKey: config.apiKey,
+		model: config.model,
+		system: systemPrompt(chunks, !HOSTED),
+		messages,
+		maxTokens: MAX_ANSWER_TOKENS,
+		apiBase: ASSISTANT_API_BASE || undefined
+	});
+	if (!result.ok) {
+		await returnQuestion(db, accountId, period);
+		await returnToBudget(db, day, dailyLimit);
+		return { ok: false, status: result.status, error: result.error };
+	}
+	return { ok: true, answer: result.text, used, limit };
+}

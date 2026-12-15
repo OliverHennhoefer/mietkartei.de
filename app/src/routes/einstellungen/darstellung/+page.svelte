@@ -73,6 +73,16 @@
 		liegt; übermittelt wird nur die Adresse des Objekts. Bis dahin zeigt die Karte die Gegend der
 		Postleitzahl. Die Karten selbst kommen von mietkartei, nicht von anderen Diensten.
 	</p>
+	{#if data.assistant}
+		<label class="inline">
+			<input type="checkbox" name="showAssistant" checked={data.showAssistant} />
+			Hilfe-Assistent unten rechts zeigen
+		</label>
+		<p class="muted hint">
+			Der Assistent beantwortet Fragen zur Bedienung und zur Vermietung aus der Dokumentation.
+			Ausgeblendet verschwindet sein Knopf; die Einstellung gilt nur für dich.
+		</p>
+	{/if}
 	<fieldset class="sections">
 		<legend>Bereiche in der Seitenleiste</legend>
 		{#each optionalNavSections as section (section.href)}

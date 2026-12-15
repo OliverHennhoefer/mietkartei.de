@@ -2,6 +2,7 @@
 	import appleTouchIcon from '../../../assets/brand/apple-touch-icon.png?no-inline';
 	import favicon from '../../../assets/brand/favicon.svg';
 	import { untrack, type Component } from 'svelte';
+	import AssistantChat from '#lib/components/AssistantChat.svelte';
 	import FeedbackDialog from '#lib/components/FeedbackDialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
@@ -469,6 +470,7 @@
 		</main>
 	</div>
 	{#if !data.email && !guestPage}<WebsiteFooter />{/if}
+	{#if data.assistant && data.email && !guestPage}<AssistantChat />{/if}
 	{#if feedbackOpen && data.feedback !== 'off'}
 		<FeedbackDialog
 			mode={data.feedback}

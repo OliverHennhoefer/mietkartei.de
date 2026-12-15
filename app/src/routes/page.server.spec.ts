@@ -36,7 +36,10 @@ const env = vi.hoisted(() => ({
 	ENABLE_BANKING_APP_ID: 'app-unit',
 	ENABLE_BANKING_PRIVATE_KEY: 'key',
 	BANK_SYNC_EMAILS: '',
-	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback'
+	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback',
+	ASSISTANT_PROVIDER: '',
+	ASSISTANT_API_KEY: '',
+	ASSISTANT_MODEL: ''
 }));
 vi.mock('$app/env/private', () => env);
 
@@ -410,7 +413,8 @@ describe('layout', () => {
 				prelaunch: false,
 				hosted: false,
 				notice: undefined,
-				feedback: 'relay'
+				feedback: 'relay',
+				assistant: false
 			}
 		});
 		expect(await run(loadLayout, { user: null })).toMatchObject({
@@ -427,6 +431,37 @@ describe('layout', () => {
 		expect(await run(loadLayout)).toMatchObject({
 			data: { billingEnabled: true, notice: { href: '/abo' } }
 		});
+	});
+
+	it('hides the assistant while an account is read-only after its trial', async () => {
+		Object.assign(env, {
+			STRIPE_SECRET_KEY: 'sk',
+			STRIPE_PRICE_ID: 'price',
+			BILLING_REQUIRED: true,
+			ASSISTANT_PROVIDER: 'anthropic',
+			ASSISTANT_API_KEY: 'key'
+		});
+		try {
+			await db
+				.update(accounts)
+				.set({ trialEndsAt: new Date('2020-01-01T00:00:00Z') })
+				.where(eq(accounts.id, 'a'));
+			expect(await run(loadLayout)).toMatchObject({
+				data: { notice: { tone: 'danger' }, assistant: false }
+			});
+			await db.update(accounts).set({ subscriptionStatus: 'active' }).where(eq(accounts.id, 'a'));
+			expect(await run(loadLayout)).toMatchObject({
+				data: { notice: undefined, assistant: true }
+			});
+		} finally {
+			Object.assign(env, {
+				STRIPE_SECRET_KEY: '',
+				STRIPE_PRICE_ID: '',
+				BILLING_REQUIRED: false,
+				ASSISTANT_PROVIDER: '',
+				ASSISTANT_API_KEY: ''
+			});
+		}
 	});
 });
 
