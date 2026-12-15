@@ -59,13 +59,23 @@ export const readOperations: Operation[] = [
 	{
 		name: 'list_bank_accounts',
 		description:
-			'Lists the bank accounts (Bankkonten) of the landlord with name, IBAN, BIC, last import date and newest booking date.',
+			'Lists the bank accounts (Bankkonten) of the landlord with name, IBAN, BIC, last import date and newest booking date. Only for the owner of the account.',
 		method: 'GET',
 		path: '/bank-accounts',
 		scope: 'read',
 		readOnly: true,
 		input: schema(),
-		run: ({ db, caller }) => listBankAccounts(db, caller.user.accountId)
+		run({ db, caller }) {
+			// Bankverbindungen are the owner's business, as on /bank/konten: a Mitverwalter does not
+			// see them there, so not through a key or the assistant either.
+			if (caller.user.role !== 'owner')
+				throw new ApiError(
+					403,
+					'forbidden',
+					'Only the owner of the account sees its bank accounts.'
+				);
+			return listBankAccounts(db, caller.user.accountId);
+		}
 	},
 	{
 		name: 'list_bank_rules',

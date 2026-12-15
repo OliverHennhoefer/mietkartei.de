@@ -16,6 +16,7 @@ import { createServiceProvider } from '../service-providers';
 import { createTask } from '../tasks';
 import {
 	contextA,
+	managerA,
 	ownerA,
 	seedCostItem,
 	seedLease,
@@ -845,6 +846,15 @@ describe('write operations', () => {
 		expect(await run('list_bank_accounts')).toMatchObject([
 			{ id: bank.id, name: 'Mietkonto', iban: 'DE89370400440532013000' }
 		]);
+		// As on /bank/konten, a Mitverwalter does not see the owner's bank accounts.
+		await expect(
+			runOperation(
+				db,
+				{ ...reader, user: managerA },
+				operationByName.get('list_bank_accounts')!,
+				{}
+			)
+		).rejects.toMatchObject({ status: 403 });
 
 		const meter = await createMeter(db, contextA, ids.propertyId, {
 			unitId: ids.unitId,
