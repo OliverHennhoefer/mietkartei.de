@@ -56,6 +56,17 @@ describe('chat tools', () => {
 		expect(searchTools(chatCaller(ownerA, 'read'), 'xyzzy')).toEqual([]);
 	});
 
+	it('finds the evaluations by the words of the question, German compounds included', () => {
+		const reader = chatCaller(ownerA, 'read');
+		const names = (query: string) => searchTools(reader, query).map((tool) => tool.name);
+		expect(names('unprofitabelster Mieter')[0]).toBe('get_lease_profitability');
+		expect(names('least profitable tenant')).toContain('get_lease_profitability');
+		expect(names('Rendite Cashflow')).toContain('get_returns');
+		expect(names('Prognose')).toContain('get_forecast');
+		expect(names('Betriebskostenspiegel Mieterbund')).toContain('get_cost_benchmark');
+		expect(names('Mieterhöhung möglich')).toContain('get_rent_increase_options');
+	});
+
 	it('answers a search and refuses unknown or file-transfer tools in words', async () => {
 		const caller = chatCaller(ownerA, 'read');
 		const found = await runChatTool(

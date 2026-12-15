@@ -10,6 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Der Assistent beantwortet Auswertungsfragen zu deinem Konto, etwa „Welcher Mieter ist am wenigsten profitabel?“: Er vergleicht die Mietverträge nach dem, was die Mieter gezahlt und an Kosten verursacht haben (Reparaturen ihrer Wohnung, Anteil an den Kosten des Hauses nach Fläche, Rückstand und Mahnungen). Außerdem liest er Rendite und Cashflow, die Prognose, den Nebenkosten-Vergleich mit dem Betriebskostenspiegel und was die Miete eines Vertrags als Nächstes darf. Dieselben Werkzeuge hat der MCP-Server.
+
+### Behoben
+
+- Der Assistent schnitt die Auswertung bei größeren Konten ab und fand Werkzeuge bei zusammengesetzten Wörtern wie „unprofitabelste“ nicht.
+
 ## [0.10.0] - 2026-12-15
 
 ### Neu

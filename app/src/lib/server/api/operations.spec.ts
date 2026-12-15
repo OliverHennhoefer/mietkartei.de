@@ -180,6 +180,31 @@ describe('operations', () => {
 		expect(current.totals).toMatchObject({ expenses: 0, charged: 0 });
 	});
 
+	it('return the evaluations of the Auswertung pages', async () => {
+		const profitability = (await run('get_lease_profitability')) as {
+			leases: { leaseId: string; tenants: string[]; charged: number; margin: number | null }[];
+		};
+		expect(profitability.leases).toHaveLength(1);
+		expect(profitability.leases[0]).toMatchObject({ leaseId: ids.leaseId });
+		expect(profitability.leases[0].tenants).toHaveLength(1);
+		expect(await run('get_lease_profitability', { allYears: true })).toMatchObject({
+			leases: [{ leaseId: ids.leaseId }]
+		});
+		expect(await run('get_returns', { propertyId: ids.propertyId })).toMatchObject({
+			properties: [{ id: ids.propertyId }]
+		});
+		expect(await run('get_forecast')).toMatchObject({ months: expect.any(Array) });
+		expect(await run('get_cost_benchmark', { year: 2025 })).toMatchObject({ year: 2025 });
+		expect(await run('get_rent_increase_options', { id: ids.leaseId })).toMatchObject({
+			leaseId: ids.leaseId,
+			comparative: expect.any(Object)
+		});
+		await expect(run('get_returns', { year: 2999 })).rejects.toMatchObject({ status: 400 });
+		await expect(run('get_forecast', { propertyId: 'other' })).rejects.toMatchObject({
+			status: 404
+		});
+	});
+
 	it('return the law the app applies', async () => {
 		const laws = (await run('list_law_sections')) as { abbreviation: string }[];
 		expect(laws.map((law) => law.abbreviation)).toContain('BGB');
@@ -207,7 +232,8 @@ describe('operations', () => {
 			['get_rent_ledger', otherLease.id],
 			['get_reminder_state', otherLease.id],
 			['get_statement', otherLease.id],
-			['get_tax_overview', otherLease.propertyId]
+			['get_tax_overview', otherLease.propertyId],
+			['get_rent_increase_options', otherLease.id]
 		]) {
 			await expect(run(name, { id }), name).rejects.toMatchObject({ status: 404 });
 		}

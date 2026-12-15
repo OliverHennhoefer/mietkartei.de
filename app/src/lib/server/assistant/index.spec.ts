@@ -462,7 +462,7 @@ describe('assistant', () => {
 			answer: expect.stringContaining('zu viele Schritte'),
 			used: 1
 		});
-		expect(looping).toHaveBeenCalledTimes(6);
+		expect(looping).toHaveBeenCalledTimes(8);
 		const silent = vi.fn(async (): Promise<Completion> => ({
 			ok: true,
 			text: '',

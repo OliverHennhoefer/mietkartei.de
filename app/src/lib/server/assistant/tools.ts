@@ -17,7 +17,7 @@ import type { ToolSpec } from './providers';
 /** Operations search_tools names at most per call. */
 const SEARCH_RESULTS = 8;
 /** Characters of a tool result the model gets; longer results are cut, the model may narrow the call. */
-export const RESULT_MAX = 12_000;
+export const RESULT_MAX = 40_000;
 /** How long a proposed change waits for the user's decision. */
 export const ACTION_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -81,17 +81,31 @@ function usable(caller: ApiCaller) {
 	);
 }
 
+/** Shorter words match only exactly; a longer one also inside another, as in German compounds. */
+const PART_MIN = 5;
+
+/** Whether a word of the query and a word of a tool match: "unprofitabelst" finds "profitabel". */
+function matches(wanted: string, word: string): boolean {
+	if (wanted === word) return true;
+	return (
+		(word.length >= PART_MIN && wanted.includes(word)) ||
+		(wanted.length >= PART_MIN && word.includes(wanted))
+	);
+}
+
 /** The operations that fit a query best, by the words of their name and, less, of their description. */
 export function searchTools(caller: ApiCaller, query: string) {
-	const wanted = new Set(terms(query));
+	const wanted = [...new Set(terms(query))];
+	const hits = (words: string[]) => {
+		const set = new Set(words);
+		return wanted.filter((term) => [...set].some((word) => matches(term, word))).length;
+	};
 	return usable(caller)
 		.map((operation) => {
 			// A word of the name counts more than one of the description.
 			const name = terms(operation.name.replaceAll('_', ' '));
 			const words = terms(operation.description);
-			const score =
-				3 * name.filter((word) => wanted.has(word)).length +
-				words.filter((word) => wanted.has(word)).length;
+			const score = 3 * hits(name) + hits(words);
 			return { operation, score };
 		})
 		.filter((entry) => entry.score > 0)

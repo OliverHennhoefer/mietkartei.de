@@ -84,6 +84,7 @@ import { schema, type InputSchema } from './input';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
+import { analysisOperations } from './operations-analysis';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
@@ -1490,6 +1491,7 @@ export const operations: Operation[] = [
 		}
 	},
 	...readOperations,
+	...analysisOperations,
 	...recordOperations,
 	...workflowOperations
 ];

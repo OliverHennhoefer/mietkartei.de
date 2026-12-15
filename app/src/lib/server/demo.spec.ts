@@ -179,7 +179,7 @@ describe('createDemoData', () => {
 			)
 		);
 		expect(overlapping).toEqual([]);
-		expect(await rows(tasks)).toHaveLength(19);
+		expect(await rows(tasks)).toHaveLength(20);
 		// The Mieterportal of the Lindenstraße: three links, the Schadensmeldungen of their tenants,
 		// one still open, Schmidt's heat meter reading waiting, and Berger's shared documents.
 		const ofA = <T extends typeof tenantPortals | typeof tenantMeterReports | typeof documents>(
@@ -236,12 +236,12 @@ describe('createDemoData', () => {
 			(row) => row.category === 'repair'
 		);
 		// With the three the tenants reported in the Mieterportal, two of them done.
-		expect(repairs.filter((row) => row.done)).toHaveLength(8);
+		expect(repairs.filter((row) => row.done)).toHaveLength(9);
 		expect(repairs.filter((row) => !row.done)).toHaveLength(3);
 		const paid = (await db.select().from(expenses).where(eq(expenses.accountId, 'a'))).filter(
 			(row) => row.taskId
 		);
-		expect(paid).toHaveLength(7);
+		expect(paid).toHaveLength(8);
 		expect(paid.every((row) => repairs.some((task) => task.id === row.taskId))).toBe(true);
 		expect(paid.every((row) => row.category === 'maintenance')).toBe(true);
 		// A Reparatur's bills name its Dienstleister; the expenses of every history year name some,
@@ -402,7 +402,7 @@ describe('createDemoData', () => {
 			leases: 12,
 			statementId: expect.any(String)
 		});
-		expect(await db.select().from(tasks).where(eq(tasks.accountId, 'a'))).toHaveLength(19);
+		expect(await db.select().from(tasks).where(eq(tasks.accountId, 'a'))).toHaveLength(20);
 	});
 
 	it('takes its rows out again when a later step fails, keeping what the account held', async () => {

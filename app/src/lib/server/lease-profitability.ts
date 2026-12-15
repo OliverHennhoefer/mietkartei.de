@@ -1,0 +1,108 @@
+import { eq } from 'drizzle-orm';
+import { monthOf, type IsoDate } from '../dates';
+import { leaseProfitability, type Profitability } from '../domain/lease-profitability';
+import { personName } from '../format';
+import type { Database } from './db';
+import { expenses, paymentReminders, payments, properties, rentCharges, units } from './db/schema';
+import { listBalances } from './ledger';
+import { leaseLabel, listLeases } from './leases';
+import { windowRange, type ReturnsWindow } from './returns';
+
+// Loads the rows of the comparison of the leases (lease-profitability.ts in the domain). The
+// balances come first, as they bring the rent charges up to this month.
+
+/** The last twelve months, one calendar year, or everything since the first rent account. */
+export type ProfitabilityWindow = ReturnsWindow | 'all';
+
+export async function loadLeaseProfitability(
+	db: Database,
+	accountId: string,
+	options: { window: ProfitabilityWindow; propertyId: string | null; today: IsoDate }
+): Promise<Profitability> {
+	const balances = await listBalances(db, accountId, {
+		untilMonth: monthOf(options.today),
+		asOf: options.today
+	});
+	const [leaseRows, propertyRows, unitRows, chargeRows, paymentRows, expenseRows, reminderRows] =
+		await Promise.all([
+			listLeases(db, accountId),
+			db
+				.select({ id: properties.id, name: properties.name })
+				.from(properties)
+				.where(eq(properties.accountId, accountId)),
+			db
+				.select({
+					id: units.id,
+					propertyId: units.propertyId,
+					name: units.name,
+					floorArea: units.floorArea
+				})
+				.from(units)
+				.where(eq(units.accountId, accountId)),
+			db
+				.select({
+					leaseId: rentCharges.leaseId,
+					period: rentCharges.period,
+					kind: rentCharges.kind,
+					baseRent: rentCharges.baseRent,
+					parkingRent: rentCharges.parkingRent,
+					operatingCostPrepayment: rentCharges.operatingCostPrepayment,
+					heatingCostPrepayment: rentCharges.heatingCostPrepayment,
+					amount: rentCharges.amount
+				})
+				.from(rentCharges)
+				.where(eq(rentCharges.accountId, accountId)),
+			db
+				.select({ leaseId: payments.leaseId, date: payments.date, amount: payments.amount })
+				.from(payments)
+				.where(eq(payments.accountId, accountId)),
+			db
+				.select({
+					date: expenses.date,
+					amount: expenses.amount,
+					category: expenses.category,
+					propertyId: expenses.propertyId,
+					unitId: expenses.unitId,
+					description: expenses.description
+				})
+				.from(expenses)
+				.where(eq(expenses.accountId, accountId)),
+			db
+				.select({ leaseId: paymentReminders.leaseId, date: paymentReminders.date })
+				.from(paymentReminders)
+				.where(eq(paymentReminders.accountId, accountId))
+		]);
+
+	let first = options.today;
+	for (const lease of leaseRows) {
+		const start = lease.ledgerStart ?? lease.startDate;
+		if (start < first) first = start;
+	}
+	const range =
+		options.window === 'all'
+			? { start: `${first.slice(0, 4)}-01-01`, end: options.today }
+			: windowRange(options.window, options.today);
+
+	return leaseProfitability(
+		{
+			properties: propertyRows,
+			units: unitRows,
+			leases: leaseRows.map((lease) => ({
+				id: lease.id,
+				label: leaseLabel(lease),
+				tenants: lease.tenants.map(personName),
+				unitId: lease.unitId,
+				extraUnitIds: lease.extraUnits.map((unit) => unit.id),
+				startDate: lease.startDate,
+				ledgerStart: lease.ledgerStart,
+				endDate: lease.endDate
+			})),
+			charges: chargeRows,
+			payments: paymentRows,
+			expenses: expenseRows,
+			balances,
+			reminders: reminderRows
+		},
+		{ range, propertyId: options.propertyId }
+	);
+}
