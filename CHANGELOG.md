@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.11.0] - 2026-12-15
+
 ### Neu
 
 - Der Assistent beantwortet Auswertungsfragen zu deinem Konto, etwa „Welcher Mieter ist am wenigsten profitabel?“: Er vergleicht die Mietverträge nach dem, was die Mieter gezahlt und an Kosten verursacht haben (Reparaturen ihrer Wohnung, Anteil an den Kosten des Hauses nach Fläche, Rückstand und Mahnungen). Außerdem liest er Rendite und Cashflow, die Prognose, den Nebenkosten-Vergleich mit dem Betriebskostenspiegel, was die Miete eines Vertrags als Nächstes darf, Übergabeprotokolle, Kautionsabrechnungen, Bankkonten, Zählerstand-Verläufe und das Protokoll. Dieselben Werkzeuge hat der MCP-Server.
@@ -320,7 +322,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.10.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.0...v0.8.1
