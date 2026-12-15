@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { chatMarkdown } from '#lib/chat-markdown.ts';
 	import Icon from '#lib/components/Icon.svelte';
+	import { formatDate } from '#lib/dates.ts';
+	import { expenseCategoryLabels, taskCategoryLabels } from '#lib/labels.ts';
+	import { formatCents } from '#lib/money.ts';
 
 	// The chat assistant at the bottom right of every page of a signed-in user
 	// (#lib/server/assistant): a round button that opens a panel. Before the first question it
 	// says where the questions go and asks for a tick; then it answers from the documentation.
 	// The chat lives only in this component, so it stays while the user moves between pages and
-	// is gone after a reload. Only with JavaScript: the button is a button.
+	// is gone after a reload. Only with JavaScript: the button is a button. Where the owner let it
+	// read or change the account (Zugänge), it answers from the data too, and a change it proposes
+	// shows as a card that runs only when the user confirms it.
 
 	type Status = {
 		provider?: { label: string; company: string; country: string };
@@ -18,6 +23,18 @@
 		limit: number | null;
 		demo: boolean;
 		period: 'monat' | 'demo';
+		role: 'help' | 'read' | 'write';
+		ownKey: boolean;
+	};
+	type Pending = {
+		id: string;
+		tool: string;
+		actionLabel: string;
+		destructive?: boolean;
+		title: string;
+		input: Record<string, unknown>;
+		state: 'open' | 'running' | 'done' | 'discarded' | 'failed';
+		note?: string;
 	};
 	type Message = {
 		role: 'user' | 'assistant';
@@ -25,16 +42,32 @@
 		fixed?: boolean;
 		error?: boolean;
 		failed?: boolean;
+		pending?: Pending;
 	};
 
 	/** Turns sent along with a question; the server takes no more. */
 	const HISTORY = 8;
 	const QUESTION_MAX = 1000;
-	const suggestions = [
+	const helpSuggestions = [
 		'Wie erstelle ich die Nebenkostenabrechnung?',
 		'Welche Kosten darf ich umlegen?',
 		'Wie importiere ich meine Kontoauszüge?'
 	];
+	const readSuggestions = [
+		'Wer ist mit der Miete im Rückstand?',
+		'Welche Fristen stehen in den nächsten Wochen an?',
+		'Wie erstelle ich die Nebenkostenabrechnung?'
+	];
+	const writeSuggestions = [
+		'Wer ist mit der Miete im Rückstand?',
+		'Lege eine Aufgabe an: Rauchmelder prüfen bis Ende Januar',
+		'Welche Fristen stehen in den nächsten Wochen an?'
+	];
+	const subtitles = {
+		help: 'Aus der Dokumentation',
+		read: 'Liest dein Konto',
+		write: 'Ändert nach Bestätigung'
+	};
 	const glowTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
 	const id = $props.id();
@@ -51,6 +84,13 @@
 	let input = $state<HTMLTextAreaElement>();
 	let log = $state<HTMLDivElement>();
 
+	const suggestions = $derived(
+		status?.role === 'write'
+			? writeSuggestions
+			: status?.role === 'read'
+				? readSuggestions
+				: helpSuggestions
+	);
 	const remaining = $derived(
 		status && status.limit !== null ? Math.max(status.limit - status.used, 0) : null
 	);
@@ -144,9 +184,15 @@
 				error?: string;
 				message?: string;
 				consentNeeded?: boolean;
+				pending?: Omit<Pending, 'state'>;
 			};
 			if (response.ok && body.answer) {
-				messages.push({ role: 'assistant', content: body.answer, fixed: body.fixed });
+				messages.push({
+					role: 'assistant',
+					content: body.answer,
+					fixed: body.fixed,
+					pending: body.pending && { ...body.pending, state: 'open' }
+				});
 				if (typeof body.used === 'number') status.used = body.used;
 			} else {
 				messages[questionIndex].failed = true;
@@ -176,6 +222,75 @@
 			await tick();
 			input?.focus();
 		}
+	}
+
+	/** Runs or discards a change the assistant proposed; after a run the page shows the new data. */
+	async function decide(pending: Pending, confirm: boolean) {
+		if (pending.state !== 'open') return;
+		pending.state = 'running';
+		try {
+			const response = await fetch('/assistent/aktion', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ id: pending.id, confirm })
+			});
+			const body = (await response.json().catch(() => ({}))) as {
+				error?: string;
+				message?: string;
+			};
+			if (!response.ok) {
+				pending.state = 'failed';
+				pending.note = body.error ?? body.message ?? 'Das hat nicht geklappt.';
+				return;
+			}
+			pending.state = confirm ? 'done' : 'discarded';
+			if (confirm) await invalidateAll();
+		} catch {
+			pending.state = 'open';
+			pending.note = 'Keine Verbindung. Bitte versuch es noch einmal.';
+		}
+	}
+
+	/** German names of the input fields a proposed change has most often; others show as they are. */
+	const fieldLabels: Record<string, string> = {
+		title: 'Titel',
+		description: 'Beschreibung',
+		note: 'Notiz',
+		category: 'Kategorie',
+		dueDate: 'Fällig am',
+		date: 'Datum',
+		amount: 'Betrag',
+		associationTotal: 'Gesamtkosten (WEG)',
+		repeatMonths: 'Wiederholen alle (Monate)',
+		propertyId: 'Objekt',
+		leaseId: 'Mietvertrag',
+		unitId: 'Wohnung',
+		tenantId: 'Mieter',
+		id: 'Datensatz',
+		reading: 'Zählerstand',
+		meterId: 'Zähler'
+	};
+	const categoryLabels: Record<string, string> = {
+		...expenseCategoryLabels,
+		...taskCategoryLabels
+	};
+
+	/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
+	function fields(input: Record<string, unknown>): [string, string][] {
+		return Object.entries(input)
+			.filter(([key]) => key !== 'requestId')
+			.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value)]);
+	}
+
+	/** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */
+	function shown(key: string, value: unknown): string {
+		if (typeof value === 'number' && (/amount/i.test(key) || key === 'associationTotal'))
+			return formatCents(value);
+		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
+		if (key === 'category' && typeof value === 'string') return categoryLabels[value] ?? value;
+		if (typeof value === 'string') return value;
+		if (typeof value === 'boolean') return value ? 'ja' : 'nein';
+		return JSON.stringify(value);
 	}
 
 	function submit(event: SubmitEvent) {
@@ -264,7 +379,7 @@
 				<span class="badge" aria-hidden="true"><Icon name="robot" size={18} /></span>
 				<div class="titles">
 					<h2 id="{id}-title">Hilfe-Assistent</h2>
-					<p>Aus der Dokumentation</p>
+					<p>{subtitles[status?.role ?? 'help']}</p>
 				</div>
 				{#if messages.length && !status?.consentNeeded}
 					<button
@@ -302,8 +417,20 @@
 						Anbieter des Sprachmodells {status.provider.label}.
 					</p>
 					<ul>
-						<li>Daten aus deinem Konto, etwa Mieter, Verträge oder Zahlungen, gehen nicht mit.</li>
-						<li>Schreib bitte keine Namen oder anderen persönlichen Angaben in deine Fragen.</li>
+						{#if status.role === 'help'}
+							<li>
+								Daten aus deinem Konto, etwa Mieter, Verträge oder Zahlungen, gehen nicht mit.
+							</li>
+							<li>Schreib bitte keine Namen oder anderen persönlichen Angaben in deine Fragen.</li>
+						{:else}
+							<li>
+								Für die Antwort liest der Assistent Daten aus deinem Konto, auch von Mietern, und
+								schickt das Nötige mit. Das hat der Vermieter unter Zugänge freigegeben.
+							</li>
+							{#if status.role === 'write'}
+								<li>Änderungen schlägt er nur vor. Ausgeführt wird erst, was du bestätigst.</li>
+							{/if}
+						{/if}
 						<li>Der Chat wird nicht gespeichert. Nach dem Neuladen der Seite ist er weg.</li>
 					</ul>
 					{#if status.privacyUrl}
@@ -315,7 +442,10 @@
 					{/if}
 					<label class="check">
 						<input type="checkbox" bind:checked={agreed} />
-						<span>Ich bin einverstanden, dass meine Fragen an {status.provider.company} gehen.</span
+						<span
+							>Ich bin einverstanden, dass meine Fragen{status.role === 'help'
+								? ''
+								: ' und die dafür nötigen Daten des Kontos'} an {status.provider.company} gehen.</span
 						>
 					</label>
 					{#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
@@ -334,7 +464,16 @@
 								Hallo! Ich beantworte Fragen zur Bedienung von mietkartei und zur Vermietung, etwa
 								zur Nebenkostenabrechnung oder zu Umlageschlüsseln.
 							</p>
-							<p class="muted">Daten aus deinem Konto sehe ich nicht.</p>
+							<p class="muted">
+								{#if status.role === 'write'}
+									Ich sehe in deinem Konto nach und schlage Änderungen vor; ausgeführt wird erst,
+									was du bestätigst.
+								{:else if status.role === 'read'}
+									Ich kann in deinem Konto nachsehen, ändere aber nichts.
+								{:else}
+									Daten aus deinem Konto sehe ich nicht.
+								{/if}
+							</p>
 							<div class="suggestions">
 								{#each suggestions as suggestion (suggestion)}
 									<button type="button" class="suggestion" onclick={() => ask(suggestion)}
@@ -356,6 +495,50 @@
 								{#if message.fixed}<span class="tag">Demo</span>{/if}
 								<!-- eslint-disable-next-line svelte/no-at-html-tags -- chatMarkdown escapes the text first -->
 								{@html chatMarkdown(message.content)}
+								{#if message.pending}
+									{@const pending = message.pending}
+									<div
+										class="proposal"
+										class:destructive={pending.destructive}
+										class:closed={pending.state !== 'open'}
+									>
+										<p class="proposal-action">
+											<Icon name="check" size={14} />
+											<span>{pending.actionLabel}</span>
+											{#if pending.destructive}
+												<span class="proposal-warn">löscht oder ersetzt Daten</span>
+											{/if}
+										</p>
+										<p class="proposal-title">{pending.title}</p>
+										<dl>
+											{#each fields(pending.input) as [label, value] (label)}
+												<dt>{label}</dt>
+												<dd>{value}</dd>
+											{/each}
+										</dl>
+										{#if pending.state === 'open' || pending.state === 'running'}
+											<div class="proposal-actions">
+												<button
+													type="button"
+													class="primary small"
+													disabled={pending.state === 'running'}
+													onclick={() => decide(pending, true)}>Ausführen</button
+												>
+												<button
+													type="button"
+													class="secondary small"
+													disabled={pending.state === 'running'}
+													onclick={() => decide(pending, false)}>Verwerfen</button
+												>
+											</div>
+										{:else if pending.state === 'done'}
+											<p class="proposal-state" role="status">Erledigt.</p>
+										{:else if pending.state === 'discarded'}
+											<p class="proposal-state muted" role="status">Verworfen.</p>
+										{/if}
+										{#if pending.note}<p class="error" role="alert">{pending.note}</p>{/if}
+									</div>
+								{/if}
 							{/if}
 						</div>
 					{/each}
@@ -660,6 +843,70 @@
 		border-bottom-left-radius: 4px;
 		background: var(--color-subtle);
 		border: 1px solid var(--color-border);
+	}
+
+	.proposal {
+		margin-top: 0.6rem;
+		padding: 0.6rem 0.7rem;
+		border: 1px solid var(--color-highlight);
+		border-radius: 10px;
+		background: var(--color-surface);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-highlight) 25%, transparent);
+	}
+
+	.proposal.destructive {
+		border-color: var(--color-danger-border);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 15%, transparent);
+	}
+
+	.proposal.closed {
+		border-color: var(--color-border);
+		box-shadow: none;
+	}
+
+	.proposal-action {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem;
+		align-items: center;
+		margin: 0 0 0.25rem;
+		color: var(--color-muted);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+
+	.proposal-warn {
+		color: var(--color-danger);
+	}
+
+	.proposal-title {
+		margin: 0 0 0.45rem;
+		font-weight: 600;
+	}
+
+	.proposal dl {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.15rem 0.6rem;
+		margin: 0 0 0.5rem;
+		font-size: var(--text-sm);
+	}
+
+	.proposal dt {
+		color: var(--color-muted);
+	}
+
+	.proposal dd {
+		margin: 0;
+	}
+
+	.proposal-actions {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	.proposal-state {
+		font-weight: 600;
 	}
 
 	.message.error {

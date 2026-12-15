@@ -19,6 +19,7 @@ import { registerUser } from './auth';
 import type { Database } from './db';
 import {
 	accounts,
+	assistantActions,
 	auditLog,
 	costCategories,
 	deletedAccounts,
@@ -405,6 +406,20 @@ async function storedFiles(accountId: string): Promise<string[]> {
 }
 
 describe('resetAccount', () => {
+	it('drops changes the assistant proposed before the reset', async () => {
+		await seedAccount(contextA);
+		await db.insert(assistantActions).values({
+			id: 'proposal',
+			accountId: 'a',
+			userId: 'user-a',
+			tool: 'create_task',
+			input: '{}',
+			createdAt: new Date()
+		});
+		await resetAccount(db, contextA);
+		expect(await db.select().from(assistantActions)).toEqual([]);
+	});
+
 	it('deletes the data and files of the account and keeps the account, users and subscription', async () => {
 		await seedAccount(contextA);
 		const leaseB = await seedAccount(contextB);

@@ -1,4 +1,4 @@
-import { assistantEnabled } from '#lib/server/assistant/index.ts';
+import { assistantAvailable } from '#lib/server/assistant/index.ts';
 import { themes, type Theme } from '#lib/server/db/schema.ts';
 import { amountInputs, type AmountInput } from '#lib/money.ts';
 import { optionalNavSections } from '#lib/navigation.ts';
@@ -24,8 +24,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		amountInput: user.amountInput,
 		showPropertyMaps: await showsPropertyMaps(locals.db, user.id),
 		hiddenNavSections: await hiddenNavSections(locals.db, user.id),
-		// The choice is offered only where the instance has an assistant.
-		assistant: assistantEnabled(),
+		// The choice is offered only where this account has an assistant.
+		assistant: await assistantAvailable(locals.db, user.accountId),
 		showAssistant: await showsAssistant(locals.db, user.id)
 	};
 };
@@ -48,7 +48,7 @@ export const actions: Actions = {
 			locals.user = { ...user, amountInput: amounts as AmountInput };
 		}
 		await setShowPropertyMaps(locals.db, user.id, form.get('showPropertyMaps') === 'on');
-		if (assistantEnabled())
+		if (await assistantAvailable(locals.db, user.accountId))
 			await setShowAssistant(locals.db, user.id, form.get('showAssistant') === 'on');
 		// The form ticks the sections that show; every optional one left unticked is hidden.
 		const shown = form.getAll('navSection');

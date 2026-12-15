@@ -6,6 +6,7 @@ import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
 	accounts,
+	assistantActions,
 	bankConnections,
 	calendarFeeds,
 	deletedAccounts,
@@ -105,7 +106,12 @@ const resetKeptExportTables = new Set<unknown>([
 ]);
 
 /** Unexported tables that belong to the landlord's data and go with a factory reset. */
-const resetDeletedUnexportedTables = new Set<unknown>([bankConnections, tenantPortals]);
+const resetDeletedUnexportedTables = new Set<unknown>([
+	bankConnections,
+	tenantPortals,
+	// A change proposed before the reset must not write into the emptied account.
+	assistantActions
+]);
 
 /**
  * Landlord-data tables with an accountId column, derived from export.ts (which has a schema
