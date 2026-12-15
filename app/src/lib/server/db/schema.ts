@@ -2433,6 +2433,8 @@ export const assistantConsents = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
+		/** Who agreed in the chat (scope 'help'); null for account-level owner data consent. */
+		userId: text('user_id'),
 		provider: text('provider').notNull(),
 		version: text('version').notNull(),
 		/**

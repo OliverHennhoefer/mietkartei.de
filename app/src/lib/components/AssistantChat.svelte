@@ -29,6 +29,8 @@
 	type Pending = {
 		id: string;
 		tool: string;
+		actionLabel: string;
+		destructive?: boolean;
 		title: string;
 		input: Record<string, unknown>;
 		state: 'open' | 'running' | 'done' | 'discarded' | 'failed';
@@ -232,10 +234,13 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ id: pending.id, confirm })
 			});
-			const body = (await response.json().catch(() => ({}))) as { error?: string };
+			const body = (await response.json().catch(() => ({}))) as {
+				error?: string;
+				message?: string;
+			};
 			if (!response.ok) {
 				pending.state = 'failed';
-				pending.note = body.error ?? 'Das hat nicht geklappt.';
+				pending.note = body.error ?? body.message ?? 'Das hat nicht geklappt.';
 				return;
 			}
 			pending.state = confirm ? 'done' : 'discarded';
@@ -255,6 +260,7 @@
 		dueDate: 'Fällig am',
 		date: 'Datum',
 		amount: 'Betrag',
+		associationTotal: 'Gesamtkosten (WEG)',
 		repeatMonths: 'Wiederholen alle (Monate)',
 		propertyId: 'Objekt',
 		leaseId: 'Mietvertrag',
@@ -278,7 +284,8 @@
 
 	/** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */
 	function shown(key: string, value: unknown): string {
-		if (typeof value === 'number' && /amount/i.test(key)) return formatCents(value);
+		if (typeof value === 'number' && (/amount/i.test(key) || key === 'associationTotal'))
+			return formatCents(value);
 		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
 		if (key === 'category' && typeof value === 'string') return categoryLabels[value] ?? value;
 		if (typeof value === 'string') return value;
@@ -490,11 +497,19 @@
 								{@html chatMarkdown(message.content)}
 								{#if message.pending}
 									{@const pending = message.pending}
-									<div class="proposal" class:closed={pending.state !== 'open'}>
-										<p class="proposal-title">
-											<Icon name="check" size={16} />
-											{pending.title}
+									<div
+										class="proposal"
+										class:destructive={pending.destructive}
+										class:closed={pending.state !== 'open'}
+									>
+										<p class="proposal-action">
+											<Icon name="check" size={14} />
+											<span>{pending.actionLabel}</span>
+											{#if pending.destructive}
+												<span class="proposal-warn">löscht oder ersetzt Daten</span>
+											{/if}
 										</p>
+										<p class="proposal-title">{pending.title}</p>
 										<dl>
 											{#each fields(pending.input) as [label, value] (label)}
 												<dt>{label}</dt>
@@ -839,15 +854,33 @@
 		box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-highlight) 25%, transparent);
 	}
 
+	.proposal.destructive {
+		border-color: var(--color-danger-border);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 15%, transparent);
+	}
+
 	.proposal.closed {
 		border-color: var(--color-border);
 		box-shadow: none;
 	}
 
-	.proposal-title {
+	.proposal-action {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.35rem;
 		align-items: center;
+		margin: 0 0 0.25rem;
+		color: var(--color-muted);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+
+	.proposal-warn {
+		color: var(--color-danger);
+	}
+
+	.proposal-title {
+		margin: 0 0 0.45rem;
 		font-weight: 600;
 	}
 

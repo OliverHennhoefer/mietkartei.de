@@ -30,7 +30,7 @@
 	let assistantRole = $state<string | undefined>(undefined);
 	const chosenAssistantRole = $derived(assistantRole ?? data.assistant?.role ?? 'help');
 	const assistantConsentNeeded = $derived(
-		!!data.assistant &&
+		!!data.assistant?.company &&
 			chosenAssistantRole !== 'help' &&
 			(chosenAssistantRole !== data.assistant.role || data.assistant.consentMissing)
 	);
@@ -126,29 +126,43 @@
 					<td>Hilfe-Assistent <span class="muted">(KI)</span></td>
 					<td class="muted">{data.assistant.company ?? '–'}</td>
 					<td>
-						<form method="POST" action="?/assistantRole" class="assistant-role" use:enhance>
-							<span class="role">
-								<select
-									name="role"
-									aria-label="Rolle des Hilfe-Assistenten"
-									bind:value={() => chosenAssistantRole, (value) => (assistantRole = value)}
-								>
-									{#each assistantRoles as [value, label] (value)}
-										<option {value}>{label}</option>
-									{/each}
-								</select>
-								<button type="submit" class="secondary small">Ändern</button>
-							</span>
-							{#if assistantConsentNeeded}
-								<label class="consent">
-									<input type="checkbox" name="consent" required />
-									<span>
-										Ich bin einverstanden, dass der Assistent dafür Daten dieses Kontos, auch Namen,
-										Verträge und Zahlungen von Mietern, an {data.assistant.company} schickt.
-									</span>
-								</label>
-							{/if}
-						</form>
+						{#if data.assistant.company}
+							<form
+								method="POST"
+								action="?/assistantRole"
+								class="assistant-role"
+								use:enhance={() => {
+									return async ({ update }) => {
+										await update();
+										assistantRole = undefined;
+									};
+								}}
+							>
+								<span class="role">
+									<select
+										name="role"
+										aria-label="Rolle des Hilfe-Assistenten"
+										bind:value={() => chosenAssistantRole, (value) => (assistantRole = value)}
+									>
+										{#each assistantRoles as [value, label] (value)}
+											<option {value}>{label}</option>
+										{/each}
+									</select>
+									<button type="submit" class="secondary small">Ändern</button>
+								</span>
+								{#if assistantConsentNeeded}
+									<label class="consent">
+										<input type="checkbox" name="consent" required />
+										<span>
+											Ich bin einverstanden, dass der Assistent dafür Daten dieses Kontos, auch
+											Namen, Verträge und Zahlungen von Mietern, an {data.assistant.company} schickt.
+										</span>
+									</label>
+								{/if}
+							</form>
+						{:else}
+							<span class="muted">Kein Anbieter eingerichtet</span>
+						{/if}
 					</td>
 					<td class="actions"></td>
 				</tr>

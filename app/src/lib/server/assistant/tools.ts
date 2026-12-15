@@ -105,9 +105,61 @@ export function searchTools(caller: ApiCaller, query: string) {
 		}));
 }
 
+/** Authoritative German labels for common write operations, shown on the confirmation card so a model summary cannot disguise what will run. */
+export const writeToolLabels: Record<string, string> = {
+	record_payment: 'Zahlung im Mietkonto verbuchen',
+	create_task: 'Aufgabe anlegen',
+	complete_task: 'Aufgabe als erledigt markieren',
+	create_cost_item: 'Betriebskostenbeleg erfassen',
+	create_expense: 'Ausgabe erfassen',
+	record_meter_reading: 'Zählerstand erfassen',
+	assign_bank_transaction: 'Bankumsatz einem Mietvertrag zuordnen',
+	assign_bank_transaction_as_expense: 'Bankumsatz als Ausgabe verbuchen',
+	assign_bank_transaction_as_other: 'Bankumsatz als sonstige Buchung verbuchen',
+	assign_document: 'Dokumentzuordnungen ersetzen'
+};
+
+const verbLabels: Record<string, string> = {
+	create: 'Anlegen',
+	add: 'Hinzufügen',
+	record: 'Erfassen',
+	update: 'Ändern',
+	set: 'Festlegen',
+	correct: 'Korrigieren',
+	complete: 'Erledigen',
+	reopen: 'Wieder öffnen',
+	approve: 'Freigeben',
+	mark: 'Markieren',
+	assign: 'Zuordnen',
+	share: 'Freigeben',
+	accept: 'Übernehmen',
+	demand: 'Anfordern',
+	propose: 'Vorschlagen',
+	ignore: 'Ignorieren',
+	archive: 'Archivieren',
+	unarchive: 'Wiederherstellen',
+	end: 'Beenden',
+	remove: 'Entfernen',
+	revoke: 'Widerrufen',
+	discard: 'Verwerfen',
+	undo: 'Rückgängig machen',
+	delete: 'Löschen'
+};
+
+/** Authoritative label for a write operation, independent of the model's summary. */
+export function actionLabelFor(name: string): string {
+	if (writeToolLabels[name]) return writeToolLabels[name];
+	const verb = name.split('_', 1)[0];
+	return verbLabels[verb] ? `${verbLabels[verb]} (${name})` : name;
+}
+
 export type PendingAction = {
 	id: string;
 	tool: string;
+	/** Authoritative German name of the operation that will run, independent of the model's summary. */
+	actionLabel: string;
+	/** True when the operation replaces or removes existing data/links. */
+	destructive?: boolean;
 	/** What will change, in German as the model put it, else the tool's description; for the card. */
 	title: string;
 	input: Record<string, unknown>;
@@ -160,9 +212,11 @@ export async function runChatTool(
 	const operation = operationByName.get(name);
 	if (!operation || !usable(caller).includes(operation)) {
 		return {
-			output: operation
-				? `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`
-				: `Kein Werkzeug "${name}". Suche zuerst mit search_tools.`
+			output: !operation
+				? `Kein Werkzeug "${name}". Suche zuerst mit search_tools.`
+				: operation.restOnly || operation.mcpOnly
+					? `"${name}" kann im Chat nicht aufgerufen werden (Dateiübertragung).`
+					: `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`
 		};
 	}
 	const input = parseArguments(call.input.arguments);
@@ -185,6 +239,8 @@ export async function runChatTool(
 			pending: {
 				id: row.id,
 				tool: operation.name,
+				actionLabel: actionLabelFor(operation.name),
+				...(operation.destructive ? { destructive: true } : {}),
 				title:
 					typeof call.input.summary === 'string' && call.input.summary.trim()
 						? call.input.summary.trim().slice(0, 200)

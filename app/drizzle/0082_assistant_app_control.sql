@@ -19,4 +19,5 @@ CREATE TABLE `assistant_keys` (
 );
 --> statement-breakpoint
 ALTER TABLE `accounts` ADD `assistant_role` text DEFAULT 'help' NOT NULL;--> statement-breakpoint
+ALTER TABLE `assistant_consents` ADD `user_id` text;--> statement-breakpoint
 ALTER TABLE `assistant_consents` ADD `scope` text DEFAULT 'help' NOT NULL;

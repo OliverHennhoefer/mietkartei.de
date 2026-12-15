@@ -142,14 +142,24 @@ describe('providers', () => {
 				{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: '[]' }] }
 			]
 		});
-		const openaiStep = { ...step, raw: [{ type: 'function_call', call_id: 'c1' }] };
+		const openaiStep = {
+			...step,
+			raw: [
+				{ type: 'reasoning', id: 'rs_1', encrypted_content: null },
+				{ type: 'reasoning', id: 'rs_2', encrypted_content: 'enc' },
+				{ type: 'function_call', call_id: 'c1' }
+			]
+		};
 		expect(
 			buildRequest({ ...withTools, steps: [openaiStep], provider: 'openai' }).body
 		).toMatchObject({
-			tools: [{ type: 'function', name: 'call_tool', parameters: { type: 'object' } }],
+			tools: [
+				{ type: 'function', name: 'call_tool', parameters: { type: 'object' }, strict: false }
+			],
 			include: ['reasoning.encrypted_content'],
 			input: [
 				...base.messages,
+				{ type: 'reasoning', id: 'rs_2', encrypted_content: 'enc' },
 				{ type: 'function_call', call_id: 'c1' },
 				{ type: 'function_call_output', call_id: 'c1', output: '[]' }
 			]
@@ -162,6 +172,24 @@ describe('providers', () => {
 				{
 					role: 'user',
 					parts: [{ functionResponse: { name: 'call_tool', response: { result: '[]' } } }]
+				}
+			]
+		});
+		expect(
+			buildRequest({
+				...withTools,
+				steps: [
+					{ raw: 'RAW', results: [{ id: 'g1', callId: 'g1', name: 'call_tool', output: '[]' }] }
+				],
+				provider: 'gemini'
+			}).body
+		).toMatchObject({
+			contents: [
+				...base.messages.map(() => expect.anything()),
+				'RAW',
+				{
+					role: 'user',
+					parts: [{ functionResponse: { id: 'g1', name: 'call_tool', response: { result: '[]' } } }]
 				}
 			]
 		});
@@ -193,13 +221,17 @@ describe('providers', () => {
 				{
 					content: {
 						role: 'model',
-						parts: [{ functionCall: { name: 'search_tools', args: { query: 'Frist' } } }]
+						parts: [
+							{ functionCall: { name: 'search_tools', args: { query: 'Frist' } } },
+							{ functionCall: { id: 'fc-2', name: 'call_tool', args: { name: 'list_tasks' } } }
+						]
 					}
 				}
 			]
 		};
 		expect(toolCalls('gemini', gemini)).toEqual([
-			{ id: 'search_tools-0', name: 'search_tools', input: { query: 'Frist' } }
+			{ id: 'search_tools-0', name: 'search_tools', input: { query: 'Frist' } },
+			{ id: 'fc-2', callId: 'fc-2', name: 'call_tool', input: { name: 'list_tasks' } }
 		]);
 		expect(rawAnswer('gemini', gemini)).toEqual(gemini.candidates[0].content);
 		expect(rawAnswer('openai', { output: [1] })).toEqual([1]);

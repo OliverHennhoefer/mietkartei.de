@@ -6,6 +6,7 @@ import {
 	deleteOwnKey,
 	ownKey,
 	ownKeysEnabled,
+	ownKeyState,
 	ownKeySummary,
 	parseOwnKey,
 	saveOwnKey
@@ -67,6 +68,10 @@ describe('own assistant keys', () => {
 		const [row] = await db.select().from(assistantKeys);
 		await db.insert(assistantKeys).values({ ...row, accountId: 'b' });
 		expect(await ownKey(db, 'b')).toBeUndefined();
+		expect(await ownKeyState(db, 'b')).toEqual({ state: 'unreadable', provider: 'openai' });
+		env.ASSISTANT_KEY_SECRET = 'ein ganz anderes geheimnis für die tests';
+		expect(await ownKey(db, 'a')).toBeUndefined();
+		expect(await ownKeyState(db, 'a')).toEqual({ state: 'unreadable', provider: 'openai' });
 	});
 
 	it('deletes the key and logs it', async () => {

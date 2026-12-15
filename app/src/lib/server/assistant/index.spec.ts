@@ -10,7 +10,7 @@ import {
 	auditLog,
 	tasks
 } from '../db/schema';
-import { contextA, ownerA, testDatabase } from '../testing';
+import { contextA, managerA, ownerA, testDatabase } from '../testing';
 import { saveOwnKey } from './keys';
 
 const userA = ownerA;
@@ -474,28 +474,68 @@ describe('assistant', () => {
 		});
 	});
 
-	it("asks with the account's own key, without the instance's limits", async () => {
+	it("asks with the account's own key, without the instance's limits or apiBase, and fails closed if unreadable", async () => {
 		Object.assign(env, {
 			ASSISTANT_KEY_SECRET: 'geheim-genug-fuer-tests',
-			ASSISTANT_DAILY_LIMIT: 1
+			ASSISTANT_DAILY_LIMIT: 1,
+			ASSISTANT_API_BASE: 'http://localhost:4300'
 		});
-		await saveOwnKey(db, contextA, 'gemini', 'AIzaSy-eigener-schluessel-1234');
-		expect(await assistantStatus(db, userA)).toMatchObject({
-			consentNeeded: true,
-			ownKey: true,
-			limit: null,
-			provider: { company: 'Google LLC' }
-		});
-		await recordConsent(db, userA);
-		const send = vi.fn(async (request: CompletionRequest): Promise<Completion> => {
-			expect(request).toMatchObject({
-				provider: 'gemini',
-				apiKey: 'AIzaSy-eigener-schluessel-1234'
+		try {
+			await saveOwnKey(db, contextA, 'gemini', 'AIzaSy-eigener-schluessel-1234');
+			expect(await assistantStatus(db, userA)).toMatchObject({
+				consentNeeded: true,
+				ownKey: true,
+				used: 0,
+				limit: null,
+				provider: { company: 'Google LLC' }
 			});
-			return { ok: true, text: 'Ja.', calls: [], raw: null };
+			await recordConsent(db, userA);
+			const send = vi.fn(async (request: CompletionRequest): Promise<Completion> => {
+				expect(request).toMatchObject({
+					provider: 'gemini',
+					apiKey: 'AIzaSy-eigener-schluessel-1234',
+					apiBase: undefined
+				});
+				return { ok: true, text: 'Ja.', calls: [], raw: null };
+			});
+			for (let index = 0; index < 3; index++)
+				expect(await answer(db, userA, question, { send })).toMatchObject({
+					ok: true,
+					used: 0,
+					limit: null
+				});
+			expect(await db.select().from(assistantBudget)).toEqual([]);
+			expect(await db.select().from(assistantUsage)).toEqual([]);
+
+			// Rotating the secret must not silently fall back to the instance's Anthropic provider.
+			env.ASSISTANT_KEY_SECRET = 'anderes-geheimnis-fuer-tests';
+			const fallbackSend = vi.fn(ok);
+			expect(await answer(db, userA, question, { send: fallbackSend })).toMatchObject({
+				ok: false,
+				status: 502,
+				error: expect.stringContaining('eigene API-Schlüssel')
+			});
+			expect(fallbackSend).not.toHaveBeenCalled();
+		} finally {
+			env.ASSISTANT_API_BASE = '';
+		}
+	});
+
+	it('requires chat consent per person in the account and keeps consent when downgraded to help', async () => {
+		await setAssistantRole(db, contextA, 'read');
+		await recordConsent(db, userA);
+		expect((await assistantStatus(db, userA)).consentNeeded).toBe(false);
+		expect((await assistantStatus(db, managerA)).consentNeeded).toBe(true);
+		expect(await answer(db, managerA, question, { send: ok })).toMatchObject({
+			ok: false,
+			status: 403,
+			consentNeeded: true
 		});
-		for (let index = 0; index < 3; index++)
-			expect(await answer(db, userA, question, { send })).toMatchObject({ ok: true, limit: null });
-		expect(await db.select().from(assistantBudget)).toEqual([]);
+		await recordConsent(db, managerA);
+		expect((await assistantStatus(db, managerA)).consentNeeded).toBe(false);
+		// Downgrading the account back to 'help' does not ask users who already consented to '+daten' again.
+		await setAssistantRole(db, contextA, 'help');
+		expect((await assistantStatus(db, userA)).consentNeeded).toBe(false);
+		expect((await assistantStatus(db, managerA)).consentNeeded).toBe(false);
 	});
 });

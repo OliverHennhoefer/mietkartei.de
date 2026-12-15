@@ -25,7 +25,7 @@ import {
 	assistantUsage,
 	type AssistantRole
 } from '../db/schema';
-import { ownKey, ownKeysEnabled, ownKeySummary } from './keys';
+import { ownKeyState, ownKeysEnabled, ownKeySummary } from './keys';
 import { relevantKnowledge, type KnowledgeChunk } from './knowledge';
 import {
 	complete,
@@ -43,11 +43,11 @@ import { chatCaller, chatTools, runChatTool, type PendingAction } from './tools'
 // mietkartei and about renting, from the documentation (./knowledge.ts). It sends the question,
 // the earlier turns of the same chat and the matching sections of the documentation to the
 // provider of ASSISTANT_PROVIDER, never data of the account, and stores neither questions nor
-// answers: the chat lives in the browser tab. Before the first question someone of the account
-// agrees to that (assistant_consents); a new provider or a new notice asks again. Each account
-// has a number of questions per month (assistant_usage). The demo shows the assistant even
-// without a key: two real answers per visitor at most, then a fixed text about how it behaves
-// in an account of one's own.
+// answers: the chat lives in the browser tab. Before the first question each user agrees to that
+// (assistant_consents); a new provider or a new notice asks again. Each account has a number of
+// questions per month (assistant_usage). The demo shows the assistant even without a key: two
+// real answers per visitor at most, then a fixed text about how it behaves in an account of one's
+// own.
 //
 // Stufe 2: the owner may let the assistant read the account's data ('read') or also change it
 // ('write', each change confirmed by the user in the chat) under Zugänge, agreeing that the
@@ -93,11 +93,11 @@ const HISTORY_TURN_MAX = 3000;
 export const DEMO_TEXT =
 	'In der Demo beantwortet der Assistent nur zwei Fragen. In deinem eigenen Konto auf ' +
 	'app.mietkartei.de hilft er dir bei Fragen zur Bedienung und zur Vermietung, etwa zur ' +
-	'Nebenkostenabrechnung, zu Umlageschlüsseln oder zum Bankimport. Er antwortet aus der ' +
-	'Dokumentation von mietkartei und verlinkt die passende Anleitung. Daten aus deinem Konto sieht ' +
-	'er nicht. Jedes Konto hat ein monatliches Kontingent an Fragen. Wer mietkartei selbst betreibt, ' +
-	'trägt einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google ein oder lässt den ' +
-	'Assistenten ganz weg.';
+	'Nebenkostenabrechnung, zu Umlageschlüsseln oder zum Bankimport. Standardmäßig antwortet er nur ' +
+	'aus der Dokumentation und sieht keine Kontodaten; auf Wunsch erlaubst du ihm unter ' +
+	'Einstellungen → Zugänge, Daten zu lesen und Änderungen zur Bestätigung vorzuschlagen. Jedes ' +
+	'Konto hat ein monatliches Kontingent an Fragen. Wer mietkartei selbst betreibt, trägt einen ' +
+	'eigenen API-Schlüssel von Anthropic, OpenAI oder Google ein oder lässt den Assistenten ganz weg.';
 
 /** The provider and key the assistant uses, or undefined when it is off. */
 function configured(): { provider: Provider; apiKey: string; model: string } | undefined {
@@ -120,13 +120,31 @@ export async function assistantAvailable(db: Database, accountId: string): Promi
 }
 
 type ProviderConfig = { provider: Provider; apiKey: string; model: string; own: boolean };
+type ProviderLookup =
+	| { state: 'ok'; config: ProviderConfig }
+	| { state: 'unreadable'; provider: Provider }
+	| { state: 'none' };
 
-/** Who answers the account: its own key first, else the instance's provider. */
-async function providerFor(db: Database, accountId: string): Promise<ProviderConfig | undefined> {
-	const own = await ownKey(db, accountId);
-	if (own) return { ...own, model: providerInfo[own.provider].defaultModel, own: true };
+/**
+ * Who answers the account: its own key first, else the instance's provider. An undecryptable own
+ * key does not silently fall back to another provider.
+ */
+async function providerLookup(db: Database, accountId: string): Promise<ProviderLookup> {
+	const own = await ownKeyState(db, accountId);
+	if (own.state === 'ok') {
+		return {
+			state: 'ok',
+			config: {
+				provider: own.provider,
+				apiKey: own.apiKey,
+				model: providerInfo[own.provider].defaultModel,
+				own: true
+			}
+		};
+	}
+	if (own.state === 'unreadable') return { state: 'unreadable', provider: own.provider };
 	const config = configured();
-	return config && { ...config, own: false };
+	return config ? { state: 'ok', config: { ...config, own: false } } : { state: 'none' };
 }
 
 /** Questions an account may ask per period; null for no limit. */
@@ -169,7 +187,7 @@ export function privacyUrl(): string {
 export type AssistantStatus = {
 	/** Who gets the questions; undefined when nothing is sent (the demo without a key). */
 	provider?: { label: string; company: string; country: string };
-	/** Whether someone of the account still has to agree before the first question. */
+	/** Whether the signed-in user still has to agree before the first question. */
 	consentNeeded: boolean;
 	privacyUrl: string;
 	used: number;
@@ -201,15 +219,17 @@ function chatConsentVersion(role: AssistantRole): string {
 }
 
 /**
- * Whether the account agreed to the provider under the current notice: in the chat to questions
- * (with the notice for the role), or the owner to its data.
+ * Whether consent exists for the provider under the current notice: per user in the chat
+ * (scope 'help'), or by the owner for the account's data (scope 'data'). A stricter '+daten' chat
+ * consent still covers the 'help' role if the owner later downgrades the assistant.
  */
 export async function hasConsent(
 	db: Database,
 	accountId: string,
 	provider: Provider,
 	scope: 'help' | 'data' = 'help',
-	role: AssistantRole = 'help'
+	role: AssistantRole = 'help',
+	userId?: string
 ): Promise<boolean> {
 	const [row] = await db
 		.select({ version: assistantConsents.version })
@@ -218,12 +238,16 @@ export async function hasConsent(
 			and(
 				eq(assistantConsents.accountId, accountId),
 				eq(assistantConsents.provider, provider),
-				eq(assistantConsents.scope, scope)
+				eq(assistantConsents.scope, scope),
+				...(scope === 'help' && userId ? [eq(assistantConsents.userId, userId)] : [])
 			)
 		)
 		.orderBy(desc(assistantConsents.createdAt))
 		.limit(1);
-	return row?.version === (scope === 'data' ? DATA_CONSENT_VERSION : chatConsentVersion(role));
+	if (!row) return false;
+	if (scope === 'data') return row.version === DATA_CONSENT_VERSION;
+	const wanted = chatConsentVersion(role);
+	return row.version === wanted || (role === 'help' && row.version === chatConsentVersion('read'));
 }
 
 /** The role the owner set for the assistant. */
@@ -255,22 +279,26 @@ export async function effectiveRole(
 
 /** What the assistant may do for the user now, with the account's current provider. */
 export async function userRole(db: Database, user: SessionUser): Promise<AssistantRole> {
-	return effectiveRole(db, user, (await providerFor(db, user.accountId))?.provider);
+	const lookup = await providerLookup(db, user.accountId);
+	return effectiveRole(db, user, lookup.state === 'ok' ? lookup.config.provider : undefined);
 }
 
 /** What the settings show: the role, and whether the owner has to agree again for a new provider. */
 export async function roleSettings(db: Database, accountId: string) {
-	const config = await providerFor(db, accountId);
+	const lookup = await providerLookup(db, accountId);
+	const provider =
+		lookup.state === 'none'
+			? undefined
+			: lookup.state === 'ok'
+				? lookup.config.provider
+				: lookup.provider;
 	const role = await accountRole(db, accountId);
-	const info = config && providerInfo[config.provider];
+	const info = provider && providerInfo[provider];
 	return {
 		role,
 		company: info?.company,
 		consentMissing:
-			role !== 'help' &&
-			!!config &&
-			!DEMO &&
-			!(await hasConsent(db, accountId, config.provider, 'data'))
+			role !== 'help' && !!provider && !DEMO && !(await hasConsent(db, accountId, provider, 'data'))
 	};
 }
 
@@ -284,22 +312,26 @@ export async function setAssistantRole(
 	context: AuditContext,
 	role: AssistantRole
 ): Promise<'changed' | 'unchanged' | 'no-provider'> {
-	const config = await providerFor(db, context.accountId);
-	if (role !== 'help' && !config) return 'no-provider';
+	const lookup = await providerLookup(db, context.accountId);
+	const provider =
+		lookup.state === 'none'
+			? undefined
+			: lookup.state === 'ok'
+				? lookup.config.provider
+				: lookup.provider;
+	if (role !== 'help' && !provider) return 'no-provider';
 	const before = await accountRole(db, context.accountId);
 	const consentNeeded =
-		role !== 'help' &&
-		!!config &&
-		!(await hasConsent(db, context.accountId, config.provider, 'data'));
+		role !== 'help' && !!provider && !(await hasConsent(db, context.accountId, provider, 'data'));
 	if (before === role && !consentNeeded) return 'unchanged';
-	const company = config && providerInfo[config.provider].company;
+	const company = provider && providerInfo[provider].company;
 	await runBatch(db, [
 		db.update(accounts).set({ assistantRole: role }).where(eq(accounts.id, context.accountId)),
-		...(consentNeeded && config
+		...(consentNeeded && provider
 			? [
 					db.insert(assistantConsents).values({
 						accountId: context.accountId,
-						provider: config.provider,
+						provider,
 						version: DATA_CONSENT_VERSION,
 						scope: 'data'
 					})
@@ -320,34 +352,46 @@ export async function setAssistantRole(
 }
 
 export async function assistantStatus(db: Database, user: SessionUser): Promise<AssistantStatus> {
-	const config = await providerFor(db, user.accountId);
-	const info = config && providerInfo[config.provider];
+	const lookup = await providerLookup(db, user.accountId);
+	const config = lookup.state === 'ok' ? lookup.config : undefined;
+	const provider =
+		lookup.state === 'none'
+			? undefined
+			: lookup.state === 'ok'
+				? lookup.config.provider
+				: lookup.provider;
+	const info = provider && providerInfo[provider];
 	const role = await effectiveRole(db, user, config?.provider);
+	const own = lookup.state === 'unreadable' || !!config?.own;
 	return {
 		provider: info && { label: info.label, company: info.company, country: info.country },
 		consentNeeded: config
-			? !(await hasConsent(db, user.accountId, config.provider, 'help', role))
+			? !(await hasConsent(db, user.accountId, config.provider, 'help', role, user.id))
 			: false,
 		privacyUrl: privacyUrl(),
-		used: config ? await usedInPeriod(db, user.accountId, currentPeriod()) : 0,
-		limit: !config || config.own ? null : assistantLimit(),
+		used: config && !config.own ? await usedInPeriod(db, user.accountId, currentPeriod()) : 0,
+		limit: config && !config.own ? assistantLimit() : null,
 		demo: DEMO,
 		period: DEMO ? 'demo' : 'monat',
 		role,
-		ownKey: !!config?.own
+		ownKey: own
 	};
 }
 
-/** Records that the account agrees that questions go to its current provider under the current notice. */
+/** Records that the signed-in user agrees that questions go to the current provider under the current notice. */
 export async function recordConsent(db: Database, user: SessionUser): Promise<boolean> {
 	const accountId = user.accountId;
-	const config = await providerFor(db, accountId);
-	if (!config) return false;
+	const lookup = await providerLookup(db, accountId);
+	if (lookup.state !== 'ok') return false;
+	const config = lookup.config;
 	const role = await effectiveRole(db, user, config.provider);
-	if (await hasConsent(db, accountId, config.provider, 'help', role)) return true;
-	await db
-		.insert(assistantConsents)
-		.values({ accountId, provider: config.provider, version: chatConsentVersion(role) });
+	if (await hasConsent(db, accountId, config.provider, 'help', role, user.id)) return true;
+	await db.insert(assistantConsents).values({
+		accountId,
+		userId: user.id,
+		provider: config.provider,
+		version: chatConsentVersion(role)
+	});
 	return true;
 }
 
@@ -548,7 +592,16 @@ export async function answer(
 ): Promise<AnswerResult> {
 	const send = options.send ?? complete;
 	const accountId = user.accountId;
-	const config = await providerFor(db, accountId);
+	const lookup = await providerLookup(db, accountId);
+	if (lookup.state === 'unreadable') {
+		return {
+			ok: false,
+			status: 502,
+			error:
+				'Der hinterlegte eigene API-Schlüssel kann nicht mehr gelesen werden. Bitte hinterlege ihn unter Einstellungen → Zugänge neu oder lösche ihn.'
+		};
+	}
+	const config = lookup.state === 'ok' ? lookup.config : undefined;
 	// An account's own key pays its own way: no limits of the instance.
 	const limit = config?.own ? null : assistantLimit();
 	const period = currentPeriod();
@@ -563,7 +616,7 @@ export async function answer(
 		};
 	}
 	const role = await effectiveRole(db, user, config.provider);
-	if (!(await hasConsent(db, accountId, config.provider, 'help', role)))
+	if (!(await hasConsent(db, accountId, config.provider, 'help', role, user.id)))
 		return {
 			ok: false,
 			status: 403,
@@ -588,7 +641,7 @@ export async function answer(
 				'Der Assistent hat heute schon sehr viele Fragen beantwortet. Morgen geht es weiter. Bis dahin hilft die Dokumentation unter https://docs.mietkartei.de/.'
 		};
 	}
-	const used = await takeQuestion(db, accountId, period, limit);
+	const used = config.own ? 0 : await takeQuestion(db, accountId, period, limit);
 	if (used === undefined) {
 		await returnToBudget(db, day, dailyLimit);
 		if (DEMO) return { ok: true, answer: DEMO_TEXT, used: limit ?? 0, limit, fixed: true };
@@ -600,12 +653,12 @@ export async function answer(
 	}
 	const question = messages.at(-1)?.content ?? '';
 	// The earlier question helps find the sections for a short follow-up like "und bei Gewerbe?".
-	const lookup = messages
+	const textLookup = messages
 		.filter((turn) => turn.role === 'user')
 		.slice(-2)
 		.map((turn) => turn.content)
 		.join(' ');
-	const chunks = relevantKnowledge(question.length < 60 ? lookup : question);
+	const chunks = relevantKnowledge(question.length < 60 ? textLookup : question);
 	const tools = role === 'help' ? undefined : chatTools(role);
 	const caller = chatCaller(user, role);
 	const steps: ToolStep[] = [];
@@ -618,12 +671,12 @@ export async function answer(
 			system: systemPrompt(chunks, !HOSTED, role),
 			messages,
 			maxTokens: MAX_ANSWER_TOKENS,
-			apiBase: ASSISTANT_API_BASE || undefined,
+			apiBase: config.own ? undefined : ASSISTANT_API_BASE || undefined,
 			tools,
 			steps
 		});
 		if (!result.ok) {
-			await returnQuestion(db, accountId, period);
+			if (!config.own) await returnQuestion(db, accountId, period);
 			await returnToBudget(db, day, dailyLimit);
 			return { ok: false, status: result.status, error: result.error };
 		}
@@ -644,7 +697,12 @@ export async function answer(
 				mayPropose: !pending
 			});
 			pending ??= outcome.pending;
-			results.push({ id: call.id, name: call.name, output: outcome.output });
+			results.push({
+				id: call.id,
+				...(call.callId ? { callId: call.callId } : {}),
+				name: call.name,
+				output: outcome.output
+			});
 		}
 		steps.push({ raw: result.raw, results });
 	}

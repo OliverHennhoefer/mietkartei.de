@@ -16,31 +16,35 @@ export function ownKeysEnabled(): boolean {
 	return !DEMO && !!ASSISTANT_KEY_SECRET;
 }
 
+let cachedSecret: string | undefined;
 let cryptoKey: Promise<CryptoKey> | undefined;
 
 /** The AES-GCM key, derived from the secret, which may be any long string. */
 function encryptionKey(): Promise<CryptoKey> {
-	cryptoKey ??= (async () => {
-		const material = await crypto.subtle.importKey(
-			'raw',
-			new TextEncoder().encode(ASSISTANT_KEY_SECRET),
-			'HKDF',
-			false,
-			['deriveKey']
-		);
-		return crypto.subtle.deriveKey(
-			{
-				name: 'HKDF',
-				hash: 'SHA-256',
-				salt: new Uint8Array(),
-				info: new TextEncoder().encode('mietkartei assistant keys')
-			},
-			material,
-			{ name: 'AES-GCM', length: 256 },
-			false,
-			['encrypt', 'decrypt']
-		);
-	})();
+	if (!cryptoKey || cachedSecret !== ASSISTANT_KEY_SECRET) {
+		cachedSecret = ASSISTANT_KEY_SECRET;
+		cryptoKey = (async () => {
+			const material = await crypto.subtle.importKey(
+				'raw',
+				new TextEncoder().encode(ASSISTANT_KEY_SECRET),
+				'HKDF',
+				false,
+				['deriveKey']
+			);
+			return crypto.subtle.deriveKey(
+				{
+					name: 'HKDF',
+					hash: 'SHA-256',
+					salt: new Uint8Array(),
+					info: new TextEncoder().encode('mietkartei assistant keys')
+				},
+				material,
+				{ name: 'AES-GCM', length: 256 },
+				false,
+				['encrypt', 'decrypt']
+			);
+		})();
+	}
 	return cryptoKey;
 }
 
@@ -94,19 +98,32 @@ export async function ownKeySummary(
 	return { provider: row.provider, hint: row.hint, createdAt: row.createdAt };
 }
 
+export type OwnKeyState =
+	| { state: 'none' }
+	| { state: 'ok'; provider: Provider; apiKey: string }
+	| { state: 'unreadable'; provider: Provider };
+
+/** Whether the account has a stored own key, and whether it decrypts under the current secret. */
+export async function ownKeyState(db: Database, accountId: string): Promise<OwnKeyState> {
+	if (!ownKeysEnabled()) return { state: 'none' };
+	const [row] = await db
+		.select({ provider: assistantKeys.provider, ciphertext: assistantKeys.ciphertext })
+		.from(assistantKeys)
+		.where(eq(assistantKeys.accountId, accountId));
+	if (!row || !isProvider(row.provider)) return { state: 'none' };
+	const apiKey = await decrypt(accountId, row.ciphertext);
+	return apiKey
+		? { state: 'ok', provider: row.provider, apiKey }
+		: { state: 'unreadable', provider: row.provider };
+}
+
 /** The stored key in plain text, for a request to the provider; undefined without a usable one. */
 export async function ownKey(
 	db: Database,
 	accountId: string
 ): Promise<{ provider: Provider; apiKey: string } | undefined> {
-	if (!ownKeysEnabled()) return undefined;
-	const [row] = await db
-		.select({ provider: assistantKeys.provider, ciphertext: assistantKeys.ciphertext })
-		.from(assistantKeys)
-		.where(eq(assistantKeys.accountId, accountId));
-	if (!row || !isProvider(row.provider)) return undefined;
-	const apiKey = await decrypt(accountId, row.ciphertext);
-	return apiKey ? { provider: row.provider, apiKey } : undefined;
+	const result = await ownKeyState(db, accountId);
+	return result.state === 'ok' ? { provider: result.provider, apiKey: result.apiKey } : undefined;
 }
 
 export type OwnKeyInput = { provider: string; apiKey: string };

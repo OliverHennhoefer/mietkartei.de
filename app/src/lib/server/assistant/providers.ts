@@ -40,13 +40,22 @@ export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
 
 /** A call the model asked for; `id` pairs it with its result. */
-export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
+export type ToolCall = {
+	id: string;
+	name: string;
+	input: Record<string, unknown>;
+	/** Explicit call id returned by Gemini 3+, echoed back on functionResponse when present. */
+	callId?: string;
+};
 
 /**
  * One round of tools: the model's answer as the provider sent it (`raw`, passed back unchanged,
  * with any reasoning in it) and the results of the calls it asked for.
  */
-export type ToolStep = { raw: unknown; results: { id: string; name: string; output: string }[] };
+export type ToolStep = {
+	raw: unknown;
+	results: { id: string; callId?: string; name: string; output: string }[];
+};
 
 export type CompletionRequest = {
 	provider: Provider;
@@ -133,7 +142,17 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 					input: [
 						...messages.map((turn) => ({ role: turn.role, content: turn.content })),
 						...steps.flatMap((step) => [
-							...(Array.isArray(step.raw) ? step.raw : []),
+							...(Array.isArray(step.raw)
+								? step.raw.filter(
+										(item) =>
+											!(
+												item &&
+												typeof item === 'object' &&
+												(item as Json).type === 'reasoning' &&
+												!(item as Json).encrypted_content
+											)
+									)
+								: []),
 							...step.results.map((result) => ({
 								type: 'function_call_output',
 								call_id: result.id,
@@ -148,7 +167,9 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 									type: 'function',
 									name: tool.name,
 									description: tool.description,
-									parameters: tool.parameters
+									parameters: tool.parameters,
+									// Responses defaults to strict: true, which refuses optional fields and schemas without additionalProperties: false.
+									strict: false
 								})),
 								// Without a stored copy, the reasoning comes back encrypted to be passed along.
 								include: ['reasoning.encrypted_content']
@@ -174,7 +195,11 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 							{
 								role: 'user',
 								parts: step.results.map((result) => ({
-									functionResponse: { name: result.name, response: { result: result.output } }
+									functionResponse: {
+										...(result.callId ? { id: result.callId } : {}),
+										name: result.name,
+										response: { result: result.output }
+									}
 								}))
 							}
 						])
@@ -275,6 +300,7 @@ export function toolCalls(provider: Provider, body: unknown): ToolCall[] {
 				.filter((call) => typeof call.name === 'string')
 				.map((call, index) => ({
 					id: typeof call.id === 'string' ? call.id : `${String(call.name)}-${index}`,
+					...(typeof call.id === 'string' ? { callId: call.id } : {}),
 					name: String(call.name),
 					input: object(call.args)
 				}));

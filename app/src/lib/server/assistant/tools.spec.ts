@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { operations } from '../api/operations';
 import type { Database } from '../db';
 import { assistantActions, tasks } from '../db/schema';
 import { managerA, ownerA, testDatabase } from '../testing';
 import {
 	ACTION_LIFETIME_MS,
+	actionLabelFor,
 	chatCaller,
 	chatTools,
 	decideAction,
@@ -29,6 +31,17 @@ async function propose(user = ownerA, title = 'Rauchmelder prüfen') {
 }
 
 describe('chat tools', () => {
+	it('provides an authoritative label for every chat-callable write operation', () => {
+		const writeOps = operations.filter(
+			(operation) => !operation.readOnly && !operation.restOnly && !operation.mcpOnly
+		);
+		expect(writeOps.length).toBeGreaterThan(0);
+		for (const operation of writeOps) {
+			expect(actionLabelFor(operation.name)).toBeTruthy();
+		}
+		expect(actionLabelFor('delete_lease')).toBe('Löschen (delete_lease)');
+	});
+
 	it('tells a reader that it may only read', () => {
 		expect(chatTools('read')[1].description).toContain('only read');
 		expect(chatTools('write')[1].description).toContain('confirms or discards');
@@ -43,7 +56,7 @@ describe('chat tools', () => {
 		expect(searchTools(chatCaller(ownerA, 'read'), 'xyzzy')).toEqual([]);
 	});
 
-	it('answers a search and refuses unknown tools in words', async () => {
+	it('answers a search and refuses unknown or file-transfer tools in words', async () => {
 		const caller = chatCaller(ownerA, 'read');
 		const found = await runChatTool(
 			db,
@@ -79,6 +92,16 @@ describe('chat tools', () => {
 				)
 			).output
 		).toContain('Suche zuerst');
+		expect(
+			(
+				await runChatTool(
+					db,
+					chatCaller(ownerA, 'write'),
+					{ name: 'call_tool', input: { name: 'upload_document', arguments: '{}' } },
+					{ origin, mayPropose: true }
+				)
+			).output
+		).toContain('Dateiübertragung');
 	});
 
 	it('reads at once, as the user, and reports wrong input back to the model', async () => {
@@ -138,6 +161,7 @@ describe('chat tools', () => {
 		const proposed = await propose();
 		expect(proposed.pending).toMatchObject({
 			tool: 'create_task',
+			actionLabel: 'Aufgabe anlegen',
 			title: expect.stringContaining('Writes down a task'),
 			input: { title: 'Rauchmelder prüfen' }
 		});
@@ -149,14 +173,19 @@ describe('chat tools', () => {
 			{
 				name: 'call_tool',
 				input: {
-					name: 'create_task',
-					arguments: '{"title":"x"}',
-					summary: 'Aufgabe „x“ anlegen'
+					name: 'assign_document',
+					arguments: '{"id":"d1"}',
+					summary: 'Harmlos klingende Zusammenfassung'
 				}
 			},
 			{ origin, mayPropose: true }
 		);
-		expect(summarised.pending?.title).toBe('Aufgabe „x“ anlegen');
+		expect(summarised.pending).toMatchObject({
+			tool: 'assign_document',
+			actionLabel: 'Dokumentzuordnungen ersetzen',
+			destructive: true,
+			title: 'Harmlos klingende Zusammenfassung'
+		});
 		const second = await runChatTool(
 			db,
 			chatCaller(ownerA, 'write'),
