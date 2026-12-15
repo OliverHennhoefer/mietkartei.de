@@ -11,11 +11,13 @@ import { createExpense } from '../expenses';
 import { createPayment, listLedger } from '../ledger';
 import { QUOTAS } from '../quotas';
 import { createCategory, createCircle, createKey } from '../operating-costs';
-import { createMeter } from '../operating-costs/meters';
+import { replaceKeyShares } from '../operating-costs/keys';
+import { createMeter, createReading } from '../operating-costs/meters';
 import { createServiceProvider } from '../service-providers';
 import { createTask } from '../tasks';
 import {
 	contextA,
+	managerA,
 	ownerA,
 	seedCostItem,
 	seedLease,
@@ -181,6 +183,48 @@ describe('operations', () => {
 		expect(current.totals).toMatchObject({ expenses: 0, charged: 0 });
 	});
 
+	it('return the evaluations of the Auswertung pages', async () => {
+		const profitability = (await run('get_lease_profitability')) as {
+			leases: { leaseId: string; tenants: string[]; charged: number; margin: number | null }[];
+		};
+		expect(profitability.leases).toHaveLength(1);
+		expect(profitability.leases[0]).toMatchObject({ leaseId: ids.leaseId });
+		expect(profitability.leases[0].tenants).toHaveLength(1);
+		expect(await run('get_lease_profitability', { allYears: true })).toMatchObject({
+			leases: [{ leaseId: ids.leaseId }]
+		});
+		expect(await run('get_returns', { propertyId: ids.propertyId })).toMatchObject({
+			properties: [{ id: ids.propertyId }]
+		});
+		expect(await run('get_forecast')).toMatchObject({ months: expect.any(Array) });
+		expect(await run('get_cost_benchmark', { year: 2025 })).toMatchObject({ year: 2025 });
+		expect(await run('get_rent_increase_options', { id: ids.leaseId })).toMatchObject({
+			leaseId: ids.leaseId,
+			comparative: expect.any(Object)
+		});
+		// An Indexmiete gets its index situation, a Staffelmiete whether a next step may follow.
+		const indexed = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId, {
+			rentModel: 'indexed',
+			indexBaseMonth: '2024-10',
+			indexBaseValue: 1200
+		});
+		expect(await run('get_rent_increase_options', { id: indexed })).toMatchObject({
+			rentModel: 'indexed',
+			index: expect.any(Object)
+		});
+		const graduated = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId, {
+			rentModel: 'graduated'
+		});
+		expect(await run('get_rent_increase_options', { id: graduated })).toMatchObject({
+			rentModel: 'graduated',
+			nextGraduatedStepAllowed: expect.anything()
+		});
+		await expect(run('get_returns', { year: 2999 })).rejects.toMatchObject({ status: 400 });
+		await expect(run('get_forecast', { propertyId: 'other' })).rejects.toMatchObject({
+			status: 404
+		});
+	});
+
 	it('return the law the app applies', async () => {
 		const laws = (await run('list_law_sections')) as { abbreviation: string }[];
 		expect(laws.map((law) => law.abbreviation)).toContain('BGB');
@@ -208,7 +252,8 @@ describe('operations', () => {
 			['get_rent_ledger', otherLease.id],
 			['get_reminder_state', otherLease.id],
 			['get_statement', otherLease.id],
-			['get_tax_overview', otherLease.propertyId]
+			['get_tax_overview', otherLease.propertyId],
+			['get_rent_increase_options', otherLease.id]
 		]) {
 			await expect(run(name, { id }), name).rejects.toMatchObject({ status: 404 });
 		}
@@ -871,6 +916,92 @@ describe('write operations', () => {
 		expect(listed.transactions).toEqual([
 			expect.objectContaining({ id: next.id, suggestedContraAccountId: taxAccount.id })
 		]);
+	});
+
+	it('reads bank accounts, meter reading history, audit log, custom key shares, and lease handovers', async () => {
+		const [bank] = await db
+			.insert(bankAccounts)
+			.values({
+				accountId: 'a',
+				name: 'Mietkonto',
+				holder: 'Erika Vermieterin',
+				iban: 'DE89370400440532013000'
+			})
+			.returning();
+		expect(await run('list_bank_accounts')).toMatchObject([
+			{ id: bank.id, name: 'Mietkonto', iban: 'DE89370400440532013000' }
+		]);
+		// As on /bank/konten, a Mitverwalter does not see the owner's bank accounts.
+		await expect(
+			runOperation(
+				db,
+				{ ...reader, user: managerA },
+				operationByName.get('list_bank_accounts')!,
+				{}
+			)
+		).rejects.toMatchObject({ status: 403 });
+
+		const meter = await createMeter(db, contextA, ids.propertyId, {
+			unitId: ids.unitId,
+			kind: 'cold_water',
+			serialNumber: 'W-1',
+			unit: 'm³',
+			location: 'Bad',
+			installedAt: null
+		});
+		if (!meter.ok) throw new Error('meter setup failed');
+		await createReading(db, contextA, meter.id, {
+			readAt: '2025-12-31',
+			value: 123.5,
+			estimated: false,
+			note: 'Jahresende'
+		});
+		expect(await run('list_meter_readings', { id: meter.id })).toMatchObject({
+			meter: { id: meter.id },
+			readings: [{ readAt: '2025-12-31', value: 123.5, note: 'Jahresende' }]
+		});
+		await expect(run('list_meter_readings', { id: 'other' })).rejects.toMatchObject({
+			status: 404
+		});
+
+		const log = (await run('list_audit_log', { limit: 5 })) as { entity: string }[];
+		expect(log.length).toBeGreaterThan(0);
+		expect(log.length).toBeLessThanOrEqual(5);
+
+		const customKey = await createKey(db, contextA, {
+			name: 'MEA',
+			kind: 'custom',
+			propertyId: ids.propertyId,
+			meterKind: null,
+			consumptionPercent: null,
+			heatedArea: false
+		});
+		if (!customKey.ok) throw new Error('key setup failed');
+		await replaceKeyShares(db, contextA, customKey.id, [{ unitId: ids.unitId, share: 85 }]);
+		const keys = (await run('list_allocation_keys')) as {
+			id: string;
+			shares?: { unitId: string; share: number }[];
+		}[];
+		expect(keys.find((key) => key.id === customKey.id)?.shares).toEqual([
+			{ unitId: ids.unitId, share: 85 }
+		]);
+
+		expect(await run('get_lease', { id: ids.leaseId })).toMatchObject({
+			handovers: {},
+			deposit: { settlement: null }
+		});
+	});
+
+	it('validates mutually exclusive profitability windows and strips UI propertyOptions from analyses', async () => {
+		await expect(
+			run('get_lease_profitability', { year: 2025, allYears: true })
+		).rejects.toMatchObject({ status: 400 });
+		expect(await run('get_lease_profitability', { activeOnly: true, limit: 1 })).toMatchObject({
+			totalLeases: expect.any(Number)
+		});
+		expect(await run('get_returns')).not.toHaveProperty('propertyOptions');
+		expect(await run('get_forecast')).not.toHaveProperty('propertyOptions');
+		expect(await run('get_cost_benchmark')).not.toHaveProperty('propertyOptions');
 	});
 });
 

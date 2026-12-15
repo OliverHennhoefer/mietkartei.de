@@ -8,6 +8,8 @@ description: "Wie du Claude, ChatGPT, Cursor oder einen anderen KI-Assistenten �
 mietkartei hat einen MCP-Server. Über ihn kann ein KI-Assistent wie Claude oder ChatGPT deine Daten lesen und auf Wunsch einzelne Dinge eintragen. Du kannst dann zum Beispiel fragen:
 
 - „Wer ist mit der Miete im Rückstand, und seit wann?“
+- „Welcher Mieter ist am wenigsten profitabel, und warum?“
+- „Wie hoch war meine Nettomietrendite im letzten Jahr, und wo liegen meine Nebenkosten über dem Betriebskostenspiegel?“
 - „Wie hoch sind die Verzugszinsen für den Rückstand im Vertrag Erdgeschoss links?“
 - „Welche Zahlen trage ich 2025 für die Lindenstraße in die Anlage V ein?“
 - „Welche Fristen stehen in den nächsten drei Monaten an?“
@@ -85,7 +87,7 @@ Danach startest du den Client neu.
 
 Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht alle Daten deines Kontos, auch die persönlichen Daten deiner Mieter. Gib ihn nur Programmen, denen du vertraust.
 
-**Lesen** kann der Assistent Objekte und Einheiten, Mieter, Mietverträge mit Mietänderungen und Kaution, das Mietkonto jedes Vertrags, Salden und Rückstände, den Mahnstand mit Verzugszinsen, Belege, Kostenarten und Umlageschlüssel, Betriebskostenabrechnungen, Hausgeldabrechnungen von Eigentumswohnungen, Ausgaben, Bankumsätze mit dem Zuordnungsvorschlag, Zähler mit dem letzten Stand, Dienstleister, Dokumente mit ihrer Zuordnung, die Auswertung, die [Steuerübersicht](steuer.md) je Objekt und Jahr, Fristen und Aufgaben. Zu jeder gesetzlichen Frist nennt mietkartei die Rechtsgrundlage, und den Wortlaut der Paragraphen, die mietkartei anwendet (Mietrecht des BGB, Betriebskostenverordnung, Heizkostenverordnung, CO2-Kostenaufteilungsgesetz und einzelne Paragraphen des EStG), liest der Assistent in der aktuellen Fassung von [gesetze-im-internet.de](https://www.gesetze-im-internet.de/). So zitiert er das Gesetz statt aus dem Gedächtnis. Eine Rechtsberatung ersetzt das nicht.
+**Lesen** kann der Assistent Objekte und Einheiten, Mieter, Mietverträge mit Mietänderungen, Übergabeprotokollen, Kaution und Kautionsabrechnung, das Mietkonto jedes Vertrags, Salden und Rückstände, den Mahnstand mit Verzugszinsen, Belege, Kostenarten und Umlageschlüssel (inkl. eigener Anteile), Betriebskostenabrechnungen, Hausgeldabrechnungen von Eigentumswohnungen, Ausgaben, Bankkonten und Bankumsätze mit dem Zuordnungsvorschlag, Zähler mit allen Zählerständen, Dienstleister, Dokumente mit ihrer Zuordnung, das Protokoll der letzten Änderungen, die Auswertung mit Rendite und Cashflow, der Prognose und dem Nebenkosten-Vergleich, einen Vergleich der Mietverträge (was jeder Mieter gezahlt und an Kosten verursacht hat, mit Rückstand und Mahnungen), was die Miete eines Vertrags als Nächstes darf (Index, Staffel, Kappungsgrenze), die [Steuerübersicht](steuer.md) je Objekt und Jahr, Fristen und Aufgaben. Zu jeder gesetzlichen Frist nennt mietkartei die Rechtsgrundlage, und den Wortlaut der Paragraphen, die mietkartei anwendet (Mietrecht des BGB, Betriebskostenverordnung, Heizkostenverordnung, CO2-Kostenaufteilungsgesetz und einzelne Paragraphen des EStG), liest der Assistent in der aktuellen Fassung von [gesetze-im-internet.de](https://www.gesetze-im-internet.de/). So zitiert er das Gesetz statt aus dem Gedächtnis. Eine Rechtsberatung ersetzt das nicht.
 
 **Schreiben** kann der Assistent mit Schreibrechten fast alles, was du auch in mietkartei selbst machst:
 

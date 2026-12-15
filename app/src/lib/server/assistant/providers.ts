@@ -54,7 +54,7 @@ export type ToolCall = {
  */
 export type ToolStep = {
 	raw: unknown;
-	results: { id: string; callId?: string; name: string; output: string }[];
+	results: { id: string; callId?: string; name: string; output: string; isError?: boolean }[];
 };
 
 export type CompletionRequest = {
@@ -62,21 +62,25 @@ export type CompletionRequest = {
 	apiKey: string;
 	model: string;
 	system: string;
+	/** Per-request dynamic context appended after `system` so the static prefix stays cacheable. */
+	systemDynamic?: string;
 	messages: ChatTurn[];
 	maxTokens: number;
 	/** Another origin for the provider's API, e.g. a fake in tests; its path stays. */
 	apiBase?: string;
 	tools?: ToolSpec[];
+	/** When true on the final round, keeps tool schemas for history/caching but forbids further tool calls. */
+	forbidToolCalls?: boolean;
 	/** The rounds of tools of this answer so far, after `messages`. */
 	steps?: ToolStep[];
 };
 
 export type Completion =
-	| { ok: true; text: string; calls: ToolCall[]; raw: unknown }
+	| { ok: true; text: string; calls: ToolCall[]; raw: unknown; truncated?: boolean }
 	| { ok: false; status: number; error: string };
 
-/** Answers longer than this are cut off by the provider: a few paragraphs, plus what a model spends on thinking first. */
-export const MAX_ANSWER_TOKENS = 2000;
+/** Answers longer than this are cut off by the provider: room for rankings/tables plus thinking tokens. */
+export const MAX_ANSWER_TOKENS = 4000;
 /** How long a provider may take before the user gets an error instead of waiting on. */
 const TIMEOUT_MS = 45_000;
 
@@ -92,19 +96,33 @@ export function buildRequest(request: CompletionRequest): HttpRequest {
 	return http;
 }
 
+function combinedSystem(request: CompletionRequest): string {
+	return request.systemDynamic ? `${request.system}\n\n${request.systemDynamic}` : request.system;
+}
+
 function providerRequest(request: CompletionRequest): HttpRequest {
-	const { provider, apiKey, model, system, messages, maxTokens } = request;
+	const { provider, apiKey, model, system, systemDynamic, messages, maxTokens, forbidToolCalls } =
+		request;
 	const tools = request.tools ?? [];
 	const steps = request.steps ?? [];
+	const fullSystem = combinedSystem(request);
 	switch (provider) {
-		case 'anthropic':
+		case 'anthropic': {
+			// Cache the static system prefix and the tool definitions across multi-round tool loops.
+			const anthropicSystem =
+				systemDynamic || tools.length
+					? [
+							{ type: 'text', text: system, cache_control: { type: 'ephemeral' } },
+							...(systemDynamic ? [{ type: 'text', text: systemDynamic }] : [])
+						]
+					: system;
 			return {
 				url: 'https://api.anthropic.com/v1/messages',
 				headers: { 'x-api-key': apiKey, 'anthropic-version': '2026-10-21' },
 				body: {
 					model,
 					max_tokens: maxTokens,
-					system,
+					system: anthropicSystem,
 					messages: [
 						...messages,
 						...steps.flatMap((step) => [
@@ -114,31 +132,35 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 								content: step.results.map((result) => ({
 									type: 'tool_result',
 									tool_use_id: result.id,
-									content: result.output
+									content: result.output,
+									...(result.isError ? { is_error: true } : {})
 								}))
 							}
 						])
 					],
 					...(tools.length
 						? {
-								tools: tools.map((tool) => ({
+								tools: tools.map((tool, index) => ({
 									name: tool.name,
 									description: tool.description,
-									input_schema: tool.parameters
-								}))
+									input_schema: tool.parameters,
+									...(index === tools.length - 1 ? { cache_control: { type: 'ephemeral' } } : {})
+								})),
+								...(forbidToolCalls ? { tool_choice: { type: 'none' } } : {})
 							}
 						: {}),
 					// Short help answers need little reasoning; low keeps them fast and cheap.
 					output_config: { effort: 'low' }
 				}
 			};
+		}
 		case 'openai':
 			return {
 				url: 'https://api.openai.com/v1/responses',
 				headers: { authorization: `Bearer ${apiKey}` },
 				body: {
 					model,
-					instructions: system,
+					instructions: fullSystem,
 					input: [
 						...messages.map((turn) => ({ role: turn.role, content: turn.content })),
 						...steps.flatMap((step) => [
@@ -171,6 +193,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 									// Responses defaults to strict: true, which refuses optional fields and schemas without additionalProperties: false.
 									strict: false
 								})),
+								...(forbidToolCalls ? { tool_choice: 'none' } : {}),
 								// Without a stored copy, the reasoning comes back encrypted to be passed along.
 								include: ['reasoning.encrypted_content']
 							}
@@ -184,7 +207,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 				url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
 				headers: { 'x-goog-api-key': apiKey },
 				body: {
-					systemInstruction: { parts: [{ text: system }] },
+					systemInstruction: { parts: [{ text: fullSystem }] },
 					contents: [
 						...messages.map((turn) => ({
 							role: turn.role === 'assistant' ? 'model' : 'user',
@@ -198,7 +221,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 									functionResponse: {
 										...(result.callId ? { id: result.callId } : {}),
 										name: result.name,
-										response: { result: result.output }
+										response: result.isError ? { error: result.output } : { result: result.output }
 									}
 								}))
 							}
@@ -208,13 +231,20 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 						? {
 								tools: [
 									{
+										// Gemini refuses an object without properties: a tool without input has none.
 										functionDeclarations: tools.map((tool) => ({
 											name: tool.name,
 											description: tool.description,
-											parameters: tool.parameters
+											...(Object.keys((tool.parameters.properties as object | undefined) ?? {})
+												.length
+												? { parameters: tool.parameters }
+												: {})
 										}))
 									}
-								]
+								],
+								...(forbidToolCalls
+									? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } }
+									: {})
 							}
 						: {}),
 					generationConfig: { maxOutputTokens: maxTokens }
@@ -321,6 +351,24 @@ export function rawAnswer(provider: Provider, body: unknown): unknown {
 	}
 }
 
+/** Whether the provider cut the response short at its output token ceiling. */
+export function wasTruncated(provider: Provider, body: unknown): boolean {
+	const json = object(body);
+	switch (provider) {
+		case 'anthropic':
+			return json.stop_reason === 'max_tokens';
+		case 'openai':
+			return (
+				json.status === 'incomplete' &&
+				object(json.incomplete_details).reason === 'max_output_tokens'
+			);
+		case 'gemini': {
+			const [candidate] = Array.isArray(json.candidates) ? (json.candidates as Json[]) : [];
+			return object(candidate).finishReason === 'MAX_TOKENS';
+		}
+	}
+}
+
 /** Sends the conversation to the provider. Errors come back as a German message for the chat. */
 export async function complete(request: CompletionRequest): Promise<Completion> {
 	const http = buildRequest(request);
@@ -358,5 +406,12 @@ export async function complete(request: CompletionRequest): Promise<Completion> 
 			error: 'Darauf hat der Assistent keine Antwort gegeben. Formuliere die Frage bitte anders.'
 		};
 	}
-	return { ok: true, text, calls, raw: rawAnswer(request.provider, body) };
+	const truncated = wasTruncated(request.provider, body);
+	return {
+		ok: true,
+		text,
+		calls,
+		raw: rawAnswer(request.provider, body),
+		...(truncated ? { truncated: true } : {})
+	};
 }

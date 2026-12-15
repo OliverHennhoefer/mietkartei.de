@@ -2491,6 +2491,24 @@ export async function createDemoData(
 		rosenheimId,
 		'Wohnung 9'
 	);
+	// Repairs of this year, so the comparison of the leases has unit costs in the last twelve
+	// months too: the flat of the tenant in arrears also needed work.
+	const mould = expense(
+		addDays(date, -64),
+		98000,
+		'maintenance',
+		'Schimmelsanierung Schlafzimmer',
+		lindenId,
+		'Wohnung 1. OG'
+	);
+	expense(
+		addDays(date, -131),
+		142000,
+		'maintenance',
+		'Wohnzimmerfenster erneuert',
+		lindenId,
+		'Wohnung EG links'
+	);
 	for (const year of historyYears) {
 		expense(
 			`${year}-05-20`,
@@ -2794,6 +2812,13 @@ export async function createDemoData(
 		repair('Dachrinne und Fallrohr Hofseite erneuern', roofer, lindenId, [gutter]),
 		repair('Tropfende Badarmatur Wohnung 14', plumber, parkId, [tap]),
 		repair('Gastherme Wohnung 9 heizt nicht', heating, rosenheimId, [heatExchanger]),
+		repair(
+			'Schimmel im Schlafzimmer 1. OG beseitigen',
+			painter,
+			lindenId,
+			[mould],
+			'Feuchte Außenwand hinter dem Schrank; Anstrich mit Schimmelschutz, Lüften mit Frau Berger besprochen.'
+		),
 		{
 			id: crypto.randomUUID(),
 			accountId,

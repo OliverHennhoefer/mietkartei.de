@@ -43,8 +43,10 @@ import {
 	type Document,
 	type DocumentLinks
 } from '../documents';
+import { getSettlement } from '../deposit-settlements';
 import { depositSummary, listDepositMovements } from '../deposits';
 import { createExpense, listExpenses } from '../expenses';
+import { listHandovers } from '../handovers';
 import { findLawSection, listLawSections } from '../law';
 import {
 	findLeaseRow,
@@ -66,6 +68,7 @@ import {
 	listCostItems,
 	listKeys
 } from '../operating-costs';
+import { listKeyShares } from '../operating-costs/keys';
 import { createReading, listMeters } from '../operating-costs/meters';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
@@ -84,6 +87,7 @@ import { schema, type InputSchema } from './input';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
+import { analysisOperations } from './operations-analysis';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
@@ -471,7 +475,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_lease',
-		description: `Returns one lease in full: unit, property, tenants, rent model, the history of rent changes (with pending proposals and demands), the security deposit (Kaution) with its movements, the persons history, the reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
+		description: `Returns one lease in full: unit, property, tenants, rent model, the history of rent changes (with pending proposals and demands), the security deposit (Kaution) with its movements and settlement (Kautionsabrechnung), handover protocols (Übergabeprotokolle: move_in/move_out rooms, damages, keys), persons history, reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}',
 		scope: 'read',
@@ -481,21 +485,37 @@ export const operations: Operation[] = [
 			const { accountId } = caller.user;
 			const lease = await getLease(db, accountId, String(input.id));
 			if (!lease) notFound('Lease');
-			const [rentChanges, movements, persons, reminders, co2Splits, meterReports, damageReports] =
-				await Promise.all([
-					listRentChanges(db, accountId, lease.id),
-					listDepositMovements(db, accountId, lease.id),
-					listLeasePersons(db, accountId, lease.id),
-					listRemindersByLease(db, accountId),
-					listCo2Splits(db, accountId, lease.id),
-					listMeterReports(db, accountId, lease.id),
-					listDamageReports(db, accountId, lease.id)
-				]);
+			const [
+				rentChanges,
+				movements,
+				settlement,
+				handovers,
+				persons,
+				reminders,
+				co2Splits,
+				meterReports,
+				damageReports
+			] = await Promise.all([
+				listRentChanges(db, accountId, lease.id),
+				listDepositMovements(db, accountId, lease.id),
+				getSettlement(db, accountId, lease.id),
+				listHandovers(db, accountId, lease.id),
+				listLeasePersons(db, accountId, lease.id),
+				listRemindersByLease(db, accountId),
+				listCo2Splits(db, accountId, lease.id),
+				listMeterReports(db, accountId, lease.id),
+				listDamageReports(db, accountId, lease.id)
+			]);
 			return {
 				...lease,
 				label: leaseLabel(lease),
 				rentChanges,
-				deposit: { ...depositSummary(movements, lease.securityDeposit), movements },
+				deposit: {
+					...depositSummary(movements, lease.securityDeposit),
+					movements,
+					settlement: settlement ?? null
+				},
+				handovers,
 				persons,
 				reminders: reminders.get(lease.id) ?? [],
 				co2Splits,
@@ -583,7 +603,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_analysis',
-		description: `Returns the analysis (Auswertung) of one calendar year or of all years: rent charged and received, expenses, net income, collection and vacancy rate, rent per m², a monthly (or yearly) series, expenses by category and the figures per property and unit. Use it for cash-flow questions; for the tax return use get_tax_overview. ${AMOUNTS}`,
+		description: `Returns the overview analysis (Auswertung › Übersicht) of one calendar year or all years: rent charged and received, expenses by category, collection and vacancy rate (Leerstand), rent per m², monthly/yearly series, and figures per property and unit. For Rendite & post-financing cashflow use get_returns; for tenant/lease profitability rankings use get_lease_profitability; for future projections use get_forecast; for Betriebskostenspiegel use get_cost_benchmark; for Anlage V use get_tax_overview. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis',
 		scope: 'read',
@@ -768,15 +788,23 @@ export const operations: Operation[] = [
 	{
 		name: 'list_allocation_keys',
 		description:
-			'Lists the allocation keys (Umlageschlüssel) of the operating costs, e.g. by floor area or by persons.',
+			'Lists the allocation keys (Umlageschlüssel) of the operating costs, e.g. by floor area or by persons; custom keys include their shares per unit.',
 		method: 'GET',
 		path: '/allocation-keys',
 		scope: 'read',
 		readOnly: true,
 		input: schema(),
 		async run({ db, caller }) {
-			await ensureDefaults(db, caller.user.accountId);
-			return listKeys(db, caller.user.accountId);
+			const { accountId } = caller.user;
+			await ensureDefaults(db, accountId);
+			const keys = await listKeys(db, accountId);
+			return Promise.all(
+				keys.map(async (key) =>
+					key.kind === 'custom'
+						? { ...key, shares: await listKeyShares(db, accountId, key.id) }
+						: key
+				)
+			);
 		}
 	},
 	{
@@ -1496,6 +1524,7 @@ export const operations: Operation[] = [
 		}
 	},
 	...readOperations,
+	...analysisOperations,
 	...recordOperations,
 	...workflowOperations
 ];

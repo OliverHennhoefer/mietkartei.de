@@ -1,8 +1,17 @@
 import { and, eq, gt, lt } from 'drizzle-orm';
 import type { ApiCaller } from '../api-keys';
-import { ApiError, operationByName, operations, permits, ToolFile } from '../api/operations';
+import { InputError, parseInput } from '../api/input';
+import {
+	ApiError,
+	operationByName,
+	operations,
+	permits,
+	ToolFile,
+	type Operation
+} from '../api/operations';
 import { runOperation } from '../api/request';
 import type { SessionUser } from '../auth';
+import { apiReadOnly } from '../billing';
 import type { Database } from '../db';
 import { assistantActions, type AssistantRole } from '../db/schema';
 import { terms } from './knowledge';
@@ -10,14 +19,14 @@ import type { ToolSpec } from './providers';
 
 // The chat assistant works in the account through the operations of the API, the same tools an
 // MCP client gets (#lib/server/api/operations.ts), so the chat and outside assistants can do the
-// same with the same checks. The model gets two tools of its own instead of all ~150: one finds
-// the operations for a task, the other calls one. Reading runs at once; a change is only proposed
-// and waits in assistant_actions until the user confirms it in the chat.
+// same with the same checks. The model gets every reading operation as a native tool; in 'write'
+// mode it also gets search_tools and call_tool for the ~110 write operations, which are validated
+// up front and wait in assistant_actions until the user confirms them in the chat.
 
 /** Operations search_tools names at most per call. */
 const SEARCH_RESULTS = 8;
-/** Characters of a tool result the model gets; longer results are cut, the model may narrow the call. */
-export const RESULT_MAX = 12_000;
+/** Characters of a tool result the model gets; longer results are trimmed cleanly at item boundaries. */
+export const RESULT_MAX = 40_000;
 /** How long a proposed change waits for the user's decision. */
 export const ACTION_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -26,20 +35,68 @@ export function chatCaller(user: SessionUser, role: AssistantRole): ApiCaller {
 	return { user, scope: role === 'write' ? 'write' : 'read', keyId: `assistant:${user.id}` };
 }
 
-/** The tools of the model for the roles 'read' and 'write'. */
+/** The reading operations the chat offers the model as native tools. */
+function readOperations() {
+	return operations.filter(
+		(operation) => operation.readOnly && !operation.restOnly && !operation.mcpOnly
+	);
+}
+
+/** Whether a tool call is side-effect-free and safe to execute concurrently with other read calls. */
+export function isParallelSafeCall(name: string): boolean {
+	if (name === 'search_tools') return true;
+	const direct = operationByName.get(name);
+	return Boolean(direct && direct.readOnly && !direct.restOnly && !direct.mcpOnly);
+}
+
+/**
+ * The input schema of an operation as every provider takes it: the plain JSON Schema subset that
+ * Gemini's function declarations accept, without additionalProperties, string formats or maxLength,
+ * which the operation validates itself.
+ */
+function parametersOf(operation: Operation): Record<string, unknown> {
+	const properties = Object.fromEntries(
+		Object.entries(operation.input.properties).map(([key, field]) => {
+			if (field.type !== 'string') return [key, field];
+			const { format, maxLength: _dropMaxLength, ...rest } = field;
+			void _dropMaxLength;
+			const hint = format === 'date' ? ' (YYYY-MM-DD)' : '';
+			return [key, { ...rest, description: `${field.description}${hint}` }];
+		})
+	);
+	return {
+		type: 'object',
+		properties,
+		...(operation.input.required?.length ? { required: [...operation.input.required] } : {})
+	};
+}
+
+/**
+ * The tools of the model: every reading operation as a native tool so the model picks one by what
+ * the question means and fills in typed inputs. In 'read' mode no meta-tools are added; in 'write'
+ * mode search_tools and call_tool give access to the ~110 write operations, each confirmed by the
+ * user before it runs.
+ */
 export function chatTools(role: AssistantRole): ToolSpec[] {
-	const writes = role === 'write';
+	const reads: ToolSpec[] = readOperations().map((operation) => ({
+		name: operation.name,
+		description: operation.description,
+		parameters: parametersOf(operation)
+	}));
+	if (role !== 'write') return reads;
 	return [
+		...reads,
 		{
 			name: 'search_tools',
 			description:
-				'Finds the tools of mietkartei for a task by the words of their names and descriptions, which are English with the German terms in brackets, e.g. "create task", "rent balances" or "Nebenkostenabrechnung". Returns up to 8 tools with their description and input schema. Search first, then call one with call_tool.',
+				'Finds the tools of mietkartei that create, update or delete data, by English or German words (e.g. "create task", "Zahlung verbuchen", "Beleg erfassen", "Mieterhöhung", "Zählerstand"). Returns up to 8 write tools with their description and input schema; then propose one with call_tool. Call all reading tools directly instead of searching for them.',
 			parameters: {
 				type: 'object',
 				properties: {
 					query: {
 						type: 'string',
-						description: 'What you want to do or read, a few words in English or German.'
+						description:
+							'What you want to create, change or delete, a few words in English or German.'
 					}
 				},
 				required: ['query']
@@ -47,28 +104,23 @@ export function chatTools(role: AssistantRole): ToolSpec[] {
 		},
 		{
 			name: 'call_tool',
-			description: writes
-				? 'Calls a tool found with search_tools. Reading tools answer at once. A tool that changes data is not run: the user sees your proposal with its input and confirms or discards it in the chat. Propose at most one change per answer.'
-				: 'Calls a reading tool found with search_tools and returns its result. You may only read; tools that change data are refused.',
+			description:
+				'Proposes a write tool found with search_tools. The tool is NOT executed immediately: its input is validated first, then shown to the user to confirm or discard in the chat. Look up all required IDs with your read tools first, and propose at most one change per answer.',
 			parameters: {
 				type: 'object',
 				properties: {
-					name: { type: 'string', description: 'The tool name from search_tools.' },
+					name: { type: 'string', description: 'The write tool name from search_tools.' },
 					arguments: {
 						type: 'string',
 						description: 'The input of the tool as a JSON object, e.g. {"id": "…"}; "{}" for none.'
 					},
-					...(writes
-						? {
-								summary: {
-									type: 'string',
-									description:
-										'For a tool that changes data: what will change, as one short German sentence for the user, e.g. "Aufgabe „Rauchmelder prüfen“ bis 31.01.2027 anlegen".'
-								}
-							}
-						: {})
+					summary: {
+						type: 'string',
+						description:
+							'What will change, as one short German sentence for the user, e.g. "Aufgabe „Rauchmelder prüfen“ bis 31.01.2027 anlegen".'
+					}
 				},
-				required: ['name', 'arguments']
+				required: ['name', 'arguments', 'summary']
 			}
 		}
 	];
@@ -81,17 +133,62 @@ function usable(caller: ApiCaller) {
 	);
 }
 
-/** The operations that fit a query best, by the words of their name and, less, of their description. */
+/** Shorter words match only exactly; a longer one also inside another, as in German compounds. */
+const PART_MIN = 5;
+
+/** ASCII-folded form for German umlauts/ß before NFKD strips diacritics, so "Zaehler" matches "Zähler". */
+function foldGerman(text: string): string {
+	return text
+		.toLowerCase()
+		.replaceAll('ä', 'ae')
+		.replaceAll('ö', 'oe')
+		.replaceAll('ü', 'ue')
+		.replaceAll('ß', 'ss');
+}
+
+function expandedTerms(text: string): string[] {
+	return [...new Set([...terms(text), ...terms(foldGerman(text))])];
+}
+
+/** Whether a word of the query and a word of a tool match: "unprofitabelst" finds "profitabel". */
+function matches(wanted: string, word: string): boolean {
+	if (wanted === word) return true;
+	return (
+		(word.length >= PART_MIN && wanted.includes(word)) ||
+		(wanted.length >= PART_MIN && word.includes(wanted))
+	);
+}
+
+/**
+ * The operations that fit a query best, by name, German action label, description and parameters.
+ * In write mode, searches only write operations (read tools are already exposed natively) so the
+ * 8 result slots are not crowded out by read tools.
+ */
 export function searchTools(caller: ApiCaller, query: string) {
-	const wanted = new Set(terms(query));
-	return usable(caller)
+	const raw = terms(query);
+	const folded = terms(foldGerman(query));
+	const wanted = raw.map((word, index) => [word, folded[index] ?? word]);
+	const hits = (words: string[]) => {
+		const set = new Set(words);
+		return wanted.filter(([a, b]) => [...set].some((word) => matches(a, word) || matches(b, word)))
+			.length;
+	};
+	const candidates =
+		caller.scope === 'write'
+			? usable(caller).filter((operation) => !operation.readOnly)
+			: usable(caller);
+	return candidates
 		.map((operation) => {
-			// A word of the name counts more than one of the description.
-			const name = terms(operation.name.replaceAll('_', ' '));
-			const words = terms(operation.description);
-			const score =
-				3 * name.filter((word) => wanted.has(word)).length +
-				words.filter((word) => wanted.has(word)).length;
+			// A word of the name or German action label counts more than one of the description or fields.
+			const name = expandedTerms(operation.name.replaceAll('_', ' '));
+			const label = operation.readOnly ? [] : expandedTerms(actionLabelFor(operation.name));
+			const words = expandedTerms(operation.description);
+			const params = expandedTerms(
+				Object.entries(operation.input.properties)
+					.map(([key, field]) => `${key} ${field.description}`)
+					.join(' ')
+			);
+			const score = 3 * hits(name) + 2 * hits(label) + hits(words) + 0.5 * hits(params);
 			return { operation, score };
 		})
 		.filter((entry) => entry.score > 0)
@@ -165,12 +262,71 @@ export type PendingAction = {
 	input: Record<string, unknown>;
 };
 
-export type ToolOutcome = { output: string; pending?: PendingAction };
+export type ToolOutcome = { output: string; isError?: boolean; pending?: PendingAction };
 
-function cut(text: string): string {
-	return text.length > RESULT_MAX
-		? `${text.slice(0, RESULT_MAX)}… (gekürzt; frage gezielter, etwa mit einer id)`
-		: text;
+const TRUNCATION_HINT =
+	'Ergebnis gekürzt – grenze die Abfrage ein (z. B. nach propertyId, id, year, from/to oder limit).';
+
+function fitArray<T>(items: readonly T[], build: (slice: readonly T[]) => string): string | null {
+	let lo = 0;
+	let hi = items.length;
+	let best: string | null = null;
+	while (lo <= hi) {
+		const mid = Math.floor((lo + hi) / 2);
+		const candidate = build(items.slice(0, mid));
+		if (candidate.length <= RESULT_MAX) {
+			best = candidate;
+			lo = mid + 1;
+		} else {
+			hi = mid - 1;
+		}
+	}
+	return best;
+}
+
+/**
+ * Serializes a tool result within RESULT_MAX, keeping valid JSON by trimming at array-item
+ * boundaries where possible so the model always sees exact shown/total counts and a filter hint.
+ */
+export function serializeResult(value: unknown): string {
+	const full = JSON.stringify(value);
+	if (full.length <= RESULT_MAX) return full;
+	if (Array.isArray(value)) {
+		const fitted = fitArray(value, (slice) =>
+			JSON.stringify({
+				items: slice,
+				_truncated: { shown: slice.length, total: value.length, hint: TRUNCATION_HINT }
+			})
+		);
+		if (fitted) return fitted;
+	} else if (value && typeof value === 'object') {
+		const record = value as Record<string, unknown>;
+		let largestKey: string | undefined;
+		let largestLength = 0;
+		for (const [key, entry] of Object.entries(record)) {
+			if (Array.isArray(entry) && entry.length > largestLength) {
+				largestKey = key;
+				largestLength = entry.length;
+			}
+		}
+		if (largestKey) {
+			const list = record[largestKey] as unknown[];
+			const fitted = fitArray(list, (slice) =>
+				JSON.stringify({
+					...record,
+					[largestKey]: slice,
+					_truncated: {
+						field: largestKey,
+						shown: slice.length,
+						total: list.length,
+						hint: TRUNCATION_HINT
+					}
+				})
+			);
+			if (fitted) return fitted;
+		}
+	}
+	return `${full.slice(0, RESULT_MAX)}… (${TRUNCATION_HINT})`;
 }
 
 function parseArguments(value: unknown): Record<string, unknown> | undefined {
@@ -186,12 +342,13 @@ function parseArguments(value: unknown): Record<string, unknown> | undefined {
 }
 
 function title(description: string): string {
-	return description.split(/(?<=\.)\s/)[0];
+	// Not after "e.g.", which ends no sentence.
+	return description.split(/(?<!e\.g\.)(?<=\.)\s/)[0];
 }
 
 /**
  * Runs one call of the model: a search, a read, or the proposal of a change. Failures come back
- * as text, so the model can read them and try again.
+ * as text with `isError: true`, so the model can read them and self-correct.
  */
 export async function runChatTool(
 	db: Database,
@@ -207,7 +364,11 @@ export async function runChatTool(
 				: 'Nichts gefunden. Versuche andere Wörter, etwa das Fachwort aus der Oberfläche.'
 		};
 	}
-	if (call.name !== 'call_tool') return { output: `Unbekanntes Werkzeug "${call.name}".` };
+	const direct = operationByName.get(call.name);
+	if (direct && readOperations().includes(direct))
+		return runRead(db, caller, direct, call.input, options.origin);
+	if (call.name !== 'call_tool')
+		return { output: `Unbekanntes Werkzeug "${call.name}".`, isError: true };
 	const name = String(call.input.name ?? '');
 	const operation = operationByName.get(name);
 	if (!operation || !usable(caller).includes(operation)) {
@@ -216,21 +377,45 @@ export async function runChatTool(
 				? `Kein Werkzeug "${name}". Suche zuerst mit search_tools.`
 				: operation.restOnly || operation.mcpOnly
 					? `"${name}" kann im Chat nicht aufgerufen werden (Dateiübertragung).`
-					: `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`
+					: `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`,
+			isError: true
 		};
 	}
-	const input = parseArguments(call.input.arguments);
-	if (!input) return { output: 'arguments ist kein JSON-Objekt.' };
+	const rawInput = parseArguments(call.input.arguments);
+	if (!rawInput) return { output: 'arguments ist kein JSON-Objekt.', isError: true };
 	if (!operation.readOnly) {
-		if (!options.mayPropose)
-			return { output: 'Pro Antwort nur eine Änderung. Erwähne die weitere im Text.' };
+		if (!options.mayPropose) {
+			return {
+				output: 'Pro Antwort nur eine Änderung. Erwähne die weitere im Text.',
+				isError: true
+			};
+		}
+		if (await apiReadOnly(db, caller.user.accountId)) {
+			return {
+				output:
+					'Das Konto ist derzeit schreibgeschützt (kein aktives Abo). Änderungen sind erst nach Abschluss eines Abos möglich.',
+				isError: true
+			};
+		}
+		let validated: Record<string, string | number | boolean>;
+		try {
+			validated = parseInput(rawInput, operation.input, false);
+		} catch (error) {
+			if (error instanceof InputError) {
+				return {
+					output: `Ungültige Eingabe für "${operation.name}": ${error.message} Erwartetes Schema: ${JSON.stringify(operation.input)}`,
+					isError: true
+				};
+			}
+			throw error;
+		}
 		const [row] = await db
 			.insert(assistantActions)
 			.values({
 				accountId: caller.user.accountId,
 				userId: caller.user.id,
 				tool: operation.name,
-				input: JSON.stringify(input)
+				input: JSON.stringify(validated)
 			})
 			.returning({ id: assistantActions.id });
 		return {
@@ -245,25 +430,31 @@ export async function runChatTool(
 					typeof call.input.summary === 'string' && call.input.summary.trim()
 						? call.input.summary.trim().slice(0, 200)
 						: title(operation.description),
-				input
+				input: validated
 			}
 		};
 	}
+	return runRead(db, caller, operation, rawInput, options.origin);
+}
+
+/** Runs a reading operation; a refused input comes back as text with isError, so the model can try again. */
+async function runRead(
+	db: Database,
+	caller: ApiCaller,
+	operation: Operation,
+	input: Record<string, unknown>,
+	origin: string
+): Promise<ToolOutcome> {
 	try {
-		const result = await runOperation(
-			db,
-			caller,
-			operation,
-			input,
-			false,
-			undefined,
-			options.origin
-		);
+		const result = await runOperation(db, caller, operation, input, false, undefined, origin);
 		if (result instanceof ToolFile || result instanceof Response)
-			return { output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.' };
-		return { output: cut(JSON.stringify(result)) };
+			return {
+				output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.',
+				isError: true
+			};
+		return { output: serializeResult(result) };
 	} catch (error) {
-		if (error instanceof ApiError) return { output: `Fehler: ${error.message}` };
+		if (error instanceof ApiError) return { output: `Fehler: ${error.message}`, isError: true };
 		throw error;
 	}
 }
@@ -318,7 +509,7 @@ export async function decideAction(
 			undefined,
 			origin
 		);
-		return { ok: true, result: cut(JSON.stringify(result)) };
+		return { ok: true, result: serializeResult(result) };
 	} catch (error) {
 		if (!(error instanceof ApiError)) throw error;
 		return { ok: false, status: error.status, error: error.message };

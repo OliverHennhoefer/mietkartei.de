@@ -10,6 +10,8 @@ import {
 	chatTools,
 	decideAction,
 	RESULT_MAX,
+	serializeResult,
+	isParallelSafeCall,
 	runChatTool,
 	searchTools
 } from './tools';
@@ -42,18 +44,74 @@ describe('chat tools', () => {
 		expect(actionLabelFor('delete_lease')).toBe('Löschen (delete_lease)');
 	});
 
-	it('tells a reader that it may only read', () => {
-		expect(chatTools('read')[1].description).toContain('only read');
-		expect(chatTools('write')[1].description).toContain('confirms or discards');
+	it('omits search_tools and call_tool in read mode and includes them in write mode', () => {
+		const readNames = chatTools('read').map((tool) => tool.name);
+		expect(readNames).not.toContain('search_tools');
+		expect(readNames).not.toContain('call_tool');
+		const writeTools = chatTools('write');
+		expect(writeTools.map((tool) => tool.name)).toContain('search_tools');
+		expect(writeTools.at(-1)!.name).toBe('call_tool');
+		expect(writeTools.at(-1)!.description).toContain('confirm or discard');
 	});
 
-	it('finds the operations for a task, the writing ones only for a writer', () => {
-		const write = searchTools(chatCaller(ownerA, 'write'), 'create task');
+	it('finds write operations only for a writer (with umlauts and German labels), and reads for a reader', () => {
+		const writer = chatCaller(ownerA, 'write');
+		const write = searchTools(writer, 'create task');
 		expect(write[0]).toMatchObject({ name: 'create_task', changesData: true });
+		// Write-mode search skips native read tools so all slots go to write tools.
+		expect(write.every((tool) => tool.changesData)).toBe(true);
+		expect(searchTools(writer, 'Zaehlerstand erfassen')[0]?.name).toBe('record_meter_reading');
+		expect(searchTools(writer, 'Zahlung verbuchen')[0]?.name).toBe('record_payment');
 		expect(searchTools(chatCaller(ownerA, 'read'), 'create task')).not.toContainEqual(
 			expect.objectContaining({ name: 'create_task' })
 		);
 		expect(searchTools(chatCaller(ownerA, 'read'), 'xyzzy')).toEqual([]);
+	});
+
+	it('finds the evaluations by the words of the question, German compounds included', () => {
+		const reader = chatCaller(ownerA, 'read');
+		const names = (query: string) => searchTools(reader, query).map((tool) => tool.name);
+		expect(names('unprofitabelster Mieter')[0]).toBe('get_lease_profitability');
+		expect(names('least profitable tenant')).toContain('get_lease_profitability');
+		expect(names('Rendite Cashflow')).toContain('get_returns');
+		expect(names('Prognose')).toContain('get_forecast');
+		expect(names('Betriebskostenspiegel Mieterbund')).toContain('get_cost_benchmark');
+		expect(names('Mieterhöhung möglich')).toContain('get_rent_increase_options');
+	});
+
+	it('offers every reading tool on its own, with an input schema every provider takes', async () => {
+		const tools = chatTools('read');
+		const profitability = tools.find((tool) => tool.name === 'get_lease_profitability')!;
+		expect(profitability.parameters).toMatchObject({
+			type: 'object',
+			properties: { year: { type: 'integer' }, propertyId: { type: 'string' } }
+		});
+		expect(profitability.parameters).not.toHaveProperty('additionalProperties');
+		expect(profitability.parameters).not.toHaveProperty('required');
+		expect(tools.find((tool) => tool.name === 'get_lease')!.parameters).toMatchObject({
+			required: ['id']
+		});
+		expect(JSON.stringify(tools)).not.toContain('"format"');
+		expect(JSON.stringify(tools)).not.toContain('"maxLength"');
+		expect(tools.map((tool) => tool.name)).not.toContain('create_task');
+		expect(tools.map((tool) => tool.name)).toContain('list_bank_accounts');
+		expect(tools.map((tool) => tool.name)).toContain('list_meter_readings');
+		expect(tools.map((tool) => tool.name)).toContain('list_audit_log');
+		// Called by its own name, it reads at once.
+		const read = await runChatTool(
+			db,
+			chatCaller(ownerA, 'read'),
+			{ name: 'get_lease_profitability', input: {} },
+			{ origin, mayPropose: false }
+		);
+		expect(JSON.parse(read.output)).toMatchObject({ leases: [] });
+		const refused = await runChatTool(
+			db,
+			chatCaller(ownerA, 'read'),
+			{ name: 'get_lease', input: {} },
+			{ origin, mayPropose: false }
+		);
+		expect(refused).toMatchObject({ output: expect.stringMatching(/^Fehler: /), isError: true });
 	});
 
 	it('answers a search and refuses unknown or file-transfer tools in words', async () => {
@@ -133,9 +191,9 @@ describe('chat tools', () => {
 		expect(wrong.output).toMatch(/^Fehler: /);
 	});
 
-	it('cuts long results', async () => {
+	it('trims long results at item boundaries as valid JSON with truncation metadata', async () => {
 		await db.insert(tasks).values(
-			Array.from({ length: 80 }, (_, index) => ({
+			Array.from({ length: 160 }, (_, index) => ({
 				accountId: 'a',
 				title: `Aufgabe ${index} ${'x'.repeat(190)}`
 			}))
@@ -143,11 +201,54 @@ describe('chat tools', () => {
 		const read = await runChatTool(
 			db,
 			chatCaller(ownerA, 'read'),
-			{ name: 'call_tool', input: { name: 'list_tasks', arguments: '{}' } },
+			{ name: 'list_tasks', input: {} },
 			{ origin, mayPropose: false }
 		);
-		expect(read.output.length).toBeLessThan(RESULT_MAX + 100);
-		expect(read.output).toContain('gekürzt');
+		expect(read.output.length).toBeLessThanOrEqual(RESULT_MAX);
+		const parsed = JSON.parse(read.output) as {
+			items: unknown[];
+			_truncated: { shown: number; total: number; hint: string };
+		};
+		expect(parsed._truncated).toMatchObject({
+			total: 160,
+			hint: expect.stringContaining('gekürzt')
+		});
+		expect(parsed.items.length).toBe(parsed._truncated.shown);
+		expect(parsed._truncated.shown).toBeLessThan(160);
+	});
+
+	it('keeps every kind of long result within the limit, as JSON where it can', () => {
+		expect(serializeResult({ a: 1 })).toBe('{"a":1}');
+		const row = (index: number) => ({ index, text: 'x'.repeat(200) });
+		const list = Array.from({ length: 400 }, (_, index) => row(index));
+		const fromList = JSON.parse(serializeResult(list)) as {
+			items: unknown[];
+			_truncated: { shown: number; total: number };
+		};
+		expect(fromList._truncated.total).toBe(400);
+		expect(fromList.items).toHaveLength(fromList._truncated.shown);
+		const record = serializeResult({ name: 'Haus', small: [1], leases: list });
+		expect(record.length).toBeLessThanOrEqual(RESULT_MAX);
+		expect(JSON.parse(record)).toMatchObject({
+			name: 'Haus',
+			small: [1],
+			_truncated: { field: 'leases', total: 400 }
+		});
+		// Without a list to shorten, the text is cut and says so.
+		const text = serializeResult({ note: 'y'.repeat(RESULT_MAX + 10) });
+		expect(text.length).toBeLessThan(RESULT_MAX + 200);
+		expect(text).toContain('Ergebnis gekürzt');
+		expect(serializeResult('z'.repeat(RESULT_MAX + 10))).toContain('Ergebnis gekürzt');
+		// A single item too long for the limit falls back to the cut as well.
+		expect(serializeResult([{ note: 'y'.repeat(RESULT_MAX + 10) }])).toContain('Ergebnis gekürzt');
+	});
+
+	it('runs reads side by side, never a change', () => {
+		expect(isParallelSafeCall('search_tools')).toBe(true);
+		expect(isParallelSafeCall('list_balances')).toBe(true);
+		expect(isParallelSafeCall('call_tool')).toBe(false);
+		expect(isParallelSafeCall('create_task')).toBe(false);
+		expect(isParallelSafeCall('nothing')).toBe(false);
 	});
 
 	it('refuses a change to a reader and only proposes it to a writer', async () => {
@@ -157,7 +258,7 @@ describe('chat tools', () => {
 			{ name: 'call_tool', input: { name: 'create_task', arguments: '{"title":"x"}' } },
 			{ origin, mayPropose: true }
 		);
-		expect(refused.output).toContain('nur lesen');
+		expect(refused).toMatchObject({ output: expect.stringContaining('nur lesen'), isError: true });
 		const proposed = await propose();
 		expect(proposed.pending).toMatchObject({
 			tool: 'create_task',
@@ -192,7 +293,10 @@ describe('chat tools', () => {
 			{ name: 'call_tool', input: { name: 'create_task', arguments: '{"title":"y"}' } },
 			{ origin, mayPropose: false }
 		);
-		expect(second.output).toContain('nur eine Änderung');
+		expect(second).toMatchObject({
+			output: expect.stringContaining('nur eine Änderung'),
+			isError: true
+		});
 	});
 
 	it('runs a confirmed change once, for the user who asked only', async () => {
@@ -236,10 +340,32 @@ describe('chat tools', () => {
 		expect(await db.select().from(assistantActions)).toEqual([]);
 	});
 
-	it('reports a change that fails, e.g. on wrong input', async () => {
-		const { pending } = await propose(ownerA, '');
+	it('rejects invalid write inputs before proposing and reports runtime failures on confirm', async () => {
+		const invalid = await propose(ownerA, '');
+		expect(invalid).toMatchObject({
+			isError: true,
+			output: expect.stringContaining('Ungültige Eingabe')
+		});
+		expect(invalid.pending).toBeUndefined();
+		expect(await db.select().from(assistantActions)).toEqual([]);
+
+		// Valid schema, but the target record does not exist when confirmed.
+		const missing = await runChatTool(
+			db,
+			chatCaller(ownerA, 'write'),
+			{
+				name: 'call_tool',
+				input: {
+					name: 'complete_task',
+					arguments: '{"id":"missing-task"}',
+					summary: 'Aufgabe erledigen'
+				}
+			},
+			{ origin, mayPropose: true }
+		);
+		expect(missing.pending).toBeDefined();
 		expect(
-			await decideAction(db, chatCaller(ownerA, 'write'), pending!.id, true, origin)
-		).toMatchObject({ ok: false, status: 400 });
+			await decideAction(db, chatCaller(ownerA, 'write'), missing.pending!.id, true, origin)
+		).toMatchObject({ ok: false, status: 404 });
 	});
 });
