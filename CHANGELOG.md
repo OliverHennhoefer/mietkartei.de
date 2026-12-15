@@ -10,6 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Abrechnungskreis im Beleg verständlicher: Die Auswahl „Standard der Kostenart“ entfällt. Stattdessen ist der Abrechnungskreis der Kostenart vorausgewählt und mit „Vorgabe“ markiert, ein Hinweis erklärt das Feld. Bei einem Objekt ohne Abrechnungskreise erscheint das Feld nicht mehr.
+
+### Behoben
+
+- Hat eine Kostenart einen Standard-Abrechnungskreis, lassen sich ihre Belege für andere Objekte wieder speichern, auch über die REST-API. Bisher kam die Meldung, der Abrechnungskreis gehöre nicht zum Objekt; jetzt werden diese Belege auf alle Einheiten ihres Objekts verteilt.
+
 ## [0.10.0] - 2026-12-15
 
 ### Neu

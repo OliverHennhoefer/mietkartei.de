@@ -54,7 +54,7 @@ Mit **Umlageschlüssel anlegen** oben auf derselben Seite legst du weitere Schl�
 
 Unter **Betriebskosten → Kostenarten** hat jede Kostenart einen Standardschlüssel, den jeder neue Beleg übernimmt. Für einzelne Belege kannst du einen anderen Schlüssel wählen.
 
-Teilen sich nicht alle Einheiten eines Hauses eine Kostenart, etwa der Aufzug, den die Erdgeschosswohnungen nicht nutzen, legst du im Objekt einen **Abrechnungskreis** mit den betroffenen Einheiten an und ordnest ihn der Kostenart oder dem Beleg zu.
+Teilen sich nicht alle Einheiten eines Hauses eine Kostenart, etwa der Aufzug, den die Erdgeschosswohnungen nicht nutzen, legst du im Objekt einen **Abrechnungskreis** mit den betroffenen Einheiten an und ordnest ihn der Kostenart oder dem Beleg zu. Ist er bei der Kostenart hinterlegt, wählt ein neuer Beleg dieses Objekts ihn vor und markiert ihn mit „Vorgabe“; Belege anderer Objekte werden auf alle ihre Einheiten verteilt. Hat ein Objekt keine Abrechnungskreise, zeigt der Beleg das Feld gar nicht.
 
 ## Leerstand
 

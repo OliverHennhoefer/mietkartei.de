@@ -60,7 +60,7 @@ import { createPayment, getPayment, listBalances, listLedger } from '../ledger';
 import {
 	createCostItem,
 	ensureDefaults,
-	getCategory,
+	getCategoryForProperty,
 	getCostItem,
 	listCategories,
 	listCostItems,
@@ -1098,7 +1098,12 @@ export const operations: Operation[] = [
 				}
 			}
 			await ensureDefaults(db, accountId);
-			const category = await getCategory(db, accountId, String(input.categoryId));
+			const category = await getCategoryForProperty(
+				db,
+				accountId,
+				String(input.categoryId),
+				String(input.propertyId)
+			);
 			if (!category) notFound('Cost category');
 			const resolved = applyCategoryDefaults(
 				{

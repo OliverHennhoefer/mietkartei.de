@@ -54,7 +54,11 @@
 		{/each}
 	</select>
 </Field>
-<Field label="Standard-Abrechnungskreis" error={errors?.billingCircleId}>
+<Field
+	label="Standard-Abrechnungskreis"
+	error={errors?.billingCircleId}
+	hint="Die Vorgabe für neue Belege dieser Kostenart: welche Einheiten sich die Kosten teilen. Ein Abrechnungskreis gilt nur für Belege seines Objekts; bei anderen Objekten werden die Kosten auf alle Einheiten verteilt."
+>
 	<select name="billingCircleId" aria-invalid={errors?.billingCircleId ? 'true' : undefined}>
 		<option value="" selected={value('billingCircleId', category?.billingCircleId ?? '') === ''}>
 			Alle Einheiten des Objekts

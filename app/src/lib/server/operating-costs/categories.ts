@@ -60,6 +60,32 @@ export async function getCategory(
 	return row;
 }
 
+/**
+ * The category with its defaults as they apply to a cost item of the property. Categories belong
+ * to the account, a circle to one property: a default circle of another property does not apply,
+ * so the item goes to all units of its own property.
+ */
+export async function getCategoryForProperty(
+	db: Database,
+	accountId: string,
+	categoryId: string,
+	propertyId: string
+): Promise<CostCategoryWithUsage | undefined> {
+	const category = await getCategory(db, accountId, categoryId);
+	if (!category?.billingCircleId) return category;
+	const [circle] = await db
+		.select({ id: billingCircles.id })
+		.from(billingCircles)
+		.where(
+			and(
+				eq(billingCircles.accountId, accountId),
+				eq(billingCircles.id, category.billingCircleId),
+				eq(billingCircles.propertyId, propertyId)
+			)
+		);
+	return circle ? category : { ...category, billingCircleId: null };
+}
+
 /** Whether the key and circle of the input exist in the account; the name must be free. */
 async function checkInput(
 	db: Database,

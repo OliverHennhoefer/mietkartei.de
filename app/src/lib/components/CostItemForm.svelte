@@ -5,7 +5,7 @@
 	import { enhance } from '$app/forms';
 	import { formatDate, today } from '../dates';
 	import { behgHint, co2KgFromKwh } from '../domain/co2';
-	import { CIRCLE_FROM_CATEGORY, defaultCostPeriod } from '../domain/operating-costs';
+	import { defaultCostPeriod } from '../domain/operating-costs';
 	import { formatShareOf, parseDecimal } from '../format';
 	import type { FieldErrors } from '../forms/fields';
 	import type { CostItemForm } from '../forms/operating-costs';
@@ -14,9 +14,10 @@
 	import type { Fuel, PropertyKind } from '../server/db/schema';
 	import type { CostItemHistory, CostItemSummary } from '../server/operating-costs/cost-items';
 
-	// The one form of a Beleg, for creating (/belege/neu) and editing (/belege/[id]). The key and
-	// circle selects offer "Standard der Kostenart", which the action resolves to the category's
-	// defaults. Keys and circles are narrowed to the chosen property. Earlier items feed the
+	// The one form of a Beleg, for creating (/belege/neu) and editing (/belege/[id]). The key select
+	// offers "Standard der Kostenart", which the action resolves to the category's default. The
+	// circle select starts on the category's default circle and names it; it only shows for a
+	// property with circles. Keys and circles are narrowed to the chosen property. Earlier items feed the
 	// suggestions of the text fields and, when creating, the "Übernehmen" of the last item of the
 	// chosen property and category.
 
@@ -45,7 +46,13 @@
 			ownershipShare?: number | null;
 			ownershipShareTotal?: number | null;
 		}[];
-		categories: { id: string; name: string; betrkvItem: number | null; allocable: boolean }[];
+		categories: {
+			id: string;
+			name: string;
+			betrkvItem: number | null;
+			allocable: boolean;
+			billingCircleId: string | null;
+		}[];
 		keys: { id: string; name: string; propertyId: string | null }[];
 		circles: { id: string; name: string; propertyId: string; propertyName: string }[];
 		item?: CostItemSummary;
@@ -104,6 +111,27 @@
 		property?.kind === 'condominium' || (item?.associationTotal ?? null) !== null
 	);
 
+	/** The circle the category gives a Beleg of the chosen property; '' for all units. */
+	const defaultCircle = $derived.by(() => {
+		const circle = categories.find((candidate) => candidate.id === categoryId)?.billingCircleId;
+		return propertyCircles.some((candidate) => candidate.id === circle) ? circle! : '';
+	});
+	/** The circle select follows the category and property until the user picks one. */
+	// svelte-ignore state_referenced_locally
+	let circlePicked = $state(values?.billingCircleId !== undefined || item !== undefined);
+	// svelte-ignore state_referenced_locally
+	let circleChoice = $state(
+		values?.billingCircleId ?? (item ? (item.billingCircleId ?? '') : defaultCircle)
+	);
+	$effect(() => {
+		// A circle of another property cannot stay chosen.
+		if (circleChoice && !propertyCircles.some((circle) => circle.id === circleChoice)) {
+			circleChoice = defaultCircle;
+		} else if (!circlePicked) {
+			circleChoice = defaultCircle;
+		}
+	});
+
 	/** The allocable checkbox follows the category until the user ticks it. */
 	function categoryChanged() {
 		const category = categories.find((candidate) => candidate.id === categoryId);
@@ -148,7 +176,8 @@
 		setField('supplier', lastItem.supplier ?? '');
 		setField('amount', formatCentsPlain(lastItem.amount));
 		setField('allocationKeyId', lastItem.allocationKeyId);
-		setField('billingCircleId', lastItem.billingCircleId ?? '');
+		circleChoice = lastItem.billingCircleId ?? '';
+		circlePicked = true;
 	}
 
 	const fuelChoice = $derived(value('fuel', item?.fuel ?? ''));
@@ -242,9 +271,6 @@
 		return `${formatShareOf(keyShare, keyTotal)} von ${formatCents(total)} sind ${formatCents(share)}${differs ? `; eingetragen sind ${formatCents(amount)}` : ''}.`;
 	});
 	const keyChoice = $derived(value('allocationKeyId', item?.allocationKeyId ?? ''));
-	const circleChoice = $derived(
-		value('billingCircleId', item ? (item.billingCircleId ?? '') : CIRCLE_FROM_CATEGORY)
-	);
 </script>
 
 <form
@@ -307,19 +333,32 @@
 				{/each}
 			</select>
 		</Field>
-		<Field label="Abrechnungskreis" error={errors?.billingCircleId}>
-			<select name="billingCircleId" aria-invalid={errors?.billingCircleId ? 'true' : undefined}>
-				<option value={CIRCLE_FROM_CATEGORY} selected={circleChoice === CIRCLE_FROM_CATEGORY}>
-					Standard der Kostenart
-				</option>
-				<option value="" selected={circleChoice === ''}>Alle Einheiten des Objekts</option>
-				{#each propertyCircles as circle (circle.id)}
-					<option value={circle.id} selected={circleChoice === circle.id}>
-						{circle.propertyName} – {circle.name}
+		{#if propertyCircles.length > 0}
+			<Field
+				label="Abrechnungskreis"
+				error={errors?.billingCircleId}
+				hint="Welche Einheiten sich diesen Beleg teilen. Ohne Abrechnungskreis zahlen alle Einheiten des Objekts mit. „Vorgabe“ markiert die Einstellung der Kostenart."
+			>
+				<select
+					name="billingCircleId"
+					bind:value={circleChoice}
+					onchange={() => (circlePicked = true)}
+					aria-invalid={errors?.billingCircleId ? 'true' : undefined}
+				>
+					<option value="">
+						Alle Einheiten des Objekts{defaultCircle === '' ? ' (Vorgabe)' : ''}
 					</option>
-				{/each}
-			</select>
-		</Field>
+					{#each propertyCircles as circle (circle.id)}
+						<option value={circle.id}>
+							{circle.name}{defaultCircle === circle.id ? ' (Vorgabe)' : ''}
+						</option>
+					{/each}
+				</select>
+			</Field>
+		{:else}
+			<!-- Without circles every Beleg of the property goes to all its units. -->
+			<input type="hidden" name="billingCircleId" value="" />
+		{/if}
 	</FormSection>
 
 	<FormSection
