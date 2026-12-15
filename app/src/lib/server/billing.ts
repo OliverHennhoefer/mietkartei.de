@@ -167,14 +167,15 @@ const writablePrefixes = [
 /**
  * Form actions that still work while the account is read-only: leaving the service (deleting or
  * leaving the account), securing the sign-in (name, email, password), withdrawing an API key's
- * access or the assistant's stored key, turning the Fristen mail off (or on: it only reads), removing a channel of the Hinweise
+ * access, the assistant's stored key or its access to the account's data (the action itself refuses
+ * anything but going back to 'help'), turning the Fristen mail off (or on: it only reads), removing a channel of the Hinweise
  * and moving their hour must never depend on paying.
  */
 const writableActions = new Map([
 	['/einstellungen/konto', new Set(['delete', 'leave'])],
 	['/einstellungen/profil', new Set(['profile', 'password'])],
 	['/einstellungen/ki-assistenten', new Set(['revoke'])],
-	['/einstellungen/zugaenge', new Set(['deleteAssistantKey'])],
+	['/einstellungen/zugaenge', new Set(['deleteAssistantKey', 'assistantRole'])],
 	['/einstellungen/benachrichtigungen', new Set(['mail', 'remove', 'timing'])]
 ]);
 
@@ -205,7 +206,7 @@ export function refusesWrite(
 	return !writableActions.get(path)?.has(action);
 }
 
-const READ_ONLY_MESSAGE = 'Dein Konto ist nur noch lesbar, bis ein Abo abgeschlossen ist.';
+export const READ_ONLY_MESSAGE = 'Dein Konto ist nur noch lesbar, bis ein Abo abgeschlossen ist.';
 
 /**
  * The billing columns of the account, and whether its owner's address makes it free; undefined

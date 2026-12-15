@@ -35,7 +35,10 @@ const env = vi.hoisted(() => ({
 	MAIL_TRANSPORT: 'outbox',
 	ASSISTANT_PROVIDER: '' as '' | 'anthropic',
 	ASSISTANT_API_KEY: '',
-	ASSISTANT_KEY_SECRET: ''
+	ASSISTANT_KEY_SECRET: '',
+	STRIPE_SECRET_KEY: '',
+	STRIPE_PRICE_ID: '',
+	BILLING_REQUIRED: false
 }));
 // The other variables keep their defaults; these follow what a test sets.
 vi.mock('$app/env/private', async (importOriginal) => {
@@ -348,7 +351,10 @@ describe('transfer', () => {
 			Object.assign(env, {
 				ASSISTANT_PROVIDER: '',
 				ASSISTANT_API_KEY: '',
-				ASSISTANT_KEY_SECRET: ''
+				ASSISTANT_KEY_SECRET: '',
+				STRIPE_SECRET_KEY: '',
+				STRIPE_PRICE_ID: '',
+				BILLING_REQUIRED: false
 			});
 		});
 
@@ -392,6 +398,24 @@ describe('transfer', () => {
 				.from(accounts)
 				.where(eq(accounts.id, 'a'));
 			expect(account.role).toBe('write');
+			expect(await role({ role: 'help' })).toEqual({ data: { assistantRoleChanged: true } });
+		});
+
+		it('may only lose access while the account is read-only', async () => {
+			Object.assign(env, { ASSISTANT_PROVIDER: 'anthropic', ASSISTANT_API_KEY: 'key' });
+			expect(await role({ role: 'read', consent: 'on' })).toEqual({
+				data: { assistantRoleChanged: true }
+			});
+			Object.assign(env, {
+				STRIPE_SECRET_KEY: 'sk_test',
+				STRIPE_PRICE_ID: 'price',
+				BILLING_REQUIRED: true
+			});
+			await db.update(accounts).set({ subscriptionStatus: 'canceled' }).where(eq(accounts.id, 'a'));
+			expect(await role({ role: 'write', consent: 'on' })).toMatchObject({
+				fail: 403,
+				data: { refused: expect.stringContaining('nur noch lesbar') }
+			});
 			expect(await role({ role: 'help' })).toEqual({ data: { assistantRoleChanged: true } });
 		});
 

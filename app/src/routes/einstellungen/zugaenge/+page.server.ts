@@ -23,6 +23,7 @@ import {
 } from '#lib/server/assistant/keys.ts';
 import { providerInfo, providers } from '#lib/server/assistant/providers.ts';
 import { confirmPassword } from '#lib/server/auth.ts';
+import { apiReadOnly, READ_ONLY_MESSAGE } from '#lib/server/billing.ts';
 import {
 	accessEndedMail,
 	changeRole,
@@ -207,6 +208,9 @@ export const actions: Actions = {
 		if (typeof role !== 'string' || !assistantRoleValues.includes(role))
 			return fail(400, { refused: 'Bitte wähle eine gültige Rolle aus.' });
 		const typed = role as keyof typeof assistantRoleLabels;
+		// A read-only account may take the assistant's access away, never widen it.
+		if (typed !== 'help' && (await apiReadOnly(locals.db, auditContext(locals).accountId)))
+			return fail(403, { refused: READ_ONLY_MESSAGE });
 		const settings = await roleSettings(locals.db, auditContext(locals).accountId);
 		const consentNeeded = typed !== 'help' && (settings.role !== typed || settings.consentMissing);
 		if (consentNeeded && form.get('consent') !== 'on')
