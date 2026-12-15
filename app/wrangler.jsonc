@@ -28,7 +28,10 @@
 		"MAIL_TRANSPORT": "resend",
 		"MAIL_FROM": "noreply@mietkartei.de",
 		"STRIPE_PRICE_ID": "price_1UTPZ8HkVR9ErMZWMjxrzJPD",
-		"STRIPE_YEARLY_PRICE_ID": "price_1UUXTHHkVR9ErMZW5jBwYL8y"
+		"STRIPE_YEARLY_PRICE_ID": "price_1UUXTHHkVR9ErMZW5jBwYL8y",
+		// The help assistant answers with Gemini; the key is the secret ASSISTANT_API_KEY. Without
+		// it the app shows no assistant. See .github/DEPLOYMENT.md.
+		"ASSISTANT_PROVIDER": "gemini"
 	},
 	"assets": { "binding": "ASSETS" },
 	// A request may use at most 10 s of CPU instead of the default 30 s. The slowest real path, a
