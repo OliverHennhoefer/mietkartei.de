@@ -3415,6 +3415,7 @@ export async function createDemoData(
 		['tasks', taskRows.length + portalDamageRows.length],
 		['serviceProviders', serviceProviderRows.length],
 		['costCategories', 1],
+		['billingCircles', 1],
 		['applicants', applicantRows.length],
 		['viewingSlots', slotRows.length]
 	];
