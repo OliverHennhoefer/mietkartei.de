@@ -27,9 +27,8 @@
 	</EmptyState>
 {:else}
 	<p class="muted">
-		Den Umlageschlüssel kannst du auf „Standard der Kostenart“ lassen; dann gilt die Einstellung der
-		Kostenart. Mit „Speichern und nächsten Beleg“ bleiben Objekt und Zeitraum für den nächsten Beleg
-		erhalten.
+		Umlageschlüssel und Abrechnungskreis übernimmt der Beleg aus der Kostenart. Mit „Speichern und
+		nächsten Beleg“ bleiben Objekt und Zeitraum für den nächsten Beleg erhalten.
 	</p>
 	{#key fresh.visit}
 		<CostItemForm

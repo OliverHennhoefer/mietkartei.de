@@ -117,7 +117,7 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	const categoryName = `Treppenhausreinigung ${suffix}`;
 	await page.getByLabel('Bezeichnung').fill(categoryName);
 	await page
-		.getByRole('combobox', { name: 'Standard-Abrechnungskreis' })
+		.getByRole('combobox', { name: 'Abrechnungskreis (Vorgabe)' })
 		.selectOption({ label: `${propertyName} – ${circleName}` });
 	await page.getByRole('button', { name: 'Kostenart anlegen' }).click();
 	await expect(page).toHaveURL(/\/betriebskosten\/kostenarten$/);
@@ -139,6 +139,10 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 		'Alle Einheiten des Objekts',
 		`${circleName} (Vorgabe)`
 	]);
+	// Without a key of its own, the category leaves the choice of the key to the Beleg.
+	await expect(
+		page.getByRole('combobox', { name: 'Umlageschlüssel' }).locator('option:checked')
+	).toHaveText('– bitte wählen –');
 
 	// The unit's page leads to its meters; the tab shows all of the property.
 	await page.goto(`/objekte/${propertyId}/einheiten/${unitId}`);
@@ -205,6 +209,9 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	await expect(page.getByLabel('Zeitraum bis')).toHaveValue('2025-12-31');
 	await page.waitForLoadState('networkidle');
 	await page.getByRole('combobox', { name: 'Kostenart' }).selectOption({ label: '1 Grundsteuer' });
+	await expect(
+		page.getByRole('combobox', { name: 'Umlageschlüssel' }).locator('option:checked')
+	).toHaveText('Wohnfläche (Vorgabe)');
 	await page.getByRole('combobox', { name: 'Abrechnungskreis' }).selectOption({
 		label: circleName
 	});

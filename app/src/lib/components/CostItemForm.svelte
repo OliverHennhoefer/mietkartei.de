@@ -14,10 +14,9 @@
 	import type { Fuel, PropertyKind } from '../server/db/schema';
 	import type { CostItemHistory, CostItemSummary } from '../server/operating-costs/cost-items';
 
-	// The one form of a Beleg, for creating (/belege/neu) and editing (/belege/[id]). The key select
-	// offers "Standard der Kostenart", which the action resolves to the category's default. The
-	// circle select starts on the category's default circle and names it; it only shows for a
-	// property with circles. Keys and circles are narrowed to the chosen property. Earlier items feed the
+	// The one form of a Beleg, for creating (/belege/neu) and editing (/belege/[id]). The key and
+	// circle selects start on the category's defaults and mark them as "Vorgabe"; the circle select
+	// only shows for a property with circles. Keys and circles are narrowed to the chosen property. Earlier items feed the
 	// suggestions of the text fields and, when creating, the "Übernehmen" of the last item of the
 	// chosen property and category.
 
@@ -51,6 +50,7 @@
 			name: string;
 			betrkvItem: number | null;
 			allocable: boolean;
+			allocationKeyId: string | null;
 			billingCircleId: string | null;
 		}[];
 		keys: { id: string; name: string; propertyId: string | null }[];
@@ -110,6 +110,25 @@
 	const condominium = $derived(
 		property?.kind === 'condominium' || (item?.associationTotal ?? null) !== null
 	);
+
+	/** The key the category gives a Beleg of the chosen property; '' when it has none for it. */
+	const defaultKey = $derived.by(() => {
+		const key = categories.find((candidate) => candidate.id === categoryId)?.allocationKeyId;
+		return propertyKeys.some((candidate) => candidate.id === key) ? key! : '';
+	});
+	/** The key select follows the category and property until the user picks one. */
+	// svelte-ignore state_referenced_locally
+	let keyPicked = $state(values?.allocationKeyId !== undefined || item !== undefined);
+	// svelte-ignore state_referenced_locally
+	let keyChoice = $state(values?.allocationKeyId ?? item?.allocationKeyId ?? defaultKey);
+	$effect(() => {
+		// A key of another property cannot stay chosen.
+		if (keyChoice && !propertyKeys.some((key) => key.id === keyChoice)) {
+			keyChoice = defaultKey;
+		} else if (!keyPicked) {
+			keyChoice = defaultKey;
+		}
+	});
 
 	/** The circle the category gives a Beleg of the chosen property; '' for all units. */
 	const defaultCircle = $derived.by(() => {
@@ -175,7 +194,8 @@
 		);
 		setField('supplier', lastItem.supplier ?? '');
 		setField('amount', formatCentsPlain(lastItem.amount));
-		setField('allocationKeyId', lastItem.allocationKeyId);
+		keyChoice = lastItem.allocationKeyId;
+		keyPicked = true;
 		circleChoice = lastItem.billingCircleId ?? '';
 		circlePicked = true;
 	}
@@ -270,7 +290,6 @@
 		const differs = amount !== undefined && Math.abs(amount - share) > 100;
 		return `${formatShareOf(keyShare, keyTotal)} von ${formatCents(total)} sind ${formatCents(share)}${differs ? `; eingetragen sind ${formatCents(amount)}` : ''}.`;
 	});
-	const keyChoice = $derived(value('allocationKeyId', item?.allocationKeyId ?? ''));
 </script>
 
 <form
@@ -326,10 +345,18 @@
 			</p>
 		{/if}
 		<Field label="Umlageschlüssel" error={errors?.allocationKeyId}>
-			<select name="allocationKeyId" aria-invalid={errors?.allocationKeyId ? 'true' : undefined}>
-				<option value="" selected={keyChoice === ''}>Standard der Kostenart</option>
+			<select
+				name="allocationKeyId"
+				bind:value={keyChoice}
+				onchange={() => (keyPicked = true)}
+				aria-invalid={errors?.allocationKeyId ? 'true' : undefined}
+				required
+			>
+				{#if keyChoice === ''}
+					<option value="" disabled>– bitte wählen –</option>
+				{/if}
 				{#each propertyKeys as key (key.id)}
-					<option value={key.id} selected={keyChoice === key.id}>{key.name}</option>
+					<option value={key.id}>{key.name}{defaultKey === key.id ? ' (Vorgabe)' : ''}</option>
 				{/each}
 			</select>
 		</Field>
@@ -337,7 +364,7 @@
 			<Field
 				label="Abrechnungskreis"
 				error={errors?.billingCircleId}
-				hint="Welche Einheiten sich diesen Beleg teilen. Ohne Abrechnungskreis zahlen alle Einheiten des Objekts mit. „Vorgabe“ markiert die Einstellung der Kostenart."
+				hint="Welche Einheiten sich diesen Beleg teilen. Ohne Abrechnungskreis zahlen alle Einheiten des Objekts mit. „Vorgabe“ ist die Einstellung der Kostenart."
 			>
 				<select
 					name="billingCircleId"

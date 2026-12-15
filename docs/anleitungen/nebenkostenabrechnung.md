@@ -8,7 +8,7 @@ description: "Anleitung für die Nebenkostenabrechnung (Betriebskostenabrechnung
 Die Nebenkostenabrechnung, genauer Betriebskostenabrechnung, verteilt die Kosten eines Hauses auf die Mieter und verrechnet sie mit den Vorauszahlungen. In mietkartei erfasst du dafür die Rechnungen des Jahres. Den Rest rechnet mietkartei und zeigt zu jedem Betrag den Rechenweg.
 
 !!! tip "Ohne Konto"
-    Du willst nur eine einzelne Abrechnung, ohne mietkartei zu nutzen? Mit dem Rechner kannst du die [Nebenkostenabrechnung kostenlos erstellen](https://mietkartei.de/nebenkostenabrechnung/erstellen/), ohne Anmeldung und mit einem fertigen PDF für jeden Mieter.
+Du willst nur eine einzelne Abrechnung, ohne mietkartei zu nutzen? Mit dem Rechner kannst du die [Nebenkostenabrechnung kostenlos erstellen](https://mietkartei.de/nebenkostenabrechnung/erstellen/), ohne Anmeldung und mit einem fertigen PDF für jeden Mieter.
 
 ![Entwurf einer Betriebskostenabrechnung mit Gesamtkosten, umlagefähigen Kosten, Leerstand, CO₂-Anteil, Nachzahlungen und Guthaben](../assets/screenshots/abrechnung-entwurf.png)
 
@@ -28,7 +28,7 @@ Hast du die letzte Abrechnung mit dem [kostenlosen Rechner](https://mietkartei.d
 
 ## 1. Umlageschlüssel prüfen
 
-Jede Kostenart hat einen Standardschlüssel: Heizung und Warmwasser nach Verbrauch und Fläche (70/30), alles andere nach Wohnfläche. Brauchst du etwas anderes, etwa Müll nach Personen, änderst du das einmal bei der Kostenart, bevor du die Belege erfasst. Jeder Beleg übernimmt den Schlüssel beim Speichern. Bei Belegen, die du schon erfasst hast, änderst du den Schlüssel im Beleg selbst. Welche Schlüssel es gibt und wann welcher passt, steht unter [Umlageschlüssel](umlageschluessel.md).
+Jede Kostenart gibt einen Umlageschlüssel vor: Heizung und Warmwasser nach Verbrauch und Fläche (70/30), alles andere nach Wohnfläche. Brauchst du etwas anderes, etwa Müll nach Personen, änderst du das einmal bei der Kostenart, bevor du die Belege erfasst. Jeder Beleg übernimmt den Schlüssel beim Speichern. Bei Belegen, die du schon erfasst hast, änderst du den Schlüssel im Beleg selbst. Welche Schlüssel es gibt und wann welcher passt, steht unter [Umlageschlüssel](umlageschluessel.md).
 
 ## 2. Belege erfassen
 

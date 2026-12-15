@@ -71,7 +71,7 @@ export type CategoryDefaults = {
 
 /**
  * Fills in what the form left to the category: the key when none was chosen, the circle when
- * "Standard der Kostenart" was chosen, and the CO₂ kg from the kWh when the invoice did not
+ * the circle was left to the category, and the CO₂ kg from the kWh when the invoice did not
  * state them. Undefined when neither the form nor the category names a key.
  */
 export function applyCategoryDefaults<T extends CostItemChoice>(

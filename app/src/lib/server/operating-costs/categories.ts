@@ -62,8 +62,9 @@ export async function getCategory(
 
 /**
  * The category with its defaults as they apply to a cost item of the property. Categories belong
- * to the account, a circle to one property: a default circle of another property does not apply,
- * so the item goes to all units of its own property.
+ * to the account, a circle and a custom key to one property: a default of another property does
+ * not apply. Without the circle the item goes to all units of its property; without the key it
+ * needs one chosen.
  */
 export async function getCategoryForProperty(
 	db: Database,
@@ -72,18 +73,35 @@ export async function getCategoryForProperty(
 	propertyId: string
 ): Promise<CostCategoryWithUsage | undefined> {
 	const category = await getCategory(db, accountId, categoryId);
-	if (!category?.billingCircleId) return category;
-	const [circle] = await db
-		.select({ id: billingCircles.id })
-		.from(billingCircles)
-		.where(
-			and(
-				eq(billingCircles.accountId, accountId),
-				eq(billingCircles.id, category.billingCircleId),
-				eq(billingCircles.propertyId, propertyId)
-			)
-		);
-	return circle ? category : { ...category, billingCircleId: null };
+	if (!category) return undefined;
+	const [key] = category.allocationKeyId
+		? await db
+				.select({ propertyId: allocationKeys.propertyId })
+				.from(allocationKeys)
+				.where(
+					and(
+						eq(allocationKeys.accountId, accountId),
+						eq(allocationKeys.id, category.allocationKeyId)
+					)
+				)
+		: [];
+	const [circle] = category.billingCircleId
+		? await db
+				.select({ propertyId: billingCircles.propertyId })
+				.from(billingCircles)
+				.where(
+					and(
+						eq(billingCircles.accountId, accountId),
+						eq(billingCircles.id, category.billingCircleId)
+					)
+				)
+		: [];
+	const keyApplies = key && (key.propertyId === null || key.propertyId === propertyId);
+	return {
+		...category,
+		allocationKeyId: keyApplies ? category.allocationKeyId : null,
+		billingCircleId: circle?.propertyId === propertyId ? category.billingCircleId : null
+	};
 }
 
 /** Whether the key and circle of the input exist in the account; the name must be free. */

@@ -34,7 +34,7 @@ export function costItemFailure(
 	return { errors, values };
 }
 
-/** Parses the form and resolves "Standard der Kostenart" against the chosen category. */
+/** Parses the form and fills in what was left to the category. */
 export async function parseCostItemForm(
 	db: Database,
 	accountId: string,

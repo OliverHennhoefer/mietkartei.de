@@ -39,10 +39,14 @@
 		aria-invalid={errors?.betrkvItem ? 'true' : undefined}
 	/>
 </Field>
-<Field label="Standard-Umlageschlüssel" error={errors?.allocationKeyId}>
+<Field
+	label="Umlageschlüssel (Vorgabe)"
+	error={errors?.allocationKeyId}
+	hint="Neue Belege dieser Kostenart starten mit diesem Schlüssel. Ein Schlüssel eines Objekts gilt nur für Belege dieses Objekts."
+>
 	<select name="allocationKeyId" aria-invalid={errors?.allocationKeyId ? 'true' : undefined}>
 		<option value="" selected={value('allocationKeyId', category?.allocationKeyId ?? '') === ''}>
-			Kein Standard
+			Keine Vorgabe
 		</option>
 		{#each keys as key (key.id)}
 			<option
@@ -55,9 +59,9 @@
 	</select>
 </Field>
 <Field
-	label="Standard-Abrechnungskreis"
+	label="Abrechnungskreis (Vorgabe)"
 	error={errors?.billingCircleId}
-	hint="Die Vorgabe für neue Belege dieser Kostenart: welche Einheiten sich die Kosten teilen. Ein Abrechnungskreis gilt nur für Belege seines Objekts; bei anderen Objekten werden die Kosten auf alle Einheiten verteilt."
+	hint="Neue Belege dieser Kostenart starten mit diesem Abrechnungskreis. Er gilt nur für Belege seines Objekts; bei anderen Objekten zahlen alle Einheiten mit."
 >
 	<select name="billingCircleId" aria-invalid={errors?.billingCircleId ? 'true' : undefined}>
 		<option value="" selected={value('billingCircleId', category?.billingCircleId ?? '') === ''}>

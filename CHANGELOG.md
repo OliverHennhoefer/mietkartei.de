@@ -12,11 +12,11 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Geändert
 
-- Abrechnungskreis im Beleg verständlicher: Die Auswahl „Standard der Kostenart“ entfällt. Stattdessen ist der Abrechnungskreis der Kostenart vorausgewählt und mit „Vorgabe“ markiert, ein Hinweis erklärt das Feld. Bei einem Objekt ohne Abrechnungskreise erscheint das Feld nicht mehr.
+- Umlageschlüssel und Abrechnungskreis im Beleg verständlicher: Die Auswahl „Standard der Kostenart“ entfällt. Stattdessen sind die Einstellungen der Kostenart vorausgewählt und mit „Vorgabe“ markiert, ein Hinweis erklärt den Abrechnungskreis. Hat die Kostenart keinen Umlageschlüssel, fragt der Beleg nach einem. Bei einem Objekt ohne Abrechnungskreise erscheint das Feld nicht mehr. In den Kostenarten heißen die Spalten und Felder entsprechend „Umlageschlüssel (Vorgabe)“ und „Abrechnungskreis (Vorgabe)“.
 
 ### Behoben
 
-- Hat eine Kostenart einen Standard-Abrechnungskreis, lassen sich ihre Belege für andere Objekte wieder speichern, auch über die REST-API. Bisher kam die Meldung, der Abrechnungskreis gehöre nicht zum Objekt; jetzt werden diese Belege auf alle Einheiten ihres Objekts verteilt.
+- Gibt eine Kostenart einen Abrechnungskreis oder einen eigenen Umlageschlüssel eines Objekts vor, lassen sich ihre Belege für andere Objekte wieder speichern, auch über die REST-API. Bisher kam die Meldung, Kreis oder Schlüssel gehörten nicht zum Objekt; jetzt gilt die Vorgabe nur für ihr eigenes Objekt.
 
 ## [0.10.0] - 2026-12-15
 
