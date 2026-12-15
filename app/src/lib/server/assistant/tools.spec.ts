@@ -42,14 +42,24 @@ describe('chat tools', () => {
 		expect(actionLabelFor('delete_lease')).toBe('Löschen (delete_lease)');
 	});
 
-	it('tells a reader that it may only read', () => {
-		expect(chatTools('read').at(-1)!.description).toContain('only read');
-		expect(chatTools('write').at(-1)!.description).toContain('confirms or discards');
+	it('omits search_tools and call_tool in read mode and includes them in write mode', () => {
+		const readNames = chatTools('read').map((tool) => tool.name);
+		expect(readNames).not.toContain('search_tools');
+		expect(readNames).not.toContain('call_tool');
+		const writeTools = chatTools('write');
+		expect(writeTools.map((tool) => tool.name)).toContain('search_tools');
+		expect(writeTools.at(-1)!.name).toBe('call_tool');
+		expect(writeTools.at(-1)!.description).toContain('confirm or discard');
 	});
 
-	it('finds the operations for a task, the writing ones only for a writer', () => {
-		const write = searchTools(chatCaller(ownerA, 'write'), 'create task');
+	it('finds write operations only for a writer (with umlauts and German labels), and reads for a reader', () => {
+		const writer = chatCaller(ownerA, 'write');
+		const write = searchTools(writer, 'create task');
 		expect(write[0]).toMatchObject({ name: 'create_task', changesData: true });
+		// Write-mode search skips native read tools so all slots go to write tools.
+		expect(write.every((tool) => tool.changesData)).toBe(true);
+		expect(searchTools(writer, 'Zaehlerstand erfassen')[0]?.name).toBe('record_meter_reading');
+		expect(searchTools(writer, 'Zahlung verbuchen')[0]?.name).toBe('record_payment');
 		expect(searchTools(chatCaller(ownerA, 'read'), 'create task')).not.toContainEqual(
 			expect.objectContaining({ name: 'create_task' })
 		);
@@ -80,8 +90,11 @@ describe('chat tools', () => {
 			required: ['id']
 		});
 		expect(JSON.stringify(tools)).not.toContain('"format"');
+		expect(JSON.stringify(tools)).not.toContain('"maxLength"');
 		expect(tools.map((tool) => tool.name)).not.toContain('create_task');
-		expect(tools.map((tool) => tool.name)).toContain('search_tools');
+		expect(tools.map((tool) => tool.name)).toContain('list_bank_accounts');
+		expect(tools.map((tool) => tool.name)).toContain('list_meter_readings');
+		expect(tools.map((tool) => tool.name)).toContain('list_audit_log');
 		// Called by its own name, it reads at once.
 		const read = await runChatTool(
 			db,
@@ -96,7 +109,7 @@ describe('chat tools', () => {
 			{ name: 'get_lease', input: {} },
 			{ origin, mayPropose: false }
 		);
-		expect(refused.output).toMatch(/^Fehler: /);
+		expect(refused).toMatchObject({ output: expect.stringMatching(/^Fehler: /), isError: true });
 	});
 
 	it('answers a search and refuses unknown or file-transfer tools in words', async () => {
@@ -176,9 +189,9 @@ describe('chat tools', () => {
 		expect(wrong.output).toMatch(/^Fehler: /);
 	});
 
-	it('cuts long results', async () => {
+	it('trims long results at item boundaries as valid JSON with truncation metadata', async () => {
 		await db.insert(tasks).values(
-			Array.from({ length: 80 }, (_, index) => ({
+			Array.from({ length: 160 }, (_, index) => ({
 				accountId: 'a',
 				title: `Aufgabe ${index} ${'x'.repeat(190)}`
 			}))
@@ -186,11 +199,20 @@ describe('chat tools', () => {
 		const read = await runChatTool(
 			db,
 			chatCaller(ownerA, 'read'),
-			{ name: 'call_tool', input: { name: 'list_tasks', arguments: '{}' } },
+			{ name: 'list_tasks', input: {} },
 			{ origin, mayPropose: false }
 		);
-		expect(read.output.length).toBeLessThan(RESULT_MAX + 100);
-		expect(read.output).toContain('gekürzt');
+		expect(read.output.length).toBeLessThanOrEqual(RESULT_MAX);
+		const parsed = JSON.parse(read.output) as {
+			items: unknown[];
+			_truncated: { shown: number; total: number; hint: string };
+		};
+		expect(parsed._truncated).toMatchObject({
+			total: 160,
+			hint: expect.stringContaining('gekürzt')
+		});
+		expect(parsed.items.length).toBe(parsed._truncated.shown);
+		expect(parsed._truncated.shown).toBeLessThan(160);
 	});
 
 	it('refuses a change to a reader and only proposes it to a writer', async () => {
@@ -200,7 +222,7 @@ describe('chat tools', () => {
 			{ name: 'call_tool', input: { name: 'create_task', arguments: '{"title":"x"}' } },
 			{ origin, mayPropose: true }
 		);
-		expect(refused.output).toContain('nur lesen');
+		expect(refused).toMatchObject({ output: expect.stringContaining('nur lesen'), isError: true });
 		const proposed = await propose();
 		expect(proposed.pending).toMatchObject({
 			tool: 'create_task',
@@ -235,7 +257,10 @@ describe('chat tools', () => {
 			{ name: 'call_tool', input: { name: 'create_task', arguments: '{"title":"y"}' } },
 			{ origin, mayPropose: false }
 		);
-		expect(second.output).toContain('nur eine Änderung');
+		expect(second).toMatchObject({
+			output: expect.stringContaining('nur eine Änderung'),
+			isError: true
+		});
 	});
 
 	it('runs a confirmed change once, for the user who asked only', async () => {
@@ -279,10 +304,32 @@ describe('chat tools', () => {
 		expect(await db.select().from(assistantActions)).toEqual([]);
 	});
 
-	it('reports a change that fails, e.g. on wrong input', async () => {
-		const { pending } = await propose(ownerA, '');
+	it('rejects invalid write inputs before proposing and reports runtime failures on confirm', async () => {
+		const invalid = await propose(ownerA, '');
+		expect(invalid).toMatchObject({
+			isError: true,
+			output: expect.stringContaining('Ungültige Eingabe')
+		});
+		expect(invalid.pending).toBeUndefined();
+		expect(await db.select().from(assistantActions)).toEqual([]);
+
+		// Valid schema, but the target record does not exist when confirmed.
+		const missing = await runChatTool(
+			db,
+			chatCaller(ownerA, 'write'),
+			{
+				name: 'call_tool',
+				input: {
+					name: 'complete_task',
+					arguments: '{"id":"missing-task"}',
+					summary: 'Aufgabe erledigen'
+				}
+			},
+			{ origin, mayPropose: true }
+		);
+		expect(missing.pending).toBeDefined();
 		expect(
-			await decideAction(db, chatCaller(ownerA, 'write'), pending!.id, true, origin)
-		).toMatchObject({ ok: false, status: 400 });
+			await decideAction(db, chatCaller(ownerA, 'write'), missing.pending!.id, true, origin)
+		).toMatchObject({ ok: false, status: 404 });
 	});
 });

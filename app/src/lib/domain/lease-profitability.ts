@@ -125,6 +125,10 @@ export type Profitability = {
 	range: DateRange;
 	/** Lowest margin first. */
 	leases: LeaseProfitability[];
+	/** Total matching leases before `limit` (equals `leases.length` when not truncated). */
+	totalLeases: number;
+	/** True when `limit` omitted further leases. */
+	truncated?: boolean;
 	totals: {
 		charged: number;
 		received: number;
@@ -135,6 +139,8 @@ export type Profitability = {
 	};
 	/** Expenses of the whole properties in view that no lease carries: the vacant share and units without area. */
 	unassignedPropertyExpenses: number;
+	/** Non-financing expenses booked to a unit while no lease ran on it. */
+	vacantUnitExpenses: number;
 	/** Expenses for the whole portfolio, left out of every lease. */
 	portfolioExpenses: number;
 	/** Loan payments left out, as they finance and do not run the property. */
@@ -142,6 +148,19 @@ export type Profitability = {
 };
 
 const within = (date: IsoDate, range: DateRange) => date >= range.start && date <= range.end;
+
+/** Splits a multi-year range into calendar-year slices so expenses only hit leases active that year. */
+function expenseSlices(range: DateRange): DateRange[] {
+	if (daysInclusive(range.start, range.end) <= 366) return [range];
+	const firstYear = Number(range.start.slice(0, 4));
+	const lastYear = Number(range.end.slice(0, 4));
+	const slices: DateRange[] = [];
+	for (let year = firstYear; year <= lastYear; year++) {
+		const part = overlap({ start: `${year}-01-01`, end: `${year}-12-31` }, range);
+		if (part) slices.push(part);
+	}
+	return slices;
+}
 
 /** The rows by a key, so each lease reads only its own instead of scanning all of them. */
 function groupBy<T>(rows: readonly T[], key: (row: T) => string | null): Map<string, T[]> {
@@ -158,10 +177,15 @@ function groupBy<T>(rows: readonly T[], key: (row: T) => string | null): Map<str
 
 export function leaseProfitability(
 	input: ProfitabilityInput,
-	options: { range: DateRange; propertyId: string | null }
+	options: {
+		range: DateRange;
+		propertyId: string | null;
+		activeOnly?: boolean;
+		today?: IsoDate;
+		limit?: number;
+	}
 ): Profitability {
 	const { range, propertyId } = options;
-	const rangeDays = daysInclusive(range.start, range.end);
 	const propertyName = new Map(input.properties.map((property) => [property.id, property.name]));
 	const unitById = new Map(input.units.map((unit) => [unit.id, unit]));
 
@@ -180,19 +204,42 @@ export function leaseProfitability(
 		);
 	}
 
+	const slices = expenseSlices(range).map((slice) => ({
+		slice,
+		days: daysInclusive(slice.start, slice.end),
+		ownExpenses: new Map<string, number>()
+	}));
+
 	let financingExpenses = 0;
 	let portfolioExpenses = 0;
-	const ownExpenses = new Map<string, number>();
-	for (const expense of input.expenses) {
+	let ownTotal = 0;
+	const indexedUnitExpenses: {
+		index: number;
+		date: IsoDate;
+		amount: number;
+		category: ExpenseCategory;
+		propertyId: string | null;
+		unitId: string;
+		description: string;
+	}[] = [];
+	for (let index = 0; index < input.expenses.length; index++) {
+		const expense = input.expenses[index];
 		if (!within(expense.date, range)) continue;
 		if (propertyId && expense.propertyId !== propertyId) continue;
 		if (FINANCING.has(expense.category)) financingExpenses += expense.amount;
 		else if (!expense.propertyId) portfolioExpenses += expense.amount;
-		else if (!expense.unitId)
-			ownExpenses.set(
-				expense.propertyId,
-				(ownExpenses.get(expense.propertyId) ?? 0) + expense.amount
-			);
+		else if (!expense.unitId) {
+			ownTotal += expense.amount;
+			const bucket = slices.find((entry) => within(expense.date, entry.slice));
+			if (bucket) {
+				bucket.ownExpenses.set(
+					expense.propertyId,
+					(bucket.ownExpenses.get(expense.propertyId) ?? 0) + expense.amount
+				);
+			}
+		} else {
+			indexedUnitExpenses.push({ ...expense, index, unitId: expense.unitId });
+		}
 	}
 
 	const overdue = new Map(input.balances.map((balance) => [balance.leaseId, balance]));
@@ -211,14 +258,10 @@ export function leaseProfitability(
 		input.reminders.filter((reminder) => within(reminder.date, range)),
 		(reminder) => reminder.leaseId
 	);
-	const expensesOf = groupBy(
-		input.expenses.filter(
-			(expense) => within(expense.date, range) && !FINANCING.has(expense.category)
-		),
-		(expense) => expense.unitId
-	);
-	const assigned = new Map<string, number>();
-	const leases: LeaseProfitability[] = [];
+	const expensesOf = groupBy(indexedUnitExpenses, (expense) => expense.unitId);
+	const matchedUnitExpenses = new Set<number>();
+	let carriedPropertyExpenses = 0;
+	const allLeases: LeaseProfitability[] = [];
 	for (const lease of input.leases) {
 		const unit = unitById.get(lease.unitId);
 		if (!unit || (propertyId && unit.propertyId !== propertyId)) continue;
@@ -259,23 +302,31 @@ export function leaseProfitability(
 		const unitRows = [...unitIds].flatMap((id) =>
 			(expensesOf.get(id) ?? []).filter((expense) => within(expense.date, ran))
 		);
+		for (const row of unitRows) matchedUnitExpenses.add(row.index);
 		const unitExpenses = unitRows.reduce((sum, expense) => sum + expense.amount, 0);
 
 		let propertyShare = 0;
-		for (const leaseUnit of leaseUnits) {
-			const total = propertyWeight.get(leaseUnit.propertyId) ?? 0;
-			const own = ownExpenses.get(leaseUnit.propertyId) ?? 0;
-			if (!total || !own) continue;
-			const share = Math.round((own * weightOf(leaseUnit) * days) / (total * rangeDays));
-			propertyShare += share;
-			assigned.set(leaseUnit.propertyId, (assigned.get(leaseUnit.propertyId) ?? 0) + share);
+		for (const { slice, days: sliceDays, ownExpenses } of slices) {
+			const sliceRan = overlap(ran, slice);
+			if (!sliceRan) continue;
+			const sliceOverlapDays = daysInclusive(sliceRan.start, sliceRan.end);
+			for (const leaseUnit of leaseUnits) {
+				const total = propertyWeight.get(leaseUnit.propertyId) ?? 0;
+				const own = ownExpenses.get(leaseUnit.propertyId) ?? 0;
+				if (!total || !own) continue;
+				const share = Math.round(
+					(own * weightOf(leaseUnit) * sliceOverlapDays) / (total * sliceDays)
+				);
+				propertyShare += share;
+				carriedPropertyExpenses += share;
+			}
 		}
 
 		const floorArea = leaseUnits.reduce((sum, leaseUnit) => sum + (leaseUnit.floorArea ?? 0), 0);
 		const contribution = received - unitExpenses - propertyShare;
 		const perMonth = Math.round(contribution / (days / DAYS_PER_MONTH));
 		const balance = overdue.get(lease.id);
-		leases.push({
+		allLeases.push({
 			leaseId: lease.id,
 			label: lease.label,
 			tenants: lease.parties
@@ -320,8 +371,16 @@ export function leaseProfitability(
 				.map(({ date, amount, category, description }) => ({ date, amount, category, description }))
 		});
 	}
+
+	const asOf = options.today ?? range.end;
+	const filtered = options.activeOnly
+		? allLeases.filter(
+				(lease) => lease.startDate <= asOf && (lease.endDate === null || lease.endDate >= asOf)
+			)
+		: allLeases;
+
 	// Lowest margin first; a lease charged nothing yet goes last.
-	leases.sort(
+	filtered.sort(
 		(a, b) =>
 			(a.margin ?? Infinity) - (b.margin ?? Infinity) ||
 			a.contributionPerMonth - b.contributionPerMonth ||
@@ -329,12 +388,19 @@ export function leaseProfitability(
 	);
 
 	const sum = (pick: (lease: LeaseProfitability) => number) =>
-		leases.reduce((total, lease) => total + pick(lease), 0);
-	const own = [...ownExpenses.values()].reduce((total, amount) => total + amount, 0);
-	const carried = [...assigned.values()].reduce((total, amount) => total + amount, 0);
+		filtered.reduce((total, lease) => total + pick(lease), 0);
+	const vacantUnitExpenses = indexedUnitExpenses.reduce(
+		(total, expense) => (matchedUnitExpenses.has(expense.index) ? total : total + expense.amount),
+		0
+	);
+	const totalLeases = filtered.length;
+	const truncated = options.limit !== undefined && filtered.length > options.limit;
+	const leases = truncated ? filtered.slice(0, options.limit) : filtered;
 	return {
 		range,
 		leases,
+		totalLeases,
+		...(truncated ? { truncated: true } : {}),
 		totals: {
 			charged: sum((lease) => lease.charged),
 			received: sum((lease) => lease.received),
@@ -343,7 +409,8 @@ export function leaseProfitability(
 			contribution: sum((lease) => lease.contribution),
 			overdueToday: sum((lease) => lease.overdueToday)
 		},
-		unassignedPropertyExpenses: own - carried,
+		unassignedPropertyExpenses: ownTotal - carriedPropertyExpenses,
+		vacantUnitExpenses,
 		portfolioExpenses,
 		financingExpenses
 	};

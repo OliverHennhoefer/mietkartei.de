@@ -271,4 +271,108 @@ describe('providers', () => {
 			calls: [{ id: 't1' }]
 		});
 	});
+
+	it('marks tool errors, caches Anthropic static context, forbids tools on final round, and flags truncation', async () => {
+		const tools = [
+			{ name: 'list_tasks', description: 'Liest.', parameters: { type: 'object', properties: {} } },
+			{
+				name: 'get_lease',
+				description: 'Liest einen.',
+				parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+			}
+		];
+		const errorStep = {
+			raw: 'RAW',
+			results: [{ id: 'e1', name: 'get_lease', output: 'Fehler: Missing', isError: true }]
+		};
+		const req = {
+			...base,
+			systemDynamic: 'Quellen: eins',
+			tools,
+			steps: [errorStep],
+			forbidToolCalls: true
+		};
+
+		expect(buildRequest({ ...req, provider: 'anthropic' }).body).toMatchObject({
+			system: [
+				{ type: 'text', text: 'Hilf.', cache_control: { type: 'ephemeral' } },
+				{ type: 'text', text: 'Quellen: eins' }
+			],
+			tools: [{ name: 'list_tasks' }, { name: 'get_lease', cache_control: { type: 'ephemeral' } }],
+			tool_choice: { type: 'none' },
+			messages: [
+				...base.messages,
+				{ role: 'assistant', content: 'RAW' },
+				{
+					role: 'user',
+					content: [
+						{ type: 'tool_result', tool_use_id: 'e1', content: 'Fehler: Missing', is_error: true }
+					]
+				}
+			]
+		});
+		expect(buildRequest({ ...req, provider: 'openai' }).body).toMatchObject({
+			instructions: 'Hilf.\n\nQuellen: eins',
+			tool_choice: 'none'
+		});
+		expect(buildRequest({ ...req, provider: 'gemini' }).body).toMatchObject({
+			systemInstruction: { parts: [{ text: 'Hilf.\n\nQuellen: eins' }] },
+			toolConfig: { functionCallingConfig: { mode: 'NONE' } },
+			contents: [
+				...base.messages.map(() => expect.anything()),
+				'RAW',
+				{
+					role: 'user',
+					parts: [
+						{ functionResponse: { name: 'get_lease', response: { error: 'Fehler: Missing' } } }
+					]
+				}
+			]
+		});
+
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json({
+					stop_reason: 'max_tokens',
+					content: [{ type: 'text', text: 'Abgeschnitten' }]
+				})
+			)
+		);
+		expect(await complete({ ...base, provider: 'anthropic' })).toMatchObject({
+			ok: true,
+			text: 'Abgeschnitten',
+			truncated: true
+		});
+
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json({
+					status: 'incomplete',
+					incomplete_details: { reason: 'max_output_tokens' },
+					output: [{ type: 'message', content: [{ type: 'output_text', text: 'Kurz' }] }]
+				})
+			)
+		);
+		expect(await complete({ ...base, provider: 'openai' })).toMatchObject({
+			ok: true,
+			text: 'Kurz',
+			truncated: true
+		});
+
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json({
+					candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'Halb' }] } }]
+				})
+			)
+		);
+		expect(await complete({ ...base, provider: 'gemini' })).toMatchObject({
+			ok: true,
+			text: 'Halb',
+			truncated: true
+		});
+	});
 });

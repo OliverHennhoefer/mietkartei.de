@@ -144,12 +144,15 @@ describe('assistant', () => {
 		await answer(db, userA, question, { send: ok });
 		const request = ok.mock.calls[0][0 as never] as unknown as {
 			system: string;
+			systemDynamic?: string;
 			messages: unknown;
 			model: string;
 		};
 		expect(request.model).toBe('claude-haiku-5-5');
 		expect(request.messages).toEqual(question);
-		expect(request.system).toContain('https://mietkartei.de/ratgeber/umlagefaehige-nebenkosten/');
+		expect(request.systemDynamic).toContain(
+			'https://mietkartei.de/ratgeber/umlagefaehige-nebenkosten/'
+		);
 		expect(request.system).toContain('/betriebskosten/belege: Betriebskosten › Belege');
 	});
 
@@ -446,7 +449,7 @@ describe('assistant', () => {
 				'call_tool'
 			])
 		);
-		expect(requests[0].system).toContain('Änderungen schlägst du mit call_tool vor');
+		expect(requests[0].system).toContain('schlage die Änderung dann mit call_tool vor');
 		expect(requests[1].steps?.[0]).toMatchObject({
 			raw: ['erste Runde'],
 			results: [{ id: '1', name: 'call_tool', output: expect.stringContaining('Heizung warten') }]
@@ -455,21 +458,27 @@ describe('assistant', () => {
 		expect(await db.select().from(tasks)).toHaveLength(1);
 	});
 
-	it('stops after a few rounds of tools and counts the question once', async () => {
+	it('stops after a few rounds of tools, forbids tool calls on the final round, and counts the question once', async () => {
 		await setAssistantRole(db, contextA, 'read');
 		await recordConsent(db, userA);
-		const looping = vi.fn(async (): Promise<Completion> => ({
-			ok: true,
-			text: '',
-			calls: [{ id: 'x', name: 'search_tools', input: { query: 'tasks' } }],
-			raw: null
-		}));
+		const seen: CompletionRequest[] = [];
+		const looping = vi.fn(async (request: CompletionRequest): Promise<Completion> => {
+			seen.push(structuredClone(request));
+			return {
+				ok: true,
+				text: '',
+				calls: [{ id: 'x', name: 'list_tasks', input: {} }],
+				raw: null
+			};
+		});
 		expect(await answer(db, userA, question, { send: looping })).toMatchObject({
 			ok: true,
 			answer: expect.stringContaining('zu viele Schritte'),
 			used: 1
 		});
 		expect(looping).toHaveBeenCalledTimes(8);
+		expect(seen[0].forbidToolCalls).toBeUndefined();
+		expect(seen[7].forbidToolCalls).toBe(true);
 		const silent = vi.fn(async (): Promise<Completion> => ({
 			ok: true,
 			text: '',
@@ -479,6 +488,44 @@ describe('assistant', () => {
 		expect(await answer(db, userA, question, { send: silent })).toMatchObject({
 			answer: 'Dazu habe ich nichts gefunden.'
 		});
+	});
+
+	it('runs independent read calls in parallel, marks errors, and notes truncated answers', async () => {
+		await setAssistantRole(db, contextA, 'read');
+		await recordConsent(db, userA);
+		const seen: CompletionRequest[] = [];
+		const replies: Completion[] = [
+			{
+				ok: true,
+				text: '',
+				calls: [
+					{ id: 'c1', name: 'list_properties', input: {} },
+					{ id: 'c2', name: 'get_lease', input: {} }
+				],
+				raw: ['parallel']
+			},
+			{
+				ok: true,
+				text: 'Teilantwort',
+				calls: [],
+				raw: null,
+				truncated: true
+			}
+		];
+		const send = vi.fn(async (request: CompletionRequest) => {
+			seen.push(structuredClone(request));
+			return replies.shift()!;
+		});
+		const result = await answer(db, userA, question, { send });
+		expect(result).toMatchObject({
+			ok: true,
+			answer: expect.stringContaining('Teilantwort')
+		});
+		expect(result.ok && result.answer).toContain('wegen der Länge gekürzt');
+		expect(seen[1].steps?.[0].results).toEqual([
+			expect.objectContaining({ id: 'c1', name: 'list_properties', output: '[]' }),
+			expect.objectContaining({ id: 'c2', name: 'get_lease', isError: true })
+		]);
 	});
 
 	it("asks with the account's own key, without the instance's limits or apiBase, and fails closed if unreadable", async () => {

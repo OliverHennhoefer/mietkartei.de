@@ -185,9 +185,12 @@ describe('leaseProfitability', () => {
 		expect(a.contributionPerSqm).toBe(Math.round(a.contributionPerMonth / 60));
 		// The empty half year of the OG, its painter and the loan stay out of every lease.
 		expect(result.unassignedPropertyExpenses).toBe(3650000 - a.propertyShare - b.propertyShare);
+		expect(result.vacantUnitExpenses).toBe(90000);
 		expect(result.financingExpenses).toBe(999999);
 		expect(result.portfolioExpenses).toBe(5000);
 		expect(result.totals.overdueToday).toBe(210000);
+		expect(result.totalLeases).toBe(2);
+		expect(result.truncated).toBeUndefined();
 	});
 
 	it('counts a lease entered later from its ledger start and leaves other properties out', () => {
@@ -237,5 +240,85 @@ describe('leaseProfitability', () => {
 		expect(a.propertyShare).toBe(2 * Math.round(3650000 / 3));
 		expect(a.rentPerSqm).toBeNull();
 		expect(a.contributionPerSqm).toBeNull();
+	});
+
+	it('slices multi-year property expenses by calendar year and supports activeOnly and limit', () => {
+		// Property p2 only existed in 2025 with 100% occupancy; over a 2023–2025 range it must carry
+		// 100% of its 2025 property expense, and an ended 2024 lease of p must carry 0% of p's 2025 expense.
+		const multiRange = { start: '2023-01-01', end: '2025-12-31' };
+		const result = leaseProfitability(
+			{
+				properties: [
+					{ id: 'p1', name: 'Alt' },
+					{ id: 'p2', name: 'Neu' }
+				],
+				units: [
+					{ id: 'u1', propertyId: 'p1', name: 'W1', floorArea: 50 },
+					{ id: 'u2', propertyId: 'p2', name: 'W2', floorArea: 50 }
+				],
+				leases: [
+					{
+						id: 'ended',
+						label: 'W1 · Alt',
+						parties: [{ name: 'Alt Mieter', joinedOn: null, leftOn: null }],
+						unitId: 'u1',
+						extraUnitIds: [],
+						startDate: '2023-01-01',
+						ledgerStart: null,
+						endDate: '2024-12-31'
+					},
+					{
+						id: 'newProp',
+						label: 'W2 · Neu',
+						parties: [{ name: 'Neu Mieter', joinedOn: null, leftOn: null }],
+						unitId: 'u2',
+						extraUnitIds: [],
+						startDate: '2025-01-01',
+						ledgerStart: null,
+						endDate: null
+					}
+				],
+				charges: [rent('ended', '2024-01', 60000), rent('newProp', '2025-01', 60000)],
+				payments: [
+					{ leaseId: 'ended', date: '2024-01-03', amount: 80000 },
+					{ leaseId: 'newProp', date: '2025-01-03', amount: 80000 }
+				],
+				expenses: [
+					{
+						date: '2025-06-01',
+						amount: 100000,
+						category: 'maintenance',
+						propertyId: 'p1',
+						unitId: null,
+						description: 'Dach 2025'
+					},
+					{
+						date: '2025-06-01',
+						amount: 50000,
+						category: 'maintenance',
+						propertyId: 'p2',
+						unitId: null,
+						description: 'Garten 2025'
+					}
+				],
+				balances: [],
+				reminders: []
+			},
+			{ range: multiRange, propertyId: null }
+		);
+		expect(result.leases.find((lease) => lease.leaseId === 'ended')?.propertyShare).toBe(0);
+		expect(result.leases.find((lease) => lease.leaseId === 'newProp')?.propertyShare).toBe(50000);
+		expect(result.unassignedPropertyExpenses).toBe(100000);
+
+		const limited = leaseProfitability(input(), {
+			range,
+			propertyId: null,
+			activeOnly: true,
+			today: '2025-12-15',
+			limit: 1
+		});
+		expect(limited.leases).toHaveLength(1);
+		expect(limited.totalLeases).toBe(2);
+		expect(limited.truncated).toBe(true);
 	});
 });

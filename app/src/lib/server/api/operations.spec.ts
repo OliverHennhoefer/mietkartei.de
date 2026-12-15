@@ -10,7 +10,8 @@ import { createContraAccount } from '../bank/contra-accounts';
 import { createExpense } from '../expenses';
 import { createPayment, listLedger } from '../ledger';
 import { QUOTAS } from '../quotas';
-import { createMeter } from '../operating-costs/meters';
+import { createKey, replaceKeyShares } from '../operating-costs/keys';
+import { createMeter, createReading } from '../operating-costs/meters';
 import { createServiceProvider } from '../service-providers';
 import { createTask } from '../tasks';
 import {
@@ -829,6 +830,83 @@ describe('write operations', () => {
 		expect(listed.transactions).toEqual([
 			expect.objectContaining({ id: next.id, suggestedContraAccountId: taxAccount.id })
 		]);
+	});
+
+	it('reads bank accounts, meter reading history, audit log, custom key shares, and lease handovers', async () => {
+		const [bank] = await db
+			.insert(bankAccounts)
+			.values({
+				accountId: 'a',
+				name: 'Mietkonto',
+				holder: 'Erika Vermieterin',
+				iban: 'DE89370400440532013000'
+			})
+			.returning();
+		expect(await run('list_bank_accounts')).toMatchObject([
+			{ id: bank.id, name: 'Mietkonto', iban: 'DE89370400440532013000' }
+		]);
+
+		const meter = await createMeter(db, contextA, ids.propertyId, {
+			unitId: ids.unitId,
+			kind: 'cold_water',
+			serialNumber: 'W-1',
+			unit: 'm³',
+			location: 'Bad',
+			installedAt: null
+		});
+		if (!meter.ok) throw new Error('meter setup failed');
+		await createReading(db, contextA, meter.id, {
+			readAt: '2025-12-31',
+			value: 123.5,
+			estimated: false,
+			note: 'Jahresende'
+		});
+		expect(await run('list_meter_readings', { id: meter.id })).toMatchObject({
+			meter: { id: meter.id },
+			readings: [{ readAt: '2025-12-31', value: 123.5, note: 'Jahresende' }]
+		});
+		await expect(run('list_meter_readings', { id: 'other' })).rejects.toMatchObject({
+			status: 404
+		});
+
+		const log = (await run('list_audit_log', { limit: 5 })) as { entity: string }[];
+		expect(log.length).toBeGreaterThan(0);
+		expect(log.length).toBeLessThanOrEqual(5);
+
+		const customKey = await createKey(db, contextA, {
+			name: 'MEA',
+			kind: 'custom',
+			propertyId: ids.propertyId,
+			meterKind: null,
+			consumptionPercent: null,
+			heatedArea: false
+		});
+		if (!customKey.ok) throw new Error('key setup failed');
+		await replaceKeyShares(db, contextA, customKey.id, [{ unitId: ids.unitId, share: 85 }]);
+		const keys = (await run('list_allocation_keys')) as {
+			id: string;
+			shares?: { unitId: string; share: number }[];
+		}[];
+		expect(keys.find((key) => key.id === customKey.id)?.shares).toEqual([
+			{ unitId: ids.unitId, share: 85 }
+		]);
+
+		expect(await run('get_lease', { id: ids.leaseId })).toMatchObject({
+			handovers: {},
+			deposit: { settlement: null }
+		});
+	});
+
+	it('validates mutually exclusive profitability windows and strips UI propertyOptions from analyses', async () => {
+		await expect(
+			run('get_lease_profitability', { year: 2025, allYears: true })
+		).rejects.toMatchObject({ status: 400 });
+		expect(await run('get_lease_profitability', { activeOnly: true, limit: 1 })).toMatchObject({
+			totalLeases: expect.any(Number)
+		});
+		expect(await run('get_returns')).not.toHaveProperty('propertyOptions');
+		expect(await run('get_forecast')).not.toHaveProperty('propertyOptions');
+		expect(await run('get_cost_benchmark')).not.toHaveProperty('propertyOptions');
 	});
 });
 

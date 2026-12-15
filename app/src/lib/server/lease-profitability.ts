@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gte, lte } from 'drizzle-orm';
 import { monthOf, type IsoDate } from '../dates';
 import { leaseProfitability, type Profitability } from '../domain/lease-profitability';
 import { personName } from '../format';
@@ -17,12 +17,23 @@ export type ProfitabilityWindow = ReturnsWindow | 'all';
 export async function loadLeaseProfitability(
 	db: Database,
 	accountId: string,
-	options: { window: ProfitabilityWindow; propertyId: string | null; today: IsoDate }
+	options: {
+		window: ProfitabilityWindow;
+		propertyId: string | null;
+		today: IsoDate;
+		activeOnly?: boolean;
+		limit?: number;
+	}
 ): Promise<Profitability> {
 	const balances = await listBalances(db, accountId, {
 		untilMonth: monthOf(options.today),
 		asOf: options.today
 	});
+	const fixedRange =
+		options.window === 'all' ? undefined : windowRange(options.window, options.today);
+	const firstMonth = fixedRange?.start.slice(0, 7);
+	const lastMonth = fixedRange?.end.slice(0, 7);
+
 	const [leaseRows, propertyRows, unitRows, chargeRows, paymentRows, expenseRows, reminderRows] =
 		await Promise.all([
 			listLeases(db, accountId),
@@ -51,11 +62,27 @@ export async function loadLeaseProfitability(
 					amount: rentCharges.amount
 				})
 				.from(rentCharges)
-				.where(eq(rentCharges.accountId, accountId)),
+				.where(
+					firstMonth && lastMonth
+						? and(
+								eq(rentCharges.accountId, accountId),
+								gte(rentCharges.period, firstMonth),
+								lte(rentCharges.period, lastMonth)
+							)
+						: eq(rentCharges.accountId, accountId)
+				),
 			db
 				.select({ leaseId: payments.leaseId, date: payments.date, amount: payments.amount })
 				.from(payments)
-				.where(eq(payments.accountId, accountId)),
+				.where(
+					fixedRange
+						? and(
+								eq(payments.accountId, accountId),
+								gte(payments.date, fixedRange.start),
+								lte(payments.date, fixedRange.end)
+							)
+						: eq(payments.accountId, accountId)
+				),
 			db
 				.select({
 					date: expenses.date,
@@ -66,22 +93,39 @@ export async function loadLeaseProfitability(
 					description: expenses.description
 				})
 				.from(expenses)
-				.where(eq(expenses.accountId, accountId)),
+				.where(
+					fixedRange
+						? and(
+								eq(expenses.accountId, accountId),
+								gte(expenses.date, fixedRange.start),
+								lte(expenses.date, fixedRange.end)
+							)
+						: eq(expenses.accountId, accountId)
+				),
 			db
 				.select({ leaseId: paymentReminders.leaseId, date: paymentReminders.date })
 				.from(paymentReminders)
-				.where(eq(paymentReminders.accountId, accountId))
+				.where(
+					fixedRange
+						? and(
+								eq(paymentReminders.accountId, accountId),
+								gte(paymentReminders.date, fixedRange.start),
+								lte(paymentReminders.date, fixedRange.end)
+							)
+						: eq(paymentReminders.accountId, accountId)
+				)
 		]);
 
-	let first = options.today;
-	for (const lease of leaseRows) {
-		const start = lease.ledgerStart ?? lease.startDate;
-		if (start < first) first = start;
+	let range = fixedRange;
+	if (!range) {
+		let first = options.today;
+		for (const lease of leaseRows) {
+			if (options.propertyId && lease.property.id !== options.propertyId) continue;
+			const start = lease.ledgerStart ?? lease.startDate;
+			if (start < first) first = start;
+		}
+		range = { start: `${first.slice(0, 4)}-01-01`, end: options.today };
 	}
-	const range =
-		options.window === 'all'
-			? { start: `${first.slice(0, 4)}-01-01`, end: options.today }
-			: windowRange(options.window, options.today);
 
 	return leaseProfitability(
 		{
@@ -107,6 +151,12 @@ export async function loadLeaseProfitability(
 			balances,
 			reminders: reminderRows
 		},
-		{ range, propertyId: options.propertyId }
+		{
+			range,
+			propertyId: options.propertyId,
+			activeOnly: options.activeOnly,
+			today: options.today,
+			limit: options.limit
+		}
 	);
 }

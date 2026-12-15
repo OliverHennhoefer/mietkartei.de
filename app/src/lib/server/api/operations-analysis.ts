@@ -49,33 +49,52 @@ async function requireProperty(
 export const analysisOperations: Operation[] = [
 	{
 		name: 'get_lease_profitability',
-		description: `Compares the leases and their tenants (Mieter) by profitability (profitabel, rentabel, lohnt sich, Rentabilität, Wirtschaftlichkeit, Ertrag): which tenant or unit is the most or least profitable, brings in the most or costs the most. The figures are per lease; its tenants are those who were parties in the period, with the days they joined and left, so a change of tenants shows. Per lease over the last twelve months, a year or all years: Kaltmiete, Vorauszahlungen, Nachzahlungen and Guthaben from statements, charged and received (collection rate), the expenses of its units while it ran (largest named), its share of the property's own expenses by area and days, the contribution (received − those expenses) in all, per month and per m², the margin (contribution / charged, comparable between a flat and a garage), Kaltmiete per m², the Rückstand today and the dunning letters of the period. Sorted by margin, lowest (least profitable) first. Loan payments and portfolio-wide expenses are left out and reported apart. ${AMOUNTS}`,
+		description: `Compares leases and their tenants (Mieter) by profitability (profitabel, rentabel, lohnt sich, Rentabilität, Wirtschaftlichkeit, Ertrag): which tenant or unit is the most or least profitable, brings in the most or costs the most. Use this (not get_analysis or get_returns) for tenant or lease rankings. Figures are per lease; tenants lists every party active in the period with joinedOn/leftOn so tenant changes show. Per lease over the last twelve months (default), a calendar year, or all years: Kaltmiete, Vorauszahlungen, Nachzahlungen/Guthaben, charged and received (collectionRate), unit expenses while running (largest named), share of property expenses by area and days (per calendar year on multi-year windows), contribution (received − those expenses) total/perMonth/perSqm, margin (contribution / charged), Kaltmiete per m², Rückstand today and reminders. Sorted by margin, lowest (least profitable) first. Vacant unit expenses, unassigned property expenses, portfolio-wide expenses and loan payments are reported separately. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis/leases',
 		scope: 'read',
 		readOnly: true,
 		input: schema({
-			year: year('A calendar year instead of the last twelve months.'),
+			year: year(
+				'A calendar year instead of the last twelve months. Do not combine with allYears.'
+			),
 			allYears: {
 				type: 'boolean',
-				description: 'Since the first lease instead of the last twelve months.'
+				description:
+					'Since the first lease instead of the last twelve months. Do not combine with year.'
 			},
-			propertyId: property
+			propertyId: property,
+			activeOnly: {
+				type: 'boolean',
+				description: 'Only leases active today (excludes already ended leases from the ranking).'
+			},
+			limit: {
+				type: 'integer',
+				minimum: 1,
+				maximum: 200,
+				description:
+					'Return at most this many leases (lowest margin first); totals still cover all.'
+			}
 		}),
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
+			if (input.year !== undefined && input.allYears) {
+				throw new ApiError(400, 'invalid_input', 'Pass either "year" or "allYears", not both.');
+			}
 			const propertyId = await requireProperty(accountId, db, input.propertyId);
 			const chosen = pastYear(input.year);
 			return loadLeaseProfitability(db, accountId, {
 				window: input.allYears ? 'all' : (chosen ?? 'last12'),
 				propertyId,
-				today: today()
+				today: today(),
+				activeOnly: input.activeOnly === true,
+				limit: input.limit as number | undefined
 			});
 		}
 	},
 	{
 		name: 'get_returns',
-		description: `Returns Rendite und Cashflow of the portfolio and of each property over the last twelve months or one calendar year: Kaltmiete charged, received, Bewirtschaftung (every expense but the loan), Zinsen (estimated from an earlier Zinsbescheinigung where marked), Tilgung, the cashflow after all of it, and the yearly rates: Bruttomietrendite (Kaltmiete / Anschaffungskosten), Nettomietrendite and Eigenkapitalrendite, with Anschaffungskosten, Darlehen and Eigenkapital. A rate is null when the Anschaffungskosten are missing. Rates are fractions (0.039 = 3.9 %). ${AMOUNTS}`,
+		description: `Returns Rendite und Cashflow after financing (Darlehen: Zinsen & Tilgung) of the portfolio and each property over the last twelve months or one calendar year: Kaltmiete charged and received, Bewirtschaftung (operating expenses without loans), Zinsen (estimated from an earlier Zinsbescheinigung where marked), Tilgung, net cashflow after loans, Bruttomietrendite, Nettomietrendite and Eigenkapitalrendite, plus Anschaffungskosten, Darlehen and Eigenkapital. Use this for Rendite or post-financing cashflow; use get_analysis for monthly time series and vacancy rate, or get_lease_profitability to rank tenants. Rates are fractions (0.039 = 3.9 %) or null when Anschaffungskosten are missing. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis/returns',
 		scope: 'read',
@@ -87,16 +106,18 @@ export const analysisOperations: Operation[] = [
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
 			const propertyId = await requireProperty(accountId, db, input.propertyId);
-			return loadReturns(db, accountId, {
+			const { propertyOptions: _drop, ...result } = await loadReturns(db, accountId, {
 				window: pastYear(input.year) ?? 'last12',
 				propertyId,
 				today: today()
 			});
+			void _drop;
+			return result;
 		}
 	},
 	{
 		name: 'get_forecast',
-		description: `Returns the Prognose of the next twelve months: per month the expected rent and the costs (average month of the last twelve, loan rates included), the rent increases now possible or due per lease (Staffel step, Indexmiete by the VPI, Vergleichsmiete under the Kappungsgrenze) with their amount and date, and the expected results of the next Betriebskostenabrechnung per lease (Nachzahlung or Guthaben, estimated from the last one). ${AMOUNTS}`,
+		description: `Returns the Prognose of the next twelve months: expected monthly rent and costs (12-month average including loan payments), rent increases currently due or possible across all leases (Staffel step, Indexmiete via VPI, Vergleichsmiete under Kappungsgrenze) with amount and date, and expected next Betriebskostenabrechnung balances per lease (Nachzahlung or Guthaben). Use get_rent_increase_options for the full legal details of one specific lease. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis/forecast',
 		scope: 'read',
@@ -105,15 +126,17 @@ export const analysisOperations: Operation[] = [
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
 			const propertyId = await requireProperty(accountId, db, input.propertyId);
-			return loadForecast(db, accountId, {
+			const { propertyOptions: _drop, ...result } = await loadForecast(db, accountId, {
 				propertyId,
 				today: today()
 			});
+			void _drop;
+			return result;
 		}
 	},
 	{
 		name: 'get_cost_benchmark',
-		description: `Compares the allocable operating costs (Nebenkosten, Betriebskosten) of one year per property and kind of cost with the Betriebskostenspiegel of the Deutscher Mieterbund, in cents per m² and month: which costs are high or low. By default the latest year that is over. ${AMOUNTS}`,
+		description: `Compares allocable operating costs (Nebenkosten, Betriebskosten) of one year per property and § 2 BetrKV cost kind against the Betriebskostenspiegel of the Deutscher Mieterbund, in cents per m² and month: shows which operating costs are unusually high or low. Defaults to the latest completed calendar year. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis/operating-costs',
 		scope: 'read',
@@ -122,11 +145,13 @@ export const analysisOperations: Operation[] = [
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
 			const propertyId = await requireProperty(accountId, db, input.propertyId);
-			return loadCostBenchmark(db, accountId, {
+			const { propertyOptions: _drop, ...result } = await loadCostBenchmark(db, accountId, {
 				year: pastYear(input.year) ?? null,
 				propertyId,
 				currentYear: Number(today().slice(0, 4))
 			});
+			void _drop;
+			return result;
 		}
 	},
 	{
