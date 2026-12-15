@@ -44,6 +44,9 @@ import { deleteWithDependents } from './db/dependents';
 import {
 	allocationKeys,
 	applicants,
+	billingCircleUnits,
+	billingCircles,
+	costCategories,
 	associationStatements,
 	auditLog,
 	lettings,
@@ -1763,6 +1766,31 @@ export async function createDemoData(
 		heatedArea: true
 	};
 
+	// The Lindenstraße's two Stellplätze share the upkeep of their gate and lights: an
+	// Abrechnungskreis of their own, and a Kostenart that starts its Belege on it.
+	const parkingCircle = {
+		id: crypto.randomUUID(),
+		accountId,
+		propertyId: lindenId,
+		name: 'Stellplätze'
+	};
+	const parkingCircleUnits = ['Stellplatz 1', 'Stellplatz 2'].map((name) => ({
+		accountId,
+		circleId: parkingCircle.id,
+		unitId: unitId(name)
+	}));
+	const parkingCategory = {
+		id: crypto.randomUUID(),
+		accountId,
+		name: 'Stellplätze: Tor und Beleuchtung',
+		betrkvItem: 17,
+		allocable: true,
+		consumptionBased: false,
+		allocationKeyId: keyId('Einheiten'),
+		billingCircleId: parkingCircle.id,
+		sortOrder: 17
+	};
+
 	// The Mehrfamilienhaus: the bills of the year, paid when they came.
 	const lindenBills: [string, string, string, number, string?][] = [
 		['Wasserversorgung', 'Frischwasser', 'Berliner Wasserbetriebe', 52000, 'Personen'],
@@ -1826,6 +1854,28 @@ export async function createDemoData(
 			const provider = providerOfSupplier.get(supplier);
 			if (provider) paidTo(id, { id: provider });
 		}
+		// The gate and the lights of the Stellplätze: only the two Stellplätze pay for them.
+		const parkingAmount = Math.round(16800 * index);
+		costItem({
+			propertyId: lindenId,
+			categoryId: parkingCategory.id,
+			allocationKeyId: parkingCategory.allocationKeyId,
+			billingCircleId: parkingCircle.id,
+			description: `Wartung Rolltor und Beleuchtung Stellplätze ${year}`,
+			supplier: 'Torservice Spree GmbH',
+			invoiceDate: `${year}-11-20`,
+			periodStart: `${year}-01-01`,
+			periodEnd: `${year}-12-31`,
+			amount: parkingAmount,
+			allocable: true
+		});
+		expense(
+			`${year}-11-20`,
+			parkingAmount,
+			'operating_costs',
+			`Wartung Rolltor und Beleuchtung Stellplätze ${year}`,
+			lindenId
+		);
 		// The gas bill: CO₂ on the invoice since the CO2KostAufG (2023), split before allocating.
 		const kwh = byYear(GAS_KWH, year);
 		const co2Kg = co2KgFromKwh('gas', kwh)!;
@@ -3364,6 +3414,8 @@ export async function createDemoData(
 		['expenses', expenseRows.length],
 		['tasks', taskRows.length + portalDamageRows.length],
 		['serviceProviders', serviceProviderRows.length],
+		['costCategories', 1],
+		['billingCircles', 1],
 		['applicants', applicantRows.length],
 		['viewingSlots', slotRows.length]
 	];
@@ -3415,6 +3467,9 @@ export async function createDemoData(
 			...insert(matchingRules, ruleRows),
 			...insert(insurancePolicies, [buildingPolicy, liabilityPolicy, legalPolicy]),
 			...insert(allocationKeys, [lindenHeatingKey]),
+			...insert(billingCircles, [parkingCircle]),
+			...insert(billingCircleUnits, parkingCircleUnits),
+			...insert(costCategories, [parkingCategory]),
 			...insert(costItems, costItemRows),
 			...insert(costItemUnitAmounts, unitAmountRows),
 			...insert(meters, meterRows),
@@ -3820,7 +3875,8 @@ export async function createDemoData(
 					contraRows.map((row) => row.id)
 				)
 			),
-			...deleteWithDependents(db, properties, inArray(properties.id, propertyIds))
+			...deleteWithDependents(db, properties, inArray(properties.id, propertyIds)),
+			db.delete(costCategories).where(eq(costCategories.id, parkingCategory.id))
 		]);
 		throw error;
 	}

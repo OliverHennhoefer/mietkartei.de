@@ -158,7 +158,7 @@ export type CostItemForm = Omit<CostItemInput, 'allocationKeyId' | 'billingCircl
 	allocationKeyId: string | null;
 	/** Null: all units of the property, unless `circleFromCategory`. */
 	billingCircleId: string | null;
-	/** The circle select was left on "Standard der Kostenart". */
+	/** The circle is left to the category (the REST API; the form sends the circle). */
 	circleFromCategory: boolean;
 	receipt: File | null;
 };
@@ -339,7 +339,7 @@ export const costItemMessages = {
 	'unknown-category': 'Diese Kostenart gibt es nicht.',
 	'unknown-key': 'Dieser Umlageschlüssel gilt nicht für das gewählte Objekt.',
 	'unknown-circle': 'Dieser Abrechnungskreis gehört nicht zum gewählten Objekt.',
-	'no-key': 'Die Kostenart hat keinen Standard-Umlageschlüssel; bitte wähle einen aus.'
+	'no-key': 'Bitte wähle einen Umlageschlüssel.'
 } as const;
 
 export function costItemErrorField(reason: keyof typeof costItemMessages): keyof CostItemForm {

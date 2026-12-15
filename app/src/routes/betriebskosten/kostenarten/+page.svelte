@@ -31,8 +31,8 @@
 
 <h2 class="visually-hidden">Kostenarten</h2>
 <p class="muted">
-	Die 17 Kostenarten aus § 2 Betriebskostenverordnung sind vorbelegt. Der Standardschlüssel und der
-	Standardkreis werden in jeden neuen Beleg der Kostenart übernommen.
+	Die 17 Kostenarten aus § 2 Betriebskostenverordnung sind vorbelegt. Umlageschlüssel und
+	Abrechnungskreis sind die Vorgabe für jeden neuen Beleg der Kostenart.
 </p>
 
 <div class="table-wrap">
@@ -43,8 +43,8 @@
 				<SortHeader {sort} key="name">Kostenart</SortHeader>
 				<SortHeader {sort} key="allocable">umlagefähig</SortHeader>
 				<SortHeader {sort} key="consumption">verbrauchsabhängig</SortHeader>
-				<SortHeader {sort} key="key">Standardschlüssel</SortHeader>
-				<SortHeader {sort} key="circle">Standardkreis</SortHeader>
+				<SortHeader {sort} key="key">Umlageschlüssel</SortHeader>
+				<SortHeader {sort} key="circle">Abrechnungskreis</SortHeader>
 				<SortHeader {sort} key="items" class="num">Belege</SortHeader>
 			</tr>
 		</thead>

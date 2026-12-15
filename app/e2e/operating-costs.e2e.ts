@@ -117,7 +117,7 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	const categoryName = `Treppenhausreinigung ${suffix}`;
 	await page.getByLabel('Bezeichnung').fill(categoryName);
 	await page
-		.getByRole('combobox', { name: 'Standard-Abrechnungskreis' })
+		.getByRole('combobox', { name: 'Abrechnungskreis (Vorgabe)' })
 		.selectOption({ label: `${propertyName} – ${circleName}` });
 	await page.getByRole('button', { name: 'Kostenart anlegen' }).click();
 	await expect(page).toHaveURL(/\/betriebskosten\/kostenarten$/);
@@ -127,6 +127,22 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	await page.reload();
 	await expect(categoryRow).toContainText(`${propertyName} – ${circleName}`);
 	await expect(categoryRow).not.toContainText('Wohnfläche');
+
+	// A new Beleg of the category starts on its circle and says that it is the category's.
+	await page.goto(`/betriebskosten/belege/neu?property=${propertyId}`);
+	// The form binds its selects; a choice made before hydration is reset to the default.
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('combobox', { name: 'Kostenart' }).selectOption({ label: categoryName });
+	const circleSelect = page.getByRole('combobox', { name: 'Abrechnungskreis' });
+	await expect(circleSelect.locator('option:checked')).toHaveText(`${circleName} (Vorgabe)`);
+	await expect(circleSelect.locator('option')).toHaveText([
+		'Alle Einheiten des Objekts',
+		`${circleName} (Vorgabe)`
+	]);
+	// Without a key of its own, the category leaves the choice of the key to the Beleg.
+	await expect(
+		page.getByRole('combobox', { name: 'Umlageschlüssel' }).locator('option:checked')
+	).toHaveText('– bitte wählen –');
 
 	// The unit's page leads to its meters; the tab shows all of the property.
 	await page.goto(`/objekte/${propertyId}/einheiten/${unitId}`);
@@ -191,9 +207,13 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	await expect(page.getByRole('combobox', { name: 'Objekt', exact: true })).toHaveValue(propertyId);
 	await expect(page.getByLabel('Zeitraum von')).toHaveValue('2025-01-01');
 	await expect(page.getByLabel('Zeitraum bis')).toHaveValue('2025-12-31');
+	await page.waitForLoadState('networkidle');
 	await page.getByRole('combobox', { name: 'Kostenart' }).selectOption({ label: '1 Grundsteuer' });
+	await expect(
+		page.getByRole('combobox', { name: 'Umlageschlüssel' }).locator('option:checked')
+	).toHaveText('Wohnfläche (Vorgabe)');
 	await page.getByRole('combobox', { name: 'Abrechnungskreis' }).selectOption({
-		label: `${propertyName} – ${circleName}`
+		label: circleName
 	});
 	const description = `Grundsteuer 2025 ${suffix}`;
 	await page.getByLabel('Beschreibung').fill(description);
@@ -259,7 +279,7 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	await expect(page.getByLabel('Betrag in €')).toHaveValue('1.200,00');
 	await expect(
 		page.getByRole('combobox', { name: 'Abrechnungskreis' }).locator('option:checked')
-	).toHaveText(`${propertyName} – ${circleName}`);
+	).toHaveText(circleName);
 
 	// The list, filtered by the property and the year, with the sum per category.
 	await page.goto(`/betriebskosten/belege?property=${propertyId}&year=2025`);
@@ -351,9 +371,8 @@ test('edits and deletes categories, keys, circles, cost items, meters and readin
 	await expect(page.getByText('Vorbelegt mit dem Vorjahr')).toHaveCount(0);
 	await page.getByRole('combobox', { name: 'Kostenart' }).selectOption({ label: categoryName });
 	await page.getByRole('combobox', { name: 'Umlageschlüssel' }).selectOption({ label: keyName });
-	await page
-		.getByRole('combobox', { name: 'Abrechnungskreis' })
-		.selectOption({ label: 'Alle Einheiten des Objekts' });
+	// Without circles in the property, every Beleg goes to all its units and the field is left out.
+	await expect(page.getByRole('combobox', { name: 'Abrechnungskreis' })).toHaveCount(0);
 	const description = `Gartenpflege 2025 ${tag}`;
 	await page.getByLabel('Beschreibung').fill(description);
 	await page.getByLabel('Rechnungsdatum').fill('2025-06-30');
@@ -385,6 +404,8 @@ test('edits and deletes categories, keys, circles, cost items, meters and readin
 
 	// The item is edited to amounts per unit, which are entered on its page.
 	await page.goto(itemUrl);
+	// The form binds its selects; a choice made before hydration is reset to the item's.
+	await page.waitForLoadState('networkidle');
 	await page
 		.getByRole('combobox', { name: 'Umlageschlüssel' })
 		.selectOption({ label: 'Beträge je Einheit' });

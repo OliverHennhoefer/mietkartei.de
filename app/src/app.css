@@ -1740,7 +1740,7 @@ dl.details dd {
 		font-weight: 500;
 	}
 	/* The label column holds the longest headings in one line ("Eigenkapitalrendite",
-	   "Standardschlüssel"); a value wraps inside the card, also where its column never wraps on
+	   "Umlageschlüssel"); a value wraps inside the card, also where its column never wraps on
 	   a wide screen (an IBAN, an amount with a date). */
 	.table td[data-label]:not(:first-child) {
 		display: flow-root;

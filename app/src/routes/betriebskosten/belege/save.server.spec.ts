@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { formDataOf } from '#lib/forms/fields.ts';
 import { MAX_ACCOUNT_DOCUMENT_BYTES } from '#lib/server/documents.ts';
-import { costCategories, documents } from '#lib/server/db/schema.ts';
+import { allocationKeys, costCategories, documents } from '#lib/server/db/schema.ts';
+import { eq } from 'drizzle-orm';
 import {
+	createCircle,
 	createCostItem,
 	ensureDefaults,
 	listCategories,
@@ -54,11 +56,82 @@ describe('parseCostItemForm', () => {
 			ok: false,
 			failure: {
 				errors: {
-					allocationKeyId:
-						'Die Kostenart hat keinen Standard-Umlageschlüssel; bitte wähle einen aus.'
+					allocationKeyId: 'Bitte wähle einen Umlageschlüssel.'
 				},
 				values: expect.objectContaining({ categoryId: keyless.id })
 			}
+		});
+	});
+
+	it("applies the category's circle only to Belege of the circle's property", async () => {
+		const db = await testDatabase();
+		await ensureDefaults(db, 'a');
+		const first = await seedUnit(db, 'a');
+		const second = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
+		const circle = await createCircle(db, contextA, first.propertyId, {
+			name: 'Wohnungen',
+			unitIds: [first.unitId]
+		});
+		if (!circle.ok) throw new Error(circle.reason);
+		const category = (await listCategories(db, 'a')).find(
+			(row) => row.name === 'Gebäudereinigung und Ungezieferbekämpfung'
+		)!;
+		await db
+			.update(costCategories)
+			.set({ billingCircleId: circle.id })
+			.where(eq(costCategories.id, category.id));
+
+		const own = await parseCostItemForm(
+			db,
+			'a',
+			formDataOf({ ...fields, propertyId: first.propertyId, categoryId: category.id })
+		);
+		expect(own.ok && own.parsed.input.billingCircleId).toBe(circle.id);
+		const other = await parseCostItemForm(
+			db,
+			'a',
+			formDataOf({ ...fields, propertyId: second.propertyId, categoryId: category.id })
+		);
+		expect(other.ok && other.parsed.input.billingCircleId).toBeNull();
+	});
+
+	it("asks for a key when the category's key belongs to another property", async () => {
+		const db = await testDatabase();
+		await ensureDefaults(db, 'a');
+		const first = await seedUnit(db, 'a');
+		const second = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
+		const [key] = await db
+			.insert(allocationKeys)
+			.values({ accountId: 'a', propertyId: first.propertyId, name: 'Eigener', kind: 'custom' })
+			.returning({ id: allocationKeys.id });
+		const [category] = await db
+			.insert(costCategories)
+			.values({ accountId: 'a', name: 'Mit eigenem Schlüssel', allocationKeyId: key.id })
+			.returning({ id: costCategories.id });
+
+		const own = await parseCostItemForm(
+			db,
+			'a',
+			formDataOf({ ...fields, propertyId: first.propertyId, categoryId: category.id })
+		);
+		expect(own.ok && own.parsed.input.allocationKeyId).toBe(key.id);
+		const other = await parseCostItemForm(
+			db,
+			'a',
+			formDataOf({ ...fields, propertyId: second.propertyId, categoryId: category.id })
+		);
+		expect(other).toMatchObject({
+			ok: false,
+			failure: { errors: { allocationKeyId: 'Bitte wähle einen Umlageschlüssel.' } }
+		});
+		const unknownProperty = await parseCostItemForm(
+			db,
+			'a',
+			formDataOf({ ...fields, propertyId: 'unknown', categoryId: category.id })
+		);
+		expect(unknownProperty).toMatchObject({
+			ok: false,
+			failure: { errors: { propertyId: 'Dieses Objekt gibt es nicht.' } }
 		});
 	});
 });

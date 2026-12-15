@@ -7,6 +7,7 @@ import {
 	createCategory,
 	deleteCategory,
 	getCategory,
+	getCategoryForProperty,
 	listCategories,
 	updateCategory,
 	type CostCategoryInput
@@ -245,5 +246,61 @@ describe('categories', () => {
 			allocationKeyId: null,
 			billingCircleId: null
 		});
+	});
+
+	it('narrows property-bound defaults to their own property in getCategoryForProperty', async () => {
+		const first = await seedUnit(db, 'a');
+		const second = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
+		const globalKey = await createKey(db, contextA, {
+			name: 'Global',
+			kind: 'area',
+			propertyId: null,
+			meterKind: null,
+			consumptionPercent: null,
+			heatedArea: false
+		});
+		const customKey = await createKey(db, contextA, {
+			name: 'Eigen',
+			kind: 'custom',
+			propertyId: first.propertyId,
+			meterKind: null,
+			consumptionPercent: null,
+			heatedArea: false
+		});
+		const circle = await createCircle(db, contextA, first.propertyId, {
+			name: 'Stellplätze',
+			unitIds: [first.unitId]
+		});
+		if (!globalKey.ok || !customKey.ok || !circle.ok) throw new Error('setup failed');
+
+		const withGlobal = await create(contextA, {
+			name: 'Mit globalem Schlüssel',
+			allocationKeyId: globalKey.id,
+			billingCircleId: circle.id
+		});
+		const withCustom = await create(contextA, {
+			name: 'Mit eigenem Schlüssel',
+			allocationKeyId: customKey.id,
+			billingCircleId: circle.id
+		});
+
+		expect(await getCategoryForProperty(db, 'a', withGlobal, first.propertyId)).toMatchObject({
+			allocationKeyId: globalKey.id,
+			billingCircleId: circle.id
+		});
+		expect(await getCategoryForProperty(db, 'a', withGlobal, second.propertyId)).toMatchObject({
+			allocationKeyId: globalKey.id,
+			billingCircleId: null
+		});
+		expect(await getCategoryForProperty(db, 'a', withCustom, first.propertyId)).toMatchObject({
+			allocationKeyId: customKey.id,
+			billingCircleId: circle.id
+		});
+		expect(await getCategoryForProperty(db, 'a', withCustom, second.propertyId)).toMatchObject({
+			allocationKeyId: null,
+			billingCircleId: null
+		});
+		expect(await getCategoryForProperty(db, 'a', 'nope', first.propertyId)).toBeUndefined();
+		expect(await getCategoryForProperty(db, 'b', withCustom, first.propertyId)).toBeUndefined();
 	});
 });

@@ -60,6 +60,54 @@ export async function getCategory(
 	return row;
 }
 
+/**
+ * The category with its defaults as they apply to a cost item of the property. Categories belong
+ * to the account, a circle and a custom key to one property: a default of another property does
+ * not apply. Without the circle the item goes to all units of its property; without the key it
+ * needs one chosen.
+ */
+export async function getCategoryForProperty(
+	db: Database,
+	accountId: string,
+	categoryId: string,
+	propertyId: string
+): Promise<CostCategoryWithUsage | undefined> {
+	const [row] = await db
+		.select({
+			...getTableColumns(costCategories),
+			costItemCount: count(costItems.id),
+			keyExists: allocationKeys.id,
+			keyPropertyId: allocationKeys.propertyId,
+			circlePropertyId: billingCircles.propertyId
+		})
+		.from(costCategories)
+		.leftJoin(costItems, eq(costItems.categoryId, costCategories.id))
+		.leftJoin(
+			allocationKeys,
+			and(
+				eq(allocationKeys.accountId, accountId),
+				eq(allocationKeys.id, costCategories.allocationKeyId)
+			)
+		)
+		.leftJoin(
+			billingCircles,
+			and(
+				eq(billingCircles.accountId, accountId),
+				eq(billingCircles.id, costCategories.billingCircleId)
+			)
+		)
+		.where(and(eq(costCategories.accountId, accountId), eq(costCategories.id, categoryId)))
+		.groupBy(costCategories.id);
+	if (!row) return undefined;
+	const { keyExists, keyPropertyId, circlePropertyId, ...category } = row;
+	const keyApplies = Boolean(keyExists) && (keyPropertyId === null || keyPropertyId === propertyId);
+	return {
+		...category,
+		allocationKeyId: keyApplies ? category.allocationKeyId : null,
+		billingCircleId: circlePropertyId === propertyId ? category.billingCircleId : null
+	};
+}
+
 /** Whether the key and circle of the input exist in the account; the name must be free. */
 async function checkInput(
 	db: Database,
