@@ -7,7 +7,23 @@ import {
 	type InvitationFormInput
 } from '#lib/forms/auth.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
+import {
+	assistantAvailable,
+	assistantEnabled,
+	assistantRoleLabels,
+	roleSettings,
+	setAssistantRole
+} from '#lib/server/assistant/index.ts';
+import {
+	deleteOwnKey,
+	ownKeysEnabled,
+	ownKeySummary,
+	parseOwnKey,
+	saveOwnKey
+} from '#lib/server/assistant/keys.ts';
+import { providerInfo, providers } from '#lib/server/assistant/providers.ts';
 import { confirmPassword } from '#lib/server/auth.ts';
+import { apiReadOnly, READ_ONLY_MESSAGE } from '#lib/server/billing.ts';
 import {
 	accessEndedMail,
 	changeRole,
@@ -30,7 +46,8 @@ import { auditContext, requireOwner } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Owners only: who has access to the account and with which role, invitations, and the form to
-// invite.
+// invite. The chat assistant has a row of its own among the people: what it may do in the
+// account, and the account's own API key for it.
 
 const FULL = `Ein Konto hat höchstens ${MAX_ACCOUNT_MEMBERS} Zugänge, offene Einladungen eingerechnet. Entferne einen Zugang oder ziehe eine Einladung zurück.`;
 const TOO_MANY =
@@ -48,9 +65,25 @@ export const load: PageServerLoad = async ({ locals }) => {
 		users: accountUsers,
 		invitations: pending,
 		freeSeats: seats,
-		maxMembers: MAX_ACCOUNT_MEMBERS
+		maxMembers: MAX_ACCOUNT_MEMBERS,
+		assistant: assistantEnabled() ? await assistantSettings(locals.db, user.accountId) : undefined
 	};
 };
+
+async function assistantSettings(db: App.Locals['db'], accountId: string) {
+	return {
+		...(await roleSettings(db, accountId)),
+		available: await assistantAvailable(db, accountId),
+		ownKeys: ownKeysEnabled(),
+		ownKey: await ownKeySummary(db, accountId),
+		providers: providers.map((provider) => ({
+			value: provider,
+			label: providerInfo[provider].label
+		}))
+	};
+}
+
+const assistantRoleValues = Object.keys(assistantRoleLabels);
 
 export const actions: Actions = {
 	invite: async ({ request, locals, url }) => {
@@ -166,6 +199,48 @@ export const actions: Actions = {
 		}
 		if (changed === 'missing') return fail(404, { refused: 'Diesen Zugang gibt es nicht.' });
 		return { roleChanged: true };
+	},
+
+	assistantRole: async ({ request, locals }) => {
+		requireOwner(locals);
+		const form = await request.formData();
+		const role = form.get('role');
+		if (typeof role !== 'string' || !assistantRoleValues.includes(role))
+			return fail(400, { refused: 'Bitte wähle eine gültige Rolle aus.' });
+		const typed = role as keyof typeof assistantRoleLabels;
+		// A read-only account may take the assistant's access away, never widen it.
+		if (typed !== 'help' && (await apiReadOnly(locals.db, auditContext(locals).accountId)))
+			return fail(403, { refused: READ_ONLY_MESSAGE });
+		const settings = await roleSettings(locals.db, auditContext(locals).accountId);
+		const consentNeeded = typed !== 'help' && (settings.role !== typed || settings.consentMissing);
+		if (consentNeeded && form.get('consent') !== 'on')
+			return fail(400, {
+				refused:
+					'Bitte bestätige, dass der Assistent dafür Daten des Kontos an den Anbieter schicken darf.'
+			});
+		const changed = await setAssistantRole(locals.db, auditContext(locals), typed);
+		if (changed === 'no-provider')
+			return fail(400, { refused: 'Für den Assistenten ist noch kein Anbieter eingerichtet.' });
+		return { assistantRoleChanged: true };
+	},
+
+	assistantKey: async ({ request, locals }) => {
+		requireOwner(locals);
+		if (!ownKeysEnabled()) return fail(404, { refused: 'Eigene Schlüssel gibt es hier nicht.' });
+		const form = await request.formData();
+		const parsed = parseOwnKey({
+			provider: String(form.get('provider') ?? ''),
+			apiKey: String(form.get('apiKey') ?? '')
+		});
+		if (!parsed.ok) return fail(400, { refused: parsed.error });
+		await saveOwnKey(locals.db, auditContext(locals), parsed.provider, parsed.apiKey);
+		return { assistantKeySaved: true };
+	},
+
+	deleteAssistantKey: async ({ locals }) => {
+		requireOwner(locals);
+		await deleteOwnKey(locals.db, auditContext(locals));
+		return { assistantKeyDeleted: true };
 	},
 
 	remove: async ({ request, locals }) => {

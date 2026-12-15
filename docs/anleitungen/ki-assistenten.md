@@ -17,6 +17,18 @@ mietkartei hat einen MCP-Server. Über ihn kann ein KI-Assistent wie Claude oder
 
 MCP steht für Model Context Protocol, einen offenen Standard, über den KI-Assistenten mit anderen Programmen sprechen. Die Adresse des Servers ist `https://app.mietkartei.de/mcp`. Betreibst du mietkartei selbst, nimmst du stattdessen deine eigene Adresse mit `/mcp` am Ende.
 
+## Der Hilfe-Assistent in der App
+
+Unten rechts in mietkartei sitzt ein Hilfe-Assistent. Er nutzt dieselben Werkzeuge wie ein angebundener KI-Assistent, nur direkt im Chat der App. Was er darf, legst du als Vermieter unter **Einstellungen → Zugänge** fest, in derselben Liste wie deine Mitverwalter:
+
+- **Nur Hilfe** (Standard): Er beantwortet Fragen zur Bedienung und zur Vermietung aus der Dokumentation und sieht keine Daten deines Kontos.
+- **Leser**: Er liest die Daten deines Kontos und beantwortet Fragen wie „Wer ist mit der Miete im Rückstand?“. Ändern kann er nichts.
+- **Verwalter**: Er schlägt zusätzlich Änderungen vor, etwa eine neue Aufgabe oder eine Zahlung. Im Chat erscheint dann eine Karte mit allen Angaben. Ausgeführt wird erst, wenn die fragende Person auf **Ausführen** klickt. Die Änderung steht im Protokoll unter ihrem Namen.
+
+Für **Leser** und **Verwalter** bestätigst du, dass der Assistent dafür Daten deines Kontos an den Anbieter des Sprachmodells schickt, auch Namen, Verträge und Zahlungen deiner Mieter. Wechselt der Anbieter, antwortet er wieder nur aus der Dokumentation, bis du erneut bestätigst. Für Personen mit Lesezugriff liest er höchstens.
+
+Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google hinterlegen. Dann fragt der Assistent deinen Anbieter, rechnet direkt mit dir ab, und das Monatslimit entfällt. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt. Löschen kannst du ihn jederzeit, auch wenn dein Konto nur noch lesbar ist.
+
 ## claude.ai, Claude-App und ChatGPT
 
 Hier brauchst du keinen Schlüssel. Du trägst nur die Adresse ein und meldest dich bei mietkartei an:

@@ -39,7 +39,8 @@ const env = vi.hoisted(() => ({
 	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback',
 	ASSISTANT_PROVIDER: '',
 	ASSISTANT_API_KEY: '',
-	ASSISTANT_MODEL: ''
+	ASSISTANT_MODEL: '',
+	ASSISTANT_KEY_SECRET: ''
 }));
 vi.mock('$app/env/private', () => env);
 

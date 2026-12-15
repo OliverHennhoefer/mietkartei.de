@@ -13,6 +13,7 @@ const env = vi.hoisted(() => ({
 	HOSTED: false,
 	ASSISTANT_PROVIDER: '',
 	ASSISTANT_API_KEY: '',
+	ASSISTANT_KEY_SECRET: '',
 	FEEDBACK_URL: 'off'
 }));
 // The other variables keep their defaults; these follow what a test sets.
@@ -94,9 +95,14 @@ describe('einstellungen/darstellung', () => {
 		} finally {
 			Object.assign(env, { ASSISTANT_PROVIDER: '', ASSISTANT_API_KEY: '' });
 		}
-		// Without one, saving the page leaves the choice as it was.
-		await run(actions.default, { form: { navSection: shownSections } });
-		expect(await run(load)).toMatchObject({ data: { assistant: false, showAssistant: true } });
+		// Without one (even if own keys are enabled on the instance), saving the page leaves the choice as it was.
+		Object.assign(env, { ASSISTANT_KEY_SECRET: 'ein langes geheimnis' });
+		try {
+			await run(actions.default, { form: { navSection: shownSections } });
+			expect(await run(load)).toMatchObject({ data: { assistant: false, showAssistant: true } });
+		} finally {
+			Object.assign(env, { ASSISTANT_KEY_SECRET: '' });
+		}
 	});
 
 	it('hides the unticked optional sections of the sidebar and keeps the essential ones', async () => {

@@ -91,12 +91,15 @@ export const exportTables: AccountTable[] = [
  * Bankabruf, the channels of the Hinweise (with their secrets) and the Mieterportal links are
  * credentials, not the landlord's data, and have no use outside this instance; what the
  * Hinweise told and when goes with them. The Hinweise a user closed belong to that user's view, like the colour scheme.
- * The consents to the chat assistant and its counter of questions belong to this instance and
+ * The consents to the chat assistant, its counter of questions, an account's own key for it
+ * (a credential) and the changes it proposed and nobody decided yet belong to this instance and
  * its provider, not to the landlord's records.
  */
 export const unexportedTables: AccountTable[] = [
 	schema.assistantConsents,
 	schema.assistantUsage,
+	schema.assistantKeys,
+	schema.assistantActions,
 	schema.apiKeys,
 	schema.bankConnections,
 	schema.notificationChannels,

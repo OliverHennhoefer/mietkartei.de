@@ -575,6 +575,13 @@
       "when": 1797338067440,
       "tag": "0081_assistant",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "6",
+      "when": 1797341550110,
+      "tag": "0082_assistant_app_control",
+      "breakpoints": true
     }
   ]
 }

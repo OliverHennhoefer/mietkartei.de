@@ -1,5 +1,5 @@
 import { DEMO, HOSTED } from '$app/env/private';
-import { assistantEnabled } from '#lib/server/assistant/index.ts';
+import { assistantAvailable } from '#lib/server/assistant/index.ts';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
 import { feedbackMode } from '#lib/server/feedback.ts';
 import { hiddenNavSections, showsAssistant } from '#lib/server/preferences.ts';
@@ -30,7 +30,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		assistant:
 			!!locals.user &&
 			notice?.tone !== 'danger' &&
-			assistantEnabled() &&
+			(await assistantAvailable(locals.db, locals.user.accountId)) &&
 			(await showsAssistant(locals.db, locals.user.id))
 	};
 };

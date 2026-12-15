@@ -8,6 +8,6 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	const user = locals.user;
 	if (!user) error(401, 'Nicht angemeldet');
 	if (request.headers.get('origin') !== url.origin) error(403, 'Forbidden');
-	if (!(await recordConsent(locals.db, user.accountId))) error(404, 'Not found');
-	return json(await assistantStatus(locals.db, user.accountId));
+	if (!(await recordConsent(locals.db, user))) error(404, 'Not found');
+	return json(await assistantStatus(locals.db, user));
 };
