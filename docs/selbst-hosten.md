@@ -163,7 +163,7 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 
 Unten rechts in der App kann ein Hilfe-Assistent Fragen zur Bedienung und zur Vermietung beantworten, etwa zur Nebenkostenabrechnung oder zu Umlageschlüsseln. Er antwortet aus der Dokumentation, die in der Anwendung steckt, und sieht keine Daten aus den Konten. Ohne Einstellung gibt es ihn nicht.
 
-Zum Einschalten brauchst du einen API-Schlüssel bei Anthropic, OpenAI oder Google und setzt `ASSISTANT_PROVIDER` auf `anthropic`, `openai` oder `gemini` und `ASSISTANT_API_KEY` auf den Schlüssel. Mit `ASSISTANT_MONTHLY_LIMIT` begrenzt du die Fragen je Konto und Monat; ohne gibt es kein Limit. Die Fragen deiner Nutzer gehen dann an diesen Anbieter. Dafür bist du als Betreiber verantwortlich: Der Chat fragt vor der ersten Frage nach der Zustimmung, und mit `ASSISTANT_PRIVACY_URL` verlinkt er deine Datenschutzhinweise. Jeder Nutzer kann den Assistenten unter Einstellungen → Darstellung für sich ausblenden.
+Zum Einschalten brauchst du einen API-Schlüssel bei Anthropic, OpenAI oder Google und setzt `ASSISTANT_PROVIDER` auf `anthropic`, `openai` oder `gemini` und `ASSISTANT_API_KEY` auf den Schlüssel. Mit `ASSISTANT_MONTHLY_LIMIT` begrenzt du die Fragen je Konto und Monat, mit `ASSISTANT_DAILY_LIMIT` die Antworten je Tag für alle Konten zusammen; ohne gibt es kein Limit. Lege beim Anbieter zusätzlich ein monatliches Ausgabenlimit fest. Die Fragen deiner Nutzer gehen dann an diesen Anbieter. Dafür bist du als Betreiber verantwortlich: Der Chat fragt vor der ersten Frage nach der Zustimmung, und mit `ASSISTANT_PRIVACY_URL` verlinkt er deine Datenschutzhinweise. Jeder Nutzer kann den Assistenten unter Einstellungen → Darstellung für sich ausblenden.
 
 ## Weiterführend
 

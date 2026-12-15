@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../db';
-import { assistantConsents, assistantUsage } from '../db/schema';
+import { assistantBudget, assistantConsents, assistantUsage } from '../db/schema';
 import { testDatabase } from '../testing';
 import {
 	answer,
+	assistantDailyLimit,
 	assistantEnabled,
 	assistantLimit,
 	assistantStatus,
 	CONSENT_VERSION,
+	currentDay,
 	currentPeriod,
 	DEMO_TEXT,
 	parseConversation,
@@ -23,6 +25,7 @@ const env = vi.hoisted(() => ({
 	ASSISTANT_API_KEY: 'key',
 	ASSISTANT_MODEL: '',
 	ASSISTANT_MONTHLY_LIMIT: undefined as number | undefined,
+	ASSISTANT_DAILY_LIMIT: undefined as number | undefined,
 	ASSISTANT_PRIVACY_URL: '',
 	ASSISTANT_API_BASE: ''
 }));
@@ -38,7 +41,8 @@ beforeEach(async () => {
 		HOSTED: true,
 		ASSISTANT_PROVIDER: 'anthropic',
 		ASSISTANT_API_KEY: 'key',
-		ASSISTANT_MONTHLY_LIMIT: undefined
+		ASSISTANT_MONTHLY_LIMIT: undefined,
+		ASSISTANT_DAILY_LIMIT: undefined
 	});
 	ok.mockClear();
 	db = await testDatabase();
@@ -150,6 +154,48 @@ describe('assistant', () => {
 			fixed: true
 		});
 		expect(ok).toHaveBeenCalledTimes(2);
+	});
+
+	it('limits the whole instance per day: the demo and hosted by default, self-hosted when asked', () => {
+		expect(assistantDailyLimit()).toBe(1000);
+		env.DEMO = true;
+		expect(assistantDailyLimit()).toBe(200);
+		Object.assign(env, { DEMO: false, HOSTED: false });
+		expect(assistantDailyLimit()).toBeNull();
+		env.ASSISTANT_DAILY_LIMIT = 30;
+		expect(assistantDailyLimit()).toBe(30);
+		expect(currentDay(new Date('2026-12-31T23:30:00Z'))).toBe('2027-01-01');
+	});
+
+	it('stops all accounts at the daily limit and leaves their own quota untouched', async () => {
+		env.ASSISTANT_DAILY_LIMIT = 1;
+		for (const account of ['a', 'b']) await recordConsent(db, account);
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: true });
+		expect(await answer(db, 'b', question, ok)).toMatchObject({ ok: false, status: 429 });
+		expect(ok).toHaveBeenCalledTimes(1);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 1 }]);
+		expect(await db.select().from(assistantUsage)).toMatchObject([{ accountId: 'a', requests: 1 }]);
+	});
+
+	it('gives the demo the fixed text once the day is used up, and a failed answer back', async () => {
+		Object.assign(env, { DEMO: true, ASSISTANT_DAILY_LIMIT: 1 });
+		await recordConsent(db, 'a');
+		await recordConsent(db, 'b');
+		const failing = vi.fn(async (): Promise<Completion> => ({
+			ok: false,
+			status: 502,
+			error: 'Weg.'
+		}));
+		expect(await answer(db, 'a', question, failing)).toMatchObject({ ok: false });
+		expect(await answer(db, 'a', question, ok)).toMatchObject({ ok: true, used: 1 });
+		expect(await answer(db, 'b', question, ok)).toEqual({
+			ok: true,
+			answer: DEMO_TEXT,
+			used: 0,
+			limit: 2,
+			fixed: true
+		});
+		expect(ok).toHaveBeenCalledTimes(1);
 	});
 
 	it('gives the demo without a key the fixed text at once, with no consent', async () => {

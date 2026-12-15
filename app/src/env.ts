@@ -232,6 +232,19 @@ export const variables = defineEnvVars({
 			return limit;
 		}
 	},
+	ASSISTANT_DAILY_LIMIT: {
+		description:
+			'Answers per day for the whole instance, all accounts together, so a flood of demo or ' +
+			'sign-up accounts cannot run up the provider bill. Unset, 200 in the demo, 1000 on the ' +
+			'hosted variant and no limit on a self-hosted instance; 0 for no limit.',
+		schema: (value) => {
+			if (!value) return undefined;
+			const limit = Number(value);
+			if (!Number.isInteger(limit) || limit < 0)
+				throw new Error('ASSISTANT_DAILY_LIMIT is a whole number, 0 for no limit');
+			return limit;
+		}
+	},
 	ASSISTANT_API_BASE: {
 		description:
 			"Another origin for the API of ASSISTANT_PROVIDER, e.g. a company's proxy; the screenshots point it at a fake.",

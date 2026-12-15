@@ -1,3 +1,8 @@
+CREATE TABLE `assistant_budget` (
+	`day` text PRIMARY KEY NOT NULL,
+	`requests` integer DEFAULT 0 NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE `assistant_consents` (
 	`id` text PRIMARY KEY NOT NULL,
 	`account_id` text NOT NULL,

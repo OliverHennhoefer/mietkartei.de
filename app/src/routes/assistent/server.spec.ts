@@ -12,6 +12,7 @@ const env = vi.hoisted(() => ({
 	ASSISTANT_API_KEY: 'key',
 	ASSISTANT_MODEL: '',
 	ASSISTANT_MONTHLY_LIMIT: undefined,
+	ASSISTANT_DAILY_LIMIT: undefined,
 	ASSISTANT_PRIVACY_URL: '',
 	ASSISTANT_API_BASE: ''
 }));

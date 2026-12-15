@@ -3,6 +3,7 @@ import {
 	ASSISTANT_API_KEY,
 	ASSISTANT_MODEL,
 	ASSISTANT_MONTHLY_LIMIT,
+	ASSISTANT_DAILY_LIMIT,
 	ASSISTANT_PRIVACY_URL,
 	ASSISTANT_PROVIDER,
 	DEMO,
@@ -12,7 +13,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { navGroups } from '../../navigation';
 import { settingsSections } from '../../settings';
 import type { Database } from '../db';
-import { assistantConsents, assistantUsage } from '../db/schema';
+import { assistantBudget, assistantConsents, assistantUsage } from '../db/schema';
 import { relevantKnowledge, type KnowledgeChunk } from './knowledge';
 import {
 	complete,
@@ -43,6 +44,10 @@ export const CONSENT_VERSION = '2026-12-15';
 export const DEMO_LIMIT = 2;
 /** Questions per account and month on the hosted variant, unless ASSISTANT_MONTHLY_LIMIT says otherwise. */
 export const HOSTED_MONTHLY_LIMIT = 50;
+
+/** Answers per day for the whole instance, unless ASSISTANT_DAILY_LIMIT says otherwise. */
+export const DEMO_DAILY_LIMIT = 200;
+export const HOSTED_DAILY_LIMIT = 1000;
 
 /** Longest question, in characters. */
 export const QUESTION_MAX = 1000;
@@ -81,6 +86,18 @@ export function assistantLimit(): number | null {
 	if (DEMO) return DEMO_LIMIT;
 	const limit = ASSISTANT_MONTHLY_LIMIT ?? (HOSTED ? HOSTED_MONTHLY_LIMIT : 0);
 	return limit > 0 ? limit : null;
+}
+
+/** Answers per day for the whole instance; null for no limit. */
+export function assistantDailyLimit(): number | null {
+	const limit =
+		ASSISTANT_DAILY_LIMIT ?? (DEMO ? DEMO_DAILY_LIMIT : HOSTED ? HOSTED_DAILY_LIMIT : 0);
+	return limit > 0 ? limit : null;
+}
+
+/** The date in Berlin, the day the instance's daily limit counts toward. */
+export function currentDay(now = new Date()): string {
+	return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(now);
 }
 
 /** The period questions count toward: the month in Berlin, or the whole life of a demo account. */
@@ -182,6 +199,29 @@ async function takeQuestion(
 		on conflict (account_id, period) do update set requests = requests + 1${below}
 		returning requests`);
 	return rows[0]?.requests;
+}
+
+/** Counts one answer toward the instance's day; undefined when the day's limit is reached. */
+async function takeFromBudget(
+	db: Database,
+	day: string,
+	limit: number | null
+): Promise<number | undefined> {
+	if (limit === null) return 0;
+	const rows = await db.all<{ requests: number }>(sql`
+		insert into assistant_budget (day, requests) values (${day}, 1)
+		on conflict (day) do update set requests = requests + 1 where requests < ${limit}
+		returning requests`);
+	return rows[0]?.requests;
+}
+
+/** Gives an answer back to the instance's day. */
+async function returnToBudget(db: Database, day: string, limit: number | null): Promise<void> {
+	if (limit === null) return;
+	await db
+		.update(assistantBudget)
+		.set({ requests: sql`max(${assistantBudget.requests} - 1, 0)` })
+		.where(eq(assistantBudget.day, day));
 }
 
 /** Gives a question back after the provider failed, so an error costs nothing. */
@@ -319,8 +359,27 @@ export async function answer(
 			error: 'Bitte stimme zuerst zu, dass deine Fragen weitergegeben werden.',
 			consentNeeded: true
 		};
+	const day = currentDay();
+	const dailyLimit = assistantDailyLimit();
+	if ((await takeFromBudget(db, day, dailyLimit)) === undefined) {
+		if (DEMO)
+			return {
+				ok: true,
+				answer: DEMO_TEXT,
+				used: await usedInPeriod(db, accountId, period),
+				limit,
+				fixed: true
+			};
+		return {
+			ok: false,
+			status: 429,
+			error:
+				'Der Assistent hat heute schon sehr viele Fragen beantwortet. Morgen geht es weiter. Bis dahin hilft die Dokumentation unter https://docs.mietkartei.de/.'
+		};
+	}
 	const used = await takeQuestion(db, accountId, period, limit);
 	if (used === undefined) {
+		await returnToBudget(db, day, dailyLimit);
 		if (DEMO) return { ok: true, answer: DEMO_TEXT, used: limit ?? 0, limit, fixed: true };
 		return {
 			ok: false,
@@ -347,6 +406,7 @@ export async function answer(
 	});
 	if (!result.ok) {
 		await returnQuestion(db, accountId, period);
+		await returnToBudget(db, day, dailyLimit);
 		return { ok: false, status: result.status, error: result.error };
 	}
 	return { ok: true, answer: result.text, used, limit };

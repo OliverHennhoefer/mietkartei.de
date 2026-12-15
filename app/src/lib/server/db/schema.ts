@@ -2449,6 +2449,15 @@ export const assistantUsage = sqliteTable(
 );
 
 /**
+ * Answers of the chat assistant per day for the whole instance, all accounts together, for
+ * ASSISTANT_DAILY_LIMIT: `day` is the date in Berlin ("2026-12-15"). Only the count.
+ */
+export const assistantBudget = sqliteTable('assistant_budget', {
+	day: text('day').primaryKey(),
+	requests: integer('requests').notNull().default(0)
+});
+
+/**
  * The verbs used in audit_log.action. The column is plain text so a feature can add a verb
  * without a schema change.
  */
