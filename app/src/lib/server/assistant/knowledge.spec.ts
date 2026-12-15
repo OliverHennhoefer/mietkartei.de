@@ -33,6 +33,10 @@ describe('knowledge', () => {
 		).toBe('Ohne Konto:\n    Siehe Rechner.');
 	});
 
+	it('leaves no HTML tags behind, not even nested ones', () => {
+		expect(plainMarkdown('a <scr<script>ipt>b</span> c')).toBe('a iptb c');
+	});
+
 	it('folds words to rough stems without common words', () => {
 		expect(terms('Wie erstelle ich die Nebenkostenabrechnung?')).toEqual([
 			'erstell',

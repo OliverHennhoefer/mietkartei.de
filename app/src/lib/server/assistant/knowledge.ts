@@ -41,17 +41,21 @@ function stripFrontMatter(source: string): { title: string; body: string } {
 	return { title, body: source.slice(match[0].length) };
 }
 
-/** Markdown reduced to what reads well as plain text: no images, no admonition markers, no link targets. */
+/** Markdown reduced to what reads well as plain text: no images, no admonition markers, no link targets, no HTML. */
 export function plainMarkdown(text: string): string {
-	return text
-		.replace(/!\[[^\]]*\]\([^)]*\)(\{[^}]*\})?/g, '')
-		.replace(/^!!!\s*\w+\s*"([^"]*)"\s*$/gm, '$1:')
-		.replace(/^!!!\s*\w+\s*$/gm, '')
-		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-		.replace(/\{[#.][^}]*\}/g, '')
-		.replace(/<[^>]+>/g, '')
-		.replace(/\n{3,}/g, '\n\n')
-		.trim();
+	return (
+		text
+			.replace(/!\[[^\]]*\]\([^)]*\)(\{[^}]*\})?/g, '')
+			.replace(/^!!!\s*\w+\s*"([^"]*)"\s*$/gm, '$1:')
+			.replace(/^!!!\s*\w+\s*$/gm, '')
+			.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+			.replace(/\{[#.][^}]*\}/g, '')
+			.replace(/<[^>]+>/g, '')
+			// Leftover angle brackets from nested or broken tags; the text is prompt input, never HTML.
+			.replace(/[<>]/g, '')
+			.replace(/\n{3,}/g, '\n\n')
+			.trim()
+	);
 }
 
 /** Splits a page at its second-level headings; the text before the first one is its introduction. */
