@@ -11,7 +11,8 @@ import {
 import type { AuditContext } from '#lib/server/audit.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { storeDocument, type DocumentError } from '#lib/server/documents.ts';
-import { getCategory, type CostItemInput } from '#lib/server/operating-costs.ts';
+import { getCategoryForProperty, type CostItemInput } from '#lib/server/operating-costs.ts';
+import { getProperty } from '#lib/server/properties.ts';
 
 // What the create and the edit page share: parsing the one form, filling in the category's
 // defaults, and storing the receipt file next to the saved item.
@@ -34,7 +35,7 @@ export function costItemFailure(
 	return { errors, values };
 }
 
-/** Parses the form and resolves "Standard der Kostenart" against the chosen category. */
+/** Parses the form and fills in what was left to the category. */
 export async function parseCostItemForm(
 	db: Database,
 	accountId: string,
@@ -43,7 +44,11 @@ export async function parseCostItemForm(
 	const result = parseCostItem(form);
 	if (!result.ok) return { ok: false, failure: { errors: result.errors, values: result.values } };
 	const values = formValues(form);
-	const category = await getCategory(db, accountId, result.data.categoryId);
+	const [property, category] = await Promise.all([
+		getProperty(db, accountId, result.data.propertyId),
+		getCategoryForProperty(db, accountId, result.data.categoryId, result.data.propertyId)
+	]);
+	if (!property) return { ok: false, failure: costItemFailure('unknown-property', values) };
 	if (!category) return { ok: false, failure: costItemFailure('unknown-category', values) };
 	const resolved = applyCategoryDefaults(result.data, category);
 	if (!resolved) return { ok: false, failure: costItemFailure('no-key', values) };

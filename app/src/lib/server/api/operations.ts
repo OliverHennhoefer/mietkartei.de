@@ -62,7 +62,7 @@ import { createPayment, getPayment, listBalances, listLedger } from '../ledger';
 import {
 	createCostItem,
 	ensureDefaults,
-	getCategory,
+	getCategoryForProperty,
 	getCostItem,
 	listCategories,
 	listCostItems,
@@ -1126,7 +1126,11 @@ export const operations: Operation[] = [
 				}
 			}
 			await ensureDefaults(db, accountId);
-			const category = await getCategory(db, accountId, String(input.categoryId));
+			const [property, category] = await Promise.all([
+				getProperty(db, accountId, String(input.propertyId)),
+				getCategoryForProperty(db, accountId, String(input.categoryId), String(input.propertyId))
+			]);
+			if (!property) notFound('Property');
 			if (!category) notFound('Cost category');
 			const resolved = applyCategoryDefaults(
 				{
@@ -1140,7 +1144,9 @@ export const operations: Operation[] = [
 				category
 			);
 			if (!resolved) {
-				invalid('The category has no default allocation key; pass "allocationKeyId".');
+				invalid(
+					'The category has no default allocation key for this property; pass "allocationKeyId".'
+				);
 			}
 			const created = await createCostItem(
 				db,

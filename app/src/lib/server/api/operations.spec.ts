@@ -10,7 +10,8 @@ import { createContraAccount } from '../bank/contra-accounts';
 import { createExpense } from '../expenses';
 import { createPayment, listLedger } from '../ledger';
 import { QUOTAS } from '../quotas';
-import { createKey, replaceKeyShares } from '../operating-costs/keys';
+import { createCategory, createCircle, createKey } from '../operating-costs';
+import { replaceKeyShares } from '../operating-costs/keys';
 import { createMeter, createReading } from '../operating-costs/meters';
 import { createServiceProvider } from '../service-providers';
 import { createTask } from '../tasks';
@@ -544,6 +545,90 @@ describe('write operations', () => {
 		);
 		await expect(
 			write('create_cost_item', { ...base, allocationKeyId: 'other' })
+		).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('applies a category’s property-bound circle and key only to that property', async () => {
+		const second = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
+		const circle = await createCircle(db, contextA, ids.propertyId, {
+			name: 'Stellplätze',
+			unitIds: [ids.unitId]
+		});
+		const customKey = await createKey(db, contextA, {
+			name: 'Eigene Anteile',
+			kind: 'custom',
+			propertyId: ids.propertyId,
+			meterKind: null,
+			consumptionPercent: null,
+			heatedArea: false
+		});
+		if (!circle.ok || !customKey.ok) throw new Error('setup failed');
+		const categories = (await run('list_cost_categories')) as {
+			id: string;
+			allocationKeyId: string | null;
+		}[];
+		const globalKeyId = categories.find((row) => row.allocationKeyId)!.allocationKeyId!;
+		const withCircle = await createCategory(db, contextA, {
+			name: 'Stellplätze: Tor',
+			betrkvItem: 17,
+			allocable: true,
+			consumptionBased: false,
+			allocationKeyId: globalKeyId,
+			billingCircleId: circle.id,
+			sortOrder: 20
+		});
+		const withCustomKey = await createCategory(db, contextA, {
+			name: 'Mit eigenem Schlüssel',
+			betrkvItem: null,
+			allocable: true,
+			consumptionBased: false,
+			allocationKeyId: customKey.id,
+			billingCircleId: null,
+			sortOrder: 21
+		});
+		if (!withCircle.ok || !withCustomKey.ok) throw new Error('setup failed');
+
+		const base = {
+			description: 'Torwartung 2026',
+			periodStart: '2026-01-01',
+			periodEnd: '2026-12-31',
+			amount: 16800
+		};
+		expect(
+			await write('create_cost_item', {
+				...base,
+				propertyId: ids.propertyId,
+				categoryId: withCircle.id
+			})
+		).toMatchObject({ billingCircleId: circle.id });
+		expect(
+			await write('create_cost_item', {
+				...base,
+				propertyId: second.propertyId,
+				categoryId: withCircle.id
+			})
+		).toMatchObject({ billingCircleId: null });
+
+		expect(
+			await write('create_cost_item', {
+				...base,
+				propertyId: ids.propertyId,
+				categoryId: withCustomKey.id
+			})
+		).toMatchObject({ allocationKeyId: customKey.id });
+		await expect(
+			write('create_cost_item', {
+				...base,
+				propertyId: second.propertyId,
+				categoryId: withCustomKey.id
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			write('create_cost_item', {
+				...base,
+				propertyId: 'other',
+				categoryId: withCustomKey.id
+			})
 		).rejects.toMatchObject({ status: 404 });
 	});
 

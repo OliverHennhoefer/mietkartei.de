@@ -14,9 +14,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 - Der Assistent beantwortet Auswertungsfragen zu deinem Konto, etwa „Welcher Mieter ist am wenigsten profitabel?“: Er vergleicht die Mietverträge nach dem, was die Mieter gezahlt und an Kosten verursacht haben (Reparaturen ihrer Wohnung, Anteil an den Kosten des Hauses nach Fläche, Rückstand und Mahnungen). Außerdem liest er Rendite und Cashflow, die Prognose, den Nebenkosten-Vergleich mit dem Betriebskostenspiegel, was die Miete eines Vertrags als Nächstes darf, Übergabeprotokolle, Kautionsabrechnungen, Bankkonten, Zählerstand-Verläufe und das Protokoll. Dieselben Werkzeuge hat der MCP-Server.
 
+### Geändert
+
+- Umlageschlüssel und Abrechnungskreis im Beleg verständlicher: Die Auswahl „Standard der Kostenart“ entfällt. Stattdessen sind die Einstellungen der Kostenart vorausgewählt und mit „Vorgabe“ markiert, ein Hinweis erklärt den Abrechnungskreis. Hat die Kostenart keinen Umlageschlüssel, fragt der Beleg nach einem. Bei einem Objekt ohne Abrechnungskreise erscheint das Feld nicht mehr. In den Kostenarten heißen die Spalten entsprechend „Umlageschlüssel“ und „Abrechnungskreis“ und die Felder „Umlageschlüssel (Vorgabe)“ und „Abrechnungskreis (Vorgabe)“.
+
 ### Behoben
 
 - Der Assistent schnitt die Auswertung bei größeren Konten ab, fand Werkzeuge bei zusammengesetzten Wörtern wie „unprofitabelste“ oder Umlauten nicht und prüfte Eingaben für vorgeschlagene Änderungen erst beim Bestätigen statt direkt vor dem Vorschlag.
+- Gibt eine Kostenart einen Abrechnungskreis oder einen eigenen Umlageschlüssel eines Objekts vor, lassen sich ihre Belege für andere Objekte wieder speichern, auch über die REST-API. Bisher kam die Meldung, Kreis oder Schlüssel gehörten nicht zum Objekt; jetzt gilt die Vorgabe nur für ihr eigenes Objekt.
 
 ## [0.10.0] - 2026-12-15
 
