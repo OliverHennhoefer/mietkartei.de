@@ -212,7 +212,7 @@
 	{#if open}
 		<div class="panel" role="dialog" aria-labelledby="{id}-title" aria-modal="false">
 			<header class="panel-head">
-				<span class="badge" aria-hidden="true"><Icon name="sparkle" size={18} /></span>
+				<span class="badge" aria-hidden="true"><Icon name="robot" size={18} /></span>
 				<div class="titles">
 					<h2 id="{id}-title">Hilfe-Assistent</h2>
 					<p>Aus der Dokumentation</p>
@@ -355,7 +355,7 @@
 		title="Hilfe-Assistent"
 		onclick={() => (open ? hide() : show())}
 	>
-		<Icon name={open ? 'close' : 'sparkle'} size={22} />
+		<Icon name={open ? 'close' : 'robot'} size={22} />
 	</button>
 </div>
 

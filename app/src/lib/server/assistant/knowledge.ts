@@ -41,21 +41,32 @@ function stripFrontMatter(source: string): { title: string; body: string } {
 	return { title, body: source.slice(match[0].length) };
 }
 
+/**
+ * Text with every HTML tag removed and no angle bracket left over, even from nested or broken tags.
+ * Only a `<` before a letter, `/` or `!` opens a tag, so the text after a comparison such as `x < 300` stays.
+ */
+function withoutTags(text: string): string {
+	let result = '';
+	let inTag = false;
+	for (let i = 0; i < text.length; i++) {
+		const char = text[i];
+		if (char === '<' && /[a-z/!]/i.test(text[i + 1] ?? '')) inTag = true;
+		else if (char === '>' && inTag) inTag = false;
+		else if (!inTag && char !== '<' && char !== '>') result += char;
+	}
+	return result;
+}
+
 /** Markdown reduced to what reads well as plain text: no images, no admonition markers, no link targets, no HTML. */
 export function plainMarkdown(text: string): string {
-	return (
-		text
-			.replace(/!\[[^\]]*\]\([^)]*\)(\{[^}]*\})?/g, '')
-			.replace(/^!!!\s*\w+\s*"([^"]*)"\s*$/gm, '$1:')
-			.replace(/^!!!\s*\w+\s*$/gm, '')
-			.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-			.replace(/\{[#.][^}]*\}/g, '')
-			.replace(/<[^>]+>/g, '')
-			// Leftover angle brackets from nested or broken tags; the text is prompt input, never HTML.
-			.replace(/[<>]/g, '')
-			.replace(/\n{3,}/g, '\n\n')
-			.trim()
-	);
+	return withoutTags(text)
+		.replace(/!\[[^\]]*\]\([^)]*\)(\{[^}]*\})?/g, '')
+		.replace(/^!!!\s*\w+\s*"([^"]*)"\s*$/gm, '$1:')
+		.replace(/^!!!\s*\w+\s*$/gm, '')
+		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+		.replace(/\{[#.][^}]*\}/g, '')
+		.replace(/\n{3,}/g, '\n\n')
+		.trim();
 }
 
 /** Splits a page at its second-level headings; the text before the first one is its introduction. */

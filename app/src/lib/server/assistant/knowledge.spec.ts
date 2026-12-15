@@ -35,6 +35,7 @@ describe('knowledge', () => {
 
 	it('leaves no HTML tags behind, not even nested ones', () => {
 		expect(plainMarkdown('a <scr<script>ipt>b</span> c')).toBe('a iptb c');
+		expect(plainMarkdown('x < 300 und y > 2')).toBe('x  300 und y  2');
 	});
 
 	it('folds words to rough stems without common words', () => {
