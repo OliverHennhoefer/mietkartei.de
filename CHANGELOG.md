@@ -12,7 +12,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Geändert
 
-- Umlageschlüssel und Abrechnungskreis im Beleg verständlicher: Die Auswahl „Standard der Kostenart“ entfällt. Stattdessen sind die Einstellungen der Kostenart vorausgewählt und mit „Vorgabe“ markiert, ein Hinweis erklärt den Abrechnungskreis. Hat die Kostenart keinen Umlageschlüssel, fragt der Beleg nach einem. Bei einem Objekt ohne Abrechnungskreise erscheint das Feld nicht mehr. In den Kostenarten heißen die Spalten und Felder entsprechend „Umlageschlüssel (Vorgabe)“ und „Abrechnungskreis (Vorgabe)“.
+- Umlageschlüssel und Abrechnungskreis im Beleg verständlicher: Die Auswahl „Standard der Kostenart“ entfällt. Stattdessen sind die Einstellungen der Kostenart vorausgewählt und mit „Vorgabe“ markiert, ein Hinweis erklärt den Abrechnungskreis. Hat die Kostenart keinen Umlageschlüssel, fragt der Beleg nach einem. Bei einem Objekt ohne Abrechnungskreise erscheint das Feld nicht mehr. In den Kostenarten heißen die Spalten entsprechend „Umlageschlüssel“ und „Abrechnungskreis“ und die Felder „Umlageschlüssel (Vorgabe)“ und „Abrechnungskreis (Vorgabe)“.
 
 ### Behoben
 

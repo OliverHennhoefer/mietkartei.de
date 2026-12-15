@@ -124,6 +124,15 @@ describe('parseCostItemForm', () => {
 			ok: false,
 			failure: { errors: { allocationKeyId: 'Bitte wähle einen Umlageschlüssel.' } }
 		});
+		const unknownProperty = await parseCostItemForm(
+			db,
+			'a',
+			formDataOf({ ...fields, propertyId: 'unknown', categoryId: category.id })
+		);
+		expect(unknownProperty).toMatchObject({
+			ok: false,
+			failure: { errors: { propertyId: 'Dieses Objekt gibt es nicht.' } }
+		});
 	});
 });
 

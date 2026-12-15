@@ -54,7 +54,7 @@
 			billingCircleId: string | null;
 		}[];
 		keys: { id: string; name: string; propertyId: string | null }[];
-		circles: { id: string; name: string; propertyId: string; propertyName: string }[];
+		circles: { id: string; name: string; propertyId: string }[];
 		item?: CostItemSummary;
 		history?: CostItemHistory;
 		prefill?: {
@@ -118,7 +118,7 @@
 	});
 	/** The key select follows the category and property until the user picks one. */
 	// svelte-ignore state_referenced_locally
-	let keyPicked = $state(values?.allocationKeyId !== undefined || item !== undefined);
+	let keyPicked = $state(Boolean(values?.allocationKeyId) || item !== undefined);
 	// svelte-ignore state_referenced_locally
 	let keyChoice = $state(values?.allocationKeyId ?? item?.allocationKeyId ?? defaultKey);
 	$effect(() => {

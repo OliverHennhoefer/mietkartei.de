@@ -72,35 +72,39 @@ export async function getCategoryForProperty(
 	categoryId: string,
 	propertyId: string
 ): Promise<CostCategoryWithUsage | undefined> {
-	const category = await getCategory(db, accountId, categoryId);
-	if (!category) return undefined;
-	const [key] = category.allocationKeyId
-		? await db
-				.select({ propertyId: allocationKeys.propertyId })
-				.from(allocationKeys)
-				.where(
-					and(
-						eq(allocationKeys.accountId, accountId),
-						eq(allocationKeys.id, category.allocationKeyId)
-					)
-				)
-		: [];
-	const [circle] = category.billingCircleId
-		? await db
-				.select({ propertyId: billingCircles.propertyId })
-				.from(billingCircles)
-				.where(
-					and(
-						eq(billingCircles.accountId, accountId),
-						eq(billingCircles.id, category.billingCircleId)
-					)
-				)
-		: [];
-	const keyApplies = key && (key.propertyId === null || key.propertyId === propertyId);
+	const [row] = await db
+		.select({
+			...getTableColumns(costCategories),
+			costItemCount: count(costItems.id),
+			keyExists: allocationKeys.id,
+			keyPropertyId: allocationKeys.propertyId,
+			circlePropertyId: billingCircles.propertyId
+		})
+		.from(costCategories)
+		.leftJoin(costItems, eq(costItems.categoryId, costCategories.id))
+		.leftJoin(
+			allocationKeys,
+			and(
+				eq(allocationKeys.accountId, accountId),
+				eq(allocationKeys.id, costCategories.allocationKeyId)
+			)
+		)
+		.leftJoin(
+			billingCircles,
+			and(
+				eq(billingCircles.accountId, accountId),
+				eq(billingCircles.id, costCategories.billingCircleId)
+			)
+		)
+		.where(and(eq(costCategories.accountId, accountId), eq(costCategories.id, categoryId)))
+		.groupBy(costCategories.id);
+	if (!row) return undefined;
+	const { keyExists, keyPropertyId, circlePropertyId, ...category } = row;
+	const keyApplies = Boolean(keyExists) && (keyPropertyId === null || keyPropertyId === propertyId);
 	return {
 		...category,
 		allocationKeyId: keyApplies ? category.allocationKeyId : null,
-		billingCircleId: circle?.propertyId === propertyId ? category.billingCircleId : null
+		billingCircleId: circlePropertyId === propertyId ? category.billingCircleId : null
 	};
 }
 
