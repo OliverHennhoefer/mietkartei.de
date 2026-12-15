@@ -1,9 +1,11 @@
+import { existsSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../db';
 import { assistantBudget, assistantConsents, assistantUsage } from '../db/schema';
 import { testDatabase } from '../testing';
 import {
 	answer,
+	appPages,
 	assistantDailyLimit,
 	assistantEnabled,
 	assistantLimit,
@@ -30,7 +32,12 @@ const env = vi.hoisted(() => ({
 	ASSISTANT_PRIVACY_URL: '',
 	ASSISTANT_API_BASE: ''
 }));
-vi.mock('$app/env/private', () => env);
+vi.mock('$app/env/private', async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return new Proxy(actual, {
+		get: (target, name: string) => (name in env ? env[name as keyof typeof env] : target[name])
+	});
+});
 
 let db: Database;
 const question = [{ role: 'user' as const, content: 'Welche Kosten darf ich umlegen?' }];
@@ -199,10 +206,19 @@ describe('assistant', () => {
 		expect(ok).toHaveBeenCalledTimes(1);
 	});
 
-	it('gives the demo without a key the fixed text at once, with no consent', async () => {
+	it('gives the demo without a key the fixed text at once, with no consent or counter', async () => {
 		Object.assign(env, { DEMO: true, ASSISTANT_API_KEY: '' });
-		expect((await assistantStatus(db, 'a')).consentNeeded).toBe(false);
-		expect(await answer(db, 'a', question, ok)).toMatchObject({ answer: DEMO_TEXT, fixed: true });
+		expect(await assistantStatus(db, 'a')).toMatchObject({
+			consentNeeded: false,
+			used: 0,
+			limit: null
+		});
+		expect(await answer(db, 'a', question, ok)).toMatchObject({
+			answer: DEMO_TEXT,
+			used: 0,
+			limit: null,
+			fixed: true
+		});
 		expect(ok).not.toHaveBeenCalled();
 	});
 
@@ -220,7 +236,27 @@ describe('assistant', () => {
 			ok: false,
 			error: expect.stringContaining('1000')
 		});
+		expect(
+			parseConversation([
+				{ role: 'user', content: 'x'.repeat(1001) },
+				{ role: 'assistant', content: '   ' }
+			])
+		).toMatchObject({
+			ok: false,
+			error: expect.stringContaining('1000')
+		});
 		expect(parseConversation('nope')).toMatchObject({ ok: false });
+	});
+
+	it('lists only app pages that actually exist as routes', () => {
+		const paths = appPages()
+			.split('\n')
+			.map((line) => line.split(':', 1)[0]);
+		expect(paths.length).toBeGreaterThan(0);
+		for (const path of paths) {
+			const page = new URL(`../../../routes${path}/+page.svelte`, import.meta.url);
+			expect(existsSync(page), `${path} should have a +page.svelte`).toBe(true);
+		}
 	});
 
 	it('tells the model when it runs on a self-hosted instance', () => {

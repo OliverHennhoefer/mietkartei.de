@@ -16,7 +16,12 @@ const env = vi.hoisted(() => ({
 	ASSISTANT_PRIVACY_URL: '',
 	ASSISTANT_API_BASE: ''
 }));
-vi.mock('$app/env/private', () => env);
+vi.mock('$app/env/private', async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return new Proxy(actual, {
+		get: (target, name: string) => (name in env ? env[name as keyof typeof env] : target[name])
+	});
+});
 
 let db: Database;
 

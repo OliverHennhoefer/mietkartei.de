@@ -12,23 +12,40 @@ function escape(text: string): string {
 		.replace(/'/g, '&#39;');
 }
 
-/** One line of escaped text with its inline marks. */
-function inline(text: string): string {
-	return escape(text)
-		.replace(/`([^`]+)`/g, '<code>$1</code>')
-		.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-		.replace(
-			/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,
-			'<a href="$2" target="_blank" rel="noreferrer">$1</a>'
-		)
-		.replace(
-			/\[([^\]]+)\]\((\/(?!\/)[a-z0-9\-/]*)\)/g,
-			'<a href="$2" class="app-link" data-app-link>$1</a>'
-		)
-		.replace(
-			/(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:!?])/g,
-			'$1<a href="$2" target="_blank" rel="noreferrer">$2</a>'
-		);
+const TOKEN =
+	/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|\[([^\]]+)\]\((\/(?!\/)[a-z0-9\-/]*)\)|(https:\/\/[^\s<)]+[^\s<).,;:!?])/g;
+
+/** One line of text turned into escaped HTML with its inline marks, without nesting links or parsing inside code. */
+function inline(text: string, allowLinks = true): string {
+	let out = '';
+	let lastIndex = 0;
+	for (const match of text.matchAll(TOKEN)) {
+		const index = match.index;
+		if (index > lastIndex) out += escape(text.slice(lastIndex, index));
+		const [full, code, bold, extLabel, extUrl, appLabel, appPath, bareUrl] = match;
+		if (code !== undefined) {
+			out += `<code>${escape(code)}</code>`;
+		} else if (bold !== undefined) {
+			out += `<strong>${inline(bold, allowLinks)}</strong>`;
+		} else if (allowLinks && extLabel !== undefined && extUrl !== undefined) {
+			out += `<a href="${escape(extUrl)}" target="_blank" rel="noreferrer">${inline(extLabel, false)}</a>`;
+		} else if (allowLinks && appLabel !== undefined && appPath !== undefined) {
+			out += `<a href="${appPath}" class="app-link" data-app-link>${inline(appLabel, false)}</a>`;
+		} else if (allowLinks && bareUrl !== undefined) {
+			const before = index > 0 ? text[index - 1] : '';
+			if (!before || /[\s(]/.test(before)) {
+				const safe = escape(bareUrl);
+				out += `<a href="${safe}" target="_blank" rel="noreferrer">${safe}</a>`;
+			} else {
+				out += escape(bareUrl);
+			}
+		} else {
+			out += escape(full);
+		}
+		lastIndex = index + full.length;
+	}
+	if (lastIndex < text.length) out += escape(text.slice(lastIndex));
+	return out;
 }
 
 export function chatMarkdown(text: string): string {
@@ -36,7 +53,7 @@ export function chatMarkdown(text: string): string {
 	let list: { tag: 'ul' | 'ol'; items: string[] } | undefined;
 	let paragraph: string[] = [];
 	const flushParagraph = () => {
-		if (paragraph.length) blocks.push(`<p>${paragraph.map(inline).join('<br>')}</p>`);
+		if (paragraph.length) blocks.push(`<p>${paragraph.join('<br>')}</p>`);
 		paragraph = [];
 	};
 	const flushList = () => {
@@ -61,9 +78,14 @@ export function chatMarkdown(text: string): string {
 			flushList();
 		} else {
 			flushList();
-			// A heading is set as a bold line of its own.
+			// A heading is set as a bold line of its own; strip surrounding ** if already bold.
 			const heading = /^#{1,6}\s+(.*)$/.exec(line);
-			paragraph.push(heading ? `**${heading[1]}**` : line);
+			if (heading) {
+				const title = heading[1].replace(/^\*\*([^*]+)\*\*$/, '$1');
+				paragraph.push(`<strong>${inline(title)}</strong>`);
+			} else {
+				paragraph.push(inline(line));
+			}
 		}
 	}
 	flushParagraph();
