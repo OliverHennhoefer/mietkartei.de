@@ -10,6 +10,8 @@ import {
 	chatTools,
 	decideAction,
 	RESULT_MAX,
+	serializeResult,
+	isParallelSafeCall,
 	runChatTool,
 	searchTools
 } from './tools';
@@ -213,6 +215,40 @@ describe('chat tools', () => {
 		});
 		expect(parsed.items.length).toBe(parsed._truncated.shown);
 		expect(parsed._truncated.shown).toBeLessThan(160);
+	});
+
+	it('keeps every kind of long result within the limit, as JSON where it can', () => {
+		expect(serializeResult({ a: 1 })).toBe('{"a":1}');
+		const row = (index: number) => ({ index, text: 'x'.repeat(200) });
+		const list = Array.from({ length: 400 }, (_, index) => row(index));
+		const fromList = JSON.parse(serializeResult(list)) as {
+			items: unknown[];
+			_truncated: { shown: number; total: number };
+		};
+		expect(fromList._truncated.total).toBe(400);
+		expect(fromList.items).toHaveLength(fromList._truncated.shown);
+		const record = serializeResult({ name: 'Haus', small: [1], leases: list });
+		expect(record.length).toBeLessThanOrEqual(RESULT_MAX);
+		expect(JSON.parse(record)).toMatchObject({
+			name: 'Haus',
+			small: [1],
+			_truncated: { field: 'leases', total: 400 }
+		});
+		// Without a list to shorten, the text is cut and says so.
+		const text = serializeResult({ note: 'y'.repeat(RESULT_MAX + 10) });
+		expect(text.length).toBeLessThan(RESULT_MAX + 200);
+		expect(text).toContain('Ergebnis gekürzt');
+		expect(serializeResult('z'.repeat(RESULT_MAX + 10))).toContain('Ergebnis gekürzt');
+		// A single item too long for the limit falls back to the cut as well.
+		expect(serializeResult([{ note: 'y'.repeat(RESULT_MAX + 10) }])).toContain('Ergebnis gekürzt');
+	});
+
+	it('runs reads side by side, never a change', () => {
+		expect(isParallelSafeCall('search_tools')).toBe(true);
+		expect(isParallelSafeCall('list_balances')).toBe(true);
+		expect(isParallelSafeCall('call_tool')).toBe(false);
+		expect(isParallelSafeCall('create_task')).toBe(false);
+		expect(isParallelSafeCall('nothing')).toBe(false);
 	});
 
 	it('refuses a change to a reader and only proposes it to a writer', async () => {

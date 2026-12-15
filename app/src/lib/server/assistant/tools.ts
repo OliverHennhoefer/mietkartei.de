@@ -288,7 +288,7 @@ function fitArray<T>(items: readonly T[], build: (slice: readonly T[]) => string
  * Serializes a tool result within RESULT_MAX, keeping valid JSON by trimming at array-item
  * boundaries where possible so the model always sees exact shown/total counts and a filter hint.
  */
-function serializeResult(value: unknown): string {
+export function serializeResult(value: unknown): string {
 	const full = JSON.stringify(value);
 	if (full.length <= RESULT_MAX) return full;
 	if (Array.isArray(value)) {
