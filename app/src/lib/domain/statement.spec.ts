@@ -2126,6 +2126,24 @@ describe('computeStatement: § 35a EStG', () => {
 		);
 	});
 
+	it('distributes the cents, so the certified parts add up to the labor cost', () => {
+		// 900 € by three units with 500 € labor cost: rounding each share alone could certify a
+		// cent more or less than the labor cost in the shares.
+		const input = withRelief();
+		input.items = input.items.map((entry) =>
+			entry.id === 'i-hausmeister'
+				? { ...entry, taxRelief: { kind: 'household_service' as const, laborCost: 50000 } }
+				: entry
+		);
+		const result = computeStatement(input, options);
+		const lines = result.leases.flatMap((lease) =>
+			lease.lines.filter((line) => line.itemId === 'i-hausmeister')
+		);
+		const borne = lines.reduce((sum, line) => sum + line.amount, 0);
+		const certified = lines.reduce((sum, line) => sum + (line.taxRelief?.amount ?? 0), 0);
+		expect(certified).toBe(Math.round((borne * 50000) / 90000));
+	});
+
 	it('certifies nothing to a commercial lease, which has no household', () => {
 		const input = withRelief();
 		input.leases = input.leases.map((lease) =>

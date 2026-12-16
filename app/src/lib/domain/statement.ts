@@ -823,17 +823,22 @@ type Context = {
 };
 
 /**
- * The lease's part of an item's § 35a labor cost: its share of the item times the item's ratio of
- * labor cost to amount, so prorating to the period and every key keep the ratio.
+ * Each lease's part of an item's § 35a labor cost: the labor cost in what the leases bear, in the
+ * item's ratio of labor cost to amount (so prorating to the period and every key keep it), split
+ * in proportion to their shares with the cents distributed, so the certified parts add up.
  */
-function taxReliefShare(
+function taxReliefShares(
 	item: StatementItem,
-	share: number
-): { kind: TaxReliefKind; amount: number } | undefined {
+	parts: ReadonlyMap<string, { amount: number }>
+): Map<string, number> {
 	const relief = item.taxRelief;
-	if (!relief || item.amount <= 0 || share <= 0) return undefined;
-	const amount = Math.min(share, Math.round((share * relief.laborCost) / item.amount));
-	return amount > 0 ? { kind: relief.kind, amount } : undefined;
+	if (!relief || item.amount <= 0) return new Map();
+	const leaseIds = [...parts.keys()];
+	const shares = leaseIds.map((leaseId) => Math.max(0, parts.get(leaseId)!.amount));
+	const borne = shares.reduce((sum, share) => sum + share, 0);
+	const labor = Math.min(borne, Math.round((borne * relief.laborCost) / item.amount));
+	const amounts = distributeCents(labor, shares);
+	return new Map(leaseIds.map((leaseId, index) => [leaseId, amounts[index]]));
 }
 
 function warn(ctx: Context, warning: StatementWarning): void {
@@ -1848,6 +1853,7 @@ export function computeStatement(
 			return [associationText, ...texts].filter(Boolean).join(' · ');
 		};
 		const componentKeyTotal = components.map((c) => `${c.label}${c.keyTotal}`).join(' · ');
+		const laborShares = taxReliefShares(item, partsByLease);
 		for (const [leaseId, part] of partsByLease) {
 			const accumulator = accumulators.get(leaseId);
 			if (!accumulator) continue;
@@ -1902,7 +1908,9 @@ export function computeStatement(
 				co2,
 				association,
 				taxRelief:
-					accumulator.lease.kind === 'residential' ? taxReliefShare(item, part.amount) : undefined
+					accumulator.lease.kind === 'residential' && item.taxRelief && laborShares.get(leaseId)
+						? { kind: item.taxRelief.kind, amount: laborShares.get(leaseId)! }
+						: undefined
 			});
 		}
 	}
