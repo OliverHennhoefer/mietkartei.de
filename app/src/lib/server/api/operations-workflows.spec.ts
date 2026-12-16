@@ -290,6 +290,31 @@ describe('more tools', () => {
 			description: 'Grundsteuer',
 			supplier: 'Stadtkasse'
 		});
+		// § 35a EStG: one half without the other is refused rather than silently dropped.
+		await expect(call('update_cost_item', { id: itemId, laborCost: 5000 })).rejects.toMatchObject({
+			status: 400
+		});
+		await expect(
+			call('update_cost_item', { id: itemId, taxRelief: 'craftsman' })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			call('update_cost_item', { id: itemId, taxRelief: 'craftsman', laborCost: 0 })
+		).rejects.toMatchObject({ status: 400 });
+		await call('update_cost_item', {
+			id: itemId,
+			taxRelief: 'household_service',
+			laborCost: 10000
+		});
+		expect(await getCostItem(db, 'a', itemId)).toMatchObject({
+			taxRelief: 'household_service',
+			laborCost: 10000
+		});
+		// Once both are set, changing one keeps the other.
+		await call('update_cost_item', { id: itemId, laborCost: 15000 });
+		expect(await getCostItem(db, 'a', itemId)).toMatchObject({
+			taxRelief: 'household_service',
+			laborCost: 15000
+		});
 		const item = await getCostItem(db, 'a', itemId);
 		await call('update_cost_category', { id: item!.categoryId, sortOrder: 7 });
 		expect(await getCategory(db, 'a', item!.categoryId)).toMatchObject({ sortOrder: 7 });

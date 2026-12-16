@@ -351,10 +351,11 @@ const costItemFields: Record<string, ActionField> = {
 	associationKeyShare: number('WEG only: the unit’s share of the key.', 0),
 	taxRelief: oneOf(
 		taxReliefKinds,
-		'§ 35a EStG: household_service (e.g. gardening, cleaning, caretaker) or craftsman (e.g. maintenance, chimney sweep). Needs laborCost; empty clears both.'
+		'§ 35a EStG: household_service (e.g. gardening, cleaning, caretaker) or craftsman (e.g. maintenance, chimney sweep). Needs laborCost.'
 	),
 	laborCost: cents(
-		'§ 35a EStG: the labor, travel and machine costs on the invoice, with VAT and without material; at most the amount.'
+		'§ 35a EStG: the labor, travel and machine costs on the invoice, with VAT and without material; at most the amount. Needs taxRelief.',
+		1
 	)
 };
 
@@ -444,7 +445,13 @@ const costOperations: Operation[] = [
 		required: ['id'],
 		route: '/betriebskosten/belege/[id]',
 		action: 'update',
-		current: ({ db, caller }, input) => getCostItem(db, caller.user.accountId, String(input.id))
+		current: ({ db, caller }, input) => getCostItem(db, caller.user.accountId, String(input.id)),
+		extraForm: (values) => {
+			if ((values.taxRelief == null) !== (values.laborCost == null)) {
+				throw new ApiError(400, 'invalid_input', 'Pass "taxRelief" and "laborCost" together.');
+			}
+			return {};
+		}
 	}),
 	pageOperation({
 		name: 'delete_cost_item',

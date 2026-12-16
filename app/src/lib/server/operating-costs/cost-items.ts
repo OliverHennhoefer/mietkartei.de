@@ -199,6 +199,7 @@ export type LastCostItem = Pick<
 	| 'supplier'
 	| 'amount'
 	| 'periodEnd'
+	| 'taxRelief'
 >;
 
 /** What the Beleg form offers from earlier items: the texts as suggestions, the last items to copy. */
@@ -224,7 +225,8 @@ export async function costItemHistory(db: Database, accountId: string): Promise<
 			description: costItems.description,
 			supplier: costItems.supplier,
 			amount: costItems.amount,
-			periodEnd: costItems.periodEnd
+			periodEnd: costItems.periodEnd,
+			taxRelief: costItems.taxRelief
 		})
 		.from(costItems)
 		.where(eq(costItems.accountId, accountId))

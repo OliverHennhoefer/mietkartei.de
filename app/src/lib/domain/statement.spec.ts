@@ -10,6 +10,7 @@ import {
 	personsOn,
 	statementDeadline,
 	suggestedPrepayments,
+	taxReliefTotals,
 	validatePeriod,
 	type LeaseStatement,
 	type LedgerCharge,
@@ -2151,5 +2152,40 @@ describe('computeStatement: § 35a EStG', () => {
 		);
 		const eg = computeStatement(input, options).leases.find((lease) => lease.leaseId === 'l-eg')!;
 		expect(eg.lines.some((entry) => entry.taxRelief)).toBe(false);
+	});
+
+	it('does not scale labor cost down by the landlord CO₂ share on a heating bill', () => {
+		const input = scenario();
+		// Heating bill with both a CO₂ cost (landlord bears part of it) and craftsman labor cost:
+		// the CO₂ share comes off fuel, not off the labor cost borne by the tenants.
+		input.items = input.items.map((entry) =>
+			entry.id === 'i-heizung'
+				? { ...entry, taxRelief: { kind: 'craftsman' as const, laborCost: 30000 } }
+				: entry
+		);
+		const result = computeStatement(input, options);
+		const heatingSummary = result.property.items.find((entry) => entry.itemId === 'i-heizung')!;
+		expect(heatingSummary.landlordCo2Share).toBeGreaterThan(0);
+		const lines = result.leases.flatMap((lease) =>
+			lease.lines.filter((line) => line.itemId === 'i-heizung')
+		);
+		const borne = lines.reduce((sum, line) => sum + line.amount, 0);
+		const certified = lines.reduce((sum, line) => sum + (line.taxRelief?.amount ?? 0), 0);
+		expect(certified).toBe(Math.round((borne * 30000) / heatingSummary.allocated));
+	});
+
+	it('totals § 35a amounts per paragraph with Abs. 2 before Abs. 3', () => {
+		expect(
+			taxReliefTotals([
+				{ taxRelief: { kind: 'craftsman', amount: 10000 } },
+				{ taxRelief: undefined },
+				{ taxRelief: { kind: 'household_service', amount: 15000 } },
+				{ taxRelief: { kind: 'craftsman', amount: 5000 } }
+			])
+		).toEqual([
+			{ kind: 'household_service', amount: 15000 },
+			{ kind: 'craftsman', amount: 15000 }
+		]);
+		expect(taxReliefTotals([{ taxRelief: undefined }])).toEqual([]);
 	});
 });

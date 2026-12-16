@@ -4,9 +4,15 @@ import { formatDate, formatMonth, today } from '../dates';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
 import { taxReliefLabels, taxReliefParagraphs } from '../labels';
 import { formatCents } from '../money';
-import type { TaxReliefKind } from '../server/db/schema';
 import type { Letter, LetterBlock, PdfTable } from './letters';
-import { balanceLabel, changeLabel, DUE_DAYS, periodLabel, type LeaseStatement } from './statement';
+import {
+	balanceLabel,
+	changeLabel,
+	DUE_DAYS,
+	periodLabel,
+	taxReliefTotals,
+	type LeaseStatement
+} from './statement';
 
 // The letter of the operating cost statement for one lease, built from the frozen result alone.
 // Pure, so the app's PDF route and the free statement tool on mietkartei.de print the same letter.
@@ -286,12 +292,6 @@ export function statementLetter(statement: LeaseStatement, options: LetterOption
 function taxReliefBlocks(statement: LeaseStatement): LetterBlock[] {
 	const rows = statement.lines.filter((line) => line.taxRelief);
 	if (rows.length === 0) return [];
-	const sums = new Map<TaxReliefKind, number>();
-	for (const line of rows) {
-		const { kind, amount } = line.taxRelief!;
-		sums.set(kind, (sums.get(kind) ?? 0) + amount);
-	}
-	const kinds = (['household_service', 'craftsman'] as const).filter((kind) => sums.has(kind));
 	const table: PdfTable = {
 		title: 'Bescheinigung nach § 35a EStG',
 		columns: [
@@ -308,10 +308,10 @@ function taxReliefBlocks(statement: LeaseStatement): LetterBlock[] {
 			formatCents(line.taxRelief!.amount)
 		])
 	};
-	const totals = kinds
+	const totals = taxReliefTotals(rows)
 		.map(
-			(kind) =>
-				`${kind === 'household_service' ? 'haushaltsnahe Dienstleistungen' : 'Handwerkerleistungen'} ${formatCents(sums.get(kind)!)} (${taxReliefParagraphs[kind]})`
+			({ kind, amount }) =>
+				`${kind === 'household_service' ? 'haushaltsnahe Dienstleistungen' : 'Handwerkerleistungen'} ${formatCents(amount)} (${taxReliefParagraphs[kind]})`
 		)
 		.join(' und ');
 	const paragraph =

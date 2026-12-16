@@ -214,6 +214,10 @@
 		keyPicked = true;
 		circleChoice = lastItem.billingCircleId ?? '';
 		circlePicked = true;
+		if (lastItem.taxRelief) {
+			reliefChoice = lastItem.taxRelief;
+			reliefPicked = true;
+		}
 	}
 
 	const fuelChoice = $derived(value('fuel', item?.fuel ?? ''));
