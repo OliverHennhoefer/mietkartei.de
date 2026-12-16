@@ -364,7 +364,9 @@ describe('createDemoData', () => {
 		expect(rentAccount.lastBookingDate! > addDays(today(), -40)).toBe(true);
 		expect(reserve.name).toBe('Rücklagenkonto DKB');
 		expect(reserve.lastImportAt!.getTime()).toBeLessThan(Date.now() - 25 * 86_400_000);
-		expect(reserve.lastImportAt!.getTime()).toBeGreaterThan(Date.now() - 70 * 86_400_000);
+		// Its last statement is the one of the month before last, imported a day or two after its
+		// last booking (the 5th or a quarter's end): 30 to about 85 days ago, by the day of the month.
+		expect(reserve.lastImportAt!.getTime()).toBeGreaterThan(Date.now() - 90 * 86_400_000);
 		const unimported = await db
 			.select()
 			.from(bankTransactions)
