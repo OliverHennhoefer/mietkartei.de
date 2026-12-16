@@ -301,6 +301,15 @@ describe('assistant', () => {
 		expect(systemPrompt([], false)).not.toContain('selbst betriebenen Installation');
 	});
 
+	it('never sends the user to outside AI assistants for account data', () => {
+		for (const role of ['help', 'read', 'write'] as const) {
+			expect(systemPrompt([], false, role)).toContain('Verweise nie auf andere KI-Assistenten');
+		}
+		// Without access it points to the setting that grants it, in the chat itself.
+		expect(systemPrompt([], false, 'help')).toContain('[Zugänge](/einstellungen/zugaenge)');
+		expect(systemPrompt([], false, 'read')).not.toContain('[Zugänge](/einstellungen/zugaenge)');
+	});
+
 	it("links the hosted notice, an operator's own, or none", () => {
 		expect(privacyUrl()).toBe('https://mietkartei.de/datenschutz/#chat-assistent');
 		env.HOSTED = false;

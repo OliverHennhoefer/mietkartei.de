@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- Ohne Zugriff auf die Kontodaten verwies der Assistent bei Fragen zum Konto auf andere KI-Assistenten und den MCP-Server und erklärte deren Einrichtung. Jetzt sagt er, dass der Kontoinhaber ihm unter Einstellungen → Zugänge das Lesen der Daten erlauben kann, und beantwortet die Frage danach direkt im Chat.
+
 ## [0.11.0] - 2026-12-15
 
 ### Neu
