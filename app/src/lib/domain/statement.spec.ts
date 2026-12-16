@@ -10,6 +10,7 @@ import {
 	personsOn,
 	statementDeadline,
 	suggestedPrepayments,
+	taxReliefTotals,
 	validatePeriod,
 	type LeaseStatement,
 	type LedgerCharge,
@@ -2094,5 +2095,97 @@ describe('computeStatement: costs of a WEG', () => {
 				(entry) => entry.code === 'association_mismatch'
 			)
 		).toBe(false);
+	});
+});
+
+describe('computeStatement: § 35a EStG', () => {
+	const withRelief = () => {
+		const input = scenario();
+		// The Hausmeister bill of 900 € holds 720 € labor cost: 80 % of each share.
+		input.items = input.items.map((entry) =>
+			entry.id === 'i-hausmeister'
+				? { ...entry, taxRelief: { kind: 'household_service' as const, laborCost: 72000 } }
+				: entry
+		);
+		return input;
+	};
+
+	it('gives each residential lease the labor cost in its share', () => {
+		const result = computeStatement(withRelief(), options);
+		for (const lease of result.leases) {
+			const line = lease.lines.find((entry) => entry.itemId === 'i-hausmeister')!;
+			expect(line.taxRelief).toEqual({
+				kind: 'household_service',
+				amount: Math.round(line.amount * 0.8)
+			});
+			// Lines without labor cost carry none.
+			expect(lease.lines.filter((entry) => entry.taxRelief)).toHaveLength(1);
+		}
+		const eg = result.leases.find((lease) => lease.leaseId === 'l-eg')!;
+		expect(eg.lines.find((entry) => entry.itemId === 'i-hausmeister')?.taxRelief?.amount).toBe(
+			24000
+		);
+	});
+
+	it('distributes the cents, so the certified parts add up to the labor cost', () => {
+		// 900 € by three units with 500 € labor cost: rounding each share alone could certify a
+		// cent more or less than the labor cost in the shares.
+		const input = withRelief();
+		input.items = input.items.map((entry) =>
+			entry.id === 'i-hausmeister'
+				? { ...entry, taxRelief: { kind: 'household_service' as const, laborCost: 50000 } }
+				: entry
+		);
+		const result = computeStatement(input, options);
+		const lines = result.leases.flatMap((lease) =>
+			lease.lines.filter((line) => line.itemId === 'i-hausmeister')
+		);
+		const borne = lines.reduce((sum, line) => sum + line.amount, 0);
+		const certified = lines.reduce((sum, line) => sum + (line.taxRelief?.amount ?? 0), 0);
+		expect(certified).toBe(Math.round((borne * 50000) / 90000));
+	});
+
+	it('certifies nothing to a commercial lease, which has no household', () => {
+		const input = withRelief();
+		input.leases = input.leases.map((lease) =>
+			lease.id === 'l-eg' ? { ...lease, kind: 'commercial' } : lease
+		);
+		const eg = computeStatement(input, options).leases.find((lease) => lease.leaseId === 'l-eg')!;
+		expect(eg.lines.some((entry) => entry.taxRelief)).toBe(false);
+	});
+
+	it('does not scale labor cost down by the landlord CO₂ share on a heating bill', () => {
+		const input = scenario();
+		// Heating bill with both a CO₂ cost (landlord bears part of it) and craftsman labor cost:
+		// the CO₂ share comes off fuel, not off the labor cost borne by the tenants.
+		input.items = input.items.map((entry) =>
+			entry.id === 'i-heizung'
+				? { ...entry, taxRelief: { kind: 'craftsman' as const, laborCost: 30000 } }
+				: entry
+		);
+		const result = computeStatement(input, options);
+		const heatingSummary = result.property.items.find((entry) => entry.itemId === 'i-heizung')!;
+		expect(heatingSummary.landlordCo2Share).toBeGreaterThan(0);
+		const lines = result.leases.flatMap((lease) =>
+			lease.lines.filter((line) => line.itemId === 'i-heizung')
+		);
+		const borne = lines.reduce((sum, line) => sum + line.amount, 0);
+		const certified = lines.reduce((sum, line) => sum + (line.taxRelief?.amount ?? 0), 0);
+		expect(certified).toBe(Math.round((borne * 30000) / heatingSummary.allocated));
+	});
+
+	it('totals § 35a amounts per paragraph with Abs. 2 before Abs. 3', () => {
+		expect(
+			taxReliefTotals([
+				{ taxRelief: { kind: 'craftsman', amount: 10000 } },
+				{ taxRelief: undefined },
+				{ taxRelief: { kind: 'household_service', amount: 15000 } },
+				{ taxRelief: { kind: 'craftsman', amount: 5000 } }
+			])
+		).toEqual([
+			{ kind: 'household_service', amount: 15000 },
+			{ kind: 'craftsman', amount: 15000 }
+		]);
+		expect(taxReliefTotals([{ taxRelief: undefined }])).toEqual([]);
 	});
 });

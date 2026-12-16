@@ -2,9 +2,17 @@ import { addresseeLines, greeting as addresseeGreeting } from './addressee';
 import { giroCode, paymentPurpose } from './girocode';
 import { formatDate, formatMonth, today } from '../dates';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
+import { taxReliefLabels, taxReliefParagraphs } from '../labels';
 import { formatCents } from '../money';
-import type { Letter, PdfTable } from './letters';
-import { balanceLabel, changeLabel, DUE_DAYS, periodLabel, type LeaseStatement } from './statement';
+import type { Letter, LetterBlock, PdfTable } from './letters';
+import {
+	balanceLabel,
+	changeLabel,
+	DUE_DAYS,
+	periodLabel,
+	taxReliefTotals,
+	type LeaseStatement
+} from './statement';
 
 // The letter of the operating cost statement for one lease, built from the frozen result alone.
 // Pure, so the app's PDF route and the free statement tool on mietkartei.de print the same letter.
@@ -218,6 +226,8 @@ export function statementLetter(statement: LeaseStatement, options: LetterOption
 		])
 	};
 
+	const taxRelief = taxReliefBlocks(statement);
+
 	const excluded =
 		statement.excluded.length > 0
 			? [
@@ -251,6 +261,7 @@ export function statementLetter(statement: LeaseStatement, options: LetterOption
 			...(code ? [{ giroCode: code }] : []),
 			...excluded.map((paragraph) => ({ paragraph })),
 			...(comparisonTable ? [{ table: comparisonTable }] : []),
+			...taxRelief,
 			{
 				paragraph:
 					'Die Belege können Sie nach Absprache einsehen. Einwendungen gegen diese Abrechnung teilen Sie uns bitte innerhalb von zwölf Monaten nach Zugang mit (§ 556 Abs. 3 BGB).'
@@ -272,6 +283,41 @@ export function statementLetter(statement: LeaseStatement, options: LetterOption
 			]
 		}
 	};
+}
+
+/**
+ * The Bescheinigung nach § 35a EStG: the labor cost in the tenant's share per Kostenart and the
+ * sums per paragraph, which the tenant enters in the income tax return. None when no line has any.
+ */
+function taxReliefBlocks(statement: LeaseStatement): LetterBlock[] {
+	const rows = statement.lines.filter((line) => line.taxRelief);
+	if (rows.length === 0) return [];
+	const table: PdfTable = {
+		title: 'Bescheinigung nach § 35a EStG',
+		columns: [
+			{ label: 'Kostenart', width: 0.42 },
+			{ label: 'Art der Leistung', width: 0.4 },
+			{ label: 'Ihr Anteil', align: 'right', width: 0.18 }
+		],
+		rows: rows.map((line) => [
+			lines(
+				line.categoryName,
+				line.description !== line.categoryName ? line.description : null
+			).join('\n'),
+			`${taxReliefLabels[line.taxRelief!.kind]}\n${taxReliefParagraphs[line.taxRelief!.kind]}`,
+			formatCents(line.taxRelief!.amount)
+		])
+	};
+	const totals = taxReliefTotals(rows)
+		.map(
+			({ kind, amount }) =>
+				`${kind === 'household_service' ? 'haushaltsnahe Dienstleistungen' : 'Handwerkerleistungen'} ${formatCents(amount)} (${taxReliefParagraphs[kind]})`
+		)
+		.join(' und ');
+	const paragraph =
+		`In Ihrem Anteil an den Betriebskosten sind Arbeitskosten enthalten, für die Sie in Ihrer Einkommensteuererklärung eine Steuerermäßigung nach § 35a EStG beantragen können: ${totals}. ` +
+		'Die Beträge umfassen Arbeits-, Fahrt- und Maschinenkosten einschließlich Umsatzsteuer, keine Materialkosten. Sie sind nach dem Umlageschlüssel der jeweiligen Kostenart auf Sie verteilt.';
+	return [{ table }, { paragraph }];
 }
 
 /**

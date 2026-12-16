@@ -26,7 +26,8 @@ import type {
 	LeaseKind,
 	MeterKind,
 	OperatingCostModel,
-	RentChargeKind
+	RentChargeKind,
+	TaxReliefKind
 } from '../server/db/schema';
 import type { UnitKind } from '../units';
 import { splitCo2Cost } from './co2';
@@ -180,6 +181,11 @@ export type StatementItem = {
 	unitAmounts: { unitId: string; leaseId: string | null; amount: number }[];
 	/** For a cost of a WEG: how the Verwalter arrived at `amount`. */
 	association: AssociationShare | null;
+	/**
+	 * § 35a EStG: the kind of the service and the labor cost within `amount`, for the item's whole
+	 * period. Absent in the statement tool, which does not ask for it.
+	 */
+	taxRelief?: { kind: TaxReliefKind; laborCost: number } | null;
 };
 
 /**
@@ -333,6 +339,11 @@ export type CostLine = {
 	co2?: Co2Disclosure;
 	/** For a cost of a WEG: its figures, the total prorated to the period like `itemTotal`. */
 	association?: AssociationShare;
+	/**
+	 * § 35a EStG, residential leases only: the labor cost in the lease's share, in the item's ratio
+	 * of labor cost to amount. Absent in results frozen before it existed.
+	 */
+	taxRelief?: { kind: TaxReliefKind; amount: number };
 };
 
 /** A share the lease would have had, kept by the landlord because of a Pauschale. */
@@ -810,6 +821,47 @@ type Context = {
 	usageCache: Map<string, UnitUsage>;
 	splitCache: Map<string, UsageSplit>;
 };
+
+/**
+ * § 35a EStG sums per kind (Abs. 2 before Abs. 3) across a lease's lines; empty when none carry
+ * labor cost. Used by both the statement letter and the statement page.
+ */
+export function taxReliefTotals(
+	lines: readonly Pick<CostLine, 'taxRelief'>[]
+): { kind: TaxReliefKind; amount: number }[] {
+	const sums = new Map<TaxReliefKind, number>();
+	for (const line of lines) {
+		if (!line.taxRelief) continue;
+		sums.set(line.taxRelief.kind, (sums.get(line.taxRelief.kind) ?? 0) + line.taxRelief.amount);
+	}
+	return (['household_service', 'craftsman'] as const)
+		.filter((kind) => sums.has(kind))
+		.map((kind) => ({ kind, amount: sums.get(kind)! }));
+}
+
+/**
+ * Each lease's part of an item's § 35a labor cost: the prorated labor cost scaled to what the
+ * leases bear of the allocated amount (so vacancy reduces it, while a CO₂ landlord share on fuel
+ * does not), capped at what the leases actually pay, and split with `distributeCents` so the
+ * certified parts add up.
+ */
+function taxReliefShares(
+	item: StatementItem,
+	parts: ReadonlyMap<string, { amount: number }>,
+	itemOverlap: number,
+	itemDays: number,
+	allocated: number
+): Map<string, number> {
+	const relief = item.taxRelief;
+	if (!relief || item.amount <= 0 || allocated <= 0) return new Map();
+	const leaseIds = [...parts.keys()];
+	const shares = leaseIds.map((leaseId) => Math.max(0, parts.get(leaseId)!.amount));
+	const borne = shares.reduce((sum, share) => sum + share, 0);
+	const periodLabor = proRata(relief.laborCost, itemOverlap, itemDays);
+	const labor = Math.min(borne, periodLabor, Math.round((borne * periodLabor) / allocated));
+	const amounts = distributeCents(labor, shares);
+	return new Map(leaseIds.map((leaseId, index) => [leaseId, amounts[index]]));
+}
 
 function warn(ctx: Context, warning: StatementWarning): void {
 	// The same finding is reported once, however many items run into it.
@@ -1823,6 +1875,7 @@ export function computeStatement(
 			return [associationText, ...texts].filter(Boolean).join(' · ');
 		};
 		const componentKeyTotal = components.map((c) => `${c.label}${c.keyTotal}`).join(' · ');
+		const laborShares = taxReliefShares(item, partsByLease, itemOverlap, itemDays, allocated);
 		for (const [leaseId, part] of partsByLease) {
 			const accumulator = accumulators.get(leaseId);
 			if (!accumulator) continue;
@@ -1875,7 +1928,11 @@ export function computeStatement(
 				method: part.method,
 				amount: part.amount,
 				co2,
-				association
+				association,
+				taxRelief:
+					accumulator.lease.kind === 'residential' && item.taxRelief && laborShares.get(leaseId)
+						? { kind: item.taxRelief.kind, amount: laborShares.get(leaseId)! }
+						: undefined
 			});
 		}
 	}

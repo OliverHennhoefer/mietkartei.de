@@ -397,6 +397,10 @@ export async function loadStatementInput(
 							keyTotal: item.associationKeyTotal,
 							keyShare: item.associationKeyShare
 						}
+					: null,
+			taxRelief:
+				item.taxRelief !== null && item.laborCost !== null
+					? { kind: item.taxRelief, laborCost: item.laborCost }
 					: null
 		})),
 		categories: categoryRows.map((category) => ({

@@ -82,6 +82,8 @@ function input(overrides: Partial<CostItemInput> = {}): CostItemInput {
 		associationKey: null,
 		associationKeyTotal: null,
 		associationKeyShare: null,
+		taxRelief: null,
+		laborCost: null,
 		...overrides
 	};
 }
@@ -240,7 +242,9 @@ describe('cost items', () => {
 		await create(contextA, {
 			categoryId: categoryId['Straßenreinigung und Müllbeseitigung'],
 			description: 'Müllabfuhr',
-			supplier: 'BSR'
+			supplier: 'BSR',
+			taxRelief: 'household_service',
+			laborCost: 10000
 		});
 		const history = await costItemHistory(db, 'a');
 		expect(history.descriptions).toEqual(['Grundsteuer 2026', 'Müllabfuhr', 'Grundsteuer 2025']);
@@ -249,8 +253,14 @@ describe('cost items', () => {
 		expect(history.last.find((row) => row.categoryId === categoryId.Grundsteuer)).toMatchObject({
 			description: 'Grundsteuer 2026',
 			amount: 125000,
-			periodEnd: '2026-12-31'
+			periodEnd: '2026-12-31',
+			taxRelief: null
 		});
+		expect(
+			history.last.find(
+				(row) => row.categoryId === categoryId['Straßenreinigung und Müllbeseitigung']
+			)
+		).toMatchObject({ taxRelief: 'household_service' });
 		expect(await costItemHistory(db, 'b')).toEqual({ descriptions: [], suppliers: [], last: [] });
 	});
 

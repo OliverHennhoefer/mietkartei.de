@@ -71,7 +71,9 @@ export async function parseCostItemForm(
 		associationTotal: resolved.associationTotal,
 		associationKey: resolved.associationKey,
 		associationKeyTotal: resolved.associationKeyTotal,
-		associationKeyShare: resolved.associationKeyShare
+		associationKeyShare: resolved.associationKeyShare,
+		taxRelief: resolved.taxRelief,
+		laborCost: resolved.laborCost
 	};
 	return { ok: true, parsed: { input, receipt: resolved.receipt, values } };
 }

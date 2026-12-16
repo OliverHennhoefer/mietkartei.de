@@ -116,3 +116,17 @@ export function sumByCategory<T extends { categoryName: string; amount: number }
 export function allowsHeatedArea(kind: string | null, meterKind: string | null): boolean {
 	return kind === 'area' || (kind === 'mixed' && meterKind !== 'hot_water');
 }
+
+/**
+ * The § 35a EStG kind a Beleg of the Kostenart usually is, by its number in § 2 BetrKV: cleaning,
+ * gardening and the Hauswart are haushaltsnahe Dienstleistungen, the maintenance of the lift and
+ * the chimney sweep Handwerkerleistungen. Null for the rest, which are mostly supply, fees or
+ * premiums; the Beleg form starts with it and the user can always choose.
+ */
+export function defaultTaxRelief(
+	betrkvItem: number | null
+): 'household_service' | 'craftsman' | null {
+	if (betrkvItem === 9 || betrkvItem === 10 || betrkvItem === 14) return 'household_service';
+	if (betrkvItem === 7 || betrkvItem === 12) return 'craftsman';
+	return null;
+}

@@ -484,6 +484,31 @@ describe('write operations', () => {
 		).rejects.toMatchObject({ status: 400 });
 	});
 
+	it('create a cost item with its § 35a labor cost', async () => {
+		const [category] = (await run('list_cost_categories')) as { id: string }[];
+		const base = {
+			propertyId: ids.propertyId,
+			categoryId: category.id,
+			description: 'Gartenpflege 2026',
+			periodStart: '2026-01-01',
+			periodEnd: '2026-12-31',
+			amount: 50000
+		};
+		expect(
+			await write('create_cost_item', {
+				...base,
+				taxRelief: 'household_service',
+				laborCost: 40000
+			})
+		).toMatchObject({ taxRelief: 'household_service', laborCost: 40000 });
+		await expect(
+			write('create_cost_item', { ...base, taxRelief: 'craftsman' })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			write('create_cost_item', { ...base, taxRelief: 'craftsman', laborCost: 50001 })
+		).rejects.toMatchObject({ status: 400 });
+	});
+
 	it('list the Hausgeldabrechnungen with their reconciliation', async () => {
 		await createAssociationStatement(db, contextA, ids.propertyId, {
 			periodStart: '2025-01-01',

@@ -396,6 +396,8 @@ export async function seedCostItem(
 			associationKey: null,
 			associationKeyTotal: null,
 			associationKeyShare: null,
+			taxRelief: null,
+			laborCost: null,
 			...overrides
 		}
 	);

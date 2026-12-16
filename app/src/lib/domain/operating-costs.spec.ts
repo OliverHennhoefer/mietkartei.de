@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	applyCategoryDefaults,
 	defaultCostPeriod,
+	defaultTaxRelief,
 	defaultMeterUnit,
 	filterYears,
 	sumByCategory,
@@ -105,5 +106,17 @@ describe('sumByCategory', () => {
 			{ categoryName: 'Müll', total: 60000, count: 1 }
 		]);
 		expect(sumByCategory([])).toEqual([]);
+	});
+});
+
+describe('defaultTaxRelief', () => {
+	it('suggests the § 35a kind of a Kostenart by its BetrKV item', () => {
+		expect([9, 10, 14].map(defaultTaxRelief)).toEqual([
+			'household_service',
+			'household_service',
+			'household_service'
+		]);
+		expect([7, 12].map(defaultTaxRelief)).toEqual(['craftsman', 'craftsman']);
+		expect([1, 4, 13, null].map(defaultTaxRelief)).toEqual([null, null, null, null]);
 	});
 });

@@ -25,10 +25,12 @@ import {
 	otherBookingKinds,
 	type OtherBookingKind,
 	taskCategories,
+	taxReliefKinds,
 	type ApiKeyScope,
 	type BankTransactionStatus,
 	type ExpenseCategory,
-	type TaskCategory
+	type TaskCategory,
+	type TaxReliefKind
 } from '../db/schema';
 import { deadlineLegalBasis, listDeadlines } from '../deadlines';
 import { isConflictError } from '../db/errors';
@@ -1095,6 +1097,19 @@ export const operations: Operation[] = [
 					maximum: 1_000_000_000,
 					description: 'WEG only: the unit’s share of the key, e.g. 85 MEA.'
 				},
+				taxRelief: {
+					type: 'string',
+					enum: [...taxReliefKinds],
+					description:
+						'§ 35a EStG, so the tenant’s statement shows their share for the income tax return: household_service (e.g. gardening, cleaning, caretaker, winter service) or craftsman (e.g. maintenance of the lift or heating, chimney sweep). Needs laborCost.'
+				},
+				laborCost: {
+					type: 'integer',
+					minimum: 1,
+					maximum: MAX_AMOUNT,
+					description:
+						'§ 35a EStG: the labor, travel and machine costs on the invoice in cents, with VAT and without material; at most amount. Needs taxRelief.'
+				},
 				...requestId
 			},
 			['propertyId', 'categoryId', 'description', 'periodStart', 'periodEnd', 'amount']
@@ -1124,6 +1139,12 @@ export const operations: Operation[] = [
 				if (Number(input.associationKeyShare) > Number(input.associationKeyTotal)) {
 					invalid('"associationKeyShare" must not exceed "associationKeyTotal".');
 				}
+			}
+			if ((input.taxRelief === undefined) !== (input.laborCost === undefined)) {
+				invalid('Pass "taxRelief" and "laborCost" together.');
+			}
+			if (input.laborCost !== undefined && Number(input.laborCost) > Number(input.amount)) {
+				invalid('"laborCost" must not exceed "amount".');
 			}
 			await ensureDefaults(db, accountId);
 			const [property, category] = await Promise.all([
@@ -1172,7 +1193,9 @@ export const operations: Operation[] = [
 						? (input.associationKey as string | undefined) || 'MEA'
 						: null,
 					associationKeyTotal: associationGiven ? Number(input.associationKeyTotal) : null,
-					associationKeyShare: associationGiven ? Number(input.associationKeyShare) : null
+					associationKeyShare: associationGiven ? Number(input.associationKeyShare) : null,
+					taxRelief: (input.taxRelief as TaxReliefKind | undefined) ?? null,
+					laborCost: input.laborCost !== undefined ? Number(input.laborCost) : null
 				},
 				input.requestId as string | undefined
 			);

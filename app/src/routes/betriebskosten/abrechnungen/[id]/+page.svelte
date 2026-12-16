@@ -14,11 +14,17 @@
 		changeLabel,
 		periodLabel,
 		suggestedPrepayments,
+		taxReliefTotals,
 		type LeaseStatement
 	} from '#lib/domain/statement.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
 	import { formatArea, pluralize } from '#lib/format.ts';
-	import { allocationKeyKindLabels, statementStatusLabels } from '#lib/labels.ts';
+	import {
+		allocationKeyKindLabels,
+		statementStatusLabels,
+		taxReliefLabels,
+		taxReliefParagraphs
+	} from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
@@ -270,6 +276,7 @@
 
 {#each result.leases as lease (lease.leaseId)}
 	{@const frozen = leaseResult(lease.leaseId)}
+	{@const reliefLines = lease.lines.filter((line) => line.taxRelief)}
 	<section class="lease card" aria-label="Mietvertrag {unitNames(lease)}">
 		<h3>
 			<a href="/vertraege/{lease.leaseId}">{unitNames(lease)}</a>
@@ -423,6 +430,50 @@
 					{index > 0 ? ', ' : ''}{line.categoryName} <Money cents={line.amount} />
 				{/each}
 			</p>
+		{/if}
+
+		{#if reliefLines.length > 0}
+			{@const totals = taxReliefTotals(reliefLines)}
+			<details class="prepayments">
+				<summary>
+					Bescheinigung nach § 35a EStG:
+					{#each totals as entry, index (entry.kind)}
+						{index > 0 ? ' · ' : ' '}{entry.kind === 'household_service'
+							? 'Haushaltsnahe Dienstleistungen'
+							: 'Handwerkerleistungen'}
+						<Money cents={entry.amount} />
+						<span class="muted small">({taxReliefParagraphs[entry.kind]})</span>
+					{/each}
+				</summary>
+				<div class="table-wrap">
+					<table class="table" aria-label="Bescheinigung nach § 35a EStG {unitNames(lease)}">
+						<thead>
+							<tr>
+								<th>Kostenart</th>
+								<th>Art der Leistung</th>
+								<th class="num">Anteil</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each reliefLines as line (line.itemId)}
+								<tr>
+									<td>
+										{line.categoryName}
+										{#if line.description !== line.categoryName}
+											<span class="muted small">{line.description}</span>
+										{/if}
+									</td>
+									<td>
+										{taxReliefLabels[line.taxRelief!.kind]}
+										<span class="muted small">({taxReliefParagraphs[line.taxRelief!.kind]})</span>
+									</td>
+									<td class="num"><Money cents={line.taxRelief!.amount} /></td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			</details>
 		{/if}
 
 		{#if !draft && frozen}

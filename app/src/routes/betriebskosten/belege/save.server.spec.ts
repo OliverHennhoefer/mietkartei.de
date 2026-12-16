@@ -162,7 +162,9 @@ describe('storeReceipt', () => {
 			associationTotal: null,
 			associationKey: null,
 			associationKeyTotal: null,
-			associationKeyShare: null
+			associationKeyShare: null,
+			taxRelief: null,
+			laborCost: null
 		});
 		if (!item.ok) throw new Error('setup failed');
 		// A row stands in for a full storage; the quota only reads the documents table.

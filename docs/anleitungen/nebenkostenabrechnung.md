@@ -40,6 +40,14 @@ Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnun
 
 Eine Rechnung, die nicht genau das Abrechnungsjahr abdeckt, etwa eine Versicherung von Juli bis Juni, rechnet mietkartei tagesgenau auf den Abrechnungszeitraum herunter.
 
+### Haushaltsnahe Dienstleistungen und Handwerkerleistungen (§ 35a EStG)
+
+Deine Mieter können einen Teil der Betriebskosten von der Einkommensteuer abziehen: die Arbeitskosten von Dienstleistern wie Treppenhausreinigung, Gartenpflege, Hausmeister oder Winterdienst (haushaltsnahe Dienstleistungen, § 35a Abs. 2 EStG) und von Handwerkern wie der Wartung von Aufzug oder Heizung oder dem Schornsteinfeger (Handwerkerleistungen, § 35a Abs. 3 EStG). Dafür brauchen sie ihren Anteil an diesen Kosten schriftlich.
+
+Im Beleg wählst du dazu unter **Steuerermäßigung der Mieter** die Art der Leistung und trägst die Arbeitskosten ein, wie sie auf der Rechnung stehen: Arbeits-, Fahrt- und Maschinenkosten mit Umsatzsteuer, ohne Material. Bei Reinigung, Gartenpflege, Hauswart, Aufzug und Schornsteinreinigung ist die Art schon vorausgewählt. Lässt du die Arbeitskosten leer, bescheinigt die Abrechnung für diesen Beleg nichts. Bei einer Eigentumswohnung findest du die Beträge in der Hausgeldabrechnung des Verwalters.
+
+Die Abrechnung verteilt die Arbeitskosten mit demselben Umlageschlüssel wie den Beleg und hängt für jeden Wohnungsmieter eine **Bescheinigung nach § 35a EStG** an: je Kostenart sein Anteil und die Summen je Absatz für die Steuererklärung. Gewerbemieter bekommen keine, weil die Ermäßigung nur für einen Haushalt gilt.
+
 ## 3. Entwurf erstellen und prüfen
 
 Unter **Betriebskosten → Abrechnungen** klickst du **Abrechnung erstellen**, wählst Objekt und Zeitraum und klickst **Entwurf erstellen**. Der Zeitraum darf höchstens zwölf Monate lang sein.
