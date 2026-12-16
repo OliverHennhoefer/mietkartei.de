@@ -471,7 +471,9 @@
 								{:else if status.role === 'read'}
 									Ich kann in deinem Konto nachsehen, ändere aber nichts.
 								{:else}
-									Daten aus deinem Konto sehe ich nicht.
+									Daten aus deinem Konto sehe ich nicht. Der Kontoinhaber kann mir unter
+									<a href="/einstellungen/zugaenge">Zugänge</a> erlauben, sie zu lesen; dann beantworte
+									ich auch Fragen wie „Welcher Mieter ist am wenigsten profitabel?“.
 								{/if}
 							</p>
 							<div class="suggestions">
