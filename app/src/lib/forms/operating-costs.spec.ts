@@ -284,6 +284,8 @@ describe('parseCostItem', () => {
 		);
 		expect(above.ok).toBe(false);
 		if (!above.ok) expect(Object.keys(above.errors)).toEqual(['laborCost']);
+		const zero = parseCostItem(formDataOf({ ...fields, taxRelief: 'craftsman', laborCost: '0' }));
+		expect(zero.ok).toBe(false);
 	});
 
 	it('stores no § 35a figures for a kind without labor cost or a labor cost without kind', () => {

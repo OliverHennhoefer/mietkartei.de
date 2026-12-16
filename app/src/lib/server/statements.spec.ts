@@ -1520,6 +1520,27 @@ describe('statementLetter § 35a EStG', () => {
 			.update(costItems)
 			.set({ taxRelief: 'household_service', laborCost: 72000 })
 			.where(and(eq(costItems.accountId, 'a'), eq(costItems.description, 'Hausmeister')));
+		// The Wartung of the heating, 300 € of labor only, by units: 100 € for the EG.
+		const [heating] = await db
+			.select()
+			.from(costItems)
+			.where(and(eq(costItems.accountId, 'a'), eq(costItems.description, 'Gasrechnung')));
+		const [units] = await db
+			.select({ id: allocationKeys.id })
+			.from(allocationKeys)
+			.where(and(eq(allocationKeys.accountId, 'a'), eq(allocationKeys.name, 'Einheiten')));
+		await db.insert(costItems).values({
+			accountId: 'a',
+			propertyId,
+			categoryId: heating.categoryId,
+			allocationKeyId: units.id,
+			description: 'Wartung der Heizung',
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			amount: 30000,
+			taxRelief: 'craftsman',
+			laborCost: 30000
+		});
 		const id = await draft(db, propertyId);
 		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
 		const eg = (await getLeaseResult(db, 'a', id, leaseIds.eg)) as LeaseStatement;
@@ -1527,12 +1548,20 @@ describe('statementLetter § 35a EStG', () => {
 		const table = blocks
 			.flatMap((block) => ('table' in block ? [block.table] : []))
 			.find((entry) => entry.title === 'Bescheinigung nach § 35a EStG')!;
-		expect(table.rows).toEqual([
-			['Hauswart\nHausmeister', 'Haushaltsnahe Dienstleistung\n§ 35a Abs. 2 EStG', '240,00\u00a0€']
+		expect(table.rows).toHaveLength(2);
+		expect(table.rows).toContainEqual([
+			'Hauswart\nHausmeister',
+			'Haushaltsnahe Dienstleistung\n§ 35a Abs. 2 EStG',
+			'240,00\u00a0€'
+		]);
+		expect(table.rows).toContainEqual([
+			'Heizung\nWartung der Heizung',
+			'Handwerkerleistung\n§ 35a Abs. 3 EStG',
+			'100,00\u00a0€'
 		]);
 		const paragraphs = blocks.flatMap((block) => ('paragraph' in block ? [block.paragraph] : []));
 		expect(paragraphs.find((p) => p.startsWith('In Ihrem Anteil'))).toContain(
-			'haushaltsnahe Dienstleistungen 240,00\u00a0€ (§ 35a Abs. 2 EStG)'
+			'haushaltsnahe Dienstleistungen 240,00\u00a0€ (§ 35a Abs. 2 EStG) und Handwerkerleistungen 100,00\u00a0€ (§ 35a Abs. 3 EStG)'
 		);
 	});
 
