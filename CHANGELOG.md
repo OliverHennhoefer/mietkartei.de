@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.12.0] - 2026-12-16
+
 ### Neu
 
 - Bescheinigung nach § 35a EStG in der Nebenkostenabrechnung: Im Beleg trägst du ein, ob es eine haushaltsnahe Dienstleistung (etwa Treppenhausreinigung, Gartenpflege, Hausmeister) oder eine Handwerkerleistung (etwa Wartung, Schornsteinfeger) ist und wie hoch die Arbeitskosten sind. Die Abrechnung bescheinigt jedem Wohnungsmieter seinen Anteil daran je Kostenart und die Summen für die Steuererklärung. Bei Reinigung, Gartenpflege, Hauswart, Aufzug und Schornsteinreinigung ist die Art vorausgewählt. Auch über die REST-API und den MCP-Server (#486).
@@ -330,7 +332,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.11.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.8.1...v0.9.0
