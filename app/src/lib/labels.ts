@@ -24,7 +24,8 @@ import type {
 	SubscriptionStatus,
 	TaskCategory,
 	TerminatedBy,
-	UserRole
+	UserRole,
+	TaxReliefKind
 } from './server/db/schema';
 import type { GermanState } from './working-days';
 
@@ -118,6 +119,18 @@ export const fuelLabels: Record<Fuel, string> = {
 	lpg: 'Flüssiggas',
 	district_heating: 'Fernwärme',
 	other: 'Sonstiges'
+};
+
+/** § 35a EStG, as the Beleg form and the statement letter name it. */
+export const taxReliefLabels: Record<TaxReliefKind, string> = {
+	household_service: 'Haushaltsnahe Dienstleistung',
+	craftsman: 'Handwerkerleistung'
+};
+
+/** The paragraph of § 35a EStG each kind falls under. */
+export const taxReliefParagraphs: Record<TaxReliefKind, string> = {
+	household_service: '§ 35a Abs. 2 EStG',
+	craftsman: '§ 35a Abs. 3 EStG'
 };
 
 export const rentChangeReasonLabels: Record<RentChangeReason, string> = {

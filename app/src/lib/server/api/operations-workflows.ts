@@ -11,7 +11,8 @@ import {
 	fuels,
 	insuranceKinds,
 	meterKinds,
-	taskCategories
+	taskCategories,
+	taxReliefKinds
 } from '../db/schema';
 import { listExpenses } from '../expenses';
 import { getApplicant, getLetting } from '../lettings';
@@ -347,7 +348,14 @@ const costItemFields: Record<string, ActionField> = {
 	associationTotal: cents('WEG only: the cost of the whole WEG.', -100_000_000_00),
 	associationKey: text('WEG only: the Verwalter’s key, e.g. "MEA".', 50),
 	associationKeyTotal: number('WEG only: the key’s total in the WEG.', 0),
-	associationKeyShare: number('WEG only: the unit’s share of the key.', 0)
+	associationKeyShare: number('WEG only: the unit’s share of the key.', 0),
+	taxRelief: oneOf(
+		taxReliefKinds,
+		'§ 35a EStG: household_service (e.g. gardening, cleaning, caretaker) or craftsman (e.g. maintenance, chimney sweep). Needs laborCost; empty clears both.'
+	),
+	laborCost: cents(
+		'§ 35a EStG: the labor, travel and machine costs on the invoice, with VAT and without material; at most the amount.'
+	)
 };
 
 const categoryFields: Record<string, ActionField> = {

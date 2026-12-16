@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Bescheinigung nach § 35a EStG in der Nebenkostenabrechnung: Im Beleg trägst du ein, ob es eine haushaltsnahe Dienstleistung (etwa Treppenhausreinigung, Gartenpflege, Hausmeister) oder eine Handwerkerleistung (etwa Wartung, Schornsteinfeger) ist und wie hoch die Arbeitskosten sind. Die Abrechnung bescheinigt jedem Wohnungsmieter seinen Anteil daran je Kostenart und die Summen für die Steuererklärung. Bei Reinigung, Gartenpflege, Hauswart, Aufzug und Schornsteinreinigung ist die Art vorausgewählt. Auch über die REST-API und den MCP-Server (#486).
+
 ### Behoben
 
 - Ohne Zugriff auf die Kontodaten verwies der Assistent bei Fragen zum Konto auf andere KI-Assistenten und den MCP-Server und erklärte deren Einrichtung. Jetzt sagt er, dass der Kontoinhaber ihm unter Einstellungen → Zugänge das Lesen der Daten erlauben kann, und beantwortet die Frage danach direkt im Chat.

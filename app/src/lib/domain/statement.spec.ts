@@ -2096,3 +2096,42 @@ describe('computeStatement: costs of a WEG', () => {
 		).toBe(false);
 	});
 });
+
+describe('computeStatement: § 35a EStG', () => {
+	const withRelief = () => {
+		const input = scenario();
+		// The Hausmeister bill of 900 € holds 720 € labor cost: 80 % of each share.
+		input.items = input.items.map((entry) =>
+			entry.id === 'i-hausmeister'
+				? { ...entry, taxRelief: { kind: 'household_service' as const, laborCost: 72000 } }
+				: entry
+		);
+		return input;
+	};
+
+	it('gives each residential lease the labor cost in its share', () => {
+		const result = computeStatement(withRelief(), options);
+		for (const lease of result.leases) {
+			const line = lease.lines.find((entry) => entry.itemId === 'i-hausmeister')!;
+			expect(line.taxRelief).toEqual({
+				kind: 'household_service',
+				amount: Math.round(line.amount * 0.8)
+			});
+			// Lines without labor cost carry none.
+			expect(lease.lines.filter((entry) => entry.taxRelief)).toHaveLength(1);
+		}
+		const eg = result.leases.find((lease) => lease.leaseId === 'l-eg')!;
+		expect(eg.lines.find((entry) => entry.itemId === 'i-hausmeister')?.taxRelief?.amount).toBe(
+			24000
+		);
+	});
+
+	it('certifies nothing to a commercial lease, which has no household', () => {
+		const input = withRelief();
+		input.leases = input.leases.map((lease) =>
+			lease.id === 'l-eg' ? { ...lease, kind: 'commercial' } : lease
+		);
+		const eg = computeStatement(input, options).leases.find((lease) => lease.leaseId === 'l-eg')!;
+		expect(eg.lines.some((entry) => entry.taxRelief)).toBe(false);
+	});
+});

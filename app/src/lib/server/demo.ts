@@ -85,7 +85,8 @@ import {
 	viewingSlots,
 	type ContraAccountKind,
 	type ExpenseCategory,
-	type RentChangeReason
+	type RentChangeReason,
+	type TaxReliefKind
 } from './db/schema';
 import { signedDepositAmount } from './deposits';
 import { deleteDocument, storeDocument } from './documents';
@@ -1686,6 +1687,21 @@ export async function createDemoData(
 		costItemRows.push({ id, accountId, ...row });
 		return id;
 	};
+	/**
+	 * § 35a EStG: the kind and the labor share of the bills of a Kostenart, as the service firms
+	 * and the Verwalter print them, so the statements certify each tenant's share.
+	 */
+	const laborShares: Record<string, [TaxReliefKind, number]> = {
+		'Gebäudereinigung und Ungezieferbekämpfung': ['household_service', 0.9],
+		Gartenpflege: ['household_service', 0.8],
+		Hauswart: ['household_service', 0.95],
+		Schornsteinreinigung: ['craftsman', 1],
+		Aufzug: ['craftsman', 0.45]
+	};
+	const relief = (kind: TaxReliefKind, amount: number, share: number) => ({
+		taxRelief: kind,
+		laborCost: Math.round(amount * share)
+	});
 	const yearItem = (
 		propertyId: string,
 		year: number,
@@ -1707,6 +1723,7 @@ export async function createDemoData(
 			periodEnd: `${year}-12-31`,
 			amount,
 			allocable: true,
+			...(laborShares[category] ? relief(...laborShares[category], amount) : {}),
 			...extra
 		});
 
@@ -1841,7 +1858,8 @@ export async function createDemoData(
 				key
 					? { allocationKeyId: keyId(key) }
 					: category === 'Heizung'
-						? { allocationKeyId: lindenHeatingKey.id }
+						? // The Wartung part of the meter service's bill is a Handwerkerleistung.
+							{ allocationKeyId: lindenHeatingKey.id, ...relief('craftsman', amount, 0.35) }
 						: {}
 			);
 			const id = expense(
@@ -1867,7 +1885,8 @@ export async function createDemoData(
 			periodStart: `${year}-01-01`,
 			periodEnd: `${year}-12-31`,
 			amount: parkingAmount,
-			allocable: true
+			allocable: true,
+			...relief('craftsman', parkingAmount, 0.7)
 		});
 		expense(
 			`${year}-11-20`,
@@ -2257,7 +2276,8 @@ export async function createDemoData(
 		const wartung = Math.round(16500 * byYear(COST_INDEX, year));
 		yearItem(rosenheimId, year, 'Heizung', `Wartung Gastherme ${year}`, heating.name, wartung, {
 			allocationKeyId: keyId('Einheiten'),
-			invoiceDate: `${year}-10-05`
+			invoiceDate: `${year}-10-05`,
+			...relief('craftsman', wartung, 0.7)
 		});
 		paidTo(
 			expense(

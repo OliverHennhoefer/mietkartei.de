@@ -8,7 +8,7 @@ description: "Anleitung für die Nebenkostenabrechnung (Betriebskostenabrechnung
 Die Nebenkostenabrechnung, genauer Betriebskostenabrechnung, verteilt die Kosten eines Hauses auf die Mieter und verrechnet sie mit den Vorauszahlungen. In mietkartei erfasst du dafür die Rechnungen des Jahres. Den Rest rechnet mietkartei und zeigt zu jedem Betrag den Rechenweg.
 
 !!! tip "Ohne Konto"
-    Du willst nur eine einzelne Abrechnung, ohne mietkartei zu nutzen? Mit dem Rechner kannst du die [Nebenkostenabrechnung kostenlos erstellen](https://mietkartei.de/nebenkostenabrechnung/erstellen/), ohne Anmeldung und mit einem fertigen PDF für jeden Mieter.
+Du willst nur eine einzelne Abrechnung, ohne mietkartei zu nutzen? Mit dem Rechner kannst du die [Nebenkostenabrechnung kostenlos erstellen](https://mietkartei.de/nebenkostenabrechnung/erstellen/), ohne Anmeldung und mit einem fertigen PDF für jeden Mieter.
 
 ![Entwurf einer Betriebskostenabrechnung mit Gesamtkosten, umlagefähigen Kosten, Leerstand, CO₂-Anteil, Nachzahlungen und Guthaben](../assets/screenshots/abrechnung-entwurf.png)
 
@@ -39,6 +39,14 @@ Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die näch
 Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnung des Verwalters. Wie du sie mit Gesamtkosten und Schlüssel der WEG erfasst, steht unter [Eigentumswohnung vermieten](eigentumswohnung.md).
 
 Eine Rechnung, die nicht genau das Abrechnungsjahr abdeckt, etwa eine Versicherung von Juli bis Juni, rechnet mietkartei tagesgenau auf den Abrechnungszeitraum herunter.
+
+### Haushaltsnahe Dienstleistungen und Handwerkerleistungen (§ 35a EStG)
+
+Deine Mieter können einen Teil der Betriebskosten von der Einkommensteuer abziehen: die Arbeitskosten von Dienstleistern wie Treppenhausreinigung, Gartenpflege, Hausmeister oder Winterdienst (haushaltsnahe Dienstleistungen, § 35a Abs. 2 EStG) und von Handwerkern wie der Wartung von Aufzug oder Heizung oder dem Schornsteinfeger (Handwerkerleistungen, § 35a Abs. 3 EStG). Dafür brauchen sie ihren Anteil an diesen Kosten schriftlich.
+
+Im Beleg wählst du dazu unter **Steuerermäßigung der Mieter** die Art der Leistung und trägst die Arbeitskosten ein, wie sie auf der Rechnung stehen: Arbeits-, Fahrt- und Maschinenkosten mit Umsatzsteuer, ohne Material. Bei Reinigung, Gartenpflege, Hauswart, Aufzug und Schornsteinreinigung ist die Art schon vorausgewählt. Lässt du die Arbeitskosten leer, bescheinigt die Abrechnung für diesen Beleg nichts. Bei einer Eigentumswohnung findest du die Beträge in der Hausgeldabrechnung des Verwalters.
+
+Die Abrechnung verteilt die Arbeitskosten mit demselben Umlageschlüssel wie den Beleg und hängt für jeden Wohnungsmieter eine **Bescheinigung nach § 35a EStG** an: je Kostenart sein Anteil und die Summen je Absatz für die Steuererklärung. Gewerbemieter bekommen keine, weil die Ermäßigung nur für einen Haushalt gilt.
 
 ## 3. Entwurf erstellen und prüfen
 

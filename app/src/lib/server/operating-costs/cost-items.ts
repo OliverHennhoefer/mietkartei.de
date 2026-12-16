@@ -26,7 +26,8 @@ import {
 	properties,
 	units,
 	type AllocationKeyKind,
-	type Fuel
+	type Fuel,
+	type TaxReliefKind
 } from '../db/schema';
 import { MAX_YEAR, MIN_YEAR } from '../../dates';
 import { discardFiles } from '../document-safety';
@@ -65,6 +66,9 @@ export type CostItemInput = {
 	associationKey: string | null;
 	associationKeyTotal: number | null;
 	associationKeyShare: number | null;
+	/** § 35a EStG: the kind of the service and the labor cost in cents, both or none. */
+	taxRelief: TaxReliefKind | null;
+	laborCost: number | null;
 };
 
 export type Receipt = { id: string; name: string; mimeType: string };

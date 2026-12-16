@@ -1,5 +1,5 @@
 import { allowsHeatedArea, CIRCLE_FROM_CATEGORY } from '../domain/operating-costs';
-import { allocationKeyKinds, fuels, meterKinds } from '../server/db/schema';
+import { allocationKeyKinds, fuels, meterKinds, taxReliefKinds } from '../server/db/schema';
 import type { CostCategoryInput } from '../server/operating-costs/categories';
 import type { BillingCircleInput } from '../server/operating-costs/circles';
 import type { CostItemInput, UnitAmount } from '../server/operating-costs/cost-items';
@@ -189,6 +189,7 @@ export function parseCostItem(form: FormData): ParseResult<CostItemForm> {
 	const co2Kg = parser.number('co2Kg', { required: false, min: 0 });
 	const co2Cost = parser.money('co2Cost', { required: false });
 	const association = parseAssociationShare(parser);
+	const taxRelief = parseTaxRelief(parser, amount);
 	const receipt = parser.file('receipt');
 	return parser.result(() => ({
 		propertyId: propertyId!,
@@ -208,8 +209,26 @@ export function parseCostItem(form: FormData): ParseResult<CostItemForm> {
 		co2Kg: fuel ? co2Kg : null,
 		co2Cost: fuel ? co2Cost : null,
 		...association,
+		...taxRelief,
 		receipt
 	}));
+}
+
+/**
+ * § 35a EStG: the kind of the service and the labor cost on the invoice. Both or none: the form
+ * starts the kind from the Kostenart, so a kind without labor cost is a Beleg without any, and a
+ * labor cost without kind is ignored, as the form keeps the field when the kind is set back to
+ * none. The labor cost is part of the amount, so it cannot exceed it.
+ */
+function parseTaxRelief(parser: FormParser<CostItemForm>, amount: number | null) {
+	const taxRelief = parser.oneOf('taxRelief', taxReliefKinds, { required: false });
+	const laborCost = parser.money('laborCost', { required: false });
+	if (taxRelief === null || laborCost === null) return { taxRelief: null, laborCost: null };
+	if (laborCost === 0) parser.fail('laborCost', 'Die Arbeitskosten müssen über 0 € liegen.');
+	else if (amount !== null && laborCost > amount) {
+		parser.fail('laborCost', 'Die Arbeitskosten können nicht höher sein als der Betrag.');
+	}
+	return { taxRelief, laborCost };
 }
 
 /**

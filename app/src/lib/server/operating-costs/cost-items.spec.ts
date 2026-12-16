@@ -82,6 +82,8 @@ function input(overrides: Partial<CostItemInput> = {}): CostItemInput {
 		associationKey: null,
 		associationKeyTotal: null,
 		associationKeyShare: null,
+		taxRelief: null,
+		laborCost: null,
 		...overrides
 	};
 }

@@ -264,9 +264,36 @@ describe('parseCostItem', () => {
 				associationKey: null,
 				associationKeyTotal: null,
 				associationKeyShare: null,
+				taxRelief: null,
+				laborCost: null,
 				receipt: null
 			}
 		});
+	});
+
+	it('reads the § 35a labor cost with its kind, at most the amount', () => {
+		const ok = parseCostItem(
+			formDataOf({ ...fields, taxRelief: 'household_service', laborCost: '960,00' })
+		);
+		expect(ok.ok && ok.data).toMatchObject({
+			taxRelief: 'household_service',
+			laborCost: 96000
+		});
+		const above = parseCostItem(
+			formDataOf({ ...fields, taxRelief: 'craftsman', laborCost: '1.300,00' })
+		);
+		expect(above.ok).toBe(false);
+		if (!above.ok) expect(Object.keys(above.errors)).toEqual(['laborCost']);
+	});
+
+	it('stores no § 35a figures for a kind without labor cost or a labor cost without kind', () => {
+		for (const extra of [
+			{ taxRelief: 'craftsman', laborCost: '' },
+			{ taxRelief: '', laborCost: '100,00' }
+		]) {
+			const result = parseCostItem(formDataOf({ ...fields, ...extra }));
+			expect(result.ok && result.data).toMatchObject({ taxRelief: null, laborCost: null });
+		}
 	});
 
 	it('reads the WEG figures, with MEA as the default key', () => {

@@ -10,7 +10,12 @@
 	import { formatDate } from '#lib/dates.ts';
 	import { unitAmountsSummary } from '#lib/domain/operating-costs.ts';
 	import { formatNumber, formatShareOf } from '#lib/format.ts';
-	import { allocationKeyKindLabels, fuelLabels } from '#lib/labels.ts';
+	import {
+		allocationKeyKindLabels,
+		fuelLabels,
+		taxReliefLabels,
+		taxReliefParagraphs
+	} from '#lib/labels.ts';
 	import { formatCentsPlain } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
@@ -94,6 +99,13 @@
 					data.item.fuelKwh
 				)} kWh{/if}{#if data.item.co2Kg !== null}, {formatNumber(data.item.co2Kg)} kg CO₂{/if}{#if data.item.co2Cost !== null},
 				CO₂-Kosten <Money cents={data.item.co2Cost} />{/if}
+		</dd>
+	{/if}
+	{#if data.item.taxRelief && data.item.laborCost !== null}
+		<dt>§ 35a EStG</dt>
+		<dd>
+			{taxReliefLabels[data.item.taxRelief]} ({taxReliefParagraphs[data.item.taxRelief]}),
+			Arbeitskosten <Money cents={data.item.laborCost} />
 		</dd>
 	{/if}
 </dl>

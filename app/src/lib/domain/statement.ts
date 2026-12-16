@@ -26,7 +26,8 @@ import type {
 	LeaseKind,
 	MeterKind,
 	OperatingCostModel,
-	RentChargeKind
+	RentChargeKind,
+	TaxReliefKind
 } from '../server/db/schema';
 import type { UnitKind } from '../units';
 import { splitCo2Cost } from './co2';
@@ -180,6 +181,11 @@ export type StatementItem = {
 	unitAmounts: { unitId: string; leaseId: string | null; amount: number }[];
 	/** For a cost of a WEG: how the Verwalter arrived at `amount`. */
 	association: AssociationShare | null;
+	/**
+	 * § 35a EStG: the kind of the service and the labor cost within `amount`, for the item's whole
+	 * period. Absent in the statement tool, which does not ask for it.
+	 */
+	taxRelief?: { kind: TaxReliefKind; laborCost: number } | null;
 };
 
 /**
@@ -333,6 +339,11 @@ export type CostLine = {
 	co2?: Co2Disclosure;
 	/** For a cost of a WEG: its figures, the total prorated to the period like `itemTotal`. */
 	association?: AssociationShare;
+	/**
+	 * § 35a EStG, residential leases only: the labor cost in the lease's share, in the item's ratio
+	 * of labor cost to amount. Absent in results frozen before it existed.
+	 */
+	taxRelief?: { kind: TaxReliefKind; amount: number };
 };
 
 /** A share the lease would have had, kept by the landlord because of a Pauschale. */
@@ -810,6 +821,20 @@ type Context = {
 	usageCache: Map<string, UnitUsage>;
 	splitCache: Map<string, UsageSplit>;
 };
+
+/**
+ * The lease's part of an item's § 35a labor cost: its share of the item times the item's ratio of
+ * labor cost to amount, so prorating to the period and every key keep the ratio.
+ */
+function taxReliefShare(
+	item: StatementItem,
+	share: number
+): { kind: TaxReliefKind; amount: number } | undefined {
+	const relief = item.taxRelief;
+	if (!relief || item.amount <= 0 || share <= 0) return undefined;
+	const amount = Math.min(share, Math.round((share * relief.laborCost) / item.amount));
+	return amount > 0 ? { kind: relief.kind, amount } : undefined;
+}
 
 function warn(ctx: Context, warning: StatementWarning): void {
 	// The same finding is reported once, however many items run into it.
@@ -1875,7 +1900,9 @@ export function computeStatement(
 				method: part.method,
 				amount: part.amount,
 				co2,
-				association
+				association,
+				taxRelief:
+					accumulator.lease.kind === 'residential' ? taxReliefShare(item, part.amount) : undefined
 			});
 		}
 	}

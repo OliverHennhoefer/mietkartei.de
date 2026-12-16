@@ -1249,6 +1249,13 @@ export const billingCircleUnits = sqliteTable(
 );
 
 export const fuels = ['gas', 'oil', 'lpg', 'district_heating', 'other'] as const;
+
+/**
+ * § 35a EStG: a haushaltsnahe Dienstleistung (Abs. 2, e.g. Gartenpflege, Treppenhausreinigung,
+ * Hauswart) or a Handwerkerleistung (Abs. 3, e.g. Wartung des Aufzugs, Schornsteinfeger).
+ */
+export const taxReliefKinds = ['household_service', 'craftsman'] as const;
+export type TaxReliefKind = (typeof taxReliefKinds)[number];
 export type Fuel = (typeof fuels)[number];
 
 /** Beleg: an invoice or cost of a property for a period. The receipt is a document with costItemId. */
@@ -1294,6 +1301,13 @@ export const costItems = sqliteTable(
 		associationKey: text('association_key'),
 		associationKeyTotal: real('association_key_total'),
 		associationKeyShare: real('association_key_share'),
+		/**
+		 * § 35a EStG: the kind of the service and the labor cost of the invoice (Arbeits-, Fahrt- und
+		 * Maschinenkosten with VAT, without material), so the statement can tell each tenant their
+		 * share for the income tax return. Both or none.
+		 */
+		taxRelief: text('tax_relief', { enum: taxReliefKinds }),
+		laborCost: integer('labor_cost'),
 		/** The Versicherung whose premium this Beleg holds, when it was entered from the policy. */
 		insurancePolicyId: text('insurance_policy_id').references(() => insurancePolicies.id, {
 			onDelete: 'no action'

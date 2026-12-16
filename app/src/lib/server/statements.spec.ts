@@ -1512,6 +1512,42 @@ describe('statementLetter', () => {
 	});
 });
 
+describe('statementLetter § 35a EStG', () => {
+	it('certifies the labor cost in each share of a residential lease', async () => {
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		// The Hausmeister bill of 900 € holds 720 € labor cost: 80 % of each share.
+		await db
+			.update(costItems)
+			.set({ taxRelief: 'household_service', laborCost: 72000 })
+			.where(and(eq(costItems.accountId, 'a'), eq(costItems.description, 'Hausmeister')));
+		const id = await draft(db, propertyId);
+		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		const eg = (await getLeaseResult(db, 'a', id, leaseIds.eg)) as LeaseStatement;
+		const blocks = statementLetter(eg).blocks!;
+		const table = blocks
+			.flatMap((block) => ('table' in block ? [block.table] : []))
+			.find((entry) => entry.title === 'Bescheinigung nach § 35a EStG')!;
+		expect(table.rows).toEqual([
+			['Hauswart\nHausmeister', 'Haushaltsnahe Dienstleistung\n§ 35a Abs. 2 EStG', '240,00\u00a0€']
+		]);
+		const paragraphs = blocks.flatMap((block) => ('paragraph' in block ? [block.paragraph] : []));
+		expect(paragraphs.find((p) => p.startsWith('In Ihrem Anteil'))).toContain(
+			'haushaltsnahe Dienstleistungen 240,00\u00a0€ (§ 35a Abs. 2 EStG)'
+		);
+	});
+
+	it('leaves the Bescheinigung out when no Beleg has labor cost', async () => {
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		const id = await draft(db, propertyId);
+		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		const eg = (await getLeaseResult(db, 'a', id, leaseIds.eg)) as LeaseStatement;
+		const tables = statementLetter(eg).blocks!.flatMap((block) =>
+			'table' in block ? [block.table] : []
+		);
+		expect(tables.some((entry) => entry.title?.includes('35a'))).toBe(false);
+	});
+});
+
 describe('checkRows', () => {
 	it('adds the Prüfprotokoll as an Anlage', async () => {
 		travelTo('2026-03-01');

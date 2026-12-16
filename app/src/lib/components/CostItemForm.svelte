@@ -5,13 +5,13 @@
 	import { enhance } from '$app/forms';
 	import { formatDate, today } from '../dates';
 	import { behgHint, co2KgFromKwh } from '../domain/co2';
-	import { defaultCostPeriod } from '../domain/operating-costs';
+	import { defaultCostPeriod, defaultTaxRelief } from '../domain/operating-costs';
 	import { formatShareOf, parseDecimal } from '../format';
 	import type { FieldErrors } from '../forms/fields';
 	import type { CostItemForm } from '../forms/operating-costs';
-	import { fuelLabels } from '../labels';
+	import { fuelLabels, taxReliefLabels, taxReliefParagraphs } from '../labels';
 	import { formatCents, formatCentsPlain, parseAmount } from '../money';
-	import type { Fuel, PropertyKind } from '../server/db/schema';
+	import type { Fuel, PropertyKind, TaxReliefKind } from '../server/db/schema';
 	import type { CostItemHistory, CostItemSummary } from '../server/operating-costs/cost-items';
 
 	// The one form of a Beleg, for creating (/belege/neu) and editing (/belege/[id]). The key and
@@ -22,6 +22,7 @@
 
 	// The fuel list comes from the labels: schema.ts is server-only code.
 	const fuels = Object.keys(fuelLabels) as Fuel[];
+	const taxReliefKinds = Object.keys(taxReliefLabels) as TaxReliefKind[];
 
 	let {
 		action,
@@ -149,6 +150,21 @@
 		} else if (!circlePicked) {
 			circleChoice = defaultCircle;
 		}
+	});
+
+	/** The § 35a kind the category suggests; '' for none. */
+	const defaultRelief = $derived(
+		defaultTaxRelief(
+			categories.find((candidate) => candidate.id === categoryId)?.betrkvItem ?? null
+		) ?? ''
+	);
+	/** The kind select follows the category until the user picks one or the item has one. */
+	// svelte-ignore state_referenced_locally
+	let reliefPicked = $state(values?.taxRelief !== undefined || Boolean(item?.taxRelief));
+	// svelte-ignore state_referenced_locally
+	let reliefChoice = $state<string>(values?.taxRelief ?? item?.taxRelief ?? defaultRelief);
+	$effect(() => {
+		if (!reliefPicked) reliefChoice = defaultRelief;
 	});
 
 	/** The allocable checkbox follows the category until the user ticks it. */
@@ -442,6 +458,46 @@
 			<input type="checkbox" name="allocable" bind:checked={allocable} />
 			umlagefähig
 		</label>
+	</FormSection>
+
+	<FormSection
+		title="Steuerermäßigung der Mieter (§ 35a EStG)"
+		description="Bei Rechnungen von Dienstleistern und Handwerkern, etwa Gartenpflege, Treppenhausreinigung, Hauswart, Winterdienst oder Wartung: die Arbeits-, Fahrt- und Maschinenkosten, wie sie auf der Rechnung stehen, mit Umsatzsteuer und ohne Material. Die Abrechnung bescheinigt jedem Wohnungsmieter seinen Anteil daran für die Steuererklärung."
+	>
+		<Field label="Art der Leistung" error={errors?.taxRelief}>
+			<select
+				name="taxRelief"
+				bind:value={reliefChoice}
+				onchange={() => (reliefPicked = true)}
+				aria-invalid={errors?.taxRelief ? 'true' : undefined}
+			>
+				<option value="">keine{defaultRelief === '' ? ' (Vorgabe)' : ''}</option>
+				{#each taxReliefKinds as kind (kind)}
+					<option value={kind}>
+						{taxReliefLabels[kind]}, {taxReliefParagraphs[kind]}{defaultRelief === kind
+							? ' (Vorgabe)'
+							: ''}
+					</option>
+				{/each}
+			</select>
+		</Field>
+		{#if reliefChoice !== ''}
+			<Field
+				label="Davon Arbeitskosten in €"
+				error={errors?.laborCost}
+				hint="Leer lassen, wenn die Rechnung keine Arbeitskosten ausweist; dann bescheinigt die Abrechnung für diesen Beleg nichts."
+			>
+				<input
+					name="laborCost"
+					inputmode="decimal"
+					defaultValue={value(
+						'laborCost',
+						item?.laborCost != null ? formatCentsPlain(item.laborCost) : ''
+					)}
+					aria-invalid={errors?.laborCost ? 'true' : undefined}
+				/>
+			</Field>
+		{/if}
 	</FormSection>
 
 	<FormSection
