@@ -492,7 +492,7 @@ export function suggestContraAccount(
 	return rules.find((rule) => ruleMatches(rule, transaction))?.contraAccountId ?? undefined;
 }
 
-export type SuggestionSource = 'rule' | 'iban' | 'name' | 'unit';
+export type SuggestionSource = 'rule' | 'iban' | 'name' | 'unit' | 'guthaben';
 
 export type LeaseHints = {
 	id: string;
@@ -503,10 +503,12 @@ export type LeaseHints = {
 };
 
 /**
- * The lease an open transaction most likely belongs to: a rule (unconfirmed ones too, in creation
- * order), the IBAN of an earlier assignment, then a tenant's last name or a unit name contained in
- * counterpart or purpose. Names shorter than three characters are not searched for. Only for
- * incoming money.
+ * The lease an open transaction most likely belongs to. Incoming money: a rule (unconfirmed ones
+ * too, in creation order), the IBAN of an earlier assignment, then a tenant's last name or a unit
+ * name contained in counterpart or purpose. Names shorter than three characters are not searched
+ * for. Outgoing money only when it is exactly an open Guthaben from a statement (the payout); money
+ * paid to a tenant otherwise (for the Hausordnung, say) is no rent of theirs. Two leases with the
+ * same Guthaben are told apart by the names, else there is no suggestion.
  */
 export function suggestLease(
 	transaction: Matchable,
@@ -514,17 +516,10 @@ export function suggestLease(
 		rules: readonly Rule[];
 		leaseByIban: ReadonlyMap<string, string>;
 		leases: readonly LeaseHints[];
+		/** The open statement Guthaben per lease, as negative amounts (see openGuthaben). */
+		guthaben?: ReadonlyMap<string, readonly number[]>;
 	}
 ): { leaseId: string; source: SuggestionSource } | undefined {
-	// Rent comes in: money paid to a tenant (for the Hausordnung, say) is no rent of theirs.
-	if (directionOf(transaction) !== 'incoming') return undefined;
-	const rule = context.rules.find((candidate) => ruleMatches(candidate, transaction));
-	if (rule?.leaseId) return { leaseId: rule.leaseId, source: 'rule' };
-
-	const byIban =
-		transaction.counterpartIban && context.leaseByIban.get(transaction.counterpartIban);
-	if (byIban) return { leaseId: byIban, source: 'iban' };
-
 	const haystack = normalizeText(
 		`${transaction.counterpartName} ${transaction.purpose}`
 	).toLowerCase();
@@ -532,6 +527,27 @@ export function suggestLease(
 		const needle = normalizeText(name).toLowerCase();
 		return needle.length >= 3 && haystack.includes(needle);
 	};
+
+	if (directionOf(transaction) !== 'incoming') {
+		const candidates = [...(context.guthaben ?? [])]
+			.filter(([, amounts]) => amounts.includes(transaction.amount))
+			.map(([leaseId]) => leaseId);
+		if (candidates.length === 1) return { leaseId: candidates[0], source: 'guthaben' };
+		const named = context.leases.filter(
+			(lease) =>
+				candidates.includes(lease.id) &&
+				(lease.lastNames.some(contains) || lease.unitNames.some(contains))
+		);
+		return named.length === 1 ? { leaseId: named[0].id, source: 'guthaben' } : undefined;
+	}
+
+	const rule = context.rules.find((candidate) => ruleMatches(candidate, transaction));
+	if (rule?.leaseId) return { leaseId: rule.leaseId, source: 'rule' };
+
+	const byIban =
+		transaction.counterpartIban && context.leaseByIban.get(transaction.counterpartIban);
+	if (byIban) return { leaseId: byIban, source: 'iban' };
+
 	for (const lease of context.leases) {
 		if (lease.lastNames.some(contains)) return { leaseId: lease.id, source: 'name' };
 	}

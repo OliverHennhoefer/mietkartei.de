@@ -549,6 +549,41 @@ describe('rules', () => {
 		).toBeUndefined();
 	});
 
+	it('suggests the lease for paying out exactly an open Guthaben', () => {
+		const leases = [
+			{ id: 'l1', lastNames: ['Schmidt'], unitNames: ['Wohnung 1'] },
+			{ id: 'l2', lastNames: ['Müller'], unitNames: ['Wohnung 2'] }
+		];
+		const payout = { ...transaction, amount: -4500 };
+		const context = { rules, leaseByIban: new Map<string, string>(), leases };
+		expect(suggestLease(payout, { ...context, guthaben: new Map([['l1', [-4500]]]) })).toEqual({
+			leaseId: 'l1',
+			source: 'guthaben'
+		});
+		// Another amount is no payout of it.
+		expect(
+			suggestLease(
+				{ ...payout, amount: -4400 },
+				{ ...context, guthaben: new Map([['l1', [-4500]]]) }
+			)
+		).toBeUndefined();
+		// The same Guthaben on two leases: the name decides, else nothing.
+		const both = new Map([
+			['l1', [-4500]],
+			['l2', [-4500]]
+		]);
+		expect(suggestLease(payout, { ...context, guthaben: both })).toEqual({
+			leaseId: 'l2',
+			source: 'guthaben'
+		});
+		expect(
+			suggestLease(
+				{ ...payout, counterpartName: 'Unbekannt', purpose: 'Erstattung' },
+				{ ...context, guthaben: both }
+			)
+		).toBeUndefined();
+	});
+
 	it('does not search for names shorter than three characters', () => {
 		const leases = [{ id: 'l1', lastNames: ['Li'], unitNames: ['EG'] }];
 		expect(

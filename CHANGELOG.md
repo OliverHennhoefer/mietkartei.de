@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Überweist du einem Mieter das Guthaben aus seiner Nebenkostenabrechnung, schlägt die Zuordnung unter Bank jetzt seinen Mietvertrag vor, wenn der Betrag genau dem Guthaben entspricht. Bisher bot sie für ausgehendes Geld nur „Ausgabe“ an.
+
 ## [0.12.0] - 2026-12-16
 
 ### Neu

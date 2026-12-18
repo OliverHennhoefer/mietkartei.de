@@ -8,7 +8,7 @@ import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
 import type { AuditContext } from '../audit';
 import type { Database } from '../db';
-import { listContraAccounts } from '../bank/contra-accounts';
+import { listContraAccounts, openGuthaben } from '../bank/contra-accounts';
 import { listRules } from '../bank/rules';
 import {
 	assignExpense,
@@ -865,7 +865,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_bank_transactions',
-		description: `Lists imported bank transactions (Umsätze), newest first, by default the open ones still to assign; page with offset or narrow by booking date. Positive amounts came in, negative ones went out. An open one carries suggestedLeaseId when a rule, the IBAN, a tenant's name or a unit's name points to a lease, or suggestedContraAccountId when a rule points to a Gegenkonto. Assign with assign_bank_transaction, assign_bank_transaction_as_expense or assign_bank_transaction_as_other. ${AMOUNTS}`,
+		description: `Lists imported bank transactions (Umsätze), newest first, by default the open ones still to assign; page with offset or narrow by booking date. Positive amounts came in, negative ones went out. An open one carries suggestedLeaseId when a rule, the IBAN, a tenant's name or a unit's name points to a lease (for money going out only an open statement Guthaben of exactly that amount), or suggestedContraAccountId when a rule points to a Gegenkonto. Assign with assign_bank_transaction, assign_bank_transaction_as_expense or assign_bank_transaction_as_other. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/bank-transactions',
 		scope: 'read',
@@ -889,7 +889,7 @@ export const operations: Operation[] = [
 			const { accountId } = caller.user;
 			const status = (input.status as BankTransactionStatus | 'all' | undefined) ?? 'unmatched';
 			const needsSuggestions = status === 'unmatched' || status === 'all';
-			const [listed, leases, rules, byIban] = await Promise.all([
+			const [listed, leases, rules, byIban, guthaben] = await Promise.all([
 				listTransactions(db, accountId, {
 					status,
 					from: (input.from as string | undefined) ?? null,
@@ -899,7 +899,10 @@ export const operations: Operation[] = [
 				}),
 				needsSuggestions ? listLeases(db, accountId) : Promise.resolve([]),
 				needsSuggestions ? listRules(db, accountId) : Promise.resolve([]),
-				needsSuggestions ? leaseByIban(db, accountId) : Promise.resolve(new Map<string, string>())
+				needsSuggestions ? leaseByIban(db, accountId) : Promise.resolve(new Map<string, string>()),
+				needsSuggestions
+					? openGuthaben(db, accountId, today())
+					: Promise.resolve(new Map<string, number[]>())
 			]);
 			const hints = needsSuggestions ? leaseHints(leases) : [];
 			return {
@@ -914,7 +917,8 @@ export const operations: Operation[] = [
 					status: row.status,
 					suggestedLeaseId:
 						row.status === 'unmatched'
-							? (suggestLease(row, { rules, leaseByIban: byIban, leases: hints })?.leaseId ?? null)
+							? (suggestLease(row, { rules, leaseByIban: byIban, leases: hints, guthaben })
+									?.leaseId ?? null)
 							: null,
 					suggestedContraAccountId:
 						row.status === 'unmatched' ? (suggestContraAccount(row, rules) ?? null) : null
