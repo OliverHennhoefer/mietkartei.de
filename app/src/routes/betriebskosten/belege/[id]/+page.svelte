@@ -423,6 +423,9 @@
 	.others {
 		margin: 0.5rem 0;
 	}
+	.nowrap {
+		white-space: nowrap;
+	}
 	fieldset {
 		display: grid;
 		gap: 0.75rem;
