@@ -20,7 +20,6 @@
 		category: byText((item) => item.categoryName),
 		key: byText((item) => item.keyName),
 		amount: byNumber((item) => item.amount),
-		paid: byNumber((item) => item.paid ?? -1),
 		receipts: byNumber((item) => item.receipts.length)
 	});
 	const totalSort = new TableSort<PageProps['data']['totals'][number]>({
@@ -69,7 +68,7 @@
 			{#each data.unbilled as group (`${group.propertyId}|${group.label}`)}
 				<li>
 					{group.count} Zahlungen „{group.label}“{#if !data.property}
-						({group.propertyName}){/if} über <Money cents={group.total} /> ·
+						{' '}({group.propertyName}){/if} über <Money cents={group.total} /> ·
 					<a href="/betriebskosten/belege/neu?property={group.propertyId}&year={data.year}"
 						>Beleg erfassen</a
 					>
@@ -102,7 +101,6 @@
 					<SortHeader {sort} key="category">Kostenart</SortHeader>
 					<SortHeader {sort} key="key">Verteilung</SortHeader>
 					<SortHeader {sort} key="amount" class="num">Betrag</SortHeader>
-					<SortHeader {sort} key="paid">Bezahlt</SortHeader>
 					<SortHeader {sort} key="receipts">Datei</SortHeader>
 				</tr>
 			</thead>
@@ -123,16 +121,19 @@
 							{item.keyName}
 							<span class="detail">{item.circleName ?? 'alle Einheiten'}</span>
 						</td>
-						<td class="num"><Money cents={item.amount} /></td>
-						<td>
-							{#if item.paid === null}
-								<span class="muted">–</span>
-							{:else if item.paid === item.amount}
-								<Badge tone="success">bezahlt</Badge>
-							{:else if item.paid < item.amount}
-								<Badge tone="warning">offen <Money cents={item.amount - item.paid} /></Badge>
-							{:else}
-								<Badge tone="info">überzahlt <Money cents={item.paid - item.amount} /></Badge>
+						<td class="num">
+							<Money cents={item.amount} />
+							<!-- Under the amount rather than in a column of its own, so the table keeps its width. -->
+							{#if item.paid !== null}
+								<span class="detail">
+									{#if item.paid === item.amount}
+										<Badge tone="success">bezahlt</Badge>
+									{:else if item.paid < item.amount}
+										<Badge tone="warning">offen <Money cents={item.amount - item.paid} /></Badge>
+									{:else}
+										<Badge tone="info">überzahlt <Money cents={item.paid - item.amount} /></Badge>
+									{/if}
+								</span>
 							{/if}
 						</td>
 						<td>
@@ -147,7 +148,6 @@
 				<tr>
 					<td colspan={data.property ? 5 : 6}>Summe</td>
 					<td class="num"><Money cents={data.total} /></td>
-					<td></td>
 					<td></td>
 				</tr>
 			</tfoot>
