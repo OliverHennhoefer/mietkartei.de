@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, isNull, lte, min, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
+import { PORTFOLIO_SCOPE } from '../expense-scope';
 import { scopeValue, type ExpenseInput, type ExpenseScope } from '../forms/expenses';
 import { expenseCategoryLabels } from '../labels';
 import { formatCents } from '../money';
@@ -324,7 +325,7 @@ export function expenseScopeValue(row: {
 	unitId: string | null;
 }): string {
 	if (row.unitId) return scopeValue('unit', row.unitId);
-	return row.propertyId ? scopeValue('property', row.propertyId) : '';
+	return row.propertyId ? scopeValue('property', row.propertyId) : PORTFOLIO_SCOPE;
 }
 
 /** The year of the earliest expense, null without any; for the year select. */

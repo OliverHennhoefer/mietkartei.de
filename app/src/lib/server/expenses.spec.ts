@@ -118,11 +118,16 @@ describe('expense forms', () => {
 		]);
 	});
 
-	it('treats an empty scope as the portfolio', () => {
-		const result = parseExpenseAssignment(
+	it('takes the portfolio only when chosen, and refuses an empty scope', () => {
+		const chosen = parseExpenseAssignment(
+			form({ category: 'management', scope: 'portfolio', description: 'Steuerberatung' })
+		);
+		expect(chosen).toMatchObject({ ok: true, data: { scope: { kind: 'portfolio' } } });
+		const empty = parseExpenseAssignment(
 			form({ category: 'management', scope: '', description: 'Steuerberatung' })
 		);
-		expect(result).toMatchObject({ ok: true, data: { scope: { kind: 'portfolio' } } });
+		expect(empty.ok).toBe(false);
+		if (!empty.ok) expect(empty.errors.scope).toContain('Gesamter Bestand');
 	});
 });
 
@@ -222,7 +227,12 @@ describe('expenses', () => {
 				scope: `property:${propertyId}`,
 				serviceProviderId: ''
 			},
-			{ description: 'Steuerberatung', category: 'management', scope: '', serviceProviderId: '' }
+			{
+				description: 'Steuerberatung',
+				category: 'management',
+				scope: 'portfolio',
+				serviceProviderId: ''
+			}
 		]);
 		expect(await expenseSuggestions(db, 'b')).toEqual([]);
 	});
@@ -289,6 +299,7 @@ describe('expenses by Dienstleister', () => {
 			const data = new FormData();
 			data.set('category', 'other');
 			data.set('description', 'x');
+			data.set('scope', 'portfolio');
 			data.set('serviceProviderId', serviceProviderId);
 			return data;
 		};
