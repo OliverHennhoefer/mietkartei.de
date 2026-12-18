@@ -148,6 +148,25 @@
 
 <Hints hints={data.hints} />
 
+{#if data.unbilled.length > 0}
+	<Alert tone="warning">
+		<p>
+			<strong>Betriebskosten {data.unbilledYear} ohne Beleg.</strong> Diese Zahlungen gehören zu keinem
+			Beleg und fehlen in der Abrechnung, etwa Abschläge ohne Jahresrechnung:
+		</p>
+		<ul>
+			{#each data.unbilled as group (group.label)}
+				<li>{group.count} Zahlungen „{group.label}“ über <Money cents={group.total} /></li>
+			{/each}
+		</ul>
+		<p>
+			<a href="/betriebskosten/belege?property={view.property.id}&year={data.unbilledYear}"
+				>Zu den Belegen {data.unbilledYear}</a
+			>
+		</p>
+	</Alert>
+{/if}
+
 <div class="stats">
 	<div class="stat">
 		<span class="value"><Money cents={property.costsTotal} /></span>

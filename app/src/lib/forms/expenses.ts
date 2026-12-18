@@ -27,6 +27,11 @@ export type ExpenseAssignmentInput = {
 	 * part keeps the rest.
 	 */
 	splits?: ExpenseSplit[];
+	/**
+	 * The Beleg the money pays (bank assignment only): the first part, which keeps the rest, is
+	 * linked to it. Null or left out: none.
+	 */
+	costItemId?: string | null;
 };
 
 export type ExpenseInput = ExpenseAssignmentInput & {
@@ -43,6 +48,7 @@ export type ExpenseFields = {
 	description: string;
 	serviceProviderId: string;
 	contraAccountId: string;
+	costItemId: string;
 	[split: `split${number}Target` | `split${number}Amount`]: string;
 };
 
@@ -86,13 +92,15 @@ export function parseExpenseAssignment(
 	const description = parser.text('description', { max: 200 });
 	const serviceProviderId = parseServiceProvider(parser);
 	const splits = parseSplits(parser);
+	const costItemId = parser.id('costItemId', { required: false });
 	return parser.resultWithValues(() => ({
 		category,
 		scope,
 		description,
 		serviceProviderId,
 		contraAccountId,
-		splits
+		splits,
+		costItemId
 	}));
 }
 

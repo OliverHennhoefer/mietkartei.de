@@ -28,6 +28,7 @@ import { deleteWithDependents } from '../db/dependents';
 import {
 	bankAccounts,
 	bankTransactions,
+	costItems,
 	contraAccounts,
 	depositTransactions,
 	expenses,
@@ -676,6 +677,7 @@ export async function assignExpense(
 	| 'unknown-scope'
 	| 'unknown-service-provider'
 	| 'unknown-contra-account'
+	| 'unknown-cost-item'
 	| 'split-too-large'
 > {
 	const { accountId } = context;
@@ -704,14 +706,23 @@ export async function assignExpense(
 	}
 	const category = input.category ?? contra?.expenseCategory;
 	if (!category) return 'unknown-contra-account';
+	// A Beleg is paid from its own property: it gives the place when none is chosen.
+	const [costItem] = input.costItemId
+		? await db
+				.select({ id: costItems.id, propertyId: costItems.propertyId })
+				.from(costItems)
+				.where(and(eq(costItems.accountId, accountId), eq(costItems.id, input.costItemId)))
+		: [];
+	if (input.costItemId && !costItem) return 'unknown-cost-item';
 	const scope = await resolveScope(
 		db,
 		accountId,
-		input.scope.kind === 'portfolio' && contra?.propertyId
-			? { kind: 'property', id: contra.propertyId }
+		input.scope.kind === 'portfolio' && (costItem?.propertyId ?? contra?.propertyId)
+			? { kind: 'property', id: (costItem?.propertyId ?? contra?.propertyId)! }
 			: input.scope
 	);
 	if (!scope) return 'unknown-scope';
+	if (costItem && scope.propertyId !== costItem.propertyId) return 'unknown-cost-item';
 	if (!(await knownServiceProvider(db, accountId, input.serviceProviderId))) {
 		return 'unknown-service-provider';
 	}
@@ -731,7 +742,8 @@ export async function assignExpense(
 		id: crypto.randomUUID(),
 		amount: sign * rest,
 		category,
-		contraAccountId: contra?.id ?? null
+		contraAccountId: contra?.id ?? null,
+		costItemId: costItem?.id ?? null
 	};
 	const rows = [
 		row,
