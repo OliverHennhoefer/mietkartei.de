@@ -11,6 +11,7 @@ import { parseExpenseAssignment } from '#lib/forms/expenses.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
 import { contraAccountLabel, listContraAccounts } from '#lib/server/bank/contra-accounts.ts';
+import { costItemSuggestions } from '#lib/server/bank/cost-item-suggestions.ts';
 import { handEntriesFor } from '#lib/server/bank/hand-entries.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
 import { syncDue } from '#lib/server/bank/sync.ts';
@@ -89,13 +90,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		serviceProviderOptions(locals.db, accountId),
 		listContraAccounts(locals.db, accountId)
 	]);
-	const [assignments, handEntries] = await Promise.all([
+	const [assignments, handEntries, suggestedItems] = await Promise.all([
 		listAssignments(
 			locals.db,
 			accountId,
 			listed.rows.map((row) => row.id)
 		),
 		handEntriesFor(
+			locals.db,
+			accountId,
+			listed.rows.filter((row) => row.status === 'unmatched')
+		),
+		costItemSuggestions(
 			locals.db,
 			accountId,
 			listed.rows.filter((row) => row.status === 'unmatched')
@@ -113,7 +119,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		expensePreset: row.status === 'unmatched' ? (expensePreset(row, presets) ?? null) : null,
 		assignments: (assignments.get(row.id) ?? []) as Assignment[],
 		/** Expenses entered by hand this transaction may be, to match instead of booking twice. */
-		handEntries: handEntries.get(row.id) ?? []
+		handEntries: handEntries.get(row.id) ?? [],
+		/** Open Belege the money may pay, for the expense form. */
+		costItemSuggestions: suggestedItems.get(row.id) ?? []
 	}));
 	// Back from creating a Gegenkonto or Dienstleister for the one row of ?umsatz=: the form it was
 	// created from (?buchen=), with the new entry chosen.
@@ -202,6 +210,13 @@ export const actions: Actions = {
 			return fail(400, {
 				id,
 				expenseErrors: { contraAccountId: 'Dieses Gegenkonto gibt es nicht.' },
+				values: result.values
+			});
+		}
+		if (outcome === 'unknown-cost-item') {
+			return fail(400, {
+				id,
+				expenseErrors: { costItemId: 'Dieser Beleg gehört zu einem anderen Objekt.' },
 				values: result.values
 			});
 		}

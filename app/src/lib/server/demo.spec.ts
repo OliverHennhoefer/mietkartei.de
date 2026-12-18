@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { listBankAccounts } from './bank/accounts';
 import { handEntriesFor } from './bank/hand-entries';
 import { countUnmatched, listTransactions } from './bank/transactions';
-import { costItemPayments } from './operating-costs/cost-item-payments';
+import { costItemPayments, unbilledPayments } from './operating-costs/cost-item-payments';
 import type { Database } from './db';
 import { countUnassignedDocuments } from './documents';
 import {
@@ -404,6 +404,13 @@ describe('createDemoData', () => {
 		expect([...entries.values()].flat().map((entry) => entry.description)).toContain(
 			'Abschlag Erdgas'
 		);
+
+		// Schmidt's Hausordnung is paid every month but never billed: the Belege of last year say so.
+		expect(
+			(await unbilledPayments(db, 'a', { from: `${lastYear}-01-01`, to: `${lastYear}-12-31` })).map(
+				(group) => group.label
+			)
+		).toContain('Hausordnung + Winterdienst');
 
 		expect(await isEmptyAccount(db, 'b')).toBe(true);
 	});

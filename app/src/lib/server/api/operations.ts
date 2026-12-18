@@ -1384,7 +1384,12 @@ export const operations: Operation[] = [
 			{
 				id: id('bank transaction'),
 				...expenseFields,
-				contraAccountId: { type: 'string', description: 'A Gegenkonto of kind expense.' }
+				contraAccountId: { type: 'string', description: 'A Gegenkonto of kind expense.' },
+				costItemId: {
+					type: 'string',
+					description:
+						"The cost item (Beleg) the money pays, e.g. the gas supplier's Jahresrechnung for its Nachzahlung; of the same property, which it gives when no property or unit is passed."
+				}
 			},
 			['id', 'description']
 		),
@@ -1398,8 +1403,10 @@ export const operations: Operation[] = [
 				scope: expenseScope(input),
 				description,
 				serviceProviderId: (input.serviceProviderId as string | undefined) ?? null,
-				contraAccountId: (input.contraAccountId as string | undefined) ?? null
+				contraAccountId: (input.contraAccountId as string | undefined) ?? null,
+				costItemId: (input.costItemId as string | undefined) ?? null
 			});
+			if (outcome === 'unknown-cost-item') notFound('Cost item of that property');
 			// Splits are made in the app; without them the outcome never says so.
 			if (outcome === 'split-too-large') invalid('Split payments are assigned in the app.');
 			if (outcome === 'unknown-scope') notFound('Property or unit');

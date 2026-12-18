@@ -101,6 +101,29 @@ describe('belege', () => {
 	});
 });
 
+describe('belege payments', () => {
+	it('shows what each item has been paid and recurring Betriebskosten of a past year without one', async () => {
+		const list = (url: string) => outcome(() => loadList(routeEvent(db, { url })));
+		for (const day of ['2024-03-01', '2024-04-01']) {
+			await createExpense(db, contextA, {
+				date: day,
+				amount: 25_00,
+				category: 'operating_costs',
+				description: 'Hausordnung',
+				scope: { kind: 'property', id: propertyId },
+				serviceProviderId: null
+			});
+		}
+		expect(await list('/betriebskosten/belege')).toMatchObject({
+			data: { items: [{ paid: null }], unbilled: [] }
+		});
+		expect(await list('/betriebskosten/belege?year=2024')).toMatchObject({
+			data: { unbilled: [{ label: 'Hausordnung', count: 2, total: 50_00 }] }
+		});
+		expect(await list('/betriebskosten/belege?year=')).toMatchObject({ data: { unbilled: [] } });
+	});
+});
+
 describe('belege/neu', () => {
 	it('prefills property and period from the query', async () => {
 		const prefill = async (query: string) =>

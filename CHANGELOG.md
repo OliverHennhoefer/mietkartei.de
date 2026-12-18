@@ -13,6 +13,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 ### Neu
 
 - Zahlungen eines Belegs: Ausgaben lassen sich mit dem Beleg verbinden, den sie bezahlt haben, etwa die zwölf Gas-Abschläge und die Nachzahlung mit der Jahresrechnung oder die vier Raten der Grundsteuer mit dem Bescheid. Der Beleg zeigt, was bezahlt und was noch offen ist, und bietet passende Ausgaben desselben Objekts zum Zuordnen an. Mit „Bezahlt am“ beim Erfassen oder „Zahlung erfassen“ legt der Beleg die Ausgabe für die Anlage V gleich mit an. Unter Ausgaben steht bei jeder verbundenen Ausgabe der Beleg mit seiner Datei. Auch über die REST-API und den MCP-Server (`link_expenses_to_cost_item`).
+- Bank: Beim Buchen einer Abbuchung als Ausgabe schlägt mietkartei offene Belege vor, deren offener Betrag genau passt oder deren Lieferant der Empfänger ist, und verbindet die Ausgabe mit dem gewählten Beleg. Auch über die REST-API (`costItemId` bei `assign_bank_transaction_as_expense`).
+- Belege: Die Liste zeigt, was bezahlt und was offen ist, und weist für ein vergangenes Jahr auf wiederkehrende Betriebskosten ohne Beleg hin, etwa Gas-Abschläge ohne Jahresrechnung. Derselbe Hinweis steht im Entwurf der Nebenkostenabrechnung.
 - Bank: Ein Umsatz, der zu einer schon von Hand erfassten Ausgabe passt (gleicher Betrag, höchstens 45 Tage auseinander), bietet „Verbinden“ an, statt das Geld ein zweites Mal als Ausgabe zu buchen. Eine bestätigte Regel bucht einen solchen Umsatz beim Import nicht selbst. Hebt man die Zuordnung auf, bleibt die von Hand erfasste Ausgabe erhalten.
 
 ### Behoben

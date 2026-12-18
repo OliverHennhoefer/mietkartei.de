@@ -4,7 +4,15 @@ import { formatCents } from '../../money';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunkIds, runBatch, selectInChunks } from '../db/batch';
-import { bankTransactions, costItems, documents, expenses, units } from '../db/schema';
+import {
+	bankTransactions,
+	contraAccounts,
+	costItems,
+	documents,
+	expenses,
+	properties,
+	units
+} from '../db/schema';
 import { expenseSummary } from '../expenses';
 import { assertQuota } from '../quotas';
 
@@ -357,4 +365,101 @@ export async function costItemsOfExpenses(
 		if (list) receipts.set(expenseId, list);
 	}
 	return { items, receipts };
+}
+
+/** Paid so far by Beleg id, for the given Belege; one query per 90. */
+export async function paidByCostItem(
+	db: Database,
+	accountId: string,
+	costItemIds: readonly string[]
+): Promise<Map<string, number>> {
+	const rows = await selectInChunks(costItemIds, (ids) =>
+		db
+			.select({ costItemId: expenses.costItemId, paid: sql<number>`sum(${expenses.amount})` })
+			.from(expenses)
+			.where(and(eq(expenses.accountId, accountId), inArray(expenses.costItemId, ids)))
+			.groupBy(expenses.costItemId)
+	);
+	return new Map(rows.map((row) => [row.costItemId!, Number(row.paid)]));
+}
+
+export type UnbilledPayments = {
+	propertyId: string;
+	propertyName: string;
+	/** The Gegenkonto, else the description of the first payment. */
+	label: string;
+	count: number;
+	total: number;
+};
+
+/** A description without its dates and numbers: „Hausordnung 03/2025 Schmidt“ → „hausordnung schmidt“. */
+function descriptionKey(description: string): string {
+	return description
+		.toLowerCase()
+		.replace(/[\d./–-]+/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+}
+
+/**
+ * Recurring Betriebskosten of a period that pay no Beleg: two or more payments of category
+ * operating_costs of one property, alike by Gegenkonto or else by description, none linked to a
+ * Beleg. Twelve Abschläge to the gas supplier without the Jahresrechnung, for example, which the
+ * Nebenkostenabrechnung would then miss. The parts of one split bank transaction are one payment.
+ * The largest first.
+ */
+export async function unbilledPayments(
+	db: Database,
+	accountId: string,
+	filter: { from: string; to: string; propertyId?: string }
+): Promise<UnbilledPayments[]> {
+	const rows = await db
+		.select({
+			id: expenses.id,
+			bankTransactionId: expenses.bankTransactionId,
+			description: expenses.description,
+			amount: expenses.amount,
+			propertyId: expenses.propertyId,
+			propertyName: properties.name,
+			contraAccountId: expenses.contraAccountId,
+			contraName: contraAccounts.name
+		})
+		.from(expenses)
+		.innerJoin(properties, eq(properties.id, expenses.propertyId))
+		.leftJoin(contraAccounts, eq(contraAccounts.id, expenses.contraAccountId))
+		.where(
+			and(
+				eq(expenses.accountId, accountId),
+				eq(expenses.category, 'operating_costs'),
+				isNull(expenses.costItemId),
+				sql`${expenses.amount} > 0`,
+				sql`${expenses.date} >= ${filter.from}`,
+				sql`${expenses.date} <= ${filter.to}`,
+				filter.propertyId ? eq(expenses.propertyId, filter.propertyId) : undefined
+			)
+		)
+		.orderBy(asc(expenses.date));
+	const groups = new Map<string, UnbilledPayments & { payments: Set<string> }>();
+	for (const row of rows) {
+		const key = `${row.propertyId}|${row.contraAccountId ?? descriptionKey(row.description)}`;
+		const payment = row.bankTransactionId ?? row.id;
+		const group = groups.get(key);
+		if (group) {
+			group.payments.add(payment);
+			group.total += row.amount;
+		} else {
+			groups.set(key, {
+				propertyId: row.propertyId!,
+				propertyName: row.propertyName,
+				label: row.contraName ?? row.description,
+				count: 0,
+				total: row.amount,
+				payments: new Set([payment])
+			});
+		}
+	}
+	return [...groups.values()]
+		.map(({ payments, ...group }) => ({ ...group, count: payments.size }))
+		.filter((group) => group.count >= 2)
+		.sort((a, b) => b.total - a.total);
 }

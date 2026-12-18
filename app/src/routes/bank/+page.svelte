@@ -119,6 +119,16 @@
 		return transaction.expensePreset?.[name] ?? (name === 'scope' ? initialScope(data.scopes) : '');
 	}
 
+	/**
+	 * The Beleg of the expense form: what was chosen before an error, else the one Beleg whose
+	 * open amount is exactly the transaction's.
+	 */
+	function costItemValue(transaction: (typeof data.transactions)[number]): string {
+		if (formId === transaction.id) return values?.costItemId ?? '';
+		const exact = transaction.costItemSuggestions.filter((item) => item.exact);
+		return exact.length === 1 ? exact[0].id : '';
+	}
+
 	/** A further part of the expense form: what was typed before an error, else last time's. */
 	function splitValue(
 		transaction: (typeof data.transactions)[number],
@@ -480,6 +490,26 @@
 				<span class="error">{expenseErrors.scope}</span>
 			{/if}
 		</label>
+		{#if transaction.costItemSuggestions.length > 0}
+			{@const chosen = costItemValue(transaction)}
+			<label>
+				Bezahlt den Beleg
+				<select
+					name="costItemId"
+					aria-invalid={formId === transaction.id && expenseErrors?.costItemId ? 'true' : undefined}
+				>
+					<option value="" selected={chosen === ''}>– keinen –</option>
+					{#each transaction.costItemSuggestions as item (item.id)}
+						<option value={item.id} selected={chosen === item.id}>
+							{item.description} · offen {formatCents(item.open)}
+						</option>
+					{/each}
+				</select>
+				{#if formId === transaction.id && expenseErrors?.costItemId}
+					<span class="error">{expenseErrors.costItemId}</span>
+				{/if}
+			</label>
+		{/if}
 		<div class="field">
 			<label>
 				Dienstleister

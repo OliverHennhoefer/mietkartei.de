@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Alert from '#lib/components/Alert.svelte';
+	import Badge from '#lib/components/Badge.svelte';
 	import CreateButton from '#lib/components/CreateButton.svelte';
 	import DocumentLink from '#lib/components/DocumentLink.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -55,6 +57,27 @@
 	</form>
 </div>
 
+{#if data.unbilled.length > 0}
+	<Alert tone="warning">
+		<p>
+			<strong>Betriebskosten {data.year} ohne Beleg.</strong> Diese Zahlungen gehören zu keinem Beleg
+			und fehlen deshalb in der Nebenkostenabrechnung. Fehlt etwa die Jahresrechnung zu den Abschlägen,
+			erfasse sie und ordne die Zahlungen auf ihrer Seite unter „Zahlungen“ zu.
+		</p>
+		<ul>
+			{#each data.unbilled as group (`${group.propertyId}|${group.label}`)}
+				<li>
+					{group.count} Zahlungen „{group.label}“
+					{#if !data.property}({group.propertyName}){/if} über <Money cents={group.total} /> ·
+					<a href="/betriebskosten/belege/neu?property={group.propertyId}&year={data.year}"
+						>Beleg erfassen</a
+					>
+				</li>
+			{/each}
+		</ul>
+	</Alert>
+{/if}
+
 {#if data.properties.length === 0}
 	<EmptyState title="Noch kein Objekt" text="Belege gehören zu einem Objekt. Lege zuerst eines an.">
 		<CreateButton href="/objekte/neu" label="Objekt anlegen" />
@@ -98,7 +121,21 @@
 							{item.keyName}
 							<span class="detail">{item.circleName ?? 'alle Einheiten'}</span>
 						</td>
-						<td class="num"><Money cents={item.amount} /></td>
+						<td class="num">
+							<Money cents={item.amount} />
+							<!-- Under the amount rather than in a column of its own, so the table keeps its width. -->
+							{#if item.paid !== null}
+								<span class="detail">
+									{#if item.paid === item.amount}
+										<Badge tone="success">bezahlt</Badge>
+									{:else if item.paid < item.amount}
+										<Badge tone="warning">offen <Money cents={item.amount - item.paid} /></Badge>
+									{:else}
+										<Badge tone="info">überzahlt <Money cents={item.paid - item.amount} /></Badge>
+									{/if}
+								</span>
+							{/if}
+						</td>
 						<td>
 							{#each item.receipts as receipt (receipt.id)}
 								<DocumentLink document={receipt} />
