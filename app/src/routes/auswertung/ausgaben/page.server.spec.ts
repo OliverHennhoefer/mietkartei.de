@@ -44,7 +44,7 @@ const expense = {
 	description: 'Heizungswartung',
 	amount: '240,00',
 	category: 'maintenance',
-	scope: ''
+	scope: 'portfolio'
 };
 
 const pdf = (name = 'Rechnung.pdf') =>
