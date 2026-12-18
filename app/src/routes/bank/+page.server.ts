@@ -10,7 +10,11 @@ import { parseOtherBooking } from '#lib/forms/contra-accounts.ts';
 import { parseExpenseAssignment } from '#lib/forms/expenses.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
-import { contraAccountLabel, listContraAccounts } from '#lib/server/bank/contra-accounts.ts';
+import {
+	contraAccountLabel,
+	listContraAccounts,
+	openGuthaben
+} from '#lib/server/bank/contra-accounts.ts';
 import { costItemSuggestions } from '#lib/server/bank/cost-item-suggestions.ts';
 import { handEntriesFor } from '#lib/server/bank/hand-entries.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
@@ -39,13 +43,15 @@ import { bankTransactionStatuses, type BankTransactionStatus } from '#lib/server
 import { scopeOptions } from '#lib/server/expenses.ts';
 import { serviceProviderOptions } from '#lib/server/service-providers.ts';
 import { listLeases } from '#lib/server/leases.ts';
+import { today } from '#lib/dates.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Umsätze: the review list. A fixed number of queries whatever the page shows: the bank
 // accounts, the transactions, the open count, the leases (with units and tenants), the rules,
 // the earlier assignments by IBAN, the earlier expenses by counterpart, the properties and units
-// for the expense select, the Gegenkonten, and the bookings of the listed rows.
+// for the expense select, the Gegenkonten, the open statement Guthaben (for outgoing payouts),
+// and the bookings of the listed rows.
 
 export type StatusFilter = BankTransactionStatus | 'all';
 
@@ -77,7 +83,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		scopes,
 		presets,
 		serviceProviders,
-		contraAccounts
+		contraAccounts,
+		guthaben
 	] = await Promise.all([
 		listBankAccounts(locals.db, accountId),
 		listTransactions(locals.db, accountId, { status, bankAccountId, transactionId }),
@@ -88,7 +95,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		scopeOptions(locals.db, accountId),
 		expenseByCounterpart(locals.db, accountId),
 		serviceProviderOptions(locals.db, accountId),
-		listContraAccounts(locals.db, accountId)
+		listContraAccounts(locals.db, accountId),
+		openGuthaben(locals.db, accountId, today())
 	]);
 	const [assignments, handEntries, suggestedItems] = await Promise.all([
 		listAssignments(
@@ -112,7 +120,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		...row,
 		suggestion:
 			row.status === 'unmatched'
-				? (suggestLease(row, { rules, leaseByIban: byIban, leases: hints }) ?? null)
+				? (suggestLease(row, { rules, leaseByIban: byIban, leases: hints, guthaben }) ?? null)
 				: null,
 		contraSuggestion:
 			row.status === 'unmatched' ? (suggestContraAccount(row, rules) ?? null) : null,

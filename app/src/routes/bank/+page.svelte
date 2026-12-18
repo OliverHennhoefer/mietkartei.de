@@ -86,7 +86,8 @@
 		rule: 'nach Regel',
 		iban: 'gleiche IBAN wie früher',
 		name: 'Name des Mieters im Text',
-		unit: 'Name der Einheit im Text'
+		unit: 'Name der Einheit im Text',
+		guthaben: 'Guthaben aus der Abrechnung'
 	} as const;
 
 	/** The lease preselected in a row: what was typed before an error, else the suggestion. */
