@@ -11,7 +11,7 @@
 	import Sections from '../Sections.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { formatNumber } from '#lib/format.ts';
-	import { initialScope } from '#lib/forms/expenses.ts';
+	import { initialScope } from '#lib/expense-scope.ts';
 	import { expenseCategoryLabels } from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';

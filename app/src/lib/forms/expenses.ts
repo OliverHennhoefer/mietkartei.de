@@ -56,14 +56,6 @@ export type ExpenseParseResult<T> = ParseResultWithValues<T, ExpenseFields>;
 
 export const scopeValue = (kind: 'property' | 'unit', id: string) => `${kind}:${id}`;
 
-/**
- * The scope a new expense starts with: the property when the account has only one, so it lands in
- * that property's Anlage V; otherwise none, the whole portfolio.
- */
-export function initialScope(groups: readonly { options: readonly { value: string }[] }[]): string {
-	return groups.length === 1 ? (groups[0].options[0]?.value ?? '') : '';
-}
-
 function parseScope(parser: FormParser<ExpenseFields>): ExpenseScope {
 	return parser.taggedId('scope', ['property', 'unit']) ?? { kind: 'portfolio' };
 }
