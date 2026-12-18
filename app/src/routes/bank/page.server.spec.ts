@@ -101,7 +101,12 @@ describe('bank', () => {
 		const { janitor } = await importFile();
 		expect(
 			await run(actions.expense, {
-				form: { id: janitor.id, category: 'nonsense', scope: '', description: 'Hausmeister' }
+				form: {
+					id: janitor.id,
+					category: 'nonsense',
+					scope: 'portfolio',
+					description: 'Hausmeister'
+				}
 			})
 		).toMatchObject({
 			fail: 400,
@@ -109,12 +114,22 @@ describe('bank', () => {
 		});
 		expect(
 			await run(actions.expense, {
-				form: { id: janitor.id, category: 'operating_costs', scope: '', description: 'Hausmeister' }
+				form: {
+					id: janitor.id,
+					category: 'operating_costs',
+					scope: 'portfolio',
+					description: 'Hausmeister'
+				}
 			})
 		).toEqual({ data: { assigned: janitor.id } });
 		expect(
 			await run(actions.expense, {
-				form: { id: janitor.id, category: 'operating_costs', scope: '', description: 'Hausmeister' }
+				form: {
+					id: janitor.id,
+					category: 'operating_costs',
+					scope: 'portfolio',
+					description: 'Hausmeister'
+				}
 			})
 		).toMatchObject({
 			fail: 400,
@@ -207,7 +222,7 @@ describe('bank', () => {
 		}
 		expect(
 			await run(actions.expense, {
-				form: { id: foreign.id, category: 'operating_costs', scope: '', description: 'x' }
+				form: { id: foreign.id, category: 'operating_costs', scope: 'portfolio', description: 'x' }
 			})
 		).toMatchObject({ error: 404 });
 	});
@@ -218,7 +233,7 @@ describe('bank', () => {
 		}
 		expect(
 			await run(actions.expense, {
-				form: { category: 'operating_costs', scope: '', description: 'x' }
+				form: { category: 'operating_costs', scope: 'portfolio', description: 'x' }
 			})
 		).toMatchObject({ error: 404 });
 	});

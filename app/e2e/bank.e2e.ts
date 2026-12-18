@@ -221,7 +221,15 @@ test('books an outgoing line as an expense and undoes it', async ({ page }) => {
 		has: page.getByRole('button', { name: 'Als Ausgabe buchen' })
 	});
 	await expect(expenseForm.getByLabel('Beschreibung')).toHaveValue('Hausmeister GmbH');
+	// With several properties nothing is preselected: the whole portfolio is a choice of its own.
 	await outgoing.getByRole('button', { name: 'Als Ausgabe buchen' }).click();
+	await expect(card(page, `Hausmeister ${suffix}`)).toContainText('„Gesamter Bestand“');
+	await card(page, `Hausmeister ${suffix}`)
+		.getByLabel('Betrifft')
+		.selectOption({ label: 'Gesamter Bestand' });
+	await card(page, `Hausmeister ${suffix}`)
+		.getByRole('button', { name: 'Als Ausgabe buchen' })
+		.click();
 	await expect(card(page, `Hausmeister ${suffix}`)).toHaveCount(0);
 
 	await page.goto('/bank?status=matched');
