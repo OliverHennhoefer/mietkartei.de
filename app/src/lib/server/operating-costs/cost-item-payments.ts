@@ -4,7 +4,7 @@ import { formatCents } from '../../money';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunkIds, runBatch, selectInChunks } from '../db/batch';
-import { costItems, documents, expenses, units } from '../db/schema';
+import { bankTransactions, costItems, documents, expenses, units } from '../db/schema';
 import { expenseSummary } from '../expenses';
 import { assertQuota } from '../quotas';
 
@@ -84,31 +84,67 @@ function ofProperty(propertyId: string) {
 	);
 }
 
+/** The words of a text that may name the same thing: letters and digits, four or more, no years. */
+export function matchWords(text: string): string[] {
+	return text
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter((word) => word.length >= 4 && !/^\d+$/.test(word));
+}
+
+/** Categories a Beleg is paid with; Hausgeld, loans, repairs and the like pay none. */
+const payingCategories = ['operating_costs', 'other'] as const;
+
+export type PaymentCandidate = CostItemPayment & {
+	/** Its description or bank counterpart shares a word with the item's description or supplier. */
+	likely: boolean;
+};
+
 /**
- * The expenses that could have paid the item: of its property, paid out, linked to no Beleg yet,
- * and dated from six months before its period to eighteen months after it, which takes in
- * Abschläge paid ahead and a Nachzahlung billed late. Oldest first.
+ * The expenses that could have paid the item: Betriebskosten (or other) of its property, paid out,
+ * linked to no Beleg yet, and dated from six months before its period to eighteen months after
+ * it, which takes in Abschläge paid ahead and a Nachzahlung after the bill. Those that name the
+ * item (Abschlag Erdgas for Erdgas 2025, GASAG) come first and are marked likely.
  */
 export async function paymentCandidates(
 	db: Database,
 	accountId: string,
-	item: { id: string; propertyId: string; periodStart: string; periodEnd: string }
-): Promise<CostItemPayment[]> {
+	item: {
+		id: string;
+		propertyId: string;
+		periodStart: string;
+		periodEnd: string;
+		description: string;
+		supplier?: string | null;
+	}
+): Promise<PaymentCandidate[]> {
 	const rows = await db
-		.select(paymentColumns)
+		.select({ ...paymentColumns, counterpart: bankTransactions.counterpartName })
 		.from(expenses)
+		.leftJoin(bankTransactions, eq(bankTransactions.id, expenses.bankTransactionId))
 		.where(
 			and(
 				eq(expenses.accountId, accountId),
 				ofProperty(item.propertyId),
 				isNull(expenses.costItemId),
+				inArray(expenses.category, payingCategories),
 				sql`${expenses.amount} > 0`,
 				sql`${expenses.date} >= ${addMonths(item.periodStart, -6)}`,
 				sql`${expenses.date} <= ${addMonths(item.periodEnd, 18)}`
 			)
 		)
 		.orderBy(asc(expenses.date), asc(expenses.createdAt));
-	return rows.map(toPayment);
+	const named = new Set(matchWords(`${item.description} ${item.supplier ?? ''}`));
+	const candidates = rows.map((row) => ({
+		...toPayment(row),
+		likely: matchWords(`${row.description} ${row.counterpart ?? ''}`).some((word) =>
+			named.has(word)
+		)
+	}));
+	return [
+		...candidates.filter((candidate) => candidate.likely),
+		...candidates.filter((candidate) => !candidate.likely)
+	];
 }
 
 async function itemOf(

@@ -33,6 +33,8 @@
 	const amountsForm = $derived(form?.form === 'amounts' ? form : undefined);
 	const uploadForm = $derived(form?.form === 'upload' ? form : undefined);
 	const payForm = $derived(form?.form === 'pay' ? form : undefined);
+	const likely = $derived(data.candidates.filter((candidate) => candidate.likely));
+	const others = $derived(data.candidates.filter((candidate) => !candidate.likely));
 	const payErrors = $derived(
 		payForm && 'errors' in payForm ? (payForm.errors as Record<string, string>) : undefined
 	);
@@ -182,26 +184,45 @@
 		Guthaben des Versorgers kommt als Erstattung unter Ausgaben oder aus der Bank.
 	{/if}
 </p>
+{#snippet candidateRow(candidate: (typeof data.candidates)[number])}
+	<li>
+		<label>
+			<input type="checkbox" name="expenseIds" value={candidate.id} />
+			{formatDate(candidate.date)} · {candidate.description} ·
+			<Money cents={candidate.amount} />
+			{#if candidate.fromBank}<Badge icon={false}>Bank</Badge>{/if}
+		</label>
+	</li>
+{/snippet}
+
 {#if data.candidates.length > 0}
 	<details class="card payments" open={form?.form === 'link'}>
-		<summary>Zahlungen zuordnen ({data.candidates.length} passen)</summary>
+		<summary>
+			Zahlungen zuordnen
+			{#if likely.length > 0}({likely.length} passend){/if}
+		</summary>
 		<p class="muted small">
-			Ausgaben dieses Objekts von sechs Monaten vor bis 18 Monate nach dem Zeitraum, die noch zu
-			keinem Beleg gehören.
+			Betriebskosten dieses Objekts von sechs Monaten vor bis 18 Monate nach dem Zeitraum, die noch
+			zu keinem Beleg gehören. Oben die, deren Text oder Empfänger zum Beleg passt.
 		</p>
 		<form method="POST" action="?/link" use:enhance>
-			<ul class="candidates">
-				{#each data.candidates as candidate (candidate.id)}
-					<li>
-						<label>
-							<input type="checkbox" name="expenseIds" value={candidate.id} />
-							{formatDate(candidate.date)} · {candidate.description} ·
-							<Money cents={candidate.amount} />
-							{#if candidate.fromBank}<Badge icon={false}>Bank</Badge>{/if}
-						</label>
-					</li>
-				{/each}
-			</ul>
+			{#if likely.length > 0}
+				<ul class="candidates">
+					{#each likely as candidate (candidate.id)}
+						{@render candidateRow(candidate)}
+					{/each}
+				</ul>
+			{/if}
+			{#if others.length > 0}
+				<details class="others" open={likely.length === 0}>
+					<summary>Weitere Ausgaben ({others.length})</summary>
+					<ul class="candidates">
+						{#each others as candidate (candidate.id)}
+							{@render candidateRow(candidate)}
+						{/each}
+					</ul>
+				</details>
+			{/if}
 			<div class="form-actions">
 				<button type="submit">Zuordnen</button>
 			</div>
@@ -391,6 +412,15 @@
 		margin: 0.5rem 0;
 		display: grid;
 		gap: 0.25rem;
+	}
+	.candidates label {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.375rem;
+	}
+	.others {
+		margin: 0.5rem 0;
 	}
 	fieldset {
 		display: grid;

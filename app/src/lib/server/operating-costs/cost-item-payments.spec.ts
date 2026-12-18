@@ -77,7 +77,8 @@ describe('payments of a Beleg', () => {
 			id: itemId,
 			propertyId,
 			periodStart: '2025-01-01',
-			periodEnd: '2025-12-31'
+			periodEnd: '2025-12-31',
+			description: 'Gas 2025'
 		});
 		expect(candidates.map((candidate) => candidate.id)).toEqual([...abschlaege, onUnit]);
 
@@ -95,12 +96,36 @@ describe('payments of a Beleg', () => {
 				id: itemId,
 				propertyId,
 				periodStart: '2025-01-01',
-				periodEnd: '2025-12-31'
+				periodEnd: '2025-12-31',
+				description: 'Gas 2025'
 			})
 		).toEqual([]);
 		expect(await integrityProblems(db)).toEqual([]);
 		const logged = await db.select().from(auditLog).where(eq(auditLog.entityId, onUnit));
 		expect(logged.at(-1)?.summary).toContain('dem Beleg Gas 2025 zugeordnet');
+	});
+
+	it('offers Betriebskosten only, those naming the Beleg first', async () => {
+		const other = await expense('2025-02-01', 80_00);
+		const gas = await expense('2025-03-05', 250_00);
+		await db
+			.update(expenses)
+			.set({ description: 'Abschlag Erdgas März' })
+			.where(eq(expenses.id, gas));
+		const loan = await expense('2025-04-01', 900_00);
+		await db.update(expenses).set({ category: 'loan_payment' }).where(eq(expenses.id, loan));
+		const candidates = await paymentCandidates(db, 'a', {
+			id: itemId,
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			description: 'Erdgas 2025',
+			supplier: null
+		});
+		expect(candidates.map((candidate) => [candidate.id, candidate.likely])).toEqual([
+			[gas, true],
+			[other, false]
+		]);
 	});
 
 	it('refuses an expense of another property or account, or one already linked', async () => {
