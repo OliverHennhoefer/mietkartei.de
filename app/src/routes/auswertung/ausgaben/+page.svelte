@@ -410,7 +410,7 @@
 		/* Long file names break anywhere, but the column keeps a readable width. */
 		min-width: 10rem;
 		max-width: 14rem;
-		overflow-wrap: anywhere;
+		overflow-wrap: break-word;
 	}
 	.receipts > :global(a) {
 		display: block;

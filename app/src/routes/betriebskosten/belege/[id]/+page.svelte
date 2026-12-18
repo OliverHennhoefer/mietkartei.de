@@ -188,9 +188,11 @@
 	<li>
 		<label>
 			<input type="checkbox" name="expenseIds" value={candidate.id} />
-			{formatDate(candidate.date)} · {candidate.description} ·
-			<Money cents={candidate.amount} />
-			{#if candidate.fromBank}<Badge icon={false}>Bank</Badge>{/if}
+			<span>
+				{formatDate(candidate.date)} · {candidate.description} ·
+				<span class="nowrap"><Money cents={candidate.amount} /></span>
+				{#if candidate.fromBank}<Badge icon={false}>Bank</Badge>{/if}
+			</span>
 		</label>
 	</li>
 {/snippet}
@@ -415,9 +417,8 @@
 	}
 	.candidates label {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.375rem;
+		align-items: baseline;
+		gap: 0.5rem;
 	}
 	.others {
 		margin: 0.5rem 0;
