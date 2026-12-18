@@ -104,7 +104,10 @@ export function matchWords(text: string): string[] {
 const payingCategories = ['operating_costs', 'other'] as const;
 
 export type PaymentCandidate = CostItemPayment & {
-	/** Its description or bank counterpart shares a word with the item's description or supplier. */
+	/**
+	 * Its description or bank counterpart shares a word with the item's description or supplier,
+	 * and it falls in the period or soon after it or the bill: not the next year's Abschläge.
+	 */
 	likely: boolean;
 };
 
@@ -112,7 +115,8 @@ export type PaymentCandidate = CostItemPayment & {
  * The expenses that could have paid the item: Betriebskosten (or other) of its property, paid out,
  * linked to no Beleg yet, and dated from six months before its period to eighteen months after
  * it, which takes in Abschläge paid ahead and a Nachzahlung after the bill. Those that name the
- * item (Abschlag Erdgas for Erdgas 2025, GASAG) come first and are marked likely.
+ * item (Abschlag Erdgas for Erdgas 2025, GASAG) and fall from a month before the period to a month
+ * after it, or two months after the bill, come first and are marked likely.
  */
 export async function paymentCandidates(
 	db: Database,
@@ -124,6 +128,7 @@ export async function paymentCandidates(
 		periodEnd: string;
 		description: string;
 		supplier?: string | null;
+		invoiceDate?: string | null;
 	}
 ): Promise<PaymentCandidate[]> {
 	const rows = await db
@@ -143,11 +148,16 @@ export async function paymentCandidates(
 		)
 		.orderBy(asc(expenses.date), asc(expenses.createdAt));
 	const named = new Set(matchWords(`${item.description} ${item.supplier ?? ''}`));
+	const from = addMonths(item.periodStart, -1);
+	const afterPeriod = addMonths(item.periodEnd, 1);
+	const afterBill = item.invoiceDate ? addMonths(item.invoiceDate, 2) : afterPeriod;
+	const to = afterBill > afterPeriod ? afterBill : afterPeriod;
 	const candidates = rows.map((row) => ({
 		...toPayment(row),
-		likely: matchWords(`${row.description} ${row.counterpart ?? ''}`).some((word) =>
-			named.has(word)
-		)
+		likely:
+			from <= row.date &&
+			row.date <= to &&
+			matchWords(`${row.description} ${row.counterpart ?? ''}`).some((word) => named.has(word))
 	}));
 	return [
 		...candidates.filter((candidate) => candidate.likely),
