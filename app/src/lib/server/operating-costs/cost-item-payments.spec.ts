@@ -121,6 +121,15 @@ describe('payments of a Beleg', () => {
 		expect(await db.select().from(expenses).where(eq(expenses.id, own))).toHaveLength(1);
 	});
 
+	it('links more expenses than one query may bind', async () => {
+		const ids: string[] = [];
+		for (let day = 0; day < 150; day++) {
+			ids.push(await expense(`2025-0${1 + (day % 9)}-0${1 + (day % 9)}`, 10_00));
+		}
+		expect(await linkPayments(db, contextA, itemId, ids)).toBe('linked');
+		expect(await costItemPayments(db, 'a', item())).toMatchObject({ paid: 1_500_00 });
+	});
+
 	it('records a payment as an expense of the property, named like the Beleg', async () => {
 		const recorded = await recordPayment(db, contextA, itemId, {
 			date: '2026-03-10',
