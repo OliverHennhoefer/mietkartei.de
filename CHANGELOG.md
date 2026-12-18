@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.13.0] - 2026-12-18
+
 ### Neu
 
 - Zahlungen eines Belegs: Ausgaben lassen sich mit dem Beleg verbinden, den sie bezahlt haben, etwa die zwölf Gas-Abschläge und die Nachzahlung mit der Jahresrechnung oder die vier Raten der Grundsteuer mit dem Bescheid. Der Beleg zeigt, was bezahlt und was noch offen ist, und bietet passende Ausgaben desselben Objekts zum Zuordnen an. Mit „Bezahlt am“ beim Erfassen oder „Zahlung erfassen“ legt der Beleg die Ausgabe für die Anlage V gleich mit an. Unter Ausgaben steht bei jeder verbundenen Ausgabe der Beleg mit seiner Datei. Auch über die REST-API und den MCP-Server (`link_expenses_to_cost_item`).
@@ -343,7 +345,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.12.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.9.0...v0.10.0
