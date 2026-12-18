@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { addDays, daysBetween } from '../../dates';
 import type { Database } from '../db';
+import { selectInChunks } from '../db/batch';
 import { bankTransactions, expenses } from '../db/schema';
 import { scopeLabels } from '../expenses';
 
@@ -29,8 +30,8 @@ type TransactionRef = Pick<BankTransaction, 'id' | 'bookingDate' | 'amount'>;
 export const expenseAmount = (transaction: Pick<BankTransaction, 'amount'>) => -transaction.amount;
 
 /**
- * The hand entries each transaction may be, by transaction id, nearest date first. Two queries,
- * however many transactions.
+ * The hand entries each transaction may be, by transaction id, nearest date first. One query per
+ * 90 distinct amounts, besides the labels.
  */
 export async function handEntriesFor(
 	db: Database,
@@ -42,25 +43,27 @@ export async function handEntriesFor(
 	const dates = transactions.map((transaction) => transaction.bookingDate).sort();
 	const amounts = [...new Set(transactions.map(expenseAmount))];
 	const [rows, label] = await Promise.all([
-		db
-			.select({
-				id: expenses.id,
-				date: expenses.date,
-				amount: expenses.amount,
-				description: expenses.description,
-				propertyId: expenses.propertyId,
-				unitId: expenses.unitId
-			})
-			.from(expenses)
-			.where(
-				and(
-					eq(expenses.accountId, accountId),
-					isNull(expenses.bankTransactionId),
-					inArray(expenses.amount, amounts.slice(0, 90)),
-					gte(expenses.date, addDays(dates[0], -MATCH_DAYS)),
-					lte(expenses.date, addDays(dates[dates.length - 1], MATCH_DAYS))
+		selectInChunks(amounts, (group) =>
+			db
+				.select({
+					id: expenses.id,
+					date: expenses.date,
+					amount: expenses.amount,
+					description: expenses.description,
+					propertyId: expenses.propertyId,
+					unitId: expenses.unitId
+				})
+				.from(expenses)
+				.where(
+					and(
+						eq(expenses.accountId, accountId),
+						isNull(expenses.bankTransactionId),
+						inArray(expenses.amount, group),
+						gte(expenses.date, addDays(dates[0], -MATCH_DAYS)),
+						lte(expenses.date, addDays(dates[dates.length - 1], MATCH_DAYS))
+					)
 				)
-			),
+		),
 		scopeLabels(db, accountId)
 	]);
 	for (const transaction of transactions) {

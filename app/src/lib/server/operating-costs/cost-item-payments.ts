@@ -3,7 +3,7 @@ import { addMonths } from '../../dates';
 import { formatCents } from '../../money';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
-import { runBatch, selectInChunks } from '../db/batch';
+import { chunkIds, runBatch, selectInChunks } from '../db/batch';
 import { costItems, documents, expenses, units } from '../db/schema';
 import { expenseSummary } from '../expenses';
 import { assertQuota } from '../quotas';
@@ -143,28 +143,32 @@ export async function linkPayments(
 	if (!item) return 'missing';
 	const ids = [...new Set(expenseIds)];
 	if (ids.length === 0) return 'unknown-expense';
-	const rows = await db
-		.select({
-			id: expenses.id,
-			amount: expenses.amount,
-			date: expenses.date,
-			category: expenses.category
-		})
-		.from(expenses)
-		.where(
-			and(
-				eq(expenses.accountId, accountId),
-				inArray(expenses.id, ids),
-				ofProperty(item.propertyId),
-				isNull(expenses.costItemId)
+	const rows = await selectInChunks(ids, (group) =>
+		db
+			.select({
+				id: expenses.id,
+				amount: expenses.amount,
+				date: expenses.date,
+				category: expenses.category
+			})
+			.from(expenses)
+			.where(
+				and(
+					eq(expenses.accountId, accountId),
+					inArray(expenses.id, group),
+					ofProperty(item.propertyId),
+					isNull(expenses.costItemId)
+				)
 			)
-		);
+	);
 	if (rows.length !== ids.length) return 'unknown-expense';
 	await runBatch(db, [
-		db
-			.update(expenses)
-			.set({ costItemId })
-			.where(and(eq(expenses.accountId, accountId), inArray(expenses.id, ids))),
+		...chunkIds(ids).map((group) =>
+			db
+				.update(expenses)
+				.set({ costItemId })
+				.where(and(eq(expenses.accountId, accountId), inArray(expenses.id, group)))
+		),
 		...rows.map((row) =>
 			auditEntry(
 				db,

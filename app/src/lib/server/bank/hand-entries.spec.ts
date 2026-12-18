@@ -93,6 +93,19 @@ describe('hand entries', () => {
 		expect(entries?.[0]).toMatchObject({ description: 'Grundsteuer Q4', scopeLabel: 'Haus' });
 	});
 
+	it('finds the entry of a transaction beyond the first 90 amounts of a long statement', async () => {
+		const entry = await handEntry('2026-10-14', 300_00);
+		const transactions = Array.from({ length: 120 }, (_, index) => ({
+			id: `tx-${index}`,
+			bookingDate: '2026-10-15',
+			amount: -(200_01 + index * 100)
+		}));
+		// The 100th amount is 300,00 €.
+		transactions[99].amount = -300_00;
+		const entries = await handEntriesFor(db, 'a', transactions);
+		expect(entries.get('tx-99')?.map((row) => row.id)).toEqual([entry]);
+	});
+
 	it('matches the transaction with the entry, keeps its Beleg, and undoing keeps the entry', async () => {
 		const costItemId = await seedCostItem(db, 'a', propertyId, { amount: 840_00 });
 		const recorded = await recordPayment(db, contextA, costItemId, {
