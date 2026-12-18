@@ -208,6 +208,7 @@ export async function loadTaxOverview(
 		[
 			...paymentRows.map((row) => row.date),
 			...expenseRows.map((row) => row.date),
+			...portfolioRows.map((row) => row.date),
 			...(property.acquisitionDate ? [property.acquisitionDate] : [])
 		],
 		Number(today().slice(0, 4))
