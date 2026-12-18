@@ -3,6 +3,7 @@ import { eq, isNull, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { listBankAccounts } from './bank/accounts';
 import { countUnmatched } from './bank/transactions';
+import { openGuthaben } from './bank/contra-accounts';
 import type { Database } from './db';
 import { countUnassignedDocuments } from './documents';
 import {
@@ -260,16 +261,25 @@ describe('createDemoData', () => {
 		).toBeGreaterThanOrEqual(7);
 		expect(allExpenses.some((row) => row.serviceProviderId === null)).toBe(true);
 		// Schmidt's and Yılmaz's rent, the GASAG Abschlag, the Hausordnung paid to Schmidt and the
-		// Einkommensteuer.
-		expect(await countUnmatched(db, 'a')).toBe(5);
+		// Einkommensteuer, and the Guthaben of last year's Lindenstraße statement transferred back,
+		// which the Umsätze offer to its lease.
+		expect(await countUnmatched(db, 'a')).toBe(6);
+		const guthaben = await openGuthaben(db, 'a', today());
+		const payouts = (await db.select().from(bankTransactions)).filter((row) =>
+			row.purpose.startsWith('Guthaben Betriebskostenabrechnung')
+		);
+		expect(payouts).toHaveLength(1);
+		expect(payouts[0].status).toBe('unmatched');
+		expect([...guthaben.values()].flat()).toEqual([payouts[0].amount]);
 
 		// Every history year but the last is settled: three properties over seven years, each
-		// statement approved; the WEG figures and the Zinsbescheinigungen cover all eight years.
+		// statement approved, and last year's of the Lindenstraße; the WEG figures and the
+		// Zinsbescheinigungen cover all eight years.
 		const statements = await db
 			.select()
 			.from(operatingCostStatements)
 			.where(eq(operatingCostStatements.accountId, 'a'));
-		expect(statements).toHaveLength(21);
+		expect(statements).toHaveLength(22);
 		expect(statements.every((row) => row.status === 'approved')).toBe(true);
 		// The tenants of the Etagenheizung in Rosenheim buy their gas themselves: their statements
 		// say so and pass on only the Wartung, as an operating cost.
@@ -375,7 +385,8 @@ describe('createDemoData', () => {
 
 		// Only Berger is in arrears, by the two unpaid months before the current one plus the
 		// current month; Schmidt, Yılmaz and Elektro Hartwig owe this month (open on the bank account), the CO₂
-		// share is a credit to Weber and Albrecht, everyone else is settled.
+		// share is a credit to Weber and Albrecht, everyone else is settled. (Yılmaz's Guthaben from
+		// last year's statement, transferred but not assigned yet, lowers what he owes this month.)
 		const balances = await listBalances(db, 'a');
 		const berger = balances.reduce((max, balance) =>
 			balance.balance > max.balance ? balance : max

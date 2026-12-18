@@ -2772,14 +2772,27 @@ export async function createDemoData(
 	});
 
 	// Drafts of the Betriebskostenabrechnungen of every history year but the last, approved below.
-	const drafts = historyYears.slice(0, -1).flatMap((year) =>
-		[
-			[lindenId, `${year + 1}-05-12`],
-			// The Eigentumswohnungen after the Verwalter's Hausgeldabrechnung of late April.
-			[parkId, `${year + 1}-06-10`],
-			[rosenheimId, `${year + 1}-06-10`]
-		].map(([propertyId, approvedOn]) => ({ id: crypto.randomUUID(), propertyId, year, approvedOn }))
+	// Last year's of the Lindenstraße went out three weeks ago (in January: on the 2nd), and its
+	// Guthaben were transferred since but not assigned yet; the Eigentumswohnungen's are still to do.
+	const recentApproval = soFar(
+		[addDays(date, -21), `${Y}-01-02` as IsoDate].reduce((a, b) => (a > b ? a : b))
 	);
+	const drafts = [
+		...historyYears.slice(0, -1).flatMap((year) =>
+			[
+				[lindenId, `${year + 1}-05-12`],
+				// The Eigentumswohnungen after the Verwalter's Hausgeldabrechnung of late April.
+				[parkId, `${year + 1}-06-10`],
+				[rosenheimId, `${year + 1}-06-10`]
+			].map(([propertyId, approvedOn]) => ({
+				id: crypto.randomUUID(),
+				propertyId,
+				year,
+				approvedOn
+			}))
+		),
+		{ id: crypto.randomUUID(), propertyId: lindenId, year: Y - 1, approvedOn: recentApproval }
+	];
 	const draftRows = drafts.map((draft) => ({
 		id: draft.id,
 		accountId,
@@ -3568,6 +3581,41 @@ export async function createDemoData(
 	// A failure from here on takes the demo's rows out again, so the account is empty and the
 	// button offers the demo again; rows the account held before stay.
 	const documentIds: string[] = [];
+	/**
+	 * The landlord's transfers of a recent statement's Guthaben, imported but not assigned yet: the
+	 * Umsätze offer the lease, since the amount is exactly the open Guthaben. To the IBAN the rent
+	 * comes from, else to the first tenant.
+	 */
+	const guthabenPayouts = async (
+		results: readonly { leaseId: string; balance: number }[],
+		day: IsoDate,
+		year: number
+	) => {
+		const rows = await fingerprintRows(
+			results.map((result): BankRow => {
+				const entry = leaseEntries.find((candidate) => candidate.id === result.leaseId)!;
+				const tenant = tenantRows.find((row) => row.id === entry.input.tenantIds[0])!;
+				return {
+					bookingDate: day,
+					valueDate: day,
+					amount: result.balance,
+					counterpartName: entry.bank?.payer ?? `${tenant.firstName} ${tenant.lastName}`,
+					counterpartIban: entry.bank?.iban ?? null,
+					purpose: `Guthaben Betriebskostenabrechnung ${year}`,
+					externalId: null
+				};
+			})
+		);
+		return rows.map((row) => ({
+			id: crypto.randomUUID(),
+			accountId,
+			bankAccountId: bankAccount.id,
+			// In the statement file of its month, which counts it below.
+			importId: statements.get(`${bankAccount.id} ${monthOf(day)}`)![0].importId,
+			status: 'unmatched' as const,
+			...row
+		}));
+	};
 	try {
 		// Betriebskostenabrechnungen of the past years, each approved in the spring after and delivered
 		// two days later; the tenants paid a Nachzahlung three weeks later, a Guthaben went back after
@@ -3581,20 +3629,28 @@ export async function createDemoData(
 				{ today: draft.approvedOn }
 			);
 			if (!approval.ok) throw new Error(approval.message);
-			const deliveredOn = addDays(draft.approvedOn, 2);
+			const recent = draft.approvedOn === recentApproval;
+			const deliveredOn = recent
+				? soFar(addDays(draft.approvedOn, 2))
+				: addDays(draft.approvedOn, 2);
 			const results = await db
 				.select({ leaseId: statementResults.leaseId, balance: statementResults.balance })
 				.from(statementResults)
 				.where(
 					and(eq(statementResults.accountId, accountId), eq(statementResults.statementId, draft.id))
 				);
+			// Of the recent one, the Nachzahlungen were paid within ten days; the Guthaben went out by
+			// transfer (below).
+			const settled = (result: { balance: number }) => !recent || result.balance > 0;
 			const settlements = results
-				.filter((result) => result.balance !== 0)
+				.filter((result) => result.balance !== 0 && settled(result))
 				.map((result) => ({
 					id: crypto.randomUUID(),
 					accountId,
 					leaseId: result.leaseId,
-					date: addDays(deliveredOn, result.balance > 0 ? 21 : 14),
+					date: recent
+						? soFar(addDays(deliveredOn, 10))
+						: addDays(deliveredOn, result.balance > 0 ? 21 : 14),
 					amount: result.balance,
 					source: 'manual' as const,
 					bankTransactionId: null,
@@ -3603,6 +3659,26 @@ export async function createDemoData(
 							? `Nachzahlung Betriebskosten ${draft.year}`
 							: `Guthaben Betriebskosten ${draft.year} erstattet`
 				}));
+			const recentPayouts = async () => {
+				if (!recent) return [];
+				const rows = await guthabenPayouts(
+					results.filter((result) => result.balance < 0),
+					soFar(addDays(deliveredOn, 14)),
+					draft.year
+				);
+				return [
+					...insert(bankTransactions, rows),
+					...rows.map((row) =>
+						db
+							.update(bankImports)
+							.set({
+								rowCount: sql`${bankImports.rowCount} + 1`,
+								importedCount: sql`${bankImports.importedCount} + 1`
+							})
+							.where(eq(bankImports.id, row.importId!))
+					)
+				];
+			};
 			// What setDelivered records for a delivery within the deadline, for all leases at once: the
 			// date, and the Nachzahlungen fall due 30 days later.
 			await runBatch(db, [
@@ -3626,6 +3702,7 @@ export async function createDemoData(
 						)
 					),
 				...insert(payments, settlements),
+				...(await recentPayouts()),
 				auditEntry(
 					db,
 					context,
