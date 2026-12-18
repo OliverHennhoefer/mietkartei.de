@@ -26,6 +26,8 @@ let propertyId: string;
 let otherPropertyId: string;
 let gasId: string;
 
+const year2025 = { from: '2025-01-01', to: '2025-12-31' };
+
 beforeEach(async () => {
 	db = await testDatabase();
 	({ propertyId } = await seedUnit(db, 'a'));
@@ -145,7 +147,7 @@ describe('Betriebskosten without a Beleg', () => {
 		await expense('2025-04-01', 30_00, 'Hausordnung 04/2025 Schmidt');
 		await expense('2025-05-01', 99_00, 'Einmalig');
 		await expense('2024-05-01', 250_00);
-		expect(await unbilledPayments(db, 'a', { year: 2025 })).toEqual([
+		expect(await unbilledPayments(db, 'a', year2025)).toEqual([
 			{ propertyId, propertyName: 'Haus', label: 'Abschlag Erdgas', count: 12, total: 3_000_00 },
 			{
 				propertyId,
@@ -157,11 +159,39 @@ describe('Betriebskosten without a Beleg', () => {
 		]);
 		await linkPayments(db, contextA, gasId, ids);
 		expect(
-			(await unbilledPayments(db, 'a', { year: 2025, propertyId })).map((group) => group.count)
+			(await unbilledPayments(db, 'a', { ...year2025, propertyId })).map((group) => group.count)
 		).toEqual([2]);
-		expect(await unbilledPayments(db, 'a', { year: 2025, propertyId: otherPropertyId })).toEqual(
+		expect(await unbilledPayments(db, 'a', { ...year2025, propertyId: otherPropertyId })).toEqual(
 			[]
 		);
-		expect(await unbilledPayments(db, 'b', { year: 2025 })).toEqual([]);
+		expect(await unbilledPayments(db, 'b', year2025)).toEqual([]);
+	});
+
+	it('takes the period of the statement and counts a split bank transaction once', async () => {
+		const { nachzahlung, abschlag } = await open();
+		// One transaction in two parts with the same description is one payment.
+		await db.insert(expenses).values(
+			[150_00, 110_00].map((amount) => ({
+				accountId: 'a',
+				propertyId,
+				date: '2026-03-15',
+				amount,
+				category: 'operating_costs' as const,
+				description: 'Abschlag Wasser',
+				bankTransactionId: abschlag.id
+			}))
+		);
+		await expense('2026-03-10', 400_00, 'Abschlag Wasser');
+		await db
+			.update(expenses)
+			.set({ bankTransactionId: nachzahlung.id })
+			.where(eq(expenses.date, '2026-03-10'));
+		const period = { from: '2025-07-01', to: '2026-06-30', propertyId };
+		expect(await unbilledPayments(db, 'a', period)).toMatchObject([
+			{ label: 'Abschlag Wasser', count: 2, total: 660_00 }
+		]);
+		await db.delete(expenses).where(eq(expenses.date, '2026-03-10'));
+		expect(await unbilledPayments(db, 'a', period)).toEqual([]);
+		expect(await unbilledPayments(db, 'a', { from: '2026-04-01', to: '2026-12-31' })).toEqual([]);
 	});
 });

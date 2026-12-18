@@ -151,7 +151,7 @@
 {#if data.unbilled.length > 0}
 	<Alert tone="warning">
 		<p>
-			<strong>Betriebskosten {data.unbilledYear} ohne Beleg.</strong> Diese Zahlungen gehören zu keinem
+			<strong>Betriebskosten im Abrechnungszeitraum ohne Beleg.</strong> Diese Zahlungen gehören zu keinem
 			Beleg und fehlen in der Abrechnung, etwa Abschläge ohne Jahresrechnung:
 		</p>
 		<ul>
@@ -160,8 +160,11 @@
 			{/each}
 		</ul>
 		<p>
-			<a href="/betriebskosten/belege?property={view.property.id}&year={data.unbilledYear}"
-				>Zu den Belegen {data.unbilledYear}</a
+			<a
+				href="/betriebskosten/belege?property={view.property.id}&year={statement.periodStart.slice(
+					0,
+					4
+				)}">Zu den Belegen</a
 			>
 		</p>
 	</Alert>

@@ -42,7 +42,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		),
 		// Only for a year that is over: Abschläge of the running year wait for their bill.
 		year !== null && year < yearOf(today())
-			? unbilledPayments(locals.db, accountId, { year, propertyId: property?.id })
+			? unbilledPayments(locals.db, accountId, {
+					from: `${year}-01-01`,
+					to: `${year}-12-31`,
+					propertyId: property?.id
+				})
 			: []
 	]);
 	return {

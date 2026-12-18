@@ -348,18 +348,21 @@ function descriptionKey(description: string): string {
 }
 
 /**
- * Recurring Betriebskosten of the year that pay no Beleg: two or more expenses of category
+ * Recurring Betriebskosten of a period that pay no Beleg: two or more payments of category
  * operating_costs of one property, alike by Gegenkonto or else by description, none linked to a
  * Beleg. Twelve Abschläge to the gas supplier without the Jahresrechnung, for example, which the
- * Nebenkostenabrechnung would then miss. The largest first.
+ * Nebenkostenabrechnung would then miss. The parts of one split bank transaction are one payment.
+ * The largest first.
  */
 export async function unbilledPayments(
 	db: Database,
 	accountId: string,
-	filter: { year: number; propertyId?: string }
+	filter: { from: string; to: string; propertyId?: string }
 ): Promise<UnbilledPayments[]> {
 	const rows = await db
 		.select({
+			id: expenses.id,
+			bankTransactionId: expenses.bankTransactionId,
 			description: expenses.description,
 			amount: expenses.amount,
 			propertyId: expenses.propertyId,
@@ -376,28 +379,33 @@ export async function unbilledPayments(
 				eq(expenses.category, 'operating_costs'),
 				isNull(expenses.costItemId),
 				sql`${expenses.amount} > 0`,
-				sql`${expenses.date} >= ${`${filter.year}-01-01`}`,
-				sql`${expenses.date} <= ${`${filter.year}-12-31`}`,
+				sql`${expenses.date} >= ${filter.from}`,
+				sql`${expenses.date} <= ${filter.to}`,
 				filter.propertyId ? eq(expenses.propertyId, filter.propertyId) : undefined
 			)
 		)
 		.orderBy(asc(expenses.date));
-	const groups = new Map<string, UnbilledPayments>();
+	const groups = new Map<string, UnbilledPayments & { payments: Set<string> }>();
 	for (const row of rows) {
 		const key = `${row.propertyId}|${row.contraAccountId ?? descriptionKey(row.description)}`;
+		const payment = row.bankTransactionId ?? row.id;
 		const group = groups.get(key);
 		if (group) {
-			group.count += 1;
+			group.payments.add(payment);
 			group.total += row.amount;
 		} else {
 			groups.set(key, {
 				propertyId: row.propertyId!,
 				propertyName: row.propertyName,
 				label: row.contraName ?? row.description,
-				count: 1,
-				total: row.amount
+				count: 0,
+				total: row.amount,
+				payments: new Set([payment])
 			});
 		}
 	}
-	return [...groups.values()].filter((group) => group.count >= 2).sort((a, b) => b.total - a.total);
+	return [...groups.values()]
+		.map(({ payments, ...group }) => ({ ...group, count: payments.size }))
+		.filter((group) => group.count >= 2)
+		.sort((a, b) => b.total - a.total);
 }

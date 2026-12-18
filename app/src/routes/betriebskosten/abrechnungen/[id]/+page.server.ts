@@ -27,14 +27,18 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		statementHintScope(view.property.id, view.statement.periodStart),
 		view.result.property.warnings
 	);
-	// Before approving: recurring Betriebskosten of the year that no Beleg holds, e.g. Abschläge
+	// Before approving: recurring Betriebskosten of the period that no Beleg holds, e.g. Abschläge
 	// whose Jahresrechnung is missing.
-	const year = Number(view.statement.periodStart.slice(0, 4));
+	const { periodStart, periodEnd } = view.statement;
 	const unbilled =
 		view.statement.status === 'draft'
-			? await unbilledPayments(locals.db, accountId, { year, propertyId: view.property.id })
+			? await unbilledPayments(locals.db, accountId, {
+					from: periodStart,
+					to: periodEnd,
+					propertyId: view.property.id
+				})
 			: [];
-	return { view, receipts, hints, unbilled, unbilledYear: year, today: today() };
+	return { view, receipts, hints, unbilled, today: today() };
 };
 
 /** Every action answers 404 for a statement of another account before it reads the form. */

@@ -407,7 +407,9 @@ describe('createDemoData', () => {
 
 		// Schmidt's Hausordnung is paid every month but never billed: the Belege of last year say so.
 		expect(
-			(await unbilledPayments(db, 'a', { year: lastYear })).map((group) => group.label)
+			(await unbilledPayments(db, 'a', { from: `${lastYear}-01-01`, to: `${lastYear}-12-31` })).map(
+				(group) => group.label
+			)
 		).toContain('Hausordnung + Winterdienst');
 
 		expect(await isEmptyAccount(db, 'b')).toBe(true);
