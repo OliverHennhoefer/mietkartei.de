@@ -224,6 +224,27 @@ describe('booking to Gegenkonten', () => {
 		expect(await openGuthaben(db, 'a', '2026-10-15')).toEqual(new Map([[leaseId, [-12000]]]));
 		expect(await openGuthaben(db, 'b', '2026-10-15')).toEqual(new Map());
 
+		// A Guthaben a correction took back is no longer open.
+		const [reversed] = await db
+			.insert(rentCharges)
+			.values({
+				accountId: 'a',
+				leaseId,
+				period: '2026-07',
+				amount: -5000,
+				kind: 'statement_balance'
+			})
+			.returning();
+		await db.insert(rentCharges).values({
+			accountId: 'a',
+			leaseId,
+			period: '2026-09',
+			amount: 5000,
+			kind: 'statement_balance',
+			reversesChargeId: reversed.id
+		});
+		expect(await openGuthaben(db, 'a', '2026-10-15')).toEqual(new Map([[leaseId, [-12000]]]));
+
 		await importLines(
 			line('10.10.26', 'Guthaben NK 2025', 'Max Müller', 'DE12500105175407324931', '-120,00')
 		);
