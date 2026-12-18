@@ -17,7 +17,7 @@
 	} from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { EXPENSE_SPLITS, splitTargetValue } from '#lib/expense-splits.ts';
-	import { initialScope } from '#lib/forms/expenses.ts';
+	import { initialScope } from '#lib/expense-scope.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
