@@ -57,11 +57,18 @@ export type ExpenseParseResult<T> = ParseResultWithValues<T, ExpenseFields>;
 
 export const scopeValue = (kind: 'property' | 'unit', id: string) => `${kind}:${id}`;
 
-/** The portfolio only when chosen as such: an empty select is refused, not read as the portfolio. */
-function parseScope(parser: FormParser<ExpenseFields>): ExpenseScope {
+/**
+ * The portfolio only when chosen as such: an empty select is refused, not read as the portfolio,
+ * unless something else names the property (a Beleg the payment is for).
+ */
+function parseScope(
+	parser: FormParser<ExpenseFields>,
+	options: { optional?: boolean } = {}
+): ExpenseScope {
 	const value = parser.raw('scope');
 	if (value === PORTFOLIO_SCOPE) return { kind: 'portfolio' };
 	if (!value) {
+		if (options.optional) return { kind: 'portfolio' };
 		parser.fail('scope', 'Bitte wähle das Objekt, die Einheit oder „Gesamter Bestand“.');
 		return { kind: 'portfolio' };
 	}
@@ -88,11 +95,12 @@ export function parseExpenseAssignment(
 	const parser = new FormParser<ExpenseFields>(form);
 	const contraAccountId = parser.id('contraAccountId', { required: false });
 	const category = parser.oneOf('category', expenseCategories, { required: !contraAccountId });
-	const scope = parseScope(parser);
+	const costItemId = parser.id('costItemId', { required: false });
+	// A Beleg names the property: the server books the payment there.
+	const scope = parseScope(parser, { optional: Boolean(costItemId) });
 	const description = parser.text('description', { max: 200 });
 	const serviceProviderId = parseServiceProvider(parser);
 	const splits = parseSplits(parser);
-	const costItemId = parser.id('costItemId', { required: false });
 	return parser.resultWithValues(() => ({
 		category,
 		scope,

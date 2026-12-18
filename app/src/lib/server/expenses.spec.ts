@@ -128,6 +128,11 @@ describe('expense forms', () => {
 		);
 		expect(empty.ok).toBe(false);
 		if (!empty.ok) expect(empty.errors.scope).toContain('Gesamter Bestand');
+		// A Beleg names the property, so the scope may stay empty.
+		const forBill = parseExpenseAssignment(
+			form({ category: 'operating_costs', scope: '', description: 'Gas', costItemId: 'gas-2025' })
+		);
+		expect(forBill).toMatchObject({ ok: true, data: { costItemId: 'gas-2025' } });
 	});
 });
 
