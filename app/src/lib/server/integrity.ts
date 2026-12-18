@@ -130,6 +130,15 @@ export function integrityChecks(): IntegrityCheck[] {
 
 const sameProperty: [string, string][] = [
 	[
+		'expenses pay a cost item of another property',
+		`select count(*) as value from expenses e join cost_items i on i.id = e.cost_item_id
+		where e.property_id is null or e.property_id <> i.property_id`
+	],
+	[
+		'expenses matched from a hand entry have no bank transaction',
+		`select count(*) as value from expenses where entered_by_hand = 1 and bank_transaction_id is null`
+	],
+	[
 		'expenses name a unit of another property',
 		`select count(*) as value from expenses e join units u on u.id = e.unit_id
 		where e.property_id is null or e.property_id <> u.property_id`

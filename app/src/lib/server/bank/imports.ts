@@ -26,6 +26,7 @@ import { expenseSummary } from '../expenses';
 import { contraAccountLabel, listContraAccounts, type ContraAccount } from './contra-accounts';
 import { leaseLabel, listLeases } from '../leases';
 import { getBankAccount } from './accounts';
+import { handEntriesFor } from './hand-entries';
 import { listConfirmedRules } from './rules';
 import { assertQuota } from '../quotas';
 
@@ -94,10 +95,20 @@ async function analyze(
 				)
 	);
 	const existing = new Map(existingRows.map((row) => [row.fingerprint, row.status]));
-	const [rules, leases, contraAccounts] = await Promise.all([
+	const [rules, leases, contraAccounts, handEntries] = await Promise.all([
 		listConfirmedRules(db, accountId),
 		listLeases(db, accountId),
-		listContraAccounts(db, accountId)
+		listContraAccounts(db, accountId),
+		// A rule does not book what may already be entered by hand; the landlord matches it.
+		handEntriesFor(
+			db,
+			accountId,
+			valid.map((entry) => ({
+				id: String(entry.index),
+				bookingDate: entry.row.bookingDate,
+				amount: entry.row.amount
+			}))
+		)
 	]);
 	const labels = new Map(leases.map((lease) => [lease.id, leaseLabel(lease)]));
 	const contraById = new Map(contraAccounts.map((account) => [account.id, account]));
@@ -132,6 +143,11 @@ async function analyze(
 		const contra = rule?.contraAccountId ? contraById.get(rule.contraAccountId) : undefined;
 		// Only an expense (with its category) or an other booking takes a Gegenkonto rule: rent and
 		// deposits go to a lease, and a lease rule books them there.
+		const entered = contra?.kind === 'expense' ? handEntries.get(String(index)) : undefined;
+		if (entered) {
+			const reason = `Schon von Hand erfasst: ${entered[0].description} vom ${formatDate(entered[0].date)}`;
+			return { index, status: 'new', row, reason, ...none, fingerprinted: row };
+		}
 		if (
 			contra &&
 			(otherKinds.has(contra.kind) || (contra.kind === 'expense' && contra.expenseCategory))

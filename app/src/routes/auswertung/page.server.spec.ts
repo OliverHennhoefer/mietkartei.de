@@ -196,7 +196,7 @@ describe('auswertung/ausgaben', () => {
 					date: `${year}-02-01`,
 					amount,
 					category: 'operating_costs',
-					scope: '',
+					scope: 'portfolio',
 					description: 'Hausmeisterdienst',
 					serviceProviderId
 				}
@@ -276,7 +276,7 @@ describe('auswertung/ausgaben', () => {
 					date: '2015-06-01',
 					amount: '10',
 					category: 'other',
-					scope: '',
+					scope: 'portfolio',
 					description: 'Alt'
 				}
 			})

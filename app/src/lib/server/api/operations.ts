@@ -67,6 +67,8 @@ import {
 	getCategoryForProperty,
 	getCostItem,
 	listCategories,
+	costItemPayments,
+	linkPayments,
 	listCostItems,
 	listKeys
 } from '../operating-costs';
@@ -1262,6 +1264,45 @@ export const operations: Operation[] = [
 		}
 	},
 	{
+		name: 'link_expenses_to_cost_item',
+		description: `Links expenses (Ausgaben) to the cost item (Beleg) they paid, e.g. the twelve monthly Abschläge and the Nachzahlung to the gas supplier's Jahresrechnung, or the four Grundsteuer instalments to the Bescheid. The expenses count for tax (Anlage V) in the year they were paid, the cost item in the Nebenkostenabrechnung of its period; linking avoids entering the same money twice. Only unlinked expenses of the cost item's property (or its units). Returns what was paid against the cost item and what is still open. ${AMOUNTS}`,
+		method: 'POST',
+		path: '/cost-items/{id}/payments',
+		scope: 'write',
+		readOnly: false,
+		input: schema(
+			{
+				id: id('cost item'),
+				expenseIds: {
+					type: 'string',
+					maxLength: 15000,
+					description: 'The expenses, from list_expenses, as ids separated by commas.'
+				}
+			},
+			['id', 'expenseIds']
+		),
+		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const outcome = await linkPayments(
+				db,
+				auditContextOf(caller),
+				String(input.id),
+				String(input.expenseIds)
+					.split(',')
+					.map((value) => value.trim())
+					.filter(Boolean)
+			);
+			if (outcome === 'missing') notFound('Cost item');
+			if (outcome !== 'linked') {
+				invalid(
+					'Every expense must be of the cost item’s property and not yet linked to a cost item.'
+				);
+			}
+			const item = (await getCostItem(db, accountId, String(input.id)))!;
+			return costItemPayments(db, accountId, item);
+		}
+	},
+	{
 		name: 'record_meter_reading',
 		description:
 			'Records a reading (Zählerstand) of a meter on a day, e.g. read off a photo or reported by a tenant. One reading per meter and day. Find the meter with list_meters; the value is in the meter’s unit of measure.',
@@ -1347,7 +1388,12 @@ export const operations: Operation[] = [
 			{
 				id: id('bank transaction'),
 				...expenseFields,
-				contraAccountId: { type: 'string', description: 'A Gegenkonto of kind expense.' }
+				contraAccountId: { type: 'string', description: 'A Gegenkonto of kind expense.' },
+				costItemId: {
+					type: 'string',
+					description:
+						"The cost item (Beleg) the money pays, e.g. the gas supplier's Jahresrechnung for its Nachzahlung; of the same property, which it gives when no property or unit is passed."
+				}
 			},
 			['id', 'description']
 		),
@@ -1361,8 +1407,10 @@ export const operations: Operation[] = [
 				scope: expenseScope(input),
 				description,
 				serviceProviderId: (input.serviceProviderId as string | undefined) ?? null,
-				contraAccountId: (input.contraAccountId as string | undefined) ?? null
+				contraAccountId: (input.contraAccountId as string | undefined) ?? null,
+				costItemId: (input.costItemId as string | undefined) ?? null
 			});
+			if (outcome === 'unknown-cost-item') notFound('Cost item of that property');
 			// Splits are made in the app; without them the outcome never says so.
 			if (outcome === 'split-too-large') invalid('Split payments are assigned in the app.');
 			if (outcome === 'unknown-scope') notFound('Property or unit');

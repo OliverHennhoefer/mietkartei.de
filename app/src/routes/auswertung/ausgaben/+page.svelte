@@ -11,6 +11,7 @@
 	import Sections from '../Sections.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { formatNumber } from '#lib/format.ts';
+	import { initialScope, PORTFOLIO_SCOPE } from '#lib/expense-scope.ts';
 	import { expenseCategoryLabels } from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
@@ -176,6 +177,7 @@
 			</thead>
 			<tbody>
 				{#each sort.rows(data.expenses) as expense (expense.id)}
+					{@const item = data.costItems[expense.id]}
 					<tr>
 						<td class="date">{formatDate(expense.date)}</td>
 						<td>
@@ -197,8 +199,14 @@
 							{#each data.receipts[expense.id] ?? [] as receipt (receipt.id)}
 								<DocumentLink document={receipt} />
 							{:else}
-								<span class="muted">–</span>
+								{#if !item}<span class="muted">–</span>{/if}
 							{/each}
+							{#if item}
+								<a href="/betriebskosten/belege/{item.id}" class="small">{item.description}</a>
+								{#each item.receipts as receipt (receipt.id)}
+									<DocumentLink document={receipt} />
+								{/each}
+							{/if}
 						</td>
 						<td class="action">
 							{#if expense.bankTransactionId}
@@ -270,6 +278,7 @@
 	errors: Record<string, string> | undefined,
 	create: boolean
 )}
+	{@const scope = values.scope ?? (create ? initialScope(data.scopes) : '')}
 	<div class="fields">
 		<Field label="Datum" error={errors?.date}>
 			<input
@@ -313,11 +322,14 @@
 		</Field>
 		<Field label="Betrifft" error={errors?.scope}>
 			<select name="scope" aria-invalid={errors?.scope ? 'true' : undefined}>
-				<option value="" selected={!values.scope}>Gesamter Bestand</option>
+				<option value="" selected={!scope}>– bitte wählen –</option>
+				<option value={PORTFOLIO_SCOPE} selected={scope === PORTFOLIO_SCOPE}
+					>Gesamter Bestand</option
+				>
 				{#each data.scopes as group (group.id)}
 					<optgroup label={group.label}>
 						{#each group.options as option (option.value)}
-							<option value={option.value} selected={values.scope === option.value}>
+							<option value={option.value} selected={scope === option.value}>
 								{option.label}
 							</option>
 						{/each}
@@ -394,9 +406,13 @@
 	.action {
 		text-align: right;
 	}
-	.receipts {
-		max-width: 14rem;
-		overflow-wrap: anywhere;
+	/* A readable column on wide screens; on a phone the cell is a line of the row's card. */
+	@media (min-width: 40.01rem) {
+		.receipts {
+			min-width: 10rem;
+			max-width: 14rem;
+			overflow-wrap: break-word;
+		}
 	}
 	.receipts > :global(a) {
 		display: block;

@@ -41,6 +41,13 @@
 			history={data.history}
 			errors={form?.errors}
 			values={form?.values}
+			paidOnError={form && 'paidOnError' in form
+				? (form.paidOnError as string | undefined)
+				: undefined}
+			withPayment
+			paymentHint={data.hasBankAccount
+				? 'Nur wenn das Geld nicht von einem importierten Konto kam; sonst ordne den Umsatz unter Bank zu. Leer lassen bei Abschlägen oder wenn noch nicht bezahlt.'
+				: undefined}
 			withNext
 		/>
 	{/key}

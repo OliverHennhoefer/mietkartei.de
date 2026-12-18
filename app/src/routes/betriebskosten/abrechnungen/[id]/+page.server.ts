@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { today } from '#lib/dates.ts';
 import { parseApproval, parseDelivered } from '#lib/forms/statements.ts';
 import { statementHintScope, withDismissals } from '#lib/server/hints.ts';
+import { unbilledPayments } from '#lib/server/operating-costs.ts';
 import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import { receiptCount } from '#lib/server/statement-receipts.ts';
 import {
@@ -26,7 +27,18 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		statementHintScope(view.property.id, view.statement.periodStart),
 		view.result.property.warnings
 	);
-	return { view, receipts, hints, today: today() };
+	// Before approving: recurring Betriebskosten of the period that no Beleg holds, e.g. Abschläge
+	// whose Jahresrechnung is missing.
+	const { periodStart, periodEnd } = view.statement;
+	const unbilled =
+		view.statement.status === 'draft'
+			? await unbilledPayments(locals.db, accountId, {
+					from: periodStart,
+					to: periodEnd,
+					propertyId: view.property.id
+				})
+			: [];
+	return { view, receipts, hints, unbilled, today: today() };
 };
 
 /** Every action answers 404 for a statement of another account before it reads the form. */

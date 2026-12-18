@@ -1,6 +1,12 @@
 import { today } from '#lib/dates.ts';
 import { filterYears, sumByCategory, yearOf } from '#lib/domain/operating-costs.ts';
-import { ensureDefaults, listCostItemYears, listCostItems } from '#lib/server/operating-costs.ts';
+import {
+	ensureDefaults,
+	listCostItemYears,
+	listCostItems,
+	paidByCostItem,
+	unbilledPayments
+} from '#lib/server/operating-costs.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { requireAccount } from '#lib/server/session.ts';
 import type { PageServerLoad } from './$types';
@@ -28,12 +34,28 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		propertyId: property?.id,
 		year: year ?? undefined
 	});
+	const [paid, unbilled] = await Promise.all([
+		paidByCostItem(
+			locals.db,
+			accountId,
+			items.map((item) => item.id)
+		),
+		// Only for a year that is over: Abschläge of the running year wait for their bill.
+		year !== null && year < yearOf(today())
+			? unbilledPayments(locals.db, accountId, {
+					from: `${year}-01-01`,
+					to: `${year}-12-31`,
+					propertyId: property?.id
+				})
+			: []
+	]);
 	return {
 		properties,
 		years,
 		property,
 		year,
-		items,
+		items: items.map((item) => ({ ...item, paid: paid.get(item.id) ?? null })),
+		unbilled,
 		totals: sumByCategory(items),
 		total: items.reduce((sum, item) => sum + item.amount, 0)
 	};

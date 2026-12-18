@@ -2,6 +2,7 @@ import { matchingFieldIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
 import { repeatOptions } from '../../task-templates';
+import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { listContraAccounts } from '../bank/contra-accounts';
 import {
 	allocationKeyKinds,
@@ -851,7 +852,7 @@ const scopeFields: Record<string, ActionField> = {
 };
 
 const expenseScope = (input: Input) => ({
-	scope: tagged(input, { unitId: 'unit', propertyId: 'property' })
+	scope: tagged(input, { unitId: 'unit', propertyId: 'property' }) ?? PORTFOLIO_SCOPE
 });
 
 const taskFields: Record<string, ActionField> = {

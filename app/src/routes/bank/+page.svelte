@@ -17,6 +17,7 @@
 	} from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { EXPENSE_SPLITS, splitTargetValue } from '#lib/expense-splits.ts';
+	import { initialScope, PORTFOLIO_SCOPE } from '#lib/expense-scope.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -116,7 +117,17 @@
 			if (name === 'category') return suggested.expenseCategory ?? '';
 			if (name === 'scope' && suggested.propertyId) return `property:${suggested.propertyId}`;
 		}
-		return transaction.expensePreset?.[name] ?? '';
+		return transaction.expensePreset?.[name] ?? (name === 'scope' ? initialScope(data.scopes) : '');
+	}
+
+	/**
+	 * The Beleg of the expense form: what was chosen before an error, else the one Beleg whose
+	 * open amount is exactly the transaction's.
+	 */
+	function costItemValue(transaction: (typeof data.transactions)[number]): string {
+		if (formId === transaction.id) return values?.costItemId ?? '';
+		const exact = transaction.costItemSuggestions.filter((item) => item.exact);
+		return exact.length === 1 ? exact[0].id : '';
 	}
 
 	/** A further part of the expense form: what was typed before an error, else last time's. */
@@ -186,7 +197,9 @@
 			category.value = account.expenseCategory;
 		}
 		if (scope instanceof HTMLSelectElement) {
-			scope.value = account.propertyId ? `property:${account.propertyId}` : '';
+			scope.value = account.propertyId
+				? `property:${account.propertyId}`
+				: initialScope(data.scopes);
 		}
 	}
 
@@ -453,6 +466,12 @@
 				aria-invalid={formId === transaction.id && expenseErrors?.scope ? 'true' : undefined}
 			>
 				<option value="" selected={expenseValue(transaction, 'scope') === ''}>
+					– bitte wählen –
+				</option>
+				<option
+					value={PORTFOLIO_SCOPE}
+					selected={expenseValue(transaction, 'scope') === PORTFOLIO_SCOPE}
+				>
 					Gesamter Bestand
 				</option>
 				{#each data.scopes as group (group.id)}
@@ -472,6 +491,26 @@
 				<span class="error">{expenseErrors.scope}</span>
 			{/if}
 		</label>
+		{#if transaction.costItemSuggestions.length > 0}
+			{@const chosen = costItemValue(transaction)}
+			<label>
+				Bezahlt den Beleg
+				<select
+					name="costItemId"
+					aria-invalid={formId === transaction.id && expenseErrors?.costItemId ? 'true' : undefined}
+				>
+					<option value="" selected={chosen === ''}>– keinen –</option>
+					{#each transaction.costItemSuggestions as item (item.id)}
+						<option value={item.id} selected={chosen === item.id}>
+							{item.description} · offen {formatCents(item.open)}
+						</option>
+					{/each}
+				</select>
+				{#if formId === transaction.id && expenseErrors?.costItemId}
+					<span class="error">{expenseErrors.costItemId}</span>
+				{/if}
+			</label>
+		{/if}
 		<div class="field">
 			<label>
 				Dienstleister
@@ -846,7 +885,7 @@
 								label="Zuordnung aufheben"
 								tone="secondary"
 								small
-								message="Zuordnung aufheben? Die gebuchten Zahlungen, Kautionsbewegungen, Ausgaben oder sonstigen Buchungen werden gelöscht."
+								message="Zuordnung aufheben? Die gebuchten Zahlungen, Kautionsbewegungen, Ausgaben oder sonstigen Buchungen werden gelöscht. Von Hand erfasste und nur verbundene Ausgaben bleiben."
 							>
 								<input type="hidden" name="id" value={transaction.id} />
 							</ConfirmButton>
@@ -872,6 +911,38 @@
 					     refund, or something else (private, interest, taxes on income). The choice is a
 					     radio group that shows its form by CSS, so it works without JavaScript too. -->
 					<div class="work">
+						{#if transaction.handEntries.length > 0}
+							<div class="hand-entries">
+								<p class="small">
+									<strong>Schon von Hand erfasst?</strong> Verbinde den Umsatz mit der Ausgabe, statt
+									ihn noch einmal zu buchen.
+								</p>
+								<ul>
+									{#each transaction.handEntries as entry (entry.id)}
+										<li>
+											<span>
+												{entry.description} · {formatDate(entry.date)} · {entry.scopeLabel}
+											</span>
+											<form
+												method="POST"
+												action={action('match')}
+												use:enhance={submitting(transaction.id)}
+											>
+												<input type="hidden" name="id" value={transaction.id} />
+												<input type="hidden" name="expenseId" value={entry.id} />
+												<button
+													type="submit"
+													class="secondary small"
+													disabled={pending === transaction.id}
+												>
+													Verbinden
+												</button>
+											</form>
+										</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
 						<fieldset class="modes">
 							<legend>Buchen als</legend>
 							{#each bookingModes(transaction) as option (option.mode)}
@@ -1032,6 +1103,29 @@
 	.preset,
 	.hint {
 		margin: 0;
+	}
+	.hand-entries {
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
+		padding: 0.5rem 0.75rem;
+		margin-bottom: 0.75rem;
+	}
+	.hand-entries p {
+		margin: 0 0 0.25rem;
+	}
+	.hand-entries ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 0.25rem;
+	}
+	.hand-entries li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
 	}
 	/* „Buchen als“: three pills, the chosen one filled; its form shows below. */
 	.modes {

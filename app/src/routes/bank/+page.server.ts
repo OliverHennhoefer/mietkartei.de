@@ -15,6 +15,8 @@ import {
 	listContraAccounts,
 	openGuthaben
 } from '#lib/server/bank/contra-accounts.ts';
+import { costItemSuggestions } from '#lib/server/bank/cost-item-suggestions.ts';
+import { handEntriesFor } from '#lib/server/bank/hand-entries.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
 import { syncDue } from '#lib/server/bank/sync.ts';
 import { apiReadOnly } from '#lib/server/billing.ts';
@@ -32,6 +34,7 @@ import {
 	leaseOptions,
 	listAssignments,
 	listTransactions,
+	matchHandEntry,
 	reopenTransaction,
 	undoAssignment,
 	type Assignment
@@ -95,11 +98,23 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		listContraAccounts(locals.db, accountId),
 		openGuthaben(locals.db, accountId, today())
 	]);
-	const assignments = await listAssignments(
-		locals.db,
-		accountId,
-		listed.rows.map((row) => row.id)
-	);
+	const [assignments, handEntries, suggestedItems] = await Promise.all([
+		listAssignments(
+			locals.db,
+			accountId,
+			listed.rows.map((row) => row.id)
+		),
+		handEntriesFor(
+			locals.db,
+			accountId,
+			listed.rows.filter((row) => row.status === 'unmatched')
+		),
+		costItemSuggestions(
+			locals.db,
+			accountId,
+			listed.rows.filter((row) => row.status === 'unmatched')
+		)
+	]);
 	const hints = leaseHints(leases);
 	const transactions = listed.rows.map((row) => ({
 		...row,
@@ -110,7 +125,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		contraSuggestion:
 			row.status === 'unmatched' ? (suggestContraAccount(row, rules) ?? null) : null,
 		expensePreset: row.status === 'unmatched' ? (expensePreset(row, presets) ?? null) : null,
-		assignments: (assignments.get(row.id) ?? []) as Assignment[]
+		assignments: (assignments.get(row.id) ?? []) as Assignment[],
+		/** Expenses entered by hand this transaction may be, to match instead of booking twice. */
+		handEntries: handEntries.get(row.id) ?? [],
+		/** Open Belege the money may pay, for the expense form. */
+		costItemSuggestions: suggestedItems.get(row.id) ?? []
 	}));
 	// Back from creating a Gegenkonto or Dienstleister for the one row of ?umsatz=: the form it was
 	// created from (?buchen=), with the new entry chosen.
@@ -202,6 +221,13 @@ export const actions: Actions = {
 				values: result.values
 			});
 		}
+		if (outcome === 'unknown-cost-item') {
+			return fail(400, {
+				id,
+				expenseErrors: { costItemId: 'Dieser Beleg gehört zu einem anderen Objekt.' },
+				values: result.values
+			});
+		}
 		if (outcome === 'split-too-large') {
 			return fail(400, {
 				id,
@@ -243,6 +269,22 @@ export const actions: Actions = {
 						? { propertyId: 'Dieses Objekt gibt es nicht.' }
 						: { contraAccountId: 'Dieses Gegenkonto gibt es nicht.' };
 			return fail(400, { id, otherErrors, values: result.values });
+		}
+		return { assigned: id };
+	},
+
+	match: async ({ request, locals }) => {
+		const form = await request.formData();
+		const id = String(form.get('id') ?? '');
+		const expenseId = String(form.get('expenseId') ?? '');
+		const outcome = await matchHandEntry(locals.db, auditContext(locals), id, expenseId);
+		if (outcome === 'missing') notFound();
+		if (outcome !== 'matched') {
+			const message =
+				outcome === 'not-open'
+					? 'Dieser Umsatz ist nicht mehr offen.'
+					: 'Diese Ausgabe passt nicht mehr zum Umsatz.';
+			return fail(400, { id, message });
 		}
 		return { assigned: id };
 	},

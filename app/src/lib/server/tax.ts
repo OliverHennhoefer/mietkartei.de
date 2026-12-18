@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { formatCsv } from '../csv';
 import { formatDate, monthOf, today } from '../dates';
 import {
@@ -85,77 +85,90 @@ export async function loadTaxOverview(
 		.from(units)
 		.where(and(eq(units.accountId, accountId), eq(units.propertyId, property.id)));
 
-	const [chargeRows, paymentRows, tenantRows, expenseRows, statementRows, [taxYear]] =
-		await Promise.all([
-			selectInChunks(leaseIds, (ids) =>
-				db
-					.select({
-						leaseId: rentCharges.leaseId,
-						period: rentCharges.period,
-						dueDate: rentCharges.dueDate,
-						kind: rentCharges.kind,
-						baseRent: rentCharges.baseRent,
-						parkingRent: rentCharges.parkingRent,
-						operatingCostPrepayment: rentCharges.operatingCostPrepayment,
-						heatingCostPrepayment: rentCharges.heatingCostPrepayment,
-						amount: rentCharges.amount
-					})
-					.from(rentCharges)
-					.where(and(eq(rentCharges.accountId, accountId), inArray(rentCharges.leaseId, ids)))
-			),
-			selectInChunks(leaseIds, (ids) =>
-				db
-					.select({ leaseId: payments.leaseId, date: payments.date, amount: payments.amount })
-					.from(payments)
-					.where(and(eq(payments.accountId, accountId), inArray(payments.leaseId, ids)))
-			),
-			selectInChunks(leaseIds, (ids) =>
-				db
-					.select({
-						leaseId: leaseTenants.leaseId,
-						companyName: tenants.companyName,
-						firstName: tenants.firstName,
-						lastName: tenants.lastName
-					})
-					.from(leaseTenants)
-					.innerJoin(tenants, eq(tenants.id, leaseTenants.tenantId))
-					.where(inArray(leaseTenants.leaseId, ids))
-			),
+	const [
+		chargeRows,
+		paymentRows,
+		tenantRows,
+		expenseRows,
+		portfolioRows,
+		statementRows,
+		[taxYear]
+	] = await Promise.all([
+		selectInChunks(leaseIds, (ids) =>
 			db
 				.select({
-					id: expenses.id,
-					date: expenses.date,
-					amount: expenses.amount,
-					category: expenses.category,
-					description: expenses.description
+					leaseId: rentCharges.leaseId,
+					period: rentCharges.period,
+					dueDate: rentCharges.dueDate,
+					kind: rentCharges.kind,
+					baseRent: rentCharges.baseRent,
+					parkingRent: rentCharges.parkingRent,
+					operatingCostPrepayment: rentCharges.operatingCostPrepayment,
+					heatingCostPrepayment: rentCharges.heatingCostPrepayment,
+					amount: rentCharges.amount
 				})
-				.from(expenses)
-				.where(
-					and(
-						eq(expenses.accountId, accountId),
-						or(eq(expenses.propertyId, property.id), inArray(expenses.unitId, unitIdsOf))
-					)
-				),
+				.from(rentCharges)
+				.where(and(eq(rentCharges.accountId, accountId), inArray(rentCharges.leaseId, ids)))
+		),
+		selectInChunks(leaseIds, (ids) =>
 			db
-				.select()
-				.from(associationStatements)
-				.where(
-					and(
-						eq(associationStatements.accountId, accountId),
-						eq(associationStatements.propertyId, property.id)
-					)
-				),
+				.select({ leaseId: payments.leaseId, date: payments.date, amount: payments.amount })
+				.from(payments)
+				.where(and(eq(payments.accountId, accountId), inArray(payments.leaseId, ids)))
+		),
+		selectInChunks(leaseIds, (ids) =>
 			db
-				.select({ loanInterest: taxYears.loanInterest })
-				.from(taxYears)
-				.where(
-					and(
-						eq(taxYears.accountId, accountId),
-						eq(taxYears.propertyId, property.id),
-						eq(taxYears.year, year)
-					)
+				.select({
+					leaseId: leaseTenants.leaseId,
+					companyName: tenants.companyName,
+					firstName: tenants.firstName,
+					lastName: tenants.lastName
+				})
+				.from(leaseTenants)
+				.innerJoin(tenants, eq(tenants.id, leaseTenants.tenantId))
+				.where(inArray(leaseTenants.leaseId, ids))
+		),
+		db
+			.select({
+				id: expenses.id,
+				date: expenses.date,
+				amount: expenses.amount,
+				category: expenses.category,
+				description: expenses.description
+			})
+			.from(expenses)
+			.where(
+				and(
+					eq(expenses.accountId, accountId),
+					or(eq(expenses.propertyId, property.id), inArray(expenses.unitId, unitIdsOf))
 				)
-		]);
+			),
+		db
+			.select({ date: expenses.date, amount: expenses.amount })
+			.from(expenses)
+			.where(
+				and(eq(expenses.accountId, accountId), isNull(expenses.propertyId), isNull(expenses.unitId))
+			),
+		db
+			.select()
+			.from(associationStatements)
+			.where(
+				and(
+					eq(associationStatements.accountId, accountId),
+					eq(associationStatements.propertyId, property.id)
+				)
+			),
+		db
+			.select({ loanInterest: taxYears.loanInterest })
+			.from(taxYears)
+			.where(
+				and(
+					eq(taxYears.accountId, accountId),
+					eq(taxYears.propertyId, property.id),
+					eq(taxYears.year, year)
+				)
+			)
+	]);
 
 	const loanInterest = taxYear?.loanInterest ?? null;
 	const overview = taxOverview({
@@ -167,6 +180,7 @@ export async function loadTaxOverview(
 		payments: paymentRows,
 		expenses: expenseRows,
 		associationStatements: statementRows,
+		portfolioExpenses: portfolioRows,
 		loanInterest
 	});
 
@@ -194,6 +208,7 @@ export async function loadTaxOverview(
 		[
 			...paymentRows.map((row) => row.date),
 			...expenseRows.map((row) => row.date),
+			...portfolioRows.map((row) => row.date),
 			...(property.acquisitionDate ? [property.acquisitionDate] : [])
 		],
 		Number(today().slice(0, 4))

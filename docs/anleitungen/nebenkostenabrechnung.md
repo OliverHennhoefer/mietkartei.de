@@ -38,6 +38,18 @@ Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die näch
 
 Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnung des Verwalters. Wie du sie mit Gesamtkosten und Schlüssel der WEG erfasst, steht unter [Eigentumswohnung vermieten](eigentumswohnung.md).
 
+### Zahlungen eines Belegs
+
+Ein Beleg sagt, was für welchen Zeitraum berechnet wurde; bezahlt hast du ihn oft in mehreren Teilen, etwa mit zwölf Abschlägen an den Gasversorger und einer Nachzahlung im nächsten Jahr. Diese Zahlungen sind deine Ausgaben, und sie zählen in der Anlage V im Jahr, in dem das Geld geflossen ist. Damit du nichts doppelt eingibst, verbindest du sie mit dem Beleg:
+
+- Unter **Zahlungen** auf der Seite des Belegs wählst du bei **Zahlungen zuordnen** die passenden Ausgaben aus. Angeboten werden Betriebskosten desselben Objekts von sechs Monaten vor bis 18 Monate nach dem Zeitraum, die noch zu keinem Beleg gehören. Oben stehen die, deren Text oder Empfänger zum Beleg passt, etwa „Abschlag Erdgas“ zu „Erdgas 2025“. Die übrigen findest du unter **Weitere Ausgaben**.
+- Hast du die Rechnung bar oder von einem Konto bezahlt, das du nicht importierst, trägst du beim Erfassen **Bezahlt am** ein oder später unter **Zahlung erfassen** Datum und Betrag. mietkartei legt dafür die Ausgabe an.
+- Kam das Geld von einem importierten Konto, ordnest du lieber den Bankumsatz zu. Hast du die Zahlung schon von Hand erfasst, bietet dir die Bank den Umsatz zum **Verbinden** an, damit sie nicht doppelt zählt.
+
+Buchst du unter **Bank** eine Abbuchung als Ausgabe, schlägt mietkartei bei **Bezahlt den Beleg** offene Belege vor: einen, dessen offener Betrag genau der Abbuchung entspricht (etwa die Nachzahlung), oder einen, dessen Lieferant der Empfänger ist. Passt genau ein Beleg auf den Cent, ist er schon gewählt.
+
+Der Beleg zeigt dann, was bezahlt und was noch offen ist, etwa „3.000 € Abschläge, offen 400 €“. Unter **Auswertung → Ausgaben** steht bei jeder verbundenen Ausgabe der Beleg mit seiner Datei.
+
 Eine Rechnung, die nicht genau das Abrechnungsjahr abdeckt, etwa eine Versicherung von Juli bis Juni, rechnet mietkartei tagesgenau auf den Abrechnungszeitraum herunter.
 
 ### Haushaltsnahe Dienstleistungen und Handwerkerleistungen (§ 35a EStG)
@@ -47,6 +59,10 @@ Deine Mieter können einen Teil der Betriebskosten von der Einkommensteuer abzie
 Im Beleg wählst du dazu unter **Steuerermäßigung der Mieter** die Art der Leistung und trägst die Arbeitskosten ein, wie sie auf der Rechnung stehen: Arbeits-, Fahrt- und Maschinenkosten mit Umsatzsteuer, ohne Material. Bei Reinigung, Gartenpflege, Hauswart, Aufzug und Schornsteinreinigung ist die Art schon vorausgewählt. Lässt du die Arbeitskosten leer, bescheinigt die Abrechnung für diesen Beleg nichts. Bei einer Eigentumswohnung findest du die Beträge in der Hausgeldabrechnung des Verwalters.
 
 Die Abrechnung verteilt die Arbeitskosten mit demselben Umlageschlüssel wie den Beleg und hängt für jeden Wohnungsmieter eine **Bescheinigung nach § 35a EStG** an: je Kostenart sein Anteil und die Summen je Absatz für die Steuererklärung. Gewerbemieter bekommen keine, weil die Ermäßigung nur für einen Haushalt gilt.
+
+### Betriebskosten ohne Beleg
+
+Die Belegliste zeigt unter dem Betrag, welche Belege bezahlt oder noch offen sind. Wählst du ein vergangenes Jahr, weist sie auf wiederkehrende Betriebskosten hin, die zu keinem Beleg gehören, etwa „12 Zahlungen Gas über 3.000 €“: Dann fehlt meist die Jahresrechnung, und die Kosten fehlen in der Abrechnung. Derselbe Hinweis steht im Entwurf der Abrechnung, bevor du sie freigibst.
 
 ## 3. Entwurf erstellen und prüfen
 

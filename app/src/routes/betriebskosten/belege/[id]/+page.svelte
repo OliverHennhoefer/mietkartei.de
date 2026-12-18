@@ -3,11 +3,12 @@
 	import { enhance } from '$app/forms';
 	import { afterNavigate } from '$app/navigation';
 	import Alert from '#lib/components/Alert.svelte';
+	import Badge from '#lib/components/Badge.svelte';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
 	import CostItemForm from '#lib/components/CostItemForm.svelte';
 	import DocumentLink from '#lib/components/DocumentLink.svelte';
 	import Money from '#lib/components/Money.svelte';
-	import { formatDate } from '#lib/dates.ts';
+	import { formatDate, today } from '#lib/dates.ts';
 	import { unitAmountsSummary } from '#lib/domain/operating-costs.ts';
 	import { formatNumber, formatShareOf } from '#lib/format.ts';
 	import {
@@ -31,6 +32,15 @@
 	const itemForm = $derived(form?.form === 'item' ? form : undefined);
 	const amountsForm = $derived(form?.form === 'amounts' ? form : undefined);
 	const uploadForm = $derived(form?.form === 'upload' ? form : undefined);
+	const payForm = $derived(form?.form === 'pay' ? form : undefined);
+	const likely = $derived(data.candidates.filter((candidate) => candidate.likely));
+	const others = $derived(data.candidates.filter((candidate) => !candidate.likely));
+	const payErrors = $derived(
+		payForm && 'errors' in payForm ? (payForm.errors as Record<string, string>) : undefined
+	);
+	const payValues = $derived(
+		payForm && 'values' in payForm ? (payForm.values as Record<string, string>) : undefined
+	);
 	const refused = $derived(form && 'refused' in form ? form.refused : undefined);
 
 	/** The input of a unit's own amount, or with a lease of the amount of that lease in it. */
@@ -113,6 +123,147 @@
 {#if refused}
 	<Alert tone="danger"><p>{refused}</p></Alert>
 {/if}
+
+<h2>Zahlungen</h2>
+<p class="muted">
+	Die Ausgaben, mit denen der Beleg bezahlt wurde, etwa die Abschläge und die Nachzahlung einer
+	Jahresrechnung. Sie zählen in der Anlage V im Jahr der Zahlung, der Beleg in der
+	Nebenkostenabrechnung seines Zeitraums.
+</p>
+{#if data.payments.payments.length > 0}
+	<div class="table-wrap">
+		<table class="table" aria-label="Zahlungen">
+			<thead>
+				<tr>
+					<th>Datum</th>
+					<th>Ausgabe</th>
+					<th class="num">Betrag</th>
+					<th><span class="visually-hidden">Aktion</span></th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each data.payments.payments as payment (payment.id)}
+					<tr>
+						<td>{formatDate(payment.date)}</td>
+						<td>
+							{payment.description}
+							{#if payment.fromBank}<Badge icon={false}>Bank</Badge>{/if}
+						</td>
+						<td class="num"><Money cents={payment.amount} /></td>
+						<td>
+							<form method="POST" action="?/unlink" use:enhance>
+								<input type="hidden" name="expenseId" value={payment.id} />
+								<button type="submit" class="secondary small">Lösen</button>
+							</form>
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+			<tfoot>
+				<tr>
+					<td colspan="2">Bezahlt</td>
+					<td class="num"><Money cents={data.payments.paid} /></td>
+					<td></td>
+				</tr>
+			</tfoot>
+		</table>
+	</div>
+{/if}
+<p role="status">
+	{#if data.payments.payments.length === 0}
+		Noch keine Zahlung zugeordnet.
+	{:else if data.payments.open === 0}
+		<Badge tone="success">Vollständig bezahlt</Badge>
+		<Money cents={data.payments.paid} /> von <Money cents={data.item.amount} />.
+	{:else if data.payments.open > 0}
+		<Badge tone="warning">Offen <Money cents={data.payments.open} /></Badge>
+		Bezahlt <Money cents={data.payments.paid} /> von <Money cents={data.item.amount} />.
+	{:else}
+		<Badge tone="info">Überzahlt <Money cents={-data.payments.open} /></Badge>
+		Bezahlt <Money cents={data.payments.paid} />, berechnet <Money cents={data.item.amount} />. Ein
+		Guthaben des Versorgers kommt als Erstattung unter Ausgaben oder aus der Bank.
+	{/if}
+</p>
+{#snippet candidateRow(candidate: (typeof data.candidates)[number])}
+	<li>
+		<label>
+			<input type="checkbox" name="expenseIds" value={candidate.id} />
+			<span>
+				{formatDate(candidate.date)} · {candidate.description} ·
+				<span class="nowrap"><Money cents={candidate.amount} /></span>
+				{#if candidate.fromBank}<Badge icon={false}>Bank</Badge>{/if}
+			</span>
+		</label>
+	</li>
+{/snippet}
+
+{#if data.candidates.length > 0}
+	<details class="card payments" open={form?.form === 'link'}>
+		<summary>
+			Zahlungen zuordnen
+			{#if likely.length > 0}({likely.length} passend){/if}
+		</summary>
+		<p class="muted small">
+			Betriebskosten dieses Objekts von sechs Monaten vor bis 18 Monate nach dem Zeitraum, die noch
+			zu keinem Beleg gehören. Oben die, deren Text oder Empfänger zum Beleg passt.
+		</p>
+		<form method="POST" action="?/link" use:enhance>
+			{#if likely.length > 0}
+				<ul class="candidates">
+					{#each likely as candidate (candidate.id)}
+						{@render candidateRow(candidate)}
+					{/each}
+				</ul>
+			{/if}
+			{#if others.length > 0}
+				<details class="others" open={likely.length === 0}>
+					<summary>Weitere Ausgaben ({others.length})</summary>
+					<ul class="candidates">
+						{#each others as candidate (candidate.id)}
+							{@render candidateRow(candidate)}
+						{/each}
+					</ul>
+				</details>
+			{/if}
+			<div class="form-actions">
+				<button type="submit">Zuordnen</button>
+			</div>
+		</form>
+	</details>
+{/if}
+<details class="card payments" open={Boolean(payForm)}>
+	<summary>Zahlung erfassen</summary>
+	{#if data.hasBankAccount}
+		<p class="muted small">
+			Kam das Geld von einem Konto, das du unter Bank importierst, ordne lieber den Umsatz zu. Eine
+			hier erfasste Zahlung bietet die Bank später zum Verbinden an, damit sie nicht doppelt zählt.
+		</p>
+	{/if}
+	<form method="POST" action="?/pay" class="form" use:enhance>
+		<Field label="Bezahlt am" error={payErrors?.paidOn}>
+			<input
+				type="date"
+				name="paidOn"
+				defaultValue={payValues?.paidOn ?? today()}
+				aria-invalid={payErrors?.paidOn ? 'true' : undefined}
+				required
+			/>
+		</Field>
+		<Field label="Betrag" error={payErrors?.paidAmount}>
+			<input
+				name="paidAmount"
+				inputmode="decimal"
+				defaultValue={payValues?.paidAmount ??
+					(data.payments.open > 0 ? formatCentsPlain(data.payments.open) : '')}
+				aria-invalid={payErrors?.paidAmount ? 'true' : undefined}
+				required
+			/>
+		</Field>
+		<div class="form-actions form-wide">
+			<button type="submit">Zahlung erfassen</button>
+		</div>
+	</form>
+</details>
 
 <h2>Beleg bearbeiten</h2>
 {#key visit}
@@ -239,7 +390,10 @@
 {/if}
 
 <h2>Beleg löschen</h2>
-<p class="muted">Die Belegdatei und die Beträge je Einheit werden mit gelöscht.</p>
+<p class="muted">
+	Die Belegdatei und die Beträge je Einheit werden mit gelöscht. Die zugeordneten Zahlungen bleiben
+	als Ausgaben erhalten.
+</p>
 <ConfirmButton
 	action="?/delete"
 	label="Beleg löschen"
@@ -247,6 +401,31 @@
 />
 
 <style>
+	.payments {
+		margin-bottom: 0.75rem;
+	}
+	.payments summary {
+		cursor: pointer;
+		font-weight: 500;
+	}
+	.candidates {
+		list-style: none;
+		padding: 0;
+		margin: 0.5rem 0;
+		display: grid;
+		gap: 0.25rem;
+	}
+	.candidates label {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+	}
+	.others {
+		margin: 0.5rem 0;
+	}
+	.nowrap {
+		white-space: nowrap;
+	}
 	fieldset {
 		display: grid;
 		gap: 0.75rem;

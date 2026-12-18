@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, isNull, lte, min, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
+import { PORTFOLIO_SCOPE } from '../expense-scope';
 import { scopeValue, type ExpenseInput, type ExpenseScope } from '../forms/expenses';
 import { expenseCategoryLabels } from '../labels';
 import { formatCents } from '../money';
@@ -190,7 +191,9 @@ export async function updateExpense(
 		amount: input.amount,
 		category: input.category,
 		description: input.description,
-		serviceProviderId: input.serviceProviderId
+		serviceProviderId: input.serviceProviderId,
+		// A Beleg is paid by expenses of its own property only.
+		...(scope.propertyId !== existing.propertyId ? { costItemId: null } : {})
 	};
 	await runBatch(db, [
 		db.update(expenses).set(row).where(ofAccount),
@@ -322,7 +325,7 @@ export function expenseScopeValue(row: {
 	unitId: string | null;
 }): string {
 	if (row.unitId) return scopeValue('unit', row.unitId);
-	return row.propertyId ? scopeValue('property', row.propertyId) : '';
+	return row.propertyId ? scopeValue('property', row.propertyId) : PORTFOLIO_SCOPE;
 }
 
 /** The year of the earliest expense, null without any; for the year select. */

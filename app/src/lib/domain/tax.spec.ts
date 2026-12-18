@@ -56,6 +56,7 @@ function input(overrides: Partial<TaxInput> = {}): TaxInput {
 		})),
 		expenses: [],
 		associationStatements: [],
+		portfolioExpenses: [],
 		loanInterest: null,
 		...overrides
 	};
@@ -422,6 +423,26 @@ describe('taxOverview', () => {
 		const missing = taxOverview(input({ property: condominium, expenses: fees }));
 		expect(line(missing, 'unallocatedCosts')?.amount).toBe(3_000_00);
 		expect(missing.findings.map((finding) => finding.code)).toEqual(['association-missing']);
+	});
+
+	it('points out expenses of the whole portfolio of the year, which no Anlage V holds', () => {
+		const overview = taxOverview(
+			input({
+				portfolioExpenses: [
+					{ date: '2025-02-15', amount: 195_00 },
+					{ date: '2025-11-30', amount: 450_00 },
+					{ date: '2024-02-15', amount: 190_00 }
+				]
+			})
+		);
+		expect(overview.findings).toEqual([
+			{
+				code: 'portfolio-expenses',
+				message: expect.stringContaining('2025 sind 2 Ausgaben über 645,00')
+			}
+		]);
+		expect(overview.costsTotal).toBe(taxOverview(input()).costsTotal);
+		expect(taxOverview(input({ year: 2023 })).findings).toEqual([]);
 	});
 
 	it('warns about a missing AfA basis and about anschaffungsnahe Herstellungskosten', () => {

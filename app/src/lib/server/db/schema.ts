@@ -1008,10 +1008,23 @@ export const expenses = sqliteTable(
 			(): AnySQLiteColumn => contraAccounts.id,
 			{ onDelete: 'no action' }
 		),
+		/**
+		 * The Beleg the money paid, optional: the twelve Abschläge and the Nachzahlung of a
+		 * Jahresrechnung each name it. Of the same property; deleting the Beleg clears it first.
+		 */
+		costItemId: text('cost_item_id').references((): AnySQLiteColumn => costItems.id, {
+			onDelete: 'no action'
+		}),
+		/**
+		 * Entered by hand and matched to its bank transaction later: undoing the assignment keeps
+		 * the expense and only drops the link, where an expense booked from the bank goes with it.
+		 */
+		enteredByHand: bool('entered_by_hand', false),
 		createdAt: createdAt()
 	},
 	(table) => [
 		index('expenses_account_id_date_idx').on(table.accountId, table.date),
+		index('expenses_cost_item_id_idx').on(table.costItemId),
 		index('expenses_task_id_idx').on(table.taskId),
 		index('expenses_service_provider_id_idx').on(table.serviceProviderId),
 		// Several expenses per bank transaction when it is split (Hausgeld, Darlehensrate).

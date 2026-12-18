@@ -131,6 +131,17 @@ describe('workflow tools', () => {
 			propertyId: ids.propertyId,
 			unitId: null
 		});
+
+		const costItemId = await seedCostItem(db, 'a', ids.propertyId, { amount: 50000 });
+		expect(
+			await call('link_expenses_to_cost_item', { id: costItemId, expenseIds: `${expense.id}` })
+		).toMatchObject({ paid: 35000, open: 15000, payments: [{ id: expense.id }] });
+		await expect(
+			call('link_expenses_to_cost_item', { id: costItemId, expenseIds: `${expense.id}` })
+		).rejects.toMatchObject({ status: 400 });
+		expect((await listExpenses(db, 'a', { id: String(expense.id) }))[0]).toMatchObject({
+			costItemId
+		});
 	});
 
 	it('run a Neuvermietung up to the Zusage', async () => {

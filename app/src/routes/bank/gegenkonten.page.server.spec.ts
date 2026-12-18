@@ -164,7 +164,7 @@ describe('bank: booking on Gegenkonten', () => {
 	it('books an expense on a Gegenkonto and suggests it next time', async () => {
 		const taxAccount = await contra('4401', 'Grundsteuer', 'expense');
 		const { tax } = await importFile();
-		const unknown = { id: tax.id, scope: '', description: 'Grundsteuer' };
+		const unknown = { id: tax.id, scope: 'portfolio', description: 'Grundsteuer' };
 		expect(
 			await run(actions.expense, { form: { ...unknown, contraAccountId: crypto.randomUUID() } })
 		).toMatchObject({
@@ -185,7 +185,7 @@ describe('bank: booking on Gegenkonten', () => {
 	it('splits an expense over a Gegenkonto and a category', async () => {
 		const taxAccount = await contra('4401', 'Grundsteuer', 'expense');
 		const { tax } = await importFile();
-		const base = { id: tax.id, scope: '', description: 'Stadtkasse', category: 'other' };
+		const base = { id: tax.id, scope: 'portfolio', description: 'Stadtkasse', category: 'other' };
 		expect(
 			await run(actions.expense, {
 				form: { ...base, split1Target: 'category:nonsense', split1Amount: '10,00' }

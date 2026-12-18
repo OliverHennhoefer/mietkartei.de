@@ -1,4 +1,18 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	gt,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lte,
+	ne,
+	sql
+} from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { formatDate } from '../../dates';
 import { rememberStep, targetKey, type LeaseHints } from '../../domain/bank-matching';
@@ -14,6 +28,7 @@ import { deleteWithDependents } from '../db/dependents';
 import {
 	bankAccounts,
 	bankTransactions,
+	costItems,
 	contraAccounts,
 	depositTransactions,
 	expenses,
@@ -34,6 +49,7 @@ import { paymentEntry } from '../ledger';
 import { leaseLabel, leasePlace, type LeaseSummary } from '../leases';
 import { contraAccountLabel, depositContraAccount, planPayments } from './contra-accounts';
 import type { PaymentPart } from '../../domain/contra-accounts';
+import { expenseAmount } from './hand-entries';
 import { listRules, ruleEntry, unconfirmEntries } from './rules';
 import { accountLimits, assertQuota, QUOTAS, usage } from '../quotas';
 
@@ -661,6 +677,7 @@ export async function assignExpense(
 	| 'unknown-scope'
 	| 'unknown-service-provider'
 	| 'unknown-contra-account'
+	| 'unknown-cost-item'
 	| 'split-too-large'
 > {
 	const { accountId } = context;
@@ -689,14 +706,23 @@ export async function assignExpense(
 	}
 	const category = input.category ?? contra?.expenseCategory;
 	if (!category) return 'unknown-contra-account';
+	// A Beleg is paid from its own property: it gives the place when none is chosen.
+	const [costItem] = input.costItemId
+		? await db
+				.select({ id: costItems.id, propertyId: costItems.propertyId })
+				.from(costItems)
+				.where(and(eq(costItems.accountId, accountId), eq(costItems.id, input.costItemId)))
+		: [];
+	if (input.costItemId && !costItem) return 'unknown-cost-item';
 	const scope = await resolveScope(
 		db,
 		accountId,
-		input.scope.kind === 'portfolio' && contra?.propertyId
-			? { kind: 'property', id: contra.propertyId }
+		input.scope.kind === 'portfolio' && (costItem?.propertyId ?? contra?.propertyId)
+			? { kind: 'property', id: (costItem?.propertyId ?? contra?.propertyId)! }
 			: input.scope
 	);
 	if (!scope) return 'unknown-scope';
+	if (costItem && scope.propertyId !== costItem.propertyId) return 'unknown-cost-item';
 	if (!(await knownServiceProvider(db, accountId, input.serviceProviderId))) {
 		return 'unknown-service-provider';
 	}
@@ -716,7 +742,8 @@ export async function assignExpense(
 		id: crypto.randomUUID(),
 		amount: sign * rest,
 		category,
-		contraAccountId: contra?.id ?? null
+		contraAccountId: contra?.id ?? null,
+		costItemId: costItem?.id ?? null
 	};
 	const rows = [
 		row,
@@ -821,8 +848,57 @@ export async function assignOther(
 }
 
 /**
+ * Matches the open transaction with an expense entered by hand (see hand-entries.ts): the expense
+ * takes the bank's booking date and the transaction and keeps everything else, its Beleg among
+ * it, and the transaction counts as assigned. Refused when the amounts differ or the expense
+ * came from the bank already.
+ */
+export async function matchHandEntry(
+	db: Database,
+	context: AuditContext,
+	transactionId: string,
+	expenseId: string
+): Promise<'matched' | 'missing' | 'not-open' | 'unknown-expense'> {
+	const { accountId } = context;
+	const transaction = await getTransaction(db, accountId, transactionId);
+	if (!transaction) return 'missing';
+	if (transaction.status !== 'unmatched') return 'not-open';
+	const where = and(
+		eq(expenses.accountId, accountId),
+		eq(expenses.id, expenseId),
+		isNull(expenses.bankTransactionId)
+	);
+	const [expense] = await db.select().from(expenses).where(where);
+	if (!expense || expense.amount !== expenseAmount(transaction)) return 'unknown-expense';
+	const moved =
+		expense.date === transaction.bookingDate
+			? ''
+			: `, Datum ${formatDate(expense.date)} → ${formatDate(transaction.bookingDate)}`;
+	const done = await setStatus(
+		db,
+		context,
+		transaction,
+		'unmatched',
+		'matched',
+		'assign',
+		`${transactionLabel(transaction)} mit der erfassten ${expenseSummary(expense)} verbunden${moved}`,
+		[
+			db
+				.update(expenses)
+				.set({
+					bankTransactionId: transaction.id,
+					enteredByHand: true,
+					date: transaction.bookingDate
+				})
+				.where(where)
+		]
+	);
+	return done ? 'matched' : 'not-open';
+}
+
+/**
  * Deletes the payments, deposit movements, expenses and other bookings of the transaction and
- * reopens it.
+ * reopens it. An expense that was entered by hand and matched with it stays, without the link.
  */
 export async function undoAssignment(
 	db: Database,
@@ -853,6 +929,16 @@ export async function undoAssignment(
 					and(
 						eq(depositTransactions.accountId, accountId),
 						eq(depositTransactions.bankTransactionId, transaction.id)
+					)
+				),
+			db
+				.update(expenses)
+				.set({ bankTransactionId: null, enteredByHand: false })
+				.where(
+					and(
+						eq(expenses.accountId, accountId),
+						eq(expenses.bankTransactionId, transaction.id),
+						eq(expenses.enteredByHand, true)
 					)
 				),
 			...deleteWithDependents(
