@@ -406,11 +406,13 @@
 	.action {
 		text-align: right;
 	}
-	.receipts {
-		/* Long file names break anywhere, but the column keeps a readable width. */
-		min-width: 10rem;
-		max-width: 14rem;
-		overflow-wrap: break-word;
+	/* A readable column on wide screens; on a phone the cell is a line of the row's card. */
+	@media (min-width: 40.01rem) {
+		.receipts {
+			min-width: 10rem;
+			max-width: 14rem;
+			overflow-wrap: break-word;
+		}
 	}
 	.receipts > :global(a) {
 		display: block;
