@@ -177,6 +177,7 @@
 			</thead>
 			<tbody>
 				{#each sort.rows(data.expenses) as expense (expense.id)}
+					{@const item = data.costItems[expense.id]}
 					<tr>
 						<td class="date">{formatDate(expense.date)}</td>
 						<td>
@@ -198,8 +199,14 @@
 							{#each data.receipts[expense.id] ?? [] as receipt (receipt.id)}
 								<DocumentLink document={receipt} />
 							{:else}
-								<span class="muted">–</span>
+								{#if !item}<span class="muted">–</span>{/if}
 							{/each}
+							{#if item}
+								<a href="/betriebskosten/belege/{item.id}" class="small">{item.description}</a>
+								{#each item.receipts as receipt (receipt.id)}
+									<DocumentLink document={receipt} />
+								{/each}
+							{/if}
 						</td>
 						<td class="action">
 							{#if expense.bankTransactionId}
@@ -399,9 +406,13 @@
 	.action {
 		text-align: right;
 	}
-	.receipts {
-		max-width: 14rem;
-		overflow-wrap: anywhere;
+	/* A readable column on wide screens; on a phone the cell is a line of the row's card. */
+	@media (min-width: 40.01rem) {
+		.receipts {
+			min-width: 10rem;
+			max-width: 14rem;
+			overflow-wrap: break-word;
+		}
 	}
 	.receipts > :global(a) {
 		display: block;

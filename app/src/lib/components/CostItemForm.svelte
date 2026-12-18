@@ -35,7 +35,10 @@
 		prefill,
 		errors,
 		values,
-		withNext = false
+		withNext = false,
+		withPayment = false,
+		paymentHint,
+		paidOnError
 	}: {
 		action: string;
 		properties: {
@@ -73,6 +76,11 @@
 		values?: Record<string, string>;
 		/** Show "Speichern und nächsten Beleg" (creating only). */
 		withNext?: boolean;
+		/** Show „Bezahlt am“, which records the payment with the Beleg (creating only). */
+		withPayment?: boolean;
+		/** Below „Bezahlt am“, e.g. when a bank account is imported. */
+		paymentHint?: string;
+		paidOnError?: string;
 	} = $props();
 	/** An amount as the user types them (Einstellungen › Darstellung). */
 	const amountOf = (input: string) => parseAmount(input, page.data.amountInput ?? 'comma');
@@ -458,6 +466,21 @@
 				required
 			/>
 		</Field>
+		{#if withPayment}
+			<Field
+				label="Bezahlt am (optional)"
+				error={paidOnError}
+				hint={paymentHint ??
+					'Erfasst die Zahlung des ganzen Betrags gleich mit, für die Anlage V. Leer lassen bei Abschlägen oder wenn noch nicht bezahlt.'}
+			>
+				<input
+					type="date"
+					name="paidOn"
+					defaultValue={value('paidOn', '')}
+					aria-invalid={paidOnError ? 'true' : undefined}
+				/>
+			</Field>
+		{/if}
 		<label class="inline">
 			<input type="checkbox" name="allocable" bind:checked={allocable} />
 			umlagefähig

@@ -209,6 +209,7 @@ export const writeToolLabels: Record<string, string> = {
 	complete_task: 'Aufgabe als erledigt markieren',
 	create_cost_item: 'Betriebskostenbeleg erfassen',
 	create_expense: 'Ausgabe erfassen',
+	link_expenses_to_cost_item: 'Ausgaben einem Betriebskostenbeleg zuordnen',
 	record_meter_reading: 'Zählerstand erfassen',
 	assign_bank_transaction: 'Bankumsatz einem Mietvertrag zuordnen',
 	assign_bank_transaction_as_expense: 'Bankumsatz als Ausgabe verbuchen',

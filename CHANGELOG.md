@@ -10,6 +10,11 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Zahlungen eines Belegs: Ausgaben lassen sich mit dem Beleg verbinden, den sie bezahlt haben, etwa die zwölf Gas-Abschläge und die Nachzahlung mit der Jahresrechnung oder die vier Raten der Grundsteuer mit dem Bescheid. Der Beleg zeigt, was bezahlt und was noch offen ist, und bietet passende Ausgaben desselben Objekts zum Zuordnen an. Mit „Bezahlt am“ beim Erfassen oder „Zahlung erfassen“ legt der Beleg die Ausgabe für die Anlage V gleich mit an. Unter Ausgaben steht bei jeder verbundenen Ausgabe der Beleg mit seiner Datei. Auch über die REST-API und den MCP-Server (`link_expenses_to_cost_item`).
+- Bank: Ein Umsatz, der zu einer schon von Hand erfassten Ausgabe passt (gleicher Betrag, höchstens 45 Tage auseinander), bietet „Verbinden“ an, statt das Geld ein zweites Mal als Ausgabe zu buchen. Eine bestätigte Regel bucht einen solchen Umsatz beim Import nicht selbst. Hebt man die Zuordnung auf, bleibt die von Hand erfasste Ausgabe erhalten.
+
 ### Behoben
 
 - Ausgaben für den gesamten Bestand fehlten ohne Hinweis in der Anlage V. Die Steuerübersicht nennt sie jetzt mit Anzahl und Summe des Jahres. Bei einer neuen Ausgabe und in der Bankzuordnung ist „Gesamter Bestand“ nicht mehr die Vorgabe: Wer nur ein Objekt hat, findet es vorausgewählt, bei mehreren wählst du unter **Betrifft** bewusst ein Objekt, eine Einheit oder „Gesamter Bestand“.

@@ -854,7 +854,7 @@
 								label="Zuordnung aufheben"
 								tone="secondary"
 								small
-								message="Zuordnung aufheben? Die gebuchten Zahlungen, Kautionsbewegungen, Ausgaben oder sonstigen Buchungen werden gelöscht."
+								message="Zuordnung aufheben? Die gebuchten Zahlungen, Kautionsbewegungen, Ausgaben oder sonstigen Buchungen werden gelöscht. Von Hand erfasste und nur verbundene Ausgaben bleiben."
 							>
 								<input type="hidden" name="id" value={transaction.id} />
 							</ConfirmButton>
@@ -880,6 +880,38 @@
 					     refund, or something else (private, interest, taxes on income). The choice is a
 					     radio group that shows its form by CSS, so it works without JavaScript too. -->
 					<div class="work">
+						{#if transaction.handEntries.length > 0}
+							<div class="hand-entries">
+								<p class="small">
+									<strong>Schon von Hand erfasst?</strong> Verbinde den Umsatz mit der Ausgabe, statt
+									ihn noch einmal zu buchen.
+								</p>
+								<ul>
+									{#each transaction.handEntries as entry (entry.id)}
+										<li>
+											<span>
+												{entry.description} · {formatDate(entry.date)} · {entry.scopeLabel}
+											</span>
+											<form
+												method="POST"
+												action={action('match')}
+												use:enhance={submitting(transaction.id)}
+											>
+												<input type="hidden" name="id" value={transaction.id} />
+												<input type="hidden" name="expenseId" value={entry.id} />
+												<button
+													type="submit"
+													class="secondary small"
+													disabled={pending === transaction.id}
+												>
+													Verbinden
+												</button>
+											</form>
+										</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
 						<fieldset class="modes">
 							<legend>Buchen als</legend>
 							{#each bookingModes(transaction) as option (option.mode)}
@@ -1040,6 +1072,29 @@
 	.preset,
 	.hint {
 		margin: 0;
+	}
+	.hand-entries {
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
+		padding: 0.5rem 0.75rem;
+		margin-bottom: 0.75rem;
+	}
+	.hand-entries p {
+		margin: 0 0 0.25rem;
+	}
+	.hand-entries ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 0.25rem;
+	}
+	.hand-entries li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
 	}
 	/* „Buchen als“: three pills, the chosen one filled; its form shows below. */
 	.modes {

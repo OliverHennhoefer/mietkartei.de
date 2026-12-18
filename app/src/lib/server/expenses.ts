@@ -191,7 +191,9 @@ export async function updateExpense(
 		amount: input.amount,
 		category: input.category,
 		description: input.description,
-		serviceProviderId: input.serviceProviderId
+		serviceProviderId: input.serviceProviderId,
+		// A Beleg is paid by expenses of its own property only.
+		...(scope.propertyId !== existing.propertyId ? { costItemId: null } : {})
 	};
 	await runBatch(db, [
 		db.update(expenses).set(row).where(ofAccount),

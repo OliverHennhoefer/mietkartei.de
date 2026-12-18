@@ -2,7 +2,9 @@ import { isHttpError } from '@sveltejs/kit';
 import { eq, isNull, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { listBankAccounts } from './bank/accounts';
-import { countUnmatched } from './bank/transactions';
+import { handEntriesFor } from './bank/hand-entries';
+import { countUnmatched, listTransactions } from './bank/transactions';
+import { costItemPayments } from './operating-costs/cost-item-payments';
 import type { Database } from './db';
 import { countUnassignedDocuments } from './documents';
 import {
@@ -383,6 +385,25 @@ describe('createDemoData', () => {
 		expect(berger.balance).toBe(3 * (92000 + 16500 + 12500));
 		expect(balances.filter((balance) => balance.balance > 0)).toHaveLength(4);
 		expect(balances.filter((balance) => balance.balance < 0)).toHaveLength(1);
+
+		// Last year's gas bill is paid by its twelve Abschläge and the Nachzahlung in February,
+		// unless that February is still to come; the Grundsteuer of last year by its four
+		// instalments. This month's Abschlag, entered by hand, waits under Bank to be matched.
+		const lastYear = Number(today().slice(0, 4)) - 1;
+		const items = await db.select().from(costItems).where(eq(costItems.accountId, 'a'));
+		const gas = items.find((item) => item.description === `Erdgas ${lastYear}`)!;
+		const gasPayments = await costItemPayments(db, 'a', gas);
+		expect(gasPayments.payments.length).toBeGreaterThanOrEqual(12);
+		if (gasPayments.payments.length === 13) expect(gasPayments.open).toBe(0);
+		const taxes = items.filter((item) => item.description === `Grundsteuer ${lastYear}`);
+		for (const tax of taxes) {
+			expect(await costItemPayments(db, 'a', tax)).toMatchObject({ open: 0 });
+		}
+		const open = (await listTransactions(db, 'a', { status: 'unmatched' })).rows;
+		const entries = await handEntriesFor(db, 'a', open);
+		expect([...entries.values()].flat().map((entry) => entry.description)).toContain(
+			'Abschlag Erdgas'
+		);
 
 		expect(await isEmptyAccount(db, 'b')).toBe(true);
 	});

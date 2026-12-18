@@ -1945,6 +1945,9 @@ export async function createDemoData(
 			: null;
 		if (month !== currentMonth || !transaction)
 			expense(day, advance, 'operating_costs', 'Abschlag Erdgas', lindenId, null, transaction);
+		// This month's Abschlag was entered by hand before the statement came; under Bank the
+		// open transaction offers to match it instead of booking it twice.
+		else expense(addDays(day, -1), advance, 'operating_costs', 'Abschlag Erdgas', lindenId);
 		if (month.endsWith('-02') && year - 1 >= firstYear && addDays(day, 5) <= date) {
 			const settlement = gasCost(year - 1) - 12 * Math.round(gasCost(year - 2) / 12);
 			expense(
@@ -2668,6 +2671,25 @@ export async function createDemoData(
 		return null;
 	};
 	for (const row of expenseRows) row.contraAccountId = contraOfExpense(row);
+
+	// The Belege the expenses paid: the Grundsteuer instalments and the insurance premiums carry
+	// their Beleg's name; the gas Abschläge of a year and the Nachzahlung in the next February pay
+	// that year's bill (3.000 € + 400 € = 3.400 €). The Abschläge of the running year wait for
+	// their bill, and so does a Beleg still unpaid.
+	const itemByName = new Map(
+		costItemRows.map((item) => [`${item.propertyId}|${item.description}`, item.id!])
+	);
+	for (const row of expenseRows) {
+		if (row.category !== 'operating_costs' || !row.propertyId) continue;
+		const gasYear =
+			row.description === 'Abschlag Erdgas'
+				? Number(row.date.slice(0, 4))
+				: /^Jahresabrechnung Erdgas (\d{4})$/.exec(row.description)?.[1];
+		row.costItemId =
+			(gasYear ? lindenGas.get(Number(gasYear))?.id : undefined) ??
+			itemByName.get(`${row.propertyId}|${row.description}`) ??
+			null;
+	}
 
 	const fingerprinted = await fingerprintRows(transactions.map((entry) => entry.row));
 	const transactionRows = fingerprinted.map((row, index) => ({
