@@ -67,8 +67,8 @@
 		<ul>
 			{#each data.unbilled as group (`${group.propertyId}|${group.label}`)}
 				<li>
-					{group.count} Zahlungen „{group.label}“{#if !data.property}
-						{' '}({group.propertyName}){/if} über <Money cents={group.total} /> ·
+					{group.count} Zahlungen „{group.label}“
+					{#if !data.property}({group.propertyName}){/if} über <Money cents={group.total} /> ·
 					<a href="/betriebskosten/belege/neu?property={group.propertyId}&year={data.year}"
 						>Beleg erfassen</a
 					>
