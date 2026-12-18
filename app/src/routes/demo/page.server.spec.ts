@@ -115,7 +115,7 @@ describe('starting the demo', () => {
 		expect(statement).toMatchObject({
 			accountId: session!.user.accountId,
 			status: 'approved',
-			periodEnd: `${Number(today().slice(0, 4)) - 2}-12-31`
+			periodEnd: `${Number(today().slice(0, 4)) - 1}-12-31`
 		});
 	});
 
