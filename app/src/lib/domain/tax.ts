@@ -106,6 +106,11 @@ export type TaxInput = {
 	/** Every expense of the property and its units, of all years (for the 15 % check). */
 	expenses: readonly TaxExpense[];
 	associationStatements: readonly TaxAssociationStatement[];
+	/**
+	 * Expenses booked to the whole portfolio (no property), of all years. They belong in no single
+	 * Anlage V, so the overview only points them out.
+	 */
+	portfolioExpenses: readonly { date: string; amount: number }[];
 	/** Schuldzinsen of the year from the Zinsbescheinigung; null = not entered. */
 	loanInterest: number | null;
 };
@@ -158,7 +163,8 @@ export type TaxFindingCode =
 	| 'interest-missing'
 	| 'association-missing'
 	| 'prorated'
-	| 'acquisition-related';
+	| 'acquisition-related'
+	| 'portfolio-expenses';
 
 export type TaxFinding = { code: TaxFindingCode; message: string };
 
@@ -533,6 +539,15 @@ export function taxOverview(input: TaxInput): TaxOverview {
 		findings.push({
 			code: 'association-missing',
 			message: `Für ${year} ist keine Hausgeldabrechnung erfasst. Das gezahlte Hausgeld steht deshalb voll in Zeile 76, ohne die Zuführung zur Erhaltungsrücklage abzuziehen und ohne Aufteilung in umgelegte und nicht umgelegte Kosten.`
+		});
+	}
+
+	const portfolio = input.portfolioExpenses.filter((expense) => inYear(expense.date, year));
+	const portfolioTotal = portfolio.reduce((total, expense) => total + expense.amount, 0);
+	if (portfolioTotal !== 0) {
+		findings.push({
+			code: 'portfolio-expenses',
+			message: `${year} ${portfolio.length === 1 ? 'ist eine Ausgabe' : `sind ${portfolio.length} Ausgaben`} über ${money(portfolioTotal)} für den gesamten Bestand gebucht. Sie stehen in keiner Anlage V. Ordne sie unter Ausgaben einem Objekt zu oder teile sie auf deine Objekte auf.`
 		});
 	}
 

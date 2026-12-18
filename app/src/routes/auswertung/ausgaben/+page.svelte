@@ -11,6 +11,7 @@
 	import Sections from '../Sections.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { formatNumber } from '#lib/format.ts';
+	import { initialScope, PORTFOLIO_SCOPE } from '#lib/expense-scope.ts';
 	import { expenseCategoryLabels } from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
@@ -270,6 +271,7 @@
 	errors: Record<string, string> | undefined,
 	create: boolean
 )}
+	{@const scope = values.scope ?? (create ? initialScope(data.scopes) : '')}
 	<div class="fields">
 		<Field label="Datum" error={errors?.date}>
 			<input
@@ -313,11 +315,14 @@
 		</Field>
 		<Field label="Betrifft" error={errors?.scope}>
 			<select name="scope" aria-invalid={errors?.scope ? 'true' : undefined}>
-				<option value="" selected={!values.scope}>Gesamter Bestand</option>
+				<option value="" selected={!scope}>– bitte wählen –</option>
+				<option value={PORTFOLIO_SCOPE} selected={scope === PORTFOLIO_SCOPE}
+					>Gesamter Bestand</option
+				>
 				{#each data.scopes as group (group.id)}
 					<optgroup label={group.label}>
 						{#each group.options as option (option.value)}
-							<option value={option.value} selected={values.scope === option.value}>
+							<option value={option.value} selected={scope === option.value}>
 								{option.label}
 							</option>
 						{/each}

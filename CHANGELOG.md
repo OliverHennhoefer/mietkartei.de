@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- Ausgaben für den gesamten Bestand fehlten ohne Hinweis in der Anlage V. Die Steuerübersicht nennt sie jetzt mit Anzahl und Summe des Jahres. Bei einer neuen Ausgabe und in der Bankzuordnung ist „Gesamter Bestand“ nicht mehr die Vorgabe: Wer nur ein Objekt hat, findet es vorausgewählt, bei mehreren wählst du unter **Betrifft** bewusst ein Objekt, eine Einheit oder „Gesamter Bestand“.
+
 ## [0.12.0] - 2026-12-16
 
 ### Neu

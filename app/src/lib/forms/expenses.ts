@@ -1,4 +1,5 @@
 import { expenseCategories, type ExpenseCategory } from '../server/db/schema';
+import { PORTFOLIO_SCOPE } from '../expense-scope';
 import { EXPENSE_SPLITS, type ExpenseSplit } from '../expense-splits';
 import { FormParser, type ParseResultWithValues } from './fields';
 
@@ -50,7 +51,14 @@ export type ExpenseParseResult<T> = ParseResultWithValues<T, ExpenseFields>;
 
 export const scopeValue = (kind: 'property' | 'unit', id: string) => `${kind}:${id}`;
 
+/** The portfolio only when chosen as such: an empty select is refused, not read as the portfolio. */
 function parseScope(parser: FormParser<ExpenseFields>): ExpenseScope {
+	const value = parser.raw('scope');
+	if (value === PORTFOLIO_SCOPE) return { kind: 'portfolio' };
+	if (!value) {
+		parser.fail('scope', 'Bitte wähle das Objekt, die Einheit oder „Gesamter Bestand“.');
+		return { kind: 'portfolio' };
+	}
 	return parser.taggedId('scope', ['property', 'unit']) ?? { kind: 'portfolio' };
 }
 

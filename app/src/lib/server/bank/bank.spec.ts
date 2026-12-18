@@ -804,7 +804,7 @@ describe('transaction helpers', () => {
 		).toBe('Umsatz -12,50\u00a0€ vom 02.10.2026 (ohne Namen)');
 		const preset = {
 			category: 'other' as const,
-			scope: '',
+			scope: 'portfolio',
 			description: 'Strom',
 			serviceProviderId: '',
 			contraAccountId: '',
