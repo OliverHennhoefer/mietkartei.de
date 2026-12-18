@@ -112,6 +112,12 @@ describe('payments of a Beleg', () => {
 			.update(expenses)
 			.set({ description: 'Abschlag Erdgas März' })
 			.where(eq(expenses.id, gas));
+		// The Abschlag of the next year names the Beleg too, but is not likely its payment.
+		const nextYear = await expense('2026-05-05', 250_00);
+		await db
+			.update(expenses)
+			.set({ description: 'Abschlag Erdgas Mai' })
+			.where(eq(expenses.id, nextYear));
 		const loan = await expense('2025-04-01', 900_00);
 		await db.update(expenses).set({ category: 'loan_payment' }).where(eq(expenses.id, loan));
 		const candidates = await paymentCandidates(db, 'a', {
@@ -124,7 +130,8 @@ describe('payments of a Beleg', () => {
 		});
 		expect(candidates.map((candidate) => [candidate.id, candidate.likely])).toEqual([
 			[gas, true],
-			[other, false]
+			[other, false],
+			[nextYear, false]
 		]);
 	});
 
