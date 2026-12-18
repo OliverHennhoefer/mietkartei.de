@@ -72,6 +72,12 @@ describe('loadTaxOverview', () => {
 		);
 	});
 
+	it('offers the year of an older portfolio expense, so its finding can be reached', async () => {
+		await expense('2019-05-01', 120_00, 'management', { propertyId: null });
+		const page = await loadTaxOverview(db, 'a', await property(), 2019);
+		expect(page.years).toContain(2019);
+	});
+
 	it('adds up the payments, expenses and Hausgeld of the property for the year', async () => {
 		await expense('2025-03-01', 1_000_00, 'maintenance');
 		// Booked on the unit only, as the bank assignment does for a unit.
