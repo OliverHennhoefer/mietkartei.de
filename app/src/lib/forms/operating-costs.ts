@@ -376,3 +376,36 @@ export function costItemErrorField(reason: keyof typeof costItemMessages): keyof
 			return 'description';
 	}
 }
+
+// Zahlungen eines Belegs.
+
+export type CostItemPaymentFields = { paidOn: string; paidAmount: string };
+
+/** A payment of a Beleg made outside the imported bank accounts: when and how much. */
+export function parseCostItemPayment(
+	form: FormData
+): ParseResult<{ date: string; amount: number }, CostItemPaymentFields> {
+	const parser = new FormParser<CostItemPaymentFields>(form);
+	const date = parser.date('paidOn');
+	const amount = parser.money('paidAmount', { min: 1 });
+	return parser.result(() => ({ date: date!, amount: amount! }));
+}
+
+/**
+ * „Bezahlt am …“ of the create form: empty when the Beleg is not paid yet or is paid from an
+ * imported bank account, whose transaction is linked later.
+ */
+export function parsePaidOn(form: FormData): ParseResult<{ paidOn: string | null }> {
+	const parser = new FormParser<{ paidOn: string | null }>(form);
+	const paidOn = parser.date('paidOn', { required: false });
+	return parser.result(() => ({ paidOn }));
+}
+
+/** The expenses ticked in the list of possible payments. */
+export function parsePaymentLinks(form: FormData): ParseResult<{ expenseIds: string[] }> {
+	const parser = new FormParser<{ expenseIds: string[] }>(form);
+	const expenseIds = parser.ids('expenseIds', 200);
+	if (expenseIds.length === 0)
+		parser.fail('expenseIds', 'Bitte wähle mindestens eine Zahlung aus.');
+	return parser.result(() => ({ expenseIds }));
+}

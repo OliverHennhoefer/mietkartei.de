@@ -8,3 +8,4 @@ export * from './operating-costs/keys';
 export * from './operating-costs/circles';
 export * from './operating-costs/meters';
 export * from './operating-costs/cost-items';
+export * from './operating-costs/cost-item-payments';

@@ -5,6 +5,7 @@ import { commitImport } from '#lib/server/bank/imports.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
 import { listTransactions } from '#lib/server/bank/transactions.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { createExpense } from '#lib/server/expenses.ts';
 import {
 	contextA,
 	contextB,
@@ -67,6 +68,35 @@ async function importFile(accountId = bankAccountId, context = contextA) {
 }
 
 describe('bank', () => {
+	it('offers the janitor entered by hand and matches the transaction with it', async () => {
+		const { janitor } = await importFile();
+		const entered = await createExpense(db, contextA, {
+			date: '2026-09-30',
+			amount: 120_50,
+			category: 'operating_costs',
+			description: 'Hausmeister September',
+			scope: { kind: 'portfolio' },
+			serviceProviderId: null
+		});
+		if (!entered.ok) throw new Error('setup failed');
+		const page = (await run(load as never, { url: '/bank' })) as {
+			data: { transactions: { id: string; handEntries: { id: string }[] }[] };
+		};
+		const row = page.data.transactions.find((transaction) => transaction.id === janitor.id);
+		expect(row?.handEntries).toMatchObject([
+			{ id: entered.id, description: 'Hausmeister September' }
+		]);
+		expect(
+			await run(actions.match, { form: { id: janitor.id, expenseId: 'fremd' } })
+		).toMatchObject({ fail: 400, data: { id: janitor.id, message: expect.any(String) } });
+		expect(await run(actions.match, { form: { id: janitor.id, expenseId: entered.id } })).toEqual({
+			data: { assigned: janitor.id }
+		});
+		expect(
+			await run(actions.match, { form: { id: 'fremd', expenseId: entered.id } })
+		).toMatchObject({ error: 404 });
+	});
+
 	it('books the janitor as an expense and shows it on the row', async () => {
 		const { janitor } = await importFile();
 		expect(

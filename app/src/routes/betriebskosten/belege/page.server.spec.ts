@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '#lib/server/db/index.ts';
 import { runBatch } from '#lib/server/db/batch.ts';
 import { deleteWithDependents } from '#lib/server/db/dependents.ts';
-import { costItems, documents, leases } from '#lib/server/db/schema.ts';
+import { costItems, documents, expenses, leases } from '#lib/server/db/schema.ts';
+import { createExpense } from '#lib/server/expenses.ts';
 import { createPolicy } from '#lib/server/insurance.ts';
 import { MAX_ACCOUNT_DOCUMENT_BYTES } from '#lib/server/documents.ts';
 import { documentErrorMessage } from '#lib/forms/documents.ts';
@@ -142,6 +143,19 @@ describe('belege/neu', () => {
 		const id = itemIdOf(await create(fields({ insurancePolicyId: policy.id })));
 		const [row] = await db.select().from(costItems).where(eq(costItems.id, id));
 		expect(row.insurancePolicyId).toBe(policy.id);
+	});
+
+	it('records the payment of the whole amount with „Bezahlt am“', async () => {
+		expect(await create(fields({ paidOn: 'gestern' }))).toMatchObject({
+			fail: 400,
+			data: { paidOnError: expect.any(String), values: { description: 'Hausreinigung' } }
+		});
+		const itemId = itemIdOf(await create(fields({ paidOn: '2025-02-01' })));
+		expect(await db.select().from(expenses)).toMatchObject([
+			{ costItemId: itemId, date: '2025-02-01', amount: 480_00, propertyId }
+		]);
+		itemIdOf(await create(fields({ paidOn: '' })));
+		expect(await db.select().from(expenses)).toHaveLength(1);
 	});
 
 	it('goes on to the next item with the same property and period', async () => {
@@ -356,6 +370,50 @@ describe('belege/[id]', () => {
 			fail: 400,
 			data: { form: 'item' }
 		});
+	});
+
+	it('records, links and unlinks the payments of the item', async () => {
+		const page = () => outcome(() => loadItem(routeEvent(db, { params: { id: itemId } })));
+		expect(await page()).toMatchObject({
+			data: { payments: { payments: [], paid: 0, open: 480_00 }, candidates: [] }
+		});
+		expect(await act('pay', { paidOn: '2025-03-01', paidAmount: '' })).toMatchObject({
+			fail: 400,
+			data: { form: 'pay', errors: { paidAmount: expect.any(String) } }
+		});
+		expect(await act('pay', { paidOn: '2025-03-01', paidAmount: '200,00' })).toEqual({
+			redirect: `/betriebskosten/belege/${itemId}`
+		});
+		const created = await createExpense(db, contextA, {
+			date: '2025-09-01',
+			amount: 280_00,
+			category: 'operating_costs',
+			description: 'Reinigung Rest',
+			scope: { kind: 'property', id: propertyId },
+			serviceProviderId: null
+		});
+		if (!created.ok) throw new Error('setup failed');
+		expect(await page()).toMatchObject({
+			data: {
+				payments: { paid: 200_00, open: 280_00, payments: [{ description: 'Hausreinigung' }] },
+				candidates: [{ id: created.id }],
+				hasBankAccount: false
+			}
+		});
+		expect(await act('link', {})).toMatchObject({ fail: 400, data: { form: 'link' } });
+		expect(await act('link', { expenseIds: 'fremd' })).toMatchObject({
+			fail: 400,
+			data: { form: 'link', refused: expect.stringContaining('nicht zu diesem Objekt') }
+		});
+		expect(await act('link', { expenseIds: created.id })).toEqual({
+			redirect: `/betriebskosten/belege/${itemId}`
+		});
+		expect(await page()).toMatchObject({ data: { payments: { paid: 480_00, open: 0 } } });
+		expect(await act('unlink', { expenseId: created.id })).toEqual({
+			redirect: `/betriebskosten/belege/${itemId}`
+		});
+		expect(await act('unlink', { expenseId: created.id })).toMatchObject({ error: 404 });
+		expect(await page()).toMatchObject({ data: { payments: { paid: 200_00 } } });
 	});
 
 	it('deletes the item and returns to its year', async () => {

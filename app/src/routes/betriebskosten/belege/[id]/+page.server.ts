@@ -3,10 +3,18 @@ import { overlap } from '#lib/dates.ts';
 import { leaseTenantName } from '#lib/domain/addressee.ts';
 import { yearOf } from '#lib/domain/operating-costs.ts';
 import { documentErrorMessage } from '#lib/forms/documents.ts';
-import { costItemMessages, parseReceipt, parseUnitAmounts } from '#lib/forms/operating-costs.ts';
+import {
+	costItemMessages,
+	parseCostItemPayment,
+	parsePaymentLinks,
+	parseReceipt,
+	parseUnitAmounts
+} from '#lib/forms/operating-costs.ts';
+import { listBankAccounts } from '#lib/server/bank/accounts.ts';
 import { deleteDocument, type DocumentError } from '#lib/server/documents.ts';
 import {
 	costItemHistory,
+	costItemPayments,
 	deleteCostItem,
 	ensureDefaults,
 	getCircle,
@@ -14,8 +22,12 @@ import {
 	listCategories,
 	listCircles,
 	listKeys,
+	linkPayments,
 	listUnitAmounts,
+	paymentCandidates,
+	recordPayment,
 	replaceUnitAmounts,
+	unlinkPayment,
 	updateCostItem
 } from '#lib/server/operating-costs.ts';
 import { listLeases } from '#lib/server/leases.ts';
@@ -92,13 +104,17 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const accountId = requireAccount(locals);
 	await ensureDefaults(locals.db, accountId);
 	const item = await itemOf(locals, params.id);
-	const [properties, categories, keys, circles, history] = await Promise.all([
-		listProperties(locals.db, accountId, { archived: true }),
-		listCategories(locals.db, accountId),
-		listKeys(locals.db, accountId),
-		listCircles(locals.db, accountId),
-		costItemHistory(locals.db, accountId)
-	]);
+	const [properties, categories, keys, circles, history, payments, candidates, bankAccounts] =
+		await Promise.all([
+			listProperties(locals.db, accountId, { archived: true }),
+			listCategories(locals.db, accountId),
+			listKeys(locals.db, accountId),
+			listCircles(locals.db, accountId),
+			costItemHistory(locals.db, accountId),
+			costItemPayments(locals.db, accountId, item),
+			paymentCandidates(locals.db, accountId, item),
+			listBankAccounts(locals.db, accountId)
+		]);
 	const direct = item.keyKind === 'direct';
 	const units = direct ? await splitUnits(locals, item) : [];
 	const unitAmounts = direct ? await listUnitAmounts(locals.db, accountId, item.id) : [];
@@ -115,6 +131,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		history,
 		units,
 		unitAmounts,
+		payments,
+		candidates,
+		// With an imported bank account a payment is best linked from its transaction.
+		hasBankAccount: bankAccounts.length > 0,
 		receiptError: receiptError && documentErrorMessage(receiptError)
 	};
 };
@@ -170,6 +190,43 @@ export const actions: Actions = {
 			});
 		}
 		return { form: 'amounts' as const, saved: true };
+	},
+	pay: async ({ request, locals, params }) => {
+		const item = await itemOf(locals, params.id);
+		const result = parseCostItemPayment(await request.formData());
+		if (!result.ok) {
+			return fail(400, { form: 'pay' as const, errors: result.errors, values: result.values });
+		}
+		const recorded = await recordPayment(locals.db, auditContext(locals), item.id, result.data);
+		if (!recorded.ok) error(404, costItemMessages.missing);
+		redirect(303, itemPage(item.id));
+	},
+	link: async ({ request, locals, params }) => {
+		const item = await itemOf(locals, params.id);
+		const result = parsePaymentLinks(await request.formData());
+		if (!result.ok) return fail(400, { form: 'link' as const, refused: result.errors.expenseIds });
+		const outcome = await linkPayments(
+			locals.db,
+			auditContext(locals),
+			item.id,
+			result.data.expenseIds
+		);
+		if (outcome === 'missing') error(404, costItemMessages.missing);
+		if (outcome !== 'linked') {
+			return fail(400, {
+				form: 'link' as const,
+				refused: 'Eine der Zahlungen gehört nicht zu diesem Objekt oder schon zu einem Beleg.'
+			});
+		}
+		redirect(303, itemPage(item.id));
+	},
+	unlink: async ({ request, locals, params }) => {
+		const item = await itemOf(locals, params.id);
+		const expenseId = String((await request.formData()).get('expenseId') ?? '');
+		if ((await unlinkPayment(locals.db, auditContext(locals), item.id, expenseId)) !== 'unlinked') {
+			error(404, 'Diese Zahlung gehört nicht zum Beleg.');
+		}
+		redirect(303, itemPage(item.id));
 	},
 	upload: async ({ request, locals, params }) => {
 		const item = await itemOf(locals, params.id);

@@ -16,6 +16,7 @@ import {
 	updateExpense,
 	type ExpenseRow
 } from '#lib/server/expenses.ts';
+import { costItemsOfExpenses } from '#lib/server/operating-costs.ts';
 import { serviceProviderOptions } from '#lib/server/service-providers.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -43,6 +44,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		expenseSuggestions(locals.db, accountId),
 		serviceProviderOptions(locals.db, accountId)
 	]);
+	// The Beleg an expense pays, with its files, so the invoice shows here without a second copy.
+	const linked = await costItemsOfExpenses(
+		locals.db,
+		accountId,
+		expenses.map((expense) => expense.id)
+	);
+	const costItems = Object.fromEntries(
+		[...linked.items].map(([expenseId, item]) => {
+			const own = new Set((receipts[expenseId] ?? []).map((receipt) => receipt.id));
+			const files = (linked.receipts.get(expenseId) ?? []).filter((file) => !own.has(file.id));
+			return [expenseId, { ...item, receipts: files }];
+		})
+	);
 	// The last six years, and back to the earliest expense, so every expense can be reached.
 	const oldest = Math.min(currentYear - 5, firstYear ?? currentYear, year);
 	const years: number[] = [];
@@ -60,6 +74,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		today: date,
 		expenses,
 		receipts,
+		costItems,
 		editing: editing ? { ...editing, scope: expenseScopeValue(editing) } : null,
 		byServiceProvider: byServiceProvider(expenses),
 		scopes,

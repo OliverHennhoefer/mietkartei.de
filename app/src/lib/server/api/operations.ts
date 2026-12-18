@@ -67,6 +67,8 @@ import {
 	getCategoryForProperty,
 	getCostItem,
 	listCategories,
+	costItemPayments,
+	linkPayments,
 	listCostItems,
 	listKeys
 } from '../operating-costs';
@@ -1255,6 +1257,45 @@ export const operations: Operation[] = [
 				notFound(created.reason === 'unknown-scope' ? 'Property or unit' : 'Service provider');
 			}
 			return expense(created.id);
+		}
+	},
+	{
+		name: 'link_expenses_to_cost_item',
+		description: `Links expenses (Ausgaben) to the cost item (Beleg) they paid, e.g. the twelve monthly Abschläge and the Nachzahlung to the gas supplier's Jahresrechnung, or the four Grundsteuer instalments to the Bescheid. The expenses count for tax (Anlage V) in the year they were paid, the cost item in the Nebenkostenabrechnung of its period; linking avoids entering the same money twice. Only unlinked expenses of the cost item's property (or its units). Returns what was paid against the cost item and what is still open. ${AMOUNTS}`,
+		method: 'POST',
+		path: '/cost-items/{id}/payments',
+		scope: 'write',
+		readOnly: false,
+		input: schema(
+			{
+				id: id('cost item'),
+				expenseIds: {
+					type: 'string',
+					maxLength: 15000,
+					description: 'The expenses, from list_expenses, as ids separated by commas.'
+				}
+			},
+			['id', 'expenseIds']
+		),
+		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const outcome = await linkPayments(
+				db,
+				auditContextOf(caller),
+				String(input.id),
+				String(input.expenseIds)
+					.split(',')
+					.map((value) => value.trim())
+					.filter(Boolean)
+			);
+			if (outcome === 'missing') notFound('Cost item');
+			if (outcome !== 'linked') {
+				invalid(
+					'Every expense must be of the cost item’s property and not yet linked to a cost item.'
+				);
+			}
+			const item = (await getCostItem(db, accountId, String(input.id)))!;
+			return costItemPayments(db, accountId, item);
 		}
 	},
 	{

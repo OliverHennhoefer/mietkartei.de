@@ -192,6 +192,8 @@
 											Ignoriert, unter <a href="/bank?status=ignored">Umsätze → Ignoriert</a> wieder zu
 											öffnen.
 										</span>
+									{:else if row.status === 'new' && row.reason}
+										<span class="muted small">{row.reason}; unter Umsätze verbinden.</span>
 									{/if}
 								</td>
 							</tr>

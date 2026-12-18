@@ -8,7 +8,7 @@ description: "Anleitung für die Nebenkostenabrechnung (Betriebskostenabrechnung
 Die Nebenkostenabrechnung, genauer Betriebskostenabrechnung, verteilt die Kosten eines Hauses auf die Mieter und verrechnet sie mit den Vorauszahlungen. In mietkartei erfasst du dafür die Rechnungen des Jahres. Den Rest rechnet mietkartei und zeigt zu jedem Betrag den Rechenweg.
 
 !!! tip "Ohne Konto"
-    Du willst nur eine einzelne Abrechnung, ohne mietkartei zu nutzen? Mit dem Rechner kannst du die [Nebenkostenabrechnung kostenlos erstellen](https://mietkartei.de/nebenkostenabrechnung/erstellen/), ohne Anmeldung und mit einem fertigen PDF für jeden Mieter.
+Du willst nur eine einzelne Abrechnung, ohne mietkartei zu nutzen? Mit dem Rechner kannst du die [Nebenkostenabrechnung kostenlos erstellen](https://mietkartei.de/nebenkostenabrechnung/erstellen/), ohne Anmeldung und mit einem fertigen PDF für jeden Mieter.
 
 ![Entwurf einer Betriebskostenabrechnung mit Gesamtkosten, umlagefähigen Kosten, Leerstand, CO₂-Anteil, Nachzahlungen und Guthaben](../assets/screenshots/abrechnung-entwurf.png)
 
@@ -37,6 +37,16 @@ Unter **Betriebskosten → Belege → Beleg erfassen** trägst du jede Rechnung 
 Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die nächste Rechnung stehen. Ab dem zweiten Jahr bietet dir das Formular die Belege der Vorjahre zum Übernehmen an, sodass du oft nur noch den Betrag änderst.
 
 Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnung des Verwalters. Wie du sie mit Gesamtkosten und Schlüssel der WEG erfasst, steht unter [Eigentumswohnung vermieten](eigentumswohnung.md).
+
+### Zahlungen eines Belegs
+
+Ein Beleg sagt, was für welchen Zeitraum berechnet wurde; bezahlt hast du ihn oft in mehreren Teilen, etwa mit zwölf Abschlägen an den Gasversorger und einer Nachzahlung im nächsten Jahr. Diese Zahlungen sind deine Ausgaben, und sie zählen in der Anlage V im Jahr, in dem das Geld geflossen ist. Damit du nichts doppelt eingibst, verbindest du sie mit dem Beleg:
+
+- Unter **Zahlungen** auf der Seite des Belegs wählst du bei **Zahlungen zuordnen** die passenden Ausgaben aus. Angeboten werden Ausgaben desselben Objekts von sechs Monaten vor bis 18 Monate nach dem Zeitraum, die noch zu keinem Beleg gehören.
+- Hast du die Rechnung bar oder von einem Konto bezahlt, das du nicht importierst, trägst du beim Erfassen **Bezahlt am** ein oder später unter **Zahlung erfassen** Datum und Betrag. mietkartei legt dafür die Ausgabe an.
+- Kam das Geld von einem importierten Konto, ordnest du lieber den Bankumsatz zu. Hast du die Zahlung schon von Hand erfasst, bietet dir die Bank den Umsatz zum **Verbinden** an, damit sie nicht doppelt zählt.
+
+Der Beleg zeigt dann, was bezahlt und was noch offen ist, etwa „3.000 € Abschläge, offen 400 €“. Unter **Auswertung → Ausgaben** steht bei jeder verbundenen Ausgabe der Beleg mit seiner Datei.
 
 Eine Rechnung, die nicht genau das Abrechnungsjahr abdeckt, etwa eine Versicherung von Juli bis Juni, rechnet mietkartei tagesgenau auf den Abrechnungszeitraum herunter.
 

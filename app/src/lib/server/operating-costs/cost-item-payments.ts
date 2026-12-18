@@ -1,0 +1,310 @@
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { addMonths } from '../../dates';
+import { formatCents } from '../../money';
+import { auditEntry, type AuditContext } from '../audit';
+import type { Database } from '../db';
+import { runBatch, selectInChunks } from '../db/batch';
+import { costItems, documents, expenses, units } from '../db/schema';
+import { expenseSummary } from '../expenses';
+import { assertQuota } from '../quotas';
+
+// Zahlungen eines Belegs: the expenses that paid it, e.g. the twelve Abschläge and the
+// Nachzahlung of a gas bill, or the four instalments of the Grundsteuer. The Beleg holds what was
+// billed for the period (Nebenkostenabrechnung), the expenses hold when the money left
+// (Anlage V); the link lets each side show the other and the Beleg say what is still unpaid.
+// Only expenses of the Beleg's property can pay it.
+
+export type CostItemPayment = {
+	id: string;
+	date: string;
+	amount: number;
+	description: string;
+	/** Booked from a bank transaction, so changed under Bank rather than under Ausgaben. */
+	fromBank: boolean;
+};
+
+export type CostItemPayments = {
+	payments: CostItemPayment[];
+	/** What the linked expenses add up to. */
+	paid: number;
+	/** amount less paid: positive = still open, negative = paid more than billed. */
+	open: number;
+};
+
+type ItemRef = { id: string; propertyId: string; amount: number };
+
+const paymentColumns = {
+	id: expenses.id,
+	date: expenses.date,
+	amount: expenses.amount,
+	description: expenses.description,
+	bankTransactionId: expenses.bankTransactionId
+};
+
+function toPayment(row: {
+	id: string;
+	date: string;
+	amount: number;
+	description: string;
+	bankTransactionId: string | null;
+}): CostItemPayment {
+	return {
+		id: row.id,
+		date: row.date,
+		amount: row.amount,
+		description: row.description,
+		fromBank: row.bankTransactionId !== null
+	};
+}
+
+/** The payments of the item, oldest first, with their sum and what is left open. */
+export async function costItemPayments(
+	db: Database,
+	accountId: string,
+	item: Pick<ItemRef, 'id' | 'amount'>
+): Promise<CostItemPayments> {
+	const rows = await db
+		.select(paymentColumns)
+		.from(expenses)
+		.where(and(eq(expenses.accountId, accountId), eq(expenses.costItemId, item.id)))
+		.orderBy(asc(expenses.date), asc(expenses.createdAt));
+	const payments = rows.map(toPayment);
+	const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
+	return { payments, paid, open: item.amount - paid };
+}
+
+/** Expenses of the property itself or one of its units. */
+function ofProperty(propertyId: string) {
+	return or(
+		eq(expenses.propertyId, propertyId),
+		inArray(
+			expenses.unitId,
+			sql`(select ${units.id} from ${units} where ${units.propertyId} = ${propertyId})`
+		)
+	);
+}
+
+/**
+ * The expenses that could have paid the item: of its property, paid out, linked to no Beleg yet,
+ * and dated from six months before its period to eighteen months after it, which takes in
+ * Abschläge paid ahead and a Nachzahlung billed late. Oldest first.
+ */
+export async function paymentCandidates(
+	db: Database,
+	accountId: string,
+	item: { id: string; propertyId: string; periodStart: string; periodEnd: string }
+): Promise<CostItemPayment[]> {
+	const rows = await db
+		.select(paymentColumns)
+		.from(expenses)
+		.where(
+			and(
+				eq(expenses.accountId, accountId),
+				ofProperty(item.propertyId),
+				isNull(expenses.costItemId),
+				sql`${expenses.amount} > 0`,
+				sql`${expenses.date} >= ${addMonths(item.periodStart, -6)}`,
+				sql`${expenses.date} <= ${addMonths(item.periodEnd, 18)}`
+			)
+		)
+		.orderBy(asc(expenses.date), asc(expenses.createdAt));
+	return rows.map(toPayment);
+}
+
+async function itemOf(
+	db: Database,
+	accountId: string,
+	costItemId: string
+): Promise<(ItemRef & { description: string }) | undefined> {
+	const [item] = await db
+		.select({
+			id: costItems.id,
+			propertyId: costItems.propertyId,
+			amount: costItems.amount,
+			description: costItems.description
+		})
+		.from(costItems)
+		.where(and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId)));
+	return item;
+}
+
+/**
+ * Links the expenses to the item. Refused as a whole when one of them is unknown, of another
+ * property or already paying a Beleg.
+ */
+export async function linkPayments(
+	db: Database,
+	context: AuditContext,
+	costItemId: string,
+	expenseIds: readonly string[]
+): Promise<'linked' | 'missing' | 'unknown-expense'> {
+	const { accountId } = context;
+	const item = await itemOf(db, accountId, costItemId);
+	if (!item) return 'missing';
+	const ids = [...new Set(expenseIds)];
+	if (ids.length === 0) return 'unknown-expense';
+	const rows = await db
+		.select({
+			id: expenses.id,
+			amount: expenses.amount,
+			date: expenses.date,
+			category: expenses.category
+		})
+		.from(expenses)
+		.where(
+			and(
+				eq(expenses.accountId, accountId),
+				inArray(expenses.id, ids),
+				ofProperty(item.propertyId),
+				isNull(expenses.costItemId)
+			)
+		);
+	if (rows.length !== ids.length) return 'unknown-expense';
+	await runBatch(db, [
+		db
+			.update(expenses)
+			.set({ costItemId })
+			.where(and(eq(expenses.accountId, accountId), inArray(expenses.id, ids))),
+		...rows.map((row) =>
+			auditEntry(
+				db,
+				context,
+				'expense',
+				row.id,
+				'update',
+				`${expenseSummary(row)} dem Beleg ${item.description} zugeordnet`
+			)
+		)
+	]);
+	return 'linked';
+}
+
+/** Takes the expense off the item; the expense itself stays. */
+export async function unlinkPayment(
+	db: Database,
+	context: AuditContext,
+	costItemId: string,
+	expenseId: string
+): Promise<'unlinked' | 'missing'> {
+	const { accountId } = context;
+	const where = and(
+		eq(expenses.accountId, accountId),
+		eq(expenses.id, expenseId),
+		eq(expenses.costItemId, costItemId)
+	);
+	const [row] = await db
+		.select({ amount: expenses.amount, date: expenses.date, category: expenses.category })
+		.from(expenses)
+		.where(where);
+	if (!row) return 'missing';
+	await runBatch(db, [
+		db.update(expenses).set({ costItemId: null }).where(where),
+		auditEntry(
+			db,
+			context,
+			'expense',
+			expenseId,
+			'update',
+			`${expenseSummary(row)} vom Beleg gelöst`
+		)
+	]);
+	return 'unlinked';
+}
+
+/**
+ * Records a payment of the item paid outside the imported bank accounts: an expense of its
+ * property, of category Betriebskosten, named like the item and linked to it, so the Anlage V
+ * and the Auswertung count it. Its receipts are the item's, shown with it, not copied.
+ */
+export async function recordPayment(
+	db: Database,
+	context: AuditContext,
+	costItemId: string,
+	payment: { date: string; amount: number }
+): Promise<{ ok: true; id: string } | { ok: false; reason: 'missing' }> {
+	const { accountId } = context;
+	const item = await itemOf(db, accountId, costItemId);
+	if (!item) return { ok: false, reason: 'missing' };
+	await assertQuota(db, accountId, 'expenses');
+	const id = crypto.randomUUID();
+	const row = {
+		id,
+		accountId,
+		propertyId: item.propertyId,
+		unitId: null,
+		date: payment.date,
+		amount: payment.amount,
+		category: 'operating_costs' as const,
+		description: item.description,
+		costItemId: item.id
+	};
+	await runBatch(db, [
+		db.insert(expenses).values(row),
+		auditEntry(
+			db,
+			context,
+			'expense',
+			id,
+			'create',
+			`${expenseSummary(row)} für den Beleg ${item.description} (${formatCents(item.amount)}) erfasst`
+		)
+	]);
+	return { ok: true, id };
+}
+
+export type LinkedCostItem = { id: string; description: string };
+
+/**
+ * The Beleg each of the expenses pays, by expense id, and the receipt files of those Belege, so
+ * the list of expenses shows the invoice without the file being stored twice.
+ */
+export async function costItemsOfExpenses(
+	db: Database,
+	accountId: string,
+	expenseIds: readonly string[]
+): Promise<{
+	items: Map<string, LinkedCostItem>;
+	receipts: Map<string, { id: string; name: string; mimeType: string }[]>;
+}> {
+	const items = new Map<string, LinkedCostItem>();
+	const receipts = new Map<string, { id: string; name: string; mimeType: string }[]>();
+	if (expenseIds.length === 0) return { items, receipts };
+	const linked = await selectInChunks(expenseIds, (ids) =>
+		db
+			.select({
+				expenseId: expenses.id,
+				id: costItems.id,
+				description: costItems.description
+			})
+			.from(expenses)
+			.innerJoin(costItems, eq(costItems.id, expenses.costItemId))
+			.where(and(eq(expenses.accountId, accountId), inArray(expenses.id, ids)))
+	);
+	const costItemIds = new Set<string>();
+	for (const row of linked) {
+		items.set(row.expenseId, { id: row.id, description: row.description });
+		costItemIds.add(row.id);
+	}
+	if (costItemIds.size === 0) return { items, receipts };
+	const files = await db
+		.select({
+			id: documents.id,
+			name: documents.name,
+			mimeType: documents.mimeType,
+			costItemId: documents.costItemId
+		})
+		.from(documents)
+		.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, [...costItemIds])))
+		.orderBy(asc(documents.name));
+	const byItem = new Map<string, { id: string; name: string; mimeType: string }[]>();
+	for (const file of files) {
+		const list = byItem.get(file.costItemId!) ?? [];
+		list.push({ id: file.id, name: file.name, mimeType: file.mimeType });
+		byItem.set(file.costItemId!, list);
+	}
+	for (const [expenseId, item] of items) {
+		const list = byItem.get(item.id);
+		if (list) receipts.set(expenseId, list);
+	}
+	return { items, receipts };
+}

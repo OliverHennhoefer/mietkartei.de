@@ -103,7 +103,8 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		costItems,
 		[
 			[costItemUnitAmounts.costItemId, 'delete'],
-			[documents.costItemId, 'clear']
+			[documents.costItemId, 'clear'],
+			[expenses.costItemId, 'clear']
 		]
 	],
 	[documents, [[tenantMeterReports.documentId, 'clear']]],
