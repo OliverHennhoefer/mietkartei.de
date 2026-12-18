@@ -19,6 +19,7 @@ import {
 	createContraAccount,
 	deleteContraAccount,
 	listContraAccounts,
+	openGuthaben,
 	updateContraAccount
 } from './contra-accounts';
 import { commitImport } from './imports';
@@ -211,6 +212,50 @@ describe('booking to Gegenkonten', () => {
 		expect(payment).toMatchObject({ amount: 80000, contraAccountId: previous });
 		const [movement] = await db.select().from(depositTransactions);
 		expect(movement.contraAccountId).toBe(deposit);
+	});
+
+	it('lists a statement Guthaben as open until a payout of exactly its amount is booked', async () => {
+		await account('8004', 'NK Vorjahr', 'statement_balance');
+		await db.insert(rentCharges).values([
+			{ accountId: 'a', leaseId, period: '2026-08', amount: -12000, kind: 'statement_balance' },
+			{ accountId: 'a', leaseId, period: '2024-08', amount: -9000, kind: 'statement_balance' }
+		]);
+		// The older one is outside the window, a Nachzahlung is no Guthaben.
+		expect(await openGuthaben(db, 'a', '2026-10-15')).toEqual(new Map([[leaseId, [-12000]]]));
+		expect(await openGuthaben(db, 'b', '2026-10-15')).toEqual(new Map());
+
+		// A Guthaben a correction took back is no longer open.
+		const [reversed] = await db
+			.insert(rentCharges)
+			.values({
+				accountId: 'a',
+				leaseId,
+				period: '2026-07',
+				amount: -5000,
+				kind: 'statement_balance'
+			})
+			.returning();
+		await db.insert(rentCharges).values({
+			accountId: 'a',
+			leaseId,
+			period: '2026-09',
+			amount: 5000,
+			kind: 'statement_balance',
+			reversesChargeId: reversed.id
+		});
+		expect(await openGuthaben(db, 'a', '2026-10-15')).toEqual(new Map([[leaseId, [-12000]]]));
+
+		await importLines(
+			line('10.10.26', 'Guthaben NK 2025', 'Max Müller', 'DE12500105175407324931', '-120,00')
+		);
+		const [payout] = await open();
+		await assignTransaction(db, contextA, payout.id, {
+			target: 'rent',
+			parts: [{ leaseId, amount: -12000 }]
+		});
+		const [payment] = await db.select().from(payments).where(eq(payments.leaseId, leaseId));
+		expect(payment.amount).toBe(-12000);
+		expect(await openGuthaben(db, 'a', '2026-10-15')).toEqual(new Map());
 	});
 
 	it('books an expense by its Gegenkonto: category and property from it', async () => {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { ContraAccountInput } from '../../forms/contra-accounts';
 import { contraAccountKindShortLabels } from '../../labels';
 import { auditEntry, type AuditContext } from '../audit';
@@ -271,6 +271,62 @@ export async function planPayments(
 				}
 			})
 		);
+	}
+	return result;
+}
+
+/**
+ * The statement Guthaben of the last months not paid out yet, per lease, as negative amounts: each
+ * posting net of what a correction or a late delivery took back, and counted as paid out once a
+ * payment of exactly that amount is on the lease. Two queries.
+ */
+export async function openGuthaben(
+	db: Database,
+	accountId: string,
+	date: string
+): Promise<Map<string, number[]>> {
+	const since = monthsBefore(date, STATEMENT_WINDOW_MONTHS);
+	const [charges, refunds] = await Promise.all([
+		db
+			.select({
+				id: rentCharges.id,
+				leaseId: rentCharges.leaseId,
+				amount: rentCharges.amount,
+				reversesChargeId: rentCharges.reversesChargeId
+			})
+			.from(rentCharges)
+			.where(
+				and(
+					eq(rentCharges.accountId, accountId),
+					eq(rentCharges.kind, 'statement_balance'),
+					gte(rentCharges.period, since)
+				)
+			),
+		db
+			.select({ leaseId: payments.leaseId, amount: payments.amount })
+			.from(payments)
+			.where(
+				and(
+					eq(payments.accountId, accountId),
+					lt(payments.amount, 0),
+					gte(payments.date, `${since}-01`)
+				)
+			)
+	]);
+	const paid = refunds.map((row) => `${row.leaseId}:${row.amount}`);
+	const result = new Map<string, number[]>();
+	for (const charge of charges) {
+		if (charge.reversesChargeId !== null) continue;
+		const amount = charges
+			.filter((entry) => entry.reversesChargeId === charge.id)
+			.reduce((sum, entry) => sum + entry.amount, charge.amount);
+		if (amount >= 0) continue;
+		const index = paid.indexOf(`${charge.leaseId}:${amount}`);
+		if (index >= 0) {
+			paid.splice(index, 1);
+			continue;
+		}
+		result.set(charge.leaseId, [...(result.get(charge.leaseId) ?? []), amount]);
 	}
 	return result;
 }

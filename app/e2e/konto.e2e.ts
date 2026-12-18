@@ -213,7 +213,7 @@ test('fills a fresh account with demo data and resets it to factory settings', a
 	await expect(firstRun).toHaveCount(0);
 	const attention = page.getByRole('list', { name: 'Offene Aufgaben' });
 	await expect(attention).toContainText('Rückstände bei');
-	await expect(attention).toContainText('5\u00a0Bankumsätze zuordnen');
+	await expect(attention).toContainText('6\u00a0Bankumsätze zuordnen');
 	await expect(attention).toContainText('Kontoauszug laden: Rücklagenkonto DKB');
 	await expect(page.getByRole('region', { name: 'Nächste Fristen' })).toContainText(
 		'Nächste Frist'

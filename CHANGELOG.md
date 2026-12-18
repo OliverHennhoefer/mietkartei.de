@@ -19,6 +19,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 - Belege: Die Liste zeigt, was bezahlt und was offen ist, und weist für ein vergangenes Jahr auf wiederkehrende Betriebskosten ohne Beleg hin, etwa Gas-Abschläge ohne Jahresrechnung. Derselbe Hinweis steht im Entwurf der Nebenkostenabrechnung.
 - Bank: Ein Umsatz, der zu einer schon von Hand erfassten Ausgabe passt (gleicher Betrag, höchstens 45 Tage auseinander), bietet „Verbinden“ an, statt das Geld ein zweites Mal als Ausgabe zu buchen. Eine bestätigte Regel bucht einen solchen Umsatz beim Import nicht selbst. Hebt man die Zuordnung auf, bleibt die von Hand erfasste Ausgabe erhalten.
 
+### Geändert
+
+- Überweist du einem Mieter das Guthaben aus seiner Nebenkostenabrechnung, schlägt die Zuordnung unter Bank jetzt seinen Mietvertrag vor, wenn der Betrag genau dem Guthaben entspricht. Bisher bot sie für ausgehendes Geld nur „Ausgabe“ an.
+
 ### Behoben
 
 - Ausgaben für den gesamten Bestand fehlten ohne Hinweis in der Anlage V. Die Steuerübersicht nennt sie jetzt mit Anzahl und Summe des Jahres. Bei einer neuen Ausgabe und in der Bankzuordnung ist „Gesamter Bestand“ nicht mehr die Vorgabe: Wer nur ein Objekt hat, findet es vorausgewählt, bei mehreren wählst du unter **Betrifft** bewusst ein Objekt, eine Einheit oder „Gesamter Bestand“.
