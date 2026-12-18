@@ -17,6 +17,7 @@
 	} from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { EXPENSE_SPLITS, splitTargetValue } from '#lib/expense-splits.ts';
+	import { initialScope } from '#lib/forms/expenses.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -115,7 +116,7 @@
 			if (name === 'category') return suggested.expenseCategory ?? '';
 			if (name === 'scope' && suggested.propertyId) return `property:${suggested.propertyId}`;
 		}
-		return transaction.expensePreset?.[name] ?? '';
+		return transaction.expensePreset?.[name] ?? (name === 'scope' ? initialScope(data.scopes) : '');
 	}
 
 	/** A further part of the expense form: what was typed before an error, else last time's. */
@@ -185,7 +186,9 @@
 			category.value = account.expenseCategory;
 		}
 		if (scope instanceof HTMLSelectElement) {
-			scope.value = account.propertyId ? `property:${account.propertyId}` : '';
+			scope.value = account.propertyId
+				? `property:${account.propertyId}`
+				: initialScope(data.scopes);
 		}
 	}
 

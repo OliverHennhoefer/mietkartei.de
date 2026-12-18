@@ -37,6 +37,8 @@ mietkartei teilt das Geld, das ein Mietvertrag im Jahr gezahlt hat, so auf, wie 
 
 Was du gebucht hast, das aber nicht sofort abziehbar ist, steht getrennt darunter: Tilgung, **Modernisierung und Anschaffungen** (sie gehören zu den Herstellungskosten und laufen über die AfA), die Zuführung zur Erhaltungsrücklage und Sonderumlagen in die Rücklage.
 
+Ausgaben, die unter **Betrifft** den **gesamten Bestand** nennen, stehen in keiner Anlage V, denn sie gehören zu keinem Objekt. Sind solche Ausgaben im Jahr gebucht, weist mietkartei darauf hin. Ordne sie einem Objekt zu oder teile sie auf deine Objekte auf. Hast du nur ein Objekt, ist es bei einer neuen Ausgabe schon vorausgewählt.
+
 Sind in den ersten drei Jahren nach dem Kauf Instandhaltung und Modernisierung zusammen höher als 15 % des Gebäudeanteils, weist mietkartei darauf hin. Solche Kosten zählen meist als anschaffungsnahe Herstellungskosten (§ 6 Abs. 1 Nr. 1a EStG).
 
 ### AfA

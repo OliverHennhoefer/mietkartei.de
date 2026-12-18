@@ -2299,6 +2299,17 @@ export async function createDemoData(
 		'Sonderumlage zur Aufstockung der Erhaltungsrücklage',
 		parkId
 	);
+	// The membership of the Eigentümerverein is paid once for the whole portfolio. Last year's is
+	// still booked to it, so the Steuerübersicht points out that no Anlage V holds it.
+	for (let offset = -HISTORY_YEARS; offset <= -1; offset++) {
+		expense(
+			at(offset, '02-15'),
+			offset === -1 ? 21000 : 19800,
+			'management',
+			`Haus & Grund Mitgliedsbeitrag ${Y + offset}`,
+			offset === -1 ? null : lindenId
+		);
+	}
 
 	// Darlehensraten: annuity loans from the month after acquisition, interest per year as the
 	// bank's Zinsbescheinigung states it.

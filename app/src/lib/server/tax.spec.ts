@@ -54,6 +54,24 @@ beforeEach(async () => {
 });
 
 describe('loadTaxOverview', () => {
+	it('points out the expenses of the whole portfolio, of this account only', async () => {
+		await expense('2025-02-15', 210_00, 'management', { propertyId: null });
+		await db.insert(expenses).values({
+			accountId: 'b',
+			date: '2025-02-15',
+			amount: 999_00,
+			category: 'management',
+			description: 'other account'
+		});
+		const page = await loadTaxOverview(db, 'a', await property(), 2025);
+		expect(
+			page.findings.find((finding) => finding.code === 'portfolio-expenses')?.message
+		).toContain('2025 ist eine Ausgabe über 210,00');
+		expect(page.costs.flatMap((line) => line.entries)).not.toContainEqual(
+			expect.objectContaining({ amount: 210_00 })
+		);
+	});
+
 	it('adds up the payments, expenses and Hausgeld of the property for the year', async () => {
 		await expense('2025-03-01', 1_000_00, 'maintenance');
 		// Booked on the unit only, as the bank assignment does for a unit.
