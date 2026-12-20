@@ -581,8 +581,8 @@
         const inReadingZone = centerY >= topBound && centerY <= bottomBound;
 
         if (inReadingZone) {
-          const baseDelay = t.introOrder > 0 && scrollY < 120 ? 280 : 150;
-          const stagger = batchIndex * 180;
+          const baseDelay = t.introOrder > 0 && scrollY < 120 ? 380 : 320;
+          const stagger = batchIndex * 220;
           if (stage.triggerPass(t, now, baseDelay + stagger)) {
             batchIndex += 1;
             triggeredAny = true;
