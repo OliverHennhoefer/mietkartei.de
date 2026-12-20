@@ -114,7 +114,10 @@ try {
 					if (width / height < ratio) width = height * ratio;
 					width = Math.ceil(width / 8) * 8;
 					height = (width * 5) / 8;
-					const x = Math.max(mainLeft, Math.min(window.innerWidth - width, (left + right) / 2 - width / 2));
+					const x = Math.max(
+						mainLeft,
+						Math.min(window.innerWidth - width, (left + right) / 2 - width / 2)
+					);
 					return {
 						x: Math.round(x),
 						y: Math.round(top),
