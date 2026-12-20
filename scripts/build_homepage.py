@@ -39,6 +39,7 @@ for filename in (
     "assets/social-nebenkostenabrechnung.png",
     "assets/rechenbeispiele.js",
     "assets/film.js",
+    "assets/highlighter.js",
 ):
     destination = OUTPUT / filename
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -147,7 +148,12 @@ def frame_pages() -> None:
         folder = page.relative_to(OUTPUT).parent.as_posix()
         path = "/" if folder == "." else f"/{folder}/"
         own = footer.replace(f'<a href="{path}">', f'<a href="{path}" aria-current="page">')
-        text = text.replace("      <!-- header -->\n", header).replace("      <!-- footer -->\n", own)
+        page_header = (
+            re.sub(r'\s*<source media="\(prefers-color-scheme: dark\)"[^>]*>\n', "\n", header)
+            if path == "/"
+            else header
+        )
+        text = text.replace("      <!-- header -->\n", page_header).replace("      <!-- footer -->\n", own)
         page.write_text(text, encoding="utf-8")
 
 
