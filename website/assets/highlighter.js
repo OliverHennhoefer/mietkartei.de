@@ -665,4 +665,67 @@
 
   // Trigger visible hero beat on load.
   scanTriggers(performance.now());
+
+  // --- Sticky Features Showcase (01-04 hybrid crossfade without scroll-hijacking) ---
+  const showcase = document.querySelector('[data-features-showcase]');
+  if (showcase) {
+    const steps = Array.from(showcase.querySelectorAll('[data-feature-step]'));
+    const screens = Array.from(showcase.querySelectorAll('[data-feature-screen]'));
+    const jumps = Array.from(showcase.querySelectorAll('[data-feature-jump]'));
+    let activeIndex = 0;
+
+    function setActive(index) {
+      if (index === activeIndex || index < 0 || index >= steps.length) return;
+      activeIndex = index;
+      steps.forEach((el, i) => el.classList.toggle('is-active', i === index));
+      screens.forEach((el, i) => el.classList.toggle('is-active', i === index));
+      jumps.forEach((el, i) => el.classList.toggle('is-active', i === index));
+    }
+
+    let showcaseScheduled = false;
+    function syncShowcase() {
+      showcaseScheduled = false;
+      const focusY = (window.innerHeight || 800) * 0.46;
+      let bestIdx = activeIndex;
+      let bestDist = Infinity;
+      for (let i = 0; i < steps.length; i++) {
+        const r = steps[i].getBoundingClientRect();
+        const mid = r.top + r.height * 0.5;
+        const dist = Math.abs(mid - focusY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      setActive(bestIdx);
+    }
+
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (showcaseScheduled) return;
+        showcaseScheduled = true;
+        requestAnimationFrame(syncShowcase);
+      },
+      { passive: true }
+    );
+
+    const scrollBehavior = reducedMotion ? 'auto' : 'smooth';
+    jumps.forEach((btn, i) => {
+      btn.addEventListener('click', () => {
+        setActive(i);
+        steps[i]?.scrollIntoView({ behavior: scrollBehavior, block: 'center' });
+      });
+    });
+
+    steps.forEach((step, i) => {
+      step.addEventListener('click', (event) => {
+        if (i === activeIndex || event.target.closest('a, button')) return;
+        setActive(i);
+        step.scrollIntoView({ behavior: scrollBehavior, block: 'center' });
+      });
+    });
+
+    syncShowcase();
+  }
 })();
