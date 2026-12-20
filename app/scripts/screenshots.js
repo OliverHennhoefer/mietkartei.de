@@ -91,7 +91,9 @@ try {
 	 */
 	async function shootSlide(name, url, around = [], prepare = async () => {}, screen = 1280) {
 		let region = { x: 0, y: 0, width: screen, height: (screen * 5) / 8 };
+		const measureViewport = { width: screen, height: Math.round((screen * 5) / 8) };
 		if (around.length) {
+			await page.setViewportSize(measureViewport);
 			await page.goto(url);
 			await prepare(page);
 			region = await page.evaluate(
@@ -102,15 +104,20 @@ try {
 						return element.getBoundingClientRect();
 					});
 					const pad = 24;
-					const left = Math.min(...boxes.map((box) => box.left)) - pad;
+					const mainLeft = document.querySelector('main')?.getBoundingClientRect().left ?? 0;
+					const left = Math.max(mainLeft, Math.min(...boxes.map((box) => box.left)) - pad);
 					const top = Math.min(...boxes.map((box) => box.top)) - pad + window.scrollY;
-					let width = Math.max(...boxes.map((box) => box.right)) + pad - left;
+					const right = Math.max(...boxes.map((box) => box.right)) + pad;
+					let width = right - left;
 					let height = Math.max(...boxes.map((box) => box.bottom)) + pad + window.scrollY - top;
 					// Widened or heightened to the slide's ratio around the same centre, in whole pixels.
 					if (width / height < ratio) width = height * ratio;
 					width = Math.ceil(width / 8) * 8;
 					height = (width * 5) / 8;
-					const x = (left + (Math.max(...boxes.map((box) => box.right)) + pad)) / 2 - width / 2;
+					const x = Math.max(
+						mainLeft,
+						Math.min(window.innerWidth - width, (left + right) / 2 - width / 2)
+					);
 					return {
 						x: Math.round(x),
 						y: Math.round(top),
@@ -120,12 +127,11 @@ try {
 				},
 				{ around, ratio: 1.6 }
 			);
+			await page.setViewportSize(contextOptions.viewport);
 		}
 		const slideContext = await browser.newContext({
 			...contextOptions,
-			viewport: around.length
-				? contextOptions.viewport
-				: { width: region.width, height: region.height },
+			viewport: around.length ? measureViewport : { width: region.width, height: region.height },
 			deviceScaleFactor: slideWidth / region.width,
 			storageState: await context.storageState()
 		});
@@ -185,21 +191,21 @@ try {
 	);
 	// A rent payment from a known IBAN, with the lease already suggested: the whole card, the
 	// payment on the left and its assignment on the right.
-	/** @param {string} selector @param {string} text */
-	const mark = (selector, text) => async (/** @type {import('@playwright/test').Page} */ page) => {
-		await page
-			.locator(selector)
-			.filter({ hasText: text })
-			.first()
-			.evaluate((element) => {
+	/** @param {string} selector @param {string[]} texts */
+	const mark =
+		(selector, ...texts) =>
+		async (/** @type {import('@playwright/test').Page} */ page) => {
+			let loc = page.locator(selector);
+			for (const text of texts) loc = loc.filter({ hasText: text });
+			await loc.first().evaluate((element) => {
 				element.setAttribute('data-slide', '');
 			});
-	};
+		};
 	await shootSlide(
 		'bankumsaetze',
 		'/bank',
 		['[data-slide]'],
-		mark('li.transaction', 'Armin Schmidt')
+		mark('li.transaction.unmatched', 'Armin Schmidt', 'IBAN')
 	);
 
 	// The guides: the bank page while its suggestions are still open, then the setup pages.
@@ -207,19 +213,34 @@ try {
 	await shoot('umlageschluessel', '/betriebskosten/schluessel', docsOutput);
 	await shoot('datenuebernahme', '/einstellungen/datenuebernahme', docsOutput);
 
-	// The leases in arrears, the October rent among them, whose payments still wait in the bank
-	// transactions. The wider window keeps the row actions beside the reminders.
-	await shootSlide('mietkonto', '/mietkonto?filter=rueckstaende', [], undefined, 1440);
+	// The leases in arrears, framed cleanly around heading, filter and table so every row and
+	// action button stays large and readable on the landing page.
+	await shootSlide(
+		'mietkonto',
+		'/mietkonto?filter=rueckstaende',
+		['main h1', 'main table'],
+		undefined,
+		1440
+	);
 
 	await page.goto('/betriebskosten');
-	await page.getByRole('button', { name: 'Entwurf erstellen' }).click();
+	const existingStatement = page
+		.locator('table[aria-label*="Lindenstraße 12"] a[href^="/betriebskosten/abrechnungen/"]')
+		.first();
+	if ((await existingStatement.count()) > 0) {
+		await existingStatement.click();
+	} else {
+		await page.goto('/betriebskosten?neu');
+		await page.getByRole('button', { name: 'Entwurf erstellen' }).click();
+	}
 	await page.waitForURL(/\/betriebskosten\/abrechnungen\//);
 	// The homepage shows the top of one tenant's share: the costs with their allocation keys.
 	await shootSlide(
 		'abrechnung-mieter',
 		page.url(),
 		['[data-slide] h3', '[data-slide] table tbody tr:nth-child(5)'],
-		mark('section.lease', 'Armin Schmidt')
+		mark('section.lease', 'Armin Schmidt'),
+		1440
 	);
 	// The page on the Nebenkostenabrechnung shows the whole draft: its sums, the Belege and the
 	// first tenant.

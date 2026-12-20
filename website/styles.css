@@ -214,8 +214,76 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
   .bubble-answer { background: #1f2024; }
 }
 
+/* The landing page stays on crisp light paper so subtractive neon highlighter ink layers
+   authentically like a real marker; the dark assistant band uses neon multi-underlines instead. */
+:root.is-home {
+  color-scheme: light;
+  --background: #fff;
+  --foreground: #202020;
+  --muted: #666;
+  --line: #e8e8e8;
+  --code-background: #f0f0ee;
+}
+:root.is-home ::selection { background: var(--highlight); color: #111; }
+:root.is-home .stage-glow { opacity: .38; }
+:root.is-home .latest { border-color: color-mix(in srgb, var(--highlight), var(--foreground) 12%); background: color-mix(in srgb, var(--highlight) 12%, var(--background)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--highlight) 18%, transparent), 0 12px 32px -12px color-mix(in srgb, var(--highlight) 70%, transparent); }
+:root.is-home .window { border-color: var(--line); box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 40px 80px -24px rgb(0 0 0 / .22); }
+:root.is-home .film { border-color: var(--line); box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 40px 80px -24px rgb(0 0 0 / .25); }
+:root.is-home .assistant { background: #1b1c1f; }
+:root.is-home .bubble-answer { background: #232428; }
+
+/* Subtle chisel-tip structural accents on the landing page. */
+:root.is-home .kicker::before { width: 15px; height: 9px; border-radius: 2px 3px 2px 1px; transform: skewX(-14deg) rotate(-2deg); }
+:root.is-home .feature-number { padding: 1px 9px; }
+:root.is-home .hero h1 { line-height: 1.12; }
+:root.is-home .feature h3 { line-height: 1.24; }
+:root.is-home .section-title { line-height: 1.16; }
+
+/* Scroll-driven highlighter canvas layer: sits strictly behind text inside each stage. */
+[data-hl-stage] { position: relative; isolation: isolate; }
+.hl-canvas { position: absolute; pointer-events: none; z-index: -1; display: block; }
+[data-hl] { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:root.is-home [data-hl="sweep"],
+:root.is-home [data-hl="scrub"],
+:root.is-home [data-hl="underline"] { padding-inline: .08em; }
+:root.is-home p [data-hl="sweep"],
+:root.is-home p [data-hl="scrub"],
+:root.is-home li [data-hl="sweep"],
+:root.is-home li [data-hl="scrub"] { color: var(--foreground); }
+:root.is-home .assistant p [data-hl],
+:root.is-home .assistant [data-hl] { color: inherit; }
+
+/* Progressive enhancement: without JS, native CSS neon blocks stay intact; with JS, the
+   organic felt-tip canvas draws them dynamically in place. */
+html.has-highlighter .hero-lead mark[data-hl],
+html.has-highlighter .feature-number[data-hl],
+html.has-highlighter .step-number[data-hl] { background: transparent; color: #161616; }
+html.has-highlighter .step-number[data-hl] { width: 40px; height: 40px; }
+
+/* Hybrid sticky screenshot showcase for Features 01-04: normal scroll on the left steps,
+   pinned large readable screenshot stage on the right that crossfades to match the active step. */
+.features-stage { display: none; }
+html.has-highlighter .features-showcase { display: grid; grid-template-columns: minmax(0, 390px) minmax(0, 1fr); gap: clamp(40px, 5vw, 72px); align-items: start; margin-top: 48px; }
+html.has-highlighter .features-steps { display: grid; gap: 0; }
+html.has-highlighter .features-steps .feature { display: flex; align-items: center; min-height: clamp(320px, 52vh, 450px); margin-top: 0; opacity: .36; transition: opacity 260ms ease; cursor: pointer; }
+html.has-highlighter .features-steps .feature:first-child,
+html.has-highlighter .features-steps .feature:last-child { min-height: clamp(280px, 44vh, 380px); }
+html.has-highlighter .features-steps .feature:hover { opacity: .82; }
+html.has-highlighter .features-steps .feature.is-active { opacity: 1; cursor: default; }
+html.has-highlighter .features-steps .feature:nth-of-type(even) .feature-copy { order: 0; }
+html.has-highlighter .features-steps .feature-inline-media { display: none; }
+html.has-highlighter .features-stage { display: block; position: sticky; top: clamp(72px, calc(50vh - 265px), 180px); }
+.features-frame { position: relative; aspect-ratio: 16 / 10; }
+.features-screen { position: absolute; inset: 0; margin: 0; opacity: 0; transform: translateY(10px) scale(.992); transition: opacity 340ms ease, transform 420ms cubic-bezier(.22, 1, .36, 1); pointer-events: none; }
+.features-screen.is-active { opacity: 1; transform: none; pointer-events: auto; }
+.features-screen img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.features-progress { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 18px; padding-left: 2px; }
+.features-progress button { padding: 4px 0 6px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; transition: color 160ms, border-color 160ms; }
+.features-progress button:hover { color: var(--foreground); }
+.features-progress button.is-active { color: var(--foreground); border-bottom-color: var(--highlight); }
+
 @media (prefers-reduced-motion: reduce) {
-  .latest, .button, .feature-tool { transition: none; }
+  .latest, .button, .feature-tool, html.has-highlighter .features-steps .feature, .features-screen { transition: none; }
 }
 
 @media (max-width: 1200px) {
@@ -227,9 +295,16 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 }
 
 @media (max-width: 1100px) {
+  html.has-highlighter .features-showcase { grid-template-columns: minmax(0, 330px) minmax(0, 1fr); gap: 36px; }
 }
 
 @media (max-width: 900px) {
+  html.has-highlighter .features-showcase { display: block; margin-top: 0; }
+  html.has-highlighter .features-stage { display: none; }
+  html.has-highlighter .features-steps .feature { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; margin-top: 56px; opacity: 1; cursor: default; }
+  html.has-highlighter .features-steps .feature:first-child,
+  html.has-highlighter .features-steps .feature:last-child { min-height: 0; }
+  html.has-highlighter .features-steps .feature-inline-media { display: block; }
   .feature, .assistant-inner { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .feature { margin-top: 64px; }
   .feature:nth-of-type(even) .feature-copy { order: 0; }
