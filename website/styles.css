@@ -247,7 +247,9 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 :root.is-home [data-hl="scrub"],
 :root.is-home [data-hl="underline"] { padding-inline: .08em; }
 :root.is-home p [data-hl="sweep"],
-:root.is-home p [data-hl="scrub"] { color: var(--foreground); }
+:root.is-home p [data-hl="scrub"],
+:root.is-home li [data-hl="sweep"],
+:root.is-home li [data-hl="scrub"] { color: var(--foreground); }
 :root.is-home .assistant p [data-hl],
 :root.is-home .assistant [data-hl] { color: inherit; }
 
