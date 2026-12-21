@@ -3,6 +3,7 @@ import { DEMO, HOSTED, UPDATE_CHECK_URL } from '$app/env/private';
 import bundledChangelog from '../../../../CHANGELOG.md?raw';
 import {
 	compareVersions,
+	isValidVersion,
 	mergeReleases,
 	newerReleases,
 	parseChangelog,
@@ -26,9 +27,11 @@ export const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
 export const RETRY_AFTER_MS = 60 * 60 * 1000;
 const TIMEOUT_MS = 10_000;
 /** Caps the release feed size so a broken or hostile proxy cannot exhaust Worker memory. */
-const MAX_BODY_BYTES = 512 * 1024;
+export const MAX_BODY_BYTES = 512 * 1024;
+const OVERSIZED_ERROR = 'Die Versionsliste ist unerwartet groß.';
 
 let cachedLocalReleases: ReleaseEntry[] | undefined;
+let cachedPendingCount: { key: string; count: number } | undefined;
 
 /** The releases bundled with this build from CHANGELOG.md, newest first. */
 export function localReleases(): ReleaseEntry[] {
@@ -38,7 +41,7 @@ export function localReleases(): ReleaseEntry[] {
 
 /** Whether this instance is self-hosted and allowed to check for updates. */
 export function updateCheckEnabled(url = UPDATE_CHECK_URL): boolean {
-	return !HOSTED && !DEMO && url !== 'off';
+	return !HOSTED && !DEMO && url.trim().toLowerCase() !== 'off';
 }
 
 export type StoredUpdateCheck = {
@@ -64,7 +67,7 @@ export async function lastUpdateCheck(db: Database): Promise<StoredUpdateCheck |
 	return {
 		attemptedAt: row.attemptedAt,
 		succeededAt: row.succeededAt,
-		latestVersion: row.latestVersion,
+		latestVersion: releases[0]?.version ?? null,
 		releases,
 		error: row.error
 	};
@@ -72,37 +75,60 @@ export async function lastUpdateCheck(db: Database): Promise<StoredUpdateCheck |
 
 /**
  * How many stable releases newer than `currentVersion` are cached for this self-hosted instance.
- * Reads only the database (no outbound fetch), so layout loads stay fast; returns 0 on hosted
- * instances, the demo or when checks are disabled.
+ * Reads only metadata first so up-to-date instances never transfer or parse `releases_json`, and
+ * memoizes the count per check timestamp + version for repeated layout loads.
  */
 export async function pendingUpdateCount(
 	db: Database,
 	currentVersion = __APP_VERSION__
 ): Promise<number> {
-	if (!updateCheckEnabled()) return 0;
+	if (!updateCheckEnabled() || !isValidVersion(currentVersion)) return 0;
+	const [meta] = await db
+		.select({
+			latestVersion: updateChecks.latestVersion,
+			succeededAt: updateChecks.succeededAt
+		})
+		.from(updateChecks)
+		.where(eq(updateChecks.id, CHECK_ID));
+	if (
+		!meta?.latestVersion ||
+		!isValidVersion(meta.latestVersion) ||
+		compareVersions(meta.latestVersion, currentVersion) <= 0
+	) {
+		return 0;
+	}
+	const cacheKey = `${meta.succeededAt?.getTime() ?? 'none'}:${meta.latestVersion}:${currentVersion}`;
+	if (cachedPendingCount?.key === cacheKey) return cachedPendingCount.count;
 	const stored = await lastUpdateCheck(db);
-	if (!stored || stored.releases.length === 0) return 0;
-	return newerReleases(stored.releases, currentVersion).length;
+	const count = stored ? newerReleases(stored.releases, currentVersion).length : 0;
+	cachedPendingCount = { key: cacheKey, count };
+	return count;
 }
 
 async function readTextLimited(response: Response, maxBytes: number): Promise<string> {
 	const declared = Number(response.headers.get('content-length'));
 	if (Number.isFinite(declared) && declared > maxBytes) {
-		throw new Error('Die Versionsliste ist unerwartet groß.');
+		await response.body?.cancel().catch(() => {});
+		throw new Error(OVERSIZED_ERROR);
 	}
 	if (!response.body) return '';
 	const reader = response.body.getReader();
 	const chunks: Uint8Array[] = [];
 	let total = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		total += value.byteLength;
-		if (total > maxBytes) {
-			await reader.cancel();
-			throw new Error('Die Versionsliste ist unerwartet groß.');
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel().catch(() => {});
+				throw new Error(OVERSIZED_ERROR);
+			}
+			chunks.push(value);
 		}
-		chunks.push(value);
+	} catch (cause) {
+		if (cause instanceof Error && cause.message === OVERSIZED_ERROR) throw cause;
+		throw new Error('Die Versionsliste konnte nicht vollständig geladen werden.', { cause });
 	}
 	const bytes = new Uint8Array(total);
 	let offset = 0;
@@ -113,14 +139,14 @@ async function readTextLimited(response: Response, maxBytes: number): Promise<st
 	return new TextDecoder().decode(bytes);
 }
 
-/** Downloads and validates the release feed from `url`. */
+/** Downloads and validates the release feed from `url` without following redirects. */
 export async function fetchReleases(
 	url = UPDATE_CHECK_URL,
 	fetcher: typeof fetch = fetch
 ): Promise<ReleaseEntry[]> {
 	let parsedUrl: URL;
 	try {
-		parsedUrl = new URL(url);
+		parsedUrl = new URL(url.trim());
 	} catch {
 		throw new Error('Die Adresse für die Update-Prüfung (UPDATE_CHECK_URL) ist ungültig.');
 	}
@@ -133,13 +159,14 @@ export async function fetchReleases(
 		response = await fetcher(parsedUrl.toString(), {
 			method: 'GET',
 			headers: { accept: 'application/json' },
-			redirect: 'follow',
+			redirect: 'error',
 			signal: AbortSignal.timeout(TIMEOUT_MS)
 		});
 	} catch (cause) {
 		throw new Error('Die Versionsliste konnte nicht geladen werden.', { cause });
 	}
 	if (!response.ok) {
+		await response.body?.cancel().catch(() => {});
 		throw new Error(`Die Versionsliste antwortete mit Status ${response.status}.`);
 	}
 
@@ -208,6 +235,7 @@ export async function checkForUpdates(
 					error: null
 				}
 			});
+		cachedPendingCount = undefined;
 	} catch (cause) {
 		const message = cause instanceof Error ? cause.message : String(cause);
 		console.error('[updates] Release check failed:', cause);
@@ -252,12 +280,15 @@ export async function updateOverview(
 ): Promise<UpdateOverview> {
 	const checkEnabled = updateCheckEnabled();
 	const stored = checkEnabled ? await lastUpdateCheck(db) : undefined;
-	const merged = mergeReleases(stored?.releases ?? [], localReleases());
-	const pending = checkEnabled ? newerReleases(stored?.releases ?? [], currentVersion) : [];
-	const installed = merged.filter(
-		(release) => compareVersions(release.version, currentVersion) <= 0
-	);
-	const latestVersion = stored?.latestVersion ?? pending[0]?.version ?? null;
+	const validCurrent = isValidVersion(currentVersion);
+	const pending =
+		checkEnabled && validCurrent ? newerReleases(stored?.releases ?? [], currentVersion) : [];
+	const installed = validCurrent
+		? mergeReleases(stored?.releases ?? [], localReleases()).filter(
+				(release) => compareVersions(release.version, currentVersion) <= 0
+			)
+		: localReleases();
+	const latestVersion = stored?.latestVersion ?? null;
 
 	return {
 		installedVersion: currentVersion,

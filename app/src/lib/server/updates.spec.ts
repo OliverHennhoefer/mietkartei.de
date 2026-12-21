@@ -73,14 +73,20 @@ describe('updateCheckEnabled', () => {
 		env.DEMO = false;
 		env.UPDATE_CHECK_URL = 'off';
 		expect(updateCheckEnabled()).toBe(false);
+		env.UPDATE_CHECK_URL = ' OFF ';
+		expect(updateCheckEnabled()).toBe(false);
 	});
 });
 
 describe('fetchReleases', () => {
-	it('parses a valid feed and refuses invalid URLs, HTTP errors, bad JSON and oversized bodies', async () => {
+	it('disallows redirects, parses valid feeds and sanitizes network, stream, HTTP, JSON and size errors', async () => {
 		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(sampleFeed));
 		const releases = await fetchReleases('https://releases.example/releases.json', fetcher);
 		expect(releases.map((r) => r.version)).toEqual(['0.15.0', '0.14.0', '0.13.1']);
+		expect(fetcher).toHaveBeenCalledWith(
+			'https://releases.example/releases.json',
+			expect.objectContaining({ redirect: 'error' })
+		);
 
 		await expect(fetchReleases('not a url', fetcher)).rejects.toThrow('ungültig');
 		await expect(fetchReleases('ftp://releases.example/releases.json', fetcher)).rejects.toThrow(
@@ -98,6 +104,16 @@ describe('fetchReleases', () => {
 		await expect(
 			fetchReleases('https://releases.example/releases.json', status503)
 		).rejects.toThrow('503');
+
+		const brokenStream = new ReadableStream({
+			start(controller) {
+				controller.error(new Error('ECONNRESET 10.0.0.1'));
+			}
+		});
+		const midStreamFail = vi.fn<typeof fetch>().mockResolvedValue(new Response(brokenStream));
+		await expect(
+			fetchReleases('https://releases.example/releases.json', midStreamFail)
+		).rejects.toThrow('nicht vollständig geladen');
 
 		const badJson = vi.fn<typeof fetch>().mockResolvedValue(new Response('not json'));
 		await expect(fetchReleases('https://releases.example/releases.json', badJson)).rejects.toThrow(
@@ -127,27 +143,28 @@ describe('fetchReleases', () => {
 
 describe('checkForUpdates, pendingUpdateCount and updateOverview', () => {
 	it('caches releases, counts every missed release and respects the refresh interval', async () => {
-		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(sampleFeed));
+		const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => jsonResponse(sampleFeed));
 		const t0 = new Date('2026-12-29T08:00:00Z');
 
 		expect(await checkForUpdates(db, { now: t0, fetcher })).toBe(1);
 		expect(fetcher).toHaveBeenCalledTimes(1);
 		expect(await pendingUpdateCount(db, '0.13.1')).toBe(2);
+		// Second call hits the in-memory memoized count with the same result.
+		expect(await pendingUpdateCount(db, '0.13.1')).toBe(2);
 		expect(await pendingUpdateCount(db, '0.14.0')).toBe(1);
 		expect(await pendingUpdateCount(db, '0.15.0')).toBe(0);
+		expect(await pendingUpdateCount(db, '0.15.0-rc1')).toBe(0);
 
 		// Within 24 hours, automatic checks are skipped; force bypasses the cache.
 		const t1 = new Date(t0.getTime() + REFRESH_AFTER_MS - 1000);
 		expect(await checkForUpdates(db, { now: t1, fetcher })).toBe(0);
 		expect(fetcher).toHaveBeenCalledTimes(1);
 
-		fetcher.mockResolvedValueOnce(jsonResponse(sampleFeed));
 		expect(await checkForUpdates(db, { force: true, now: t1, fetcher })).toBe(1);
 		expect(fetcher).toHaveBeenCalledTimes(2);
 
 		// After 24 hours, automatic check runs again.
 		const t2 = new Date(t1.getTime() + REFRESH_AFTER_MS);
-		fetcher.mockResolvedValueOnce(jsonResponse(sampleFeed));
 		expect(await checkForUpdates(db, { now: t2, fetcher })).toBe(1);
 		expect(fetcher).toHaveBeenCalledTimes(3);
 	});
@@ -184,15 +201,24 @@ describe('checkForUpdates, pendingUpdateCount and updateOverview', () => {
 	});
 
 	it('skips checks and returns 0 pending updates when hosted, demo or disabled', async () => {
-		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(sampleFeed));
+		const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => jsonResponse(sampleFeed));
 		await checkForUpdates(db, { fetcher });
 		expect(await pendingUpdateCount(db, '0.13.1')).toBe(2);
+		fetcher.mockClear();
 
 		env.HOSTED = true;
 		expect(await checkForUpdates(db, { force: true, fetcher })).toBe(0);
 		expect(await pendingUpdateCount(db, '0.13.1')).toBe(0);
+		expect(fetcher).not.toHaveBeenCalled();
 
 		env.HOSTED = false;
+		env.DEMO = true;
+		expect(await checkForUpdates(db, { force: true, fetcher })).toBe(0);
+		expect(await pendingUpdateCount(db, '0.13.1')).toBe(0);
+		expect((await updateOverview(db, '0.13.1')).checkEnabled).toBe(false);
+		expect(fetcher).not.toHaveBeenCalled();
+
+		env.DEMO = false;
 		env.UPDATE_CHECK_URL = 'off';
 		expect(await checkForUpdates(db, { force: true, fetcher })).toBe(0);
 		expect(await pendingUpdateCount(db, '0.13.1')).toBe(0);
@@ -202,19 +228,28 @@ describe('checkForUpdates, pendingUpdateCount and updateOverview', () => {
 		expect(overview.installedReleases.length).toBeGreaterThan(0);
 	});
 
-	it('handles corrupt cached JSON gracefully and falls back to bundled changelog', async () => {
+	it('handles corrupt cached JSON and raw latestVersion safely and guards non-semver currentVersion', async () => {
 		await db.insert(updateChecks).values({
 			id: 'releases',
 			attemptedAt: new Date('2026-12-29T08:00:00Z'),
 			succeededAt: null,
-			latestVersion: null,
-			releasesJson: 'v123',
+			latestVersion: 'v126',
+			releasesJson: 'v127',
 			error: null
 		});
 		const stored = await lastUpdateCheck(db);
 		expect(stored?.releases).toEqual([]);
+		expect(stored?.latestVersion).toBeNull();
 		expect(await pendingUpdateCount(db, '0.13.1')).toBe(0);
+		expect((await updateOverview(db, '0.13.1')).latestVersion).toBeNull();
 		expect(localReleases().length).toBeGreaterThan(10);
+
+		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(sampleFeed));
+		await checkForUpdates(db, { force: true, fetcher });
+		const prerelease = await updateOverview(db, '0.14.0-rc1');
+		expect(prerelease.pendingCount).toBe(0);
+		expect(prerelease.pendingReleases).toEqual([]);
+		expect(prerelease.installedReleases.map((r) => r.version)).not.toContain('0.15.0');
 	});
 
 	it('builds the overview with pending releases separated from installed releases', async () => {
