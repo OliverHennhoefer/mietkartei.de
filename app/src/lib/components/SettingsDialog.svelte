@@ -66,15 +66,15 @@
 					<a
 						href={section.href}
 						aria-current={section.href === current ? 'page' : undefined}
+						aria-label={section.href === '/einstellungen/updates' && pendingUpdates > 0
+							? `${section.label}, ${pendingUpdates === 1 ? '1 neues Update' : `${pendingUpdates} neue Updates`}`
+							: undefined}
 						autofocus={section.href === current}
 						onclick={(event) => onselect?.(event, section.href)}
 						><Icon name={section.icon} /><span>{section.label}</span
 						>{#if section.href === '/einstellungen/updates' && pendingUpdates > 0}<span
 								class="update-badge"
-								aria-label={pendingUpdates === 1
-									? '1 neues Update'
-									: `${pendingUpdates} neue Updates`}
-								>{pendingUpdates > 9 ? '9+' : pendingUpdates}</span
+								aria-hidden="true">{pendingUpdates > 9 ? '9+' : pendingUpdates}</span
 							>{/if}</a
 					>
 				{/each}

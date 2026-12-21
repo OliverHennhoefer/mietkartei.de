@@ -161,7 +161,7 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 
 ## Hinweise auf neue Versionen
 
-Einmal am Tag – und jederzeit per Klick unter **Einstellungen → Updates** – prüft eine selbst gehostete Installation (mit Docker oder bei Cloudflare) anhand von `https://mietkartei.de/releases.json`, ob neue stabile Versionen erschienen sind. Dabei werden keine Konto- oder Nutzerdaten übertragen. Liegen neuere Versionen vor, zeigt die Versionsnummer unten in der Seitenleiste die Anzahl der verpassten Releases an, und unter **Einstellungen → Updates** stehen die deutschen Versionshinweise samt Anleitung zum Aktualisieren. Mit `UPDATE_CHECK_URL=off` schaltest du die Abfrage ab; die Änderungen bis zur installierten Version bleiben dort weiter lesbar.
+Einmal am Tag – und jederzeit per Klick unter **Einstellungen → Updates** – prüft eine selbst gehostete Installation (mit Docker oder bei Cloudflare) anhand von `https://mietkartei.de/releases.json`, ob neue stabile Versionen erschienen sind. Dabei werden keine Konto- oder Nutzerdaten übertragen. Liegen neuere Versionen vor, sehen Kontoinhaber (Vermieter) an der Versionsnummer unten in der Seitenleiste die Anzahl der verpassten Releases (ab zehn als `9+`), und unter **Einstellungen → Updates** stehen die deutschen Versionshinweise samt Anleitung zum Aktualisieren. Mit `UPDATE_CHECK_URL=off` schaltest du die Abfrage ab; die Änderungen bis zur installierten Version bleiben dort weiter lesbar.
 
 ## Hilfe-Assistent
 

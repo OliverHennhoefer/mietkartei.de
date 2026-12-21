@@ -162,6 +162,8 @@ def build_releases() -> None:
     releases and show German patch notes without hitting the GitHub REST API rate limit."""
     allowed_headings = {"Neu", "Geändert", "Behoben", "Sicherheit", "Entfernt", "Inkompatibel"}
     version_heading = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})\s*$")
+    max_releases = 50
+    max_bytes = 480 * 1024
     releases: list[dict] = []
     seen: set[str] = set()
     current_release: dict | None = None
@@ -177,13 +179,17 @@ def build_releases() -> None:
             match = version_heading.match(line)
             if not match:
                 raise ValueError(f"CHANGELOG.md:{number}: unexpected version heading {line!r}")
-            version, date = match.groups()
+            version, release_date = match.groups()
+            try:
+                datetime.strptime(release_date, "%Y-%m-%d")
+            except ValueError as cause:
+                raise ValueError(f"CHANGELOG.md:{number}: invalid date {release_date!r}") from cause
             if version in seen:
                 raise ValueError(f"CHANGELOG.md:{number}: duplicate version {version}")
             seen.add(version)
             current_release = {
                 "version": version,
-                "date": date,
+                "date": release_date,
                 "url": f"https://github.com/OliverHennhoefer/mietkartei.de/releases/tag/v{version}",
                 "sections": [],
             }
@@ -203,7 +209,13 @@ def build_releases() -> None:
         bullet = re.match(r"^-\s+(.+)$", line)
         if bullet:
             current_section["items"].append(bullet.group(1).strip())
-        elif re.match(r"^\s{2,}\S", line) and current_section["items"]:
+            continue
+        if not current_section["items"]:
+            continue
+        sub_bullet = re.match(r"^\s{2,}-\s+(.+)$", line)
+        if sub_bullet:
+            current_section["items"][-1] = f"{current_section['items'][-1]}\n- {sub_bullet.group(1).strip()}"
+        elif re.match(r"^\s{2,}\S", line):
             current_section["items"][-1] = f"{current_section['items'][-1]} {line.strip()}"
 
     if not releases:
@@ -213,10 +225,15 @@ def build_releases() -> None:
         if not release["sections"]:
             raise ValueError(f"CHANGELOG.md: version {release['version']} has no entries")
 
-    (OUTPUT / "releases.json").write_text(
-        json.dumps({"releases": releases}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    payload = json.dumps(
+        {"releases": releases[:max_releases]},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ) + "\n"
+    size = len(payload.encode("utf-8"))
+    if size > max_bytes:
+        raise ValueError(f"releases.json is {size} bytes, exceeding the {max_bytes}-byte budget")
+    (OUTPUT / "releases.json").write_text(payload, encoding="utf-8")
 
 
 add_faq_json_ld(OUTPUT / "fragen" / "index.html")

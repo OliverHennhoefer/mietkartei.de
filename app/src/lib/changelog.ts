@@ -35,14 +35,32 @@ export type InlineSegment =
 	| { kind: 'code'; text: string }
 	| { kind: 'link'; text: string; href: string };
 
+export type ParsedBullet = {
+	text: string;
+	subitems: string[];
+};
+
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VERSION_HEADING = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})\s*$/;
 const SECTION_HEADING = /^### (.+?)\s*$/;
 
 /** Whether `version` is a plain semantic version (`major.minor.patch`, no pre-release suffix). */
 export function isValidVersion(version: string): boolean {
 	return SEMVER.test(version);
+}
+
+/** Whether `value` is a real calendar date in `YYYY-MM-DD` format (rejects e.g. `2026-02-30`). */
+export function isValidIsoDate(value: string): boolean {
+	const match = ISO_DATE.exec(value);
+	if (!match) return false;
+	const year = Number(match[1]);
+	const month = Number(match[2]);
+	const day = Number(match[3]);
+	const date = new Date(Date.UTC(year, month - 1, day));
+	return (
+		date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+	);
 }
 
 /**
@@ -61,11 +79,13 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
- * Parses CHANGELOG.md into structured releases, skipping the `Unveröffentlicht` section.
- * Multi-line list items are joined cleanly; only documented headings are kept.
+ * Parses CHANGELOG.md into structured releases, skipping `Unveröffentlicht` and deduplicating
+ * version headings. Wrapped lines join with a space; indented `- ` sub-bullets are preserved on
+ * separate `\n- ` lines for nested rendering via `splitBulletItem()`.
  */
 export function parseChangelog(markdown: string): ReleaseEntry[] {
 	const releases: ReleaseEntry[] = [];
+	const seen = new Set<string>();
 	let currentRelease: ReleaseEntry | undefined;
 	let currentSection: ChangelogSection | undefined;
 
@@ -74,8 +94,9 @@ export function parseChangelog(markdown: string): ReleaseEntry[] {
 		if (line.startsWith('## ')) {
 			currentSection = undefined;
 			const match = VERSION_HEADING.exec(line);
-			if (match) {
+			if (match && isValidIsoDate(match[2]) && !seen.has(match[1])) {
 				const [, version, date] = match;
+				seen.add(version);
 				currentRelease = {
 					version,
 					date,
@@ -106,7 +127,14 @@ export function parseChangelog(markdown: string): ReleaseEntry[] {
 		const bullet = /^-\s+(.+)$/.exec(line);
 		if (bullet) {
 			currentSection.items.push(bullet[1].trim());
-		} else if (/^\s{2,}\S/.test(line) && currentSection.items.length > 0) {
+			continue;
+		}
+		if (currentSection.items.length === 0) continue;
+		const subBullet = /^\s{2,}-\s+(.+)$/.exec(line);
+		if (subBullet) {
+			const last = currentSection.items.length - 1;
+			currentSection.items[last] = `${currentSection.items[last]}\n- ${subBullet[1].trim()}`;
+		} else if (/^\s{2,}\S/.test(line)) {
 			const last = currentSection.items.length - 1;
 			currentSection.items[last] = `${currentSection.items[last]} ${line.trim()}`;
 		}
@@ -118,6 +146,15 @@ export function parseChangelog(markdown: string): ReleaseEntry[] {
 			sections: release.sections.filter((section) => section.items.length > 0)
 		}))
 		.sort((a, b) => compareVersions(b.version, a.version));
+}
+
+/** Splits an item string into its main bullet text and any nested `\n- ` sub-bullets. */
+export function splitBulletItem(item: string): ParsedBullet {
+	const [text, ...rest] = item.split('\n- ');
+	return {
+		text: text.trim(),
+		subitems: rest.map((entry) => entry.trim()).filter(Boolean)
+	};
 }
 
 function isSafeHttpsUrl(value: unknown): value is string {
@@ -149,7 +186,7 @@ export function parseReleasesPayload(payload: unknown): ReleaseEntry[] {
 		if (!entry || typeof entry !== 'object') continue;
 		const { version, date, url, sections } = entry as Record<string, unknown>;
 		if (typeof version !== 'string' || !isValidVersion(version) || seen.has(version)) continue;
-		if (typeof date !== 'string' || !ISO_DATE.test(date)) continue;
+		if (typeof date !== 'string' || !isValidIsoDate(date)) continue;
 		const safeUrl = isSafeHttpsUrl(url) ? url : `${RELEASES_BASE_URL}/v${version}`;
 		const validSections: ChangelogSection[] = [];
 		if (Array.isArray(sections)) {
