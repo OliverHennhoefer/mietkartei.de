@@ -1,4 +1,4 @@
-import { formatDate, weekday } from '../dates';
+import { addDays, formatDate, weekday } from '../dates';
 
 // Shared time-slot formatting, iCalendar event generation and defaults for general Terminvergaben
 // (e.g. smoke detector inspections, maintenance access, meter readings).
@@ -14,6 +14,18 @@ export function slotEnd(slot: TimeSlot): string {
 	return `${String(Math.floor(end / 60) % 24).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 }
 
+/** The end of a slot as YYYY-MM-DDTHH:MM, advancing the date if it crosses midnight. */
+function slotEndTimestamp(slot: TimeSlot): string {
+	const day = slot.startsAt.slice(0, 10);
+	const start = Number(slot.startsAt.slice(11, 13)) * 60 + Number(slot.startsAt.slice(14, 16));
+	const total = start + slot.minutes;
+	const dayOffset = Math.floor(total / 1440);
+	const endDay = dayOffset > 0 ? addDays(day, dayOffset) : day;
+	const minuteOfDay = total % 1440;
+	const time = `${String(Math.floor(minuteOfDay / 60)).padStart(2, '0')}:${String(minuteOfDay % 60).padStart(2, '0')}`;
+	return `${endDay}T${time}`;
+}
+
 /** How a slot reads: "Do., 10.12.2026, 17:30–17:50 Uhr". */
 export function slotLabel(slot: TimeSlot): string {
 	const day = slot.startsAt.slice(0, 10);
@@ -25,16 +37,42 @@ export function dayLabel(day: string): string {
 	return `${weekdayNames[weekday(day)]}., ${formatDate(day)}`;
 }
 
-/** Escapes text for an RFC 5545 iCalendar property value. */
+/** Escapes text for an RFC 5545 iCalendar property value, including standalone CR characters. */
 function icsEscape(value: string): string {
 	return (
 		value
 			.replace(/\\/g, '\\\\')
 			.replace(/;/g, '\\;')
 			.replace(/,/g, '\\,')
-			// A line break would end the content line and could start a property of its own.
-			.replace(/\r?\n/g, '\\n')
+			// Any line break (CRLF, CR or LF) would end the content line and could inject properties.
+			.replace(/\r\n|\r|\n/g, '\\n')
 	);
+}
+
+const encoder = new TextEncoder();
+
+/** Folds an iCalendar content line at 75 UTF-8 octets per RFC 5545 §3.1 without splitting characters. */
+function foldIcsLine(line: string): string {
+	if (encoder.encode(line).length <= 75) return line;
+	const parts: string[] = [];
+	let current = '';
+	let octets = 0;
+	let limit = 75;
+	for (const char of line) {
+		const size = encoder.encode(char).length;
+		if (octets + size > limit && current) {
+			parts.push(current);
+			current = char;
+			octets = size;
+			// Continuation lines start with a single space, leaving 74 octets for content.
+			limit = 74;
+		} else {
+			current += char;
+			octets += size;
+		}
+	}
+	if (current) parts.push(current);
+	return parts.join('\r\n ');
 }
 
 /** Builds a single-event iCalendar file with floating local times. */
@@ -50,7 +88,7 @@ export function calendarEvent(options: {
 }): string {
 	const now = options.now ?? new Date();
 	const compact = (value: string) => value.replace(/[-:]/g, '');
-	const end = `${options.startsAt.slice(0, 11)}${slotEnd(options)}`;
+	const end = slotEndTimestamp(options);
 	const lines = [
 		'BEGIN:VCALENDAR',
 		'VERSION:2.0',
@@ -71,7 +109,7 @@ export function calendarEvent(options: {
 		'END:VEVENT',
 		'END:VCALENDAR'
 	];
-	return lines.join('\r\n') + '\r\n';
+	return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
 type Landlord = {
@@ -94,7 +132,7 @@ export function appointmentPrivacyNotice(landlord: Landlord): string[] {
 	return [
 		`Verantwortlich für Ihre Angaben ist ${landlordLine(landlord) || 'der Vermieter'}.`,
 		'Ihr Name, Ihre Kontaktdaten sowie ein eventueller Hinweis zur Wohnung dienen ausschließlich dazu, den Termin zu koordinieren und Sie bei Rückfragen oder Änderungen zu erreichen (Art. 6 Abs. 1 lit. b bzw. lit. f DSGVO).',
-		'Der Vermieter speichert die Angaben in der Mietverwaltung mietkartei. Der Betreiber der Software und dessen Hosting-Anbieter verarbeiten sie nur im Auftrag des Vermieters (Art. 28 DSGVO). Nach Abschluss oder Absage des Termins werden die Angaben gelöscht, sobald sie für die Terminorganisation oder als Nachweis nicht mehr benötigt werden.',
+		'Der Vermieter speichert die Angaben in der Mietverwaltung mietkartei. Der Betreiber der Software und dessen Hosting-Anbieter verarbeiten sie nur im Auftrag des Vermieters (Art. 28 DSGVO). Sagen Sie den Termin ab oder löscht der Vermieter die Terminvergabe, werden Ihre Angaben sofort entfernt.',
 		'Sie haben das Recht auf Auskunft, Berichtigung, Löschung und Einschränkung der Verarbeitung sowie auf Widerspruch (Art. 15 bis 21 DSGVO). Wenden Sie sich dazu an den Vermieter. Sie können sich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren.'
 	];
 }

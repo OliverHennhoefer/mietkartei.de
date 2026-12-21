@@ -1,5 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
+import { calendarEvent } from '../domain/appointments';
 import type { AppointmentBookingInput } from '../forms/appointments';
 import {
 	addAppointmentSlots,
@@ -19,11 +21,13 @@ import {
 	listAppointments,
 	listAppointmentSlots,
 	moveAppointmentBooking,
+	resetAppointmentNoticeText,
 	revokeAppointmentLink,
 	updateAppointment,
 	updateAppointmentNoticeText
 } from './appointments';
 import type { Database } from './db';
+import { appointmentBookings, auditLog } from './db/schema';
 import { renderLetter } from './pdf';
 import { contextA, contextB, integrityProblems, seedUnit, testDatabase } from './testing';
 
@@ -116,12 +120,30 @@ describe('appointments lifecycle & slots', () => {
 		expect(closed.closedAt).toBeTruthy();
 		expect(closed.bookingCode).toBeNull();
 
+		// Closed appointments reject further edits, notice updates, link actions and slot additions.
+		expect(
+			await updateAppointment(db, contextA, appointment.id, {
+				title: 'Spät',
+				propertyId: null,
+				contact: null,
+				note: null
+			})
+		).toBe('closed');
+		expect(
+			await updateAppointmentNoticeText(db, contextA, appointment.id, ['Text'])
+		).toBeUndefined();
+		expect(await revokeAppointmentLink(db, contextA, appointment.id)).toBe(false);
+		expect(await createAppointmentLink(db, contextA, appointment.id)).toBeUndefined();
+		expect(
+			await addAppointmentSlots(db, contextA, appointment.id, block({ date: '2026-11-18' }))
+		).toBeUndefined();
+
 		expect(await deleteAppointment(db, contextA, appointment.id)).toBe(true);
 		expect(await listAppointments(db, 'a')).toHaveLength(0);
 		expect(await integrityProblems(db)).toEqual([]);
 	});
 
-	it('skips duplicate slot times and refuses to delete a booked slot', async () => {
+	it('skips duplicate slot times and refuses to delete a booked slot without orphaning bookings', async () => {
 		const { appointment, code, slots } = await setupAppointment(false);
 		expect(slots.map((slot) => slot.startsAt)).toEqual([
 			'2026-11-17T09:00',
@@ -134,37 +156,48 @@ describe('appointments lifecycle & slots', () => {
 		expect(booked.ok).toBe(true);
 		expect(await deleteAppointmentSlot(db, contextA, appointment.id, slots[0].id)).toBe('booked');
 		expect(await deleteAppointmentSlot(db, contextA, appointment.id, slots[1].id)).toBe(true);
+
+		// Booked slot and booking stay intact and visible.
+		const remaining = await listAppointmentSlots(db, 'a', appointment.id);
+		expect(remaining[0].booked).toHaveLength(1);
+		expect(await integrityProblems(db)).toEqual([]);
 	});
 });
 
-describe('public booking, move, cancel and calendar', () => {
-	it('books a slot, prevents double bookings and respects slot capacity', async () => {
+describe('public booking, move, cancel, privacy and calendar', () => {
+	it('books a slot, prevents email/phone duplicates and enforces capacity under concurrency', async () => {
 		const { appointment, code, slots } = await setupAppointment();
 		const page = await appointmentByCode(db, code);
 		expect(page?.appointment.title).toBe('Rauchwarnmelderprüfung 2026');
 		expect(page?.slots).toHaveLength(3);
 
-		const first = await bookAppointment(db, code, guest(slots[0].id));
+		const first = await bookAppointment(db, code, guest(slots[0].id, { phone: '0170 123456' }));
 		expect(first.ok).toBe(true);
 
-		// Same person cannot book twice by email.
-		const duplicate = await bookAppointment(
-			db,
-			code,
-			guest(slots[1].id, { email: 'ANNA@example.org' })
-		);
-		expect(duplicate).toEqual({ ok: false, reason: 'booked' });
+		// Same person cannot book twice by email or normalized phone number.
+		expect(
+			await bookAppointment(db, code, guest(slots[1].id, { email: 'ANNA@example.org' }))
+		).toEqual({ ok: false, reason: 'booked' });
+		expect(
+			await bookAppointment(db, code, guest(slots[1].id, { email: null, phone: '0170-123456' }))
+		).toEqual({ ok: false, reason: 'booked' });
 
-		// Another person cannot take a full slot.
-		const full = await bookAppointment(db, code, guest(slots[0].id, { firstName: 'Ben' }));
-		expect(full).toEqual({ ok: false, reason: 'full' });
+		// Two concurrent guests racing for the last seat of slot 1: only one wins.
+		const [r1, r2] = await Promise.all([
+			bookAppointment(db, code, guest(slots[1].id, { firstName: 'Ben' })),
+			bookAppointment(db, code, guest(slots[1].id, { firstName: 'Clara' }))
+		]);
+		expect([r1.ok, r2.ok].sort()).toEqual([false, true]);
+		const loser = r1.ok ? r2 : r1;
+		expect(loser).toEqual({ ok: false, reason: 'full' });
 
 		const rows = await listAppointmentSlots(db, 'a', appointment.id);
 		expect(rows[0].free).toBe(0);
 		expect(rows[0].booked[0]).toMatchObject({ name: 'Anna Weber', note: '2. OG links' });
+		expect(rows[1].booked).toHaveLength(1);
 	});
 
-	it('lets a guest view, export ICS, move and cancel their booking', async () => {
+	it('lets a guest view, export ICS, move and cancel without leaving PII behind', async () => {
 		const { appointment, code, slots } = await setupAppointment();
 		const booked = await bookAppointment(db, code, guest(slots[0].id));
 		if (!booked.ok) throw new Error('expected booking');
@@ -177,46 +210,98 @@ describe('public booking, move, cancel and calendar', () => {
 		expect(ics).toContain('SUMMARY:Rauchwarnmelderprüfung 2026');
 		expect(ics).toContain('DTSTART:20261117T090000');
 		expect(ics).toContain('DTEND:20261117T091500');
+		expect(ics).toContain('vermieter@example.org');
 
 		expect(await moveAppointmentBooking(db, booked.token, slots[2].id)).toEqual({ ok: true });
 		const moved = await appointmentBookingByToken(db, booked.token);
 		expect(moved?.slot?.id).toBe(slots[2].id);
 
+		// Cancelling deletes the booking row immediately and leaves no guest PII in audit_log.
 		expect(await cancelAppointmentBooking(db, booked.token)).toBe(true);
 		expect(await appointmentBookingByToken(db, booked.token)).toBeUndefined();
+		const rowsLeft = await db
+			.select()
+			.from(appointmentBookings)
+			.where(eq(appointmentBookings.appointmentId, appointment.id));
+		expect(rowsLeft).toHaveLength(0);
+		const logs = await db
+			.select({ summary: auditLog.summary })
+			.from(auditLog)
+			.where(eq(auditLog.accountId, 'a'));
+		expect(logs.every((row) => !row.summary.includes('Anna Weber'))).toBe(true);
+
 		const after = await listAppointmentSlots(db, 'a', appointment.id);
 		expect(after.every((slot) => slot.free === 1)).toBe(true);
 	});
 
-	it('lets the landlord cancel a booking and rotate or revoke the link', async () => {
+	it('handles landlord cancellation, link rotation/revocation and move refusals cleanly', async () => {
 		const { appointment, code, slots } = await setupAppointment();
 		const booked = await bookAppointment(db, code, guest(slots[0].id));
 		if (!booked.ok) throw new Error('expected booking');
 
-		const before = await listAppointmentSlots(db, 'a', appointment.id);
-		const bookingId = before[0].booked[0].id;
-		expect(await cancelBookingByLandlord(db, contextA, appointment.id, bookingId)).toBe(true);
-		expect(await appointmentBookingByToken(db, booked.token)).toBeUndefined();
+		// Revoking link keeps the booked page readable, but disallows moving.
+		expect(await revokeAppointmentLink(db, contextA, appointment.id)).toBe(true);
+		expect(await appointmentByCode(db, code)).toBeUndefined();
+		const whileLocked = await appointmentBookingByToken(db, booked.token);
+		expect(whileLocked?.slots).toEqual([]);
+		expect(await moveAppointmentBooking(db, booked.token, slots[1].id)).toEqual({
+			ok: false,
+			reason: 'full'
+		});
 
 		const rotated = await createAppointmentLink(db, contextA, appointment.id);
 		expect(rotated).toBeTruthy();
 		expect(rotated).not.toBe(code);
-		expect(await appointmentByCode(db, code)).toBeUndefined();
 		expect(await appointmentByCode(db, rotated!)).toBeTruthy();
 
-		expect(await revokeAppointmentLink(db, contextA, appointment.id)).toBe(true);
-		expect(await appointmentByCode(db, rotated!)).toBeUndefined();
+		// Past slot is rejected on book and move.
+		const later = new Date('2026-11-17T08:05:00Z'); // 09:05 Berlin: 09:00 slot has started
+		expect(
+			await bookAppointment(db, rotated!, guest(slots[0].id, { firstName: 'Eva' }), later)
+		).toEqual({
+			ok: false,
+			reason: 'past'
+		});
+
+		// Landlord cancels booking: deletes row and frees slot.
+		const before = await listAppointmentSlots(db, 'a', appointment.id);
+		const bookingId = before[0].booked[0].id;
+		expect(await cancelBookingByLandlord(db, contextA, appointment.id, bookingId)).toBe(true);
+		expect(await appointmentBookingByToken(db, booked.token)).toBeUndefined();
+	});
+
+	it('handles ICS midnight wraparound, bare CR escaping and RFC 5545 75-octet folding', () => {
+		const ics = calendarEvent({
+			prodId: '-//mietkartei//Terminvergabe//DE',
+			uid: 'test-midnight@mietkartei',
+			summary: 'Nachtkontrolle',
+			description: `Zeile 1\rZeile 2; mit, Komma\\und ${'ä'.repeat(50)}`,
+			startsAt: '2026-11-17T23:45',
+			minutes: 30,
+			now
+		});
+		expect(ics).toContain('DTSTART:20261117T234500');
+		expect(ics).toContain('DTEND:20261118T001500');
+		// No bare CR outside CRLF line endings.
+		expect(ics.replaceAll('\r\n', '')).not.toContain('\r');
+		// Every physical line obeys the 75-octet RFC 5545 limit.
+		const encoder = new TextEncoder();
+		for (const line of ics.trimEnd().split('\r\n')) {
+			expect(encoder.encode(line).length).toBeLessThanOrEqual(75);
+		}
 	});
 });
 
 describe('editable Aushang notice with QR code', () => {
-	it('builds a printable PDF with QR code and persists edited notice paragraphs', async () => {
+	it('uses the given date, persists edited text, resets to default and renders a valid PDF', async () => {
 		const { appointment, code } = await setupAppointment();
 		const origin = 'https://app.mietkartei.de';
+		const customDate = new Date('2026-11-16T10:00:00Z');
 
-		const initial = await appointmentNoticeLetter(db, 'a', appointment.id, origin, now);
+		const initial = await appointmentNoticeLetter(db, 'a', appointment.id, origin, customDate);
 		expect(initial).toBeDefined();
 		expect(initial!.letter.subject).toBe('Rauchwarnmelderprüfung 2026');
+		expect(initial!.letter.date).toContain('16.11.2026');
 		const qrBlock = initial!.letter.blocks?.find((item) => 'qrCode' in item);
 		expect(qrBlock && 'qrCode' in qrBlock ? qrBlock.qrCode.payload : '').toBe(
 			`${origin}/termin/${code}`
@@ -231,7 +316,7 @@ describe('editable Aushang notice with QR code', () => {
 			text: 'Liebe Hausgemeinschaft,\n\nbitte buchen Sie Ihren Wunschtermin bis Freitag über den QR-Code.'
 		});
 
-		const updated = await appointmentNoticeLetter(db, 'a', appointment.id, origin, now);
+		const updated = await appointmentNoticeLetter(db, 'a', appointment.id, origin, customDate);
 		expect(
 			updated!.letter.blocks?.filter((item) => 'paragraph' in item).map((item) => item.paragraph)
 		).toEqual([
@@ -242,5 +327,12 @@ describe('editable Aushang notice with QR code', () => {
 		const pdfBytes = await renderLetter(updated!.letter);
 		const doc = await PDFDocument.load(pdfBytes);
 		expect(doc.getPageCount()).toBe(1);
+
+		// Reset restores auto-generated default paragraphs.
+		expect(await resetAppointmentNoticeText(db, contextA, appointment.id)).toBe(true);
+		const reset = await appointmentNoticeLetter(db, 'a', appointment.id, origin, customDate);
+		expect(reset!.letter.blocks?.filter((item) => 'paragraph' in item)[0]?.paragraph).toBe(
+			'Sehr geehrte Bewohnerinnen und Bewohner,'
+		);
 	});
 });

@@ -12,6 +12,7 @@ import {
 	deleteAppointmentSlot,
 	getAppointment,
 	listAppointmentSlots,
+	resetAppointmentNoticeText,
 	revokeAppointmentLink,
 	slotLabel,
 	updateAppointment
@@ -42,7 +43,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			property: appointment.property,
 			contact: appointment.contact,
 			note: appointment.note,
-			closedAt: appointment.closedAt
+			closedAt: appointment.closedAt,
+			hasCustomNotice: appointment.noticeText !== null
 		},
 		bookingUrl,
 		slots: slots.map((slot) => ({
@@ -57,7 +59,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		properties: properties.map((property) => ({ id: property.id, name: property.name })),
 		landlordComplete: landlord.complete,
 		editing:
-			url.searchParams.has('bearbeiten') && !appointment.closedAt
+			url.searchParams.has('bearbeiten') && !appointment.closedAt && locals.user?.role !== 'viewer'
 				? {
 						title: appointment.title,
 						propertyId: appointment.propertyId ?? '',
@@ -79,6 +81,7 @@ export const actions: Actions = {
 			result.data
 		);
 		if (outcome === 'missing') error(404, missing);
+		if (outcome === 'closed') error(409, 'Abgeschlossene Terminvergaben lassen sich nicht ändern.');
 		if (outcome === 'unknown-property') {
 			return fail(400, {
 				edit: true,
@@ -136,6 +139,10 @@ export const actions: Actions = {
 			error(404, missing);
 		}
 		return { linkRevoked: true };
+	},
+	resetNotice: async ({ locals, params }) => {
+		await resetAppointmentNoticeText(locals.db, auditContext(locals), params.id);
+		return { noticeReset: true };
 	},
 	close: async ({ locals, params }) => {
 		if (!(await closeAppointment(locals.db, auditContext(locals), params.id))) error(404, missing);

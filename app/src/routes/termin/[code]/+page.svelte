@@ -95,6 +95,7 @@
 						<Field label="Vorname" error={errors.firstName}>
 							<input
 								name="firstName"
+								maxlength="100"
 								autocomplete="given-name"
 								value={values.firstName ?? ''}
 								required
@@ -103,6 +104,7 @@
 						<Field label="Nachname" error={errors.lastName}>
 							<input
 								name="lastName"
+								maxlength="100"
 								autocomplete="family-name"
 								value={values.lastName ?? ''}
 								required
@@ -112,13 +114,20 @@
 							<input
 								name="email"
 								type="email"
+								maxlength="254"
 								inputmode="email"
 								autocomplete="email"
 								value={values.email ?? ''}
 							/>
 						</Field>
 						<Field label="Telefon" error={errors.phone}>
-							<input name="phone" type="tel" autocomplete="tel" value={values.phone ?? ''} />
+							<input
+								name="phone"
+								type="tel"
+								maxlength="50"
+								autocomplete="tel"
+								value={values.phone ?? ''}
+							/>
 						</Field>
 						<div class="wide-field">
 							<Field label="Wohnung / Hinweis (optional)" error={errors.note}>

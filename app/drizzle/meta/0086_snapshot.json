@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "bcbba0cc-2683-46bd-901a-12d5c5921137",
+  "id": "9f241a30-fb0a-4fdb-a4d8-10aa460488ad",
   "prevId": "8ae98c97-3db4-4981-883b-a550c7a75533",
   "tables": {
     "accounts": {
@@ -1079,13 +1079,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "cancelled_at": {
-          "name": "cancelled_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -1240,6 +1233,14 @@
             "appointment_id"
           ],
           "isUnique": false
+        },
+        "appointment_slots_appointment_starts_unique": {
+          "name": "appointment_slots_appointment_starts_unique",
+          "columns": [
+            "appointment_id",
+            "starts_at"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {

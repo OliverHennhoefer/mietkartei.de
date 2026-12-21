@@ -10,7 +10,6 @@ CREATE TABLE `appointment_bookings` (
 	`phone` text,
 	`note` text,
 	`token_hash` text,
-	`cancelled_at` integer,
 	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
 	FOREIGN KEY (`account_id`) REFERENCES `accounts`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`appointment_id`) REFERENCES `appointments`(`id`) ON UPDATE no action ON DELETE no action,
@@ -35,6 +34,7 @@ CREATE TABLE `appointment_slots` (
 --> statement-breakpoint
 CREATE INDEX `appointment_slots_account_id_idx` ON `appointment_slots` (`account_id`);--> statement-breakpoint
 CREATE INDEX `appointment_slots_appointment_id_idx` ON `appointment_slots` (`appointment_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `appointment_slots_appointment_starts_unique` ON `appointment_slots` (`appointment_id`,`starts_at`);--> statement-breakpoint
 CREATE TABLE `appointments` (
 	`id` text PRIMARY KEY NOT NULL,
 	`account_id` text NOT NULL,

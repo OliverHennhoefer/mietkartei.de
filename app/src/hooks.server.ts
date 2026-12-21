@@ -76,8 +76,9 @@ const authPrefixes = [
  * one house), and reporting readings or booking slots must not lock the landlord out of signing
  * in, nor the other way round.
  */
-function limitBucket(pathname: string): 'auth' | 'portal' | null {
-	if (pathname.startsWith('/mieterportal/') || pathname.startsWith('/termin/')) return 'portal';
+function limitBucket(pathname: string): 'auth' | 'portal' | 'appointment' | null {
+	if (pathname.startsWith('/mieterportal/')) return 'portal';
+	if (pathname.startsWith('/termin/')) return 'appointment';
 	return isAuthPath(pathname) ? 'auth' : null;
 }
 

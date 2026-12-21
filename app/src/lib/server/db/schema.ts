@@ -2609,13 +2609,17 @@ export const appointmentSlots = sqliteTable(
 	},
 	(table) => [
 		index('appointment_slots_account_id_idx').on(table.accountId),
-		index('appointment_slots_appointment_id_idx').on(table.appointmentId)
+		index('appointment_slots_appointment_id_idx').on(table.appointmentId),
+		uniqueIndex('appointment_slots_appointment_starts_unique').on(
+			table.appointmentId,
+			table.startsAt
+		)
 	]
 );
 
 /**
- * Booking of an appointment slot. Only the hash of the guest's manage/cancel token is stored;
- * cancelled bookings keep their timestamp while freeing the slot and invalidating the token.
+ * Active booking of an appointment slot. Only the hash of the guest's manage/cancel token is
+ * stored; cancelling a booking deletes the row immediately so no guest PII lingers.
  */
 export const appointmentBookings = sqliteTable(
 	'appointment_bookings',
@@ -2626,7 +2630,7 @@ export const appointmentBookings = sqliteTable(
 			.notNull()
 			.references(() => appointments.id, { onDelete: 'no action' }),
 		slotId: text('slot_id').references(() => appointmentSlots.id, { onDelete: 'no action' }),
-		/** Local time as YYYY-MM-DDTHH:MM, kept even if the booking is cancelled or slot deleted. */
+		/** Local time as YYYY-MM-DDTHH:MM. */
 		startsAt: text('starts_at').notNull(),
 		firstName: text('first_name').notNull(),
 		lastName: text('last_name').notNull(),
@@ -2634,9 +2638,8 @@ export const appointmentBookings = sqliteTable(
 		phone: text('phone'),
 		/** Optional unit or short note entered by the person booking (e.g. "2. OG links"). */
 		note: text('note'),
-		/** Hash of the personal manage/move/cancel link /termin/buchung/<token>; null once cancelled. */
+		/** Hash of the personal manage/move/cancel link /termin/buchung/<token>. */
 		tokenHash: text('token_hash'),
-		cancelledAt: integer('cancelled_at', { mode: 'timestamp_ms' }),
 		createdAt: createdAt()
 	},
 	(table) => [

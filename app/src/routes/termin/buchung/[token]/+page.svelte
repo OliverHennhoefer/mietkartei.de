@@ -12,8 +12,12 @@
 	const own = $derived(`${page.url.origin}${page.url.pathname}`);
 	let copied = $state(false);
 	async function copy() {
-		await navigator.clipboard.writeText(own);
-		copied = true;
+		try {
+			await navigator.clipboard.writeText(own);
+			copied = true;
+		} catch {
+			copied = false;
+		}
 	}
 </script>
 
@@ -55,19 +59,24 @@
 			>{copied ? 'Link kopiert' : 'Link kopieren'}</button
 		>
 
-		{#if data.slots.length}
+		{#if data.slots.length || (form && 'error' in form)}
 			<h2>Termin verlegen</h2>
 			{#if form && 'error' in form}<p class="error" role="alert">{form.error}</p>{/if}
-			<form method="POST" action="?/move" class="move" use:enhance>
-				<label>
-					<span class="visually-hidden">Neuer Termin</span>
-					<select name="slotId" required>
-						<option value="">Anderen Termin wählen</option>
-						{#each data.slots as slot (slot.id)}<option value={slot.id}>{slot.label}</option>{/each}
-					</select>
-				</label>
-				<button type="submit" class="secondary">Verlegen</button>
-			</form>
+			{#if data.slots.length}
+				<form method="POST" action="?/move" class="move" use:enhance>
+					<label>
+						<span class="visually-hidden">Neuer Termin</span>
+						<select name="slotId" required>
+							<option value="">Anderen Termin wählen</option>
+							{#each data.slots as slot (slot.id)}<option value={slot.id}>{slot.label}</option
+								>{/each}
+						</select>
+					</label>
+					<button type="submit" class="secondary">Verlegen</button>
+				</form>
+			{:else}
+				<p class="muted">Im Moment ist kein anderer Termin frei.</p>
+			{/if}
 		{/if}
 
 		<h2>Termin absagen</h2>

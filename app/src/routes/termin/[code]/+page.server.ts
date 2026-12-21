@@ -33,7 +33,9 @@ const refused = {
 	full: 'Dieser Termin ist inzwischen vergeben. Bitte wählen Sie einen anderen.',
 	past: 'Dieser Termin hat schon begonnen. Bitte wählen Sie einen anderen.',
 	booked:
-		'Mit dieser E-Mail-Adresse oder Telefonnummer ist schon ein Termin gebucht. Verlegen oder absagen können Sie ihn über den Link, den Sie nach der Buchung bekommen haben.'
+		'Mit dieser E-Mail-Adresse oder Telefonnummer ist schon ein Termin gebucht. Verlegen oder absagen können Sie ihn über den Link, den Sie nach der Buchung bekommen haben.',
+	unavailable:
+		'Eine Buchung ist derzeit nicht möglich. Bitte wenden Sie sich direkt an den Vermieter.'
 };
 
 export const actions: Actions = {

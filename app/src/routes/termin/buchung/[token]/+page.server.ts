@@ -36,13 +36,16 @@ export const load: PageServerLoad = async ({ locals, params, setHeaders, url }) 
 export const actions: Actions = {
 	move: async ({ locals, params, request }) => {
 		const slotId = String((await request.formData()).get('slotId') ?? '');
+		if (!slotId) return fail(400, { error: 'Bitte wählen Sie einen Termin aus.' });
 		const moved = await moveAppointmentBooking(locals.db, params.token, slotId);
 		if (!moved.ok) {
 			return fail(409, {
 				error:
-					moved.reason === 'invalid'
-						? 'Bitte wählen Sie einen Termin aus.'
-						: 'Dieser Termin ist inzwischen vergeben. Bitte wählen Sie einen anderen.'
+					moved.reason === 'past'
+						? 'Dieser Termin hat schon begonnen. Bitte wählen Sie einen anderen.'
+						: moved.reason === 'full'
+							? 'Dieser Termin ist inzwischen vergeben. Bitte wählen Sie einen anderen.'
+							: 'Der Termin lässt sich leider nicht mehr verlegen.'
 			});
 		}
 		redirect(303, appointmentBookingPath(params.token));

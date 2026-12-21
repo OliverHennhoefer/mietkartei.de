@@ -39,6 +39,18 @@
 	const addingSlots = $derived(
 		open && !viewer && page.url.searchParams.has('termine') && !(form && 'slotsAdded' in form)
 	);
+	let slotsFeedback = $state<{ slotsAdded: number; slotsDay: string }>();
+	$effect(() => {
+		if (addingSlots) slotsFeedback = undefined;
+	});
+	const slotsShown = $derived(
+		addingSlots
+			? undefined
+			: (slotsFeedback ??
+					(form && 'slotsAdded' in form
+						? { slotsAdded: form.slotsAdded, slotsDay: form.slotsDay }
+						: undefined))
+	);
 	const slotDays = $derived.by(() => {
 		const groups: { day: string; slots: PageProps['data']['slots'] }[] = [];
 		for (const slot of data.slots) {
@@ -51,9 +63,17 @@
 	const qr = $derived(data.bookingUrl ? qrPath(data.bookingUrl) : undefined);
 
 	let copied = $state(false);
+	$effect(() => {
+		void data.bookingUrl;
+		copied = false;
+	});
 	async function copyLink(url: string) {
-		await navigator.clipboard.writeText(url);
-		copied = true;
+		try {
+			await navigator.clipboard.writeText(url);
+			copied = true;
+		} catch {
+			copied = false;
+		}
 	}
 </script>
 
@@ -114,11 +134,11 @@
 		<CreateButton href="?termine" label="Termine anlegen" data-sveltekit-reset={false} />
 	{/if}
 </div>
-{#if form && 'slotsAdded' in form}
+{#if slotsShown}
 	<p role="status">
-		{form.slotsAdded === 0
-			? `Am ${form.slotsDay} gibt es diese Termine schon.`
-			: `${form.slotsAdded === 1 ? 'Ein Termin' : `${form.slotsAdded} Termine`} am ${form.slotsDay} angelegt.`}
+		{slotsShown.slotsAdded === 0
+			? `Am ${slotsShown.slotsDay} gibt es diese Termine schon.`
+			: `${slotsShown.slotsAdded === 1 ? 'Ein Termin' : `${slotsShown.slotsAdded} Termine`} am ${slotsShown.slotsDay} angelegt.`}
 	</p>
 {/if}
 {#if form && 'bookingCancelled' in form}
@@ -156,14 +176,15 @@
 													{/if}
 												</span>
 												{#if open && !viewer}
-													<form method="POST" action="?/cancelBooking" use:enhance>
+													<ConfirmButton
+														action="?/cancelBooking"
+														label="Stornieren"
+														tone="secondary"
+														small
+														message="Buchung von {person.name} wirklich stornieren? Es wird keine E-Mail verschickt."
+													>
 														<input type="hidden" name="bookingId" value={person.id} />
-														<button
-															type="submit"
-															class="secondary small"
-															aria-label="Buchung von {person.name} stornieren">Stornieren</button
-														>
-													</form>
+													</ConfirmButton>
 												{/if}
 											</li>
 										{/each}
@@ -211,6 +232,8 @@
 			</Alert>
 		{:else if form && 'linkRevoked' in form}
 			<p class="muted">Der Buchungslink ist gesperrt. Bestehende Buchungen bleiben erhalten.</p>
+		{:else if form && 'noticeReset' in form}
+			<p role="status">Der Aushang-Text wurde auf den Standardtext zurückgesetzt.</p>
 		{/if}
 		{#if data.bookingUrl}
 			<div class="share">
@@ -246,15 +269,28 @@
 		{/if}
 		{#if !viewer}
 			<div class="toolbar link-actions">
-				<form method="POST" action="?/rotateLink" use:enhance>
-					<button type="submit" class="secondary"
-						>{data.bookingUrl ? 'Neuen Link erstellen' : 'Link wieder aktivieren'}</button
-					>
-				</form>
 				{#if data.bookingUrl}
+					<ConfirmButton
+						action="?/rotateLink"
+						label="Neuen Link erstellen"
+						tone="secondary"
+						message="Neuen Buchungslink erstellen? Der bisherige Link und bereits gedruckte QR-Codes gelten danach nicht mehr."
+					/>
 					<form method="POST" action="?/revokeLink" use:enhance>
 						<button type="submit" class="secondary">Link sperren</button>
 					</form>
+				{:else}
+					<form method="POST" action="?/rotateLink" use:enhance>
+						<button type="submit" class="secondary">Link wieder aktivieren</button>
+					</form>
+				{/if}
+				{#if appointment.hasCustomNotice}
+					<ConfirmButton
+						action="?/resetNotice"
+						label="Aushang-Text zurücksetzen"
+						tone="secondary"
+						message="Den angepassten Aushang-Text verwerfen und wieder den Standardtext verwenden?"
+					/>
 				{/if}
 			</div>
 		{/if}
@@ -293,6 +329,11 @@
 		action="?/addSlots"
 		submitLabel="Termine anlegen"
 		close={base}
+		onsaved={(saved) => {
+			if (typeof saved?.slotsAdded === 'number' && typeof saved?.slotsDay === 'string') {
+				slotsFeedback = { slotsAdded: saved.slotsAdded, slotsDay: saved.slotsDay };
+			}
+		}}
 	>
 		<Field label="Tag" error={slotsRefused?.errors?.date}>
 			<input name="date" type="date" defaultValue={slotsRefused?.values?.date ?? ''} required />
@@ -336,7 +377,7 @@
 	</FormDialog>
 {/if}
 
-{#if data.editing}
+{#if data.editing && !viewer}
 	<FormDialog title="Terminvergabe bearbeiten" action="?/update" close={base}>
 		<Field label="Titel" error={editRefused?.errors?.title}>
 			<input

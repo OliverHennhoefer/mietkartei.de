@@ -328,7 +328,7 @@ function writeQrBlock(ctx: Context, modules: boolean[][], title: string, caption
 	const textLeft = MARGIN_LEFT + GIROCODE_SIZE + GIROCODE_GAP;
 	const captionWidth = MARGIN_LEFT + TEXT_WIDTH - textLeft;
 	const lines = [
-		{ text: title, font: ctx.bold },
+		...wrap(ctx.bold, BODY_SIZE, title, captionWidth).map((text) => ({ text, font: ctx.bold })),
 		...caption.flatMap((line) =>
 			wrap(ctx.regular, BODY_SIZE, line, captionWidth).map((text) => ({ text, font: ctx.regular }))
 		)
