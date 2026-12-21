@@ -10,6 +10,12 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.13.1] - 2026-12-21
+
+### Behoben
+
+- Unter **Aufgaben** erscheint kein Hinweis „Mietvertrag anlegen“ mehr für eine leerstehende Einheit, wenn bereits ein künftiger Mietvertrag für sie angelegt ist ([#504](https://github.com/OliverHennhoefer/mietkartei.de/issues/504)).
+
 ## [0.13.0] - 2026-12-18
 
 ### Neu
@@ -349,7 +355,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.10.0...v0.11.0

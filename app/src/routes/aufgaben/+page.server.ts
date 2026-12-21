@@ -134,9 +134,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const meterReports = await countMeterReports(locals.db, accountId);
 	// Rückstand is what is overdue today, not this month's rent before its due day.
 	const arrears = balances.filter((balance) => balance.overdue > 0);
+	// Active and upcoming leases already cover their units, so they do not ask for a new lease.
 	const occupied = new Set(
 		leases
-			.filter((lease) => lease.active)
+			.filter((lease) => lease.active || lease.upcoming)
 			.flatMap((lease) => [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)])
 	);
 	// Archived properties (sold) count for the first steps, but not as vacancy.
