@@ -64,10 +64,11 @@ jobs:
                   }
                   for path in paths
               )
-              # The statement tool on the homepage is built from the app's computation and letter.
+              # The statement tool on the homepage is built from the app's computation and letter,
+              # and releases.json is built from CHANGELOG.md.
               homepage = shared or any(
                   path.startswith(('website/', 'app/src/lib/', 'app/src/statement-tool/')) or path in {
-                      'scripts/build_homepage.py', 'scripts/build_guides.py',
+                      'CHANGELOG.md', 'scripts/build_homepage.py', 'scripts/build_guides.py',
                       'scripts/build_reference_cases.py', 'app/package-lock.json',
                       'app/vite.statement-tool.config.ts',
                   }

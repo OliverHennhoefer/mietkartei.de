@@ -7,13 +7,14 @@ import { isJobRequest } from '#lib/server/jobs.ts';
 import { deleteExpired } from '#lib/server/lettings.ts';
 import { sendDueNotifications } from '#lib/server/notifications.ts';
 import { purgeDiscarded, backUpDocuments } from '#lib/server/document-safety.ts';
+import { checkForUpdates } from '#lib/server/updates.ts';
 import type { RequestHandler } from './$types';
 
 // The scheduled jobs (the weekly Fristenübersicht, the day's Hinweise, deleting Mietinteressenten
 // whose retention period is over, deleting again accounts a restore brought back, emptying the
-// trash of documents, purging old feedback rate-limit rows, copying documents to the backup bucket
-// and, on the node target, the daily copy of the database and the documents), posted every hour by
-// server.js or worker.js; see
+// trash of documents, purging old feedback rate-limit rows, copying documents to the backup bucket,
+// checking for newer self-hosted releases and, on the node target, the daily copy of the database
+// and the documents), posted every hour by server.js or worker.js; see
 // #lib/server/jobs.ts. Any other request gets 404, like a page that does not exist. The demo sends
 // nothing, and its accounts are deleted after a day anyway.
 export const POST: RequestHandler = async ({ locals, request }) => {
@@ -27,7 +28,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			purgedDocuments: 0,
 			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
-			backedUpDatabase: 0
+			backedUpDatabase: 0,
+			checkedUpdates: 0
 		});
 	}
 	// Each job on its own: one that fails is logged and reported, and the others still run, so a
@@ -58,6 +60,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					return backUpDatabase(locals.db);
 				})
 			: 0;
+	const checkedUpdates = await run('checkedUpdates', () => checkForUpdates(locals.db));
 	return json(
 		{
 			deadlineMails,
@@ -68,6 +71,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			purgedFeedbackSends,
 			backedUpDocuments,
 			backedUpDatabase,
+			checkedUpdates,
 			...(failed.length > 0 ? { failed } : {})
 		},
 		// The caller logs any answer that is not 2xx.

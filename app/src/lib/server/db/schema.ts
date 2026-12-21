@@ -2450,6 +2450,24 @@ export const feedbackSends = sqliteTable(
 );
 
 /**
+ * The single row (id `releases`) of the last check for newer releases on a self-hosted instance
+ * (#lib/server/updates.ts). Keeps the release list in SQLite/D1 so neither the sidebar nor the
+ * updates page waits for an external request, and survives across stateless Cloudflare Workers
+ * isolates.
+ */
+export const updateChecks = sqliteTable('update_checks', {
+	id: text('id').primaryKey(),
+	attemptedAt: integer('attempted_at', { mode: 'timestamp_ms' }).notNull(),
+	succeededAt: integer('succeeded_at', { mode: 'timestamp_ms' }),
+	/** Newest stable version seen (e.g. "0.14.0"), null before a successful check. */
+	latestVersion: text('latest_version'),
+	/** JSON array of ReleaseEntry records from the last successful check. */
+	releasesJson: text('releases_json'),
+	/** Why the last attempt failed; null after a success. */
+	error: text('error')
+});
+
+/**
  * Consents to the chat assistant (#lib/server/assistant): someone of the account ticked that
  * their questions go to `provider`, under the notice of `version`. The assistant asks again when
  * the provider or the notice changes, not when only the API key does. Rows are kept as the

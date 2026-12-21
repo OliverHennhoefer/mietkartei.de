@@ -37,6 +37,7 @@ const env = vi.hoisted(() => ({
 	ENABLE_BANKING_PRIVATE_KEY: 'key',
 	BANK_SYNC_EMAILS: '',
 	FEEDBACK_URL: 'https://app.mietkartei.de/api/feedback',
+	UPDATE_CHECK_URL: 'off',
 	ASSISTANT_PROVIDER: '',
 	ASSISTANT_API_KEY: '',
 	ASSISTANT_MODEL: '',
@@ -428,11 +429,12 @@ describe('layout', () => {
 				hosted: false,
 				notice: undefined,
 				feedback: 'relay',
+				pendingUpdates: 0,
 				assistant: false
 			}
 		});
 		expect(await run(loadLayout, { user: null })).toMatchObject({
-			data: { email: undefined, notice: undefined }
+			data: { email: undefined, notice: undefined, pendingUpdates: 0 }
 		});
 	});
 

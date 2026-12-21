@@ -157,6 +157,68 @@ def frame_pages() -> None:
         page.write_text(text, encoding="utf-8")
 
 
+def build_releases() -> None:
+    """Writes releases.json from CHANGELOG.md so self-hosted instances can check for new stable
+    releases and show German patch notes without hitting the GitHub REST API rate limit."""
+    allowed_headings = {"Neu", "Geändert", "Behoben", "Sicherheit", "Entfernt", "Inkompatibel"}
+    version_heading = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})\s*$")
+    releases: list[dict] = []
+    seen: set[str] = set()
+    current_release: dict | None = None
+    current_section: dict | None = None
+
+    for number, raw_line in enumerate((ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines(), 1):
+        line = raw_line.rstrip()
+        if line.startswith("## "):
+            current_section = None
+            if line.strip() == "## [Unveröffentlicht]":
+                current_release = None
+                continue
+            match = version_heading.match(line)
+            if not match:
+                raise ValueError(f"CHANGELOG.md:{number}: unexpected version heading {line!r}")
+            version, date = match.groups()
+            if version in seen:
+                raise ValueError(f"CHANGELOG.md:{number}: duplicate version {version}")
+            seen.add(version)
+            current_release = {
+                "version": version,
+                "date": date,
+                "url": f"https://github.com/OliverHennhoefer/mietkartei.de/releases/tag/v{version}",
+                "sections": [],
+            }
+            releases.append(current_release)
+            continue
+        if current_release is None:
+            continue
+        if line.startswith("### "):
+            heading = line[4:].strip()
+            if heading not in allowed_headings:
+                raise ValueError(f"CHANGELOG.md:{number}: unexpected section heading {heading!r}")
+            current_section = {"title": heading, "items": []}
+            current_release["sections"].append(current_section)
+            continue
+        if current_section is None:
+            continue
+        bullet = re.match(r"^-\s+(.+)$", line)
+        if bullet:
+            current_section["items"].append(bullet.group(1).strip())
+        elif re.match(r"^\s{2,}\S", line) and current_section["items"]:
+            current_section["items"][-1] = f"{current_section['items'][-1]} {line.strip()}"
+
+    if not releases:
+        raise ValueError("CHANGELOG.md: no published releases found")
+    for release in releases:
+        release["sections"] = [section for section in release["sections"] if section["items"]]
+        if not release["sections"]:
+            raise ValueError(f"CHANGELOG.md: version {release['version']} has no entries")
+
+    (OUTPUT / "releases.json").write_text(
+        json.dumps({"releases": releases}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 add_faq_json_ld(OUTPUT / "fragen" / "index.html")
 add_faq_json_ld(OUTPUT / "nebenkostenabrechnung" / "index.html")
 add_faq_json_ld(OUTPUT / "nebenkostenabrechnung" / "erstellen" / "index.html")
@@ -166,6 +228,7 @@ fingerprint_screenshots(OUTPUT / "nebenkostenabrechnung" / "index.html")
 fingerprint_screenshots(OUTPUT / "nebenkostenabrechnung" / "erstellen" / "index.html")
 build_guides(ROOT / "website", OUTPUT)
 build_reference_cases(ROOT / "website", OUTPUT)
+build_releases()
 frame_pages()
 
 print(f"Homepage built: {OUTPUT}")

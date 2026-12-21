@@ -9,6 +9,7 @@
 	let {
 		sections,
 		current,
+		pendingUpdates = 0,
 		onclose,
 		onselect,
 		children
@@ -16,6 +17,8 @@
 		sections: SettingsSection[];
 		/** The href of the open section. */
 		current: string | undefined;
+		/** Newer stable releases waiting for a self-hosted instance; shown as a neon badge. */
+		pendingUpdates?: number;
 		onclose: () => void;
 		/** Called on a click on a section link, before the browser follows it. */
 		onselect?: (event: MouseEvent, href: string) => void;
@@ -65,7 +68,14 @@
 						aria-current={section.href === current ? 'page' : undefined}
 						autofocus={section.href === current}
 						onclick={(event) => onselect?.(event, section.href)}
-						><Icon name={section.icon} />{section.label}</a
+						><Icon name={section.icon} /><span>{section.label}</span
+						>{#if section.href === '/einstellungen/updates' && pendingUpdates > 0}<span
+								class="update-badge"
+								aria-label={pendingUpdates === 1
+									? '1 neues Update'
+									: `${pendingUpdates} neue Updates`}
+								>{pendingUpdates > 9 ? '9+' : pendingUpdates}</span
+							>{/if}</a
 					>
 				{/each}
 			</nav>

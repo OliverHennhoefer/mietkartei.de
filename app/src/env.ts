@@ -197,6 +197,14 @@ export const variables = defineEnvVars({
 			'data of the account. "off" hides the form. The hosted variant mails it itself.',
 		schema: (value) => value || 'https://app.mietkartei.de/api/feedback'
 	},
+	UPDATE_CHECK_URL: {
+		description:
+			'Static release feed a self-hosted instance checks once a day and on request under ' +
+			'Einstellungen → Updates (https://mietkartei.de/releases.json). Sends no account or user ' +
+			'data. "off" disables outbound checks; the bundled changelog remains readable. Unused on ' +
+			'the hosted variant (HOSTED=true) and the demo.',
+		schema: (value) => value || 'https://mietkartei.de/releases.json'
+	},
 	ASSISTANT_PROVIDER: {
 		description:
 			'Provider of the chat assistant at the bottom right of the app, which answers questions ' +
