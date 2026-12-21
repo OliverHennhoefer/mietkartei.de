@@ -445,13 +445,7 @@ def render_case(layout: str, case: Case) -> str:
         <div class="case-body">
 {sections}
         </div>
-        <p class="case-pager" hidden><button type="button" data-step="-1">← Zurück</button><button type="button" data-step="1">Weiter →</button></p>
-        <section class="topic-tool" aria-labelledby="rechner">
-          <p class="kicker">Kostenlos, ohne Anmeldung</p>
-          <h2 id="rechner">Deine eigene Abrechnung, genauso gerechnet.</h2>
-          <p>Der kostenlose Rechner legt mit derselben Rechnung um wie dieses Beispiel: tagesgenau, mit Mieterwechsel, Leerstand und Heizkostenverordnung. <mark>Er läuft in deinem Browser und speichert nichts bei uns.</mark></p>
-          <a class="button button-ghost" href="/nebenkostenabrechnung/erstellen/">Zum kostenlosen Rechner<span aria-hidden="true">→</span></a>
-        </section>"""
+        <p class="case-pager" hidden><button type="button" data-step="-1">← Zurück</button><button type="button" data-step="1">Weiter →</button></p>"""
     return fill(
         layout,
         title=html.escape(case.data["title"]),
@@ -528,7 +522,7 @@ def build_reference_cases(website: Path, output: Path) -> None:
         copyfile(folder / "muster" / f"{case.slug}.pdf", output / "rechenbeispiele" / case.slug / SAMPLE)
 
     # Search engines list a sample PDF as its own result; the canonical header points them to the
-    # case's page, which explains the PDF and links the free tool.
+    # case's page, which explains the PDF.
     headers = output / "_headers"
     headers.write_text(
         headers.read_text(encoding="utf-8")
@@ -536,14 +530,13 @@ def build_reference_cases(website: Path, output: Path) -> None:
         encoding="utf-8",
     )
 
-    # The page on the Nebenkostenabrechnung and the free tool list the cases with their sample PDFs.
+    # The page on the Nebenkostenabrechnung lists the cases with their sample PDFs.
     cards = f'<ul class="case-list topic-cases">{case_cards(cases, sample_links=True)}</ul>'
-    for name in ("nebenkostenabrechnung/index.html", "nebenkostenabrechnung/erstellen/index.html"):
-        topic = output / name
-        text = topic.read_text(encoding="utf-8")
-        if text.count("<!-- reference-cases -->") != 1:
-            raise ValueError(f"website/{name}: needs one <!-- reference-cases --> marker")
-        topic.write_text(text.replace("<!-- reference-cases -->", cards), encoding="utf-8")
+    topic = output / "nebenkostenabrechnung" / "index.html"
+    text = topic.read_text(encoding="utf-8")
+    if text.count("<!-- reference-cases -->") != 1:
+        raise ValueError("website/nebenkostenabrechnung/index.html: needs one <!-- reference-cases --> marker")
+    topic.write_text(text.replace("<!-- reference-cases -->", cards), encoding="utf-8")
 
     sitemap = output / "sitemap.xml"
     entries = "".join(

@@ -104,11 +104,6 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 .section-lead a { color: var(--foreground); text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 4px; }
 
 .hero { max-width: 900px; margin: 0 auto; padding: clamp(48px, 9vh, 112px) 0 56px; text-align: center; }
-.latest { display: inline-flex; align-items: center; gap: 14px; max-width: 100%; padding: 7px 20px 7px 7px; border: 1px solid color-mix(in srgb, var(--highlight), var(--foreground) 12%); border-radius: 999px; background: color-mix(in srgb, var(--highlight) 12%, var(--background)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--highlight) 18%, transparent), 0 12px 32px -12px color-mix(in srgb, var(--highlight) 70%, transparent); color: var(--foreground); font-size: var(--text-lg); font-weight: 500; text-decoration: none; transition: border-color 140ms, box-shadow 140ms; }
-.latest:hover { border-color: var(--foreground); }
-.latest-tag { flex: none; padding: 4px 12px; border-radius: 999px; background: var(--highlight); color: #000; font-size: var(--text-sm); font-weight: 600; }
-.latest > span[aria-hidden] { font-size: var(--text-xl); font-weight: 400; }
-.latest-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hero h1 { margin: 36px 0 0; font-size: clamp(40px, 5.4vw, 68px); font-weight: 500; line-height: 1.08; letter-spacing: -.045em; text-wrap: balance; }
 .hero-lead { max-width: 660px; margin: 28px auto 0 !important; color: var(--muted); font-size: var(--text-xl); line-height: 1.6; }
 /* The neon block of the logo marks the one task landlords dread most; black text in both schemes. */
@@ -141,18 +136,6 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 .facts li + li { border-left: 1px solid var(--line); }
 .facts strong { color: var(--foreground); font-size: var(--text-xl); font-weight: 600; letter-spacing: -.02em; }
 
-/* The free statement tool between the facts and the yearly tasks, on a soft neon haze like the stage. */
-.tool-teaser { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 48px; margin-top: clamp(72px, 10vh, 112px); padding: 40px 48px; overflow: hidden; border: 1px solid var(--line); border-left: 8px solid var(--highlight); border-radius: 20px; background: radial-gradient(60% 140% at 0% 50%, color-mix(in srgb, var(--highlight) 16%, transparent), transparent); }
-.tool-teaser h2 { margin: 14px 0 0; font-size: clamp(24px, 2.4vw, 32px); font-weight: 500; line-height: 1.2; letter-spacing: -.03em; }
-.tool-teaser-copy { max-width: 720px; }
-.tool-teaser-copy p:not(.kicker) { margin: 12px 0 0; color: var(--muted); font-size: var(--text-lg); line-height: 1.6; }
-.tool-teaser { padding-block: 40px 0; align-items: flex-end; }
-.tool-teaser-copy { padding-bottom: 40px; }
-.tool-teaser-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 24px; }
-.tool-teaser-actions .feature-more { margin-top: 0; }
-/* The letter the tool prints, rising out of the card's lower edge. */
-.tool-teaser-sheet { flex: none; align-self: flex-end; width: 260px; height: 220px; overflow: hidden; }
-.tool-teaser-sheet img { display: block; width: 100%; height: auto; border-radius: 4px 4px 0 0; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 20px 48px -16px rgb(0 0 0 / .3); transform: rotate(-2deg) translateY(10px); transform-origin: bottom left; }
 .features { padding: clamp(72px, 10vh, 112px) 0 0; }
 .feature { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 72px; margin-top: 80px; }
 .feature:nth-of-type(even) .feature-copy { order: 2; }
@@ -161,12 +144,6 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 .feature-more { display: inline-block; margin-top: 12px; color: var(--foreground); font-weight: 500; text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 5px; }
 .feature-more:hover { text-decoration-color: currentColor; }
 .feature-more + .feature-more { margin-left: 18px; }
-/* The free statement tool, as a card under the copy of the first task: the neon edge of the logo. */
-.feature-tool { display: flex; align-items: center; gap: 16px; margin-top: 28px; padding: 18px 22px; border: 1px solid var(--line); border-left: 6px solid var(--highlight); border-radius: 12px; text-decoration: none; transition: border-color 140ms; }
-.feature-tool:hover { border-color: var(--foreground); border-left-color: var(--highlight); }
-.feature-tool span:first-child { display: grid; gap: 2px; flex: 1; color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
-.feature-tool strong { color: var(--foreground); font-size: var(--text-lg); font-weight: 600; }
-.feature-tool > span[aria-hidden] { flex: none; font-size: var(--text-xl); }
 .feature-copy p { margin-top: 16px; color: var(--muted); font-size: var(--text-lg); line-height: 1.7; }
 
 .areas { padding: 96px 0 0; }
@@ -208,7 +185,6 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 
 @media (prefers-color-scheme: dark) {
   .stage-glow { opacity: .22; }
-  .latest { border-color: color-mix(in srgb, var(--highlight) 55%, var(--line)); background: color-mix(in srgb, var(--highlight) 7%, var(--background)); box-shadow: 0 12px 32px -16px color-mix(in srgb, var(--highlight) 50%, transparent); }
   .window, .film { border-color: #3d3f44; box-shadow: 0 40px 80px -24px rgb(0 0 0 / .7); }
   .assistant { background: #141518; }
   .bubble-answer { background: #1f2024; }
@@ -226,7 +202,6 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 }
 :root.is-home ::selection { background: var(--highlight); color: #111; }
 :root.is-home .stage-glow { opacity: .38; }
-:root.is-home .latest { border-color: color-mix(in srgb, var(--highlight), var(--foreground) 12%); background: color-mix(in srgb, var(--highlight) 12%, var(--background)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--highlight) 18%, transparent), 0 12px 32px -12px color-mix(in srgb, var(--highlight) 70%, transparent); }
 :root.is-home .window { border-color: var(--line); box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 40px 80px -24px rgb(0 0 0 / .22); }
 :root.is-home .film { border-color: var(--line); box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 40px 80px -24px rgb(0 0 0 / .25); }
 :root.is-home .assistant { background: #1b1c1f; }
@@ -283,7 +258,7 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: cl
 .features-progress button.is-active { color: var(--foreground); border-bottom-color: var(--highlight); }
 
 @media (prefers-reduced-motion: reduce) {
-  .latest, .button, .feature-tool, html.has-highlighter .features-steps .feature, .features-screen { transition: none; }
+  .button, html.has-highlighter .features-steps .feature, .features-screen { transition: none; }
 }
 
 @media (max-width: 1200px) {
@@ -308,8 +283,6 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: cl
   .feature, .assistant-inner { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .feature { margin-top: 64px; }
   .feature:nth-of-type(even) .feature-copy { order: 0; }
-  .tool-teaser { flex-direction: column; align-items: stretch; gap: 0; }
-  .tool-teaser-sheet { display: none; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .facts li:nth-child(3) { border-left: 0; }
   .facts li:nth-child(n + 3) { border-top: 1px solid var(--line); }
@@ -321,9 +294,6 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: cl
   .home { font-size: var(--text-lg); }
   .hero { padding-top: 40px; }
   .hero h1 { font-size: clamp(30px, 8.6vw, 40px); }
-  .latest { gap: 12px; padding-right: 16px; border-radius: 22px; font-size: var(--text-sm); line-height: 1.35; text-align: left; }
-  .feature-tool { padding: 16px 18px; }
-  .latest-title { white-space: normal; hyphens: auto; }
   .hero-actions { flex-direction: column; }
   .section-lead { font-size: var(--text-lg); }
   .window-bar b { display: none; }
@@ -332,8 +302,6 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: cl
   .film-play-icon { width: 32px; height: 32px; }
   .facts li { padding: 20px 16px; }
   .facts strong { font-size: var(--text-lg); }
-  .tool-teaser { padding: 28px 20px 0; }
-  .tool-teaser-copy { padding-bottom: 28px; }
   .features { padding-top: 72px; }
   .assistant { margin-top: 72px; padding: 64px 24px; }
   .promises { padding-top: 64px; }
@@ -403,7 +371,7 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: cl
 .faq-items { display: grid; gap: 32px; }
 .faq-item h3 { margin: 0 0 10px; font-size: var(--text-lg); font-weight: 500; letter-spacing: -.02em; line-height: 1.4; }
 /* The neon block of the homepage intro; black text on it in both colour schemes. */
-.topic-tool mark, .topic-lead mark { padding: .02em .2em; background: var(--highlight); color: #000; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.topic-lead mark { padding: .02em .2em; background: var(--highlight); color: #000; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .faq-item h3 mark { padding: .02em .22em; background: var(--highlight); color: #000; font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .faq-item p { margin: 0; max-width: 640px; color: var(--muted); font-size: var(--text-base); line-height: 1.7; }
 .faq-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; margin-top: 64px; padding-top: 32px; border-top: 1px solid var(--line); }
@@ -624,56 +592,3 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 6px; }
 }
 .case-sample { max-width: 880px; margin: -16px 0 36px; color: var(--muted); font-size: var(--text-sm); }
 .case-sample a { color: var(--foreground); font-weight: 500; text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 4px; }
-
-/* The free statement tool (/nebenkostenabrechnung/erstellen/): three facts under the lead, the
-   tool itself (its own styles come with its script) and the way into the app after it. */
-/* The statement tool's own landing: copy on the left, the letter it prints as a small stack of
-   paper on the right, so people see the result before they type anything. */
-.tool-page { max-width: 1192px; }
-.tool-hero { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: 64px; }
-.tool-eyebrow { display: flex; align-items: center; gap: 10px; }
-.tool-eyebrow span { padding: 3px 10px; border-radius: 999px; background: var(--highlight); color: #000; font-weight: 600; letter-spacing: .06em; }
-.tool-hero-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 32px; }
-.sheets { position: relative; display: block; width: min(100%, 420px); justify-self: center; padding: 0 0 56px 0; color: var(--muted); text-decoration: none; }
-.sheet { display: block; width: 100%; height: auto; border-radius: 4px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 24px 56px -20px rgb(0 0 0 / .28); }
-.sheet-back { position: absolute; top: 18px; left: 28px; transform: rotate(3deg); opacity: .9; }
-.sheet-front { position: relative; transform: rotate(-1.5deg); transition: transform 200ms; }
-.sheets:hover .sheet-front { transform: rotate(-1.5deg) translateY(-6px); }
-.sheets-caption { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: var(--text-sm); }
-.sheets-caption u { color: var(--foreground); text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 5px; }
-.sheets::before { content: ""; position: absolute; inset: 10% -12% 20%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--highlight) 50%, transparent), transparent); opacity: .35; filter: blur(30px); }
-@media (prefers-color-scheme: dark) {
-  .sheet { box-shadow: 0 24px 56px -16px #000; }
-  .sheets::before { opacity: .18; }
-}
-@media (prefers-reduced-motion: reduce) { .sheet-front { transition: none; } }
-@media (max-width: 900px) {
-  .tool-hero { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-  .sheets { width: min(72%, 300px); }
-}
-@media (max-width: 600px) {
-  .tool-hero-actions { flex-direction: column; }
-}
-.tool-facts { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 28px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--text-base); }
-.tool-facts li { display: block; }
-.tool-facts li::before { content: ""; display: inline-block; margin-right: 8px; width: 10px; height: 10px; border-radius: 2px; background: var(--highlight); }
-.tool-facts strong { color: var(--foreground); font-weight: 500; }
-.tool-mount { min-height: 240px; }
-.tool-loading { max-width: 720px; margin: 48px 0 0; padding: 20px 24px; border: 1px solid var(--line); border-radius: 14px; color: var(--muted); }
-.tool-loading a { color: var(--foreground); text-underline-offset: 3px; }
-.tool-cta { margin-top: 48px; padding: 48px; border-radius: 16px; background: color-mix(in srgb, var(--code-background), var(--background) 55%); }
-.tool-cta .section-title { margin-top: 12px; }
-.duty-list { display: grid; gap: 14px; max-width: 720px; margin: 24px 0 0; padding: 0; list-style: none; }
-.duty-list li { display: flex; align-items: flex-start; gap: 14px; }
-.duty-list .step-number { flex: none; width: 28px; height: 28px; margin-top: 1px; font-size: var(--text-base); }
-.duty-list p { margin: 0; color: var(--muted); font-size: var(--text-lg); line-height: 1.6; }
-.duty-list strong { color: var(--foreground); font-weight: 500; }
-.topic-tool { margin-top: 40px; padding: 32px; border: 1px solid var(--line); border-radius: 16px; }
-.topic-tool h2 { margin: 12px 0 0; font-size: var(--text-2xl); font-weight: 500; letter-spacing: -.035em; }
-.topic-tool p:not(.kicker) { max-width: 720px; margin: 12px 0 0; color: var(--muted); font-size: var(--text-lg); line-height: 1.6; }
-.topic-tool .button { margin-top: 24px; }
-
-@media (max-width: 600px) {
-  .tool-cta, .topic-tool { padding: 28px 20px; }
-  .tool-facts { flex-direction: column; }
-}
