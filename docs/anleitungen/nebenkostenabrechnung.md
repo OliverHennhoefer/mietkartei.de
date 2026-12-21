@@ -7,9 +7,6 @@ description: "Anleitung für die Nebenkostenabrechnung (Betriebskostenabrechnung
 
 Die Nebenkostenabrechnung, genauer Betriebskostenabrechnung, verteilt die Kosten eines Hauses auf die Mieter und verrechnet sie mit den Vorauszahlungen. In mietkartei erfasst du dafür die Rechnungen des Jahres. Den Rest rechnet mietkartei und zeigt zu jedem Betrag den Rechenweg.
 
-!!! tip "Ohne Konto"
-    Du willst nur eine einzelne Abrechnung, ohne mietkartei zu nutzen? Mit dem Rechner kannst du die [Nebenkostenabrechnung kostenlos erstellen](https://mietkartei.de/nebenkostenabrechnung/erstellen/), ohne Anmeldung und mit einem fertigen PDF für jeden Mieter.
-
 ![Entwurf einer Betriebskostenabrechnung mit Gesamtkosten, umlagefähigen Kosten, Leerstand, CO₂-Anteil, Nachzahlungen und Guthaben](../assets/screenshots/abrechnung-entwurf.png)
 
 ## Bevor du anfängst
@@ -24,7 +21,7 @@ Heizt ein Mieter mit einer Etagenheizung und hat einen eigenen Gas- oder Wärmev
 
 Die gezahlten Vorauszahlungen liest mietkartei aus dem Mietkonto. Wenn du deine [Kontoauszüge importierst](kontoauszuege-importieren.md), stimmen sie ohne weitere Arbeit.
 
-Hast du die letzte Abrechnung mit dem [kostenlosen Rechner](https://mietkartei.de/nebenkostenabrechnung/erstellen/) erstellt und dort als Datei gespeichert, übernimmst du sie unter **Einstellungen → Datenübernahme → Abrechnung aus dem kostenlosen Rechner**. mietkartei legt daraus das Objekt mit seinen Einheiten an, dazu die Mieter, die Mietverträge, die Belege mit ihren Umlageschlüsseln und die Verbräuche als Zählerstände. Die Abrechnung erscheint als Entwurf und rechnet dasselbe wie der Rechner. Die Mietkonten beginnen mit dem laufenden Monat. Die Kaltmiete trägst du im Mietvertrag nach.
+Hast du die letzte Abrechnung mit dem kostenlosen Rechner erstellt und dort als Datei gespeichert, übernimmst du sie unter **Einstellungen → Datenübernahme → Abrechnung aus dem kostenlosen Rechner**. mietkartei legt daraus das Objekt mit seinen Einheiten an, dazu die Mieter, die Mietverträge, die Belege mit ihren Umlageschlüsseln und die Verbräuche als Zählerstände. Die Abrechnung erscheint als Entwurf und rechnet dasselbe wie der Rechner. Die Mietkonten beginnen mit dem laufenden Monat. Die Kaltmiete trägst du im Mietvertrag nach.
 
 ## 1. Umlageschlüssel prüfen
 
