@@ -64,13 +64,11 @@ jobs:
                   }
                   for path in paths
               )
-              # The statement tool on the homepage is built from the app's computation and letter,
-              # and releases.json is built from CHANGELOG.md.
+              # releases.json is built from CHANGELOG.md.
               homepage = shared or any(
-                  path.startswith(('website/', 'app/src/lib/', 'app/src/statement-tool/')) or path in {
+                  path.startswith('website/') or path in {
                       'CHANGELOG.md', 'scripts/build_homepage.py', 'scripts/build_guides.py',
-                      'scripts/build_reference_cases.py', 'app/package-lock.json',
-                      'app/vite.statement-tool.config.ts',
+                      'scripts/build_reference_cases.py',
                   }
                   for path in paths
               )
@@ -91,19 +89,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-
-      - name: Set up Node.js
-        if: steps.changes.outputs.homepage == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      # The statement tool on /nebenkostenabrechnung/erstellen/ is built from app/.
-      - name: Install app dependencies
-        if: steps.changes.outputs.homepage == 'true'
-        run: npm ci --prefix app
 
       - name: Build homepage
         if: steps.changes.outputs.homepage == 'true'
