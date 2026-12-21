@@ -4,7 +4,7 @@
 	import Badge from '#lib/components/Badge.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import { parseInlineMarkdown, type ReleaseEntry } from '#lib/changelog.ts';
+	import { parseInlineMarkdown, splitBulletItem, type ReleaseEntry } from '#lib/changelog.ts';
 	import { formatDate, formatDateTime } from '#lib/dates.ts';
 	import type { PageProps } from './$types';
 
@@ -26,6 +26,16 @@
 		return 'neutral';
 	}
 </script>
+
+{#snippet inlineMarkdown(text: string)}
+	{#each parseInlineMarkdown(text) as segment, index (index)}
+		{#if segment.kind === 'bold'}<strong>{segment.text}</strong
+			>{:else if segment.kind === 'code'}<code>{segment.text}</code
+			>{:else if segment.kind === 'link'}<a href={segment.href} target="_blank" rel="noreferrer"
+				>{segment.text}</a
+			>{:else}{segment.text}{/if}
+	{/each}
+{/snippet}
 
 {#snippet releaseBlock(release: ReleaseEntry, kind: 'pending' | 'installed' | 'older')}
 	<article class="release-card" class:pending={kind === 'pending'}>
@@ -58,17 +68,17 @@
 					>
 				</p>
 				<ul class="release-items">
-					{#each section.items as item (item)}
+					{#each section.items as item, itemIndex (itemIndex)}
+						{@const bullet = splitBulletItem(item)}
 						<li>
-							{#each parseInlineMarkdown(item) as segment, index (index)}
-								{#if segment.kind === 'bold'}<strong>{segment.text}</strong
-									>{:else if segment.kind === 'code'}<code>{segment.text}</code
-									>{:else if segment.kind === 'link'}<a
-										href={segment.href}
-										target="_blank"
-										rel="noreferrer">{segment.text}</a
-									>{:else}{segment.text}{/if}
-							{/each}
+							{@render inlineMarkdown(bullet.text)}
+							{#if bullet.subitems.length > 0}
+								<ul class="release-subitems">
+									{#each bullet.subitems as subitem, subIndex (subIndex)}
+										<li>{@render inlineMarkdown(subitem)}</li>
+									{/each}
+								</ul>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -100,6 +110,8 @@
 					{data.pendingCount} neue Versionen seit deiner Installation (aktuell: Version {data.latestVersion}).
 				{:else if data.succeededAt}
 					mietkartei ist auf dem neuesten Stand.
+				{:else if data.error}
+					Die letzte Update-Prüfung ist fehlgeschlagen.
 				{:else}
 					Noch nicht nach Updates gesucht. mietkartei prüft einmal am Tag im Hintergrund.
 				{/if}
@@ -113,8 +125,11 @@
 				use:enhance={() => {
 					checking = true;
 					return async ({ update }) => {
-						await update();
-						checking = false;
+						try {
+							await update();
+						} finally {
+							checking = false;
+						}
 					};
 				}}
 			>
@@ -178,7 +193,9 @@
 			<li>
 				Lade das neue Image mit
 				<code>docker pull ghcr.io/oliverhennhoefer/mietkartei:stable</code> herunter und starte den
-				Container mit demselben Volume (<code>/data</code>) neu.
+				Container mit demselben Volume (<code>/data</code>) neu. (Falls du bisher
+				<code>latest</code>
+				nutzt, beachte den Hinweis zum Wechsel auf <code>stable</code> in der Dokumentation.)
 			</li>
 			<li>
 				Auf einem NAS (Unraid, Synology, QNAP) startest du das Update über die jeweilige
@@ -362,6 +379,12 @@
 		display: grid;
 		gap: 0.35rem;
 		font-size: var(--text-sm);
+	}
+	.release-subitems {
+		margin: 0.35rem 0 0;
+		padding-left: 1.15rem;
+		display: grid;
+		gap: 0.25rem;
 	}
 	.older-releases {
 		margin-top: 0.85rem;
