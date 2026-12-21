@@ -46,10 +46,14 @@ updates:
     # 10 reads cloudflare.config.ts instead of wrangler.jsonc and needs the cf CLI to deploy (GA
     # since 2026-12-08). The Deploy to Cloudflare button of self-hosted copies still reads
     # wrangler.jsonc, and keep_vars has no equivalent. Stays on 9 until both are covered; see #472.
+    # TypeScript 7 removes the classic JS compiler API; typescript-eslint still requires <6.1.0
+    # and svelte-check TypeScript 7.1 support is still experimental. Stays on 6 until supported.
     ignore:
       - dependency-name: prettier-plugin-svelte
         versions: [">=4.2.0"]
       - dependency-name: "@sveltejs/adapter-cloudflare"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
         update-types: ["version-update:semver-major"]
     labels:
       - abhängigkeiten
