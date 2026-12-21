@@ -603,6 +603,13 @@
       "when": 1797880088345,
       "tag": "0085_update_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "6",
+      "when": 1797886940678,
+      "tag": "0086_appointments",
+      "breakpoints": true
     }
   ]
 }

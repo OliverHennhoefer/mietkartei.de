@@ -269,6 +269,22 @@ describe('handle', () => {
 		);
 	});
 
+	it('allows public /termin/ routes and counts their posts apart from sign-in', async () => {
+		expect((await send('/termin/code', { clientAddress: '10.0.0.4' })).resolved).toBe(true);
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const { resolved } = await send('/termin/code', {
+				method: 'POST',
+				clientAddress: '10.0.0.4'
+			});
+			expect(resolved).toBe(true);
+		}
+		const limited = await send('/termin/code', { method: 'POST', clientAddress: '10.0.0.4' });
+		expect(limited.result).toMatchObject({ error: 429 });
+		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.4' })).resolved).toBe(
+			true
+		);
+	});
+
 	it('refuses writes of an account whose trial ended without a subscription', async () => {
 		Object.assign(env, { BILLING_REQUIRED: true, STRIPE_SECRET_KEY: 'sk', STRIPE_PRICE_ID: 'p' });
 		await db

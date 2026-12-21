@@ -4,6 +4,7 @@
 // so the recipient block shows in the window of a DIN lang envelope.
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { encode } from 'uqr';
 import { contentDisposition } from '../domain/documents';
 import { giroCodeModules, type GiroCode } from '../domain/girocode';
 import { modulesPath } from '../domain/qr';
@@ -13,7 +14,8 @@ import {
 	type Letter,
 	type LetterBlock,
 	type PdfColumn,
-	type PdfTable
+	type PdfTable,
+	type QrBlock
 } from '../domain/letters';
 
 // A4 in PDF points (1 pt = 1/72 inch).
@@ -321,13 +323,13 @@ function writeTable(ctx: Context, table: PdfTable): void {
 	ctx.cursor.y -= LINE_HEIGHT;
 }
 
-/** The code at the left, the transfer in words beside it; kept together on one page. */
-function writeGiroCode(ctx: Context, code: GiroCode): void {
+/** A QR code at the left with a bold title and caption lines beside it; kept together on one page. */
+function writeQrBlock(ctx: Context, modules: boolean[][], title: string, caption: string[]): void {
 	const textLeft = MARGIN_LEFT + GIROCODE_SIZE + GIROCODE_GAP;
 	const captionWidth = MARGIN_LEFT + TEXT_WIDTH - textLeft;
 	const lines = [
-		{ text: GIROCODE_TITLE, font: ctx.bold },
-		...code.lines.flatMap((line) =>
+		...wrap(ctx.bold, BODY_SIZE, title, captionWidth).map((text) => ({ text, font: ctx.bold })),
+		...caption.flatMap((line) =>
 			wrap(ctx.regular, BODY_SIZE, line, captionWidth).map((text) => ({ text, font: ctx.regular }))
 		)
 	];
@@ -335,7 +337,6 @@ function writeGiroCode(ctx: Context, code: GiroCode): void {
 	ensureSpace(ctx, height);
 	const { page, y: top } = ctx.cursor;
 
-	const modules = giroCodeModules(code.payload);
 	page.drawSvgPath(modulesPath(modules), {
 		x: MARGIN_LEFT,
 		y: top,
@@ -354,10 +355,21 @@ function writeGiroCode(ctx: Context, code: GiroCode): void {
 	ctx.cursor.y -= height + LINE_HEIGHT;
 }
 
+/** The code at the left, the transfer in words beside it; kept together on one page. */
+function writeGiroCode(ctx: Context, code: GiroCode): void {
+	writeQrBlock(ctx, giroCodeModules(code.payload), GIROCODE_TITLE, code.lines);
+}
+
+/** A link or text QR code with its own heading and caption lines. */
+function writeQrCode(ctx: Context, code: QrBlock): void {
+	writeQrBlock(ctx, encode(code.payload, { ecc: 'M', border: 0 }).data, code.title, code.lines);
+}
+
 function writeBlock(ctx: Context, block: LetterBlock): void {
 	if ('paragraph' in block) writeParagraph(ctx, block.paragraph, ctx.regular);
 	else if ('table' in block) writeTable(ctx, block.table);
-	else writeGiroCode(ctx, block.giroCode);
+	else if ('giroCode' in block) writeGiroCode(ctx, block.giroCode);
+	else writeQrCode(ctx, block.qrCode);
 }
 
 /** Sender, window field, date and subject of the first page; leaves the cursor below the subject. */

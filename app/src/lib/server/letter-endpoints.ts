@@ -13,7 +13,8 @@ export function letterTextEndpoints<Params extends Partial<Record<string, string
 	load: (
 		db: Database,
 		accountId: string,
-		params: Params
+		params: Params,
+		url: URL
 	) => Promise<{ letter: Letter } | undefined>,
 	update: (
 		db: Database,
@@ -23,9 +24,9 @@ export function letterTextEndpoints<Params extends Partial<Record<string, string
 	) => Promise<LetterTextResult | undefined>
 ): { GET: RequestHandler<Params>; PUT: RequestHandler<Params> } {
 	return {
-		GET: async ({ locals, params }) => {
+		GET: async ({ locals, params, url }) => {
 			const accountId = requireAccount(locals);
-			const result = await load(locals.db, accountId, params);
+			const result = await load(locals.db, accountId, params, url);
 			if (!result) error(404, missing);
 			return json({ ...result.letter, blocks: blocksOf(result.letter) });
 		},

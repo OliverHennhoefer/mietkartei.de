@@ -173,7 +173,7 @@
 	// applicant or tenant is their guest: they stand without the website's frame and bring their own
 	// short footer.
 	const guestPage = $derived(
-		['/selbstauskunft/', '/besichtigung/', '/mieterportal/'].some((prefix) =>
+		['/selbstauskunft/', '/besichtigung/', '/termin/', '/mieterportal/'].some((prefix) =>
 			page.url.pathname.startsWith(prefix)
 		)
 	);

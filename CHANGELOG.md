@@ -14,6 +14,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Neu
 
+- Allgemeine **Terminvergabe** unter **Termine & Fristen → Terminvergabe** (bisher **Fristen**): Für wiederkehrende oder einmalige Termine wie Rauchwarnmelderprüfungen, Wartungen oder Zählerablesungen legst du Zeitfenster an und erhältst einen öffentlichen Buchungslink sowie einen fertigen Aushang als PDF mit QR-Code, Link und Kontaktdaten, dessen Text sich direkt im Vorschau-Dialog anpassen lässt. Bewohner oder Gäste buchen ohne Konto mit Name, Kontakt und optionalem Hinweis zur Wohnung, erhalten eine `.ics`-Kalenderdatei und einen eigenen Link zum Verlegen oder Absagen. Bestehende Besichtigungstermine in der Neuvermietung bleiben unverändert ([#511](https://github.com/OliverHennhoefer/mietkartei.de/pull/511)).
 - Hinweise auf neue Versionen für selbst gehostete Installationen (Docker/NAS und Cloudflare): Kontoinhaber sehen an der Versionsnummer unten in der Seitenleiste einen Zähler für verpasste Releases und unter **Einstellungen → Updates** die deutschen Versionshinweise samt passender Anleitung zum Aktualisieren. Die Prüfung läuft einmal am Tag sowie per Klick auf **Nach Updates suchen** gegen `https://mietkartei.de/releases.json`, ohne Kontodaten zu übertragen; mit `UPDATE_CHECK_URL=off` lässt sie sich abschalten ([#507](https://github.com/OliverHennhoefer/mietkartei.de/issues/507)).
 
 ## [0.13.1] - 2026-12-21

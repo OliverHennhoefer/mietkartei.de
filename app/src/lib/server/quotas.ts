@@ -21,6 +21,9 @@ import {
 	lettings,
 	viewingSlots,
 	applicants,
+	appointments,
+	appointmentSlots,
+	appointmentBookings,
 	associationStatements,
 	taxYears,
 	invitations,
@@ -102,6 +105,9 @@ export const QUOTAS = {
 	viewingSlots: { table: viewingSlots, max: 10_000, label: 'Besichtigungstermine' },
 	/** Deleted again after the retention period, so this only bounds a burst. */
 	applicants: { table: applicants, max: 20_000, label: 'Mietinteressenten' },
+	appointments: { table: appointments, max: 2_000, label: 'Terminvergaben' },
+	appointmentSlots: { table: appointmentSlots, max: 10_000, label: 'Termine' },
+	appointmentBookings: { table: appointmentBookings, max: 50_000, label: 'Terminbuchungen' },
 	associationStatements: {
 		table: associationStatements,
 		max: 5_000,

@@ -30,6 +30,7 @@ export const viewerPrefixes = [
 	'/erinnerung/',
 	'/selbstauskunft/',
 	'/besichtigung/',
+	'/termin/',
 	'/mieterportal/',
 	'/passwort-zuruecksetzen/',
 	'/e-mail-bestaetigen/',

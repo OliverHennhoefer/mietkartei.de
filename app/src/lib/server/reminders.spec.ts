@@ -185,7 +185,13 @@ describe('the letters of a lease', () => {
 		});
 		const after = (await reminderLetter(db, 'a', leaseId, result.id))!.letter.blocks!;
 		const kind = (block: LetterBlock) =>
-			'table' in block ? 'table' : 'giroCode' in block ? 'giroCode' : block.paragraph;
+			'table' in block
+				? 'table'
+				: 'giroCode' in block
+					? 'giroCode'
+					: 'qrCode' in block
+						? 'qrCode'
+						: block.paragraph;
 		expect(after.filter((block) => !('giroCode' in block)).map(kind)).toEqual([
 			paragraphs[0],
 			paragraphs[1],

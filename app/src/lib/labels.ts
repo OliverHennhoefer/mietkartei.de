@@ -351,6 +351,8 @@ export const auditEntityLabels: Record<string, string> = {
 	serviceProvider: 'Dienstleister',
 	letting: 'Neuvermietung',
 	applicant: 'Mietinteressent',
+	appointment: 'Terminvergabe',
+	appointment_booking: 'Terminbuchung',
 	tenant_portal: 'Mieterportal',
 	tenant_meter_report: 'Gemeldeter Zählerstand',
 	expense: 'Ausgabe',

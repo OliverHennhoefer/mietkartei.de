@@ -2557,6 +2557,102 @@ export const assistantBudget = sqliteTable('assistant_budget', {
 });
 
 /**
+ * General appointment booking (Terminvergabe), e.g. annual smoke detector checks, maintenance
+ * access or meter readings. Optional property link provides the address on the booking page and
+ * printable notice; bookingCode stays stored so the QR code on the editable notice can be
+ * rendered again whenever the landlord prints it (null while locked).
+ */
+export const appointments = sqliteTable(
+	'appointments',
+	{
+		id: id(),
+		accountId: accountId(),
+		title: text('title').notNull(),
+		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
+		/** Email address or phone number shown on the notice and booking page for questions. */
+		contact: text('contact'),
+		/** Optional note shown on the booking page and in the default notice text. */
+		note: text('note'),
+		/** Custom paragraphs of the printable notice, joined by blank lines; null uses the default. */
+		noticeText: text('notice_text'),
+		/** Random code for /termin/<code>, stored so the QR notice stays printable; null when locked. */
+		bookingCode: text('booking_code'),
+		/** ISO date when the Terminvergabe was closed; null while open. */
+		closedAt: text('closed_at'),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('appointments_account_id_idx').on(table.accountId),
+		index('appointments_property_id_idx').on(table.propertyId),
+		uniqueIndex('appointments_booking_code_unique')
+			.on(table.bookingCode)
+			.where(sql`${table.bookingCode} is not null`)
+	]
+);
+
+/**
+ * Time slot of a Terminvergabe that guests book themselves through /termin/<code>.
+ */
+export const appointmentSlots = sqliteTable(
+	'appointment_slots',
+	{
+		id: id(),
+		accountId: accountId(),
+		appointmentId: text('appointment_id')
+			.notNull()
+			.references(() => appointments.id, { onDelete: 'no action' }),
+		/** Local time as YYYY-MM-DDTHH:MM, like viewing_slots.starts_at. */
+		startsAt: text('starts_at').notNull(),
+		minutes: integer('minutes').notNull(),
+		capacity: integer('capacity').notNull().default(1),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('appointment_slots_account_id_idx').on(table.accountId),
+		index('appointment_slots_appointment_id_idx').on(table.appointmentId),
+		uniqueIndex('appointment_slots_appointment_starts_unique').on(
+			table.appointmentId,
+			table.startsAt
+		)
+	]
+);
+
+/**
+ * Active booking of an appointment slot. Only the hash of the guest's manage/cancel token is
+ * stored; cancelling a booking deletes the row immediately so no guest PII lingers.
+ */
+export const appointmentBookings = sqliteTable(
+	'appointment_bookings',
+	{
+		id: id(),
+		accountId: accountId(),
+		appointmentId: text('appointment_id')
+			.notNull()
+			.references(() => appointments.id, { onDelete: 'no action' }),
+		slotId: text('slot_id').references(() => appointmentSlots.id, { onDelete: 'no action' }),
+		/** Local time as YYYY-MM-DDTHH:MM. */
+		startsAt: text('starts_at').notNull(),
+		firstName: text('first_name').notNull(),
+		lastName: text('last_name').notNull(),
+		email: text('email'),
+		phone: text('phone'),
+		/** Optional unit or short note entered by the person booking (e.g. "2. OG links"). */
+		note: text('note'),
+		/** Hash of the personal manage/move/cancel link /termin/buchung/<token>. */
+		tokenHash: text('token_hash'),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('appointment_bookings_account_id_idx').on(table.accountId),
+		index('appointment_bookings_appointment_id_idx').on(table.appointmentId),
+		index('appointment_bookings_slot_id_idx').on(table.slotId),
+		uniqueIndex('appointment_bookings_token_unique')
+			.on(table.tokenHash)
+			.where(sql`${table.tokenHash} is not null`)
+	]
+);
+
+/**
  * The verbs used in audit_log.action. The column is plain text so a feature can add a verb
  * without a schema change.
  */

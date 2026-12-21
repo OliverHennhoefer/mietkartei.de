@@ -244,12 +244,23 @@ describe('checkForUpdates, pendingUpdateCount and updateOverview', () => {
 		expect((await updateOverview(db, '0.13.1')).latestVersion).toBeNull();
 		expect(localReleases().length).toBeGreaterThan(10);
 
-		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(sampleFeed));
+		const futureFeed = {
+			releases: [
+				{
+					version: '99.0.0',
+					date: '2026-12-30',
+					url: 'https://github.com/OliverHennhoefer/mietkartei.de/releases/tag/v99.0.0',
+					sections: [{ title: 'Neu', items: ['Fernes Update.'] }]
+				},
+				...sampleFeed.releases
+			]
+		};
+		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(futureFeed));
 		await checkForUpdates(db, { force: true, fetcher });
 		const prerelease = await updateOverview(db, '0.14.0-rc1');
 		expect(prerelease.pendingCount).toBe(0);
 		expect(prerelease.pendingReleases).toEqual([]);
-		expect(prerelease.installedReleases.map((r) => r.version)).not.toContain('0.15.0');
+		expect(prerelease.installedReleases.map((r) => r.version)).not.toContain('99.0.0');
 	});
 
 	it('builds the overview with pending releases separated from installed releases', async () => {
