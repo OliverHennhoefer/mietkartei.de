@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { decodeCsv, parseCsv } from '../csv';
 import { expenseCategories, expenses } from './db/schema';
@@ -79,7 +79,7 @@ const sorted = (entries: Entry[]) =>
 describe('readable expenses table (property)', () => {
 	it('imports back into the same expenses, signs included', async () => {
 		await fc.assert(
-			fc.asyncProperty(ledger, async (entries) => {
+			fc.property(ledger, async (entries) => {
 				expect(sorted(await roundTrip(entries))).toEqual(sorted(entries));
 			}),
 			{ numRuns: 200 }
