@@ -928,3 +928,53 @@ What the tax overview of a property needs per calendar year beyond the bookings:
 | `year`         | integer              | yes      |                                                        |
 | `loanInterest` | integer              |          | Schuldzinsen of the year in cents; null = not entered. |
 | `createdAt`    | timestamp (ISO 8601) |          |                                                        |
+
+### `appointments`
+
+General appointment booking (Terminvergabe), e.g. annual smoke detector checks, maintenance access or meter readings. Optional property link provides the address on the booking page and printable notice; bookingCode stays stored so the QR code on the editable notice can be rendered again whenever the landlord prints it (null while locked).
+
+| Field         | Type                 | Required | Description                                                                                |
+| ------------- | -------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `id`          | text                 |          |                                                                                            |
+| `accountId`   | text                 | yes      | References `accounts.id`.                                                                  |
+| `title`       | text                 | yes      |                                                                                            |
+| `propertyId`  | text                 |          | References `properties.id`.                                                                |
+| `contact`     | text                 |          | Email address or phone number shown on the notice and booking page for questions.          |
+| `note`        | text                 |          | Optional note shown on the booking page and in the default notice text.                    |
+| `noticeText`  | text                 |          | Custom paragraphs of the printable notice, joined by blank lines; null uses the default.   |
+| `bookingCode` | text                 |          | Random code for /termin/<code>, stored so the QR notice stays printable; null when locked. |
+| `closedAt`    | text                 |          | ISO date when the Terminvergabe was closed; null while open.                               |
+| `createdAt`   | timestamp (ISO 8601) |          |                                                                                            |
+
+### `appointment_slots`
+
+Time slot of a Terminvergabe that guests book themselves through /termin/<code>.
+
+| Field           | Type                 | Required | Description                                                   |
+| --------------- | -------------------- | -------- | ------------------------------------------------------------- |
+| `id`            | text                 |          |                                                               |
+| `accountId`     | text                 | yes      | References `accounts.id`.                                     |
+| `appointmentId` | text                 | yes      | References `appointments.id`.                                 |
+| `startsAt`      | text                 | yes      | Local time as YYYY-MM-DDTHH:MM, like viewing_slots.starts_at. |
+| `minutes`       | integer              | yes      |                                                               |
+| `capacity`      | integer              |          |                                                               |
+| `createdAt`     | timestamp (ISO 8601) |          |                                                               |
+
+### `appointment_bookings`
+
+Active booking of an appointment slot. Only the hash of the guest's manage/cancel token is stored; cancelling a booking deletes the row immediately so no guest PII lingers.
+
+| Field           | Type                 | Required | Description                                                                     |
+| --------------- | -------------------- | -------- | ------------------------------------------------------------------------------- |
+| `id`            | text                 |          |                                                                                 |
+| `accountId`     | text                 | yes      | References `accounts.id`.                                                       |
+| `appointmentId` | text                 | yes      | References `appointments.id`.                                                   |
+| `slotId`        | text                 |          | References `appointment_slots.id`.                                              |
+| `startsAt`      | text                 | yes      | Local time as YYYY-MM-DDTHH:MM.                                                 |
+| `firstName`     | text                 | yes      |                                                                                 |
+| `lastName`      | text                 | yes      |                                                                                 |
+| `email`         | text                 |          |                                                                                 |
+| `phone`         | text                 |          |                                                                                 |
+| `note`          | text                 |          | Optional unit or short note entered by the person booking (e.g. "2. OG links"). |
+| `tokenHash`     | text                 |          | Hash of the personal manage/move/cancel link /termin/buchung/<token>.           |
+| `createdAt`     | timestamp (ISO 8601) |          |                                                                                 |
