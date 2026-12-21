@@ -330,9 +330,135 @@ describe('editable Aushang notice with QR code', () => {
 
 		// Reset restores auto-generated default paragraphs.
 		expect(await resetAppointmentNoticeText(db, contextA, appointment.id)).toBe(true);
+		expect(await resetAppointmentNoticeText(db, contextA, appointment.id)).toBe(false);
 		const reset = await appointmentNoticeLetter(db, 'a', appointment.id, origin, customDate);
 		expect(reset!.letter.blocks?.filter((item) => 'paragraph' in item)[0]?.paragraph).toBe(
 			'Sehr geehrte Bewohnerinnen und Bewohner,'
 		);
+
+		// Invalid or unchanged notice edits return cleanly without error.
+		expect(await updateAppointmentNoticeText(db, contextA, appointment.id, [])).toMatchObject({
+			ok: false
+		});
+		const same = await updateAppointmentNoticeText(db, contextA, appointment.id, ['Nur ein Satz.']);
+		expect(same).toEqual({ ok: true, text: 'Nur ein Satz.' });
+		expect(
+			await updateAppointmentNoticeText(db, contextA, appointment.id, ['Nur ein Satz.'])
+		).toEqual({ ok: true, text: 'Nur ein Satz.' });
+
+		// Notice without property, contact, or active booking link omits QR block and uses generic recipient.
+		const bare = await createAppointment(db, contextA, {
+			title: 'Heizungswartung',
+			propertyId: null,
+			contact: null,
+			note: null
+		});
+		if (!bare.ok) throw new Error('no bare appointment');
+		await revokeAppointmentLink(db, contextA, bare.id);
+		const bareLetter = await appointmentNoticeLetter(db, 'a', bare.id, origin, customDate);
+		expect(bareLetter!.letter.recipient).toEqual(['An alle Bewohnerinnen und Bewohner']);
+		expect(bareLetter!.letter.blocks?.some((item) => 'qrCode' in item)).toBe(false);
+		expect(await appointmentNoticeLetter(db, 'a', 'missing', origin, customDate)).toBeUndefined();
+	});
+
+	it('covers multi-booking listing, slot/booking edge cases and calendar fallbacks', async () => {
+		const { appointment, code } = await setupAppointment(false);
+		// Re-adding exact same times skips all; adding one new slot logs singular text.
+		expect(await addAppointmentSlots(db, contextA, appointment.id, block())).toBe(0);
+		expect(
+			await addAppointmentSlots(
+				db,
+				contextA,
+				appointment.id,
+				block({ from: '10:00', to: '10:15', minutes: 15, capacity: 2 })
+			)
+		).toBe(1);
+		const allSlots = await listAppointmentSlots(db, 'a', appointment.id);
+		const groupSlot = allSlots.find((slot) => slot.capacity === 2)!;
+		const singleSlot = allSlots.find((slot) => slot.capacity === 1)!;
+
+		// Two guests in the same capacity-2 slot test Map grouping and listAppointments counts.
+		const first = await bookAppointment(db, code, guest(groupSlot.id, { firstName: 'Clara' }), now);
+		const second = await bookAppointment(
+			db,
+			code,
+			guest(groupSlot.id, { firstName: 'David', email: null, phone: '0170 555555' }),
+			now
+		);
+		expect(first.ok && second.ok).toBe(true);
+		const slotsWithBookings = await listAppointmentSlots(db, 'a', appointment.id);
+		expect(slotsWithBookings.find((s) => s.id === groupSlot.id)?.booked).toHaveLength(2);
+
+		// Second appointment (closed) verifies open-before-closed sorting in listAppointments.
+		const secondApp = await createAppointment(db, contextA, {
+			title: 'Abgeschlossen',
+			propertyId: null,
+			contact: null,
+			note: null
+		});
+		if (!secondApp.ok) throw new Error('no second appointment');
+		await closeAppointment(db, contextA, secondApp.id, '2026-11-10');
+		const listed = await listAppointments(db, 'a', now);
+		expect(listed.map((row) => row.id)).toEqual([appointment.id, secondApp.id]);
+		expect(listed[0].bookingCount).toBe(2);
+
+		// Invalid codes/tokens/slotIds and closed-appointment guards.
+		expect(await bookAppointment(db, 'invalid-code', guest(singleSlot.id), now)).toEqual({
+			ok: false,
+			reason: 'invalid'
+		});
+		expect(await bookAppointment(db, code, guest('nonexistent-slot'), now)).toEqual({
+			ok: false,
+			reason: 'invalid'
+		});
+		expect(await moveAppointmentBooking(db, 'invalid-token', singleSlot.id, now)).toEqual({
+			ok: false,
+			reason: 'invalid'
+		});
+		if (first.ok && second.ok) {
+			// Booking full singleSlot then attempting move returns 'full'.
+			const third = await bookAppointment(
+				db,
+				code,
+				guest(singleSlot.id, { firstName: 'Emil' }),
+				now
+			);
+			expect(third.ok).toBe(true);
+			expect(await moveAppointmentBooking(db, first.token, singleSlot.id, now)).toEqual({
+				ok: false,
+				reason: 'full'
+			});
+			expect(await moveAppointmentBooking(db, first.token, 'unknown-slot', now)).toEqual({
+				ok: false,
+				reason: 'invalid'
+			});
+			expect(
+				await moveAppointmentBooking(
+					db,
+					first.token,
+					singleSlot.id,
+					new Date('2026-11-17T08:05:00Z')
+				)
+			).toEqual({ ok: false, reason: 'past' });
+
+			// Calendar fallback when slot is missing and appointment has no note/contact.
+			const bookedPage = (await appointmentBookingByToken(db, first.token, now))!;
+			const fallbackIcs = appointmentBookingCalendar(
+				{
+					...bookedPage,
+					slot: undefined,
+					appointment: { ...bookedPage.appointment, note: null, contact: null }
+				},
+				now
+			);
+			expect(fallbackIcs).toContain('SUMMARY:Rauchwarnmelderprüfung 2026');
+			expect(fallbackIcs).not.toContain('DESCRIPTION:');
+		}
+
+		// Delete slot on missing appointment, cancel booking / notice edits on closed appointment.
+		expect(await deleteAppointmentSlot(db, contextA, 'missing', singleSlot.id)).toBe(false);
+		expect(await cancelBookingByLandlord(db, contextA, secondApp.id, 'any')).toBe(false);
+		expect(await updateAppointmentNoticeText(db, contextA, secondApp.id, ['Text'])).toBeUndefined();
+		expect(await resetAppointmentNoticeText(db, contextA, secondApp.id)).toBe(false);
 	});
 });
