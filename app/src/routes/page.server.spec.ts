@@ -232,6 +232,19 @@ describe('start page reminders', () => {
 			'1\u00a0weitere Einheit ohne Mietvertrag'
 		]);
 	});
+
+	it('does not ask for a lease on a unit with an upcoming lease', async () => {
+		const id = await bankAccount('Mietkonto', 'DE02120300000000202051');
+		await transaction(id, '2026-03-05', 'matched');
+		const future = await seedUnit(db, 'a', { name: 'Zukunft' });
+		await seedLease(db, 'a', future.unitId, { startDate: '2026-05-01' });
+		const vacant = await seedUnit(db, 'a', { name: 'Leer' });
+		expect(
+			(await reminders())
+				.filter((reminder) => reminder.kind === 'vacancy')
+				.map((reminder) => reminder.id)
+		).toEqual([`vacancy:${vacant.unitId}`]);
+	});
 });
 
 describe('fristen', () => {
