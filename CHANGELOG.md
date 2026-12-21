@@ -10,6 +10,13 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.14.0] - 2026-12-21
+
+### Neu
+
+- Allgemeine **Terminvergabe** unter **Termine & Fristen → Terminvergabe**: Für wiederkehrende oder einmalige Termine wie Rauchwarnmelderprüfungen, Wartungen oder Zählerablesungen legst du Zeitfenster an und erhältst einen öffentlichen Buchungslink sowie einen fertigen Aushang als PDF mit QR-Code, Link und Kontaktdaten, dessen Text sich direkt im Vorschau-Dialog anpassen lässt. Bewohner oder Gäste buchen ohne Konto mit Name, Kontakt und optionalem Hinweis zur Wohnung, erhalten eine `.ics`-Kalenderdatei und einen eigenen Link zum Verlegen oder Absagen. Bestehende Besichtigungstermine in der Neuvermietung bleiben unverändert.
+- Update-Hinweise und Änderungsprotokoll direkt in der App für selbst gehostete Installationen unter **Einstellungen → Updates** ([#508](https://github.com/OliverHennhoefer/mietkartei.de/pull/508)).
+
 ## [0.13.1] - 2026-12-21
 
 ### Behoben
@@ -355,7 +362,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.1...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.11.0...v0.12.0
