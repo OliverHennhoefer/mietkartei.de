@@ -1,5 +1,4 @@
 <script lang="ts">
-	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import type { PageProps } from './$types';
 
@@ -12,7 +11,7 @@
 	const soon = (date: string) => daysBetween(data.today, date) <= 14;
 </script>
 
-<PageHeader title="Fristen" />
+<h2 class="visually-hidden">Fristen</h2>
 
 {#if data.deadlines.length === 0}
 	<p class="muted">In den nächsten zwölf Monaten steht keine Frist an.</p>

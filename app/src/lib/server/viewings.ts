@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
-import { formatDate, localMinute, today, weekday } from '../dates';
+import { formatDate, localMinute, today } from '../dates';
 import { isOpenStatus, openStatuses } from '../domain/applicants';
+import { calendarEvent, slotEnd, slotLabel } from '../domain/appointments';
 import { personName } from '../format';
 import { slotStarts, type BookingInput, type ViewingSlotsInput } from '../forms/lettings';
 import { landlordAddress } from './accounts';
@@ -22,21 +23,7 @@ import { assertQuota } from './quotas';
 // theirs.
 
 export type ViewingSlot = typeof viewingSlots.$inferSelect;
-
-const weekdayNames = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-
-/** How a slot reads: "Do., 10.12.2026, 17:30–17:50 Uhr". */
-export function slotLabel(slot: Pick<ViewingSlot, 'startsAt' | 'minutes'>): string {
-	const day = slot.startsAt.slice(0, 10);
-	return `${weekdayNames[weekday(day)]}., ${formatDate(day)}, ${slot.startsAt.slice(11)}–${slotEnd(slot)} Uhr`;
-}
-
-/** The end of a slot as HH:MM. */
-export function slotEnd(slot: Pick<ViewingSlot, 'startsAt' | 'minutes'>): string {
-	const start = Number(slot.startsAt.slice(11, 13)) * 60 + Number(slot.startsAt.slice(14, 16));
-	const end = start + slot.minutes;
-	return `${String(Math.floor(end / 60) % 24).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
-}
+export { slotEnd, slotLabel };
 
 export type SlotRow = ViewingSlot & {
 	/**
@@ -578,33 +565,13 @@ export function bookingCalendar(page: BookedPage, now = new Date()): string | un
 	const slot =
 		page.slot ?? (applicant.viewingAt ? { startsAt: applicant.viewingAt, minutes: 30 } : undefined);
 	if (!slot) return undefined;
-	const compact = (value: string) => value.replace(/[-:]/g, '');
-	const end = `${slot.startsAt.slice(0, 11)}${slotEnd(slot)}`;
-	const escape = (value: string) =>
-		value
-			.replace(/\\/g, '\\\\')
-			.replace(/;/g, '\\;')
-			.replace(/,/g, '\\,')
-			// A line break would end the content line and could start a property of its own.
-			.replace(/\r?\n/g, '\\n');
-	const lines = [
-		'BEGIN:VCALENDAR',
-		'VERSION:2.0',
-		'PRODID:-//mietkartei//Besichtigung//DE',
-		'METHOD:PUBLISH',
-		'BEGIN:VEVENT',
-		`UID:viewing-${page.applicant.id}@mietkartei`,
-		`DTSTAMP:${now
-			.toISOString()
-			.replace(/[-:]/g, '')
-			.replace(/\.\d{3}/, '')}`,
-		// Floating local times: the viewing is at that clock time wherever the calendar is.
-		`DTSTART:${compact(slot.startsAt)}00`,
-		`DTEND:${compact(end)}00`,
-		`SUMMARY:${escape(`Besichtigung ${letting.unit.name}`)}`,
-		`LOCATION:${escape(`${address.street}, ${address.postalCode} ${address.city}`)}`,
-		'END:VEVENT',
-		'END:VCALENDAR'
-	];
-	return lines.join('\r\n') + '\r\n';
+	return calendarEvent({
+		prodId: '-//mietkartei//Besichtigung//DE',
+		uid: `viewing-${page.applicant.id}@mietkartei`,
+		summary: `Besichtigung ${letting.unit.name}`,
+		location: `${address.street}, ${address.postalCode} ${address.city}`,
+		startsAt: slot.startsAt,
+		minutes: slot.minutes,
+		now
+	});
 }

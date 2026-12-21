@@ -7,6 +7,9 @@ import {
 	allocationKeys,
 	apiKeys,
 	applicants,
+	appointmentBookings,
+	appointmentSlots,
+	appointments,
 	associationStatements,
 	auditLog,
 	bankAccounts,
@@ -165,6 +168,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		properties,
 		[
 			[allocationKeys.propertyId, 'delete'],
+			[appointments.propertyId, 'clear'],
 			[associationStatements.propertyId, 'delete'],
 			[billingCircles.propertyId, 'delete'],
 			[contraAccounts.propertyId, 'clear'],
@@ -180,6 +184,14 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[units.propertyId, 'delete']
 		]
 	],
+	[
+		appointments,
+		[
+			[appointmentBookings.appointmentId, 'delete'],
+			[appointmentSlots.appointmentId, 'delete']
+		]
+	],
+	[appointmentSlots, [[appointmentBookings.slotId, 'clear']]],
 	// A reversal goes with the charge it reverses; reversals are never reversed themselves.
 	[rentCharges, [[rentCharges.reversesChargeId, 'delete']]],
 	[

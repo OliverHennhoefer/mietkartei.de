@@ -161,7 +161,8 @@ const writablePrefixes = [
 	'/e-mail-bestaetigen/',
 	'/registrieren/',
 	'/selbstauskunft/',
-	'/besichtigung/'
+	'/besichtigung/',
+	'/termin/'
 ];
 
 /**

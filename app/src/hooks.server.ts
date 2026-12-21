@@ -42,6 +42,8 @@ const publicPrefixes = [
 	// credential.
 	'/selbstauskunft/',
 	'/besichtigung/',
+	// Guests book general appointments (Terminvergabe) with the booking code or personal token.
+	'/termin/',
 	// Tenants open their Mieterportal the same way.
 	'/mieterportal/'
 ];
@@ -69,12 +71,13 @@ const authPrefixes = [
 ];
 
 /**
- * The bucket a post counts toward, or null for one that is not limited. Mieterportal posts get
- * their own: tenants often share the landlord's connection (family, one house), and reporting a
- * few Zählerstände must not lock the landlord out of signing in, nor the other way round.
+ * The bucket a post counts toward, or null for one that is not limited. Mieterportal and general
+ * appointment booking posts get their own: tenants often share the landlord's connection (family,
+ * one house), and reporting readings or booking slots must not lock the landlord out of signing
+ * in, nor the other way round.
  */
 function limitBucket(pathname: string): 'auth' | 'portal' | null {
-	if (pathname.startsWith('/mieterportal/')) return 'portal';
+	if (pathname.startsWith('/mieterportal/') || pathname.startsWith('/termin/')) return 'portal';
 	return isAuthPath(pathname) ? 'auth' : null;
 }
 

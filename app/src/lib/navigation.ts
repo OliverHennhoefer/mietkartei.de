@@ -18,7 +18,7 @@ export const navGroups: NavGroup[] = [
 		label: 'Alltag',
 		sections: [
 			{ href: '/aufgaben', label: 'Aufgaben', icon: 'check' },
-			{ href: '/fristen', label: 'Fristen', icon: 'calendar', optional: true },
+			{ href: '/fristen', label: 'Termine & Fristen', icon: 'calendar', optional: true },
 			{ href: '/auswertung', label: 'Auswertung', icon: 'trend', optional: true }
 		]
 	},

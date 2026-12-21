@@ -22,7 +22,17 @@ export type PdfTable = {
 	title?: string;
 };
 
-export type LetterBlock = { paragraph: string } | { table: PdfTable } | { giroCode: GiroCode };
+export type QrBlock = {
+	/** Text or URL encoded in the QR code. */
+	payload: string;
+	/** Bold heading beside the code. */
+	title: string;
+	/** Caption lines below the heading (e.g. the readable URL and contact details). */
+	lines: string[];
+};
+
+export type LetterBlock =
+	{ paragraph: string } | { table: PdfTable } | { giroCode: GiroCode } | { qrCode: QrBlock };
 
 export type Letter = {
 	/** Name and address of the landlord; the first line is also the small sender line above the window. */

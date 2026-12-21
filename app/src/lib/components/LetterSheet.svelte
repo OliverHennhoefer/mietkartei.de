@@ -4,9 +4,10 @@
 		columnWidths,
 		type Letter,
 		type LetterBlock,
-		type PdfTable
+		type PdfTable,
+		type QrBlock
 	} from '#lib/domain/letters.ts';
-	import { modulesPath } from '#lib/domain/qr.ts';
+	import { modulesPath, qrPath } from '#lib/domain/qr.ts';
 
 	// A letter as an A4 sheet in HTML, laid out like renderLetter draws it (DIN 5008 form B, the
 	// measures of pdf.ts), so its text can be edited where it stands. The paragraphs are editable;
@@ -25,7 +26,7 @@
 	const blocks = $derived.by(() => {
 		let index = 0;
 		return letter.blocks.map(
-			(block): { paragraph?: number; table?: PdfTable; giroCode?: GiroCode } =>
+			(block): { paragraph?: number; table?: PdfTable; giroCode?: GiroCode; qrCode?: QrBlock } =>
 				'paragraph' in block ? { paragraph: index++ } : block
 		);
 	});
@@ -111,6 +112,17 @@
 						<div>
 							<div class="girocode-title">Bequem überweisen: mit der Banking-App scannen</div>
 							{#each block.giroCode.lines as line, index (index)}<div>{line}</div>{/each}
+						</div>
+					</div>
+				{:else if block.qrCode}
+					{@const code = qrPath(block.qrCode.payload)}
+					<div class="girocode">
+						<svg viewBox="0 0 {code.size} {code.size}" role="img" aria-label="QR-Code">
+							<path d={code.path} />
+						</svg>
+						<div>
+							<div class="girocode-title">{block.qrCode.title}</div>
+							{#each block.qrCode.lines as line, index (index)}<div>{line}</div>{/each}
 						</div>
 					</div>
 				{/if}
