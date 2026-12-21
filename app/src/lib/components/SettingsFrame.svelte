@@ -12,8 +12,13 @@
 </script>
 
 <SettingsDialog
-	sections={settingsSections(page.data.role, page.data.billingEnabled)}
+	sections={settingsSections(
+		page.data.role,
+		page.data.billingEnabled,
+		!page.data.hosted && !page.data.demo
+	)}
 	current={settingsSectionOf(page.url.pathname)?.href}
+	pendingUpdates={page.data.pendingUpdates ?? 0}
 	onclose={() => goto(resolve('/'))}
 >
 	{@render children()}

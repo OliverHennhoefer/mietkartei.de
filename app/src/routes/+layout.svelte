@@ -28,6 +28,7 @@
 	import AuditLog from './einstellungen/protokoll/+page.svelte';
 	import PriceIndex from './einstellungen/vpi/+page.svelte';
 	import Appearance from './einstellungen/darstellung/+page.svelte';
+	import Updates from './einstellungen/updates/+page.svelte';
 
 	let { data, children }: LayoutProps = $props();
 	let open = $state(false);
@@ -59,6 +60,7 @@
 		'/einstellungen/ki-assistenten': AiAssistants,
 		'/einstellungen/datenuebernahme': DataImport,
 		'/abo': Subscription,
+		'/einstellungen/updates': Updates,
 		'/einstellungen/konto': Account
 	};
 
@@ -163,7 +165,8 @@
 		data.notice && (home || data.notice.tone === 'danger') ? data.notice : undefined
 	);
 	const notices = $derived(!!notice || (home && (data.demo || data.role === 'viewer')));
-	const sections = $derived(settingsSections(data.role, data.billingEnabled));
+	const selfHosted = $derived(!data.hosted && !data.demo);
+	const sections = $derived(settingsSections(data.role, data.billingEnabled, selfHosted));
 	// A settings page opened by its address renders the dialog itself (see SettingsFrame).
 	const onSettingsPage = $derived(!!settingsSectionOf(page.url.pathname));
 	// The Selbstauskunft, the viewing booking and the Mieterportal belong to the landlord, and the
@@ -410,13 +413,34 @@
 								}}><Icon name="message" size={13} />Feedback</button
 							>
 						{/if}
-						<a
-							href="https://github.com/OliverHennhoefer/mietkartei.de/releases"
-							target="_blank"
-							rel="noreferrer"
-							aria-label="Version {__APP_VERSION__}, Versionshinweise auf GitHub (neuer Tab)"
-							>Version {__APP_VERSION__}</a
-						>
+						{#if selfHosted && data.role === 'owner'}
+							<a
+								href={resolve('/einstellungen/updates')}
+								class="nav-version-link"
+								onclick={(event) => {
+									open = false;
+									settingsLink(event, '/einstellungen/updates', false);
+								}}
+								aria-label={data.pendingUpdates > 0
+									? `Version ${__APP_VERSION__}, ${data.pendingUpdates === 1 ? '1 neues Update verfügbar' : `${data.pendingUpdates} neue Updates verfügbar`}`
+									: `Version ${__APP_VERSION__}, Softwareupdates und Änderungen`}
+							>
+								<span>Version {__APP_VERSION__}</span>
+								{#if data.pendingUpdates > 0}
+									<span class="update-badge" aria-hidden="true"
+										>{data.pendingUpdates > 9 ? '9+' : data.pendingUpdates}</span
+									>
+								{/if}
+							</a>
+						{:else}
+							<a
+								href="https://github.com/OliverHennhoefer/mietkartei.de/releases"
+								target="_blank"
+								rel="noreferrer"
+								aria-label="Version {__APP_VERSION__}, Versionshinweise auf GitHub (neuer Tab)"
+								>Version {__APP_VERSION__}</a
+							>
+						{/if}
 					</p>
 				</div>
 			</nav>
@@ -486,6 +510,7 @@
 		<SettingsDialog
 			{sections}
 			current={settings.href}
+			pendingUpdates={data.pendingUpdates}
 			onclose={closeSettings}
 			onselect={(event, href) => settingsLink(event, href, true)}
 		>

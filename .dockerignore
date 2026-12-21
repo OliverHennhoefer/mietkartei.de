@@ -4,6 +4,7 @@
 *
 !app/
 !assets/brand/
+!CHANGELOG.md
 !website/.well-known/security.txt
 !docs/index.md
 !docs/selbst-hosten.md

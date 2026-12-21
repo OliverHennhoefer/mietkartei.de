@@ -12,7 +12,9 @@ RUN npm ci --ignore-scripts
 COPY assets/brand /src/assets/brand
 # Served at /.well-known/security.txt.
 COPY website/.well-known/security.txt /src/website/.well-known/security.txt
-# What the chat assistant answers from (src/lib/server/assistant/knowledge.ts).
+# What the chat assistant answers from (src/lib/server/assistant/knowledge.ts) and the changelog
+# shown under Einstellungen → Updates (src/lib/server/updates.ts).
+COPY CHANGELOG.md /src/CHANGELOG.md
 COPY docs/index.md docs/selbst-hosten.md /src/docs/
 COPY docs/anleitungen /src/docs/anleitungen
 COPY website/ratgeber /src/website/ratgeber

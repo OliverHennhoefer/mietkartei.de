@@ -94,7 +94,8 @@ describe('POST /api/jobs', () => {
 			purgedDocuments: 0,
 			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
-			backedUpDatabase: 0
+			backedUpDatabase: 0,
+			checkedUpdates: 0
 		});
 		env.DEMO = false;
 		expect(await deadlineMails()).toEqual({
@@ -105,7 +106,8 @@ describe('POST /api/jobs', () => {
 			purgedDocuments: 0,
 			purgedFeedbackSends: 1,
 			backedUpDocuments: 0,
-			backedUpDatabase: 0
+			backedUpDatabase: 0,
+			checkedUpdates: 0
 		});
 		expect(await deadlineMails()).toEqual({
 			deadlineMails: 0,
@@ -115,7 +117,8 @@ describe('POST /api/jobs', () => {
 			purgedDocuments: 0,
 			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
-			backedUpDatabase: 0
+			backedUpDatabase: 0,
+			checkedUpdates: 0
 		});
 	});
 
@@ -140,6 +143,7 @@ describe('POST /api/jobs', () => {
 			purgedFeedbackSends: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0,
+			checkedUpdates: 0,
 			failed: ['deletedApplicants']
 		});
 		expect(logged).toHaveBeenCalledWith('[jobs] deletedApplicants failed:', expect.any(Error));

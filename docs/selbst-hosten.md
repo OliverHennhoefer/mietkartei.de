@@ -159,6 +159,10 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 
 Über „Feedback“ unten in der Seitenleiste schicken die Nutzer deiner Installation Wünsche und Fehler direkt an die Entwickler von mietkartei, nicht an dich. Das Formular sagt ihnen das. Dein Server leitet dazu Titel, Beschreibung und technische Angaben (Version, Art der Installation, Seite ohne Inhalte, Browser, Fenster- und Bildschirmgröße, ob sie als App installiert ist, Sprache, Zeitzone, Farbschema, Rolle im Konto) an `https://app.mietkartei.de/api/feedback` weiter, ohne E-Mail-Adresse und ohne Daten aus dem Konto. Jeder Nutzer kann höchstens drei Feedbacks am Tag schicken. Mit `FEEDBACK_URL=off` verschwindet das Formular.
 
+## Hinweise auf neue Versionen
+
+Einmal am Tag – und jederzeit per Klick unter **Einstellungen → Updates** – prüft eine selbst gehostete Installation (mit Docker oder bei Cloudflare) anhand von `https://mietkartei.de/releases.json`, ob neue stabile Versionen erschienen sind. Dabei werden keine Konto- oder Nutzerdaten übertragen. Liegen neuere Versionen vor, zeigt die Versionsnummer unten in der Seitenleiste die Anzahl der verpassten Releases an, und unter **Einstellungen → Updates** stehen die deutschen Versionshinweise samt Anleitung zum Aktualisieren. Mit `UPDATE_CHECK_URL=off` schaltest du die Abfrage ab; die Änderungen bis zur installierten Version bleiben dort weiter lesbar.
+
 ## Hilfe-Assistent
 
 Unten rechts in der App kann ein Hilfe-Assistent Fragen zur Bedienung und zur Vermietung beantworten, etwa zur Nebenkostenabrechnung oder zu Umlageschlüsseln. Er antwortet aus der Dokumentation, die in der Anwendung steckt. Daten eines Kontos liest oder ändert er nur, wenn dessen Vermieter das unter Einstellungen → Zugänge erlaubt (siehe [KI-Assistenten](anleitungen/ki-assistenten.md#der-hilfe-assistent-in-der-app)). Ohne Einstellung gibt es ihn nicht.

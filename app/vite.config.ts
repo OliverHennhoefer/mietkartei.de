@@ -36,8 +36,12 @@ function withScheduledJobs(adapter: Adapter): Adapter {
 const target = process.env.DEPLOY_TARGET || 'node';
 // The tests of the limits per account need them on, as on the hosted variant;
 // quotas.self-hosted.spec.ts checks an instance without. Set here, since the variables of
-// $app/env/private are read before test.env applies.
-if (process.env.VITEST) process.env.ACCOUNT_LIMITS ??= 'on';
+// $app/env/private are read before test.env applies. Same for UPDATE_CHECK_URL, so no test hits
+// the public release feed unless it mocks $app/env/private.
+if (process.env.VITEST) {
+	process.env.ACCOUNT_LIMITS ??= 'on';
+	process.env.UPDATE_CHECK_URL ??= 'off';
+}
 if (target !== 'node' && target !== 'cloudflare') {
 	throw new Error('DEPLOY_TARGET must be "node" or "cloudflare"');
 }
@@ -104,8 +108,8 @@ export default defineConfig({
 	},
 	test: {
 		expect: { requireAssertions: true },
-		// No test asks the public geocoder; geocoding.spec.ts passes its own fetch.
-		env: { GEOCODER_URL: 'off' },
+		// No test asks the public geocoder or release feed; unit tests pass their own fetch.
+		env: { GEOCODER_URL: 'off', UPDATE_CHECK_URL: 'off' },
 		// CI uploads the lcov report to Codecov; the e2e tests are not part of the coverage. The
 		// unit tests never render a component, so the .svelte files are left out: their markup is
 		// what the Playwright tests click through on both targets, and logic worth a unit test

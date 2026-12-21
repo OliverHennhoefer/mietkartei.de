@@ -3,10 +3,13 @@ import { assistantAvailable } from '#lib/server/assistant/index.ts';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
 import { feedbackMode } from '#lib/server/feedback.ts';
 import { hiddenNavSections, showsAssistant } from '#lib/server/preferences.ts';
+import { pendingUpdateCount } from '#lib/server/updates.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
 	const notice = locals.user ? await billingNotice(locals) : undefined;
+	const pendingUpdates =
+		locals.user?.role === 'owner' && !HOSTED && !DEMO ? await pendingUpdateCount(locals.db) : 0;
 	return {
 		email: locals.user?.email,
 		name: locals.user?.name,
@@ -24,6 +27,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		notice,
 		// How the feedback form at the foot of the sidebar sends; 'off' hides it (FEEDBACK_URL).
 		feedback: feedbackMode(),
+		// Newer stable releases available for a self-hosted instance; 0 for hosted, demo or non-owners.
+		pendingUpdates,
 		// The chat assistant at the bottom right: only with a provider and key, and in the demo, not
 		// while an account is read-only after its trial, and not for a user who hid it under
 		// Einstellungen › Darstellung.
