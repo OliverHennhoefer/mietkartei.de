@@ -1713,6 +1713,56 @@ describe('computeStatement edge cases', () => {
 		);
 	});
 
+	it('sums cold and hot water meters for a total water allocation key', () => {
+		// Wasser 100 € by total water: EG has cold (30) + hot (20) = 50 m³, OG has only cold (40 m³)
+		// with an interim reading at 15 m³, DG has no water meter at all (warns with "Wasser").
+		const input = scenario();
+		const cold = (id: string, unitId: string, readings: ReturnType<typeof reading>[]) =>
+			meter(id, unitId, readings, { kind: 'cold_water', unit: 'm³' });
+		const hot = (id: string, unitId: string, readings: ReturnType<typeof reading>[]) =>
+			meter(id, unitId, readings, { kind: 'hot_water', unit: 'm³' });
+		input.meters = [
+			cold('cw-eg', 'eg', [reading('2025-01-01', 100), reading('2025-12-31', 130)]),
+			hot('hw-eg', 'eg', [reading('2025-01-01', 50), reading('2025-12-31', 70)]),
+			cold('cw-og', 'og', [
+				reading('2025-01-01', 0),
+				reading('2025-06-30', 15),
+				reading('2025-12-31', 40)
+			])
+		];
+		input.categories.push({
+			id: 'c-wasser',
+			name: 'Wasserversorgung',
+			betrkvItem: 2,
+			allocable: true,
+			consumptionBased: false
+		});
+		input.keys.push(key('k-total-water', 'Wasser gesamt', 'consumption', { meterKind: 'water' }));
+		input.items = [item('i-wasser', 'Wasserrechnung', 'c-wasser', 'k-total-water', 9000)];
+		const result = computeStatement(input, options);
+		const line = (leaseId: string) =>
+			result.leases.find((lease) => lease.leaseId === leaseId)!.lines[0];
+		expect(line('l-eg')).toMatchObject({ amount: 5000, share: '50 von 90 m³' });
+		expect(line('l-og-a')).toMatchObject({ amount: 1500, method: 'readings' });
+		expect(line('l-og-b')).toMatchObject({ amount: 2500, method: 'readings' });
+		expect(result.property.warnings).toContainEqual(
+			expect.objectContaining({
+				code: 'missing_meter',
+				unitId: 'dg',
+				message: expect.stringContaining('keinen Zähler für Wasser;')
+			})
+		);
+
+		// Add a hot water meter for DG (10 m³) so all units have water meters and no blocking warning remains.
+		input.meters.push(hot('hw-dg', 'dg', [reading('2025-01-01', 0), reading('2025-12-31', 10)]));
+		const complete = computeStatement(input, options);
+		expect(complete.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(complete.leases.find((lease) => lease.leaseId === 'l-eg')!.lines[0]).toMatchObject({
+			amount: 4500,
+			share: '50 von 100 m³'
+		});
+	});
+
 	it('leaves the operating costs of an Inklusivmiete with the landlord', () => {
 		const input = scenario();
 		input.leases[0].operatingCostModel = 'inclusive';

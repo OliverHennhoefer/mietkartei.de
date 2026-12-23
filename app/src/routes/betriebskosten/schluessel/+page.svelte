@@ -3,7 +3,7 @@
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import AllocationKeyFields from '#lib/components/AllocationKeyFields.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
-	import { allocationKeyKindLabels, meterKindLabels } from '#lib/labels.ts';
+	import { allocationKeyKindLabels, allocationKeyMeterKindLabels } from '#lib/labels.ts';
 	import { byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -15,7 +15,7 @@
 		name: byText((key) => key.name),
 		kind: byText((key) => allocationKeyKindLabels[key.kind]),
 		property: byText((key) => key.propertyName ?? 'alle Objekte'),
-		meter: byText((key) => (key.meterKind ? meterKindLabels[key.meterKind] : null)),
+		meter: byText((key) => (key.meterKind ? allocationKeyMeterKindLabels[key.meterKind] : null)),
 		consumption: byNumber((key) => key.consumptionPercent),
 		items: byNumber((key) => key.costItemCount)
 	});
@@ -47,7 +47,7 @@
 						{allocationKeyKindLabels[key.kind]}{#if key.heatedArea}, beheizte Fläche{/if}
 					</td>
 					<td>{key.propertyName ?? 'alle Objekte'}</td>
-					<td>{key.meterKind ? meterKindLabels[key.meterKind] : '–'}</td>
+					<td>{key.meterKind ? allocationKeyMeterKindLabels[key.meterKind] : '–'}</td>
 					<td class="num">
 						{key.consumptionPercent !== null ? `${key.consumptionPercent} %` : '–'}
 					</td>

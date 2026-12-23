@@ -6,6 +6,7 @@ import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { listContraAccounts } from '../bank/contra-accounts';
 import {
 	allocationKeyKinds,
+	allocationKeyMeterKinds,
 	comparisonSources,
 	contraAccountKinds,
 	expenseCategories,
@@ -374,7 +375,10 @@ const keyFields: Record<string, ActionField> = {
 	name: text('E.g. "Wohnfläche".', 100),
 	kind: oneOf(allocationKeyKinds, 'How the key splits.'),
 	propertyId: id('property it belongs to (needed for custom shares)'),
-	meterKind: oneOf(meterKinds, 'For consumption or mixed keys: the meters it reads.'),
+	meterKind: oneOf(
+		allocationKeyMeterKinds,
+		'For consumption or mixed keys: the meters it reads ("water" sums cold and hot water).'
+	),
 	consumptionPercent: integer(
 		'For a mixed key: the share split by consumption, in percent.',
 		0,
@@ -712,6 +716,16 @@ const propertyOperations: Operation[] = [
 			ok: true,
 			id: new URLSearchParams(outcome.location?.split('?')[1]).get('meter')
 		})
+	}),
+	pageOperation({
+		name: 'update_meter',
+		description: `Changes a meter (Zähler). ${KEEP}`,
+		path: '/meters/{id}',
+		fields: { ...meterField, ...meterFields },
+		required: ['id'],
+		...meterRoute,
+		action: 'updateMeter',
+		current: ({ db, caller }, input) => getMeter(db, caller.user.accountId, String(input.id))
 	}),
 	pageOperation({
 		name: 'update_meter_reading',

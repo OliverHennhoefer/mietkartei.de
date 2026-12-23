@@ -20,6 +20,7 @@ import { meterKindLabels } from '../labels';
 import { distributeCents, formatCents, proRata } from '../money';
 import type {
 	AllocationKeyKind,
+	AllocationKeyMeterKind,
 	BuildingUse,
 	Fuel,
 	HeatingCostModel,
@@ -150,7 +151,7 @@ export type StatementKey = {
 	id: string;
 	name: string;
 	kind: AllocationKeyKind;
-	meterKind: MeterKind | null;
+	meterKind: AllocationKeyMeterKind | null;
 	consumptionPercent: number | null;
 	/** Area and mixed keys: the area part weighs the heated area (§ 7 Abs. 1 Satz 5 HeizKV). */
 	heatedArea: boolean;
@@ -732,7 +733,7 @@ type UsageSplit = {
 function usageSplit(
 	occupancy: UnitOccupancy,
 	meters: readonly Meter[],
-	meterKind: MeterKind,
+	meterKind: AllocationKeyMeterKind,
 	usage: UnitUsage,
 	period: DateRange
 ): UsageSplit {
@@ -876,8 +877,18 @@ function warn(ctx: Context, warning: StatementWarning): void {
 	if (!duplicate) ctx.warnings.push(warning);
 }
 
-function metersOf(ctx: Context, unitId: string, kind: MeterKind): Meter[] {
-	return (ctx.metersByUnit.get(unitId) ?? []).filter((meter) => meter.kind === kind);
+function matchesMeterKind(meterKind: MeterKind, keyMeterKind: AllocationKeyMeterKind): boolean {
+	return keyMeterKind === 'water'
+		? meterKind === 'cold_water' || meterKind === 'hot_water'
+		: meterKind === keyMeterKind;
+}
+
+function keyMeterKindLabel(kind: AllocationKeyMeterKind): string {
+	return kind === 'water' ? 'Wasser' : meterKindLabels[kind];
+}
+
+function metersOf(ctx: Context, unitId: string, kind: AllocationKeyMeterKind): Meter[] {
+	return (ctx.metersByUnit.get(unitId) ?? []).filter((meter) => matchesMeterKind(meter.kind, kind));
 }
 
 function meterLabel(meter: Meter): string {
@@ -892,7 +903,7 @@ function zaehlerHref(ctx: Context, meterId?: string): string {
 }
 
 /** The unit's consumption of a meter kind in the period, with the warnings it raises. */
-function usageOf(ctx: Context, unit: StatementUnit, kind: MeterKind): UnitUsage {
+function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind): UnitUsage {
 	const cacheKey = `${unit.id}:${kind}`;
 	const cached = ctx.usageCache.get(cacheKey);
 	if (cached) return cached;
@@ -909,7 +920,7 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: MeterKind): UnitUsage 
 			blocking: true,
 			unitId: unit.id,
 			href: zaehlerHref(ctx),
-			message: `Die Einheit ${unit.name} hat keinen Zähler für ${meterKindLabels[kind]}; ohne Verbrauch kann die Abrechnung nicht freigegeben werden.`
+			message: `Die Einheit ${unit.name} hat keinen Zähler für ${keyMeterKindLabel(kind)}; ohne Verbrauch kann die Abrechnung nicht freigegeben werden.`
 		});
 	}
 	for (const meterId of usage.missingMeterIds) {
@@ -940,13 +951,18 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: MeterKind): UnitUsage 
 			blocking: false,
 			unitId: unit.id,
 			href: zaehlerHref(ctx, meters[0]?.id),
-			message: `Der Verbrauch der Einheit ${unit.name} (${meterKindLabels[kind]}) beruht auf einem geschätzten Zählerstand (§ 9a HeizKV).`
+			message: `Der Verbrauch der Einheit ${unit.name} (${keyMeterKindLabel(kind)}) beruht auf einem geschätzten Zählerstand (§ 9a HeizKV).`
 		});
 	}
 	return usage;
 }
 
-function splitOf(ctx: Context, unit: StatementUnit, kind: MeterKind, usage: UnitUsage): UsageSplit {
+function splitOf(
+	ctx: Context,
+	unit: StatementUnit,
+	kind: AllocationKeyMeterKind,
+	usage: UnitUsage
+): UsageSplit {
 	const cacheKey = `${unit.id}:${kind}`;
 	const cached = ctx.splitCache.get(cacheKey);
 	if (cached) return cached;
@@ -960,7 +976,7 @@ function splitOf(ctx: Context, unit: StatementUnit, kind: MeterKind, usage: Unit
 			blocking: false,
 			unitId: unit.id,
 			href: zaehlerHref(ctx, meters[0]?.id),
-			message: `Beim Wechsel in der Einheit ${unit.name} fehlt eine Zwischenablesung für ${meterKindLabels[kind]}; der Verbrauch wird nach ${split.method === 'degree_days' ? 'Gradtagszahlen' : 'Tagen'} aufgeteilt.`
+			message: `Beim Wechsel in der Einheit ${unit.name} fehlt eine Zwischenablesung für ${keyMeterKindLabel(kind)}; der Verbrauch wird nach ${split.method === 'degree_days' ? 'Gradtagszahlen' : 'Tagen'} aufgeteilt.`
 		});
 	}
 	return split;
@@ -1070,7 +1086,7 @@ function consumptionComponent(
 			code: 'estimated_share',
 			blocking: false,
 			href: zaehlerHref(ctx),
-			message: `Geschätzte Verbräuche (${meterKindLabels[kind]}) betreffen mehr als 25 % der Fläche; deshalb werden diese Kosten nur nach Fläche verteilt (§ 9a Abs. 2 HeizKV). Prüfe die Zählerstände.`
+			message: `Geschätzte Verbräuche (${keyMeterKindLabel(kind)}) betreffen mehr als 25 % der Fläche; deshalb werden diese Kosten nur nach Fläche verteilt (§ 9a Abs. 2 HeizKV). Prüfe die Zählerstände.`
 		});
 		return {
 			...areaComponent(ctx, amount, circleUnits, fallbackLabel, key.heatedArea),

@@ -113,6 +113,18 @@ describe('parseKey', () => {
 			})
 		);
 		expect(water.ok).toBe(true);
+		const totalWater = parseKey(
+			formDataOf({
+				name: 'Wasser gesamt',
+				kind: 'mixed',
+				meterKind: 'water',
+				consumptionPercent: '80'
+			})
+		);
+		expect(totalWater).toMatchObject({
+			ok: true,
+			data: { meterKind: 'water', consumptionPercent: 80 }
+		});
 	});
 
 	it('needs a meter kind for consumption keys and a property for custom keys', () => {
@@ -183,6 +195,9 @@ describe('parseMeter', () => {
 		const result = parseMeter(formDataOf({ kind: 'steam', unit: '' }));
 		expect(result.ok).toBe(false);
 		if (!result.ok) expect(Object.keys(result.errors)).toEqual(['kind', 'unit']);
+		const totalWater = parseMeter(formDataOf({ kind: 'water', unit: 'm³' }));
+		expect(totalWater.ok).toBe(false);
+		if (!totalWater.ok) expect(Object.keys(totalWater.errors)).toEqual(['kind']);
 	});
 });
 

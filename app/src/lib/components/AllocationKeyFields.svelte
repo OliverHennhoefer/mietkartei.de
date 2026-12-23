@@ -2,13 +2,13 @@
 	import Field from './Field.svelte';
 	import { allowsHeatedArea } from '../domain/operating-costs';
 	import type { FieldErrors } from '../forms/fields';
-	import { allocationKeyKindLabels, meterKindLabels } from '../labels';
-	import type { AllocationKeyKind, MeterKind } from '../server/db/schema';
+	import { allocationKeyKindLabels, allocationKeyMeterKindLabels } from '../labels';
+	import type { AllocationKeyKind, AllocationKeyMeterKind } from '../server/db/schema';
 	import type { AllocationKey, AllocationKeyInput } from '../server/operating-costs/keys';
 
 	// The enum lists come from the labels: schema.ts is server-only code.
 	const allocationKeyKinds = Object.keys(allocationKeyKindLabels) as AllocationKeyKind[];
-	const meterKinds = Object.keys(meterKindLabels) as MeterKind[];
+	const meterKinds = Object.keys(allocationKeyMeterKindLabels) as AllocationKeyMeterKind[];
 
 	// The fields of an Umlageschlüssel, used by the list page (create) and the detail page (edit).
 	// The meter kind only matters for consumption and mixed keys, the percentage for mixed ones,
@@ -80,7 +80,7 @@
 			aria-invalid={errors?.meterKind ? 'true' : undefined}
 		>
 			{#each meterKinds as candidate (candidate)}
-				<option value={candidate}>{meterKindLabels[candidate]}</option>
+				<option value={candidate}>{allocationKeyMeterKindLabels[candidate]}</option>
 			{/each}
 		</select>
 	</Field>

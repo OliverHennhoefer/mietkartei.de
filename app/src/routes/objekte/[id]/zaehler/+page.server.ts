@@ -12,6 +12,7 @@ import {
 	listMeters,
 	listReadings,
 	removeMeter,
+	updateMeter,
 	updateReading
 } from '#lib/server/operating-costs.ts';
 import { listUnits } from '#lib/server/properties.ts';
@@ -83,6 +84,34 @@ export const actions: Actions = {
 			return fail(400, { form: 'meter' as const, errors, values: formValues(form) });
 		}
 		redirect(303, back(params.id, form, created.id));
+	},
+	updateMeter: async ({ request, locals, params }) => {
+		const form = await request.formData();
+		const meter = await meterOf(locals, params.id, idOf(form, 'meterId'));
+		const result = parseMeter(form);
+		if (!result.ok) {
+			return fail(400, {
+				form: 'editMeter' as const,
+				meterId: meter.id,
+				errors: result.errors,
+				values: result.values
+			});
+		}
+		const updated = await updateMeter(locals.db, auditContext(locals), meter.id, result.data);
+		if (!updated.ok) {
+			if (updated.reason === 'missing') error(404, missingMeter);
+			const errors: FieldErrors<MeterInput> =
+				updated.reason === 'after-removal'
+					? { installedAt: 'Der Einbau liegt nach dem Ausbau.' }
+					: { unitId: 'Diese Einheit gehört nicht zu diesem Objekt.' };
+			return fail(400, {
+				form: 'editMeter' as const,
+				meterId: meter.id,
+				errors,
+				values: formValues(form)
+			});
+		}
+		redirect(303, back(params.id, form, meter.id));
 	},
 	createReading: async ({ request, locals, params }) => {
 		const form = await request.formData();
