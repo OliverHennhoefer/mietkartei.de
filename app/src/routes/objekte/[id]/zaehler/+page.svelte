@@ -310,7 +310,7 @@
 		<Field
 			label="Art"
 			error={meterForm?.errors.kind}
-			note="Bei einem gemeinsamen Wasserzähler je Einheit „Kaltwasser“ wählen."
+			hint="Bei einem gemeinsamen Wasserzähler je Einheit „Kaltwasser“ wählen."
 		>
 			<select
 				name="kind"
@@ -383,7 +383,7 @@
 			<Field
 				label="Art"
 				error={editMeterForm?.errors.kind}
-				note="Bei einem gemeinsamen Wasserzähler je Einheit „Kaltwasser“ wählen."
+				hint="Bei einem gemeinsamen Wasserzähler je Einheit „Kaltwasser“ wählen."
 			>
 				<select name="kind" aria-invalid={editMeterForm?.errors.kind ? 'true' : undefined} required>
 					{#each meterKinds as kind (kind)}

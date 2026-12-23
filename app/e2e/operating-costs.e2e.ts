@@ -480,6 +480,12 @@ test('edits and deletes categories, keys, circles, cost items, meters and readin
 	await page.getByRole('button', { name: 'Zähler anlegen' }).click();
 	await expect(page).toHaveURL(/\/zaehler\?meter=[0-9a-f-]+$/);
 	const readings = page.getByRole('region', { name: 'Zählerstände' });
+	await readings.getByRole('link', { name: 'Bearbeiten' }).click();
+	const editMeter = page.getByRole('dialog', { name: 'Zähler bearbeiten' });
+	await editMeter.getByLabel('Standort (optional)').fill('Keller');
+	await editMeter.getByRole('button', { name: 'Speichern' }).click();
+	await expect(editMeter).toBeHidden();
+	await expect(page.getByRole('table', { name: `Zähler ${unitName}` })).toContainText('Keller');
 	await readings.getByLabel('Abgelesen am').fill('2025-01-01');
 	await readings.getByLabel(/^Stand in/).fill('12,5');
 	await readings.getByRole('button', { name: 'Zählerstand erfassen' }).click();
