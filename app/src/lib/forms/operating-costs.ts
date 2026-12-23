@@ -1,5 +1,11 @@
 import { allowsHeatedArea, CIRCLE_FROM_CATEGORY } from '../domain/operating-costs';
-import { allocationKeyKinds, fuels, meterKinds, taxReliefKinds } from '../server/db/schema';
+import {
+	allocationKeyKinds,
+	allocationKeyMeterKinds,
+	fuels,
+	meterKinds,
+	taxReliefKinds
+} from '../server/db/schema';
 import type { CostCategoryInput } from '../server/operating-costs/categories';
 import type { BillingCircleInput } from '../server/operating-costs/circles';
 import type { CostItemInput, UnitAmount } from '../server/operating-costs/cost-items';
@@ -46,7 +52,7 @@ export function parseKey(form: FormData): ParseResult<AllocationKeyInput> {
 	const kind = parser.oneOf('kind', allocationKeyKinds);
 	const propertyId = parser.id('propertyId', { required: false });
 	const byMeter = kind === 'consumption' || kind === 'mixed';
-	const meterKind = parser.oneOf('meterKind', meterKinds, { required: byMeter });
+	const meterKind = parser.oneOf('meterKind', allocationKeyMeterKinds, { required: byMeter });
 	const consumptionPercent = parser.number('consumptionPercent', {
 		required: kind === 'mixed',
 		integer: true,

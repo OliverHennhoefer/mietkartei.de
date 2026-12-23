@@ -1177,6 +1177,10 @@ export type AllocationKeyKind = (typeof allocationKeyKinds)[number];
 export const meterKinds = ['cold_water', 'hot_water', 'heat', 'gas', 'electricity'] as const;
 export type MeterKind = (typeof meterKinds)[number];
 
+/** Meter selections for consumption and mixed allocation keys: one physical kind, or total water. */
+export const allocationKeyMeterKinds = ['water', ...meterKinds] as const;
+export type AllocationKeyMeterKind = (typeof allocationKeyMeterKinds)[number];
+
 /** Umlageschlüssel: how a cost is split over the units. */
 export const allocationKeys = sqliteTable(
 	'allocation_keys',
@@ -1187,8 +1191,8 @@ export const allocationKeys = sqliteTable(
 		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		name: text('name').notNull(),
 		kind: text('kind', { enum: allocationKeyKinds }).notNull(),
-		/** For consumption and mixed keys: which meters count. */
-		meterKind: text('meter_kind', { enum: meterKinds }),
+		/** For consumption and mixed keys: which meters count; "water" sums cold and hot water. */
+		meterKind: text('meter_kind', { enum: allocationKeyMeterKinds }),
 		/** For mixed keys: percent by consumption, the rest by area (§§ 7, 8 HeizKV: 50–70). */
 		consumptionPercent: integer('consumption_percent'),
 		/**

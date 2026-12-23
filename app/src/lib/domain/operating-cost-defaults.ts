@@ -1,4 +1,4 @@
-import type { AllocationKeyKind, MeterKind } from '../server/db/schema';
+import type { AllocationKeyKind, AllocationKeyMeterKind } from '../server/db/schema';
 
 // The categories and keys every account starts with: the 17 items of § 2 BetrKV, two landlord
 // categories that are never allocated, and the keys the BetrKV and the HeizKV name.
@@ -63,7 +63,7 @@ export const defaultLandlordCategories: readonly DefaultCategory[] = [
 export type DefaultKey = {
 	name: string;
 	kind: AllocationKeyKind;
-	meterKind: MeterKind | null;
+	meterKind: AllocationKeyMeterKind | null;
 	consumptionPercent: number | null;
 };
 

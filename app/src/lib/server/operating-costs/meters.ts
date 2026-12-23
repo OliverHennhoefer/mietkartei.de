@@ -38,6 +38,7 @@ export type MeterWithLastReading = Meter & {
 };
 
 export type MeterError = 'unknown-property' | 'unknown-unit';
+export type MeterUpdateError = 'missing' | 'unknown-unit' | 'after-removal';
 
 /** What a meter is called in the audit log and on the page: kind and serial number. */
 export function meterLabel(meter: Pick<Meter, 'kind' | 'serialNumber'>): string {
@@ -156,6 +157,36 @@ export async function createMeter(
 		auditEntry(db, context, 'meter', id, 'create', `Zähler ${meterLabel(input)} angelegt`)
 	]);
 	return { ok: true, id };
+}
+
+/**
+ * Changes the metadata of a meter. A unit of another property or an installation date after its
+ * removal date is refused.
+ */
+export async function updateMeter(
+	db: Database,
+	context: AuditContext,
+	meterId: string,
+	input: MeterInput
+): Promise<{ ok: true } | { ok: false; reason: MeterUpdateError }> {
+	const { accountId } = context;
+	const existing = await getMeter(db, accountId, meterId);
+	if (!existing) return { ok: false, reason: 'missing' };
+	if (input.unitId) {
+		const reason = await checkPlace(db, accountId, existing.propertyId, input.unitId);
+		if (reason) return { ok: false, reason: 'unknown-unit' };
+	}
+	if (existing.removedAt && input.installedAt && input.installedAt > existing.removedAt) {
+		return { ok: false, reason: 'after-removal' };
+	}
+	await runBatch(db, [
+		db
+			.update(meters)
+			.set(input)
+			.where(and(eq(meters.accountId, accountId), eq(meters.id, meterId))),
+		auditEntry(db, context, 'meter', meterId, 'update', `Zähler ${meterLabel(input)} geändert`)
+	]);
+	return { ok: true };
 }
 
 /**

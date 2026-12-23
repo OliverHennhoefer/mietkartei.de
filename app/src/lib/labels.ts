@@ -2,6 +2,7 @@ import type {
 	ContraAccountKind,
 	OtherBookingKind,
 	AllocationKeyKind,
+	AllocationKeyMeterKind,
 	ApplicantStatus,
 	BankTransactionStatus,
 	BuildingUse,
@@ -196,6 +197,12 @@ export const meterKindLabels: Record<MeterKind, string> = {
 	heat: 'Wärme',
 	gas: 'Gas',
 	electricity: 'Strom'
+};
+
+/** Meter selections for consumption and mixed allocation keys (physical kinds plus total water). */
+export const allocationKeyMeterKindLabels: Record<AllocationKeyMeterKind, string> = {
+	water: 'Wasser gesamt (Kalt- und Warmwasser)',
+	...meterKindLabels
 };
 
 export const statementStatusLabels: Record<StatementStatus, string> = {
