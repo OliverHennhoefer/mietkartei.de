@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
-import { seedLease } from './seed';
+import { seedLease, seedRows } from './seed';
 
 // The banking feature end to end: a bank account, a Sparkasse export imported twice, the inline
 // assignment with a remembered rule, undo, ignore, a generic file with a column mapping, a third
@@ -212,6 +212,10 @@ test('ignores a transaction and reopens it', async ({ page }) => {
 });
 
 test('books an outgoing line as an expense and undoes it', async ({ page }) => {
+	// A single property is preselected. Exercise the multi-property form even on a fresh database.
+	await seedRows(page.request, 'properties', [
+		{ name: `Zweites Haus ${suffix}`, street: 'Lindenweg 2', postalCode: '10115', city: 'Berlin' }
+	]);
 	await page.goto('/bank');
 	const outgoing = card(page, `Hausmeister ${suffix}`);
 	// Money paid out without a lease suggestion opens the expense form right away.

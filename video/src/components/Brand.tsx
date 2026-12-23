@@ -9,7 +9,7 @@ const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
  * Progress of one entry of the Registerfaltung: the spine and fold first, then the middle and
  * the lower entry, each sliding into the fold along the entry axis.
  */
-export function entryProgress(t: number, index: number) {
+function entryProgress(t: number, index: number) {
 	return clamp01((t - index * 0.2) / 0.6);
 }
 

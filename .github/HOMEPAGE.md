@@ -29,7 +29,7 @@ Then open [http://127.0.0.1:8002](http://127.0.0.1:8002). Rebuild the output aft
 | `website/auftragsverarbeitung/index.html` | Data processing agreement (Art. 28 GDPR) between landlords and mietkartei for the hosted app; keep its subprocessors and measures in step with the privacy policy |
 | `website/datenschutz/index.html` | Privacy policy (Datenschutzerklärung) for the websites, the hosted app and the demo; keep it in step when the app stores new personal data or uses a new service |
 | `website/styles.css` | Styles, including light and dark colors |
-| `website/assets/screenshots/` | The homepage screenshots, all 1600 × 1000: whole screens (Auswertung in the hero, Mietkonto, the draft statement on the Nebenkostenabrechnung page) and enlarged details (Rendite, a bank transaction, one tenant's share of the operating cost statement), taken by `npm run screenshots` in `app/`. The numbers in the floating details and the sample chat in `website/index.html` are copied from these screenshots; keep them in step when the demo data changes |
+| `website/assets/screenshots/` | The homepage screenshots, all 1600 × 1000: whole screens (Auswertung for the social preview, Mietkonto, the draft statement on the Nebenkostenabrechnung page) and enlarged details (Rendite, a bank transaction, one tenant's share of the operating cost statement), taken by `npm run screenshots` in `app/`. The numbers in the floating details and the sample chat in `website/index.html` are copied from these screenshots; keep them in step when the demo data changes |
 | `website/ratgeber/*.md` | Guides, one Markdown file per guide; the file name is the URL slug |
 | `website/ratgeber/_layout.html` | Page frame for the guide index and the guides |
 | `website/_headers` | HTTP response headers for Cloudflare |
@@ -39,7 +39,7 @@ Then open [http://127.0.0.1:8002](http://127.0.0.1:8002). Rebuild the output aft
 | `website/llms.txt` | Plain-text summary of the product for AI assistants and AI search ([llms.txt](https://llmstxt.org/)); links every page of the documentation, which `scripts/check_references.py` checks |
 | `website/.well-known/security.txt` | Security contact per [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116); the build fails 30 days before its `Expires` date, so move it a year ahead then. The docs (with their own `Canonical`), the app and the demo serve the same file, and self-hosted instances serve it without `Canonical` |
 | `website/assets/social.png` | Preview image (1200×630) for links shared on social media and in messengers, used by the homepage, guides, docs and app; rendered by `npm run social-images` in `app/` |
-| `website/assets/social-nebenkostenabrechnung.png` | Preview image (1200×630) of the Nebenkostenabrechnung pages, the calculator and the worked examples; rendered by the same script |
+| `website/assets/social-nebenkostenabrechnung.png` | Preview image (1200×630) of the Nebenkostenabrechnung page and the worked examples; rendered by the same script |
 | `website/wrangler.toml` | Cloudflare Worker and custom domain |
 | `scripts/build_homepage.py` | Builds the public output with the shared assets |
 | `scripts/build_guides.py` | Renders the guide pages, the RSS feed and their sitemap and `llms.txt` entries |

@@ -4,17 +4,19 @@
 // (assets/social-preview.png, 1280×640, uploaded by hand in the repository settings). Run
 // `npm run social-images` after the screenshots or the brand change; PLAYWRIGHT_CHROMIUM_PATH
 // names another Chromium.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 
 const root = path.resolve(import.meta.dirname, '../..');
-const file = (relative) => pathToFileURL(path.join(root, relative)).href;
+// Keep the template self-contained so Chromium needs no temporary files or file URLs.
+function asset(relative, type) {
+	const bytes = readFileSync(path.join(root, relative), 'base64');
+	return `data:${type};base64,${bytes}`;
+}
 
 // The general image says what the homepage says; the Nebenkostenabrechnung pages get their own
-// image with the free calculator and a sample letter.
+// image with a sample statement.
 const general = {
 	shot: 'auswertung',
 	title: 'Die Hausverwaltung<br>für private Vermieter.',
@@ -34,10 +36,10 @@ const images = [
 		width: 1200,
 		height: 630,
 		shot: 'letter',
-		title: 'Nebenkosten&shy;abrechnung kostenlos erstellen.',
+		title: 'Nebenkosten&shy;abrechnung mit Rechenweg.',
 		titleSize: 68,
-		lead: '<mark>Mit Vorlage, als PDF.</mark><br>Tagesgenau nach Betriebskosten&shy;verordnung, mit Rechenweg je Mieter.',
-		footer: '<strong>mietkartei.de</strong> · kostenlos, ohne Anmeldung'
+		lead: '<mark>Mit Muster-PDF.</mark><br>Rechenbeispiele zeigen, wie sich die Kosten auf die Mieter verteilen.',
+		footer: '<strong>mietkartei.de</strong> · Open Source'
 	},
 	{
 		...general,
@@ -50,9 +52,9 @@ const images = [
 
 const shots = {
 	// The Auswertung without the app's sidebar, so its figures and chart fill the visible part.
-	auswertung: `<div class="shot main"><img src="${file('website/assets/screenshots/auswertung.png')}" alt=""></div>`,
-	// The first page of the calculator's PDF, slightly turned like a printed letter.
-	letter: `<div class="shot letter"><img src="${file('website/assets/screenshots/brief-seite-1.png')}" alt=""></div>`
+	auswertung: `<div class="shot main"><img src="${asset('website/assets/screenshots/auswertung.png', 'image/png')}" alt=""></div>`,
+	// The first page of a sample statement, slightly turned like a printed letter.
+	letter: `<div class="shot letter"><img src="${asset('website/assets/screenshots/brief-seite-1.png', 'image/png')}" alt=""></div>`
 };
 
 const page = ({ width, height, shot, title, titleSize = 60, lead, footer }) => `<!doctype html>
@@ -60,7 +62,7 @@ const page = ({ width, height, shot, title, titleSize = 60, lead, footer }) => `
 <head>
 <meta charset="utf-8">
 <style>
-	@font-face { font-family: Geist; src: url("${file('assets/brand/fonts/geist/Geist.ttf')}"); font-weight: 100 900; }
+	@font-face { font-family: Geist; src: url("${asset('assets/brand/fonts/geist/Geist.ttf', 'font/ttf')}"); font-weight: 100 900; }
 	* { box-sizing: border-box; }
 	html, body { margin: 0; }
 	body {
@@ -86,7 +88,7 @@ const page = ({ width, height, shot, title, titleSize = 60, lead, footer }) => `
 <body>
 	${shots[shot]}
 	<div class="copy">
-		<img class="lockup" src="${file('assets/brand/lockup-highlight.svg')}" alt="">
+		<img class="lockup" src="${asset('assets/brand/lockup-highlight.svg', 'image/svg+xml')}" alt="">
 		<h1>${title}</h1>
 		<p>${lead}</p>
 		<div class="footer">${footer}</div>
@@ -99,14 +101,10 @@ const browser = await chromium.launch(
 		? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH }
 		: {}
 );
-// A file page, so the template may load the fonts and images from the repository.
-const folder = mkdtempSync(path.join(tmpdir(), 'mietkartei-social-'));
 try {
 	for (const image of images) {
 		const tab = await browser.newPage({ viewport: { width: image.width, height: image.height } });
-		const html = path.join(folder, 'image.html');
-		writeFileSync(html, page(image));
-		await tab.goto(pathToFileURL(html).href, { waitUntil: 'load' });
+		await tab.setContent(page(image));
 		await tab.evaluate(() => document.fonts.ready);
 		await tab.screenshot({ path: path.join(root, image.output) });
 		await tab.close();
@@ -114,5 +112,4 @@ try {
 	}
 } finally {
 	await browser.close();
-	rmSync(folder, { recursive: true, force: true });
 }

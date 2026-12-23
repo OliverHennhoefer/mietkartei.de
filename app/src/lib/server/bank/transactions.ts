@@ -29,7 +29,6 @@ import {
 	bankAccounts,
 	bankTransactions,
 	costItems,
-	contraAccounts,
 	depositTransactions,
 	expenses,
 	leases,
@@ -47,7 +46,13 @@ import {
 } from '../expenses';
 import { paymentEntry } from '../ledger';
 import { leaseLabel, leasePlace, type LeaseSummary } from '../leases';
-import { contraAccountLabel, depositContraAccount, planPayments } from './contra-accounts';
+import {
+	contraAccountLabel,
+	depositContraAccount,
+	getContraAccount,
+	planPayments,
+	type ContraAccount
+} from './contra-accounts';
 import type { PaymentPart } from '../../domain/contra-accounts';
 import { expenseAmount } from './hand-entries';
 import { listRules, ruleEntry, unconfirmEntries } from './rules';
@@ -547,15 +552,6 @@ async function rememberStatements(
 	}).statements;
 }
 
-/** A Gegenkonto of the account, or undefined. */
-async function ownContraAccount(db: Database, accountId: string, id: string) {
-	const [row] = await db
-		.select()
-		.from(contraAccounts)
-		.where(and(eq(contraAccounts.accountId, accountId), eq(contraAccounts.id, id)));
-	return row;
-}
-
 /**
  * Books the transaction as payment(s) or a deposit movement on the chosen lease(s), marks it
  * matched and remembers the counterpart or demotes its rules (see rememberStep). One batch.
@@ -688,10 +684,10 @@ export async function assignExpense(
 	const total = Math.abs(transaction.amount);
 	const rest = total - splits.reduce((sum, split) => sum + split.amount, 0);
 	if (splits.length > 0 && rest < 1) return 'split-too-large';
-	const splitAccounts: (Awaited<ReturnType<typeof ownContraAccount>> | undefined)[] = [];
+	const splitAccounts: (ContraAccount | undefined)[] = [];
 	for (const split of splits) {
 		const account = split.contraAccountId
-			? await ownContraAccount(db, accountId, split.contraAccountId)
+			? await getContraAccount(db, accountId, split.contraAccountId)
 			: undefined;
 		if (split.contraAccountId && (!account || account.kind !== 'expense')) {
 			return 'unknown-contra-account';
@@ -699,7 +695,7 @@ export async function assignExpense(
 		splitAccounts.push(account);
 	}
 	const contra = input.contraAccountId
-		? await ownContraAccount(db, accountId, input.contraAccountId)
+		? await getContraAccount(db, accountId, input.contraAccountId)
 		: undefined;
 	if (input.contraAccountId && (!contra || contra.kind !== 'expense')) {
 		return 'unknown-contra-account';
@@ -798,7 +794,7 @@ export async function assignOther(
 	if (!transaction) return 'missing';
 	if (transaction.status !== 'unmatched') return 'not-open';
 	const contra = input.contraAccountId
-		? await ownContraAccount(db, accountId, input.contraAccountId)
+		? await getContraAccount(db, accountId, input.contraAccountId)
 		: undefined;
 	if (input.contraAccountId && !contra) return 'unknown-contra-account';
 	const kind = contra ? contra.kind : input.kind;

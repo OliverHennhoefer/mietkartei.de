@@ -12,6 +12,7 @@ The CSP allows no inline styles, so bars are SVG rectangles with their size in a
 import html
 import json
 from datetime import date
+from itertools import pairwise
 from pathlib import Path
 from shutil import copyfile
 
@@ -217,14 +218,14 @@ class Case:
         allocated = summary["allocated"]
         co2 = summary.get("co2")
         if co2:
-            parts.append(self.co2_block(item, summary, co2))
+            parts.append(self.co2_block(summary, co2))
 
         components = self.components(item, allocated)
         for label, weights, unit_label, amount in components:
             unit_amounts = largest_remainder(amount, weights)
             heading = f"{label}: {euro(amount)}" if label else f"Auf die Wohnungen: {euro(amount)}"
             rows = []
-            for unit, weight, unit_amount in zip(self.units, weights, unit_amounts):
+            for unit, weight, unit_amount in zip(self.units, weights, unit_amounts, strict=True):
                 rows.append(
                     f'<li><span class="row-label">{html.escape(unit["name"])}</span>'
                     f'<span class="row-key">{number(weight)} von {number(sum(weights))} {unit_label}</span>'
@@ -301,12 +302,13 @@ class Case:
         after = max(0, days(self.period[1], item["periodEnd"]) - 1)
         return f'<div class="period">{bar([(before, "tone-rest"), (inside, "tone-unit"), (after, "tone-rest")])}<p><span>{day(item["periodStart"])}</span><span>{day(item["periodEnd"])}</span></p></div>'
 
-    def co2_block(self, item: dict, summary: dict, co2: dict) -> str:
+    @staticmethod
+    def co2_block(summary: dict, co2: dict) -> str:
         kg = co2["kgPerSquareMetre"]
         tiers = [0, 12, 17, 22, 27, 32, 37, 42, 47, 52, 60]
         percents = [0, 10, 20, 30, 40, 50, 60, 70, 80, 95]
         cells = []
-        for (low, high), percent in zip(zip(tiers, tiers[1:]), percents):
+        for (low, high), percent in zip(pairwise(tiers), percents, strict=True):
             current = low <= kg < high or (high == 60 and kg >= 52)
             cells.append(
                 f'<li{" class=current" if current else ""}><span>{low}{"+" if high == 60 else f"–{high}"} kg</span><b>{percent} %</b></li>'

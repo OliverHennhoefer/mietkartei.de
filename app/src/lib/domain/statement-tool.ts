@@ -1,15 +1,8 @@
-import { addDays, daysInclusive, isIsoDate, monthOf, monthsInRange, type IsoDate } from '../dates';
+import { isIsoDate, monthOf, monthsInRange, type IsoDate } from '../dates';
 import { parseCents } from '../money';
 import { parseDecimal } from '../format';
 import { meterKindLabels } from '../labels';
 import type { Fuel, MeterKind } from '../server/db/schema';
-import {
-	blocksOf,
-	cleanLetterParagraph,
-	letterParagraphs,
-	type Letter,
-	type LetterBlock
-} from './letters';
 import { co2KgFromKwh } from './co2';
 import { defaultCategories, defaultKeyNameFor, defaultKeys } from './operating-cost-defaults';
 import { monthlyAmounts } from './rents';
@@ -27,21 +20,18 @@ import {
 	type StatementWarning
 } from './statement';
 
-// The free statement tool on mietkartei.de/nebenkostenabrechnung/erstellen/: a landlord types
-// one house, its flats and tenants and the costs of a year into the browser and gets the same
-// letter per tenant that the app prints. Everything stays in the browser; this module turns the
-// form's state (numbers kept as typed, so a saved file shows what was entered) into the
-// StatementInput of the app's computation and freezes the result as an approval would.
+// Files saved by the former website calculator can still be imported under Datenübernahme.
+// Preserve its version 1 input format and the conversion to a statement draft.
 
 /** The file format of a saved tool state; `version` changes with an incompatible change. */
-export const TOOL_FORMAT = 'mietkartei-nebenkostenabrechnung';
-export const TOOL_VERSION = 1;
+const TOOL_FORMAT = 'mietkartei-nebenkostenabrechnung';
+const TOOL_VERSION = 1;
 
 /** The keys the tool offers: those of the app without the WEG shares and fixed shares. */
-export const toolKeyKinds = ['area', 'persons', 'units', 'consumption', 'mixed', 'direct'] as const;
-export type ToolKeyKind = (typeof toolKeyKinds)[number];
+const toolKeyKinds = ['area', 'persons', 'units', 'consumption', 'mixed', 'direct'] as const;
+type ToolKeyKind = (typeof toolKeyKinds)[number];
 
-export const toolKeyLabels: Record<ToolKeyKind, string> = {
+const toolKeyLabels: Record<ToolKeyKind, string> = {
 	area: 'Wohnfläche',
 	persons: 'Personen',
 	units: 'Wohnungen',
@@ -51,16 +41,16 @@ export const toolKeyLabels: Record<ToolKeyKind, string> = {
 };
 
 /** The meters a consumption key can read. */
-export const toolMeterKinds = ['cold_water', 'hot_water', 'heat'] as const;
-export type ToolMeterKind = (typeof toolMeterKinds)[number];
+const toolMeterKinds = ['cold_water', 'hot_water', 'heat'] as const;
+type ToolMeterKind = (typeof toolMeterKinds)[number];
 
-export const toolMeterLabels: Record<ToolMeterKind, string> = {
+const toolMeterLabels: Record<ToolMeterKind, string> = {
 	cold_water: 'Kaltwasser',
 	hot_water: 'Warmwasser',
 	heat: 'Heizung'
 };
 
-export const toolFuels: readonly Fuel[] = ['gas', 'oil', 'lpg', 'district_heating', 'other'];
+const toolFuels: readonly Fuel[] = ['gas', 'oil', 'lpg', 'district_heating', 'other'];
 
 /** The categories that are heating cost: CO₂ split (CO2KostAufG) and HeizKV apply. */
 const heatingItems = new Set([4, 5, 6]);
@@ -89,7 +79,7 @@ export type ToolUnit = {
 	tenancies: ToolTenancy[];
 };
 
-export type ToolCo2 = {
+type ToolCo2 = {
 	fuel: Fuel;
 	fuelKwh: string;
 	co2Kg: string;
@@ -133,17 +123,13 @@ export type ToolState = {
 	letterEdits: Record<string, ToolLetterEdit[]>;
 };
 
-/**
- * A paragraph of a letter as the landlord rewrote it. `original` is the computed text it replaces;
- * when new numbers change that text, the edit no longer applies and is shown for review instead of
- * printing old numbers. An empty `text` leaves the paragraph out.
- */
+/** The former editor stored changes to the paragraphs of each letter in the file. */
 export type ToolLetterEdit = { original: string; text: string };
 
 let counter = 0;
 
 /** An id unique within the state; random so that two saved files can be merged later. */
-export function newId(prefix: string): string {
+function newId(prefix: string): string {
 	counter += 1;
 	return `${prefix}-${Date.now().toString(36)}${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -208,21 +194,21 @@ export function newToolState(today: IsoDate): ToolState {
 	};
 }
 
-export function categoryName(category: number): string {
+function categoryName(category: number): string {
 	return defaultCategories.find((entry) => entry.betrkvItem === category)?.name ?? 'Kostenart';
 }
 
-export function isHeating(item: Pick<ToolItem, 'category'>): boolean {
+function isHeating(item: Pick<ToolItem, 'category'>): boolean {
 	return heatingItems.has(item.category);
 }
 
 /** The items that are part of the statement: those with an amount. */
-export function filledItems(state: ToolState): ToolItem[] {
+function filledItems(state: ToolState): ToolItem[] {
 	return state.items.filter((item) => item.amount.trim() !== '');
 }
 
 /** The meter kinds the filled items read, in a fixed order. */
-export function usedMeters(state: ToolState): ToolMeterKind[] {
+function usedMeters(state: ToolState): ToolMeterKind[] {
 	const used = new Set(
 		filledItems(state)
 			.filter((item) => item.key === 'consumption' || item.key === 'mixed')
@@ -231,12 +217,12 @@ export function usedMeters(state: ToolState): ToolMeterKind[] {
 	return toolMeterKinds.filter((kind) => used.has(kind));
 }
 
-export function meterUnit(state: ToolState, kind: ToolMeterKind): string {
+function meterUnit(state: ToolState, kind: ToolMeterKind): string {
 	return kind === 'heat' ? state.heatUnit : 'm³';
 }
 
 /** The rows a direct key asks an amount for: one per flat, one per tenancy after a change. */
-export function directRows(state: ToolState): { id: string; label: string; unitId: string }[] {
+function directRows(state: ToolState): { id: string; label: string; unitId: string }[] {
 	return state.units.flatMap((unit) =>
 		unit.tenancies.length > 1
 			? unit.tenancies.map((tenancy) => ({
@@ -248,7 +234,7 @@ export function directRows(state: ToolState): { id: string; label: string; unitI
 	);
 }
 
-export function tenancyName(tenancy: ToolTenancy): string {
+function tenancyName(tenancy: ToolTenancy): string {
 	const name = [tenancy.firstName, tenancy.lastName].filter((part) => part.trim()).join(' ');
 	return name || 'Mieter ohne Namen';
 }
@@ -621,48 +607,7 @@ export function computeTool(state: ToolState, today: IsoDate): ToolResult {
 	return { issues, statement: { property: result.property, leases, warnings }, ready: !blocked };
 }
 
-/** The sum of the filled items, for the form's footer. */
-export function itemsTotal(state: ToolState): number {
-	return filledItems(state).reduce((sum, item) => sum + (amountOf(item.amount) ?? 0), 0);
-}
-
-// Next year and files
-
-/**
- * The state for the following period: the same house, the tenants still living there with the
- * same prepayments, the same items without amounts and without consumption.
- */
-export function nextPeriod(state: ToolState): ToolState {
-	const days = daysInclusive(state.periodStart, state.periodEnd);
-	const periodStart = addDays(state.periodEnd, 1);
-	const shifted = `${Number(periodStart.slice(0, 4)) + 1}${periodStart.slice(4)}`;
-	const periodEnd = days >= 365 ? addDays(shifted, -1) : addDays(periodStart, days - 1);
-	return {
-		...state,
-		periodStart,
-		periodEnd,
-		units: state.units.map((unit) => ({
-			...unit,
-			tenancies: unit.tenancies
-				.filter((tenancy) => !tenancy.end || tenancy.end >= periodStart)
-				.map((tenancy) => ({
-					...tenancy,
-					start: tenancy.start && tenancy.start >= periodStart ? tenancy.start : ''
-				}))
-		})),
-		items: state.items.map((item) => ({
-			...item,
-			amount: '',
-			amounts: {},
-			co2: item.co2 ? { ...item.co2, fuelKwh: '', co2Kg: '', co2Cost: '' } : null
-		})),
-		consumption: { cold_water: {}, hot_water: {}, heat: {} },
-		// The new period's letters have new numbers; last year's wording would not fit them.
-		letterEdits: {}
-	};
-}
-
-/** The file a landlord saves: the state with a header naming the format. */
+/** Reconstructs a version 1 file for the import tests. */
 export function toolFile(state: ToolState): string {
 	return JSON.stringify({ format: TOOL_FORMAT, version: TOOL_VERSION, ...state }, null, 2);
 }
@@ -793,37 +738,4 @@ export function parseToolFile(content: string, today: IsoDate): ToolState | unde
 			])
 		)
 	};
-}
-
-export { letterParagraphs };
-
-/**
- * The letter with the landlord's wording in place of the computed paragraphs, and the edits whose
- * computed paragraph is no longer in the letter because the numbers changed.
- */
-export function applyLetterEdits(
-	letter: Letter,
-	edits: ToolLetterEdit[] = []
-): { letter: Letter; stale: ToolLetterEdit[] } {
-	const byOriginal = new Map(edits.map((edit) => [edit.original, edit.text]));
-	const used = new Set<string>();
-	const blocks = blocksOf(letter).flatMap((block): LetterBlock[] => {
-		if (!('paragraph' in block) || !byOriginal.has(block.paragraph)) return [block];
-		used.add(block.paragraph);
-		const text = byOriginal.get(block.paragraph)!.trim();
-		return text ? [{ paragraph: text }] : [];
-	});
-	return {
-		letter: { ...letter, paragraphs: [], blocks },
-		stale: edits.filter((edit) => !used.has(edit.original))
-	};
-}
-
-/** The edits that turn the computed paragraphs into the ones on the sheet. */
-export function letterEditsOf(originals: string[], texts: string[]): ToolLetterEdit[] {
-	// The sheet turns spaces into non-breaking ones and may add a line break at the end.
-	return originals.flatMap((original, index) => {
-		const text = cleanLetterParagraph(texts[index] ?? '');
-		return text === cleanLetterParagraph(original) ? [] : [{ original, text }];
-	});
 }

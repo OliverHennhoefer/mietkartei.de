@@ -43,6 +43,7 @@
 			case '/betriebskosten/schluessel':
 				return { href: neu, label: 'Umlageschlüssel anlegen' };
 		}
+		return undefined;
 	});
 </script>
 

@@ -34,6 +34,7 @@ async function refusePassword(locals: App.Locals, form: FormData) {
 	if (!result.ok) return fail(400, { errors: result.errors });
 	const checked = await confirmPassword(locals.db, auditContext(locals), result.data.password);
 	if (checked !== 'ok') return fail(400, { errors: { password: confirmPasswordError(checked) } });
+	return undefined;
 }
 
 export const load: PageServerLoad = async ({ locals }) => {

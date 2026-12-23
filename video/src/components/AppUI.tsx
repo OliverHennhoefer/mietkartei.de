@@ -48,10 +48,10 @@ const groups: { label: string; sections: { label: Section; icon: IconName }[] }[
 	}
 ];
 
-export const SIDEBAR_WIDTH = 222;
+const SIDEBAR_WIDTH = 222;
 
 /** The app's navigation; `reveal` (0 → 1) lets the entries arrive one after another. */
-export const Sidebar: React.FC<{ active?: Section; reveal?: number }> = ({ active, reveal = 1 }) => {
+const Sidebar: React.FC<{ active?: Section; reveal?: number }> = ({ active, reveal = 1 }) => {
 	let index = 0;
 	return (
 		<div

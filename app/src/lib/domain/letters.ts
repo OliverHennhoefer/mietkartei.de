@@ -1,7 +1,7 @@
 // Letters: the shape pdf.ts renders and the preview dialog shows, and the text of a stored letter
 // (Zahlungserinnerung, Mahnung, Mieterhöhung) as edited on its sheet in the preview dialog:
 // paragraphs, stored joined by blank lines like the generated text. Kept apart from pdf.ts, so
-// the browser and the statement tool do not load pdf-lib.
+// the browser does not load pdf-lib.
 
 import type { GiroCode } from './girocode';
 
@@ -74,11 +74,6 @@ export function columnWidths(columns: readonly PdfColumn[], totalWidth: number):
 /** The paragraph blocks of a letter, in order. */
 export function letterParagraphs(letter: Letter): string[] {
 	return blocksOf(letter).flatMap((block) => ('paragraph' in block ? [block.paragraph] : []));
-}
-
-/** Normalizes non-breaking spaces and surrounding whitespace from an editable letter sheet. */
-export function cleanLetterParagraph(text: string): string {
-	return text.replace(/\u00a0/g, ' ').trim();
 }
 
 export const MAX_LETTER_PARAGRAPHS = 30;

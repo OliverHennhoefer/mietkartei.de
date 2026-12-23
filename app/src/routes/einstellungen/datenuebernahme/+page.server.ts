@@ -220,7 +220,7 @@ export const actions: Actions = {
 		if (!state) {
 			return fail(400, {
 				toolError:
-					'Diese Datei ist keine gespeicherte Abrechnung aus dem Rechner auf mietkartei.de. Dort speicherst du sie mit „Als Datei speichern“.'
+					'Bitte wähle eine gespeicherte JSON-Datei aus dem früheren Nebenkostenrechner von mietkartei.'
 			});
 		}
 		const result = await importToolState(locals.db, auditContext(locals), state);

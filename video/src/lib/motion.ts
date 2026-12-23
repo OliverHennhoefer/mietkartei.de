@@ -1,5 +1,4 @@
 import { Easing, interpolate } from 'remotion';
-import { VIDEO } from '../theme';
 
 /** One motion language for the whole film: quick to arrive, slow to settle. */
 export const ease = {
@@ -8,9 +7,6 @@ export const ease = {
 	in: Easing.bezier(0.55, 0, 0.75, 0.1),
 	soft: Easing.bezier(0.33, 1, 0.68, 1)
 } as const;
-
-/** Seconds to frames. */
-export const s = (seconds: number) => Math.round(seconds * VIDEO.fps);
 
 /** 0 → 1 between start and start + duration (frames), eased and clamped. */
 export function progress(
@@ -26,17 +22,6 @@ export function progress(
 	});
 }
 
-/** In, hold, out: 0 → 1 → 0. */
-export function presence(
-	frame: number,
-	start: number,
-	inDuration: number,
-	end: number,
-	outDuration: number
-) {
-	return progress(frame, start, inDuration) * (1 - progress(frame, end - outDuration, outDuration, ease.in));
-}
-
 export const mix = (from: number, to: number, t: number) => from + (to - from) * t;
 
 /**
@@ -49,6 +34,3 @@ const unit = (x: number, y: number) => {
 	return { x: x / length, y: y / length };
 };
 export const AXIS = { entry: unit(1, -0.4), fold: unit(1, 0.45) } as const;
-
-/** Slope angle of an entry's long edge in degrees (about −21.8°). */
-export const ENTRY_ANGLE = (Math.atan2(-0.4, 1) * 180) / Math.PI;
