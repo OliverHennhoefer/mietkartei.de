@@ -26,9 +26,25 @@
 	const meterKinds = Object.keys(meterKindLabels) as MeterKind[];
 
 	const meterForm = $derived(form?.form === 'meter' ? form : undefined);
+	const editMeterForm = $derived(form?.form === 'editMeter' ? form : undefined);
 	const readingForm = $derived(form?.form === 'reading' ? form : undefined);
 	const removalForm = $derived(form?.form === 'removal' ? form : undefined);
 	const editForm = $derived(form?.form === 'editReading' ? form : undefined);
+	const editingMeter = $derived(
+		Boolean(data.expanded && (page.url.searchParams.has('zaehler-bearbeiten') || editMeterForm))
+	);
+	// After a refused save the typed values win; otherwise the dialog shows the meter as stored.
+	const editMeterValues = $derived(
+		editMeterForm?.values ??
+			(data.expanded && {
+				unitId: data.expanded.unitId ?? '',
+				kind: data.expanded.kind,
+				serialNumber: data.expanded.serialNumber ?? '',
+				unit: data.expanded.unit,
+				location: data.expanded.location ?? '',
+				installedAt: data.expanded.installedAt ?? ''
+			})
+	);
 	// After a refused save the typed values win; otherwise the dialog shows the reading as stored.
 	const editValues = $derived(
 		editForm?.values ??
@@ -172,7 +188,12 @@
 				{meter.serialNumber ?? ''}
 				<span class="muted">({meter.unitName ?? 'Gebäude'})</span>
 			</h3>
-			<a href={withUnit()}>Schließen</a>
+			<div class="row">
+				<a class="button secondary small" href="{withUnit(meter.id)}&zaehler-bearbeiten"
+					>Bearbeiten</a
+				>
+				<a href={withUnit()}>Schließen</a>
+			</div>
 		</div>
 
 		{#if data.readings.length === 0}
@@ -286,7 +307,11 @@
 				{/each}
 			</select>
 		</Field>
-		<Field label="Art" error={meterForm?.errors.kind}>
+		<Field
+			label="Art"
+			error={meterForm?.errors.kind}
+			hint="Bei einem gemeinsamen Wasserzähler je Einheit „Kaltwasser“ wählen."
+		>
 			<select
 				name="kind"
 				bind:value={newMeterKind}
@@ -332,6 +357,75 @@
 			/>
 		</Field>
 	</FormDialog>
+{/if}
+
+{#if editingMeter && data.expanded && editMeterValues}
+	{#key data.expanded.id}
+		<FormDialog
+			title="Zähler bearbeiten"
+			action={actionOn('updateMeter', data.expanded.id)}
+			close={withUnit(data.expanded.id)}
+		>
+			<input type="hidden" name="meterId" value={data.expanded.id} />
+			<input type="hidden" name="filterUnit" value={data.filterUnit?.id ?? ''} />
+			<Field label="Einheit" error={editMeterForm?.errors.unitId}>
+				<select name="unitId" aria-invalid={editMeterForm?.errors.unitId ? 'true' : undefined}>
+					<option value="" selected={editMeterValues.unitId === ''}>
+						Gebäude (keine Einheit)
+					</option>
+					{#each data.units as unit (unit.id)}
+						<option value={unit.id} selected={editMeterValues.unitId === unit.id}>
+							{unit.name}
+						</option>
+					{/each}
+				</select>
+			</Field>
+			<Field
+				label="Art"
+				error={editMeterForm?.errors.kind}
+				hint="Bei einem gemeinsamen Wasserzähler je Einheit „Kaltwasser“ wählen."
+			>
+				<select name="kind" aria-invalid={editMeterForm?.errors.kind ? 'true' : undefined} required>
+					{#each meterKinds as kind (kind)}
+						<option value={kind} selected={editMeterValues.kind === kind}>
+							{meterKindLabels[kind]}
+						</option>
+					{/each}
+				</select>
+			</Field>
+			<Field label="Zählernummer (optional)" error={editMeterForm?.errors.serialNumber}>
+				<input
+					name="serialNumber"
+					defaultValue={editMeterValues.serialNumber}
+					aria-invalid={editMeterForm?.errors.serialNumber ? 'true' : undefined}
+				/>
+			</Field>
+			<Field label="Einheit der Messung" error={editMeterForm?.errors.unit}>
+				<input
+					name="unit"
+					defaultValue={editMeterValues.unit}
+					aria-invalid={editMeterForm?.errors.unit ? 'true' : undefined}
+					required
+				/>
+			</Field>
+			<Field label="Standort (optional)" error={editMeterForm?.errors.location}>
+				<input
+					name="location"
+					defaultValue={editMeterValues.location}
+					placeholder="z. B. Keller, Flur"
+					aria-invalid={editMeterForm?.errors.location ? 'true' : undefined}
+				/>
+			</Field>
+			<Field label="Eingebaut am (optional)" error={editMeterForm?.errors.installedAt}>
+				<input
+					type="date"
+					name="installedAt"
+					defaultValue={editMeterValues.installedAt}
+					aria-invalid={editMeterForm?.errors.installedAt ? 'true' : undefined}
+				/>
+			</Field>
+		</FormDialog>
+	{/key}
 {/if}
 
 {#snippet readingFields(

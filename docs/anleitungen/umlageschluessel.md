@@ -47,7 +47,7 @@ Hat eine Einheit im Zeitraum des Belegs den Mieter gewechselt oder stand sie lee
 
 Mit **Umlageschlüssel anlegen** oben auf derselben Seite legst du weitere Schlüssel an. Zur Wahl stehen:
 
-- **nach Verbrauch** oder **Verbrauch und Fläche** mit einer Zählerart (Kaltwasser, Warmwasser, Wärme, Gas oder Strom). Der Verbrauch kommt aus den Zählerständen, die du im Objekt unter **Zähler** erfasst.
+- **nach Verbrauch** oder **Verbrauch und Fläche** mit einer Zählerart (Wasser gesamt, Kaltwasser, Warmwasser, Wärme, Gas oder Strom). Der Verbrauch kommt aus den Zählerständen, die du im Objekt unter **Zähler** erfasst. **Wasser gesamt** zählt Kalt- und Warmwasserzähler einer Einheit zusammen – passend für Frisch- und Abwasser. Gibt es je Einheit nur einen gemeinsamen Wasserzähler, legst du ihn als **Kaltwasser** an.
 - **eigene Anteile** für ein Objekt, zum Beispiel Miteigentumsanteile. Die Anteile je Einheit trägst du danach im Schlüssel ein.
 
 ## Schlüssel einer Kostenart festlegen

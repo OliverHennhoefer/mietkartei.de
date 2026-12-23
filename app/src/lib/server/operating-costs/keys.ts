@@ -11,7 +11,7 @@ import {
 	properties,
 	units,
 	type AllocationKeyKind,
-	type MeterKind
+	type AllocationKeyMeterKind
 } from '../db/schema';
 import { assertQuota } from '../quotas';
 import { unitsBelongToProperty } from './circles';
@@ -27,7 +27,7 @@ export type AllocationKeyInput = {
 	kind: AllocationKeyKind;
 	/** Null: usable for every property. A custom key always names its property. */
 	propertyId: string | null;
-	meterKind: MeterKind | null;
+	meterKind: AllocationKeyMeterKind | null;
 	consumptionPercent: number | null;
 	/** Area and mixed keys of heating: weigh the heated area (§ 7 Abs. 1 Satz 5 HeizKV). */
 	heatedArea: boolean;

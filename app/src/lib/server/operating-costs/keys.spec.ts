@@ -98,6 +98,16 @@ describe('keys', () => {
 			meterKind: 'heat',
 			consumptionPercent: 60
 		});
+		const totalWater = await create(contextA, {
+			name: 'Wasser gesamt',
+			kind: 'consumption',
+			meterKind: 'water',
+			consumptionPercent: null
+		});
+		expect(await getKey(db, 'a', totalWater)).toMatchObject({
+			meterKind: 'water',
+			consumptionPercent: null
+		});
 	});
 
 	it('keeps the heated area only for area and heating keys, never for hot water', async () => {

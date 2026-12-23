@@ -15,6 +15,7 @@ import {
 	listReadings,
 	meterLabel,
 	removeMeter,
+	updateMeter,
 	type MeterInput
 } from './meters';
 
@@ -153,6 +154,53 @@ describe('meters', () => {
 		expect(meters.find((meter) => meter.id === ogMeter)!.lastReading).toBeNull();
 	});
 
+	it('updates a meter and refuses a foreign unit or installation after removal', async () => {
+		const id = await create(contextA, propertyId);
+		const other = await seedUnit(db, 'a', { propertyName: 'Anderes Haus' });
+		expect(await updateMeter(db, contextA, id, input({ unitId: other.unitId }))).toEqual({
+			ok: false,
+			reason: 'unknown-unit'
+		});
+		expect(
+			await updateMeter(
+				db,
+				contextA,
+				id,
+				input({
+					unitId: null,
+					kind: 'cold_water',
+					serialNumber: 'KW-1',
+					unit: 'm³',
+					location: 'Keller',
+					installedAt: '2024-06-01'
+				})
+			)
+		).toEqual({ ok: true });
+		expect(await getMeter(db, 'a', id)).toMatchObject({
+			unitId: null,
+			kind: 'cold_water',
+			serialNumber: 'KW-1',
+			unit: 'm³',
+			location: 'Keller',
+			installedAt: '2024-06-01'
+		});
+		expect(await removeMeter(db, contextA, id, '2025-06-30')).toBe('updated');
+		expect(await updateMeter(db, contextA, id, input({ installedAt: '2025-07-01' }))).toEqual({
+			ok: false,
+			reason: 'after-removal'
+		});
+		expect(await updateMeter(db, contextA, 'missing', input())).toEqual({
+			ok: false,
+			reason: 'missing'
+		});
+		const audit = await db.select().from(auditLog).where(eq(auditLog.entity, 'meter'));
+		expect(audit.map((entry) => entry.summary)).toEqual([
+			'Zähler Wärme WMZ-001 angelegt',
+			'Zähler Kaltwasser KW-1 geändert',
+			'Zähler Kaltwasser KW-1 am 30.06.2025 ausgebaut'
+		]);
+	});
+
 	it('closes and deletes a meter with its readings', async () => {
 		const id = await create(contextA, propertyId);
 		expect(await removeMeter(db, contextA, id, '2023-12-31')).toBe('before-installation');
@@ -222,6 +270,10 @@ describe('meters', () => {
 		expect(await listMeters(db, 'a', foreignPlace.propertyId)).toEqual([]);
 		expect(await getMeter(db, 'a', foreign)).toBeUndefined();
 		expect(await listReadings(db, 'a', foreign)).toEqual([]);
+		expect(await updateMeter(db, contextA, foreign, input({ unitId: null }))).toEqual({
+			ok: false,
+			reason: 'missing'
+		});
 		expect(await removeMeter(db, contextA, foreign, '2025-12-31')).toBe('missing');
 		expect(await deleteMeter(db, contextA, foreign)).toBe('missing');
 		expect(

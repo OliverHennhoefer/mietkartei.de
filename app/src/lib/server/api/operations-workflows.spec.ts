@@ -221,9 +221,28 @@ describe('workflow tools', () => {
 			value: 13
 		});
 		expect(updated).toEqual({ ok: true });
+		const updatedMeter = await call('update_meter', {
+			id: meter.id,
+			serialNumber: 'KW-42',
+			location: 'Keller'
+		});
+		expect(updatedMeter).toEqual({ ok: true });
 		expect(await call('list_meters', { id: ids.propertyId })).toMatchObject([
-			{ id: meter.id, lastReading: { readAt: '2026-01-02', value: 13 } }
+			{
+				id: meter.id,
+				kind: 'cold_water',
+				unit: 'm³',
+				serialNumber: 'KW-42',
+				location: 'Keller',
+				lastReading: { readAt: '2026-01-02', value: 13 }
+			}
 		]);
+		const waterKey = await call('create_allocation_key', {
+			name: 'Wasser gesamt',
+			kind: 'consumption',
+			meterKind: 'water'
+		});
+		expect(waterKey.id).toBeDefined();
 		await expect(call('delete_meter', { id: ids.propertyId })).rejects.toMatchObject({
 			status: 404
 		});

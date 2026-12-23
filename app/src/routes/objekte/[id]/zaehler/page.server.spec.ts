@@ -136,10 +136,53 @@ describe('zaehler', () => {
 		expect(await getMeter(db, 'a', meterId)).toBeUndefined();
 	});
 
+	it('updates a meter and refuses invalid input, a foreign unit, or installation after removal', async () => {
+		const meterId = await createMeter();
+		const other = await seedUnit(db, 'b');
+		expect(
+			await act('updateMeter', {
+				meterId,
+				unitId: '',
+				kind: 'cold_water',
+				serialNumber: 'KW-9',
+				unit: 'm³',
+				location: 'Keller',
+				installedAt: '2024-02-01',
+				filterUnit: unitId
+			})
+		).toEqual({
+			redirect: `/objekte/${propertyId}/zaehler?unit=${unitId}&meter=${meterId}`
+		});
+		expect(await getMeter(db, 'a', meterId)).toMatchObject({
+			unitId: null,
+			kind: 'cold_water',
+			serialNumber: 'KW-9',
+			unit: 'm³',
+			location: 'Keller',
+			installedAt: '2024-02-01'
+		});
+		expect(await act('updateMeter', { meterId, kind: 'water', unit: 'm³' })).toMatchObject({
+			fail: 400,
+			data: { form: 'editMeter', errors: { kind: expect.any(String) } }
+		});
+		expect(await act('updateMeter', { ...meter, meterId, unitId: other.unitId })).toMatchObject({
+			fail: 400,
+			data: { form: 'editMeter', errors: { unitId: expect.any(String) } }
+		});
+		await act('removeMeter', { meterId, removedAt: '2025-06-30' });
+		expect(
+			await act('updateMeter', { ...meter, meterId, installedAt: '2025-07-01' })
+		).toMatchObject({
+			fail: 400,
+			data: { form: 'editMeter', errors: { installedAt: 'Der Einbau liegt nach dem Ausbau.' } }
+		});
+	});
+
 	it('answers 404 for a meter of another property', async () => {
 		const meterId = await createMeter();
 		const second = await seedUnit(db, 'a', { propertyName: 'Zweites' });
 		for (const action of [
+			'updateMeter',
 			'createReading',
 			'removeMeter',
 			'deleteMeter',
