@@ -33,7 +33,14 @@ import type {
 import type { UnitKind } from '../units';
 import { splitCo2Cost } from './co2';
 import { benchmarkOutliers, benchmarkSource } from './cost-benchmark';
-import { hasReadingNear, meterConsumption, unitConsumption, type Meter } from './consumption';
+import {
+	interimReadings,
+	meterConsumption,
+	meterPeriod,
+	unitConsumption,
+	type Meter,
+	type UnitConsumption
+} from './consumption';
 import { degreeDays } from './degree-days';
 import { monthlyAmounts, type RentChange } from './rents';
 
@@ -713,15 +720,6 @@ function occupancyOf(
 
 // Consumption of a unit and its split between the leases
 
-type UnitUsage = {
-	value: number;
-	estimated: boolean;
-	unit: string;
-	missingMeterIds: string[];
-	decreasingMeterIds: string[];
-	noMeter: boolean;
-};
-
 type UsageSplit = {
 	method?: SplitMethod;
 	/** One weight per occupant in UnitOccupancy.leases order, then the vacancy. */
@@ -733,8 +731,8 @@ type UsageSplit = {
 function usageSplit(
 	occupancy: UnitOccupancy,
 	meters: readonly Meter[],
-	meterKind: AllocationKeyMeterKind,
-	usage: UnitUsage,
+	method: SplitMethod,
+	usage: UnitConsumption,
 	period: DateRange
 ): UsageSplit {
 	const occupants = occupancy.leases;
@@ -747,11 +745,7 @@ function usageSplit(
 		return { weights, detail: occupants.map(() => '') };
 	}
 
-	const cuts = occupancy.segments.slice(1).map((segment) => segment.start);
-	const interim = cuts.every((cut) => hasReadingNear(meters, cut));
-	let method: SplitMethod;
-	if (interim) {
-		method = 'readings';
+	if (method === 'readings') {
 		occupancy.segments.forEach((segment, i) => {
 			const next = occupancy.segments[i + 1];
 			const to = next ? next.start : period.end;
@@ -760,7 +754,6 @@ function usageSplit(
 			weights[index(segment.leaseId)] += value;
 		});
 	} else {
-		method = meterKind === 'heat' ? 'degree_days' : 'days';
 		for (const segment of occupancy.segments) {
 			weights[index(segment.leaseId)] +=
 				method === 'degree_days' ? degreeDays(segment) : daysInclusive(segment.start, segment.end);
@@ -819,7 +812,7 @@ type Context = {
 	/** Over the part of the period an item covers, by unit and range. */
 	rangeOccupancies: Map<string, UnitOccupancy>;
 	metersByUnit: Map<string, Meter[]>;
-	usageCache: Map<string, UnitUsage>;
+	usageCache: Map<string, UnitConsumption>;
 	splitCache: Map<string, UsageSplit>;
 };
 
@@ -903,24 +896,23 @@ function zaehlerHref(ctx: Context, meterId?: string): string {
 }
 
 /** The unit's consumption of a meter kind in the period, with the warnings it raises. */
-function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind): UnitUsage {
+function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind): UnitConsumption {
 	const cacheKey = `${unit.id}:${kind}`;
 	const cached = ctx.usageCache.get(cacheKey);
 	if (cached) return cached;
 
 	const meters = metersOf(ctx, unit.id, kind);
-	const consumption = unitConsumption(meters, ctx.period.start, ctx.period.end);
-	const usage: UnitUsage = { ...consumption, noMeter: meters.length === 0 };
+	const usage = unitConsumption(meters, ctx.period.start, ctx.period.end);
 	ctx.usageCache.set(cacheKey, usage);
 
 	// A parking space has no meter of its own; its share of a consumption key is 0 without a word.
-	if (usage.noMeter && unit.kind !== 'parking') {
+	if (meters.length === 0 && unit.kind !== 'parking') {
 		warn(ctx, {
 			code: 'missing_meter',
 			blocking: true,
 			unitId: unit.id,
 			href: zaehlerHref(ctx),
-			message: `Die Einheit ${unit.name} hat keinen Zähler für ${keyMeterKindLabel(kind)}; ohne Verbrauch kann die Abrechnung nicht freigegeben werden.`
+			message: `Die Einheit ${unit.name} hatte im Abrechnungszeitraum keinen Zähler für ${keyMeterKindLabel(kind)}. Ohne Verbrauch kann die Abrechnung nicht freigegeben werden.`
 		});
 	}
 	for (const meterId of usage.missingMeterIds) {
@@ -931,7 +923,7 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind
 			unitId: unit.id,
 			meterId,
 			href: zaehlerHref(ctx, meterId),
-			message: `Für den Zähler ${meterLabel(meter)} der Einheit ${unit.name} fehlt ein Zählerstand am Anfang oder Ende des Zeitraums; erfasse einen Stand oder eine Schätzung (§ 9a HeizKV).`
+			message: `Für den Zähler ${meterLabel(meter)} der Einheit ${unit.name} fehlt ein Zählerstand am Anfang oder Ende des Zeitraums. Erfasse einen Stand oder eine Schätzung.`
 		});
 	}
 	for (const meterId of usage.decreasingMeterIds) {
@@ -945,13 +937,15 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind
 			message: `Ein Zählerstand des Zählers ${meterLabel(meter)} der Einheit ${unit.name} ist kleiner als der vorige; korrigiere den Stand, oder trage bei einem Zählertausch den alten Zähler als ausgebaut ein und lege den neuen an.`
 		});
 	}
-	if (usage.estimated) {
+	for (const meterId of usage.estimatedMeterIds) {
+		const meter = meters.find((candidate) => candidate.id === meterId)!;
 		warn(ctx, {
 			code: 'estimated_reading',
 			blocking: false,
 			unitId: unit.id,
-			href: zaehlerHref(ctx, meters[0]?.id),
-			message: `Der Verbrauch der Einheit ${unit.name} (${keyMeterKindLabel(kind)}) beruht auf einem geschätzten Zählerstand (§ 9a HeizKV).`
+			meterId,
+			href: zaehlerHref(ctx, meterId),
+			message: `Der Verbrauch der Einheit ${unit.name} am Zähler ${meterLabel(meter)} beruht auf einem geschätzten Zählerstand.`
 		});
 	}
 	return usage;
@@ -961,23 +955,30 @@ function splitOf(
 	ctx: Context,
 	unit: StatementUnit,
 	kind: AllocationKeyMeterKind,
-	usage: UnitUsage
+	usage: UnitConsumption
 ): UsageSplit {
 	const cacheKey = `${unit.id}:${kind}`;
 	const cached = ctx.splitCache.get(cacheKey);
 	if (cached) return cached;
 	const occupancy = ctx.occupancies.get(unit.id)!;
 	const meters = metersOf(ctx, unit.id, kind);
-	const split = usageSplit(occupancy, meters, kind, usage, ctx.period);
+	const cuts = occupancy.segments.slice(1).map((segment) => segment.start);
+	const interim = interimReadings(meters, cuts);
+	const method = interim.complete ? 'readings' : kind === 'heat' ? 'degree_days' : 'days';
+	const split = usageSplit(occupancy, meters, method, usage, ctx.period);
 	ctx.splitCache.set(cacheKey, split);
-	if (split.method && split.method !== 'readings') {
-		warn(ctx, {
-			code: 'no_interim_reading',
-			blocking: false,
-			unitId: unit.id,
-			href: zaehlerHref(ctx, meters[0]?.id),
-			message: `Beim Wechsel in der Einheit ${unit.name} fehlt eine Zwischenablesung für ${keyMeterKindLabel(kind)}; der Verbrauch wird nach ${split.method === 'degree_days' ? 'Gradtagszahlen' : 'Tagen'} aufgeteilt.`
-		});
+	if (!interim.complete && meters.length > 0) {
+		// During a gap in service there is no meter to open. Link to the property's meter list.
+		for (const meter of interim.missing.length ? interim.missing : [undefined]) {
+			warn(ctx, {
+				code: 'no_interim_reading',
+				blocking: false,
+				unitId: unit.id,
+				meterId: meter?.id,
+				href: zaehlerHref(ctx, meter?.id),
+				message: `Beim Wechsel in der Einheit ${unit.name} fehlt eine Zwischenablesung für ${meter ? meterLabel(meter) : keyMeterKindLabel(kind)}. Der Verbrauch wird nach ${method === 'degree_days' ? 'Gradtagszahlen' : 'Tagen'} aufgeteilt.`
+			});
+		}
 	}
 	return split;
 }
@@ -1060,6 +1061,7 @@ function consumptionComponent(
 	amount: number,
 	circleUnits: StatementUnit[],
 	key: StatementKey,
+	heating: boolean,
 	label: string,
 	/** The label when § 9a Abs. 2 HeizKV moves the component to the floor area. */
 	fallbackLabel: string
@@ -1071,17 +1073,17 @@ function consumptionComponent(
 	const total = weights.reduce((sum, weight) => sum + weight, 0);
 	const unitOfMeasure = usages.find((usage) => usage.unit)?.unit ?? '';
 
-	// § 9a Abs. 2 HeizKV: when estimates cover more than a quarter of the area, the cost is split
-	// by the fixed-cost key (the floor area) alone.
+	// § 9a Abs. 2 HeizKV applies to heating and hot water charges. The same hot water reading
+	// can also count towards fresh water or wastewater, which keep their consumption shares.
 	const area = (filter: (index: number) => boolean) =>
 		circleUnits.reduce(
 			(sum, unit, index) =>
 				sum + (filter(index) ? weighedArea(unit, circleUnits, key.heatedArea) : 0),
 			0
 		);
-	const estimatedArea = area((index) => usages[index].estimated);
+	const estimatedArea = area((index) => usages[index].estimatedMeterIds.length > 0);
 	const totalArea = area(() => true);
-	if (totalArea > 0 && estimatedArea / totalArea > ESTIMATED_AREA_LIMIT) {
+	if (heating && totalArea > 0 && estimatedArea / totalArea > ESTIMATED_AREA_LIMIT) {
 		warn(ctx, {
 			code: 'estimated_share',
 			blocking: false,
@@ -1101,7 +1103,7 @@ function consumptionComponent(
 		weights,
 		unitShare: (index) =>
 			`${formatNumber(weights[index])} von ${formatNumber(total)} ${unitOfMeasure}`.trim() +
-			(usages[index].estimated ? ' (geschätzt)' : ''),
+			(usages[index].estimatedMeterIds.length ? ' (geschätzt)' : ''),
 		splitBy: 'consumption',
 		usageSplits
 	};
@@ -1197,6 +1199,7 @@ function componentsOf(
 					allocated,
 					circleUnits,
 					key,
+					heating,
 					'',
 					'nach Fläche statt Verbrauch (§ 9a Abs. 2 HeizKV): '
 				)
@@ -1211,6 +1214,7 @@ function componentsOf(
 					byConsumption,
 					circleUnits,
 					key,
+					heating,
 					`${percent} % nach Verbrauch: `,
 					`${percent} % nach ${area} statt Verbrauch (§ 9a Abs. 2 HeizKV): `
 				),
@@ -1516,7 +1520,7 @@ export function computeStatement(
 	const circleById = new Map(input.circles.map((circle) => [circle.id, circle]));
 	const metersByUnit = new Map<string, Meter[]>();
 	for (const meter of input.meters) {
-		if (!meter.unitId) continue;
+		if (!meter.unitId || !meterPeriod(meter, period)) continue;
 		const list = metersByUnit.get(meter.unitId);
 		if (list) list.push(meter);
 		else metersByUnit.set(meter.unitId, [meter]);

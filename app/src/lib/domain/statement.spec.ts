@@ -825,6 +825,127 @@ describe('computeStatement warnings', () => {
 		expect(mixed.leases.find((l) => l.leaseId === 'l-eg')?.costsTotal).toBe(60000);
 	});
 
+	it('applies the HeizKV fallback only to hot water when water bills share its meter', () => {
+		// Each flat used 20 m³. Only the hot water charge falls back to the 60/40 floor areas.
+		const waterMeter = (
+			id: string,
+			unitId: string,
+			kind: Meter['kind'],
+			value: number,
+			estimated = false
+		) =>
+			meter(id, unitId, [reading(period.start, 0), reading(period.end, value, estimated)], {
+				kind,
+				unit: 'm³'
+			});
+		const input = small({
+			meters: [
+				waterMeter('cold-eg', 'eg', 'cold_water', 10),
+				waterMeter('hot-eg', 'eg', 'hot_water', 10, true),
+				waterMeter('cold-og', 'og', 'cold_water', 15),
+				waterMeter('hot-og', 'og', 'hot_water', 5)
+			],
+			categories: [
+				{
+					id: 'water',
+					name: 'Wasserversorgung',
+					betrkvItem: 2,
+					allocable: true,
+					consumptionBased: false
+				},
+				{
+					id: 'sewage',
+					name: 'Entwässerung',
+					betrkvItem: 3,
+					allocable: true,
+					consumptionBased: false
+				},
+				{ id: 'hot', name: 'Warmwasser', betrkvItem: 5, allocable: true, consumptionBased: true }
+			],
+			keys: [
+				key('total', 'Wasser gesamt', 'consumption', { meterKind: 'water' }),
+				key('mixed', 'Wasser 80/20', 'mixed', { meterKind: 'water', consumptionPercent: 80 }),
+				key('hot', 'Warmwasser 70/30', 'mixed', { meterKind: 'hot_water', consumptionPercent: 70 })
+			],
+			items: [
+				item('i-water', 'Frischwasser', 'water', 'total', 10000),
+				item('i-sewage', 'Abwasser', 'sewage', 'mixed', 10000),
+				item('i-hot', 'Warmwasser', 'hot', 'hot', 10000)
+			]
+		});
+		const result = computeStatement(input, options);
+		const eg = result.leases.find((lease) => lease.leaseId === 'l-eg')!;
+		expect(lineAmounts(eg)).toEqual({
+			Wasserversorgung: 5000,
+			Entwässerung: 5200,
+			Warmwasser: 6000
+		});
+		expect(eg.lines[0].share).toBe('20 von 40 m³ (geschätzt)');
+		expect(findings(result)).toMatchObject([
+			{ code: 'estimated_reading', meterId: 'hot-eg', href: '/objekte/p/zaehler?meter=hot-eg' },
+			{ code: 'estimated_share', message: expect.stringContaining('Warmwasser') }
+		]);
+	});
+
+	it('requires a water meter that can measure consumption during the period', () => {
+		const input = small({
+			categories: [
+				{
+					id: 'water',
+					name: 'Wasserversorgung',
+					betrkvItem: 2,
+					allocable: true,
+					consumptionBased: false
+				}
+			],
+			items: [item('i-water', 'Wasser', 'water', 'total', 10000)],
+			keys: [key('total', 'Wasser gesamt', 'consumption', { meterKind: 'water' })],
+			meters: [
+				meter('old', 'eg', [], { kind: 'hot_water', unit: 'm³', removedAt: '2024-12-31' }),
+				meter('future', 'eg', [], { kind: 'cold_water', unit: 'm³', installedAt: '2026-01-01' }),
+				meter('og', 'og', [reading(period.start, 0), reading(period.end, 20)], {
+					kind: 'cold_water',
+					unit: 'm³'
+				})
+			]
+		});
+		expect(findings(computeStatement(input, options))).toMatchObject([
+			{ code: 'missing_meter', blocking: true, unitId: 'eg' }
+		]);
+		// A replacement during the period counts, even when it measured zero.
+		input.meters.push(
+			meter('active', 'eg', [reading('2025-03-01', 0), reading(period.end, 0)], {
+				kind: 'cold_water',
+				unit: 'm³',
+				installedAt: '2025-03-01'
+			})
+		);
+		const active = computeStatement(input, options);
+		expect(findings(active)).toEqual([]);
+		expect(active.leases.find((lease) => lease.leaseId === 'l-eg')!.lines[0].share).toBe(
+			'0 von 20 m³'
+		);
+	});
+
+	it('links to the meter list when no meter was in service at the tenant change', () => {
+		const input = scenario();
+		// OG changed tenants on 1 July, between removal and installation.
+		input.meters[1] = meter('old', 'og', [reading(period.start, 0), reading('2025-06-15', 600)], {
+			removedAt: '2025-06-15'
+		});
+		input.meters.push(
+			meter('new', 'og', [reading('2025-07-15', 0), reading(period.end, 400)], {
+				installedAt: '2025-07-15'
+			})
+		);
+		const result = computeStatement(input, options);
+		expect(result.property.warnings.filter((w) => w.unitId === 'og')).toMatchObject([
+			{ code: 'no_interim_reading', href: '/objekte/p/zaehler' }
+		]);
+		const og = result.leases.find((lease) => lease.leaseId === 'l-og-a')!;
+		expect(og.lines.find((line) => line.heating)?.share).toContain('1.000 von 2.200 kWh');
+	});
+
 	it('warns about a unit without a meter of the kind, but not for a parking space', () => {
 		const input = small({
 			items: [item('i-heizung', 'Fernwärme', 'c-heizung', 'k-consumption', 100000)],
@@ -1749,7 +1870,7 @@ describe('computeStatement edge cases', () => {
 			expect.objectContaining({
 				code: 'missing_meter',
 				unitId: 'dg',
-				message: expect.stringContaining('keinen Zähler für Wasser;')
+				message: expect.stringContaining('im Abrechnungszeitraum keinen Zähler für Wasser')
 			})
 		);
 
@@ -1761,6 +1882,14 @@ describe('computeStatement edge cases', () => {
 			amount: 4500,
 			share: '50 von 100 m³'
 		});
+
+		// Only the new hot water meter lacks the interim reading for the tenant change in OG.
+		input.meters.push(hot('hw-og', 'og', [reading(period.start, 0), reading(period.end, 10)]));
+		const change = computeStatement(input, options);
+		expect(change.property.warnings.filter((w) => w.unitId === 'og')).toMatchObject([
+			{ code: 'no_interim_reading', meterId: 'hw-og', href: '/objekte/p/zaehler?meter=hw-og' }
+		]);
+		expect(change.leases.find((lease) => lease.leaseId === 'l-og-a')!.lines[0].method).toBe('days');
 	});
 
 	it('leaves the operating costs of an Inklusivmiete with the landlord', () => {

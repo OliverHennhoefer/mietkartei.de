@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-	hasReadingNear,
+	interimReadings,
 	meterConsumption,
 	readingNear,
 	readingsDecrease,
@@ -134,19 +134,19 @@ describe('unitConsumption', () => {
 	it('sums the meters of a unit and lists the ones without a value', () => {
 		const second = meter({
 			id: 'm2',
-			readings: [reading('2025-01-01', 0), reading('2025-12-31', 50)]
+			readings: [reading('2025-01-01', 0), reading('2025-12-31', 50, true)]
 		});
 		const broken = meter({ id: 'm3', readings: [] });
 		expect(unitConsumption([meter(), second, broken], '2025-01-01', '2025-12-31')).toEqual({
 			value: 1050,
-			estimated: false,
+			estimatedMeterIds: ['m2'],
 			missingMeterIds: ['m3'],
 			decreasingMeterIds: [],
 			unit: 'kWh'
 		});
 		expect(unitConsumption([], '2025-01-01', '2025-12-31')).toEqual({
 			value: 0,
-			estimated: false,
+			estimatedMeterIds: [],
 			missingMeterIds: [],
 			decreasingMeterIds: [],
 			unit: ''
@@ -200,18 +200,24 @@ describe('readingsDecrease', () => {
 	});
 });
 
-describe('hasReadingNear', () => {
+describe('interimReadings', () => {
 	it('needs a reading near the date on every meter in service', () => {
-		expect(hasReadingNear([meter()], '2025-07-01')).toBe(true);
-		expect(hasReadingNear([meter()], '2025-08-01')).toBe(false);
+		const change = ['2025-07-01'];
+		expect(interimReadings([meter()], change)).toEqual({ complete: true, missing: [] });
 		const withoutInterim = meter({
 			id: 'm2',
 			readings: [reading('2025-01-01', 0), reading('2025-12-31', 1)]
 		});
-		expect(hasReadingNear([meter(), withoutInterim], '2025-07-01')).toBe(false);
+		expect(interimReadings([meter(), withoutInterim], change)).toEqual({
+			complete: false,
+			missing: [withoutInterim]
+		});
+		expect(interimReadings([withoutInterim], ['2025-07-01', '2025-08-01']).missing).toEqual([
+			withoutInterim
+		]);
 		// A meter removed before the date does not need one.
 		const removed = meter({ ...withoutInterim, removedAt: '2025-03-31' });
-		expect(hasReadingNear([meter(), removed], '2025-07-01')).toBe(true);
-		expect(hasReadingNear([], '2025-07-01')).toBe(false);
+		expect(interimReadings([meter(), removed], change)).toEqual({ complete: true, missing: [] });
+		expect(interimReadings([removed], change)).toEqual({ complete: false, missing: [] });
 	});
 });

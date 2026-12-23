@@ -86,6 +86,12 @@ export function lifetime(meter: Pick<Meter, 'installedAt' | 'removedAt'>): DateR
 	return { start: meter.installedAt ?? FOREVER.start, end: meter.removedAt ?? FOREVER.end };
 }
 
+/** A meter needs two distinct dates in service to measure consumption in the period. */
+export function meterPeriod(meter: Meter, period: DateRange): DateRange | undefined {
+	const clipped = overlap(period, lifetime(meter));
+	return clipped && clipped.start < clipped.end ? clipped : undefined;
+}
+
 export type Consumption = {
 	value: number;
 	estimated: boolean;
@@ -102,8 +108,8 @@ const none: Consumption = { value: 0, estimated: false, exact: true, missing: fa
  * dates clipped to the meter's lifetime. A meter not in service between the dates reads 0.
  */
 export function meterConsumption(meter: Meter, from: IsoDate, to: IsoDate): Consumption {
-	const clipped = overlap({ start: from, end: to }, lifetime(meter));
-	if (!clipped || clipped.start >= clipped.end) return none;
+	const clipped = meterPeriod(meter, { start: from, end: to });
+	if (!clipped) return none;
 	const start = valueAt(meter.readings, clipped.start);
 	const end = valueAt(meter.readings, clipped.end);
 	if (!start || !end) return { value: 0, estimated: false, exact: false, missing: true };
@@ -122,8 +128,8 @@ export function meterConsumption(meter: Meter, from: IsoDate, to: IsoDate): Cons
  * readings from the one giving the value on `from` to the one giving the value on `to` count.
  */
 export function readingsDecrease(meter: Meter, from: IsoDate, to: IsoDate): boolean {
-	const clipped = overlap({ start: from, end: to }, lifetime(meter));
-	if (!clipped || clipped.start >= clipped.end) return false;
+	const clipped = meterPeriod(meter, { start: from, end: to });
+	if (!clipped) return false;
 	const readings = sortReadings(meter.readings);
 	const first = boundIndex(readings, clipped.start, 'start');
 	const last = boundIndex(readings, clipped.end, 'end');
@@ -154,7 +160,8 @@ function boundIndex(
 
 export type UnitConsumption = {
 	value: number;
-	estimated: boolean;
+	/** Meters whose consumption depends on an estimated reading at either bound. */
+	estimatedMeterIds: string[];
 	/** Meters without a usable value on a bound; the unit's value is incomplete while any exist. */
 	missingMeterIds: string[];
 	/** Meters with a reading lower than the one before it in the period (see readingsDecrease). */
@@ -163,11 +170,11 @@ export type UnitConsumption = {
 	unit: string;
 };
 
-/** The consumption of a unit: the sum over its meters of one kind. */
+/** The consumption of a unit summed over the meters selected by its allocation key. */
 export function unitConsumption(meters: readonly Meter[], from: IsoDate, to: IsoDate) {
 	const result: UnitConsumption = {
 		value: 0,
-		estimated: false,
+		estimatedMeterIds: [],
 		missingMeterIds: [],
 		decreasingMeterIds: [],
 		unit: meters[0]?.unit ?? ''
@@ -175,9 +182,9 @@ export function unitConsumption(meters: readonly Meter[], from: IsoDate, to: Iso
 	for (const meter of meters) {
 		const consumption = meterConsumption(meter, from, to);
 		if (consumption.missing) result.missingMeterIds.push(meter.id);
+		if (consumption.estimated) result.estimatedMeterIds.push(meter.id);
 		if (readingsDecrease(meter, from, to)) result.decreasingMeterIds.push(meter.id);
 		result.value += consumption.value;
-		result.estimated ||= consumption.estimated;
 	}
 	return result;
 }
@@ -189,10 +196,18 @@ function inService(meter: Pick<Meter, 'installedAt' | 'removedAt'>, date: IsoDat
 }
 
 /**
- * Whether every meter in service on the date has a reading near it: the Zwischenablesung that
- * lets a tenant change be settled by consumption instead of by Gradtagszahlen or days.
+ * Every meter in service at a tenant change needs a Zwischenablesung. A gap between meters
+ * also prevents a split by readings, but there is no individual meter to correct in that case.
  */
-export function hasReadingNear(meters: readonly Meter[], date: IsoDate): boolean {
-	const active = meters.filter((meter) => inService(meter, date));
-	return active.length > 0 && active.every((meter) => readingNear(meter.readings, date));
+export function interimReadings(meters: readonly Meter[], dates: readonly IsoDate[]) {
+	const missing = new Set<Meter>();
+	let gap = false;
+	for (const date of dates) {
+		const active = meters.filter((meter) => inService(meter, date));
+		if (active.length === 0) gap = true;
+		for (const meter of active) {
+			if (!readingNear(meter.readings, date)) missing.add(meter);
+		}
+	}
+	return { complete: !gap && missing.size === 0, missing: [...missing] };
 }
