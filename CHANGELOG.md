@@ -10,6 +10,20 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.15.0] - 2026-12-23
+
+### Neu
+
+- Unter **Betriebskosten → Umlageschlüssel** kannst du für Frisch- und Abwasser **Wasser gesamt (Kalt- und Warmwasser)** wählen. Die Abrechnung zählt den Verbrauch der Kalt- und Warmwasserzähler je Wohnung zusammen. Hat eine Wohnung nur einen gemeinsamen Wasserzähler, legst du ihn als **Kaltwasser** an ([#513](https://github.com/OliverHennhoefer/mietkartei.de/pull/513)).
+- Im Objekt kannst du unter **Zähler → Bearbeiten** die Zählernummer, die Zählerart, die Maßeinheit, den Standort und das Einbaudatum korrigieren oder den Zähler einer anderen Einheit im selben Haus zuordnen. Die bisherigen Zählerstände bleiben erhalten ([#513](https://github.com/OliverHennhoefer/mietkartei.de/pull/513)).
+- Über die REST-API und den MCP-Server kannst du Zähler mit `update_meter` bearbeiten und für Umlageschlüssel `water` als `meterKind` angeben. Exporte mit diesem Wert kannst du ab Version 0.15.0 einspielen ([#513](https://github.com/OliverHennhoefer/mietkartei.de/pull/513)).
+
+### Behoben
+
+- Sind mehr als 25 % der Fläche von Verbrauchsschätzungen betroffen, gilt die Verteilung nach Fläche gemäß § 9a Abs. 2 HeizKV nur für Heiz- und Warmwasserkosten. Frisch- und Abwasser werden weiterhin nach dem gewählten Umlageschlüssel abgerechnet ([#513](https://github.com/OliverHennhoefer/mietkartei.de/pull/513)).
+- Die Abrechnung erkennt, wenn im Abrechnungszeitraum für eine Einheit kein passender Zähler in Betrieb war. Hinweise auf Schätzungen und fehlende Zwischenablesungen führen zum betroffenen Zähler ([#513](https://github.com/OliverHennhoefer/mietkartei.de/pull/513)).
+- **Einstellungen → Datenübernahme** erklärt jetzt, wie du gespeicherte JSON-Dateien aus dem früheren Nebenkostenrechner als Entwurf übernimmst. Der veraltete Link zum Rechner entfällt. Die Linkvorschau der Website zeigt die Musterabrechnung ([#515](https://github.com/OliverHennhoefer/mietkartei.de/pull/515)).
+
 ## [0.14.0] - 2026-12-21
 
 ### Neu
@@ -362,7 +376,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.14.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.12.0...v0.13.0
