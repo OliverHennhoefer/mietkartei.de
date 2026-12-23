@@ -21,7 +21,6 @@
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
   --text-2xl: 1.75rem;
-  --text-3xl: 2rem;
   --text-display: clamp(2rem, 4vw, 2.75rem);
   font-family: Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
@@ -66,7 +65,6 @@ main { flex: 1; }
 
 .eyebrow { margin: 0 0 clamp(14px, 2.6vh, 24px); font-size: var(--text-xs); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 500; letter-spacing: -.055em; line-height: 1.03; }
-.nowrap { white-space: nowrap; }
 
 .price-link { white-space: nowrap; color: var(--foreground); font-weight: 500; text-decoration: underline; text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 4px; }
 .price-link:hover { text-decoration-color: currentColor; }
@@ -88,7 +86,6 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 .home { font-size: var(--text-lg); line-height: 1.6; }
 .home p { margin: 0; }
 .home h2, .home h3 { font-weight: 500; letter-spacing: -.045em; }
-.neon { padding: 0 .2em; background: var(--highlight); color: #000; }
 
 .button { display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 54px; padding: 0 26px; border-radius: 12px; font-size: var(--text-lg); font-weight: 500; text-decoration: none; transition: background-color 140ms, border-color 140ms; }
 .button > span { font-size: var(--text-xl); font-weight: 400; }
@@ -117,9 +114,6 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 .stage-app { position: relative; max-width: 1120px; margin: 0 auto; }
 .window { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 40px 80px -24px rgb(0 0 0 / .22); }
 .window img { display: block; width: 100%; height: auto; }
-.window-bar { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-bottom: 1px solid #ececec; background: #f7f7f7; }
-.window-bar i { width: 11px; height: 11px; border-radius: 50%; background: #dcdcdc; }
-.window-bar b { margin-left: 14px; padding: 3px 14px; border-radius: 6px; background: #fff; color: #777; font-size: var(--text-xs); font-weight: 400; }
 /* The introduction film on the stage: a poster with a play button until someone starts it. */
 .film { position: relative; margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 40px 80px -24px rgb(0 0 0 / .25); aspect-ratio: 16 / 9; }
 .film video { display: block; width: 100%; height: 100%; background: #fff; }
@@ -296,7 +290,6 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: cl
   .hero h1 { font-size: clamp(30px, 8.6vw, 40px); }
   .hero-actions { flex-direction: column; }
   .section-lead { font-size: var(--text-lg); }
-  .window-bar b { display: none; }
   .film { border-radius: 12px; }
   .film-play { gap: 10px; padding: 8px 18px 8px 8px; font-size: var(--text-base); }
   .film-play-icon { width: 32px; height: 32px; }

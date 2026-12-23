@@ -35,6 +35,7 @@
 					? undefined
 					: { href: neu, label: 'Bankverbindung anlegen' };
 		}
+		return undefined;
 	});
 </script>
 

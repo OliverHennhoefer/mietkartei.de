@@ -3,6 +3,7 @@
 Each check answers to a mistake that once went unnoticed:
 
 - an address of the app or the docs that leads to no page,
+- a link in the app to a website page that was removed,
 - a page of the docs missing from one of the two llms.txt,
 - a file in .github/ missing from the table in MAINTENANCE.md,
 - a note box in the docs that renders empty because its text is not indented,
@@ -12,6 +13,7 @@ Run it from anywhere: python3 scripts/check_references.py. It needs Python 3.11 
 else, and builds nothing, so CI runs it on every pull request.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -23,6 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ADDRESS = r"(/[^\s\"'<>()\[\]`|\\]*)?"
 APP_ADDRESS = re.compile(r"https://(?:app|demo)\.mietkartei\.de" + ADDRESS)
 DOCS_ADDRESS = re.compile(r"https://docs\.mietkartei\.de" + ADDRESS)
+# Literal page links only. Svelte builds other targets, e.g. a reference case, at runtime.
+WEBSITE_LINK = re.compile(r"""\bhref=["']https://mietkartei\.de(/[-a-zA-Z0-9_/]*)?(?:[?#][^"'{}]*)?["']""")
 # Written by the docs build, so there is no source file to look for.
 GENERATED_DOCS_FILES = {"llms.txt", "llms-full.txt", "sitemap.xml"}
 # Files in docs/ that are neither a page nor an asset and still belong to the site.
@@ -89,6 +93,26 @@ def address_path(match: re.Match[str]) -> str:
     """The path of an address in running text: no query, no fragment, no punctuation after it."""
     path = (match.group(1) or "/").split("?")[0].split("#")[0].rstrip(".,;:!*")
     return path.rstrip("/") or "/"
+
+
+def check_website_links(files: list[PurePosixPath]) -> int:
+    """Check page links from the app, including the generated guides and reference cases."""
+    website = below(files, "website")
+    pages = {file.parent for file in website if file.name in {"index.html", "_layout.html"}}
+    pages.update(file.with_suffix("") for file in website if file.match("ratgeber/*.md"))
+    cases = json.loads(read("website/rechenbeispiele/faelle.json"))
+    pages.update(PurePosixPath("rechenbeispiele", case["slug"]) for case in cases)
+    count = 0
+    for file in files:
+        if not file.is_relative_to("app/src") or file.suffix != ".svelte":
+            continue
+        for number, line in enumerate(read(file).splitlines(), 1):
+            for match in WEBSITE_LINK.finditer(line):
+                count += 1
+                path = (match.group(1) or "/").strip("/")
+                if PurePosixPath(path) not in pages:
+                    problems.append(f"{file}:{number}: {match.group(0)} leads to no page of the website.")
+    return count
 
 
 def check_addresses(
@@ -215,7 +239,7 @@ def main() -> int:
     published = {file for file in below(files, "docs") if not is_excluded(file, excluded)}
     pages = {file for file in published if file.suffix == ".md"}
 
-    addresses = check_addresses(files, pages, published)
+    addresses = check_addresses(files, pages, published) + check_website_links(files)
     check_page_lists(pages, project)
     described = check_maintenance_table(files)
     check_note_boxes(pages)

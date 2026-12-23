@@ -1,9 +1,8 @@
 import type { AllocationKeyKind, MeterKind } from '../server/db/schema';
 
 // The categories and keys every account starts with: the 17 items of § 2 BetrKV, two landlord
-// categories that are never allocated, and the keys the BetrKV and the HeizKV name. Pure, so the
-// free statement tool on mietkartei.de offers the same list; server/operating-costs/defaults.ts
-// seeds them into an account.
+// categories that are never allocated, and the keys the BetrKV and the HeizKV name.
+// Both server/operating-costs/defaults.ts and the legacy statement importer use this list.
 
 export type DefaultCategory = {
 	name: string;

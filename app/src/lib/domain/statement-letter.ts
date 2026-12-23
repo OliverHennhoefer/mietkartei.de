@@ -15,7 +15,6 @@ import {
 } from './statement';
 
 // The letter of the operating cost statement for one lease, built from the frozen result alone.
-// Pure, so the app's PDF route and the free statement tool on mietkartei.de print the same letter.
 
 /** The letter's note for a tenant who buys gas or heat directly from the supplier. */
 const OWN_HEATING_CONTRACT =
@@ -50,15 +49,7 @@ export function statementFilename(statement: LeaseStatement): string {
  * prepayments and the balance with when it is due. PDFs write "CO2", the renderer has no
  * subscript glyph.
  */
-export type LetterOptions = {
-	/**
-	 * Where the paid prepayments come from: the lease's rent account (the app) or the monthly
-	 * amounts the landlord typed in (the statement tool on mietkartei.de). Default: rent account.
-	 */
-	prepayments?: 'rent_account' | 'entered';
-};
-
-export function statementLetter(statement: LeaseStatement, options: LetterOptions = {}): Letter {
+export function statementLetter(statement: LeaseStatement): Letter {
 	const { landlord, property } = statement;
 	const unitNames = statement.units.map((unit) => unit.name).join(' + ');
 	const periodText = `${formatDate(statement.period.start)} bis ${formatDate(statement.period.end)}`;
@@ -277,7 +268,7 @@ export function statementLetter(statement: LeaseStatement, options: LetterOption
 				{
 					table: {
 						columns: [{ label: 'Prüfpunkt', width: 0.28 }, { label: 'Ergebnis' }],
-						rows: checkRows(statement, options)
+						rows: checkRows(statement)
 					}
 				}
 			]
@@ -325,7 +316,7 @@ function taxReliefBlocks(statement: LeaseStatement): LetterBlock[] {
  * result shows. Points that do not apply to the lease (no heating, no CO₂ cost) or did not pass
  * (the deadline) are left out rather than printed as failed: the letter says the rest.
  */
-export function checkRows(statement: LeaseStatement, options: LetterOptions = {}): string[][] {
+export function checkRows(statement: LeaseStatement): string[][] {
 	const { period, occupancy } = statement;
 	const rows: string[][] = [
 		[
@@ -381,7 +372,7 @@ export function checkRows(statement: LeaseStatement, options: LetterOptions = {}
 	const months = statement.prepayments.filter((month) => month.amount !== 0).length;
 	rows.push([
 		'Vorauszahlungen',
-		`${options.prepayments === 'entered' ? 'Vereinbarte Vorauszahlungen angerechnet' : 'Aus dem Mietkonto angerechnet'}: ${pluralize(months, 'Monat', 'Monate')}, zusammen ${formatCents(statement.prepaymentsTotal)}.`
+		`Aus dem Mietkonto angerechnet: ${pluralize(months, 'Monat', 'Monate')}, zusammen ${formatCents(statement.prepaymentsTotal)}.`
 	]);
 	return rows;
 }

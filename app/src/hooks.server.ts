@@ -207,7 +207,7 @@ export const handle: Handle = async ({ event, resolve }) => {
  * conflict, and reloading resolves it, so it gets a message that says so instead of the generic one.
  */
 export const handleError: HandleServerError = ({ kind, error }) => {
-	if (kind !== 'unknown') return;
+	if (kind !== 'unknown') return undefined;
 	if (isConflictError(error)) {
 		return {
 			status: 409,
@@ -216,4 +216,5 @@ export const handleError: HandleServerError = ({ kind, error }) => {
 		};
 	}
 	console.error(error);
+	return undefined;
 };

@@ -77,11 +77,11 @@ Vor den End-to-End-Tests installiert `npx playwright install chromium` einmalig 
 
 Der Testserver startet mit `E2E=true`. Damit ist der Endpunkt `/api/e2e/seed` aktiv, über den ein Test anlegt, was er braucht, aber nicht selbst prüft, etwa einen Mietvertrag mit Objekt, Einheit und Mieter (siehe `e2e/seed.ts`). Mails speichert der Testserver mit `MAIL_TRANSPORT=outbox` in der Datenbank, die Tests lesen sie unter `/api/e2e/outbox`. Setze `E2E` nie in einer echten Installation. Statt Stripe beantwortet ein kleiner Server aus `e2e/stripe-fake.ts` die Anfragen des Abos; er läuft auf Port 4299, mit `STRIPE_FAKE_PORT` auf einem anderen.
 
-## Bildschirmfotos der README
+## Bildschirmfotos und Linkvorschauen
 
-`npm run build && npm run screenshots` erneuert die Bildschirmfotos der README (`assets/screenshots/`), der Startseite (`website/assets/screenshots/`) und der Anleitungen (`docs/assets/screenshots/`). Das Skript startet den Produktions-Build mit einer leeren Datenbank auf Port 4180, legt ein Konto mit den Demodaten an und fotografiert unter anderem Auswertung, Mietkonto, Bankumsätze und den Anteil eines Mieters in der Betriebskostenabrechnung. Erneuere sie, wenn sich diese Seiten sichtbar ändern.
+`npm run build && npm run screenshots` erneuert die Bildschirmfotos der Website (`website/assets/screenshots/`) und der Anleitungen (`docs/assets/screenshots/`). Das Skript startet den Produktions-Build mit einer leeren Datenbank auf Port 4180, legt ein Konto mit den Demodaten an und fotografiert unter anderem Auswertung, Mietkonto, Bankumsätze und den Anteil eines Mieters in der Betriebskostenabrechnung. Erneuere sie, wenn sich diese Seiten sichtbar ändern.
 
-`npm run social-images` erzeugt danach die Vorschaubilder für geteilte Links neu: `website/assets/social.png` (1200×630, für Startseite, Ratgeber, Dokumentation und App), `website/assets/social-nebenkostenabrechnung.png` (1200×630, für die Seiten zur Nebenkostenabrechnung, den Rechner und die Rechenbeispiele) und `assets/social-preview.png` (1280×640, das Vorschaubild des Repositorys, das unter _Settings → General → Social preview_ von Hand hochgeladen wird). Erhöhe nach einer sichtbaren Änderung den Parameter `?v=` an der Bildadresse in den Meta-Tags, damit Messenger und soziale Netzwerke das neue Bild laden.
+`npm run social-images` erzeugt danach die Vorschaubilder für geteilte Links neu: `website/assets/social.png` (1200×630, für Startseite, Ratgeber, Dokumentation und App), `website/assets/social-nebenkostenabrechnung.png` (1200×630, für die Seiten zur Nebenkostenabrechnung und die Rechenbeispiele) und `assets/social-preview.png` (1280×640, das Vorschaubild des Repositorys, das unter _Settings → General → Social preview_ von Hand hochgeladen wird). Erhöhe nach einer sichtbaren Änderung den Parameter `?v=` an der Bildadresse in den Meta-Tags, damit Messenger und soziale Netzwerke das neue Bild laden.
 
 ## Datenbankschema ändern
 

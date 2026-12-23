@@ -199,12 +199,11 @@
 	</dl>
 	<h2 id="rechner">Abrechnung aus dem kostenlosen Rechner</h2>
 	<p>
-		Hast du eine Nebenkostenabrechnung mit dem
-		<a href="https://mietkartei.de/nebenkostenabrechnung/erstellen/">kostenlosen Rechner</a>
-		erstellt und dort als Datei gespeichert? Dann übernimmt mietkartei daraus das Haus mit seinen Wohnungen,
-		die Mieter und Mietverträge, die Belege mit ihren Umlageschlüsseln und die Verbräuche als Zählerstände,
-		und legt die Abrechnung als Entwurf an. Die Mietkonten beginnen mit diesem Monat; die Kaltmiete trägst
-		du danach im Mietvertrag nach.
+		Hier kannst du eine JSON-Datei aus dem früheren Nebenkostenrechner von mietkartei importieren.
+		mietkartei übernimmt das Haus mit seinen Wohnungen, die Mieter und Mietverträge, die Belege mit
+		ihren Umlageschlüsseln und die Verbräuche als Zählerstände. Die Abrechnung erscheint als
+		Entwurf. Die Mietkonten beginnen mit diesem Monat. Die Kaltmiete trägst du danach im Mietvertrag
+		nach.
 	</p>
 	<form method="POST" action="?/tool" enctype="multipart/form-data" class="card" use:enhance>
 		<Field label="Datei aus dem Rechner" error={toolError}>

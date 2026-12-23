@@ -2,16 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { renderLetter } from '../server/pdf';
 import { statementLetter } from './statement-letter';
 import {
-	applyLetterEdits,
 	computeTool,
-	letterEditsOf,
-	letterParagraphs,
-	itemsTotal,
 	newItem,
 	newTenancy,
 	newToolState,
 	newUnit,
-	nextPeriod,
 	parseToolFile,
 	toolFile,
 	toolInput,
@@ -106,18 +101,18 @@ describe('computeTool', () => {
 		expect(byName.Erdmann.posted).toBe(byName.Erdmann.balance);
 	});
 
-	it('prints the app letter with the agreed prepayments in the Prüfprotokoll', async () => {
+	it('renders the app letter and lists the prepayments in the Prüfprotokoll', async () => {
 		const state = house();
 		fill(state, 1, '1000');
 		const lease = computeTool(state, today).statement!.leases[0];
-		const letter = statementLetter(lease, { prepayments: 'entered' });
+		const letter = statementLetter(lease);
 		expect(letter.recipient).toEqual(['Frau Anna Erdmann', 'Gartenweg 5', '04109 Leipzig']);
 		expect(letter.subject).toBe('Betriebskostenabrechnung 2025 – Gartenweg 5, EG');
 		const rows = Object.fromEntries(
 			letter.appendix!.blocks.flatMap((block) => ('table' in block ? block.table.rows : []))
 		);
 		expect(rows.Vorauszahlungen).toBe(
-			'Vereinbarte Vorauszahlungen angerechnet: 12 Monate, zusammen 1.200,00 €.'
+			'Aus dem Mietkonto angerechnet: 12 Monate, zusammen 1.200,00 €.'
 		);
 		const bytes = await renderLetter(letter);
 		expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
@@ -264,34 +259,12 @@ describe('computeTool', () => {
 		expect(line.co2).toMatchObject({ co2Kg: 1500 });
 	});
 
-	it('sums the filled amounts', () => {
-		const state = house();
-		fill(state, 1, '1.000,50');
-		fill(state, 2, '99');
-		expect(itemsTotal(state)).toBe(109950);
-	});
-
 	it('computes nothing for an invalid period', () => {
 		const state = house();
 		state.periodEnd = '2026-06-30';
 		const result = computeTool(state, today);
 		expect(result.statement).toBeNull();
 		expect(result.issues[0].message).toMatch(/höchstens 12 Monate/);
-	});
-});
-
-describe('nextPeriod', () => {
-	it('keeps the house and the tenants still there, without amounts', () => {
-		const state = house();
-		fill(state, 1, '1000');
-		state.consumption.cold_water[state.units[0].id] = '12';
-		const next = nextPeriod(state);
-		expect(next).toMatchObject({ periodStart: '2026-01-01', periodEnd: '2026-12-31' });
-		expect(next.units[1].tenancies.map((tenancy) => [tenancy.lastName, tenancy.start])).toEqual([
-			['Neu', '']
-		]);
-		expect(next.items.every((item) => item.amount === '')).toBe(true);
-		expect(next.consumption.cold_water).toEqual({});
 	});
 });
 
@@ -324,50 +297,7 @@ describe('toolFile', () => {
 });
 
 describe('letter edits', () => {
-	function letter(state: ToolState) {
-		return statementLetter(computeTool(state, today).statement!.leases[0], {
-			prepayments: 'entered'
-		});
-	}
-
-	it("puts the landlord's wording in place of the computed paragraphs", () => {
-		const state = house();
-		fill(state, 1, '1000');
-		const computed = letter(state);
-		const paragraphs = letterParagraphs(computed);
-		const texts = [...paragraphs];
-		texts[0] = 'Hallo Herr Alt,';
-		texts[texts.length - 1] = '';
-		const edits = letterEditsOf(paragraphs, texts);
-		expect(edits).toEqual([
-			{ original: paragraphs[0], text: 'Hallo Herr Alt,' },
-			{ original: paragraphs[paragraphs.length - 1], text: '' }
-		]);
-		const applied = applyLetterEdits(computed, edits);
-		expect(applied.stale).toEqual([]);
-		expect(letterParagraphs(applied.letter)).toEqual([
-			'Hallo Herr Alt,',
-			...paragraphs.slice(1, -1)
-		]);
-		// Tables stay where they were.
-		expect(applied.letter.blocks!.filter((block) => 'table' in block)).toHaveLength(
-			computed.blocks!.filter((block) => 'table' in block).length
-		);
-	});
-
-	it('does not print an edit whose computed paragraph changed with new numbers', () => {
-		const state = house();
-		fill(state, 1, '1000');
-		const before = letterParagraphs(letter(state));
-		const result = before.findIndex((text) => text.startsWith('Kosten gesamt'));
-		const edits = [{ original: before[result], text: 'Alte Zahlen' }];
-		fill(state, 1, '1200');
-		const applied = applyLetterEdits(letter(state), edits);
-		expect(applied.stale).toEqual(edits);
-		expect(letterParagraphs(applied.letter)).not.toContain('Alte Zahlen');
-	});
-
-	it('keeps the edits in the saved file and leaves them out of the next period', () => {
+	it('keeps the edits in a saved file', () => {
 		const state = house();
 		fill(state, 1, '1000');
 		const id = state.units[0].tenancies[0].id;
@@ -375,7 +305,6 @@ describe('letter edits', () => {
 		expect(parseToolFile(toolFile(state), today)!.letterEdits).toEqual({
 			[id]: [{ original: 'a', text: 'b' }]
 		});
-		expect(nextPeriod(state).letterEdits).toEqual({});
 	});
 
 	it('reads only well-formed edits from a file', () => {
@@ -388,24 +317,5 @@ describe('letter edits', () => {
 			today
 		)!;
 		expect(parsed.letterEdits).toEqual({ m: [{ original: 'a', text: 'b' }], n: [] });
-	});
-
-	it('works on letters made of paragraphs and tables', () => {
-		const table = { columns: [{ label: 'A' }], rows: [['1']] };
-		const plain = {
-			sender: [],
-			recipient: [],
-			date: '',
-			subject: '',
-			paragraphs: ['Eins', 'Zwei'],
-			tables: [table]
-		};
-		expect(letterParagraphs(plain)).toEqual(['Eins', 'Zwei']);
-		expect(applyLetterEdits(plain).letter.blocks).toEqual([
-			{ paragraph: 'Eins' },
-			{ paragraph: 'Zwei' },
-			{ table }
-		]);
-		expect(letterEditsOf(['Eins'], [])).toEqual([{ original: 'Eins', text: '' }]);
 	});
 });

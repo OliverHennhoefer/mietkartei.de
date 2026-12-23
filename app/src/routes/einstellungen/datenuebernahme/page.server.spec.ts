@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeContent } from '#lib/server/import.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { getStatement } from '#lib/server/statements.ts';
 import { listTenants } from '#lib/server/tenants.ts';
 import { today } from '#lib/dates.ts';
 import { newToolState, toolFile } from '#lib/domain/statement-tool.ts';
@@ -183,6 +184,30 @@ describe('datenuebernahme', () => {
 		});
 	});
 
+	it('imports a saved version 1 file with letter edits without relying on the old editor', async () => {
+		const saved = {
+			format: 'mietkartei-nebenkostenabrechnung',
+			version: 1,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			landlord: { name: 'Eva Beispiel' },
+			property: { street: 'Gartenweg 5', postalCode: '04109', city: 'Leipzig' },
+			units: [{ id: 'w1', name: 'EG', area: '60', tenancies: [{ id: 'm1', lastName: 'Erdmann' }] }],
+			items: [{ id: 'k1', category: 2, key: 'consumption', meter: 'cold_water', amount: '120,50' }],
+			consumption: { cold_water: { w1: '32' } },
+			letterEdits: { m1: [{ original: 'Anrede', text: 'Guten Tag' }] }
+		};
+		const file = new File([JSON.stringify(saved)], 'Abrechnung.json', { type: 'application/json' });
+		const result = await run('tool', { toolFile: file });
+		expect(result).toMatchObject({
+			redirect: expect.stringMatching(/^\/betriebskosten\/abrechnungen\/[\w-]+$/)
+		});
+		const id = (result as { redirect: string }).redirect.split('/').pop()!;
+		const view = await getStatement(db, 'a', id);
+		expect(view?.statement.status).toBe('draft');
+		expect(view?.result.leases[0].lines[0]).toMatchObject({ amount: 12050, share: '32 von 32 m³' });
+	});
+
 	it('asks for the tool file, refuses a huge one and an incomplete one', async () => {
 		expect(await run('tool', {})).toMatchObject({
 			fail: 400,
@@ -203,7 +228,7 @@ describe('datenuebernahme', () => {
 	it('refuses a file that is not from the statement tool', async () => {
 		expect(await run('tool', { toolFile: csv(tenants) })).toMatchObject({
 			fail: 400,
-			data: { toolError: expect.stringContaining('keine gespeicherte Abrechnung') }
+			data: { toolError: expect.stringContaining('gespeicherte JSON-Datei') }
 		});
 	});
 });

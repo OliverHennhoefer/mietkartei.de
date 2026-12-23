@@ -20,11 +20,8 @@ import { ensureDefaults, listCategories, listKeys } from './operating-costs';
 import { assertQuota } from './quotas';
 import { createStatement } from './statements';
 
-// Takes over a statement made with the free tool on mietkartei.de/nebenkostenabrechnung/erstellen/
-// into the account: the house as a new property with its flats, the tenants and leases, the bills
-// of the period with their keys and the consumption as meter readings, and a draft of the
-// statement, which then computes what the tool showed. The tool's file is read with the tool's
-// own parser and converted with its own toolInput, so both see the same numbers.
+// Import a file from the former website calculator as a draft. Keep the calculator's
+// original conversion so the draft uses the same figures as the saved statement.
 
 export type ToolImportResult =
 	{ ok: true; propertyId: string; statementId: string } | { ok: false; message: string };
