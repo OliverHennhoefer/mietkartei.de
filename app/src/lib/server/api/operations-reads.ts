@@ -1,4 +1,4 @@
-import { appointmentShareLink } from '../appointment-links';
+import { appointmentLinkStatus, appointmentShareLink } from '../appointment-links';
 import {
 	appointmentSummary,
 	getAppointment,
@@ -187,13 +187,10 @@ export const readOperations: Operation[] = [
 			const now = new Date();
 			const slots = await listAppointmentSlots(db, accountId, appointment.id, now);
 			// A date filter narrows the result, never the lifetime of the public link.
-			const { bookingUrl, linkExpired } = await appointmentShareLink(
-				db,
-				appointment,
-				slots,
-				origin,
-				now
-			);
+			const { linkActive, linkExpired } = appointmentLinkStatus(appointment, slots, now);
+			const bookingUrl = input.includeBookingUrl
+				? (await appointmentShareLink(db, appointment, slots, origin, now)).bookingUrl
+				: undefined;
 			return {
 				id: appointment.id,
 				title: appointment.title,
@@ -201,9 +198,9 @@ export const readOperations: Operation[] = [
 				contact: appointment.contact,
 				note: appointment.note,
 				closedAt: appointment.closedAt,
-				linkActive: bookingUrl !== null,
+				linkActive,
 				linkExpired,
-				bookingUrl: input.includeBookingUrl ? bookingUrl : undefined,
+				bookingUrl,
 				slots: slots
 					.filter((slot) => !input.date || slot.startsAt.slice(0, 10) === input.date)
 					.map((slot) => ({

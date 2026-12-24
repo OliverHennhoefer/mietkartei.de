@@ -59,6 +59,20 @@ async function matchPrefix(db: Database, prefix: string) {
 	return rows.length === 1 ? rows[0] : undefined;
 }
 
+/** Whether a public link is currently usable, without querying for a short-link prefix collision. */
+export function appointmentLinkStatus(
+	appointment: { bookingCode: string | null; closedAt: string | null },
+	slots: TimeSlot[],
+	now = new Date()
+) {
+	const code = appointment.bookingCode;
+	const linkExpired = appointmentLinkExpired(slots, localMinute(now));
+	const linkActive = Boolean(
+		!linkExpired && !appointment.closedAt && code && appointmentTokenShape.test(code)
+	);
+	return { linkActive, linkExpired };
+}
+
 /** Both the share dialog and the notice fall back to the full link on a prefix collision. */
 export async function appointmentShareLink(
 	db: Database,
@@ -67,11 +81,9 @@ export async function appointmentShareLink(
 	origin: string,
 	now = new Date()
 ) {
+	const { linkActive, linkExpired } = appointmentLinkStatus(appointment, slots, now);
 	const code = appointment.bookingCode;
-	const linkExpired = appointmentLinkExpired(slots, localMinute(now));
-	if (linkExpired || appointment.closedAt || !code || !appointmentTokenShape.test(code)) {
-		return { bookingUrl: null, linkExpired };
-	}
+	if (!linkActive || !code) return { bookingUrl: null, linkExpired };
 	const match = await matchPrefix(db, code.slice(0, prefixLength));
 	const path = match?.code === code ? appointmentPath(code) : `/termin/${code}`;
 	return { bookingUrl: origin + path, linkExpired };
