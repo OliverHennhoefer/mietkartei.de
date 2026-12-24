@@ -1,6 +1,12 @@
 import { and, asc, eq, gt, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { dayOf, formatDate, localMinute } from '../dates';
-import { calendarEvent, defaultNoticeParagraphs, slotEnd, slotLabel } from '../domain/appointments';
+import {
+	appointmentLinkExpired,
+	calendarEvent,
+	defaultNoticeParagraphs,
+	slotEnd,
+	slotLabel
+} from '../domain/appointments';
 import {
 	letterText as editedLetterText,
 	type Letter,
@@ -15,6 +21,12 @@ import {
 	type AppointmentSlotsInput
 } from '../forms/appointments';
 import { addressLines, landlordAddress } from './accounts';
+import {
+	appointmentPath,
+	appointmentShareLink,
+	appointmentTimes,
+	appointmentTokenShape
+} from './appointment-links';
 import { auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken } from './auth';
 import type { Database } from './db';
@@ -50,19 +62,30 @@ export type AppointmentWithProperty = Appointment & {
 
 export type AppointmentRow = AppointmentWithProperty & {
 	slotCount: number;
+	linkExpired: boolean;
 	bookingCount: number;
 	freeCount: number;
 };
 
-export { slotEnd, slotLabel };
+/** The overview shared by the page and the API, without booking codes or guest details. */
+export function appointmentSummary(row: AppointmentRow) {
+	return {
+		id: row.id,
+		title: row.title,
+		property: row.property ? { id: row.property.id, name: row.property.name } : null,
+		slotCount: row.slotCount,
+		bookingCount: row.bookingCount,
+		freeCount: row.freeCount,
+		linkActive: row.bookingCode !== null && !row.linkExpired && !row.closedAt,
+		linkExpired: row.linkExpired,
+		closedAt: row.closedAt
+	};
+}
 
-/** The path of the public booking page. */
-export const appointmentPath = (code: string) => `/termin/${code}`;
+export { appointmentPath, slotEnd, slotLabel };
 
 /** The path of a guest's personal page for their booked slot. */
 export const appointmentBookingPath = (token: string) => `/termin/buchung/${token}`;
-
-const tokenShape = /^[A-Za-z0-9_-]{20,100}$/;
 
 function formatPropertyAddress(property: AppointmentProperty | null): string | null {
 	if (!property) return null;
@@ -104,6 +127,7 @@ export async function listAppointments(
 				id: appointmentSlots.id,
 				appointmentId: appointmentSlots.appointmentId,
 				startsAt: appointmentSlots.startsAt,
+				minutes: appointmentSlots.minutes,
 				capacity: appointmentSlots.capacity
 			})
 			.from(appointmentSlots)
@@ -147,6 +171,7 @@ export async function listAppointments(
 				...appointment,
 				property: property?.id ? property : null,
 				slotCount: ownSlots.length,
+				linkExpired: appointmentLinkExpired(ownSlots, minute),
 				bookingCount: bookingCountByAppointment.get(appointment.id) ?? 0,
 				freeCount
 			};
@@ -450,6 +475,28 @@ export async function listAppointmentSlots(
 	});
 }
 
+/** When a schedule goes from expired to usable again, invalidate its old printed links
+ * without undoing a lock or a rotation performed by a concurrent request. */
+function replaceExpiredCode(db: Database, appointment: Appointment, onlyIfEmpty = false) {
+	if (!appointment.bookingCode) return [];
+	return [
+		db
+			.update(appointments)
+			.set({ bookingCode: generateToken() })
+			.where(
+				and(
+					eq(appointments.accountId, appointment.accountId),
+					eq(appointments.id, appointment.id),
+					isNull(appointments.closedAt),
+					eq(appointments.bookingCode, appointment.bookingCode),
+					onlyIfEmpty
+						? notExists(appointmentTimes(db, appointment.accountId, appointment.id))
+						: undefined
+				)
+			)
+	];
+}
+
 /**
  * Adds a block of slots on one day. Undefined when the Terminvergabe is missing or closed;
  * otherwise the number of slots added (times that already exist are skipped).
@@ -462,19 +509,8 @@ export async function addAppointmentSlots(
 ): Promise<number | undefined> {
 	const appointment = await getAppointment(db, context.accountId, appointmentId);
 	if (!appointment || appointment.closedAt) return undefined;
-	const existing = new Set(
-		(
-			await db
-				.select({ startsAt: appointmentSlots.startsAt })
-				.from(appointmentSlots)
-				.where(
-					and(
-						eq(appointmentSlots.accountId, context.accountId),
-						eq(appointmentSlots.appointmentId, appointmentId)
-					)
-				)
-		).map((row) => row.startsAt)
-	);
+	const times = await appointmentTimes(db, context.accountId, appointmentId);
+	const existing = new Set(times.map((row) => row.startsAt));
 	const starts = slotStarts(input)
 		.map((time) => `${input.date}T${time}`)
 		.filter((startsAt) => !existing.has(startsAt));
@@ -488,7 +524,11 @@ export async function addAppointmentSlots(
 		minutes: input.minutes,
 		capacity: input.capacity
 	}));
-	const inserted = await runBatch(db, [
+	// Adding slots before the last one ends keeps the existing notices valid.
+	const minute = localMinute();
+	const renew = appointmentLinkExpired(times, minute) && !appointmentLinkExpired(rows, minute);
+	await runBatch(db, [
+		...(renew ? replaceExpiredCode(db, appointment) : []),
 		...chunk(rows, rowsPerStatement(appointmentSlots)).map((group) =>
 			db.insert(appointmentSlots).values(group).onConflictDoNothing()
 		),
@@ -501,7 +541,6 @@ export async function addAppointmentSlots(
 			`Terminvergabe ${appointmentLabel(appointment)}: ${starts.length === 1 ? 'einen Termin' : `${starts.length} Termine`} am ${formatDate(input.date)} angelegt`
 		)
 	]);
-	void inserted;
 	return starts.length;
 }
 
@@ -517,18 +556,9 @@ export async function deleteAppointmentSlot(
 ): Promise<true | false | 'booked'> {
 	const appointment = await getAppointment(db, context.accountId, appointmentId);
 	if (!appointment) return false;
-	const [slot] = await db
-		.select()
-		.from(appointmentSlots)
-		.where(
-			and(
-				eq(appointmentSlots.accountId, context.accountId),
-				eq(appointmentSlots.appointmentId, appointmentId),
-				eq(appointmentSlots.id, slotId)
-			)
-		);
+	const slot = await slotOfAppointment(db, context.accountId, appointmentId, slotId);
 	if (!slot) return false;
-	const deleted = await db
+	const remove = db
 		.delete(appointmentSlots)
 		.where(
 			and(
@@ -542,20 +572,19 @@ export async function deleteAppointmentSlot(
 						.where(eq(appointmentBookings.slotId, slotId))
 				)
 			)
-		)
-		.returning({ id: appointmentSlots.id });
-	if (deleted.length === 0) {
-		const [stillThere] = await db
-			.select({ id: appointmentSlots.id })
-			.from(appointmentSlots)
-			.where(
-				and(
-					eq(appointmentSlots.accountId, context.accountId),
-					eq(appointmentSlots.appointmentId, appointmentId),
-					eq(appointmentSlots.id, slotId)
-				)
-			);
-		return stillThere ? 'booked' : false;
+		);
+	// Removing the very last elapsed slot makes this a draft again. Never let the
+	// previous public link come back, even between deleting and adding slots.
+	if (appointment.bookingCode && appointmentLinkExpired([slot], localMinute())) {
+		await runBatch(db, [remove, ...replaceExpiredCode(db, appointment, true)]);
+		if (await slotOfAppointment(db, context.accountId, appointmentId, slotId)) return 'booked';
+	} else {
+		const deleted = await remove.returning({ id: appointmentSlots.id });
+		if (deleted.length === 0) {
+			return (await slotOfAppointment(db, context.accountId, appointmentId, slotId))
+				? 'booked'
+				: false;
+		}
 	}
 	await auditEntry(
 		db,
@@ -688,6 +717,7 @@ export async function appointmentNoticeLetter(
 	const upcomingDays = [
 		...new Set(slots.filter((slot) => !slot.past).map((slot) => slot.startsAt.slice(0, 10)))
 	];
+	const { bookingUrl } = await appointmentShareLink(db, appointment, slots, origin, now);
 	const paragraphs = appointment.noticeText
 		? appointment.noticeText.split('\n\n')
 		: defaultNoticeParagraphs({
@@ -695,11 +725,9 @@ export async function appointmentNoticeLetter(
 				address,
 				note: appointment.note,
 				contact: appointment.contact,
+				hasBookingLink: Boolean(bookingUrl),
 				days: upcomingDays
 			});
-	const bookingUrl = appointment.bookingCode
-		? `${origin}${appointmentPath(appointment.bookingCode)}`
-		: null;
 	const blocks: LetterBlock[] = [
 		...paragraphs.map((paragraph) => ({ paragraph })),
 		...(bookingUrl
@@ -707,10 +735,13 @@ export async function appointmentNoticeLetter(
 					{
 						qrCode: {
 							payload: bookingUrl,
-							title: 'Termin online buchen: QR-Code scannen',
+							title: 'Termin vereinbaren',
 							lines: [
 								bookingUrl,
-								...(appointment.contact ? [`Kontakt bei Rückfragen: ${appointment.contact}`] : [])
+								...(bookingUrl.includes('/t/')
+									? ['Die Bindestriche im Code können Sie weglassen.']
+									: []),
+								...(appointment.contact ? [`Bei Rückfragen: ${appointment.contact}`] : [])
 							]
 						}
 					}
@@ -766,24 +797,25 @@ export type PublicAppointmentPage = {
 	slots: OpenAppointmentSlot[];
 };
 
-/** What /termin/<code> opens, or undefined when unknown, locked or closed. */
+/** What /termin/<code> opens, or undefined when unknown, expired, locked or closed. */
 export async function appointmentByCode(
 	db: Database,
 	code: string,
 	now = new Date()
 ): Promise<PublicAppointmentPage | undefined> {
-	if (!tokenShape.test(code)) return undefined;
+	if (!appointmentTokenShape.test(code)) return undefined;
 	const [row] = await db
 		.select({ id: appointments.id, accountId: appointments.accountId })
 		.from(appointments)
 		.where(eq(appointments.bookingCode, code));
 	if (!row) return undefined;
 	const appointment = await getAppointment(db, row.accountId, row.id);
-	if (!appointment || appointment.closedAt) return undefined;
+	if (!appointment || appointment.closedAt || appointment.bookingCode !== code) return undefined;
 	const [landlord, slots] = await Promise.all([
 		landlordAddress(db, row.accountId),
 		listAppointmentSlots(db, row.accountId, row.id, now)
 	]);
+	if (appointmentLinkExpired(slots, localMinute(now))) return undefined;
 	return {
 		appointment,
 		address: formatPropertyAddress(appointment.property),
@@ -977,7 +1009,7 @@ export async function appointmentBookingByToken(
 	token: string,
 	now = new Date()
 ): Promise<BookedAppointmentPage | undefined> {
-	if (!tokenShape.test(token)) return undefined;
+	if (!appointmentTokenShape.test(token)) return undefined;
 	const [booking] = await db
 		.select()
 		.from(appointmentBookings)

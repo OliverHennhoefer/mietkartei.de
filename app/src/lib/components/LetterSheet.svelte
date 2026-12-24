@@ -31,7 +31,7 @@
 		);
 	});
 
-	/** The dark modules as one SVG path in module units, like writeGiroCode in pdf.ts. */
+	/** The dark modules as one SVG path in module units, like writeQrBlock in pdf.ts. */
 	function giroCodePath(code: GiroCode): { size: number; path: string } {
 		const modules = giroCodeModules(code.payload);
 		return { size: modules.length, path: modulesPath(modules) };
@@ -116,7 +116,7 @@
 					</div>
 				{:else if block.qrCode}
 					{@const code = qrPath(block.qrCode.payload)}
-					<div class="girocode">
+					<div class="girocode framed">
 						<svg viewBox="0 0 {code.size} {code.size}" role="img" aria-label="QR-Code">
 							<path d={code.path} />
 						</svg>
@@ -127,10 +127,8 @@
 					</div>
 				{/if}
 			{/each}
-			{#if letter.closing}
-				<div class="closing">
-					{#each letter.closing as line, index (index)}<div>{line || ' '}</div>{/each}
-				</div>
+			{#if letter.closing?.length}
+				<p class="closing">{letter.closing.join('\n')}</p>
 			{/if}
 		</div>
 	</article>
@@ -190,6 +188,9 @@
 		margin: 0 0 calc(14 * var(--pt));
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+	}
+	.closing {
+		margin-bottom: 0;
 	}
 	.subject {
 		font-weight: bold;
@@ -255,6 +256,12 @@
 		gap: calc(6 * var(--mm));
 		margin-bottom: calc(14 * var(--pt));
 		overflow-wrap: anywhere;
+	}
+	.framed {
+		align-items: center;
+		padding: calc(5 * var(--mm));
+		border: calc(0.5 * var(--pt)) solid #000;
+		margin-bottom: calc(21 * var(--pt));
 	}
 	.girocode svg {
 		flex: none;

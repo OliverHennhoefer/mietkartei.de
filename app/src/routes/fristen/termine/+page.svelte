@@ -24,6 +24,7 @@
 	function summary(row: (typeof data.appointments)[number]): string {
 		if (row.slotCount === 0) return 'noch keine Zeitfenster';
 		const parts = [pluralize(row.bookingCount, 'Buchung', 'Buchungen')];
+		if (row.linkExpired) return parts[0];
 		if (!row.closedAt) {
 			parts.push(row.freeCount === 0 ? 'ausgebucht' : `${row.freeCount} frei`);
 		}
@@ -56,8 +57,13 @@
 						<td>{row.property?.name ?? '–'}</td>
 						<td>{summary(row)}</td>
 						<td>
-							{#if row.linkActive}<Badge tone="success">Aktiv</Badge>{:else}<Badge>Gesperrt</Badge
-								>{/if}
+							{#if row.linkExpired}
+								<Badge>Abgelaufen</Badge>
+							{:else if row.linkActive}
+								<Badge tone="success">Aktiv</Badge>
+							{:else}
+								<Badge>Gesperrt</Badge>
+							{/if}
 						</td>
 					</tr>
 				{/each}

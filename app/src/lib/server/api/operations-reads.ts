@@ -1,3 +1,10 @@
+import { appointmentShareLink } from '../appointment-links';
+import {
+	appointmentSummary,
+	getAppointment,
+	listAppointments,
+	listAppointmentSlots
+} from '../appointments';
 import { listAuditLog } from '../audit';
 import { listBankAccounts } from '../bank/accounts';
 import { listRules } from '../bank/rules';
@@ -13,7 +20,7 @@ import type { Operation } from './operations';
 
 // Reading what the writes of operations-records.ts and operations-workflows.ts need ids of and
 // the other reads do not show: insurance, billing circles, bank accounts and rules, meter reading
-// history, the Neuvermietung and the audit log.
+// history, general appointments, the Neuvermietung and the audit log.
 
 const id = (what: string) => ({ type: 'string' as const, description: `The id of the ${what}.` });
 
@@ -129,6 +136,88 @@ export const readOperations: Operation[] = [
 				entity: input.entity as string | undefined,
 				limit: (input.limit as number | undefined) ?? 30
 			})
+	},
+	{
+		name: 'list_appointments',
+		description:
+			'Lists self-service appointment schedules (Terminvergaben) for maintenance, meter readings etc., with property, slot and booking counts, remaining places in upcoming slots and link status. Use get_appointment for times and bookings.',
+		method: 'GET',
+		path: '/appointments',
+		scope: 'read',
+		readOnly: true,
+		input: schema({
+			propertyId: { type: 'string', description: 'Only schedules for this property.' }
+		}),
+		async run({ db, caller }, input) {
+			const rows = await listAppointments(db, caller.user.accountId);
+			return rows
+				.filter((row) => !input.propertyId || row.propertyId === input.propertyId)
+				.map(appointmentSummary);
+		}
+	},
+	{
+		name: 'get_appointment',
+		description:
+			'Returns a Terminvergabe with its time slots (Zeitfenster, Europe/Berlin), limits and occupancy. Only slots with an active link, past=false and free>0 are bookable. Use list_appointments to find the id.',
+		method: 'GET',
+		path: '/appointments/{id}',
+		scope: 'read',
+		readOnly: true,
+		input: schema(
+			{
+				id: id('appointment schedule'),
+				date: { type: 'string', format: 'date', description: 'Only slots on this day.' },
+				includeBookings: {
+					type: 'boolean',
+					description:
+						'Include guest names, contact details and notes per slot only when needed. Defaults to false.'
+				},
+				includeBookingUrl: {
+					type: 'boolean',
+					description:
+						'Include the public bookingUrl for sharing, null if inactive. Defaults to false.'
+				}
+			},
+			['id']
+		),
+		async run({ db, caller, origin }, input) {
+			const { accountId } = caller.user;
+			const appointment = await getAppointment(db, accountId, String(input.id));
+			if (!appointment) notFound('Appointment');
+			const now = new Date();
+			const slots = await listAppointmentSlots(db, accountId, appointment.id, now);
+			// A date filter narrows the result, never the lifetime of the public link.
+			const { bookingUrl, linkExpired } = await appointmentShareLink(
+				db,
+				appointment,
+				slots,
+				origin,
+				now
+			);
+			return {
+				id: appointment.id,
+				title: appointment.title,
+				property: appointment.property,
+				contact: appointment.contact,
+				note: appointment.note,
+				closedAt: appointment.closedAt,
+				linkActive: bookingUrl !== null,
+				linkExpired,
+				bookingUrl: input.includeBookingUrl ? bookingUrl : undefined,
+				slots: slots
+					.filter((slot) => !input.date || slot.startsAt.slice(0, 10) === input.date)
+					.map((slot) => ({
+						id: slot.id,
+						startsAt: slot.startsAt,
+						minutes: slot.minutes,
+						capacity: slot.capacity,
+						free: slot.free,
+						past: slot.past,
+						bookingCount: slot.booked.length,
+						booked: input.includeBookings ? slot.booked : undefined
+					}))
+			};
+		}
 	},
 	{
 		name: 'list_lettings',

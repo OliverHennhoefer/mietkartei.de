@@ -456,6 +456,7 @@ const subPages: [string, string][] = [
 	['/objekte/neu', 'Objekt anlegen'],
 	['/mieter/neu', 'Mieter anlegen'],
 	['/vermietung/neu', 'Neuvermietung anlegen'],
+	['/fristen/termine', 'Termine & Fristen › Terminvergabe'],
 	['/betriebskosten/belege', 'Betriebskosten › Belege'],
 	['/betriebskosten/kostenarten', 'Betriebskosten › Kostenarten'],
 	['/betriebskosten/schluessel', 'Betriebskosten › Umlageschlüssel'],

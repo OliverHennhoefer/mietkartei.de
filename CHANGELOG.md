@@ -10,6 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Der **Hilfe-Assistent**, angebundene KI-Assistenten über **MCP** und eigene Programme über die **REST-API** können Terminvergaben samt Zeitfenstern anlegen und die Belegung abrufen. Den öffentlichen Buchungslink und die Angaben der Gäste können sie getrennt anfordern.
+
+### Geändert
+
+- Bei der **Terminvergabe** stehen QR-Code, kurzer Buchungslink und Kontakt im Aushang zusammen in einem dezenten Rahmen unter „Termin vereinbaren“. Den zwölfstelligen Code kannst du auch ohne Bindestriche und mit Großbuchstaben eingeben. Der öffentliche Zugang endet automatisch mit dem letzten Zeitfenster. Bis dahin funktionieren auch bereits verteilte Links und QR-Codes. Buchungen und persönliche Links bleiben erhalten.
+
 ## [0.15.0] - 2026-12-23
 
 ### Neu

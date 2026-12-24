@@ -134,6 +134,7 @@ describe('appointment domain helpers', () => {
 		expect(
 			defaultNoticeParagraphs({
 				title: 'Prüfung',
+				hasBookingLink: true,
 				address: null,
 				note: null,
 				contact: null,
@@ -143,6 +144,7 @@ describe('appointment domain helpers', () => {
 		expect(
 			defaultNoticeParagraphs({
 				title: 'Prüfung',
+				hasBookingLink: true,
 				address: 'Hauptstraße 1, 10115 Berlin',
 				note: 'Hinweis',
 				contact: 'mail@example.org',
@@ -152,6 +154,7 @@ describe('appointment domain helpers', () => {
 		expect(
 			defaultNoticeParagraphs({
 				title: 'Prüfung',
+				hasBookingLink: true,
 				address: null,
 				note: null,
 				contact: null,

@@ -44,7 +44,7 @@
 	{#if data.state !== 'open'}
 		<h1>Termin buchen</h1>
 		<p>
-			Dieser Link gilt nicht mehr. Die Terminvergabe wurde abgeschlossen oder gesperrt. Bitte wenden
+			Dieser Link ist ungültig oder nicht mehr aktiv. Bitte prüfen Sie die Schreibweise oder wenden
 			Sie sich an den Vermieter.
 		</p>
 	{:else}

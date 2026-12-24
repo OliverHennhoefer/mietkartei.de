@@ -26,6 +26,12 @@ function slotEndTimestamp(slot: TimeSlot): string {
 	return `${endDay}T${time}`;
 }
 
+/** A notice can be prepared before the first slot exists. Use the latest end, even for
+ * overlapping blocks, fully booked slots or a last slot that is already in progress. */
+export function appointmentLinkExpired(slots: TimeSlot[], minute: string): boolean {
+	return slots.length > 0 && slots.every((slot) => slotEndTimestamp(slot) <= minute);
+}
+
 /** How a slot reads: "Do., 10.12.2026, 17:30–17:50 Uhr". */
 export function slotLabel(slot: TimeSlot): string {
 	const day = slot.startsAt.slice(0, 10);
@@ -146,6 +152,7 @@ export function defaultNoticeParagraphs(options: {
 	address: string | null;
 	note: string | null;
 	contact: string | null;
+	hasBookingLink: boolean;
 	days: string[];
 }): string[] {
 	const place = options.address ? ` für ${options.address}` : '';
@@ -155,15 +162,25 @@ export function defaultNoticeParagraphs(options: {
 			: options.days.length === 1
 				? ` Dafür stehen Zeitfenster am ${dayLabel(options.days[0])} zur Auswahl.`
 				: ` Dafür stehen Zeitfenster an folgenden Tagen zur Auswahl: ${options.days.map(dayLabel).join(', ')}.`;
+	const booking = options.hasBookingLink
+		? ' Bitte wählen Sie online ein passendes Zeitfenster aus, indem Sie den QR-Code unten scannen oder den Link im Browser öffnen.'
+		: '';
 	const paragraphs = [
 		'Sehr geehrte Bewohnerinnen und Bewohner,',
-		`es steht folgender Termin an: ${options.title}${place}.${daysText} Bitte wählen Sie online ein passendes Zeitfenster aus, indem Sie den QR-Code unten scannen oder den Link im Browser öffnen.`
+		`es steht folgender Termin an: ${options.title}${place}.${daysText}${booking}`
 	];
 	if (options.note) paragraphs.push(options.note);
-	paragraphs.push(
-		options.contact
-			? `Sollte keiner der angebotenen Termine passen oder haben Sie Rückfragen, melden Sie sich bitte unter ${options.contact}.`
-			: 'Sollte keiner der angebotenen Termine passen oder haben Sie Rückfragen, melden Sie sich bitte direkt bei der Hausverwaltung bzw. beim Vermieter.'
-	);
+	if (!options.contact) {
+		paragraphs.push(
+			'Sollte keiner der angebotenen Termine passen oder haben Sie Rückfragen, melden Sie sich bitte direkt bei der Hausverwaltung bzw. beim Vermieter.'
+		);
+	} else if (options.hasBookingLink) {
+		// The booking box directly below already gives the contact details.
+		paragraphs.push('Falls Ihnen keiner der Termine passt, melden Sie sich bitte bei uns.');
+	} else {
+		paragraphs.push(
+			`Zur Terminvereinbarung und bei Rückfragen melden Sie sich bitte unter ${options.contact}.`
+		);
+	}
 	return paragraphs;
 }

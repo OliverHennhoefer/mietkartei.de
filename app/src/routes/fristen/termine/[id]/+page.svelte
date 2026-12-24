@@ -121,9 +121,13 @@
 		{/if}
 		<dt>Status</dt>
 		<dd>
-			{#if open}<Badge tone="info">Läuft</Badge>{:else}<Badge
-					>Abgeschlossen am {formatDate(appointment.closedAt!)}</Badge
-				>{/if}
+			{#if !open}
+				<Badge>Abgeschlossen am {formatDate(appointment.closedAt!)}</Badge>
+			{:else if data.linkExpired}
+				<Badge>Alle Zeitfenster beendet</Badge>
+			{:else}
+				<Badge tone="info">Läuft</Badge>
+			{/if}
 		</dd>
 	</dl>
 </div>
@@ -190,7 +194,7 @@
 										{/each}
 									</ul>
 								{/if}
-								{#if open && slot.free > 0}
+								{#if open && !slot.past && slot.free > 0}
 									<span class="muted">
 										{slot.capacity === 1
 											? 'frei'
@@ -219,12 +223,19 @@
 {#if open}
 	<h2>Link &amp; Aushang</h2>
 	<div class="card">
-		<p>
-			Hänge den Aushang mit QR-Code im Treppenhaus aus oder teile den Link. Wer ihn öffnet, sieht
-			nur die freien Termine und bucht ohne Konto. Im PDF-Dialog kannst du den Text vor dem Drucken
-			direkt anpassen.
-		</p>
-		{#if form && 'linkRotated' in form}
+		{#if data.linkExpired}
+			<p>
+				Der Buchungslink ist mit dem letzten Zeitfenster abgelaufen. Alle Buchungen bleiben
+				erhalten. Wenn du neue Zeitfenster anlegst, bleiben frühere Links und QR-Codes ungültig.
+			</p>
+		{:else}
+			<p>
+				Hänge den Aushang mit QR-Code im Treppenhaus aus oder teile den Link. Gäste buchen ohne
+				Konto. Der Link läuft automatisch am Ende des letzten Zeitfensters ab. Im PDF-Dialog kannst
+				du den Text vor dem Drucken direkt anpassen.
+			</p>
+		{/if}
+		{#if form && 'linkRotated' in form && data.bookingUrl}
 			<Alert tone="success">
 				<p>
 					Ein neuer Buchungslink ist aktiv; der alte Link und frühere QR-Codes gelten nicht mehr.
@@ -251,6 +262,11 @@
 							aria-label="Link zur Terminbuchung"
 						/>
 					</p>
+					{#if data.bookingUrl.includes('/t/')}
+						<p class="muted">
+							Der Code funktioniert auch ohne Bindestriche und mit Großbuchstaben.
+						</p>
+					{/if}
 					<div class="toolbar">
 						<PreviewLink
 							href="{base}/aushang"
@@ -264,10 +280,10 @@
 					</div>
 				</div>
 			</div>
-		{:else}
+		{:else if !data.linkExpired}
 			<p class="muted">Der Buchungslink ist gesperrt.</p>
 		{/if}
-		{#if !viewer}
+		{#if !viewer && !data.linkExpired}
 			<div class="toolbar link-actions">
 				{#if data.bookingUrl}
 					<ConfirmButton

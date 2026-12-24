@@ -41,10 +41,12 @@ const RECIPIENT_TOP = 50 * MM;
 const SUBJECT_TOP = 98.5 * MM;
 const FOOTER_BASELINE = 10 * MM;
 
-// The GiroCode: 30 mm wide, the text 6 mm beside it. A banking app reads a module of 0.4 mm
+// QR codes are 30 mm wide, the text 6 mm beside them. A banking app reads a module of 0.4 mm
 // and more; at 30 mm even the largest code a letter makes stays above that.
-const GIROCODE_SIZE = 30 * MM;
-const GIROCODE_GAP = 6 * MM;
+const QR_SIZE = 30 * MM;
+const QR_GAP = 6 * MM;
+const QR_FRAME_PADDING = 5 * MM;
+const QR_FRAME_SPACING = 1.5 * LINE_HEIGHT;
 const GIROCODE_TITLE = 'Bequem überweisen: mit der Banking-App scannen';
 
 const CELL_PADDING_X = 3;
@@ -324,52 +326,67 @@ function writeTable(ctx: Context, table: PdfTable): void {
 }
 
 /** A QR code at the left with a bold title and caption lines beside it; kept together on one page. */
-function writeQrBlock(ctx: Context, modules: boolean[][], title: string, caption: string[]): void {
-	const textLeft = MARGIN_LEFT + GIROCODE_SIZE + GIROCODE_GAP;
-	const captionWidth = MARGIN_LEFT + TEXT_WIDTH - textLeft;
+function writeQrBlock(
+	ctx: Context,
+	block: { qrCode: QrBlock } | { giroCode: GiroCode },
+	closingHeight: number
+): void {
+	// Booking notices get a frame with clear space around the code. Bank transfers stay unframed.
+	const framed = 'qrCode' in block;
+	const code = framed ? block.qrCode : block.giroCode;
+	const modules = framed
+		? encode(code.payload, { ecc: 'M', border: 0 }).data
+		: giroCodeModules(code.payload);
+	const title = framed ? block.qrCode.title : GIROCODE_TITLE;
+	const padding = framed ? QR_FRAME_PADDING : 0;
+	const spacing = framed ? QR_FRAME_SPACING : LINE_HEIGHT;
+	const textLeft = MARGIN_LEFT + padding + QR_SIZE + QR_GAP;
+	const captionWidth = MARGIN_LEFT + TEXT_WIDTH - padding - textLeft;
 	const lines = [
 		...wrap(ctx.bold, BODY_SIZE, title, captionWidth).map((text) => ({ text, font: ctx.bold })),
-		...caption.flatMap((line) =>
+		...code.lines.flatMap((line) =>
 			wrap(ctx.regular, BODY_SIZE, line, captionWidth).map((text) => ({ text, font: ctx.regular }))
 		)
 	];
-	const height = Math.max(GIROCODE_SIZE, lines.length * LINE_HEIGHT);
-	ensureSpace(ctx, height);
+	const textHeight = lines.length * LINE_HEIGHT;
+	const height = Math.max(QR_SIZE, textHeight) + 2 * padding;
+	// Keep the last frame and the sign-off together, even after editing the notice.
+	ensureSpace(ctx, height + (framed && closingHeight ? spacing + closingHeight : 0));
 	const { page, y: top } = ctx.cursor;
 
+	if (framed) {
+		page.drawRectangle({
+			x: MARGIN_LEFT,
+			y: top - height,
+			width: TEXT_WIDTH,
+			height,
+			borderWidth: RULE_THICKNESS,
+			borderColor: BLACK
+		});
+	}
 	page.drawSvgPath(modulesPath(modules), {
-		x: MARGIN_LEFT,
-		y: top,
-		scale: GIROCODE_SIZE / modules.length,
+		x: MARGIN_LEFT + padding,
+		y: framed ? top - (height - QR_SIZE) / 2 : top,
+		scale: QR_SIZE / modules.length,
 		color: BLACK,
 		borderWidth: 0
 	});
 
+	const textTop = framed ? top - (height - textHeight) / 2 : top;
 	lines.forEach((line, index) => {
 		drawText(page, line.text, {
 			x: textLeft,
-			y: top - index * LINE_HEIGHT - LINE_HEIGHT * BASELINE,
+			y: textTop - index * LINE_HEIGHT - LINE_HEIGHT * BASELINE,
 			font: line.font
 		});
 	});
-	ctx.cursor.y -= height + LINE_HEIGHT;
+	ctx.cursor.y -= height + spacing;
 }
 
-/** The code at the left, the transfer in words beside it; kept together on one page. */
-function writeGiroCode(ctx: Context, code: GiroCode): void {
-	writeQrBlock(ctx, giroCodeModules(code.payload), GIROCODE_TITLE, code.lines);
-}
-
-/** A link or text QR code with its own heading and caption lines. */
-function writeQrCode(ctx: Context, code: QrBlock): void {
-	writeQrBlock(ctx, encode(code.payload, { ecc: 'M', border: 0 }).data, code.title, code.lines);
-}
-
-function writeBlock(ctx: Context, block: LetterBlock): void {
+function writeBlock(ctx: Context, block: LetterBlock, closingHeight = 0): void {
 	if ('paragraph' in block) writeParagraph(ctx, block.paragraph, ctx.regular);
 	else if ('table' in block) writeTable(ctx, block.table);
-	else if ('giroCode' in block) writeGiroCode(ctx, block.giroCode);
-	else writeQrCode(ctx, block.qrCode);
+	else writeQrBlock(ctx, block, closingHeight);
 }
 
 /** Sender, window field, date and subject of the first page; leaves the cursor below the subject. */
@@ -454,11 +471,15 @@ export async function renderLetter(
 	const ctx: Context = { doc, regular, bold, cursor: { page, y: 0, top: 0 } };
 	writeLetterhead(ctx, letter);
 
-	for (const block of blocksOf(letter)) writeBlock(ctx, block);
+	const blocks = blocksOf(letter);
+	const closingHeight = (letter.closing?.length ?? 0) * LINE_HEIGHT;
+	for (const [index, block] of blocks.entries()) {
+		writeBlock(ctx, block, index === blocks.length - 1 ? closingHeight : 0);
+	}
 
 	if (letter.closing?.length) {
 		// The greeting and the signature are not torn apart by a page break.
-		ensureSpace(ctx, letter.closing.length * LINE_HEIGHT);
+		ensureSpace(ctx, closingHeight);
 		for (const line of letter.closing) writeLine(ctx, line, regular);
 	}
 

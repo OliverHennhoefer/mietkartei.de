@@ -112,7 +112,9 @@ describe('/fristen/termine/[id]', () => {
 		expect(openEdit).toMatchObject({
 			data: {
 				appointment: { id, title: 'Rauchwarnmelderprüfung', hasCustomNotice: false },
-				bookingUrl: expect.stringMatching(/^http:\/\/localhost\/termin\/[A-Za-z0-9_-]+$/),
+				bookingUrl: expect.stringMatching(
+					/^http:\/\/localhost\/t\/[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/
+				),
 				editing: { title: 'Rauchwarnmelderprüfung', propertyId }
 			}
 		});
@@ -157,6 +159,31 @@ describe('/fristen/termine/[id]', () => {
 		).toMatchObject({
 			data: { editing: { title: 'Wartung', propertyId: '', contact: '', note: '' } }
 		});
+	});
+
+	it('marks an elapsed link in the list and details and removes the QR code from the notice', async () => {
+		const { id } = await createSample();
+		const params = { id };
+		await run(detailPage.actions.addSlots, {
+			params,
+			form: { date: '2026-11-17', from: '09:00', to: '09:30', minutes: '15', capacity: '1' }
+		});
+		vi.setSystemTime(new Date('2026-11-17T08:29:59Z'));
+		expect(await run(detailPage.load, { params })).toMatchObject({
+			data: { linkExpired: false, bookingUrl: expect.any(String) }
+		});
+		vi.setSystemTime(new Date('2026-11-17T08:30:00Z'));
+		expect(await run(detailPage.load, { params })).toMatchObject({
+			data: { linkExpired: true, bookingUrl: null }
+		});
+		expect(await run(listPage.load)).toMatchObject({
+			data: { appointments: [{ id, linkActive: false, linkExpired: true, closedAt: null }] }
+		});
+		const letter = await noticeText.GET(routeEvent(db, { params }));
+		const text = await letter.text();
+		expect(text).not.toContain('qrCode');
+		expect(text).not.toContain('QR-Code');
+		expect(text).toContain('vermieter@example.org');
 	});
 
 	it('manages slots, bookings, link rotation/revocation, notice PDF/text, closing and deleting', async () => {

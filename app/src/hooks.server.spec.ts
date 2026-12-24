@@ -58,6 +58,8 @@ describe('handle', () => {
 			'/registrieren/token',
 			'/passwort-zuruecksetzen/token',
 			'/einladung/token',
+			'/t/abcd-efgh-ijkm',
+			'/t/abcdef-ghijkm-npqrst',
 			'/e-mail-bestaetigen/token',
 			'/health',
 			'/robots.txt',

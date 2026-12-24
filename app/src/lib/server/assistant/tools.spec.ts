@@ -79,6 +79,38 @@ describe('chat tools', () => {
 		expect(names('Mieterhöhung möglich')).toContain('get_rent_increase_options');
 	});
 
+	it('finds appointment tools in German and creates a schedule only after confirmation', async () => {
+		const writer = chatCaller(ownerA, 'write');
+		const reader = chatCaller(ownerA, 'read');
+		expect(searchTools(writer, 'Terminvergabe anlegen')[0].name).toBe('create_appointment');
+		expect(searchTools(writer, 'Zeitfenster hinzufügen')[0].name).toBe('add_appointment_slots');
+		expect(chatTools('read').map((tool) => tool.name)).toEqual(
+			expect.arrayContaining(['list_appointments', 'get_appointment'])
+		);
+		const input = { name: 'create_appointment', arguments: JSON.stringify({ title: 'Wartung' }) };
+		const proposed = await runChatTool(
+			db,
+			writer,
+			{ name: 'call_tool', input },
+			{ origin, mayPropose: true }
+		);
+		expect(proposed.pending?.actionLabel).toBe('Terminvergabe anlegen');
+		const list = async () => {
+			const read = await runChatTool(
+				db,
+				reader,
+				{ name: 'list_appointments', input: {} },
+				{ origin, mayPropose: false }
+			);
+			return JSON.parse(read.output);
+		};
+		expect(await list()).toEqual([]);
+		expect(await decideAction(db, writer, proposed.pending!.id, true, origin)).toMatchObject({
+			ok: true
+		});
+		expect(await list()).toMatchObject([{ title: 'Wartung', slotCount: 0 }]);
+	});
+
 	it('offers every reading tool on its own, with an input schema every provider takes', async () => {
 		const tools = chatTools('read');
 		const profitability = tools.find((tool) => tool.name === 'get_lease_profitability')!;

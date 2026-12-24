@@ -17,7 +17,8 @@ const INSTRUCTIONS =
 	'mietkartei manages rentals of private landlords in Germany: properties (Objekte) with units, ' +
 	'tenants (Mieter), leases (Mietverträge), the rent account (Mietkonto) of each lease, operating ' +
 	'costs (Betriebskosten) with their statements, dunning (Mahnwesen), expenses (Ausgaben), the ' +
-	'analysis (Auswertung), deadlines and tasks. Amounts are integer euro cents, dates YYYY-MM-DD. ' +
+	'analysis (Auswertung), deadlines, tasks and appointment schedules (Terminvergabe). ' +
+	'Amounts are integer euro cents, dates YYYY-MM-DD. ' +
 	'Start with list_properties, list_leases or list_balances and follow ' +
 	'the ids. Read a record before changing it, and confirm changes that end, delete or undo ' +
 	'something with the landlord first. A refused change answers with the form’s messages in ' +

@@ -1,6 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { parseAppointment } from '#lib/forms/appointments.ts';
-import { createAppointment, listAppointments } from '#lib/server/appointments.ts';
+import {
+	appointmentSummary,
+	createAppointment,
+	listAppointments
+} from '#lib/server/appointments.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -15,16 +19,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		listProperties(locals.db, accountId)
 	]);
 	return {
-		appointments: appointments.map((row) => ({
-			id: row.id,
-			title: row.title,
-			property: row.property ? { id: row.property.id, name: row.property.name } : null,
-			slotCount: row.slotCount,
-			bookingCount: row.bookingCount,
-			freeCount: row.freeCount,
-			linkActive: row.bookingCode !== null,
-			closedAt: row.closedAt
-		})),
+		appointments: appointments.map(appointmentSummary),
 		properties: properties.map((property) => ({ id: property.id, name: property.name })),
 		defaultContact: locals.user?.email ?? ''
 	};

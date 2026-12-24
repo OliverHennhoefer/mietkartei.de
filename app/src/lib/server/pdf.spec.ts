@@ -172,6 +172,29 @@ describe('renderLetter', () => {
 		expect(pages[0]).toContain('Betrag: 105,99\u00a0€');
 	});
 
+	it('moves the booking box with the closing when only the box would fit', async () => {
+		const url = 'https://haus.example.org/t/abcd-efgh-2345';
+		const { pages } = await renderAndLoad({
+			...letter,
+			blocks: [
+				...Array.from({ length: 12 }, (_, i) => ({ paragraph: `Absatz ${i + 1}` })),
+				{
+					qrCode: {
+						payload: url,
+						title: 'Termin vereinbaren',
+						lines: [url, 'Bei Rückfragen: haus@example.org']
+					}
+				}
+			]
+		});
+		expect(pages).toHaveLength(2);
+		expect(pages[0]).toContain('Absatz 12');
+		expect(pages[0]).not.toContain('Termin vereinbaren');
+		expect(pages[1]).toContain(
+			`Termin vereinbaren\n${url}\nBei Rückfragen: haus@example.org\nMit freundlichen Grüßen\nErika Vermieter`
+		);
+	});
+
 	it('wraps long paragraphs and words without throwing', async () => {
 		const sentence = 'Die Abrechnung folgt den Vorschriften der Betriebskostenverordnung. ';
 		const { doc, pages } = await renderAndLoad({
