@@ -39,7 +39,7 @@
 	const addingSlots = $derived(
 		open && !viewer && page.url.searchParams.has('termine') && !(form && 'slotsAdded' in form)
 	);
-	let slotsFeedback = $state<{ slotsAdded: number; slotsDay: string }>();
+	let slotsFeedback = $state<{ slotsAdded: number; slotsDay: string; linkRotated?: boolean }>();
 	$effect(() => {
 		if (addingSlots) slotsFeedback = undefined;
 	});
@@ -48,8 +48,18 @@
 			? undefined
 			: (slotsFeedback ??
 					(form && 'slotsAdded' in form
-						? { slotsAdded: form.slotsAdded, slotsDay: form.slotsDay }
+						? {
+								slotsAdded: form.slotsAdded,
+								slotsDay: form.slotsDay,
+								linkRotated: 'linkRotated' in form && form.linkRotated === true
+							}
 						: undefined))
+	);
+	const linkRotated = $derived(
+		Boolean(
+			data.bookingUrl &&
+			((form && 'linkRotated' in form && form.linkRotated === true) || slotsShown?.linkRotated)
+		)
 	);
 	const slotDays = $derived.by(() => {
 		const groups: { day: string; slots: PageProps['data']['slots'] }[] = [];
@@ -142,7 +152,7 @@
 	<p role="status">
 		{slotsShown.slotsAdded === 0
 			? `Am ${slotsShown.slotsDay} gibt es diese Termine schon.`
-			: `${slotsShown.slotsAdded === 1 ? 'Ein Termin' : `${slotsShown.slotsAdded} Termine`} am ${slotsShown.slotsDay} angelegt.`}
+			: `${slotsShown.slotsAdded === 1 ? 'Ein Termin' : `${slotsShown.slotsAdded} Termine`} am ${slotsShown.slotsDay} angelegt.${slotsShown.linkRotated && data.bookingUrl ? ' Ein neuer Buchungslink ist aktiv; frühere Links und QR-Codes gelten nicht mehr.' : ''}`}
 	</p>
 {/if}
 {#if form && 'bookingCancelled' in form}
@@ -235,13 +245,13 @@
 				du den Text vor dem Drucken direkt anpassen.
 			</p>
 		{/if}
-		{#if form && 'linkRotated' in form && data.bookingUrl}
+		{#if linkRotated}
 			<Alert tone="success">
 				<p>
 					Ein neuer Buchungslink ist aktiv; der alte Link und frühere QR-Codes gelten nicht mehr.
 				</p>
 			</Alert>
-		{:else if form && 'linkRevoked' in form}
+		{:else if form && 'linkRevoked' in form && !data.linkExpired}
 			<p class="muted">Der Buchungslink ist gesperrt. Bestehende Buchungen bleiben erhalten.</p>
 		{:else if form && 'noticeReset' in form}
 			<p role="status">Der Aushang-Text wurde auf den Standardtext zurückgesetzt.</p>
@@ -347,7 +357,11 @@
 		close={base}
 		onsaved={(saved) => {
 			if (typeof saved?.slotsAdded === 'number' && typeof saved?.slotsDay === 'string') {
-				slotsFeedback = { slotsAdded: saved.slotsAdded, slotsDay: saved.slotsDay };
+				slotsFeedback = {
+					slotsAdded: saved.slotsAdded,
+					slotsDay: saved.slotsDay,
+					linkRotated: saved.linkRotated === true
+				};
 			}
 		}}
 	>

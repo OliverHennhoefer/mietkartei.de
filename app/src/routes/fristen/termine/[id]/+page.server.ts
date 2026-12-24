@@ -99,14 +99,18 @@ export const actions: Actions = {
 		if (!result.ok) {
 			return fail(400, { slotsRefused: true, errors: result.errors, values: result.values });
 		}
-		const added = await addAppointmentSlots(
+		const outcome = await addAppointmentSlots(
 			locals.db,
 			auditContext(locals),
 			params.id,
 			result.data
 		);
-		if (added === undefined) error(404, missing);
-		return { slotsAdded: added, slotsDay: formatDate(result.data.date) };
+		if (outcome === undefined) error(404, missing);
+		return {
+			slotsAdded: outcome.added,
+			slotsDay: formatDate(result.data.date),
+			...(outcome.linkRotated ? { linkRotated: true } : {})
+		};
 	},
 	deleteSlot: async ({ request, locals, params }) => {
 		const slotId = String((await request.formData()).get('slotId') ?? '');

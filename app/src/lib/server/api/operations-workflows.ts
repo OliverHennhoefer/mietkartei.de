@@ -1161,7 +1161,7 @@ const appointmentOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'add_appointment_slots',
-		description: `Adds up to ${MAX_SLOTS_PER_BLOCK} time slots (Zeitfenster) on one day to a Terminvergabe. Skips existing start times and returns slotsAdded. Use get_appointment with includeBookingUrl to get the current public link.`,
+		description: `Adds up to ${MAX_SLOTS_PER_BLOCK} time slots (Zeitfenster) on one day to a Terminvergabe. Skips existing start times and returns slotsAdded (and linkRotated=true when an expired public link was replaced). Use get_appointment with includeBookingUrl to get the current public link.`,
 		path: '/appointments/{id}/slots',
 		fields: { id: id('appointment schedule'), ...slotFields },
 		required: ['id', ...Object.keys(slotFields)],

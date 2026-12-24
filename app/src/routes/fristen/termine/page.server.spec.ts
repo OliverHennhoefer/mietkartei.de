@@ -184,6 +184,12 @@ describe('/fristen/termine/[id]', () => {
 		expect(text).not.toContain('qrCode');
 		expect(text).not.toContain('QR-Code');
 		expect(text).toContain('vermieter@example.org');
+		expect(
+			await run(detailPage.actions.addSlots, {
+				params,
+				form: { date: '2026-11-18', from: '09:00', to: '09:30', minutes: '15', capacity: '1' }
+			})
+		).toEqual({ data: { slotsAdded: 2, slotsDay: '18.11.2026', linkRotated: true } });
 	});
 
 	it('manages slots, bookings, link rotation/revocation, notice PDF/text, closing and deleting', async () => {

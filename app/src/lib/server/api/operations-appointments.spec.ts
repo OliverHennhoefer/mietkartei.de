@@ -120,7 +120,9 @@ describe('Terminvergabe tools', () => {
 			linkExpired: true,
 			bookingUrl: null
 		});
-		await call('add_appointment_slots', { id, ...block, date: '2027-01-13' });
+		expect(await call('add_appointment_slots', { id, ...block, date: '2027-01-13' })).toMatchObject(
+			{ slotsAdded: 2, linkRotated: true }
+		);
 		expect(await readLink()).toMatchObject({
 			slots: [{ startsAt: '2027-01-13T09:00' }, { startsAt: '2027-01-13T09:15' }],
 			linkActive: true,

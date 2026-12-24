@@ -499,14 +499,15 @@ function replaceExpiredCode(db: Database, appointment: Appointment, onlyIfEmpty 
 
 /**
  * Adds a block of slots on one day. Undefined when the Terminvergabe is missing or closed;
- * otherwise the number of slots added (times that already exist are skipped).
+ * otherwise how many slots were added (times that already exist are skipped) and whether an
+ * expired public link was replaced with a new one.
  */
 export async function addAppointmentSlots(
 	db: Database,
 	context: AuditContext,
 	appointmentId: string,
 	input: AppointmentSlotsInput
-): Promise<number | undefined> {
+): Promise<{ added: number; linkRotated: boolean } | undefined> {
 	const appointment = await getAppointment(db, context.accountId, appointmentId);
 	if (!appointment || appointment.closedAt) return undefined;
 	const times = await appointmentTimes(db, context.accountId, appointmentId);
@@ -514,7 +515,7 @@ export async function addAppointmentSlots(
 	const starts = slotStarts(input)
 		.map((time) => `${input.date}T${time}`)
 		.filter((startsAt) => !existing.has(startsAt));
-	if (starts.length === 0) return 0;
+	if (starts.length === 0) return { added: 0, linkRotated: false };
 	await assertQuota(db, context.accountId, 'appointmentSlots', starts.length);
 	const rows = starts.map((startsAt) => ({
 		id: crypto.randomUUID(),
@@ -527,8 +528,9 @@ export async function addAppointmentSlots(
 	// Adding slots before the last one ends keeps the existing notices valid.
 	const minute = localMinute();
 	const renew = appointmentLinkExpired(times, minute) && !appointmentLinkExpired(rows, minute);
+	const linkRotated = renew && appointment.bookingCode !== null;
 	await runBatch(db, [
-		...(renew ? replaceExpiredCode(db, appointment) : []),
+		...(linkRotated ? replaceExpiredCode(db, appointment) : []),
 		...chunk(rows, rowsPerStatement(appointmentSlots)).map((group) =>
 			db.insert(appointmentSlots).values(group).onConflictDoNothing()
 		),
@@ -538,10 +540,10 @@ export async function addAppointmentSlots(
 			'appointment',
 			appointmentId,
 			'update',
-			`Terminvergabe ${appointmentLabel(appointment)}: ${starts.length === 1 ? 'einen Termin' : `${starts.length} Termine`} am ${formatDate(input.date)} angelegt`
+			`Terminvergabe ${appointmentLabel(appointment)}: ${starts.length === 1 ? 'einen Termin' : `${starts.length} Termine`} am ${formatDate(input.date)} angelegt${linkRotated ? ' und neuen Buchungslink erstellt' : ''}`
 		)
 	]);
-	return starts.length;
+	return { added: starts.length, linkRotated };
 }
 
 /**
