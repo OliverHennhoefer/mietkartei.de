@@ -111,12 +111,17 @@
 				maxlength="120"
 				placeholder="z. B. Rauchwarnmelderprüfung"
 				defaultValue={values?.title ?? ''}
+				aria-invalid={errors?.title ? 'true' : undefined}
 				required
 			/>
 		</Field>
 		{#if data.properties.length > 0}
 			<Field label="Objekt (optional)" error={errors?.propertyId}>
-				<select name="propertyId" value={values?.propertyId ?? ''}>
+				<select
+					name="propertyId"
+					value={values?.propertyId ?? ''}
+					aria-invalid={errors?.propertyId ? 'true' : undefined}
+				>
 					<option value="">Kein Objekt</option>
 					{#each data.properties as property (property.id)}
 						<option value={property.id}>{property.name}</option>
@@ -134,16 +139,19 @@
 				maxlength="150"
 				placeholder="z. B. mail@beispiel.de oder 0170 …"
 				defaultValue={values?.contact ?? data.defaultContact}
+				aria-invalid={errors?.contact ? 'true' : undefined}
 			/>
 		</Field>
-		<Field label="Hinweis (optional)" error={errors?.note}>
-			<textarea
-				name="note"
-				rows="3"
-				maxlength="2000"
-				placeholder="z. B. Bitte Zugang zu allen Schlafräumen und dem Flur ermöglichen."
-				>{values?.note ?? ''}</textarea
-			>
-		</Field>
+		<div class="form-wide">
+			<Field label="Hinweis (optional)" error={errors?.note}>
+				<textarea
+					name="note"
+					rows="3"
+					maxlength="2000"
+					placeholder="z. B. Bitte Zugang zu allen Schlafräumen und dem Flur ermöglichen."
+					aria-invalid={errors?.note ? 'true' : undefined}>{values?.note ?? ''}</textarea
+				>
+			</Field>
+		</div>
 	</FormDialog>
 {/if}

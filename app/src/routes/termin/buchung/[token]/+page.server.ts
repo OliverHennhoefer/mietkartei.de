@@ -20,6 +20,7 @@ export const load: PageServerLoad = async ({ locals, params, setHeaders, url }) 
 	return {
 		state: 'open' as const,
 		booked: url.searchParams.has('gebucht'),
+		moved: url.searchParams.has('verlegt'),
 		title: appointment.title,
 		address,
 		contact: appointment.contact,
@@ -48,7 +49,7 @@ export const actions: Actions = {
 							: 'Der Termin lässt sich leider nicht mehr verlegen.'
 			});
 		}
-		redirect(303, appointmentBookingPath(params.token));
+		redirect(303, `${appointmentBookingPath(params.token)}?verlegt`);
 	},
 	cancel: async ({ locals, params }) => {
 		if (!(await cancelAppointmentBooking(locals.db, params.token))) {

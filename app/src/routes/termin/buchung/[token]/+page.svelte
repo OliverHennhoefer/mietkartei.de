@@ -37,7 +37,7 @@
 			abgeschlossen. Bitte wenden Sie sich an den Vermieter.
 		</p>
 	{:else}
-		<h1>{data.booked ? 'Termin gebucht' : 'Ihr Termin'}</h1>
+		<h1>{data.booked ? 'Termin gebucht' : data.moved ? 'Termin verlegt' : 'Ihr Termin'}</h1>
 
 		<div class="appointment">
 			<p class="when">{data.slot}</p>
@@ -131,10 +131,11 @@
 	}
 	.move {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
 	.move label {
-		flex: 1;
+		flex: 1 1 14rem;
 		min-width: 0;
 	}
 	.move select {

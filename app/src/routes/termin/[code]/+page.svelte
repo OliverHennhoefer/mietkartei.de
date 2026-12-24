@@ -13,11 +13,15 @@
 	const errors = $derived<Partial<Record<string, string>>>(form?.errors ?? {});
 	const days = $derived.by(() => {
 		if (data.state !== 'open') return [];
-		const groups: { day: string; slots: ((typeof data.slots)[number] & { time: string })[] }[] = [];
+		const groups: {
+			day: string;
+			slots: ((typeof data.slots)[number] & { start: string; end: string })[];
+		}[] = [];
 		for (const slot of data.slots) {
 			const [weekday, date, time] = slot.label.split(', ');
 			const day = `${weekday}, ${date}`;
-			const entry = { ...slot, time: time.split('–')[0] };
+			const [start, end] = time.replace(/ Uhr$/, '').split('–');
+			const entry = { ...slot, start, end };
 			const group = groups.at(-1);
 			if (group?.day === day) group.slots.push(entry);
 			else groups.push({ day, slots: [entry] });
@@ -31,7 +35,7 @@
 			data.state === 'open' ? data.slots.find((slot) => slot.id === chosen)?.label : undefined;
 		if (!label) return 'Termin buchen';
 		const [weekday, date, time] = label.split(', ');
-		return `Termin am ${weekday} ${date.slice(0, 6)} um ${time.split('–')[0]} Uhr buchen`;
+		return `Termin am ${weekday} ${date.slice(0, 6)}, ${time} buchen`;
 	});
 </script>
 
@@ -81,8 +85,8 @@
 										aria-label="{slot.label}{slot.free === 0 ? ', belegt' : ''}"
 										required
 									/>
-									<span class="slot-time">{slot.time}</span>
-									{#if slot.free === 0}<span class="slot-note">belegt</span>{/if}
+									<span class="slot-time">{slot.start}</span>
+									<span class="slot-note">{slot.free === 0 ? 'belegt' : `bis ${slot.end}`}</span>
 								</label>
 							{/each}
 						</div>
@@ -98,6 +102,7 @@
 								maxlength="100"
 								autocomplete="given-name"
 								value={values.firstName ?? ''}
+								aria-invalid={errors.firstName ? 'true' : undefined}
 								required
 							/>
 						</Field>
@@ -107,6 +112,7 @@
 								maxlength="100"
 								autocomplete="family-name"
 								value={values.lastName ?? ''}
+								aria-invalid={errors.lastName ? 'true' : undefined}
 								required
 							/>
 						</Field>
@@ -118,6 +124,7 @@
 								inputmode="email"
 								autocomplete="email"
 								value={values.email ?? ''}
+								aria-invalid={errors.email ? 'true' : undefined}
 							/>
 						</Field>
 						<Field label="Telefon" error={errors.phone}>
@@ -127,6 +134,7 @@
 								maxlength="50"
 								autocomplete="tel"
 								value={values.phone ?? ''}
+								aria-invalid={errors.phone ? 'true' : undefined}
 							/>
 						</Field>
 						<div class="wide-field">
@@ -136,6 +144,7 @@
 									maxlength="200"
 									placeholder="z. B. 2. OG links"
 									value={values.note ?? ''}
+									aria-invalid={errors.note ? 'true' : undefined}
 								/>
 							</Field>
 						</div>
@@ -247,6 +256,7 @@
 	}
 	.slot-note {
 		font-size: 0.75rem;
+		opacity: 0.78;
 	}
 	.fields {
 		display: grid;
