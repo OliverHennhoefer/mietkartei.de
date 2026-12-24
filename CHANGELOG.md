@@ -10,13 +10,16 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.16.0] - 2026-12-24
+
 ### Neu
 
-- Der **Hilfe-Assistent**, angebundene KI-Assistenten über **MCP** und eigene Programme über die **REST-API** können Terminvergaben samt Zeitfenstern anlegen und die Belegung abrufen. Den öffentlichen Buchungslink und die Angaben der Gäste können sie getrennt anfordern.
+- Der **Hilfe-Assistent**, angebundene KI-Assistenten über **MCP** und eigene Programme über die **REST-API** können Terminvergaben samt Zeitfenstern anlegen und die Belegung abrufen. Den öffentlichen Buchungslink und die Angaben der Gäste können sie getrennt anfordern ([#517](https://github.com/OliverHennhoefer/mietkartei.de/pull/517)).
 
 ### Geändert
 
-- Bei der **Terminvergabe** stehen QR-Code, kurzer Buchungslink und Kontakt im Aushang zusammen in einem dezenten Rahmen unter „Termin vereinbaren“. Den zwölfstelligen Code kannst du auch ohne Bindestriche und mit Großbuchstaben eingeben. Der öffentliche Zugang endet automatisch mit dem letzten Zeitfenster. Bis dahin funktionieren auch bereits verteilte Links und QR-Codes. Buchungen und persönliche Links bleiben erhalten.
+- Bei der **Terminvergabe** stehen QR-Code, kurzer Buchungslink und Kontakt im Aushang zusammen in einem dezenten Rahmen unter „Termin vereinbaren“. Den zwölfstelligen Code kannst du auch ohne Bindestriche und mit Großbuchstaben eingeben. Der öffentliche Zugang endet automatisch mit dem letzten Zeitfenster; legt man danach neue Zeitfenster an, wird ein neuer Buchungslink erzeugt und im Protokoll vermerkt. Bis zum Ablauf funktionieren auch bereits verteilte Links und QR-Codes; Buchungen und persönliche Links bleiben erhalten ([#517](https://github.com/OliverHennhoefer/mietkartei.de/pull/517)).
+- Beim Anlegen von Zeitfenstern zeigt der Dialog eine Live-Vorschau der entstehenden Termine. Auf der öffentlichen Buchungsseite zeigen die Kacheln und der Buchungsbutton das vollständige Zeitfenster samt Endzeit, und nach dem Verlegen bestätigt die Seite die Änderung ([#517](https://github.com/OliverHennhoefer/mietkartei.de/pull/517)).
 
 ## [0.15.0] - 2026-12-23
 
@@ -384,7 +387,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.15.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.0...v0.13.1
