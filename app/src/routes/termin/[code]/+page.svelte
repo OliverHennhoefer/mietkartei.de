@@ -101,7 +101,7 @@
 								name="firstName"
 								maxlength="100"
 								autocomplete="given-name"
-								value={values.firstName ?? ''}
+								defaultValue={values.firstName ?? ''}
 								aria-invalid={errors.firstName ? 'true' : undefined}
 								required
 							/>
@@ -111,7 +111,7 @@
 								name="lastName"
 								maxlength="100"
 								autocomplete="family-name"
-								value={values.lastName ?? ''}
+								defaultValue={values.lastName ?? ''}
 								aria-invalid={errors.lastName ? 'true' : undefined}
 								required
 							/>
@@ -123,7 +123,7 @@
 								maxlength="254"
 								inputmode="email"
 								autocomplete="email"
-								value={values.email ?? ''}
+								defaultValue={values.email ?? ''}
 								aria-invalid={errors.email ? 'true' : undefined}
 							/>
 						</Field>
@@ -133,7 +133,7 @@
 								type="tel"
 								maxlength="50"
 								autocomplete="tel"
-								value={values.phone ?? ''}
+								defaultValue={values.phone ?? ''}
 								aria-invalid={errors.phone ? 'true' : undefined}
 							/>
 						</Field>
@@ -143,7 +143,7 @@
 									name="note"
 									maxlength="200"
 									placeholder="z. B. 2. OG links"
-									value={values.note ?? ''}
+									defaultValue={values.note ?? ''}
 									aria-invalid={errors.note ? 'true' : undefined}
 								/>
 							</Field>
