@@ -13,6 +13,7 @@ mietkartei hat einen MCP-Server. Über ihn kann ein KI-Assistent wie Claude oder
 - „Wie hoch sind die Verzugszinsen für den Rückstand im Vertrag Erdgeschoss links?“
 - „Welche Zahlen trage ich 2025 für die Lindenstraße in die Anlage V ein?“
 - „Welche Fristen stehen in den nächsten drei Monaten an?“
+- „Wie viele Plätze sind bei der Heizungswartung am Freitag noch frei?“
 - „Trag die Grundsteuer 2026 über 612,40 € für das Haus in der Lindenstraße ein.“
 - „Hier ist die Rechnung vom Klempner. Ordne den passenden Bankumsatz als Reparatur der Wohnung zu.“
 - „Auf dem Foto steht der Wasserzähler im Bad der Wohnung 3. Trag den Stand von heute ein.“
@@ -99,6 +100,7 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 - Belege, Kostenarten, Umlageschlüssel und Abrechnungskreise pflegen, die Betriebskostenabrechnung erstellen, freigeben und die Zustellung eintragen,
 - Hausgeldabrechnungen, Zähler und Zählerstände, Versicherungen, AfA, Schuldzinsen und Finanzierung erfassen,
 - Ausgaben, Aufgaben und Dienstleister anlegen, ändern und löschen,
+- [Terminvergaben](#terminvergabe) anlegen und Zeitfenster hinzufügen,
 - Bankumsätze zuordnen, ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
@@ -119,6 +121,21 @@ Außerdem gilt:
 - Hast du als Mitverwalter nur **Lesezugriff** auf ein Konto, darf auch der Assistent nur lesen, egal welche Rechte du beim Anlegen gewählt hast.
 - Läuft dein Testzeitraum ohne Abo ab, ist das Konto schreibgeschützt, auch für den Assistenten.
 - Änderst du dein Passwort, werden alle deine Schlüssel widerrufen und alle Apps getrennt. Einzelne Schlüssel und Apps widerrufst du unter **Einstellungen → KI-Assistenten**.
+
+## Terminvergabe
+
+„Lege für die Lindenstraße eine Terminvergabe zur Heizungswartung an. Plane für nächsten Freitag von 9 bis 12 Uhr alle 15 Minuten einen Termin für je eine Wohnung und gib mir den Buchungslink.“
+
+Dafür braucht der Assistent Schreibrechte. Im Chat der App bestätigst du das Anlegen der Terminvergabe und das Hinzufügen der Zeitfenster einzeln. Unter **Termine & Fristen → Terminvergabe** findest du anschließend die Termine und den Aushang mit QR-Code. Titel, Objektadresse, Kontakt und Hinweis sind für Gäste sichtbar.
+
+Mit Leserechten kann der Assistent nachsehen, welche Termine noch frei sind. Standardmäßig sieht er die Belegung ohne Namen. Er kann die Namen, Kontaktdaten und Hinweise der Gäste mit `includeBookings=true` und den öffentlichen Buchungslink mit `includeBookingUrl=true` getrennt abrufen. Nach dem letzten Zeitfenster oder bei gesperrtem Link erhält er keine Buchungsadresse mehr. Die persönlichen Links zum Verlegen oder Absagen bleiben bei den Gästen.
+
+### Werkzeuge für MCP und REST
+
+- **Übersicht abrufen** mit `list_appointments` oder `GET /api/v1/appointments`. Mit `propertyId` grenzt du die Liste auf ein Objekt ein.
+- **Belegung prüfen** mit `get_appointment` oder `GET /api/v1/appointments/{id}`. Mit `date` fragst du die Zeitfenster für einen einzelnen Tag ab.
+- **Terminvergabe anlegen** mit `create_appointment` oder `POST /api/v1/appointments`. Gib mindestens den Titel (`title`) an. Die Antwort enthält die `id` für die weiteren Aufrufe.
+- **Zeitfenster hinzufügen** mit `add_appointment_slots` oder `POST /api/v1/appointments/{id}/slots`. Gib den Tag (`date`), Beginn und Ende (`from` und `to` in Berliner Ortszeit), die Dauer je Termin (`minutes`) und die Plätze je Termin (`capacity`) an. Bereits vorhandene Startzeiten überspringt mietkartei.
 
 ## REST-API
 

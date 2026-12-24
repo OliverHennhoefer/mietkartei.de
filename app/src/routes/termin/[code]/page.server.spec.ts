@@ -164,7 +164,17 @@ describe('/termin/[code] and /termin/buchung/[token]', () => {
 		});
 
 		expect(await run(ownActions.move, { params: own, form: { slotId: slots[1].id } })).toEqual({
-			redirect: `/termin/buchung/${own.token}`
+			redirect: `/termin/buchung/${own.token}?verlegt`
+		});
+		expect(
+			await run(ownLoad, { params: own, url: `/termin/buchung/${own.token}?verlegt` })
+		).toMatchObject({
+			data: {
+				state: 'open',
+				booked: false,
+				moved: true,
+				slot: 'Di., 17.11.2026, 09:15–09:30 Uhr'
+			}
 		});
 
 		// Past move fails cleanly.

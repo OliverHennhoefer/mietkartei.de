@@ -1,7 +1,20 @@
 import { eq, getTableName } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { resolveAppointmentCode } from './appointment-links';
+import { appointmentBookingByToken, appointmentByCode } from './appointments';
+import { hashToken } from './auth';
 import type { Database } from './db';
-import { accounts, auditLog, documents, leases, properties, tasks } from './db/schema';
+import {
+	accounts,
+	appointmentBookings,
+	appointmentSlots,
+	appointments,
+	auditLog,
+	documents,
+	leases,
+	properties,
+	tasks
+} from './db/schema';
 import { createDemoData } from './demo';
 import { storeDocument } from './documents';
 import { exportJson, type ExportData } from './export';
@@ -57,6 +70,57 @@ async function seedSource() {
 }
 
 describe('restoreExport', () => {
+	it('restores legacy appointment links, custom notices and personal bookings without rewriting them on expiry', async () => {
+		const code = 'e5q52PcWNVRzkrHQ7w4tTGuKqcjnBiVEY4KhwN_-HTw';
+		const personal = 'p'.repeat(43);
+		const startsAt = '2026-07-14T11:00';
+		await source.insert(appointments).values({
+			id: 'offer',
+			accountId: 'a',
+			title: 'Wartung',
+			bookingCode: code,
+			noticeText: 'Bitte im Hof warten.'
+		});
+		await source.insert(appointmentSlots).values({
+			id: 'slot',
+			accountId: 'a',
+			appointmentId: 'offer',
+			startsAt,
+			minutes: 30
+		});
+		await source.insert(appointmentBookings).values({
+			id: 'guest',
+			accountId: 'a',
+			appointmentId: 'offer',
+			slotId: 'slot',
+			startsAt,
+			firstName: 'Lena',
+			lastName: 'Berg',
+			phone: '01234',
+			tokenHash: await hashToken(personal)
+		});
+		const exported = await collect(source, 'a');
+		exported.schema = '0086_appointments';
+		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
+
+		// 11:30 in Berlin is 09:30 UTC in July. Even a fully booked slot runs to its end.
+		const before = new Date('2026-07-14T09:29:59Z');
+		const end = new Date('2026-07-14T09:30:00Z');
+		for (const short of ['hgfdmq-9r4sup-awwkq9', 'hgfd-mq9r-4sup']) {
+			expect(await resolveAppointmentCode(target, short, before)).toBe(code);
+			expect(await resolveAppointmentCode(target, short, end)).toBeUndefined();
+		}
+		expect((await appointmentByCode(target, code, before))?.appointment.id).toBe('offer');
+		expect(await appointmentByCode(target, code, end)).toBeUndefined();
+		expect((await appointmentBookingByToken(target, personal, end))?.booking.id).toBe('guest');
+
+		const again = await collect(target, 'a');
+		for (const table of ['appointments', 'appointment_slots', 'appointment_bookings']) {
+			expect(again.tables[table], table).toEqual(exported.tables[table]);
+		}
+		expect(await integrityProblems(target)).toEqual([]);
+	});
+
 	it('restores every row of the export, so exporting again gives the same rows', async () => {
 		await seedSource();
 		const exported = await collect(source, 'a');

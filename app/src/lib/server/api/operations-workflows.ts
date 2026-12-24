@@ -3,6 +3,7 @@ import { cappingPercents } from '../../domain/comparative-rent';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
+import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
 import { listContraAccounts } from '../bank/contra-accounts';
 import {
 	allocationKeyKinds,
@@ -29,8 +30,8 @@ import type { ApiContext, Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
-// their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, and the
-// Neuvermietung. Every write runs the form action of the page that offers it.
+// their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, general
+// appointments and the Neuvermietung. Every write runs the form action of the page that offers it.
 
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
 const ALL = 'Send every field the record should keep: fields left out are emptied.';
@@ -1133,6 +1134,42 @@ const bankOperations: Operation[] = [
 	})
 ];
 
+// General appointments and viewing slots use the same time and capacity rules.
+const slotFields = {
+	date: date('The day, today or later.'),
+	from: text('Start as HH:MM in Europe/Berlin.', 5),
+	to: text('End as HH:MM in Europe/Berlin.', 5),
+	minutes: integer('Length of a slot in minutes.', 5, 240),
+	capacity: integer('Parties per slot.', 1, 50)
+};
+
+const appointmentOperations: Operation[] = [
+	pageOperation({
+		name: 'create_appointment',
+		description:
+			'Creates a self-service appointment schedule (Terminvergabe), e.g. for maintenance or meter readings. The title, property address, contact and note are visible to guests. Use the returned id with add_appointment_slots.',
+		path: '/appointments',
+		fields: {
+			title: text('Title of the appointment schedule.', 120),
+			propertyId: id('property'),
+			contact: text('Public contact for questions.', 150),
+			note: text('Public instructions for guests.', 2000)
+		},
+		required: ['title'],
+		route: '/fristen/termine',
+		action: 'create'
+	}),
+	pageOperation({
+		name: 'add_appointment_slots',
+		description: `Adds up to ${MAX_SLOTS_PER_BLOCK} time slots (Zeitfenster) on one day to a Terminvergabe. Skips existing start times and returns slotsAdded (and linkRotated=true when an expired public link was replaced). Use get_appointment with includeBookingUrl to get the current public link.`,
+		path: '/appointments/{id}/slots',
+		fields: { id: id('appointment schedule'), ...slotFields },
+		required: ['id', ...Object.keys(slotFields)],
+		route: '/fristen/termine/[id]',
+		action: 'addSlots'
+	})
+];
+
 // Neuvermietung: lettings, viewings, applicants
 
 // The unit of a Neuvermietung is fixed once it started, so the terms are all an update changes.
@@ -1229,15 +1266,8 @@ const lettingOperations: Operation[] = [
 		description:
 			'Adds viewing slots (Besichtigungstermine) of a Neuvermietung on a day: from–to in slots of the given minutes, each for up to capacity parties.',
 		path: '/lettings/{id}/slots',
-		fields: {
-			id: id('letting'),
-			date: date('The day, today or later.'),
-			from: text('Start as HH:MM.', 5),
-			to: text('End as HH:MM.', 5),
-			minutes: integer('Length of a slot in minutes.', 5, 240),
-			capacity: integer('Parties per slot.', 1, 50)
-		},
-		required: ['id', 'date', 'from', 'to', 'minutes', 'capacity'],
+		fields: { id: id('letting'), ...slotFields },
+		required: ['id', ...Object.keys(slotFields)],
 		route: '/vermietung/[id]',
 		action: 'addSlots'
 	}),
@@ -1383,5 +1413,6 @@ export const workflowOperations: Operation[] = [
 	...propertyOperations,
 	...everydayOperations,
 	...bankOperations,
+	...appointmentOperations,
 	...lettingOperations
 ];

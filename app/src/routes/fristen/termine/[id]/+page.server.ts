@@ -2,9 +2,9 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { formatDate } from '#lib/dates.ts';
 import { parseAppointment, parseAppointmentSlots } from '#lib/forms/appointments.ts';
 import { landlordAddress } from '#lib/server/accounts.ts';
+import { appointmentShareLink } from '#lib/server/appointment-links.ts';
 import {
 	addAppointmentSlots,
-	appointmentPath,
 	cancelBookingByLandlord,
 	closeAppointment,
 	createAppointmentLink,
@@ -27,15 +27,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const accountId = requireAccount(locals);
 	const appointment = await getAppointment(locals.db, accountId, params.id);
 	if (!appointment) error(404, missing);
+	const now = new Date();
 	const [slots, landlord, properties] = await Promise.all([
-		listAppointmentSlots(locals.db, accountId, appointment.id),
+		listAppointmentSlots(locals.db, accountId, appointment.id, now),
 		landlordAddress(locals.db, accountId),
 		listProperties(locals.db, accountId)
 	]);
-	const bookingUrl =
-		!appointment.closedAt && appointment.bookingCode
-			? `${url.origin}${appointmentPath(appointment.bookingCode)}`
-			: null;
+	const link = await appointmentShareLink(locals.db, appointment, slots, url.origin, now);
 	return {
 		appointment: {
 			id: appointment.id,
@@ -46,7 +44,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			closedAt: appointment.closedAt,
 			hasCustomNotice: appointment.noticeText !== null
 		},
-		bookingUrl,
+		...link,
 		slots: slots.map((slot) => ({
 			id: slot.id,
 			day: slot.startsAt.slice(0, 10),
@@ -101,14 +99,18 @@ export const actions: Actions = {
 		if (!result.ok) {
 			return fail(400, { slotsRefused: true, errors: result.errors, values: result.values });
 		}
-		const added = await addAppointmentSlots(
+		const outcome = await addAppointmentSlots(
 			locals.db,
 			auditContext(locals),
 			params.id,
 			result.data
 		);
-		if (added === undefined) error(404, missing);
-		return { slotsAdded: added, slotsDay: formatDate(result.data.date) };
+		if (outcome === undefined) error(404, missing);
+		return {
+			slotsAdded: outcome.added,
+			slotsDay: formatDate(result.data.date),
+			...(outcome.linkRotated ? { linkRotated: true } : {})
+		};
 	},
 	deleteSlot: async ({ request, locals, params }) => {
 		const slotId = String((await request.formData()).get('slotId') ?? '');

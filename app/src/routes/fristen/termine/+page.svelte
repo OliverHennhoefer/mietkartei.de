@@ -24,6 +24,7 @@
 	function summary(row: (typeof data.appointments)[number]): string {
 		if (row.slotCount === 0) return 'noch keine Zeitfenster';
 		const parts = [pluralize(row.bookingCount, 'Buchung', 'Buchungen')];
+		if (row.linkExpired) return parts[0];
 		if (!row.closedAt) {
 			parts.push(row.freeCount === 0 ? 'ausgebucht' : `${row.freeCount} frei`);
 		}
@@ -56,8 +57,13 @@
 						<td>{row.property?.name ?? '–'}</td>
 						<td>{summary(row)}</td>
 						<td>
-							{#if row.linkActive}<Badge tone="success">Aktiv</Badge>{:else}<Badge>Gesperrt</Badge
-								>{/if}
+							{#if row.linkExpired}
+								<Badge>Abgelaufen</Badge>
+							{:else if row.linkActive}
+								<Badge tone="success">Aktiv</Badge>
+							{:else}
+								<Badge>Gesperrt</Badge>
+							{/if}
 						</td>
 					</tr>
 				{/each}
@@ -105,12 +111,17 @@
 				maxlength="120"
 				placeholder="z. B. Rauchwarnmelderprüfung"
 				defaultValue={values?.title ?? ''}
+				aria-invalid={errors?.title ? 'true' : undefined}
 				required
 			/>
 		</Field>
 		{#if data.properties.length > 0}
 			<Field label="Objekt (optional)" error={errors?.propertyId}>
-				<select name="propertyId" value={values?.propertyId ?? ''}>
+				<select
+					name="propertyId"
+					value={values?.propertyId ?? ''}
+					aria-invalid={errors?.propertyId ? 'true' : undefined}
+				>
 					<option value="">Kein Objekt</option>
 					{#each data.properties as property (property.id)}
 						<option value={property.id}>{property.name}</option>
@@ -128,16 +139,19 @@
 				maxlength="150"
 				placeholder="z. B. mail@beispiel.de oder 0170 …"
 				defaultValue={values?.contact ?? data.defaultContact}
+				aria-invalid={errors?.contact ? 'true' : undefined}
 			/>
 		</Field>
-		<Field label="Hinweis (optional)" error={errors?.note}>
-			<textarea
-				name="note"
-				rows="3"
-				maxlength="2000"
-				placeholder="z. B. Bitte Zugang zu allen Schlafräumen und dem Flur ermöglichen."
-				>{values?.note ?? ''}</textarea
-			>
-		</Field>
+		<div class="form-wide">
+			<Field label="Hinweis (optional)" error={errors?.note}>
+				<textarea
+					name="note"
+					rows="3"
+					maxlength="2000"
+					placeholder="z. B. Bitte Zugang zu allen Schlafräumen und dem Flur ermöglichen."
+					aria-invalid={errors?.note ? 'true' : undefined}>{values?.note ?? ''}</textarea
+				>
+			</Field>
+		</div>
 	</FormDialog>
 {/if}

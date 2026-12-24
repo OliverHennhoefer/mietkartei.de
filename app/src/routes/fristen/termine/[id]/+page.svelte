@@ -9,8 +9,11 @@
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
-	import { formatDate } from '#lib/dates.ts';
+	import { formatDate, today } from '#lib/dates.ts';
+	import { slotEnd } from '#lib/domain/appointments.ts';
 	import { qrPath } from '#lib/domain/qr.ts';
+	import { pluralize } from '#lib/format.ts';
+	import { MAX_SLOTS_PER_BLOCK, slotStarts } from '#lib/forms/appointments.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -39,7 +42,34 @@
 	const addingSlots = $derived(
 		open && !viewer && page.url.searchParams.has('termine') && !(form && 'slotsAdded' in form)
 	);
-	let slotsFeedback = $state<{ slotsAdded: number; slotsDay: string }>();
+	let slotFrom = $derived(addingSlots ? (slotsRefused?.values?.from ?? '09:00') : '09:00');
+	let slotTo = $derived(addingSlots ? (slotsRefused?.values?.to ?? '12:00') : '12:00');
+	let slotMinutes = $derived<string | number | null>(
+		addingSlots ? (slotsRefused?.values?.minutes ?? '15') : '15'
+	);
+	let slotCapacity = $derived<string | number | null>(
+		addingSlots ? (slotsRefused?.values?.capacity ?? '1') : '1'
+	);
+	const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+	const slotPreview = $derived.by(() => {
+		if (!clock.test(slotFrom) || !clock.test(slotTo)) return undefined;
+		const minutes = Number(slotMinutes);
+		const capacity = Number(slotCapacity);
+		if (!Number.isInteger(minutes) || minutes < 5 || minutes > 240) return undefined;
+		if (slotTo <= slotFrom) return 'Das Ende muss nach dem Beginn liegen.';
+		const starts = slotStarts({ from: slotFrom, to: slotTo, minutes });
+		if (starts.length === 0) return 'In diese Zeit passt kein Termin dieser Länge.';
+		if (starts.length > MAX_SLOTS_PER_BLOCK) {
+			return `Höchstens ${MAX_SLOTS_PER_BLOCK} Termine an einem Tag möglich.`;
+		}
+		const end = slotEnd({ startsAt: `2000-01-01T${starts.at(-1)}`, minutes });
+		const places =
+			Number.isInteger(capacity) && capacity >= 1 && capacity <= 50
+				? `, ${starts.length === 1 ? '' : 'je '}${pluralize(capacity, 'Platz', 'Plätze')}`
+				: '';
+		return `${pluralize(starts.length, 'Termin', 'Termine')} (${starts[0]}–${end} Uhr${places})`;
+	});
+	let slotsFeedback = $state<{ slotsAdded: number; slotsDay: string; linkRotated?: boolean }>();
 	$effect(() => {
 		if (addingSlots) slotsFeedback = undefined;
 	});
@@ -48,8 +78,18 @@
 			? undefined
 			: (slotsFeedback ??
 					(form && 'slotsAdded' in form
-						? { slotsAdded: form.slotsAdded, slotsDay: form.slotsDay }
+						? {
+								slotsAdded: form.slotsAdded,
+								slotsDay: form.slotsDay,
+								linkRotated: 'linkRotated' in form && form.linkRotated === true
+							}
 						: undefined))
+	);
+	const linkRotated = $derived(
+		Boolean(
+			data.bookingUrl &&
+			((form && 'linkRotated' in form && form.linkRotated === true) || slotsShown?.linkRotated)
+		)
 	);
 	const slotDays = $derived.by(() => {
 		const groups: { day: string; slots: PageProps['data']['slots'] }[] = [];
@@ -121,9 +161,13 @@
 		{/if}
 		<dt>Status</dt>
 		<dd>
-			{#if open}<Badge tone="info">Läuft</Badge>{:else}<Badge
-					>Abgeschlossen am {formatDate(appointment.closedAt!)}</Badge
-				>{/if}
+			{#if !open}
+				<Badge>Abgeschlossen am {formatDate(appointment.closedAt!)}</Badge>
+			{:else if data.linkExpired}
+				<Badge>Alle Zeitfenster beendet</Badge>
+			{:else}
+				<Badge tone="info">Läuft</Badge>
+			{/if}
 		</dd>
 	</dl>
 </div>
@@ -138,7 +182,7 @@
 	<p role="status">
 		{slotsShown.slotsAdded === 0
 			? `Am ${slotsShown.slotsDay} gibt es diese Termine schon.`
-			: `${slotsShown.slotsAdded === 1 ? 'Ein Termin' : `${slotsShown.slotsAdded} Termine`} am ${slotsShown.slotsDay} angelegt.`}
+			: `${slotsShown.slotsAdded === 1 ? 'Ein Termin' : `${slotsShown.slotsAdded} Termine`} am ${slotsShown.slotsDay} angelegt.${slotsShown.linkRotated && data.bookingUrl ? ' Ein neuer Buchungslink ist aktiv; frühere Links und QR-Codes gelten nicht mehr.' : ''}`}
 	</p>
 {/if}
 {#if form && 'bookingCancelled' in form}
@@ -190,7 +234,7 @@
 										{/each}
 									</ul>
 								{/if}
-								{#if open && slot.free > 0}
+								{#if open && !slot.past && slot.free > 0}
 									<span class="muted">
 										{slot.capacity === 1
 											? 'frei'
@@ -219,18 +263,25 @@
 {#if open}
 	<h2>Link &amp; Aushang</h2>
 	<div class="card">
-		<p>
-			Hänge den Aushang mit QR-Code im Treppenhaus aus oder teile den Link. Wer ihn öffnet, sieht
-			nur die freien Termine und bucht ohne Konto. Im PDF-Dialog kannst du den Text vor dem Drucken
-			direkt anpassen.
-		</p>
-		{#if form && 'linkRotated' in form}
+		{#if data.linkExpired}
+			<p>
+				Der Buchungslink ist mit dem letzten Zeitfenster abgelaufen. Alle Buchungen bleiben
+				erhalten. Wenn du neue Zeitfenster anlegst, bleiben frühere Links und QR-Codes ungültig.
+			</p>
+		{:else}
+			<p>
+				Hänge den Aushang mit QR-Code im Treppenhaus aus oder teile den Link. Gäste buchen ohne
+				Konto. Der Link läuft automatisch am Ende des letzten Zeitfensters ab. Im PDF-Dialog kannst
+				du den Text vor dem Drucken direkt anpassen.
+			</p>
+		{/if}
+		{#if linkRotated}
 			<Alert tone="success">
 				<p>
 					Ein neuer Buchungslink ist aktiv; der alte Link und frühere QR-Codes gelten nicht mehr.
 				</p>
 			</Alert>
-		{:else if form && 'linkRevoked' in form}
+		{:else if form && 'linkRevoked' in form && !data.linkExpired}
 			<p class="muted">Der Buchungslink ist gesperrt. Bestehende Buchungen bleiben erhalten.</p>
 		{:else if form && 'noticeReset' in form}
 			<p role="status">Der Aushang-Text wurde auf den Standardtext zurückgesetzt.</p>
@@ -251,6 +302,11 @@
 							aria-label="Link zur Terminbuchung"
 						/>
 					</p>
+					{#if data.bookingUrl.includes('/t/')}
+						<p class="muted">
+							Der Code funktioniert auch ohne Bindestriche und mit Großbuchstaben.
+						</p>
+					{/if}
 					<div class="toolbar">
 						<PreviewLink
 							href="{base}/aushang"
@@ -264,10 +320,10 @@
 					</div>
 				</div>
 			</div>
-		{:else}
+		{:else if !data.linkExpired}
 			<p class="muted">Der Buchungslink ist gesperrt.</p>
 		{/if}
-		{#if !viewer}
+		{#if !viewer && !data.linkExpired}
 			<div class="toolbar link-actions">
 				{#if data.bookingUrl}
 					<ConfirmButton
@@ -331,23 +387,41 @@
 		close={base}
 		onsaved={(saved) => {
 			if (typeof saved?.slotsAdded === 'number' && typeof saved?.slotsDay === 'string') {
-				slotsFeedback = { slotsAdded: saved.slotsAdded, slotsDay: saved.slotsDay };
+				slotsFeedback = {
+					slotsAdded: saved.slotsAdded,
+					slotsDay: saved.slotsDay,
+					linkRotated: saved.linkRotated === true
+				};
 			}
 		}}
 	>
 		<Field label="Tag" error={slotsRefused?.errors?.date}>
-			<input name="date" type="date" defaultValue={slotsRefused?.values?.date ?? ''} required />
+			<input
+				name="date"
+				type="date"
+				min={today()}
+				defaultValue={slotsRefused?.values?.date ?? ''}
+				aria-invalid={slotsRefused?.errors?.date ? 'true' : undefined}
+				required
+			/>
 		</Field>
 		<Field label="Von" error={slotsRefused?.errors?.from}>
 			<input
 				name="from"
 				type="time"
-				defaultValue={slotsRefused?.values?.from ?? '09:00'}
+				bind:value={slotFrom}
+				aria-invalid={slotsRefused?.errors?.from ? 'true' : undefined}
 				required
 			/>
 		</Field>
 		<Field label="Bis" error={slotsRefused?.errors?.to}>
-			<input name="to" type="time" defaultValue={slotsRefused?.values?.to ?? '12:00'} required />
+			<input
+				name="to"
+				type="time"
+				bind:value={slotTo}
+				aria-invalid={slotsRefused?.errors?.to ? 'true' : undefined}
+				required
+			/>
 		</Field>
 		<Field
 			label="Minuten je Termin"
@@ -360,7 +434,8 @@
 				min="5"
 				max="240"
 				step="5"
-				defaultValue={slotsRefused?.values?.minutes ?? '15'}
+				bind:value={slotMinutes}
+				aria-invalid={slotsRefused?.errors?.minutes ? 'true' : undefined}
 				required
 			/>
 		</Field>
@@ -370,10 +445,14 @@
 				type="number"
 				min="1"
 				max="50"
-				defaultValue={slotsRefused?.values?.capacity ?? '1'}
+				bind:value={slotCapacity}
+				aria-invalid={slotsRefused?.errors?.capacity ? 'true' : undefined}
 				required
 			/>
 		</Field>
+		{#if slotPreview}
+			<p class="preview form-wide muted small" aria-live="polite">{slotPreview}</p>
+		{/if}
 	</FormDialog>
 {/if}
 
@@ -383,7 +462,9 @@
 			<input
 				name="title"
 				maxlength="120"
+				placeholder="z. B. Rauchwarnmelderprüfung"
 				defaultValue={editRefused?.values?.title ?? data.editing.title}
+				aria-invalid={editRefused?.errors?.title ? 'true' : undefined}
 				required
 			/>
 		</Field>
@@ -392,6 +473,7 @@
 				<select
 					name="propertyId"
 					value={editRefused?.values?.propertyId ?? data.editing.propertyId}
+					aria-invalid={editRefused?.errors?.propertyId ? 'true' : undefined}
 				>
 					<option value="">Kein Objekt</option>
 					{#each data.properties as property (property.id)}
@@ -400,24 +482,40 @@
 				</select>
 			</Field>
 		{/if}
-		<Field label="Kontakt für Rückfragen (optional)" error={editRefused?.errors?.contact}>
+		<Field
+			label="Kontakt für Rückfragen (optional)"
+			error={editRefused?.errors?.contact}
+			hint="Erscheint auf dem Aushang und der Buchungsseite, z. B. deine E-Mail oder Telefonnummer."
+		>
 			<input
 				name="contact"
 				maxlength="150"
+				placeholder="z. B. mail@beispiel.de oder 0170 …"
 				defaultValue={editRefused?.values?.contact ?? data.editing.contact}
+				aria-invalid={editRefused?.errors?.contact ? 'true' : undefined}
 			/>
 		</Field>
-		<Field label="Hinweis (optional)" error={editRefused?.errors?.note}>
-			<textarea name="note" rows="3" maxlength="2000"
-				>{editRefused?.values?.note ?? data.editing.note}</textarea
-			>
-		</Field>
+		<div class="form-wide">
+			<Field label="Hinweis (optional)" error={editRefused?.errors?.note}>
+				<textarea
+					name="note"
+					rows="3"
+					maxlength="2000"
+					placeholder="z. B. Bitte Zugang zu allen Schlafräumen und dem Flur ermöglichen."
+					aria-invalid={editRefused?.errors?.note ? 'true' : undefined}
+					>{editRefused?.values?.note ?? data.editing.note}</textarea
+				>
+			</Field>
+		</div>
 	</FormDialog>
 {/if}
 
 <style>
 	.notes {
 		white-space: pre-line;
+	}
+	.preview {
+		margin: 0;
 	}
 	.slot-day + .slot-day {
 		margin-top: 1rem;

@@ -44,6 +44,7 @@ const publicPrefixes = [
 	'/besichtigung/',
 	// Guests book general appointments (Terminvergabe) with the booking code or personal token.
 	'/termin/',
+	'/t/',
 	// Tenants open their Mieterportal the same way.
 	'/mieterportal/'
 ];

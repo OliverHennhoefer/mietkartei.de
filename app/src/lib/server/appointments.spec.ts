@@ -9,6 +9,7 @@ import {
 	appointmentBookingCalendar,
 	appointmentByCode,
 	appointmentNoticeLetter,
+	appointmentPath,
 	bookAppointment,
 	cancelAppointmentBooking,
 	cancelBookingByLandlord,
@@ -150,7 +151,12 @@ describe('appointments lifecycle & slots', () => {
 			'2026-11-17T09:15',
 			'2026-11-17T09:30'
 		]);
-		expect(await addAppointmentSlots(db, contextA, appointment.id, block({ to: '10:00' }))).toBe(1);
+		expect(await addAppointmentSlots(db, contextA, appointment.id, block({ to: '10:00' }))).toEqual(
+			{
+				added: 1,
+				linkRotated: false
+			}
+		);
 
 		const booked = await bookAppointment(db, code, guest(slots[0].id));
 		expect(booked.ok).toBe(true);
@@ -292,6 +298,101 @@ describe('public booking, move, cancel, privacy and calendar', () => {
 	});
 });
 
+describe('expiry of the public notice', () => {
+	it('expires at the latest end in Berlin, including overlapping slots, without closing or deleting anything', async () => {
+		const { appointment, code, slots } = await setupAppointment();
+		// This slot starts earlier than the 09:30 one, but ends later at 10:00.
+		await addAppointmentSlots(
+			db,
+			contextA,
+			appointment.id,
+			block({ from: '08:00', to: '10:00', minutes: 120 })
+		);
+		const booked = await bookAppointment(db, code, guest(slots[0].id));
+		if (!booked.ok) throw new Error('expected booking');
+		const before = await listAppointmentSlots(db, 'a', appointment.id);
+		const lastMinute = new Date('2026-11-17T08:59:59Z');
+		const end = new Date('2026-11-17T09:00:00Z');
+		expect((await appointmentByCode(db, code, lastMinute))?.slots).toEqual([]);
+		expect(await appointmentByCode(db, code, end)).toBeUndefined();
+		expect(await bookAppointment(db, code, guest(slots[1].id), end)).toEqual({
+			ok: false,
+			reason: 'invalid'
+		});
+		expect((await listAppointments(db, 'a', end))[0]).toMatchObject({
+			linkExpired: true,
+			bookingCount: 1,
+			closedAt: null
+		});
+		const letter = await appointmentNoticeLetter(
+			db,
+			'a',
+			appointment.id,
+			'https://example.org',
+			end
+		);
+		expect(letter?.letter.blocks?.some((block) => 'qrCode' in block)).toBe(false);
+		expect((await appointmentBookingByToken(db, booked.token, end))?.slot?.id).toBe(slots[0].id);
+		expect(await getAppointment(db, 'a', appointment.id)).toEqual(appointment);
+		expect(await listAppointmentSlots(db, 'a', appointment.id)).toEqual(before);
+		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('keeps printed codes when extending an active offer, never revives expired or locked links', async () => {
+		const { appointment, code } = await setupAppointment();
+		vi.setSystemTime(new Date('2026-11-17T08:44:59Z'));
+		expect(
+			await addAppointmentSlots(db, contextA, appointment.id, block({ date: '2026-11-18' }))
+		).toEqual({
+			added: 3,
+			linkRotated: false
+		});
+		expect((await appointmentByCode(db, code))?.appointment.id).toBe(appointment.id);
+		vi.setSystemTime(new Date('2026-11-18T08:45:00Z'));
+		expect(await appointmentByCode(db, code)).toBeUndefined();
+		expect(
+			await addAppointmentSlots(db, contextA, appointment.id, block({ date: '2026-11-19' }))
+		).toEqual({
+			added: 3,
+			linkRotated: true
+		});
+		expect(await appointmentByCode(db, code)).toBeUndefined();
+		const logs = await db
+			.select({ summary: auditLog.summary })
+			.from(auditLog)
+			.where(eq(auditLog.entityId, appointment.id));
+		expect(logs.map((row) => row.summary)).toContain(
+			'Terminvergabe Rauchwarnmelderprüfung 2026 · Haus: 3 Termine am 19.11.2026 angelegt und neuen Buchungslink erstellt'
+		);
+		const fresh = (await getAppointment(db, 'a', appointment.id))!.bookingCode!;
+		expect((await appointmentByCode(db, fresh))?.slots).toHaveLength(3);
+		await revokeAppointmentLink(db, contextA, appointment.id);
+		vi.setSystemTime(new Date('2026-11-19T08:45:00Z'));
+		expect(
+			await addAppointmentSlots(db, contextA, appointment.id, block({ date: '2026-11-20' }))
+		).toEqual({
+			added: 3,
+			linkRotated: false
+		});
+		expect((await getAppointment(db, 'a', appointment.id))!.bookingCode).toBeNull();
+	});
+
+	it('cannot restore expired access by removing the last slot, or remove a booked slot', async () => {
+		const { appointment, code, slots } = await setupAppointment();
+		const booked = await bookAppointment(db, code, guest(slots[0].id));
+		if (!booked.ok) throw new Error('expected booking');
+		vi.setSystemTime(new Date('2026-11-17T09:00:00Z'));
+		expect(await deleteAppointmentSlot(db, contextA, appointment.id, slots[0].id)).toBe('booked');
+		expect(await cancelAppointmentBooking(db, booked.token)).toBe(true);
+		for (const slot of slots) {
+			expect(await deleteAppointmentSlot(db, contextA, appointment.id, slot.id)).toBe(true);
+			expect(await appointmentByCode(db, code)).toBeUndefined();
+		}
+		const draft = (await getAppointment(db, 'a', appointment.id))!;
+		expect((await appointmentByCode(db, draft.bookingCode!))?.slots).toEqual([]);
+	});
+});
+
 describe('editable Aushang notice with QR code', () => {
 	it('uses the given date, persists edited text, resets to default and renders a valid PDF', async () => {
 		const { appointment, code } = await setupAppointment();
@@ -303,9 +404,15 @@ describe('editable Aushang notice with QR code', () => {
 		expect(initial!.letter.subject).toBe('Rauchwarnmelderprüfung 2026');
 		expect(initial!.letter.date).toContain('16.11.2026');
 		const qrBlock = initial!.letter.blocks?.find((item) => 'qrCode' in item);
-		expect(qrBlock && 'qrCode' in qrBlock ? qrBlock.qrCode.payload : '').toBe(
-			`${origin}/termin/${code}`
-		);
+		const url = `${origin}${appointmentPath(code)}`;
+		expect(qrBlock).toMatchObject({
+			qrCode: {
+				title: 'Termin vereinbaren',
+				payload: url,
+				lines: expect.arrayContaining([url, 'Bei Rückfragen: vermieter@example.org'])
+			}
+		});
+		expect(JSON.stringify(initial!.letter.blocks).match(/vermieter@example\.org/g)).toHaveLength(1);
 
 		const saved = await updateAppointmentNoticeText(db, contextA, appointment.id, [
 			'Liebe Hausgemeinschaft,',
@@ -364,7 +471,10 @@ describe('editable Aushang notice with QR code', () => {
 	it('covers multi-booking listing, slot/booking edge cases and calendar fallbacks', async () => {
 		const { appointment, code } = await setupAppointment(false);
 		// Re-adding exact same times skips all; adding one new slot logs singular text.
-		expect(await addAppointmentSlots(db, contextA, appointment.id, block())).toBe(0);
+		expect(await addAppointmentSlots(db, contextA, appointment.id, block())).toEqual({
+			added: 0,
+			linkRotated: false
+		});
 		expect(
 			await addAppointmentSlots(
 				db,
@@ -372,7 +482,7 @@ describe('editable Aushang notice with QR code', () => {
 				appointment.id,
 				block({ from: '10:00', to: '10:15', minutes: 15, capacity: 2 })
 			)
-		).toBe(1);
+		).toEqual({ added: 1, linkRotated: false });
 		const allSlots = await listAppointmentSlots(db, 'a', appointment.id);
 		const groupSlot = allSlots.find((slot) => slot.capacity === 2)!;
 		const singleSlot = allSlots.find((slot) => slot.capacity === 1)!;
