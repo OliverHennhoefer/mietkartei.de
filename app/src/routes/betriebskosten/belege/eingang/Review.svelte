@@ -138,9 +138,8 @@
 			fields.periodEnd,
 			fields.propertyId,
 			fields.total,
-			fields.positions.length,
 			fields.positions[0].description,
-			fields.positions[0].categoryId
+			fields.positions.map((p) => p.categoryId)
 		])
 	);
 	let lastKey = untrack(() => reviewKey);

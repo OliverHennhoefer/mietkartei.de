@@ -5,7 +5,14 @@ import { invoiceForEdit, correctInvoice, undoAutomatic } from './correction.serv
 import { assignments, preview, applySelected, outdated } from './assignments.server';
 import { updateCostItem } from '#lib/server/operating-costs.ts';
 import { invoiceKey } from '#lib/domain/receipt-draft.ts';
-import { operatingCostStatements, costItems } from '#lib/server/db/schema.ts';
+import {
+	billingCircles,
+	costCategories,
+	costItemUnitAmounts,
+	operatingCostStatements,
+	costItems,
+	properties
+} from '#lib/server/db/schema.ts';
 import { beforeEach, describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { invoiceFixture } from '#lib/domain/invoice-fixture.ts';
@@ -28,16 +35,18 @@ import {
 	deleteCostItem,
 	ensureDefaults,
 	listCostItems,
+	listKeys,
 	listCategories
 } from '#lib/server/operating-costs.ts';
 import {
 	getDocument,
+	MAX_DOCUMENT_BYTES,
 	listDocuments,
 	storeDocument,
 	countReceiptDrafts
 } from '#lib/server/documents.ts';
 import { intake, disableRule } from './intake.server';
-import { accept, revise, stale } from './accept.server';
+import { accept, revise, stale, validatePositions } from './accept.server';
 import { activeRules, review, suggest } from './suggest.server';
 
 let db: Awaited<ReturnType<typeof testDatabase>>;
@@ -306,6 +315,433 @@ async function expense(itemId: string) {
 		description: 'Rechnung'
 	});
 }
+describe('invoice suggestions and warnings', () => {
+	it('uses the category circle only for its property and carries it through acceptance', async () => {
+		const category = (await listCategories(db, 'a')).find((c) => c.betrkvItem === 10)!;
+		const [circle] = await db
+			.insert(billingCircles)
+			.values({
+				accountId: 'a',
+				propertyId,
+				name: 'Vorderhaus'
+			})
+			.returning();
+		await db
+			.update(costCategories)
+			.set({ billingCircleId: circle.id })
+			.where(eq(costCategories.id, category.id));
+		const other = await seedUnit(db, 'a');
+		await db
+			.update(properties)
+			.set({ street: 'Bergweg 4' })
+			.where(eq(properties.id, other.propertyId));
+		const otherInvoice = await suggest(
+			db,
+			'a',
+			readInvoiceXml(invoiceFixture('01', 'Nord GmbH', 'Bergweg 4'))
+		);
+		expect(otherInvoice.draft.fields.propertyId).toBe(other.propertyId);
+		expect(otherInvoice.draft.fields.positions[0].billingCircleId).toBe('');
+		const { id, fields, revision } = await upload();
+		expect(fields.positions[0]).toMatchObject({
+			billingCircleId: circle.id,
+			allocationKeyId: category.allocationKeyId
+		});
+		expect(await accept(db, contextA, id, revision, fields, {})).toHaveProperty('items');
+		expect((await invoiceForEdit(db, 'a', id))!.items[0].billingCircleId).toBe(circle.id);
+	});
+	it('requires confirmation even when only a later split position overlaps an existing cost', async () => {
+		const jan = await approved();
+		const { id, revision, fields } = await upload(invoiceFixture().replace('RE-2025-01', 'Zusatz'));
+		const other = (await listCategories(db, 'a')).find((c) => c.betrkvItem === 1)!;
+		const garden = fields.positions[0];
+		fields.total = '150,00';
+		fields.positions = [
+			{ ...garden, categoryId: other.id, description: 'Grundsteuer', amount: '100,00' },
+			{ ...garden, amount: '50,00' }
+		];
+		const checks = await review(db, 'a', fields, id);
+		expect(checks.warnings).toEqual([expect.stringContaining('Teil des Zeitraums')]);
+		expect(await accept(db, contextA, id, revision, fields, {})).toMatchObject({
+			error: expect.stringContaining('bestätige')
+		});
+		expect(await listCostItems(db, 'a')).toHaveLength(1);
+		expect(await accept(db, contextA, id, revision, fields, { confirm: true })).toHaveProperty(
+			'items'
+		);
+		const editing = (await invoiceForEdit(db, 'a', id))!;
+		const check = (positions: typeof fields.positions) =>
+			inboxActions.check(
+				routeEvent(db, {
+					form: {
+						editing: 'on',
+						id,
+						fields: JSON.stringify({ ...editing.draft.fields, positions })
+					}
+				})
+			);
+		expect(await check(fields.positions)).toMatchObject({ warnings: checks.warnings });
+		expect(
+			await check(fields.positions.map((p) => ({ ...p, categoryId: other.id })))
+		).toMatchObject({ warnings: [] });
+		expect(
+			await correctInvoice(db, contextA, id, editing.draft.revision, editing.draft.fields, {})
+		).toMatchObject({ error: checks.warnings[0] });
+		expect((await invoiceForEdit(db, 'a', jan.doc.id))!.items).toEqual(jan.items);
+	});
+});
+describe('property and supplier history', () => {
+	it('chooses a single available property, then uses history and saved rules only when unambiguous', async () => {
+		const scan = {
+			...readInvoiceXml(invoiceFixture()),
+			identity: '',
+			source: 'Scan' as const,
+			address: ''
+		};
+		const only = await suggest(db, 'a', { ...scan, supplier: '' });
+		expect(only.draft.fields.propertyId).toBe(propertyId);
+		expect(only.draft.hints).toContain('Einziges aktives Objekt vorausgewählt.');
+		const jan = await approved();
+		const second = await seedUnit(db, 'a');
+		const prior = await suggest(db, 'a', { ...scan, description: '' });
+		expect(prior.draft.fields.propertyId).toBe(propertyId);
+		expect(prior.draft.fields.positions[0].description).toBe(jan.items[0].description);
+		const feb = await upload(invoiceFixture('02'));
+		expect(feb.fields.propertyId).toBe('');
+		feb.fields.propertyId = second.propertyId;
+		expect(await accept(db, contextA, feb.id, feb.revision, feb.fields, {})).toHaveProperty(
+			'items'
+		);
+		const ambiguous = await suggest(db, 'a', scan);
+		expect(ambiguous.draft.fields.propertyId).toBe('');
+		expect(ambiguous.draft.hints.join(' ')).toContain('nicht eindeutig');
+		const item = jan.items[0];
+		const save = {
+			decision: 'save',
+			propertyId,
+			supplier: scan.supplier,
+			description: scan.description,
+			categoryId: item.categoryId,
+			allocationKeyId: item.allocationKeyId
+		};
+		expect(await outcome(() => ruleChange(save))).toHaveProperty('redirect');
+		const remembered = await suggest(db, 'a', scan);
+		expect(remembered.draft.fields.propertyId).toBe(propertyId);
+		expect(remembered.draft.hints.join(' ')).toContain('Zuordnungsregel');
+		expect(remembered.rule).toBeUndefined();
+	});
+	it('distinguishes a duplicate draft, a changed price, a future date and a missing number', async () => {
+		await approved();
+		const feb = await upload(invoiceFixture('02'));
+		const second = await upload(invoiceFixture('02') + ' ');
+		const warnings = async () => (await review(db, 'a', feb.fields, feb.id)).warnings.join(' ');
+		expect(await warnings()).toContain('noch einmal im Eingang');
+		await revise(db, contextA, second.id, second.revision, null);
+		expect(await warnings()).toBe('');
+		feb.fields.total = '149,00';
+		feb.fields.invoiceDate = '2099-01-01';
+		const changed = await warnings();
+		expect(changed).toContain('20 %');
+		expect(changed).toContain('Zukunft');
+		feb.fields.number = '';
+		feb.fields.supplier = '';
+		expect(await warnings()).toContain('Zukunft');
+		feb.fields.invoiceDate = '2025-02-28';
+		feb.fields.positions[0].amount = feb.fields.total;
+		expect(await accept(db, contextA, feb.id, feb.revision, feb.fields, {})).toHaveProperty(
+			'items'
+		);
+		const saved = (await invoiceForEdit(db, 'a', feb.id))!;
+		expect(saved.doc).toMatchObject({ invoiceNumber: null, invoiceKey: null });
+		expect(saved.draft.fields).toMatchObject({ number: '', supplier: '' });
+		expect(
+			await correctInvoice(db, contextA, feb.id, saved.draft.revision, saved.draft.fields, {
+				remember: true
+			})
+		).toMatchObject({ error: expect.stringContaining('Lieferant') });
+		expect(
+			await correctInvoice(db, contextA, feb.id, saved.draft.revision, saved.draft.fields, {})
+		).toHaveProperty('items');
+	});
+});
+
+describe('receipt validation', () => {
+	it('keeps incomplete invoices and invalid split positions out of the cost ledger', async () => {
+		const { id, revision, fields } = await upload();
+		const p = fields.positions[0];
+		const check = (patch: Partial<typeof fields>) =>
+			validatePositions(db, 'a', { ...fields, ...patch });
+		expect(await check({ total: '0' })).toMatchObject({
+			error: expect.stringContaining('Bruttobetrag')
+		});
+		expect(await check({ periodStart: '' })).toMatchObject({
+			error: expect.stringContaining('Leistungszeitraum')
+		});
+		expect(await check({ supplier: '' })).toMatchObject({
+			error: expect.stringContaining('Lieferant')
+		});
+		expect(await check({ positions: [p, { ...p, amount: '0' }] })).toMatchObject({
+			error: expect.stringContaining('Position 2')
+		});
+		expect(await check({ positions: [{ ...p, billingCircleId: 'other' }] })).toHaveProperty(
+			'error'
+		);
+		const split = {
+			...fields,
+			positions: [
+				{ ...p, amount: '19' },
+				{ ...p, amount: '100' }
+			]
+		};
+		expect(await accept(db, contextA, id, revision, split, { remember: true })).toMatchObject({
+			error: expect.stringContaining('eine Position')
+		});
+		expect(await listCostItems(db, 'a')).toEqual([]);
+		expect(await countReceiptDrafts(db, 'a')).toBe(1);
+	});
+	it('blocks non-allocable charges and excludes consumption from automatic processing', async () => {
+		const { fields } = await upload();
+		const categories = await listCategories(db, 'a');
+		const landlord = categories.find((c) => !c.allocable)!;
+		const heating = categories.find((c) => c.consumptionBased)!;
+		const p = fields.positions[0];
+		p.categoryId = landlord.id;
+		expect(await validatePositions(db, 'a', fields)).toMatchObject({
+			error: expect.stringContaining('nicht umlagefähig')
+		});
+		p.categoryId = heating.id;
+		expect(await validatePositions(db, 'a', fields, true)).toMatchObject({
+			error: expect.stringContaining('einzeln prüfen')
+		});
+		expect(await validatePositions(db, 'a', fields)).toHaveProperty('parsedItems');
+	});
+	it('refuses invalid review links, stale changes and malformed marked regions', async () => {
+		const { id, revision, fields } = await upload();
+		expect(
+			await outcome(() => inboxPage(routeEvent(db, { url: '/?rechnung=' + id })))
+		).toMatchObject({ error: 404 });
+		expect(await revise(db, contextB, id, revision, fields)).toEqual({ error: stale });
+		expect(await revise(db, contextA, id, 'older', fields)).toEqual({ error: stale });
+		const submit = (decision: string) =>
+			outcome(() =>
+				inboxActions.review(
+					routeEvent(db, {
+						form: {
+							id,
+							revision,
+							fields: JSON.stringify(fields),
+							decision,
+							regions: JSON.stringify({ number: { page: 0 } })
+						}
+					})
+				)
+			);
+		expect(await submit('save')).toMatchObject({
+			fail: 400,
+			data: { error: expect.stringContaining('Markierungen') }
+		});
+		expect(await submit('undo')).toMatchObject({ fail: 400 });
+		const saves = await Promise.all([
+			revise(db, contextA, id, revision, fields),
+			revise(db, contextA, id, revision, fields)
+		]);
+		expect(saves.filter((s) => 'id' in s)).toHaveLength(1);
+		expect(saves).toContainEqual({ error: stale });
+	});
+});
+describe('intake conflicts', () => {
+	it('rejects empty or oversized uploads and cannot reopen an existing draft as a new one', async () => {
+		for (const invalid of [
+			file(''),
+			new File([new Uint8Array(MAX_DOCUMENT_BYTES + 1)], 'scan.pdf')
+		])
+			expect(await intake(db, contextA, { file: invalid }, storage)).toHaveProperty('error');
+		expect(storage.files.size).toBe(0);
+		const draft = await upload();
+		expect(await intake(db, contextA, { documentId: draft.id }, storage)).toEqual({ error: stale });
+		expect(await countReceiptDrafts(db, 'a')).toBe(1);
+	});
+	it('reports a competing upload as a duplicate while preserving real storage errors', async () => {
+		const put = storage.put;
+		storage.put = async () => {
+			throw new Error('Storage unavailable');
+		};
+		await expect(intake(db, contextA, { file: file() }, storage)).rejects.toThrow(
+			'Storage unavailable'
+		);
+		// The second upload completes after the first duplicate check but before its insert.
+		storage.put = async (...args) => {
+			storage.put = put;
+			await upload();
+			await put(...args);
+		};
+		expect(await intake(db, contextA, { file: file() }, storage)).toMatchObject({
+			error: expect.stringContaining('bereits')
+		});
+		expect(storage.files.size).toBe(1);
+		expect(await countReceiptDrafts(db, 'a')).toBe(1);
+	});
+});
+
+describe('rule safeguards', () => {
+	it('checks allocation constraints before changing or deleting a recurring XML rule', async () => {
+		const jan = await approved('01', { rule: true });
+		const panel = await xmlPanel(jan.doc.id);
+		const save = {
+			...business(panel),
+			automatic: 'on',
+			decision: 'save',
+			allocationKeyId: panel.allocationKeyId,
+			categoryId: panel.categoryId
+		};
+		const categories = await listCategories(db, 'a');
+		const landlord = categories.find((c) => !c.allocable)!;
+		const direct = (await listKeys(db, 'a')).find((k) => k.kind === 'direct')!;
+		expect(
+			await outcome(() => ruleChange({ ...save, categoryId: landlord.id, allocable: 'on' }))
+		).toMatchObject({ fail: 400, data: { error: expect.stringContaining('nicht umlagefähig') } });
+		expect(await outcome(() => ruleChange({ ...save, allocationKeyId: direct.id }))).toMatchObject({
+			fail: 400,
+			data: { error: expect.stringContaining('einzeln prüfen') }
+		});
+		expect(await ruleChange(save)).toMatchObject({ notice: 'Regel gespeichert.' });
+		const changed = await xmlPanel(jan.doc.id);
+		expect(
+			await outcome(() => ruleChange({ ...save, ...business(changed), decision: 'delete' }))
+		).toHaveProperty('redirect');
+		expect(await activeRules(db, 'a')).toHaveLength(0);
+		expect(await outcome(() => xmlPanel(jan.doc.id))).toMatchObject({ error: 404 });
+		expect((await upload(invoiceFixture('02'))).items).toBeUndefined();
+	});
+	it('reopens the correct saved assignment and rejects incomplete or unknown actions', async () => {
+		const jan = await approved('01', { remember: true });
+		const r = await oneAssignment();
+		const itemPage = await rulePage(routeEvent(db, { url: '/?beleg=' + jan.ids[0] }));
+		expect(itemPage?.selected?.id).toBe(r.id);
+		const old = business(r);
+		const invalid: Record<string, string>[] = [
+			{ decision: 'save' },
+			{ decision: 'save', supplier: r.supplier },
+			{ ...old, decision: 'save' },
+			{ ...old, decision: 'save', supplier: r.supplier },
+			{ ...old, decision: 'unknown' },
+			{ ...old, decision: 'apply' }
+		];
+		for (const input of invalid)
+			expect(await outcome(() => ruleChange(input))).toMatchObject({ fail: 400 });
+		expect(await oneAssignment()).toEqual(r);
+		expect(await outcome(() => savedPanel('gone'))).toMatchObject({ error: 404 });
+	});
+	it('never uses a consumption-based suggestion to rewrite past bills in bulk', async () => {
+		const jan = await approved('01', { remember: true });
+		const r = await oneAssignment();
+		const heating = (await listCategories(db, 'a')).find((c) => c.consumptionBased)!;
+		await ruleChange({
+			...business(r),
+			decision: 'save',
+			propertyId,
+			supplier: r.supplier,
+			description: r.description,
+			categoryId: heating.id,
+			allocationKeyId: r.allocationKeyId
+		});
+		const updated = await oneAssignment();
+		const [row] = await preview(db, updated);
+		expect(await applySelected(db, contextA, updated, [row.token])).toContain('einzeln prüfen');
+		expect((await invoiceForEdit(db, 'a', jan.doc.id))!.items).toEqual(jan.items);
+	});
+});
+
+describe('links on corrected receipts', () => {
+	it('protects direct allocations from bulk changes and total edits but still accepts a corrected number', async () => {
+		const jan = await approved('01', { remember: true });
+		const direct = (await listKeys(db, 'a')).find((k) => k.kind === 'direct')!;
+		const costItemId = jan.ids[0];
+		await db
+			.update(costItems)
+			.set({ allocationKeyId: direct.id })
+			.where(eq(costItems.id, costItemId));
+		await db
+			.insert(costItemUnitAmounts)
+			.values({ accountId: 'a', unitId, costItemId, amount: 11900 });
+		expect((await preview(db, await oneAssignment()))[0].blocked).toContain('Einzelbeträge');
+		const { draft } = (await invoiceForEdit(db, 'a', jan.doc.id))!;
+		const correct = (fields: typeof draft.fields) =>
+			correctInvoice(db, contextA, jan.doc.id, draft.revision, fields, {});
+		const pos = draft.fields.positions[0];
+		expect(
+			await correct({ ...draft.fields, total: '120,00', positions: [{ ...pos, amount: '120,00' }] })
+		).toHaveProperty('error');
+		expect(await correct({ ...draft.fields, number: 'Berichtigt' })).toHaveProperty('items');
+		expect(await db.select().from(costItemUnitAmounts)).toMatchObject([
+			{ costItemId, unitId, amount: 11900 }
+		]);
+	});
+	it('keeps linked files intact when moving, changing or undoing an automatic receipt', async () => {
+		await approved('01', { rule: true, remember: true });
+		const feb = await upload(invoiceFixture('02'));
+		const id = feb.id;
+		const other = (await seedUnit(db, 'a')).propertyId;
+		const move = async () => {
+			const { draft } = (await invoiceForEdit(db, 'a', id))!;
+			return correctInvoice(
+				db,
+				contextA,
+				id,
+				draft.revision,
+				{ ...draft.fields, propertyId: other },
+				{}
+			);
+		};
+		await db.update(documents).set({ unitId }).where(eq(documents.id, id));
+		expect(await move()).toHaveProperty('error');
+		await db.update(documents).set({ unitId: null }).where(eq(documents.id, id));
+		const costItemId = feb.items![0];
+		await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Zusatz.pdf',
+				bytes: new TextEncoder().encode('%PDF-1.6 extra'),
+				mimeType: 'application/pdf',
+				links: { propertyId, costItemId }
+			},
+			{ storage }
+		);
+		expect(await move()).toHaveProperty('error');
+		const { draft } = (await invoiceForEdit(db, 'a', id))!;
+		expect(await undoAutomatic(db, contextA, id, draft.revision)).toHaveProperty('error');
+		expect(await listDocuments(db, 'a', { costItemId })).toHaveLength(2);
+		expect(await listCostItems(db, 'a')).toHaveLength(2);
+	});
+	it('retains the WEG breakdown and ends the XML rule after a manual correction', async () => {
+		const jan = await approved('01', { rule: true, remember: true });
+		await db
+			.update(costItems)
+			.set({
+				associationTotal: 119000,
+				associationKey: 'Anteile',
+				associationKeyTotal: 100,
+				associationKeyShare: 10
+			})
+			.where(eq(costItems.id, jan.ids[0]));
+		const { draft } = (await invoiceForEdit(db, 'a', jan.doc.id))!;
+		const correct = (fields: typeof draft.fields) =>
+			correctInvoice(db, contextA, jan.doc.id, draft.revision, fields, {});
+		expect(
+			await correct({
+				...draft.fields,
+				total: '120,00',
+				positions: [{ ...draft.fields.positions[0], amount: '120,00' }]
+			})
+		).toMatchObject({ error: expect.stringContaining('Sonderangaben') });
+		expect(await correct({ ...draft.fields, number: 'Korrektur' })).toHaveProperty('items');
+		expect(await activeRules(db, 'a')).toHaveLength(0);
+		const [row] = await preview(db, await oneAssignment());
+		expect(row.blocked).toContain('Sonderangaben');
+		expect(row.item.associationTotal).toBe(119000);
+	});
+});
 describe('invoice corrections', () => {
 	it('changes the invoice number, keeps links for unchanged items and checks the new duplicate key', async () => {
 		const original = await approved();

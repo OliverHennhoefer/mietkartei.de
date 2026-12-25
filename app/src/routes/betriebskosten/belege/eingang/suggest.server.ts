@@ -14,7 +14,11 @@ import {
 import { formatCents, parseCents } from '#lib/money.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { costItems, documents, properties, costCategories } from '#lib/server/db/schema.ts';
-import { listCategories, paymentCandidates } from '#lib/server/operating-costs.ts';
+import {
+	getCategoryForProperty,
+	listCategories,
+	paymentCandidates
+} from '#lib/server/operating-costs.ts';
 import { listProperties } from '#lib/server/properties.ts';
 
 export async function activeRules(db: Database, accountId: string) {
@@ -206,13 +210,16 @@ export async function suggest(db: Database, accountId: string, facts: Facts) {
 				: 'Kostenart und Verteilung aus einem früheren Beleg übernommen.'
 		);
 	} else if (choices.length === 1) {
-		const c = choices[0];
-		Object.assign(pos, {
-			categoryId: c.id,
-			allocationKeyId: c.allocationKeyId ?? '',
-			allocable: c.allocable
-		});
-		hints.push('Kostenart aus der Leistungsbeschreibung vorgeschlagen.');
+		const category = await getCategoryForProperty(db, accountId, choices[0].id, fields.propertyId);
+		if (category) {
+			Object.assign(pos, {
+				categoryId: category.id,
+				allocationKeyId: category.allocationKeyId ?? '',
+				billingCircleId: category.billingCircleId ?? '',
+				allocable: category.allocable
+			});
+			hints.push('Kostenart aus der Leistungsbeschreibung vorgeschlagen.');
+		}
 	}
 	const draft: Draft = { revision: crypto.randomUUID(), facts, fields, hints };
 	return { draft, rule: exact };
@@ -256,12 +263,13 @@ export async function review(
 				(r.periodStart === fields.periodStart && r.periodEnd === fields.periodEnd))
 	);
 	const prior = same.find((r) => r.categoryId === fields.positions[0].categoryId);
+	const categories = new Set(fields.positions.map((p) => p.categoryId));
 	const warnings: string[] = [];
 	if (
 		!similar &&
 		same.some(
 			(item) =>
-				item.categoryId === fields.positions[0].categoryId &&
+				categories.has(item.categoryId) &&
 				item.periodStart <= fields.periodEnd &&
 				item.periodEnd >= fields.periodStart
 		)

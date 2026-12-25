@@ -124,3 +124,42 @@ it('keeps entered amounts unambiguous across users and rejects malformed draft b
 	])
 		expect(validDraft(invalid)).toBe(false);
 });
+
+it('reads alternative UBL labels on credit notes and never infers gross from an amount due', () => {
+	const credit = invoiceFixture()
+		.replace('<Invoice ', '<CreditNote ')
+		.replace('</Invoice>', '</CreditNote>')
+		.replaceAll('InvoiceTypeCode', 'CreditNoteTypeCode')
+		.replace('>380<', '>381<')
+		.replaceAll('InvoiceLine', 'CreditNoteLine')
+		.replaceAll('PartyLegalEntity', 'PartyName')
+		.replaceAll('RegistrationName', 'Name')
+		.replace('<cbc:Name>Gartenpflege</cbc:Name>', '<cbc:Description>Rabatt</cbc:Description>');
+	expect(readInvoiceXml(credit)).toMatchObject({
+		supplier: 'Fein GmbH',
+		description: 'Rabatt',
+		total: '-119,00',
+		identity: ''
+	});
+	const incomplete = invoiceFixture()
+		.replace('>380<', '>384<')
+		.replaceAll('TaxInclusiveAmount', 'OtherAmount');
+	expect(readInvoiceXml(incomplete)).toMatchObject({
+		total: '',
+		identity: '',
+		warnings: expect.arrayContaining([
+			expect.stringContaining('Bruttosumme fehlt'),
+			expect.stringContaining('Rechnungsart')
+		])
+	});
+	expect(() => readInvoiceXml(' '.repeat(2_000_001))).toThrow('zu groß');
+	expect(readInvoiceXml(invoiceFixture().replace('DE123456789', 'A'.repeat(1201))).identity).toBe(
+		''
+	);
+});
+
+it('rejects malformed or oversized OCR amounts without losing German thousands groups', () => {
+	expect(readInvoiceText('Bruttobetrag: 12.34.56,00 EUR', 'Scan').total).toBe('');
+	expect(readInvoiceText('Bruttobetrag: 12345678901234567,89 EUR', 'Scan').total).toBe('');
+	expect(readInvoiceText('Bruttobetrag: 123.456,00 EUR', 'Scan').total).toBe('123.456,00');
+});

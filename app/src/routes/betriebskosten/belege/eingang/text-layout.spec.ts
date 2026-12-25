@@ -79,7 +79,13 @@ describe('local invoice layout', () => {
 		expect(readSelection('number', 'Rechnungsnummer: 84-A')).toBe('84-A');
 		expect(readSelection('number', 'mehr als ein Wert')).toBe('');
 		expect(readSelection('total', '')).toBe('');
-		for (const raw of ['10,00 15,00', 'Zahlbetrag 19,00', 'Netto 100,00', '30,00 CHF'])
+		for (const raw of [
+			'10,00 15,00',
+			'Zahlbetrag 19,00',
+			'Netto 100,00',
+			'30,00 CHF',
+			'12.34.56,00'
+		])
 			expect(readSelection('total', raw)).toBe('');
 		expect(regionsFrom('{')).toBeUndefined();
 		expect(regionsFrom(null)).toBeUndefined();
@@ -98,4 +104,29 @@ describe('local invoice layout', () => {
 			matching([rule, { ...rule, description: '' }], supplier, 'Strom', 'one')?.description
 		).toBe('');
 	});
+});
+
+it('reconstructs missing amounts from the layout but respects contradictory or net-only text', () => {
+	const words = [word(1, 'Gesamtbetrag 50,00', 0.1, 0.2, 0.4, 0.05)];
+	expect(fromLayout('', 'PDF', words).total).toBe('50,00');
+	expect(fromLayout(supplier, 'PDF', words).total).toBe('50,00');
+	expect(fromLayout('Nettogesamtbetrag 50,00', 'PDF', words).total).toBe('');
+	expect(
+		fromLayout('Brutto 50,00', 'PDF', [
+			...words,
+			word(1, 'Gesamtbetrag 60,00', 0.1, 0.5, 0.4, 0.05)
+		]).total
+	).toBe('');
+	const noMatch = fromLayout(
+		supplier,
+		'Scan',
+		[word(1, 'nicht lesbar', 0.66, 0.71, 0.1, 0.04)],
+		[template]
+	);
+	expect(noMatch.total).toBe('');
+	expect(noMatch.warnings.join(' ')).not.toContain('markierten');
+	expect(readSelection('date', '31.02.2026')).toBe('');
+	expect(readSelection('supplier', 'A'.repeat(201))).toBe('');
+	expect(readPolicy('{"paused":"false"}')).toBeUndefined();
+	expect(matching([], '', 'Reinigung', 'one')).toBeUndefined();
 });

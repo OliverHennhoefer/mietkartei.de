@@ -184,7 +184,35 @@ test('keeps split positions across a reload and accepts only a balanced invoice'
 	await expect(amount.nth(1)).toHaveValue('20,00');
 	await expect(page.getByLabel('Rechnungsnummer', { exact: true })).toHaveValue('Korrektur-' + tag);
 
-	await removeOriginals(page, [tag + '.xml']);
+	// Only the second category changes after reloading the additional invoice.
+	await page.goto(inbox);
+	await page.waitForLoadState('networkidle');
+	const extra = tag + '-extra.xml';
+	await page.getByLabel('Rechnungen auswählen').setInputFiles({
+		name: extra,
+		mimeType: 'application/xml',
+		buffer: Buffer.from(
+			invoiceFixture('01', supplier, street).replace('Gartenpflege', 'Grundsteuer')
+		)
+	});
+	await expect(page.getByLabel('Lieferant', { exact: true })).toHaveValue(supplier);
+	await page.getByRole('button', { name: 'Betrag aufteilen' }).click();
+	const second = page.getByRole('combobox', { name: 'Kostenart' }).nth(1);
+	await second.selectOption({ label: 'Grundsteuer' });
+	await page.getByRole('button', { name: 'Entwurf speichern' }).click();
+	await expect(page.getByText('Entwurf gespeichert.')).toBeVisible();
+	await page.reload();
+	await page.waitForLoadState('networkidle');
+	const overlap = page.getByText(/deckt bereits einen Teil des Zeitraums ab/);
+	await expect(overlap).toHaveCount(0);
+	await second.selectOption({ label: 'Gartenpflege' });
+	await expect(overlap).toBeVisible();
+	await expect(page.getByRole('checkbox', { name: /eigenständige Rechnung/ })).toBeVisible();
+	await second.selectOption({ label: 'Grundsteuer' });
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByRole('button', { name: 'Nur ablegen' }).click();
+	await expect(page.getByText('Original unter Dokumente abgelegt.')).toBeVisible();
+	await removeOriginals(page, [tag + '.xml', extra]);
 });
 
 test('manages suggestions separately from XML rules and undoes an automatic invoice', async ({

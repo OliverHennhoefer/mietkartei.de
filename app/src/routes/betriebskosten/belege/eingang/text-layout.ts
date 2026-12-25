@@ -80,7 +80,7 @@ export function readSelection(target: Target, raw: string) {
 	if (!text) return '';
 	if (target === 'total') {
 		if (/netto|zzgl|zahlbetrag|abschlag|restbetrag|gutschrift|USD|GBP|CHF/i.test(text)) return '';
-		const amounts = text.match(/-?(?:\d{1,3}(?:\.\d{3})+,\d\d|\d+[,.]\d\d)(?![\d.,])/g);
+		const amounts = text.match(/(?<![\d.,])-?(?:\d{1,3}(?:\.\d{3})+,\d\d|\d+[,.]\d\d)(?![\d.,])/g);
 		const amount = amounts?.length === 1 ? parseCents(amounts[0]) : undefined;
 		return amount !== undefined ? formatCentsPlain(amount) : '';
 	}

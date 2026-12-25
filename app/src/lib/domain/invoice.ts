@@ -286,7 +286,7 @@ export function readInvoiceText(text: string, source: 'PDF' | 'Scan'): Facts {
 	let foundNet = false;
 	for (const line of lines) {
 		const match =
-			/(?:bruttobetrag|endsumme|gesamt(?:betrag|summe|preis)?(?:\s*\(?brutto\)?)?|rechnungs(?:betrag|summe)|summe brutto|^brutto)\s*:?\s*(?:€|EUR)?\s*(-?(?:[\d.]+,\d\d|\d+\.\d\d))(?![\d.,])/i.exec(
+			/(?:bruttobetrag|endsumme|gesamt(?:betrag|summe|preis)?(?:\s*\(?brutto\)?)?|rechnungs(?:betrag|summe)|summe brutto|^brutto)\s*:?\s*(?:€|EUR)?\s*(-?(?:\d{1,3}(?:\.\d{3})+,\d\d|\d+[,.]\d\d))(?![\d.,])/i.exec(
 				line
 			);
 		if (!match || /\b(?:USD|CHF|GBP)\b/i.test(line)) continue;
