@@ -266,6 +266,31 @@
 </details>
 
 <h2>Beleg bearbeiten</h2>
+{#if data.item.supplier}<p>
+		<a href="/betriebskosten/belege/eingang/regeln?beleg={data.item.id}"
+			>Zuordnung merken und frühere Belege prüfen</a
+		>
+	</p>{/if}
+{#each data.item.receipts as doc (doc.id)}
+	<div class="card">
+		<strong>{doc.invoiceNumber ? 'Nr. ' + doc.invoiceNumber : doc.name}</strong>
+		{#if doc.automatic}<Badge>Automatisch übernommen</Badge>{/if}
+		<p>
+			<a href="/betriebskosten/belege/eingang?rechnung={doc.id}">Rechnung bearbeiten</a> ·
+			Rechnungsnummer, Zuordnung und alle Positionen{#if doc.automatic}
+				· Übernahme rückgängig machen{/if}
+		</p>
+		{#if doc.shared}<p class="muted">
+				Bearbeite die gemeinsamen Angaben und Beträge dort für die gesamte Rechnung.
+			</p>{/if}
+		{#if doc.hasRule}<p class="muted">
+				Speichern beendet die aktive Folgeregel. <a
+					href="/betriebskosten/belege/eingang/regeln?xml={doc.id}"
+					>Nur zukünftige Zuordnung ändern</a
+				>
+			</p>{/if}
+	</div>
+{/each}
 {#key visit}
 	<CostItemForm
 		action="?/update"

@@ -49,7 +49,7 @@
 				else body.set('file', file);
 				if (!/\.xml$/i.test(file.name)) {
 					const { recognize } = await import('./recognize');
-					body.set('suggestion', JSON.stringify(await recognize(file, status)));
+					body.set('suggestion', JSON.stringify(await recognize(file, status, data.templates)));
 				}
 				status('Speichern');
 				const response = await fetch('?/upload', {
@@ -124,14 +124,16 @@
 <svelte:head><title>Belegeingang · mietkartei</title></svelte:head>
 <div class="toolbar">
 	<a href="/betriebskosten/belege">← Alle Belege</a>
+	{#if data.current?.editing}<a href="/betriebskosten/belege/eingang">Belegeingang</a>{/if}
+	<a href="/betriebskosten/belege/eingang/regeln">Regeln & Vorlagen</a>
 	{#if !readOnly}<a href="/betriebskosten/belege/neu">Beleg von Hand erfassen</a>{/if}
 </div>
 <div class="heading">
-	<h2>Belegeingang</h2>
+	<h2>{data.current?.editing ? 'Rechnung bearbeiten' : 'Belegeingang'}</h2>
 	<span class="count">{data.queue.length} offen</span>
 </div>
 
-{#if !readOnly}
+{#if !readOnly && !data.current?.editing}
 	<input
 		hidden
 		type="file"
@@ -202,7 +204,7 @@
 		</details>
 	{/if}
 {/if}
-{#if data.rules.length}
+{#if data.rules.length && !data.current?.editing}
 	<details>
 		<summary>Aktive Folgeregeln ({data.rules.length})</summary>
 		{#each data.rules as rule (rule.id)}
@@ -231,6 +233,10 @@
 	<Alert tone="success"
 		>{form.notice}
 		{#if 'items' in form && form.items}
+			{#if form.items.length === 1}<a
+					href="/betriebskosten/belege/eingang/regeln?beleg={form.items[0]}"
+					>Zuordnung und frühere Belege prüfen</a
+				>{/if}
 			{#each form.items as item, i (item)}
 				<a href="/betriebskosten/belege/{item}"
 					>{form.items.length === 1 ? 'Zum Beleg' : `Position ${i + 1}`}</a
@@ -239,13 +245,15 @@
 		{/if}
 	</Alert>
 {/if}
+{#if form && 'error' in form && form.error && !data.current}<Alert tone="danger">{form.error}</Alert
+	>{/if}
 {#if !data.properties.length}
 	<Alert
 		>Lege vor der Übernahme ein <a href="/objekte/neu">Objekt</a> an. Du kannst bereits Entwürfe speichern.</Alert
 	>
 {/if}
 {#if data.current}
-	{#if data.queue.length > 1}
+	{#if data.queue.length > 1 && !data.current.editing}
 		<nav class="queue" aria-label="Offene Belege">
 			{#each data.queue as row (row.id)}
 				{@const total = parseCents(row.total)}

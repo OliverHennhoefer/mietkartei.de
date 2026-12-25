@@ -340,7 +340,13 @@ export async function updateDocumentLinks(
 			.set({
 				...(document.costItemId === (links.costItemId ?? null)
 					? {}
-					: { receiptRule: null, invoiceKey: null, invoiceNumber: null }),
+					: {
+							receiptRule: null,
+							receiptPolicy: null,
+							receiptAutomatic: false,
+							invoiceKey: null,
+							invoiceNumber: null
+						}),
 				propertyId: links.propertyId ?? null,
 				unitId: links.unitId ?? null,
 				leaseId: links.leaseId ?? null,

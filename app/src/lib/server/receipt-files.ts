@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from './db';
 import { selectInChunks } from './db/batch';
 import { documents, receiptItems } from './db/schema';
@@ -12,6 +12,8 @@ export async function receiptFiles(db: Database, accountId: string, itemIds: str
 		mimeType: documents.mimeType,
 		storageKey: documents.storageKey,
 		invoiceNumber: documents.invoiceNumber,
+		automatic: documents.receiptAutomatic,
+		hasRule: sql<number>`${documents.receiptRule} is not null`,
 		createdAt: documents.createdAt
 	};
 	const rows = await selectInChunks(itemIds, async (ids) => {

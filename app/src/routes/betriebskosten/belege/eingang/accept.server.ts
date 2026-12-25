@@ -1,3 +1,5 @@
+import type { Regions } from '#lib/domain/receipt-rules.ts';
+import { rememberAssignment } from './assignments.server';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { difference, invoiceKey, type Draft, type Fields } from '#lib/domain/receipt-draft.ts';
 import { costItemMessages } from '#lib/forms/operating-costs.ts';
@@ -27,13 +29,21 @@ export async function revise(
 	ctx: AuditContext,
 	id: string,
 	revision: string,
-	fields: Fields | null
+	fields: Fields | null,
+	regions?: Regions
 ): Promise<Result> {
 	const doc = await getDocument(db, ctx.accountId, id);
 	if (!doc?.receiptDraft) return { error: stale };
 	const draft = JSON.parse(doc.receiptDraft) as Draft;
 	if (draft.revision !== revision) return { error: stale };
-	const next = fields ? JSON.stringify({ ...draft, fields, revision: crypto.randomUUID() }) : null;
+	const next = fields
+		? JSON.stringify({
+				...draft,
+				fields,
+				regions: regions ?? draft.regions,
+				revision: crypto.randomUUID()
+			})
+		: null;
 	const updated = await db
 		.update(documents)
 		.set({ receiptDraft: next })
@@ -50,26 +60,12 @@ export async function revise(
 	return { id, notice: fields ? 'Entwurf gespeichert.' : 'Original unter Dokumente abgelegt.' };
 }
 
-type Options = {
-	confirm?: boolean;
-	rule?: boolean;
-	payments?: string[];
-	// The id comes only from the server's match on the raw XML during upload.
-	automaticFrom?: string;
-};
-export async function accept(
+export async function validatePositions(
 	db: Database,
-	ctx: AuditContext,
-	id: string,
-	revision: string,
+	accountId: string,
 	fields: Fields,
-	options: Options
-): Promise<Result> {
-	const { accountId } = ctx;
-	const doc = await getDocument(db, accountId, id);
-	if (!doc?.receiptDraft) return { error: stale };
-	const draft = JSON.parse(doc.receiptDraft) as Draft;
-	if (draft.revision !== revision) return { error: stale };
+	rule = false
+): Promise<{ error: string } | { parsedItems: { id: string; input: CostItemInput }[] }> {
 	const total = parseCents(fields.total);
 	if (total === undefined || !total)
 		return { error: 'Bitte gib einen Bruttobetrag ungleich null ein.' };
@@ -80,13 +76,6 @@ export async function accept(
 	if (fields.number && !fields.supplier)
 		return { error: 'Zur Rechnungsnummer fehlt der Lieferant.' };
 	const parsedItems: { id: string; input: CostItemInput }[] = [];
-	const rule = options.rule || !!options.automaticFrom;
-	if (rule && !(await matchesOriginal(db, accountId, draft.facts, fields)))
-		return {
-			error:
-				'Die Regel braucht eine unveränderte E-Rechnung mit eindeutigem Leistungsort und vollständigem Monat, Quartal oder Jahr.'
-		};
-	await assertQuota(db, accountId, 'costItems', fields.positions.length);
 	for (const [index, pos] of fields.positions.entries()) {
 		const form = new FormData();
 		for (const [key, val] of Object.entries({
@@ -117,6 +106,43 @@ export async function accept(
 			return { error: 'Verbrauchsabhängige Kosten und direkte Zuordnungen bitte einzeln prüfen.' };
 		parsedItems.push({ id: crypto.randomUUID(), input });
 	}
+
+	return { parsedItems };
+}
+type Options = {
+	confirm?: boolean;
+	rule?: boolean;
+	payments?: string[];
+	// The id comes only from the server's match on the raw XML during upload.
+	automaticFrom?: string;
+	automaticPolicy?: string | null;
+	remember?: boolean;
+	regions?: Regions;
+};
+export async function accept(
+	db: Database,
+	ctx: AuditContext,
+	id: string,
+	revision: string,
+	fields: Fields,
+	options: Options
+): Promise<Result> {
+	const { accountId } = ctx;
+	const doc = await getDocument(db, accountId, id);
+	if (!doc?.receiptDraft) return { error: stale };
+	const draft = JSON.parse(doc.receiptDraft) as Draft;
+	if (draft.revision !== revision) return { error: stale };
+	const rule = options.rule || !!options.automaticFrom;
+	if (rule && !(await matchesOriginal(db, accountId, draft.facts, fields)))
+		return {
+			error:
+				'Die Regel braucht eine unveränderte E-Rechnung mit eindeutigem Leistungsort und vollständigem Monat, Quartal oder Jahr.'
+		};
+
+	const validated = await validatePositions(db, accountId, fields, rule);
+	if ('error' in validated) return validated;
+	const { parsedItems } = validated;
+	await assertQuota(db, accountId, 'costItems', parsedItems.length);
 	const checks = await review(db, accountId, fields, id);
 	if (checks.duplicate)
 		return {
@@ -133,6 +159,16 @@ export async function accept(
 		return { error: 'Eine Zahlung ist nicht mehr verfügbar. Bitte aktualisiere die Vorschläge.' };
 	const first = parsedItems[0];
 	const split = parsedItems.length > 1;
+	const remember = options.remember
+		? rememberAssignment(
+				db,
+				ctx,
+				fields,
+				options.regions ?? draft.regions,
+				['PDF', 'Scan'].includes(draft.facts.source) ? draft.facts : undefined
+			)
+		: [];
+	if ('error' in remember) return remember;
 	const where = and(
 		eq(documents.accountId, accountId),
 		eq(documents.id, id),
@@ -146,7 +182,10 @@ export async function accept(
 		? and(
 				eq(documents.accountId, accountId),
 				eq(documents.id, options.automaticFrom),
-				eq(documents.receiptRule, draft.facts.identity)
+				eq(documents.receiptRule, draft.facts.identity),
+				options.automaticPolicy
+					? eq(documents.receiptPolicy, options.automaticPolicy)
+					: isNull(documents.receiptPolicy)
 			)
 		: undefined;
 	if (prior) conditions.push(sql`exists (select 1 from ${documents} where ${prior})`);
@@ -166,6 +205,7 @@ export async function accept(
 			: 'übernommen';
 	try {
 		await runBatch(db, [
+			...remember,
 			...parsedItems.flatMap(({ id: itemId, input }, i) => [
 				db.insert(costItems).values({ ...input, accountId, id: i === 0 ? guardedId : itemId }),
 				auditEntry(
@@ -180,7 +220,9 @@ export async function accept(
 					? [db.insert(receiptItems).values({ accountId, documentId: id, costItemId: itemId })]
 					: [])
 			]),
-			...(prior ? [db.update(documents).set({ receiptRule: null }).where(prior)] : []),
+			...(prior
+				? [db.update(documents).set({ receiptRule: null, receiptPolicy: null }).where(prior)]
+				: []),
 			db
 				.update(documents)
 				.set({
@@ -189,6 +231,8 @@ export async function accept(
 					receiptDraft: null,
 					invoiceNumber: fields.number || null,
 					invoiceKey: invoiceKey(fields),
+					receiptAutomatic: !!prior,
+					receiptPolicy: null,
 					receiptRule: rule ? draft.facts.identity : null
 				})
 				.where(where),

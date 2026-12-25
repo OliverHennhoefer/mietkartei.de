@@ -114,7 +114,8 @@ export async function intake(
 	}
 	if (xml && rule) {
 		const result = await accept(db, ctx, id, draft.revision, draft.fields, {
-			automaticFrom: rule.id
+			automaticFrom: rule.id,
+			automaticPolicy: rule.policy
 		});
 		if ('items' in result) return result;
 	}
@@ -130,7 +131,7 @@ export async function disableRule(db: Database, ctx: AuditContext, id: string): 
 	const [document] = await db.select({ name: documents.name }).from(documents).where(where);
 	if (!document) return { error: 'Die Regel ist nicht mehr aktiv.' };
 	await runBatch(db, [
-		db.update(documents).set({ receiptRule: null }).where(where),
+		db.update(documents).set({ receiptRule: null, receiptPolicy: null }).where(where),
 		auditEntry(db, ctx, 'document', id, 'update', `Folgeregel für ${document.name} deaktiviert`)
 	]);
 	return { id, notice: 'Regel deaktiviert.' };

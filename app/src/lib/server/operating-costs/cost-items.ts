@@ -1,3 +1,4 @@
+import { invoiceKey } from '../../domain/receipt-draft';
 import { receiptFiles } from '../receipt-files';
 import {
 	and,
@@ -77,6 +78,8 @@ export type CostItemInput = {
 export type Receipt = {
 	shared?: boolean;
 	invoiceNumber?: string;
+	automatic?: boolean;
+	hasRule?: boolean;
 	id: string;
 	name: string;
 	mimeType: string;
@@ -152,6 +155,8 @@ async function receiptsOf(
 				id: row.id,
 				name: row.name,
 				mimeType: row.mimeType,
+				...(row.automatic ? { automatic: true } : {}),
+				...(row.hasRule ? { hasRule: true } : {}),
 				...(row.invoiceNumber ? { invoiceNumber: row.invoiceNumber } : {}),
 				...(row.shared ? { shared: true } : {})
 			}
@@ -276,7 +281,7 @@ export async function listCostItemYears(db: Database, accountId: string): Promis
 export async function checkCostItemReferences(
 	db: Database,
 	accountId: string,
-	input: CostItemInput
+	input: Pick<CostItemInput, 'propertyId' | 'categoryId' | 'allocationKeyId' | 'billingCircleId'>
 ): Promise<{ keyKind: AllocationKeyKind } | { reason: CostItemError }> {
 	const [property] = await db
 		.select({ id: properties.id })
@@ -348,44 +353,93 @@ export async function updateCostItem(
 	context: AuditContext,
 	costItemId: string,
 	input: CostItemInput
-): Promise<{ ok: true } | { ok: false; reason: CostItemError | 'shared-receipt' }> {
+): Promise<
+	| { ok: true }
+	| {
+			ok: false;
+			reason: CostItemError | 'shared-receipt' | 'duplicate-invoice' | 'invoice-supplier';
+	  }
+> {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return { ok: false, reason: 'missing' };
 	const checked = await checkCostItemReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
 	const moved = input.propertyId !== existing.propertyId;
-	if (moved && existing.receipts.some((r) => r.shared))
+	if (
+		existing.receipts.some((r) => r.shared) &&
+		(moved ||
+			input.amount !== existing.amount ||
+			input.supplier !== existing.supplier ||
+			input.periodStart !== existing.periodStart ||
+			input.periodEnd !== existing.periodEnd ||
+			input.invoiceDate !== existing.invoiceDate)
+	)
 		return { ok: false, reason: 'shared-receipt' };
+	const numbered = existing.receipts.filter((r) => !!r.invoiceNumber);
+	if (numbered.length && !input.supplier) return { ok: false, reason: 'invoice-supplier' };
 	const amountsStay = checked.keyKind === 'direct' && !moved;
-	await runBatch(db, [
-		db
-			.update(costItems)
-			.set(moved ? { ...input, insurancePolicyId: null } : input)
-			.where(and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))),
-		// An edited cost item can no longer authorize an unattended follow-up.
-		db
-			.update(documents)
-			.set({ receiptRule: null })
-			.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
-		...(amountsStay
-			? []
-			: [db.delete(costItemUnitAmounts).where(eq(costItemUnitAmounts.costItemId, costItemId))]),
-		...(moved
-			? [
+	try {
+		await runBatch(db, [
+			db
+				.update(costItems)
+				.set(moved ? { ...input, insurancePolicyId: null } : input)
+				.where(and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))),
+			// An edited cost item can no longer authorize an unattended follow-up.
+			db
+				.update(documents)
+				.set({ receiptRule: null, receiptPolicy: null })
+				.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
+			...numbered
+				.filter((r) => !r.shared)
+				.map((r) =>
 					db
 						.update(documents)
-						.set({ propertyId: input.propertyId })
-						.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
-					// Its payments were made for the old property and stay there, without the link.
-					db
-						.update(expenses)
-						.set({ costItemId: null })
-						.where(and(eq(expenses.accountId, accountId), eq(expenses.costItemId, costItemId)))
-				]
-			: []),
-		auditEntry(db, context, 'cost_item', costItemId, 'update', `Beleg ${itemLabel(input)} geändert`)
-	]);
+						.set({
+							invoiceKey: invoiceKey({ supplier: input.supplier!, number: r.invoiceNumber! })
+						})
+						.where(
+							and(
+								eq(documents.id, r.id),
+								eq(documents.accountId, accountId),
+								eq(documents.costItemId, costItemId)
+							)
+						)
+				),
+			...(amountsStay
+				? []
+				: [db.delete(costItemUnitAmounts).where(eq(costItemUnitAmounts.costItemId, costItemId))]),
+			...(moved
+				? [
+						db
+							.update(documents)
+							.set({ propertyId: input.propertyId })
+							.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
+						// Its payments were made for the old property and stay there, without the link.
+						db
+							.update(expenses)
+							.set({ costItemId: null })
+							.where(and(eq(expenses.accountId, accountId), eq(expenses.costItemId, costItemId)))
+					]
+				: []),
+			auditEntry(
+				db,
+				context,
+				'cost_item',
+				costItemId,
+				'update',
+				`Beleg ${itemLabel(input)} geändert`
+			)
+		]);
+	} catch (error) {
+		if (
+			/constraint failed: documents.account_id, documents.invoice_key/i.test(
+				String(error) + ' ' + String((error as Error).cause)
+			)
+		)
+			return { ok: false, reason: 'duplicate-invoice' };
+		throw error;
+	}
 	return { ok: true };
 }
 

@@ -164,6 +164,8 @@ describe('documentRow', () => {
 			invoiceNumber: null,
 			invoiceKey: null,
 			receiptRule: null,
+			receiptPolicy: null,
+			receiptAutomatic: false,
 			propertyId: 'p1',
 			unitId: null,
 			leaseId: 'l1',

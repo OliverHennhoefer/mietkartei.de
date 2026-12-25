@@ -1,7 +1,9 @@
 import { parseAmount, formatCentsPlain, parseCents, type AmountInput } from '../money';
+import { normalize, readRegions, type Regions } from './receipt-rules';
 import { emptyFacts, sources, type Facts } from './invoice';
 
 export type Position = {
+	itemId?: string;
 	description: string;
 	amount: string;
 	categoryId: string;
@@ -19,7 +21,13 @@ export type Fields = {
 	propertyId: string;
 	positions: Position[];
 };
-export type Draft = { revision: string; facts: Facts; fields: Fields; hints: string[] };
+export type Draft = {
+	regions?: Regions;
+	revision: string;
+	facts: Facts;
+	fields: Fields;
+	hints: string[];
+};
 export function blankPosition(): Position {
 	return {
 		description: '',
@@ -42,14 +50,12 @@ export function initialFields(f: Facts): Fields {
 		positions: [{ ...blankPosition(), description: f.description, amount: f.total }]
 	};
 }
-export function invoiceKey(fields: Fields) {
+export function invoiceKey(fields: Pick<Fields, 'supplier' | 'number'>) {
 	const supplier = normalize(fields.supplier);
 	const number = normalize(fields.number);
 	return supplier && number ? JSON.stringify([supplier, number]) : null;
 }
-export function normalize(value: string) {
-	return value.toLocaleLowerCase('de-DE').replace(/[^\p{L}\d]/gu, '');
-}
+export { normalize } from './receipt-rules';
 // Drafts are shared by users who may enter cents with or without a decimal comma.
 export function canonicalAmounts(fields: Fields, style: AmountInput): Fields {
 	const canonical = (s: string) => {
@@ -117,7 +123,13 @@ export function readFields(value: unknown): Fields | undefined {
 			200
 		);
 		if (!p) return;
-		positions.push({ ...p, allocable: raw.allocable });
+		if (raw.itemId !== undefined && (typeof raw.itemId !== 'string' || raw.itemId.length > 100))
+			return;
+		positions.push({
+			...p,
+			allocable: raw.allocable,
+			...(raw.itemId ? { itemId: raw.itemId } : {})
+		});
 	}
 	if (positions.length === 1) positions[0].amount = header.total;
 	return { ...header, positions };
@@ -140,7 +152,15 @@ export function readSuggestion(value: unknown): Facts {
 		values.description.length > 200
 	)
 		return blank;
-	return { ...values, source, evidence: value.evidence, warnings: value.warnings, identity: '' };
+	const marks = readRegions(value.marks, true);
+	return {
+		...values,
+		source,
+		...(marks ? { marks } : {}),
+		evidence: value.evidence,
+		warnings: value.warnings,
+		identity: ''
+	};
 }
 
 // Backups may be edited outside the app. Validate nested fields before importing a draft.
@@ -160,6 +180,8 @@ export function validDraft(raw: string): boolean {
 		const f = d.facts;
 		return (
 			!!readFields(d.fields) &&
+			(d.regions === undefined || !!readRegions(d.regions)) &&
+			(f.marks === undefined || !!readRegions(f.marks, true)) &&
 			typeof f.identity === 'string' &&
 			(!f.identity || /^[a-f0-9]{64}$/.test(f.identity)) &&
 			!!readStrings(

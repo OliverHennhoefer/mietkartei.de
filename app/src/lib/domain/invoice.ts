@@ -1,11 +1,12 @@
 import { children, parseXml, textAt, type XmlElement } from '../xml';
-import { parseGermanDate } from '../dates';
+import { parseGermanDate, daysInMonth } from '../dates';
 import { formatCentsPlain, parseCents } from '../money';
 
 // Only bounded evidence travels with a draft, never the entire OCR text.
 export const sources = ['Manuell', 'PDF', 'Scan', 'UBL', 'CII', 'ZUGFeRD'] as const;
 export type InvoiceSource = (typeof sources)[number];
 export type Facts = {
+	marks?: import('./receipt-rules').Marks;
 	source: InvoiceSource;
 	supplier: string;
 	number: string;
@@ -268,11 +269,24 @@ export function readInvoiceText(text: string, source: 'PDF' | 'Scan'): Facts {
 	);
 	f.start = date(start ?? '');
 	f.end = date(end ?? '');
+	if (!start) {
+		const [month, year] = find(
+			/(?:leistungszeitraum|abrechnungszeitraum|lieferzeitraum|zeitraum)\s*:?\s*(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s+(\d{4})$/i
+		);
+		if (month) {
+			const m =
+				'januar februar märz april mai juni juli august september oktober november dezember'
+					.split(' ')
+					.indexOf(month.toLowerCase()) + 1;
+			f.start = date(`1.${m}.${year}`);
+			f.end = date(`${daysInMonth(+year, m)}.${m}.${year}`);
+		}
+	}
 	const amounts = new Set<number>();
 	let foundNet = false;
 	for (const line of lines) {
 		const match =
-			/(?:bruttobetrag|gesamt(?:betrag|summe|preis)?(?:\s*\(?brutto\)?)?|rechnungs(?:betrag|summe)|summe brutto|^brutto)\s*:?\s*(?:€|EUR)?\s*(-?[\d.]+,\d\d)(?!\d)/i.exec(
+			/(?:bruttobetrag|endsumme|gesamt(?:betrag|summe|preis)?(?:\s*\(?brutto\)?)?|rechnungs(?:betrag|summe)|summe brutto|^brutto)\s*:?\s*(?:€|EUR)?\s*(-?(?:[\d.]+,\d\d|\d+\.\d\d))(?![\d.,])/i.exec(
 				line
 			);
 		if (!match || /\b(?:USD|CHF|GBP)\b/i.test(line)) continue;

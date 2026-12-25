@@ -112,6 +112,21 @@ test('extracts PDF text, embedded XML and a photo locally in one batch', async (
 	await expect(queue.getByText(/PDF · 333,55/)).toBeVisible();
 	await expect(queue.getByText(/ZUGFeRD · 119,00/)).toBeVisible();
 	await expect(queue.getByText(/Scan · 345,67/)).toBeVisible();
+	await page.getByRole('link', { name: /Scan · 345,67/ }).click();
+	await expect(page.locator('canvas')).toBeVisible();
+	await expect(page.locator('.viewer .box')).toBeVisible();
+	await page.getByRole('button', { name: 'Bereich markieren' }).click();
+	await page.getByRole('button', { name: 'Bereich auslesen' }).click();
+	await expect(page.getByLabel('Vorschlag für Bruttobetrag')).toBeVisible({ timeout: 30000 });
+	await page.getByLabel('Vorschlag für Bruttobetrag').fill('345,69');
+	await expect(page.getByLabel('Bruttobetrag in €')).toHaveValue('345,67');
+	await page.getByRole('button', { name: 'Wert übernehmen' }).click();
+	await expect(page.getByLabel('Bruttobetrag in €')).toHaveValue('345,69');
+	await page.getByRole('button', { name: 'Entwurf speichern' }).click();
+	await expect(page.getByText('Entwurf gespeichert.')).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Bruttobetrag in €')).toHaveValue('345,69');
+	await expect(page.locator('.viewer .box')).toBeVisible();
 	expect(external).toEqual([]);
 	await page.setViewportSize({ width: 375, height: 812 });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
@@ -156,5 +171,74 @@ test('keeps split positions across a reload and accepts only a balanced invoice'
 	await page.getByRole('link', { name: 'Position 2', exact: true }).click();
 	await expect(page.getByText('Gemeinsame Datei aller Positionen')).toBeVisible();
 	await expect(page.getByRole('link', { name: tag + '.xml' })).toBeVisible();
+	await page.getByRole('link', { name: 'Rechnung bearbeiten' }).click();
+	await expect(amount.nth(1)).toHaveValue('19,00');
+	await page.getByLabel('Rechnungsnummer', { exact: true }).fill('Korrektur-' + tag);
+	await amount.nth(0).fill('99,00');
+	const save = page.getByRole('button', { name: 'Änderungen speichern' });
+	await expect(save).toBeDisabled();
+	await amount.nth(1).fill('20,00');
+	await save.click();
+	await expect(page.getByText('Rechnung aktualisiert.')).toBeVisible();
+	await page.reload();
+	await expect(amount.nth(1)).toHaveValue('20,00');
+	await expect(page.getByLabel('Rechnungsnummer', { exact: true })).toHaveValue('Korrektur-' + tag);
+
 	await removeOriginals(page, [tag + '.xml']);
+});
+
+test('manages suggestions separately from XML rules and undoes an automatic invoice', async ({
+	page
+}) => {
+	test.setTimeout(65000);
+	const tag = crypto.randomUUID().slice(0, 8);
+	const supplier = 'Regel ' + tag + ' GmbH';
+	const street = 'Buchenweg ' + tag;
+	await seedLease(page.request, { property: { street, postalCode: '10115' } });
+	const invoice = (month: string) => ({
+		name: tag + month + '.xml',
+		mimeType: 'application/xml',
+		buffer: Buffer.from(invoiceFixture(month, supplier, street))
+	});
+	await page.goto(inbox);
+	await page.waitForLoadState('networkidle');
+	const input = page.getByLabel('Rechnungen auswählen');
+	await input.setInputFiles(invoice('01'));
+	await page.getByLabel('Zuordnung für künftige Rechnungen merken').check();
+	await page.getByLabel('Folgerechnungen automatisch übernehmen').check();
+	await page.getByRole('button', { name: 'Beleg übernehmen' }).click();
+	await page.getByRole('link', { name: 'Regeln & Vorlagen' }).click();
+	await page.getByRole('link', { name: new RegExp(supplier + '.*Vorschlag') }).click();
+	await page.getByRole('button', { name: 'Pausieren' }).click();
+	await expect(page.getByText('Regel pausiert.')).toBeVisible();
+	await page.getByRole('button', { name: 'Aktivieren' }).click();
+	await expect(page.getByText('Regel aktiviert.')).toBeVisible();
+	await page
+		.getByRole('combobox', { name: 'Kostenart' })
+		.selectOption({ label: 'Gebäudereinigung und Ungezieferbekämpfung' });
+	await page.getByRole('button', { name: 'Regel speichern' }).click();
+	await expect(page.getByText('Regel gespeichert.')).toBeVisible();
+	await page.goto(inbox);
+	await page.waitForLoadState('networkidle');
+	await input.setInputFiles(invoice('02'));
+	await expect(page.getByText('Automatisch übernommen.', { exact: false })).toBeVisible();
+	await page.getByRole('link', { name: 'Zum Beleg' }).click();
+	await page.getByRole('link', { name: 'Rechnung bearbeiten' }).click();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByRole('button', { name: 'Übernahme rückgängig machen' }).click();
+	await expect(page.getByText(/Automatische Übernahme rückgängig gemacht/)).toBeVisible();
+	await expect(page.getByLabel('Rechnungsnummer', { exact: true })).toHaveValue('RE-2025-02');
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByRole('button', { name: 'Nur ablegen' }).click();
+	await expect(page.getByText('Original unter Dokumente abgelegt.')).toBeVisible();
+	await page.getByRole('link', { name: 'Regeln & Vorlagen' }).click();
+	await page.getByRole('link', { name: new RegExp(supplier + '.*Vorschlag') }).click();
+	await page.locator('input[name=selected]').check();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByRole('button', { name: 'Auswahl aktualisieren (1)' }).click();
+	await expect(page.getByText('Schon zugeordnet')).toBeVisible();
+	await page.setViewportSize({ width: 375, height: 812 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await removeOriginals(page, [tag + '01.xml', tag + '02.xml']);
 });

@@ -1,3 +1,5 @@
+import { matching, readPolicy } from '#lib/domain/receipt-rules.ts';
+import { assignments } from './assignments.server';
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { addDays, addMonths, isIsoDate, today } from '#lib/dates.ts';
 import type { Facts } from '#lib/domain/invoice.ts';
@@ -20,6 +22,7 @@ export async function activeRules(db: Database, accountId: string) {
 		.select({
 			id: documents.id,
 			identity: documents.receiptRule,
+			policy: documents.receiptPolicy,
 			propertyName: properties.name,
 			categoryName: costCategories.name,
 			item: costItems
@@ -113,11 +116,12 @@ export async function matchesOriginal(db: Database, accountId: string, f: Facts,
 export async function suggest(db: Database, accountId: string, facts: Facts) {
 	const fields = initialFields(facts);
 	const hints: string[] = [];
-	const [objects, categories, previous, rules] = await Promise.all([
+	const [objects, categories, previous, rules, saved] = await Promise.all([
 		listProperties(db, accountId),
 		listCategories(db, accountId),
 		history(db, accountId, facts.supplier),
-		facts.identity ? activeRules(db, accountId) : []
+		facts.identity ? activeRules(db, accountId) : [],
+		assignments(db, accountId)
 	]);
 	const location = objects.filter(
 		(p) =>
@@ -125,9 +129,33 @@ export async function suggest(db: Database, accountId: string, facts: Facts) {
 			normalize(p.street) === normalize(facts.address)
 	);
 	const known = objects.filter((p) => previous.some((row) => row.propertyId === p.id));
+	const preferences = saved.filter((r) => objects.some((o) => o.id === r.propertyId));
+	// A spelling correction is a suggestion only for the same pair of words on another PDF or scan.
+	const corrected =
+		['PDF', 'Scan'].includes(facts.source) &&
+		normalize(facts.supplier) &&
+		!matching(preferences, facts.supplier, facts.description, location[0]?.id ?? '')
+			? preferences.filter(
+					(r) =>
+						!r.paused &&
+						r.recognizedSupplier &&
+						normalize(r.recognizedSupplier) === normalize(facts.supplier) &&
+						normalize(r.recognizedDescription ?? '') === normalize(facts.description) &&
+						(!facts.address || (location.length === 1 && r.propertyId === location[0].id))
+				)
+			: [];
+	if (corrected.length === 1) {
+		fields.supplier = corrected[0].supplier;
+		fields.positions[0].description = corrected[0].description;
+		hints.push('Schreibweise aus deiner gespeicherten Korrektur vorgeschlagen.');
+	}
+	const suggested = matching(preferences, fields.supplier, fields.positions[0].description, '');
 	if (location.length === 1) {
 		fields.propertyId = location[0].id;
 		hints.push('Objekt anhand des Leistungsorts erkannt.');
+	} else if (!facts.address && suggested) {
+		fields.propertyId = suggested.propertyId;
+		hints.push('Objekt aus deiner Zuordnungsregel vorgeschlagen.');
 	} else if (!facts.address && known.length === 1) {
 		fields.propertyId = known[0].id;
 		hints.push('Bisheriges Objekt des Lieferanten vorgeschlagen.');
@@ -137,8 +165,10 @@ export async function suggest(db: Database, accountId: string, facts: Facts) {
 	} else if (facts.address || known.length > 1)
 		hints.push('Objekt nicht eindeutig. Bitte auswählen.');
 	const same = previous.filter((r) => r.propertyId === fields.propertyId);
-	const matching = same.filter((r) => normalize(r.description) === normalize(facts.description));
-	const candidates = matching.length ? matching : same;
+	const matchingDescriptions = same.filter(
+		(r) => normalize(r.description) === normalize(facts.description)
+	);
+	const candidates = matchingDescriptions.length ? matchingDescriptions : same;
 	const kind = suggestedCategory(facts.description);
 	const choices = categories.filter((c) => c.betrkvItem === kind);
 	const prior = candidates[0];
@@ -147,23 +177,34 @@ export async function suggest(db: Database, accountId: string, facts: Facts) {
 		(r) => r.identity === facts.identity && r.item.propertyId === fields.propertyId
 	);
 	const exact =
-		rulesForInvoice.length === 1 && consecutive(rulesForInvoice[0], facts)
+		rulesForInvoice.length === 1 &&
+		(!rulesForInvoice[0].policy || readPolicy(rulesForInvoice[0].policy)?.paused === false) &&
+		consecutive(rulesForInvoice[0], facts)
 			? rulesForInvoice[0]
 			: undefined;
 	const usePrior =
 		prior &&
 		candidates.every((r) => r.categoryId === prior.categoryId) &&
 		(!choices.length || choices.some((c) => c.id === prior.categoryId));
-	const source = exact?.item ?? (usePrior ? prior : null);
+	const preference = fields.propertyId
+		? matching(preferences, fields.supplier, pos.description, fields.propertyId)
+		: undefined;
+	const source = exact
+		? { ...exact.item, ...readPolicy(exact.policy)?.allocation }
+		: (preference ?? (usePrior ? prior : null));
 	if (source) {
 		Object.assign(pos, {
-			description: facts.description || source.description,
+			description: pos.description || source.description,
 			categoryId: source.categoryId,
 			allocationKeyId: source.allocationKeyId,
 			billingCircleId: source.billingCircleId ?? '',
 			allocable: source.allocable
 		});
-		hints.push('Kostenart und Verteilung aus einem früheren Beleg übernommen.');
+		hints.push(
+			preference && !exact
+				? 'Kostenart und Verteilung aus deiner Zuordnungsregel vorgeschlagen.'
+				: 'Kostenart und Verteilung aus einem früheren Beleg übernommen.'
+		);
 	} else if (choices.length === 1) {
 		const c = choices[0];
 		Object.assign(pos, {
@@ -177,7 +218,13 @@ export async function suggest(db: Database, accountId: string, facts: Facts) {
 	return { draft, rule: exact };
 }
 
-export async function review(db: Database, accountId: string, fields: Fields, except: string) {
+export async function review(
+	db: Database,
+	accountId: string,
+	fields: Fields,
+	except: string,
+	excludeItems: string[] = []
+) {
 	const key = invoiceKey(fields);
 	const amount = parseCents(fields.total);
 	const [booked, pending, previous] = await Promise.all([
@@ -195,11 +242,13 @@ export async function review(db: Database, accountId: string, fields: Fields, ex
 			: [],
 		history(db, accountId, fields.supplier)
 	]);
-	const duplicate = booked[0];
+	const duplicate = booked.find((row) => row.id !== except);
 	const other = pending.find(
 		(row) => row.id !== except && invoiceKey((JSON.parse(row.draft!) as Draft).fields) === key
 	);
-	const same = previous.filter((r) => r.propertyId === fields.propertyId);
+	const same = previous.filter(
+		(r) => r.propertyId === fields.propertyId && !excludeItems.includes(r.id)
+	);
 	const similar = same.find(
 		(r) =>
 			r.amount === amount &&

@@ -874,6 +874,8 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `invoiceNumber`    | text                 |          |                                                                                                             |
 | `invoiceKey`       | text                 |          | Normalized supplier and invoice number of an accepted receipt.                                              |
 | `receiptRule`      | text                 |          | Explicit opt-in for recurring electronic invoices tied to this approved receipt.                            |
+| `receiptPolicy`    | text                 |          | Optional pause and allocation override for the next matching XML.                                           |
+| `receiptAutomatic` | boolean              |          |                                                                                                             |
 | `propertyId`       | text                 |          | References `properties.id`.                                                                                 |
 | `unitId`           | text                 |          | References `units.id`.                                                                                      |
 | `leaseId`          | text                 |          | References `leases.id`.                                                                                     |
@@ -895,6 +897,28 @@ Links from a split invoice to its cost items. All positions share one original.
 | `accountId`  | text | yes      | References `accounts.id`.   |
 | `documentId` | text | yes      | References `documents.id`.  |
 | `costItemId` | text | yes      | References `cost_items.id`. |
+
+### `receipt_assignments`
+
+A user-confirmed suggestion, never permission to accept a receipt.
+
+| Field                   | Type    | Required | Description                                                                       |
+| ----------------------- | ------- | -------- | --------------------------------------------------------------------------------- |
+| `id`                    | text    |          |                                                                                   |
+| `accountId`             | text    | yes      | References `accounts.id`.                                                         |
+| `propertyId`            | text    | yes      | References `properties.id`.                                                       |
+| `supplier`              | text    | yes      |                                                                                   |
+| `description`           | text    | yes      |                                                                                   |
+| `recognizedSupplier`    | text    |          | Original PDF or scan spelling, only after the user asks to remember a correction. |
+| `recognizedDescription` | text    |          |                                                                                   |
+| `match`                 | text    | yes      |                                                                                   |
+| `categoryId`            | text    | yes      | References `cost_categories.id`.                                                  |
+| `allocationKeyId`       | text    | yes      | References `allocation_keys.id`.                                                  |
+| `billingCircleId`       | text    |          | References `billing_circles.id`.                                                  |
+| `allocable`             | boolean |          |                                                                                   |
+| `paused`                | boolean |          |                                                                                   |
+| `regions`               | text    |          |                                                                                   |
+| `revision`              | text    | yes      |                                                                                   |
 
 ### `tenant_meter_reports`
 

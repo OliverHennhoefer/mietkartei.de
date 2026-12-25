@@ -1,4 +1,12 @@
 <script lang="ts">
+	import Original from './Original.svelte';
+	import {
+		regionLabels,
+		type Target,
+		type Regions,
+		type Region
+	} from '#lib/domain/receipt-rules.ts';
+	import { targets } from './text-layout';
 	import { untrack } from 'svelte';
 	import { enhance, deserialize } from '$app/forms';
 	import { beforeNavigate } from '$app/navigation';
@@ -37,6 +45,33 @@
 	let busy = $state(false);
 	let confirm = $state(false);
 	let applyRule = $state(false);
+	let remember = $state(false);
+	let regions = $state<Regions>(untrack(() => structuredClone(current.regions)));
+	let focus = $state<Target>('total');
+	let descriptionIndex = $state(0);
+	const uncertain = $derived(
+		targets.filter((key) => (current.facts.marks?.[key]?.confidence ?? 100) < 80)
+	);
+	function chooseValue(key: Target, value: string, region: Region) {
+		if (key === 'total') {
+			fields.total = value;
+			if (!split) fields.positions[0].amount = value;
+		} else if (key === 'start') fields.periodStart = value;
+		else if (key === 'end') fields.periodEnd = value;
+		else if (key === 'date') fields.invoiceDate = value;
+		else if (key === 'description') fields.positions[descriptionIndex].description = value;
+		else if (key === 'supplier' || key === 'number') fields[key] = value;
+		else return;
+		regions[key] = region;
+		focus = key;
+	}
+	const disconnect = $derived(
+		current.linked.some(
+			(id) =>
+				fields.propertyId !== current.fields.propertyId ||
+				!fields.positions.some((p) => p.itemId === id)
+		)
+	);
 	let payments = $state<string[]>([]);
 	let checks = $state(untrack(() => current.checks));
 	let checking = $state(false);
@@ -50,7 +85,11 @@
 	const amounts = $derived(canonicalAmounts(fields, data.amountInput));
 	const left = $derived(difference(amounts));
 	const serialized = $derived(JSON.stringify(amounts));
-	const dirty = $derived(JSON.stringify(fields) !== JSON.stringify(current.fields));
+	const dirty = $derived(
+		JSON.stringify(fields) !== JSON.stringify(current.fields) ||
+			JSON.stringify(regions) !== JSON.stringify(current.regions) ||
+			remember
+	);
 	$effect(() => {
 		ondirty(dirty || payments.length > 0 || applyRule);
 		return () => ondirty(false);
@@ -120,6 +159,7 @@
 				const body = new FormData();
 				body.set('fields', serialized);
 				body.set('id', current.id);
+				if (current.editing) body.set('editing', '1');
 				const result = deserialize(
 					await (
 						await fetch('?/check', {
@@ -151,13 +191,25 @@
 		<div class="top">
 			<DocumentLink document={current} /><span class="source">{current.facts.source}</span>
 		</div>
-		{#if current.mimeType === 'application/pdf'}
-			<iframe src={url + '#view=FitH&navpanes=0'} title="Originalrechnung"></iframe>
-		{:else if current.mimeType.startsWith('image/')}
-			<img src={url} alt="Originalrechnung" />
+		{#if current.mimeType === 'application/pdf' || current.mimeType.startsWith('image/')}
+			<Original
+				{url}
+				pdf={current.mimeType === 'application/pdf'}
+				bind:focus
+				descriptionPosition={split ? descriptionIndex + 1 : undefined}
+				marks={current.facts.marks ?? {}}
+				{regions}
+				templates={data.templates}
+				readOnly={readOnly || busy || locked}
+				onchoose={chooseValue}
+			/>
 		{:else}
 			<div class="paper">
-				<div class="muted">Elektronische Rechnung · {current.facts.source}</div>
+				<div class="muted">
+					{current.facts.source === 'Manuell'
+						? 'Gespeicherte Angaben'
+						: 'Elektronische Rechnung · ' + current.facts.source}
+				</div>
 				<h3>{current.facts.supplier || 'Aussteller fehlt'}</h3>
 				<div>Nr. {current.facts.number || '–'}</div>
 				<div>{current.facts.date ? formatDate(current.facts.date) : 'Datum fehlt'}</div>
@@ -189,6 +241,15 @@
 				return;
 			}
 			if (
+				formData.get('decision') === 'undo' &&
+				!window.confirm(
+					'Alle Positionen zurück in den Eingang legen? Zugeordnete Zahlungen bleiben als Ausgaben erhalten und werden gelöst. Eine Folgeregel dieser Rechnung endet.'
+				)
+			) {
+				cancel();
+				return;
+			}
+			if (
 				formData.get('decision') === 'dismiss' &&
 				!window.confirm('Entwurf verwerfen und das Original unter Dokumente behalten?')
 			) {
@@ -199,7 +260,7 @@
 			onsubmit();
 			return async ({ update, result }) => {
 				try {
-					await update({ reset: false, invalidateAll: result.type === 'success' });
+					await update({ reset: false, navigate: false, refreshAll: result.type === 'success' });
 				} finally {
 					busy = false;
 				}
@@ -209,15 +270,67 @@
 		<input type="hidden" name="id" value={current.id} />
 		<input type="hidden" name="revision" value={current.revision} />
 		<input type="hidden" name="fields" value={serialized} />
+		<input type="hidden" name="regions" value={JSON.stringify(regions)} />
 		<fieldset disabled={readOnly || busy || locked}>
-			<legend>Rechnung prüfen</legend>
+			<legend>{current.editing ? 'Rechnung korrigieren' : 'Rechnung prüfen'}</legend>
+			{#if current.editing}
+				<p class="muted">
+					Alle Positionen teilen sich dieses Original. Freigegebene Abrechnungen bleiben
+					unverändert. {current.hasRule
+						? 'Speichern beendet die aktive Folgeregel dieser Rechnung.'
+						: ''}
+				</p>
+				{#if disconnect}
+					<label class="inline"
+						><input name="unlink" type="checkbox" required /> Verknüpfungen der entfernten oder verschobenen
+						Positionen lösen. Die Zahlungen bleiben als Ausgaben erhalten.</label
+					>
+				{/if}
+			{/if}
+			{#if uncertain.length}<p class="note">
+					Unsicher gelesen · {uncertain.map((k) => regionLabels[k]).join(', ')}. Bitte mit dem
+					Original vergleichen.
+				</p>{/if}
 			{#each current.facts.warnings as warning, i (i)}<p class="note">{warning}</p>{/each}
 			<div class="grid">
-				<label class="wide">Lieferant<input maxlength="200" bind:value={fields.supplier} /></label>
-				<label>Rechnungsnummer<input maxlength="100" bind:value={fields.number} /></label>
-				<label>Rechnungsdatum<input type="date" required bind:value={fields.invoiceDate} /></label>
-				<label>Leistung von<input type="date" required bind:value={fields.periodStart} /></label>
-				<label>Leistung bis<input type="date" required bind:value={fields.periodEnd} /></label>
+				<label class="wide"
+					>Lieferant<input
+						maxlength="200"
+						onfocus={() => (focus = 'supplier')}
+						bind:value={fields.supplier}
+					/></label
+				>
+				<label
+					>Rechnungsnummer<input
+						maxlength="100"
+						onfocus={() => (focus = 'number')}
+						bind:value={fields.number}
+					/></label
+				>
+				<label
+					>Rechnungsdatum<input
+						type="date"
+						required
+						onfocus={() => (focus = 'date')}
+						bind:value={fields.invoiceDate}
+					/></label
+				>
+				<label
+					>Leistung von<input
+						type="date"
+						required
+						onfocus={() => (focus = 'start')}
+						bind:value={fields.periodStart}
+					/></label
+				>
+				<label
+					>Leistung bis<input
+						type="date"
+						required
+						onfocus={() => (focus = 'end')}
+						bind:value={fields.periodEnd}
+					/></label
+				>
 				<label
 					>Objekt<select
 						required
@@ -235,6 +348,7 @@
 					>Bruttobetrag in €<input
 						inputmode="decimal"
 						required
+						onfocus={() => (focus = 'total')}
 						bind:value={fields.total}
 						oninput={(e) => {
 							if (!split) fields.positions[0].amount = e.currentTarget.value;
@@ -255,13 +369,23 @@
 								class="secondary small"
 								onclick={() => {
 									fields.positions.splice(index, 1);
+									if (descriptionIndex >= index)
+										descriptionIndex = Math.max(0, descriptionIndex - 1);
 									if (fields.positions.length === 1) fields.positions[0].amount = fields.total;
 								}}>Entfernen</button
 							>
 						</div>{/if}
 					<div class="grid">
 						<label class:wide={!split}
-							>Beschreibung<input required maxlength="200" bind:value={pos.description} /></label
+							>Beschreibung<input
+								required
+								maxlength="200"
+								onfocus={() => {
+									descriptionIndex = index;
+									focus = 'description';
+								}}
+								bind:value={pos.description}
+							/></label
 						>
 						{#if split}<label
 								>Betrag in €<input required inputmode="decimal" bind:value={pos.amount} /></label
@@ -352,7 +476,7 @@
 							>
 						</Alert>
 					{/if}
-					{#if checks.payments.length && !split}
+					{#if checks.payments.length && !split && !current.editing}
 						<strong>Passende Zahlungen</strong>
 						{#each checks.payments as payment (payment.id)}
 							<label class="inline"
@@ -373,6 +497,20 @@
 							Ausgewählte Ausgaben werden verknüpft. Es entsteht keine neue Zahlung.
 						</p>
 					{/if}
+					{#if !split && fields.supplier.trim() && !readOnly}
+						<label class="inline"
+							><input type="checkbox" name="remember" bind:checked={remember} /> Zuordnung für künftige
+							Rechnungen merken</label
+						>
+						{#if remember}<p class="muted">
+								Für denselben Lieferanten, dasselbe Objekt und dieselbe Beschreibung. Eine passende
+								Zuordnungsregel wird aktualisiert.
+								{#if (current.mimeType.startsWith('image/') || current.mimeType === 'application/pdf') && current.facts.supplier && (fields.supplier !== current.facts.supplier || fields.positions[0].description !== current.facts.description)}Bei
+									gleicher Schreibweise schlägt mietkartei deine Korrektur vor.{/if}
+								{Object.keys(regions).length ? 'Markierungen werden als Vorlage gespeichert.' : ''} Frühere
+								Belege kannst du anschließend einzeln auswählen.
+							</p>{/if}
+					{/if}
 					{#if ruleAllowed}
 						<label class="inline"
 							><input type="checkbox" name="rule" bind:checked={applyRule} /> Folgerechnungen automatisch
@@ -388,20 +526,37 @@
 			{#if error}<Alert tone="danger">{error}</Alert>{/if}
 			{#if !readOnly}
 				<div class="actions">
-					<button class="secondary" name="decision" value="save" formnovalidate
-						>Entwurf speichern</button
-					>
-					<button
-						name="decision"
-						value="accept"
-						disabled={checking || unavailable || !!checks.duplicate || (split && left !== 0)}
-						><Icon name="check" size={16} />
-						{split ? 'Positionen übernehmen' : 'Beleg übernehmen'}</button
-					>
+					{#if current.editing}
+						<button
+							name="decision"
+							value="correct"
+							disabled={checking || unavailable || !!checks.duplicate || (split && left !== 0)}
+							>Änderungen speichern</button
+						>
+						{#if current.automatic}<button
+								class="secondary"
+								name="decision"
+								value="undo"
+								formnovalidate>Übernahme rückgängig machen</button
+							>{/if}
+						<a href="/betriebskosten/belege/{current.fields.positions[0].itemId}"
+							>Zurück zum Beleg</a
+						>
+					{:else}
+						<button class="secondary" name="decision" value="save" formnovalidate
+							>Entwurf speichern</button
+						>
+						<button
+							name="decision"
+							value="accept"
+							disabled={checking || unavailable || !!checks.duplicate || (split && left !== 0)}
+							><Icon name="check" size={16} />
+							{split ? 'Positionen übernehmen' : 'Beleg übernehmen'}</button
+						>
 
-					<button class="secondary small" name="decision" value="dismiss" formnovalidate
-						>Nur ablegen</button
-					>
+						<button class="secondary small" name="decision" value="dismiss" formnovalidate
+							>Nur ablegen</button
+						>{/if}
 				</div>
 			{/if}
 		</fieldset>
@@ -443,14 +598,6 @@
 		background: var(--color-hover);
 		border-radius: 6px;
 		padding: 0.18rem 0.6rem;
-	}
-	iframe,
-	img {
-		display: block;
-		width: 100%;
-		height: 64vh;
-		border: 0;
-		object-fit: contain;
 	}
 	.paper {
 		padding: clamp(1rem, 3vw, 2.4rem);
@@ -557,10 +704,6 @@
 		.preview {
 			position: static;
 			max-height: none;
-		}
-		iframe,
-		img {
-			height: 48vh;
 		}
 		.paper {
 			padding: 1rem;

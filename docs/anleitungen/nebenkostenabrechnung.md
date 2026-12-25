@@ -51,11 +51,35 @@ Der Eingang erkennt identische Dateien auch nach dem Umbenennen, sofern beim Hoc
 
 PDFs und Bilder (JPG, PNG, WebP) werden im Browser gelesen. Das gilt auch für eingebettete Rechnungsdaten in ZUGFeRD oder Factur-X. Die deutsche Texterkennung lädt ihre Sprachdaten von deiner mietkartei-Instanz. Sie berücksichtigt bei Scans die ersten drei Seiten, bei PDFs mit Text werden die ersten 15 Seiten gelesen. Reine XML-Rechnungen (UBL oder CII, etwa XRechnung) liest die Instanz aus. Das ist keine Prüfung aller Anforderungen an eine E-Rechnung. Original und Entwurf werden im Konto gespeichert. Es gehen keine Rechnungsdaten an einen externen KI-Dienst.
 
+#### Einen Wert direkt im Original prüfen
+
+Wähle im Formular zum Beispiel den **Bruttobetrag**. Wenn mietkartei die Fundstelle in einem PDF oder Bild zuordnen konnte, markiert die Vorschau sie. Bei einer unsicheren Lesung erscheint zusätzlich ein Hinweis. Auch eine gut lesbare Zahl kann der falsche Betrag sein. Prüfe deshalb, ob die Markierung zur Bruttosumme gehört.
+
+Mit **Bereich markieren** ziehst du einen Rahmen um den Wert. Die Pfeiltasten verschieben ihn, mit Umschalt und Pfeiltasten änderst du seine Größe. Wähle **Bereich auslesen**, prüfe den Vorschlag und korrigiere ihn bei Bedarf. Erst **Wert übernehmen** schreibt ihn ins Formular. Das Original bleibt unverändert. Du kannst einen Wert auch direkt eintippen.
+
+#### Zuordnung und Markierungen merken
+
+Bei einer einzelnen Position kannst du vor der Übernahme **Zuordnung für künftige Rechnungen merken** wählen. Dann schlägt mietkartei bei passendem Lieferanten, Objekt und gleicher Beschreibung Kostenart, Umlageschlüssel, Abrechnungskreis und Umlagefähigkeit vor. Bei PDFs und Bildern kann die Regel außerdem eine korrigierte Schreibweise vorschlagen, wenn derselbe Lesefehler erneut auftritt.
+
+Markierte Bereiche lassen sich für wiederkehrende Layouts als Vorlage verwenden. Wenn die Erkennung genau eine passende Vorlage findet, ergänzt sie daraus fehlende Angaben. Prüfe besonders die markierte Zeile, wenn der Lieferant sein Layout geändert hat. Bei mehreren Vorlagen kannst du einen Bereich selbst auswählen. Unter **Regeln & Vorlagen** kannst du einzelne Markierungen und die gemerkte Schreibweise entfernen, eine Regel bearbeiten, pausieren oder löschen. Eine leere Beschreibung in einer Zuordnungsregel gilt für alle Leistungen des Lieferanten an diesem Objekt.
+
 #### Gleichbleibende Rechnungen automatisch übernehmen
 
 Bei einer passenden XML-Rechnung kannst du bei der ersten Übernahme **Folgerechnungen automatisch übernehmen** einschalten. Das eignet sich zum Beispiel für eine monatliche Gartenpflege zum Festpreis. Die Regel gilt für eine einzelne Leistung über einen vollen Monat, drei Monate oder ein Jahr. Die nächste Rechnung muss unmittelbar anschließen und eine neue Rechnungsnummer haben. Unter anderem müssen Lieferant, Empfänger, Leistungsort, Leistung, Netto, Steuer und Brutto übereinstimmen. Änderungen und unklare Fälle bleiben zur Prüfung im Eingang. Auch Fotos, PDFs und verbrauchsabhängige Kosten prüfst du selbst.
 
-Eine Regel legt keine Zahlung an und verknüpft keine Ausgaben. Unter **Aktive Folgeregeln** kannst du sie deaktivieren. Änderst du den zuletzt mit der Regel verbundenen Beleg, erlischt sie ebenfalls.
+Eine Folgeregel legt keine Zahlung an und verknüpft keine Ausgaben. Unter **Regeln & Vorlagen** kannst du die Verteilung für künftige Rechnungen ändern, die Regel pausieren, wieder aktivieren oder löschen. Die Ansicht zeigt den erwarteten Zeitraum und vergleichbare frühere Belege. Ein geänderter Rechnungsbetrag erfordert eine neue Prüfung. Bearbeitest du die zuletzt mit der Regel verbundene Rechnung, endet diese Regel.
+
+#### Übernommene Rechnungen korrigieren
+
+Öffne unter **Betriebskosten → Belege** eine Position und wähle **Rechnung bearbeiten**. Hier kannst du auch die Rechnungsnummer, die Schreibweise des Lieferanten und alle Positionen gemeinsam korrigieren. Bei einer Änderung von Lieferant oder Nummer prüft mietkartei die Dubletten erneut. Mit **Änderungen speichern** aktualisierst du die gesamte Rechnung. Bestehende Zahlungen bleiben an ihren Positionen. Wenn du das Objekt wechselst oder eine bezahlte Position entfernst, musst du das Lösen dieser Verknüpfungen bestätigen. Die Ausgaben bleiben erhalten.
+
+Bei einer automatisch übernommenen Rechnung kannst du **Übernahme rückgängig machen** wählen. Das Original und die aktuellen Angaben kehren als Entwurf in den Belegeingang zurück. Verknüpfte Zahlungen werden gelöst und eine Folgeregel dieser Rechnung endet. Bei zusätzlichen Dateien, Einzelbeträgen oder Sonderangaben, etwa für Heizkosten oder die WEG, prüfe die Verknüpfungen zuerst direkt am Beleg. Eine freigegebene Abrechnung bleibt unverändert. Wenn sie angepasst werden muss, wähle bei der Abrechnung **Korrektur erstellen**.
+
+#### Frühere Zuordnungen gesammelt ändern
+
+1. Öffne am Beleg **Zuordnung merken und frühere Belege prüfen** oder wähle im Eingang unter **Regeln & Vorlagen** eine Zuordnung aus.
+2. Prüfe die Zielwerte und speichere die Regel. Darunter siehst du die bisherigen Zuordnungen passender Belege. Das Speichern allein ändert frühere Belege nicht.
+3. Wähle bis zu 30 Belege aus und bestätige **Auswahl aktualisieren**. Die Beträge bleiben erhalten. Belege in freigegebenen Zeiträumen, Belege mit aktiver Folgeregel und bestimmte Sonderfälle sind von der Sammeländerung ausgenommen. Bei zwischenzeitlichen Änderungen prüfst du die Auswahl erneut.
 
 ### Zahlungen eines Belegs
 
