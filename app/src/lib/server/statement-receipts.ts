@@ -1,11 +1,10 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { receiptFiles } from './receipt-files';
 import { ZipPassThrough } from 'fflate';
 import { formatDate, today } from '../dates';
 import { periodLabel, type PropertyItem } from '../domain/statement';
 import { formatCents } from '../money';
 import type { Database } from './db';
-import { selectInChunks } from './db/batch';
-import { documents } from './db/schema';
+
 import { renderReport, type Report } from './pdf';
 import { getStatement } from './statements';
 import { getStorage, type Storage } from './storage';
@@ -28,17 +27,7 @@ async function receiptDocuments(
 	accountId: string,
 	itemIds: string[]
 ): Promise<ReceiptDocument[]> {
-	const rows = await selectInChunks(itemIds, (group) =>
-		db
-			.select({
-				id: documents.id,
-				name: documents.name,
-				storageKey: documents.storageKey,
-				costItemId: documents.costItemId
-			})
-			.from(documents)
-			.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, group)))
-	);
+	const rows = await receiptFiles(db, accountId, itemIds);
 	return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1));
 }
 
@@ -51,7 +40,8 @@ export async function receiptCount(
 	accountId: string,
 	items: readonly PropertyItem[]
 ): Promise<number> {
-	return (await receiptDocuments(db, accountId, allocableIds(items))).length;
+	return new Set((await receiptDocuments(db, accountId, allocableIds(items))).map((r) => r.id))
+		.size;
 }
 
 /** A file name for every system: path separators and reserved characters become underscores. */
@@ -97,6 +87,7 @@ export async function receiptPackage(
 
 	const entries: { path: string; storageKey: string }[] = [];
 	const tableRows: string[][] = [];
+	const included = new Map<string, string>();
 	let count = 0;
 	let missing = 0;
 	for (const [index, item] of items.entries()) {
@@ -104,6 +95,11 @@ export async function receiptPackage(
 		const own = rows.filter((row) => row.costItemId === item.itemId);
 		const names: string[] = [];
 		for (const [position, document] of own.entries()) {
+			const first = included.get(document.id);
+			if (first) {
+				names.push(`${document.name} (siehe ${first})`);
+				continue;
+			}
 			storage ??= await getStorage();
 			if (!(await hasStoredObject(storage, document.storageKey))) {
 				missing++;
@@ -113,6 +109,7 @@ export async function receiptPackage(
 			const suffix = position > 0 ? `-${position + 1}` : '';
 			const path = `${number}${suffix} ${safeName(item.categoryName)} - ${safeName(document.name)}`;
 			entries.push({ path, storageKey: document.storageKey });
+			included.set(document.id, number);
 			names.push(document.name);
 			count++;
 		}

@@ -251,7 +251,11 @@ export const actions: Actions = {
 		const item = await itemOf(locals, params.id);
 		const documentId = (await request.formData()).get('documentId');
 		const receipt = item.receipts.find((candidate) => candidate.id === documentId);
-		if (!receipt || !(await deleteDocument(locals.db, auditContext(locals), receipt.id))) {
+		if (
+			!receipt ||
+			receipt.shared ||
+			!(await deleteDocument(locals.db, auditContext(locals), receipt.id))
+		) {
 			error(404, 'Diese Datei gibt es nicht.');
 		}
 		redirect(303, itemPage(item.id));

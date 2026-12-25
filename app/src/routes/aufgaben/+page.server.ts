@@ -1,3 +1,4 @@
+import { countReceiptDrafts } from '#lib/server/documents.ts';
 import { fail, redirect } from '@sveltejs/kit';
 import { count, eq } from 'drizzle-orm';
 import { addMonths, daysBetween, formatDate, today } from '#lib/dates.ts';
@@ -54,7 +55,7 @@ export type FirstRun = {
 export type Reminder = {
 	/** Unique within the list: the kind and what it is about. */
 	id: string;
-	kind: 'arrears' | 'bank' | 'bank_import' | 'vacancy' | 'letting' | 'portal';
+	kind: 'receipt' | 'arrears' | 'bank' | 'bank_import' | 'vacancy' | 'letting' | 'portal';
 	title: string;
 	detail?: string;
 	/** Cents, for the arrears. */
@@ -156,6 +157,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// checkbox and go away once the matter is handled where they link to. While setting up, the
 	// first-run checklist stands in for them.
 	const reminders: Reminder[] = [];
+	const draftCount = await countReceiptDrafts(locals.db, accountId);
+	if (draftCount)
+		reminders.push({
+			id: 'receipt',
+			kind: 'receipt',
+			title: pluralize(draftCount, 'Beleg', 'Belege') + ' prüfen',
+			href: '/betriebskosten/belege/eingang'
+		});
 	if (!settingUp) {
 		// Zählerstände the tenants sent through the Mieterportal wait to be taken over.
 		for (const report of meterReports) {

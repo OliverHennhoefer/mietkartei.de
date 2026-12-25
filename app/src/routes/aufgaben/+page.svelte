@@ -63,6 +63,7 @@
 
 	const reminderIcons = {
 		arrears: 'wallet',
+		receipt: 'receipt',
 		bank: 'bank',
 		bank_import: 'download',
 		vacancy: 'building',
@@ -71,6 +72,7 @@
 	} as const;
 	const reminderLabels = {
 		arrears: 'Mietkonto',
+		receipt: 'Belegeingang',
 		bank: 'Bank',
 		bank_import: 'Bank',
 		vacancy: 'Leerstand',

@@ -1,4 +1,19 @@
-import { and, asc, count, desc, eq, gte, isNull, lte, sql, sum } from 'drizzle-orm';
+import { toHex } from '../encoding';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	or,
+	lte,
+	sql,
+	sum
+} from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
@@ -9,6 +24,7 @@ import { discardFiles } from './document-safety';
 import {
 	costItems,
 	documents,
+	receiptItems,
 	expenses,
 	leases,
 	properties,
@@ -127,6 +143,7 @@ export async function storeDocument(
 		mimeType: string;
 		bytes: Uint8Array;
 		links?: DocumentLinks;
+		receiptDraft?: string;
 		/** The id of the new document, e.g. the requestId of an API call; a new UUID if left out. */
 		id?: string;
 	},
@@ -160,6 +177,7 @@ export async function storeDocument(
 	// of the one that won.
 	const key = storageKey(accountId, input.id ? crypto.randomUUID() : id);
 	const storage = await resolveStorage(options);
+	const contentHash = toHex(await crypto.subtle.digest('SHA-256', input.bytes.slice()));
 
 	await storage.put(key, input.bytes, mimeType);
 	try {
@@ -171,6 +189,8 @@ export async function storeDocument(
 				mimeType,
 				size,
 				storageKey: key,
+				contentHash,
+				receiptDraft: input.receiptDraft ?? null,
 				propertyId: links.propertyId ?? null,
 				unitId: links.unitId ?? null,
 				leaseId: links.leaseId ?? null,
@@ -252,7 +272,7 @@ export async function expenseReceipts(
 }
 
 /** A document linked to nothing: no record of the account says what it belongs to. */
-const unassigned = [
+export const unassigned = [
 	isNull(documents.propertyId),
 	isNull(documents.unitId),
 	isNull(documents.leaseId),
@@ -261,6 +281,16 @@ const unassigned = [
 	isNull(documents.expenseId),
 	isNull(documents.taskId)
 ];
+
+export async function countReceiptDrafts(db: Database, accountId: string) {
+	const [row] = await db
+		.select({ value: count() })
+		.from(documents)
+		.where(
+			and(eq(documents.accountId, accountId), isNotNull(documents.receiptDraft), ...unassigned)
+		);
+	return row.value;
+}
 
 /** How many documents wait in the inbox, for the hint on the Dokumente page. */
 export async function countUnassignedDocuments(db: Database, accountId: string): Promise<number> {
@@ -285,6 +315,22 @@ export async function updateDocumentLinks(
 ): Promise<{ ok: true } | { ok: false; reason: 'missing' | 'unknown-link' }> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
+	if (
+		document.receiptDraft ||
+		(
+			await db
+				.select({ id: receiptItems.id })
+				.from(receiptItems)
+				.where(
+					and(
+						eq(receiptItems.accountId, context.accountId),
+						eq(receiptItems.documentId, documentId)
+					)
+				)
+				.limit(1)
+		).length
+	)
+		return { ok: false, reason: 'unknown-link' };
 	if (!(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
@@ -292,6 +338,9 @@ export async function updateDocumentLinks(
 		db
 			.update(documents)
 			.set({
+				...(document.costItemId === (links.costItemId ?? null)
+					? {}
+					: { receiptRule: null, invoiceKey: null, invoiceNumber: null }),
 				propertyId: links.propertyId ?? null,
 				unitId: links.unitId ?? null,
 				leaseId: links.leaseId ?? null,
@@ -326,7 +375,24 @@ export async function listDocuments(
 	if (filter.unitId) conditions.push(eq(documents.unitId, filter.unitId));
 	if (filter.leaseId) conditions.push(eq(documents.leaseId, filter.leaseId));
 	if (filter.tenantId) conditions.push(eq(documents.tenantId, filter.tenantId));
-	if (filter.costItemId) conditions.push(eq(documents.costItemId, filter.costItemId));
+	if (filter.costItemId)
+		conditions.push(
+			or(
+				eq(documents.costItemId, filter.costItemId),
+				inArray(
+					documents.id,
+					db
+						.select({ id: receiptItems.documentId })
+						.from(receiptItems)
+						.where(
+							and(
+								eq(receiptItems.accountId, accountId),
+								eq(receiptItems.costItemId, filter.costItemId)
+							)
+						)
+				)
+			)!
+		);
 	if (filter.expenseId) conditions.push(eq(documents.expenseId, filter.expenseId));
 	if (filter.unassigned) conditions.push(...unassigned);
 	return db

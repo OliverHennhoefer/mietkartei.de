@@ -359,6 +359,7 @@ export function keyErrorField(reason: keyof typeof keyMessages): keyof Allocatio
 }
 
 export const costItemMessages = {
+	'shared-receipt': 'Positionen einer aufgeteilten Rechnung müssen beim selben Objekt bleiben.',
 	missing: 'Diesen Beleg gibt es nicht.',
 	'unknown-property': 'Dieses Objekt gibt es nicht.',
 	'unknown-category': 'Diese Kostenart gibt es nicht.',
@@ -369,6 +370,7 @@ export const costItemMessages = {
 
 export function costItemErrorField(reason: keyof typeof costItemMessages): keyof CostItemForm {
 	switch (reason) {
+		case 'shared-receipt':
 		case 'unknown-property':
 			return 'propertyId';
 		case 'unknown-category':

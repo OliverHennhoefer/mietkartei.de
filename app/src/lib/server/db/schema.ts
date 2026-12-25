@@ -1543,6 +1543,15 @@ export const documents = sqliteTable(
 		mimeType: text('mime_type').notNull(),
 		size: integer('size').notNull(),
 		storageKey: text('storage_key').notNull(),
+		/** SHA-256 of the original bytes for duplicate detection within the account. */
+		contentHash: text('content_hash'),
+		/** Editable receipt fields, evidence and revision. Cleared on acceptance or dismissal. */
+		receiptDraft: text('receipt_draft'),
+		invoiceNumber: text('invoice_number'),
+		/** Normalized supplier and invoice number of an accepted receipt. */
+		invoiceKey: text('invoice_key'),
+		/** Explicit opt-in for recurring electronic invoices tied to this approved receipt. */
+		receiptRule: text('receipt_rule'),
 		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		unitId: text('unit_id').references(() => units.id, { onDelete: 'no action' }),
 		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
@@ -1563,6 +1572,11 @@ export const documents = sqliteTable(
 	},
 	(table) => [
 		index('documents_account_id_idx').on(table.accountId),
+		index('documents_hash_idx').on(table.accountId, table.contentHash),
+		uniqueIndex('documents_draft_hash_idx')
+			.on(table.accountId, table.contentHash)
+			.where(sql`${table.receiptDraft} is not null`),
+		uniqueIndex('documents_invoice_idx').on(table.accountId, table.invoiceKey),
 		index('documents_lease_id_idx').on(table.leaseId),
 		index('documents_property_id_idx').on(table.propertyId),
 		index('documents_unit_id_idx').on(table.unitId),
@@ -1573,6 +1587,26 @@ export const documents = sqliteTable(
 		index('documents_task_id_idx').on(table.taskId),
 		// The hourly jobs look documents up by their key (discarded_files, document_backups).
 		index('documents_storage_key_idx').on(table.storageKey)
+	]
+);
+
+/** Links from a split invoice to its cost items. All positions share one original. */
+export const receiptItems = sqliteTable(
+	'receipt_items',
+	{
+		id: id(),
+		accountId: accountId(),
+		documentId: text('document_id')
+			.notNull()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		costItemId: text('cost_item_id')
+			.notNull()
+			.references(() => costItems.id, { onDelete: 'no action' })
+	},
+	(table) => [
+		index('receipt_items_account_id_idx').on(table.accountId),
+		index('receipt_items_document_id_idx').on(table.documentId),
+		uniqueIndex('receipt_items_cost_item_id_idx').on(table.costItemId)
 	]
 );
 

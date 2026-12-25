@@ -1,3 +1,4 @@
+import { receiptFiles } from '../receipt-files';
 import {
 	and,
 	asc,
@@ -22,6 +23,7 @@ import {
 	costItemUnitAmounts,
 	costItems,
 	documents,
+	receiptItems,
 	expenses,
 	leases,
 	properties,
@@ -72,7 +74,13 @@ export type CostItemInput = {
 	laborCost: number | null;
 };
 
-export type Receipt = { id: string; name: string; mimeType: string };
+export type Receipt = {
+	shared?: boolean;
+	invoiceNumber?: string;
+	id: string;
+	name: string;
+	mimeType: string;
+};
 
 export type CostItemSummary = CostItem & {
 	propertyName: string;
@@ -134,24 +142,19 @@ async function receiptsOf(
 	accountId: string,
 	itemIds: string[]
 ): Promise<Map<string, Receipt[]>> {
-	const rows = await selectInChunks(itemIds, (ids) =>
-		db
-			.select({
-				id: documents.id,
-				name: documents.name,
-				mimeType: documents.mimeType,
-				costItemId: documents.costItemId
-			})
-			.from(documents)
-			.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, ids)))
-			.orderBy(asc(documents.createdAt), asc(documents.name))
-	);
+	const rows = await receiptFiles(db, accountId, itemIds);
 	const byItem = new Map<string, Receipt[]>();
 	for (const row of rows) {
 		if (!row.costItemId) continue;
 		byItem.set(row.costItemId, [
 			...(byItem.get(row.costItemId) ?? []),
-			{ id: row.id, name: row.name, mimeType: row.mimeType }
+			{
+				id: row.id,
+				name: row.name,
+				mimeType: row.mimeType,
+				...(row.invoiceNumber ? { invoiceNumber: row.invoiceNumber } : {}),
+				...(row.shared ? { shared: true } : {})
+			}
 		]);
 	}
 	return byItem;
@@ -270,7 +273,7 @@ export async function listCostItemYears(db: Database, accountId: string): Promis
  * must be usable for the property and the circle must be one of the property's. Returns the
  * kind of the key, which decides whether per-unit amounts apply.
  */
-async function checkReferences(
+export async function checkCostItemReferences(
 	db: Database,
 	accountId: string,
 	input: CostItemInput
@@ -325,7 +328,7 @@ export async function createCostItem(
 ): Promise<{ ok: true; id: string } | { ok: false; reason: CostItemError }> {
 	const { accountId } = context;
 	await assertQuota(db, accountId, 'costItems');
-	const checked = await checkReferences(db, accountId, input);
+	const checked = await checkCostItemReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
 	await runBatch(db, [
 		db.insert(costItems).values({ id, accountId, ...input }),
@@ -345,19 +348,26 @@ export async function updateCostItem(
 	context: AuditContext,
 	costItemId: string,
 	input: CostItemInput
-): Promise<{ ok: true } | { ok: false; reason: CostItemError }> {
+): Promise<{ ok: true } | { ok: false; reason: CostItemError | 'shared-receipt' }> {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return { ok: false, reason: 'missing' };
-	const checked = await checkReferences(db, accountId, input);
+	const checked = await checkCostItemReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
 	const moved = input.propertyId !== existing.propertyId;
+	if (moved && existing.receipts.some((r) => r.shared))
+		return { ok: false, reason: 'shared-receipt' };
 	const amountsStay = checked.keyKind === 'direct' && !moved;
 	await runBatch(db, [
 		db
 			.update(costItems)
 			.set(moved ? { ...input, insurancePolicyId: null } : input)
 			.where(and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))),
+		// An edited cost item can no longer authorize an unattended follow-up.
+		db
+			.update(documents)
+			.set({ receiptRule: null })
+			.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
 		...(amountsStay
 			? []
 			: [db.delete(costItemUnitAmounts).where(eq(costItemUnitAmounts.costItemId, costItemId))]),
@@ -421,6 +431,21 @@ export async function deleteCostItem(
 			costItems,
 			and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))
 		),
+		// Removing the final position returns the single original to the documents inbox.
+		...existing.receipts
+			.filter((r) => r.shared)
+			.map((receipt) =>
+				db
+					.update(documents)
+					.set({ propertyId: null, invoiceKey: null, invoiceNumber: null })
+					.where(
+						and(
+							eq(documents.id, receipt.id),
+							eq(documents.accountId, accountId),
+							sql`not exists (select 1 from ${receiptItems} where ${receiptItems.documentId}=${receipt.id})`
+						)
+					)
+			),
 		auditEntry(
 			db,
 			context,

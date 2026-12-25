@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+import { receiptItems } from '#lib/server/db/schema.ts';
 import { parseDocumentFilter } from '#lib/forms/documents.ts';
 import { countUnassignedDocuments, listDocuments } from '#lib/server/documents.ts';
 import { requireAccount } from '#lib/server/session.ts';
@@ -15,13 +17,23 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
 	const filter = parseDocumentFilter(url.searchParams);
-	const [rows, options, unassigned] = await Promise.all([
+	const [rows, options, unassigned, splitRows] = await Promise.all([
 		listDocuments(locals.db, accountId, filter),
 		loadDocumentLinkOptions(locals.db, accountId),
-		countUnassignedDocuments(locals.db, accountId)
+		countUnassignedDocuments(locals.db, accountId),
+		locals.db
+			.select({ id: receiptItems.documentId, item: receiptItems.costItemId })
+			.from(receiptItems)
+			.where(eq(receiptItems.accountId, accountId))
 	]);
+	const split = new Map<string, string[]>();
+	for (const row of splitRows) split.set(row.id, [...(split.get(row.id) ?? []), row.item]);
 	return {
-		documents: rows.map(documentRow),
+		documents: rows.map((row) => ({
+			...documentRow(row),
+			draft: !!row.receiptDraft,
+			positions: split.get(row.id)
+		})),
 		options,
 		unassigned,
 		filter,

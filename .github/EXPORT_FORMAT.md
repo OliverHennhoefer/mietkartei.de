@@ -869,6 +869,11 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `mimeType`         | text                 | yes      |                                                                                                             |
 | `size`             | integer              | yes      |                                                                                                             |
 | `storageKey`       | text                 | yes      |                                                                                                             |
+| `contentHash`      | text                 |          | SHA-256 of the original bytes for duplicate detection within the account.                                   |
+| `receiptDraft`     | text                 |          | Editable receipt fields, evidence and revision. Cleared on acceptance or dismissal.                         |
+| `invoiceNumber`    | text                 |          |                                                                                                             |
+| `invoiceKey`       | text                 |          | Normalized supplier and invoice number of an accepted receipt.                                              |
+| `receiptRule`      | text                 |          | Explicit opt-in for recurring electronic invoices tied to this approved receipt.                            |
 | `propertyId`       | text                 |          | References `properties.id`.                                                                                 |
 | `unitId`           | text                 |          | References `units.id`.                                                                                      |
 | `leaseId`          | text                 |          | References `leases.id`.                                                                                     |
@@ -879,6 +884,17 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `uploadedBy`       | text                 |          | References `users.id`.                                                                                      |
 | `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                                      |
 | `createdAt`        | timestamp (ISO 8601) |          |                                                                                                             |
+
+### `receipt_items`
+
+Links from a split invoice to its cost items. All positions share one original.
+
+| Field        | Type | Required | Description                 |
+| ------------ | ---- | -------- | --------------------------- |
+| `id`         | text |          |                             |
+| `accountId`  | text | yes      | References `accounts.id`.   |
+| `documentId` | text | yes      | References `documents.id`.  |
+| `costItemId` | text | yes      | References `cost_items.id`. |
 
 ### `tenant_meter_reports`
 

@@ -1,3 +1,4 @@
+import { validDraft } from '../domain/receipt-draft';
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { isIsoDate, isIsoMonth } from '../dates';
@@ -217,6 +218,9 @@ function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
 			return typeof value === 'object';
 		case 'SQLiteText':
 			if (typeof value !== 'string') return false;
+			if (column === documents.receiptDraft) return validDraft(value);
+			if (column === documents.receiptRule || column === documents.contentHash)
+				return /^[a-f0-9]{64}$/.test(value);
 			if (column.enumValues) return column.enumValues.includes(value);
 			// Dates and months are ISO strings everywhere: a „31.12.2025“ would sort and compare wrong.
 			if (key === 'date' || key.endsWith('Date')) return isIsoDate(value);

@@ -35,6 +35,28 @@ Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die näch
 
 Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnung des Verwalters. Wie du sie mit Gesamtkosten und Schlüssel der WEG erfasst, steht unter [Eigentumswohnung vermieten](eigentumswohnung.md).
 
+### Rechnungen im Belegeingang prüfen
+
+Öffne **Betriebskosten → Belege → Belegeingang**. Du kannst mehrere Rechnungen auf einmal ablegen oder auf dem Handy ein Foto aufnehmen. Jede Datei darf bis zu 10 MB groß sein. Unter **Aus Dokumente übernehmen** findest du auch noch nicht zugeordnete Dateien, etwa aus der API. Ein Entwurf zählt noch nicht zur Nebenkostenabrechnung. Unter **Aufgaben** siehst du, wie viele Entwürfe auf die Prüfung warten.
+
+1. Vergleiche Lieferant, Rechnungsnummer, Datum und Leistungszeitraum mit dem Original. Bei einer Jahresrechnung mit Abschlägen gehört der **Bruttobetrag für den gesamten Zeitraum** in den Beleg. Die Nachzahlung allein wäre zu wenig.
+2. Prüfe Objekt, Kostenart, Umlageschlüssel und die Auswahl **Auf Mieter umlegen**. Vorschläge stammen aus dem Leistungsort, der Beschreibung und früheren Belegen dieses Lieferanten. Ob die Kosten nach deinem Mietvertrag umgelegt werden dürfen, entscheidest du. Bei Heizkosten ergänzt du Verbrauch und CO₂-Daten nach der Übernahme am Beleg.
+3. Enthält eine Rechnung mehrere Kostenarten, wähle **Betrag aufteilen**. Gib je Position den Bruttobetrag und die Verteilung an. Die Summe muss centgenau stimmen. Bis zu zehn Positionen teilen sich ein Original, dasselbe Objekt und denselben Zeitraum. Das Belegpaket enthält die Datei einmal. Prüfe vor der Weitergabe, ob das ganze Original für die Belegeinsicht geeignet ist.
+4. Bei einem Beleg mit einer Position kannst du passende Ausgaben direkt ankreuzen. Bei mehreren Positionen ordnest du Zahlungen später jeweils am einzelnen Beleg zu. Eine einzelne Ausgabe kann nur mit einem Beleg verknüpft sein.
+5. Mit **Beleg übernehmen** erscheint die Rechnung unter **Belege**. **Entwurf speichern** hebt deine Änderungen für später auf. **Nur ablegen** verwirft den Entwurf und behält die Datei unter **Dokumente**.
+
+Der Eingang erkennt identische Dateien auch nach dem Umbenennen, sofern beim Hochladen bereits eine Prüfsumme gespeichert wurde. Die Kombination aus Lieferant und Rechnungsnummer kann im Eingang nur einmal übernommen werden. Bei ähnlichen Belegen vergleiche zuerst Datum, Betrag und Zeitraum.
+
+#### Was wird ausgelesen?
+
+PDFs und Bilder (JPG, PNG, WebP) werden im Browser gelesen. Das gilt auch für eingebettete Rechnungsdaten in ZUGFeRD oder Factur-X. Die deutsche Texterkennung lädt ihre Sprachdaten von deiner mietkartei-Instanz. Sie berücksichtigt bei Scans die ersten drei Seiten, bei PDFs mit Text werden die ersten 15 Seiten gelesen. Reine XML-Rechnungen (UBL oder CII, etwa XRechnung) liest die Instanz aus. Das ist keine Prüfung aller Anforderungen an eine E-Rechnung. Original und Entwurf werden im Konto gespeichert. Es gehen keine Rechnungsdaten an einen externen KI-Dienst.
+
+#### Gleichbleibende Rechnungen automatisch übernehmen
+
+Bei einer passenden XML-Rechnung kannst du bei der ersten Übernahme **Folgerechnungen automatisch übernehmen** einschalten. Das eignet sich zum Beispiel für eine monatliche Gartenpflege zum Festpreis. Die Regel gilt für eine einzelne Leistung über einen vollen Monat, drei Monate oder ein Jahr. Die nächste Rechnung muss unmittelbar anschließen und eine neue Rechnungsnummer haben. Unter anderem müssen Lieferant, Empfänger, Leistungsort, Leistung, Netto, Steuer und Brutto übereinstimmen. Änderungen und unklare Fälle bleiben zur Prüfung im Eingang. Auch Fotos, PDFs und verbrauchsabhängige Kosten prüfst du selbst.
+
+Eine Regel legt keine Zahlung an und verknüpft keine Ausgaben. Unter **Aktive Folgeregeln** kannst du sie deaktivieren. Änderst du den zuletzt mit der Regel verbundenen Beleg, erlischt sie ebenfalls.
+
 ### Zahlungen eines Belegs
 
 Ein Beleg sagt, was für welchen Zeitraum berechnet wurde; bezahlt hast du ihn oft in mehreren Teilen, etwa mit zwölf Abschlägen an den Gasversorger und einer Nachzahlung im nächsten Jahr. Diese Zahlungen sind deine Ausgaben, und sie zählen in der Anlage V im Jahr, in dem das Geld geflossen ist. Damit du nichts doppelt eingibst, verbindest du sie mit dem Beleg:
