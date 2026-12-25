@@ -128,7 +128,7 @@
 	<dialog
 		use:portal
 		bind:this={dialog}
-		class="preview-dialog"
+		class="preview-dialog mobile-fullscreen"
 		aria-label={title}
 		onclose={() => (open = false)}
 		oncancel={(event) => {
@@ -264,13 +264,7 @@
 		max-height: 100%;
 		object-fit: contain;
 	}
-	@media (max-width: 40rem) {
-		.preview-dialog {
-			width: 100vw;
-			height: 100dvh;
-			border: 0;
-			border-radius: 0;
-		}
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
 		.preview-header {
 			flex-wrap: wrap;
 			padding-left: 1rem;

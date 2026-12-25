@@ -92,6 +92,11 @@
 		grid-column: 2;
 		justify-self: start;
 	}
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
+		.field:has(> :global(.tip)) .title {
+			align-self: center;
+		}
+	}
 	.control {
 		display: grid;
 		grid-row: 2;

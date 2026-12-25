@@ -215,7 +215,7 @@
 	}
 	.slots {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.5rem), 1fr));
 		gap: 0.5rem;
 	}
 	.slot {
@@ -223,7 +223,7 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		min-height: 3rem;
+		min-height: var(--touch-target, 3rem);
 		padding: 0.4rem;
 		border: 1px solid var(--color-border);
 		border-radius: var(--radius);
@@ -263,15 +263,17 @@
 		grid-template-columns: 1fr 1fr;
 		gap: 0.75rem 1rem;
 	}
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
+		.fields {
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+		}
+	}
 	.wide-field {
 		grid-column: 1 / -1;
 	}
-	.fields input {
-		font-size: 1rem;
-	}
 	.submit button {
 		width: 100%;
-		min-height: 3rem;
+		min-height: var(--touch-target, 3rem);
 		font-size: 1.05rem;
 	}
 	.error {
@@ -284,13 +286,5 @@
 	.notice summary {
 		cursor: pointer;
 		color: var(--color-muted);
-	}
-	@media (max-width: 30rem) {
-		.fields {
-			grid-template-columns: 1fr;
-		}
-		.slots {
-			grid-template-columns: repeat(3, 1fr);
-		}
 	}
 </style>

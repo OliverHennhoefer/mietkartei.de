@@ -99,7 +99,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="map-dialog"
+	class="map-dialog mobile-fullscreen"
 	aria-labelledby="map-dialog-title"
 	oncancel={(event) => {
 		event.preventDefault();
@@ -296,15 +296,12 @@
 		margin: 0.6rem 0 0;
 		font-size: var(--text-xs);
 	}
-	@media (max-width: 40rem) {
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
 		.map-dialog {
-			width: 100vw;
-			height: 100dvh;
 			padding: 1rem;
-			border: 0;
-			border-radius: 0;
 		}
-		.map-head {
+		.map-head,
+		.map-actions {
 			flex-wrap: wrap;
 		}
 	}

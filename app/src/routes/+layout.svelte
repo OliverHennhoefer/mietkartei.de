@@ -1,7 +1,7 @@
 <script lang="ts">
 	import appleTouchIcon from '../../../assets/brand/apple-touch-icon.png?no-inline';
 	import favicon from '../../../assets/brand/favicon.svg';
-	import { untrack, type Component } from 'svelte';
+	import { onMount, untrack, type Component } from 'svelte';
 	import AssistantChat from '#lib/components/AssistantChat.svelte';
 	import FeedbackDialog from '#lib/components/FeedbackDialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -9,6 +9,7 @@
 	import WebsiteFooter from '#lib/components/WebsiteFooter.svelte';
 	import WebsiteHeader from '#lib/components/WebsiteHeader.svelte';
 	import { navGroups, visibleNavGroups, type NavSection } from '#lib/navigation.ts';
+	import { mobileViewport } from '#lib/mobile-viewport.ts';
 	import { settingsSectionOf, settingsSections } from '#lib/settings.ts';
 	import { viewerWritesOn } from '#lib/viewer-paths.ts';
 	import { goto, preloadData } from '$app/navigation';
@@ -31,6 +32,7 @@
 	import Updates from './einstellungen/updates/+page.svelte';
 
 	let { data, children }: LayoutProps = $props();
+	onMount(mobileViewport);
 	let open = $state(false);
 	let menuButton = $state<HTMLButtonElement>();
 	let accountOpen = $state(false);

@@ -539,7 +539,7 @@
 		color: var(--color-muted);
 	}
 	.slot-time {
-		min-width: 7.5rem;
+		min-width: min(7.5rem, 100%);
 		font-variant-numeric: tabular-nums;
 	}
 	.slot-booked {

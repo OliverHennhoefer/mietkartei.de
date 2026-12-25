@@ -543,12 +543,12 @@
 		color: var(--color-muted);
 	}
 	.slot-time {
-		min-width: 7.5rem;
+		min-width: min(7.5rem, 100%);
 		font-variant-numeric: tabular-nums;
 	}
 	.slot-booked {
 		flex: 1;
-		min-width: 12rem;
+		min-width: min(12rem, 100%);
 	}
 	.bookings {
 		list-style: none;
@@ -572,8 +572,8 @@
 	}
 	.share svg {
 		flex: none;
-		width: 8rem;
-		height: 8rem;
+		width: min(8rem, 100%);
+		aspect-ratio: 1;
 		padding: 0.5rem;
 		background: #fff;
 		fill: #000;

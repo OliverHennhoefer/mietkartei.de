@@ -252,7 +252,7 @@
 		font-weight: 500;
 	}
 	/* Seven columns: narrower gutters than other tables, so the row fits a laptop screen. */
-	@media (min-width: 40.0625rem) {
+	@media (min-width: 40.0625rem) and (not (pointer: coarse)), (min-width: 60rem) {
 		.table th,
 		.table td {
 			padding-inline: 0.7rem;
@@ -306,7 +306,12 @@
 		text-decoration: none;
 	}
 	/* On a phone the arrow sits at the top right of the row's card, not in a line of its own. */
-	@media (max-width: 40rem) {
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
+		.lease a,
+		.property,
+		.reminder > span {
+			white-space: normal;
+		}
 		.table tbody .group-heading {
 			padding-top: 1.25rem;
 			padding-bottom: 0.4rem;
@@ -318,14 +323,14 @@
 			position: relative;
 		}
 		.table tbody td:first-child {
-			padding-right: 2.75rem;
+			padding-right: var(--touch-target);
 		}
 		.open {
 			position: absolute;
 			top: 0.4rem;
 			right: 0.4rem;
-			width: 2.75rem;
-			height: 2.75rem;
+			width: var(--touch-target);
+			height: var(--touch-target);
 		}
 		td.actions:not(:has(button, .button)) {
 			display: none;

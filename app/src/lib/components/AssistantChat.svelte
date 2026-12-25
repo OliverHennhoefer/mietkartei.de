@@ -1003,14 +1003,14 @@
 	}
 
 	/* On a phone the panel takes the width of the screen and most of its height. */
-	@media (max-width: 40rem) {
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
 		.chat {
 			right: 1rem;
 			bottom: 1rem;
 		}
 
 		.chat.open {
-			inset: auto 0.5rem 0.5rem;
+			inset: auto 0.5rem calc(var(--keyboard-inset) + 0.5rem);
 		}
 
 		.chat.open .launcher {
@@ -1019,7 +1019,19 @@
 
 		.panel {
 			width: 100%;
-			height: min(40rem, calc(100dvh - 1rem));
+			height: min(40rem, calc(var(--visible-height, 100dvh) - 1rem));
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+		.body {
+			overscroll-behavior: contain;
+		}
+		.composer textarea {
+			min-height: var(--touch-target);
+		}
+		.send {
+			width: var(--touch-target);
+			height: var(--touch-target);
 		}
 	}
 

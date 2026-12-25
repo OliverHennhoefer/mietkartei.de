@@ -398,4 +398,13 @@
 	.older-releases summary:hover {
 		color: var(--color-text);
 	}
+	@media (max-width: 40rem) {
+		.release-title,
+		.release-meta {
+			flex-wrap: wrap;
+		}
+		.release-items li {
+			overflow-wrap: anywhere;
+		}
+	}
 </style>
