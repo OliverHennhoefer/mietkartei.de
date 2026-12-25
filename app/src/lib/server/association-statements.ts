@@ -4,6 +4,7 @@ import { reconcileAssociation, type AssociationReconciliation } from '../domain/
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import { associationStatements, costItems, expenses, properties, units } from './db/schema';
 import { assertQuota } from './quotas';
 
@@ -219,9 +220,11 @@ export async function deleteAssociationStatement(
 	const existing = await getAssociationStatement(db, accountId, id);
 	if (!existing) return false;
 	await runBatch(db, [
-		db
-			.delete(associationStatements)
-			.where(and(eq(associationStatements.accountId, accountId), eq(associationStatements.id, id))),
+		...deleteWithDependents(
+			db,
+			associationStatements,
+			and(eq(associationStatements.accountId, accountId), eq(associationStatements.id, id))
+		),
 		auditEntry(
 			db,
 			context,

@@ -24,11 +24,10 @@
 	const withCostItems = $derived(data.properties.filter((property) => property.hasCostItems));
 	type Statement = PageProps['data']['groups'][number]['statements'][number];
 	// The last three years stay in view; older statements fold away under the table.
-	const recentFrom = $derived(`${Number(data.defaults.periodEnd.slice(0, 4)) - 2}-01-01`);
 	const recent = (statements: Statement[]) =>
-		statements.filter((statement) => statement.periodEnd >= recentFrom);
+		statements.filter((statement) => statement.periodEnd >= data.recentFrom);
 	const older = (statements: Statement[]) =>
-		statements.filter((statement) => statement.periodEnd < recentFrom);
+		statements.filter((statement) => statement.periodEnd < data.recentFrom);
 	// The version matters only once a statement was corrected.
 	const corrected = (statements: Statement[]) =>
 		statements.some((statement) => statement.version > 1);
