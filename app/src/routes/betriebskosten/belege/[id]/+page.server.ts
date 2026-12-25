@@ -11,6 +11,7 @@ import {
 	parseUnitAmounts
 } from '#lib/forms/operating-costs.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
+import { itemSource } from '#lib/server/association-import.ts';
 import { deleteDocument, type DocumentError } from '#lib/server/documents.ts';
 import {
 	costItemHistory,
@@ -124,6 +125,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	);
 	return {
 		item,
+		source:
+			item.associationTotal !== null
+				? await itemSource(locals.db, accountId, item.propertyId, item.id)
+				: undefined,
 		properties,
 		categories,
 		keys,

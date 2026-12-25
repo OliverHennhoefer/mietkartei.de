@@ -8,6 +8,7 @@
 	import CostItemForm from '#lib/components/CostItemForm.svelte';
 	import DocumentLink from '#lib/components/DocumentLink.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import { formatDate, today } from '#lib/dates.ts';
 	import { unitAmountsSummary } from '#lib/domain/operating-costs.ts';
 	import { formatNumber, formatShareOf } from '#lib/format.ts';
@@ -100,6 +101,24 @@
 				data.item.associationKeyShare ?? 0,
 				data.item.associationKeyTotal ?? 0
 			)}
+		</dd>
+	{/if}
+	{#if data.source}
+		<dt>Quelle</dt>
+		<dd>
+			<a href="/objekte/{data.item.propertyId}/hausgeld/{data.source.statementId}"
+				>Hausgeldabrechnung</a
+			>
+			{#if data.source.documentId}
+				{@const download = `/dokumente/${data.source.documentId}/herunterladen`}
+				· <PreviewLink
+					href="{download}?inline=1#page={data.source.page ?? 1}"
+					{download}
+					title="Hausgeldabrechnung"
+				>
+					Original-PDF{data.source.page ? `, Seite ${data.source.page}` : ''}
+				</PreviewLink>
+			{/if}
 		</dd>
 	{/if}
 	{#if data.item.fuel}

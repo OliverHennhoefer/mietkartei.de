@@ -48,6 +48,16 @@ describe('betriebskosten', () => {
 		expect(due[0].title).toMatch(/^Betriebskostenabrechnung /);
 	});
 
+	it('prefills the period linked from a WEG import without changing which years are recent', async () => {
+		const url = `/betriebskosten?objekt=${propertyId}&von=2020-07-01&bis=2021-06-30&neu`;
+		expect(await outcome(() => load(routeEvent(db, { url })))).toMatchObject({
+			data: {
+				recentFrom: `${new Date().getFullYear() - 3}-01-01`,
+				defaults: { propertyId, periodStart: '2020-07-01', periodEnd: '2021-06-30' }
+			}
+		});
+	});
+
 	it('creates a draft and opens it', async () => {
 		const result = await create({ propertyId, periodStart: '2025-01-01', periodEnd: '2025-12-31' });
 		expect(result).toEqual({

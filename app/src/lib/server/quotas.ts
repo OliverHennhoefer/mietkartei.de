@@ -25,6 +25,7 @@ import {
 	appointmentSlots,
 	appointmentBookings,
 	associationStatements,
+	associationStatementLines,
 	taxYears,
 	invitations,
 	leasePersons,
@@ -112,6 +113,11 @@ export const QUOTAS = {
 		table: associationStatements,
 		max: 5_000,
 		label: 'Hausgeldabrechnungen'
+	},
+	associationStatementLines: {
+		table: associationStatementLines,
+		max: 200_000,
+		label: 'Positionen der Hausgeldabrechnungen'
 	},
 	/** One per property and year. */
 	taxYears: { table: taxYears, max: 50_000, label: 'Steuerjahre' },

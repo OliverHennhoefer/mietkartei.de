@@ -4,6 +4,7 @@
 	import AssociationStatementFields from '#lib/components/AssociationStatementFields.svelte';
 	import Hints from '#lib/components/Hints.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import { formatDate, today } from '#lib/dates.ts';
 	import { balanceText } from '#lib/domain/association.ts';
 	import type { PageProps } from './$types';
@@ -20,12 +21,17 @@
 
 <!-- The heading and tab bar come from the layout; this page is the "Hausgeld" tab. -->
 <h2 class="visually-hidden">Hausgeldabrechnungen</h2>
+{#if data.property.kind === 'condominium' && data.role !== 'viewer'}
+	<div class="toolbar">
+		<a class="button secondary" href="/objekte/{data.property.id}/hausgeld/importieren">
+			<Icon name="file" size={16} /> WEG-Abrechnung importieren
+		</a>
+		<span class="muted small">PDF prüfen und Positionen als Belege übernehmen</span>
+	</div>
+{/if}
 <p class="muted">
-	Die Hausgeldabrechnung des Verwalters mit dem Anteil der Wohnung: umlagefähige und nicht
-	umlagefähige Kosten, die Zuführung zur Erhaltungsrücklage und das Hausgeld laut Wirtschaftsplan.
-	mietkartei gleicht sie mit dem gezahlten Hausgeld ab, also deinen Ausgaben der Kategorie „Hausgeld
-	(WEG)“, und mit den Belegen, die du mit den Zahlen der WEG für die Nebenkostenabrechnung erfasst
-	hast.
+	mietkartei vergleicht den Anteil deiner Wohnung mit den Ausgaben der Kategorie „Hausgeld (WEG)“
+	und den Belegen für die Nebenkostenabrechnung.
 </p>
 
 {#if data.statements.length === 0}

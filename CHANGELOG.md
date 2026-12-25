@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Objekte → Hausgeld → WEG-Abrechnung importieren** kannst du eine Hausgeldabrechnung als PDF mit auswählbarem Text einlesen. Prüfe die vorgeschlagenen Wohnungsanteile direkt im Original und übernimm ausgewählte Positionen als Belege für die Nebenkostenabrechnung. Vermieterkosten, Zuführungen zur Rücklage und Entnahmen bleiben getrennt.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

@@ -23,7 +23,21 @@ Lege danach die Wohnung als Einheit an, mit Wohnfläche. Gehört ein Stellplatz 
 
 ## 2. Kosten aus der Hausgeldabrechnung erfassen
 
-Die Hausgeldabrechnung listet jede Kostenart mit den Gesamtkosten der WEG, dem Verteilerschlüssel und dem Betrag, der auf deine Wohnung entfällt. Für jede umlagefähige Position legst du unter **Betriebskosten → Belege → Beleg erfassen** einen Beleg an:
+### WEG-Abrechnung aus einer PDF übernehmen
+
+Öffne die Eigentumswohnung unter **Objekte → Hausgeld → WEG-Abrechnung importieren**. Wähle die Einzelabrechnung als PDF mit auswählbarem Text (bis 10 MB und 100 Seiten). Bei einem Scan brauchst du vorher eine Texterkennung. Bis zur Bestätigung liest dein Browser die Datei lokal.
+
+1. Enthält die PDF weitere Wohnungen oder lange Anhänge, grenze den Seitenbereich ein und wähle **Seiten auswerten**. Das setzt die bisherigen Eingaben zurück. Pro Import kannst du bis zu 200 Positionen prüfen.
+2. Prüfe das Wirtschaftsjahr und klicke bei jeder Position auf die Seitenzahl. Die markierte Zeile zeigt die Fundstelle im Original. Als Wohnungsanteil schlägt mietkartei den letzten erkannten Eurobetrag der Zeile vor. Steht dort etwa der Vorjahreswert, korrigiere den Betrag.
+3. Prüfe die **Zuordnung**. Die Verwaltervergütung gehört zu den Vermieterkosten. Zuführungen zur Rücklage und Entnahmen erfasst du getrennt. Kontrollsummen dienen nur zum Vergleich. Unklare oder wiederholte Zeilen kannst du auslassen und fehlende Positionen ergänzen.
+4. Setze **Beleg anlegen** bei jeder Position, die du laut Mietvertrag umlegen darfst und noch nicht als Beleg erfasst hast. Prüfe Gesamtkosten und Verteilerschlüssel der WEG sowie den Umlageschlüssel für die Mieter. Gleiche Heizkosten mit dem Messdienst ab. Bei der Hausreinigung kannst du die ausgewiesenen Arbeitskosten für § 35a EStG ergänzen.
+5. Vergleiche die Summen und die Abrechnungsspitze mit dem Original. Ein Guthaben bekommt ein Minuszeichen. Bestätige deine Prüfung und wähle **Abrechnung übernehmen**.
+
+Die vollständige PDF wird einmal am Objekt abgelegt. Unter **Hausgeld** findest du die beim Import bestätigten Positionen mit Seitenzahlen und den Links zu den angelegten Belegen. Das Original bleibt privat. Der Import bucht keine Hausgeldzahlung. Wenn du später eine Summe in der Hausgeldabrechnung änderst, korrigiere den zugehörigen Beleg bei Bedarf separat.
+
+### Belege von Hand erfassen
+
+Eine fehlende umlagefähige Position kannst du unter **Betriebskosten → Belege → Beleg erfassen** ergänzen. Übernimm dafür die Angaben aus der Hausgeldabrechnung.
 
 - **Betrag:** der Anteil deiner Wohnung laut Hausgeldabrechnung, zum Beispiel 357,00 €.
 - **Gesamtkosten der WEG:** die Kosten der ganzen Anlage, zum Beispiel 4.200,00 €.
@@ -36,6 +50,8 @@ Kosten, die du selbst bezahlst, erfasst du wie bei einem eigenen Haus ohne die F
 Nicht umlagefähige Positionen der Hausgeldabrechnung, etwa die Verwaltervergütung, die Instandhaltung oder die Zuführung zur Erhaltungsrücklage, gehören nicht in die Nebenkostenabrechnung.
 
 ## 3. Abrechnung erstellen
+
+Nach dem Import kommst du über **Nebenkostenabrechnung vorbereiten** zum Entwurf, sobald WEG-Belege für das Objekt vorliegen. Objekt und Zeitraum sind vorausgewählt. Prüfe, ob alle umlagefähigen Kosten erfasst sind und der Zeitraum zum Mietvertrag passt.
 
 Den Entwurf erstellst du wie bei jedem Objekt, siehe [Nebenkostenabrechnung](nebenkostenabrechnung.md). In der Kostenaufstellung stehen bei den Positionen aus der Hausgeldabrechnung die Gesamtkosten der WEG, der Schlüssel des Verwalters und der Anteil deiner Wohnung. Hat das Objekt mehrere Einheiten, etwa Wohnung und Stellplatz, folgt dahinter, wie der Anteil auf die Einheiten verteilt ist.
 

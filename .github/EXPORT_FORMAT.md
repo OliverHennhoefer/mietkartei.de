@@ -904,6 +904,7 @@ Hausgeldabrechnung of an Eigentumswohnung for one Wirtschaftsjahr, as the Verwal
 | --------------------- | -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                  | text                 |          |                                                                                                                                                                                     |
 | `accountId`           | text                 | yes      | References `accounts.id`.                                                                                                                                                           |
+| `documentId`          | text                 |          | Original PDF of an import, filed once on the property. References `documents.id`.                                                                                                   |
 | `propertyId`          | text                 | yes      | References `properties.id`.                                                                                                                                                         |
 | `periodStart`         | text                 | yes      |                                                                                                                                                                                     |
 | `periodEnd`           | text                 | yes      |                                                                                                                                                                                     |
@@ -915,6 +916,22 @@ Hausgeldabrechnung of an Eigentumswohnung for one Wirtschaftsjahr, as the Verwal
 | `statedBalance`       | integer              |          | The Abrechnungsspitze the Verwalter printed; positive = Nachzahlung, negative = Guthaben.                                                                                           |
 | `note`                | text                 |          |                                                                                                                                                                                     |
 | `createdAt`           | timestamp (ISO 8601) |          |                                                                                                                                                                                     |
+
+### `association_statement_lines`
+
+The figures confirmed at import. Later edits of the statement or a Beleg leave this record intact.
+
+| Field         | Type                                                                                                                                                                         | Required | Description                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `id`          | text                                                                                                                                                                         |          |                                                                                           |
+| `accountId`   | text                                                                                                                                                                         | yes      | References `accounts.id`.                                                                 |
+| `statementId` | text                                                                                                                                                                         | yes      | References `association_statements.id`.                                                   |
+| `costItemId`  | text                                                                                                                                                                         |          | Set only for a Beleg created during import and still on file. References `cost_items.id`. |
+| `position`    | integer                                                                                                                                                                      | yes      | Zero-based order of the accepted lines.                                                   |
+| `page`        | integer                                                                                                                                                                      |          | One-based page of the original PDF, null for a line added by hand.                        |
+| `description` | text                                                                                                                                                                         | yes      |                                                                                           |
+| `kind`        | `allocableCosts`, `nonAllocableCosts`, `reserveContribution`, `reserveWithdrawal`, `feesDue`, `statedBalance`, `checkAllocable`, `checkNonAllocable`, `checkTotal`, `ignore` | yes      |                                                                                           |
+| `amount`      | integer                                                                                                                                                                      | yes      | The unit's share in cents. A negative statedBalance is a Guthaben.                        |
 
 ### `tax_years`
 

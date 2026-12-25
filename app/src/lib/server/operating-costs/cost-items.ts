@@ -17,6 +17,7 @@ import { chunkIds, insertInChunks, runBatch, selectInChunks } from '../db/batch'
 import { deleteWithDependents } from '../db/dependents';
 import {
 	allocationKeys,
+	associationStatementLines,
 	billingCircles,
 	costCategories,
 	costItemUnitAmounts,
@@ -367,6 +368,16 @@ export async function updateCostItem(
 						.update(documents)
 						.set({ propertyId: input.propertyId })
 						.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
+					// The WEG statement and its original stay with the old property.
+					db
+						.update(associationStatementLines)
+						.set({ costItemId: null })
+						.where(
+							and(
+								eq(associationStatementLines.accountId, accountId),
+								eq(associationStatementLines.costItemId, costItemId)
+							)
+						),
 					// Its payments were made for the old property and stay there, without the link.
 					db
 						.update(expenses)

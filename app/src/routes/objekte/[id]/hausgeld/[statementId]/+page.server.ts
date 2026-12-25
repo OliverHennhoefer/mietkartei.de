@@ -10,6 +10,7 @@ import {
 	updateAssociationStatement
 } from '#lib/server/association-statements.ts';
 import { formValues } from '#lib/forms/operating-costs.ts';
+import { importedLines } from '#lib/server/association-import.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -23,7 +24,8 @@ async function statementOf(locals: App.Locals, propertyId: string, statementId: 
 }
 
 export const load: PageServerLoad = async ({ locals, params }) => {
-	return { statement: await statementOf(locals, params.id, params.statementId) };
+	const statement = await statementOf(locals, params.id, params.statementId);
+	return { statement, lines: await importedLines(locals.db, requireAccount(locals), statement.id) };
 };
 
 export const actions: Actions = {
