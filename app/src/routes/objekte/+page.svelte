@@ -258,7 +258,7 @@
 			display: none;
 		}
 		.property-list li.with-map {
-			grid-template-columns: 6.5rem minmax(0, 1fr);
+			grid-template-columns: min(6.5rem, 30%) minmax(0, 1fr);
 		}
 	}
 </style>

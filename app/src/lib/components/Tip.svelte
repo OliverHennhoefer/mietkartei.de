@@ -86,8 +86,8 @@
 		display: inline-grid;
 		align-self: center;
 		place-items: center;
-		width: 1.75rem;
-		height: 1.75rem;
+		width: var(--touch-target, 1.75rem);
+		height: var(--touch-target, 1.75rem);
 		min-height: 0;
 		margin: -0.3rem 0;
 		padding: 0;
@@ -99,17 +99,6 @@
 	}
 	button:focus-visible {
 		outline-offset: 0;
-	}
-	/* On a phone the small mark takes a tap from a finger: the area around it counts too. */
-	@media (max-width: 40rem) {
-		.tip button {
-			position: relative;
-		}
-		.tip button::after {
-			content: '';
-			position: absolute;
-			inset: -0.6rem;
-		}
 	}
 	.mark {
 		display: inline-grid;

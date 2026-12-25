@@ -97,7 +97,7 @@
 		display: grid;
 	}
 	.password-control input {
-		padding-right: 3rem;
+		padding-right: calc(var(--touch-target, 2.5rem) + 0.5rem);
 	}
 	/* Edge brings its own reveal button. */
 	.password-control input::-ms-reveal {
@@ -108,8 +108,8 @@
 		top: 50%;
 		right: 0.25rem;
 		translate: 0 -50%;
-		width: 2.5rem;
-		height: 2.25rem;
+		width: var(--touch-target, 2.5rem);
+		height: var(--touch-target, 2.25rem);
 		min-height: 0;
 		padding: 0;
 		border-color: transparent;

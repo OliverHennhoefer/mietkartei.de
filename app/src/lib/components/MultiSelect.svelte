@@ -218,7 +218,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.35rem;
-		min-height: 2.75rem;
+		min-height: var(--touch-target, 2.75rem);
 		padding: 0.3rem 0.4rem;
 		border: 1px solid var(--color-border);
 		border-radius: 8px;
@@ -281,17 +281,6 @@
 	.pill button:focus-visible {
 		outline-offset: 0;
 	}
-	/* On a phone a finger needs more than the cross: the area around it counts too. */
-	@media (max-width: 40rem) {
-		.pill button {
-			position: relative;
-		}
-		.pill button::after {
-			content: '';
-			position: absolute;
-			inset: -0.5rem -0.4rem;
-		}
-	}
 	.pill svg {
 		fill: none;
 		stroke: currentColor;
@@ -316,12 +305,23 @@
 	}
 	.options li {
 		display: flex;
+		min-height: var(--touch-target, auto);
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 0 0.5rem;
 		padding: 0.6rem 0.7rem;
 		border-radius: 6px;
 		cursor: pointer;
+	}
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
+		.pill button {
+			flex-shrink: 0;
+			width: var(--touch-target);
+			height: var(--touch-target);
+		}
+		.options {
+			max-height: min(16rem, var(--visible-height, 100dvh) / 2);
+		}
 	}
 	.options li.active {
 		background: var(--color-hover);

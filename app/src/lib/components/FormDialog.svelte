@@ -127,7 +127,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="form-dialog"
+	class="form-dialog mobile-fullscreen"
 	aria-labelledby={id}
 	open
 	oncancel={(event) => {

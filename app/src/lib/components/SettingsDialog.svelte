@@ -47,7 +47,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="settings-dialog"
+	class="settings-dialog mobile-fullscreen"
 	aria-label="Einstellungen"
 	open
 	oncancel={(event) => {

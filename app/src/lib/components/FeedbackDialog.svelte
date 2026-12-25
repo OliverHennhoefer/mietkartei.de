@@ -84,7 +84,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="form-dialog feedback-dialog"
+	class="form-dialog feedback-dialog mobile-fullscreen"
 	aria-labelledby={id}
 	{onclose}
 	onclick={(event) => event.target === dialog && dialog?.close()}
@@ -205,6 +205,11 @@
 		text-underline-offset: 2px;
 		white-space: nowrap;
 	}
+	@media (max-width: 40rem) {
+		.what-goes .more {
+			white-space: normal;
+		}
+	}
 	.what-goes p {
 		margin: 0.5rem 0 0;
 	}
@@ -230,10 +235,5 @@
 	.sent-title {
 		font-weight: 600;
 		margin-bottom: 0.25rem !important;
-	}
-	@media (max-width: 40rem) {
-		.feedback-dialog {
-			width: 100vw;
-		}
 	}
 </style>

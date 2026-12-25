@@ -611,6 +611,10 @@
 			flex-wrap: wrap;
 			padding: 1rem;
 		}
+		.steps li.next a {
+			display: inline-block;
+			max-width: 100%;
+		}
 		.task .body {
 			flex-basis: calc(100% - 2.5rem);
 		}

@@ -67,7 +67,9 @@
 	@media (max-width: 40rem) {
 		/* A larger target for the thumb, without moving the link. */
 		.back a {
-			display: inline-block;
+			display: inline-flex;
+			align-items: center;
+			min-height: var(--touch-target);
 			padding-block: 0.6rem;
 			margin-block: -0.6rem;
 		}
@@ -80,11 +82,25 @@
 	}
 	@media (max-width: 40rem) {
 		.page-header {
+			display: flex;
+			flex-wrap: wrap;
 			column-gap: 0.75rem;
+		}
+		.back,
+		.lead {
+			flex-basis: 100%;
+		}
+		h1 {
+			flex: 1 1 min-content;
+			min-width: 0;
+			overflow-wrap: break-word;
+		}
+		.page-actions {
+			margin-inline-start: auto;
 		}
 		/* Only the "+" of a create button, as a square. */
 		.page-actions :global(.create) {
-			width: 2.75rem;
+			width: var(--touch-target);
 			padding-inline: 0;
 		}
 		.page-actions :global(.create-label) {
