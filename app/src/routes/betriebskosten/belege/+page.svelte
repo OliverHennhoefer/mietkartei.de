@@ -55,6 +55,9 @@
 		</label>
 		<noscript><button type="submit" class="secondary small">Anzeigen</button></noscript>
 	</form>
+	<a class="button secondary" href="/betriebskosten/belege/eingang"
+		>Belegeingang{data.drafts ? ` (${data.drafts})` : ''}</a
+	>
 </div>
 
 {#if data.unbilled.length > 0}

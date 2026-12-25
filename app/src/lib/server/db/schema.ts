@@ -1543,6 +1543,18 @@ export const documents = sqliteTable(
 		mimeType: text('mime_type').notNull(),
 		size: integer('size').notNull(),
 		storageKey: text('storage_key').notNull(),
+		/** SHA-256 of the original bytes for duplicate detection within the account. */
+		contentHash: text('content_hash'),
+		/** Editable receipt fields, evidence and revision. Cleared on acceptance or dismissal. */
+		receiptDraft: text('receipt_draft'),
+		invoiceNumber: text('invoice_number'),
+		/** Normalized supplier and invoice number of an accepted receipt. */
+		invoiceKey: text('invoice_key'),
+		/** Explicit opt-in for recurring electronic invoices tied to this approved receipt. */
+		receiptRule: text('receipt_rule'),
+		/** Optional pause and allocation override for the next matching XML. */
+		receiptPolicy: text('receipt_policy'),
+		receiptAutomatic: bool('receipt_automatic', false),
 		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		unitId: text('unit_id').references(() => units.id, { onDelete: 'no action' }),
 		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
@@ -1563,6 +1575,11 @@ export const documents = sqliteTable(
 	},
 	(table) => [
 		index('documents_account_id_idx').on(table.accountId),
+		index('documents_hash_idx').on(table.accountId, table.contentHash),
+		uniqueIndex('documents_draft_hash_idx')
+			.on(table.accountId, table.contentHash)
+			.where(sql`${table.receiptDraft} is not null`),
+		uniqueIndex('documents_invoice_idx').on(table.accountId, table.invoiceKey),
 		index('documents_lease_id_idx').on(table.leaseId),
 		index('documents_property_id_idx').on(table.propertyId),
 		index('documents_unit_id_idx').on(table.unitId),
@@ -1573,6 +1590,64 @@ export const documents = sqliteTable(
 		index('documents_task_id_idx').on(table.taskId),
 		// The hourly jobs look documents up by their key (discarded_files, document_backups).
 		index('documents_storage_key_idx').on(table.storageKey)
+	]
+);
+
+/** Links from a split invoice to its cost items. All positions share one original. */
+export const receiptItems = sqliteTable(
+	'receipt_items',
+	{
+		id: id(),
+		accountId: accountId(),
+		documentId: text('document_id')
+			.notNull()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		costItemId: text('cost_item_id')
+			.notNull()
+			.references(() => costItems.id, { onDelete: 'no action' })
+	},
+	(table) => [
+		index('receipt_items_account_id_idx').on(table.accountId),
+		index('receipt_items_document_id_idx').on(table.documentId),
+		uniqueIndex('receipt_items_cost_item_id_idx').on(table.costItemId)
+	]
+);
+
+/** A user-confirmed suggestion, never permission to accept a receipt. */
+export const receiptAssignments = sqliteTable(
+	'receipt_assignments',
+	{
+		id: id(),
+		accountId: accountId(),
+		propertyId: text('property_id')
+			.notNull()
+			.references(() => properties.id, { onDelete: 'no action' }),
+		supplier: text('supplier').notNull(),
+		description: text('description').notNull(),
+		/** Original PDF or scan spelling, only after the user asks to remember a correction. */
+		recognizedSupplier: text('recognized_supplier'),
+		recognizedDescription: text('recognized_description'),
+		match: text('match').notNull(),
+		categoryId: text('category_id')
+			.notNull()
+			.references(() => costCategories.id, { onDelete: 'no action' }),
+		allocationKeyId: text('allocation_key_id')
+			.notNull()
+			.references(() => allocationKeys.id, { onDelete: 'no action' }),
+		billingCircleId: text('billing_circle_id').references(() => billingCircles.id, {
+			onDelete: 'no action'
+		}),
+		allocable: bool('allocable', false),
+		paused: bool('paused', false),
+		regions: text('regions'),
+		revision: text('revision').notNull()
+	},
+	(table) => [
+		uniqueIndex('receipt_assignments_match_idx').on(table.accountId, table.propertyId, table.match),
+		index('receipt_assignments_property_idx').on(table.propertyId),
+		index('receipt_assignments_category_idx').on(table.categoryId),
+		index('receipt_assignments_key_idx').on(table.allocationKeyId),
+		index('receipt_assignments_circle_idx').on(table.billingCircleId)
 	]
 );
 

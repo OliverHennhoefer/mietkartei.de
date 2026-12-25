@@ -359,6 +359,10 @@ export function keyErrorField(reason: keyof typeof keyMessages): keyof Allocatio
 }
 
 export const costItemMessages = {
+	'shared-receipt':
+		'Ändere das Objekt, den Lieferanten, den Zeitraum und den Betrag unter „Rechnung bearbeiten“ für alle Positionen gemeinsam.',
+	'duplicate-invoice': 'Diese Rechnungsnummer gibt es bei diesem Lieferanten bereits.',
+	'invoice-supplier': 'Bitte gib zur Rechnungsnummer einen Lieferanten an.',
 	missing: 'Diesen Beleg gibt es nicht.',
 	'unknown-property': 'Dieses Objekt gibt es nicht.',
 	'unknown-category': 'Diese Kostenart gibt es nicht.',
@@ -369,6 +373,10 @@ export const costItemMessages = {
 
 export function costItemErrorField(reason: keyof typeof costItemMessages): keyof CostItemForm {
 	switch (reason) {
+		case 'duplicate-invoice':
+		case 'invoice-supplier':
+			return 'supplier';
+		case 'shared-receipt':
 		case 'unknown-property':
 			return 'propertyId';
 		case 'unknown-category':

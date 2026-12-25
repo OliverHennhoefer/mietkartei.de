@@ -26,6 +26,8 @@
 	// shows. With `assignAction`, the dialog also offers what the document belongs to, as selects
 	// saved by that action (the page's documents inbox is assigned this way).
 	type Row = DocumentLinkIds & {
+		draft?: boolean;
+		positions?: string[];
 		id: string;
 		name: string;
 		mimeType: string;
@@ -107,7 +109,9 @@
 					<td class="num">{formatFileSize(document.size)}</td>
 					<td>{formatDateTime(document.createdAt)}</td>
 					<td>
-						{#if links.length === 0}
+						{#if document.draft}
+							<a href="/betriebskosten/belege/eingang?id={document.id}">Entwurf prüfen</a>
+						{:else if links.length === 0}
 							<span class="muted">–</span>
 						{:else}
 							<ul class="links">
@@ -115,6 +119,14 @@
 									<li>
 										<span class="muted small">{linkKindLabels[link.kind]}</span>
 										<a href={link.href}>{link.label}</a>
+									</li>
+								{/each}
+								{#each document.positions ?? [] as item, i (item)}
+									<li>
+										<a href="/betriebskosten/belege/{item}"
+											>Position {i + 1} · {options.costItems.find((c) => c.id === item)?.label ??
+												'Beleg'}</a
+										>
 									</li>
 								{/each}
 							</ul>
@@ -144,10 +156,11 @@
 
 {#if opened}
 	{@const links = describeDocumentLinks(opened, options, omit)}
+	{@const assign = opened.positions || opened.draft ? undefined : assignAction}
 	{#key opened.id}
 		<FormDialog
 			title={opened.name}
-			action={assignAction}
+			action={assign}
 			{error}
 			{deleteAction}
 			deleteMessage={`Dokument „${opened.name}“ wirklich löschen?`}
@@ -159,7 +172,7 @@
 				<dd>{documentTypeLabel(opened.mimeType)}, {formatFileSize(opened.size)}</dd>
 				<dt>Hochgeladen</dt>
 				<dd>{formatDateTime(opened.createdAt)}</dd>
-				{#if !assignAction}
+				{#if !assign}
 					{#each links as link (link.kind)}
 						<dt>{linkKindLabels[link.kind]}</dt>
 						<dd><a href={link.href}>{link.label}</a></dd>
@@ -168,7 +181,14 @@
 				<dt>Datei</dt>
 				<dd><DocumentLink document={opened} /></dd>
 			</dl>
-			{#if assignAction}
+			{#if opened.draft}
+				<a href="/betriebskosten/belege/eingang?id={opened.id}">Entwurf im Belegeingang prüfen</a>
+			{:else if opened.positions}
+				<p>
+					Alle Positionen teilen diese Datei. Löschst du sie, fehlt das Original bei allen
+					zugehörigen Belegen.
+				</p>
+			{:else if assign}
 				<div class="assign form-wide">
 					{#each selects as select (select.kind)}
 						<Field label={linkKindLabels[select.kind]}>

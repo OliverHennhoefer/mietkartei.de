@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Im **Belegeingang** unter **Betriebskosten → Belege** kannst du mehrere Rechnungen, Fotos und E-Rechnungen prüfen, als Entwurf speichern und auf Kostenarten aufteilen. mietkartei erkennt Dubletten und schlägt passende Zahlungen vor. Gleichbleibende XML-Rechnungen kannst du nach der ersten Prüfung per Regel übernehmen lassen. Die Texterkennung läuft im Browser. Du kannst erkannte Werte im Original prüfen, Bereiche als Vorlage speichern, frühere Zuordnungen gesammelt ändern und automatische Übernahmen rückgängig machen. Auch aufgeteilte Rechnungen lassen sich später gemeinsam korrigieren.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

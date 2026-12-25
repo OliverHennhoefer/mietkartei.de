@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { Database } from './db';
 import { auditLog, users, type AuditAction } from './db/schema';
 
@@ -27,7 +27,7 @@ export function auditEntry(
 	db: Database,
 	context: AuditContext,
 	entity: string,
-	entityId: string,
+	entityId: string | SQL<string>,
 	action: AuditAction,
 	summary: string
 ) {

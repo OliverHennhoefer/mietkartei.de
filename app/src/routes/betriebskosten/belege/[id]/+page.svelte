@@ -266,6 +266,31 @@
 </details>
 
 <h2>Beleg bearbeiten</h2>
+{#if data.item.supplier}<p>
+		<a href="/betriebskosten/belege/eingang/regeln?beleg={data.item.id}"
+			>Zuordnung merken und frühere Belege prüfen</a
+		>
+	</p>{/if}
+{#each data.item.receipts as doc (doc.id)}
+	<div class="card">
+		<strong>{doc.invoiceNumber ? 'Nr. ' + doc.invoiceNumber : doc.name}</strong>
+		{#if doc.automatic}<Badge>Automatisch übernommen</Badge>{/if}
+		<p>
+			<a href="/betriebskosten/belege/eingang?rechnung={doc.id}">Rechnung bearbeiten</a> ·
+			Rechnungsnummer, Zuordnung und alle Positionen{#if doc.automatic}
+				· Übernahme rückgängig machen{/if}
+		</p>
+		{#if doc.shared}<p class="muted">
+				Bearbeite die gemeinsamen Angaben und Beträge dort für die gesamte Rechnung.
+			</p>{/if}
+		{#if doc.hasRule}<p class="muted">
+				Speichern beendet die aktive Folgeregel. <a
+					href="/betriebskosten/belege/eingang/regeln?xml={doc.id}"
+					>Nur zukünftige Zuordnung ändern</a
+				>
+			</p>{/if}
+	</div>
+{/each}
 {#key visit}
 	<CostItemForm
 		action="?/update"
@@ -376,14 +401,16 @@
 		{#each data.item.receipts as receipt (receipt.id)}
 			<li class="card">
 				<DocumentLink document={receipt} />
-				<ConfirmButton
-					action="?/deleteReceipt"
-					label="Datei löschen"
-					message="Datei „{receipt.name}“ wirklich löschen?"
-					tone="secondary"
-				>
-					<input type="hidden" name="documentId" value={receipt.id} />
-				</ConfirmButton>
+				{#if receipt.invoiceNumber}<span>Rechnung {receipt.invoiceNumber}</span>{/if}
+				{#if receipt.shared}<span class="muted">Gemeinsame Datei aller Positionen</span>{:else}
+					<ConfirmButton
+						action="?/deleteReceipt"
+						label="Datei löschen"
+						message="Datei „{receipt.name}“ wirklich löschen?"
+						tone="secondary"
+					>
+						<input type="hidden" name="documentId" value={receipt.id} />
+					</ConfirmButton>{/if}
 			</li>
 		{/each}
 	</ul>
@@ -391,8 +418,8 @@
 
 <h2>Beleg löschen</h2>
 <p class="muted">
-	Die Belegdatei und die Beträge je Einheit werden mit gelöscht. Die zugeordneten Zahlungen bleiben
-	als Ausgaben erhalten.
+	Gemeinsame Dateien bleiben erhalten. Eigene Belegdateien und Beträge je Einheit werden mit
+	gelöscht. Die zugeordneten Zahlungen bleiben als Ausgaben erhalten.
 </p>
 <ConfirmButton
 	action="?/delete"

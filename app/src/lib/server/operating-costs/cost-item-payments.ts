@@ -1,3 +1,4 @@
+import { receiptFiles } from '../receipt-files';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { addMonths } from '../../dates';
 import { formatCents } from '../../money';
@@ -8,7 +9,6 @@ import {
 	bankTransactions,
 	contraAccounts,
 	costItems,
-	documents,
 	expenses,
 	properties,
 	units
@@ -82,7 +82,7 @@ export async function costItemPayments(
 }
 
 /** Expenses of the property itself or one of its units. */
-function ofProperty(propertyId: string) {
+export function ofProperty(propertyId: string) {
 	return or(
 		eq(expenses.propertyId, propertyId),
 		inArray(
@@ -344,16 +344,7 @@ export async function costItemsOfExpenses(
 		costItemIds.add(row.id);
 	}
 	if (costItemIds.size === 0) return { items, receipts };
-	const files = await db
-		.select({
-			id: documents.id,
-			name: documents.name,
-			mimeType: documents.mimeType,
-			costItemId: documents.costItemId
-		})
-		.from(documents)
-		.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, [...costItemIds])))
-		.orderBy(asc(documents.name));
+	const files = await receiptFiles(db, accountId, [...costItemIds]);
 	const byItem = new Map<string, { id: string; name: string; mimeType: string }[]>();
 	for (const file of files) {
 		const list = byItem.get(file.costItemId!) ?? [];

@@ -28,6 +28,8 @@ import {
 	depositTransactions,
 	dismissedHints,
 	documents,
+	receiptAssignments,
+	receiptItems,
 	emailChanges,
 	expenses,
 	handoverProtocols,
@@ -81,6 +83,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		allocationKeys,
 		[
 			[allocationKeyShares.keyId, 'delete'],
+			[receiptAssignments.allocationKeyId, 'delete'],
 			[costCategories.allocationKeyId, 'clear']
 		]
 	],
@@ -97,20 +100,29 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		billingCircles,
 		[
 			[billingCircleUnits.circleId, 'delete'],
+			[receiptAssignments.billingCircleId, 'delete'],
 			[costCategories.billingCircleId, 'clear'],
 			[costItems.billingCircleId, 'clear']
 		]
 	],
 	[contraAccounts, [[matchingRules.contraAccountId, 'delete']]],
+	[costCategories, [[receiptAssignments.categoryId, 'delete']]],
 	[
 		costItems,
 		[
 			[costItemUnitAmounts.costItemId, 'delete'],
 			[documents.costItemId, 'clear'],
+			[receiptItems.costItemId, 'delete'],
 			[expenses.costItemId, 'clear']
 		]
 	],
-	[documents, [[tenantMeterReports.documentId, 'clear']]],
+	[
+		documents,
+		[
+			[tenantMeterReports.documentId, 'clear'],
+			[receiptItems.documentId, 'delete']
+		]
+	],
 	[expenses, [[documents.expenseId, 'clear']]],
 	[insurancePolicies, [[costItems.insurancePolicyId, 'clear']]],
 	[
@@ -173,6 +185,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[billingCircles.propertyId, 'delete'],
 			[contraAccounts.propertyId, 'clear'],
 			[costItems.propertyId, 'delete'],
+			[receiptAssignments.propertyId, 'delete'],
 			[documents.propertyId, 'clear'],
 			[expenses.propertyId, 'clear'],
 			[insurancePolicies.propertyId, 'delete'],
