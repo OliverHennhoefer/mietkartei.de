@@ -19,7 +19,14 @@ test.afterAll(async () => {
 
 // The document uploaded before the export; the deletion below checks its file is gone too.
 let exported:
-	| { accountId: string; documentId: string; fileName: string; content: Buffer; leaseId: string }
+	| {
+			accountId: string;
+			documentId: string;
+			fileName: string;
+			content: Buffer;
+			leaseId: string;
+			documents: { id: string; bytes: Uint8Array }[];
+	  }
 	| undefined;
 // The downloaded export, restored into the account registered anew at the end.
 const exportFile = join('.e2e', 'export.zip');
@@ -110,11 +117,21 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 			leaseId: lease.leaseId
 		})
 	);
+	// Other tests may have attached documents such as a WEG statement to the same account.
+	// Keep every file listed in the manifest so the restore must reproduce all of them.
+	const documents = data.tables.documents.map(({ id, size }) => {
+		const path = Object.keys(files).find((key) => key.startsWith(`documents/${id}-`));
+		expect(path).toBeDefined();
+		const bytes = files[path!];
+		expect(bytes.byteLength).toBe(size);
+		return { id: String(id), bytes };
+	});
 	exported = {
 		accountId: data.accountId,
 		documentId: documentId!,
 		fileName,
 		content,
+		documents,
 		leaseId: lease.leaseId
 	};
 	// On node the file is visible in DATA_DIR, so the deletion can prove it removes it.
@@ -253,7 +270,7 @@ test('fills a fresh account with demo data and resets it to factory settings', a
 
 test('restores the export of the deleted account into the empty account', async ({ page }) => {
 	expect(exported).toBeDefined();
-	const { documentId, fileName, content, leaseId } = exported!;
+	const { documentId, fileName, content, leaseId, documents } = exported!;
 	// The storage state is of the deleted account; the owner registered anew above.
 	await page.context().clearCookies();
 	await closeLaunchNotice(page);
@@ -268,15 +285,17 @@ test('restores the export of the deleted account into the empty account', async 
 	await restore.getByRole('button', { name: 'Export einspielen' }).click();
 	// A refused restore shows its reason as an alert, which a failure then names.
 	await expect(restore.getByRole('status').or(restore.getByRole('alert'))).toContainText(
-		/Einträge und 1 von 1 Dokumenten übernommen/
+		`Einträge und ${documents.length} von ${documents.length} Dokumenten übernommen`
 	);
 
-	// The lease, its document with every byte, and the log of the old account are back.
+	// The lease, every exported file and the log of the old account are back.
 	await page.goto(`/vertraege/${leaseId}`);
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-	const response = await page.request.get(`/dokumente/${documentId}/herunterladen`);
-	expect(response.status()).toBe(200);
-	expect(Buffer.from(await response.body()).equals(content)).toBe(true);
+	for (const { id, bytes } of documents) {
+		const response = await page.request.get(`/dokumente/${id}/herunterladen`);
+		expect(response.status()).toBe(200);
+		expect((await response.body()).equals(bytes)).toBe(true);
+	}
 	await page.goto('/dokumente');
 	await expect(page.getByRole('row').filter({ hasText: fileName })).toHaveCount(1);
 	await page.goto('/einstellungen/protokoll?entity=account');
@@ -285,7 +304,7 @@ test('restores the export of the deleted account into the empty account', async 
 	await expect(log).toContainText('Stripe-Kunde angelegt');
 
 	// Now the account holds data, so only missing documents can follow, as after an upload that
-	// failed part-way; the one document is there already.
+	// failed part-way. All documents are already present.
 	const nachreichen = async () => {
 		await page.goto('/einstellungen/export');
 		await expect(page.getByText('Dein Konto enthält schon Objekte oder Dokumente.')).toBeVisible();
@@ -294,7 +313,7 @@ test('restores the export of the deleted account into the empty account', async 
 	};
 	await nachreichen();
 	await expect(restore.getByRole('status')).toContainText(
-		'0\u00a0Dokumente nachgereicht, 1 schon vorhanden.'
+		`0\u00a0Dokumente nachgereicht, ${documents.length} schon vorhanden.`
 	);
 
 	// On node the file can be lost on purpose; then it follows.
@@ -306,7 +325,7 @@ test('restores the export of the deleted account into the empty account', async 
 		rmSync(join(folder, file));
 		await nachreichen();
 		await expect(restore.getByRole('status')).toContainText(
-			'1\u00a0Dokument nachgereicht, 0 schon vorhanden.'
+			`1\u00a0Dokument nachgereicht, ${documents.length - 1} schon vorhanden.`
 		);
 		const again = await page.request.get(`/dokumente/${documentId}/herunterladen`);
 		expect(Buffer.from(await again.body()).equals(content)).toBe(true);
