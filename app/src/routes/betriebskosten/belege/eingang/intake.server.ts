@@ -51,11 +51,11 @@ export async function intake(
 				)
 			)
 			.limit(1);
-		if (same)
-			return {
-				error: `Diese Datei liegt bereits unter „${same.name}“ vor.`,
-				existing: same.item ?? undefined
-			};
+		if (!same) return;
+		return {
+			error: `Diese Datei liegt bereits unter „${same.name}“ vor.`,
+			existing: same.item ?? undefined
+		};
 	}
 	const conflict = await duplicate();
 	if (conflict) return conflict;

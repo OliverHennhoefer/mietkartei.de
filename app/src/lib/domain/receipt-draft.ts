@@ -64,13 +64,14 @@ export function canonicalAmounts(fields: Fields, style: AmountInput): Fields {
 }
 export function difference(fields: Fields) {
 	const total = parseCents(fields.total);
+	if (total === undefined) return;
 	let sum = 0;
 	for (const p of fields.positions) {
 		const amount = parseCents(p.amount);
 		if (amount === undefined) return;
 		sum += amount;
 	}
-	if (total !== undefined) return total - sum;
+	return total - sum;
 }
 export const MAX_POSITIONS = 10;
 function record(value: unknown): value is Record<string, unknown> {

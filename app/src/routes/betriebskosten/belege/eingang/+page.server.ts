@@ -83,12 +83,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 function json(value: FormDataEntryValue | null): unknown {
-	if (typeof value === 'string' && value.length <= 32000) {
-		try {
-			return JSON.parse(value);
-		} catch {
-			return;
-		}
+	if (typeof value !== 'string' || value.length > 32000) return;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return;
 	}
 }
 function result(r: Result) {
