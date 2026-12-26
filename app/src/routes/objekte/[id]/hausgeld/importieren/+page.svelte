@@ -370,42 +370,44 @@
 		</div>
 
 		<h3>Abgleich vor der Übernahme</h3>
-		<dl class="card details" aria-live="polite">
-			<dt>Umlagefähige Kosten</dt>
-			<dd><Money cents={totals.allocableCosts} /></dd>
-			<dt>Davon als neue Belege</dt>
-			<dd>
-				<Money cents={items.reduce((sum, row) => sum + row.amount, 0)} /> · {items.length}
-				{items.length === 1 ? 'Beleg' : 'Belege'}
-			</dd>
-			<dt>Vermieterkosten</dt>
-			<dd><Money cents={totals.nonAllocableCosts} /></dd>
-			<dt>Zuführung zur Rücklage</dt>
-			<dd><Money cents={totals.reserveContribution} /></dd>
-			<dt>Kosten gesamt</dt>
-			<dd><strong><Money cents={totals.total} /></strong></dd>
-			<dt>Entnahme aus der Rücklage</dt>
-			<dd>
-				<Money cents={totals.reserveWithdrawal} />
-				<span class="muted small">· gesondert für die Steuer</span>
-			</dd>
-			<dt>Hausgeld laut Wirtschaftsplan</dt>
-			<dd><Money cents={totals.feesDue} /></dd>
-			<dt>Errechnete Abrechnungsspitze</dt>
-			<dd>{balanceText(totals.computedBalance)}</dd>
-			{#if totals.statedBalance !== null}<dt>Ergebnis laut Verwalter</dt>
-				<dd>{balanceText(totals.statedBalance)}</dd>{/if}
-			{#if review}
-				<dt>Hausgeld gezahlt</dt>
-				<dd><Money cents={review.feesPaid} /></dd>
-				<dt>Saldo gegenüber der WEG</dt>
-				<dd>{balanceText(review.settlement)}</dd>
-				<dt>Als Belege berücksichtigt</dt>
-				<dd><Money cents={review.allocableRecorded} /></dd>
-				<dt>Offen für die Nebenkosten</dt>
-				<dd><Money cents={review.allocableMissing} /></dd>
-			{/if}
-		</dl>
+		<div class="card">
+			<dl class="details" aria-live="polite">
+				<dt>Umlagefähige Kosten</dt>
+				<dd><Money cents={totals.allocableCosts} /></dd>
+				<dt>Davon als neue Belege</dt>
+				<dd>
+					<Money cents={items.reduce((sum, row) => sum + row.amount, 0)} /> · {items.length}
+					{items.length === 1 ? 'Beleg' : 'Belege'}
+				</dd>
+				<dt>Vermieterkosten</dt>
+				<dd><Money cents={totals.nonAllocableCosts} /></dd>
+				<dt>Zuführung zur Rücklage</dt>
+				<dd><Money cents={totals.reserveContribution} /></dd>
+				<dt>Kosten gesamt</dt>
+				<dd><strong><Money cents={totals.total} /></strong></dd>
+				<dt>Entnahme aus der Rücklage</dt>
+				<dd>
+					<Money cents={totals.reserveWithdrawal} />
+					<span class="muted small">· gesondert für die Steuer</span>
+				</dd>
+				<dt>Hausgeld laut Wirtschaftsplan</dt>
+				<dd><Money cents={totals.feesDue} /></dd>
+				<dt>Errechnete Abrechnungsspitze</dt>
+				<dd>{balanceText(totals.computedBalance)}</dd>
+				{#if totals.statedBalance !== null}<dt>Ergebnis laut Verwalter</dt>
+					<dd>{balanceText(totals.statedBalance)}</dd>{/if}
+				{#if review}
+					<dt>Hausgeld gezahlt</dt>
+					<dd><Money cents={review.feesPaid} /></dd>
+					<dt>Saldo gegenüber der WEG</dt>
+					<dd>{balanceText(review.settlement)}</dd>
+					<dt>Als Belege berücksichtigt</dt>
+					<dd><Money cents={review.allocableRecorded} /></dd>
+					<dt>Offen für die Nebenkosten</dt>
+					<dd><Money cents={review.allocableMissing} /></dd>
+				{/if}
+			</dl>
+		</div>
 		{#if review && !previous}
 			{#each review.findings.filter((f) => f.code !== 'balance') as finding (finding.code)}
 				<Alert tone="warning">{finding.message}</Alert>
@@ -453,6 +455,15 @@
 <style>
 	.card {
 		margin-bottom: 1.5rem;
+	}
+	@media (max-width: 29rem) {
+		dl.details {
+			grid-template-columns: minmax(0, 1fr);
+			row-gap: 0.25rem;
+		}
+		dd + dt {
+			margin-top: 0.5rem;
+		}
 	}
 	.positions {
 		container-type: inline-size;

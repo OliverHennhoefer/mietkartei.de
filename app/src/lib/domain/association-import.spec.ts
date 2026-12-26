@@ -54,6 +54,8 @@ describe('WEG statements', () => {
 			associationTotal: 420000,
 			source: { page: 3 }
 		});
+		const { text, amountRange } = suggestions[0].source;
+		expect(text.slice(amountRange?.start, amountRange?.end)).toBe('357,00 €');
 		expect(suggestions[1].betrkvItem).toBe(9);
 		expect(suggestions[4].hint).toContain('Messdienst');
 		expect(sumAssociationLines(suggestions)).toEqual({

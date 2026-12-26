@@ -25,6 +25,8 @@ export const maxPdfPages = 100;
 export type SourceLine = {
 	page: number;
 	text: string;
+	/** Indices of the proposed amount in the original line, including its currency marker. */
+	amountRange?: { start: number; end: number };
 	/** Position on the rendered page, relative to its height. */
 	top: number;
 	height: number;
@@ -148,9 +150,11 @@ function readLine(source: SourceLine, separateColumns: boolean): Suggestion | un
 		separateColumns && key && !ratio && amounts.length >= 2
 			? body.slice(amounts[0].index + amounts[0][0].length, last.index).match(columnWeights)
 			: undefined;
+	const start = last.index + last[0].length - last[0].trimStart().length;
+	const end = last.index + last[0].trimEnd().length;
 	return {
 		...classification,
-		source,
+		source: { ...source, text, amountRange: { start, end } },
 		description: description.slice(0, 200),
 		amount:
 			classification.kind === 'statedBalance' && /guthaben/i.test(description)

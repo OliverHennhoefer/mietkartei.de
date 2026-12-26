@@ -59,6 +59,17 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	await page.setViewportSize({ width: 375, height: 812 });
 	await expect(cost.getByLabel('Kostenart')).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+	await page.getByRole('button', { name: 'Position 1 auf Seite 1 prüfen' }).click();
+	await expect(preview.locator('mark')).toHaveText('357,00');
+	const canvas = preview.locator('canvas');
+	const width = () => canvas.evaluate((el) => el.getBoundingClientRect().width);
+	await expect(preview.getByRole('button', { name: 'Vergrößern' })).toBeVisible();
+	expect(await width()).toBeLessThan(375);
+	await preview.getByRole('button', { name: 'Vergrößern' }).click();
+	await expect.poll(width).toBeGreaterThan(375);
+	await preview.getByRole('button', { name: 'Seitenbreite' }).click();
+	await expect.poll(width).toBeLessThan(375);
+	await page.keyboard.press('Escape');
 	await page.setViewportSize({ width: 1280, height: 820 });
 	await cost.getByLabel('Dein Anteil in €').fill('350,00');
 	await expect(page.getByText(/Kontrollsumme umlagefähig weicht um 7,00/)).toBeVisible();

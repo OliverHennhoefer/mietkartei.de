@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { showPdfPage } from '#lib/association-pdf.ts';
 	import type { SourceLine } from '#lib/domain/association-import.ts';
@@ -12,6 +12,14 @@
 	let marker = $state<HTMLElement>();
 	let problem = $state(false);
 	let ready = $state(false);
+	let enlarged = $state(false);
+	const range = $derived(source.amountRange);
+
+	async function toggleSize() {
+		enlarged = !enlarged;
+		await tick();
+		marker?.scrollIntoView({ block: 'center', inline: 'nearest' });
+	}
 
 	onMount(() => {
 		dialog.showModal();
@@ -34,13 +42,27 @@
 			onclick={() => dialog.close()}><Icon name="close" /></button
 		>
 	</div>
-	<p>{source.text}</p>
+	<div class="extract">
+		<p>
+			{#if range}
+				{source.text.slice(0, range.start)}<mark>{source.text.slice(range.start, range.end)}</mark
+				>{source.text.slice(range.end)}
+			{:else}
+				{source.text}
+			{/if}
+		</p>
+		{#if ready}
+			<button class="secondary small" type="button" onclick={toggleSize}>
+				{enlarged ? 'Seitenbreite' : 'Vergrößern'}
+			</button>
+		{/if}
+	</div>
 	{#if problem}
 		<p role="alert">Diese Seite lässt sich nicht anzeigen. Bitte prüfe sie in deiner PDF-Datei.</p>
 	{:else}
 		{#if !ready}<p role="status">Seite wird geladen …</p>{/if}
 		<div class="scroll">
-			<div class="sheet">
+			<div class="sheet" class:enlarged>
 				<canvas bind:this={canvas} aria-label="Seite {source.page} der Hausgeldabrechnung"></canvas>
 				<span
 					bind:this={marker}
@@ -72,6 +94,23 @@
 		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
+	.extract {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin-block: 0.75rem;
+	}
+	.extract p {
+		flex: 1 1 15rem;
+		margin: 0;
+	}
+	mark {
+		background: #ffea93;
+		color: #211b06;
+		font-weight: 600;
+		white-space: nowrap;
+	}
 	.scroll {
 		max-height: 65dvh;
 		overflow: auto;
@@ -79,7 +118,9 @@
 	}
 	.sheet {
 		position: relative;
-		min-width: 36rem;
+	}
+	.enlarged {
+		width: max(160%, 42rem);
 	}
 	canvas {
 		display: block;
