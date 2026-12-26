@@ -1,13 +1,16 @@
+import { error } from '@sveltejs/kit';
 import { today } from '#lib/dates.ts';
+import { formId } from '#lib/forms/fields.ts';
 import { project } from '#lib/map/projection.ts';
 import { locateInBackground } from '#lib/server/geocoding.ts';
 import { propertyMapFacts } from '#lib/server/map/facts.ts';
 import { mapCenter, previewVersion } from '#lib/server/map/preview.ts';
 import { getStreetMap } from '#lib/server/map/tiles.ts';
+import { deleteCoOwner, listUnusedCoOwners } from '#lib/server/ownership.ts';
 import { showsPropertyMaps } from '#lib/server/preferences.ts';
 import { propertyOverview } from '#lib/server/properties.ts';
-import { requireAccount, requireUser } from '#lib/server/session.ts';
-import type { PageServerLoad } from './$types';
+import { auditContext, requireAccount, requireOwner, requireUser } from '#lib/server/session.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 // The current properties with their counts; the archived (sold) ones apart, below the list. Unless
 // the user hid the maps, each current property comes with its place on the map of Germany and,
@@ -17,9 +20,10 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = requireUser(locals);
 	const accountId = requireAccount(locals);
-	const [all, showMaps] = await Promise.all([
+	const [all, showMaps, unusedProfiles] = await Promise.all([
 		propertyOverview(locals.db, accountId, today()),
-		showsPropertyMaps(locals.db, user.id)
+		showsPropertyMaps(locals.db, user.id),
+		user.role === 'owner' ? listUnusedCoOwners(locals.db, accountId) : []
 	]);
 	const streetMap = showMaps ? await getStreetMap() : null;
 	if (showMaps) await locateInBackground(locals.db, accountId);
@@ -27,6 +31,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const facts = streetMap ? await propertyMapFacts(locals.db, accountId, current) : {};
 	return {
 		showMaps,
+		unusedProfiles,
 		/** The version of the street map for the links of its tiles, or null without one. */
 		streetMap: streetMap?.version ?? null,
 		properties: current.map((property) => {
@@ -45,4 +50,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 		}),
 		archived: all.filter((property) => property.archivedAt)
 	};
+};
+
+export const actions: Actions = {
+	deleteProfile: async ({ request, locals }) => {
+		requireOwner(locals);
+		const id = formId(await request.formData());
+		if (!id || !(await deleteCoOwner(locals.db, auditContext(locals), id)))
+			error(409, 'Nur ungenutzte Profile können gelöscht werden.');
+		return { deleted: true };
+	}
 };

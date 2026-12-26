@@ -20,6 +20,8 @@ import * as schema from './schema';
  * into `dependents` or here, with the reason.
  */
 const blocking = new Set([
+	// A profile in use stays in the ownership history.
+	'property_shares.co_owner_id',
 	// History: a lease keeps its tenants and units, a statement its leases.
 	'lease_tenants.tenant_id',
 	'lease_units.unit_id',

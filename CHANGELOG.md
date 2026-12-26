@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Objekte → Eigentum** kann der Kontoinhaber ein Objekt prozentual auf mehrere Eigentümer aufteilen. Die Anteile gelten ab einem Kalenderjahr bis zur nächsten Änderung. Die Auswertung zeigt die Zahlungen je Person, die Steuerübersicht verteilt jede Zeile der Anlage V und bietet ein eigenes PDF für jeden Miteigentümer. Die Profile lassen sich für weitere Objekte wiederverwenden.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

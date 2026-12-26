@@ -53,6 +53,14 @@
 	);
 	const largest = $derived(data.byCategory[0]);
 
+	const ownershipRows = $derived.by(() => {
+		if (!data.ownership) return [];
+		const { owners, unassignedIncome: received, unassignedExpenses: expenses } = data.ownership;
+		return received || expenses
+			? [...owners, { name: 'Ohne Aufteilung', received, expenses }]
+			: owners;
+	});
+
 	/** The scale of the property bars: the largest income or spending of any property. */
 	const propertyMax = $derived(
 		Math.max(1, ...data.properties.map((row) => Math.max(row.received, row.expenses)))
@@ -172,6 +180,36 @@
 				ab {formatDate(row.since)}{/each}. Trag dort das Kaufdatum ein, damit die Zeit davor
 			mitzählt.
 		</p>
+	{/if}
+
+	{#if ownershipRows.length}
+		<section aria-labelledby="owners">
+			<h2 id="owners">Zahlungen nach Eigentümern</h2>
+			<p class="muted">
+				Die Verteilung folgt den Anteilen je Objekt und Kalenderjahr. Die steuerliche Aufteilung
+				findest du im Objekt unter „Steuer“.
+			</p>
+			<div class="table-wrap">
+				<table class="table">
+					<thead
+						><tr
+							><th>Eigentümer</th><th class="number">Einnahmen</th><th class="number">Ausgaben</th
+							><th class="number">Überschuss</th></tr
+						></thead
+					>
+					<tbody>
+						{#each ownershipRows as row (row)}
+							<tr>
+								<td>{row.name}</td>
+								<td class="number"><Money cents={row.received} /></td>
+								<td class="number"><Money cents={row.expenses} /></td>
+								<td class="number"><Money cents={row.received - row.expenses} signed /></td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</section>
 	{/if}
 
 	<section aria-labelledby="flow">

@@ -14,7 +14,13 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
 	const { property } = await parent();
 	const year = taxYearOf(url.searchParams.get('jahr'), today());
-	const tax = await loadTaxOverview(locals.db, accountId, property, year);
+	const tax = await loadTaxOverview(
+		locals.db,
+		accountId,
+		property,
+		year,
+		locals.user?.role === 'owner'
+	);
 	const hints = await withDismissals(
 		locals.db,
 		requireUser(locals).id,

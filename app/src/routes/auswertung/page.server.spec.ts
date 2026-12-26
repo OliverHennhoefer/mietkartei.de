@@ -39,6 +39,13 @@ function run(handler: (event: never) => unknown, options: Parameters<typeof rout
 const year = Number(new Date().toISOString().slice(0, 4));
 
 describe('auswertung', () => {
+	it('keeps the year linked from ownership selectable before the first booking', async () => {
+		const url = `/auswertung?objekt=${propertyId}&jahr=2023`;
+		expect(await run(load, { url })).toMatchObject({
+			data: { period: 2023, years: expect.arrayContaining([2023]) }
+		});
+	});
+
 	it('shows the current year by default, a chosen year or all years', async () => {
 		expect(await run(load)).toMatchObject({ data: { period: year, propertyId: null } });
 		expect(await run(load, { url: '/auswertung?jahr=2024' })).toMatchObject({

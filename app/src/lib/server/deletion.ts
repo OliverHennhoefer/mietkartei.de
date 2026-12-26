@@ -25,6 +25,7 @@ import {
 	payments,
 	paymentReminders,
 	properties,
+	propertyShares,
 	rentCharges,
 	statementResults,
 	tasks,
@@ -439,6 +440,7 @@ async function checkPropertyDeletion(
 		statementCount,
 		policyCount,
 		associationCount,
+		shareCount,
 		taskCount,
 		meterLine,
 		orphaned,
@@ -475,6 +477,11 @@ async function checkPropertyDeletion(
 				ofProperty(associationStatements.propertyId)
 			)
 		),
+		countRows(
+			db,
+			propertyShares,
+			and(eq(propertyShares.accountId, accountId), ofProperty(propertyShares.propertyId))
+		),
 		countRows(db, tasks, and(eq(tasks.accountId, accountId), ofProperty(tasks.propertyId))),
 		meterLines(db, accountId, eq(meters.propertyId, propertyId)),
 		orphanedDocuments(db, accountId, { propertyIds: [propertyId], unitIds, costItemIds }),
@@ -499,6 +506,7 @@ async function checkPropertyDeletion(
 				),
 				...line(policyCount, 'Versicherung', 'Versicherungen'),
 				...line(associationCount, 'Hausgeldabrechnung', 'Hausgeldabrechnungen'),
+				...(shareCount ? ['die Eigentumsanteile aller Jahre (die Profile bleiben erhalten)'] : []),
 				...documentsLine(orphaned),
 				'die Umlageschlüssel und Abrechnungskreise des Objekts'
 			],

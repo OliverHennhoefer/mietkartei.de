@@ -7,6 +7,7 @@
 	import Money from '#lib/components/Money.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
+	import { percentOf, SHARE_NOTE } from '#lib/domain/ownership.ts';
 	import { FORM_YEAR, type TaxLine } from '#lib/domain/tax.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import type { FieldErrors } from '#lib/forms/fields.ts';
@@ -89,6 +90,52 @@
 	<dt>{tax.result < 0 ? 'Verlust' : 'Überschuss'} (Zeile 85)</dt>
 	<dd><strong><Money cents={tax.result} signed /></strong></dd>
 </dl>
+
+{#if tax.owners?.length}
+	<section aria-labelledby="owners">
+		<h2 id="owners">Aufteilung nach Eigentumsanteilen</h2>
+		<p class="muted">{SHARE_NOTE}</p>
+		<div class="table-wrap">
+			<table class="table">
+				<thead
+					><tr
+						><th>Eigentümer</th><th class="number">Anteil</th><th class="number">Einnahmen</th><th
+							class="number">Werbungskosten</th
+						><th class="number">Ergebnis</th><th>Einzelblatt</th></tr
+					></thead
+				>
+				<tbody>
+					{#each tax.owners as owner (owner.coOwnerId)}
+						<tr>
+							<td>{owner.name}</td>
+							<td class="number">{percentOf(owner.basisPoints)} %</td>
+							<td class="number"><Money cents={owner.incomeTotal} /></td>
+							<td class="number"><Money cents={owner.costsTotal} /></td>
+							<td class="number"><Money cents={owner.result} signed /></td>
+							<td
+								><PreviewLink
+									title="Anteil von {owner.name} {data.year}"
+									ariaLabel="PDF für {owner.name}"
+									href="/objekte/{property.id}/steuer/pdf?jahr={data.year}&anteil={encodeURIComponent(
+										owner.coOwnerId
+									)}">PDF</PreviewLink
+								></td
+							>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+		<p class="small muted">
+			<a href="/objekte/{property.id}/eigentum{query}">Anteile bearbeiten</a> · Die Einzelblätter enthalten
+			die jeweilige Steuernummer und DATEV-Nummern, sofern hinterlegt.
+		</p>
+	</section>
+{:else if data.role === 'owner'}
+	<p class="small">
+		<a href="/objekte/{property.id}/eigentum{query}">Eigentumsanteile ab {data.year} hinterlegen</a>
+	</p>
+{/if}
 
 {#snippet lineTable(title: string, lines: TaxLine[], totalLabel: string, total: number)}
 	<section aria-label={title}>
