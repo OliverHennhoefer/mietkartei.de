@@ -342,7 +342,11 @@
 			</p>
 		{/if}
 		{#if data.leases.length > 1}
-			<details class="split" open={rowValue(transaction, 'splitLeaseId') !== ''}>
+			<!-- Spread open only when true so hydration does not fold back a click made before JS loads. -->
+			<details
+				class="split"
+				{...rowValue(transaction, 'splitLeaseId') !== '' ? { open: true } : {}}
+			>
 				<summary>Zahlung für zwei Verträge? Betrag aufteilen</summary>
 				<div class="split-fields">
 					<label>
@@ -540,7 +544,8 @@
 				>Neuer Dienstleister</a
 			>
 		</div>
-		<details class="split" open={splitValue(transaction, 1, 'Target') !== ''}>
+		<!-- Spread open only when true so hydration does not fold back a click made before JS loads. -->
+		<details class="split" {...splitValue(transaction, 1, 'Target') !== '' ? { open: true } : {}}>
 			<summary>Auf mehrere Konten aufteilen? Etwa Hausgeld oder Darlehensrate</summary>
 			<p class="muted small hint">
 				Trage die weiteren Teile ein, etwa die Rücklage oder die Tilgung. Der Rest bleibt auf dem
