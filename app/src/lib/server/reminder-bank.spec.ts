@@ -113,6 +113,20 @@ describe('bank review before a reminder', () => {
 		expect(await db.select().from(paymentReminders)).toHaveLength(0);
 	});
 
+	it('uses the unit in the transfer when two leases have the same tenant name', async () => {
+		await account();
+		const { unitId } = await seedUnit(db, 'a', { name: 'OG rechts' });
+		const tenant = await seedTenant(db, 'a', { lastName: 'Schmidt' });
+		const other = await seedLease(db, 'a', unitId, {
+			startDate: '2026-03-02',
+			tenantIds: [tenant]
+		});
+		const id = await transaction({ counterpartName: 'A. Schmidt', purpose: 'Miete EG links' });
+		expect((await review())?.matches).toMatchObject([{ id, source: 'unit' }]);
+		expect(await createReminder(db, contextA, leaseId, letter)).toMatchObject({ ok: false });
+		expect(await createReminder(db, contextA, other, letter)).toMatchObject({ ok: true });
+	});
+
 	it('matches part payments and recalculates the remaining amount after assignment', async () => {
 		await account();
 		const id = await transaction({ amount: 60000, counterpartName: 'A. Schmidt' });

@@ -556,13 +556,14 @@ export function suggestLease(
 		transaction.counterpartIban && context.leaseByIban.get(transaction.counterpartIban);
 	if (byIban) return { leaseId: byIban, source: 'iban' };
 
-	for (const lease of context.leases) {
-		if (lease.lastNames.some(contains)) return { leaseId: lease.id, source: 'name' };
-	}
-	for (const lease of context.leases) {
-		if (lease.unitNames.some(contains)) return { leaseId: lease.id, source: 'unit' };
-	}
-	return undefined;
+	// A tenant can have several leases, and different tenants can share a surname.
+	// Let the unit disambiguate them instead of picking whichever lease was listed first.
+	const named = context.leases.filter((lease) => lease.lastNames.some(contains));
+	if (named.length === 1) return { leaseId: named[0].id, source: 'name' };
+	const units = (named.length ? named : context.leases).filter((lease) =>
+		lease.unitNames.some(contains)
+	);
+	return units.length === 1 ? { leaseId: units[0].id, source: 'unit' } : undefined;
 }
 
 /**

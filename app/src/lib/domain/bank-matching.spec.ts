@@ -541,6 +541,19 @@ describe('rules', () => {
 		).toBeUndefined();
 	});
 
+	it('does not preselect a lease when the name or unit is ambiguous', () => {
+		const leases = [
+			{ id: 'a', lastNames: ['Schmidt'], unitNames: ['EG links'] },
+			{ id: 'b', lastNames: ['Schmidt'], unitNames: ['EG links'] }
+		];
+		const context = { rules: [], leaseByIban: new Map<string, string>(), leases };
+		for (const text of ['Schmidt', 'EG links', 'Schmidt EG links']) {
+			expect(
+				suggestLease({ ...transaction, counterpartName: '', purpose: text }, context)
+			).toBeUndefined();
+		}
+	});
+
 	it('suggests no lease for money paid out, even to a tenant', () => {
 		const leases = [{ id: 'l2', lastNames: ['Müller'], unitNames: ['Wohnung 2'] }];
 		const leaseByIban = new Map([['DE12500105175407324931', 'l1']]);
