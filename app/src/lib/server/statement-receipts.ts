@@ -8,7 +8,7 @@ import { selectInChunks } from './db/batch';
 import { documents } from './db/schema';
 import { renderReport, type Report } from './pdf';
 import { getStatement } from './statements';
-import { getStorage, type Storage } from './storage';
+import { getStorage, hasStoredObject, type Storage } from './storage';
 import { createZipStream, sanitizeFilename } from './zip';
 
 // The Belegpaket of a statement: one ZIP for the tenants' Belegeinsicht (§ 259 BGB) with an
@@ -57,14 +57,6 @@ export async function receiptCount(
 /** A file name for every system: path separators and reserved characters become underscores. */
 function safeName(name: string): string {
 	return sanitizeFilename(name, 'Beleg');
-}
-
-async function hasStoredObject(storage: Storage, key: string): Promise<boolean> {
-	if (storage.exists) return storage.exists(key);
-	const object = await storage.get(key);
-	if (!object) return false;
-	await object.body.cancel();
-	return true;
 }
 
 export type ReceiptPackage = {

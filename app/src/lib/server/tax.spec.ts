@@ -5,10 +5,11 @@ import type { Database } from './db';
 import { auditLog, expenses, taxYears, type ExpenseCategory } from './db/schema';
 import { createPayment } from './ledger';
 import { renderReport } from './pdf';
-import { getProperty } from './properties';
+import { getProperty, listProperties } from './properties';
 import {
 	csvResponse,
 	loadTaxOverview,
+	loadTaxOverviews,
 	saveDepreciation,
 	saveLoanInterest,
 	taxCsv,
@@ -54,6 +55,33 @@ beforeEach(async () => {
 });
 
 describe('loadTaxOverview', () => {
+	it('keeps rents, unit expenses, interest and years separate across groups of properties', async () => {
+		const other = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
+		const secondLease = await seedLease(db, 'a', other.unitId);
+		await createPayment(db, contextA, {
+			leaseId: secondLease,
+			date: '2025-06-03',
+			amount: 70000,
+			source: 'manual'
+		});
+		await expense('2025-05-01', 18000, 'maintenance', { propertyId: null, unitId: other.unitId });
+		await expense('2011-02-01', 30100, 'other');
+		await saveLoanInterest(db, contextA, other.propertyId, 2025, 12000);
+		for (let i = 0; i < 40; i++) await seedUnit(db, 'a', { propertyName: `Leerstand ${i}` });
+		const objects = await listProperties(db, 'a');
+		const reports = await loadTaxOverviews(db, 'a', objects, 2025);
+		expect(reports).toHaveLength(42);
+		const first = reports[0].page;
+		expect(first.incomeTotal).toBe(960000);
+		expect(first.costsTotal).toBe(0);
+		expect(first.years).toContain(2011);
+		const last = reports.at(-1)!;
+		expect(last.page).toEqual(await loadTaxOverview(db, 'a', last.property, 2025));
+		expect(last.page).toMatchObject({ incomeTotal: 70000, costsTotal: 30000, loanInterest: 12000 });
+		expect(last.page.years).not.toContain(2011);
+		expect(reports.slice(1, -1).every(({ page }) => page.result === 0)).toBe(true);
+	});
+
 	it('points out the expenses of the whole portfolio, of this account only', async () => {
 		await expense('2025-02-15', 210_00, 'management', { propertyId: null });
 		await db.insert(expenses).values({

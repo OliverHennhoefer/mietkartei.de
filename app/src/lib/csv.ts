@@ -167,6 +167,11 @@ export function toRecords(rows: string[][], headerIndex: number): Record<string,
 	return records;
 }
 
+/** Keep free text in spreadsheet reports from becoming formulas. Apply only to text fields. */
+export function csvText(value: string): string {
+	return /^\s*[=+@-]/.test(value) ? `'${value}` : value;
+}
+
 /** Escapes one cell for semicolon-separated CSV (RFC 4180). */
 export function csvCell(value: string): string {
 	return /[;"\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
