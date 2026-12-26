@@ -28,6 +28,7 @@ import type {
 	UserRole,
 	TaxReliefKind
 } from './server/db/schema';
+import type { CappingPercent } from './domain/comparative-rent';
 import type { GermanState } from './working-days';
 
 // German labels for the enums in the schema, so every page uses the same words.
@@ -93,6 +94,11 @@ export const propertyKindLabels: Record<PropertyKind, string> = {
 export const buildingUseLabels: Record<BuildingUse, string> = {
 	residential: 'Wohngebäude',
 	non_residential: 'Nichtwohngebäude'
+};
+
+export const cappingPercentLabels: Record<CappingPercent, string> = {
+	20: '20 % (Regelfall)',
+	15: '15 % (abgesenkt nach Landesverordnung)'
 };
 
 export const stateLabels: Record<GermanState, string> = {

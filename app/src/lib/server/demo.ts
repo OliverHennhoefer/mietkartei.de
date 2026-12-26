@@ -375,6 +375,7 @@ export async function createDemoData(
 			city: 'Berlin',
 			kind: 'building' as const,
 			state: 'BE' as const,
+			cappingPercent: 15 as const,
 			acquisitionDate: acquisition[lindenId],
 			// 640.000 € plus Grunderwerbsteuer, Notar, Grundbuch and Makler.
 			acquisitionCost: 736_000_00,
@@ -399,6 +400,7 @@ export async function createDemoData(
 			ownershipShare: 71.3,
 			ownershipShareTotal: 1000,
 			state: 'BB' as const,
+			cappingPercent: 15 as const,
 			acquisitionDate: acquisition[parkId],
 			acquisitionCost: 274_400_00,
 			loanAmount: 150_000_00,
@@ -420,6 +422,7 @@ export async function createDemoData(
 			ownershipShare: 48.6,
 			ownershipShareTotal: 1000,
 			state: 'BY' as const,
+			cappingPercent: 15 as const,
 			acquisitionDate: acquisition[rosenheimId],
 			acquisitionCost: 471_300_00,
 			loanAmount: 300_000_00,

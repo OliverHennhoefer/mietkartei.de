@@ -3,7 +3,12 @@
 	import FormSection from './FormSection.svelte';
 	import { cappingPercents, type CappingPercent } from '../domain/comparative-rent';
 	import { formatShareOf, parseDecimal } from '../format';
-	import { buildingUseLabels, propertyKindLabels, stateLabels } from '../labels';
+	import {
+		buildingUseLabels,
+		cappingPercentLabels,
+		propertyKindLabels,
+		stateLabels
+	} from '../labels';
 	import type { BuildingUse, PropertyKind } from '../server/db/schema';
 	import type { GermanState } from '../working-days';
 
@@ -91,7 +96,7 @@
 
 <FormSection
 	title="Adresse"
-	description="Das Bundesland bestimmt die Feiertage bei Fälligkeiten und Fristen."
+	description="Das Bundesland bestimmt die Feiertage bei Fälligkeiten und Fristen, die Kappungsgrenze den Spielraum bei Mieterhöhungen."
 >
 	<div class="form-wide">
 		<Field label="Straße und Hausnummer" error={errors?.street}>
@@ -145,7 +150,7 @@
 				<option
 					value={String(percent)}
 					selected={initial('cappingPercent', property?.cappingPercent ?? 20) === String(percent)}
-					>{percent} %</option
+					>{cappingPercentLabels[percent]}</option
 				>
 			{/each}
 		</select>

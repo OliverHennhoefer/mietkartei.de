@@ -20,13 +20,24 @@ test('uses the property cap in the forecast and preselects it for new demands', 
 	await page.getByRole('button', { name: 'Speichern' }).click();
 	await expect(page).toHaveURL(new RegExp(`/objekte/${propertyId}$`));
 
+	await page.goto(`/objekte/${propertyId}/lage`);
+	await expect(page.getByText('15 % in drei Jahren')).toBeVisible();
+
 	await page.goto(`/auswertung/prognose?objekt=${propertyId}`);
 	await expect(page.getByRole('row', { name: /Vergleichsmiete \(15 %\)/ })).toContainText(
 		'+90,00 €'
 	);
 	await page.goto(`/vertraege/${leaseId}/miethoehe`);
 	await expect(cap).toHaveValue('15');
+	await expect(page.getByText(/15 % \(am Objekt eingestellt\): höchstens 690,00\s€/)).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Am Objekt ändern' })).toHaveAttribute(
+		'href',
+		`/objekte/${propertyId}/bearbeiten`
+	);
 	await cap.selectOption('20');
+	await expect(
+		page.getByText(/20 % \(abweichend von 15 % am Objekt\): höchstens 720,00\s€/)
+	).toBeVisible();
 	await page.getByLabel('Neue Kaltmiete').fill('721');
 	await page.getByLabel('Ortsübliche Vergleichsmiete je m²').fill('12');
 	await page.getByLabel('Angaben zur Begründung').fill('Mietspiegel, Feld A');

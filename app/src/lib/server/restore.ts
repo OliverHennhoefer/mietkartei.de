@@ -205,7 +205,7 @@ function unknownFields(tables: ExportTables): string[] {
 /** Whether a value fits its column as the app writes it. Null fits where the column allows it. */
 function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
 	if (value === null) return !column.notNull;
-	if (column === properties.cappingPercent)
+	if (column === properties.cappingPercent || column === schema.rentChanges.cappingPercent)
 		return cappingPercents.some((percent) => percent === value);
 	switch (column.columnType) {
 		case 'SQLiteInteger':

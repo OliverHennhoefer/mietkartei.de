@@ -425,6 +425,7 @@ describe('restoreExport', () => {
 		const exported = await collect(source, 'a');
 		const { payments, leases, units } = exported.tables;
 		exported.tables.properties[0].cappingPercent = 25;
+		exported.tables.rent_changes[0].cappingPercent = 25;
 		payments[0].amount = '12,50';
 		payments[1].date = '31.12.2025';
 		leases[0].startDate = '2025-02-30';
@@ -438,6 +439,7 @@ describe('restoreExport', () => {
 				'payments.amount',
 				'payments.date',
 				'properties.cappingPercent',
+				'rent_changes.cappingPercent',
 				'leases.startDate',
 				'units.kind',
 				'units.name'

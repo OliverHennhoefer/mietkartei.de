@@ -13,16 +13,20 @@
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth, isIsoDate } from '#lib/dates.ts';
 	import {
+		cappedRent,
+		cappingBase,
 		cappingPercents,
 		comparativeEffectiveFrom,
 		consentDeadline,
 		lawsuitDeadline,
-		perSquareMetre
+		perSquareMetre,
+		type CappingPercent
 	} from '#lib/domain/comparative-rent.ts';
 	import { effectiveFrom, formatIndexValue, formatPercent } from '#lib/domain/index-rent.ts';
 	import { formatArea } from '#lib/format.ts';
-	import { rentOn, total } from '#lib/domain/rents.ts';
+	import { rentOn, total, unitRent } from '#lib/domain/rents.ts';
 	import {
+		cappingPercentLabels,
 		comparisonSourceLabels,
 		heatingCostValueLabels,
 		operatingCostValueLabels,
@@ -109,11 +113,6 @@
 		}
 		return details;
 	});
-	const capNote = $derived(
-		comparative.parkingRent > 0
-			? `für die Wohnung drei Jahre vor dem ${formatDate(comparative.validFrom)}; die Miete für Garage/Stellplatz bleibt unverändert`
-			: `drei Jahre vor dem ${formatDate(comparative.validFrom)}`
-	);
 	const demanded = $derived(
 		data.changes.find((change) => change.status === 'proposed' && change.reason === 'comparative')
 	);
@@ -122,13 +121,57 @@
 	const consentErrors = $derived(errorsFor('consent'));
 	const consentValues = $derived(valuesFor('consent'));
 	let demandDeliveredOn = $state(untrack(() => demandValues?.deliveredOn ?? data.today));
+	let demandCapping = $state(
+		untrack(() => demandValues?.cappingPercent ?? String(comparative.cappingPercent))
+	);
 	let demandSource = $state(
 		untrack(() => demandValues?.comparisonSource ?? ('rent_index' as string))
 	);
+	let demandLeaseId = untrack(() => lease.id);
+	$effect(() => {
+		if (lease.id !== demandLeaseId) {
+			demandLeaseId = lease.id;
+			demandDeliveredOn = demandValues?.deliveredOn ?? data.today;
+			demandCapping = demandValues?.cappingPercent ?? String(comparative.cappingPercent);
+			demandSource = demandValues?.comparisonSource ?? 'rent_index';
+		}
+	});
 	const demandDue = $derived(
 		isIsoDate(demandDeliveredOn)
 			? comparativeEffectiveFrom(demandDeliveredOn, comparative.lastChange)
 			: undefined
+	);
+	// While the demand form is open, preview the cap for the chosen delivery date and rate.
+	const editingDemand = $derived(!demanded && !comparative.refusal);
+	const activeCapPercent = $derived<CappingPercent>(
+		editingDemand && demandCapping === '15'
+			? 15
+			: editingDemand && demandCapping === '20'
+				? 20
+				: comparative.cappingPercent
+	);
+	const activeCapValidFrom = $derived(
+		editingDemand && demandDue ? demandDue : comparative.validFrom
+	);
+	const activeRentThen = $derived(
+		rentOn(data.changes, activeCapValidFrom) ?? rentOn(data.changes, '9999-12-31')
+	);
+	const activeParkingRent = $derived(activeRentThen?.parkingRent ?? comparative.parkingRent);
+	const activeCapBase = $derived(
+		activeRentThen ? cappingBase(data.changes, activeCapValidFrom) : undefined
+	);
+	const activeCap = $derived(
+		activeCapBase !== undefined ? cappedRent(activeCapBase, activeCapPercent) : undefined
+	);
+	const activeCapRoom = $derived(
+		activeCap !== undefined && activeRentThen
+			? Math.max(0, activeCap - unitRent(activeRentThen))
+			: undefined
+	);
+	const capNote = $derived(
+		activeParkingRent > 0
+			? `für die Wohnung drei Jahre vor dem ${formatDate(activeCapValidFrom)}; die Miete für Garage/Stellplatz bleibt unverändert`
+			: `drei Jahre vor dem ${formatDate(activeCapValidFrom)}`
 	);
 	const sourceHints: Record<string, string> = {
 		rent_index:
@@ -459,21 +502,29 @@
 				{#if rentDetails.length > 0}({rentDetails.join('; ')}){/if}
 			</dd>
 		{/if}
-		{#if comparative.lastChange && comparative.demandFrom}
+		{#if comparative.lastChange}
 			<dt>Letzte Erhöhung</dt>
 			<dd>
-				{formatDate(comparative.lastChange)}. Bei {comparative.cappingPercent} % Kappungsgrenze ist ein
-				neues Verlangen frühestens ab dem {formatDate(comparative.demandFrom)} möglich (§ 558 Abs. 1 und
-				3 BGB).
+				{formatDate(comparative.lastChange)}{#if comparative.demandFrom}. Bei {comparative.cappingPercent}
+					% Kappungsgrenze ist ein neues Verlangen frühestens ab dem {formatDate(
+						comparative.demandFrom
+					)} möglich (§ 558 Abs. 1 und 3 BGB).{/if}
 			</dd>
 		{/if}
-		{#if comparative.caps && comparative.capBase !== undefined}
+		{#if activeCap !== undefined && activeCapBase !== undefined}
 			<dt>Kappungsgrenze</dt>
 			<dd>
-				höchstens <Money cents={comparative.caps[20]} /> (20 %) oder <Money
-					cents={comparative.caps[15]}
-				/> (15 %), ausgehend von <Money cents={comparative.capBase} />
-				{capNote}
+				{activeCapPercent} % ({activeCapPercent === comparative.cappingPercent
+					? 'am Objekt eingestellt'
+					: `abweichend von ${comparative.cappingPercent} % am Objekt`}): höchstens <Money
+					cents={activeCap}
+				/>{#if activeCapRoom === 0}
+					(ausgeschöpft){:else if activeCapRoom !== undefined}
+					(bis zu <Money cents={activeCapRoom} signed />){/if}, ausgehend von <Money
+					cents={activeCapBase}
+				/>
+				{capNote}.
+				<a href="/objekte/{lease.property.id}/bearbeiten">Am Objekt ändern</a>
 			</dd>
 		{/if}
 	</dl>
@@ -591,14 +642,11 @@
 			>
 				<select
 					name="cappingPercent"
+					bind:value={demandCapping}
 					aria-invalid={demandErrors?.cappingPercent ? 'true' : undefined}
 				>
 					{#each cappingPercents as percent (percent)}
-						<option
-							value={String(percent)}
-							selected={(demandValues?.cappingPercent ?? String(comparative.cappingPercent)) ===
-								String(percent)}>{percent} %</option
-						>
+						<option value={String(percent)}>{cappingPercentLabels[percent]}</option>
 					{/each}
 				</select>
 			</Field>
