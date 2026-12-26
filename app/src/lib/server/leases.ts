@@ -342,7 +342,7 @@ export function termsOverlap(
  * The start of another lease that holds one of the units (as main or extra unit) on a day of the
  * term: two leases of one unit at once would split its operating costs between them.
  */
-async function overlappingLease(
+export async function overlappingLease(
 	db: Database,
 	accountId: string,
 	term: { unitIds: string[]; startDate: IsoDate; endDate: IsoDate | null },

@@ -16,7 +16,11 @@
 		dismissed: boolean;
 	};
 
-	let { hints, title = 'Hinweise' }: { hints: Hint[]; title?: string } = $props();
+	let {
+		hints,
+		title = 'Hinweise',
+		blockingLabel = 'blockiert die Freigabe'
+	}: { hints: Hint[]; title?: string; blockingLabel?: string } = $props();
 
 	// Closed (true) or shown again (false) on this page before the server has the hints anew.
 	let changed = $state<Record<string, boolean>>({});
@@ -93,7 +97,7 @@
 				<li>
 					<div class="hint">
 						<span>
-							{#if hint.blocking}<Badge tone="danger">blockiert die Freigabe</Badge>{/if}
+							{#if hint.blocking}<Badge tone="danger">{blockingLabel}</Badge>{/if}
 							{#if hint.href}
 								<a href={hint.href}>{hint.message}</a>
 							{:else}

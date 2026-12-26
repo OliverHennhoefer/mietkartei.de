@@ -25,6 +25,7 @@ import {
 	appointmentSlots,
 	appointmentBookings,
 	associationStatements,
+	taxSelfUse,
 	taxYears,
 	invitations,
 	leasePersons,
@@ -115,6 +116,7 @@ export const QUOTAS = {
 	},
 	/** One per property and year. */
 	taxYears: { table: taxYears, max: 50_000, label: 'Steuerjahre' },
+	taxSelfUse: { table: taxSelfUse, max: 50_000, label: 'Zeiträume der Eigennutzung' },
 	/** Closed invitations stay until a month after their expiry; this bounds them in between. */
 	invitations: { table: invitations, max: 500, label: 'Einladungen' },
 	/** Requests to change an email address; each user may make five a day. */

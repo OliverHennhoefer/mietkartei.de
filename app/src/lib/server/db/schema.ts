@@ -985,6 +985,12 @@ export const expenses = sqliteTable(
 		amount: integer('amount').notNull(),
 		category: text('category', { enum: expenseCategories }).notNull(),
 		description: text('description').notNull(),
+		/** Explicit rental percentage, otherwise use the unit or property in the year paid. */
+		taxRentalShare: real('tax_rental_share'),
+		/** § 82b EStDV. Null for immediate deduction, otherwise 2–5 years. */
+		maintenanceYears: integer('maintenance_years'),
+		/** Year in which the outstanding balance is deducted under § 82b (2). */
+		maintenanceEndYear: integer('maintenance_end_year'),
 		/** The bank transaction the expense was assigned from. */
 		bankTransactionId: text('bank_transaction_id').references(() => bankTransactions.id, {
 			// Checked at the end of the batch, so deleting the whole account still works; a bank
@@ -1638,9 +1644,15 @@ export const associationStatements = sqliteTable(
 		feesDue: integer('fees_due').notNull(),
 		/**
 		 * Entnahme aus der Erhaltungsrücklage: the unit's share of what the Verwalter spent from the
-		 * reserve on Erhaltung in the year. Deductible for tax in that year, unlike the Zuführung.
+		 * reserve on Erhaltung in the year. A withdrawal can be spread under § 82b EStDV.
 		 */
 		reserveWithdrawal: integer('reserve_withdrawal').notNull().default(0),
+		/** Rental percentage of the withdrawal, otherwise use the property share. */
+		taxRentalShare: real('tax_rental_share'),
+		/** Years to spread the withdrawal under § 82b EStDV (2–5), null for immediate deduction. */
+		maintenanceYears: integer('maintenance_years'),
+		/** Year of early deduction of the outstanding withdrawal balance under § 82b (2). */
+		maintenanceEndYear: integer('maintenance_end_year'),
 		/** The Abrechnungsspitze the Verwalter printed; positive = Nachzahlung, negative = Guthaben. */
 		statedBalance: integer('stated_balance'),
 		note: text('note'),
@@ -1652,10 +1664,27 @@ export const associationStatements = sqliteTable(
 	]
 );
 
-/**
- * What the tax overview of a property needs per calendar year beyond the bookings: the interest
- * of the year from the bank's Zinsbescheinigung, for Darlehensraten booked as loan_payment.
- */
+/** Explicit private use of a unit for the Anlage V. Vacancy alone says nothing about intent. */
+export const taxSelfUse = sqliteTable(
+	'tax_self_use',
+	{
+		id: id(),
+		accountId: accountId(),
+		unitId: text('unit_id')
+			.notNull()
+			.references(() => units.id, { onDelete: 'no action' }),
+		startDate: text('start_date').notNull(),
+		/** Inclusive, null for ongoing use. */
+		endDate: text('end_date'),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('tax_self_use_account_id_idx').on(table.accountId),
+		uniqueIndex('tax_self_use_unit_start_unique').on(table.unitId, table.startDate)
+	]
+);
+
+/** What the tax overview of a property needs per calendar year beyond the bookings. */
 export const taxYears = sqliteTable(
 	'tax_years',
 	{
@@ -1667,6 +1696,8 @@ export const taxYears = sqliteTable(
 		year: integer('year').notNull(),
 		/** Schuldzinsen of the year in cents; null = not entered. */
 		loanInterest: integer('loan_interest'),
+		/** Override for shared costs, in percent. Null uses area and days of private use. */
+		rentalShare: real('rental_share'),
 		createdAt: createdAt()
 	},
 	(table) => [

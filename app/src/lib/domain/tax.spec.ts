@@ -65,6 +65,176 @@ function input(overrides: Partial<TaxInput> = {}): TaxInput {
 const line = (overview: ReturnType<typeof taxOverview>, key: string) =>
 	[...overview.income, ...overview.costs].find((row) => row.key === key);
 
+describe('rental shares and § 82b EStDV', () => {
+	const units: TaxInput['units'] = [
+		{ id: 'flat', kind: 'apartment', floorArea: 60 },
+		{ id: 'private', kind: 'apartment', floorArea: 40 },
+		{ id: 'garage', kind: 'parking', floorArea: 20 }
+	];
+	const selfUse = [{ unitId: 'private', startDate: '2024-06-01', endDate: null }];
+	const repair = { ...expense('2025-03-15', 10_000_01, 'maintenance'), maintenanceYears: 3 };
+
+	it('keeps rent and directly assigned costs separate from common costs and private use', () => {
+		const overview = taxOverview(
+			input({
+				units,
+				selfUse,
+				loanInterest: 500_00,
+				expenses: [
+					{ ...expense('2025-03-01', 120_00, 'maintenance'), unitId: 'flat' },
+					{ ...expense('2025-03-01', 500_00, 'maintenance'), unitId: 'private' },
+					{ ...expense('2025-03-01', 10_00, 'operating_costs'), unitId: 'garage' },
+					expense('2025-03-01', 800_00, 'management'),
+					expense('2025-02-01', 1_000_00, 'loan_payment'),
+					expense('2025-01-01', 100_00, 'loan_interest'),
+					{ ...expense('2025-02-01', 30_00, 'other'), taxRentalShare: 100 },
+					{ ...expense('2025-02-01', 80_00, 'other'), taxRentalShare: 0 }
+				]
+			})
+		);
+		expect(overview.usage.rentalShare).toBe(60);
+		expect(overview.incomeTotal).toBe(9_600_00);
+		expect(overview.depreciation?.amount).toBe(6_000_00);
+		expect(line(overview, 'depreciation')?.entries).toEqual([
+			{
+				label: `2 % von ${formatCents(300_000_00)} · davon 60 % für die Vermietung`,
+				amount: 3_600_00
+			}
+		]);
+		expect(Object.fromEntries(overview.costs.map((row) => [row.key, row.amount]))).toEqual({
+			depreciation: 3_600_00,
+			interest: 360_00,
+			maintenance: 120_00,
+			allocatedCosts: 10_00,
+			unallocatedCosts: 480_00,
+			otherCosts: 30_00
+		});
+		expect(overview.nonDeductible).toMatchObject([
+			{ label: 'Tilgung in den Darlehensraten', amount: 500_00 },
+			{ label: 'Privatanteil', amount: 3_540_00 }
+		]);
+		expect(overview.result).toBe(5_000_00);
+	});
+
+	it('counts inclusive use days once, even over New Year, leap day and the purchase date', () => {
+		const periods = [
+			{ unitId: 'flat', startDate: '2023-12-01', endDate: '2024-02-28' },
+			{ unitId: 'flat', startDate: '2024-02-10', endDate: '2024-02-11' },
+			{ unitId: 'flat', startDate: '2024-02-28', endDate: '2024-02-29' }
+		];
+		const mixed = input({
+			units: units.slice(0, 1),
+			year: 2024,
+			selfUse: periods,
+			expenses: [{ ...expense('2024-04-01', 366_00, 'maintenance'), unitId: 'flat' }]
+		});
+		const full = taxOverview(mixed);
+		expect(full.usage.units[0].privateDays).toBe(60);
+		expect(line(full, 'maintenance')?.amount).toBe(306_00);
+		const partial = taxOverview({
+			...mixed,
+			property: { ...property, acquisitionDate: '2024-02-29' }
+		});
+		expect(partial.usage).toMatchObject({ days: 307, units: [{ privateDays: 1 }] });
+		expect(taxOverview({ ...mixed, year: 2025 }).usage.rentalShare).toBe(100);
+	});
+
+	it('withholds unknown common shares, preserves direct costs and accepts a manual annual share', () => {
+		const mixed = input({
+			units: [...units, { id: 'empty', kind: 'commercial' }],
+			selfUse,
+			expenses: [repair, { ...expense('2025-04-01', 100_00, 'other'), unitId: 'empty' }]
+		});
+		const missing = taxOverview(mixed);
+		expect(missing.usage.rentalShare).toBeNull();
+		expect(missing.costsTotal).toBe(100_00);
+		expect(missing.findings).toContainEqual(
+			expect.objectContaining({ code: 'rental-share-missing', blocking: true })
+		);
+		const fixed = taxOverview({ ...mixed, rentalShares: new Map([[2025, 75.5]]) });
+		expect(fixed.maintenancePlans[0].base).toBe(7_550_01);
+		expect(fixed.findings).toEqual([]);
+		// In the next year a manual share cannot fill in the missing basis of a previous year.
+		const next = taxOverview({ ...mixed, year: 2026, rentalShares: new Map([[2026, 100]]) });
+		expect(next.findings[0].message).toContain('2025');
+		expect(next.maintenancePlans).toEqual([]);
+	});
+
+	it('distributes the original rental share exactly once with the extra cent in the first year', () => {
+		const forYear = (year: number) =>
+			taxOverview(
+				input({
+					year,
+					units,
+					selfUse,
+					expenses: [repair],
+					rentalShares: new Map([
+						[2026, 20],
+						[2027, 0]
+					])
+				})
+			);
+		const first = forYear(2025);
+		expect(line(first, 'maintenance')).toBeUndefined();
+		expect(line(first, 'distributedMaintenance')?.amount).toBe(2_000_01);
+		expect(first.maintenancePlans).toMatchObject([
+			{ base: 6_000_01, current: 2_000_01, remaining: 4_000_00 }
+		]);
+		expect(forYear(2026).maintenancePlans[0]).toMatchObject({
+			current: 2_000_00,
+			remaining: 2_000_00
+		});
+		expect(forYear(2027).maintenancePlans[0]).toMatchObject({ current: 2_000_00, remaining: 0 });
+		expect(forYear(2024).maintenancePlans).toEqual([]);
+		expect(forYear(2028).maintenancePlans).toEqual([]);
+	});
+
+	it('takes only the outstanding balance on early termination and flags the end of letting for review', () => {
+		const paid = { ...repair, maintenanceYears: 5, taxRentalShare: 50 };
+		const mixed = input({ year: 2026, expenses: [paid], rentalShares: new Map([[2026, 0]]) });
+		expect(taxOverview(mixed).findings[0].code).toBe('maintenance-review');
+		const ended = { ...mixed, expenses: [{ ...paid, maintenanceEndYear: 2026 }] };
+		expect(taxOverview(ended).maintenancePlans[0]).toMatchObject({
+			current: 4_000_00,
+			remaining: 0
+		});
+		expect(taxOverview({ ...ended, year: 2027 }).maintenancePlans).toEqual([]);
+	});
+
+	it('splits WEG costs after taking out the reserve and keeps withdrawals distinct from special levies', () => {
+		const mixed = input({
+			year: 2025,
+			units,
+			selfUse,
+			associationStatements: [
+				{
+					periodStart: '2025-01-01',
+					allocableCosts: 600_00,
+					nonAllocableCosts: 200_00,
+					reserveContribution: 200_00,
+					reserveWithdrawal: 1_000_00,
+					maintenanceYears: 2
+				}
+			],
+			expenses: [
+				expense('2025-01-01', 1_000_00, 'association_fee'),
+				{ ...expense('2025-01-01', 400_00, 'special_levy'), maintenanceYears: 4 },
+				{ ...expense('2025-01-01', -1_01, 'maintenance'), maintenanceYears: 2, taxRentalShare: 50 },
+				{ ...expense('2025-01-01', 1_01, 'maintenance'), taxRentalShare: 50 }
+			]
+		});
+		const first = taxOverview(mixed);
+		expect(line(first, 'maintenance')).toBeUndefined();
+		expect(line(first, 'allocatedCosts')?.amount).toBe(360_00);
+		expect(line(first, 'unallocatedCosts')?.amount).toBe(120_00);
+		expect(first.maintenancePlans).toHaveLength(2);
+		expect(line(first, 'distributedMaintenance')?.amount).toBe(360_00);
+		expect(line(taxOverview({ ...mixed, year: 2027 }), 'distributedMaintenance')?.amount).toBe(
+			60_00
+		);
+	});
+});
+
 describe('depreciationFor', () => {
 	it('starts with the month of acquisition and stops at the building value', () => {
 		// 300.000 € building, 6.000 € a year; 2020 from April = 9 months.

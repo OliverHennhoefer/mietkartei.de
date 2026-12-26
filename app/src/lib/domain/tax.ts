@@ -2,6 +2,13 @@ import { formatNumber } from '../format';
 import { formatCents as money } from '../money';
 import type { ExpenseCategory, RentChargeKind } from '../server/db/schema';
 import type { UnitKind } from '../units';
+import {
+	allocateTaxCosts,
+	type SharedCost,
+	type TaxAllocation,
+	type TaxSelfUse,
+	type TaxTreatment
+} from './tax-allocation';
 
 // Die Steuerübersicht: what one property brought in and cost in a calendar year, sorted into the
 // lines of the Anlage V (Einkünfte aus Vermietung und Verpachtung). Pure: the server module loads
@@ -23,6 +30,9 @@ export const taxLines = {
 	depreciation: { line: 33, label: 'AfA Gebäude' },
 	interest: { line: 46, label: 'Schuldzinsen' },
 	maintenance: { line: 55, label: 'Erhaltungsaufwendungen, voll abzuziehen' },
+	// The form distinguishes the year paid and several previous years. Keep the statutory
+	// reference and the original year rather than assigning every instalment to line 55.
+	distributedMaintenance: { line: '§ 82b', label: 'Verteilte Erhaltungsaufwendungen (EStDV)' },
 	allocatedCosts: { line: 73, label: 'Umgelegte Kosten' },
 	unallocatedCosts: { line: 76, label: 'Nicht umgelegte Kosten' },
 	otherCosts: { line: 80, label: 'Sonstige Kosten' }
@@ -43,6 +53,7 @@ export const costLineKeys = [
 	'depreciation',
 	'interest',
 	'maintenance',
+	'distributedMaintenance',
 	'allocatedCosts',
 	'unallocatedCosts',
 	'otherCosts'
@@ -59,7 +70,7 @@ export type TaxProperty = {
 	depreciationRate: number | null;
 };
 
-export type TaxUnit = { id: string; kind: UnitKind };
+export type TaxUnit = { id: string; kind: UnitKind; name?: string; floorArea?: number | null };
 
 export type TaxLease = { id: string; unitId: string };
 
@@ -79,15 +90,17 @@ export type TaxCharge = {
 
 export type TaxPayment = { leaseId: string; date: string; amount: number };
 
-export type TaxExpense = {
+export type TaxExpense = TaxTreatment & {
 	id: string;
+	unitId?: string | null;
 	date: string;
 	amount: number;
 	category: ExpenseCategory;
 	description: string;
 };
 
-export type TaxAssociationStatement = {
+export type TaxAssociationStatement = TaxTreatment & {
+	id?: string;
 	periodStart: string;
 	allocableCosts: number;
 	nonAllocableCosts: number;
@@ -113,6 +126,9 @@ export type TaxInput = {
 	portfolioExpenses: readonly { date: string; amount: number }[];
 	/** Schuldzinsen of the year from the Zinsbescheinigung; null = not entered. */
 	loanInterest: number | null;
+	selfUse?: readonly TaxSelfUse[];
+	/** Manually specified percentages of shared costs, keyed by calendar year. */
+	rentalShares?: ReadonlyMap<number, number>;
 };
 
 /** One amount on a line, with where it comes from. */
@@ -120,7 +136,7 @@ export type TaxEntry = { label: string; amount: number };
 
 export type TaxLine = {
 	key: TaxLineKey;
-	line: number;
+	line: number | '§ 82b';
 	label: string;
 	amount: number;
 	entries: TaxEntry[];
@@ -159,6 +175,9 @@ export type TaxDepreciation = {
 export type TaxNonDeductible = { label: string; amount: number; reason: string };
 
 export type TaxFindingCode =
+	| 'rental-share-missing'
+	| 'self-use-overlap'
+	| 'maintenance-review'
 	| 'depreciation-missing'
 	| 'interest-missing'
 	| 'association-missing'
@@ -166,9 +185,9 @@ export type TaxFindingCode =
 	| 'acquisition-related'
 	| 'portfolio-expenses';
 
-export type TaxFinding = { code: TaxFindingCode; message: string };
+export type TaxFinding = { code: TaxFindingCode; message: string; blocking?: boolean };
 
-export type TaxOverview = {
+export type TaxOverview = TaxAllocation & {
 	year: number;
 	income: TaxLine[];
 	costs: TaxLine[];
@@ -434,9 +453,13 @@ export function taxOverview(input: TaxInput): TaxOverview {
 			.filter((expense) => expense.category === category)
 			.reduce((total, expense) => total + expense.amount, 0);
 
+	const shared: SharedCost[] = [];
+	const common = (key: TaxLineKey, label: string, amount: number) => {
+		if (amount !== 0) shared.push({ key, label, amount });
+	};
 	const depreciation = depreciationFor(input.property, year);
 	if (depreciation) {
-		add(
+		common(
 			'depreciation',
 			`${formatNumber(input.property.depreciationRate!)} % von ${money(depreciation.base)}${depreciation.months < 12 ? `, ${depreciation.months} Monate` : ''}`,
 			depreciation.amount
@@ -449,10 +472,9 @@ export function taxOverview(input: TaxInput): TaxOverview {
 		});
 	}
 
-	add('interest', 'Darlehenszinsen', sum('loan_interest'));
 	const loanPayments = sum('loan_payment');
 	if (input.loanInterest !== null) {
-		add('interest', 'Zinsen laut Zinsbescheinigung', input.loanInterest);
+		common('interest', 'Zinsen laut Zinsbescheinigung', input.loanInterest);
 		if (loanPayments !== 0) {
 			nonDeductible.push({
 				label: 'Tilgung in den Darlehensraten',
@@ -480,8 +502,6 @@ export function taxOverview(input: TaxInput): TaxOverview {
 		});
 	}
 
-	add('maintenance', 'Instandhaltung und Reparaturen', sum('maintenance'));
-	add('maintenance', 'Sonderumlagen für Erhaltung', sum('special_levy'));
 	const levyReserve = sum('special_levy_reserve');
 	if (levyReserve !== 0) {
 		nonDeductible.push({
@@ -498,10 +518,6 @@ export function taxOverview(input: TaxInput): TaxOverview {
 			reason: 'Herstellungs- oder Anschaffungskosten, über die AfA abzuschreiben'
 		});
 	}
-
-	add('allocatedCosts', 'Betriebskosten', sum('operating_costs'));
-	add('unallocatedCosts', 'Verwaltung, Beratung und Gebühren', sum('management'));
-	add('otherCosts', 'Sonstiges', sum('other'));
 
 	// Hausgeld: what was paid less the Zuführung zur Rücklage, split like the Verwalter's costs;
 	// what the Verwalter spent from the reserve counts as Erhaltung.
@@ -520,13 +536,8 @@ export function taxOverview(input: TaxInput): TaxOverview {
 		);
 		const deductible = fees - reserve;
 		const allocated = share(deductible, allocable, allocable + nonAllocable);
-		add('allocatedCosts', 'Hausgeld, umlagefähiger Anteil', allocated);
-		add('unallocatedCosts', 'Hausgeld, nicht umlagefähiger Anteil', deductible - allocated);
-		add(
-			'maintenance',
-			'Entnahme aus der Erhaltungsrücklage',
-			total((row) => row.reserveWithdrawal)
-		);
+		common('allocatedCosts', 'Hausgeld, umlagefähiger Anteil', allocated);
+		common('unallocatedCosts', 'Hausgeld, nicht umlagefähiger Anteil', deductible - allocated);
 		if (reserve !== 0) {
 			nonDeductible.push({
 				label: 'Zuführung zur Erhaltungsrücklage',
@@ -535,12 +546,14 @@ export function taxOverview(input: TaxInput): TaxOverview {
 			});
 		}
 	} else if (fees !== 0) {
-		add('unallocatedCosts', 'Hausgeld', fees);
+		common('unallocatedCosts', 'Hausgeld', fees);
 		findings.push({
 			code: 'association-missing',
-			message: `Für ${year} ist keine Hausgeldabrechnung erfasst. Das gezahlte Hausgeld steht deshalb voll in Zeile 76, ohne die Zuführung zur Erhaltungsrücklage abzuziehen und ohne Aufteilung in umgelegte und nicht umgelegte Kosten.`
+			message: `Für ${year} ist keine Hausgeldabrechnung erfasst. Das gezahlte Hausgeld fließt deshalb in Zeile 76 ein, ohne die Zuführung zur Erhaltungsrücklage abzuziehen und ohne Aufteilung in umgelegte und nicht umgelegte Kosten.`
 		});
 	}
+
+	const allocation = allocateTaxCosts(input, shared, add, nonDeductible, findings);
 
 	const portfolio = input.portfolioExpenses.filter((expense) => inYear(expense.date, year));
 	const portfolioTotal = portfolio.reduce((total, expense) => total + expense.amount, 0);
@@ -595,6 +608,7 @@ export function taxOverview(input: TaxInput): TaxOverview {
 	const incomeTotal = income.reduce((total, line) => total + line.amount, 0);
 	const costsTotal = costs.reduce((total, line) => total + line.amount, 0);
 	return {
+		...allocation,
 		year,
 		income,
 		costs,

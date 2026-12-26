@@ -196,7 +196,13 @@ export async function updateAssociationStatement(
 	await runBatch(db, [
 		db
 			.update(associationStatements)
-			.set(input)
+			.set({
+				...input,
+				...(input.reserveWithdrawal === 0 ||
+				existing.periodStart.slice(0, 4) !== input.periodStart.slice(0, 4)
+					? { taxRentalShare: null, maintenanceYears: null, maintenanceEndYear: null }
+					: {})
+			})
 			.where(and(eq(associationStatements.accountId, accountId), eq(associationStatements.id, id))),
 		auditEntry(
 			db,

@@ -100,3 +100,71 @@ test('sorts a year of an Eigentumswohnung into the lines of the Anlage V', async
 		'Werbungskosten;46;Schuldzinsen;Zinsen laut Zinsbescheinigung;2.100,00'
 	);
 });
+
+test('splits a shared repair once, carries the rental part forward and can undo the election', async ({
+	page
+}) => {
+	const year = new Date().getFullYear() - 2;
+	const { propertyId } = await seedLease(page.request, {
+		unit: { name: 'OG vermietet', floorArea: 60 },
+		lease: { startDate: `${year}-01-01` }
+	});
+	const {
+		ids: [unitId]
+	} = await seedRows(page.request, 'units', [
+		{ propertyId, name: 'EG privat', kind: 'apartment', floorArea: 40 }
+	]);
+	await seedRows(page.request, 'expenses', [
+		{
+			propertyId,
+			date: `${year}-04-01`,
+			category: 'maintenance',
+			description: 'Dachreparatur',
+			amount: 1_000_000
+		},
+		{
+			propertyId,
+			unitId,
+			date: `${year}-10-10`,
+			category: 'other',
+			description: 'Briefkasten',
+			amount: 3000
+		}
+	]);
+	const path = `/objekte/${propertyId}/steuer`;
+	await page.goto(`${path}?jahr=${year}`);
+	await page.waitForLoadState('networkidle');
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.getByText('Eigennutzung und Vermietungsanteil').click();
+	await page.getByLabel('Selbst genutzte Einheit').selectOption(unitId);
+	await page.getByRole('button', { name: 'Eigennutzung speichern' }).click();
+	await expect(page.getByText(/60 % für gemeinsame Kosten/)).toBeVisible();
+	await expect(page.getByText(/Eigennutzung und Mietvertrag überschneiden/)).toHaveCount(0);
+	const costs = page.getByRole('region', { name: 'Werbungskosten', exact: true });
+	await expect(costs).toContainText('6.000,00 €');
+	await expect(costs).not.toContainText('Sonstige Kosten');
+	await page.getByText('Ausgaben aufteilen', { exact: false }).first().click();
+	await page.locator('summary').filter({ hasText: 'Dachreparatur' }).click();
+	await page.getByLabel(`Erhaltungsaufwand ab ${year}`).selectOption('3');
+	await expect(page.getByLabel('Vorzeitiger Restabzug')).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await page.getByRole('button', { name: 'Aufteilung speichern' }).click();
+	const plan = page.getByRole('region', { name: /Verteilter Erhaltungsaufwand/ });
+	await expect(plan).toContainText('4.000,00 €');
+	await expect(costs).toContainText('2.000,00 €');
+	await expect(costs).not.toContainText('voll abzuziehen');
+	await page.getByRole('combobox', { name: 'Jahr', exact: true }).selectOption(String(year + 1));
+	await expect(plan).toContainText(`Rest nach ${year + 1} 2.000,00 €`);
+	await expect(costs).toContainText('2.000,00 €');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	const pdf = await page.request.get(`${path}/pdf?jahr=${year + 1}`);
+	expect(await pdfText(await pdf.body())).toContain('Dachreparatur');
+	const csv = await page.request.get(`${path}/csv?jahr=${year + 1}`);
+	expect(await csv.text()).toContain(`Jahresbetrag ${year + 1};2.000,00`);
+	await page.getByRole('link', { name: /Im Zahlungsjahr/ }).click();
+	await expect(page.getByLabel(`Erhaltungsaufwand ab ${year}`)).toHaveValue('3');
+	await page.getByLabel(`Erhaltungsaufwand ab ${year}`).selectOption('');
+	await page.getByRole('button', { name: 'Aufteilung speichern' }).click();
+	await expect(costs).toContainText('6.000,00 €');
+	await expect(plan).toHaveCount(0);
+});

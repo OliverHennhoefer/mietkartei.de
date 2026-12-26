@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { formatCsv } from '../csv';
 import { formatDate, monthOf, today } from '../dates';
 import {
@@ -8,6 +8,7 @@ import {
 	type TaxLine,
 	type TaxOverview
 } from '../domain/tax';
+import { shareLabel, usageSummary } from '../domain/tax-allocation';
 import { formatNumber, personName } from '../format';
 import { formatCents, formatCentsPlain } from '../money';
 import { unitKindLabels } from '../units';
@@ -23,6 +24,7 @@ import {
 	payments,
 	properties,
 	rentCharges,
+	taxSelfUse,
 	taxYears,
 	tenants,
 	units
@@ -45,17 +47,27 @@ export type TaxLeaseRow = TaxLeaseIncome & { label: string };
 export type TaxPage = Omit<TaxOverview, 'leases'> & {
 	leases: TaxLeaseRow[];
 	loanInterest: number | null;
+	selfUse: {
+		id: string;
+		unitId: string;
+		startDate: string;
+		endDate: string | null;
+		conflict: boolean;
+	}[];
 	/** The years to choose from, newest first. */
 	years: number[];
 };
 
 export type TaxPropertyRow = typeof properties.$inferSelect;
 
-/** The years with bookings of the property, plus the current and the last one, newest first. */
+/** Include intervening years without cash movements: a § 82b instalment may still fall due. */
 function yearsOf(dates: readonly string[], current: number): number[] {
-	const years = new Set([current, current - 1]);
-	for (const date of dates) years.add(Number(date.slice(0, 4)));
-	return [...years].filter((year) => year >= 1900 && year <= current).sort((a, b) => b - a);
+	let first = current - 1;
+	for (const date of dates) {
+		const year = Number(date.slice(0, 4));
+		if (year >= 1900 && year < first) first = year;
+	}
+	return Array.from({ length: current - first + 1 }, (_, i) => current - i);
 }
 
 export async function loadTaxOverview(
@@ -65,9 +77,10 @@ export async function loadTaxOverview(
 	year: number
 ): Promise<TaxPage> {
 	const unitRows = await db
-		.select({ id: units.id, kind: units.kind, name: units.name })
+		.select({ id: units.id, kind: units.kind, name: units.name, floorArea: units.floorArea })
 		.from(units)
-		.where(and(eq(units.accountId, accountId), eq(units.propertyId, property.id)));
+		.where(and(eq(units.accountId, accountId), eq(units.propertyId, property.id)))
+		.orderBy(units.name);
 	const unitIds = unitRows.map((unit) => unit.id);
 	const leaseRows = await selectInChunks(unitIds, (ids) =>
 		db
@@ -92,7 +105,8 @@ export async function loadTaxOverview(
 		expenseRows,
 		portfolioRows,
 		statementRows,
-		[taxYear]
+		yearRows,
+		selfUse
 	] = await Promise.all([
 		selectInChunks(leaseIds, (ids) =>
 			db
@@ -131,6 +145,10 @@ export async function loadTaxOverview(
 		db
 			.select({
 				id: expenses.id,
+				unitId: expenses.unitId,
+				taxRentalShare: expenses.taxRentalShare,
+				maintenanceYears: expenses.maintenanceYears,
+				maintenanceEndYear: expenses.maintenanceEndYear,
 				date: expenses.date,
 				amount: expenses.amount,
 				category: expenses.category,
@@ -142,7 +160,8 @@ export async function loadTaxOverview(
 					eq(expenses.accountId, accountId),
 					or(eq(expenses.propertyId, property.id), inArray(expenses.unitId, unitIdsOf))
 				)
-			),
+			)
+			.orderBy(expenses.date, expenses.id),
 		db
 			.select({ date: expenses.date, amount: expenses.amount })
 			.from(expenses)
@@ -159,18 +178,42 @@ export async function loadTaxOverview(
 				)
 			),
 		db
-			.select({ loanInterest: taxYears.loanInterest })
+			.select({
+				year: taxYears.year,
+				loanInterest: taxYears.loanInterest,
+				rentalShare: taxYears.rentalShare
+			})
 			.from(taxYears)
+			.where(and(eq(taxYears.accountId, accountId), eq(taxYears.propertyId, property.id))),
+		// A lease may have been added after the landlord recorded an open-ended period.
+		db
+			.select({
+				id: taxSelfUse.id,
+				unitId: taxSelfUse.unitId,
+				startDate: taxSelfUse.startDate,
+				endDate: taxSelfUse.endDate,
+				conflict: sql<boolean>`exists (
+				select 1 from leases l where l.account_id = ${taxSelfUse.accountId}
+				and l.start_date <= coalesce(${taxSelfUse.endDate}, '9999-12-31')
+				and coalesce(l.end_date, '9999-12-31') >= ${taxSelfUse.startDate}
+				and (l.unit_id = ${taxSelfUse.unitId} or exists (
+					select 1 from lease_units lu where lu.lease_id = l.id and lu.unit_id = ${taxSelfUse.unitId}
+				))
+			)`.mapWith(Boolean)
+			})
+			.from(taxSelfUse)
+			.innerJoin(units, eq(units.id, taxSelfUse.unitId))
 			.where(
 				and(
-					eq(taxYears.accountId, accountId),
-					eq(taxYears.propertyId, property.id),
-					eq(taxYears.year, year)
+					eq(taxSelfUse.accountId, accountId),
+					eq(units.accountId, accountId),
+					eq(units.propertyId, property.id)
 				)
 			)
+			.orderBy(taxSelfUse.startDate)
 	]);
 
-	const loanInterest = taxYear?.loanInterest ?? null;
+	const loanInterest = yearRows.find((row) => row.year === year)?.loanInterest ?? null;
 	const overview = taxOverview({
 		year,
 		property,
@@ -181,8 +224,22 @@ export async function loadTaxOverview(
 		expenses: expenseRows,
 		associationStatements: statementRows,
 		portfolioExpenses: portfolioRows,
-		loanInterest
+		loanInterest,
+		selfUse,
+		rentalShares: new Map(
+			yearRows.flatMap((row) =>
+				row.rentalShare === null ? [] : [[row.year, row.rentalShare] as const]
+			)
+		)
 	});
+	if (selfUse.some((period) => period.conflict)) {
+		overview.findings.push({
+			code: 'self-use-overlap',
+			blocking: true,
+			message:
+				'Eigennutzung und Mietvertrag überschneiden sich. Korrigiere den Zeitraum und prüfe die Vermietungsanteile vor der Abgabe.'
+		});
+	}
 
 	const unitName = new Map(unitRows.map((unit) => [unit.id, unit.name]));
 	const leaseUnit = new Map(leaseRows.map((lease) => [lease.id, lease.unitId]));
@@ -208,12 +265,16 @@ export async function loadTaxOverview(
 		[
 			...paymentRows.map((row) => row.date),
 			...expenseRows.map((row) => row.date),
+			...statementRows.map((row) => row.periodStart),
+			...yearRows.map((row) => String(row.year)),
+			...selfUse.map((row) => row.startDate),
+			String(year),
 			...portfolioRows.map((row) => row.date),
 			...(property.acquisitionDate ? [property.acquisitionDate] : [])
 		],
 		Number(today().slice(0, 4))
 	);
-	return { ...overview, leases: leaseRowsLabelled, loanInterest, years };
+	return { ...overview, leases: leaseRowsLabelled, loanInterest, selfUse, years };
 }
 
 export type DepreciationInput = {
@@ -247,6 +308,17 @@ export async function saveLoanInterest(
 	year: number,
 	loanInterest: number | null
 ): Promise<boolean> {
+	return saveTaxYear(db, context, propertyId, year, { loanInterest });
+}
+
+/** Update only the field that the form edited. The other one belongs to a separate form. */
+export async function saveTaxYear(
+	db: Database,
+	context: AuditContext,
+	propertyId: string,
+	year: number,
+	change: { loanInterest: number | null } | { rentalShare: number | null }
+): Promise<boolean> {
 	const { accountId } = context;
 	const [property] = await db
 		.select({ name: properties.name })
@@ -265,17 +337,23 @@ export async function saveLoanInterest(
 		);
 	if (!existing) await assertQuota(db, accountId, 'taxYears');
 	const id = existing?.id ?? crypto.randomUUID();
-	const summary =
-		loanInterest === null
-			? `Zinsen ${year} für Objekt ${property.name} entfernt`
-			: `Zinsen ${year} für Objekt ${property.name}: ${formatCents(loanInterest)}`;
+	const field = 'loanInterest' in change ? 'Zinsen' : 'Vermietungsanteil';
+	const value =
+		'loanInterest' in change
+			? change.loanInterest === null
+				? 'entfernt'
+				: formatCents(change.loanInterest)
+			: change.rentalShare === null
+				? 'automatisch'
+				: `${formatNumber(change.rentalShare)} %`;
+	const summary = `${field} ${year} für Objekt ${property.name} · ${value}`;
 	await runBatch(db, [
 		existing
 			? db
 					.update(taxYears)
-					.set({ loanInterest })
+					.set(change)
 					.where(and(eq(taxYears.accountId, accountId), eq(taxYears.id, id)))
-			: db.insert(taxYears).values({ id, accountId, propertyId, year, loanInterest }),
+			: db.insert(taxYears).values({ id, accountId, propertyId, year, ...change }),
 		auditEntry(db, context, 'tax_year', id, existing ? 'update' : 'create', summary)
 	]);
 	return true;
@@ -319,6 +397,53 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 	for (const item of page.nonDeductible) {
 		rows.push(['Nicht abziehbar', '', item.label, item.reason, formatCentsPlain(item.amount)]);
 	}
+	if (page.usage.manualShare !== null || page.usage.units.some((unit) => unit.privateDays)) {
+		rows.push(['Aufteilung', '', usageSummary(page.usage), '', '']);
+		for (const unit of page.usage.units) {
+			rows.push([
+				'Aufteilung',
+				'',
+				`Einheit ${unit.name}`,
+				`${unit.privateDays} von ${page.usage.days} Tagen privat · ${shareLabel(unit.rentalShare)} vermietet`,
+				''
+			]);
+		}
+	}
+	for (const item of page.splits) {
+		rows.push([
+			'Aufteilung',
+			'',
+			item.label,
+			`${shareLabel(item.share)} von ${formatCents(item.amount)}`,
+			item.rentalAmount === null ? '' : formatCentsPlain(item.rentalAmount)
+		]);
+	}
+	for (const plan of page.maintenancePlans) {
+		rows.push([
+			'§ 82b EStDV',
+			'',
+			plan.label,
+			`Basis · ${shareLabel(plan.share)} von ${formatCents(plan.amount)}`,
+			formatCentsPlain(plan.base)
+		]);
+		for (const part of plan.instalments) {
+			rows.push([
+				'§ 82b EStDV',
+				'',
+				plan.label,
+				`Jahresbetrag ${part.year}`,
+				formatCentsPlain(part.amount)
+			]);
+		}
+		rows.push([
+			'§ 82b EStDV',
+			'',
+			plan.label,
+			`Rest nach ${page.year}`,
+			formatCentsPlain(plan.remaining)
+		]);
+	}
+	for (const finding of page.findings) rows.push(['Hinweis', '', finding.message, '', '']);
 	const head = [
 		[
 			`Steuerübersicht ${page.year}`,
@@ -392,8 +517,66 @@ export async function taxReport(
 	if (page.depreciation) {
 		const d = page.depreciation;
 		blocks.push({
-			paragraph: `AfA: Anschaffung am ${formatDate(property.acquisitionDate!)}, Anschaffungskosten ${formatCents(property.acquisitionCost!)}, davon Gebäude ${formatNumber(property.buildingShare!)} % = ${formatCents(d.base)}. ${formatNumber(property.depreciationRate!)} % im Jahr = ${formatCents(d.yearly)}; ${page.year} ${d.months} Monate = ${formatCents(d.amount)}. Restwert danach ${formatCents(d.remaining)}.`
+			paragraph: `AfA: Anschaffung am ${formatDate(property.acquisitionDate!)}, Anschaffungskosten ${formatCents(property.acquisitionCost!)}, davon Gebäude ${formatNumber(property.buildingShare!)} % = ${formatCents(d.base)}. ${formatNumber(property.depreciationRate!)} % im Jahr = ${formatCents(d.yearly)}. ${page.year} für ${d.months} Monate vor Aufteilung ${formatCents(d.amount)}. Restwert danach ${formatCents(d.remaining)}.`
 		});
+	}
+	if (page.usage.manualShare !== null || page.usage.units.some((unit) => unit.privateDays)) {
+		blocks.push(
+			{ paragraph: usageSummary(page.usage) },
+			{
+				table: {
+					title: 'Eigennutzung',
+					columns: [
+						{ label: 'Einheit', width: 0.35 },
+						{ label: 'Fläche', width: 0.2 },
+						{ label: 'Tage privat', width: 0.2 },
+						{ label: 'Vermietung', width: 0.25, align: 'right' }
+					],
+					rows: page.usage.units.map((unit) => [
+						unit.name,
+						unit.kind === 'parking' || !unit.floorArea ? '–' : `${formatNumber(unit.floorArea)} m²`,
+						`${unit.privateDays} von ${page.usage.days}`,
+						shareLabel(unit.rentalShare)
+					])
+				}
+			}
+		);
+	}
+	if (page.splits.length) {
+		blocks.push({
+			table: {
+				title: 'Aufteilung vor einer Verteilung auf mehrere Jahre',
+				columns: [
+					{ label: 'Position', width: 0.4 },
+					{ label: 'Gesamt', width: 0.2, align: 'right' },
+					{ label: 'Anteil', width: 0.17, align: 'right' },
+					{ label: 'Vermietung', width: 0.23, align: 'right' }
+				],
+				rows: page.splits.map((item) => [
+					item.label,
+					formatCents(item.amount),
+					shareLabel(item.share),
+					item.rentalAmount === null ? 'offen' : formatCents(item.rentalAmount)
+				])
+			}
+		});
+	}
+	for (const plan of page.maintenancePlans) {
+		blocks.push(
+			{
+				paragraph: `§ 82b EStDV · ${plan.label}. ${shareLabel(plan.share)} von ${formatCents(plan.amount)} = ${formatCents(plan.base)}. Rest nach ${page.year} beläuft sich auf ${formatCents(plan.remaining)}.`
+			},
+			{
+				table: {
+					columns: plan.instalments.map((part) => ({
+						label: String(part.year),
+						width: 1 / plan.instalments.length,
+						align: 'right'
+					})),
+					rows: [plan.instalments.map((part) => formatCents(part.amount))]
+				}
+			}
+		);
 	}
 	if (page.leases.length > 0) {
 		blocks.push({

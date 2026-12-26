@@ -204,6 +204,10 @@ function unknownFields(tables: ExportTables): string[] {
 /** Whether a value fits its column as the app writes it. Null fits where the column allows it. */
 function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
 	if (value === null) return !column.notNull;
+	if (key === 'taxRentalShare' || key === 'rentalShare') {
+		return typeof value === 'number' && value >= 0 && value <= 100;
+	}
+	if (key === 'maintenanceYears') return typeof value === 'number' && [2, 3, 4, 5].includes(value);
 	switch (column.columnType) {
 		case 'SQLiteInteger':
 			return Number.isSafeInteger(value);
