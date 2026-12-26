@@ -14,6 +14,11 @@
 <!-- The heading and tab bar come from +layout.svelte; this page is the "Dokumente" tab. -->
 <h2 class="visually-hidden">Dokumente</h2>
 <div class="toolbar">
+	{#if data.lease.active && !data.lease.property.archivedAt && data.role !== 'viewer'}
+		<a href="/objekte/{data.lease.property.id}/briefe?vertrag={data.lease.id}" class="button"
+			>Brief schreiben</a
+		>
+	{/if}
 	<a href="/dokumente?leaseId={data.lease.id}" class="button secondary">Alle Dokumente</a>
 </div>
 

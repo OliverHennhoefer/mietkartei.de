@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type IsoDate } from '../dates';
 import { mainFirst } from '../domain/addressee';
@@ -295,6 +295,34 @@ export async function listLeases(
 		rows = rows.filter((row) => ids.has(row.id));
 	}
 	return decorate(db, accountId, rows);
+}
+
+/** One letter per current lease of the property, even when it includes extra units. */
+export async function activePropertyLeases(
+	db: Database,
+	accountId: string,
+	propertyId: string,
+	day: IsoDate
+) {
+	const rows = await db
+		.select({ lease: leases })
+		.from(leases)
+		.innerJoin(units, eq(units.id, leases.unitId))
+		.where(
+			and(
+				eq(leases.accountId, accountId),
+				eq(units.accountId, accountId),
+				eq(units.propertyId, propertyId),
+				lte(leases.startDate, day),
+				or(isNull(leases.endDate), gte(leases.endDate, day))
+			)
+		)
+		.orderBy(asc(units.name), asc(leases.id));
+	return decorate(
+		db,
+		accountId,
+		rows.map((row) => row.lease)
+	);
 }
 
 export async function getLease(

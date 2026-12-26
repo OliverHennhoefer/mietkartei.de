@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { giroCode } from '../domain/girocode';
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream, type PDFPage } from 'pdf-lib';
-import { pdfResponse, renderLetter, renderReport, toWinAnsi } from './pdf';
+import { toWinAnsi } from '../domain/win-ansi';
+import { pdfResponse, renderLetter, renderReport } from './pdf';
 import type { Letter, PdfTable } from '../domain/letters';
 
 const letter: Letter = {

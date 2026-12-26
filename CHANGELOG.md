@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Objekte → Briefe** erstellst du einzelne Briefe und Serienbriefe für laufende Mietverträge. Du kannst Vorlagen mit Platzhaltern speichern und jedes Schreiben in der Vorschau prüfen. Die PDFs liegen beim Objekt und am jeweiligen Mietvertrag. Eine Serie lässt sich als ZIP herunterladen. Die Ablage versendet nichts und gibt keine Dokumente im Mieterportal frei.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu
