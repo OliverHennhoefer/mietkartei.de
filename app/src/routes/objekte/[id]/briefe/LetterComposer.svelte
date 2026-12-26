@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { onMount, tick, untrack } from 'svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import LetterSheet from '#lib/components/LetterSheet.svelte';
 	import {
+		changedLetterData,
 		draftError,
 		examples,
 		MAX_BODY,
@@ -28,6 +30,10 @@
 		)
 	);
 	const recipients = $derived(data.recipients.filter((r) => selected.includes(r.version)));
+	// A refresh can drop a checked address from the form. Never submit the remaining
+	// subset until the landlord has reviewed the selection.
+	const selectionChanged = $derived(recipients.length !== selected.length);
+	let submitError = $state<string>();
 	let viewed = $state('');
 	const current = $derived(recipients.find((r) => r.version === viewed) ?? recipients[0]);
 	let template = $state('');
@@ -93,8 +99,15 @@
 				// A named action has its own query. Stay on ?vertrag=… so the composer
 				// retains both the selected lease and the draft through template changes.
 				if (!formElement.isConnected) return;
-				await update({ reset: false, navigate: false });
+				// Refresh on failures too, so a stale address can be corrected in this draft.
+				const filing = action.search === '?/file';
+				await update({
+					reset: false,
+					navigate: false,
+					refreshAll: result.type === 'success' || filing
+				});
 				await tick();
+				submitError = filing && selectionChanged ? undefined : form?.message;
 				if (result.type !== 'success') return;
 				if (form?.saved) {
 					template = form.saved;
@@ -116,6 +129,22 @@
 		};
 	};
 </script>
+
+{#snippet correctAddress(href: string, label: string)}
+	<a {href} target="_blank" rel="noopener">{label} (neuer Tab)</a>
+	<button type="button" class="link" disabled={pending} onclick={() => invalidateAll()}
+		>Adressen aktualisieren</button
+	>
+{/snippet}
+
+{#if !data.complete}
+	<Alert tone="warning">
+		<p>
+			Für die Ablage fehlt die vollständige Absenderadresse.
+			{@render correctAddress('/einstellungen/profil', 'Vermieterdaten ergänzen')}
+		</p>
+	</Alert>
+{/if}
 
 <div class="composer">
 	<section class="card stack" aria-label="Brief schreiben">
@@ -221,7 +250,11 @@
 				{/if}
 			</form>
 		</details>
-		{#if form?.message}<Alert tone="danger"><p>{form.message}</p></Alert>{/if}
+		{#if submitError || selectionChanged}
+			<Alert tone="danger">
+				<p>{submitError ?? changedLetterData}</p>
+			</Alert>
+		{/if}
 		{#if data.recipients.length}
 			<form class="stack" id={fileForm} method="POST" action="?/file" use:enhance={submit}>
 				<input type="hidden" name="subject" value={subject} />
@@ -256,7 +289,7 @@
 				{#if incomplete}
 					<p class="error">
 						Die Postanschrift für {incomplete.fields.Mieter} ist unvollständig.
-						<a href="/vertraege/{incomplete.leaseId}">Mietvertrag öffnen</a>
+						{@render correctAddress(`/vertraege/${incomplete.leaseId}`, 'Mietvertrag öffnen')}
 					</p>
 				{/if}
 				{#if recipients.length > MAX_LETTERS}
@@ -297,6 +330,7 @@
 				<button
 					form={fileForm}
 					disabled={pending ||
+						selectionChanged ||
 						!preview?.ok ||
 						!!incomplete ||
 						!data.complete ||

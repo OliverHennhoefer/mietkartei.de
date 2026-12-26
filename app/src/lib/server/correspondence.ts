@@ -2,6 +2,7 @@ import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { today, formatDate } from '../dates';
 import { greeting, leaseTenantName } from '../domain/addressee';
 import {
+	changedLetterData,
 	draftError,
 	MAX_LETTERS,
 	mergeLetter,
@@ -161,12 +162,7 @@ export async function fileLetters(
 	if (!complete)
 		return { ok: false, message: 'Bitte ergänze zuerst die Absenderadresse im Profil.' };
 	const selected = recipients.filter((r) => versions.includes(r.version));
-	if (selected.length !== versions.length)
-		return {
-			ok: false,
-			message:
-				'Die Empfängerauswahl oder die Briefdaten haben sich geändert. Lade die Seite neu und prüfe die Vorschau.'
-		};
+	if (selected.length !== versions.length) return { ok: false, message: changedLetterData };
 	const letterBatchId = crypto.randomUUID();
 	const files = [];
 	for (const recipient of selected) {

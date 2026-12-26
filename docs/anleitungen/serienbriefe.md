@@ -36,4 +36,8 @@ Mit **Als Vorlage speichern** legst du Betreff und Text für alle Objekte deines
 2. Wechsle unter **Vorschau für** zwischen den Empfängern. Prüfe vor allem die Anschrift. Die Postadresse aus den Mieterdaten hat Vorrang vor der Objektadresse. Bei mehreren Mietern mit demselben Nachnamen schreibt mietkartei die Familie an, sonst den Hauptmieter. Prüfe bei rechtlich wichtigen Schreiben, ob alle Vertragsparteien einzeln genannt werden müssen.
 3. Klicke auf **Brief als PDF ablegen** oder bei mehreren Empfängern auf **Briefe als PDFs ablegen**. Unter **Abgelegte Briefe** öffnest du die einzelnen PDFs oder lädst die Serie als ZIP herunter. Jeder Brief steht auch unter **Dokumente** beim jeweiligen Mietvertrag. Spätere Änderungen an Vorlagen und Stammdaten lassen die abgelegten PDFs unverändert.
 
+Fehlt eine Anschrift, öffnet der Link zum Ergänzen einen neuen Tab. Klicke anschließend im Brief auf **Adressen aktualisieren**. Der Entwurf bleibt erhalten. Wähle die betroffenen Empfänger erneut aus und prüfe die Vorschau.
+
+Die Vorschau zeigt die Schreibweise der PDF-Schrift, zum Beispiel „Yilmaz“ für „Yılmaz“. Kann die Schrift ein Zeichen nur durch ein Fragezeichen ersetzen, nennt mietkartei das Zeichen und den betroffenen Brief. In diesem Fall speichert mietkartei keinen der ausgewählten Briefe.
+
 Die Ablage verschickt keine Briefe. Möchtest du ein Schreiben im [Mieterportal](mieterportal.md) zeigen, gib es dort beim passenden Mietvertrag ausdrücklich frei.

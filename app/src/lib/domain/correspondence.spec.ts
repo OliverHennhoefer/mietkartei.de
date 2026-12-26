@@ -52,6 +52,24 @@ describe('mergeLetter', () => {
 		});
 		for (const example of examples) expect(mergeLetter(example, sender, recipient).ok).toBe(true);
 	});
+	it('previews the PDF spellings and refuses unreadable text or postal addresses', () => {
+		const draft = { subject: 'CO₂ für Yılmaz?', body: 'Bitte prüfen.' };
+		expect(mergeLetter(draft, sender, recipient)).toMatchObject({
+			ok: true,
+			letter: { subject: 'CO2 für Yilmaz?' }
+		});
+		expect(mergeLetter({ ...draft, body: '☐ ja' }, sender, recipient)).toMatchObject({
+			ok: false,
+			message: expect.stringContaining('☐')
+		});
+		expect(mergeLetter(draft, sender, { ...recipient, address: ['Олена Петренко'] })).toMatchObject(
+			{
+				ok: false,
+				message: expect.stringContaining('EG rechts')
+			}
+		);
+	});
+
 	it('rejects unknown and incomplete placeholders, empty fields and excessively long drafts', () => {
 		for (const body of [
 			'',

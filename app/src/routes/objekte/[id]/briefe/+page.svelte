@@ -11,14 +11,6 @@
 </script>
 
 {#if data.role !== 'viewer' && !data.property.archivedAt}
-	{#if !data.complete}
-		<Alert tone="warning"
-			><p>
-				Für die Ablage fehlt die vollständige Absenderadresse.
-				<a href="/einstellungen/profil">Vermieterdaten ergänzen</a>
-			</p></Alert
-		>
-	{/if}
 	{#key [data.property.id, leaseId].join('/')}
 		<LetterComposer {data} {form} {leaseId} />
 	{/key}

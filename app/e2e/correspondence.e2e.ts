@@ -34,6 +34,15 @@ test('previews, saves and files a template for two leases, with a separate PDF f
 		ids: [second]
 	} = await seedRows(request, 'leases', [{ unitId, startDate: '2025-01-01', baseRent: 65000 }]);
 	await seedRows(request, 'leaseTenants', [{ tenantId, leaseId: second }]);
+	// A correction made in another tab must never silently reduce a series to one letter.
+	async function changeAddress(street: string) {
+		const response = await request.post(`/mieter/${tenantId}/bearbeiten?/update`, {
+			form: { firstName: 'Hans', lastName: 'Winter', street, postalCode: '10115', city: 'Berlin' },
+			headers: { origin: baseURL! }
+		});
+		expect(response.ok()).toBe(true);
+	}
+	const changed = page.getByText(/Die Briefdaten haben sich geändert/);
 
 	await page.goto(`/objekte/${propertyId}`);
 	await page.getByRole('link', { name: 'Briefe', exact: true }).click();
@@ -51,15 +60,29 @@ test('previews, saves and files a template for two leases, with a separate PDF f
 	await page.getByText('Als Vorlage speichern', { exact: true }).click();
 	const name = `Ablesung ${crypto.randomUUID().slice(0, 6)}`;
 	await page.getByLabel('Name der Vorlage').fill(name);
+	await changeAddress('Parkweg 1');
 	await page.getByRole('button', { name: 'Vorlage speichern', exact: true }).click();
 	await expect(page.getByText('Vorlage gespeichert.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Vorlage aktualisieren' })).toBeVisible();
+	await expect(changed).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Brief als PDF ablegen' })).toBeDisabled();
 	await page.reload();
 	await page.getByLabel('Briefvorlage').selectOption({ label: name });
 	await expect(page.getByLabel('Betreff')).toHaveValue('Ablesung für {{Einheit}}');
 	await page.getByRole('button', { name: 'Alle auswählen' }).click();
 	try {
-		await page.getByRole('button', { name: '2 Briefe als PDFs ablegen' }).click();
+		const fileBoth = page.getByRole('button', { name: '2 Briefe als PDFs ablegen' });
+		const draft = '{{Anrede}}\n\nBitte melden Sie die Zählerstände bis Freitag.';
+		await page.getByLabel('Brieftext').fill(draft);
+		await changeAddress('Parkweg 2');
+		await fileBoth.click();
+		await expect(changed).toBeVisible();
+		await expect(page.getByLabel('Brieftext')).toHaveValue(draft);
+		await page.getByLabel(/Hans Winter/).check();
+		await expect(changed).toBeHidden();
+		await page.getByLabel('Vorschau für').selectOption({ index: 1 });
+		await expect(preview).toContainText('Parkweg 2');
+		await fileBoth.click();
 		const link = page.getByRole('link', { name: '2 Briefe als ZIP' });
 		await expect(link).toBeVisible();
 		const zip = await request.get((await link.getAttribute('href'))!);
@@ -70,6 +93,8 @@ test('previews, saves and files a template for two leases, with a separate PDF f
 		expect(firstText).toContain('Guten Tag Frau Sommer,');
 		expect(firstText).not.toContain('Winter');
 		expect(secondText).toContain('Ablesung für OG rechts');
+		expect(secondText).toContain('Parkweg 2');
+		expect(secondText).toContain('bis Freitag.');
 		expect(secondText).not.toContain('Sommer');
 		await page.goto(`/vertraege/${leaseId}/dokumente`);
 		await expect(page.getByRole('table', { name: 'Dokumente' })).toContainText(

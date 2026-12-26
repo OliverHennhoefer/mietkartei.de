@@ -1,4 +1,5 @@
 import { letterText, type Letter } from './letters';
+import { toWinAnsi } from './win-ansi';
 
 // The same plain-text merge for the live preview and the filed PDF. Replacement values are data,
 // never interpreted as placeholders themselves.
@@ -23,6 +24,8 @@ export type LetterDraft = { subject: string; body: string };
 export const MAX_LETTERS = 50;
 export const MAX_BODY = 12000;
 export const MAX_SUBJECT = 180;
+export const changedLetterData =
+	'Die Briefdaten haben sich geändert. Wähle die betroffenen Empfänger erneut aus und prüfe die Vorschau.';
 
 export const examples = [
 	{
@@ -80,15 +83,25 @@ export function mergeLetter(
 		};
 	const result = letterText(body.split(/\n(?:[ \t]*\n)+/), 1);
 	if (!result.ok) return result;
-	return {
-		ok: true,
-		letter: {
-			sender,
-			recipient: address,
-			date: fields.Datum,
-			subject,
-			paragraphs: result.text.split('\n\n'),
-			closing: ['Mit freundlichen Grüßen', '', fields.Vermieter]
-		}
+	// Show the same spellings as the PDF. A missing glyph in any recipient's letter
+	// would silently turn into a question mark in the address or text.
+	let missing: string | undefined;
+	const printable = (text: string) =>
+		toWinAnsi(text.normalize(), (char) => {
+			missing ??= char;
+		});
+	const letter = {
+		sender: sender.map(printable),
+		recipient: address.map(printable),
+		date: fields.Datum,
+		subject: printable(subject),
+		paragraphs: result.text.split('\n\n').map(printable),
+		closing: ['Mit freundlichen Grüßen', '', printable(fields.Vermieter)]
 	};
+	if (missing)
+		return {
+			ok: false,
+			message: `Das Zeichen „${missing}“ lässt sich im PDF für ${fields.Mieter} (${fields.Einheit}) nicht darstellen. Prüfe den Brieftext und die Anschriften.`
+		};
+	return { ok: true, letter };
 }

@@ -82,13 +82,13 @@ async function versions() {
 	return (await letterAudience(db, 'a', propertyId)).recipients.map((r) => r.version);
 }
 
-async function secondLease() {
+async function secondLease(lastName = 'Müller') {
 	const [unit] = await db
 		.insert(units)
 		.values({ accountId: 'a', propertyId, name: 'OG / rechts', kind: 'apartment' })
 		.returning();
 	return seedLease(db, 'a', unit.id, {
-		tenantIds: [await seedTenant(db, 'a', { lastName: 'Müller' })]
+		tenantIds: [await seedTenant(db, 'a', { lastName })]
 	});
 }
 
@@ -211,6 +211,16 @@ describe('property correspondence', () => {
 		storage.files.clear();
 		const missing = await letterZip(db, 'a', propertyId, batch.id);
 		await expect(new Response(missing).arrayBuffer()).rejects.toThrow('Brief fehlt');
+	});
+
+	it('files nothing if the second addressee would print as question marks', async () => {
+		await secondLease('Петренко');
+		expect(await post('file', { ...draft, recipient: await versions() })).toMatchObject({
+			fail: 400,
+			data: { message: expect.stringContaining('Петренко') }
+		});
+		expect(storage.files.size).toBe(0);
+		expect(await letterHistory(db, 'a', propertyId)).toEqual([]);
 	});
 
 	it('never files part of a stale or invalid selection', async () => {
