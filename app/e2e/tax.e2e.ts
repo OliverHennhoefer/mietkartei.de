@@ -114,32 +114,48 @@ test('sorts a year of an Eigentumswohnung into the lines of the Anlage V', async
 	const upload = page.locator(`a[href*="&beleg=${ids[0]}"]`);
 	await upload.click();
 	const dialog = page.getByRole('dialog', { name: 'Beleg hochladen' });
+	const fileName = `Hausgeld-${suffix}.pdf`;
 	await dialog.locator('input[type="file"]').setInputFiles({
-		name: 'Hausgeld.pdf',
+		name: fileName,
 		mimeType: 'application/pdf',
 		buffer: Buffer.from('%PDF-1.4 Hausgeld')
 	});
 	await dialog.getByRole('button', { name: 'Hochladen' }).click();
 	await expect(dialog).toBeHidden();
-	await expect(upload).toHaveCount(0);
-	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-	const [download] = await Promise.all([
-		page.waitForEvent('download'),
-		page.getByRole('link', { name: `Paket ${year} herunterladen` }).click()
-	]);
-	expect(download.suggestedFilename()).toBe(`Steuerberaterpaket-${year}.zip`);
-	const archive = unzipSync(await readFile(await download.path()));
-	expect(await pdfText(archive['00 Übersicht.pdf'])).toContain('Offene Punkte');
-	expect(strFromU8(archive['Belegjournal.csv'])).toContain('Darlehensrate');
-	expect(strFromU8(archive['Belegjournal.csv'])).toContain('Hausgeld.pdf');
-	expect(
-		Object.keys(archive).some(
-			(name) => name.startsWith('Originale/') && strFromU8(archive[name]) === '%PDF-1.4 Hausgeld'
-		)
-	).toBe(true);
-	expect(
-		Object.keys(archive)
-			.filter((name) => name.startsWith('Anlage V/') && name.endsWith('.csv'))
-			.some((name) => strFromU8(archive[name]).includes('Zinsen laut Zinsbescheinigung;2.100,00'))
-	).toBe(true);
+	try {
+		await expect(upload).toHaveCount(0);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			390
+		);
+		const [download] = await Promise.all([
+			page.waitForEvent('download'),
+			page.getByRole('link', { name: `Paket ${year} herunterladen` }).click()
+		]);
+		expect(download.suggestedFilename()).toBe(`Steuerberaterpaket-${year}.zip`);
+		const archive = unzipSync(await readFile(await download.path()));
+		expect(await pdfText(archive['00 Übersicht.pdf'])).toContain('Offene Punkte');
+		expect(strFromU8(archive['Belegjournal.csv'])).toContain('Darlehensrate');
+		expect(strFromU8(archive['Belegjournal.csv'])).toContain(fileName);
+		expect(
+			Object.keys(archive).some(
+				(name) => name.startsWith('Originale/') && strFromU8(archive[name]) === '%PDF-1.4 Hausgeld'
+			)
+		).toBe(true);
+		expect(
+			Object.keys(archive)
+				.filter((name) => name.startsWith('Anlage V/') && name.endsWith('.csv'))
+				.some((name) => strFromU8(archive[name]).includes('Zinsen laut Zinsbescheinigung;2.100,00'))
+		).toBe(true);
+	} finally {
+		// The later account restore test expects only its own document in the shared account.
+		await page.goto(`/dokumente?expenseId=${ids[0]}`);
+		const receipt = page.getByRole('link', { name: fileName, exact: true });
+		await receipt.click();
+		page.once('dialog', (confirm) => confirm.accept());
+		await page
+			.getByRole('dialog', { name: fileName })
+			.getByRole('button', { name: 'Löschen' })
+			.click();
+		await expect(receipt).toHaveCount(0);
+	}
 });
