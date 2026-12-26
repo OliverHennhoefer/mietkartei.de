@@ -265,16 +265,15 @@ test('links an existing Messdienst bill, counting it once in the preview and the
 	page
 }) => {
 	const { propertyId } = await seedLease(page.request, { property: { kind: 'condominium' } });
-	const {
-		ids: [categoryId]
-	} = await seedRows(page.request, 'costCategories', [
-		{ name: 'Messdienst ' + propertyId, betrkvItem: 4, allocable: true }
-	]);
-	const {
-		ids: [allocationKeyId]
-	} = await seedRows(page.request, 'allocationKeys', [
-		{ name: 'Wohnfläche ' + propertyId, kind: 'area' }
-	]);
+	// Reuse the tenant billing defaults. Adding another heating category would
+	// change the first option of every subsequent Beleg form in this account.
+	await page.goto('/betriebskosten/belege/neu?property=' + propertyId + '&year=2025');
+	const categoryId = await page
+		.getByRole('option', { name: '4 Heizung', exact: true })
+		.getAttribute('value');
+	const allocationKeyId = await page
+		.getByRole('option', { name: /^Heizung 70\/30/ })
+		.getAttribute('value');
 	const {
 		ids: [id]
 	} = await seedRows(page.request, 'costItems', [
