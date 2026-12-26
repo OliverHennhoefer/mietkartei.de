@@ -1,11 +1,13 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { formatDate, today, type IsoDate } from '../dates';
 import { protocolBlocks, protocolTitle, type HandoverContent } from '../domain/handover';
 import { handoverKindLabels } from '../labels';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
+	documents,
 	handoverProtocols,
 	meterReadings,
 	meters,
@@ -36,6 +38,21 @@ export type HandoverInput = {
 };
 
 export type HandoverResult = { ok: true; id: string } | { ok: false; message: string };
+
+/** Photos stay in the document archive. Only send the links needed to preview them. */
+export function handoverPhotos(db: Database, accountId: string, leaseId: string) {
+	return db
+		.select({ id: documents.id, name: documents.name, handoverId: documents.handoverId })
+		.from(documents)
+		.where(
+			and(
+				eq(documents.accountId, accountId),
+				eq(documents.leaseId, leaseId),
+				isNotNull(documents.handoverId)
+			)
+		)
+		.orderBy(asc(documents.createdAt), asc(documents.name));
+}
 
 /** The protocols of the lease by kind. */
 export async function listHandovers(
@@ -172,14 +189,11 @@ export async function deleteHandover(
 	const protocol = (await listHandovers(db, context.accountId, leaseId))[kind];
 	if (!protocol) return false;
 	await runBatch(db, [
-		db
-			.delete(handoverProtocols)
-			.where(
-				and(
-					eq(handoverProtocols.accountId, context.accountId),
-					eq(handoverProtocols.id, protocol.id)
-				)
-			),
+		...deleteWithDependents(
+			db,
+			handoverProtocols,
+			and(eq(handoverProtocols.accountId, context.accountId), eq(handoverProtocols.id, protocol.id))
+		),
 		auditEntry(
 			db,
 			context,

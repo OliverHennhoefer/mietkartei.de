@@ -3,8 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { auditLog, meterReadings, meters, units } from '#lib/server/db/schema.ts';
 import { handoverReport, listHandovers } from '#lib/server/handovers.ts';
+import { getDocument, listDocuments, updateDocumentLinks } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
 import {
+	contextA,
+	integrityProblems,
+	memoryStorage,
 	outcome,
 	routeEvent,
 	seedLease,
@@ -21,7 +25,14 @@ let db: Database;
 let leaseId: string;
 let meterId: string;
 
+vi.mock('#lib/server/storage/index.ts', async (original) => ({
+	...(await original<typeof import('#lib/server/storage/index.ts')>()),
+	getStorage: async () => storage
+}));
+let storage: ReturnType<typeof memoryStorage>;
+
 beforeEach(async () => {
+	storage = memoryStorage();
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date('2026-10-01T10:00:00Z'));
 	db = await testDatabase();
@@ -57,7 +68,7 @@ async function page(query = '', id = leaseId) {
 	);
 }
 
-function act(action: keyof typeof actions, form: Record<string, string> = {}, id = leaseId) {
+function act(action: keyof typeof actions, form: Record<string, string | File> = {}, id = leaseId) {
 	return outcome(() => actions[action](routeEvent(db, { params: { id }, form })));
 }
 
@@ -76,6 +87,55 @@ const moveIn = {
 };
 
 describe('the Übergabe tab', () => {
+	it('keeps photos with their protocol and detaches them when it or their lease goes', async () => {
+		await act('save', moveIn);
+		const handoverId = (await listHandovers(db, 'a', leaseId)).move_in!.id;
+		const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'camera.jpg', {
+			type: 'image/jpeg'
+		});
+		const other = await seedUnit(db, 'a');
+		const anotherLease = await seedLease(db, 'a', other.unitId);
+		const foreign = await seedUnit(db, 'b');
+		const foreignLease = await seedLease(db, 'b', foreign.unitId);
+		expect(await act('photo', { file, handoverId }, foreignLease)).toMatchObject({ error: 404 });
+		expect(await act('photo', { file, handoverId }, anotherLease)).toMatchObject({ fail: 400 });
+		expect(await act('photo', { file })).toMatchObject({ error: 400 });
+		expect(await act('photo', { handoverId })).toMatchObject({ fail: 400 });
+		const fake = new File(['%PDF-'], 'camera.jpg', { type: 'image/jpeg' });
+		expect(await act('photo', { file: fake, handoverId })).toMatchObject({
+			fail: 400,
+			data: { photoError: expect.stringContaining('JPEG') }
+		});
+		expect(storage.files.size).toBe(0);
+
+		expect(await act('photo', { file, handoverId, leaseId: foreignLease, name: 'Küche' })).toEqual({
+			redirect: `/vertraege/${leaseId}/uebergabe`
+		});
+		await act('save', { ...moveIn, notes: 'Kratzer' });
+		const [photo] = await listDocuments(db, 'a');
+		expect(photo).toMatchObject({
+			leaseId,
+			handoverId,
+			sharedWithTenant: false,
+			name: 'Küche.jpg'
+		});
+		expect(await page()).toMatchObject({
+			data: { photos: [{ id: photo.id, handoverId, name: 'Küche.jpg' }] }
+		});
+		expect(await page('', anotherLease)).toMatchObject({ data: { photos: [] } });
+		await updateDocumentLinks(db, contextA, photo.id, { leaseId });
+		expect((await getDocument(db, 'a', photo.id))?.handoverId).toBe(handoverId);
+		await updateDocumentLinks(db, contextA, photo.id, { leaseId: anotherLease });
+		expect((await getDocument(db, 'a', photo.id))?.handoverId).toBeNull();
+		await act('photo', { file, handoverId });
+		await act('delete', { art: 'einzug' });
+		expect(await listDocuments(db, 'a', { leaseId })).toMatchObject([
+			{ name: 'camera.jpg', handoverId: null }
+		]);
+		expect(await act('photo', { file, handoverId })).toMatchObject({ fail: 400 });
+		expect(await integrityProblems(db)).toEqual([]);
+	});
+
 	it('proposes the rooms, keys and meters of the lease', async () => {
 		expect(await page()).toMatchObject({ data: { protocols: {}, editing: null, form: null } });
 		const opened = (await page('?protokoll=einzug')) as {

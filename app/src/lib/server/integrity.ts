@@ -187,6 +187,11 @@ const sameProperty: [string, string][] = [
 		where d.property_id is not null and d.property_id <> u.property_id`
 	],
 	[
+		'photos name a handover protocol of another lease',
+		`select count(*) as value from documents d join handover_protocols h on h.id = d.handover_id
+		where d.lease_id is not h.lease_id`
+	],
+	[
 		'documents name a cost item of another property',
 		`select count(*) as value from documents d join cost_items i on i.id = d.cost_item_id
 		where d.property_id is not null and d.property_id <> i.property_id`

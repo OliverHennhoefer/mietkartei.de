@@ -876,6 +876,7 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `costItemId`       | text                 |          | References `cost_items.id`.                                                                                 |
 | `expenseId`        | text                 |          | The Ausgabe the document is the receipt of. References `expenses.id`.                                       |
 | `taskId`           | text                 |          | The Schadensmeldung the tenant sent the photo with; deleting a task clears it first. References `tasks.id`. |
+| `handoverId`       | text                 |          | A photo of the move-in or move-out protocol of this lease. References `handover_protocols.id`.              |
 | `uploadedBy`       | text                 |          | References `users.id`.                                                                                      |
 | `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                                      |
 | `createdAt`        | timestamp (ISO 8601) |          |                                                                                                             |

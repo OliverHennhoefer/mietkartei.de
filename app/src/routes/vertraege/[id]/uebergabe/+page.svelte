@@ -3,6 +3,7 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import FormDialog from '#lib/components/FormDialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import { formatDate } from '#lib/dates.ts';
@@ -79,7 +80,7 @@
 
 {#each ['move_in', 'move_out'] as const as kind (kind)}
 	{@const protocol = data.protocols[kind]}
-	<h2>{protocolTitle(kind)}</h2>
+	<h2 id={slugs[kind]}>{protocolTitle(kind)}</h2>
 	{#if data.editing === kind && data.form}
 		<!-- The query stays, so a refusal shows the form again. -->
 		<form method="POST" action="?/save&{page.url.searchParams}" class="card form">
@@ -182,6 +183,7 @@
 			</div>
 		</form>
 	{:else if protocol}
+		{@const photos = data.photos.filter((photo) => photo.handoverId === protocol.id)}
 		<div class="card protocol">
 			<p>
 				Übergabe am {formatDate(protocol.date)}: {protocol.rooms.length}
@@ -194,6 +196,23 @@
 						.map((reading) => `${formatNumber(reading.value)} ${reading.unit}`)
 						.join(', ')}{/if}.
 			</p>
+			{#if photos.length}
+				<ul class="photos" aria-label="Fotos zum {kind === 'move_in' ? 'Einzug' : 'Auszug'}">
+					{#each photos as photo (photo.id)}
+						{@const file = `/dokumente/${photo.id}/herunterladen`}
+						<li>
+							<PreviewLink href="{file}?inline=1" download={file} title={photo.name} image>
+								<img src="{file}?inline=1" alt="" loading="lazy" />
+								{photo.name}
+							</PreviewLink>
+						</li>
+					{/each}
+				</ul>
+				<p class="muted small">
+					Fotos verwaltest du unter <a href="/vertraege/{data.lease.id}/dokumente">Dokumente</a>.
+					Sie bleiben getrennt vom PDF.
+				</p>
+			{/if}
 			<div class="actions">
 				<PreviewLink
 					href="{base}/{slugs[kind]}"
@@ -201,17 +220,46 @@
 					class="button secondary"><Icon name="file" size={14} /> Protokoll ansehen</PreviewLink
 				>
 				<a class="button secondary" href="?protokoll={slugs[kind]}">Bearbeiten</a>
+				<a class="button secondary" href="?foto={slugs[kind]}" data-sveltekit-reset="false"
+					>Foto hinzufügen</a
+				>
 				<ConfirmButton
 					action="?/delete"
 					label="Löschen"
 					message="{protocolTitle(kind)} vom {formatDate(
 						protocol.date
-					)} löschen? Die Zählerstände bleiben bei den Zählern."
+					)} löschen? Die Zählerstände bleiben bei den Zählern. Fotos bleiben unter Dokumente."
 				>
 					<input type="hidden" name="art" value={slugs[kind]} />
 				</ConfirmButton>
 			</div>
 		</div>
+		{#if page.url.searchParams.get('foto') === slugs[kind]}
+			<FormDialog
+				title="Foto zum {protocolTitle(kind)}"
+				upload
+				action="?/photo"
+				submitLabel="Foto hochladen"
+				close={base}
+				error={form?.photoError}
+			>
+				<input type="hidden" name="handoverId" value={protocol.id} />
+				<label class="form-wide">
+					Foto
+					<input type="file" name="file" accept="image/jpeg,image/png,image/webp" required />
+					<span class="muted small">JPEG, PNG oder WebP bis 10 MB.</span>
+				</label>
+				<div class="form-wide">
+					<Field label="Name (optional)">
+						<input name="name" maxlength="200" placeholder="z. B. Küche, Kratzer im Parkett" />
+					</Field>
+				</div>
+				<p class="form-wide muted small">
+					Das Foto bleibt beim Mietvertrag. Es erscheint nur im Mieterportal, wenn du es dort
+					freigibst.
+				</p>
+			</FormDialog>
+		{/if}
 	{:else}
 		<p>
 			<a class="button secondary" href="?protokoll={slugs[kind]}">Protokoll anlegen</a>
@@ -220,6 +268,23 @@
 {/each}
 
 <style>
+	.photos {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
+		gap: 1rem;
+		padding: 0;
+		list-style: none;
+		font-size: var(--text-sm);
+		overflow-wrap: anywhere;
+	}
+	.photos img {
+		display: block;
+		width: 100%;
+		aspect-ratio: 4 / 3;
+		object-fit: cover;
+		border-radius: var(--radius);
+		margin-bottom: 0.35rem;
+	}
 	.rows {
 		border: 0;
 		margin: 0;

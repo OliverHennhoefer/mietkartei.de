@@ -445,6 +445,23 @@ test('records the handover at moving in and out and prints the protocol', async 
 	);
 	const printed = await page.request.get(`/vertraege/${leaseId}/uebergabe/auszug`);
 	expect(printed.headers()['content-type']).toBe('application/pdf');
+
+	await page.locator('.protocol').nth(1).getByRole('link', { name: 'Foto hinzufügen' }).click();
+	const photo = page.getByRole('dialog', { name: 'Foto zum Übergabeprotokoll Auszug' });
+	await photo.locator('input[type=file]').setInputFiles({
+		name: 'bad.png',
+		mimeType: 'image/png',
+		buffer: Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+			'base64'
+		)
+	});
+	await photo.getByLabel('Name (optional)').fill('Badtür');
+	await photo.getByRole('button', { name: 'Foto hochladen' }).click();
+	const photos = page.getByRole('list', { name: 'Fotos zum Auszug' });
+	await expect(photos).toContainText('Badtür.png');
+	await photos.getByRole('link').click();
+	await expect(page.getByRole('dialog', { name: 'Badtür.png' }).getByRole('img')).toBeVisible();
 });
 
 test('shows validation errors and the deposit hint', async ({ page }) => {

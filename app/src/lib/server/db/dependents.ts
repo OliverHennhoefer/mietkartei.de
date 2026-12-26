@@ -112,6 +112,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 	],
 	[documents, [[tenantMeterReports.documentId, 'clear']]],
 	[expenses, [[documents.expenseId, 'clear']]],
+	[handoverProtocols, [[documents.handoverId, 'clear']]],
 	[insurancePolicies, [[costItems.insurancePolicyId, 'clear']]],
 	[
 		leases,
