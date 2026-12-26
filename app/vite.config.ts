@@ -48,6 +48,29 @@ if (target !== 'node' && target !== 'cloudflare') {
 
 export default defineConfig({
 	plugins: [
+		{
+			// PDF.js imports these scan decoders by their exact filenames inside the worker.
+			// Emit them without Vite's asset hashes and keep their licenses alongside them.
+			name: 'pdfjs-scan-decoders',
+			apply: 'build',
+			buildStart() {
+				if (this.environment.config.build.ssr) return;
+				for (const file of [
+					'jbig2_nowasm_fallback.js',
+					'openjpeg_nowasm_fallback.js',
+					'LICENSE_JBIG2',
+					'LICENSE_OPENJPEG',
+					'LICENSE_PDFJS_JBIG2',
+					'LICENSE_PDFJS_OPENJPEG'
+				]) {
+					this.emitFile({
+						type: 'asset',
+						fileName: 'pdfjs/' + file,
+						source: readFileSync(new URL('node_modules/pdfjs-dist/wasm/' + file, import.meta.url))
+					});
+				}
+			}
+		},
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.

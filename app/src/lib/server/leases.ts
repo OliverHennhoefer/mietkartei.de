@@ -397,7 +397,7 @@ export function overlapGuards(
  * fails and another lease now holds one of the units on a day of the term (written by a request
  * that ran first), that lease's start comes back; any other error is thrown.
  */
-async function runOverlapGuarded(
+export async function runOverlapGuarded(
 	db: Database,
 	accountId: string,
 	lease: { id: string; unitIds: string[]; startDate: IsoDate; endDate: IsoDate | null },
@@ -580,13 +580,16 @@ function initialHistory(input: LeaseInput): RentHistoryEntry[] {
 export async function newChargeLeases(
 	db: Database,
 	accountId: string,
-	entries: { id: string; input: LeaseInput }[]
+	entries: { id: string; input: LeaseInput }[],
+	// A document import can create the unit in the same batch, before it exists for unitStates.
+	pendingUnit?: { id: string; state: GermanState | null }
 ): Promise<ChargeLease[]> {
 	const states = await unitStates(
 		db,
 		accountId,
-		entries.map(({ input }) => input.unitId)
+		entries.map(({ input }) => input.unitId).filter((id) => id !== pendingUnit?.id)
 	);
+	if (pendingUnit) states.set(pendingUnit.id, pendingUnit.state);
 	return entries.map(({ id, input }) => chargeLeaseOf(id, input, states, initialHistory(input)));
 }
 

@@ -36,6 +36,9 @@
 		text="Lege zuerst ein Objekt an und dann seine Einheiten; Mietverträge kommen danach."
 	>
 		<CreateButton href="/objekte/neu" label="Erstes Objekt anlegen" />
+		{#if data.role !== 'viewer'}
+			<a class="button secondary" href="/objekte/uebernehmen">Bestand aus Dokumenten übernehmen</a>
+		{/if}
 		<a class="button secondary" href="/einstellungen/datenuebernahme"
 			>Daten aus einer anderen Software importieren</a
 		>
