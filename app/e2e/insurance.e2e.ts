@@ -17,7 +17,10 @@ test('records a policy, lists its notice deadline and enters its premium as a Be
 		{ name: propertyName, street: 'Policenweg 1', postalCode: '10115', city: 'Berlin' }
 	]);
 
-	await page.goto(`/objekte/${propertyId}/versicherungen`);
+	const tabs = page.getByRole('navigation', { name: 'Bereiche' });
+	await page.goto(`/objekte/${propertyId}`);
+	await tabs.getByText('Mehr', { exact: true }).click();
+	await tabs.getByRole('link', { name: /^Versicherungen/ }).click();
 	await expect(page.getByRole('heading', { level: 2, name: 'Versicherungen' })).toBeVisible();
 	await page.getByRole('link', { name: 'Versicherung anlegen' }).click();
 	await page.getByLabel('Art').selectOption({ label: 'Wohngebäudeversicherung' });
@@ -44,7 +47,9 @@ test('records a policy, lists its notice deadline and enters its premium as a Be
 	await expect(row).toContainText('Kündigungsfrist Wohngebäudeversicherung');
 	await expect(row).toContainText('30.09.');
 
-	await page.goto(`/objekte/${propertyId}/versicherungen`);
+	// With the first policy in place, the tab is visible on the overview.
+	await page.goto(`/objekte/${propertyId}`);
+	await tabs.getByRole('link', { name: 'Versicherungen', exact: true }).click();
 	const year = new Date().getFullYear();
 	await page
 		.getByRole('list', { name: 'Belege zu Wohngebäudeversicherung' })
@@ -62,7 +67,8 @@ test('records a policy, lists its notice deadline and enters its premium as a Be
 		.toContain('Sach- und Haftpflichtversicherung');
 
 	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
-	await expect(page).toHaveURL(/\/betriebskosten\/belege\/[\w-]+/);
+	// Wait for the saved bill. The form at /neu?versicherung=... also starts with a word.
+	await expect(page).toHaveURL(/\/betriebskosten\/belege\/[\da-f-]{36}$/);
 	await page.goto(`/objekte/${propertyId}/versicherungen`);
 	await expect(
 		page
