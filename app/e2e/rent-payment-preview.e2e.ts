@@ -42,6 +42,11 @@ test('previews partial rent payments, discards the draft and opens just one tran
 	await page.getByRole('note').getByRole('link', { name: 'Bankeingänge prüfen' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Bankeingänge prüfen' });
 	await expect(dialog).toContainText(name);
+	// This lease has ended, but its outstanding balance can still be paid.
+	await expect(dialog.getByRole('link', { name: 'Zahlung von Hand buchen' })).toHaveAttribute(
+		'href',
+		`/vertraege/${leaseId}/mietkonto?neu=zahlung`
+	);
 	await dialog.getByRole('link', { name: 'Schließen' }).click();
 	await expect(page).toHaveURL(/\/mietkonto\?filter=rueckstaende$/);
 

@@ -72,7 +72,7 @@
 			<button class="secondary small" type="button" onclick={() => (selected = [])}
 				>Entwurf verwerfen</button
 			>
-		{:else if page.data.role !== 'viewer' && row.rentReceived}
+		{:else if page.data.role !== 'viewer' && row.balance > 0}
 			<p class="small">
 				Kein Treffer?
 				<a href="/vertraege/{row.leaseId}/mietkonto?neu=zahlung">Zahlung von Hand buchen</a>
