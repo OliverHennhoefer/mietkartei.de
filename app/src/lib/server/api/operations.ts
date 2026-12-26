@@ -632,7 +632,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_tax_overview',
-		description: `Returns the tax overview (Steuerübersicht) of one property for one calendar year, sorted into the lines of the Anlage V (numbered as on the 2025 form): income (Kaltmiete for apartments, other rooms and parking, Umlagen as prepayments and statement results, received in the year) and Werbungskosten (AfA of the building, Schuldzinsen, Erhaltungsaufwendungen, umgelegte, nicht umgelegte and sonstige Kosten), with the Überschuss. Hausgeld counts without the Zuführung zur Erhaltungsrücklage; the Verwalter's Entnahme for Erhaltung counts instead. nonDeductible lists what was booked but is not deductible right away (Tilgung, modernisation, reserve), findings what is missing or worth checking. It is an aid, not tax advice. ${AMOUNTS}`,
+		description: `Returns the tax overview (Steuerübersicht) of one property for one calendar year, sorted into the lines of the Anlage V (2025 form). Income covers rent, parking and Umlagen received. Werbungskosten include AfA, interest, maintenance and operating costs after private use. Hausgeld excludes reserve contributions. Withdrawals for repairs count as maintenance. usage and splits explain rental shares in percent. maintenancePlans show § 82b EStDV instalments. Their cost line uses "§ 82b" in place of a single form number. nonDeductible lists private and other excluded amounts. Check findings for missing figures before using the Überschuss. This is an aid, not tax advice. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/properties/{id}/tax',
 		scope: 'read',

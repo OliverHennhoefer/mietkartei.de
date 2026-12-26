@@ -11,8 +11,11 @@ import {
 	appointments,
 	auditLog,
 	documents,
+	expenses,
 	leases,
 	properties,
+	taxSelfUse,
+	taxYears,
 	tasks
 } from './db/schema';
 import { createDemoData } from './demo';
@@ -70,6 +73,46 @@ async function seedSource() {
 }
 
 describe('restoreExport', () => {
+	it('carries tax settings with the original payments and rejects impossible shares and terms', async () => {
+		const { propertyId, unitId } = await seedUnit(source, 'a');
+		await source.insert(taxSelfUse).values({ accountId: 'a', unitId, startDate: '2024-12-01' });
+		await source
+			.insert(taxYears)
+			.values({ accountId: 'a', propertyId, year: 2024, rentalShare: 80 });
+		await source.insert(expenses).values({
+			accountId: 'a',
+			propertyId,
+			date: '2024-05-01',
+			amount: 12_000_00,
+			category: 'maintenance',
+			description: 'Dach',
+			taxRentalShare: 75,
+			maintenanceYears: 4,
+			maintenanceEndYear: 2026
+		});
+		const data = await collect(source, 'a');
+		const row = data.tables.expenses[0];
+		row.maintenanceYears = 6;
+		row.taxRentalShare = 101;
+		expect(await restoreExport(target, contextB, data)).toMatchObject({
+			ok: false,
+			reason: 'malformed',
+			fields: expect.arrayContaining(['expenses.maintenanceYears', 'expenses.taxRentalShare'])
+		});
+		expect(await restoreExport(target, contextB, await collect(source, 'a'))).toMatchObject({
+			ok: true
+		});
+		expect(await target.select().from(taxSelfUse)).toMatchObject([
+			{ accountId: 'b', unitId, startDate: '2024-12-01' }
+		]);
+		expect(await target.select().from(taxYears)).toMatchObject([
+			{ accountId: 'b', year: 2024, rentalShare: 80 }
+		]);
+		expect(await target.select().from(expenses)).toMatchObject([
+			{ accountId: 'b', taxRentalShare: 75, maintenanceYears: 4, maintenanceEndYear: 2026 }
+		]);
+	});
+
 	it('restores legacy appointment links, custom notices and personal bookings without rewriting them on expiry', async () => {
 		const code = 'e5q52PcWNVRzkrHQ7w4tTGuKqcjnBiVEY4KhwN_-HTw';
 		const personal = 'p'.repeat(43);

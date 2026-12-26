@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Objekte → Steuer** kannst du Eigennutzung je Einheit eintragen. mietkartei berechnet den Vermietungsanteil gemeinsamer Kosten nach Fläche und Tagen. Für einzelne Ausgaben kannst du einen eigenen Anteil angeben. Größere Erhaltungsaufwendungen lassen sich nach § 82b EStDV über zwei bis fünf Jahre verteilen. Steuerübersicht, PDF, CSV und `get_tax_overview` zeigen Jahresbeträge und Restbeträge.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

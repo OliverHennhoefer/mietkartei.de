@@ -338,32 +338,38 @@ export function termsOverlap(
 	return a.startDate <= (b.endDate ?? '9999-12-31') && b.startDate <= (a.endDate ?? '9999-12-31');
 }
 
-/**
- * The start of another lease that holds one of the units (as main or extra unit) on a day of the
- * term: two leases of one unit at once would split its operating costs between them.
- */
-async function overlappingLease(
-	db: Database,
-	accountId: string,
-	term: { unitIds: string[]; startDate: IsoDate; endDate: IsoDate | null },
-	exceptLeaseId?: string
-): Promise<IsoDate | undefined> {
-	const unitIds = [...new Set(term.unitIds)];
+/** Both kinds of occupancy matter for overlaps. Only the main unit receives the rent. */
+export async function leaseTermsForUnits(db: Database, accountId: string, unitIds: string[]) {
+	const term = { id: leases.id, startDate: leases.startDate, endDate: leases.endDate };
 	const [main, extra] = await Promise.all([
 		selectInChunks(unitIds, (ids) =>
 			db
-				.select({ id: leases.id, startDate: leases.startDate, endDate: leases.endDate })
+				.select({ ...term, unitId: leases.unitId })
 				.from(leases)
 				.where(and(eq(leases.accountId, accountId), inArray(leases.unitId, ids)))
 		),
 		selectInChunks(unitIds, (ids) =>
 			db
-				.select({ id: leases.id, startDate: leases.startDate, endDate: leases.endDate })
+				.select({ ...term, unitId: leaseUnits.unitId })
 				.from(leaseUnits)
 				.innerJoin(leases, eq(leases.id, leaseUnits.leaseId))
 				.where(and(eq(leaseUnits.accountId, accountId), inArray(leaseUnits.unitId, ids)))
 		)
 	]);
+	return { main, extra };
+}
+
+/**
+ * The start of another lease that holds one of the units (as main or extra unit) on a day of the
+ * term: two leases of one unit at once would split its operating costs between them.
+ */
+export async function overlappingLease(
+	db: Database,
+	accountId: string,
+	term: { unitIds: string[]; startDate: IsoDate; endDate: IsoDate | null },
+	exceptLeaseId?: string
+): Promise<IsoDate | undefined> {
+	const { main, extra } = await leaseTermsForUnits(db, accountId, [...new Set(term.unitIds)]);
 	const starts = [...main, ...extra]
 		.filter((lease) => lease.id !== exceptLeaseId && termsOverlap(lease, term))
 		.map((lease) => lease.startDate);

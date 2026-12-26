@@ -1,9 +1,22 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { today } from '#lib/dates.ts';
-import { parseDepreciation, parseLoanInterest } from '#lib/forms/tax.ts';
+import { formId } from '#lib/forms/fields.ts';
+import {
+	parseDepreciation,
+	parseLoanInterest,
+	parseRentalShare,
+	parseSelfUse,
+	parseTreatment
+} from '#lib/forms/tax.ts';
 import { withDismissals } from '#lib/server/hints.ts';
 import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
-import { loadTaxOverview, saveDepreciation, saveLoanInterest } from '#lib/server/tax.ts';
+import {
+	loadTaxOverview,
+	saveDepreciation,
+	saveLoanInterest,
+	saveTaxYear
+} from '#lib/server/tax.ts';
+import { deleteSelfUse, saveSelfUse, saveTreatment } from '#lib/server/tax-allocation.ts';
 import { taxYearOf } from './year';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -25,6 +38,55 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 };
 
 export const actions: Actions = {
+	selfUse: async ({ request, locals, params }) => {
+		const formData = await request.formData();
+		const result = parseSelfUse(formData);
+		if (!result.ok)
+			return fail(400, { form: 'selfUse', errors: result.errors, values: result.values });
+		const saved = await saveSelfUse(locals.db, auditContext(locals), params.id, result.data);
+		if (saved === 'missing') error(404, 'Diese Einheit oder diesen Zeitraum gibt es hier nicht.');
+		if (saved !== 'saved') {
+			const startDate =
+				saved === 'leased'
+					? 'In diesem Zeitraum besteht bereits ein Mietvertrag für die Einheit.'
+					: 'Der Zeitraum überschneidet sich mit einer anderen Eigennutzung.';
+			return fail(400, { form: 'selfUse', errors: { startDate }, values: result.values });
+		}
+		const year = taxYearOf(String(formData.get('year') ?? ''), today());
+		redirect(303, `/objekte/${params.id}/steuer?jahr=${year}#eigennutzung`);
+	},
+	removeSelfUse: async ({ request, locals, params }) => {
+		const formData = await request.formData();
+		const id = formId(formData);
+		if (!id || !(await deleteSelfUse(locals.db, auditContext(locals), params.id, id))) {
+			error(404, 'Diesen Zeitraum gibt es hier nicht.');
+		}
+		const year = taxYearOf(String(formData.get('year') ?? ''), today());
+		redirect(303, `/objekte/${params.id}/steuer?jahr=${year}#eigennutzung`);
+	},
+	rentalShare: async ({ request, locals, params }) => {
+		const result = parseRentalShare(await request.formData());
+		if (!result.ok)
+			return fail(400, { form: 'rentalShare', errors: result.errors, values: result.values });
+		const { year, rentalShare } = result.data;
+		if (!(await saveTaxYear(locals.db, auditContext(locals), params.id, year, { rentalShare })))
+			error(404, 'Dieses Objekt gibt es nicht.');
+		redirect(303, `/objekte/${params.id}/steuer?jahr=${year}#eigennutzung`);
+	},
+	treatment: async ({ request, locals, params }) => {
+		const result = parseTreatment(await request.formData());
+		if (!result.ok)
+			return fail(400, { form: 'treatment', errors: result.errors, values: result.values });
+		const saved = await saveTreatment(locals.db, auditContext(locals), params.id, result.data);
+		if (saved === 'missing') error(404, 'Diese Position gibt es in diesem Steuerjahr nicht.');
+		if (saved === 'ineligible')
+			return fail(400, {
+				form: 'treatment',
+				errors: { maintenanceYears: 'Nur positive Erhaltungsaufwendungen lassen sich verteilen.' },
+				values: result.values
+			});
+		redirect(303, `/objekte/${params.id}/steuer?jahr=${result.data.year}#aufteilung`);
+	},
 	depreciation: async ({ request, locals, params }) => {
 		const formData = await request.formData();
 		const result = parseDepreciation(formData);

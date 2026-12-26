@@ -16,6 +16,7 @@ import {
 import type { BatchItem } from 'drizzle-orm/batch';
 import { formatDate } from '../../dates';
 import { rememberStep, targetKey, type LeaseHints } from '../../domain/bank-matching';
+import { taxTreatmentOnEdit } from '../../domain/tax-allocation';
 import type { AssignmentInput } from '../../forms/bank';
 import type { OtherBookingInput } from '../../forms/contra-accounts';
 import type { ExpenseAssignmentInput, ExpenseSplit } from '../../forms/expenses';
@@ -845,8 +846,8 @@ export async function assignOther(
 
 /**
  * Matches the open transaction with an expense entered by hand (see hand-entries.ts): the expense
- * takes the bank's booking date and the transaction and keeps everything else, its Beleg among
- * it, and the transaction counts as assigned. Refused when the amounts differ or the expense
+ * takes the bank's booking date and keeps its Beleg. A change of year resets the tax choice.
+ * The transaction counts as assigned. Refused when the amounts differ or the expense
  * came from the bank already.
  */
 export async function matchHandEntry(
@@ -884,7 +885,8 @@ export async function matchHandEntry(
 				.set({
 					bankTransactionId: transaction.id,
 					enteredByHand: true,
-					date: transaction.bookingDate
+					date: transaction.bookingDate,
+					...taxTreatmentOnEdit(expense.date, transaction.bookingDate)
 				})
 				.where(where)
 		]

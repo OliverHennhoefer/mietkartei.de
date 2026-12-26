@@ -58,6 +58,7 @@ import {
 	sessions,
 	statementResults,
 	tasks,
+	taxSelfUse,
 	taxYears,
 	tenantMeterReports,
 	tenantPortals,
@@ -213,6 +214,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[documents.unitId, 'clear'],
 			[expenses.unitId, 'clear'],
 			[lettings.unitId, 'delete'],
+			[taxSelfUse.unitId, 'delete'],
 			[meters.unitId, 'delete']
 		]
 	],

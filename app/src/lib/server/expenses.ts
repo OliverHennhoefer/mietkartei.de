@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, isNull, lte, min, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
+import { taxTreatmentOnEdit } from '../domain/tax-allocation';
 import { PORTFOLIO_SCOPE } from '../expense-scope';
 import { scopeValue, type ExpenseInput, type ExpenseScope } from '../forms/expenses';
 import { expenseCategoryLabels } from '../labels';
@@ -192,6 +193,13 @@ export async function updateExpense(
 		category: input.category,
 		description: input.description,
 		serviceProviderId: input.serviceProviderId,
+		...taxTreatmentOnEdit(
+			existing.date,
+			input.date,
+			scope.propertyId !== existing.propertyId ||
+				scope.unitId !== existing.unitId ||
+				input.category !== existing.category
+		),
 		// A Beleg is paid by expenses of its own property only.
 		...(scope.propertyId !== existing.propertyId ? { costItemId: null } : {})
 	};

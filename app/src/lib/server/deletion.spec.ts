@@ -13,6 +13,7 @@ import {
 	payments,
 	properties,
 	tasks,
+	taxSelfUse,
 	tenants,
 	units
 } from './db/schema';
@@ -113,6 +114,15 @@ describe('tenants', () => {
 });
 
 describe('units and properties', () => {
+	it('includes periods of private use in both deletion previews', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		await db.insert(taxSelfUse).values({ accountId: 'a', unitId, startDate: '2025-01-01' });
+		const period = expect.stringMatching(/1\sZeitraum der Eigennutzung/);
+		expect((await unitDeletion(db, 'a', unitId)).removes).toContainEqual(period);
+		expect((await propertyDeletion(db, 'a', propertyId)).removes).toContainEqual(period);
+		expect((await unitDeletion(db, 'b', unitId)).removes).toEqual([]);
+	});
+
 	it('keeps a unit that a cost item splits its amount on directly', async () => {
 		const { propertyId, unitId } = await seedUnit(db, 'a');
 		const itemId = await seedCostItem(db, 'a', propertyId, { description: 'Wartung' });

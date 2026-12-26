@@ -16,6 +16,7 @@
 	import { unitKindLabels } from '#lib/units.ts';
 	import { byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
+	import TaxAllocation from './TaxAllocation.svelte';
 
 	let { data, form }: PageProps = $props();
 
@@ -74,12 +75,12 @@
 	<p>
 		Die Steuerübersicht hilft dir beim Ausfüllen der Anlage V und beim Gespräch mit deinem
 		Steuerberater. Sie ist keine Steuerberatung und kennt nur, was in mietkartei gebucht ist.
-		Einnahmen und Ausgaben zählen in dem Jahr, in dem das Geld geflossen ist. Die Zeilen folgen dem
-		Vordruck {FORM_YEAR}; in anderen Jahren können die Nummern abweichen.
+		Einnahmen und Ausgaben zählen grundsätzlich im Zahlungsjahr. Die Zeilen folgen dem Vordruck {FORM_YEAR};
+		in anderen Jahren können die Nummern abweichen.
 	</p>
 </Alert>
 
-<Hints hints={data.hints} />
+<Hints hints={data.hints} blockingLabel="Ergebnis prüfen" />
 
 <dl class="card details" aria-label="Ergebnis {data.year}">
 	<dt>Summe der Einnahmen (Zeile 32)</dt>
@@ -138,6 +139,10 @@
 
 {@render lineTable('Einnahmen', tax.income, 'Summe der Einnahmen', tax.incomeTotal)}
 {@render lineTable('Werbungskosten', tax.costs, 'Summe der Werbungskosten', tax.costsTotal)}
+
+{#key tax.year}
+	<TaxAllocation {tax} {form} />
+{/key}
 
 {#if tax.nonDeductible.length > 0}
 	<section aria-labelledby="non-deductible">
@@ -201,7 +206,7 @@
 				property.depreciationRate ?? 0
 			)} % im Jahr = <Money cents={tax.depreciation.yearly} />. {data.year}
 			{tax.depreciation.months === 12 ? 'volles Jahr' : `${tax.depreciation.months} Monate`}:
-			<Money cents={tax.depreciation.amount} />, danach noch <Money
+			<Money cents={tax.depreciation.amount} /> vor Aufteilung, danach noch <Money
 				cents={tax.depreciation.remaining}
 			/> abzuschreiben.
 		</p>

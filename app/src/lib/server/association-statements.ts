@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
 import { reconcileAssociation, type AssociationReconciliation } from '../domain/association';
+import { taxTreatmentOnEdit } from '../domain/tax-allocation';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
@@ -196,7 +197,14 @@ export async function updateAssociationStatement(
 	await runBatch(db, [
 		db
 			.update(associationStatements)
-			.set(input)
+			.set({
+				...input,
+				...taxTreatmentOnEdit(
+					existing.periodStart,
+					input.periodStart,
+					input.reserveWithdrawal === 0
+				)
+			})
 			.where(and(eq(associationStatements.accountId, accountId), eq(associationStatements.id, id))),
 		auditEntry(
 			db,
