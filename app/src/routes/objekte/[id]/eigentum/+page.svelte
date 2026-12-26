@@ -10,10 +10,11 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	let year = $derived(data.year);
+	const changingYear = $derived(year !== data.year);
 	const from = $derived(data.shares[0]?.fromYear);
 	const next = $derived(data.changes.filter((change) => change.start > data.year).at(-1)?.start);
 	const active = $derived(data.active);
-	const unused = $derived(data.profiles.filter((profile) => !profile.used));
 	// Renaming a profile must not discard unsaved changes in the separate share form.
 	const distribution = $derived(
 		JSON.stringify([
@@ -38,18 +39,20 @@
 			name="jahr"
 			min="1900"
 			max="9999"
-			value={data.year}
+			bind:value={year}
 			required
 		/></label
 	>
 	<button type="submit" class="secondary small">Anzeigen</button>
-	{#if from && data.year <= data.current}
+	{#if !changingYear && from && data.year <= data.current}
 		<a href="/objekte/{data.property.id}/steuer?jahr={data.year}">Steuerübersicht</a>
 		<a href="/auswertung?objekt={data.property.id}&jahr={data.year}">Auswertung</a>
 	{/if}
 </form>
 
-{#if page.url.searchParams.has('gespeichert') && !form}
+{#if changingYear}
+	<Alert><p>Klicke auf „Anzeigen“, um die Anteile für das gewählte Jahr zu bearbeiten.</p></Alert>
+{:else if page.url.searchParams.has('gespeichert') && !form}
 	<Alert tone="success"><p>Die Anteile ab {data.year} sind gespeichert.</p></Alert>
 {/if}
 
@@ -65,22 +68,25 @@
 	{#if next}Ab {next} gilt die nächste gespeicherte Verteilung.{/if}
 </p>
 
-{#key distribution}
-	<ShareEditor {data} {form} />
-{/key}
+<fieldset disabled={changingYear} aria-label="Verteilung ab {data.year}">
+	{#key distribution}
+		<ShareEditor {data} {form} />
+	{/key}
 
-{#if from === data.year}
-	<details>
-		<summary>Verteilung ab {data.year} entfernen</summary>
-		<p>
-			Danach gilt wieder die vorherige Verteilung. Gibt es keine, bleiben diese Jahre ohne
-			Aufteilung. Die Profile bleiben erhalten.
-		</p>
-		<form method="POST" action="?/remove&jahr={data.year}">
-			<button type="submit" class="danger small">Verteilung entfernen</button>
-		</form>
-	</details>
-{/if}
+	{#if from === data.year}
+		<details>
+			<summary>Verteilung ab {data.year} entfernen</summary>
+			<p>
+				Danach gilt wieder die vorherige Verteilung. Gibt es keine, bleiben diese Jahre ohne
+				Aufteilung. Die Profile bleiben erhalten. Ungenutzte Profile kannst du in der
+				<a href="/objekte">Objektliste</a> löschen.
+			</p>
+			<form method="POST" action="?/remove&jahr={data.year}">
+				<button type="submit" class="danger small">Verteilung entfernen</button>
+			</form>
+		</details>
+	{/if}
+</fieldset>
 
 {#if data.changes.length}
 	<section>
@@ -160,29 +166,11 @@
 		{/each}
 	</section>
 {/if}
-{#if unused.length}
-	<details>
-		<summary>Profile ohne Objekt ({unused.length})</summary>
-		<p>
-			Diese Profile sind in keinem Jahr einem Objekt zugeordnet. Du kannst sie wiederverwenden oder
-			dauerhaft löschen.
-		</p>
-		{#each unused as profile (profile.id)}
-			<form
-				method="POST"
-				class="form-actions"
-				action="?/deleteProfile&jahr={data.year}"
-				use:enhance
-			>
-				<input type="hidden" name="id" value={profile.id} />
-				{profile.name}
-				<button type="submit" class="danger small">Profil löschen</button>
-			</form>
-		{/each}
-	</details>
-{/if}
 
 <style>
+	fieldset {
+		display: contents;
+	}
 	input[name='jahr'] {
 		width: 7rem;
 	}

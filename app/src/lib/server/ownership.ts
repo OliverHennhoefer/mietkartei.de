@@ -35,15 +35,11 @@ export async function ownershipHistory(
 }
 
 export async function listCoOwners(db: Database, accountId: string) {
-	const [profiles, used] = await Promise.all([
-		db.select().from(coOwners).where(eq(coOwners.accountId, accountId)).orderBy(asc(coOwners.name)),
-		db
-			.selectDistinct({ id: propertyShares.coOwnerId })
-			.from(propertyShares)
-			.where(eq(propertyShares.accountId, accountId))
-	]);
-	const ids = new Set(used.map((row) => row.id));
-	return profiles.map((profile) => ({ ...profile, used: ids.has(profile.id) }));
+	return db
+		.select()
+		.from(coOwners)
+		.where(eq(coOwners.accountId, accountId))
+		.orderBy(asc(coOwners.name));
 }
 
 function change(accountId: string, propertyId: string, year: number) {
@@ -178,17 +174,29 @@ export async function updateCoOwner(
 	return 'saved';
 }
 
-export async function deleteCoOwner(db: Database, context: AuditContext, id: string) {
-	const where = and(
-		eq(coOwners.id, id),
-		eq(coOwners.accountId, context.accountId),
+/** A profile is unused only when no property references it, including earlier years. */
+function unusedCoOwner(db: Database, accountId: string) {
+	return and(
+		eq(coOwners.accountId, accountId),
 		notExists(
 			db
 				.select({ id: propertyShares.id })
 				.from(propertyShares)
-				.where(eq(propertyShares.coOwnerId, id))
+				.where(eq(propertyShares.coOwnerId, coOwners.id))
 		)
 	);
+}
+
+export async function listUnusedCoOwners(db: Database, accountId: string) {
+	return db
+		.select({ id: coOwners.id, name: coOwners.name })
+		.from(coOwners)
+		.where(unusedCoOwner(db, accountId))
+		.orderBy(asc(coOwners.name));
+}
+
+export async function deleteCoOwner(db: Database, context: AuditContext, id: string) {
+	const where = and(eq(coOwners.id, id), unusedCoOwner(db, context.accountId));
 	const [profile] = await db.select({ id: coOwners.id }).from(coOwners).where(where);
 	if (!profile) return false;
 	await runBatch(db, [

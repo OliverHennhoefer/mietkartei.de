@@ -85,6 +85,8 @@ Das **Einzelblatt** als PDF zeigt nur die eigenen Steuerzeilen der Person. Falls
 
 Nur der Kontoinhaber kann die Eigentümerprofile und die Aufteilung sehen und bearbeiten. Änderungen an einem Profil gelten für alle Objekte und Jahre. Ein Profil erteilt keinen Zugang. Mietkonto, Absender, Bankabgleich und DATEV-Buchungsstapel bleiben unverändert. Der vollständige Kontoexport enthält auch die Profile und ihre Bank- und Steuerdaten.
 
+Wenn du ein Objekt löschst, entfallen seine Verteilungen. Die Profile bleiben erhalten. Unter **Objekte → Eigentümerprofile ohne Objekt** kannst du ein Profil samt Bank- und Steuerdaten löschen, sobald es in keinem Jahr mehr einem Objekt zugeordnet ist.
+
 ## Für den Steuerberater
 
 Mit **PDF** lädst du die Übersicht als Bericht herunter, mit den Zeilen, den Einnahmen je Mietvertrag, der AfA-Rechnung und den Hinweisen. **CSV** liefert dieselben Zahlen als Tabelle mit Semikolon und Dezimalkomma, die Excel und die meisten Programme direkt öffnen. Die Werte trägst du in ELSTER oder dein Steuerprogramm in die genannten Zeilen ein.

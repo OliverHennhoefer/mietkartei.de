@@ -12,6 +12,13 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 	await seedRows(page.request, 'expenses', [
 		{
 			propertyId,
+			date: `${year - 1}-12-01`,
+			amount: 7500,
+			category: 'management',
+			description: 'Verwaltung vor der ersten Aufteilung'
+		},
+		{
+			propertyId,
 			date: `${year}-01-04`,
 			amount: 10001,
 			category: 'management',
@@ -62,8 +69,20 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 	expect(text).not.toContain('Jan Beispiel');
 	await page.goto(`/auswertung?objekt=${propertyId}&jahr=${year}`);
 	await expect(page.getByRole('row').filter({ hasText: 'Jan Beispiel' })).toContainText('280,00 €');
-	await page.goto(`${url}/eigentum?jahr=${year + 1}`);
+	await page.goto(`/auswertung?objekt=${propertyId}&jahr=${year - 1}`);
+	await expect(page.getByRole('row').filter({ hasText: 'Ohne Aufteilung' })).toContainText(
+		'75,00 €'
+	);
+	await page.goto(`${url}/eigentum?jahr=${year}`);
 	await page.waitForLoadState('networkidle');
+	await page.getByText(`Verteilung ab ${year} entfernen`).click();
+	await page.getByRole('spinbutton', { name: 'Jahr' }).fill(String(year + 1));
+	await expect(save).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Verteilung entfernen' })).toBeDisabled();
+	await page.getByRole('button', { name: 'Anzeigen' }).click();
+	await expect(
+		page.getByRole('button', { name: `Anteile ab ${year + 1} speichern` })
+	).toBeEnabled();
 	await page.getByRole('button', { name: 'Gleich verteilen' }).click();
 	await page.getByRole('button', { name: `Anteile ab ${year + 1} speichern` }).click();
 	await expect(page.getByText('Anna Beispiel 50 % · Jan Beispiel 50 %')).toBeVisible();

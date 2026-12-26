@@ -53,6 +53,14 @@
 	);
 	const largest = $derived(data.byCategory[0]);
 
+	const ownershipRows = $derived.by(() => {
+		if (!data.ownership) return [];
+		const { owners, unassignedIncome: received, unassignedExpenses: expenses } = data.ownership;
+		return received || expenses
+			? [...owners, { name: 'Ohne Aufteilung', received, expenses }]
+			: owners;
+	});
+
 	/** The scale of the property bars: the largest income or spending of any property. */
 	const propertyMax = $derived(
 		Math.max(1, ...data.properties.map((row) => Math.max(row.received, row.expenses)))
@@ -174,7 +182,7 @@
 		</p>
 	{/if}
 
-	{#if data.ownership?.owners.length}
+	{#if ownershipRows.length}
 		<section aria-labelledby="owners">
 			<h2 id="owners">Zahlungen nach Eigentümern</h2>
 			<p class="muted">
@@ -190,7 +198,7 @@
 						></thead
 					>
 					<tbody>
-						{#each data.ownership.owners as row (row.name)}
+						{#each ownershipRows as row (row)}
 							<tr>
 								<td>{row.name}</td>
 								<td class="number"><Money cents={row.received} /></td>
@@ -198,19 +206,6 @@
 								<td class="number"><Money cents={row.received - row.expenses} signed /></td>
 							</tr>
 						{/each}
-						{#if data.ownership.unassignedIncome || data.ownership.unassignedExpenses}
-							<tr>
-								<td>Ohne Aufteilung</td>
-								<td class="number"><Money cents={data.ownership.unassignedIncome} /></td>
-								<td class="number"><Money cents={data.ownership.unassignedExpenses} /></td>
-								<td class="number"
-									><Money
-										cents={data.ownership.unassignedIncome - data.ownership.unassignedExpenses}
-										signed
-									/></td
-								>
-							</tr>
-						{/if}
 					</tbody>
 				</table>
 			</div>

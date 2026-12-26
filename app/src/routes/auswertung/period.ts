@@ -25,6 +25,11 @@ export async function loadFiltered(
 		propertyId: requested,
 		today: date
 	});
+	// Ownership can link to a year before the first booking. Keep it selected on property changes.
+	if (period !== 'all' && !analysis.years.includes(period)) {
+		analysis.years.push(period);
+		analysis.years.sort((a, b) => b - a);
+	}
 	// An unknown property id shows an empty analysis; the select then offers "alle Objekte".
 	return { period, propertyId: requested, today: date, ...analysis };
 }

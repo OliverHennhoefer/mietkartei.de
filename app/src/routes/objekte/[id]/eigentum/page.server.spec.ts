@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { auditLog, expenses, propertyShares } from '#lib/server/db/schema.ts';
+import { deleteProperty, propertyDeletion } from '#lib/server/deletion.ts';
 import { exportJson, type ExportData } from '#lib/server/export.ts';
 import { restoreExport } from '#lib/server/restore.ts';
 import { listCoOwners, ownershipHistory, saveShares } from '#lib/server/ownership.ts';
@@ -21,6 +22,7 @@ import {
 	type RouteEventOptions
 } from '#lib/server/testing.ts';
 import { load as cash } from '../../../auswertung/+page.server';
+import { actions as propertyActions, load as properties } from '../../+page.server';
 import { load as tax } from '../steuer/+page.server';
 import { GET as csv } from '../steuer/csv/+server';
 import { GET as pdf } from '../steuer/pdf/+server';
@@ -134,16 +136,38 @@ describe('property co-ownership', () => {
 		const user = { ...ownerA, accountId: 'b', id: 'user-b' };
 		expect(await run(actions.profile, { form: data, user })).toMatchObject({ error: 404 });
 		expect(await run(actions.profile, { form: data })).toEqual({ data: { savedProfile: anna.id } });
-		expect(await run(actions.deleteProfile, { form: data })).toMatchObject({ error: 409 });
+		expect(await run(propertyActions.deleteProfile, { form: data })).toMatchObject({ error: 409 });
+		expect(await run(properties)).toMatchObject({ data: { unusedProfiles: [] } });
 		expect(await ownershipHistory(db, 'b')).toEqual([]);
 		expect(await ownershipHistory(db, 'a')).toMatchObject([{ name: 'Erika' }, { name: 'Jan' }]);
 		const log = JSON.stringify(await db.select().from(auditLog));
 		expect(log).not.toContain(data.taxNumber);
 		expect(log).not.toContain(data.iban);
-		await run(actions.remove);
-		expect(await run(actions.deleteProfile, { form: data, user })).toMatchObject({ error: 409 });
-		expect(await run(actions.deleteProfile, { form: data })).toEqual({ data: { deleted: true } });
-		expect(await listCoOwners(db, 'a')).toMatchObject([{ name: 'Jan', used: false }]);
+	});
+
+	it('lets only the account owner remove unused profiles after deleting the last property', async () => {
+		const [anna, jan] = await setup();
+		expect((await propertyDeletion(db, 'a', propertyId)).removes).toContain(
+			'die Eigentumsanteile aller Jahre (die Profile bleiben erhalten)'
+		);
+		expect(await deleteProperty(db, contextA, propertyId)).toBe('deleted');
+		const page = await properties(routeEvent(db));
+		expect(page?.properties).toEqual([]);
+		expect(page?.unusedProfiles).toEqual([
+			{ id: anna.id, name: 'Anna' },
+			{ id: jan.id, name: 'Jan' }
+		]);
+		const form = { id: anna.id };
+		for (const user of [managerA, viewer]) {
+			expect(await run(properties, { user })).toMatchObject({ data: { unusedProfiles: [] } });
+			expect(await run(propertyActions.deleteProfile, { form, user })).toMatchObject({
+				error: 403
+			});
+		}
+		const user = { ...ownerA, accountId: 'b', id: 'user-b' };
+		expect(await run(propertyActions.deleteProfile, { form, user })).toMatchObject({ error: 409 });
+		expect(await run(propertyActions.deleteProfile, { form })).toEqual({ data: { deleted: true } });
+		expect(await listCoOwners(db, 'a')).toMatchObject([{ name: 'Jan' }]);
 	});
 
 	it('separates joint cash, tax and individual PDFs including profile details', async () => {

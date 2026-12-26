@@ -4,7 +4,6 @@ import { sharesInYear } from '#lib/domain/ownership.ts';
 import { formId } from '#lib/forms/fields.ts';
 import { parseCoOwner, parseShares } from '#lib/forms/ownership.ts';
 import {
-	deleteCoOwner,
 	listCoOwners,
 	ownershipHistory,
 	removeShares,
@@ -35,7 +34,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		year,
 		current: Number(today().slice(0, 4)),
 		// Only disclose personal bank and tax details for profiles shown here.
-		profiles: profiles.map(({ id, name, used }) => ({ id, name, used })),
+		profiles: profiles.map(({ id, name }) => ({ id, name })),
 		active: profiles.filter((profile) => active.has(profile.id)),
 		shares,
 		changes: years.map((start) => ({
@@ -91,12 +90,5 @@ export const actions: Actions = {
 				values: result.values
 			});
 		return { savedProfile: id };
-	},
-	deleteProfile: async ({ request, locals }) => {
-		requireOwner(locals);
-		const id = formId(await request.formData());
-		if (!id || !(await deleteCoOwner(locals.db, auditContext(locals), id)))
-			error(409, 'Nur ungenutzte Profile können gelöscht werden.');
-		return { deleted: true };
 	}
 };
