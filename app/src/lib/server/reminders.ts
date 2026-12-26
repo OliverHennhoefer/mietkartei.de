@@ -4,7 +4,6 @@ import { formatDate, today, type IsoDate } from '../dates';
 import {
 	currentReminders,
 	nextLevel,
-	openItems,
 	reminderLevelLabels,
 	reminderRows,
 	reminderText,
@@ -19,12 +18,13 @@ import {
 import { formatCents } from '../money';
 import { addressLines, landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
+import { pendingPaymentsByLease, type PendingPayment } from './bank/pending-payments';
 import { currentBaseRates, type BaseRateState } from './base-rate';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { payments, paymentReminders, rentCharges, type ReminderLevel } from './db/schema';
 import { getLease } from './leases';
-import { chargeLabel, ensureCharges } from './ledger';
+import { chargeLabel, ensureCharges, ledgerOpenItems } from './ledger';
 import { assertQuota } from './quotas';
 import { recipientLines } from './rent-adjustments';
 
@@ -66,17 +66,20 @@ export async function listRemindersByLease(
 	return byLease;
 }
 
-/** The charges due by `asOf` that the payments made by then leave open; syncs the rent first. */
-async function leaseOpenItems(
+/** Read the letter's items and recheck payments through the day the letter is created. */
+async function checkPayments(
 	db: Database,
 	accountId: string,
 	leaseId: string,
-	asOf: IsoDate
-): Promise<OpenItem[]> {
+	asOf: IsoDate,
+	checkThrough = asOf
+): Promise<Pick<ReminderState, 'items' | 'pendingPayments'> & { reducedSince: boolean }> {
 	await ensureCharges(db, accountId, [leaseId]);
 	const [chargeRows, paymentRows] = await Promise.all([
 		db
 			.select({
+				id: rentCharges.id,
+				reversesChargeId: rentCharges.reversesChargeId,
 				kind: rentCharges.kind,
 				period: rentCharges.period,
 				note: rentCharges.note,
@@ -90,30 +93,30 @@ async function leaseOpenItems(
 			.from(payments)
 			.where(and(eq(payments.accountId, accountId), eq(payments.leaseId, leaseId)))
 	]);
-	const paid = paymentRows
-		.filter((payment) => payment.amount > 0 && payment.date <= asOf)
-		.reduce((sum, payment) => sum + payment.amount, 0);
-	const charges = [
-		...chargeRows.map((row) => ({
-			label: chargeLabel(row),
-			dueDate: row.dueDate,
-			amount: row.amount
-		})),
-		// A refund is money the tenant got back: owed again from its date.
-		...paymentRows
-			.filter((payment) => payment.amount < 0)
-			.map((payment) => ({
-				label: payment.note || 'Rückzahlung',
-				dueDate: payment.date,
-				amount: -payment.amount
-			}))
-	];
-	return openItems(charges, paid, asOf);
+	const charges = chargeRows.map((row) => ({ ...row, label: chargeLabel(row) }));
+	const items = ledgerOpenItems(charges, paymentRows, asOf);
+	// A backdated letter must not demand money that has since arrived, even when new rent
+	// has fallen due in the meantime.
+	const reducedSince =
+		asOf < checkThrough &&
+		items.length > 0 &&
+		ledgerOpenItems(charges, paymentRows, checkThrough)
+			.filter((item) => item.dueDate <= asOf)
+			.reduce((sum, item) => sum + item.open, 0) < items.reduce((sum, item) => sum + item.open, 0);
+	const pending = await pendingPaymentsByLease(
+		db,
+		accountId,
+		[{ leaseId, openSinceDate: items[0]?.dueDate ?? null }],
+		checkThrough
+	);
+	return { items, pendingPayments: pending.get(leaseId) ?? [], reducedSince };
 }
 
 export type ReminderState = {
 	/** What is open on `asOf`, oldest first. */
 	items: OpenItem[];
+	/** Possible incoming payments to review before writing another letter. */
+	pendingPayments: PendingPayment[];
 	overdue: number;
 	/** Every letter of the lease, newest first. */
 	reminders: ReminderRow[];
@@ -134,14 +137,15 @@ export async function reminderState(
 	leaseId: string,
 	asOf: IsoDate = today()
 ): Promise<ReminderState> {
-	const [items, reminders, baseRates] = await Promise.all([
-		leaseOpenItems(db, accountId, leaseId, asOf),
+	const [{ items, pendingPayments }, reminders, baseRates] = await Promise.all([
+		checkPayments(db, accountId, leaseId, asOf),
 		listReminders(db, accountId, leaseId),
 		currentBaseRates(db, asOf)
 	]);
 	const current = currentReminders(reminders, items[0]?.dueDate ?? null);
 	return {
 		items,
+		pendingPayments,
 		overdue: items.reduce((sum, item) => sum + item.open, 0),
 		reminders,
 		current,
@@ -171,28 +175,44 @@ export async function createReminder(
 	db: Database,
 	context: AuditContext,
 	leaseId: string,
-	input: ReminderInput
+	input: ReminderInput,
+	createdOn: IsoDate = today()
 ): Promise<ReminderResult | undefined> {
 	const lease = await getLease(db, context.accountId, leaseId);
 	if (!lease) return undefined;
 	// The open items are those booked by the letter date; a later date would anticipate rent the
 	// ledger does not hold yet.
-	if (input.date > today()) {
+	if (input.date > createdOn) {
 		return { ok: false, message: 'Das Schreiben kann nicht in die Zukunft datiert werden.' };
 	}
 	if (input.paymentDeadline <= input.date) {
 		return { ok: false, message: 'Die Zahlungsfrist muss nach dem Datum des Schreibens liegen.' };
 	}
-	const [items, reminders, landlord, baseRates] = await Promise.all([
-		leaseOpenItems(db, context.accountId, leaseId, input.date),
-		listReminders(db, context.accountId, leaseId),
-		landlordAddress(db, context.accountId),
-		currentBaseRates(db, input.date)
-	]);
+	const [{ items, pendingPayments, reducedSince }, reminders, landlord, baseRates] =
+		await Promise.all([
+			checkPayments(db, context.accountId, leaseId, input.date, createdOn),
+			listReminders(db, context.accountId, leaseId),
+			landlordAddress(db, context.accountId),
+			currentBaseRates(db, input.date)
+		]);
 	if (items.length === 0) {
 		return {
 			ok: false,
 			message: `Am ${formatDate(input.date)} ist auf diesem Mietkonto nichts überfällig.`
+		};
+	}
+	if (reducedSince) {
+		return {
+			ok: false,
+			message:
+				'Seit dem gewählten Datum hat sich der Rückstand verringert. Verwende das heutige Datum für das Schreiben.'
+		};
+	}
+	if (pendingPayments.length) {
+		return {
+			ok: false,
+			message:
+				'Unter Bank gibt es offene Eingänge, die zu diesem Mietvertrag passen. Prüfe sie vor dem Schreiben.'
 		};
 	}
 	await assertQuota(db, context.accountId, 'paymentReminders');

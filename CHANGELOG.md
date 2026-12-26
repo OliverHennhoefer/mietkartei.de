@@ -10,6 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- **Mietkonto** zeigt vor einer Zahlungserinnerung oder Mahnung passende offene Bankeingänge mit einem Link zum Umsatz. Bis zur Klärung verhindert mietkartei das Schreiben und die Schnellbuchung **Miete ist da**. Über die REST-API und MCP liefert `get_reminder_state` die Vorschläge in `pendingPayments`.
+
+### Behoben
+
+- Zahlst du ein Guthaben aus einer Nebenkostenabrechnung zwischen Freigabe und Fälligkeit in voller Höhe aus, führt diese Auszahlung auf dem Mietkonto nicht mehr zu einem vorübergehenden Rückstand. Ist eine Forderung seit dem gewählten Briefdatum ganz oder teilweise beglichen, lässt sich dafür kein Schreiben mit dem alten Betrag mehr erstellen.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

@@ -494,6 +494,14 @@ export function suggestContraAccount(
 
 export type SuggestionSource = 'rule' | 'iban' | 'name' | 'unit' | 'guthaben';
 
+export const suggestionSourceLabels: Record<SuggestionSource, string> = {
+	rule: 'nach Regel',
+	iban: 'gleiche IBAN wie früher',
+	name: 'Name des Mieters im Text',
+	unit: 'Name der Einheit im Text',
+	guthaben: 'Guthaben aus der Abrechnung'
+};
+
 export type LeaseHints = {
 	id: string;
 	/** Tenant last names of the lease. */

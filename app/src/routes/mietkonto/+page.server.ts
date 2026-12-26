@@ -9,7 +9,8 @@ import {
 import { today } from '#lib/dates.ts';
 import { total } from '#lib/domain/rents.ts';
 import { currentReminders } from '#lib/domain/reminders.ts';
-import { createPayment, listBalances, listLedger } from '#lib/server/ledger.ts';
+import { pendingPaymentsByLease } from '#lib/server/bank/pending-payments.ts';
+import { createPayment, listBalances } from '#lib/server/ledger.ts';
 import { listRemindersByLease } from '#lib/server/reminders.ts';
 import type { ReminderLevel } from '#lib/server/db/schema.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
@@ -33,6 +34,7 @@ export type BalanceRow = {
 	status: 'active' | 'upcoming' | 'ended';
 	balance: number;
 	overdue: number;
+	paymentPending: boolean;
 	openSince: string | null;
 	lastPaymentDate: string | null;
 	/** What "Miete ist da" books; null when the lease owes nothing or has ended. */
@@ -67,11 +69,13 @@ function rentReceivedAmount(lease: LeaseSummary, balance: number): number | null
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
 	const filter = filterOf(url.searchParams.get('filter'));
+	const date = today();
 	const [leases, balances, reminders] = await Promise.all([
 		listLeases(locals.db, accountId),
-		listBalances(locals.db, accountId),
+		listBalances(locals.db, accountId, { asOf: date }),
 		listRemindersByLease(locals.db, accountId)
 	]);
+	const pending = await pendingPaymentsByLease(locals.db, accountId, balances, date, leases);
 	const balanceByLease = new Map(balances.map((balance) => [balance.leaseId, balance]));
 
 	const rows: BalanceRow[] = leases.map((lease) => {
@@ -89,9 +93,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			status: lease.active ? 'active' : lease.upcoming ? 'upcoming' : 'ended',
 			balance: owed,
 			overdue: balance?.overdue ?? 0,
+			paymentPending: pending.has(lease.id),
 			openSince: balance?.openSince ?? null,
 			lastPaymentDate: balance?.lastPaymentDate ?? null,
-			rentReceived: rentReceivedAmount(lease, owed),
+			rentReceived: pending.has(lease.id) ? null : rentReceivedAmount(lease, owed),
 			reminder: reminder
 				? { level: reminder.level, date: reminder.date, paymentDeadline: reminder.paymentDeadline }
 				: null
@@ -123,7 +128,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		rows: filtered,
 		filter,
 		otherArrearsCount,
-		today: today()
+		today: date
 	};
 };
 
@@ -133,12 +138,20 @@ export const actions: Actions = {
 		const leaseId = String((await request.formData()).get('leaseId') ?? '');
 		const lease = await getLease(locals.db, accountId, leaseId);
 		if (!lease) return fail(404, { message: 'Diesen Mietvertrag gibt es nicht.' });
-		const { balance } = await listLedger(locals.db, accountId, leaseId);
-		const amount = rentReceivedAmount(lease, balance);
+		const date = today();
+		const balances = await listBalances(locals.db, accountId, { leaseIds: [leaseId], asOf: date });
+		const amount = rentReceivedAmount(lease, balances[0]?.balance ?? 0);
 		if (!amount) return fail(400, { message: 'Für diesen Mietvertrag ist nichts offen.' });
+		const pending = await pendingPaymentsByLease(locals.db, accountId, balances, date);
+		if (pending.has(leaseId)) {
+			return fail(400, {
+				message:
+					'Prüfe zuerst die offenen Eingänge unter Bank, damit du die Miete nicht doppelt buchst.'
+			});
+		}
 		await createPayment(locals.db, auditContext(locals), {
 			leaseId,
-			date: today(),
+			date,
 			amount,
 			source: 'manual',
 			note: null

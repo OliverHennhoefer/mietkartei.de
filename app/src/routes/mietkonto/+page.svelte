@@ -204,7 +204,7 @@
 											class="button secondary small"
 											href="/vertraege/{row.leaseId}/mietkonto#zahlungserinnerung"
 										>
-											{row.reminder ? 'Mahnen' : 'Erinnern'}
+											{row.paymentPending ? 'Zahlung prüfen' : row.reminder ? 'Mahnen' : 'Erinnern'}
 										</a>
 									{/if}
 									<!-- The name in the first column leads there too; the arrow is for the eye. -->

@@ -1,13 +1,20 @@
 import { asc, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseBankFile, type RowResult } from '../../domain/bank-matching';
-import { auditLog, bankTransactions, depositTransactions, payments } from '../db/schema';
+import {
+	auditLog,
+	bankTransactions,
+	contraAccounts,
+	depositTransactions,
+	payments
+} from '../db/schema';
 import { QUOTAS } from '../quotas';
 import type { Database } from '../db';
 import { createLease, listLeases, updateLease, leaseInputOf, getLease } from '../leases';
 import { contextA, contextB, leaseInput, seedTenant, seedUnit, testDatabase } from '../testing';
 import { createBankAccount, deleteBankAccount, listBankAccounts } from './accounts';
 import { commitImport, previewImport } from './imports';
+import { pendingPaymentsByLease } from './pending-payments';
 import { confirmRule, createRule, deleteRule, listRules } from './rules';
 import {
 	assignTransaction,
@@ -102,6 +109,50 @@ async function importSparkasse(text = sparkasse) {
 async function openTransactions() {
 	return (await listTransactions(db, 'a', { status: 'unmatched' })).rows;
 }
+
+describe('payment checks for leases in arrears', () => {
+	it('follows lease and Gegenkonto rules before a name and respects each lease’s own dates', async () => {
+		await importSparkasse();
+		const check = (openSinceDate: string) =>
+			pendingPaymentsByLease(
+				db,
+				'a',
+				[
+					{ leaseId, openSinceDate: '2026-10-05' },
+					{ leaseId: secondLeaseId, openSinceDate }
+				],
+				'2026-12-10'
+			);
+
+		// Both identical lines are real transfers. Neither is booked from a suggestion.
+		expect((await check('2026-10-05')).get(leaseId)).toHaveLength(2);
+		const rule = {
+			name: 'Oktober',
+			field: 'purpose' as const,
+			pattern: 'Miete Oktober',
+			direction: 'incoming' as const,
+			confirmed: false
+		};
+		const created = await createRule(db, contextA, {
+			...rule,
+			leaseId: secondLeaseId,
+			contraAccountId: null
+		});
+		if (!created.ok) throw new Error('setup failed');
+		const pending = await check('2026-10-05');
+		expect(pending.has(leaseId)).toBe(false);
+		expect(pending.get(secondLeaseId)).toMatchObject([{ source: 'rule' }, { source: 'rule' }]);
+		expect((await check('2026-12-01')).size).toBe(0);
+		await deleteRule(db, contextA, created.id);
+		const [contra] = await db
+			.insert(contraAccounts)
+			.values({ accountId: 'a', kind: 'private', name: 'Privat' })
+			.returning();
+		await createRule(db, contextA, { ...rule, leaseId: null, contraAccountId: contra.id });
+		expect((await check('2026-10-05')).size).toBe(0);
+		expect(await db.select().from(payments)).toEqual([]);
+	});
+});
 
 describe('bank accounts', () => {
 	it('lists the accounts of one account with their transaction counts and latest import dates', async () => {

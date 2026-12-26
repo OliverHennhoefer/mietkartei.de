@@ -2,9 +2,10 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { formatCents } from '../money';
 import type { Database } from './db';
-import { accounts, auditLog, paymentReminders } from './db/schema';
+import { accounts, auditLog, bankAccounts, bankTransactions, paymentReminders } from './db/schema';
 import type { LetterBlock } from '../domain/letters';
-import { createPayment } from './ledger';
+import { assignTransaction, ignoreTransaction, undoAssignment } from './bank/transactions';
+import { createPayment, listBalances, postCharge } from './ledger';
 import {
 	createReminder,
 	deleteReminder,
@@ -233,5 +234,136 @@ describe('the letters of a lease', () => {
 		expect(await deleteReminder(db, contextB, leaseId, result.id)).toBe(false);
 		expect(await deleteReminder(db, contextA, leaseId, result.id)).toBe(true);
 		expect(await db.select().from(paymentReminders)).toEqual([]);
+	});
+});
+
+describe('payment checks before a letter', () => {
+	it('keeps unpaid rent and interest intact when a statement credit is paid early', async () => {
+		const credit = {
+			leaseId,
+			kind: 'statement_balance' as const,
+			period: '2024-12',
+			amount: -654,
+			dueDate: '2025-03-31'
+		};
+		const id = await postCharge(db, contextA, credit);
+		const before = await reminderState(db, 'a', leaseId, input.date);
+		await createPayment(db, contextA, {
+			leaseId,
+			amount: -654,
+			date: '2025-03-09',
+			source: 'manual'
+		});
+		for (const date of ['2025-03-10', '2025-03-31']) {
+			const state = await reminderState(db, 'a', leaseId, date);
+			expect(state.items).toEqual(before.items);
+			expect((await listBalances(db, 'a', { asOf: date }))[0]).toMatchObject({
+				overdue: 130000,
+				openSinceDate: '2025-02-05'
+			});
+		}
+		expect((await reminderState(db, 'a', leaseId, input.date)).interest).toEqual(before.interest);
+
+		// A second payout has no credit left. Reversing the statement removes the first match too.
+		await createPayment(db, contextA, {
+			leaseId,
+			amount: -654,
+			date: input.date,
+			source: 'manual'
+		});
+		expect((await reminderState(db, 'a', leaseId, input.date)).overdue).toBe(130654);
+		await postCharge(db, contextA, { ...credit, amount: 654, reversesChargeId: id! });
+		expect((await reminderState(db, 'a', leaseId, input.date)).overdue).toBe(131308);
+	});
+
+	it('does not use an unrelated or not yet approved credit or a future payment', async () => {
+		const credit = { leaseId, period: '2025-03', dueDate: '2025-03-31', amount: -654 };
+		await postCharge(db, contextA, { ...credit, kind: 'adjustment' });
+		await postCharge(db, contextA, { ...credit, kind: 'statement_balance', amount: -655 });
+		await postCharge(db, contextA, { ...credit, kind: 'statement_balance', dueDate: '2025-04-15' });
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2025-03-01',
+			amount: -654,
+			source: 'manual'
+		});
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2025-03-11',
+			amount: 130654,
+			source: 'manual'
+		});
+		const state = await reminderState(db, 'a', leaseId, input.date);
+		expect(state.overdue).toBe(130654);
+		expect(state.items).toContainEqual(
+			expect.objectContaining({ label: 'Rückzahlung', open: 654 })
+		);
+		expect(await createReminder(db, contextA, leaseId, input)).toMatchObject({
+			ok: false,
+			message: expect.stringContaining('verringert')
+		});
+	});
+
+	it('rechecks open transfers at submit, including after the letter date, and uses the remainder after assignment', async () => {
+		const day = '2025-03-12';
+		const current = { ...input, date: day };
+		const [bank] = await db
+			.insert(bankAccounts)
+			.values({ accountId: 'a', name: 'Miete', holder: 'Anna', iban: 'DE02120300000000202051' })
+			.returning();
+		const [other] = await db
+			.insert(bankAccounts)
+			.values({ accountId: 'b', name: 'Miete', holder: 'Anna', iban: bank.iban })
+			.returning();
+		const row = {
+			accountId: 'a',
+			bankAccountId: bank.id,
+			bookingDate: day,
+			amount: 50000,
+			purpose: 'Miete EG links'
+		};
+		await db.insert(bankTransactions).values([
+			{ ...row, fingerprint: 'other', bankAccountId: other.id, accountId: 'b' },
+			{ ...row, fingerprint: 'tomorrow', bookingDate: '2025-03-13' },
+			{ ...row, fingerprint: 'old', bookingDate: '2025-01-01' },
+			{ ...row, fingerprint: 'debit', amount: -50000 },
+			{ ...row, fingerprint: 'ignored', status: 'ignored' },
+			{ ...row, fingerprint: 'unrelated', purpose: 'Zinsen' }
+		]);
+		expect((await reminderState(db, 'a', leaseId, day)).pendingPayments).toEqual([]);
+		const [incoming] = await db
+			.insert(bankTransactions)
+			.values({ ...row, fingerprint: 'part' })
+			.returning();
+		for (const level of [1, 2, 3] as const) {
+			expect(await createReminder(db, contextA, leaseId, { ...input, level }, day)).toMatchObject({
+				ok: false,
+				message: expect.stringContaining('Bank')
+			});
+		}
+		expect(await db.select().from(paymentReminders)).toHaveLength(0);
+		expect(await reminderState(db, 'a', leaseId, day)).toMatchObject({
+			overdue: 130000,
+			pendingPayments: [{ transactionId: incoming.id, amount: 50000, source: 'unit' }]
+		});
+		expect(
+			await assignTransaction(db, contextA, incoming.id, {
+				target: 'rent',
+				parts: [{ leaseId, amount: 50000 }]
+			})
+		).toBe('assigned');
+		expect(await createReminder(db, contextA, leaseId, input, day)).toMatchObject({
+			ok: false,
+			message: expect.stringContaining('verringert')
+		});
+		expect(await createReminder(db, contextA, leaseId, current, day)).toMatchObject({ ok: true });
+		expect(await db.select().from(paymentReminders)).toMatchObject([{ amount: 80000 }]);
+		await undoAssignment(db, contextA, incoming.id);
+		expect(await createReminder(db, contextA, leaseId, current, day)).toMatchObject({ ok: false });
+		await ignoreTransaction(db, contextA, incoming.id);
+		expect(await reminderState(db, 'a', leaseId, day)).toMatchObject({
+			overdue: 130000,
+			pendingPayments: []
+		});
 	});
 });

@@ -137,6 +137,21 @@ describe('arrearsEntries', () => {
 		);
 	});
 
+	it('asks to review a possible rent payment instead of reporting it missing', async () => {
+		const bankAccountId = await bankAccount();
+		await db.insert(bankTransactions).values({
+			accountId: 'a',
+			bankAccountId,
+			amount: 70000,
+			counterpartName: 'Max Müller',
+			bookingDate: '2026-03-09',
+			fingerprint: 'partial'
+		});
+		const [entry] = await at('2026-03-10');
+		expect(entry.title).toBe('Zahlung prüfen');
+		expect(entry.description).toContain('Prüfe die Zuordnung');
+	});
+
 	it('calls a missed charge that is not only rent a Zahlung', async () => {
 		await pay('2026-03-04');
 		await postCharge(db, contextA, {
