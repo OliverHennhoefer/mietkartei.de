@@ -26,7 +26,7 @@ Beim Schlüssel **Personen** zählen die Personen eines Mietvertrags einmal, auc
 
 Bei **Wohnfläche** und **Einheiten** zählen Stellplätze nicht mit, solange im Abrechnungskreis auch Wohnungen oder Gewerbe liegen. Ein Mietvertrag über Wohnung und Stellplatz hat dort also einen Anteil, und ein leerer Stellplatz kostet dich nichts. Kosten nur für die Stellplätze, etwa die Wartung des Garagentors, verteilst du über einen Abrechnungskreis, in dem nur die Stellplätze liegen. Dort zählt jeder Stellplatz als Einheit.
 
-Den Verbrauchsanteil darfst du nach Heizkostenverordnung zwischen 50 und 70 Prozent wählen. Liegt er außerhalb, weist der Entwurf der Abrechnung darauf hin.
+Für die eigene Heizkostenabrechnung im Entwurf stehen Schlüssel mit 50 bis 70 Prozent Verbrauch zur Auswahl. Prüfe, ob für dein Gebäude nach [§ 7 Abs. 1 HeizkostenV](https://www.gesetze-im-internet.de/heizkostenv/__7.html) zwingend 70 Prozent gelten. Versorgt eine Anlage das Haus auch mit Warmwasser, trennst du die [gemeinsamen Kosten](nebenkostenabrechnung.md#heizkosten-einer-eigenen-anlage-aufteilen) vor der Verteilung.
 
 ## Heizkosten nach beheizter Fläche
 

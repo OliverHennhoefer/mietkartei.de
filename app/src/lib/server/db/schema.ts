@@ -1444,6 +1444,8 @@ export const operatingCostStatements = sqliteTable(
 		correctsId: text('corrects_id').references((): AnySQLiteColumn => operatingCostStatements.id, {
 			onDelete: 'no action'
 		}),
+		/** JSON of heating systems, their billing periods, cost item references and meter or stock inputs. */
+		heating: text('heating'),
 		/** JSON of the computed StatementResult (property level), frozen on approval; null for a draft. */
 		result: text('result'),
 		/** Approval after the 12-month deadline with "Verspätung nicht zu vertreten" (§ 556 Abs. 3). */

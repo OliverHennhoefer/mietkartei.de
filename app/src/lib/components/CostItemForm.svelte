@@ -372,7 +372,13 @@
 				<button type="button" class="secondary small" onclick={copyLast}>Übernehmen</button>
 			</p>
 		{/if}
-		<Field label="Umlageschlüssel" error={errors?.allocationKeyId}>
+		<Field
+			label="Umlageschlüssel"
+			error={errors?.allocationKeyId}
+			note={categories.find((category) => category.id === categoryId)?.betrkvItem === 6
+				? 'Bei eigener Anlage wähle den Heizschlüssel. Warmwasser teilst du im Abrechnungsentwurf unter „Heizkosten“ ab. Für Messdienstabrechnungen wähle „Beträge je Einheit“.'
+				: undefined}
+		>
 			<select
 				name="allocationKeyId"
 				bind:value={keyChoice}

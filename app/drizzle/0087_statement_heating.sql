@@ -1,0 +1,1 @@
+ALTER TABLE `operating_cost_statements` ADD `heating` text;

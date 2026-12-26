@@ -79,8 +79,9 @@ export const defaultKeys: readonly DefaultKey[] = [
 /**
  * The key a seeded category gets; everything not listed gets Wohnfläche, the fallback of § 556a
  * (1) BGB. The landlord categories get it too, although nothing of them is allocated: a Beleg
- * needs a key, and asking for one on the Verwaltervergütung would only be in the way. A combined heating and hot water system gets none: § 9 HeizKV splits its
- * costs into heating and hot water first, and that split comes from the meter service.
+ * needs a key, and asking for one on the Verwaltervergütung would only be in the way. For a
+ * connected system the landlord chooses between a meter service's direct amounts and a split
+ * in the draft (§ 9 HeizkostenV).
  */
 const defaultKeyByCategory: Record<string, string | null> = {
 	Heizung: 'Heizung 70/30',

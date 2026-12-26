@@ -51,14 +51,13 @@ async function requireStatement(locals: App.Locals, id: string): Promise<void> {
 export const actions: Actions = {
 	approve: async ({ request, locals, params }) => {
 		await requireStatement(locals, params.id);
-		const result = parseApproval(await request.formData());
+		const form = await request.formData();
+		const result = parseApproval(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
-		const approved = await approveStatement(
-			locals.db,
-			auditContext(locals),
-			params.id,
-			result.data
-		);
+		const approved = await approveStatement(locals.db, auditContext(locals), params.id, {
+			...result.data,
+			expectedHeating: String(form.get('heating') ?? '') || null
+		});
 		if (!approved.ok) return fail(400, { message: approved.message });
 		return { approved: true };
 	},

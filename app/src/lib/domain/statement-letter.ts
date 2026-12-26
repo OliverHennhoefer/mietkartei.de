@@ -113,7 +113,7 @@ export function statementLetter(statement: LeaseStatement): Letter {
 		.map((line) => {
 			const data = line.co2!;
 			return (
-				`CO2-Kostenaufteilung (CO2KostAufG) für ${line.description}: ${formatNumber(data.co2Kg)} kg CO2 laut Beleg; ` +
+				`CO2-Kostenaufteilung (CO2KostAufG) für ${line.description}: ${formatNumber(data.co2Kg)} kg CO2 ${data.fromStock ? 'für den verbrauchten Brennstoff' : data.fromSplitBill ? 'für diesen Rechnungsanteil' : 'laut Beleg'}; ` +
 				`das Gebäude stößt ${formatNumber(data.buildingCo2Kg)} kg CO2 im Jahr aus, bei ${formatArea(data.area)} Gebäudefläche ` +
 				`${formatNumber(data.kgPerSquareMetre)} kg CO2 je m² und Jahr. Vermieteranteil ${data.landlordPercent} %: ` +
 				`vom CO2-Preis ${formatCents(data.co2Cost)} trägt der Vermieter ${formatCents(data.landlordAmount)}; dieser Betrag ist von den Gesamtkosten abgezogen.`
@@ -243,6 +243,7 @@ export function statementLetter(statement: LeaseStatement): Letter {
 		blocks: [
 			...intro.map((paragraph) => ({ paragraph })),
 			{ table: costTable },
+			...(statement.heatingNotes ?? []).map((paragraph) => ({ paragraph, keepTogether: true })),
 			...co2.map((paragraph) => ({ paragraph })),
 			...(statement.ownHeatingContract ? [{ paragraph: OWN_HEATING_CONTRACT }] : []),
 			{ table: prepaymentTable },

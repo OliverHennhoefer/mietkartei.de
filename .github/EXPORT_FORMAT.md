@@ -813,6 +813,7 @@ Betriebskostenabrechnung for a property and period. Drafts are recomputed on eve
 | `version`               | integer              |          |                                                                                                                         |
 | `status`                | `draft`, `approved`  |          |                                                                                                                         |
 | `correctsId`            | text                 |          | The approved version this one corrects; approved versions are never deleted. References `operating_cost_statements.id`. |
+| `heating`               | text                 |          | JSON of heating systems, their billing periods, cost item references and meter or stock inputs.                         |
 | `result`                | text                 |          | JSON of the computed StatementResult (property level), frozen on approval; null for a draft.                            |
 | `lateApprovalJustified` | boolean              |          | Approval after the 12-month deadline with "Verspätung nicht zu vertreten" (§ 556 Abs. 3).                               |
 | `approvedAt`            | timestamp (ISO 8601) |          |                                                                                                                         |
