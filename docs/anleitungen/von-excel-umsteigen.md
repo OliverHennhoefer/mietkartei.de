@@ -9,6 +9,23 @@ Viele Vermieter führen ihre Wohnungen in einer Excel-Tabelle, bis die Nebenkost
 
 ![Datenübernahme in mietkartei mit Auswahl der Datenart und der CSV-Datei](../assets/screenshots/datenuebernahme.png)
 
+## Mit Dokumenten starten
+
+Für eine einzelne Wohnung reicht oft schon der Mietvertrag oder die letzte Nebenkostenabrechnung. Öffne **Einstellungen → Datenübernahme → Bestand aus Dokumenten übernehmen**. Bei einem leeren Bestand findest du den Einstieg auch unter **Objekte**.
+
+1. Wähle den Mietvertrag, die Vorjahresabrechnung oder beide Dokumente derselben Wohnung. Möglich sind PDFs ohne Passwort, JPG und PNG bis je 10 MB. Eine PDF darf bis zu 40 Seiten haben. Für bis zu zehn Seiten ohne lesbaren Text und für Bilder nutzt mietkartei eine deutsche Texterkennung.
+2. Klicke auf **Vorschläge prüfen**. Ein Klick auf die Seitenangabe zeigt dir die Fundstelle im Original. Ergänze leere Felder und vergleiche abweichende Angaben. Achte besonders auf Namen, Wohnfläche, Mietbeginn, spätere Mieterhöhungen und die aktuellen Vorauszahlungen.
+3. Wähle vorhandene Objekte, Wohnungen und Mieter aus, damit du sie nicht doppelt anlegst. Bei mehreren Vertragspartnern steht der Hauptmieter an erster Stelle. Namen und Personenzahlen, die nur in der Vorjahresabrechnung stehen, siehst du zum Vergleich. Trage hier die aktuellen Angaben ein. Willst du zunächst nur die Wohnung anlegen, lass **Mieter und Mietvertrag übernehmen** ausgeschaltet.
+4. Prüfe die monatliche Summe und den Beginn des Mietkontos. Bestätige die Angaben und klicke auf **Mietvertrag übernehmen** oder **Wohnung übernehmen**. Mit **Entwurf verwerfen** brichst du ohne Änderungen ab.
+
+Der Import ist für eine Wohnung mit fester Wohnraummiete gedacht. Für eine Index- oder Staffelmiete legst du nur die Wohnung an und erfasst den Vertrag anschließend unter **Mietverträge**.
+
+**Was passiert mit den Vorjahreszahlen?** Erkannte Zeilen zu Zeitraum, Kostenarten, Vorauszahlungen und Ergebnis kannst du als Notiz am neuen Mietvertrag oder an der neuen Wohnung speichern. Du kannst die Notiz kürzen oder löschen. Stehen in der Abrechnung etwa 2.040 € geleistete Vorauszahlungen und 133 € Nachzahlung, entsteht daraus weder eine monatliche Vorauszahlung noch eine offene Forderung. Das Mietkonto beginnt frühestens am ersten Tag des laufenden Monats, bei späterem Mietbeginn ab diesem Tag. Alte Zahlungen, Belege und Abrechnungen werden nicht angelegt.
+
+Enthält die Notiz eindeutige Einzelzeilen für deinen Kostenanteil, die Vorauszahlungen und die Nachzahlung oder das Guthaben, rechnet mietkartei das Ergebnis zur Kontrolle nach. Die Gesamtkosten des Gebäudes bleiben dabei außen vor.
+
+**Wo bleiben die Dateien?** Der Browser liest die Unterlagen auf deinem Gerät. Dafür braucht er JavaScript. Nur die bestätigten Formularangaben einschließlich der Notiz gehen an dein Konto. Wenn du die Originale aufbewahren möchtest, lege sie separat unter **Dokumente** ab.
+
 ## 1. Tabellen vorbereiten
 
 Nötig ist eine Datei je Art von Daten, mit Spaltenüberschriften in der ersten Zeile. Eine Excel-Datei (.xlsx) lädst du direkt hoch; mietkartei liest ihr erstes Tabellenblatt, Datumsangaben und Beträge so, wie Excel sie anzeigt. Stehen mehrere Arten in einer Mappe, speichere jedes Blatt als eigene Datei oder schiebe es nach vorn. Eine CSV-Datei geht ebenso, etwa aus **Datei → Speichern unter → CSV UTF-8** oder aus einer anderen Software; Semikolon, Komma und Tabulator als Trennzeichen funktionieren. In einer CSV-Datei schreibst du Beträge mit Komma (650,00) und Datumsangaben als 01.01.2025.

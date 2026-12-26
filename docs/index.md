@@ -19,7 +19,7 @@ mietkartei ist die Hausverwaltung von Vermietern für Vermieter: Mieten, Bankums
 
 ## Erste Schritte in der Anwendung
 
-Nach der Anmeldung führt dich die Startseite Aufgaben durch die ersten Schritte: Objekt und Einheiten anlegen, Mieter erfassen, Mietvertrag mit Miete und Kaution anlegen, Bankverbindung hinzufügen und Kostenarten prüfen. Hast du deine Daten schon in einer Tabelle, übernimmt die Datenübernahme sie per CSV.
+Nach der Anmeldung führt dich die Startseite Aufgaben durch die ersten Schritte. Du legst ein Objekt mit Einheiten an, erfasst Mieter, Mietvertrag und Kaution, fügst eine Bankverbindung hinzu und prüfst die Kostenarten. Unter **Einstellungen → Datenübernahme** kannst du auch [mit einem Mietvertrag oder einer Vorjahresabrechnung starten](anleitungen/von-excel-umsteigen.md#mit-dokumenten-starten) oder eine Excel- oder CSV-Datei importieren.
 
 Danach steht auf Aufgaben alles, was zu tun ist: deine eigenen Aufgaben und Erinnerungen, die mietkartei aus deinen Daten ableitet, etwa Rückstände, nicht zugeordnete Bankumsätze, Kontoauszüge, die länger nicht geladen wurden, und leere Einheiten. Darüber steht die nächste Frist, alle Fristen der nächsten zwölf Monate findest du unter Fristen.
 

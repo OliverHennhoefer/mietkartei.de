@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Einstellungen → Datenübernahme** kannst du eine Wohnung und ihren Mietvertrag aus einem Mietvertrag oder einer Vorjahresabrechnung vorbereiten. mietkartei liest PDFs und Bilder im Browser, zeigt dir die Fundstellen und übernimmt die geprüften Angaben nach deiner Bestätigung. Vorjahresbeträge bleiben als Notiz getrennt vom Mietkonto.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu
