@@ -10,9 +10,15 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.17.0] - 2026-12-26
+
 ### Neu
 
-- Unter **Objekte → Bearbeiten** kannst du für Mieterhöhungen nach § 558 BGB die Kappungsgrenze auf 15 % oder 20 % einstellen. Prognose und Fristen berücksichtigen die Grenze und frühere Erhöhungen. Bei neuen Erhöhungsverlangen ist der Wert des Objekts vorausgewählt. Bestehende Objekte starten mit 20 %.
+- Unter **Objekte → Bearbeiten** kannst du für Mieterhöhungen nach § 558 BGB die Kappungsgrenze auf 15 % oder 20 % einstellen; die gewählte Grenze steht auch im Objekt-Tab **Lage** und ist über die REST-API sowie den MCP-Server verfügbar. Prognose und Fristen berücksichtigen die Grenze und frühere Erhöhungen – die Erinnerung erscheint erst, wenn wieder Spielraum besteht. Auf der **Miethöhe**-Seite ist der Objektwert vorausgewählt, zeigt Höchstmiete und Spielraum live zum gewählten Zugangsdatum an und verlinkt direkt zur Objekteinstellung; im Einzelfall kannst du für ein Schreiben weiterhin abweichen. Bestehende Objekte starten mit 20 % ([#541](https://github.com/OliverHennhoefer/mietkartei.de/pull/541)).
+
+### Behoben
+
+- Auf schmalen Bildschirmen und bei großer Schrift bleiben Dialoge wie „Zeitfenster anlegen“ innerhalb des sichtbaren Bereichs und auch bei geöffneter Bildschirmtastatur bedienbar. Tabellen stapeln ihre Bezeichnungen bei wenig Platz über den Werten, und auf den öffentlichen Buchungsseiten passen sich die Spalten der Zeitfenster automatisch an, sodass Uhrzeiten nicht mehr umgebrochen werden ([#519](https://github.com/OliverHennhoefer/mietkartei.de/pull/519)).
 
 ## [0.16.0] - 2026-12-24
 
@@ -391,7 +397,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.16.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.13.1...v0.14.0
