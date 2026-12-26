@@ -309,17 +309,20 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 	const counted: AnalysisExpense[] = [];
 	for (const expense of input.expenses) {
 		if (!inRange(expense.date, range)) continue;
-		if (propertyId && expense.propertyId !== propertyId) continue;
+		// Payments imported from the bank may only name the unit.
+		const assigned =
+			expense.propertyId ?? (expense.unitId ? unitById.get(expense.unitId)?.propertyId : null);
+		if (propertyId && assigned !== propertyId) continue;
 		counted.push(expense);
 		categories.set(expense.category, (categories.get(expense.category) ?? 0) + expense.amount);
-		if (expense.propertyId && perProperty.has(expense.propertyId)) {
-			perProperty.set(expense.propertyId, perProperty.get(expense.propertyId)! + expense.amount);
+		if (assigned && perProperty.has(assigned)) {
+			perProperty.set(assigned, perProperty.get(assigned)! + expense.amount);
 		}
 		if (expense.unitId) {
 			const row = perUnit.get(expense.unitId);
 			if (row) row.expenses += expense.amount;
 		}
-		for (const bucket of bucketsOf(keyOf(expense.date), expense.propertyId)) {
+		for (const bucket of bucketsOf(keyOf(expense.date), assigned)) {
 			bucket.expenses += expense.amount;
 		}
 	}

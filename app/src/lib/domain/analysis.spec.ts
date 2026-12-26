@@ -139,6 +139,20 @@ describe('analyse', () => {
 		expect(totals.collectionRate).toBeCloseTo(230000 / 1380000);
 	});
 
+	it('assigns a unit-only expense to its property exactly once, including in its monthly series', () => {
+		const data = input();
+		const [repair] = data.expenses;
+		const unitOnly = input({ expenses: [{ ...repair, propertyId: null }] });
+		const all = analyse(unitOnly, year);
+		expect(all.totals.expenses).toBe(120000);
+		expect(all.propertySeries[0].series[2].expenses).toBe(120000);
+		expect(all.properties[0].expenses).toBe(120000);
+		const own = analyse(unitOnly, { ...year, propertyId: 'haus' });
+		expect(own.totals.expenses).toBe(120000);
+		expect(own.units[0].expenses).toBe(120000);
+		expect(analyse(unitOnly, { ...year, propertyId: 'hof' }).totals.expenses).toBe(0);
+	});
+
 	it('puts every flow into its month', () => {
 		const { series } = analyse(input(), year);
 		expect(series).toHaveLength(12);
