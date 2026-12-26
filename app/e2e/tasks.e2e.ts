@@ -223,7 +223,10 @@ test('names the Dienstleister of a Reparatur and links the bill that paid for it
 	const title = `Hofbeleuchtung defekt ${suffix}`;
 	const bill = `Bewegungsmelder getauscht ${suffix}`;
 	await page.goto('/aufgaben');
-	await page.getByRole('link', { name: 'Dienstleister' }).first().click();
+	const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+	const providers = nav.getByRole('link', { name: 'Dienstleister', exact: true });
+	if (!(await providers.isVisible())) await nav.getByText('Mehr Bereiche').click();
+	await providers.click();
 	await expect(page).toHaveURL(/\/dienstleister$/);
 	await page.getByRole('link', { name: 'Dienstleister anlegen' }).click();
 	const createProvider = page.getByRole('dialog', { name: 'Dienstleister anlegen' });

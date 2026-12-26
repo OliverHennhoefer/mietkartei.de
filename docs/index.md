@@ -21,6 +21,10 @@ mietkartei ist die Hausverwaltung von Vermietern für Vermieter: Mieten, Bankums
 
 Nach der Anmeldung führt dich die Startseite Aufgaben durch die ersten Schritte: Objekt und Einheiten anlegen, Mieter erfassen, Mietvertrag mit Miete und Kaution anlegen, Bankverbindung hinzufügen und Kostenarten prüfen. Hast du deine Daten schon in einer Tabelle, übernimmt die Datenübernahme sie per CSV.
 
+Das Menü passt sich deinem Bestand an. Unter **Mehr Bereiche** findest du zum Beispiel **Bank**, solange du noch keine Bankverbindung eingerichtet hast. Mit der ersten Bankverbindung rückt **Bank** ins Hauptmenü, mit dem ersten Objekt **Betriebskosten**. Auch wenn du eine Unterseite über einen Link öffnest, zeigt das Menü den zugehörigen Bereich direkt an.
+
+Über **Einstellungen → Darstellung** kannst du einzelne Bereiche für dich ausblenden. Sie verschwinden dann auch unter **Mehr Bereiche**. Direkte Links funktionieren weiter. Auf dem Handy gelten dieselben Einstellungen.
+
 Danach steht auf Aufgaben alles, was zu tun ist: deine eigenen Aufgaben und Erinnerungen, die mietkartei aus deinen Daten ableitet, etwa Rückstände, nicht zugeordnete Bankumsätze, Kontoauszüge, die länger nicht geladen wurden, und leere Einheiten. Darüber steht die nächste Frist, alle Fristen der nächsten zwölf Monate findest du unter Fristen.
 
 ## Anleitungen

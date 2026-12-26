@@ -423,6 +423,14 @@ describe('layout', () => {
 				theme: 'system',
 				amountInput: 'comma',
 				hiddenNavSections: [],
+				navigation: {
+					analysis: false,
+					letting: false,
+					providers: false,
+					bank: false,
+					costs: false,
+					documents: false
+				},
 				billingEnabled: false,
 				demo: false,
 				prelaunch: false,
@@ -434,7 +442,7 @@ describe('layout', () => {
 			}
 		});
 		expect(await run(loadLayout, { user: null })).toMatchObject({
-			data: { email: undefined, notice: undefined, pendingUpdates: 0 }
+			data: { email: undefined, navigation: null, notice: undefined, pendingUpdates: 0 }
 		});
 	});
 

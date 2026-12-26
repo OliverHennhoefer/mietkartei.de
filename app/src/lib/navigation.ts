@@ -1,7 +1,15 @@
 import type { IconName } from '#lib/components/Icon.svelte';
 
-// The sections of the sidebar. The ones every landlord needs always show; the others each user
-// may hide under Einstellungen › Darstellung. A hidden section stays reachable by its links.
+// An optional section can be explicitly hidden. Otherwise it either appears directly
+// or starts under "Mehr Bereiche" until the account has a use for it.
+export type NavigationContext = {
+	analysis: boolean;
+	letting: boolean;
+	providers: boolean;
+	bank: boolean;
+	costs: boolean;
+	documents: boolean;
+};
 
 export type NavSection = {
 	href: string;
@@ -9,6 +17,8 @@ export type NavSection = {
 	icon: IconName;
 	/** The user may hide it from the sidebar. */
 	optional?: boolean;
+	/** Without a condition, show the section directly. */
+	when?: keyof NavigationContext;
 };
 
 export type NavGroup = { label: string; sections: NavSection[] };
@@ -19,7 +29,7 @@ export const navGroups: NavGroup[] = [
 		sections: [
 			{ href: '/aufgaben', label: 'Aufgaben', icon: 'check' },
 			{ href: '/fristen', label: 'Termine & Fristen', icon: 'calendar', optional: true },
-			{ href: '/auswertung', label: 'Auswertung', icon: 'trend', optional: true }
+			{ href: '/auswertung', label: 'Auswertung', icon: 'trend', optional: true, when: 'analysis' }
 		]
 	},
 	{
@@ -27,8 +37,14 @@ export const navGroups: NavGroup[] = [
 		sections: [
 			{ href: '/objekte', label: 'Objekte', icon: 'building' },
 			{ href: '/mieter', label: 'Mieter', icon: 'people' },
-			{ href: '/vermietung', label: 'Neuvermietung', icon: 'key', optional: true },
-			{ href: '/dienstleister', label: 'Dienstleister', icon: 'wrench', optional: true },
+			{ href: '/vermietung', label: 'Neuvermietung', icon: 'key', optional: true, when: 'letting' },
+			{
+				href: '/dienstleister',
+				label: 'Dienstleister',
+				icon: 'wrench',
+				optional: true,
+				when: 'providers'
+			},
 			{ href: '/vertraege', label: 'Mietverträge', icon: 'file' }
 		]
 	},
@@ -36,9 +52,15 @@ export const navGroups: NavGroup[] = [
 		label: 'Verwaltung',
 		sections: [
 			{ href: '/mietkonto', label: 'Mietkonto', icon: 'wallet' },
-			{ href: '/bank', label: 'Bank', icon: 'bank', optional: true },
-			{ href: '/betriebskosten', label: 'Betriebskosten', icon: 'receipt', optional: true },
-			{ href: '/dokumente', label: 'Dokumente', icon: 'folder', optional: true }
+			{ href: '/bank', label: 'Bank', icon: 'bank', optional: true, when: 'bank' },
+			{
+				href: '/betriebskosten',
+				label: 'Betriebskosten',
+				icon: 'receipt',
+				optional: true,
+				when: 'costs'
+			},
+			{ href: '/dokumente', label: 'Dokumente', icon: 'folder', optional: true, when: 'documents' }
 		]
 	}
 ];
@@ -63,4 +85,30 @@ export function visibleNavGroups(hidden: readonly string[]): NavGroup[] {
 			)
 		}))
 		.filter((group) => group.sections.length > 0);
+}
+
+/** A nested page belongs to its own section, even when opened from a saved address. */
+export function currentSection(path: string) {
+	return navGroups
+		.flatMap((group) => group.sections)
+		.find(({ href }) => path === href || path.startsWith(`${href}/`));
+}
+
+/** Explicit choices take precedence, including on a direct link to a hidden page. */
+export function sidebar(
+	hidden: readonly string[],
+	context: NavigationContext | null,
+	current: NavSection | undefined
+) {
+	const more: NavSection[] = [];
+	const groups = visibleNavGroups(hidden);
+	for (const group of groups) {
+		group.sections = group.sections.filter((section) => {
+			if (!context || !section.when || context[section.when] || section.href === current?.href)
+				return true;
+			more.push(section);
+			return false;
+		});
+	}
+	return { groups, more };
 }

@@ -43,6 +43,7 @@ import {
 	type ApplicantStatus
 } from './db/schema';
 import { listLeases } from './leases';
+import { availableUnits } from './letting-availability';
 import type { Report } from './pdf';
 import { assertQuota } from './quotas';
 
@@ -207,54 +208,21 @@ export type LettingSuggestion = {
 	freeFrom: IsoDate | null;
 };
 
-/** How far ahead an ending lease suggests a Neuvermietung. */
-const SUGGESTION_DAYS = 120;
-
-/**
- * Units that are vacant or whose lease ends within SUGGESTION_DAYS and that have no open letting:
- * the ones to offer next. Parking spaces only when they are rented on their own.
- */
+/** Vacant or soon available units that do not already have an open letting. */
 export async function lettingSuggestions(
 	db: Database,
 	accountId: string
 ): Promise<LettingSuggestion[]> {
-	const [unitRows, leaseList, open] = await Promise.all([
-		db
-			.select(placeColumns)
-			.from(units)
-			.innerJoin(properties, eq(properties.id, units.propertyId))
-			.where(and(eq(units.accountId, accountId), isNull(properties.archivedAt)))
-			.orderBy(asc(properties.name), asc(units.name)),
-		listLeases(db, accountId),
-		db
-			.select({ unitId: lettings.unitId })
-			.from(lettings)
-			.where(and(eq(lettings.accountId, accountId), isNull(lettings.closedAt)))
-	]);
 	const date = today();
-	const horizon = addDays(date, SUGGESTION_DAYS);
-	const offered = new Set(open.map((row) => row.unitId));
-	const rentedWith = new Set(leaseList.flatMap((lease) => lease.extraUnits.map((unit) => unit.id)));
-	return unitRows.flatMap(({ unit, property }) => {
-		if (offered.has(unit.id)) return [];
-		const onUnit = leaseList.filter(
-			(lease) => lease.unitId === unit.id || lease.extraUnits.some((extra) => extra.id === unit.id)
-		);
-		// A unit rented with another one (a parking space) goes with its main unit.
-		if (onUnit.length > 0 && onUnit.every((lease) => lease.unitId !== unit.id)) return [];
-		if (onUnit.length === 0 && rentedWith.has(unit.id)) return [];
-		const running = onUnit.filter((lease) => !lease.endDate || lease.endDate >= date);
-		if (running.some((lease) => !lease.endDate)) return [];
-		// Taken again after the current lease: a lease that starts later covers it.
-		const lastEnd =
-			running
-				.map((lease) => lease.endDate!)
-				.sort()
-				.at(-1) ?? null;
-		if (lastEnd && lastEnd > horizon) return [];
-		if (running.length > 0 && onUnit.some((lease) => lease.startDate > lastEnd!)) return [];
-		return [{ unit, property, freeFrom: lastEnd ? addDays(lastEnd, 1) : null }];
-	});
+	const rows = await availableUnits(db, accountId, date).orderBy(
+		asc(properties.name),
+		asc(units.name)
+	);
+	return rows.map(({ unit, property, lastEnd }) => ({
+		unit,
+		property,
+		freeFrom: lastEnd && lastEnd >= date ? addDays(lastEnd, 1) : null
+	}));
 }
 
 export type LettingResult =

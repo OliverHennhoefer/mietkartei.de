@@ -9,7 +9,9 @@ Wird eine Wohnung frei, sammelst du in einer **Neuvermietung** die Interessenten
 
 ## 1. Neuvermietung anlegen
 
-Endet ein Vertrag in den nächsten vier Monaten, erinnert dich **Aufgaben** daran, eine Neuvermietung anzulegen. Alle Neuvermietungen und die Einheiten, die leer stehen oder bald frei werden, findest du im Menü unter **Neuvermietung**. Mit **Neuvermietung anlegen** wählst du die Einheit. Kaltmiete, Vorauszahlungen, Kaution und das Datum **Frei ab** übernimmt mietkartei aus dem letzten Vertrag. Du passt sie an, bevor du das Angebot ausschreibst, und vermerkst, ob ein Wohnberechtigungsschein nötig ist.
+Unter **Mehr Bereiche → Neuvermietung** findest du alle Neuvermietungen. Steht eine Einheit leer, wird sie in den nächsten 120 Tagen frei oder läuft bereits eine Neuvermietung, erscheint **Neuvermietung** direkt im Menü. Auch **Aufgaben** erinnert dich an auslaufende Verträge.
+
+Mit **Neuvermietung anlegen** wählst du die Einheit. Kaltmiete, Vorauszahlungen, Kaution und das Datum **Frei ab** übernimmt mietkartei aus dem letzten Vertrag. Du passt sie an, bevor du das Angebot ausschreibst, und vermerkst, ob ein Wohnberechtigungsschein nötig ist.
 
 Auch die Seite einer Einheit zeigt **Neuvermietung anlegen**, sobald die Einheit frei ist oder ihr Vertrag endet.
 
