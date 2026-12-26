@@ -12,6 +12,7 @@ import {
 	deleteHandover,
 	handoverMeters,
 	handoverPhotos,
+	handoverReadings,
 	listHandovers,
 	saveHandover
 } from '#lib/server/handovers.ts';
@@ -43,9 +44,16 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const unitIds = [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)];
 	// All meters of the units: the page shows those in use on the date as it is typed.
 	const meters = editing ? await handoverMeters(locals.db, accountId, unitIds) : [];
+	const nearby = await handoverReadings(
+		locals.db,
+		accountId,
+		meters.map((meter) => meter.id),
+		date
+	);
 	return {
 		protocols,
 		photos,
+		nearby: Object.fromEntries(nearby),
 		editing,
 		form: editing
 			? {

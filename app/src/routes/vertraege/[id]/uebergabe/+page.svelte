@@ -161,12 +161,30 @@
 				<fieldset class="rows form-wide">
 					<legend>Zählerstände</legend>
 					{#each shownMeters as meter (meter.id)}
-						<Field label="{meter.label} ({meter.unit})" error={errors[`reading-${meter.id}`]}>
-							<input
-								name="reading-{meter.id}"
-								inputmode="decimal"
-								defaultValue={value(`reading-${meter.id}`, data.form.readings[meter.id])}
-							/>
+						{@const previous = data.nearby[meter.id]}
+						{@const suggest =
+							!sent &&
+							!protocol &&
+							previous &&
+							!previous.estimated &&
+							previous.readAt === shownDate}
+						<Field
+							label="{meter.label} ({meter.unit})"
+							error={errors[`reading-${meter.id}`]}
+							note={previous
+								? `Erfasst am ${formatDate(previous.readAt)}: ${formatNumber(previous.value, 6)} ${meter.unit}${previous.estimated ? ' (geschätzt)' : ''}.`
+								: undefined}
+						>
+							{#key suggest}
+								<input
+									name="reading-{meter.id}"
+									inputmode="decimal"
+									defaultValue={value(
+										`reading-${meter.id}`,
+										suggest ? previous.value : data.form.readings[meter.id]
+									)}
+								/>
+							{/key}
 						</Field>
 					{/each}
 				</fieldset>

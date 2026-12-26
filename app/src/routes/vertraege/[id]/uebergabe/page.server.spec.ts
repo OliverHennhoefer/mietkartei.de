@@ -87,6 +87,31 @@ const moveIn = {
 };
 
 describe('the Übergabe tab', () => {
+	it('uses an existing reading once and refuses conflicting values and estimates', async () => {
+		const readAt = '2026-06-30';
+		await db.insert(meterReadings).values({ accountId: 'a', meterId, readAt, value: 0 });
+		expect(await page('?protokoll=auszug')).toMatchObject({
+			data: { nearby: { [meterId]: { readAt, value: 0, estimated: false } } }
+		});
+		const moveOut = { ...moveIn, art: 'auszug', date: readAt, [`reading-${meterId}`]: '0' };
+		expect(await act('save', { ...moveOut, [`reading-${meterId}`]: '2' })).toMatchObject({
+			fail: 400,
+			data: { message: expect.stringContaining('Kaltwasser 123') }
+		});
+		expect(await listHandovers(db, 'a', leaseId)).toEqual({});
+		expect(await act('save', moveOut)).toMatchObject({ redirect: expect.any(String) });
+		expect(await db.select().from(meterReadings)).toHaveLength(1);
+		await db.update(meterReadings).set({ estimated: true });
+		expect(await act('save', moveOut)).toMatchObject({
+			fail: 400,
+			data: { message: expect.stringContaining('geschätzt') }
+		});
+		expect(await act('save', { ...moveOut, date: '2026-07-01' })).toMatchObject({
+			redirect: expect.any(String)
+		});
+		expect(await db.select().from(meterReadings)).toHaveLength(2);
+	});
+
 	it('keeps photos with their protocol and detaches them when it or their lease goes', async () => {
 		await act('save', moveIn);
 		const handoverId = (await listHandovers(db, 'a', leaseId)).move_in!.id;

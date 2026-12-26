@@ -29,7 +29,7 @@ export type Meter = {
 };
 
 /** A reading this many days before or after a date is used as the reading on that date. */
-const EXACT_READING_DAYS = 3;
+export const EXACT_READING_DAYS = 3;
 
 const FOREVER: DateRange = { start: '0000-01-01', end: '9999-12-31' };
 

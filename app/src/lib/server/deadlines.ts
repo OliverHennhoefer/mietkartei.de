@@ -11,6 +11,7 @@ import {
 	type IsoDate
 } from '../dates';
 import { trackedFrom } from '../domain/charges';
+import { EXACT_READING_DAYS } from '../domain/consumption';
 import { co2Deadline } from '../domain/co2';
 import { consentDeadline, lastBaseRentChange, lawsuitDeadline } from '../domain/comparative-rent';
 import { depositInstalments } from '../domain/deposit';
@@ -98,9 +99,6 @@ export type DeadlineFilter = {
 	/** The current date; tests pass a fixed one. */
 	today?: IsoDate;
 };
-
-/** Days a reading may lie from the lease end and still count as its final reading. */
-const READING_TOLERANCE_DAYS = 3;
 
 function leaseDetail(lease: LeaseSummary): string {
 	const names = leaseTenantName(lease.tenants);
@@ -426,7 +424,7 @@ export async function listDeadlines(
 					readingRows.some(
 						(reading) =>
 							reading.meterId === meterId &&
-							Math.abs(daysBetween(endDate, reading.readAt)) <= READING_TOLERANCE_DAYS
+							Math.abs(daysBetween(endDate, reading.readAt)) <= EXACT_READING_DAYS
 					)
 				);
 				if (!read) {
