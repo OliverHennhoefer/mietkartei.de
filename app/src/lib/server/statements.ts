@@ -31,7 +31,7 @@ import {
 	type StatementWarning
 } from '../domain/statement';
 import { pluralize } from '../format';
-import { formatCents } from '../money';
+import { formatCents, type AmountInput } from '../money';
 import { landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
@@ -833,13 +833,14 @@ export async function saveHeating(
 	context: AuditContext,
 	id: string,
 	raw: string,
-	previous: string | null
+	previous: string | null,
+	amountInput: AmountInput
 ): Promise<StatementOutcome> {
 	const { accountId } = context;
 	const draft = await heatingDraft(db, accountId, id);
 	if (!draft || draft.previous !== previous) return staleDraft;
 	try {
-		const systems = readHeating(raw);
+		const systems = readHeating(raw, amountInput);
 		prepareHeating(draft.input, systems);
 		return commitDraft(db, accountId, id, previous, [
 			db

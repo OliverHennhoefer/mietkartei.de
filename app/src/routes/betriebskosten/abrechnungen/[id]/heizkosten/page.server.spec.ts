@@ -95,10 +95,29 @@ async function setup() {
 			{ lateApprovalJustified: false, note: null, expectedHeating },
 			{ today: '2026-03-01' }
 		);
-	return { db, id, itemId, systems, act, create, approve };
+	return { db, id, itemId, system, systems, act, create, approve };
 }
 
 describe('heating in a draft', () => {
+	it('keeps DATEV amounts in euros when the next editor uses a decimal comma', async () => {
+		const { db, id, system, act } = await setup();
+		system.opening = [{ quantity: '200', cost: '18000', co2Kg: '500', co2Cost: '2000' }];
+		expect(
+			await act(JSON.stringify([system]), '', { ...ownerA, amountInput: 'datev' })
+		).toHaveProperty('redirect');
+		// 200 l from stock for €180 plus 800 l of the new delivery at €1.20/l.
+		expect((await getStatement(db, 'a', id))!.result.property.costsTotal).toBe(114000);
+		const draft = (await heatingDraft(db, 'a', id))!;
+		expect(draft.systems[0].opening[0]).toEqual({
+			quantity: '200',
+			cost: '180,00',
+			co2Kg: '500',
+			co2Cost: '20,00'
+		});
+		expect(await act(JSON.stringify(draft.systems), draft.previous!)).toHaveProperty('redirect');
+		expect((await getStatement(db, 'a', id))!.result.property.costsTotal).toBe(114000);
+	});
+
 	it('checks account, inputs and stale pages, recomputes receipts and allows a reset', async () => {
 		const { db, id, itemId, act, systems, approve } = await setup();
 		const user = { ...ownerA, accountId: 'b', id: 'user-b' };

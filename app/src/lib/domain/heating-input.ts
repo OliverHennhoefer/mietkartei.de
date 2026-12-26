@@ -1,6 +1,6 @@
 import { addDays, isIsoDate, type DateRange } from '../dates';
 import { parseDecimal } from '../format';
-import { parseCents } from '../money';
+import { formatCentsPlain, parseAmount, parseCents, type AmountInput } from '../money';
 import { meterConsumption, readingsDecrease } from './consumption';
 import type { StatementInput, StatementItem, StatementKey } from './statement';
 
@@ -166,7 +166,7 @@ function validSplit(split: BillSplit) {
 }
 
 /** Check the shape of the submitted form and of restored JSON before using it. */
-export function readHeating(raw: string | null): HeatingSystem[] {
+export function readHeating(raw: string | null, style: AmountInput = 'comma'): HeatingSystem[] {
 	if (raw === null) return [];
 	const invalid = 'Die Angaben zur Heizanlage sind unvollständig. Bitte prüfe die Eingaben.';
 	requireValue(typeof raw === 'string' && raw.length <= 100000, invalid);
@@ -184,6 +184,12 @@ export function readHeating(raw: string | null): HeatingSystem[] {
 			return typeof field === 'string' && field.length <= 300;
 		});
 	requireValue(Array.isArray(systems) && systems.length <= 50, invalid);
+	// A draft can be reopened by a user with a different input preference. Keep
+	// the decimal comma explicit, and leave invalid input for the field checks.
+	const euros = (text: string) => {
+		const amount = parseAmount(text, style);
+		return amount === undefined ? text : formatCentsPlain(amount);
+	};
 	for (const system of systems as HeatingSystem[]) {
 		requireValue(
 			fields(system, [
@@ -230,6 +236,13 @@ export function readHeating(raw: string | null): HeatingSystem[] {
 				),
 			invalid
 		);
+		for (const lot of system.opening) {
+			lot.cost = euros(lot.cost);
+			lot.co2Cost = euros(lot.co2Cost);
+		}
+		for (const bill of system.bills) {
+			if (bill.split) bill.split.fixed = euros(bill.split.fixed);
+		}
 	}
 	return systems as HeatingSystem[];
 }

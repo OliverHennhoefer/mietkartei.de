@@ -99,7 +99,9 @@ Bei der Flächenformel rechnet mietkartei die 32 kWh je m² und Jahr zeitanteili
 
 #### Heizöl und Pellets
 
-Erfasse jede Lieferung mit ihrem Rechnungsbetrag als Beleg. Ergänze bei der Anlage Lieferdatum und Menge, den Anfangsbestand mit seinem Wert und den gemessenen Endbestand. Nutze den Heizwert des Lieferanten. Fehlt er, sind für Heizöl EL 10 kWh/l und für Holzpellets 5 kWh/kg vorbelegt. mietkartei verbraucht die ältesten Vorräte zuerst (FIFO). Hast du beispielsweise 100 l zu 0,90 € und kaufst 1.000 l zu 1,20 € hinzu, kosten die verbrauchten 800 l bei 300 l Restbestand genau 930 €. Die restlichen 360 € bleiben im Tank. In der direkt anschließenden Abrechnung kannst du den Restbestand aus der letzten freigegebenen Version übernehmen. Ergänze auch die zugehörigen CO₂-Mengen und Kosten aus den Belegen, damit der Vermieteranteil für den verbrauchten Teil berechnet wird.
+Erfasse jede Lieferung mit ihrem Rechnungsbetrag als Beleg. Trage unter **Zeitraum von** und **Zeitraum bis** jeweils den Liefertag ein. So bleibt die Lieferung in einer einzigen Abrechnung, auch wenn dein Abrechnungsjahr vom Kalenderjahr abweicht.
+
+Ergänze bei der Anlage Lieferdatum und Menge, den Anfangsbestand mit seinem Wert und den gemessenen Endbestand. Nutze den Heizwert des Lieferanten. Fehlt er, sind für Heizöl EL 10 kWh/l und für Holzpellets 5 kWh/kg vorbelegt. mietkartei verbraucht die ältesten Vorräte zuerst (FIFO). Hast du beispielsweise 100 l zu 0,90 € und kaufst 1.000 l zu 1,20 € hinzu, kosten die verbrauchten 800 l bei 300 l Restbestand genau 930 €. Die restlichen 360 € bleiben im Tank. In der direkt anschließenden Abrechnung kannst du den Restbestand aus der letzten freigegebenen Version übernehmen. Ergänze auch die zugehörigen CO₂-Mengen und Kosten aus den Belegen, damit der Vermieteranteil für den verbrauchten Teil berechnet wird.
 
 #### Betriebsstrom
 
@@ -119,6 +121,8 @@ Fehlt eine Zwischenablesung, ist sie geschätzt oder sinkt der Stand, prüfe die
 #### Mehrere Heizungen und Hybridanlagen
 
 Versorgen die Heizungen verschiedene Wohnungen, wählst du je Anlage und Beleg den passenden **Abrechnungskreis**.
+
+Wechselst du von einem Gaskessel zu einer Hybridanlage mit Gas und Wärmepumpe, ordne die durchgehende Gasrechnung einmal dem Gaskessel der Hybridanlage zu. Die Zwischenablesung bestimmt auch den Anteil des alten Kessels.
 
 Speisen etwa Gaskessel und Wärmepumpe gemeinsam dieselben Wohnungen, wähle **Hybridanlage mit gemeinsamem Heizkreis**. Erfasse jeden Wärmeerzeuger mit einem eigenen Namen. Wähle je Erzeuger den Wärmezähler am Ausgang oder trage die gemessene abgegebene Wärmemenge ein. Ordne die Brennstoff- und Stromrechnungen dem jeweiligen Erzeuger zu. Den Strom zum Heizen mit der Wärmepumpe erfasst du als **Brennstoff oder Wärme**, den Strom für die Umwälzpumpe als **Betriebsstrom**.
 

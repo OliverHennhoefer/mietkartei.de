@@ -11,6 +11,7 @@
 		heatingRoles,
 		heatingKeys,
 		prepareHeating,
+		readHeating,
 		type BillSplit,
 		type HeatGenerator,
 		type HeatingSystem,
@@ -110,12 +111,13 @@
 		}));
 	}
 	let systems = $state<HeatingSystem[]>(initialSystems());
+	const raw = $derived(JSON.stringify(systems));
 	const assigned = $derived(
 		new Set(systems.flatMap((system) => system.bills.map((bill) => bill.itemId)))
 	);
 	const preview = $derived.by(() => {
 		try {
-			return { reports: prepareHeating(input, systems).reports };
+			return { reports: prepareHeating(input, readHeating(raw, data.amountInput)).reports };
 		} catch (error) {
 			if (!(error instanceof HeatingError)) throw error;
 			return { message: error.message };
@@ -164,7 +166,7 @@
 
 <form method="POST" use:enhance>
 	<input type="hidden" name="previous" value={data.previous ?? ''} />
-	<input type="hidden" name="systems" value={JSON.stringify(systems)} />
+	<input type="hidden" name="systems" value={raw} />
 	{#each systems as system, index (system)}
 		{@const stock = stockSource(system)}
 		{@const unit = stock === 'oil' ? 'l' : 'kg'}

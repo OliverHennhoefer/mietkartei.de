@@ -373,6 +373,27 @@ describe('connected systems', () => {
 });
 
 describe('stock', () => {
+	it('prevents a delivery from being billed again alongside the carried balance', () => {
+		const period = { start, end: '2025-06-30' };
+		const plant = system({
+			...period,
+			source: 'pellets',
+			method: 'none',
+			heatingValue: '5',
+			bills: [bill('pellets', 'fuel', '4000', '2025-02-13')],
+			closing: '1200'
+		});
+		const data = input([plant]);
+		data.period = period;
+		const delivery = item('pellets', 120000, { categoryId: 'heat' });
+		data.items = [delivery];
+		expect(() => prepareHeating(data, [plant])).toThrow('Belegzeitraum');
+		delivery.periodStart = delivery.periodEnd = '2025-02-13';
+		const plan = prepareHeating(data, [plant]);
+		expect(plan.items[0].amount).toBe(84000);
+		expect(plan.reports[0].closing[0].cost).toBe('360,00');
+	});
+
 	it('values the oldest stock first and carries each remaining lot, cost and emissions without mutating receipts', () => {
 		const conf = system({
 			source: 'oil',
@@ -552,6 +573,9 @@ describe('one supply invoice across boiler periods', () => {
 		expect(reports[1].explanation.join(' ')).toMatch(/Grundpreis 181,00\s€ für 181 von 365 Tagen/);
 		split.meterId = '';
 		expect(prepareHeating(data, [old, next]).items).toEqual(items);
+		split.fixed = '36500';
+		const datev = readHeating(JSON.stringify([next, old]), 'datev');
+		expect(prepareHeating(data, datev).items).toEqual(items);
 		split.fixed = '1001';
 		expect(() => prepareHeating(data, [old, next])).toThrow('Grundpreis');
 	});
@@ -574,6 +598,38 @@ describe('one supply invoice across boiler periods', () => {
 		split.meterId = gas.id;
 		expect(() => prepareHeating(data, [old, next, third])).toThrow('Zwischenablesung');
 	});
+	it('uses the same CO₂ tier for gas energy entered at the boiler change as on the invoice', () => {
+		const { data, old, next, split } = changeover();
+		data.items[0].fuelKwh = data.items[0].co2Kg = null;
+		split.energyKwh = '20.000';
+		data.heating = JSON.stringify([old, next]);
+		const { property } = computeStatement(data);
+		expect(property.items[0].co2?.buildingCo2Kg).toBe(4020);
+		expect(property.landlordCo2Share).toBe(6001);
+		data.items[0].co2Kg = 3200;
+		expect(computeStatement(data).property.landlordCo2Share).toBe(5001);
+	});
+
+	it('can weight maintenance by the same meter without duplicating energy or losing labor costs', () => {
+		const { data, old, next, split } = changeover();
+		const service = item('service', 36500, {
+			categoryId: 'heat',
+			taxRelief: { kind: 'craftsman', laborCost: 36500 }
+		});
+		data.items.push(service);
+		old.bills.push({ ...bill('service', 'common'), split: { ...split, fixed: '365,00' } });
+		const plan = prepareHeating(data, [old, next]);
+		expect(
+			plan.items.filter((i) => i.taxRelief).map((i) => [i.amount, i.taxRelief?.laborCost])
+		).toEqual([
+			[18100, 18100],
+			[18400, 18400]
+		]);
+		expect(plan.items.reduce((sum, i) => sum + (i.fuelKwh ?? 0), 0)).toBe(10000);
+		old.bills[1].role = 'fuel';
+		expect(() => prepareHeating(data, [old, next])).toThrow('bereits verwendet');
+	});
+
 	it('converts cubic metres with the invoice energy before applying the hot water fraction', () => {
 		const { data, old, next, split } = changeover();
 		data.items[0].fuelKwh = null;

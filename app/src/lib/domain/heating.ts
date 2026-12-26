@@ -401,6 +401,12 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 				explanation.push(name + ' · ' + description + ' · ' + formatCents(item.amount) + '.');
 			}
 			if (delivery) {
+				// FIFO values the entire delivery once. A receipt crossing a statement
+				// boundary would also be prorated as a regular cost in the other period.
+				requireValue(
+					original.periodStart >= input.period.start && original.periodEnd <= input.period.end,
+					`Der Belegzeitraum von „${description}“ reicht über die Abrechnung hinaus. Trage im Beleg als Beginn und Ende den Liefertag ein, damit die Lieferung nur einmal zählt.`
+				);
 				requireValue(
 					isIsoDate(bill.date) &&
 						bill.date >= start &&

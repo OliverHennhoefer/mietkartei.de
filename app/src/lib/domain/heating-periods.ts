@@ -9,6 +9,7 @@ import {
 } from '../dates';
 import { formatNumber } from '../format';
 import { formatCents, parseCents, proRata } from '../money';
+import { co2KgFromKwh } from './co2';
 import { readingsDecrease } from './consumption';
 import {
 	billSource,
@@ -110,7 +111,8 @@ function readSupply(
 				),
 			`Wähle für „${description}“ einen passenden Hauszähler für den gesamten Rechnungszeitraum.`
 		);
-		useMeter(id, { start, end });
+		// Service charges can use the same readings as weights without buying energy twice.
+		if (bill.role === 'fuel' || bill.role === 'power') useMeter(id, { start, end });
 		requireValue(
 			!readingsDecrease(meter, start, end),
 			`Der Zählerstand für „${description}“ sinkt. Prüfe die Ablesungen.`
@@ -180,8 +182,13 @@ function partOfBill(item: StatementItem, supply: Supply, phase: Phase, fixed: nu
 	const days = daysInclusive(item.periodStart, item.periodEnd);
 	const offset = daysBetween(item.periodStart, range.start);
 	const count = daysInclusive(range.start, range.end);
-	const base = proRata(fixed, offset + count, days) - proRata(fixed, offset, days);
+	const baseBefore = proRata(fixed, offset, days);
+	const base = proRata(fixed, offset + count, days) - baseBefore;
 	const amount = measured(item.amount - fixed) + base;
+	// Labor follows the euros billed, including fixed charges, not the metered units alone.
+	const billedBefore = proRata(item.amount - fixed, before, total) + baseBefore;
+	const laborShare = (labor: number) =>
+		proRata(labor, billedBefore + amount, item.amount) - proRata(labor, billedBefore, item.amount);
 	const fractional = (value: number | null) =>
 		value === null ? null : measured(Math.round(value * 1000)) / 1000;
 	const part = {
@@ -190,14 +197,11 @@ function partOfBill(item: StatementItem, supply: Supply, phase: Phase, fixed: nu
 		description: item.description + ' · ' + system.name.trim(),
 		periodStart: range.start,
 		periodEnd: range.end,
-		fuelKwh:
-			item.fuelKwh === null && unit.toLowerCase() === 'kwh'
-				? (to - from) / 1000
-				: fractional(item.fuelKwh),
+		fuelKwh: fractional(item.fuelKwh),
 		co2Kg: fractional(item.co2Kg),
 		co2Cost: item.co2Cost === null ? null : measured(item.co2Cost),
 		taxRelief: item.taxRelief
-			? { ...item.taxRelief, laborCost: measured(item.taxRelief.laborCost) }
+			? { ...item.taxRelief, laborCost: laborShare(item.taxRelief.laborCost) }
 			: null
 	};
 	const q = (v: number) => formatNumber(v / 1000, 3);
@@ -259,14 +263,17 @@ export function planHeatingBills(
 			}
 			let item = original;
 			const notes: string[] = [];
-			if (
-				supply &&
-				bill.role === 'fuel' &&
-				supply.unit.toLowerCase() !== 'kwh' &&
-				!item.fuelKwh &&
-				bill.split?.energyKwh?.trim()
-			) {
-				item = { ...item, fuelKwh: quantity(bill.split.energyKwh, 'Energie laut Rechnung') };
+			if (supply && bill.role === 'fuel') {
+				// Derive emissions once for the invoice, just as on the receipt form.
+				const energy = bill.split?.energyKwh?.trim();
+				let fuelKwh = original.fuelKwh;
+				if (!fuelKwh && supply.unit.toLowerCase() === 'kwh') fuelKwh = supply.total / 1000;
+				if (!fuelKwh && energy) fuelKwh = quantity(energy, 'Energie laut Rechnung');
+				item = {
+					...original,
+					fuelKwh,
+					co2Kg: original.co2Kg ?? co2KgFromKwh(original.fuel, fuelKwh)
+				};
 			}
 			if (lighting) {
 				requireValue(
