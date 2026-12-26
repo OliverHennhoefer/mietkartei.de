@@ -7,7 +7,7 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import { formatDate } from '#lib/dates.ts';
-	import { formatIban } from '#lib/domain/bank-matching.ts';
+	import { formatIban, suggestionSourceLabels } from '#lib/domain/bank-matching.ts';
 	import { pluralize } from '#lib/format.ts';
 	import {
 		bankTransactionStatusLabels,
@@ -81,14 +81,6 @@
 		if (bankAccountId) params.push(`konto=${encodeURIComponent(bankAccountId)}`);
 		return params.length ? `/bank?${params.join('&')}` : '/bank';
 	}
-
-	const sourceLabels = {
-		rule: 'nach Regel',
-		iban: 'gleiche IBAN wie früher',
-		name: 'Name des Mieters im Text',
-		unit: 'Name der Einheit im Text',
-		guthaben: 'Guthaben aus der Abrechnung'
-	} as const;
 
 	/** The lease preselected in a row: what was typed before an error, else the suggestion. */
 	function preselected(transaction: (typeof data.transactions)[number]): string {
@@ -322,23 +314,25 @@
 				<span class="error">{errors.leaseId}</span>
 			{/if}
 		</label>
-		<label>
-			Zahlung als
-			<select name="target">
-				<option value="rent" selected={rowValue(transaction, 'target') !== 'deposit'}>
-					Miete (Zahlung)
-				</option>
-				{#if data.depositAgreed}
-					<option value="deposit" selected={rowValue(transaction, 'target') === 'deposit'}>
-						Kaution
+		{#if data.depositAgreed}
+			<label>
+				Zahlung als
+				<select name="target">
+					<option value="rent" selected={rowValue(transaction, 'target') !== 'deposit'}>
+						Miete (Zahlung)
 					</option>
-				{/if}
-			</select>
-		</label>
+					<option value="deposit" selected={rowValue(transaction, 'target') === 'deposit'}
+						>Kaution</option
+					>
+				</select>
+			</label>
+		{:else}
+			<input type="hidden" name="target" value="rent" />
+		{/if}
 		{@render submitRow(transaction, 'Zuordnen')}
 		{#if transaction.suggestion}
 			<p class="muted small hint">
-				Vorschlag: {sourceLabels[transaction.suggestion.source]}
+				Vorschlag: {suggestionSourceLabels[transaction.suggestion.source]}
 			</p>
 		{/if}
 		{#if data.leases.length > 1}
@@ -409,31 +403,33 @@
 			<p class="muted small preset">Vorbelegt wie die letzte Ausgabe an diesen Empfänger.</p>
 		{/if}
 		<div class="field">
-			<label>
-				Gegenkonto
-				<select
-					name="contraAccountId"
-					onchange={applyContraAccount}
-					aria-invalid={formId === transaction.id && expenseErrors?.contraAccountId
-						? 'true'
-						: undefined}
-				>
-					<option value="" selected={expenseValue(transaction, 'contraAccountId') === ''}>
-						– ohne –
-					</option>
-					{#each expenseAccounts as account (account.id)}
-						<option
-							value={account.id}
-							selected={expenseValue(transaction, 'contraAccountId') === account.id}
-						>
-							{account.label}
+			{#if expenseAccounts.length || (formId === transaction.id && expenseErrors?.contraAccountId)}
+				<label>
+					Gegenkonto
+					<select
+						name="contraAccountId"
+						onchange={applyContraAccount}
+						aria-invalid={formId === transaction.id && expenseErrors?.contraAccountId
+							? 'true'
+							: undefined}
+					>
+						<option value="" selected={expenseValue(transaction, 'contraAccountId') === ''}>
+							– ohne –
 						</option>
-					{/each}
-				</select>
-				{#if formId === transaction.id && expenseErrors?.contraAccountId}
-					<span class="error">{expenseErrors.contraAccountId}</span>
-				{/if}
-			</label>
+						{#each expenseAccounts as account (account.id)}
+							<option
+								value={account.id}
+								selected={expenseValue(transaction, 'contraAccountId') === account.id}
+							>
+								{account.label}
+							</option>
+						{/each}
+					</select>
+					{#if formId === transaction.id && expenseErrors?.contraAccountId}
+						<span class="error">{expenseErrors.contraAccountId}</span>
+					{/if}
+				</label>
+			{/if}
 			<a
 				class="small create"
 				href={createHref(transaction, '/bank/gegenkonten', 'expense', 'expense')}
@@ -631,37 +627,39 @@
 	>
 		<input type="hidden" name="id" value={transaction.id} />
 		<div class="field">
-			<label>
-				Gegenkonto
-				<select
-					name="contraAccountId"
-					aria-invalid={formId === transaction.id && otherErrors?.contraAccountId
-						? 'true'
-						: undefined}
-				>
-					<option value="" selected={otherValue(transaction, 'contraAccountId') === ''}>
-						– nach Art –
-					</option>
-					{#each otherAccounts as account (account.id)}
-						<option
-							value={account.id}
-							selected={otherValue(transaction, 'contraAccountId') === account.id}
-						>
-							{account.label}
+			{#if otherAccounts.length || (formId === transaction.id && otherErrors?.contraAccountId)}
+				<label>
+					Gegenkonto
+					<select
+						name="contraAccountId"
+						aria-invalid={formId === transaction.id && otherErrors?.contraAccountId
+							? 'true'
+							: undefined}
+					>
+						<option value="" selected={otherValue(transaction, 'contraAccountId') === ''}>
+							– nach Art –
 						</option>
-					{/each}
-				</select>
-				{#if formId === transaction.id && otherErrors?.contraAccountId}
-					<span class="error">{otherErrors.contraAccountId}</span>
-				{/if}
-			</label>
+						{#each otherAccounts as account (account.id)}
+							<option
+								value={account.id}
+								selected={otherValue(transaction, 'contraAccountId') === account.id}
+							>
+								{account.label}
+							</option>
+						{/each}
+					</select>
+					{#if formId === transaction.id && otherErrors?.contraAccountId}
+						<span class="error">{otherErrors.contraAccountId}</span>
+					{/if}
+				</label>
+			{/if}
 			<a
 				class="small create"
 				href={createHref(transaction, '/bank/gegenkonten', 'other', 'private')}>Neues Gegenkonto</a
 			>
 		</div>
 		<label>
-			Art (ohne Gegenkonto)
+			Art{otherAccounts.length ? ' (ohne Gegenkonto)' : ''}
 			<select
 				name="kind"
 				aria-invalid={formId === transaction.id && otherErrors?.kind ? 'true' : undefined}
@@ -794,7 +792,7 @@
 		<p>
 			{data.preset?.mode
 				? 'Es wird nur der Umsatz angezeigt, den du gerade buchst.'
-				: 'Es wird nur ein Umsatz angezeigt, der aus dem Mietkonto oder der Kaution verlinkt ist.'}
+				: 'Es wird nur ein Umsatz angezeigt.'}
 			<a href={data.preset?.mode ? '/bank' : '/bank?status=all'}>Alle Umsätze anzeigen</a>
 		</p>
 	</Alert>
@@ -1242,6 +1240,9 @@
 		.rent {
 			grid-template-columns: minmax(0, 2fr) minmax(10rem, 1fr) auto;
 			align-items: end;
+		}
+		.rent:not(:has(select[name='target'])) {
+			grid-template-columns: minmax(0, 1fr) auto;
 		}
 		.rent .buttons {
 			grid-column: auto;

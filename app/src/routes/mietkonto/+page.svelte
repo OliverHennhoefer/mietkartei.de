@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BankPreview from './BankPreview.svelte';
 	import { enhance } from '$app/forms';
 	import Alert from '#lib/components/Alert.svelte';
 	import Balance from '#lib/components/Balance.svelte';
@@ -45,6 +46,9 @@
 					: 0
 		)
 	});
+	const filter = $derived(
+		data.filter === 'active' ? '' : data.filter === 'all' ? 'filter=alle' : 'filter=rueckstaende'
+	);
 	const sortedRows = $derived(sort.rows(data.rows));
 </script>
 
@@ -170,7 +174,15 @@
 							</td>
 							<td class="actions">
 								<div class="row-actions">
-									{#if row.rentReceived}
+									{#if row.incoming}
+										<a
+											class="button small"
+											data-sveltekit-reset={false}
+											href="/mietkonto?{filter ? `${filter}&` : ''}abgleich={row.leaseId}"
+										>
+											{pluralize(row.incoming, 'Bankeingang', 'Bankeingänge')} prüfen
+										</a>
+									{:else if row.rentReceived}
 										<form
 											method="POST"
 											action="?/received"
@@ -224,6 +236,12 @@
 			</table>
 		</div>
 	{/if}
+{/if}
+
+{#if data.review}
+	{#key data.review.row.leaseId}
+		<BankPreview {...data.review} close={filter ? `/mietkonto?${filter}` : '/mietkonto'} />
+	{/key}
 {/if}
 
 <style>

@@ -246,6 +246,23 @@
 {#if data.reminders.items.length === 0}
 	<p class="muted">Heute ist nichts überfällig.</p>
 {:else}
+	{#if data.incoming || data.balance <= 0}
+		<Alert tone="warning" role="note">
+			<strong>Vor dem Schreiben prüfen</strong>
+			{#if data.balance <= 0}
+				<p>
+					Der Gesamtsaldo ist {data.balance === 0 ? 'ausgeglichen' : 'im Guthaben'}. Er enthält auch
+					spätere Buchungen. Prüfe, ob du ein Guthaben schon vor der Fälligkeit ausgezahlt hast.
+				</p>
+			{/if}
+			{#if data.incoming}
+				<p>
+					Zu diesem Mietvertrag gibt es möglicherweise schon eine Zahlung.
+					<a href="/mietkonto?filter=rueckstaende&abgleich={data.lease.id}">Bankeingänge prüfen</a>
+				</p>
+			{/if}
+		</Alert>
+	{/if}
 	<p>
 		Heute überfällig: <strong><Balance cents={data.reminders.overdue} /></strong>
 		{#if latest}

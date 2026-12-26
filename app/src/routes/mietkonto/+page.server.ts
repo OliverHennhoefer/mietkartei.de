@@ -6,6 +6,7 @@ import {
 	listLeases,
 	type LeaseSummary
 } from '#lib/server/leases.ts';
+import { rentSuggestions } from '#lib/server/bank/rent-suggestions.ts';
 import { today } from '#lib/dates.ts';
 import { total } from '#lib/domain/rents.ts';
 import { currentReminders } from '#lib/domain/reminders.ts';
@@ -118,12 +119,25 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				: rows;
 	const otherArrearsCount = rows.filter((row) => row.status !== 'active' && row.overdue > 0).length;
 
+	const date = today();
+	const suggestions = filtered.some((row) => row.balance > 0 || row.overdue > 0)
+		? await rentSuggestions(locals.db, accountId, date, leases)
+		: undefined;
+	const visible = filtered.map((row) => ({
+		...row,
+		incoming: row.balance > 0 || row.overdue > 0 ? (suggestions?.get(row.leaseId)?.length ?? 0) : 0
+	}));
+	const review = visible.find(
+		(row) => row.incoming && row.leaseId === url.searchParams.get('abgleich')
+	);
 	return {
 		leaseCount: rows.length,
-		rows: filtered,
+		rows: visible,
+		review:
+			review && suggestions ? { row: review, payments: suggestions.get(review.leaseId)! } : null,
 		filter,
 		otherArrearsCount,
-		today: today()
+		today: date
 	};
 };
 
