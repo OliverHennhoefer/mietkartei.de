@@ -48,7 +48,12 @@
 					</div>
 					<div class="muted small">Vorschlag: {suggestionSourceLabels[payment.source]}</div>
 				</div>
-				<a class="button secondary small" href="/bank?umsatz={payment.id}">In Bank öffnen</a>
+				<!-- Loading /bank can sync and book new transfers. Wait for an actual visit. -->
+				<a
+					class="button secondary small"
+					href="/bank?umsatz={payment.id}"
+					data-sveltekit-preload-data="false">In Bank öffnen</a
+				>
 			</div>
 		{/each}
 		<dl class="details" aria-live="polite">

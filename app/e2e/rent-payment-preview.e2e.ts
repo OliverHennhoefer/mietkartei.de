@@ -66,7 +66,9 @@ test('previews partial rent payments, discards the draft and opens just one tran
 	await page.setViewportSize({ width: 360, height: 720 });
 	await check.click();
 	await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
-	await dialog.locator(`a[href="/bank?umsatz=${first}"]`).click();
+	const transfer = dialog.locator(`a[href="/bank?umsatz=${first}"]`);
+	await expect(transfer).toHaveAttribute('data-sveltekit-preload-data', 'false');
+	await transfer.click();
 	await expect(page.locator('select[name="leaseId"]')).toHaveValue(leaseId);
 	await page.getByRole('button', { name: 'Zuordnen' }).click();
 	await expect(page.getByRole('button', { name: 'Zuordnung aufheben' })).toBeVisible();
