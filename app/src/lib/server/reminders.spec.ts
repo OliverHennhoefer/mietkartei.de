@@ -1,10 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { formatCents } from '../money';
+import { reminderRows } from '../domain/reminders';
 import type { Database } from './db';
 import { accounts, auditLog, paymentReminders } from './db/schema';
 import type { LetterBlock } from '../domain/letters';
-import { createPayment } from './ledger';
+import { createPayment, listBalances, postCharge } from './ledger';
 import {
 	createReminder,
 	deleteReminder,
@@ -34,6 +35,57 @@ beforeEach(async () => {
 const input = { level: 1 as const, date: '2025-03-10', paymentDeadline: '2025-03-24' };
 
 describe('reminderState', () => {
+	it('keeps unpaid rent and its interest separate from a manually refunded statement credit', async () => {
+		const before = await reminderState(db, 'a', leaseId, input.date);
+		await postCharge(db, contextA, {
+			leaseId,
+			period: '2024-12',
+			kind: 'statement_balance',
+			dueDate: '2025-03-20',
+			amount: -654,
+			referenceId: 'statement-2024'
+		});
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2025-03-07',
+			amount: -654,
+			source: 'manual'
+		});
+		const after = await reminderState(db, 'a', leaseId, input.date);
+		expect(after.items).toEqual(before.items);
+		expect(after.interest).toEqual(before.interest);
+		// Once due, the credit cannot also pay off the oldest part of the rent.
+		expect((await reminderState(db, 'a', leaseId, '2025-03-20')).items).toEqual(before.items);
+		expect(await createReminder(db, contextA, leaseId, input)).toMatchObject({ ok: true });
+		const [letter] = await db.select().from(paymentReminders);
+		expect(letter).toMatchObject({ amount: before.overdue, items: reminderRows(before.items) });
+	});
+
+	it('still reports rent due today when a future credit makes the overall balance zero', async () => {
+		// All but 6.54 € of the three rents are paid. No statement payout has taken place.
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2025-03-05',
+			amount: 130000 - 654,
+			source: 'manual'
+		});
+		await postCharge(db, contextA, {
+			leaseId,
+			period: '2024-12',
+			kind: 'statement_balance',
+			dueDate: '2025-03-20',
+			amount: -654,
+			referenceId: 'statement-2024'
+		});
+		const [balance] = await listBalances(db, 'a', { asOf: input.date, untilMonth: '2025-03' });
+		expect(balance).toMatchObject({ balance: 0, overdue: 654, openSinceDate: '2025-03-05' });
+		const state = await reminderState(db, 'a', leaseId, input.date);
+		expect(state.items).toEqual([
+			{ label: 'Miete März 2025', dueDate: '2025-03-05', amount: 80000, open: 654 }
+		]);
+		expect((await reminderState(db, 'a', leaseId, '2025-03-20')).overdue).toBe(0);
+	});
+
 	it('lists what is open on the day and suggests a Zahlungserinnerung first', async () => {
 		const state = await reminderState(db, 'a', leaseId, '2025-03-10');
 		expect(state.items.map((item) => [item.label, item.open])).toEqual([

@@ -330,3 +330,28 @@ test('answers an unknown lease with 404', async ({ page }) => {
 	expect(response?.status()).toBe(404);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nicht gefunden');
 });
+
+test('shows no arrears or reminder for an early payout of a statement credit', async ({ page }) => {
+	const paidOut = `Erstattet-${suffix}`;
+	const date = today();
+	const period = monthOf(addMonths(date, -2));
+	const { leaseId } = await seedLease(page.request, {
+		tenant: { lastName: paidOut },
+		lease: { startDate: firstOfMonth(period), endDate: lastOfMonth(period) }
+	});
+	await seedRows(page.request, 'rentCharges', [
+		{ leaseId, kind: 'statement_balance', period, dueDate: addDays(date, 9), amount: -654 }
+	]);
+	await seedRows(page.request, 'payments', [
+		{ leaseId, date: firstOfMonth(period), amount: 80000 },
+		{ leaseId, date: addDays(date, -5), amount: -654, note: 'Guthaben ausgezahlt' }
+	]);
+
+	await page.goto(`/vertraege/${leaseId}/mietkonto`);
+	await expect(await balance(page)).toHaveText('Saldo 0,00 € ausgeglichen');
+	await expect(page.getByText('Heute ist nichts überfällig.')).toBeVisible();
+	await expect(page.getByRole('form', { name: 'Zahlungserinnerung erstellen' })).toHaveCount(0);
+	await page.goto('/mietkonto?filter=rueckstaende');
+	await expect(page.getByRole('heading', { level: 1, name: 'Mietkonto' })).toBeVisible();
+	await expect(page.getByRole('row').filter({ hasText: paidOut })).toHaveCount(0);
+});

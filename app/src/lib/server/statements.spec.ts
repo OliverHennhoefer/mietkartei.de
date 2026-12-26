@@ -273,6 +273,34 @@ async function draft(db: Database, propertyId: string) {
 }
 
 describe('loadStatementInput', () => {
+	it('does not subtract an early statement payout from the prepayments of the next year', async () => {
+		travelTo('2026-01-24');
+		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 12);
+		// 2,400 € prepaid less 2,393.46 € of costs. The 6.54 € credit falls due on 02.02.
+		await db.update(costItems).set({ amount: 239346 }).where(eq(costItems.propertyId, propertyId));
+		const id = await draft(db, propertyId);
+		expect(
+			await approveStatement(
+				db,
+				contextA,
+				id,
+				{ lateApprovalJustified: false, note: null },
+				{ today: '2026-01-03' }
+			)
+		).toEqual({ ok: true, id });
+		await db.insert(payments).values([
+			{ accountId: 'a', leaseId, date: '2026-01-05', amount: 20000 },
+			{ accountId: 'a', leaseId, date: '2026-01-19', amount: -654 }
+		]);
+		const input = await loadStatementInput(db, 'a', propertyId, {
+			start: '2026-01-01',
+			end: '2026-12-31'
+		});
+		const [lease] = computeStatement(input!).leases;
+		expect(lease.prepayments[0]).toMatchObject({ period: '2026-01', amount: 20000 });
+		expect((await getLeaseResult(db, 'a', id, leaseId))!.dueDate).toBe('2026-02-02');
+	});
+
 	it('passes on the figures of the WEG an item has, and none for the others', async () => {
 		const { propertyId } = await seedScenario(db, 'a');
 		const [first] = await db.select().from(costItems).where(eq(costItems.accountId, 'a'));

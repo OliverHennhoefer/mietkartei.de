@@ -4,7 +4,6 @@ import { formatDate, today, type IsoDate } from '../dates';
 import {
 	currentReminders,
 	nextLevel,
-	openItems,
 	reminderLevelLabels,
 	reminderRows,
 	reminderText,
@@ -24,7 +23,7 @@ import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { payments, paymentReminders, rentCharges, type ReminderLevel } from './db/schema';
 import { getLease } from './leases';
-import { chargeLabel, ensureCharges } from './ledger';
+import { chargeLabel, ensureCharges, ledgerOpenItems } from './ledger';
 import { assertQuota } from './quotas';
 import { recipientLines } from './rent-adjustments';
 
@@ -77,6 +76,8 @@ async function leaseOpenItems(
 	const [chargeRows, paymentRows] = await Promise.all([
 		db
 			.select({
+				id: rentCharges.id,
+				reversesChargeId: rentCharges.reversesChargeId,
 				kind: rentCharges.kind,
 				period: rentCharges.period,
 				note: rentCharges.note,
@@ -90,25 +91,8 @@ async function leaseOpenItems(
 			.from(payments)
 			.where(and(eq(payments.accountId, accountId), eq(payments.leaseId, leaseId)))
 	]);
-	const paid = paymentRows
-		.filter((payment) => payment.amount > 0 && payment.date <= asOf)
-		.reduce((sum, payment) => sum + payment.amount, 0);
-	const charges = [
-		...chargeRows.map((row) => ({
-			label: chargeLabel(row),
-			dueDate: row.dueDate,
-			amount: row.amount
-		})),
-		// A refund is money the tenant got back: owed again from its date.
-		...paymentRows
-			.filter((payment) => payment.amount < 0)
-			.map((payment) => ({
-				label: payment.note || 'Rückzahlung',
-				dueDate: payment.date,
-				amount: -payment.amount
-			}))
-	];
-	return openItems(charges, paid, asOf);
+	const charges = chargeRows.map((row) => ({ ...row, label: chargeLabel(row) }));
+	return ledgerOpenItems(charges, paymentRows, asOf).items;
 }
 
 export type ReminderState = {

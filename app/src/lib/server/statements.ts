@@ -22,6 +22,7 @@ import {
 	type StatementResult,
 	type StatementWarning
 } from '../domain/statement';
+import { withoutEarlyPayouts } from '../domain/statement-payouts';
 import { pluralize } from '../format';
 import { formatCents } from '../money';
 import { landlordAddress } from './accounts';
@@ -277,6 +278,28 @@ export async function loadStatementInput(
 			.where(and(eq(rentCharges.accountId, accountId), inArray(rentCharges.leaseId, ids)))
 	);
 
+	// Match before excluding earlier versions of this statement. Their payouts must not
+	// reduce the prepayments when the landlord opens a correction.
+	function ledgerFor(leaseId: string) {
+		const remaining = withoutEarlyPayouts(
+			chargeRows.filter((row) => row.leaseId === leaseId),
+			paymentRows.filter((row) => row.leaseId === leaseId)
+		);
+		return {
+			charges: remaining.charges
+				.filter((row) => !(row.referenceId && versionIds.has(row.referenceId)))
+				.map((row): LedgerCharge => ({
+					kind: row.kind,
+					period: row.period,
+					dueDate: row.dueDate,
+					amount: row.amount,
+					operatingCostPrepayment: row.operatingCostPrepayment,
+					heatingCostPrepayment: row.heatingCostPrepayment
+				})),
+			payments: remaining.payments.map((row) => ({ date: row.date, amount: row.amount }))
+		};
+	}
+
 	const statementLeases: StatementLease[] = leaseRows.map((lease) => ({
 		id: lease.id,
 		kind: lease.kind,
@@ -320,21 +343,7 @@ export async function loadStatementInput(
 				heatingCostPrepayment: row.heatingCostPrepayment,
 				status: row.status
 			})),
-		charges: chargeRows
-			.filter(
-				(row) => row.leaseId === lease.id && !(row.referenceId && versionIds.has(row.referenceId))
-			)
-			.map((row): LedgerCharge => ({
-				kind: row.kind,
-				period: row.period,
-				dueDate: row.dueDate,
-				amount: row.amount,
-				operatingCostPrepayment: row.operatingCostPrepayment,
-				heatingCostPrepayment: row.heatingCostPrepayment
-			})),
-		payments: paymentRows
-			.filter((row) => row.leaseId === lease.id)
-			.map((row) => ({ date: row.date, amount: row.amount }))
+		...ledgerFor(lease.id)
 	}));
 
 	const statementMeters: Meter[] = meterRows.map((meter) => ({
