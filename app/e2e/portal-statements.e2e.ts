@@ -123,4 +123,13 @@ test('a tenant objects to one line, receives an answer and can only open a relea
 	await page.goto('/aufgaben');
 	await expect(page.getByRole('link', { name: /Einwendung zur Abrechnung prüfen/ })).toHaveCount(0);
 	await context.close();
+
+	// The account export test runs last and checks the exact number of restored files.
+	const documentId = new URL(receipt).pathname.split('/').at(-1)!;
+	const removed = await page.request.post(`/betriebskosten/belege/${itemId}?/deleteReceipt`, {
+		headers,
+		form: { documentId }
+	});
+	expect(removed.ok()).toBe(true);
+	expect((await page.request.get(`/dokumente/${documentId}/herunterladen`)).status()).toBe(404);
 });
