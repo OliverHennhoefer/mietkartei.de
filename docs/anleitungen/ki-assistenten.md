@@ -110,6 +110,8 @@ So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeig
 
 Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei. Lehnt mietkartei eine Eingabe ab, bekommt der Assistent dieselbe Meldung, die du im Formular sehen würdest, und kann sie dir erklären. Briefe wie Mahnungen, Mieterhöhungen und Abrechnungen erstellt der Assistent nur. Ausdrucken oder verschicken musst du sie weiterhin selbst.
 
+Passt ein offener Bankumsatz zum Rückstand, stoppt mietkartei die Zahlungserinnerung oder Mahnung auch über die API. [Prüfe den Eingang im Mietkonto](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung). Nur dort kannst du begründen, warum du das Schreiben trotz offener Treffer erstellst.
+
 Nicht erreichbar sind dein Konto und deine Einstellungen, Zugänge für Mitverwalter, das Abo, das Verbinden von Bankkonten mit dem Kontoabruf, die Datenübernahme aus Dateien und Übergabeprotokolle.
 
 Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Bei allem anderen schaut der Assistent nach einem Fehler besser erst nach, ob der Eintrag schon da ist. Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.

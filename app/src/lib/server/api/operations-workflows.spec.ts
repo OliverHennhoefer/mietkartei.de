@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
+import { bankAccounts, bankTransactions } from '../db/schema';
 import { listExpenses } from '../expenses';
 import { getLease } from '../leases';
 import { getApplicant } from '../lettings';
@@ -51,6 +52,36 @@ describe('page operations', () => {
 });
 
 describe('workflow tools', () => {
+	it('refuses a reminder without including the bank details in the API error', async () => {
+		await db.insert(bankAccounts).values({
+			id: 'rent',
+			accountId: 'a',
+			name: 'Rent account',
+			iban: 'DE001',
+			holder: 'Erika'
+		});
+		await db.insert(bankTransactions).values({
+			accountId: 'a',
+			bankAccountId: 'rent',
+			bookingDate: today(),
+			amount: 80000,
+			purpose: 'Private bank details',
+			fingerprint: 'incoming'
+		});
+		await expect(
+			call('create_reminder', {
+				id: ids.leaseId,
+				level: '2',
+				date: today(),
+				paymentDeadline: addDays(today(), 14)
+			})
+		).rejects.toMatchObject({
+			status: 400,
+			message:
+				'Bitte prüfe die offenen Posten und die möglichen Zahlungseingänge im Mietkonto erneut.'
+		});
+	});
+
 	it('change the rent and book a correction on the Mietkonto', async () => {
 		const from = '2026-01-01';
 		await call('record_rent_change', {

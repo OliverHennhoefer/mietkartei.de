@@ -10,6 +10,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Vor einer **Zahlungserinnerung oder Mahnung** zeigt dir das Mietkonto mögliche Zahlungseingänge und weist auf fehlende oder ältere Bankdaten hin. Du kannst einen Umsatz öffnen und zuordnen. Erstellst du das Schreiben trotz offener Treffer, bleibt deine Begründung im internen Protokoll. Vor dem Speichern prüft mietkartei die Eingänge erneut.
+
+### Behoben
+
+- Wenn du einem Mieter sein Guthaben aus der Nebenkostenabrechnung vor Fälligkeit vollständig auszahlst, entsteht daraus kein vorübergehender Rückstand mehr. Die Erstattung löst keine Zahlungserinnerung aus und mindert keine geleisteten Vorauszahlungen. Offene Mieten behalten ihren ursprünglichen Fälligkeitstag.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -17,6 +18,7 @@
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { byDate, byNumber, bySeverity, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
+	import BankReview from './BankReview.svelte';
 
 	let { data, form }: PageProps = $props();
 
@@ -64,7 +66,9 @@
 		creating ? undefined : (booked ?? (form && 'booked' in form ? form.booked : undefined))
 	);
 	const reminderErrors = $derived(failed?.form === 'reminder' ? failed.errors : undefined);
-	const reminderValues = $derived(failed?.form === 'reminder' ? failed.values : undefined);
+	const refused = $derived(form?.form === 'reminderRefused' ? form : undefined);
+	const reminderValues = $derived(failed?.form === 'reminder' ? failed.values : refused?.values);
+	const bankReview = $derived(refused?.values.bankReview ?? data.bankReview);
 
 	const reminderPdf = (id: string) => `/vertraege/${data.lease.id}/mietkonto/schreiben/${id}`;
 	const reminderTitle = (reminder: (typeof data.reminders.reminders)[number]) =>
@@ -137,7 +141,7 @@
 	<a class="small" href="/mietkonto?filter=alle">Alle Mietkonten</a>
 </div>
 
-{#if form && 'message' in form}
+{#if form && 'message' in form && !refused}
 	<Alert tone="danger"><p>{form.message}</p></Alert>
 {:else if bookedShown}
 	<Alert tone="success">
@@ -243,6 +247,9 @@
 {/if}
 
 <h2 id="zahlungserinnerung">Zahlungserinnerung und Mahnung</h2>
+{#if refused}
+	<Alert tone="danger"><p>{refused.message}</p></Alert>
+{/if}
 {#if data.reminders.items.length === 0}
 	<p class="muted">Heute ist nichts überfällig.</p>
 {:else}
@@ -299,8 +306,16 @@
 		action="?/reminder"
 		class="card"
 		aria-label="Zahlungserinnerung erstellen"
-		use:enhance
+		use:enhance={() =>
+			async ({ result, update }) => {
+				// A payment may have arrived in another tab. Refresh the open items on refusal too.
+				if (result.type === 'failure') await invalidateAll();
+				await update();
+			}}
 	>
+		{#if bankReview}
+			<BankReview review={bankReview} today={data.today} />
+		{/if}
 		<Field
 			label="Art des Schreibens"
 			error={reminderErrors?.level}

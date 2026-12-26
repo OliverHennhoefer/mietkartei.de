@@ -1,11 +1,10 @@
-import { and, eq, isNotNull, max } from 'drizzle-orm';
 import { leaseTenantName } from '../domain/addressee';
-import { addDays, dayOf, formatDate, type IsoDate } from '../dates';
+import { addDays, formatDate, type IsoDate } from '../dates';
 import { formatCents } from '../money';
 import { isWorkingDay } from '../working-days';
 import type { CalendarEntry } from './calendar';
 import type { Database } from './db';
-import { bankAccounts, bankConnections, bankTransactions } from './db/schema';
+import { bankDataDates } from './bank/accounts';
 import { countUnmatched } from './bank/transactions';
 import { leaseLabel, listLeases } from './leases';
 import { listBalances } from './ledger';
@@ -36,28 +35,13 @@ export function paymentExpectedBy(due: IsoDate): IsoDate {
  * whichever is later. Undefined when the account keeps no bank account, so payments are entered
  * by hand; null when it keeps one but nothing came in yet.
  */
-async function bankDataUntil(db: Database, accountId: string): Promise<IsoDate | null | undefined> {
-	const [[accountsRow], [bookingRow], [syncRow]] = await Promise.all([
-		db
-			.select({ id: bankAccounts.id })
-			.from(bankAccounts)
-			.where(eq(bankAccounts.accountId, accountId))
-			.limit(1),
-		db
-			.select({ date: max(bankTransactions.bookingDate) })
-			.from(bankTransactions)
-			.where(eq(bankTransactions.accountId, accountId)),
-		db
-			.select({ at: max(bankConnections.lastSyncedAt) })
-			.from(bankConnections)
-			.where(and(eq(bankConnections.accountId, accountId), isNotNull(bankConnections.lastSyncedAt)))
-	]);
-	if (!accountsRow) return undefined;
-	const synced = syncRow?.at ? dayOf(new Date(syncRow.at)) : null;
-	const booked = bookingRow?.date ?? null;
-	if (!synced) return booked;
-	if (!booked) return synced;
-	return synced > booked ? synced : booked;
+async function bankDataUntil(db: Database, accountId: string, today: IsoDate) {
+	const accounts = await bankDataDates(db, accountId, today);
+	if (!accounts.length) return undefined;
+	return accounts.reduce<IsoDate | null>(
+		(latest, { until }) => (until && (!latest || until > latest) ? until : latest),
+		null
+	);
 }
 
 /** The Hinweise about missing payments on `today`, one per lease at most. */
@@ -73,7 +57,7 @@ export async function arrearsEntries(
 	if (balances.length === 0) return [];
 	const [leases, dataUntil, unmatched] = await Promise.all([
 		listLeases(db, accountId),
-		bankDataUntil(db, accountId),
+		bankDataUntil(db, accountId, today),
 		countUnmatched(db, accountId)
 	]);
 	const entries: CalendarEntry[] = [];

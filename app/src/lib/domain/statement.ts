@@ -139,7 +139,8 @@ export type StatementLease = {
 	rentHistory: RentChange[];
 	/**
 	 * The lease's rent account: every charge but the postings of the statements of this property
-	 * and period (a correction replaces them), and every payment.
+	 * and period (a correction replaces them), and every payment. Early statement payouts
+	 * and the credits they settled are left out together.
 	 */
 	charges: LedgerCharge[];
 	payments: LedgerPayment[];

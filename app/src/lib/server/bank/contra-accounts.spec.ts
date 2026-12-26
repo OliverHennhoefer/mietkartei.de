@@ -6,12 +6,15 @@ import type { ExpenseCategory } from '../db/schema';
 import {
 	depositTransactions,
 	expenses,
+	leases,
 	matchingRules,
 	otherBookings,
 	payments,
 	rentCharges
 } from '../db/schema';
 import { createLease } from '../leases';
+import { createPayment, listBalances, listLedger, postCharge } from '../ledger';
+import { createReminder, reminderState } from '../reminders';
 import { contextA, contextB, leaseInput, seedTenant, seedUnit, testDatabase } from '../testing';
 import { createBankAccount } from './accounts';
 import {
@@ -256,6 +259,61 @@ describe('booking to Gegenkonten', () => {
 		const [payment] = await db.select().from(payments).where(eq(payments.leaseId, leaseId));
 		expect(payment.amount).toBe(-12000);
 		expect(await openGuthaben(db, 'a', '2026-10-15')).toEqual(new Map());
+	});
+
+	it('keeps an early payout of a statement credit out of arrears and letters until and after its due date', async () => {
+		await db.update(leases).set({ endDate: '2025-01-31' }).where(eq(leases.id, leaseId));
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2025-01-03',
+			amount: 80000,
+			source: 'manual'
+		});
+		// The statement was approved on 03.01. The landlord pays on 19.01., before 02.02.
+		await postCharge(db, contextA, {
+			leaseId,
+			kind: 'statement_balance',
+			period: '2024-12',
+			amount: -654,
+			referenceId: 'statement-2024',
+			dueDate: '2025-02-02'
+		});
+		await importLines(
+			line('19.01.25', 'Guthaben NK 2024', 'Max Müller', 'DE12500105175407324931', '-6,54')
+		);
+		const [payout] = await open();
+		expect(
+			await assignTransaction(db, contextA, payout.id, {
+				target: 'rent',
+				parts: [{ leaseId, amount: -654 }]
+			})
+		).toBe('assigned');
+		const date = '2025-01-24';
+		for (const asOf of ['2025-01-19', date, '2025-02-02', '2025-02-03']) {
+			const [balance] = await listBalances(db, 'a', { asOf });
+			expect(balance).toMatchObject({ balance: 0, overdue: 0, openSinceDate: null });
+			expect(await reminderState(db, 'a', leaseId, asOf)).toMatchObject({
+				overdue: 0,
+				items: [],
+				interest: { amount: 0 }
+			});
+		}
+		expect(
+			await createReminder(db, contextA, leaseId, {
+				level: 1,
+				date,
+				paymentDeadline: '2025-02-07'
+			})
+		).toMatchObject({ ok: false, message: expect.stringContaining('nichts überfällig') });
+		expect((await listLedger(db, 'a', leaseId, { to: date })).balance).toBe(0);
+
+		expect(await undoAssignment(db, contextA, payout.id)).toBe('undone');
+		expect((await listBalances(db, 'a', { asOf: date }))[0]).toMatchObject({
+			balance: -654,
+			overdue: 0
+		});
+		expect((await listLedger(db, 'a', leaseId, { to: date })).charged).toBe(80000);
+		expect(await openGuthaben(db, 'a', date)).toEqual(new Map([[leaseId, [-654]]]));
 	});
 
 	it('books an expense by its Gegenkonto: category and property from it', async () => {
