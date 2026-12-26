@@ -15,11 +15,13 @@
 	// A longer letter makes the sheet longer instead of starting a second page.
 	let {
 		letter,
-		paragraphs = $bindable()
+		paragraphs = $bindable([]),
+		readOnly = false
 	}: {
 		letter: Letter & { blocks: LetterBlock[] };
 		/** The text of each paragraph block, in order. */
-		paragraphs: string[];
+		paragraphs?: string[];
+		readOnly?: boolean;
 	} = $props();
 
 	/** The blocks, each paragraph with its index in `paragraphs`. */
@@ -47,7 +49,7 @@
 	const scale = $derived(width ? Math.min(1, (width - 32) / 793.7) : 1);
 </script>
 
-<div class="desk" bind:clientWidth={width}>
+<div class="desk" class:reading={readOnly} bind:clientWidth={width}>
 	<article class="sheet" style:--scale={scale} aria-label={letter.subject}>
 		<div class="sender">
 			{#each letter.sender as line, index (index)}<div>{line}</div>{/each}
@@ -62,14 +64,18 @@
 			<p class="subject">{letter.subject}</p>
 			{#each blocks as block, index (index)}
 				{#if 'paragraph' in block && block.paragraph !== undefined}
-					<p
-						class="editable"
-						contenteditable="plaintext-only"
-						spellcheck="true"
-						lang="de"
-						aria-label="Absatz {block.paragraph + 1}"
-						bind:innerText={paragraphs[block.paragraph]}
-					></p>
+					{#if readOnly}
+						<p>{letter.paragraphs[block.paragraph]}</p>
+					{:else}
+						<p
+							class="editable"
+							contenteditable="plaintext-only"
+							spellcheck="true"
+							lang="de"
+							aria-label="Absatz {block.paragraph + 1}"
+							bind:innerText={paragraphs[block.paragraph]}
+						></p>
+					{/if}
 				{:else if block.table}
 					{@const columns = widths(block.table)}
 					{#if block.table.title}<p class="table-title">{block.table.title}</p>{/if}
@@ -272,5 +278,36 @@
 	}
 	.girocode-title {
 		font-weight: bold;
+	}
+	/* In the narrow side-by-side preview keep addresses and text legible. The PDF still uses
+	   the exact DIN measurements, as does the full-size editable sheet. */
+	.reading {
+		container-type: inline-size;
+	}
+	@container (width < 44rem) {
+		.reading .sheet {
+			width: 100%;
+			min-height: 0;
+			padding: clamp(1rem, 7cqi, 3rem);
+			font-size: 1rem;
+			line-height: 1.45;
+			overflow-wrap: anywhere;
+		}
+		.reading :is(.sender, .recipient, .date) {
+			position: static;
+			margin-bottom: 1.5rem;
+		}
+		.reading .date {
+			text-align: right;
+		}
+		.reading .return-address {
+			display: none;
+		}
+		.reading .body {
+			padding-top: 0;
+		}
+		.reading p {
+			margin-bottom: 1rem;
+		}
 	}
 </style>

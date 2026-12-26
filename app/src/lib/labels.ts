@@ -354,6 +354,7 @@ export const auditEntityLabels: Record<string, string> = {
 	meter_reading: 'Zählerstand',
 	statement: 'Betriebskostenabrechnung',
 	document: 'Dokument',
+	letter_template: 'Briefvorlage',
 	task: 'Aufgabe',
 	serviceProvider: 'Dienstleister',
 	letting: 'Neuvermietung',

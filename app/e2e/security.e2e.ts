@@ -126,6 +126,7 @@ test('no detail page violates the Content-Security-Policy', async ({ page }) => 
 	const lease = `/vertraege/${leaseId}`;
 	const detailPages = [
 		property,
+		`${property}/briefe`,
 		`${property}/bearbeiten`,
 		`${property}/einheiten/${unitId}`,
 		`${property}/einheiten/${unitId}/bearbeiten`,

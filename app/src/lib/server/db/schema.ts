@@ -1533,6 +1533,19 @@ export const co2CostSplits = sqliteTable(
 
 // Documents
 
+/** Reusable correspondence for all properties of an account. Filed PDFs keep their own text. */
+export const letterTemplates = sqliteTable(
+	'letter_templates',
+	{
+		id: id(),
+		accountId: accountId(),
+		name: text('name').notNull(),
+		subject: text('subject').notNull(),
+		body: text('body').notNull()
+	},
+	(table) => [uniqueIndex('letter_templates_account_name_unique').on(table.accountId, table.name)]
+);
+
 /** An uploaded file, stored via the storage adapter under `<accountId>/<id>`. */
 export const documents = sqliteTable(
 	'documents',
@@ -1543,6 +1556,8 @@ export const documents = sqliteTable(
 		mimeType: text('mime_type').notNull(),
 		size: integer('size').notNull(),
 		storageKey: text('storage_key').notNull(),
+		/** PDFs filed together from the property's Briefe tab. */
+		letterBatchId: text('letter_batch_id'),
 		propertyId: text('property_id').references(() => properties.id, { onDelete: 'no action' }),
 		unitId: text('unit_id').references(() => units.id, { onDelete: 'no action' }),
 		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),

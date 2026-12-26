@@ -545,6 +545,18 @@ Zahlungserinnerung or Mahnung: a letter about the overdue amounts of a lease. Th
 | `letterText`      | text                 | yes      |                                                               |
 | `createdAt`       | timestamp (ISO 8601) |          |                                                               |
 
+### `letter_templates`
+
+Reusable correspondence for all properties of an account. Filed PDFs keep their own text.
+
+| Field       | Type | Required | Description               |
+| ----------- | ---- | -------- | ------------------------- |
+| `id`        | text |          |                           |
+| `accountId` | text | yes      | References `accounts.id`. |
+| `name`      | text | yes      |                           |
+| `subject`   | text | yes      |                           |
+| `body`      | text | yes      |                           |
+
 ### `service_providers`
 
 Dienstleister: a firm or person the landlord hires, from the plumber to the Hausmeisterdienst.
@@ -869,6 +881,7 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `mimeType`         | text                 | yes      |                                                                                                             |
 | `size`             | integer              | yes      |                                                                                                             |
 | `storageKey`       | text                 | yes      |                                                                                                             |
+| `letterBatchId`    | text                 |          | PDFs filed together from the property's Briefe tab.                                                         |
 | `propertyId`       | text                 |          | References `properties.id`.                                                                                 |
 | `unitId`           | text                 |          | References `units.id`.                                                                                      |
 | `leaseId`          | text                 |          | References `leases.id`.                                                                                     |

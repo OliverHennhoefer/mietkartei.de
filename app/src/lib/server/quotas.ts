@@ -19,6 +19,7 @@ import {
 	expenses,
 	insurancePolicies,
 	lettings,
+	letterTemplates,
 	viewingSlots,
 	applicants,
 	appointments,
@@ -65,6 +66,7 @@ export const QUOTAS = {
 	leasePersons: { table: leasePersons, max: 20_000, label: 'Einträge zur Personenzahl' },
 	depositTransactions: { table: depositTransactions, max: 20_000, label: 'Kautionsbuchungen' },
 	payments: { table: payments, max: 200_000, label: 'Zahlungen' },
+	letterTemplates: { table: letterTemplates, max: 200, label: 'Briefvorlagen' },
 	paymentReminders: {
 		table: paymentReminders,
 		max: 50_000,
