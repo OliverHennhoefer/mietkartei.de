@@ -510,6 +510,20 @@ test('records the handover at moving in and out and prints the protocol', async 
 	await expect(photos).toContainText('Badtür.png');
 	await photos.getByRole('link').click();
 	await expect(page.getByRole('dialog', { name: 'Badtür.png' }).getByRole('img')).toBeVisible();
+
+	// Removing the document removes its preview and leaves the shared account ready for export.
+	await page.goto(`/dokumente?leaseId=${leaseId}`);
+	const row = page.getByRole('row').filter({ hasText: 'Badtür.png' });
+	await row.getByRole('link', { name: 'Badtür.png', exact: true }).click();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page
+		.getByRole('dialog', { name: 'Badtür.png' })
+		.getByRole('button', { name: 'Löschen' })
+		.click();
+	await expect(row).toHaveCount(0);
+	await page.goto(`/vertraege/${leaseId}/uebergabe`);
+	await expect(page.locator('.protocol').nth(1)).toContainText('Mängel in Bad');
+	await expect(photos).toHaveCount(0);
 });
 
 test('shows validation errors and the deposit hint', async ({ page }) => {
