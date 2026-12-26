@@ -160,6 +160,20 @@ describe('rental shares and § 82b EStDV', () => {
 		expect(next.maintenancePlans).toEqual([]);
 	});
 
+	it('needs no floor areas when every cost is directly assigned', () => {
+		const overview = taxOverview(
+			input({
+				units: [units[0], { id: 'private', kind: 'apartment' }],
+				selfUse,
+				property: { ...property, acquisitionCost: null },
+				expenses: [{ ...expense('2025-03-01', 120_00, 'maintenance'), unitId: 'flat' }]
+			})
+		);
+		expect(overview.usage.rentalShare).toBeNull();
+		expect(overview.costsTotal).toBe(120_00);
+		expect(overview.findings.map((row) => row.code)).not.toContain('rental-share-missing');
+	});
+
 	it('distributes the original rental share exactly once with the extra cent in the first year', () => {
 		const forYear = (year: number) =>
 			taxOverview(

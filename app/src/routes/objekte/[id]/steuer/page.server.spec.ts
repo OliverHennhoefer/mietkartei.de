@@ -47,6 +47,15 @@ describe('objekte/[id]/steuer', () => {
 			data: { tax: { usage: { rentalShare: 0 } } }
 		});
 		await seedLease(db, 'a', unitId, { startDate: '2026-01-01' });
+		expect(await run(load, { params, url: '/?jahr=2025' })).toMatchObject({
+			data: {
+				tax: {
+					findings: expect.not.arrayContaining([
+						expect.objectContaining({ code: 'self-use-overlap' })
+					])
+				}
+			}
+		});
 		expect(await run(load, { params, url: '/?jahr=2026' })).toMatchObject({
 			data: {
 				tax: {
@@ -68,6 +77,33 @@ describe('objekte/[id]/steuer', () => {
 		});
 		expect(await run(actions.removeSelfUse, { params, form })).toHaveProperty('redirect');
 		expect(await db.select().from(taxSelfUse)).toEqual([]);
+	});
+
+	it('checks extra units in the payment years behind the current instalments', async () => {
+		const params = { id: propertyId };
+		await db
+			.insert(taxSelfUse)
+			.values({ accountId: 'a', unitId, startDate: '2023-01-01', endDate: '2023-06-30' });
+		const main = await seedUnit(db, 'a');
+		await seedLease(db, 'a', main.unitId, { startDate: '2023-06-01', extraUnitIds: [unitId] });
+		await db.insert(expenses).values({
+			accountId: 'a',
+			propertyId,
+			date: '2023-09-01',
+			amount: 9_000_00,
+			category: 'maintenance',
+			description: 'Dach',
+			maintenanceYears: 3
+		});
+		const conflict = expect.arrayContaining([
+			expect.objectContaining({ code: 'self-use-overlap' })
+		]);
+		expect(await run(load, { params, url: '/?jahr=2025' })).toMatchObject({
+			data: { tax: { findings: conflict } }
+		});
+		expect(await run(load, { params, url: '/?jahr=2026' })).toMatchObject({
+			data: { tax: { selfUse: [{ conflict: false }] } }
+		});
 	});
 
 	it('keeps the original annual share independent from the interest and later years', async () => {

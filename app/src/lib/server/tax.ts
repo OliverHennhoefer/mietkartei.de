@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { formatCsv } from '../csv';
-import { formatDate, monthOf, today } from '../dates';
+import { formatDate, monthOf, overlap, today } from '../dates';
 import {
 	FORM_YEAR,
 	taxOverview,
@@ -20,7 +20,6 @@ import {
 	associationStatements,
 	expenses,
 	leaseTenants,
-	leases,
 	payments,
 	properties,
 	rentCharges,
@@ -29,6 +28,7 @@ import {
 	tenants,
 	units
 } from './db/schema';
+import { leaseTermsForUnits } from './leases';
 import { ensureCharges } from './ledger';
 import type { PdfTable } from '../domain/letters';
 import type { Report } from './pdf';
@@ -82,12 +82,7 @@ export async function loadTaxOverview(
 		.where(and(eq(units.accountId, accountId), eq(units.propertyId, property.id)))
 		.orderBy(units.name);
 	const unitIds = unitRows.map((unit) => unit.id);
-	const leaseRows = await selectInChunks(unitIds, (ids) =>
-		db
-			.select({ id: leases.id, unitId: leases.unitId })
-			.from(leases)
-			.where(and(eq(leases.accountId, accountId), inArray(leases.unitId, ids)))
-	);
+	const { main: leaseRows, extra } = await leaseTermsForUnits(db, accountId, unitIds);
 	const leaseIds = leaseRows.map((lease) => lease.id);
 	const currentMonth = monthOf(today());
 	const lastMonth = `${year}-12`;
@@ -106,7 +101,7 @@ export async function loadTaxOverview(
 		portfolioRows,
 		statementRows,
 		yearRows,
-		selfUse
+		periods
 	] = await Promise.all([
 		selectInChunks(leaseIds, (ids) =>
 			db
@@ -185,31 +180,15 @@ export async function loadTaxOverview(
 			})
 			.from(taxYears)
 			.where(and(eq(taxYears.accountId, accountId), eq(taxYears.propertyId, property.id))),
-		// A lease may have been added after the landlord recorded an open-ended period.
 		db
 			.select({
 				id: taxSelfUse.id,
 				unitId: taxSelfUse.unitId,
 				startDate: taxSelfUse.startDate,
-				endDate: taxSelfUse.endDate,
-				conflict: sql<boolean>`exists (
-				select 1 from leases l where l.account_id = ${taxSelfUse.accountId}
-				and l.start_date <= coalesce(${taxSelfUse.endDate}, '9999-12-31')
-				and coalesce(l.end_date, '9999-12-31') >= ${taxSelfUse.startDate}
-				and (l.unit_id = ${taxSelfUse.unitId} or exists (
-					select 1 from lease_units lu where lu.lease_id = l.id and lu.unit_id = ${taxSelfUse.unitId}
-				))
-			)`.mapWith(Boolean)
+				endDate: taxSelfUse.endDate
 			})
 			.from(taxSelfUse)
-			.innerJoin(units, eq(units.id, taxSelfUse.unitId))
-			.where(
-				and(
-					eq(taxSelfUse.accountId, accountId),
-					eq(units.accountId, accountId),
-					eq(units.propertyId, property.id)
-				)
-			)
+			.where(and(eq(taxSelfUse.accountId, accountId), inArray(taxSelfUse.unitId, unitIdsOf)))
 			.orderBy(taxSelfUse.startDate)
 	]);
 
@@ -225,13 +204,29 @@ export async function loadTaxOverview(
 		associationStatements: statementRows,
 		portfolioExpenses: portfolioRows,
 		loanInterest,
-		selfUse,
+		selfUse: periods,
 		rentalShares: new Map(
 			yearRows.flatMap((row) =>
 				row.rentalShare === null ? [] : [[row.year, row.rentalShare] as const]
 			)
 		)
 	});
+	// A later lease can conflict with private use in the report year or in a year
+	// whose rental share still determines a § 82b instalment.
+	const relevantYears = new Set([year, ...overview.maintenancePlans.map((plan) => plan.startYear)]);
+	const ranges = Array.from(relevantYears, (y) => ({ start: `${y}-01-01`, end: `${y}-12-31` }));
+	const occupancies = [...leaseRows, ...extra];
+	const selfUse = periods.map((period) => ({
+		...period,
+		conflict: occupancies.some((lease) => {
+			if (lease.unitId !== period.unitId) return false;
+			const common = overlap(
+				{ start: lease.startDate, end: lease.endDate ?? '9999-12-31' },
+				{ start: period.startDate, end: period.endDate ?? '9999-12-31' }
+			);
+			return common && ranges.some((range) => overlap(common, range));
+		})
+	}));
 	if (selfUse.some((period) => period.conflict)) {
 		overview.findings.push({
 			code: 'self-use-overlap',

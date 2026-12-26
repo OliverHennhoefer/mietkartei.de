@@ -16,6 +16,16 @@ export type TaxTreatment = {
 	maintenanceEndYear?: number | null;
 };
 
+/** A tax choice belongs to the original source and payment year. */
+export function taxTreatmentOnEdit(
+	previousDate: string,
+	date: string,
+	sourceChanged = false
+): TaxTreatment {
+	if (!sourceChanged && previousDate.slice(0, 4) === date.slice(0, 4)) return {};
+	return { taxRentalShare: null, maintenanceYears: null, maintenanceEndYear: null };
+}
+
 export type SharedCost = { key: TaxLineKey; label: string; amount: number };
 
 const categories = {
@@ -293,7 +303,6 @@ export function allocateTaxCosts(
 			amount: privateTotal,
 			reason: 'Entfällt auf die private Nutzung'
 		});
-	if (usage.rentalShare === null) incomplete.add(year);
 	for (const missing of incomplete) {
 		findings.push({
 			code: 'rental-share-missing',

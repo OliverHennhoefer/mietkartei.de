@@ -145,6 +145,42 @@ describe('hand entries', () => {
 		expect(await integrityProblems(db)).toEqual([]);
 	});
 
+	const treatment = { taxRentalShare: 60, maintenanceYears: 3, maintenanceEndYear: 2026 };
+	it.each([
+		['2025-12-31', treatment],
+		['2026-01-02', { taxRentalShare: null, maintenanceYears: null, maintenanceEndYear: null }]
+	] as const)(
+		'keeps the tax choice only within the payment year when matched on %s',
+		async (bookingDate, expected) => {
+			const [repair] = await db
+				.insert(expenses)
+				.values({
+					accountId: 'a',
+					propertyId,
+					date: '2025-12-30',
+					amount: 9_000_00,
+					category: 'maintenance',
+					description: 'Dach',
+					...treatment
+				})
+				.returning();
+			const [transaction] = await db
+				.insert(bankTransactions)
+				.values({
+					accountId: 'a',
+					bankAccountId,
+					bookingDate,
+					amount: -repair.amount,
+					fingerprint: 'roof'
+				})
+				.returning();
+
+			expect(await matchHandEntry(db, contextA, transaction.id, repair.id)).toBe('matched');
+			const [matched] = await db.select().from(expenses).where(eq(expenses.id, repair.id));
+			expect(matched).toMatchObject({ date: bookingDate, ...expected });
+		}
+	);
+
 	it('leaves a rule hit open on import when it may already be entered by hand', async () => {
 		const account = await createContraAccount(db, contextA, {
 			number: '4401',
