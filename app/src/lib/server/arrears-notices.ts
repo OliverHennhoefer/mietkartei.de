@@ -6,6 +6,7 @@ import { isWorkingDay } from '../working-days';
 import type { CalendarEntry } from './calendar';
 import type { Database } from './db';
 import { bankAccounts, bankConnections, bankTransactions } from './db/schema';
+import { pendingPaymentsByLease } from './bank/pending-payments';
 import { countUnmatched } from './bank/transactions';
 import { leaseLabel, listLeases } from './leases';
 import { listBalances } from './ledger';
@@ -76,6 +77,7 @@ export async function arrearsEntries(
 		bankDataUntil(db, accountId),
 		countUnmatched(db, accountId)
 	]);
+	const pending = await pendingPaymentsByLease(db, accountId, balances, today, leases);
 	const entries: CalendarEntry[] = [];
 	for (const balance of balances) {
 		const lastDue = balance.lastDue!;
@@ -88,24 +90,29 @@ export async function arrearsEntries(
 		if (dataUntil !== undefined && (dataUntil === null || dataUntil < expected)) continue;
 		const lease = leases.find((row) => row.id === balance.leaseId);
 		const name = lease ? leaseTenantName(lease.tenants) || leaseLabel(lease) : 'Mietvertrag';
-		const title = missed
-			? lastDue.rent
-				? 'Miete ausgeblieben'
-				: 'Zahlung ausgeblieben'
-			: 'Rückstand';
-		const detail = [
-			missed
-				? `${name}: ${formatCents(lastDue.amount)}, fällig am ${formatDate(lastDue.date)}, ist nicht eingegangen.`
-				: `${name}: ${formatCents(balance.overdue)} sind seit dem ${formatDate(balance.openSinceDate!)} offen.`,
-			missed && balance.overdue > lastDue.amount
-				? `Insgesamt offen: ${formatCents(balance.overdue)}.`
-				: '',
-			unmatched > 0
-				? `${unmatched === 1 ? 'Ein Bankumsatz ist' : `${unmatched} Bankumsätze sind`} noch nicht zugeordnet, vielleicht ist die Zahlung dabei.`
-				: ''
-		]
-			.filter(Boolean)
-			.join(' ');
+		const review = pending.has(balance.leaseId);
+		const title = review
+			? 'Zahlung prüfen'
+			: missed
+				? lastDue.rent
+					? 'Miete ausgeblieben'
+					: 'Zahlung ausgeblieben'
+				: 'Rückstand';
+		const detail = review
+			? `${name}: Auf dem Mietkonto sind ${formatCents(balance.overdue)} offen. Unter Bank gibt es passende Eingänge. Prüfe die Zuordnung vor einer Erinnerung.`
+			: [
+					missed
+						? `${name}: ${formatCents(lastDue.amount)}, fällig am ${formatDate(lastDue.date)}, ist nicht eingegangen.`
+						: `${name}: ${formatCents(balance.overdue)} sind seit dem ${formatDate(balance.openSinceDate!)} offen.`,
+					missed && balance.overdue > lastDue.amount
+						? `Insgesamt offen: ${formatCents(balance.overdue)}.`
+						: '',
+					unmatched > 0
+						? `${unmatched === 1 ? 'Ein Bankumsatz ist' : `${unmatched} Bankumsätze sind`} noch nicht zugeordnet, vielleicht ist die Zahlung dabei.`
+						: ''
+				]
+					.filter(Boolean)
+					.join(' ');
 		entries.push({
 			uid: `arrears-${balance.leaseId}@mietkartei.de`,
 			key: `arrears-${balance.leaseId}`,

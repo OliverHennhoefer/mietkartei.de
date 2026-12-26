@@ -352,6 +352,37 @@ describe('mietkonto', () => {
 		});
 	});
 
+	it('sends an unassigned rent to review and refuses a stale one-click booking', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const tenantId = await seedTenant(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, {
+			tenantIds: [tenantId],
+			startDate: '2026-03-01'
+		});
+		const bank = await createBankAccount(db, contextA, {
+			name: 'Mieten',
+			iban: 'DE02120300000000202051',
+			bic: null,
+			holder: 'Anna'
+		});
+		if (!bank.ok) throw new Error('setup failed');
+		await db.insert(bankTransactions).values({
+			accountId: 'a',
+			bankAccountId: bank.id,
+			amount: 80000,
+			bookingDate: '2026-03-09',
+			counterpartName: 'Erika Mustermann',
+			fingerprint: 'rent'
+		});
+		expect(await run(loadBalances)).toMatchObject({
+			data: { rows: [{ leaseId, paymentPending: true, rentReceived: null, overdue: 80000 }] }
+		});
+		expect(await run(balanceActions.received, { form: { leaseId } })).toMatchObject({
+			fail: 400,
+			data: { message: expect.stringContaining('Bank') }
+		});
+	});
+
 	it('books "Miete ist da": what is owed, at most one month, dated today', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		const owing = await seedLease(db, 'a', unitId, { startDate: '2026-02-01' });

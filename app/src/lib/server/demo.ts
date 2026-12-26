@@ -3754,11 +3754,17 @@ export async function createDemoData(
 			[2, lastMonth, 10]
 		] as const) {
 			const letterDate = nthWorkingDay(month, 10, 'BE');
-			const reminder = await createReminder(db, context, leaseId('berger'), {
-				level,
-				date: soFar(letterDate),
-				paymentDeadline: addDays(soFar(letterDate), days)
-			});
+			const reminder = await createReminder(
+				db,
+				context,
+				leaseId('berger'),
+				{
+					level,
+					date: soFar(letterDate),
+					paymentDeadline: addDays(soFar(letterDate), days)
+				},
+				soFar(letterDate)
+			);
 			if (!reminder?.ok) throw new Error(reminder?.message ?? 'Mahnung nicht erstellt');
 			if (level === 2) {
 				// The landlord added a line to the Mahnung after a call, on its sheet in the preview.

@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, ne } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import {
+	addDays,
 	dayOf,
 	firstOfMonth,
 	formatDate,
@@ -17,7 +18,9 @@ import {
 	type ChargeTerm,
 	type ExpectedCharge
 } from '../domain/charges';
+import { openItems, type DueCharge, type OpenItem } from '../domain/reminders';
 import type { RentChange } from '../domain/rents';
+import { DUE_DAYS } from '../domain/statement';
 import { rentChargeKindLabels } from '../labels';
 import { formatCents } from '../money';
 import type { GermanState } from '../working-days';
@@ -794,13 +797,17 @@ export type LeaseBalance = {
 	lastDue: { date: IsoDate; amount: number; rent: boolean } | null;
 };
 
-type BalanceCharge = { amount: number; dueDate: IsoDate | null; kind?: RentChargeKind };
+type BalanceCharge = Pick<
+	typeof rentCharges.$inferSelect,
+	'id' | 'amount' | 'dueDate' | 'kind' | 'reversesChargeId'
+>;
+type BalancePayment = { date: IsoDate; amount: number; note?: string | null };
 
-/** The newest positive charge due by `asOf`; refunds have no kind and do not count. */
+/** The newest positive charge due by `asOf`. */
 function lastDueCharge(charges: readonly BalanceCharge[], asOf: IsoDate): LeaseBalance['lastDue'] {
 	let last: LeaseBalance['lastDue'] = null;
 	for (const charge of charges) {
-		if (!charge.kind || charge.amount <= 0 || !charge.dueDate || charge.dueDate > asOf) continue;
+		if (charge.amount <= 0 || !charge.dueDate || charge.dueDate > asOf) continue;
 		if (!last || charge.dueDate > last.date) {
 			last = { date: charge.dueDate, amount: charge.amount, rent: charge.kind === 'rent' };
 		} else if (charge.dueDate === last.date) {
@@ -814,33 +821,67 @@ function lastDueCharge(charges: readonly BalanceCharge[], asOf: IsoDate): LeaseB
 	return last;
 }
 
-/** What is overdue on `asOf` and since when, by FIFO over the due charges in due-date order. */
-function overdueSince(
-	charges: readonly BalanceCharge[],
-	paid: number,
+/**
+ * The overview and the letter must settle the same items. Only the letter needs labels.
+ * An early payout of a statement credit settles that credit directly, even when older rent is
+ * open. Keep both out of FIFO after the due date too, so it cannot change the age of that rent.
+ * Recompute the pairs from the bookings: undoing the assignment needs no separate cleanup.
+ */
+export function ledgerOpenItems(
+	charges: readonly (BalanceCharge & { label?: string })[],
+	bookings: readonly BalancePayment[],
 	asOf: IsoDate
-): { overdue: number; openSince: IsoMonth | null; openSinceDate: IsoDate | null } {
-	const due = charges
-		.filter((charge): charge is { amount: number; dueDate: IsoDate } =>
-			Boolean(charge.dueDate && charge.dueDate <= asOf)
-		)
-		.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
-	// Credits (negative charges) count like payments: they settle the oldest debts.
-	const available = due.reduce((sum, charge) => sum + Math.max(-charge.amount, 0), paid);
-	let covered = 0;
-	for (const charge of due) {
-		if (charge.amount <= 0) continue;
-		covered += charge.amount;
-		if (covered > available) {
-			const owed = due.reduce((sum, row) => sum + row.amount, 0) - paid;
-			return {
-				overdue: owed,
-				openSince: monthOf(charge.dueDate),
-				openSinceDate: charge.dueDate
-			};
+): OpenItem[] {
+	let received = 0;
+	const refunds: BalancePayment[] = [];
+	for (const booking of bookings) {
+		if (booking.date > asOf) continue;
+		if (booking.amount < 0) refunds.push(booking);
+		else received += booking.amount;
+	}
+
+	const settled = new Set<string>();
+	const unmatchedRefunds: DueCharge[] = [];
+	if (refunds.length) {
+		const reversed = new Set(charges.map((row) => row.reversesChargeId));
+		const credits = charges
+			.filter(
+				(row): row is BalanceCharge & { dueDate: IsoDate } =>
+					row.kind === 'statement_balance' &&
+					row.amount < 0 &&
+					!row.reversesChargeId &&
+					!reversed.has(row.id) &&
+					row.dueDate !== null
+			)
+			.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+		for (const refund of refunds.sort((a, b) => a.date.localeCompare(b.date))) {
+			// A Guthaben falls due DUE_DAYS after approval. An older refund cannot be its payout.
+			const credit = credits.find(
+				(row) =>
+					!settled.has(row.id) &&
+					row.amount === refund.amount &&
+					refund.date <= row.dueDate &&
+					addDays(row.dueDate, -DUE_DAYS) <= refund.date
+			);
+			if (credit) {
+				settled.add(credit.id);
+				continue;
+			}
+			unmatchedRefunds.push({
+				label: refund.note || 'Rückzahlung',
+				dueDate: refund.date,
+				amount: -refund.amount
+			});
 		}
 	}
-	return { overdue: 0, openSince: null, openSinceDate: null };
+	const claims = charges
+		.filter((row) => !settled.has(row.id))
+		.map((row) => ({
+			label: row.label ?? '',
+			amount: row.amount,
+			dueDate: row.dueDate
+		}));
+	return openItems([...claims, ...unmatchedRefunds], received, asOf);
 }
 
 /**
@@ -858,7 +899,11 @@ export async function listBalances(
 	const requested = options.leaseIds && [...new Set(options.leaseIds)];
 	const chargesOf = (ids?: string[]) =>
 		db
-			.select({ ...rentRowColumns, kind: rentCharges.kind })
+			.select({
+				...rentRowColumns,
+				kind: rentCharges.kind,
+				reversesChargeId: rentCharges.reversesChargeId
+			})
 			.from(rentCharges)
 			.where(
 				and(
@@ -894,35 +939,31 @@ export async function listBalances(
 	const chargesByLease = groupByLease(chargeRows);
 	const paymentsByLease = groupByLease(paymentRows);
 	const balances = leaseIds.map((leaseId): LeaseBalance => {
-		// The balance takes every payment; the Rückstand and the last payment only those made by
-		// asOf, so a payment dated later does not settle what is overdue today.
-		// A refund to the tenant is owed again from its date, so for the Rückstand it counts as a
-		// charge on that day rather than as less money received; the total stays the same, but
-		// "offen seit" does not reach back to rent the refunded money had already settled.
-		let paid = 0;
-		let receivedByAsOf = 0;
+		const bookings = paymentsByLease.get(leaseId) ?? [];
+		const charges = chargesByLease.get(leaseId) ?? [];
+		const items = ledgerOpenItems(charges, bookings, asOf);
+		const openSinceDate = items[0]?.dueDate ?? null;
 		let lastPaymentDate: IsoDate | null = null;
-		const refunds: BalanceCharge[] = [];
-		for (const payment of paymentsByLease.get(leaseId) ?? []) {
+		let paid = 0;
+		for (const payment of bookings) {
 			paid += payment.amount;
-			if (payment.date > asOf) continue;
-			if (payment.amount < 0) {
-				refunds.push({ amount: -payment.amount, dueDate: payment.date });
-				continue;
-			}
-			receivedByAsOf += payment.amount;
-			if (payment.amount > 0 && (!lastPaymentDate || payment.date > lastPaymentDate)) {
+			if (
+				payment.amount > 0 &&
+				payment.date <= asOf &&
+				(!lastPaymentDate || payment.date > lastPaymentDate)
+			) {
 				lastPaymentDate = payment.date;
 			}
 		}
-		const charges = chargesByLease.get(leaseId) ?? [];
 		const charged = charges.reduce((sum, charge) => sum + charge.amount, 0);
 		return {
 			leaseId,
 			charged,
 			paid,
 			balance: charged - paid,
-			...overdueSince([...charges, ...refunds], receivedByAsOf, asOf),
+			overdue: items.reduce((sum, item) => sum + item.open, 0),
+			openSince: openSinceDate ? monthOf(openSinceDate) : null,
+			openSinceDate,
 			lastDue: lastDueCharge(charges, asOf),
 			lastPaymentDate
 		};

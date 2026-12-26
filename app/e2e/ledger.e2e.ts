@@ -330,3 +330,41 @@ test('answers an unknown lease with 404', async ({ page }) => {
 	expect(response?.status()).toBe(404);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nicht gefunden');
 });
+
+test('leads to an unassigned payment before offering a letter or a second booking', async ({
+	page
+}) => {
+	const tenant = `Bankprüfung-${suffix}`;
+	const { leaseId } = await seedLease(page.request, {
+		tenant: { lastName: tenant },
+		lease: { startDate }
+	});
+	const {
+		ids: [bankAccountId]
+	} = await seedRows(page.request, 'bankAccounts', [
+		{ name: tenant, iban: 'DE63100500006600099110', holder: 'Erika' }
+	]);
+	const {
+		ids: [transactionId]
+	} = await seedRows(page.request, 'bankTransactions', [
+		{
+			bankAccountId,
+			bookingDate: today(),
+			amount: 25000,
+			counterpartName: tenant,
+			purpose: 'Teilzahlung',
+			fingerprint: crypto.randomUUID()
+		}
+	]);
+
+	await page.goto('/mietkonto?filter=rueckstaende');
+	const row = page.getByRole('table', { name: 'Salden' }).locator('tr', { hasText: tenant });
+	await expect(row.getByRole('button', { name: /Miete ist da/ })).toHaveCount(0);
+	await row.getByRole('link', { name: 'Zahlung prüfen' }).click();
+	await expect(page).toHaveURL(new RegExp(`/vertraege/${leaseId}/mietkonto#zahlungserinnerung$`));
+	await expect(page.getByRole('button', { name: 'Schreiben erstellen' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: /250,00 € vom/ })).toHaveAttribute(
+		'href',
+		`/bank?umsatz=${transactionId}`
+	);
+});

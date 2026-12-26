@@ -51,6 +51,22 @@ Passt der Vorschlag, klickst du **Zuordnen**. Ordnest du einen Umsatz als Miete 
 
 Hast du eine Zahlung schon von Hand erfasst, etwa als Ausgabe oder beim Beleg mit **Bezahlt am**, und importierst danach den Kontoauszug, zeigt der Umsatz oben **Schon von Hand erfasst?** mit den Ausgaben gleichen Betrags aus 45 Tagen um das Buchungsdatum. Mit **Verbinden** gilt der Umsatz als zugeordnet, und die Ausgabe übernimmt das Buchungsdatum der Bank; ihr Beleg, Dienstleister und ihre Dateien bleiben. So zählt das Geld nur einmal. Eine bestätigte Regel bucht einen solchen Umsatz beim Import nicht selbst, die Vorschau sagt dazu „Schon von Hand erfasst“. Hebst du die Zuordnung später auf, bleibt die von Hand erfasste Ausgabe stehen.
 
+### Zahlung vor einer Erinnerung prüfen
+
+Steht unter **Mietkonto** bei einem Rückstand **Zahlung prüfen**, gibt es offene Bankeingänge, die zu diesem Mietvertrag passen könnten. Ein Klick zeigt Betrag, Buchungstag und Grund für den Vorschlag. Über den Betrag gelangst du direkt zum Umsatz. Prüfe, von wem das Geld kommt und wofür es bestimmt ist.
+
+- Gehört das Geld zum Mietvertrag, ordne es unter **Bank** zu. Bei einer Teilzahlung bleibt der Rest offen. Buchst du die Zahlung zusätzlich von Hand, zählt sie doppelt.
+- Gehört es zu einem anderen Vertrag oder auf ein anderes Konto, ordne es dort zu. Private Umsätze kannst du ignorieren.
+- Hebst du die Zuordnung wieder auf, wird der offene Eingang erneut geprüft.
+
+Bis zur Klärung bleibt der gebuchte Rückstand sichtbar. **Miete ist da** und **Schreiben erstellen** sind für diesen Rückstand erst danach wieder verfügbar. Auch beim Erstellen prüft mietkartei die Eingänge. Ist der offene Betrag seit dem gewählten Briefdatum gesunken, verwende das heutige Datum.
+
+Die Prüfung nutzt dieselben Vorschläge wie **Bank**. Sie berücksichtigt offene Eingänge ab 31 Tagen vor dem ältesten offenen Posten bis heute. Eine Regel für ein Gegenkonto hat Vorrang. Ein gleicher Betrag allein genügt nicht. Prüfe vor dem Schreiben auch, ob alle Umsätze importiert sind. Eine Zahlung von einem unbekannten Konto ohne erkennbaren Bezug kann unentdeckt bleiben.
+
+### Guthaben vor Fälligkeit auszahlen
+
+Zahlst du ein Guthaben aus der Nebenkostenabrechnung zwischen Freigabe und Fälligkeit in genau einer Überweisung aus, ordne die Auszahlung dem Mietvertrag zu. mietkartei gleicht den Betrag einmal mit einem gleich hohen, nicht stornierten Guthaben dieses Vertrags ab. So entsteht durch die vorzeitige Auszahlung kein Rückstand. Offene Mieten behalten ihr ursprüngliches Fälligkeitsdatum. Prüfe bei Teilbeträgen und Sammelauszahlungen die offenen Posten von Hand.
+
 ## 5. Auf Gegenkonten buchen
 
 Führst du deine Buchhaltung mit Kontonummern, etwa nach DATEV, legst du unter **Bank → Gegenkonten** deine Konten an: Nummer, Name, Art und, wo es passt, das Objekt. Zum Beispiel:

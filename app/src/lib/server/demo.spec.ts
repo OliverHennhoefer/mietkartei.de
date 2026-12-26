@@ -1,10 +1,15 @@
 import { isHttpError } from '@sveltejs/kit';
 import { eq, isNull, sql } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listBankAccounts } from './bank/accounts';
 import { openGuthaben } from './bank/contra-accounts';
 import { handEntriesFor } from './bank/hand-entries';
-import { countUnmatched, listTransactions } from './bank/transactions';
+import {
+	assignTransaction,
+	countUnmatched,
+	listTransactions,
+	undoAssignment
+} from './bank/transactions';
 import { costItemPayments, unbilledPayments } from './operating-costs/cost-item-payments';
 import type { Database } from './db';
 import { countUnassignedDocuments } from './documents';
@@ -46,6 +51,7 @@ import { addDays, today } from '../dates';
 import { listDeadlines } from './deadlines';
 import { addressKey } from './geocoding';
 import { listLeases, termsOverlap } from './leases';
+import { createReminder, reminderState } from './reminders';
 import { listBalances } from './ledger';
 import { QUOTAS } from './quotas';
 import {
@@ -66,6 +72,71 @@ beforeEach(async () => {
 });
 
 describe('createDemoData', () => {
+	it('checks both unassigned rents and the early payout before writing a reminder', async ({
+		onTestFinished
+	}) => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		vi.setSystemTime(new Date('2026-12-24T12:00:00Z'));
+		await createDemoData(db, contextA);
+		const arrears = async () => (await listBalances(db, 'a')).filter((row) => row.overdue > 0);
+		const before = await arrears();
+		expect(before).toHaveLength(4);
+		expect(before.reduce((sum, row) => sum + row.overdue, 0)).toBe(463555);
+
+		const letter = { level: 1 as const, date: today(), paymentDeadline: addDays(today(), 14) };
+		const open = (await listTransactions(db, 'a', { status: 'unmatched' })).rows;
+		const [[leaseId, [credit]]] = await openGuthaben(db, 'a', today());
+		expect(credit).toBe(-654);
+		const payout = open.find((row) => row.amount === credit)!;
+		let checked = 0;
+		for (const balance of before) {
+			const state = await reminderState(db, 'a', balance.leaseId);
+			if (!state.pendingPayments.length) continue;
+			expect(state.pendingPayments).toHaveLength(1);
+			const [payment] = state.pendingPayments;
+			expect(payment.source).toBe('iban');
+			expect(state.overdue).toBe(balance.overdue);
+			expect(await createReminder(db, contextA, balance.leaseId, letter)).toMatchObject({
+				ok: false,
+				message: expect.stringContaining('Bank')
+			});
+			expect(
+				await assignTransaction(db, contextA, payment.transactionId, {
+					target: 'rent',
+					parts: [{ leaseId: balance.leaseId, amount: payment.amount }]
+				})
+			).toBe('assigned');
+			checked++;
+		}
+		expect(checked).toBe(2);
+		expect(await arrears()).toHaveLength(2);
+		expect(
+			await assignTransaction(db, contextA, payout.id, {
+				target: 'rent',
+				parts: [{ leaseId, amount: credit }]
+			})
+		).toBe('assigned');
+		expect((await listBalances(db, 'a', { leaseIds: [leaseId] }))[0]).toMatchObject({
+			balance: 0,
+			overdue: 0,
+			openSinceDate: null
+		});
+		expect(await reminderState(db, 'a', leaseId)).toMatchObject({
+			items: [],
+			overdue: 0,
+			interest: { amount: 0 }
+		});
+		expect(await createReminder(db, contextA, leaseId, letter)).toMatchObject({ ok: false });
+		const remaining = await arrears();
+		expect(remaining).toHaveLength(2);
+		expect(remaining.reduce((sum, row) => sum + row.overdue, 0)).toBe(300865);
+		await undoAssignment(db, contextA, payout.id);
+		expect((await openGuthaben(db, 'a', today())).get(leaseId)).toEqual([credit]);
+	});
+
 	it('fills an empty account with properties, leases, history, letters and tasks', async () => {
 		expect(await isEmptyAccount(db, 'a')).toBe(true);
 		const result = await createDemoData(db, contextA, { storage });

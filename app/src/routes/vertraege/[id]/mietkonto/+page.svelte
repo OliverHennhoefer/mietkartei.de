@@ -12,6 +12,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
+	import { suggestionSourceLabels } from '#lib/domain/bank-matching.ts';
 	import { formatRate } from '#lib/domain/default-interest.ts';
 	import { reminderLevelLabels } from '#lib/domain/reminders.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
@@ -294,67 +295,91 @@
 			</tbody>
 		</table>
 	</div>
-	<form
-		method="POST"
-		action="?/reminder"
-		class="card"
-		aria-label="Zahlungserinnerung erstellen"
-		use:enhance
-	>
-		<Field
-			label="Art des Schreibens"
-			error={reminderErrors?.level}
-			hint="Vorgeschlagen ist die Stufe nach dem letzten Schreiben zu diesem Rückstand. Verzug tritt bei der Miete auch ohne Mahnung ein."
-		>
-			<select name="level" required>
-				{#each [1, 2, 3] as const as level (level)}
-					<option
-						value={String(level)}
-						selected={(reminderValues?.level ?? String(data.reminders.suggestedLevel)) ===
-							String(level)}
-					>
-						{reminderLevelLabels[level]}
-					</option>
+	{#if data.reminders.pendingPayments.length}
+		<Alert tone="warning">
+			<p><strong>Zahlung prüfen</strong></p>
+			<p>
+				Diese Eingänge könnten zum Mietvertrag gehören. Sie sind im Rückstand noch nicht
+				berücksichtigt.
+			</p>
+			<ul>
+				{#each data.reminders.pendingPayments as payment (payment.transactionId)}
+					<li>
+						<a href="/bank?umsatz={encodeURIComponent(payment.transactionId)}">
+							{formatCents(payment.amount)} vom {formatDate(payment.bookingDate)}
+						</a>
+						· {suggestionSourceLabels[payment.source]}
+					</li>
 				{/each}
-			</select>
-		</Field>
-		<Field
-			label="Datum des Schreibens"
-			error={reminderErrors?.date}
-			hint="Aufgeführt wird, was an diesem Tag offen ist."
+			</ul>
+			<p>
+				Ordne die Umsätze unter Bank zu oder ignoriere sie, falls sie privat sind. Danach kannst du
+				für einen verbleibenden Rückstand ein Schreiben erstellen.
+			</p>
+		</Alert>
+	{:else}
+		<form
+			method="POST"
+			action="?/reminder"
+			class="card"
+			aria-label="Zahlungserinnerung erstellen"
+			use:enhance
 		>
-			<input
-				type="date"
-				name="date"
-				max={data.today}
-				defaultValue={reminderValues?.date ?? data.today}
-				aria-invalid={reminderErrors?.date ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		<Field label="Zahlungsfrist" error={reminderErrors?.paymentDeadline}>
-			<input
-				type="date"
-				name="paymentDeadline"
-				defaultValue={reminderValues?.paymentDeadline ?? data.paymentDeadlineDefault}
-				aria-invalid={reminderErrors?.paymentDeadline ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		{#if !data.landlordComplete}
-			<div class="form-wide">
-				<Alert tone="warning">
-					<p>
-						Der Absender für das Schreiben ist unvollständig.
-						<a href="/einstellungen/profil">Vermieterdaten ergänzen</a>
-					</p>
-				</Alert>
+			<Field
+				label="Art des Schreibens"
+				error={reminderErrors?.level}
+				hint="Vorgeschlagen ist die Stufe nach dem letzten Schreiben zu diesem Rückstand. Verzug tritt bei der Miete auch ohne Mahnung ein."
+			>
+				<select name="level" required>
+					{#each [1, 2, 3] as const as level (level)}
+						<option
+							value={String(level)}
+							selected={(reminderValues?.level ?? String(data.reminders.suggestedLevel)) ===
+								String(level)}
+						>
+							{reminderLevelLabels[level]}
+						</option>
+					{/each}
+				</select>
+			</Field>
+			<Field
+				label="Datum des Schreibens"
+				error={reminderErrors?.date}
+				hint="Aufgeführt wird, was an diesem Tag offen ist."
+			>
+				<input
+					type="date"
+					name="date"
+					max={data.today}
+					defaultValue={reminderValues?.date ?? data.today}
+					aria-invalid={reminderErrors?.date ? 'true' : undefined}
+					required
+				/>
+			</Field>
+			<Field label="Zahlungsfrist" error={reminderErrors?.paymentDeadline}>
+				<input
+					type="date"
+					name="paymentDeadline"
+					defaultValue={reminderValues?.paymentDeadline ?? data.paymentDeadlineDefault}
+					aria-invalid={reminderErrors?.paymentDeadline ? 'true' : undefined}
+					required
+				/>
+			</Field>
+			{#if !data.landlordComplete}
+				<div class="form-wide">
+					<Alert tone="warning">
+						<p>
+							Der Absender für das Schreiben ist unvollständig.
+							<a href="/einstellungen/profil">Vermieterdaten ergänzen</a>
+						</p>
+					</Alert>
+				</div>
+			{/if}
+			<div class="form-actions">
+				<button type="submit" class="secondary">Schreiben erstellen</button>
 			</div>
-		{/if}
-		<div class="form-actions">
-			<button type="submit" class="secondary">Schreiben erstellen</button>
-		</div>
-	</form>
+		</form>
+	{/if}
 {/if}
 
 {#if data.reminders.reminders.length > 0}
