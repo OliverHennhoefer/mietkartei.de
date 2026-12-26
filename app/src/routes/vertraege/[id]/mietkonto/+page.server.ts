@@ -5,6 +5,7 @@ import { total } from '#lib/domain/rents.ts';
 import { ledgerRange, parseAdjustment, parsePayment } from '#lib/forms/ledger.ts';
 import { parseReminder } from '#lib/forms/reminders.ts';
 import { landlordAddress } from '#lib/server/accounts.ts';
+import { rentSuggestions } from '#lib/server/bank/rent-suggestions.ts';
 import {
 	createPayment,
 	deleteCharge,
@@ -68,6 +69,10 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		editId ? getEditableLine(locals.db, accountId, lease.id, editId) : undefined
 	]);
 	const reminderId = url.searchParams.get('schreiben');
+	const incoming =
+		reminders.overdue > 0
+			? (await rentSuggestions(locals.db, accountId, currentDate)).has(lease.id)
+			: false;
 
 	const shown = ledger.lines.filter((line) => line.date <= to);
 	const carried = ledger.balance - ledger.charged + ledger.paid;
@@ -99,6 +104,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		paymentDefault: ledger.balance > 0 ? ledger.balance : total(lease.currentRent),
 		lastPayment: latestPayment ?? null,
 		reminders,
+		incoming,
 		paymentDeadlineDefault: defaultPaymentDeadline(currentDate),
 		landlordComplete: landlord.complete
 	};

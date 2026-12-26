@@ -494,6 +494,14 @@ export function suggestContraAccount(
 
 export type SuggestionSource = 'rule' | 'iban' | 'name' | 'unit' | 'guthaben';
 
+export const suggestionSourceLabels: Record<SuggestionSource, string> = {
+	rule: 'nach Regel',
+	iban: 'gleiche IBAN wie früher',
+	name: 'Name des Mieters im Text',
+	unit: 'Name der Einheit im Text',
+	guthaben: 'Guthaben aus der Abrechnung'
+};
+
 export type LeaseHints = {
 	id: string;
 	/** Tenant last names of the lease. */
@@ -516,6 +524,8 @@ export function suggestLease(
 		rules: readonly Rule[];
 		leaseByIban: ReadonlyMap<string, string>;
 		leases: readonly LeaseHints[];
+		/** On a lease's ledger, a name shared by two leases is too weak a hint. */
+		uniqueTextMatch?: boolean;
 		/** The open statement Guthaben per lease, as negative amounts (see openGuthaben). */
 		guthaben?: ReadonlyMap<string, readonly number[]>;
 	}
@@ -548,11 +558,18 @@ export function suggestLease(
 		transaction.counterpartIban && context.leaseByIban.get(transaction.counterpartIban);
 	if (byIban) return { leaseId: byIban, source: 'iban' };
 
-	for (const lease of context.leases) {
-		if (lease.lastNames.some(contains)) return { leaseId: lease.id, source: 'name' };
-	}
-	for (const lease of context.leases) {
-		if (lease.unitNames.some(contains)) return { leaseId: lease.id, source: 'unit' };
+	for (const [field, source] of [
+		['lastNames', 'name'],
+		['unitNames', 'unit']
+	] as const) {
+		let found: LeaseHints | undefined;
+		for (const lease of context.leases) {
+			if (!lease[field].some(contains)) continue;
+			if (found) return undefined;
+			found = lease;
+			if (!context.uniqueTextMatch) break;
+		}
+		if (found) return { leaseId: found.id, source };
 	}
 	return undefined;
 }
