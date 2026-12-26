@@ -43,7 +43,9 @@ async function receiptDocuments(
 }
 
 const allocableIds = (items: readonly PropertyItem[]) =>
-	items.filter((item) => item.allocable).map((item) => item.itemId);
+	items
+		.filter((item) => item.allocable && !item.opening && !item.receiptId)
+		.map((item) => item.itemId);
 
 /** How many documents the Belegpaket of these items holds. */
 export async function receiptCount(
@@ -121,7 +123,13 @@ export async function receiptPackage(
 			item.description,
 			item.categoryName,
 			formatCents(item.total),
-			names.length > 0 ? names.join('\n') : 'kein Beleg hinterlegt'
+			item.receiptId
+				? `siehe Beleg ${items.findIndex((other) => other.itemId === item.receiptId) + 1}`
+				: item.opening
+					? 'Übertrag aus dem Vorrat'
+					: names.length > 0
+						? names.join('\n')
+						: 'kein Beleg hinterlegt'
 		]);
 	}
 

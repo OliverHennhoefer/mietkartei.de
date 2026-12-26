@@ -207,6 +207,47 @@
 	</div>
 </div>
 
+{#if property.heating?.length || (draft && (property.hasHeatingItems || statement.heating))}
+	<section class="card heating" aria-label="Heizkosten">
+		<div class="row between">
+			<h3>Heizkosten</h3>
+			{#if draft}
+				<a
+					class="button secondary small"
+					href="/betriebskosten/abrechnungen/{statement.id}/heizkosten"
+				>
+					{statement.heating ? 'Heizkosten bearbeiten' : 'Heizkosten aufteilen'}
+				</a>
+			{/if}
+		</div>
+		{#each property.heating ?? [] as system, index (index)}
+			<details>
+				<summary>
+					<strong>{system.name}</strong> · Heizung <Money cents={system.heat} />
+					{#if system.waterKwh > 0}
+						· Warmwasser <Money cents={system.water} />{/if}
+				</summary>
+				{#each system.explanation as line, i (i)}<p>{line}</p>{/each}
+				{#each system.closing as lot, i (i)}
+					<p>
+						Restbestand {i + 1} · {lot.quantity.replace('.', ',')}
+						{system.source === 'oil' ? 'l' : 'kg'} · {lot.cost} €
+					</p>
+				{/each}
+				<p class="muted small">
+					Die Summen berücksichtigen den CO₂-Anteil des Vermieters. Leerstand und Pauschalen gehen
+					davon noch ab.
+				</p>
+			</details>
+		{:else}
+			<p class="muted small">
+				Bei einer eigenen Anlage kannst du Warmwasser, Betriebsstrom und Brennstoffvorräte
+				berechnen. Liegen die Beträge je Wohnung vom Messdienst vor, genügt der Beleg.
+			</p>
+		{/each}
+	</section>
+{/if}
+
 <div class="row receipts-head">
 	<h3>Belege im Zeitraum</h3>
 	{#if data.receipts > 0}
@@ -237,7 +278,11 @@
 		<tbody>
 			{#each itemSort.rows(property.items) as item (item.itemId)}
 				<tr>
-					<td><a href="/betriebskosten/belege/{item.itemId}">{item.description}</a></td>
+					<td
+						>{#if item.opening}{item.description}{:else}<a
+								href="/betriebskosten/belege/{item.receiptId ?? item.itemId}">{item.description}</a
+							>{/if}</td
+					>
 					<td>{item.categoryName}</td>
 					<td>
 						{#if item.allocable}
@@ -558,6 +603,7 @@
 			tone="primary"
 			card={property.late}
 		>
+			<input type="hidden" name="heating" value={statement.heating ?? ''} />
 			{#if property.late}
 				<p class="late form-wide">
 					Die Abrechnungsfrist ist am {formatDate(property.deadline)} abgelaufen (§ 556 Abs. 3 BGB). Nachzahlungen
@@ -597,6 +643,22 @@
 {/if}
 
 <style>
+	.heating {
+		margin-block: 1.5rem;
+		overflow-wrap: anywhere;
+	}
+	.heating h3 {
+		margin: 0;
+	}
+	.heating details {
+		margin-top: 0.75rem;
+	}
+	.heating summary {
+		cursor: pointer;
+	}
+	.heating p:last-child {
+		margin-bottom: 0;
+	}
 	.toolbar {
 		margin-bottom: 1rem;
 	}

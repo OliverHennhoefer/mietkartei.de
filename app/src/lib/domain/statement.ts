@@ -37,11 +37,19 @@ import {
 	interimReadings,
 	meterConsumption,
 	meterPeriod,
+	readingNear,
 	unitConsumption,
 	type Meter,
 	type UnitConsumption
 } from './consumption';
 import { degreeDays } from './degree-days';
+import {
+	HeatingError,
+	prepareHeating,
+	readHeating,
+	type HeatingReport,
+	type HeatingResult
+} from './heating';
 import { monthlyAmounts, type RentChange } from './rents';
 
 // The operating cost statement (Betriebskostenabrechnung), pure: everything the computation
@@ -169,6 +177,7 @@ export type StatementCircle = { id: string; name: string; unitIds: string[] };
 
 export type StatementItem = {
 	id: string;
+	invoiceDate?: IsoDate | null;
 	description: string;
 	supplier: string | null;
 	categoryId: string;
@@ -219,6 +228,8 @@ export type Landlord = {
 };
 
 export type StatementInput = {
+	/** Optional per-statement heating setup, validated again on every calculation. */
+	heating?: string | null;
 	property: StatementProperty;
 	period: DateRange;
 	units: StatementUnit[];
@@ -235,6 +246,8 @@ export type StatementInput = {
 
 /** The allocable costs of the previous statement per Kostenart (Gesamtkosten in its period). */
 export type PreviousPeriod = {
+	/** Remaining lots of the immediately preceding approved period, in consumption order. */
+	fuelStocks?: Pick<HeatingReport, 'name' | 'source' | 'circleId' | 'closing'>[];
 	start: IsoDate;
 	end: IsoDate;
 	categories: { name: string; total: number }[];
@@ -257,6 +270,9 @@ export type StatementOptions = {
 // Result
 
 export type WarningCode =
+	| 'heating_setup'
+	| 'heating_reading'
+	| 'heating_co2'
 	| 'missing_area'
 	| 'co2_missing_area'
 	| 'missing_meter'
@@ -295,6 +311,8 @@ export type StatementWarning = {
 };
 
 export type Co2Disclosure = {
+	/** Only the consumed fraction of a delivery is in this statement. */
+	fromStock?: boolean;
 	fuel: Fuel;
 	fuelKwh: number | null;
 	/** The kg printed on this bill. */
@@ -383,6 +401,8 @@ export type PersonsPeriod = { from: IsoDate; to: IsoDate; persons: number };
 
 /** The frozen per-lease result (statement_results.result); the PDF prints exactly this. */
 export type LeaseStatement = {
+	/** The calculation for systems supplying this lease, frozen with its cost lines. */
+	heatingNotes?: string[];
 	leaseId: string;
 	leaseKind: LeaseKind;
 	property: { name: string; street: string; postalCode: string; city: string };
@@ -438,6 +458,10 @@ export type LeaseStatement = {
 };
 
 export type PropertyItem = {
+	/** Link a separately distributed amount back to its sole original receipt. */
+	receiptId?: string;
+	/** A carried opening balance has no receipt in the current year. */
+	opening?: boolean;
 	itemId: string;
 	description: string;
 	categoryName: string;
@@ -474,6 +498,8 @@ export type LeaseTotals = {
 
 /** The property-level result (operating_cost_statements.result), frozen on approval. */
 export type PropertyResult = {
+	heating?: HeatingReport[];
+	hasHeatingItems?: boolean;
 	propertyId: string;
 	propertyName: string;
 	period: { start: IsoDate; end: IsoDate; days: number };
@@ -777,6 +803,8 @@ function usageSplit(
 // The computation
 
 type Component = {
+	/** On a combined bill, retain the warm water subtotal for each lease. */
+	water?: boolean;
 	amount: number;
 	/** Prefix for the share text of a mixed key, e.g. `70 % nach Verbrauch: `; '' otherwise. */
 	label: string;
@@ -998,6 +1026,46 @@ function occupancyIn(ctx: Context, unit: StatementUnit, range: DateRange): UnitO
 	const occupancy = occupancyOf(unit, ctx.leases, range, ctx.input.property.vacancyPersons);
 	ctx.rangeOccupancies.set(cacheKey, occupancy);
 	return occupancy;
+}
+
+/** A boiler change cuts consumption at the same reading on both sides. The last day of the
+ * old boiler still belongs to the old occupancy. Never interpolate across the change. */
+function heatingContext(ctx: Context, report: HeatingReport, units: StatementUnit[]): Context {
+	if (report.start === ctx.period.start && report.end === ctx.period.end) return ctx;
+	const end = report.end < ctx.period.end ? addDays(report.end, 1) : report.end;
+	const period = { start: report.start, end };
+	const metersByUnit = new Map<string, Meter[]>();
+	for (const unit of units) {
+		const active = (ctx.metersByUnit.get(unit.id) ?? []).filter((meter) => {
+			const range = meterPeriod(meter, period);
+			if (!range) return false;
+			if (meter.kind === 'heat' || (report.waterKwh && meter.kind === 'hot_water')) {
+				for (const day of [range.start, range.end]) {
+					if (day === ctx.period.start || day === ctx.period.end) continue;
+					const reading = readingNear(meter.readings, day);
+					if (!reading || reading.estimated)
+						warn(ctx, {
+							code: 'heating_reading',
+							blocking: true,
+							unitId: unit.id,
+							meterId: meter.id,
+							href: zaehlerHref(ctx, meter.id),
+							message: `Für ${meterLabel(meter)} in ${unit.name} fehlt die Ablesung zum Anlagenwechsel am ${formatDate(day)}.`
+						});
+				}
+			}
+			return true;
+		});
+		metersByUnit.set(unit.id, active);
+	}
+	return {
+		...ctx,
+		period,
+		metersByUnit,
+		occupancies: new Map(units.map((unit) => [unit.id, occupancyIn(ctx, unit, report)])),
+		usageCache: new Map(),
+		splitCache: new Map()
+	};
 }
 
 function daysText(occupant: Occupant, rangeDays: number): string {
@@ -1568,6 +1636,16 @@ export function computeStatement(
 		accumulators.set(lease.id, { lease, units, range, lines: [], excluded: [] });
 	}
 
+	let systems: HeatingResult;
+	try {
+		systems = prepareHeating(input, readHeating(input.heating ?? null));
+	} catch (error) {
+		if (!(error instanceof HeatingError)) throw error;
+		warn(ctx, { code: 'heating_setup', blocking: true, message: error.message });
+		systems = prepareHeating(input, []);
+	}
+	const heatingContexts = new Map<HeatingReport, Context>();
+	const commonCosts = new Map<HeatingReport, number>();
 	const items: PropertyItem[] = [];
 	let nonAllocableTotal = 0;
 	let allocableTotal = 0;
@@ -1590,7 +1668,7 @@ export function computeStatement(
 	const hasCo2 = (item: StatementItem) =>
 		Boolean(item.fuel) && item.co2Kg !== null && item.co2Cost !== null;
 	const co2KgByGroup = new Map<string, number>();
-	for (const item of input.items) {
+	for (const item of systems.items) {
 		const category = categoryById.get(item.categoryId);
 		if (!hasCo2(item) || !category || !keyById.has(item.allocationKeyId)) continue;
 		if (!item.allocable || !category.allocable) continue;
@@ -1608,7 +1686,8 @@ export function computeStatement(
 	const annualCo2Kg = (item: StatementItem) =>
 		Math.round((((co2KgByGroup.get(co2GroupOf(item)) ?? 0) * yearDays) / periodDays) * 10) / 10;
 
-	for (const item of input.items) {
+	for (const item of systems.items) {
+		const system = systems.shares.get(item.id);
 		const itemOverlap = overlapDays(period, { start: item.periodStart, end: item.periodEnd });
 		if (itemOverlap === 0) continue;
 		// The part of the period the item covers: its cost is shared by who occupied the units then.
@@ -1620,6 +1699,8 @@ export function computeStatement(
 		const category = categoryById.get(item.categoryId);
 		const key = keyById.get(item.allocationKeyId);
 		const summary: PropertyItem = {
+			...(system?.opening && { opening: true }),
+			...(system?.receiptId && { receiptId: system.receiptId }),
 			itemId: item.id,
 			description: item.description,
 			categoryName: category?.name ?? '',
@@ -1663,6 +1744,51 @@ export function computeStatement(
 		}
 		allocableTotal += total;
 		const heating = category.consumptionBased;
+		// A delivery still in the tank contributes neither emissions nor a consumption line.
+		if (system && total === 0) continue;
+		const unassignedFuel =
+			heating &&
+			item.fuel &&
+			systems.reports.some(
+				(report) => report.circleId === (item.billingCircleId ?? '') && overlap(report, range)
+			);
+		if (
+			(category.betrkvItem === 6 || unassignedFuel) &&
+			!system &&
+			key.kind !== 'direct' &&
+			!item.association
+		) {
+			warn(ctx, {
+				code: 'heating_setup',
+				blocking: true,
+				itemId: item.id,
+				message:
+					category.betrkvItem === 6
+						? `„${item.description}“ enthält Heizung und Warmwasser. Teile den Beleg unter „Heizkosten“ auf oder erfasse die Beträge des Messdienstes je Einheit.`
+						: `Ordne die Brennstoffrechnung „${item.description}“ unter „Heizkosten“ einer Anlage zu. Prüfe bei einer getrennten Versorgung den Abrechnungskreis.`
+			});
+			summary.unallocated = total;
+			unallocatedTotal += total;
+			continue;
+		}
+
+		if (
+			system?.role === 'fuel' &&
+			!hasCo2(item) &&
+			(item.fuel === 'gas' ||
+				item.fuel === 'oil' ||
+				item.fuel === 'lpg' ||
+				system.report.source === 'oil' ||
+				system.report.source === 'gas')
+		) {
+			warn(ctx, {
+				code: 'heating_co2',
+				blocking: false,
+				itemId: item.id,
+				href: system.opening ? undefined : `/betriebskosten/belege/${item.id}`,
+				message: `Für „${item.description}“ fehlen CO₂-Angaben. Prüfe die Menge und die Kosten. Ohne diese Angaben bleibt der Vermieteranteil für diesen Brennstoff unberücksichtigt.`
+			});
+		}
 
 		if (item.association && item.association.keyTotal > 0) {
 			const { total: associationTotal, keyTotal, keyShare, key: keyLabel } = item.association;
@@ -1725,6 +1851,11 @@ export function computeStatement(
 				use: input.property.buildingUse
 			});
 			co2 = {
+				...(system &&
+					system.role === 'fuel' &&
+					(system.report.source === 'oil' || system.report.source === 'pellets') && {
+						fromStock: true
+					}),
 				fuel: item.fuel,
 				fuelKwh: item.fuelKwh,
 				co2Kg: item.co2Kg,
@@ -1770,17 +1901,58 @@ export function computeStatement(
 		}
 
 		// Steps 2–4: weights per unit, distribution, split over the leases of each unit.
-		const components = componentsOf(
-			ctx,
-			item,
-			key,
-			allocated,
-			co2?.landlordAmount ?? 0,
-			circleUnits,
-			range,
-			itemDays,
-			heating
-		);
+		let allocation = ctx;
+		if (system) {
+			allocation =
+				heatingContexts.get(system.report) ?? heatingContext(ctx, system.report, circleUnits);
+			heatingContexts.set(system.report, allocation);
+		}
+		// Split the net bill once, retaining one receipt and one CO₂ and § 35a disclosure.
+		const componentsFor = (partKey: StatementKey, amount: number) =>
+			componentsOf(
+				allocation,
+				item,
+				partKey,
+				amount,
+				co2?.landlordAmount ?? 0,
+				circleUnits,
+				range,
+				itemDays,
+				heating
+			);
+		let components: Component[];
+		if (system?.waterKey) {
+			const { report, role, waterKey } = system;
+			// Round on the running sum, so many small invoices still give the same total
+			// as applying the § 9 fraction once to the system's shared cost.
+			let water = role === 'water' ? allocated : 0;
+			if (role !== 'water' && role !== 'heat') {
+				const before = commonCosts.get(report) ?? 0;
+				const waterOf = (amount: number) => proRata(amount, report.waterKwh, report.totalKwh);
+				water = waterOf(before + allocated) - waterOf(before);
+				commonCosts.set(report, before + allocated);
+			}
+			const heat = allocated - water;
+			report.water += water;
+			report.heat += heat;
+			const parts = [
+				{ partKey: key, amount: heat, label: 'Heizung' },
+				{ partKey: waterKey, amount: water, label: 'Warmwasser' }
+			].filter((part) => part.amount !== 0);
+			summary.keyName = parts
+				.map(({ partKey, amount }) => `${partKey.name} · ${formatCents(amount)}`)
+				.join(' / ');
+			components = parts.flatMap(({ partKey, amount, label }) =>
+				componentsFor(partKey, amount).map((part) => ({
+					...part,
+					water: partKey === waterKey,
+					label: `${label} ${part.label}`
+				}))
+			);
+		} else {
+			if (system) system.report.heat += allocated;
+			components = componentsFor(key, allocated);
+		}
 		summary.allocated = components.reduce((sum, component) => sum + component.amount, 0);
 		if (components.some((component) => component.areaFallback)) heizkv = false;
 		// What no weight carries: distributeCents gives all zeros when every weight is 0.
@@ -1792,6 +1964,7 @@ export function computeStatement(
 		// anything; a unit that bears something keeps every component, its 0 kWh too.
 		type LeasePart = {
 			amount: number;
+			water: number;
 			/** `detail` is the split between the unit's leases, e.g. `365 von 365 Tagen`. */
 			shares: { unitId: string; text: string; detail: string }[];
 			unitAmounts: Map<string, number>;
@@ -1806,7 +1979,7 @@ export function computeStatement(
 				// the shares by time follow the leases within the part of the period the item covers.
 				const occupancy =
 					component.splitBy === 'consumption'
-						? occupancies.get(unit.id)!
+						? allocation.occupancies.get(unit.id)!
 						: occupancyIn(ctx, unit, range);
 				const unitAmount = unitAmounts[unitIndex];
 				let weights: number[];
@@ -1842,10 +2015,12 @@ export function computeStatement(
 				occupancy.leases.forEach((occupant, i) => {
 					const part: LeasePart = partsByLease.get(occupant.lease.id) ?? {
 						amount: 0,
+						water: 0,
 						shares: [],
 						unitAmounts: new Map()
 					};
 					part.amount += parts[i];
+					if (component.water) part.water += parts[i];
 					part.unitAmounts.set(unit.id, (part.unitAmounts.get(unit.id) ?? 0) + parts[i]);
 					if (method) part.method = method;
 					if (parts[i] !== 0 || occupancy.leases.length === 1) {
@@ -1868,7 +2043,7 @@ export function computeStatement(
 				code: 'no_weight',
 				blocking: true,
 				itemId: item.id,
-				href: `/betriebskosten/belege/${item.id}`,
+				href: system ? zaehlerHref(ctx) : `/betriebskosten/belege/${item.id}`,
 				message: `Der Beleg „${item.description}“ lässt sich nach dem Umlageschlüssel „${key.name}“ nicht verteilen, weil danach niemand einen Anteil hat (${formatCents(undistributed)}); ergänze die Angaben oder wähle einen anderen Schlüssel, bevor du die Abrechnung freigibst.`
 			});
 			summary.allocated -= undistributed;
@@ -1892,7 +2067,10 @@ export function computeStatement(
 			const texts = ownKey
 				? shares.map((share) => share.text)
 				: [...new Set(shares.map((share) => share.detail).filter(Boolean))];
-			return [associationText, ...texts].filter(Boolean).join(' · ');
+			const totals = system?.waterKey
+				? `Heizung ${formatCents(part.amount - part.water)}, Warmwasser ${formatCents(part.water)}`
+				: '';
+			return [associationText, ...texts, totals].filter(Boolean).join(' · ');
 		};
 		const componentKeyTotal = components.map((c) => `${c.label}${c.keyTotal}`).join(' · ');
 		const laborShares = taxReliefShares(item, partsByLease, itemOverlap, itemDays, allocated);
@@ -1906,10 +2084,12 @@ export function computeStatement(
 			if (heating && ownContract && fuelBill && part.amount !== 0) {
 				warn(ctx, {
 					code: 'own_heating_share',
-					blocking: false,
+					blocking: !!system,
 					itemId: item.id,
 					leaseId,
-					href: `/betriebskosten/belege/${item.id}`,
+					href: system?.opening
+						? undefined
+						: `/betriebskosten/belege/${system?.receiptId ?? item.id}`,
 					message: `Beim Mietvertrag ${leaseLabel(accumulator.units, accumulator.lease.tenants)} zahlt der Mieter die Heizkosten direkt an den Versorger, er bekommt aber einen Anteil am Beleg „${item.description}“ (${formatCents(part.amount)}). Gehört die Wohnung nicht zur Zentralheizung, nimm sie über einen Abrechnungskreis aus diesem Beleg heraus; sonst stell die Heizkosten im Mietvertrag um.`
 				});
 			}
@@ -1934,7 +2114,7 @@ export function computeStatement(
 				betrkvItem: category.betrkvItem,
 				keyName: association
 					? `${association.key} der WEG${ownKey ? `, dann ${key.name}` : ''}`
-					: key.name,
+					: summary.keyName,
 				keyKind: key.kind,
 				// For an own supply contract the line is an operating cost (see exclusionReason).
 				heating: heating && !ownContract,
@@ -2036,6 +2216,11 @@ export function computeStatement(
 				(warning.code === 'deadline_passed' && leaseLate)
 		);
 		leaseStatements.push({
+			...(systems.reports.length && {
+				heatingNotes: [
+					...new Set(accumulator.lines.map((line) => systems.shares.get(line.itemId)?.report))
+				].flatMap((report) => report?.explanation ?? [])
+			}),
 			leaseId: lease.id,
 			leaseKind: lease.kind,
 			property: {
@@ -2087,6 +2272,16 @@ export function computeStatement(
 	}
 
 	const property: PropertyResult = {
+		...(systems.reports.length && { heating: systems.reports }),
+		...((input.previous?.fuelStocks?.length ||
+			input.meters.some((m) => m.kind === 'heat') ||
+			input.items.some(
+				(item) =>
+					item.allocable &&
+					!item.association &&
+					categoryById.get(item.categoryId)?.consumptionBased &&
+					keyById.get(item.allocationKeyId)?.kind !== 'direct'
+			)) && { hasHeatingItems: true }),
 		propertyId: input.property.id,
 		propertyName: input.property.name,
 		period: { start: period.start, end: period.end, days: periodDays },

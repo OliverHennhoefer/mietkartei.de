@@ -471,3 +471,157 @@ test('answers unknown statements with 404 and refuses a property of another acco
 	expect(created.status()).toBe(400);
 	expect(await created.text()).toContain('Dieses Objekt gibt es nicht.');
 });
+
+test('splits a combined bill in the draft and prints the frozen calculation', async ({ page }) => {
+	const suffix = crypto.randomUUID().slice(0, 8);
+	const year = Number(berlinToday().slice(0, 4)) - 1;
+	const start = `${year}-01-01`;
+	const end = `${year}-12-31`;
+	const { propertyId, unitId, leaseId } = await seedLease(page.request, {
+		unit: { floorArea: 80 },
+		lease: { startDate: start }
+	});
+	const {
+		ids: [categoryId]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: `Heizung und Warmwasser ${suffix}`, betrkvItem: 6, consumptionBased: true }
+	]);
+	const {
+		ids: [allocationKeyId]
+	} = await seedRows(page.request, 'allocationKeys', [
+		{ name: `Wärme 70/30 ${suffix}`, kind: 'mixed', meterKind: 'heat', consumptionPercent: 70 },
+		{
+			name: `Warmwasser 70/30 ${suffix}`,
+			kind: 'mixed',
+			meterKind: 'hot_water',
+			consumptionPercent: 70
+		}
+	]);
+	await seedRows(page.request, 'costItems', [
+		{
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			description: 'Wärmelieferung',
+			amount: 150000,
+			periodStart: start,
+			periodEnd: end,
+			fuel: 'district_heating',
+			fuelKwh: 15000
+		}
+	]);
+	const { ids } = await seedRows(page.request, 'meters', [
+		{ propertyId, unitId, kind: 'heat', unit: 'kWh' },
+		{ propertyId, unitId, kind: 'hot_water', unit: 'm³' }
+	]);
+	await seedRows(
+		page.request,
+		'meterReadings',
+		ids.flatMap((meterId, index) => [
+			{ meterId, readAt: start, value: 0 },
+			{ meterId, readAt: end, value: index ? 24 : 12000 }
+		])
+	);
+	const id = await createDraft(page, propertyId, start, end);
+	await expect(
+		page.getByText(/blockiert die Freigabe.*enthält Heizung und Warmwasser/)
+	).toBeVisible();
+	await page.getByRole('link', { name: 'Heizkosten aufteilen' }).click();
+	const submit = page.getByRole('button', { name: 'In den Entwurf übernehmen' });
+	await page.getByLabel('Wärme für Warmwasser (kWh)').fill('16000');
+	await expect(submit).toBeDisabled();
+	await page.getByLabel('Wärme für Warmwasser (kWh)').fill('3000');
+	await expect(page.getByRole('region', { name: 'Vorschau' })).toContainText(
+		'3.000 von 15.000 kWh'
+	);
+	await page.setViewportSize({ width: 375, height: 812 });
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+		.toBeLessThanOrEqual(375);
+	await submit.click();
+	await expect(page.getByRole('region', { name: 'Heizkosten' })).toContainText(
+		'Heizung 1.200,00 € · Warmwasser 300,00 €'
+	);
+	await page.setViewportSize({ width: 1280, height: 840 });
+	await approve(page);
+	await expect(page.getByRole('link', { name: 'Heizkosten bearbeiten' })).toHaveCount(0);
+	const text = await pdfOf(page, `/betriebskosten/abrechnungen/${id}/pdf/${leaseId}`);
+	expect(text).toContain('3.000 von 15.000 kWh');
+	expect(text).toContain('§ 9 HeizkostenV');
+	await page.getByRole('button', { name: 'Korrektur erstellen' }).click();
+	await page.getByRole('link', { name: 'Heizkosten bearbeiten' }).click();
+	await expect(page.getByLabel('Wärme für Warmwasser (kWh)')).toHaveValue('3000');
+});
+
+test('values an oil tank and removes the boiler consumption from shared electricity', async ({
+	page
+}) => {
+	const suffix = crypto.randomUUID().slice(0, 8);
+	const year = Number(berlinToday().slice(0, 4)) - 1;
+	const start = `${year}-01-01`,
+		end = `${year}-12-31`;
+	const { propertyId, unitId } = await seedLease(page.request, {
+		unit: { floorArea: 80 },
+		lease: { startDate: start }
+	});
+	const {
+		ids: [heat, light]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: `Heizung ${suffix}`, betrkvItem: 4, consumptionBased: true },
+		{ name: `Beleuchtung ${suffix}`, betrkvItem: 11 }
+	]);
+	const {
+		ids: [heatKey, area]
+	} = await seedRows(page.request, 'allocationKeys', [
+		{ name: `Ölheizung ${suffix}`, kind: 'mixed', meterKind: 'heat', consumptionPercent: 70 },
+		{ name: `Fläche ${suffix}`, kind: 'area' }
+	]);
+	const period = { propertyId, periodStart: start, periodEnd: end };
+	const {
+		ids: [, electricity]
+	} = await seedRows(page.request, 'costItems', [
+		{
+			...period,
+			categoryId: heat,
+			allocationKeyId: heatKey,
+			description: 'Öllieferung',
+			amount: 120000,
+			fuel: 'oil'
+		},
+		{
+			...period,
+			categoryId: light,
+			allocationKeyId: area,
+			description: 'Stromrechnung',
+			amount: 30000
+		}
+	]);
+	const {
+		ids: [meterId]
+	} = await seedRows(page.request, 'meters', [{ propertyId, unitId, kind: 'heat', unit: 'kWh' }]);
+	await seedRows(page.request, 'meterReadings', [
+		{ meterId, readAt: start, value: 0 },
+		{ meterId, readAt: end, value: 7500 }
+	]);
+	await createDraft(page, propertyId, start, end);
+	await page.getByRole('link', { name: 'Heizkosten aufteilen' }).click();
+	await page.getByLabel('Wärme für Warmwasser bestimmen').selectOption('none');
+	await page.getByLabel('Liefermenge (l)').fill('1000');
+	await page.getByLabel('Beleg hinzufügen').selectOption(electricity);
+	await page.getByLabel('Stromverbrauch laut Rechnung').fill('1000');
+	await page.getByLabel('Davon Betriebsstrom').fill('200');
+	await page.getByRole('button', { name: 'Anfangsbestand hinzufügen' }).click();
+	await page.getByLabel('Menge (l)', { exact: true }).fill('100');
+	await page.getByLabel('Wert (€)', { exact: true }).fill('90');
+	await page.getByLabel('Endbestand (l)').fill('300');
+	await expect(page.getByRole('region', { name: 'Vorschau' })).toContainText('700 von 1.000 l');
+	await page.getByRole('button', { name: 'In den Entwurf übernehmen' }).click();
+	// 100 l at €0.90 + 700 l at €1.20 + €60 power. Lighting receives the other €240.
+	await expect(page.getByRole('region', { name: 'Heizkosten' })).toContainText('Heizung 990,00 €');
+	await expect(page.locator('.stats')).toContainText('1.230,00 €');
+	await expect(
+		page
+			.getByRole('table', { name: 'Belege' })
+			.getByRole('link', { name: 'Betriebsstrom · Stromrechnung' })
+	).toHaveAttribute('href', `/betriebskosten/belege/${electricity}`);
+});

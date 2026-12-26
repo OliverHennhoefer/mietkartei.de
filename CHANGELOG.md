@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Betriebskosten → Abrechnungen → Heizkosten aufteilen** trennst du bei einer eigenen Anlage die Kosten für Heizung und Warmwasser nach § 9 HeizkostenV. Der Entwurf berücksichtigt Betriebsstrom, Heizöl- und Pelletvorräte, getrennte Abrechnungskreise und einen Kesseltausch im laufenden Jahr. Der Rechenweg steht auch im Mieter-PDF. Für fertige Messdienstabrechnungen bleibt **Beträge je Einheit** verfügbar.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu
