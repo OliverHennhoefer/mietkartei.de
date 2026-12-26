@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Objekte → Wartung** erfasst du Geräte und Anlagen mit Wartungsvertrag, planst wiederkehrende Prüfungen und ordnest bestehende Aufgaben zu. Du kannst einen Handwerkerauftrag vorbereiten, eine Terminvergabe starten und je Termin das Ergebnis, Nachweise und Kosten festhalten. Bei Rauchwarnmeldern siehst du Hinweise zum Bundesland des Objekts. Der Prüftermin für den Vertrag erscheint unter **Termine & Fristen**.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

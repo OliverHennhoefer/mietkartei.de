@@ -2,7 +2,7 @@ import { and, count, eq, max, sum } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { expenses, serviceProviders, tasks } from './db/schema';
+import { equipment, expenses, serviceProviders, tasks } from './db/schema';
 import { assertQuota } from './quotas';
 
 // Dienstleister: the firms and people the landlord hires, from the plumber to the
@@ -160,6 +160,12 @@ export async function deleteServiceProvider(
 	const existing = await getServiceProvider(db, accountId, serviceProviderId);
 	if (!existing) return false;
 	await runBatch(db, [
+		db
+			.update(equipment)
+			.set({ serviceProviderId: null })
+			.where(
+				and(eq(equipment.accountId, accountId), eq(equipment.serviceProviderId, serviceProviderId))
+			),
 		db
 			.update(tasks)
 			.set({ serviceProviderId: null })

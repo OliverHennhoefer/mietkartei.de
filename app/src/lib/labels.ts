@@ -347,6 +347,7 @@ export const auditEntityLabels: Record<string, string> = {
 	cost_item: 'Beleg',
 	meter: 'Zähler',
 	insurance_policy: 'Versicherung',
+	equipment: 'Gerät',
 	association_statement: 'Hausgeldabrechnung',
 	tax_year: 'Steuerjahr',
 	calendar_feed: 'Kalender-Link',

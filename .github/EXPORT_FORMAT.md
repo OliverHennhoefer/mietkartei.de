@@ -560,28 +560,53 @@ Dienstleister: a firm or person the landlord hires, from the plumber to the Haus
 | `note`      | text                 |          |                                                                      |
 | `createdAt` | timestamp (ISO 8601) |          |                                                                      |
 
+### `equipment`
+
+A device or installation of a property. Its inspection schedule and history live in tasks.
+
+| Field               | Type                                                                               | Required | Description                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------- |
+| `id`                | text                                                                               |          |                                                                                                         |
+| `accountId`         | text                                                                               | yes      | References `accounts.id`.                                                                               |
+| `propertyId`        | text                                                                               | yes      | References `properties.id`.                                                                             |
+| `unitId`            | text                                                                               |          | References `units.id`.                                                                                  |
+| `kind`              | `smoke_alarm`, `heating`, `lift`, `hot_water`, `backflow`, `extinguisher`, `other` | yes      |                                                                                                         |
+| `name`              | text                                                                               | yes      |                                                                                                         |
+| `location`          | text                                                                               |          |                                                                                                         |
+| `serialNumber`      | text                                                                               |          |                                                                                                         |
+| `installedOn`       | text                                                                               |          |                                                                                                         |
+| `serviceProviderId` | text                                                                               |          | Default provider for new work. Each task records its own contractor. References `service_providers.id`. |
+| `contractNumber`    | text                                                                               |          |                                                                                                         |
+| `contractReviewOn`  | text                                                                               |          | User-entered reminder to review the contract, e.g. before its notice deadline.                          |
+| `note`              | text                                                                               |          |                                                                                                         |
+| `createdAt`         | timestamp (ISO 8601)                                                               |          |                                                                                                         |
+
 ### `tasks`
 
 Aufgabe with an optional due date. Deadlines derived from the data are computed, not stored.
 
-| Field               | Type                                                        | Required | Description                                                                                                                                                                                           |
-| ------------------- | ----------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                | text                                                        |          |                                                                                                                                                                                                       |
-| `accountId`         | text                                                        | yes      | References `accounts.id`.                                                                                                                                                                             |
-| `title`             | text                                                        | yes      |                                                                                                                                                                                                       |
-| `category`          | `repair`, `maintenance`, `inspection`, `insurance`, `other` |          |                                                                                                                                                                                                       |
-| `dueDate`           | text                                                        |          |                                                                                                                                                                                                       |
-| `repeatMonths`      | integer                                                     |          | Repeats every so many months from the due date; done, it leaves an open copy behind.                                                                                                                  |
-| `repeatAnchor`      | text                                                        |          | The due date the series was set up with; occurrences are counted from it, so a series on the 31st returns to the 31st after a shorter month.                                                          |
-| `done`              | boolean                                                     |          |                                                                                                                                                                                                       |
-| `doneAt`            | timestamp (ISO 8601)                                        |          |                                                                                                                                                                                                       |
-| `followUpId`        | text                                                        |          | The copy created when this repeating task was done; reopening removes it again while it is open, and keeps the link to a copy done already, so the series is not copied twice. References `tasks.id`. |
-| `propertyId`        | text                                                        |          | References `properties.id`.                                                                                                                                                                           |
-| `leaseId`           | text                                                        |          | References `leases.id`.                                                                                                                                                                               |
-| `serviceProviderId` | text                                                        |          | The Dienstleister who does the job, optional; deleting a Dienstleister clears it first. References `service_providers.id`.                                                                            |
-| `note`              | text                                                        |          |                                                                                                                                                                                                       |
-| `reportedByTenant`  | boolean                                                     |          | A Schadensmeldung the tenant sent through the Mieterportal.                                                                                                                                           |
-| `createdAt`         | timestamp (ISO 8601)                                        |          |                                                                                                                                                                                                       |
+| Field               | Type                                                        | Required | Description                                                                                                                                                                            |
+| ------------------- | ----------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                | text                                                        |          |                                                                                                                                                                                        |
+| `accountId`         | text                                                        | yes      | References `accounts.id`.                                                                                                                                                              |
+| `title`             | text                                                        | yes      |                                                                                                                                                                                        |
+| `category`          | `repair`, `maintenance`, `inspection`, `insurance`, `other` |          |                                                                                                                                                                                        |
+| `dueDate`           | text                                                        |          |                                                                                                                                                                                        |
+| `repeatMonths`      | integer                                                     |          | Repeats every so many months from the due date; done, it leaves an open copy behind.                                                                                                   |
+| `repeatAnchor`      | text                                                        |          | The due date the series was set up with; occurrences are counted from it, so a series on the 31st returns to the 31st after a shorter month.                                           |
+| `done`              | boolean                                                     |          |                                                                                                                                                                                        |
+| `doneAt`            | timestamp (ISO 8601)                                        |          |                                                                                                                                                                                        |
+| `followUpId`        | text                                                        |          | The next occurrence. Reopening keeps the link if that occurrence is done or already has maintenance records, so completing again does not duplicate the series. References `tasks.id`. |
+| `equipmentId`       | text                                                        |          | References `equipment.id`.                                                                                                                                                             |
+| `orderedOn`         | text                                                        |          | Work order and inspection record of this occurrence only.                                                                                                                              |
+| `performedOn`       | text                                                        |          |                                                                                                                                                                                        |
+| `report`            | text                                                        |          |                                                                                                                                                                                        |
+| `propertyId`        | text                                                        |          | References `properties.id`.                                                                                                                                                            |
+| `leaseId`           | text                                                        |          | References `leases.id`.                                                                                                                                                                |
+| `serviceProviderId` | text                                                        |          | The Dienstleister who does the job, optional; deleting a Dienstleister clears it first. References `service_providers.id`.                                                             |
+| `note`              | text                                                        |          |                                                                                                                                                                                        |
+| `reportedByTenant`  | boolean                                                     |          | A Schadensmeldung the tenant sent through the Mieterportal.                                                                                                                            |
+| `createdAt`         | timestamp (ISO 8601)                                        |          |                                                                                                                                                                                        |
 
 ### `other_bookings`
 
@@ -861,24 +886,25 @@ CO₂-Kostenaufteilung for a tenant with their own fuel contract (§ 6 CO2KostAu
 
 An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 
-| Field              | Type                 | Required | Description                                                                                                 |
-| ------------------ | -------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| `id`               | text                 |          |                                                                                                             |
-| `accountId`        | text                 | yes      | References `accounts.id`.                                                                                   |
-| `name`             | text                 | yes      |                                                                                                             |
-| `mimeType`         | text                 | yes      |                                                                                                             |
-| `size`             | integer              | yes      |                                                                                                             |
-| `storageKey`       | text                 | yes      |                                                                                                             |
-| `propertyId`       | text                 |          | References `properties.id`.                                                                                 |
-| `unitId`           | text                 |          | References `units.id`.                                                                                      |
-| `leaseId`          | text                 |          | References `leases.id`.                                                                                     |
-| `tenantId`         | text                 |          | References `tenants.id`.                                                                                    |
-| `costItemId`       | text                 |          | References `cost_items.id`.                                                                                 |
-| `expenseId`        | text                 |          | The Ausgabe the document is the receipt of. References `expenses.id`.                                       |
-| `taskId`           | text                 |          | The Schadensmeldung the tenant sent the photo with; deleting a task clears it first. References `tasks.id`. |
-| `uploadedBy`       | text                 |          | References `users.id`.                                                                                      |
-| `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                                      |
-| `createdAt`        | timestamp (ISO 8601) |          |                                                                                                             |
+| Field              | Type                 | Required | Description                                                                           |
+| ------------------ | -------------------- | -------- | ------------------------------------------------------------------------------------- |
+| `id`               | text                 |          |                                                                                       |
+| `accountId`        | text                 | yes      | References `accounts.id`.                                                             |
+| `name`             | text                 | yes      |                                                                                       |
+| `mimeType`         | text                 | yes      |                                                                                       |
+| `size`             | integer              | yes      |                                                                                       |
+| `storageKey`       | text                 | yes      |                                                                                       |
+| `propertyId`       | text                 |          | References `properties.id`.                                                           |
+| `unitId`           | text                 |          | References `units.id`.                                                                |
+| `leaseId`          | text                 |          | References `leases.id`.                                                               |
+| `tenantId`         | text                 |          | References `tenants.id`.                                                              |
+| `costItemId`       | text                 |          | References `cost_items.id`.                                                           |
+| `expenseId`        | text                 |          | The Ausgabe the document is the receipt of. References `expenses.id`.                 |
+| `taskId`           | text                 |          | A tenant's damage photo or the proof of one maintenance visit. References `tasks.id`. |
+| `equipmentId`      | text                 |          | The equipment a maintenance contract belongs to. References `equipment.id`.           |
+| `uploadedBy`       | text                 |          | References `users.id`.                                                                |
+| `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                |
+| `createdAt`        | timestamp (ISO 8601) |          |                                                                                       |
 
 ### `tenant_meter_reports`
 

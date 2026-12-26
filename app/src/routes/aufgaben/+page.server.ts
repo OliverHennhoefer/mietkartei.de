@@ -71,6 +71,9 @@ const linkErrors = {
 	'unknown-property': 'Dieses Objekt gibt es nicht.',
 	'unknown-lease': 'Diesen Mietvertrag gibt es nicht.',
 	'unknown-service-provider': 'Diesen Dienstleister gibt es nicht.',
+	'provider-required': 'Wähle für den erteilten Auftrag einen Dienstleister.',
+	'unknown-equipment': 'Diese Aufgabe gehört zu einem Gerät. Behalte das zugehörige Objekt bei.',
+	'before-installation': 'Die Wartung kann nicht vor dem Einbau liegen.',
 	'unknown-expense':
 		'Eine der Ausgaben gibt es nicht mehr, oder sie gehört inzwischen zu einer anderen Aufgabe.',
 	missing: 'Diese Aufgabe gibt es nicht.'
@@ -78,9 +81,10 @@ const linkErrors = {
 
 /** The field a refusal of the server module belongs to. */
 function refusal(reason: TaskError): TaskFormErrors {
-	return reason === 'unknown-service-provider'
-		? { serviceProviderId: linkErrors[reason] }
-		: { link: linkErrors[reason] };
+	if (reason === 'before-installation') return { dueDate: linkErrors[reason] };
+	if (reason === 'unknown-service-provider' || reason === 'provider-required')
+		return { serviceProviderId: linkErrors[reason] };
+	return { link: linkErrors[reason] };
 }
 
 export const load: PageServerLoad = async ({ locals, url }) => {

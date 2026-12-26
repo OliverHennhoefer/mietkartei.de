@@ -110,7 +110,7 @@
 				name="title"
 				maxlength="120"
 				placeholder="z. B. Rauchwarnmelderprüfung"
-				defaultValue={values?.title ?? ''}
+				defaultValue={values?.title ?? (data.maintenancePropertyId ? 'Wartung' : '')}
 				aria-invalid={errors?.title ? 'true' : undefined}
 				required
 			/>
@@ -119,7 +119,7 @@
 			<Field label="Objekt (optional)" error={errors?.propertyId}>
 				<select
 					name="propertyId"
-					value={values?.propertyId ?? ''}
+					value={values?.propertyId ?? data.maintenancePropertyId ?? ''}
 					aria-invalid={errors?.propertyId ? 'true' : undefined}
 				>
 					<option value="">Kein Objekt</option>

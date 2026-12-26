@@ -12,6 +12,7 @@ import {
 	costItems,
 	depositTransactions,
 	documents,
+	equipment,
 	expenses,
 	insurancePolicies,
 	associationStatements,
@@ -147,6 +148,7 @@ function deleteOrphanedDocumentStatements(
 			isNull(documents.tenantId),
 			isNull(documents.costItemId),
 			isNull(documents.expenseId),
+			isNull(documents.equipmentId),
 			isNull(documents.taskId)
 		);
 		statements.push(discardFiles(db, where), ...deleteWithDependents(db, documents, where));
@@ -438,6 +440,7 @@ async function checkPropertyDeletion(
 		expenseCount,
 		statementCount,
 		policyCount,
+		equipmentCount,
 		associationCount,
 		taskCount,
 		meterLine,
@@ -466,6 +469,11 @@ async function checkPropertyDeletion(
 			db,
 			insurancePolicies,
 			and(eq(insurancePolicies.accountId, accountId), ofProperty(insurancePolicies.propertyId))
+		),
+		countRows(
+			db,
+			equipment,
+			and(eq(equipment.accountId, accountId), ofProperty(equipment.propertyId))
 		),
 		countRows(
 			db,
@@ -498,6 +506,7 @@ async function checkPropertyDeletion(
 					' (Entwürfe)'
 				),
 				...line(policyCount, 'Versicherung', 'Versicherungen'),
+				...line(equipmentCount, 'Gerät', 'Geräte'),
 				...line(associationCount, 'Hausgeldabrechnung', 'Hausgeldabrechnungen'),
 				...documentsLine(orphaned),
 				'die Umlageschlüssel und Abrechnungskreise des Objekts'
@@ -555,27 +564,36 @@ async function checkUnitDeletion(
 	accountId: string,
 	unitId: string
 ): Promise<{ check: DeletionCheck; orphaned: OrphanedDocument[] }> {
-	const [leaseList, expenseCount, directItems, shareCount, meterLine, orphaned, lettingLine] =
-		await Promise.all([
-			leasesOnUnits(db, accountId, [unitId]),
-			countRows(db, expenses, and(eq(expenses.accountId, accountId), eq(expenses.unitId, unitId))),
-			db
-				.selectDistinct({ id: costItems.id, description: costItems.description })
-				.from(costItemUnitAmounts)
-				.innerJoin(costItems, eq(costItems.id, costItemUnitAmounts.costItemId))
-				.where(
-					and(eq(costItemUnitAmounts.accountId, accountId), eq(costItemUnitAmounts.unitId, unitId))
-				)
-				.orderBy(asc(costItems.description)),
-			countRows(
-				db,
-				allocationKeyShares,
-				and(eq(allocationKeyShares.accountId, accountId), eq(allocationKeyShares.unitId, unitId))
-			),
-			meterLines(db, accountId, eq(meters.unitId, unitId)),
-			orphanedDocuments(db, accountId, { unitIds: [unitId] }),
-			lettingLines(db, accountId, [unitId])
-		]);
+	const [
+		leaseList,
+		expenseCount,
+		directItems,
+		shareCount,
+		meterLine,
+		orphaned,
+		lettingLine,
+		equipmentCount
+	] = await Promise.all([
+		leasesOnUnits(db, accountId, [unitId]),
+		countRows(db, expenses, and(eq(expenses.accountId, accountId), eq(expenses.unitId, unitId))),
+		db
+			.selectDistinct({ id: costItems.id, description: costItems.description })
+			.from(costItemUnitAmounts)
+			.innerJoin(costItems, eq(costItems.id, costItemUnitAmounts.costItemId))
+			.where(
+				and(eq(costItemUnitAmounts.accountId, accountId), eq(costItemUnitAmounts.unitId, unitId))
+			)
+			.orderBy(asc(costItems.description)),
+		countRows(
+			db,
+			allocationKeyShares,
+			and(eq(allocationKeyShares.accountId, accountId), eq(allocationKeyShares.unitId, unitId))
+		),
+		meterLines(db, accountId, eq(meters.unitId, unitId)),
+		orphanedDocuments(db, accountId, { unitIds: [unitId] }),
+		lettingLines(db, accountId, [unitId]),
+		countRows(db, equipment, and(eq(equipment.accountId, accountId), eq(equipment.unitId, unitId)))
+	]);
 	const blockers = [
 		...leasesBlocker(leaseList, 'der Einheit'),
 		...expensesBlocker(expenseCount, 'die Einheit')
@@ -598,7 +616,7 @@ async function checkUnitDeletion(
 				...line(shareCount, 'Anteil in einem Umlageschlüssel', 'Anteile in Umlageschlüsseln'),
 				...documentsLine(orphaned)
 			],
-			unlinks: []
+			unlinks: line(equipmentCount, 'Gerät bleibt', 'Geräte bleiben', ' am Objekt')
 		},
 		orphaned
 	};

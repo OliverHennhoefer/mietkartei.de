@@ -91,6 +91,7 @@ export const notificationRules: Record<CalendarEntry['kind'], Rule> = {
 	co2_reimbursement: { lead: 30, soon: true },
 	meter_reading: { lead: 7, soon: true },
 	insurance_notice: { lead: 28, soon: true },
+	maintenance_contract: { lead: 28, soon: true },
 	insurance_end: { lead: 28, soon: false },
 	task: { lead: 7, soon: false },
 	// Only ever overdue: told once the money should have arrived.

@@ -182,6 +182,21 @@ const sameProperty: [string, string][] = [
 		where u.property_id <> m.property_id`
 	],
 	[
+		'equipment belongs to a unit of another property',
+		`select count(*) as value from equipment e join units u on u.id = e.unit_id
+		where u.property_id <> e.property_id`
+	],
+	[
+		'tasks refer to equipment outside their property',
+		`select count(*) as value from tasks t join equipment e on e.id = t.equipment_id
+		where t.property_id is not e.property_id or t.lease_id is not null`
+	],
+	[
+		'contracts refer to equipment outside their property',
+		`select count(*) as value from documents d join equipment e on e.id = d.equipment_id
+		where d.property_id is not e.property_id`
+	],
+	[
 		'documents name a unit of another property',
 		`select count(*) as value from documents d join units u on u.id = d.unit_id
 		where d.property_id is not null and d.property_id <> u.property_id`

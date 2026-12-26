@@ -24,6 +24,7 @@ import type { Database } from './db';
 import {
 	co2CostSplits,
 	depositTransactions,
+	equipment,
 	insurancePolicies,
 	meterReadings,
 	meters,
@@ -54,6 +55,7 @@ export type DeadlineKind =
 	| 'comparative_consent'
 	| 'co2_reimbursement'
 	| 'meter_reading'
+	| 'maintenance_contract'
 	| 'insurance_notice'
 	| 'insurance_end';
 
@@ -74,6 +76,7 @@ export const deadlineLegalBasis: Record<DeadlineKind, Citation[]> = {
 	comparative_consent: [cite('bgb-558b', 'Abs. 1 und 2')],
 	co2_reimbursement: [cite('co2kostaufg-6', 'Abs. 2')],
 	meter_reading: [],
+	maintenance_contract: [],
 	insurance_notice: [],
 	insurance_end: []
 };
@@ -160,7 +163,7 @@ export function billingPeriods(
 /**
  * Every deadline of the account sorted by date: the ones to do (overdue ones included, whatever
  * `from` says) and the ones to know about that lie ahead. A fixed number of queries however large
- * the account: listLeases plus eight selects.
+ * the account: listLeases plus nine selects.
  */
 export async function listDeadlines(
 	db: Database,
@@ -177,7 +180,8 @@ export async function listDeadlines(
 		splitRows,
 		meterRows,
 		readingRows,
-		policyRows
+		policyRows,
+		contracts
 	] = await Promise.all([
 		db.select().from(rentChanges).where(eq(rentChanges.accountId, accountId)),
 		db
@@ -242,7 +246,18 @@ export async function listDeadlines(
 			})
 			.from(insurancePolicies)
 			.innerJoin(properties, eq(insurancePolicies.propertyId, properties.id))
-			.where(eq(insurancePolicies.accountId, accountId))
+			.where(eq(insurancePolicies.accountId, accountId)),
+		db
+			.select({
+				id: equipment.id,
+				name: equipment.name,
+				propertyId: equipment.propertyId,
+				property: properties.name,
+				review: equipment.contractReviewOn
+			})
+			.from(equipment)
+			.innerJoin(properties, eq(equipment.propertyId, properties.id))
+			.where(and(eq(equipment.accountId, accountId), isNotNull(equipment.contractReviewOn)))
 	]);
 
 	const leaseById = new Map(allLeases.map((lease) => [lease.id, lease]));
@@ -605,6 +620,17 @@ export async function listDeadlines(
 			},
 			false
 		);
+	}
+
+	for (const contract of contracts) {
+		push({
+			kind: 'maintenance_contract',
+			date: contract.review!,
+			title: 'Wartungsvertrag prüfen',
+			detail: `${contract.name} · ${contract.property}`,
+			propertyId: contract.propertyId,
+			href: `/objekte/${contract.propertyId}/wartung#geraet-${contract.id}`
+		});
 	}
 
 	return deadlines

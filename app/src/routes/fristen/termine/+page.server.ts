@@ -7,19 +7,27 @@ import {
 } from '#lib/server/appointments.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { getTask } from '#lib/server/tasks.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Terminvergabe overview: open and closed self-service booking actions (e.g. smoke detector checks,
 // maintenance, meter readings). ?neu opens the create dialog; creating opens the new detail page.
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
-	const [appointments, properties] = await Promise.all([
+	const taskId = url.searchParams.get('wartung');
+	const [appointments, properties, task] = await Promise.all([
 		listAppointments(locals.db, accountId),
-		listProperties(locals.db, accountId)
+		listProperties(locals.db, accountId),
+		taskId ? getTask(locals.db, accountId, taskId) : undefined
 	]);
 	return {
 		appointments: appointments.map(appointmentSummary),
+		// The booking page is public. Do not copy serial numbers, notes or unit details.
+		maintenancePropertyId:
+			task?.equipmentId && properties.some((property) => property.id === task.propertyId)
+				? task.propertyId
+				: null,
 		properties: properties.map((property) => ({ id: property.id, name: property.name })),
 		defaultContact: locals.user?.email ?? ''
 	};

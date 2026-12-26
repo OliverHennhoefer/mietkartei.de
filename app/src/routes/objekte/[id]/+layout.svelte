@@ -22,6 +22,7 @@
 			also: [`/objekte/${data.property.id}/einheiten`]
 		},
 		{ href: `/objekte/${data.property.id}/zaehler`, label: 'Zähler' },
+		{ href: `/objekte/${data.property.id}/wartung`, label: 'Wartung' },
 		{ href: `/objekte/${data.property.id}/abrechnungskreise`, label: 'Abrechnungskreise' },
 		{ href: `/objekte/${data.property.id}/versicherungen`, label: 'Versicherungen' },
 		...(data.property.kind === 'condominium'
@@ -38,6 +39,7 @@
 		const creates: Record<string, { href: string; label: string }> = {
 			[base]: { href: neu, label: 'Einheit anlegen' },
 			[`${base}/zaehler`]: { href: neu, label: 'Zähler anlegen' },
+			[`${base}/wartung`]: { href: neu, label: 'Gerät anlegen' },
 			[`${base}/abrechnungskreise`]: {
 				href: neu,
 				label: 'Abrechnungskreis anlegen'
@@ -48,7 +50,7 @@
 				label: 'Hausgeldabrechnung erfassen'
 			}
 		};
-		return creates[page.url.pathname];
+		return data.role === 'viewer' ? undefined : creates[page.url.pathname];
 	});
 	// "Bearbeiten" edits the property, so it shows on the tabs, not on a unit or a form below them.
 	const onTab = $derived(tabs.some((tab) => tab.href === page.url.pathname));
