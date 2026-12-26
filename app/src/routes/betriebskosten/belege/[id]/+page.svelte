@@ -198,7 +198,8 @@
 {/snippet}
 
 {#if data.candidates.length > 0}
-	<details class="card payments" open={form?.form === 'link'}>
+	<!-- Spread open only when true so hydration does not fold back a section opened before JS loaded. -->
+	<details class="card payments" {...form?.form === 'link' ? { open: true } : {}}>
 		<summary>
 			Zahlungen zuordnen
 			{#if likely.length > 0}({likely.length} passend){/if}
@@ -216,7 +217,7 @@
 				</ul>
 			{/if}
 			{#if others.length > 0}
-				<details class="others" open={likely.length === 0}>
+				<details class="others" {...likely.length === 0 ? { open: true } : {}}>
 					<summary>Weitere Ausgaben ({others.length})</summary>
 					<ul class="candidates">
 						{#each others as candidate (candidate.id)}
@@ -231,7 +232,7 @@
 		</form>
 	</details>
 {/if}
-<details class="card payments" open={Boolean(payForm)}>
+<details class="card payments" {...payForm ? { open: true } : {}}>
 	<summary>Zahlung erfassen</summary>
 	{#if data.hasBankAccount}
 		<p class="muted small">

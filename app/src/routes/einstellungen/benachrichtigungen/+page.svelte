@@ -224,7 +224,11 @@
 		{/if}
 	</div>
 
-	<details class="advanced" open={form && 'kind' in form && form.kind === 'webhook'}>
+	<!-- Spread open only when true so hydration does not fold back a section opened before JS loaded. -->
+	<details
+		class="advanced"
+		{...form && 'kind' in form && form.kind === 'webhook' ? { open: true } : {}}
+	>
 		<summary>Für Technikfreunde: Webhook an n8n, Home Assistant und Co.</summary>
 		<form method="POST" action="?/add" class="card webhook" use:enhance>
 			<p class="muted">
