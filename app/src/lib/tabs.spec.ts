@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCurrentTab, titleTab, type Tab } from './tabs';
+import { groupTabs, isCurrentTab, titleTab, type Tab } from './tabs';
 
 const tabs: Tab[] = [
 	{ href: '/objekte/1', label: 'Einheiten', also: ['/objekte/1/einheiten'] },
@@ -27,5 +27,22 @@ describe('titleTab', () => {
 		expect(titleTab(tabs, '/objekte/1')).toBeUndefined();
 		expect(titleTab(tabs, '/objekte/1/einheiten/7')).toBeUndefined();
 		expect(titleTab(tabs, '/mieter')).toBeUndefined();
+	});
+});
+
+describe('groupTabs', () => {
+	const optional = { ...tabs[1], more: 'Ablesungen erfassen' };
+	const all = [tabs[0], optional, tabs[2]];
+
+	it('leaves secondary tabs reachable without disturbing the primary order', () => {
+		expect(groupTabs(all, '/objekte/1/einheiten/7')).toEqual({
+			primary: [tabs[0], tabs[2]],
+			more: [optional]
+		});
+		expect(groupTabs(tabs, '/objekte/1')).toEqual({ primary: tabs, more: [] });
+	});
+
+	it('restores a secondary tab when following a direct link including a subpage', () => {
+		expect(groupTabs(all, '/objekte/1/zaehler/7')).toEqual({ primary: all, more: [] });
 	});
 });

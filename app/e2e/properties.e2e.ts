@@ -154,9 +154,7 @@ test('opens a unit, shows its lease and edits the unit', async ({ page }) => {
 		'aria-current',
 		'page'
 	);
-	await expect(tabs.getByRole('link', { name: 'Abrechnungskreise' })).not.toHaveAttribute(
-		'aria-current'
-	);
+	await expect(tabs.getByRole('link', { name: 'Zähler' })).not.toHaveAttribute('aria-current');
 	await expect(page.getByText('Vermietet', { exact: true })).toBeVisible();
 	const leases = page.getByRole('table', { name: 'Mietverträge' });
 	await expect(leases).toContainText('Erika Musterfrau');
@@ -371,4 +369,50 @@ test('switches between light and dark colours', async ({ page }) => {
 	await page.getByRole('button', { name: 'Speichern' }).click();
 	await expect(html).toHaveAttribute('data-theme', 'system');
 	await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(27, 28, 31)');
+});
+
+test('keeps new condominium and lease tabs reachable and promotes a first meter', async ({
+	page
+}) => {
+	const { propertyId, leaseId } = await seedLease(page.request, {
+		property: { kind: 'condominium' },
+		lease: { securityDeposit: 0 }
+	});
+	await page.setViewportSize({ width: 360, height: 720 });
+	const tabs = page.getByRole('navigation', { name: 'Bereiche' });
+	const more = tabs.getByText('Mehr', { exact: true });
+	await page.goto(`/objekte/${propertyId}`);
+	await expect(tabs.getByRole('link', { name: 'Hausgeld' })).toBeVisible();
+	await expect(tabs.getByRole('link', { name: 'Zähler' })).toHaveCount(0);
+	await expect(
+		page.getByRole('list', { name: 'Einheiten' }).getByRole('link', { name: 'Mietkonto' })
+	).toHaveAttribute('href', `/vertraege/${leaseId}/mietkonto`);
+	await more.focus();
+	await page.keyboard.press('Enter');
+	await tabs.getByRole('link', { name: /^Zähler/ }).click();
+	await expect(tabs.getByRole('link', { name: 'Zähler', exact: true })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await expect(page).toHaveTitle(/^Zähler –/);
+	await expect(tabs.getByRole('link', { name: /^Versicherungen/ })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Zähler anlegen' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Zähler anlegen' });
+	await dialog.getByLabel('Zählernummer (optional)').fill(`Z-${suffix()}`);
+	await dialog.getByRole('button', { name: 'Zähler anlegen' }).click();
+	await expect(dialog).toBeHidden();
+	await tabs.getByRole('link', { name: 'Einheiten', exact: true }).click();
+	await expect(tabs.getByRole('link', { name: 'Zähler', exact: true })).toBeVisible();
+
+	await page.goto(`/vertraege/${leaseId}`);
+	await expect(tabs.getByRole('link', { name: 'Kaution' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Kaution' })).toHaveCount(0);
+	await expect(tabs.getByRole('link', { name: 'CO₂' })).toHaveCount(0);
+	await more.click();
+	await expect(tabs.getByRole('link', { name: /^Kaution/ })).toBeVisible();
+	await tabs.getByRole('link', { name: /^CO₂/ }).click();
+	await expect(tabs.getByRole('link', { name: 'CO₂', exact: true })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
 });

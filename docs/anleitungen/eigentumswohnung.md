@@ -21,6 +21,8 @@ Unter den Feldern steht dann, wie viel Prozent der WEG deine Wohnung hält, bei 
 
 Lege danach die Wohnung als Einheit an, mit Wohnfläche. Gehört ein Stellplatz dazu, legst du ihn als zweite Einheit an.
 
+Im Objekt findest du **Hausgeld** und **Steuer** direkt. Sobald die Wohnung vermietet ist, führt **Mietkonto** neben dem Mieternamen zu den Buchungen. Eigene Zähler für diese Wohnung legst du unter **Mehr → Zähler** an. Ab dem ersten Zähler erscheint der Reiter direkt am Objekt.
+
 ## 2. Kosten aus der Hausgeldabrechnung erfassen
 
 Die Hausgeldabrechnung listet jede Kostenart mit den Gesamtkosten der WEG, dem Verteilerschlüssel und dem Betrag, der auf deine Wohnung entfällt. Für jede umlagefähige Position legst du unter **Betriebskosten → Belege → Beleg erfassen** einen Beleg an:

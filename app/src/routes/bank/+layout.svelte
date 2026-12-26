@@ -10,16 +10,24 @@
 	import Tabs from '#lib/components/Tabs.svelte';
 	import type { LayoutProps } from './$types';
 
-	let { children }: LayoutProps = $props();
+	let { data, children }: LayoutProps = $props();
 
-	const tabs = [
+	const tabs = $derived([
 		{ href: '/bank', label: 'Umsätze' },
 		{ href: '/bank/import', label: 'Import' },
 		{ href: '/bank/regeln', label: 'Regeln' },
-		{ href: '/bank/gegenkonten', label: 'Gegenkonten' },
-		{ href: '/bank/datev', label: 'DATEV' },
+		{
+			href: '/bank/gegenkonten',
+			label: 'Gegenkonten',
+			more: !data.bookkeeping && 'Kontenplan einrichten und Buchungen prüfen'
+		},
+		{
+			href: '/bank/datev',
+			label: 'DATEV',
+			more: !data.bookkeeping && 'Buchungsstapel für die Steuerkanzlei exportieren'
+		},
 		{ href: '/bank/konten', label: 'Konten' }
-	];
+	]);
 
 	// ?neu opens the create dialog of the tab; the tab's filters stay in the query.
 	const neu = $derived(page.url.search ? `${page.url.search}&neu` : '?neu');

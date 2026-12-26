@@ -21,10 +21,24 @@
 			label: 'Einheiten',
 			also: [`/objekte/${data.property.id}/einheiten`]
 		},
-		{ href: `/objekte/${data.property.id}/zaehler`, label: 'Zähler' },
-		{ href: `/objekte/${data.property.id}/abrechnungskreise`, label: 'Abrechnungskreise' },
-		{ href: `/objekte/${data.property.id}/versicherungen`, label: 'Versicherungen' },
-		...(data.property.kind === 'condominium'
+		{
+			href: `/objekte/${data.property.id}/zaehler`,
+			label: 'Zähler',
+			more:
+				data.property.kind === 'condominium' && !data.hasMeters && 'Zähler und Ablesungen erfassen'
+		},
+		{
+			href: `/objekte/${data.property.id}/abrechnungskreise`,
+			label: 'Abrechnungskreise',
+			more:
+				!data.hasCircles && !data.multipleUnits && 'Kosten nur auf bestimmte Einheiten verteilen'
+		},
+		{
+			href: `/objekte/${data.property.id}/versicherungen`,
+			label: 'Versicherungen',
+			more: !data.hasPolicies && 'Beiträge und Kündigungsfristen verwalten'
+		},
+		...(data.property.kind === 'condominium' || data.hasAssociationStatements
 			? [{ href: `/objekte/${data.property.id}/hausgeld`, label: 'Hausgeld' }]
 			: []),
 		{ href: `/objekte/${data.property.id}/steuer`, label: 'Steuer' },

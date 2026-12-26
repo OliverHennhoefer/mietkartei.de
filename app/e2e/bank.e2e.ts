@@ -65,8 +65,16 @@ test('creates a bank account', async ({ page }) => {
 	});
 	leaseId = seeded.leaseId;
 
-	// Reached through the Konten tab of the bank.
+	// Bookkeeping can be set up from "Mehr" before the first account exists.
 	await page.goto('/bank');
+	const tabs = page.getByRole('navigation', { name: 'Bereiche' });
+	await expect(tabs.getByRole('link', { name: 'DATEV' })).toHaveCount(0);
+	await tabs.getByText('Mehr', { exact: true }).click();
+	await tabs.getByRole('link', { name: /^DATEV/ }).click();
+	await expect(tabs.getByRole('link', { name: 'DATEV', exact: true })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
 	await page.getByRole('link', { name: 'Konten', exact: true }).click();
 	await expect(page).toHaveURL(/\/bank\/konten$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bank');
@@ -267,6 +275,9 @@ test('chooses what an open line is and creates a Gegenkonto for it on the way', 
 
 	// Back at the line, with the new Gegenkonto chosen in the expense form.
 	await expect(page).toHaveURL(/\/bank\?umsatz=/);
+	const tabs = page.getByRole('navigation', { name: 'Bereiche' });
+	await expect(tabs.getByRole('link', { name: 'Gegenkonten', exact: true })).toBeVisible();
+	await expect(tabs.getByRole('link', { name: 'DATEV', exact: true })).toBeVisible();
 	const back = card(page, `Hausmeister ${suffix}`);
 	const expenseForm = back.locator('form', {
 		has: page.getByRole('button', { name: 'Als Ausgabe buchen' })

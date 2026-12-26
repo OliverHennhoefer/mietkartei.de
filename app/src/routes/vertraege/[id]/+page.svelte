@@ -276,14 +276,15 @@
 	· <a href="/vertraege/{lease.id}/mietkonto">Mietkonto</a>
 </p>
 
-<h2>Kaution</h2>
-<p aria-label="Kaution">
-	Vereinbart <strong><Money cents={lease.securityDeposit} /></strong>, erhalten
-	<strong><Money cents={data.deposit.received} /></strong>{#if data.deposit.outstanding > 0}, offen <Money
-			cents={data.deposit.outstanding}
-		/>{/if}
-	· <a href="/vertraege/{lease.id}/kaution">Kaution</a>
-</p>
+{#if data.showDeposit}
+	<h2>Kaution</h2>
+	<p aria-label="Kaution">
+		Vereinbart <strong><Money cents={lease.securityDeposit} /></strong>, erhalten
+		<strong><Money cents={data.deposit.received} /></strong>{#if data.deposit.outstanding > 0},
+			offen <Money cents={data.deposit.outstanding} />{/if}
+		· <a href="/vertraege/{lease.id}/kaution">Kaution</a>
+	</p>
+{/if}
 
 <!-- The head count only feeds cost allocation by persons; a parking space has none. -->
 {#if lease.kind !== 'parking'}
