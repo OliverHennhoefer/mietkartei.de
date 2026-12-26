@@ -17,10 +17,14 @@ test('a guest can type the short link from the notice and book without an accoun
 	await expect(page.getByText('12 Termine am', { exact: false })).toBeVisible();
 
 	const link = await page.getByLabel('Link zur Terminbuchung').inputValue();
+	const localHint = page.getByRole('note').filter({ hasText: 'nur in deinem Netzwerk' });
+	// Both runs use localhost, but the Cloudflare fixture represents the hosted app.
+	await expect(localHint).toBeVisible({ visible: process.env.DEPLOY_TARGET !== 'cloudflare' });
 	expect(link).toMatch(/\/t\/[a-z2-9]{4}(-[a-z2-9]{4}){2}$/);
 	const notice = await page.request.get(`${url}/aushang`);
 	const printed = await pdfText(await notice.body());
 	expect(printed).toContain(`Termin vereinbaren\n${link}`);
+	expect(printed).not.toContain('nur in deinem Netzwerk');
 
 	await page.getByRole('link', { name: 'Aushang als PDF' }).click();
 	const preview = page.getByRole('dialog', { name: 'Aushang Wartung Heizung' });
@@ -55,6 +59,7 @@ test('a guest can type the short link from the notice and book without an accoun
 
 	await page.getByRole('button', { name: 'Link sperren' }).click();
 	await expect(page.getByRole('button', { name: 'Link wieder aktivieren' })).toBeVisible();
+	await expect(localHint).toHaveCount(0);
 	for (const address of [link, original]) {
 		await form.goto(address);
 		await expect(form.getByText(/Dieser Link ist ungültig/)).toBeVisible();

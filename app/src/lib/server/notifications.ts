@@ -791,6 +791,11 @@ function allowedWebhookHost(hostname: string, allowPrivate: boolean): boolean {
 	return true;
 }
 
+/** Recognise local addresses in links shared with guests without looking up the host. */
+export function isLocalHostname(hostname: string): boolean {
+	return !allowedWebhookHost(hostname, false) || /\.(?:lan|home\.arpa)\.?$/i.test(hostname);
+}
+
 /**
  * Checks the address of a webhook: https, or http as well where the instance is self-hosted and
  * may post into its own network (Home Assistant, n8n at home).
