@@ -79,19 +79,17 @@ describe('restoreExport', () => {
 		await source
 			.insert(taxYears)
 			.values({ accountId: 'a', propertyId, year: 2024, rentalShare: 80 });
-		await source
-			.insert(expenses)
-			.values({
-				accountId: 'a',
-				propertyId,
-				date: '2024-05-01',
-				amount: 12_000_00,
-				category: 'maintenance',
-				description: 'Dach',
-				taxRentalShare: 75,
-				maintenanceYears: 4,
-				maintenanceEndYear: 2026
-			});
+		await source.insert(expenses).values({
+			accountId: 'a',
+			propertyId,
+			date: '2024-05-01',
+			amount: 12_000_00,
+			category: 'maintenance',
+			description: 'Dach',
+			taxRentalShare: 75,
+			maintenanceYears: 4,
+			maintenanceEndYear: 2026
+		});
 		const data = await collect(source, 'a');
 		const row = data.tables.expenses[0];
 		row.maintenanceYears = 6;
