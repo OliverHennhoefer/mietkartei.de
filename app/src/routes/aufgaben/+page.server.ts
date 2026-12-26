@@ -71,6 +71,7 @@ const linkErrors = {
 	'unknown-property': 'Dieses Objekt gibt es nicht.',
 	'unknown-lease': 'Diesen Mietvertrag gibt es nicht.',
 	'unknown-service-provider': 'Diesen Dienstleister gibt es nicht.',
+	'unknown-equipment': 'Diese Aufgabe gehört zu einem Gerät. Behalte das zugehörige Objekt bei.',
 	'unknown-expense':
 		'Eine der Ausgaben gibt es nicht mehr, oder sie gehört inzwischen zu einer anderen Aufgabe.',
 	missing: 'Diese Aufgabe gibt es nicht.'

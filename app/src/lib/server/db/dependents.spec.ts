@@ -44,6 +44,7 @@ const blocking = new Set([
 	'documents.task_id',
 	'expenses.task_id',
 	'expenses.service_provider_id',
+	'equipment.service_provider_id',
 	'tasks.service_provider_id'
 ]);
 

@@ -28,6 +28,7 @@ import {
 	depositTransactions,
 	dismissedHints,
 	documents,
+	equipment,
 	emailChanges,
 	expenses,
 	handoverProtocols,
@@ -111,6 +112,13 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		]
 	],
 	[documents, [[tenantMeterReports.documentId, 'clear']]],
+	[
+		equipment,
+		[
+			[tasks.equipmentId, 'clear'],
+			[documents.equipmentId, 'clear']
+		]
+	],
 	[expenses, [[documents.expenseId, 'clear']]],
 	[insurancePolicies, [[costItems.insurancePolicyId, 'clear']]],
 	[
@@ -174,6 +182,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[contraAccounts.propertyId, 'clear'],
 			[costItems.propertyId, 'delete'],
 			[documents.propertyId, 'clear'],
+			[equipment.propertyId, 'delete'],
 			[expenses.propertyId, 'clear'],
 			[insurancePolicies.propertyId, 'delete'],
 			[meters.propertyId, 'delete'],
@@ -211,6 +220,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[billingCircleUnits.unitId, 'delete'],
 			[costItemUnitAmounts.unitId, 'delete'],
 			[documents.unitId, 'clear'],
+			[equipment.unitId, 'clear'],
 			[expenses.unitId, 'clear'],
 			[lettings.unitId, 'delete'],
 			[meters.unitId, 'delete']

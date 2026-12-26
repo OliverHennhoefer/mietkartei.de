@@ -19,6 +19,7 @@ Du richtest alles unter **Einstellungen → Benachrichtigungen** ein. Jeder Zuga
 | ----------------------------------------------------------- | --------------- | ---------------- |
 | Betriebskostenabrechnung                                    | 6 Wochen        | ja               |
 | Kündigungsfrist einer Versicherung                          | 4 Wochen        | ja               |
+| Wartungsvertrag prüfen                                      | 4 Wochen        | ja               |
 | Vertragsende, Kaution abrechnen, CO₂-Kostenanteil erstatten | 30 Tage         | ja               |
 | Zustimmung zur Mieterhöhung, Klagefrist                     | 14 Tage         | ja               |
 | Zählerstände bei Auszug                                     | 7 Tage          | ja               |

@@ -235,6 +235,7 @@
 							><strong>{task.title}</strong></a
 						>
 						{#if task.category !== 'other'}<Badge>{taskCategoryLabels[task.category]}</Badge>{/if}
+						{#if task.orderedOn}<Badge tone="info">beauftragt</Badge>{/if}
 						{#if task.reportedByTenant}<Badge tone="info" icon={false}>vom Mieter gemeldet</Badge
 							>{/if}
 						{#if task.repeatMonths}<span class="repeat muted"
@@ -254,6 +255,11 @@
 					{/if}
 					{#if task.property || task.lease}
 						<span class="links muted">
+							{#if task.equipmentId && task.property}
+								<a href="/objekte/{task.property.id}/wartung#geraet-{task.equipmentId}"
+									>Wartung & Nachweise</a
+								>
+							{/if}
 							{#if task.property}<a href="/objekte/{task.property.id}"
 									><Icon name="building" size={13} />{task.property.name}</a
 								>{/if}
@@ -290,6 +296,11 @@
 						<span class="muted">
 							{#if task.doneAt}· erledigt am {formatDate(dayOf(task.doneAt))}{/if}
 							{#if task.property}· {task.property.name}{/if}
+							{#if task.equipmentId && task.property}
+								· <a href="/objekte/{task.property.id}/wartung#geraet-{task.equipmentId}"
+									>Wartung & Nachweise</a
+								>
+							{/if}
 							{#if task.lease}· {task.lease.label}{/if}
 							{#if task.serviceProvider}· {task.serviceProvider.name}{/if}
 							{#if task.costs.count > 0}· Kosten <Money cents={task.costs.total} />{/if}
@@ -350,6 +361,13 @@
 			error={form && 'message' in form ? form.message : undefined}
 		>
 			<input type="hidden" name="id" value={data.editing.id} />
+			{#if data.editing.equipmentId && data.editing.propertyId}
+				<a
+					class="form-wide"
+					href="/objekte/{data.editing.propertyId}/wartung#geraet-{data.editing.equipmentId}"
+					>Zum Gerät, Auftrag und Prüfprotokoll</a
+				>
+			{/if}
 			<TaskFields
 				values={editValues}
 				errors={editRefused?.errors}

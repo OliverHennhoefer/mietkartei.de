@@ -143,7 +143,10 @@ function landlordDataDeletes(db: Database, accountId: string) {
 		.where(eq(leases.accountId, accountId));
 	return [
 		// A photo of a Schadensmeldung uploaded after the documents went still points at its task.
-		db.update(documents).set({ taskId: null }).where(eq(documents.accountId, accountId)),
+		db
+			.update(documents)
+			.set({ taskId: null, equipmentId: null })
+			.where(eq(documents.accountId, accountId)),
 		// leaseTenants has no accountId column and goes by its leases, so before deleting leases.
 		db.delete(leaseTenants).where(inArray(leaseTenants.leaseId, accountLeases)),
 		...landlordDataTables.map((table) => db.delete(table).where(eq(table.accountId, accountId)))

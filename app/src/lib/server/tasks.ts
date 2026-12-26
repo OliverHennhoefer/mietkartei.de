@@ -22,6 +22,7 @@ import { chunkIds, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
 	documents,
+	equipment,
 	serviceProviders,
 	expenses,
 	leases,
@@ -47,6 +48,7 @@ export type TaskInput = {
 	repeatMonths: number | null;
 	propertyId: string | null;
 	leaseId: string | null;
+	equipmentId?: string | null;
 	/** Left out (the API), a change keeps the Dienstleister. */
 	serviceProviderId?: string | null;
 	note: string | null;
@@ -66,7 +68,12 @@ export type Task = TaskRow & {
 };
 
 export type TaskError =
-	'unknown-property' | 'unknown-lease' | 'unknown-service-provider' | 'unknown-expense' | 'missing';
+	| 'unknown-property'
+	| 'unknown-lease'
+	| 'unknown-service-provider'
+	| 'unknown-equipment'
+	| 'unknown-expense'
+	| 'missing';
 
 /** The task's label for audit summaries. */
 function describe(task: { title: string; dueDate: string | null }): string {
@@ -126,12 +133,15 @@ async function decorate(db: Database, accountId: string, rows: TaskRow[]): Promi
 /** Open tasks by due date (undated last), done tasks by completion, newest first. */
 export async function listTasks(
 	db: Database,
-	accountId: string
+	accountId: string,
+	propertyId?: string
 ): Promise<{ open: Task[]; done: Task[] }> {
 	const rows = await db
 		.select()
 		.from(tasks)
-		.where(eq(tasks.accountId, accountId))
+		.where(
+			and(eq(tasks.accountId, accountId), propertyId ? eq(tasks.propertyId, propertyId) : undefined)
+		)
 		.orderBy(asc(tasks.createdAt));
 	const all = await decorate(db, accountId, rows);
 	const open = all
@@ -167,6 +177,20 @@ async function checkLinks(
 	accountId: string,
 	input: TaskInput
 ): Promise<TaskError | undefined> {
+	if (input.equipmentId) {
+		if (!input.propertyId || input.leaseId) return 'unknown-equipment';
+		const [device] = await db
+			.select({ id: equipment.id })
+			.from(equipment)
+			.where(
+				and(
+					eq(equipment.accountId, accountId),
+					eq(equipment.propertyId, input.propertyId),
+					eq(equipment.id, input.equipmentId)
+				)
+			);
+		if (!device) return 'unknown-equipment';
+	}
 	if (input.propertyId) {
 		const [property] = await db
 			.select({ id: properties.id })
@@ -295,7 +319,7 @@ async function expenseLinks(db: Database, accountId: string, taskId: string, exp
 }
 
 /** Names the task's Dienstleister on its linked expenses that name none; nothing without one. */
-function providerOfExpenses(
+export function providerOfExpenses(
 	db: Database,
 	accountId: string,
 	taskId: string,
@@ -316,6 +340,19 @@ function providerOfExpenses(
 	];
 }
 
+/** A new task can be part of the batch that also creates its equipment. */
+export function taskStatements(db: Database, context: AuditContext, input: TaskInput, id: string) {
+	return [
+		db.insert(tasks).values({
+			id,
+			accountId: context.accountId,
+			...input,
+			repeatAnchor: input.repeatMonths ? input.dueDate : null
+		}),
+		auditEntry(db, context, 'task', id, 'create', `Aufgabe ${describe(input)} angelegt`)
+	];
+}
+
 export async function createTask(
 	db: Database,
 	context: AuditContext,
@@ -326,12 +363,7 @@ export async function createTask(
 	await assertQuota(db, accountId, 'tasks');
 	const reason = await checkLinks(db, accountId, input);
 	if (reason) return { ok: false, reason };
-	await runBatch(db, [
-		db
-			.insert(tasks)
-			.values({ id, accountId, ...input, repeatAnchor: input.repeatMonths ? input.dueDate : null }),
-		auditEntry(db, context, 'task', id, 'create', `Aufgabe ${describe(input)} angelegt`)
-	]);
+	await runBatch(db, taskStatements(db, context, input, id));
 	return { ok: true, id };
 }
 
@@ -346,7 +378,8 @@ export async function updateTask(
 	const { accountId } = context;
 	const existing = await getTask(db, accountId, taskId);
 	if (!existing) return { ok: false, reason: 'missing' };
-	const reason = await checkLinks(db, accountId, input);
+	// Equipment and its records belong to one property, even in the general task editor.
+	const reason = await checkLinks(db, accountId, { ...input, equipmentId: existing.equipmentId });
 	if (reason) return { ok: false, reason };
 	const links = expenseIds ? await expenseLinks(db, accountId, taskId, expenseIds) : [];
 	if (!links) return { ok: false, reason: 'unknown-expense' };
@@ -361,7 +394,7 @@ export async function updateTask(
 	await runBatch(db, [
 		db
 			.update(tasks)
-			.set({ ...input, repeatAnchor })
+			.set({ ...input, equipmentId: existing.equipmentId, repeatAnchor })
 			.where(and(eq(tasks.accountId, accountId), eq(tasks.id, taskId))),
 		...links,
 		...providerOfExpenses(db, accountId, taskId, serviceProviderId),
@@ -392,8 +425,8 @@ export function nextDueDate(
 
 /**
  * Marks the task done (with the time) or open again. A repeating task done gets an open copy due
- * at the next date; reopening it removes that copy again while it is still open. False when the
- * task is not in the account.
+ * at the next date. Reopening removes an open copy without an order, inspection record or later
+ * occurrence. False when the task is not in the account.
  */
 export async function setDone(
 	db: Database,
@@ -411,8 +444,7 @@ export async function setDone(
 
 	if (done) {
 		const { dueDate: due, repeatMonths } = existing;
-		// A task reopened after its copy was done already: the series goes on from that copy, so
-		// doing the task again leaves no second copy behind.
+		// When reopening kept a later visit, the series continues from that visit.
 		const [continued] = existing.followUpId
 			? await db
 					.select({ id: tasks.id })
@@ -437,6 +469,7 @@ export async function setDone(
 			repeatMonths,
 			repeatAnchor,
 			propertyId: existing.propertyId,
+			equipmentId: existing.equipmentId,
 			leaseId: existing.leaseId,
 			serviceProviderId: existing.serviceProviderId,
 			note: existing.note
@@ -470,20 +503,44 @@ export async function setDone(
 		return true;
 	}
 
-	const [followUp] = existing.followUpId
-		? await db
-				.select({ id: tasks.id, done: tasks.done })
-				.from(tasks)
-				.where(and(eq(tasks.accountId, accountId), eq(tasks.id, existing.followUpId)))
+	// Only discard an untouched occurrence. A work order or proof attached to the next visit
+	// must stay on that visit. Check inside the batch in case someone just added a record.
+	const followUpId = existing.followUpId;
+	const removable =
+		followUpId &&
+		and(
+			eq(tasks.accountId, accountId),
+			eq(tasks.id, followUpId),
+			eq(tasks.done, false),
+			isNull(tasks.followUpId),
+			isNull(tasks.orderedOn),
+			isNull(tasks.performedOn),
+			isNull(tasks.report),
+			// A bill for a specific inspection must stay on that visit. For a regular task,
+			// reopening still moves bills back to the original task.
+			or(
+				isNull(tasks.equipmentId),
+				notExists(
+					db
+						.select({ one: sql`1` })
+						.from(expenses)
+						.where(eq(expenses.taskId, followUpId))
+				)
+			),
+			notExists(
+				db
+					.select({ one: sql`1` })
+					.from(documents)
+					.where(eq(documents.taskId, followUpId))
+			)
+		);
+	const [removeFollowUp] = removable
+		? await db.select({ id: tasks.id }).from(tasks).where(removable)
 		: [];
-	const removeFollowUp = followUp && !followUp.done;
 	await runBatch(db, [
-		// A copy done already stays linked, so doing the task again does not copy it once more.
-		db
-			.update(tasks)
-			.set({ done, doneAt: null, followUpId: followUp?.done ? followUp.id : null })
-			.where(where),
-		...(removeFollowUp
+		// Keep the link unless the copy is actually deleted, so completing again cannot duplicate it.
+		db.update(tasks).set({ done, doneAt: null }).where(where),
+		...(removeFollowUp && removable && followUpId
 			? [
 					// Still open when the batch runs: a copy done in the meantime keeps its history.
 					// The bills linked to the copy go back to the task.
@@ -493,20 +550,16 @@ export async function setDone(
 						.where(
 							and(
 								eq(expenses.accountId, accountId),
-								eq(expenses.taskId, followUp.id),
+								eq(expenses.taskId, followUpId),
 								exists(
 									db
 										.select({ one: sql`1` })
 										.from(tasks)
-										.where(and(eq(tasks.id, followUp.id), eq(tasks.done, false)))
+										.where(removable)
 								)
 							)
 						),
-					db
-						.delete(tasks)
-						.where(
-							and(eq(tasks.accountId, accountId), eq(tasks.id, followUp.id), eq(tasks.done, false))
-						)
+					...deleteWithDependents(db, tasks, removable)
 				]
 			: []),
 		auditEntry(
@@ -537,7 +590,7 @@ export async function deleteTask(
 			.update(expenses)
 			.set({ taskId: null })
 			.where(and(eq(expenses.accountId, accountId), eq(expenses.taskId, taskId))),
-		// The photos of a Schadensmeldung stay with the lease.
+		// Damage photos stay with the lease and inspection records with the property.
 		db
 			.update(documents)
 			.set({ taskId: null })
