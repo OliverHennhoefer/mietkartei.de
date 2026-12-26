@@ -245,8 +245,11 @@ function writeLine(ctx: Context, text: string, font: PDFFont): void {
 	ctx.cursor.y -= LINE_HEIGHT;
 }
 
-function writeParagraph(ctx: Context, text: string, font: PDFFont): void {
-	for (const line of wrap(font, BODY_SIZE, text, TEXT_WIDTH)) writeLine(ctx, line, font);
+function writeParagraph(ctx: Context, text: string, font: PDFFont, keepTogether = false): void {
+	const lines = wrap(font, BODY_SIZE, text, TEXT_WIDTH);
+	if (keepTogether && lines.length * LINE_HEIGHT <= PAGE_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM)
+		ensureSpace(ctx, lines.length * LINE_HEIGHT);
+	for (const line of lines) writeLine(ctx, line, font);
 	ctx.cursor.y -= LINE_HEIGHT;
 }
 
@@ -384,7 +387,7 @@ function writeQrBlock(
 }
 
 function writeBlock(ctx: Context, block: LetterBlock, closingHeight = 0): void {
-	if ('paragraph' in block) writeParagraph(ctx, block.paragraph, ctx.regular);
+	if ('paragraph' in block) writeParagraph(ctx, block.paragraph, ctx.regular, block.keepTogether);
 	else if ('table' in block) writeTable(ctx, block.table);
 	else writeQrBlock(ctx, block, closingHeight);
 }

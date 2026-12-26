@@ -32,7 +32,10 @@ export type QrBlock = {
 };
 
 export type LetterBlock =
-	{ paragraph: string } | { table: PdfTable } | { giroCode: GiroCode } | { qrCode: QrBlock };
+	| { paragraph: string; keepTogether?: boolean }
+	| { table: PdfTable }
+	| { giroCode: GiroCode }
+	| { qrCode: QrBlock };
 
 export type Letter = {
 	/** Name and address of the landlord; the first line is also the small sender line above the window. */

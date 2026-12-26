@@ -1,251 +1,53 @@
-import { addDays, addMonths, formatDate, isIsoDate, overlap, type DateRange } from '../dates';
-import { formatNumber, parseDecimal } from '../format';
-import { formatCents, formatCentsPlain, parseCents, proRata } from '../money';
-import { meterConsumption, readingsDecrease } from './consumption';
-import type { StatementInput, StatementItem, StatementKey } from './statement';
+import {
+	addDays,
+	addMonths,
+	daysInclusive,
+	formatDate,
+	isIsoDate,
+	overlap,
+	type DateRange
+} from '../dates';
+import { formatNumber } from '../format';
+import { formatCents, formatCentsPlain, proRata } from '../money';
+import type { StatementItem } from './statement';
+import {
+	billSource,
+	isDelivery,
+	stockSource,
+	cents,
+	heatingKeys,
+	heatSources,
+	matchesFuel,
+	measuredKwh,
+	quantity,
+	requireValue,
+	usesStock,
+	type HeatingInput,
+	type HeatingReport,
+	type HeatingResult,
+	type HeatingSystem
+} from './heating-input';
+import { planHeatingBills } from './heating-periods';
 
-// One system serves one billing circle for a period. A boiler replacement is two consecutive
-// periods. Receipts stay intact for payments, taxes and inspection. Only the statement uses the
-// consumed part of a delivery and the two different allocation keys of a connected system.
-export const heatSources = {
-	boiler: 'Heizkessel mit Abrechnung in kWh',
-	gas: 'Erdgas mit Brennwertabrechnung',
-	oil: 'Heizöl mit Tank',
-	pellets: 'Holzpellets mit Lager',
-	district: 'Gewerbliche Wärmelieferung',
-	pump: 'Monovalente Wärmepumpe'
-};
-
-export const heatingRoles = {
-	fuel: 'Brennstoff oder Wärme',
-	power: 'Betriebsstrom',
-	common: 'Gemeinsame Betriebskosten',
-	heat: 'Nur Heizung',
-	water: 'Nur Warmwasser'
-};
-
-export type HeatingBill = {
-	itemId: string;
-	role: keyof typeof heatingRoles;
-	/** Delivery date and quantity for a tank or store. */
-	date: string;
-	quantity: string;
-	/** When the lighting bill also covers the boiler's electricity. */
-	electricityKwh?: string;
-	powerKwh?: string;
-	powerMeterId?: string;
-};
-
-// Keep separate lots across the turn of the year. Combining their unit prices would break FIFO.
-export type FuelStock = { quantity: string; cost: string; co2Kg: string; co2Cost: string };
-
-export type HeatingSystem = DateRange & {
-	name: string;
-	circleId: string;
-	source: keyof typeof heatSources;
-	heatKey: string;
-	waterKey: string;
-	totalKwh: string;
-	method: 'none' | 'meter' | 'volume' | 'area';
-	meterId: string;
-	waterKwh: string;
-	volume: string;
-	temperature: string;
-	reason: string;
-	heatingValue: string;
-	opening: FuelStock[];
-	closing: string;
-	bills: HeatingBill[];
-};
-
-export type HeatingInput = Pick<
-	StatementInput,
-	'period' | 'keys' | 'units' | 'circles' | 'items' | 'categories' | 'meters'
->;
-
-export type HeatingReport = DateRange & {
-	name: string;
-	circleId: string;
-	source: HeatingSystem['source'];
-	/** Frozen explanation for the landlord and the leases supplied by this system only. */
-	explanation: string[];
-	closing: FuelStock[];
-	totalKwh: number;
-	waterKwh: number;
-	/** Cents after the landlord's CO₂ deduction, populated during allocation. */
-	heat: number;
-	water: number;
-};
-
-export type HeatingShare = {
-	report: HeatingReport;
-	role: HeatingBill['role'];
-	waterKey?: StatementKey;
-	opening?: boolean;
-	receiptId?: string;
-};
-
-export type HeatingResult = {
-	items: StatementItem[];
-	shares: Map<string, HeatingShare>;
-	reports: HeatingReport[];
-};
-
-export class HeatingError extends Error {}
-
-function requireValue(test: unknown, message: string): asserts test {
-	if (!test) throw new HeatingError(message);
-}
-
-export function usesStock(source: HeatingSystem['source']) {
-	return source === 'oil' || source === 'pellets';
-}
-
-/** Check the shape of the submitted form and of restored JSON before using it. */
-export function readHeating(raw: string | null): HeatingSystem[] {
-	if (raw === null) return [];
-	const invalid = 'Die Angaben zur Heizanlage sind unvollständig. Bitte prüfe die Eingaben.';
-	requireValue(typeof raw === 'string' && raw.length <= 100000, invalid);
-	let systems: unknown;
-	try {
-		systems = JSON.parse(raw);
-	} catch {
-		throw new HeatingError(invalid);
-	}
-	const fields = (value: unknown, keys: string[]) =>
-		value !== null &&
-		typeof value === 'object' &&
-		keys.every((key) => {
-			const field = (value as Record<string, unknown>)[key];
-			return typeof field === 'string' && field.length <= 300;
-		});
-	requireValue(Array.isArray(systems) && systems.length <= 50, invalid);
-	for (const system of systems as HeatingSystem[]) {
-		requireValue(
-			fields(system, [
-				'name',
-				'circleId',
-				'start',
-				'end',
-				'heatKey',
-				'waterKey',
-				'totalKwh',
-				'waterKwh',
-				'volume',
-				'temperature',
-				'reason',
-				'source',
-				'method',
-				'meterId',
-				'heatingValue',
-				'closing'
-			]) &&
-				Object.hasOwn(heatSources, system.source) &&
-				['none', 'meter', 'volume', 'area'].includes(system.method) &&
-				Array.isArray(system.opening) &&
-				system.opening.every((lot) => fields(lot, ['quantity', 'cost', 'co2Kg', 'co2Cost'])) &&
-				Array.isArray(system.bills) &&
-				system.bills.every(
-					(bill) =>
-						fields(bill, ['itemId', 'role', 'date', 'quantity']) &&
-						[bill.electricityKwh, bill.powerKwh, bill.powerMeterId].every(
-							(field) => field === undefined || (typeof field === 'string' && field.length <= 100)
-						) &&
-						Object.hasOwn(heatingRoles, bill.role)
-				),
-			invalid
-		);
-	}
-	return systems as HeatingSystem[];
-}
-
-function quantity(text: string, label: string, zero = false): number {
-	const raw = text.trim();
-	// German thousands separators as in money inputs, including 2.500 kWh.
-	const grouped = /^[1-9]\d{0,2}(\.\d{3})+(,\d{1,3})?$/.test(raw);
-	const value = parseDecimal(grouped ? raw.replaceAll('.', '') : raw);
-	requireValue(
-		(grouped || /^\d+([,.]\d{1,3})?$/.test(raw)) &&
-			value !== null &&
-			value <= 1e9 &&
-			(zero ? value >= 0 : value > 0),
-		`Bitte prüfe „${label}“. Gib eine ${zero ? 'nicht negative' : 'positive'} Zahl mit höchstens drei Nachkommastellen ein.`
-	);
-	return value;
-}
-
-function cents(text: string): number {
-	const value = parseCents(text);
-	requireValue(
-		value !== undefined && value >= 0 && value <= 1e12,
-		'Bitte prüfe die Eurobeträge des Anfangsbestands.'
-	);
-	return value;
-}
-
-export function heatingKeys(keys: StatementKey[], kind: 'heat' | 'hot_water') {
-	return keys.filter(
-		(key) =>
-			key.kind === 'mixed' &&
-			key.meterKind === kind &&
-			key.consumptionPercent !== null &&
-			key.consumptionPercent >= 50 &&
-			key.consumptionPercent <= 70 &&
-			(kind === 'heat' || !key.heatedArea)
-	);
-}
-
-export function heatingItems(input: HeatingInput) {
-	const categoryIds = new Set(
-		input.categories
-			.filter((c) => c.allocable && (c.consumptionBased || c.betrkvItem === 11))
-			.map((c) => c.id)
-	);
-	const keyIds = new Set(input.keys.filter((k) => k.kind !== 'direct').map((k) => k.id));
-	return input.items.filter(
-		(item) =>
-			item.allocable &&
-			categoryIds.has(item.categoryId) &&
-			keyIds.has(item.allocationKeyId) &&
-			!item.association &&
-			!item.unitAmounts.length
-	);
-}
-
-export function systemMeters(input: HeatingInput) {
-	return input.meters.filter(
-		(m) =>
-			!m.unitId && (m.kind === 'heat' || m.kind === 'electricity') && m.unit.toLowerCase() === 'kwh'
-	);
-}
-
-function measuredKwh(
-	input: HeatingInput,
-	range: DateRange,
-	id: string,
-	kind: 'heat' | 'electricity'
-) {
-	const meter = systemMeters(input).find((m) => m.kind === kind && m.id === id);
-	const label = kind === 'heat' ? 'Wärmezähler für Warmwasser' : 'Stromzähler für die Heizung';
-	requireValue(
-		meter &&
-			(!meter.installedAt || meter.installedAt <= range.start) &&
-			(!meter.removedAt || meter.removedAt >= range.end),
-		`Wähle einen ${label} für den gesamten Zeitraum.`
-	);
-	// A continuing meter closes one plant period at the same reading that opens the next.
-	const end = range.end < input.period.end ? addDays(range.end, 1) : range.end;
-	const used = meterConsumption(meter, range.start, end);
-	requireValue(
-		!used.missing &&
-			!used.estimated &&
-			used.exact &&
-			used.value > 0 &&
-			!readingsDecrease(meter, range.start, end),
-		`Prüfe die Ablesungen am ${label} zu Beginn und Ende des Zeitraums.`
-	);
-	return { value: used.value, serial: meter.serialNumber ?? '' };
-}
+export {
+	HeatingError,
+	heatingItems,
+	heatingKeys,
+	heatingRoles,
+	heatSources,
+	readHeating,
+	systemMeters,
+	usesStock,
+	type BillSplit,
+	type HeatGenerator,
+	type FuelStock,
+	type HeatingBill,
+	type HeatingInput,
+	type HeatingReport,
+	type HeatingResult,
+	type HeatingShare,
+	type HeatingSystem
+} from './heating-input';
 
 function waterEnergy(
 	system: HeatingSystem,
@@ -285,11 +87,22 @@ function waterEnergy(
 		formula = `2,5 × ${formatNumber(v, 3)} m³ × (${formatNumber(t, 3)} − 10)`;
 	} else {
 		requireValue(
-			system.end === addDays(addMonths(system.start, 12), -1) && area > 0,
-			'Die Flächenformel braucht die Wohn- oder Nutzfläche aller versorgten Einheiten und ein volles Abrechnungsjahr.'
+			area > 0,
+			'Die Flächenformel braucht die Wohn- oder Nutzfläche aller versorgten Einheiten.'
 		);
 		q = 32 * area;
 		formula = `32 × ${formatNumber(area, 3)} m²`;
+		// All phases use the same reference year, including a leap day. Never
+		// apply the full annual allowance to both sides of a boiler replacement.
+		const yearDays = daysInclusive(
+			input.period.start,
+			addDays(addMonths(input.period.start, 12), -1)
+		);
+		const days = daysInclusive(system.start, system.end);
+		if (days !== yearDays) {
+			q *= days / yearDays;
+			formula += ` × ${days}/${yearDays} Tage`;
+		}
 	}
 	// § 9 (2) applies these corrections to the two formulas, never to a meter reading.
 	if (system.source === 'gas') {
@@ -310,20 +123,53 @@ function waterEnergy(
 	return q;
 }
 
-function matchesFuel(source: HeatingSystem['source'], fuel: StatementItem['fuel']) {
-	if (!fuel) return true;
-	switch (source) {
-		case 'gas':
-		case 'oil':
-			return fuel === source;
-		case 'pump':
-		case 'pellets':
-			return fuel === 'other';
-		case 'district':
-			return fuel === 'district_heating';
-		case 'boiler':
-			return fuel !== 'district_heating';
+/** One common circuit receives the measured thermal output of each generator.
+ * Fuel input and a heat pump's electrical input are not comparable heat quantities. */
+function hybridEnergy(
+	input: HeatingInput,
+	system: HeatingSystem,
+	notes: string[],
+	useMeter: (id: string, range: DateRange) => void
+) {
+	const generators = system.generators ?? [];
+	requireValue(generators.length >= 2, 'Eine Hybridanlage braucht mindestens zwei Wärmeerzeuger.');
+	requireValue(
+		generators.filter((g) => usesStock(g.source)).length <= 1,
+		'Pro Hybridanlage ist ein Brennstofflager möglich.'
+	);
+	const names = new Set<string>();
+	const ids = new Set<string>();
+	let total = 0;
+	for (const generator of generators) {
+		const name = generator.name.trim();
+		requireValue(
+			generator.id && !ids.has(generator.id) && name && name.length <= 80 && !names.has(name),
+			'Gib jedem Wärmeerzeuger einen eigenen Namen mit höchstens 80 Zeichen.'
+		);
+		names.add(name);
+		ids.add(generator.id);
+		if (generator.meterId) useMeter(generator.meterId, system);
+		const reading = generator.meterId
+			? measuredKwh(input, system, generator.meterId, 'heat', 'Wärmezähler für ' + name)
+			: undefined;
+		const kwh = reading?.value ?? quantity(generator.kwh, 'Abgegebene Wärme von ' + name);
+		total += kwh;
+		const label = generator.source === 'pump' ? 'Wärmepumpe' : heatSources[generator.source];
+		notes.push(
+			`${name} · ${label}${reading?.serial ? ' · Zähler ' + reading.serial : ''} · ${formatNumber(kwh, 3)} kWh abgegebene Wärme.`
+		);
 	}
+	notes.push(`Gemeinsamer Heizkreis · insgesamt ${formatNumber(total, 3)} kWh abgegebene Wärme.`);
+	if (system.method !== 'none') {
+		requireValue(
+			system.hybridBasis && system.hybridBasis.trim(),
+			'Ergänze die technische Grundlage für die Warmwasseraufteilung der Hybridanlage.'
+		);
+		notes.push(
+			`Aufteilung nach abgegebener Wärme (§ 9 Abs. 1 HeizkostenV) · ${system.hybridBasis.trim()}`
+		);
+	}
+	return total;
 }
 
 type Lot = { item: StatementItem; quantity: number; date?: string };
@@ -331,7 +177,7 @@ type Lot = { item: StatementItem; quantity: number; date?: string };
 /** Use thousandths of a litre/kg. Subtract the rounded cost of consumption from each lot so
  * both the receipt and its CO₂ cost reconcile to the cent, including partial deliveries. */
 function consumeStock(system: HeatingSystem, lots: Lot[], report: HeatingReport) {
-	const unit = system.source === 'oil' ? 'l' : 'kg';
+	const unit = stockSource(system) === 'oil' ? 'l' : 'kg';
 	const hi = quantity(system.heatingValue, 'Heizwert');
 	const available = lots.reduce((sum, lot) => sum + lot.quantity, 0);
 	const closing = Math.round(quantity(system.closing, 'Endbestand', true) * 1000);
@@ -375,9 +221,9 @@ function consumeStock(system: HeatingSystem, lots: Lot[], report: HeatingReport)
 export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): HeatingResult {
 	const result: HeatingResult = { items: input.items.slice(), shares: new Map(), reports: [] };
 	if (!systems.length) return result;
-	const available = new Map(heatingItems(input).map((item) => [item.id, item]));
+
 	const served = new Map<string, HeatingSystem[]>();
-	const replacements = new Map<string, StatementItem>();
+
 	const meterUses = new Map<string, DateRange[]>();
 	function useMeter(id: string, range: DateRange) {
 		const uses = meterUses.get(id) ?? [];
@@ -388,6 +234,7 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 		uses.push(range);
 		meterUses.set(id, uses);
 	}
+	const { bySystem, replacements } = planHeatingBills(input, systems, useMeter);
 	for (const [index, system] of systems.entries()) {
 		const { start, end, source, circleId } = system;
 		const name = system.name.trim();
@@ -446,8 +293,9 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 		};
 		result.reports.push(report);
 		const lots: Lot[] = [];
-		const stock = usesStock(source);
-		const stockFuel = source === 'oil' ? 'oil' : 'other';
+		const stock = stockSource(system);
+		if (stock) report.stock = stock;
+		const stockFuel = stock === 'oil' ? 'oil' : 'other';
 		const base = {
 			billingCircleId: circleId || null,
 			periodStart: start,
@@ -486,69 +334,24 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 					association: null
 				};
 				result.items.push(item);
-				result.shares.set(item.id, { report, role: 'fuel', waterKey, opening: true });
+				result.shares.set(item.id, { report, role: 'fuel', waterKey, opening: true, stock: true });
 				lots.push({ item, quantity: Math.round(quantity(lot.quantity, 'Anfangsbestand') * 1000) });
 			}
 		}
 		const fuels: StatementItem[] = [];
 		// Invoices from the same day follow their order on the form.
-		for (const bill of [...system.bills].sort((a, b) => a.date.localeCompare(b.date))) {
-			const original = available.get(bill.itemId);
-			requireValue(
-				original,
-				`Wähle für „${name}“ einen vorhandenen, umlagefähigen Heizkostenbeleg ohne Direktbeträge oder WEG-Anteile.`
-			);
+		const assigned = bySystem.get(system)!;
+		for (const { bill, item: original, receiptId, split, explanation: notes } of assigned.sort(
+			(a, b) => a.bill.date.localeCompare(b.bill.date)
+		)) {
 			const description = original.description;
-			requireValue(
-				!replacements.has(original.id),
-				`Der Beleg „${description}“ ist mehrfach zugeordnet.`
-			);
-			requireValue(
-				(original.billingCircleId ?? '') === circleId,
-				`„${description}“ gehört zu einem anderen Abrechnungskreis.`
-			);
-			requireValue(
-				original.periodStart >= start && original.periodEnd <= end,
-				`„${description}“ reicht über den Anlagenzeitraum hinaus. Trenne die Kosten am Wechseltermin bzw. an der Abrechnungsgrenze.`
-			);
 			const category = input.categories.find((c) => c.id === original.categoryId)!;
+			explanation.push(...notes);
 			if (category.betrkvItem === 11) {
-				// Move only the metered fraction to heating. The rest keeps the original lighting
-				// key, receipt and service dates. Do not copy a tax certificate to a second line.
-				requireValue(
-					systemCategory &&
-						bill.role === 'power' &&
-						!original.fuel &&
-						!original.taxRelief &&
-						original.amount > 0,
-					'Verwende für die Stromaufteilung einen Beleuchtungsbeleg ohne Arbeitskosten und eine umlagefähige Heizkostenart.'
-				);
-				const total = quantity(bill.electricityKwh ?? '', 'Stromverbrauch laut Rechnung');
-				const range = { start: original.periodStart, end: original.periodEnd };
-				if (bill.powerMeterId) useMeter(bill.powerMeterId, range);
-				const power = bill.powerMeterId
-					? measuredKwh(input, range, bill.powerMeterId, 'electricity').value
-					: quantity(bill.powerKwh ?? '', 'Betriebsstrom');
-				requireValue(
-					power < total,
-					'Der Betriebsstrom muss unter dem Gesamtverbrauch liegen. Erfasse reinen Betriebsstrom als Heizkostenbeleg.'
-				);
-				const amount = proRata(original.amount, power, total);
-				const rest = original.amount - amount;
-				replacements.set(original.id, { ...original, amount: rest });
-				const id = `power-${original.id}`;
-				result.items.push({
-					...original,
-					...base,
-					id,
-					categoryId: systemCategory.id,
-					description: `Betriebsstrom · ${description}`,
-					amount
-				});
-				result.shares.set(id, { report, role: 'power', waterKey, receiptId: original.id });
-				explanation.push(
-					`Betriebsstrom · ${description} · ${formatNumber(power, 3)} von ${formatNumber(total, 3)} kWh ergeben ${formatCents(amount)} von ${formatCents(original.amount)}. Für Beleuchtung bleiben ${formatCents(rest)}.`
-				);
+				requireValue(systemCategory, 'Für Betriebsstrom fehlt die umlagefähige Heizkostenart.');
+				const item = { ...original, ...base, categoryId: systemCategory.id };
+				result.items.push(item);
+				result.shares.set(item.id, { report, role: 'power', waterKey, receiptId, split });
 				continue;
 			}
 			requireValue(
@@ -564,8 +367,13 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 				category.betrkvItem !== 5 || bill.role === 'water',
 				`Wähle für den Warmwasserbeleg „${description}“ die Verwendung „Nur Warmwasser“.`
 			);
+			const generator = billSource(system, bill);
 			requireValue(
-				matchesFuel(source, original.fuel),
+				generator,
+				'Wähle für „' + description + '“ einen Wärmeerzeuger der Hybridanlage.'
+			);
+			requireValue(
+				matchesFuel(generator, original.fuel),
 				`Der Brennstoff von „${description}“ passt nicht zur Wärmeerzeugung von „${name}“.`
 			);
 			requireValue(
@@ -573,18 +381,33 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 				`Prüfe die CO₂-Kosten auf „${description}“. Sie dürfen den Rechnungsbetrag nicht überschreiten.`
 			);
 			const item = { ...original, ...base };
-			replacements.set(item.id, item);
-			result.shares.set(item.id, { report, role: bill.role, waterKey });
+			if (receiptId) result.items.push(item);
+			else replacements.set(item.id, item);
+			const delivery = isDelivery(system, bill);
+			result.shares.set(item.id, {
+				report,
+				role: bill.role,
+				waterKey,
+				receiptId,
+				split,
+				stock: delivery
+			});
 			if (bill.role === 'power')
 				explanation.push(`Betriebsstrom · ${description} · ${formatCents(item.amount)}.`);
 			if (bill.role !== 'fuel') continue;
 			fuels.push(item);
-			if (stock) {
+			if (source === 'hybrid') {
+				const name = system.generators!.find((g) => g.id === bill.generatorId)!.name;
+				explanation.push(name + ' · ' + description + ' · ' + formatCents(item.amount) + '.');
+			}
+			if (delivery) {
 				requireValue(
 					isIsoDate(bill.date) &&
+						bill.date >= start &&
+						bill.date <= end &&
 						bill.date >= original.periodStart &&
 						bill.date <= original.periodEnd,
-					`Prüfe das Lieferdatum von „${description}“. Es muss im Belegzeitraum liegen.`
+					`Prüfe das Lieferdatum von „${description}“. Es muss im Zeitraum von Beleg und Anlage liegen.`
 				);
 				requireValue(
 					item.amount > 0 && !item.taxRelief,
@@ -602,14 +425,20 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 			`Ordne „${name}“ eine Brennstoff- oder Wärmerechnung zu oder erfasse einen Anfangsbestand.`
 		);
 		const heatingValue = stock ? consumeStock(system, lots, report) : undefined;
-		if (!stock && waterKey) {
+		if (source === 'hybrid') report.totalKwh = hybridEnergy(input, system, explanation, useMeter);
+		else if (!stock && waterKey) {
 			// A pump's electrical input is not the useful heat supplied by the pump.
 			const fromBills = source !== 'pump' && fuels.every((item) => (item.fuelKwh ?? 0) > 0);
+			const billTotal = fromBills ? fuels.reduce((sum, item) => sum + item.fuelKwh!, 0) : 0;
 			report.totalKwh = system.totalKwh.trim()
 				? quantity(system.totalKwh, 'Gesamtverbrauch')
-				: fromBills
-					? fuels.reduce((sum, item) => sum + item.fuelKwh!, 0)
-					: 0;
+				: billTotal;
+			if (fromBills && assigned.some((entry) => entry.split && entry.bill.role === 'fuel')) {
+				requireValue(
+					Math.abs(billTotal - report.totalKwh) < 0.0005,
+					`Für „${name}“ ergeben die aufgeteilten Belege ${formatNumber(billTotal, 3)} kWh. Lasse den Gesamtverbrauch leer, damit der Anteil dieses Zeitraums übernommen wird.`
+				);
+			}
 			requireValue(
 				report.totalKwh > 0,
 				'Ergänze den Gesamtverbrauch in kWh. Bei einer Wärmepumpe zählt die abgegebene Wärmemenge.'
@@ -624,7 +453,7 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 				report.waterKwh < report.totalKwh,
 				`Die Wärme für Warmwasser muss bei „${name}“ kleiner als der Gesamtverbrauch sein.`
 			);
-			if (heatingValue) {
+			if (heatingValue && source !== 'hybrid') {
 				const unit = source === 'oil' ? 'l' : 'kg';
 				explanation.push(
 					`Brennstoff für Warmwasser (§ 9 Abs. 3 HeizkostenV) · ${formatNumber(report.waterKwh, 3)} kWh ÷ ${formatNumber(heatingValue, 3)} kWh/${unit} = ${formatNumber(report.waterKwh / heatingValue, 3)} ${unit}.`

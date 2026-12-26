@@ -322,7 +322,6 @@ describe('connected systems', () => {
 			{ method: 'volume', temperature: '10' },
 			{ method: 'volume', volume: '-1' },
 			{ source: 'pump' },
-			{ method: 'area', end: '2025-09-30' },
 			{ waterKwh: '10000' },
 			{ waterKwh: '0' },
 			{ waterKwh: '1e2' },
@@ -489,5 +488,269 @@ describe('plant boundaries', () => {
 		expect(() => prepareHeating(data, [old, { ...next, start: '2025-07-02' }])).toThrow('Lücke');
 		data.items[0].periodEnd = end;
 		expect(() => prepareHeating(data, [old, next])).toThrow('Anlagenzeitraum');
+	});
+});
+
+describe('one supply invoice across boiler periods', () => {
+	function changeover() {
+		const split = {
+			meterId: 'gas',
+			unit: 'm³' as const,
+			fixed: '',
+			energyKwh: '',
+			readings: { [start]: '1.000', [change]: '1.600', [end]: '2.000' }
+		};
+		const old = system({
+			name: 'Alt',
+			end: '2025-06-30',
+			method: 'none',
+			bills: [{ ...bill('fuel'), split }]
+		});
+		const next = system({ name: 'Neu', start: change, method: 'none', bills: [] });
+		const data = input([old, next]);
+		data.items[0] = {
+			...data.items[0],
+			categoryId: 'heat',
+			amount: 100001,
+			co2Cost: 10001,
+			co2Kg: 3200
+		};
+		const gas: Meter = {
+			...meter('gas', null, 'heat', 1000, 600),
+			kind: 'gas',
+			unit: 'm³',
+			serialNumber: 'G-07'
+		};
+		data.meters = [meter('ha', 'a', 'heat', 100, 90), meter('hb', 'b', 'heat', 100, 10), gas];
+		return { data, old, next, split, gas };
+	}
+	it('reads the building meter once, allocates fuel, emissions and cents, keeps one receipt and uses both sets of unit readings', () => {
+		const { data } = changeover();
+		const before = structuredClone(data);
+		const plan = prepareHeating(data, readHeating(data.heating!));
+		expect(plan.items.map((x) => [x.amount, x.co2Kg, x.fuelKwh, x.co2Cost])).toEqual([
+			[60001, 1920, 6000, 6001],
+			[40000, 1280, 4000, 4000]
+		]);
+		const { property, leases } = computeStatement(data);
+		expect(property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(property.costsTotal).toBe(100001);
+		expect(property.landlordCo2Share).toBe(5001);
+		expect(property.items[1].receiptId).toBe('fuel');
+		expect(property.heating?.map((r) => r.heat)).toEqual([57000, 38000]);
+		expect(leases.map((l) => l.costsTotal)).toEqual([52820, 42180]);
+		expect(leases[0].heatingNotes?.join(' ')).toContain('600 von 1.000 m³');
+		expect(JSON.stringify(statementLetter(leases[0]))).toContain('für diesen Rechnungsanteil');
+		expect(data).toEqual(before);
+	});
+	it('uses the same final reading on the last day and allocates an explicit base charge by days', () => {
+		const { data, old, next, gas, split } = changeover();
+		gas.readings[1].readAt = old.end;
+		split.fixed = '365,00';
+		const { items, reports } = prepareHeating(data, [next, old]);
+		expect(items.map((i) => i.amount)).toEqual([56201, 43800]);
+		expect(reports[1].explanation.join(' ')).toMatch(/Grundpreis 181,00\s€ für 181 von 365 Tagen/);
+		split.meterId = '';
+		expect(prepareHeating(data, [old, next]).items).toEqual(items);
+		split.fixed = '1001';
+		expect(() => prepareHeating(data, [old, next])).toThrow('Grundpreis');
+	});
+	it('splits several invoices across three consecutive periods and reconciles every cent including tax relief and credits', () => {
+		const { data, old, next, gas, split } = changeover();
+		const third = system({ ...next, name: 'Dritter', start: '2025-10-01' });
+		next.end = '2025-09-30';
+		split.meterId = '';
+		Object.assign(split.readings, { [third.start]: '1800' });
+		data.items.push(
+			item('service', 101, { categoryId: 'heat', taxRelief: { kind: 'craftsman', laborCost: 51 } }),
+			item('credit', -101, { categoryId: 'heat' })
+		);
+		old.bills.push({ ...bill('service', 'common'), split }, { ...bill('credit', 'common'), split });
+		const { items } = prepareHeating(data, [next, third, old]);
+		expect(items).toHaveLength(9);
+		expect(items.reduce((s, i) => s + i.amount, 0)).toBe(100001);
+		expect(items.reduce((s, i) => s + (i.taxRelief?.laborCost ?? 0), 0)).toBe(51);
+		expect(items.filter((i) => i.amount < 0).reduce((s, i) => s + i.amount, 0)).toBe(-101);
+		split.meterId = gas.id;
+		expect(() => prepareHeating(data, [old, next, third])).toThrow('Zwischenablesung');
+	});
+	it('converts cubic metres with the invoice energy before applying the hot water fraction', () => {
+		const { data, old, next, split } = changeover();
+		data.items[0].fuelKwh = null;
+		split.energyKwh = '10.500';
+		old.method = next.method = 'meter';
+		old.waterKwh = '630';
+		next.waterKwh = '840';
+		const { reports } = prepareHeating(data, [old, next]);
+		expect(reports.map((r) => [r.totalKwh, r.waterKwh])).toEqual([
+			[6300, 630],
+			[4200, 840]
+		]);
+		old.totalKwh = '10500';
+		expect(() => prepareHeating(data, [old, next])).toThrow('Gesamtverbrauch leer');
+	});
+	it('takes kWh directly from an energy meter and rejects incompatible units', () => {
+		const { data, old, next, gas, split } = changeover();
+		data.items[0].fuelKwh = null;
+		gas.unit = 'kWh';
+		expect(prepareHeating(data, [old, next]).items.map((i) => i.fuelKwh)).toEqual([600, 400]);
+		split.meterId = '';
+		old.source = 'district';
+		expect(() => prepareHeating(data, [old, next])).toThrow('Kubikmeter');
+	});
+	it('does not round up the landlord CO₂ amount on both portions', () => {
+		const { data } = changeover();
+		data.items[0].co2Cost = 2;
+		const { property } = computeStatement(data);
+		expect(property.items.map((i) => i.co2?.co2Cost)).toEqual([1, 1]);
+		expect(property.landlordCo2Share).toBe(1);
+	});
+	it('uses the shared electric submeter and leaves the lighting amount on the original bill', () => {
+		const { data, old, next } = changeover();
+		data.categories.push({
+			id: 'light',
+			name: 'Beleuchtung',
+			betrkvItem: 11,
+			allocable: true,
+			consumptionBased: false
+		});
+		data.items.push(item('power', 30000, { categoryId: 'light' }));
+		data.meters.push({ ...meter('strom', null, 'heat', 200, 150), kind: 'electricity' });
+		old.bills.push({ ...bill('power', 'power'), powerMeterId: 'strom', electricityKwh: '1000' });
+		const { items, shares } = prepareHeating(data, [old, next]);
+		expect(
+			items.filter((i) => shares.get(i.id)?.receiptId === 'power').map((i) => i.amount)
+		).toEqual([4500, 1500]);
+		expect(items[1].amount).toBe(24000);
+		expect(items.reduce((s, i) => s + i.amount, 0)).toBe(130001);
+	});
+	it('handles a receipt spanning the settlement boundary without charging the outside share twice', () => {
+		const { data, old, next, split } = changeover();
+		const part1 = prepareHeating({ ...data, period: { start, end: old.end } }, [old]);
+		next.bills = old.bills;
+		const part2 = prepareHeating({ ...data, period: { start: change, end } }, [next]);
+		expect([part1.items[0].amount, part2.items[0].amount]).toEqual([60001, 40000]);
+		split.meterId = 'ha';
+		expect(() => prepareHeating({ ...data, period: { start: change, end } }, [next])).toThrow(
+			'Hauszähler'
+		);
+	});
+	it('rejects missing, estimated, inconsistent and foreign readings and a second assignment', () => {
+		const { data, old, next, gas, split } = changeover();
+		gas.readings[1].estimated = true;
+		expect(computeStatement(data).property.warnings).toContainEqual(
+			expect.objectContaining({
+				code: 'heating_setup',
+				blocking: true,
+				message: expect.stringContaining('Zwischenablesung')
+			})
+		);
+		gas.readings[1].estimated = false;
+		gas.readings[1].value = 1100;
+		expect(() => prepareHeating(data, [old, next])).toThrow('sinkt');
+		gas.readings.splice(1, 1);
+		expect(() => prepareHeating(data, [old, next])).toThrow('Zwischenablesung');
+		for (const id of ['other', 'ha', 'unknown']) {
+			split.meterId = id;
+			expect(() => prepareHeating(data, [old, next])).toThrow('Hauszähler');
+		}
+		split.meterId = '';
+		split.readings[change] = '900';
+		expect(() => prepareHeating(data, [old, next])).toThrow('aufeinander');
+		split.readings[change] = '1.000';
+		split.readings[end] = '1.000';
+		expect(() => prepareHeating(data, [old, next])).toThrow('kein Verbrauch');
+		split.readings[end] = '2.000';
+		next.bills = [bill('fuel')];
+		expect(() => prepareHeating(data, [old, next])).toThrow('mehrfach');
+		expect(() =>
+			readHeating(
+				JSON.stringify([
+					{ ...old, bills: [{ ...bill('fuel'), split: { ...split, readings: { bad: 123 } } }] }
+				])
+			)
+		).toThrow(HeatingError);
+	});
+	it('apportions the annual area fallback over the actual days of the reference year', () => {
+		const { data, old, next } = changeover();
+		for (const s of [old, next]) {
+			s.method = 'area';
+			s.source = 'gas';
+		}
+		const { reports } = prepareHeating(data, [old, next]);
+		expect(reports[0].waterKwh).toBeCloseTo(((32 * 100 * 181) / 365) * 1.11);
+		expect(reports[0].explanation.join(' ')).toContain('181/365 Tage');
+		expect(reports[0].waterKwh + reports[1].waterKwh).toBeCloseTo(3552);
+		const period = { start: '2024-01-01', end: '2024-02-29' };
+		const leap = system({ ...period, method: 'area' });
+		data.items[0].periodStart = period.start;
+		data.items[0].periodEnd = period.end;
+		expect(prepareHeating({ ...data, period }, [leap]).reports[0].waterKwh).toBeCloseTo(
+			(3200 * 60) / 366
+		);
+	});
+});
+
+describe('hybrid heat generation for the same flats', () => {
+	function setup() {
+		const hybrid = system({
+			source: 'hybrid',
+			hybridBasis: 'Zwei Wärmezähler am gemeinsamen Pufferspeicher.',
+			generators: [
+				{ id: 'g', name: 'Spitzenlast', source: 'gas', meterId: 'g-out', kwh: '' },
+				{ id: 'p', name: 'Grundlast', source: 'pump', meterId: '', kwh: '6000' }
+			],
+			bills: [
+				{ ...bill('fuel'), generatorId: 'g' },
+				{ ...bill('electric'), generatorId: 'p' }
+			]
+		});
+		const data = input([hybrid]);
+		data.items.push(item('electric', 50000, { fuelKwh: 1800 }));
+		data.meters.push(meter('g-out', null, 'heat', 4000));
+		return { data, hybrid };
+	}
+	it('pools useful heat, not electricity and fuel inputs, and applies the shared hot water meter once', () => {
+		const { data } = setup();
+		const { leases, property } = computeStatement(data);
+		expect(property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(property.heating).toMatchObject([
+			{ totalKwh: 10000, waterKwh: 2500, water: 37500, heat: 112500 }
+		]);
+		expect(leases[0].heatingNotes?.join(' ')).toContain('Pufferspeicher');
+		expect(leases[0].heatingNotes?.join(' ')).toContain('6.000 kWh abgegebene Wärme');
+		expect(leases[0].costsTotal + leases[1].costsTotal).toBe(150000);
+	});
+	it('supports a tank as one generator without valuing the other input as a delivery', () => {
+		const { data, hybrid } = setup();
+		hybrid.generators![0].source = 'oil';
+		hybrid.bills[0].quantity = '1000';
+		hybrid.closing = '300';
+		data.items[0].fuel = 'oil';
+		const result = prepareHeating(data, [hybrid]);
+		expect(result.items.map((i) => i.amount)).toEqual([70000, 50000]);
+		expect(result.reports[0]).toMatchObject({
+			stock: 'oil',
+			totalKwh: 10000,
+			closing: [{ quantity: '300', cost: '300,00' }]
+		});
+	});
+	it('requires the technical basis, compatible assignments and independent output meters', () => {
+		const { data, hybrid } = setup();
+		const [first, second] = hybrid.generators!;
+		for (const extra of [
+			{ hybridBasis: '' },
+			{ generators: [first] },
+			{ generators: [first, first] },
+			{ generators: [first, { ...second, meterId: first.meterId }] },
+			{ generators: [first, { ...second, kwh: '' }] },
+			{ bills: [bill('fuel')] },
+			{ meterId: 'g-out' }
+		]) {
+			expect(() => prepareHeating(data, [{ ...hybrid, ...extra }])).toThrow(HeatingError);
+		}
+		expect(() =>
+			readHeating(JSON.stringify([{ ...hybrid, generators: [{ ...first, source: 'hybrid' }] }]))
+		).toThrow(HeatingError);
 	});
 });

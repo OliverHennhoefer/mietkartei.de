@@ -12,7 +12,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Neu
 
-- Unter **Betriebskosten → Abrechnungen → Heizkosten aufteilen** trennst du bei einer eigenen Anlage die Kosten für Heizung und Warmwasser nach § 9 HeizkostenV. Der Entwurf berücksichtigt Betriebsstrom, Heizöl- und Pelletvorräte, getrennte Abrechnungskreise und einen Kesseltausch im laufenden Jahr. Der Rechenweg steht auch im Mieter-PDF. Für fertige Messdienstabrechnungen bleibt **Beträge je Einheit** verfügbar.
+- Unter **Betriebskosten → Abrechnungen → Heizkosten aufteilen** trennst du bei einer eigenen Anlage die Kosten für Heizung und Warmwasser nach § 9 HeizkostenV. Der Entwurf berücksichtigt Betriebsstrom, Heizöl- und Pelletvorräte, getrennte Abrechnungskreise und Hybridanlagen mit gemeinsamem Heizkreis. Bei einem Kesseltausch teilt mietkartei eine durchgehende Rechnung anhand der Zwischenablesung auf. Einen ausgewiesenen Grundpreis und die jährliche Flächenformel rechnet mietkartei für Teilzeiträume tageweise um. Der Rechenweg steht auch im Mieter-PDF. Für fertige Messdienstabrechnungen bleibt **Beträge je Einheit** verfügbar.
 
 ## [0.16.0] - 2026-12-24
 

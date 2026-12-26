@@ -311,6 +311,7 @@ export type StatementWarning = {
 };
 
 export type Co2Disclosure = {
+	fromSplitBill?: boolean;
 	/** Only the consumed fraction of a delivery is in this statement. */
 	fromStock?: boolean;
 	fuel: Fuel;
@@ -1646,6 +1647,7 @@ export function computeStatement(
 	}
 	const heatingContexts = new Map<HeatingReport, Context>();
 	const commonCosts = new Map<HeatingReport, number>();
+	const splitCo2Costs = new Map<string, number>();
 	const items: PropertyItem[] = [];
 	let nonAllocableTotal = 0;
 	let allocableTotal = 0;
@@ -1785,7 +1787,7 @@ export function computeStatement(
 				code: 'heating_co2',
 				blocking: false,
 				itemId: item.id,
-				href: system.opening ? undefined : `/betriebskosten/belege/${item.id}`,
+				href: system.opening ? undefined : `/betriebskosten/belege/${system.receiptId ?? item.id}`,
 				message: `Für „${item.description}“ fehlen CO₂-Angaben. Prüfe die Menge und die Kosten. Ohne diese Angaben bleibt der Vermieteranteil für diesen Brennstoff unberücksichtigt.`
 			});
 		}
@@ -1850,12 +1852,19 @@ export function computeStatement(
 				area,
 				use: input.property.buildingUse
 			});
+			// The rounded landlord deduction for a receipt must not change when
+			// that receipt becomes several rows in the same billing circle.
+			if (system?.split) {
+				const id = system.receiptId ?? item.id;
+				const previous = splitCo2Costs.get(id) ?? 0;
+				const share = (amount: number) => proRata(amount, split.landlordPercent, 100);
+				split.landlordAmount = share(previous + co2Cost) - share(previous);
+				split.tenantAmount = co2Cost - split.landlordAmount;
+				splitCo2Costs.set(id, previous + co2Cost);
+			}
 			co2 = {
-				...(system &&
-					system.role === 'fuel' &&
-					(system.report.source === 'oil' || system.report.source === 'pellets') && {
-						fromStock: true
-					}),
+				...(system?.stock && { fromStock: true }),
+				...(system?.split && { fromSplitBill: true }),
 				fuel: item.fuel,
 				fuelKwh: item.fuelKwh,
 				co2Kg: item.co2Kg,

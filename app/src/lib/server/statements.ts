@@ -486,7 +486,12 @@ async function previousPeriod(
 	}
 	const fuelStocks = result.heating
 		?.filter((system) => system.closing.length && addDays(system.end, 1) === start)
-		.map(({ name, source, circleId, closing }) => ({ name, source, circleId, closing }));
+		.map(({ name, source, stock, circleId, closing }) => ({
+			name,
+			source: stock ?? source,
+			circleId,
+			closing
+		}));
 	return {
 		...(fuelStocks?.length && { fuelStocks }),
 		start: row.periodStart,

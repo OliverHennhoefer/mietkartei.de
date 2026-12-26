@@ -93,7 +93,9 @@ Im Entwurf öffnest du **Heizkosten aufteilen**. Wähle die Anlage und ordne ihr
 
 Die gemeinsamen Kosten betragen nach Abzug des CO₂-Anteils des Vermieters 1.500 €. Von 15.000 kWh entfallen 3.000 kWh auf Warmwasser. Das sind 20 %. Damit gehen 300 € in die Warmwasserabrechnung und 1.200 € in die Heizkostenabrechnung. Eine zusätzliche Rechnung über 80 € nur für die Heizung erhöht allein den Heizkostenanteil auf 1.280 €. Erst jetzt kommen die beiden Umlageschlüssel zum Einsatz.
 
-Bei unzumutbar hohem Messaufwand erlaubt [§ 9 Abs. 2 HeizkostenV](https://www.gesetze-im-internet.de/heizkostenv/__9.html) die Ersatzberechnung aus gemessenem Warmwasservolumen und mittlerer Temperatur. Fehlen ausnahmsweise beide Messmöglichkeiten, kannst du für ein volles Jahr die versorgte Wohn- oder Nutzfläche verwenden. Gib jeweils den Grund an. Er erscheint im Mieter-PDF. Die Faktoren für brennwertbezogenes Erdgas, gewerbliche Wärmelieferung und monovalente Wärmepumpen gelten nur für diese Ersatzberechnungen. Für die Verteilung in den Wohnungen brauchst du weiterhin Verbrauchswerte.
+Bei unzumutbar hohem Messaufwand erlaubt [§ 9 Abs. 2 HeizkostenV](https://www.gesetze-im-internet.de/heizkostenv/__9.html) die Ersatzberechnung aus gemessenem Warmwasservolumen und mittlerer Temperatur. Fehlen ausnahmsweise beide Messmöglichkeiten, kannst du die versorgte Wohn- oder Nutzfläche verwenden. Gib jeweils den Grund an. Er erscheint im Mieter-PDF. Die Faktoren für brennwertbezogenes Erdgas, gewerbliche Wärmelieferung und monovalente Wärmepumpen gelten nur für diese Ersatzberechnungen. Für die Verteilung in den Wohnungen brauchst du weiterhin Verbrauchswerte.
+
+Bei der Flächenformel rechnet mietkartei die 32 kWh je m² und Jahr zeitanteilig um. Für einen Kessel, der vom 1. Januar bis 30. Juni 2025 in Betrieb war, zählen 181 von 365 Tagen. Als Bezugsjahr gelten die zwölf Monate ab Beginn der Abrechnung. Enthalten sie einen Schalttag, sind es 366 Tage. Für den Nachfolger zählt nur die verbleibende Zeit. Ein gemessener Verbrauch für einen Teilzeitraum wird unverändert übernommen.
 
 #### Heizöl und Pellets
 
@@ -103,9 +105,26 @@ Erfasse jede Lieferung mit ihrem Rechnungsbetrag als Beleg. Ergänze bei der Anl
 
 Eine eigene Rechnung für den Betriebsstrom ordnest du als Heizkostenbeleg mit der Verwendung **Betriebsstrom** zu. Steht der Strom für die Heizung auf der Rechnung für die Beleuchtung, wähle diesen Beleg. Gib die gesamten kWh an und wähle den Stromzähler der Heizung oder trage dessen Verbrauch ein. Bei 200 von 1.000 kWh und 300 € Gesamtkosten gehen 60 € an die Anlage. Die übrigen 240 € werden nach dem bisherigen Schlüssel für Beleuchtung verteilt. Erstelle dafür keinen zweiten Beleg.
 
-#### Mehrere Anlagen und Kesseltausch
+#### Eine Rechnung für zwei Kessel
 
-Für gleichzeitig betriebene Anlagen brauchst du getrennte Abrechnungskreise mit den jeweils versorgten Wohnungen. Wähle den betreffenden Kreis schon am Beleg. Bei einem Kesseltausch trägst du beim alten Kessel den letzten Betriebstag ein und legst den Nachfolgekessel ab dem nächsten Tag an. Erfasse die Ablesungen am Wechseltermin und ordne jeder Anlage die Kosten ihres Zeitraums zu. Eine periodenübergreifende Rechnung musst du anhand der Ablesung bzw. der Lieferantenabrechnung vorher aufteilen. Parallele Wärmeerzeuger für dieselben Wohnungen, etwa eine Hybridanlage, sind damit nicht abgedeckt.
+Der alte Gaskessel läuft bis zum 30. Juni, der neue ab dem 1. Juli. Der Versorger schickt eine Jahresrechnung über 1.250 €. Du erfasst sie einmal.
+
+1. Ordne die Rechnung dem alten Kessel zu. Trage unter **In Betrieb bis** den 30. Juni ein und klicke auf **Nachfolgekessel ab 01.07. anlegen**. Prüfe den Zeitraum, die Wärmeerzeugung und die Schlüssel des Nachfolgers.
+2. Prüfe unter **Hauszähler für die Rechnung**, ob der richtige Zähler gewählt ist. Die Ablesungen am Anfang, beim Wechsel und am Ende müssen zum selben Zähler gehören. Ein am letzten Betriebstag erfasster Schlussstand zählt auch als Anfangsstand des Nachfolgers. Ohne hinterlegten Hauszähler kannst du die drei Stände direkt eintragen. Prüfe auch die Zwischenablesungen der Wohnungszähler. Sie bestimmen die Anteile der einzelnen Wohnungen.
+3. Stehen auf der Rechnung ein Grundpreis und ein Verbrauchspreis, trägst du den enthaltenen Grundpreis für den gesamten Rechnungszeitraum ein. mietkartei verteilt ihn nach Tagen und den Rest nach Verbrauch. Ohne Grundpreis verteilt sich der Rechnungsbetrag vollständig nach Verbrauch. Bei einem Gaszähler in m³ übernimmt mietkartei die kWh für die Warmwasseraufteilung aus dem Beleg. Fehlen sie dort, ergänze die kWh der gesamten Rechnung.
+4. Prüfe den Rechenweg für beide Kessel. Bei Zählerständen von 1.000, 1.600 und 2.000 m³ entfallen 600 m³ auf den alten und 400 m³ auf den neuen Kessel. Ohne Grundpreis sind das 750 € und 500 €. Klicke **In den Entwurf übernehmen**. Beide Anteile führen zum selben Originalbeleg.
+
+Fehlt eine Zwischenablesung, ist sie geschätzt oder sinkt der Stand, prüfe die Messwerte. Für einen durchlaufenden Zähler gelten dieselben Schritte bei mehreren aufeinanderfolgenden Wechseln oder einer Rechnung über die Abrechnungsgrenze. In der angrenzenden Abrechnung wählst du denselben Beleg und Zähler. Wurde der Zähler selbst gewechselt, verwende die getrennten Verbrauchsangaben des Versorgers. Bei Heizöl und Pellets zählt die gelieferte Menge im Lager. Ordne die Lieferung nach Datum zu und erfasse den Restbestand beim Wechsel.
+
+#### Mehrere Heizungen und Hybridanlagen
+
+Versorgen die Heizungen verschiedene Wohnungen, wählst du je Anlage und Beleg den passenden **Abrechnungskreis**.
+
+Speisen etwa Gaskessel und Wärmepumpe gemeinsam dieselben Wohnungen, wähle **Hybridanlage mit gemeinsamem Heizkreis**. Erfasse jeden Wärmeerzeuger mit einem eigenen Namen. Wähle je Erzeuger den Wärmezähler am Ausgang oder trage die gemessene abgegebene Wärmemenge ein. Ordne die Brennstoff- und Stromrechnungen dem jeweiligen Erzeuger zu. Den Strom zum Heizen mit der Wärmepumpe erfasst du als **Brennstoff oder Wärme**, den Strom für die Umwälzpumpe als **Betriebsstrom**.
+
+Liefern der Kessel 4.000 kWh und die Wärmepumpe 6.000 kWh Wärme, stehen zusammen 10.000 kWh zur Verfügung. 2.500 kWh für Warmwasser entsprechen 25 % der gemeinsamen Kosten. Der Stromverbrauch der Wärmepumpe geht in die Kosten ein. Für die Quote zählt ihre Wärmeabgabe. Die Korrektur für eine monovalente Wärmepumpe entfällt.
+
+Prüfe bei gemeinsamer Warmwasserbereitung anhand des Messkonzepts, ob die Aufteilung nach abgegebener Wärme für deine Anlage den anerkannten Regeln der Technik entspricht (§ 9 Abs. 1 HeizkostenV). Begründe sie unter **Technische Grundlage der Aufteilung**. Der Text erscheint in der Abrechnung. Für getrennte Wärmeströme mit abweichenden Verteilungsregeln kannst du die fertigen Beträge des Messdienstes je Einheit verwenden.
 
 ## 4. Freigeben und zustellen
 

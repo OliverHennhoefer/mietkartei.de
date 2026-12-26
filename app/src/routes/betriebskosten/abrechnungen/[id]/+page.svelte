@@ -231,7 +231,7 @@
 				{#each system.closing as lot, i (i)}
 					<p>
 						Restbestand {i + 1} · {lot.quantity.replace('.', ',')}
-						{system.source === 'oil' ? 'l' : 'kg'} · {lot.cost} €
+						{(system.stock ?? system.source) === 'oil' ? 'l' : 'kg'} · {lot.cost} €
 					</p>
 				{/each}
 				<p class="muted small">
