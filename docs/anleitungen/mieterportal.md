@@ -5,7 +5,7 @@ description: "Wie du deinen Mietern über einen geheimen Link ihre Nebenkostenab
 
 # Mieterportal
 
-Über das **Mieterportal** sehen deine Mieter ihre Betriebskostenabrechnungen und die Dokumente, die du für sie freigibst. Sie melden dort Zählerstände und Schäden, ohne ein Konto anzulegen. Jeder Mietvertrag hat seinen eigenen geheimen Link, den alle Mieter des Vertrags gemeinsam nutzen.
+Über das **Mieterportal** sehen deine Mieter ihre Betriebskostenabrechnungen und die Dokumente, die du für sie freigibst. Sie können Fragen zur Abrechnung stellen, Belegeinsicht anfordern, Einwendungen einreichen sowie Zählerstände und Schäden melden. Jeder Mietvertrag hat einen eigenen geheimen Link. Wer ihn hat, kann auch die Nachrichten und Antworten zu diesem Vertrag lesen.
 
 ## 1. Link erstellen und weitergeben
 
@@ -21,11 +21,29 @@ Der Link gilt, solange der Mietvertrag läuft, und noch zwölf Monate nach seine
 
 ## 2. Was die Mieter sehen
 
-- **Abrechnungen:** jede freigegebene Betriebskostenabrechnung des Mietvertrags als PDF, sobald du auf der Abrechnung die Zustellung eingetragen hast. Das Portal ersetzt die Zustellung nicht: Die Abrechnung muss den Mieter weiterhin in Textform erreichen, etwa per Post oder E-Mail.
-- **Dokumente:** nur die Dokumente des Mietvertrags, die du im Reiter **Mieterportal** mit einem Haken freigibst, etwa den unterschriebenen Mietvertrag, das Übergabeprotokoll oder die Hausordnung. Alles andere bleibt für die Mieter unsichtbar.
+- Unter **Abrechnungen** erscheint jede freigegebene Betriebskostenabrechnung dieses Mietvertrags mit ihren Positionen und als PDF, sobald du die Zustellung eingetragen hast. Schicke die Abrechnung weiterhin in Textform, etwa per Post oder E-Mail.
+- Unter **Dokumente** erscheinen die Vertragsdokumente, die du im Reiter **Mieterportal** mit einem Haken freigibst, etwa der unterschriebene Mietvertrag, das Übergabeprotokoll oder die Hausordnung.
 - **Meldungen:** ihre Schadensmeldungen mit dem Stand „in Bearbeitung“ oder „erledigt“ und die Zählerstände, die du noch nicht übernommen hast.
 
-Mietkonto, Zahlungen, Notizen und Daten anderer Mieter zeigt das Portal nicht.
+Mietkonto, einzelne Zahlungen und interne Notizen bleiben privat.
+
+### Anliegen zur Abrechnung beantworten
+
+Nach Zustellung einer Korrektur trägt die ältere Fassung den Hinweis **Durch Korrektur ersetzt**. Wenn sich wegen der Abrechnungsfrist nur ein Teil der rechnerischen Nachzahlung verlangen lässt oder sie ganz entfällt, zeigt die Detailseite die rechnerische Differenz und das begrenzte Ergebnis getrennt. Das Ergebnis berücksichtigt keine späteren Zahlungen auf dem Mietkonto.
+
+Über den Namen der Abrechnung sehen die Mieter die Gesamtkosten, den Umlageschlüssel und ihren Anteil je Position. **Zu dieser Position schreiben** wählt die Position im Formular aus. Für eine Frage zu den Vorauszahlungen wählen sie **Gesamte Abrechnung**. Unter **Art des Anliegens** unterscheiden sie zwischen Rückfrage, Belegeinsicht und Einwendung. Zu jeder Nachricht stehen Name und Eingangszeit im Portal.
+
+Ein offenes Anliegen erscheint unter **Aufgaben**. Der Link führt zum Mietvertrag und dort zu **Abrechnungen im Mieterportal**. Prüfe die Position und schreibe deine Antwort. **Antwort veröffentlichen** zeigt sie im Portal und erledigt die Erinnerung. Pro Nachricht kannst du eine Antwort veröffentlichen. Die Mieter rufen sie über denselben Link ab. mietkartei verschickt keine E-Mail.
+
+Ein Anliegen ändert weder die Abrechnung noch die Buchungen auf dem Mietkonto. Falls nötig, erstelle eine [Korrektur der Abrechnung](nebenkostenabrechnung.md). Die Nachrichten zur alten Fassung bleiben dort erhalten. Pro Abrechnung und Mietvertrag können bis zu 20 Anliegen gleichzeitig offen sein. Ist der Link nicht mehr gültig oder ist die Grenze erreicht, können sich die Mieter direkt an dich wenden.
+
+### Einzelne Belege freigeben
+
+Öffne unter **Abrechnungen im Mieterportal** die gewünschte Fassung. Unter **Belegeinsicht** stehen die Dateien zu den abgerechneten Positionen. Dateien mit zusätzlicher Zuordnung zu einer Person, Einheit, Aufgabe oder einem Mietvertrag stehen hier nicht zur Auswahl.
+
+1. Öffne die Datei über ihren Namen und prüfe sie auf personenbezogene Daten Dritter. Lade bei Bedarf beim Beleg eine geschwärzte Kopie hoch.
+2. Wähle **Beleg freigeben** für genau die geprüfte Datei. Sie erscheint an ihrer Position und nur in dieser Fassung für diesen Mietvertrag. Andere Dateien und spätere Korrekturen bleiben gesperrt.
+3. Mit **Freigabe aufheben** sperrst du auch den direkten Downloadlink. Bereits heruntergeladene Kopien bleiben beim Empfänger. Eine neue Zuordnung der Datei beendet die Belegfreigabe ebenfalls.
 
 ## 3. Gemeldete Zählerstände übernehmen
 

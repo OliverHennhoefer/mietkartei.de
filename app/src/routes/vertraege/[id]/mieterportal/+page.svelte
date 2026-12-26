@@ -4,6 +4,7 @@
 	import Badge from '#lib/components/Badge.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
+	import Statements from './Statements.svelte';
 	import { dayOf, formatDate } from '#lib/dates.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
 	import { PORTAL_MONTHS_AFTER_END } from '#lib/domain/tenant-portal.ts';
@@ -89,6 +90,10 @@
 		</div>
 	{/if}
 </div>
+
+{#if data.statements.length}
+	<Statements statements={data.statements} {viewer} {form} />
+{/if}
 
 <h2>Gemeldete Zählerstände</h2>
 {#if data.meterReports.length === 0}

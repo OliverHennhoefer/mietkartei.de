@@ -2,6 +2,12 @@ import { error, fail } from '@sveltejs/kit';
 import { portalOpenUntil, portalPath } from '#lib/domain/tenant-portal.ts';
 import { listDocuments } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
+import { formId } from '#lib/forms/fields.ts';
+import {
+	listPortalStatements,
+	replyToInquiry,
+	setReceiptShared
+} from '#lib/server/portal-statements.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import {
 	acceptMeterReport,
@@ -20,14 +26,16 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, parent }) => {
 	const accountId = requireAccount(locals);
 	const { lease } = await parent();
-	const [link, documents, meterReports, damages] = await Promise.all([
+	const [link, documents, meterReports, damages, statements] = await Promise.all([
 		portalLink(locals.db, accountId, lease.id),
 		listDocuments(locals.db, accountId, { leaseId: lease.id }),
 		listMeterReports(locals.db, accountId, lease.id),
-		listDamageReports(locals.db, accountId, lease.id)
+		listDamageReports(locals.db, accountId, lease.id),
+		listPortalStatements(locals.db, accountId, lease.id)
 	]);
 	return {
 		link,
+		statements,
 		openUntil: portalOpenUntil(lease.endDate),
 		documents: documents.map((document) => ({
 			id: document.id,
@@ -47,12 +55,45 @@ async function leaseOf(locals: App.Locals, id: string) {
 	return lease;
 }
 
-const idOf = (form: FormData, name: string) => {
-	const value = form.get(name);
-	return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : null;
-};
-
 export const actions: Actions = {
+	reply: async ({ locals, params, request }) => {
+		const form = await request.formData();
+		const inquiryId = formId(form, 'inquiryId');
+		if (!inquiryId) error(400, 'Bitte wähle ein Anliegen.');
+		const value = form.get('reply');
+		const reply = typeof value === 'string' ? value.trim() : '';
+		if (!reply || reply.length > 2000)
+			return fail(400, {
+				inquiryId,
+				replyError: 'Bitte gib eine Antwort mit höchstens 2000 Zeichen ein.'
+			});
+		if (!(await replyToInquiry(locals.db, auditContext(locals), params.id, inquiryId, reply)))
+			return fail(409, {
+				inquiryId,
+				replyError: 'Das Anliegen wurde bereits beantwortet oder ist nicht mehr verfügbar.'
+			});
+		return { replied: inquiryId };
+	},
+	receipt: async ({ locals, params, request }) => {
+		const form = await request.formData();
+		const resultId = formId(form, 'resultId');
+		const documentId = formId(form, 'documentId');
+		const shared = form.get('shared');
+		if (!resultId || !documentId || (shared !== '0' && shared !== '1'))
+			error(400, 'Bitte wähle einen Beleg und eine Abrechnung.');
+		if (
+			!(await setReceiptShared(
+				locals.db,
+				auditContext(locals),
+				params.id,
+				resultId,
+				documentId,
+				shared === '1'
+			))
+		)
+			error(404, 'Diesen Beleg gibt es in der Abrechnung nicht.');
+		return { receipt: documentId, resultId };
+	},
 	link: async ({ locals, params, url }) => {
 		const lease = await leaseOf(locals, params.id);
 		const { token } = await createPortalLink(locals.db, auditContext(locals), lease);
@@ -65,7 +106,7 @@ export const actions: Actions = {
 	},
 	share: async ({ locals, params, request }) => {
 		const form = await request.formData();
-		const documentId = idOf(form, 'documentId');
+		const documentId = formId(form, 'documentId');
 		if (!documentId) error(400, 'Bitte gib an, welches Dokument gemeint ist.');
 		const shared = form.get('shared') === '1';
 		if (
@@ -76,7 +117,7 @@ export const actions: Actions = {
 		return { shared };
 	},
 	accept: async ({ locals, params, request }) => {
-		const reportId = idOf(await request.formData(), 'reportId');
+		const reportId = formId(await request.formData(), 'reportId');
 		if (!reportId) error(400, 'Bitte gib an, welcher Zählerstand gemeint ist.');
 		const outcome = await acceptMeterReport(locals.db, auditContext(locals), params.id, reportId);
 		if (outcome === 'missing') error(404, 'Diesen gemeldeten Zählerstand gibt es nicht mehr.');
@@ -90,7 +131,7 @@ export const actions: Actions = {
 		return { accepted: true };
 	},
 	discard: async ({ locals, params, request }) => {
-		const reportId = idOf(await request.formData(), 'reportId');
+		const reportId = formId(await request.formData(), 'reportId');
 		if (!reportId) error(400, 'Bitte gib an, welcher Zählerstand gemeint ist.');
 		if (!(await discardMeterReport(locals.db, auditContext(locals), params.id, reportId))) {
 			error(404, 'Diesen gemeldeten Zählerstand gibt es nicht mehr.');

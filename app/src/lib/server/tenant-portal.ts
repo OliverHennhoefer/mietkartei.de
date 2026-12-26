@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, gt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, or, gt } from 'drizzle-orm';
 import { formatDate, today, type IsoDate } from '../dates';
 import { storedMimeType } from '../domain/documents';
 import { periodLabel } from '../domain/statement';
@@ -19,6 +19,7 @@ import {
 	documents,
 	meters,
 	operatingCostStatements,
+	statementInquiries,
 	statementResults,
 	tasks,
 	tenantMeterReports,
@@ -26,6 +27,7 @@ import {
 } from './db/schema';
 import { getDocument, openDocument, storeDocument, type DocumentError } from './documents';
 import { getLease, leaseLabel, type LeaseSummary } from './leases';
+import { deliveredToLease, portalSettlement } from './portal-statements';
 import { createReading, meterLabel } from './operating-costs/meters';
 import { assertQuota } from './quotas';
 
@@ -178,8 +180,11 @@ export type PortalStatement = {
 	id: string;
 	period: string;
 	version: number;
-	balance: number;
+	claim: number;
+	superseded: boolean;
 	deliveredOn: IsoDate;
+	inquiries: number;
+	replies: number;
 };
 
 export type PortalView = {
@@ -210,7 +215,9 @@ export async function portalView(
 			db
 				.select({
 					id: statementResults.id,
-					balance: statementResults.balance,
+					...portalSettlement(db),
+					inquiries: count(statementInquiries.id),
+					replies: count(statementInquiries.repliedAt),
 					deliveredOn: statementResults.deliveredOn,
 					periodStart: operatingCostStatements.periodStart,
 					periodEnd: operatingCostStatements.periodEnd,
@@ -221,14 +228,15 @@ export async function portalView(
 					operatingCostStatements,
 					eq(statementResults.statementId, operatingCostStatements.id)
 				)
-				.where(
+				.leftJoin(
+					statementInquiries,
 					and(
-						eq(statementResults.accountId, accountId),
-						eq(statementResults.leaseId, lease.id),
-						eq(operatingCostStatements.status, 'approved'),
-						isNotNull(statementResults.deliveredOn)
+						eq(statementInquiries.accountId, accountId),
+						eq(statementInquiries.resultId, statementResults.id)
 					)
 				)
+				.where(deliveredToLease(accountId, lease.id))
+				.groupBy(statementResults.id)
 				.orderBy(desc(operatingCostStatements.periodEnd), desc(operatingCostStatements.version)),
 			db
 				.select({
@@ -288,7 +296,10 @@ export async function portalView(
 			id: row.id,
 			period: periodLabel(row.periodStart, row.periodEnd),
 			version: row.version,
-			balance: row.balance,
+			claim: row.claim,
+			superseded: row.superseded,
+			inquiries: row.inquiries,
+			replies: row.replies,
 			deliveredOn: row.deliveredOn!
 		})),
 		documents: documentRows,
@@ -317,15 +328,7 @@ export async function portalStatement(
 			operatingCostStatements,
 			eq(statementResults.statementId, operatingCostStatements.id)
 		)
-		.where(
-			and(
-				eq(statementResults.accountId, accountId),
-				eq(statementResults.id, resultId),
-				eq(statementResults.leaseId, lease.id),
-				eq(operatingCostStatements.status, 'approved'),
-				isNotNull(statementResults.deliveredOn)
-			)
-		);
+		.where(deliveredToLease(accountId, lease.id, resultId));
 	return row ? { statementId: row.statementId, leaseId: lease.id } : undefined;
 }
 

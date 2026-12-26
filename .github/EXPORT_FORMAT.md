@@ -896,6 +896,36 @@ A Zählerstand a tenant reported in the Mieterportal, until the landlord takes i
 | `documentId` | text                 |          | References `documents.id`. |
 | `createdAt`  | timestamp (ISO 8601) |          |                            |
 
+### `statement_inquiries`
+
+A tenant's message about one delivered statement version and the landlord's public reply.
+
+| Field       | Type                                  | Required | Description                                                        |
+| ----------- | ------------------------------------- | -------- | ------------------------------------------------------------------ |
+| `id`        | text                                  |          |                                                                    |
+| `accountId` | text                                  | yes      | References `accounts.id`.                                          |
+| `resultId`  | text                                  | yes      | References `statement_results.id`.                                 |
+| `itemId`    | text                                  |          | A line in the frozen lease result. Null means the whole statement. |
+| `kind`      | `question`, `inspection`, `objection` | yes      |                                                                    |
+| `reporter`  | text                                  | yes      |                                                                    |
+| `message`   | text                                  | yes      |                                                                    |
+| `createdAt` | timestamp (ISO 8601)                  |          |                                                                    |
+| `reply`     | text                                  |          |                                                                    |
+| `repliedAt` | timestamp (ISO 8601)                  |          |                                                                    |
+
+### `statement_receipt_shares`
+
+Permission to view one receipt in one lease's delivered statement version.
+
+| Field        | Type                 | Required | Description                        |
+| ------------ | -------------------- | -------- | ---------------------------------- |
+| `id`         | text                 |          |                                    |
+| `accountId`  | text                 | yes      | References `accounts.id`.          |
+| `resultId`   | text                 | yes      | References `statement_results.id`. |
+| `documentId` | text                 | yes      | References `documents.id`.         |
+| `costItemId` | text                 | yes      | References `cost_items.id`.        |
+| `createdAt`  | timestamp (ISO 8601) |          |                                    |
+
 ### `association_statements`
 
 Hausgeldabrechnung of an Eigentumswohnung for one Wirtschaftsjahr, as the Verwalter sent it: the unit's share of the costs, split into what may be passed on to the tenant, what may not and the Zuführung zur Erhaltungsrücklage, and the Hausgeld due under the Wirtschaftsplan. The app sets it against the Hausgeld paid (expenses of category association_fee) and the Belege taken over from it. Amounts in cents.
