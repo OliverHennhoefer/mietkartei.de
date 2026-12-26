@@ -58,9 +58,36 @@ Eine Darlehensrate enthält Zinsen und Tilgung. Abziehbar sind nur die Zinsen. B
 
 Bei einer [Eigentumswohnung](eigentumswohnung.md) zählt das gezahlte Hausgeld ohne die Zuführung zur Erhaltungsrücklage. Die Aufteilung in umgelegte und nicht umgelegte Kosten und die Zuführung kommen aus der Hausgeldabrechnung des Wirtschaftsjahres. Was der Verwalter aus der Rücklage für Reparaturen ausgegeben hat, zählt im Jahr der Ausgabe als Erhaltungsaufwand. Fehlt die Hausgeldabrechnung, steht das Hausgeld voll in Zeile 76, und mietkartei weist darauf hin.
 
-## Für den Steuerberater
+## Einzelnes Objekt exportieren
 
 Mit **PDF** lädst du die Übersicht als Bericht herunter, mit den Zeilen, den Einnahmen je Mietvertrag, der AfA-Rechnung und den Hinweisen. **CSV** liefert dieselben Zahlen als Tabelle mit Semikolon und Dezimalkomma, die Excel und die meisten Programme direkt öffnen. Die Werte trägst du in ELSTER oder dein Steuerprogramm in die genannten Zeilen ein.
+
+## Steuerberaterpaket für alle Objekte
+
+Als Kontoinhaber öffnest du **Steuerberaterpaket für alle Objekte** auf der Seite **Steuer** oder **Steuerberaterpaket prüfen** unter **Bank → DATEV**. Wähle das Kalenderjahr und klicke auf **Anzeigen**. Das Paket umfasst deinen gesamten Bestand einschließlich archivierter Objekte.
+
+Unter **Offene Punkte** führt dich ein Klick zur betroffenen Buchung, zum Beleg oder zur Steuerübersicht. Prüfe zum Beispiel offene Bankumsätze, fehlende Gegenkonten und fehlende Angaben zu AfA oder Darlehenszinsen. Fehlt bei einer einzelnen Ausgabe die Datei, kannst du sie mit **Beleg hochladen** direkt ergänzen. Zahlen mehrere Abschläge eine Rechnung, hinterlegst du die Datei einmal am gemeinsamen Beleg.
+
+Bei einer Rechnung vergleicht mietkartei den Betrag mit allen verknüpften Zahlungen, auch denen aus anderen Jahren. Dafür zählt das Rechnungsdatum, ersatzweise das Ende des Leistungszeitraums. Eine Abweichung kann auch bedeuten, dass du die Rechnung erst später bezahlst.
+
+Mit **Paket herunterladen** erhältst du eine ZIP-Datei. Der Download ist auch mit offenen Punkten möglich. Die Übersicht im Paket nennt sie für die Kanzlei. Prüfe vor dem Weitergeben auch Namen und Beträge offener Umsätze auf einem gemischt genutzten Konto. mietkartei versendet das Paket nicht.
+
+| Datei | Inhalt |
+| --- | --- |
+| Übersicht als PDF | Umfang, offene Punkte und Hinweise zum Einlesen |
+| Anlage V je Objekt als PDF und CSV | Dieselben Werte wie unter **Steuer**, einschließlich der erfassten AfA, Zinsen und Erhaltungsaufwendungen |
+| Belegjournal | Eine Zeile je Ausgabe oder Erstattung im Zahlungsjahr, mit Dateipfad und gegebenenfalls der Zeile im DATEV-Stapel. Bei Ausgaben gibt es zusätzlich zur CSV ein PDF. |
+| Originale | Dateien direkt an der Ausgabe und am bezahlten Beleg. Eine Rechnung für mehrere Abschläge ist nur einmal enthalten. |
+| DATEV-Buchungsstapel und `Belege.zip` | Bankbuchungen und die mit ihnen verknüpften Originale, sofern vorhanden |
+| Stornoprotokoll als CSV | Bei Korrekturen die Zuordnungshistorie von Bankumsätzen mit aufgehobener Zuordnung sowie stornierte Sollstellungen mit Bezug zum ursprünglichen Betrag |
+
+### Übergabe an die Kanzlei
+
+Der [DATEV-Stapel](kontoauszuege-importieren.md) enthält nur zugeordnete Bankumsätze mit Kontonummern. Ohne Berater- und Mandantennummer, ohne geeignete Buchungen oder bei uneinheitlicher Sachkontenlänge erhältst du die übrigen Unterlagen ohne Stapel. Von Hand gebuchte Zahlungen ohne Bankumsatz zählen für die Steuerübersicht trotzdem.
+
+Ist einer Ausgabe genau eine PDF-, JPEG- oder PNG-Datei zugeordnet, verbindet das Feld **Beleglink** die Buchung mit dem Original in `Belege.zip`. Die Kanzlei entpackt das äußere Paket und übernimmt die innere `Belege.zip` unverändert mit dem DATEV Belegtransfer. Dateien ohne DATEV-Link stehen im Ordner `Originale`. Bei mehreren Dateien zu einer Ausgabe prüft die Kanzlei anhand des Journals, welche zu der Buchung gehört.
+
+Das Paket zeigt den aktuellen Stand. Bei einer erneuten Übergabe desselben Jahres muss die Kanzlei bereits eingelesene Buchungen abgleichen, damit sie nichts doppelt erfasst. Das Stornoprotokoll dient zur Prüfung. Es löst in DATEV keine automatischen Gegenbuchungen aus.
 
 ## Über die Schnittstelle
 

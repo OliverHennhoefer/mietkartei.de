@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Bank → DATEV** und in der **Steuerübersicht** können Kontoinhaber ein **Steuerberaterpaket** für alle Objekte prüfen und als ZIP herunterladen. Es bündelt die Anlagen V, das Belegjournal, Originaldateien und den DATEV-Buchungsstapel mit Beleglinks. Offene Punkte führen zur jeweiligen Buchung oder zum Beleg. Bei Korrekturen enthält das Paket ein Stornoprotokoll.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

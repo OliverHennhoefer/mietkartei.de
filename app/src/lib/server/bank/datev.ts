@@ -1,7 +1,8 @@
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
 import {
 	accountLengthOf,
 	datevBuchungsstapel,
+	type datevGapLabels,
 	windows1252,
 	type DatevBooking
 } from '../../domain/datev';
@@ -65,7 +66,7 @@ export async function setDatevNumbers(
 }
 
 /** Why an assigned transaction is not in the file. */
-export type DatevGap = 'no-ledger-number' | 'no-contra-account' | 'no-contra-number';
+export type DatevGap = keyof typeof datevGapLabels;
 
 export interface DatevSkipped {
 	id: string;
@@ -76,8 +77,14 @@ export interface DatevSkipped {
 	reason: DatevGap;
 }
 
+export type BankBooking = DatevBooking & {
+	bankTransactionId: string;
+	/** Each part of a split bank transaction can have a different receipt. */
+	expenseId: string | null;
+};
+
 export interface DatevExport {
-	bookings: DatevBooking[];
+	bookings: BankBooking[];
 	skipped: DatevSkipped[];
 	/** Sachkontenlänge, and the numbers of another length (DATEV would refuse them). */
 	accountLength: number;
@@ -100,10 +107,13 @@ export async function datevExport(
 		gte(bankTransactions.bookingDate, from),
 		lte(bankTransactions.bookingDate, to)
 	);
-	const part = (table: typeof payments | typeof expenses | typeof otherBookings) =>
+	const part = (
+		table: typeof payments | typeof expenses | typeof otherBookings | typeof depositTransactions
+	) =>
 		db
 			.select({
 				bankTransactionId: bankTransactions.id,
+				expenseId: table === expenses ? expenses.id : sql<null>`null`,
 				amount: table.amount,
 				contraAccountId: table.contraAccountId
 			})
@@ -124,33 +134,29 @@ export async function datevExport(
 				})
 				.from(bankTransactions)
 				.innerJoin(bankAccounts, eq(bankAccounts.id, bankTransactions.bankAccountId))
-				.where(inPeriod)
-				.orderBy(asc(bankTransactions.bookingDate), asc(bankTransactions.createdAt)),
+				.where(and(inPeriod, eq(bankAccounts.accountId, accountId)))
+				.orderBy(
+					asc(bankTransactions.bookingDate),
+					asc(bankTransactions.createdAt),
+					asc(bankTransactions.id)
+				),
 			db
 				.select({ id: contraAccounts.id, number: contraAccounts.number })
 				.from(contraAccounts)
 				.where(eq(contraAccounts.accountId, accountId)),
 			part(payments),
-			db
-				.select({
-					bankTransactionId: bankTransactions.id,
-					amount: depositTransactions.amount,
-					contraAccountId: depositTransactions.contraAccountId
-				})
-				.from(depositTransactions)
-				.innerJoin(bankTransactions, eq(depositTransactions.bankTransactionId, bankTransactions.id))
-				.where(and(eq(depositTransactions.accountId, accountId), inPeriod)),
+			part(depositTransactions),
 			part(expenses),
 			part(otherBookings)
 		]);
 	const numbers = new Map(contra.map((row) => [row.id, row.number]));
-	const parts = new Map<string, { amount: number; contraAccountId: string | null }[]>();
+	const parts = new Map<string, typeof expenseParts>();
 	for (const row of [...paymentParts, ...depositParts, ...expenseParts, ...otherParts]) {
 		const list = parts.get(row.bankTransactionId) ?? [];
 		list.push(row);
 		parts.set(row.bankTransactionId, list);
 	}
-	const bookings: DatevBooking[] = [];
+	const bookings: BankBooking[] = [];
 	const skipped: DatevSkipped[] = [];
 	for (const transaction of transactions) {
 		const own = parts.get(transaction.id) ?? [];
@@ -176,11 +182,17 @@ export async function datevExport(
 			skip('no-contra-number');
 			continue;
 		}
+		if (own.reduce((sum, row) => sum + Math.abs(row.amount), 0) !== Math.abs(transaction.amount)) {
+			skip('amount-mismatch');
+			continue;
+		}
 		// The parts hold amounts as the bookkeeping sees them; the bank's sign says Soll or Haben.
 		const sign = transaction.amount < 0 ? -1 : 1;
 		const text = [transaction.counterpartName, transaction.purpose].filter(Boolean).join(' ');
 		own.forEach((row, index) =>
 			bookings.push({
+				bankTransactionId: transaction.id,
+				expenseId: row.expenseId,
 				date: transaction.date,
 				amount: sign * Math.abs(row.amount),
 				account: transaction.ledgerNumber!,

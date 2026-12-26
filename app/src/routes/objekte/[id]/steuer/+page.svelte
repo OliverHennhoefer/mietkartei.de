@@ -68,6 +68,11 @@
 	<a class="button secondary small" href="/objekte/{property.id}/steuer/csv{query}" download
 		><Icon name="download" size={14} /> CSV</a
 	>
+	{#if data.role === 'owner'}
+		<a class="button secondary small" href="/bank/datev/paket{query}"
+			>Steuerberaterpaket für alle Objekte</a
+		>
+	{/if}
 </form>
 
 <Alert role="note">

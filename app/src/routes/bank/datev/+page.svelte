@@ -3,7 +3,8 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import { formatDate } from '#lib/dates.ts';
+	import { formatDate, today } from '#lib/dates.ts';
+	import { datevGapLabels } from '#lib/domain/datev.ts';
 	import { formatCentsSigned } from '#lib/money.ts';
 	import { pluralize } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -14,12 +15,6 @@
 	const values = $derived(form && 'values' in form ? form.values : undefined);
 	const ready = $derived(!!data.numbers.advisorNumber && !!data.numbers.clientNumber);
 	const query = $derived(`?von=${data.period.from}&bis=${data.period.to}`);
-
-	const reasons = {
-		'no-ledger-number': 'Die Bankverbindung hat keine Kontonummer.',
-		'no-contra-account': 'Ohne Gegenkonto gebucht.',
-		'no-contra-number': 'Das Gegenkonto hat keine Nummer.'
-	} as const;
 </script>
 
 <!-- The heading and the tab bar come from +layout.svelte; this page is the "DATEV" tab. -->
@@ -29,6 +24,15 @@
 	Kontonummer der Bankverbindung auf das Gegenkonto. Dein Steuerberater liest ihn in DATEV ein.
 	Mieten erscheinen getrennt nach Kaltmiete und Nebenkosten.
 </p>
+
+{#if data.role === 'owner' && data.period.from.slice(0, 4) <= today().slice(0, 4)}
+	<div class="toolbar">
+		<a class="button secondary" href="/bank/datev/paket?jahr={data.period.from.slice(0, 4)}">
+			Steuerberaterpaket prüfen
+		</a>
+		<span class="muted">Anlage V für alle Objekte, Belege und DATEV für ein ganzes Jahr</span>
+	</div>
+{/if}
 
 <h2>Beraternummer und Mandantennummer</h2>
 <form
@@ -110,7 +114,7 @@
 	{#if data.summary.skipped.length > 0}
 		<h2>Nicht im Stapel</h2>
 		<p class="muted">
-			Diese zugeordneten Umsätze fehlen, weil eine Kontonummer fehlt. Ergänze sie unter
+			Prüfe die Nummern unter
 			<a href="/bank/konten">Konten</a> oder <a href="/bank/gegenkonten">Gegenkonten</a>, oder öffne
 			den Umsatz und ordne ihn neu zu.
 		</p>
@@ -132,7 +136,7 @@
 							<td><a href="/bank?umsatz={row.id}">{row.counterpartName || 'Umsatz'}</a></td>
 							<td>{row.bankAccount}</td>
 							<td class="amount">{formatCentsSigned(row.amount)}</td>
-							<td>{reasons[row.reason]}</td>
+							<td>{datevGapLabels[row.reason]}</td>
 						</tr>
 					{/each}
 				</tbody>

@@ -1,7 +1,14 @@
 // The DATEV Buchungsstapel (format EXTF, version 700, category 21): the file a Steuerberater
 // imports into DATEV Rechnungswesen. One header line with Berater, Mandant, Wirtschaftsjahr and
-// period, one line of column names, then one line per booking. mietkartei writes the first 14
-// columns, which hold everything a bank booking needs; DATEV takes the rest as empty.
+// period, one line of column names, then one line per booking. Standalone exports end at column
+// 14. With a Belegarchiv, column 20 identifies the corresponding document in document.xml.
+
+export const datevGapLabels = {
+	'no-ledger-number': 'Die Bankverbindung hat keine Kontonummer.',
+	'no-contra-account': 'Ohne Gegenkonto gebucht.',
+	'no-contra-number': 'Das Gegenkonto hat keine Nummer.',
+	'amount-mismatch': 'Die Teilbeträge ergeben nicht den Bankumsatz.'
+};
 
 export interface DatevHeader {
 	/** Beraternummer of the Steuerberater, 1001 to 9999999. */
@@ -31,7 +38,18 @@ export interface DatevBooking {
 	contraAccount: string;
 	/** Buchungstext, cut to 60 characters. */
 	text: string;
+	/** GUID of the document in the accompanying DATEV Belegarchiv. */
+	receiptGuid?: string;
 }
+
+const receiptColumns = [
+	'Postensperre',
+	'Diverse Adressnummer',
+	'Geschäftspartnerbank',
+	'Sachverhalt',
+	'Zinssperre',
+	'Beleglink'
+];
 
 export const datevColumns = [
 	'Umsatz (ohne Soll/Haben-Kz)',
@@ -113,9 +131,12 @@ export function datevHeaderLine(header: DatevHeader): string {
 	].join(';');
 }
 
-export function datevBookingLine(booking: DatevBooking): string {
+export function datevBookingLine(
+	booking: DatevBooking,
+	withReceipts = !!booking.receiptGuid
+): string {
 	const [, month, day] = booking.date.split('-');
-	return [
+	const fields = [
 		amountOf(booking.amount),
 		booking.amount >= 0 ? '"S"' : '"H"',
 		'"EUR"',
@@ -130,15 +151,27 @@ export function datevBookingLine(booking: DatevBooking): string {
 		'""',
 		'',
 		quoted(booking.text, 60)
-	].join(';');
+	];
+	if (withReceipts) {
+		fields.push(
+			'',
+			'',
+			'',
+			'',
+			'',
+			booking.receiptGuid ? quoted(`BEDI "${booking.receiptGuid}"`) : '""'
+		);
+	}
+	return fields.join(';');
 }
 
 /** The whole file as text, lines ended by CRLF; encode it with {@link windows1252}. */
 export function datevBuchungsstapel(header: DatevHeader, bookings: DatevBooking[]): string {
+	const withReceipts = bookings.some((row) => row.receiptGuid);
 	const lines = [
 		datevHeaderLine(header),
-		datevColumns.join(';'),
-		...bookings.map(datevBookingLine)
+		(withReceipts ? [...datevColumns, ...receiptColumns] : datevColumns).join(';'),
+		...bookings.map((row) => datevBookingLine(row, withReceipts))
 	];
 	return lines.map((line) => `${line}\r\n`).join('');
 }

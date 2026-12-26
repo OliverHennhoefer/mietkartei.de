@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import { formatCsv } from '../csv';
+import { csvText, formatCsv } from '../csv';
 import { formatDate, monthOf, today } from '../dates';
 import {
 	FORM_YEAR,
@@ -14,7 +14,7 @@ import { unitKindLabels } from '../units';
 import { addressLines, landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
-import { runBatch, selectInChunks } from './db/batch';
+import { chunk, runBatch, selectInChunks } from './db/batch';
 import {
 	associationStatements,
 	expenses,
@@ -64,10 +64,31 @@ export async function loadTaxOverview(
 	property: TaxPropertyRow,
 	year: number
 ): Promise<TaxPage> {
+	const [result] = await loadTaxOverviews(db, accountId, [property], year);
+	return result.page;
+}
+
+/** Use the same figures for the property page and the annual package. Read related records
+ * together, keeping each group small enough for D1 even when a query binds the ids twice. */
+export async function loadTaxOverviews(
+	db: Database,
+	accountId: string,
+	objects: readonly TaxPropertyRow[],
+	year: number
+) {
+	const reports: { property: TaxPropertyRow; page: TaxPage }[] = [];
+	for (const group of chunk(objects, 40)) {
+		reports.push(...(await taxGroup(db, accountId, group, year)));
+	}
+	return reports;
+}
+
+async function taxGroup(db: Database, accountId: string, objects: TaxPropertyRow[], year: number) {
+	const propertyIds = objects.map((property) => property.id);
 	const unitRows = await db
-		.select({ id: units.id, kind: units.kind, name: units.name })
+		.select({ id: units.id, kind: units.kind, name: units.name, propertyId: units.propertyId })
 		.from(units)
-		.where(and(eq(units.accountId, accountId), eq(units.propertyId, property.id)));
+		.where(and(eq(units.accountId, accountId), inArray(units.propertyId, propertyIds)));
 	const unitIds = unitRows.map((unit) => unit.id);
 	const leaseRows = await selectInChunks(unitIds, (ids) =>
 		db
@@ -83,7 +104,7 @@ export async function loadTaxOverview(
 	const unitIdsOf = db
 		.select({ id: units.id })
 		.from(units)
-		.where(and(eq(units.accountId, accountId), eq(units.propertyId, property.id)));
+		.where(and(eq(units.accountId, accountId), inArray(units.propertyId, propertyIds)));
 
 	const [
 		chargeRows,
@@ -92,7 +113,7 @@ export async function loadTaxOverview(
 		expenseRows,
 		portfolioRows,
 		statementRows,
-		[taxYear]
+		taxYearRows
 	] = await Promise.all([
 		selectInChunks(leaseIds, (ids) =>
 			db
@@ -126,11 +147,13 @@ export async function loadTaxOverview(
 				})
 				.from(leaseTenants)
 				.innerJoin(tenants, eq(tenants.id, leaseTenants.tenantId))
-				.where(inArray(leaseTenants.leaseId, ids))
+				.where(and(eq(tenants.accountId, accountId), inArray(leaseTenants.leaseId, ids)))
 		),
 		db
 			.select({
 				id: expenses.id,
+				propertyId: expenses.propertyId,
+				unitId: expenses.unitId,
 				date: expenses.date,
 				amount: expenses.amount,
 				category: expenses.category,
@@ -140,7 +163,7 @@ export async function loadTaxOverview(
 			.where(
 				and(
 					eq(expenses.accountId, accountId),
-					or(eq(expenses.propertyId, property.id), inArray(expenses.unitId, unitIdsOf))
+					or(inArray(expenses.propertyId, propertyIds), inArray(expenses.unitId, unitIdsOf))
 				)
 			),
 		db
@@ -155,34 +178,20 @@ export async function loadTaxOverview(
 			.where(
 				and(
 					eq(associationStatements.accountId, accountId),
-					eq(associationStatements.propertyId, property.id)
+					inArray(associationStatements.propertyId, propertyIds)
 				)
 			),
 		db
-			.select({ loanInterest: taxYears.loanInterest })
+			.select({ propertyId: taxYears.propertyId, loanInterest: taxYears.loanInterest })
 			.from(taxYears)
 			.where(
 				and(
 					eq(taxYears.accountId, accountId),
-					eq(taxYears.propertyId, property.id),
+					inArray(taxYears.propertyId, propertyIds),
 					eq(taxYears.year, year)
 				)
 			)
 	]);
-
-	const loanInterest = taxYear?.loanInterest ?? null;
-	const overview = taxOverview({
-		year,
-		property,
-		units: unitRows,
-		leases: leaseRows,
-		charges: chargeRows,
-		payments: paymentRows,
-		expenses: expenseRows,
-		associationStatements: statementRows,
-		portfolioExpenses: portfolioRows,
-		loanInterest
-	});
 
 	const unitName = new Map(unitRows.map((unit) => [unit.id, unit.name]));
 	const leaseUnit = new Map(leaseRows.map((lease) => [lease.id, lease.unitId]));
@@ -192,28 +201,52 @@ export async function loadTaxOverview(
 		if (list) list.push(personName(row));
 		else names.set(row.leaseId, [personName(row)]);
 	}
-	const leaseRowsLabelled = overview.leases
-		.map((lease) => ({
-			...lease,
-			label: [
-				unitName.get(leaseUnit.get(lease.leaseId) ?? ''),
-				names.get(lease.leaseId)?.join(', ')
-			]
-				.filter(Boolean)
-				.join(' · ')
-		}))
-		.sort((a, b) => a.label.localeCompare(b.label, 'de'));
+	return objects.map((property) => {
+		const ownUnits = unitRows.filter((unit) => unit.propertyId === property.id);
+		const unitIds = new Set(ownUnits.map((unit) => unit.id));
+		const ownLeases = leaseRows.filter((lease) => unitIds.has(lease.unitId));
+		const leaseIds = new Set(ownLeases.map((lease) => lease.id));
+		const ownPayments = paymentRows.filter((row) => leaseIds.has(row.leaseId));
+		const ownExpenses = expenseRows.filter(
+			(row) => row.propertyId === property.id || (row.unitId && unitIds.has(row.unitId))
+		);
+		const loanInterest =
+			taxYearRows.find((row) => row.propertyId === property.id)?.loanInterest ?? null;
+		const overview = taxOverview({
+			year,
+			property,
+			units: ownUnits,
+			leases: ownLeases,
+			charges: chargeRows.filter((row) => leaseIds.has(row.leaseId)),
+			payments: ownPayments,
+			expenses: ownExpenses,
+			associationStatements: statementRows.filter((row) => row.propertyId === property.id),
+			portfolioExpenses: portfolioRows,
+			loanInterest
+		});
+		const leaseRowsLabelled = overview.leases
+			.map((lease) => ({
+				...lease,
+				label: [
+					unitName.get(leaseUnit.get(lease.leaseId) ?? ''),
+					names.get(lease.leaseId)?.join(', ')
+				]
+					.filter(Boolean)
+					.join(' · ')
+			}))
+			.sort((a, b) => a.label.localeCompare(b.label, 'de'));
 
-	const years = yearsOf(
-		[
-			...paymentRows.map((row) => row.date),
-			...expenseRows.map((row) => row.date),
-			...portfolioRows.map((row) => row.date),
-			...(property.acquisitionDate ? [property.acquisitionDate] : [])
-		],
-		Number(today().slice(0, 4))
-	);
-	return { ...overview, leases: leaseRowsLabelled, loanInterest, years };
+		const years = yearsOf(
+			[
+				...ownPayments.map((row) => row.date),
+				...ownExpenses.map((row) => row.date),
+				...portfolioRows.map((row) => row.date),
+				...(property.acquisitionDate ? [property.acquisitionDate] : [])
+			],
+			Number(today().slice(0, 4))
+		);
+		return { property, page: { ...overview, leases: leaseRowsLabelled, loanInterest, years } };
+	});
 }
 
 export type DepreciationInput = {
@@ -322,7 +355,7 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 	const head = [
 		[
 			`Steuerübersicht ${page.year}`,
-			`${property.name}, ${property.street}, ${property.postalCode} ${property.city}`
+			csvText(`${property.name}, ${property.street}, ${property.postalCode} ${property.city}`)
 		],
 		[`Zeilen nach der Anlage V ${FORM_YEAR}`],
 		[DISCLAIMER],
@@ -373,6 +406,11 @@ export async function taxReport(
 	page: TaxPage
 ): Promise<Report> {
 	const landlord = addressLines(await landlordAddress(db, accountId)).join(', ');
+	return taxReportFor(property, page, landlord);
+}
+
+/** Reuse the same sender for every property in one download. */
+export function taxReportFor(property: TaxPropertyRow, page: TaxPage, landlord: string): Report {
 	const blocks: Report['blocks'] = [
 		{
 			table: lineTable('Einnahmen', page.income, 'Summe der Einnahmen (Zeile 32)', page.incomeTotal)

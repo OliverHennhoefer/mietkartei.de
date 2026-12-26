@@ -78,6 +78,15 @@ export function storageKey(accountId: string, documentId: string): string {
 	return `${accountId}/${documentId}`;
 }
 
+/** Check a receipt before referencing its file in a report or DATEV booking. */
+export async function hasStoredObject(storage: Storage, key: string): Promise<boolean> {
+	if (storage.exists) return storage.exists(key);
+	const object = await storage.get(key);
+	if (!object) return false;
+	await object.body.cancel();
+	return true;
+}
+
 /** The start of every key of the account. */
 export function accountPrefix(accountId: string): string {
 	return `${accountId}/`;

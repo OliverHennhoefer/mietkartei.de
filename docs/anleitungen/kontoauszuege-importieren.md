@@ -83,6 +83,8 @@ Unter **Bank → DATEV** trägst du einmal die Beraternummer und die Mandantennu
 
 Jeder zugeordnete Umsatz wird eine Buchung von der Kontonummer der Bankverbindung auf das Gegenkonto, etwa 1200 an 8005. Eine Miete, die mietkartei in Kaltmiete und Vorauszahlungen aufgeteilt hat, ergibt zwei Buchungen. Fehlt der Bankverbindung oder dem Gegenkonto die Nummer, oder ist ein Umsatz ohne Gegenkonto gebucht, kommt er nicht in die Datei. Die Seite listet solche Umsätze mit dem Grund auf, damit du die Nummer ergänzen kannst. Ein Stapel umfasst höchstens ein Kalenderjahr, weil DATEV je Stapel nur ein Wirtschaftsjahr annimmt.
 
+Für die Jahresübergabe öffnest du als Kontoinhaber **Steuerberaterpaket prüfen**. Das [Steuerberaterpaket für alle Objekte](steuer.md#steuerberaterpaket-fur-alle-objekte) enthält zusätzlich die passenden Belegdateien, das Belegjournal, die Steuerübersichten und eine Liste offener Punkte. Stimmen die Teilbeträge einer Buchung nicht mit dem Umsatz überein, bleibt der Umsatz in beiden Exporten aus dem Stapel.
+
 ## Bankabruf statt Datei
 
 Wo der Bankabruf eingerichtet ist, musst du keine Kontoauszüge mehr herunterladen. Unter **Bank → Konten** klickst du beim Konto auf **Einrichten**, wählst deine Bank und gibst den Zugriff dort frei, mit derselben Anmeldung und TAN wie im Online-Banking. Den Abruf übernimmt der lizenzierte Kontoinformationsdienst [Enable Banking](https://enablebanking.com). mietkartei liest nur die gebuchten Umsätze, Überweisungen sind damit nicht möglich.
