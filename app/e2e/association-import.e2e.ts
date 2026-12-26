@@ -132,7 +132,10 @@ async function example(variant: 'original' | 'correction' | 'scan' | 'multiple')
 			'Verwaltervergütung|360,00 €',
 			'Zuführung zur Erhaltungsrücklage|900,00 €'
 		],
-		[corrected ? 'Heizkosten|1.250,00 €' : 'Heizkosten|1.240,00 €'],
+		[
+			'Heizkostenabrechnung Abrechnungszeitraum 01.07.2024 - 30.06.2025',
+			corrected ? 'Heizkosten|1.250,00 €' : 'Heizkosten|1.240,00 €'
+		],
 		['§ 35a EStG', 'Hausreinigung Arbeitskosten|300,00 €']
 	];
 	if (variant === 'multiple') pages.push(['Wohnung Nr. 13', 'Heizkosten|2.500,00 €']);
@@ -170,6 +173,7 @@ test('imports an alternative column layout with a credit and a separate reserve 
 	const rows = [
 		'Einheit A-07',
 		'Jahresabrechnung 2025',
+		'01.07.2025 - 30.06.2026',
 		'Umlegbare Kosten 125,25 EUR',
 		'Nicht umlegbare Kosten 60,00 EUR',
 		'Verwaltervergütung 60,00 EUR',
@@ -187,6 +191,8 @@ test('imports an alternative column layout with a credit and a separate reserve 
 		buffer: Buffer.from(await pdf.save())
 	});
 	await page.getByLabel('Beleg anlegen').check();
+	await expect(page.getByLabel('Wirtschaftsjahr von')).toHaveValue('2025-07-01');
+	await expect(page.getByLabel('Wirtschaftsjahr bis')).toHaveValue('2026-06-30');
 	await expect(page.getByLabel('Anteil der Wohnung')).toHaveValue('83,5');
 	await expect(page.getByLabel('Summe des Schlüssels')).toHaveValue('1000');
 	await expect(page.locator('dl.details')).toContainText('Guthaben 34,75');

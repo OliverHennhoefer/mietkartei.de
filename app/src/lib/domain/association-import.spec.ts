@@ -190,6 +190,35 @@ describe('layouts and scope of an individual WEG PDF', () => {
 			periodEnd: '2025-09-30'
 		});
 	});
+	it('uses an explicit standalone range before a calendar-year label', () => {
+		const period = { periodStart: '2025-07-01', periodEnd: '2026-06-30' };
+		const range = '01.07.2025 - 30.06.2026';
+		expect(read('Jahresabrechnung 2025', range)).toMatchObject({ period, problem: undefined });
+		expect(read('Jahresabrechnung 2026', 'Zeitraum vom ' + range)).toMatchObject({
+			period,
+			problem: undefined
+		});
+		expect(read('Jahresabrechnung 2024', range).problem).toContain('Mehrere Wirtschaftsjahre');
+		expect(read('Jahresabrechnung 2025', '01.01.2025 bis 31.12.2025', range).problem).toBeTruthy();
+	});
+	it('does not interpret the heating appendix as a second WEG year', () => {
+		const heating = 'Abrechnungszeitraum 01.07.2024 - 30.06.2025';
+		const title = 'Wirtschaftsjahr 01.01.2025 - 31.12.2025';
+		const expected = {
+			period: { periodStart: '2025-01-01', periodEnd: '2025-12-31' },
+			problem: undefined
+		};
+		expect(read(title, 'Heizkostenabrechnung ' + heating)).toMatchObject(expected);
+		expect(read('Jahresabrechnung 2025', 'Messdienst ' + heating)).toMatchObject(expected);
+		const samePage = (...text: string[]) =>
+			suggestAssociation(text.map((text) => ({ text, page: 1, top: 0, height: 0.02 })));
+		expect(samePage(title, 'Heizkostenabrechnung', heating)).toMatchObject(expected);
+		expect(samePage('Heizkostenabrechnung', heating, title)).toMatchObject(expected);
+		expect(samePage('Heizkostenabrechnung', heating, 'Jahresabrechnung 2025')).toMatchObject(
+			expected
+		);
+		expect(read('Heizkostenabrechnung', title, 'Jahresabrechnung 2026').problem).toBeTruthy();
+	});
 	it('requires the planned fees and only tolerates rounding within one euro', () => {
 		const costs = 'Gebäudeversicherung 357,00 €';
 		const fees = 'Soll-Hausgeld 0,00 €';

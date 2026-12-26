@@ -172,15 +172,36 @@ function readLine(source: SourceLine, separateColumns: boolean): Suggestion | un
 function statementScope(lines: SourceLine[]) {
 	const units = new Set<string>();
 	const years = new Set<number>();
-	const periods = new Set<string>();
-	let identifiedPeriod: ReturnType<typeof calendarYear> | undefined;
-	let fallback: typeof identifiedPeriod;
-	for (const { text } of lines) {
+	type Period = ReturnType<typeof calendarYear>;
+	const labeled = new Map<string, Period>();
+	const standalone = new Map<string, Period>();
+	let heatingPage: number | undefined;
+	for (const { text, page } of lines) {
 		if (text.length > 2000) continue;
 		for (const match of text.matchAll(
 			/\b(?:wohnung|einheit|wohneinheit|objekteinheit|WE)\s*(?:[- ]?(?:nr\.?|nummer))?\s*[:#-]?\s*([a-z]{0,3}[-/]?\d[\w./-]*)\b(?!,)/gi
 		))
 			units.add(match[1].toUpperCase());
+		// Heating providers also print "Abrechnungszeitraum", sometimes below the heading.
+		// A WEG header starts a new section even on the same page.
+		const associationHeading =
+			/wirtschaftsjahr|hausgeldabrechnung|weg[- ]?abrechnung|^\s*(?:jahres|einzel)abrechnung\b/i.test(
+				text
+			);
+		if (associationHeading) heatingPage = undefined;
+		else {
+			if (
+				/^(?:anlage\s*[:–-]?\s*)?(?:heiz(?:kosten)?abrechnung|warmwasser(?:kosten)?abrechnung|verbrauchsabrechnung|messdienst)\b/i.test(
+					text.trim()
+				)
+			)
+				heatingPage = page;
+			if (
+				heatingPage === page ||
+				/leistung|lieferung|verbrauch|heiz|warmwasser|messdienst/i.test(text)
+			)
+				continue;
+		}
 		const year = text.match(yearPattern);
 		if (year) years.add(Number(year[1]));
 		const range = text.match(periodPattern);
@@ -188,33 +209,39 @@ function statementScope(lines: SourceLine[]) {
 		const periodStart = parseGermanDate(range[1]);
 		const periodEnd = parseGermanDate(range[2]);
 		if (!periodStart || !periodEnd || periodStart > periodEnd) continue;
+		const key = periodStart + '/' + periodEnd;
 		if (
-			/wirtschaftsjahr|abrechnungs(?:jahr|zeitraum)|(?:hausgeld|jahres|einzel)abrechnung|^\s*zeitraum\b/i.test(
-				text
-			)
-		) {
-			periods.add(periodStart + '/' + periodEnd);
-			identifiedPeriod = { periodStart, periodEnd };
-			years.add(Number(periodStart.slice(0, 4)));
-		} else if (!/leistung|lieferung|verbrauch|heizperiode/i.test(text)) {
-			fallback ??= { periodStart, periodEnd };
-		}
+			associationHeading ||
+			/abrechnungs(?:jahr|zeitraum)|(?:jahres|einzel)abrechnung|^\s*zeitraum\b/i.test(text)
+		)
+			labeled.set(key, { periodStart, periodEnd });
+		else if (/^(?:vom|von|für)?\s*$/i.test(text.slice(0, range.index).trim()))
+			standalone.set(key, { periodStart, periodEnd });
 	}
+	// A bare range on the next line also takes precedence over a calendar-year
+	// guess. Non-calendar years can be named after either endpoint.
+	const ranges = labeled.size ? labeled : standalone;
+	const explicit = ranges.values().next().value;
+	const year = years.values().next().value;
+	const conflict =
+		explicit &&
+		year &&
+		year !== Number(explicit.periodStart.slice(0, 4)) &&
+		year !== Number(explicit.periodEnd.slice(0, 4));
 	const problem =
 		units.size > 1
 			? 'Mehrere Wohnungen erkannt. Wähle nur die Seiten einer Wohnung.'
-			: years.size > 1 || periods.size > 1
+			: years.size > 1 || ranges.size > 1 || conflict
 				? 'Mehrere Wirtschaftsjahre erkannt. Wähle nur die Seiten eines Wirtschaftsjahres.'
 				: undefined;
-	const year = years.values().next().value;
-	const period = identifiedPeriod ?? (year ? calendarYear(year) : fallback);
+	const period = explicit ?? (year ? calendarYear(year) : undefined);
 	return { unit: units.values().next().value, problem, period };
 }
 
 const periodPattern =
 	/\b(\d{1,2}\.\d{1,2}\.\d{2,4})\s*(?:bis|[-–—])\s*(\d{1,2}\.\d{1,2}\.\d{2,4})\b/i;
 const yearPattern =
-	/(?:wirtschaftsjahr|abrechnungsjahr|(?:hausgeld|jahres|einzel)abrechnung)\s*:?\s*(?:für\s+)?((?:19|20)\d{2})\b/i;
+	/(?:wirtschaftsjahr|abrechnungsjahr|(?:hausgeld|jahres|einzel|weg[- ]?)abrechnung)\s*:?\s*(?:für\s+)?((?:19|20)\d{2})\b/i;
 
 /** An explicit labor-only amount can be offered for one unique cost. Never add it to the bill. */
 function matchLabor(suggestions: Suggestion[]) {
