@@ -37,6 +37,10 @@ test('a tenant objects to one line, receives an answer and can only open a relea
 			periodStart,
 			periodEnd,
 			amount: 42000,
+			associationTotal: 420000,
+			associationKey: 'MEA',
+			associationKeyTotal: 1000,
+			associationKeyShare: 100,
 			allocable: true
 		}
 	]);
@@ -76,21 +80,33 @@ test('a tenant objects to one line, receives an answer and can only open a relea
 	const tenant = await context.newPage();
 	await tenant.goto(link);
 	await tenant.getByRole('link', { name: `Betriebskostenabrechnung ${year}` }).click();
+	await expect(tenant.getByText(/Gesamtkosten der WEG 4\.200,00\s*€/)).toBeVisible();
+	await expect(tenant.getByText(/Anteil 420,00\s*€/)).toBeVisible();
 	await expect(tenant.getByText('Treppenhaus.pdf')).toHaveCount(0);
-	await tenant.getByRole('link', { name: 'Zu dieser Position schreiben' }).click();
-	await expect(tenant.getByRole('combobox', { name: 'Position', exact: true })).toHaveValue(itemId);
+	const write = tenant.getByRole('link', { name: 'Zu dieser Position schreiben' });
+	const position = tenant.getByRole('combobox', { name: 'Position', exact: true });
+	await write.click();
+	await expect(position).toHaveValue(itemId);
+	await position.selectOption('');
+	await write.click();
+	await expect(position).toHaveValue(itemId);
 	await tenant.getByLabel('Art des Anliegens').selectOption('objection');
 	await tenant.getByLabel('Ihr Name').fill('Erika Muster');
 	await tenant
 		.getByLabel('Ihre Nachricht')
 		.fill('Im März wurde nicht gereinigt. Bitte prüfen Sie die Rechnung.');
-	await tenant.getByRole('button', { name: 'Anliegen senden' }).click();
+	await tenant.getByRole('button', { name: 'Anliegen senden' }).dblclick();
 	await expect(tenant.getByText(/Ihr Anliegen ist eingegangen/)).toBeVisible();
+	await expect(tenant.getByLabel('Ihre Nachricht')).toHaveValue('');
+	await expect(tenant.getByLabel('Art des Anliegens')).toHaveValue('question');
 	await tenant.reload();
 	await expect(tenant.getByText(/Im März wurde/)).toHaveCount(1);
 	await page.goto('/aufgaben');
 	await page.getByRole('link', { name: /Einwendung zur Abrechnung prüfen/ }).click();
 	await expect(page.getByText(/Im März wurde/)).toBeVisible();
+	const line = `1. Reinigung ${suffix} · Treppenhausreinigung`;
+	await expect(page.getByText(`Einwendung · ${line}`)).toBeVisible();
+	await expect(page.getByText(line, { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Beleg freigeben · Treppenhaus.pdf' }).click();
 	await expect(
 		page.getByRole('button', { name: 'Freigabe aufheben · Treppenhaus.pdf' })

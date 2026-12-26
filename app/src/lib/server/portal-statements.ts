@@ -127,13 +127,13 @@ async function deliveredResults(
 			balance: result.balance,
 			claim: row.claim,
 			superseded: row.superseded,
-			lines: result.lines.map((line) => ({
+			lines: result.lines.map((line, index) => ({
 				itemId: line.itemId,
 				label:
-					line.description === line.categoryName
-						? line.categoryName
-						: `${line.categoryName} · ${line.description}`,
+					`${index + 1}. ${line.categoryName}` +
+					(line.description === line.categoryName ? '' : ` · ${line.description}`),
 				itemTotal: line.itemTotal,
+				associationTotal: line.association?.total,
 				allocated: line.allocated,
 				amount: line.amount,
 				keyName: line.keyName,

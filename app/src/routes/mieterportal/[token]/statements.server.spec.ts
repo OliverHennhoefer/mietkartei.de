@@ -226,7 +226,10 @@ describe('delivered statements in the tenant portal', () => {
 		await release();
 		expect(await db.select().from(statementReceiptShares)).toHaveLength(1);
 		expect(await guest(receipt, undefined, { documentId: second })).toMatchObject({ error: 404 });
+		// Saving the existing assignment in Dokumente keeps the grant.
+		await updateDocumentLinks(db, contextA, documentId, { propertyId, costItemId: itemId });
 		const opened = (await guest(receipt)) as { data: Response };
+		expect(opened.data).toBeInstanceOf(Response);
 		expect(opened.data.headers.get('Cache-Control')).toBe('private, no-store');
 		expect(await opened.data.text()).toBe('%PDF-1.7');
 		expect(await guest(load)).toMatchObject({

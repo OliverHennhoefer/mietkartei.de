@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -16,8 +16,22 @@
 	const portal = $derived(portalPath(page.params.token!));
 	const base = $derived(`${portal}/abrechnungen/${page.params.id}`);
 	const errors = $derived<Partial<Record<string, string>>>(form?.errors ?? {});
-	const selected = $derived(form?.values.itemId ?? page.url.searchParams.get('position') ?? '');
+	let selected = $derived(form?.values.itemId ?? page.url.searchParams.get('position') ?? '');
 	const history = $derived(statement.inquiries);
+
+	let sending = $state(false);
+	const send: SubmitFunction = ({ formElement }) => {
+		sending = true;
+		return async ({ result, update }) => {
+			try {
+				await update();
+				// The confirmation redirects to this same page, so SvelteKit keeps the form.
+				if (result.type === 'redirect') formElement.reset();
+			} finally {
+				sending = false;
+			}
+		};
+	};
 </script>
 
 <svelte:head>
@@ -69,14 +83,18 @@
 
 	<h2>Positionen und Belege</h2>
 	<div class="card">
-		{#each statement.lines as line, index (line.itemId)}
+		{#each statement.lines as line (line.itemId)}
 			<section>
 				<div class="row">
-					<strong>{index + 1}. {line.label}</strong>
+					<strong>{line.label}</strong>
 					<strong><Money cents={line.amount} /></strong>
 				</div>
 				<div class="muted small">
-					Gesamtkosten <Money cents={line.itemTotal} />
+					{#if line.associationTotal !== undefined}
+						Gesamtkosten der WEG <Money cents={line.associationTotal} />
+					{:else}
+						Gesamtkosten <Money cents={line.itemTotal} />
+					{/if}
 					{#if line.allocated !== line.itemTotal}
 						· davon umgelegt <Money cents={line.allocated} />{/if}
 					<div>{line.keyName} · {line.keyTotal}</div>
@@ -86,8 +104,9 @@
 					{#each line.receipts as receipt (receipt.id)}
 						<a href="{base}/belege/{receipt.id}" target="_blank" rel="noopener">{receipt.name}</a>
 					{/each}
-					<a href="?position={encodeURIComponent(line.itemId)}#anliegen"
-						>Zu dieser Position schreiben</a
+					<a
+						href="?position={encodeURIComponent(line.itemId)}#anliegen"
+						onclick={() => (selected = line.itemId)}>Zu dieser Position schreiben</a
 					>
 				</div>
 			</section>
@@ -101,14 +120,12 @@
 		Sie können eine Frage stellen, Belegeinsicht anfordern oder eine Einwendung einreichen.
 		Beschreiben Sie bei einer Einwendung bitte genau, was Sie beanstanden.
 	</p>
-	<form method="POST" action="{base}/details#anliegen" class="card" use:enhance>
+	<form method="POST" action="{base}/details#anliegen" class="card" use:enhance={send}>
 		<Field label="Position" error={errors.itemId}>
-			<select name="itemId">
-				<option value="" selected={!selected}>Gesamte Abrechnung</option>
-				{#each statement.lines as line, index (line.itemId)}
-					<option value={line.itemId} selected={selected === line.itemId}
-						>{index + 1}. {line.label}</option
-					>
+			<select name="itemId" bind:value={selected}>
+				<option value="">Gesamte Abrechnung</option>
+				{#each statement.lines as line (line.itemId)}
+					<option value={line.itemId}>{line.label}</option>
 				{/each}
 			</select>
 		</Field>
@@ -138,7 +155,9 @@
 			Antwort. Bitte achten Sie auf geltende Fristen. Die Nachricht ändert keine Beträge oder
 			Fälligkeiten.
 		</div>
-		<div class="form-actions"><button type="submit">Anliegen senden</button></div>
+		<div class="form-actions">
+			<button type="submit" disabled={sending}>Anliegen senden</button>
+		</div>
 	</form>
 
 	{#if history.length}

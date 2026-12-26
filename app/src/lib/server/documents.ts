@@ -285,6 +285,10 @@ export async function updateDocumentLinks(
 ): Promise<{ ok: true } | { ok: false; reason: 'missing' | 'unknown-link' }> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
+	// Saving the same assignment must keep existing receipt grants.
+	if (linkTables.every(([key]) => key === 'taskId' || document[key] === (links[key] ?? null))) {
+		return { ok: true };
+	}
 	if (!(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
