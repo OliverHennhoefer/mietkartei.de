@@ -27,6 +27,7 @@ import {
 import { getDocument, openDocument, storeDocument, type DocumentError } from './documents';
 import { getLease, leaseLabel, type LeaseSummary } from './leases';
 import { createReading, meterLabel } from './operating-costs/meters';
+import { portalConsumption } from './portal-consumption';
 import { assertQuota } from './quotas';
 
 // Mieterportal: one secret link per lease. Whoever has it sees the approved statements that
@@ -191,6 +192,7 @@ export type PortalView = {
 	statements: PortalStatement[];
 	documents: { id: string; name: string; mimeType: string; size: number; createdAt: Date }[];
 	meters: Awaited<ReturnType<typeof portalMeters>>;
+	consumption: Awaited<ReturnType<typeof portalConsumption>>;
 	/** Readings the tenants sent that the landlord has not taken over yet. */
 	pendingReadings: { id: string; meter: string; readAt: IsoDate; value: number; unit: string }[];
 	/** The Schadensmeldungen of the lease, newest first, with whether they are done. */
@@ -204,7 +206,7 @@ export async function portalView(
 	day: IsoDate = today()
 ): Promise<PortalView> {
 	const { accountId, lease } = access;
-	const [landlord, statementRows, documentRows, meterRows, pendingRows, damageRows] =
+	const [landlord, statementRows, documentRows, meterRows, consumption, pendingRows, damageRows] =
 		await Promise.all([
 			landlordAddress(db, accountId),
 			db
@@ -248,6 +250,7 @@ export async function portalView(
 				)
 				.orderBy(desc(documents.createdAt), asc(documents.name)),
 			portalMeters(db, access, day),
+			portalConsumption(db, access, day),
 			db
 				.select({
 					id: tenantMeterReports.id,
@@ -293,6 +296,7 @@ export async function portalView(
 		})),
 		documents: documentRows,
 		meters: meterRows,
+		consumption,
 		pendingReadings: pendingRows.map((row) => ({
 			id: row.id,
 			meter: meterLabel(row.meter),

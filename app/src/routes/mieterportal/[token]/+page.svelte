@@ -7,6 +7,7 @@
 	import Money from '#lib/components/Money.svelte';
 	import { dayOf, formatDate } from '#lib/dates.ts';
 	import { formatFileSize } from '#lib/domain/documents.ts';
+	import Consumption from './Consumption.svelte';
 	import { MAX_DAMAGE_PHOTOS } from '#lib/domain/tenant-portal.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -122,6 +123,10 @@
 					</li>
 				{/each}
 			</ul>
+		{/if}
+
+		{#if view.consumption.length > 0}
+			<Consumption meters={view.consumption} />
 		{/if}
 
 		{#if view.meters.length > 0}
