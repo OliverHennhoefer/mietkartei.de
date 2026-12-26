@@ -19,7 +19,7 @@ import {
 } from '../domain/charges';
 import { openItems, type DueCharge } from '../domain/reminders';
 import type { RentChange } from '../domain/rents';
-import { earlyStatementPayouts, withoutEarlyPayouts } from '../domain/statement-payouts';
+import { reconcileStatementCredits } from '../domain/statement-payouts';
 import { rentChargeKindLabels } from '../labels';
 import { formatCents } from '../money';
 import type { GermanState } from '../working-days';
@@ -720,7 +720,7 @@ export async function listLedger(
 		}
 	}
 	const chargesStart = lease ? trackedFrom(lease) : undefined;
-	const payouts = earlyStatementPayouts(chargeRows, paymentRows);
+	const { payouts } = reconcileStatementCredits(chargeRows, paymentRows);
 	/** The day a charge stands on the ledger; see LedgerLine.date. */
 	const chargeDate = (row: (typeof chargeRows)[number]): IsoDate => {
 		if (row.kind !== 'rent') return payouts.get(row)?.date ?? row.dueDate ?? dayOf(row.createdAt);
@@ -832,7 +832,7 @@ export function ledgerOpenItems(
 	payments: readonly BalancePayment[],
 	asOf: IsoDate
 ) {
-	const remaining = withoutEarlyPayouts(charges, payments);
+	const remaining = reconcileStatementCredits(charges, payments);
 	const due: DueCharge[] = remaining.charges.map(({ label, dueDate, amount }) => ({
 		label: label ?? '',
 		dueDate,
@@ -855,7 +855,7 @@ export function ledgerOpenItems(
 		}
 	}
 	const items = openItems(due, received, asOf);
-	return { items, lastPaymentDate };
+	return { items, lastPaymentDate, lastDue: lastDueCharge(remaining.charges, asOf) };
 }
 
 /**
@@ -916,7 +916,7 @@ export async function listBalances(
 	const balances = leaseIds.map((leaseId): LeaseBalance => {
 		const charges = chargesByLease.get(leaseId) ?? [];
 		const payments = paymentsByLease.get(leaseId) ?? [];
-		const { items, lastPaymentDate } = ledgerOpenItems(charges, payments, asOf);
+		const { items, lastPaymentDate, lastDue } = ledgerOpenItems(charges, payments, asOf);
 		const openSinceDate = items[0]?.dueDate ?? null;
 		// The overall balance counts every booking, even if it is not due yet.
 		const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
@@ -929,7 +929,7 @@ export async function listBalances(
 			overdue: items.reduce((sum, item) => sum + item.open, 0),
 			openSince: openSinceDate ? monthOf(openSinceDate) : null,
 			openSinceDate,
-			lastDue: lastDueCharge(charges, asOf),
+			lastDue,
 			lastPaymentDate
 		};
 	});

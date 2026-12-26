@@ -1209,6 +1209,27 @@ describe('approving a correction after the deadline', () => {
 });
 
 describe('createCorrection', () => {
+	it('keeps unpaid rent and its interest intact when the reversed credit falls due', async () => {
+		travelTo('2026-01-03');
+		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 12);
+		await db.update(costItems).set({ amount: 239346 }).where(eq(costItems.propertyId, propertyId));
+		const id = await draft(db, propertyId);
+		const approval = { lateApprovalJustified: false, note: null };
+		await approveStatement(db, contextA, id, approval);
+		await db.insert(payments).values({ accountId: 'a', leaseId, date: '2026-01-19', amount: -654 });
+
+		travelTo('2026-01-24');
+		const asOf = '2026-02-03';
+		const { items, interest } = await reminderState(db, 'a', leaseId, asOf);
+		expect(items).toMatchObject([{ open: 80000 }]);
+		const correction = await createCorrection(db, contextA, id);
+		if (!correction.ok) throw new Error(correction.message);
+		expect((await approveStatement(db, contextA, correction.id, approval)).ok).toBe(true);
+		expect(await reminderState(db, 'a', leaseId, asOf)).toMatchObject({ items, interest });
+		const [balance] = await listBalances(db, 'a', { leaseIds: [leaseId], asOf });
+		expect(balance.lastDue).toEqual({ date: items[0].dueDate, amount: 80000, rent: true });
+	});
+
 	it('keeps an unchanged credit settled when a meter reading in another unit is corrected', async () => {
 		travelTo('2026-01-03');
 		const { propertyId, leaseIds, meter, unit } = await seedScenario(db, 'a');

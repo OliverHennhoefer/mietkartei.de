@@ -17,17 +17,20 @@ type Posting = {
  * Match the exact amount, as the bank suggestion does, only from approval through the due
  * date. Pair oldest first and use each payment once. Recomputing from the bookings also
  * handles existing payments, edits and undo without changing the approved statement.
+ * Keep all postings for the ledger, but return only unsettled entries for FIFO.
  */
-export function earlyStatementPayouts<C extends Posting, P extends Payment>(
+export function reconcileStatementCredits<C extends Posting, P extends Payment>(
 	charges: readonly C[],
 	payments: readonly P[]
-): Map<C, P> {
+) {
 	const payouts = new Map<C, P>();
 	const refunds = payments
 		.filter((payment) => payment.amount < 0)
 		.sort((a, b) => a.date.localeCompare(b.date));
-	if (refunds.length === 0) return payouts;
-	const reversals = new Map(charges.map((row) => [row.reversesChargeId, row]));
+	const reversals = new Map<string, C>();
+	for (const row of charges) if (row.reversesChargeId) reversals.set(row.reversesChargeId, row);
+	if (!refunds.length && !reversals.size) return { payouts, charges, payments };
+	const cancelled = new Set<C>();
 	const priorByCorrection = new Map<string, { amount: number; approvedOn: IsoDate }>();
 	const credits = charges
 		.filter(
@@ -46,6 +49,12 @@ export function earlyStatementPayouts<C extends Posting, P extends Payment>(
 			previous?.amount === credit.amount ? previous.approvedOn : addDays(credit.dueDate, -DUE_DAYS);
 		const reversal = reversals.get(credit.id);
 		if (reversal) {
+			// A fully cancelled credit would otherwise pay down older rent and
+			// leave its reversal as a new debt with a later due date.
+			if (reversal.amount === -credit.amount && reversal.dueDate === credit.dueDate) {
+				cancelled.add(credit);
+				cancelled.add(reversal);
+			}
 			if (reversal.referenceId) {
 				priorByCorrection.set(reversal.referenceId, { amount: credit.amount, approvedOn });
 			}
@@ -59,19 +68,10 @@ export function earlyStatementPayouts<C extends Posting, P extends Payment>(
 		);
 		if (index >= 0) payouts.set(credit, refunds.splice(index, 1)[0]);
 	}
-	return payouts;
-}
-
-/** Only the remaining entries participate in FIFO, both for arrears and paid prepayments. */
-export function withoutEarlyPayouts<C extends Posting, P extends Payment>(
-	charges: readonly C[],
-	payments: readonly P[]
-) {
-	const payouts = earlyStatementPayouts(charges, payments);
-	if (!payouts.size) return { charges, payments };
 	const paidOut = new Set(payouts.values());
 	return {
-		charges: charges.filter((charge) => !payouts.has(charge)),
+		payouts,
+		charges: charges.filter((charge) => !cancelled.has(charge) && !payouts.has(charge)),
 		payments: payments.filter((payment) => !paidOut.has(payment))
 	};
 }

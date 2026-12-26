@@ -22,7 +22,7 @@ import {
 	type StatementResult,
 	type StatementWarning
 } from '../domain/statement';
-import { withoutEarlyPayouts } from '../domain/statement-payouts';
+import { reconcileStatementCredits } from '../domain/statement-payouts';
 import { pluralize } from '../format';
 import { formatCents } from '../money';
 import { landlordAddress } from './accounts';
@@ -281,7 +281,7 @@ export async function loadStatementInput(
 	// Match before excluding earlier versions of this statement. Their payouts must not
 	// reduce the prepayments when the landlord opens a correction.
 	function ledgerFor(leaseId: string) {
-		const remaining = withoutEarlyPayouts(
+		const remaining = reconcileStatementCredits(
 			chargeRows.filter((row) => row.leaseId === leaseId),
 			paymentRows.filter((row) => row.leaseId === leaseId)
 		);
