@@ -5,6 +5,7 @@ const credit = {
 	id: 'credit',
 	kind: 'statement_balance' as const,
 	amount: -654,
+	referenceId: 'original',
 	reversesChargeId: null,
 	dueDate: '2027-01-02'
 };
@@ -36,6 +37,25 @@ describe('earlyStatementPayouts', () => {
 			{ ...credit, id: 'undated', dueDate: null }
 		];
 		expect(earlyStatementPayouts(charges, [payout]).size).toBe(0);
+	});
+
+	it('does not carry a payout over to a changed amount or an unrelated statement', () => {
+		const reversal = {
+			...credit,
+			id: 'undo',
+			referenceId: 'corrected',
+			amount: 654,
+			reversesChargeId: credit.id
+		};
+		const later = { ...credit, id: 'new', referenceId: 'corrected', dueDate: '2027-01-25' };
+		const changed = { ...later, amount: -700 };
+		const unrelated = { ...later, referenceId: 'other' };
+		expect(
+			earlyStatementPayouts(
+				[credit, reversal, changed, unrelated],
+				[payout, { ...payout, amount: -700 }]
+			).size
+		).toBe(0);
 	});
 
 	it('pairs oldest first and never consumes the same credit or refund twice', () => {

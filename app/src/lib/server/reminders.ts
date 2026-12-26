@@ -78,6 +78,7 @@ async function leaseOpenItems(
 		db
 			.select({
 				id: rentCharges.id,
+				referenceId: rentCharges.referenceId,
 				reversesChargeId: rentCharges.reversesChargeId,
 				kind: rentCharges.kind,
 				period: rentCharges.period,

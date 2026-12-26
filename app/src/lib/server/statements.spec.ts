@@ -25,8 +25,9 @@ import {
 	tenants,
 	units
 } from './db/schema';
-import { ensureCharges } from './ledger';
+import { ensureCharges, listBalances } from './ledger';
 import { QUOTAS } from './quotas';
+import { reminderState } from './reminders';
 import {
 	approveStatement,
 	createCorrection,
@@ -1208,6 +1209,35 @@ describe('approving a correction after the deadline', () => {
 });
 
 describe('createCorrection', () => {
+	it('keeps an unchanged credit settled when a meter reading in another unit is corrected', async () => {
+		travelTo('2026-01-03');
+		const { propertyId, leaseIds, meter, unit } = await seedScenario(db, 'a');
+		const leaseId = leaseIds.dg;
+		const id = await draft(db, propertyId);
+		const approval = { lateApprovalJustified: false, note: null };
+		await approveStatement(db, contextA, id, approval);
+		const credit = (await getLeaseResult(db, 'a', id, leaseId))!.posted!;
+		expect(credit).toBeLessThan(0);
+		await db
+			.insert(payments)
+			.values({ accountId: 'a', leaseId, date: '2026-01-19', amount: credit });
+
+		travelTo('2026-01-24');
+		const correction = await createCorrection(db, contextA, id);
+		if (!correction.ok) throw new Error(correction.message);
+		await db
+			.update(meterReadings)
+			.set({ value: 450 })
+			.where(
+				and(eq(meterReadings.meterId, meter[unit.OG]), eq(meterReadings.readAt, '2025-06-30'))
+			);
+		await approveStatement(db, contextA, correction.id, approval);
+		expect((await getLeaseResult(db, 'a', correction.id, leaseId))!.posted).toBe(credit);
+		const [balance] = await listBalances(db, 'a', { leaseIds: [leaseId] });
+		expect(balance).toMatchObject({ balance: 0, overdue: 0 });
+		expect((await reminderState(db, 'a', leaseId)).items).toEqual([]);
+	});
+
 	it('creates a new version whose approval reverses the old charges', async () => {
 		const { propertyId, leaseIds, category, key } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);

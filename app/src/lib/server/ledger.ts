@@ -800,7 +800,7 @@ export type LeaseBalance = {
 
 type BalanceCharge = Pick<
 	typeof rentCharges.$inferSelect,
-	'id' | 'kind' | 'amount' | 'dueDate' | 'reversesChargeId'
+	'id' | 'kind' | 'amount' | 'dueDate' | 'referenceId' | 'reversesChargeId'
 >;
 type BalancePayment = { date: IsoDate; amount: number; note?: string | null };
 
@@ -876,6 +876,7 @@ export async function listBalances(
 			.select({
 				...rentRowColumns,
 				kind: rentCharges.kind,
+				referenceId: rentCharges.referenceId,
 				reversesChargeId: rentCharges.reversesChargeId
 			})
 			.from(rentCharges)

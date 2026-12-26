@@ -8,6 +8,7 @@ type Posting = {
 	kind: RentChargeKind;
 	amount: number;
 	dueDate: IsoDate | null;
+	referenceId: string | null;
 	reversesChargeId: string | null;
 };
 
@@ -26,19 +27,30 @@ export function earlyStatementPayouts<C extends Posting, P extends Payment>(
 		.filter((payment) => payment.amount < 0)
 		.sort((a, b) => a.date.localeCompare(b.date));
 	if (refunds.length === 0) return payouts;
-	const reversed = new Set(charges.map((row) => row.reversesChargeId));
+	const reversals = new Map(charges.map((row) => [row.reversesChargeId, row]));
+	const priorByCorrection = new Map<string, { amount: number; approvedOn: IsoDate }>();
 	const credits = charges
 		.filter(
 			(charge): charge is C & { dueDate: IsoDate } =>
 				charge.kind === 'statement_balance' &&
 				charge.amount < 0 &&
 				charge.dueDate !== null &&
-				charge.reversesChargeId === null &&
-				!reversed.has(charge.id)
+				charge.reversesChargeId === null
 		)
 		.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 	for (const credit of credits) {
-		const approvedOn = addDays(credit.dueDate, -DUE_DAYS);
+		// A correction reverses and reposts every lease, even when only a neighbour's
+		// bill changed. An unchanged credit keeps its original approval date.
+		const previous = credit.referenceId ? priorByCorrection.get(credit.referenceId) : undefined;
+		const approvedOn =
+			previous?.amount === credit.amount ? previous.approvedOn : addDays(credit.dueDate, -DUE_DAYS);
+		const reversal = reversals.get(credit.id);
+		if (reversal) {
+			if (reversal.referenceId) {
+				priorByCorrection.set(reversal.referenceId, { amount: credit.amount, approvedOn });
+			}
+			continue;
+		}
 		const index = refunds.findIndex(
 			(refund) =>
 				refund.amount === credit.amount &&
