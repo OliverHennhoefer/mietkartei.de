@@ -24,22 +24,27 @@ import {
 import { listLedger } from '#lib/server/ledger.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import { listTenants } from '#lib/server/tenants.ts';
+import { leaseEndChecks } from '#lib/server/tenant-turnover.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // The "Übersicht" tab: the lease as the layout loaded it, plus what the other tabs sum up
 // (current rent, balance, deposit) and the persons history and the end of the lease, which are
-// edited here. A fixed number of queries whatever the lease's size.
+// edited here. The end-of-lease checks are skipped until an end date is set.
 export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
 	const { lease } = await parent();
 	const date = today();
-	const [persons, ledger, movements, deletion, allTenants] = await Promise.all([
-		listLeasePersons(locals.db, accountId, lease.id),
-		listLedger(locals.db, accountId, lease.id),
-		listDepositMovements(locals.db, accountId, lease.id),
-		leaseDeletion(locals.db, accountId, lease.id),
-		listTenants(locals.db, accountId)
-	]);
+	const [persons, ledger, movements, deletion, allTenants, { statements, meters }] =
+		await Promise.all([
+			listLeasePersons(locals.db, accountId, lease.id),
+			listLedger(locals.db, accountId, lease.id),
+			listDepositMovements(locals.db, accountId, lease.id),
+			leaseDeletion(locals.db, accountId, lease.id),
+			listTenants(locals.db, accountId),
+			leaseEndChecks(locals.db, accountId, lease)
+		]);
+	const deposit = depositSummary(movements, lease.securityDeposit);
+	const deadlines = lease.endDate ? leaseEndDeadlines(lease.endDate) : null;
 	const current = lease.currentRent;
 	// ?bearbeiten=<id> opens a later row of the persons history in the edit dialog; the first
 	// one belongs to the lease.
@@ -65,7 +70,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 			total: current.baseRent + current.operatingCostPrepayment + current.heatingCostPrepayment
 		},
 		balance: ledger.balance,
-		deposit: depositSummary(movements, lease.securityDeposit),
+		deposit,
 		// Prefilled for a tenant's notice received today; the page recomputes the end date when the
 		// receipt date or the party changes, and the action checks it.
 		endProposal: {
@@ -79,7 +84,15 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 				state: lease.property.state
 			})
 		},
-		deadlines: lease.endDate ? leaseEndDeadlines(lease.endDate) : null
+		deadlines: deadlines
+			? {
+					readMeters: meters.some((meter) => !meter.reading) ? deadlines.readMeters : null,
+					settleDeposit: (movements.length ? deposit.held : lease.securityDeposit)
+						? deadlines.settleDeposit
+						: null,
+					statements: statements.filter((statement) => statement.deadline)
+				}
+			: null
 	};
 };
 

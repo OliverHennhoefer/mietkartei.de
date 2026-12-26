@@ -124,7 +124,7 @@ export function protocolBlocks(protocol: HandoverContent, moveIn?: HandoverConte
 				columns: [{ label: 'Zähler' }, { label: 'Stand', align: 'right', width: 0.3 }],
 				rows: protocol.readings.map((reading) => [
 					reading.label,
-					`${formatNumber(reading.value)} ${reading.unit}`
+					`${formatNumber(reading.value, 6)} ${reading.unit}`
 				])
 			}
 		});

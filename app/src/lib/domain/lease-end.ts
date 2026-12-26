@@ -10,7 +10,6 @@ import {
 	type IsoMonth
 } from '../dates';
 import type { LeaseKind, TerminatedBy } from '../server/db/schema';
-import { statementDeadline } from './statement';
 import { isPublicHoliday, isWorkingDay, type GermanState } from '../working-days';
 
 // The end of a lease after a notice (Kündigung), § 573c BGB for dwellings and § 580a BGB for
@@ -94,15 +93,12 @@ export type LeaseEndDeadlines = {
 	readMeters: IsoDate;
 	/** Kaution abrechnen: six months after the end (the usual Prüffrist). */
 	settleDeposit: IsoDate;
-	/** Betriebskostenabrechnung: twelve months after the end of the calendar year the lease ended in (§ 556 Abs. 3 BGB). */
-	operatingCostStatement: IsoDate;
 };
 
-/** What the landlord has to do once the end date is known. */
+/** The statement deadline depends on the property's billing period, not the lease end. */
 export function leaseEndDeadlines(endDate: IsoDate): LeaseEndDeadlines {
 	return {
 		readMeters: endDate,
-		settleDeposit: addMonths(endDate, 6),
-		operatingCostStatement: statementDeadline(`${endDate.slice(0, 4)}-12-31`)
+		settleDeposit: addMonths(endDate, 6)
 	};
 }

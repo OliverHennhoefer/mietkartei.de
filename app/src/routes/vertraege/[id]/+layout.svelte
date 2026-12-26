@@ -23,6 +23,9 @@
 
 	const tabs = $derived([
 		{ href: `/vertraege/${data.lease.id}`, label: 'Übersicht' },
+		...(data.lease.endDate
+			? [{ href: `/vertraege/${data.lease.id}/mieterwechsel`, label: 'Mieterwechsel' }]
+			: []),
 		{ href: `/vertraege/${data.lease.id}/miethoehe`, label: 'Miethöhe' },
 		{ href: `/vertraege/${data.lease.id}/mietkonto`, label: 'Mietkonto' },
 		{ href: `/vertraege/${data.lease.id}/kaution`, label: 'Kaution' },

@@ -1,12 +1,19 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { stringValues } from '#lib/forms/fields.ts';
+import { formId, stringValues } from '#lib/forms/fields.ts';
+import { storedMimeType } from '#lib/domain/documents.ts';
+import { documentErrorMessage, parseDocumentUpload } from '#lib/forms/documents.ts';
+import { storeDocument } from '#lib/server/documents.ts';
+import { getLease } from '#lib/server/leases.ts';
 import { today } from '#lib/dates.ts';
 import { MAX_KEYS, MAX_ROOMS, protocolDefaults } from '#lib/domain/handover.ts';
 import { parseHandover } from '#lib/forms/handover.ts';
 import type { HandoverKind } from '#lib/server/db/schema.ts';
 import {
 	deleteHandover,
+	handoverConflicts,
 	handoverMeters,
+	handoverPhotos,
+	handoverReadings,
 	listHandovers,
 	saveHandover
 } from '#lib/server/handovers.ts';
@@ -18,13 +25,18 @@ import type { Actions, PageServerLoad } from './$types';
 // ?protokoll=auszug opens the form of one, prefilled from what is stored, else for the move-out
 // from the move-in. The lease comes from the layout.
 
-const kinds: Record<string, HandoverKind> = { einzug: 'move_in', auszug: 'move_out' };
+function kindOf(value: FormDataEntryValue | null): HandoverKind | null {
+	return value === 'einzug' ? 'move_in' : value === 'auszug' ? 'move_out' : null;
+}
 
 export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
 	const { lease } = await parent();
-	const protocols = await listHandovers(locals.db, accountId, lease.id);
-	const editing = kinds[url.searchParams.get('protokoll') ?? ''] ?? null;
+	const [protocols, photos] = await Promise.all([
+		listHandovers(locals.db, accountId, lease.id),
+		handoverPhotos(locals.db, accountId, lease.id)
+	]);
+	const editing = kindOf(url.searchParams.get('protokoll'));
 	const day = today();
 	// The form proposes the lease's start or end, or today while that is still ahead.
 	const proposed = editing === 'move_out' ? lease.endDate : lease.startDate;
@@ -33,8 +45,21 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const unitIds = [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)];
 	// All meters of the units: the page shows those in use on the date as it is typed.
 	const meters = editing ? await handoverMeters(locals.db, accountId, unitIds) : [];
+	const [nearby, moveIn, moveOut] = await Promise.all([
+		handoverReadings(
+			locals.db,
+			accountId,
+			meters.map((meter) => meter.id),
+			date
+		),
+		handoverConflicts(locals.db, accountId, editing === 'move_in' ? undefined : protocols.move_in),
+		handoverConflicts(locals.db, accountId, editing === 'move_out' ? undefined : protocols.move_out)
+	]);
 	return {
 		protocols,
+		conflicts: { move_in: moveIn, move_out: moveOut },
+		photos,
+		nearby: Object.fromEntries(nearby),
 		editing,
 		form: editing
 			? {
@@ -60,14 +85,36 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	};
 };
 
-function kindOf(form: FormData): HandoverKind | undefined {
-	return kinds[String(form.get('art') ?? '')];
-}
-
 export const actions: Actions = {
+	photo: async ({ request, locals, params }) => {
+		const context = auditContext(locals);
+		const lease = await getLease(locals.db, context.accountId, params.id);
+		if (!lease) error(404, 'Diesen Mietvertrag gibt es nicht.');
+		const form = await request.formData();
+		const handoverId = formId(form, 'handoverId');
+		if (!handoverId) error(400, 'Bitte wähle ein Übergabeprotokoll.');
+		const parsed = parseDocumentUpload(form);
+		if (!parsed.ok) return fail(400, { photoError: Object.values(parsed.errors)[0] });
+		const { file, name } = parsed.data;
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		const mimeType = storedMimeType(file.type, bytes);
+		if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+			return fail(400, { photoError: 'Bitte wähle ein Foto im Format JPEG, PNG oder WebP.' });
+		}
+		const result = await storeDocument(locals.db, context, {
+			name,
+			mimeType,
+			bytes,
+			handoverId,
+			links: { leaseId: lease.id, propertyId: lease.property.id }
+		});
+		if (!result.ok) return fail(400, { photoError: documentErrorMessage(result.reason) });
+		redirect(303, `/vertraege/${lease.id}/uebergabe`);
+	},
+
 	save: async ({ request, locals, params }) => {
 		const form = await request.formData();
-		const kind = kindOf(form);
+		const kind = kindOf(form.get('art'));
 		if (!kind) return fail(400, { message: 'Unbekanntes Protokoll.' });
 		const meterIds = [...form.keys()]
 			.filter((name) => name.startsWith('reading-'))
@@ -85,7 +132,7 @@ export const actions: Actions = {
 	},
 
 	delete: async ({ request, locals, params }) => {
-		const kind = kindOf(await request.formData());
+		const kind = kindOf((await request.formData()).get('art'));
 		if (!kind || !(await deleteHandover(locals.db, auditContext(locals), params.id, kind))) {
 			return fail(404, { message: 'Dieses Protokoll gibt es nicht.' });
 		}

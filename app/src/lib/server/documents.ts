@@ -10,6 +10,7 @@ import {
 	costItems,
 	documents,
 	expenses,
+	handoverProtocols,
 	leases,
 	properties,
 	tasks,
@@ -127,6 +128,8 @@ export async function storeDocument(
 		mimeType: string;
 		bytes: Uint8Array;
 		links?: DocumentLinks;
+		/** Set only by the photo upload on the lease's Übergabe tab. */
+		handoverId?: string;
 		/** The id of the new document, e.g. the requestId of an API call; a new UUID if left out. */
 		id?: string;
 	},
@@ -139,6 +142,16 @@ export async function storeDocument(
 	const links = input.links ?? {};
 	if (!(await linksBelongToAccount(db, accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
+	}
+	if (input.handoverId !== undefined) {
+		const [protocol] = await db
+			.select({ leaseId: handoverProtocols.leaseId })
+			.from(handoverProtocols)
+			.where(
+				and(eq(handoverProtocols.accountId, accountId), eq(handoverProtocols.id, input.handoverId))
+			);
+		if (!protocol || protocol.leaseId !== links.leaseId)
+			return { ok: false, reason: 'unknown-link' };
 	}
 	const [stored] = await db
 		.select({ documents: count(), bytes: sum(documents.size) })
@@ -178,6 +191,7 @@ export async function storeDocument(
 				costItemId: links.costItemId ?? null,
 				expenseId: links.expenseId ?? null,
 				taskId: links.taskId ?? null,
+				handoverId: input.handoverId ?? null,
 				uploadedBy: context.userId
 			}),
 			auditEntry(db, context, 'document', id, 'upload', `Dokument ${name} hochgeladen`)
@@ -259,6 +273,7 @@ const unassigned = [
 	isNull(documents.tenantId),
 	isNull(documents.costItemId),
 	isNull(documents.expenseId),
+	isNull(documents.handoverId),
 	isNull(documents.taskId)
 ];
 
@@ -300,7 +315,8 @@ export async function updateDocumentLinks(
 				expenseId: links.expenseId ?? null,
 				// Decided on the row as it is at the update, so a share in the meantime cannot follow
 				// the document to another lease.
-				sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`
+				sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`,
+				handoverId: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.handoverId} end`
 			})
 			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
 		auditEntry(

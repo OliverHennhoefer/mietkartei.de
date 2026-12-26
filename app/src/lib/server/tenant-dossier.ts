@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, or } from 'drizzle-orm';
 import { today, type IsoDate, type IsoMonth } from '../dates';
 import { total } from '../domain/rents';
-import { periodLabel, type LeaseStatement } from '../domain/statement';
+import { periodLabel } from '../domain/statement';
 import type { Database } from './db';
 import { chunkIds, selectInChunks } from './db/batch';
 import {
@@ -12,7 +12,6 @@ import {
 	payments,
 	operatingCostStatements,
 	paymentReminders,
-	rentCharges,
 	statementResults,
 	tasks,
 	users,
@@ -22,6 +21,7 @@ import {
 import { depositSummary } from './deposits';
 import { leaseLabel, type LeaseSummary } from './leases';
 import { listBalances } from './ledger';
+import { statementClaim } from './statements';
 
 // The tenant page as a dossier: what matters today (where the tenant lives, what they pay, what
 // is open), then the money over the whole tenancy and everything else that belongs to the tenant,
@@ -137,7 +137,6 @@ export async function tenantDossier(
 	const [
 		balances,
 		paymentRows,
-		statementRows,
 		depositRows,
 		reminderRows,
 		taskRows,
@@ -153,18 +152,6 @@ export async function tenantDossier(
 				.select()
 				.from(payments)
 				.where(and(eq(payments.accountId, accountId), inArray(payments.leaseId, ids)))
-		),
-		selectInChunks(leaseIds, (ids) =>
-			db
-				.select()
-				.from(rentCharges)
-				.where(
-					and(
-						eq(rentCharges.accountId, accountId),
-						eq(rentCharges.kind, 'statement_balance'),
-						inArray(rentCharges.leaseId, ids)
-					)
-				)
 		),
 		selectInChunks(leaseIds, (ids) =>
 			db
@@ -258,8 +245,7 @@ export async function tenantDossier(
 				.select({
 					statementId: statementResults.statementId,
 					leaseId: statementResults.leaseId,
-					balance: statementResults.balance,
-					result: statementResults.result,
+					amount: statementClaim(db),
 					periodStart: operatingCostStatements.periodStart,
 					periodEnd: operatingCostStatements.periodEnd
 				})
@@ -316,34 +302,16 @@ export async function tenantDossier(
 		};
 	});
 
-	// What each approved, not corrected statement claims from the tenant: the frozen result (less
-	// after the deadline), less what a late delivery took back. The ledger posting is not the
-	// claim, it leaves out the unpaid prepayments that are already charged on the rent account.
 	const corrected = new Set(correctionRows.map((row) => row.correctsId));
-	const chargeById = new Map(statementRows.map((row) => [row.id, row]));
 	const statements = resultRows
 		.filter((row) => !corrected.has(row.statementId))
-		.map((row) => {
-			const frozen = JSON.parse(row.result) as Pick<LeaseStatement, 'posted'>;
-			const takenBack = statementRows
-				.filter(
-					(charge) =>
-						charge.referenceId === row.statementId &&
-						charge.leaseId === row.leaseId &&
-						charge.reversesChargeId !== null &&
-						chargeById.get(charge.reversesChargeId)?.referenceId === row.statementId
-				)
-				.reduce((sum, charge) => sum + charge.amount, 0);
-			return {
-				statementId: row.statementId,
-				leaseId: row.leaseId,
-				label: `Betriebskostenabrechnung ${periodLabel(row.periodStart, row.periodEnd)}`,
-				amount: (frozen.posted ?? row.balance) + takenBack,
-				periodEnd: row.periodEnd
-			};
-		})
 		.sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : a.periodEnd > b.periodEnd ? -1 : 0))
-		.map(({ statementId, leaseId, label, amount }) => ({ statementId, leaseId, label, amount }));
+		.map(({ statementId, leaseId, periodStart, periodEnd, amount }) => ({
+			statementId,
+			leaseId,
+			label: `Betriebskostenabrechnung ${periodLabel(periodStart, periodEnd)}`,
+			amount
+		}));
 
 	// An expense counts when it falls into the term of a lease on its unit; counted once even when
 	// two leases of the tenant cover the same day.

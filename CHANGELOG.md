@@ -10,6 +10,16 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Sobald das Vertragsende feststeht, zeigt **Mietvertrag → Mieterwechsel** die Neuvermietung oder den Folgevertrag, einen möglichen Leerstand, die Übergaben und die Zwischenablesung. Für die Schlussabrechnung siehst du Mietkonto, Kaution und die letzte Betriebskostenabrechnung mit der Zustellung für diesen Vertrag.
+- Zu jedem Einzugs- und Auszugsprotokoll kannst du Fotos ablegen. Sie bleiben beim Mietvertrag unter **Dokumente**, auch wenn du das Protokoll löschst.
+
+### Behoben
+
+- Das Übergabeprotokoll prüft Zählerstände gegen vorhandene Ablesungen desselben Tages. Bisher konnte bei einem Widerspruch im Protokoll ein anderer Wert stehen als in der Abrechnung.
+- Das Vertragsende zeigt die Zustellfrist der Betriebskostenabrechnung auch bei einem vom Kalenderjahr abweichenden Abrechnungszeitraum.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

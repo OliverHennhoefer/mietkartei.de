@@ -1,11 +1,14 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { formatDate, today, type IsoDate } from '../dates';
+import { and, asc, between, eq, inArray, isNotNull } from 'drizzle-orm';
+import { addDays, formatDate, today, type IsoDate } from '../dates';
+import { EXACT_READING_DAYS, readingNear } from '../domain/consumption';
 import { protocolBlocks, protocolTitle, type HandoverContent } from '../domain/handover';
 import { handoverKindLabels } from '../labels';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
-import { runBatch } from './db/batch';
+import { runBatch, selectInChunks } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
 import {
+	documents,
 	handoverProtocols,
 	meterReadings,
 	meters,
@@ -17,7 +20,7 @@ import { getLease, leaseLabel } from './leases';
 import { meterLabel } from './operating-costs/meters';
 import type { Report } from './pdf';
 import { assertQuota } from './quotas';
-import { personName } from '../format';
+import { formatNumber, personName } from '../format';
 
 // Übergabeprotokolle of a lease: one for the move-in and one for the move-out. Saving one stores
 // its readings as Zählerstände on its date too, where the meter has none that day yet; deleting
@@ -36,6 +39,21 @@ export type HandoverInput = {
 };
 
 export type HandoverResult = { ok: true; id: string } | { ok: false; message: string };
+
+/** Photos stay in the document archive. Only send the links needed to preview them. */
+export function handoverPhotos(db: Database, accountId: string, leaseId: string) {
+	return db
+		.select({ id: documents.id, name: documents.name, handoverId: documents.handoverId })
+		.from(documents)
+		.where(
+			and(
+				eq(documents.accountId, accountId),
+				eq(documents.leaseId, leaseId),
+				isNotNull(documents.handoverId)
+			)
+		)
+		.orderBy(asc(documents.createdAt), asc(documents.name));
+}
 
 /** The protocols of the lease by kind. */
 export async function listHandovers(
@@ -70,11 +88,62 @@ export async function handoverMeters(
 	);
 }
 
-/**
- * Creates or replaces the protocol of the kind. A move-in before the lease starts or a move-out
- * before the move-in is refused, as is a date in the future. Undefined when the lease is not in
- * the account.
- */
+/** The nearest reading within the statement's three-day window, including manual readings. */
+export async function handoverReadings(
+	db: Database,
+	accountId: string,
+	meterIds: string[],
+	date: IsoDate
+) {
+	const rows = await selectInChunks(meterIds, (ids) =>
+		db
+			.select({
+				id: meterReadings.id,
+				meterId: meterReadings.meterId,
+				readAt: meterReadings.readAt,
+				value: meterReadings.value,
+				estimated: meterReadings.estimated
+			})
+			.from(meterReadings)
+			.where(
+				and(
+					eq(meterReadings.accountId, accountId),
+					inArray(meterReadings.meterId, ids),
+					between(
+						meterReadings.readAt,
+						addDays(date, -EXACT_READING_DAYS),
+						addDays(date, EXACT_READING_DAYS)
+					)
+				)
+			)
+	);
+	const grouped = Map.groupBy(rows, (row) => row.meterId);
+	return new Map(Array.from(grouped, ([id, group]) => [id, readingNear(group, date)]));
+}
+
+/** A later meter correction must not silently change a signed protocol.
+ * Only a different reading on the very same day contradicts it. */
+export async function handoverConflicts(
+	db: Database,
+	accountId: string,
+	protocol: Pick<HandoverRow, 'date' | 'readings'> | undefined
+) {
+	if (!protocol?.readings.length) return [];
+	const known = await handoverReadings(
+		db,
+		accountId,
+		protocol.readings.map((row) => row.meterId),
+		protocol.date
+	);
+	return protocol.readings
+		.filter((row) => {
+			const stored = known.get(row.meterId);
+			return stored?.readAt === protocol.date && (stored.estimated || stored.value !== row.value);
+		})
+		.map((row) => row.label);
+}
+
+/** Creates or replaces a protocol. Undefined when the lease is not in the account. */
 export async function saveHandover(
 	db: Database,
 	context: AuditContext,
@@ -119,7 +188,26 @@ export async function saveHandover(
 			value: input.readings[meter.id],
 			unit: meter.unit
 		}));
-	if (readings.length > 0) await assertQuota(db, accountId, 'meterReadings', readings.length);
+	// A second handover on the same day may confirm an existing reading. A different value
+	// would silently put one figure on the signed protocol and another on the statement.
+	const known = await handoverReadings(
+		db,
+		accountId,
+		readings.map((row) => row.meterId),
+		input.date
+	);
+	const missing = [];
+	for (const reading of readings) {
+		const stored = known.get(reading.meterId);
+		if (stored?.readAt !== input.date) missing.push(reading);
+		else if (stored.estimated || stored.value !== reading.value) {
+			return {
+				ok: false,
+				message: `Für ${reading.label} ist am ${formatDate(input.date)} bereits ${formatNumber(stored.value, 6)} ${reading.unit}${stored.estimated ? ' (geschätzt)' : ''} erfasst. Prüfe den Stand unter „Zähler“ im Objekt und korrigiere ihn dort, falls nötig.`
+			};
+		}
+	}
+	if (missing.length > 0) await assertQuota(db, accountId, 'meterReadings', missing.length);
 
 	const values = {
 		date: input.date,
@@ -139,17 +227,14 @@ export async function saveHandover(
 					.set(values)
 					.where(and(eq(handoverProtocols.accountId, accountId), eq(handoverProtocols.id, id)))
 			: db.insert(handoverProtocols).values({ id, accountId, leaseId, kind, ...values }),
-		...readings.map((reading) =>
-			db
-				.insert(meterReadings)
-				.values({
-					accountId,
-					meterId: reading.meterId,
-					readAt: input.date,
-					value: reading.value,
-					note: label
-				})
-				.onConflictDoNothing()
+		...missing.map((reading) =>
+			db.insert(meterReadings).values({
+				accountId,
+				meterId: reading.meterId,
+				readAt: input.date,
+				value: reading.value,
+				note: label
+			})
 		),
 		auditEntry(
 			db,
@@ -172,14 +257,11 @@ export async function deleteHandover(
 	const protocol = (await listHandovers(db, context.accountId, leaseId))[kind];
 	if (!protocol) return false;
 	await runBatch(db, [
-		db
-			.delete(handoverProtocols)
-			.where(
-				and(
-					eq(handoverProtocols.accountId, context.accountId),
-					eq(handoverProtocols.id, protocol.id)
-				)
-			),
+		...deleteWithDependents(
+			db,
+			handoverProtocols,
+			and(eq(handoverProtocols.accountId, context.accountId), eq(handoverProtocols.id, protocol.id))
+		),
 		auditEntry(
 			db,
 			context,

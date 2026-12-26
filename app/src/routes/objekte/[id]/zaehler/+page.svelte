@@ -235,14 +235,14 @@
 			</div>
 		{/if}
 
-		<h4 class="no-margin">Zählerstand erfassen</h4>
+		<h4 class="no-margin" id="ablesung">Zählerstand erfassen</h4>
 		{#key fresh.visit}
 			<form method="POST" action={actionOn('createReading', meter.id)} class="form" use:enhance>
 				<input type="hidden" name="meterId" value={meter.id} />
 				<input type="hidden" name="filterUnit" value={data.filterUnit?.id ?? ''} />
 				{@render readingFields(
 					meter.unit,
-					readingForm?.values ?? { readAt: today() },
+					readingForm?.values ?? { readAt: data.readAt },
 					readingForm?.errors
 				)}
 				<div class="form-actions">

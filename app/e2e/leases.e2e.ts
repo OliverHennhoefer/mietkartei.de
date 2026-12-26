@@ -18,6 +18,7 @@ async function seedUnitAndTenant(page: Page) {
 		{ firstName: 'Erika', lastName: `Vertrag-${s}` }
 	]);
 	return {
+		propertyId: property.ids[0],
 		unitId: unit.ids[0],
 		tenantId: tenant.ids[0],
 		label: `Wohnung ${s} · Haus ${s}`,
@@ -154,7 +155,8 @@ test('names the family or the main tenant of a lease with several tenants', asyn
 });
 
 test('creates a lease with an opening balance, keeps its history and ends it', async ({ page }) => {
-	const { unitId, tenantId, label, tenantName } = await seedUnitAndTenant(page);
+	const { propertyId, unitId, tenantId, label, tenantName } = await seedUnitAndTenant(page);
+	await seedRows(page.request, 'meters', [{ unitId, propertyId, kind: 'cold_water', unit: 'm³' }]);
 	page.on('dialog', (dialog) => dialog.accept());
 
 	// The unit and the tenant come preselected from the query string.
@@ -312,6 +314,7 @@ test('creates a lease with an opening balance, keeps its history and ends it', a
 	// Vertrag beenden: a tenant's notice received on 2 March 2026 ends the lease on 31 May 2026
 	// at the earliest (§ 573c BGB); the form proposes that date, and an earlier one is refused
 	// unless it was agreed.
+	await expect(page.getByRole('link', { name: 'Mieterwechsel', exact: true })).toHaveCount(0);
 	await page.getByRole('link', { name: 'Kündigung eintragen' }).click();
 	await page.getByLabel('Kündigung erhalten am').fill('2026-03-02');
 	await page.locator('select[name="terminatedBy"]').selectOption('tenant');
@@ -334,6 +337,9 @@ test('creates a lease with an opening balance, keeps its history and ends it', a
 	await expect(deadlines).toContainText('Kaution abrechnen bis 30.11.2026');
 	await expect(deadlines).toContainText('Betriebskostenabrechnung bis 31.12.2027');
 	await expect(page.getByRole('button', { name: 'Vertrag beenden' })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Mieterwechsel planen und prüfen' }).click();
+	await expect(page.getByRole('heading', { name: 'Mieterwechsel zum 31.05.2026' })).toBeVisible();
+	await expect(page.getByRole('list', { name: 'Mieterwechsel' })).toContainText('frei');
 
 	// The deposit movement booked by mistake goes again: the whole deposit is open.
 	await page.goto(`${leaseUrl}/kaution`);
@@ -407,6 +413,62 @@ test('settles the deposit of an ended lease and writes the letter', async ({ pag
 	await expect(movements.getByRole('row')).toHaveCount(2);
 });
 
+test('follows a turnover from the old lease to the readings and the next lease', async ({
+	page
+}) => {
+	const { leaseId, unitId, propertyId } = await seedLease(page.request, {
+		lease: { endDate: '2025-06-30', securityDeposit: 0 }
+	});
+	const base = `/vertraege/${leaseId}/mieterwechsel`;
+	const {
+		ids: [meterId]
+	} = await seedRows(page.request, 'meters', [
+		{ unitId, propertyId, kind: 'cold_water', unit: 'm³', serialNumber: '123' }
+	]);
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.goto(base);
+	const steps = page.getByRole('list', { name: 'Mieterwechsel' });
+	await expect(steps).toContainText('Stand fehlt');
+	await expect(steps).toContainText('Stichtag 01.07.2025');
+	await expect(page.getByRole('list', { name: 'Schlussabrechnung' })).not.toContainText('Kaution');
+	await steps.getByRole('link', { name: 'Direkt zum neuen Mietvertrag' }).click();
+	await expect(page.locator('input[name=startDate]')).toHaveValue('2025-07-01');
+	await page.goto(base);
+	await steps.getByRole('link', { name: 'Auszugsprotokoll anlegen' }).click();
+	await page.locator(`input[name="reading-${meterId}"]`).fill('35,5');
+	await page.getByRole('button', { name: 'Protokoll speichern' }).click();
+	await expect(page.locator('.protocol')).toContainText('35,5');
+	await page.getByRole('link', { name: 'Mieterwechsel', exact: true }).click();
+	await expect(steps).toContainText('Vollständig');
+	await expect(steps).toContainText('35,5 m³ am 30.06.2025');
+	// Fix the meter without overwriting the signed record.
+	await steps.getByRole('link', { name: /Kaltwasser 123/ }).click();
+	const edit = page.getByRole('dialog', { name: 'Zählerstand bearbeiten' });
+	await expect(edit.getByLabel('Abgelesen am')).toHaveValue('2025-06-30');
+	await edit.getByLabel('Stand in m³').fill('53,5');
+	await edit.getByRole('button', { name: 'Speichern' }).click();
+	await expect(edit).toHaveCount(0);
+	await page.goto(base);
+	await expect(steps).toContainText('53,5 m³ am 30.06.2025');
+	await expect(steps).toContainText('Protokoll prüfen');
+	await steps.getByRole('link', { name: 'Auszugsprotokoll ansehen' }).click();
+	await expect(page.locator('.protocol')).toContainText('weicht vom Protokoll ab');
+	await expect(page.locator('.protocol')).toContainText('35,5');
+	const { leaseId: next } = await seedLease(page.request, {
+		lease: { unitId, startDate: '2025-07-03' }
+	});
+	await page.goto(base);
+	await expect(steps).toContainText(/2\sTage Leerstand/);
+	await expect(steps.getByRole('link', { name: 'Neuvermietung anlegen' })).toHaveCount(0);
+	await expect(steps.getByRole('link', { name: 'Einzugsprotokoll anlegen' })).toHaveAttribute(
+		'href',
+		`/vertraege/${next}/uebergabe?protokoll=einzug#einzug`
+	);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+		true
+	);
+});
+
 test('records the handover at moving in and out and prints the protocol', async ({ page }) => {
 	const { leaseId } = await seedLease(page.request, { lease: { endDate: '2025-12-31' } });
 	await page.goto(`/vertraege/${leaseId}/uebergabe`);
@@ -445,6 +507,37 @@ test('records the handover at moving in and out and prints the protocol', async 
 	);
 	const printed = await page.request.get(`/vertraege/${leaseId}/uebergabe/auszug`);
 	expect(printed.headers()['content-type']).toBe('application/pdf');
+
+	await page.locator('.protocol').nth(1).getByRole('link', { name: 'Foto hinzufügen' }).click();
+	const photo = page.getByRole('dialog', { name: 'Foto zum Übergabeprotokoll Auszug' });
+	await photo.locator('input[type=file]').setInputFiles({
+		name: 'bad.png',
+		mimeType: 'image/png',
+		buffer: Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+			'base64'
+		)
+	});
+	await photo.getByLabel('Name (optional)').fill('Badtür');
+	await photo.getByRole('button', { name: 'Foto hochladen' }).click();
+	const photos = page.getByRole('list', { name: 'Fotos zum Auszug' });
+	await expect(photos).toContainText('Badtür.png');
+	await photos.getByRole('link').click();
+	await expect(page.getByRole('dialog', { name: 'Badtür.png' }).getByRole('img')).toBeVisible();
+
+	// Removing the document removes its preview and leaves the shared account ready for export.
+	await page.goto(`/dokumente?leaseId=${leaseId}`);
+	const row = page.getByRole('row').filter({ hasText: 'Badtür.png' });
+	await row.getByRole('link', { name: 'Badtür.png', exact: true }).click();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page
+		.getByRole('dialog', { name: 'Badtür.png' })
+		.getByRole('button', { name: 'Löschen' })
+		.click();
+	await expect(row).toHaveCount(0);
+	await page.goto(`/vertraege/${leaseId}/uebergabe`);
+	await expect(page.locator('.protocol').nth(1)).toContainText('Mängel in Bad');
+	await expect(photos).toHaveCount(0);
 });
 
 test('shows validation errors and the deposit hint', async ({ page }) => {
@@ -499,6 +592,7 @@ test('answers unknown leases and leases of another account with 404', async ({ p
 		`/vertraege/${foreign.leaseId}/miethoehe`,
 		`/vertraege/${foreign.leaseId}/mietkonto`,
 		`/vertraege/${foreign.leaseId}/kaution`,
+		`/vertraege/${foreign.leaseId}/mieterwechsel`,
 		`/vertraege/${foreign.leaseId}/dokumente`,
 		`/mieter/${foreign.tenantId}`,
 		`/mieter/${foreign.tenantId}/bearbeiten`
