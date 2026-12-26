@@ -251,6 +251,8 @@ test('chooses what an open line is and creates a Gegenkonto for it on the way', 
 	page
 }) => {
 	await page.goto('/bank');
+	// Hydration sets the mode radios' checked state again, so a click before it can be reset.
+	await page.waitForLoadState('networkidle');
 	const outgoing = card(page, `Hausmeister ${suffix}`);
 	// Money paid out starts as an expense; the other bookings are one click away.
 	await expect(outgoing.getByRole('radio', { name: 'Ausgabe' })).toBeChecked();
@@ -353,6 +355,8 @@ test('splits a line over two leases and books a deposit', async ({ page }) => {
 	});
 
 	await page.goto('/bank');
+	// Wait for hydration before opening the split details and submitting via enhance.
+	await page.waitForLoadState('networkidle');
 	const split = card(page, `Wohnung und Stellplatz ${suffix}`);
 	await split.locator('select[name="leaseId"]').selectOption(leaseId);
 	await split.getByText('Zahlung für zwei Verträge? Betrag aufteilen').click();
