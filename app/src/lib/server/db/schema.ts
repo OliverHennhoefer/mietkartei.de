@@ -2117,6 +2117,58 @@ export const tenantMeterReports = sqliteTable(
 	]
 );
 
+export const inquiryKinds = ['question', 'inspection', 'objection'] as const;
+export type InquiryKind = (typeof inquiryKinds)[number];
+
+/** A tenant's message about one delivered statement version and the landlord's public reply. */
+export const statementInquiries = sqliteTable(
+	'statement_inquiries',
+	{
+		id: id(),
+		accountId: accountId(),
+		resultId: text('result_id')
+			.notNull()
+			.references(() => statementResults.id, { onDelete: 'no action' }),
+		/** A line in the frozen lease result. Null means the whole statement. */
+		itemId: text('item_id'),
+		kind: text('kind', { enum: inquiryKinds }).notNull(),
+		reporter: text('reporter').notNull(),
+		message: text('message').notNull(),
+		createdAt: createdAt(),
+		reply: text('reply'),
+		repliedAt: integer('replied_at', { mode: 'timestamp_ms' })
+	},
+	(table) => [
+		index('statement_inquiries_account_id_idx').on(table.accountId, table.repliedAt),
+		index('statement_inquiries_result_id_idx').on(table.resultId)
+	]
+);
+
+/** Permission to view one receipt in one lease's delivered statement version. */
+export const statementReceiptShares = sqliteTable(
+	'statement_receipt_shares',
+	{
+		id: id(),
+		accountId: accountId(),
+		resultId: text('result_id')
+			.notNull()
+			.references(() => statementResults.id, { onDelete: 'no action' }),
+		documentId: text('document_id')
+			.notNull()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		costItemId: text('cost_item_id')
+			.notNull()
+			.references(() => costItems.id, { onDelete: 'no action' }),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('statement_receipt_shares_account_id_idx').on(table.accountId),
+		uniqueIndex('statement_receipt_shares_unique').on(table.resultId, table.documentId),
+		index('statement_receipt_shares_document_id_idx').on(table.documentId),
+		index('statement_receipt_shares_cost_item_id_idx').on(table.costItemId)
+	]
+);
+
 export const notificationChannelKinds = ['email', 'push', 'webhook'] as const;
 export type NotificationChannelKind = (typeof notificationChannelKinds)[number];
 

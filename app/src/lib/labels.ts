@@ -362,6 +362,7 @@ export const auditEntityLabels: Record<string, string> = {
 	appointment_booking: 'Terminbuchung',
 	tenant_portal: 'Mieterportal',
 	tenant_meter_report: 'Gemeldeter Zählerstand',
+	statement_inquiry: 'Anliegen zur Abrechnung',
 	expense: 'Ausgabe',
 	import: 'Datenübernahme'
 };

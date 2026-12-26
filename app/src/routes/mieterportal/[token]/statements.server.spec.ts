@@ -1,0 +1,354 @@
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_OPEN_INQUIRIES } from '#lib/domain/tenant-portal.ts';
+import { resetAccount } from '#lib/server/accounts.ts';
+import type { Database } from '#lib/server/db/index.ts';
+import {
+	auditLog,
+	statementInquiries,
+	statementReceiptShares,
+	statementResults
+} from '#lib/server/db/schema.ts';
+import { deleteDocument, storeDocument, updateDocumentLinks } from '#lib/server/documents.ts';
+import { exportJson } from '#lib/server/export.ts';
+import { getLease } from '#lib/server/leases.ts';
+import {
+	countOpenInquiries,
+	listPortalStatements,
+	setReceiptShared
+} from '#lib/server/portal-statements.ts';
+import { restoreExport } from '#lib/server/restore.ts';
+import {
+	approveStatement,
+	createCorrection,
+	createStatement,
+	setDelivered
+} from '#lib/server/statements.ts';
+import { createPortalLink } from '#lib/server/tenant-portal.ts';
+import {
+	contextA,
+	contextB,
+	integrityProblems,
+	memoryStorage,
+	outcome,
+	routeEvent,
+	seedCostItem,
+	seedLease,
+	seedUnit,
+	testDatabase
+} from '#lib/server/testing.ts';
+import { load as tasks } from '../../aufgaben/+page.server';
+import { actions as landlord } from '../../vertraege/[id]/mieterportal/+page.server';
+import { load as overview } from './+page.server';
+import { GET as receipt } from './abrechnungen/[id]/belege/[documentId]/+server';
+import { actions, load } from './abrechnungen/[id]/details/+page.server';
+
+const storage = { current: memoryStorage() };
+vi.mock('#lib/server/storage/index.ts', async (original) => ({
+	...(await original<typeof import('#lib/server/storage/index.ts')>()),
+	getStorage: async () => storage.current
+}));
+
+let db: Database;
+let token: string;
+let leaseId: string;
+let statementId: string;
+let resultId: string;
+let itemId: string;
+let excludedId: string;
+let documentId: string;
+let propertyId: string;
+const approval = { lateApprovalJustified: false, note: null };
+const today = '2026-03-01';
+
+async function upload(costItemId: string, name: string, assigned = false) {
+	const file = await storeDocument(db, contextA, {
+		name,
+		mimeType: 'application/pdf',
+		bytes: new TextEncoder().encode('%PDF-1.7'),
+		links: { costItemId, propertyId, leaseId: assigned ? leaseId : null }
+	});
+	if (!file.ok) throw new Error(file.reason);
+	return file.id;
+}
+
+beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-03-01T10:00:00Z'));
+	db = await testDatabase();
+	storage.current = memoryStorage();
+	const unit = await seedUnit(db, 'a');
+	propertyId = unit.propertyId;
+	leaseId = await seedLease(db, 'a', unit.unitId, {
+		operatingCostPrepayment: 1000,
+		heatingCostPrepayment: 0
+	});
+	({ token } = await createPortalLink(db, contextA, (await getLease(db, 'a', leaseId))!));
+	itemId = await seedCostItem(db, 'a', propertyId, { description: 'Grundsteuerbescheid' });
+	excludedId = await seedCostItem(db, 'a', propertyId, { description: 'Intern', allocable: false });
+	documentId = await upload(itemId, 'Bescheid.pdf');
+	const draft = await createStatement(db, contextA, {
+		propertyId,
+		periodStart: '2025-01-01',
+		periodEnd: '2025-12-31'
+	});
+	if (!draft.ok) throw new Error(draft.message);
+	statementId = draft.id;
+	expect(await approveStatement(db, contextA, statementId, approval)).toMatchObject({ ok: true });
+	const [result] = await db.select().from(statementResults);
+	resultId = result.id;
+});
+
+afterEach(() => vi.useRealTimers());
+
+type Handler = (event: never) => unknown;
+const guest = (
+	handler: Handler,
+	form?: Record<string, string>,
+	params?: Record<string, string>,
+	url?: string
+) =>
+	outcome(() =>
+		handler(
+			routeEvent(db, {
+				user: null,
+				params: { token, id: resultId, documentId, ...params },
+				form,
+				url
+			})
+		)
+	);
+const owner = (handler: Handler, form: Record<string, string>, id = leaseId) =>
+	outcome(() => handler(routeEvent(db, { params: { id }, form })));
+const inquiry = (kind = 'question') => ({
+	kind,
+	itemId,
+	reporter: 'Lena',
+	message: 'Bitte prüfen Sie die Höhe.'
+});
+const release = () => owner(landlord.receipt, { resultId, documentId, shared: '1' });
+const deliver = () => setDelivered(db, contextA, statementId, leaseId, today);
+
+describe('delivered statements in the tenant portal', () => {
+	it('rejects unknown links, undelivered statements and other leases, including direct submissions and downloads', async () => {
+		expect(await guest(load)).toMatchObject({ error: 404 });
+		expect(await guest(actions.default, inquiry())).toMatchObject({ error: 404 });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		expect(await release()).toMatchObject({ error: 404 });
+		await deliver();
+		await release();
+		const otherId = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId);
+		const other = await createPortalLink(db, contextA, (await getLease(db, 'a', otherId))!);
+		const unavailable: Record<string, string>[] = [
+			{ token: 'expired' },
+			{ token: other.token },
+			{ id: 'missing' }
+		];
+		for (const params of unavailable) {
+			expect(await guest(load, undefined, params)).toMatchObject({ error: 404 });
+			expect(await guest(actions.default, inquiry(), params)).toMatchObject({ error: 404 });
+			expect(await guest(receipt, undefined, params)).toMatchObject({ error: 404 });
+		}
+		expect(await listPortalStatements(db, 'b', leaseId)).toEqual([]);
+		expect(await setReceiptShared(db, contextB, leaseId, resultId, documentId, true)).toBe(false);
+		expect(await db.select().from(statementInquiries)).toEqual([]);
+	});
+
+	it('links a named objection to the frozen line, reminds even without a bank account and preserves the first answer', async () => {
+		await deliver();
+		const before = await db.select().from(statementResults);
+		const sent = await guest(actions.default, inquiry('objection'));
+		const [entry] = await db.select().from(statementInquiries);
+		expect(sent).toEqual({
+			redirect: `/mieterportal/${token}/abrechnungen/${resultId}/details?eingang=${entry.id}#nachrichten`
+		});
+		expect(await guest(load, undefined, {}, `/?eingang=${entry.id}`)).toMatchObject({
+			data: {
+				sent: entry.id,
+				statement: {
+					label: '2025',
+					lines: [{ itemId, amount: 60000, receipts: [] }],
+					inquiries: [{ ...inquiry('objection'), reply: null }]
+				}
+			}
+		});
+		expect(await outcome(() => tasks(routeEvent(db)))).toMatchObject({
+			data: {
+				reminders: [
+					{
+						title: expect.stringContaining('Einwendung'),
+						href: `/vertraege/${leaseId}/mieterportal#abrechnungen`
+					}
+				]
+			}
+		});
+		expect(await countOpenInquiries(db, 'b')).toEqual([]);
+		expect(await listPortalStatements(db, 'a', leaseId)).toMatchObject([
+			{ inquiries: [{ line: { itemId, amount: 60000 } }] }
+		]);
+		const answer = { inquiryId: entry.id, reply: 'Wir prüfen den Bescheid.' };
+		expect(await owner(landlord.reply, answer, 'wrong-lease')).toMatchObject({ fail: 409 });
+		expect(await owner(landlord.reply, answer)).toEqual({ data: { replied: entry.id } });
+		expect(await owner(landlord.reply, { ...answer, reply: 'Ersatz' })).toMatchObject({
+			fail: 409
+		});
+		expect(await countOpenInquiries(db, 'a')).toEqual([]);
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { inquiries: [{ reply: answer.reply, repliedAt: expect.any(Date) }] } }
+		});
+		expect(await db.select().from(statementResults)).toEqual(before);
+		const log = await db.select().from(auditLog).where(eq(auditLog.entityId, entry.id));
+		expect(log.map((row) => row.action).sort()).toEqual(['create', 'update']);
+		expect(JSON.stringify(log)).not.toContain(inquiry().message);
+	});
+
+	it('never exposes a private file name, even on an allocated item, and rechecks every download', async () => {
+		await deliver();
+		const privateFile = await upload(excludedId, 'Intern.pdf');
+		const assigned = await upload(itemId, 'Vertrag.pdf', true);
+		const second = await upload(itemId, 'Weitere.pdf');
+		const hidden = JSON.stringify(await guest(load));
+		for (const text of [
+			'Intern',
+			'Bescheid.pdf',
+			documentId,
+			'Vertrag.pdf',
+			'Weitere.pdf',
+			'warnings',
+			'excluded'
+		])
+			expect(hidden).not.toContain(text);
+		for (const id of [privateFile, assigned]) {
+			expect(await setReceiptShared(db, contextA, leaseId, resultId, id, true)).toBe(false);
+		}
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		expect(await release()).toEqual({ data: { receipt: documentId, resultId } });
+		await release();
+		expect(await db.select().from(statementReceiptShares)).toHaveLength(1);
+		expect(await guest(receipt, undefined, { documentId: second })).toMatchObject({ error: 404 });
+		// Saving the existing assignment in Dokumente keeps the grant.
+		await updateDocumentLinks(db, contextA, documentId, { propertyId, costItemId: itemId });
+		const opened = (await guest(receipt)) as { data: Response };
+		expect(opened.data).toBeInstanceOf(Response);
+		expect(opened.data.headers.get('Cache-Control')).toBe('private, no-store');
+		expect(await opened.data.text()).toBe('%PDF-1.7');
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { lines: [{ receipts: [{ id: documentId, name: 'Bescheid.pdf' }] }] } }
+		});
+		expect(await owner(landlord.receipt, { resultId, documentId, shared: '0' })).toMatchObject({
+			data: { receipt: documentId }
+		});
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		await release();
+		await updateDocumentLinks(db, contextA, documentId, { costItemId: excludedId });
+		await updateDocumentLinks(db, contextA, documentId, { costItemId: itemId });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		await release();
+		await deleteDocument(db, contextA, documentId);
+		expect(await db.select().from(statementReceiptShares)).toEqual([]);
+		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('shows the remaining claim after late delivery separately from the original calculation', async () => {
+		vi.setSystemTime(new Date('2027-01-03T10:00:00Z'));
+		const delivery = await setDelivered(db, contextA, statementId, leaseId, '2027-01-02');
+		// Twelve unpaid €10 prepayments remain in the claim.
+		expect(delivery).toEqual({ ok: true, reversed: 48000 });
+		expect(await guest(overview)).toMatchObject({
+			data: { view: { statements: [{ claim: 12000, superseded: false }] } }
+		});
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { balance: 60000, claim: 12000, superseded: false } }
+		});
+	});
+
+	it('keeps messages and releases with their version through correction, export and restore', async () => {
+		await deliver();
+		await release();
+		await guest(actions.default, { ...inquiry('inspection'), itemId: '' });
+		const correction = await createCorrection(db, contextA, statementId);
+		if (!correction.ok) throw new Error(correction.message);
+		expect(await approveStatement(db, contextA, correction.id, approval)).toMatchObject({
+			ok: true
+		});
+		expect(await guest(load)).toMatchObject({ data: { statement: { superseded: false } } });
+		await setDelivered(db, contextA, correction.id, leaseId, today);
+		expect(await guest(load)).toMatchObject({ data: { statement: { superseded: true } } });
+		expect(await guest(overview)).toMatchObject({
+			data: { view: { statements: [{ claim: 60000, superseded: false }, { superseded: true }] } }
+		});
+		const [row] = await db
+			.select()
+			.from(statementResults)
+			.where(eq(statementResults.statementId, correction.id));
+		expect(await guest(load, undefined, { id: row.id })).toMatchObject({
+			data: {
+				statement: {
+					label: '2025 (Korrektur 1)',
+					lines: [{ receipts: [] }],
+					inquiries: []
+				}
+			}
+		});
+		expect(await guest(receipt, undefined, { id: row.id })).toMatchObject({ error: 404 });
+		let json = '';
+		for await (const part of exportJson(db, 'a')) json += part;
+		const target = await testDatabase();
+		expect(await restoreExport(target, contextB, JSON.parse(json))).toMatchObject({ ok: true });
+		expect(await listPortalStatements(target, 'b', leaseId)).toMatchObject([
+			{ receipts: [{ shared: false }], inquiries: [] },
+			{ receipts: [{ shared: true }], inquiries: [{ itemId: null, kind: 'inspection' }] }
+		]);
+		expect(await integrityProblems(target)).toEqual([]);
+		await resetAccount(target, contextB);
+		expect(await target.select().from(statementInquiries)).toEqual([]);
+		expect(await target.select().from(statementReceiptShares)).toEqual([]);
+	});
+
+	it('validates message type, fields, line membership, replies and outstanding count', async () => {
+		await deliver();
+		expect(
+			await guest(actions.default, { kind: 'bogus', reporter: ' ', message: '' })
+		).toMatchObject({
+			fail: 400,
+			data: {
+				errors: {
+					kind: expect.any(String),
+					itemId: expect.any(String),
+					reporter: expect.any(String),
+					message: expect.any(String)
+				}
+			}
+		});
+		expect(
+			await guest(actions.default, {
+				...inquiry(),
+				reporter: 'x'.repeat(101),
+				message: 'y'.repeat(2001)
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { reporter: expect.any(String), message: expect.any(String) } }
+		});
+		expect(await guest(actions.default, { ...inquiry(), itemId: excludedId })).toMatchObject({
+			fail: 400,
+			data: { errors: { itemId: expect.any(String) } }
+		});
+		expect(await owner(landlord.receipt, {})).toMatchObject({ error: 400 });
+		expect(await owner(landlord.reply, {})).toMatchObject({ error: 400 });
+		expect(await owner(landlord.reply, { inquiryId: 'one', reply: '  ' })).toMatchObject({
+			fail: 400
+		});
+		for (let i = 0; i < MAX_OPEN_INQUIRIES; i++) {
+			await db.insert(statementInquiries).values({
+				accountId: 'a',
+				resultId,
+				itemId,
+				kind: 'question',
+				message: String(i),
+				reporter: 'Lena'
+			});
+		}
+		expect(await guest(actions.default, inquiry())).toMatchObject({ fail: 429 });
+	});
+});

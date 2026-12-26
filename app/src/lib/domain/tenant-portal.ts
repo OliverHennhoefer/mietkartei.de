@@ -1,4 +1,5 @@
 import { addMonths, type IsoDate } from '../dates';
+import type { InquiryKind } from '../server/db/schema';
 import { landlordLine, type Landlord } from './applicants';
 
 // Mieterportal: what the secret link of a lease opens for its tenants, and how long. The rules
@@ -12,6 +13,13 @@ export const MAX_OPEN_METER_REPORTS = 20;
 export const MAX_OPEN_DAMAGE_REPORTS = 10;
 /** Photos one Schadensmeldung may carry. */
 export const MAX_DAMAGE_PHOTOS = 3;
+/** Only unanswered messages count, separately for each delivered statement. */
+export const MAX_OPEN_INQUIRIES = 20;
+export const inquiryLabels: Record<InquiryKind, string> = {
+	question: 'Rückfrage',
+	inspection: 'Belegeinsicht',
+	objection: 'Einwendung'
+};
 
 /** The path of the portal page of a token. */
 export const portalPath = (token: string) => `/mieterportal/${token}`;
@@ -34,7 +42,7 @@ export function portalOpenOn(endDate: IsoDate | null, day: IsoDate): boolean {
 export function portalPrivacyNotice(landlord: Landlord): string[] {
 	return [
 		`Verantwortlich für diese Seite und Ihre Angaben ist ${landlordLine(landlord) || 'Ihr Vermieter'}.`,
-		'Hier sehen Sie Abrechnungen und Dokumente zu Ihrem Mietvertrag. Was Sie melden, also Zählerstände, Schäden, Fotos, Ihren Namen und eine Telefonnummer für Rückfragen, nutzt der Vermieter nur für das Mietverhältnis: für die Abrechnung der Betriebs- und Heizkosten und um Schäden zu beheben (Art. 6 Abs. 1 lit. b und c DSGVO). Die Angaben sind freiwillig; Sie können Zählerstände und Schäden auch auf anderem Weg mitteilen.',
+		'Hier sehen Sie Abrechnungen und freigegebene Dokumente zu Ihrem Mietvertrag. Der Vermieter nutzt Ihre Nachrichten, Zählerstände, Schadensmeldungen, Fotos, Ihren Namen und Ihre Telefonnummer, um die Betriebs- und Heizkosten abzurechnen, Anliegen zu bearbeiten und Schäden zu beheben (Art. 6 Abs. 1 lit. b und c DSGVO). Alle Personen mit diesem Link können die Nachrichten zur Abrechnung und die Antworten lesen. Die Angaben sind freiwillig. Sie können den Vermieter auch auf anderem Weg kontaktieren.',
 		`Der Vermieter speichert die Angaben in der Mietverwaltung mietkartei. Der Betreiber der Software und dessen Hosting-Anbieter verarbeiten sie nur im Auftrag des Vermieters (Art. 28 DSGVO). Die Angaben bleiben, solange sie für das Mietverhältnis und die gesetzlichen Aufbewahrungsfristen nötig sind. Der Link gilt, solange der Mietvertrag läuft, und noch ${PORTAL_MONTHS_AFTER_END} Monate nach seinem Ende. Die Seite setzt keine Cookies und speichert nichts in Ihrem Browser.`,
 		'Sie haben das Recht auf Auskunft, Berichtigung, Löschung und Einschränkung der Verarbeitung sowie auf Widerspruch (Art. 15 bis 21 DSGVO). Wenden Sie sich dazu an den Vermieter. Sie können sich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren.'
 	];

@@ -1,10 +1,11 @@
 import { isIsoDate } from '../dates';
 import { MAX_DAMAGE_PHOTOS } from '../domain/tenant-portal';
 import { MAX_DOCUMENT_BYTES } from '../server/documents';
+import { inquiryKinds, type InquiryKind } from '../server/db/schema';
 import type { DamageReportInput, MeterReportInput, PortalPhoto } from '../server/tenant-portal';
 import type { ParseResult } from './fields';
 
-// The two forms of the Mieterportal. The tenants are addressed with "Sie", so the messages are
+// The forms of the Mieterportal. The tenants are addressed with "Sie", so the messages are
 // written here instead of coming from FormParser, which speaks to the landlord.
 
 const MAX_MEGABYTES = Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024);
@@ -12,6 +13,33 @@ const MAX_MEGABYTES = Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024);
 function text(form: FormData, name: string): string {
 	const value = form.get(name);
 	return typeof value === 'string' ? value.trim() : '';
+}
+
+export type StatementInquiryInput = {
+	kind: InquiryKind;
+	itemId: string | null;
+	reporter: string;
+	message: string;
+};
+
+export function parseStatementInquiry(form: FormData): ParseResult<StatementInquiryInput> {
+	const values = {
+		kind: text(form, 'kind'),
+		itemId: text(form, 'itemId'),
+		reporter: text(form, 'reporter'),
+		message: text(form, 'message')
+	};
+	const errors: Partial<Record<keyof StatementInquiryInput, string>> = {};
+	const kind = inquiryKinds.find((kind) => kind === values.kind);
+	if (!kind) errors.kind = 'Bitte wählen Sie ein Anliegen.';
+	if (values.itemId.length > 64 || typeof form.get('itemId') !== 'string')
+		errors.itemId = 'Bitte wählen Sie eine Position oder die gesamte Abrechnung.';
+	if (!values.reporter) errors.reporter = 'Bitte geben Sie Ihren Namen an.';
+	else if (values.reporter.length > 100) errors.reporter = 'Höchstens 100 Zeichen.';
+	if (!values.message) errors.message = 'Bitte beschreiben Sie Ihr Anliegen.';
+	else if (values.message.length > 2000) errors.message = 'Höchstens 2000 Zeichen.';
+	if (!kind || Object.keys(errors).length) return { ok: false, errors, values };
+	return { ok: true, data: { ...values, kind, itemId: values.itemId || null } };
 }
 
 /** The chosen files of a field; a field left empty sends one nameless, empty file. */

@@ -12,6 +12,7 @@ import {
 	expenses,
 	leases,
 	properties,
+	statementReceiptShares,
 	tasks,
 	tenants,
 	units
@@ -21,8 +22,7 @@ import { accountLimits } from './quotas';
 
 // Documents (Dokumente): uploaded files such as the signed lease, a receipt or a letter. The
 // bytes live in the storage adapter under `<accountId>/<documentId>`, the row in `documents`
-// says what they are and what they belong to. A document is only ever served to a signed-in
-// user of the account that uploaded it.
+// says what they are and what they belong to. Portal routes check the lease and sharing first.
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 /** The longest document name that is stored. */
@@ -285,10 +285,23 @@ export async function updateDocumentLinks(
 ): Promise<{ ok: true } | { ok: false; reason: 'missing' | 'unknown-link' }> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
+	// Saving the same assignment must keep existing receipt grants.
+	if (linkTables.every(([key]) => key === 'taskId' || document[key] === (links[key] ?? null))) {
+		return { ok: true };
+	}
 	if (!(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
 	await runBatch(db, [
+		// A receipt approved for a particular statement line must never follow a reassignment.
+		db
+			.delete(statementReceiptShares)
+			.where(
+				and(
+					eq(statementReceiptShares.accountId, context.accountId),
+					eq(statementReceiptShares.documentId, documentId)
+				)
+			),
 		db
 			.update(documents)
 			.set({

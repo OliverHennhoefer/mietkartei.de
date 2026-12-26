@@ -56,6 +56,8 @@ import {
 	rentChanges,
 	rentCharges,
 	sessions,
+	statementInquiries,
+	statementReceiptShares,
 	statementResults,
 	tasks,
 	taxYears,
@@ -106,11 +108,25 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		costItems,
 		[
 			[costItemUnitAmounts.costItemId, 'delete'],
+			[statementReceiptShares.costItemId, 'delete'],
 			[documents.costItemId, 'clear'],
 			[expenses.costItemId, 'clear']
 		]
 	],
-	[documents, [[tenantMeterReports.documentId, 'clear']]],
+	[
+		documents,
+		[
+			[tenantMeterReports.documentId, 'clear'],
+			[statementReceiptShares.documentId, 'delete']
+		]
+	],
+	[
+		statementResults,
+		[
+			[statementInquiries.resultId, 'delete'],
+			[statementReceiptShares.resultId, 'delete']
+		]
+	],
 	[expenses, [[documents.expenseId, 'clear']]],
 	[insurancePolicies, [[costItems.insurancePolicyId, 'clear']]],
 	[

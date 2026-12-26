@@ -38,6 +38,8 @@ import {
 	properties,
 	rentChanges,
 	rentCharges,
+	statementInquiries,
+	statementReceiptShares,
 	statementResults,
 	tasks,
 	tenants,
@@ -95,6 +97,12 @@ export const QUOTAS = {
 	},
 	/** One per lease and approved statement. */
 	statementResults: { table: statementResults, max: 200_000, label: 'Abrechnungsergebnisse' },
+	statementInquiries: {
+		table: statementInquiries,
+		max: 100_000,
+		label: 'Anliegen zu Abrechnungen'
+	},
+	statementReceiptShares: { table: statementReceiptShares, max: 200_000, label: 'Belegfreigaben' },
 	/** One per lease and year. */
 	co2CostSplits: { table: co2CostSplits, max: 50_000, label: 'CO₂-Kostenaufteilungen' },
 	tasks: { table: tasks, max: 20_000, label: 'Aufgaben' },

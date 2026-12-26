@@ -91,14 +91,31 @@
 			<ul class="list card">
 				{#each view.statements as statement (statement.id)}
 					<li>
-						<a href="{base}/abrechnungen/{statement.id}" target="_blank" rel="noopener"
-							>Betriebskostenabrechnung {statement.period}{statement.version > 1
-								? ` (Korrektur ${statement.version - 1})`
-								: ''}</a
-						>
+						<div>
+							<a href="{base}/abrechnungen/{statement.id}/details"
+								>Betriebskostenabrechnung {statement.period}{statement.version > 1
+									? ` (Korrektur ${statement.version - 1})`
+									: ''}</a
+							>
+							<div class="small">
+								Positionen, Belege und Rückfragen ·
+								<a href="{base}/abrechnungen/{statement.id}" target="_blank" rel="noopener"
+									>PDF öffnen</a
+								>
+							</div>
+							{#if statement.inquiries}
+								<a class="small" href="{base}/abrechnungen/{statement.id}/details#nachrichten">
+									{statement.replies} von {statement.inquiries} Anliegen beantwortet
+								</a>
+							{/if}
+						</div>
 						<span class="muted small">
-							{balanceText(statement.balance)}
-							{#if statement.balance !== 0}<Money cents={Math.abs(statement.balance)} />{/if}
+							{#if statement.superseded}
+								Durch Korrektur ersetzt
+							{:else}
+								{balanceText(statement.claim)}
+								{#if statement.claim !== 0}<Money cents={Math.abs(statement.claim)} />{/if}
+							{/if}
 							· erhalten am {formatDate(statement.deliveredOn)}
 						</span>
 					</li>
