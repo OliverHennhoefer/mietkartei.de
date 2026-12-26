@@ -206,6 +206,73 @@ describe('maintenance at a property', () => {
 		expect(await integrityProblems(restored)).toEqual([]);
 	});
 
+	it('uses the current contract for the next visit and keeps past contractors', async () => {
+		const ids = await create();
+		await run(actions.visit, { ...ids, serviceProviderId: provider, orderedOn: '2025-12-30' });
+		const replacement = crypto.randomUUID();
+		await db
+			.insert(serviceProviders)
+			.values({ accountId: 'a', id: replacement, name: 'Neue Firma' });
+		await run(actions.update, { ...device, id: ids.id, serviceProviderId: replacement });
+		await setDone(db, contextA, ids.taskId, true, '2026-01-31');
+		const [next] = (await listTasks(db, 'a')).open;
+		expect(next.serviceProviderId).toBe(replacement);
+		expect((await getTask(db, 'a', ids.taskId))?.serviceProviderId).toBe(provider);
+
+		await run(actions.update, { ...device, id: ids.id, serviceProviderId: '' });
+		await setDone(db, contextA, next.id, true, '2026-02-28');
+		expect((await listTasks(db, 'a')).open).toMatchObject([{ serviceProviderId: null }]);
+	});
+
+	it('requires the contractor on an order but allows recording results after deletion', async () => {
+		const ids = await create();
+		const orderedOn = '2025-12-30';
+		await run(actions.visit, { ...ids, serviceProviderId: provider, orderedOn });
+		const missingProvider = {
+			fail: 400,
+			data: { errors: { serviceProviderId: expect.any(String) } }
+		};
+		expect(await run(actions.visit, { ...ids, orderedOn })).toMatchObject(missingProvider);
+		expect(
+			await run(taskActions.update, {
+				id: ids.taskId,
+				title: 'Prüfung',
+				link: 'property:' + propertyId,
+				serviceProviderId: ''
+			})
+		).toMatchObject(missingProvider);
+		await deleteServiceProvider(db, contextA, provider);
+		const record = { ...ids, performedOn: '2026-01-28', report: 'In Ordnung' };
+		expect(await run(actions.visit, { ...record, orderedOn: '2025-12-31' })).toMatchObject(
+			missingProvider
+		);
+		expect(await run(actions.visit, { ...record, orderedOn })).toHaveProperty('redirect');
+		expect(await getTask(db, 'a', ids.taskId)).toMatchObject({
+			orderedOn,
+			serviceProviderId: null,
+			report: record.report
+		});
+	});
+
+	it('keeps a follow-up linked to equipment after the series was started in Tasks', async () => {
+		await run(actions.create, device);
+		const [item] = await db.select().from(equipment);
+		await db.insert(tasks).values({
+			id: 'previous',
+			title: 'Prüfung',
+			accountId: 'a',
+			propertyId,
+			dueDate: '2026-01-31',
+			repeatMonths: 12
+		});
+		await setDone(db, contextA, 'previous', true, '2026-01-31');
+		const [next] = (await listTasks(db, 'a')).open;
+		await run(actions.link, { id: item.id, taskId: next.id });
+		await setDone(db, contextA, 'previous', false);
+		await setDone(db, contextA, 'previous', true, '2026-01-31');
+		expect((await listTasks(db, 'a')).open).toMatchObject([{ id: next.id, equipmentId: item.id }]);
+	});
+
 	it('protects an order on the open follow-up without duplicating the series', async () => {
 		const ids = await create();
 		await setDone(db, contextA, ids.taskId, true, '2026-01-31');
@@ -292,6 +359,44 @@ describe('maintenance at a property', () => {
 			await run(taskActions.update, { id: 'job', title: 'Neu', link: 'property:' + propertyId })
 		).toHaveProperty('redirect');
 		expect((await getTask(db, 'a', 'job'))?.equipmentId).toBe(item.id);
+	});
+
+	it('checks the installation date when linking a task or correcting dates later', async () => {
+		const ids = await create();
+		const dueDate = '2023-12-31';
+		await db.insert(tasks).values({
+			id: 'old',
+			title: 'Alte Prüfung',
+			accountId: 'a',
+			propertyId,
+			dueDate
+		});
+		expect(await run(actions.link, { id: ids.id, taskId: 'old' })).toMatchObject({
+			fail: 400,
+			data: { errors: { taskId: expect.stringContaining('Einbau') } }
+		});
+		expect(
+			await run(taskActions.update, {
+				id: ids.taskId,
+				title: 'Prüfung',
+				link: 'property:' + propertyId,
+				dueDate
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { dueDate: expect.stringContaining('Einbau') } }
+		});
+
+		await run(actions.visit, { ...ids, performedOn: '2025-11-15', report: 'In Ordnung' });
+		expect(
+			await run(actions.update, { ...device, id: ids.id, installedOn: '2025-11-16' })
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { installedOn: expect.stringContaining('Einbau') } }
+		});
+		expect(
+			await run(actions.update, { ...device, id: ids.id, installedOn: '2025-11-15' })
+		).toHaveProperty('redirect');
 	});
 
 	it('validates dates, intervals, orders and files without starting a series', async () => {

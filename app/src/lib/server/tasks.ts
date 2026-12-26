@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { addMonths, formatDate, today as todayInBerlin, type IsoDate } from '../dates';
+import { beforeInstallation } from '../domain/maintenance';
 import { scopeLabels } from './expenses';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
@@ -71,7 +72,9 @@ export type TaskError =
 	| 'unknown-property'
 	| 'unknown-lease'
 	| 'unknown-service-provider'
+	| 'provider-required'
 	| 'unknown-equipment'
+	| 'before-installation'
 	| 'unknown-expense'
 	| 'missing';
 
@@ -180,7 +183,7 @@ async function checkLinks(
 	if (input.equipmentId) {
 		if (!input.propertyId || input.leaseId) return 'unknown-equipment';
 		const [device] = await db
-			.select({ id: equipment.id })
+			.select({ installedOn: equipment.installedOn })
 			.from(equipment)
 			.where(
 				and(
@@ -190,6 +193,7 @@ async function checkLinks(
 				)
 			);
 		if (!device) return 'unknown-equipment';
+		if (beforeInstallation(device.installedOn, input.dueDate)) return 'before-installation';
 	}
 	if (input.propertyId) {
 		const [property] = await db
@@ -378,6 +382,8 @@ export async function updateTask(
 	const { accountId } = context;
 	const existing = await getTask(db, accountId, taskId);
 	if (!existing) return { ok: false, reason: 'missing' };
+	if (existing.orderedOn && existing.serviceProviderId && input.serviceProviderId === null)
+		return { ok: false, reason: 'provider-required' };
 	// Equipment and its records belong to one property, even in the general task editor.
 	const reason = await checkLinks(db, accountId, { ...input, equipmentId: existing.equipmentId });
 	if (reason) return { ok: false, reason };
@@ -471,7 +477,11 @@ export async function setDone(
 			propertyId: existing.propertyId,
 			equipmentId: existing.equipmentId,
 			leaseId: existing.leaseId,
-			serviceProviderId: existing.serviceProviderId,
+			// The contractor of a past visit may differ from the current maintenance contract.
+			serviceProviderId: existing.equipmentId
+				? sql`(select ${equipment.serviceProviderId} from ${equipment}
+					where ${equipment.accountId} = ${accountId} and ${equipment.id} = ${existing.equipmentId})`
+				: existing.serviceProviderId,
 			note: existing.note
 		};
 		// The copy goes in first and out again unless this request's update was the one that
@@ -516,17 +526,18 @@ export async function setDone(
 			isNull(tasks.orderedOn),
 			isNull(tasks.performedOn),
 			isNull(tasks.report),
-			// A bill for a specific inspection must stay on that visit. For a regular task,
-			// reopening still moves bills back to the original task.
-			or(
-				isNull(tasks.equipmentId),
-				notExists(
-					db
-						.select({ one: sql`1` })
-						.from(expenses)
-						.where(eq(expenses.taskId, followUpId))
-				)
-			),
+			// Keep a later visit linked to a device in its own right, or with a bill of its own.
+			existing.equipmentId
+				? and(
+						eq(tasks.equipmentId, existing.equipmentId),
+						notExists(
+							db
+								.select({ one: sql`1` })
+								.from(expenses)
+								.where(eq(expenses.taskId, followUpId))
+						)
+					)
+				: isNull(tasks.equipmentId),
 			notExists(
 				db
 					.select({ one: sql`1` })

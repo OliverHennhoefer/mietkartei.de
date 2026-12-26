@@ -1,4 +1,5 @@
 import { today } from '../dates';
+import { beforeInstallation } from '../domain/maintenance';
 import { equipmentKinds } from '../server/db/schema';
 import type { EquipmentInput, VisitInput } from '../server/maintenance';
 import { repeatOptions } from '../task-templates';
@@ -34,7 +35,7 @@ export function parseEquipment(form: FormData, creating: boolean) {
 		note: parser.optionalText('note', 2000)
 	};
 	const schedule = creating ? plan(parser, false) : null;
-	if (schedule?.dueDate && input.installedOn && schedule.dueDate < input.installedOn) {
+	if (schedule && beforeInstallation(input.installedOn, schedule.dueDate)) {
 		parser.fail('dueDate', 'Die Wartung kann nicht vor dem Einbau liegen.');
 	}
 	return parser.resultWithValues(() => ({ input, schedule }));
@@ -53,8 +54,6 @@ export function parseVisit(form: FormData, date = today()) {
 	const orderedOn = parser.date('orderedOn', optional);
 	const performedOn = parser.date('performedOn', optional);
 	const report = parser.optionalText('report', 2000);
-	if (orderedOn && !serviceProviderId)
-		parser.fail('serviceProviderId', 'Wähle den beauftragten Betrieb.');
 	if (orderedOn && orderedOn > date)
 		parser.fail('orderedOn', 'Das Auftragsdatum liegt in der Zukunft.');
 	if (performedOn && performedOn > date)

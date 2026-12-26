@@ -59,6 +59,20 @@ test('a visit is filed against one device and only the plan repeats', async ({ p
 	await expect(list.getByText('Verlauf (1)')).toHaveCount(0);
 	await expect(list.getByText('Funktion geprüft')).toBeVisible();
 
+	// Removing a replaced device must leave its inspection record readable in the task.
+	const task = await list.getByRole('link', { name: 'Aufgabe & Kosten' }).getAttribute('href');
+	await list.getByRole('link', { name: 'Gerät bearbeiten' }).click();
+	page.once('dialog', (confirm) => confirm.accept());
+	await page
+		.getByRole('dialog', { name: 'Gerät bearbeiten' })
+		.getByRole('button', { name: 'Löschen' })
+		.click();
+	await expect(page.getByText('Noch keine Geräte erfasst')).toBeVisible();
+	await page.goto(task!);
+	const archived = page.getByRole('dialog', { name: 'Aufgabe bearbeiten' });
+	await expect(archived).toContainText('Ausgeführt am 08.01.2025');
+	await expect(archived).toContainText('Funktion geprüft');
+
 	// Verify the property link in the document archive and leave the shared account clean
 	// for the export and restore tests, which upload a single document of their own.
 	await page.setViewportSize({ width: 1280, height: 800 });

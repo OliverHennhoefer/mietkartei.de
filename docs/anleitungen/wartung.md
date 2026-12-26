@@ -32,4 +32,8 @@ Halte unter **Auftrag & Protokoll** das Datum der Ausführung und das Ergebnis f
 
 Ist noch ein Mangel offen, kannst du die Aufgabe offen lassen. Mit **Erledigen** wandert die Prüfung in den **Verlauf**. Bei einer Wiederholung entsteht eine neue Aufgabe mit dem nächsten künftigen Termin im gewählten Rhythmus. Der Rhythmus richtet sich nach der ursprünglichen Fälligkeit. War etwa der 15. März vereinbart und der Betrieb kam am 20. März, bleibt es bei jährlicher Wiederholung beim 15. März. Auftrag, Ergebnis, Nachweise und Kosten bleiben beim jeweiligen Termin.
 
-Über **Wieder öffnen** holst du die Aufgabe zurück. Eine noch leere Folgeaufgabe entfällt. Hast du dort bereits einen Auftrag, eine Ausführung, einen Nachweis oder Kosten erfasst, bleiben beide Termine erhalten.
+Wechselt der Betrieb, ändere den Dienstleister am Gerät. Neue Folgetermine übernehmen den dort eingetragenen Betrieb. Bereits angelegte Aufgaben behalten ihren Dienstleister.
+
+Über **Wieder öffnen** holst du die Aufgabe zurück. Eine noch leere Folgeaufgabe entfällt. Hast du dort bereits einen Auftrag, eine Ausführung, einen Nachweis oder Kosten erfasst oder den Folgetermin einem anderen Gerät zugeordnet, bleiben beide Termine erhalten.
+
+Löschst du ein ausgetauschtes Gerät, kannst du das Prüfprotokoll weiterhin unter **Aufgaben** lesen. Öffne dazu die zugehörige Aufgabe. Hochgeladene Dateien findest du unter **Dokumente**.

@@ -367,6 +367,17 @@
 					href="/objekte/{data.editing.propertyId}/wartung#geraet-{data.editing.equipmentId}"
 					>Zum Gerät, Auftrag und Prüfprotokoll</a
 				>
+			{:else if data.editing.orderedOn || data.editing.performedOn || data.editing.report}
+				<div class="form-wide">
+					<strong>Auftrag & Prüfprotokoll</strong>
+					{#if data.editing.orderedOn}<div>
+							Beauftragt am {formatDate(data.editing.orderedOn)}
+						</div>{/if}
+					{#if data.editing.performedOn}<div>
+							Ausgeführt am {formatDate(data.editing.performedOn)}
+						</div>{/if}
+					{#if data.editing.report}<p class="note">{data.editing.report}</p>{/if}
+				</div>
 			{/if}
 			<TaskFields
 				values={editValues}
@@ -518,7 +529,7 @@
 		gap: 0.2rem 1rem;
 		font-size: var(--text-sm);
 	}
-	.task .note {
+	.note {
 		margin: 0;
 		white-space: pre-line;
 	}

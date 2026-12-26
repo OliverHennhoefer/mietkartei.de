@@ -59,6 +59,13 @@ async function save({ request, locals, params }: RequestEvent, creating: boolean
 		result.data.schedule
 	);
 	if (status === 'missing') missing();
+	if (status === 'before-installation')
+		return fail(400, {
+			errors: {
+				installedOn: 'Der Einbau liegt nach einer Fälligkeit oder einer ausgeführten Wartung.'
+			},
+			values: result.values
+		});
 	if (status === 'unit')
 		return fail(400, {
 			errors: { unitId: 'Diese Einheit gehört nicht zum Objekt.' },
@@ -85,14 +92,14 @@ export const actions: Actions = {
 		if (!device) missing();
 		const result = parsePlan(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
-		if (device.installedOn && result.data.dueDate! < device.installedOn) {
+		const task = maintenanceTask(device, params.id, id, result.data);
+		const created = await createTask(locals.db, context, { ...task, title: result.data.title });
+		if (!created.ok && created.reason === 'before-installation') {
 			return fail(400, {
 				errors: { dueDate: 'Die Wartung kann nicht vor dem Einbau liegen.' },
 				values: result.values
 			});
 		}
-		const task = maintenanceTask(device, params.id, id, result.data);
-		const created = await createTask(locals.db, context, { ...task, title: result.data.title });
 		if (!created.ok) missing();
 		saved(params.id);
 	},
@@ -100,7 +107,13 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const id = formId(form) ?? missing();
 		const taskId = formId(form, 'taskId') ?? missing();
-		if (!(await linkTask(locals.db, auditContext(locals), params.id, id, taskId))) missing();
+		const status = await linkTask(locals.db, auditContext(locals), params.id, id, taskId);
+		if (status === 'missing') missing();
+		if (status === 'before-installation')
+			return fail(400, {
+				errors: { taskId: 'Diese Aufgabe liegt vor dem Einbau des Geräts.' },
+				values: { taskId }
+			});
 		saved(params.id);
 	},
 	visit: async ({ request, locals, params }) => {
@@ -121,6 +134,11 @@ export const actions: Actions = {
 		if (status === 'before-installation')
 			return fail(400, {
 				errors: { performedOn: 'Die Ausführung liegt vor dem Einbau.' },
+				values: result.values
+			});
+		if (status === 'provider-required')
+			return fail(400, {
+				errors: { serviceProviderId: 'Wähle den beauftragten Betrieb.' },
 				values: result.values
 			});
 		if (status === 'provider')

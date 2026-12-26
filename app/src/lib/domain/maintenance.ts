@@ -25,6 +25,11 @@ export function maintenanceTemplate(kind: EquipmentKind) {
 	return taskTemplates.find((entry) => entry.key === templateKeys[kind]);
 }
 
+/** An order may precede installation, but its due date and the visit itself may not. */
+export function beforeInstallation(installedOn: string | null, ...dates: (string | null)[]) {
+	return installedOn !== null && dates.some((date) => date !== null && date < installedOn);
+}
+
 // Where to check the scope of the smoke alarm duty. These are prompts for the landlord.
 // A building code does not establish a uniform statutory inspection date.
 const sleeping = 'Prüfe Schlafräume, Kinderzimmer und Flure, die als Rettungswege dienen.';

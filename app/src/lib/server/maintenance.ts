@@ -1,5 +1,5 @@
-import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
-import { maintenanceTemplate } from '../domain/maintenance';
+import { and, asc, eq, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { beforeInstallation, maintenanceTemplate } from '../domain/maintenance';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
@@ -113,13 +113,8 @@ export async function saveEquipment(
 	schedule: Schedule | null
 ) {
 	const { accountId } = context;
-	if (
-		id
-			? !(await getEquipment(db, accountId, propertyId, id))
-			: !(await getProperty(db, accountId, propertyId))
-	) {
-		return 'missing';
-	}
+	const existing = id ? await getEquipment(db, accountId, propertyId, id) : undefined;
+	if (id ? !existing : !(await getProperty(db, accountId, propertyId))) return 'missing';
 	if (input.unitId && (await getUnit(db, accountId, input.unitId))?.propertyId !== propertyId)
 		return 'unit';
 	if (
@@ -128,6 +123,21 @@ export async function saveEquipment(
 	)
 		return 'provider';
 	if (id) {
+		const { installedOn } = input;
+		if (installedOn && installedOn !== existing?.installedOn) {
+			const [earlier] = await db
+				.select({ id: tasks.id })
+				.from(tasks)
+				.where(
+					and(
+						eq(tasks.accountId, accountId),
+						eq(tasks.equipmentId, id),
+						or(lt(tasks.dueDate, installedOn), lt(tasks.performedOn, installedOn))
+					)
+				)
+				.limit(1);
+			if (earlier) return 'before-installation';
+		}
 		await runBatch(db, [
 			db
 				.update(equipment)
@@ -212,10 +222,17 @@ export async function saveVisit(
 	const { accountId } = context;
 	const visit = await getVisit(db, accountId, propertyId, equipmentId, taskId);
 	if (!visit) return 'missing';
+	// A deleted contractor must not prevent recording the result of an existing order.
+	if (
+		input.orderedOn &&
+		!input.serviceProviderId &&
+		(visit.serviceProviderId || input.orderedOn !== visit.orderedOn)
+	)
+		return 'provider-required';
 	if (input.performedOn) {
 		const device = await getEquipment(db, accountId, propertyId, equipmentId);
 		if (!device) return 'missing';
-		if (device.installedOn && input.performedOn < device.installedOn) return 'before-installation';
+		if (beforeInstallation(device.installedOn, input.performedOn)) return 'before-installation';
 	}
 	if (
 		input.serviceProviderId &&
@@ -250,7 +267,7 @@ export async function linkTask(
 ) {
 	const { accountId } = context;
 	const device = await getEquipment(db, accountId, propertyId, equipmentId);
-	if (!device) return false;
+	if (!device) return 'missing';
 	const available = and(
 		eq(tasks.accountId, accountId),
 		eq(tasks.propertyId, propertyId),
@@ -260,8 +277,10 @@ export async function linkTask(
 		eq(tasks.done, false),
 		eq(tasks.reportedByTenant, false)
 	);
-	const [task] = await db.select({ title: tasks.title }).from(tasks).where(available);
-	if (!task) return false;
+	const [task] = await db.select().from(tasks).where(available);
+	if (!task) return 'missing';
+	if (beforeInstallation(device.installedOn, task.dueDate, task.performedOn))
+		return 'before-installation';
 	await runBatch(db, [
 		db.update(tasks).set({ equipmentId }).where(available),
 		auditEntry(
@@ -273,5 +292,5 @@ export async function linkTask(
 			'Aufgabe „' + task.title + '“ dem Gerät „' + device.name + '“ zugeordnet'
 		)
 	]);
-	return true;
+	return 'linked';
 }

@@ -369,8 +369,8 @@
 	{:else if query.has('zuordnen')}
 		<FormDialog title="Aufgabe zuordnen" action="?/link" submitLabel="Zuordnen" {close}>
 			<input name="id" type="hidden" value={device.id} />
-			<Field label="Offene Aufgabe für {device.name}">
-				<select name="taskId" required>
+			<Field label="Offene Aufgabe für {device.name}" error={errors.taskId}>
+				<select name="taskId" required value={values.taskId ?? ''}>
 					<option value="">Bitte auswählen</option>
 					{#each data.unassigned as task (task.id)}<option value={task.id}
 							>{task.title}{task.dueDate ? ' · ' + formatDate(task.dueDate) : ''}</option
