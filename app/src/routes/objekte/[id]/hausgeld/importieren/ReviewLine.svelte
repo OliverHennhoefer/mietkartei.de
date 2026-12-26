@@ -2,10 +2,11 @@
 	import { page } from '$app/state';
 	import Field from '#lib/components/Field.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import { associationTolerance } from '#lib/domain/association.ts';
 	import { lineLabels, type SourceLine } from '#lib/domain/association-import.ts';
 	import { parseDecimal } from '#lib/format.ts';
 	import { taxReliefLabels } from '#lib/labels.ts';
-	import { formatCents, parseAmount } from '#lib/money.ts';
+	import { formatCents, formatCentsPlain, parseAmount } from '#lib/money.ts';
 	import { categoryFields, type ReviewLine } from './review';
 	import type { PageData } from './$types';
 
@@ -13,11 +14,17 @@
 		row = $bindable(),
 		index,
 		options,
+		matches,
+		duplicate,
+		changed,
 		show
 	}: {
 		row: ReviewLine;
 		index: number;
 		options: PageData['options'];
+		matches: PageData['review']['existing'];
+		duplicate?: string;
+		changed: () => void;
 		show: (source: SourceLine) => void;
 	} = $props();
 	const ignored = $derived(row.kind === 'ignore');
@@ -56,7 +63,14 @@
 		</label>
 		<label
 			>Zuordnung
-			<select name="{index}.kind" bind:value={row.kind} onchange={() => (row.createItem = false)}>
+			<select
+				name="{index}.kind"
+				bind:value={row.kind}
+				onchange={() => {
+					row.createItem = false;
+					row.existingId = '';
+				}}
+			>
 				{#each Object.entries(lineLabels) as [kind, label] (kind)}
 					<option value={kind}>{label}</option>
 				{/each}
@@ -76,11 +90,28 @@
 	</div>
 	{#if row.hint}<p class="muted small">{row.hint}</p>{/if}
 	{#if row.kind === 'allocableCosts'}
-		<label class="inline">
-			<input type="checkbox" name="{index}.createItem" bind:checked={row.createItem} />
-			Beleg anlegen
-		</label>
-		{#if row.createItem}
+		{#if matches.length}
+			<Field
+				label="Passenden Heizkostenbeleg zuordnen"
+				note="Prüfe die Messdienstabrechnung. Es entsteht kein weiterer Beleg."
+			>
+				<select name="{index}.existingId" bind:value={row.existingId}>
+					<option value="">Offen lassen</option>
+					{#each matches as match (match.id)}
+						<option value={match.id}>{match.description} · {formatCents(match.amount)}</option>
+					{/each}
+				</select>
+			</Field>
+		{:else}
+			<label class="inline">
+				<input type="checkbox" name="{index}.createItem" bind:checked={row.createItem} />
+				Beleg anlegen
+			</label>
+		{/if}
+		{#if duplicate}<p class="error">
+				Mögliche Dublette · „{duplicate}“ ist bereits erfasst oder ausgewählt.
+			</p>{/if}
+		{#if row.createItem && !matches.length}
 			<div class="form">
 				<Field label="Kostenart">
 					<select
@@ -150,11 +181,11 @@
 				{#if expected !== undefined}
 					<div
 						class="form-wide small"
-						class:error={Math.abs(expected - (money(row.amount) ?? 0)) > 100}
+						class:error={Math.abs(expected - (money(row.amount) ?? 0)) > associationTolerance}
 					>
 						Der Schlüssel ergibt {formatCents(expected)} für die Wohnung.
-						{#if Math.abs(expected - (money(row.amount) ?? 0)) > 100}Prüfe die Abweichung vom
-							eingetragenen Betrag.{/if}
+						{#if Math.abs(expected - (money(row.amount) ?? 0)) > associationTolerance}Prüfe die
+							Abweichung vom eingetragenen Betrag.{/if}
 					</div>
 				{/if}
 				<Field label="Steuerermäßigung nach § 35a EStG">
@@ -172,6 +203,22 @@
 					>
 						<input name="{index}.laborCost" inputmode="decimal" bind:value={row.laborCost} />
 					</Field>
+					{#if row.labor}
+						{@const labor = row.labor}
+						<div class="form-wide">
+							<button type="button" class="secondary small" onclick={() => show(labor.source)}
+								>Arbeitskosten auf Seite {labor.source.page} prüfen</button
+							>
+							<button
+								type="button"
+								class="secondary small"
+								onclick={() => {
+									row.laborCost = formatCentsPlain(labor.amount);
+									changed();
+								}}>{formatCents(labor.amount)} als Arbeitskosten einsetzen</button
+							>
+						</div>
+					{/if}
 				{/if}
 			</div>
 		{/if}

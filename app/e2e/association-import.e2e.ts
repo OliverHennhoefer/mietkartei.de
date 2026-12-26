@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
-import { seedLease } from './seed';
+import { seedLease, seedRows } from './seed';
 
 test('reviews a WEG PDF in the browser, then saves one original and only the selected Beleg', async ({
 	page
@@ -12,7 +12,7 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	const base = '/objekte/' + propertyId + '/hausgeld';
 	await page.goto(base);
 	await page.getByRole('link', { name: 'WEG-Abrechnung importieren' }).click();
-	await page.waitForLoadState('networkidle');
+	await expect(page.locator('input[type=file]')).toBeEnabled();
 	const input = page.locator('input[type=file]');
 	const doc = await PDFDocument.create();
 	const first = doc.addPage();
@@ -62,6 +62,8 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	await page.setViewportSize({ width: 1280, height: 820 });
 	await cost.getByLabel('Dein Anteil in €').fill('350,00');
 	await expect(page.getByText(/Kontrollsumme umlagefähig weicht um 7,00/)).toBeVisible();
+	await page.getByLabel('Ich habe Zeitraum').check();
+	await expect(page.getByRole('button', { name: 'Abrechnung übernehmen' })).toBeDisabled();
 	await cost.getByLabel('Dein Anteil in €').fill('357,00');
 	const submit = page.getByRole('button', { name: 'Abrechnung übernehmen' });
 	await expect(submit).toBeDisabled();
@@ -92,4 +94,202 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	const statement = page.getByRole('list', { name: 'Hausgeldabrechnungen' });
 	await expect(statement).toContainText('als Belege erfasst 357,00 €');
 	await expect(statement).toContainText('Guthaben 223,00 € (laut Verwalter)');
+});
+
+// Entirely invented. Table cells are separate PDF text items, deliberately drawn out of order.
+async function example(variant: 'original' | 'correction' | 'scan' | 'multiple') {
+	const pdf = await PDFDocument.create();
+	const corrected = variant === 'correction';
+	const pages = [
+		[
+			'Hausgeldabrechnung',
+			'Wohnung Nr. 12',
+			'Wirtschaftsjahr 01.01.2025 – 31.12.2025',
+			`Umlagefähige Kosten|${corrected ? '2.027,00' : '2.017,00'} €`,
+			'Nicht umlagefähige Kosten|360,00 €',
+			'Soll-Hausgeld|3.200,00 €',
+			`Abrechnungsspitze Nachzahlung|${corrected ? '87,00' : '77,00'} €`
+		],
+		[
+			'Kostenart|Gesamt|Schlüssel|Ihr Anteil',
+			'Gebäudeversicherung|4.200,00 €|MEA 85 / 1.000|357,00 €',
+			'Hausreinigung|5.040,00 €|1 von 12 Einheiten|420,00 €',
+			'Zwischensumme|777,00 €'
+		],
+		[
+			'Zwischensumme|777,00 €',
+			'Verwaltervergütung|360,00 €',
+			'Zuführung zur Erhaltungsrücklage|900,00 €'
+		],
+		[corrected ? 'Heizkosten|1.250,00 €' : 'Heizkosten|1.240,00 €'],
+		['§ 35a EStG', 'Hausreinigung Arbeitskosten|300,00 €']
+	];
+	if (variant === 'multiple') pages.push(['Wohnung Nr. 13', 'Heizkosten|2.500,00 €']);
+	for (let n = 0; n < 25; n++) {
+		const page = pdf.addPage([595, 842]);
+		if (variant === 'scan') {
+			page.drawRectangle({ x: 30, y: 600, width: 250, height: 45 });
+			break;
+		}
+		page.drawText(`Fiktive Musterabrechnung – Seite ${n + 1}`, { x: 36, y: 40, size: 10 });
+		for (const [i, row] of (pages[n] ?? []).entries()) {
+			const cells = row.split('|');
+			for (let j = cells.length - 1; j >= 0; j--) {
+				const x = cells.length === 2 && j === 1 ? 480 : [35, 222, 320, 480][j];
+				page.drawText(cells[j], { x, y: 764 - i * 32, size: 12 });
+			}
+		}
+	}
+	return {
+		name: `muster-${variant}.pdf`,
+		mimeType: 'application/pdf',
+		buffer: Buffer.from(await pdf.save())
+	};
+}
+
+test('imports an alternative column layout with a credit and a separate reserve withdrawal', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request, { property: { kind: 'condominium' } });
+	const url = `/objekte/${propertyId}/hausgeld`;
+	await page.goto(url + '/importieren');
+	await expect(page.locator('input[type=file]')).toBeEnabled();
+	const pdf = await PDFDocument.create();
+	const sheet = pdf.addPage([595, 842]);
+	const rows = [
+		'Einheit A-07',
+		'Jahresabrechnung 2025',
+		'Umlegbare Kosten 125,25 EUR',
+		'Nicht umlegbare Kosten 60,00 EUR',
+		'Verwaltervergütung 60,00 EUR',
+		'Erhaltungsrücklage 30,00 EUR',
+		'Entnahme aus der Rücklage 10,00 EUR',
+		'Vorauszahlungen laut Wirtschaftsplan 250,00 EUR',
+		'Ihr Guthaben 34,75 EUR',
+		'Kostenart Gesamtkosten Schlüssel Gesamtanteile Ihr Anteil Ihre Kosten',
+		'Gartenpflege 1.500,00 € MEA 1.000,00 83,50 125,25 €'
+	];
+	rows.forEach((text, i) => sheet.drawText(text, { x: 40, y: 760 - i * 24, size: 11 }));
+	await page.locator('input[type=file]').setInputFiles({
+		name: 'guthaben.pdf',
+		mimeType: 'application/pdf',
+		buffer: Buffer.from(await pdf.save())
+	});
+	await page.getByLabel('Beleg anlegen').check();
+	await expect(page.getByLabel('Anteil der Wohnung')).toHaveValue('83,5');
+	await expect(page.getByLabel('Summe des Schlüssels')).toHaveValue('1000');
+	await expect(page.locator('dl.details')).toContainText('Guthaben 34,75');
+	await page.getByLabel('Ich habe Zeitraum').check();
+	await page.getByRole('button', { name: 'Abrechnung übernehmen' }).click();
+	await expect(page).toHaveURL(new RegExp(url + '/[a-f0-9-]{36}$'));
+	await page.goto(url);
+	await expect(page.getByText(/als Belege erfasst.*125,25/)).toBeVisible();
+});
+
+test('checks the 25-page pilot with actual fees, labor and an open Messdienst bill, then compares a correction', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request, { property: { kind: 'condominium' } });
+	await seedRows(page.request, 'expenses', [
+		{
+			propertyId,
+			category: 'association_fee',
+			amount: 310000,
+			date: '2025-11-30',
+			description: 'Hausgeld'
+		}
+	]);
+	const url = '/objekte/' + propertyId + '/hausgeld';
+	await page.goto(url + '/importieren');
+	await expect(page.locator('input[type=file]')).toBeEnabled();
+	const upload = page.locator('input[type=file]');
+	await upload.setInputFiles(await example('scan'));
+	await expect(page.getByText(/keinen lesbaren Text/)).toBeVisible();
+	await upload.setInputFiles(await example('multiple'));
+	await expect(page.getByText(/Mehrere Wohnungen/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Abrechnung übernehmen' })).toHaveCount(0);
+	await page.getByLabel('Bis Seite').selectOption({ label: '5' });
+	await page.getByRole('button', { name: 'Seiten auswerten' }).click();
+	await expect(page.getByLabel('Wirtschaftsjahr von')).toHaveValue('2025-01-01');
+	await page.getByRole('link', { name: 'Abbrechen' }).click();
+	await expect(page.getByText(/noch keine Hausgeldabrechnung erfasst/)).toBeVisible();
+	await page.goto(url + '/importieren');
+	await expect(page.locator('input[type=file]')).toBeEnabled();
+	await upload.setInputFiles(await example('original'));
+	const add = page.getByLabel('Beleg anlegen');
+	await expect(add).toHaveCount(3);
+	await add.nth(0).check();
+	await add.nth(1).check();
+	await page.getByRole('button', { name: 'Arbeitskosten auf Seite 5 prüfen' }).click();
+	const preview = page.getByRole('dialog', { name: 'Fundstelle im Original' });
+	await expect(preview).toContainText('Seite 5 von 25');
+	await expect(preview).toContainText('Hausreinigung Arbeitskosten');
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: /als Arbeitskosten einsetzen/ }).click();
+	await expect(page.getByLabel('Arbeitskosten in €')).toHaveValue('300,00');
+	const totals = page.locator('dl.details');
+	await expect(totals).toContainText('Kosten gesamt 3.277,00');
+	await expect(totals).toContainText('Nachzahlung 77,00');
+	await expect(totals).toContainText('Nachzahlung 177,00');
+	await expect(totals).toContainText('Offen für die Nebenkosten 1.240,00');
+	await page.getByLabel('Ich habe Zeitraum').check();
+	await page.getByRole('button', { name: 'Abrechnung übernehmen' }).click();
+	await expect(page).toHaveURL(new RegExp(url + '/[a-f0-9-]{36}$'));
+	await expect(page.getByRole('link', { name: 'Zum Beleg' })).toHaveCount(2);
+	await page.goto(url + '/importieren');
+	await expect(page.locator('input[type=file]')).toBeEnabled();
+	await upload.setInputFiles(await example('correction'));
+	await expect(page.getByText(/Bisher umlagefähig/)).toContainText(/2\.017,00.*2\.027,00/);
+	await page.getByLabel('Ich habe Zeitraum').check();
+	await expect(page.getByRole('button', { name: 'Abrechnung übernehmen' })).toBeDisabled();
+});
+
+test('links an existing Messdienst bill, counting it once in the preview and the saved statement', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request, { property: { kind: 'condominium' } });
+	const {
+		ids: [categoryId]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: 'Messdienst ' + propertyId, betrkvItem: 4, allocable: true }
+	]);
+	const {
+		ids: [allocationKeyId]
+	} = await seedRows(page.request, 'allocationKeys', [
+		{ name: 'Wohnfläche ' + propertyId, kind: 'area' }
+	]);
+	const {
+		ids: [id]
+	} = await seedRows(page.request, 'costItems', [
+		{
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			amount: 124000,
+			description: 'Messdienst 2025',
+			allocable: true
+		}
+	]);
+	const url = '/objekte/' + propertyId + '/hausgeld';
+	await page.goto(url + '/importieren');
+	await expect(page.locator('input[type=file]')).toBeEnabled();
+	await page.locator('input[type=file]').setInputFiles(await example('original'));
+	const add = page.getByLabel('Beleg anlegen');
+	await expect(add).toHaveCount(2);
+	await add.nth(0).check();
+	await add.nth(1).check();
+	const totals = page.locator('dl.details');
+	await expect(totals).toContainText('Offen für die Nebenkosten 1.240,00');
+	await page.getByLabel('Passenden Heizkostenbeleg zuordnen').selectOption(id);
+	await expect(totals).toContainText('Offen für die Nebenkosten 0,00');
+	await expect(totals).toContainText('Davon als neue Belege 777,00');
+	await page.getByLabel('Ich habe Zeitraum').check();
+	await page.getByRole('button', { name: 'Abrechnung übernehmen' }).click();
+	await expect(page).toHaveURL(new RegExp(url + '/[a-f0-9-]{36}$'));
+	await expect(page.getByRole('link', { name: 'Zum Beleg' })).toHaveCount(3);
+	await expect(page.locator('a[href="/betriebskosten/belege/' + id + '"]')).toHaveCount(1);
+	await page.goto(url);
+	await expect(page.getByText(/als Belege erfasst.*2\.017,00/)).toBeVisible();
 });

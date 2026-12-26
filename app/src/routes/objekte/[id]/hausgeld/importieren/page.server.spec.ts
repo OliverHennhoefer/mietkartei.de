@@ -242,6 +242,9 @@ describe('WEG PDF import', () => {
 		).toMatchObject({ error: 404 });
 		const invalid: (typeof form)[] = [
 			{ confirmed: '' },
+			{ '4.kind': 'ignore' },
+			{ '6.amount': '1.800,00' },
+			{ '5.amount': '20,00' },
 			{ file: new File(['invalid'], 'foo.pdf') },
 			{ count: '300' },
 			{ periodStart: '2027-01-01' },
@@ -283,6 +286,89 @@ describe('WEG PDF import', () => {
 		).toMatchObject({ redirect: expect.any(String) });
 		expect((await listAssociationStatements(db, 'a'))[0].allocableCosts).toBe(42000);
 		expect(await listCostItems(db, 'a')).toHaveLength(1);
+	});
+
+	it('links a Messdienst bill instead of inserting it a second time and rechecks on change', async () => {
+		const { categories } = await associationImportOptions(db, 'a', propertyId);
+		const heat = categories.find((c) => c.betrkvItem === 4)!;
+		const options = { amount: 124000, description: 'Messdienst', categoryId: heat.id };
+		const id = await seedCostItem(db, 'a', propertyId, options);
+		const other = await seedUnit(db, 'a', { propertyName: 'Andere Wohnung' });
+		const wrong = await seedCostItem(db, 'a', other.propertyId, options);
+		const bill = {
+			'7.kind': 'allocableCosts',
+			'7.description': 'Heizkosten',
+			'7.amount': '1.240,00',
+			'7.existingId': id,
+			'5.amount': '1.220,00',
+			'6.amount': '2.920,00'
+		};
+		const invalidLinks: (typeof form)[] = [
+			{ '7.existingId': wrong },
+			{ '7.createItem': 'on' },
+			{ '7.kind': 'nonAllocableCosts' },
+			{ '7.amount': '1.241,00' },
+			{ periodStart: '2025-02-01' },
+			{
+				count: '9',
+				'8.kind': 'allocableCosts',
+				'8.description': 'Heizkosten',
+				'8.amount': '1.240,00',
+				'8.existingId': id
+			}
+		];
+		for (const bad of invalidLinks)
+			expect(await post({ ...bill, ...bad })).toMatchObject({ fail: 400 });
+		expect(await post(bill)).toHaveProperty('redirect');
+		const [statement] = await listAssociationStatements(db, 'a');
+		expect(statement).toMatchObject({ allocableRecorded: 166000, allocableMissing: 0 });
+		expect((await importedLines(db, 'a', statement.id))[7].costItemId).toBe(id);
+		expect(await listCostItems(db, 'a', { propertyId })).toHaveLength(2);
+		const [existing] = await db.select().from(costItems).where(eq(costItems.id, id));
+		expect(await updateCostItem(db, contextA, id, { ...existing, amount: 122000 })).toEqual({
+			ok: true
+		});
+		expect((await importedLines(db, 'a', statement.id))[7].costItemId).toBeNull();
+		expect((await listAssociationStatements(db, 'a'))[0].allocableMissing).toBe(124000);
+	});
+	it('rejects switched shares, renamed duplicates, overlapping bills and excess allocations', async () => {
+		expect(await post({ '0.amount': '4200,00', '0.associationTotal': '420,00' })).toMatchObject({
+			fail: 400,
+			data: { message: expect.stringContaining('WEG-Schlüssel') }
+		});
+		const shared = {
+			categoryId: String(form['0.categoryId']),
+			description: 'Reinigung durch Dienstleister',
+			amount: 42000,
+			periodStart: '2025-03-01'
+		};
+		const id = await seedCostItem(db, 'a', propertyId, shared);
+		expect(await post()).toMatchObject({
+			fail: 400,
+			data: { message: expect.stringContaining('Beleg bereits') }
+		});
+		await deleteCostItem(db, contextA, id);
+		await seedCostItem(db, 'a', propertyId, {
+			...shared,
+			amount: 22000,
+			associationTotal: 220000,
+			associationKey: 'MEA',
+			associationKeyTotal: 1000,
+			associationKeyShare: 100
+		});
+		expect(await post()).toMatchObject({
+			fail: 400,
+			data: { message: expect.stringContaining('übersteigen') }
+		});
+		expect(storage.current.files.size).toBe(0);
+	});
+	it('keeps only one original and one set of costs on two confirmations', async () => {
+		const results = await Promise.all([post(), post()]);
+		expect(results.filter((r) => 'redirect' in r)).toHaveLength(1);
+		expect(results.filter((r) => 'fail' in r)).toHaveLength(1);
+		expect(await listAssociationStatements(db, 'a')).toHaveLength(1);
+		expect(await listCostItems(db, 'a', { propertyId })).toHaveLength(1);
+		expect(storage.current.files.size).toBe(1);
 	});
 
 	it('keeps the original and the confirmed figures on the property when a Beleg moves', async () => {

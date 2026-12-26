@@ -1,4 +1,11 @@
-import { and, asc, eq, gte, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { associationTolerance } from '../domain/association';
+import {
+	duplicateCost,
+	matchesHeating,
+	reviewAssociation,
+	type Candidate
+} from '../domain/association-review';
 import { storedMimeType } from '../domain/documents';
 import { documentErrorMessage, documentName } from '../forms/documents';
 import type { AssociationImport } from '../forms/association-import';
@@ -6,6 +13,7 @@ import { associationStatementMessages } from '../forms/association-statements';
 import { costItemMessages } from '../forms/operating-costs';
 import { formatDate } from '../dates';
 import { formatCents } from '../money';
+import { associationFeeFilter } from './association-statements';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { insertInChunks } from './db/batch';
@@ -16,6 +24,7 @@ import {
 	associationStatements,
 	billingCircles,
 	costCategories,
+	expenses,
 	costItems
 } from './db/schema';
 import { storeDocument } from './documents';
@@ -46,6 +55,7 @@ export async function associationImportOptions(
 			.where(
 				and(
 					eq(allocationKeys.accountId, accountId),
+					ne(allocationKeys.kind, 'direct'),
 					or(isNull(allocationKeys.propertyId), eq(allocationKeys.propertyId, propertyId))
 				)
 			)
@@ -59,6 +69,71 @@ export async function associationImportOptions(
 			.orderBy(asc(billingCircles.name))
 	]);
 	return { categories, keys, circles };
+}
+
+// Small projection shared by the preview and the final duplicate and link checks.
+function existingCosts(
+	db: Database,
+	accountId: string,
+	propertyId: string,
+	period?: { periodStart: string; periodEnd: string }
+) {
+	return db
+		.select({
+			id: costItems.id,
+			periodStart: costItems.periodStart,
+			periodEnd: costItems.periodEnd,
+			amount: costItems.amount,
+			allocable: costItems.allocable,
+			description: costItems.description,
+			associationTotal: costItems.associationTotal,
+			categoryId: costItems.categoryId,
+			betrkvItem: costCategories.betrkvItem
+		})
+		.from(costItems)
+		.innerJoin(costCategories, eq(costItems.categoryId, costCategories.id))
+		.where(
+			and(
+				eq(costItems.accountId, accountId),
+				eq(costItems.propertyId, propertyId),
+				period
+					? and(
+							lte(costItems.periodStart, period.periodEnd),
+							gte(costItems.periodEnd, period.periodStart)
+						)
+					: undefined
+			)
+		);
+}
+
+export async function associationReview(db: Database, accountId: string, propertyId: string) {
+	const [existing, payments, previous] = await Promise.all([
+		existingCosts(db, accountId, propertyId),
+		db
+			.select({ date: expenses.date, amount: sql<number>`sum(${expenses.amount})` })
+			.from(expenses)
+			.where(associationFeeFilter(db, accountId, propertyId))
+			.groupBy(expenses.date),
+		db
+			.select({
+				id: associationStatements.id,
+				periodStart: associationStatements.periodStart,
+				periodEnd: associationStatements.periodEnd,
+				allocableCosts: associationStatements.allocableCosts,
+				nonAllocableCosts: associationStatements.nonAllocableCosts,
+				reserveContribution: associationStatements.reserveContribution,
+				reserveWithdrawal: associationStatements.reserveWithdrawal,
+				feesDue: associationStatements.feesDue
+			})
+			.from(associationStatements)
+			.where(
+				and(
+					eq(associationStatements.accountId, accountId),
+					eq(associationStatements.propertyId, propertyId)
+				)
+			)
+	]);
+	return { existing, payments, previous };
 }
 
 export function importedLines(db: Database, accountId: string, statementId: string) {
@@ -128,36 +203,36 @@ export async function importAssociationStatement(
 	if (overlap) return { message: associationStatementMessages['duplicate-period'] };
 
 	const statementId = crypto.randomUUID();
-	const entries = lines.map(({ item, ...line }, position) => ({
+	const entries = lines.map(({ item, existingId, ...line }, position) => ({
 		line: {
 			...line,
 			accountId,
 			statementId,
 			position,
-			costItemId: item ? crypto.randomUUID() : null
+			costItemId: item ? crypto.randomUUID() : (existingId ?? null)
 		},
 		item
 	}));
 	const items = entries.flatMap(({ line, item }) =>
 		item ? [{ ...item, propertyId, accountId, id: line.costItemId! }] : []
 	);
+	const existing = await existingCosts(db, accountId, propertyId, statement);
+	const linkedIds: string[] = [];
+	for (const { existingId, amount } of lines) {
+		if (!existingId) continue;
+		if (
+			linkedIds.includes(existingId) ||
+			!existing.some((item) => item.id === existingId && matchesHeating(item, statement, amount))
+		)
+			return {
+				message:
+					'Prüfe den Heizkostenbeleg. Wohnung, Zeitraum und Betrag müssen übereinstimmen und jeder Beleg darf nur einmal zählen.'
+			};
+		linkedIds.push(existingId);
+	}
 	if (items.length) {
 		const { categories, keys, circles } = await associationImportOptions(db, accountId, propertyId);
-		const existing = await db
-			.select({
-				categoryId: costItems.categoryId,
-				amount: costItems.amount,
-				description: costItems.description
-			})
-			.from(costItems)
-			.where(
-				and(
-					eq(costItems.accountId, accountId),
-					eq(costItems.propertyId, propertyId),
-					eq(costItems.periodStart, periodStart),
-					eq(costItems.periodEnd, periodEnd)
-				)
-			);
+		const seen: Candidate[] = [...existing];
 		for (const item of items) {
 			if (!categories.some((c) => c.id === item.categoryId))
 				return { message: costItemMessages['unknown-category'] };
@@ -165,14 +240,7 @@ export async function importAssociationStatement(
 				return { message: costItemMessages['unknown-key'] };
 			if (item.billingCircleId && !circles.some((c) => c.id === item.billingCircleId))
 				return { message: costItemMessages['unknown-circle'] };
-			if (
-				existing.some(
-					(row) =>
-						row.amount === item.amount &&
-						row.categoryId === item.categoryId &&
-						row.description.toLowerCase() === item.description.toLowerCase()
-				)
-			) {
+			if (duplicateCost(item, seen)) {
 				return {
 					message:
 						'Für „' +
@@ -180,10 +248,19 @@ export async function importAssociationStatement(
 						'“ gibt es diesen Beleg bereits. Entferne den Haken bei „Beleg anlegen“.'
 				};
 			}
-			existing.push(item);
+			seen.push(item);
 		}
 		await assertQuota(db, accountId, 'costItems', items.length);
 	}
+	if (
+		(items.length || linkedIds.length) &&
+		reviewAssociation(statement, existing, items, linkedIds, 0).allocableMissing <
+			-associationTolerance
+	)
+		return {
+			message:
+				'Die berücksichtigten Belege übersteigen die umlagefähigen Kosten. Prüfe mögliche Dubletten.'
+		};
 	await assertQuota(db, accountId, 'associationStatements');
 	await assertQuota(db, accountId, 'associationStatementLines', lines.length);
 	const bytes = new Uint8Array(await file.arrayBuffer());

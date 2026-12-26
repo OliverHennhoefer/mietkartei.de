@@ -6,7 +6,7 @@ import { formatCents, proRata } from '../money';
 // tenant's Betriebskostenabrechnung. Nothing is read from the database.
 
 /** Differences up to this (cents) are rounding and no finding. */
-const TOLERANCE = 100;
+export const associationTolerance = 100;
 
 export type AssociationFigures = {
 	periodStart: IsoDate;
@@ -77,29 +77,29 @@ export function reconcileAssociation(
 	const allocableMissing = figures.allocableCosts - allocableRecorded;
 
 	const findings: AssociationFinding[] = [];
-	if (balanceDifference !== null && Math.abs(balanceDifference) > TOLERANCE) {
+	if (balanceDifference !== null && Math.abs(balanceDifference) > associationTolerance) {
 		findings.push({
 			code: 'balance',
 			message: `Die Abrechnungsspitze laut Verwalter (${signed(figures.statedBalance!)}) weicht um ${formatCents(Math.abs(balanceDifference))} davon ab, was sich aus Kosten und Hausgeld laut Wirtschaftsplan ergibt (${signed(computedBalance)}). Prüfe die eingetragenen Summen.`
 		});
 	}
-	if (feesOutstanding > TOLERANCE) {
+	if (feesOutstanding > associationTolerance) {
 		findings.push({
 			code: 'fees',
 			message: `Vom Hausgeld laut Wirtschaftsplan (${formatCents(figures.feesDue)}) sind ${formatCents(feesPaid)} als Ausgabe erfasst; es fehlen ${formatCents(feesOutstanding)}. Erfasse die fehlenden Zahlungen als Ausgabe „Hausgeld (WEG)“ oder kläre den Rückstand mit dem Verwalter.`
 		});
-	} else if (feesOutstanding < -TOLERANCE) {
+	} else if (feesOutstanding < -associationTolerance) {
 		findings.push({
 			code: 'fees',
 			message: `Als Hausgeld sind ${formatCents(feesPaid)} erfasst, ${formatCents(-feesOutstanding)} mehr als laut Wirtschaftsplan (${formatCents(figures.feesDue)}). Prüfe, ob eine Sonderumlage oder eine Zahlung eines anderen Jahres dabei ist.`
 		});
 	}
-	if (allocableMissing > TOLERANCE) {
+	if (allocableMissing > associationTolerance) {
 		findings.push({
 			code: 'allocable',
 			message: `Von den umlagefähigen Kosten (${formatCents(figures.allocableCosts)}) sind ${formatCents(allocableRecorded)} als Belege mit den Zahlen der WEG erfasst; ${formatCents(allocableMissing)} fehlen noch in der Nebenkostenabrechnung.`
 		});
-	} else if (allocableMissing < -TOLERANCE) {
+	} else if (allocableMissing < -associationTolerance) {
 		findings.push({
 			code: 'allocable',
 			message: `Als Belege mit den Zahlen der WEG sind ${formatCents(allocableRecorded)} erfasst, ${formatCents(-allocableMissing)} mehr als die umlagefähigen Kosten laut Hausgeldabrechnung (${formatCents(figures.allocableCosts)}). Prüfe, ob ein Beleg doppelt oder nicht umlagefähig ist.`

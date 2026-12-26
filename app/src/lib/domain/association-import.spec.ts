@@ -64,6 +64,7 @@ describe('WEG statements', () => {
 			feesDue: 350000,
 			total: 327700,
 			computedBalance: -22300,
+			blocked: false,
 			statedBalance: -22300,
 			warnings: []
 		});
@@ -153,5 +154,84 @@ describe('WEG statements', () => {
 		expect(read(...Array(maxImportLines + 3).fill('Versicherung 100,00')).suggestions).toHaveLength(
 			maxImportLines + 1
 		);
+	});
+});
+
+describe('layouts and scope of an individual WEG PDF', () => {
+	it('recognizes units and rejects mixed selections, even on a single page', () => {
+		expect(read('Einheit A-07', 'Wohnung Nr. A-07').unit).toBe('A-07');
+		expect(read('Einheit A-07 / Wohnung B-08').problem).toContain('Mehrere Wohnungen');
+		expect(read('Wirtschaftsjahr 2024', 'Jahresabrechnung 2025').problem).toContain(
+			'Mehrere Wirtschaftsjahre'
+		);
+		expect(
+			read('Abrechnungszeitraum 01.01.2025 - 31.12.2025', 'Wirtschaftsjahr 01.01.2025 - 30.06.2025')
+				.problem
+		).toBeTruthy();
+		expect(
+			read(
+				'Leistung 01.02.2025 bis 28.02.2025',
+				'Wirtschaftsjahr 01.01.2025 - 31.12.2025',
+				'X'.repeat(2001)
+			).period
+		).toEqual({ periodStart: '2025-01-01', periodEnd: '2025-12-31' });
+	});
+	it('keeps invoice dates separate from the statement year and honors non-calendar years', () => {
+		const invoice = 'Leistungszeitraum 01.02.2025 bis 28.02.2025';
+		expect(read(invoice).period).toBeUndefined();
+		expect(read(invoice, 'Jahresabrechnung 2025').period).toEqual({
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		expect(read('01.10.2024 bis 30.09.2025').period).toEqual({
+			periodStart: '2024-10-01',
+			periodEnd: '2025-09-30'
+		});
+	});
+	it('requires the planned fees and only tolerates rounding within one euro', () => {
+		const costs = 'Gebäudeversicherung 357,00 €';
+		const fees = 'Soll-Hausgeld 0,00 €';
+		const totals = (...lines: string[]) => sumAssociationLines(read(costs, ...lines).suggestions);
+		expect(totals().blocked).toBe(true);
+		expect(totals(fees, 'Nachzahlung 358,00 €')).toMatchObject({
+			blocked: false,
+			warnings: [expect.stringContaining('1,00')]
+		});
+		expect(totals(fees, 'Nachzahlung 358,01 €').blocked).toBe(true);
+	});
+	it('only assigns the separate weights below their own heading and flags reversed amounts', () => {
+		const row = 'Gartenpflege 1.500,00 € MEA 1.000,00 83,50 125,25 €';
+		const { suggestions } = suggestAssociation(
+			[
+				'Kostenart Gesamtkosten Schlüssel Gesamtanteile Ihr Anteil Ihre Kosten',
+				row,
+				'Kostenart Ihr Anteil Gesamtbetrag',
+				'Hausreinigung 420,00 € 5.040,00 €'
+			].map((text) => ({ text, page: 1, top: 0, height: 0.02 }))
+		);
+		expect(suggestions[0]).toMatchObject({
+			amount: 12525,
+			keyTotal: 1000,
+			keyShare: 83.5,
+			associationTotal: 150000
+		});
+		expect(suggestions[1]).toMatchObject({
+			kind: 'ignore',
+			hint: expect.stringContaining('Spalte')
+		});
+		expect(read(row).suggestions[0].keyTotal).toBeUndefined();
+	});
+	it('only offers unique labor evidence and never adds it to the bill', () => {
+		const cost = 'Hausreinigung 420,00 €';
+		const labor = 'Hausreinigung Arbeitskosten 300,00 €';
+		const { suggestions } = read(cost, '§ 35a EStG', labor);
+		expect(suggestions[0].labor).toMatchObject({ amount: 30000, source: { page: 3 } });
+		expect(sumAssociationLines(suggestions).total).toBe(42000);
+		for (const lines of [
+			[cost, labor, labor],
+			[cost, 'Treppenhausreinigung 220,00 €', labor],
+			[cost, 'Hausreinigung Lohnanteil 500,00 €']
+		])
+			expect(read(...lines).suggestions[0].labor).toBeUndefined();
 	});
 });

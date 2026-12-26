@@ -1665,7 +1665,7 @@ export const associationStatementLines = sqliteTable(
 		statementId: text('statement_id')
 			.notNull()
 			.references(() => associationStatements.id, { onDelete: 'no action' }),
-		/** Set only for a Beleg created during import and still on file. */
+		/** The Beleg created or matched during import, while still linked. */
 		costItemId: text('cost_item_id').references(() => costItems.id, { onDelete: 'no action' }),
 		/** Zero-based order of the accepted lines. */
 		position: integer('position').notNull(),

@@ -1,5 +1,6 @@
 import { parseGermanDate } from '../dates';
 import { formatCents, parseCents } from '../money';
+import { associationTolerance } from './association';
 import { calendarYear } from './operating-costs';
 
 // Only the unit's share goes into the statement. Printed subtotals are checks, never expenses.
@@ -39,6 +40,7 @@ export type Suggestion = ImportLine & {
 	keyShare?: number;
 	keyTotal?: number;
 	hint?: string;
+	labor?: { amount: number; source: SourceLine };
 };
 
 const categories: [RegExp, number][] = [
@@ -63,7 +65,7 @@ function classify(label: string): Pick<Suggestion, 'kind' | 'betrkvItem' | 'hint
 	const text = label.toLowerCase();
 	const ignored = { kind: 'ignore' } as const;
 	if (
-		/vorjahr|anfangsbestand|endbestand|rücklagenstand|kontostand|übertrag|zwischen(summe|saldo)|§\s*35\s*a|lohnanteil|arbeitskosten/.test(
+		/vorjahr|anfangsbestand|endbestand|rücklagenstand|kontostand|übertrag|zwischen(summe|saldo)|§\s*35\s*a|lohnanteil|lohnkosten|arbeitskosten/.test(
 			text
 		)
 	)
@@ -116,7 +118,13 @@ const fraction = /(?<![\d.,])(\d[\d.]*(?:,\d+)?)\s*(?:\/|von)\s*(\d[\d.]*(?:,\d+
 const keyName = /\b(?:MEA|Miteigentumsanteile?|Wohnfläche|Einheiten|Personen|qm)\b|m²/i;
 const weight = (value: string) => Number(value.replaceAll('.', '').replace(',', '.'));
 
-function readLine(source: SourceLine): Suggestion | undefined {
+// In this layout the two weights are bare columns between the two amounts. Read
+// them only below a header naming both weights and the final apartment cost.
+const columnHeading =
+	/(?:gesamtanteile|gesamteinheiten|schlüsselsumme)\s+(?:ihr(?:e)? anteil(?:e)?|ihre einheiten)\s+(?:ihre kosten|betrag|ihr betrag)/i;
+const columnWeights = /(\d[\d.]*(?:,\d+)?)\s+(\d[\d.]*(?:,\d+)?)\s*$/;
+
+function readLine(source: SourceLine, separateColumns: boolean): Suggestion | undefined {
 	const text = source.text.trim();
 	const key = text.match(keyName)?.[0];
 	const ratio = key ? text.match(fraction) : null;
@@ -136,6 +144,10 @@ function readLine(source: SourceLine): Suggestion | undefined {
 		.trim();
 	if (amount === undefined || !/\p{L}/u.test(description)) return;
 	const classification = classify(description);
+	const weights =
+		separateColumns && key && !ratio && amounts.length >= 2
+			? body.slice(amounts[0].index + amounts[0][0].length, last.index).match(columnWeights)
+			: undefined;
 	return {
 		...classification,
 		source,
@@ -146,33 +158,96 @@ function readLine(source: SourceLine): Suggestion | undefined {
 				: amount,
 		associationTotal: amounts.length >= 2 ? amountOf(amounts[0]) : undefined,
 		key: key && /miteigentumsanteil/i.test(key) ? 'MEA' : key,
-		keyShare: ratio ? weight(ratio[1]) : undefined,
-		keyTotal: ratio ? weight(ratio[2]) : undefined
+		keyShare: ratio ? weight(ratio[1]) : weights ? weight(weights[2]) : undefined,
+		keyTotal: ratio ? weight(ratio[2]) : weights ? weight(weights[1]) : undefined
 	};
 }
 
+// The selected pages may contain a second unit or a previous year's statement.
+// Service periods on individual invoices are not additional Wirtschaftsjahre.
+function statementScope(lines: SourceLine[]) {
+	const units = new Set<string>();
+	const years = new Set<number>();
+	const periods = new Set<string>();
+	let identifiedPeriod: ReturnType<typeof calendarYear> | undefined;
+	let fallback: typeof identifiedPeriod;
+	for (const { text } of lines) {
+		if (text.length > 2000) continue;
+		for (const match of text.matchAll(
+			/\b(?:wohnung|einheit|wohneinheit|objekteinheit|WE)\s*(?:[- ]?(?:nr\.?|nummer))?\s*[:#-]?\s*([a-z]{0,3}[-/]?\d[\w./-]*)\b(?!,)/gi
+		))
+			units.add(match[1].toUpperCase());
+		const year = text.match(yearPattern);
+		if (year) years.add(Number(year[1]));
+		const range = text.match(periodPattern);
+		if (!range) continue;
+		const periodStart = parseGermanDate(range[1]);
+		const periodEnd = parseGermanDate(range[2]);
+		if (!periodStart || !periodEnd || periodStart > periodEnd) continue;
+		if (
+			/wirtschaftsjahr|abrechnungs(?:jahr|zeitraum)|(?:hausgeld|jahres|einzel)abrechnung|^\s*zeitraum\b/i.test(
+				text
+			)
+		) {
+			periods.add(periodStart + '/' + periodEnd);
+			identifiedPeriod = { periodStart, periodEnd };
+			years.add(Number(periodStart.slice(0, 4)));
+		} else if (!/leistung|lieferung|verbrauch|heizperiode/i.test(text)) {
+			fallback ??= { periodStart, periodEnd };
+		}
+	}
+	const problem =
+		units.size > 1
+			? 'Mehrere Wohnungen erkannt. Wähle nur die Seiten einer Wohnung.'
+			: years.size > 1 || periods.size > 1
+				? 'Mehrere Wirtschaftsjahre erkannt. Wähle nur die Seiten eines Wirtschaftsjahres.'
+				: undefined;
+	const year = years.values().next().value;
+	const period = identifiedPeriod ?? (year ? calendarYear(year) : fallback);
+	return { unit: units.values().next().value, problem, period };
+}
+
+const periodPattern =
+	/\b(\d{1,2}\.\d{1,2}\.\d{2,4})\s*(?:bis|[-–—])\s*(\d{1,2}\.\d{1,2}\.\d{2,4})\b/i;
+const yearPattern =
+	/(?:wirtschaftsjahr|abrechnungsjahr|(?:hausgeld|jahres|einzel)abrechnung)\s*:?\s*(?:für\s+)?((?:19|20)\d{2})\b/i;
+
+/** An explicit labor-only amount can be offered for one unique cost. Never add it to the bill. */
+function matchLabor(suggestions: Suggestion[]) {
+	for (const row of suggestions) {
+		if (row.kind !== 'allocableCosts' || !row.betrkvItem) continue;
+		const id = row.betrkvItem;
+		if (
+			suggestions.some(
+				(other) => other !== row && other.kind === 'allocableCosts' && other.betrkvItem === id
+			)
+		)
+			continue;
+		const wages = suggestions.filter(
+			(w) =>
+				w.kind === 'ignore' &&
+				/arbeitskosten|lohn(?:kosten|anteil)/i.test(w.description) &&
+				categories.find(([pattern]) => pattern.test(w.description.toLowerCase()))?.[1] === id
+		);
+		if (wages.length === 1 && wages[0].amount > 0 && wages[0].amount <= row.amount)
+			row.labor = { source: wages[0].source, amount: wages[0].amount };
+	}
+}
+
 export function suggestAssociation(lines: SourceLine[]) {
-	let period: ReturnType<typeof calendarYear> | undefined;
-	let year: number | undefined;
+	const scope = statementScope(lines);
+	let columnsPage = 0;
+	let reversedPage = 0;
 	const suggestions: Suggestion[] = [];
 	const seen = new Set<string>();
 	let section: 'landlord' | 'annex' | undefined;
 	for (const source of lines) {
 		// Avoid running the currency patterns over a whole embedded document without line breaks.
 		if (source.text.length > 2000) continue;
-		const range = source.text.match(
-			/\b(\d{1,2}\.\d{1,2}\.\d{2,4})\s*(?:bis|[-–—])\s*(\d{1,2}\.\d{1,2}\.\d{2,4})\b/i
-		);
-		if (range && !period) {
-			const periodStart = parseGermanDate(range[1]);
-			const periodEnd = parseGermanDate(range[2]);
-			if (periodStart && periodEnd && periodStart <= periodEnd) period = { periodStart, periodEnd };
-		}
-		const heading = source.text.match(
-			/(?:wirtschaftsjahr|abrechnungsjahr|(?:hausgeld|jahres|einzel)abrechnung)\s*:?\s*(?:für\s+)?((?:19|20)\d{2})\b/i
-		);
-		if (heading) year ??= Number(heading[1]);
-		const line = readLine(source);
+		if (columnHeading.test(source.text)) columnsPage = source.page;
+		else if (/(?:ihr anteil|ihre kosten|wohnungsanteil).*gesamt/i.test(source.text))
+			reversedPage = source.page;
+		const line = readLine(source, columnsPage === source.page);
 		if (!line) {
 			const header = source.text.trim().toLowerCase();
 			if (/§\s*35\s*a|haushaltsnahe dienstleistungen|entwicklung der.*rücklage/.test(header))
@@ -182,7 +257,11 @@ export function suggestAssociation(lines: SourceLine[]) {
 				section = undefined;
 			continue;
 		}
-		if (section === 'annex') {
+		if (reversedPage === source.page && line.associationTotal !== undefined) {
+			line.kind = 'ignore';
+			line.hint =
+				'Die Spalte mit dem Wohnungsanteil steht vor der Gesamtsumme. Bitte prüfe beide Beträge und trage sie von Hand ein.';
+		} else if (section === 'annex') {
 			line.kind = 'ignore';
 			line.hint =
 				'Diese Zeile steht im Anhang. Bitte prüfe, ob sie bereits in den Kosten enthalten ist.';
@@ -200,7 +279,8 @@ export function suggestAssociation(lines: SourceLine[]) {
 		suggestions.push(line);
 		if (suggestions.length > maxImportLines) break;
 	}
-	return { period: period ?? (year ? calendarYear(year) : undefined), suggestions };
+	matchLabor(suggestions);
+	return { ...scope, suggestions };
 }
 
 /** Used for the live preview and again with validated amounts before the server stores anything. */
@@ -227,6 +307,7 @@ export function sumAssociationLines(lines: ImportLine[]) {
 	const total = sums.allocableCosts + sums.nonAllocableCosts + sums.reserveContribution;
 	const computedBalance = total - sums.feesDue;
 	const warnings: string[] = [];
+	let blocked = false;
 	const checks = {
 		checkAllocable: sums.allocableCosts,
 		checkNonAllocable: sums.nonAllocableCosts,
@@ -241,6 +322,8 @@ export function sumAssociationLines(lines: ImportLine[]) {
 			kind === 'statedBalance'
 		) {
 			const difference = checks[kind] - amount;
+			// Same one-euro tolerance as the ongoing association reconciliation.
+			if (Math.abs(difference) > associationTolerance) blocked = true;
 			if (Math.abs(difference) > 1)
 				warnings.push(
 					lineLabels[kind] +
@@ -250,9 +333,11 @@ export function sumAssociationLines(lines: ImportLine[]) {
 				);
 		}
 	}
-	if (!lines.some((line) => line.kind === 'feesDue'))
+	if (!lines.some((line) => line.kind === 'feesDue')) {
+		blocked = true;
 		warnings.push(
-			'Das Hausgeld laut Wirtschaftsplan fehlt. Ergänze den Sollbetrag oder prüfe, ob er 0 € beträgt.'
+			'Das Hausgeld laut Wirtschaftsplan fehlt. Ergänze den Sollbetrag. Trage 0 € ein, wenn kein Hausgeld fällig war.'
 		);
-	return { ...sums, statedBalance, total, computedBalance, warnings };
+	}
+	return { ...sums, statedBalance, total, computedBalance, warnings, blocked };
 }
