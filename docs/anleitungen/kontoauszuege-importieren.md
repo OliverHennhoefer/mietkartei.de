@@ -55,6 +55,8 @@ Im **Mietkonto** des Vertrags siehst du unter **Zahlungserinnerung und Mahnung**
 
 Die Suche beginnt 14 Tage vor der Fälligkeit des ältesten offenen Postens und reicht bis heute. Sie berücksichtigt Zuordnungsregeln, bekannte IBANs, Mieternamen und Einheiten. Gibt es keinen Zuordnungsvorschlag, kann auch der genaue Betrag eines offenen Postens oder des gesamten Rückstands ein Hinweis sein. Zwei gleich hohe Eingänge bleiben einzeln sichtbar.
 
+Hast du zum Beispiel 1.040 € auf Wohnung und Garage aufgeteilt, kann die nächste Überweisung über 1.040 € von derselben IBAN bei beiden Verträgen erscheinen. Prüfe unter **Bank**, ob du den Betrag wieder aufteilen musst, auch wenn dort nur ein Vertrag vorausgewählt ist.
+
 - **Die Zahlung gehört zum Vertrag.** Öffne den Umsatz mit **Prüfen und zuordnen** und bestätige die Zuordnung unter **Bank**. Von 990 € Rückstand bleiben nach einer Zahlung von 600 € noch 390 € offen. Ist alles bezahlt, entfällt das Schreiben. Hebst du die Zuordnung auf, prüft mietkartei den Eingang wieder.
 - **Die offenen Treffer betreffen etwas anderes.** Begründe kurz, warum du das Schreiben trotzdem erstellst. Die Begründung steht nur im internen Protokoll. Die Umsätze bleiben für die nächste Prüfung offen.
 

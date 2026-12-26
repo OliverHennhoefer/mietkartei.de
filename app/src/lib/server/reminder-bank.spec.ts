@@ -55,9 +55,9 @@ async function transaction(changes: Partial<typeof bankTransactions.$inferInsert
 	return id;
 }
 
-async function review() {
-	const { items } = await reminderState(db, 'a', leaseId);
-	return reminderBankReview(db, 'a', leaseId, items, today);
+async function review(id = leaseId, asOf = today) {
+	const { items } = await reminderState(db, 'a', id, asOf);
+	return reminderBankReview(db, 'a', id, items, asOf);
 }
 
 async function assign(id: string, amount: number, target: 'deposit' | 'rent' = 'rent') {
@@ -111,6 +111,59 @@ describe('bank review before a reminder', () => {
 		expect(await undoAssignment(db, contextA, id)).toBe('undone');
 		expect((await review())?.matches).toMatchObject([{ id }]);
 		expect(await db.select().from(paymentReminders)).toHaveLength(0);
+	});
+
+	it('checks a recurring split transfer for both the flat and the garage', async () => {
+		await account();
+		const { unitId } = await seedUnit(db, 'a', { name: 'Garage 19' });
+		const garage = await seedLease(db, 'a', unitId, {
+			startDate: '2026-03-01',
+			baseRent: 5000,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0
+		});
+		const transfer = { counterpartIban: iban, amount: 104000, purpose: 'EG links und Garage 19' };
+		const previous = await transaction(transfer);
+		const parts = [
+			{ leaseId, amount: 99000 },
+			{ leaseId: garage, amount: 5000 }
+		];
+		expect(await assignTransaction(db, contextA, previous, { target: 'rent', parts })).toBe(
+			'assigned'
+		);
+
+		vi.setSystemTime(new Date('2026-04-10T10:00:00Z'));
+		const id = await transaction({ ...transfer, bookingDate: '2026-04-01' });
+		const april = { ...letter, date: '2026-04-10', paymentDeadline: '2026-04-24' };
+		for (const target of [leaseId, garage]) {
+			expect((await review(target, april.date))?.matches).toMatchObject([{ id, source: 'iban' }]);
+			expect(await createReminder(db, contextA, target, april)).toMatchObject({ ok: false });
+		}
+	});
+
+	it('recognizes repeat payments from a shared payer despite a downgraded rule for another lease', async () => {
+		await account();
+		const other = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId);
+		const payer = { counterpartIban: iban, counterpartName: 'Jobcenter' };
+		const previous = await transaction({ ...payer, amount: 80000 });
+		expect(
+			await assignTransaction(db, contextA, previous, {
+				target: 'rent',
+				parts: [{ leaseId: other, amount: 80000 }]
+			})
+		).toBe('assigned');
+		await assign(await transaction(payer), 99000);
+		expect(await db.select().from(matchingRules)).toMatchObject([
+			{ leaseId: other, confirmed: false }
+		]);
+
+		vi.setSystemTime(new Date('2026-04-10T10:00:00Z'));
+		const april = { ...payer, bookingDate: '2026-04-01' };
+		await transaction({ ...april, amount: 80000 });
+		const id = await transaction({ ...april, purpose: 'Miete Schmidt EG links' });
+		expect((await review(leaseId, '2026-04-10'))?.matches).toMatchObject([{ id, source: 'iban' }]);
+		await db.update(matchingRules).set({ confirmed: true }).where(eq(matchingRules.leaseId, other));
+		expect((await review(leaseId, '2026-04-10'))?.matches).toEqual([]);
 	});
 
 	it('uses the unit in the transfer when two leases have the same tenant name', async () => {

@@ -257,15 +257,13 @@ export async function listAssignments(
 	return result;
 }
 
-/**
- * Which lease the money from each counterpart IBAN went to last: the IBANs of assigned
- * transactions mapped to the lease of their payment or deposit movement. Two queries.
- */
-export async function leaseByIban(db: Database, accountId: string): Promise<Map<string, string>> {
+/** Keep the bank total for each lease, even when a transfer was split across leases. */
+export async function leasePaymentHistory(db: Database, accountId: string) {
 	const [paymentRows, depositRows] = await Promise.all([
 		db
 			.select({
 				iban: bankTransactions.counterpartIban,
+				amount: bankTransactions.amount,
 				leaseId: payments.leaseId,
 				createdAt: payments.createdAt
 			})
@@ -287,12 +285,17 @@ export async function leaseByIban(db: Database, accountId: string): Promise<Map<
 				)
 			)
 	]);
-	const result = new Map<string, string>();
+	const leaseByIban = new Map<string, string>();
 	const rows = [...paymentRows, ...depositRows].sort(
 		(a, b) => a.createdAt.getTime() - b.createdAt.getTime()
 	);
-	for (const row of rows) if (row.iban) result.set(row.iban, row.leaseId);
-	return result;
+	for (const row of rows) if (row.iban) leaseByIban.set(row.iban, row.leaseId);
+	return { leaseByIban, payments: paymentRows };
+}
+
+/** The last lease a payment or deposit from each counterpart IBAN was assigned to. */
+export async function leaseByIban(db: Database, accountId: string): Promise<Map<string, string>> {
+	return (await leasePaymentHistory(db, accountId)).leaseByIban;
 }
 
 /** What an earlier expense from the same counterpart was booked as: the expense form's preset. */
