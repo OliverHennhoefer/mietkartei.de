@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { isIsoDate, today } from '#lib/dates.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import { formValues, parseMeter, parseReading, parseRemoval } from '#lib/forms/operating-costs.ts';
 import type { MeterInput, ReadingInput } from '#lib/server/operating-costs.ts';
@@ -58,7 +59,9 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const readings = expanded ? await listReadings(locals.db, accountId, expanded.id) : [];
 	// ?bearbeiten=<id> opens a reading of the expanded meter in the edit dialog.
 	const editing = readings.find((reading) => reading.id === url.searchParams.get('bearbeiten'));
+	const proposed = url.searchParams.get('datum') ?? '';
 	return {
+		readAt: isIsoDate(proposed) && proposed <= today() ? proposed : today(),
 		editing: editing ?? null,
 		meters: filterUnit ? meters.filter((meter) => meter.unitId === filterUnit.id) : meters,
 		units,

@@ -211,7 +211,7 @@
 						.filter((room) => room.condition === 'damaged')
 						.map((room) => room.name)
 						.join(', ')}{/if}{#if protocol.readings.length > 0}, Zählerstände {protocol.readings
-						.map((reading) => `${formatNumber(reading.value)} ${reading.unit}`)
+						.map((reading) => `${formatNumber(reading.value, 6)} ${reading.unit}`)
 						.join(', ')}{/if}.
 			</p>
 			{#if photos.length}

@@ -226,7 +226,7 @@
 {/if}
 
 {#if data.settlement}
-	<h2>Kautionsabrechnung</h2>
+	<h2 id="abrechnung">Kautionsabrechnung</h2>
 	<div class="card settlement">
 		<p>
 			Abgerechnet am {formatDate(data.settlement.date)}: Auszahlung an den Mieter
@@ -250,7 +250,7 @@
 		</div>
 	</div>
 {:else if data.settleable}
-	<h2>Kautionsabrechnung</h2>
+	<h2 id="abrechnung">Kautionsabrechnung</h2>
 	<p class="muted small">
 		Nach dem Auszug rechnest du über die Kaution ab: Zinsen kommen hinzu, Einbehalte für Schäden
 		oder eine noch ausstehende Betriebskostenabrechnung gehen mit ihrem Grund ab, ein Mietrückstand

@@ -148,13 +148,11 @@ describe('noticeDeadline', () => {
 });
 
 describe('leaseEndDeadlines', () => {
-	it('derives the three follow-up deadlines from the end date', () => {
+	it('derives the reading date and deposit review from the end date', () => {
 		expect(leaseEndDeadlines('2026-05-31')).toEqual({
 			readMeters: '2026-05-31',
 			// 31 May + 6 months = 30 November (the day is clamped to the month).
-			settleDeposit: '2026-11-30',
-			// The calendar year ends 31 December 2026; twelve months later.
-			operatingCostStatement: '2027-12-31'
+			settleDeposit: '2026-11-30'
 		});
 		expect(leaseEndDeadlines('2026-08-31').settleDeposit).toBe('2027-02-28');
 	});

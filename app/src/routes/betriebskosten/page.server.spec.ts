@@ -26,6 +26,23 @@ function create(form: Record<string, string>) {
 }
 
 describe('betriebskosten', () => {
+	it('prefills a linked billing period only when valid', async () => {
+		const linked = (end: string) =>
+			outcome(() =>
+				load(
+					routeEvent(db, {
+						url: `/betriebskosten?objekt=${propertyId}&neu&von=2024-07-01&bis=${end}`
+					})
+				)
+			);
+		expect(await linked('2025-06-30')).toMatchObject({
+			data: { defaults: { propertyId, periodStart: '2024-07-01', periodEnd: '2025-06-30' } }
+		});
+		expect(await linked('2025-07-31')).toMatchObject({
+			data: { defaults: { periodStart: expect.stringMatching(/-01-01$/) } }
+		});
+	});
+
 	it('suggests last calendar year for a new statement', async () => {
 		const lastYear = new Date().getFullYear() - 1;
 		expect(await outcome(() => load(routeEvent(db)))).toMatchObject({

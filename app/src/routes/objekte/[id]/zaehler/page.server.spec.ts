@@ -37,6 +37,10 @@ async function createMeter(): Promise<string> {
 }
 
 describe('zaehler', () => {
+	it('prefills a reading date from a turnover', async () => {
+		expect(await page('?datum=2025-06-30')).toMatchObject({ data: { readAt: '2025-06-30' } });
+	});
+
 	it('creates a meter and opens it, keeping the unit filter', async () => {
 		const result = await act('createMeter', { ...meter, unitId, filterUnit: unitId });
 		const [created] = await listMeters(db, 'a', propertyId);

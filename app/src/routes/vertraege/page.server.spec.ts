@@ -67,6 +67,12 @@ async function overview(id: string) {
 }
 
 describe('vertraege', () => {
+	it('prefills the first vacant day for a follow-up lease', async () => {
+		expect(
+			await run(loadNew, { url: `/vertraege/neu?unitId=${unitId}&beginn=2026-06-17` })
+		).toMatchObject({ data: { defaults: { unitId, startDate: '2026-06-17', tenantIds: '' } } });
+	});
+
 	it('names what is missing before the first lease', async () => {
 		expect(await run(load)).toMatchObject({
 			data: { leases: [], ended: [], prerequisites: { units: true } }

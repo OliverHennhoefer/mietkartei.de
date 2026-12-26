@@ -22,6 +22,9 @@
 	const errors = $derived(form?.errors);
 	const values = $derived(form?.values);
 	const withCostItems = $derived(data.properties.filter((property) => property.hasCostItems));
+	const linked = $derived(
+		data.properties.find((property) => property.id === data.defaults.propertyId)
+	);
 	type Statement = PageProps['data']['groups'][number]['statements'][number];
 	// The last three years stay in view; older statements fold away under the table.
 	const recentFrom = $derived(`${Number(data.defaults.periodEnd.slice(0, 4)) - 2}-01-01`);
@@ -135,13 +138,18 @@
 {/snippet}
 
 {#if creating}
-	{#if withCostItems.length === 0}
+	{#if withCostItems.length === 0 || (linked && !linked.hasCostItems)}
 		<FormDialog title="Neue Abrechnung" close="/betriebskosten">
 			<p class="form-wide">
 				Eine Abrechnung braucht Belege eines Objekts. Erfasse zuerst die Kosten des Jahres.
 			</p>
 			<p class="form-wide">
-				<CreateButton href="/betriebskosten/belege/neu" label="Beleg erfassen" />
+				<CreateButton
+					href={linked
+						? `/betriebskosten/belege/neu?property=${linked.id}&year=${data.defaults.periodStart.slice(0, 4)}`
+						: '/betriebskosten/belege/neu'}
+					label="Beleg erfassen"
+				/>
 			</p>
 		</FormDialog>
 	{:else}

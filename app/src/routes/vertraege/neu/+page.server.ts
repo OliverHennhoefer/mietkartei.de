@@ -1,5 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { addMonthsToMonth, firstOfMonth, formatDate, monthOf, today } from '#lib/dates.ts';
+import {
+	addMonthsToMonth,
+	firstOfMonth,
+	formatDate,
+	isIsoDate,
+	monthOf,
+	today
+} from '#lib/dates.ts';
 import {
 	parseLease,
 	parseNewTenants,
@@ -25,12 +32,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		listUnitsWithProperty(locals.db, accountId),
 		listTenants(locals.db, accountId)
 	]);
-	// A new lease usually starts on the first of next month.
+	// A turnover proposes the first vacant day, otherwise the first of next month.
+	const start = url.searchParams.get('beginn') ?? '';
 	const tenantIds = url.searchParams.getAll('tenantId');
 	const defaults: Record<string, string> = {
 		unitId: url.searchParams.get('unitId') ?? '',
 		tenantIds: tenantIds.join(','),
-		startDate: firstOfMonth(addMonthsToMonth(monthOf(today()), 1))
+		startDate: isIsoDate(start) ? start : firstOfMonth(addMonthsToMonth(monthOf(today()), 1))
 	};
 	const lettingId = url.searchParams.get('vermietung');
 	if (lettingId)

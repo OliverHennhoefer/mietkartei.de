@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { today } from '#lib/dates.ts';
+import { isIsoDate, today } from '#lib/dates.ts';
+import { validatePeriod } from '#lib/domain/statement.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import { parseNewStatement, type NewStatementInput } from '#lib/forms/statements.ts';
 import { listDeadlines } from '#lib/server/deadlines.ts';
@@ -30,6 +31,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		}));
 	// A statement usually covers the last calendar year.
 	const lastYear = Number(today().slice(0, 4)) - 1;
+	const start = url.searchParams.get('von') ?? '';
+	const end = url.searchParams.get('bis') ?? '';
+	const linkedPeriod = isIsoDate(start) && isIsoDate(end) && !validatePeriod(start, end);
 	return {
 		groups,
 		properties,
@@ -37,8 +41,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		defaults: {
 			// A link from a due statement opens the form on its property.
 			propertyId: url.searchParams.get('objekt') ?? undefined,
-			periodStart: `${lastYear}-01-01`,
-			periodEnd: `${lastYear}-12-31`
+			periodStart: linkedPeriod ? start : `${lastYear}-01-01`,
+			periodEnd: linkedPeriod ? end : `${lastYear}-12-31`
 		}
 	};
 };
