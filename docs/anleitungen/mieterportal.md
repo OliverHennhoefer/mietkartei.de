@@ -31,6 +31,12 @@ Mietkonto, Zahlungen, Notizen und Daten anderer Mieter zeigt das Portal nicht.
 
 Die Mieter wählen einen Zähler ihrer Wohnung, geben Datum und Stand ein und können ein Foto anhängen. Zähler des ganzen Hauses stehen nicht zur Auswahl. Ein gemeldeter Stand landet nicht sofort in deinen Zählerständen: **Aufgaben** erinnert dich an ihn, und im Reiter **Mieterportal** prüfst du ihn mit dem Foto. **Übernehmen** trägt ihn als Zählerstand ein, **Verwerfen** löscht die Meldung. Das Foto bleibt in den Dokumenten des Mietvertrags.
 
+### Verbrauch einsehen
+
+Unter **Ihr Verbrauch** sehen die Mieter je Wohnungszähler den Verbrauch zwischen den letzten beiden Ablesungen. **Zählerstände und Verlauf** zeigt bis zu zwölf Zeiträume mit Anfangs- und Endstand. Ein einzelner Stand reicht noch nicht für einen Verbrauch. Schätzungen sind gekennzeichnet. Bei einem niedrigeren Folgestand erscheint ein Prüfhinweis.
+
+Es zählen nur gespeicherte Stände innerhalb der Mietzeit und der Einsatzzeit des jeweiligen Zählers. Nach einem Austausch bleiben die Verläufe getrennt. Offene Meldungen, interne Notizen und Hauszähler bleiben außen vor. Prüfe die Zuordnung zur Wohnung, wenn du einen Zähler bearbeitest. Die Übersicht ersetzt keine monatliche Verbrauchsinformation nach § 6a HeizkostenV.
+
 ## 4. Schadensmeldungen bearbeiten
 
 Eine Schadensmeldung wird sofort eine offene **Reparatur** unter **Aufgaben**, mit dem Hinweis „vom Mieter gemeldet“ und fällig am Tag der Meldung. So erfährst du über deine [Benachrichtigungen](benachrichtigungen.md) davon, ohne in die App zu schauen; das Fälligkeitsdatum kannst du wie bei jeder Aufgabe ändern. Die Beschreibung, der Name und eine Telefonnummer für Rückfragen stehen in der Notiz, bis zu drei Fotos in den Dokumenten des Mietvertrags. Du ordnest der Reparatur wie gewohnt einen Dienstleister und die Rechnungen zu. Hakst du sie ab, sieht der Mieter im Portal „erledigt“.
