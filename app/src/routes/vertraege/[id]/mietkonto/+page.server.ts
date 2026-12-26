@@ -3,6 +3,7 @@ import { firstOfMonth, lastOfMonth, monthOf, today } from '#lib/dates.ts';
 import { defaultPaymentDeadline } from '#lib/domain/reminders.ts';
 import { total } from '#lib/domain/rents.ts';
 import { ledgerRange, parseAdjustment, parsePayment } from '#lib/forms/ledger.ts';
+import { stringValues } from '#lib/forms/fields.ts';
 import { parseReminder } from '#lib/forms/reminders.ts';
 import { landlordAddress } from '#lib/server/accounts.ts';
 import {
@@ -18,6 +19,7 @@ import {
 	updatePayment,
 	type LedgerLine
 } from '#lib/server/ledger.ts';
+import { reminderBankReview } from '#lib/server/reminder-bank.ts';
 import { createReminder, deleteReminder, reminderState } from '#lib/server/reminders.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -99,6 +101,13 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		paymentDefault: ledger.balance > 0 ? ledger.balance : total(lease.currentRent),
 		lastPayment: latestPayment ?? null,
 		reminders,
+		bankReview: await reminderBankReview(
+			locals.db,
+			accountId,
+			lease.id,
+			reminders.items,
+			currentDate
+		),
 		paymentDeadlineDefault: defaultPaymentDeadline(currentDate),
 		landlordComplete: landlord.complete
 	};
@@ -191,13 +200,26 @@ export const actions: Actions = {
 	},
 
 	reminder: async ({ request, locals, params }) => {
-		const result = parseReminder(await request.formData());
+		const form = await request.formData();
+		const result = parseReminder(form);
 		if (!result.ok) {
 			return fail(400, { form: 'reminder' as const, errors: result.errors, values: result.values });
 		}
-		const created = await createReminder(locals.db, auditContext(locals), params.id, result.data);
+		const { reviewKey = '', reviewReason = '' } = stringValues(form);
+		const created = await createReminder(locals.db, auditContext(locals), params.id, result.data, {
+			key: reviewKey,
+			reason: reviewReason
+		});
 		if (!created) error(404, 'Diesen Mietvertrag gibt es nicht.');
-		if (!created.ok) return fail(400, { message: created.message });
+		if (!created.ok) {
+			// Only the form needs the new candidates (possibly for an earlier letter date).
+			// The API forwards the refusal message and omits the form values.
+			return fail(400, {
+				form: 'reminderRefused' as const,
+				message: created.message,
+				values: { ...result.data, level: String(result.data.level), bankReview: created.bankReview }
+			});
+		}
 		return { reminderId: created.id };
 	},
 

@@ -223,7 +223,7 @@ const ledgerOperations: Operation[] = [
 	pageOperation({
 		name: 'create_reminder',
 		description:
-			'Writes a reminder (Zahlungserinnerung, level 1) or dunning letter (Mahnung, level 2 or 3) for the arrears of a lease, see get_reminder_state. The letter is then in the app to print or send.',
+			'Writes a reminder (Zahlungserinnerung, level 1) or dunning letter (Mahnung, level 2 or 3) for the arrears of a lease, see get_reminder_state. If an open bank transaction could cover the rent, the landlord must first review it in the Mietkonto. The letter is then in the app to print or send.',
 		path: '/leases/{id}/reminders',
 		fields: {
 			id: leaseId,

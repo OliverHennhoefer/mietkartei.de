@@ -25,6 +25,7 @@ import { payments, paymentReminders, rentCharges, type ReminderLevel } from './d
 import { getLease } from './leases';
 import { chargeLabel, ensureCharges, ledgerOpenItems } from './ledger';
 import { assertQuota } from './quotas';
+import { reminderBankReview, type ReminderBankReview } from './reminder-bank';
 import { recipientLines } from './rent-adjustments';
 
 // Zahlungserinnerungen and Mahnungen of a lease: the open items on the day of the letter, the
@@ -141,7 +142,8 @@ export async function reminderState(
 
 export type ReminderInput = { level: ReminderLevel; date: IsoDate; paymentDeadline: IsoDate };
 
-export type ReminderResult = { ok: true; id: string } | { ok: false; message: string };
+export type ReminderResult =
+	{ ok: true; id: string } | { ok: false; message: string; bankReview?: ReminderBankReview };
 
 function reminderSummary(reminder: { level: ReminderLevel; date: IsoDate; amount: number }) {
 	return `${reminderLevelLabels[reminder.level]} vom ${formatDate(reminder.date)} über ${formatCents(reminder.amount)}`;
@@ -155,13 +157,15 @@ export async function createReminder(
 	db: Database,
 	context: AuditContext,
 	leaseId: string,
-	input: ReminderInput
+	input: ReminderInput,
+	review?: { key: string; reason: string }
 ): Promise<ReminderResult | undefined> {
 	const lease = await getLease(db, context.accountId, leaseId);
 	if (!lease) return undefined;
 	// The open items are those booked by the letter date; a later date would anticipate rent the
 	// ledger does not hold yet.
-	if (input.date > today()) {
+	const now = today();
+	if (input.date > now) {
 		return { ok: false, message: 'Das Schreiben kann nicht in die Zukunft datiert werden.' };
 	}
 	if (input.paymentDeadline <= input.date) {
@@ -178,6 +182,31 @@ export async function createReminder(
 			ok: false,
 			message: `Am ${formatDate(input.date)} ist auf diesem Mietkonto nichts überfällig.`
 		};
+	}
+	// Review again on submission, including the first letter and requests from the API.
+	// Never carry an explanation over to a different set of payments.
+	const bankReview = await reminderBankReview(db, context.accountId, leaseId, items, now);
+	const key = bankReview?.key ?? '';
+	if (key !== (review?.key ?? '')) {
+		return {
+			ok: false,
+			message:
+				'Bitte prüfe die offenen Posten und die möglichen Zahlungseingänge im Mietkonto erneut.',
+			bankReview
+		};
+	}
+	const reason = review?.reason.trim() ?? '';
+	let auditNote = '';
+	if (bankReview?.matches.length) {
+		if (!reason || reason.length > 240) {
+			return {
+				ok: false,
+				message:
+					'Ordne die Zahlung zu oder begründe in höchstens 240 Zeichen, warum du das Schreiben trotzdem erstellst.',
+				bankReview
+			};
+		}
+		auditNote = ` · Bankprüfung (${bankReview.matches.length} Treffer) – ${reason}`;
 	}
 	await assertQuota(db, context.accountId, 'paymentReminders');
 	const amount = items.reduce((sum, item) => sum + item.open, 0);
@@ -212,7 +241,7 @@ export async function createReminder(
 			'lease',
 			leaseId,
 			'create',
-			`${reminderSummary({ ...input, amount })} erstellt`
+			`${reminderSummary({ ...input, amount })} erstellt${auditNote}`
 		)
 	]);
 	return { ok: true, id };

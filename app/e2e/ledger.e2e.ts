@@ -331,6 +331,51 @@ test('answers an unknown lease with 404', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nicht gefunden');
 });
 
+test('catches an incoming payment after the reminder form opened and settles it in Bank', async ({
+	page
+}) => {
+	const tenant = `Eingang-${suffix}`;
+	const { leaseId } = await seedLease(page.request, {
+		tenant: { lastName: tenant },
+		lease: { startDate: '2025-11-01', endDate: '2025-11-30', baseRent: 79000 }
+	});
+	await page.goto(`/vertraege/${leaseId}/mietkonto#zahlungserinnerung`);
+	const form = page.getByRole('form', { name: 'Zahlungserinnerung erstellen' });
+	await expect(form).toBeVisible();
+	const {
+		ids: [bankAccountId]
+	} = await seedRows(page.request, 'bankAccounts', [
+		{ name: `Mietkonto ${suffix}`, holder: 'Erika Muster', iban: `DE00${suffix}` }
+	]);
+	const {
+		ids: [id]
+	} = await seedRows(page.request, 'bankTransactions', [
+		{
+			bankAccountId,
+			amount: 99000,
+			bookingDate: today(),
+			counterpartName: tenant,
+			purpose: 'Miete November',
+			fingerprint: crypto.randomUUID()
+		}
+	]);
+	await form.getByRole('button', { name: 'Schreiben erstellen' }).click();
+	await expect(page.getByRole('alert')).toContainText('Zahlungseingänge');
+	await expect(page.getByRole('table', { name: 'Erstellte Schreiben' })).toHaveCount(0);
+	const review = form.getByRole('region', { name: 'Zahlungseingänge prüfen' });
+	await expect(review).toContainText(tenant);
+	await expect(review).toContainText('990,00');
+	await expect(review.getByLabel('Warum erstellst du')).toHaveAttribute('required', '');
+	await review.getByRole('link', { name: 'Prüfen und zuordnen' }).click();
+	await expect(page).toHaveURL(new RegExp(`/bank\\?umsatz=${id}&buchen=rent`));
+	await expect(page.locator('select[name="leaseId"]')).toHaveValue(leaseId);
+	await page.getByRole('button', { name: 'Zuordnen', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Zuordnung aufheben' })).toBeVisible();
+	await page.goBack();
+	await expect(page.getByText('Heute ist nichts überfällig.')).toBeVisible();
+	await expect(form).toHaveCount(0);
+});
+
 test('shows no arrears or reminder for an early payout of a statement credit', async ({ page }) => {
 	const paidOut = `Erstattet-${suffix}`;
 	const date = today();

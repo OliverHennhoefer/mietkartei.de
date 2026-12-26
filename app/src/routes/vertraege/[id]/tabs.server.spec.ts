@@ -258,6 +258,38 @@ describe('mietkonto', () => {
 });
 
 describe('mietkonto reminders', () => {
+	it('reviews a payment equal to two open rents and accepts the reason for this letter only', async () => {
+		const bank = await createBankAccount(db, contextA, {
+			name: 'Mietkonto',
+			iban: 'DE02120300000000202051',
+			bic: null,
+			holder: 'Erika'
+		});
+		if (!bank.ok) throw new Error('setup failed');
+		await db.insert(bankTransactions).values({
+			accountId: 'a',
+			bankAccountId: bank.id,
+			bookingDate: '2026-03-02',
+			amount: 160000,
+			purpose: 'Kaution',
+			fingerprint: 'deposit'
+		});
+		const ledger = (await tab(loadLedger)) as {
+			data: { bankReview: { key: string; matches: { source: string }[] } };
+		};
+		const { key, matches } = ledger.data.bankReview;
+		expect(matches).toMatchObject([{ source: 'amount' }]);
+		const form = { level: '1', date: '2026-03-02', paymentDeadline: '2026-03-16' };
+		expect(
+			await act(ledgerActions.reminder, {
+				...form,
+				reviewKey: key,
+				reviewReason: 'Kaution für einen anderen Vertrag'
+			})
+		).toMatchObject({ data: { reminderId: expect.any(String) } });
+		expect(await act(ledgerActions.reminder, { ...form, level: '2' })).toMatchObject({ fail: 400 });
+	});
+
 	it('writes a reminder for the overdue rent and deletes it once', async () => {
 		const form = { level: '1', date: '2026-03-02', paymentDeadline: '2026-03-16' };
 		const created = (await act(ledgerActions.reminder, form)) as {
@@ -323,9 +355,12 @@ describe('mietkonto reminders', () => {
 				date: '2026-03-10',
 				paymentDeadline: '2026-03-20'
 			})
-		).toEqual({
+		).toMatchObject({
 			fail: 400,
-			data: { message: 'Das Schreiben kann nicht in die Zukunft datiert werden.' }
+			data: {
+				message: 'Das Schreiben kann nicht in die Zukunft datiert werden.',
+				values: { level: '1', date: '2026-03-10', paymentDeadline: '2026-03-20' }
+			}
 		});
 		expect(
 			await act(

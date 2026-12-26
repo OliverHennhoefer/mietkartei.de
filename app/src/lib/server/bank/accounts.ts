@@ -1,18 +1,54 @@
-import { and, asc, count, eq, max } from 'drizzle-orm';
-import type { IsoDate } from '../../dates';
+import { and, asc, count, eq, lte, max } from 'drizzle-orm';
+import { dayOf, type IsoDate } from '../../dates';
 import { formatIban } from '../../domain/bank-matching';
 import type { BankAccountInput } from '../../forms/bank';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
-import { bankAccounts, bankImports, bankTransactions } from '../db/schema';
+import { bankAccounts, bankConnections, bankImports, bankTransactions } from '../db/schema';
 import { assertQuota } from '../quotas';
 import { bankOfIban } from './bank-codes';
 
 // Bankverbindungen: the landlord's accounts rent comes in on. Owners only (the pages enforce it).
 
 export type BankAccount = typeof bankAccounts.$inferSelect;
+
+/** Latest booking or successful sync per bank account. A fresh account must not hide a stale one. */
+export async function bankDataDates(db: Database, accountId: string, today: IsoDate) {
+	const rows = await db
+		.select({
+			id: bankAccounts.id,
+			name: bankAccounts.name,
+			booked: max(bankTransactions.bookingDate),
+			synced: max(bankConnections.lastSyncedAt)
+		})
+		.from(bankAccounts)
+		.leftJoin(
+			bankTransactions,
+			and(
+				eq(bankTransactions.bankAccountId, bankAccounts.id),
+				eq(bankTransactions.accountId, accountId),
+				lte(bankTransactions.bookingDate, today)
+			)
+		)
+		.leftJoin(
+			bankConnections,
+			and(
+				eq(bankConnections.bankAccountId, bankAccounts.id),
+				eq(bankConnections.accountId, accountId)
+			)
+		)
+		.where(eq(bankAccounts.accountId, accountId))
+		.groupBy(bankAccounts.id)
+		.orderBy(asc(bankAccounts.name), asc(bankAccounts.id));
+	return rows.map(({ id, name, booked, synced }) => {
+		const date = synced ? dayOf(new Date(synced)) : null;
+		const until = date && date <= today && (!booked || date > booked) ? date : booked;
+		return { id, name, until };
+	});
+}
+
 export type BankAccountSummary = BankAccount & {
 	transactionCount: number;
 	/** Booking date of the newest imported transaction, or null before any import. */
