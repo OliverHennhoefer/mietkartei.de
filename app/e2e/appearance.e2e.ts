@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { seedLease } from './seed';
+import { seedLease, seedUser, signInAs } from './seed';
 
 test('finds properties by name and address and recovers from an empty search', async ({ page }) => {
 	const suffix = crypto.randomUUID().slice(0, 8);
@@ -145,4 +145,59 @@ test('stacks table rows with their column headings on a phone, without sideways 
 	const balance = await row.getByRole('cell').nth(2).boundingBox();
 	expect(balance!.y).toBeGreaterThan(tenant!.y);
 	expect(balance!.x + balance!.width).toBeLessThanOrEqual(375);
+});
+
+test('finds an unused section on mobile and respects personal choices after a reload', async ({
+	page,
+	baseURL
+}) => {
+	const { id } = await seedUser(page.request, {
+		email: `nav-${crypto.randomUUID()}@example.org`,
+		password: 'darstellung-test',
+		role: 'viewer'
+	});
+	await signInAs(page.context(), id, baseURL!);
+	await page.setViewportSize({ width: 360, height: 720 });
+	await page.goto('/aufgaben');
+	await page.waitForLoadState('networkidle');
+	const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+	const toggle = page.locator('.nav-toggle');
+	const bank = nav.getByRole('link', { name: 'Bank', exact: true });
+	const more = nav.getByText('Mehr Bereiche', { exact: true });
+	const customize = nav.getByRole('link', { name: 'Menü anpassen' });
+	await toggle.click();
+	await expect(bank).toHaveCount(0);
+	await more.click();
+	// Even the last link is in view above the fixed account card.
+	await expect(customize).toBeInViewport({ ratio: 1 });
+	await bank.click();
+	await expect(page).toHaveURL(/\/bank$/);
+	await expect(nav).toBeHidden();
+	await toggle.click();
+	await expect(bank).toHaveAttribute('aria-current', 'page');
+	await expect(nav.locator('a[href="/bank"]')).toHaveCount(1);
+	await expect(customize).toHaveCount(0);
+
+	// A nested link stays visible on its own. Personal choices also apply to viewers.
+	await page.goto('/bank/konten');
+	await page.waitForLoadState('networkidle');
+	await toggle.click();
+	await expect(bank).toHaveAttribute('aria-current', 'page');
+	await more.click();
+	await customize.click();
+	const dialog = page.getByRole('dialog', { name: 'Einstellungen' });
+	await dialog.getByRole('checkbox', { name: 'Bank', exact: true }).uncheck();
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(dialog.getByText('Gespeichert.', { exact: true })).toBeVisible();
+	await dialog.getByRole('button', { name: 'Einstellungen schließen' }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(nav.locator('a[href="/bank"]')).toHaveCount(0);
+	await page.reload();
+	await page.waitForLoadState('networkidle');
+	await toggle.click();
+	await more.click();
+	await expect(nav.locator('a[href="/bank"]')).toHaveCount(0);
+	await expect(
+		page.getByRole('heading', { name: 'Bank', level: 1, includeHidden: true })
+	).toHaveCount(1);
 });

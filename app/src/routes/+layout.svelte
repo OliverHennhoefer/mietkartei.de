@@ -8,7 +8,7 @@
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
 	import WebsiteFooter from '#lib/components/WebsiteFooter.svelte';
 	import WebsiteHeader from '#lib/components/WebsiteHeader.svelte';
-	import { navGroups, visibleNavGroups, type NavSection } from '#lib/navigation.ts';
+	import { currentSection, sidebar, type NavSection } from '#lib/navigation.ts';
 	import { mobileViewport } from '#lib/mobile-viewport.ts';
 	import { settingsSectionOf, settingsSections } from '#lib/settings.ts';
 	import { viewerWritesOn } from '#lib/viewer-paths.ts';
@@ -34,6 +34,7 @@
 	let { data, children }: LayoutProps = $props();
 	onMount(mobileViewport);
 	let open = $state(false);
+	let moreOpen = $state(false);
 	let menuButton = $state<HTMLButtonElement>();
 	let accountOpen = $state(false);
 	let accountButton = $state<HTMLButtonElement>();
@@ -66,18 +67,9 @@
 		'/einstellungen/konto': Account
 	};
 
-	// The sidebar without the sections the user hid under Einstellungen › Darstellung.
-	const groups = $derived(visibleNavGroups(data.hiddenNavSections));
-
-	// The bar on a phone names the section the page belongs to, so a long page keeps its bearings.
-	const section = $derived(
-		navGroups.flatMap((group) => group.sections).find((item) => current(item))?.label
-	);
-
-	function current(item: NavSection): 'page' | undefined {
-		const path = page.url.pathname;
-		return path === item.href || path.startsWith(`${item.href}/`) ? 'page' : undefined;
-	}
+	// The bar on a phone still names a section that the user hid in the sidebar.
+	const section = $derived(currentSection(page.url.pathname));
+	const navigation = $derived(sidebar(data.hiddenNavSections, data.navigation, section));
 
 	// First letters of the first and last name ("Max Muster" → "MM"), else of the email address.
 	const initials = $derived.by(() => {
@@ -105,6 +97,7 @@
 	$effect(() => {
 		void page.url.pathname;
 		open = false;
+		moreOpen = false;
 		accountOpen = false;
 	});
 
@@ -307,6 +300,15 @@
 	}}
 />
 
+{#snippet navLink(item: NavSection)}
+	{@const here = section?.href === item.href}
+	<a class="nav-item" href={item.href} aria-current={here ? 'page' : undefined}>
+		<span class="nav-icon"><Icon name={item.icon} size={16} /></span>
+		<span class="nav-text">{item.label}</span>
+		{#if here}<Icon name="chevron-right" size={16} />{/if}
+	</a>
+{/snippet}
+
 {#snippet accountLinks()}
 	<a
 		href={resolve('/einstellungen/profil')}
@@ -345,7 +347,7 @@
 				>
 					<Icon name={open ? 'close' : 'menu'} size={20} />
 				</button>
-				{#if section}<span class="bar-section" aria-hidden="true">{section}</span>{/if}
+				{#if section}<span class="bar-section" aria-hidden="true">{section.label}</span>{/if}
 			</div>
 		</header>
 	{/if}
@@ -358,19 +360,40 @@
 			{/if}
 			<nav id="site-nav" class="site-nav" class:open aria-label="Hauptnavigation">
 				<div class="nav-groups">
-					{#each groups as group (group.label)}
+					{#each navigation.groups as group (group.label)}
 						<div class="nav-group">
 							<p class="nav-label">{group.label}</p>
 							{#each group.sections as item (item.href)}
-								{@const here = current(item)}
-								<a class="nav-item" href={item.href} aria-current={here}
-									><span class="nav-icon"><Icon name={item.icon} size={16} /></span><span
-										class="nav-text">{item.label}</span
-									>{#if here}<Icon name="chevron-right" size={16} />{/if}</a
-								>
+								{@render navLink(item)}
 							{/each}
 						</div>
 					{/each}
+					{#if navigation.more.length}
+						<details
+							class="nav-more"
+							bind:open={moreOpen}
+							ontoggle={({ currentTarget }) => {
+								if (currentTarget.open) currentTarget.scrollIntoView({ block: 'nearest' });
+							}}
+						>
+							<summary class="nav-item">
+								<span class="nav-icon"><Icon name="more" size={16} /></span>
+								<span class="nav-text">Mehr Bereiche</span>
+								<Icon name="chevron-right" size={16} />
+							</summary>
+							{#each navigation.more as item (item.href)}
+								{@render navLink(item)}
+							{/each}
+							<a
+								class="nav-item nav-customize"
+								href={resolve('/einstellungen/darstellung')}
+								onclick={(event) => settingsLink(event, '/einstellungen/darstellung', false)}
+							>
+								<span class="nav-icon"><Icon name="settings" size={16} /></span>
+								<span class="nav-text">Menü anpassen</span>
+							</a>
+						</details>
+					{/if}
 				</div>
 				<div class="nav-footer">
 					<div class="account">

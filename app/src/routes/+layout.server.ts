@@ -2,11 +2,18 @@ import { DEMO, HOSTED } from '$app/env/private';
 import { assistantAvailable } from '#lib/server/assistant/index.ts';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
 import { feedbackMode } from '#lib/server/feedback.ts';
+import { navigationContext } from '#lib/server/navigation.ts';
 import { hiddenNavSections, showsAssistant } from '#lib/server/preferences.ts';
 import { pendingUpdateCount } from '#lib/server/updates.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
+	const [hidden, navigation] = locals.user
+		? await Promise.all([
+				hiddenNavSections(locals.db, locals.user.id),
+				navigationContext(locals.db, locals.user.accountId)
+			])
+		: [[], null];
 	const notice = locals.user ? await billingNotice(locals) : undefined;
 	const pendingUpdates =
 		locals.user?.role === 'owner' && !HOSTED && !DEMO ? await pendingUpdateCount(locals.db) : 0;
@@ -16,7 +23,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		role: locals.user?.role,
 		theme: locals.theme,
 		amountInput: locals.user?.amountInput ?? 'comma',
-		hiddenNavSections: locals.user ? await hiddenNavSections(locals.db, locals.user.id) : [],
+		hiddenNavSections: hidden,
+		navigation,
 		billingEnabled: billingEnabled(),
 		demo: DEMO,
 		// The hosted variant before its public launch; the demo and self-hosted instances never are.

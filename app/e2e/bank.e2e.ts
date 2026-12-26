@@ -284,6 +284,11 @@ test('chooses what an open line is and creates a Gegenkonto for it on the way', 
 	await page.getByRole('dialog').getByLabel('Name').fill(`Hausdienst ${suffix}`);
 	await page.getByRole('dialog').getByRole('button', { name: 'Dienstleister anlegen' }).click();
 	await expect(page).toHaveURL(/dienstleister=/);
+	await expect(
+		page
+			.getByRole('navigation', { name: 'Hauptnavigation' })
+			.getByRole('link', { name: 'Dienstleister', exact: true })
+	).toBeVisible();
 	const again = card(page, `Hausmeister ${suffix}`).locator('form', {
 		has: page.getByRole('button', { name: 'Als Ausgabe buchen' })
 	});

@@ -34,6 +34,22 @@ test('the first visitor registers and becomes the owner', async ({ page, request
 	await expect(page).toHaveURL(/\/aufgaben$/);
 	await expect(page.getByRole('button', { name: /^Konto:/ })).toContainText(owner.email);
 
+	// No section needs to be configured just to get started.
+	const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+	await expect(nav.locator('.nav-groups').getByRole('link')).toHaveText([
+		'Aufgaben',
+		'Termine & Fristen',
+		'Objekte',
+		'Mieter',
+		'Mietverträge',
+		'Mietkonto'
+	]);
+	const more = nav.locator('summary').filter({ hasText: 'Mehr Bereiche' });
+	await more.focus();
+	await page.keyboard.press('Enter');
+	await expect(nav.getByRole('link', { name: 'Bank', exact: true })).toBeVisible();
+	await expect(nav.getByRole('link', { name: 'Betriebskosten' })).toBeVisible();
+
 	// The empty account gets the first steps, each linked to its form.
 	const steps = page.getByRole('region', { name: 'Erste Schritte' });
 	await expect(steps).toContainText('Dein Bestand ist noch leer.');
@@ -77,6 +93,8 @@ test('the first visitor registers and becomes the owner', async ({ page, request
 		{ name: 'Erstes Haus', street: 'Anfangsweg 1', postalCode: '10115', city: 'Berlin' }
 	]);
 	await page.reload();
+	await expect(nav.getByRole('link', { name: 'Betriebskosten' })).toBeVisible();
+	await expect(nav.getByRole('link', { name: 'Neuvermietung' })).toHaveCount(0);
 	const items = steps.locator('ol > li');
 	await expect(items.nth(0)).toContainText('erledigt');
 	await expect(items.nth(1)).not.toContainText('erledigt');

@@ -98,9 +98,10 @@
 		{/each}
 	</fieldset>
 	<p class="muted hint">
-		Blende aus, was du nicht brauchst. Aufgaben, Objekte, Mieter, Mietverträge und das Mietkonto
-		bleiben immer sichtbar. Ausgeblendete Bereiche erreichst du weiter über ihre Links, etwa von
-		einem Objekt aus. Die Einstellung gilt nur für dich.
+		Die ausgewählten Bereiche stehen direkt im Menü oder unter „Mehr Bereiche“. Sobald du zum
+		Beispiel eine Bankverbindung anlegst, erscheint „Bank“ direkt. Entfernst du ein Häkchen,
+		verschwindet der Bereich für dich an beiden Stellen. Über direkte Links erreichst du ihn
+		weiterhin.
 	</p>
 	{#if form?.saved}
 		<Alert tone="success"><p>Gespeichert.</p></Alert>

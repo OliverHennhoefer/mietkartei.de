@@ -114,7 +114,7 @@
 				// A redirect elsewhere than the list, such as the year an expense moved to, is followed.
 				if (!leadsToList(result.location)) {
 					// eslint-disable-next-line svelte/no-navigation-without-resolve -- the action's redirect
-					await goto(result.location, { replace: true });
+					await goto(result.location, { replace: true, refreshAll: true });
 					return;
 				}
 				// The list loads again for the page it is on, without the row, before the dialog goes.

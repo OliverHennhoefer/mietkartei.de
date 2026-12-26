@@ -563,6 +563,28 @@ button.settings-close {
 .nav-item[aria-current='page'] > .icon {
 	color: var(--color-nav-active-muted);
 }
+.nav-more {
+	border-top: 1px solid var(--color-border);
+	padding: 0.7rem 0.75rem;
+}
+.nav-more summary {
+	cursor: pointer;
+	list-style: none;
+}
+.nav-more summary::-webkit-details-marker {
+	display: none;
+}
+.nav-more summary > .icon,
+.nav-customize {
+	color: var(--color-muted);
+}
+.nav-more[open] summary > .icon {
+	transform: rotate(90deg);
+}
+.nav-customize {
+	font-size: var(--text-sm);
+	margin-top: 0.35rem;
+}
 .nav-footer {
 	display: grid;
 	gap: 0.4rem;
