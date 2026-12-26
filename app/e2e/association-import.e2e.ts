@@ -298,6 +298,22 @@ test('links an existing Messdienst bill, counting it once in the preview and the
 	await add.nth(1).check();
 	const totals = page.locator('dl.details');
 	await expect(totals).toContainText('Offen für die Nebenkosten 1.240,00');
+	// A missing or unreadable line can also be added by hand.
+	await page.getByRole('button', { name: 'Position ergänzen' }).click();
+	const manual = page.getByRole('group', { name: /^Position \d+$/ }).last();
+	const description = manual.getByRole('textbox', { name: /^Position \d+$/ });
+	await manual.getByLabel('Dein Anteil in €').fill('1.240,00');
+	await description.fill('Heizkosten');
+	const existing = manual.getByLabel('Passenden Heizkostenbeleg zuordnen');
+	await expect(existing).toBeVisible();
+	await description.fill('Wärmelieferung');
+	await manual.getByLabel('Beleg anlegen').check();
+	await manual.getByLabel('Kostenart').selectOption({ label: 'Heizung' });
+	await existing.selectOption(id);
+	await expect(totals).toContainText('Als Belege berücksichtigt 2.017,00');
+	await manual.getByLabel('Kostenart').selectOption({ label: 'Grundsteuer' });
+	await expect(existing).toHaveCount(0);
+	await manual.getByLabel('Zuordnung').selectOption('ignore');
 	await page.getByLabel('Passenden Heizkostenbeleg zuordnen').selectOption(id);
 	await expect(totals).toContainText('Offen für die Nebenkosten 0,00');
 	await expect(totals).toContainText('Davon als neue Belege 777,00');

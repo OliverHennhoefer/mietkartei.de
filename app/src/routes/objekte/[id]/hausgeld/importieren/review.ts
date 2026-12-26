@@ -31,7 +31,6 @@ export function reviewLine({ options, property }: Defaults, line?: Suggestion) {
 	return {
 		source: line?.source,
 		labor: line?.labor,
-		heating: [4, 5, 6].includes(line?.betrkvItem ?? 0),
 		existingId: '',
 		hint: line?.hint,
 		kind: line?.kind ?? ('allocableCosts' as LineKind),

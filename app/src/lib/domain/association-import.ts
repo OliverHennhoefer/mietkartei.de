@@ -63,11 +63,20 @@ const categories: [RegExp, number][] = [
 	[/wascheinrichtung|waschküche/, 16]
 ];
 
-function classify(label: string): Pick<Suggestion, 'kind' | 'betrkvItem' | 'hint'> {
+export function isHeating(item: number | null | undefined) {
+	return item === 4 || item === 5 || item === 6;
+}
+
+const laborLabel = /arbeitskosten|lohn(?:kosten|anteil)/i;
+
+export function classifyAssociationLine(
+	label: string
+): Pick<Suggestion, 'kind' | 'betrkvItem' | 'hint'> {
 	const text = label.toLowerCase();
 	const ignored = { kind: 'ignore' } as const;
 	if (
-		/vorjahr|anfangsbestand|endbestand|rücklagenstand|kontostand|übertrag|zwischen(summe|saldo)|§\s*35\s*a|lohnanteil|lohnkosten|arbeitskosten/.test(
+		laborLabel.test(text) ||
+		/vorjahr|anfangsbestand|endbestand|rücklagenstand|kontostand|übertrag|zwischen(summe|saldo)|§\s*35\s*a/.test(
 			text
 		)
 	)
@@ -88,9 +97,10 @@ function classify(label: string): Pick<Suggestion, 'kind' | 'betrkvItem' | 'hint
 		return ignored;
 	}
 	if (/hausgeld|wohngeld|vorauszahlung|wirtschaftsplan/.test(text)) {
-		return /gezahlt|geleistet|\bist\b|zahlungseingang|monatlich/.test(text)
-			? ignored
-			: { kind: 'feesDue' };
+		if (/gezahlt|bezahlt|geleistet|\bist\b|zahlungseingang|monatlich|rückstand/.test(text))
+			return ignored;
+		if (/(?:haus|wohn)geldzahlung/.test(text) && !/soll|wirtschaftsplan/.test(text)) return ignored;
+		return { kind: 'feesDue' };
 	}
 	if (/gesamtkosten|kosten gesamt|summe kosten|gesamtsumme|abrechnungssumme/.test(text))
 		return { kind: 'checkTotal' };
@@ -106,7 +116,7 @@ function classify(label: string): Pick<Suggestion, 'kind' | 'betrkvItem' | 'hint
 	return {
 		kind: 'allocableCosts',
 		betrkvItem,
-		hint: [4, 5, 6].includes(betrkvItem)
+		hint: isHeating(betrkvItem)
 			? 'Mit der Messdienstabrechnung und dem CO₂-Anteil abgleichen. Nur einmal als Beleg erfassen.'
 			: undefined
 	};
@@ -117,7 +127,7 @@ function classify(label: string): Pick<Suggestion, 'kind' | 'betrkvItem' | 'hint
 const money =
 	/(?<![\d.,])([+−-]?\s*(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2}(?!\d)|,[-–]|(?=\s*(?:€|EUR\b))))\s*([-−](?!\s*\d))?\s*(?:€|EUR\b)?/gi;
 const fraction = /(?<![\d.,])(\d[\d.]*(?:,\d+)?)\s*(?:\/|von)\s*(\d[\d.]*(?:,\d+)?)/i;
-const keyName = /\b(?:MEA|Miteigentumsanteile?|Wohnfläche|Einheiten|Personen|qm)\b|m²/i;
+const keyName = /\b(?:MEA|Miteigentumsanteile?|Wohnfläche|Einheiten|WE|Personen|qm)\b|m²/i;
 const weight = (value: string) => Number(value.replaceAll('.', '').replace(',', '.'));
 
 // In this layout the two weights are bare columns between the two amounts. Read
@@ -145,7 +155,7 @@ function readLine(source: SourceLine, separateColumns: boolean): Suggestion | un
 		.replace(/[\s.:|–-]+$/, '')
 		.trim();
 	if (amount === undefined || !/\p{L}/u.test(description)) return;
-	const classification = classify(description);
+	const classification = classifyAssociationLine(description);
 	const weights =
 		separateColumns && key && !ratio && amounts.length >= 2
 			? body.slice(amounts[0].index + amounts[0][0].length, last.index).match(columnWeights)
@@ -179,9 +189,21 @@ function statementScope(lines: SourceLine[]) {
 	for (const { text, page } of lines) {
 		if (text.length > 2000) continue;
 		for (const match of text.matchAll(
-			/\b(?:wohnung|einheit|wohneinheit|objekteinheit|WE)\s*(?:[- ]?(?:nr\.?|nummer))?\s*[:#-]?\s*([a-z]{0,3}[-/]?\d[\w./-]*)\b(?!,)/gi
-		))
-			units.add(match[1].toUpperCase());
+			/\b(?:wohnung|einheit|wohneinheit|objekteinheit|WE)\s*(?:[- ]?(nr\.?|nummer))?\s*[:#-]?\s*([a-z]{0,3}[-/]?\d[\w./-]*)\b(?!,)/gi
+		)) {
+			// On cost lines "WE 1 / 10" is a weight. Keep explicit unit numbers
+			// anywhere on the line, but do not read amounts as part of a unit label.
+			const [label, qualifier, number] = match;
+			const firstAmount = text.search(money);
+			const end = match.index + label.length;
+			if (
+				!qualifier &&
+				firstAmount >= 0 &&
+				(end > firstAmount || text.search(fraction) === end - number.length)
+			)
+				continue;
+			units.add(number.toUpperCase());
+		}
 		// Heating providers also print "Abrechnungszeitraum", sometimes below the heading.
 		// A WEG header starts a new section even on the same page.
 		const associationHeading =
@@ -190,12 +212,7 @@ function statementScope(lines: SourceLine[]) {
 			);
 		if (associationHeading) heatingPage = undefined;
 		else {
-			if (
-				/^(?:anlage\s*[:–-]?\s*)?(?:heiz(?:kosten)?abrechnung|warmwasser(?:kosten)?abrechnung|verbrauchsabrechnung|messdienst)\b/i.test(
-					text.trim()
-				)
-			)
-				heatingPage = page;
+			if (heatingHeading.test(text.trim())) heatingPage = page;
 			if (
 				heatingPage === page ||
 				/leistung|lieferung|verbrauch|heiz|warmwasser|messdienst/i.test(text)
@@ -238,6 +255,8 @@ function statementScope(lines: SourceLine[]) {
 	return { unit: units.values().next().value, problem, period };
 }
 
+const heatingHeading =
+	/^(?:anlage\s*[:–-]?\s*)?(?:heiz(?:kosten)?abrechnung|warmwasser(?:kosten)?abrechnung|verbrauchsabrechnung|messdienst)\b/i;
 const periodPattern =
 	/\b(\d{1,2}\.\d{1,2}\.\d{2,4})\s*(?:bis|[-–—])\s*(\d{1,2}\.\d{1,2}\.\d{2,4})\b/i;
 const yearPattern =
@@ -254,14 +273,31 @@ function matchLabor(suggestions: Suggestion[]) {
 			)
 		)
 			continue;
-		const wages = suggestions.filter(
-			(w) =>
-				w.kind === 'ignore' &&
-				/arbeitskosten|lohn(?:kosten|anteil)/i.test(w.description) &&
-				categories.find(([pattern]) => pattern.test(w.description.toLowerCase()))?.[1] === id
-		);
+		const wages = suggestions.filter((w) => {
+			if (w.kind !== 'ignore' || !laborLabel.test(w.description)) return false;
+			// A repair and routine maintenance can refer to the same equipment.
+			const work = w.description
+				.replace(laborLabel, '')
+				.replace(/§\s*35\s*a/i, '')
+				.trim();
+			return classifyAssociationLine(work).betrkvItem === id;
+		});
 		if (wages.length === 1 && wages[0].amount > 0 && wages[0].amount <= row.amount)
 			row.labor = { source: wages[0].source, amount: wages[0].amount };
+	}
+}
+
+/** Only omit a separate breakdown if it accounts for an earlier WEG charge in full. */
+function checkHeatingBreakdown(rows: Suggestion[], start: number) {
+	const heating = (row: Suggestion) => row.kind === 'allocableCosts' && isHeating(row.betrkvItem);
+	const details = rows.slice(start).filter(heating);
+	if (details.length < 2) return;
+	const total = details.reduce((sum, row) => sum + row.amount, 0);
+	if (!total || !rows.slice(0, start).some((row) => heating(row) && row.amount === total)) return;
+	for (const row of details) {
+		row.kind = 'ignore';
+		row.hint =
+			'Die Aufschlüsselung des Messdienstes entspricht einer früheren Position. Prüfe, ob sie dort schon enthalten ist.';
 	}
 }
 
@@ -272,6 +308,7 @@ export function suggestAssociation(lines: SourceLine[]) {
 	const suggestions: Suggestion[] = [];
 	const seen = new Set<string>();
 	let section: 'landlord' | 'annex' | undefined;
+	let heatingStart: number | undefined;
 	for (const source of lines) {
 		// Avoid running the currency patterns over a whole embedded document without line breaks.
 		if (source.text.length > 2000) continue;
@@ -281,6 +318,7 @@ export function suggestAssociation(lines: SourceLine[]) {
 		const line = readLine(source, columnsPage === source.page);
 		if (!line) {
 			const header = source.text.trim().toLowerCase();
+			if (heatingHeading.test(header)) heatingStart ??= suggestions.length;
 			if (/§\s*35\s*a|haushaltsnahe dienstleistungen|entwicklung der.*rücklage/.test(header))
 				section = 'annex';
 			else if (/nicht[- ]*(umlagefähig|umlegbar)/.test(header)) section = 'landlord';
@@ -310,6 +348,7 @@ export function suggestAssociation(lines: SourceLine[]) {
 		suggestions.push(line);
 		if (suggestions.length > maxImportLines) break;
 	}
+	if (heatingStart) checkHeatingBreakdown(suggestions, heatingStart);
 	matchLabor(suggestions);
 	return { ...scope, suggestions };
 }

@@ -39,6 +39,25 @@
 	});
 </script>
 
+{#snippet categorySelect()}
+	<Field label="Kostenart">
+		<select
+			name="{index}.categoryId"
+			value={row.categoryId}
+			required
+			onchange={(event) => {
+				row.existingId = '';
+				Object.assign(row, categoryFields(options, event.currentTarget.value));
+			}}
+		>
+			<option value="">Bitte wählen</option>
+			{#each options.categories as category (category.id)}<option value={category.id}
+					>{category.name}</option
+				>{/each}
+		</select>
+	</Field>
+{/snippet}
+
 <fieldset id="position-{index}" class:ignored>
 	<legend class="visually-hidden">Position {index + 1}</legend>
 	<input type="hidden" name="{index}.page" value={row.source?.page ?? ''} />
@@ -91,6 +110,7 @@
 	{#if row.hint}<p class="muted small">{row.hint}</p>{/if}
 	{#if row.kind === 'allocableCosts'}
 		{#if matches.length}
+			{#if row.createItem && row.categoryId}{@render categorySelect()}{/if}
 			<Field
 				label="Passenden Heizkostenbeleg zuordnen"
 				note="Prüfe die Messdienstabrechnung. Es entsteht kein weiterer Beleg."
@@ -113,20 +133,7 @@
 			</p>{/if}
 		{#if row.createItem && !matches.length}
 			<div class="form">
-				<Field label="Kostenart">
-					<select
-						name="{index}.categoryId"
-						value={row.categoryId}
-						required
-						onchange={(event) =>
-							Object.assign(row, categoryFields(options, event.currentTarget.value))}
-					>
-						<option value="">Bitte wählen</option>
-						{#each options.categories as category (category.id)}<option value={category.id}
-								>{category.name}</option
-							>{/each}
-					</select>
-				</Field>
+				{@render categorySelect()}
 				<Field label="Umlageschlüssel für die Mieter">
 					<select name="{index}.allocationKeyId" bind:value={row.allocationKeyId} required>
 						<option value="">Bitte wählen</option>

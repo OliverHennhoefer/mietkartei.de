@@ -16,6 +16,8 @@
 	} from '#lib/domain/association-review.ts';
 	import { associationTolerance, balanceText } from '#lib/domain/association.ts';
 	import {
+		classifyAssociationLine,
+		isHeating,
 		maxImportLines,
 		maxPdfPages,
 		suggestAssociation,
@@ -134,13 +136,15 @@
 	);
 	const previous = $derived(validPeriod && data.review.previous.find((s) => overlaps(s, period)));
 	const matches = $derived(
-		rows.map((row) =>
-			row.kind === 'allocableCosts' && row.heating
-				? data.review.existing.filter((item) =>
-						matchesHeating(item, period, parseAmount(row.amount, data.amountInput))
-					)
-				: []
-		)
+		rows.map((row) => {
+			if (row.kind !== 'allocableCosts') return [];
+			const category = row.categoryId
+				? data.options.categories.find((c) => c.id === row.categoryId)
+				: classifyAssociationLine(row.description);
+			if (!isHeating(category?.betrkvItem)) return [];
+			const cents = parseAmount(row.amount, data.amountInput);
+			return data.review.existing.filter((item) => matchesHeating(item, period, cents));
+		})
 	);
 	const linked = $derived(
 		rows.flatMap((row, i) =>

@@ -137,6 +137,21 @@ describe('WEG statements', () => {
 		expect(sumAssociationLines(suggestions).total).toBe(28540);
 	});
 
+	it('keeps a Messdienst breakdown available for review without adding it to the WEG charge again', () => {
+		const appendix = ['Anlage Heizkostenabrechnung', 'Heizkosten 825,55 €', 'Warmwasser 414,45 €'];
+		const { suggestions } = read(
+			'Heizung und Warmwasser 1.240,00 €',
+			'Soll-Hausgeld 1.100,00 €',
+			'Nachzahlung 140,00 €',
+			...appendix
+		);
+		expect(suggestions.slice(-2).map((s) => s.kind)).toEqual(['ignore', 'ignore']);
+		expect(sumAssociationLines(suggestions)).toMatchObject({ total: 124000, blocked: false });
+		expect(sumAssociationLines(read(...appendix).suggestions).total).toBe(124000);
+		const separate = read('Heizkosten 825,55 €', 'Warmwasserabrechnung', 'Warmwasser 414,45 €');
+		expect(sumAssociationLines(separate.suggestions).total).toBe(124000);
+	});
+
 	it('keeps negative shares next to a positive total and treats subtotals as checks', () => {
 		const { suggestions } = read(
 			'Wasser 120,00 -10,00',
@@ -160,6 +175,29 @@ describe('WEG statements', () => {
 });
 
 describe('layouts and scope of an individual WEG PDF', () => {
+	it('distinguishes WE allocation weights from apartment numbers on the same page', () => {
+		const lines = [
+			'Wohnung Nr. 7',
+			'Verwaltervergütung 3.600,00 € WE 10 1 360,00 €',
+			'Hausreinigung 4.200,00 € WE 1 / 10 420,00 €',
+			'Gartenpflege WE 1/10 1.500,00 € 150,00 €',
+			'Kosten gesamt Wohnung 3.600,00 €'
+		].map((text) => ({ text, page: 1, top: 0, height: 0.02 }));
+		const result = suggestAssociation(lines);
+		expect(result.problem).toBeUndefined();
+		expect(result.unit).toBe('7');
+		expect(result.suggestions[1]).toMatchObject({
+			amount: 42000,
+			key: 'WE',
+			keyShare: 1,
+			keyTotal: 10
+		});
+		for (const text of ['WE 8', 'WE 8 300,00 €', 'Abrechnung WE Nr. 8 300,00 €']) {
+			expect(suggestAssociation([...lines, { ...lines[0], text }]).problem).toContain(
+				'Mehrere Wohnungen'
+			);
+		}
+	});
 	it('recognizes units and rejects mixed selections, even on a single page', () => {
 		expect(read('Einheit A-07', 'Wohnung Nr. A-07').unit).toBe('A-07');
 		expect(read('Einheit A-07 / Wohnung B-08').problem).toContain('Mehrere Wohnungen');
@@ -230,6 +268,24 @@ describe('layouts and scope of an individual WEG PDF', () => {
 		});
 		expect(totals(fees, 'Nachzahlung 358,01 €').blocked).toBe(true);
 	});
+	it('never substitutes actual payments or arrears for planned Hausgeld', () => {
+		const costs = 'Hausreinigung 3.277,00 €';
+		const paid = 'Bezahltes Hausgeld 3.100,00 €';
+		const missing = read(costs, paid, 'Nachzahlung 177,00 €');
+		expect(sumAssociationLines(missing.suggestions)).toMatchObject({ feesDue: 0, blocked: true });
+		const complete = read(
+			costs,
+			'Soll-Hausgeld 3.200,00 €',
+			'Hausgeldzahlungen 3.100,00 €',
+			'Hausgeldrückstand 100,00 €',
+			'Abrechnungsspitze 77,00 €'
+		);
+		expect(sumAssociationLines(complete.suggestions)).toMatchObject({
+			feesDue: 320000,
+			computedBalance: 7700,
+			warnings: []
+		});
+	});
 	it('only assigns the separate weights below their own heading and flags reversed amounts', () => {
 		const row = 'Gartenpflege 1.500,00 € MEA 1.000,00 83,50 125,25 €';
 		const { suggestions } = suggestAssociation(
@@ -261,6 +317,12 @@ describe('layouts and scope of an individual WEG PDF', () => {
 		for (const lines of [
 			[cost, labor, labor],
 			[cost, 'Treppenhausreinigung 220,00 €', labor],
+			[
+				'Wartung Aufzug 200,00 €',
+				'Reparatur Aufzug 350,00 €',
+				'§ 35a EStG',
+				'Reparatur Aufzug Arbeitskosten 150,00 €'
+			],
 			[cost, 'Hausreinigung Lohnanteil 500,00 €']
 		])
 			expect(read(...lines).suggestions[0].labor).toBeUndefined();

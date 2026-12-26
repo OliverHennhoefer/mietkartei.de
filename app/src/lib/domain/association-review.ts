@@ -1,4 +1,5 @@
 import { reconcileAssociation, type AssociationFigures, type AssociationItem } from './association';
+import { isHeating } from './association-import';
 
 export type ExistingCost = AssociationItem & {
 	id: string;
@@ -30,7 +31,7 @@ export function matchesHeating(item: ExistingCost, period: Period, cents: number
 		item.periodStart === period.periodStart &&
 		item.periodEnd === period.periodEnd &&
 		item.allocable &&
-		(item.betrkvItem === 4 || item.betrkvItem === 5 || item.betrkvItem === 6) &&
+		isHeating(item.betrkvItem) &&
 		item.amount === cents
 	);
 }
