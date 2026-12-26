@@ -34,6 +34,7 @@
 	let { data, children }: LayoutProps = $props();
 	onMount(mobileViewport);
 	let open = $state(false);
+	let moreOpen = $state(false);
 	let menuButton = $state<HTMLButtonElement>();
 	let accountOpen = $state(false);
 	let accountButton = $state<HTMLButtonElement>();
@@ -96,6 +97,7 @@
 	$effect(() => {
 		void page.url.pathname;
 		open = false;
+		moreOpen = false;
 		accountOpen = false;
 	});
 
@@ -367,7 +369,13 @@
 						</div>
 					{/each}
 					{#if navigation.more.length}
-						<details class="nav-more">
+						<details
+							class="nav-more"
+							bind:open={moreOpen}
+							ontoggle={({ currentTarget }) => {
+								if (currentTarget.open) currentTarget.scrollIntoView({ block: 'nearest' });
+							}}
+						>
 							<summary class="nav-item">
 								<span class="nav-icon"><Icon name="more" size={16} /></span>
 								<span class="nav-text">Mehr Bereiche</span>

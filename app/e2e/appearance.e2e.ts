@@ -164,15 +164,19 @@ test('finds an unused section on mobile and respects personal choices after a re
 	const toggle = page.locator('.nav-toggle');
 	const bank = nav.getByRole('link', { name: 'Bank', exact: true });
 	const more = nav.getByText('Mehr Bereiche', { exact: true });
+	const customize = nav.getByRole('link', { name: 'Menü anpassen' });
 	await toggle.click();
 	await expect(bank).toHaveCount(0);
 	await more.click();
+	// Even the last link is in view above the fixed account card.
+	await expect(customize).toBeInViewport({ ratio: 1 });
 	await bank.click();
 	await expect(page).toHaveURL(/\/bank$/);
 	await expect(nav).toBeHidden();
 	await toggle.click();
 	await expect(bank).toHaveAttribute('aria-current', 'page');
 	await expect(nav.locator('a[href="/bank"]')).toHaveCount(1);
+	await expect(customize).toHaveCount(0);
 
 	// A nested link stays visible on its own. Personal choices also apply to viewers.
 	await page.goto('/bank/konten');
@@ -180,7 +184,7 @@ test('finds an unused section on mobile and respects personal choices after a re
 	await toggle.click();
 	await expect(bank).toHaveAttribute('aria-current', 'page');
 	await more.click();
-	await nav.getByRole('link', { name: 'Menü anpassen' }).click();
+	await customize.click();
 	const dialog = page.getByRole('dialog', { name: 'Einstellungen' });
 	await dialog.getByRole('checkbox', { name: 'Bank', exact: true }).uncheck();
 	await dialog.getByRole('button', { name: 'Speichern' }).click();
