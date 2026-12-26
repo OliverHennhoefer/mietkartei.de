@@ -47,7 +47,7 @@
 		)
 	});
 	const filter = $derived(
-		data.filter === 'active' ? '' : data.filter === 'all' ? '?filter=alle' : '?filter=rueckstaende'
+		data.filter === 'active' ? '' : data.filter === 'all' ? 'filter=alle' : 'filter=rueckstaende'
 	);
 	const sortedRows = $derived(sort.rows(data.rows));
 </script>
@@ -178,7 +178,7 @@
 										<a
 											class="button small"
 											data-sveltekit-reset={false}
-											href="/mietkonto{filter}{filter ? '&' : '?'}abgleich={row.leaseId}"
+											href="/mietkonto?{filter ? `${filter}&` : ''}abgleich={row.leaseId}"
 										>
 											{pluralize(row.incoming, 'Bankeingang', 'Bankeingänge')} prüfen
 										</a>
@@ -240,7 +240,7 @@
 
 {#if data.review}
 	{#key data.review.row.leaseId}
-		<BankPreview {...data.review} close="/mietkonto{filter}" />
+		<BankPreview {...data.review} close={filter ? `/mietkonto?${filter}` : '/mietkonto'} />
 	{/key}
 {/if}
 
