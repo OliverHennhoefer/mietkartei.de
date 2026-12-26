@@ -52,16 +52,30 @@
 									? leaseTenantName(occupancy.tenants)
 									: 'Mietvertrag ohne Mieter'}
 							</a>
-							{#if !occupancy.main}<span class="muted small">(mitvermietet)</span>{/if}
+							{#if occupancy.main}
+								<a class="small" href="/vertraege/{occupancy.leaseId}/mietkonto">Mietkonto</a>
+							{:else}
+								<span class="muted small">(mitvermietet)</span>
+							{/if}
 						{/each}
 					{/if}
 				</div>
 			</li>
 		{/each}
 	</ul>
-	{#if data.units.some((unit) => unit.occupancies.length > 0)}
-		<p><a href="/mieter?objekt={data.property.id}">Mieter dieses Objekts</a></p>
-	{/if}
+	<div class="toolbar">
+		{#if data.units.some((unit) => unit.occupancies.length > 0)}
+			<a href="/mieter?objekt={data.property.id}">Mieter dieses Objekts</a>
+		{/if}
+		{#if data.hasCostItems}
+			<a href="/betriebskosten/belege?property={data.property.id}&year=">Belege</a>
+			{#if data.role !== 'viewer' && !data.property.archivedAt}
+				<a href="/betriebskosten?objekt={data.property.id}&neu">Abrechnung erstellen</a>
+			{/if}
+		{:else if data.property.kind === 'building' && !data.property.archivedAt && data.role !== 'viewer'}
+			<a href="/betriebskosten/belege/neu?property={data.property.id}">Ersten Beleg erfassen</a>
+		{/if}
+	</div>
 {/if}
 
 {#if creating}

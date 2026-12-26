@@ -1987,7 +1987,7 @@ dl.details dd {
 	.settings-side a,
 	.account-menu :is(button, a),
 	nav.toolbar > a,
-	nav.tabs > a,
+	nav .tabs > a,
 	label.inline,
 	main summary,
 	dialog summary {
@@ -1998,7 +1998,7 @@ dl.details dd {
 		display: inline-flex;
 		align-items: center;
 	}
-	nav.tabs {
+	nav .tabs {
 		overscroll-behavior-x: contain;
 	}
 	button.small,

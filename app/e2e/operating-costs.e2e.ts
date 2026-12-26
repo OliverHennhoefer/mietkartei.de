@@ -84,8 +84,12 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	await expect(page.getByText(/50 bis 70 % nach Verbrauch verteilt/)).toBeVisible();
 	await expect(keys).not.toContainText(`Heizung 80/20 ${suffix}`);
 
-	// A billing circle on the property's tab.
+	// A single unit has no billing circles yet. The first is set up under "Mehr".
 	await page.goto(`/objekte/${propertyId}`);
+	await page
+		.getByRole('navigation', { name: 'Bereiche' })
+		.getByText('Mehr', { exact: true })
+		.click();
 	await page
 		.getByRole('navigation', { name: 'Bereiche' })
 		.getByRole('link', { name: 'Abrechnungskreise' })

@@ -23,6 +23,8 @@ Nach der Anmeldung führt dich die Startseite Aufgaben durch die ersten Schritte
 
 Danach steht auf Aufgaben alles, was zu tun ist: deine eigenen Aufgaben und Erinnerungen, die mietkartei aus deinen Daten ableitet, etwa Rückstände, nicht zugeordnete Bankumsätze, Kontoauszüge, die länger nicht geladen wurden, und leere Einheiten. Darüber steht die nächste Frist, alle Fristen der nächsten zwölf Monate findest du unter Fristen.
 
+Bei Objekten, Mietverträgen und unter **Bank** findest du weitere Reiter unter **Mehr**. Sobald du zum Beispiel die erste Versicherung eines Objekts erfasst hast, siehst du **Versicherungen** dort direkt. Bei einem Mietvertrag mit vereinbarter Kaution erscheint **Kaution** sofort. **CO₂** steht direkt am Vertrag, wenn der Mieter selbst mit dem Versorger abrechnet. Frühere Einträge bleiben auch nach einer Vertragsänderung sichtbar.
+
 ## Anleitungen
 
 - [Nebenkostenabrechnung](anleitungen/nebenkostenabrechnung.md): von den Belegen bis zum PDF für jeden Mieter.

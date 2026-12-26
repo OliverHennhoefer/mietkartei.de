@@ -1,7 +1,13 @@
 // The tabs of a tab bar (components/Tabs.svelte) and which of them a path belongs to.
 
 /** `also` lists further path prefixes a tab owns, e.g. the unit pages below an overview tab. */
-export type Tab = { href: string; label: string; also?: string[] };
+export type Tab = {
+	href: string;
+	label: string;
+	also?: string[];
+	/** A short explanation under "Mehr" when this tab is secondary. */
+	more?: string | false;
+};
 
 const within = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
@@ -20,4 +26,15 @@ export function isCurrentTab(tab: Tab, index: number, path: string): boolean {
  */
 export function titleTab(tabs: readonly Tab[], path: string): string | undefined {
 	return tabs.find((tab, index) => index > 0 && isCurrentTab(tab, index, path))?.label;
+}
+
+/** The overview and the current tab (including its child pages) always stay in the bar. */
+export function groupTabs(tabs: readonly Tab[], path: string) {
+	const primary: Tab[] = [];
+	const more: Tab[] = [];
+	tabs.forEach((tab, index) => {
+		if (index > 0 && tab.more && !isCurrentTab(tab, index, path)) more.push(tab);
+		else primary.push(tab);
+	});
+	return { primary, more };
 }

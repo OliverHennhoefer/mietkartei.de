@@ -53,6 +53,8 @@ Hast du eine Zahlung schon von Hand erfasst, etwa als Ausgabe oder beim Beleg mi
 
 ## 5. Auf Gegenkonten buchen
 
+Unter **Bank → Mehr** findest du **Gegenkonten** und **DATEV**. Beide Reiter erscheinen direkt unter **Bank**, sobald du ein Gegenkonto anlegst, bei einer Bankverbindung die Kontonummer in der Buchhaltung einträgst oder die DATEV-Nummern speicherst.
+
 Führst du deine Buchhaltung mit Kontonummern, etwa nach DATEV, legst du unter **Bank → Gegenkonten** deine Konten an: Nummer, Name, Art und, wo es passt, das Objekt. Zum Beispiel:
 
 | Nummer | Name                 | Art                               | Objekt        |
@@ -79,7 +81,7 @@ Buchst du einen Umsatz auf ein Gegenkonto, merkt sich mietkartei den Absender ge
 
 ## 7. Als DATEV-Buchungsstapel ausgeben
 
-Unter **Bank → DATEV** trägst du einmal die Beraternummer und die Mandantennummer ein, die dir dein Steuerberater nennt. Dann wählst du den Zeitraum, standardmäßig das Vorjahr, und klickst **Buchungsstapel herunterladen**. Die Datei im DATEV-Format liest dein Steuerberater in DATEV ein.
+Unter **Bank → DATEV** (anfangs unter **Mehr**) trägst du einmal die Beraternummer und die Mandantennummer ein, die dir dein Steuerberater nennt. Dann wählst du den Zeitraum, standardmäßig das Vorjahr, und klickst **Buchungsstapel herunterladen**. Die Datei im DATEV-Format liest dein Steuerberater in DATEV ein.
 
 Jeder zugeordnete Umsatz wird eine Buchung von der Kontonummer der Bankverbindung auf das Gegenkonto, etwa 1200 an 8005. Eine Miete, die mietkartei in Kaltmiete und Vorauszahlungen aufgeteilt hat, ergibt zwei Buchungen. Fehlt der Bankverbindung oder dem Gegenkonto die Nummer, oder ist ein Umsatz ohne Gegenkonto gebucht, kommt er nicht in die Datei. Die Seite listet solche Umsätze mit dem Grund auf, damit du die Nummer ergänzen kannst. Ein Stapel umfasst höchstens ein Kalenderjahr, weil DATEV je Stapel nur ein Wirtschaftsjahr annimmt.
 
