@@ -1,0 +1,1 @@
+ALTER TABLE `properties` ADD `capping_percent` integer DEFAULT 20 NOT NULL;

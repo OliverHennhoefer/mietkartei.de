@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addMonthsToMonth, firstOfMonth, monthOf, today } from '../dates';
 import { effectiveFrom } from '../domain/index-rent';
 import type { Database } from './db';
-import { auditLog, consumerPriceIndex, rentChanges, rentCharges } from './db/schema';
+import { auditLog, consumerPriceIndex, properties, rentChanges, rentCharges } from './db/schema';
 import { getLease, leaseInputOf, updateLease, type LeaseSummary } from './leases';
 import { ensureCharges } from './ledger';
 import {
@@ -1028,6 +1028,12 @@ describe('a § 558 demand and the consent', () => {
 			ok: false,
 			message: expect.stringContaining('höchstens bei den verlangten 720,00\u00a0€')
 		});
+		// Lowering the property's default to 15 % does not change the stored 20 % demand.
+		const lease = await getLease(db, 'a', fixedId);
+		await db
+			.update(properties)
+			.set({ cappingPercent: 15 })
+			.where(eq(properties.id, lease!.property.id));
 		expect(await consent({ consentedOn: '2026-04-02', baseRent: 70000 })).toEqual({
 			ok: true,
 			id: result.id
@@ -1036,6 +1042,7 @@ describe('a § 558 demand and the consent', () => {
 		expect(demanded).toMatchObject({
 			status: 'approved',
 			baseRent: 70000,
+			cappingPercent: 20,
 			parkingRent: 0,
 			operatingCostPrepayment: 15000,
 			consentedOn: '2026-04-02'

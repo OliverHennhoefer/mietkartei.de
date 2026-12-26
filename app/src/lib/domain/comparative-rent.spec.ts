@@ -35,7 +35,12 @@ function change(
 	};
 }
 
-const flat = { kind: 'residential' as const, rentModel: 'fixed' as const, floorArea: 80 };
+const flat = {
+	kind: 'residential',
+	rentModel: 'fixed',
+	floorArea: 80,
+	property: { cappingPercent: 20 }
+} as const;
 
 const demand: ComparativeDemand = {
 	deliveredOn: '2026-03-10',
@@ -72,6 +77,29 @@ describe('dates of § 558', () => {
 });
 
 describe('limits of § 558', () => {
+	it('waits until the first of several increases leaves the three-year window', () => {
+		const changes = [
+			change('2022-01-01', 60000),
+			change('2025-01-15', 63000),
+			change('2026-04-01', 69000)
+		];
+		const lease = { ...flat, property: { cappingPercent: 15 as const } };
+		// In January 2028 the reference rent is still 600 €. In February it is 630 €.
+		const situation = comparativeSituation(lease, changes, '2027-04-01');
+		expect(situation.demandFrom).toBe('2027-11-01');
+		expect(comparativeSituation(lease, changes, '2027-10-31').caps?.[15]).toBe(69000);
+		expect(comparativeSituation(lease, changes, '2027-11-01').caps?.[15]).toBe(72450);
+		// A demand that used 20 % is still checked against its own cap.
+		expect(
+			demandProblem(lease, situation, { ...demand, deliveredOn: '2027-04-01' })
+		).toBeUndefined();
+	});
+
+	it('does not suggest an increase when the flat itself has no rent', () => {
+		const changes = [change('2022-01-01', 5000, { parkingRent: 5000 })];
+		expect(comparativeSituation(flat, changes, '2026-03-10').demandFrom).toBeUndefined();
+	});
+
 	it('caps the rise in three years and keeps below the Vergleichsmiete', () => {
 		const changes = [change('2022-01-01', 60000), change('2024-01-01', 65000)];
 		// Three years before 1 June 2026 the rent was 600 €.

@@ -39,6 +39,7 @@ export type CappingPercent = (typeof cappingPercents)[number];
 export type ComparativeLease = {
 	kind: 'residential' | 'commercial' | 'parking';
 	rentModel: 'fixed' | 'graduated' | 'indexed';
+	property: { cappingPercent: CappingPercent };
 	/** The floor area of the unit in m², null when unknown. */
 	floorArea: number | null;
 };
@@ -83,6 +84,33 @@ export function cappedRent(base: number, percent: number): number {
 	return Math.floor((base * (100 + percent)) / 100);
 }
 
+/**
+ * First demand with room under the cap, assuming the Vergleichsmiete allows it.
+ * The three years count back from the effective date, not the day of delivery. After the
+ * first possible demand, only a new calendar month can move that date. Once the last change
+ * itself is the reference rent, waiting longer cannot free up any more room.
+ */
+export function comparativeSchedule(
+	changes: readonly HistoryChange[],
+	percent: CappingPercent,
+	notBefore?: IsoDate
+) {
+	const lastChange = lastBaseRentChange(changes);
+	if (!lastChange) return {};
+	const waitingUntil = addMonths(lastChange, 12);
+	let demandFrom = notBefore && notBefore > waitingUntil ? notBefore : waitingUntil;
+	const fullPeriod = addMonths(lastChange, 36);
+	for (;;) {
+		const validFrom = comparativeEffectiveFrom(demandFrom, lastChange);
+		const current = rentOn(changes, validFrom)!;
+		const increase = cappedRent(cappingBase(changes, validFrom), percent) - unitRent(current);
+		if (increase > 0)
+			return { lastChange, waitingUntil, next: { demandFrom, validFrom, increase } };
+		if (validFrom >= fullPeriod) return { lastChange, waitingUntil };
+		demandFrom = firstOfMonth(addMonthsToMonth(monthOf(demandFrom), 1));
+	}
+}
+
 /** The Vergleichsmiete in cents per m² times the area, rounded down to a cent. */
 export function comparisonLimit(comparativeRent: number, floorArea: number): number {
 	return Math.floor(comparativeRent * floorArea);
@@ -96,8 +124,11 @@ export function perSquareMetre(baseRent: number, floorArea: number): number {
 export type ComparativeSituation = {
 	/** The first day of the latest change of the Kaltmiete. */
 	lastChange: IsoDate | undefined;
-	/** § 558 Abs. 1 Satz 2 BGB: the first day the demand may reach the tenant. */
+	/** End of the one-year wait, independent of the cap selected for an individual demand. */
+	waitingUntil: IsoDate | undefined;
+	/** First delivery date under the property's cap and the waiting period (§ 558 Abs. 1 and 3). */
 	demandFrom: IsoDate | undefined;
+	cappingPercent: CappingPercent;
 	/** The day a demand that reaches the tenant on `deliveredOn` makes the new rent due. */
 	validFrom: IsoDate;
 	/** The Kaltmiete valid on validFrom (or the latest one). */
@@ -120,8 +151,8 @@ export function comparativeSituation(
 	changes: readonly HistoryChange[],
 	deliveredOn: IsoDate
 ): ComparativeSituation {
-	const lastChange = lastBaseRentChange(changes);
-	const demandFrom = lastChange ? addMonths(lastChange, 12) : undefined;
+	const { cappingPercent } = lease.property;
+	const { lastChange, waitingUntil, next } = comparativeSchedule(changes, cappingPercent);
 	const validFrom = comparativeEffectiveFrom(deliveredOn, lastChange);
 	const current = rentOn(changes, validFrom) ?? rentOn(changes, '9999-12-31');
 	const parkingRent = current?.parkingRent ?? 0;
@@ -150,7 +181,9 @@ export function comparativeSituation(
 
 	return {
 		lastChange,
-		demandFrom,
+		waitingUntil,
+		demandFrom: next?.demandFrom,
+		cappingPercent,
 		validFrom,
 		currentBaseRent: current?.baseRent,
 		parkingRent,
@@ -185,10 +218,11 @@ export function demandProblem(
 	const current = situation.currentBaseRent! - parking;
 	const area = lease.floorArea!;
 	const flat = parking > 0 ? ' für die Wohnung' : '';
-	if (situation.demandFrom && demand.deliveredOn < situation.demandFrom) {
+	// A demand keeps its own cap, even if the property's default has since changed.
+	if (situation.waitingUntil && demand.deliveredOn < situation.waitingUntil) {
 		return {
 			field: 'deliveredOn',
-			message: `Die Kaltmiete wurde zuletzt zum ${formatDate(situation.lastChange!)} geändert. Eine Erhöhung darf frühestens ein Jahr danach verlangt werden, also ab dem ${formatDate(situation.demandFrom)} (§ 558 Abs. 1 BGB).`
+			message: `Die Kaltmiete wurde zuletzt zum ${formatDate(situation.lastChange!)} geändert. Eine Erhöhung darf frühestens ein Jahr danach verlangt werden, also ab dem ${formatDate(situation.waitingUntil)} (§ 558 Abs. 1 BGB).`
 		};
 	}
 	if (demand.baseRent <= current) {

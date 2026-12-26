@@ -8,6 +8,7 @@ import {
 	meterReadings,
 	meters,
 	operatingCostStatements,
+	properties,
 	rentChanges,
 	statementResults,
 	units
@@ -257,6 +258,41 @@ describe('statement deadline of a period other than the calendar year', () => {
 });
 
 describe('Mieterhöhung nach § 558', () => {
+	it('dates the reminder by delivery, checking the property cap on the effective date', async () => {
+		const { leaseId, propertyId } = await lease('a', { startDate: '2023-01-01' });
+		await db.insert(rentChanges).values({
+			accountId: 'a',
+			leaseId,
+			validFrom: '2026-04-01',
+			baseRent: 690_00,
+			reason: 'comparative',
+			cappingPercent: 15
+		});
+		const dates = async () => (await list('comparative_possible')).map((row) => row.date);
+		// The earlier demand's cap is independent of the current property setting.
+		expect(await dates()).toEqual(['2027-04-01']);
+		await db.update(properties).set({ cappingPercent: 15 }).where(eq(properties.id, propertyId));
+		expect(await list('comparative_possible', { to: '2027-10-20' })).toEqual([]);
+		expect(await dates()).toEqual(['2029-01-01']);
+		expect((await list('comparative_possible'))[0].detail).toContain('01.04.2029');
+	});
+
+	it('also waits when 20 % is exhausted and skips increases after the lease ends', async () => {
+		for (const endDate of [null, '2029-03-31']) {
+			const { leaseId } = await lease('a', { startDate: '2023-01-01', endDate });
+			await db.insert(rentChanges).values({
+				accountId: 'a',
+				leaseId,
+				validFrom: '2026-04-01',
+				baseRent: 720_00,
+				reason: 'manual'
+			});
+		}
+		expect((await list('comparative_possible')).map(brief)).toEqual([
+			['2029-01-01', 'Mieterhöhung nach § 558 möglich', false]
+		]);
+	});
+
 	it('names the earliest demand, then the consent period and the period to sue', async () => {
 		const { leaseId } = await lease('a', { startDate: '2026-01-01' }, { name: 'EG' });
 		// Informational: a year after the last change, here the lease start.

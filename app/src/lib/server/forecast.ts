@@ -84,6 +84,7 @@ export async function loadForecast(
 						: ''
 				}`,
 				propertyId: lease.property.id,
+				cappingPercent: lease.property.cappingPercent,
 				changes: changeRows.filter((row) => row.leaseId === lease.id)
 			})),
 			indexValues,

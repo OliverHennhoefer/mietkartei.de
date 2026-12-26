@@ -218,11 +218,15 @@ describe('restoreExport', () => {
 		for (const row of exported.tables.expenses) delete row.taskId;
 		delete (exported.tables as Record<string, unknown>).users;
 		delete (exported.tables as Record<string, unknown>).memberships;
-		for (const row of exported.tables.properties) delete row.notes;
+		for (const row of exported.tables.properties) {
+			delete row.notes;
+			delete row.cappingPercent;
+		}
 		delete exported.tables.accounts[0].landlordName;
 		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
 		const again = await collect(target, 'a');
 		expect(again.tables.properties).toHaveLength(exported.tables.properties.length);
+		expect(again.tables.properties.every((row) => row.cappingPercent === 20)).toBe(true);
 		expect(again.tables.tasks).toEqual([]);
 		// Without the old users, nothing is the owner's.
 		expect(again.tables.audit_log.filter((row) => row.userId === 'user-a')).toHaveLength(1);
@@ -420,6 +424,8 @@ describe('restoreExport', () => {
 		await seedSource();
 		const exported = await collect(source, 'a');
 		const { payments, leases, units } = exported.tables;
+		exported.tables.properties[0].cappingPercent = 25;
+		exported.tables.rent_changes[0].cappingPercent = 25;
 		payments[0].amount = '12,50';
 		payments[1].date = '31.12.2025';
 		leases[0].startDate = '2025-02-30';
@@ -432,6 +438,8 @@ describe('restoreExport', () => {
 			fields: expect.arrayContaining([
 				'payments.amount',
 				'payments.date',
+				'properties.cappingPercent',
+				'rent_changes.cappingPercent',
 				'leases.startDate',
 				'units.kind',
 				'units.name'

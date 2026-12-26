@@ -28,6 +28,7 @@ function propertyInput(overrides: Partial<PropertyInput> = {}): PropertyInput {
 		ownershipShareTotal: null,
 		buildingUse: 'residential',
 		state: null,
+		cappingPercent: 20,
 		vacancyPersons: 1,
 		acquisitionDate: null,
 		notes: null,

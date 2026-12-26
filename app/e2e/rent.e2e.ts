@@ -2,12 +2,51 @@ import { expect, test } from '@playwright/test';
 import { addMonthsToMonth, firstOfMonth, formatDate, monthOf, today } from '../src/lib/dates';
 import { clearTables, seedForeignLease, seedLease, seedRows } from './seed';
 
-// The rent feature: VPI values, the index proposal with its approval and letter, and a manual
-// change. The lease and the VPI values are seeded; only /einstellungen/vpi and the Miethöhe tab
-// are driven. The changes lie in the months after today, so the tests do not age.
+// The rent feature uses seeded leases and VPI values. Dates relative to today keep the tests stable.
 
 /** The first day of the n-th month after the current one. */
 const monthsAhead = (months: number) => firstOfMonth(addMonthsToMonth(monthOf(today()), months));
+
+test('uses the property cap in the forecast and preselects it for new demands', async ({
+	page
+}) => {
+	const { propertyId, leaseId } = await seedLease(page.request, {
+		lease: { startDate: monthsAhead(-40) }
+	});
+	const cap = page.getByRole('combobox', { name: 'Kappungsgrenze' });
+	await page.goto(`/objekte/${propertyId}/bearbeiten`);
+	await expect(cap).toHaveValue('20');
+	await cap.selectOption('15');
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page).toHaveURL(new RegExp(`/objekte/${propertyId}$`));
+
+	await page.goto(`/objekte/${propertyId}/lage`);
+	await expect(page.getByText('15 % in drei Jahren')).toBeVisible();
+
+	await page.goto(`/auswertung/prognose?objekt=${propertyId}`);
+	await expect(page.getByRole('row', { name: /Vergleichsmiete \(15 %\)/ })).toContainText(
+		'+90,00 €'
+	);
+	await page.goto(`/vertraege/${leaseId}/miethoehe`);
+	await expect(cap).toHaveValue('15');
+	await expect(page.getByText(/15 % \(am Objekt eingestellt\): höchstens 690,00\s€/)).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Am Objekt ändern' })).toHaveAttribute(
+		'href',
+		`/objekte/${propertyId}/bearbeiten`
+	);
+	await cap.selectOption('20');
+	await expect(
+		page.getByText(/20 % \(abweichend von 15 % am Objekt\): höchstens 720,00\s€/)
+	).toBeVisible();
+	await page.getByLabel('Neue Kaltmiete').fill('721');
+	await page.getByLabel('Ortsübliche Vergleichsmiete je m²').fill('12');
+	await page.getByLabel('Angaben zur Begründung').fill('Mietspiegel, Feld A');
+	await page.getByRole('button', { name: 'Erhöhung verlangen' }).click();
+	await expect(page.getByText('Die Kappungsgrenze von 20 % erlaubt')).toBeVisible();
+	await expect(cap).toHaveValue('20');
+	await page.goto(`/objekte/${propertyId}/bearbeiten`);
+	await expect(cap).toHaveValue('15');
+});
 
 test('adjusts an index rent from the VPI and writes the letter', async ({ page }) => {
 	// An indexed residential lease from 2024-01-01 at 600 € + 150 € + 50 €, base index

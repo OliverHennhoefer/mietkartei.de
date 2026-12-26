@@ -12,7 +12,7 @@ import {
 } from '../dates';
 import { trackedFrom } from '../domain/charges';
 import { co2Deadline } from '../domain/co2';
-import { consentDeadline, lastBaseRentChange, lawsuitDeadline } from '../domain/comparative-rent';
+import { comparativeSchedule, consentDeadline, lawsuitDeadline } from '../domain/comparative-rent';
 import { depositInstalments } from '../domain/deposit';
 import { nextCancellation } from '../domain/insurance';
 import { leaseEndDeadlines } from '../domain/lease-end';
@@ -70,7 +70,7 @@ export const deadlineLegalBasis: Record<DeadlineKind, Citation[]> = {
 	deposit_return: [],
 	graduated_step: [cite('bgb-557a')],
 	index_proposal: [cite('bgb-557b', 'Abs. 2 und 3')],
-	comparative_possible: [cite('bgb-558', 'Abs. 1')],
+	comparative_possible: [cite('bgb-558', 'Abs. 1 und 3')],
 	comparative_consent: [cite('bgb-558b', 'Abs. 1 und 2')],
 	co2_reimbursement: [cite('co2kostaufg-6', 'Abs. 2')],
 	meter_reading: [],
@@ -525,15 +525,16 @@ export async function listDeadlines(
 		// to sue for it (§ 558b Abs. 2 BGB).
 		if (lease.rentModel === 'fixed' && lease.kind === 'residential' && !ended) {
 			const demands = demandsByLease.get(lease.id) ?? [];
-			const lastChange = lastBaseRentChange(history);
-			if (lastChange && demands.length === 0) {
-				const demandFrom = addMonths(lastChange, 12);
+			const { cappingPercent } = lease.property;
+			const next =
+				demands.length === 0 ? comparativeSchedule(history, cappingPercent).next : undefined;
+			if (next && (!lease.endDate || next.validFrom <= lease.endDate)) {
 				push(
 					{
 						kind: 'comparative_possible',
-						date: demandFrom,
+						date: next.demandFrom,
 						title: 'Mieterhöhung nach § 558 möglich',
-						detail: `Erhöhung bis zur Vergleichsmiete kann ab ${formatDate(demandFrom)} verlangt werden; letzte Änderung der Kaltmiete am ${formatDate(lastChange)} · ${detail}`,
+						detail: `Zugang des Verlangens ab ${formatDate(next.demandFrom)}, höhere Miete frühestens ab ${formatDate(next.validFrom)} (${cappingPercent} % Kappungsgrenze). Prüfe die ortsübliche Vergleichsmiete. · ${detail}`,
 						href: `/vertraege/${lease.id}/miethoehe`,
 						...base
 					},

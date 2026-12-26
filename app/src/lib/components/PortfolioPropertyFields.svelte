@@ -1,8 +1,14 @@
 <script lang="ts">
 	import Field from './Field.svelte';
 	import FormSection from './FormSection.svelte';
+	import { cappingPercents, type CappingPercent } from '../domain/comparative-rent';
 	import { formatShareOf, parseDecimal } from '../format';
-	import { buildingUseLabels, propertyKindLabels, stateLabels } from '../labels';
+	import {
+		buildingUseLabels,
+		cappingPercentLabels,
+		propertyKindLabels,
+		stateLabels
+	} from '../labels';
 	import type { BuildingUse, PropertyKind } from '../server/db/schema';
 	import type { GermanState } from '../working-days';
 
@@ -27,6 +33,7 @@
 			ownershipShareTotal: number | null;
 			buildingUse: BuildingUse;
 			state: GermanState | null;
+			cappingPercent: CappingPercent;
 			vacancyPersons: number;
 			acquisitionDate: string | null;
 			notes: string | null;
@@ -89,7 +96,7 @@
 
 <FormSection
 	title="Adresse"
-	description="Das Bundesland bestimmt die Feiertage bei Fälligkeiten und Fristen."
+	description="Das Bundesland bestimmt die Feiertage bei Fälligkeiten und Fristen, die Kappungsgrenze den Spielraum bei Mieterhöhungen."
 >
 	<div class="form-wide">
 		<Field label="Straße und Hausnummer" error={errors?.street}>
@@ -130,6 +137,21 @@
 			<option value="" selected={initial('state', property?.state) === ''}>nicht angegeben</option>
 			{#each states as [value, label] (value)}
 				<option {value} selected={initial('state', property?.state) === value}>{label}</option>
+			{/each}
+		</select>
+	</Field>
+	<Field
+		label="Kappungsgrenze"
+		error={errors?.cappingPercent}
+		hint="Wähle 15 %, wenn für die Adresse eine abgesenkte Kappungsgrenze gilt (§ 558 Abs. 3 BGB). Die Auswahl gilt für Prognose und Fristen und ist bei neuen Erhöhungsverlangen voreingestellt."
+	>
+		<select name="cappingPercent" aria-invalid={errors?.cappingPercent ? 'true' : undefined}>
+			{#each cappingPercents as percent (percent)}
+				<option
+					value={String(percent)}
+					selected={initial('cappingPercent', property?.cappingPercent ?? 20) === String(percent)}
+					>{cappingPercentLabels[percent]}</option
+				>
 			{/each}
 		</select>
 	</Field>

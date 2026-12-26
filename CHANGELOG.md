@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Objekte → Bearbeiten** kannst du für Mieterhöhungen nach § 558 BGB die Kappungsgrenze auf 15 % oder 20 % einstellen. Prognose und Fristen berücksichtigen die Grenze und frühere Erhöhungen. Bei neuen Erhöhungsverlangen ist der Wert des Objekts vorausgewählt. Bestehende Objekte starten mit 20 %.
+
 ## [0.16.0] - 2026-12-24
 
 ### Neu

@@ -333,6 +333,12 @@ describe('createDemoData', () => {
 		expect(reminders.map((row) => row.level).sort()).toEqual([1, 2]);
 		// The Mahnung carries a line the landlord added on its sheet.
 		expect(reminders.find((row) => row.level === 2)?.letterText).toContain('in zwei Raten');
+		// Berlin, Potsdam and Munich apply the 15 % Kappungsgrenze.
+		expect(
+			(await db.select().from(properties).where(eq(properties.accountId, 'a'))).every(
+				(row) => row.cappingPercent === 15
+			)
+		).toBe(true);
 		// Eight § 558 increases with their letters and consent, and Schmidt's demand still open.
 		const comparative = (
 			await db.select().from(rentChanges).where(eq(rentChanges.accountId, 'a'))

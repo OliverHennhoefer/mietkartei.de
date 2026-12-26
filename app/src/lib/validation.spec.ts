@@ -30,6 +30,7 @@ describe('parseProperty', () => {
 				ownershipShareTotal: null,
 				buildingUse: 'residential',
 				state: null,
+				cappingPercent: 20,
 				vacancyPersons: 1,
 				acquisitionDate: null,
 				notes: null
@@ -46,6 +47,7 @@ describe('parseProperty', () => {
 				city: 'Leipzig',
 				buildingUse: 'non_residential',
 				state: 'SN',
+				cappingPercent: '15',
 				vacancyPersons: '0',
 				acquisitionDate: '2026-01-01',
 				notes: ' Hinterhof '
@@ -64,6 +66,7 @@ describe('parseProperty', () => {
 				ownershipShareTotal: null,
 				buildingUse: 'non_residential',
 				state: 'SN',
+				cappingPercent: 15,
 				vacancyPersons: 0,
 				acquisitionDate: '2026-01-01',
 				notes: 'Hinterhof'
@@ -80,6 +83,7 @@ describe('parseProperty', () => {
 				city: '',
 				buildingUse: 'castle',
 				state: 'XX',
+				cappingPercent: '16',
 				vacancyPersons: '11',
 				acquisitionDate: '1.1.2026'
 			})
@@ -89,6 +93,7 @@ describe('parseProperty', () => {
 		expect(Object.keys(result.errors).sort()).toEqual([
 			'acquisitionDate',
 			'buildingUse',
+			'cappingPercent',
 			'city',
 			'name',
 			'postalCode',

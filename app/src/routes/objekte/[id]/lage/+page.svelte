@@ -69,6 +69,16 @@
 			kein laufender Mietvertrag über eine Wohnung mit Wohnfläche
 		{/if}
 	</dd>
+	<dt>Kappungsgrenze</dt>
+	<dd>
+		{data.property.cappingPercent} % in drei Jahren
+		<span class="muted">
+			({data.property.cappingPercent === 15
+				? 'abgesenkt nach § 558 Abs. 3 BGB'
+				: 'Regelfall nach § 558 Abs. 3 BGB'})
+		</span>
+		· <a href="/objekte/{data.property.id}/bearbeiten">Ändern</a>
+	</dd>
 </dl>
 <p class="muted small">
 	Der Durchschnitt stammt aus dem Zensus 2022 und gilt für alle vermieteten Wohnungen der Gemeinde
