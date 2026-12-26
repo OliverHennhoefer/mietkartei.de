@@ -58,6 +58,33 @@ Eine Darlehensrate enthält Zinsen und Tilgung. Abziehbar sind nur die Zinsen. B
 
 Bei einer [Eigentumswohnung](eigentumswohnung.md) zählt das gezahlte Hausgeld ohne die Zuführung zur Erhaltungsrücklage. Die Aufteilung in umgelegte und nicht umgelegte Kosten und die Zuführung kommen aus der Hausgeldabrechnung des Wirtschaftsjahres. Was der Verwalter aus der Rücklage für Reparaturen ausgegeben hat, zählt im Jahr der Ausgabe als Erhaltungsaufwand. Fehlt die Hausgeldabrechnung, steht das Hausgeld voll in Zeile 76, und mietkartei weist darauf hin.
 
+## Wenn euch das Objekt gemeinsam gehört
+
+Unter **Objekte → Objekt → Eigentum** kann der Kontoinhaber die Miteigentümer und ihre Anteile hinterlegen. Bei einer Eigentumswohnung bleiben die Anteile an der Wohnung und der Miteigentumsanteil der Wohnung an der WEG getrennt. Gehören euch 60 und 40 Prozent einer Wohnung, verteilt mietkartei nur die Beträge, die bereits auf diese Wohnung entfallen.
+
+1. Wähle das erste Kalenderjahr der Verteilung und klicke auf **Anzeigen**. Du kannst auch direkt in der Steuerübersicht des Jahres auf **Eigentumsanteile ab … hinterlegen** klicken.
+2. Gib die Namen ein. Besitzt dieselbe Person noch ein anderes Objekt, wähle dort das vorhandene Profil. Für gleichnamige Personen brauchst du einen unterscheidbaren Zusatz.
+3. Trage die Anteile mit bis zu zwei Nachkommastellen ein oder klicke auf **Gleich verteilen**. Bei drei Personen erhält die erste 33,34 % und die anderen jeweils 33,33 %. Speichere, sobald die Summe 100 % beträgt.
+4. Ändert sich die Verteilung, rufe das neue Jahr auf und speichere dort die neuen Anteile. Die früheren Jahre behalten ihre Verteilung. Über **Verlauf** kannst du eine frühere Angabe korrigieren. Entfernst du eine Verteilung, gilt die vorherige bis zur nächsten Änderung weiter. Vor der ersten Verteilung findet keine Aufteilung statt.
+
+Unter **Auswertung** siehst du die tatsächlich eingegangenen und ausgegebenen Beträge je Eigentümer. Auch bei **Gesamt** rechnet mietkartei zuerst pro Objekt und Kalenderjahr und summiert dann pro Person. Buchungen für den gesamten Bestand und Beträge aus Jahren oder Objekten ohne Verteilung stehen unter **Ohne Aufteilung**.
+
+Unter **Steuer** verteilt mietkartei jede Zeile der Anlage V centgenau. Es rundet zuerst auf volle Cent ab und vergibt die übrigen Cent nach der Größe des Nachkommaanteils, bei Gleichstand in der gespeicherten Reihenfolge. Erstattungen werden genauso mit umgekehrtem Vorzeichen aufgeteilt. Die einzelnen Zeilen ergeben zusammen die Einnahmen und Werbungskosten jeder Person.
+
+Bei 800,00 € Einnahmen und 100,01 € Verwaltungskosten sieht das so aus.
+
+| Eigentümer | Anteil | Einnahmen | Werbungskosten | Ergebnis |
+| --- | ---: | ---: | ---: | ---: |
+| Anna | 60 % | 480,00 € | 60,01 € | 419,99 € |
+| Jan | 40 % | 320,00 € | 40,00 € | 280,00 € |
+| Zusammen | 100 % | 800,00 € | 100,01 € | 699,99 € |
+
+Das **Einzelblatt** als PDF zeigt nur die eigenen Steuerzeilen der Person. Falls im Profil hinterlegt, enthält es auch die Steuernummer und die DATEV-Berater- und Mandantennummer. Die IBAN bleibt im Profil. Das Gesamt-PDF zeigt die Aufteilung im Überblick, die CSV enthält alle anteiligen Zeilen.
+
+**Prüfe Sonderfälle mit deinem Steuerberater.** Die Aufteilung gilt für volle Kalenderjahre. Persönliche Aufwendungen, abweichende AfA und unterjährige Eigentümerwechsel erfasst sie nicht. Die Einzelblätter sind eine Rechenhilfe. Ob eine gesonderte und einheitliche Feststellung erforderlich ist, musst du separat klären.
+
+Nur der Kontoinhaber kann die Eigentümerprofile und die Aufteilung sehen und bearbeiten. Änderungen an einem Profil gelten für alle Objekte und Jahre. Ein Profil erteilt keinen Zugang. Mietkonto, Absender, Bankabgleich und DATEV-Buchungsstapel bleiben unverändert. Der vollständige Kontoexport enthält auch die Profile und ihre Bank- und Steuerdaten.
+
 ## Für den Steuerberater
 
 Mit **PDF** lädst du die Übersicht als Bericht herunter, mit den Zeilen, den Einnahmen je Mietvertrag, der AfA-Rechnung und den Hinweisen. **CSV** liefert dieselben Zahlen als Tabelle mit Semikolon und Dezimalkomma, die Excel und die meisten Programme direkt öffnen. Die Werte trägst du in ELSTER oder dein Steuerprogramm in die genannten Zeilen ein.

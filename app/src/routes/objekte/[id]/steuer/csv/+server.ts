@@ -12,6 +12,12 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	const property = await getProperty(locals.db, accountId, params.id);
 	if (!property) error(404, 'Dieses Objekt gibt es nicht.');
 	const year = taxYearOf(url.searchParams.get('jahr'), today());
-	const page = await loadTaxOverview(locals.db, accountId, property, year);
+	const page = await loadTaxOverview(
+		locals.db,
+		accountId,
+		property,
+		year,
+		locals.user?.role === 'owner'
+	);
 	return csvResponse(taxCsv(property, page), taxFilename(property, year, 'csv'));
 };

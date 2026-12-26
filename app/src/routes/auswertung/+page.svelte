@@ -174,6 +174,49 @@
 		</p>
 	{/if}
 
+	{#if data.ownership?.owners.length}
+		<section aria-labelledby="owners">
+			<h2 id="owners">Zahlungen nach Eigentümern</h2>
+			<p class="muted">
+				Die Verteilung folgt den Anteilen je Objekt und Kalenderjahr. Die steuerliche Aufteilung
+				findest du im Objekt unter „Steuer“.
+			</p>
+			<div class="table-wrap">
+				<table class="table">
+					<thead
+						><tr
+							><th>Eigentümer</th><th class="number">Einnahmen</th><th class="number">Ausgaben</th
+							><th class="number">Überschuss</th></tr
+						></thead
+					>
+					<tbody>
+						{#each data.ownership.owners as row (row.name)}
+							<tr>
+								<td>{row.name}</td>
+								<td class="number"><Money cents={row.received} /></td>
+								<td class="number"><Money cents={row.expenses} /></td>
+								<td class="number"><Money cents={row.received - row.expenses} signed /></td>
+							</tr>
+						{/each}
+						{#if data.ownership.unassignedIncome || data.ownership.unassignedExpenses}
+							<tr>
+								<td>Ohne Aufteilung</td>
+								<td class="number"><Money cents={data.ownership.unassignedIncome} /></td>
+								<td class="number"><Money cents={data.ownership.unassignedExpenses} /></td>
+								<td class="number"
+									><Money
+										cents={data.ownership.unassignedIncome - data.ownership.unassignedExpenses}
+										signed
+									/></td
+								>
+							</tr>
+						{/if}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	{/if}
+
 	<section aria-labelledby="flow">
 		<h2 id="flow">{all ? 'Verlauf nach Jahren' : `Verlauf ${data.period}`}</h2>
 		{#if hasData}

@@ -106,6 +106,13 @@ export function integrityChecks(): IntegrityCheck[] {
 				or exists (select 1 from other_bookings where bank_transaction_id = t.id)
 			)`
 	});
+	checks.push({
+		problem: 'property shares that do not form a complete ownership distribution',
+		query: sql`select count(*) as value from (
+			select property_id, from_year from property_shares group by property_id, from_year
+			having min(basis_points) <= 0 or sum(basis_points) <> 10000
+		)`
+	});
 	// The log keeps who made a change after the user is gone, so every entry of a user names them.
 	checks.push({
 		problem: 'log entries of a user do not keep the user’s name',

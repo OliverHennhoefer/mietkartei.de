@@ -28,6 +28,9 @@
 			? [{ href: `/objekte/${data.property.id}/hausgeld`, label: 'Hausgeld' }]
 			: []),
 		{ href: `/objekte/${data.property.id}/steuer`, label: 'Steuer' },
+		...(data.role === 'owner'
+			? [{ href: `/objekte/${data.property.id}/eigentum`, label: 'Eigentum' }]
+			: []),
 		{ href: `/objekte/${data.property.id}/lage`, label: 'Lage' }
 	]);
 

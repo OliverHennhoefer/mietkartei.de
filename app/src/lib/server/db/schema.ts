@@ -1675,6 +1675,57 @@ export const taxYears = sqliteTable(
 	]
 );
 
+/** An owner of real estate. This profile confers no access to the account. */
+export const coOwners = sqliteTable(
+	'co_owners',
+	{
+		id: id(),
+		accountId: accountId(),
+		name: text('name').notNull(),
+		iban: text('iban'),
+		taxNumber: text('tax_number'),
+		datevAdvisorNumber: text('datev_advisor_number'),
+		datevClientNumber: text('datev_client_number'),
+		createdAt: createdAt()
+	},
+	(table) => [uniqueIndex('co_owners_account_name_unique').on(table.accountId, table.name)]
+);
+
+/** The shares of a property from one calendar year until the next change, independent of WEG shares. */
+export const propertyShares = sqliteTable(
+	'property_shares',
+	{
+		id: id(),
+		accountId: accountId(),
+		propertyId: text('property_id')
+			.notNull()
+			.references(() => properties.id, { onDelete: 'no action' }),
+		coOwnerId: text('co_owner_id')
+			.notNull()
+			.references(() => coOwners.id, { onDelete: 'no action' }),
+		fromYear: integer('from_year').notNull(),
+		/** Hundredths of a percent. A property's shares at each change sum to 10,000. */
+		basisPoints: integer('basis_points').notNull(),
+		/** Stable order for distributing leftover cents. */
+		position: integer('position').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('property_shares_account_id_idx').on(table.accountId),
+		index('property_shares_co_owner_id_idx').on(table.coOwnerId),
+		uniqueIndex('property_shares_owner_unique').on(
+			table.propertyId,
+			table.fromYear,
+			table.coOwnerId
+		),
+		uniqueIndex('property_shares_position_unique').on(
+			table.propertyId,
+			table.fromYear,
+			table.position
+		)
+	]
+);
+
 export const insuranceKinds = [
 	'building',
 	'liability',

@@ -929,6 +929,36 @@ What the tax overview of a property needs per calendar year beyond the bookings:
 | `loanInterest` | integer              |          | Schuldzinsen of the year in cents; null = not entered. |
 | `createdAt`    | timestamp (ISO 8601) |          |                                                        |
 
+### `co_owners`
+
+An owner of real estate. This profile confers no access to the account.
+
+| Field                | Type                 | Required | Description               |
+| -------------------- | -------------------- | -------- | ------------------------- |
+| `id`                 | text                 |          |                           |
+| `accountId`          | text                 | yes      | References `accounts.id`. |
+| `name`               | text                 | yes      |                           |
+| `iban`               | text                 |          |                           |
+| `taxNumber`          | text                 |          |                           |
+| `datevAdvisorNumber` | text                 |          |                           |
+| `datevClientNumber`  | text                 |          |                           |
+| `createdAt`          | timestamp (ISO 8601) |          |                           |
+
+### `property_shares`
+
+The shares of a property from one calendar year until the next change, independent of WEG shares.
+
+| Field         | Type                 | Required | Description                                                                |
+| ------------- | -------------------- | -------- | -------------------------------------------------------------------------- |
+| `id`          | text                 |          |                                                                            |
+| `accountId`   | text                 | yes      | References `accounts.id`.                                                  |
+| `propertyId`  | text                 | yes      | References `properties.id`.                                                |
+| `coOwnerId`   | text                 | yes      | References `co_owners.id`.                                                 |
+| `fromYear`    | integer              | yes      |                                                                            |
+| `basisPoints` | integer              | yes      | Hundredths of a percent. A property's shares at each change sum to 10,000. |
+| `position`    | integer              | yes      | Stable order for distributing leftover cents.                              |
+| `createdAt`   | timestamp (ISO 8601) |          |                                                                            |
+
 ### `appointments`
 
 General appointment booking (Terminvergabe), e.g. annual smoke detector checks, maintenance access or meter readings. Optional property link provides the address on the booking page and printable notice; bookingCode stays stored so the QR code on the editable notice can be rendered again whenever the landlord prints it (null while locked).
