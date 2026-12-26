@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { parseAssociationImport } from '#lib/forms/association-import.ts';
 import {
 	associationImportOptions,
+	associationReview,
 	importAssociationStatement
 } from '#lib/server/association-import.ts';
 import { MAX_DOCUMENT_BYTES } from '#lib/server/documents.ts';
@@ -17,8 +18,13 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	const { property } = await parent();
 	if (property.kind !== 'condominium') error(404, missing);
 	await ensureDefaults(locals.db, accountId);
+	const [options, review] = await Promise.all([
+		associationImportOptions(locals.db, accountId, property.id),
+		associationReview(locals.db, accountId, property.id)
+	]);
 	return {
-		options: await associationImportOptions(locals.db, accountId, property.id),
+		options,
+		review,
 		maxBytes: MAX_DOCUMENT_BYTES
 	};
 };

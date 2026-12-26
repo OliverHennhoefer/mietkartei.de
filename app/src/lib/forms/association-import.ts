@@ -1,3 +1,4 @@
+import { associationTolerance } from '../domain/association';
 import {
 	lineKinds,
 	maxImportLines,
@@ -12,7 +13,12 @@ import { associationStatementInput, parseAssociationStatement } from './associat
 import { AMOUNT_INPUT_FIELD, FormParser } from './fields';
 import { parseCostItem } from './operating-costs';
 
-type ReviewedLine = ImportLine & { page: number | null; description: string; item?: CostItemInput };
+type ReviewedLine = ImportLine & {
+	page: number | null;
+	description: string;
+	item?: CostItemInput;
+	existingId?: string;
+};
 export type AssociationImport = {
 	file: File;
 	statement: AssociationStatementInput;
@@ -29,6 +35,7 @@ function lineFields(form: FormData, index: number) {
 		'description',
 		'amount',
 		'createItem',
+		'existingId',
 		'categoryId',
 		'allocationKeyId',
 		'billingCircleId',
@@ -72,6 +79,14 @@ function readItem(
 				'Für einen Beleg sind die Gesamtkosten, der Schlüssel der WEG und der Anteil der Wohnung erforderlich.'
 		};
 	}
+	const expected = Math.round(
+		(item.associationTotal * item.associationKeyShare) / item.associationKeyTotal!
+	);
+	if (Math.abs(expected - item.amount) > associationTolerance)
+		return {
+			message:
+				'Der Wohnungsanteil weicht um mehr als 1 € vom WEG-Schlüssel ab. Prüfe Gesamtbetrag und Anteil.'
+		};
 	return { ...item, allocationKeyId };
 }
 
@@ -101,7 +116,10 @@ export function parseAssociationImport(
 		const row = new FormParser<ReviewedLine>(fields);
 		const kind = row.oneOf('kind', lineKinds);
 		const create = row.flag('createItem');
-		if (create && kind !== 'allocableCosts')
+		const existingId = row.id('existingId', { required: false });
+		if (existingId && create)
+			return { index, message: 'Bitte wähle entweder einen vorhandenen oder einen neuen Beleg.' };
+		if ((create || existingId) && kind !== 'allocableCosts')
 			return { index, message: 'Nur umlagefähige Kosten dürfen als Beleg übernommen werden.' };
 		if (kind === 'ignore') continue;
 		const description = row.text('description');
@@ -123,7 +141,7 @@ export function parseAssociationImport(
 		}
 		const item = create ? readItem(fields, propertyId, supplier, form) : undefined;
 		if (item && 'message' in item) return { index, ...item };
-		lines.push({ kind, description, page, amount, item });
+		lines.push({ kind, description, page, amount, item, existingId: existingId ?? undefined });
 	}
 	if (
 		!lines.some((line) =>
@@ -136,6 +154,7 @@ export function parseAssociationImport(
 	}
 	// The browser never supplies trusted totals. Feed the sums through the ordinary statement rules.
 	const sums = sumAssociationLines(lines);
+	if (sums.blocked) return { message: sums.warnings.join(' ') };
 	const header = new FormData();
 	header.set('periodStart', periodStart);
 	header.set('periodEnd', periodEnd);

@@ -54,6 +54,8 @@ describe('WEG statements', () => {
 			associationTotal: 420000,
 			source: { page: 3 }
 		});
+		const { text, amountRange } = suggestions[0].source;
+		expect(text.slice(amountRange?.start, amountRange?.end)).toBe('357,00 €');
 		expect(suggestions[1].betrkvItem).toBe(9);
 		expect(suggestions[4].hint).toContain('Messdienst');
 		expect(sumAssociationLines(suggestions)).toEqual({
@@ -64,6 +66,7 @@ describe('WEG statements', () => {
 			feesDue: 350000,
 			total: 327700,
 			computedBalance: -22300,
+			blocked: false,
 			statedBalance: -22300,
 			warnings: []
 		});
@@ -134,6 +137,21 @@ describe('WEG statements', () => {
 		expect(sumAssociationLines(suggestions).total).toBe(28540);
 	});
 
+	it('keeps a Messdienst breakdown available for review without adding it to the WEG charge again', () => {
+		const appendix = ['Anlage Heizkostenabrechnung', 'Heizkosten 825,55 €', 'Warmwasser 414,45 €'];
+		const { suggestions } = read(
+			'Heizung und Warmwasser 1.240,00 €',
+			'Soll-Hausgeld 1.100,00 €',
+			'Nachzahlung 140,00 €',
+			...appendix
+		);
+		expect(suggestions.slice(-2).map((s) => s.kind)).toEqual(['ignore', 'ignore']);
+		expect(sumAssociationLines(suggestions)).toMatchObject({ total: 124000, blocked: false });
+		expect(sumAssociationLines(read(...appendix).suggestions).total).toBe(124000);
+		const separate = read('Heizkosten 825,55 €', 'Warmwasserabrechnung', 'Warmwasser 414,45 €');
+		expect(sumAssociationLines(separate.suggestions).total).toBe(124000);
+	});
+
 	it('keeps negative shares next to a positive total and treats subtotals as checks', () => {
 		const { suggestions } = read(
 			'Wasser 120,00 -10,00',
@@ -153,5 +171,160 @@ describe('WEG statements', () => {
 		expect(read(...Array(maxImportLines + 3).fill('Versicherung 100,00')).suggestions).toHaveLength(
 			maxImportLines + 1
 		);
+	});
+});
+
+describe('layouts and scope of an individual WEG PDF', () => {
+	it('distinguishes WE allocation weights from apartment numbers on the same page', () => {
+		const lines = [
+			'Wohnung Nr. 7',
+			'Verwaltervergütung 3.600,00 € WE 10 1 360,00 €',
+			'Hausreinigung 4.200,00 € WE 1 / 10 420,00 €',
+			'Gartenpflege WE 1/10 1.500,00 € 150,00 €',
+			'Kosten gesamt Wohnung 3.600,00 €'
+		].map((text) => ({ text, page: 1, top: 0, height: 0.02 }));
+		const result = suggestAssociation(lines);
+		expect(result.problem).toBeUndefined();
+		expect(result.unit).toBe('7');
+		expect(result.suggestions[1]).toMatchObject({
+			amount: 42000,
+			key: 'WE',
+			keyShare: 1,
+			keyTotal: 10
+		});
+		for (const text of ['WE 8', 'WE 8 300,00 €', 'Abrechnung WE Nr. 8 300,00 €']) {
+			expect(suggestAssociation([...lines, { ...lines[0], text }]).problem).toContain(
+				'Mehrere Wohnungen'
+			);
+		}
+	});
+	it('recognizes units and rejects mixed selections, even on a single page', () => {
+		expect(read('Einheit A-07', 'Wohnung Nr. A-07').unit).toBe('A-07');
+		expect(read('Einheit A-07 / Wohnung B-08').problem).toContain('Mehrere Wohnungen');
+		expect(read('Wirtschaftsjahr 2024', 'Jahresabrechnung 2025').problem).toContain(
+			'Mehrere Wirtschaftsjahre'
+		);
+		expect(
+			read('Abrechnungszeitraum 01.01.2025 - 31.12.2025', 'Wirtschaftsjahr 01.01.2025 - 30.06.2025')
+				.problem
+		).toBeTruthy();
+		expect(
+			read(
+				'Leistung 01.02.2025 bis 28.02.2025',
+				'Wirtschaftsjahr 01.01.2025 - 31.12.2025',
+				'X'.repeat(2001)
+			).period
+		).toEqual({ periodStart: '2025-01-01', periodEnd: '2025-12-31' });
+	});
+	it('keeps invoice dates separate from the statement year and honors non-calendar years', () => {
+		const invoice = 'Leistungszeitraum 01.02.2025 bis 28.02.2025';
+		expect(read(invoice).period).toBeUndefined();
+		expect(read(invoice, 'Jahresabrechnung 2025').period).toEqual({
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		expect(read('01.10.2024 bis 30.09.2025').period).toEqual({
+			periodStart: '2024-10-01',
+			periodEnd: '2025-09-30'
+		});
+	});
+	it('uses an explicit standalone range before a calendar-year label', () => {
+		const period = { periodStart: '2025-07-01', periodEnd: '2026-06-30' };
+		const range = '01.07.2025 - 30.06.2026';
+		expect(read('Jahresabrechnung 2025', range)).toMatchObject({ period, problem: undefined });
+		expect(read('Jahresabrechnung 2026', 'Zeitraum vom ' + range)).toMatchObject({
+			period,
+			problem: undefined
+		});
+		expect(read('Jahresabrechnung 2024', range).problem).toContain('Mehrere Wirtschaftsjahre');
+		expect(read('Jahresabrechnung 2025', '01.01.2025 bis 31.12.2025', range).problem).toBeTruthy();
+	});
+	it('does not interpret the heating appendix as a second WEG year', () => {
+		const heating = 'Abrechnungszeitraum 01.07.2024 - 30.06.2025';
+		const title = 'Wirtschaftsjahr 01.01.2025 - 31.12.2025';
+		const expected = {
+			period: { periodStart: '2025-01-01', periodEnd: '2025-12-31' },
+			problem: undefined
+		};
+		expect(read(title, 'Heizkostenabrechnung ' + heating)).toMatchObject(expected);
+		expect(read('Jahresabrechnung 2025', 'Messdienst ' + heating)).toMatchObject(expected);
+		const samePage = (...text: string[]) =>
+			suggestAssociation(text.map((text) => ({ text, page: 1, top: 0, height: 0.02 })));
+		expect(samePage(title, 'Heizkostenabrechnung', heating)).toMatchObject(expected);
+		expect(samePage('Heizkostenabrechnung', heating, title)).toMatchObject(expected);
+		expect(samePage('Heizkostenabrechnung', heating, 'Jahresabrechnung 2025')).toMatchObject(
+			expected
+		);
+		expect(read('Heizkostenabrechnung', title, 'Jahresabrechnung 2026').problem).toBeTruthy();
+	});
+	it('requires the planned fees and only tolerates rounding within one euro', () => {
+		const costs = 'Gebäudeversicherung 357,00 €';
+		const fees = 'Soll-Hausgeld 0,00 €';
+		const totals = (...lines: string[]) => sumAssociationLines(read(costs, ...lines).suggestions);
+		expect(totals().blocked).toBe(true);
+		expect(totals(fees, 'Nachzahlung 358,00 €')).toMatchObject({
+			blocked: false,
+			warnings: [expect.stringContaining('1,00')]
+		});
+		expect(totals(fees, 'Nachzahlung 358,01 €').blocked).toBe(true);
+	});
+	it('never substitutes actual payments or arrears for planned Hausgeld', () => {
+		const costs = 'Hausreinigung 3.277,00 €';
+		const paid = 'Bezahltes Hausgeld 3.100,00 €';
+		const missing = read(costs, paid, 'Nachzahlung 177,00 €');
+		expect(sumAssociationLines(missing.suggestions)).toMatchObject({ feesDue: 0, blocked: true });
+		const complete = read(
+			costs,
+			'Soll-Hausgeld 3.200,00 €',
+			'Hausgeldzahlungen 3.100,00 €',
+			'Hausgeldrückstand 100,00 €',
+			'Abrechnungsspitze 77,00 €'
+		);
+		expect(sumAssociationLines(complete.suggestions)).toMatchObject({
+			feesDue: 320000,
+			computedBalance: 7700,
+			warnings: []
+		});
+	});
+	it('only assigns the separate weights below their own heading and flags reversed amounts', () => {
+		const row = 'Gartenpflege 1.500,00 € MEA 1.000,00 83,50 125,25 €';
+		const { suggestions } = suggestAssociation(
+			[
+				'Kostenart Gesamtkosten Schlüssel Gesamtanteile Ihr Anteil Ihre Kosten',
+				row,
+				'Kostenart Ihr Anteil Gesamtbetrag',
+				'Hausreinigung 420,00 € 5.040,00 €'
+			].map((text) => ({ text, page: 1, top: 0, height: 0.02 }))
+		);
+		expect(suggestions[0]).toMatchObject({
+			amount: 12525,
+			keyTotal: 1000,
+			keyShare: 83.5,
+			associationTotal: 150000
+		});
+		expect(suggestions[1]).toMatchObject({
+			kind: 'ignore',
+			hint: expect.stringContaining('Spalte')
+		});
+		expect(read(row).suggestions[0].keyTotal).toBeUndefined();
+	});
+	it('only offers unique labor evidence and never adds it to the bill', () => {
+		const cost = 'Hausreinigung 420,00 €';
+		const labor = 'Hausreinigung Arbeitskosten 300,00 €';
+		const { suggestions } = read(cost, '§ 35a EStG', labor);
+		expect(suggestions[0].labor).toMatchObject({ amount: 30000, source: { page: 3 } });
+		expect(sumAssociationLines(suggestions).total).toBe(42000);
+		for (const lines of [
+			[cost, labor, labor],
+			[cost, 'Treppenhausreinigung 220,00 €', labor],
+			[
+				'Wartung Aufzug 200,00 €',
+				'Reparatur Aufzug 350,00 €',
+				'§ 35a EStG',
+				'Reparatur Aufzug Arbeitskosten 150,00 €'
+			],
+			[cost, 'Hausreinigung Lohnanteil 500,00 €']
+		])
+			expect(read(...lines).suggestions[0].labor).toBeUndefined();
 	});
 });

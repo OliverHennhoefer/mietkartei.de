@@ -5,7 +5,14 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
-import { associationStatements, costItems, expenses, properties, units } from './db/schema';
+import {
+	associationStatementLines,
+	associationStatements,
+	costItems,
+	expenses,
+	properties,
+	units
+} from './db/schema';
 import { assertQuota } from './quotas';
 
 // Hausgeldabrechnungen of an Eigentumswohnung: the Verwalter's figures for a Wirtschaftsjahr,
@@ -34,6 +41,19 @@ function statementLabel(statement: { periodStart: string; periodEnd: string }): 
 	return `Hausgeldabrechnung ${formatDate(statement.periodStart)} – ${formatDate(statement.periodEnd)}`;
 }
 
+/** Expenses linked either directly to the condominium or to one of its units. */
+export function associationFeeFilter(db: Database, accountId: string, propertyId: string) {
+	const unitIds = db
+		.select({ id: units.id })
+		.from(units)
+		.where(and(eq(units.accountId, accountId), eq(units.propertyId, propertyId)));
+	return and(
+		eq(expenses.accountId, accountId),
+		eq(expenses.category, 'association_fee'),
+		or(eq(expenses.propertyId, propertyId), inArray(expenses.unitId, unitIds))
+	);
+}
+
 /** The Hausgeld paid for the property (or one of its units) in the period. */
 async function feesPaid(
 	db: Database,
@@ -41,18 +61,12 @@ async function feesPaid(
 	propertyId: string,
 	statement: { periodStart: string; periodEnd: string }
 ): Promise<number> {
-	const unitIds = db
-		.select({ id: units.id })
-		.from(units)
-		.where(and(eq(units.accountId, accountId), eq(units.propertyId, propertyId)));
 	const [row] = await db
 		.select({ total: sql<number>`coalesce(sum(${expenses.amount}), 0)` })
 		.from(expenses)
 		.where(
 			and(
-				eq(expenses.accountId, accountId),
-				eq(expenses.category, 'association_fee'),
-				or(eq(expenses.propertyId, propertyId), inArray(expenses.unitId, unitIds)),
+				associationFeeFilter(db, accountId, propertyId),
 				gte(expenses.date, statement.periodStart),
 				lte(expenses.date, statement.periodEnd)
 			)
@@ -60,13 +74,25 @@ async function feesPaid(
 	return Number(row?.total ?? 0);
 }
 
-/** The Belege of the property with the figures of the WEG that overlap the period. */
+/** A linked Messdienst bill can lack WEG figures. Count it only once and only
+ * while the period and amount still match the confirmed line. */
 function associationItems(
 	db: Database,
 	accountId: string,
 	propertyId: string,
-	statement: { periodStart: string; periodEnd: string }
+	statement: AssociationStatement
 ) {
+	const confirmed = db
+		.select({ id: associationStatementLines.costItemId })
+		.from(associationStatementLines)
+		.where(
+			and(
+				eq(associationStatementLines.accountId, accountId),
+				eq(associationStatementLines.statementId, statement.id),
+				eq(associationStatementLines.kind, 'allocableCosts'),
+				eq(associationStatementLines.amount, costItems.amount)
+			)
+		);
 	return db
 		.select({
 			periodStart: costItems.periodStart,
@@ -79,7 +105,14 @@ function associationItems(
 			and(
 				eq(costItems.accountId, accountId),
 				eq(costItems.propertyId, propertyId),
-				isNotNull(costItems.associationTotal),
+				or(
+					isNotNull(costItems.associationTotal),
+					and(
+						eq(costItems.periodStart, statement.periodStart),
+						eq(costItems.periodEnd, statement.periodEnd),
+						inArray(costItems.id, confirmed)
+					)
+				),
 				lte(costItems.periodStart, statement.periodEnd),
 				gte(costItems.periodEnd, statement.periodStart)
 			)

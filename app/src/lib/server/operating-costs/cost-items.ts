@@ -354,6 +354,14 @@ export async function updateCostItem(
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
 	const moved = input.propertyId !== existing.propertyId;
 	const amountsStay = checked.keyKind === 'direct' && !moved;
+	// A separate Messdienst invoice without WEG figures was matched for these exact values.
+	const matchChanged =
+		existing.associationTotal === null &&
+		(input.categoryId !== existing.categoryId ||
+			input.allocable !== existing.allocable ||
+			input.periodStart !== existing.periodStart ||
+			input.periodEnd !== existing.periodEnd ||
+			input.amount !== existing.amount);
 	await runBatch(db, [
 		db
 			.update(costItems)
@@ -362,12 +370,8 @@ export async function updateCostItem(
 		...(amountsStay
 			? []
 			: [db.delete(costItemUnitAmounts).where(eq(costItemUnitAmounts.costItemId, costItemId))]),
-		...(moved
+		...(moved || matchChanged
 			? [
-					db
-						.update(documents)
-						.set({ propertyId: input.propertyId })
-						.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
 					// The WEG statement and its original stay with the old property.
 					db
 						.update(associationStatementLines)
@@ -377,7 +381,15 @@ export async function updateCostItem(
 								eq(associationStatementLines.accountId, accountId),
 								eq(associationStatementLines.costItemId, costItemId)
 							)
-						),
+						)
+				]
+			: []),
+		...(moved
+			? [
+					db
+						.update(documents)
+						.set({ propertyId: input.propertyId })
+						.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
 					// Its payments were made for the old property and stay there, without the link.
 					db
 						.update(expenses)

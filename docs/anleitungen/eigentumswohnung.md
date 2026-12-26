@@ -27,13 +27,16 @@ Lege danach die Wohnung als Einheit an, mit Wohnfläche. Gehört ein Stellplatz 
 
 Öffne die Eigentumswohnung unter **Objekte → Hausgeld → WEG-Abrechnung importieren**. Wähle die Einzelabrechnung als PDF mit auswählbarem Text (bis 10 MB und 100 Seiten). Bei einem Scan brauchst du vorher eine Texterkennung. Bis zur Bestätigung liest dein Browser die Datei lokal.
 
-1. Enthält die PDF weitere Wohnungen oder lange Anhänge, grenze den Seitenbereich ein und wähle **Seiten auswerten**. Das setzt die bisherigen Eingaben zurück. Pro Import kannst du bis zu 200 Positionen prüfen.
-2. Prüfe das Wirtschaftsjahr und klicke bei jeder Position auf die Seitenzahl. Die markierte Zeile zeigt die Fundstelle im Original. Als Wohnungsanteil schlägt mietkartei den letzten erkannten Eurobetrag der Zeile vor. Steht dort etwa der Vorjahreswert, korrigiere den Betrag.
-3. Prüfe die **Zuordnung**. Die Verwaltervergütung gehört zu den Vermieterkosten. Zuführungen zur Rücklage und Entnahmen erfasst du getrennt. Kontrollsummen dienen nur zum Vergleich. Unklare oder wiederholte Zeilen kannst du auslassen und fehlende Positionen ergänzen.
-4. Setze **Beleg anlegen** bei jeder Position, die du laut Mietvertrag umlegen darfst und noch nicht als Beleg erfasst hast. Prüfe Gesamtkosten und Verteilerschlüssel der WEG sowie den Umlageschlüssel für die Mieter. Gleiche Heizkosten mit dem Messdienst ab. Bei der Hausreinigung kannst du die ausgewiesenen Arbeitskosten für § 35a EStG ergänzen.
-5. Vergleiche die Summen und die Abrechnungsspitze mit dem Original. Ein Guthaben bekommt ein Minuszeichen. Bestätige deine Prüfung und wähle **Abrechnung übernehmen**.
+1. **Wohnung und Zeitraum prüfen.** Enthält die PDF mehrere Wohnungen oder Wirtschaftsjahre, grenze den Seitenbereich ein und wähle **Seiten auswerten**. Das setzt deine bisherigen Eingaben zurück. Erkennt mietkartei mehrere Wohnungsnummern oder Wirtschaftsjahre, musst du zuerst die passende Einzelabrechnung auswählen. Vergleiche die Angaben immer selbst mit dem gewählten Objekt. Pro Import kannst du bis zu 200 Positionen prüfen.
+2. **Wohnungsanteile vergleichen.** Klicke bei jeder Position auf die Seitenzahl. Die Vorschau markiert die Zeile im Original und hebt den erkannten Betrag im Text darüber hervor. Mit **Vergrößern** prüfst du Details. **Seitenbreite** zeigt wieder alle Spalten. Als Wohnungsanteil schlägt mietkartei den letzten erkannten Eurobetrag der Zeile vor. Steht dort etwa der Vorjahreswert, korrigiere den Betrag. Prüfe bei getrennter Angabe von Gesamtanteilen und Wohnungsanteilen auch die Reihenfolge der beiden Spalten.
+3. **Kosten zuordnen.** Die Verwaltervergütung gehört zu den Vermieterkosten. Zuführungen zur Rücklage und Entnahmen erfasst du getrennt. Kontrollsummen dienen nur zum Vergleich. Unklare oder wiederholte Zeilen kannst du auslassen und fehlende Positionen ergänzen.
+4. **Belege auswählen.** Setze **Beleg anlegen** nur für Kosten, die du laut Mietvertrag umlegen darfst und noch nicht erfasst hast. Prüfe den Verteilerschlüssel der WEG und den Umlageschlüssel für die Mieter getrennt. Für § 35a kannst du eindeutig zugeordnete Arbeitskosten auf ihrer eigenen Seite prüfen und per Klick einsetzen. Sie sind im Rechnungsbetrag bereits enthalten.
+5. **Heizung abgleichen.** Ist die Heizung als umlagefähiger Beleg derselben Wohnung mit identischem Zeitraum und Betrag erfasst, kannst du den passenden Beleg des Messdienstes zuordnen. Er zählt einmal. Fehlt der Nachweis, lasse die Position ohne Beleg und prüfe sie separat.
+6. **Summen bestätigen.** Trage ein Guthaben mit Minuszeichen ein. Ergänze fehlendes Soll-Hausgeld, ausdrücklich auch 0 €, falls keines fällig war. Bei mehr als einem Euro Differenz zum Schlüssel, zu den Kontrollsummen oder zur Abrechnungsspitze korrigierst du die Werte vor der Übernahme. Prüfe mögliche Dubletten. Bestätige deine Prüfung und wähle **Abrechnung übernehmen**.
 
-Die vollständige PDF wird einmal am Objekt abgelegt. Unter **Hausgeld** findest du die beim Import bestätigten Positionen mit Seitenzahlen und den Links zu den angelegten Belegen. Das Original bleibt privat. Der Import bucht keine Hausgeldzahlung. Wenn du später eine Summe in der Hausgeldabrechnung änderst, korrigiere den zugehörigen Beleg bei Bedarf separat.
+**Beispiel.** Du übernimmst 357 € Gebäudeversicherung und 420 € Hausreinigung. Mit einem vorhandenen Heizkostenbeleg über 1.240 € sind die 2.017 € umlagefähigen Kosten abgedeckt. Bei 360 € Verwaltung, 900 € Rücklagenzuführung und 3.200 € Soll-Hausgeld beträgt die Abrechnungsspitze 77 €. Hast du 3.100 € gezahlt, ergibt sich für dich gegenüber der WEG eine Nachzahlung von 177 €. Den Saldo deines Mieters berechnet erst die Nebenkostenabrechnung.
+
+Die vollständige PDF wird einmal am Objekt abgelegt. Unter **Hausgeld** findest du die bestätigten Positionen mit Seitenzahlen und den Links zu den Belegen. Das Original bleibt privat. Der Import bucht keine Hausgeldzahlung. Für bereits erfasste Zeiträume zeigt mietkartei die bisherigen Werte zum Vergleich. Korrigiere bei Bedarf die vorhandene Hausgeldabrechnung und betroffene Belege separat.
 
 ### Belege von Hand erfassen
 
@@ -70,7 +73,7 @@ Das monatliche Hausgeld erfasst du als Ausgabe mit der Kategorie **Hausgeld (WEG
 
 - **Ergebnis:** Stimmt das Ergebnis des Verwalters mit Kosten minus Hausgeld laut Wirtschaftsplan überein?
 - **Hausgeld:** Hast du so viel gezahlt, wie der Wirtschaftsplan vorsieht? Fehlt etwas, zeigt mietkartei den Rückstand. Unter **Mit dem gezahlten Hausgeld** steht, was du nach deinen tatsächlichen Zahlungen noch zahlst oder zurückbekommst.
-- **Belege:** Sind die umlagefähigen Kosten vollständig als Belege mit den Zahlen der WEG erfasst? Fehlt ein Teil, fehlt er auch in der Nebenkostenabrechnung deines Mieters.
+- **Belege:** Decken die Belege mit WEG-Angaben und die beim Import verknüpften Heizkostenbelege die umlagefähigen Kosten ab? Fehlt ein Teil, fehlt er auch in der Nebenkostenabrechnung deines Mieters.
 
 Die Zuführung zur Erhaltungsrücklage zählt bei der Steuer erst, wenn der Verwalter das Geld für eine Maßnahme ausgibt. mietkartei führt sie deshalb getrennt: Die [Steuerübersicht](steuer.md) zieht das gezahlte Hausgeld ohne die Zuführung ab und dafür die Entnahme aus der Rücklage.
 

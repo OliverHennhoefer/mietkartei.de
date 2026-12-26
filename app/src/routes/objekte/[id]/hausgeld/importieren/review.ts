@@ -30,6 +30,8 @@ export function reviewLine({ options, property }: Defaults, line?: Suggestion) {
 	const decimal = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','));
 	return {
 		source: line?.source,
+		labor: line?.labor,
+		existingId: '',
 		hint: line?.hint,
 		kind: line?.kind ?? ('allocableCosts' as LineKind),
 		description: line?.description ?? '',
