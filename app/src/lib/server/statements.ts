@@ -1,5 +1,6 @@
 import { mainFirst } from '../domain/addressee';
-import { and, asc, desc, eq, gte, inArray, lt, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql, sum } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { currentParties } from '../domain/lease-parties';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type DateRange, type IsoDate } from '../dates';
@@ -691,7 +692,29 @@ async function deliveryReversals(
 	return splitCharges(await chargesOfStatement(db, accountId, statementId)).deliveryReversals;
 }
 
-/** What the statement still claims per lease: its postings net of the delivery reversals. */
+/**
+ * The claim in a statementResults row, including unpaid prepayments already on the ledger.
+ * Approval can limit it. A late delivery can reduce it again, whereas a correction reverses
+ * another statement's charge and must not be subtracted from this one.
+ */
+export function statementClaim(db: Database) {
+	const original = alias(rentCharges, 'original');
+	const reversals = db
+		.select({ amount: sum(rentCharges.amount) })
+		.from(rentCharges)
+		.innerJoin(original, eq(original.id, rentCharges.reversesChargeId))
+		.where(
+			and(
+				eq(rentCharges.accountId, statementResults.accountId),
+				eq(rentCharges.leaseId, statementResults.leaseId),
+				eq(rentCharges.referenceId, statementResults.statementId),
+				eq(original.referenceId, statementResults.statementId)
+			)
+		);
+	return sql<number>`coalesce(json_extract(${statementResults.result}, '$.posted'), ${statementResults.balance}) + coalesce(${reversals}, 0)`;
+}
+
+/** What the statement still posts per lease, net of the delivery reversals. */
 function netClaims(rows: readonly ChargeRow[]): Map<string, number> {
 	const { originals, deliveryReversals } = splitCharges(rows);
 	const claims = new Map<string, number>();

@@ -107,6 +107,10 @@ function leaseDetail(lease: LeaseSummary): string {
 
 type Period = { start: IsoDate; end: IsoDate };
 
+export function hasPrepayments(lease: LeaseSummary) {
+	return lease.operatingCostModel === 'prepayment' || lease.heatingCostModel === 'prepayment';
+}
+
 /**
  * The ended billing periods of a property that overlap one of its leases, from the first lease
  * on: the periods of its statements as they are, calendar years before the first statement (the
@@ -153,6 +157,24 @@ export function billingPeriods(
 		cursor = addDays(period.end, 1);
 	}
 	return periods;
+}
+
+/** Look ahead a full year so the period containing the last day is included even if still running. */
+export function finalBillingPeriod(
+	statements: { periodStart: IsoDate; periodEnd: IsoDate }[],
+	end: IsoDate
+) {
+	return billingPeriods(statements, [{ start: end, end }], addMonths(end, 12))[0];
+}
+
+/** Consumption is split at the start of the next occupancy (including a vacancy).
+ * At the end of the billing period or the meter's lifetime the last day itself is the bound. */
+export function finalReadingDate(
+	end: IsoDate,
+	periodEnd: IsoDate | undefined,
+	removedAt: IsoDate | null
+) {
+	return periodEnd && end < periodEnd && removedAt !== end ? addDays(end, 1) : end;
 }
 
 /**
@@ -266,9 +288,7 @@ export async function listDeadlines(
 		if (lease.kind !== 'residential') continue;
 		// A lease with Pauschale or Inklusivmiete for both cost groups gets no statement, nor one
 		// with a Pauschale whose tenant buys the heat themselves.
-		if (lease.operatingCostModel !== 'prepayment' && lease.heatingCostModel !== 'prepayment') {
-			continue;
-		}
+		if (!hasPrepayments(lease)) continue;
 		const start = trackedFrom(lease);
 		let ranges = leasesByProperty.get(lease.property.id);
 		if (!ranges) leasesByProperty.set(lease.property.id, (ranges = []));
@@ -411,32 +431,37 @@ export async function listDeadlines(
 			// Zählerstände ablesen at the end, when the unit has meters in place on that day and no
 			// final reading yet. A meter removed before the end or installed after it is not read.
 			const endDate = end.readMeters;
-			const meterIds = [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)]
-				.flatMap((unitId) => metersByUnit.get(unitId) ?? [])
-				.filter(
+			const missingReading = [lease.unit, ...lease.extraUnits].some((unit) => {
+				const active = (metersByUnit.get(unit.id) ?? []).filter(
 					(meter) =>
 						(meter.installedAt === null || meter.installedAt <= endDate) &&
 						(meter.removedAt === null || meter.removedAt >= endDate)
-				)
-				.map((meter) => meter.id);
-			if (meterIds.length > 0) {
-				const read = meterIds.every((meterId) =>
-					readingRows.some(
-						(reading) =>
-							reading.meterId === meterId &&
-							Math.abs(daysBetween(endDate, reading.readAt)) <= EXACT_READING_DAYS
-					)
 				);
-				if (!read) {
-					push({
-						kind: 'meter_reading',
-						date: endDate,
-						title: 'Zählerstände ablesen',
-						detail,
-						href: `/objekte/${lease.property.id}/zaehler`,
-						...base
-					});
-				}
+				if (!active.length) return false;
+				const period = hasPrepayments(lease)
+					? finalBillingPeriod(
+							statementRows.filter((row) => row.propertyId === unit.propertyId),
+							endDate
+						)
+					: null;
+				return active.some((meter) => {
+					const date = finalReadingDate(endDate, period?.end, meter.removedAt);
+					return !readingRows.some(
+						(reading) =>
+							reading.meterId === meter.id &&
+							Math.abs(daysBetween(date, reading.readAt)) <= EXACT_READING_DAYS
+					);
+				});
+			});
+			if (missingReading) {
+				push({
+					kind: 'meter_reading',
+					date: endDate,
+					title: 'Zählerstände ablesen',
+					detail,
+					href: `/objekte/${lease.property.id}/zaehler`,
+					...base
+				});
 			}
 		}
 

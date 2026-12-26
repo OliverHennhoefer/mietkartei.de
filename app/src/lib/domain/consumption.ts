@@ -33,13 +33,16 @@ export const EXACT_READING_DAYS = 3;
 
 const FOREVER: DateRange = { start: '0000-01-01', end: '9999-12-31' };
 
-function sortReadings(readings: readonly Reading[]): Reading[] {
+function sortReadings<T extends Reading>(readings: readonly T[]): T[] {
 	return [...readings].sort((a, b) => (a.readAt < b.readAt ? -1 : a.readAt > b.readAt ? 1 : 0));
 }
 
 /** The reading nearest to the date, within EXACT_READING_DAYS; the earlier one wins a tie. */
-export function readingNear(readings: readonly Reading[], date: IsoDate): Reading | undefined {
-	let best: Reading | undefined;
+export function readingNear<T extends Reading>(
+	readings: readonly T[],
+	date: IsoDate
+): T | undefined {
+	let best: T | undefined;
 	let bestDistance = Number.POSITIVE_INFINITY;
 	for (const reading of sortReadings(readings)) {
 		const distance = Math.abs(daysBetween(reading.readAt, date));

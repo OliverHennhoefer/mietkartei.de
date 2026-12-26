@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, or } from 'drizzle-orm';
-import { addDays, addMonths, daysBetween, type IsoDate } from '../dates';
+import { addDays, daysBetween, type IsoDate } from '../dates';
 import { statementDeadline } from '../domain/statement';
 import type { Database } from './db';
 import {
@@ -9,10 +9,11 @@ import {
 	operatingCostStatements as statements,
 	statementResults
 } from './db/schema';
-import { billingPeriods } from './deadlines';
-import { handoverMeters, handoverReadings } from './handovers';
+import { finalBillingPeriod, finalReadingDate, hasPrepayments } from './deadlines';
+import { handoverConflicts, handoverMeters, handoverReadings } from './handovers';
 import type { LeaseSummary } from './leases';
 import { meterLabel } from './operating-costs/meters';
+import { statementClaim } from './statements';
 
 /** The first lease taking over the main unit, including as an extra unit. A later
  * letting, or a lease of just the old parking space, is not the successor. */
@@ -30,7 +31,8 @@ export async function nextTenancy(
 		.select({
 			id: leases.id,
 			startDate: leases.startDate,
-			moveIn: handoverProtocols.date
+			moveIn: handoverProtocols.date,
+			readings: handoverProtocols.readings
 		})
 		.from(leases)
 		.leftJoin(
@@ -50,44 +52,60 @@ export async function nextTenancy(
 		)
 		.orderBy(asc(leases.startDate))
 		.limit(1);
-	return next ? { ...next, vacantDays: daysBetween(addDays(endDate, 1), next.startDate) } : null;
+	if (!next) return null;
+	const { readings, ...successor } = next;
+	return {
+		...successor,
+		vacantDays: daysBetween(addDays(endDate, 1), next.startDate),
+		conflicts:
+			next.moveIn && readings
+				? await handoverConflicts(db, accountId, { date: next.moveIn, readings })
+				: []
+	};
 }
 
-/** Match the statement's reading window at the contractual end, even if the actual
- * handover was earlier. The reading of an extra unit can belong to another property. */
-export async function finalReadings(
-	db: Database,
-	accountId: string,
-	unitIds: string[],
-	endDate: IsoDate
-) {
-	const meters = await handoverMeters(db, accountId, unitIds, endDate);
-	const readings = await handoverReadings(
-		db,
-		accountId,
-		meters.map((meter) => meter.id),
-		endDate
+/** The overview and turnover tab use the same periods and meter readings.
+ * Extra units can have a different billing cycle. There are at most two reading dates. */
+export async function leaseEndChecks(db: Database, accountId: string, lease: LeaseSummary) {
+	const end = lease.endDate;
+	if (!end) return { meters: [], statements: [] };
+	const unitIds = [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)];
+	const [meters, statements] = await Promise.all([
+		handoverMeters(db, accountId, unitIds, end),
+		finalStatements(db, accountId, lease)
+	]);
+	const byDate = Map.groupBy(meters, (meter) => {
+		const period = statements.find((row) => row.propertyId === meter.propertyId)?.period;
+		return finalReadingDate(end, period?.end, meter.removedAt);
+	});
+	const groups = await Promise.all(
+		Array.from(byDate, async ([date, group]) => {
+			const readings = await handoverReadings(
+				db,
+				accountId,
+				group.map((meter) => meter.id),
+				date
+			);
+			return group.map((meter) => ({
+				id: meter.id,
+				label: meterLabel(meter),
+				location: meter.location,
+				propertyId: meter.propertyId,
+				unitId: meter.unitId,
+				unit: meter.unit,
+				date,
+				reading: readings.get(meter.id) ?? null
+			}));
+		})
 	);
-	return meters.map((meter) => ({
-		id: meter.id,
-		label: meterLabel(meter),
-		location: meter.location,
-		propertyId: meter.propertyId,
-		unitId: meter.unitId,
-		unit: meter.unit,
-		reading: readings.get(meter.id) ?? null
-	}));
+	return { meters: groups.flat(), statements };
 }
 
 /** The final regular period at each property, not a separate short statement on move-out.
  * The latest version may be a correction. Only this lease's own result proves delivery. */
-export async function finalStatements(db: Database, accountId: string, lease: LeaseSummary) {
+async function finalStatements(db: Database, accountId: string, lease: LeaseSummary) {
 	const end = lease.endDate;
-	if (
-		!end ||
-		(lease.operatingCostModel !== 'prepayment' && lease.heatingCostModel !== 'prepayment')
-	)
-		return [];
+	if (!end || !hasPrepayments(lease)) return [];
 	const units = [lease.unit, ...lease.extraUnits];
 	const propertyIds = [...new Set(units.map((unit) => unit.propertyId))];
 	const rows = await db
@@ -98,7 +116,7 @@ export async function finalStatements(db: Database, accountId: string, lease: Le
 			periodEnd: statements.periodEnd,
 			status: statements.status,
 			version: statements.version,
-			balance: statementResults.balance,
+			balance: statementClaim(db),
 			deliveredOn: statementResults.deliveredOn
 		})
 		.from(statements)
@@ -114,8 +132,7 @@ export async function finalStatements(db: Database, accountId: string, lease: Le
 		.orderBy(desc(statements.version));
 	return propertyIds.map((propertyId) => {
 		const own = rows.filter((row) => row.propertyId === propertyId);
-		// Look ahead one full period so a running year is included as well.
-		const [period] = billingPeriods(own, [{ start: end, end }], addMonths(end, 12));
+		const period = finalBillingPeriod(own, end);
 		const versions = own.filter(
 			(row) => row.periodStart === period.start && row.periodEnd === period.end
 		);

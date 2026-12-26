@@ -10,6 +10,7 @@ import { parseHandover } from '#lib/forms/handover.ts';
 import type { HandoverKind } from '#lib/server/db/schema.ts';
 import {
 	deleteHandover,
+	handoverConflicts,
 	handoverMeters,
 	handoverPhotos,
 	handoverReadings,
@@ -44,14 +45,19 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const unitIds = [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)];
 	// All meters of the units: the page shows those in use on the date as it is typed.
 	const meters = editing ? await handoverMeters(locals.db, accountId, unitIds) : [];
-	const nearby = await handoverReadings(
-		locals.db,
-		accountId,
-		meters.map((meter) => meter.id),
-		date
-	);
+	const [nearby, moveIn, moveOut] = await Promise.all([
+		handoverReadings(
+			locals.db,
+			accountId,
+			meters.map((meter) => meter.id),
+			date
+		),
+		handoverConflicts(locals.db, accountId, editing === 'move_in' ? undefined : protocols.move_in),
+		handoverConflicts(locals.db, accountId, editing === 'move_out' ? undefined : protocols.move_out)
+	]);
 	return {
 		protocols,
+		conflicts: { move_in: moveIn, move_out: moveOut },
 		photos,
 		nearby: Object.fromEntries(nearby),
 		editing,

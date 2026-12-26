@@ -203,6 +203,15 @@
 	{:else if protocol}
 		{@const photos = data.photos.filter((photo) => photo.handoverId === protocol.id)}
 		<div class="card protocol">
+			{#if data.conflicts[kind].length}
+				<Alert tone="warning">
+					<p>
+						Die Ablesung vom {formatDate(protocol.date)} weicht vom Protokoll ab. Bitte prüfe {data.conflicts[
+							kind
+						].join(', ')}. Das Protokoll blieb unverändert.
+					</p>
+				</Alert>
+			{/if}
 			<p>
 				Übergabe am {formatDate(protocol.date)}: {protocol.rooms.length}
 				{protocol.rooms.length === 1

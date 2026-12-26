@@ -429,6 +429,7 @@ test('follows a turnover from the old lease to the readings and the next lease',
 	await page.goto(base);
 	const steps = page.getByRole('list', { name: 'Mieterwechsel' });
 	await expect(steps).toContainText('Stand fehlt');
+	await expect(steps).toContainText('Stichtag 01.07.2025');
 	await expect(page.getByRole('list', { name: 'Schlussabrechnung' })).not.toContainText('Kaution');
 	await steps.getByRole('link', { name: 'Direkt zum neuen Mietvertrag' }).click();
 	await expect(page.locator('input[name=startDate]')).toHaveValue('2025-07-01');
@@ -440,10 +441,23 @@ test('follows a turnover from the old lease to the readings and the next lease',
 	await page.getByRole('link', { name: 'Mieterwechsel', exact: true }).click();
 	await expect(steps).toContainText('Vollständig');
 	await expect(steps).toContainText('35,5 m³ am 30.06.2025');
+	// Fix the meter without overwriting the signed record.
+	await steps.getByRole('link', { name: /Kaltwasser 123/ }).click();
+	const edit = page.getByRole('dialog', { name: 'Zählerstand bearbeiten' });
+	await expect(edit.getByLabel('Abgelesen am')).toHaveValue('2025-06-30');
+	await edit.getByLabel('Stand in m³').fill('53,5');
+	await edit.getByRole('button', { name: 'Speichern' }).click();
+	await expect(edit).toHaveCount(0);
+	await page.goto(base);
+	await expect(steps).toContainText('53,5 m³ am 30.06.2025');
+	await expect(steps).toContainText('Protokoll prüfen');
+	await steps.getByRole('link', { name: 'Auszugsprotokoll ansehen' }).click();
+	await expect(page.locator('.protocol')).toContainText('weicht vom Protokoll ab');
+	await expect(page.locator('.protocol')).toContainText('35,5');
 	const { leaseId: next } = await seedLease(page.request, {
 		lease: { unitId, startDate: '2025-07-03' }
 	});
-	await page.reload();
+	await page.goto(base);
 	await expect(steps).toContainText(/2\sTage Leerstand/);
 	await expect(steps.getByRole('link', { name: 'Neuvermietung anlegen' })).toHaveCount(0);
 	await expect(steps.getByRole('link', { name: 'Einzugsprotokoll anlegen' })).toHaveAttribute(

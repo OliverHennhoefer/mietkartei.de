@@ -24,7 +24,7 @@ import {
 import { listLedger } from '#lib/server/ledger.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import { listTenants } from '#lib/server/tenants.ts';
-import { finalReadings, finalStatements } from '#lib/server/tenant-turnover.ts';
+import { leaseEndChecks } from '#lib/server/tenant-turnover.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // The "Übersicht" tab: the lease as the layout loaded it, plus what the other tabs sum up
@@ -34,22 +34,15 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
 	const { lease } = await parent();
 	const date = today();
-	const [persons, ledger, movements, deletion, allTenants, statements, meters] = await Promise.all([
-		listLeasePersons(locals.db, accountId, lease.id),
-		listLedger(locals.db, accountId, lease.id),
-		listDepositMovements(locals.db, accountId, lease.id),
-		leaseDeletion(locals.db, accountId, lease.id),
-		listTenants(locals.db, accountId),
-		finalStatements(locals.db, accountId, lease),
-		lease.endDate
-			? finalReadings(
-					locals.db,
-					accountId,
-					[lease.unitId, ...lease.extraUnits.map((unit) => unit.id)],
-					lease.endDate
-				)
-			: []
-	]);
+	const [persons, ledger, movements, deletion, allTenants, { statements, meters }] =
+		await Promise.all([
+			listLeasePersons(locals.db, accountId, lease.id),
+			listLedger(locals.db, accountId, lease.id),
+			listDepositMovements(locals.db, accountId, lease.id),
+			leaseDeletion(locals.db, accountId, lease.id),
+			listTenants(locals.db, accountId),
+			leaseEndChecks(locals.db, accountId, lease)
+		]);
 	const deposit = depositSummary(movements, lease.securityDeposit);
 	const deadlines = lease.endDate ? leaseEndDeadlines(lease.endDate) : null;
 	const current = lease.currentRent;

@@ -13,14 +13,14 @@ Wird eine Wohnung frei, sammelst du in einer **Neuvermietung** die Interessenten
 
 1. **Nachmieter suchen.** Lege die Neuvermietung an oder setze eine laufende Suche fort. Steht der Nachmieter schon fest, kannst du direkt den neuen Mietvertrag anlegen. Als Beginn schlägt mietkartei den Tag nach Vertragsende vor. Beginnt der Folgevertrag später, zeigt die Übersicht die Tage des Leerstands.
 2. **Wohnung übergeben.** Öffne das Auszugsprotokoll und trage am Übergabetag Räume, Schäden, Schlüssel und Zählerstände ein. Für den Einzug öffnest du das eigene Protokoll des Folgevertrags.
-3. **Zwischenablesung prüfen.** Du siehst pro Zähler den Stand, den die Abrechnung zum Vertragsende verwendet. Ein Stand vom 30. Juni kann auch für den Einzug am 1. Juli zählen. Die Abrechnung verwendet den zeitlich nächsten Stand innerhalb von drei Tagen vor oder nach dem Stichtag. Fehlende und geschätzte Werte erkennst du einzeln. Über den Zähler kommst du direkt zu seinen Ablesungen.
+3. **Zwischenablesung prüfen.** Du siehst pro Zähler den Stichtag und den zeitlich nächsten Stand bis zu drei Tage davor oder danach. Endet der Vertrag am 30. Juni im laufenden Abrechnungsjahr, zählt der 1. Juli als Stichtag, auch bei Leerstand. Endet am 30. Juni auch der Abrechnungszeitraum, bleibt der 30. Juni der Stichtag. Über den Zähler kannst du einen fehlenden Stand erfassen oder eine Schätzung prüfen.
 4. **Schlussabrechnung prüfen.** Kontrolliere das Mietkonto und rechne die Kaution im bisherigen Vertrag ab. Über einen Einbehalt entscheidest du selbst. Die letzte [Nebenkostenabrechnung](nebenkostenabrechnung.md) umfasst den regulären Abrechnungszeitraum des Hauses. Im Mieterwechsel siehst du den Entwurf und nach der Freigabe den Betrag für diesen Vertrag und den Stand der Zustellung.
 
 ### Fotos und Zählerstände zur Übergabe
 
 Unter **Übergabe** kannst du nach dem Speichern mit **Foto hinzufügen** einzelne Bilder zum Einzug oder Auszug ablegen. Gib ihnen aussagekräftige Namen wie „Bad, Kratzer an der Tür“. Die Fotos stehen beim jeweiligen Protokoll und unter **Dokumente**. Sie bleiben getrennt vom PDF und sind im [Mieterportal](mieterportal.md) erst nach deiner Freigabe sichtbar.
 
-Das Protokoll speichert die eingetragenen Werte auch bei den Zählern. Ist für den vorgeschlagenen Tag schon eine Ablesung vorhanden, siehst du den Wert im neuen Protokoll. Widersprechen sich die Angaben, prüfe zuerst den Stand im Objekt unter **Zähler**. Löschst du das Protokoll, bleiben die Ablesungen und die Fotos erhalten.
+Das Protokoll speichert die eingetragenen Werte auch bei den Zählern. Ist für den vorgeschlagenen Tag schon eine Ablesung vorhanden, siehst du den Wert im neuen Protokoll. Widersprechen sich die Angaben, prüfe zuerst den Stand im Objekt unter **Zähler**. Korrigierst du ihn dort, bleibt das Protokoll unverändert. Bei Abweichungen für denselben Tag erscheint ein Prüfhinweis. Löschst du das Protokoll, bleiben die Ablesungen und die Fotos erhalten.
 
 ## 1. Neuvermietung anlegen
 

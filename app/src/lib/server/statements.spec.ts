@@ -26,6 +26,8 @@ import {
 	units
 } from './db/schema';
 import { ensureCharges } from './ledger';
+import { getLease } from './leases';
+import { leaseEndChecks } from './tenant-turnover';
 import { QUOTAS } from './quotas';
 import {
 	approveStatement,
@@ -271,6 +273,44 @@ async function draft(db: Database, propertyId: string) {
 	if (!created.ok) throw new Error(created.message);
 	return created.id;
 }
+
+async function turnoverClaim(leaseId: string) {
+	const lease = (await getLease(db, 'a', leaseId))!;
+	return (await leaseEndChecks(db, 'a', lease)).statements[0].latest?.balance;
+}
+
+describe('the final statement on tenant turnover', () => {
+	it('shows the reading the statement uses to split the outgoing tenant’s consumption', async () => {
+		const { propertyId, unit, meter, leaseIds } = await seedScenario(db, 'a');
+		const meterId = meter[unit.OG];
+		// Move-out on 30 June (600 kWh) and move-in on 1 July (602 kWh).
+		await db
+			.insert(meterReadings)
+			.values({ accountId: 'a', meterId, readAt: '2025-07-01', value: 602 });
+		const input = (await loadStatementInput(db, 'a', propertyId, period))!;
+		const outgoing = computeStatement(input).leases.find((row) => row.leaseId === leaseIds.ogA)!;
+		expect(outgoing.lines.find((line) => line.heating)?.share).toContain(
+			'602 kWh laut Zwischenablesung'
+		);
+		const lease = (await getLease(db, 'a', leaseIds.ogA))!;
+		const checks = await leaseEndChecks(db, 'a', lease);
+		expect(checks.meters[0].reading).toMatchObject({ readAt: '2025-07-01', value: 602 });
+	});
+
+	it('no longer shows a charge reversed on late delivery', async () => {
+		travelTo('2026-12-15');
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		const id = await draft(db, propertyId);
+		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
+		travelTo('2027-01-05');
+		expect(await setDelivered(db, contextA, id, leaseIds.ogA, today())).toEqual({
+			ok: true,
+			reversed: 10599
+		});
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(0);
+	});
+});
 
 describe('loadStatementInput', () => {
 	it('passes on the figures of the WEG an item has, and none for the others', async () => {
@@ -1089,6 +1129,7 @@ describe('approving a correction after the deadline', () => {
 		expect(await amounts(leaseIds.dg)).toEqual([-20213, 20213, -20213]);
 		const frozen = (await getLeaseResult(db, 'a', correction.id, leaseIds.ogA))!;
 		expect(frozen).toMatchObject({ balance: 16877, posted: 10599, late: true });
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
 		const posted = (await chargesOf(db, leaseIds.ogA)).find(
 			(row) => row.referenceId === correction.id && row.reversesChargeId === null
 		)!;
@@ -1158,6 +1199,7 @@ describe('approving a correction after the deadline', () => {
 		expect(await postings(db, leaseIds.ogA, [id, correction.id])).toEqual([
 			10599, -10599, -6278, 16877
 		]);
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
 		const reversal = (await chargesOf(db, leaseIds.ogA)).find(
 			(row) => row.referenceId === correction.id && row.amount === -6278
 		)!;

@@ -9,6 +9,7 @@ import {
 	statementResults
 } from '#lib/server/db/schema.ts';
 import { createSettlement, deleteSettlement } from '#lib/server/deposit-settlements.ts';
+import { listDeadlines } from '#lib/server/deadlines.ts';
 import { addDepositMovement } from '#lib/server/deposits.ts';
 import { deleteHandover, saveHandover } from '#lib/server/handovers.ts';
 import { getLease } from '#lib/server/leases.ts';
@@ -145,6 +146,32 @@ describe('Mieterwechsel', () => {
 				])
 			}
 		});
+	});
+
+	it('keeps the reading reminder until the billing cut is covered, including a non-calendar year', async () => {
+		const id = await seedLease(db, 'a', unitId, { endDate });
+		const accountId = 'a';
+		await db
+			.insert(meters)
+			.values({ accountId, propertyId, unitId, id: 'm', kind: 'heat', unit: 'kWh' });
+		await db
+			.insert(meterReadings)
+			.values({ accountId, meterId: 'm', value: 10, readAt: '2025-06-27' });
+		const pending = async () =>
+			(await listDeadlines(db, accountId)).some((row) => row.kind === 'meter_reading');
+		// 27 June is four days before the new occupancy or vacancy on 1 July.
+		expect(await page(id)).toMatchObject({
+			data: { meters: [{ date: '2025-07-01', reading: null }] }
+		});
+		expect(await pending()).toBe(true);
+		// In a July–June billing cycle the final day itself is the bound.
+		await db
+			.insert(operatingCostStatements)
+			.values({ accountId, propertyId, periodStart: '2024-07-01', periodEnd: endDate });
+		expect(await page(id)).toMatchObject({
+			data: { meters: [{ date: endDate, reading: { value: 10 } }] }
+		});
+		expect(await pending()).toBe(false);
 	});
 
 	it('updates the ledger and deposit when a settlement is made or undone', async () => {

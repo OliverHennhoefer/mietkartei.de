@@ -69,7 +69,8 @@
 	<li>
 		<div>
 			<h3>
-				Auszug {#if out}<Badge tone="success">Protokoll erfasst</Badge>{:else}<Badge>Offen</Badge
+				Auszug {#if out?.conflicts.length}<Badge tone="warning">Protokoll prüfen</Badge
+					>{:else if out}<Badge tone="success">Protokoll erfasst</Badge>{:else}<Badge>Offen</Badge
 					>{/if}
 			</h3>
 			{#if out}
@@ -80,6 +81,9 @@
 						'Fotos'
 					)}
 				</p>
+				{#if out.conflicts.length}
+					<p>Abweichende Zählerstände im Protokoll für {out.conflicts.join(', ')}.</p>
+				{/if}
 				{#if out.damage.length}
 					<p class="damage">
 						Mängel in {out.damage.join(', ')}.
@@ -112,15 +116,17 @@
 					{:else}<Badge tone="success">Vollständig</Badge>{/if}
 				</h3>
 				<p>
-					Für die Abrechnung zählt die zeitlich nächste Ablesung bis zu drei Tage vor oder nach dem {formatDate(
-						data.end
-					)}.
+					Für die Abrechnung zählt die zeitlich nächste Ablesung bis zu drei Tage vor oder nach dem
+					Stichtag.
 				</p>
 				<ul class="meters">
 					{#each data.meters as meter (meter.id)}
+						{@const href = `/objekte/${meter.propertyId}/zaehler?unit=${meter.unitId}&meter=${meter.id}`}
 						<li>
 							<a
-								href="/objekte/{meter.propertyId}/zaehler?unit={meter.unitId}&meter={meter.id}&datum={data.end}#ablesung"
+								href="{href}&{meter.reading
+									? `bearbeiten=${meter.reading.id}`
+									: `datum=${data.end}#ablesung`}"
 							>
 								{meter.label}{meter.location ? ' · ' + meter.location : ''}
 							</a>
@@ -131,6 +137,7 @@
 							{:else}
 								<span class="muted">Stand fehlt</span>
 							{/if}
+							<span class="muted">Stichtag {formatDate(meter.date)}</span>
 						</li>
 					{/each}
 				</ul>
@@ -141,7 +148,8 @@
 		<li>
 			<div>
 				<h3>
-					Einzug {#if next.moveIn}<Badge tone="success">Protokoll erfasst</Badge>{:else}<Badge
+					Einzug {#if next.conflicts.length}<Badge tone="warning">Protokoll prüfen</Badge
+						>{:else if next.moveIn}<Badge tone="success">Protokoll erfasst</Badge>{:else}<Badge
 							>Offen</Badge
 						>{/if}
 				</h3>
@@ -150,6 +158,9 @@
 						? 'Übergabe am ' + formatDate(next.moveIn)
 						: 'Das Einzugsprotokoll gehört zum Folgevertrag.'}
 				</p>
+				{#if next.conflicts.length}
+					<p>Abweichende Zählerstände im Protokoll für {next.conflicts.join(', ')}.</p>
+				{/if}
 			</div>
 			<a href="/vertraege/{next.id}/uebergabe{next.moveIn ? '' : '?protokoll=einzug'}#einzug">
 				Einzugsprotokoll {next.moveIn ? 'ansehen' : 'anlegen'}

@@ -1,6 +1,6 @@
 import { and, asc, between, eq, inArray, isNotNull } from 'drizzle-orm';
 import { addDays, formatDate, today, type IsoDate } from '../dates';
-import { EXACT_READING_DAYS, readingNear, type Reading } from '../domain/consumption';
+import { EXACT_READING_DAYS, readingNear } from '../domain/consumption';
 import { protocolBlocks, protocolTitle, type HandoverContent } from '../domain/handover';
 import { handoverKindLabels } from '../labels';
 import { auditEntry, type AuditContext } from './audit';
@@ -88,7 +88,7 @@ export async function handoverMeters(
 	);
 }
 
-/** The same Zwischenablesung the statement will use, including readings entered outside a protocol. */
+/** The nearest reading within the statement's three-day window, including manual readings. */
 export async function handoverReadings(
 	db: Database,
 	accountId: string,
@@ -98,6 +98,7 @@ export async function handoverReadings(
 	const rows = await selectInChunks(meterIds, (ids) =>
 		db
 			.select({
+				id: meterReadings.id,
 				meterId: meterReadings.meterId,
 				readAt: meterReadings.readAt,
 				value: meterReadings.value,
@@ -116,13 +117,30 @@ export async function handoverReadings(
 				)
 			)
 	);
-	const grouped = new Map<string, Reading[]>();
-	for (const { meterId, ...reading } of rows) {
-		const group = grouped.get(meterId) ?? [];
-		group.push(reading);
-		grouped.set(meterId, group);
-	}
+	const grouped = Map.groupBy(rows, (row) => row.meterId);
 	return new Map(Array.from(grouped, ([id, group]) => [id, readingNear(group, date)]));
+}
+
+/** A later meter correction must not silently change a signed protocol.
+ * Only a different reading on the very same day contradicts it. */
+export async function handoverConflicts(
+	db: Database,
+	accountId: string,
+	protocol: Pick<HandoverRow, 'date' | 'readings'> | undefined
+) {
+	if (!protocol?.readings.length) return [];
+	const known = await handoverReadings(
+		db,
+		accountId,
+		protocol.readings.map((row) => row.meterId),
+		protocol.date
+	);
+	return protocol.readings
+		.filter((row) => {
+			const stored = known.get(row.meterId);
+			return stored?.readAt === protocol.date && (stored.estimated || stored.value !== row.value);
+		})
+		.map((row) => row.label);
 }
 
 /** Creates or replaces a protocol. Undefined when the lease is not in the account. */
