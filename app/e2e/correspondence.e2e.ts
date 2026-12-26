@@ -38,6 +38,7 @@ test('previews, saves and files a template for two leases, with a separate PDF f
 	await page.goto(`/objekte/${propertyId}`);
 	await page.getByRole('link', { name: 'Briefe', exact: true }).click();
 	await page.getByLabel('Briefvorlage').selectOption({ label: 'Zählerstände anfordern' });
+	await expect(page.getByLabel('Betreff')).toHaveValue('Zählerstände für {{Einheit}}');
 	await page.getByRole('button', { name: 'Alle auswählen' }).click();
 	const preview = page.getByRole('article');
 	await expect(preview).toContainText('Guten Tag Frau Sommer,');
@@ -55,6 +56,7 @@ test('previews, saves and files a template for two leases, with a separate PDF f
 	await expect(page.getByRole('button', { name: 'Vorlage aktualisieren' })).toBeVisible();
 	await page.reload();
 	await page.getByLabel('Briefvorlage').selectOption({ label: name });
+	await expect(page.getByLabel('Betreff')).toHaveValue('Ablesung für {{Einheit}}');
 	await page.getByRole('button', { name: 'Alle auswählen' }).click();
 	try {
 		await page.getByRole('button', { name: '2 Briefe als PDFs ablegen' }).click();

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import LetterSheet from '#lib/components/LetterSheet.svelte';
@@ -40,7 +40,12 @@
 	const preview = $derived(current && mergeLetter(draft, data.sender, current));
 	const incomplete = $derived(recipients.find((r) => !r.address));
 	const fileForm = $props.id();
-	let pending = $state(false);
+	// Choosing a template needs the change handler. Keep the controls disabled during
+	// hydration as well as submission so an early selection cannot silently disappear.
+	let pending = $state(true);
+	onMount(() => {
+		pending = false;
+	});
 	let subjectInput: HTMLInputElement;
 	let bodyInput: HTMLTextAreaElement;
 	let inSubject = $state(false);
