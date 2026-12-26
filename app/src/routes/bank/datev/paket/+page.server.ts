@@ -18,8 +18,8 @@ export const actions: Actions = {
 	attach: async ({ locals, url, request }) => {
 		const { accountId } = requireOwner(locals);
 		const { year } = packageYear(url);
-		const [expense] = await locals.db
-			.select({ id: expenses.id })
+		const [links] = await locals.db
+			.select({ expenseId: expenses.id, propertyId: expenses.propertyId, unitId: expenses.unitId })
 			.from(expenses)
 			.where(
 				and(
@@ -30,12 +30,12 @@ export const actions: Actions = {
 					isNull(expenses.costItemId)
 				)
 			);
-		if (!expense)
+		if (!links)
 			error(
 				404,
 				'Diese Ausgabe gibt es in diesem Jahr nicht oder sie gehört bereits zu einem Beleg.'
 			);
-		const result = await uploadDocument(locals, request, { expenseId: expense.id });
+		const result = await uploadDocument(locals, request, links);
 		if ('uploaded' in result) redirect(303, `/bank/datev/paket?jahr=${year}`);
 		return result;
 	}

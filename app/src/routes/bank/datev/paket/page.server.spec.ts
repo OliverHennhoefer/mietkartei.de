@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeCsv, parseCsv } from '#lib/csv.ts';
 import { today } from '#lib/dates.ts';
 import { setDatevNumbers } from '#lib/server/bank/datev.ts';
-import { assignExpense, undoAssignment } from '#lib/server/bank/transactions.ts';
+import { commitImport } from '#lib/server/bank/imports.ts';
+import { createRule } from '#lib/server/bank/rules.ts';
+import { assignExpense, assignTransaction, undoAssignment } from '#lib/server/bank/transactions.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	auditLog,
@@ -16,7 +18,8 @@ import {
 	properties,
 	rentCharges
 } from '#lib/server/db/schema.ts';
-import { storeDocument, type DocumentLinks } from '#lib/server/documents.ts';
+import { listDocuments, storeDocument, type DocumentLinks } from '#lib/server/documents.ts';
+import { linkPayments } from '#lib/server/operating-costs/cost-item-payments.ts';
 import { saveDepreciation, saveLoanInterest } from '#lib/server/tax.ts';
 import {
 	contextA,
@@ -116,7 +119,11 @@ const exportsOf = () => db.select().from(auditLog).where(eq(auditLog.action, 'ex
 describe('annual tax package', () => {
 	it('attaches a missing receipt from the review only for an expense of this year and account', async () => {
 		await bank('Strom', -5500);
-		await assign('Strom');
+		await assignExpense(db, contextA, 'Strom', {
+			description: 'Strom',
+			scope: { kind: 'unit', id: unitId },
+			category: 'operating_costs'
+		});
 		const [expense] = await db.select().from(expenses);
 		await db.insert(expenses).values({
 			id: 'other',
@@ -146,6 +153,9 @@ describe('annual tax package', () => {
 			}
 		});
 		expect(await post(target)).toEqual({ redirect: url });
+		expect(await listDocuments(db, 'a', { propertyId, unitId })).toMatchObject([
+			{ name: 'Strom.pdf', expenseId: expense.id }
+		]);
 		expect(await review()).toMatchObject({ summary: { withReceipt: 1, files: 1 } });
 		const files = await unzip(await download());
 		expect(strFromU8(files['Originale/Beleg_0001.pdf'])).toBe('%PDF-Rechnung');
@@ -335,6 +345,22 @@ describe('annual tax package', () => {
 		expect(csv).toContain(';-5,00;');
 	});
 
+	it('links to the original photo after the expense is linked to a cost item', async () => {
+		await setDatevNumbers(db, contextA, numbers);
+		await bank('Strom', -5500);
+		await assign('Strom');
+		const [expense] = await db.select().from(expenses);
+		await attach({ expenseId: expense.id }, 'Rechnung.heic', contextA, 'image/heic');
+		const item = await seedCostItem(db, 'a', propertyId, { amount: 5500 });
+		expect(await linkPayments(db, contextA, item, [expense.id])).toBe('linked');
+		expect((await review())?.summary.findings).toContainEqual(
+			expect.objectContaining({
+				message: expect.stringContaining('Dateiformat'),
+				href: `/dokumente?expenseId=${expense.id}`
+			})
+		);
+	});
+
 	it('explains DATEV gaps, missing invoices, portfolio expenses and open transactions without making a broken batch', async () => {
 		await bank('Offen', 6800);
 		await bank('Nicht im Jahr', -2000, '2026-01-01');
@@ -419,6 +445,43 @@ describe('annual tax package', () => {
 			'second'
 		]);
 		expect(parseCsv(decodeCsv(files[extf]))).toHaveLength(3);
+	});
+
+	it('flags a missing original assignment only on the first reversal of a rule-matched rent', async () => {
+		const leaseId = await seedLease(db, 'a', unitId);
+		await createRule(db, contextA, {
+			name: 'Miete',
+			leaseId,
+			contraAccountId: null,
+			field: 'counterpartName',
+			pattern: 'Max Müller',
+			direction: 'incoming',
+			confirmed: true
+		});
+		const row = {
+			bookingDate: '2025-07-01',
+			valueDate: null,
+			amount: 85000,
+			counterpartName: 'Max Müller',
+			counterpartIban: null,
+			purpose: 'Miete',
+			externalId: null
+		};
+		expect(await commitImport(db, contextA, 'bank', 'Juli.csv', [{ ok: true, row }])).toMatchObject(
+			{ assigned: 1 }
+		);
+		const [transaction] = await db.select().from(bankTransactions);
+		await undoAssignment(db, contextA, transaction.id);
+		await assignTransaction(db, contextA, transaction.id, {
+			target: 'rent',
+			parts: [{ leaseId, amount: row.amount }]
+		});
+		await undoAssignment(db, contextA, transaction.id);
+		const files = await unzip(await download());
+		const [, first, assignment, second] = parseCsv(decodeCsv(files['Stornoprotokoll.csv']));
+		expect(first[10]).toContain('Die ursprüngliche Zuordnung fehlt im Umsatzprotokoll.');
+		expect(assignment[0]).toBe('Zugeordnet');
+		expect(second[10]).not.toContain('Die ursprüngliche Zuordnung fehlt');
 	});
 
 	it('does not log cancellations or deliver a link if storage disappears mid-export', async () => {

@@ -8,6 +8,7 @@ import { accountPrefix, getStorage, hasStoredObject, type Storage } from '../sto
 
 export type Receipt = {
 	name: string;
+	expenseId: string | null;
 	key: string;
 	filename: string;
 	missing: boolean;
@@ -115,7 +116,13 @@ export async function expenseJournal(
 		const extension =
 			type ?? file.name.match(/\.(txt|csv|xml|tiff?|webp|gif|heic|docx?|xlsx?)$/i)?.[1] ?? 'bin';
 		const filename = `Beleg_${String(index + 1).padStart(4, '0')}.${extension}`;
-		const receipt = { name: file.name, key: file.key, filename, missing };
+		const receipt = {
+			name: file.name,
+			expenseId: file.expenseId,
+			key: file.key,
+			filename,
+			missing
+		};
 		if (!missing) {
 			receipts.push(receipt);
 			if (type) eligible.set(receipt, file.id);

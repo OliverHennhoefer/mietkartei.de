@@ -138,10 +138,12 @@ export async function reviewTaxPackage(
 	let withReceipt = 0;
 	for (const { expense, files, booking } of journal) {
 		const label = `${expense.scopeLabel} · ${formatDate(expense.date)} · ${expense.description} · ${formatCents(expense.amount)}`;
-		const href = expense.costItemId
-			? `/betriebskosten/belege/${expense.costItemId}`
-			: `/dokumente?expenseId=${expense.id}`;
 		const missing = files.filter((file) => file.missing);
+		const file = missing[0] ?? files[0];
+		const href =
+			expense.costItemId && file?.expenseId !== expense.id
+				? `/betriebskosten/belege/${expense.costItemId}`
+				: `/dokumente?expenseId=${expense.id}`;
 		if (files.length > missing.length) withReceipt++;
 		if (!files.length) {
 			findings.push({

@@ -73,9 +73,13 @@ export async function corrections(db: Database, accountId: string, from: string,
 	]);
 	const undone = history.filter((row) => row.action === 'undo');
 	const ids = new Set(undone.map((row) => row.id));
-	return {
-		count: charges.length + undone.length,
-		charges,
-		bank: history.filter((row) => ids.has(row.id))
-	};
+	const bank = history.filter((row) => ids.has(row.id));
+	// Rent import rules log the initial assignment on the lease, without a transaction ID.
+	const seen = new Set<string>();
+	for (const row of bank) {
+		if (row.action === 'undo' && !seen.has(row.id))
+			row.summary += '. Die ursprüngliche Zuordnung fehlt im Umsatzprotokoll.';
+		seen.add(row.id);
+	}
+	return { count: charges.length + undone.length, charges, bank };
 }
