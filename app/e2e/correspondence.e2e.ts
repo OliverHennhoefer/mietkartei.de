@@ -56,39 +56,59 @@ test('previews, saves and files a template for two leases, with a separate PDF f
 	await page.reload();
 	await page.getByLabel('Briefvorlage').selectOption({ label: name });
 	await page.getByRole('button', { name: 'Alle auswählen' }).click();
-	await page.getByRole('button', { name: '2 Briefe als PDFs ablegen' }).click();
-	const link = page.getByRole('link', { name: '2 Briefe als ZIP' });
-	await expect(link).toBeVisible();
-	const zip = await request.get((await link.getAttribute('href'))!);
-	expect(zip.ok()).toBe(true);
-	const pdfs = Object.values(unzipSync(await zip.body()));
-	expect(pdfs).toHaveLength(2);
-	const [firstText, secondText] = await Promise.all(pdfs.map(pdfText));
-	expect(firstText).toContain('Guten Tag Frau Sommer,');
-	expect(firstText).not.toContain('Winter');
-	expect(secondText).toContain('Ablesung für OG rechts');
-	expect(secondText).not.toContain('Sommer');
-	await page.goto(`/vertraege/${leaseId}/dokumente`);
-	await expect(page.getByRole('table', { name: 'Dokumente' })).toContainText(
-		'Ablesung für EG links'
-	);
-	await page.getByRole('link', { name: 'Brief schreiben' }).click();
-	await expect(page.getByLabel(/Erika Sommer/)).toBeChecked();
-	await expect(page.getByLabel(/Hans Winter/)).not.toBeChecked();
-	await page.setViewportSize({ width: 390, height: 844 });
-	await page.getByLabel('Briefvorlage').selectOption({ label: name });
-	await page.getByText('Vorlage bearbeiten', { exact: true }).click();
-	page.once('dialog', (dialog) => dialog.accept());
-	await page.getByRole('button', { name: 'Vorlage löschen' }).click();
-	await expect(page.getByText(/Vorlage gelöscht/)).toBeVisible();
-	await expect(page.getByLabel('Betreff')).toHaveValue('Ablesung für {{Einheit}}');
-	await expect(page.getByLabel(/Erika Sommer/)).toBeChecked();
-	await expect(link).toBeVisible();
-	await page.getByLabel('Betreff').fill('Rückfrage {{Mieterr}}');
-	await expect(page.getByRole('button', { name: 'Brief als PDF ablegen' })).toBeDisabled();
-	await page.getByLabel('Betreff').fill('Rückfrage {{Mieter}}');
-	await expect(preview).toContainText('Rückfrage Erika Sommer');
-	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-	await page.getByRole('button', { name: 'Brief als PDF ablegen' }).click();
-	await expect(page.getByRole('link', { name: 'PDF herunterladen', exact: true })).toBeVisible();
+	try {
+		await page.getByRole('button', { name: '2 Briefe als PDFs ablegen' }).click();
+		const link = page.getByRole('link', { name: '2 Briefe als ZIP' });
+		await expect(link).toBeVisible();
+		const zip = await request.get((await link.getAttribute('href'))!);
+		expect(zip.ok()).toBe(true);
+		const pdfs = Object.values(unzipSync(await zip.body()));
+		expect(pdfs).toHaveLength(2);
+		const [firstText, secondText] = await Promise.all(pdfs.map(pdfText));
+		expect(firstText).toContain('Guten Tag Frau Sommer,');
+		expect(firstText).not.toContain('Winter');
+		expect(secondText).toContain('Ablesung für OG rechts');
+		expect(secondText).not.toContain('Sommer');
+		await page.goto(`/vertraege/${leaseId}/dokumente`);
+		await expect(page.getByRole('table', { name: 'Dokumente' })).toContainText(
+			'Ablesung für EG links'
+		);
+		await page.getByRole('link', { name: 'Brief schreiben' }).click();
+		await expect(page.getByLabel(/Erika Sommer/)).toBeChecked();
+		await expect(page.getByLabel(/Hans Winter/)).not.toBeChecked();
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.getByLabel('Briefvorlage').selectOption({ label: name });
+		await page.getByText('Vorlage bearbeiten', { exact: true }).click();
+		page.once('dialog', (dialog) => dialog.accept());
+		await page.getByRole('button', { name: 'Vorlage löschen' }).click();
+		await expect(page.getByText(/Vorlage gelöscht/)).toBeVisible();
+		await expect(page.getByLabel('Betreff')).toHaveValue('Ablesung für {{Einheit}}');
+		await expect(page.getByLabel(/Erika Sommer/)).toBeChecked();
+		await expect(link).toBeVisible();
+		await page.getByLabel('Betreff').fill('Rückfrage {{Mieterr}}');
+		await expect(page.getByRole('button', { name: 'Brief als PDF ablegen' })).toBeDisabled();
+		await page.getByLabel('Betreff').fill('Rückfrage {{Mieter}}');
+		await expect(preview).toContainText('Rückfrage Erika Sommer');
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			390
+		);
+		await page.getByRole('button', { name: 'Brief als PDF ablegen' }).click();
+		await expect(page.getByRole('link', { name: 'PDF herunterladen', exact: true })).toBeVisible();
+	} finally {
+		// The account restore test expects only its own uploaded document. Remove just the
+		// letters created on this test's property, even if a preview assertion failed.
+		await page.goto(`/objekte/${propertyId}/briefe`);
+		const history = page.getByRole('list', { name: 'Abgelegte Briefe' });
+		const links = await history.locator('a[href^="/dokumente/"][href$="?inline=1"]').all();
+		for (const link of links) {
+			const documentId = (await link.getAttribute('href'))!.split('/')[2];
+			const removed = await request.post('/dokumente?/delete', {
+				form: { documentId },
+				headers: { origin: baseURL! }
+			});
+			expect(removed.ok()).toBe(true);
+		}
+		await page.reload();
+		await expect(history).toHaveCount(0);
+	}
 });
