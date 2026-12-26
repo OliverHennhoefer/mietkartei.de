@@ -1,4 +1,5 @@
 import { normalizeFloor, normalizePostalCode, normalizeStreet, singleLine } from './domain/address';
+import { cappingPercents, type CappingPercent } from './domain/comparative-rent';
 import { FormParser, type FieldErrors, type ParseResult } from './forms/fields';
 import { buildingUseLabels, propertyKindLabels, stateLabels } from './labels';
 import type { BuildingUse, PropertyKind } from './server/db/schema';
@@ -21,6 +22,7 @@ export type PropertyInput = {
 	buildingUse: BuildingUse;
 	/** Bundesland for the public holidays; null when not given. */
 	state: GermanState | null;
+	cappingPercent: CappingPercent;
 	/** Persons a vacant unit counts with in the persons key, 0–10. */
 	vacancyPersons: number;
 	/**
@@ -52,7 +54,7 @@ function text(form: FormData, name: string): string {
 	return typeof value === 'string' ? value.trim() : '';
 }
 
-/** The property form. A missing building use or vacancy count takes the defaults of a new property. */
+/** The property form. Missing settings take the defaults of a new property. */
 export function parseProperty(form: FormData): ParseResult<PropertyInput> {
 	const parser = new FormParser<PropertyInput>(form);
 
@@ -95,6 +97,7 @@ export function parseProperty(form: FormData): ParseResult<PropertyInput> {
 	}
 	const buildingUse = parser.oneOf('buildingUse', buildingUses, { required: false });
 	const state = parser.oneOf('state', states, { required: false });
+	const capping = parser.oneOf('cappingPercent', cappingPercents.map(String), { required: false });
 	const vacancyPersons = parser.number('vacancyPersons', {
 		required: false,
 		integer: true,
@@ -115,6 +118,7 @@ export function parseProperty(form: FormData): ParseResult<PropertyInput> {
 		ownershipShareTotal: condominium ? ownershipShareTotal : null,
 		buildingUse: buildingUse ?? 'residential',
 		state,
+		cappingPercent: Number(capping ?? 20) as CappingPercent,
 		vacancyPersons: vacancyPersons ?? 1,
 		acquisitionDate,
 		notes

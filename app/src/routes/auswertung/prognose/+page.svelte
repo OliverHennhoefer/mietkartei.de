@@ -7,7 +7,7 @@
 	import Sections from '../Sections.svelte';
 	import PropertySelect from '../PropertySelect.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
-	import { cappingLimit } from '#lib/domain/forecast.ts';
+	import type { RentIncrease } from '#lib/domain/forecast.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -32,6 +32,8 @@
 		indexed: 'Indexmiete',
 		comparative: 'Vergleichsmiete'
 	} as const;
+	const increaseKind = (row: RentIncrease) =>
+		row.cappingPercent ? `${kinds[row.kind]} (${row.cappingPercent} %)` : kinds[row.kind];
 	const first = $derived(data.months[0]?.month);
 	const last = $derived(data.months.at(-1)?.month);
 	const monthSort = new TableSort<PageProps['data']['months'][number]>({
@@ -43,7 +45,7 @@
 	});
 	const increaseSort = new TableSort<PageProps['data']['increases'][number]>({
 		lease: byText((row) => row.label),
-		kind: byText((row) => kinds[row.kind]),
+		kind: byText(increaseKind),
 		from: byDate((row) => row.from),
 		baseRent: byNumber((row) => row.currentBaseRent),
 		increase: byNumber((row) => row.increase)
@@ -170,7 +172,7 @@
 						{#each increaseSort.rows(data.increases) as row (row.leaseId)}
 							<tr>
 								<td><a href="/vertraege/{row.leaseId}/miethoehe">{row.label}</a></td>
-								<td>{kinds[row.kind]}</td>
+								<td>{increaseKind(row)}</td>
 								<td>{formatDate(row.from)}</td>
 								<td class="number"><Money cents={row.currentBaseRent} /></td>
 								<td class="number">
@@ -184,10 +186,10 @@
 			</div>
 			<p class="muted small">
 				Staffelmiete: der nächste vereinbarte Schritt. Indexmiete: nach dem neuesten
-				Verbraucherpreisindex, wirksam frühestens ein Jahr nach der letzten Änderung.
-				Vergleichsmiete (§ 558 BGB): der Spielraum bis zur Kappungsgrenze von {cappingLimit * 100} % in
-				drei Jahren, nur soweit die ortsübliche Vergleichsmiete ihn hergibt; manche Städte haben 15 %.
-				Nur die Indexerhöhungen stecken in der Prognose oben.
+				Verbraucherpreisindex, wirksam frühestens ein Jahr nach der letzten Änderung. Bei der
+				Vergleichsmiete (§ 558 BGB) gilt die am Objekt eingestellte Kappungsgrenze für drei Jahre.
+				Die ortsübliche Vergleichsmiete kann den Spielraum weiter begrenzen. Nur die Indexerhöhungen
+				stecken in der Prognose oben.
 			</p>
 		{:else}
 			<p class="muted">Gerade ist keine Mieterhöhung möglich oder vereinbart.</p>

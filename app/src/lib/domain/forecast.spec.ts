@@ -28,6 +28,7 @@ function lease(id: string, overrides: Partial<ForecastLease>): ForecastLease {
 		id,
 		label: id,
 		propertyId: 'haus',
+		cappingPercent: 20,
 		kind: 'residential',
 		rentModel: 'fixed',
 		startDate: '2023-01-01',
@@ -119,6 +120,33 @@ describe('forecast', () => {
 			{ propertyId: null }
 		);
 		expect(increases[0]).toMatchObject({ kind: 'comparative', from: '2027-01-01' });
+	});
+
+	it('applies each property cap to the flat alone and rounds down like the demand', () => {
+		const changes = [change('2023-01-01', 650_03, { parkingRent: 50_00 })];
+		const data = input({
+			leases: [
+				lease('reduced', { changes, cappingPercent: 15 }),
+				lease('regular', { changes, propertyId: 'hof' })
+			]
+		});
+		expect(forecast(data, { propertyId: null }).increases).toMatchObject([
+			{ leaseId: 'reduced', cappingPercent: 15, increase: 90_00 },
+			{ leaseId: 'regular', cappingPercent: 20, increase: 120_00 }
+		]);
+	});
+
+	it('shows a capped increase only when it can take effect in the forecast period', () => {
+		const changes = [
+			change('2023-01-01', 600_00),
+			change('2026-04-01', 690_00, { reason: 'comparative' })
+		];
+		const leases = [lease('flat', { changes, cappingPercent: 15 })];
+		const at = (today: string) => forecast(input({ today, leases }), { propertyId: null });
+		expect(at('2026-12-26').increases).toEqual([]);
+		expect(at('2028-03-31').increases).toEqual([]);
+		expect(at('2028-04-01').increases).toMatchObject([{ from: '2029-04-01', increase: 103_50 }]);
+		expect(at('2029-02-01').increases).toMatchObject([{ from: '2029-05-01', increase: 103_50 }]);
 	});
 
 	it('estimates the next statement from the last one at today’s prepayments', () => {

@@ -13,6 +13,7 @@ const property = {
 	ownershipShareTotal: null,
 	buildingUse: 'residential' as const,
 	state: null,
+	cappingPercent: 20 as const,
 	vacancyPersons: 1,
 	acquisitionDate: null,
 	notes: null

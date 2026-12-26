@@ -9,6 +9,7 @@ import {
 	text,
 	uniqueIndex
 } from 'drizzle-orm/sqlite-core';
+import type { CappingPercent } from '../../domain/comparative-rent';
 import { amountInputs } from '../../money';
 import { unitKinds } from '../../units';
 import { germanStates, type GermanState } from '../../working-days';
@@ -154,6 +155,8 @@ export const properties = sqliteTable(
 		buildingUse: text('building_use', { enum: buildingUses }).notNull().default('residential'),
 		/** Bundesland, for its public holidays in due dates and deadlines; null counts nationwide only. */
 		state: text('state', { enum: germanStates }).$type<GermanState>(),
+		/** Kappungsgrenze for § 558 BGB increases over three years, 20 or 15 percent. */
+		cappingPercent: integer('capping_percent').$type<CappingPercent>().notNull().default(20),
 		/** Persons a vacant unit counts with in the persons key; that share stays with the landlord. */
 		vacancyPersons: integer('vacancy_persons').notNull().default(1),
 		/**

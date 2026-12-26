@@ -1,5 +1,4 @@
 import {
-	addMonths,
 	addMonthsToMonth,
 	firstOfMonth,
 	lastOfMonth,
@@ -11,15 +10,14 @@ import {
 	type IsoMonth
 } from '../dates';
 import type { ExpenseCategory, HeatingCostModel, OperatingCostModel } from '../server/db/schema';
-import { cappingBase } from './comparative-rent';
+import { comparativeSchedule, type CappingPercent } from './comparative-rent';
 import {
 	indexSituation,
-	lastBaseRentChange,
 	type HistoryChange,
 	type IndexLease,
 	type IndexValueRow
 } from './index-rent';
-import { monthlyAmounts, rentOn, total, unitRent, type LeaseTerm } from './rents';
+import { monthlyAmounts, rentOn, total, type LeaseTerm } from './rents';
 
 // Prognose: the next twelve months from what is known today. The rent is what the leases owe
 // with every approved change (Staffel steps included); an Indexmiete that may rise is added from
@@ -32,6 +30,7 @@ export type ForecastLease = IndexLease &
 		id: string;
 		label: string;
 		propertyId: string;
+		cappingPercent: CappingPercent;
 		/** Only a prepayment counts against the costs of a statement, not a flat rate. */
 		operatingCostModel: OperatingCostModel;
 		heatingCostModel: HeatingCostModel;
@@ -72,6 +71,7 @@ export type RentIncrease = {
 	leaseId: string;
 	label: string;
 	kind: 'graduated' | 'indexed' | 'comparative';
+	cappingPercent?: CappingPercent;
 	/** The first day the new rent applies or may apply. */
 	from: IsoDate;
 	currentBaseRent: number;
@@ -103,9 +103,6 @@ export type Forecast = {
 	settlements: SettlementEstimate[];
 };
 
-/** § 558 Abs. 3 BGB: at most 20 % in three years; some Länder set 15 % for some cities. */
-export const cappingLimit = 0.2;
-
 const byValidFrom = (a: HistoryChange, b: HistoryChange) => a.validFrom.localeCompare(b.validFrom);
 
 function forecastMonths(today: IsoDate): IsoMonth[] {
@@ -116,7 +113,8 @@ function forecastMonths(today: IsoDate): IsoMonth[] {
 function rentIncrease(
 	lease: ForecastLease,
 	values: readonly IndexValueRow[],
-	today: IsoDate
+	today: IsoDate,
+	lastMonth: IsoMonth
 ): RentIncrease | undefined {
 	const current = rentOn(lease.changes, today);
 	if (!current) return undefined;
@@ -146,18 +144,25 @@ function rentIncrease(
 				: situation.provisionalFrom;
 		return { ...base, kind: 'indexed', from, increase: situation.proposal.increase };
 	}
-	if (lease.kind !== 'residential') return undefined;
-	// § 558: a year after the last change the landlord may ask, and the new rent applies from the
-	// third month after; it may not rise by more than the Kappungsgrenze in three years.
-	const last =
-		lastBaseRentChange(lease.changes.filter((change) => change.validFrom <= today)) ?? '';
-	const earliest = firstOfMonth(addMonthsToMonth(monthOf(addMonths(last, 12)), 3));
-	const nextMonth = firstOfMonth(addMonthsToMonth(monthOf(today), 3));
-	const from = earliest > nextMonth ? earliest : nextMonth;
-	// A garage rented with the flat keeps its share; only the flat's rent rises.
-	const increase =
-		Math.round(cappingBase(lease.changes, from) * (1 + cappingLimit)) - unitRent(current);
-	return increase > 0 ? { ...base, kind: 'comparative', from, increase } : undefined;
+	const { changes, cappingPercent } = lease;
+	if (lease.kind !== 'residential' || changes.some((change) => change.status === 'proposed')) {
+		return undefined;
+	}
+	const { next } = comparativeSchedule(changes, cappingPercent, today);
+	if (
+		!next ||
+		monthOf(next.validFrom) > lastMonth ||
+		(lease.endDate && next.validFrom > lease.endDate)
+	) {
+		return undefined;
+	}
+	return {
+		...base,
+		kind: 'comparative',
+		from: next.validFrom,
+		increase: next.increase,
+		cappingPercent
+	};
 }
 
 export function forecast(input: ForecastInput, options: { propertyId: string | null }): Forecast {
@@ -178,7 +183,7 @@ export function forecast(input: ForecastInput, options: { propertyId: string | n
 
 	const increases = leases
 		.filter((lease) => !lease.endDate || lease.endDate > today)
-		.flatMap((lease) => rentIncrease(lease, input.indexValues, today) ?? [])
+		.flatMap((lease) => rentIncrease(lease, input.indexValues, today, months.at(-1)!) ?? [])
 		.sort((a, b) => a.from.localeCompare(b.from));
 	const indexed = increases.filter((increase) => increase.kind === 'indexed');
 

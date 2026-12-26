@@ -184,6 +184,7 @@ describe('planImport: properties and units', () => {
 					ownershipShareTotal: null,
 					buildingUse: 'residential',
 					state: null,
+					cappingPercent: 20,
 					vacancyPersons: 1,
 					acquisitionDate: null,
 					notes: null

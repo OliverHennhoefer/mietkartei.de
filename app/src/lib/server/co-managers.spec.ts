@@ -37,6 +37,7 @@ function propertyInput(name: string): PropertyInput {
 		ownershipShareTotal: null,
 		buildingUse: 'residential',
 		state: null,
+		cappingPercent: 20,
 		vacancyPersons: 1,
 		acquisitionDate: null,
 		notes: null

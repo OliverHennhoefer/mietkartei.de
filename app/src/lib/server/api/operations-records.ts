@@ -1,3 +1,4 @@
+import { cappingPercents } from '../../domain/comparative-rent';
 import { formRentOf } from '../../forms/leases';
 import { buildingUseLabels, stateLabels } from '../../labels';
 import { unitKinds } from '../../units';
@@ -53,6 +54,10 @@ const propertyFields: Record<string, ActionField> = {
 		'residential (default) or non_residential, for the CO₂ split.'
 	),
 	state: oneOf(Object.keys(stateLabels), 'The Bundesland, for public holidays.'),
+	cappingPercent: oneOf(
+		cappingPercents.map(String),
+		'Kappungsgrenze under § 558 BGB in percent (default 20).'
+	),
 	vacancyPersons: integer(
 		'Persons a vacant unit counts with in the persons key (default 1).',
 		0,

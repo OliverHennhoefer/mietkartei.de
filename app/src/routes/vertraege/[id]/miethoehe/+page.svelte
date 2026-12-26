@@ -462,9 +462,9 @@
 		{#if comparative.lastChange && comparative.demandFrom}
 			<dt>Letzte Erhöhung</dt>
 			<dd>
-				{formatDate(comparative.lastChange)}; ein neues Verlangen ist ab dem {formatDate(
-					comparative.demandFrom
-				)} möglich (§ 558 Abs. 1 BGB)
+				{formatDate(comparative.lastChange)}. Bei {comparative.cappingPercent} % Kappungsgrenze ist ein
+				neues Verlangen frühestens ab dem {formatDate(comparative.demandFrom)} möglich (§ 558 Abs. 1 und
+				3 BGB).
 			</dd>
 		{/if}
 		{#if comparative.caps && comparative.capBase !== undefined}
@@ -587,7 +587,7 @@
 			<Field
 				label="Kappungsgrenze"
 				error={demandErrors?.cappingPercent}
-				hint="15 % in Gemeinden, die eine Verordnung des Landes nennt."
+				hint="Die Voreinstellung kommt vom Objekt. Eine Änderung hier gilt nur für dieses Erhöhungsverlangen."
 			>
 				<select
 					name="cappingPercent"
@@ -596,8 +596,8 @@
 					{#each cappingPercents as percent (percent)}
 						<option
 							value={String(percent)}
-							selected={(demandValues?.cappingPercent ?? '20') === String(percent)}
-							>{percent} %</option
+							selected={(demandValues?.cappingPercent ?? String(comparative.cappingPercent)) ===
+								String(percent)}>{percent} %</option
 						>
 					{/each}
 				</select>
@@ -626,9 +626,6 @@
 						required></textarea>
 				</Field>
 			</div>
-			{#if refusalFor('demand')}
-				<div class="form-wide"><Alert tone="danger"><p>{refusalFor('demand')}</p></Alert></div>
-			{/if}
 			<div class="form-actions">
 				<button type="submit">Erhöhung verlangen</button>
 			</div>

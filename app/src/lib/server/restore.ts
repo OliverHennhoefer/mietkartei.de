@@ -1,6 +1,7 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { isIsoDate, isIsoMonth } from '../dates';
+import { cappingPercents } from '../domain/comparative-rent';
 import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
@@ -204,6 +205,8 @@ function unknownFields(tables: ExportTables): string[] {
 /** Whether a value fits its column as the app writes it. Null fits where the column allows it. */
 function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
 	if (value === null) return !column.notNull;
+	if (column === properties.cappingPercent)
+		return cappingPercents.some((percent) => percent === value);
 	switch (column.columnType) {
 		case 'SQLiteInteger':
 			return Number.isSafeInteger(value);
