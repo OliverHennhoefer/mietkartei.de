@@ -58,4 +58,19 @@ test('a visit is filed against one device and only the plan repeats', async ({ p
 	await list.getByRole('button', { name: 'Wieder öffnen' }).click();
 	await expect(list.getByText('Verlauf (1)')).toHaveCount(0);
 	await expect(list.getByText('Funktion geprüft')).toBeVisible();
+
+	// Verify the property link in the document archive and leave the shared account clean
+	// for the export and restore tests, which upload a single document of their own.
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/dokumente');
+	const name = 'Prüfbericht.pdf';
+	const row = page.getByRole('row').filter({ hasText: name });
+	await expect(row.getByRole('link', { name: /Testhaus/ })).toHaveAttribute(
+		'href',
+		'/objekte/' + propertyId
+	);
+	await row.getByRole('link', { name, exact: true }).click();
+	page.once('dialog', (confirm) => confirm.accept());
+	await page.getByRole('dialog', { name }).getByRole('button', { name: 'Löschen' }).click();
+	await expect(row).toHaveCount(0);
 });
