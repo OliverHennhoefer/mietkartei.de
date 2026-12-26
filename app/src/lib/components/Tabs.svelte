@@ -63,6 +63,7 @@
 
 <style>
 	nav {
+		container-type: inline-size;
 		position: relative;
 		margin: 0 0 2rem;
 	}
@@ -105,6 +106,7 @@
 		font-weight: 400;
 	}
 	.tabs {
+		--tab-fade: 3rem;
 		display: flex;
 		gap: 1.5rem;
 		/* Sideways scrolling without a visible scrollbar. The links' -1px bottom margin would
@@ -115,19 +117,32 @@
 		border-bottom: 1px solid var(--color-border);
 	}
 	.tabs.more-after {
-		mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - var(--tab-fade)), transparent);
 	}
 	.tabs.more-before {
-		mask-image: linear-gradient(to left, #000 calc(100% - 3rem), transparent);
+		mask-image: linear-gradient(to left, #000 calc(100% - var(--tab-fade)), transparent);
 	}
 	.tabs.more-before.more-after {
 		mask-image: linear-gradient(
 			to right,
 			transparent,
-			#000 3rem,
-			#000 calc(100% - 3rem),
+			#000 var(--tab-fade),
+			#000 calc(100% - var(--tab-fade)),
 			transparent
 		);
+	}
+	/* At large text sizes, give long labels the whole row and put Mehr below it. */
+	@container (inline-size < 17rem) {
+		.with-more .tabs {
+			margin-inline: -0.75rem;
+			--tab-fade: 0.5rem;
+		}
+		summary {
+			position: static;
+			width: auto;
+			text-align: left;
+			border-bottom: 0;
+		}
 	}
 	.tabs::-webkit-scrollbar {
 		display: none;
