@@ -287,6 +287,14 @@
 			<p role="status">Der Aushang-Text wurde auf den Standardtext zurückgesetzt.</p>
 		{/if}
 		{#if data.bookingUrl}
+			{#if !data.hosted && !data.demo && data.localBookingLink}
+				<Alert tone="warning" role="note">
+					<p>
+						Der Link ist möglicherweise nur in deinem Netzwerk erreichbar. Teste den QR-Code vor dem
+						Drucken über mobile Daten.
+					</p>
+				</Alert>
+			{/if}
 			<div class="share">
 				{#if qr}
 					<svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR-Code des Buchungslinks">

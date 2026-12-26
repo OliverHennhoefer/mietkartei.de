@@ -17,6 +17,7 @@ import {
 	slotLabel,
 	updateAppointment
 } from '#lib/server/appointments.ts';
+import { isLocalHostname } from '#lib/server/notifications.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -45,6 +46,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			hasCustomNotice: appointment.noticeText !== null
 		},
 		...link,
+		localBookingLink: link.bookingUrl !== null && isLocalHostname(url.hostname),
 		slots: slots.map((slot) => ({
 			id: slot.id,
 			day: slot.startsAt.slice(0, 10),

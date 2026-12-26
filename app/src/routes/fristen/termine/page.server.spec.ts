@@ -101,6 +101,25 @@ describe('/fristen/termine', () => {
 });
 
 describe('/fristen/termine/[id]', () => {
+	it('flags local booking links without changing the address guests receive', async () => {
+		const { id } = await createSample();
+		for (const [host, local] of [
+			['localhost:3000', true],
+			['192.168.1.5:3000', true],
+			['[fd00::1]', true],
+			['nas.local', true],
+			['nas.lan', true],
+			['nas.home.arpa', true],
+			['termine.example.org', false],
+			['localhost.example.org', false]
+		] as const) {
+			const url = `https://${host}/fristen/termine/${id}`;
+			expect(await run(detailPage.load, { params: { id }, url })).toMatchObject({
+				data: { localBookingLink: local, bookingUrl: expect.stringContaining(`https://${host}/t/`) }
+			});
+		}
+	});
+
 	it('loads detail, guards viewer edit dialog, updates and handles errors', async () => {
 		expect(await run(detailPage.load, { params: { id: 'missing' } })).toMatchObject({ error: 404 });
 
@@ -174,7 +193,7 @@ describe('/fristen/termine/[id]', () => {
 		});
 		vi.setSystemTime(new Date('2026-11-17T08:30:00Z'));
 		expect(await run(detailPage.load, { params })).toMatchObject({
-			data: { linkExpired: true, bookingUrl: null }
+			data: { linkExpired: true, bookingUrl: null, localBookingLink: false }
 		});
 		expect(await run(listPage.load)).toMatchObject({
 			data: { appointments: [{ id, linkActive: false, linkExpired: true, closedAt: null }] }
