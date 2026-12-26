@@ -61,6 +61,24 @@ describe('suggestPortfolio', () => {
 		expect(suggestPortfolio(letter).values).toEqual({});
 	});
 
+	it.each([
+		['1 Person.', '1'],
+		['2 Personen.', '2'],
+		['2 Personen vom 01.01.2025 bis 31.03.2025, 1 Person vom 01.04.2025 bis 31.12.2025.', undefined]
+	])('detects an area conflict irrespective of the occupancy history – %s', (occupancy, count) => {
+		const draft = suggestPortfolio([
+			...lines('lease', 'Wohnfläche: 75 m²'),
+			...lines(
+				'statement',
+				'hiermit rechnen wir die Betriebskosten für EG im Objekt Haus 1, Ulmenweg 22, 60311 Frankfurt',
+				'für den Zeitraum 01.01.2025 bis 31.12.2025 ab. Nutzungszeitraum: 01.01.2025 bis',
+				'31.12.2025 (365 von 365 Tagen), Fläche 74,3 m², ' + occupancy
+			)
+		]);
+		expect(draft.conflicts).toEqual(['floorArea']);
+		expect(draft.evidence.persons?.[0].value).toBe(count);
+	});
+
 	it('combines complementary documents, normalising addresses, amounts, names and dates', () => {
 		const draft = suggestPortfolio([
 			...lines(
@@ -141,6 +159,12 @@ describe('suggestPortfolio', () => {
 		]);
 		expect(changed.conflicts).toEqual(['tenantNames', 'persons']);
 		expect(changed.values).toEqual({});
+	});
+
+	it('does not turn two comma-separated full names into one new tenant', () => {
+		const draft = suggestPortfolio(lines('lease', 'Mieter: Paul Klein, Anna Winter'));
+		expect(draft.values.tenantNames).toBeUndefined();
+		expect(draft.warnings[0]).toContain('Mietvertrag S. 1');
 	});
 
 	it('never infers monthly amounts or contractual dates from a statement', () => {

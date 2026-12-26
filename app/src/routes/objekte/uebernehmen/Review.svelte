@@ -47,6 +47,7 @@
 	let values = $state(untrack(() => ({ ...draft.values })));
 	let withLease = $state(untrack(() => hasLease));
 	let propertyName = $state(untrack(() => values.street ?? ''));
+	let propertyKind = $state<keyof typeof propertyKindLabels>('building');
 	let propertyId = $state('');
 	let unitId = $state('');
 	let operating = $state<keyof typeof operatingCostModelLabels>('prepayment');
@@ -214,13 +215,27 @@
 							>{house.name} verwenden</button
 						>
 					{/each}
+					{#if addressMatch.every((house) => house.kind === 'condominium')}
+						{#if propertyKind === 'condominium'}
+							<label class="inline">
+								<input type="checkbox" name="separateCondominium" required />
+								Ich lege eine weitere Eigentumswohnung mit eigenem Objektnamen und eigener Hausgeldabrechnung
+								an.
+							</label>
+						{:else}
+							<p>
+								Für eine weitere Wohnung mit eigener Hausgeldabrechnung wähle die Objektart
+								„Eigentumswohnung in einer WEG“.
+							</p>
+						{/if}
+					{/if}
 				</div>
 			{/if}
 			<Field label="Objektname" error={errors.propertyName}>
 				<input name="propertyName" bind:value={propertyName} required maxlength="100" />
 			</Field>
 			<Field label="Objektart" error={errors.propertyKind}>
-				<select name="propertyKind">
+				<select name="propertyKind" bind:value={propertyKind}>
 					{#each Object.entries(propertyKindLabels) as [kind, label] (kind)}<option value={kind}
 							>{label}</option
 						>{/each}
@@ -279,8 +294,8 @@
 		>
 			{#if draft.evidence.tenantNames?.every((entry) => entry.source === 'statement') || draft.evidence.persons?.every((entry) => entry.source === 'statement')}
 				<p class="form-wide">
-					Seit der letzten Abrechnung kann sich die Belegung geändert haben. Ergänze die aktuellen
-					Mieter und die Personenzahl.
+					Prüfe, wer den Vertrag unterschrieben hat und wie viele Personen beim Einzug in der
+					Wohnung lebten.
 				</p>
 			{/if}
 			{#if known.length}
@@ -307,7 +322,7 @@
 		</FormSection>
 		<FormSection
 			title="Miete"
-			description="Prüfe die derzeit gültigen Monatsbeträge in Euro. Die Kaution ist der vereinbarte Gesamtbetrag."
+			description="Gib die monatlichen Beträge bei Vertragsbeginn und die gesamte vereinbarte Kaution an. Spätere Änderungen von Miete und Vorauszahlungen trägst du nach der Übernahme unter „Miethöhe“ mit Datum ein."
 		>
 			{@render field('baseRent', true, 'decimal')}
 			{@render field('securityDeposit', false, 'decimal')}

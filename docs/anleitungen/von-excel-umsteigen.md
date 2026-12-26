@@ -14,9 +14,12 @@ Viele Vermieter führen ihre Wohnungen in einer Excel-Tabelle, bis die Nebenkost
 Für eine einzelne Wohnung reicht oft schon der Mietvertrag oder die letzte Nebenkostenabrechnung. Öffne **Einstellungen → Datenübernahme → Bestand aus Dokumenten übernehmen**. Bei einem leeren Bestand findest du den Einstieg auch unter **Objekte**.
 
 1. Wähle den Mietvertrag, die Vorjahresabrechnung oder beide Dokumente derselben Wohnung. Möglich sind PDFs ohne Passwort, JPG und PNG bis je 10 MB. Eine PDF darf bis zu 40 Seiten haben. Für bis zu zehn Seiten ohne lesbaren Text und für Bilder nutzt mietkartei eine deutsche Texterkennung.
-2. Klicke auf **Vorschläge prüfen**. Ein Klick auf die Seitenangabe zeigt dir die Fundstelle im Original. Ergänze leere Felder und vergleiche abweichende Angaben. Achte besonders auf Namen, Wohnfläche, Mietbeginn, spätere Mieterhöhungen und die aktuellen Vorauszahlungen.
-3. Wähle vorhandene Objekte, Wohnungen und Mieter aus, damit du sie nicht doppelt anlegst. Bei mehreren Vertragspartnern steht der Hauptmieter an erster Stelle. Namen und Personenzahlen, die nur in der Vorjahresabrechnung stehen, siehst du zum Vergleich. Trage hier die aktuellen Angaben ein. Willst du zunächst nur die Wohnung anlegen, lass **Mieter und Mietvertrag übernehmen** ausgeschaltet.
-4. Prüfe die monatliche Summe und den Beginn des Mietkontos. Bestätige die Angaben und klicke auf **Mietvertrag übernehmen** oder **Wohnung übernehmen**. Mit **Entwurf verwerfen** brichst du ohne Änderungen ab.
+2. Klicke auf **Vorschläge prüfen**. Ein Klick auf die Seitenangabe zeigt dir die Fundstelle im Original. Ergänze leere Felder und vergleiche abweichende Angaben. Namen und Personenzahlen, die nur in der Vorjahresabrechnung stehen, siehst du zum Vergleich.
+3. Wähle vorhandene Objekte, Wohnungen und Mieter aus, damit du sie nicht doppelt anlegst. Für eine weitere Eigentumswohnung mit eigener Hausgeldabrechnung an derselben Adresse wählst du **Eigentumswohnung in einer WEG**, vergibst einen eigenen Objektnamen und bestätigst die getrennte Anlage.
+4. Prüfe die Vertragspartner, die Personenzahl bei Einzug sowie Miete und Vorauszahlungen **bei Vertragsbeginn**. Der Hauptmieter steht an erster Stelle. Willst du zunächst nur die Wohnung anlegen, lass **Mieter und Mietvertrag übernehmen** ausgeschaltet.
+5. Bestätige die Angaben und klicke auf **Mietvertrag übernehmen** oder **Wohnung übernehmen**. Mit **Entwurf verwerfen** brichst du ohne Änderungen ab.
+
+Trage spätere Änderungen von Miete und Vorauszahlungen anschließend im Mietvertrag unter **Miethöhe** mit dem jeweiligen Datum ein. Für Monate vor Beginn des Mietkontos rechnet mietkartei die vereinbarten Vorauszahlungen laut Miethistorie als geleistet an.
 
 Der Import ist für eine Wohnung mit fester Wohnraummiete gedacht. Für eine Index- oder Staffelmiete legst du nur die Wohnung an und erfasst den Vertrag anschließend unter **Mietverträge**.
 

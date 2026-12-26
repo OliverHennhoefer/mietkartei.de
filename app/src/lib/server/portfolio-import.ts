@@ -22,6 +22,7 @@ export async function portfolioOptions(db: Database, accountId: string) {
 			.select({
 				id: properties.id,
 				name: properties.name,
+				kind: properties.kind,
 				street: properties.street,
 				postalCode: properties.postalCode,
 				city: properties.city,
@@ -105,7 +106,15 @@ export async function importPortfolio(
 				}
 			};
 		}
-		const match = houses.find((house) => sameAddress(house, parsed.data));
+		// Each separately billed condominium needs its own property, even within one WEG.
+		const separate = parsed.data.kind === 'condominium' && form.get('separateCondominium') === 'on';
+		const match = houses.find(
+			(house) =>
+				sameAddress(house, parsed.data) &&
+				(!separate ||
+					house.kind !== 'condominium' ||
+					nameKey(house.name) === nameKey(parsed.data.name))
+		);
 		if (match)
 			return {
 				errors: {

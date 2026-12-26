@@ -29,6 +29,8 @@ async function withPdf<T>(file: File, read: (doc: PDFDocumentProxy) => Promise<T
 	const task = pdf.getDocument({
 		data: await file.arrayBuffer(),
 		useWasm: false,
+		// PDF.js also uses wasmUrl for its JavaScript decoders for CCITT, JBIG2 and JPEG 2000.
+		wasmUrl: import.meta.env.DEV ? '/node_modules/pdfjs-dist/wasm/' : '/pdfjs/',
 		useWorkerFetch: false,
 		disableWorkerRendering: true,
 		maxImageSize: 16_000_000

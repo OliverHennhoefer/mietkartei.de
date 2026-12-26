@@ -190,6 +190,19 @@ describe('document onboarding', () => {
 		expect(await db.select().from(auditLog)).toEqual([]);
 	});
 
+	it('keeps separately billed condominiums at one address distinct without allowing duplicates', async () => {
+		const first = { mode: 'unit', propertyName: 'WE 1', unitName: 'EG' };
+		const second = { mode: 'unit', propertyName: 'WE 2', unitName: 'OG' };
+		expect(await submit(first)).toHaveProperty('redirect');
+		expect(await submit(second)).toHaveProperty('fail', 400);
+		expect(await submit({ ...second, separateCondominium: 'on' })).toHaveProperty('redirect');
+		expect(
+			await submit({ ...second, propertyName: 'we  2', separateCondominium: 'on' })
+		).toHaveProperty('fail', 400);
+		expect(await db.select().from(properties)).toHaveLength(2);
+		expect(await db.select().from(units)).toHaveLength(2);
+	});
+
 	it('detects existing addresses and units even when typed differently', async () => {
 		const { propertyId } = await seedUnit(db, 'a');
 		const input = { street: 'Lindenstr. 4', postalCode: '10115', city: 'Berlin' };

@@ -13,7 +13,7 @@ export const fieldLabels = {
 	city: 'Ort',
 	unitName: 'Einheit',
 	floorArea: 'Wohnfläche in m²',
-	persons: 'Personen',
+	persons: 'Personen bei Einzug',
 	tenantNames: 'Mieter',
 	startDate: 'Mietbeginn',
 	endDate: 'Vertragsende',
@@ -66,6 +66,8 @@ function names(text: string) {
 	const people = parts.map((part) => {
 		const value = part.replace(/^(?:Frau|Herrn?)\s+/i, '').trim();
 		if (!/^[\p{L}][\p{L} ,’'-]{1,100}$/u.test(value) || /,.*,/u.test(value)) return;
+		// "Klein, Paul" is clear. "Paul Klein, Anna Winter" may name two people.
+		if (value.includes(',') && value.split(',').every((side) => side.trim().includes(' '))) return;
 		const person = splitPersonName(value);
 		return person && personName(person);
 	});
@@ -81,7 +83,8 @@ function statementIntro(text: string) {
 		);
 	if (!match || match[1].includes(' + ')) return;
 	const [, unitName, street, postalCode, city, period] = match;
-	const area = /, Fläche ([\d,.]+) m², (\d{1,2}) Personen?\./.exec(text);
+	// A change of occupancy adds date ranges instead of a single headcount.
+	const area = /, Fläche ([\d,.]+) m²(?:, (\d{1,2}) Person(?:en)?\.)?/.exec(text);
 	return { unitName, street, postalCode, city, period, floorArea: area?.[1], persons: area?.[2] };
 }
 
@@ -221,12 +224,14 @@ export function suggestPortfolio(input: SourceLine[]): Suggestions {
 		const tenant = /^(?:mieter(?:in)?(?: \d)?|mietpartei|vertragspartner|nutzer)\s*:\s*(.*)$/i.exec(
 			text
 		);
-		if (tenant)
-			offer(
-				'tenantNames',
-				names(tenant[1] || following),
-				tenant[1] ? text : text + ' ' + following
-			);
+		if (tenant) {
+			const people = names(tenant[1] || following);
+			if (people) offer('tenantNames', people, tenant[1] ? text : text + ' ' + following);
+			else if (source === 'lease')
+				warnings.add(
+					`Mietvertrag S. ${line.page} · Mieternamen nicht eindeutig. Prüfe die Vertragspartner und trage sie einzeln ein.`
+				);
+		}
 
 		if (source === 'statement') {
 			if (statementRow(text)) offer('notes', 'S. ' + line.page + ' · ' + text);

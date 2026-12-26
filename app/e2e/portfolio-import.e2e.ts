@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { PDFDocument } from 'pdf-lib';
+import { concatTransformationMatrix, drawObject, PDFDocument } from 'pdf-lib';
 import { statementLetter } from '../src/lib/domain/statement-letter';
 import { computeTool, newToolState } from '../src/lib/domain/statement-tool';
 import { renderLetter } from '../src/lib/server/pdf';
@@ -63,6 +63,7 @@ test('reads two documents locally, shows the source and commits the checked fiel
 	);
 	await expect(page.locator('[name=floorArea]')).toHaveValue('');
 	await expect(page.locator('[name=baseRent]')).toHaveValue('800,00');
+	await expect(page.getByText(/monatlichen Beträge bei Vertragsbeginn/)).toBeVisible();
 	await expect(page.locator('[name=notes]')).toHaveValue(/Nachzahlung: 133,00/);
 	await expect(page.getByText('Die Beträge stimmen überein.', { exact: false })).toBeVisible();
 	await page.getByRole('button', { name: /Kaltmiete im Original/ }).click();
@@ -147,6 +148,45 @@ test('reads a scanned statement on a phone and allows discarding the draft', asy
 	expect(violations).toEqual([]);
 });
 
+test('renders a monochrome scanner PDF instead of a blank page', async ({ page }) => {
+	test.setTimeout(60_000);
+	const doc = await PDFDocument.create();
+	const scan = doc.addPage([256, 256]);
+	// Each CCITT Group 3 code pair represents eight white and eight black pixels.
+	const bits = '10011000101'.repeat(16 * 256);
+	const image = doc.context.stream(
+		Uint8Array.from(bits.match(/.{8}/g)!, (byte) => parseInt(byte, 2)),
+		{
+			Type: 'XObject',
+			Subtype: 'Image',
+			Width: 256,
+			Height: 256,
+			ColorSpace: 'DeviceGray',
+			BitsPerComponent: 1,
+			Filter: 'CCITTFaxDecode',
+			DecodeParms: { K: 0, Columns: 256, Rows: 256, EndOfBlock: false }
+		}
+	);
+	const name = scan.node.newXObject('scan', doc.context.register(image));
+	scan.pushOperators(concatTransformationMatrix(256, 0, 0, 256, 0, 0), drawObject(name));
+	await page.goto('/objekte/uebernehmen');
+	await page.getByLabel('Vorjahresabrechnung', { exact: true }).setInputFiles({
+		name: 'scan.pdf',
+		mimeType: 'application/pdf',
+		buffer: Buffer.from(await doc.save())
+	});
+	await page.getByRole('button', { name: 'Vorschläge prüfen' }).click();
+	await page.getByRole('button', { name: 'Vorjahresabrechnung ansehen' }).click({ timeout: 35000 });
+	const canvas = page.getByRole('dialog').locator('canvas');
+	await expect(canvas).toBeVisible();
+	const hasBlackAndWhite = await canvas.evaluate((el: HTMLCanvasElement) => {
+		const row = el.getContext('2d')!.getImageData(0, 0, el.width, 1).data;
+		const red = row.filter((_, index) => index % 4 === 0);
+		return red.includes(0) && red.includes(255);
+	});
+	expect(hasBlackAndWhite).toBe(true);
+});
+
 test('prepares a flat from a previous mietkartei statement, without booking its balance', async ({
 	page
 }) => {
@@ -163,7 +203,7 @@ test('prepares a flat from a previous mietkartei statement, without booking its 
 	Object.assign(state.units[0].tenancies[0], {
 		firstName: 'Marla',
 		lastName: 'Eckstein',
-		persons: '2',
+		persons: '1',
 		operatingCostPrepayment: '100'
 	});
 	state.items[0].amount = '1100';
