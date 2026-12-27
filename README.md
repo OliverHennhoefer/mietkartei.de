@@ -29,29 +29,51 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 
 ## Funktionen
 
-- **Betriebskostenabrechnung:** Belege erfassen, Umlageschlüssel wählen, jeder Mieter bekommt seinen Anteil mit Rechenweg als PDF.
-- **Mietkonto und Bankabgleich:** Soll und Ist je Vertrag, Rückstände oben, Kontoauszüge werden per Vorschlag zugeordnet.
-- **Auswertung:** Einnahmen, Ausgaben, Rendite, Cashflow und Prognose je Objekt und über alle Jahre.
-- **Objekte und Einheiten:** Häuser und Eigentumswohnungen mit Flächen, Lage und Versicherungen.
-- **Mieter und Mietverträge:** Vertragsdaten, Übergabe und Kaution samt Zinsen an einem Ort.
-- **Neuvermietung:** Interessenten sammeln, Besichtigungstermine selbst buchen lassen, Selbstauskunft datenschutzgerecht per Link oder PDF, Bewerber vergleichen und mit einem Klick Mieter und Mietvertrag anlegen. (siehe [Anleitung](https://docs.mietkartei.de/anleitungen/neuvermietung/))
-- **Index- und Staffelmiete:** Erhöhungstermine und neue Miete nach Verbraucherpreisindex automatisch berechnet.
-- **Bankimport mit Regeln:** CSV gängiger Banken einlesen, wiederkehrende Umsätze ordnen sich selbst zu.
-- **Zähler und Abrechnungskreise:** Verbrauch und Kosten genau den betroffenen Einheiten zuordnen.
-- **Steuerübersicht:** Einnahmen und Werbungskosten nach den Zeilen der Anlage V, als PDF und CSV.
-- **Dokumente:** Verträge, Belege und Schreiben direkt am Objekt oder Vertrag ablegen.
-- **Aufgaben und Fristen:** Kündigungsfristen, Mieterhöhungen und Abrechnungstermine im Blick, auch im eigenen Kalender.
-- **Zugänge:** Mitverwalter mit vollen Rechten oder Steuerberater mit Lesezugriff einladen.
-- **KI-Assistenten:** Claude und ChatGPT beantworten Fragen wie „Wer ist im Rückstand?“. (siehe [Anleitung](https://docs.mietkartei.de/anleitungen/ki-assistenten/))
-- **Kein Lock-in:** Offener Code, Datenübernahme per CSV, vollständiger Export und Änderungsprotokoll.
-- **Kein Datengeschäft:** Keine Werbung. Selbst betrieben kostenlos, gehostet 5 € im Monat oder 45 € im Jahr, egal wie viele Wohnungen.
+### Immobilien und Mietverhältnisse
 
-## Ausprobieren: Demo oder selbst hosten
+- **Häuser, Eigentumswohnungen, Gewerbeeinheiten und Stellplätze** mit Flächen, Zählern und Versicherungen verwalten.
+- Bei der **[Neuvermietung](https://docs.mietkartei.de/anleitungen/neuvermietung/)** Besichtigungen buchen lassen, Selbstauskünfte einholen und Bewerber vergleichen.
+- Beim **Mieterwechsel** Übergabeprotokolle mit Fotos erstellen und Kautionen samt Zinsen abrechnen.
+- **Indexmieten** anhand des Verbraucherpreisindex berechnen und bei **Staffelmieten** an Erhöhungen erinnern lassen.
 
-- **[Demo](https://demo.mietkartei.de):** eigener Beispielbestand mit fertiger Betriebskostenabrechnung, ohne Anmeldung.
-- **[Selbst hosten](https://docs.mietkartei.de/selbst-hosten/):** kostenlos als Docker-Container auf dem eigenen Rechner oder Server, oder mit wenigen Klicks im eigenen Cloudflare-Konto für rund 5 Euro im Monat an Cloudflare, ohne Server und ohne Domain. Beides mit allen Funktionen.
+### Finanzen und Buchhaltung
+
+- Im **Mietkonto** Soll und Ist vergleichen, Rückstände erkennen und Mahnungen erstellen.
+- Beim **[Bankabgleich](https://docs.mietkartei.de/anleitungen/kontoauszuege-importieren/)** CSV oder camt.053 importieren und Umsätze nach Regeln zuordnen.
+- Im **Belegeingang** Rechnungsdaten aus PDFs, Fotos und E-Rechnungen auslesen und Zahlungen abgleichen.
+- Per **DATEV-Export** den Buchungsstapel an den Steuerberater weitergeben.
+- Die **Auswertung** zeigt Einnahmen, Ausgaben, Rendite, Cashflow und voraussichtliche Restschuld je Objekt.
+
+### Nebenkosten und Steuern
+
+- **[Nebenkostenabrechnung](https://docs.mietkartei.de/anleitungen/nebenkostenabrechnung/)** als PDF mit Prüfprotokoll erstellen, Mieterwechsel und Leerstand tagesgenau berücksichtigen.
+- Mit **[Umlageschlüsseln](https://docs.mietkartei.de/anleitungen/umlageschluessel/)** und Abrechnungskreisen Kosten nach Fläche, Personenzahl oder Verbrauch verteilen.
+- **Heizung und Warmwasser** getrennt abrechnen und CO₂-Kosten zwischen Vermieter und Mieter aufteilen.
+- Für **[Eigentumswohnungen](https://docs.mietkartei.de/anleitungen/eigentumswohnung/)** die WEG-Hausgeldabrechnung als PDF einlesen und umlagefähige Kosten übernehmen.
+- **Bescheinigung nach § 35a EStG** über anteilige Arbeitskosten je Mieter erstellen.
+- Die **[Anlage V](https://docs.mietkartei.de/anleitungen/steuer/)** mit Einnahmen, AfA und Schuldzinsen vorbereiten und das Steuerberaterpaket herunterladen.
+
+### Organisation und Mieterkommunikation
+
+- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** ohne Konto Abrechnungen abrufen, Zählerstände und Schäden mit Foto melden.
+- **Terminvergabe** für [Wartungen](https://docs.mietkartei.de/anleitungen/wartung/) und Zählerablesungen per Link oder QR-Code anbieten.
+- **Dokumente** am Objekt oder Mietvertrag ablegen und [Serienbriefe](https://docs.mietkartei.de/anleitungen/serienbriefe/) als PDF erstellen.
+- **Aufgaben und Fristen** im Kalender abonnieren und [Benachrichtigungen](https://docs.mietkartei.de/anleitungen/benachrichtigungen/) per E-Mail, Push oder Webhook erhalten.
+
+### KI, Schnittstellen und Datenhoheit
+
+- Der **KI-Assistent** erklärt die App und ändert Daten nur mit Schreibrechten und Bestätigung.
+- Claude und ChatGPT per **[MCP-Server](https://docs.mietkartei.de/anleitungen/ki-assistenten/)** anbinden, eigene Programme per **REST-API**.
+- **Mitverwalter** einladen, Lesezugriff für Steuerberater vergeben und Änderungen im Protokoll nachvollziehen.
+- Bestand **[aus Excel oder CSV übernehmen](https://docs.mietkartei.de/anleitungen/von-excel-umsteigen/)** und samt Dokumenten **[als ZIP exportieren](https://docs.mietkartei.de/anleitungen/umziehen/)**.
+
+## Ausprobieren und Preise
+
+- In der **[Demo](https://demo.mietkartei.de)** bekommst du ohne Anmeldung einen eigenen Beispielbestand mit fertiger Betriebskostenabrechnung.
+- **[Selbst hosten](https://docs.mietkartei.de/selbst-hosten/)** kannst du mietkartei kostenlos mit Docker oder im eigenen Cloudflare-Konto für rund 5 US-Dollar im Monat. Auf deiner eigenen Instanz kannst du den [automatischen Bankabruf](https://docs.mietkartei.de/selbst-hosten/#bankabruf) über Enable Banking einrichten.
 
   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OliverHennhoefer/mietkartei.de)
+- Beim **[Hosting-Abo](https://app.mietkartei.de/anmelden)** übernehmen wir Einrichtung, Betrieb und Updates. 30 Tage kostenlos testen, danach [5 € im Monat oder 45 € im Jahr](https://mietkartei.de/preise/), unabhängig von der Zahl der Wohnungen. Keine Werbung, kein Datenverkauf.
 
 ## Mitmachen
 
