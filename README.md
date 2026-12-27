@@ -29,29 +29,37 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 
 ## Funktionen
 
-- **Betriebskostenabrechnung:** Belege erfassen, Umlageschlüssel wählen, jeder Mieter bekommt seinen Anteil mit Rechenweg als PDF.
-- **Mietkonto und Bankabgleich:** Soll und Ist je Vertrag, Rückstände oben, Kontoauszüge werden per Vorschlag zugeordnet.
-- **Auswertung:** Einnahmen, Ausgaben, Rendite, Cashflow und Prognose je Objekt und über alle Jahre.
-- **Objekte und Einheiten:** Häuser und Eigentumswohnungen mit Flächen, Lage und Versicherungen.
-- **Mieter und Mietverträge:** Vertragsdaten, Übergabe und Kaution samt Zinsen an einem Ort.
-- **Neuvermietung:** Interessenten sammeln, Besichtigungstermine selbst buchen lassen, Selbstauskunft datenschutzgerecht per Link oder PDF, Bewerber vergleichen und mit einem Klick Mieter und Mietvertrag anlegen. (siehe [Anleitung](https://docs.mietkartei.de/anleitungen/neuvermietung/))
-- **Index- und Staffelmiete:** Erhöhungstermine und neue Miete nach Verbraucherpreisindex automatisch berechnet.
-- **Bankimport mit Regeln:** CSV gängiger Banken einlesen, wiederkehrende Umsätze ordnen sich selbst zu.
-- **Zähler und Abrechnungskreise:** Verbrauch und Kosten genau den betroffenen Einheiten zuordnen.
-- **Steuerübersicht:** Einnahmen und Werbungskosten nach den Zeilen der Anlage V, als PDF und CSV.
-- **Dokumente:** Verträge, Belege und Schreiben direkt am Objekt oder Vertrag ablegen.
-- **Aufgaben und Fristen:** Kündigungsfristen, Mieterhöhungen und Abrechnungstermine im Blick, auch im eigenen Kalender.
-- **Zugänge:** Mitverwalter mit vollen Rechten oder Steuerberater mit Lesezugriff einladen.
-- **KI-Assistenten:** Claude und ChatGPT beantworten Fragen wie „Wer ist im Rückstand?“. (siehe [Anleitung](https://docs.mietkartei.de/anleitungen/ki-assistenten/))
-- **Kein Lock-in:** Offener Code, Datenübernahme per CSV, vollständiger Export und Änderungsprotokoll.
-- **Kein Datengeschäft:** Keine Werbung. Selbst betrieben kostenlos, gehostet 5 € im Monat oder 45 € im Jahr, egal wie viele Wohnungen.
+- **Häuser, Eigentumswohnungen, Gewerbeeinheiten und Stellplätze** verwalten.
+- Bei der **[Neuvermietung](https://docs.mietkartei.de/anleitungen/neuvermietung/)** Besichtigungen buchen lassen und Selbstauskünfte vergleichen.
+- Beim **Mieterwechsel** Übergabe mit Fotos protokollieren und Kaution samt Zinsen abrechnen.
+- **Indexmieten** berechnen und bei **Staffelmieten** an Erhöhungen erinnern lassen.
+- Im **Mietkonto** Soll und Ist vergleichen und bei Rückständen mahnen.
+- Beim **[Bankabgleich](https://docs.mietkartei.de/anleitungen/kontoauszuege-importieren/)** Umsätze aus CSV oder camt.053 nach Regeln zuordnen.
+- Im **Belegeingang** PDFs, Fotos und E-Rechnungen auslesen und Zahlungen abgleichen.
+- Per **DATEV-Export** Buchungen an den Steuerberater übergeben.
+- **Rendite und Cashflow** je Objekt auswerten und die Restschuld schätzen.
+- **[Nebenkostenabrechnung](https://docs.mietkartei.de/anleitungen/nebenkostenabrechnung/)** mit tagesgenauer Umlage und Prüfprotokoll als PDF erstellen.
+- Mit **[Umlageschlüsseln](https://docs.mietkartei.de/anleitungen/umlageschluessel/)** Kosten je Abrechnungskreis nach Fläche oder Verbrauch verteilen.
+- **Heizung und Warmwasser** getrennt abrechnen und CO₂-Kosten aufteilen.
+- Aus der **[Hausgeldabrechnung der WEG](https://docs.mietkartei.de/anleitungen/eigentumswohnung/)** umlagefähige Kosten übernehmen.
+- **Arbeitskosten** je Mieter nach § 35a EStG bescheinigen.
+- **[Anlage V](https://docs.mietkartei.de/anleitungen/steuer/)** mit AfA und Schuldzinsen vorbereiten und das Steuerberaterpaket herunterladen.
+- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** ohne Konto Abrechnungen abrufen, Zählerstände und Schäden melden.
+- **Termine** für [Wartungen](https://docs.mietkartei.de/anleitungen/wartung/) und Zählerablesungen per Link oder QR-Code vergeben.
+- **Dokumente** am Objekt oder Vertrag ablegen und [Serienbriefe](https://docs.mietkartei.de/anleitungen/serienbriefe/) erstellen.
+- **Aufgaben und Fristen** im Kalender abonnieren und [Benachrichtigungen](https://docs.mietkartei.de/anleitungen/benachrichtigungen/) einrichten.
+- Der **KI-Assistent** erklärt Funktionen und ändert Daten nur nach Bestätigung.
+- **Claude und ChatGPT** per [MCP-Server](https://docs.mietkartei.de/anleitungen/ki-assistenten/), eigene Programme per **REST-API** anbinden.
+- **Mitverwalter** einladen, Lesezugriff vergeben und Änderungen im Protokoll prüfen.
+- **[Excel und CSV importieren](https://docs.mietkartei.de/anleitungen/von-excel-umsteigen/)**, Daten und Dokumente **[als ZIP exportieren](https://docs.mietkartei.de/anleitungen/umziehen/)**.
 
-## Ausprobieren: Demo oder selbst hosten
+## Ausprobieren und Preise
 
-- **[Demo](https://demo.mietkartei.de):** eigener Beispielbestand mit fertiger Betriebskostenabrechnung, ohne Anmeldung.
-- **[Selbst hosten](https://docs.mietkartei.de/selbst-hosten/):** kostenlos als Docker-Container auf dem eigenen Rechner oder Server, oder mit wenigen Klicks im eigenen Cloudflare-Konto für rund 5 Euro im Monat an Cloudflare, ohne Server und ohne Domain. Beides mit allen Funktionen.
+- In der **[Demo](https://demo.mietkartei.de)** bekommst du ohne Anmeldung einen eigenen Beispielbestand mit fertiger Betriebskostenabrechnung.
+- **[Selbst hosten](https://docs.mietkartei.de/selbst-hosten/)** kannst du mietkartei kostenlos mit Docker oder im eigenen Cloudflare-Konto für rund 5 US-Dollar im Monat. Auf deiner eigenen Instanz kannst du den [automatischen Bankabruf](https://docs.mietkartei.de/selbst-hosten/#bankabruf) über Enable Banking einrichten.
 
   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OliverHennhoefer/mietkartei.de)
+- Beim **[Hosting-Abo](https://app.mietkartei.de/anmelden)** übernehmen wir Einrichtung, Betrieb und Updates. 30 Tage kostenlos testen, danach [5 € im Monat oder 45 € im Jahr](https://mietkartei.de/preise/), unabhängig von der Zahl der Wohnungen. Keine Werbung, kein Datenverkauf.
 
 ## Mitmachen
 
