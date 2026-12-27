@@ -24,7 +24,7 @@ Bei Rauchwarnmeldern siehst du Hinweise zu den Räumen und zur Zuständigkeit f�
 
 Öffne **Auftrag & Protokoll**. Wähle den Betrieb aus deinem Dienstleisterverzeichnis. Unter **Auftragstext zum Kopieren** findest du einen Entwurf mit Adresse, Gerät und Termin. Prüfe den Text und schicke ihn selbst an den Betrieb. Erst danach trägst du **Beauftragt am** ein. Für eine Prüfung in Eigenregie lässt du diese Felder frei.
 
-Müssen Bewohner zu Hause sein? Über **Terminvergabe** legst du Zeitfenster zur Buchung an. Prüfe vor dem Veröffentlichen Titel, Objektadresse und Kontakt. Interne Notizen und die Seriennummer bleiben beim Gerät.
+Müssen Bewohner zu Hause sein? Über die [Terminvergabe](terminvergabe.md) legst du Zeitfenster zur Buchung an. Prüfe vor dem Veröffentlichen Titel, Objektadresse und Kontakt. Interne Notizen und die Seriennummer bleiben beim Gerät.
 
 ## Nachweise und Folgetermine
 

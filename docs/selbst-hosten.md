@@ -138,7 +138,7 @@ Damit jede Person ihren eigenen Zugang mit einer Authenticator-App schützen kan
 
 Sichere diesen Wert **getrennt von der Datenbank** und verwende bei Updates und nach dem Wiederherstellen der Datenbank denselben Wert. Er ist weder im SQLite-Snapshot noch im D1-Wiederherstellungspunkt enthalten. Ein anderer Wert macht vorhandene App-Schlüssel unlesbar. Ein Kontoexport enthält keine Anmeldedaten.
 
-Unter **Einstellungen → Sicherheit** gibst du dein Passwort ein, scannst den QR-Code und bestätigst mit einem sechsstelligen Code. Bewahre die zehn Wiederherstellungscodes getrennt vom Handy auf. Du siehst sie nur einmal. Jeder funktioniert einmal, auch ohne E-Mail-Versand. Unter **Sicherheit** siehst du, wie viele Codes übrig sind, und kannst dort jederzeit zehn neue erstellen. Beim Verlust des Geräts verwendest du einen Code zur Anmeldung und einen weiteren zum Ausschalten. Danach kannst du ein neues Gerät einrichten. Ein neues Passwort allein ersetzt den zweiten Faktor nicht.
+Für die [Einrichtung am eigenen Zugang](anleitungen/zugaenge.md#zwei-faktor-authentifizierung-einrichten) öffnest du **Einstellungen → Sicherheit**. Dort gibst du dein Passwort ein, scannst den QR-Code und bestätigst mit einem sechsstelligen Code. Bewahre die zehn Wiederherstellungscodes getrennt vom Handy auf. Du siehst sie nur einmal. Jeder funktioniert einmal, auch ohne E-Mail-Versand. Unter **Sicherheit** siehst du, wie viele Codes übrig sind, und kannst dort jederzeit zehn neue erstellen. Beim Verlust des Geräts verwendest du einen Code zur Anmeldung und einen weiteren zum Ausschalten. Danach kannst du ein neues Gerät einrichten. Ein neues Passwort allein ersetzt den zweiten Faktor nicht.
 
 Sind sowohl die Authenticator-App als auch alle Wiederherstellungscodes verloren, kann der Betreiber den zweiten Faktor eines Kontos direkt in der Datenbank zurücksetzen (`DELETE FROM user_factors WHERE user_id = (SELECT id FROM users WHERE email = '…');`). Anschließend meldet sich die Person wieder mit ihrem Passwort an und richtet die App neu ein.
 
@@ -177,7 +177,7 @@ Einmal am Tag – und jederzeit per Klick unter **Einstellungen → Updates** �
 
 ## Paperless-ngx
 
-Als Kontoinhaber kannst du unter **Einstellungen → Paperless-ngx** PDFs direkt aus deiner eigenen [Paperless-ngx-Instanz](https://docs.paperless-ngx.com/) holen. Du startest jeden Import von Hand. Dokumente und Tags in Paperless bleiben unverändert.
+Als Kontoinhaber kannst du unter **Einstellungen → Paperless-ngx** PDFs direkt aus deiner eigenen [Paperless-ngx-Instanz](https://docs.paperless-ngx.com/) holen. Du startest [jeden Import von Hand](anleitungen/dokumente.md#pdfs-aus-paperless-ngx-holen). Dokumente und Tags in Paperless bleiben unverändert.
 
 1. Hinterlege als Betreiber in Docker oder im eigenen Worker bei `PAPERLESS_ALLOWED_URLS` die vollständige Basisadresse ohne `/api`, etwa `https://papier.example.org`. Trenne mehrere Adressen mit Kommas. Die Adresse einschließlich eines Unterpfads muss genau stimmen und vom Server erreichbar sein. Weiterleitungen werden abgelehnt. Verwende HTTPS. HTTP eignet sich nur für ein abgeschottetes internes Netz.
 2. Erzeuge mit `openssl rand -base64 48` einen eigenen Zufallswert für `PAPERLESS_KEY_SECRET` (mindestens 32 Zeichen). Hinterlege ihn als Umgebungsvariable oder Worker-Secret und sichere ihn getrennt von der Datenbank. Behalte ihn beim Update und bei der Wiederherstellung bei. Er schützt das gespeicherte API-Token.
