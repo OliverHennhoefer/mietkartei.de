@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- Der Hilfe-Assistent durchsucht jetzt auch das Ende langer Anleitungen. Bisher fehlten ihm dadurch zum Beispiel die Hinweise zur Restschuld am Ende der Zinsbindung und zur Prüfung von Zahlungseingängen vor einer Mahnung.
+
 ## [0.20.0] - 2026-12-27
 
 ### Neu
