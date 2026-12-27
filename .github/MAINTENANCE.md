@@ -16,6 +16,7 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `labels.json`                           | German labels and their descriptions                                                        |
 | `workflows/labels.yml`                  | Creates and updates the labels                                                              |
 | `workflows/app.yml`                     | Checks the app, deploys it and the demo, and publishes the Docker image                     |
+| `workflows/verification.yml`            | Proves financial rules with Z3 and checks TypeScript examples against the same rules         |
 | `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
 | `workflows/scorecard.yml`               | Rates the repository's security practices with OpenSSF Scorecard                            |
 | `workflows/release.yml`                 | Attaches the source archive, checksum and SLSA provenance to a published release            |
@@ -89,7 +90,9 @@ After relevant changes on `main`, the workflow deploys the homepage and the docu
 
 Pull requests are required for `main`, including for administrators. With the current single maintainer, no additional approval is required. Before merging, the checks "Check websites" and "App checks" must pass against the current state of `main`, and all review conversations must be resolved. GitHub Actions is set as the source of both required checks. Direct pushes, force pushes and deleting `main` stay blocked.
 
-Both required checks run on every pull request without a path filter, so contributions that change neither the websites nor the app are not blocked by a missing status. "App checks" in [app.yml](workflows/app.yml) collects the app jobs: it passes when lint, type check, unit tests, both end-to-end runs and the Docker image passed, or when the pull request changes no app files and the jobs were skipped. A new required job of the app workflow goes into its `needs`.
+Both required checks run on every pull request without a path filter, so contributions that change neither the websites nor the app are not blocked by a missing status. "App checks" in [app.yml](workflows/app.yml) requires both [financial verification](../verification/README.md) jobs to pass. Lint, type check, unit tests, both end-to-end runs and the Docker image may be skipped when no app paths changed. A new required job of the app workflow goes into its `needs`.
+
+[Financial verification](workflows/verification.yml) can also run on its own under Actions. It receives no deployment secrets. The workflow pins the Z3 CLI via the Linux x86-64 wheel in [verification/requirements.txt](../verification/requirements.txt). Check the wheel hash when updating it. App deployment and image publication also depend on verification. The push paths in the App workflow exclude verification-only changes to avoid triggering deployments for them.
 
 ## Publishing a release
 
