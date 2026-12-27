@@ -55,7 +55,7 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 
 ### Organisation und Mieterkommunikation
 
-- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** können Mieter ohne Konto Abrechnungen einsehen, Zählerstände melden und Schäden mit Fotos dokumentieren.
+- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** ohne Konto Abrechnungen abrufen, Zählerstände und Schäden mit Foto melden.
 - **Terminvergabe** für [Wartungen](https://docs.mietkartei.de/anleitungen/wartung/) und Zählerablesungen per Link oder QR-Code anbieten.
 - **Dokumente** am Objekt oder Mietvertrag ablegen und [Serienbriefe](https://docs.mietkartei.de/anleitungen/serienbriefe/) als PDF erstellen.
 - **Aufgaben und Fristen** im Kalender abonnieren und [Benachrichtigungen](https://docs.mietkartei.de/anleitungen/benachrichtigungen/) per E-Mail, Push oder Webhook erhalten.
