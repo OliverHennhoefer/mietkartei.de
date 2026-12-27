@@ -29,43 +29,29 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 
 ## Funktionen
 
-### Immobilien und Mietverhältnisse
-
-- **Häuser, Eigentumswohnungen, Gewerbeeinheiten und Stellplätze** mit Flächen, Zählern und Versicherungen verwalten.
-- Bei der **[Neuvermietung](https://docs.mietkartei.de/anleitungen/neuvermietung/)** Besichtigungen buchen lassen, Selbstauskünfte einholen und Bewerber vergleichen.
-- Beim **Mieterwechsel** Übergabeprotokolle mit Fotos erstellen und Kautionen samt Zinsen abrechnen.
-- **Indexmieten** anhand des Verbraucherpreisindex berechnen und bei **Staffelmieten** an Erhöhungen erinnern lassen.
-
-### Finanzen und Buchhaltung
-
-- Im **Mietkonto** Soll und Ist vergleichen, Rückstände erkennen und Mahnungen erstellen.
-- Beim **[Bankabgleich](https://docs.mietkartei.de/anleitungen/kontoauszuege-importieren/)** CSV oder camt.053 importieren und Umsätze nach Regeln zuordnen.
-- Im **Belegeingang** Rechnungsdaten aus PDFs, Fotos und E-Rechnungen auslesen und Zahlungen abgleichen.
-- Per **DATEV-Export** den Buchungsstapel an den Steuerberater weitergeben.
-- Die **Auswertung** zeigt Einnahmen, Ausgaben, Rendite, Cashflow und voraussichtliche Restschuld je Objekt.
-
-### Nebenkosten und Steuern
-
-- **[Nebenkostenabrechnung](https://docs.mietkartei.de/anleitungen/nebenkostenabrechnung/)** als PDF mit Prüfprotokoll erstellen, Mieterwechsel und Leerstand tagesgenau berücksichtigen.
-- Mit **[Umlageschlüsseln](https://docs.mietkartei.de/anleitungen/umlageschluessel/)** und Abrechnungskreisen Kosten nach Fläche, Personenzahl oder Verbrauch verteilen.
-- **Heizung und Warmwasser** getrennt abrechnen und CO₂-Kosten zwischen Vermieter und Mieter aufteilen.
-- Für **[Eigentumswohnungen](https://docs.mietkartei.de/anleitungen/eigentumswohnung/)** die WEG-Hausgeldabrechnung als PDF einlesen und umlagefähige Kosten übernehmen.
-- **Bescheinigung nach § 35a EStG** über anteilige Arbeitskosten je Mieter erstellen.
-- Die **[Anlage V](https://docs.mietkartei.de/anleitungen/steuer/)** mit Einnahmen, AfA und Schuldzinsen vorbereiten und das Steuerberaterpaket herunterladen.
-
-### Organisation und Mieterkommunikation
-
-- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** ohne Konto Abrechnungen abrufen, Zählerstände und Schäden mit Foto melden.
-- **Terminvergabe** für [Wartungen](https://docs.mietkartei.de/anleitungen/wartung/) und Zählerablesungen per Link oder QR-Code anbieten.
-- **Dokumente** am Objekt oder Mietvertrag ablegen und [Serienbriefe](https://docs.mietkartei.de/anleitungen/serienbriefe/) als PDF erstellen.
-- **Aufgaben und Fristen** im Kalender abonnieren und [Benachrichtigungen](https://docs.mietkartei.de/anleitungen/benachrichtigungen/) per E-Mail, Push oder Webhook erhalten.
-
-### KI, Schnittstellen und Datenhoheit
-
-- Der **KI-Assistent** erklärt die App und ändert Daten nur mit Schreibrechten und Bestätigung.
-- Claude und ChatGPT per **[MCP-Server](https://docs.mietkartei.de/anleitungen/ki-assistenten/)** anbinden, eigene Programme per **REST-API**.
-- **Mitverwalter** einladen, Lesezugriff für Steuerberater vergeben und Änderungen im Protokoll nachvollziehen.
-- Bestand **[aus Excel oder CSV übernehmen](https://docs.mietkartei.de/anleitungen/von-excel-umsteigen/)** und samt Dokumenten **[als ZIP exportieren](https://docs.mietkartei.de/anleitungen/umziehen/)**.
+- **Häuser, Eigentumswohnungen, Gewerbeeinheiten und Stellplätze** verwalten.
+- Bei der **[Neuvermietung](https://docs.mietkartei.de/anleitungen/neuvermietung/)** Besichtigungen buchen lassen und Selbstauskünfte vergleichen.
+- Beim **Mieterwechsel** Übergabe mit Fotos protokollieren und Kaution samt Zinsen abrechnen.
+- **Indexmieten** berechnen und bei **Staffelmieten** an Erhöhungen erinnern lassen.
+- Im **Mietkonto** Soll und Ist vergleichen und bei Rückständen mahnen.
+- Beim **[Bankabgleich](https://docs.mietkartei.de/anleitungen/kontoauszuege-importieren/)** Umsätze aus CSV oder camt.053 nach Regeln zuordnen.
+- Im **Belegeingang** PDFs, Fotos und E-Rechnungen auslesen und Zahlungen abgleichen.
+- Per **DATEV-Export** Buchungen an den Steuerberater übergeben.
+- **Rendite und Cashflow** je Objekt auswerten und die Restschuld schätzen.
+- **[Nebenkostenabrechnung](https://docs.mietkartei.de/anleitungen/nebenkostenabrechnung/)** mit tagesgenauer Umlage und Prüfprotokoll als PDF erstellen.
+- Mit **[Umlageschlüsseln](https://docs.mietkartei.de/anleitungen/umlageschluessel/)** Kosten je Abrechnungskreis nach Fläche oder Verbrauch verteilen.
+- **Heizung und Warmwasser** getrennt abrechnen und CO₂-Kosten aufteilen.
+- Aus der **[Hausgeldabrechnung der WEG](https://docs.mietkartei.de/anleitungen/eigentumswohnung/)** umlagefähige Kosten übernehmen.
+- **Arbeitskosten** je Mieter nach § 35a EStG bescheinigen.
+- **[Anlage V](https://docs.mietkartei.de/anleitungen/steuer/)** mit AfA und Schuldzinsen vorbereiten und das Steuerberaterpaket herunterladen.
+- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** ohne Konto Abrechnungen abrufen, Zählerstände und Schäden melden.
+- **Termine** für [Wartungen](https://docs.mietkartei.de/anleitungen/wartung/) und Zählerablesungen per Link oder QR-Code vergeben.
+- **Dokumente** am Objekt oder Vertrag ablegen und [Serienbriefe](https://docs.mietkartei.de/anleitungen/serienbriefe/) erstellen.
+- **Aufgaben und Fristen** im Kalender abonnieren und [Benachrichtigungen](https://docs.mietkartei.de/anleitungen/benachrichtigungen/) einrichten.
+- Der **KI-Assistent** erklärt Funktionen und ändert Daten nur nach Bestätigung.
+- **Claude und ChatGPT** per [MCP-Server](https://docs.mietkartei.de/anleitungen/ki-assistenten/), eigene Programme per **REST-API** anbinden.
+- **Mitverwalter** einladen, Lesezugriff vergeben und Änderungen im Protokoll prüfen.
+- **[Excel und CSV importieren](https://docs.mietkartei.de/anleitungen/von-excel-umsteigen/)**, Daten und Dokumente **[als ZIP exportieren](https://docs.mietkartei.de/anleitungen/umziehen/)**.
 
 ## Ausprobieren und Preise
 
