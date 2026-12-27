@@ -38,7 +38,7 @@ app/node_modules/.bin/tsx verification/conformance.mts
 
 Der Bestand darf ein Vorzeichen haben. Neue Zinsen und Einbehalte sind nichtnegativ. Die Abrechnung ist zulässig, wenn der Bestand einschließlich neuer Zinsen positiv ist und die Einbehalte deckt. Einbehalte, Verrechnung und Auszahlung müssen diesen Betrag vollständig aufteilen. Verrechnung und Restschuld ergeben zusammen den Rückstand, wobei ein Guthaben als null Rückstand zählt. Ohne Zustimmung ist die Verrechnung null. Mit Zustimmung muss entweder die Restschuld oder die Auszahlung null sein.
 
-Der Abgleich umfasst auch Ablehnungen, mehrere Einbehalte bis zur Höchstzahl und einen Betrag an der Grenze der sicheren Ganzzahlen in JavaScript.
+Der Abgleich umfasst auch Ablehnungen, mehrere Einbehalte bis zur Höchstzahl und einen Betrag an der Grenze der sicheren Ganzzahlen in JavaScript. Z3 prüft, ob die Summe der zurückgegebenen Einzelbeträge mit der Eingabesumme und dem ausgewiesenen Gesamtbetrag übereinstimmt. Die [Datenbanktests](../app/src/lib/server/deposit-settlements.spec.ts) prüfen zusätzlich, dass der Server jeden Einbehalt einzeln bucht und nach der Auszahlung kein Kautionsbestand übrig bleibt.
 
 **Betriebskostenabrechnung** · [Vertrag](statement.smt2) · [Beweis](statement.proof.smt2) · [`approveLease`](../app/src/lib/domain/statement.ts)
 

@@ -62,13 +62,16 @@ function deposit(
 	);
 	if (!result.ok) return { inputs, details: { amounts }, observation: '(not accepted)' };
 	const f = result.figures;
+	// The server books the returned items individually. Sum them in integer cents in Z3.
+	const items = f.deductions.map((item) => cents(item.amount));
+	const itemTotal = items.length ? `(+ 0 ${items.join(' ')})` : '0';
 	return {
 		inputs,
 		details: { amounts },
 		observation: `(and
 			(valid ${cents(f.offset)} ${cents(f.payout)} ${cents(f.remaining)})
 			(= funds ${cents(f.available)}) (= debt ${cents(f.arrears)})
-			(= deducted ${cents(f.deducted)}) (= interest ${cents(f.newInterest)}))`
+			(= deducted ${cents(f.deducted)} ${itemTotal}) (= interest ${cents(f.newInterest)}))`
 	};
 }
 

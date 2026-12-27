@@ -393,16 +393,24 @@ test('settles the deposit of an ended lease and writes the letter', async ({ pag
 	).toBeChecked();
 	await expect(page.locator('.preview')).toContainText(/Auszahlung\s712,00\s€/);
 	await page.getByRole('button', { name: 'Weiterer Einbehalt' }).click();
-	await expect(page.locator('input[name="label2"]')).toBeVisible();
+	await page.locator('input[name="label2"]').fill('Ausstehende Betriebskosten');
+	await page.locator('input[name="amount2"]').fill('125,50');
+	// An unused row must not create another booking.
+	await page.getByRole('button', { name: 'Weiterer Einbehalt' }).click();
+	await expect(page.locator('.preview')).toContainText(/Auszahlung\s586,50\s€/);
 	await page.getByRole('button', { name: 'Kaution abrechnen' }).click();
 
-	await expect(page.getByText(/Abgerechnet am .*712,00\s€/)).toBeVisible();
+	await expect(page.getByText(/Abgerechnet am .*586,50\s€/)).toBeVisible();
 	const movements = page.getByRole('table', { name: 'Kautionsbewegungen' });
-	await expect(movements.getByText('Abrechnung')).toHaveCount(4);
+	await expect(movements.getByText('Abrechnung')).toHaveCount(5);
 	await expect(movements).toContainText('Einbehalt: Reparatur der Badtür');
+	await expect(
+		movements.getByRole('row', { name: /Einbehalt: Ausstehende Betriebskosten/ })
+	).toContainText(/125,50\s€/);
 	await page.getByRole('link', { name: 'Schreiben ansehen' }).click();
 	const letter = page.getByRole('dialog', { name: /Kautionsabrechnung vom/ });
 	await expect(letter).toContainText('Ihr Mietverhältnis');
+	await expect(letter).toContainText('Einbehalt: Ausstehende Betriebskosten');
 	await expect(letter).toContainText('Verrechnet mit dem Mietrückstand');
 	await letter.getByRole('button', { name: 'Vorschau schließen' }).click();
 
