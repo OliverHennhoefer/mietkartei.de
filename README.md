@@ -31,41 +31,41 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 
 ### Immobilien und Mietverhältnisse
 
-- Für **Häuser und Eigentumswohnungen** erfasst du Lage, Flächen, Zähler und Versicherungen. Auch Gewerbeeinheiten und Stellplätze kannst du vermieten.
-- Bei der **[Neuvermietung](https://docs.mietkartei.de/anleitungen/neuvermietung/)** buchen Interessenten ihre Besichtigung selbst. Du holst Selbstauskünfte per Link oder PDF ein, vergleichst Bewerber und übernimmst die Angaben in den Mietvertrag.
-- Beim **Mieterwechsel** erstellst du Übergabeprotokolle mit Fotos und rechnest die Kaution samt Zinsen ab.
-- Bei **Indexmiete** berechnet mietkartei die neue Miete nach dem Verbraucherpreisindex. Bei **Staffelmiete** erinnert dich die App an die nächste Erhöhung.
+- **Häuser, Eigentumswohnungen, Gewerbeeinheiten und Stellplätze** mit Flächen, Zählern und Versicherungen verwalten.
+- Bei der **[Neuvermietung](https://docs.mietkartei.de/anleitungen/neuvermietung/)** Besichtigungen buchen lassen, Selbstauskünfte einholen und Bewerber vergleichen.
+- Beim **Mieterwechsel** Übergabeprotokolle mit Fotos erstellen und Kautionen samt Zinsen abrechnen.
+- **Indexmieten** anhand des Verbraucherpreisindex berechnen und bei **Staffelmieten** an Erhöhungen erinnern lassen.
 
 ### Finanzen und Buchhaltung
 
-- Das **Mietkonto** zeigt Soll und Ist je Vertrag. Bei Rückständen erstellst du direkt dort Zahlungserinnerungen und Mahnungen mit Zahlungsfrist.
-- Für den **[Bankabgleich](https://docs.mietkartei.de/anleitungen/kontoauszuege-importieren/)** importierst du Kontoauszüge als CSV oder camt.053. mietkartei schlägt passende Verträge vor und ordnet wiederkehrende Umsätze nach deinen Regeln zu.
-- Der **Belegeingang** erkennt Rechnungsdaten in PDFs, Fotos und E-Rechnungen. Verknüpfst du etwa die Gasrechnung mit den monatlichen Abschlägen, siehst du, was noch offen ist.
-- Für den **DATEV-Export** buchst du Umsätze auf Gegenkonten und lädst den Buchungsstapel für deinen Steuerberater herunter.
-- Die **Auswertung** zeigt Einnahmen, Ausgaben, Rendite, Cashflow und Prognose je Objekt. Für die Anschlussfinanzierung schätzt mietkartei die Restschuld zum Ende der Zinsbindung.
+- Im **Mietkonto** Soll und Ist vergleichen, Rückstände erkennen und Mahnungen erstellen.
+- Beim **[Bankabgleich](https://docs.mietkartei.de/anleitungen/kontoauszuege-importieren/)** CSV oder camt.053 importieren und Umsätze nach Regeln zuordnen.
+- Im **Belegeingang** Rechnungsdaten aus PDFs, Fotos und E-Rechnungen auslesen und Zahlungen abgleichen.
+- Per **DATEV-Export** den Buchungsstapel an den Steuerberater weitergeben.
+- Die **Auswertung** zeigt Einnahmen, Ausgaben, Rendite, Cashflow und voraussichtliche Restschuld je Objekt.
 
 ### Nebenkosten und Steuern
 
-- Die **[Nebenkostenabrechnung](https://docs.mietkartei.de/anleitungen/nebenkostenabrechnung/)** berücksichtigt Mieterwechsel und Leerstand tagesgenau. Pro Mietvertrag erhältst du ein PDF mit Rechenweg und Prüfprotokoll.
-- Mit **[Umlageschlüsseln](https://docs.mietkartei.de/anleitungen/umlageschluessel/)** und Abrechnungskreisen verteilst du Betriebskosten nach Fläche, Personenzahl oder Verbrauch auf die betroffenen Einheiten.
-- Du kannst die Kosten für **Heizung und Warmwasser** trennen. Bei Erdgas und Heizöl teilt mietkartei die CO₂-Kosten zwischen Vermieter und Mieter auf.
-- Bei **[Eigentumswohnungen](https://docs.mietkartei.de/anleitungen/eigentumswohnung/)** erfasst du Miteigentumsanteile und liest die Hausgeldabrechnung der WEG als PDF ein. Die Erhaltungsrücklage bleibt von den umlagefähigen Kosten getrennt.
-- Die **Bescheinigung nach § 35a EStG** zeigt jedem Wohnungsmieter seinen Anteil an den erfassten Arbeitskosten, etwa für die Treppenhausreinigung.
-- Die **[Steuerübersicht für die Anlage V](https://docs.mietkartei.de/anleitungen/steuer/)** zeigt Mieteinnahmen, AfA, Schuldzinsen und Erhaltungsaufwendungen. Im Steuerberaterpaket findest du die Übersichten als PDF und CSV zusammen mit den Belegen aller Objekte.
+- **[Nebenkostenabrechnung](https://docs.mietkartei.de/anleitungen/nebenkostenabrechnung/)** als PDF mit Prüfprotokoll erstellen, Mieterwechsel und Leerstand tagesgenau berücksichtigen.
+- Mit **[Umlageschlüsseln](https://docs.mietkartei.de/anleitungen/umlageschluessel/)** und Abrechnungskreisen Kosten nach Fläche, Personenzahl oder Verbrauch verteilen.
+- **Heizung und Warmwasser** getrennt abrechnen und CO₂-Kosten zwischen Vermieter und Mieter aufteilen.
+- Für **[Eigentumswohnungen](https://docs.mietkartei.de/anleitungen/eigentumswohnung/)** die WEG-Hausgeldabrechnung als PDF einlesen und umlagefähige Kosten übernehmen.
+- **Bescheinigung nach § 35a EStG** über anteilige Arbeitskosten je Mieter erstellen.
+- Die **[Anlage V](https://docs.mietkartei.de/anleitungen/steuer/)** mit Einnahmen, AfA und Schuldzinsen vorbereiten und das Steuerberaterpaket herunterladen.
 
 ### Organisation und Mieterkommunikation
 
-- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** sehen Mieter ohne eigenes Konto ihre Abrechnungen und freigegebenen Dokumente. Sie können Belege anfragen, Zählerstände melden und Schäden mit Fotos dokumentieren.
-- In der **Terminvergabe** legst du Zeitfenster für [Wartungen](https://docs.mietkartei.de/anleitungen/wartung/) oder Zählerablesungen fest. Bewohner buchen per Link oder über den QR-Code auf dem Aushang.
-- **Dokumente** legst du am Objekt oder Mietvertrag ab. Aus einer Vorlage erstellst du [Serienbriefe](https://docs.mietkartei.de/anleitungen/serienbriefe/) mit persönlicher Anrede als PDF.
-- Abonniere **Aufgaben und Fristen** im eigenen Kalender. [Benachrichtigungen](https://docs.mietkartei.de/anleitungen/benachrichtigungen/) per E-Mail, Push oder Webhook erinnern dich an Abrechnungstermine und melden ausbleibende Mieten.
+- Im **[Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/)** können Mieter ohne Konto Abrechnungen einsehen, Zählerstände melden und Schäden mit Fotos dokumentieren.
+- **Terminvergabe** für [Wartungen](https://docs.mietkartei.de/anleitungen/wartung/) und Zählerablesungen per Link oder QR-Code anbieten.
+- **Dokumente** am Objekt oder Mietvertrag ablegen und [Serienbriefe](https://docs.mietkartei.de/anleitungen/serienbriefe/) als PDF erstellen.
+- **Aufgaben und Fristen** im Kalender abonnieren und [Benachrichtigungen](https://docs.mietkartei.de/anleitungen/benachrichtigungen/) per E-Mail, Push oder Webhook erhalten.
 
 ### KI, Schnittstellen und Datenhoheit
 
-- Der optionale **KI-Assistent in der App** erklärt die Bedienung. Mit Leserechten zeigt er dir etwa, wer im Rückstand ist. Mit Schreibrechten führt er Änderungen erst nach deiner Bestätigung aus.
-- Über den **[MCP-Server](https://docs.mietkartei.de/anleitungen/ki-assistenten/)** bindest du Claude oder ChatGPT an, über die **REST-API** eigene Programme.
-- **Mitverwalter** können Mietverträge und Buchungen bearbeiten. Deinem Steuerberater kannst du Lesezugriff geben. Im Protokoll siehst du, wer was geändert hat.
-- Deinen Bestand kannst du **[aus Excel oder CSV übernehmen](https://docs.mietkartei.de/anleitungen/von-excel-umsteigen/)** und mit allen Dokumenten als **[ZIP exportieren](https://docs.mietkartei.de/anleitungen/umziehen/)**.
+- Der **KI-Assistent** erklärt die App und ändert Daten nur mit Schreibrechten und Bestätigung.
+- Claude und ChatGPT per **[MCP-Server](https://docs.mietkartei.de/anleitungen/ki-assistenten/)** anbinden, eigene Programme per **REST-API**.
+- **Mitverwalter** einladen, Lesezugriff für Steuerberater vergeben und Änderungen im Protokoll nachvollziehen.
+- Bestand **[aus Excel oder CSV übernehmen](https://docs.mietkartei.de/anleitungen/von-excel-umsteigen/)** und samt Dokumenten **[als ZIP exportieren](https://docs.mietkartei.de/anleitungen/umziehen/)**.
 
 ## Ausprobieren und Preise
 
@@ -73,7 +73,7 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 - **[Selbst hosten](https://docs.mietkartei.de/selbst-hosten/)** kannst du mietkartei kostenlos mit Docker oder im eigenen Cloudflare-Konto für rund 5 US-Dollar im Monat. Auf deiner eigenen Instanz kannst du den [automatischen Bankabruf](https://docs.mietkartei.de/selbst-hosten/#bankabruf) über Enable Banking einrichten.
 
   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OliverHennhoefer/mietkartei.de)
-- Auf **[app.mietkartei.de](https://app.mietkartei.de/anmelden)** testest du mietkartei 30 Tage kostenlos. Danach kostet das Abo [5 € im Monat oder 45 € im Jahr](https://mietkartei.de/preise/), unabhängig von der Zahl der Wohnungen. Keine Werbung, kein Datenverkauf.
+- Beim **[Hosting-Abo](https://app.mietkartei.de/anmelden)** übernehmen wir Einrichtung, Betrieb und Updates. 30 Tage kostenlos testen, danach [5 € im Monat oder 45 € im Jahr](https://mietkartei.de/preise/) für beliebig viele Wohnungen. Keine Werbung, kein Datenverkauf.
 
 ## Mitmachen
 
