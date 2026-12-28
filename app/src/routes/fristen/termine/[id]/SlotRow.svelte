@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { slotEnd } from '#lib/domain/appointments.ts';
@@ -17,6 +18,8 @@
 	} = $props();
 
 	const manage = $derived(open && !viewer);
+	// Preserve the day selected from the task list when the action refreshes the schedule.
+	const dayQuery = $derived(page.url.searchParams.has('tag') ? `tag=${slot.day}&` : '');
 	const available = $derived(open && !slot.past && slot.free > 0);
 	const multiple = $derived(slot.booked.length > 1);
 	const expandable = $derived(
@@ -73,7 +76,7 @@
 						{/if}
 						{#if manage}
 							<ConfirmButton
-								action="?/cancelBooking"
+								action="?{dayQuery}/cancelBooking"
 								label="Stornieren"
 								tone="secondary"
 								small
@@ -86,7 +89,7 @@
 				{/each}
 			</ul>
 		{:else if manage}
-			<form method="POST" action="?/deleteSlot" use:enhance>
+			<form method="POST" action="?{dayQuery}/deleteSlot" use:enhance>
 				<input type="hidden" name="slotId" value={slot.id} />
 				<button type="submit" class="secondary small" aria-label="Termin {slot.label} löschen"
 					>Löschen</button

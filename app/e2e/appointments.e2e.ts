@@ -303,6 +303,17 @@ test('one task reminder opens the right day and group bookings expand together',
 	await expect(slot.getByText('Lea Haas')).toBeVisible();
 	await expect(slot.getByText('Ben Haas')).toBeVisible();
 	await expect(slot.getByRole('button', { name: 'Stornieren' })).toHaveCount(2);
+	page.once('dialog', (dialog) => dialog.accept());
+	await slot
+		.locator('li')
+		.filter({ hasText: 'Ben Haas' })
+		.getByRole('button', { name: 'Stornieren' })
+		.click();
+	await expect(group.locator(':scope > summary')).toContainText('2 Buchungen');
+	await expect(slot.getByText('Ben Haas')).toHaveCount(0);
+	await expect(slot.getByText('Lea Haas')).toBeVisible();
+	await page.goto('/aufgaben');
+	await expect(reminder).toContainText('10:00–11:30 Uhr · 2 Buchungen');
 });
 
 test.describe('without JavaScript', () => {
