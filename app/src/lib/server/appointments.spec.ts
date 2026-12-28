@@ -124,6 +124,43 @@ describe('appointments lifecycle & slots', () => {
 		expect(await remaining(morning)).toEqual([]);
 	});
 
+	it('keeps the latest end time when overlapping slots end earlier', async () => {
+		const { appointment, code } = await setupAppointment(false);
+		await addAppointmentSlots(
+			db,
+			contextA,
+			appointment.id,
+			block({ date: '2026-11-18', from: '09:00', to: '10:00', minutes: 60 })
+		);
+		await addAppointmentSlots(
+			db,
+			contextA,
+			appointment.id,
+			block({ date: '2026-11-18', from: '09:15', to: '09:30', minutes: 15 })
+		);
+		const slots = (await listAppointmentSlots(db, 'a', appointment.id)).filter((slot) =>
+			slot.startsAt.startsWith('2026-11-18')
+		);
+		const longSlot = await bookAppointment(db, code, guest(slots[0].id));
+		const innerSlot = await bookAppointment(
+			db,
+			code,
+			guest(slots[1].id, { firstName: 'Ben', email: null })
+		);
+		if (!longSlot.ok || !innerSlot.ok) throw new Error('expected two bookings');
+		expect(await upcomingAppointmentDays(db, 'a', '2026-11-18T08:00')).toEqual([
+			{
+				id: appointment.id,
+				title: appointment.title,
+				propertyId: null,
+				day: '2026-11-18',
+				from: '09:00',
+				to: '10:00',
+				bookings: 2
+			}
+		]);
+	});
+
 	it('creates, updates, lists, closes and deletes a Terminvergabe cleanly', async () => {
 		const { appointment } = await setupAppointment();
 		expect(appointment.bookingCode).toBeTruthy();
