@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { untrack } from 'svelte';
 	import {
 		heatingCostModelLabels,
 		heatingCostValueLabels,
@@ -68,6 +69,40 @@
 			hint: tenant.email ?? undefined
 		}))
 	);
+	const tenantName = (id: string) =>
+		tenantOptions.find((option) => option.value === id)?.label ??
+		(mode === 'create' ? newTenantLabel(id) : undefined);
+	const initial = untrack(() => {
+		const ids = [
+			...new Set((values.tenantIds ?? '').split(',').filter((id) => id && tenantName(id)))
+		];
+		const named = mode === 'create' || values.named === 'on';
+		const mainIds = values.named ? (values.mainTenantIds ?? '').split(',').filter(Boolean) : ids;
+		return {
+			ids,
+			named,
+			mainIds,
+			contact: values.contactTenantId ?? '',
+			persons: values.persons ? Number(values.persons) : ids.length || 1,
+			fixedPersons: mode === 'edit' || !!values.persons
+		};
+	});
+	let selectedIds = $state(initial.ids);
+	let named = $state(initial.named);
+	let mainIds = $state(initial.mainIds);
+	let contact = $state(initial.contact);
+	let persons = $state(initial.persons);
+	let fixedPersons = initial.fixedPersons;
+
+	function changeTenants(ids: string[]) {
+		mainIds = ids.filter(
+			(id) => ids.length === 1 || mainIds.includes(id) || !selectedIds.includes(id)
+		);
+		selectedIds = ids;
+		if (!ids.includes(contact)) contact = '';
+		if (!fixedPersons) persons = ids.length || 1;
+	}
+
 	const unitOptions = $derived(
 		units.map(({ unit, property }) => ({
 			value: unit.id,
@@ -145,16 +180,68 @@
 			name="tenantIds"
 			label="Mieter"
 			options={tenantOptions}
-			selected={(values.tenantIds ?? '').split(',').filter(Boolean)}
+			selected={initial.ids}
+			onchange={changeTenants}
 			placeholder={mode === 'create' ? 'Mieter suchen oder neu eintippen …' : 'Mieter suchen …'}
 			empty="Kein Mieter gefunden."
 			hint={mode === 'create'
-				? 'Der erste Mieter ist der Hauptmieter: Briefe, Abrechnungen und Listen nennen nur ihn, oder „Familie …“, wenn alle denselben Nachnamen haben. Weitere wählst du einfach dazu. Wen es noch nicht gibt, tippst du mit Vor- und Nachnamen ein; er wird mit dem Vertrag angelegt.'
-				: 'Der erste Mieter ist der Hauptmieter: Briefe, Abrechnungen und Listen nennen nur ihn, oder „Familie …“, wenn alle denselben Nachnamen haben. Weitere wählst du einfach dazu.'}
+				? 'Du kannst mehrere Personen auswählen. Neue Mieter legst du mit Vor- und Nachnamen direkt hier an.'
+				: 'Entferne nur versehentlich eingetragene Personen. Ein- und Austritte erfasst du in der Vertragsübersicht.'}
 			error={errors.tenantIds}
 			create={mode === 'create' ? newTenantOption : undefined}
 			labelOf={mode === 'create' ? newTenantLabel : undefined}
 		/>
+		{#if selectedIds.length > 1}
+			<div class="form-wide roles">
+				{#if !initial.named}
+					<label class="inline">
+						<input type="checkbox" bind:checked={named} />
+						Hauptmieter selbst festlegen und namentlich anschreiben
+					</label>
+				{/if}
+				{#if named}
+					<fieldset>
+						<legend>Hauptmieter</legend>
+						<p class="muted small">
+							Briefe und Abrechnungen nennen alle ausgewählten Personen, solange sie Vertragspartei
+							sind. Auch bei gleichem Nachnamen steht jeder Name einzeln im Schreiben.
+						</p>
+						{#each selectedIds as id (id)}
+							<label class="inline">
+								<input type="checkbox" name="mainTenantIds" value={id} bind:group={mainIds} />
+								{tenantName(id)}
+							</label>
+						{/each}
+						{#if errors.mainTenantIds}<span class="error">{errors.mainTenantIds}</span>{/if}
+					</fieldset>
+				{:else}
+					<p class="muted small">
+						Die bisherige Anrede bleibt erhalten. Bei gleichem Nachnamen schreibt mietkartei die
+						Familie an, sonst den bisherigen Hauptmieter.
+					</p>
+				{/if}
+				<Field
+					label="Ansprechpartner (optional)"
+					error={errors.contactTenantId}
+					hint="Die Postanschrift und die E-Mail-Adresse für die Einladung ins Mieterportal haben Vorrang. Die Auswahl ändert nicht, wer im Brief genannt wird."
+				>
+					<select name="contactTenantId" bind:value={contact}>
+						<option value="">Kein Ansprechpartner</option>
+						{#each selectedIds as id (id)}
+							<option value={id}>{tenantName(id)}</option>
+						{/each}
+					</select>
+				</Field>
+			</div>
+		{:else}
+			{#if named && selectedIds.length}<input
+					type="hidden"
+					name="mainTenantIds"
+					value={selectedIds[0]}
+				/>{/if}
+			<input type="hidden" name="contactTenantId" value={contact} />
+		{/if}
+		{#if named}<input type="hidden" name="named" value="on" />{/if}
 		<Field label="Beginn" error={errors.startDate}>
 			<input
 				name="startDate"
@@ -201,14 +288,15 @@
 		<Field
 			label="Personen bei Einzug"
 			error={errors.persons}
-			hint="Für den Umlageschlüssel nach Personen."
+			hint="Für die Betriebskosten zählt die tatsächliche Belegung. Passe den Vorschlag an, wenn mehr oder weniger Personen einziehen."
 		>
 			<input
 				name="persons"
 				type="number"
 				min="0"
 				max="20"
-				defaultValue={values.persons || '1'}
+				bind:value={persons}
+				oninput={() => (fixedPersons = true)}
 				aria-invalid={invalid('persons')}
 			/>
 		</Field>
@@ -476,3 +564,25 @@
 		<a href={cancelHref} class="button secondary">Abbrechen</a>
 	</div>
 </form>
+
+<style>
+	.roles,
+	.roles fieldset {
+		display: grid;
+		gap: 0.75rem;
+		min-width: 0;
+	}
+	.roles fieldset {
+		border: 0;
+		padding: 0;
+		margin: 0;
+	}
+	.roles legend {
+		font-weight: 600;
+		padding: 0;
+		margin-bottom: 0.25rem;
+	}
+	.roles label {
+		overflow-wrap: anywhere;
+	}
+</style>

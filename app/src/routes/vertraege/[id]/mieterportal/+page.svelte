@@ -6,7 +6,7 @@
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import Statements from './Statements.svelte';
 	import { dayOf, formatDate } from '#lib/dates.ts';
-	import { leaseTenantName } from '#lib/domain/addressee.ts';
+	import { contactOrder, leaseTenantName } from '#lib/domain/addressee.ts';
 	import { PORTAL_MONTHS_AFTER_END } from '#lib/domain/tenant-portal.ts';
 	import { qrPath } from '#lib/domain/qr.ts';
 	import { formatNumber } from '#lib/format.ts';
@@ -18,7 +18,11 @@
 	const linkUrl = $derived(form && 'linkUrl' in form ? (form.linkUrl ?? '') : '');
 	const qr = $derived(linkUrl ? qrPath(linkUrl) : undefined);
 	const names = $derived(leaseTenantName(data.lease.tenants) ?? '');
-	const email = $derived(data.lease.tenants.map((tenant) => tenant.email).find(Boolean) ?? '');
+	const email = $derived(
+		contactOrder(data.lease.tenants)
+			.map((tenant) => tenant.email)
+			.find(Boolean) ?? ''
+	);
 	const mail = $derived(
 		linkUrl
 			? `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Ihr Mieterportal für ${data.lease.unit.name}`)}&body=${encodeURIComponent(

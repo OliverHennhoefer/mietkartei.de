@@ -27,6 +27,8 @@ import { storeDocument } from './documents';
 import { exportJson, type ExportData } from './export';
 import { currentSchema } from './export-upgrades';
 import { ensureCharges } from './ledger';
+import { getLease, leaseInputOf } from './leases';
+import { leaseTenantName } from '../domain/addressee';
 import { QUOTAS } from './quotas';
 import { canRestore, gunzipText, restoreDocument, restoredTables, restoreExport } from './restore';
 import { storageKey } from './storage';
@@ -37,6 +39,7 @@ import {
 	memoryStorage,
 	seedCostItem,
 	seedLease,
+	seedTenant,
 	seedUnit,
 	testDatabase
 } from './testing';
@@ -79,6 +82,36 @@ async function seedSource() {
 }
 
 describe('restoreExport', () => {
+	it('round trips the roles of a shared lease and reads exports from before party roles', async () => {
+		const { unitId } = await seedUnit(source, 'a');
+		const anna = await seedTenant(source, 'a', { firstName: 'Anna', lastName: 'Blau' });
+		const ben = await seedTenant(source, 'a', { firstName: 'Ben', lastName: 'Blau' });
+		const leaseId = await seedLease(source, 'a', unitId, {
+			tenantIds: [ben, anna],
+			mainTenantIds: [anna, ben],
+			contactTenantId: ben
+		});
+		const data = await collect(source, 'a');
+		expect(await restoreExport(target, contextB, data)).toMatchObject({ ok: true });
+		const restored = (await getLease(target, 'b', leaseId))!;
+		expect(leaseTenantName(restored.tenants)).toBe('Anna Blau, Ben Blau');
+		expect(leaseInputOf(restored).contactTenantId).toBe(ben);
+
+		const old = await collect(source, 'a');
+		old.schema = '0102_paperless_imports';
+		old.tables.leases[0].mainTenantId = ben;
+		for (const row of old.tables.lease_tenants) {
+			delete row.isMainTenant;
+			delete row.isContact;
+		}
+		const olderTarget = await testDatabase();
+		expect(await restoreExport(olderTarget, contextB, old)).toMatchObject({ ok: true });
+		const legacy = (await getLease(olderTarget, 'b', leaseId))!;
+		expect(leaseTenantName(legacy.tenants)).toBe('Familie Blau');
+		expect(legacy.tenants[0].id).toBe(ben);
+		expect(leaseInputOf(legacy).contactTenantId).toBeUndefined();
+	});
+
 	it('carries a legacy recipient from an older export exactly once', async () => {
 		const iban = 'DE89370400440532013000';
 		await source

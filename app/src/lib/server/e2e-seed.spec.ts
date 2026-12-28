@@ -54,7 +54,7 @@ describe('seed lease', () => {
 			persons: 2
 		});
 		expect(await db.select().from(leaseTenants)).toEqual([
-			{ leaseId, tenantId, joinedOn: null, leftOn: null }
+			{ leaseId, tenantId, joinedOn: null, leftOn: null, isMainTenant: null, isContact: false }
 		]);
 
 		const history = await db.select().from(rentChanges).where(eq(rentChanges.leaseId, leaseId));
