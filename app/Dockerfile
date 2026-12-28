@@ -3,7 +3,7 @@
 # the documentation the chat assistant answers from:
 #   docker build -f app/Dockerfile -t mietkartei .
 
-FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /src/app
 COPY app/package.json app/package-lock.json ./
 # better-sqlite3 ships prebuilt binaries, but some npm versions still try to compile it with
@@ -21,7 +21,7 @@ COPY website/ratgeber /src/website/ratgeber
 COPY app ./
 RUN DEPLOY_TARGET=node npm run build && npm prune --omit=dev
 
-FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 ENV NODE_ENV=production \
 	PORT=3000 \
 	DATABASE_PATH=/data/mietkartei.db \
