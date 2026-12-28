@@ -229,6 +229,24 @@ test('ignores a transaction and reopens it', async ({ page }) => {
 	await expect(card(page, `Hausmeister ${suffix}`)).toHaveCount(1);
 });
 
+test.describe('without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('reopens an ignored transaction and keeps the status filter', async ({ page }) => {
+		await page.goto('/bank?status=all');
+		const outgoing = card(page, `Hausmeister ${suffix}`);
+		await outgoing.getByRole('button', { name: 'Ignorieren' }).click();
+		await expect(outgoing).toContainText('Ignoriert');
+		await page.getByRole('button', { name: 'Rückgängig' }).click();
+		await expect(page.getByText('Der Umsatz ist wieder offen.')).toBeVisible();
+		await expect(outgoing.getByRole('button', { name: 'Ignorieren' })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Alle', exact: true })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+	});
+});
+
 test('books an outgoing line as an expense and undoes it', async ({ page }) => {
 	// A single property is preselected. Exercise the multi-property form even on a fresh database.
 	await seedRows(page.request, 'properties', [

@@ -39,9 +39,15 @@
 		};
 	}
 
-	// Actions keep the filter: a submission lands on the page it was sent from, query and all.
+	// A native POST leaves e.g. /ignore in the URL. SvelteKit runs the first named action,
+	// so keep the filters but drop the previous action before adding the next one.
+	const query = $derived(
+		new URLSearchParams(
+			[...page.url.searchParams].filter(([key]) => !key.startsWith('/'))
+		).toString()
+	);
 	function action(name: string): string {
-		return page.url.search ? `${page.url.search}&/${name}` : `?/${name}`;
+		return query ? `?${query}&/${name}` : `?/${name}`;
 	}
 
 	// The action's answer belongs to one row: errors and values are shown in that row only.
