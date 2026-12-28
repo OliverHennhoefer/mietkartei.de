@@ -88,9 +88,12 @@ describe('chunk', () => {
 describe('rowsPerStatement', () => {
 	it('keeps rows × columns below the 100 bound parameters of D1', async () => {
 		const { bankTransactions, leaseTenants } = await import('./schema');
-		const columns = Object.keys(bankTransactions).length;
-		expect(rowsPerStatement(bankTransactions) * columns).toBeLessThanOrEqual(100);
-		expect(rowsPerStatement(leaseTenants)).toBe(25);
+		for (const table of [bankTransactions, leaseTenants]) {
+			const columns = Object.keys(table).length;
+			const rows = rowsPerStatement(table);
+			expect(rows * columns).toBeLessThanOrEqual(100);
+			expect((rows + 1) * columns).toBeGreaterThan(100);
+		}
 	});
 });
 

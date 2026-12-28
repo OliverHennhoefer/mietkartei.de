@@ -28,7 +28,7 @@ import {
 	units
 } from './db/schema';
 import { ensureCharges, listBalances } from './ledger';
-import { getLease } from './leases';
+import { getLease, leaseInputOf, updateLease, updateLeaseParty } from './leases';
 import { leaseEndChecks } from './tenant-turnover';
 import { QUOTAS } from './quotas';
 import { reminderState } from './reminders';
@@ -1800,6 +1800,60 @@ describe('account isolation', () => {
 });
 
 describe('statementLetter', () => {
+	it('freezes all main tenants and the separate contact when approving one shared statement', async () => {
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		const leaseId = leaseIds.eg;
+		const [anna, contact] = await db
+			.insert(tenants)
+			.values([
+				{ accountId: 'a', firstName: 'Anna', lastName: 'Müller', salutation: 'Frau' },
+				{
+					accountId: 'a',
+					firstName: 'Ben',
+					lastName: 'Kontakt',
+					street: 'Weg 12',
+					city: 'Hamburg',
+					postalCode: '20095'
+				}
+			])
+			.returning({ id: tenants.id });
+		const input = leaseInputOf((await getLease(db, 'a', leaseId))!);
+		expect(
+			await updateLease(db, contextA, leaseId, {
+				...input,
+				tenantIds: [...input.tenantIds, anna.id, contact.id],
+				mainTenantIds: [...input.tenantIds, anna.id],
+				contactTenantId: contact.id
+			})
+		).toEqual({ ok: true });
+		const id = await draft(db, propertyId);
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toMatchObject({ ok: true });
+		const letter = async () => statementLetter((await getLeaseResult(db, 'a', id, leaseId))!);
+		const approved = await letter();
+		expect(approved.recipient).toEqual([
+			'Frau Anna Müller',
+			'Herr Max Müller',
+			'Weg 12',
+			'20095 Hamburg'
+		]);
+		expect(JSON.stringify(approved.blocks)).toContain(
+			'Guten Tag Frau Anna Müller, Herr Max Müller,'
+		);
+		for (const tenantId of [anna.id, contact.id]) {
+			expect(
+				await updateLeaseParty(db, contextA, leaseId, tenantId, { joinedOn: null, leftOn: today() })
+			).toEqual({ ok: true });
+		}
+		travelTo('2026-06-16');
+		const live = (await loadStatementInput(db, 'a', propertyId, period))!;
+		expect(live.leases.find((l) => l.id === leaseId)?.tenants.map((t) => t.firstName)).toEqual([
+			'Max'
+		]);
+		expect(await letter()).toEqual(approved);
+	});
+
 	it('prints the frozen result with the four elements of a valid statement', async () => {
 		const { propertyId, leaseIds } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);
