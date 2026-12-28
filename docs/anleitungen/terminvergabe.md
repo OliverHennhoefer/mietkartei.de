@@ -26,13 +26,21 @@ Betreibst du mietkartei selbst, teste den QR-Code vor dem Aushang auf einem Hand
 
 ## Was sehen die Bewohner?
 
-Über den Link oder den QR-Code wählen sie einen freien Termin, tragen Vor- und Nachnamen sowie E-Mail-Adresse oder Telefonnummer ein und bestätigen die Buchung. Eine Wohnungsangabe ist freiwillig. Sie brauchen kein mietkartei-Konto.
+Über den Link oder den QR-Code wählen sie einen freien Termin, tragen Vor- und Nachnamen ein und bestätigen die Buchung. E-Mail-Adresse, Telefonnummer und Hinweise zur Wohnung sind freiwillig. Sie brauchen kein mietkartei-Konto.
+
+Mit einer E-Mail-Adresse oder Telefonnummer kannst du die Bewohner bei Änderungen erreichen. Mit derselben E-Mail-Adresse oder Telefonnummer lässt sich nur ein Termin pro Terminvergabe buchen. Ohne Kontaktdaten kann mietkartei eine doppelte Buchung derselben Person nicht erkennen.
 
 Nach der Buchung können sie mit **In den Kalender** eine Kalenderdatei herunterladen. Für Änderungen brauchen sie den **persönlichen Link** auf der Bestätigungsseite. Bitte sie, ihn über **Link kopieren** zu sichern oder die Seite als Lesezeichen zu speichern. Über diese Seite können sie einen freien Ersatztermin wählen oder absagen.
 
 ## Buchungen prüfen und abschließen
 
-In der Terminvergabe siehst du unter **Zeitfenster**, wer gebucht hat. Wenn du einen Termin stornierst, informiere die betroffene Person.
+Unter **Zeitfenster** siehst du für jeden Tag die Anzahl der Termine, Buchungen und noch freien Plätze. Klappe den Tag auf, um die Uhrzeiten und Namen zu sehen. Bei bis zu fünf Terminen ist die Liste bereits aufgeklappt.
+
+Eine Sprechblase neben dem Namen zeigt dir, dass ein Hinweis vorliegt. Klappe die Uhrzeit auf, um den Hinweis zu lesen, die angegebenen Kontaktdaten zu sehen oder die Buchung zu stornieren. Haben mehrere Personen dieselbe Uhrzeit gebucht, siehst du dort alle Namen und kannst jede Buchung einzeln stornieren.
+
+Unter **Aufgaben** erscheint für heute und morgen je ein Hinweis pro Terminvergabe und Tag. Er fasst die laufenden und noch anstehenden Buchungen zusammen. Ein Klick öffnet den passenden Tag. Sobald der letzte gebuchte Termin vorbei ist oder alle Buchungen abgesagt sind, entfällt der Hinweis beim nächsten Aufruf.
+
+Wenn du einen Termin stornierst, informiere die betroffene Person.
 
 - **Link sperren** stoppt neue Buchungen. Vorhandene Buchungen bleiben bestehen.
 - **Neuen Link erstellen** macht frühere Links zur Terminbuchung und die zugehörigen QR-Codes ungültig. Ersetze den Aushang.

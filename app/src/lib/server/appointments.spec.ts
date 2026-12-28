@@ -24,6 +24,7 @@ import {
 	moveAppointmentBooking,
 	resetAppointmentNoticeText,
 	revokeAppointmentLink,
+	upcomingAppointmentDays,
 	updateAppointment,
 	updateAppointmentNoticeText
 } from './appointments';
@@ -83,6 +84,83 @@ async function setupAppointment(withProperty = true) {
 }
 
 describe('appointments lifecycle & slots', () => {
+	it('groups remaining bookings by schedule and day without creating tasks or loading guest details', async () => {
+		const { appointment, code, slots } = await setupAppointment();
+		await addAppointmentSlots(
+			db,
+			contextA,
+			appointment.id,
+			block({ date: '2026-11-18', capacity: 2 })
+		);
+		const [, , , next] = await listAppointmentSlots(db, 'a', appointment.id);
+		const first = await bookAppointment(db, code, guest(slots[0].id));
+		const second = await bookAppointment(db, code, guest(slots[2].id, { firstName: 'Ben' }));
+		const third = await bookAppointment(db, code, guest(next.id, { email: null, phone: null }));
+		if (!first.ok || !second.ok || !third.ok) throw new Error('expected three bookings');
+		const remaining = (minute: string) => upcomingAppointmentDays(db, 'a', minute);
+		const morning = '2026-11-17T09:10';
+		const schedule = {
+			id: appointment.id,
+			title: appointment.title,
+			propertyId: appointment.propertyId
+		};
+		const today = { ...schedule, day: '2026-11-17', from: '09:00', to: '09:45', bookings: 2 };
+		const tomorrow = { ...schedule, day: '2026-11-18', from: '09:00', to: '09:15', bookings: 1 };
+		expect(await upcomingAppointmentDays(db, 'b', morning)).toEqual([]);
+		expect(await remaining('2026-11-15T12:00')).toEqual([]);
+		expect(await remaining('2026-11-16T12:00')).toEqual([today]);
+		expect(await remaining(morning)).toEqual([today, tomorrow]);
+		expect(await remaining('2026-11-17T09:15')).toEqual([
+			{ ...today, from: '09:30', bookings: 1 },
+			tomorrow
+		]);
+		expect(await remaining('2026-11-17T09:45')).toEqual([tomorrow]);
+
+		expect(await moveAppointmentBooking(db, second.token, next.id)).toEqual({ ok: true });
+		expect(await cancelAppointmentBooking(db, first.token)).toBe(true);
+		await revokeAppointmentLink(db, contextA, appointment.id);
+		expect(await remaining(morning)).toEqual([{ ...tomorrow, bookings: 2 }]);
+		await closeAppointment(db, contextA, appointment.id);
+		expect(await remaining(morning)).toEqual([]);
+	});
+
+	it('keeps the latest end time when overlapping slots end earlier', async () => {
+		const { appointment, code } = await setupAppointment(false);
+		await addAppointmentSlots(
+			db,
+			contextA,
+			appointment.id,
+			block({ date: '2026-11-18', from: '09:00', to: '10:00', minutes: 60 })
+		);
+		await addAppointmentSlots(
+			db,
+			contextA,
+			appointment.id,
+			block({ date: '2026-11-18', from: '09:15', to: '09:30', minutes: 15 })
+		);
+		const slots = (await listAppointmentSlots(db, 'a', appointment.id)).filter((slot) =>
+			slot.startsAt.startsWith('2026-11-18')
+		);
+		const longSlot = await bookAppointment(db, code, guest(slots[0].id));
+		const innerSlot = await bookAppointment(
+			db,
+			code,
+			guest(slots[1].id, { firstName: 'Ben', email: null })
+		);
+		if (!longSlot.ok || !innerSlot.ok) throw new Error('expected two bookings');
+		expect(await upcomingAppointmentDays(db, 'a', '2026-11-18T08:00')).toEqual([
+			{
+				id: appointment.id,
+				title: appointment.title,
+				propertyId: null,
+				day: '2026-11-18',
+				from: '09:00',
+				to: '10:00',
+				bookings: 2
+			}
+		]);
+	});
+
 	it('creates, updates, lists, closes and deletes a Terminvergabe cleanly', async () => {
 		const { appointment } = await setupAppointment();
 		expect(appointment.bookingCode).toBeTruthy();

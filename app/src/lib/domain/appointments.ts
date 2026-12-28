@@ -132,13 +132,13 @@ function landlordLine(landlord: Landlord): string {
 }
 
 /**
- * Datenschutzhinweis for general Terminvergaben (Art. 13 DSGVO): why name, contact and optional
- * unit/note are collected and who is responsible.
+ * Datenschutzhinweis for general Terminvergaben (Art. 13 DSGVO): how the guest's name and
+ * optional details are used and who is responsible.
  */
 export function appointmentPrivacyNotice(landlord: Landlord): string[] {
 	return [
 		`Verantwortlich für Ihre Angaben ist ${landlordLine(landlord) || 'der Vermieter'}.`,
-		'Ihr Name, Ihre Kontaktdaten sowie ein eventueller Hinweis zur Wohnung dienen ausschließlich dazu, den Termin zu koordinieren und Sie bei Rückfragen oder Änderungen zu erreichen (Art. 6 Abs. 1 lit. b bzw. lit. f DSGVO).',
+		'Ihr Name, freiwillig angegebene Kontaktdaten und ein eventueller Hinweis zur Wohnung dienen ausschließlich dazu, den Termin zu koordinieren und Sie bei Rückfragen oder Änderungen zu erreichen (Art. 6 Abs. 1 lit. b bzw. lit. f DSGVO).',
 		'Der Vermieter speichert die Angaben in der Mietverwaltung mietkartei. Der Betreiber der Software und dessen Hosting-Anbieter verarbeiten sie nur im Auftrag des Vermieters (Art. 28 DSGVO). Sagen Sie den Termin ab oder löscht der Vermieter die Terminvergabe, werden Ihre Angaben sofort entfernt.',
 		'Sie haben das Recht auf Auskunft, Berichtigung, Löschung und Einschränkung der Verarbeitung sowie auf Widerspruch (Art. 15 bis 21 DSGVO). Wenden Sie sich dazu an den Vermieter. Sie können sich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren.'
 	];

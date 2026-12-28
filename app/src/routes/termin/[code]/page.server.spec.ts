@@ -65,9 +65,27 @@ describe('/termin/[code] and /termin/buchung/[token]', () => {
 		expect(
 			await run(actions.default, {
 				params: { code },
-				form: { slotId: slots[0].id, firstName: 'Anna', lastName: 'Weber', email: '', phone: '' }
+				form: { slotId: slots[0].id, firstName: 'Anna', lastName: '' }
 			})
-		).toMatchObject({ fail: 400, data: { errors: { email: expect.any(String) } } });
+		).toMatchObject({ fail: 400, data: { errors: { lastName: expect.any(String) } } });
+	});
+
+	it('accepts a name alone and keeps the slot reserved until the guest cancels', async () => {
+		const { id, code, slots } = await offer();
+		const form = { slotId: slots[0].id, firstName: 'Anna', lastName: 'Weber' };
+		const booked = (await run(actions.default, { params: { code }, form })) as { redirect: string };
+		expect(booked.redirect).toMatch(/^\/termin\/buchung\/[A-Za-z0-9_-]+\?gebucht$/);
+		const [slot] = await listAppointmentSlots(db, 'a', id);
+		expect(slot).toMatchObject({
+			free: 0,
+			booked: [{ name: 'Anna Weber', email: null, phone: null }]
+		});
+		expect(await run(actions.default, { params: { code }, form })).toMatchObject({ fail: 409 });
+		const token = booked.redirect.split('/')[3].split('?')[0];
+		expect(await run(ownActions.cancel, { params: { token } })).toEqual({
+			data: { cancelled: true }
+		});
+		expect((await listAppointmentSlots(db, 'a', id))[0].free).toBe(1);
 	});
 
 	it('books a slot without leaking other guests, serves ICS, moves and cancels cleanly', async () => {

@@ -1,5 +1,19 @@
-import { and, asc, eq, gt, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
-import { dayOf, formatDate, localMinute } from '../dates';
+import {
+	and,
+	asc,
+	count,
+	eq,
+	gt,
+	gte,
+	isNotNull,
+	isNull,
+	lt,
+	ne,
+	notExists,
+	or,
+	sql
+} from 'drizzle-orm';
+import { addDays, dayOf, formatDate, localMinute } from '../dates';
 import { clock, occupiedByDay, previewDay, type AppointmentPlan } from '../domain/appointment-plan';
 import {
 	appointmentLinkExpired,
@@ -40,7 +54,7 @@ import { assertQuota } from './quotas';
 // Terminvergabe: general self-service appointment booking (e.g. annual smoke detector checks,
 // heating maintenance, meter readings). Each Terminvergabe carries a random booking code so the
 // landlord can print or update an editable Aushang PDF with a QR code at any time, and can lock
-// or rotate the link whenever needed. Guests book with name, contact and an optional unit/note
+// or rotate the link whenever needed. Guests book with their name and optional contact details or note
 // without an account, and get a personal secret link to move or cancel their slot. Cancelling a
 // booking deletes its row immediately and booking audit entries store no guest PII, so deleting
 // or cancelling leaves no personal data behind.
@@ -110,6 +124,68 @@ const propertyColumns = {
 	postalCode: properties.postalCode,
 	city: properties.city
 };
+
+/** One reminder per schedule and day for today's and tomorrow's remaining visits.
+ * A locked booking link still has appointments to keep. Never load guest details here. */
+export async function upcomingAppointmentDays(
+	db: Database,
+	accountId: string,
+	minute = localMinute()
+) {
+	const today = minute.slice(0, 10);
+	const slots = await db
+		.select({
+			id: appointments.id,
+			title: appointments.title,
+			propertyId: appointments.propertyId,
+			startsAt: appointmentSlots.startsAt,
+			minutes: appointmentSlots.minutes,
+			bookings: count()
+		})
+		.from(appointments)
+		.innerJoin(appointmentSlots, eq(appointmentSlots.appointmentId, appointments.id))
+		.innerJoin(appointmentBookings, eq(appointmentBookings.slotId, appointmentSlots.id))
+		.where(
+			and(
+				eq(appointments.accountId, accountId),
+				eq(appointmentSlots.accountId, accountId),
+				eq(appointmentBookings.accountId, accountId),
+				isNull(appointments.closedAt),
+				gte(appointmentSlots.startsAt, `${today}T00:00`),
+				lt(appointmentSlots.startsAt, `${addDays(today, 2)}T00:00`)
+			)
+		)
+		.groupBy(appointmentSlots.id)
+		.orderBy(asc(appointmentSlots.startsAt));
+
+	const days = new Map<
+		string,
+		{
+			id: string;
+			title: string;
+			propertyId: string | null;
+			day: string;
+			from: string;
+			to: string;
+			bookings: number;
+		}
+	>();
+	for (const slot of slots) {
+		if (appointmentLinkExpired([slot], minute)) continue;
+		const { id, title, propertyId, bookings, startsAt } = slot;
+		const day = startsAt.slice(0, 10);
+		const key = `${id}:${day}`;
+		const to = slotEnd(slot);
+		const existing = days.get(key);
+		if (existing) {
+			existing.bookings += bookings;
+			if (to > existing.to) existing.to = to;
+		} else {
+			days.set(key, { id, title, propertyId, day, from: startsAt.slice(11), to, bookings });
+		}
+	}
+	return [...days.values()];
+}
 
 /** All Terminvergaben of the account, open ones first, each with slot and active booking counts. */
 export async function listAppointments(
@@ -927,6 +1003,7 @@ async function alreadyBooked(
 	appointment: AppointmentWithProperty,
 	input: Pick<AppointmentBookingInput, 'email' | 'phone'>
 ): Promise<boolean> {
+	if (!input.email && !input.phone) return false;
 	const rows = await db
 		.select({ email: appointmentBookings.email, phone: appointmentBookings.phone })
 		.from(appointmentBookings)

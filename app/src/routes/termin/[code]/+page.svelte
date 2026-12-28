@@ -5,7 +5,7 @@
 	import type { PageProps } from './$types';
 
 	// Opened from the QR code on an Aushang or a shared link, mostly on a phone: pick a slot,
-	// leave name, contact and an optional unit/note, done.
+	// leave a name and optionally contact details or a note, done.
 
 	let { data, form }: PageProps = $props();
 
@@ -116,7 +116,7 @@
 								required
 							/>
 						</Field>
-						<Field label="E-Mail" error={errors.email}>
+						<Field label="E-Mail (optional)" error={errors.email}>
 							<input
 								name="email"
 								type="email"
@@ -127,7 +127,7 @@
 								aria-invalid={errors.email ? 'true' : undefined}
 							/>
 						</Field>
-						<Field label="Telefon" error={errors.phone}>
+						<Field label="Telefon (optional)" error={errors.phone}>
 							<input
 								name="phone"
 								type="tel"
@@ -149,7 +149,10 @@
 							</Field>
 						</div>
 					</div>
-					<p class="muted small">E-Mail oder Telefon genügt.</p>
+					<p class="muted small">
+						Mit Ihrer E-Mail-Adresse oder Telefonnummer kann Ihr Vermieter Sie bei Änderungen
+						erreichen.
+					</p>
 				</fieldset>
 
 				<div class="submit">
