@@ -183,7 +183,7 @@ test('navigation and form controls stay touch sized in both orientations', async
 	}
 	await page.getByRole('link', { name: 'Termine anlegen' }).tap();
 	const dialog = page.getByRole('dialog');
-	await expect(dialog).toBeVisible();
+	await expect(dialog.and(page.locator('dialog:modal'))).toBeVisible();
 	for (const viewport of [portrait, landscape]) {
 		await page.setViewportSize(viewport);
 		await expectFits(page, 'dialog, .form-actions, .control');
