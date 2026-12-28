@@ -338,6 +338,7 @@ export function routeEvent(db: Database, options: RouteEventOptions = {}): never
 		},
 		parent: async () => options.parent ?? {},
 		getClientAddress: () => options.clientAddress ?? '127.0.0.1',
+		depends: () => {},
 		setHeaders: () => {},
 		route: { id: null }
 	} as never;
