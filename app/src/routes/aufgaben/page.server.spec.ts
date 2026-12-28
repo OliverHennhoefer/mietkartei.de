@@ -1,6 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { addDays, formatDate, today } from '#lib/dates.ts';
+import {
+	addAppointmentSlots,
+	bookAppointment,
+	createAppointment,
+	getAppointment,
+	listAppointmentSlots
+} from '#lib/server/appointments.ts';
 import { createBankAccount } from '#lib/server/bank/accounts.ts';
 import { createLetting } from '#lib/server/lettings.ts';
 import { createServiceProvider } from '#lib/server/service-providers.ts';
@@ -296,5 +303,92 @@ describe('aufgaben', () => {
 				href: `/vertraege/${leaseId}/mieterportal`
 			}
 		]);
+	});
+
+	it('groups today’s and tomorrow’s booked appointments as reminders without guest details', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-17T08:00:00Z'));
+		try {
+			const withProperty = await createAppointment(db, contextA, {
+				title: 'Zählerablesung',
+				propertyId,
+				contact: null,
+				note: null
+			});
+			const withoutProperty = await createAppointment(db, contextA, {
+				title: 'Heizungswartung',
+				propertyId: null,
+				contact: null,
+				note: null
+			});
+			if (!withProperty.ok || !withoutProperty.ok) throw new Error('setup failed');
+			await addAppointmentSlots(db, contextA, withProperty.id, {
+				date: '2026-11-17',
+				from: '10:00',
+				to: '10:30',
+				minutes: 15,
+				capacity: 1
+			});
+			await addAppointmentSlots(db, contextA, withoutProperty.id, {
+				date: '2026-11-18',
+				from: '09:00',
+				to: '09:30',
+				minutes: 15,
+				capacity: 1
+			});
+			const todayApp = (await getAppointment(db, 'a', withProperty.id))!;
+			const tomorrowApp = (await getAppointment(db, 'a', withoutProperty.id))!;
+			const [todaySlot] = await listAppointmentSlots(db, 'a', withProperty.id);
+			const [tomorrowFirst, tomorrowSecond] = await listAppointmentSlots(
+				db,
+				'a',
+				withoutProperty.id
+			);
+			const first = await bookAppointment(db, todayApp.bookingCode!, {
+				slotId: todaySlot.id,
+				firstName: 'Anna',
+				lastName: 'Weber',
+				email: null,
+				phone: null,
+				note: null
+			});
+			const second = await bookAppointment(db, tomorrowApp.bookingCode!, {
+				slotId: tomorrowFirst.id,
+				firstName: 'Ben',
+				lastName: 'Weber',
+				email: null,
+				phone: null,
+				note: null
+			});
+			const third = await bookAppointment(db, tomorrowApp.bookingCode!, {
+				slotId: tomorrowSecond.id,
+				firstName: 'Clara',
+				lastName: 'Weber',
+				email: null,
+				phone: null,
+				note: null
+			});
+			if (!first.ok || !second.ok || !third.ok) throw new Error('booking setup failed');
+
+			const { data } = (await run(load)) as { data: { reminders: { kind: string }[] } };
+			expect(data.reminders.filter((reminder) => reminder.kind === 'appointment')).toEqual([
+				{
+					id: `appointment:${withProperty.id}:2026-11-17`,
+					kind: 'appointment',
+					title: 'Heute · Zählerablesung · Haus',
+					detail: '10:00–10:15 Uhr · 1\u00a0Buchung',
+					href: `/fristen/termine/${withProperty.id}?tag=2026-11-17#tag-2026-11-17`
+				},
+				{
+					id: `appointment:${withoutProperty.id}:2026-11-18`,
+					kind: 'appointment',
+					title: 'Morgen · Heizungswartung',
+					detail: '09:00–09:30 Uhr · 2\u00a0Buchungen',
+					href: `/fristen/termine/${withoutProperty.id}?tag=2026-11-18#tag-2026-11-18`
+				}
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

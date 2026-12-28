@@ -7,9 +7,12 @@
 	import CreateButton from '#lib/components/CreateButton.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import FormDialog from '#lib/components/FormDialog.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import { formatDate } from '#lib/dates.ts';
+	import { dayLabel } from '#lib/domain/appointments.ts';
+	import SlotRow from './SlotRow.svelte';
 	import SlotPlanner from './SlotPlanner.svelte';
 	import { qrPath } from '#lib/domain/qr.ts';
 	import { pluralize } from '#lib/format.ts';
@@ -76,7 +79,14 @@
 			if (group?.day === slot.day) group.slots.push(slot);
 			else groups.push({ day: slot.day, slots: [slot] });
 		}
-		return groups;
+		return groups.map(({ day, slots }) => ({
+			day,
+			slots,
+			bookings: slots.reduce((sum, slot) => sum + slot.booked.length, 0),
+			// A slot may hold several people. Past slots still count towards bookings, never availability.
+			free: slots.reduce((sum, slot) => sum + (slot.past ? 0 : slot.free), 0),
+			upcoming: slots.some((slot) => !slot.past)
+		}));
 	});
 	const qr = $derived(data.bookingUrl ? qrPath(data.bookingUrl) : undefined);
 
@@ -186,63 +196,30 @@
 {:else}
 	<div class="card slot-days">
 		{#each slotDays as group (group.day)}
-			<div class="slot-day">
-				<h3>{group.slots[0].label.split(', ').slice(0, 2).join(', ')}</h3>
+			<details
+				class="slot-day"
+				id="tag-{group.day}"
+				{...data.slots.length <= 5 || page.url.searchParams.get('tag') === group.day
+					? { open: true }
+					: {}}
+			>
+				<summary>
+					<Icon name="chevron-right" size={16} />
+					<strong>{dayLabel(group.day)}</strong>
+					<span class="muted">{pluralize(group.slots.length, 'Termin', 'Termine')}</span>
+					<span class="occupancy">
+						{pluralize(group.bookings, 'Buchung', 'Buchungen')}
+						{#if open && group.upcoming}
+							· {group.free ? pluralize(group.free, 'Platz', 'Plätze') + ' frei' : 'ausgebucht'}
+						{/if}
+					</span>
+				</summary>
 				<ul class="slot-list">
 					{#each group.slots as slot (slot.id)}
-						<li class:past={slot.past}>
-							<span class="slot-time">{slot.label.split(', ')[2]}</span>
-							<div class="slot-booked">
-								{#if slot.booked.length > 0}
-									<ul class="bookings">
-										{#each slot.booked as person (person.id)}
-											<li>
-												<span>
-													<strong>{person.name}</strong>{#if person.note}
-														· {person.note}{/if}
-													{#if person.phone || person.email}
-														<span class="muted small">
-															({[person.phone, person.email].filter(Boolean).join(', ')})
-														</span>
-													{/if}
-												</span>
-												{#if open && !viewer}
-													<ConfirmButton
-														action="?/cancelBooking"
-														label="Stornieren"
-														tone="secondary"
-														small
-														message="Buchung von {person.name} wirklich stornieren? Es wird keine E-Mail verschickt."
-													>
-														<input type="hidden" name="bookingId" value={person.id} />
-													</ConfirmButton>
-												{/if}
-											</li>
-										{/each}
-									</ul>
-								{/if}
-								{#if open && !slot.past && slot.free > 0}
-									<span class="muted">
-										{slot.capacity === 1
-											? 'frei'
-											: `${slot.free} von ${slot.capacity} Plätzen frei`}
-									</span>
-								{/if}
-							</div>
-							{#if open && !viewer && slot.booked.length === 0}
-								<form method="POST" action="?/deleteSlot" use:enhance>
-									<input type="hidden" name="slotId" value={slot.id} />
-									<button
-										type="submit"
-										class="secondary small"
-										aria-label="Termin {slot.label} löschen">Löschen</button
-									>
-								</form>
-							{/if}
-						</li>
+						<li><SlotRow {slot} {open} {viewer} /></li>
 					{/each}
 				</ul>
-			</div>
+			</details>
 		{/each}
 	</div>
 {/if}
@@ -450,52 +427,54 @@
 	.notes {
 		white-space: pre-line;
 	}
-	.slot-day + .slot-day {
-		margin-top: 1rem;
+	.slot-days {
+		container-type: inline-size;
+		padding: 0;
+		font-size: var(--text-sm);
+		font-variant-numeric: tabular-nums;
 	}
-	.slot-day h3 {
-		margin: 0 0 0.25rem;
-		font-size: 1rem;
+	.slot-day + .slot-day,
+	.slot-list > li {
+		border-top: 1px solid var(--color-border);
+	}
+	.slot-day > summary {
+		display: grid;
+		grid-template-columns: auto 8.5rem 1fr auto;
+		align-items: center;
+		gap: 0.15rem 0.75rem;
+		padding: 0.75rem 1rem;
+		cursor: pointer;
+		list-style: none;
+	}
+	.slot-day[open] > summary {
+		background: var(--color-subtle);
+	}
+	.slot-day:first-child > summary {
+		border-radius: var(--radius) var(--radius) 0 0;
+	}
+	.slot-day > summary::-webkit-details-marker {
+		display: none;
+	}
+	.slot-day > summary:hover strong {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.slot-day[open] > summary :global(svg) {
+		transform: rotate(90deg);
 	}
 	.slot-list {
 		list-style: none;
 		margin: 0;
-		padding: 0;
+		padding: 0 1rem;
 	}
-	.slot-list > li {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.25rem 1rem;
-		padding: 0.35rem 0;
-	}
-	.slot-list > li + li {
-		border-top: 1px solid var(--color-border);
-	}
-	.slot-list > li.past {
-		color: var(--color-muted);
-	}
-	.slot-time {
-		min-width: min(7.5rem, 100%);
-		font-variant-numeric: tabular-nums;
-	}
-	.slot-booked {
-		flex: 1;
-		min-width: min(12rem, 100%);
-	}
-	.bookings {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: 0.25rem;
-	}
-	.bookings li {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.35rem 0.75rem;
+	@container (width < 32rem) {
+		.slot-day > summary {
+			grid-template-columns: auto 1fr auto;
+			column-gap: 0.5rem;
+		}
+		.occupancy {
+			grid-column: 2 / -1;
+		}
 	}
 	.share {
 		display: flex;
