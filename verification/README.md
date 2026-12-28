@@ -38,11 +38,11 @@ app/node_modules/.bin/tsx verification/conformance.mts
 
 Der Bestand darf ein Vorzeichen haben. Neue Zinsen und Einbehalte sind nichtnegativ. Die Abrechnung ist zulässig, wenn der Bestand einschließlich neuer Zinsen positiv ist und die Einbehalte deckt. Einbehalte, Verrechnung und Auszahlung müssen diesen Betrag vollständig aufteilen. Verrechnung und Restschuld ergeben zusammen den Rückstand, wobei ein Guthaben als null Rückstand zählt. Ohne Zustimmung ist die Verrechnung null. Mit Zustimmung muss entweder die Restschuld oder die Auszahlung null sein.
 
-Der Abgleich umfasst auch Ablehnungen, mehrere Einbehalte bis zur Höchstzahl und einen Betrag an der Grenze der sicheren Ganzzahlen in JavaScript. Z3 prüft, ob die Summe der zurückgegebenen Einzelbeträge mit der Eingabesumme und dem ausgewiesenen Gesamtbetrag übereinstimmt. Die [Datenbanktests](../app/src/lib/server/deposit-settlements.spec.ts) prüfen zusätzlich, dass der Server jeden Einbehalt einzeln bucht und nach der Auszahlung kein Kautionsbestand übrig bleibt.
+Der Abgleich umfasst auch Ablehnungen, mehrere Einbehalte bis zur Höchstzahl und einen Betrag an der Grenze der sicheren Ganzzahlen in JavaScript. Z3 prüft, ob die zurückgegebenen Einzelbeträge nichtnegativ sind und ihre Summe mit der Eingabesumme und dem ausgewiesenen Gesamtbetrag übereinstimmt. Die [Datenbanktests](../app/src/lib/server/deposit-settlements.spec.ts) prüfen zusätzlich, dass der Server jeden Einbehalt einzeln bucht und nach der Auszahlung kein Kautionsbestand übrig bleibt.
 
 **Betriebskostenabrechnung** · [Vertrag](statement.smt2) · [Beweis](statement.proof.smt2) · [`approveLease`](../app/src/lib/domain/statement.ts)
 
-Offene Vorauszahlungen stehen bereits im Soll. Zusammen mit der neuen Buchung müssen sie den freigegebenen Saldo ergeben. Bei einer verspäteten, nicht gerechtfertigten Wohnraumabrechnung darf die neue Buchung höchstens die bisherige Nettobuchung erreichen, bei erstmaliger Freigabe höchstens null. Eine niedrigere Forderung oder ein höheres Guthaben bleibt erhalten.
+Offene Vorauszahlungen stehen bereits im Soll. Zusammen mit der neuen Buchung müssen sie den freigegebenen Saldo ergeben. Bei einer verspäteten, nicht gerechtfertigten Wohnraumabrechnung darf die neue Buchung höchstens die Nettobuchung der letzten rechtzeitig zugestellten Fassung erreichen, ohne eine solche höchstens null. Eine niedrigere Forderung oder ein höheres Guthaben bleibt erhalten.
 
 Beispiel mit 800 € Saldo und 200 € offenen Vorauszahlungen. Regulär ergeben sich 600 € zusätzliches Soll. Greift die Fristbegrenzung bei der ersten Freigabe, bleiben 200 € als Forderung und es kommt kein weiteres Soll dazu.
 

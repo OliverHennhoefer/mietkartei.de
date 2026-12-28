@@ -1,6 +1,6 @@
 ; Approval of one lease statement. All amounts are mathematical integers in cents.
 ; balance = allocated costs less paid prepayments. unpaid is already on the ledger.
-; previous is the net posting being corrected, or zero on first approval.
+; previous is the net posting of the latest version delivered in time, or zero if none.
 (set-logic QF_LIA)
 (declare-const balance Int)
 (declare-const unpaid Int)
