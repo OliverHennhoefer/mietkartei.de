@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	addressee,
-	addresseeLine,
 	addresseeLines,
+	contactOrder,
 	greeting,
 	leaseTenantName,
 	mainFirst
@@ -13,21 +13,38 @@ const max = { salutation: 'Herr', firstName: 'Max', lastName: 'Muster' };
 const kim = { salutation: null, firstName: 'Kim', lastName: 'Test' };
 
 describe('addressee', () => {
+	it('names each selected person even with the same surname, independently of the contact', () => {
+		const group = [
+			{ ...kim, isMainTenant: false, isContact: true },
+			{ ...erika, isMainTenant: true },
+			{ ...max, isMainTenant: true }
+		];
+		expect(contactOrder([group[1], group[0], group[2]])).toEqual(group);
+		expect(contactOrder([{ ...kim, isMainTenant: false }, ...group.slice(1)])).toEqual(
+			group.slice(1)
+		);
+		expect(leaseTenantName(group)).toBe('Erika Muster, Max Muster');
+		expect(addresseeLines(group)).toEqual(['Frau Erika Muster', 'Herr Max Muster']);
+		expect(greeting(group)).toBe('Guten Tag Frau Erika Muster, Herr Max Muster,');
+		expect(addresseeLines(group.slice(1))).toEqual(['Frau Erika Muster', 'Herr Max Muster']);
+		expect(greeting(group.slice(0, 2))).toBe('Guten Tag Frau Muster,');
+	});
+
 	it('names the family when every tenant has the same last name', () => {
 		expect(addressee([erika, { ...max, lastName: ' muster ' }])).toEqual({
 			family: 'Muster',
-			tenant: erika
+			tenants: [erika]
 		});
 		expect(leaseTenantName([erika, max])).toBe('Familie Muster');
-		expect(addresseeLine([erika, max])).toBe('Familie Muster');
+		expect(addresseeLines([erika, max])[0]).toBe('Familie Muster');
 		expect(greeting([erika, max])).toBe('Guten Tag Familie Muster,');
 	});
 
 	it('names only the main tenant, who comes first, when the last names differ', () => {
-		expect(addressee([kim, erika])).toEqual({ family: null, tenant: kim });
+		expect(addressee([kim, erika])).toEqual({ family: null, tenants: [kim] });
 		expect(leaseTenantName([kim, erika])).toBe('Kim Test');
-		expect(addresseeLine([erika, kim])).toBe('Frau Erika Muster');
-		expect(addresseeLine([kim, erika])).toBe('Kim Test');
+		expect(addresseeLines([erika, kim])[0]).toBe('Frau Erika Muster');
+		expect(addresseeLines([kim, erika])[0]).toBe('Kim Test');
 		expect(greeting([max, kim])).toBe('Guten Tag Herr Muster,');
 		expect(greeting([kim, max])).toBe('Guten Tag Kim Test,');
 	});
@@ -37,7 +54,7 @@ describe('addressee', () => {
 		expect(greeting([erika])).toBe('Guten Tag Frau Muster,');
 		expect(addressee([])).toBeUndefined();
 		expect(leaseTenantName([])).toBe('');
-		expect(addresseeLine([])).toBeUndefined();
+		expect(addresseeLines([])[0]).toBeUndefined();
 		expect(greeting([])).toBe('Guten Tag,');
 	});
 
@@ -50,7 +67,7 @@ describe('addressee', () => {
 		const company = { ...max, companyName: 'Muster GmbH' };
 		expect(addressee([company, erika])?.family).toBeNull();
 		expect(leaseTenantName([company, erika])).toBe('Muster GmbH');
-		expect(addresseeLine([company])).toBe('Muster GmbH');
+		expect(addresseeLines([company])[0]).toBe('Muster GmbH');
 		expect(addresseeLines([company, erika])).toEqual(['Muster GmbH', 'z. Hd. Herr Max Muster']);
 		expect(greeting([company])).toBe('Guten Tag Herr Muster,');
 		const unnamed = { ...kim, companyName: 'Test AG' };

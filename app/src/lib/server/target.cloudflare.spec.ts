@@ -106,11 +106,18 @@ describe('the VPI fetch on the cloudflare target', () => {
 			.spyOn(globalThis, 'fetch')
 			.mockReturnValue(new Promise<Response>((resolve) => (answer = resolve)));
 		const { testDatabase } = await import('./testing');
-		const { currentIndexValues, lastIndexFetch } = await import('./consumer-price-index');
+		const { currentIndexValues, indexFetchRunning, lastIndexFetch } =
+			await import('./consumer-price-index');
 		const db = await testDatabase();
+		const timeout = vi.spyOn(AbortSignal, 'timeout');
 
 		// The page gets the stored values (none yet) without waiting for Destatis.
 		expect(await currentIndexValues(db)).toEqual([]);
+		expect(timeout).toHaveBeenCalledWith(25_000);
+		const waiting = (await lastIndexFetch(db))!;
+		const after = (ms: number) => new Date(waiting.attemptedAt.getTime() + ms);
+		expect(indexFetchRunning(waiting, after(59_999))).toBe(true);
+		expect(indexFetchRunning(waiting, after(60_000))).toBe(false);
 		expect(workers.waitUntil).toHaveBeenCalledTimes(1);
 		answer(new Response(table));
 		await workers.waitUntil.mock.calls[0][0];

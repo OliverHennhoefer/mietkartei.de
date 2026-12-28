@@ -722,6 +722,13 @@
       "when": 1798383939067,
       "tag": "0102_paperless_imports",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "6",
+      "when": 1798443604004,
+      "tag": "0103_lease_party_roles",
+      "breakpoints": true
     }
   ]
 }

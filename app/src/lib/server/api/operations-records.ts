@@ -80,6 +80,10 @@ const unitFields: Record<string, ActionField> = {
 };
 
 const leaseTermFields: Record<string, ActionField> = {
+	mainTenantIds: ids(
+		'Parties to address by name, including at least one main tenant for every day of the lease.'
+	),
+	contactTenantId: id('preferred contact among the parties, independent of the main tenants'),
 	startDate: date('First day of the lease.'),
 	endDate: date('Last day of a fixed-term lease; leave out for an open-ended one.'),
 	kind: oneOf(leaseKinds, 'The kind of lease.'),
@@ -264,12 +268,12 @@ export const recordOperations: Operation[] = [
 	// Leases
 	pageOperation({
 		name: 'create_lease',
-		description: `Creates a lease (Mietvertrag) of a unit with one or more existing tenants (create them first with create_tenant). The rent charges of the Mietkonto follow from it. The first tenant is the main tenant. ${REFUSED}`,
+		description: `Creates a lease (Mietvertrag) of a unit with one or more existing tenants (create them first with create_tenant). The rent charges of the Mietkonto follow from it. Without mainTenantIds, the legacy first-tenant or family addressing applies. ${REFUSED}`,
 		path: '/leases',
 		fields: {
 			unitId: id('rented unit'),
 			extraUnitIds: ids('Further units rented with it, e.g. a garage.'),
-			tenantIds: ids('The tenants, main tenant first.'),
+			tenantIds: ids('All tenants of this lease.'),
 			...leaseTermFields,
 			openingBalance: cents(
 				'Anfangssaldo of the Mietkonto at its start: positive = the tenant owes it (Rückstand), negative = credit (Guthaben).',

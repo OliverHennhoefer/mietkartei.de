@@ -26,6 +26,11 @@
 	</Alert>
 {/if}
 
+<p class="muted">
+	Im nächsten Schritt kannst du mehrere Mieter einem gemeinsamen Mietvertrag zuordnen und die
+	Hauptmieter festlegen.
+</p>
+
 {#key fresh.visit}
 	<TenantForm
 		action="?/create"

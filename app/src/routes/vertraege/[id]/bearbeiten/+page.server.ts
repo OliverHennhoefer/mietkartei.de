@@ -27,6 +27,8 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	const input = leaseInputOf(lease);
 	const defaults: Record<string, string> = {
 		tenantIds: input.tenantIds.join(','),
+		...(input.mainTenantIds ? { named: 'on', mainTenantIds: input.mainTenantIds.join(',') } : {}),
+		contactTenantId: input.contactTenantId ?? '',
 		startDate: input.startDate,
 		endDate: input.endDate ?? '',
 		kind: input.kind,
@@ -76,10 +78,16 @@ export const actions: Actions = {
 		if (!outcome.ok) {
 			if (outcome.reason === 'missing') error(404, 'Diesen Mietvertrag gibt es nicht.');
 			const values = stringValues(form);
-			values.tenantIds = form
-				.getAll('tenantIds')
-				.filter((id) => typeof id === 'string')
-				.join(',');
+			for (const key of ['tenantIds', 'mainTenantIds']) {
+				values[key] = form.getAll(key).join(',');
+			}
+			if (outcome.reason === 'no-main-tenant') {
+				const errors = {
+					mainTenantIds:
+						'Für jeden Tag der Laufzeit muss mindestens ein Hauptmieter ausgewählt sein. Prüfe auch die Ein- und Austritte.'
+				};
+				return fail(400, { errors, values, depositWarning: depositWarning(result.data) });
+			}
 			if (outcome.reason === 'parking-above-rent') {
 				const errors = { parkingRent: outcome.message };
 				return fail(400, { errors, values, depositWarning: depositWarning(result.data) });

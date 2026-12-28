@@ -31,6 +31,8 @@ import {
 	partiesOn,
 	updateLeaseParty
 } from './leases';
+import { leaseTenantName, greeting } from '../domain/addressee';
+import { recipientLines } from './rent-adjustments';
 import { deleteLease } from './deletion';
 import { QUOTAS } from './quotas';
 import { ensureCharges, postCharge } from './ledger';
@@ -172,6 +174,105 @@ describe('createLease', () => {
 			[result.id, 'create'],
 			[result.id, 'post']
 		]);
+	});
+});
+
+describe('explicit roles on a shared lease', () => {
+	it('resolves inline names and keeps the postal contact independent of roles and entry order', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const contact = await seedTenant(db, 'a', {
+			firstName: 'Alex',
+			lastName: 'Gast',
+			street: 'Nebenweg 9',
+			postalCode: '10115',
+			city: 'Berlin'
+		});
+		const ben = await seedTenant(db, 'a', {
+			firstName: 'Ben',
+			lastName: 'Test',
+			salutation: null,
+			street: 'Weg 1',
+			city: 'Kiel'
+		});
+		const anna = tenantInput({ firstName: 'Anna', lastName: 'Test', salutation: null });
+		const input = leaseInput(unitId, {
+			tenantIds: [contact, ben],
+			mainTenantIds: [ben, 'new:Anna|Test'],
+			contactTenantId: contact
+		});
+		const result = await createLease(db, contextA, input, null, [anna]);
+		if (!result.ok) throw new Error(result.reason);
+		const lease = (await getLease(db, 'a', result.id))!;
+		expect(lease.mainTenantId).toBeNull();
+		expect(leaseTenantName(lease.tenants)).toBe('Anna Test, Ben Test');
+		expect(greeting(lease.tenants)).toBe('Guten Tag Anna Test, Ben Test,');
+		expect(recipientLines(lease)).toEqual(['Anna Test', 'Ben Test', 'Nebenweg 9', '10115 Berlin']);
+		const edit = leaseInputOf(lease);
+		expect(edit.contactTenantId).toBe(contact);
+		const annaId = edit.mainTenantIds!.find((id) => id !== ben)!;
+		expect(
+			await updateLease(db, contextA, result.id, {
+				...edit,
+				tenantIds: edit.tenantIds.reverse(),
+				contactTenantId: annaId
+			})
+		).toEqual({ ok: true });
+		const changed = (await getLease(db, 'a', result.id))!;
+		expect(leaseTenantName(changed.tenants)).toBe('Anna Test, Ben Test');
+		expect(leaseInputOf(changed).contactTenantId).toBe(annaId);
+		expect(
+			await updateLeaseParty(db, contextA, result.id, annaId, {
+				joinedOn: null,
+				leftOn: '2025-03-31'
+			})
+		).toEqual({ ok: true });
+		const after = (await getLease(db, 'a', result.id))!;
+		expect(leaseTenantName(after.tenants)).toBe('Ben Test');
+		expect(after.tenants.some((t) => t.isContact)).toBe(false);
+		expect(after.parties).toHaveLength(3);
+		expect(
+			await updateLeaseParty(db, contextA, result.id, ben, { joinedOn: null, leftOn: '2025-04-30' })
+		).toEqual({ ok: false, reason: 'no-main-tenant' });
+		expect(
+			await updateLease(db, contextA, result.id, { ...edit, mainTenantIds: [annaId] })
+		).toEqual({ ok: false, reason: 'no-main-tenant' });
+		expect(
+			await updateLease(db, contextA, result.id, { ...edit, mainTenantIds: ['other'] })
+		).toEqual({ ok: false, reason: 'unknown-tenant' });
+	});
+
+	it('keeps legacy family addressing until an explicit edit and preserves dated additions', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const a = await seedTenant(db, 'a', { firstName: 'Anna', lastName: 'Blau' });
+		const b = await seedTenant(db, 'a', { firstName: 'Ben', lastName: 'Blau' });
+		const c = await seedTenant(db, 'a', { firstName: 'Clara', lastName: 'Neu' });
+		const input = leaseInput(unitId, { tenantIds: [b, a] });
+		expect(await createLease(db, contextA, { ...input, contactTenantId: c })).toEqual({
+			ok: false,
+			reason: 'unknown-tenant'
+		});
+		const created = await createLease(db, contextA, input);
+		if (!created.ok) throw new Error(created.reason);
+		const read = async () => (await getLease(db, 'a', created.id))!;
+		expect(
+			await updateLease(db, contextA, created.id, { ...leaseInputOf(await read()), notes: 'Test' })
+		).toEqual({ ok: true });
+		expect(leaseTenantName((await read()).tenants)).toBe('Familie Blau');
+		await updateLease(db, contextA, created.id, { ...input, mainTenantIds: [a, b] });
+		expect(leaseTenantName((await read()).tenants)).toBe('Anna Blau, Ben Blau');
+		await addLeaseParty(db, contextA, created.id, c, '2025-07-01');
+		const joined = await read();
+		expect(joined.parties.find((p) => p.tenant.id === c)?.tenant.isMainTenant).toBe(false);
+		await updateLease(db, contextA, created.id, {
+			...leaseInputOf(joined),
+			mainTenantIds: [a, b, c]
+		});
+		expect(leaseTenantName(partiesOn((await read()).parties, '2025-06-30'))).toBe(
+			'Anna Blau, Ben Blau'
+		);
+		expect(leaseTenantName(partiesOn((await read()).parties, '2025-07-01'))).toBe(
+			'Anna Blau, Ben Blau, Clara Neu'
+		);
 	});
 });
 

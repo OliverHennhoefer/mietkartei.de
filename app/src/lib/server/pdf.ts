@@ -356,14 +356,19 @@ function writeLetterhead(ctx: Context, letter: Letter): void {
 		font: ctx.regular,
 		align: 'right'
 	});
+	// A shared lease can have up to 50 main tenants. Keep the date clear and use normal
+	// page breaks if the names and postal address no longer fit on the first page.
+	ctx.cursor.y = y;
+	ctx.cursor.top = y;
 	for (const line of letter.recipient) {
-		drawText(page, line, { x: MARGIN_LEFT, y: y - LINE_HEIGHT * BASELINE, font: ctx.regular });
-		y -= LINE_HEIGHT;
+		for (const part of wrap(ctx.regular, BODY_SIZE, line, 100 * MM)) {
+			writeLine(ctx, part, ctx.regular);
+		}
 	}
-
-	// The subject at its DIN position, or lower when the recipient block is unusually long.
-	ctx.cursor.y = Math.min(PAGE_HEIGHT - SUBJECT_TOP, y - LINE_HEIGHT);
-	ctx.cursor.top = ctx.cursor.y;
+	ctx.cursor.y -= LINE_HEIGHT;
+	if (ctx.cursor.page === page) {
+		ctx.cursor.y = Math.min(PAGE_HEIGHT - SUBJECT_TOP, ctx.cursor.y);
+	}
 	writeParagraph(ctx, letter.subject, ctx.bold);
 }
 
