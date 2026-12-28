@@ -1,5 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { addMonths, firstOfMonth, monthOf, type DateRange, type IsoDate } from '../dates';
+import { loanTotals } from '../domain/loans';
+import { listLoans } from './loans';
 import { returns, type Returns } from '../domain/returns';
 import type { AuditContext } from './audit';
 import type { Database } from './db';
@@ -16,6 +18,7 @@ export type ReturnsWindow = 'last12' | number;
 
 export type ReturnsPage = Returns & {
 	range: DateRange;
+	loanPlans: Record<string, ReturnType<typeof loanTotals>>;
 	/** The years with bookings, newest first, for the window select. */
 	years: number[];
 	propertyOptions: { id: string; name: string }[];
@@ -42,7 +45,7 @@ export async function loadReturns(
 		leaseRows.map((lease) => lease.id),
 		monthOf(options.today)
 	);
-	const [propertyRows, unitRows, chargeRows, paymentRows, expenseRows, interestRows] =
+	const [propertyRows, unitRows, chargeRows, paymentRows, expenseRows, interestRows, loanRows] =
 		await Promise.all([
 			db
 				.select({
@@ -86,7 +89,8 @@ export async function loadReturns(
 					amount: taxYears.loanInterest
 				})
 				.from(taxYears)
-				.where(eq(taxYears.accountId, accountId))
+				.where(eq(taxYears.accountId, accountId)),
+			listLoans(db, accountId, options.propertyId ?? undefined)
 		]);
 
 	const currentYear = Number(options.today.slice(0, 4));
@@ -99,9 +103,17 @@ export async function loadReturns(
 	for (let year = currentYear; year >= firstYear; year--) years.push(year);
 
 	const range = windowRange(options.window, options.today);
+	// Keep the old single amount as a fallback. A breakdown must never be added to it.
+	const grouped = Map.groupBy(loanRows, (loan) => loan.propertyId);
+	const loanPlans = Object.fromEntries(
+		[...grouped].map(([id, rows]) => [id, loanTotals(rows, range.end)])
+	);
 	const result = returns(
 		{
-			properties: propertyRows,
+			properties: propertyRows.map((row) => ({
+				...row,
+				loanAmount: loanPlans[row.id]?.principal ?? row.loanAmount
+			})),
 			units: unitRows,
 			leases: leaseRows,
 			charges: chargeRows,
@@ -116,6 +128,7 @@ export async function loadReturns(
 	return {
 		...result,
 		range,
+		loanPlans,
 		years,
 		propertyOptions: propertyRows.map(({ id, name }) => ({ id, name }))
 	};
@@ -130,11 +143,12 @@ export async function saveFinancing(
 	propertyId: string,
 	input: FinancingInput
 ): Promise<boolean> {
+	const planned = (await listLoans(db, context.accountId, propertyId)).length > 0;
 	return setPropertyFields(
 		db,
 		context,
 		propertyId,
-		input,
+		planned ? { acquisitionCost: input.acquisitionCost } : input,
 		(name) => `Anschaffungskosten und Darlehen für Objekt ${name} geändert`
 	);
 }

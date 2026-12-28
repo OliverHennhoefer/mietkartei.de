@@ -1,5 +1,7 @@
+import { leaseParty, partyColumns } from './lease-parties';
+import { rentAccounts, rentRecipient } from './bank/rent-account';
 import { mainFirst } from '../domain/addressee';
-import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql, sum } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import {
 	HeatingError,
@@ -81,8 +83,14 @@ export type StatementRow = typeof operatingCostStatements.$inferSelect;
  * When the claim of an approved statement is due: a Nachzahlung 30 days after the statement
  * reached the tenant (not due before), a Guthaben on the date set on approval.
  */
-function claimDueDate(lease: LeaseStatement, deliveredOn: IsoDate | null): IsoDate | null {
-	if ((lease.posted ?? lease.balance) <= 0) return lease.dueDate;
+function claimDueDate(
+	lease: LeaseStatement,
+	deliveredOn: IsoDate | null,
+	claim: number
+): IsoDate | null {
+	if (claim === 0) return null;
+	if (claim < 0)
+		return lease.dueDate ?? (lease.approvedOn ? addDays(lease.approvedOn, DUE_DAYS) : null);
 	return deliveredOn ? addDays(deliveredOn, DUE_DAYS) : null;
 }
 
@@ -118,6 +126,7 @@ export async function loadStatementInput(
 		shareRows,
 		versions,
 		landlord,
+		banks,
 		previous
 	] = await Promise.all([
 		db
@@ -167,6 +176,7 @@ export async function loadStatementInput(
 				)
 			),
 		landlordAddress(db, accountId),
+		rentAccounts(db, accountId),
 		previousPeriod(db, accountId, propertyId, period.start)
 	]);
 	if (!property) return undefined;
@@ -247,9 +257,7 @@ export async function loadStatementInput(
 			db
 				.select({
 					leaseId: leaseTenants.leaseId,
-					tenant: tenants,
-					joinedOn: leaseTenants.joinedOn,
-					leftOn: leaseTenants.leftOn
+					...partyColumns
 				})
 				.from(leaseTenants)
 				.innerJoin(tenants, eq(leaseTenants.tenantId, tenants.id))
@@ -276,7 +284,12 @@ export async function loadStatementInput(
 		),
 		selectInChunks(leaseIds, (ids) =>
 			db
-				.select({ leaseId: payments.leaseId, date: payments.date, amount: payments.amount })
+				.select({
+					leaseId: payments.leaseId,
+					date: payments.date,
+					amount: payments.amount,
+					rentPeriod: payments.rentPeriod
+				})
 				.from(payments)
 				.where(and(eq(payments.accountId, accountId), inArray(payments.leaseId, ids)))
 		)
@@ -307,12 +320,17 @@ export async function loadStatementInput(
 					operatingCostPrepayment: row.operatingCostPrepayment,
 					heatingCostPrepayment: row.heatingCostPrepayment
 				})),
-			payments: remaining.payments.map((row) => ({ date: row.date, amount: row.amount }))
+			payments: remaining.payments.map((row) => ({
+				date: row.date,
+				amount: row.amount,
+				rentPeriod: row.rentPeriod
+			}))
 		};
 	}
 
 	const statementLeases: StatementLease[] = leaseRows.map((lease) => ({
 		id: lease.id,
+		recipient: rentRecipient(banks, property, lease),
 		kind: lease.kind,
 		startDate: lease.startDate,
 		endDate: lease.endDate,
@@ -328,11 +346,13 @@ export async function loadStatementInput(
 		tenants: currentParties(
 			lease,
 			mainFirst(
-				tenantRows.filter((row) => row.leaseId === lease.id),
+				tenantRows.filter((row) => row.leaseId === lease.id).map(leaseParty),
 				lease.mainTenantId,
 				(row) => row.tenant.id
 			)
 		).map((tenant) => ({
+			isMainTenant: tenant.isMainTenant,
+			isContact: tenant.isContact,
 			salutation: tenant.salutation,
 			companyName: tenant.companyName,
 			firstName: tenant.firstName,
@@ -455,8 +475,8 @@ export async function loadStatementInput(
 			street: landlord.street,
 			postalCode: landlord.postalCode,
 			city: landlord.city,
-			iban: landlord.iban,
-			bankName: landlord.bankName
+			iban: null,
+			bankName: null
 		},
 		previous
 	};
@@ -664,6 +684,8 @@ export type StatementView = {
 	correctedBy: { id: string; version: number; status: StatementRow['status'] } | null;
 	/** The statement this one corrects. */
 	corrects: { id: string; version: number } | null;
+	/** A late correction will lock a predecessor with unrecorded delivery dates. */
+	reviewPreviousDelivery: boolean;
 	superseded: boolean;
 };
 
@@ -707,9 +729,11 @@ async function chargesOfStatement(
  */
 function splitCharges(rows: readonly ChargeRow[]) {
 	const originals = rows.filter((row) => row.reversesChargeId === null);
-	const originalIds = new Set(originals.map((row) => row.id));
+	// A corrected date reverses the last delivery adjustment. Include every link
+	// within this version, never a reversal of a predecessor.
+	const ownIds = new Set(rows.map((row) => row.id));
 	const deliveryReversals = rows.filter(
-		(row) => row.reversesChargeId !== null && originalIds.has(row.reversesChargeId)
+		(row) => row.reversesChargeId !== null && ownIds.has(row.reversesChargeId)
 	);
 	return { originals, deliveryReversals };
 }
@@ -738,20 +762,64 @@ export function statementClaim(db: Database) {
 				eq(rentCharges.accountId, statementResults.accountId),
 				eq(rentCharges.leaseId, statementResults.leaseId),
 				eq(rentCharges.referenceId, statementResults.statementId),
+				eq(original.accountId, statementResults.accountId),
+				eq(original.leaseId, statementResults.leaseId),
 				eq(original.referenceId, statementResults.statementId)
 			)
 		);
 	return sql<number>`coalesce(json_extract(${statementResults.result}, '$.posted'), ${statementResults.balance}) + coalesce(${reversals}, 0)`;
 }
 
-/** What the statement still posts per lease, net of the delivery reversals. */
-function netClaims(rows: readonly ChargeRow[]): Map<string, number> {
-	const { originals, deliveryReversals } = splitCharges(rows);
-	const claims = new Map<string, number>();
-	for (const row of [...originals, ...deliveryReversals]) {
-		claims.set(row.leaseId, (claims.get(row.leaseId) ?? 0) + row.amount);
+/** The latest version received in time sets each residential lease's limit.
+ * Use the same signed posting for approval, the PDF and later delivery. */
+async function priorDeliveries(
+	db: Database,
+	accountId: string,
+	row: Pick<StatementRow, 'propertyId' | 'periodStart' | 'periodEnd' | 'version' | 'correctsId'>,
+	deadline: IsoDate,
+	leaseId?: string
+) {
+	const limits = new Map<string, number>();
+	if (!row.correctsId) return { limits, missing: false };
+	const rows = await db
+		.select({
+			leaseId: statementResults.leaseId,
+			deliveredOn: statementResults.deliveredOn,
+			posting: sql<number>`${statementClaim(db)} - coalesce(json_extract(${statementResults.result}, '$.unpaidPrepayments'), 0)`
+		})
+		.from(statementResults)
+		.innerJoin(
+			operatingCostStatements,
+			eq(statementResults.statementId, operatingCostStatements.id)
+		)
+		.where(
+			and(
+				eq(statementResults.accountId, accountId),
+				leaseId ? eq(statementResults.leaseId, leaseId) : undefined,
+				eq(operatingCostStatements.accountId, accountId),
+				eq(operatingCostStatements.propertyId, row.propertyId),
+				eq(operatingCostStatements.periodStart, row.periodStart),
+				eq(operatingCostStatements.periodEnd, row.periodEnd),
+				eq(operatingCostStatements.status, 'approved'),
+				lt(operatingCostStatements.version, row.version),
+				sql`json_extract(${statementResults.result}, '$.leaseKind') = 'residential'`,
+				or(
+					lte(statementResults.deliveredOn, deadline),
+					and(
+						eq(statementResults.statementId, row.correctsId),
+						isNull(statementResults.deliveredOn),
+						sql`json_extract(${statementResults.result}, '$.approvedOn') <= ${deadline}`
+					)
+				)
+			)
+		)
+		.orderBy(desc(operatingCostStatements.version));
+	let missing = false;
+	for (const prior of rows) {
+		if (!prior.deliveredOn) missing = true;
+		else if (!limits.has(prior.leaseId)) limits.set(prior.leaseId, prior.posting);
 	}
-	return claims;
+	return { limits, missing };
 }
 
 async function correctionOf(db: Database, accountId: string, id: string) {
@@ -997,6 +1065,10 @@ export async function getStatement(
 		blocking: result.property.warnings.filter((warning) => warning.blocking),
 		correctedBy,
 		corrects,
+		reviewPreviousDelivery:
+			row.status === 'draft' &&
+			result.property.late &&
+			(await priorDeliveries(db, accountId, row, result.property.deadline)).missing,
 		superseded: correctedBy?.status === 'approved'
 	};
 }
@@ -1035,20 +1107,26 @@ async function viewResult(
 	]);
 	const frozenLeases = rows.map(({ entry }) => JSON.parse(entry.result) as LeaseStatement);
 	const day = today();
-	const leaseResults = rows.map(({ entry, lease }, index) => ({
-		leaseId: entry.leaseId,
-		balance: entry.balance,
-		deliveredOn: entry.deliveredOn,
-		dueDate: claimDueDate(frozenLeases[index], entry.deliveredOn),
-		objectionDeadline: entry.deliveredOn ? objectionDeadline(entry.deliveredOn) : null,
-		reversedOnDelivery:
-			0 - (reversals.find((charge) => charge.leaseId === entry.leaseId)?.amount ?? 0),
-		active: Boolean(lease) && (lease!.endDate === null || lease!.endDate >= day)
-	}));
+	const leaseResults = rows.map(({ entry, lease }, index) => {
+		const adjustment = reversals
+			.filter((charge) => charge.leaseId === entry.leaseId)
+			.reduce((sum, charge) => sum + charge.amount, 0);
+		const frozen = frozenLeases[index];
+		const claim = (frozen.posted ?? frozen.balance) + adjustment;
+		return {
+			leaseId: entry.leaseId,
+			balance: entry.balance,
+			deliveredOn: entry.deliveredOn,
+			dueDate: claimDueDate(frozen, entry.deliveredOn, claim),
+			objectionDeadline: entry.deliveredOn ? objectionDeadline(entry.deliveredOn) : null,
+			reversedOnDelivery: 0 - adjustment,
+			active: Boolean(lease) && (lease!.endDate === null || lease!.endDate >= day)
+		};
+	});
 	return { result: { property: propertyResult, leases: frozenLeases }, leaseResults };
 }
 
-/** The frozen per-lease result of an approved statement, for the PDF; undefined otherwise. */
+/** Keep the frozen calculation intact and print only the claim remaining after delivery. */
 export async function getLeaseResult(
 	db: Database,
 	accountId: string,
@@ -1056,7 +1134,11 @@ export async function getLeaseResult(
 	leaseId: string
 ): Promise<LeaseStatement | undefined> {
 	const [row] = await db
-		.select({ result: statementResults.result, status: operatingCostStatements.status })
+		.select({
+			result: statementResults.result,
+			status: operatingCostStatements.status,
+			claim: statementClaim(db)
+		})
 		.from(statementResults)
 		.innerJoin(
 			operatingCostStatements,
@@ -1070,7 +1152,10 @@ export async function getLeaseResult(
 			)
 		);
 	if (!row || row.status !== 'approved') return undefined;
-	return JSON.parse(row.result) as LeaseStatement;
+	const lease = JSON.parse(row.result) as LeaseStatement;
+	return row.claim === (lease.posted ?? lease.balance)
+		? lease
+		: { ...lease, posted: row.claim, dueDate: claimDueDate(lease, null, row.claim) };
 }
 
 // Life cycle
@@ -1191,6 +1276,8 @@ export async function createStatement(
 }
 
 export type ApprovalInput = {
+	emptyConfirmed?: boolean;
+	previousDeliveriesConfirmed?: boolean;
 	/** Heating configuration shown to the person approving the draft. */
 	expectedHeating?: string | null;
 	/** § 556 Abs. 3 BGB: the landlord is not responsible for the late statement. */
@@ -1240,6 +1327,17 @@ export async function approveStatement(
 			message: `Die Abrechnung kann noch nicht freigegeben werden: ${blocking[0].message}`
 		};
 	}
+	if (
+		result.property.items.length === 0 &&
+		(result.property.guthaben > 0 || result.leases.some((lease) => lease.unpaidPrepayments > 0)) &&
+		(!input.emptyConfirmed || !input.note?.trim())
+	) {
+		return {
+			ok: false,
+			message:
+				'Für diesen Zeitraum gibt es keine Belege. Bitte prüfe den Zeitraum und begründe die Freigabe ohne Kosten.'
+		};
+	}
 	if (result.property.late && input.lateApprovalJustified && !input.note) {
 		return {
 			ok: false,
@@ -1254,14 +1352,23 @@ export async function approveStatement(
 	const statements: Statement[] = [];
 
 	// A correction takes the corrected statement's postings back first (as far as a late delivery
-	// has not taken them back already), each due when the posting it cancels is, and remembers
-	// what that statement still posts per lease.
+	// has not taken them back already), each due when the posting it cancels is, and limits a
+	// late correction to the posting from the latest version delivered in time per lease.
 	let previousPostings = new Map<string, number>();
 	if (row.correctsId) {
-		previousPostings = netClaims(previous);
+		if (result.property.late) {
+			const prior = await priorDeliveries(db, accountId, row, result.property.deadline);
+			if (prior.missing && !input.previousDeliveriesConfirmed) {
+				return {
+					ok: false,
+					message: 'Prüfe vor der Freigabe die fehlenden Zustelldaten der vorherigen Abrechnung.'
+				};
+			}
+			previousPostings = prior.limits;
+		}
 		const { originals, deliveryReversals: reversed } = splitCharges(previous);
 		for (const charge of originals) {
-			const taken = reversed.filter((entry) => entry.reversesChargeId === charge.id);
+			const taken = reversed.filter((entry) => entry.leaseId === charge.leaseId);
 			const rest = taken.reduce((sum, entry) => sum + entry.amount, charge.amount);
 			if (taken.length > 0 && rest === 0) continue;
 			statements.push(
@@ -1436,7 +1543,7 @@ export async function createCorrection(
 export type DeliveryOutcome =
 	| {
 			ok: true;
-			/** The Nachzahlung taken back because of a late delivery, cents. */ reversed: number;
+			/** Change in the excluded amount in cents. A negative value restores the claim. */ reversed: number;
 	  }
 	| { ok: false; message: string };
 
@@ -1454,15 +1561,19 @@ export async function setDelivered(
 	context: AuditContext,
 	statementId: string,
 	leaseId: string,
-	date: IsoDate
+	date: IsoDate,
+	confirmed = false
 ): Promise<DeliveryOutcome> {
 	const { accountId } = context;
 	const [row] = await db
 		.select({
 			id: statementResults.id,
+			deliveredOn: statementResults.deliveredOn,
 			result: statementResults.result,
 			periodStart: operatingCostStatements.periodStart,
 			periodEnd: operatingCostStatements.periodEnd,
+			propertyId: operatingCostStatements.propertyId,
+			version: operatingCostStatements.version,
 			correctsId: operatingCostStatements.correctsId,
 			lateApprovalJustified: operatingCostStatements.lateApprovalJustified
 		})
@@ -1491,56 +1602,44 @@ export async function setDelivered(
 	}
 
 	const label = periodLabel(row.periodStart, row.periodEnd);
-	const [own, corrected] = await Promise.all([
-		chargesOfStatement(db, accountId, statementId),
-		row.correctsId
-			? db
-					.select({ deliveredOn: statementResults.deliveredOn })
-					.from(statementResults)
-					.where(
-						and(
-							eq(statementResults.accountId, accountId),
-							eq(statementResults.statementId, row.correctsId),
-							eq(statementResults.leaseId, leaseId)
-						)
-					)
-			: Promise.resolve([])
-	]);
+	const own = await chargesOfStatement(db, accountId, statementId);
 	const charges = own.filter((charge) => charge.leaseId === leaseId);
 	const { originals, deliveryReversals: reversals } = splitCharges(charges);
 	const posting = originals[0];
-	if (reversals.length > 0 && date <= lease.deadline) {
-		return {
-			ok: false,
-			message: `Die Nachzahlung wurde wegen der Zustellung nach dem ${formatDate(lease.deadline)} schon storniert; ein früheres Zustelldatum lässt sich nicht mehr eintragen.`
-		};
+	if ((await correctionOf(db, accountId, statementId))?.status === 'approved') {
+		return { ok: false, message: 'Diese Abrechnung wurde bereits durch eine Korrektur ersetzt.' };
 	}
+	const previousExcess = reversals.reduce((sum, adjustment) => sum - adjustment.amount, 0);
 
-	// After the deadline the tenant owes no more than what reached him in time: a correction what
-	// its corrected version still claims, once that version reached him in time, otherwise
-	// nothing. Only the excess of the posting over that is reversed.
+	// The most recent timely version still sets the upper limit even when
+	// there have been further late corrections. Use the signed posting so a
+	// credit cannot be reduced, and keep any lower cap applied on approval.
 	let excess = 0;
 	if (
 		lease.leaseKind === 'residential' &&
 		date > lease.deadline &&
 		!row.lateApprovalJustified &&
-		posting !== undefined &&
-		posting.amount > 0 &&
-		lease.balance > 0 &&
-		reversals.length === 0
+		posting
 	) {
-		const correctedInTime = corrected.some(
-			(entry) => entry.deliveredOn !== null && entry.deliveredOn <= lease.deadline
-		);
-		const claimedInTime = correctedInTime
-			? (netClaims(await chargesOfStatement(db, accountId, row.correctsId!)).get(leaseId) ?? 0)
-			: 0;
-		excess = Math.max(0, posting.amount - claimedInTime);
+		const { limits } = await priorDeliveries(db, accountId, row, lease.deadline, leaseId);
+		excess = Math.max(0, posting.amount - (limits.get(leaseId) ?? 0));
 	}
-	// A posting to pay falls due 30 days after the delivery; the rows that cancel it follow it.
-	const claimDue = addDays(date, DUE_DAYS);
+	const reversed = excess - previousExcess;
+	const protectedCredit = posting && posting.amount < Math.max(excess, previousExcess);
+	if (reversed !== 0 && !confirmed) {
+		return {
+			ok: false,
+			message: protectedCredit
+				? `Bitte bestätige das Zugangsdatum. Das Mietkonto ändert sich um ${formatCents(Math.abs(reversed))}.`
+				: `Bitte bestätige das Zugangsdatum. Dadurch werden ${formatCents(Math.abs(reversed))} ${reversed > 0 ? 'storniert' : 'erneut fällig'}.`
+		};
+	}
+	// Keep a single due date for the claim and its delivery adjustments. Reversals
+	// of a predecessor on a correction keep that predecessor's original due date.
+	const creditDue = lease.dueDate ?? addDays(lease.approvedOn ?? date, DUE_DAYS);
+	const claimDue = posting && posting.amount < excess ? creditDue : addDays(date, DUE_DAYS);
 	const statements: Statement[] = [];
-	if (posting && posting.amount > 0) {
+	if (posting && (posting.amount > 0 || excess || previousExcess)) {
 		statements.push(
 			db
 				.update(rentCharges)
@@ -1548,41 +1647,38 @@ export async function setDelivered(
 				.where(
 					and(
 						eq(rentCharges.accountId, accountId),
-						or(eq(rentCharges.id, posting.id), eq(rentCharges.reversesChargeId, posting.id))
+						eq(rentCharges.leaseId, leaseId),
+						eq(rentCharges.referenceId, statementId),
+						inArray(rentCharges.id, [posting.id, ...reversals.map((row) => row.id)])
 					)
 				)
 		);
 	}
-	let reversed = 0;
-	if (excess > 0) {
-		// Not for a posting an approved correction has reversed already.
-		const [taken] = await db
-			.select({ id: rentCharges.id })
-			.from(rentCharges)
-			.where(
-				and(eq(rentCharges.accountId, accountId), eq(rentCharges.reversesChargeId, posting.id))
-			);
-		if (!taken) {
-			await assertQuota(db, accountId, 'rentCharges');
-			reversed = excess;
-			const kept = posting.amount - excess;
-			statements.push(
-				chargeEntry(db, context, {
-					leaseId,
-					kind: 'statement_balance',
-					period: posting.period,
-					dueDate: claimDue,
-					amount: -excess,
-					referenceId: statementId,
-					reversesChargeId: posting.id,
-					note:
-						`Storno: Betriebskostenabrechnung ${label} erst am ${formatDate(date)} zugestellt, nach Ablauf der Abrechnungsfrist am ${formatDate(lease.deadline)}; ` +
-						(kept === 0
-							? 'die Nachzahlung ist ausgeschlossen (§ 556 Abs. 3 BGB)'
-							: `die Nachzahlung ist in Höhe von ${formatCents(excess)} ausgeschlossen, um die sie über die rechtzeitig zugegangene Fassung hinausgeht (§ 556 Abs. 3 BGB)`)
-				}).statement
-			);
-		}
+	if (reversed !== 0) {
+		await assertQuota(db, accountId, 'rentCharges');
+		// Append to the chain even when restoring the original claim. The unique
+		// reversal index prevents two simultaneous changes from using the same tip.
+		const adjusted = new Set(reversals.map((row) => row.reversesChargeId));
+		const tip = reversals.find((row) => !adjusted.has(row.id)) ?? posting;
+		statements.push(
+			chargeEntry(db, context, {
+				leaseId,
+				kind: 'statement_balance',
+				period: posting.period,
+				dueDate: claimDue,
+				amount: -reversed,
+				referenceId: statementId,
+				reversesChargeId: tip.id,
+				note: protectedCredit
+					? `Zugang der Betriebskostenabrechnung ${label} am ${formatDate(date)}. ${reversed > 0 ? 'Das rechtzeitig abgerechnete Guthaben bleibt erhalten (§ 556 Abs. 3 BGB).' : 'Das Ergebnis der Korrektur gilt wieder.'}`
+					: reversed < 0
+						? `Berichtigung des Zugangs der Betriebskostenabrechnung ${label} auf den ${formatDate(date)}. Die Nachzahlung gilt wieder.`
+						: `Storno: Betriebskostenabrechnung ${label} erst am ${formatDate(date)} zugestellt, nach Ablauf der Abrechnungsfrist am ${formatDate(lease.deadline)}. ` +
+							(posting.amount === excess
+								? 'Die Nachzahlung ist ausgeschlossen (§ 556 Abs. 3 BGB)'
+								: `Die Nachzahlung ist in Höhe von ${formatCents(excess)} ausgeschlossen, um die sie über die rechtzeitig zugegangene Fassung hinausgeht (§ 556 Abs. 3 BGB)`)
+			}).statement
+		);
 	}
 	await runBatch(db, [
 		db
@@ -1597,9 +1693,16 @@ export async function setDelivered(
 			statementId,
 			'update',
 			`Betriebskostenabrechnung ${label} für ${leaseLabel(lease.units, lease.tenants)} am ${formatDate(date)} zugestellt` +
-				(reversed > 0
-					? `; Nachzahlung ${formatCents(reversed)} nach Ablauf der Abrechnungsfrist storniert`
-					: '')
+				(row.deliveredOn && row.deliveredOn !== date
+					? ` (berichtigt von ${formatDate(row.deliveredOn)})`
+					: '') +
+				(protectedCredit && reversed !== 0
+					? `, Guthaben um ${formatCents(Math.abs(reversed))} berichtigt`
+					: reversed < 0
+						? `, Nachzahlung ${formatCents(-reversed)} wiederhergestellt`
+						: reversed > 0
+							? `; Nachzahlung ${formatCents(reversed)} nach Ablauf der Abrechnungsfrist storniert`
+							: '')
 		)
 	]);
 	return { ok: true, reversed };

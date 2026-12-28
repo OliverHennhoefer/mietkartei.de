@@ -184,6 +184,8 @@ function notFound(): never {
 const assignMessages = {
 	'not-open': 'Dieser Umsatz ist nicht mehr offen.',
 	'unknown-lease': 'Diesen Mietvertrag gibt es nicht.',
+	'unknown-period':
+		'Für diesen Mietmonat gibt es keine Sollstellung. Prüfe den Monat oder lasse ihn leer.',
 	'amount-mismatch': 'Die Beträge ergeben nicht den Betrag des Umsatzes.'
 } as const;
 

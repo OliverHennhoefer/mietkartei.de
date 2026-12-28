@@ -23,12 +23,11 @@ test('saves the landlord sender block, which the letters print', async ({ page }
 	const form = page.locator('form[action="?/landlord"]');
 
 	// An invalid postal code is refused in place, with the values kept.
+	await expect(form.getByLabel('IBAN')).toHaveCount(0);
 	await form.getByLabel('Name des Vermieters').fill('Vera Vermieterin');
 	await form.getByLabel('Straße und Hausnummer').fill('Lindenstraße 4');
 	await form.getByLabel('Postleitzahl').fill('1234');
 	await form.getByLabel('Ort').fill('Leipzig');
-	await form.getByLabel('IBAN').fill('DE89 3704 0044 0532 0130 00');
-	await form.getByLabel('Bank').fill('Commerzbank');
 	await form.getByRole('button', { name: 'Absender speichern' }).click();
 	await expect(form.getByText('Die Postleitzahl hat fünf Ziffern.')).toBeVisible();
 	await expect(form.getByLabel('Straße und Hausnummer')).toHaveValue('Lindenstraße 4');
@@ -42,8 +41,6 @@ test('saves the landlord sender block, which the letters print', async ({ page }
 	await expect(form.getByLabel('Name des Vermieters')).toHaveValue('Vera Vermieterin');
 	await expect(form.getByLabel('Postleitzahl')).toHaveValue('04109');
 	await expect(form.getByLabel('Ort')).toHaveValue('Leipzig');
-	await expect(form.getByLabel('IBAN')).toHaveValue('DE89370400440532013000');
-	await expect(form.getByLabel('Bank')).toHaveValue('Commerzbank');
 	await page.goto('/einstellungen');
 	await page
 		.getByRole('navigation', { name: 'Einstellungen' })

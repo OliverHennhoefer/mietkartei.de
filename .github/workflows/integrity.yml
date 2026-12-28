@@ -41,6 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -51,6 +52,32 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Between releases main can have checks for tables that do not exist on production.
+      # Read D1 itself, since a published release may still be waiting for its deployment.
+      - name: Read the hosted database's applied migrations
+        if: matrix.database == 'app'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          npx wrangler d1 execute DB --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name' |
+            jq -er '.[0] | select(.success) | .results[].name' > "$RUNNER_TEMP/applied.txt"
+
+      - name: Use the checks from before the first pending migration
+        if: matrix.database == 'app'
+        run: |
+          for file in drizzle/*.sql; do
+            if ! grep -Fxq "${file#drizzle/}" "$RUNNER_TEMP/applied.txt"; then
+              added=$(git log --first-parent --diff-filter=A -1 --format=%H -- "$file")
+              git switch --detach "${added:?Missing migration history}^"
+              npm ci
+              break
+            fi
+          done
+          # A gap or a partially applied set of migrations still needs attention.
+          diff -u "$RUNNER_TEMP/applied.txt" <(printf '%s\n' drizzle/*.sql | sed 's|^drizzle/||')
 
       - name: Run the checks
         env:

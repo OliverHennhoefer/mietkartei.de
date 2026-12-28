@@ -55,7 +55,8 @@ describe('export upgrades', () => {
 				exportUpgrades['0068_audit_actor_name'],
 				exportUpgrades['0070_memberships'],
 				exportUpgrades['0071_soft_references_as_foreign_keys'],
-				exportUpgrades['0080_rule_direction']
+				exportUpgrades['0080_rule_direction'],
+				exportUpgrades['0100_rent_accounts']
 			]
 		});
 		expect(upgradesFor(undefined)).toEqual(upgradesFor(unrecordedSchema));

@@ -10,12 +10,14 @@
 	let {
 		values,
 		errors,
+		templateKey,
 		properties,
 		leases,
 		serviceProviders
 	}: {
 		values: Record<string, string>;
 		errors?: TaskFormErrors;
+		templateKey?: string;
 		properties: { id: string; name: string }[];
 		leases: { id: string; label: string; active: boolean }[];
 		serviceProviders: { id: string; name: string }[];
@@ -25,24 +27,27 @@
 	const taskCategories = Object.keys(taskCategoryLabels) as TaskCategory[];
 </script>
 
-<Field label="Aufgabe" error={errors?.title}>
-	<input
-		name="title"
-		defaultValue={values.title ?? ''}
-		placeholder="z. B. Rauchmelder prüfen"
-		aria-invalid={errors?.title ? 'true' : undefined}
-		required
-	/>
-</Field>
-<Field label="Art" error={errors?.category}>
-	<select name="category" aria-invalid={errors?.category ? 'true' : undefined}>
-		{#each taskCategories as category (category)}
-			<option value={category} selected={(values.category || 'other') === category}>
-				{taskCategoryLabels[category]}
-			</option>
-		{/each}
-	</select>
-</Field>
+<!-- Only remount the fields a template fills. The date, link and provider belong to this task. -->
+{#key templateKey}
+	<Field label="Aufgabe" error={errors?.title}>
+		<input
+			name="title"
+			defaultValue={values.title ?? ''}
+			placeholder="z. B. Rauchmelder prüfen"
+			aria-invalid={errors?.title ? 'true' : undefined}
+			required
+		/>
+	</Field>
+	<Field label="Art" error={errors?.category}>
+		<select name="category" aria-invalid={errors?.category ? 'true' : undefined}>
+			{#each taskCategories as category (category)}
+				<option value={category} selected={(values.category || 'other') === category}>
+					{taskCategoryLabels[category]}
+				</option>
+			{/each}
+		</select>
+	</Field>
+{/key}
 <Field label="Fällig am (optional)" error={errors?.dueDate}>
 	<input
 		type="date"
@@ -51,23 +56,25 @@
 		aria-invalid={errors?.dueDate ? 'true' : undefined}
 	/>
 </Field>
-<Field
-	label="Wiederholen"
-	hint="Erledigt, kommt die Aufgabe nach dieser Zeit ab dem Fälligkeitsdatum wieder."
-	error={errors?.repeatMonths}
->
-	<select name="repeatMonths" aria-invalid={errors?.repeatMonths ? 'true' : undefined}>
-		<option value="" selected={!values.repeatMonths}>nicht</option>
-		{#each repeatOptions as option (option.months)}
-			<option
-				value={String(option.months)}
-				selected={values.repeatMonths === String(option.months)}
-			>
-				{option.label}
-			</option>
-		{/each}
-	</select>
-</Field>
+{#key templateKey}
+	<Field
+		label="Wiederholen"
+		hint="Erledigt, kommt die Aufgabe nach dieser Zeit ab dem Fälligkeitsdatum wieder."
+		error={errors?.repeatMonths}
+	>
+		<select name="repeatMonths" aria-invalid={errors?.repeatMonths ? 'true' : undefined}>
+			<option value="" selected={!values.repeatMonths}>nicht</option>
+			{#each repeatOptions as option (option.months)}
+				<option
+					value={String(option.months)}
+					selected={values.repeatMonths === String(option.months)}
+				>
+					{option.label}
+				</option>
+			{/each}
+		</select>
+	</Field>
+{/key}
 <Field label="Gehört zu (optional)" error={errors?.link}>
 	<select name="link" aria-invalid={errors?.link ? 'true' : undefined}>
 		<option value="" selected={!values.link}>–</option>
@@ -111,8 +118,10 @@
 		{/each}
 	</select>
 </Field>
-<Field label="Notiz (optional)" error={errors?.note}>
-	<textarea name="note" aria-invalid={errors?.note ? 'true' : undefined}
-		>{values.note ?? ''}</textarea
-	>
-</Field>
+{#key templateKey}
+	<Field label="Notiz (optional)" error={errors?.note}>
+		<textarea name="note" aria-invalid={errors?.note ? 'true' : undefined}
+			>{values.note ?? ''}</textarea
+		>
+	</Field>
+{/key}

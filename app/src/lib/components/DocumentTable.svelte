@@ -31,6 +31,7 @@
 		mimeType: string;
 		size: number;
 		createdAt: Date;
+		draft?: boolean;
 	};
 
 	let {
@@ -107,7 +108,11 @@
 					<td class="num">{formatFileSize(document.size)}</td>
 					<td>{formatDateTime(document.createdAt)}</td>
 					<td>
-						{#if links.length === 0}
+						{#if document.draft}
+							<a href="/betriebskosten/belege/eingang?id={encodeURIComponent(document.id)}"
+								>Im Belegeingang prüfen</a
+							>
+						{:else if links.length === 0}
 							<span class="muted">–</span>
 						{:else}
 							<ul class="links">
@@ -147,7 +152,7 @@
 	{#key opened.id}
 		<FormDialog
 			title={opened.name}
-			action={assignAction}
+			action={opened.draft ? undefined : assignAction}
 			{error}
 			{deleteAction}
 			deleteMessage={`Dokument „${opened.name}“ wirklich löschen?`}
@@ -159,7 +164,14 @@
 				<dd>{documentTypeLabel(opened.mimeType)}, {formatFileSize(opened.size)}</dd>
 				<dt>Hochgeladen</dt>
 				<dd>{formatDateTime(opened.createdAt)}</dd>
-				{#if !assignAction}
+				{#if opened.draft}
+					<dt>Status</dt>
+					<dd>
+						<a href="/betriebskosten/belege/eingang?id={encodeURIComponent(opened.id)}"
+							>Im Belegeingang prüfen</a
+						>
+					</dd>
+				{:else if !assignAction}
 					{#each links as link (link.kind)}
 						<dt>{linkKindLabels[link.kind]}</dt>
 						<dd><a href={link.href}>{link.label}</a></dd>
@@ -168,7 +180,7 @@
 				<dt>Datei</dt>
 				<dd><DocumentLink document={opened} /></dd>
 			</dl>
-			{#if assignAction}
+			{#if assignAction && !opened.draft}
 				<div class="assign form-wide">
 					{#each selects as select (select.kind)}
 						<Field label={linkKindLabels[select.kind]}>

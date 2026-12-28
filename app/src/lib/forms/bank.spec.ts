@@ -154,6 +154,13 @@ describe('parseImport', () => {
 });
 
 describe('parseAssignment', () => {
+	it('allows correcting or clearing the suggested rent month', () => {
+		const form = (rentPeriod: string) =>
+			parseAssignment(formDataOf({ leaseId: 'l1', target: 'rent', rentPeriod }), 80000);
+		expect(form('2027-01')).toMatchObject({ ok: true, data: { rentPeriod: '2027-01' } });
+		expect(form('')).toMatchObject({ ok: true, data: { rentPeriod: null } });
+		expect(form('2027-13')).toMatchObject({ ok: false });
+	});
 	it('assigns the whole amount to one lease, signed like the transaction', () => {
 		expect(parseAssignment(formDataOf({ leaseId: 'l1', target: 'rent' }), 85000)).toEqual({
 			ok: true,

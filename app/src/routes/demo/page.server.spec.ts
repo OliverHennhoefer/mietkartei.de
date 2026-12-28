@@ -145,7 +145,9 @@ describe('starting the demo', () => {
 
 	it('starts only for a visitor the bot check confirms, when it is on', async () => {
 		Object.assign(env, { TURNSTILE_SITE_KEY: 'site', TURNSTILE_SECRET_KEY: 'secret' });
-		const verify = vi.fn(async () => Response.json({ success: false }));
+		const verify = vi.fn<(url: string) => Promise<Response>>(async () =>
+			Response.json({ success: false })
+		);
 		vi.stubGlobal('fetch', verify);
 		const start = () =>
 			outcome(() =>
@@ -154,6 +156,8 @@ describe('starting the demo', () => {
 		expect(await start()).toEqual({ fail: 400, data: { botCheckFailed: true } });
 		verify.mockResolvedValue(Response.json({ success: true }));
 		expect(await start()).toEqual({ redirect: '/' });
-		expect(verify).toHaveBeenCalledTimes(2);
+		expect(
+			verify.mock.calls.filter(([url]) => String(url).includes('/turnstile/v0/siteverify'))
+		).toHaveLength(2);
 	});
 });

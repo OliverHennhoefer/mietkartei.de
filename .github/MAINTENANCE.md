@@ -15,7 +15,8 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `CODEOWNERS`                            | Review ownership                                                                            |
 | `labels.json`                           | German labels and their descriptions                                                        |
 | `workflows/labels.yml`                  | Creates and updates the labels                                                              |
-| `workflows/app.yml`                     | Checks the app, deploys it and the demo, and publishes the Docker image                     |
+| `workflows/app.yml`                     | Checks the app, deploys the demo from main and publishes the Docker image                   |
+| `workflows/production.yml`              | Verifies the latest stable release and deploys it to app.mietkartei.de                       |
 | `workflows/verification.yml`            | Proves financial rules with Z3 and checks TypeScript examples against the same rules         |
 | `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
 | `workflows/scorecard.yml`               | Rates the repository's security practices with OpenSSF Scorecard                            |
@@ -24,9 +25,9 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `workflows/registry-cleanup.yml`        | Weekly deletion of stale image versions in GHCR                                             |
 | `workflows/backup.yml`                  | Weekly export of the app database to the R2 bucket `mietkartei-backups`                     |
 | `workflows/integrity.yml`               | Nightly integrity check of the app and demo databases                                       |
-| `workflows/rehearse.yml`                | Rehearses pending migrations on a copy of the app database, before each deploy and by hand  |
+| `workflows/rehearse.yml`                | Rehearses pending migrations on a copy of the app database, on migration pushes to main, before a release and by hand |
 | `workflows/map.yml`                     | Monthly upload of the street map of Germany to the R2 bucket `mietkartei-map`               |
-| `workflows/selfhost-update.yml`         | Manual update of a self-hosted copy on Cloudflare to `main` of this repository              |
+| `workflows/selfhost-update.yml`         | Manual update of a self-hosted copy on Cloudflare to the newest release of this repository  |
 | `HOMEPAGE.md`                           | Preview, build and deployment of the homepage                                               |
 | `DOCUMENTATION.md`                      | Preview, build and deployment of the documentation                                          |
 | `DEPLOYMENT.md`                         | Cloudflare access, domains and hosting migration                                            |
@@ -69,7 +70,7 @@ Before merging such changes, check them for new permissions and effects on the w
 
 `app/.npmrc` sets `ignore-scripts=true`, so no package runs code while it is installed. The native parts the app needs (better-sqlite3, esbuild, workerd) ship prebuilt binaries. A new dependency that only works with its install script needs a deliberate exception, not a change of this setting.
 
-The **Lint, type check and unit tests** job of [app.yml](workflows/app.yml) fails on any advisory for a production dependency, on high or critical advisories for dev tooling, and on packages whose registry signature does not verify. It also refuses an `E2E` variable in `app/wrangler.jsonc`, which would open the seeding routes in production. In the deploy job only the two wrangler steps receive the Cloudflare token.
+The **Lint, type check and unit tests** job of [app.yml](workflows/app.yml) fails on any advisory for a production dependency, on high or critical advisories for dev tooling, and on packages whose registry signature does not verify. It also refuses an `E2E` variable in `app/wrangler.jsonc`, which would open the seeding routes in production. In each deployment job, only the steps that call Cloudflare receive the token.
 
 These repository settings complement the workflow (Settings → Code security):
 
@@ -92,7 +93,7 @@ Pull requests are required for `main`, including for administrators. With the cu
 
 Both required checks run on every pull request without a path filter, so contributions that change neither the websites nor the app are not blocked by a missing status. "App checks" in [app.yml](workflows/app.yml) requires both [financial verification](../verification/README.md) jobs to pass. Lint, type check, unit tests, both end-to-end runs and the Docker image may be skipped when no app paths changed. A new required job of the app workflow goes into its `needs`.
 
-[Financial verification](workflows/verification.yml) can also run on its own under Actions. It receives no deployment secrets. The workflow pins the Z3 CLI via the Linux x86-64 wheel in [verification/requirements.txt](../verification/requirements.txt). Check the wheel hash when updating it. App deployment and image publication also depend on verification. The push paths in the App workflow exclude verification-only changes to avoid triggering deployments for them.
+[Financial verification](workflows/verification.yml) can also run on its own under Actions. It receives no deployment secrets. The workflow pins the Z3 CLI via the Linux x86-64 wheel in [verification/requirements.txt](../verification/requirements.txt). Check the wheel hash when updating it. Demo deployment, image publication and release verification for production also depend on it. On pull requests that only touch verification, the other app jobs are skipped.
 
 ## Publishing a release
 
@@ -102,11 +103,12 @@ Release notes are aimed at users and self-hosters and are therefore written in G
 2. Label the pull requests accordingly. In particular, mark breaking changes and security fixes.
 3. In [CHANGELOG.md](../CHANGELOG.md), rename the "Unveröffentlicht" section to the new version with today's date (`## [1.0.0] – 2026-11-01`), start a new empty "Unveröffentlicht" section above it and update the comparison links at the bottom. Pick the number by [semantic versioning](https://semver.org/lang/de/): major for breaking changes to the REST API, the export format or self-hosting steps, minor for new features, patch for fixes.
 4. Set `version` in [app/package.json](../app/package.json) (and `npm install` for the lockfile) to the new version without the leading `v`, and merge that change. The app shows it at the bottom of its sidebar, linked to the releases.
-5. Create a release draft on GitHub with the intended tag and the correct commit. The tag must match the version in `app/package.json`; the Release and app workflows fail otherwise.
+5. Check that **Deploy demo** (and **Rehearse migrations** when migrations changed) passed for the merged commit on `main`, and try the changes on `demo.mietkartei.de`. Create a release draft on GitHub targeting `main` (the merged commit on `main`, not a branch commit). Use a tag of the form `v1.2.3` matching the version in `app/package.json`.
 6. If needed, copy the [release template](RELEASE_TEMPLATE.md) into the description. GitHub does not insert this file into the release form automatically.
 7. Generate the release notes and review them. `release.yml` sorts the entries into German categories; "Weitere Änderungen" collects contributions without a matching category. The behavior is described in [GitHub's documentation on release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes).
 8. Add required upgrade steps and known limitations. Update the supported versions in [SECURITY.md](../SECURITY.md) if needed.
-9. Publish the release after a final review.
+9. Publish the stable release as the latest release after a final review.
+10. Check **Actions → App** for the release tag and then **Actions → Production** for the [deployment](DEPLOYMENT.md#deploying-the-app) of that commit. Fixes for the hosted app also need a release.
 
 Publishing runs [release.yml](workflows/release.yml): it attaches the source archive, `SHA256SUMS` and the signed build provenance of the archive (`mietkartei-<version>.intoto.jsonl`, a Sigstore bundle with SLSA provenance; check it offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`) to the release. The app workflow pushes the versioned Docker image with a build provenance attestation. Check afterwards that the three assets are on the release; the OpenSSF Scorecard counts them for Signed-Releases. If the run failed, start **Release** by hand under Actions and pick the release tag under "Use workflow from"; it attaches the files to the existing release. This works for tags whose commit already has the manual trigger, that is from v0.1.1 on.
 

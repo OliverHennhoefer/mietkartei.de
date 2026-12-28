@@ -31,13 +31,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      # The app shows the version from package.json, so the tag must name the same one.
-      - name: Check tag against app version
+      # The app shows the version from package.json, so the tag must name the same one,
+      # and Production only deploys commits on main's first-parent history.
+      - name: Check tag against app version and main
         run: |
           declared=$(node -p "require('./app/package.json').version")
           if [ "${TAG#v}" != "$declared" ]; then
             echo "::error::Release tag $TAG does not match version $declared in app/package.json."
+            exit 1
+          fi
+          if ! git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$GITHUB_SHA" > /dev/null; then
+            echo "::error::Release tag $TAG ($GITHUB_SHA) must point to a commit on main."
             exit 1
           fi
 

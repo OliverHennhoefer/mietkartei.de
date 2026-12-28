@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
-import { bankAccounts, bankTransactions } from '../db/schema';
+import { bankAccounts, bankTransactions, loans } from '../db/schema';
 import { listExpenses } from '../expenses';
 import { getLease } from '../leases';
 import { getApplicant } from '../lettings';
@@ -311,6 +311,37 @@ describe('workflow tools', () => {
 			acquisitionCost: 300_000_00,
 			buildingShare: 80,
 			depreciationRate: 3
+		});
+	});
+
+	it('filters plans by property and refuses a loan write that would be ignored', async () => {
+		const { propertyId } = ids;
+		await call('set_financing', { propertyId, loanAmount: 5000000 });
+		const other = await seedUnit(db, 'a');
+		await db.insert(loans).values(
+			[propertyId, other.propertyId].map((id) => ({
+				accountId: 'a',
+				propertyId: id,
+				bank: 'Hausbank',
+				principal: 10000000,
+				disbursementDate: '2024-01-01',
+				fixedUntilDate: '2034-01-01',
+				annualRate: 3,
+				payment: 60000,
+				leadMonths: 6
+			}))
+		);
+		const result = await call('get_returns', { propertyId });
+		expect(Object.keys(result.loanPlans as object)).toEqual([propertyId]);
+		await expect(call('set_financing', { propertyId, loanAmount: 8000000 })).rejects.toMatchObject({
+			status: 400,
+			code: 'invalid_input',
+			message: expect.stringContaining('loanAmount')
+		});
+		await call('set_financing', { propertyId, acquisitionCost: 30000000 });
+		expect(await getProperty(db, 'a', propertyId)).toMatchObject({
+			acquisitionCost: 30000000,
+			loanAmount: 5000000
 		});
 	});
 

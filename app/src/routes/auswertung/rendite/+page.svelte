@@ -210,6 +210,7 @@
 		</p>
 		<ul class="financing">
 			{#each data.properties as row (row.id)}
+				{@const plan = data.loanPlans[row.id]}
 				{@const errors = failedFor === row.id ? form?.errors : undefined}
 				{@const values = failedFor === row.id ? form?.values : undefined}
 				<li class="card">
@@ -226,16 +227,20 @@
 							/>
 							{#if errors?.acquisitionCost}<span class="error">{errors.acquisitionCost}</span>{/if}
 						</label>
-						<label>
-							Darlehenssumme
-							<input
-								name="loanAmount"
-								inputmode="decimal"
-								defaultValue={values?.loanAmount ?? amount(row.loanAmount)}
-								aria-invalid={errors?.loanAmount ? 'true' : undefined}
-							/>
-							{#if errors?.loanAmount}<span class="error">{errors.loanAmount}</span>{/if}
-						</label>
+						{#if plan}
+							<span>Darlehenssumme<br /><Money cents={plan.principal} /></span>
+						{:else}
+							<label>
+								Darlehenssumme
+								<input
+									name="loanAmount"
+									inputmode="decimal"
+									defaultValue={values?.loanAmount ?? amount(row.loanAmount)}
+									aria-invalid={errors?.loanAmount ? 'true' : undefined}
+								/>
+								{#if errors?.loanAmount}<span class="error">{errors.loanAmount}</span>{/if}
+							</label>
+						{/if}
 						<span class="own muted small">
 							{#if savedFor === row.id}
 								<span role="status">Gespeichert.</span>
@@ -246,6 +251,23 @@
 						</span>
 						<button type="submit" class="secondary small">Speichern</button>
 					</form>
+					<p class="muted small">
+						<a href="/objekte/{row.id}/finanzierung">Finanzierung</a>
+						{#if plan}
+							{#if plan.remaining !== null}
+								· Restschuld am {formatDate(data.range.end)} (geschätzt) <Money
+									cents={plan.remaining}
+								/> · Getilgt <Money cents={plan.repaid!} />
+							{:else}
+								· Zinsbindung beendet, Restschuld unbekannt
+							{/if}
+						{/if}
+						{#if row.gross && row.gross > 0}
+							· Kaufpreisfaktor inkl. Nebenkosten {(1 / row.gross).toLocaleString('de-DE', {
+								maximumFractionDigits: 2
+							})}{/if}
+						· Cashflow ({windowLabel}) <Money cents={row.cashflow} signed />
+					</p>
 				</li>
 			{/each}
 		</ul>

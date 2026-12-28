@@ -56,7 +56,7 @@ export const accounts = sqliteTable(
 		street: text('street'),
 		postalCode: text('postal_code'),
 		city: text('city'),
-		/** Where tenants transfer a Nachzahlung to; printed on the statement. */
+		/** Legacy sender fields retained for older installations and letters issued before 0099. */
 		iban: text('iban'),
 		bankName: text('bank_name'),
 		/** Beraternummer and Mandantennummer for the DATEV Buchungsstapel, both optional. */
@@ -142,6 +142,10 @@ export const properties = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
+		/** A lease can override its property's rent account. */
+		rentBankAccountId: text('rent_bank_account_id').references(() => bankAccounts.id, {
+			onDelete: 'no action'
+		}),
 		name: text('name').notNull(),
 		street: text('street').notNull(),
 		postalCode: text('postal_code').notNull(),
@@ -183,7 +187,10 @@ export const properties = sqliteTable(
 		archivedAt: text('archived_at'),
 		createdAt: createdAt()
 	},
-	(table) => [index('properties_account_id_idx').on(table.accountId)]
+	(table) => [
+		index('properties_rent_bank_account_id_idx').on(table.rentBankAccountId),
+		index('properties_account_id_idx').on(table.accountId)
+	]
 );
 
 /** Einheit: an apartment, commercial unit or parking space within a property. */
@@ -277,6 +284,10 @@ export const leases = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
+		/** A lease can override its property's rent account. */
+		rentBankAccountId: text('rent_bank_account_id').references(() => bankAccounts.id, {
+			onDelete: 'no action'
+		}),
 		unitId: text('unit_id')
 			.notNull()
 			.references(() => units.id, { onDelete: 'no action' }),
@@ -317,8 +328,8 @@ export const leases = sqliteTable(
 		indexBaseYear: text('index_base_year').notNull().default('2020'),
 		notes: text('notes'),
 		/**
-		 * The tenant the lease names (letters, lists) unless all tenants share a last name, see
-		 * domain/addressee.ts. Null, or one no longer a party: the first party by name.
+		 * Legacy addressing only: the tenant named unless all parties share a surname. If absent
+		 * or no longer a party, the first by name. Explicit roles live in lease_tenants.
 		 */
 		mainTenantId: text('main_tenant_id').references((): AnySQLiteColumn => tenants.id, {
 			onDelete: 'no action'
@@ -326,6 +337,7 @@ export const leases = sqliteTable(
 		createdAt: createdAt()
 	},
 	(table) => [
+		index('leases_rent_bank_account_id_idx').on(table.rentBankAccountId),
 		index('leases_account_id_idx').on(table.accountId),
 		index('leases_unit_id_idx').on(table.unitId),
 		index('leases_main_tenant_id_idx').on(table.mainTenantId)
@@ -367,11 +379,18 @@ export const leaseTenants = sqliteTable(
 		 * day of one who left it before its end. Null: from the start, and to the end.
 		 */
 		joinedOn: text('joined_on'),
-		leftOn: text('left_on')
+		leftOn: text('left_on'),
+		/** Named main tenant for this lease. Null keeps the legacy mainTenantId and family rule. */
+		isMainTenant: integer('is_main_tenant', { mode: 'boolean' }),
+		/** Preferred contact while a party, independent of the main tenant role. */
+		isContact: bool('is_contact', false)
 	},
 	(table) => [
 		primaryKey({ columns: [table.leaseId, table.tenantId] }),
-		index('lease_tenants_tenant_id_idx').on(table.tenantId)
+		index('lease_tenants_tenant_id_idx').on(table.tenantId),
+		uniqueIndex('lease_tenants_contact_idx')
+			.on(table.leaseId)
+			.where(sql`${table.isContact} = 1`)
 	]
 );
 
@@ -534,6 +553,8 @@ export const depositSettlements = sqliteTable(
 		remaining: integer('remaining').notNull(),
 		/** Rows of the letter's table: item and amount. */
 		items: text('items', { mode: 'json' }).notNull().$type<string[][]>(),
+		paymentIban: text('payment_iban'),
+		paymentHolder: text('payment_holder'),
 		letterText: text('letter_text').notNull(),
 		createdAt: createdAt()
 	},
@@ -716,6 +737,10 @@ export const payments = sqliteTable(
 	'payments',
 	{
 		id: id(),
+		/** The month expressly designated for a rent payment. Null leaves it to FIFO. */
+		rentPeriod: text('rent_period'),
+		/** Optional confirmed tax year of an early recurring January rent (§ 11 EStG). */
+		taxRentYear: integer('tax_rent_year'),
 		accountId: accountId(),
 		leaseId: text('lease_id')
 			.notNull()
@@ -779,6 +804,8 @@ export const paymentReminders = sqliteTable(
 		amount: integer('amount').notNull(),
 		/** Rows of the open items table: due date, posting, open amount. */
 		items: text('items', { mode: 'json' }).notNull().$type<string[][]>(),
+		paymentIban: text('payment_iban'),
+		paymentHolder: text('payment_holder'),
 		letterText: text('letter_text').notNull(),
 		createdAt: createdAt()
 	},
@@ -799,6 +826,8 @@ export const bankAccounts = sqliteTable(
 		iban: text('iban').notNull(),
 		bic: text('bic'),
 		holder: text('holder').notNull(),
+		/** Recipients from the sender, property or lease profile need no bank imports until first used. */
+		fromProfile: bool('from_profile', false),
 		/** The account number of the bank account in the landlord's bookkeeping, e.g. „1200“. */
 		ledgerNumber: text('ledger_number'),
 		createdAt: createdAt()
@@ -1592,6 +1621,14 @@ export const documents = sqliteTable(
 		uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'no action' }),
 		/** Shown to the tenants of its lease in the Mieterportal. */
 		sharedWithTenant: bool('shared_with_tenant', false),
+		/** SHA-256 of an invoice uploaded via the receipt inbox, for duplicate detection. */
+		contentHash: text('content_hash'),
+		/** JSON draft while an invoice waits in the receipt inbox for review. */
+		receiptDraft: text('receipt_draft'),
+		/** Supplier invoice number recorded when accepting a receipt draft. */
+		invoiceNumber: text('invoice_number'),
+		/** Normalized [supplier, invoiceNumber] key while linked to a cost item. */
+		invoiceKey: text('invoice_key'),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -1607,7 +1644,43 @@ export const documents = sqliteTable(
 		index('documents_handover_id_idx').on(table.handoverId),
 		index('documents_equipment_id_idx').on(table.equipmentId),
 		// The hourly jobs look documents up by their key (discarded_files, document_backups).
-		index('documents_storage_key_idx').on(table.storageKey)
+		index('documents_storage_key_idx').on(table.storageKey),
+		index('documents_hash_idx').on(table.accountId, table.contentHash),
+		uniqueIndex('documents_draft_hash_idx')
+			.on(table.accountId, table.contentHash)
+			.where(sql`${table.receiptDraft} is not null`),
+		uniqueIndex('documents_invoice_idx')
+			.on(table.accountId, table.invoiceKey)
+			.where(sql`${table.invoiceKey} is not null and ${table.costItemId} is not null`)
+	]
+);
+
+/** One credential per account. The ciphertext is bound to the instance URL and account. */
+export const paperlessConnections = sqliteTable('paperless_connections', {
+	accountId: accountId().primaryKey(),
+	baseUrl: text('base_url').notNull(),
+	ciphertext: text('ciphertext').notNull(),
+	tagId: integer('tag_id'),
+	createdAt: createdAt()
+});
+
+/** Retained on disconnect and export, removed with the document. No URL or token in the export. */
+export const paperlessImports = sqliteTable(
+	'paperless_imports',
+	{
+		documentId: text('document_id')
+			.primaryKey()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		accountId: accountId(),
+		instanceHash: text('instance_hash').notNull(),
+		externalId: integer('external_id').notNull()
+	},
+	(table) => [
+		uniqueIndex('paperless_imports_external_unique').on(
+			table.accountId,
+			table.instanceHash,
+			table.externalId
+		)
 	]
 );
 
@@ -1929,6 +2002,51 @@ export const equipment = sqliteTable(
 	]
 );
 
+/** Planned annuity loans only. Actual interest and cash flow come from the bank and tax records. */
+export const loans = sqliteTable(
+	'loans',
+	{
+		id: id(),
+		accountId: accountId(),
+		propertyId: text('property_id')
+			.notNull()
+			.references(() => properties.id),
+		bank: text('bank').notNull(),
+		principal: integer('principal').notNull(),
+		disbursementDate: text('disbursement_date').notNull(),
+		annualRate: real('annual_rate').notNull(),
+		payment: integer('payment').notNull(),
+		fixedUntilDate: text('fixed_until_date').notNull(),
+		leadMonths: integer('lead_months').notNull()
+	},
+	(table) => [
+		index('loans_account_id_idx').on(table.accountId),
+		index('loans_property_id_idx').on(table.propertyId)
+	]
+);
+
+/** Only user changes to an occurrence. Its source and legal date stay authoritative. */
+export const deadlineReminders = sqliteTable(
+	'deadline_reminders',
+	{
+		id: id(),
+		accountId: accountId(),
+		propertyId: text('property_id')
+			.notNull()
+			.references(() => properties.id),
+		leaseId: text('lease_id').references(() => leases.id),
+		occurrence: text('occurrence').notNull(),
+		remindOn: text('remind_on'),
+		note: text('note'),
+		hidden: integer('hidden', { mode: 'boolean' }).notNull()
+	},
+	(table) => [
+		uniqueIndex('deadline_reminders_occurrence_unique').on(table.accountId, table.occurrence),
+		index('deadline_reminders_property_idx').on(table.propertyId),
+		index('deadline_reminders_lease_idx').on(table.leaseId)
+	]
+);
+
 /** Aufgabe with an optional due date. Deadlines derived from the data are computed, not stored. */
 export const tasks = sqliteTable(
 	'tasks',
@@ -2211,6 +2329,24 @@ export const users = sqliteTable('users', {
 	notificationWeekends: bool('notification_weekends', false),
 	/** The day the user's entries were last checked for Hinweise. */
 	notificationsCheckedOn: text('notifications_checked_on'),
+	createdAt: createdAt()
+});
+
+/**
+ * A confirmed authenticator belongs to the login, not its memberships. Never in account exports.
+ * Only one short-lived sign-in challenge is valid per login. Its cookie holds the random token.
+ */
+export const userFactors = sqliteTable('user_factors', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => users.id, { onDelete: 'no action' }),
+	ciphertext: text('ciphertext').notNull(),
+	recoveryHashes: text('recovery_hashes', { mode: 'json' }).$type<string[]>().notNull(),
+	lastStep: integer('last_step').notNull(),
+	challengeHash: text('challenge_hash').unique(),
+	challengeExpires: integer('challenge_expires', { mode: 'timestamp_ms' }),
+	attempts: integer('attempts').notNull().default(0),
+	windowStart: integer('window_start').notNull().default(0),
 	createdAt: createdAt()
 });
 

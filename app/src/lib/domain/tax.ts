@@ -12,7 +12,7 @@ import {
 
 // Die Steuerübersicht: what one property brought in and cost in a calendar year, sorted into the
 // lines of the Anlage V (Einkünfte aus Vermietung und Verpachtung). Pure: the server module loads
-// the rows, this computes every figure. Income and costs count in the year the money moved
+// the rows, this computes every figure. Income and costs normally count in the year the money moved
 // (Zufluss- und Abflussprinzip, § 11 EStG); the AfA spreads the building over its useful life.
 // It is an aid for the landlord and their Steuerberater, not tax advice.
 
@@ -88,7 +88,12 @@ export type TaxCharge = {
 	amount: number;
 };
 
-export type TaxPayment = { leaseId: string; date: string; amount: number };
+export type TaxPayment = {
+	taxRentYear?: number | null;
+	leaseId: string;
+	date: string;
+	amount: number;
+};
 
 export type TaxExpense = TaxTreatment & {
 	id: string;
@@ -181,6 +186,7 @@ export type TaxFindingCode =
 	| 'depreciation-missing'
 	| 'interest-missing'
 	| 'association-missing'
+	| 'january-rent'
 	| 'prorated'
 	| 'acquisition-related'
 	| 'portfolio-expenses';
@@ -269,7 +275,11 @@ function leaseIncome(input: TaxInput): TaxLeaseIncome[] {
 			}
 		}
 		const received = input.payments
-			.filter((payment) => payment.leaseId === lease.id && inYear(payment.date, input.year))
+			.filter(
+				(payment) =>
+					payment.leaseId === lease.id &&
+					(payment.taxRentYear ?? Number(payment.date.slice(0, 4))) === input.year
+			)
 			.reduce((sum, payment) => sum + payment.amount, 0);
 		const charged = baseRent + prepayments + settlements + other;
 		if (received === 0 && charged === 0) return [];
@@ -404,6 +414,16 @@ export function taxOverview(input: TaxInput): TaxOverview {
 
 	// Income.
 	const leases = leaseIncome(input);
+	for (const january of [year, year + 1]) {
+		const moved = input.payments
+			.filter((row) => row.taxRentYear === january)
+			.reduce((sum, row) => sum + row.amount, 0);
+		if (moved > 0)
+			findings.push({
+				code: 'january-rent',
+				message: `Januarmiete von ${money(moved)} im Dezember ${january - 1} erhalten und nach Prüfung der Zehntagesregel im Steuerjahr ${january} berücksichtigt (§ 11 EStG).`
+			});
+	}
 	const kindLabel = { apartment: 'Wohnungen', commercial: 'Gewerbe', parking: 'Stellplätze' };
 	// A garage rented with a flat goes on the parking line with its share of the Kaltmiete.
 	const ownLine = (lease: TaxLeaseIncome) =>

@@ -389,6 +389,7 @@ describe('createDemoData', () => {
 			.from(paymentReminders)
 			.where(eq(paymentReminders.accountId, 'a'));
 		expect(reminders.map((row) => row.level).sort()).toEqual([1, 2]);
+		expect(reminders.every((row) => row.paymentIban === 'DE63100500006600099110')).toBe(true);
 		// The Mahnung carries a line the landlord added on its sheet.
 		expect(reminders.find((row) => row.level === 2)?.letterText).toContain('in zwei Raten');
 		// Berlin, Potsdam and Munich apply the 15 % Kappungsgrenze.
@@ -457,7 +458,10 @@ describe('createDemoData', () => {
 		const berger = balances.reduce((max, balance) =>
 			balance.balance > max.balance ? balance : max
 		);
-		expect(berger.balance).toBe(3 * (92000 + 16500 + 12500));
+		// In January and February the demo's annual settlement already paid the
+		// outstanding advances of the missed months in the preceding year.
+		const missedLastYear = Math.max(0, 3 - Number(today().slice(5, 7)));
+		expect(berger.balance).toBe(3 * 92000 + (3 - missedLastYear) * (16500 + 12500));
 		expect(balances.filter((balance) => balance.balance > 0)).toHaveLength(4);
 		expect(balances.filter((balance) => balance.balance < 0)).toHaveLength(1);
 
@@ -468,7 +472,7 @@ describe('createDemoData', () => {
 		const items = await db.select().from(costItems).where(eq(costItems.accountId, 'a'));
 		const gas = items.find((item) => item.description === `Erdgas ${lastYear}`)!;
 		const gasPayments = await costItemPayments(db, 'a', gas);
-		expect(gasPayments.payments.length).toBeGreaterThanOrEqual(12);
+		expect(gasPayments.payments.length).toBe(today().slice(5) < '02-20' ? 12 : 13);
 		if (gasPayments.payments.length === 13) expect(gasPayments.open).toBe(0);
 		const taxes = items.filter((item) => item.description === `Grundsteuer ${lastYear}`);
 		for (const tax of taxes) {

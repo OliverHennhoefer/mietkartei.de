@@ -4,13 +4,14 @@ name: Rehearse migrations
 # database, on the runner, and fails when one of them fails, loses a row or a value of a column
 # that still exists, or breaks a rule of app/src/lib/server/integrity.ts (scripts/
 # rehearse-migrations.ts; a migration meant to change values names them in
-# scripts/rehearsal-intended.json). The deploy job of the App workflow runs it before it migrates
-# anything; run it by hand under Actions to rehearse the migrations of a branch before merging it.
+# scripts/rehearsal-intended.json). App runs it on pushes to main that change migrations or
+# rehearsal/integrity rules, and Production runs it for the verified release commit before
+# migrating the hosted database. A manual run can rehearse a branch before merging it.
 #
 # The copy is a `wrangler d1 export` of the hosted database. It holds personal data, so it stays on
 # the runner: it is never uploaded, the script deletes its working copy, and the runner is thrown
-# away after the job. The log gets table and column names and counts, never values. Only code of
-# this workflow's own commit runs next to the copy: of a rehearsed branch, only its migrations
+# away after the job. The log gets table and column names and counts, never values. Only code from
+# main or the verified release runs next to the copy. Of a rehearsed branch, only its migrations
 # (SQL, run in the local database) and its rehearsal-intended.json (data) are taken, so a branch
 # cannot read the copy. D1 answers no other queries while it exports (a few seconds), so nothing
 # is exported when there is nothing to rehearse.
@@ -22,14 +23,18 @@ name: Rehearse migrations
         description: Branch of this repository whose migrations to rehearse
         required: true
         default: main
-  # From the deploy job: the migrations of the deployed commit itself.
   workflow_call:
+    inputs:
+      sha:
+        description: Commit on main verified by the caller
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: rehearse-${{ inputs.branch || github.sha }}
+  group: rehearse-${{ inputs.branch || inputs.sha }}
   cancel-in-progress: false
 
 defaults:
@@ -48,6 +53,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
 
       - name: Set up Node.js
@@ -96,7 +102,14 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 export mietkartei --remote --output "$RUNNER_TEMP/production.sql"
+        run: |
+          # wrangler prints a 1-hour pre-signed R2 URL for the export; never let it reach public logs.
+          if ! npx wrangler d1 export mietkartei --remote --output "$RUNNER_TEMP/production.sql" > "$RUNNER_TEMP/export.log" 2>&1; then
+            sed -E 's#https?://[^[:space:][:cntrl:]"'\''<>]+#<redacted-url>#g; s#X-Amz-[A-Za-z0-9_-]+=[^[:space:][:cntrl:]"'\''<>&]+#<redacted>#g' "$RUNNER_TEMP/export.log" >&2
+            rm -f "$RUNNER_TEMP/export.log"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/export.log"
 
       - name: Rehearse
         if: steps.pending.outputs.pending == 'true'
@@ -111,4 +124,4 @@ jobs:
 
       - name: Remove the copy
         if: always()
-        run: rm -f "$RUNNER_TEMP/production.sql"
+        run: rm -f "$RUNNER_TEMP/production.sql" "$RUNNER_TEMP/export.log"

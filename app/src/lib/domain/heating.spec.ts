@@ -422,7 +422,7 @@ describe('connected systems', () => {
 		});
 		areaData.items[0].allocationKeyId = 'area';
 		areaData.items[0].fuel = null;
-		const areaRes = computeStatement(areaData);
+		const areaRes = computeStatement(areaData, { today: '2026-06-15' });
 		expect(areaRes.property.unallocatedTotal).toBe(0);
 		expect(areaRes.leases[0].costsTotal + areaRes.leases[1].costsTotal).toBe(100000);
 		expect(areaRes.leases[0].lines[0].heizkv).toBe(false);
@@ -450,7 +450,7 @@ describe('connected systems', () => {
 		const ownData = input([]);
 		ownData.items[0].fuel = null;
 		ownData.leases.forEach((l) => (l.heatingCostModel = 'tenant_contract'));
-		const ownRes = computeStatement(ownData);
+		const ownRes = computeStatement(ownData, { today: '2026-06-15' });
 		expect(ownRes.property.unallocatedTotal).toBe(0);
 		expect(ownRes.property.warnings.filter((w) => w.code === 'heating_setup')).toEqual([]);
 		expect(ownRes.property.warnings.filter((w) => w.code === 'heizkv_key')).toEqual([]);

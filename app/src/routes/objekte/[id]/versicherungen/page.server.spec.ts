@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { getPolicy, listPolicies } from '#lib/server/insurance.ts';
 import { outcome, routeEvent, seedUnit, testDatabase } from '#lib/server/testing.ts';
@@ -9,7 +9,13 @@ import { actions, load } from './+page.server';
 let db: Database;
 let propertyId: string;
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-06-15T10:00:00Z'));
 	db = await testDatabase();
 	({ propertyId } = await seedUnit(db, 'a'));
 });

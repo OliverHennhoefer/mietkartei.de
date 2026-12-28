@@ -30,6 +30,7 @@ import {
 import { createDemoData } from './demo';
 import { getDocument, storeDocument, type DocumentLinks } from './documents';
 import { createPayment } from './ledger';
+import { createLoan, listLoans } from './loans';
 import {
 	deleteCategory,
 	deleteCostItem,
@@ -145,6 +146,36 @@ describe('units and properties', () => {
 		expect(await deleteUnit(db, contextA, parking.unitId)).toBe('in-use');
 		expect(await deleteProperty(db, contextA, parking.propertyId)).toBe('in-use');
 		expect((await propertyDeletion(db, 'a', parking.propertyId)).blockers[0].links).toHaveLength(1);
+	});
+
+	it('warns about the loan plans deleted with this property only', async () => {
+		const { propertyId } = await seedUnit(db, 'a');
+		const other = await seedUnit(db, 'a');
+		const plan = {
+			bank: 'Regionalbank',
+			principal: 10000000,
+			annualRate: 3,
+			payment: 60000,
+			disbursementDate: '2024-01-01',
+			fixedUntilDate: '2034-01-01',
+			leadMonths: 6
+		};
+		await createLoan(db, contextA, propertyId, plan);
+		await createLoan(db, contextA, propertyId, { ...plan, bank: 'Zweite Bank' });
+		await createLoan(db, contextA, other.propertyId, plan);
+
+		const check = await propertyDeletion(db, 'a', propertyId);
+		expect(check.blockers).toEqual([]);
+		expect(check.removes).toContainEqual(expect.stringMatching(/^2\sDarlehen$/));
+		expect((await propertyDeletion(db, 'a', other.propertyId)).removes).toContainEqual(
+			expect.stringMatching(/^1\sDarlehen$/)
+		);
+		expect((await propertyDeletion(db, 'b', propertyId)).removes.join(' ')).not.toContain(
+			'Darlehen'
+		);
+
+		expect(await deleteProperty(db, contextA, propertyId)).toBe('deleted');
+		expect(await listLoans(db, 'a')).toMatchObject([{ propertyId: other.propertyId }]);
 	});
 
 	it('lists what goes with a property and takes its receipts along', async () => {

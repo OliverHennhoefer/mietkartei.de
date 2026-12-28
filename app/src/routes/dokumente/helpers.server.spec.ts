@@ -171,6 +171,10 @@ describe('documentRow', () => {
 			equipmentId: null,
 			uploadedBy: 'user-a',
 			sharedWithTenant: false,
+			contentHash: null,
+			receiptDraft: null,
+			invoiceNumber: null,
+			invoiceKey: null,
 			createdAt
 		};
 		expect(documentRow(document)).toEqual({

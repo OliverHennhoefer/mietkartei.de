@@ -1,0 +1,209 @@
+name: Production
+
+# Release runs use a tag, but only main may use the Cloudflare secrets. Run this workflow
+# from main and check the successful App run's commit before giving it access to production.
+"on":
+  workflow_run:
+    workflows: [App]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keep the release check, rehearsal and deployment together. Other App runs must never
+# displace a release waiting for its turn.
+concurrency:
+  group: production-app-${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'release') && 'release' || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Verify the release
+    if: >-
+      github.repository == 'OliverHennhoefer/mietkartei.de' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.event == 'release' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.path == '.github/workflows/app.yml' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        )
+      )
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+      tag: ${{ steps.verify.outputs.tag }}
+    steps:
+      - name: Check out main and its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # /latest excludes drafts and pre-releases. An old run must not roll back a newer release.
+      - name: Check the latest stable tag and the tested commit on main
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -o pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            TAG="$latest"
+            if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::The latest stable release tag ($TAG) is not of the form v1.2.3."
+              exit 1
+            fi
+            SHA=$(git rev-parse "refs/tags/$TAG^{commit}")
+            # Require a successful App release run for this exact commit before deploying it.
+            if ! gh api "repos/$GITHUB_REPOSITORY/actions/workflows/app.yml/runs?event=release&status=success&head_sha=$SHA&per_page=20" |
+              jq -e --arg tag "$TAG" --arg repo "$GITHUB_REPOSITORY" \
+                'any(.workflow_runs[]; .path == ".github/workflows/app.yml" and .head_branch == $tag and .head_repository.full_name == $repo and .conclusion == "success")' > /dev/null; then
+              echo "::error::No successful App release run found for $TAG ($SHA)."
+              exit 1
+            fi
+          elif [ "$TAG" != "$latest" ]; then
+            echo "Skipping a release other than the latest stable release ($latest)."
+            exit 0
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            [ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$SHA" ] ||
+            ! git rev-list --first-parent HEAD | grep -Fx "$SHA" > /dev/null; then
+            echo "::error::The release tag must identify the tested commit on main."
+            exit 1
+          fi
+          version=$(git show "$SHA:app/package.json" | jq -er .version)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag does not match app/package.json."
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Deploying $TAG ($SHA) to app.mietkartei.de." >> "$GITHUB_STEP_SUMMARY"
+
+  rehearse:
+    name: Rehearse migrations
+    needs: release
+    if: needs.release.outputs.sha != ''
+    uses: ./.github/workflows/rehearse.yml
+    with:
+      sha: ${{ needs.release.outputs.sha }}
+    secrets: inherit
+
+  deploy:
+    name: Deploy app
+    needs: [release, rehearse]
+    defaults:
+      run:
+        working-directory: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://app.mietkartei.de
+    # The Cloudflare token can take over the production app and its database, so only the
+    # wrangler steps see it; the install and the build run third-party code.
+    steps:
+      - name: Check out the tested release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+
+      - name: Check that the hosted database is configured
+        run: |
+          if grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' wrangler.jsonc; then
+            echo "::error::Enter the D1 database ID in app/wrangler.jsonc, see .github/DEPLOYMENT.md."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build:cloudflare
+
+      - name: Check the production Worker and its database
+        run: |
+          jq -e '.name == "mietkartei-app" and .vars.DEMO == null and
+            .d1_databases[0].database_name == "mietkartei"' .svelte-kit/cloudflare/worker/wrangler.json
+
+      # The street map bucket; the Map workflow fills it.
+      - name: Create the map bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 bucket info mietkartei-map --jurisdiction eu ||
+            npx wrangler r2 bucket create mietkartei-map --jurisdiction eu
+
+      # The nightly copy of the documents (DOCUMENT_BACKUP); the hourly jobs fill it. The rule that
+      # deletes copies older than 12 weeks is checked on every run, as in backup.yml.
+      - name: Create the document backup bucket and its retention rule
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 bucket info mietkartei-document-backups --jurisdiction eu ||
+            npx wrangler r2 bucket create mietkartei-document-backups --jurisdiction eu
+          if ! npx wrangler r2 bucket lifecycle list mietkartei-document-backups --jurisdiction eu | grep -q expire-after-12-weeks; then
+            npx wrangler r2 bucket lifecycle add mietkartei-document-backups expire-after-12-weeks --expire-days 84 --jurisdiction eu --force
+          fi
+
+      # A newer release may have appeared during rehearsal or before a retry.
+      - name: Check that this is still the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$TAG" != "$latest" ]; then
+            echo "::error::A newer release exists. Refusing to migrate or deploy."
+            exit 1
+          fi
+
+      # D1 Time Travel restores the database to any minute of the last 30 days; this is the one to
+      # return to if a migration goes wrong, see .github/MIGRATIONS.md.
+      - name: Note the restore point
+        run: |
+          at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "Restore point before the migrations: $at"
+          echo "Restore point before the migrations: \`npx wrangler d1 time-travel restore mietkartei --timestamp=$at\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply database migrations
+        id: migrate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply DB --remote
+
+      # The build wrote wrangler.jsonc, resolved for the app, next to the Worker; see vite.config.ts.
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json
+
+      - name: Check the hosted database
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx scripts/check-integrity.ts --d1

@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { createAssociationStatement } from './association-statements';
 import type { Database } from './db';
 import { auditLog, expenses, taxYears, units, type ExpenseCategory } from './db/schema';
+import { reviewJanuaryRent, setJanuaryTaxYear } from './tax-rent';
 import { saveSelfUse, saveTreatment } from './tax-allocation';
 import { updateExpense } from './expenses';
 import { createPayment } from './ledger';
@@ -42,7 +43,13 @@ async function property() {
 	return (await getProperty(db, 'a', propertyId))!;
 }
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-06-15T10:00:00Z'));
 	db = await testDatabase();
 	({ propertyId, unitId } = await seedUnit(db, 'a'));
 	const tenantId = await seedTenant(db, 'a');
@@ -58,6 +65,74 @@ beforeEach(async () => {
 });
 
 describe('loadTaxOverview', () => {
+	it('confirms an early recurring January rent once in both tax years without changing the payment date', async () => {
+		vi.setSystemTime(new Date('2027-01-08T10:00:00Z'));
+		const object = await property();
+		const summary = (year: number) => loadTaxOverview(db, 'a', object, year);
+		for (let month = 1; month <= 12; month++) {
+			await createPayment(db, contextA, {
+				leaseId,
+				date: `2026-${String(month).padStart(2, '0')}-03`,
+				amount: 80000,
+				source: 'manual'
+			});
+		}
+		const early = await createPayment(db, contextA, {
+			leaseId,
+			date: '2026-12-30',
+			amount: 80000,
+			note: 'Miete Januar 2027',
+			source: 'manual'
+		});
+		const candidate = {
+			id: early,
+			january: 2027,
+			date: '2026-12-30',
+			amount: 80000,
+			confirmed: false
+		};
+		expect(await reviewJanuaryRent(db, 'a', propertyId, 2026)).toMatchObject([candidate]);
+		expect(await reviewJanuaryRent(db, 'a', propertyId, 2027)).toMatchObject([candidate]);
+		expect((await summary(2026)).incomeTotal).toBe(1040000);
+		expect(await setJanuaryTaxYear(db, contextB, propertyId, early!, 2027, true)).toBe(false);
+		expect(await setJanuaryTaxYear(db, contextA, propertyId, early!, 2026, true)).toBe(false);
+		expect(await setJanuaryTaxYear(db, contextA, propertyId, early!, 2027, true)).toBe(true);
+		expect(await setJanuaryTaxYear(db, contextA, propertyId, early!, 2027, true)).toBe(false);
+		const before = await summary(2026);
+		expect(before.incomeTotal).toBe(960000);
+		expect(taxCsv(object, before)).toContain('Zehntagesregel');
+		expect((await summary(2027)).incomeTotal).toBe(80000);
+		expect(await reviewJanuaryRent(db, 'a', propertyId, 2027)).toMatchObject([
+			{ ...candidate, confirmed: true }
+		]);
+		expect(await setJanuaryTaxYear(db, contextA, propertyId, early!, 2027, false)).toBe(true);
+		expect((await summary(2026)).incomeTotal).toBe(1040000);
+		expect((await summary(2027)).incomeTotal).toBe(0);
+	});
+
+	it('does not move the excess over January rent into the next tax year', async () => {
+		const payment = await createPayment(db, contextA, {
+			leaseId,
+			date: '2026-12-30',
+			amount: 100000,
+			note: 'Miete Januar 2027',
+			source: 'manual'
+		});
+		expect(await reviewJanuaryRent(db, 'a', propertyId, 2026)).toEqual([]);
+		expect(await setJanuaryTaxYear(db, contextA, propertyId, payment!, 2027, true)).toBe(false);
+	});
+
+	it('ignores a late December rent, a payment before the window and a later due date', async () => {
+		const late = await seedUnit(db, 'a');
+		const other = await seedLease(db, 'a', late.unitId, { startDate: '2027-01-12' });
+		const add = (id: string, date: string, note: string) =>
+			createPayment(db, contextA, { leaseId: id, date, amount: 80000, note, source: 'manual' });
+		await add(leaseId, '2026-12-30', 'Miete Dezember 2026');
+		await add(leaseId, '2026-12-21', 'Miete Januar 2027');
+		await add(other, '2026-12-22', 'Miete Januar 2027');
+		expect(await reviewJanuaryRent(db, 'a', propertyId, 2026)).toEqual([]);
+		expect(await reviewJanuaryRent(db, 'a', late.propertyId, 2026)).toEqual([]);
+	});
 	it('keeps rents, unit expenses, interest and years separate across groups of properties', async () => {
 		const other = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
 		const secondLease = await seedLease(db, 'a', other.unitId);

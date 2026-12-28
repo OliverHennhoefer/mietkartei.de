@@ -5,7 +5,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatDate, today } from '#lib/dates.ts';
 	import { datevGapLabels } from '#lib/domain/datev.ts';
-	import { formatCentsSigned } from '#lib/money.ts';
+	import { formatCents, formatCentsSigned } from '#lib/money.ts';
 	import { pluralize } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
@@ -113,6 +113,16 @@
 	{/if}
 	{#if data.summary.skipped.length > 0}
 		<h2>Nicht im Stapel</h2>
+		{@const omitted = data.summary.skipped}
+		<Alert tone="warning"
+			><p>
+				{pluralize(omitted.length, 'Umsatz fehlt', 'Umsätze fehlen')} im Export. Eingänge {formatCents(
+					omitted.reduce((total, row) => total + Math.max(row.amount, 0), 0)
+				)} · Ausgänge {formatCents(
+					omitted.reduce((total, row) => total + Math.max(-row.amount, 0), 0)
+				)}.
+			</p></Alert
+		>
 		<p class="muted">
 			Prüfe die Nummern unter
 			<a href="/bank/konten">Konten</a> oder <a href="/bank/gegenkonten">Gegenkonten</a>, oder öffne

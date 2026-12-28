@@ -54,7 +54,7 @@ import {
 	planPayments,
 	type ContraAccount
 } from './contra-accounts';
-import type { PaymentPart } from '../../domain/contra-accounts';
+import { namedRentPeriod } from '../../domain/rent-period';
 import { expenseAmount } from './hand-entries';
 import { listRules, ruleEntry, unconfirmEntries } from './rules';
 import { accountLimits, assertQuota, QUOTAS, usage } from '../quotas';
@@ -146,7 +146,14 @@ export async function getTransaction(
 }
 
 export type Assignment =
-	| { kind: 'rent'; id: string; leaseId: string; amount: number; contraAccountId: string | null }
+	| {
+			kind: 'rent';
+			rentPeriod?: string;
+			id: string;
+			leaseId: string;
+			amount: number;
+			contraAccountId: string | null;
+	  }
 	| { kind: 'deposit'; id: string; leaseId: string; amount: number }
 	| {
 			kind: 'expense';
@@ -183,6 +190,7 @@ export async function listAssignments(
 			db
 				.select({
 					id: payments.id,
+					rentPeriod: payments.rentPeriod,
 					leaseId: payments.leaseId,
 					amount: payments.amount,
 					bankTransactionId: payments.bankTransactionId,
@@ -233,7 +241,8 @@ export async function listAssignments(
 		if (list) list.push(assignment);
 		else result.set(transactionId, [assignment]);
 	};
-	for (const row of paymentRows) add(row.bankTransactionId, { kind: 'rent', ...row });
+	for (const { rentPeriod, ...row } of paymentRows)
+		add(row.bankTransactionId, { kind: 'rent', ...row, ...(rentPeriod ? { rentPeriod } : {}) });
 	for (const row of depositRows) add(row.bankTransactionId, { kind: 'deposit', ...row });
 	for (const row of expenseRows) {
 		add(row.bankTransactionId, {
@@ -449,7 +458,7 @@ async function runGuarded(
 }
 
 export type AssignOutcome =
-	'assigned' | 'missing' | 'not-open' | 'unknown-lease' | 'amount-mismatch';
+	'assigned' | 'missing' | 'not-open' | 'unknown-lease' | 'amount-mismatch' | 'unknown-period';
 
 /**
  * Where earlier money from the counterpart in the same direction went, as targetKeys: the leases
@@ -582,16 +591,27 @@ export async function assignTransaction(
 	if (sum !== transaction.amount || input.parts.some((part) => part.amount === 0)) {
 		return 'amount-mismatch';
 	}
+	const rentPeriod =
+		input.target === 'rent' && transaction.amount > 0
+			? input.rentPeriod === undefined
+				? namedRentPeriod(transaction.purpose, transaction.bookingDate)
+				: input.rentPeriod
+			: null;
 	// Rent splits into Kaltmiete and Nebenkosten on the property's Gegenkonten (one payment each).
 	const planned =
 		input.target === 'rent'
-			? await planPayments(db, accountId, input.parts, transaction.bookingDate)
-			: new Map<string, PaymentPart[]>();
+			? await planPayments(
+					db,
+					accountId,
+					input.parts.map((part) => ({ ...part, date: transaction.bookingDate, rentPeriod }))
+				)
+			: [];
+	if (rentPeriod && planned.some((plan) => !plan.rentPeriod)) return 'unknown-period';
 	const depositAccount =
 		input.target === 'deposit'
 			? await depositContraAccount(db, accountId, input.parts[0].leaseId)
 			: null;
-	const paymentCount = [...planned.values()].reduce((total, list) => total + list.length, 0);
+	const paymentCount = planned.reduce((total, plan) => total + plan.parts.length, 0);
 	await assertQuota(
 		db,
 		accountId,
@@ -600,9 +620,9 @@ export async function assignTransaction(
 	);
 
 	const statements: BatchItem<'sqlite'>[] = [];
-	for (const part of input.parts) {
+	for (const [index, part] of input.parts.entries()) {
 		if (input.target === 'rent') {
-			for (const booked of planned.get(part.leaseId) ?? []) {
+			for (const booked of planned[index].parts) {
 				statements.push(
 					paymentEntry(db, context, {
 						leaseId: part.leaseId,
@@ -611,6 +631,7 @@ export async function assignTransaction(
 						source: 'bank',
 						bankTransactionId: transaction.id,
 						contraAccountId: booked.contraAccountId,
+						rentPeriod,
 						note: transaction.purpose || null
 					}).statement
 				);

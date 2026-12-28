@@ -47,7 +47,7 @@ export function parseNewTenants(
 	}>(form);
 	const newTenants: TenantInput[] = [];
 	const values = parser.ids('tenantIds', MAX_LEASE_IDS, NEW_TENANT_VALUE_LENGTH);
-	// The first tenant of the form is the main tenant, also when it is a new one.
+	// Preserve the first tenant for legacy addressing, even when typed inline.
 	const newTenantFirst = (values[0] ?? '').startsWith(NEW_TENANT_PREFIX);
 	for (const value of values) {
 		const name = newTenantOf(value);
@@ -81,6 +81,25 @@ export function parseLease(
 		: 0;
 	if (tenantIds.length + typed === 0) {
 		parser.fail('tenantIds', 'Bitte wähle mindestens einen Mieter aus.');
+	}
+
+	// The separate marker distinguishes having unchecked every box from a legacy submission.
+	const named = parser.flag('named') || form.has('mainTenantIds');
+	const mainTenantIds = named
+		? parser.ids('mainTenantIds', MAX_LEASE_IDS, NEW_TENANT_VALUE_LENGTH)
+		: undefined;
+	const contactTenantId = parser.optionalText('contactTenantId', NEW_TENANT_VALUE_LENGTH);
+	const selected = (value: string) =>
+		tenantIds.includes(value) ||
+		(options.newTenants && value.startsWith(NEW_TENANT_PREFIX) && tenantValues.includes(value));
+	if (mainTenantIds && (!mainTenantIds.length || mainTenantIds.some((id) => !selected(id)))) {
+		parser.fail(
+			'mainTenantIds',
+			'Bitte wähle mindestens einen Hauptmieter aus den Vertragsparteien aus.'
+		);
+	}
+	if (contactTenantId && !selected(contactTenantId)) {
+		parser.fail('contactTenantId', 'Bitte wähle eine Vertragspartei als Ansprechpartner aus.');
 	}
 
 	const startDate = parser.date('startDate');
@@ -153,6 +172,8 @@ export function parseLease(
 		unitId: unitId!,
 		extraUnitIds,
 		tenantIds,
+		...(mainTenantIds ? { mainTenantIds } : {}),
+		...(contactTenantId ? { contactTenantId } : {}),
 		startDate: startDate!,
 		endDate,
 		kind: kind!,
@@ -233,6 +254,13 @@ export function typedDepositWarning(
 export function parseLeaseEdit(form: FormData, current: LeaseInput): ParseResult<LeaseInput> {
 	const merged = new FormData();
 	for (const [name, value] of form) merged.append(name, value);
+	// Partial edits (including the API) may leave the entire role section out.
+	if (current.mainTenantIds && !merged.has('named') && !merged.has('mainTenantIds')) {
+		for (const id of current.mainTenantIds) merged.append('mainTenantIds', id);
+	}
+	if (current.contactTenantId && !merged.has('contactTenantId')) {
+		merged.set('contactTenantId', current.contactTenantId);
+	}
 	merged.set('unitId', current.unitId);
 	merged.delete('extraUnitIds');
 	for (const unitId of current.extraUnitIds) merged.append('extraUnitIds', unitId);

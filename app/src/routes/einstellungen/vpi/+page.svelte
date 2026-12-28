@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { invalidate, preloadData } from '$app/navigation';
+	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { formatDateTime } from '#lib/dates.ts';
@@ -6,6 +8,20 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	$effect(() => {
+		if (!data.configured || !data.running) return;
+		const timer = setTimeout(async () => {
+			await invalidate('app:vpi', true);
+			// In the dialog the underlying page stays active, so reload the preloaded VPI data.
+			const href = page.state.settings?.href;
+			if (!href) return;
+			const result = await preloadData(href);
+			if (result.type === 'loaded' && result.status === 200)
+				data = result.data as PageProps['data'];
+		}, 5000);
+		return () => clearTimeout(timer);
+	});
 
 	const monthNames = [
 		'Jan',
@@ -54,8 +70,7 @@
 {:else if data.running}
 	<Alert tone="info">
 		<p>
-			Mietkartei ruft die Werte gerade bei Destatis ab. Lade die Seite in einer Minute neu, um das
-			Ergebnis zu sehen.
+			Mietkartei ruft die Werte gerade bei Destatis ab. Die Seite aktualisiert sich automatisch.
 		</p>
 	</Alert>
 {:else if data.lastFetch?.error}

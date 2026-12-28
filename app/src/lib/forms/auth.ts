@@ -126,9 +126,7 @@ export function parseLandlord(form: FormData): ParseResult<LandlordInput> {
 		parser.fail('postalCode', 'Die Postleitzahl hat fünf Ziffern.');
 	}
 	const city = singleLine(parser.optionalText('city', 200) ?? '') || null;
-	const iban = parser.iban('iban', { required: false });
-	const bankName = parser.optionalText('bankName', 200);
-	return parser.result(() => ({ landlordName, street, postalCode, city, iban, bankName }));
+	return parser.result(() => ({ landlordName, street, postalCode, city }));
 }
 
 export type DeleteAccountInput = { password: string };

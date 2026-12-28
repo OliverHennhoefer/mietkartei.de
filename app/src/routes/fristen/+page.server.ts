@@ -1,15 +1,36 @@
-import { addMonths, today } from '#lib/dates.ts';
-import { listDeadlines } from '#lib/server/deadlines.ts';
-import { requireAccount } from '#lib/server/session.ts';
-import type { PageServerLoad } from './$types';
+import { fail } from '@sveltejs/kit';
+import { today } from '#lib/dates.ts';
+import { deadlineRange, saveReminder } from '#lib/server/deadline-reminders.ts';
+import { listDeadlines, occurrence } from '#lib/server/deadlines.ts';
+import { auditContext, requireAccount } from '#lib/server/session.ts';
+import type { Actions, PageServerLoad } from './$types';
 
-// Fristen: the deadlines of the next twelve months, as they follow from the data. Those within two
-// weeks also show up as reminders on /aufgaben.
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, cookies, url }) => {
 	const accountId = requireAccount(locals);
 	const date = today();
+	const { months, to } = deadlineRange(url, cookies, date);
+	const rows = await listDeadlines(locals.db, accountId, { today: date, reminders: 'all' });
+	const hidden = url.searchParams.has('ausgeblendet');
 	return {
 		today: date,
-		deadlines: await listDeadlines(locals.db, accountId, { to: addMonths(date, 12) })
+		months,
+		hidden,
+		hiddenCount: rows.filter((row) => row.hidden).length,
+		deadlines: rows
+			.filter((row) => (hidden ? row.hidden : !row.hidden && (!to || row.date <= to)))
+			.map((row) => ({ ...row, occurrence: occurrence(row) }))
 	};
+};
+
+export const actions: Actions = {
+	save: async ({ locals, request }) => {
+		const message = await saveReminder(
+			locals.db,
+			auditContext(locals),
+			await request.formData(),
+			today()
+		);
+		if (message) return fail(400, { message });
+		return { saved: true };
+	}
 };

@@ -1,17 +1,4 @@
-import {
-	and,
-	asc,
-	count,
-	desc,
-	eq,
-	exists,
-	gt,
-	inArray,
-	isNotNull,
-	isNull,
-	sql,
-	sum
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { periodLabel, type LeaseStatement } from '../domain/statement';
 import { inquiryLabels, MAX_OPEN_INQUIRIES } from '../domain/tenant-portal';
@@ -22,12 +9,12 @@ import { runBatch, selectInChunks } from './db/batch';
 import {
 	documents,
 	operatingCostStatements as statements,
-	rentCharges,
 	statementInquiries as inquiries,
 	statementReceiptShares as shares,
 	statementResults as results
 } from './db/schema';
 import { openDocument } from './documents';
+import { statementClaim } from './statements';
 import { assertQuota } from './quotas';
 import type { PortalAccess } from './tenant-portal';
 
@@ -49,22 +36,6 @@ export function deliveredToLease(accountId: string, leaseId: string, resultId?: 
  * The old result stays accessible, but only a correction delivered to this lease supersedes it.
  */
 export function portalSettlement(db: Database) {
-	const original = alias(rentCharges, 'original');
-	const reversal = db
-		.select({ amount: sum(rentCharges.amount) })
-		.from(rentCharges)
-		.innerJoin(original, eq(rentCharges.reversesChargeId, original.id))
-		.where(
-			and(
-				eq(rentCharges.accountId, results.accountId),
-				eq(rentCharges.leaseId, results.leaseId),
-				eq(rentCharges.referenceId, results.statementId),
-				eq(original.accountId, results.accountId),
-				eq(original.leaseId, results.leaseId),
-				eq(original.referenceId, results.statementId),
-				isNull(original.reversesChargeId)
-			)
-		);
 	const correction = alias(statements, 'correction');
 	const newer = alias(results, 'newer');
 	const replacement = db
@@ -85,7 +56,7 @@ export function portalSettlement(db: Database) {
 			)
 		);
 	return {
-		claim: sql<number>`coalesce(json_extract(${results.result}, '$.posted'), ${results.balance}) + coalesce(${reversal}, 0)`,
+		claim: statementClaim(db),
 		superseded: exists(replacement).mapWith(Boolean)
 	};
 }

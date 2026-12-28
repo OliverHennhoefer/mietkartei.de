@@ -3,24 +3,7 @@ name: App
 "on":
   push:
     branches: [main]
-    paths:
-      - app/**
-      - assets/brand/**
-      - CHANGELOG.md
-      - wrangler.jsonc
-      - package.json
-      - scripts/selfhost-update.mjs
-      - website/rechenbeispiele/**
-      - website/.well-known/security.txt
-      - docs/index.md
-      - docs/selbst-hosten.md
-      - docs/anleitungen/**
-      - website/ratgeber/**
-      - .dockerignore
-      - .github/workflows/app.yml
-      - .github/workflows/rehearse.yml
-  # Every pull request, so the required check "App checks" always reports; the changes job
-  # skips the app jobs when the pull request touches none of the paths above.
+  # Every pull request reports "App checks", even when it changes no app files.
   pull_request:
   release:
     types: [published]
@@ -29,8 +12,10 @@ name: App
 permissions:
   contents: read
 
+# A later push must not replace a waiting main run that needs to rehearse a migration.
 concurrency:
   group: app-${{ github.event.pull_request.number || github.ref }}
+  queue: ${{ github.ref == 'refs/heads/main' && 'max' || 'single' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -52,28 +37,38 @@ jobs:
         working-directory: .
     outputs:
       app: ${{ steps.changes.outputs.app }}
+      rehearse: ${{ steps.changes.outputs.rehearse }}
     steps:
-      # A pull request checks out its merge commit, whose first parent is the base branch.
+      # For pull requests the merge commit's first parent is the base. A push can contain
+      # several commits, so compare the new tip with main before the entire push.
       - name: Check out repository
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
 
-      # Pushes, releases and manual runs only start for the app, so they always run its jobs.
+      # Every push to main, release and manual run goes through the full checks.
       - name: Detect changed paths
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
         run: |
           # Git matches the paths itself, so file names with umlauts, which its output would
           # quote, count too. An error counts as a change and runs the app jobs.
           if [ "$EVENT_NAME" = pull_request ] &&
-            git diff --quiet --no-renames HEAD^1 HEAD -- app assets/brand CHANGELOG.md wrangler.jsonc package.json scripts/selfhost-update.mjs website/rechenbeispiele website/.well-known/security.txt docs/index.md docs/selbst-hosten.md docs/anleitungen website/ratgeber .dockerignore .github/workflows/app.yml .github/workflows/rehearse.yml; then
+            git diff --quiet --no-renames HEAD^1 HEAD -- app assets/brand CHANGELOG.md wrangler.jsonc package.json scripts/selfhost-update.mjs website/rechenbeispiele website/.well-known/security.txt docs/index.md docs/selbst-hosten.md docs/anleitungen website/ratgeber .dockerignore .github/workflows/app.yml .github/workflows/production.yml .github/workflows/rehearse.yml; then
             echo "app=false" >> "$GITHUB_OUTPUT"
           else
             echo "app=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$EVENT_NAME" = push ] && [ "$REF" = refs/heads/main ] &&
+            ! git diff --quiet --no-renames "$BEFORE" HEAD -- app/drizzle app/scripts/rehearsal-intended.json app/scripts/rehearse-migrations.ts app/src/lib/server/rehearsal.ts app/src/lib/server/integrity.ts; then
+            echo "rehearse=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rehearse=false" >> "$GITHUB_OUTPUT"
           fi
 
   # Independent of the app path filter. Also runs on a verification-only pull request.
@@ -170,7 +165,7 @@ jobs:
       # accepts for public repositories. A Codecov outage does not fail the build.
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           files: app/coverage/lcov.info
@@ -303,28 +298,28 @@ jobs:
             esac
           done
 
-  # The pending migrations on a copy of the hosted database, before the deploy job applies them;
-  # see rehearse.yml.
+  # Rehearse pending migrations on a copy of production as soon as main changes them, before a
+  # release publishes artifacts; production.yml rehearses the verified release commit again.
   rehearse:
     name: Rehearse migrations
-    needs: [check, e2e]
-    if: github.repository == 'OliverHennhoefer/mietkartei.de' && github.event_name != 'pull_request' && github.event_name != 'release' && github.ref == 'refs/heads/main'
+    needs: [changes, gate]
+    if: github.repository == 'OliverHennhoefer/mietkartei.de' && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.rehearse == 'true'
     uses: ./.github/workflows/rehearse.yml
+    with:
+      sha: ${{ github.sha }}
     secrets: inherit
 
-  deploy:
-    name: Deploy app
-    needs: [check, e2e, rehearse, verification]
-    if: github.repository == 'OliverHennhoefer/mietkartei.de' && github.event_name != 'pull_request' && github.event_name != 'release' && github.ref == 'refs/heads/main'
+  # The shared Cloudflare credentials live in the main-only GitHub environment production.
+  # Only production.yml deploys the hosted app, after a successful release run.
+  demo:
+    name: Deploy demo
+    needs: gate
+    if: github.repository == 'OliverHennhoefer/mietkartei.de' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Deployments on main run one after another and never cancel each other.
-    concurrency:
-      group: app-deploy
-      cancel-in-progress: false
     environment:
       name: production
-      url: https://app.mietkartei.de
+      url: https://demo.mietkartei.de
     # The Cloudflare token can take over the production app and its database, so only the
     # wrangler steps see it; the install and the build run third-party code.
     steps:
@@ -332,13 +327,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Check that the hosted database is configured
-        run: |
-          if grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' wrangler.jsonc; then
-            echo "::error::Enter the D1 database ID in app/wrangler.jsonc, see .github/DEPLOYMENT.md."
-            exit 1
-          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -350,16 +338,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build
+      - name: Build the demo
+        env:
+          CLOUDFLARE_ENV: demo
         run: npm run build:cloudflare
 
-      # D1 Time Travel restores the database to any minute of the last 30 days; this is the one to
-      # return to if a migration goes wrong, see .github/MIGRATIONS.md.
-      - name: Note the restore point
+      - name: Check the demo Worker and its database
         run: |
-          at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          echo "Restore point before the migrations: $at"
-          echo "Restore point before the migrations: \`npx wrangler d1 time-travel restore mietkartei --timestamp=$at\`" >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.name == "mietkartei-demo" and .vars.DEMO == "true" and
+            .d1_databases[0].database_name == "mietkartei-demo"' .svelte-kit/cloudflare/worker/wrangler.json
 
       # The street map bucket; the Map workflow fills it.
       - name: Create the map bucket
@@ -370,58 +357,6 @@ jobs:
           npx wrangler r2 bucket info mietkartei-map --jurisdiction eu ||
             npx wrangler r2 bucket create mietkartei-map --jurisdiction eu
 
-      # The nightly copy of the documents (DOCUMENT_BACKUP); the hourly jobs fill it. The rule that
-      # deletes copies older than 12 weeks is checked on every run, as in backup.yml.
-      - name: Create the document backup bucket and its retention rule
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npx wrangler r2 bucket info mietkartei-document-backups --jurisdiction eu ||
-            npx wrangler r2 bucket create mietkartei-document-backups --jurisdiction eu
-          if ! npx wrangler r2 bucket lifecycle list mietkartei-document-backups --jurisdiction eu | grep -q expire-after-12-weeks; then
-            npx wrangler r2 bucket lifecycle add mietkartei-document-backups expire-after-12-weeks --expire-days 84 --jurisdiction eu --force
-          fi
-
-      # The demo's database goes first: it holds realistic data in nearly every table, so a
-      # migration that fails there stops the deploy before it reaches the hosted database. The
-      # running demo and app use the new schema until they are deployed below, so a migration must
-      # keep the previous code working (MIGRATIONS.md rules 2 and 3: drop a column only after a
-      # release that no longer reads it).
-      - name: Apply demo database migrations
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 migrations apply DB --remote --env demo
-
-      - name: Apply database migrations
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 migrations apply DB --remote
-
-      # The build wrote wrangler.jsonc, resolved for the app, next to the Worker; see vite.config.ts.
-      - name: Deploy to Cloudflare
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json
-
-      # The public demo at demo.mietkartei.de: a build of its own with the demo environment of
-      # wrangler.jsonc, its own database and bucket. It deploys after the app, so a failure here
-      # never holds back app.mietkartei.de (its migrations ran before the app's, above).
-      - name: Build the demo
-        env:
-          CLOUDFLARE_ENV: demo
-        run: npm run build:cloudflare
-
-      - name: Check that the demo build is the demo
-        run: |
-          if ! grep -q '"name": "mietkartei-demo"' .svelte-kit/cloudflare/worker/wrangler.json; then
-            echo "::error::The demo build does not configure the Worker mietkartei-demo."
-            exit 1
-          fi
-
       - name: Create the demo document bucket
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -430,29 +365,33 @@ jobs:
           npx wrangler r2 bucket info mietkartei-demo-documents --jurisdiction eu ||
             npx wrangler r2 bucket create mietkartei-demo-documents --jurisdiction eu
 
+      # D1 Time Travel restores the database to any minute of the last 30 days; this is the one to
+      # return to if a migration goes wrong, see .github/MIGRATIONS.md.
+      - name: Note the restore point
+        run: |
+          at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "Restore point before the migrations: $at"
+          echo "Restore point before the migrations: \`npx wrangler d1 time-travel restore mietkartei-demo --env demo --timestamp=$at\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply demo database migrations
+        id: migrate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply DB --remote --env demo
+
       - name: Deploy the demo
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json
 
-      # After both deploys, so a problem that was there before (the demo also holds visitors' data)
-      # can neither hold back the fix nor leave the demo on old code. A failure here still fails
-      # the run and reports a rule of the data that is broken; the migration rehearsal (rehearse.yml)
-      # is what stops a migration that breaks one before it runs. Counts only, never rows.
       - name: Check the demo database
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx tsx scripts/check-integrity.ts --d1 --env demo
-
-      - name: Check the hosted database
-        if: ${{ !cancelled() }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx tsx scripts/check-integrity.ts --d1
 
   publish:
     name: Publish image
@@ -478,6 +417,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'release' && '0' || '1' }}
 
       # main publishes latest; a release v1.2.3 publishes 1.2.3 and 1.2 so self-hosters can pin,
       # and the step after the push points stable at the newest release.
@@ -489,6 +429,10 @@ jobs:
           if [ "$EVENT_NAME" = release ]; then
             if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::error::Release tag $GITHUB_REF_NAME is not of the form v1.2.3."
+              exit 1
+            fi
+            if ! git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$GITHUB_SHA" > /dev/null; then
+              echo "::error::Release tag $GITHUB_REF_NAME ($GITHUB_SHA) must point to a commit on main."
               exit 1
             fi
             version="${GITHUB_REF_NAME#v}"

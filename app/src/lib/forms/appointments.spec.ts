@@ -49,7 +49,7 @@ describe('appointment form parsers', () => {
 		});
 	});
 
-	it('parses public booking inputs and requires email or phone', () => {
+	it('accepts optional contact details and validates supplied addresses', () => {
 		expect(
 			parseAppointmentBooking(
 				formData({
@@ -89,6 +89,12 @@ describe('appointment form parsers', () => {
 		expect(
 			parseAppointmentBooking(
 				formData({ slotId: 'slot-1', firstName: 'Anna', lastName: 'Weber', email: '', phone: '' })
+			)
+		).toMatchObject({ ok: true, data: { email: null, phone: null } });
+
+		expect(
+			parseAppointmentBooking(
+				formData({ slotId: 'slot-1', firstName: 'Anna', lastName: 'Weber', email: 'invalid' })
 			)
 		).toMatchObject({ ok: false, errors: { email: expect.any(String) } });
 

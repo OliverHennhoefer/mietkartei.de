@@ -98,7 +98,7 @@ export type AppointmentBookingInput = {
 	note: string | null;
 };
 
-/** What a guest sends when booking a slot: slot, name, one way to reach them and an optional unit/note. */
+/** Only the slot and the guest's name are required to book an appointment. */
 export function parseAppointmentBooking(form: FormData): ParseResult<AppointmentBookingInput> {
 	const parser = new FormParser<AppointmentBookingInput>(form);
 	const slotId = parser.id('slotId') ?? '';
@@ -107,8 +107,5 @@ export function parseAppointmentBooking(form: FormData): ParseResult<Appointment
 	const email = parser.raw('email') ? parser.email('email') : null;
 	const phone = parser.optionalText('phone', 50);
 	const note = parser.optionalText('note', 200);
-	if (!email && !phone) {
-		parser.fail('email', 'Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an.');
-	}
 	return parser.result(() => ({ slotId, firstName, lastName, email, phone, note }));
 }

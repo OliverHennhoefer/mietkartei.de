@@ -23,7 +23,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// deliveries still open belong to a lease and show on the statement itself.
 	const due = deadlines
 		.filter((deadline) => deadline.kind === 'statement' && !deadline.leaseId && deadline.propertyId)
-		.map(({ title, date, overdue, propertyId }) => ({
+		.map(({ title, date, overdue, propertyId, href }) => ({
+			href,
 			title,
 			date,
 			overdue,

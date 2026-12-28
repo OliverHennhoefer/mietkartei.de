@@ -23,6 +23,7 @@
 	import AiAssistants from './einstellungen/ki-assistenten/+page.svelte';
 	import Export from './einstellungen/export/+page.svelte';
 	import Profile from './einstellungen/profil/+page.svelte';
+	import Security from './einstellungen/sicherheit/+page.svelte';
 	import Calendar from './einstellungen/kalender/+page.svelte';
 	import Notifications from './einstellungen/benachrichtigungen/+page.svelte';
 	import DataImport from './einstellungen/datenuebernahme/+page.svelte';
@@ -30,6 +31,7 @@
 	import PriceIndex from './einstellungen/vpi/+page.svelte';
 	import Appearance from './einstellungen/darstellung/+page.svelte';
 	import Updates from './einstellungen/updates/+page.svelte';
+	import Paperless from './einstellungen/paperless/+page.svelte';
 
 	let { data, children }: LayoutProps = $props();
 	onMount(mobileViewport);
@@ -52,6 +54,7 @@
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	const settingsViews: Record<string, Component<any>> = {
 		'/einstellungen/profil': Profile,
+		'/einstellungen/sicherheit': Security,
 		'/einstellungen/darstellung': Appearance,
 		'/einstellungen/zugaenge': Members,
 		'/einstellungen/benachrichtigungen': Notifications,
@@ -63,6 +66,7 @@
 		'/einstellungen/datenuebernahme': DataImport,
 		'/abo': Subscription,
 		'/einstellungen/updates': Updates,
+		'/einstellungen/paperless': Paperless,
 		'/einstellungen/konto': Account
 	};
 
@@ -257,6 +261,8 @@
 	$effect(() => {
 		const has = !!settings;
 		if (hadSettings && !has) {
+			// A setup key or single-use recovery codes must not reappear with Forward.
+			settingsForm = null;
 			settingsRequest++;
 			if (page.url.href === pageTitle.url) document.title = pageTitle.title;
 			// On a phone the account button sits in the closed drawer; the menu button stands in.

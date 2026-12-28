@@ -68,7 +68,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           name="mietkartei-$(date -u +%Y-%m-%dT%H%MZ).sql.gz"
-          npx wrangler d1 export mietkartei --remote --output "$RUNNER_TEMP/export.sql"
+          # wrangler prints a 1-hour pre-signed R2 URL for the export; never let it reach public logs.
+          if ! npx wrangler d1 export mietkartei --remote --output "$RUNNER_TEMP/export.sql" > "$RUNNER_TEMP/export.log" 2>&1; then
+            sed -E 's#https?://[^[:space:][:cntrl:]"'\''<>]+#<redacted-url>#g; s#X-Amz-[A-Za-z0-9_-]+=[^[:space:][:cntrl:]"'\''<>&]+#<redacted>#g' "$RUNNER_TEMP/export.log" >&2
+            rm -f "$RUNNER_TEMP/export.log"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/export.log"
           node scripts/filter-backup.ts "$RUNNER_TEMP/export.sql" "$RUNNER_TEMP/backup.sql" >> "$GITHUB_STEP_SUMMARY"
           rm "$RUNNER_TEMP/export.sql"
           # Should the export format change, the filter would keep everything: stop instead.
@@ -86,13 +92,14 @@ jobs:
 
       - name: Remove temporary copies
         if: always()
-        run: rm -f "$RUNNER_TEMP"/export.sql "$RUNNER_TEMP"/backup.sql "$RUNNER_TEMP"/backup.sql.rows "$RUNNER_TEMP"/backup.sql.gz
+        run: rm -f "$RUNNER_TEMP"/export.sql "$RUNNER_TEMP"/export.log "$RUNNER_TEMP"/backup.sql "$RUNNER_TEMP"/backup.sql.rows "$RUNNER_TEMP"/backup.sql.gz
     outputs:
       name: ${{ steps.upload.outputs.name }}
 
   # A copy is only worth something if it can be restored: fetch the copy just written back from
-  # R2 and restore it into a local D1 as MIGRATIONS.md describes, with the current migrations and
-  # every integrity rule (scripts/restore-drill.ts). The copy never leaves the runner.
+  # R2 and restore it into a local D1 as MIGRATIONS.md describes, using the migrations and
+  # integrity rules matching what production has applied (scripts/restore-drill.ts). The copy never
+  # leaves the runner.
   drill:
     name: Restore the copy
     needs: backup
@@ -104,6 +111,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -114,6 +122,30 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Between releases main can have migrations and integrity checks not yet on production.
+      # Match the drill checkout to D1 so unreleased main changes do not trigger backup alarms.
+      - name: Read the hosted database's applied migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          npx wrangler d1 execute DB --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name' |
+            jq -er '.[0] | select(.success) | .results[].name' > "$RUNNER_TEMP/applied.txt"
+
+      - name: Use the drill from before the first pending migration
+        run: |
+          for file in drizzle/*.sql; do
+            if ! grep -Fxq "${file#drizzle/}" "$RUNNER_TEMP/applied.txt"; then
+              added=$(git log --first-parent --diff-filter=A -1 --format=%H -- "$file")
+              git switch --detach "${added:?Missing migration history}^"
+              npm ci
+              break
+            fi
+          done
+          # A gap or a partially applied set of migrations still needs attention.
+          diff -u "$RUNNER_TEMP/applied.txt" <(printf '%s\n' drizzle/*.sql | sed 's|^drizzle/||')
 
       - name: Fetch the copy from R2
         env:

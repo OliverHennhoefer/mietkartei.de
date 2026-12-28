@@ -22,9 +22,7 @@
 			landlordName: data.landlord.landlordName ?? '',
 			street: data.landlord.street ?? '',
 			postalCode: data.landlord.postalCode ?? '',
-			city: data.landlord.city ?? '',
-			iban: data.landlord.iban ?? '',
-			bankName: data.landlord.bankName ?? ''
+			city: data.landlord.city ?? ''
 		}
 	);
 </script>
@@ -129,10 +127,9 @@
 	<section>
 		<h2>Vermieter (Absender)</h2>
 		<p class="muted">
-			Briefe und Betriebskostenabrechnungen drucken diese Angaben als Absender. Mit IBAN tragen
-			Nachzahlungen, Mahnungen und ein Rest nach der Kautionsabrechnung einen GiroCode, den der
-			Mieter mit der Banking-App scannt. Solange der Block leer ist, steht der Name deines Kontos
-			dort.
+			Briefe und Betriebskostenabrechnungen drucken diese Angaben als Absender. Bleibt der Absender
+			leer, steht dort der Name deines Kontos. Das Mietkonto für Überweisungen wählst du beim Objekt
+			oder Mietvertrag.
 		</p>
 		{#if landlord && 'saved' in landlord}
 			<Alert tone="success"><p>Der Absender wurde gespeichert.</p></Alert>
@@ -165,26 +162,6 @@
 					name="city"
 					defaultValue={landlordValues.city ?? ''}
 					aria-invalid={landlordErrors?.city ? 'true' : undefined}
-				/>
-			</Field>
-			<Field label="IBAN" error={landlordErrors?.iban}>
-				<input
-					name="iban"
-					autocapitalize="characters"
-					spellcheck="false"
-					defaultValue={landlordValues.iban ?? ''}
-					aria-invalid={landlordErrors?.iban ? 'true' : undefined}
-				/>
-			</Field>
-			<Field
-				label="Bank"
-				error={landlordErrors?.bankName}
-				hint="Leer lassen, dann ergänzen wir sie bei deutschen Konten aus der Bankleitzahl."
-			>
-				<input
-					name="bankName"
-					defaultValue={landlordValues.bankName ?? ''}
-					aria-invalid={landlordErrors?.bankName ? 'true' : undefined}
 				/>
 			</Field>
 			<div class="form-actions">

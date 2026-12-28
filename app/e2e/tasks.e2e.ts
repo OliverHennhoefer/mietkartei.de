@@ -18,6 +18,10 @@ function openTask(page: Page, title: string) {
 }
 
 test('shows the deadlines of a lease that ends next month', async ({ page }) => {
+	// The dashboard shows deadlines once both a lease and a bank account exist.
+	await seedRows(page.request, 'bankAccounts', [
+		{ name: `Fristenkonto ${suffix}`, holder: 'Erika Muster', iban: `DE01${suffix}` }
+	]);
 	const endDate = addMonths(today(), 1);
 	await seedLease(page.request, {
 		property: { name: propertyName },
@@ -59,6 +63,29 @@ test('shows the deadlines of a lease that ends next month', async ({ page }) => 
 			hasText: 'Betriebskostenabrechnung 2025'
 		})
 	).toContainText('31.12.2026');
+
+	await page.getByLabel('Zeitraum').selectOption('3');
+	await page.getByRole('button', { name: 'Anzeigen', exact: true }).click();
+	await expect(depositReturn).toHaveCount(0);
+	await leaseEnd.getByText('Erinnerung bearbeiten').click();
+	await leaseEnd.getByLabel('Notiz (optional)').fill('Besichtigung planen');
+	const later = addMonths(endDate, 1);
+	await leaseEnd.getByLabel('Später erinnern am').fill(later);
+	await leaseEnd.getByRole('button', { name: 'Speichern' }).click();
+	await expect(leaseEnd).toContainText(formatDate(later));
+	await expect(leaseEnd.getByLabel('Notiz (optional)')).toHaveValue('Besichtigung planen');
+	await leaseEnd.getByLabel('Ausblenden').check();
+	await leaseEnd.getByRole('button', { name: 'Speichern' }).click();
+	await expect(leaseEnd).toHaveCount(0);
+	await page.getByRole('link', { name: /Ausgeblendet/ }).click();
+	await expect(leaseEnd).toContainText('Besichtigung planen');
+	await leaseEnd.getByText('Erinnerung bearbeiten').click();
+	await leaseEnd.getByLabel('Ausblenden').uncheck();
+	await leaseEnd.getByRole('button', { name: 'Speichern' }).click();
+	await expect(leaseEnd).toHaveCount(0);
+	await page.getByRole('link', { name: 'Zurück zu den Fristen' }).click();
+	await expect(page.getByLabel('Zeitraum')).toHaveValue('3');
+	await expect(leaseEnd).toHaveCount(1);
 });
 
 test('creates, completes, reopens, edits and deletes a task', async ({ page }) => {
@@ -133,10 +160,23 @@ test('fills a repeating task from a template and brings it back when done', asyn
 	await page.goto('/aufgaben');
 	await page.getByRole('link', { name: 'Aufgabe anlegen' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Aufgabe anlegen' });
-	await dialog.getByRole('link', { name: 'Heizung warten lassen' }).click();
+	// Keyboard focus is restored by the hydrated dialog after client-side navigation.
+	await expect(dialog.and(page.locator('dialog:modal'))).toBeVisible();
+	const template = dialog.getByRole('link', { name: 'Heizung warten lassen' });
+	await expect(template).toBeHidden();
+	await dialog.getByText('Vorlage verwenden').click();
+	await template.focus();
+	await template.press('Enter');
 	await expect(page).toHaveURL(/\?neu&vorlage=heizungswartung$/);
+	await expect(dialog.getByText('Vorlage verwenden', { exact: false })).toContainText(
+		'Heizung warten lassen'
+	);
+	await expect(template).toBeHidden();
+	await expect(dialog.getByLabel('Aufgabe', { exact: true })).toBeFocused();
 	// The template fills the form, and the dialog stays open.
-	await expect(dialog.getByLabel('Art')).toHaveValue('maintenance');
+	await expect(dialog.getByRole('combobox', { name: 'Art', exact: true })).toHaveValue(
+		'maintenance'
+	);
 	await expect(dialog.getByLabel('Wiederholen')).toHaveValue('12');
 	await expect(dialog.getByLabel('Notiz (optional)')).toHaveValue(/BetrKV/);
 
@@ -157,13 +197,33 @@ test('names the created task when the dialog was opened by a link from elsewhere
 }) => {
 	// Opened by its own address, not from the list: closing it must not go back to the page before.
 	const title = `Schornstein fegen ${suffix}`;
+	const {
+		ids: [propertyId]
+	} = await seedRows(page.request, 'properties', [
+		{ name: `Heizhaus ${suffix}`, street: 'Kesselweg 1', postalCode: '10115', city: 'Berlin' }
+	]);
+	const {
+		ids: [providerId]
+	} = await seedRows(page.request, 'serviceProviders', [{ name: `Wartung ${suffix}` }]);
 	await page.goto('/aufgaben?neu');
 	await page.waitForLoadState('networkidle');
 	const dialog = page.getByRole('dialog', { name: 'Aufgabe anlegen' });
+	// The templates are below the fields. Choosing one keeps the task's own details.
+	const due = dialog.getByLabel('Fällig am (optional)');
+	const link = dialog.getByLabel('Gehört zu (optional)');
+	const provider = dialog.getByLabel('Dienstleister');
+	await due.fill(today());
+	await link.selectOption(`property:${propertyId}`);
+	await provider.selectOption(providerId);
+	await dialog.getByText('Vorlage verwenden').click();
 	await dialog.getByRole('link', { name: 'Heizung warten lassen' }).click();
-	await expect(dialog.getByLabel('Art')).toHaveValue('maintenance');
+	await expect(dialog.getByRole('combobox', { name: 'Art', exact: true })).toHaveValue(
+		'maintenance'
+	);
 	await dialog.getByLabel('Aufgabe', { exact: true }).fill(title);
-	await dialog.getByLabel('Fällig am (optional)').fill(today());
+	await expect(due).toHaveValue(today());
+	await expect(link).toHaveValue(`property:${propertyId}`);
+	await expect(provider).toHaveValue(providerId);
 	await dialog.getByRole('button', { name: 'Aufgabe anlegen' }).click();
 	await expect(page).toHaveURL(/\/aufgaben$/);
 	await expect(page.getByRole('status')).toContainText(`„${title}“ wurde angelegt.`);
@@ -242,7 +302,9 @@ test('names the Dienstleister of a Reparatur and links the bill that paid for it
 	await page.goto('/aufgaben?neu');
 	const create = page.getByRole('dialog', { name: 'Aufgabe anlegen' });
 	await create.getByLabel('Aufgabe', { exact: true }).fill(title);
-	await create.getByLabel('Art').selectOption({ label: 'Reparatur' });
+	await create
+		.getByRole('combobox', { name: 'Art', exact: true })
+		.selectOption({ label: 'Reparatur' });
 	await expect(create.getByLabel('Dienstleister')).toHaveValue('');
 	await create.getByLabel('Dienstleister').selectOption({ label: `${serviceProvider} (Elektro)` });
 	await create.getByRole('button', { name: 'Aufgabe anlegen' }).click();

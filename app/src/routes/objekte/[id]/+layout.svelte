@@ -50,6 +50,11 @@
 		...(data.property.kind === 'condominium' || data.hasAssociationStatements
 			? [{ href: `/objekte/${data.property.id}/hausgeld`, label: 'Hausgeld' }]
 			: []),
+		{
+			href: `/objekte/${data.property.id}/finanzierung`,
+			label: 'Finanzierung',
+			more: !data.hasLoans && 'Darlehen und Zinsbindung planen'
+		},
 		{ href: `/objekte/${data.property.id}/steuer`, label: 'Steuer' },
 		...(data.role === 'owner'
 			? [
@@ -70,6 +75,7 @@
 		const creates: Record<string, { href: string; label: string }> = {
 			[base]: { href: neu, label: 'Einheit anlegen' },
 			[`${base}/zaehler`]: { href: neu, label: 'Zähler anlegen' },
+			[`${base}/finanzierung`]: { href: neu, label: 'Darlehen anlegen' },
 			[`${base}/wartung`]: { href: neu, label: 'Gerät anlegen' },
 			[`${base}/abrechnungskreise`]: {
 				href: neu,

@@ -37,6 +37,12 @@ Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die näch
 
 Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnung des Verwalters. Wie du sie mit Gesamtkosten und Schlüssel der WEG erfasst, steht unter [Eigentumswohnung vermieten](eigentumswohnung.md).
 
+### Belegeingang für Rechnungen
+
+Unter **Betriebskosten → Belege → Belegeingang** kannst du Rechnungen als PDF, JPG, PNG, WebP oder E-Rechnung (UBL, CII, ZUGFeRD) hochladen oder noch nicht zugeordnete Dateien aus **Dokumente** übernehmen. Dein Browser liest den Text und bei Scans auch die ersten drei Seiten per Texterkennung lokal aus.
+
+Prüfe die vorgeschlagenen Werte direkt neben dem Original. mietkartei warnt bei doppelten Dateien oder Rechnungsnummern, überlappenden Zeiträumen und starken Betragsabweichungen und bietet passende offene Ausgaben zum Verknüpfen an. Erst mit **Als Beleg übernehmen** wird der Beleg angelegt; mit **Nur ablegen** wandert die Datei zurück in **Dokumente**.
+
 ### Zahlungen eines Belegs
 
 Ein Beleg sagt, was für welchen Zeitraum berechnet wurde; bezahlt hast du ihn oft in mehreren Teilen, etwa mit zwölf Abschlägen an den Gasversorger und einer Nachzahlung im nächsten Jahr. Diese Zahlungen sind deine Ausgaben, und sie zählen in der Anlage V im Jahr, in dem das Geld geflossen ist. Damit du nichts doppelt eingibst, verbindest du sie mit dem Beleg:
@@ -64,6 +70,10 @@ Die Abrechnung verteilt die Arbeitskosten mit demselben Umlageschlüssel wie den
 Die Belegliste zeigt unter dem Betrag, welche Belege bezahlt oder noch offen sind. Wählst du ein vergangenes Jahr, weist sie auf wiederkehrende Betriebskosten hin, die zu keinem Beleg gehören, etwa „12 Zahlungen Gas über 3.000 €“: Dann fehlt meist die Jahresrechnung, und die Kosten fehlen in der Abrechnung. Derselbe Hinweis steht im Entwurf der Abrechnung, bevor du sie freigibst.
 
 ## 3. Entwurf erstellen und prüfen
+
+In **Fällige Abrechnungen** führt jede Frist zum passenden Objekt und Zeitraum. Einen vorhandenen Entwurf kannst du direkt öffnen. Fehlt der erste Beleg, kannst du das Vorjahr auch schon im Januar im Belegfilter wählen. Sind Vorauszahlungen geleistet und im Zeitraum gar keine Belege erfasst, erfordert die Freigabe eine ausdrückliche Bestätigung und eine Begründung.
+
+Bei einem durchgehend eingebauten Zähler nutzt mietkartei denselben Stand für den Abschluss am 31. Dezember und den Beginn am 1. Januar. Liegt die nächste Ablesung erst am 4. Januar vor, wird der Jahresendstand mit der vorherigen Ablesung interpoliert. Trage einen tatsächlich gemessenen Stichtagswert ein, wenn er vorliegt.
 
 Unter **Betriebskosten → Abrechnungen** klickst du **Abrechnung erstellen**, wählst Objekt und Zeitraum und klickst **Entwurf erstellen**. Der Zeitraum darf höchstens zwölf Monate lang sein.
 
@@ -122,9 +132,23 @@ Die Freigabe verschickt nichts. Lade die PDFs herunter und stell sie deinen Miet
 - **Abrechnungsfrist:** Die Abrechnung muss dem Mieter spätestens zwölf Monate nach Ende des Abrechnungszeitraums zugehen (§ 556 Abs. 3 BGB). Kommt sie später an, kannst du eine Nachzahlung in der Regel nicht mehr verlangen. mietkartei bucht sie dann wieder aus.
 - **Einwendungsfrist:** Der Mieter kann bis zum Ende des zwölften Monats nach Zugang Einwände erheben.
 
+Erfasst du den Zugang erst nach der Abrechnungsfrist, trägst du das tatsächliche Datum selbst ein. Bei einer verspäteten Zustellung prüfst und bestätigst du die Auswirkung auf das Mietkonto. Geht eine Korrektur erst nach Fristablauf zu, bleibt in der Regel die letzte rechtzeitig zugestellte Fassung die Obergrenze für die Nachzahlung. Ein dort ausgewiesenes Guthaben bleibt mindestens in dieser Höhe erhalten. War das Datum falsch, kannst du es an der aktuellen Fassung berichtigen. Das Änderungsprotokoll hält die Berichtigung fest. Die ursprüngliche Buchung und ihr Storno bleiben im Mietkonto nachvollziehbar.
+
+Ein neu abgerufenes PDF und ein etwaiger GiroCode berücksichtigen den verbleibenden Anspruch. Bereits heruntergeladene Dokumente ändern sich dadurch nicht. Prüfe vor dem erneuten Versand die aktuelle Fassung.
+
 Ein Guthaben steht nach der Freigabe als Gutschrift auf dem Mietkonto. Verrechnet der Mieter es mit der nächsten Miete, ist nichts weiter zu tun. Überweist du es ihm, ordnest du die Überweisung unter **Bank** als Miete seinem Mietvertrag zu; mietkartei schlägt den Vertrag vor, wenn der Betrag genau dem Guthaben entspricht. Ohne Kontoauszüge buchst du sie im Mietkonto unter **Zahlung buchen** als Rückzahlung.
 
-Eine Nachzahlung wird 30 Tage nach Zugang fällig. Hast du unter **Einstellungen → Profil** deine IBAN eingetragen, steht neben der Nachzahlung ein GiroCode. Der Mieter scannt ihn mit seiner Banking-App, Empfänger, Betrag und Verwendungszweck sind dann schon ausgefüllt. Weil der Verwendungszweck die Einheit und den Namen des Mieters nennt, ordnet der Bankabgleich die Zahlung von selbst zu.
+Eine Nachzahlung wird 30 Tage nach Zugang fällig. Ist ein Mietkonto zugeordnet, steht neben der Nachzahlung ein GiroCode. Der Mieter scannt ihn mit seiner Banking-App, Empfänger, Betrag und Verwendungszweck sind dann schon ausgefüllt. Weil der Verwendungszweck die Einheit und den Namen des Mieters nennt, ordnet der Bankabgleich die Zahlung von selbst zu.
+
+### Mietkonto für Überweisungen
+
+Unter **Bank → Konten** legst du als Kontoinhaber die Bankverbindungen an. Wähle beim Objekt unter **Einheiten → Mietkonto für Überweisungen** das passende Konto aus. Soll ein Mieter auf ein anderes Konto zahlen, wähle es in der **Übersicht** seines Mietvertrags. Diese Auswahl hat Vorrang. Bei nur einem Konto verwendet mietkartei es automatisch.
+
+Ohne eindeutige Zuordnung erscheint vor dem Erstellen ein Hinweis. Der Brief enthält dann weder IBAN noch GiroCode. Die Zuordnung gilt auch für Mahnungen und Restforderungen nach einer Kautionsabrechnung. Der GiroCode nennt den Kontoinhaber als Empfänger. Der Absender bleibt der Vermieter aus dem Profil.
+
+Beim Update und beim Einlesen einer älteren Sicherung übernimmt mietkartei eine bisher im Profil gespeicherte IBAN unter **Bank → Konten**. Ist die IBAN dort schon vorhanden, bleiben die Kontodaten erhalten. Fehlte im Profil der Name, klicke auf die Bankverbindung und ergänze den Kontoinhaber. Bis dahin bleiben IBAN und GiroCode im Schreiben leer. Prüfe bei mehreren Konten die Zuordnung vor dem ersten Schreiben.
+
+Wenn du Mieten von Hand buchst, kannst du am Objekt oder Mietvertrag **Mietkonto für Briefe anlegen** wählen. Dann erhältst du weiterhin Hinweise auf ausbleibende Mieten. Erst nach dem ersten importierten Umsatz oder Bankabruf berücksichtigt mietkartei den Stand der Bankdaten.
 
 Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP)** neben der Überschrift „Belege im Zeitraum“ alles in einer Datei herunter: vorn eine Belegübersicht als PDF mit jeder umgelegten Kostenart, dahinter die eingescannten Belege, nummeriert wie in der Übersicht. Belege nicht umlagefähiger Kosten bleiben draußen. Die Schaltfläche erscheint, sobald mindestens ein Beleg eine Datei hat.
 

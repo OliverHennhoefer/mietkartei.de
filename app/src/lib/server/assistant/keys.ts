@@ -1,6 +1,6 @@
 import { ASSISTANT_KEY_SECRET, DEMO } from '$app/env/private';
 import { eq } from 'drizzle-orm';
-import { fromBase64, toBase64 } from '../../encoding';
+import { secretBox } from '../secret-box';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
@@ -16,67 +16,7 @@ export function ownKeysEnabled(): boolean {
 	return !DEMO && !!ASSISTANT_KEY_SECRET;
 }
 
-let cachedSecret: string | undefined;
-let cryptoKey: Promise<CryptoKey> | undefined;
-
-/** The AES-GCM key, derived from the secret, which may be any long string. */
-function encryptionKey(): Promise<CryptoKey> {
-	if (!cryptoKey || cachedSecret !== ASSISTANT_KEY_SECRET) {
-		cachedSecret = ASSISTANT_KEY_SECRET;
-		cryptoKey = (async () => {
-			const material = await crypto.subtle.importKey(
-				'raw',
-				new TextEncoder().encode(ASSISTANT_KEY_SECRET),
-				'HKDF',
-				false,
-				['deriveKey']
-			);
-			return crypto.subtle.deriveKey(
-				{
-					name: 'HKDF',
-					hash: 'SHA-256',
-					salt: new Uint8Array(),
-					info: new TextEncoder().encode('mietkartei assistant keys')
-				},
-				material,
-				{ name: 'AES-GCM', length: 256 },
-				false,
-				['encrypt', 'decrypt']
-			);
-		})();
-	}
-	return cryptoKey;
-}
-
-/** The key encrypted, bound to its account: "iv.ciphertext" in base64. */
-async function encrypt(accountId: string, apiKey: string): Promise<string> {
-	const iv = crypto.getRandomValues(new Uint8Array(12));
-	const sealed = await crypto.subtle.encrypt(
-		{ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(accountId) },
-		await encryptionKey(),
-		new TextEncoder().encode(apiKey)
-	);
-	return `${toBase64(iv)}.${toBase64(new Uint8Array(sealed))}`;
-}
-
-async function decrypt(accountId: string, stored: string): Promise<string | undefined> {
-	const [iv, sealed] = stored.split('.');
-	try {
-		const plain = await crypto.subtle.decrypt(
-			{
-				name: 'AES-GCM',
-				iv: fromBase64(iv),
-				additionalData: new TextEncoder().encode(accountId)
-			},
-			await encryptionKey(),
-			fromBase64(sealed)
-		);
-		return new TextDecoder().decode(plain);
-	} catch {
-		// Another secret, or a row copied from another account.
-		return undefined;
-	}
-}
+const { encrypt, decrypt } = secretBox('mietkartei assistant keys', () => ASSISTANT_KEY_SECRET);
 
 export type OwnKeySummary = { provider: Provider; hint: string; createdAt: Date };
 

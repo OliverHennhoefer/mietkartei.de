@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RentAccount from '#lib/components/RentAccount.svelte';
 	import { page } from '$app/state';
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -85,6 +86,10 @@
 			{/if}
 		</div>
 	{/if}
+{/if}
+
+{#if data.banks}
+	<RentAccount banks={data.banks} selected={data.property.rentBankAccountId} />
 {/if}
 
 {#if creating}

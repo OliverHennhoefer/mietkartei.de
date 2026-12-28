@@ -10,12 +10,14 @@ import {
 	matchingRules,
 	otherBookings,
 	payments,
+	rentChanges,
 	rentCharges
 } from '../db/schema';
 import { createLease } from '../leases';
-import { createPayment, listBalances, listLedger, postCharge } from '../ledger';
+import { createPayment, lastPayment, listBalances, listLedger, postCharge } from '../ledger';
 import { createReminder, reminderState } from '../reminders';
 import { contextA, contextB, leaseInput, seedTenant, seedUnit, testDatabase } from '../testing';
+import { reviewJanuaryRent, setJanuaryTaxYear } from '../tax-rent';
 import { createBankAccount } from './accounts';
 import {
 	contraAccountTotals,
@@ -25,7 +27,8 @@ import {
 	openGuthaben,
 	updateContraAccount
 } from './contra-accounts';
-import { commitImport } from './imports';
+import { datevExport } from './datev';
+import { commitImport, previewImport } from './imports';
 import { listRules } from './rules';
 import {
 	assignExpense,
@@ -164,6 +167,121 @@ describe('Gegenkonten', () => {
 });
 
 describe('booking to Gegenkonten', () => {
+	it('exports learned rent with the same split as manual assignments across January changes', async () => {
+		await account('8005', 'Miete', 'rent', { propertyId });
+		await account('8006', 'NK', 'operating_costs', { propertyId });
+		await db.insert(rentChanges).values({
+			accountId: 'a',
+			leaseId,
+			validFrom: '2027-01-01',
+			baseRent: 60000,
+			operatingCostPrepayment: 25000,
+			heatingCostPrepayment: 5000,
+			reason: 'manual'
+		});
+		await importLines(rent);
+		const [first] = await open();
+		expect(
+			await assignTransaction(db, contextA, first.id, {
+				target: 'rent',
+				parts: [{ leaseId, amount: 80000 }]
+			})
+		).toBe('assigned');
+		const pay = (day: string, note: string, amount: string) =>
+			line(day, note, 'Max Müller', 'DE12500105175407324931', amount);
+		const advance = pay('30.12.26', 'Miete Januar 2027', '900,00');
+		await importLines(
+			pay('01.12.26', 'Miete Dezember 2026', '800,00'),
+			advance,
+			pay('04.01.27', 'Miete', '900,00')
+		);
+		expect(await open()).toHaveLength(0);
+		await importLines(advance);
+		const before = await datevExport(db, 'a', '2026-01-01', '2026-12-31');
+		expect(before.skipped).toEqual([]);
+		expect(before.bookings).toHaveLength(6);
+		expect(before.bookings.reduce((sum, row) => sum + row.amount, 0)).toBe(250000);
+		const split = [
+			expect.objectContaining({ amount: 60000, contraAccount: '8005' }),
+			expect.objectContaining({ amount: 30000, contraAccount: '8006' })
+		];
+		expect(before.bookings.filter((row) => row.date === '2026-12-30')).toEqual(
+			expect.arrayContaining(split)
+		);
+		expect(await lastPayment(db, 'a', leaseId)).toEqual({
+			date: '2027-01-04',
+			amount: 90000,
+			note: null
+		});
+		const after = await datevExport(db, 'a', '2027-01-01', '2027-12-31');
+		expect(after.bookings).toEqual(expect.arrayContaining(split));
+		const early = await db.select().from(payments).where(eq(payments.date, '2026-12-30'));
+		expect(early.map((row) => row.rentPeriod)).toEqual(['2027-01', '2027-01']);
+		const candidates = await reviewJanuaryRent(db, 'a', propertyId, 2026);
+		expect(candidates).toMatchObject([{ amount: 90000, confirmed: false }]);
+		expect(await setJanuaryTaxYear(db, contextA, propertyId, candidates[0].id, 2027, true)).toBe(
+			true
+		);
+		const moved = await db.select().from(payments).where(eq(payments.taxRentYear, 2027));
+		expect(moved.map((row) => row.amount).sort()).toEqual([30000, 60000]);
+		expect((await datevExport(db, 'a', '2026-01-01', '2026-12-31')).bookings).toEqual(
+			before.bookings
+		);
+	});
+	it('leaves a named January payment open when the learned lease ended in December', async () => {
+		await importLines(rent);
+		const [first] = await open();
+		expect(
+			await assignTransaction(db, contextA, first.id, {
+				target: 'rent',
+				parts: [{ leaseId, amount: 80000 }]
+			})
+		).toBe('assigned');
+		await db.update(leases).set({ endDate: '2026-12-31' }).where(eq(leases.id, leaseId));
+		const early = line(
+			'30.12.26',
+			'Miete Januar 2027',
+			'Max Müller',
+			'DE12500105175407324931',
+			'800,00'
+		);
+		const parsed = parseBankFile(statement([early]))!;
+		expect(await previewImport(db, 'a', bankAccountId, parsed.results)).toMatchObject({
+			counts: { new: 1, rules: 0 },
+			rows: [{ status: 'new', leaseId: null, reason: expect.stringContaining('Mietmonat') }]
+		});
+		expect(await importLines(early)).toMatchObject({ new: 1, rules: 0, assigned: 0, imported: 1 });
+		expect(await open()).toHaveLength(1);
+		expect(await db.select().from(payments).where(eq(payments.date, '2026-12-30'))).toEqual([]);
+	});
+	it('keeps the December arrears when a split rent is explicitly assigned to January', async () => {
+		await account('8005', 'Miete', 'rent', { propertyId });
+		await account('8006', 'NK', 'operating_costs', { propertyId });
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2026-11-30',
+			amount: 23 * 80000,
+			source: 'manual'
+		});
+		await importLines(
+			line('30.12.26', 'Miete 01/2027', 'Max Müller', 'DE12500105175407324931', '800,00')
+		);
+		const [early] = await open();
+		const assign = (rentPeriod: string) =>
+			assignTransaction(db, contextA, early.id, {
+				target: 'rent',
+				rentPeriod,
+				parts: [{ leaseId, amount: 80000 }]
+			});
+		expect(await assign('2024-12')).toBe('unknown-period');
+		expect(await assign('2027-01')).toBe('assigned');
+		const [balance] = await listBalances(db, 'a', { asOf: '2027-01-08', untilMonth: '2027-01' });
+		expect(balance).toMatchObject({ overdue: 80000, openSince: '2026-12' });
+		expect((await reminderState(db, 'a', leaseId, '2027-01-08')).items).toMatchObject([
+			{ label: 'Miete Dezember 2026', open: 80000 }
+		]);
+	});
+
 	it("splits rent into Kaltmiete and Nebenkosten on the property's accounts", async () => {
 		const rentAccount = await account('8005', 'Mieten Haus', 'rent', { propertyId });
 		const costs = await account('8006', 'NK Haus', 'operating_costs', { propertyId });
@@ -217,6 +335,32 @@ describe('booking to Gegenkonten', () => {
 		expect(movement.contraAccountId).toBe(deposit);
 	});
 
+	it('ignores a restored and then superseded statement for both refunds and incoming rent', async () => {
+		await account('8004', 'NK Vorjahr', 'statement_balance');
+		const rentAccount = await account('8005', 'Miete', 'rent');
+		const base = {
+			accountId: 'a',
+			leaseId,
+			period: '2026-09',
+			kind: 'statement_balance' as const,
+			referenceId: 'first'
+		};
+		await db.insert(rentCharges).values([
+			{ ...base, id: 'initial', amount: 80000 },
+			{ ...base, id: 'late', amount: -80000, reversesChargeId: 'initial' },
+			{ ...base, id: 'restore', amount: 80000, reversesChargeId: 'late' },
+			{ ...base, id: 'cancel', amount: -80000, referenceId: 'next', reversesChargeId: 'initial' }
+		]);
+		expect(await openGuthaben(db, 'a', '2026-10-15')).toEqual(new Map());
+		await importLines(rent);
+		const [transaction] = await open();
+		await assignTransaction(db, contextA, transaction.id, {
+			target: 'rent',
+			parts: [{ leaseId, amount: 80000 }]
+		});
+		const [payment] = await db.select().from(payments);
+		expect(payment.contraAccountId).toBe(rentAccount);
+	});
 	it('lists a statement Guthaben as open until a payout of exactly its amount is booked', async () => {
 		await account('8004', 'NK Vorjahr', 'statement_balance');
 		await db.insert(rentCharges).values([

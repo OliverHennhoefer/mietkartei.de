@@ -25,6 +25,12 @@ describe('settingsSections', () => {
 		expect(hrefs('owner', false)).not.toContain('/abo');
 	});
 
+	it('offers Paperless only to self-hosted owners', () => {
+		expect(hrefs('owner', false, true)).toContain('/einstellungen/paperless');
+		expect(hrefs('manager', false, true)).not.toContain('/einstellungen/paperless');
+		expect(hrefs('owner', false, false)).not.toContain('/einstellungen/paperless');
+	});
+
 	it('shows updates only on self-hosted instances', () => {
 		expect(hrefs('owner', false, true)).toContain('/einstellungen/updates');
 		expect(hrefs('owner', false, false)).not.toContain('/einstellungen/updates');

@@ -203,7 +203,9 @@ export async function assignDocument(
 	if (!result.ok)
 		return fail(400, {
 			message: documentErrorMessage(
-				result.reason === 'property-locked' ? 'property-locked' : 'unknown-link'
+				result.reason === 'property-locked' || result.reason === 'draft-locked'
+					? result.reason
+					: 'unknown-link'
 			)
 		});
 	redirect(303, back);

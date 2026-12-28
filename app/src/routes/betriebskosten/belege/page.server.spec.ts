@@ -87,7 +87,12 @@ describe('belege', () => {
 	it('lists the current year by default, any year or all years on request', async () => {
 		const list = (url: string) => outcome(() => loadList(routeEvent(db, { url })));
 		expect(await list('/betriebskosten/belege')).toMatchObject({
-			data: { year: 2025, items: [{ description: 'Grundsteuer' }], total: 60000 }
+			data: {
+				year: 2025,
+				years: expect.arrayContaining([2025, 2024]),
+				items: [{ description: 'Grundsteuer' }],
+				total: 60000
+			}
 		});
 		expect(await list('/betriebskosten/belege?year=2019')).toMatchObject({
 			data: { year: 2019, items: [], years: expect.arrayContaining([2019, 2025]) }

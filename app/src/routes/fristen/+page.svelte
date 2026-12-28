@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { daysBetween, dueIn, formatDate } from '#lib/dates.ts';
+	import { enhance } from '$app/forms';
+	import { addDays, daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	const monthFormat = new Intl.DateTimeFormat('de-DE', { month: 'short', timeZone: 'UTC' });
 	const utc = (date: string) => new Date(`${date}T00:00:00Z`);
@@ -13,20 +14,85 @@
 
 <h2 class="visually-hidden">Fristen</h2>
 
+<div class="range">
+	{#if data.hidden}
+		<a href="/fristen">Zurück zu den Fristen</a>
+	{:else}
+		<form method="GET" class="range">
+			<label
+				>Zeitraum
+				<select name="zeitraum">
+					<option value="1" selected={data.months === '1'}>1 Monat</option>
+					<option value="3" selected={data.months === '3'}>3 Monate</option>
+					<option value="12" selected={data.months === '12'}>12 Monate</option>
+					<option value="alle" selected={data.months === 'alle'}>Alle</option>
+				</select>
+			</label>
+			<button class="secondary small" type="submit">Anzeigen</button>
+		</form>
+		{#if data.hiddenCount}
+			<a href="?ausgeblendet">Ausgeblendet ({data.hiddenCount})</a>
+		{/if}
+	{/if}
+</div>
+{#if form && 'message' in form}
+	<p role="alert" class="error">{form.message}</p>
+{:else if form && 'saved' in form}
+	<p role="status">Erinnerung gespeichert.</p>
+{/if}
 {#if data.deadlines.length === 0}
-	<p class="muted">In den nächsten zwölf Monaten steht keine Frist an.</p>
+	<p class="muted">
+		{data.hidden ? 'Keine ausgeblendeten Fristen.' : 'Im gewählten Zeitraum steht keine Frist an.'}
+	</p>
 {:else}
 	<ul class="deadlines" aria-label="Fristen">
-		{#each data.deadlines as deadline, index (index)}
+		{#each data.deadlines as deadline (deadline.occurrence)}
 			<li class="card deadline" class:overdue={deadline.overdue}>
 				<span class="leaf" class:soon={!deadline.overdue && soon(deadline.date)} aria-hidden="true">
 					<span class="month">{monthFormat.format(utc(deadline.date)).replace('.', '')}</span>
 					<span class="day">{Number(deadline.date.slice(8))}</span>
 				</span>
-				<span class="body">
+				<div class="body">
 					<a href={deadline.href}><strong>{deadline.title}</strong></a>
 					{#if deadline.detail}<span class="muted small">{deadline.detail}</span>{/if}
-				</span>
+					{#if deadline.note}<span class="small">{deadline.note}</span>{/if}
+					{#if data.role !== 'viewer'}
+						<details>
+							<summary>Erinnerung bearbeiten</summary>
+							<form
+								method="POST"
+								action={data.hidden ? '?ausgeblendet&/save' : '?/save'}
+								use:enhance
+							>
+								<input type="hidden" name="occurrence" value={deadline.occurrence} />
+								<p class="muted small">
+									Termin und Sichtbarkeit gelten für alle Zugänge, auch im Kalender und in
+									Hinweisen. Die Notiz bleibt hier unter Fristen. Der ursprüngliche Termin am {formatDate(
+										deadline.originalDate ?? deadline.date
+									)} bleibt bestehen.
+								</p>
+								<label
+									>Später erinnern am (optional)
+									<input
+										type="date"
+										name="remindOn"
+										min={addDays(deadline.originalDate ?? deadline.date, 1)}
+										defaultValue={deadline.originalDate ? deadline.date : ''}
+									/>
+								</label>
+								<label
+									>Notiz (optional)
+									<textarea name="note" maxlength="500" rows="2" defaultValue={deadline.note ?? ''}
+									></textarea>
+								</label>
+								<label
+									><input type="checkbox" name="hidden" defaultChecked={deadline.hidden ?? false} /> Ausblenden</label
+								>
+								<button type="submit" class="small">Speichern</button>
+							</form>
+						</details>
+					{/if}
+				</div>
 				<span class="due">
 					<span class="relative">{dueIn(data.today, deadline.date)}</span>
 					<span class="muted">{formatDate(deadline.date)}</span>
@@ -61,7 +127,40 @@
 		display: grid;
 		gap: 0.5rem;
 	}
-	/* The whole card leads to where the deadline is handled. */
+	.range,
+	.range label {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		flex-wrap: wrap;
+	}
+	div.range {
+		justify-content: space-between;
+		margin-bottom: 1rem;
+	}
+	.range select {
+		width: auto;
+	}
+	summary {
+		cursor: pointer;
+		font-size: var(--text-sm);
+		color: var(--color-muted);
+	}
+	details form {
+		display: grid;
+		gap: 0.75rem;
+		margin-block: 0.5rem;
+	}
+	details button {
+		justify-self: start;
+	}
+	details label {
+		min-width: 0;
+	}
+	.body {
+		overflow-wrap: anywhere;
+	}
+
 	.deadline {
 		position: relative;
 		display: flex;
@@ -74,11 +173,6 @@
 	}
 	.deadline a {
 		text-decoration: none;
-	}
-	.deadline a::after {
-		content: '';
-		position: absolute;
-		inset: 0;
 	}
 	.deadline .body {
 		flex: 1;

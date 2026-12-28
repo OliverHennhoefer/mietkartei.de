@@ -4,6 +4,32 @@ import { strFromU8, unzipSync } from 'fflate';
 import { pdfText } from './pdf-text';
 import { seedLease, seedRows } from './seed';
 
+test('reviews an early rent from either tax year and undoes the transfer', async ({ page }) => {
+	const year =
+		Number(
+			new Intl.DateTimeFormat('de-DE', { year: 'numeric', timeZone: 'Europe/Berlin' }).format(
+				new Date()
+			)
+		) - 1;
+	const { propertyId, leaseId } = await seedLease(page.request, {
+		lease: { startDate: `${year}-01-01` }
+	});
+	await seedRows(page.request, 'payments', [
+		{ leaseId, date: `${year}-12-30`, amount: 80000, note: `Miete Januar ${year + 1}` }
+	]);
+	const visit = (y: number) => page.goto(`/objekte/${propertyId}/steuer?jahr=${y}`);
+	const total = (y: number) => page.getByLabel(`Ergebnis ${y}`).locator('dd').first();
+	await visit(year);
+	await expect(total(year)).toContainText('800,00 €');
+	await page.getByRole('button', { name: `Als Januarmiete für ${year + 1} bestätigen` }).click();
+	await expect(page.getByText(/Zehntagesregel im Steuerjahr/)).toBeVisible();
+	await expect(page.getByLabel(`Ergebnis ${year}`)).not.toContainText('800,00 €');
+	await visit(year + 1);
+	await expect(total(year + 1)).toContainText('800,00 €');
+	await page.getByRole('button', { name: 'Zuordnung zurücknehmen' }).click();
+	await expect(page.getByLabel(`Ergebnis ${year + 1}`)).not.toContainText('800,00 €');
+});
+
 // The Steuerübersicht of an Eigentumswohnung: the rent received, the Hausgeld without the
 // Zuführung zur Rücklage, the interest from the Zinsbescheinigung and the AfA, by Anlage V line.
 

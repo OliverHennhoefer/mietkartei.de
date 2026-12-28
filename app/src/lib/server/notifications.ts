@@ -9,7 +9,7 @@ import { syncDue } from './bank/sync';
 import { apiReadOnly } from './billing';
 import { calendarEntries, type CalendarEntry } from './calendar';
 import type { Database } from './db';
-import { chunk, chunkIds, rowsPerStatement, runBatch } from './db/batch';
+import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
 	notificationChannels,
@@ -92,6 +92,7 @@ export const notificationRules: Record<CalendarEntry['kind'], Rule> = {
 	meter_reading: { lead: 7, soon: true },
 	insurance_notice: { lead: 28, soon: true },
 	maintenance_contract: { lead: 28, soon: true },
+	loan_review: { lead: 0, soon: false },
 	insurance_end: { lead: 28, soon: false },
 	task: { lead: 7, soon: false },
 	// Only ever overdue: told once the money should have arrived.
@@ -129,9 +130,27 @@ export type NotificationState = {
 	date: IsoDate;
 	stage: NotificationStage | null;
 	snoozedUntil: IsoDate | null;
+	updatedAt?: Date;
 };
 
 export type Notice = { entry: CalendarEntry; stage: NotificationStage };
+
+const entryKeys = (entry: CalendarEntry) => [entry.key, ...(entry.previousKeys ?? [])];
+
+/** The last action by this user wins, even when it came from an older email link. */
+function currentState(entry: CalendarEntry, states: Map<string, NotificationState>) {
+	let state = states.get(entry.key);
+	for (const key of entry.previousKeys ?? []) {
+		const previous = states.get(key);
+		if (
+			previous &&
+			(!state || (previous.updatedAt?.getTime() ?? 0) > (state.updatedAt?.getTime() ?? 0))
+		) {
+			state = previous;
+		}
+	}
+	return state?.date === entry.date ? state : undefined;
+}
 
 /**
  * The entries to tell about on `today`: those whose stage is later than the one last told for the
@@ -146,8 +165,7 @@ export function dueNotices(
 	for (const entry of entries) {
 		const stage = stageOf(entry, today);
 		if (!stage) continue;
-		const state = states.get(entry.key);
-		const current = state && state.date === entry.date ? state : undefined;
+		const current = currentState(entry, states);
 		if (current?.snoozedUntil && today < current.snoozedUntil) continue;
 		if (current?.stage && stageRank[current.stage] >= stageRank[stage]) continue;
 		notices.push({ entry, stage });
@@ -491,16 +509,28 @@ export function noticesDue(
 	return user.notificationWeekends || (day !== 0 && day !== 6);
 }
 
-async function loadStates(db: Database, userId: string): Promise<Map<string, NotificationState>> {
-	const rows = await db
-		.select({
-			entry: notificationStates.entry,
-			date: notificationStates.date,
-			stage: notificationStates.stage,
-			snoozedUntil: notificationStates.snoozedUntil
-		})
-		.from(notificationStates)
-		.where(eq(notificationStates.userId, userId));
+async function loadStates(
+	db: Database,
+	userId: string,
+	entry?: CalendarEntry
+): Promise<Map<string, NotificationState>> {
+	const read = (keys?: string[]) =>
+		db
+			.select({
+				entry: notificationStates.entry,
+				date: notificationStates.date,
+				stage: notificationStates.stage,
+				snoozedUntil: notificationStates.snoozedUntil,
+				updatedAt: notificationStates.updatedAt
+			})
+			.from(notificationStates)
+			.where(
+				and(
+					eq(notificationStates.userId, userId),
+					keys ? inArray(notificationStates.entry, keys) : undefined
+				)
+			);
+	const rows = entry ? await selectInChunks(entryKeys(entry), read) : await read();
 	return new Map(rows.map(({ entry, ...state }) => [entry, state]));
 }
 
@@ -622,7 +652,7 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 			if ([...tried].some((key) => !taken.has(key))) continue;
 			// States of entries that are gone (a task deleted or done, a deadline handled) are of
 			// no use once their date lies long back; an entry still open keeps its state.
-			const current = new Set(entries.map((entry) => entry.key));
+			const current = new Set(entries.flatMap(entryKeys));
 			const stale = [...states]
 				.filter(([key, state]) => !current.has(key) && state.date < addDays(today, -60))
 				.map(([key]) => key);
@@ -1011,7 +1041,7 @@ export async function findEntry(
 ): Promise<CalendarEntry | undefined> {
 	if (!/^(task|deadline|arrears)-[-\w]{1,80}$/.test(key)) return undefined;
 	const entries = await notificationEntries(db, accountId, origin, today);
-	return entries.find((entry) => entry.key === key);
+	return entries.find((entry) => entryKeys(entry).includes(key));
 }
 
 /** No Hinweis about the entry until `until`; then the stage it is in by then is told again. */
@@ -1046,15 +1076,6 @@ export async function snoozedUntil(
 	entry: CalendarEntry,
 	today: IsoDate
 ): Promise<IsoDate | undefined> {
-	const [state] = await db
-		.select({ until: notificationStates.snoozedUntil })
-		.from(notificationStates)
-		.where(
-			and(
-				eq(notificationStates.userId, userId),
-				eq(notificationStates.entry, entry.key),
-				eq(notificationStates.date, entry.date)
-			)
-		);
-	return state?.until && state.until > today ? state.until : undefined;
+	const state = currentState(entry, await loadStates(db, userId, entry));
+	return state?.snoozedUntil && state.snoozedUntil > today ? state.snoozedUntil : undefined;
 }

@@ -21,7 +21,7 @@ test('enters an expense and finds it in the analysis of its property', async ({ 
 	await expect(page.getByRole('heading', { level: 1, name: 'Ausgaben' })).toBeVisible();
 	await page.getByRole('link', { name: 'Ausgabe erfassen' }).click();
 	const create = page.getByRole('dialog', { name: 'Ausgabe erfassen' });
-	await create.getByLabel('Datum').fill(`${year}-01-15`);
+	await create.getByLabel('Datum').fill(`${year}-01-01`);
 	await create.getByLabel('Betrag').fill('1.234,50');
 	await create.getByLabel('Kategorie').selectOption({ label: 'Instandhaltung und Reparaturen' });
 	await create.getByLabel('Betrifft').selectOption({ label: unitName });

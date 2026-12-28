@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { associationStatements, expenses, taxSelfUse } from '#lib/server/db/schema.ts';
+import { associationStatements, expenses, payments, taxSelfUse } from '#lib/server/db/schema.ts';
 import { getProperty } from '#lib/server/properties.ts';
 import { outcome, routeEvent, seedLease, seedUnit, testDatabase } from '#lib/server/testing.ts';
 import { GET as csv } from './csv/+server';
@@ -21,6 +21,32 @@ async function run(handler: (event: never) => unknown, options: Parameters<typeo
 	const property = await getProperty(db, 'a', propertyId);
 	return outcome(() => handler(routeEvent(db, { parent: { property }, ...options })));
 }
+
+it('confirms and undoes January attribution and rejects missing and invalid submissions', async () => {
+	const leaseId = await seedLease(db, 'a', unitId);
+	const [row] = await db
+		.insert(payments)
+		.values({ leaseId, accountId: 'a', date: '2025-12-30', amount: 80000, note: 'Miete 01/2026' })
+		.returning();
+	const params = { id: propertyId };
+	const fields = { id: row.id, year: '2025', january: '2026', mode: 'confirm' };
+	const submit = (changes: Record<string, string>) =>
+		run(actions.rentYear, { params, form: { ...fields, ...changes } });
+	expect(await submit({ id: '' })).toMatchObject({ fail: 400 });
+	expect(await submit({ id: 'missing' })).toMatchObject({ fail: 400 });
+	expect(await submit({ january: '2024' })).toMatchObject({ fail: 400 });
+	expect(await submit({ mode: 'x' })).toMatchObject({ fail: 400 });
+	expect(await submit({})).toEqual({
+		redirect: `/objekte/${propertyId}/steuer?jahr=2025#januarmiete`
+	});
+	expect(await run(load, { params, url: '/?jahr=2026' })).toMatchObject({
+		data: { tax: { incomeTotal: 80000 }, januaryRents: [{ confirmed: true }] }
+	});
+	expect(await submit({ mode: 'undo' })).toMatchObject({ redirect: expect.any(String) });
+	expect(await run(load, { params, url: '/?jahr=2025' })).toMatchObject({
+		data: { tax: { incomeTotal: 80000 }, januaryRents: [{ confirmed: false }] }
+	});
+});
 
 const basis = {
 	year: '2025',

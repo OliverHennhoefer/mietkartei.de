@@ -175,6 +175,7 @@ const writablePrefixes = [
 const writableActions = new Map([
 	['/einstellungen/konto', new Set(['delete', 'leave'])],
 	['/einstellungen/profil', new Set(['profile', 'password'])],
+	['/einstellungen/sicherheit', new Set(['setup', 'enable', 'regenerate', 'disable'])],
 	['/einstellungen/ki-assistenten', new Set(['revoke'])],
 	['/einstellungen/zugaenge', new Set(['deleteAssistantKey', 'assistantRole'])],
 	['/einstellungen/benachrichtigungen', new Set(['mail', 'remove', 'timing'])]

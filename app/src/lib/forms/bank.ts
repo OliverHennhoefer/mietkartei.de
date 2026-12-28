@@ -29,11 +29,14 @@ export function parseBankAccount(form: FormData): ParseResult<BankAccountInput> 
 	return parser.result(() => ({ name, iban: iban!, bic, holder, ledgerNumber }));
 }
 
-/** The Kontonummer in der Buchhaltung of an existing bank account; empty clears it. */
-export function parseLedgerNumber(form: FormData): ParseResult<{ ledgerNumber: string | null }> {
-	const parser = new FormParser<{ ledgerNumber: string | null }>(form);
+export type BankDetails = { ledgerNumber: string | null; holder?: string };
+
+/** The IBAN stays fixed. Older forms may only send the account number. */
+export function parseBankDetails(form: FormData): ParseResult<BankDetails> {
+	const parser = new FormParser<BankDetails>(form);
 	const ledgerNumber = parser.optionalText('ledgerNumber', 20);
-	return parser.result(() => ({ ledgerNumber }));
+	const holder = form.has('holder') ? parser.text('holder', { max: 200 }) : undefined;
+	return parser.result(() => ({ ledgerNumber, holder }));
 }
 
 /** The columns the user maps for a file without a preset; raw column names, '' = none. */
@@ -118,12 +121,14 @@ export type AssignmentTarget = (typeof assignmentTargets)[number];
 
 export type AssignmentInput = {
 	target: AssignmentTarget;
+	rentPeriod?: string | null;
 	/** The lease(s) and signed amounts; they sum to the transaction's amount. */
 	parts: { leaseId: string; amount: number }[];
 };
 
 /** Form fields of the inline assignment; the error keys the page shows. */
 export type AssignmentFields = {
+	rentPeriod: string;
 	leaseId: string;
 	target: string;
 	splitLeaseId: string;
@@ -141,6 +146,10 @@ export function parseAssignment(form: FormData, transactionAmount: number): Assi
 	const parser = new FormParser<AssignmentFields>(form);
 	const leaseId = parser.id('leaseId');
 	const target = parser.oneOf('target', assignmentTargets);
+	const rentPeriod =
+		target === 'rent' && transactionAmount > 0 && form.has('rentPeriod')
+			? parser.month('rentPeriod', { required: false })
+			: undefined;
 	const splitLeaseId = parser.id('splitLeaseId', { required: false });
 	const sign = transactionAmount < 0 ? -1 : 1;
 	const total = Math.abs(transactionAmount);
@@ -176,6 +185,7 @@ export function parseAssignment(form: FormData, transactionAmount: number): Assi
 
 	return parser.result(() => ({
 		target: target!,
+		...(rentPeriod !== undefined ? { rentPeriod } : {}),
 		parts: parts.map((part) => ({ leaseId: part.leaseId, amount: sign * part.amount }))
 	}));
 }

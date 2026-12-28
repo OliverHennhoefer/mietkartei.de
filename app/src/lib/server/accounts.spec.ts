@@ -91,17 +91,13 @@ describe('updateLandlord and getLandlord', () => {
 		landlordName: null,
 		street: null,
 		postalCode: null,
-		city: null,
-		iban: null,
-		bankName: null
+		city: null
 	};
 	const block = {
 		landlordName: 'Erika Vermieter',
 		street: 'Hauptstraße 1',
 		postalCode: '10115',
-		city: 'Berlin',
-		iban: 'DE89370400440532013000',
-		bankName: 'Musterbank'
+		city: 'Berlin'
 	};
 
 	it('stores the sender block of the own account with an audit entry', async () => {
@@ -109,9 +105,7 @@ describe('updateLandlord and getLandlord', () => {
 		await updateLandlord(db, contextA, block);
 		expect(await getLandlord(db, 'a')).toEqual(block);
 		expect(await landlordAddress(db, 'a')).toMatchObject({
-			complete: true,
-			iban: 'DE89370400440532013000',
-			bankName: 'Musterbank'
+			complete: true
 		});
 		const entries = await db.select().from(auditLog).where(eq(auditLog.accountId, 'a'));
 		expect(entries).toHaveLength(1);
@@ -122,13 +116,6 @@ describe('updateLandlord and getLandlord', () => {
 			action: 'update',
 			summary: 'Absender (Vermieter) für Briefe und Abrechnungen geändert'
 		});
-	});
-
-	it('takes the bank name from the IBAN when it is left empty', async () => {
-		await updateLandlord(db, contextA, { ...block, bankName: null });
-		expect((await getLandlord(db, 'a')).bankName).toBe('Commerzbank');
-		await updateLandlord(db, contextA, { ...block, iban: null, bankName: null });
-		expect((await getLandlord(db, 'a')).bankName).toBeNull();
 	});
 
 	it('empties fields set to null and does not leak into another account', async () => {

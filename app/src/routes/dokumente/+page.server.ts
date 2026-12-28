@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		countUnassignedDocuments(locals.db, accountId)
 	]);
 	return {
-		documents: rows.map(documentRow),
+		documents: rows.map((row) => ({ ...documentRow(row), draft: !!row.receiptDraft })),
 		options,
 		unassigned,
 		filter,

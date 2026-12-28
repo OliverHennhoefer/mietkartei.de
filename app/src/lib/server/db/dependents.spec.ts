@@ -20,6 +20,9 @@ import * as schema from './schema';
  * into `dependents` or here, with the reason.
  */
 const blocking = new Set([
+	// An assigned rent account must be unlinked before deleting it.
+	'properties.rent_bank_account_id',
+	'leases.rent_bank_account_id',
 	// A profile in use stays in the ownership history.
 	'property_shares.co_owner_id',
 	// History: a lease keeps its tenants and units, a statement its leases.

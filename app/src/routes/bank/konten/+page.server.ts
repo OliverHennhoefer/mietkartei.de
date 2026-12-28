@@ -1,12 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { dayOf } from '#lib/dates.ts';
-import { parseBankAccount, parseLedgerNumber, type BankAccountInput } from '#lib/forms/bank.ts';
+import { parseBankAccount, parseBankDetails, type BankAccountInput } from '#lib/forms/bank.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import {
 	createBankAccount,
 	deleteBankAccount,
 	listBankAccounts,
-	setLedgerNumber
+	updateBankDetails
 } from '#lib/server/bank/accounts.ts';
 import { deleteSession } from '#lib/server/bank/enable-banking.ts';
 import {
@@ -53,11 +53,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-	create: async ({ request, locals }) => {
+	create: async ({ request, locals, url }) => {
 		requireOwner(locals);
 		const result = parseBankAccount(await request.formData());
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
-		const created = await createBankAccount(locals.db, auditContext(locals), result.data);
+		const created = await createBankAccount(locals.db, auditContext(locals), {
+			...result.data,
+			fromProfile: url.searchParams.get('neu') === 'mietkonto'
+		});
 		if (!created.ok) {
 			const errors: FieldErrors<BankAccountInput> = {
 				iban: 'Ein Konto mit dieser IBAN gibt es schon.'
@@ -71,17 +74,17 @@ export const actions: Actions = {
 				}
 			});
 		}
-		return { created: result.data.name };
+		return { created: created.id };
 	},
 
-	/** The Kontonummer in der Buchhaltung, the only field that changes after creation. */
+	/** The owner can also complete a recipient copied from an incomplete profile. */
 	ledger: async ({ request, locals }) => {
 		requireOwner(locals);
 		const form = await request.formData();
 		const id = String(form.get('id') ?? '');
-		const result = parseLedgerNumber(form);
+		const result = parseBankDetails(form);
 		if (!result.ok) return fail(400, { ledgerErrors: result.errors });
-		if (!(await setLedgerNumber(locals.db, auditContext(locals), id, result.data.ledgerNumber))) {
+		if (!(await updateBankDetails(locals.db, auditContext(locals), id, result.data))) {
 			error(404, 'Diese Bankverbindung gibt es nicht.');
 		}
 		redirect(303, '/bank/konten');
@@ -100,6 +103,12 @@ export const actions: Actions = {
 		const outcome = await deleteBankAccount(locals.db, auditContext(locals), id);
 		if (outcome === 'deleted' && session) await deleteSession(session).catch(() => undefined);
 		if (outcome === 'missing') error(404, 'Diese Bankverbindung gibt es nicht.');
+		if (outcome === 'assigned') {
+			return fail(400, {
+				message:
+					'Dieses Mietkonto ist noch einem Objekt oder Mietvertrag zugeordnet. Hebe zuerst die Zuordnung auf.'
+			});
+		}
 		if (outcome === 'in-use') {
 			return fail(400, {
 				message:

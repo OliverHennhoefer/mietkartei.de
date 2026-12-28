@@ -132,6 +132,16 @@ Die Anwendung läuft dann unter <http://localhost:5173>.
 
 Jedes [Release](https://github.com/OliverHennhoefer/mietkartei.de/releases) enthält zusätzlich ein Quellarchiv mit Prüfsumme (`SHA256SUMS`) und einer signierten Herkunftsangabe. Die prüfst du wie beim Image mit `gh attestation verify mietkartei-0.2.0.tar.gz --owner OliverHennhoefer`.
 
+## Zwei-Faktor-Authentifizierung
+
+Damit jede Person ihren eigenen Zugang mit einer Authenticator-App schützen kann, erzeuge einmalig einen zufälligen Schlüssel mit `openssl rand -base64 48`. Hinterlege ihn als `TOTP_KEY_SECRET` in der Umgebung des Docker-Containers oder als verschlüsseltes Worker-Secret in Cloudflare. Verwende mindestens 32 Zeichen und betreibe die Anmeldung über HTTPS. Ohne den Schlüssel bleibt die bisherige Anmeldung bestehen.
+
+Sichere diesen Wert **getrennt von der Datenbank** und verwende bei Updates und nach dem Wiederherstellen der Datenbank denselben Wert. Er ist weder im SQLite-Snapshot noch im D1-Wiederherstellungspunkt enthalten. Ein anderer Wert macht vorhandene App-Schlüssel unlesbar. Ein Kontoexport enthält keine Anmeldedaten.
+
+Für die [Einrichtung am eigenen Zugang](anleitungen/zugaenge.md#zwei-faktor-authentifizierung-einrichten) öffnest du **Einstellungen → Sicherheit**. Dort gibst du dein Passwort ein, scannst den QR-Code und bestätigst mit einem sechsstelligen Code. Bewahre die zehn Wiederherstellungscodes getrennt vom Handy auf. Du siehst sie nur einmal. Jeder funktioniert einmal, auch ohne E-Mail-Versand. Unter **Sicherheit** siehst du, wie viele Codes übrig sind, und kannst dort jederzeit zehn neue erstellen. Beim Verlust des Geräts verwendest du einen Code zur Anmeldung und einen weiteren zum Ausschalten. Danach kannst du ein neues Gerät einrichten. Ein neues Passwort allein ersetzt den zweiten Faktor nicht.
+
+Sind sowohl die Authenticator-App als auch alle Wiederherstellungscodes verloren, kann der Betreiber den zweiten Faktor eines Kontos direkt in der Datenbank zurücksetzen (`DELETE FROM user_factors WHERE user_id = (SELECT id FROM users WHERE email = '…');`). Anschließend meldet sich die Person wieder mit ihrem Passwort an und richtet die App neu ein.
+
 ## Bankabruf
 
 Damit mietkartei die Umsätze selbst bei deiner Bank abholt, legst du kostenlos eine eigene Anwendung bei [Enable Banking](https://enablebanking.com/cp/applications) an. Als Weiterleitungsadresse trägst du die Adresse deiner Installation mit `/bank/abruf` am Ende ein, etwa `https://mietkartei.example.de/bank/abruf` oder `https://mietkartei.dein-name.workers.dev/bank/abruf`. Mit Docker setzt du außerdem `ORIGIN` auf dieselbe Adresse. Ohne Vertrag läuft die Anwendung im eingeschränkten Modus und ruft nur Konten ab, die du im Control Panel von Enable Banking verknüpft hast. Das ist kostenlos und reicht für die eigenen Konten. Die Anwendungs-Id und den heruntergeladenen privaten Schlüssel übergibst du als `ENABLE_BANKING_APP_ID` und `ENABLE_BANKING_PRIVATE_KEY`. Haben auf deiner Installation mehrere Personen ein eigenes Konto, bekommen alle den Bankabruf. Mit `BANK_SYNC_EMAILS` beschränkst du ihn auf die Konten, deren Vermieter sich mit einer der genannten E-Mail-Adressen anmeldet.
@@ -164,6 +174,19 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 ## Hinweise auf neue Versionen
 
 Einmal am Tag – und jederzeit per Klick unter **Einstellungen → Updates** – prüft eine selbst gehostete Installation (mit Docker oder bei Cloudflare) anhand von `https://mietkartei.de/releases.json`, ob neue stabile Versionen erschienen sind. Dabei werden keine Konto- oder Nutzerdaten übertragen. Liegen neuere Versionen vor, sehen Kontoinhaber (Vermieter) an der Versionsnummer unten in der Seitenleiste die Anzahl der verpassten Releases (ab zehn als `9+`), und unter **Einstellungen → Updates** stehen die deutschen Versionshinweise samt Anleitung zum Aktualisieren. Mit `UPDATE_CHECK_URL=off` schaltest du die Abfrage ab; die Änderungen bis zur installierten Version bleiben dort weiter lesbar.
+
+## Paperless-ngx
+
+Als Kontoinhaber kannst du unter **Einstellungen → Paperless-ngx** PDFs direkt aus deiner eigenen [Paperless-ngx-Instanz](https://docs.paperless-ngx.com/) holen. Du startest [jeden Import von Hand](anleitungen/dokumente.md#pdfs-aus-paperless-ngx-holen). Dokumente und Tags in Paperless bleiben unverändert.
+
+1. Hinterlege als Betreiber in Docker oder im eigenen Worker bei `PAPERLESS_ALLOWED_URLS` die vollständige Basisadresse ohne `/api`, etwa `https://papier.example.org`. Trenne mehrere Adressen mit Kommas. Die Adresse einschließlich eines Unterpfads muss genau stimmen und vom Server erreichbar sein. Weiterleitungen werden abgelehnt. Verwende HTTPS. HTTP eignet sich nur für ein abgeschottetes internes Netz.
+2. Erzeuge mit `openssl rand -base64 48` einen eigenen Zufallswert für `PAPERLESS_KEY_SECRET` (mindestens 32 Zeichen). Hinterlege ihn als Umgebungsvariable oder Worker-Secret und sichere ihn getrennt von der Datenbank. Behalte ihn beim Update und bei der Wiederherstellung bei. Er schützt das gespeicherte API-Token.
+3. Verwende ein Paperless-Konto mit Leserechten für die benötigten Tags und Dokumente. Kopiere das API-Token aus dem Paperless-Profil. Gib es zusammen mit der Adresse in mietkartei ein und wähle **Verbindung testen und speichern**.
+4. Wähle das Tag aus der Liste und klicke auf **Dokumente holen**. Neue PDFs landen im Posteingang unter **Dokumente** oder direkt beim ausgewählten Objekt, Mietvertrag oder Mieter. Pro Seite übernimmt mietkartei bis zu zehn PDFs mit jeweils höchstens 10 MB. Weitere Seiten holst du mit **Nächste Seite holen**.
+
+Du kannst eine Seite erneut abrufen. An der Adresse und der Paperless-Dokumentnummer erkennt mietkartei bereits übernommene Dokumente, auch nach einem Wechsel des Tags. Frühere Zuordnungen bleiben bestehen. Manuelle Uploads und Importe über das [Beispielskript](anleitungen/ki-assistenten.md#dokumente-hochladen) haben eigene Kennungen. Verwende für dieselben Dokumente nur einen Importweg.
+
+**Verbindung trennen** löscht das gespeicherte Token. Die Dokumente und ihre Importkennungen bleiben erhalten. Ein Kontoexport enthält die Kennungen, aber kein Token. Verbinde Paperless nach der Übernahme in eine neue Instanz erneut unter derselben Adresse.
 
 ## Hilfe-Assistent
 

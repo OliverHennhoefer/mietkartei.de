@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { DEMO, HOSTED, UPDATE_CHECK_URL } from '$app/env/private';
 import bundledChangelog from '../../../../CHANGELOG.md?raw';
+import { readBytesLimited } from './limited-response';
 import {
 	compareVersions,
 	isValidVersion,
@@ -106,36 +107,13 @@ export async function pendingUpdateCount(
 }
 
 async function readTextLimited(response: Response, maxBytes: number): Promise<string> {
-	const declared = Number(response.headers.get('content-length'));
-	if (Number.isFinite(declared) && declared > maxBytes) {
-		await response.body?.cancel().catch(() => {});
-		throw new Error(OVERSIZED_ERROR);
-	}
-	if (!response.body) return '';
-	const reader = response.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
+	let bytes;
 	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			total += value.byteLength;
-			if (total > maxBytes) {
-				await reader.cancel().catch(() => {});
-				throw new Error(OVERSIZED_ERROR);
-			}
-			chunks.push(value);
-		}
+		bytes = await readBytesLimited(response, maxBytes);
 	} catch (cause) {
-		if (cause instanceof Error && cause.message === OVERSIZED_ERROR) throw cause;
 		throw new Error('Die Versionsliste konnte nicht vollständig geladen werden.', { cause });
 	}
-	const bytes = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
+	if (!bytes) throw new Error(OVERSIZED_ERROR);
 	return new TextDecoder().decode(bytes);
 }
 

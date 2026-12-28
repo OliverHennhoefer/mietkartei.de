@@ -80,6 +80,18 @@ describe('paymentExpectedBy', () => {
 });
 
 describe('arrearsEntries', () => {
+	it('does not report January missing if only the December rent is outstanding', async () => {
+		await pay('2026-11-30', 9 * 80000);
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2026-12-30',
+			rentPeriod: '2027-01',
+			amount: 80000,
+			source: 'manual'
+		});
+		expect(await at('2027-01-11')).toMatchObject([{ title: 'Rückstand', date: '2026-12-03' }]);
+	});
+
 	it('tells about a missing rent two working days after it fell due', async () => {
 		expect(await at('2026-03-05')).toEqual([]);
 		expect(await at('2026-03-06')).toEqual([

@@ -27,7 +27,7 @@ describe('load', () => {
 	it('sends signed-in users home and a new instance to the registration', async () => {
 		expect(await outcome(() => load(routeEvent(db)))).toEqual({ redirect: '/' });
 		expect(await outcome(() => load(routeEvent(db, { user: null })))).toEqual({
-			data: { registration: false }
+			data: { registration: false, factor: false }
 		});
 		const next = '/oauth/authorize?client_id=x';
 		const url = `/anmelden?weiter=${encodeURIComponent(next)}`;
@@ -49,7 +49,7 @@ describe('load', () => {
 		Object.assign(env, { HOSTED: true, FREE_ACCOUNT_EMAILS: 'familie@example.org' });
 		try {
 			expect(await outcome(() => load(routeEvent(db, { user: null })))).toEqual({
-				data: { registration: true }
+				data: { registration: true, factor: false }
 			});
 		} finally {
 			Object.assign(env, { HOSTED: false, FREE_ACCOUNT_EMAILS: '' });

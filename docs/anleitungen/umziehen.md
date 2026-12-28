@@ -36,16 +36,17 @@ Alle Einträge behalten ihre Verknüpfungen: Verträge gehören weiter zu ihren 
 
 Einige Dinge hängen an der alten Instanz und kommen deshalb nicht mit:
 
-- **Mitverwalter** lädst du unter **Einstellungen → Mitverwalter** neu ein.
+- [Mitverwalter und Personen mit Lesezugriff](zugaenge.md) lädst du unter **Einstellungen → Zugänge** neu ein.
 - **Kalender-Abos** legst du unter **Einstellungen → Kalender** neu an, weil sich die Adresse ändert.
 - **Benachrichtigungen** richtest du unter **Einstellungen → Benachrichtigungen** neu ein; Kanäle und Webhook-Schlüssel sind nicht im Export.
 - **API-Schlüssel und verbundene KI-Assistenten** richtest du neu ein, siehe [KI-Assistenten anbinden](ki-assistenten.md).
+- [Paperless-ngx](dokumente.md) verbindest du auf deiner eigenen Instanz erneut. Das API-Token kommt beim Umzug nicht mit.
 - **Ein Abo** bei app.mietkartei.de kündigst du unter **Abo**, wenn du es nicht mehr brauchst. Danach kannst du das alte Konto unter **Einstellungen → Konto** löschen.
 
-Ziehst du innerhalb derselben Instanz um, etwa in ein zweites Konto, lösche das alte Konto vorher. Sonst lässt sich der Export nicht einspielen, weil es jeden Eintrag schon gibt.
+Willst du die Verwaltung innerhalb derselben Instanz an eine andere Person abgeben, kannst du [das Konto übergeben](zugaenge.md#rechte-andern-oder-zugang-entfernen). Damit bleiben die Einträge an ihrem Platz. In ein zweites Konto auf derselben Instanz lässt sich der Export nicht einspielen, solange die Einträge dort schon existieren.
 
 ## Ohne Umzug an die Daten kommen
 
 - Über die [REST-API und den MCP-Server](ki-assistenten.md) liest ein eigenes Programm oder ein KI-Assistent Objekte, Mieter, Verträge, Mietkonten, Ausgaben und Abrechnungen.
 - Die Steuerübersicht gibt es als CSV und PDF, jede Betriebskostenabrechnung, jede Mahnung und jede Mieterhöhung als PDF.
-- Betreibst du mietkartei selbst, liegen alle Daten in einer SQLite-Datei, die Dokumente als Dateien daneben.
+- Bei einer Installation mit Docker liegen die Daten in einer SQLite-Datei und die Dokumente als Dateien daneben. Im eigenen Cloudflare-Konto liegen die Daten in D1 und die Dokumente in R2.

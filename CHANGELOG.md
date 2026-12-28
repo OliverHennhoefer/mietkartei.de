@@ -10,14 +10,65 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.21.0] - 2026-12-28
+
 ### Neu
 
-- Unter **Bank → DATEV** und in der **Steuerübersicht** können Kontoinhaber ein **Steuerberaterpaket** für alle Objekte prüfen und als ZIP herunterladen. Es bündelt die Anlagen V, das Belegjournal, Originaldateien und den DATEV-Buchungsstapel mit Beleglinks. Offene Punkte führen zur jeweiligen Buchung oder zum Beleg. Bei Korrekturen enthält das Paket ein Stornoprotokoll.
-- Unter **Objekte → Steuer** kannst du Eigennutzung je Einheit eintragen. mietkartei berechnet den Vermietungsanteil gemeinsamer Kosten nach Fläche und Tagen. Für einzelne Ausgaben kannst du einen eigenen Anteil angeben. Größere Erhaltungsaufwendungen lassen sich nach § 82b EStDV über zwei bis fünf Jahre verteilen. Steuerübersicht, PDF, CSV und `get_tax_overview` zeigen Jahresbeträge und Restbeträge.
-- Unter **Objekte → Eigentum** kann der Kontoinhaber ein Objekt prozentual auf mehrere Eigentümer aufteilen. Die Anteile gelten ab einem Kalenderjahr bis zur nächsten Änderung. Die Auswertung zeigt die Zahlungen je Person, die Steuerübersicht verteilt jede Zeile der Anlage V und bietet ein eigenes PDF für jeden Miteigentümer. Die Profile lassen sich für weitere Objekte wiederverwenden.
-- Unter **Einstellungen → Datenübernahme** kannst du eine Wohnung und ihren Mietvertrag aus einem Mietvertrag oder einer Vorjahresabrechnung vorbereiten. mietkartei liest PDFs und Bilder im Browser, zeigt dir die Fundstellen und übernimmt die geprüften Angaben nach deiner Bestätigung. Vorjahresbeträge bleiben als Notiz getrennt vom Mietkonto.
-- Unter **Objekte → Hausgeld → WEG-Abrechnung importieren** kannst du eine Hausgeldabrechnung als PDF mit auswählbarem Text einlesen. Prüfe die vorgeschlagenen Wohnungsanteile direkt im Original und übernimm ausgewählte Positionen als Belege für die Nebenkostenabrechnung. Vermieterkosten, Zuführungen zur Rücklage und Entnahmen bleiben getrennt.
-- Unter **Betriebskosten → Abrechnungen → Heizkosten aufteilen** trennst du bei einer eigenen Anlage die Kosten für Heizung und Warmwasser nach § 9 HeizkostenV. Der Entwurf berücksichtigt Betriebsstrom, Heizöl- und Pelletvorräte (FIFO) sowie getrennte Abrechnungskreise. Der Rechenweg steht auch im Mieter-PDF. Bei Ausnahmen (§ 2 / § 11 HeizkostenV, etwa im Zweifamilienhaus) bleibt die Abrechnung mit nicht blockierendem Hinweis möglich. Für fertige Messdienstabrechnungen bleibt **Beträge je Einheit** verfügbar. Kesseltausch im laufenden Jahr und Hybridanlagen folgen separat.
+- Beim Anlegen und Bearbeiten eines **Mietvertrags** kannst du mehrere gleichberechtigte **Hauptmieter** ausdrücklich auswählen und optional einen **Ansprechpartner** unabhängig von den Hauptmietern festlegen. Briefe und Betriebskostenabrechnungen nennen alle aktuellen Hauptmieter einzeln beim Namen, auch bei gleichem Nachnamen; Postanschrift und E-Mail-Adresse für die Einladung ins Mieterportal nehmen vorrangig die Angaben des Ansprechpartners. Bestehende Verträge behalten ihre bisherige Adressierung bis zu einer Änderung, bereits freigegebene Abrechnungen bleiben unverändert. Beim Anlegen schlägt **Personen bei Einzug** die Zahl der gewählten Mieter vor und übernimmt eigene Anpassungen ([#569](https://github.com/OliverHennhoefer/mietkartei.de/issues/569), [#586](https://github.com/OliverHennhoefer/mietkartei.de/pull/586)).
+
+### Geändert
+
+- Bei der **Terminvergabe** reichen für eine Buchung jetzt Vor- und Nachname; E-Mail-Adresse, Telefonnummer und Hinweis zur Wohnung sind freiwillig (Besichtigungstermine behalten ihre bisherige Kontaktpflicht). Unter **Zeitfenster** fasst die Übersicht Tage kompakt zusammen (bei bis zu fünf Terminen automatisch aufgeklappt), markiert Hinweise mit einer Sprechblase und öffnet Details sowie Aktionen pro Uhrzeit. Unter **Aufgaben** erscheint für heute und morgen je ein gebündelter Hinweis pro Terminvergabe und Tag mit direktem Sprung zum passenden Tag, ohne Gästedaten anzuzeigen ([#589](https://github.com/OliverHennhoefer/mietkartei.de/pull/589)).
+
+### Behoben
+
+- Selbst gehostete Installationen (Node/Docker) warten beim Abruf des Verbraucherpreisindex (VPI) von Destatis bis zu 120 Sekunden statt 25 Sekunden. Bei einer Zeitüberschreitung erscheint eine eigene Meldung, bereits gespeicherte Werte bleiben erhalten, und **Einstellungen → VPI** aktualisiert sich während eines laufenden Abrufs automatisch. Danke an [@NutzerXY](https://github.com/NutzerXY) für die Fehlerbeschreibung und die Messungen ([#580](https://github.com/OliverHennhoefer/mietkartei.de/issues/580), [#585](https://github.com/OliverHennhoefer/mietkartei.de/pull/585)).
+- Unter **Bank** behalten Aktionen wie **Ignorieren** und **Rückgängig** auch ohne JavaScript die gesetzten Filter bei, ohne beim nächsten Klick die vorherige Aktion erneut auszulösen ([#588](https://github.com/OliverHennhoefer/mietkartei.de/pull/588)).
+- Der Hilfe-Assistent durchsucht jetzt auch das Ende langer Anleitungen. Bisher fehlten ihm dadurch zum Beispiel die Hinweise zur Restschuld am Ende der Zinsbindung und zur Prüfung von Zahlungseingängen vor einer Mahnung ([#575](https://github.com/OliverHennhoefer/mietkartei.de/pull/575)).
+
+## [0.20.0] - 2026-12-27
+
+### Neu
+
+- Unter **Termine & Fristen** wählst du den Zeitraum für die Vorschau. Du kannst einzelne Erinnerungen verschieben, mit einer Notiz versehen oder ausblenden. Die Frist selbst bleibt unverändert. Danke an [@NutzerXY](https://github.com/NutzerXY) für den Vorschlag und die Beispiele ([#550](https://github.com/OliverHennhoefer/mietkartei.de/issues/550), [#561](https://github.com/OliverHennhoefer/mietkartei.de/pull/561)).
+- Unter **Objekte → Finanzierung** kannst du Darlehen erfassen, die Restschuld zum Ende der Zinsbindung schätzen und dich an die Anschlussfinanzierung erinnern lassen. Die Rendite zeigt zusätzlich den Cashflow im Zeitraum, den Kaufpreisfaktor mit Nebenkosten und die geplante Tilgung. Danke an [@NutzerXY](https://github.com/NutzerXY) für den Vorschlag zur Finanzierung ([#549](https://github.com/OliverHennhoefer/mietkartei.de/issues/549), [#562](https://github.com/OliverHennhoefer/mietkartei.de/pull/562)).
+- Unter **Mietkonto für Überweisungen** wählst du beim Objekt oder Mietvertrag, auf welches Konto der Mieter zahlen soll. Die bisherige IBAN aus dem Vermieterprofil wird beim Update unter **Bank → Konten** übernommen; bei mehreren Konten wähle das Mietkonto vor neuen Abrechnungen oder Mahnungen einmalig aus. Danke an [@NutzerXY](https://github.com/NutzerXY) für den Vorschlag zur Zuordnung der Mietkonten ([#553](https://github.com/OliverHennhoefer/mietkartei.de/issues/553), [#563](https://github.com/OliverHennhoefer/mietkartei.de/pull/563)).
+- Unter **Einstellungen → Sicherheit** kannst du deine Anmeldung mit einer Authenticator-App und einmal verwendbaren Wiederherstellungscodes absichern. Das gilt auch für eingeladene Personen. Selbsthoster richten dafür einmalig `TOTP_KEY_SECRET` ein. Danke an [@NutzerXY](https://github.com/NutzerXY) für den Vorschlag zur Absicherung der Anmeldung ([#552](https://github.com/OliverHennhoefer/mietkartei.de/issues/552), [#564](https://github.com/OliverHennhoefer/mietkartei.de/pull/564)).
+- Auf deiner eigenen Instanz kannst du unter **Einstellungen → Paperless-ngx** PDFs nach Tag abholen und direkt einem Objekt, Mietvertrag oder Mieter zuordnen. Danke an [@NutzerXY](https://github.com/NutzerXY) für die Idee und das Beispiel aus der Praxis ([#548](https://github.com/OliverHennhoefer/mietkartei.de/issues/548), [#565](https://github.com/OliverHennhoefer/mietkartei.de/pull/565)).
+
+### Behoben
+
+- Die App zeigt wieder die zum Release passende Versionsnummer. Für **0.19.0** wurde kein versioniertes Docker-Image veröffentlicht. Wenn du mietkartei mit Docker betreibst, kannst du direkt von **0.18.0** auf **0.20.0** aktualisieren. Sichere vorher deine Datenbank und dein Dokumentenverzeichnis.
+
+## [0.19.0] - 2026-12-27
+
+### Neu
+
+- Unter **Bank → DATEV** und in der **Steuerübersicht** können Kontoinhaber ein **Steuerberaterpaket** für alle Objekte prüfen und als ZIP herunterladen. Es bündelt die Anlagen V, das Belegjournal, Originaldateien und den DATEV-Buchungsstapel mit Beleglinks. Offene Punkte führen zur jeweiligen Buchung oder zum Beleg. Bei Korrekturen enthält das Paket ein Stornoprotokoll ([#533](https://github.com/OliverHennhoefer/mietkartei.de/pull/533)).
+- Unter **Objekte → Steuer** kannst du Eigennutzung je Einheit eintragen. mietkartei berechnet den Vermietungsanteil gemeinsamer Kosten nach Fläche und Tagen. Für einzelne Ausgaben kannst du einen eigenen Anteil angeben. Größere Erhaltungsaufwendungen lassen sich nach § 82b EStDV über zwei bis fünf Jahre verteilen. Steuerübersicht, PDF, CSV und `get_tax_overview` zeigen Jahresbeträge und Restbeträge ([#534](https://github.com/OliverHennhoefer/mietkartei.de/pull/534)).
+- Unter **Objekte → Eigentum** kann der Kontoinhaber ein Objekt prozentual auf mehrere Eigentümer aufteilen. Die Anteile gelten ab einem Kalenderjahr bis zur nächsten Änderung. Die Auswertung zeigt die Zahlungen je Person, die Steuerübersicht verteilt jede Zeile der Anlage V und bietet ein eigenes PDF für jeden Miteigentümer. Die Profile lassen sich für weitere Objekte wiederverwenden ([#530](https://github.com/OliverHennhoefer/mietkartei.de/pull/530)).
+- Unter **Einstellungen → Datenübernahme** kannst du eine Wohnung und ihren Mietvertrag aus einem Mietvertrag oder einer Vorjahresabrechnung vorbereiten. mietkartei liest PDFs und Bilder im Browser, zeigt dir die Fundstellen und übernimmt die geprüften Angaben nach deiner Bestätigung. Vorjahresbeträge bleiben als Notiz getrennt vom Mietkonto ([#537](https://github.com/OliverHennhoefer/mietkartei.de/pull/537)).
+- Unter **Objekte → Hausgeld → WEG-Abrechnung importieren** kannst du eine Hausgeldabrechnung als PDF mit auswählbarem Text einlesen. Prüfe die vorgeschlagenen Wohnungsanteile direkt im Original und übernimm ausgewählte Positionen als Belege für die Nebenkostenabrechnung. Vermieterkosten, Zuführungen zur Rücklage und Entnahmen bleiben getrennt ([#521](https://github.com/OliverHennhoefer/mietkartei.de/pull/521)).
+- Unter **Betriebskosten → Abrechnungen → Heizkosten aufteilen** trennst du bei einer eigenen Anlage die Kosten für Heizung und Warmwasser nach § 9 HeizkostenV. Der Entwurf berücksichtigt Betriebsstrom, Heizöl- und Pelletvorräte (FIFO) sowie getrennte Abrechnungskreise. Der Rechenweg steht auch im Mieter-PDF. Bei Ausnahmen (§ 2 / § 11 HeizkostenV, etwa im Zweifamilienhaus) bleibt die Abrechnung mit nicht blockierendem Hinweis möglich. Für fertige Messdienstabrechnungen bleibt **Beträge je Einheit** verfügbar. Kesseltausch im laufenden Jahr und Hybridanlagen folgen separat ([#536](https://github.com/OliverHennhoefer/mietkartei.de/pull/536)).
+- Im neuen **Belegeingang** unter **Betriebskosten → Belege** lädst du Rechnungen als PDF, Foto oder E-Rechnung (UBL/CII/ZUGFeRD) hoch oder übernimmst sie aus **Dokumente**. Dein Browser liest Text und Scans lokal aus, prüft auf Dubletten und schlägt Objekt, Kostenart sowie passende Ausgaben vor. Erst nach deiner Bestätigung entsteht der Beleg ([#556](https://github.com/OliverHennhoefer/mietkartei.de/pull/556)).
+- Bei **Mieteingängen** schlägt mietkartei den Monat aus dem Verwendungszweck vor, wenn er eindeutig ist. Du kannst ihn vor dem Buchen ändern. Auch Bankregeln berücksichtigen die für diesen Monat vereinbarte Miete und die Vorauszahlungen ([#568](https://github.com/OliverHennhoefer/mietkartei.de/pull/568)).
+- Unter **Steuerübersicht → Januarmiete und Zehntagesregel** kannst du eine im Dezember eingegangene Januarmiete nach Prüfung dem Folgejahr zuordnen und die Entscheidung wieder zurücknehmen. Das Buchungsdatum im Kontoauszug und in DATEV bleibt erhalten ([#568](https://github.com/OliverHennhoefer/mietkartei.de/pull/568)).
+
+### Geändert
+
+- **Bank → Konten** erklärt den automatischen Bankabruf vor dem ersten Konto und verlinkt nach dem Anlegen direkt zur Einrichtung, wenn der Abruf verfügbar ist. Danke an [@NutzerXY](https://github.com/NutzerXY) für den Hinweis zum Einstieg ([#547](https://github.com/OliverHennhoefer/mietkartei.de/issues/547), [#559](https://github.com/OliverHennhoefer/mietkartei.de/pull/559)).
+- Beim **Anlegen einer Aufgabe** findest du die Vorlagen für wiederkehrende Pflichten in einer aufklappbaren Liste unter **Vorlage verwenden**. Danke an [@NutzerXY](https://github.com/NutzerXY) für den Gestaltungsvorschlag ([#551](https://github.com/OliverHennhoefer/mietkartei.de/issues/551), [#560](https://github.com/OliverHennhoefer/mietkartei.de/pull/560)).
+- Unter **Fällige Abrechnungen** führt dich die Frist direkt zum passenden Abrechnungszeitraum oder zum vorhandenen Entwurf. Auch im Januar kannst du Belege für das Vorjahr erfassen ([#568](https://github.com/OliverHennhoefer/mietkartei.de/pull/568)).
+- Wenn du bei einer **Nebenkostenabrechnung ohne Belege** alle Vorauszahlungen gutschreibst oder verrechnest, musst du das bestätigen und begründen ([#568](https://github.com/OliverHennhoefer/mietkartei.de/pull/568)).
+
+### Behoben
+
+- Unter **Bank → Konten** bleibt die Zeile bei aktivem Bankabruf kompakt. Ein Klick auf den Status zeigt Details und Aktionen. Fehler sind auch eingeklappt sichtbar. Danke an [@NutzerXY](https://github.com/NutzerXY) für die genaue Fehlerbeschreibung und den Lösungsvorschlag ([#546](https://github.com/OliverHennhoefer/mietkartei.de/issues/546), [#558](https://github.com/OliverHennhoefer/mietkartei.de/pull/558)).
+- Erfasst du die **Zustellung einer Nebenkostenabrechnung** nach Ablauf der Frist, zählt das tatsächliche Zugangsdatum. Du kannst es nachträglich berichtigen. Bei verspäteten Korrekturen berücksichtigen Mietkonto, Mieterportal, PDF und GiroCode die letzte rechtzeitig zugestellte Fassung ([#568](https://github.com/OliverHennhoefer/mietkartei.de/pull/568)).
+- Eine vorab gezahlte **Januarmiete** gleicht keine offene Dezembermiete mehr aus. Bei Überzahlungen bleibt höchstens die vereinbarte Januarmiete für Januar reserviert ([#568](https://github.com/OliverHennhoefer/mietkartei.de/pull/568)).
+- Bei einem durchgehend eingebauten **Zähler** stimmen der Endstand am 31. Dezember und der Anfangsstand am 1. Januar überein ([#568](https://github.com/OliverHennhoefer/mietkartei.de/pull/568)).
+- Der **DATEV-Export** prüft, ob die Teilbeträge einer Buchung zusammen dem Bankumsatz entsprechen. Abweichungen findest du unter **Nicht im Stapel** ([#533](https://github.com/OliverHennhoefer/mietkartei.de/pull/533)).
+- Auf Cloudflare lädt die Texterkennung im **Belegeingang** ihre Dateien aus den statischen Ressourcen. So bleibt der Worker innerhalb der Größenbegrenzung ([#567](https://github.com/OliverHennhoefer/mietkartei.de/pull/567)).
 
 ## [0.18.0] - 2026-12-26
 
@@ -431,7 +482,10 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.18.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0
+[0.20.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.19.0...v0.20.0
+[0.19.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.15.0...v0.16.0

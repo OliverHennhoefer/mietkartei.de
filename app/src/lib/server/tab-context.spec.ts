@@ -16,6 +16,7 @@ import {
 	documents,
 	equipment,
 	insurancePolicies,
+	loans,
 	letterTemplates,
 	meters,
 	propertyShares,
@@ -35,6 +36,7 @@ it('keeps the context of each property separate, including historical records', 
 		hasMeters: false,
 		hasEquipment: false,
 		hasPolicies: false,
+		hasLoans: false,
 		multipleUnits: false,
 		hasCircles: false,
 		hasCostItems: false,
@@ -55,6 +57,16 @@ it('keeps the context of each property separate, including historical records', 
 	await db.insert(meters).values({ ...scope, kind: 'heat', unit: 'kWh', removedAt: '2025-01-01' });
 	await db.insert(equipment).values({ ...scope, kind: 'heating', name: 'Therme' });
 	await db.insert(billingCircles).values({ ...scope, name: 'Haus A' });
+	await db.insert(loans).values({
+		...scope,
+		bank: 'Hausbank',
+		principal: 10000000,
+		disbursementDate: '2025-01-01',
+		annualRate: 3,
+		payment: 60000,
+		fixedUntilDate: '2035-01-01',
+		leadMonths: 6
+	});
 	await db.insert(insurancePolicies).values({
 		...scope,
 		kind: 'building',
@@ -86,6 +98,7 @@ it('keeps the context of each property separate, including historical records', 
 		hasMeters: true,
 		hasEquipment: true,
 		hasPolicies: true,
+		hasLoans: true,
 		multipleUnits: false,
 		hasCircles: true,
 		hasCostItems: true,

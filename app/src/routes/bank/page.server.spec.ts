@@ -488,7 +488,7 @@ describe('bank/konten', () => {
 
 	it('creates, refuses a duplicate IBAN and deletes an account', async () => {
 		const form = { name: 'Rücklage', iban: 'DE89 3704 0044 0532 0130 00', holder: 'Oliver' };
-		expect(await run(accountActions.create, { form })).toEqual({ data: { created: 'Rücklage' } });
+		const result = await run(accountActions.create, { form });
 		expect(await run(accountActions.create, { form })).toMatchObject({
 			fail: 400,
 			data: { errors: { iban: 'Ein Konto mit dieser IBAN gibt es schon.' } }
@@ -497,6 +497,7 @@ describe('bank/konten', () => {
 			fail: 400
 		});
 		const created = (await listBankAccounts(db, 'a')).find((row) => row.name === 'Rücklage')!;
+		expect(result).toEqual({ data: { created: created.id } });
 		expect(await run(accountActions.delete, { form: { id: created.id } })).toEqual({
 			redirect: '/bank/konten'
 		});

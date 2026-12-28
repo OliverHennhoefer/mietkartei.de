@@ -6,6 +6,7 @@ const target = process.env.DEPLOY_TARGET === 'cloudflare' ? 'cloudflare' : 'node
 const port = Number(process.env.E2E_PORT || 4173);
 // The Stripe fake of billing.e2e.ts; another port lets two checkouts run their suites side by side.
 const stripePort = Number(process.env.STRIPE_FAKE_PORT || 4299);
+const paperlessPort = Number(process.env.PAPERLESS_FAKE_PORT || 4301);
 
 // E2E=true enables /api/e2e/seed, through which the tests create what they do not own, and
 // /api/e2e/outbox, where they read the mails MAIL_TRANSPORT=outbox stores instead of sending. The
@@ -27,16 +28,18 @@ const commands = {
 		'rm -rf .e2e',
 		'node scripts/map-fixture.js .e2e/map.pmtiles',
 		'npm run build',
-		`DATABASE_PATH=.e2e/node.db DATA_DIR=.e2e/documents MAP_TILES_PATH=.e2e/map.pmtiles GEOCODER_URL=off UPDATE_CHECK_URL=off MAIL_TRANSPORT=outbox E2E=true ADDRESS_HEADER=cf-connecting-ip STRIPE_SECRET_KEY=sk_test_fake STRIPE_PRICE_ID=price_fake STRIPE_WEBHOOK_SECRET=whsec_fake STRIPE_API_BASE=http://localhost:${stripePort} PORT=${port} node server.js`
+		`DATABASE_PATH=.e2e/node.db DATA_DIR=.e2e/documents MAP_TILES_PATH=.e2e/map.pmtiles GEOCODER_URL=off UPDATE_CHECK_URL=off MAIL_TRANSPORT=outbox E2E=true TOTP_KEY_SECRET=local-only-authenticator-test-secret PAPERLESS_KEY_SECRET=local-only-paperless-test-secret-key PAPERLESS_ALLOWED_URLS=http://127.0.0.1:${paperlessPort} ADDRESS_HEADER=cf-connecting-ip STRIPE_SECRET_KEY=sk_test_fake STRIPE_PRICE_ID=price_fake STRIPE_WEBHOOK_SECRET=whsec_fake STRIPE_API_BASE=http://localhost:${stripePort} PORT=${port} node server.js`
 	],
 	cloudflare: [
 		'rm -rf .e2e',
 		'node scripts/map-fixture.js .e2e/map.pmtiles',
 		'npm run build:cloudflare',
+		// Wrangler validates module source maps during deployment, even when dev starts fine.
+		'wrangler deploy --dry-run --config .svelte-kit/cloudflare/worker/wrangler.json',
 		'wrangler d1 migrations apply DB --local --persist-to .e2e/wrangler',
 		'wrangler r2 object put mietkartei-map/map/fixture.pmtiles --file .e2e/map.pmtiles --local --persist-to .e2e/wrangler',
 		'wrangler r2 object put mietkartei-map/map/manifest.json --file .e2e/map.pmtiles.manifest.json --local --persist-to .e2e/wrangler',
-		`wrangler dev --config .svelte-kit/cloudflare/worker/wrangler.json --port ${port} --local-upstream localhost:${port} --inspector-port 0 --persist-to .e2e/wrangler --var MAIL_TRANSPORT:outbox --var GEOCODER_URL:off --var UPDATE_CHECK_URL:off --var E2E:true --var REGISTRATION_EMAILS:vermieterin@example.org --var STRIPE_SECRET_KEY:sk_test_fake --var STRIPE_PRICE_ID:price_fake --var STRIPE_YEARLY_PRICE_ID: --var STRIPE_WEBHOOK_SECRET:whsec_fake --var STRIPE_API_BASE:http://localhost:${stripePort}`
+		`wrangler dev --config .svelte-kit/cloudflare/worker/wrangler.json --port ${port} --local-upstream localhost:${port} --inspector-port 0 --persist-to .e2e/wrangler --var MAIL_TRANSPORT:outbox --var GEOCODER_URL:off --var UPDATE_CHECK_URL:off --var E2E:true --var TOTP_KEY_SECRET:local-only-authenticator-test-secret --var REGISTRATION_EMAILS:vermieterin@example.org --var STRIPE_SECRET_KEY:sk_test_fake --var STRIPE_PRICE_ID:price_fake --var STRIPE_YEARLY_PRICE_ID: --var STRIPE_WEBHOOK_SECRET:whsec_fake --var STRIPE_API_BASE:http://localhost:${stripePort}`
 	]
 };
 

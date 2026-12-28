@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatCents } from '../money';
 import { reminderRows } from '../domain/reminders';
 import type { Database } from './db';
@@ -20,7 +20,13 @@ let db: Database;
 let leaseId: string;
 
 // 800 € a month from 2025-01-01, due 06.01., 05.02., 05.03.; paid January and 300 € of February.
+afterEach(() => {
+	vi.useRealTimers();
+});
 beforeEach(async () => {
+	// Keep the fixture on the last seeded half-year without a live rate download.
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-12-27T12:00:00Z'));
 	db = await testDatabase();
 	const { unitId } = await seedUnit(db, 'a');
 	leaseId = await seedLease(db, 'a', unitId);
@@ -136,6 +142,25 @@ describe('createReminder', () => {
 		);
 	});
 
+	it('does not quote a provisional interest amount for a missing half year', async () => {
+		const date = '2027-01-08';
+		const result = await createReminder(
+			db,
+			contextA,
+			leaseId,
+			{ level: 2, date, paymentDeadline: '2027-01-22' },
+			undefined,
+			date
+		);
+		if (!result?.ok) throw new Error('reminder failed');
+		const [row] = await db
+			.select()
+			.from(paymentReminders)
+			.where(eq(paymentReminders.id, result.id));
+		expect(row.letterText).toContain('Verzugszinsen');
+		expect(row.letterText).not.toContain('Verzugszinsen von');
+	});
+
 	it('names the previous letter in a Mahnung', async () => {
 		await createReminder(db, contextA, leaseId, input);
 		await createReminder(db, contextA, leaseId, {
@@ -209,20 +234,36 @@ describe('the letters of a lease', () => {
 		expect(pdf?.letter.blocks?.some((block) => 'giroCode' in block)).toBe(false);
 	});
 
-	it('adds a GiroCode for the open amount when the landlord has an IBAN', async () => {
-		await db.update(accounts).set({ iban: 'DE02120300000000202051' }).where(eq(accounts.id, 'a'));
+	it('keeps the original rent account and holder in a GiroCode after a change', async () => {
+		await db.insert(bankAccounts).values({
+			id: 'r',
+			accountId: 'a',
+			iban: 'DE02120300000000202051',
+			name: 'Bank',
+			holder: 'Erika Muster',
+			fromProfile: true
+		});
 		const result = await createReminder(db, contextA, leaseId, input);
 		if (!result?.ok) throw new Error('setup failed');
 		const blocks = (await reminderLetter(db, 'a', leaseId, result.id))!.letter.blocks!;
 		const last = blocks.at(-1);
 		expect(last && 'giroCode' in last ? last.giroCode.payload : undefined).toContain(
-			'\nDE02120300000000202051\nEUR1300.00\n\n\nMietrückstand Zahlungserinnerung vom 10.03.2025, EG links'
+			'\nErika Muster\nDE02120300000000202051\nEUR1300.00\n\n\nMietrückstand Zahlungserinnerung vom 10.03.2025, EG links'
 		);
 
-		// A new IBAN in the profile does not change the account of a letter already written.
-		await db.update(accounts).set({ iban: 'DE63100500006600099110' }).where(eq(accounts.id, 'a'));
+		await db.delete(bankAccounts).where(eq(bankAccounts.id, 'r'));
 		const later = (await reminderLetter(db, 'a', leaseId, result.id))!.letter.blocks!;
-		expect(later.some((block) => 'giroCode' in block)).toBe(false);
+		expect(later).toEqual(blocks);
+		// A legacy letter has no snapshot. Only the matching profile IBAN may be used.
+		await db
+			.update(paymentReminders)
+			.set({ paymentIban: null, paymentHolder: null })
+			.where(eq(paymentReminders.id, result.id));
+		await db.update(accounts).set({ iban: 'DE63100500006600099110' }).where(eq(accounts.id, 'a'));
+		const legacy = () => reminderLetter(db, 'a', leaseId, result.id);
+		expect((await legacy())!.letter.blocks!.some((block) => 'giroCode' in block)).toBe(false);
+		await db.update(accounts).set({ iban: 'DE02120300000000202051' }).where(eq(accounts.id, 'a'));
+		expect((await legacy())!.letter.blocks!.some((block) => 'giroCode' in block)).toBe(true);
 	});
 
 	it('take an edited text, keeping the table after the second paragraph', async () => {

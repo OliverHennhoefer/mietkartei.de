@@ -19,6 +19,7 @@ import {
 	equipment,
 	expenses,
 	insurancePolicies,
+	loans,
 	lettings,
 	letterTemplates,
 	viewingSlots,
@@ -115,6 +116,7 @@ export const QUOTAS = {
 	tasks: { table: tasks, max: 20_000, label: 'Aufgaben' },
 	equipment: { table: equipment, max: 20_000, label: 'Geräte' },
 	serviceProviders: { table: serviceProviders, max: 2_000, label: 'Dienstleister' },
+	loans: { table: loans, max: 2000, label: 'Darlehen' },
 	insurancePolicies: { table: insurancePolicies, max: 2_000, label: 'Versicherungen' },
 	lettings: { table: lettings, max: 2_000, label: 'Neuvermietungen' },
 	/** Deleted with their letting after the retention period. */

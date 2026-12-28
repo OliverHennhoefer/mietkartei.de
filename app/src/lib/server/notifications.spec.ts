@@ -1,12 +1,15 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarEntry } from './calendar';
+import { hashToken } from './auth';
+import { calendarEntries, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import {
 	notificationChannels,
 	notificationDeliveries,
 	notificationStates,
+	operatingCostStatements,
 	outbox,
+	statementResults,
 	tasks,
 	users
 } from './db/schema';
@@ -23,6 +26,7 @@ import {
 	removeChannel,
 	sendDueNotifications,
 	snooze,
+	snoozedUntil,
 	stageOf,
 	testChannel,
 	validChannelUrl,
@@ -30,7 +34,7 @@ import {
 	webhookSignature,
 	type NotificationState
 } from './notifications';
-import { contextA, contextB, testDatabase } from './testing';
+import { contextA, contextB, seedLease, seedMember, seedUnit, testDatabase } from './testing';
 
 const env = vi.hoisted(() => ({ VAPID_PRIVATE_KEY: '' }));
 
@@ -624,6 +628,125 @@ describe('push channels', () => {
 		expect(await testChannel(db, contextA, 'hook', { email: 'a@example.org', name: null })).toEqual(
 			{ ok: false, error: 'Der Webhook ist unvollständig.' }
 		);
+	});
+});
+
+describe('statement reminders across upgrades', () => {
+	const today = '2026-12-29';
+	const date = '2026-12-31';
+	const period = { periodStart: '2025-01-01', periodEnd: '2025-12-31' };
+	const statement = async () =>
+		(await calendarEntries(db, 'a', ORIGIN, today)).find((row) => row.kind === 'statement')!;
+
+	// Reproduce the exact keys already sent in email and published in calendar subscriptions.
+	async function previousKey(propertyId: string, href: string, leaseId?: string) {
+		const title = 'Betriebskostenabrechnung 2025' + (leaseId ? ' zustellen' : '');
+		const key = ['statement', leaseId, propertyId, href, title].join('|');
+		return `deadline-${(await hashToken(key)).slice(0, 24)}`;
+	}
+
+	it.each(['0.18.0', 'new statement', 'existing draft'])(
+		'keeps the %s ID, snooze, notice history and email link',
+		async (version) => {
+			const { propertyId, unitId } = await seedUnit(db, 'a');
+			await seedLease(db, 'a', unitId);
+			const create = `/betriebskosten?objekt=${propertyId}&von=2025-01-01&bis=2025-12-31&neu`;
+			const draft = '/betriebskosten/abrechnungen/draft';
+			const href =
+				version === '0.18.0' ? '/betriebskosten' : version === 'new statement' ? create : draft;
+			const key = await previousKey(propertyId, href);
+			const addDraft = () =>
+				db
+					.insert(operatingCostStatements)
+					.values({ id: 'draft', accountId: 'a', propertyId, ...period });
+			if (version === 'existing draft') await addDraft();
+			await db.insert(notificationStates).values({
+				...contextA,
+				entry: key,
+				date,
+				snoozedUntil: date,
+				updatedAt: morning(today)
+			});
+			const before = await statement();
+			expect(before.uid).toBe(`${key}@mietkartei.de`);
+			if (version !== 'existing draft') await addDraft();
+			const row = await statement();
+			expect(row).toMatchObject({ uid: before.uid, key, url: ORIGIN + draft });
+			expect(await findEntry(db, 'a', key, ORIGIN, today)).toEqual(row);
+			expect(await findEntry(db, 'b', key, ORIGIN, today)).toBeUndefined();
+			expect(await snoozedUntil(db, 'user-a', row, today)).toBe(date);
+			const held = new Map([[key, { date, stage: null, snoozedUntil: date }]]);
+			expect(dueNotices([row], held, today)).toEqual([]);
+			expect(dueNotices([row], held, date)).toHaveLength(1);
+			const told = new Map([[key, { date, stage: 'soon' as const, snoozedUntil: null }]]);
+			expect(dueNotices([row], told, today)).toEqual([]);
+		}
+	);
+
+	it('honours the latest action per user when the same statement had two email links', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		await seedLease(db, 'a', unitId);
+		const manager = await seedMember(db, { accountId: 'a', email: 'manager@example.org' });
+		const original = await previousKey(propertyId, '/betriebskosten');
+		const draft = await previousKey(propertyId, '/betriebskosten/abrechnungen/draft');
+		await db
+			.insert(operatingCostStatements)
+			.values({ id: 'draft', accountId: 'a', propertyId, ...period });
+		const earlier = {
+			date,
+			stage: 'lead' as const,
+			snoozedUntil: null,
+			updatedAt: morning('2026-12-01')
+		};
+		const later = { date, stage: null, snoozedUntil: date, updatedAt: morning(today) };
+		await db.insert(notificationStates).values([
+			{ ...contextA, entry: original, ...earlier },
+			{ ...contextA, entry: draft, ...later }
+		]);
+		const row = await statement();
+		expect(row.key).toBe(original);
+		expect(await findEntry(db, 'a', draft, ORIGIN, today)).toEqual(row);
+		expect(await snoozedUntil(db, 'user-a', row, today)).toBe(date);
+		expect(await snoozedUntil(db, manager, row, today)).toBeUndefined();
+		const states = new Map<string, NotificationState>([
+			[original, earlier],
+			[draft, later]
+		]);
+		expect(dueNotices([row], states, today)).toEqual([]);
+		expect(dueNotices([{ ...row, date: '2027-01-01' }], states, today)).toHaveLength(1);
+		await snooze(db, contextA, row, '2026-12-30', new Date('2026-12-29T11:00:00Z'));
+		expect(await snoozedUntil(db, 'user-a', row, today)).toBe('2026-12-30');
+	});
+
+	it('keeps the delivery reminder when an approved correction changes its link', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId);
+		const addVersion = async (id: string, version: number) => {
+			await db.insert(operatingCostStatements).values({
+				id,
+				accountId: 'a',
+				propertyId,
+				...period,
+				version,
+				status: 'approved'
+			});
+			await db.insert(statementResults).values({
+				accountId: 'a',
+				statementId: id,
+				leaseId,
+				balance: 0,
+				result: '{}'
+			});
+		};
+		await addVersion('first', 1);
+		const key = await previousKey(propertyId, '/betriebskosten/abrechnungen/first', leaseId);
+		const first = await statement();
+		expect(first.key).toBe(key);
+		await snooze(db, contextA, first, date);
+		await addVersion('second', 2);
+		const row = await statement();
+		expect(row).toMatchObject({ key, url: ORIGIN + '/betriebskosten/abrechnungen/second' });
+		expect(await snoozedUntil(db, 'user-a', row, today)).toBe(date);
 	});
 });
 

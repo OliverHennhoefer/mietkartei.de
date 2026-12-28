@@ -1,12 +1,19 @@
 import { and, asc, count, eq, lte, max } from 'drizzle-orm';
 import { dayOf, type IsoDate } from '../../dates';
 import { formatIban } from '../../domain/bank-matching';
-import type { BankAccountInput } from '../../forms/bank';
+import type { BankAccountInput, BankDetails } from '../../forms/bank';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
-import { bankAccounts, bankConnections, bankImports, bankTransactions } from '../db/schema';
+import {
+	bankAccounts,
+	bankConnections,
+	bankImports,
+	bankTransactions,
+	properties,
+	leases
+} from '../db/schema';
 import { assertQuota } from '../quotas';
 import { bankOfIban } from './bank-codes';
 
@@ -20,6 +27,7 @@ export async function bankDataDates(db: Database, accountId: string, today: IsoD
 		.select({
 			id: bankAccounts.id,
 			name: bankAccounts.name,
+			fromProfile: bankAccounts.fromProfile,
 			booked: max(bankTransactions.bookingDate),
 			synced: max(bankConnections.lastSyncedAt)
 		})
@@ -42,11 +50,13 @@ export async function bankDataDates(db: Database, accountId: string, today: IsoD
 		.where(eq(bankAccounts.accountId, accountId))
 		.groupBy(bankAccounts.id)
 		.orderBy(asc(bankAccounts.name), asc(bankAccounts.id));
-	return rows.map(({ id, name, booked, synced }) => {
-		const date = synced ? dayOf(new Date(synced)) : null;
-		const until = date && date <= today && (!booked || date > booked) ? date : booked;
-		return { id, name, until };
-	});
+	return rows
+		.filter(({ fromProfile, booked, synced }) => !fromProfile || booked || synced)
+		.map(({ id, name, booked, synced }) => {
+			const date = synced ? dayOf(new Date(synced)) : null;
+			const until = date && date <= today && (!booked || date > booked) ? date : booked;
+			return { id, name, until };
+		});
 }
 
 export type BankAccountSummary = BankAccount & {
@@ -117,7 +127,7 @@ export async function getBankAccount(
 export async function createBankAccount(
 	db: Database,
 	context: AuditContext,
-	input: BankAccountInput
+	input: BankAccountInput & { fromProfile?: boolean }
 ): Promise<{ ok: true; id: string } | { ok: false; reason: 'duplicate' }> {
 	await assertQuota(db, context.accountId, 'bankAccounts');
 	const [existing] = await db
@@ -141,19 +151,19 @@ export async function createBankAccount(
 	return { ok: true, id };
 }
 
-/** Sets the Kontonummer in der Buchhaltung; false when the bank account is not in the account. */
-export async function setLedgerNumber(
+/** Update the beneficiary and bookkeeping number without changing existing letters. */
+export async function updateBankDetails(
 	db: Database,
 	context: AuditContext,
 	bankAccountId: string,
-	ledgerNumber: string | null
+	{ ledgerNumber, holder }: BankDetails
 ): Promise<boolean> {
 	const account = await getBankAccount(db, context.accountId, bankAccountId);
 	if (!account) return false;
 	await runBatch(db, [
 		db
 			.update(bankAccounts)
-			.set({ ledgerNumber })
+			.set({ ledgerNumber, holder })
 			.where(
 				and(eq(bankAccounts.accountId, context.accountId), eq(bankAccounts.id, bankAccountId))
 			),
@@ -163,9 +173,11 @@ export async function setLedgerNumber(
 			'bankAccount',
 			bankAccountId,
 			'update',
-			ledgerNumber
-				? `Kontonummer der Bankverbindung „${account.name}“ auf ${ledgerNumber} gesetzt`
-				: `Kontonummer der Bankverbindung „${account.name}“ entfernt`
+			holder !== undefined && holder !== account.holder
+				? `Kontoinhaber der Bankverbindung „${account.name}“ geändert`
+				: ledgerNumber
+					? `Kontonummer der Bankverbindung „${account.name}“ auf ${ledgerNumber} gesetzt`
+					: `Kontonummer der Bankverbindung „${account.name}“ entfernt`
 		)
 	]);
 	return true;
@@ -179,9 +191,19 @@ export async function deleteBankAccount(
 	db: Database,
 	context: AuditContext,
 	bankAccountId: string
-): Promise<'deleted' | 'in-use' | 'missing'> {
+): Promise<'deleted' | 'in-use' | 'assigned' | 'missing'> {
 	const existing = await getBankAccount(db, context.accountId, bankAccountId);
 	if (!existing) return 'missing';
+	for (const table of [properties, leases]) {
+		const [assigned] = await db
+			.select({ id: table.id })
+			.from(table)
+			.where(
+				and(eq(table.accountId, context.accountId), eq(table.rentBankAccountId, bankAccountId))
+			)
+			.limit(1);
+		if (assigned) return 'assigned';
+	}
 	const [matched] = await db
 		.select({ value: count() })
 		.from(bankTransactions)

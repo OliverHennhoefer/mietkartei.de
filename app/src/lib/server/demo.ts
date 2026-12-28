@@ -1951,7 +1951,12 @@ export async function createDemoData(
 			expense(day, advance, 'operating_costs', 'Abschlag Erdgas', lindenId, null, transaction);
 		// This month's Abschlag was entered by hand before the statement came; under Bank the
 		// open transaction offers to match it instead of booking it twice.
-		else expense(addDays(day, -1), advance, 'operating_costs', 'Abschlag Erdgas', lindenId);
+		else {
+			// On the first day of a month, in particular 1 January, the hand
+			// entry must not slip onto the previous gas bill.
+			const enteredOn = day === firstOfMonth(month) ? day : addDays(day, -1);
+			expense(enteredOn, advance, 'operating_costs', 'Abschlag Erdgas', lindenId);
+		}
 		if (month.endsWith('-02') && year - 1 >= firstYear && addDays(day, 5) <= date) {
 			const settlement = gasCost(year - 1) - 12 * Math.round(gasCost(year - 2) / 12);
 			expense(
@@ -3571,7 +3576,11 @@ export async function createDemoData(
 		chunk(rows, rowsPerStatement(table)).map((group) => db.insert(table).values(group));
 	try {
 		await runBatch(db, [
-			...insert(properties, propertyRows),
+			...insert(bankAccounts, [bankAccount, reserveAccount]),
+			...insert(
+				properties,
+				propertyRows.map((row) => ({ ...row, rentBankAccountId: bankAccount.id }))
+			),
 			...insert(contraAccounts, contraRows),
 			...insert(units, unitRows),
 			...insert(tenants, tenantRows),
@@ -3585,7 +3594,6 @@ export async function createDemoData(
 			...insert(depositSettlements, settlementRows),
 			...insert(depositTransactions, depositRows),
 			...insert(handoverProtocols, handoverRows),
-			...insert(bankAccounts, [bankAccount, reserveAccount]),
 			...insert(bankImports, importRows),
 			...insert(bankTransactions, transactionRows),
 			...insert(payments, paymentRows),

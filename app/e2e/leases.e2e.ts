@@ -131,7 +131,83 @@ test('reads amounts like DATEV for a user who chose it', async ({ page }) => {
 	}
 });
 
-test('names the family or the main tenant of a lease with several tenants', async ({ page }) => {
+test('switches an older family lease to two named main tenants on mobile', async ({ page }) => {
+	const { leaseId, propertyId } = await seedLease(page.request, {
+		tenant: { firstName: 'Anna', lastName: 'Garten' }
+	});
+	const {
+		ids: [tenantId]
+	} = await seedRows(page.request, 'tenants', [{ firstName: 'Ben', lastName: 'Garten' }]);
+	await seedRows(page.request, 'leaseTenants', [{ leaseId, tenantId }]);
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.goto(`/vertraege/${leaseId}`);
+	await expect(page.getByRole('main')).toContainText(
+		'Briefe und Abrechnungen nennen Familie Garten.'
+	);
+	await page.getByRole('link', { name: 'Bearbeiten', exact: true }).click();
+	const optIn = page.getByRole('checkbox', { name: /Hauptmieter selbst festlegen/ });
+	await expect(optIn).not.toBeChecked();
+	await optIn.check();
+	await expect(page.getByRole('checkbox', { name: 'Anna Garten' })).toBeChecked();
+	await expect(page.getByRole('checkbox', { name: 'Ben Garten' })).toBeChecked();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(page.getByRole('main')).toContainText(
+		'Briefe und Abrechnungen nennen Anna Garten, Ben Garten.'
+	);
+	await page.goto(`/objekte/${propertyId}/briefe?vertrag=${leaseId}`);
+	await page.waitForLoadState('networkidle');
+	await page.getByLabel('Briefvorlage').selectOption({ label: 'Zählerstände anfordern' });
+	await expect(page.getByRole('article')).toContainText('Guten Tag Anna Garten, Ben Garten,');
+});
+
+test('names two main tenants, keeps a separate contact and preserves the actual occupancy', async ({
+	page
+}) => {
+	const { unitId, tenantId, tenantName } = await seedUnitAndTenant(page);
+	const surname = tenantName.split(' ')[1];
+	const contact = 'Lea Kontakt' + suffix();
+	await page.goto(`/vertraege/neu?unitId=${unitId}&tenantId=${tenantId}`);
+	await page.waitForLoadState('networkidle');
+	const picker = page.getByRole('combobox', { name: 'Mieter', exact: true });
+	const persons = page.locator('input[name="persons"]');
+	for (const name of [contact, `Jan ${surname}`]) {
+		await picker.fill(name);
+		await page.getByRole('option', { name: `„${name}“ als neuen Mieter anlegen` }).click();
+	}
+	await picker.press('Escape');
+	await expect(persons).toHaveValue('3');
+	await persons.fill('4');
+	await picker.fill('Andere Person' + suffix());
+	await picker.press('Enter');
+	await picker.press('Backspace');
+	await picker.press('Escape');
+	await expect(persons).toHaveValue('4');
+	await page.getByRole('checkbox', { name: contact }).uncheck();
+	await page.locator('select[name="contactTenantId"]').selectOption({ label: contact + ' (neu)' });
+	await page.locator('input[name="baseRent"]').fill('600');
+	await page.getByRole('button', { name: 'Mietvertrag anlegen' }).click();
+	await expect(page).toHaveURL(/\/vertraege\/(?!neu)[^/?]+$/);
+	const parties = page.getByRole('table', { name: 'Vertragsparteien' });
+	await expect(parties.getByText('Hauptmieter')).toHaveCount(2);
+	await expect(parties.getByRole('row', { name: contact })).toContainText('Ansprechpartner');
+	await expect(page.getByRole('main')).toContainText(
+		`Briefe und Abrechnungen nennen ${tenantName}, Jan ${surname}.`
+	);
+	const url = page.url();
+	await page.goto(url + '/bearbeiten');
+	await page.waitForLoadState('networkidle');
+	await expect(persons).toHaveValue('4');
+	await expect(page.locator('select[name="contactTenantId"] option:checked')).toHaveText(contact);
+	await page.getByRole('checkbox', { name: tenantName }).uncheck();
+	await page.getByRole('checkbox', { name: contact }).check();
+	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(page).toHaveURL(url);
+	await expect(parties.getByRole('row', { name: tenantName })).not.toContainText('Hauptmieter');
+	await expect(parties.getByRole('row', { name: contact })).toContainText('Hauptmieter');
+});
+
+test('names just the selected main tenant of a lease with several tenants', async ({ page }) => {
 	const { unitId, tenantId } = await seedUnitAndTenant(page);
 	const s = suffix();
 	await page.goto(`/vertraege/neu?unitId=${unitId}&tenantId=${tenantId}`);
@@ -139,6 +215,8 @@ test('names the family or the main tenant of a lease with several tenants', asyn
 	const picker = page.getByRole('combobox', { name: 'Mieter', exact: true });
 	await picker.fill(`Lena Zweit${s}`);
 	await page.getByRole('option', { name: `„Lena Zweit${s}“ als neuen Mieter anlegen` }).click();
+	await picker.press('Escape');
+	await page.getByRole('checkbox', { name: `Lena Zweit${s}` }).uncheck();
 	await page.getByLabel('Beginn', { exact: true }).fill('2025-01-01');
 	await page.locator('input[name="baseRent"]').fill('600');
 	await page.getByRole('button', { name: 'Mietvertrag anlegen' }).click();

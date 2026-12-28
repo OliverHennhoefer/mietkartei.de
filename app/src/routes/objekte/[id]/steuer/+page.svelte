@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '#lib/dates.ts';
 	import { enhance } from '$app/forms';
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -86,6 +87,35 @@
 	</p>
 </Alert>
 
+{#if form?.form === 'rentYear'}<Alert tone="danger"><p>{form.message}</p></Alert>{/if}
+{#if data.januaryRents.length}
+	<section id="januarmiete" aria-labelledby="rent-review">
+		<h2 id="rent-review">Januarmiete und Zehntagesregel</h2>
+		<p>
+			Prüfe, ob die Zahlung eine regelmäßig wiederkehrende Miete für Januar ist. Zahlung und
+			Fälligkeit müssen zwischen dem 22. Dezember und dem 10. Januar liegen (§ 11 EStG). Die Auswahl
+			gilt für beide Steuerjahre und lässt das Bankdatum unverändert.
+		</p>
+		{#each data.januaryRents as row (row.id)}
+			<form method="POST" action="?/rentYear" use:enhance class="row">
+				<input type="hidden" name="id" value={row.id} />
+				<input type="hidden" name="year" value={data.year} />
+				<input type="hidden" name="january" value={row.january} />
+				<input type="hidden" name="mode" value={row.confirmed ? 'undo' : 'confirm'} />
+				<span
+					>{row.unit} · <Money cents={row.amount} /> am {formatDate(row.date)} · Miete Januar {row.january}{row.due
+						? `, fällig am ${formatDate(row.due)}`
+						: ''} · Steuerjahr {row.confirmed ? row.january : row.january - 1}</span
+				>
+				<button class="secondary small"
+					>{row.confirmed
+						? 'Zuordnung zurücknehmen'
+						: `Als Januarmiete für ${row.january} bestätigen`}</button
+				>
+			</form>
+		{/each}
+	</section>
+{/if}
 <Hints hints={data.hints} blockingLabel="Ergebnis prüfen" />
 
 <dl class="card details" aria-label="Ergebnis {data.year}">

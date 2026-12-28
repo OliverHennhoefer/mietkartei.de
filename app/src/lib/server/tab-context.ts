@@ -13,6 +13,7 @@ import {
 	documents,
 	equipment,
 	insurancePolicies,
+	loans,
 	leases,
 	letterTemplates,
 	meters,
@@ -30,6 +31,7 @@ export async function propertyContext(db: Database, accountId: string, propertyI
 			| typeof equipment
 			| typeof billingCircles
 			| typeof insurancePolicies
+			| typeof loans
 			| typeof associationStatements
 			| typeof costItems
 			| typeof propertyShares
@@ -71,6 +73,7 @@ export async function propertyContext(db: Database, accountId: string, propertyI
 			hasCircles: has(billingCircles),
 			multipleUnits: has(units, 1),
 			hasPolicies: has(insurancePolicies),
+			hasLoans: has(loans),
 			hasAssociationStatements: has(associationStatements),
 			hasCostItems: has(costItems),
 			hasShares: has(propertyShares)

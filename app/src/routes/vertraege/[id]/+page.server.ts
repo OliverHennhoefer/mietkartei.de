@@ -1,3 +1,4 @@
+import { assignRentAccount, rentAccounts } from '#lib/server/bank/rent-account.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { stringValues } from '#lib/forms/fields.ts';
 import { formatDate, today } from '#lib/dates.ts';
@@ -22,7 +23,7 @@ import {
 	type LeasePartyRefusal
 } from '#lib/server/leases.ts';
 import { listLedger } from '#lib/server/ledger.ts';
-import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { auditContext, requireOwner, requireUser } from '#lib/server/session.ts';
 import { listTenants } from '#lib/server/tenants.ts';
 import { leaseEndChecks } from '#lib/server/tenant-turnover.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -31,11 +32,12 @@ import type { Actions, PageServerLoad } from './$types';
 // (current rent, balance, deposit) and the persons history and the end of the lease, which are
 // edited here. The end-of-lease checks are skipped until an end date is set.
 export const load: PageServerLoad = async ({ locals, parent, url }) => {
-	const accountId = requireAccount(locals);
+	const { accountId, role } = requireUser(locals);
 	const { lease } = await parent();
 	const date = today();
-	const [persons, ledger, movements, deletion, allTenants, { statements, meters }] =
+	const [banks, persons, ledger, movements, deletion, allTenants, { statements, meters }] =
 		await Promise.all([
+			role === 'owner' ? rentAccounts(locals.db, accountId) : null,
 			listLeasePersons(locals.db, accountId, lease.id),
 			listLedger(locals.db, accountId, lease.id),
 			listDepositMovements(locals.db, accountId, lease.id),
@@ -54,6 +56,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		(party) => party.tenant.id === url.searchParams.get('mieter')
 	);
 	return {
+		banks,
 		persons,
 		editing: editing ?? null,
 		editingParty: editingParty ?? null,
@@ -128,6 +131,11 @@ function partyError(reason: Exclude<LeasePartyRefusal, 'missing'>): [string, str
 			return ['leftOn', 'Der Austritt muss vor dem Vertragsende liegen, nicht vor dem Beginn.'];
 		case 'left-before-joined':
 			return ['leftOn', 'Der Austritt liegt vor dem Eintritt.'];
+		case 'no-main-tenant':
+			return [
+				'leftOn',
+				'Dann fehlt an mindestens einem Tag ein Hauptmieter. Wähle zuerst unter „Bearbeiten“ einen weiteren Hauptmieter aus.'
+			];
 		case 'no-party':
 			return [
 				'leftOn',
@@ -137,6 +145,16 @@ function partyError(reason: Exclude<LeasePartyRefusal, 'missing'>): [string, str
 }
 
 export const actions: Actions = {
+	rentAccount: async ({ request, locals, params }) => {
+		requireOwner(locals);
+		const id = (await request.formData()).get('bankAccountId');
+		if (
+			typeof id !== 'string' ||
+			!(await assignRentAccount(locals.db, auditContext(locals), 'lease', params.id, id || null))
+		)
+			error(404, 'Diese Zuordnung ist nicht möglich.');
+		redirect(303, `/vertraege/${params.id}#mietkonto`);
+	},
 	addParty: async ({ request, locals, params }) => {
 		const result = parseLeasePartyAdd(await request.formData());
 		if (!result.ok) {

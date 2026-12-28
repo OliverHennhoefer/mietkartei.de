@@ -1,4 +1,4 @@
-import { daysBetween, overlap, type DateRange, type IsoDate } from '../dates';
+import { addDays, daysBetween, overlap, type DateRange, type IsoDate } from '../dates';
 import type { MeterKind } from '../server/db/schema';
 
 // Consumption from meter readings. A meter has readings on dates; the value on any other day is
@@ -95,6 +95,16 @@ export function meterPeriod(meter: Meter, period: DateRange): DateRange | undefi
 	return clipped && clipped.start < clipped.end ? clipped : undefined;
 }
 
+// A continuously installed meter has one closing value at the turn of the year.
+// Use it on both sides, even if a 4 January reading falls inside the tolerance
+// only for the new year. Keep an installation or first reading usable on its own.
+function boundary(meter: Meter, date: IsoDate): IsoDate {
+	if (!date.endsWith('-01-01') || date === meter.installedAt || date === meter.removedAt)
+		return date;
+	const previous = addDays(date, -1);
+	return valueAt(meter.readings, previous) ? previous : date;
+}
+
 export type Consumption = {
 	value: number;
 	estimated: boolean;
@@ -113,8 +123,8 @@ const none: Consumption = { value: 0, estimated: false, exact: true, missing: fa
 export function meterConsumption(meter: Meter, from: IsoDate, to: IsoDate): Consumption {
 	const clipped = meterPeriod(meter, { start: from, end: to });
 	if (!clipped) return none;
-	const start = valueAt(meter.readings, clipped.start);
-	const end = valueAt(meter.readings, clipped.end);
+	const start = valueAt(meter.readings, boundary(meter, clipped.start));
+	const end = valueAt(meter.readings, boundary(meter, clipped.end));
 	if (!start || !end) return { value: 0, estimated: false, exact: false, missing: true };
 	return {
 		value: end.value - start.value,
@@ -134,8 +144,8 @@ export function readingsDecrease(meter: Meter, from: IsoDate, to: IsoDate): bool
 	const clipped = meterPeriod(meter, { start: from, end: to });
 	if (!clipped) return false;
 	const readings = sortReadings(meter.readings);
-	const first = boundIndex(readings, clipped.start, 'start');
-	const last = boundIndex(readings, clipped.end, 'end');
+	const first = boundIndex(readings, boundary(meter, clipped.start), 'start');
+	const last = boundIndex(readings, boundary(meter, clipped.end), 'end');
 	if (first === undefined || last === undefined) return false;
 	for (let index = first + 1; index <= last; index++) {
 		if (readings[index].value < readings[index - 1].value) return true;

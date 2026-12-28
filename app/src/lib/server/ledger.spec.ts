@@ -608,7 +608,7 @@ describe('listBalances', () => {
 				lastPaymentDate: null,
 				openSince: '2025-01',
 				openSinceDate: '2025-01-06',
-				lastDue: { date: '2025-02-05', amount: 80000, rent: true }
+				lastDue: { date: '2025-02-05', amount: 80000, rent: true, open: 80000 }
 			},
 			{
 				leaseId,
@@ -619,7 +619,7 @@ describe('listBalances', () => {
 				lastPaymentDate: '2025-02-10',
 				openSince: '2025-02',
 				openSinceDate: '2025-02-05',
-				lastDue: { date: '2025-03-05', amount: 80000, rent: true }
+				lastDue: { date: '2025-03-05', amount: 80000, rent: true, open: 80000 }
 			},
 			{
 				leaseId: overpaid.id,
@@ -630,7 +630,7 @@ describe('listBalances', () => {
 				lastPaymentDate: '2025-01-02',
 				openSince: null,
 				openSinceDate: null,
-				lastDue: { date: '2025-01-06', amount: 80000, rent: true }
+				lastDue: { date: '2025-01-06', amount: 80000, rent: true, open: 0 }
 			}
 		]);
 		expect(await rentRows(foreignLeaseId)).toEqual([]);
@@ -679,7 +679,7 @@ describe('listBalances', () => {
 			lastPaymentDate: '2025-12-10',
 			openSince: '2025-12',
 			openSinceDate: '2025-12-03',
-			lastDue: { date: '2025-12-03', amount: 80000, rent: true }
+			lastDue: { date: '2025-12-03', amount: 80000, rent: true, open: 30000 }
 		});
 
 		const ledger = await listLedger(db, 'a', lease.id, { to: '2025-12-31' });
@@ -832,7 +832,7 @@ describe('listBalances', () => {
 			lastPaymentDate: null,
 			openSince: '2025-01',
 			openSinceDate: '2025-01-06',
-			lastDue: { date: '2025-02-05', amount: 80000, rent: true }
+			lastDue: { date: '2025-02-05', amount: 80000, rent: true, open: 80000 }
 		});
 	});
 

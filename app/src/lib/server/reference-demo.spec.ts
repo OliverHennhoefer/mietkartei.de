@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { referenceCases } from '../domain/reference-cases';
 import { computeStatement } from '../domain/statement';
 import type { Database } from './db';
@@ -8,7 +8,13 @@ import { contextA, seedUnit, testDatabase } from './testing';
 
 let db: Database;
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-06-15T10:00:00Z'));
 	db = await testDatabase();
 });
 

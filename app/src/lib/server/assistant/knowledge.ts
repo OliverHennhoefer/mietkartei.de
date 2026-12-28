@@ -31,7 +31,7 @@ export type KnowledgeChunk = {
 
 /** Characters of the sections one question may bring along, about 3,000 tokens. */
 export const KNOWLEDGE_BUDGET = 12_000;
-/** A section longer than this is cut; the link leads to the rest. */
+/** Maximum length of one independently searchable passage. */
 const CHUNK_MAX = 4_000;
 
 function stripFrontMatter(source: string): { title: string; body: string } {
@@ -53,7 +53,26 @@ export function plainMarkdown(text: string): string {
 		.trim();
 }
 
-/** Splits a page at its second-level headings; the text before the first one is its introduction. */
+/** Prefer complete paragraphs, then lines and words. Keep even a short final passage. */
+function passages(text: string): string[] {
+	const result: string[] = [];
+	while (text.length > CHUNK_MAX) {
+		const prefix = text.slice(0, CHUNK_MAX + 1);
+		let end = prefix.lastIndexOf('\n\n');
+		if (end < 1) end = prefix.lastIndexOf('\n');
+		if (end < 1) end = prefix.lastIndexOf(' ');
+		if (end < 1) {
+			// A single long token can span the whole window. Keep surrogate pairs together.
+			end = text.codePointAt(CHUNK_MAX - 1)! > 0xffff ? CHUNK_MAX - 1 : CHUNK_MAX;
+		}
+		result.push(text.slice(0, end).trimEnd());
+		text = text.slice(end).trimStart();
+	}
+	if (text) result.push(text);
+	return result;
+}
+
+/** Split at second-level headings and use subheadings to give long sections more precise titles. */
 export function chunkPage(source: string, url: string): KnowledgeChunk[] {
 	const { title, body } = stripFrontMatter(source);
 	const heading1 = /^#\s+(.+)$/m.exec(body)?.[1]?.trim();
@@ -67,7 +86,15 @@ export function chunkPage(source: string, url: string): KnowledgeChunk[] {
 			(index === 0 ? part.replace(/^#\s+.+$/m, '') : lines.join('\n')).trim()
 		);
 		if (text.length < 40) return;
-		chunks.push({ page, heading, url, text: text.slice(0, CHUNK_MAX) });
+		const blocks = text.length > CHUNK_MAX ? text.split(/\n(?=### )/) : [text];
+		for (const block of blocks) {
+			const subheading = /^### (.+)\n/.exec(block);
+			const label = subheading ? `${heading} › ${subheading[1]}` : heading;
+			const content = block.slice(subheading?.[0].length ?? 0).trim();
+			for (const passage of passages(content)) {
+				chunks.push({ page, heading: label, url, text: passage });
+			}
+		}
 	});
 	return chunks;
 }

@@ -1,3 +1,4 @@
+import { designatedRent } from './rent-period';
 import {
 	addDays,
 	addMonths,
@@ -13,7 +14,7 @@ import {
 	type IsoDate,
 	type IsoMonth
 } from '../dates';
-import { leaseTenantName } from './addressee';
+import { leaseTenantName, type PartyRoles } from './addressee';
 import { trackedFrom } from './charges';
 import { formatArea, formatNumber } from '../format';
 import { meterKindLabels } from '../labels';
@@ -97,7 +98,7 @@ export type StatementUnit = {
 	heatedArea: number | null;
 };
 
-export type StatementTenant = {
+export type StatementTenant = PartyRoles & {
 	salutation: string | null;
 	/** A tenant that is a company; first and last name are then its contact person. */
 	companyName?: string | null;
@@ -124,9 +125,11 @@ export type LedgerCharge = {
 };
 
 /** A payment on the lease's rent account; positive = received, negative = refunded. */
-export type LedgerPayment = { date: IsoDate; amount: number };
+export type LedgerPayment = { rentPeriod?: IsoMonth | null; date: IsoDate; amount: number };
 
 export type StatementLease = {
+	/** Each lease can have its own beneficiary. Older inputs use the shared sender. */
+	recipient?: Pick<Landlord, 'iban' | 'bankName' | 'paymentHolder'>;
 	id: string;
 	kind: LeaseKind;
 	startDate: IsoDate;
@@ -225,6 +228,7 @@ export type Landlord = {
 	city: string | null;
 	iban: string | null;
 	bankName: string | null;
+	paymentHolder?: string | null;
 };
 
 export type StatementInput = {
@@ -424,8 +428,8 @@ export type LeaseStatement = {
 	 */
 	ownHeatingContract?: boolean;
 	/**
-	 * The letter names one tenant, the family or the main tenant (domain/addressee.ts), who comes
-	 * first in tenants. Absent in results frozen before it existed: their letters name every tenant.
+	 * Use the addressing rules frozen with the tenants (explicit roles or legacy family/main).
+	 * Results frozen before this flag existed name every tenant.
 	 */
 	namesOneTenant?: boolean;
 	prepayments: PrepaymentMonth[];
@@ -1422,7 +1426,13 @@ type LeaseAccumulator = {
  * counts it for the Rückstand: payments and due credits settle the oldest charges first.
  */
 function paidRent(lease: StatementLease, asOf: IsoDate): Map<IsoMonth, number> {
-	let available = 0;
+	const { reserved, total } = designatedRent(lease.charges, lease.payments, asOf, {
+		startDate: lease.startDate,
+		endDate: lease.endDate,
+		ledgerStart: lease.ledgerStart,
+		changes: lease.rentHistory
+	});
+	let available = -total;
 	for (const payment of lease.payments) if (payment.date <= asOf) available += payment.amount;
 	for (const charge of lease.charges) {
 		if (charge.amount < 0 && charge.dueDate !== null && charge.dueDate <= asOf) {
@@ -1436,9 +1446,10 @@ function paidRent(lease: StatementLease, asOf: IsoDate): Map<IsoMonth, number> {
 		.sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.period.localeCompare(b.period));
 	const paid = new Map<IsoMonth, number>();
 	for (const charge of owed) {
-		const part = Math.max(0, Math.min(charge.amount, available));
+		const designated = charge.kind === 'rent' ? (reserved.get(charge.period) ?? 0) : 0;
+		const part = Math.max(0, Math.min(charge.amount - designated, available));
 		available -= part;
-		if (charge.kind === 'rent') paid.set(charge.period, part);
+		if (charge.kind === 'rent') paid.set(charge.period, part + designated);
 	}
 	return paid;
 }
@@ -1503,7 +1514,7 @@ function prepaymentsOf(lease: StatementLease, range: DateRange, asOf: IsoDate): 
 export type ApprovalOptions = {
 	/** The landlord is not to blame for missing the deadline (§ 556 Abs. 3 Satz 3 BGB). */
 	lateApprovalJustified?: boolean;
-	/** For a correction: what the corrected statement still posts for the lease. */
+	/** For a correction, the posting from the latest version delivered in time. */
 	previousPosting?: number;
 };
 
@@ -1512,8 +1523,8 @@ export type ApprovalOptions = {
  * unpaid ones are still charged on the rent account. So the posting is the claim less the unpaid
  * prepayments: together they make up the claim (`posted`), and nothing counts twice. § 556 Abs. 3
  * BGB: after the deadline a residential Nachzahlung is excluded, but not as far as it rests on
- * prepayments the tenant did not pay (BGH VIII ZR 261/06): the posting may not exceed 0 then, for
- * a correction not what the corrected statement still posts. A claim to pay is due 30 days after
+ * prepayments the tenant did not pay (BGH VIII ZR 261/06). The limit is zero or, for a correction,
+ * the posting from the latest version delivered in time. A claim to pay is due 30 days after
  * the statement reached the tenant, so it has no due date yet; a credit is due 30 days after the
  * approval.
  */
@@ -2217,7 +2228,7 @@ export function computeStatement(
 				city: input.property.city
 			},
 			period: { start: period.start, end: period.end, days: periodDays },
-			landlord: input.landlord,
+			landlord: lease.recipient ? { ...input.landlord, ...lease.recipient } : input.landlord,
 			tenants: lease.tenants,
 			units: units.map((unit) => ({ id: unit.id, name: unit.name, floorArea: unit.floorArea })),
 			occupancy: {

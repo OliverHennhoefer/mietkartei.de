@@ -1,4 +1,4 @@
-// Configuration for the cloudflare target (DEPLOY_TARGET=cloudflare). The App workflow deploys it
+// Configuration for the cloudflare target (DEPLOY_TARGET=cloudflare). Production deploys releases
 // to app.mietkartei.de; locally it runs the built app in workerd with a local D1 and R2.
 // adapter-cloudflare sets the Worker and the assets directory, and writes this configuration,
 // resolved for one environment (CLOUDFLARE_ENV), to .svelte-kit/cloudflare/worker/wrangler.json;
@@ -84,8 +84,8 @@
 			"jurisdiction": "eu"
 		}
 	],
-	// The public demo at demo.mietkartei.de, built with CLOUDFLARE_ENV=demo and deployed after the
-	// app. Every visitor gets a throwaway account (DEMO, see src/lib/server/demo-accounts.ts); mails
+	// The public demo at demo.mietkartei.de, built with CLOUDFLARE_ENV=demo on pushes to main.
+	// Every visitor gets a throwaway account (DEMO, see src/lib/server/demo-accounts.ts); mails
 	// stay in the outbox table and are never sent. The deploy job creates the bucket when it is
 	// missing.
 	"env": {

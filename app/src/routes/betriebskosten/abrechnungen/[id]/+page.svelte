@@ -37,6 +37,12 @@
 	const statement = $derived(view.statement);
 	const result = $derived(view.result);
 	const property = $derived(result.property);
+	const unpaidAdvances = $derived(
+		result.leases.reduce((sum, lease) => sum + lease.unpaidPrepayments, 0)
+	);
+	const emptyCredit = $derived(
+		property.items.length === 0 && (property.guthaben > 0 || unpaidAdvances > 0)
+	);
 	const draft = $derived(statement.status === 'draft');
 	const message = $derived(form && 'message' in form ? form.message : undefined);
 	const errors = $derived(form && 'errors' in form ? form.errors : undefined);
@@ -79,6 +85,7 @@
 		amount: byNumber((month) => month.amount),
 		source: byText((month) => (month.source === 'ledger' ? 'Mietkonto' : 'Miethistorie'))
 	});
+	let deliveryDates = $state<Record<string, string>>({});
 	const reversedOnDelivery = $derived(
 		form && 'reversed' in form && typeof form.reversed === 'number' ? form.reversed : 0
 	);
@@ -132,12 +139,18 @@
 {#if message}
 	<Alert tone="danger"><p>{message}</p></Alert>
 {/if}
-{#if reversedOnDelivery > 0}
+{#if reversedOnDelivery < 0}
+	<Alert tone="success"
+		><p>
+			Das Zugangsdatum wurde berichtigt. Die Anpassung um {formatCents(-reversedOnDelivery)} wurde zurückgenommen.
+		</p></Alert
+	>
+{:else if reversedOnDelivery > 0}
 	<Alert tone="warning">
 		<p>
-			Die Abrechnung hat den Mieter erst nach Ablauf der Abrechnungsfrist erreicht; die Nachzahlung
-			ist in Höhe von {formatCents(reversedOnDelivery)} ausgeschlossen (§ 556 Abs. 3 BGB) und wurde auf
-			dem Mietkonto storniert.
+			Die Abrechnung ging nach Ablauf der Frist zu. Das Mietkonto wurde um {formatCents(
+				reversedOnDelivery
+			)} zugunsten des Mieters berichtigt (§ 556 Abs. 3 BGB).
 		</p>
 	</Alert>
 {/if}
@@ -343,6 +356,7 @@
 
 {#each result.leases as lease (lease.leaseId)}
 	{@const frozen = leaseResult(lease.leaseId)}
+	{@const effective = (lease.posted ?? lease.balance) - (frozen?.reversedOnDelivery ?? 0)}
 	{@const reliefLines = lease.lines.filter((line) => line.taxRelief)}
 	<section class="lease card" aria-label="Mietvertrag {unitNames(lease)}">
 		<h3>
@@ -455,13 +469,24 @@
 			</div>
 		</details>
 
+		{#if draft && lease.balance > 0 && !lease.landlord.iban}
+			<Alert tone="warning"
+				><p>
+					Mietkonto oder Kontoinhaber fehlt. Diese Nachzahlung erscheint ohne IBAN und GiroCode.
+					{#if data.role === 'owner'}<a href="/vertraege/{lease.leaseId}#mietkonto"
+							>Mietkonto wählen</a
+						>{/if}
+				</p></Alert
+			>
+		{/if}
 		<p class="balance">
-			<strong>{balanceLabel(lease.balance)}</strong>
-			{#if lease.balance !== 0}
-				<strong><Money cents={Math.abs(lease.balance)} /></strong>
+			<strong>{balanceLabel(effective)}</strong>
+			{#if effective !== 0}
+				<strong><Money cents={Math.abs(effective)} /></strong>
 			{/if}
 			<span class="muted small">
-				(Kosten <Money cents={lease.costsTotal} /> − geleistete Vorauszahlungen <Money
+				({#if effective !== lease.balance}Rechnerisch <Money cents={lease.balance} /> aus
+				{/if}Kosten <Money cents={lease.costsTotal} /> − geleistete Vorauszahlungen <Money
 					cents={lease.prepaymentsTotal}
 				/>)
 			</span>
@@ -471,7 +496,12 @@
 					schon als Soll auf dem Mietkonto, gebucht wird nur der Rest.
 				</span>
 			{/if}
-			{#if lease.posted === 0 && lease.balance > 0}
+			{#if frozen && frozen.reversedOnDelivery > 0}
+				<br /><span class="muted small">
+					Um <Money cents={frozen.reversedOnDelivery} /> zugunsten des Mieters berichtigt. Die Abrechnung
+					ging nach dem {formatDate(lease.deadline)} zu (§ 556 Abs. 3 BGB).
+				</span>
+			{:else if lease.posted === 0 && lease.balance > 0}
 				<br /><span class="muted small">
 					Nicht verlangt: Die Abrechnungsfrist war abgelaufen (§ 556 Abs. 3 BGB).
 				</span>
@@ -480,12 +510,6 @@
 					Verlangt: <Money cents={lease.posted} />; nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3
 					BGB) bleibt es beim rechtzeitig abgerechneten Ergebnis und den nicht geleisteten
 					Vorauszahlungen.
-				</span>
-			{/if}
-			{#if frozen && frozen.reversedOnDelivery > 0}
-				<br /><span class="muted small">
-					Storniert: <Money cents={frozen.reversedOnDelivery} />, die Abrechnung hat den Mieter erst
-					nach dem {formatDate(lease.deadline)} erreicht (§ 556 Abs. 3 BGB).
 				</span>
 			{/if}
 		</p>
@@ -557,29 +581,57 @@
 					{/if}
 					{#if frozen.dueDate}
 						<span class="muted small">fällig am {formatDate(frozen.dueDate)}</span>
-					{:else if (lease.posted ?? lease.balance) > 0}
+					{:else if effective > 0}
 						<span class="muted small">fällig 30 Tage nach Zustellung</span>
 					{/if}
 				</span>
-				<form method="POST" action="?/deliver" class="row deliver" use:enhance>
-					<input type="hidden" name="leaseId" value={lease.leaseId} />
-					<label class="inline">
-						zugestellt am
-						<input
-							type="date"
-							name="deliveredOn"
-							defaultValue={frozen.deliveredOn ?? data.today}
-							aria-label="zugestellt am {unitNames(lease)}"
-							required
-						/>
-					</label>
-					<button type="submit" class="secondary small">Speichern</button>
-					{#if frozen.deliveredOn && frozen.objectionDeadline}
-						<span class="muted small">
-							Einwendungsfrist bis {formatDate(frozen.objectionDeadline)}
-						</span>
-					{/if}
-				</form>
+				{#if !view.superseded}
+					{@const pastDeadline =
+						lease.leaseKind === 'residential' &&
+						data.today > lease.deadline &&
+						!statement.lateApprovalJustified}
+					{@const initial = frozen.deliveredOn ?? (pastDeadline ? '' : data.today)}
+					{@const selected = deliveryDates[lease.leaseId] ?? initial}
+					{@const restores = frozen.reversedOnDelivery > 0 && selected <= lease.deadline}
+					<form method="POST" action="?/deliver" class="row deliver" use:enhance>
+						<input type="hidden" name="leaseId" value={lease.leaseId} />
+						<label class="inline">
+							zugestellt am
+							<input
+								type="date"
+								name="deliveredOn"
+								defaultValue={initial}
+								max={data.today}
+								oninput={(event) => (deliveryDates[lease.leaseId] = event.currentTarget.value)}
+								aria-label="zugestellt am {unitNames(lease)}"
+								required
+							/>
+						</label>
+						{#if pastDeadline}
+							<span class="muted small"
+								>Tatsächlichen Zugang eintragen. Die Frist endete am {formatDate(
+									lease.deadline
+								)}.</span
+							>
+							{#if selected && (restores || (selected > lease.deadline && frozen.reversedOnDelivery === 0 && (statement.correctsId || (lease.posted ?? lease.balance) > lease.unpaidPrepayments)))}
+								{#key selected}
+									<label class="inline">
+										<input type="checkbox" name="confirmDelivery" required />
+										{restores
+											? 'Zugang geprüft. Die Anpassung auf dem Mietkonto wird zurückgenommen.'
+											: 'Zugang geprüft. Eine Nachzahlung kann entfallen oder ein bisheriges Guthaben erhalten bleiben.'}
+									</label>
+								{/key}
+							{/if}
+						{/if}
+						<button type="submit" class="secondary small">Speichern</button>
+						{#if frozen.deliveredOn && frozen.objectionDeadline}
+							<span class="muted small">
+								Einwendungsfrist bis {formatDate(frozen.objectionDeadline)}
+							</span>
+						{/if}
+					</form>
+				{/if}
 			</div>
 		{/if}
 	</section>
@@ -601,7 +653,7 @@
 			label={approveLabel}
 			message={approvalMessage}
 			tone="primary"
-			card={property.late}
+			card={property.late || emptyCredit}
 		>
 			<input type="hidden" name="heating" value={statement.heating ?? ''} />
 			{#if property.late}
@@ -613,9 +665,43 @@
 					<input type="checkbox" name="lateApprovalJustified" />
 					Verspätung nicht zu vertreten
 				</label>
+			{/if}
+			{#if view.reviewPreviousDelivery && view.corrects}
+				<p class="late form-wide">
+					In <a href="/betriebskosten/abrechnungen/{view.corrects.id}"
+						>Version {view.corrects.version}</a
+					>
+					fehlen Zustelldaten. Trage dort vor der Freigabe alle bekannten Daten ein. Danach kannst du
+					diese Version nicht mehr ändern. Nur rechtzeitig zugestellte Abrechnungen zählen für die Korrektur.
+				</p>
+				<label class="inline form-wide">
+					<input type="checkbox" name="previousDeliveriesConfirmed" required />
+					Ich habe alle bekannten Zustelldaten der vorherigen Version eingetragen.
+				</label>
+			{/if}
+			{#if emptyCredit}
+				<p class="late form-wide">
+					Für diesen Zeitraum gibt es keine Belege.
+					{#if property.guthaben > 0}
+						Die Freigabe bucht ein Guthaben von {formatCents(property.guthaben)}.
+					{/if}
+					{#if unpaidAdvances > 0}
+						Die Freigabe verrechnet offene Vorauszahlungen von {formatCents(unpaidAdvances)}.
+					{/if}
+					Prüfe den Zeitraum und ergänze fehlende Belege.
+				</p>
+				<label class="inline form-wide"
+					><input name="emptyConfirmed" type="checkbox" required />Ich habe geprüft, dass für diesen
+					Zeitraum keine Kosten abzurechnen sind.</label
+				>
+			{/if}
+			{#if property.late || emptyCredit}
 				<label class="form-wide">
 					Begründung
-					<textarea name="note" aria-invalid={errors?.note ? 'true' : undefined}></textarea>
+					<textarea
+						name="note"
+						required={emptyCredit}
+						aria-invalid={errors?.note ? 'true' : undefined}></textarea>
 					{#if errors?.note}<span class="error">{errors.note}</span>{/if}
 				</label>
 			{/if}

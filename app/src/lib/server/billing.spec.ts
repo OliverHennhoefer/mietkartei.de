@@ -170,6 +170,11 @@ describe('refusesWrite', () => {
 	it('lets read-only accounts delete the account and secure their sign-in', () => {
 		expect(refusesWrite('expired', 'POST', '/einstellungen/konto', true, 'delete')).toBe(false);
 		expect(refusesWrite('canceled', 'POST', '/einstellungen/profil', true, 'password')).toBe(false);
+		for (const action of ['setup', 'enable', 'regenerate', 'disable']) {
+			expect(refusesWrite('canceled', 'POST', '/einstellungen/sicherheit', true, action)).toBe(
+				false
+			);
+		}
 		expect(refusesWrite('expired', 'POST', '/einstellungen/ki-assistenten', true, 'revoke')).toBe(
 			false
 		);

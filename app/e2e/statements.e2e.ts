@@ -49,6 +49,29 @@ async function approve(page: Page) {
 	await expect(page.getByText('auf den Mietkonten gebucht')).toBeVisible();
 }
 
+test('opens the actual deadline period and keeps its property when the first bill is missing', async ({
+	page
+}) => {
+	const year = Number(berlinToday().slice(0, 4)) - 2;
+	const name = `Fristenhaus ${crypto.randomUUID().slice(0, 8)}`;
+	const { propertyId } = await seedLease(page.request, {
+		property: { name },
+		lease: { startDate: `${year}-01-01` }
+	});
+	await page.goto('/betriebskosten');
+	const due = page
+		.getByRole('list', { name: 'Fällige Abrechnungen' })
+		.getByRole('listitem')
+		.filter({ hasText: `Betriebskostenabrechnung ${year} · ${name}` });
+	await due.getByRole('link', { name: 'Entwurf erstellen' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Neue Abrechnung' });
+	await expect(dialog.getByRole('link', { name: 'Beleg erfassen' })).toHaveAttribute(
+		'href',
+		`/betriebskosten/belege/neu?property=${propertyId}&from=${year}-01-01&to=${year}-12-31`
+	);
+	await expect(dialog.getByLabel('Objekt')).toHaveCount(0);
+});
+
 // One property with one apartment of 72,5 m² rented all of last year at 600 € rent plus 150 + 50 €
 // prepayments, a Grundsteuer of 3.000 € by area and 500 € of non-allocable administration. The
 // tenant paid the rent of January to November, not December's: the statement credits the 11 × 200

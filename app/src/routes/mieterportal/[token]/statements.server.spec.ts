@@ -252,7 +252,10 @@ describe('delivered statements in the tenant portal', () => {
 
 	it('shows the remaining claim after late delivery separately from the original calculation', async () => {
 		vi.setSystemTime(new Date('2027-01-03T10:00:00Z'));
-		const delivery = await setDelivered(db, contextA, statementId, leaseId, '2027-01-02');
+		expect(await setDelivered(db, contextA, statementId, leaseId, '2027-01-02')).toMatchObject({
+			ok: false
+		});
+		const delivery = await setDelivered(db, contextA, statementId, leaseId, '2027-01-02', true);
 		// Twelve unpaid €10 prepayments remain in the claim.
 		expect(delivery).toEqual({ ok: true, reversed: 48000 });
 		expect(await guest(overview)).toMatchObject({
@@ -261,6 +264,17 @@ describe('delivered statements in the tenant portal', () => {
 		expect(await guest(load)).toMatchObject({
 			data: { statement: { balance: 60000, claim: 12000, superseded: false } }
 		});
+		expect(await setDelivered(db, contextA, statementId, leaseId, '2026-12-30', true)).toEqual({
+			ok: true,
+			reversed: -48000
+		});
+		expect(await guest(overview)).toMatchObject({
+			data: { view: { statements: [{ claim: 60000 }] } }
+		});
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { balance: 60000, claim: 60000 } }
+		});
+		expect(await integrityProblems(db)).toEqual([]);
 	});
 
 	it('keeps messages and releases with their version through correction, export and restore', async () => {

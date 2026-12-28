@@ -15,6 +15,7 @@ import {
 	oauthCodes,
 	passwordResets,
 	sessions,
+	userFactors,
 	users,
 	memberships
 } from './db/schema';
@@ -103,6 +104,10 @@ export async function resetPassword(
 			.set({ passwordHash })
 			.where(and(eq(users.id, reset.userId), open)),
 		db.delete(sessions).where(and(eq(sessions.userId, reset.userId), open)),
+		db
+			.update(userFactors)
+			.set({ challengeHash: null, challengeExpires: null })
+			.where(and(eq(userFactors.userId, reset.userId), open)),
 		db.delete(emailChanges).where(and(eq(emailChanges.userId, reset.userId), open)),
 		revokeAllApiKeys(db, reset.userId, open),
 		db.delete(oauthCodes).where(and(eq(oauthCodes.userId, reset.userId), open)),

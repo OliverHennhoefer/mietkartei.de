@@ -1,10 +1,11 @@
-import { and, asc, count, desc, eq, gte, isNull, lte, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, sql, sum } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
+import { isConflictError } from './db/errors';
 import { discardFiles } from './document-safety';
 import {
 	associationStatements,
@@ -154,6 +155,9 @@ export async function storeDocument(
 		links?: DocumentLinks;
 		/** Set only by the photo upload on the lease's Übergabe tab. */
 		handoverId?: string;
+		/** Optional SHA-256 hex digest and JSON draft when stored via the receipt inbox. */
+		contentHash?: string | null;
+		receiptDraft?: string | null;
 		/** The id of the new document, e.g. the requestId of an API call; a new UUID if left out. */
 		id?: string;
 	},
@@ -212,6 +216,8 @@ export async function storeDocument(
 				taskId: links.taskId ?? null,
 				handoverId: input.handoverId ?? null,
 				equipmentId: links.equipmentId ?? null,
+				contentHash: input.contentHash ?? null,
+				receiptDraft: input.receiptDraft ?? null,
 				uploadedBy: context.userId
 			}),
 			auditEntry(db, context, 'document', id, 'upload', `Dokument ${name} hochgeladen`),
@@ -287,7 +293,7 @@ export async function expenseReceipts(
 }
 
 /** A document linked to nothing: no record of the account says what it belongs to. */
-const unassigned = [
+export const unlinked = [
 	isNull(documents.propertyId),
 	isNull(documents.unitId),
 	isNull(documents.leaseId),
@@ -298,6 +304,18 @@ const unassigned = [
 	isNull(documents.equipmentId),
 	isNull(documents.taskId)
 ];
+
+/** An unassigned document outside the receipt inbox. */
+export const unassigned = [...unlinked, isNull(documents.receiptDraft)];
+
+/** How many documents wait in the receipt inbox for review. */
+export async function countReceiptDrafts(db: Database, accountId: string): Promise<number> {
+	const [row] = await db
+		.select({ value: count() })
+		.from(documents)
+		.where(and(eq(documents.accountId, accountId), isNotNull(documents.receiptDraft), ...unlinked));
+	return row.value;
+}
 
 /** How many documents wait in the inbox, for the hint on the Dokumente page. */
 export async function countUnassignedDocuments(db: Database, accountId: string): Promise<number> {
@@ -319,9 +337,13 @@ export async function updateDocumentLinks(
 	context: AuditContext,
 	documentId: string,
 	links: Omit<DocumentLinks, 'taskId' | 'equipmentId'>
-): Promise<{ ok: true } | { ok: false; reason: 'missing' | 'unknown-link' | 'property-locked' }> {
+): Promise<
+	| { ok: true }
+	| { ok: false; reason: 'missing' | 'unknown-link' | 'property-locked' | 'draft-locked' }
+> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
+	if (document.receiptDraft !== null) return { ok: false, reason: 'draft-locked' };
 	// Saving the same assignment must keep existing receipt grants.
 	if (
 		linkTables.every(
@@ -344,7 +366,22 @@ export async function updateDocumentLinks(
 	if (!(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
-	await runBatch(db, [
+	const costItemChanged = document.costItemId !== (links.costItemId ?? null);
+	const statements = [
+		// Intake can claim a loose document after the read above. Like the bank status guard,
+		// a conflicting row hits its own primary key and rolls back the entire assignment.
+		db.insert(documents).select(
+			db
+				.select()
+				.from(documents)
+				.where(
+					and(
+						eq(documents.accountId, context.accountId),
+						eq(documents.id, documentId),
+						isNotNull(documents.receiptDraft)
+					)
+				)
+		),
 		// A receipt approved for a particular statement line must never follow a reassignment.
 		db
 			.delete(statementReceiptShares)
@@ -376,6 +413,7 @@ export async function updateDocumentLinks(
 				tenantId: links.tenantId ?? null,
 				costItemId: links.costItemId ?? null,
 				expenseId: links.expenseId ?? null,
+				...(costItemChanged ? { invoiceKey: null, invoiceNumber: null } : {}),
 				// Decided on the row as it is at the update, so a share in the meantime cannot follow
 				// the document to another lease.
 				sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`,
@@ -391,7 +429,18 @@ export async function updateDocumentLinks(
 			'update',
 			`Zuordnung von Dokument ${document.name} geändert`
 		)
-	]);
+	];
+	try {
+		await runBatch(db, statements);
+	} catch (error) {
+		if (
+			isConflictError(error) &&
+			(await getDocument(db, context.accountId, documentId))?.receiptDraft
+		) {
+			return { ok: false, reason: 'draft-locked' };
+		}
+		throw error;
+	}
 	return { ok: true };
 }
 

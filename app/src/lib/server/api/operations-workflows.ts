@@ -19,6 +19,7 @@ import {
 } from '../db/schema';
 import { listExpenses } from '../expenses';
 import { getApplicant, getLetting } from '../lettings';
+import { listLoans } from '../loans';
 import { getCategory, getCostItem, getKey } from '../operating-costs';
 import { getMeter } from '../operating-costs/meters';
 import { getProperty } from '../properties';
@@ -849,13 +850,23 @@ const propertyOperations: Operation[] = [
 		fields: {
 			propertyId: id('property'),
 			acquisitionCost: cents('Purchase price including incidental costs.'),
-			loanAmount: cents('The loan taken out for it.')
+			loanAmount: cents('The loan amount for properties without individual loan plans.')
 		},
 		required: ['propertyId'],
 		route: '/auswertung/rendite',
 		action: 'financing',
-		current: ({ db, caller }, input) =>
-			getProperty(db, caller.user.accountId, String(input.propertyId))
+		current: async ({ db, caller }, input) => {
+			const propertyId = String(input.propertyId);
+			const { accountId } = caller.user;
+			if (input.loanAmount !== undefined && (await listLoans(db, accountId, propertyId)).length) {
+				throw new ApiError(
+					400,
+					'invalid_input',
+					'This property has individual loan plans. Omit "loanAmount" and edit the loans under Finanzierung.'
+				);
+			}
+			return getProperty(db, accountId, propertyId);
+		}
 	})
 ];
 

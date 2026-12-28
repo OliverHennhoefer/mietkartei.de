@@ -24,6 +24,11 @@
 </script>
 
 <PageHeader title="Dokumente" />
+<div class="toolbar">
+	<a class="button secondary" href="/betriebskosten/belege/eingang"
+		>Rechnungen im Belegeingang prüfen</a
+	>
+</div>
 
 {#if data.unassigned > 0 && !data.filter.unassigned}
 	<p class="inbox" role="status">

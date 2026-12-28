@@ -13,6 +13,14 @@ mietkartei meldet sich von selbst, wenn bei einer Frist oder Aufgabe etwas anste
 
 Du richtest alles unter **Einstellungen → Benachrichtigungen** ein. Jeder Zugang stellt seine Hinweise selbst ein, auch Mitverwalter.
 
+## Automatische Fristen anpassen
+
+Unter **Termine & Fristen → Fristen** wählst du einen, drei oder zwölf Monate oder alle berechneten Fristen. Die Auswahl bleibt in diesem Browser auch für **Aufgaben** gespeichert. Überfällige Fristen bleiben sichtbar.
+
+Unter **Erinnerung bearbeiten** kannst du eine Notiz ergänzen, die Erinnerung auf später verschieben oder die Frist ausblenden. Termin und Sichtbarkeit gelten für alle Zugänge des Kontos, auch im Kalender, in der Wochenübersicht und bei Hinweisen. Die Notiz ist nur unter **Fristen** zu sehen. Gesetzliche und vertragliche Termine verschieben sich dadurch nicht. Prüfe deshalb zuerst, ob du bis zum ursprünglichen Datum handeln musst.
+
+Über **Ausgeblendet** findest du ausgeblendete Fristen unabhängig vom Zeitraum. Entferne das Häkchen und speichere, um eine Frist wieder einzublenden. Leere das Datumsfeld, um wieder zum ursprünglichen Termin erinnert zu werden.
+
 ## Wann ein Hinweis kommt
 
 | Frist oder Aufgabe                                          | Vorlauf         | Drei Tage vorher |

@@ -17,6 +17,7 @@ import {
 	saveTaxYear
 } from '#lib/server/tax.ts';
 import { deleteSelfUse, saveSelfUse, saveTreatment } from '#lib/server/tax-allocation.ts';
+import { reviewJanuaryRent, setJanuaryTaxYear } from '#lib/server/tax-rent.ts';
 import { taxYearOf } from './year';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -40,10 +41,40 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		`steuer:${property.id}:${year}`,
 		tax.findings
 	);
-	return { year, tax, hints };
+	const januaryRents = await reviewJanuaryRent(locals.db, accountId, property.id, year);
+	return { year, tax, hints, januaryRents };
 };
 
 export const actions: Actions = {
+	rentYear: async ({ request, locals, params }) => {
+		const fields = await request.formData();
+		const id = formId(fields);
+		const january = Number(fields.get('january'));
+		const mode = fields.get('mode');
+		if (
+			!id ||
+			!Number.isInteger(january) ||
+			january < 1901 ||
+			january > Number(today().slice(0, 4)) + 1 ||
+			(mode !== 'confirm' && mode !== 'undo') ||
+			!(await setJanuaryTaxYear(
+				locals.db,
+				auditContext(locals),
+				params.id,
+				id,
+				january,
+				mode === 'confirm'
+			))
+		) {
+			return fail(400, {
+				form: 'rentYear' as const,
+				message: 'Bitte lade die Steuerübersicht neu und prüfe die Zahlung.'
+			});
+		}
+		const year = taxYearOf(String(fields.get('year') ?? ''), today());
+		redirect(303, `/objekte/${params.id}/steuer?jahr=${year}#januarmiete`);
+	},
+
 	selfUse: async ({ request, locals, params }) => {
 		const formData = await request.formData();
 		const result = parseSelfUse(formData);

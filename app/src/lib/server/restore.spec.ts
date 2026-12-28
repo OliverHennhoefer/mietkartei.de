@@ -1,5 +1,7 @@
 import { eq, getTableName } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { emptyFacts } from '../domain/invoice';
+import { initialFields, invoiceKey } from '../domain/receipt-draft';
 import { resolveAppointmentCode } from './appointment-links';
 import { appointmentBookingByToken, appointmentByCode } from './appointments';
 import { hashToken } from './auth';
@@ -10,9 +12,11 @@ import {
 	appointmentSlots,
 	appointments,
 	auditLog,
+	bankAccounts,
 	documents,
 	expenses,
 	leases,
+	loans,
 	properties,
 	taxSelfUse,
 	taxYears,
@@ -23,6 +27,8 @@ import { storeDocument } from './documents';
 import { exportJson, type ExportData } from './export';
 import { currentSchema } from './export-upgrades';
 import { ensureCharges } from './ledger';
+import { getLease, leaseInputOf } from './leases';
+import { leaseTenantName } from '../domain/addressee';
 import { QUOTAS } from './quotas';
 import { canRestore, gunzipText, restoreDocument, restoredTables, restoreExport } from './restore';
 import { storageKey } from './storage';
@@ -31,6 +37,9 @@ import {
 	contextB,
 	integrityProblems,
 	memoryStorage,
+	seedCostItem,
+	seedLease,
+	seedTenant,
 	seedUnit,
 	testDatabase
 } from './testing';
@@ -73,6 +82,184 @@ async function seedSource() {
 }
 
 describe('restoreExport', () => {
+	it('round trips the roles of a shared lease and reads exports from before party roles', async () => {
+		const { unitId } = await seedUnit(source, 'a');
+		const anna = await seedTenant(source, 'a', { firstName: 'Anna', lastName: 'Blau' });
+		const ben = await seedTenant(source, 'a', { firstName: 'Ben', lastName: 'Blau' });
+		const leaseId = await seedLease(source, 'a', unitId, {
+			tenantIds: [ben, anna],
+			mainTenantIds: [anna, ben],
+			contactTenantId: ben
+		});
+		const data = await collect(source, 'a');
+		expect(await restoreExport(target, contextB, data)).toMatchObject({ ok: true });
+		const restored = (await getLease(target, 'b', leaseId))!;
+		expect(leaseTenantName(restored.tenants)).toBe('Anna Blau, Ben Blau');
+		expect(leaseInputOf(restored).contactTenantId).toBe(ben);
+
+		const old = await collect(source, 'a');
+		old.schema = '0102_paperless_imports';
+		old.tables.leases[0].mainTenantId = ben;
+		for (const row of old.tables.lease_tenants) {
+			delete row.isMainTenant;
+			delete row.isContact;
+		}
+		const olderTarget = await testDatabase();
+		expect(await restoreExport(olderTarget, contextB, old)).toMatchObject({ ok: true });
+		const legacy = (await getLease(olderTarget, 'b', leaseId))!;
+		expect(leaseTenantName(legacy.tenants)).toBe('Familie Blau');
+		expect(legacy.tenants[0].id).toBe(ben);
+		expect(leaseInputOf(legacy).contactTenantId).toBeUndefined();
+	});
+
+	it('carries a legacy recipient from an older export exactly once', async () => {
+		const iban = 'DE89370400440532013000';
+		await source
+			.update(accounts)
+			.set({ landlordName: 'Erika Muster', iban, bankName: 'Mietbank' })
+			.where(eq(accounts.id, 'a'));
+		const older = { ...(await collect(source, 'a')), schema: '0099_property_loans' };
+		expect(await restoreExport(target, contextB, older)).toMatchObject({ ok: true });
+		expect(await target.select().from(bankAccounts)).toMatchObject([
+			{ accountId: 'b', holder: 'Erika Muster', name: 'Mietbank', iban, fromProfile: true }
+		]);
+		await source
+			.insert(bankAccounts)
+			.values({ accountId: 'a', holder: 'GmbH', name: 'Bestehend', iban });
+		const existing = { ...(await collect(source, 'a')), schema: '0099_property_loans' };
+		expect(await restoreExport(target, contextB, existing)).toMatchObject({ ok: true });
+		expect(await target.select().from(bankAccounts)).toMatchObject([
+			{ accountId: 'b', holder: 'GmbH', name: 'Bestehend', iban, fromProfile: false }
+		]);
+	});
+
+	it('does not use a login address as the holder when a profile only had an IBAN', async () => {
+		const iban = 'DE89370400440532013000';
+		await source
+			.update(accounts)
+			.set({ landlordName: null, iban, name: 'owner@example.org' })
+			.where(eq(accounts.id, 'a'));
+		const older = { ...(await collect(source, 'a')), schema: '0099_property_loans' };
+		expect(await restoreExport(target, contextB, older)).toMatchObject({ ok: true });
+		expect(await target.select().from(bankAccounts)).toMatchObject([
+			{ accountId: 'b', holder: '', iban, fromProfile: true }
+		]);
+	});
+
+	it('restores rent accounts before the property and its overriding lease', async () => {
+		const { propertyId, unitId } = await seedUnit(source, 'a');
+		const leaseId = await seedLease(source, 'a', unitId);
+		await source
+			.insert(bankAccounts)
+			.values(
+				['p', 'l'].map((id) => ({ accountId: 'a', id, iban: id, holder: 'Erika', name: id }))
+			);
+		await source
+			.update(properties)
+			.set({ rentBankAccountId: 'p' })
+			.where(eq(properties.id, propertyId));
+		await source.update(leases).set({ rentBankAccountId: 'l' }).where(eq(leases.id, leaseId));
+		expect(await restoreExport(target, contextB, await collect(source, 'a'))).toMatchObject({
+			ok: true
+		});
+		expect(await target.select().from(properties)).toMatchObject([
+			{ accountId: 'b', rentBankAccountId: 'p' }
+		]);
+		expect(await target.select().from(leases)).toMatchObject([
+			{ accountId: 'b', rentBankAccountId: 'l' }
+		]);
+	});
+
+	it('round trips the loan terms and refuses unusable plans before replacing rows', async () => {
+		const { propertyId } = await seedUnit(source, 'a');
+		const plan = {
+			propertyId,
+			bank: 'Bank A',
+			principal: 10000000,
+			disbursementDate: '2024-01-31',
+			annualRate: 3,
+			payment: 60000,
+			fixedUntilDate: '2034-01-31',
+			leadMonths: 6
+		};
+		await source.insert(loans).values({ ...plan, accountId: 'a' });
+		const invalid = await collect(source, 'a');
+		Object.assign(invalid.tables.loans[0], {
+			principal: 0,
+			annualRate: -1,
+			payment: -1,
+			fixedUntilDate: '2023-01-01',
+			leadMonths: 40
+		});
+		expect(await restoreExport(target, contextB, invalid)).toMatchObject({
+			ok: false,
+			reason: 'malformed',
+			fields: expect.arrayContaining([
+				'loans.principal',
+				'loans.annualRate',
+				'loans.payment',
+				'loans.fixedUntilDate',
+				'loans.leadMonths'
+			])
+		});
+		expect(await restoreExport(target, contextB, await collect(source, 'a'))).toMatchObject({
+			ok: true
+		});
+		expect(await target.select().from(loans)).toMatchObject([{ ...plan, accountId: 'b' }]);
+	});
+
+	it('preserves receipt drafts and booked invoice keys and refuses malformed receipt metadata', async () => {
+		const { propertyId } = await seedUnit(source, 'a');
+		const supplier = 'Hof GmbH';
+		const costItemId = await seedCostItem(source, 'a', propertyId, { supplier });
+		const facts = emptyFacts('PDF');
+		const receiptDraft = JSON.stringify({
+			revision: '1',
+			fields: initialFields(facts),
+			facts,
+			hints: []
+		});
+		const key = invoiceKey({ supplier, number: 'H-1' });
+		const file = { accountId: 'a', mimeType: 'application/pdf', size: 10 };
+		await source.insert(documents).values([
+			{
+				...file,
+				name: 'draft.pdf',
+				storageKey: 'a/draft',
+				receiptDraft,
+				contentHash: 'a'.repeat(64)
+			},
+			{
+				...file,
+				name: 'booked.pdf',
+				storageKey: 'a/booked',
+				propertyId,
+				costItemId,
+				invoiceKey: key,
+				invoiceNumber: 'H-1'
+			}
+		]);
+		const data = await collect(source, 'a');
+		const booked = data.tables.documents.find((row) => row.costItemId === costItemId)!;
+		for (const invalid of ['{', '[]', '["hof",""]', 'x'.repeat(651)]) {
+			booked.invoiceKey = invalid;
+			expect(await restoreExport(target, contextB, data)).toMatchObject({
+				ok: false,
+				reason: 'malformed',
+				fields: expect.arrayContaining(['documents.invoiceKey'])
+			});
+		}
+		booked.invoiceKey = key;
+		expect(await restoreExport(target, contextB, data)).toMatchObject({ ok: true });
+		expect(await target.select().from(documents)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ receiptDraft, contentHash: 'a'.repeat(64) }),
+				expect.objectContaining({ invoiceKey: key, costItemId })
+			])
+		);
+		expect(await integrityProblems(target)).toEqual([]);
+	});
+
 	it('carries tax settings with the original payments and rejects impossible shares and terms', async () => {
 		const { propertyId, unitId } = await seedUnit(source, 'a');
 		await source.insert(taxSelfUse).values({ accountId: 'a', unitId, startDate: '2024-12-01' });

@@ -1,10 +1,10 @@
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, like } from 'drizzle-orm';
 import { addDays, addMonths, today as todayInBerlin, type IsoDate } from '../dates';
 import { auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { calendarFeeds, tasks } from './db/schema';
+import { calendarFeeds, notificationStates, tasks } from './db/schema';
 import { listDeadlines, type DeadlineKind } from './deadlines';
 
 // Fristenkalender: a secret link per user that a calendar app subscribes to (iCalendar, RFC 5545).
@@ -76,6 +76,8 @@ export type CalendarEntry = {
 	uid: string;
 	/** The uid without its domain, e.g. "task-<id>"; Hinweise remember entries by it. */
 	key: string;
+	/** Other IDs used for the same statement in earlier mails. */
+	previousKeys?: string[];
 	/** `arrears` only in the Hinweise (arrears-notices.ts), not in the calendar feed. */
 	kind: DeadlineKind | 'task' | 'arrears';
 	date: IsoDate;
@@ -96,31 +98,50 @@ export async function calendarEntries(
 	today: IsoDate = todayInBerlin()
 ): Promise<CalendarEntry[]> {
 	const [deadlines, openTasks] = await Promise.all([
-		listDeadlines(db, accountId, { to: addMonths(today, FEED_MONTHS), today }),
+		listDeadlines(db, accountId, {
+			to: addMonths(today, FEED_MONTHS),
+			today,
+			reminders: 'visible'
+		}),
 		db
 			.select({ id: tasks.id, title: tasks.title, dueDate: tasks.dueDate, note: tasks.note })
 			.from(tasks)
 			.where(and(eq(tasks.accountId, accountId), eq(tasks.done, false), isNotNull(tasks.dueDate)))
 	]);
+	// Keep an ID that this account already uses. Without any saved notices, use the
+	// original subscription ID even after creating a draft or approving a correction.
+	const issued = new Set<string>();
+	if (deadlines.some((row) => (row.calendarHrefs?.length ?? 0) > 1)) {
+		const rows = await db
+			.selectDistinct({ entry: notificationStates.entry })
+			.from(notificationStates)
+			.where(
+				and(
+					eq(notificationStates.accountId, accountId),
+					like(notificationStates.entry, 'deadline-%')
+				)
+			);
+		for (const row of rows) issued.add(row.entry);
+	}
 	const entries: CalendarEntry[] = [];
 	const seen = new Set<string>();
 	for (const deadline of deadlines) {
 		// Stable across requests, so a calendar app updates an entry instead of adding it again;
 		// a deadline that moves (the next notice deadline of a policy) keeps its entry.
-		const key = [
-			deadline.kind,
-			deadline.leaseId,
-			deadline.propertyId,
-			deadline.href,
-			deadline.title
-		];
-		const base = `deadline-${(await hashToken(key.join('|'))).slice(0, 24)}`;
+		const keys = await Promise.all(
+			(deadline.calendarHrefs ?? [deadline.href]).map(async (href) => {
+				const key = [deadline.kind, deadline.leaseId, deadline.propertyId, href, deadline.title];
+				return `deadline-${(await hashToken(key.join('|'))).slice(0, 24)}`;
+			})
+		);
+		const base = keys.find((key) => issued.has(key)) ?? keys[0];
 		let uid = base;
 		for (let index = 2; seen.has(uid); index += 1) uid = `${base}-${index}`;
 		seen.add(uid);
 		entries.push({
 			uid: `${uid}@mietkartei.de`,
 			key: uid,
+			...(keys.length > 1 && { previousKeys: keys.filter((key) => key !== uid) }),
 			kind: deadline.kind,
 			date: deadline.date,
 			title: deadline.title,

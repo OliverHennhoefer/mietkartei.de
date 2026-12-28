@@ -1,3 +1,4 @@
+import { leaseRecipient } from '#lib/server/bank/rent-account.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { firstOfMonth, lastOfMonth, monthOf, today } from '#lib/dates.ts';
 import { defaultPaymentDeadline } from '#lib/domain/reminders.ts';
@@ -61,13 +62,15 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	// ?bearbeiten=<id> opens a manual payment or adjustment in the edit dialog, ?schreiben=<id> a
 	// reminder in its dialog.
 	const editId = url.searchParams.get('bearbeiten');
-	const [details, reminderOverview, landlord, latestPayment, editLine] = await Promise.all([
-		listLedgerLineDetails(locals.db, accountId, lease.id),
-		reminderStateWithReview(locals.db, accountId, lease.id, currentDate),
-		landlordAddress(locals.db, accountId),
-		lastPayment(locals.db, accountId, lease.id),
-		editId ? getEditableLine(locals.db, accountId, lease.id, editId) : undefined
-	]);
+	const [details, reminderOverview, recipient, landlord, latestPayment, editLine] =
+		await Promise.all([
+			listLedgerLineDetails(locals.db, accountId, lease.id),
+			reminderStateWithReview(locals.db, accountId, lease.id, currentDate),
+			leaseRecipient(locals.db, accountId, lease),
+			landlordAddress(locals.db, accountId),
+			lastPayment(locals.db, accountId, lease.id),
+			editId ? getEditableLine(locals.db, accountId, lease.id, editId) : undefined
+		]);
 	const reminders = reminderOverview.state;
 	const reminderId = url.searchParams.get('schreiben');
 
@@ -103,7 +106,8 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		reminders,
 		bankReview: reminderOverview.bankReview,
 		paymentDeadlineDefault: defaultPaymentDeadline(currentDate),
-		landlordComplete: landlord.complete
+		landlordComplete: landlord.complete,
+		missingBank: !recipient.iban
 	};
 };
 

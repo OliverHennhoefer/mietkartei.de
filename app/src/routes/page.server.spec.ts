@@ -18,7 +18,9 @@ import { GET as health } from './health/+server';
 import { actions as balanceActions, load as loadBalances } from './mietkonto/+page.server';
 import { load as loadLayout } from './+layout.server';
 import { load as loadTasks } from './aufgaben/+page.server';
-import { load as loadDeadlines } from './fristen/+page.server';
+import { calendarEntries } from '#lib/server/calendar.ts';
+import { listDeadlines, occurrence } from '#lib/server/deadlines.ts';
+import { actions as deadlineActions, load as loadDeadlines } from './fristen/+page.server';
 import { load } from './+page.server';
 
 // The start page, the root layout, the balances of all leases and the health check.
@@ -249,6 +251,71 @@ describe('start page reminders', () => {
 });
 
 describe('fristen', () => {
+	it('remembers the range on both screens and always includes overdue dates', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		await seedLease(db, 'a', unitId, {
+			startDate: '2025-01-01',
+			endDate: '2028-07-01',
+			securityDeposit: 90000
+		});
+		const cookies = new Map<string, string>();
+		const range = (months: string) =>
+			run(loadDeadlines, { cookies, url: `/fristen?zeitraum=${months}` });
+		expect(await range('1')).toMatchObject({
+			data: {
+				months: '1',
+				deadlines: expect.arrayContaining([expect.objectContaining({ overdue: true })])
+			}
+		});
+		expect(await run(loadTasks, { cookies })).toMatchObject({ data: { months: '1' } });
+		expect(await range('alle')).toMatchObject({
+			data: { deadlines: expect.arrayContaining([expect.objectContaining({ date: '2028-07-01' })]) }
+		});
+		expect(await range('1000')).toMatchObject({ data: { months: '12' } });
+	});
+
+	it('moves one reminder, keeps the actual deadline and restores a hidden reminder', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		await seedLease(db, 'a', unitId, { startDate: '2025-01-01', endDate: '2026-06-30' });
+		const actual = async () => (await listDeadlines(db, 'a')).find((d) => d.kind === 'lease_end')!;
+		const feed = async () =>
+			(await calendarEntries(db, 'a', 'https://example.org')).find((d) => d.kind === 'lease_end');
+		const key = occurrence(await actual());
+		const save = (form: Record<string, string>) =>
+			run(deadlineActions.save, { form: { occurrence: key, ...form } });
+		const uid = (await feed())!.uid;
+		const invalid: Record<string, string>[] = [
+			{ occurrence: 'foreign' },
+			{ remindOn: '2026-06-29' },
+			{ remindOn: '2026-02-31' },
+			{ note: 'x'.repeat(501) }
+		];
+		for (const form of invalid) {
+			expect(await save(form)).toMatchObject({ fail: 400 });
+		}
+		const settings = { remindOn: '2026-07-01', note: '  Abnahme  ' };
+		expect(await save(settings)).toMatchObject({ data: { saved: true } });
+		expect((await actual()).date).toBe('2026-06-30');
+		expect(await feed()).toMatchObject({
+			uid,
+			date: '2026-07-01',
+			description: expect.stringContaining('30.06.2026')
+		});
+		expect(
+			await listDeadlines(db, 'a', { today: '2026-07-01', reminders: 'visible' })
+		).toContainEqual(expect.objectContaining({ kind: 'lease_end', date: '2026-07-01' }));
+		expect(await save({ ...settings, hidden: 'on' })).toMatchObject({ data: { saved: true } });
+		expect(await feed()).toBeUndefined();
+		expect(await run(loadDeadlines, { url: '/fristen?ausgeblendet' })).toMatchObject({
+			data: {
+				hiddenCount: 1,
+				deadlines: [{ occurrence: key, note: 'Abnahme', originalDate: '2026-06-30' }]
+			}
+		});
+		await save({});
+		expect(await feed()).toMatchObject({ uid, date: '2026-06-30' });
+	});
+
 	it('lists the deadlines of the next twelve months', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		await seedLease(db, 'a', unitId, { startDate: '2025-01-01', endDate: '2026-06-30' });

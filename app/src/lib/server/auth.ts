@@ -12,6 +12,7 @@ import {
 	memberships,
 	oauthCodes,
 	sessions,
+	userFactors,
 	users,
 	type Theme,
 	type UserRole
@@ -411,6 +412,10 @@ export async function changePassword(
 	const passwordHash = await hashPassword(input.password);
 	await runBatch(db, [
 		db.update(users).set({ passwordHash }).where(eq(users.id, user.id)),
+		db
+			.update(userFactors)
+			.set({ challengeHash: null, challengeExpires: null })
+			.where(eq(userFactors.userId, user.id)),
 		db.delete(sessions).where(await otherSessions(user.id, input.keepToken)),
 		db.delete(emailChanges).where(eq(emailChanges.userId, user.id)),
 		db.delete(apiKeys).where(eq(apiKeys.userId, user.id)),

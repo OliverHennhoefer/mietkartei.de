@@ -1,6 +1,6 @@
 ---
-title: Dokumentation
-description: "Anleitungen zu mietkartei, der Open-Source-Hausverwaltung und Mietverwaltung für Privatvermieter: ausprobieren, gehostet nutzen, selbst betreiben und mitmachen."
+title: Dokumentation für private Vermieter
+description: "Anleitungen für mietkartei von der ersten Wohnung bis zur Nebenkostenabrechnung. Mietverträge anlegen, Zahlungen zuordnen und die Anlage V vorbereiten."
 hide:
   - navigation
   - toc
@@ -8,33 +8,57 @@ hide:
 
 # Dokumentation
 
-mietkartei ist die Hausverwaltung von Vermietern für Vermieter: Mieten, Bankumsätze und die Betriebskostenabrechnung für private Vermieter an einem Ort, mit nachvollziehbarem Rechenweg zu jedem Betrag.
+Mit mietkartei verwaltest du deine Mietverträge, gleichst Zahlungen mit dem Kontoauszug ab und erstellst die jährliche Nebenkostenabrechnung. Die Anleitungen zeigen dir die Schritte in der App und erklären, wie die Beträge zustande kommen.
 
 ## Loslegen
 
-- **Ausprobieren:** Die [Demo](https://demo.mietkartei.de) legt dir mit einem Klick einen eigenen Beispielbestand an, ohne Anmeldung. Nach 24 Stunden wird alles gelöscht.
-- **Gehostet nutzen:** Unter [app.mietkartei.de](https://app.mietkartei.de) läuft mietkartei ohne eigene Technik für 5 € im Monat oder 45 € im Jahr inklusive Mehrwertsteuer, etwa so viel, wie Cloudflare für den Selbstbetrieb berechnet. Updates spielen wir für dich ein.
-- **Mit KI-Assistenten:** Claude, ChatGPT und andere Assistenten verbindest du über den MCP-Server mit deinem Bestand und fragst dann etwa nach Rückständen oder Fristen. Wie das geht, steht unter [KI-Assistenten anbinden](anleitungen/ki-assistenten.md).
-- **Selbst betreiben:** mietkartei läuft als ein einziger Docker-Container. Wie das geht, steht unter [Selbst hosten](selbst-hosten.md).
+- In der [Demo](https://demo.mietkartei.de) bekommst du ohne Anmeldung einen eigenen Beispielbestand für 24 Stunden.
+- Du kannst mietkartei mit Docker oder im eigenen Cloudflare-Konto [selbst hosten](selbst-hosten.md).
+- Beim [Hosting-Abo](https://app.mietkartei.de) übernehmen wir Einrichtung, Betrieb und Updates. Nach 30 kostenlosen Tagen zahlst du 5 € im Monat oder 45 € im Jahr inklusive Mehrwertsteuer.
 
 ## Erste Schritte in der Anwendung
 
-Nach der Anmeldung führt dich die Startseite Aufgaben durch die ersten Schritte. Du legst ein Objekt mit Einheiten an, erfasst Mieter, Mietvertrag und Kaution, fügst eine Bankverbindung hinzu und prüfst die Kostenarten. Unter **Einstellungen → Datenübernahme** kannst du auch [mit einem Mietvertrag oder einer Vorjahresabrechnung starten](anleitungen/von-excel-umsteigen.md#mit-dokumenten-starten) oder eine Excel- oder CSV-Datei importieren.
+[Lege eine Beispielwohnung an](anleitungen/erste-schritte.md) und prüfe die erste Mietzahlung. Wenn du bereits vermietest, kannst du [mit einem Mietvertrag, einer Vorjahresabrechnung oder einer Excel- oder CSV-Datei starten](anleitungen/von-excel-umsteigen.md).
 
-Danach steht auf Aufgaben alles, was zu tun ist: deine eigenen Aufgaben und Erinnerungen, die mietkartei aus deinen Daten ableitet, etwa Rückstände, nicht zugeordnete Bankumsätze, Kontoauszüge, die länger nicht geladen wurden, und leere Einheiten. Darüber steht die nächste Frist, alle Fristen der nächsten zwölf Monate findest du unter Fristen.
+Nach der Anmeldung zeigt dir **Aufgaben** die ersten Schritte, später zum Beispiel Mietrückstände, offene Bankumsätze und leer stehende Einheiten. Unter **Termine & Fristen → Fristen** wählst du einen, drei oder zwölf Monate oder alle berechneten Fristen. Die [Auswahl und deine Erinnerungen](anleitungen/benachrichtigungen.md#automatische-fristen-anpassen) gelten auch für **Aufgaben**.
 
-Bei Objekten, Mietverträgen und unter **Bank** findest du weitere Reiter unter **Mehr**. Sobald du zum Beispiel die erste Versicherung eines Objekts erfasst hast, siehst du **Versicherungen** dort direkt. Bei einem Mietvertrag mit vereinbarter Kaution erscheint **Kaution** sofort. **CO₂** steht direkt am Vertrag, wenn der Mieter selbst mit dem Versorger abrechnet. Frühere Einträge bleiben auch nach einer Vertragsänderung sichtbar.
+Fehlt ein Reiter? Schau bei Objekten, Mietverträgen und unter **Bank** zuerst unter **Mehr** nach. Sobald du etwa die erste Versicherung eines Objekts erfasst hast, siehst du **Versicherungen** dort direkt.
 
 ## Anleitungen
 
-- [Nebenkostenabrechnung](anleitungen/nebenkostenabrechnung.md): von den Belegen bis zum PDF für jeden Mieter.
-- [Umlageschlüssel](anleitungen/umlageschluessel.md): welcher Schlüssel für welche Kostenart passt.
-- [Kontoauszüge importieren](anleitungen/kontoauszuege-importieren.md): Mietzahlungen per camt.053 oder CSV zuordnen.
-- [Von Excel umsteigen](anleitungen/von-excel-umsteigen.md): Objekte, Mieter, Verträge und Zahlungen per CSV übernehmen.
-- [Briefe und Serienbriefe](anleitungen/serienbriefe.md) mit Vorlagen schreiben und je Mietvertrag als PDF ablegen.
-- [Wartungen und Prüfungen](anleitungen/wartung.md) planen, Aufträge und Nachweise beim Gerät ablegen.
-- [Benachrichtigungen einrichten](anleitungen/benachrichtigungen.md): Hinweise zu Fristen und Aufgaben per E-Mail, als Mitteilung auf Handy und Computer oder per Webhook, etwa an n8n oder Home Assistant.
-- [KI-Assistenten anbinden](anleitungen/ki-assistenten.md): Claude, ChatGPT und andere Assistenten über den MCP-Server mit deinen Daten verbinden.
+### Immobilien und Mietverhältnisse
+
+- [Neuvermietung](anleitungen/neuvermietung.md) mit Besichtigungsterminen, Selbstauskunft und Übergabe organisieren
+- [Mietvertrag anlegen und Miete erhöhen](anleitungen/mietvertrag.md) bei fester Miete, Index- oder Staffelmiete
+- [Mietkaution buchen und abrechnen](anleitungen/kaution.md) mit Raten, Zinsen und Einbehalten
+- [Eigentumswohnung vermieten](anleitungen/eigentumswohnung.md) und die Hausgeldabrechnung der WEG prüfen
+
+### Finanzen und Buchhaltung
+
+- [Mietkonto prüfen](anleitungen/mietkonto.md), Rückstände klären und Mahnungen erstellen
+- [Kontoauszüge importieren](anleitungen/kontoauszuege-importieren.md), Umsätze zuordnen und Buchungen für DATEV exportieren
+- [Rendite und Cashflow nachvollziehen](anleitungen/rendite-und-finanzierung.md) und die Anschlussfinanzierung planen
+
+### Nebenkosten und Steuern
+
+- [Nebenkostenabrechnung erstellen](anleitungen/nebenkostenabrechnung.md), vom ersten Beleg bis zum PDF für jeden Mieter
+- [Umlageschlüssel wählen](anleitungen/umlageschluessel.md) und Kosten nach Wohnfläche, Personen oder Verbrauch verteilen
+- [Anlage V vorbereiten](anleitungen/steuer.md) und das Steuerberaterpaket herunterladen
+
+### Organisation und Mieterkommunikation
+
+- [Mieterportal einrichten](anleitungen/mieterportal.md) für Abrechnungen, Belegeinsicht, Zählerstände und Schäden
+- [Termine per Link oder QR-Code vergeben](anleitungen/terminvergabe.md)
+- [Wartungen und Prüfungen planen](anleitungen/wartung.md) und Nachweise beim Gerät ablegen
+- [Briefe und Serienbriefe schreiben](anleitungen/serienbriefe.md) und als PDF speichern
+- [Dokumente zuordnen und aus Paperless-ngx übernehmen](anleitungen/dokumente.md)
+- [Benachrichtigungen einrichten](anleitungen/benachrichtigungen.md) per E-Mail, Push oder Webhook
+
+### Zugänge, KI und Daten
+
+- [Zugänge verwalten](anleitungen/zugaenge.md), Mitverwalter einladen und die Zwei-Faktor-Authentifizierung einrichten
+- [KI-Assistenten nutzen](anleitungen/ki-assistenten.md) in der App oder mit Claude und ChatGPT über den MCP-Server
+- [Daten und Dokumente exportieren](anleitungen/umziehen.md) und zwischen zwei Installationen umziehen
 
 ## Hilfe und Mitmachen
 

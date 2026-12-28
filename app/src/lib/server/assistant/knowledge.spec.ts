@@ -33,6 +33,41 @@ describe('knowledge', () => {
 		).toBe('Ohne Konto:\n    Siehe Rechner.');
 	});
 
+	it('keeps the subsections at the end of long pages with their source and parent heading', () => {
+		const paragraph = 'Eine vollständige Beschreibung der Ausgabe. '.repeat(60).trim();
+		const chunks = chunkPage(
+			`# Steuer\n## Werbungskosten\n${paragraph}\n\n${paragraph}\n\n### Darlehen\nRestschuld prüfen.`,
+			'https://docs.example/steuer/'
+		);
+		expect(chunks.map((chunk) => chunk.text)).toEqual([paragraph, paragraph, 'Restschuld prüfen.']);
+		expect(chunks[2]).toMatchObject({
+			page: 'Steuer',
+			heading: 'Werbungskosten › Darlehen',
+			url: 'https://docs.example/steuer/'
+		});
+	});
+
+	it('splits long lines at words and keeps even the short tail of an unbroken string', () => {
+		const words = 'Abrechnung '.repeat(450).trim();
+		const parts = chunkPage(words, 'u').map((chunk) => chunk.text);
+		expect(parts.join(' ')).toBe(words);
+		expect(parts).toHaveLength(2);
+		const token = 'x'.repeat(3999) + '🏠' + 'y'.repeat(4000);
+		const pieces = chunkPage(token, 'u').map((chunk) => chunk.text);
+		expect(pieces.join('')).toBe(token);
+		expect(pieces.map((piece) => piece.length)).toEqual([3999, 4000, 2]);
+	});
+
+	it('retrieves the loan instructions beyond the old cut-off within the same budget', () => {
+		const found = relevantKnowledge('Restschuld Zinsbindung Anschlussfinanzierung');
+		expect(found.some((chunk) => chunk.text.includes('Restschuld'))).toBe(true);
+		expect(found.length).toBeLessThanOrEqual(6);
+		expect(found.reduce((sum, chunk) => sum + chunk.text.length, 0)).toBeLessThanOrEqual(
+			KNOWLEDGE_BUDGET
+		);
+		expect(knowledge().every((chunk) => chunk.text.length <= 4000)).toBe(true);
+	});
+
 	it('keeps autolinks, placeholders and comparisons intact', () => {
 		expect(plainMarkdown('Öffne <http://localhost:3000>, prüfe `t=<Zeitpunkt>` und x < 300.')).toBe(
 			'Öffne <http://localhost:3000>, prüfe `t=<Zeitpunkt>` und x < 300.'

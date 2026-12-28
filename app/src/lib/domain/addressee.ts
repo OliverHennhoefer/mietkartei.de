@@ -1,12 +1,10 @@
 import { contactName, personName } from '../format';
 
-// A lease names one tenant: in its letters (window, greeting) and wherever a list names the lease
-// by its tenants. When every tenant of the lease has the same last name, that is the family
-// ("Familie Muster"); else the main tenant, who comes first (mainFirst). The other tenants stay
-// parties to the lease and show on its page. A company is never a family: the letters name the
-// company and greet its contact person.
+// Roles belong to a party on a particular lease, never to the tenant's master record.
+// Older leases and frozen statements have no explicit roles.
+export type PartyRoles = { isMainTenant?: boolean; isContact?: boolean };
 
-export type AddressedTenant = {
+export type AddressedTenant = PartyRoles & {
 	salutation: string | null;
 	firstName: string;
 	lastName: string;
@@ -16,18 +14,20 @@ export type AddressedTenant = {
 const isCompany = (tenant: AddressedTenant) => Boolean(tenant.companyName?.trim());
 
 export type Addressee<T> = {
-	/** The last name all tenants share, null for the main tenant alone. */
 	family: string | null;
-	/** The main tenant, whose address the letters use. */
-	tenant: T;
+	tenants: T[];
 };
 
-/** Who the letters and lists of a lease with these tenants (main tenant first) name. */
+/** Callers supply the parties current on the letter date, in name order for explicit roles. */
 export function addressee<T extends AddressedTenant>(
 	tenants: readonly T[]
 ): Addressee<T> | undefined {
 	const [tenant] = tenants;
 	if (!tenant) return undefined;
+	const named = tenants.filter((party) => party.isMainTenant);
+	if (named.length) return { family: null, tenants: named };
+
+	// Legacy leases put the original main tenant first and may address a family.
 	const lastName = tenant.lastName.trim();
 	const family =
 		tenants.length > 1 &&
@@ -36,56 +36,55 @@ export function addressee<T extends AddressedTenant>(
 		tenants.every(
 			(other) => other.lastName.trim().toLocaleLowerCase('de') === lastName.toLocaleLowerCase('de')
 		);
-	return { family: family ? lastName : null, tenant };
+	return { family: family ? lastName : null, tenants: [tenant] };
 }
 
-/** The tenants as a list names the lease: "Familie Muster" or "Erika Muster"; empty for none. */
+/** Try the contact's address first without changing the order or names on the letter. */
+export function contactOrder<T extends AddressedTenant>(tenants: readonly T[]): T[] {
+	// Do not use an unselected party's address just because a main tenant has none.
+	return tenants
+		.filter((tenant) => tenant.isContact || tenant.isMainTenant !== false)
+		.sort((a, b) => Number(!!b.isContact) - Number(!!a.isContact));
+}
+
 export function leaseTenantName(tenants: readonly AddressedTenant[]): string {
 	const named = addressee(tenants);
 	if (!named) return '';
-	return named.family ? `Familie ${named.family}` : personName(named.tenant);
+	return named.family ? `Familie ${named.family}` : named.tenants.map(personName).join(', ');
 }
 
-/**
- * The first line of the window: "Familie Muster", "Frau Erika Muster" or the company,
- * "Muster GmbH".
- */
-export function addresseeLine(tenants: readonly AddressedTenant[]): string | undefined {
-	const named = addressee(tenants);
-	if (!named) return undefined;
-	if (named.family) return `Familie ${named.family}`;
-	if (isCompany(named.tenant)) return personName(named.tenant);
-	return [named.tenant.salutation, personName(named.tenant)].filter(Boolean).join(' ');
+function nameLine(tenant: AddressedTenant): string {
+	if (isCompany(tenant)) return personName(tenant);
+	return [tenant.salutation, personName(tenant)].filter(Boolean).join(' ');
 }
 
-/**
- * The name lines of the window: the addressee line, and for a company its contact person,
- * "z. Hd. Frau Erika Muster". Empty for no tenants.
- */
+/** One name line per recipient, followed by a company's contact person where applicable. */
 export function addresseeLines(tenants: readonly AddressedTenant[]): string[] {
 	const named = addressee(tenants);
-	const line = addresseeLine(tenants);
-	if (!named || !line) return [];
-	if (named.family || !isCompany(named.tenant)) return [line];
-	const contact = [named.tenant.salutation, contactName(named.tenant)].filter(Boolean).join(' ');
-	return contact ? [line, `z. Hd. ${contact}`] : [line];
+	if (!named) return [];
+	if (named.family) return [`Familie ${named.family}`];
+	return named.tenants.flatMap((tenant) => {
+		const line = nameLine(tenant);
+		if (!isCompany(tenant)) return [line];
+		const contact = [tenant.salutation, contactName(tenant)].filter(Boolean).join(' ');
+		return contact ? [line, `z. Hd. ${contact}`] : [line];
+	});
 }
 
-/**
- * "Guten Tag Familie Muster,", "Guten Tag Frau Muster," or "Guten Tag Erika Muster,": the letters
- * to tenants address them formally ("Sie"); "Guten Tag" keeps the greeting plain rather than the
- * stiff "Sehr geehrte".
- */
+/** Include first names when greeting several people, even when surnames match. */
 export function greeting(tenants: readonly AddressedTenant[]): string {
 	const named = addressee(tenants);
 	if (!named) return 'Guten Tag,';
 	if (named.family) return `Guten Tag Familie ${named.family},`;
-	const salutation = (named.tenant.salutation ?? '').trim();
-	if (salutation === 'Frau' || salutation === 'Herr') {
-		return `Guten Tag ${salutation} ${named.tenant.lastName},`;
-	}
-	// A company is greeted by its contact person.
-	return `Guten Tag ${contactName(named.tenant)},`;
+	const names = named.tenants.map((tenant) => {
+		if (named.tenants.length > 1 && !isCompany(tenant)) return nameLine(tenant);
+		const salutation = (tenant.salutation ?? '').trim();
+		if (salutation === 'Frau' || salutation === 'Herr') {
+			return `${salutation} ${tenant.lastName}`;
+		}
+		return contactName(tenant);
+	});
+	return `Guten Tag ${names.join(', ')},`;
 }
 
 /** The tenants (or their rows) with the main tenant first, the others in their order. */

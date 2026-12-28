@@ -155,16 +155,14 @@ describe('parseProfile', () => {
 });
 
 describe('parseLandlord', () => {
-	it('turns empty fields into null and normalizes the IBAN', () => {
+	it('turns empty fields into null and ignores obsolete profile bank fields', () => {
 		expect(parseLandlord(formDataOf({}))).toEqual({
 			ok: true,
 			data: {
 				landlordName: null,
 				street: null,
 				postalCode: null,
-				city: null,
-				iban: null,
-				bankName: null
+				city: null
 			}
 		});
 		expect(
@@ -184,14 +182,12 @@ describe('parseLandlord', () => {
 				landlordName: 'Erika Vermieter',
 				street: 'Hauptstraße 1',
 				postalCode: '10115',
-				city: 'Berlin',
-				iban: 'DE89370400440532013000',
-				bankName: 'Musterbank'
+				city: 'Berlin'
 			}
 		});
 	});
 
-	it('rejects a postal code without five digits and an IBAN with a wrong checksum', () => {
+	it('rejects a postal code without five digits', () => {
 		expect(
 			parseLandlord(
 				formDataOf({ postalCode: '1011', city: 'Berlin', iban: 'DE89370400440532013001' })
@@ -199,8 +195,7 @@ describe('parseLandlord', () => {
 		).toMatchObject({
 			ok: false,
 			errors: {
-				postalCode: 'Die Postleitzahl hat fünf Ziffern.',
-				iban: 'Bitte gib eine gültige IBAN an.'
+				postalCode: 'Die Postleitzahl hat fünf Ziffern.'
 			},
 			values: { postalCode: '1011', city: 'Berlin' }
 		});

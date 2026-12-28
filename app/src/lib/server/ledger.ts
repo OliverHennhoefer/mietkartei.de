@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import {
 	dayOf,
@@ -17,6 +17,7 @@ import {
 	type ChargeTerm,
 	type ExpectedCharge
 } from '../domain/charges';
+import { designatedRent } from '../domain/rent-period';
 import { openItems, type DueCharge } from '../domain/reminders';
 import type { RentChange } from '../domain/rents';
 import { reconcileStatementCredits } from '../domain/statement-payouts';
@@ -61,6 +62,19 @@ export type ChargeSync = { inserted: number; updated: number; removed: number };
 
 /** A lease as the rent charges see it: its term, due day and state, and its rent history. */
 export type ChargeLease = ChargeTerm & { id: string; changes: readonly RentChange[] };
+
+// The same calculation as the ledger, limited to a single month and without a write.
+export function rentChargeForMonth(lease: ChargeLease, period: IsoMonth): ExpectedCharge | null {
+	const start = trackedFrom(lease);
+	const first = firstOfMonth(period);
+	return (
+		expectedRentCharges(
+			{ ...lease, ledgerStart: start > first ? start : first },
+			lease.changes,
+			period
+		)[0] ?? null
+	);
+}
 
 // The reads of the sync take the ids of the leases they are about, or none for every lease of the
 // account. They do not depend on each other, so each caller runs them side by side.
@@ -446,6 +460,7 @@ export async function deleteCharge(
 }
 
 export type PaymentInput = {
+	rentPeriod?: IsoMonth | null;
 	leaseId: string;
 	date: IsoDate;
 	/** Positive = received from the tenant, negative = refunded. */
@@ -473,6 +488,7 @@ export function paymentEntry(
 		amount: input.amount,
 		source: input.source,
 		bankTransactionId: input.bankTransactionId ?? null,
+		rentPeriod: input.rentPeriod ?? null,
 		contraAccountId: input.contraAccountId ?? null,
 		note: input.note ?? null
 	});
@@ -599,7 +615,10 @@ export async function updatePayment(
 	if (payment.bankTransactionId) return 'from-bank';
 	if (payment.settlementId) return 'from-settlement';
 	await runBatch(db, [
-		db.update(payments).set(input).where(ofAccount),
+		db
+			.update(payments)
+			.set({ ...input, taxRentYear: null })
+			.where(ofAccount),
 		auditEntry(db, context, 'lease', payment.leaseId, 'update', paymentSummary(input, 'geändert'))
 	]);
 	return 'updated';
@@ -792,17 +811,21 @@ export type LeaseBalance = {
 	openSinceDate: IsoDate | null;
 	/**
 	 * The newest charge due by `asOf` (no credit, no refund): its due date, amount and whether it
-	 * is a month's rent. Since payments settle the oldest charges first, a Rückstand of at least
-	 * its amount means it is not paid at all. Null when nothing was due yet.
+	 * is a month's rent, with the amount still open on that date. Null when nothing was due yet.
 	 */
-	lastDue: { date: IsoDate; amount: number; rent: boolean } | null;
+	lastDue: { date: IsoDate; amount: number; rent: boolean; open: number } | null;
 };
 
 type BalanceCharge = Pick<
 	typeof rentCharges.$inferSelect,
 	'id' | 'kind' | 'amount' | 'dueDate' | 'referenceId' | 'reversesChargeId'
 >;
-type BalancePayment = { date: IsoDate; amount: number; note?: string | null };
+type BalancePayment = {
+	rentPeriod?: IsoMonth | null;
+	date: IsoDate;
+	amount: number;
+	note?: string | null;
+};
 
 /** The newest positive charge due by `asOf`, excluding refunds. */
 function lastDueCharge(charges: readonly BalanceCharge[], asOf: IsoDate): LeaseBalance['lastDue'] {
@@ -810,9 +833,10 @@ function lastDueCharge(charges: readonly BalanceCharge[], asOf: IsoDate): LeaseB
 	for (const charge of charges) {
 		if (charge.amount <= 0 || !charge.dueDate || charge.dueDate > asOf) continue;
 		if (!last || charge.dueDate > last.date) {
-			last = { date: charge.dueDate, amount: charge.amount, rent: charge.kind === 'rent' };
+			last = { open: 0, date: charge.dueDate, amount: charge.amount, rent: charge.kind === 'rent' };
 		} else if (charge.dueDate === last.date) {
 			last = {
+				open: 0,
 				date: last.date,
 				amount: last.amount + charge.amount,
 				rent: last.rent && charge.kind === 'rent'
@@ -828,15 +852,17 @@ function lastDueCharge(charges: readonly BalanceCharge[], asOf: IsoDate): LeaseB
  * The overview needs no labels and can skip reading the notes of the whole account.
  */
 export function ledgerOpenItems(
-	charges: readonly (BalanceCharge & { label?: string })[],
+	charges: readonly (BalanceCharge & { label?: string; period?: IsoMonth })[],
 	payments: readonly BalancePayment[],
-	asOf: IsoDate
+	asOf: IsoDate,
+	lease?: ChargeLease
 ) {
 	const remaining = reconcileStatementCredits(charges, payments);
-	const due: DueCharge[] = remaining.charges.map(({ label, dueDate, amount }) => ({
+	const { reserved, total } = designatedRent(remaining.charges, remaining.payments, asOf, lease);
+	const due: DueCharge[] = remaining.charges.map(({ label, dueDate, amount, kind, period }) => ({
 		label: label ?? '',
 		dueDate,
-		amount
+		amount: amount - (kind === 'rent' && period ? (reserved.get(period) ?? 0) : 0)
 	}));
 	let received = 0;
 	let lastPaymentDate: IsoDate | null = null;
@@ -854,8 +880,14 @@ export function ledgerOpenItems(
 			if (!lastPaymentDate || payment.date > lastPaymentDate) lastPaymentDate = payment.date;
 		}
 	}
-	const items = openItems(due, received, asOf);
-	return { items, lastPaymentDate, lastDue: lastDueCharge(remaining.charges, asOf) };
+	const items = openItems(due, received - total, asOf);
+	const lastDue = lastDueCharge(remaining.charges, asOf);
+	if (lastDue)
+		lastDue.open = items.reduce(
+			(sum, item) => sum + (item.dueDate === lastDue.date ? item.open : 0),
+			0
+		);
+	return { items, lastPaymentDate, lastDue };
 }
 
 /**
@@ -893,7 +925,12 @@ export async function listBalances(
 		forLeases(requested, chargesOf),
 		forLeases(requested, (ids) =>
 			db
-				.select({ leaseId: payments.leaseId, date: payments.date, amount: payments.amount })
+				.select({
+					leaseId: payments.leaseId,
+					date: payments.date,
+					amount: payments.amount,
+					rentPeriod: payments.rentPeriod
+				})
 				.from(payments)
 				.where(
 					and(eq(payments.accountId, accountId), ids ? inArray(payments.leaseId, ids) : undefined)
@@ -909,14 +946,13 @@ export async function listBalances(
 		await runBatch(db, statements);
 		chargeRows = await forLeases(requested, chargesOf);
 	}
-	const leaseIds = chargeLeases.map((lease) => lease.id);
-
 	const chargesByLease = groupByLease(chargeRows);
 	const paymentsByLease = groupByLease(paymentRows);
-	const balances = leaseIds.map((leaseId): LeaseBalance => {
+	const balances = chargeLeases.map((lease): LeaseBalance => {
+		const leaseId = lease.id;
 		const charges = chargesByLease.get(leaseId) ?? [];
 		const payments = paymentsByLease.get(leaseId) ?? [];
-		const { items, lastPaymentDate, lastDue } = ledgerOpenItems(charges, payments, asOf);
+		const { items, lastPaymentDate, lastDue } = ledgerOpenItems(charges, payments, asOf, lease);
 		const openSinceDate = items[0]?.dueDate ?? null;
 		// The overall balance counts every booking, even if it is not due yet.
 		const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
@@ -988,7 +1024,8 @@ export async function lastPayment(
 	const [row] = await db
 		.select({
 			date: payments.date,
-			amount: payments.amount,
+			// The parts of one transfer share a bank id. Manual payments stay separate.
+			amount: sql<number>`sum(${payments.amount}) over (partition by coalesce(${payments.bankTransactionId}, ${payments.id}))`,
 			note: payments.note,
 			source: payments.source
 		})

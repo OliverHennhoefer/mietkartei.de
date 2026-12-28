@@ -112,7 +112,7 @@ Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei.
 
 Passt ein offener Bankumsatz zum Rückstand, stoppt mietkartei die Zahlungserinnerung oder Mahnung auch über die API. [Prüfe den Eingang im Mietkonto](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung). Nur dort kannst du begründen, warum du das Schreiben trotz offener Treffer erstellst.
 
-Nicht erreichbar sind dein Konto und deine Einstellungen, Zugänge für Mitverwalter, das Abo, das Verbinden von Bankkonten mit dem Kontoabruf, die Datenübernahme aus Dateien und Übergabeprotokolle.
+Der Assistent kann [Übergabeprotokolle](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe) zum Mietvertrag lesen. Anlegen und bearbeiten kannst du sie nur in der App. Auch Konto, Einstellungen, Zugänge, Abo, das Einrichten des Bankabrufs und die Datenübernahme aus Dateien bleiben der App vorbehalten.
 
 Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Bei allem anderen schaut der Assistent nach einem Fehler besser erst nach, ob der Eintrag schon da ist. Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
 
@@ -128,7 +128,7 @@ Außerdem gilt:
 
 „Lege für die Lindenstraße eine Terminvergabe zur Heizungswartung an. Plane für nächsten Freitag von 9 bis 12 Uhr alle 15 Minuten einen Termin für je eine Wohnung und gib mir den Buchungslink.“
 
-Dafür braucht der Assistent Schreibrechte. Im Chat der App bestätigst du das Anlegen der Terminvergabe und das Hinzufügen der Zeitfenster einzeln. Unter **Termine & Fristen → Terminvergabe** findest du anschließend die Termine und den Aushang mit QR-Code. Titel, Objektadresse, Kontakt und Hinweis sind für Gäste sichtbar.
+Dafür braucht der Assistent Schreibrechte. Im Chat der App bestätigst du das Anlegen der Terminvergabe und das Hinzufügen der Zeitfenster einzeln. Unter **Termine & Fristen → Terminvergabe** findest du anschließend die Termine und den [Aushang mit QR-Code](terminvergabe.md). Titel, Objektadresse, Kontakt und Hinweis sind für Gäste sichtbar.
 
 Mit Leserechten kann der Assistent nachsehen, welche Termine noch frei sind. Standardmäßig sieht er die Belegung ohne Namen. Er kann die Namen, Kontaktdaten und Hinweise der Gäste mit `includeBookings=true` und den öffentlichen Buchungslink mit `includeBookingUrl=true` getrennt abrufen. Nach dem letzten Zeitfenster oder bei gesperrtem Link erhält er keine Buchungsadresse mehr. Die persönlichen Links zum Verlegen oder Absagen bleiben bei den Gästen.
 
@@ -172,6 +172,8 @@ Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt
 `GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (auf app.mietkartei.de 1 GB oder 2.000 Dokumente je Konto, selbst gehostet ohne Grenze) mit `403`.
+
+Auf deiner eigenen Instanz kannst du PDFs auch [direkt unter Einstellungen → Paperless-ngx holen](../selbst-hosten.md#paperless-ngx). Verwende für dieselben Dokumente nur einen Importweg, damit du keine doppelten Dateien anlegst.
 
 Ein Beispiel für Paperless-ngx: Das Skript holt alle Dokumente mit den Tags „Mietkartei“ und „Posteingang“, lädt sie hoch und entfernt danach nur das Tag „Posteingang“. Das tut es nur, wenn Paperless wirklich ein PDF geliefert und mietkartei den Upload mit `200` oder `201` bestätigt hat; sonst bleibt das Tag und der nächste Lauf versucht es noch einmal. Kann es die Liste aus Paperless nicht laden, bricht es ab. Es braucht `curl`, `jq` und `uuidgen` aus util-linux (unter Linux meist vorhanden, unter macOS nicht). Bricht die Verbindung zu Paperless oder mietkartei ab, beendet sich das Skript; ein späterer Lauf macht dort weiter, ohne etwas doppelt anzulegen. Die Tag-Ids stehen in Paperless-ngx in der Adresse des jeweiligen Tags. `IMPORT_ID` erzeugst du einmal mit `uuidgen` und behältst sie: Aus ihr und der Paperless-Nummer entsteht die `requestId`, so legt auch ein zweiter Lauf nichts doppelt an. Beliefert ein Paperless mehrere mietkartei-Konten, bekommt jedes Konto seine eigene `IMPORT_ID`.
 

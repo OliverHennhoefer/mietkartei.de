@@ -56,6 +56,8 @@ export const actions: Actions = {
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 		const approved = await approveStatement(locals.db, auditContext(locals), params.id, {
 			...result.data,
+			emptyConfirmed: form.get('emptyConfirmed') === 'on',
+			previousDeliveriesConfirmed: form.get('previousDeliveriesConfirmed') === 'on',
 			expectedHeating: String(form.get('heating') ?? '') || null
 		});
 		if (!approved.ok) return fail(400, { message: approved.message });
@@ -78,7 +80,8 @@ export const actions: Actions = {
 
 	deliver: async ({ request, locals, params }) => {
 		await requireStatement(locals, params.id);
-		const result = parseDelivered(await request.formData());
+		const fields = await request.formData();
+		const result = parseDelivered(fields);
 		if (!result.ok) {
 			return fail(400, { message: 'Bitte gib ein gültiges Datum der Zustellung an.' });
 		}
@@ -87,7 +90,8 @@ export const actions: Actions = {
 			auditContext(locals),
 			params.id,
 			result.data.leaseId,
-			result.data.deliveredOn
+			result.data.deliveredOn,
+			fields.get('confirmDelivery') === 'on'
 		);
 		if (!done.ok) return fail(400, { message: done.message });
 		return { delivered: result.data.leaseId, reversed: done.reversed };

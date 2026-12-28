@@ -1,4 +1,5 @@
-import { giroCode, ibanNamedIn, paymentPurpose } from '../domain/girocode';
+import { leaseRecipient, printedIban } from './bank/rent-account';
+import { giroCode, paymentPurpose } from '../domain/girocode';
 import { and, desc, eq } from 'drizzle-orm';
 import { formatDate, today, type IsoDate } from '../dates';
 import {
@@ -23,7 +24,7 @@ import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { payments, paymentReminders, rentCharges, type ReminderLevel } from './db/schema';
 import { getLease } from './leases';
-import { chargeLabel, ensureCharges, ledgerOpenItems } from './ledger';
+import { chargeLabel, ensureCharges, ledgerOpenItems, loadChargeLeases } from './ledger';
 import { assertQuota } from './quotas';
 import { reminderBankReview, type PendingPayment, type ReminderBankReview } from './reminder-bank';
 import { recipientLines } from './rent-adjustments';
@@ -84,11 +85,22 @@ async function loadLeaseLedger(db: Database, accountId: string, leaseId: string)
 			.from(rentCharges)
 			.where(and(eq(rentCharges.accountId, accountId), eq(rentCharges.leaseId, leaseId))),
 		db
-			.select({ date: payments.date, amount: payments.amount, note: payments.note })
+			.select({
+				date: payments.date,
+				amount: payments.amount,
+				note: payments.note,
+				rentPeriod: payments.rentPeriod
+			})
 			.from(payments)
 			.where(and(eq(payments.accountId, accountId), eq(payments.leaseId, leaseId)))
 	]);
+	// Only an advance payment for a month outside the synced ledger needs the contract.
+	const months = new Set(chargeRows.filter((row) => row.kind === 'rent').map((row) => row.period));
+	const [lease] = paymentRows.some((row) => row.rentPeriod && !months.has(row.rentPeriod))
+		? await loadChargeLeases(db, accountId, [leaseId])
+		: [];
 	return {
+		lease,
 		charges: chargeRows.map((row) => ({ ...row, label: chargeLabel(row) })),
 		payments: paymentRows
 	};
@@ -124,7 +136,7 @@ export async function reminderStateWithReview(
 		listReminders(db, accountId, leaseId),
 		currentBaseRates(db, asOf)
 	]);
-	const items = ledgerOpenItems(ledger.charges, ledger.payments, asOf).items;
+	const items = ledgerOpenItems(ledger.charges, ledger.payments, asOf, ledger.lease).items;
 	const bankReview = await reminderBankReview(db, accountId, leaseId, items, asOf);
 	const pendingPayments: PendingPayment[] =
 		bankReview?.matches.map(({ id, bookingDate, amount, source }) => ({
@@ -194,13 +206,13 @@ export async function createReminder(
 	if (input.paymentDeadline <= input.date) {
 		return { ok: false, message: 'Die Zahlungsfrist muss nach dem Datum des Schreibens liegen.' };
 	}
-	const [ledger, reminders, landlord, baseRates] = await Promise.all([
+	const [ledger, reminders, recipient, baseRates] = await Promise.all([
 		loadLeaseLedger(db, context.accountId, leaseId),
 		listReminders(db, context.accountId, leaseId),
-		landlordAddress(db, context.accountId),
+		leaseRecipient(db, context.accountId, lease),
 		currentBaseRates(db, input.date)
 	]);
-	const items = ledgerOpenItems(ledger.charges, ledger.payments, input.date).items;
+	const items = ledgerOpenItems(ledger.charges, ledger.payments, input.date, ledger.lease).items;
 	if (items.length === 0) {
 		return {
 			ok: false,
@@ -210,7 +222,7 @@ export async function createReminder(
 	// A backdated letter must not demand money that has since arrived, even when new rent
 	// has fallen due in the meantime.
 	if (input.date < createdOn) {
-		const stillOpen = ledgerOpenItems(ledger.charges, ledger.payments, createdOn)
+		const stillOpen = ledgerOpenItems(ledger.charges, ledger.payments, createdOn, ledger.lease)
 			.items.filter((item) => item.dueDate <= input.date)
 			.reduce((sum, item) => sum + item.open, 0);
 		const openOnDate = items.reduce((sum, item) => sum + item.open, 0);
@@ -259,9 +271,10 @@ export async function createReminder(
 		tenants: lease.tenants,
 		amount,
 		previous: previous ?? null,
-		iban: landlord.iban,
-		bankName: landlord.bankName,
-		interest: defaultInterest(items, baseRates.rates, input.date).amount
+		iban: recipient.iban,
+		bankName: recipient.bankName,
+		// An unavailable half-year rate must not turn an estimate into a written demand.
+		interest: baseRates.outdated ? 0 : defaultInterest(items, baseRates.rates, input.date).amount
 	});
 	const id = crypto.randomUUID();
 	await runBatch(db, [
@@ -271,6 +284,8 @@ export async function createReminder(
 			leaseId,
 			...input,
 			amount,
+			paymentIban: recipient.iban,
+			paymentHolder: recipient.paymentHolder,
 			items: reminderRows(items),
 			letterText
 		}),
@@ -366,8 +381,8 @@ export async function reminderLetter(
 	const label = reminderLevelLabels[reminder.level];
 	const date = formatDate(reminder.date);
 	const code = giroCode({
-		name: landlord.name,
-		iban: ibanNamedIn(reminder.letterText, landlord.iban),
+		name: reminder.paymentHolder ?? landlord.name,
+		iban: await printedIban(db, accountId, reminder),
 		amount: reminder.amount,
 		purpose: paymentPurpose(
 			`Mietrückstand ${label} vom ${date}`,

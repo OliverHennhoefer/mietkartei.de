@@ -63,9 +63,8 @@ export async function arrearsEntries(
 	const entries: CalendarEntry[] = [];
 	for (const balance of balances) {
 		const lastDue = balance.lastDue!;
-		// Payments settle the oldest charges first, so the newest is unpaid when the Rückstand
-		// covers it; else only an older part is open, told once from the day it fell due.
-		const missed = balance.overdue >= lastDue.amount;
+		// A payment earmarked for the latest month can leave earlier rent open.
+		const missed = lastDue.open >= lastDue.amount;
 		const date = missed ? lastDue.date : balance.openSinceDate!;
 		const expected = paymentExpectedBy(date);
 		if (today < expected) continue;

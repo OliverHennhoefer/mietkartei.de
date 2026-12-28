@@ -76,6 +76,25 @@ describe('valueAt', () => {
 });
 
 describe('meterConsumption', () => {
+	it('shares the interpolated closing value with the new year after a Monday reading', () => {
+		const continuous = meter({
+			readings: [
+				reading('2026-01-01', 1000),
+				reading('2027-01-04', 8360),
+				reading('2027-12-31', 15660)
+			]
+		});
+		const before = meterConsumption(continuous, '2026-01-01', '2026-12-31');
+		const after = meterConsumption(continuous, '2027-01-01', '2027-12-31');
+		expect(before).toMatchObject({ value: 7280, exact: false });
+		expect(after).toMatchObject({ value: 7380, exact: false });
+		expect(before.value + after.value).toBe(15660 - 1000);
+		expect(
+			meterConsumption({ ...continuous, installedAt: '2027-01-01' }, '2027-01-01', '2027-12-31')
+				.value
+		).toBe(7300);
+	});
+
 	it('reads the difference between the values on the two dates, with the three-day rule', () => {
 		// The reading of 31 December 2024 stands in for 1 January: 2000 − 1000.
 		expect(meterConsumption(meter(), '2025-01-01', '2025-12-31')).toEqual({

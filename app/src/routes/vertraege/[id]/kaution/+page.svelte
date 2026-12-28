@@ -330,6 +330,18 @@
 			{#if preview.offset > 0}− Rückstand <Money cents={preview.offset} />{/if}
 			= Auszahlung <strong><Money cents={preview.payout} /></strong>
 		</p>
+		{#if data.missingBank && preview.offset > 0 && arrears > preview.offset}
+			<div class="form-wide">
+				<Alert tone="warning"
+					><p>
+						Mietkonto oder Kontoinhaber fehlt. Das Schreiben enthält keine IBAN und keinen GiroCode.
+						{#if data.role === 'owner'}<a href="/vertraege/{data.lease.id}#mietkonto"
+								>Mietkonto wählen</a
+							>{/if}
+					</p></Alert
+				>
+			</div>
+		{/if}
 		<div class="form-actions">
 			<button type="submit">Kaution abrechnen</button>
 		</div>

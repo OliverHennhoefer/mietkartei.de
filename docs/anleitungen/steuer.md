@@ -15,6 +15,14 @@ Unter **Objekte → Objekt → Steuer** stellt mietkartei für ein Kalenderjahr 
 
 Einnahmen und Ausgaben zählen grundsätzlich in dem Jahr, in dem das Geld geflossen ist (§ 11 EStG). Maßgeblich sind die Zahlungen auf den Mietkonten und deine Ausgaben. Für die AfA und verteilte Erhaltungsaufwendungen zählt jeweils der Jahresbetrag.
 
+## Januarmiete und Zehntagesregel
+
+Überweist ein Mieter die regelmäßige Januarmiete schon Ende Dezember, kann sie steuerlich zum Folgejahr gehören (§ 11 EStG). Prüfe den wirtschaftlichen Zeitraum, den tatsächlichen Zahlungseingang und die vertragliche Fälligkeit. Zahlung und Fälligkeit müssen dafür beide in die Tage vom 22. Dezember bis zum 10. Januar fallen.
+
+Beispiel mit 800 € Monatsmiete und zwölf bezahlten Monaten im Jahr 2026. Am 30.12. kommen weitere 800 € für Januar 2027 an, fällig am 06.01.2027. Unter **Januarmiete und Zehntagesregel** bestätigst du nach deiner Prüfung die Zuordnung zu 2027. Die Steuerübersicht für 2026 weist dann 9.600 € aus. Die zusätzlichen 800 € erscheinen einmal in 2027. PDF, CSV und Steuerberaterpaket übernehmen die Zuordnung. Der Kontoauszug und das Buchungsdatum in DATEV bleiben unverändert.
+
+Der Hinweis erscheint bei passendem Mietmonat oder einem Zahlungseingang in Höhe der Januarmiete. Prüfe den Verwendungszweck vor dem Bestätigen. Eine verspätete Dezemberzahlung mit Fälligkeit Anfang Dezember bleibt im Zahlungsjahr. Mit **Zuordnung zurücknehmen** kannst du die Entscheidung in beiden Jahresansichten ändern. Prüfe nach einer Änderung der Zahlung oder einer neuen Bankzuordnung die Zuordnung erneut. Andere wiederkehrende Einnahmen und Ausgaben prüfst du gesondert mit deiner Steuerberatung.
+
 ## Einnahmen
 
 - **Zeile 15, 18 und 26:** die Kaltmiete, je nach Art der Einheit des Mietvertrags für Wohnungen, Gewerbe oder Stellplätze. Ist im Mietvertrag eine „Miete Garage/Stellplatz“ eingetragen, steht sie in Zeile 26 und die Kaltmiete der Wohnung oder des Gewerbes in Zeile 15 oder 18.
@@ -79,6 +87,12 @@ Für die Abschreibung gibst du einmal je Objekt vier Angaben ein:
 - **AfA-Satz:** meist 2 % im Jahr, für Gebäude, die vor 1925 fertiggestellt wurden, 2,5 %, für Gebäude, die ab 2023 fertiggestellt wurden, 3 %.
 
 ### Darlehen
+
+Unter **Objekte → Finanzierung** (anfangs unter **Mehr**) erfasst du [ein oder mehrere Darlehen](rendite-und-finanzierung.md). Aus dem Sollzins und der monatlichen Rate schätzt mietkartei die Restschuld bis zum Ende der Zinsbindung. Die Rechnung geht von voller Auszahlung und gleichbleibenden Monatsraten aus. Sondertilgungen und spätere Anschlusskonditionen sind nicht eingerechnet. Gib an, wie viele Monate vorher du die Anschlussfinanzierung prüfen möchtest. Bleibt am Ende eine Restschuld, erscheint der Termin unter **Termine & Fristen → Fristen**.
+
+Verschiebst du die Erinnerung über das Ende der Zinsbindung hinaus, bleibt sie bis einschließlich des gewählten Tages sichtbar. Die Berechnung der Restschuld endet weiterhin mit der Zinsbindung.
+
+Unter **Auswertung → Rendite** gilt die Summe der bis zum Stichtag ausgezahlten Darlehen. Die früher dort erfasste Darlehenssumme bleibt gespeichert und gilt wieder, wenn du alle Darlehen des Objekts löschst. Der Kaufpreisfaktor teilt die Anschaffungskosten einschließlich Nebenkosten durch die auf ein Jahr hochgerechnete Kaltmiete. Für den Cashflow zählen ausschließlich die tatsächlichen Buchungen.
 
 Eine Darlehensrate enthält Zinsen und Tilgung. Abziehbar sind nur die Zinsen. Buche die Raten mit der Kategorie **Darlehensrate (Zins und Tilgung)**, etwa aus deinen [Kontoauszügen](kontoauszuege-importieren.md), und trag auf der Seite **Steuer** die Zinsen des Jahres aus der Zinsbescheinigung deiner Bank ein. Bucht deine Bank Zinsen und Tilgung getrennt ab, nimm die Kategorien **Darlehenszinsen** und **Tilgung**.
 

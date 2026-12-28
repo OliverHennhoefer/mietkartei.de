@@ -67,8 +67,10 @@
 					{deadline.overdue ? 'war fällig bis' : 'fällig bis'}
 					{formatDate(deadline.date)}
 					·
-					<a href="?objekt={deadline.propertyId}&neu" data-sveltekit-reset="false"
-						>Entwurf erstellen</a
+					<a href={deadline.href} data-sveltekit-reset="false"
+						>{deadline.href.startsWith('/betriebskosten/abrechnungen/')
+							? 'Entwurf öffnen'
+							: 'Entwurf erstellen'}</a
 					>
 				</li>
 			{/each}
@@ -137,7 +139,7 @@
 {/snippet}
 
 {#if creating}
-	{#if withCostItems.length === 0 || (linked && !linked.hasCostItems)}
+	{#if withCostItems.length === 0 || (data.defaults.propertyId !== undefined && !linked?.hasCostItems)}
 		<FormDialog title="Neue Abrechnung" close="/betriebskosten">
 			<p class="form-wide">
 				Eine Abrechnung braucht Belege eines Objekts. Erfasse zuerst die Kosten des Jahres.
@@ -145,7 +147,7 @@
 			<p class="form-wide">
 				<CreateButton
 					href={linked
-						? `/betriebskosten/belege/neu?property=${linked.id}&year=${data.defaults.periodStart.slice(0, 4)}`
+						? `/betriebskosten/belege/neu?property=${linked.id}&from=${data.defaults.periodStart}&to=${data.defaults.periodEnd}`
 						: '/betriebskosten/belege/neu'}
 					label="Beleg erfassen"
 				/>

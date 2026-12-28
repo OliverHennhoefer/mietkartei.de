@@ -12,6 +12,44 @@ type Posting = {
 	reversesChargeId: string | null;
 };
 
+type LinkedPosting = Pick<Posting, 'id' | 'referenceId' | 'reversesChargeId' | 'amount'>;
+
+/**
+ * A delivery correction appends another reversal within the same statement.
+ * A successor uses its own reference to cancel the remaining amount. Keep its
+ * reference so an unchanged credit can still be matched to an earlier payout.
+ * Group by charge id, even when several leases share the statement.
+ */
+export function statementPostings<C extends LinkedPosting>(rows: readonly C[]) {
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	const adjustments = new Map<string, C[]>();
+	for (const row of rows) {
+		const parent = row.reversesChargeId && byId.get(row.reversesChargeId);
+		if (!parent) continue;
+		const entries = adjustments.get(parent.id) ?? [];
+		entries.push(row);
+		adjustments.set(parent.id, entries);
+	}
+	return rows
+		.filter((row) => !row.reversesChargeId || !byId.has(row.reversesChargeId))
+		.map((root) => {
+			const entries = [root];
+			let amount = root.amount;
+			let successor: C | undefined;
+			for (const entry of entries) {
+				for (const adjustment of adjustments.get(entry.id) ?? []) {
+					if (adjustment.referenceId !== root.referenceId) {
+						successor = adjustment;
+					} else {
+						amount += adjustment.amount;
+						entries.push(adjustment);
+					}
+				}
+			}
+			return { root, entries, amount, successor };
+		});
+}
+
 /**
  * One lease at a time. An approved statement credit can be paid out before its due date.
  * Match the exact amount, as the bank suggestion does, only from approval through the due
@@ -27,51 +65,46 @@ export function reconcileStatementCredits<C extends Posting, P extends Payment>(
 	const refunds = payments
 		.filter((payment) => payment.amount < 0)
 		.sort((a, b) => a.date.localeCompare(b.date));
-	const reversals = new Map<string, C>();
-	for (const row of charges) if (row.reversesChargeId) reversals.set(row.reversesChargeId, row);
-	if (!refunds.length && !reversals.size) return { payouts, charges, payments };
-	const cancelled = new Set<C>();
+	if (!refunds.length && !charges.some((row) => row.reversesChargeId))
+		return { payouts, charges, payments };
+	const postings = statementPostings(charges);
 	const priorByCorrection = new Map<string, { amount: number; approvedOn: IsoDate }>();
-	const credits = charges
+	const credits = postings
 		.filter(
-			(charge): charge is C & { dueDate: IsoDate } =>
-				charge.kind === 'statement_balance' &&
-				charge.amount < 0 &&
-				charge.dueDate !== null &&
-				charge.reversesChargeId === null
+			({ root, amount }) =>
+				root.kind === 'statement_balance' &&
+				amount < 0 &&
+				root.dueDate !== null &&
+				!root.reversesChargeId
 		)
-		.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-	for (const credit of credits) {
-		// A correction reverses and reposts every lease, even when only a neighbour's
-		// bill changed. An unchanged credit keeps its original approval date.
-		const previous = credit.referenceId ? priorByCorrection.get(credit.referenceId) : undefined;
+		.sort((a, b) => a.root.dueDate!.localeCompare(b.root.dueDate!));
+	for (const { root, entries, amount, successor } of credits) {
+		// A correction reposts every lease, even when only a neighbour's bill changed.
+		const previous = root.referenceId ? priorByCorrection.get(root.referenceId) : undefined;
+		const dueDate = root.dueDate!;
 		const approvedOn =
-			previous?.amount === credit.amount ? previous.approvedOn : addDays(credit.dueDate, -DUE_DAYS);
-		const reversal = reversals.get(credit.id);
-		if (reversal) {
-			// A fully cancelled credit would otherwise pay down older rent and
-			// leave its reversal as a new debt with a later due date.
-			if (reversal.amount === -credit.amount && reversal.dueDate === credit.dueDate) {
-				cancelled.add(credit);
-				cancelled.add(reversal);
-			}
-			if (reversal.referenceId) {
-				priorByCorrection.set(reversal.referenceId, { amount: credit.amount, approvedOn });
-			}
+			previous?.amount === amount ? previous.approvedOn : addDays(dueDate, -DUE_DAYS);
+		if (successor) {
+			if (successor.referenceId)
+				priorByCorrection.set(successor.referenceId, { amount, approvedOn });
 			continue;
 		}
 		const index = refunds.findIndex(
-			(refund) =>
-				refund.amount === credit.amount &&
-				refund.date >= approvedOn &&
-				refund.date <= credit.dueDate
+			(refund) => refund.amount === amount && refund.date >= approvedOn && refund.date <= dueDate
 		);
-		if (index >= 0) payouts.set(credit, refunds.splice(index, 1)[0]);
+		if (index < 0) continue;
+		const [paid] = refunds.splice(index, 1);
+		for (const entry of entries) payouts.set(entry, paid);
 	}
+	// A cancelled posting must never pay down unrelated older rent.
 	const paidOut = new Set(payouts.values());
 	return {
 		payouts,
-		charges: charges.filter((charge) => !cancelled.has(charge) && !payouts.has(charge)),
+		charges: postings.flatMap(({ root, amount, successor }) => {
+			if (payouts.has(root)) return [];
+			const net = amount + (successor?.amount ?? 0);
+			return net === 0 ? [] : [net === root.amount ? root : { ...root, amount: net }];
+		}),
 		payments: payments.filter((payment) => !paidOut.has(payment))
 	};
 }

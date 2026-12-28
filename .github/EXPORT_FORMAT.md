@@ -35,7 +35,7 @@
 | `street`                      | text                                                 |          |                                                                                                                                                                                                                                      |
 | `postalCode`                  | text                                                 |          |                                                                                                                                                                                                                                      |
 | `city`                        | text                                                 |          |                                                                                                                                                                                                                                      |
-| `iban`                        | text                                                 |          | Where tenants transfer a Nachzahlung to; printed on the statement.                                                                                                                                                                   |
+| `iban`                        | text                                                 |          | Legacy sender fields retained for older installations and letters issued before 0099.                                                                                                                                                |
 | `bankName`                    | text                                                 |          |                                                                                                                                                                                                                                      |
 | `datevAdvisorNumber`          | text                                                 |          | Beraternummer and Mandantennummer for the DATEV Buchungsstapel, both optional.                                                                                                                                                       |
 | `datevClientNumber`           | text                                                 |          |                                                                                                                                                                                                                                      |
@@ -119,6 +119,20 @@ The secret link of a user's calendar subscription (iCal) with the account's dead
 | `tokenHash` | text                 | yes      |                           |
 | `createdAt` | timestamp (ISO 8601) |          |                           |
 
+### `bank_accounts`
+
+| Field          | Type                 | Required | Description                                                                                  |
+| -------------- | -------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| `id`           | text                 |          |                                                                                              |
+| `accountId`    | text                 | yes      | References `accounts.id`.                                                                    |
+| `name`         | text                 | yes      |                                                                                              |
+| `iban`         | text                 | yes      |                                                                                              |
+| `bic`          | text                 |          |                                                                                              |
+| `holder`       | text                 | yes      |                                                                                              |
+| `fromProfile`  | boolean              |          | Recipients from the sender, property or lease profile need no bank imports until first used. |
+| `ledgerNumber` | text                 |          | The account number of the bank account in the landlord's bookkeeping, e.g. „1200“.           |
+| `createdAt`    | timestamp (ISO 8601) |          |                                                                                              |
+
 ### `properties`
 
 Objekt: a building or plot with one or more units, or an Eigentumswohnung in a WEG.
@@ -127,6 +141,7 @@ Objekt: a building or plot with one or more units, or an Eigentumswohnung in a W
 | --------------------- | ---------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                  | text                                                                                           |          |                                                                                                                                                                                                                                                                           |
 | `accountId`           | text                                                                                           | yes      | References `accounts.id`.                                                                                                                                                                                                                                                 |
+| `rentBankAccountId`   | text                                                                                           |          | A lease can override its property's rent account. References `bank_accounts.id`.                                                                                                                                                                                          |
 | `name`                | text                                                                                           | yes      |                                                                                                                                                                                                                                                                           |
 | `street`              | text                                                                                           | yes      |                                                                                                                                                                                                                                                                           |
 | `postalCode`          | text                                                                                           | yes      |                                                                                                                                                                                                                                                                           |
@@ -150,6 +165,23 @@ Objekt: a building or plot with one or more units, or an Eigentumswohnung in a W
 | `geocodedAddress`     | text                                                                                           |          |                                                                                                                                                                                                                                                                           |
 | `archivedAt`          | text                                                                                           |          | The day it was archived (e.g. sold); hidden from lists and selects, its history stays.                                                                                                                                                                                    |
 | `createdAt`           | timestamp (ISO 8601)                                                                           |          |                                                                                                                                                                                                                                                                           |
+
+### `loans`
+
+Planned annuity loans only. Actual interest and cash flow come from the bank and tax records.
+
+| Field              | Type    | Required | Description                 |
+| ------------------ | ------- | -------- | --------------------------- |
+| `id`               | text    |          |                             |
+| `accountId`        | text    | yes      | References `accounts.id`.   |
+| `propertyId`       | text    | yes      | References `properties.id`. |
+| `bank`             | text    | yes      |                             |
+| `principal`        | integer | yes      |                             |
+| `disbursementDate` | text    | yes      |                             |
+| `annualRate`       | number  | yes      |                             |
+| `payment`          | integer | yes      |                             |
+| `fixedUntilDate`   | text    | yes      |                             |
+| `leadMonths`       | integer | yes      |                             |
 
 ### `units`
 
@@ -279,44 +311,47 @@ Mietinteressent of a Neuvermietung, with the Mieterselbstauskunft. The questions
 
 Mietvertrag: a lease for one main unit (plus extra units in lease_units). The rent and persons columns hold the initial values; the values valid on a day come from rent_changes and lease_persons. Amounts in euro cents.
 
-| Field                     | Type                                    | Required | Description                                                                                                                                                                                  |
-| ------------------------- | --------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                      | text                                    |          |                                                                                                                                                                                              |
-| `accountId`               | text                                    | yes      | References `accounts.id`.                                                                                                                                                                    |
-| `unitId`                  | text                                    | yes      | References `units.id`.                                                                                                                                                                       |
-| `startDate`               | text                                    | yes      | ISO date (YYYY-MM-DD).                                                                                                                                                                       |
-| `endDate`                 | text                                    |          | ISO date (YYYY-MM-DD); null while the lease runs indefinitely.                                                                                                                               |
-| `baseRent`                | integer                                 | yes      |                                                                                                                                                                                              |
-| `parkingRent`             | integer                                 |          | The part of baseRent for a parking space or garage rented with the unit.                                                                                                                     |
-| `operatingCostPrepayment` | integer                                 |          |                                                                                                                                                                                              |
-| `heatingCostPrepayment`   | integer                                 |          |                                                                                                                                                                                              |
-| `securityDeposit`         | integer                                 |          |                                                                                                                                                                                              |
-| `kind`                    | `residential`, `commercial`, `parking`  |          |                                                                                                                                                                                              |
-| `rentModel`               | `fixed`, `graduated`, `indexed`         |          |                                                                                                                                                                                              |
-| `operatingCostModel`      | `prepayment`, `flat`, `inclusive`       |          |                                                                                                                                                                                              |
-| `heatingCostModel`        | `prepayment`, `flat`, `tenant_contract` |          |                                                                                                                                                                                              |
-| `persons`                 | integer                                 |          | Occupants at the start, for the persons allocation key; later values in lease_persons.                                                                                                       |
-| `rentDueDay`              | integer                                 |          | The rent is due on the n-th working day of the month (§ 556b BGB: the third).                                                                                                                |
-| `ledgerStart`             | text                                    |          | The ledger starts here instead of at startDate when the lease is entered later, so a lease from 2015 does not show ten years of arrears. Null = startDate.                                   |
-| `terminatedAt`            | text                                    |          | ISO date notice was given and by whom, null while none.                                                                                                                                      |
-| `terminatedBy`            | `tenant`, `landlord`                    |          |                                                                                                                                                                                              |
-| `indexBaseMonth`          | text                                    |          | For indexed rents: the VPI month and value the current rent is based on.                                                                                                                     |
-| `indexBaseValue`          | number                                  |          |                                                                                                                                                                                              |
-| `indexBaseYear`           | text                                    |          | The base year (= 100) of indexBaseValue; a proposal needs VPI values of the same year.                                                                                                       |
-| `notes`                   | text                                    |          |                                                                                                                                                                                              |
-| `mainTenantId`            | text                                    |          | The tenant the lease names (letters, lists) unless all tenants share a last name, see domain/addressee.ts. Null, or one no longer a party: the first party by name. References `tenants.id`. |
-| `createdAt`               | timestamp (ISO 8601)                    |          |                                                                                                                                                                                              |
+| Field                     | Type                                    | Required | Description                                                                                                                                                                                    |
+| ------------------------- | --------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                      | text                                    |          |                                                                                                                                                                                                |
+| `accountId`               | text                                    | yes      | References `accounts.id`.                                                                                                                                                                      |
+| `rentBankAccountId`       | text                                    |          | A lease can override its property's rent account. References `bank_accounts.id`.                                                                                                               |
+| `unitId`                  | text                                    | yes      | References `units.id`.                                                                                                                                                                         |
+| `startDate`               | text                                    | yes      | ISO date (YYYY-MM-DD).                                                                                                                                                                         |
+| `endDate`                 | text                                    |          | ISO date (YYYY-MM-DD); null while the lease runs indefinitely.                                                                                                                                 |
+| `baseRent`                | integer                                 | yes      |                                                                                                                                                                                                |
+| `parkingRent`             | integer                                 |          | The part of baseRent for a parking space or garage rented with the unit.                                                                                                                       |
+| `operatingCostPrepayment` | integer                                 |          |                                                                                                                                                                                                |
+| `heatingCostPrepayment`   | integer                                 |          |                                                                                                                                                                                                |
+| `securityDeposit`         | integer                                 |          |                                                                                                                                                                                                |
+| `kind`                    | `residential`, `commercial`, `parking`  |          |                                                                                                                                                                                                |
+| `rentModel`               | `fixed`, `graduated`, `indexed`         |          |                                                                                                                                                                                                |
+| `operatingCostModel`      | `prepayment`, `flat`, `inclusive`       |          |                                                                                                                                                                                                |
+| `heatingCostModel`        | `prepayment`, `flat`, `tenant_contract` |          |                                                                                                                                                                                                |
+| `persons`                 | integer                                 |          | Occupants at the start, for the persons allocation key; later values in lease_persons.                                                                                                         |
+| `rentDueDay`              | integer                                 |          | The rent is due on the n-th working day of the month (§ 556b BGB: the third).                                                                                                                  |
+| `ledgerStart`             | text                                    |          | The ledger starts here instead of at startDate when the lease is entered later, so a lease from 2015 does not show ten years of arrears. Null = startDate.                                     |
+| `terminatedAt`            | text                                    |          | ISO date notice was given and by whom, null while none.                                                                                                                                        |
+| `terminatedBy`            | `tenant`, `landlord`                    |          |                                                                                                                                                                                                |
+| `indexBaseMonth`          | text                                    |          | For indexed rents: the VPI month and value the current rent is based on.                                                                                                                       |
+| `indexBaseValue`          | number                                  |          |                                                                                                                                                                                                |
+| `indexBaseYear`           | text                                    |          | The base year (= 100) of indexBaseValue; a proposal needs VPI values of the same year.                                                                                                         |
+| `notes`                   | text                                    |          |                                                                                                                                                                                                |
+| `mainTenantId`            | text                                    |          | Legacy addressing only: the tenant named unless all parties share a surname. If absent or no longer a party, the first by name. Explicit roles live in lease_tenants. References `tenants.id`. |
+| `createdAt`               | timestamp (ISO 8601)                    |          |                                                                                                                                                                                                |
 
 ### `lease_tenants`
 
 A lease can have several tenants, and a tenant can have several leases.
 
-| Field      | Type | Required | Description                                                                                                                                                          |
-| ---------- | ---- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `leaseId`  | text | yes      | References `leases.id`.                                                                                                                                              |
-| `tenantId` | text | yes      | References `tenants.id`.                                                                                                                                             |
-| `joinedOn` | text |          | The day a tenant became a party to the lease after its start (a Nachtrag), and the last day of one who left it before its end. Null: from the start, and to the end. |
-| `leftOn`   | text |          |                                                                                                                                                                      |
+| Field          | Type    | Required | Description                                                                                                                                                          |
+| -------------- | ------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leaseId`      | text    | yes      | References `leases.id`.                                                                                                                                              |
+| `tenantId`     | text    | yes      | References `tenants.id`.                                                                                                                                             |
+| `joinedOn`     | text    |          | The day a tenant became a party to the lease after its start (a Nachtrag), and the last day of one who left it before its end. Null: from the start, and to the end. |
+| `leftOn`       | text    |          |                                                                                                                                                                      |
+| `isMainTenant` | boolean |          | Named main tenant for this lease. Null keeps the legacy mainTenantId and family rule.                                                                                |
+| `isContact`    | boolean |          | Preferred contact while a party, independent of the main tenant role.                                                                                                |
 
 ### `lease_units`
 
@@ -395,19 +430,6 @@ Sollstellung: what the tenant owes for a month (kind `rent`, derived from the re
 | `note`                    | text                                                           |          |                                                                                                                                                                                 |
 | `createdAt`               | timestamp (ISO 8601)                                           |          |                                                                                                                                                                                 |
 
-### `bank_accounts`
-
-| Field          | Type                 | Required | Description                                                                        |
-| -------------- | -------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `id`           | text                 |          |                                                                                    |
-| `accountId`    | text                 | yes      | References `accounts.id`.                                                          |
-| `name`         | text                 | yes      |                                                                                    |
-| `iban`         | text                 | yes      |                                                                                    |
-| `bic`          | text                 |          |                                                                                    |
-| `holder`       | text                 | yes      |                                                                                    |
-| `ledgerNumber` | text                 |          | The account number of the bank account in the landlord's bookkeeping, e.g. „1200“. |
-| `createdAt`    | timestamp (ISO 8601) |          |                                                                                    |
-
 ### `bank_imports`
 
 | Field            | Type                 | Required | Description                    |
@@ -448,17 +470,19 @@ Umsatz: one line of a bank statement. Amount is signed cents; incoming rent is p
 
 Kautionsabrechnung: the settlement of the deposit after the lease ended, one per lease, with its letter. Its bookings (interest, Einbehalte, the offset against arrears and the payout) are deposit movements and a payment that point to it and go with it.
 
-| Field        | Type                 | Required | Description                                                            |
-| ------------ | -------------------- | -------- | ---------------------------------------------------------------------- |
-| `id`         | text                 |          |                                                                        |
-| `accountId`  | text                 | yes      | References `accounts.id`.                                              |
-| `leaseId`    | text                 | yes      | References `leases.id`.                                                |
-| `date`       | text                 | yes      | The date of the letter and of its bookings.                            |
-| `payout`     | integer              | yes      | Paid back to the tenant; 0 when the deductions take the whole deposit. |
-| `remaining`  | integer              | yes      | Arrears left on the rent ledger after the offset.                      |
-| `items`      | text                 | yes      | Rows of the letter's table: item and amount.                           |
-| `letterText` | text                 | yes      |                                                                        |
-| `createdAt`  | timestamp (ISO 8601) |          |                                                                        |
+| Field           | Type                 | Required | Description                                                            |
+| --------------- | -------------------- | -------- | ---------------------------------------------------------------------- |
+| `id`            | text                 |          |                                                                        |
+| `accountId`     | text                 | yes      | References `accounts.id`.                                              |
+| `leaseId`       | text                 | yes      | References `leases.id`.                                                |
+| `date`          | text                 | yes      | The date of the letter and of its bookings.                            |
+| `payout`        | integer              | yes      | Paid back to the tenant; 0 when the deductions take the whole deposit. |
+| `remaining`     | integer              | yes      | Arrears left on the rent ledger after the offset.                      |
+| `items`         | text                 | yes      | Rows of the letter's table: item and amount.                           |
+| `paymentIban`   | text                 |          |                                                                        |
+| `paymentHolder` | text                 |          |                                                                        |
+| `letterText`    | text                 | yes      |                                                                        |
+| `createdAt`     | timestamp (ISO 8601) |          |                                                                        |
 
 ### `handover_protocols`
 
@@ -500,6 +524,8 @@ Zahlung: money received for a lease. Positive = received, negative = refunded. O
 | Field               | Type                        | Required | Description                                                                                                                                           |
 | ------------------- | --------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                | text                        |          |                                                                                                                                                       |
+| `rentPeriod`        | text                        |          | The month expressly designated for a rent payment. Null leaves it to FIFO.                                                                            |
+| `taxRentYear`       | integer                     |          | Optional confirmed tax year of an early recurring January rent (§ 11 EStG).                                                                           |
 | `accountId`         | text                        | yes      | References `accounts.id`.                                                                                                                             |
 | `leaseId`           | text                        | yes      | References `leases.id`.                                                                                                                               |
 | `date`              | text                        | yes      |                                                                                                                                                       |
@@ -543,6 +569,8 @@ Zahlungserinnerung or Mahnung: a letter about the overdue amounts of a lease. Th
 | `paymentDeadline` | text                 | yes      | The day the tenant is asked to pay by.                        |
 | `amount`          | integer              | yes      | The overdue total on `date`.                                  |
 | `items`           | text                 | yes      | Rows of the open items table: due date, posting, open amount. |
+| `paymentIban`     | text                 |          |                                                               |
+| `paymentHolder`   | text                 |          |                                                               |
 | `letterText`      | text                 | yes      |                                                               |
 | `createdAt`       | timestamp (ISO 8601) |          |                                                               |
 
@@ -620,6 +648,21 @@ Aufgabe with an optional due date. Deadlines derived from the data are computed,
 | `note`              | text                                                        |          |                                                                                                                                                                                        |
 | `reportedByTenant`  | boolean                                                     |          | A Schadensmeldung the tenant sent through the Mieterportal.                                                                                                                            |
 | `createdAt`         | timestamp (ISO 8601)                                        |          |                                                                                                                                                                                        |
+
+### `deadline_reminders`
+
+Only user changes to an occurrence. Its source and legal date stay authoritative.
+
+| Field        | Type    | Required | Description                 |
+| ------------ | ------- | -------- | --------------------------- |
+| `id`         | text    |          |                             |
+| `accountId`  | text    | yes      | References `accounts.id`.   |
+| `propertyId` | text    | yes      | References `properties.id`. |
+| `leaseId`    | text    |          | References `leases.id`.     |
+| `occurrence` | text    | yes      |                             |
+| `remindOn`   | text    |          |                             |
+| `note`       | text    |          |                             |
+| `hidden`     | boolean | yes      |                             |
 
 ### `other_bookings`
 
@@ -923,7 +966,22 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `equipmentId`      | text                 |          | The equipment a maintenance contract belongs to. References `equipment.id`.                    |
 | `uploadedBy`       | text                 |          | References `users.id`.                                                                         |
 | `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                         |
+| `contentHash`      | text                 |          | SHA-256 of an invoice uploaded via the receipt inbox, for duplicate detection.                 |
+| `receiptDraft`     | text                 |          | JSON draft while an invoice waits in the receipt inbox for review.                             |
+| `invoiceNumber`    | text                 |          | Supplier invoice number recorded when accepting a receipt draft.                               |
+| `invoiceKey`       | text                 |          | Normalized [supplier, invoiceNumber] key while linked to a cost item.                          |
 | `createdAt`        | timestamp (ISO 8601) |          |                                                                                                |
+
+### `paperless_imports`
+
+Retained on disconnect and export, removed with the document. No URL or token in the export.
+
+| Field          | Type    | Required | Description                |
+| -------------- | ------- | -------- | -------------------------- |
+| `documentId`   | text    | yes      | References `documents.id`. |
+| `accountId`    | text    | yes      | References `accounts.id`.  |
+| `instanceHash` | text    | yes      |                            |
+| `externalId`   | integer | yes      |                            |
 
 ### `tenant_meter_reports`
 

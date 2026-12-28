@@ -96,6 +96,25 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 			if ('direction' in rule) continue;
 			rule.direction = rule.leaseId ? 'incoming' : 'both';
 		}
+	},
+	// The profile IBAN becomes a bank account exactly once, including on an older JSON restore.
+	'0100_rent_accounts': (tables) => {
+		const [profile] = tables.accounts ?? [];
+		const normalize = (value: unknown) =>
+			typeof value === 'string' ? value.replaceAll(' ', '').toUpperCase() : '';
+		const iban = normalize(profile?.iban);
+		if (!iban) return;
+		const banks = (tables.bank_accounts ??= []);
+		if (banks.some((bank) => normalize(bank?.iban) === iban)) return;
+		const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+		banks.push({
+			id: crypto.randomUUID(),
+			accountId: profile.id,
+			iban,
+			name: text(profile.bankName) || 'Mietkonto',
+			holder: text(profile.landlordName),
+			fromProfile: true
+		});
 	}
 };
 

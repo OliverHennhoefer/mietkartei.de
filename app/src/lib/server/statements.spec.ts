@@ -9,11 +9,13 @@ import {
 	allocationKeyShares,
 	allocationKeys,
 	auditLog,
+	bankAccounts,
 	billingCircleUnits,
 	billingCircles,
 	costCategories,
 	costItemUnitAmounts,
 	costItems,
+	leases,
 	leaseTenants,
 	meterReadings,
 	meters,
@@ -26,7 +28,7 @@ import {
 	units
 } from './db/schema';
 import { ensureCharges, listBalances } from './ledger';
-import { getLease } from './leases';
+import { getLease, leaseInputOf, updateLease, updateLeaseParty } from './leases';
 import { leaseEndChecks } from './tenant-turnover';
 import { QUOTAS } from './quotas';
 import { reminderState } from './reminders';
@@ -57,6 +59,7 @@ let db: Database;
 
 beforeEach(async () => {
 	db = await testDatabase();
+	travelTo('2026-06-15');
 });
 
 afterEach(() => {
@@ -305,15 +308,81 @@ describe('the final statement on tenant turnover', () => {
 		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
 		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
 		travelTo('2027-01-05');
-		expect(await setDelivered(db, contextA, id, leaseIds.ogA, today())).toEqual({
+		expect(await setDelivered(db, contextA, id, leaseIds.ogA, today(), true)).toEqual({
 			ok: true,
 			reversed: 10599
 		});
 		expect(await turnoverClaim(leaseIds.ogA)).toBe(0);
+		const printable = (await getLeaseResult(db, 'a', id, leaseIds.ogA))!;
+		expect(printable).toMatchObject({ balance: 10599, posted: 0 });
+		const letter = JSON.stringify(
+			statementLetter({
+				...printable,
+				landlord: { ...printable.landlord, iban: 'DE02120300000000202051' }
+			})
+		);
+		expect(letter).not.toContain('Bitte überweisen');
+		expect(letter).not.toContain('giroCode');
+		const record = (date: string, confirmed = true) =>
+			setDelivered(db, contextA, id, leaseIds.ogA, date, confirmed);
+		expect(await record('2026-12-30', false)).toMatchObject({ ok: false });
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(0);
+		expect(await record('2026-12-30')).toEqual({ ok: true, reversed: -10599 });
+		expect(await record('2026-12-30')).toEqual({ ok: true, reversed: 0 });
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
+		expect((await chargesOf(db, leaseIds.ogA)).map((row) => row.dueDate)).toEqual(
+			Array(3).fill('2027-01-29')
+		);
+		expect(await record('2027-01-04', false)).toMatchObject({ ok: false });
+		expect(await record('2027-01-04')).toEqual({ ok: true, reversed: 10599 });
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(0);
+		expect(
+			(await getStatement(db, 'a', id))!.leaseResults.find((r) => r.leaseId === leaseIds.ogA)
+		).toMatchObject({ reversedOnDelivery: 10599, dueDate: null });
+		const log = await db.select().from(auditLog).where(eq(auditLog.action, 'update'));
+		expect(log.some((row) => row.summary.includes('berichtigt von 05.01.2027'))).toBe(true);
 	});
 });
 
 describe('loadStatementInput', () => {
+	it('freezes the recipient per lease, independent of the sender and later bank changes', async () => {
+		travelTo('2026-03-15');
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		const banks = [
+			{
+				id: 'home',
+				name: 'Mieten',
+				holder: 'Haus GmbH',
+				iban: 'DE02120300000000202051',
+				accountId: 'a'
+			},
+			{
+				id: 'other',
+				name: 'Sonderkonto',
+				holder: 'Erika Muster',
+				iban: 'DE89370400440532013000',
+				accountId: 'a'
+			}
+		];
+		await db.insert(bankAccounts).values(banks);
+		await db
+			.update(properties)
+			.set({ rentBankAccountId: 'home' })
+			.where(eq(properties.id, propertyId));
+		await db.update(leases).set({ rentBankAccountId: 'other' }).where(eq(leases.id, leaseIds.ogA));
+		const id = await draft(db, propertyId);
+		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		await db.update(leases).set({ rentBankAccountId: null }).where(eq(leases.id, leaseIds.ogA));
+		const a = (await getLeaseResult(db, 'a', id, leaseIds.ogA))!;
+		const b = (await getLeaseResult(db, 'a', id, leaseIds.ogB))!;
+		expect(a.landlord.name).toBe(b.landlord.name);
+		expect(b.landlord).toMatchObject({ iban: banks[0].iban, paymentHolder: banks[0].holder });
+		const [code] = statementLetter(a).blocks!.flatMap((block) =>
+			'giroCode' in block ? [block.giroCode] : []
+		);
+		expect(code.payload.split('\n').slice(5, 7)).toEqual([banks[1].holder, banks[1].iban]);
+	});
+
 	it('does not subtract an early statement payout from the prepayments of the next year', async () => {
 		travelTo('2026-01-24');
 		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 12);
@@ -757,6 +826,67 @@ async function seedSingleLease(db: Database, year: number, paidMonths: number) {
 }
 
 describe('approveStatement', () => {
+	it.each([0, 12])(
+		'requires a reason before reversing advances with no costs (%i months paid)',
+		async (months) => {
+			const { propertyId, leaseId } = await seedSingleLease(db, 2025, months);
+			const id = await draft(db, propertyId);
+			await db
+				.update(costItems)
+				.set({ periodStart: '2024-01-01', periodEnd: '2024-12-31' })
+				.where(eq(costItems.propertyId, propertyId));
+			const approve = (emptyConfirmed: boolean, note: string | null) =>
+				approveStatement(db, contextA, id, { lateApprovalJustified: false, emptyConfirmed, note });
+			expect(await approve(false, 'geprüft')).toMatchObject({ ok: false });
+			expect(await approve(true, null)).toMatchObject({ ok: false });
+			expect(await chargesOf(db, leaseId)).toHaveLength(0);
+			expect(await approve(true, 'Eigentümer trägt alle Kosten')).toEqual({ ok: true, id });
+			expect((await chargesOf(db, leaseId))[0].amount).toBe(-240000);
+		}
+	);
+	it('keeps rent earmarked for January out of the prior December advances', async () => {
+		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 11);
+		await db.insert(payments).values({
+			accountId: 'a',
+			leaseId,
+			date: '2025-12-30',
+			amount: 80000,
+			rentPeriod: '2026-01'
+		});
+		const id = await draft(db, propertyId);
+		const view = await getStatement(db, 'a', id);
+		expect(view?.result.leases[0]).toMatchObject({
+			prepaymentsTotal: 220000,
+			unpaidPrepayments: 20000
+		});
+	});
+
+	it('keeps an advance payment above the agreed rent consistent before and after the ledger opens', async () => {
+		travelTo('2026-03-01');
+		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 11);
+		await db.insert(payments).values({
+			accountId: 'a',
+			leaseId,
+			date: '2025-12-30',
+			amount: 100000,
+			rentPeriod: '2026-01'
+		});
+		const id = await draft(db, propertyId);
+		const advances = async () =>
+			(await getStatement(db, 'a', id))!.result.leases[0].unpaidPrepayments;
+		// Of the 1,000 €, only 800 € belong to January. The remaining 200 € settle December advances.
+		expect(await advances()).toBe(0);
+		for (const untilMonth of ['2025-12', '2026-01']) {
+			const [balance] = await listBalances(db, 'a', {
+				untilMonth,
+				asOf: '2025-12-31',
+				leaseIds: [leaseId]
+			});
+			expect(balance.overdue).toBe(60000);
+			expect(await advances()).toBe(0);
+		}
+	});
+
 	it('freezes the results and posts one charge per lease', async () => {
 		const { propertyId, leaseIds } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);
@@ -1116,6 +1246,48 @@ describe('quotas', () => {
 });
 
 describe('approving a correction after the deadline', () => {
+	it.each([true, false])(
+		'checks missing delivery before a January correction (received in December: %s)',
+		async (received) => {
+			travelTo('2026-12-20');
+			const { propertyId, leaseId } = await seedSingleLease(db, 2025, 12);
+			const id = await draft(db, propertyId);
+			const approval = { lateApprovalJustified: false, note: null };
+			await approveStatement(db, contextA, id, approval);
+			travelTo('2027-01-03');
+			const next = await createCorrection(db, contextA, id);
+			if (!next.ok) throw new Error(next.message);
+			expect((await getStatement(db, 'a', next.id))!.reviewPreviousDelivery).toBe(true);
+			expect(await approveStatement(db, contextA, next.id, approval)).toMatchObject({
+				ok: false,
+				message: expect.stringContaining('Zustelldaten')
+			});
+			expect(await postings(db, leaseId, [id, next.id])).toEqual([60000]);
+			if (received) {
+				expect((await setDelivered(db, contextA, id, leaseId, '2026-12-30')).ok).toBe(true);
+				expect((await getStatement(db, 'a', next.id))!.reviewPreviousDelivery).toBe(false);
+			}
+			expect(
+				(
+					await approveStatement(db, contextA, next.id, {
+						...approval,
+						previousDeliveriesConfirmed: !received
+					})
+				).ok
+			).toBe(true);
+			const expected = received ? 60000 : 0;
+			const letter = (await getLeaseResult(db, 'a', next.id, leaseId))!;
+			expect(letter.posted).toBe(expected);
+			expect(JSON.stringify(statementLetter(letter)).includes('Bitte überweisen')).toBe(received);
+			travelTo('2027-01-04');
+			expect(await setDelivered(db, contextA, next.id, leaseId, today())).toEqual({
+				ok: true,
+				reversed: 0
+			});
+			expect((await getLeaseResult(db, 'a', next.id, leaseId))!.posted).toBe(expected);
+		}
+	);
+
 	it('keeps the result that was claimed in time', async () => {
 		// The 2025 statement is approved on 15.06.2026, in time: EG −105,67, OG A +105,99,
 		// OG B +45,97, DG −202,13 are posted.
@@ -1123,6 +1295,9 @@ describe('approving a correction after the deadline', () => {
 		const { propertyId, leaseIds, category, key } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);
 		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		for (const leaseId of Object.values(leaseIds)) {
+			expect((await setDelivered(db, contextA, id, leaseId, today())).ok).toBe(true);
+		}
 
 		// A forgotten Grundsteuer bill of 365 € by area, corrected on 10.02.2027 after the
 		// deadline of 31.12.2026: EG 143,43, OG 126,61 (A 62,78, B 63,83), DG 94,96 (lease 63,22,
@@ -1200,6 +1375,8 @@ describe('approving a correction after the deadline', () => {
 		const id = await draft(db, propertyId);
 		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
 		await setDelivered(db, contextA, id, leaseIds.ogA, '2026-06-15');
+		await setDelivered(db, contextA, id, leaseIds.eg, '2026-06-15');
+		await setDelivered(db, contextA, id, leaseIds.dg, '2026-06-15');
 
 		// The Grundsteuer correction (OG A +168,77 €) is approved on 15.12.2026, before the deadline,
 		// but reaches OG A only on 05.01.2027: the 62,78 € above the first version are reversed.
@@ -1221,7 +1398,9 @@ describe('approving a correction after the deadline', () => {
 			note: null
 		});
 		travelTo('2027-01-10');
-		expect(await setDelivered(db, contextA, correction.id, leaseIds.ogA, '2027-01-05')).toEqual({
+		expect(
+			await setDelivered(db, contextA, correction.id, leaseIds.ogA, '2027-01-05', true)
+		).toEqual({
 			ok: true,
 			reversed: 6278
 		});
@@ -1229,6 +1408,13 @@ describe('approving a correction after the deadline', () => {
 			10599, -10599, -6278, 16877
 		]);
 		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
+		const printable = (await getLeaseResult(db, 'a', correction.id, leaseIds.ogA))!;
+		expect(printable).toMatchObject({ balance: 16877, posted: 10599 });
+		const qr = statementLetter({
+			...printable,
+			landlord: { ...printable.landlord, iban: 'DE02120300000000202051' }
+		}).blocks!.flatMap((block) => ('giroCode' in block ? [block.giroCode.payload] : []));
+		expect(qr[0]).toContain('EUR105.99');
 		const reversal = (await chargesOf(db, leaseIds.ogA)).find(
 			(row) => row.referenceId === correction.id && row.amount === -6278
 		)!;
@@ -1240,11 +1426,56 @@ describe('approving a correction after the deadline', () => {
 			)
 		).toMatchObject({ reversedOnDelivery: 6278 });
 
+		// The same cap protects a timely credit, even when the new result changes sign.
+		for (const [leaseId, balance, credit] of [
+			[leaseIds.dg, -13891, -20213],
+			[leaseIds.eg, 3776, -10567]
+		] as const) {
+			const delivered = (date: string, confirmed = false) =>
+				setDelivered(db, contextA, correction.id, leaseId, date, confirmed);
+			expect(await delivered('2027-01-05')).toMatchObject({ ok: false });
+			expect(await delivered('2027-01-05', true)).toEqual({ ok: true, reversed: balance - credit });
+			const letter = (await getLeaseResult(db, 'a', correction.id, leaseId))!;
+			expect(letter).toMatchObject({ balance, posted: credit, dueDate: '2027-01-14' });
+			expect(JSON.stringify(statementLetter(letter))).toContain('bis zum 14.01.2027');
+			expect(
+				(await getStatement(db, 'a', correction.id))!.leaseResults.find(
+					(row) => row.leaseId === leaseId
+				)
+			).toMatchObject({ dueDate: '2027-01-14' });
+			const rows = await chargesOf(db, leaseId);
+			expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(credit);
+			expect(
+				rows.filter((row) => row.referenceId === correction.id && row.dueDate === '2027-01-14')
+			).toHaveLength(2);
+			expect(await delivered('2026-12-30', true)).toEqual({ ok: true, reversed: credit - balance });
+			expect((await chargesOf(db, leaseId)).reduce((sum, row) => sum + row.amount, 0)).toBe(
+				balance
+			);
+		}
 		// A further correction takes back only what is left of that posting and posts no more.
 		const second = await createCorrection(db, contextA, correction.id);
 		if (!second.ok) throw new Error(second.message);
-		await approveStatement(db, contextA, second.id, { lateApprovalJustified: false, note: null });
+		// OG B has no known delivery date for the first correction.
+		expect(
+			await approveStatement(db, contextA, second.id, {
+				lateApprovalJustified: false,
+				previousDeliveriesConfirmed: true,
+				note: null
+			})
+		).toMatchObject({ ok: true });
 		expect(await postings(db, leaseIds.ogA, [second.id])).toEqual([-10599, 10599]);
+		expect(await setDelivered(db, contextA, second.id, leaseIds.ogA, '2027-01-10', true)).toEqual({
+			ok: true,
+			reversed: 0
+		});
+		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
+		// EG's corrected delivery in December sets a newer timely limit.
+		expect(await setDelivered(db, contextA, second.id, leaseIds.eg, '2027-01-10', true)).toEqual({
+			ok: true,
+			reversed: 0
+		});
+		expect((await getLeaseResult(db, 'a', second.id, leaseIds.eg))?.posted).toBe(3776);
 		const total = (await chargesOf(db, leaseIds.ogA)).reduce((sum, row) => sum + row.amount, 0);
 		expect(total).toBe(10599);
 	});
@@ -1269,7 +1500,12 @@ describe('createCorrection', () => {
 		expect((await approveStatement(db, contextA, correction.id, approval)).ok).toBe(true);
 		expect(await reminderState(db, 'a', leaseId, asOf)).toMatchObject({ items, interest });
 		const [balance] = await listBalances(db, 'a', { leaseIds: [leaseId], asOf });
-		expect(balance.lastDue).toEqual({ date: items[0].dueDate, amount: 80000, rent: true });
+		expect(balance.lastDue).toEqual({
+			date: items[0].dueDate,
+			amount: 80000,
+			rent: true,
+			open: 80000
+		});
 	});
 
 	it('keeps an unchanged credit settled when a meter reading in another unit is corrected', async () => {
@@ -1454,7 +1690,7 @@ describe('setDelivered and deleteDraft', () => {
 		// Correcting the date moves the due date along.
 		await setDelivered(db, contextA, id, leaseIds.ogA, '2026-12-22');
 		expect((await chargesOf(db, leaseIds.ogA))[0].dueDate).toBe('2027-01-21');
-		expect(await setDelivered(db, contextA, id, leaseIds.ogB, '2027-01-05')).toEqual({
+		expect(await setDelivered(db, contextA, id, leaseIds.ogB, '2027-01-05', true)).toEqual({
 			ok: true,
 			reversed: 4597
 		});
@@ -1484,16 +1720,14 @@ describe('setDelivered and deleteDraft', () => {
 		expect(audit.map((entry) => entry.summary)).toContain(
 			'Betriebskostenabrechnung 2025 für OG · Bernd Neu am 05.01.2027 zugestellt; Nachzahlung 45,97\u00a0€ nach Ablauf der Abrechnungsfrist storniert'
 		);
-		// Saving the date again reverses nothing twice; an earlier date cannot undo the reversal.
+		// Saving another late date reverses nothing twice.
 		expect(await setDelivered(db, contextA, id, leaseIds.ogB, '2027-01-06')).toEqual({
 			ok: true,
 			reversed: 0
 		});
-		expect(await setDelivered(db, contextA, id, leaseIds.ogB, '2026-12-30')).toMatchObject({
-			ok: false,
-			message: expect.stringContaining('schon storniert')
-		});
 		expect(await chargesOf(db, leaseIds.ogB)).toHaveLength(2);
+
+		expect((await setDelivered(db, contextA, id, leaseIds.dg, '2026-12-22')).ok).toBe(true);
 
 		// A correction approved now (late) keeps the claims that reached the tenants in time: OG A
 		// its 105,99 €, OG B nothing; the reversed posting is not reversed again.
@@ -1566,6 +1800,60 @@ describe('account isolation', () => {
 });
 
 describe('statementLetter', () => {
+	it('freezes all main tenants and the separate contact when approving one shared statement', async () => {
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		const leaseId = leaseIds.eg;
+		const [anna, contact] = await db
+			.insert(tenants)
+			.values([
+				{ accountId: 'a', firstName: 'Anna', lastName: 'Müller', salutation: 'Frau' },
+				{
+					accountId: 'a',
+					firstName: 'Ben',
+					lastName: 'Kontakt',
+					street: 'Weg 12',
+					city: 'Hamburg',
+					postalCode: '20095'
+				}
+			])
+			.returning({ id: tenants.id });
+		const input = leaseInputOf((await getLease(db, 'a', leaseId))!);
+		expect(
+			await updateLease(db, contextA, leaseId, {
+				...input,
+				tenantIds: [...input.tenantIds, anna.id, contact.id],
+				mainTenantIds: [...input.tenantIds, anna.id],
+				contactTenantId: contact.id
+			})
+		).toEqual({ ok: true });
+		const id = await draft(db, propertyId);
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toMatchObject({ ok: true });
+		const letter = async () => statementLetter((await getLeaseResult(db, 'a', id, leaseId))!);
+		const approved = await letter();
+		expect(approved.recipient).toEqual([
+			'Frau Anna Müller',
+			'Herr Max Müller',
+			'Weg 12',
+			'20095 Hamburg'
+		]);
+		expect(JSON.stringify(approved.blocks)).toContain(
+			'Guten Tag Frau Anna Müller, Herr Max Müller,'
+		);
+		for (const tenantId of [anna.id, contact.id]) {
+			expect(
+				await updateLeaseParty(db, contextA, leaseId, tenantId, { joinedOn: null, leftOn: today() })
+			).toEqual({ ok: true });
+		}
+		travelTo('2026-06-16');
+		const live = (await loadStatementInput(db, 'a', propertyId, period))!;
+		expect(live.leases.find((l) => l.id === leaseId)?.tenants.map((t) => t.firstName)).toEqual([
+			'Max'
+		]);
+		expect(await letter()).toEqual(approved);
+	});
+
 	it('prints the frozen result with the four elements of a valid statement', async () => {
 		const { propertyId, leaseIds } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);

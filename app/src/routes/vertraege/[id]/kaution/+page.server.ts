@@ -1,3 +1,4 @@
+import { leaseRecipient } from '#lib/server/bank/rent-account.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { stringValues } from '#lib/forms/fields.ts';
 import { isIsoDate, today } from '#lib/dates.ts';
@@ -60,6 +61,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		instalments,
 		settlement: settlement ?? null,
 		settleable,
+		missingBank: settleable && !(await leaseRecipient(locals.db, accountId, lease)).iban,
 		arrears,
 		settleDate,
 		maxDeductions: MAX_DEDUCTIONS,

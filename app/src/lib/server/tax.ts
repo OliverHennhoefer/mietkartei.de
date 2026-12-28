@@ -178,7 +178,12 @@ async function taxGroup(
 		),
 		selectInChunks(leaseIds, (ids) =>
 			db
-				.select({ leaseId: payments.leaseId, date: payments.date, amount: payments.amount })
+				.select({
+					leaseId: payments.leaseId,
+					date: payments.date,
+					amount: payments.amount,
+					taxRentYear: payments.taxRentYear
+				})
 				.from(payments)
 				.where(and(eq(payments.accountId, accountId), inArray(payments.leaseId, ids)))
 		),
@@ -338,6 +343,7 @@ async function taxGroup(
 		const years = yearsOf(
 			[
 				...ownPayments.map((row) => row.date),
+				...ownPayments.flatMap((row) => (row.taxRentYear ? [String(row.taxRentYear)] : [])),
 				...ownExpenses.map((row) => row.date),
 				...ownStatements.map((row) => row.periodStart),
 				...ownYearRows.map((row) => String(row.year)),

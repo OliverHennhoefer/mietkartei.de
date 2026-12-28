@@ -26,14 +26,17 @@ import {
 	costItemUnitAmounts,
 	costItems,
 	depositSettlements,
+	deadlineReminders,
 	depositTransactions,
 	dismissedHints,
 	documents,
+	paperlessImports,
 	equipment,
 	emailChanges,
 	expenses,
 	handoverProtocols,
 	insurancePolicies,
+	loans,
 	invitations,
 	leasePersons,
 	leaseTenants,
@@ -59,6 +62,7 @@ import {
 	rentChanges,
 	rentCharges,
 	sessions,
+	userFactors,
 	statementInquiries,
 	statementReceiptShares,
 	statementResults,
@@ -122,6 +126,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 	[
 		documents,
 		[
+			[paperlessImports.documentId, 'delete'],
 			[tenantMeterReports.documentId, 'clear'],
 			[statementReceiptShares.documentId, 'delete'],
 			[associationStatements.documentId, 'clear']
@@ -161,6 +166,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[payments.leaseId, 'delete'],
 			[rentChanges.leaseId, 'delete'],
 			[rentCharges.leaseId, 'delete'],
+			[deadlineReminders.leaseId, 'delete'],
 			[tasks.leaseId, 'clear'],
 			[tenantMeterReports.leaseId, 'delete'],
 			[tenantPortals.leaseId, 'delete']
@@ -208,9 +214,11 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[equipment.propertyId, 'delete'],
 			[expenses.propertyId, 'clear'],
 			[insurancePolicies.propertyId, 'delete'],
+			[loans.propertyId, 'delete'],
 			[meters.propertyId, 'delete'],
 			[operatingCostStatements.propertyId, 'delete'],
 			[otherBookings.propertyId, 'clear'],
+			[deadlineReminders.propertyId, 'delete'],
 			[tasks.propertyId, 'clear'],
 			[taxYears.propertyId, 'delete'],
 			[propertyShares.propertyId, 'delete'],
@@ -271,7 +279,8 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[operatingCostStatements.approvedBy, 'clear'],
 			[passwordResets.userId, 'delete'],
 			[rentChanges.createdBy, 'clear'],
-			[sessions.userId, 'delete']
+			[sessions.userId, 'delete'],
+			[userFactors.userId, 'delete']
 		]
 	],
 	[viewingSlots, [[applicants.viewingSlotId, 'clear']]]

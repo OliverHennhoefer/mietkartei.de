@@ -1,6 +1,5 @@
 import { and, eq, inArray, lt, ne, notExists, notInArray } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from './audit';
-import { bankOfIban } from './bank/bank-codes';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
@@ -9,6 +8,7 @@ import {
 	assistantActions,
 	associationStatements,
 	bankConnections,
+	paperlessConnections,
 	calendarFeeds,
 	deletedAccounts,
 	documents,
@@ -65,8 +65,6 @@ export type LandlordAddress = {
 	street: string | null;
 	postalCode: string | null;
 	city: string | null;
-	iban: string | null;
-	bankName: string | null;
 	/** True when the sender block is usable on a letter (name and postal address present). */
 	complete: boolean;
 };
@@ -82,8 +80,6 @@ export async function landlordAddress(db: Database, accountId: string): Promise<
 		street,
 		postalCode,
 		city,
-		iban: account?.iban ?? null,
-		bankName: account?.bankName ?? null,
 		complete: Boolean(name && street && postalCode && city)
 	};
 }
@@ -109,6 +105,7 @@ const resetKeptExportTables = new Set<unknown>([
 /** Unexported tables that belong to the landlord's data and go with a factory reset. */
 const resetDeletedUnexportedTables = new Set<unknown>([
 	bankConnections,
+	paperlessConnections,
 	tenantPortals,
 	// A change proposed before the reset must not write into the emptied account.
 	assistantActions
@@ -312,25 +309,15 @@ export type LandlordInput = {
 	street: string | null;
 	postalCode: string | null;
 	city: string | null;
-	iban: string | null;
-	bankName: string | null;
 };
 
-/**
- * Sets the sender block of the account, which letters and statements print. A bank name left
- * empty is taken from the Bankleitzahlendatei when the IBAN is German.
- */
 export async function updateLandlord(
 	db: Database,
 	context: AuditContext,
 	input: LandlordInput
 ): Promise<void> {
-	const bankName = input.bankName ?? (input.iban ? bankOfIban(input.iban)?.name : null) ?? null;
 	await runBatch(db, [
-		db
-			.update(accounts)
-			.set({ ...input, bankName })
-			.where(eq(accounts.id, context.accountId)),
+		db.update(accounts).set(input).where(eq(accounts.id, context.accountId)),
 		auditEntry(
 			db,
 			context,
@@ -349,9 +336,7 @@ export async function getLandlord(db: Database, accountId: string): Promise<Land
 			landlordName: accounts.landlordName,
 			street: accounts.street,
 			postalCode: accounts.postalCode,
-			city: accounts.city,
-			iban: accounts.iban,
-			bankName: accounts.bankName
+			city: accounts.city
 		})
 		.from(accounts)
 		.where(eq(accounts.id, accountId));
@@ -360,9 +345,7 @@ export async function getLandlord(db: Database, accountId: string): Promise<Land
 			landlordName: null,
 			street: null,
 			postalCode: null,
-			city: null,
-			iban: null,
-			bankName: null
+			city: null
 		}
 	);
 }

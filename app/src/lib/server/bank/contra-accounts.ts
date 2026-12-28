@@ -1,16 +1,11 @@
-import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { ContraAccountInput } from '../../forms/contra-accounts';
 import { contraAccountKindShortLabels } from '../../labels';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch, selectInChunks } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
-import {
-	contraAccountFor,
-	splitPayment,
-	type MonthlyCharge,
-	type PaymentPart
-} from '../../domain/contra-accounts';
+import { contraAccountFor, splitPayment, type PaymentPart } from '../../domain/contra-accounts';
 import {
 	bankTransactions,
 	contraAccounts,
@@ -23,6 +18,8 @@ import {
 	rentCharges,
 	units
 } from '../db/schema';
+import { statementPostings } from '../../domain/statement-payouts';
+import { loadChargeLeases, rentChargeForMonth } from '../ledger';
 import { assertQuota } from '../quotas';
 
 // Gegenkonten: the landlord's own accounts of their bookkeeping („4401 Grundsteuer“, „8005
@@ -208,71 +205,71 @@ function monthsBefore(date: string, months: number): string {
 export async function planPayments(
 	db: Database,
 	accountId: string,
-	parts: readonly { leaseId: string; amount: number }[],
-	date: string,
-	accounts?: readonly ContraAccount[]
-): Promise<Map<string, PaymentPart[]>> {
+	parts: readonly { leaseId: string; amount: number; date: string; rentPeriod: string | null }[]
+): Promise<{ rentPeriod: string | null; parts: PaymentPart[] }[]> {
+	if (!parts.length) return [];
 	const leaseIds = [...new Set(parts.map((part) => part.leaseId))];
-	const month = date.slice(0, 7);
-	const [all, propertyOf, monthlyRows, statementRows] = await Promise.all([
-		accounts ?? listContraAccounts(db, accountId),
+	const oldest = parts.reduce((date, part) => (part.date < date ? part.date : date), parts[0].date);
+	const [all, propertyOf, contracts, statementRows] = await Promise.all([
+		listContraAccounts(db, accountId),
 		leaseProperties(db, accountId, leaseIds),
+		loadChargeLeases(db, accountId, leaseIds),
 		selectInChunks(leaseIds, (group) =>
 			db
 				.select({
+					id: rentCharges.id,
+					referenceId: rentCharges.referenceId,
+					reversesChargeId: rentCharges.reversesChargeId,
 					leaseId: rentCharges.leaseId,
 					period: rentCharges.period,
-					amount: rentCharges.amount,
-					operatingCostPrepayment: rentCharges.operatingCostPrepayment,
-					heatingCostPrepayment: rentCharges.heatingCostPrepayment
+					amount: rentCharges.amount
 				})
 				.from(rentCharges)
 				.where(
 					and(
 						eq(rentCharges.accountId, accountId),
 						inArray(rentCharges.leaseId, group),
-						eq(rentCharges.kind, 'rent'),
-						lte(rentCharges.period, month)
-					)
-				)
-				.orderBy(desc(rentCharges.period))
-		),
-		selectInChunks(leaseIds, (group) =>
-			db
-				.select({ leaseId: rentCharges.leaseId, amount: rentCharges.amount })
-				.from(rentCharges)
-				.where(
-					and(
-						eq(rentCharges.accountId, accountId),
-						inArray(rentCharges.leaseId, group),
 						eq(rentCharges.kind, 'statement_balance'),
-						gte(rentCharges.period, monthsBefore(date, STATEMENT_WINDOW_MONTHS))
+						gte(rentCharges.period, monthsBefore(oldest, STATEMENT_WINDOW_MONTHS))
 					)
 				)
 		)
 	]);
-	const result = new Map<string, PaymentPart[]>();
-	for (const part of parts) {
+	const balances = statementPostings(statementRows).filter(
+		({ root, successor, amount }) => !root.reversesChargeId && !successor && amount !== 0
+	);
+	const byLease = new Map(contracts.map((contract) => [contract.id, contract]));
+	// A single import can contain several months of the same lease. Preserve input
+	// order and derive each split from the approved terms without writing future charges.
+	return parts.map((part) => {
 		const propertyId = propertyOf.get(part.leaseId) ?? null;
-		// The newest monthly charge up to the payment's month; rows come newest first.
-		const monthly: MonthlyCharge | null =
-			monthlyRows.find((row) => row.leaseId === part.leaseId) ?? null;
-		result.set(
-			part.leaseId,
-			splitPayment(part.amount, {
+		const lease = byLease.get(part.leaseId);
+		const period = part.rentPeriod ?? part.date.slice(0, 7);
+		const named = lease && part.rentPeriod ? rentChargeForMonth(lease, period) : null;
+		const monthly = named ?? (lease ? rentChargeForMonth(lease, part.date.slice(0, 7)) : null);
+		const since = monthsBefore(part.date, STATEMENT_WINDOW_MONTHS);
+		return {
+			rentPeriod: named?.period ?? null,
+			parts: splitPayment(part.amount, {
 				monthly,
-				statementBalances: statementRows
-					.filter((row) => row.leaseId === part.leaseId)
-					.map((row) => row.amount),
+				statementBalances: named
+					? []
+					: balances
+							.filter(
+								({ root: row }) =>
+									row.leaseId === part.leaseId &&
+									row.period >= since &&
+									row.period <= part.date.slice(0, 7)
+							)
+							.map((row) => row.amount),
 				accounts: {
 					rent: contraAccountFor(all, 'rent', propertyId),
 					operating_costs: contraAccountFor(all, 'operating_costs', propertyId),
 					statement_balance: contraAccountFor(all, 'statement_balance', propertyId)
 				}
 			})
-		);
-	}
-	return result;
+		};
+	});
 }
 
 /**
@@ -290,6 +287,7 @@ export async function openGuthaben(
 		db
 			.select({
 				id: rentCharges.id,
+				referenceId: rentCharges.referenceId,
 				leaseId: rentCharges.leaseId,
 				amount: rentCharges.amount,
 				reversesChargeId: rentCharges.reversesChargeId
@@ -315,12 +313,8 @@ export async function openGuthaben(
 	]);
 	const paid = refunds.map((row) => `${row.leaseId}:${row.amount}`);
 	const result = new Map<string, number[]>();
-	for (const charge of charges) {
-		if (charge.reversesChargeId !== null) continue;
-		const amount = charges
-			.filter((entry) => entry.reversesChargeId === charge.id)
-			.reduce((sum, entry) => sum + entry.amount, charge.amount);
-		if (amount >= 0) continue;
+	for (const { root: charge, amount, successor } of statementPostings(charges)) {
+		if (charge.reversesChargeId !== null || successor || amount >= 0) continue;
 		const index = paid.indexOf(`${charge.leaseId}:${amount}`);
 		if (index >= 0) {
 			paid.splice(index, 1);

@@ -82,7 +82,7 @@ export async function costItemPayments(
 }
 
 /** Expenses of the property itself or one of its units. */
-function ofProperty(propertyId: string) {
+export function ofProperty(propertyId: string) {
 	return or(
 		eq(expenses.propertyId, propertyId),
 		inArray(

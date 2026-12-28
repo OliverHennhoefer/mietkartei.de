@@ -231,6 +231,20 @@ const sameProperty: [string, string][] = [
 		where s.property_id <> i.property_id`
 	],
 	[
+		'receipt drafts are linked to another record',
+		`select count(*) as value from documents
+		where receipt_draft is not null and (
+			property_id is not null or unit_id is not null or lease_id is not null
+			or tenant_id is not null or cost_item_id is not null or expense_id is not null
+			or task_id is not null or handover_id is not null or equipment_id is not null
+		)`
+	],
+	[
+		'documents keep an invoice key without a cost item',
+		`select count(*) as value from documents
+		where invoice_key is not null and cost_item_id is null`
+	],
+	[
 		'statement results name a lease without a unit in the statement’s property',
 		`select count(*) as value from statement_results r
 		join operating_cost_statements s on s.id = r.statement_id

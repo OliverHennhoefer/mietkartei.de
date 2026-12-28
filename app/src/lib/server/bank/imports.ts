@@ -23,7 +23,13 @@ import {
 } from '../db/schema';
 import { otherBookingKindLabels } from '../../labels';
 import { expenseSummary } from '../expenses';
-import { contraAccountLabel, listContraAccounts, type ContraAccount } from './contra-accounts';
+import { namedRentPeriod } from '../../domain/rent-period';
+import {
+	contraAccountLabel,
+	listContraAccounts,
+	planPayments,
+	type ContraAccount
+} from './contra-accounts';
 import { leaseLabel, listLeases } from '../leases';
 import { getBankAccount } from './accounts';
 import { handEntriesFor } from './hand-entries';
@@ -75,7 +81,7 @@ async function analyze(
 	accountId: string,
 	bankAccountId: string,
 	results: RowResult[]
-): Promise<AnalyzedRow[] | undefined> {
+) {
 	if (!(await getBankAccount(db, accountId, bankAccountId))) return undefined;
 
 	const valid = results.flatMap((result, index) => (result.ok ? [{ index, row: result.row }] : []));
@@ -116,7 +122,7 @@ async function analyze(
 	const none = { leaseId: null, contraAccountId: null, targetLabel: null, contraAccount: null };
 
 	const byIndex = new Map(valid.map((entry, position) => [entry.index, fingerprinted[position]]));
-	return results.map((result, index): AnalyzedRow => {
+	const analyzed = results.map((result, index): AnalyzedRow => {
 		const row = byIndex.get(index);
 		if (!result.ok || !row) {
 			const reason = result.ok ? null : result.reason;
@@ -166,6 +172,34 @@ async function analyze(
 		}
 		return { index, status: 'new', row, reason: null, ...none, fingerprinted: row };
 	});
+	// A learned rule may still refer to the outgoing tenant's old lease. Never
+	// discard an explicit month and silently book it against the bank month.
+	const rents = analyzed.flatMap((entry) => {
+		const row = entry.fingerprinted;
+		if (entry.status !== 'rule' || !entry.leaseId || !row) return [];
+		return [
+			{
+				index: entry.index,
+				leaseId: entry.leaseId,
+				date: row.bookingDate,
+				amount: row.amount,
+				rentPeriod: row.amount > 0 ? namedRentPeriod(row.purpose, row.bookingDate) : null
+			}
+		];
+	});
+	const plans = await planPayments(db, accountId, rents);
+	const rentByRow = new Map(rents.map((rent, index) => [rent.index, plans[index]]));
+
+	for (const rent of rents) {
+		if (!rent.rentPeriod || rentByRow.get(rent.index)?.rentPeriod) continue;
+		analyzed[rent.index] = {
+			...analyzed[rent.index],
+			...none,
+			status: 'new',
+			reason: 'Der genannte Mietmonat liegt außerhalb des Mietvertrags. Bitte Zuordnung prüfen.'
+		};
+	}
+	return { analyzed, rentByRow };
 }
 
 function countRows(rows: readonly PreviewRow[]): ImportCounts {
@@ -186,9 +220,9 @@ export async function previewImport(
 	bankAccountId: string,
 	results: RowResult[]
 ): Promise<ImportPreview | undefined> {
-	const analyzed = await analyze(db, accountId, bankAccountId, results);
-	if (!analyzed) return undefined;
-	const rows = analyzed.map((entry): PreviewRow => {
+	const analysis = await analyze(db, accountId, bankAccountId, results);
+	if (!analysis) return undefined;
+	const rows = analysis.analyzed.map((entry): PreviewRow => {
 		const { fingerprinted: _, contraAccount: __, ...row } = entry;
 		void _;
 		void __;
@@ -230,8 +264,9 @@ async function commitOnce(
 	results: RowResult[]
 ): Promise<ImportResult | undefined | 'conflict'> {
 	const { accountId } = context;
-	const analyzed = await analyze(db, accountId, bankAccountId, results);
-	if (!analyzed) return undefined;
+	const analysis = await analyze(db, accountId, bankAccountId, results);
+	if (!analysis) return undefined;
+	const { analyzed, rentByRow } = analysis;
 	const counts = countRows(analyzed);
 	const importId = crypto.randomUUID();
 
@@ -261,16 +296,20 @@ async function commitOnce(
 			status: entry.status === 'rule' ? 'matched' : 'unmatched'
 		});
 		if (entry.status === 'rule' && entry.leaseId) {
-			paymentRows.push({
-				id: crypto.randomUUID(),
-				accountId,
-				leaseId: entry.leaseId,
-				date: row.bookingDate,
-				amount: row.amount,
-				source: 'bank',
-				bankTransactionId: id,
-				note: row.purpose || null
-			});
+			const rent = rentByRow.get(entry.index)!;
+			for (const part of rent.parts)
+				paymentRows.push({
+					id: crypto.randomUUID(),
+					accountId,
+					leaseId: entry.leaseId,
+					date: row.bookingDate,
+					amount: part.amount,
+					contraAccountId: part.contraAccountId,
+					rentPeriod: rent.rentPeriod,
+					source: 'bank',
+					bankTransactionId: id,
+					note: row.purpose || null
+				});
 			auditRows.push({
 				accountId,
 				userId: context.userId,

@@ -7,8 +7,9 @@ The homepage and the documentation live in the same repository and are deployed 
 | `https://mietkartei.de/`      | `mietkartei-de`      | `production`       | `website/wrangler.toml` | `dist/homepage/`              |
 | `https://docs.mietkartei.de/` | `mietkartei-de-docs` | `production`       | `docs/wrangler.toml`    | `site/`                       |
 | `https://app.mietkartei.de/`  | `mietkartei-app`     | `production`       | `app/wrangler.jsonc`    | `app/.svelte-kit/cloudflare/` |
+| `https://demo.mietkartei.de/` | `mietkartei-demo`    | `production`       | `app/wrangler.jsonc`    | `app/.svelte-kit/cloudflare/` |
 
-The two sites are static. The app is the SvelteKit application with a D1 database and is deployed by its own workflow, see [Deploying the app](#deploying-the-app).
+The homepage and docs are static. The app and demo each run the SvelteKit application with their own D1 database. See [Deploying the app](#deploying-the-app).
 
 ## One-time setup
 
@@ -70,7 +71,15 @@ If the domain does not point to Cloudflare yet, first check that the old `docs` 
 
 ## Deploying the app
 
-The job **Deploy app** in [app.yml](workflows/app.yml) runs after every push to `main` that changes `app/**`, once lint, type check, unit tests, both end-to-end runs and [financial verification](../verification/README.md) have passed. Uploaded documents are kept in the R2 bucket `mietkartei-documents`, with a copy in `mietkartei-document-backups` that the deploy job creates with its 12-week lifecycle rule (see [MIGRATIONS.md](MIGRATIONS.md#backups-and-restore)). The job builds the cloudflare target, applies new D1 migrations with `wrangler d1 migrations apply DB --remote` and then runs `wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json`: adapter-cloudflare writes `app/wrangler.jsonc`, resolved for one environment, next to the Worker it builds. The demo gets a build of its own with `CLOUDFLARE_ENV=demo`, its migrations and its deploy follow the app's. From 2 November 2026 on, migrations keep the existing data and only add to the schema, so the previous version keeps working between the two steps; before them the job notes a D1 Time Travel restore point in its summary. See [MIGRATIONS.md](MIGRATIONS.md). Pull requests and releases deploy nothing. For a redeploy without a change, choose **Actions → App → Run workflow → Branch: main**.
+**Demo.** Every push to `main` runs [App](workflows/app.yml). GitHub queues up to 100 pending runs on `main` so later pushes cannot displace a migration rehearsal. App checks all commits in each push for migration changes. Once **App checks** passes (lint, type check, unit tests, both end-to-end runs, the Docker test and [financial verification](../verification/README.md)), **Deploy demo** builds with `CLOUDFLARE_ENV=demo`, migrates only the demo database (`--env demo`) and deploys to `demo.mietkartei.de`. A manual run of **App** on `main` also deploys only the demo. Pull requests deploy nothing.
+
+**Production.** Publish a [stable GitHub release](MAINTENANCE.md#publishing-a-release) from a commit on `main` and mark it as the latest release. When the **App** run for that release succeeds, including the versioned Docker image, [Production](workflows/production.yml) checks the tag against GitHub's latest stable release, the tested commit on the first-parent history of `main` and the version in `app/package.json`. A tag alone, a draft or a pre-release never deploys the app. A release leaves the demo untouched.
+
+The `workflow_run` event lets **Production** run from `main`, keeping the environment restriction above. The migration rehearsal and **Deploy app** both check out the verified release SHA, even if `main` has advanced. The job builds the Worker, records the D1 Time Travel restore point, applies pending migrations to `mietkartei` and deploys to `app.mietkartei.de`. Each deployment checks its own database afterwards. See [MIGRATIONS.md](MIGRATIONS.md) for the rehearsal, integrity checks and backups.
+
+To retry a failed production deployment, re-run **Production** for that release in Actions. To redeploy the latest stable release without a code change, after fixing `production.yml` or after marking an existing release as latest, choose **Actions → Production → Run workflow → Branch: main**. It verifies the same latest-release, `main`-history, version and successful **App** release-run checks before deploying. A newer stable release supersedes an older run.
+
+If the **App** release run failed because of a transient error, retry it first. If the tag disagrees with `app/package.json` at the tagged commit, a retry will read the same version. [Publish a new release](MAINTENANCE.md#publishing-a-release) from a corrected commit on `main` with a matching, unused tag.
 
 Registration on the hosted app is closed: only the addresses in the Worker secrets `REGISTRATION_EMAILS` and `FREE_ACCOUNT_EMAILS` (separated by commas, semicolons or whitespace) can create an account, each once, and only through the link mailed to the address, so knowing a listed address is not enough. Without either secret nobody can, not even into an empty database. To let yourself or someone else in, run `npx wrangler secret put REGISTRATION_EMAILS` in `app/` and enter the addresses, or add the secret under **Workers & Pages → mietkartei-app → Settings → Variables and Secrets** as type **Secret**. While any address may register, the sign-in page links to `https://app.mietkartei.de/registrieren`.
 
@@ -81,7 +90,7 @@ Complete these steps before merging the pull request that adds the job.
 1. **Create the database.** In Cloudflare, open **Storage & Databases → D1 → Create database**, name it `mietkartei` and choose the location **Jurisdiction: European Union**. Alternatively run `npx wrangler d1 create mietkartei --jurisdiction eu` in `app/`. Enter the database ID shown afterwards as `database_id` in `app/wrangler.jsonc`. The ID is not a secret.
 2. **Extend the token.** Edit the existing API token from step 1 above and add **Account → D1 → Edit**. The other permissions already cover the Worker and its custom domain.
 3. **Check the Workers plan.** Hashing a password takes roughly 30 to 60 ms of CPU time, more than the 10 ms per request of the Workers Free plan, so sign-in and registration need **Workers Paid** (USD 5 per month).
-4. **Merge and check.** After the merge, check under **Actions → App** that **Deploy app** succeeds. Wrangler creates the Worker `mietkartei-app` and registers `app.mietkartei.de` as its custom domain. Then set `REGISTRATION_EMAILS` as described above and register at `https://app.mietkartei.de/registrieren`.
+4. **Release and check.** After publishing the release, check under **Actions → Production** that **Deploy app** succeeds. Wrangler creates the Worker `mietkartei-app` and registers `app.mietkartei.de` as its custom domain. Then set `REGISTRATION_EMAILS` as described above and register at `https://app.mietkartei.de/registrieren`.
 
 ### Document storage
 
@@ -98,7 +107,7 @@ The position of a property comes from the public Nominatim server of OpenStreetM
 
 ### Public demo
 
-After the app, the same job deploys the demo at `demo.mietkartei.de`: the same build with the `demo` environment of `app/wrangler.jsonc`, as the Worker `mietkartei-demo` with its own D1 database `mietkartei-demo`, its own R2 bucket `mietkartei-demo-documents` and `DEMO=true`. Visitors start a throwaway account with the demo data at `/demo`; demo accounts are deleted 24 hours after they were created, whenever someone starts a new demo. Mails stay in the database and are never sent. The job creates the bucket when it is missing; the database was created by hand and its ID is in `app/wrangler.jsonc`. A failed demo deploy does not affect the app, which deployed before it.
+**Deploy demo** uses the `demo` environment of `app/wrangler.jsonc`. The Worker `mietkartei-demo` has its own D1 database `mietkartei-demo`, its own R2 bucket `mietkartei-demo-documents` and `DEMO=true`. Visitors start a throwaway account with the demo data at `/demo`; demo accounts are deleted 24 hours after they were created, whenever someone starts a new demo. Mails stay in the database and are never sent. The job creates the bucket when it is missing; the database was created by hand and its ID is in `app/wrangler.jsonc`.
 
 ### Bot check on registration (Cloudflare Turnstile)
 
@@ -115,6 +124,12 @@ The demo's **Demo starten** button takes the same check, with its own widget and
 2. Enter its site key as `TURNSTILE_SITE_KEY` under `env.demo.vars` in `app/wrangler.jsonc`.
 3. Store its secret key for the demo Worker: run `npx wrangler secret put TURNSTILE_SECRET_KEY --env demo` in `app/`, or add it under **Workers & Pages → mietkartei-demo → Settings → Variables and Secrets** as type **Secret**.
 4. After the next deploy, open `https://demo.mietkartei.de/demo` in a private window and check that the widget appears and the demo starts.
+
+### Optional two-factor authentication
+
+Provision a separate stable `TOTP_KEY_SECRET` on the production Worker to offer enrollment. Generate it once with `openssl rand -base64 48` and set it with `npx wrangler secret put TOTP_KEY_SECRET` from `app/`. Store a protected copy outside the database. Keep it across deploys and restores. Test and demo must never share the production secret.
+
+Migration 0101 adds an empty table per instance. It changes no current login. Take the normal pre-deployment D1 restore point and keep the previous Worker version. Account exports exclude authentication material. Losing or rotating the secret leaves existing factors enforced and requires recovery codes (decrypt failures are logged under `[second-factor]`). After any database rollback, review sessions and recovery codes consumed since the restored point. A rollback to a version predating 0101 cannot enforce second factors, so take sign-in offline before such a rollback if anyone has enrolled. If an owner loses both authenticator and all recovery codes, verify their identity out of band and clear their row with `npx wrangler d1 execute DB --remote --command "DELETE FROM user_factors WHERE user_id = (SELECT id FROM users WHERE email = '...');"` from `app/`.
 
 ### Mails (Resend)
 

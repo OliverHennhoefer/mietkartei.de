@@ -1,10 +1,12 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
-import { isIsoDate, isIsoMonth } from '../dates';
+import { monthlyInterest } from '../domain/loans';
+import { addMonths, isIsoDate, isIsoMonth } from '../dates';
 import { canSpread } from '../domain/tax-allocation';
 import { cappingPercents } from '../domain/comparative-rent';
 import { storedMimeType } from '../domain/documents';
 import { FULL_SHARE, MAX_OWNERS } from '../domain/ownership';
+import { validDraft } from '../domain/receipt-draft';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
@@ -226,9 +228,26 @@ function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
 			return typeof value === 'object';
 		case 'SQLiteText':
 			if (typeof value !== 'string') return false;
+			if (column === documents.contentHash) return /^[a-f0-9]{64}$/.test(value);
+			if (column === documents.receiptDraft) return validDraft(value);
+			if (column === documents.invoiceKey) {
+				if (value.length > 650) return false;
+				try {
+					const parsed: unknown = JSON.parse(value);
+					return (
+						Array.isArray(parsed) &&
+						parsed.length === 2 &&
+						parsed.every(
+							(part) => typeof part === 'string' && part.length > 0 && part.length <= 200
+						)
+					);
+				} catch {
+					return false;
+				}
+			}
 			if (column.enumValues) return column.enumValues.includes(value);
 			// Dates and months are ISO strings everywhere: a „31.12.2025“ would sort and compare wrong.
-			if (key === 'date' || key.endsWith('Date')) return isIsoDate(value);
+			if (key === 'date' || key === 'remindOn' || key.endsWith('Date')) return isIsoDate(value);
 			if (key === 'month' || key.endsWith('Month')) return isIsoMonth(value);
 	}
 	return true;
@@ -261,6 +280,31 @@ function malformedFields(tables: ExportTables): string[] {
 				malformed.push(`${name}.${key}`);
 			}
 		}
+	}
+	for (const row of tables.loans ?? []) {
+		if (typeof row.principal !== 'number' || row.principal < 1 || row.principal > 100_000_000_00)
+			malformed.push('loans.principal');
+		if (typeof row.annualRate !== 'number' || row.annualRate < 0 || row.annualRate > 100)
+			malformed.push('loans.annualRate');
+		if (typeof row.leadMonths !== 'number' || row.leadMonths < 1 || row.leadMonths > 36)
+			malformed.push('loans.leadMonths');
+		if (
+			typeof row.payment !== 'number' ||
+			row.payment < 1 ||
+			row.payment > 100_000_000_00 ||
+			(typeof row.principal === 'number' &&
+				typeof row.annualRate === 'number' &&
+				row.payment < monthlyInterest(row.principal, row.annualRate))
+		)
+			malformed.push('loans.payment');
+		if (
+			typeof row.disbursementDate === 'string' &&
+			isIsoDate(row.disbursementDate) &&
+			typeof row.fixedUntilDate === 'string' &&
+			(row.fixedUntilDate <= row.disbursementDate ||
+				row.fixedUntilDate > addMonths(row.disbursementDate, 1200))
+		)
+			malformed.push('loans.fixedUntilDate');
 	}
 	for (const row of tables.tax_self_use ?? []) {
 		if (
@@ -340,7 +384,12 @@ function exceededQuotas(tables: ExportTables): string[] {
 	const restored = new Set(restoredTables.map(getTableName));
 	return Object.values(QUOTAS)
 		.filter(({ table }) => restored.has(getTableName(table)))
-		.filter(({ table, max }) => (tables[getTableName(table)] ?? []).length > max)
+		.filter(({ table, max }) => {
+			const rows = tables[getTableName(table)] ?? [];
+			// A full account may have gained its one legacy recipient during migration 0099.
+			const legacy = table === schema.bankAccounts && rows.some((row) => row.fromProfile === true);
+			return rows.length > max + (legacy ? 1 : 0);
+		})
 		.map(({ label }) => label);
 }
 

@@ -117,7 +117,12 @@ describe('refreshBaseRates', () => {
 		expect(await lastBaseRateFetch(db)).toMatchObject({ error: null });
 	});
 
-	it('says when the current half-year is missing', async () => {
+	it('says when the current half-year is missing', async ({ onTestFinished }) => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		vi.setSystemTime(new Date('2026-10-24T10:00:00Z'));
 		const db = await testDatabase();
 		expect(await currentBaseRates(db, '2026-10-24')).toMatchObject({
 			outdated: false,

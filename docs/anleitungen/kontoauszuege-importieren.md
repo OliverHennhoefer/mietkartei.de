@@ -13,6 +13,8 @@ Statt jede Mietzahlung von Hand einzutragen, importierst du deine Kontoauszüge.
 
 Unter **Bank → Konten** legst du mit **Bankverbindung anlegen** das Konto an, auf dem die Mieten eingehen, mit Name und IBAN. Hast du mehrere Konten, legst du jedes an. Führst du eine Buchhaltung, trägst du dazu die Kontonummer des Bankkontos in deinem Kontenplan ein, etwa 1200. Bei einem bestehenden Konto klickst du auf seinen Namen und ergänzt sie dort.
 
+Auch für den [automatischen Bankabruf](#bankabruf-statt-datei) legst du zuerst das Konto an. Ist der Abruf für dich verfügbar, kannst du danach direkt **Bankabruf einrichten** wählen und die nächsten beiden Schritte überspringen.
+
 ## 2. Kontoauszug herunterladen
 
 Lade im Online-Banking die Umsätze des gewünschten Zeitraums herunter. Am besten eignet sich **camt.053**, ein XML-Format, das jede Bank anbietet. Oft heißt es „Kontoauszug als XML“ oder „camt“. Mehrere Dateien darfst du als ZIP hochladen.
@@ -49,9 +51,17 @@ Passt der Nachname zu mehreren Mietverträgen und helfen weder Regel noch IBAN w
 
 Passt der Vorschlag, klickst du **Zuordnen**. Ordnest du einen Umsatz als Miete einem Mietvertrag zu, merkt sich mietkartei die IBAN (ohne IBAN den Namen) als bestätigte Regel; die nächste Überweisung ordnet der Import dann selbst zu. Zahlt jemand für mehrere Mietverträge, etwa das Jobcenter, und du ordnest einen Umsatz einem anderen Vertrag zu, als die Regel sagt, wird die Regel wieder zum bloßen Vorschlag. Zahlt ein Paar mit einer Überweisung für zwei Mietverträge, etwa Wohnung und Stellplatz, teilst du den Betrag über **Zahlung für zwei Verträge? Betrag aufteilen** auf. Den Punkt gibt es nur, wenn du mehr als einen Mietvertrag hast. Für Geld, das du überweist, schlägt mietkartei nur dann einen Mietvertrag vor, wenn der Betrag genau einem offenen Guthaben aus einer Nebenkostenabrechnung entspricht; diese Auszahlung gehört aufs Mietkonto. Bezahlst du einen Mieter dagegen für die Hausordnung, ist das eine Ausgabe und gehört nicht auf sein Mietkonto. Ausgaben wie die Rechnung der Stadtwerke buchst du unter **Ausgabe**, sie erscheinen dann in der Auswertung. Fehlt dir ein passendes Gegenkonto oder ein Dienstleister, legst du es direkt am Feld mit **Neues Gegenkonto** oder **Neuer Dienstleister** an; danach kommst du zum Umsatz zurück, und der neue Eintrag ist schon gewählt. Der Dienstleister ist freiwillig: Das Finanzamt oder die Stadtkasse musst du nicht als Dienstleister anlegen. Deckt eine Überweisung mehrere Konten ab, öffnest du dort **Auf mehrere Konten aufteilen?** und trägst bis zu drei weitere Teile ein, der Rest bleibt auf dem Konto oben. So teilst du das Hausgeld in umlagefähige Kosten, nicht umlagefähige Kosten und Rücklage, oder eine Darlehensrate in Zinsen und Tilgung. Beim nächsten Umsatz desselben Empfängers schlägt mietkartei die Aufteilung vom letzten Mal vor. Eine Erstattung, etwa ein Guthaben von den Stadtwerken, buchst du bei der Gutschrift unter **Erstattung einer Ausgabe**; sie senkt die Kosten der Kategorie. Zinsen, Privatentnahmen und andere Einnahmen buchst du unter **Privat oder Sonstiges**. Sie zählen weder als Mieteinnahme noch als Ausgabe. Die Einkommensteuer zahlst du privat, sie ist also eine Privatentnahme; die Grundsteuer dagegen ist eine Ausgabe der Kategorie Betriebskosten. Umsätze, die nichts mit der Vermietung zu tun haben, ignorierst du. Hast du versehentlich ignoriert, klickst du gleich danach **Rückgängig**. Später findest du den Umsatz unter dem Filter **Ignoriert** und holst ihn mit **Wieder öffnen** zurück. Ein erneuter Import öffnet ihn nicht von selbst, die Vorschau zeigt ihn aber als ignoriert an.
 
+### Mietmonat prüfen
+
+Eine Miete für Januar kann bereits im Dezember eingehen. Bei einer eindeutigen Angabe wie „Miete Januar 2027“ oder „Miete 01/2027“ erkennt mietkartei den Monat im Buchungsmonat, Vormonat oder Folgemonat. Prüfe **Mietmonat laut Verwendungszweck** vor dem Zuordnen. Den Monat kannst du ändern oder leer lassen. Ohne bestimmten Monat werden zuerst die ältesten fälligen Forderungen ausgeglichen.
+
+Die Januarmiete deckt bis zur Höhe des Monatssolls den Januar. Eine offene Dezembermiete bleibt damit in der Mahnung und bei der Abrechnung der Vorauszahlungen dem Dezember zugeordnet. Auch eine bestätigte Bankregel berücksichtigt den erkannten Mietmonat. Liegt der Monat außerhalb des Mietvertrags, bleibt der Umsatz zur Prüfung offen. Bei einer Fehlzuordnung öffnest du den Umsatz, hebst die Zuordnung auf und ordnest ihn mit dem richtigen Monat erneut zu.
+
 ### Vor einer Zahlungserinnerung oder Mahnung
 
-Im **Mietkonto** des Vertrags siehst du unter **Zahlungserinnerung und Mahnung**, ob ein offener Bankumsatz zum Rückstand passen könnte. Auch in der **Mietkonto**-Übersicht (einschließlich **Miete ist da**) und in den Hinweisen weist mietkartei mit **Zahlung prüfen** auf passende offene Eingänge hin, damit du keine Zahlung doppelt buchst oder vorschnell mahnst. Fehlen Bankdaten oder haben die genutzten Konten den erwarteten Zahlungstag noch nicht erreicht, zeigt mietkartei einen Hinweis. Prüfe dann unter **Bank**, ob du noch Umsätze importieren oder abrufen musst. Ohne Bankverbindung zählen wie bisher die von Hand gebuchten Zahlungen.
+Fehlt zu Beginn eines Halbjahrs der neue Basiszinssatz, erscheint im Mietkonto ein Hinweis. Eine Mahnung nennt bis dahin keinen geschätzten Zinsbetrag.
+
+Im [Mietkonto](mietkonto.md) des Vertrags siehst du unter **Zahlungserinnerung und Mahnung**, ob ein offener Bankumsatz zum Rückstand passen könnte. Auch in der **Mietkonto**-Übersicht (einschließlich **Miete ist da**) und in den Hinweisen weist mietkartei mit **Zahlung prüfen** auf passende offene Eingänge hin, damit du keine Zahlung doppelt buchst oder vorschnell mahnst. Fehlen Bankdaten oder haben die genutzten Konten den erwarteten Zahlungstag noch nicht erreicht, zeigt mietkartei einen Hinweis. Prüfe dann unter **Bank**, ob du noch Umsätze importieren oder abrufen musst. Ohne Bankverbindung zählen wie bisher die von Hand gebuchten Zahlungen.
 
 Die Suche beginnt 31 Tage vor der Fälligkeit des ältesten offenen Postens (bzw. vor heute bei noch nicht fälliger Miete) und reicht bis heute. Sie berücksichtigt Zuordnungsregeln, bekannte IBANs, Mieternamen und Einheiten. Gibt es keinen Zuordnungsvorschlag, kann im Mietvertrag auch der genaue Betrag eines offenen Postens oder des gesamten Rückstands ein Hinweis sein. Zwei gleich hohe Eingänge bleiben einzeln sichtbar.
 
@@ -86,6 +96,8 @@ Mieten bucht mietkartei dann selbst auf die Gegenkonten des Objekts: Überweist 
 
 Bei einer Ausgabe oder einer sonstigen Buchung wählst du das Gegenkonto selbst. Kategorie und Objekt füllt mietkartei aus dem Gegenkonto vor.
 
+Für manuelle Zuordnungen und Bankregeln gilt die freigegebene Miethöhe des zugeordneten Monats, sonst die des Buchungsmonats. Steigt zum Januar die Vorauszahlung von 200 € auf 300 € bei 600 € Kaltmiete, wird die vorab gezahlte Januarmiete in 600 € und 300 € geteilt. Die Bankbuchung behält ihr Dezemberdatum. Prüfe die steuerliche Zuordnung in der [Steuerübersicht](steuer.md).
+
 Neben jedem Gegenkonto steht, was im gewählten Jahr darauf gebucht wurde, und darunter die Summe der Buchungen ohne Gegenkonto. So gleichst du vor dem DATEV-Export mit deinem Steuerberater ab.
 
 ## 6. Regeln anlegen
@@ -102,11 +114,13 @@ Jeder zugeordnete Umsatz wird eine Buchung von der Kontonummer der Bankverbindun
 
 Für die Jahresübergabe öffnest du als Kontoinhaber **Steuerberaterpaket prüfen**. Das [Steuerberaterpaket für alle Objekte](steuer.md#steuerberaterpaket-fur-alle-objekte) enthält zusätzlich die passenden Belegdateien, das Belegjournal, die Steuerübersichten und eine Liste offener Punkte. Stimmen die Teilbeträge einer Buchung nicht mit dem Umsatz überein, bleibt der Umsatz in beiden Exporten aus dem Stapel.
 
+Kontrolliere vor dem Jahresabschluss **Nicht im Stapel**. Bereits früher importierte Mieten ohne Gegenkonto bleiben unverändert. Öffne den jeweiligen Umsatz, prüfe die Konten und ordne ihn bei Bedarf erneut zu. Stimme schon übernommene Buchungen vorher mit der Buchhaltung ab, damit keine Doppelbuchungen entstehen.
+
 ## Bankabruf statt Datei
 
 Wo der Bankabruf eingerichtet ist, musst du keine Kontoauszüge mehr herunterladen. Unter **Bank → Konten** klickst du beim Konto auf **Einrichten**, wählst deine Bank und gibst den Zugriff dort frei, mit derselben Anmeldung und TAN wie im Online-Banking. Den Abruf übernimmt der lizenzierte Kontoinformationsdienst [Enable Banking](https://enablebanking.com). mietkartei liest nur die gebuchten Umsätze, Überweisungen sind damit nicht möglich.
 
-Danach holt mietkartei neue Umsätze, sobald du **Bank → Umsätze** öffnest, höchstens alle sechs Stunden. Mit **Jetzt abrufen** geht es sofort. Beim ersten Abruf kommen die letzten 90 Tage. Die Umsätze durchlaufen denselben Import wie eine Datei: Duplikate werden übersprungen, und bestätigte Regeln ordnen gleich zu. Die Freigabe gilt je nach Bank 90 bis 180 Tage, danach erneuerst du sie mit **Erneuern**. **Beenden** widerruft den Zugriff, die abgerufenen Umsätze bleiben.
+Danach holt mietkartei neue Umsätze, sobald du **Bank → Umsätze** öffnest, höchstens alle sechs Stunden. Für einen sofortigen Abruf öffnest du unter **Bank → Konten** den Status **Aktiv bis …** oder **Abruf fehlgeschlagen** und klickst auf **Jetzt abrufen**. Beim ersten Abruf kommen die letzten 90 Tage. Die Umsätze durchlaufen denselben Import wie eine Datei: Duplikate werden übersprungen, und bestätigte Regeln ordnen gleich zu. Die Freigabe gilt je nach Bank 90 bis 180 Tage, danach erneuerst du sie mit **Erneuern**. **Beenden** widerruft den Zugriff, die abgerufenen Umsätze bleiben.
 
 Auf app.mietkartei.de gibt es den Bankabruf vorerst nicht für Abo-Konten, dort lädst du Kontoauszüge als Datei hoch. Wer mietkartei selbst betreibt, braucht dafür eine eigene Anwendung bei Enable Banking, siehe [Selbst hosten](../selbst-hosten.md).
 

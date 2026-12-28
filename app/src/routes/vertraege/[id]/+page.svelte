@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RentAccount from '#lib/components/RentAccount.svelte';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import Alert from '#lib/components/Alert.svelte';
@@ -160,6 +161,14 @@
 	{/if}
 </dl>
 
+{#if data.banks}
+	<RentAccount
+		banks={data.banks}
+		selected={lease.rentBankAccountId}
+		inherited={lease.property.rentBankAccountId}
+	/>
+{/if}
+
 <h2>Vertragsparteien</h2>
 <div class="table-wrap">
 	<table class="table" aria-label="Vertragsparteien">
@@ -176,9 +185,10 @@
 				<tr>
 					<td>
 						<a href="/mieter/{party.tenant.id}">{personName(party.tenant)}</a>
-						{#if lease.parties.length > 1 && party.tenant.id === lease.tenants[0]?.id}<Badge
+						{#if lease.parties.length > 1 && (party.tenant.isMainTenant ?? party.tenant.id === lease.tenants[0]?.id)}<Badge
 								tone="info">Hauptmieter</Badge
 							>{/if}
+						{#if party.tenant.isContact}<Badge tone="info">Ansprechpartner</Badge>{/if}
 					</td>
 					<td>{party.joinedOn ? formatDate(party.joinedOn) : 'bei Vertragsbeginn'}</td>
 					<td>{party.leftOn ? formatDate(party.leftOn) : '–'}</td>
@@ -196,8 +206,8 @@
 </div>
 <p class="muted small">
 	{#if lease.parties.length > 1}
-		Briefe und Abrechnungen nennen {leaseTenantName(lease.tenants)}: die Familie, wenn alle Mieter
-		denselben Nachnamen haben, sonst nur den Hauptmieter.
+		Briefe und Abrechnungen nennen {leaseTenantName(lease.tenants)}. Die Hauptmieter und den
+		Ansprechpartner legst du unter „Bearbeiten“ fest.
 	{/if}
 	{#if changedParties}
 		Sie gehen an die Mieter, die heute Vertragspartei sind.

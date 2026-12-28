@@ -41,6 +41,7 @@ export const viewerPrefixes = [
 /** Form actions a viewer may use: their own name, address and password, and leaving the account. */
 export const viewerActions = new Map([
 	['/einstellungen/profil', new Set(['profile', 'password'])],
+	['/einstellungen/sicherheit', new Set(['setup', 'enable', 'regenerate', 'disable'])],
 	['/einstellungen/konto', new Set(['leave'])]
 ]);
 

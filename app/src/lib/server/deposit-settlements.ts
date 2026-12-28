@@ -1,4 +1,5 @@
-import { giroCode, ibanNamedIn, paymentPurpose } from '../domain/girocode';
+import { leaseRecipient, printedIban } from './bank/rent-account';
+import { giroCode, paymentPurpose } from '../domain/girocode';
 import { and, eq } from 'drizzle-orm';
 import { formatDate, today, type IsoDate } from '../dates';
 import {
@@ -90,10 +91,9 @@ export async function createSettlement(
 		return refuse('Die Kaution ist schon abgerechnet.');
 	}
 	await assertQuota(db, accountId, 'depositTransactions');
-	const [movements, arrears, landlord] = await Promise.all([
+	const [movements, arrears] = await Promise.all([
 		listDepositMovements(db, accountId, leaseId),
-		arrearsOn(db, accountId, leaseId, input.date),
-		landlordAddress(db, accountId)
+		arrearsOn(db, accountId, leaseId, input.date)
 	]);
 	// The balance is the one on the date: a movement after it would be settled before it happened.
 	const last = movements.at(-1);
@@ -118,6 +118,10 @@ export async function createSettlement(
 	);
 	if (!result.ok) return result;
 	const { figures } = result;
+	const recipient =
+		figures.offset > 0 && figures.remaining > 0
+			? await leaseRecipient(db, accountId, lease)
+			: { iban: null, paymentHolder: null };
 
 	const id = crypto.randomUUID();
 	const movement = (kind: 'interest' | 'withheld' | 'returned', amount: number, note: string) =>
@@ -138,13 +142,15 @@ export async function createSettlement(
 			date: input.date,
 			payout: figures.payout,
 			remaining: figures.remaining,
+			paymentIban: recipient.iban,
+			paymentHolder: recipient.paymentHolder,
 			items: settlementRows(figures),
 			letterText: settlementText({
 				tenants: lease.tenants,
 				unitName: lease.unit.name,
 				endDate: lease.endDate,
 				figures,
-				iban: landlord.iban
+				iban: recipient.iban
 			})
 		}),
 		...(figures.newInterest > 0
@@ -270,8 +276,8 @@ export async function settlementLetter(
 	const date = formatDate(settlement.date);
 	// What the deposit did not cover of the arrears, to be paid by the tenant.
 	const code = giroCode({
-		name: landlord.name,
-		iban: ibanNamedIn(settlement.letterText, landlord.iban),
+		name: settlement.paymentHolder ?? landlord.name,
+		iban: await printedIban(db, accountId, settlement),
 		amount: settlement.remaining,
 		purpose: paymentPurpose(
 			`Mietrückstand nach Kautionsabrechnung vom ${date}`,
