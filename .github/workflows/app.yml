@@ -313,18 +313,21 @@ jobs:
           exit 1
       - name: Check that every app job passed or was not needed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
           ALLOW_SKIPS: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.app == 'false' }}
         run: |
-          for result in $RESULTS; do
+          entries=$(jq -er 'to_entries[] | "\(.key)\t\(.value.result)"' <<< "$NEEDS_JSON")
+          failed=0
+          while IFS=$'\t' read -r job result; do
             case "$result:$ALLOW_SKIPS" in
               success:* | skipped:true) ;;
               *)
-                echo "::error::An app job ended with '$result'."
-                exit 1
+                echo "::error::App job '$job' ended with '$result'."
+                failed=1
                 ;;
             esac
-          done
+          done <<< "$entries"
+          exit "$failed"
 
   # Rehearse pending migrations on a copy of production as soon as main changes them, before a
   # release publishes artifacts; production.yml rehearses the verified release commit again.

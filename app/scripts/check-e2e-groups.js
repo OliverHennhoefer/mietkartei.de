@@ -22,11 +22,15 @@ function tests(suite) {
 }
 
 function list(target, group) {
+	const env = { ...process.env, DEPLOY_TARGET: target, E2E_GROUP: group };
+	delete env.PLAYWRIGHT_JSON_OUTPUT_NAME;
+	delete env.PLAYWRIGHT_JSON_OUTPUT_FILE;
 	const report = JSON.parse(
 		execFileSync(process.execPath, [cli, 'test', '--list', '--reporter=json'], {
 			cwd: appDir,
-			env: { ...process.env, DEPLOY_TARGET: target, E2E_GROUP: group },
-			encoding: 'utf8'
+			env,
+			encoding: 'utf8',
+			maxBuffer: 16 * 1024 * 1024
 		})
 	);
 	const selected = tests(report);

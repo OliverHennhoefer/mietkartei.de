@@ -189,6 +189,18 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 		expect(bytes.byteLength).toBe(size);
 		return { id: String(id), bytes };
 	});
+	// Moving document-retaining suites (such as receipt-inbox) out of account would still leave
+	// the PDF uploaded above; keep multi-document and XML receipt coverage enforced automatically.
+	expect(
+		documents.length,
+		'account export should include documents from earlier suites'
+	).toBeGreaterThanOrEqual(9);
+	expect(
+		data.tables.documents.some(
+			(doc) => doc.mimeType === 'application/xml' && Boolean(doc.invoiceKey)
+		),
+		'account export should include XML receipts from receipt-inbox'
+	).toBe(true);
 	exported = {
 		accountId: data.accountId,
 		documentId: documentId!,
