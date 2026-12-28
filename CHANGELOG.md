@@ -16,9 +16,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 - Beim Anlegen und Bearbeiten eines **Mietvertrags** kannst du mehrere gleichberechtigte **Hauptmieter** ausdrücklich auswählen und optional einen **Ansprechpartner** unabhängig von den Hauptmietern festlegen. Briefe und Betriebskostenabrechnungen nennen alle aktuellen Hauptmieter einzeln beim Namen, auch bei gleichem Nachnamen; Postanschrift und E-Mail-Adresse für die Einladung ins Mieterportal nehmen vorrangig die Angaben des Ansprechpartners. Bestehende Verträge behalten ihre bisherige Adressierung bis zu einer Änderung, bereits freigegebene Abrechnungen bleiben unverändert. Beim Anlegen schlägt **Personen bei Einzug** die Zahl der gewählten Mieter vor und übernimmt eigene Anpassungen ([#569](https://github.com/OliverHennhoefer/mietkartei.de/issues/569), [#586](https://github.com/OliverHennhoefer/mietkartei.de/pull/586)).
 
+### Geändert
+
+- Bei der **Terminvergabe** reichen für eine Buchung jetzt Vor- und Nachname; E-Mail-Adresse, Telefonnummer und Hinweis zur Wohnung sind freiwillig (Besichtigungstermine behalten ihre bisherige Kontaktpflicht). Unter **Zeitfenster** fasst die Übersicht Tage kompakt zusammen (bei bis zu fünf Terminen automatisch aufgeklappt), markiert Hinweise mit einer Sprechblase und öffnet Details sowie Aktionen pro Uhrzeit. Unter **Aufgaben** erscheint für heute und morgen je ein gebündelter Hinweis pro Terminvergabe und Tag mit direktem Sprung zum passenden Tag, ohne Gästedaten anzuzeigen ([#589](https://github.com/OliverHennhoefer/mietkartei.de/pull/589)).
+
 ### Behoben
 
 - Selbst gehostete Installationen (Node/Docker) warten beim Abruf des Verbraucherpreisindex (VPI) von Destatis bis zu 120 Sekunden statt 25 Sekunden. Bei einer Zeitüberschreitung erscheint eine eigene Meldung, bereits gespeicherte Werte bleiben erhalten, und **Einstellungen → VPI** aktualisiert sich während eines laufenden Abrufs automatisch. Danke an [@NutzerXY](https://github.com/NutzerXY) für die Fehlerbeschreibung und die Messungen ([#580](https://github.com/OliverHennhoefer/mietkartei.de/issues/580), [#585](https://github.com/OliverHennhoefer/mietkartei.de/pull/585)).
+- Unter **Bank** behalten Aktionen wie **Ignorieren** und **Rückgängig** auch ohne JavaScript die gesetzten Filter bei, ohne beim nächsten Klick die vorherige Aktion erneut auszulösen ([#588](https://github.com/OliverHennhoefer/mietkartei.de/pull/588)).
 - Der Hilfe-Assistent durchsucht jetzt auch das Ende langer Anleitungen. Bisher fehlten ihm dadurch zum Beispiel die Hinweise zur Restschuld am Ende der Zinsbindung und zur Prüfung von Zahlungseingängen vor einer Mahnung ([#575](https://github.com/OliverHennhoefer/mietkartei.de/pull/575)).
 
 ## [0.20.0] - 2026-12-27
