@@ -40,7 +40,7 @@ import { assertQuota } from './quotas';
 // Terminvergabe: general self-service appointment booking (e.g. annual smoke detector checks,
 // heating maintenance, meter readings). Each Terminvergabe carries a random booking code so the
 // landlord can print or update an editable Aushang PDF with a QR code at any time, and can lock
-// or rotate the link whenever needed. Guests book with name, contact and an optional unit/note
+// or rotate the link whenever needed. Guests book with their name and optional contact details or note
 // without an account, and get a personal secret link to move or cancel their slot. Cancelling a
 // booking deletes its row immediately and booking audit entries store no guest PII, so deleting
 // or cancelling leaves no personal data behind.
@@ -927,6 +927,7 @@ async function alreadyBooked(
 	appointment: AppointmentWithProperty,
 	input: Pick<AppointmentBookingInput, 'email' | 'phone'>
 ): Promise<boolean> {
+	if (!input.email && !input.phone) return false;
 	const rows = await db
 		.select({ email: appointmentBookings.email, phone: appointmentBookings.phone })
 		.from(appointmentBookings)

@@ -53,10 +53,18 @@ test('a guest can type the short link from the notice and book without an accoun
 	await form.getByText('09:00', { exact: true }).click();
 	await form.getByLabel('Vorname').fill('Anna');
 	await form.getByLabel('Nachname').fill('Weber');
-	await form.getByLabel('E-Mail').fill('anna@example.org');
+	await expect(form.getByLabel('E-Mail (optional)', { exact: true })).toBeVisible();
+	await expect(form.getByLabel('Telefon (optional)', { exact: true })).toBeVisible();
 	await form.getByRole('button', { name: /buchen$/ }).click();
 	await expect(form.getByRole('heading', { name: 'Termin gebucht' })).toBeVisible();
 	await expect(form).toHaveURL(/\/termin\/buchung\/[\w-]{43}\?gebucht$/);
+
+	await page.reload();
+	const day = page.locator('.slot-day');
+	await expect(day.locator('summary')).toContainText('1 Buchung · 11 Plätze frei');
+	await expect(day.getByText('Anna Weber')).toBeHidden();
+	await day.locator('summary').press('Enter');
+	await expect(day.getByText('Anna Weber')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Link sperren' }).click();
 	await expect(page.getByRole('button', { name: 'Link wieder aktivieren' })).toBeVisible();
@@ -123,6 +131,11 @@ test('existing notices work until the last slot ends and expired links stay inac
 	await page.getByRole('button', { name: /^10\..*hinzufügen/ }).click();
 	await page.getByRole('button', { name: 'Termine anlegen' }).click();
 	const fresh = await page.getByLabel('Link zur Terminbuchung').inputValue();
+	await page.reload();
+	const previous = page.locator('.slot-day').first().locator('summary');
+	await expect(previous).toContainText('1 Buchung');
+	await expect(previous).not.toContainText('frei');
+	await previous.click();
 	await expect(page.getByText(/Lena Berg/)).toBeVisible();
 	for (const url of expiredPaths) {
 		await form.goto(url);
@@ -189,6 +202,13 @@ test('plans linked and individual windows, previews breaks and saves only the re
 	await page.reload();
 	await expect(page.locator('.slot-day')).toHaveCount(2);
 	await expect(page.locator('.slot-list > li')).toHaveCount(15);
+	const days = page.locator('.slot-day');
+	await expect(page.locator('.slot-day[open]')).toHaveCount(0);
+	await days.last().locator('summary').click();
+	await expect(days.first().locator('.slot-list')).toBeHidden();
+	await expect(days.last().locator('.slot-list')).toBeVisible();
+	await days.last().locator('summary').click();
+	await expect(days.last().locator('.slot-list')).toBeHidden();
 	await page.getByRole('link', { name: 'Termine anlegen' }).click();
 	await button('Nächster Monat').click();
 	await button(/^10\..*hinzufügen/).click();
@@ -236,6 +256,46 @@ test('draws, resizes and moves ranges on a linked 24 hour track', async ({ page 
 test.describe('without JavaScript', () => {
 	test.use({ javaScriptEnabled: false });
 
+	test('counts remaining places across group slots and expands on a narrow screen', async ({
+		page
+	}) => {
+		const {
+			ids: [appointmentId]
+		} = await seedRows(page.request, 'appointments', [{ title: 'Gruppentermine' }]);
+		const day = `${new Date().getFullYear() + 1}-03-01`;
+		const {
+			ids: [slotId]
+		} = await seedRows(
+			page.request,
+			'appointmentSlots',
+			Array.from({ length: 6 }, (_, i) => ({
+				appointmentId,
+				startsAt: `${day}T1${i}:00`,
+				minutes: 30,
+				capacity: 2
+			}))
+		);
+		await seedRows(page.request, 'appointmentBookings', [
+			{
+				appointmentId,
+				slotId,
+				startsAt: `${day}T10:00`,
+				firstName: 'Lena',
+				lastName: 'Berg',
+				email: 'lena.berg.lange.kontaktadresse@example.org'
+			}
+		]);
+		await page.setViewportSize({ width: 360, height: 800 });
+		await page.goto(`/fristen/termine/${appointmentId}`);
+		const group = page.locator('.slot-day');
+		await expect(group.locator('summary')).toContainText('6 Termine');
+		await expect(group.locator('summary')).toContainText('1 Buchung · 11 Plätze frei');
+		await group.locator('summary').click();
+		await expect(group.getByText('Lena Berg')).toBeVisible();
+		await expect(group.getByRole('button', { name: 'Stornieren' })).toBeVisible();
+		expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	});
+
 	test('keeps the single window after a validation error and accepts 24:00', async ({ page }) => {
 		const {
 			ids: [id]
@@ -251,6 +311,7 @@ test.describe('without JavaScript', () => {
 		await expect(dialog.getByLabel('Von')).toHaveValue('23:30');
 		await dialog.getByLabel('Bis').fill('24:00');
 		await dialog.getByRole('button', { name: 'Termine anlegen' }).click();
+		await expect(page.locator('.slot-time').last()).toBeVisible();
 		await expect(page.locator('.slot-time').last()).toHaveText('23:45–24:00 Uhr');
 	});
 });
