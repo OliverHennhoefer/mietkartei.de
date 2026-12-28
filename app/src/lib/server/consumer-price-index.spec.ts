@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from './db';
 import { consumerPriceIndex, consumerPriceIndexFetches } from './db/schema';
 import {
@@ -19,6 +19,10 @@ let db: Database;
 beforeEach(async () => {
 	db = await testDatabase();
 	vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
 });
 
 const header =
@@ -90,6 +94,29 @@ describe('downloadIndexValues', () => {
 		const body = init.body as URLSearchParams;
 		expect(body.get('name')).toBe('61111-0002');
 		expect(body.get('format')).toBe('ffcsv');
+	});
+
+	it('allows two minutes on Node and reports a timeout before or during the download', async () => {
+		const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort());
+		const message = 'Zeitüberschreitung beim Abruf von Destatis nach 120 Sekunden.';
+		await expect(
+			downloadIndexValues('token', async (_, init) => {
+				init?.signal?.throwIfAborted();
+				return new Response(table);
+			})
+		).rejects.toThrow(message);
+		expect(timeout).toHaveBeenCalledWith(120_000);
+
+		const response = new Response();
+		vi.spyOn(response, 'arrayBuffer').mockRejectedValue(new DOMException('', 'TimeoutError'));
+		await expect(downloadIndexValues('token', async () => response)).rejects.toThrow(message);
+	});
+
+	it('preserves errors recording the response', async () => {
+		const onResponse = vi.fn().mockRejectedValue(new Error('database unavailable'));
+		await expect(
+			downloadIndexValues('token', async () => new Response(table), onResponse)
+		).rejects.toThrow('database unavailable');
 	});
 
 	it('names the status Destatis answers with', async () => {
@@ -172,8 +199,8 @@ describe('refreshIndexValues', () => {
 			attemptedAt: later(RETRY_AFTER_MS),
 			error: expect.stringContaining('auf die Antwort von Destatis wartete')
 		});
-		expect(indexFetchRunning(waiting, later(RETRY_AFTER_MS + 59_000))).toBe(true);
-		expect(indexFetchRunning(waiting, later(RETRY_AFTER_MS + 60_000))).toBe(false);
+		expect(indexFetchRunning(waiting, later(RETRY_AFTER_MS + 149_999))).toBe(true);
+		expect(indexFetchRunning(waiting, later(RETRY_AFTER_MS + 150_000))).toBe(false);
 
 		// One that stops while the table arrives names that step.
 		await db.update(consumerPriceIndexFetches).set({ attemptedAt: now, error: 'x' });
