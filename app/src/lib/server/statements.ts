@@ -1,3 +1,4 @@
+import { leaseParty, partyColumns } from './lease-parties';
 import { rentAccounts, rentRecipient } from './bank/rent-account';
 import { mainFirst } from '../domain/addressee';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql, sum } from 'drizzle-orm';
@@ -256,9 +257,7 @@ export async function loadStatementInput(
 			db
 				.select({
 					leaseId: leaseTenants.leaseId,
-					tenant: tenants,
-					joinedOn: leaseTenants.joinedOn,
-					leftOn: leaseTenants.leftOn
+					...partyColumns
 				})
 				.from(leaseTenants)
 				.innerJoin(tenants, eq(leaseTenants.tenantId, tenants.id))
@@ -347,11 +346,13 @@ export async function loadStatementInput(
 		tenants: currentParties(
 			lease,
 			mainFirst(
-				tenantRows.filter((row) => row.leaseId === lease.id),
+				tenantRows.filter((row) => row.leaseId === lease.id).map(leaseParty),
 				lease.mainTenantId,
 				(row) => row.tenant.id
 			)
 		).map((tenant) => ({
+			isMainTenant: tenant.isMainTenant,
+			isContact: tenant.isContact,
 			salutation: tenant.salutation,
 			companyName: tenant.companyName,
 			firstName: tenant.firstName,

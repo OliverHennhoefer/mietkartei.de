@@ -1,10 +1,12 @@
+import { leaseParty, partyColumns } from './lease-parties';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type IsoDate } from '../dates';
-import { mainFirst } from '../domain/addressee';
+import { mainFirst, type PartyRoles } from '../domain/addressee';
 import { currentParties, isPartyOn, partiesOn } from '../domain/lease-parties';
 import { rentOn, type RentChange as RentHistoryEntry } from '../domain/rents';
 import { personName } from '../format';
+import { newTenantValue } from '../new-tenant';
 import { terminatedByLabels } from '../labels';
 import { formatCents } from '../money';
 import type { GermanState } from '../working-days';
@@ -55,8 +57,10 @@ import type { TenantInput } from './tenants';
 export type LeaseInput = {
 	unitId: string;
 	extraUnitIds: string[];
-	/** The first is the main tenant, whom the letters name (domain/addressee.ts). */
 	tenantIds: string[];
+	/** Without an explicit selection the legacy family/main tenant rule applies. */
+	mainTenantIds?: string[];
+	contactTenantId?: string | null;
 	startDate: string;
 	endDate: string | null;
 	kind: LeaseKind;
@@ -86,7 +90,11 @@ export type Property = typeof properties.$inferSelect;
 export type Tenant = typeof tenants.$inferSelect;
 
 /** A tenant on the lease with the days they joined and left it; null for its start and end. */
-export type LeaseParty = { tenant: Tenant; joinedOn: IsoDate | null; leftOn: IsoDate | null };
+export type LeaseParty = {
+	tenant: Tenant & PartyRoles;
+	joinedOn: IsoDate | null;
+	leftOn: IsoDate | null;
+};
 
 export { currentParties, isPartyOn, partiesOn };
 
@@ -97,7 +105,7 @@ export type LeaseSummary = Lease & {
 	 * The tenants who are parties to the lease today: before its start those of the start, after
 	 * its end those of the end. Letters and statements go to them.
 	 */
-	tenants: Tenant[];
+	tenants: LeaseParty['tenant'][];
 	/** Every tenant the lease ever had, with the days they joined and left. */
 	parties: LeaseParty[];
 	extraUnits: Unit[];
@@ -177,9 +185,7 @@ async function decorate(db: Database, accountId: string, rows: Lease[]): Promise
 			db
 				.select({
 					leaseId: leaseTenants.leaseId,
-					tenant: tenants,
-					joinedOn: leaseTenants.joinedOn,
-					leftOn: leaseTenants.leftOn
+					...partyColumns
 				})
 				.from(leaseTenants)
 				.innerJoin(tenants, eq(leaseTenants.tenantId, tenants.id))
@@ -226,11 +232,7 @@ async function decorate(db: Database, accountId: string, rows: Lease[]): Promise
 		if (!unit || !property) return [];
 		const history: RentHistoryEntry[] = changesByLease.get(lease.id) ?? [];
 		const parties = mainFirst(
-			(tenantsByLease.get(lease.id) ?? []).map(({ tenant, joinedOn, leftOn }) => ({
-				tenant,
-				joinedOn,
-				leftOn
-			})),
+			(tenantsByLease.get(lease.id) ?? []).map(leaseParty),
 			lease.mainTenantId,
 			(party) => party.tenant.id
 		);
@@ -347,6 +349,7 @@ export type LeaseError =
 	| 'parking-above-rent'
 	| 'settled-property'
 	| 'party-dates'
+	| 'no-main-tenant'
 	| 'overlap';
 
 /** A refused lease; an overlap names the start of the other lease. */
@@ -485,11 +488,20 @@ async function checkReferences(
 	return archived ? 'archived' : undefined;
 }
 
+function validRoles(input: LeaseInput) {
+	return (
+		(!input.contactTenantId || input.tenantIds.includes(input.contactTenantId)) &&
+		(!input.mainTenantIds ||
+			(input.mainTenantIds.length > 0 &&
+				input.mainTenantIds.every((id) => input.tenantIds.includes(id))))
+	);
+}
+
 function leaseColumns(input: LeaseInput) {
 	return {
 		unitId: input.unitId,
-		// The first tenant of the form is the main tenant (domain/addressee.ts).
-		mainTenantId: input.tenantIds[0] ?? null,
+		// Only legacy leases use the first tenant for addressing.
+		mainTenantId: input.mainTenantIds ? null : (input.tenantIds[0] ?? null),
 		startDate: input.startDate,
 		endDate: input.endDate,
 		kind: input.kind,
@@ -528,7 +540,12 @@ export function newLeaseStatements(
 	const { accountId } = context;
 	const leaseRows = entries.map(({ id, input }) => ({ id, accountId, ...leaseColumns(input) }));
 	const tenantRows = entries.flatMap(({ id, input }) =>
-		[...new Set(input.tenantIds)].map((tenantId) => ({ leaseId: id, tenantId }))
+		[...new Set(input.tenantIds)].map((tenantId) => ({
+			leaseId: id,
+			tenantId,
+			isMainTenant: input.mainTenantIds?.includes(tenantId) ?? null,
+			isContact: input.contactTenantId === tenantId
+		}))
 	);
 	const extraUnitRows = entries.flatMap(({ id, input }) =>
 		[...new Set(input.extraUnitIds)]
@@ -632,8 +649,8 @@ export async function newChargeLeases(
  * charges up to this month, atomically. A non-zero opening balance (Anfangssaldo) is posted in
  * the same batch, due at the ledger start. `newTenants` are tenants typed into the lease form
  * who do not exist yet: they are created in the same batch and become parties next to
- * `input.tenantIds`, so a refused lease leaves no tenant behind. With `newTenantFirst`, the first
- * of them is the main tenant, as the first typed into the form.
+ * `input.tenantIds`, so a refused lease leaves no tenant behind. `newTenantFirst` preserves the
+ * order for legacy forms without explicit roles.
  */
 export async function createLease(
 	db: Database,
@@ -651,12 +668,18 @@ export async function createLease(
 	if (reason) return { ok: false, reason };
 	const created = newTenants.map((tenant) => ({ ...tenant, id: crypto.randomUUID() }));
 	const createdIds = created.map((tenant) => tenant.id);
+	// A role may refer to a name typed inline. Resolve it to the same id as the new party.
+	const idsByValue = new Map(created.map((tenant) => [newTenantValue(tenant), tenant.id]));
+	const resolve = (value: string) => idsByValue.get(value) ?? value;
 	const input = {
 		...leaseInput,
+		mainTenantIds: leaseInput.mainTenantIds?.map(resolve),
+		contactTenantId: leaseInput.contactTenantId ? resolve(leaseInput.contactTenantId) : null,
 		tenantIds: newTenantFirst
 			? [...createdIds, ...leaseInput.tenantIds]
 			: [...leaseInput.tenantIds, ...createdIds]
 	};
+	if (!validRoles(input)) return { ok: false, reason: 'unknown-tenant' };
 	const term = {
 		unitIds: [input.unitId, ...input.extraUnitIds],
 		startDate: input.startDate,
@@ -816,9 +839,41 @@ export async function updateLease(
 		.filter((id) => tenantIds.includes(id));
 	const addedIds = tenantIds.filter((id) => !keptIds.includes(id));
 	const kept = existing.parties.filter((party) => keptIds.includes(party.tenant.id));
-	if (partiesProblem(input, [...kept, ...addedIds.map(() => ({ joinedOn: null, leftOn: null }))])) {
-		return { ok: false, reason: 'party-dates' };
+	const parties = [
+		...kept.map((party) => ({ ...party, tenantId: party.tenant.id })),
+		...addedIds.map((tenantId) => ({ tenantId, joinedOn: null, leftOn: null }))
+	];
+	if (partiesProblem(input, parties)) return { ok: false, reason: 'party-dates' };
+	if (!validRoles(input)) return { ok: false, reason: 'unknown-tenant' };
+	const mainIds = input.mainTenantIds;
+	if (
+		mainIds &&
+		partiesProblem(
+			input,
+			parties.filter((party) => mainIds.includes(party.tenantId))
+		)
+	) {
+		return { ok: false, reason: 'no-main-tenant' };
 	}
+	// Release the unique contact before assigning a different one. Keep participation dates.
+	const contact = input.contactTenantId;
+	const roleChanges = [
+		db
+			.update(leaseTenants)
+			.set({
+				isMainTenant: mainIds ? inArray(leaseTenants.tenantId, mainIds) : null,
+				isContact: false
+			})
+			.where(eq(leaseTenants.leaseId, leaseId)),
+		...(contact
+			? [
+					db
+						.update(leaseTenants)
+						.set({ isContact: true })
+						.where(and(eq(leaseTenants.leaseId, leaseId), eq(leaseTenants.tenantId, contact)))
+				]
+			: [])
+	];
 	const raced = await runOverlapGuarded(
 		db,
 		accountId,
@@ -840,6 +895,7 @@ export async function updateLease(
 				leaseTenants,
 				addedIds.map((tenantId) => ({ leaseId, tenantId }))
 			),
+			...roleChanges,
 			db.delete(leaseUnits).where(eq(leaseUnits.leaseId, leaseId)),
 			...insertInChunks(
 				db,
@@ -917,12 +973,19 @@ async function tenantChangeOf(
  * or left when they changed.
  */
 function updateSummary(
-	existing: Lease,
+	existing: LeaseSummary,
 	input: LeaseInput,
 	later: LaterRows,
 	tenantChange: TenantChange
 ): string {
 	const changed: string[] = [];
+	const before = leaseInputOf(existing);
+	if (before.mainTenantIds?.sort().join(',') !== input.mainTenantIds?.slice().sort().join(',')) {
+		changed.push('Hauptmieter geändert');
+	}
+	if ((before.contactTenantId ?? null) !== (input.contactTenantId ?? null)) {
+		changed.push('Ansprechpartner geändert');
+	}
 	if (tenantChange.added.length > 0) {
 		changed.push(`Mieter hinzugefügt: ${tenantChange.added.join(', ')}`);
 	}
@@ -974,7 +1037,11 @@ export async function listUnitsWithProperty(
 
 /** The lease's columns as a LeaseInput, so the edit form can change some fields and keep the rest. */
 export function leaseInputOf(lease: LeaseSummary): LeaseInput {
+	const mains = lease.parties.filter((p) => p.tenant.isMainTenant);
+	const contact = lease.parties.find((p) => p.tenant.isContact);
 	return {
+		...(mains.length ? { mainTenantIds: mains.map((p) => p.tenant.id) } : {}),
+		...(contact ? { contactTenantId: contact.tenant.id } : {}),
 		unitId: lease.unitId,
 		extraUnitIds: lease.extraUnits.map((unit) => unit.id),
 		tenantIds: lease.parties.map((party) => party.tenant.id),
@@ -1224,7 +1291,8 @@ export type LeasePartyRefusal =
 	| 'joined-outside'
 	| 'left-outside'
 	| 'left-before-joined'
-	| 'no-party';
+	| 'no-party'
+	| 'no-main-tenant';
 
 /**
  * Why the parties' days do not fit the term: a day outside it, a tenant leaving before joining,
@@ -1289,7 +1357,13 @@ export async function addLeaseParty(
 	const problem = partiesProblem(lease, [...lease.parties, added]);
 	if (problem) return { ok: false, reason: problem };
 	await runBatch(db, [
-		db.insert(leaseTenants).values({ leaseId, tenantId, joinedOn }),
+		db.insert(leaseTenants).values({
+			leaseId,
+			tenantId,
+			joinedOn,
+			// A later entrant needs an explicit appointment in the lease form.
+			isMainTenant: lease.parties.some((p) => p.tenant.isMainTenant) ? false : null
+		}),
 		auditEntry(
 			db,
 			context,
@@ -1319,6 +1393,10 @@ export async function updateLeaseParty(
 	const parties = lease.parties.map((other) => (other === party ? { ...other, ...input } : other));
 	const problem = partiesProblem(lease, parties);
 	if (problem) return { ok: false, reason: problem };
+	const mains = parties.filter((p) => p.tenant.isMainTenant);
+	if (mains.length && partiesProblem(lease, mains)) {
+		return { ok: false, reason: 'no-main-tenant' };
+	}
 	const changes: string[] = [];
 	if (input.joinedOn !== party.joinedOn) {
 		changes.push(

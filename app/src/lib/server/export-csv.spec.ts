@@ -11,13 +11,6 @@ import { contextA, memoryStorage, seedLease, seedTenant, seedUnit, testDatabase 
 let source: Database;
 let target: Database;
 
-beforeEach(async () => {
-	source = await testDatabase();
-	target = await testDatabase();
-	const created = await createDemoData(source, contextA, { storage: memoryStorage() });
-	if (!created.ok) throw new Error(created.reason);
-});
-
 async function totals(db: Database) {
 	const counted = async (
 		table: typeof properties | typeof units | typeof tenants | typeof leases
@@ -59,7 +52,30 @@ async function importAll() {
 	}
 }
 
+it('lists both main tenants before the separate contact in a lease CSV', async () => {
+	const db = await testDatabase();
+	const { unitId } = await seedUnit(db, 'a', { name: 'WG' });
+	const contact = await seedTenant(db, 'a', { firstName: 'Ada', lastName: 'Amsel' });
+	const ben = await seedTenant(db, 'a', { firstName: 'Ben', lastName: 'Berg' });
+	const clara = await seedTenant(db, 'a', { firstName: 'Clara', lastName: 'Clemens' });
+	await seedLease(db, 'a', unitId, {
+		tenantIds: [contact, clara, ben],
+		mainTenantIds: [clara, ben],
+		contactTenantId: contact
+	});
+	const table = readableTables.find((candidate) => candidate.kind === 'leases')!;
+	const rows = await table.rows(db, 'a');
+	expect(rows[0][2]).toBe('Berg, Ben; Clemens, Clara; Amsel, Ada');
+});
+
 describe('readable tables', () => {
+	beforeEach(async () => {
+		source = await testDatabase();
+		target = await testDatabase();
+		const created = await createDemoData(source, contextA, { storage: memoryStorage() });
+		if (!created.ok) throw new Error(created.reason);
+	});
+
 	it('writes CSV files with the import columns that import into an empty account again', async () => {
 		await importAll();
 		const before = await totals(source);

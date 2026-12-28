@@ -170,6 +170,55 @@ describe('vertraege/neu', () => {
 		expect(await run(loadNew)).toMatchObject({ data: { saved: null } });
 	});
 
+	it('maps the inline contact separately and preserves all explicit roles through edits', async () => {
+		const mainTenantIds = ['new:Anna|Mustermann', tenantId];
+		const contactTenantId = 'new:Max|Muster';
+		const id = idOf(
+			await run(newActions.create, {
+				form: {
+					...lease(),
+					tenantIds: [contactTenantId, ...mainTenantIds],
+					named: 'on',
+					mainTenantIds,
+					contactTenantId
+				}
+			})
+		);
+		const saved = (await getLease(db, 'a', id))!;
+		const contact = saved.tenants.find((t) => t.isContact)!;
+		expect(contact.firstName).toBe('Max');
+		expect(contact.isMainTenant).toBe(false);
+		const mains = saved.tenants.filter((t) => t.isMainTenant).map((t) => t.id);
+		expect(mains).toHaveLength(2);
+		expect(await run(loadEdit, { params: { id }, parent: { lease: saved } })).toMatchObject({
+			data: {
+				defaults: { named: 'on', mainTenantIds: mains.join(','), contactTenantId: contact.id }
+			}
+		});
+		const params = { id };
+		const leave = (tenantId: string) =>
+			run(leaseActions.updateParty, { params, form: { tenantId, leftOn: '2026-02-28' } });
+		expect(await leave(mains[0])).toEqual({ redirect: `/vertraege/${id}` });
+		expect(await leave(mains[1])).toMatchObject({
+			fail: 400,
+			data: { errors: { leftOn: expect.stringContaining('Hauptmieter') } }
+		});
+		const form = {
+			...lease(),
+			tenantIds: [...mains, contact.id],
+			named: 'on',
+			mainTenantIds: [mains[0]],
+			contactTenantId: contact.id
+		};
+		expect(await run(editActions.update, { params, form })).toMatchObject({
+			fail: 400,
+			data: {
+				errors: { mainTenantIds: expect.stringContaining('jeden Tag') },
+				values: { mainTenantIds: mains[0], contactTenantId: contact.id }
+			}
+		});
+	});
+
 	it('creates the tenants typed into the lease form with the lease', async () => {
 		const id = idOf(
 			await run(newActions.create, {

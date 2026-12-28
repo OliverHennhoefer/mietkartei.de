@@ -31,14 +31,14 @@ const STAGES = {
 	reading: 'Der Abruf wurde abgebrochen, während Mietkartei die Tabelle von Destatis las.',
 	storing: 'Der Abruf wurde abgebrochen, während Mietkartei die Werte speicherte.'
 } as const;
-/** An attempt still in one of its STAGES after this long was cancelled. */
-const RUNNING_FOR_MS = 60_000;
+/** Only Workers have a 30-second window after the page response. */
+const TIMEOUT_MS = __DEPLOY_TARGET__ === 'cloudflare' ? 25_000 : 120_000;
+/** Allow time to unpack and store the table before treating a leftover stage as cancelled. */
+const RUNNING_FOR_MS = Math.max(60_000, TIMEOUT_MS + 30_000);
 /** Destatis publishes once a month; four attempts a day find a new value within hours. */
 export const REFRESH_AFTER_MS = 6 * 60 * 60 * 1000;
 /** A failed attempt is repeated sooner, so a fix on either side shows within the hour. */
 export const RETRY_AFTER_MS = 30 * 60 * 1000;
-/** Leaves room within the 30 seconds a Worker may keep working after its response. */
-const TIMEOUT_MS = 25_000;
 const GENESIS_URL = 'https://genesis.destatis.de/genesisWS/rest/2020/data/tablefile';
 
 export type IndexFetch = typeof consumerPriceIndexFetches.$inferSelect;
@@ -145,6 +145,15 @@ export async function downloadIndexValues(
 	fetcher: typeof fetch = fetch,
 	onResponse: () => Promise<void> = async () => {}
 ): Promise<IndexPoint[]> {
+	const signal = AbortSignal.timeout(TIMEOUT_MS);
+	function downloadFailed(cause: unknown): never {
+		const message =
+			signal.aborted || (cause instanceof Error && cause.name === 'TimeoutError')
+				? `Zeitüberschreitung beim Abruf von Destatis nach ${TIMEOUT_MS / 1000} Sekunden.`
+				: 'Destatis war nicht erreichbar.';
+		throw new Error(message, { cause });
+	}
+
 	let response: Response;
 	try {
 		response = await fetcher(GENESIS_URL, {
@@ -160,13 +169,14 @@ export async function downloadIndexValues(
 				format: 'ffcsv',
 				language: 'de'
 			}),
-			signal: AbortSignal.timeout(TIMEOUT_MS)
+			signal
 		});
 	} catch (cause) {
-		throw new Error('Destatis war nicht erreichbar.', { cause });
+		downloadFailed(cause);
 	}
 	await onResponse();
-	const text = genesisText(new Uint8Array(await response.arrayBuffer()));
+	const buffer = await response.arrayBuffer().catch(downloadFailed);
+	const text = genesisText(new Uint8Array(buffer));
 	if (!response.ok) throw new Error(`Destatis antwortete mit Status ${response.status}.`);
 	// Errors (a wrong token, a table that must be ordered as a job) come as JSON with a status.
 	if (text.trimStart().startsWith('{')) {
@@ -204,7 +214,7 @@ export async function storeIndexValues(db: Database, values: readonly IndexPoint
 
 export type RefreshOptions = { token: string; now?: Date; fetcher?: typeof fetch };
 
-/** Whether an attempt is under way: it is in one of its STAGES and not older than a minute. */
+/** Whether the recorded stage still belongs to a running attempt. */
 export function indexFetchRunning(fetch: IndexFetch | undefined, now = new Date()): boolean {
 	return (
 		!!fetch?.error &&
@@ -267,12 +277,8 @@ export async function refreshIndexValues(db: Database, options: RefreshOptions):
 /** Whether this instance fetches the values (GENESIS_API_TOKEN is set). */
 export const indexFetchConfigured = Boolean(GENESIS_API_TOKEN);
 
-/**
- * The stored VPI values, newest month first. A refresh that is due runs in the background: the
- * page does not wait for Destatis, and the attempt does not end when the page is sent or the
- * visitor leaves. It shows on a later visit.
- */
-export async function currentIndexValues(db: Database): Promise<IndexValueRow[]> {
+/** Start a due refresh in the background so the page need not wait for Destatis. */
+export async function startIndexRefresh(db: Database): Promise<void> {
 	const run = await claimRefresh(db, { token: GENESIS_API_TOKEN });
 	if (run) {
 		const running = run().catch((cause) => console.error('VPI fetch from Destatis failed', cause));
@@ -281,5 +287,10 @@ export async function currentIndexValues(db: Database): Promise<IndexValueRow[]>
 			waitUntil(running);
 		}
 	}
+}
+
+/** The stored VPI values, newest month first, starting a refresh if due. */
+export async function currentIndexValues(db: Database): Promise<IndexValueRow[]> {
+	await startIndexRefresh(db);
 	return listIndexValues(db);
 }

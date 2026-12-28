@@ -1,3 +1,4 @@
+import { leaseParty, partyColumns } from './lease-parties';
 import { and, asc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import { mainFirst } from '../domain/addressee';
 import { isPartyOn } from '../domain/lease-parties';
@@ -163,8 +164,8 @@ export async function updateUnit(
 }
 
 /**
- * The tenants of each lease on the date, the main tenant first and the others by name; one query
- * per 90 leases.
+ * The tenants of each lease on the date, by name with the legacy main tenant first.
+ * One query per 90 leases.
  */
 async function tenantsOfLeases(
 	db: Database,
@@ -177,9 +178,7 @@ async function tenantsOfLeases(
 			.select({
 				leaseId: leaseTenants.leaseId,
 				mainTenantId: leases.mainTenantId,
-				tenant: tenants,
-				joinedOn: leaseTenants.joinedOn,
-				leftOn: leaseTenants.leftOn
+				...partyColumns
 			})
 			.from(leaseTenants)
 			.innerJoin(tenants, eq(leaseTenants.tenantId, tenants.id))
@@ -189,7 +188,8 @@ async function tenantsOfLeases(
 	);
 	const byLease = new Map<string, Tenant[]>(leaseIds.map((id) => [id, []]));
 	// The parties on the day: a co-tenant who left no longer occupies the unit.
-	for (const row of rows) if (isPartyOn(row, date)) byLease.get(row.leaseId)?.push(row.tenant);
+	for (const row of rows)
+		if (isPartyOn(row, date)) byLease.get(row.leaseId)?.push(leaseParty(row).tenant);
 	const mainTenantIds = new Map(rows.map((row) => [row.leaseId, row.mainTenantId]));
 	for (const [leaseId, parties] of byLease) {
 		const mainTenantId = mainTenantIds.get(leaseId) ?? null;

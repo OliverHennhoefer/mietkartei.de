@@ -113,6 +113,41 @@ describe('property and unit tools', () => {
 });
 
 describe('lease tools', () => {
+	it('accepts named parties and a separate contact and keeps both on partial writes', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const contact = await seedTenant(db, 'a', { firstName: 'Ada' });
+		const ben = await seedTenant(db, 'a', { firstName: 'Ben' });
+		const clara = await seedTenant(db, 'a', { firstName: 'Clara' });
+		const { id } = await write('create_lease', {
+			unitId,
+			tenantIds: [contact, ben, clara].join(','),
+			mainTenantIds: [clara, ben].join(','),
+			contactTenantId: contact,
+			startDate: '2025-01-01',
+			kind: 'residential',
+			rentModel: 'fixed',
+			operatingCostModel: 'prepayment',
+			heatingCostModel: 'prepayment',
+			baseRent: 65000
+		});
+		await write('update_lease', { id, notes: 'WG' });
+		expect(await getLease(db, 'a', String(id))).toMatchObject({
+			tenants: [
+				{ id: contact, isContact: true, isMainTenant: false },
+				{ id: ben, isMainTenant: true },
+				{ id: clara, isMainTenant: true }
+			]
+		});
+		await write('update_lease', { id, mainTenantIds: ben, contactTenantId: clara });
+		expect(await getLease(db, 'a', String(id))).toMatchObject({
+			tenants: [
+				{ id: contact },
+				{ id: ben, isMainTenant: true },
+				{ id: clara, isContact: true, isMainTenant: false }
+			]
+		});
+	});
+
 	it('create a lease in cents, change it, add persons and a deposit, and end it', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		const tenantId = await seedTenant(db, 'a');

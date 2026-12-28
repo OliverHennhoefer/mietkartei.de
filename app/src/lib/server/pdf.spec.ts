@@ -82,6 +82,18 @@ describe('renderReport', () => {
 });
 
 describe('renderLetter', () => {
+	it('keeps the subject after all recipients even for a very large joint lease', async () => {
+		const names = Array.from({ length: 50 }, (_, i) => `Person ${i + 1} Muster`);
+		const { pages } = await renderAndLoad({
+			...letter,
+			recipient: [...names, 'Beispielweg 2', '10117 Berlin']
+		});
+		expect(pages.length).toBeGreaterThan(1);
+		expect(pages[0]).toContain(names[0]);
+		expect(pages[0]).not.toContain(letter.subject);
+		expect(pages[1]).toContain('Person 50 Muster\nBeispielweg 2\n10117 Berlin\n' + letter.subject);
+	});
+
 	it('renders a one-page letter with the DIN blocks and a footer', async () => {
 		const { bytes, doc, pages } = await renderAndLoad({ ...letter, tables: [costTable] });
 		expect(new TextDecoder().decode(bytes.subarray(0, 5))).toBe('%PDF-');
