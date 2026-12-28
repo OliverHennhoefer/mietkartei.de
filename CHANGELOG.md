@@ -10,9 +10,16 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.21.0] - 2026-12-28
+
+### Neu
+
+- Beim Anlegen und Bearbeiten eines **Mietvertrags** kannst du mehrere gleichberechtigte **Hauptmieter** ausdrücklich auswählen und optional einen **Ansprechpartner** unabhängig von den Hauptmietern festlegen. Briefe und Betriebskostenabrechnungen nennen alle aktuellen Hauptmieter einzeln beim Namen, auch bei gleichem Nachnamen; Postanschrift und E-Mail-Adresse für die Einladung ins Mieterportal nehmen vorrangig die Angaben des Ansprechpartners. Bestehende Verträge behalten ihre bisherige Adressierung bis zu einer Änderung, bereits freigegebene Abrechnungen bleiben unverändert. Beim Anlegen schlägt **Personen bei Einzug** die Zahl der gewählten Mieter vor und übernimmt eigene Anpassungen ([#569](https://github.com/OliverHennhoefer/mietkartei.de/issues/569), [#586](https://github.com/OliverHennhoefer/mietkartei.de/pull/586)).
+
 ### Behoben
 
-- Der Hilfe-Assistent durchsucht jetzt auch das Ende langer Anleitungen. Bisher fehlten ihm dadurch zum Beispiel die Hinweise zur Restschuld am Ende der Zinsbindung und zur Prüfung von Zahlungseingängen vor einer Mahnung.
+- Selbst gehostete Installationen (Node/Docker) warten beim Abruf des Verbraucherpreisindex (VPI) von Destatis bis zu 120 Sekunden statt 25 Sekunden. Bei einer Zeitüberschreitung erscheint eine eigene Meldung, bereits gespeicherte Werte bleiben erhalten, und **Einstellungen → VPI** aktualisiert sich während eines laufenden Abrufs automatisch. Danke an [@NutzerXY](https://github.com/NutzerXY) für die Fehlerbeschreibung und die Messungen ([#580](https://github.com/OliverHennhoefer/mietkartei.de/issues/580), [#585](https://github.com/OliverHennhoefer/mietkartei.de/pull/585)).
+- Der Hilfe-Assistent durchsucht jetzt auch das Ende langer Anleitungen. Bisher fehlten ihm dadurch zum Beispiel die Hinweise zur Restschuld am Ende der Zinsbindung und zur Prüfung von Zahlungseingängen vor einer Mahnung ([#575](https://github.com/OliverHennhoefer/mietkartei.de/pull/575)).
 
 ## [0.20.0] - 2026-12-27
 
@@ -470,7 +477,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.17.0...v0.18.0
