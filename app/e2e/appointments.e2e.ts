@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { addDays, today } from '../src/lib/dates';
 import { pdfText } from './pdf-text';
 import { seedRows } from './seed';
 
@@ -61,10 +62,15 @@ test('a guest can type the short link from the notice and book without an accoun
 
 	await page.reload();
 	const day = page.locator('.slot-day');
-	await expect(day.locator('summary')).toContainText('1 Buchung · 11 Plätze frei');
+	await expect(day.locator(':scope > summary')).toContainText('1 Buchung · 11 Plätze frei');
 	await expect(day.getByText('Anna Weber')).toBeHidden();
-	await day.locator('summary').press('Enter');
+	await day.locator(':scope > summary').press('Enter');
 	await expect(day.getByText('Anna Weber')).toBeVisible();
+	const booking = day.locator('details').filter({ hasText: 'Anna Weber' });
+	await expect(booking.getByRole('button', { name: 'Stornieren' })).toBeHidden();
+	await booking.locator('summary').press('Enter');
+	await expect(booking.getByRole('button', { name: 'Stornieren' })).toBeVisible();
+	await expect(booking.locator('a, .info')).toHaveCount(0);
 
 	await page.getByRole('button', { name: 'Link sperren' }).click();
 	await expect(page.getByRole('button', { name: 'Link wieder aktivieren' })).toBeVisible();
@@ -130,9 +136,11 @@ test('existing notices work until the last slot ends and expired links stay inac
 	await page.getByRole('button', { name: 'Nächster Monat' }).click();
 	await page.getByRole('button', { name: /^10\..*hinzufügen/ }).click();
 	await page.getByRole('button', { name: 'Termine anlegen' }).click();
+	// The link appears during invalidation, before the planner has finished navigating back.
+	await expect(page).toHaveURL(`/fristen/termine/${expired}`);
 	const fresh = await page.getByLabel('Link zur Terminbuchung').inputValue();
 	await page.reload();
-	const previous = page.locator('.slot-day').first().locator('summary');
+	const previous = page.locator('.slot-day').first().locator(':scope > summary');
 	await expect(previous).toContainText('1 Buchung');
 	await expect(previous).not.toContainText('frei');
 	await previous.click();
@@ -204,10 +212,10 @@ test('plans linked and individual windows, previews breaks and saves only the re
 	await expect(page.locator('.slot-list > li')).toHaveCount(15);
 	const days = page.locator('.slot-day');
 	await expect(page.locator('.slot-day[open]')).toHaveCount(0);
-	await days.last().locator('summary').click();
+	await days.last().locator(':scope > summary').click();
 	await expect(days.first().locator('.slot-list')).toBeHidden();
 	await expect(days.last().locator('.slot-list')).toBeVisible();
-	await days.last().locator('summary').click();
+	await days.last().locator(':scope > summary').click();
 	await expect(days.last().locator('.slot-list')).toBeHidden();
 	await page.getByRole('link', { name: 'Termine anlegen' }).click();
 	await button('Nächster Monat').click();
@@ -253,6 +261,50 @@ test('draws, resizes and moves ranges on a linked 24 hour track', async ({ page 
 	await expect(page.locator('.slot-time').first()).toHaveText('00:00–24:00 Uhr');
 });
 
+test('one task reminder opens the right day and group bookings expand together', async ({
+	page
+}) => {
+	const {
+		ids: [appointmentId]
+	} = await seedRows(page.request, 'appointments', [{ title: 'Zählerablesung' }]);
+	const tomorrow = addDays(today(), 1);
+	const { ids } = await seedRows(
+		page.request,
+		'appointmentSlots',
+		Array.from({ length: 7 }, (_, i) => ({
+			appointmentId,
+			startsAt: `${addDays(tomorrow, i === 6 ? 1 : 0)}T1${i}:00`,
+			minutes: 30,
+			capacity: 2
+		}))
+	);
+	await seedRows(
+		page.request,
+		'appointmentBookings',
+		['Lea', 'Ben', 'Eva'].map((firstName, i) => ({
+			appointmentId,
+			slotId: ids[i === 2 ? 1 : 0],
+			startsAt: `${tomorrow}T1${i === 2 ? 1 : 0}:00`,
+			firstName,
+			lastName: 'Haas'
+		}))
+	);
+	await page.setViewportSize({ width: 390, height: 820 });
+	await page.goto('/aufgaben');
+	const reminder = page.locator('.reminder').filter({ hasText: 'Morgen · Zählerablesung' });
+	await expect(reminder).toContainText('10:00–11:30 Uhr · 3 Buchungen');
+	await expect(reminder).not.toContainText('Haas');
+	await reminder.getByRole('link').click();
+	const group = page.locator('.slot-day[open]');
+	await expect(group).toHaveAttribute('id', `tag-${tomorrow}`);
+	const slot = group.locator('details').first();
+	await expect(slot.locator('summary')).toContainText('2 Buchungen');
+	await slot.locator('summary').click();
+	await expect(slot.getByText('Lea Haas')).toBeVisible();
+	await expect(slot.getByText('Ben Haas')).toBeVisible();
+	await expect(slot.getByRole('button', { name: 'Stornieren' })).toHaveCount(2);
+});
+
 test.describe('without JavaScript', () => {
 	test.use({ javaScriptEnabled: false });
 
@@ -282,17 +334,32 @@ test.describe('without JavaScript', () => {
 				startsAt: `${day}T10:00`,
 				firstName: 'Lena',
 				lastName: 'Berg',
-				email: 'lena.berg.lange.kontaktadresse@example.org'
+				email: 'lena.berg.lange.kontaktadresse@example.org',
+				phone: '030 123456',
+				note: '2. OG links. Bitte am Hintereingang klingeln und einen Moment warten.'
 			}
 		]);
 		await page.setViewportSize({ width: 360, height: 800 });
 		await page.goto(`/fristen/termine/${appointmentId}`);
 		const group = page.locator('.slot-day');
-		await expect(group.locator('summary')).toContainText('6 Termine');
-		await expect(group.locator('summary')).toContainText('1 Buchung · 11 Plätze frei');
-		await group.locator('summary').click();
+		await expect(group.locator(':scope > summary')).toContainText('6 Termine');
+		await expect(group.locator(':scope > summary')).toContainText('1 Buchung · 11 Plätze frei');
+		await group.locator(':scope > summary').click();
 		await expect(group.getByText('Lena Berg')).toBeVisible();
+		await expect(group.getByText(/2\. OG links/)).toBeHidden();
+		await group.getByText('Lena Berg').click();
+		await expect(group.getByText(/2\. OG links/)).toBeVisible();
+		await expect(group.getByRole('link', { name: '030 123456' })).toHaveAttribute(
+			'href',
+			'tel:030 123456'
+		);
+		await expect(group.getByRole('link', { name: /lena.berg/ })).toHaveAttribute(
+			'href',
+			'mailto:lena.berg.lange.kontaktadresse@example.org'
+		);
 		await expect(group.getByRole('button', { name: 'Stornieren' })).toBeVisible();
+		await group.locator('details').nth(1).locator('summary').click();
+		await expect(group.getByRole('button', { name: /löschen/ })).toBeVisible();
 		expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 	});
 

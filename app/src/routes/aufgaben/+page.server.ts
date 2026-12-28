@@ -1,7 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { count, eq } from 'drizzle-orm';
-import { daysBetween, formatDate, today } from '#lib/dates.ts';
+import { daysBetween, formatDate, localMinute } from '#lib/dates.ts';
 import { parseTask, type TaskFormErrors } from '#lib/forms/tasks.ts';
+import { appointmentLabel, upcomingAppointmentDays } from '#lib/server/appointments.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
 import { bankSyncOffered, connectionActive, listConnections } from '#lib/server/bank/sync.ts';
 import { serviceProviderOptions } from '#lib/server/service-providers.ts';
@@ -58,7 +59,15 @@ export type FirstRun = {
 export type Reminder = {
 	/** Unique within the list: the kind and what it is about. */
 	id: string;
-	kind: 'receipt' | 'arrears' | 'bank' | 'bank_import' | 'vacancy' | 'letting' | 'portal';
+	kind:
+		| 'receipt'
+		| 'arrears'
+		| 'bank'
+		| 'bank_import'
+		| 'vacancy'
+		| 'letting'
+		| 'portal'
+		| 'appointment';
 	title: string;
 	detail?: string;
 	/** Cents, for the arrears. */
@@ -98,7 +107,8 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	// ?bearbeiten=<id> opens the task in the edit dialog.
 	const editId = url.searchParams.get('bearbeiten');
 	const editing = editId ? ((await getTask(locals.db, accountId, editId)) ?? null) : null;
-	const date = today();
+	const minute = localMinute();
+	const date = minute.slice(0, 10);
 	const { months, to } = deadlineRange(url, cookies, date);
 	const [
 		deadlines,
@@ -140,10 +150,11 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		lettingSuggestions(locals.db, accountId)
 	]);
 
-	const [meterReports, inquiries, draftCount] = await Promise.all([
+	const [meterReports, inquiries, draftCount, appointmentDays] = await Promise.all([
 		countMeterReports(locals.db, accountId),
 		countOpenInquiries(locals.db, accountId),
-		countReceiptDrafts(locals.db, accountId)
+		countReceiptDrafts(locals.db, accountId),
+		upcomingAppointmentDays(locals.db, accountId, minute)
 	]);
 	// Rückstand is what is overdue today, not this month's rent before its due day.
 	const arrears = balances.filter((balance) => balance.overdue > 0);
@@ -169,6 +180,16 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	// checkbox and go away once the matter is handled where they link to. While setting up, the
 	// first-run checklist stands in for them.
 	const reminders: Reminder[] = [];
+	for (const { id, title, propertyId, day, from, to, bookings } of appointmentDays) {
+		const property = properties.find((row) => row.id === propertyId) ?? null;
+		reminders.push({
+			id: `appointment:${id}:${day}`,
+			kind: 'appointment',
+			title: `${day === date ? 'Heute' : 'Morgen'} · ${appointmentLabel({ title, property })}`,
+			detail: `${from}–${to} Uhr · ${pluralize(bookings, 'Buchung', 'Buchungen')}`,
+			href: `/fristen/termine/${id}?tag=${day}#tag-${day}`
+		});
+	}
 	if (draftCount > 0) {
 		reminders.push({
 			id: 'receipt',

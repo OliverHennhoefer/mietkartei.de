@@ -34,7 +34,11 @@ Nach der Buchung können sie mit **In den Kalender** eine Kalenderdatei herunter
 
 ## Buchungen prüfen und abschließen
 
-Unter **Zeitfenster** siehst du für jeden Tag die Anzahl der Termine, Buchungen und noch freien Plätze. Klappe den Tag auf, um die Uhrzeiten und die Namen der Bewohner zu sehen. Bei bis zu fünf Terminen ist die Liste bereits aufgeklappt.
+Unter **Zeitfenster** siehst du für jeden Tag die Anzahl der Termine, Buchungen und noch freien Plätze. Klappe den Tag auf, um die Uhrzeiten und Namen zu sehen. Bei bis zu fünf Terminen ist die Liste bereits aufgeklappt.
+
+Eine Sprechblase neben dem Namen zeigt dir, dass ein Hinweis vorliegt. Klappe die Uhrzeit auf, um den Hinweis zu lesen, die angegebenen Kontaktdaten zu sehen oder die Buchung zu stornieren. Haben mehrere Personen dieselbe Uhrzeit gebucht, siehst du dort alle Namen und kannst jede Buchung einzeln stornieren.
+
+Unter **Aufgaben** erscheint für heute und morgen je ein Hinweis pro Terminvergabe und Tag. Er fasst die laufenden und noch anstehenden Buchungen zusammen. Ein Klick öffnet den passenden Tag. Sobald der letzte gebuchte Termin vorbei ist oder alle Buchungen abgesagt sind, entfällt der Hinweis beim nächsten Aufruf.
 
 Wenn du einen Termin stornierst, informiere die betroffene Person.
 

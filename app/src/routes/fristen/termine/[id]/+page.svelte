@@ -12,6 +12,7 @@
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { dayLabel } from '#lib/domain/appointments.ts';
+	import SlotRow from './SlotRow.svelte';
 	import SlotPlanner from './SlotPlanner.svelte';
 	import { qrPath } from '#lib/domain/qr.ts';
 	import { pluralize } from '#lib/format.ts';
@@ -195,7 +196,13 @@
 {:else}
 	<div class="card slot-days">
 		{#each slotDays as group (group.day)}
-			<details class="slot-day" {...data.slots.length <= 5 ? { open: true } : {}}>
+			<details
+				class="slot-day"
+				id="tag-{group.day}"
+				{...data.slots.length <= 5 || page.url.searchParams.get('tag') === group.day
+					? { open: true }
+					: {}}
+			>
 				<summary>
 					<Icon name="chevron-right" size={16} />
 					<strong>{dayLabel(group.day)}</strong>
@@ -209,55 +216,7 @@
 				</summary>
 				<ul class="slot-list">
 					{#each group.slots as slot (slot.id)}
-						<li class:past={slot.past}>
-							<span class="slot-time">{slot.label.split(', ')[2]}</span>
-							<div class={['slot-booked', { occupied: slot.booked.length > 0 }]}>
-								{#if slot.booked.length > 0}
-									<ul class="bookings">
-										{#each slot.booked as person (person.id)}
-											<li>
-												<span>
-													<strong>{person.name}</strong>{#if person.note}{' · '}{person.note}{/if}
-													{#if person.phone || person.email}
-														<span class="muted small">
-															({[person.phone, person.email].filter(Boolean).join(', ')})
-														</span>
-													{/if}
-												</span>
-												{#if open && !viewer}
-													<ConfirmButton
-														action="?/cancelBooking"
-														label="Stornieren"
-														tone="secondary"
-														small
-														message="Buchung von {person.name} wirklich stornieren? Es wird keine E-Mail verschickt."
-													>
-														<input type="hidden" name="bookingId" value={person.id} />
-													</ConfirmButton>
-												{/if}
-											</li>
-										{/each}
-									</ul>
-								{/if}
-								{#if open && !slot.past && slot.free > 0}
-									<span class="muted">
-										{slot.capacity === 1
-											? 'frei'
-											: `${slot.free} von ${slot.capacity} Plätzen frei`}
-									</span>
-								{/if}
-							</div>
-							{#if open && !viewer && slot.booked.length === 0}
-								<form method="POST" action="?/deleteSlot" use:enhance>
-									<input type="hidden" name="slotId" value={slot.id} />
-									<button
-										type="submit"
-										class="secondary small"
-										aria-label="Termin {slot.label} löschen">Löschen</button
-									>
-								</form>
-							{/if}
-						</li>
+						<li><SlotRow {slot} {open} {viewer} /></li>
 					{/each}
 				</ul>
 			</details>
@@ -470,7 +429,7 @@
 	}
 	.slot-days {
 		container-type: inline-size;
-		padding: 0 1rem;
+		padding: 0;
 		font-size: var(--text-sm);
 		font-variant-numeric: tabular-nums;
 	}
@@ -478,19 +437,25 @@
 	.slot-list > li {
 		border-top: 1px solid var(--color-border);
 	}
-	.slot-day summary {
+	.slot-day > summary {
 		display: grid;
-		grid-template-columns: 1rem 8.5rem 1fr auto;
+		grid-template-columns: auto 8.5rem 1fr auto;
 		align-items: center;
 		gap: 0.15rem 0.75rem;
-		padding: 0.75rem 0;
+		padding: 0.75rem 1rem;
 		cursor: pointer;
 		list-style: none;
 	}
-	.slot-day summary::-webkit-details-marker {
+	.slot-day[open] > summary {
+		background: var(--color-subtle);
+	}
+	.slot-day:first-child > summary {
+		border-radius: var(--radius) var(--radius) 0 0;
+	}
+	.slot-day > summary::-webkit-details-marker {
 		display: none;
 	}
-	.slot-day summary:hover strong {
+	.slot-day > summary:hover strong {
 		text-decoration: underline;
 		text-underline-offset: 3px;
 	}
@@ -500,61 +465,15 @@
 	.slot-list {
 		list-style: none;
 		margin: 0;
-		padding: 0;
-	}
-	.slot-list > li {
-		display: grid;
-		grid-template-columns: 8.5rem minmax(0, 1fr) auto;
-		align-items: center;
-		gap: 0.25rem 0.75rem;
-		padding: 0.25rem 0;
-	}
-	.slot-list > li.past {
-		color: var(--color-muted);
-	}
-	.slot-booked {
-		overflow-wrap: anywhere;
-	}
-	.slot-booked.occupied {
-		grid-column: 2 / -1;
-	}
-	.bookings {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: 0.25rem;
-	}
-	.bookings li {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.35rem 0.75rem;
-	}
-	.bookings li :global(form) {
-		margin-inline-start: auto;
+		padding: 0 1rem;
 	}
 	@container (width < 32rem) {
-		.slot-day summary {
-			grid-template-columns: 1rem 1fr auto;
+		.slot-day > summary {
+			grid-template-columns: auto 1fr auto;
 			column-gap: 0.5rem;
 		}
 		.occupancy {
 			grid-column: 2 / -1;
-		}
-		.slot-list > li {
-			grid-template-columns: 1fr auto;
-			column-gap: 0.5rem;
-		}
-		.slot-list > li > form {
-			grid-column: 2;
-			grid-row: 1 / 3;
-		}
-		.slot-booked {
-			grid-column: 1;
-		}
-		.slot-booked.occupied {
-			grid-column: 1 / -1;
 		}
 	}
 	.share {

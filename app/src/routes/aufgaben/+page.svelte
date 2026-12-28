@@ -70,6 +70,7 @@
 	});
 
 	const reminderIcons = {
+		appointment: 'calendar',
 		arrears: 'wallet',
 		receipt: 'receipt',
 		bank: 'bank',
@@ -79,6 +80,7 @@
 		portal: 'gauge'
 	} as const;
 	const reminderLabels = {
+		appointment: 'Terminvergabe',
 		arrears: 'Mietkonto',
 		receipt: 'Belegeingang',
 		bank: 'Bank',
