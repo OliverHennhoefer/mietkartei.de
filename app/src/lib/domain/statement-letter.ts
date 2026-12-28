@@ -1,4 +1,4 @@
-import { addresseeLines, greeting as addresseeGreeting } from './addressee';
+import { contactOrder, addresseeLines, greeting as addresseeGreeting } from './addressee';
 import { giroCode, paymentPurpose } from './girocode';
 import { formatDate, formatMonth, today } from '../dates';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
@@ -53,7 +53,9 @@ export function statementLetter(statement: LeaseStatement): Letter {
 	const { landlord, property } = statement;
 	const unitNames = statement.units.map((unit) => unit.name).join(' + ');
 	const periodText = `${formatDate(statement.period.start)} bis ${formatDate(statement.period.end)}`;
-	const addressTenant = statement.tenants.find((tenant) => tenant.street || tenant.city);
+	const addressTenant = contactOrder(statement.tenants).find(
+		(tenant) => tenant.street || tenant.city
+	);
 	const recipient = lines(
 		...(statement.namesOneTenant
 			? addresseeLines(statement.tenants)

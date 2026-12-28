@@ -131,6 +131,11 @@ function partyError(reason: Exclude<LeasePartyRefusal, 'missing'>): [string, str
 			return ['leftOn', 'Der Austritt muss vor dem Vertragsende liegen, nicht vor dem Beginn.'];
 		case 'left-before-joined':
 			return ['leftOn', 'Der Austritt liegt vor dem Eintritt.'];
+		case 'no-main-tenant':
+			return [
+				'leftOn',
+				'Dann fehlt an mindestens einem Tag ein Hauptmieter. Wähle zuerst unter „Bearbeiten“ einen weiteren Hauptmieter aus.'
+			];
 		case 'no-party':
 			return [
 				'leftOn',

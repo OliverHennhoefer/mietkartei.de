@@ -14,7 +14,7 @@ import {
 	type IsoDate,
 	type IsoMonth
 } from '../dates';
-import { leaseTenantName } from './addressee';
+import { leaseTenantName, type PartyRoles } from './addressee';
 import { trackedFrom } from './charges';
 import { formatArea, formatNumber } from '../format';
 import { meterKindLabels } from '../labels';
@@ -98,7 +98,7 @@ export type StatementUnit = {
 	heatedArea: number | null;
 };
 
-export type StatementTenant = {
+export type StatementTenant = PartyRoles & {
 	salutation: string | null;
 	/** A tenant that is a company; first and last name are then its contact person. */
 	companyName?: string | null;
@@ -428,8 +428,8 @@ export type LeaseStatement = {
 	 */
 	ownHeatingContract?: boolean;
 	/**
-	 * The letter names one tenant, the family or the main tenant (domain/addressee.ts), who comes
-	 * first in tenants. Absent in results frozen before it existed: their letters name every tenant.
+	 * Use the addressing rules frozen with the tenants (explicit roles or legacy family/main).
+	 * Results frozen before this flag existed name every tenant.
 	 */
 	namesOneTenant?: boolean;
 	prepayments: PrepaymentMonth[];

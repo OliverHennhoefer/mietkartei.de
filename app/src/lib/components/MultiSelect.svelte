@@ -19,6 +19,7 @@
 		hint,
 		error,
 		create,
+		onchange,
 		labelOf
 	}: {
 		name: string;
@@ -31,6 +32,7 @@
 		error?: string;
 		/** The option for a new value from the typed text, or a note why there is none. */
 		create?: (text: string) => MultiSelectOption | { note: string } | null;
+		onchange?: (values: string[]) => void;
 		labelOf?: (value: string) => string | undefined;
 	} = $props();
 
@@ -77,6 +79,7 @@
 
 	function add(option: MultiSelectOption) {
 		chosen.push(option.value);
+		onchange?.([...chosen]);
 		query = '';
 		active = 0;
 		input.focus();
@@ -84,6 +87,7 @@
 
 	function remove(value: string) {
 		chosen = chosen.filter((v) => v !== value);
+		onchange?.([...chosen]);
 		input.focus();
 	}
 
@@ -104,7 +108,7 @@
 			event.preventDefault();
 			open = false;
 		} else if (event.key === 'Backspace' && query === '' && chosen.length) {
-			chosen = chosen.slice(0, -1);
+			remove(chosen[chosen.length - 1]);
 		}
 	}
 

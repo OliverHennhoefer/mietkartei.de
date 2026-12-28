@@ -177,18 +177,18 @@
 		font-size: calc(7.5 * var(--pt));
 		line-height: calc(7.5 * var(--pt));
 	}
+	/* A long list of main tenants pushes the subject down, just as in the PDF. */
 	.recipient {
-		position: absolute;
-		top: calc(50 * var(--mm));
-		left: calc(20 * var(--mm));
+		box-sizing: border-box;
+		min-height: calc(98.5 * var(--mm));
+		padding: calc(50 * var(--mm)) 0 calc(14 * var(--pt));
+		max-width: calc(100 * var(--mm));
+		overflow-wrap: anywhere;
 	}
 	.date {
 		position: absolute;
 		top: calc(50 * var(--mm));
 		right: calc(20 * var(--mm));
-	}
-	.body {
-		padding-top: calc(98.5 * var(--mm));
 	}
 	p {
 		margin: 0 0 calc(14 * var(--pt));
@@ -303,8 +303,10 @@
 		.reading .return-address {
 			display: none;
 		}
-		.reading .body {
-			padding-top: 0;
+		.reading .recipient {
+			min-height: 0;
+			padding: 0;
+			max-width: none;
 		}
 		.reading p {
 			margin-bottom: 1rem;

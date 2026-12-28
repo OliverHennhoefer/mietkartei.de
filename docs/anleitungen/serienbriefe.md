@@ -33,7 +33,7 @@ Mit **Als Vorlage speichern** legst du Betreff und Text für alle Objekte deines
 ## Empfänger prüfen und Briefe ablegen
 
 1. Wähle einen oder mehrere laufende Mietverträge des Objekts aus. Mit **Alle auswählen** markierst du alle Verträge. Pro Durchgang kannst du bis zu 35 Briefe ablegen.
-2. Wechsle unter **Vorschau für** zwischen den Empfängern. Prüfe vor allem die Anschrift. Die Postadresse aus den Mieterdaten hat Vorrang vor der Objektadresse. Bei mehreren Mietern mit demselben Nachnamen schreibt mietkartei die Familie an, sonst den Hauptmieter. Prüfe bei rechtlich wichtigen Schreiben, ob alle Vertragsparteien einzeln genannt werden müssen.
+2. Wechsle unter **Vorschau für** zwischen den Empfängern. Prüfe vor allem die Anschrift. Die Postanschrift des Ansprechpartners hat Vorrang vor den übrigen Mieteranschriften und der Objektadresse. Bei [mehreren Hauptmietern](mietvertrag.md#mehrere-hauptmieter-in-einem-vertrag) nennt das Schreiben alle aktuellen Hauptmieter. Ältere Verträge behalten bis zur Umstellung die bisherige Anrede. Prüfe bei rechtlich wichtigen Schreiben, ob alle Vertragsparteien einzeln genannt werden müssen.
 3. Klicke auf **Brief als PDF ablegen** oder bei mehreren Empfängern auf **Briefe als PDFs ablegen**. Unter **Abgelegte Briefe** öffnest du die einzelnen PDFs oder lädst die Serie als ZIP herunter. Jeder Brief steht auch unter **Dokumente** beim jeweiligen Mietvertrag. Spätere Änderungen an Vorlagen und Stammdaten lassen die abgelegten PDFs unverändert.
 
 Fehlt eine Anschrift, öffnet der Link zum Ergänzen einen neuen Tab. Klicke anschließend im Brief auf **Adressen aktualisieren**. Der Entwurf bleibt erhalten. Wähle die betroffenen Empfänger erneut aus und prüfe die Vorschau.

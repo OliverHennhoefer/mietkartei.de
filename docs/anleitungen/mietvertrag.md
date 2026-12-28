@@ -10,9 +10,19 @@ Im Mietvertrag stehen die Beträge, die beim Einzug galten. Spätere Änderungen
 ## Einheit und Mieter auswählen
 
 1. Wähle **Mietverträge → Mietvertrag anlegen** und die vermietete **Einheit**. Fehlt die Wohnung noch, [lege zuerst das Haus und die Einheit an](erste-schritte.md).
-2. Wähle unter **Mieter** eine vorhandene Person oder tippe Vor- und Nachnamen ein und bestätige den Vorschlag zum Anlegen. Weitere Vertragspartner kannst du im selben Feld ergänzen. Unter **Personen bei Einzug** zählt für die Umlage, wie viele Menschen dort wohnen.
+2. Wähle unter **Mieter** eine vorhandene Person oder tippe Vor- und Nachnamen ein und bestätige den Vorschlag zum Anlegen. Weitere Vertragspartner kannst du im selben Feld ergänzen. Prüfe den Vorschlag unter **Personen bei Einzug**. Für die Umlage zählt, wie viele Menschen tatsächlich einziehen. Wenn du die Zahl selbst änderst, bleibt sie beim Hinzufügen weiterer Mieter erhalten.
 3. Trage **Beginn** und bei einem befristeten Vertrag das **Vertragsende** ein. Prüfe die **Art des Mietverhältnisses** und wähle das vereinbarte **Mietmodell**.
 4. Gehört eine Garage zum selben Vertrag, wähle sie unter **Weitere Einheiten**. Ihre Miete trägst du bei **Miete Garage/Stellplatz** ein. Die **Kaltmiete** der Wohnung gibst du ohne diesen Betrag an.
+
+## Mehrere Hauptmieter in einem Vertrag
+
+Unterschreiben zum Beispiel drei Mitglieder einer WG gemeinsam, wähle alle drei unter **Mieter** aus. Bei einem neuen Vertrag sind zunächst alle als **Hauptmieter** markiert. Entferne den Haken bei Personen, die du nicht als Hauptmieter anschreiben willst. Die Reihenfolge spielt keine Rolle. Die WG hat eine gemeinsame Miete, ein Mietkonto und eine Kaution.
+
+Briefe und Abrechnungen nennen alle aktuellen Hauptmieter einzeln, auch bei gleichem Nachnamen. Unter **Ansprechpartner** kannst du unabhängig davon eine Vertragspartei auswählen. Wenn vorhanden, verwendet mietkartei bevorzugt deren Postanschrift und schlägt für die Einladung ins Mieterportal deren E-Mail-Adresse vor.
+
+Bei älteren Verträgen bleibt die bisherige Anrede erhalten. Öffne **Bearbeiten** und aktiviere **Hauptmieter selbst festlegen und namentlich anschreiben**, wenn du das ändern möchtest.
+
+Trage einen Wechsel in der Vertragsübersicht unter **Vertragsparteien** mit dem Datum des Ein- oder Austritts ein. Wähle neue Hauptmieter anschließend unter **Bearbeiten** aus. Für jeden Vertragstag muss mindestens ein Hauptmieter eingetragen sein. Der Austrittstag zählt noch dazu. Ab dem Folgetag entfällt der Name auf neuen Schreiben. Freigegebene Abrechnungen bleiben unverändert.
 
 ## Vorauszahlungen und Mietkonto festlegen
 

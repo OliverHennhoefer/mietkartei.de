@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { formatCsv } from '../csv';
 import { formatDate, type IsoDate } from '../dates';
 import { formatCentsPlain } from '../money';
@@ -94,7 +94,8 @@ async function partiesOfLeases(db: Database, accountId: string) {
 		.from(leaseTenants)
 		.innerJoin(tenants, eq(tenants.id, leaseTenants.tenantId))
 		.where(eq(tenants.accountId, accountId))
-		.orderBy(asc(tenants.lastName), asc(tenants.firstName));
+		// CSV imports still take the first name as main. Only the JSON backup stores all roles.
+		.orderBy(desc(leaseTenants.isMainTenant), asc(tenants.lastName), asc(tenants.firstName));
 	const parties = new Map<string, ((typeof rows)[number] & { token: string })[]>();
 	for (const row of rows) {
 		const party = { ...row, token: tokens.get(row.tenantId)! };
@@ -117,7 +118,7 @@ async function leaseRows(db: Database, accountId: string) {
 		.orderBy(asc(properties.name), asc(units.name), asc(leases.startDate));
 }
 
-/** The parties of a lease with its main tenant first, as the import takes the first as main. */
+/** Move the legacy main tenant to the front. The query already puts named main tenants first. */
 function mainFirst<T extends { tenantId: string }>(parties: T[], mainTenantId: string | null): T[] {
 	const main = parties.find((party) => party.tenantId === mainTenantId);
 	return main ? [main, ...parties.filter((party) => party !== main)] : parties;
