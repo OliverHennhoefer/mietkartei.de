@@ -32,7 +32,8 @@ function measure(menu: Locator) {
 
 async function expectDialogFits(page: Page, name: string) {
 	const dialog = page.getByRole('dialog', { name, exact: true });
-	await expect(dialog).toBeVisible();
+	// A server-rendered dialog is visible before showModal() centres it in the top layer.
+	await expect(dialog.and(page.locator('dialog:modal'))).toBeVisible();
 	await page.evaluate(async () => {
 		await document.fonts.ready;
 		document.body.style.minHeight = '101vh';
@@ -92,7 +93,7 @@ test.describe('touch screens', () => {
 		await page.goto(`/fristen/termine/${id}`);
 		await page.getByRole('link', { name: 'Termine anlegen' }).tap();
 		const dialog = page.getByRole('dialog', { name: 'Zeitfenster anlegen' });
-		await expect(dialog).toBeVisible();
+		await expect(dialog.and(page.locator('dialog:modal'))).toBeVisible();
 		await dialog.getByRole('button', { name: 'Nächster Monat' }).tap();
 		await dialog.getByRole('button', { name: /^10\..*hinzufügen/ }).tap();
 		const pageOverflow = await page.evaluate(async () => {

@@ -8,6 +8,44 @@ const port = Number(process.env.E2E_PORT || 4173);
 const stripePort = Number(process.env.STRIPE_FAKE_PORT || 4299);
 const paperlessPort = Number(process.env.PAPERLESS_FAKE_PORT || 4301);
 
+// Sharding the last project would bring all its dependencies along. Instead, move only
+// self-contained signed-in files to another runner, with its own registration and storage.
+// New files stay with billing and the final restore. Keep files that leave uploaded documents
+// or populate otherwise empty export tables in account, including leases, operating costs,
+// bank, tasks (deadline reminders), appointments, lettings, insurance, ownership, loans,
+// mobile layout (viewing slots), receipt inbox, association import, portal statements,
+// rent accounts, tax and paperless.
+const group = process.env.E2E_GROUP ?? 'all';
+if (!['all', 'account', 'features'].includes(group)) throw new Error(`Unknown E2E_GROUP: ${group}`);
+const features = [
+	'analysis',
+	'api',
+	'appearance',
+	'calendar',
+	'co2',
+	'condominium',
+	'correspondence',
+	'documents',
+	'form-sections',
+	'import',
+	'ledger',
+	'maintenance',
+	'mobile-dialogs',
+	'navigation',
+	'notifications',
+	'oauth',
+	'portal-consumption',
+	'portfolio-import',
+	'profile',
+	'properties',
+	'rent',
+	'second-factor',
+	'security',
+	'start',
+	'statements',
+	'tenants'
+].map((name) => `${name}.e2e.ts`);
+
 // E2E=true enables /api/e2e/seed, through which the tests create what they do not own, and
 // /api/e2e/outbox, where they read the mails MAIL_TRANSPORT=outbox stores instead of sending. The
 // hosted variant lets only listed addresses register, so the owner of e2e/owner.ts is listed.
@@ -35,7 +73,10 @@ const commands = {
 		'node scripts/map-fixture.js .e2e/map.pmtiles',
 		'npm run build:cloudflare',
 		// Wrangler validates module source maps during deployment, even when dev starts fine.
-		'wrangler deploy --dry-run --config .svelte-kit/cloudflare/worker/wrangler.json',
+		// Skip the duplicate dry-run on features; account and full runs validate the same bundle.
+		...(group === 'features'
+			? []
+			: ['wrangler deploy --dry-run --config .svelte-kit/cloudflare/worker/wrangler.json']),
 		'wrangler d1 migrations apply DB --local --persist-to .e2e/wrangler',
 		'wrangler r2 object put mietkartei-map/map/fixture.pmtiles --file .e2e/map.pmtiles --local --persist-to .e2e/wrangler',
 		'wrangler r2 object put mietkartei-map/map/manifest.json --file .e2e/map.pmtiles.manifest.json --local --persist-to .e2e/wrangler',
@@ -71,13 +112,14 @@ export default defineConfig({
 		// Every feature's tests, as the owner. They seed what they do not own through e2e/seed.ts.
 		{
 			name: 'signed in',
-			testMatch: /\.e2e\.ts$/,
+			testMatch: group === 'features' ? features : /\.e2e\.ts$/,
 			testIgnore: [
 				'setup.e2e.ts',
 				'auth.e2e.ts',
 				'manager.e2e.ts',
 				'rate-limit.e2e.ts',
-				'konto.e2e.ts'
+				'konto.e2e.ts',
+				...(group === 'account' ? features : [])
 			],
 			dependencies: ['setup'],
 			use: { storageState: '.e2e/owner.json', ...client('192.0.2.3') }
@@ -104,7 +146,7 @@ export default defineConfig({
 			dependencies: ['signed out', 'signed in', 'manager', 'rate limit'],
 			use: { storageState: '.e2e/owner.json', ...client('192.0.2.6') }
 		}
-	],
+	].filter(({ name }) => group !== 'features' || name === 'setup' || name === 'signed in'),
 	webServer: {
 		command: commands[target].join(' && '),
 		url: `http://localhost:${port}/health`,

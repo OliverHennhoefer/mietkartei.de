@@ -1,5 +1,5 @@
 import { eq, getTableName } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { emptyFacts } from '../domain/invoice';
 import { initialFields, invoiceKey } from '../domain/receipt-draft';
 import { resolveAppointmentCode } from './appointment-links';
@@ -41,14 +41,13 @@ import {
 	seedLease,
 	seedTenant,
 	seedUnit,
+	snapshotAndClose,
 	testDatabase
 } from './testing';
 
-let source: Database;
 let target: Database;
 
 beforeEach(async () => {
-	source = await testDatabase();
 	target = await testDatabase();
 });
 
@@ -59,7 +58,10 @@ async function collect(db: Database, accountId: string): Promise<ExportData> {
 }
 
 /** The demo account with one more document, in account a of the source database. */
-async function seedSource() {
+let demo: { open: () => Database; documentId: string };
+
+beforeAll(async () => {
+	const source = await testDatabase();
 	const created = await createDemoData(source, contextA, { storage: memoryStorage() });
 	if (!created.ok) throw new Error(created.reason);
 	await source
@@ -78,11 +80,12 @@ async function seedSource() {
 		{ storage: memoryStorage() }
 	);
 	if (!stored.ok) throw new Error(stored.reason);
-	return { documentId: stored.id };
-}
+	demo = { open: snapshotAndClose(source), documentId: stored.id };
+});
 
 describe('restoreExport', () => {
 	it('round trips the roles of a shared lease and reads exports from before party roles', async () => {
+		const source = await testDatabase();
 		const { unitId } = await seedUnit(source, 'a');
 		const anna = await seedTenant(source, 'a', { firstName: 'Anna', lastName: 'Blau' });
 		const ben = await seedTenant(source, 'a', { firstName: 'Ben', lastName: 'Blau' });
@@ -113,6 +116,7 @@ describe('restoreExport', () => {
 	});
 
 	it('carries a legacy recipient from an older export exactly once', async () => {
+		const source = await testDatabase();
 		const iban = 'DE89370400440532013000';
 		await source
 			.update(accounts)
@@ -134,6 +138,7 @@ describe('restoreExport', () => {
 	});
 
 	it('does not use a login address as the holder when a profile only had an IBAN', async () => {
+		const source = await testDatabase();
 		const iban = 'DE89370400440532013000';
 		await source
 			.update(accounts)
@@ -147,6 +152,7 @@ describe('restoreExport', () => {
 	});
 
 	it('restores rent accounts before the property and its overriding lease', async () => {
+		const source = await testDatabase();
 		const { propertyId, unitId } = await seedUnit(source, 'a');
 		const leaseId = await seedLease(source, 'a', unitId);
 		await source
@@ -171,6 +177,7 @@ describe('restoreExport', () => {
 	});
 
 	it('round trips the loan terms and refuses unusable plans before replacing rows', async () => {
+		const source = await testDatabase();
 		const { propertyId } = await seedUnit(source, 'a');
 		const plan = {
 			propertyId,
@@ -209,6 +216,7 @@ describe('restoreExport', () => {
 	});
 
 	it('preserves receipt drafts and booked invoice keys and refuses malformed receipt metadata', async () => {
+		const source = await testDatabase();
 		const { propertyId } = await seedUnit(source, 'a');
 		const supplier = 'Hof GmbH';
 		const costItemId = await seedCostItem(source, 'a', propertyId, { supplier });
@@ -261,6 +269,7 @@ describe('restoreExport', () => {
 	});
 
 	it('carries tax settings with the original payments and rejects impossible shares and terms', async () => {
+		const source = await testDatabase();
 		const { propertyId, unitId } = await seedUnit(source, 'a');
 		await source.insert(taxSelfUse).values({ accountId: 'a', unitId, startDate: '2024-12-01' });
 		await source
@@ -301,6 +310,7 @@ describe('restoreExport', () => {
 	});
 
 	it('restores legacy appointment links, custom notices and personal bookings without rewriting them on expiry', async () => {
+		const source = await testDatabase();
 		const code = 'e5q52PcWNVRzkrHQ7w4tTGuKqcjnBiVEY4KhwN_-HTw';
 		const personal = 'p'.repeat(43);
 		const startsAt = '2026-07-14T11:00';
@@ -352,7 +362,7 @@ describe('restoreExport', () => {
 	});
 
 	it('restores every row of the export, so exporting again gives the same rows', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 
 		const result = await restoreExport(target, contextA, exported);
@@ -384,7 +394,7 @@ describe('restoreExport', () => {
 	});
 
 	it('moves the rows into another account and gives the owner’s rows to the restoring owner', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		const ownerRows = exported.tables.audit_log.filter((row) => row.userId === 'user-a');
 		expect(ownerRows.length).toBeGreaterThan(0);
@@ -409,7 +419,7 @@ describe('restoreExport', () => {
 	});
 
 	it('replaces what an empty account holds already, such as seeded categories and tasks', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		await target
 			.insert(tasks)
@@ -422,7 +432,7 @@ describe('restoreExport', () => {
 	});
 
 	it('inserts a row a table refers to before the rows that refer to it', async () => {
-		await seedSource();
+		const source = demo.open();
 		const leaseIds = (await source.select({ id: leases.id }).from(leases)).map((row) => row.id);
 		await ensureCharges(source, 'a', leaseIds, '2025-03');
 		const exported = await collect(source, 'a');
@@ -441,7 +451,7 @@ describe('restoreExport', () => {
 	});
 
 	it('restores an export that lacks tables or columns, as an older one may', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		delete (exported.tables as Record<string, unknown>).tasks;
 		// An export from before the Reparaturen has no links from expenses to tasks either.
@@ -470,7 +480,7 @@ describe('restoreExport', () => {
 	});
 
 	it('records its schema and upgrades an older export like the migrations did', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		expect(exported.schema).toBe(currentSchema);
 		const rules = exported.tables.matching_rules.filter((rule) => rule.leaseId);
@@ -490,7 +500,7 @@ describe('restoreExport', () => {
 	});
 
 	it('keeps the names in the log of an export from before 0068, also of removed managers', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		exported.schema = '0067_tenant_portal';
 		exported.tables.users.push({ id: 'old-manager', name: 'Mia Mitverwalterin', email: 'm@x.de' });
@@ -511,7 +521,7 @@ describe('restoreExport', () => {
 	});
 
 	it('restores an export from before memberships, whose users carry account and role', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		exported.schema = '0069_foreign_keys_without_actions';
 		for (const member of exported.tables.memberships) {
@@ -533,7 +543,7 @@ describe('restoreExport', () => {
 	});
 
 	it('takes an export without a schema as one of November 2026', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		delete (exported as Partial<ExportData>).schema;
 		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
@@ -543,7 +553,7 @@ describe('restoreExport', () => {
 	});
 
 	it('refuses an export of a newer version instead of dropping what it does not know', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		expect(await restoreExport(target, contextA, { ...exported, schema: '0999_future' })).toEqual({
 			ok: false,
@@ -566,7 +576,7 @@ describe('restoreExport', () => {
 	});
 
 	it('refuses an account with properties or documents', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		await seedUnit(target, 'a');
 		expect(await canRestore(target, 'a')).toBe(false);
@@ -592,7 +602,7 @@ describe('restoreExport', () => {
 	});
 
 	it('refuses references to rows outside the export, such as those of another account', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		const foreign = await seedUnit(target, 'b');
 		const lease = exported.tables.leases[0];
@@ -615,7 +625,7 @@ describe('restoreExport', () => {
 	});
 
 	it('refuses more documents than an account may hold', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		exported.tables.documents[0].size = 2 * 1024 * 1024 * 1024;
 		expect(await restoreExport(target, contextA, exported)).toEqual({
@@ -626,7 +636,7 @@ describe('restoreExport', () => {
 	});
 
 	it('refuses more rows than an account may hold, as the forms and the API would', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		const [property] = exported.tables.properties;
 		exported.tables.properties = Array.from({ length: QUOTAS.properties.max + 1 }, () => ({
@@ -642,7 +652,7 @@ describe('restoreExport', () => {
 	});
 
 	it('counts only the tables it restores against the quotas', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		exported.tables.invitations = Array.from({ length: QUOTAS.invitations.max + 1 }, () => ({
 			id: crypto.randomUUID()
@@ -651,7 +661,7 @@ describe('restoreExport', () => {
 	});
 
 	it('refuses values the app would never write and names their fields', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		const { payments, leases, units } = exported.tables;
 		exported.tables.properties[0].cappingPercent = 25;
@@ -679,7 +689,7 @@ describe('restoreExport', () => {
 	});
 
 	it('refuses inverted private-use dates and invalid § 82b spread combinations', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		const propertyId = exported.tables.properties[0].id;
 		const unitId = exported.tables.units[0].id;
@@ -741,7 +751,7 @@ describe('restoreExport', () => {
 	});
 
 	it('leaves the account as it was when a row is refused', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		// Restoring into the same database: the ids exist already.
 		expect(await restoreExport(source, contextB, exported)).toEqual({
@@ -754,7 +764,8 @@ describe('restoreExport', () => {
 
 describe('restoreDocument', () => {
 	it('stores the file of a restored document once, with the recorded size', async () => {
-		const { documentId } = await seedSource();
+		const source = demo.open();
+		const { documentId } = demo;
 		await restoreExport(target, contextB, await collect(source, 'a'));
 		const storage = memoryStorage();
 		const bytes = new Uint8Array([1, 2, 3]);
@@ -807,7 +818,7 @@ describe('restoreDocument', () => {
 	});
 
 	it('rejects non-positive document sizes and malformed account fields in export.json', async () => {
-		await seedSource();
+		const source = demo.open();
 		const exported = await collect(source, 'a');
 		const negDocs = structuredClone(exported);
 		negDocs.tables.documents[0].size = -500;

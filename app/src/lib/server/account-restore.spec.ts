@@ -1,6 +1,6 @@
-import Sqlite from 'better-sqlite3';
+import type Sqlite from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { accountRestoreSql, replacedTables } from './account-restore';
 import type { Database } from './db';
 import { memberships, payments, rentChanges, users } from './db/schema';
@@ -14,6 +14,7 @@ import {
 	memoryStorage,
 	seedMember,
 	seedUnit,
+	snapshotAndClose,
 	testDatabase
 } from './testing';
 
@@ -40,23 +41,31 @@ function apply(db: Sqlite.Database, statements: string[]) {
 
 let live: Database;
 let copy: Sqlite.Database;
+let openSnapshot: () => Database;
 
-beforeEach(async () => {
-	live = await testDatabase();
-	await createDemoData(live, contextA, { storage: memoryStorage() });
-	await createDemoData(live, contextB, { storage: memoryStorage() });
+beforeAll(async () => {
+	const original = await testDatabase();
+	for (const context of [contextA, contextB]) {
+		const created = await createDemoData(original, context, { storage: memoryStorage() });
+		if (!created.ok) throw new Error(created.reason);
+	}
 	// A Mitverwalter who approved a rent change, removed after the copy was taken.
-	await seedMember(live, {
+	await seedMember(original, {
 		id: 'manager',
 		accountId: 'a',
 		email: 'm@example.org',
 		role: 'manager'
 	});
-	await live
+	await original
 		.update(rentChanges)
 		.set({ createdBy: 'manager' })
 		.where(eq(rentChanges.accountId, 'a'));
-	copy = new Sqlite(client(live).serialize());
+	openSnapshot = snapshotAndClose(original);
+});
+
+beforeEach(() => {
+	live = openSnapshot();
+	copy = client(openSnapshot());
 });
 
 describe('accountRestoreSql', () => {

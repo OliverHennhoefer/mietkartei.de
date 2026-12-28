@@ -2,6 +2,7 @@ import { isActionFailure, isHttpError, isRedirect } from '@sveltejs/kit';
 import Sqlite from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { readFileSync } from 'node:fs';
 import { hashPassword, type SessionUser } from './auth';
 import type { Database } from './db';
 import {
@@ -39,8 +40,32 @@ export const address = { street: 'Lindenstraße 4', postalCode: '10115', city: '
 export const contextA = { accountId: 'a', userId: 'user-a' };
 export const contextB = { accountId: 'b', userId: 'user-b' };
 
-/** The migrated empty schema, built once per test file and copied for each test database. */
-let migrated: Buffer | undefined;
+function openSnapshot(bytes: Buffer): () => Database {
+	return () => {
+		const client = new Sqlite(bytes);
+		client.pragma('foreign_keys = ON');
+		return drizzle(client);
+	};
+}
+
+/** Close the fixture and keep its bytes private. Each call opens an independent writable copy. */
+export function snapshotAndClose(db: Database): () => Database {
+	const original = (db as unknown as { $client: Sqlite.Database }).$client;
+	const bytes = original.serialize();
+	original.close();
+	return openSnapshot(bytes);
+}
+
+/** The migrated empty schema, built once per Vitest run (or once per file outside Vitest). */
+let migrated: (() => Database) | undefined;
+
+/** A fresh migrated in-memory database without fixture accounts, with foreign keys enabled. */
+export function emptyTestDatabase(): Database {
+	migrated ??= process.env.MIETKARTEI_TEST_MIGRATED_DB
+		? openSnapshot(readFileSync(process.env.MIETKARTEI_TEST_MIGRATED_DB))
+		: snapshotAndClose(createSqliteDatabase(':memory:'));
+	return migrated();
+}
 
 /**
  * A fresh in-memory database with accounts `a` and `b` and one owner each. It is a copy of a
@@ -48,12 +73,7 @@ let migrated: Buffer | undefined;
  * again for every test.
  */
 export async function testDatabase(): Promise<Database> {
-	migrated ??= (
-		createSqliteDatabase(':memory:') as unknown as { $client: Sqlite.Database }
-	).$client.serialize();
-	const client = new Sqlite(migrated);
-	client.pragma('foreign_keys = ON');
-	const db: Database = drizzle(client);
+	const db = emptyTestDatabase();
 	await db.insert(accounts).values([
 		{ id: 'a', name: 'Konto A' },
 		{ id: 'b', name: 'Konto B' }
@@ -168,11 +188,14 @@ export function memoryStorage(options?: { backup?: boolean }): Storage & {
 /** The password tests sign in with; setPassword() gives it to a user. */
 export const PASSWORD = 'richtig-geheim-42';
 
+let defaultPasswordHash: Promise<string> | undefined;
+
 export async function setPassword(db: Database, userId: string, password = PASSWORD) {
-	await db
-		.update(users)
-		.set({ passwordHash: await hashPassword(password) })
-		.where(eq(users.id, userId));
+	const passwordHash =
+		password === PASSWORD
+			? await (defaultPasswordHash ??= hashPassword(PASSWORD))
+			: await hashPassword(password);
+	await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
 }
 
 /** A property with one unit; returns both ids. */

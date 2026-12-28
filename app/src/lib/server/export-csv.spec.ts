@@ -1,12 +1,20 @@
 import { count, eq, sum } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { decodeCsv, parseCsv } from '../csv';
 import type { Database } from './db';
 import { expenses, leases, payments, properties, tenants, units } from './db/schema';
 import { createDemoData } from './demo';
 import { readableCsv, readableTables } from './export-csv';
 import { commitImport, loadImportContext, planImport, proposeMapping } from './import';
-import { contextA, memoryStorage, seedLease, seedTenant, seedUnit, testDatabase } from './testing';
+import {
+	contextA,
+	memoryStorage,
+	seedLease,
+	seedTenant,
+	seedUnit,
+	snapshotAndClose,
+	testDatabase
+} from './testing';
 
 let source: Database;
 let target: Database;
@@ -69,11 +77,18 @@ it('lists both main tenants before the separate contact in a lease CSV', async (
 });
 
 describe('readable tables', () => {
-	beforeEach(async () => {
-		source = await testDatabase();
-		target = await testDatabase();
-		const created = await createDemoData(source, contextA, { storage: memoryStorage() });
+	let openDemo: () => Database;
+
+	beforeAll(async () => {
+		const original = await testDatabase();
+		const created = await createDemoData(original, contextA, { storage: memoryStorage() });
 		if (!created.ok) throw new Error(created.reason);
+		openDemo = snapshotAndClose(original);
+	});
+
+	beforeEach(async () => {
+		source = openDemo();
+		target = await testDatabase();
 	});
 
 	it('writes CSV files with the import columns that import into an empty account again', async () => {

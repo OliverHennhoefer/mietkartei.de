@@ -1,6 +1,6 @@
 import Sqlite from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { createSqliteDatabase } from './db/sqlite';
+import { emptyTestDatabase } from './testing';
 import {
 	checkCopy,
 	compareSnapshots,
@@ -10,8 +10,7 @@ import {
 } from './rehearsal';
 
 /** An empty database with the schema of the migrations. */
-const migrated = () =>
-	(createSqliteDatabase(':memory:') as unknown as { $client: Sqlite.Database }).$client;
+const migrated = () => (emptyTestDatabase() as unknown as { $client: Sqlite.Database }).$client;
 
 function database() {
 	const db = new Sqlite(':memory:');

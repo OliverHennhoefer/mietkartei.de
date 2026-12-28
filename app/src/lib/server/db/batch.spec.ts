@@ -3,14 +3,14 @@ import { eq } from 'drizzle-orm';
 import type { Database } from './index';
 import { chunk, chunkIds, rowsPerStatement, runBatch } from './batch';
 import { accounts, properties, units } from './schema';
-import { createSqliteDatabase } from './sqlite';
+import { emptyTestDatabase } from '../testing';
 
 const address = { street: 'Lindenstraße 4', postalCode: '10115', city: 'Berlin' };
 
 let db: Database;
 
 beforeEach(async () => {
-	db = createSqliteDatabase(':memory:');
+	db = emptyTestDatabase();
 	await db.insert(accounts).values({ id: 'a', name: 'Konto A' });
 });
 

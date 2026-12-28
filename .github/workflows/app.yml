@@ -79,15 +79,11 @@ jobs:
       contents: read
 
   check:
-    name: Lint, type check and unit tests
+    name: Lint, type check, dependencies and migrations
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # The Codecov upload signs in with a GitHub OIDC token instead of a stored secret.
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,6 +133,9 @@ jobs:
       - name: Type check
         run: npm run check
 
+      - name: Check that the E2E groups cover the full Playwright suite
+        run: node scripts/check-e2e-groups.js
+
       - name: Check that migrations match the schema
         run: |
           npx drizzle-kit generate --name schema-check
@@ -158,6 +157,32 @@ jobs:
             exit 1
           fi
 
+  unit:
+    name: Unit tests and coverage
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only the coverage upload needs a GitHub OIDC token.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Unit tests
         run: npm run test:coverage
 
@@ -173,7 +198,7 @@ jobs:
           fail_ci_if_error: false
 
   e2e:
-    name: End-to-end tests (${{ matrix.target }})
+    name: End-to-end tests (${{ matrix.target }}, ${{ matrix.group }})
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
@@ -182,8 +207,10 @@ jobs:
       fail-fast: false
       matrix:
         target: [node, cloudflare]
+        group: [account, features]
     env:
       DEPLOY_TARGET: ${{ matrix.target }}
+      E2E_GROUP: ${{ matrix.group }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,7 +231,7 @@ jobs:
         # Only the browser, from Playwright's CDN: the runner image has its libraries already, and
         # the extra fonts --with-deps fetches from a slow apt mirror once took over ten minutes.
         timeout-minutes: 5
-        run: npx playwright install chromium
+        run: npx playwright install --only-shell chromium
 
       - name: Run end-to-end tests
         run: npm run test:e2e
@@ -213,7 +240,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-${{ matrix.target }}
+          name: e2e-${{ matrix.target }}-${{ matrix.group }}
           path: app/test-results
           retention-days: 7
 
@@ -271,7 +298,7 @@ jobs:
   # when no app paths changed.
   gate:
     name: App checks
-    needs: [changes, check, e2e, docker, verification]
+    needs: [changes, check, unit, e2e, docker, verification]
     if: always() && github.repository == 'OliverHennhoefer/mietkartei.de'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -286,17 +313,21 @@ jobs:
           exit 1
       - name: Check that every app job passed or was not needed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          ALLOW_SKIPS: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.app == 'false' }}
         run: |
-          for result in $RESULTS; do
-            case "$result" in
-              success | skipped) ;;
+          entries=$(jq -er 'to_entries[] | "\(.key)\t\(.value.result)"' <<< "$NEEDS_JSON")
+          failed=0
+          while IFS=$'\t' read -r job result; do
+            case "$result:$ALLOW_SKIPS" in
+              success:* | skipped:true) ;;
               *)
-                echo "::error::An app job ended with '$result'."
-                exit 1
+                echo "::error::App job '$job' ended with '$result'."
+                failed=1
                 ;;
             esac
-          done
+          done <<< "$entries"
+          exit "$failed"
 
   # Rehearse pending migrations on a copy of production as soon as main changes them, before a
   # release publishes artifacts; production.yml rehearses the verified release commit again.
@@ -395,7 +426,7 @@ jobs:
 
   publish:
     name: Publish image
-    needs: [check, e2e, docker, verification]
+    needs: [check, unit, e2e, docker, verification]
     if: github.event_name == 'release' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 15
