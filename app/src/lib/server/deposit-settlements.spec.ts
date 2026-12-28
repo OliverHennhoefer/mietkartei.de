@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { MAX_DEDUCTIONS } from '../domain/deposit-settlement';
 import type { Database } from './db';
 import { bankAccounts, auditLog, payments, rentCharges } from './db/schema';
 import {
@@ -92,6 +93,31 @@ describe('createSettlement', () => {
 		expect(audit.map((entry) => entry.summary)).toContainEqual(
 			expect.stringContaining('Kautionsabrechnung vom 15.02.2026 erstellt')
 		);
+	});
+
+	it.each([2, MAX_DEDUCTIONS])('books all %i deductions and clears the deposit', async (count) => {
+		const deductions = Array.from({ length: count }, (_, i) => ({
+			label: `Schaden ${i + 1}`,
+			amount: 10000
+		}));
+		const created = await createSettlement(db, contextA, leaseId, {
+			date: input.date,
+			interest: 0,
+			offsetArrears: false,
+			deductions
+		});
+		expect(created).toMatchObject({ ok: true });
+		expect(await getSettlement(db, 'a', leaseId)).toMatchObject({ payout: 180000 - count * 10000 });
+
+		const movements = await listDepositMovements(db, 'a', leaseId);
+		const withheld = movements.filter((row) => row.kind === 'withheld');
+		expect(withheld).toHaveLength(count);
+		for (const { label, amount } of deductions) {
+			expect(withheld).toContainEqual(
+				expect.objectContaining({ note: `Einbehalt: ${label}`, amount: -amount })
+			);
+		}
+		expect(movements.reduce((sum, row) => sum + row.amount, 0)).toBe(0);
 	});
 
 	it('does not store a payment recipient when the landlord declines the offset', async () => {

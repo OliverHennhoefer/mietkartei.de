@@ -1,0 +1,15 @@
+{
+	"compilerOptions": {
+		"target": "ES2023",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"allowImportingTsExtensions": true,
+		"checkJs": true,
+		"strict": true,
+		"skipLibCheck": true,
+		"noEmit": true,
+		"typeRoots": ["../app/node_modules/@types"],
+		"types": ["node"]
+	},
+	"include": ["*.mts", "*.mjs"]
+}
