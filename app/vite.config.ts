@@ -130,6 +130,7 @@ export default defineConfig({
 		fs: { allow: ['../assets/brand'] }
 	},
 	test: {
+		globalSetup: ['./src/lib/server/testing-setup.ts'],
 		expect: { requireAssertions: true },
 		// No test asks the public geocoder or release feed; unit tests pass their own fetch.
 		env: { GEOCODER_URL: 'off', UPDATE_CHECK_URL: 'off' },
@@ -145,6 +146,7 @@ export default defineConfig({
 				...coverageConfigDefaults.exclude,
 				'src/**/*.d.ts',
 				'src/lib/server/testing.ts',
+				'src/lib/server/testing-setup.ts',
 				'src/routes/api/e2e/**'
 			],
 			reporter: ['text-summary', 'lcov']

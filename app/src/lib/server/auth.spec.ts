@@ -11,8 +11,7 @@ import {
 	sessions,
 	users
 } from './db/schema';
-import { createSqliteDatabase } from './db/sqlite';
-import { seedMember } from './testing';
+import { emptyTestDatabase, seedMember } from './testing';
 import { DEFAULT_ACCOUNT_ID, ensureDefaultAccount } from './accounts';
 import {
 	LOCKOUT_WINDOW,
@@ -50,7 +49,7 @@ async function memberOf(userId: string) {
 let db: Database;
 
 beforeEach(() => {
-	db = createSqliteDatabase(':memory:');
+	db = emptyTestDatabase();
 });
 
 describe('passwords', () => {
