@@ -328,8 +328,8 @@ export const leases = sqliteTable(
 		indexBaseYear: text('index_base_year').notNull().default('2020'),
 		notes: text('notes'),
 		/**
-		 * The tenant the lease names (letters, lists) unless all tenants share a last name, see
-		 * domain/addressee.ts. Null, or one no longer a party: the first party by name.
+		 * Legacy addressing only: the tenant named unless all parties share a surname. If absent
+		 * or no longer a party, the first by name. Explicit roles live in lease_tenants.
 		 */
 		mainTenantId: text('main_tenant_id').references((): AnySQLiteColumn => tenants.id, {
 			onDelete: 'no action'
@@ -379,11 +379,18 @@ export const leaseTenants = sqliteTable(
 		 * day of one who left it before its end. Null: from the start, and to the end.
 		 */
 		joinedOn: text('joined_on'),
-		leftOn: text('left_on')
+		leftOn: text('left_on'),
+		/** Named main tenant for this lease. Null keeps the legacy mainTenantId and family rule. */
+		isMainTenant: integer('is_main_tenant', { mode: 'boolean' }),
+		/** Preferred contact while a party, independent of the main tenant role. */
+		isContact: bool('is_contact', false)
 	},
 	(table) => [
 		primaryKey({ columns: [table.leaseId, table.tenantId] }),
-		index('lease_tenants_tenant_id_idx').on(table.tenantId)
+		index('lease_tenants_tenant_id_idx').on(table.tenantId),
+		uniqueIndex('lease_tenants_contact_idx')
+			.on(table.leaseId)
+			.where(sql`${table.isContact} = 1`)
 	]
 );
 

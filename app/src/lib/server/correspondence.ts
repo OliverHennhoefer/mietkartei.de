@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { today, formatDate } from '../dates';
-import { greeting, leaseTenantName } from '../domain/addressee';
+import { contactOrder, greeting, leaseTenantName } from '../domain/addressee';
 import {
 	changedLetterData,
 	draftError,
@@ -119,7 +119,8 @@ export async function letterAudience(db: Database, accountId: string, propertyId
 				const { property, tenants } = lease;
 				// Older records may have only part of a mailing address. Never combine a
 				// tenant's street with the postal code of a different property.
-				const postal = tenants.find((t) => t.street || t.postalCode || t.city) ?? property;
+				const postal =
+					contactOrder(tenants).find((t) => t.street || t.postalCode || t.city) ?? property;
 				const recipient: Recipient = {
 					leaseId: lease.id,
 					address: postal.street && postal.postalCode && postal.city ? recipientLines(lease) : null,

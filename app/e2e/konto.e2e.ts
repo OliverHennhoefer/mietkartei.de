@@ -107,7 +107,9 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 		leaseId: lease.leaseId,
 		tenantId: lease.tenantId,
 		joinedOn: null,
-		leftOn: null
+		leftOn: null,
+		isMainTenant: null,
+		isContact: false
 	});
 	expect(data.tables.documents).toContainEqual(
 		expect.objectContaining({

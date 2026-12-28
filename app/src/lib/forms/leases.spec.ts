@@ -36,6 +36,23 @@ function errorsOf(overrides: Record<string, string | string[]>) {
 }
 
 describe('parseLease', () => {
+	it('accepts a separate contact, and rejects empty roles and unrelated people', () => {
+		const selection = {
+			tenantIds: ['x', 'y', 'z'],
+			named: 'on',
+			mainTenantIds: ['y', 'x'],
+			contactTenantId: 'z'
+		};
+		expect(parse(selection)).toMatchObject({
+			ok: true,
+			data: { mainTenantIds: ['y', 'x'], contactTenantId: 'z' }
+		});
+		expect(errorsOf({ named: 'on' })).toHaveProperty('mainTenantIds');
+		expect(
+			errorsOf({ ...selection, mainTenantIds: ['y', 'other'], contactTenantId: 'other' })
+		).toMatchObject({ mainTenantIds: expect.any(String), contactTenantId: expect.any(String) });
+	});
+
 	it('parses a complete indexed lease with German decimal amounts', () => {
 		const result = parse({
 			extraUnitIds: ['parking-1', 'parking-2'],
@@ -347,6 +364,15 @@ const current: LeaseInput = {
 };
 
 describe('parseLeaseEdit', () => {
+	it('keeps roles when an edit omits them and allows clearing the contact explicitly', () => {
+		const existing = { ...current, mainTenantIds: ['tenant-1'], contactTenantId: 'tenant-1' };
+		expect(parseLeaseEdit(formDataOf(minimal), existing)).toMatchObject({
+			ok: true,
+			data: { mainTenantIds: ['tenant-1'], contactTenantId: 'tenant-1' }
+		});
+		const cleared = parseLeaseEdit(formDataOf({ ...minimal, contactTenantId: '' }), existing);
+		expect(cleared.ok && cleared.data.contactTenantId).toBeUndefined();
+	});
 	it('takes the editable fields from the form and the units from the lease', () => {
 		const result = parseLeaseEdit(
 			formDataOf({
