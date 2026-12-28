@@ -119,6 +119,67 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 			leaseId: lease.leaseId
 		})
 	);
+	// Moving a file out of the account group must not silently drop tables from the export and
+	// restore round trip. Every table populated by a full run must stay populated here too.
+	const expectedPopulatedTables = [
+		'accounts',
+		'allocation_key_shares',
+		'allocation_keys',
+		'applicants',
+		'appointment_bookings',
+		'appointment_slots',
+		'appointments',
+		'association_statement_lines',
+		'association_statements',
+		'audit_log',
+		'bank_accounts',
+		'bank_imports',
+		'bank_transactions',
+		'billing_circle_units',
+		'billing_circles',
+		'co_owners',
+		'contra_accounts',
+		'cost_categories',
+		'cost_item_unit_amounts',
+		'cost_items',
+		'deadline_reminders',
+		'deposit_transactions',
+		'documents',
+		'expenses',
+		'handover_protocols',
+		'insurance_policies',
+		'invitations',
+		'lease_persons',
+		'lease_tenants',
+		'leases',
+		'lettings',
+		'loans',
+		'matching_rules',
+		'memberships',
+		'meter_readings',
+		'meters',
+		'operating_cost_statements',
+		'payments',
+		'properties',
+		'property_shares',
+		'rent_changes',
+		'rent_charges',
+		'service_providers',
+		'statement_inquiries',
+		'statement_results',
+		'tasks',
+		'tax_self_use',
+		'tax_years',
+		'tenants',
+		'units',
+		'users',
+		'viewing_slots',
+		...(process.env.DEPLOY_TARGET === 'cloudflare' ? [] : ['paperless_imports'])
+	];
+	const missingTables = expectedPopulatedTables.filter(
+		(table) => !(data.tables[table]?.length > 0)
+	);
+	expect(missingTables, 'export tables unexpectedly empty in account group').toEqual([]);
 	// Other tests may have attached documents such as a WEG statement to the same account.
 	// Keep every file listed in the manifest so the restore must reproduce all of them.
 	const documents = data.tables.documents.map(({ id, size }) => {

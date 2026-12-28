@@ -58,7 +58,7 @@ Ob die Adressen der App und der Dokumentation in den Texten noch auf eine Seite 
 
 Der GitHub-Actions-Ablauf **Websites** meldet für jeden Pull Request die Pflichtprüfung **Check websites**, führt dabei `scripts/check_references.py` aus und baut bei relevanten Änderungen die Dokumentation beziehungsweise die Startseite. Änderungen an den gemeinsamen Markenressourcen betreffen beide Seiten.
 
-Für **App checks** müssen bei jedem Pull Request der Modellbeweis und der Abgleich der [Finanzregeln](verification/README.md) mit der App bestehen. Die Anleitung beschreibt, wie du beide Prüfungen getrennt ausführst. Die üblichen App-Tests brauchen kein Z3. Lint, Typprüfung, Unit-Tests, beide End-to-End-Läufe und das Docker-Image dürfen entfallen, wenn der Pull Request nichts an der App ändert. Pull Requests veröffentlichen keine Dateien. Die Demo folgt nach erfolgreichen Prüfungen jedem Push auf `main`. Die gehostete App erhält das neueste stabile GitHub-Release. Details stehen in der [Deployment-Anleitung](.github/DEPLOYMENT.md).
+Für **App checks** müssen bei jedem Pull Request der Modellbeweis und der Abgleich der [Finanzregeln](verification/README.md) mit der App bestehen. Die Anleitung beschreibt, wie du beide Prüfungen getrennt ausführst. Die üblichen App-Tests brauchen kein Z3. Lint, Typprüfung, Unit-Tests, die End-to-End-Läufe und das Docker-Image dürfen entfallen, wenn der Pull Request nichts an der App ändert. Pull Requests veröffentlichen keine Dateien. Die Demo folgt nach erfolgreichen Prüfungen jedem Push auf `main`. Die gehostete App erhält das neueste stabile GitHub-Release. Details stehen in der [Deployment-Anleitung](.github/DEPLOYMENT.md).
 
 Prüfe außerdem passend zu deinem Beitrag:
 

@@ -70,7 +70,7 @@ Before merging such changes, check them for new permissions and effects on the w
 
 `app/.npmrc` sets `ignore-scripts=true`, so no package runs code while it is installed. The native parts the app needs (better-sqlite3, esbuild, workerd) ship prebuilt binaries. A new dependency that only works with its install script needs a deliberate exception, not a change of this setting.
 
-The **Lint, type check and unit tests** job of [app.yml](workflows/app.yml) fails on any advisory for a production dependency, on high or critical advisories for dev tooling, and on packages whose registry signature does not verify. It also refuses an `E2E` variable in `app/wrangler.jsonc`, which would open the seeding routes in production. In each deployment job, only the steps that call Cloudflare receive the token.
+The **Lint, type check, dependencies and migrations** job of [app.yml](workflows/app.yml) fails on any advisory for a production dependency, on high or critical advisories for dev tooling, and on packages whose registry signature does not verify. It also refuses an `E2E` variable in `app/wrangler.jsonc`, which would open the seeding routes in production. In each deployment job, only the steps that call Cloudflare receive the token.
 
 These repository settings complement the workflow (Settings → Code security):
 
@@ -91,9 +91,11 @@ After relevant changes on `main`, the workflow deploys the homepage and the docu
 
 Pull requests are required for `main`, including for administrators. With the current single maintainer, no additional approval is required. Before merging, the checks "Check websites" and "App checks" must pass against the current state of `main`, and all review conversations must be resolved. GitHub Actions is set as the source of both required checks. Direct pushes, force pushes and deleting `main` stay blocked.
 
-Both required checks run on every pull request without a path filter, so contributions that change neither the websites nor the app are not blocked by a missing status. "App checks" in [app.yml](workflows/app.yml) requires both [financial verification](../verification/README.md) jobs to pass. Lint, type check, unit tests, both end-to-end runs and the Docker image may be skipped when no app paths changed. A new required job of the app workflow goes into its `needs`.
+Both required checks run on every pull request without a path filter, so contributions that change neither the websites nor the app are not blocked by a missing status. "App checks" in [app.yml](workflows/app.yml) always requires both [financial verification](../verification/README.md) jobs to pass, and also requires static checks, unit tests with coverage, both Node and Cloudflare browser test groups and the Docker checks to pass. It accepts skipped app jobs only after change detection confirms that a pull request leaves the app unchanged. Add each new required job to its `needs` and check the dependencies of rehearsal, demo deployment and publication.
 
 [Financial verification](workflows/verification.yml) can also run on its own under Actions. It receives no deployment secrets. The workflow pins the Z3 CLI via the Linux x86-64 wheel in [verification/requirements.txt](../verification/requirements.txt). Check the wheel hash when updating it. Demo deployment, image publication and release verification for production also depend on it. On pull requests that only touch verification, the other app jobs are skipped.
+
+Both Node and Cloudflare browser suites split into `account` and `features`, each running on a separate runner with a fresh owner, database and storage. [The test list check](../app/scripts/check-e2e-groups.js) verifies for both targets that the two groups select every test once apart from registration and that every entry in `features` matches live tests. [`konto.e2e.ts`](../app/e2e/konto.e2e.ts) verifies that every table populated by a full run stays populated in the `account` export. When moving a file between groups, also confirm that the restored documents in `.e2e/export.zip` match a full run. The [app README](../app/README.md) shows how to run each group.
 
 ## Publishing a release
 

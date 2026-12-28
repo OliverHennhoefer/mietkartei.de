@@ -77,6 +77,18 @@ Die Unit-Tests prüfen die Fachlogik in `src/lib` und die Server-Seite der Route
 
 Vor den End-to-End-Tests installiert `npx playwright install chromium` einmalig den Browser. Der Testserver läuft auf Port 4173; mit `E2E_PORT` wählst du einen anderen, etwa um beide Ziele gleichzeitig in zwei Arbeitskopien zu testen.
 
+Ohne `E2E_GROUP` laufen alle Tests. Die CI teilt sowohl Node als auch Cloudflare in die Gruppen `account` und `features` auf getrennte Läufe auf. Jeder registriert den Eigentümer in einer frischen Datenbank und verwendet einen eigenen Dateispeicher. In derselben Arbeitskopie kannst du die Gruppen nacheinander starten.
+
+```sh
+E2E_GROUP=account npm run test:e2e
+E2E_GROUP=features npm run test:e2e
+DEPLOY_TARGET=cloudflare E2E_GROUP=account npm run test:e2e
+DEPLOY_TARGET=cloudflare E2E_GROUP=features npm run test:e2e
+node scripts/check-e2e-groups.js
+```
+
+Neue Testdateien laufen zunächst in `account`. Dort bleiben das Abo, die gespeicherten Dokumente und die Tests zusammen, die sonst leere Tabellen für den abschließenden Export und die Wiederherstellung füllen; `e2e/konto.e2e.ts` prüft, dass keine dieser Tabellen leer bleibt. Nimm eine Datei erst dann in die Liste `features` in `playwright.config.ts` auf, wenn sie alle nötigen Daten selbst anlegt und der Export weiterhin dieselben Tabellen und Dokumente abdeckt. Das Skript vergleicht die Testlisten beider Gruppen für beide Ziele mit dem vollständigen Lauf. Nur die Registrierung darf zweimal vorkommen.
+
 Der Testserver startet mit `E2E=true`. Damit ist der Endpunkt `/api/e2e/seed` aktiv, über den ein Test anlegt, was er braucht, aber nicht selbst prüft, etwa einen Mietvertrag mit Objekt, Einheit und Mieter (siehe `e2e/seed.ts`). Mails speichert der Testserver mit `MAIL_TRANSPORT=outbox` in der Datenbank, die Tests lesen sie unter `/api/e2e/outbox`. Setze `E2E` nie in einer echten Installation. Statt Stripe beantwortet ein kleiner Server aus `e2e/stripe-fake.ts` die Anfragen des Abos; er läuft auf Port 4299, mit `STRIPE_FAKE_PORT` auf einem anderen.
 
 ## Bildschirmfotos und Linkvorschauen
