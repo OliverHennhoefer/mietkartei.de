@@ -570,6 +570,26 @@ Kaution: movements on the deposit, kept apart from the rent ledger. Positive = r
 | `contraAccountId`   | text                                           |          | The Gegenkonto of kind deposit, optional. References `contra_accounts.id`.                                                                                                                                                  |
 | `createdAt`         | timestamp (ISO 8601)                           |          |                                                                                                                                                                                                                             |
 
+### `instalment_agreements`
+
+A change of due dates, never a posting. Rent is derived and can disappear on a lease edit. Keep its identity and face value as signed, even after a correction or cancellation.
+
+| Field               | Type                 | Required | Description                                                                              |
+| ------------------- | -------------------- | -------- | ---------------------------------------------------------------------------------------- |
+| `id`                | text                 |          |                                                                                          |
+| `accountId`         | text                 | yes      | References `accounts.id`.                                                                |
+| `leaseId`           | text                 | yes      | References `leases.id`.                                                                  |
+| `chargeId`          | text                 | yes      | Original rent charge id, preserved even if the charge is later removed.                  |
+| `rentMonth`         | text                 | yes      | Month of the agreed rent.                                                                |
+| `chargeDueDate`     | text                 | yes      | Original due date of the rent.                                                           |
+| `chargeAmount`      | integer              | yes      | Full rent before payments and credits.                                                   |
+| `designatedAtStart` | integer              | yes      | Payments already allocated explicitly to this rent month at the start.                   |
+| `amount`            | integer              | yes      | Unpaid part of the rent when the agreement took effect.                                  |
+| `startDate`         | text                 | yes      | First day the agreed dates apply.                                                        |
+| `terms`             | text                 | yes      | Ordered array of two to six instalments, each with a `dueDate` and an `amount` in cents. |
+| `endDate`           | text                 |          | Explicit closure date. Any later instalments become due on this day.                     |
+| `createdAt`         | timestamp (ISO 8601) |          |                                                                                          |
+
 ### `payment_reminders`
 
 Zahlungserinnerung or Mahnung: a letter about the overdue amounts of a lease. The open items and the paragraphs are stored as written, so a later payment or correction cannot change a letter that was already sent.

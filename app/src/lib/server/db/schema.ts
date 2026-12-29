@@ -818,14 +818,23 @@ export const instalmentAgreements = sqliteTable(
 		leaseId: text('lease_id')
 			.notNull()
 			.references(() => leases.id, { onDelete: 'no action' }),
+		/** Original rent charge id, preserved even if the charge is later removed. */
 		chargeId: text('charge_id').notNull(),
+		/** Month of the agreed rent. */
 		rentMonth: text('rent_month').notNull(),
+		/** Original due date of the rent. */
 		chargeDueDate: text('charge_due_date').notNull(),
+		/** Full rent before payments and credits. */
 		chargeAmount: integer('charge_amount').notNull(),
+		/** Payments already allocated explicitly to this rent month at the start. */
 		designatedAtStart: integer('designated_at_start').notNull(),
+		/** Unpaid part of the rent when the agreement took effect. */
 		amount: integer('amount').notNull(),
+		/** First day the agreed dates apply. */
 		startDate: text('start_date').notNull(),
+		/** Ordered array of two to six instalments, each with a `dueDate` and an `amount` in cents. */
 		terms: text('terms', { mode: 'json' }).notNull().$type<Instalment[]>(),
+		/** Explicit closure date. Any later instalments become due on this day. */
 		endDate: text('end_date'),
 		createdAt: createdAt()
 	},
