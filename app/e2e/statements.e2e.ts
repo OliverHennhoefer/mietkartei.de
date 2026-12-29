@@ -86,6 +86,7 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const end = `${year}-12-31`;
 	const { propertyId, leaseId } = await seedLease(page.request, {
 		unit: { name: `Wohnung EG ${suffix}`, floorArea: 72.5 },
+		tenant: { firstName: 'Erika', lastName: `Muster-${suffix}` },
 		lease: { startDate: start, persons: 2 }
 	});
 	const {
@@ -175,7 +176,12 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const objectionEnd = new Date(Date.UTC(deliveredYear + 1, deliveredMonth, 0))
 		.toISOString()
 		.slice(0, 10);
-	const delivered = lease.getByLabel(`zugestellt am Wohnung EG ${suffix}`);
+	// A deep link from Aufgaben lands here, a long way below the tenant's name.
+	const delivery = lease.locator(`#zustellung-${leaseId}`);
+	const recipient = `Wohnung EG ${suffix} · Erika Muster-${suffix} · ${german(start)} – ${german(end)}`;
+	await expect(delivery.getByRole('heading', { name: `Zustellung · ${recipient}` })).toBeVisible();
+	const delivered = delivery.getByLabel(`zugestellt am Wohnung EG ${suffix}`);
+	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
 	await delivered.fill(addDays(today, -1));
 	await lease.getByRole('button', { name: 'Speichern' }).click();
 	await expect(page.getByText('kann nicht vorher zugestellt worden sein')).toBeVisible();

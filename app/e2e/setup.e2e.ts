@@ -123,7 +123,7 @@ test('the first visitor registers and becomes the owner', async ({ page, request
 		'href',
 		'/fristen'
 	);
-	await clearTables(page.request, ['properties', 'tenants']);
+	await clearTables(page.request, ['leases', 'properties', 'tenants']);
 	await page.context().storageState({ path: '.e2e/owner.json' });
 	expect(violations).toEqual([]);
 });

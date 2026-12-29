@@ -569,7 +569,17 @@
 
 		{#if !draft && frozen}
 			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
-			<div id="zustellung-{lease.leaseId}" class="row between lease-actions">
+			{@const recipient = [
+				unitNames(lease),
+				tenantNames(lease),
+				`${formatDate(lease.occupancy.start)} – ${formatDate(lease.occupancy.end)}`
+			]
+				.filter(Boolean)
+				.join(' · ')}
+			<div id="zustellung-{lease.leaseId}" class="row between lease-actions" tabindex="-1">
+				{#if !view.superseded}
+					<h4>Zustellung · {recipient}</h4>
+				{/if}
 				<span class="row">
 					<PreviewLink
 						class="button secondary small"
@@ -603,7 +613,7 @@
 								defaultValue={initial}
 								max={data.today}
 								oninput={(event) => (deliveryDates[lease.leaseId] = event.currentTarget.value)}
-								aria-label="zugestellt am {unitNames(lease)}"
+								aria-label="zugestellt am {recipient}"
 								required
 							/>
 						</label>
@@ -785,8 +795,14 @@
 		font-size: var(--text-lg);
 	}
 	.lease-actions {
+		scroll-margin-block-start: var(--header-height);
 		border-top: 1px solid var(--color-border);
 		padding-top: 0.75rem;
+	}
+	.lease-actions h4 {
+		flex-basis: 100%;
+		margin: 0;
+		overflow-wrap: anywhere;
 	}
 	.deliver label {
 		font-weight: 400;
