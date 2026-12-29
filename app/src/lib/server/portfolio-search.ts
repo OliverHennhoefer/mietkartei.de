@@ -32,15 +32,29 @@ function foldQuery(text: string) {
 	return folded;
 }
 
-function fold(text: SQL, query: string) {
-	if (!/\p{Letter}/u.test(query)) return text;
-	const lower = sql`lower(${text})`;
-	let folded = lower;
-	for (const { key, pair } of folds) {
-		if (!key || query.includes(key[0])) folded = sql`replace(${folded}, ${pair})`;
+// D1 caps SQLite's expression tree depth at 100. Split active replacements across
+// chained FROM subqueries so worst-case queries stay well below that ceiling.
+const foldChunk = 40;
+
+function foldSource(text: SQL, query: string): SQL {
+	if (!/\p{Letter}/u.test(query)) return sql`(select ${text} as search_text)`;
+	const active = folds.filter(({ key }) => !key || query.includes(key[0]));
+	let source = sql`(select ${text} as raw)`;
+	let value: SQL = sql`lower(raw)`;
+	for (let i = 0; i < active.length; i += foldChunk) {
+		let folded = value;
+		for (const { pair } of active.slice(i, i + foldChunk)) {
+			folded = sql`replace(${folded}, ${pair})`;
+		}
+		// Most addresses and banking lines only need ASCII case folding.
+		const next = sql`case when raw glob '*[^ -~]*' then ${folded} else ${value} end as search_text`;
+		source =
+			i + foldChunk < active.length
+				? sql`(select raw, ${next} from ${source})`
+				: sql`(select ${next} from ${source})`;
+		value = sql`search_text`;
 	}
-	// Most addresses and banking lines only need ASCII case folding.
-	return sql`case when ${text} glob '*[^ -~]*' then ${folded} else ${lower} end`;
+	return source;
 }
 
 type Row = {
@@ -141,7 +155,7 @@ export async function searchPortfolio(
 			)
 		);
 		// Fold the row once even with several terms or a long filename.
-		return sql`(select ${found} from (select ${fold(text, key)} as search_text))`;
+		return sql`(select ${found} from ${foldSource(text, key)})`;
 	}
 
 	const { accountId } = user;
