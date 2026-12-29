@@ -479,7 +479,10 @@
 	</ConfirmButton>
 {/if}
 
-{#if comparable}
+{#if comparable && lease.roomId}
+	<h2>Mieterhöhung auf die Vergleichsmiete</h2>
+	<Alert tone="info"><p>{comparative.refusal}</p></Alert>
+{:else if comparable}
 	<h2>Mieterhöhung auf die Vergleichsmiete</h2>
 	{@render notice(
 		'demand',

@@ -234,6 +234,8 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 				/** Σ area over the charged months with an area, and the base rent of those months. */
 				rentArea: 0,
 				rentWithArea: 0,
+				/** Combined monthly base rent per period across concurrent leases (e.g. room leases). */
+				monthRents: new Map<string, { full: boolean; baseRent: number }>(),
 				lastRent: null as null | { period: string; full: boolean; baseRent: number }
 			}
 		])
@@ -260,18 +262,22 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 	let charged = 0;
 	let received = 0;
 	let baseRent = 0;
+	const countedAreaMonths = new Set<string>();
 
 	for (const charge of input.charges) {
 		const unitId = unitOfLease(charge.leaseId);
 		if (!unitId) continue;
 		const row = perUnit.get(unitId)!;
 		// The vacancy is priced at the latest full month's rent; a prorated first or last month
-		// only counts when the lease never ran a whole month.
+		// only counts when no lease ran a whole month. Concurrent room leases combine per month.
 		if (charge.kind === 'rent') {
 			const full = fullMonth(charge.leaseId, charge.period);
-			const last = row.lastRent;
-			if (!last || (full && !last.full) || (full === last.full && charge.period > last.period)) {
-				row.lastRent = { period: charge.period, full, baseRent: charge.baseRent };
+			const existing = row.monthRents.get(charge.period);
+			if (existing) {
+				existing.baseRent += charge.baseRent;
+				existing.full = existing.full && full;
+			} else {
+				row.monthRents.set(charge.period, { full, baseRent: charge.baseRent });
 			}
 		}
 		if (charge.period < range.start.slice(0, 7) || charge.period > range.end.slice(0, 7)) continue;
@@ -280,16 +286,32 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 		baseRent += charge.baseRent;
 		row.baseRent += charge.baseRent;
 		const area = unitById.get(unitId)!.floorArea;
-		const withArea = charge.kind === 'rent' && area && area > 0 ? area : 0;
+		const hasArea = charge.kind === 'rent' && area !== null && area > 0;
+		const monthKey = `${unitId}|${charge.period}`;
+		const addedArea = hasArea && !countedAreaMonths.has(monthKey) ? area : 0;
+		if (addedArea) countedAreaMonths.add(monthKey);
 		const areaRent = charge.baseRent - charge.parkingRent;
-		row.rentArea += withArea;
-		if (withArea) row.rentWithArea += areaRent;
+		row.rentArea += addedArea;
+		if (hasArea) row.rentWithArea += areaRent;
 		const key = granularity === 'year' ? charge.period.slice(0, 4) : charge.period;
 		for (const bucket of bucketsOf(key, unitById.get(unitId)!.propertyId)) {
 			bucket.charged += charge.amount;
 			bucket.baseRent += charge.baseRent;
-			bucket.rentArea += withArea;
-			if (withArea) bucket.rentWithArea += areaRent;
+			bucket.rentArea += addedArea;
+			if (hasArea) bucket.rentWithArea += areaRent;
+		}
+	}
+
+	for (const row of perUnit.values()) {
+		for (const [period, entry] of row.monthRents) {
+			const last = row.lastRent;
+			if (
+				!last ||
+				(entry.full && !last.full) ||
+				(entry.full === last.full && period > last.period)
+			) {
+				row.lastRent = { period, full: entry.full, baseRent: entry.baseRent };
+			}
 		}
 	}
 

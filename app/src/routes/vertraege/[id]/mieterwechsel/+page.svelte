@@ -39,7 +39,7 @@
 			<h3>
 				Neuvermietung
 				{#if next}<Badge tone="success">Folgevertrag</Badge>
-				{:else if data.lettingId}<Badge>Läuft</Badge>
+				{:else if data.lettingId && !lease.roomId}<Badge>Läuft</Badge>
 				{:else if lease.property.archivedAt}<Badge>Objekt archiviert</Badge>
 				{:else}<Badge>Kein Folgevertrag</Badge>{/if}
 			</h3>
@@ -55,13 +55,16 @@
 		</div>
 		{#if next}
 			<a href="/vertraege/{next.id}">Folgevertrag ansehen</a>
-		{:else if data.lettingId}
+		{:else if data.lettingId && !lease.roomId}
 			<a href="/vermietung/{data.lettingId}">Neuvermietung fortsetzen</a>
 		{:else if !lease.property.archivedAt}
 			<div class="links">
-				<a href="/vermietung/neu?unitId={lease.unitId}">Neuvermietung anlegen</a>
-				<a href="/vertraege/neu?unitId={lease.unitId}&beginn={data.freeFrom}"
-					>Direkt zum neuen Mietvertrag</a
+				{#if !lease.roomId}<a href="/vermietung/neu?unitId={lease.unitId}">Neuvermietung anlegen</a
+					>{/if}
+				<a
+					href="/vertraege/neu?unitId={lease.unitId}&beginn={data.freeFrom}{lease.roomId
+						? '&roomId=' + lease.roomId
+						: ''}">Direkt zum neuen Mietvertrag</a
 				>
 			</div>
 		{/if}

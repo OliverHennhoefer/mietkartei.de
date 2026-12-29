@@ -300,6 +300,7 @@ test('fills a fresh account with demo data and resets it to factory settings', a
 	const firstRun = page.getByRole('region', { name: 'Erste Schritte' });
 	await firstRun.getByRole('link', { name: 'Demodaten' }).click();
 	await expect(page).toHaveURL(/\/einstellungen\/konto$/);
+	await expect(page.getByRole('region', { name: 'Demodaten' })).toContainText('12 Mietverträge');
 	await page.getByRole('button', { name: 'Demodaten anlegen' }).click();
 	await expect(page).toHaveURL(/\/aufgaben$/);
 	await expect(firstRun).toHaveCount(0);

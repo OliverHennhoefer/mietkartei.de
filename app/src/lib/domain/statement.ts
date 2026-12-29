@@ -1,3 +1,11 @@
+import { roomReview, reviewedParts, type RoomEvidence, type RoomReview } from './room-evidence';
+import {
+	personsOn,
+	roomVacancy,
+	splitRooms,
+	type RoomLayout,
+	type RoomPart
+} from './room-allocation';
 import { designatedRent } from './rent-period';
 import {
 	addDays,
@@ -35,6 +43,7 @@ import type { UnitKind } from '../units';
 import { splitCo2Cost } from './co2';
 import { benchmarkOutliers, benchmarkSource } from './cost-benchmark';
 import {
+	estimatedReadings,
 	interimReadings,
 	meterConsumption,
 	meterPeriod,
@@ -50,6 +59,7 @@ import {
 	type HeatingReport,
 	type HeatingResult
 } from './heating';
+import { factSet, type HintFact, type HintIdentity } from './hints';
 import { monthlyAmounts, type RentChange } from './rents';
 
 // The operating cost statement (Betriebskostenabrechnung), pure: everything the computation
@@ -90,6 +100,7 @@ export type StatementProperty = {
 };
 
 export type StatementUnit = {
+	roomLayout?: RoomLayout;
 	id: string;
 	name: string;
 	kind: UnitKind;
@@ -128,6 +139,7 @@ export type LedgerCharge = {
 export type LedgerPayment = { rentPeriod?: IsoMonth | null; date: IsoDate; amount: number };
 
 export type StatementLease = {
+	roomId?: string | null;
 	/** Each lease can have its own beneficiary. Older inputs use the shared sender. */
 	recipient?: Pick<Landlord, 'iban' | 'bankName' | 'paymentHolder'>;
 	id: string;
@@ -179,6 +191,7 @@ export type StatementKey = {
 export type StatementCircle = { id: string; name: string; unitIds: string[] };
 
 export type StatementItem = {
+	co2AlreadyDeducted?: boolean;
 	id: string;
 	invoiceDate?: IsoDate | null;
 	description: string;
@@ -232,6 +245,7 @@ export type Landlord = {
 };
 
 export type StatementInput = {
+	roomEvidence?: RoomEvidence[];
 	/** Optional per-statement heating setup, validated again on every calculation. */
 	heating?: string | null;
 	property: StatementProperty;
@@ -286,6 +300,7 @@ export type WarningCode =
 	| 'estimated_reading'
 	| 'estimated_share'
 	| 'no_interim_reading'
+	| 'room_allocation'
 	| 'no_lease'
 	| 'vacancy_without_persons'
 	| 'heizkv_key'
@@ -305,6 +320,8 @@ export type WarningCode =
 /** A finding of the computation; the draft page links `href` as the way to fix it. */
 export type StatementWarning = {
 	code: WarningCode;
+	/** Only on the property result. Older frozen warnings retain their text-based keys. */
+	identity?: HintIdentity;
 	message: string;
 	href?: string;
 	/** The statement cannot be approved while this stands. */
@@ -332,6 +349,7 @@ export type Co2Disclosure = {
 	/** Floor area the emissions are measured against (the circle's or the property's), m². */
 	area: number;
 	kgPerSquareMetre: number;
+	alreadyDeducted?: boolean;
 	landlordPercent: number;
 	landlordAmount: number;
 	tenantAmount: number;
@@ -505,6 +523,8 @@ export type LeaseTotals = {
 
 /** The property-level result (operating_cost_statements.result), frozen on approval. */
 export type PropertyResult = {
+	roomReviews?: RoomReview[];
+	roomParts?: (RoomPart & { itemId: string; description: string; excluded: boolean })[];
 	heating?: HeatingReport[];
 	hasHeatingItems?: boolean;
 	propertyId: string;
@@ -650,22 +670,11 @@ export function leaseLabel(units: { name: string }[], tenants: StatementTenant[]
 
 // Occupancy
 
-function term(lease: StatementLease): DateRange {
+function term(lease: Pick<StatementLease, 'startDate' | 'endDate'>): DateRange {
 	return { start: lease.startDate, end: lease.endDate ?? '9999-12-31' };
 }
 
-/** The persons of the lease on a day: the latest entry valid by then, else the earliest one. */
-export function personsOn(entries: readonly PersonsEntry[], day: IsoDate): number {
-	let current: PersonsEntry | undefined;
-	let earliest: PersonsEntry | undefined;
-	for (const entry of entries) {
-		if (!earliest || entry.validFrom < earliest.validFrom) earliest = entry;
-		if (entry.validFrom <= day && (!current || entry.validFrom >= current.validFrom)) {
-			current = entry;
-		}
-	}
-	return (current ?? earliest)?.persons ?? 1;
-}
+export { personsOn } from './room-allocation';
 
 /** The persons of the lease as periods within its occupancy, for the statement. */
 function personsPeriods(lease: StatementLease, range: DateRange): PersonsPeriod[] {
@@ -689,6 +698,7 @@ type UnitOccupancy = {
 	leases: Occupant[];
 	vacancyDays: number;
 	vacancyPersonDays: number;
+	hasRoomVacancy: boolean;
 	/** The period cut at every lease start and end; each piece has one occupant or none. */
 	segments: Segment[];
 };
@@ -711,6 +721,11 @@ function occupancyOf(
 	);
 
 	let vacancyDays = 0;
+	let emptyPersonDays = 0;
+	let hasRoomVacancy = false;
+	const contracts = occupants.map(({ lease }) =>
+		lease.unitIds[0] === unit.id ? lease : { ...lease, roomId: null }
+	);
 	for (let day = period.start; day <= period.end; day = addDays(day, 1)) {
 		let covered = false;
 		for (const occupant of occupants) {
@@ -720,6 +735,9 @@ function occupancyOf(
 			}
 		}
 		if (!covered) vacancyDays += 1;
+		const vacantRooms = unit.roomLayout && roomVacancy(unit.roomLayout, contracts, day);
+		if (vacantRooms) hasRoomVacancy = true;
+		emptyPersonDays += vacantRooms ?? (covered ? 0 : vacancyPersons);
 	}
 
 	const cuts = new Set<IsoDate>([period.start]);
@@ -746,7 +764,8 @@ function occupancyOf(
 		leases: occupants,
 		vacancyDays,
 		// Nobody lives in a parking space: a vacant one counts no persons, only a vacant flat does.
-		vacancyPersonDays: unit.kind === 'parking' ? 0 : vacancyDays * vacancyPersons,
+		vacancyPersonDays: unit.kind === 'parking' ? 0 : emptyPersonDays,
+		hasRoomVacancy,
 		segments
 	};
 }
@@ -839,7 +858,7 @@ type Context = {
 	input: StatementInput;
 	period: DateRange;
 	today: IsoDate;
-	warnings: StatementWarning[];
+	warnings: Map<string, { warning: StatementWarning; identity: HintIdentity }>;
 	/** The leases that ran in the period. */
 	leases: StatementLease[];
 	/** Over the whole period, by unit. */
@@ -892,17 +911,26 @@ function taxReliefShares(
 	return new Map(leaseIds.map((leaseId, index) => [leaseId, amounts[index]]));
 }
 
-function warn(ctx: Context, warning: StatementWarning): void {
-	// The same finding is reported once, however many items run into it.
-	const duplicate = ctx.warnings.some(
-		(existing) =>
-			existing.code === warning.code &&
-			existing.unitId === warning.unitId &&
-			existing.leaseId === warning.leaseId &&
-			existing.meterId === warning.meterId &&
-			existing.itemId === warning.itemId
-	);
-	if (!duplicate) ctx.warnings.push(warning);
+function warn(
+	ctx: Context,
+	{ facts = [], ...warning }: StatementWarning & { facts?: HintFact[] }
+): void {
+	// Scope supplies the property and period start. The end distinguishes a shorter period.
+	// Report a finding once even if several bills trigger it. Never lose an approval blocker.
+	const identity: HintIdentity = [
+		warning.code,
+		ctx.period.end,
+		warning.unitId ?? null,
+		warning.leaseId ?? null,
+		warning.meterId ?? null,
+		warning.itemId ?? null,
+		...facts
+	];
+	const key = JSON.stringify(identity);
+	const known = ctx.warnings.get(key);
+	if (!known || (warning.blocking && !known.warning.blocking)) {
+		ctx.warnings.set(key, { warning, identity });
+	}
 }
 
 function matchesMeterKind(meterKind: MeterKind, keyMeterKind: AllocationKeyMeterKind): boolean {
@@ -944,6 +972,7 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind
 	if (meters.length === 0 && unit.kind !== 'parking') {
 		warn(ctx, {
 			code: 'missing_meter',
+			facts: [kind],
 			blocking: true,
 			unitId: unit.id,
 			href: zaehlerHref(ctx),
@@ -976,6 +1005,7 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind
 		const meter = meters.find((candidate) => candidate.id === meterId)!;
 		warn(ctx, {
 			code: 'estimated_reading',
+			facts: [meter.kind, estimatedReadings(meter, ctx.period).map((r) => [r.readAt, r.value])],
 			blocking: false,
 			unitId: unit.id,
 			meterId,
@@ -996,6 +1026,11 @@ function splitOf(
 	const cached = ctx.splitCache.get(cacheKey);
 	if (cached) return cached;
 	const occupancy = ctx.occupancies.get(unit.id)!;
+	// The apartment meter cannot identify simultaneous room users. Their periods
+	// and actual consumption are reviewed separately on the draft.
+	if (occupancy.leases.some((o) => o.lease.roomId && o.lease.unitIds[0] === unit.id)) {
+		return { weights: [], detail: [] };
+	}
 	const meters = metersOf(ctx, unit.id, kind);
 	const cuts = occupancy.segments.slice(1).map((segment) => segment.start);
 	const interim = interimReadings(meters, cuts);
@@ -1005,8 +1040,14 @@ function splitOf(
 	if (!interim.complete && meters.length > 0) {
 		// During a gap in service there is no meter to open. Link to the property's meter list.
 		for (const meter of interim.missing.length ? interim.missing : [undefined]) {
+			const changes = occupancy.segments.slice(1).flatMap(({ start, leaseId }, index) => {
+				const at = interimReadings(meter ? [meter] : meters, [start]);
+				if (meter ? !at.missing.length : at.complete) return [];
+				return [[start, occupancy.segments[index].leaseId, leaseId]];
+			});
 			warn(ctx, {
 				code: 'no_interim_reading',
+				facts: [meter?.kind ?? kind, method, changes],
 				blocking: false,
 				unitId: unit.id,
 				meterId: meter?.id,
@@ -1121,6 +1162,16 @@ function consumptionComponent(
 	if (heating && totalArea > 0 && estimatedArea / totalArea > ESTIMATED_AREA_LIMIT) {
 		warn(ctx, {
 			code: 'estimated_share',
+			facts: [
+				kind,
+				factSet(
+					circleUnits.map((unit, i) => [
+						unit.id,
+						weighedArea(unit, circleUnits, key.heatedArea),
+						[...usages[i].estimatedMeterIds].sort()
+					])
+				)
+			],
 			blocking: false,
 			href: zaehlerHref(ctx),
 			message: `Geschätzte Verbräuche (${keyMeterKindLabel(kind)}) betreffen mehr als 25 % der Fläche; deshalb werden diese Kosten nur nach Fläche verteilt (§ 9a Abs. 2 HeizKV). Prüfe die Zählerstände.`
@@ -1182,11 +1233,14 @@ function componentsOf(
 					unit.kind !== 'parking' &&
 					ctx.input.property.vacancyPersons === 0
 				) {
+					// Several bills can overlap the same vacancy. Point to the unit once.
+					const vacant = ctx.occupancies.get(unit.id)!.segments.filter((s) => !s.leaseId);
 					warn(ctx, {
 						code: 'vacancy_without_persons',
+						facts: [unit.id, vacant.map((s) => [s.start, s.end])],
 						blocking: false,
 						href: `/objekte/${ctx.input.property.id}/bearbeiten`,
-						message: `Leerstand zählt beim Umlageschlüssel „Personen“ mit 0 Personen; die Kosten der leeren Einheiten tragen so die übrigen Mieter. Das Leerstandsrisiko liegt beim Vermieter: setze „Personen bei Leerstand“ auf mindestens 1.`
+						message: `Beim Umlageschlüssel „Personen“ zählt der Leerstand in der Einheit ${unit.name} mit 0 Personen. So tragen die übrigen Mieter die Kosten des Leerstands. Das Leerstandsrisiko liegt beim Vermieter. Setze „Personen bei Leerstand“ auf mindestens 1.`
 					});
 				}
 				return [
@@ -1268,6 +1322,7 @@ function componentsOf(
 				if (!share) {
 					warn(ctx, {
 						code: 'missing_share',
+						facts: [key.id],
 						blocking: false,
 						unitId: unit.id,
 						href: '/betriebskosten/schluessel',
@@ -1328,10 +1383,19 @@ function componentsOf(
 			// amount for the unit can only be split by days.
 			if (heating) {
 				circleUnits.forEach((unit, index) => {
-					if (leaseAmounts[index] || entered[index] === 0) return;
+					if (
+						leaseAmounts[index] ||
+						entered[index] === 0 ||
+						occupancy(unit).leases.some((o) => o.lease.roomId && o.lease.unitIds[0] === unit.id)
+					)
+						return;
 					if (occupancy(unit).segments.length <= 1) return;
 					warn(ctx, {
 						code: 'direct_by_days',
+						facts: [
+							entered[index],
+							occupancy(unit).segments.map((s) => [s.leaseId, s.start, s.end])
+						],
 						blocking: false,
 						itemId: item.id,
 						unitId: unit.id,
@@ -1374,6 +1438,12 @@ function componentsOf(
 			} else if (sum !== allocated) {
 				warn(ctx, {
 					code: 'direct_mismatch',
+					facts: [
+						sum,
+						allocated,
+						item.amount,
+						factSet(item.unitAmounts.map((row) => [row.unitId, row.leaseId, row.amount]))
+					],
 					blocking: false,
 					itemId: item.id,
 					href: `/betriebskosten/belege/${item.id}`,
@@ -1581,7 +1651,7 @@ export function computeStatement(
 		input,
 		period,
 		today,
-		warnings: [],
+		warnings: new Map(),
 		leases,
 		occupancies,
 		rangeOccupancies: new Map(),
@@ -1606,6 +1676,13 @@ export function computeStatement(
 	for (const lease of leases) {
 		const units = lease.unitIds.flatMap((unitId) => unitById.get(unitId) ?? []);
 		if (units.length === 0) continue;
+		const room = units[0].roomLayout?.rooms.find((r) => r.id === lease.roomId);
+		if (room)
+			units[0] = {
+				...units[0],
+				name: units[0].name + ' · ' + room.name,
+				floorArea: room.floorArea
+			};
 		const range = overlap(period, term(lease))!;
 		accumulators.set(lease.id, { lease, units, range, lines: [], excluded: [] });
 	}
@@ -1627,6 +1704,15 @@ export function computeStatement(
 		if (missingStock?.length) {
 			warn(ctx, {
 				code: 'heating_setup',
+				facts: [
+					factSet(
+						missingStock.map((stock) => [
+							stock.source,
+							stock.circleId,
+							stock.closing.map((lot) => [lot.quantity, lot.cost, lot.co2Kg, lot.co2Cost])
+						])
+					)
+				],
 				blocking: false,
 				message: `Für ${missingStock.map((stock) => `„${stock.name}“`).join(', ')} gab es am Ende der letzten Abrechnung noch Brennstoff. Prüfe unter „Heizkosten“ den Anfangsbestand. Der Restbestand ist in diesem Entwurf bisher nicht berücksichtigt.`
 			});
@@ -1638,6 +1724,8 @@ export function computeStatement(
 	}
 	const commonCosts = new Map<HeatingReport, number>();
 	const items: PropertyItem[] = [];
+	const roomReviews: RoomReview[] = [];
+	const roomParts: NonNullable<PropertyResult['roomParts']> = [];
 	let nonAllocableTotal = 0;
 	let allocableTotal = 0;
 	let landlordCo2Share = 0;
@@ -1735,6 +1823,7 @@ export function computeStatement(
 		}
 		allocableTotal += total;
 		const heating = category.consumptionBased;
+		const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 		// A delivery still in the tank contributes neither emissions nor a consumption line.
 		if (system && total === 0) continue;
 		const circleUnits =
@@ -1787,6 +1876,15 @@ export function computeStatement(
 		) {
 			warn(ctx, {
 				code: 'heating_co2',
+				facts: [
+					system.report.source,
+					system.report.circleId,
+					item.fuel,
+					item.fuelKwh,
+					item.amount,
+					item.co2Kg,
+					item.co2Cost
+				],
 				blocking: false,
 				itemId: item.id,
 				href: system.opening ? undefined : `/betriebskosten/belege/${item.id}`,
@@ -1800,6 +1898,7 @@ export function computeStatement(
 			if (Math.abs(expected - item.amount) > ASSOCIATION_TOLERANCE) {
 				warn(ctx, {
 					code: 'association_mismatch',
+					facts: [associationTotal, keyTotal, keyShare, item.amount],
 					blocking: false,
 					itemId: item.id,
 					href: `/betriebskosten/belege/${item.id}`,
@@ -1811,6 +1910,20 @@ export function computeStatement(
 		// Step 1, CO₂: the landlord's share of the CO₂ cost comes off before anything is allocated.
 		let allocated = total;
 		let co2: Co2Disclosure | undefined;
+		const alreadyDeducted = item.co2AlreadyDeducted && key.kind === 'direct';
+		if (
+			item.co2AlreadyDeducted &&
+			(!alreadyDeducted || !item.fuel || item.co2Kg === null || item.co2Cost === null)
+		) {
+			warn(ctx, {
+				code: 'heating_co2',
+				blocking: true,
+				itemId: item.id,
+				href: '/betriebskosten/belege/' + item.id,
+				message:
+					'Ein bereits erfolgter CO₂-Abzug setzt Einzelbeträge und vollständige CO₂-Angaben auf dem Beleg voraus.'
+			});
+		}
 		if (item.fuel && item.co2Kg !== null && item.co2Cost !== null) {
 			const co2Units = circleUnitsOf(item);
 			// The Wohnfläche: a garage's area next to the flats would lower the kg per m² and so the
@@ -1824,6 +1937,7 @@ export function computeStatement(
 			if (missingArea.length > 0) {
 				warn(ctx, {
 					code: 'co2_missing_area',
+					facts: [missingArea.map((unit) => unit.id).sort()],
 					blocking: true,
 					itemId: item.id,
 					href:
@@ -1862,13 +1976,16 @@ export function computeStatement(
 				co2Cost,
 				area,
 				kgPerSquareMetre: split.kgPerSquareMetre,
+				...(alreadyDeducted && { alreadyDeducted: true }),
 				landlordPercent: split.landlordPercent,
 				landlordAmount: split.landlordAmount,
 				tenantAmount: split.tenantAmount
 			};
-			allocated -= split.landlordAmount;
-			landlordCo2Share += split.landlordAmount;
-			summary.landlordCo2Share = split.landlordAmount;
+			if (!alreadyDeducted) {
+				allocated -= split.landlordAmount;
+				landlordCo2Share += split.landlordAmount;
+				summary.landlordCo2Share = split.landlordAmount;
+			}
 			summary.co2 = co2;
 		}
 
@@ -1879,6 +1996,7 @@ export function computeStatement(
 		if (unsplitCombined) {
 			warn(ctx, {
 				code: 'heating_setup',
+				facts: [category.id, key.id, key.kind, item.billingCircleId],
 				blocking: false,
 				itemId: item.id,
 				href: '/betriebskosten/schluessel',
@@ -1895,6 +2013,7 @@ export function computeStatement(
 			if (!heizkv) {
 				warn(ctx, {
 					code: 'heizkv_key',
+					facts: [category.id, key.id, key.kind, key.consumptionPercent, item.billingCircleId],
 					blocking: false,
 					itemId: item.id,
 					href: '/betriebskosten/schluessel',
@@ -1911,7 +2030,7 @@ export function computeStatement(
 				item,
 				partKey,
 				amount,
-				co2?.landlordAmount ?? 0,
+				summary.landlordCo2Share,
 				circleUnits,
 				range,
 				itemDays,
@@ -1968,7 +2087,8 @@ export function computeStatement(
 			method?: SplitMethod;
 		};
 		const partsByLease = new Map<string, LeasePart>();
-		for (const component of components) {
+		const separatelyBilled = new Set<string>();
+		for (const [componentIndex, component] of components.entries()) {
 			const unitAmounts = component.direct ?? distributeCents(component.amount, component.weights);
 			undistributed += component.amount - sumOf(unitAmounts);
 			circleUnits.forEach((unit, unitIndex) => {
@@ -1979,6 +2099,137 @@ export function computeStatement(
 						? ctx.occupancies.get(unit.id)!
 						: occupancyIn(ctx, unit, range);
 				const unitAmount = unitAmounts[unitIndex];
+				const contracts = occupancy.leases.map(({ lease }) =>
+					lease.unitIds[0] === unit.id ? lease : { ...lease, roomId: null }
+				);
+				if (contracts.some((lease) => lease.roomId) || occupancy.hasRoomVacancy) {
+					const layout = unit.roomLayout;
+					const charge = {
+						unitId: unit.id,
+						area: unit.floorArea,
+						leases: contracts,
+						range: component.splitBy === 'consumption' ? period : range,
+						amount: unitAmount,
+						categoryId: category.id,
+						vacancyPersons: input.property.vacancyPersons,
+						persons: component.splitBy === 'persons'
+					};
+					let split: ReturnType<typeof splitRooms> = layout
+						? splitRooms({ ...charge, layout })
+						: { error: 'Die Zimmerzuordnung fehlt.' };
+					const requiresProof =
+						heating || component.splitBy === 'consumption' || !!component.leaseAmounts?.[unitIndex];
+					let review: RoomReview | undefined;
+					if (split.parts && requiresProof) {
+						review = roomReview({
+							itemId: item.id,
+							unitId: unit.id,
+							component: componentIndex,
+							label:
+								unit.name + ' · ' + item.description + ' · ' + (component.label.trim() || key.name),
+							rows: split.parts,
+							amount: unitAmount,
+							heating,
+							heat: !component.water && key.meterKind !== 'hot_water' && category.betrkvItem !== 5,
+							consumption: component.splitBy === 'consumption',
+							direct: key.kind === 'direct',
+							base: key.kind === 'mixed' && component.splitBy === 'days',
+							receiptAmounts: component.leaseAmounts?.[unitIndex],
+							source: JSON.stringify([
+								key.id,
+								item.categoryId,
+								component.unitShare(unitIndex),
+								component.keyTotal,
+								co2,
+								total,
+								range,
+								item.periodStart,
+								item.periodEnd
+							]),
+							proofs: input.roomEvidence ?? []
+						});
+						roomReviews.push(review);
+						split = reviewedParts(review);
+					}
+					if (!split.parts) {
+						warn(ctx, {
+							code: 'room_allocation',
+							blocking: true,
+							unitId: unit.id,
+							itemId: item.id,
+							href: review
+								? '#zimmernachweise'
+								: '/objekte/' + input.property.id + '/einheiten/' + unit.id + '/umlage',
+							message: unit.name + ' · ' + item.description + ' · ' + split.error
+						});
+						summary.allocated -= unitAmount;
+						return;
+					}
+					for (const row of split.parts) {
+						const acc = row.leaseId ? accumulators.get(row.leaseId) : undefined;
+						if (
+							heating &&
+							fuelBill &&
+							acc?.lease.heatingCostModel === 'tenant_contract' &&
+							row.amount !== 0
+						) {
+							warn(ctx, {
+								code: 'own_heating_share',
+								blocking: true,
+								leaseId: acc.lease.id,
+								itemId: item.id,
+								message: 'Prüfe den Zimmeranteil bei einem eigenen Wärmeliefervertrag.'
+							});
+						}
+						const reason = acc
+							? row.billing === 'contract'
+								? exclusionReason(acc.lease, heating)
+								: row.billing === 'flat'
+									? 'Pauschale für ' + category.name
+									: undefined
+							: undefined;
+						roomParts.push({
+							...row,
+							itemId: item.id,
+							description: unit.name + ' · ' + item.description,
+							excluded: !!reason
+						});
+						if (!acc) {
+							vacancyShare += row.amount;
+							summary.vacancyShare += row.amount;
+						} else if (reason) {
+							acc.excluded.push({
+								itemId: item.id,
+								description: item.description,
+								categoryName: category.name,
+								amount: row.amount,
+								reason
+							});
+							excludedTotal += row.amount;
+							summary.excludedShare += row.amount;
+						} else {
+							const id = acc.lease.id;
+							separatelyBilled.add(id);
+							const part: LeasePart = partsByLease.get(id) ?? {
+								amount: 0,
+								water: 0,
+								shares: [],
+								unitAmounts: new Map()
+							};
+							part.amount += row.amount;
+							if (component.water) part.water += row.amount;
+							part.unitAmounts.set(unit.id, (part.unitAmounts.get(unit.id) ?? 0) + row.amount);
+							const detail = row.detail + ' · ' + formatCents(row.amount);
+							part.shares.push({
+								unitId: unit.id,
+								text: component.label + component.unitShare(unitIndex) + ' · ' + detail,
+								detail
+							});
+							partsByLease.set(id, part);
+						}
+					}
+					return;
+				}
 				let weights: number[];
 				let method: SplitMethod | undefined;
 				let details: string[] = [];
@@ -2077,10 +2328,10 @@ export function computeStatement(
 			const ownContract = accumulator.lease.heatingCostModel === 'tenant_contract';
 			// A tenant who buys the heat themselves has no share in the fuel of a central heating:
 			// their unit belongs outside the circle of this item.
-			const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 			if (heating && ownContract && fuelBill && part.amount !== 0) {
 				warn(ctx, {
 					code: 'own_heating_share',
+					facts: [part.amount, factSet([...part.unitAmounts])],
 					blocking: !!system,
 					itemId: item.id,
 					leaseId,
@@ -2090,7 +2341,9 @@ export function computeStatement(
 					message: `Beim Mietvertrag ${leaseLabel(accumulator.units, accumulator.lease.tenants)} zahlt der Mieter die Heizkosten direkt an den Versorger, er bekommt aber einen Anteil am Beleg „${item.description}“ (${formatCents(part.amount)}). Gehört die Wohnung nicht zur Zentralheizung, nimm sie über einen Abrechnungskreis aus diesem Beleg heraus; sonst stell die Heizkosten im Mietvertrag um.`
 				});
 			}
-			const reason = exclusionReason(accumulator.lease, heating);
+			const reason = separatelyBilled.has(leaseId)
+				? undefined
+				: exclusionReason(accumulator.lease, heating);
 			if (reason) {
 				accumulator.excluded.push({
 					itemId: item.id,
@@ -2137,13 +2390,23 @@ export function computeStatement(
 
 	// Kostenarten far above the Betriebskostenspiegel: not wrong as such, but what tenants ask about
 	// first. Measured against the floor area of the house, none when a unit lacks one.
-	const areaUnits = input.units.filter((unit) => unit.kind !== 'parking');
-	const houseArea = areaUnits.every((unit) => unit.floorArea)
-		? areaUnits.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0)
+	// Sum in a fixed order so renaming a unit cannot change a last decimal in the hint key.
+	const areas = input.units
+		.filter((unit) => unit.kind !== 'parking')
+		.map((unit) => unit.floorArea ?? 0);
+	const houseArea = areas.every(Boolean)
+		? areas.sort((a, b) => a - b).reduce((sum, area) => sum + area, 0)
 		: 0;
 	for (const { group, perSqm } of benchmarkOutliers(byBetrkvItem, houseArea, periodDays)) {
 		warn(ctx, {
 			code: 'above_benchmark',
+			facts: [
+				group.key,
+				benchmarkSource.year,
+				group.reference,
+				group.items.map((number) => byBetrkvItem.get(number) ?? 0),
+				houseArea
+			],
 			blocking: false,
 			href: `/auswertung/nebenkosten?jahr=${period.end.slice(0, 4)}&objekt=${input.property.id}`,
 			message: `${group.label}: ${formatCents(Math.round(perSqm))} je m² und Monat, der ${benchmarkSource.name} nennt ${formatCents(group.reference)} (bundesweit, ${benchmarkSource.year}). Das ist nicht falsch, aber die Stelle, nach der Mieter zuerst fragen; prüfe Vertrag und Rechnung.`
@@ -2153,12 +2416,15 @@ export function computeStatement(
 	// Step 6: the deadline, for residential leases.
 	const deadline = statementDeadline(period.end);
 	const residential = [...accumulators.values()].some(
-		(accumulator) => accumulator.lease.kind === 'residential' && billsAnything(accumulator.lease)
+		(accumulator) =>
+			accumulator.lease.kind === 'residential' &&
+			(billsAnything(accumulator.lease) || accumulator.lines.length > 0)
 	);
 	const late = residential && today > deadline;
 	if (late) {
 		warn(ctx, {
 			code: 'deadline_passed',
+			facts: [deadline],
 			blocking: false,
 			message: `Die Abrechnungsfrist von zwölf Monaten (§ 556 Abs. 3 BGB) ist am ${formatDate(deadline)} abgelaufen; Nachzahlungen von Wohnraummietern sind nur fällig, wenn du die Verspätung nicht zu vertreten hast.`
 		});
@@ -2170,9 +2436,10 @@ export function computeStatement(
 	for (const accumulator of accumulators.values()) {
 		const { lease, units, range } = accumulator;
 		const label = leaseLabel(units, lease.tenants);
-		if (!billsAnything(lease)) {
+		if (!billsAnything(lease) && !accumulator.lines.length) {
 			warn(ctx, {
 				code: 'flat_lease',
+				facts: [lease.operatingCostModel, lease.heatingCostModel, [...lease.unitIds].sort()],
 				blocking: false,
 				leaseId: lease.id,
 				href: `/vertraege/${lease.id}`,
@@ -2183,6 +2450,12 @@ export function computeStatement(
 		if (accumulator.excluded.length > 0) {
 			warn(ctx, {
 				code: 'flat_lease',
+				facts: [
+					lease.operatingCostModel,
+					lease.heatingCostModel,
+					[...lease.unitIds].sort(),
+					factSet(accumulator.excluded.map((line) => [line.itemId, line.amount]))
+				],
 				blocking: false,
 				leaseId: lease.id,
 				href: `/vertraege/${lease.id}`,
@@ -2192,6 +2465,7 @@ export function computeStatement(
 		if (lease.prepaymentsElsewhere) {
 			warn(ctx, {
 				code: 'prepayments_elsewhere',
+				facts: [[...lease.unitIds].sort()],
 				blocking: false,
 				leaseId: lease.id,
 				href: `/vertraege/${lease.id}`,
@@ -2207,12 +2481,14 @@ export function computeStatement(
 		);
 		const balance = costsTotal - prepaymentsTotal;
 		const leaseLate = late && lease.kind === 'residential';
-		const warnings = ctx.warnings.filter(
-			(warning) =>
-				warning.leaseId === lease.id ||
-				(warning.unitId !== undefined && lease.unitIds.includes(warning.unitId)) ||
-				(warning.code === 'deadline_passed' && leaseLate)
-		);
+		const warnings = [...ctx.warnings.values()]
+			.map(({ warning }) => warning)
+			.filter(
+				(warning) =>
+					warning.leaseId === lease.id ||
+					(warning.unitId !== undefined && lease.unitIds.includes(warning.unitId)) ||
+					(warning.code === 'deadline_passed' && leaseLate)
+			);
 		leaseStatements.push({
 			...(systems.reports.length && {
 				heatingNotes: [
@@ -2270,6 +2546,8 @@ export function computeStatement(
 	}
 
 	const property: PropertyResult = {
+		...(roomParts.length && { roomParts }),
+		...(roomReviews.length && { roomReviews }),
 		...(systems.reports.length && { heating: systems.reports }),
 		...((input.previous?.fuelStocks?.length ||
 			input.meters.some((m) => m.kind === 'heat') ||
@@ -2297,7 +2575,7 @@ export function computeStatement(
 		guthaben: totals.reduce((sum, lease) => sum + Math.max(-lease.balance, 0), 0),
 		deadline,
 		late,
-		warnings: ctx.warnings,
+		warnings: [...ctx.warnings.values()].map(({ warning, identity }) => ({ ...warning, identity })),
 		comparison: costComparison(items, input.previous),
 		approvedOn: null
 	};

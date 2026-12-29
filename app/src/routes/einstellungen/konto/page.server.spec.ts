@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEMO_DESCRIPTION } from '#lib/server/demo.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	accounts,
@@ -68,14 +69,14 @@ async function accountExists(id: string) {
 describe('load', () => {
 	it('offers demo data to the owner of an empty account only', async () => {
 		expect(await outcome(() => load(routeEvent(db)))).toEqual({
-			data: { isOwner: true, canLoadDemo: true, subscriptionRuns: false }
+			data: { isOwner: true, demoDescription: DEMO_DESCRIPTION, subscriptionRuns: false }
 		});
 		expect(await outcome(() => load(routeEvent(db, { user: managerA })))).toEqual({
-			data: { isOwner: false, canLoadDemo: false, subscriptionRuns: false }
+			data: { isOwner: false, demoDescription: null, subscriptionRuns: false }
 		});
 		await seedUnit(db, 'a');
 		expect(await outcome(() => load(routeEvent(db)))).toMatchObject({
-			data: { canLoadDemo: false }
+			data: { demoDescription: null }
 		});
 	});
 });

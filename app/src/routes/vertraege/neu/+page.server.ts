@@ -1,3 +1,4 @@
+import { listRooms } from '#lib/server/rooms.ts';
 import { fail, redirect } from '@sveltejs/kit';
 import {
 	addMonthsToMonth,
@@ -28,14 +29,16 @@ import type { Actions, PageServerLoad } from './$types';
 // Zusage of a Neuvermietung, ?vermietung=<letting id> fills in its terms and the persons moving in.
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
-	const [units, tenants] = await Promise.all([
+	const [units, tenants, rooms] = await Promise.all([
 		listUnitsWithProperty(locals.db, accountId),
-		listTenants(locals.db, accountId)
+		listTenants(locals.db, accountId),
+		listRooms(locals.db, accountId)
 	]);
 	// A turnover proposes the first vacant day, otherwise the first of next month.
 	const start = url.searchParams.get('beginn') ?? '';
 	const tenantIds = url.searchParams.getAll('tenantId');
 	const defaults: Record<string, string> = {
+		roomId: url.searchParams.get('roomId') ?? '',
 		unitId: url.searchParams.get('unitId') ?? '',
 		tenantIds: tenantIds.join(','),
 		startDate: isIsoDate(start) ? start : firstOfMonth(addMonthsToMonth(monthOf(today()), 1))
@@ -49,6 +52,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const savedId = url.searchParams.get('angelegt');
 	const saved = savedId ? await getLease(locals.db, accountId, savedId) : undefined;
 	return {
+		rooms,
 		units,
 		tenants,
 		defaults,
@@ -116,10 +120,16 @@ export const actions: Actions = {
 			const values = valuesOf(form);
 			const errors =
 				result.reason === 'unknown-unit'
-					? { unitId: 'Diese Einheit gibt es nicht.' }
+					? {
+							unitId: input.roomId
+								? 'Das Zimmer gehört nicht zur Wohnung oder ist im Zeitraum nicht vermietbar.'
+								: 'Diese Einheit gibt es nicht.'
+						}
 					: result.reason === 'overlap'
 						? {
-								startDate: `Die Einheit ist in diesem Zeitraum schon an einen anderen Vertrag vermietet (ab ${formatDate(result.date)}). Zwei Verträge einer Einheit zur selben Zeit würden sich ihre Betriebskosten teilen; beende den anderen Vertrag vorher oder ändere die Daten.`
+								startDate: input.roomId
+									? 'Das Zimmer, die Wohnung oder eine mitvermietete Einheit ist im Zeitraum bereits belegt.'
+									: `Die Einheit ist in diesem Zeitraum schon an einen anderen Vertrag vermietet (ab ${formatDate(result.date)}). Zwei Verträge einer Einheit zur selben Zeit würden sich ihre Betriebskosten teilen; beende den anderen Vertrag vorher oder ändere die Daten.`
 							}
 						: result.reason === 'archived'
 							? {
