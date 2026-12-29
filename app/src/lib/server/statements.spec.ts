@@ -121,9 +121,25 @@ async function seedScenario(db: Database, accountId: string) {
 		.insert(tenants)
 		.values([
 			{ accountId, salutation: 'Herr', firstName: 'Max', lastName: 'Müller' },
-			{ accountId, salutation: 'Frau', firstName: 'Anna', lastName: 'Alt' },
+			{
+				accountId,
+				salutation: 'Frau',
+				firstName: 'Anna',
+				lastName: 'Alt',
+				street: 'Am See 2',
+				postalCode: '01067',
+				city: 'Dresden'
+			},
 			{ accountId, salutation: 'Herr', firstName: 'Bernd', lastName: 'Neu' },
-			{ accountId, salutation: 'Frau', firstName: 'Dora', lastName: 'Dach' }
+			{
+				accountId,
+				salutation: 'Frau',
+				firstName: 'Dora',
+				lastName: 'Dach',
+				street: 'Allee 4',
+				postalCode: '20095',
+				city: 'Hamburg'
+			}
 		])
 		.returning({ id: tenants.id, lastName: tenants.lastName });
 	const tenant = Object.fromEntries(tenantRows.map((row) => [row.lastName, row.id]));
@@ -459,6 +475,7 @@ describe('loadStatementInput', () => {
 		]);
 		expect(eg.tenants).toEqual([
 			{
+				id: expect.any(String),
 				salutation: 'Herr',
 				companyName: null,
 				firstName: 'Max',
@@ -1862,7 +1879,7 @@ describe('statementLetter', () => {
 		const letter = statementLetter(ogA);
 		expect(letter.subject).toBe('Betriebskostenabrechnung 2025 – Lindenstraße 4, OG');
 		expect(letter.sender).toEqual(['Konto A']);
-		expect(letter.recipient).toEqual(['Frau Anna Alt', 'Lindenstraße 4', '10115 Berlin']);
+		expect(letter.recipient).toEqual(['Frau Anna Alt', 'Am See 2', '01067 Dresden']);
 		expect(letter.date).toBe(`Berlin, ${today().split('-').reverse().join('.')}`);
 		const blocks = letter.blocks!;
 		const tables = blocks.flatMap((block) => ('table' in block ? [block.table] : []));

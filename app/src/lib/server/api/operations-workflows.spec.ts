@@ -1,8 +1,9 @@
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
-import { bankAccounts, bankTransactions, loans } from '../db/schema';
+import { bankAccounts, bankTransactions, leases, loans, tenants } from '../db/schema';
 import { listExpenses } from '../expenses';
 import { getLease } from '../leases';
 import { getApplicant } from '../lettings';
@@ -130,6 +131,43 @@ describe('workflow tools', () => {
 		expect(await call('get_statement', { id })).toMatchObject({ statement: { id } });
 		await call('delete_statement', { id });
 		await expect(call('get_statement', { id })).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('accepts only a current review of all affected letters through the statement API', async () => {
+		await db.update(leases).set({ endDate: '2025-06-30' }).where(eq(leases.id, ids.leaseId));
+		const nextId = await seedLease(db, 'a', ids.unitId, {
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Zweite' })],
+			startDate: '2025-07-01',
+			endDate: '2025-12-31'
+		});
+		await seedCostItem(db, 'a', ids.propertyId);
+		const { id } = await call('create_statement', {
+			propertyId: ids.propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		const { recipientVersion, recipients } = await call('get_statement', { id });
+		expect(recipients).toMatchObject({
+			[ids.leaseId]: { tenantId: ids.tenantId, reviewReason: 'property' },
+			[nextId]: { reviewReason: 'property' }
+		});
+		const approve = (review: Record<string, unknown> = {}) =>
+			call('approve_statement', { id, ...review });
+		await expect(approve()).rejects.toMatchObject({ status: 400 });
+		await expect(
+			approve({ recipientVersion, confirmedRecipientIds: ids.leaseId })
+		).rejects.toMatchObject({ status: 400 });
+		const confirmedRecipientIds = `${nextId}, ${ids.leaseId}`;
+		await db.update(tenants).set({ street: 'Anderer Weg 3' }).where(eq(tenants.id, ids.tenantId));
+		await expect(approve({ recipientVersion, confirmedRecipientIds })).rejects.toMatchObject({
+			status: 400,
+			message: expect.stringContaining('geändert')
+		});
+		const revised = await call('get_statement', { id });
+		expect(revised.recipients).toMatchObject({ [ids.leaseId]: { reviewReason: 'incomplete' } });
+		expect(
+			await approve({ recipientVersion: revised.recipientVersion, confirmedRecipientIds })
+		).toMatchObject({ approved: true });
 	});
 
 	it('keep the fields left out of a change', async () => {

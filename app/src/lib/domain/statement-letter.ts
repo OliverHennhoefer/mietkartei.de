@@ -1,4 +1,5 @@
-import { contactOrder, addresseeLines, greeting as addresseeGreeting } from './addressee';
+import { greeting as addresseeGreeting } from './addressee';
+import { statementRecipient } from './statement-recipient';
 import { giroCode, paymentPurpose } from './girocode';
 import { formatDate, formatMonth, today } from '../dates';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
@@ -53,18 +54,7 @@ export function statementLetter(statement: LeaseStatement): Letter {
 	const { landlord, property } = statement;
 	const unitNames = statement.units.map((unit) => unit.name).join(' + ');
 	const periodText = `${formatDate(statement.period.start)} bis ${formatDate(statement.period.end)}`;
-	const addressTenant = contactOrder(statement.tenants).find(
-		(tenant) => tenant.street || tenant.city
-	);
-	const recipient = lines(
-		...(statement.namesOneTenant
-			? addresseeLines(statement.tenants)
-			: statement.tenants.flatMap((tenant) => addresseeLines([tenant]))),
-		addressTenant?.street ?? property.street,
-		addressTenant
-			? lines(addressTenant.postalCode, addressTenant.city).join(' ')
-			: `${property.postalCode} ${property.city}`
-	);
+	const recipient = statementRecipient(statement).lines;
 	const date = `${landlord.city ?? property.city}, ${formatDate(statement.approvedOn ?? today())}`;
 
 	const area = statement.units.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0);

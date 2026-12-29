@@ -27,6 +27,7 @@
 	} from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
+	import RecipientAddress from './RecipientAddress.svelte';
 	import type { PageProps } from './$types';
 
 	// One statement: a draft (recomputed on every load, warnings as links to the fix, approval)
@@ -44,6 +45,12 @@
 		property.items.length === 0 && (property.guthaben > 0 || unpaidAdvances > 0)
 	);
 	const draft = $derived(statement.status === 'draft');
+	const canEdit = $derived(
+		(data.role === 'owner' || data.role === 'manager') && data.notice?.tone !== 'danger'
+	);
+	const reviewLeases = $derived(
+		result.leases.filter((lease) => view.recipients[lease.leaseId].reviewReason)
+	);
 	const message = $derived(form && 'message' in form ? form.message : undefined);
 	const errors = $derived(form && 'errors' in form ? form.errors : undefined);
 
@@ -371,6 +378,15 @@
 				{formatDate(lease.occupancy.start)} – {formatDate(lease.occupancy.end)}
 				({lease.occupancy.days} von {lease.period.days} Tagen)
 			</dd>
+			<dt class="recipient">Empfänger im PDF</dt>
+			<dd class="recipient">
+				<RecipientAddress
+					recipient={view.recipients[lease.leaseId]}
+					confirmed={lease.recipientConfirmed}
+					statementId={statement.id}
+					{canEdit}
+				/>
+			</dd>
 			<dt>Personen</dt>
 			<dd>
 				{#each lease.persons as entry, index (entry.from)}
@@ -653,8 +669,27 @@
 			label={approveLabel}
 			message={approvalMessage}
 			tone="primary"
-			card={property.late || emptyCredit}
+			card={property.late || emptyCredit || reviewLeases.length > 0}
 		>
+			<input type="hidden" name="recipientVersion" value={view.recipientVersion} />
+			{#if canEdit && reviewLeases.length}
+				<p class="late form-wide">
+					<strong>Anschriften nach Vertragsende prüfen.</strong> Die Freigabe legt die Anschriften in
+					den PDFs fest. Bestätige sie nur, wenn du weißt, wie du die Abrechnung sicher zustellst,
+					etwa bei einem Umzug im selben Haus oder bei persönlicher Übergabe.
+				</p>
+				{#key view.recipientVersion}
+					{#each reviewLeases as lease (lease.leaseId)}
+						<label class="inline form-wide recipient">
+							<input type="checkbox" name="confirmedRecipientIds" value={lease.leaseId} required />
+							<span>
+								Ich bestätige die Anschrift für {unitNames(lease)} ·
+								<strong>{view.recipients[lease.leaseId].lines.join(', ')}</strong>
+							</span>
+						</label>
+					{/each}
+				{/key}
+			{/if}
 			<input type="hidden" name="heating" value={statement.heating ?? ''} />
 			{#if property.late}
 				<p class="late form-wide">
@@ -773,6 +808,14 @@
 	}
 	dl.details dd {
 		margin: 0;
+	}
+	.recipient {
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 38rem) {
+		dl.details .recipient {
+			grid-column: 1 / -1;
+		}
 	}
 	.prepayments summary {
 		cursor: pointer;

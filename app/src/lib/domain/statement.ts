@@ -99,6 +99,8 @@ export type StatementUnit = {
 };
 
 export type StatementTenant = PartyRoles & {
+	/** Links the draft to the tenant whose postal address the letter uses. */
+	id?: string;
 	salutation: string | null;
 	/** A tenant that is a company; first and last name are then its contact person. */
 	companyName?: string | null;
@@ -412,6 +414,10 @@ export type LeaseStatement = {
 	heatingNotes?: string[];
 	leaseId: string;
 	leaseKind: LeaseKind;
+	/** Lease already ended when computed. Absent on older frozen statements. */
+	endedOn?: IsoDate;
+	/** The landlord explicitly approved this recipient after the lease ended. */
+	recipientConfirmed?: boolean;
 	property: { name: string; street: string; postalCode: string; city: string };
 	period: { start: IsoDate; end: IsoDate; days: number };
 	landlord: Landlord;
@@ -1512,6 +1518,7 @@ function prepaymentsOf(lease: StatementLease, range: DateRange, asOf: IsoDate): 
  * prepayments. Throws when the period is invalid (the form checks it first).
  */
 export type ApprovalOptions = {
+	recipientConfirmed?: boolean;
 	/** The landlord is not to blame for missing the deadline (§ 556 Abs. 3 Satz 3 BGB). */
 	lateApprovalJustified?: boolean;
 	/** For a correction, the posting from the latest version delivered in time. */
@@ -1540,6 +1547,9 @@ export function approveLease(
 	const posted = posting + lease.unpaidPrepayments;
 	return {
 		...lease,
+		// Editing links are for the draft only. A frozen letter is independent of live tenants.
+		tenants: lease.tenants.map((tenant) => ({ ...tenant, id: undefined })),
+		recipientConfirmed: options.recipientConfirmed || undefined,
 		approvedOn,
 		dueDate: posted > 0 ? null : addDays(approvedOn, DUE_DAYS),
 		posted
@@ -2221,6 +2231,7 @@ export function computeStatement(
 			}),
 			leaseId: lease.id,
 			leaseKind: lease.kind,
+			endedOn: lease.endDate && lease.endDate < today ? lease.endDate : undefined,
 			property: {
 				name: input.property.name,
 				street: input.property.street,

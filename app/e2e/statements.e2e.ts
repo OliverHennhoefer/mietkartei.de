@@ -326,7 +326,7 @@ test('prints the reference scenario with the four elements of a valid statement'
 		{ salutation: 'Herr', firstName: 'Bernd', lastName: `Neu ${suffix}` },
 		{ salutation: 'Frau', firstName: 'Dora', lastName: `Dach ${suffix}` }
 	]);
-	await seedRawLease(request, {
+	const oldLease = await seedRawLease(request, {
 		unitId: og,
 		tenantId: alt,
 		startDate: '2023-01-01',
@@ -425,7 +425,34 @@ test('prints the reference scenario with the four elements of a valid statement'
 	// The landlord's CO₂ share and the vacant DG from September.
 	await expect(page.locator('.stats')).toContainText('120,00 €');
 	await expect(page.locator('.stats')).toContainText('395,84 €');
+
+	// Both former tenants have no forwarding address. Correct one and explicitly
+	// approve the other for delivery by hand. The current tenants need no confirmation.
+	const checks = page.getByRole('checkbox', { name: /Ich bestätige die Anschrift/ });
+	await expect(checks).toHaveCount(2);
+	await expect(checks.first()).not.toBeChecked();
+	await page.getByRole('button', { name: /^Freigeben: / }).click();
+	await expect(checks.first()).toBeFocused();
+	const edit = page.getByRole('link', { name: `Postanschrift von Anna Alt ${suffix} bearbeiten` });
+	await expect(edit).toHaveAttribute(
+		'href',
+		`/mieter/${alt}/bearbeiten?return=/betriebskosten/abrechnungen/${statementId}#anschrift`
+	);
+	await edit.click();
+	await page.getByLabel('Straße und Hausnummer').fill('Am See 2');
+	await page.getByLabel('Postleitzahl').fill('01067');
+	await page.getByLabel('Ort', { exact: true }).fill('Dresden');
+	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`/abrechnungen/${statementId}$`));
+	await expect(page.getByText(`Frau Anna Alt ${suffix}, Am See 2, 01067 Dresden`)).toBeVisible();
+	await expect(checks).toHaveCount(1);
+	await expect(checks).toHaveAccessibleName(/Dora Dach .*Lindenstraße 4, 10115 Berlin/);
+	await checks.press('Space');
 	await approve(page);
+	await expect(page.getByText('Anschrift bei Freigabe bestätigt', { exact: false })).toBeVisible();
+	expect(
+		await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${oldLease}`)
+	).toContain(`Frau Anna Alt ${suffix} Am See 2 01067 Dresden`);
 
 	// § 560 Abs. 4 BGB: operating 1.038,45 / 12 = 86,54 € and heating 1.255,88 / 12 = 104,66 €.
 	await expect(lease.getByRole('link', { name: 'Vorauszahlung anpassen' })).toHaveAttribute(
