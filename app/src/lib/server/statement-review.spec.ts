@@ -237,7 +237,7 @@ describe('statement review', () => {
 			deliveries: [{ id, pending: 1 }]
 		});
 		expect(statementChecklist(during!.selected!.checks).steps[0].href).toBe(
-			'/betriebskosten/abrechnungen/' + id + '?zustellung=offen'
+			'/betriebskosten/abrechnungen/' + id + '?zustellung=offen#mietvertraege'
 		);
 		expect(
 			await statements.approveStatement(db, contextA, correction.id, {

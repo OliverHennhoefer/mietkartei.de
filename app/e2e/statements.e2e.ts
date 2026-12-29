@@ -685,6 +685,7 @@ for (const javaScriptEnabled of [true, false]) {
 				await page.getByRole('checkbox', { name: /Ich bestätige die Anschrift/ }).press('Space');
 				await approve(page);
 				await page.goto('/aufgaben');
+				if (javaScriptEnabled) await expect(page.locator('#svelte-announcer')).toBeAttached();
 				const panel = page.getByRole('region', { name: 'Betriebskostenabrechnungen' });
 				const link = panel.getByRole('link', {
 					name: name + ' · 1 offene Zustellung · ' + year + ' · Version 1'
@@ -694,9 +695,11 @@ for (const javaScriptEnabled of [true, false]) {
 						.locator('summary')
 						.filter({ hasText: 'mit offenen Zustellungen' })
 						.press('Enter');
-				await expect(link).toHaveAttribute('href', draft + '?zustellung=offen');
+				const pending = draft + '?zustellung=offen#mietvertraege';
+				await expect(link).toHaveAttribute('href', pending);
 				await expect(panel).toContainText('Datum allein belegt den Zugang nicht');
 				await link.press('Enter');
+				await expect(page.getByRole('search', { name: 'Mietverträge' })).toBeFocused();
 				await expect(
 					page.getByRole('checkbox', { name: 'Nur offene Zustellungen (1)' })
 				).toBeChecked();
@@ -704,7 +707,7 @@ for (const javaScriptEnabled of [true, false]) {
 				await page.getByRole('button', { name: /Speichern.*Zugang/ }).press('Enter');
 				await expect(page.getByText('Alle Zugänge sind erfasst.')).toBeVisible();
 				await page.goto('/aufgaben');
-				await expect(panel.locator('a[href="' + draft + '?zustellung=offen"]')).toHaveCount(0);
+				await expect(panel.locator('a[href="' + pending + '"]')).toHaveCount(0);
 			});
 		}
 	);

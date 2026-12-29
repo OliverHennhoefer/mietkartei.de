@@ -73,6 +73,8 @@
 <svelte:window onhashchange={() => (followLink = true)} />
 
 <form
+	id="mietvertraege"
+	tabindex="-1"
 	method="GET"
 	action={page.url.pathname}
 	oninput={() => (followLink = false)}
@@ -133,6 +135,7 @@
 		align-items: center;
 		gap: 0.5rem 1rem;
 		margin-top: 1.25rem;
+		scroll-margin-block-start: 0.5rem;
 	}
 	strong {
 		display: flex;

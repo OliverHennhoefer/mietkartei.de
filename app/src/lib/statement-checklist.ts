@@ -56,6 +56,10 @@ const topics: Partial<Record<WarningCode, [string, string]>> = {
 
 type Step = { label: string; href: string; help: string; count: number };
 
+export function pendingDeliveriesHref(id: string) {
+	return '/betriebskosten/abrechnungen/' + id + '?zustellung=offen#mietvertraege';
+}
+
 /** A row leads to the first open finding of its kind. Count underlying checks, not links. */
 export function statementChecklist(
 	checks: DraftChecks,
@@ -92,7 +96,7 @@ export function statementChecklist(
 	if (checks.previous) {
 		required.push({
 			label: 'Zugang der Version ' + checks.previous.version + ' prüfen',
-			href: '/betriebskosten/abrechnungen/' + checks.previous.id + '?zustellung=offen',
+			href: pendingDeliveriesHref(checks.previous.id),
 			help: delivery,
 			count: 1
 		});

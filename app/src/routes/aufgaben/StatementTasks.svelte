@@ -2,6 +2,7 @@
 	import { snapshot } from '$app/navigation';
 	import StatementChecklist from '#lib/components/StatementChecklist.svelte';
 	import { pluralize } from '#lib/format.ts';
+	import { pendingDeliveriesHref } from '#lib/statement-checklist.ts';
 	import type { PageProps } from './$types';
 
 	let { tasks }: { tasks: NonNullable<PageProps['data']['statementTasks']> } = $props();
@@ -15,7 +16,7 @@
 
 {#snippet delivery(entry: (typeof tasks.deliveries)[number])}
 	<p>
-		<a href="/betriebskosten/abrechnungen/{entry.id}?zustellung=offen"
+		<a href={pendingDeliveriesHref(entry.id)}
 			>{entry.name} · {pluralize(entry.pending, 'offene Zustellung', 'offene Zustellungen')}<span
 				class="sr-only"
 			>
