@@ -210,23 +210,21 @@ it('only approves the reviewed external room bill and keeps its evidence out of 
 	await db
 		.insert(costCategories)
 		.values({ id: 'heat', accountId: 'a', name: 'Heizung', betrkvItem: 4, consumptionBased: true });
-	await db
-		.insert(costItems)
-		.values({
-			id: 'bill',
-			accountId: 'a',
-			propertyId,
-			categoryId: 'heat',
-			allocationKeyId: 'mess',
-			amount: 15000,
-			periodStart: validFrom,
-			periodEnd,
-			description: 'Messdienst',
-			fuel: 'gas',
-			co2Kg: 1600,
-			co2Cost: 2000,
-			co2AlreadyDeducted: true
-		});
+	await db.insert(costItems).values({
+		id: 'bill',
+		accountId: 'a',
+		propertyId,
+		categoryId: 'heat',
+		allocationKeyId: 'mess',
+		amount: 15000,
+		periodStart: validFrom,
+		periodEnd,
+		description: 'Messdienst',
+		fuel: 'gas',
+		co2Kg: 1600,
+		co2Cost: 2000,
+		co2AlreadyDeducted: true
+	});
 	await db
 		.insert(costItemUnitAmounts)
 		.values({ costItemId: 'bill', accountId: 'a', unitId, amount: 15000, leaseId: null });
