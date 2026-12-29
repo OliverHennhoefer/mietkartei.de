@@ -2,16 +2,19 @@ import { describe, it, expect } from 'vitest';
 import { testDatabase, contextA, integrityProblems, seedUnit, leaseInput } from './testing';
 import { createLease, getLease, leaseInputOf, updateLease, endLease } from './leases';
 import { saveRoom, listRooms } from './rooms';
+import { roomLayouts, saveRoomRule } from './room-plans';
+import { allocationKeys, costCategories, costItems } from './db/schema';
+import { approveStatement, createStatement, getStatement } from './statements';
 import { nextTenancy } from './tenant-turnover';
 
 const room = { name: 'Nord', floorArea: 15, startDate: '2025-01-01', endDate: null };
 async function setup() {
 	const db = await testDatabase();
-	const { unitId } = await seedUnit(db, 'a', { floorArea: 40 });
+	const { unitId, propertyId } = await seedUnit(db, 'a', { floorArea: 40 });
 	const first = await saveRoom(db, contextA, unitId, room);
 	const second = await saveRoom(db, contextA, unitId, { ...room, name: 'Süd' });
 	if (!first.ok || !second.ok) throw Error('setup');
-	return { db, unitId, north: first.id, south: second.id };
+	return { db, unitId, propertyId, north: first.id, south: second.id };
 }
 describe('room leases', () => {
 	it('isolates rooms by account and validates use periods, areas and names', async () => {
@@ -110,4 +113,81 @@ describe('room leases', () => {
 		expect(results.filter((x) => x.ok)).toHaveLength(1);
 		expect(await integrityProblems(db)).toEqual([]);
 	});
+});
+
+function fields(data: Record<string, string>) {
+	const form = new FormData();
+	for (const [k, v] of Object.entries(data)) form.set(k, v);
+	return form;
+}
+
+it('checks agreements within the account, blocks missing rules and freezes room and vacancy shares', async () => {
+	const { db, unitId, propertyId, north, south } = await setup();
+	const l = await createLease(db, contextA, leaseInput(unitId, { roomId: north }));
+	if (!l.ok) throw Error('setup');
+	const validFrom = room.startDate;
+	await db
+		.insert(allocationKeys)
+		.values({ id: 'units', accountId: 'a', name: 'Einheiten', kind: 'units' });
+	await db
+		.insert(costCategories)
+		.values({ id: 'care', accountId: 'a', name: 'Hauswart', betrkvItem: 14 });
+	await db.insert(costItems).values({
+		accountId: 'a',
+		propertyId,
+		categoryId: 'care',
+		allocationKeyId: 'units',
+		amount: 10001,
+		periodStart: validFrom,
+		periodEnd: '2025-12-31',
+		description: 'Hauswart'
+	});
+	const draft = await createStatement(db, contextA, {
+		propertyId,
+		periodStart: validFrom,
+		periodEnd: '2025-12-31'
+	});
+	if (!draft.ok) throw Error(draft.message);
+	const approve = () =>
+		approveStatement(
+			db,
+			contextA,
+			draft.id,
+			{ lateApprovalJustified: false, note: null },
+			{ today: '2026-03-15' }
+		);
+	expect((await approve()).ok).toBe(false);
+	const plan = {
+		rule: 'plan',
+		validFrom,
+		sharedKey: 'equal',
+		costKey: 'fixed',
+		vacancyPersons: '1',
+		['share-' + north]: '40,00',
+		['share-' + south]: '60'
+	};
+	const save = (data: Record<string, string>) => saveRoomRule(db, contextA, unitId, fields(data));
+	expect(await save({ ...plan, ['share-' + north]: '41' })).toBeTruthy();
+	expect(await save(plan)).toBeNull();
+	expect((await roomLayouts(db, 'b', propertyId)).size).toBe(0);
+	const rule = {
+		rule: 'agreement',
+		leaseId: l.id,
+		categoryId: 'care',
+		costKey: 'fixed',
+		share: '50',
+		billing: 'prepayment',
+		validFrom
+	};
+	expect(await save({ ...rule, categoryId: 'missing' })).toBeTruthy();
+	expect(await save(rule)).toBeNull();
+	expect((await approve()).ok).toBe(false);
+	expect(await save({ ...rule, share: '40' })).toBeNull();
+	expect(await approve()).toMatchObject({ ok: true });
+	expect(await save({ ...plan, costKey: 'equal' })).toBeNull();
+	const { result } = (await getStatement(db, 'a', draft.id))!;
+	expect(result.property.vacancyShare).toBe(6001);
+	expect(result.property.roomParts).toHaveLength(2);
+	expect(result.leases[0].costsTotal).toBe(4000);
+	expect(JSON.stringify(result.leases[0])).not.toContain(south);
 });

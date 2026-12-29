@@ -123,6 +123,7 @@
 {#if data.unit.kind === 'apartment'}
 	<section id="zimmer">
 		<h2>WG-Zimmer</h2>
+		{#if data.rooms.length}<a href="{base}/umlage">Kosten auf Zimmer verteilen</a>{/if}
 		{#if form?.roomError}<p role="alert">{form.roomError}</p>{/if}
 		{#if !data.unit.floorArea}<p>
 				<a href="{base}/bearbeiten">Wohnfläche eintragen</a>, um einzelne Zimmer zu vermieten.

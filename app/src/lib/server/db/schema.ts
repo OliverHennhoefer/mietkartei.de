@@ -1,3 +1,4 @@
+import { roomKeys } from '../../domain/room-allocation';
 import { sql } from 'drizzle-orm';
 import {
 	type AnySQLiteColumn,
@@ -3100,5 +3101,49 @@ export const auditLog = sqliteTable(
 		index('audit_log_account_id_at_idx').on(table.accountId, table.at),
 		index('audit_log_user_id_idx').on(table.userId),
 		index('audit_log_account_entity_idx').on(table.accountId, table.entity, table.entityId)
+	]
+);
+
+// A new effective date supersedes a plan or clause. Approved statements carry their own copy.
+export const roomPlans = sqliteTable(
+	'room_plans',
+	{
+		id: id(),
+		accountId: accountId(),
+		unitId: text('unit_id')
+			.notNull()
+			.references(() => units.id, { onDelete: 'no action' }),
+		validFrom: text('valid_from').notNull(),
+		sharedKey: text('shared_key', { enum: roomKeys }).notNull(),
+		costKey: text('cost_key', { enum: roomKeys }).notNull(),
+		shares: text('shares', { mode: 'json' }).notNull().$type<Record<string, number>>(),
+		vacancyPersons: integer('vacancy_persons').notNull()
+	},
+	(t) => [
+		index('room_plans_account_idx').on(t.accountId),
+		uniqueIndex('room_plans_unit_date').on(t.unitId, t.validFrom)
+	]
+);
+
+export const roomAgreements = sqliteTable(
+	'room_agreements',
+	{
+		id: id(),
+		accountId: accountId(),
+		leaseId: text('lease_id')
+			.notNull()
+			.references(() => leases.id, { onDelete: 'no action' }),
+		categoryId: text('category_id')
+			.notNull()
+			.references(() => costCategories.id, { onDelete: 'no action' }),
+		validFrom: text('valid_from').notNull(),
+		costKey: text('cost_key', { enum: ['plan', ...roomKeys] }).notNull(),
+		share: integer('share'),
+		billing: text('billing', { enum: ['contract', 'flat', 'prepayment'] }).notNull()
+	},
+	(t) => [
+		index('room_agreements_account_idx').on(t.accountId),
+		index('room_agreements_category_idx').on(t.categoryId),
+		uniqueIndex('room_agreements_lease_category_date').on(t.leaseId, t.categoryId, t.validFrom)
 	]
 );

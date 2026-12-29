@@ -72,6 +72,8 @@ import {
 	tenantMeterReports,
 	tenantPortals,
 	tenants,
+	roomPlans,
+	roomAgreements,
 	unitRooms,
 	units,
 	users,
@@ -114,6 +116,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 	],
 	[contraAccounts, [[matchingRules.contraAccountId, 'delete']]],
 	[associationStatements, [[associationStatementLines.statementId, 'delete']]],
+	[costCategories, [[roomAgreements.categoryId, 'delete']]],
 	[
 		costItems,
 		[
@@ -162,6 +165,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[leasePersons.leaseId, 'delete'],
 			[leaseTenants.leaseId, 'delete'],
 			[leaseUnits.leaseId, 'delete'],
+			[roomAgreements.leaseId, 'delete'],
 			[matchingRules.leaseId, 'delete'],
 			[paymentReminders.leaseId, 'delete'],
 			[payments.leaseId, 'delete'],
@@ -250,6 +254,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		units,
 		[
 			[unitRooms.unitId, 'delete'],
+			[roomPlans.unitId, 'delete'],
 			[allocationKeyShares.unitId, 'delete'],
 			[billingCircleUnits.unitId, 'delete'],
 			[costItemUnitAmounts.unitId, 'delete'],

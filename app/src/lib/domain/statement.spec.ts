@@ -2368,3 +2368,145 @@ describe('computeStatement: § 35a EStG', () => {
 		expect(taxReliefTotals([{ taxRelief: undefined }])).toEqual([]);
 	});
 });
+
+function sharedApartment() {
+	const input = scenario();
+	const rooms = [15, 20, 25].map((floorArea, i) => ({
+		id: String(i + 1),
+		name: 'Zimmer ' + (i + 1),
+		floorArea,
+		startDate: period.start,
+		endDate: null
+	}));
+	input.units = [
+		{
+			...input.units[0],
+			id: 'eg',
+			floorArea: 90,
+			roomLayout: {
+				rooms,
+				plans: [
+					{
+						validFrom: period.start,
+						sharedKey: 'equal',
+						costKey: 'area',
+						shares: {},
+						vacancyPersons: 1
+					}
+				],
+				agreements: []
+			}
+		}
+	];
+	const contract = (id: string, roomId: string, start = period.start, end: string | null = null) =>
+		lease(
+			id,
+			['eg'],
+			{ start, end },
+			1,
+			{ operating: 0, heating: 0, months: [] },
+			{ salutation: 'Frau', firstName: 'Erika', lastName: id },
+			{ roomId }
+		);
+	input.leases = [
+		contract('A', '1'),
+		contract('B', '2', period.start, '2025-05-31'),
+		contract('C', '2', '2025-07-01'),
+		contract('D', '3')
+	];
+	input.items = [item('i', 'Hauswart', 'c-hausmeister', 'k-units', 328500)];
+	input.meters = [];
+	return input;
+}
+describe('one apartment, several room leases', () => {
+	const costs = (input: StatementInput) =>
+		Object.fromEntries(
+			computeStatement(input, options).leases.map((l) => [l.leaseId, l.costsTotal])
+		);
+	it('keeps the June vacancy and the assigned common area on the owner (#570)', () => {
+		const input = sharedApartment();
+		const result = computeStatement(input, options);
+		expect(result.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(costs(input)).toEqual({ A: 91250, B: 45300, C: 55200, D: 127750 });
+		expect(result.property.vacancyShare).toBe(9000);
+		expect(result.property.roomParts?.filter((r) => !r.leaseId)).toMatchObject([
+			{
+				roomId: '2',
+				privateArea: 20,
+				sharedArea: 10,
+				allocationArea: 30,
+				start: '2025-06-01',
+				end: '2025-06-30',
+				amount: 9000
+			}
+		]);
+		expect(
+			result.leases.find((l) => l.leaseId === 'A')?.lines[0].share.replaceAll('\u00a0', ' ')
+		).toContain('25 m² von 90 m²');
+		input.leases[2].startDate = '2025-06-01';
+		expect(costs(input)).toEqual({ A: 91250, B: 45300, C: 64200, D: 127750 });
+	});
+	it('counts the unit once, including for credits', () => {
+		const input = sharedApartment();
+		input.units.push({ id: 'og', name: 'OG', kind: 'apartment', floorArea: 120, heatedArea: null });
+		input.items[0].amount = -657000;
+		expect(costs(input)).toEqual({ A: -91250, B: -45300, C: -55200, D: -127750 });
+		expect(computeStatement(input, options).property.vacancyShare).toBe(-337500);
+	});
+	it('keeps flat shares out of the invoice even when a contract changes during a year', () => {
+		const input = sharedApartment();
+		input.units[0].roomLayout!.agreements.push({
+			leaseId: 'A',
+			categoryId: 'c-hausmeister',
+			costKey: 'plan',
+			share: null,
+			billing: 'flat',
+			validFrom: '2025-07-01'
+		});
+		const { property } = computeStatement(input, options);
+		expect(costs(input).A).toBe(45250);
+		expect(property.excludedTotal).toBe(46000);
+		expect(
+			property.leases.reduce((n, r) => n + r.costsTotal, 0) +
+				property.excludedTotal +
+				property.vacancyShare
+		).toBe(328500);
+	});
+	it('blocks a missing agreement or conflicting percentages without silently scaling them', () => {
+		const input = sharedApartment();
+		const layout = input.units[0].roomLayout!;
+		layout.plans[0].costKey = 'fixed';
+		layout.plans[0].shares = { '1': 3000, '2': 3000, '3': 4000 };
+		layout.agreements.push({
+			leaseId: 'D',
+			categoryId: 'c-hausmeister',
+			costKey: 'fixed',
+			share: 5000,
+			billing: 'contract',
+			validFrom: period.start
+		});
+		for (const missing of [false, true]) {
+			if (missing) layout.plans = [];
+			const { property } = computeStatement(input, options);
+			expect(property.warnings).toContainEqual(
+				expect.objectContaining({ code: 'room_allocation', blocking: true })
+			);
+			expect(property.unallocatedTotal).toBe(328500);
+		}
+	});
+	it('uses the agreed weights for the shared area and accounts for vacant rooms by person-days', () => {
+		const input = sharedApartment();
+		const plan = input.units[0].roomLayout!.plans[0];
+		plan.sharedKey = 'area';
+		expect(costs(input).A).toBe(82125);
+		plan.sharedKey = 'fixed';
+		plan.shares = { '1': 5000, '2': 2000, '3': 3000 };
+		expect(costs(input).A).toBe(109500);
+		plan.sharedKey = 'persons';
+		input.leases[0].persons[0].persons = 2;
+		expect(costs(input).A).toBe(109500);
+		input.items[0].allocationKeyId = input.keys.find((k) => k.kind === 'persons')!.id;
+		expect(costs(input).A).toBe(164250);
+		expect(computeStatement(input, options).property.vacancyShare).toBe(6750);
+	});
+});

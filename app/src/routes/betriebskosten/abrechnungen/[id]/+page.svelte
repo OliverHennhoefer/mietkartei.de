@@ -261,6 +261,19 @@
 	</section>
 {/if}
 
+{#if property.roomParts?.length}
+	<details class="card">
+		<summary>Verteilung auf WG-Zimmer und Leerstand</summary>
+		{#each property.roomParts as row, index (index)}
+			<p>
+				<strong>{row.description}</strong> · {row.detail} ·
+				{#if !row.leaseId}Leerstand beim Vermieter{:else if row.excluded}Pauschale oder
+					Inklusivmiete{:else}<a href="/vertraege/{row.leaseId}">Mietvertrag</a>{/if}
+				· <Money cents={row.amount} />
+			</p>
+		{/each}
+	</details>
+{/if}
 <div class="row receipts-head">
 	<h3>Belege im Zeitraum</h3>
 	{#if data.receipts > 0}
