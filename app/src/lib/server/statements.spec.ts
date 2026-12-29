@@ -1982,7 +1982,7 @@ describe('statementLetter', () => {
 		const { propertyId, leaseIds } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);
 		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
-		const ogA = (await getLeaseResult(db, 'a', id, leaseIds.ogA)) as LeaseStatement;
+		const ogA = (await getLeaseResult(db, 'a', id, leaseIds.ogA))!;
 		const letter = statementLetter(ogA);
 		expect(letter.subject).toBe('Betriebskostenabrechnung 2025 – Lindenstraße 4, OG');
 		expect(letter.sender).toEqual(['Konto A']);
@@ -2033,7 +2033,9 @@ describe('statementLetter', () => {
 		);
 		expect(paragraphs.some((p) => p.includes('nicht geleistet'))).toBe(false);
 		expect(letter.closing).toEqual(['Mit freundlichen Grüßen', '', 'Konto A']);
-		expect(statementFilename(ogA)).toBe('Betriebskostenabrechnung 2025 OG.pdf');
+		expect(await statementFilename(ogA)).toMatch(
+			/^Betriebskostenabrechnung 2025 - Lindenstraße 4 - OG - Nutzung 01\.01\.2025 bis 30\.06\.2025 - V1 [a-f0-9]{12}\.pdf$/
+		);
 
 		const eg = (await getLeaseResult(db, 'a', id, leaseIds.eg)) as LeaseStatement;
 		const egParagraphs = statementLetter(eg).blocks!.flatMap((block) =>
@@ -2183,6 +2185,20 @@ describe('statementLetter variants', () => {
 			'paragraph' in block ? [block.paragraph] : []
 		);
 	}
+
+	it('keeps the billing period and occupancy legible when both labels lack usable text', async () => {
+		const filename = await statementFilename({
+			...base,
+			period: { start: '2024-07-01', end: '2025-06-30', days: 365 },
+			property: { ...base.property, name: '../' },
+			units: [{ ...base.units[0], name: '***' }],
+			version: 12,
+			resultId: 'old-result'
+		});
+		expect(filename).toMatch(
+			/^Betriebskostenabrechnung 01\.07\.2024 bis 30\.06\.2025 - Objekt - Einheit - Nutzung 01\.01\.2025 bis 30\.06\.2025 - V12 [a-f0-9]{12}\.pdf$/
+		);
+	});
 
 	it('says that the gas of a tenant with an own supply contract is not part of the statement', () => {
 		const note = (statement: LeaseStatement) =>

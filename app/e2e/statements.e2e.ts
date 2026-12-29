@@ -72,6 +72,59 @@ test('opens the actual deadline period and keeps its property when the first bil
 	await expect(dialog.getByLabel('Objekt')).toHaveCount(0);
 });
 
+test('dismissals distinguish two vacant units with the same name', async ({ page }) => {
+	const year = Number(berlinToday().slice(0, 4)) - 1;
+	const periodStart = `${year}-01-01`;
+	const periodEnd = `${year}-12-31`;
+	const { propertyId } = await seedLease(page.request, { lease: { startDate: periodStart } });
+	const vacant = { propertyId, name: 'Zimmer', kind: 'apartment', floorArea: 16 };
+	const { ids } = await seedRows(page.request, 'units', [vacant, vacant]);
+	// Only properties with a bill can be selected in the draft dialog.
+	const suffix = propertyId.slice(0, 8);
+	const {
+		ids: [allocationKeyId]
+	} = await seedRows(page.request, 'allocationKeys', [{ name: `Fläche ${suffix}`, kind: 'area' }]);
+	const {
+		ids: [categoryId]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: `Grundsteuer ${suffix}`, betrkvItem: 1, allocable: true, allocationKeyId }
+	]);
+	await seedRows(page.request, 'costItems', [
+		{
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			periodStart,
+			periodEnd,
+			description: 'Grundsteuer',
+			amount: 9600,
+			allocable: true
+		}
+	]);
+	await createDraft(page, propertyId, periodStart, periodEnd);
+	const warnings = page
+		.getByRole('listitem')
+		.filter({ hasText: 'Zimmer hatte im Zeitraum keinen Mietvertrag' });
+	await expect(warnings).toHaveCount(2);
+	for (const [id, otherId] of [ids, [...ids].reverse()]) {
+		const warning = warnings.filter({ has: page.locator(`a[href$="/einheiten/${id}"]`) });
+		const saved = page.waitForResponse('**/hinweise');
+		await warning.getByRole('button', { name: 'Hinweis ausblenden' }).press('Enter');
+		await saved;
+		await page.reload();
+		await expect(warning).toHaveCount(0);
+		await expect(warnings.getByRole('link')).toHaveAttribute(
+			'href',
+			`/objekte/${propertyId}/einheiten/${otherId}`
+		);
+		const restored = page.waitForResponse('**/hinweise');
+		await page.getByRole('button', { name: 'wieder anzeigen' }).click();
+		await restored;
+		await page.reload();
+		await expect(warnings).toHaveCount(2);
+	}
+});
+
 // One property with one apartment of 72,5 m² rented all of last year at 600 € rent plus 150 + 50 €
 // prepayments, a Grundsteuer of 3.000 € by area and 500 € of non-allocable administration. The
 // tenant paid the rent of January to November, not December's: the statement credits the 11 × 200
@@ -92,6 +145,7 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const { propertyId, leaseId } = await seedLease(page.request, {
 		property: { rentBankAccountId },
 		unit: { name: `Wohnung EG ${suffix}`, floorArea: 72.5 },
+		tenant: { firstName: 'Erika', lastName: `Muster-${suffix}` },
 		lease: { startDate: start, persons: 2 }
 	});
 	const {
@@ -190,7 +244,16 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const objectionEnd = new Date(Date.UTC(deliveredYear + 1, deliveredMonth, 0))
 		.toISOString()
 		.slice(0, 10);
-	const delivered = lease.getByLabel(`zugestellt am Wohnung EG ${suffix}`);
+	// Only a deep link from Aufgaben needs to repeat the recipient beside the controls.
+	const delivery = lease.locator(`#zustellung-${leaseId}`);
+	const recipient = `Wohnung EG ${suffix} · Erika Muster-${suffix} · ${german(start)} – ${german(end)}`;
+	const heading = delivery.getByRole('heading', { name: `Zustellung · ${recipient}` });
+	const delivered = delivery.getByLabel(`zugestellt am Wohnung EG ${suffix}`);
+	await expect(heading).toBeHidden();
+	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
+	await page.goto(`/betriebskosten/abrechnungen/${statementId}#zustellung-${leaseId}`);
+	await expect(heading).toBeInViewport();
+	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
 	await delivered.fill(addDays(today, -1));
 	await lease.getByRole('button', { name: 'Speichern' }).click();
 	await expect(page.getByText('kann nicht vorher zugestellt worden sein')).toBeVisible();

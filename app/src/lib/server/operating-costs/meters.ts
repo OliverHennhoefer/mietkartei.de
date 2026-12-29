@@ -23,6 +23,8 @@ export type MeterInput = {
 	unit: string;
 	location: string | null;
 	installedAt: string | null;
+	calibrationYear?: number | null;
+	calibrationDueDate?: string | null;
 };
 
 export type ReadingInput = {

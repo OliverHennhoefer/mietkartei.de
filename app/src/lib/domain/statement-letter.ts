@@ -5,6 +5,7 @@ import { formatIban } from './bank-matching';
 import { paymentDestination } from './statement-payment';
 import { toWinAnsi } from './win-ansi';
 import { formatDate, formatMonth, today } from '../dates';
+import { sha256Hex } from '../encoding';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
 import { taxReliefLabels, taxReliefParagraphs } from '../labels';
 import { formatCents } from '../money';
@@ -42,9 +43,33 @@ function statementSubject(statement: LeaseStatement): string {
 	return `Betriebskostenabrechnung ${periodLabel(statement.period.start, statement.period.end)}`;
 }
 
-export function statementFilename(statement: LeaseStatement): string {
-	const unitNames = statement.units.map((unit) => unit.name).join(' ');
-	return `${statementSubject(statement)} ${unitNames}.pdf`;
+/** Download metadata comes from the approved rows, including for letters frozen before this change. */
+export type PrintableLeaseStatement = LeaseStatement & {
+	version: number;
+	resultId: string;
+};
+
+/** Keep words such as "1. OG", dropping path separators, control characters and reserved punctuation. */
+function filenameLabel(name: string, fallback: string): string {
+	const words = name.normalize().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*\.?/gu);
+	const label = words?.join(' ') ?? fallback;
+	// Budget each label separately so both date ranges and the unique suffix fit in 255 UTF-8 bytes.
+	const { read } = new TextEncoder().encodeInto(label, new Uint8Array(48));
+	return label.slice(0, read).trimEnd();
+}
+
+export async function statementFilename(statement: PrintableLeaseStatement): Promise<string> {
+	const { period, occupancy, version, resultId } = statement;
+	const subject = statementSubject(statement).replace(' – ', ' bis ');
+	const property = filenameLabel(statement.property.name, 'Objekt');
+	const units = filenameLabel(statement.units.map((unit) => unit.name).join(' '), 'Einheit');
+	const usage =
+		occupancy.start === period.start && occupancy.end === period.end
+			? ''
+			: ` - Nutzung ${formatDate(occupancy.start)} bis ${formatDate(occupancy.end)}`;
+	// Even identical labels and dates can refer to distinct results. Keep their IDs out of filenames.
+	const reference = (await sha256Hex(resultId)).slice(0, 12);
+	return `${subject} - ${property} - ${units}${usage} - V${version} ${reference}.pdf`;
 }
 
 function paymentInstructions(statement: LeaseStatement, claimed: number) {

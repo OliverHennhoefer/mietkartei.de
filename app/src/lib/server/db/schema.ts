@@ -1457,6 +1457,10 @@ export const meters = sqliteTable(
 		location: text('location'),
 		installedAt: text('installed_at'),
 		removedAt: text('removed_at'),
+		/** Confirmed starting year for the regular Eichfrist, independent of installation. */
+		calibrationYear: integer('calibration_year'),
+		/** The individual end of the Eichfrist takes precedence over a regular term. */
+		calibrationDueDate: text('calibration_due_date'),
 		createdAt: createdAt()
 	},
 	(table) => [
@@ -2598,9 +2602,8 @@ export const notificationStates = sqliteTable(
 
 /**
  * A Hinweis a user closed with its x, e.g. a Kostenart above the Betriebskostenspiegel in a
- * Nebenkostenabrechnung. `key` is the SHA-256 of where the Hinweis stands and its text, so a
- * Hinweis whose text changes (another amount) shows again. Only the user's own view; the others
- * of the account still see it.
+ * Nebenkostenabrechnung. `key` hashes the scope and the facts of the finding, or its text for
+ * a Hinweis without an identity. Other users of the account still see it.
  */
 export const dismissedHints = sqliteTable(
 	'dismissed_hints',
