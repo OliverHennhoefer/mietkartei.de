@@ -70,6 +70,7 @@ export function parseLease(
 	const parser = new FormParser<LeaseInput>(form);
 
 	const unitId = parser.id('unitId');
+	const roomId = parser.id('roomId', { required: false });
 	// Bounded per lease, so that the lease_units and lease_tenants rows stay within the quotas.
 	const extraUnitIds = parser.ids('extraUnitIds', MAX_LEASE_IDS);
 	const tenantValues = parser.ids('tenantIds', MAX_LEASE_IDS, NEW_TENANT_VALUE_LENGTH);
@@ -170,6 +171,7 @@ export function parseLease(
 
 	return parser.result(() => ({
 		unitId: unitId!,
+		...(roomId ? { roomId } : {}),
 		extraUnitIds,
 		tenantIds,
 		...(mainTenantIds ? { mainTenantIds } : {}),
@@ -262,6 +264,7 @@ export function parseLeaseEdit(form: FormData, current: LeaseInput): ParseResult
 		merged.set('contactTenantId', current.contactTenantId);
 	}
 	merged.set('unitId', current.unitId);
+	merged.set('roomId', current.roomId ?? '');
 	merged.delete('extraUnitIds');
 	for (const unitId of current.extraUnitIds) merged.append('extraUnitIds', unitId);
 	return parseLease(merged, {

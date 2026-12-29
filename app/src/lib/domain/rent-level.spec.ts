@@ -29,6 +29,22 @@ describe('rentLevel', () => {
 		expect(rentLevel([lease(700_00, null), lease(800_00, 0)])).toBeNull();
 		expect(rentLevel([])).toBeNull();
 	});
+
+	it('counts the apartment floor area once across concurrent room leases of the same unit', () => {
+		const roomLease = (unitId: string, baseRent: number, floorArea: number): RentedUnit => ({
+			kind: 'residential',
+			unit: { id: unitId, floorArea },
+			currentRent: { baseRent, parkingRent: 0 }
+		});
+		expect(
+			rentLevel([
+				roomLease('wg-1', 500_00, 90),
+				roomLease('wg-1', 500_00, 90),
+				roomLease('wg-1', 500_00, 90),
+				roomLease('flat-2', 600_00, 60)
+			])
+		).toEqual({ perSquareMetre: 14_00, area: 150, count: 2 });
+	});
 });
 
 describe('deviation', () => {

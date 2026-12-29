@@ -467,6 +467,27 @@ const leaseContext: ImportContext = {
 };
 
 describe('planImport: leases', () => {
+	it('matches named rooms before testing for a duplicate or conflicting lease', () => {
+		const rooms = ['Nord', 'Süd'].map((name) => ({
+			name,
+			id: name,
+			unitId: 'u1',
+			accountId: 'a',
+			floorArea: 12,
+			startDate: '2025-01-01',
+			endDate: null
+		}));
+		const csv = [
+			'Objekt;Einheit;Mieter;Beginn;Kaltmiete;WG-Zimmer',
+			...['Nord', 'Süd', 'West', '', 'Nord'].map(
+				(name) => 'Haus;EG links;Beispiel;01.01.2025;450;' + name
+			)
+		].join('\n');
+		const result = plan('leases', csv, { ...leaseContext, leases: [], rooms });
+		if (result.kind !== 'leases') throw new Error(result.kind);
+		expect(result.leases.map((l) => l.input.roomId)).toEqual(['Nord', 'Süd']);
+		expect(result.rows.filter((r) => r.reason)).toHaveLength(3);
+	});
 	it('resolves units and tenants by name, parses German amounts and dates and the ledger start', () => {
 		const csv = [
 			'Objekt;Einheit;Mieter;Beginn;Ende;Kaltmiete;Nebenkosten;Heizkosten;Kaution;Personen;Mietkonto ab;Anfangssaldo;Art',
@@ -700,6 +721,54 @@ describe('planImport: payments', () => {
 			[12, 'Datum: Bitte gib ein Datum an.'],
 			[13, 'Für „EG links“ in „Haus“ gibt es keinen Mietvertrag mit einem Mieter „Beispiel“.']
 		]);
+	});
+
+	it('resolves room-lease payments by the WG-Zimmer column', () => {
+		const rooms = ['Nord', 'Süd'].map((name) => ({
+			id: name,
+			accountId: 'a',
+			unitId: 'u1',
+			name,
+			floorArea: 15,
+			startDate: '2025-01-01',
+			endDate: null
+		}));
+		const context: ImportContext = {
+			...leaseContext,
+			rooms,
+			leases: [
+				{
+					id: 'ln',
+					unitId: 'u1',
+					roomId: 'Nord',
+					startDate: '2025-01-01',
+					endDate: null,
+					tenantIds: ['t1'],
+					extraUnitIds: []
+				},
+				{
+					id: 'ls',
+					unitId: 'u1',
+					roomId: 'Süd',
+					startDate: '2025-01-01',
+					endDate: null,
+					tenantIds: ['t2'],
+					extraUnitIds: []
+				}
+			],
+			payments: []
+		};
+		const csv = [
+			'Datum;Objekt;Einheit;Mieter;Betrag;Verwendungszweck;WG-Zimmer',
+			'03.02.2025;Haus;EG links;;500,00;Miete;Nord',
+			'03.02.2025;Haus;EG links;;500,00;Miete;West'
+		].join('\n');
+		const result = plan('payments', csv, context);
+		if (result.kind !== 'payments') throw new Error(result.kind);
+		expect(result.payments).toEqual([
+			{ leaseId: 'ln', date: '2025-02-03', amount: 50000, source: 'manual', note: 'Miete' }
+		]);
+		expect(reasons(result)).toEqual([[3, 'Für „EG links“ in „Haus“ gibt es keinen Mietvertrag.']]);
 	});
 
 	it('keeps the limits of the payment form', () => {

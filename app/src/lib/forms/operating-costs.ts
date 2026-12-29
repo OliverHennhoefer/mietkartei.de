@@ -194,6 +194,12 @@ export function parseCostItem(form: FormData): ParseResult<CostItemForm> {
 	const fuelKwh = parser.number('fuelKwh', { required: false, min: 0 });
 	const co2Kg = parser.number('co2Kg', { required: false, min: 0 });
 	const co2Cost = parser.money('co2Cost', { required: false });
+	const co2AlreadyDeducted = parser.flag('co2AlreadyDeducted');
+	if (co2AlreadyDeducted && (!fuel || co2Kg === null || co2Cost === null))
+		parser.fail(
+			'co2Cost',
+			'Gib für den bereits erfolgten Abzug Brennstoff, CO₂-Menge und CO₂-Kosten an.'
+		);
 	const association = parseAssociationShare(parser);
 	const taxRelief = parseTaxRelief(parser, amount);
 	const receipt = parser.file('receipt');
@@ -214,6 +220,7 @@ export function parseCostItem(form: FormData): ParseResult<CostItemForm> {
 		fuelKwh: fuel ? fuelKwh : null,
 		co2Kg: fuel ? co2Kg : null,
 		co2Cost: fuel ? co2Cost : null,
+		...(co2AlreadyDeducted && { co2AlreadyDeducted }),
 		...association,
 		...taxRelief,
 		receipt
