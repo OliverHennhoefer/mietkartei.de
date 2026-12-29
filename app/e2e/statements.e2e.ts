@@ -72,6 +72,59 @@ test('opens the actual deadline period and keeps its property when the first bil
 	await expect(dialog.getByLabel('Objekt')).toHaveCount(0);
 });
 
+test('dismissals distinguish two vacant units with the same name', async ({ page }) => {
+	const year = Number(berlinToday().slice(0, 4)) - 1;
+	const periodStart = `${year}-01-01`;
+	const periodEnd = `${year}-12-31`;
+	const { propertyId } = await seedLease(page.request, { lease: { startDate: periodStart } });
+	const vacant = { propertyId, name: 'Zimmer', kind: 'apartment', floorArea: 16 };
+	const { ids } = await seedRows(page.request, 'units', [vacant, vacant]);
+	// Only properties with a bill can be selected in the draft dialog.
+	const suffix = propertyId.slice(0, 8);
+	const {
+		ids: [allocationKeyId]
+	} = await seedRows(page.request, 'allocationKeys', [{ name: `Fläche ${suffix}`, kind: 'area' }]);
+	const {
+		ids: [categoryId]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: `Grundsteuer ${suffix}`, betrkvItem: 1, allocable: true, allocationKeyId }
+	]);
+	await seedRows(page.request, 'costItems', [
+		{
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			periodStart,
+			periodEnd,
+			description: 'Grundsteuer',
+			amount: 9600,
+			allocable: true
+		}
+	]);
+	await createDraft(page, propertyId, periodStart, periodEnd);
+	const warnings = page
+		.getByRole('listitem')
+		.filter({ hasText: 'Zimmer hatte im Zeitraum keinen Mietvertrag' });
+	await expect(warnings).toHaveCount(2);
+	for (const [id, otherId] of [ids, [...ids].reverse()]) {
+		const warning = warnings.filter({ has: page.locator(`a[href$="/einheiten/${id}"]`) });
+		const saved = page.waitForResponse('**/hinweise');
+		await warning.getByRole('button', { name: 'Hinweis ausblenden' }).press('Enter');
+		await saved;
+		await page.reload();
+		await expect(warning).toHaveCount(0);
+		await expect(warnings.getByRole('link')).toHaveAttribute(
+			'href',
+			`/objekte/${propertyId}/einheiten/${otherId}`
+		);
+		const restored = page.waitForResponse('**/hinweise');
+		await page.getByRole('button', { name: 'wieder anzeigen' }).click();
+		await restored;
+		await page.reload();
+		await expect(warnings).toHaveCount(2);
+	}
+});
+
 // One property with one apartment of 72,5 m² rented all of last year at 600 € rent plus 150 + 50 €
 // prepayments, a Grundsteuer of 3.000 € by area and 500 € of non-allocable administration. The
 // tenant paid the rent of January to November, not December's: the statement credits the 11 × 200
@@ -84,8 +137,15 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const year = Number(today.slice(0, 4)) - 1;
 	const start = `${year}-01-01`;
 	const end = `${year}-12-31`;
+	const {
+		ids: [rentBankAccountId]
+	} = await seedRows(page.request, 'bankAccounts', [
+		{ name: `Mietkonto ${suffix}`, holder: '', iban: 'NL91ABNA0417164300', fromProfile: true }
+	]);
 	const { propertyId, leaseId } = await seedLease(page.request, {
+		property: { rentBankAccountId },
 		unit: { name: `Wohnung EG ${suffix}`, floorArea: 72.5 },
+		tenant: { firstName: 'Erika', lastName: `Muster-${suffix}` },
 		lease: { startDate: start, persons: 2 }
 	});
 	const {
@@ -122,12 +182,23 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const statementId = await createDraft(page, propertyId, start, end);
 	await expect(page.locator('.stats')).toContainText('Gesamtkosten');
 	const lease = page.getByRole('region', { name: `Mietvertrag Wohnung EG ${suffix}` });
+	await expect(lease.getByRole('table', { name: /^Kosten / })).toBeHidden();
+	await lease.locator('summary').filter({ hasText: 'Rechenweg' }).press('Enter');
+	await expect(lease.getByRole('table', { name: /^Kosten / })).toBeVisible();
 	await expect(lease).toContainText('72,5 m² von 72,5 m²');
 	await expect(lease).toContainText('3.000,00 €');
 	await expect(lease).toContainText('Geleistete Vorauszahlungen 2.200,00 €');
 	await expect(lease).toContainText('Nachzahlung 800,00 €');
 	await expect(lease).toContainText('Darin 200,00 € nicht geleistete Vorauszahlungen');
+	const review = page.getByRole('region', { name: 'Zahlungswege im PDF' });
+	await expect(review).toContainText('Der Kontoinhaber fehlt.');
+	await expect(review).toContainText(`800,00 € · Wohnung EG ${suffix}`);
+	await expect(review.getByRole('link', { name: 'Kontoinhaber prüfen' })).toHaveAttribute(
+		'href',
+		`/bank/konten?bearbeiten=${rentBankAccountId}`
+	);
 	// The non-allocable item is listed, but not allocated.
+	await page.locator('summary').filter({ hasText: 'Gesamtkosten' }).click();
 	await expect(page.getByRole('table', { name: 'Belege' })).toContainText('nicht umlagefähig');
 
 	// An overlapping period would settle half of the year twice.
@@ -163,6 +234,8 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	expect(text).toContain('haben Sie 200,00 € nicht geleistet');
 	expect(text).toContain('geleistete Vorauszahlungen 2.200,00 €: Nachzahlung 800,00 €');
 	expect(text).toContain('innerhalb von 30 Tagen nach Zugang dieser Abrechnung');
+	expect(text).toContain('Bitte stimmen Sie den Zahlungsweg mit uns ab.');
+	expect(text).not.toMatch(/IBAN|überweisen|GiroCode/);
 	// The PDF route answers 404 for a lease that is not part of the statement.
 	const foreign = await page.request.get(
 		`/betriebskosten/abrechnungen/${statementId}/pdf/does-not-exist`
@@ -175,12 +248,43 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const objectionEnd = new Date(Date.UTC(deliveredYear + 1, deliveredMonth, 0))
 		.toISOString()
 		.slice(0, 10);
-	const delivered = lease.getByLabel(`zugestellt am Wohnung EG ${suffix}`);
+	// Only a deep link from Aufgaben needs to repeat the recipient beside the controls.
+	const delivery = lease.locator(`#zustellung-${leaseId}`);
+	const recipient = `Wohnung EG ${suffix} · Erika Muster-${suffix} · ${german(start)} – ${german(end)}`;
+	const heading = delivery.getByRole('heading', { name: `Zustellung · ${recipient}` });
+	const delivered = delivery.getByLabel(`zugestellt am Wohnung EG ${suffix}`);
+	await expect(heading).toBeHidden();
+	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
+	await page.goto(`/betriebskosten/abrechnungen/${statementId}#zustellung-${leaseId}`);
+	await expect(heading).toBeInViewport();
+	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
+	await page.goBack();
+	await expect(heading).toBeHidden();
 	await delivered.fill(addDays(today, -1));
 	await lease.getByRole('button', { name: 'Speichern' }).click();
 	await expect(page.getByText('kann nicht vorher zugestellt worden sein')).toBeVisible();
 	await delivered.fill(today);
+	const search = page.getByRole('searchbox', { name: 'Name oder Einheit suchen' });
+	await search.fill('Kein Treffer');
+	await expect(page.getByText('Kein Mietvertrag passt zum Filter.')).toBeVisible();
+	// The date is not lost, and remains visible until saved.
+	await expect(delivered).toBeVisible();
+	await expect(delivered).toHaveValue(today);
+	await page.getByRole('link', { name: 'Filter zurücksetzen' }).press('Enter');
+	await expect(search).toBeFocused();
+	await page.getByRole('checkbox', { name: 'Nur offene Zustellungen (1)' }).press('Space');
 	await lease.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByText('Alle Zugänge sind erfasst.')).toBeVisible();
+	await expect(search).toBeFocused();
+	await expect(lease).toBeHidden();
+	await page.getByRole('link', { name: '← Alle Abrechnungen' }).click();
+	await page.waitForURL(/\/betriebskosten$/);
+	await page.goBack();
+	await expect(page.getByText('Alle Zugänge sind erfasst.')).toBeVisible();
+	await page.getByRole('link', { name: 'Filter zurücksetzen' }).click();
+	await expect(lease.getByText('Zugang am ' + german(today))).toBeVisible();
+	await lease.locator('summary').filter({ hasText: 'Zugangsdatum berichtigen' }).click();
+	await expect(delivered).toHaveValue(today);
 	await expect(lease).toContainText(`Einwendungsfrist bis ${german(objectionEnd)}`);
 	const due = addDays(today, 30);
 	await expect(lease).toContainText(`fällig am ${german(due)}`);
@@ -200,8 +304,34 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	);
 	await expect(lease).toContainText('Nachzahlung 300,00 €');
 
+	// A correction takes current bank details. Completing them in another tab invalidates
+	// the review, and does not change the first letter.
+	const repair = await review
+		.getByRole('link', { name: 'Kontoinhaber prüfen' })
+		.getAttribute('href');
+	const bank = await page.context().newPage();
+	await bank.goto(repair!);
+	const dialog = bank.getByRole('dialog', { name: `Mietkonto ${suffix}` });
+	await dialog.getByLabel('Kontoinhaber').fill('Erika Muster');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(dialog).toHaveCount(0);
+	await bank.close();
+	page.once('dialog', (confirmation) => confirmation.accept());
+	await page.getByRole('button', { name: /^Freigeben: / }).click();
+	await expect(page.getByText(/Zahlungsangaben haben sich geändert/)).toBeVisible();
+	await page.reload();
+	await expect(review).toContainText('Überweisung an Erika Muster · IBAN NL91 ABNA 0417 1643 00');
+	await expect(review).toContainText('300,00 €');
 	// Approving the correction reverses the 600 € and posts 300 − 200 = 100 € in one batch.
 	await approve(page);
+	const portal = lease.getByRole('link', { name: /^Belege und Anliegen im Mieterportal/ });
+	await expect(portal).toHaveCount(0);
+	expect(
+		await pdfOf(page, `/betriebskosten/abrechnungen/${correctionId}/pdf/${leaseId}`)
+	).toContain('an Erika Muster (IBAN NL91 ABNA 0417 1643 00).');
+	expect(
+		await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${leaseId}`)
+	).not.toContain('IBAN');
 	await expect(page.getByText('Freigegeben', { exact: true })).toBeVisible();
 	await page.goto(
 		`/vertraege/${leaseId}/mietkonto?from=${today.slice(0, 7)}&to=${due.slice(0, 7)}`
@@ -233,10 +363,26 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await expect(list.getByRole('row')).toHaveCount(3);
 	await page.goto(`/betriebskosten/abrechnungen/${statementId}`);
 	await expect(page.getByText('Ersetzt', { exact: true })).toBeVisible();
+	await expect(lease.getByRole('link', { name: /^PDF für / })).toBeVisible();
+	await expect(lease.getByLabel(/zugestellt am/)).toHaveCount(0);
+	await expect(page.getByLabel(/Nur offene Zustellungen/)).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Version 2' })).toHaveAttribute(
 		'href',
 		`/betriebskosten/abrechnungen/${correctionId}`
 	);
+	await expect(lease).toContainText('Letzte zugestellte Fassung');
+	await page.getByRole('link', { name: 'Version 2' }).click();
+	await lease.getByRole('button', { name: 'Speichern' }).click();
+	await portal.click();
+	const corrected = page.locator(`#abrechnung-${correctionId}`);
+	const original = page.locator(`#abrechnung-${statementId}`);
+	await expect(corrected.getByText('Belegeinsicht', { exact: true })).toBeVisible();
+	await expect(original.getByText('Belegeinsicht', { exact: true })).toBeHidden();
+	await expect(original).toContainText('Durch Korrektur ersetzt');
+	await page.goto(`/betriebskosten/abrechnungen/${statementId}`);
+	await portal.click();
+	await expect(original.getByText('Belegeinsicht', { exact: true })).toBeVisible();
+	await expect(corrected.getByText('Belegeinsicht', { exact: true })).toBeHidden();
 });
 
 /** A lease seeded as raw rows on an existing unit, with its rent history, persons and tenant. */
@@ -316,7 +462,7 @@ test('prints the reference scenario with the four elements of a valid statement'
 	const {
 		ids: [og, dg]
 	} = await seedRows(request, 'units', [
-		{ propertyId, name: `OG ${suffix}`, kind: 'apartment', floorArea: 64 },
+		{ propertyId, name: `Obergeschoss ${suffix}`, kind: 'apartment', floorArea: 64 },
 		{ propertyId, name: `DG ${suffix}`, kind: 'apartment', floorArea: 48 }
 	]);
 	const {
@@ -324,9 +470,9 @@ test('prints the reference scenario with the four elements of a valid statement'
 	} = await seedRows(request, 'tenants', [
 		{ salutation: 'Frau', firstName: 'Anna', lastName: `Alt ${suffix}` },
 		{ salutation: 'Herr', firstName: 'Bernd', lastName: `Neu ${suffix}` },
-		{ salutation: 'Frau', firstName: 'Dora', lastName: `Dach ${suffix}` }
+		{ salutation: 'Frau', firstName: 'Doğa', lastName: `王 ${suffix}` }
 	]);
-	await seedRawLease(request, {
+	const oldLease = await seedRawLease(request, {
 		unitId: og,
 		tenantId: alt,
 		startDate: '2023-01-01',
@@ -346,7 +492,7 @@ test('prints the reference scenario with the four elements of a valid statement'
 		heating: 5000,
 		paidMonths: 6
 	});
-	await seedRawLease(request, {
+	const dgLease = await seedRawLease(request, {
 		unitId: dg,
 		tenantId: dach,
 		startDate: '2022-01-01',
@@ -425,7 +571,86 @@ test('prints the reference scenario with the four elements of a valid statement'
 	// The landlord's CO₂ share and the vacant DG from September.
 	await expect(page.locator('.stats')).toContainText('120,00 €');
 	await expect(page.locator('.stats')).toContainText('395,84 €');
+
+	// Both former tenants have no forwarding address. Correct one and explicitly
+	// approve the other for delivery by hand. The current tenants need no confirmation.
+	const dgResult = page.getByRole('region', { name: `Mietvertrag DG ${suffix}` });
+	await expect(dgResult).toContainText(`Frau Doga ? ${suffix}, Lindenstraße 4, 10115 Berlin`);
+	await expect(dgResult).toContainText(`„Frau Doğa 王 ${suffix}“`);
+	await expect(dgResult).toContainText('Für „王“ steht im PDF ein Fragezeichen.');
+	const checks = page.getByRole('checkbox', { name: /Ich bestätige die Anschrift/ });
+	await expect(checks).toHaveCount(2);
+	await expect(checks.first()).not.toBeChecked();
+	const search = page.getByRole('searchbox', { name: 'Name oder Einheit suchen' });
+	await search.fill('muller');
+	await expect(lease).toBeVisible();
+	await expect(dgResult).toBeVisible();
+	await page.getByRole('button', { name: /^Freigeben: / }).click();
+	await expect(checks.first()).toBeFocused();
+	const edit = page.getByRole('link', { name: `Postanschrift von Anna Alt ${suffix} bearbeiten` });
+	await expect(edit).toHaveAttribute(
+		'href',
+		`/mieter/${alt}/bearbeiten?return=/betriebskosten/abrechnungen/${statementId}#anschrift`
+	);
+	await edit.click();
+	await page.getByLabel('Straße und Hausnummer').fill('Am See 2');
+	await page.getByLabel('Postleitzahl').fill('01067');
+	await page.getByLabel('Ort', { exact: true }).fill('Dresden');
+	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`/abrechnungen/${statementId}$`));
+	await expect(page.getByText(`Frau Anna Alt ${suffix}, Am See 2, 01067 Dresden`)).toBeVisible();
+	await expect(checks).toHaveCount(1);
+	await expect(checks).toHaveAccessibleName(
+		/Doga \? .*Lindenstraße 4, 10115 Berlin.*Doğa 王 .*Für „王“ steht im PDF ein Fragezeichen/
+	);
+	await checks.press('Space');
+	await page.setViewportSize({ width: 390, height: 844 });
 	await approve(page);
+	await expect(page.getByText('Anschrift bei Freigabe bestätigt', { exact: false })).toBeVisible();
+	expect(
+		await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${oldLease}`)
+	).toContain(`Frau Anna Alt ${suffix} Am See 2 01067 Dresden`);
+	expect(await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${dgLease}`)).toContain(
+		`Frau Doga ? ${suffix} Lindenstraße 4 10115 Berlin`
+	);
+
+	// Both leases of one unit lead to distinct letters even on a phone.
+	await expect(page.locator('.lease h3').first()).toBeInViewport();
+	await expect(page.getByRole('link', { name: /^PDF für / }).first()).toBeInViewport();
+	await search.fill('Obergeschoss ' + suffix);
+	await expect(page.getByRole('link', { name: /^PDF für / })).toHaveCount(2);
+	const letter = page.getByRole('link', {
+		name: /PDF für Obergeschoss .*Anna Alt .*01.01.2025 – 30.06.2025/
+	});
+	await expect(letter).toHaveAttribute(
+		'href',
+		'/betriebskosten/abrechnungen/' + statementId + '/pdf/' + oldLease
+	);
+	await expect(
+		page.getByRole('link', { name: /PDF für Obergeschoss .*Bernd Neu .*01.07.2025 – 31.12.2025/ })
+	).toBeVisible();
+	await search.fill('Anna Alt');
+	await expect(page.getByRole('link', { name: /^PDF für / })).toHaveCount(1);
+	await page
+		.getByRole('heading', { name: 'Anna Alt ' + suffix })
+		.getByRole('link')
+		.click();
+	await page.waitForURL(/\/vertraege\//);
+	await page.goBack();
+	await expect(search).toHaveValue('Anna Alt');
+	await expect(letter).toBeVisible();
+
+	// A deep link takes priority on arrival, then yields to the next explicit search.
+	await page.goto(
+		'/betriebskosten/abrechnungen/' + statementId + '?suche=niemand#vertrag-' + oldLease
+	);
+	await expect(page.locator('#svelte-announcer')).toBeAttached();
+	await expect(letter).toBeInViewport();
+	await search.fill('Bernd Neu');
+	await expect(letter).toBeHidden();
+	await expect(page.getByRole('link', { name: /^PDF für / })).toHaveCount(1);
+	await page.getByRole('link', { name: 'Filter zurücksetzen' }).click();
+	await page.setViewportSize({ width: 1280, height: 840 });
 
 	// § 560 Abs. 4 BGB: operating 1.038,45 / 12 = 86,54 € and heating 1.255,88 / 12 = 104,66 €.
 	await expect(lease.getByRole('link', { name: 'Vorauszahlung anpassen' })).toHaveAttribute(
@@ -471,6 +696,102 @@ test('prints the reference scenario with the four elements of a valid statement'
 	await expect(page.getByLabel('Betriebskostenvorauszahlung')).toHaveValue('86,54');
 	await expect(page.getByLabel('Heizkostenvorauszahlung')).toHaveValue('104,66');
 });
+
+for (const javaScriptEnabled of [true, false]) {
+	test.describe(
+		javaScriptEnabled ? 'interactive checklist' : 'checklist without JavaScript',
+		() => {
+			test.use({ javaScriptEnabled, viewport: { width: 390, height: 844 } });
+			test('follows a draft from Aufgaben to the letter and its pending delivery', async ({
+				page
+			}) => {
+				const year = Number(berlinToday().slice(0, 4)) - 1;
+				const periodStart = year + '-01-01',
+					periodEnd = year + '-12-31';
+				const suffix = crypto.randomUUID().slice(0, 8);
+				const name = 'Gartenstraße 12 ' + suffix;
+				const { propertyId, leaseId } = await seedLease(page.request, {
+					property: { name },
+					lease: { startDate: periodStart, endDate: periodEnd, ledgerStart: year + 1 + '-01-01' }
+				});
+				const {
+					ids: [categoryId]
+				} = await seedRows(page.request, 'costCategories', [
+					{ name: 'Grundsteuer ' + suffix, betrkvItem: 1 }
+				]);
+				const {
+					ids: [allocationKeyId]
+				} = await seedRows(page.request, 'allocationKeys', [
+					{ name: 'Fläche ' + suffix, kind: 'area' }
+				]);
+				const period = { propertyId, periodStart, periodEnd };
+				await seedRows(page.request, 'costItems', [
+					{ ...period, categoryId, allocationKeyId, description: 'Grundsteuer', amount: 120000 }
+				]);
+				await seedRows(page.request, 'units', [
+					{ propertyId, name: 'DG', kind: 'apartment', floorArea: 40 }
+				]);
+				const {
+					ids: [id]
+				} = await seedRows(page.request, 'operatingCostStatements', [period]);
+				const draft = '/betriebskosten/abrechnungen/' + id;
+				await page.goto('/aufgaben');
+				if (javaScriptEnabled) await expect(page.locator('#svelte-announcer')).toBeAttached();
+				const select = page.getByRole('combobox', { name: 'Entwurf für Objekt und Zeitraum' });
+				const list = page.getByRole('region', { name: 'Prüfliste zur Abrechnung' });
+				await expect(list).toHaveCount(0);
+				await select.selectOption(id);
+				await page.getByRole('button', { name: 'Entwurf prüfen' }).press('Enter');
+				await expect(list).toContainText('Noch 3 Punkte offen');
+				await expect(list).toContainText('1 Bestätigung nötig');
+				await expect(list.getByRole('link', { name: /^Hilfe · Anschrift/ })).toHaveAttribute(
+					'href',
+					/nebenkostenabrechnung\/#4-freigeben-und-zustellen$/
+				);
+				await expect
+					.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+					.toBeLessThanOrEqual(390);
+				const address = list.getByRole('link', { name: /^Anschrift prüfen/ });
+				await address.press('Enter');
+				await expect(page).toHaveURL(draft + '#vertrag-' + leaseId);
+				await expect(list).toContainText('Noch 3 Punkte offen');
+				await expect(page.getByRole('link', { name: /^Postanschrift von/ })).toBeInViewport();
+				await page.goBack();
+				await expect(select).toHaveValue(id);
+				await expect(list).toBeInViewport();
+				await address.press('Enter');
+				await page.getByRole('button', { name: 'Hinweis ausblenden' }).press('Enter');
+				await expect(list).toContainText('Noch 2 Punkte offen');
+				await page.getByRole('checkbox', { name: /Ich bestätige die Anschrift/ }).press('Space');
+				await approve(page);
+				await page.goto('/aufgaben');
+				if (javaScriptEnabled) await expect(page.locator('#svelte-announcer')).toBeAttached();
+				const panel = page.getByRole('region', { name: 'Betriebskostenabrechnungen' });
+				const link = panel.getByRole('link', {
+					name: name + ' · 1 offene Zustellung · ' + year + ' · Version 1'
+				});
+				if (!(await link.isVisible()))
+					await panel
+						.locator('summary')
+						.filter({ hasText: 'mit offenen Zustellungen' })
+						.press('Enter');
+				const pending = draft + '?zustellung=offen#mietvertraege';
+				await expect(link).toHaveAttribute('href', pending);
+				await expect(panel).toContainText('Datum allein belegt den Zugang nicht');
+				await link.press('Enter');
+				await expect(page.getByRole('search', { name: 'Mietverträge' })).toBeFocused();
+				await expect(
+					page.getByRole('checkbox', { name: 'Nur offene Zustellungen (1)' })
+				).toBeChecked();
+				await expect(page.getByRole('link', { name: /^PDF für/ })).toBeInViewport();
+				await page.getByRole('button', { name: /Speichern.*Zugang/ }).press('Enter');
+				await expect(page.getByText('Alle Zugänge sind erfasst.')).toBeVisible();
+				await page.goto('/aufgaben');
+				await expect(panel.locator('a[href="' + pending + '"]')).toHaveCount(0);
+			});
+		}
+	);
+}
 
 test('answers unknown statements with 404 and refuses a property of another account', async ({
 	page
@@ -689,6 +1010,7 @@ test('values an oil tank and removes the boiler consumption from shared electric
 	// 100 l at €0.90 + 700 l at €1.20 + €60 power. Lighting receives the other €240.
 	await expect(page.getByRole('region', { name: 'Heizkosten' })).toContainText('Heizung 990,00 €');
 	await expect(page.locator('.stats')).toContainText('1.230,00 €');
+	await page.locator('summary').filter({ hasText: 'Gesamtkosten' }).click();
 	await expect(
 		page
 			.getByRole('table', { name: 'Belege' })

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import RoomEvidenceForm from '#lib/components/RoomEvidenceForm.svelte';
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
+	import { afterNavigate } from '$app/navigation';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
@@ -8,6 +10,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
+	import StatementChecklist from '#lib/components/StatementChecklist.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatDateTime, formatMonth } from '#lib/dates.ts';
 	import {
@@ -19,7 +22,7 @@
 		type LeaseStatement
 	} from '#lib/domain/statement.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
-	import { formatArea, pluralize } from '#lib/format.ts';
+	import { formatArea, personName, pluralize } from '#lib/format.ts';
 	import {
 		allocationKeyKindLabels,
 		statementStatusLabels,
@@ -28,6 +31,11 @@
 	} from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
+	import LeaseResults from './LeaseResults.svelte';
+	import LeaseSummary from './LeaseSummary.svelte';
+	import RecipientAddress from './RecipientAddress.svelte';
+	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
+	import PaymentReview from './PaymentReview.svelte';
 	import type { PageProps } from './$types';
 
 	// One statement: a draft (recomputed on every load, warnings as links to the fix, approval)
@@ -41,14 +49,30 @@
 	const unpaidAdvances = $derived(
 		result.leases.reduce((sum, lease) => sum + lease.unpaidPrepayments, 0)
 	);
-	const emptyCredit = $derived(
-		property.items.length === 0 && (property.guthaben > 0 || unpaidAdvances > 0)
-	);
+	const emptyCredit = $derived(data.checks?.emptyCredit ?? false);
+	let changed = $state<Record<string, boolean>>({});
 	const draft = $derived(statement.status === 'draft');
+	const canEdit = $derived(
+		(data.role === 'owner' || data.role === 'manager') && data.notice?.tone !== 'danger'
+	);
+	const reviewLeases = $derived(
+		result.leases.filter((lease) => view.recipients[lease.leaseId].reviewReason)
+	);
 	const message = $derived(form && 'message' in form ? form.message : undefined);
 	const errors = $derived(form && 'errors' in form ? form.errors : undefined);
 
-	const leaseResult = (leaseId: string) => view.leaseResults.find((row) => row.leaseId === leaseId);
+	const frozenResults = $derived(new Map(view.leaseResults.map((row) => [row.leaseId, row])));
+	const pending = $derived(
+		draft || view.superseded
+			? undefined
+			: new Set(view.leaseResults.filter((row) => !row.deliveredOn).map((row) => row.leaseId))
+	);
+	const showDeadline = $derived(
+		result.leases.some(
+			(lease) => lease.leaseKind === 'residential' && (draft || pending?.has(lease.leaseId))
+		)
+	);
+	const leaseResult = (leaseId: string) => frozenResults.get(leaseId);
 	const unitNames = (lease: LeaseStatement) => lease.units.map((unit) => unit.name).join(' + ');
 	const tenantNames = (lease: LeaseStatement) => leaseTenantName(lease.tenants);
 	const leaseArea = (lease: LeaseStatement) =>
@@ -86,24 +110,42 @@
 		amount: byNumber((month) => month.amount),
 		source: byText((month) => (month.source === 'ledger' ? 'Mietkonto' : 'Miethistorie'))
 	});
+	let results = $state<ReturnType<typeof LeaseResults>>();
 	let deliveryDates = $state<Record<string, string>>({});
+	// A correction can reuse this page and its lease IDs. Delivery belongs to one version.
+	afterNavigate(({ from, to }) => {
+		if (from && from.url.pathname !== to?.url.pathname) deliveryDates = {};
+	});
+	// Filtering must never hide a required address review or an unsaved delivery.
+	const keepVisible = ({ leaseId }: LeaseStatement) =>
+		Boolean(view.recipients[leaseId].reviewReason) ||
+		(deliveryDates[leaseId] !== undefined &&
+			deliveryDates[leaseId] !== leaseResult(leaseId)?.deliveredOn);
 	const reversedOnDelivery = $derived(
 		form && 'reversed' in form && typeof form.reversed === 'number' ? form.reversed : 0
 	);
 
+	let lateApprovalJustified = $derived(statement.lateApprovalJustified);
+	const draftClaim = (leaseId: string) => {
+		const preview = view.paymentPreviews[leaseId];
+		return lateApprovalJustified ? preview.justifiedAmount : preview.amount;
+	};
+	const claims = $derived(draft ? result.leases.map((lease) => draftClaim(lease.leaseId)) : []);
+	const charges = $derived(claims.reduce((sum, amount) => sum + Math.max(0, amount), 0));
+	const credits = $derived(claims.reduce((sum, amount) => sum + Math.max(0, -amount), 0));
 	const approvalMessage = $derived(
 		`Abrechnung ${view.periodLabel} für ${pluralize(property.leaseCount, 'Mietvertrag', 'Mietverträge')} freigeben? ` +
-			`Nachzahlungen ${formatCents(property.nachzahlungen)}, Guthaben ${formatCents(property.guthaben)}. ` +
+			`Nachzahlungen ${formatCents(charges)}, Guthaben ${formatCents(credits)}. ` +
 			'Die Ergebnisse werden eingefroren und auf den Mietkonten gebucht.'
 	);
 	const approveLabel = $derived(
-		`Freigeben: ${pluralize(property.leaseCount, 'Mietvertrag', 'Mietverträge')}, Nachzahlungen ${formatCents(property.nachzahlungen)}, Guthaben ${formatCents(property.guthaben)}`
+		`Freigeben: ${pluralize(property.leaseCount, 'Mietvertrag', 'Mietverträge')}, Nachzahlungen ${formatCents(charges)}, Guthaben ${formatCents(credits)}`
 	);
 </script>
 
-<div class="toolbar row between">
+<div class="toolbar small">
 	<a href="/betriebskosten">← Alle Abrechnungen</a>
-	<span class="row">
+	<span class="row version">
 		{#if view.superseded}
 			<Badge tone="neutral">Ersetzt</Badge>
 		{:else if draft}
@@ -115,8 +157,8 @@
 	</span>
 </div>
 
-<h2>Abrechnung {view.periodLabel} · {view.property.name}</h2>
-<p class="muted">
+<h2 class="statement-title">Abrechnung {view.periodLabel} · {view.property.name}</h2>
+<p class="small muted period">
 	{formatDate(statement.periodStart)} – {formatDate(statement.periodEnd)}
 	({property.period.days} Tage)
 	{#if statement.approvedAt}
@@ -156,76 +198,87 @@
 	</Alert>
 {/if}
 {#if form && 'approved' in form}
-	<Alert tone="success"><p>Die Abrechnung ist freigegeben und auf den Mietkonten gebucht.</p></Alert
+	<div
+		class="approval-result"
+		tabindex="-1"
+		{@attach (node) => {
+			node.focus();
+			node.scrollIntoView({ block: 'start' });
+		}}
 	>
+		<Alert tone="success">
+			<p>
+				Die Abrechnung ist freigegeben und auf den Mietkonten gebucht. Stelle die PDFs selbst zu.
+			</p>
+		</Alert>
+	</div>
 {/if}
 
-<Hints hints={data.hints} />
-
-{#if data.unbilled.length > 0}
-	<Alert tone="warning">
-		<p>
-			<strong>Betriebskosten im Abrechnungszeitraum ohne Beleg.</strong> Diese Zahlungen gehören zu keinem
-			Beleg und fehlen in der Abrechnung, etwa Abschläge ohne Jahresrechnung:
-		</p>
-		<ul>
-			{#each data.unbilled as group (group.label)}
-				<li>{group.count} Zahlungen „{group.label}“ über <Money cents={group.total} /></li>
-			{/each}
-		</ul>
-		<p>
-			<a
-				href="/betriebskosten/belege?property={view.property.id}&year={statement.periodStart.slice(
-					0,
-					4
-				)}">Zu den Belegen</a
-			>
-		</p>
-	</Alert>
-{/if}
-
-<div class="stats">
-	<div class="stat">
-		<span class="value"><Money cents={property.costsTotal} /></span>
-		<span class="label">Gesamtkosten</span>
-	</div>
-	<div class="stat">
-		<span class="value"><Money cents={property.allocableTotal} /></span>
-		<span class="label">Umlagefähig</span>
-	</div>
-	<div class="stat">
-		<span class="value"><Money cents={property.nonAllocableTotal} /></span>
-		<span class="label">Nicht umlagefähig</span>
-	</div>
-	<div class="stat">
-		<span class="value"><Money cents={property.vacancyShare} /></span>
-		<span class="label">Leerstand (Vermieter)</span>
-	</div>
-	<div class="stat">
-		<span class="value"><Money cents={property.landlordCo2Share} /></span>
-		<span class="label">CO₂-Anteil Vermieter</span>
-	</div>
-	{#if property.excludedTotal > 0}
-		<div class="stat">
-			<span class="value"><Money cents={property.excludedTotal} /></span>
-			<span class="label">Pauschalen (Vermieter)</span>
-		</div>
+<div class="steps row small">
+	{#if showDeadline}
+		<span>
+			{#if property.deadline < data.today}
+				<strong class="expired">Frist abgelaufen am {formatDate(property.deadline)}</strong>
+			{:else}
+				Zugang bis <mark class="highlight">{formatDate(property.deadline)}</mark>
+			{/if}
+		</span>
 	{/if}
-	<div class="stat">
-		<span class="value"><Money cents={property.nachzahlungen} /></span>
-		<span class="label">Nachzahlungen</span>
-	</div>
-	<div class="stat">
-		<span class="value"><Money cents={property.guthaben} /></span>
-		<span class="label">Guthaben</span>
-	</div>
+	{#if draft}
+		<a href="#pruefung">Prüfung und Freigabe</a>
+	{:else if data.hints.length}
+		<a href="#pruefung">Hinweise</a>
+	{/if}
+	<a href="#kosten">Kosten und Belege</a>
 </div>
 
-{#if property.heating?.length || (draft && data.role !== 'viewer' && (property.hasHeatingItems || statement.heating))}
+{#if data.checks}
+	<StatementChecklist checks={data.checks} {changed} justified={lateApprovalJustified} />
+{/if}
+
+{#if result.leases.length}
+	{#key statement.id + statement.status}
+		<LeaseResults
+			bind:this={results}
+			leases={result.leases}
+			{pending}
+			{keepVisible}
+			card={leaseCard}
+		/>
+	{/key}
+{:else}
+	<p class="muted">Im Zeitraum gab es keinen Mietvertrag mit Vorauszahlungen.</p>
+{/if}
+
+<div id="pruefung" tabindex="-1">
+	<Hints hints={data.hints} bind:changed />
+
+	{#if data.unbilled.length > 0}
+		<Alert tone="warning">
+			<p id="zahlungen" tabindex="-1">
+				<strong>Betriebskosten im Abrechnungszeitraum ohne Beleg.</strong> Diese Zahlungen gehören zu
+				keinem Beleg und fehlen in der Abrechnung, etwa Abschläge ohne Jahresrechnung:
+			</p>
+			<ul>
+				{#each data.unbilled as group, index (index)}
+					<li>{group.count} Zahlungen „{group.label}“ über <Money cents={group.total} /></li>
+				{/each}
+			</ul>
+			<p>
+				<a
+					href="/betriebskosten/belege?property={view.property
+						.id}&year={statement.periodStart.slice(0, 4)}">Zu den Belegen</a
+				>
+			</p>
+		</Alert>
+	{/if}
+</div>
+
+{#if property.heating?.length || (draft && canEdit && (property.hasHeatingItems || statement.heating))}
 	<section class="card heating" aria-label="Heizkosten">
 		<div class="row between">
 			<h3>Heizkosten</h3>
-			{#if draft && data.role !== 'viewer'}
+			{#if draft && canEdit}
 				<a
 					class="button secondary small"
 					href="/betriebskosten/abrechnungen/{statement.id}/heizkosten"
@@ -291,7 +344,7 @@
 	</details>
 {/if}
 <div class="row receipts-head">
-	<h3>Belege im Zeitraum</h3>
+	<h3 id="kosten" tabindex="-1">Kosten und Belege</h3>
 	{#if data.receipts > 0}
 		<a
 			class="button secondary small"
@@ -306,92 +359,135 @@
 		>
 	{/if}
 </div>
-<div class="table-wrap">
-	<table class="table" aria-label="Belege">
-		<thead>
-			<tr>
-				<SortHeader sort={itemSort} key="description">Beleg</SortHeader>
-				<SortHeader sort={itemSort} key="category">Kostenart</SortHeader>
-				<SortHeader sort={itemSort} key="key">Umlageschlüssel</SortHeader>
-				<SortHeader sort={itemSort} key="total" class="num">Kosten im Zeitraum</SortHeader>
-				<SortHeader sort={itemSort} key="allocated" class="num">Umgelegt</SortHeader>
-			</tr>
-		</thead>
-		<tbody>
-			{#each itemSort.rows(property.items) as item (item.itemId)}
-				<tr>
-					<td
-						>{#if item.opening}{item.description}{:else}<a
-								href="/betriebskosten/belege/{item.receiptId ?? item.itemId}">{item.description}</a
-							>{/if}</td
-					>
-					<td>{item.categoryName}</td>
-					<td>
-						{#if item.allocable}
-							{item.keyName}
-							<!-- The kind only where the key's own name does not say it already. -->
-							{#if !allocationKeyKindLabels[item.keyKind].endsWith(item.keyName)}
-								<span class="muted small">({allocationKeyKindLabels[item.keyKind]})</span>
-							{/if}
-						{:else}
-							<span class="muted">nicht umlagefähig</span>
-						{/if}
-					</td>
-					<td class="num"><Money cents={item.total} /></td>
-					<td class="num">
-						{#if item.allocable}<Money cents={item.allocated} />{:else}–{/if}
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-</div>
+<details class="property card">
+	<summary>
+		Gesamtkosten <Money cents={property.costsTotal} /> · Belege und Verteilung{property.comparison
+			? ' · Vergleich mit ' +
+				periodLabel(property.comparison.previous.start, property.comparison.previous.end)
+			: ''}
+	</summary>
+	<div class="stats">
+		<div class="stat">
+			<span class="value"><Money cents={property.costsTotal} /></span>
+			<span class="label">Gesamtkosten</span>
+		</div>
+		<div class="stat">
+			<span class="value"><Money cents={property.allocableTotal} /></span>
+			<span class="label">Umlagefähig</span>
+		</div>
+		<div class="stat">
+			<span class="value"><Money cents={property.nonAllocableTotal} /></span>
+			<span class="label">Nicht umlagefähig</span>
+		</div>
+		<div class="stat">
+			<span class="value"><Money cents={property.vacancyShare} /></span>
+			<span class="label">Leerstand (Vermieter)</span>
+		</div>
+		<div class="stat">
+			<span class="value"><Money cents={property.landlordCo2Share} /></span>
+			<span class="label">CO₂-Anteil Vermieter</span>
+		</div>
+		{#if property.excludedTotal > 0}
+			<div class="stat">
+				<span class="value"><Money cents={property.excludedTotal} /></span>
+				<span class="label">Pauschalen (Vermieter)</span>
+			</div>
+		{/if}
+		<div class="stat">
+			<span class="value"><Money cents={property.nachzahlungen} /></span>
+			<span class="label">Nachzahlungen</span>
+		</div>
+		<div class="stat">
+			<span class="value"><Money cents={property.guthaben} /></span>
+			<span class="label">Guthaben</span>
+		</div>
+	</div>
 
-{#if property.comparison}
-	{@const comparison = property.comparison}
-	{@const previousLabel = periodLabel(comparison.previous.start, comparison.previous.end)}
-	<h3>Vergleich mit der Abrechnung {previousLabel}</h3>
-	<p class="muted">
-		Die umlagefähigen Kosten je Kostenart neben denen der letzten freigegebenen Abrechnung. Große
-		Sprünge sind die Stellen, nach denen Mieter zuerst fragen.
-	</p>
 	<div class="table-wrap">
-		<table class="table" aria-label="Vergleich mit der Abrechnung {previousLabel}">
+		<table class="table" aria-label="Belege">
 			<thead>
 				<tr>
-					<th>Kostenart</th>
-					<th class="num">{previousLabel}</th>
-					<th class="num">{view.periodLabel}</th>
-					<th class="num">Veränderung</th>
+					<SortHeader sort={itemSort} key="description">Beleg</SortHeader>
+					<SortHeader sort={itemSort} key="category">Kostenart</SortHeader>
+					<SortHeader sort={itemSort} key="key">Umlageschlüssel</SortHeader>
+					<SortHeader sort={itemSort} key="total" class="num">Kosten im Zeitraum</SortHeader>
+					<SortHeader sort={itemSort} key="allocated" class="num">Umgelegt</SortHeader>
 				</tr>
 			</thead>
 			<tbody>
-				{#each comparison.rows as row (row.categoryName)}
+				{#each itemSort.rows(property.items) as item (item.itemId)}
 					<tr>
-						<td>{row.categoryName}</td>
-						<td class="num"
-							>{#if row.previous === null}–{:else}<Money cents={row.previous} />{/if}</td
+						<td
+							>{#if item.opening}{item.description}{:else}<a
+									href="/betriebskosten/belege/{item.receiptId ?? item.itemId}"
+									>{item.description}</a
+								>{/if}</td
 						>
-						<td class="num"
-							>{#if row.current === null}–{:else}<Money cents={row.current} />{/if}</td
-						>
-						<td class="num">{changeLabel(row.previous, row.current)}</td>
+						<td>{item.categoryName}</td>
+						<td>
+							{#if item.allocable}
+								{item.keyName}
+								<!-- The kind only where the key's own name does not say it already. -->
+								{#if !allocationKeyKindLabels[item.keyKind].endsWith(item.keyName)}
+									<span class="muted small">({allocationKeyKindLabels[item.keyKind]})</span>
+								{/if}
+							{:else}
+								<span class="muted">nicht umlagefähig</span>
+							{/if}
+						</td>
+						<td class="num"><Money cents={item.total} /></td>
+						<td class="num">
+							{#if item.allocable}<Money cents={item.allocated} />{:else}–{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
 		</table>
 	</div>
-{/if}
 
-{#each result.leases as lease (lease.leaseId)}
-	{@const frozen = leaseResult(lease.leaseId)}
-	{@const effective = (lease.posted ?? lease.balance) - (frozen?.reversedOnDelivery ?? 0)}
-	{@const reliefLines = lease.lines.filter((line) => line.taxRelief)}
-	<section class="lease card" aria-label="Mietvertrag {unitNames(lease)}">
-		<h3>
-			<a href="/vertraege/{lease.leaseId}">{unitNames(lease)}</a>
-			{#if lease.tenants.length > 0}<span class="muted">· {tenantNames(lease)}</span>{/if}
-		</h3>
+	{#if property.comparison}
+		{const comparison = $derived(property.comparison)}
+		{const previousLabel = $derived(
+			periodLabel(comparison.previous.start, comparison.previous.end)
+		)}
+		<h3>Vergleich mit der Abrechnung {previousLabel}</h3>
+		<p class="muted">
+			Die umlagefähigen Kosten je Kostenart neben denen der letzten freigegebenen Abrechnung. Große
+			Sprünge sind die Stellen, nach denen Mieter zuerst fragen.
+		</p>
+		<div class="table-wrap">
+			<table class="table" aria-label="Vergleich mit der Abrechnung {previousLabel}">
+				<thead>
+					<tr>
+						<th>Kostenart</th>
+						<th class="num">{previousLabel}</th>
+						<th class="num">{view.periodLabel}</th>
+						<th class="num">Veränderung</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each comparison.rows as row (row.categoryName)}
+						<tr>
+							<td>{row.categoryName}</td>
+							<td class="num"
+								>{#if row.previous === null}–{:else}<Money cents={row.previous} />{/if}</td
+							>
+							<td class="num"
+								>{#if row.current === null}–{:else}<Money cents={row.current} />{/if}</td
+							>
+							<td class="num">{changeLabel(row.previous, row.current)}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
+</details>
+
+{#snippet calculation(lease: LeaseStatement, effective: number)}
+	{const frozen = $derived(leaseResult(lease.leaseId))}
+	{const reliefLines = $derived(lease.lines.filter((line) => line.taxRelief))}
+	<div class="breakdown">
 		<dl class="details">
 			<dt>Einheit{lease.units.length > 1 ? 'en' : ''}</dt>
 			<dd>{unitNames(lease)}, {formatArea(leaseArea(lease))}</dd>
@@ -498,16 +594,6 @@
 			</div>
 		</details>
 
-		{#if draft && lease.balance > 0 && !lease.landlord.iban}
-			<Alert tone="warning"
-				><p>
-					Mietkonto oder Kontoinhaber fehlt. Diese Nachzahlung erscheint ohne IBAN und GiroCode.
-					{#if data.role === 'owner'}<a href="/vertraege/{lease.leaseId}#mietkonto"
-							>Mietkonto wählen</a
-						>{/if}
-				</p></Alert
-			>
-		{/if}
 		<p class="balance">
 			<strong>{balanceLabel(effective)}</strong>
 			{#if effective !== 0}
@@ -530,15 +616,14 @@
 					Um <Money cents={frozen.reversedOnDelivery} /> zugunsten des Mieters berichtigt. Die Abrechnung
 					ging nach dem {formatDate(lease.deadline)} zu (§ 556 Abs. 3 BGB).
 				</span>
-			{:else if lease.posted === 0 && lease.balance > 0}
+			{:else if effective === 0 && lease.balance > 0}
 				<br /><span class="muted small">
 					Nicht verlangt: Die Abrechnungsfrist war abgelaufen (§ 556 Abs. 3 BGB).
 				</span>
-			{:else if lease.posted !== null && lease.posted !== lease.balance}
+			{:else if effective !== lease.balance}
 				<br /><span class="muted small">
-					Verlangt: <Money cents={lease.posted} />; nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3
-					BGB) bleibt es beim rechtzeitig abgerechneten Ergebnis und den nicht geleisteten
-					Vorauszahlungen.
+					Nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB) bleibt es beim rechtzeitig
+					abgerechneten Ergebnis und den nicht geleisteten Vorauszahlungen.
 				</span>
 			{/if}
 		</p>
@@ -553,7 +638,7 @@
 		{/if}
 
 		{#if reliefLines.length > 0}
-			{@const totals = taxReliefTotals(reliefLines)}
+			{const totals = $derived(taxReliefTotals(reliefLines))}
 			<details class="prepayments">
 				<summary>
 					Bescheinigung nach § 35a EStG:
@@ -595,18 +680,75 @@
 				</div>
 			</details>
 		{/if}
+	</div>
+{/snippet}
+
+{#snippet leaseCard(lease: LeaseStatement, filtered: boolean, followLink: boolean)}
+	{const portal = $derived(data.portals?.[lease.leaseId])}
+	{const frozen = $derived(leaseResult(lease.leaseId))}
+	{const effective = $derived(
+		draft
+			? draftClaim(lease.leaseId)
+			: (lease.posted ?? lease.balance) - (frozen?.reversedOnDelivery ?? 0)
+	)}
+	{const names = $derived(
+		lease.namesOneTenant ? tenantNames(lease) : lease.tenants.map(personName).join(', ')
+	)}
+	{const period = $derived(
+		formatDate(lease.occupancy.start) + ' – ' + formatDate(lease.occupancy.end)
+	)}
+	{const identity = $derived([unitNames(lease), names, period].filter(Boolean).join(' · '))}
+	{const recipient = $derived(view.recipients[lease.leaseId])}
+	{const showAddress = $derived(draft || lease.recipientConfirmed)}
+	{#snippet address()}
+		<div class={['recipient small', { review: recipient.reviewReason }]}>
+			<strong>Empfänger im PDF</strong> ·
+			<RecipientAddress
+				{recipient}
+				confirmed={lease.recipientConfirmed}
+				statementId={statement.id}
+				{canEdit}
+			/>
+		</div>
+	{/snippet}
+	<section
+		class={['lease card', { filtered }]}
+		hidden={filtered && !followLink}
+		id="vertrag-{lease.leaseId}"
+		tabindex="-1"
+		aria-label="Mietvertrag {identity}"
+	>
+		{#if filtered && followLink}
+			<span class="small muted">Direkt aufgerufen · außerhalb des Filters</span>
+		{/if}
+		<LeaseSummary
+			leaseId={lease.leaseId}
+			{names}
+			units={unitNames(lease)}
+			{period}
+			amount={effective}
+			deliveredOn={frozen?.deliveredOn}
+			superseded={view.superseded}
+		/>
+		{#if effective !== lease.balance}
+			<span class="small">Betrag nach Ablauf der Abrechnungsfrist · siehe Rechenweg</span>
+		{/if}
 
 		{#if !draft && frozen}
 			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
-			<div class="row between lease-actions">
+			<div id="zustellung-{lease.leaseId}" class="row between lease-actions" tabindex="-1">
+				{#if !view.superseded}
+					<h4>Zustellung · {identity}</h4>
+				{/if}
 				<span class="row">
 					<PreviewLink
 						class="button secondary small"
 						href="/betriebskosten/abrechnungen/{statement.id}/pdf/{lease.leaseId}"
-						title="Abrechnung {unitNames(lease)}"><Icon name="file" size={14} /> PDF</PreviewLink
+						ariaLabel="PDF für {identity}"
+						title="Abrechnung {identity}"><Icon name="file" size={14} /> PDF</PreviewLink
 					>
-					{#if adjustHref}
-						<a class="button secondary small" href={adjustHref}>Vorauszahlung anpassen</a>
+					{#if adjustHref && canEdit}
+						<a class="small" href={adjustHref}>Vorauszahlung anpassen</a>
 					{/if}
 					{#if frozen.dueDate}
 						<span class="muted small">fällig am {formatDate(frozen.dueDate)}</span>
@@ -614,25 +756,37 @@
 						<span class="muted small">fällig 30 Tage nach Zustellung</span>
 					{/if}
 				</span>
-				{#if !view.superseded}
-					{@const pastDeadline =
+				{#snippet deliveryForm()}
+					{const pastDeadline = $derived(
 						lease.leaseKind === 'residential' &&
-						data.today > lease.deadline &&
-						!statement.lateApprovalJustified}
-					{@const initial = frozen.deliveredOn ?? (pastDeadline ? '' : data.today)}
-					{@const selected = deliveryDates[lease.leaseId] ?? initial}
-					{@const restores = frozen.reversedOnDelivery > 0 && selected <= lease.deadline}
-					<form method="POST" action="?/deliver" class="row deliver" use:enhance>
+							data.today > lease.deadline &&
+							!statement.lateApprovalJustified
+					)}
+					{const initial = $derived(frozen.deliveredOn ?? (pastDeadline ? '' : data.today))}
+					{const selected = $derived(deliveryDates[lease.leaseId] ?? initial)}
+					{const restores = $derived(frozen.reversedOnDelivery > 0 && selected <= lease.deadline)}
+					<form
+						method="POST"
+						action={page.url.searchParams.get('zustellung') === 'offen'
+							? '?/deliver&zustellung=offen'
+							: '?/deliver'}
+						class="row deliver"
+						{@attach enhance(() => async ({ result, update }) => {
+							await update();
+							if (result.type === 'success') results?.afterDelivery();
+						})}
+					>
 						<input type="hidden" name="leaseId" value={lease.leaseId} />
 						<label class="inline">
 							zugestellt am
 							<input
 								type="date"
 								name="deliveredOn"
+								aria-describedby="mietpartei-{lease.leaseId}"
 								defaultValue={initial}
 								max={data.today}
 								oninput={(event) => (deliveryDates[lease.leaseId] = event.currentTarget.value)}
-								aria-label="zugestellt am {unitNames(lease)}"
+								aria-label="zugestellt am {identity}"
 								required
 							/>
 						</label>
@@ -653,46 +807,125 @@
 								{/key}
 							{/if}
 						{/if}
-						<button type="submit" class="secondary small">Speichern</button>
-						{#if frozen.deliveredOn && frozen.objectionDeadline}
-							<span class="muted small">
-								Einwendungsfrist bis {formatDate(frozen.objectionDeadline)}
-							</span>
-						{/if}
+						<button type="submit" class="small"
+							>Speichern<span class="sr-only"> · Zugang für {identity}</span></button
+						>
 					</form>
+				{/snippet}
+				{#if !view.superseded && canEdit}
+					{#if frozen.deliveredOn}
+						<details class="modify small" open={keepVisible(lease)}>
+							<summary>Zugangsdatum berichtigen<span class="sr-only"> · {identity}</span></summary>
+							{@render deliveryForm()}
+						</details>
+					{:else}
+						{@render deliveryForm()}
+					{/if}
+				{/if}
+				{#if !view.superseded && frozen.deliveredOn && frozen.objectionDeadline}
+					<span class="muted small">
+						Einwendungsfrist bis {formatDate(frozen.objectionDeadline)}
+					</span>
 				{/if}
 			</div>
+			{#if frozen.deliveredOn && portal}
+				<div class="row small">
+					<a
+						href="/vertraege/{lease.leaseId}/mieterportal?abrechnung={statement.id}#abrechnung-{statement.id}"
+						>Belege und Anliegen im Mieterportal<span class="sr-only"> · {identity}</span></a
+					>
+					{#if portal.pending}
+						<Badge tone="warning"
+							>{pluralize(portal.pending, 'offenes Anliegen', 'offene Anliegen')}</Badge
+						>
+					{/if}
+					<span class="muted">
+						{#if portal.status === 'expired'}
+							Zugangsfrist abgelaufen
+						{:else if portal.status === 'missing'}
+							Kein Portallink
+						{:else}
+							Portallink erstellt
+						{/if}
+						{#if view.superseded}
+							· {portal.superseded ? 'Durch Korrektur ersetzt' : 'Letzte zugestellte Fassung'}
+						{/if}
+					</span>
+				</div>
+			{/if}
 		{/if}
+		{#if showAddress}{@render address()}{/if}
+		<details class="calculation">
+			<summary
+				>Rechenweg{showAddress ? '' : ' und Empfänger im PDF'}<span class="sr-only">
+					· {identity}</span
+				></summary
+			>
+			{#if !showAddress}{@render address()}{/if}
+			{@render calculation(lease, effective)}
+		</details>
 	</section>
-{/each}
-
-{#if result.leases.length === 0}
-	<p class="muted">Im Zeitraum gab es keinen Mietvertrag mit Vorauszahlungen.</p>
-{/if}
+{/snippet}
 
 {#if draft}
-	<h3>Freigabe</h3>
-	{#if view.blocking.length > 0}
+	<PaymentReview
+		leases={result.leases}
+		previews={view.paymentPreviews}
+		propertyId={view.property.id}
+		canManageBanks={canEdit && data.role === 'owner'}
+		justified={lateApprovalJustified}
+	/>
+	<h3 id="freigabe" tabindex="-1">Freigabe</h3>
+	{#if data.checks?.periodEnd}
+		<p>
+			Du kannst erst nach dem {formatDate(data.checks.periodEnd)} freigeben, wenn der Zeitraum beendet
+			ist.
+		</p>
+	{:else if view.blocking.length > 0}
 		<p>
 			Die Abrechnung kann noch nicht freigegeben werden: {view.blocking[0].message}
 		</p>
-	{:else}
+	{:else if canEdit}
 		<ConfirmButton
 			action="?/approve"
 			label={approveLabel}
 			message={approvalMessage}
 			tone="primary"
-			card={property.late || emptyCredit}
+			card={property.late || emptyCredit || reviewLeases.length > 0}
 		>
+			<input type="hidden" name="recipientVersion" value={view.recipientVersion} />
+			{#if reviewLeases.length}
+				<p class="late form-wide">
+					<strong>Anschriften nach Vertragsende prüfen.</strong> Die Freigabe legt die Anschriften in
+					den PDFs fest. Bestätige sie nur, wenn du weißt, wie du die Abrechnung sicher zustellst, etwa
+					bei einem Umzug im selben Haus oder bei persönlicher Übergabe.
+				</p>
+				{#key view.recipientVersion}
+					{#each reviewLeases as lease (lease.leaseId)}
+						<label class="inline form-wide recipient">
+							<input type="checkbox" name="confirmedRecipientIds" value={lease.leaseId} required />
+							<span>
+								Ich bestätige die Anschrift für {unitNames(lease)} ·
+								<RecipientSpelling lines={view.recipients[lease.leaseId].lines} emphasize />
+							</span>
+						</label>
+					{/each}
+				{/key}
+			{/if}
 			<input type="hidden" name="heating" value={statement.heating ?? ''} />
 			<input type="hidden" name="roomEvidence" value={statement.roomEvidence ?? ''} />
 			{#if property.late}
 				<p class="late form-wide">
-					Die Abrechnungsfrist ist am {formatDate(property.deadline)} abgelaufen (§ 556 Abs. 3 BGB). Nachzahlungen
-					von Wohnraummietern werden nur gebucht, wenn du die Verspätung nicht zu vertreten hast.
+					Die Abrechnungsfrist ist am {formatDate(property.deadline)} abgelaufen (§ 556 Abs. 3 BGB). Bei
+					Wohnraum bleiben offene Vorauszahlungen und rechtzeitig abgerechnete Beträge berücksichtigt.
+					Weitere Nachzahlungen kannst du nur verlangen, wenn du die Verspätung nicht zu vertreten hast.
 				</p>
 				<label class="inline form-wide">
-					<input type="checkbox" name="lateApprovalJustified" />
+					<input
+						type="checkbox"
+						name="lateApprovalJustified"
+						bind:checked={lateApprovalJustified}
+					/>
 					Verspätung nicht zu vertreten
 				</label>
 			{/if}
@@ -742,18 +975,20 @@
 		sind 30 Tage nach Zugang beim Mieter fällig, sobald du das Zustelldatum einträgst; Guthaben 30
 		Tage nach der Freigabe.
 	</p>
-	<ConfirmButton
-		action="?/delete"
-		label="Entwurf löschen"
-		message="Diesen Entwurf löschen? Belege und Zählerstände bleiben erhalten."
-	/>
-{:else if !view.correctedBy}
+	{#if canEdit}
+		<ConfirmButton
+			action="?/delete"
+			label="Entwurf löschen"
+			message="Diesen Entwurf löschen? Belege und Zählerstände bleiben erhalten."
+		/>
+	{/if}
+{:else if !view.correctedBy && canEdit}
 	<h3>Korrektur</h3>
 	<p class="small muted">
 		Eine Korrektur erstellt einen neuen Entwurf mit den aktuellen Belegen und Zählerständen; ihre
 		Freigabe storniert die Buchungen dieser Version.
 	</p>
-	<form method="POST" action="?/correct" use:enhance>
+	<form method="POST" action="?/correct" {@attach enhance()}>
 		<button type="submit" class="secondary">Korrektur erstellen</button>
 	</form>
 {/if}
@@ -776,14 +1011,74 @@
 		margin-bottom: 0;
 	}
 	.toolbar {
-		margin-bottom: 1rem;
+		justify-content: space-between;
+		margin-bottom: 0.75rem;
 	}
-	.lease {
-		margin: 1.5rem 0;
+	.version {
+		gap: 0.5rem;
+	}
+	.statement-title {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.period {
+		margin: 0.25rem 0 0.75rem;
+	}
+	.steps {
+		gap: 0.5rem 1rem;
+	}
+	.expired {
+		color: var(--color-danger);
+	}
+	.lease,
+	.breakdown {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 0.75rem;
 	}
-	.lease h3,
+	.lease,
+	.approval-result,
+	#pruefung,
+	#zahlungen,
+	#freigabe,
+	#kosten {
+		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
+	}
+	.lease {
+		margin: 0.75rem 0;
+		padding: 1rem 1.25rem;
+		overflow-wrap: anywhere;
+	}
+	/* A link from Aufgaben must reach the right delivery even with an active filter. */
+	.lease[hidden],
+	.lease.filtered:not(:target):not(:has(:target)) {
+		display: none;
+	}
+	.lease:target,
+	.lease:has(:target) {
+		border-color: var(--color-text);
+	}
+	.review {
+		padding: 0.75rem;
+		background: var(--color-subtle);
+		border-inline-start: 0.3rem solid var(--color-highlight);
+	}
+	.calculation > summary,
+	.property > summary {
+		font-weight: 500;
+		cursor: pointer;
+	}
+	.calculation[open] > summary,
+	.property[open] > summary,
+	.calculation .recipient {
+		margin-bottom: 0.75rem;
+	}
+	.property {
+		margin-bottom: 1.5rem;
+	}
+	#pruefung {
+		margin-top: 1.5rem;
+	}
 	.receipts-head h3 {
 		margin: 0;
 	}
@@ -804,6 +1099,18 @@
 	dl.details dd {
 		margin: 0;
 	}
+	.recipient {
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 40rem) {
+		.lease {
+			padding: 1rem;
+			gap: 0.5rem;
+		}
+		dl.details {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
 	.prepayments summary {
 		cursor: pointer;
 	}
@@ -815,14 +1122,56 @@
 		font-size: var(--text-lg);
 	}
 	.lease-actions {
+		scroll-margin-block-start: var(--header-height);
 		border-top: 1px solid var(--color-border);
 		padding-top: 0.75rem;
+	}
+	.lease-actions h4 {
+		flex-basis: 100%;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.lease-actions:not(:target) h4 {
+		display: none;
 	}
 	.deliver label {
 		font-weight: 400;
 	}
+	.modify summary {
+		cursor: pointer;
+	}
+	.modify[open] {
+		flex-basis: 100%;
+	}
+	.deliver button {
+		align-self: center;
+	}
 	.deliver input {
 		width: auto;
+	}
+	.lease-actions,
+	.deliver {
+		justify-content: space-between;
+	}
+	.deliver {
+		gap: 0.5rem;
+	}
+	@media (max-width: 40rem) {
+		.lease-actions,
+		.lease-actions > .row {
+			gap: 0.25rem 1rem;
+		}
+		.deliver {
+			width: 100%;
+		}
+		.deliver input[type='date'] {
+			padding-inline: 0.4rem;
+		}
+		.deliver label.inline {
+			gap: 0.25rem;
+			align-items: center;
+			flex-wrap: wrap;
+		}
 	}
 	.late {
 		margin: 0;

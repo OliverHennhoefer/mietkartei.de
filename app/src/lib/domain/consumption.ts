@@ -171,6 +171,22 @@ function boundIndex(
 	return index < 0 ? undefined : index;
 }
 
+/** Only the estimates used at the bounds of this period, including interpolation. */
+export function estimatedReadings(meter: Meter, period: DateRange): Reading[] {
+	const range = meterPeriod(meter, period);
+	if (!range) return [];
+	const readings = sortReadings(meter.readings);
+	const selected = new Set<Reading>();
+	for (const date of [range.start, range.end]) {
+		const at = boundary(meter, date);
+		for (const side of ['start', 'end'] as const) {
+			const index = boundIndex(readings, at, side);
+			if (index !== undefined && readings[index].estimated) selected.add(readings[index]);
+		}
+	}
+	return [...selected];
+}
+
 export type UnitConsumption = {
 	value: number;
 	/** Meters whose consumption depends on an estimated reading at either bound. */

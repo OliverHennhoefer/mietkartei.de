@@ -5,6 +5,7 @@
 	import AssistantChat from '#lib/components/AssistantChat.svelte';
 	import FeedbackDialog from '#lib/components/FeedbackDialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import SearchDialog from '#lib/components/SearchDialog.svelte';
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
 	import WebsiteFooter from '#lib/components/WebsiteFooter.svelte';
 	import WebsiteHeader from '#lib/components/WebsiteHeader.svelte';
@@ -40,6 +41,7 @@
 	let accountOpen = $state(false);
 	let accountButton = $state<HTMLButtonElement>();
 	let accountMenu = $state<HTMLDivElement>();
+	let search = $state<ReturnType<typeof SearchDialog>>();
 	let feedbackOpen = $state(false);
 	let feedbackButton = $state<HTMLButtonElement>();
 	// The answer of the last form sent from the settings dialog; one from the page behind it is
@@ -313,6 +315,22 @@
 	}}
 />
 
+{#snippet searchLink(compact = false)}
+	{#if !guestPage}
+		<a
+			class="search-link"
+			href={resolve('/suche')}
+			aria-label={compact ? 'Suche im Bestand' : undefined}
+			aria-haspopup={search ? 'dialog' : undefined}
+			aria-keyshortcuts="Control+k Meta+k"
+			title="Suche im Bestand (Strg+K oder ⌘K)"
+			onclick={(event) => search?.open(event)}
+			><Icon name="search" />{#if !compact}<span>Suche<span class="sr-only"> im Bestand</span></span
+				><kbd aria-hidden="true">Strg K</kbd>{/if}</a
+		>
+	{/if}
+{/snippet}
+
 {#snippet accountLinks()}
 	<a
 		href={resolve('/einstellungen/profil')}
@@ -352,6 +370,7 @@
 					<Icon name={open ? 'close' : 'menu'} size={20} />
 				</button>
 				{#if section}<span class="bar-section" aria-hidden="true">{section}</span>{/if}
+				{@render searchLink(true)}
 			</div>
 		</header>
 	{/if}
@@ -364,6 +383,7 @@
 			{/if}
 			<nav id="site-nav" class="site-nav" class:open aria-label="Hauptnavigation">
 				<div class="nav-groups">
+					{@render searchLink()}
 					{#each groups as group (group.label)}
 						<div class="nav-group">
 							<p class="nav-label">{group.label}</p>
@@ -502,6 +522,15 @@
 		</main>
 	</div>
 	{#if !data.email && !guestPage}<WebsiteFooter />{/if}
+	{#if data.email && !guestPage}
+		<SearchDialog
+			bind:this={search}
+			onopen={() => {
+				if (accountOpen) closeAccountMenu();
+				if (open) closeMenu();
+			}}
+		/>
+	{/if}
 	{#if data.assistant && data.email && !guestPage}<AssistantChat />{/if}
 	{#if feedbackOpen && data.feedback !== 'off'}
 		<FeedbackDialog

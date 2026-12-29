@@ -18,12 +18,16 @@
 
 	let {
 		hints,
+		// The statement checklist follows the optimistic change and a possible rollback.
+		changed = $bindable<Record<string, boolean>>({}),
 		title = 'Hinweise',
 		blockingLabel = 'blockiert die Freigabe'
-	}: { hints: Hint[]; title?: string; blockingLabel?: string } = $props();
-
-	// Closed (true) or shown again (false) on this page before the server has the hints anew.
-	let changed = $state<Record<string, boolean>>({});
+	}: {
+		hints: Hint[];
+		changed?: Record<string, boolean>;
+		title?: string;
+		blockingLabel?: string;
+	} = $props();
 
 	const closed = (hint: Hint) => !hint.blocking && (changed[hint.key] ?? hint.dismissed);
 	const shown = $derived(hints.filter((hint) => !closed(hint)));
@@ -94,7 +98,7 @@
 		<p><strong>{title}</strong></p>
 		<ul class="hints">
 			{#each shown as hint (hint.key)}
-				<li>
+				<li id="hinweis-{hint.key}" tabindex="-1">
 					<div class="hint">
 						<span>
 							{#if hint.blocking}<Badge tone="danger">{blockingLabel}</Badge>{/if}
@@ -139,6 +143,7 @@
 		padding-left: 1.25rem;
 	}
 	.hints li {
+		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
 		margin: 0.25rem 0;
 	}
 	.hint {

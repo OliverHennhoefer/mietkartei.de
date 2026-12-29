@@ -1,7 +1,7 @@
 {
 	"name": "mietkartei-app",
 	"private": true,
-	"version": "0.21.0",
+	"version": "0.22.0",
 	"license": "AGPL-3.0-only",
 	"type": "module",
 	"engines": {
@@ -23,6 +23,7 @@
 		"test:unit": "vitest",
 		"test:coverage": "vitest run --coverage",
 		"test:e2e": "playwright test",
+		"test:journeys": "DEPLOY_TARGET=node npm run build && playwright test -c e2e/journeys.config.ts",
 		"screenshots": "node scripts/screenshots.js",
 		"social-images": "node scripts/social-images.js",
 		"db:generate": "drizzle-kit generate",
@@ -57,6 +58,7 @@
 		"@types/leaflet": "^1.9.23",
 		"@types/node": "^26.6.12",
 		"@vitest/coverage-v8": "^5.1.2",
+		"axe-core": "4.14.1",
 		"drizzle-kit": "^0.31.10",
 		"eslint": "^10.17.0",
 		"eslint-config-prettier": "^10.2.0",

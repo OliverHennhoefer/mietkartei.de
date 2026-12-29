@@ -1,6 +1,11 @@
-import { contactOrder, addresseeLines, greeting as addresseeGreeting } from './addressee';
-import { giroCode, paymentPurpose } from './girocode';
+import { greeting as addresseeGreeting } from './addressee';
+import { statementRecipient } from './statement-recipient';
+import { giroCode, MAX_GIROCODE_NAME, paymentPurpose } from './girocode';
+import { formatIban } from './bank-matching';
+import { paymentDestination } from './statement-payment';
+import { toWinAnsi } from './win-ansi';
 import { formatDate, formatMonth, today } from '../dates';
+import { sha256Hex } from '../encoding';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
 import { taxReliefLabels, taxReliefParagraphs } from '../labels';
 import { formatCents } from '../money';
@@ -38,9 +43,78 @@ function statementSubject(statement: LeaseStatement): string {
 	return `Betriebskostenabrechnung ${periodLabel(statement.period.start, statement.period.end)}`;
 }
 
-export function statementFilename(statement: LeaseStatement): string {
-	const unitNames = statement.units.map((unit) => unit.name).join(' ');
-	return `${statementSubject(statement)} ${unitNames}.pdf`;
+/** Download metadata comes from the approved rows, including for letters frozen before this change. */
+export type PrintableLeaseStatement = LeaseStatement & {
+	version: number;
+	resultId: string;
+};
+
+/** Keep words such as "1. OG", dropping path separators, control characters and reserved punctuation. */
+function filenameLabel(name: string, fallback: string): string {
+	const words = name.normalize().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*\.?/gu);
+	const label = words?.join(' ') ?? fallback;
+	// Budget each label separately so both date ranges and the unique suffix fit in 255 UTF-8 bytes.
+	const { read } = new TextEncoder().encodeInto(label, new Uint8Array(48));
+	return label.slice(0, read).trimEnd();
+}
+
+export async function statementFilename(statement: PrintableLeaseStatement): Promise<string> {
+	const { period, occupancy, version, resultId } = statement;
+	const subject = statementSubject(statement).replace(' – ', ' bis ');
+	const property = filenameLabel(statement.property.name, 'Objekt');
+	const units = filenameLabel(statement.units.map((unit) => unit.name).join(' '), 'Einheit');
+	const usage =
+		occupancy.start === period.start && occupancy.end === period.end
+			? ''
+			: ` - Nutzung ${formatDate(occupancy.start)} bis ${formatDate(occupancy.end)}`;
+	// Even identical labels and dates can refer to distinct results. Keep their IDs out of filenames.
+	const reference = (await sha256Hex(resultId)).slice(0, 12);
+	return `${subject} - ${property} - ${units}${usage} - V${version} ${reference}.pdf`;
+}
+
+function paymentInstructions(statement: LeaseStatement, claimed: number) {
+	const { landlord } = statement;
+	const amount = formatCents(claimed);
+	const due = `innerhalb von ${DUE_DAYS} Tagen nach Zugang dieser Abrechnung`;
+	const purpose = paymentPurpose(
+		`Nachzahlung ${statementSubject(statement)}`,
+		statement.units.map((unit) => unit.name),
+		statement.tenants.map((tenant) => tenant.lastName)
+	);
+	if (statement.approvedOn && !statement.paymentRoute) {
+		// Preserve the original wording and GiroCode of letters frozen before payment review.
+		const account = lines(
+			landlord.iban ? `IBAN ${landlord.iban}` : null,
+			landlord.bankName ? `bei der ${landlord.bankName}` : null
+		).join(' ');
+		return {
+			text:
+				`Bitte überweisen Sie die Nachzahlung von ${amount} ${due}` +
+				(account ? ` auf das Konto ${account}.` : '.'),
+			code: giroCode({
+				name: landlord.paymentHolder ?? landlord.name,
+				iban: landlord.iban,
+				amount: claimed,
+				purpose
+			})
+		};
+	}
+
+	const destination = paymentDestination(landlord, statement.paymentSource);
+	if (statement.paymentRoute === 'manual' || destination.kind === 'manual') {
+		return {
+			text: `Die Nachzahlung von ${amount} ist ${due} fällig. Bitte stimmen Sie den Zahlungsweg mit uns ab.`
+		};
+	}
+	const { holder, iban } = destination;
+	return {
+		text: `Bitte überweisen Sie die Nachzahlung von ${amount} ${due} an ${holder} (IBAN ${formatIban(iban)}).`,
+		// Never shorten the reviewed beneficiary in the machine-readable transfer.
+		code:
+			Array.from(holder).length <= MAX_GIROCODE_NAME
+				? giroCode({ name: holder, iban, amount: claimed, purpose: toWinAnsi(purpose.normalize()) })
+				: undefined
+	};
 }
 
 /**
@@ -53,18 +127,7 @@ export function statementLetter(statement: LeaseStatement): Letter {
 	const { landlord, property } = statement;
 	const unitNames = statement.units.map((unit) => unit.name).join(' + ');
 	const periodText = `${formatDate(statement.period.start)} bis ${formatDate(statement.period.end)}`;
-	const addressTenant = contactOrder(statement.tenants).find(
-		(tenant) => tenant.street || tenant.city
-	);
-	const recipient = lines(
-		...(statement.namesOneTenant
-			? addresseeLines(statement.tenants)
-			: statement.tenants.flatMap((tenant) => addresseeLines([tenant]))),
-		addressTenant?.street ?? property.street,
-		addressTenant
-			? lines(addressTenant.postalCode, addressTenant.city).join(' ')
-			: `${property.postalCode} ${property.city}`
-	);
+	const recipient = statementRecipient(statement).lines;
 	const date = `${landlord.city ?? property.city}, ${formatDate(statement.approvedOn ?? today())}`;
 
 	const area = statement.units.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0);
@@ -166,34 +229,17 @@ export function statementLetter(statement: LeaseStatement): Letter {
 					? `${late}; von der Nachzahlung verlangen wir nur die ${formatCents(claimed)} Vorauszahlungen, die Sie nicht geleistet haben.`
 					: 'Nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB) gilt das rechtzeitig abgerechnete Ergebnis.';
 	const claimedAmount = formatCents(Math.abs(claimed));
+	const payment = claimed > 0 ? paymentInstructions(statement, claimed) : null;
 	let settlement: string;
-	if (claimed > 0) {
-		const account = lines(
-			landlord.iban ? `IBAN ${landlord.iban}` : null,
-			landlord.bankName ? `bei der ${landlord.bankName}` : null
-		).join(' ');
-		settlement =
-			`Bitte überweisen Sie die Nachzahlung von ${claimedAmount} innerhalb von ${DUE_DAYS} Tagen nach Zugang dieser Abrechnung` +
-			(account ? ` auf das Konto ${account}.` : '.');
+	if (payment) {
+		settlement = payment.text;
 	} else if (claimed < 0) {
 		settlement = `Das Guthaben von ${claimedAmount} erstatten wir Ihnen${dueDate ? ` bis zum ${dueDate}` : ''} oder verrechnen es mit der nächsten Miete.`;
 	} else {
 		settlement = limited ? '' : 'Es ist nichts zu zahlen und nichts zu erstatten.';
 	}
 	settlement = [limited, settlement].filter(Boolean).join(' ');
-	const code =
-		claimed > 0
-			? giroCode({
-					name: landlord.paymentHolder ?? landlord.name,
-					iban: landlord.iban,
-					amount: claimed,
-					purpose: paymentPurpose(
-						`Nachzahlung ${statementSubject(statement)}`,
-						statement.units.map((unit) => unit.name),
-						statement.tenants.map((tenant) => tenant.lastName)
-					)
-				})
-			: undefined;
+	const code = payment?.code;
 
 	// The Vorjahresvergleich: the Gesamtkosten of the lease's Kostenarten in both periods.
 	const comparison = statement.comparison;

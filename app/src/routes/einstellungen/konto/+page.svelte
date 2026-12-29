@@ -39,15 +39,13 @@
 	</p>
 {/if}
 
-{#if data.canLoadDemo}
+{#if data.demoDescription}
 	<section class="card demo" aria-labelledby="demodaten">
 		<h2 id="demodaten">Demodaten</h2>
 		<p>
-			Probier mietkartei mit einem Beispielbestand aus: ein Mehrfamilienhaus und zwei
-			Eigentumswohnungen, elf Mietverträge, acht Jahre Mietzahlungen, Bankkonten mit offenen
-			Umsätzen, die Betriebskostenabrechnungen der Vorjahre und Aufgaben. Das geht nur, solange dein
-			Konto noch kein Objekt hat. Wenn du fertig bist, setzt du das Konto unten auf
-			Werkseinstellungen zurück und fängst neu an.
+			{data.demoDescription}
+			Du kannst die Demodaten nur anlegen, solange dein Konto noch kein Objekt hat. Wenn du fertig bist,
+			setzt du das Konto unten auf Werkseinstellungen zurück und fängst neu an.
 		</p>
 		{#if form?.demoFailed}
 			<Alert tone="danger"><p>{form.demoFailed}</p></Alert>

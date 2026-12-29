@@ -133,6 +133,13 @@ jobs:
       - name: Type check
         run: npm run check
 
+      # On pull requests HEAD is the prospective merge and its first parent is the target.
+      - name: Check for new Svelte deprecations
+        if: github.event_name == 'pull_request'
+        run: |
+          node --test scripts/check-svelte-deprecations.test.js
+          node scripts/check-svelte-deprecations.js HEAD^1
+
       - name: Check that the E2E groups cover the full Playwright suite
         run: node scripts/check-e2e-groups.js
 

@@ -11,5 +11,5 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	const result = await getLeaseResult(locals.db, accountId, params.id, params.leaseId);
 	if (!result) error(404, 'Zu dieser Abrechnung gibt es kein freigegebenes Ergebnis.');
 	const bytes = await renderLetter(statementLetter(result));
-	return pdfResponse(bytes, statementFilename(result));
+	return pdfResponse(bytes, await statementFilename(result));
 };

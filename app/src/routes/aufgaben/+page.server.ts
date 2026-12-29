@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { count, eq } from 'drizzle-orm';
-import { daysBetween, formatDate, localMinute } from '#lib/dates.ts';
+import { addDays, daysBetween, formatDate, localMinute } from '#lib/dates.ts';
 import { parseTask, type TaskFormErrors } from '#lib/forms/tasks.ts';
 import { appointmentLabel, upcomingAppointmentDays } from '#lib/server/appointments.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
@@ -15,7 +15,8 @@ import { leaseLabel, listLeases, listUnitsWithProperty } from '#lib/server/lease
 import { lettingLabel, lettingSuggestions, listLettings } from '#lib/server/lettings.ts';
 import { listBalances } from '#lib/server/ledger.ts';
 import { listProperties } from '#lib/server/properties.ts';
-import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { ADVANCE_DAYS, pendingPaymentsByLease } from '#lib/server/reminder-bank.ts';
+import { auditContext, requireUser } from '#lib/server/session.ts';
 import {
 	createTask,
 	deleteTask,
@@ -30,23 +31,20 @@ import { leaseTenantName } from '#lib/domain/addressee.ts';
 import { inquiryLabels } from '#lib/domain/tenant-portal.ts';
 import { countOpenInquiries } from '#lib/server/portal-statements.ts';
 import { pluralize } from '#lib/format.ts';
+import { statementTasks } from '#lib/server/statement-review.ts';
 import { listTenants } from '#lib/server/tenants.ts';
 import { countMeterReports } from '#lib/server/tenant-portal.ts';
 import { taskTemplates } from '#lib/task-templates.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// The start page: the first-run checklist until the account has a lease and a bank account, then
-// the next deadlines, and everything that needs doing: the user's own tasks, with reminders that
-// follow from the data (arrears, unmatched bank transactions, statements not loaded, vacant
-// units, units that become free and open lettings). listBalances syncs the rent charges first, so the arrears are current when the page opens
-// (the same as /mietkonto does).
+// The checklist helps set up the first lease. Deadlines and reminders follow from the
+// account's data independently, including while setting up or booking payments by hand.
 
 export type FirstRun = {
 	properties: boolean;
 	units: boolean;
 	tenants: boolean;
-	leases: boolean;
-	bankAccounts: boolean;
+	offerBankAccount: boolean;
 	/**
 	 * The default cost categories are created when a Betriebskosten page is first opened, or with
 	 * the demo data.
@@ -101,7 +99,7 @@ function refusal(reason: TaskError): TaskFormErrors {
 }
 
 export const load: PageServerLoad = async ({ locals, url, cookies }) => {
-	const accountId = requireAccount(locals);
+	const { accountId, role } = requireUser(locals);
 	// ?vorlage=<key> fills the create form from a template.
 	const template = taskTemplates.find((entry) => entry.key === url.searchParams.get('vorlage'));
 	// ?bearbeiten=<id> opens the task in the edit dialog.
@@ -133,7 +131,7 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		listLeases(locals.db, accountId),
 		listTenants(locals.db, accountId, { archived: true }),
 		listUnitsWithProperty(locals.db, accountId, { archived: true }),
-		listBalances(locals.db, accountId),
+		listBalances(locals.db, accountId, { asOf: date }),
 		countUnmatched(locals.db, accountId),
 		listBankAccounts(locals.db, accountId),
 		locals.db
@@ -165,20 +163,24 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 			.flatMap((lease) => [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)])
 	);
 	// Archived properties (sold) count for the first steps, but not as vacancy.
-	const vacant = units.filter((row) => !row.property.archivedAt && !occupied.has(row.unit.id));
-	const firstRun: FirstRun = {
-		properties: properties.length > 0,
-		units: units.length > 0,
-		tenants: tenants.length > 0,
-		leases: leases.length > 0,
-		bankAccounts: bankAccounts.length > 0,
-		categories: categories.value > 0,
-		firstPropertyId: properties[0]?.id ?? null
-	};
-	const settingUp = !firstRun.leases || !firstRun.bankAccounts;
+	// Before the first lease the checklist already links to the lease form.
+	const vacant =
+		leases.length && role !== 'viewer'
+			? units.filter((row) => !row.property.archivedAt && !occupied.has(row.unit.id))
+			: [];
+	const firstRun: FirstRun | null =
+		leases.length || role === 'viewer'
+			? null
+			: {
+					properties: properties.length > 0,
+					units: units.length > 0,
+					tenants: tenants.length > 0,
+					offerBankAccount: role === 'owner' && bankAccounts.length === 0,
+					categories: categories.value > 0,
+					firstPropertyId: properties[0]?.id ?? null
+				};
 	// Automatic reminders: what the data says needs doing now. They sit in the task list without a
-	// checkbox and go away once the matter is handled where they link to. While setting up, the
-	// first-run checklist stands in for them.
+	// checkbox and go away once the matter is handled where they link to.
 	const reminders: Reminder[] = [];
 	for (const { id, title, propertyId, day, from, to, bookings } of appointmentDays) {
 		const property = properties.find((row) => row.id === propertyId) ?? null;
@@ -198,7 +200,6 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 			href: '/betriebskosten/belege/eingang'
 		});
 	}
-	// Actual tenant messages need attention even before the landlord sets up a bank account.
 	for (const inquiry of inquiries) {
 		const lease = leases.find((row) => row.id === inquiry.leaseId);
 		if (!lease) continue;
@@ -210,120 +211,136 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 			href: `/vertraege/${lease.id}/mieterportal#abrechnungen`
 		});
 	}
-	if (!settingUp) {
-		// Zählerstände the tenants sent through the Mieterportal wait to be taken over.
-		for (const report of meterReports) {
-			const lease = leases.find((row) => row.id === report.leaseId);
-			if (!lease) continue;
-			reminders.push({
-				id: `portal:${lease.id}`,
-				kind: 'portal',
-				title: `Gemeldete Zählerstände prüfen: ${leaseTenantName(lease.tenants) || leaseLabel(lease)}`,
-				detail: `${pluralize(report.count, 'Zählerstand', 'Zählerstände')} aus dem Mieterportal, ${leaseLabel(lease)}`,
-				href: `/vertraege/${lease.id}/mieterportal`
-			});
-		}
-		if (arrears.length > 0) {
-			reminders.push({
-				id: 'arrears',
-				kind: 'arrears',
-				title: `Rückstände bei ${pluralize(arrears.length, 'Mietvertrag', 'Mietverträgen')}`,
-				detail: arrears
-					.map((balance) => leases.find((lease) => lease.id === balance.leaseId))
-					.map((lease) => (lease ? leaseTenantName(lease.tenants) || leaseLabel(lease) : ''))
-					.filter(Boolean)
-					.join(' · '),
-				amount: arrears.reduce((sum, balance) => sum + balance.overdue, 0),
-				href: '/mietkonto?filter=rueckstaende'
-			});
-		}
-		if (unmatched > 0) {
-			reminders.push({
-				id: 'bank',
-				kind: 'bank',
-				title: `${pluralize(unmatched, 'Bankumsatz', 'Bankumsätze')} zuordnen`,
-				detail:
-					'Mietzahlungen und Ausgaben, die noch keinem Mietvertrag oder keiner Kostenart zugeordnet sind',
-				href: '/bank'
-			});
-		}
-		// A bank account whose newest transaction is over a month old: its statements are not loaded.
-		// One the Bankabruf fetches on its own needs nothing, unless its authorization ran out.
-		const now = new Date();
-		for (const bankAccount of bankAccounts) {
-			const connection = connections.find((row) => row.bankAccountId === bankAccount.id);
-			const fetching = connection !== undefined && connectionActive(connection, now);
-			if (fetching) continue;
-			if (connection?.sessionId) {
-				reminders.push({
-					id: `bank_import:${bankAccount.id}`,
-					kind: 'bank_import',
-					title: `Bankabruf erneuern: ${bankAccount.name}`,
-					detail: 'Die Freigabe bei der Bank ist abgelaufen, neue Umsätze kommen nicht mehr an.',
-					href: `/bank/konten/${bankAccount.id}/abruf`
-				});
-				continue;
-			}
-			const latest = bankAccount.lastBookingDate;
-			if (bankAccount.fromProfile && !latest && !bankAccount.lastImportAt) continue;
-			if (latest && daysBetween(latest, date) <= STATEMENT_DAYS) continue;
+	// Zählerstände the tenants sent through the Mieterportal wait to be taken over.
+	for (const report of meterReports) {
+		const lease = leases.find((row) => row.id === report.leaseId);
+		if (!lease) continue;
+		reminders.push({
+			id: `portal:${lease.id}`,
+			kind: 'portal',
+			title: `Gemeldete Zählerstände prüfen: ${leaseTenantName(lease.tenants) || leaseLabel(lease)}`,
+			detail: `${pluralize(report.count, 'Zählerstand', 'Zählerstände')} aus dem Mieterportal, ${leaseLabel(lease)}`,
+			href: `/vertraege/${lease.id}/mieterportal`
+		});
+	}
+	if (arrears.length > 0) {
+		// An unassigned receipt or a ledger with no payment history calls for review.
+		// Keep the total and the link in sync with the filtered Mietkonto either way.
+		const pending =
+			unmatched > 0
+				? await pendingPaymentsByLease(
+						locals.db,
+						accountId,
+						arrears.map(({ leaseId, openSinceDate }) => ({
+							leaseId,
+							from: addDays(openSinceDate ?? date, -ADVANCE_DAYS)
+						})),
+						date,
+						leases
+					)
+				: null;
+		const review = pending?.size || arrears.some((balance) => !balance.lastPaymentDate);
+		const leaseCount = pluralize(arrears.length, 'Mietvertrag', 'Mietverträgen');
+		reminders.push({
+			id: 'arrears',
+			kind: 'arrears',
+			title: review ? `Zahlungseingänge bei ${leaseCount} prüfen` : `Rückstände bei ${leaseCount}`,
+			detail: arrears
+				.map((balance) => leases.find((lease) => lease.id === balance.leaseId))
+				.map((lease) => (lease ? leaseTenantName(lease.tenants) || leaseLabel(lease) : ''))
+				.filter(Boolean)
+				.join(' · '),
+			amount: arrears.reduce((sum, balance) => sum + balance.overdue, 0),
+			href: '/mietkonto?filter=rueckstaende'
+		});
+	}
+	if (unmatched > 0) {
+		reminders.push({
+			id: 'bank',
+			kind: 'bank',
+			title: `${pluralize(unmatched, 'Bankumsatz', 'Bankumsätze')} zuordnen`,
+			detail:
+				'Mietzahlungen und Ausgaben, die noch keinem Mietvertrag oder keiner Kostenart zugeordnet sind',
+			href: '/bank'
+		});
+	}
+	// A bank account whose newest transaction is over a month old: its statements are not loaded.
+	// One the Bankabruf fetches on its own needs nothing, unless its authorization ran out.
+	const now = new Date();
+	for (const bankAccount of bankAccounts) {
+		const connection = connections.find((row) => row.bankAccountId === bankAccount.id);
+		const fetching = connection !== undefined && connectionActive(connection, now);
+		if (fetching || role === 'viewer') continue;
+		if (connection?.sessionId) {
+			if (role !== 'owner') continue;
 			reminders.push({
 				id: `bank_import:${bankAccount.id}`,
 				kind: 'bank_import',
-				title: `Kontoauszug laden: ${bankAccount.name}`,
-				detail: latest
-					? `Der letzte Umsatz ist vom ${formatDate(latest)}.`
-					: 'Auf diesem Konto sind noch keine Umsätze.',
-				href: `/bank/import?konto=${encodeURIComponent(bankAccount.id)}`
+				title: `Bankabruf erneuern: ${bankAccount.name}`,
+				detail: 'Die Freigabe bei der Bank ist abgelaufen, neue Umsätze kommen nicht mehr an.',
+				href: `/bank/konten/${bankAccount.id}/abruf`
 			});
+			continue;
 		}
-		// A vacant unit asks for its lease; past five, one row leads to the rest.
-		for (const row of vacant.slice(0, VACANT_LISTED)) {
-			reminders.push({
-				id: `vacancy:${row.unit.id}`,
-				kind: 'vacancy',
-				title: `Mietvertrag anlegen: ${row.unit.name} · ${row.property.name}`,
-				detail: 'Die Einheit steht leer.',
-				href: `/vertraege/neu?unitId=${row.unit.id}`
-			});
-		}
-		// Neuvermietung has no section of its own: a letting is rare, so it shows up here while it
-		// matters, from the lease that ends until the Zusage.
-		for (const { unit, property, freeFrom } of suggestions) {
-			if (!freeFrom) continue;
-			reminders.push({
-				id: `letting:${unit.id}`,
-				kind: 'letting',
-				title: `Neuvermietung anlegen: ${lettingLabel({ unit, property })}`,
-				detail: `Frei ab ${formatDate(freeFrom)}. Sammle Interessenten und ihre Selbstauskunft.`,
-				href: `/vermietung/neu?unitId=${unit.id}`
-			});
-		}
-		for (const letting of lettings.filter((row) => row.closedAt === null)) {
-			reminders.push({
-				id: `letting:${letting.id}`,
-				kind: 'letting',
-				title: `Neuvermietung: ${lettingLabel(letting)}`,
-				detail: letting.total
-					? pluralize(letting.total, 'Mietinteressent', 'Mietinteressenten')
-					: 'Noch keine Mietinteressenten eingetragen.',
-				href: `/vermietung/${letting.id}`
-			});
-		}
-		if (vacant.length > VACANT_LISTED) {
-			reminders.push({
-				id: 'vacancy',
-				kind: 'vacancy',
-				title: `${pluralize(vacant.length - VACANT_LISTED, 'weitere Einheit', 'weitere Einheiten')} ohne Mietvertrag`,
-				href: '/objekte'
-			});
-		}
+		const latest = bankAccount.lastBookingDate;
+		if (bankAccount.fromProfile && !latest && !bankAccount.lastImportAt) continue;
+		if (latest && daysBetween(latest, date) <= STATEMENT_DAYS) continue;
+		reminders.push({
+			id: `bank_import:${bankAccount.id}`,
+			kind: 'bank_import',
+			title: `Kontoauszug laden: ${bankAccount.name}`,
+			detail: latest
+				? `Der letzte Umsatz ist vom ${formatDate(latest)}.`
+				: 'Auf diesem Konto sind noch keine Umsätze.',
+			href: `/bank/import?konto=${encodeURIComponent(bankAccount.id)}`
+		});
+	}
+	// A vacant unit asks for its lease; past five, one row leads to the rest.
+	for (const row of vacant.slice(0, VACANT_LISTED)) {
+		reminders.push({
+			id: `vacancy:${row.unit.id}`,
+			kind: 'vacancy',
+			title: `Mietvertrag anlegen: ${row.unit.name} · ${row.property.name}`,
+			detail: 'Die Einheit steht leer.',
+			href: `/vertraege/neu?unitId=${row.unit.id}`
+		});
+	}
+	// Neuvermietung has no section of its own: a letting is rare, so it shows up here while it
+	// matters, from the lease that ends until the Zusage.
+	for (const { unit, property, freeFrom } of suggestions) {
+		if (!freeFrom || role === 'viewer') continue;
+		reminders.push({
+			id: `letting:${unit.id}`,
+			kind: 'letting',
+			title: `Neuvermietung anlegen: ${lettingLabel({ unit, property })}`,
+			detail: `Frei ab ${formatDate(freeFrom)}. Sammle Interessenten und ihre Selbstauskunft.`,
+			href: `/vermietung/neu?unitId=${unit.id}`
+		});
+	}
+	for (const letting of lettings.filter((row) => row.closedAt === null)) {
+		reminders.push({
+			id: `letting:${letting.id}`,
+			kind: 'letting',
+			title: `Neuvermietung: ${lettingLabel(letting)}`,
+			detail: letting.total
+				? pluralize(letting.total, 'Mietinteressent', 'Mietinteressenten')
+				: 'Noch keine Mietinteressenten eingetragen.',
+			href: `/vermietung/${letting.id}`
+		});
+	}
+	if (vacant.length > VACANT_LISTED) {
+		reminders.push({
+			id: 'vacancy',
+			kind: 'vacancy',
+			title: `${pluralize(vacant.length - VACANT_LISTED, 'weitere Einheit', 'weitere Einheiten')} ohne Mietvertrag`,
+			href: '/objekte'
+		});
 	}
 	return {
 		today: date,
 		months,
 		reminders,
-		firstRun: settingUp ? firstRun : null,
+		firstRun,
 		template: template
 			? {
 					key: template.key,
@@ -334,15 +351,21 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 				}
 			: null,
 		editing,
-		// The banner at the top: the deadlines of the next two weeks and those overdue, at least the
-		// next one, at most three. The whole list is on /fristen.
+		// Keep all urgent dates, or the next date including ties. Even deliveries for the
+		// same statement are distinct reminders, each with its own link and reminder date.
 		upcoming: deadlines
-			.filter(
-				(deadline, index) =>
-					index === 0 || deadline.overdue || daysBetween(date, deadline.date) <= 14
-			)
-			.slice(0, 3),
+			.filter(({ date: due }) => due === deadlines[0].date || daysBetween(date, due) <= 14)
+			.map((deadline) =>
+				deadline.kind === 'statement' && deadline.leaseId
+					? { ...deadline, href: `${deadline.href}#zustellung-${deadline.leaseId}` }
+					: deadline
+			),
 		editingExpenses,
+		statementTasks: await statementTasks(
+			locals.db,
+			locals.user,
+			url.searchParams.get('abrechnung')
+		),
 		open: tasks.open,
 		done: tasks.done,
 		// Archived properties only for the task in the edit dialog that is linked to one.

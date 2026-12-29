@@ -13,11 +13,19 @@ description: "Wie du deinen Mietern über einen geheimen Link ihre Nebenkostenab
 
 - **Drucken:** Der QR-Code passt auf einen Brief, etwa zur nächsten Abrechnung oder bei der Schlüsselübergabe.
 - **Als E-Mail vorbereiten:** öffnet dein E-Mail-Programm mit einem fertigen Text an den Mieter.
-- **Link kopieren:** zum Einfügen in einen Messenger.
+- **Link kopieren:** zum Einfügen in einen Messenger. **Kopiert** bestätigt das Kopieren des angezeigten Links. Falls der Browser das Kopieren blockiert, kopiere den markierten Link über das Kontextmenü. Einen Ersatzlink musst du erneut kopieren.
 
-Der Link wird nur in diesem Moment angezeigt, weil mietkartei ihn nur verschlüsselt speichert. Brauchst du ihn später noch einmal, erstellst du mit **Neuen Link erstellen** einen neuen; der alte gilt dann nicht mehr. **Link sperren** beendet das Portal sofort.
+Du siehst den Link nur beim Erstellen. mietkartei speichert davon nur einen Prüfwert. Solange die Zugangsfrist läuft, kannst du den Link mit **Neuen Link erstellen** ersetzen. Der alte Link gilt dann nicht mehr. Mit **Link sperren** beendest du den Zugang sofort.
 
-Der Link gilt, solange der Mietvertrag läuft, und noch zwölf Monate nach seinem Ende. So erreicht die letzte Abrechnung auch ausgezogene Mieter.
+Der Link gilt, solange der Mietvertrag läuft, und noch zwölf Monate nach seinem Ende. Endet der Mietvertrag am 15. Juli 2025, kannst du bis einschließlich 15. Juli 2026 einen Link erstellen oder ersetzen. Auch ein neuer Link gilt nur bis zu diesem Tag. Ab dem 16. Juli 2026 können die Mieter das Portal nicht mehr öffnen. Du kannst einen vorhandenen Link weiterhin mit **Link sperren** entfernen.
+
+### Nach Ablauf der Zugangsfrist
+
+Schicke Abrechnungen und Dokumente beispielsweise per Post. Beantworte offene Rückfragen und Einwendungen direkt und vereinbare bei Bedarf einen Termin zur Belegeinsicht. Die Mieter können auch freigegebene Belege nicht mehr über das Portal abrufen.
+
+Im Reiter **Mieterportal** bleiben die bisherigen Anliegen, Antworten und Meldungen erhalten. Mit **Antwort im Portal speichern** trägst du deine Antwort für die Mieter ein und erledigst die Erinnerung unter **Aufgaben**. Die App verschickt die Antwort nicht. Eine Freigabe verlängert die Zugangsfrist nicht.
+
+Änderst du das Vertragsende, können die Mieter wieder Zugang erhalten. Dann sehen alle Personen mit einem gültigen Link auch deine in der Zwischenzeit gespeicherten Antworten sowie freigegebene Belege und Dokumente. Der alte Link kann wieder gültig werden. Mit **Link sperren** verhinderst du das auch nach Ablauf der Zugangsfrist.
 
 ## 2. Was die Mieter sehen
 
@@ -26,6 +34,14 @@ Der Link gilt, solange der Mietvertrag läuft, und noch zwölf Monate nach seine
 - **Meldungen:** ihre Schadensmeldungen mit dem Stand „in Bearbeitung“ oder „erledigt“ und die Zählerstände, die du noch nicht übernommen hast.
 
 Mietkonto, einzelne Zahlungen und interne Notizen bleiben privat.
+
+### Von der Abrechnung ins Portal
+
+Öffne in der [Nebenkostenabrechnung](nebenkostenabrechnung.md) beim Mietvertrag **Belege und Anliegen im Mieterportal**. Der Link erscheint erst, wenn du den Zugang dieser Fassung eingetragen hast. Bei einem Mieterwechsel führt er zum Vertrag der jeweiligen Mietpartei. Die Zahl der offenen Anliegen gilt nur für diese Fassung. Eine Korrektur ersetzt sie im Portal erst, wenn du auch den Zugang der Korrektur für diesen Vertrag eingetragen hast.
+
+Mit **Portalzugang prüfen** gelangst du zum Link für die Mieter. **Portallink erstellt** sagt dir, dass ein Link vorhanden ist. Ob die Mieter ihn erhalten haben, weiß die App nicht. Fehlt der Link oder ist die Zugangsfrist abgelaufen, können die Mieter auch freigegebene Dateien und deine Antworten nicht abrufen.
+
+In der Demo kannst du direkt nach **Link erstellen** oder **Neuen Link erstellen** die **Mieteransicht der Demo öffnen**. Bleib dafür im selben Browser in der Demo angemeldet. Gib den Link nicht weiter.
 
 ### Anliegen zur Abrechnung beantworten
 
