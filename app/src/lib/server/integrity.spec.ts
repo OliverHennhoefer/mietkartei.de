@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { associationStatements, expenses, taxSelfUse, taxYears } from './db/schema';
+import {
+	associationStatements,
+	expenses,
+	instalmentAgreements,
+	taxSelfUse,
+	taxYears
+} from './db/schema';
 import { integrityProblems } from './integrity';
-import { seedUnit, testDatabase } from './testing';
+import { seedLease, seedUnit, testDatabase } from './testing';
 
 describe('integrityProblems tax allocation checks', () => {
 	it('accepts valid private-use, § 82b spread, and rental-share rows', async () => {
 		const db = await testDatabase();
 		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, { startDate: '2025-01-01' });
 		await db.insert(taxSelfUse).values({
 			accountId: 'a',
 			unitId,
@@ -44,12 +51,47 @@ describe('integrityProblems tax allocation checks', () => {
 			year: 2025,
 			rentalShare: 75
 		});
+		await db.insert(instalmentAgreements).values([
+			{
+				accountId: 'a',
+				leaseId,
+				chargeId: 'c1',
+				rentMonth: '2025-01',
+				chargeDueDate: '2025-01-03',
+				chargeAmount: 80000,
+				designatedAtStart: 0,
+				amount: 80000,
+				startDate: '2025-01-10',
+				endDate: '2025-02-10',
+				terms: [
+					{ dueDate: '2025-01-20', amount: 40000 },
+					{ dueDate: '2025-02-05', amount: 40000 }
+				]
+			},
+			{
+				accountId: 'a',
+				leaseId,
+				chargeId: 'c2',
+				rentMonth: '2025-02',
+				chargeDueDate: '2025-02-03',
+				chargeAmount: 80000,
+				designatedAtStart: 10000,
+				amount: 70000,
+				startDate: '2025-02-10',
+				endDate: null,
+				terms: [
+					{ dueDate: '2025-02-20', amount: 35000 },
+					{ dueDate: '2025-03-05', amount: 35000 }
+				]
+			}
+		]);
 		expect(await integrityProblems(db)).toEqual([]);
 	});
 
-	it('flags invalid private-use date ranges, § 82b invariants, and rental_share bounds', async () => {
+	it('flags invalid private-use date ranges, § 82b invariants, rental_share bounds, and instalment agreements', async () => {
 		const db = await testDatabase();
 		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, { startDate: '2025-01-01' });
 		await db.insert(taxSelfUse).values({
 			accountId: 'a',
 			unitId,
@@ -98,6 +140,37 @@ describe('integrityProblems tax allocation checks', () => {
 			year: 2025,
 			rentalShare: 101
 		});
+		await db.insert(instalmentAgreements).values([
+			{
+				accountId: 'a',
+				leaseId,
+				chargeId: 'c1',
+				rentMonth: '2025-01',
+				chargeDueDate: '2025-01-15',
+				chargeAmount: 80000,
+				designatedAtStart: 0,
+				amount: 80000,
+				startDate: '2025-01-10',
+				endDate: '2025-02-20',
+				terms: [{ dueDate: '2025-01-20', amount: 80000 }]
+			},
+			{
+				accountId: 'a',
+				leaseId,
+				chargeId: 'c2',
+				rentMonth: '2025-02',
+				chargeDueDate: '2025-02-03',
+				chargeAmount: 80000,
+				designatedAtStart: 0,
+				amount: 80000,
+				startDate: '2025-02-10',
+				endDate: '2025-02-25',
+				terms: [
+					{ dueDate: '2025-02-20', amount: 40000 },
+					{ dueDate: '2025-03-05', amount: 40000 }
+				]
+			}
+		]);
 		const problems = await integrityProblems(db);
 		expect(problems).toEqual(
 			expect.arrayContaining([
@@ -110,7 +183,9 @@ describe('integrityProblems tax allocation checks', () => {
 					'association statements spread a non-positive or zero-share withdrawal'
 				),
 				expect.stringContaining('association statements have a rental share outside 0..100'),
-				expect.stringContaining('tax years have a rental share outside 0..100')
+				expect.stringContaining('tax years have a rental share outside 0..100'),
+				expect.stringContaining('instalment agreements have invalid dates, amounts or terms'),
+				expect.stringContaining('instalment agreements overlap on one lease')
 			])
 		);
 	});

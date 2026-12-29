@@ -16,7 +16,7 @@ import {
 	rentChanges
 } from './db/schema';
 import { deleteLease, leaseDeletion } from './deletion';
-import { createSettlement } from './deposit-settlements';
+import { createSettlement, settlementLedgerState } from './deposit-settlements';
 import { addDepositMovement } from './deposits';
 import { exportJson, type ExportData } from './export';
 import { recordAgreement } from './instalments';
@@ -308,6 +308,11 @@ describe('agreed rent instalments', () => {
 			amount: 180000
 		});
 		clock('2026-03-20');
+		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-10')).toEqual({
+			arrears: 20000,
+			instalmentReview: false,
+			backdatedAgreement: true
+		});
 		const input = { date: '2026-03-20', interest: 0, deductions: [], offsetArrears: true };
 		expect(
 			await createSettlement(db, contextA, leaseId, { ...input, date: '2026-03-10' })
@@ -317,6 +322,43 @@ describe('agreed rent instalments', () => {
 		).toMatchObject({ ok: true });
 		await check('2026-03-22', 0, null);
 		await check('2026-03-29', 60000, '2026-03-29');
+	});
+	it('blocks deposit settlement during instalmentReview even at zero overdue and without offsetArrears', async () => {
+		await agree([
+			{ dueDate: '2026-03-25', amount: 20000 },
+			{ dueDate: '2026-03-31', amount: 60000 }
+		]);
+		await pay(80000, '2026-02-04', '2026-02');
+		await addDepositMovement(db, contextA, {
+			leaseId,
+			date: start,
+			kind: 'received',
+			amount: 180000
+		});
+		// A designated payment reversed on the same day leaves overdue at 0 while triggering instalmentReview.
+		await pay(10000, '2026-03-20', '2026-01');
+		await pay(-10000, '2026-03-20');
+		clock('2026-03-20');
+		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-20')).toEqual({
+			arrears: 0,
+			instalmentReview: true,
+			backdatedAgreement: false
+		});
+		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-10')).toEqual({
+			arrears: 0,
+			instalmentReview: true,
+			backdatedAgreement: true
+		});
+		for (const date of ['2026-03-20', '2026-03-10'] as const) {
+			expect(
+				await createSettlement(db, contextA, leaseId, {
+					date,
+					interest: 0,
+					deductions: [],
+					offsetArrears: false
+				})
+			).toMatchObject({ ok: false });
+		}
 	});
 });
 

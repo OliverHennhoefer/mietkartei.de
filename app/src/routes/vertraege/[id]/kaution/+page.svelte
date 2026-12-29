@@ -76,7 +76,10 @@
 	const preview = $derived.by(() => {
 		const available = data.summary.held + cents(interestInput);
 		const deducted = amountInputs.slice(0, rows).reduce((sum, input) => sum + cents(input), 0);
-		const offset = offsetArrears ? Math.min(arrears, Math.max(0, available - deducted)) : 0;
+		const offset =
+			offsetArrears && !data.backdatedAgreement
+				? Math.min(arrears, Math.max(0, available - deducted))
+				: 0;
 		return { available, deducted, offset, payout: available - deducted - offset };
 	});
 	const settlementPdf = $derived(`/vertraege/${data.lease.id}/kaution/abrechnung`);
@@ -263,89 +266,107 @@
 	{#if settleRefused?.message}
 		<Alert tone="danger"><p>{settleRefused.message}</p></Alert>
 	{/if}
-	<form method="POST" action="?/settle" class="card form" use:enhance>
-		<Field label="Datum der Abrechnung" error={settleErrors.date}>
-			<input
-				name="date"
-				type="date"
-				defaultValue={settleValues.date ?? data.settleDate}
-				max={data.today}
-				onchange={changeDate}
-				aria-invalid={settleErrors.date ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		<Field
-			label="Zinsen bis heute (optional)"
-			error={settleErrors.interest}
-			hint="Zinsen, die noch nicht als Bewegung gebucht sind (§ 551 Abs. 3 BGB)."
-		>
-			<input
-				name="interest"
-				bind:value={interestInput}
-				inputmode="decimal"
-				placeholder="0"
-				aria-invalid={settleErrors.interest ? 'true' : undefined}
-			/>
-		</Field>
-		<fieldset class="deductions form-wide">
-			<legend>Einbehalte</legend>
-			{#each Array.from({ length: rows }, (_, index) => index + 1) as row (row)}
-				<div class="deduction">
-					<Field label="Grund" error={settleErrors[`label${row}`]}>
-						<input
-							name="label{row}"
-							defaultValue={settleValues[`label${row}`] ?? ''}
-							placeholder="z. B. Reparatur der Badtür laut Übergabeprotokoll"
-							aria-invalid={settleErrors[`label${row}`] ? 'true' : undefined}
-						/>
-					</Field>
-					<Field label="Betrag" error={settleErrors[`amount${row}`]}>
-						<input
-							name="amount{row}"
-							bind:value={amountInputs[row - 1]}
-							inputmode="decimal"
-							placeholder="0"
-							aria-invalid={settleErrors[`amount${row}`] ? 'true' : undefined}
-						/>
-					</Field>
-				</div>
-			{/each}
-			{#if rows < data.maxDeductions}
-				<button type="button" class="secondary small" onclick={() => (addedRows += 1)}
-					>Weiterer Einbehalt</button
+	{#if data.instalmentReview}
+		<Alert tone="warning">
+			<p>
+				<strong>Ratenvereinbarung prüfen.</strong> Der Mietrückstand ist vorläufig. Prüfe
+				Mietverlauf, Zahlungszuordnung und Vereinbarung im Mietkonto, bevor du die Kaution
+				abrechnest.
+				<a href="/vertraege/{data.lease.id}/mietkonto#ratenvereinbarung">Ratenvereinbarung prüfen</a
 				>
+			</p>
+		</Alert>
+	{:else}
+		<form method="POST" action="?/settle" class="card form" use:enhance>
+			<Field label="Datum der Abrechnung" error={settleErrors.date}>
+				<input
+					name="date"
+					type="date"
+					defaultValue={settleValues.date ?? data.settleDate}
+					max={data.today}
+					onchange={changeDate}
+					aria-invalid={settleErrors.date ? 'true' : undefined}
+					required
+				/>
+			</Field>
+			<Field
+				label="Zinsen bis heute (optional)"
+				error={settleErrors.interest}
+				hint="Zinsen, die noch nicht als Bewegung gebucht sind (§ 551 Abs. 3 BGB)."
+			>
+				<input
+					name="interest"
+					bind:value={interestInput}
+					inputmode="decimal"
+					placeholder="0"
+					aria-invalid={settleErrors.interest ? 'true' : undefined}
+				/>
+			</Field>
+			<fieldset class="deductions form-wide">
+				<legend>Einbehalte</legend>
+				{#each Array.from({ length: rows }, (_, index) => index + 1) as row (row)}
+					<div class="deduction">
+						<Field label="Grund" error={settleErrors[`label${row}`]}>
+							<input
+								name="label{row}"
+								defaultValue={settleValues[`label${row}`] ?? ''}
+								placeholder="z. B. Reparatur der Badtür laut Übergabeprotokoll"
+								aria-invalid={settleErrors[`label${row}`] ? 'true' : undefined}
+							/>
+						</Field>
+						<Field label="Betrag" error={settleErrors[`amount${row}`]}>
+							<input
+								name="amount{row}"
+								bind:value={amountInputs[row - 1]}
+								inputmode="decimal"
+								placeholder="0"
+								aria-invalid={settleErrors[`amount${row}`] ? 'true' : undefined}
+							/>
+						</Field>
+					</div>
+				{/each}
+				{#if rows < data.maxDeductions}
+					<button type="button" class="secondary small" onclick={() => (addedRows += 1)}
+						>Weiterer Einbehalt</button
+					>
+				{/if}
+			</fieldset>
+			<input type="hidden" name="shownArrears" value={arrears} />
+			{#if arrears > 0 && data.backdatedAgreement}
+				<p class="muted small form-wide">
+					Mit einer Ratenvereinbarung lässt sich der Mietrückstand nur zum heutigen Datum
+					verrechnen.
+				</p>
+			{:else if arrears > 0}
+				<label class="inline form-wide">
+					<input type="checkbox" name="offsetArrears" bind:checked={offsetArrears} />
+					Mietrückstand von {formatCents(arrears)} mit der Kaution verrechnen
+				</label>
 			{/if}
-		</fieldset>
-		<input type="hidden" name="shownArrears" value={arrears} />
-		{#if arrears > 0}
-			<label class="inline form-wide">
-				<input type="checkbox" name="offsetArrears" bind:checked={offsetArrears} />
-				Mietrückstand von {formatCents(arrears)} mit der Kaution verrechnen
-			</label>
-		{/if}
-		<p class="preview form-wide" aria-live="polite">
-			Kaution <Money cents={preview.available} />
-			{#if preview.deducted > 0}− Einbehalte <Money cents={preview.deducted} />{/if}
-			{#if preview.offset > 0}− Rückstand <Money cents={preview.offset} />{/if}
-			= Auszahlung <strong><Money cents={preview.payout} /></strong>
-		</p>
-		{#if data.missingBank && preview.offset > 0 && arrears > preview.offset}
-			<div class="form-wide">
-				<Alert tone="warning"
-					><p>
-						Mietkonto oder Kontoinhaber fehlt. Das Schreiben enthält keine IBAN und keinen GiroCode.
-						{#if data.role === 'owner'}<a href="/vertraege/{data.lease.id}#mietkonto"
-								>Mietkonto wählen</a
-							>{/if}
-					</p></Alert
-				>
+			<p class="preview form-wide" aria-live="polite">
+				Kaution <Money cents={preview.available} />
+				{#if preview.deducted > 0}− Einbehalte <Money cents={preview.deducted} />{/if}
+				{#if preview.offset > 0}− Rückstand <Money cents={preview.offset} />{/if}
+				= Auszahlung <strong><Money cents={preview.payout} /></strong>
+			</p>
+			{#if data.missingBank && preview.offset > 0 && arrears > preview.offset}
+				<div class="form-wide">
+					<Alert tone="warning"
+						><p>
+							Mietkonto oder Kontoinhaber fehlt. Das Schreiben enthält keine IBAN und keinen
+							GiroCode.
+							{#if data.role === 'owner'}<a href="/vertraege/{data.lease.id}#mietkonto"
+									>Mietkonto wählen</a
+								>{/if}
+						</p></Alert
+					>
+				</div>
+			{/if}
+			<div class="form-actions">
+				<button type="submit">Kaution abrechnen</button>
 			</div>
-		{/if}
-		<div class="form-actions">
-			<button type="submit">Kaution abrechnen</button>
-		</div>
-	</form>
+		</form>
+	{/if}
 {/if}
 
 {#if creating}
