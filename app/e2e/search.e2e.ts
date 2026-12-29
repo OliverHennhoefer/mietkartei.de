@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { seedLease, seedRows, seedUser, signInAs } from './seed';
 
 const name = 'Bestand durchsuchen';
@@ -58,6 +58,37 @@ test('search stays out of the URL and jumps to a lease by keyboard', async ({ pa
 	await expect(dialog).toBeHidden();
 	await page.goBack();
 	await expect(page).toHaveURL(/\/objekte$/);
+});
+
+test('reopening before the native close event aborts the previous search and starts empty', async ({
+	page
+}) => {
+	await page.goto('/mieter');
+	await expect(page.getByRole('link', { name })).toHaveAttribute('aria-haspopup', 'dialog');
+	await page.keyboard.press('Control+k');
+	const dialog = page.getByRole('dialog', { name });
+	const field = dialog.getByRole('searchbox');
+	const pending = Promise.withResolvers<Route>();
+	await page.route('**/suche', (route) => pending.resolve(route), { times: 1 });
+	await field.fill('Müller');
+	const route = await pending.promise;
+
+	// Dispatch both shortcuts in one task so the browser cannot deliver close in between.
+	await dialog.evaluate(async (element) => {
+		const closed = new Promise((resolve) =>
+			element.addEventListener('close', resolve, { once: true })
+		);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
+		await closed;
+	});
+	await route.continue();
+	expect(await route.request().response()).toBeNull();
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue('');
+	await expect(dialog.getByRole('status')).toContainText('Gib mindestens');
+	await page.keyboard.press('Escape');
+	await expect(page.locator('dialog input[name="query"]')).toHaveCount(0);
 });
 
 test('the mobile header finds a payment and keeps the menu usable for a viewer', async ({

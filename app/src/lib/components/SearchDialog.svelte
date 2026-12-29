@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
-	import { tick } from 'svelte';
+	import { flushSync, tick } from 'svelte';
 	import Icon from './Icon.svelte';
 	import PortfolioSearch from './PortfolioSearch.svelte';
 
@@ -23,7 +23,15 @@
 		void tick().then(() => dialog.querySelector('input')?.focus());
 	}
 
-	afterNavigate(() => dialog.close());
+	function close() {
+		if (!dialog.open) return;
+		dialog.close();
+		// The native close event is queued and can arrive after the next shortcut.
+		// Destroy this form now, even if the dialog reopens in the same turn.
+		flushSync(() => (active = false));
+	}
+
+	afterNavigate(close);
 </script>
 
 <svelte:window
@@ -33,7 +41,7 @@
 		if (dialog.open && event.key === 'Escape') {
 			// A search input would otherwise clear its value on the first Escape.
 			event.preventDefault();
-			dialog.close();
+			close();
 		}
 	}}
 />
@@ -42,17 +50,15 @@
 	bind:this={dialog}
 	class="form-dialog mobile-fullscreen"
 	aria-labelledby={id}
-	onclose={() => (active = false)}
-	onclick={(event) => event.target === dialog && dialog.close()}
+	oncancel={(event) => {
+		event.preventDefault();
+		close();
+	}}
+	onclick={(event) => event.target === dialog && close()}
 >
 	<div class="dialog-head">
 		<h2 {id}>Bestand durchsuchen</h2>
-		<button
-			type="button"
-			class="icon-button"
-			aria-label="Suche schließen"
-			onclick={() => dialog.close()}
-		>
+		<button type="button" class="icon-button" aria-label="Suche schließen" onclick={close}>
 			<Icon name="close" size={20} />
 		</button>
 	</div>
