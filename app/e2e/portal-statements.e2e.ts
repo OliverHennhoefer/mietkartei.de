@@ -89,6 +89,10 @@ test('a tenant objects to one line, receives an answer and can only open a relea
 	await page.getByRole('button', { name: 'Link erstellen' }).click();
 	const link = await page.getByLabel('Link zum Mieterportal').inputValue();
 	await expect(page.getByRole('link', { name: /Mieteransicht der Demo/ })).toHaveCount(0);
+	await expect(card.getByText(/Alle Personen mit dem Link zu diesem Mietvertrag/)).toBeVisible();
+	expect(new URL(page.url()).searchParams.get('abrechnung')).toBe(statementId);
+	await page.getByRole('link', { name: 'Mieterportal', exact: true }).click();
+	await expect(card.getByText('Belegeinsicht', { exact: true })).toBeHidden();
 	const context = await browser.newContext({
 		storageState: { cookies: [], origins: [] },
 		viewport: { width: 360, height: 800 }

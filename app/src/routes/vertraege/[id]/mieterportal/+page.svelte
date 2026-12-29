@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -30,6 +31,12 @@
 				)}`
 			: ''
 	);
+	// A named action replaces the query, even without JavaScript. Keep the selected
+	// version only if it was delivered to this lease.
+	const statementQuery = $derived.by(() => {
+		const id = page.url.searchParams.get('abrechnung');
+		return data.statements.some((entry) => entry.statementId === id) ? `&abrechnung=${id}` : '';
+	});
 	const shared = $derived(data.documents.filter((document) => document.shared).length);
 
 	let copied = $state(false);
@@ -99,11 +106,11 @@
 	{/if}
 	{#if !viewer}
 		<div class="toolbar">
-			<form method="POST" action="?/link" use:enhance>
+			<form method="POST" action="?/link{statementQuery}" use:enhance>
 				<button type="submit">{data.link ? 'Neuen Link erstellen' : 'Link erstellen'}</button>
 			</form>
 			{#if data.link}
-				<form method="POST" action="?/revoke" use:enhance>
+				<form method="POST" action="?/revoke{statementQuery}" use:enhance>
 					<button type="submit" class="secondary">Link sperren</button>
 				</form>
 			{/if}
