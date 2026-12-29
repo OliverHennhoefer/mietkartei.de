@@ -74,26 +74,55 @@ test('opens the actual deadline period and keeps its property when the first bil
 
 test('dismissals distinguish two vacant units with the same name', async ({ page }) => {
 	const year = Number(berlinToday().slice(0, 4)) - 1;
-	const { propertyId } = await seedLease(page.request, { lease: { startDate: `${year}-01-01` } });
+	const periodStart = `${year}-01-01`;
+	const periodEnd = `${year}-12-31`;
+	const { propertyId } = await seedLease(page.request, { lease: { startDate: periodStart } });
 	const vacant = { propertyId, name: 'Zimmer', kind: 'apartment', floorArea: 16 };
 	const { ids } = await seedRows(page.request, 'units', [vacant, vacant]);
-	await createDraft(page, propertyId, `${year}-01-01`, `${year}-12-31`);
+	// Only properties with a bill can be selected in the draft dialog.
+	const suffix = propertyId.slice(0, 8);
+	const {
+		ids: [allocationKeyId]
+	} = await seedRows(page.request, 'allocationKeys', [{ name: `Fläche ${suffix}`, kind: 'area' }]);
+	const {
+		ids: [categoryId]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: `Grundsteuer ${suffix}`, betrkvItem: 1, allocable: true, allocationKeyId }
+	]);
+	await seedRows(page.request, 'costItems', [
+		{
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			periodStart,
+			periodEnd,
+			description: 'Grundsteuer',
+			amount: 9600,
+			allocable: true
+		}
+	]);
+	await createDraft(page, propertyId, periodStart, periodEnd);
 	const warnings = page
 		.getByRole('listitem')
 		.filter({ hasText: 'Zimmer hatte im Zeitraum keinen Mietvertrag' });
 	await expect(warnings).toHaveCount(2);
-	const first = warnings.filter({ has: page.locator(`a[href$="/einheiten/${ids[0]}"]`) });
-	const saved = page.waitForResponse('**/hinweise');
-	await first.getByRole('button', { name: 'Hinweis ausblenden' }).press('Enter');
-	await saved;
-	await page.reload();
-	await expect(first).toHaveCount(0);
-	await expect(warnings.getByRole('link')).toHaveAttribute(
-		'href',
-		`/objekte/${propertyId}/einheiten/${ids[1]}`
-	);
-	await page.getByRole('button', { name: 'wieder anzeigen' }).click();
-	await expect(warnings).toHaveCount(2);
+	for (const [id, otherId] of [ids, [...ids].reverse()]) {
+		const warning = warnings.filter({ has: page.locator(`a[href$="/einheiten/${id}"]`) });
+		const saved = page.waitForResponse('**/hinweise');
+		await warning.getByRole('button', { name: 'Hinweis ausblenden' }).press('Enter');
+		await saved;
+		await page.reload();
+		await expect(warning).toHaveCount(0);
+		await expect(warnings.getByRole('link')).toHaveAttribute(
+			'href',
+			`/objekte/${propertyId}/einheiten/${otherId}`
+		);
+		const restored = page.waitForResponse('**/hinweise');
+		await page.getByRole('button', { name: 'wieder anzeigen' }).click();
+		await restored;
+		await page.reload();
+		await expect(warnings).toHaveCount(2);
+	}
 });
 
 // One property with one apartment of 72,5 m² rented all of last year at 600 € rent plus 150 + 50 €
