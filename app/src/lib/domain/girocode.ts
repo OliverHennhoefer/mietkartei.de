@@ -24,7 +24,7 @@ export type GiroCodeInput = {
 	purpose: string;
 };
 
-const MAX_NAME = 70;
+export const MAX_GIROCODE_NAME = 70;
 const MAX_PURPOSE = 140;
 /** The whole payload, in UTF-8 bytes. */
 const MAX_PAYLOAD_BYTES = 331;
@@ -53,7 +53,7 @@ const utf8Length = (text: string) => new TextEncoder().encode(text).length;
  */
 export function giroCode(input: GiroCodeInput): GiroCode | undefined {
 	const iban = normalizeIban(input.iban);
-	const name = cut(normalizeText(input.name), MAX_NAME);
+	const name = cut(normalizeText(input.name), MAX_GIROCODE_NAME);
 	if (!iban || !IBAN.test(iban) || !name) return undefined;
 	if (!Number.isInteger(input.amount) || input.amount <= 0 || input.amount > MAX_AMOUNT) {
 		return undefined;

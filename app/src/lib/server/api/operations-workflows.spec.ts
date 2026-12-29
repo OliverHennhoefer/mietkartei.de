@@ -160,6 +160,33 @@ describe('workflow tools', () => {
 		await expect(call('get_statement', { id })).rejects.toMatchObject({ status: 404 });
 	});
 
+	it('binds payment instructions to a supplied recipient version without requiring one for manual settlement', async () => {
+		await seedCostItem(db, 'a', ids.propertyId, { amount: 300000 });
+		const { id } = await call('create_statement', {
+			propertyId: ids.propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		const bank = {
+			id: 'own-private-bank',
+			accountId: 'a',
+			name: 'Mieten',
+			holder: 'Erika Muster',
+			iban: 'DE02120300000000202051'
+		};
+		await db.insert(bankAccounts).values(bank);
+		const preview = await call('get_statement', { id });
+		expect(preview.paymentPreviews).toMatchObject({
+			[ids.leaseId]: { destination: { kind: 'transfer', holder: bank.holder, iban: bank.iban } }
+		});
+		expect(JSON.stringify(preview)).not.toContain(bank.id);
+		await db.update(bankAccounts).set({ holder: '' });
+		await expect(
+			call('approve_statement', { id, recipientVersion: preview.recipientVersion })
+		).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Zahlungsangaben') });
+		expect(await call('approve_statement', { id })).toMatchObject({ approved: true });
+	});
+
 	it('accepts only a current review of all affected letters through the statement API', async () => {
 		await db.update(leases).set({ endDate: '2025-06-30' }).where(eq(leases.id, ids.leaseId));
 		const nextId = await seedLease(db, 'a', ids.unitId, {

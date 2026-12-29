@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, formatDate, today } from '../dates';
 import { formatArea } from '../format';
 import { computeStatement, type LeaseStatement } from '../domain/statement';
+import { paymentGroups } from '../domain/statement-payment';
 import type { Database } from './db';
 import {
 	allocationKeyShares,
@@ -387,16 +388,98 @@ describe('loadStatementInput', () => {
 			.where(eq(properties.id, propertyId));
 		await db.update(leases).set({ rentBankAccountId: 'other' }).where(eq(leases.id, leaseIds.ogA));
 		const id = await draft(db, propertyId);
-		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		const review = (await getStatement(db, 'a', id))!;
+		const groups = paymentGroups(review.result.leases, review.paymentPreviews, false);
+		expect(groups.map((group) => group.destination)).toEqual(
+			expect.arrayContaining(
+				banks.map((bank) => ({ kind: 'transfer', holder: bank.holder, iban: bank.iban }))
+			)
+		);
+		expect(review.paymentPreviews[leaseIds.ogA]).toMatchObject({
+			amount: 10599,
+			destination: { holder: banks[1].holder }
+		});
+		expect(review.paymentPreviews[leaseIds.ogB]).toMatchObject({
+			amount: 4597,
+			destination: { holder: banks[0].holder }
+		});
+		expect(review.paymentPreviews[leaseIds.eg].destination).toBeNull();
+		await approveStatement(db, contextA, id, {
+			lateApprovalJustified: false,
+			note: null,
+			recipientVersion: review.recipientVersion!
+		});
 		await db.update(leases).set({ rentBankAccountId: null }).where(eq(leases.id, leaseIds.ogA));
+		await db
+			.update(bankAccounts)
+			.set({ holder: 'Neuer Name' })
+			.where(eq(bankAccounts.accountId, 'a'));
 		const a = (await getLeaseResult(db, 'a', id, leaseIds.ogA))!;
 		const b = (await getLeaseResult(db, 'a', id, leaseIds.ogB))!;
 		expect(a.landlord.name).toBe(b.landlord.name);
+		expect(a.paymentRoute).toBe('transfer');
+		expect(a.paymentSource).toBeUndefined();
+		expect(JSON.stringify(statementLetter(a))).toContain(
+			'an Erika Muster (IBAN DE89 3704 0044 0532 0130 00).'
+		);
+		expect((await getStatement(db, 'a', id))!.paymentPreviews).toEqual({});
 		expect(b.landlord).toMatchObject({ iban: banks[0].iban, paymentHolder: banks[0].holder });
 		const [code] = statementLetter(a).blocks!.flatMap((block) =>
 			'giroCode' in block ? [block.giroCode] : []
 		);
 		expect(code.payload.split('\n').slice(5, 7)).toEqual([banks[1].holder, banks[1].iban]);
+	});
+
+	it('groups only positive claims by the missing detail and never borrows a foreign account', async () => {
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		const id = await draft(db, propertyId);
+		const account = {
+			accountId: 'a',
+			name: 'Mieten',
+			iban: 'DE02120300000000202051',
+			holder: 'Erika'
+		};
+		await db.insert(bankAccounts).values({ ...account, accountId: 'b' });
+		const groups = async () => {
+			const view = (await getStatement(db, 'a', id, { bankLinks: true }))!;
+			return paymentGroups(view.result.leases, view.paymentPreviews, false);
+		};
+		const [missing] = await groups();
+		expect(missing.destination).toEqual({ kind: 'manual', issue: 'none' });
+		expect(missing.entries.map(({ lease }) => lease.leaseId).sort()).toEqual(
+			[leaseIds.ogA, leaseIds.ogB].sort()
+		);
+		await db.insert(bankAccounts).values({ ...account, id: 'migrated', holder: ' ' });
+		expect(await groups()).toMatchObject([
+			{ destination: { issue: 'holder' }, sharedBankId: 'migrated' }
+		]);
+		await db
+			.insert(bankAccounts)
+			.values({ ...account, id: 'extra', iban: 'DE89370400440532013000' });
+		expect(await groups()).toMatchObject([{ destination: { issue: 'unassigned' } }]);
+		await db
+			.update(leases)
+			.set({ rentBankAccountId: 'migrated' })
+			.where(eq(leases.id, leaseIds.ogA));
+		expect((await groups()).map(({ key }) => key).sort()).toEqual(['holder', 'unassigned']);
+		await db
+			.update(bankAccounts)
+			.set({ holder: 'Erika', iban: 'DE02120300000000202052' })
+			.where(eq(bankAccounts.id, 'migrated'));
+		expect((await groups()).map(({ key }) => key).sort()).toEqual(['iban', 'unassigned']);
+		await db
+			.update(bankAccounts)
+			.set({ holder: 'Doğan', iban: account.iban })
+			.where(eq(bankAccounts.id, 'migrated'));
+		expect((await groups()).map(({ key }) => key).sort()).toEqual(['spelling', 'unassigned']);
+		await db.update(bankAccounts).set({ holder: '' });
+		await db
+			.update(properties)
+			.set({ rentBankAccountId: 'extra' })
+			.where(eq(properties.id, propertyId));
+		const [combined] = await groups();
+		expect(combined.entries).toHaveLength(2);
+		expect(combined.sharedBankId).toBeUndefined();
 	});
 
 	it('does not subtract an early statement payout from the prepayments of the next year', async () => {
@@ -1115,7 +1198,7 @@ describe('paid prepayments', () => {
 			'Kosten gesamt 3.000,00\u00a0€, geleistete Vorauszahlungen 2.200,00\u00a0€: Nachzahlung 800,00\u00a0€.'
 		);
 		expect(paragraphs).toContain(
-			'Bitte überweisen Sie die Nachzahlung von 800,00\u00a0€ innerhalb von 30 Tagen nach Zugang dieser Abrechnung.'
+			'Die Nachzahlung von 800,00\u00a0€ ist innerhalb von 30 Tagen nach Zugang dieser Abrechnung fällig. Bitte stimmen Sie den Zahlungsweg mit uns ab.'
 		);
 	});
 
@@ -1129,6 +1212,14 @@ describe('paid prepayments', () => {
 			periodEnd: '2024-12-31'
 		});
 		if (!created.ok) throw new Error(created.message);
+		const review = (await getStatement(db, 'a', created.id))!;
+		expect(review.paymentPreviews[leaseId]).toMatchObject({
+			amount: 20000,
+			justifiedAmount: 80000
+		});
+		expect(
+			paymentGroups(review.result.leases, review.paymentPreviews, true)[0].entries[0].amount
+		).toBe(80000);
 		await approveStatement(db, contextA, created.id, { lateApprovalJustified: false, note: null });
 		const frozen = (await getLeaseResult(db, 'a', created.id, leaseId))!;
 		expect(frozen).toMatchObject({ balance: 80000, unpaidPrepayments: 20000, posted: 20000 });
@@ -1138,7 +1229,7 @@ describe('paid prepayments', () => {
 			'paragraph' in block ? [block.paragraph] : []
 		);
 		expect(paragraphs).toContain(
-			'Die Abrechnung erreicht Sie nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB); von der Nachzahlung verlangen wir nur die 200,00\u00a0€ Vorauszahlungen, die Sie nicht geleistet haben. Bitte überweisen Sie die Nachzahlung von 200,00\u00a0€ innerhalb von 30 Tagen nach Zugang dieser Abrechnung.'
+			'Die Abrechnung erreicht Sie nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB); von der Nachzahlung verlangen wir nur die 200,00\u00a0€ Vorauszahlungen, die Sie nicht geleistet haben. Die Nachzahlung von 200,00\u00a0€ ist innerhalb von 30 Tagen nach Zugang dieser Abrechnung fällig. Bitte stimmen Sie den Zahlungsweg mit uns ab.'
 		);
 	});
 
@@ -1274,7 +1365,12 @@ describe('approving a correction after the deadline', () => {
 			travelTo('2027-01-03');
 			const next = await createCorrection(db, contextA, id);
 			if (!next.ok) throw new Error(next.message);
-			expect((await getStatement(db, 'a', next.id))!.reviewPreviousDelivery).toBe(true);
+			const preview = (await getStatement(db, 'a', next.id))!;
+			expect(preview.reviewPreviousDelivery).toBe(true);
+			expect(paymentGroups(preview.result.leases, preview.paymentPreviews, false)).toEqual([]);
+			expect(
+				paymentGroups(preview.result.leases, preview.paymentPreviews, true)[0].entries[0].amount
+			).toBe(60000);
 			expect(await approveStatement(db, contextA, next.id, approval)).toMatchObject({
 				ok: false,
 				message: expect.stringContaining('Zustelldaten')
@@ -1283,6 +1379,12 @@ describe('approving a correction after the deadline', () => {
 			if (received) {
 				expect((await setDelivered(db, contextA, id, leaseId, '2026-12-30')).ok).toBe(true);
 				expect((await getStatement(db, 'a', next.id))!.reviewPreviousDelivery).toBe(false);
+				expect(
+					await approveStatement(db, contextA, next.id, {
+						...approval,
+						recipientVersion: preview.recipientVersion!
+					})
+				).toMatchObject({ ok: false, message: expect.stringContaining('Zahlungsangaben') });
 			}
 			expect(
 				(
@@ -1295,7 +1397,7 @@ describe('approving a correction after the deadline', () => {
 			const expected = received ? 60000 : 0;
 			const letter = (await getLeaseResult(db, 'a', next.id, leaseId))!;
 			expect(letter.posted).toBe(expected);
-			expect(JSON.stringify(statementLetter(letter)).includes('Bitte überweisen')).toBe(received);
+			expect(JSON.stringify(statementLetter(letter)).includes('Zahlungsweg')).toBe(received);
 			travelTo('2027-01-04');
 			expect(await setDelivered(db, contextA, next.id, leaseId, today())).toEqual({
 				ok: true,
@@ -1361,7 +1463,7 @@ describe('approving a correction after the deadline', () => {
 			'paragraph' in block ? [block.paragraph] : []
 		);
 		expect(paragraphs).toContain(
-			'Nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB) gilt das rechtzeitig abgerechnete Ergebnis. Bitte überweisen Sie die Nachzahlung von 105,99\u00a0€ innerhalb von 30 Tagen nach Zugang dieser Abrechnung.'
+			'Nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB) gilt das rechtzeitig abgerechnete Ergebnis. Die Nachzahlung von 105,99\u00a0€ ist innerhalb von 30 Tagen nach Zugang dieser Abrechnung fällig. Bitte stimmen Sie den Zahlungsweg mit uns ab.'
 		);
 
 		// A lower result still lowers the claim: a credit note of 730 € by area.
@@ -1388,6 +1490,12 @@ describe('approving a correction after the deadline', () => {
 	it('holds a correction delivered after the deadline to the version delivered in time', async () => {
 		// The 2025 statement reaches OG A in time on 15.06.2026 with +105,99 €.
 		travelTo('2026-06-15');
+		await db.insert(bankAccounts).values({
+			accountId: 'a',
+			name: 'Mieten',
+			iban: 'DE02120300000000202051',
+			holder: 'Erika Muster'
+		});
 		const { propertyId, leaseIds, category, key } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);
 		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
@@ -1427,10 +1535,9 @@ describe('approving a correction after the deadline', () => {
 		expect(await turnoverClaim(leaseIds.ogA)).toBe(10599);
 		const printable = (await getLeaseResult(db, 'a', correction.id, leaseIds.ogA))!;
 		expect(printable).toMatchObject({ balance: 16877, posted: 10599 });
-		const qr = statementLetter({
-			...printable,
-			landlord: { ...printable.landlord, iban: 'DE02120300000000202051' }
-		}).blocks!.flatMap((block) => ('giroCode' in block ? [block.giroCode.payload] : []));
+		const qr = statementLetter(printable).blocks!.flatMap((block) =>
+			'giroCode' in block ? [block.giroCode.payload] : []
+		);
 		expect(qr[0]).toContain('EUR105.99');
 		const reversal = (await chargesOf(db, leaseIds.ogA)).find(
 			(row) => row.referenceId === correction.id && row.amount === -6278
@@ -1922,7 +2029,7 @@ describe('statementLetter', () => {
 		);
 		// A Nachzahlung is due 30 days after the letter reached the tenant.
 		expect(paragraphs).toContain(
-			'Bitte überweisen Sie die Nachzahlung von 105,99\u00a0€ innerhalb von 30 Tagen nach Zugang dieser Abrechnung.'
+			'Die Nachzahlung von 105,99\u00a0€ ist innerhalb von 30 Tagen nach Zugang dieser Abrechnung fällig. Bitte stimmen Sie den Zahlungsweg mit uns ab.'
 		);
 		expect(paragraphs.some((p) => p.includes('nicht geleistet'))).toBe(false);
 		expect(letter.closing).toEqual(['Mit freundlichen Grüßen', '', 'Konto A']);
@@ -2202,9 +2309,13 @@ describe('statementLetter variants', () => {
 		);
 	});
 
-	it('names the landlord account for a Nachzahlung', () => {
+	it('preserves old frozen transfer requests with or without a printed account', () => {
+		expect(paragraphsOf({ ...base, paymentRoute: undefined })).toContain(
+			'Bitte überweisen Sie die Nachzahlung von 105,99\u00a0€ innerhalb von 30 Tagen nach Zugang dieser Abrechnung.'
+		);
 		const paragraphs = paragraphsOf({
 			...base,
+			paymentRoute: undefined,
 			landlord: { ...base.landlord, iban: 'DE02120300000000202051', bankName: 'Testbank' }
 		});
 		expect(paragraphs).toContain(
@@ -2212,13 +2323,14 @@ describe('statementLetter variants', () => {
 		);
 	});
 
-	it('adds a GiroCode for a Nachzahlung to the landlord account, and none without one', () => {
+	it('retains the original GiroCode for a historical letter with just the landlord and IBAN', () => {
 		const giroCodeOf = (statement: LeaseStatement) =>
 			statementLetter(statement).blocks!.flatMap((block) =>
 				'giroCode' in block ? [block.giroCode] : []
 			);
 		const [code] = giroCodeOf({
 			...base,
+			paymentRoute: undefined,
 			landlord: { ...base.landlord, iban: 'DE02 1203 0000 0000 2020 51' }
 		});
 		const lines = code.payload.split('\n');
@@ -2236,9 +2348,45 @@ describe('statementLetter variants', () => {
 		expect(code.lines).toContain('Betrag: 105,99\u00a0€');
 
 		expect(giroCodeOf({ ...base, landlord: { ...base.landlord, iban: null } })).toEqual([]);
-		const withIban = { ...base, landlord: { ...base.landlord, iban: 'DE02120300000000202051' } };
+		const withIban = {
+			...base,
+			paymentRoute: undefined,
+			landlord: { ...base.landlord, iban: 'DE02120300000000202051' }
+		};
 		expect(giroCodeOf({ ...withIban, balance: -500, posted: -500 })).toEqual([]);
 		expect(giroCodeOf({ ...withIban, posted: 0 })).toEqual([]);
+	});
+
+	it('never invents or shortens the beneficiary of a new payment request', () => {
+		const iban = 'DE02120300000000202051';
+		for (const holder of ['', '   ', null, undefined, 'Łukasz', '𐎀']) {
+			const letter = statementLetter({
+				...base,
+				paymentRoute: 'transfer',
+				landlord: { ...base.landlord, iban, paymentHolder: holder }
+			});
+			expect(JSON.stringify(letter)).toContain('Zahlungsweg');
+			expect(JSON.stringify(letter)).not.toMatch(/IBAN|überweisen|giroCode/);
+		}
+		const long = 'Erika '.repeat(15).trim();
+		const transfer: LeaseStatement = {
+			...base,
+			paymentRoute: 'transfer',
+			landlord: { ...base.landlord, iban, paymentHolder: long }
+		};
+		expect(JSON.stringify(statementLetter(transfer))).toContain(
+			`an ${long} (IBAN DE02 1203 0000 0000 2020 51)`
+		);
+		expect(JSON.stringify(statementLetter(transfer))).not.toContain('giroCode');
+		// A manual choice stays manual even if a later caller were to add complete bank details.
+		expect(JSON.stringify(statementLetter({ ...transfer, paymentRoute: 'manual' }))).not.toMatch(
+			/IBAN|überweisen|giroCode/
+		);
+		for (const posted of [0, -1000]) {
+			expect(JSON.stringify(statementLetter({ ...transfer, posted }))).not.toMatch(
+				/IBAN|überweisen|giroCode|Zahlungsweg/
+			);
+		}
 	});
 
 	it('says that nothing is owed when costs and prepayments match', () => {
@@ -2264,12 +2412,12 @@ describe('statementLetter variants', () => {
 		const unpaid = paragraphsOf({ ...base, unpaidPrepayments: 3000, posted: 3000 });
 		expect(unpaid.some((p) => p.includes('haben Sie 30,00\u00a0€ nicht geleistet'))).toBe(true);
 		expect(unpaid).toContain(
-			`${late}; von der Nachzahlung verlangen wir nur die 30,00\u00a0€ Vorauszahlungen, die Sie nicht geleistet haben. Bitte überweisen Sie die Nachzahlung von 30,00\u00a0€ innerhalb von 30 Tagen nach Zugang dieser Abrechnung.`
+			`${late}; von der Nachzahlung verlangen wir nur die 30,00\u00a0€ Vorauszahlungen, die Sie nicht geleistet haben. Die Nachzahlung von 30,00\u00a0€ ist innerhalb von 30 Tagen nach Zugang dieser Abrechnung fällig. Bitte stimmen Sie den Zahlungsweg mit uns ab.`
 		);
 
 		// A late correction keeps the result claimed in time.
 		expect(paragraphsOf({ ...base, posted: 5000 })).toContain(
-			'Nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB) gilt das rechtzeitig abgerechnete Ergebnis. Bitte überweisen Sie die Nachzahlung von 50,00\u00a0€ innerhalb von 30 Tagen nach Zugang dieser Abrechnung.'
+			'Nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB) gilt das rechtzeitig abgerechnete Ergebnis. Die Nachzahlung von 50,00\u00a0€ ist innerhalb von 30 Tagen nach Zugang dieser Abrechnung fällig. Bitte stimmen Sie den Zahlungsweg mit uns ab.'
 		);
 	});
 

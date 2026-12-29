@@ -30,6 +30,7 @@
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import RecipientAddress from './RecipientAddress.svelte';
 	import RecipientSpelling from './RecipientSpelling.svelte';
+	import PaymentReview from './PaymentReview.svelte';
 	import type { PageProps } from './$types';
 
 	// One statement: a draft (recomputed on every load, warnings as links to the fix, approval)
@@ -107,13 +108,21 @@
 		form && 'reversed' in form && typeof form.reversed === 'number' ? form.reversed : 0
 	);
 
+	let lateApprovalJustified = $derived(statement.lateApprovalJustified);
+	const draftClaim = (leaseId: string) => {
+		const preview = view.paymentPreviews[leaseId];
+		return lateApprovalJustified ? preview.justifiedAmount : preview.amount;
+	};
+	const claims = $derived(draft ? result.leases.map((lease) => draftClaim(lease.leaseId)) : []);
+	const charges = $derived(claims.reduce((sum, amount) => sum + Math.max(0, amount), 0));
+	const credits = $derived(claims.reduce((sum, amount) => sum + Math.max(0, -amount), 0));
 	const approvalMessage = $derived(
 		`Abrechnung ${view.periodLabel} für ${pluralize(property.leaseCount, 'Mietvertrag', 'Mietverträge')} freigeben? ` +
-			`Nachzahlungen ${formatCents(property.nachzahlungen)}, Guthaben ${formatCents(property.guthaben)}. ` +
+			`Nachzahlungen ${formatCents(charges)}, Guthaben ${formatCents(credits)}. ` +
 			'Die Ergebnisse werden eingefroren und auf den Mietkonten gebucht.'
 	);
 	const approveLabel = $derived(
-		`Freigeben: ${pluralize(property.leaseCount, 'Mietvertrag', 'Mietverträge')}, Nachzahlungen ${formatCents(property.nachzahlungen)}, Guthaben ${formatCents(property.guthaben)}`
+		`Freigeben: ${pluralize(property.leaseCount, 'Mietvertrag', 'Mietverträge')}, Nachzahlungen ${formatCents(charges)}, Guthaben ${formatCents(credits)}`
 	);
 </script>
 
@@ -401,7 +410,9 @@
 
 {#each result.leases as lease (lease.leaseId)}
 	{@const frozen = leaseResult(lease.leaseId)}
-	{@const effective = (lease.posted ?? lease.balance) - (frozen?.reversedOnDelivery ?? 0)}
+	{@const effective = draft
+		? draftClaim(lease.leaseId)
+		: (lease.posted ?? lease.balance) - (frozen?.reversedOnDelivery ?? 0)}
 	{@const reliefLines = lease.lines.filter((line) => line.taxRelief)}
 	<section class="lease card" aria-label="Mietvertrag {unitNames(lease)}">
 		<h3>
@@ -523,16 +534,6 @@
 			</div>
 		</details>
 
-		{#if draft && lease.balance > 0 && !lease.landlord.iban}
-			<Alert tone="warning"
-				><p>
-					Mietkonto oder Kontoinhaber fehlt. Diese Nachzahlung erscheint ohne IBAN und GiroCode.
-					{#if data.role === 'owner'}<a href="/vertraege/{lease.leaseId}#mietkonto"
-							>Mietkonto wählen</a
-						>{/if}
-				</p></Alert
-			>
-		{/if}
 		<p class="balance">
 			<strong>{balanceLabel(effective)}</strong>
 			{#if effective !== 0}
@@ -555,15 +556,14 @@
 					Um <Money cents={frozen.reversedOnDelivery} /> zugunsten des Mieters berichtigt. Die Abrechnung
 					ging nach dem {formatDate(lease.deadline)} zu (§ 556 Abs. 3 BGB).
 				</span>
-			{:else if lease.posted === 0 && lease.balance > 0}
+			{:else if effective === 0 && lease.balance > 0}
 				<br /><span class="muted small">
 					Nicht verlangt: Die Abrechnungsfrist war abgelaufen (§ 556 Abs. 3 BGB).
 				</span>
-			{:else if lease.posted !== null && lease.posted !== lease.balance}
+			{:else if effective !== lease.balance}
 				<br /><span class="muted small">
-					Verlangt: <Money cents={lease.posted} />; nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3
-					BGB) bleibt es beim rechtzeitig abgerechneten Ergebnis und den nicht geleisteten
-					Vorauszahlungen.
+					Nach Ablauf der Abrechnungsfrist (§ 556 Abs. 3 BGB) bleibt es beim rechtzeitig
+					abgerechneten Ergebnis und den nicht geleisteten Vorauszahlungen.
 				</span>
 			{/if}
 		</p>
@@ -699,6 +699,13 @@
 {/if}
 
 {#if draft}
+	<PaymentReview
+		leases={result.leases}
+		previews={view.paymentPreviews}
+		propertyId={view.property.id}
+		canManageBanks={canEdit && data.role === 'owner'}
+		justified={lateApprovalJustified}
+	/>
 	<h3>Freigabe</h3>
 	{#if view.blocking.length > 0}
 		<p>
@@ -735,11 +742,16 @@
 			<input type="hidden" name="roomEvidence" value={statement.roomEvidence ?? ''} />
 			{#if property.late}
 				<p class="late form-wide">
-					Die Abrechnungsfrist ist am {formatDate(property.deadline)} abgelaufen (§ 556 Abs. 3 BGB). Nachzahlungen
-					von Wohnraummietern werden nur gebucht, wenn du die Verspätung nicht zu vertreten hast.
+					Die Abrechnungsfrist ist am {formatDate(property.deadline)} abgelaufen (§ 556 Abs. 3 BGB). Bei
+					Wohnraum bleiben offene Vorauszahlungen und rechtzeitig abgerechnete Beträge berücksichtigt.
+					Weitere Nachzahlungen kannst du nur verlangen, wenn du die Verspätung nicht zu vertreten hast.
 				</p>
 				<label class="inline form-wide">
-					<input type="checkbox" name="lateApprovalJustified" />
+					<input
+						type="checkbox"
+						name="lateApprovalJustified"
+						bind:checked={lateApprovalJustified}
+					/>
 					Verspätung nicht zu vertreten
 				</label>
 			{/if}

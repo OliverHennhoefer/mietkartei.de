@@ -1,7 +1,7 @@
 import { parseRoomEvidence, reviewedParts, type RoomEvidence } from '../domain/room-evidence';
 import { roomLayouts } from './room-plans';
 import { leaseParty, partyColumns } from './lease-parties';
-import { rentAccounts, rentRecipient } from './bank/rent-account';
+import { rentAccounts, resolveRentAccount } from './bank/rent-account';
 import { mainFirst } from '../domain/addressee';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
@@ -20,6 +20,7 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type DateRange, type IsoDate } from '../dates';
 import type { Meter, Reading } from '../domain/consumption';
 import {
+	approvalClaim,
 	approveLease,
 	computeStatement,
 	DUE_DAYS,
@@ -39,6 +40,7 @@ import {
 } from '../domain/statement';
 import type { PrintableLeaseStatement } from '../domain/statement-letter';
 import { reconcileStatementCredits } from '../domain/statement-payouts';
+import { paymentDestination, type PaymentPreview } from '../domain/statement-payment';
 import { statementRecipient, type StatementRecipient } from '../domain/statement-recipient';
 import { sha256Hex } from '../encoding';
 import { pluralize } from '../format';
@@ -337,7 +339,7 @@ export async function loadStatementInput(
 
 	const statementLeases: StatementLease[] = leaseRows.map((lease) => ({
 		id: lease.id,
-		recipient: rentRecipient(banks, property, lease),
+		...resolveRentAccount(banks, property, lease),
 		kind: lease.kind,
 		roomId: unitIdSet.has(lease.unitId) ? lease.roomId : null,
 		startDate: lease.startDate,
@@ -690,6 +692,8 @@ export type StatementView = {
 	/** Exactly one recipient block per lease, keyed by lease id. */
 	recipients: Record<string, StatementRecipient>;
 	recipientVersion: string | null;
+	/** Amounts and destinations shown before approval, keyed by lease id. */
+	paymentPreviews: Record<string, PaymentPreview>;
 	/** The statement_results rows of an approved statement (empty for a draft). */
 	leaseResults: LeaseResultRow[];
 	/** The warnings that stop the approval. */
@@ -1125,25 +1129,49 @@ export async function saveHeating(
 	}
 }
 
-/** Bind the review to this draft and the parties and addresses seen before approval.
- * A correction always has a new id. */
-async function statementRecipients(row: StatementRow, leases: LeaseStatement[]) {
+/** Bind the review to this draft, its parties and addresses and both outcomes of a late
+ * approval. A correction always has a new id. */
+async function statementRecipients(
+	row: StatementRow,
+	leases: LeaseStatement[],
+	previousPostings?: Map<string, number>
+) {
 	const recipients = Object.fromEntries(
 		leases.map((lease) => [lease.leaseId, statementRecipient(lease)])
 	);
-	if (row.status !== 'draft') return { recipients, recipientVersion: null };
+	const paymentPreviews: Record<string, PaymentPreview> = {};
+	if (row.status !== 'draft') return { recipients, paymentPreviews, recipientVersion: null };
+	for (const lease of leases) {
+		const previousPosting = previousPostings?.get(lease.leaseId);
+		const amount = approvalClaim(lease, { previousPosting });
+		const justifiedAmount = approvalClaim(lease, { previousPosting, lateApprovalJustified: true });
+		paymentPreviews[lease.leaseId] = {
+			leaseId: lease.leaseId,
+			amount,
+			justifiedAmount,
+			destination:
+				amount > 0 || justifiedAmount > 0
+					? paymentDestination(lease.landlord, lease.paymentSource)
+					: null
+		};
+	}
 	// Keep the order of parties within each letter. The query order of leases is irrelevant.
 	const snapshot = [...leases]
 		.sort((a, b) => a.leaseId.localeCompare(b.leaseId))
-		.map((lease) => [recipients[lease.leaseId], lease.tenants]);
-	return { recipients, recipientVersion: await sha256Hex(JSON.stringify([row.id, snapshot])) };
+		.map((lease) => [recipients[lease.leaseId], lease.tenants, paymentPreviews[lease.leaseId]]);
+	return {
+		recipients,
+		paymentPreviews,
+		recipientVersion: await sha256Hex(JSON.stringify([row.id, snapshot]))
+	};
 }
 
 /** The statement with its result: recomputed for a draft, frozen for an approved one. */
 export async function getStatement(
 	db: Database,
 	accountId: string,
-	id: string
+	id: string,
+	options: { bankLinks?: boolean } = {}
 ): Promise<StatementView | undefined> {
 	const row = await statementRow(db, accountId, id);
 	if (!row) return undefined;
@@ -1170,20 +1198,27 @@ export async function getStatement(
 	]);
 	if (!property || !view) return undefined;
 	const { result, leaseResults } = view;
+	const prior =
+		row.status === 'draft' && result.property.late
+			? await priorDeliveries(db, accountId, row, result.property.deadline)
+			: undefined;
+	// Only the owner can edit a bank account. Keep internal ids out of other views and the API.
+	if (!options.bankLinks) {
+		for (const lease of result.leases) {
+			if (lease.paymentSource) delete lease.paymentSource.bankId;
+		}
+	}
 	return {
 		statement: row,
 		property,
 		periodLabel: periodLabel(row.periodStart, row.periodEnd),
 		result,
-		...(await statementRecipients(row, result.leases)),
+		...(await statementRecipients(row, result.leases, prior?.limits)),
 		leaseResults,
 		blocking: result.property.warnings.filter((warning) => warning.blocking),
 		correctedBy,
 		corrects,
-		reviewPreviousDelivery:
-			row.status === 'draft' &&
-			result.property.late &&
-			(await priorDeliveries(db, accountId, row, result.property.deadline)).missing,
+		reviewPreviousDelivery: prior?.missing ?? false,
 		superseded: correctedBy?.status === 'approved'
 	};
 }
@@ -1473,12 +1508,19 @@ export async function approveStatement(
 		};
 	}
 
-	const { recipients, recipientVersion } = await statementRecipients(row, result.leases);
+	const prior = result.property.late
+		? await priorDeliveries(db, accountId, row, result.property.deadline)
+		: undefined;
+	const { recipients, recipientVersion } = await statementRecipients(
+		row,
+		result.leases,
+		prior?.limits
+	);
 	if (input.recipientVersion !== undefined && input.recipientVersion !== recipientVersion) {
 		return {
 			ok: false,
 			message:
-				'Die Empfänger oder Anschriften haben sich geändert. Bitte lade den Entwurf neu und prüfe sie erneut.'
+				'Empfänger, Anschriften oder Zahlungsangaben haben sich geändert. Bitte lade den Entwurf neu und prüfe sie erneut.'
 		};
 	}
 	const required = Object.values(recipients).filter((recipient) => recipient.reviewReason);
@@ -1508,17 +1550,12 @@ export async function approveStatement(
 	// A correction takes the corrected statement's postings back first (as far as a late delivery
 	// has not taken them back already), each due when the posting it cancels is, and limits a
 	// late correction to the posting from the latest version delivered in time per lease.
-	let previousPostings = new Map<string, number>();
 	if (row.correctsId) {
-		if (result.property.late) {
-			const prior = await priorDeliveries(db, accountId, row, result.property.deadline);
-			if (prior.missing && !input.previousDeliveriesConfirmed) {
-				return {
-					ok: false,
-					message: 'Prüfe vor der Freigabe die fehlenden Zustelldaten der vorherigen Abrechnung.'
-				};
-			}
-			previousPostings = prior.limits;
+		if (prior?.missing && !input.previousDeliveriesConfirmed) {
+			return {
+				ok: false,
+				message: 'Prüfe vor der Freigabe die fehlenden Zustelldaten der vorherigen Abrechnung.'
+			};
 		}
 		const { originals, deliveryReversals: reversed } = splitCharges(previous);
 		for (const charge of originals) {
@@ -1545,7 +1582,7 @@ export async function approveStatement(
 		approveLease(lease, approvedOn, {
 			recipientConfirmed: confirmed.has(lease.leaseId),
 			lateApprovalJustified: input.lateApprovalJustified,
-			previousPosting: previousPostings.get(lease.leaseId) ?? 0
+			previousPosting: prior?.limits.get(lease.leaseId)
 		})
 	);
 	const propertyResult: PropertyResult = { ...result.property, approvedOn };
