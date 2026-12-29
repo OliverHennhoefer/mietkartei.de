@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import Statements from './Statements.svelte';
-	import { dayOf, formatDate } from '#lib/dates.ts';
+	import { dayOf, formatDate, today } from '#lib/dates.ts';
 	import { contactOrder, leaseTenantName } from '#lib/domain/addressee.ts';
-	import { PORTAL_MONTHS_AFTER_END } from '#lib/domain/tenant-portal.ts';
+	import { PORTAL_MONTHS_AFTER_END, portalOpenOn } from '#lib/domain/tenant-portal.ts';
 	import { qrPath } from '#lib/domain/qr.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -33,6 +34,12 @@
 				)}`
 			: ''
 	);
+	// A named action replaces the query, even without JavaScript. Keep the selected
+	// version only if it was delivered to this lease.
+	const statementQuery = $derived.by(() => {
+		const id = page.url.searchParams.get('abrechnung');
+		return data.statements.some((entry) => entry.statementId === id) ? `&abrechnung=${id}` : '';
+	});
 	const shared = $derived(data.documents.filter((document) => document.shared).length);
 
 	let linkField = $state<HTMLInputElement>();
@@ -54,7 +61,7 @@
 	}
 </script>
 
-<h2 class="visually-hidden">Mieterportal</h2>
+<h2 class="visually-hidden" id="portalzugang">Mieterportal</h2>
 
 <div class="card">
 	{#if expiryNotice}
@@ -121,6 +128,20 @@
 						<a class="button secondary" href={mail}>Als E-Mail vorbereiten</a>
 						<button type="button" class="secondary" onclick={() => print()}>Drucken</button>
 					</div>
+					{#if data.demo && !viewer && data.link && portalOpenOn(data.lease.endDate, today())}
+						<p>
+							<a
+								href={linkUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								data-sveltekit-preload-data="false"
+								>Mieteransicht der Demo öffnen<span class="sr-only"> (neuer Tab)</span></a
+							>
+						</p>
+						<p class="small">
+							Bleib in diesem Browser in der Demo angemeldet. Gib den Link nicht weiter.
+						</p>
+					{/if}
 				</div>
 			</div>
 		</Alert>
@@ -137,12 +158,12 @@
 	{#if !viewer && (!expiryNotice || data.link)}
 		<div class="toolbar">
 			{#if !expiryNotice}
-				<form method="POST" action="?/link" use:enhance>
+				<form method="POST" action="?/link{statementQuery}" use:enhance>
 					<button type="submit">{data.link ? 'Neuen Link erstellen' : 'Link erstellen'}</button>
 				</form>
 			{/if}
 			{#if data.link}
-				<form method="POST" action="?/revoke" use:enhance>
+				<form method="POST" action="?/revoke{statementQuery}" use:enhance>
 					<button type="submit" class="secondary">Link sperren</button>
 				</form>
 			{/if}
@@ -151,7 +172,13 @@
 </div>
 
 {#if data.statements.length}
-	<Statements statements={data.statements} expired={!!expiryNotice} {viewer} {form} />
+	<Statements
+		statements={data.statements}
+		expired={!!expiryNotice}
+		{viewer}
+		{form}
+		{statementQuery}
+	/>
 {/if}
 
 <h2>Gemeldete Zählerstände</h2>
@@ -271,6 +298,9 @@
 {/if}
 
 <style>
+	#portalzugang {
+		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
+	}
 	.share {
 		display: flex;
 		flex-wrap: wrap;

@@ -3,9 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { printedRecipient } from '#lib/domain/statement-recipient.ts';
 import type { LeaseStatement } from '#lib/domain/statement.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { bankAccounts, costItems, rentCharges, statementResults } from '#lib/server/db/schema.ts';
+import {
+	bankAccounts,
+	costItems,
+	leases,
+	rentCharges,
+	statementInquiries,
+	statementResults,
+	tenantPortals,
+	units
+} from '#lib/server/db/schema.ts';
 import { dismissHints } from '#lib/server/hints.ts';
-import { createStatement, type StatementView } from '#lib/server/statements.ts';
+import { statementPortals } from '#lib/server/portal-statements.ts';
+import { createCorrection, createStatement, type StatementView } from '#lib/server/statements.ts';
 import {
 	contextA,
 	contextB,
@@ -76,6 +86,99 @@ describe('abrechnungen/[id]', () => {
 		for (const action of ['approve', 'delete', 'correct', 'deliver', 'roomEvidence'] as const) {
 			expect(await act(action, {}, other.id), action).toMatchObject({ error: 404 });
 		}
+	});
+
+	it('shows only portal status and open counts per delivered lease, using the live access window', async () => {
+		const [unit] = await db.select().from(units);
+		const [second] = await db
+			.insert(units)
+			.values({
+				accountId: 'a',
+				propertyId: unit.propertyId,
+				name: 'OG',
+				kind: 'apartment',
+				floorArea: 54
+			})
+			.returning();
+		const other = await seedLease(db, 'a', second.id);
+		const read = async (user = ownerA) => {
+			const result = await outcome(() =>
+				load(routeEvent(db, { params: { id: statementId }, user }))
+			);
+			return (result as { data: { portals: unknown } }).data.portals;
+		};
+		expect(await read()).toBeNull();
+		expect(await act('approve')).toMatchObject({ data: { approved: true } });
+		expect(await read()).toBeNull();
+		await act('deliver', { leaseId, deliveredOn: '2026-03-02' });
+		const missing = { status: 'missing', pending: 0, superseded: false };
+		expect(await read()).toEqual({ [leaseId]: missing });
+		expect(await db.select().from(tenantPortals)).toEqual([]);
+
+		const [result] = await db
+			.select()
+			.from(statementResults)
+			.where(eq(statementResults.leaseId, leaseId));
+		const message = {
+			accountId: 'a',
+			resultId: result.id,
+			reporter: 'M. Beispiel',
+			message: 'Frage zur Position',
+			kind: 'question' as const
+		};
+		await db
+			.insert(statementInquiries)
+			.values([
+				message,
+				{ ...message, reply: 'Erledigt', repliedAt: new Date() },
+				{ ...message, accountId: 'b' }
+			]);
+		await db.insert(tenantPortals).values([
+			{ accountId: 'a', leaseId, tokenHash: 'secret' },
+			{ accountId: 'b', leaseId: other, tokenHash: 'foreign' }
+		]);
+		await act('deliver', { leaseId: other, deliveredOn: '2026-03-02' });
+		// Editing the lease after approval changes access, never the printed result.
+		await db.update(leases).set({ endDate: '2025-03-02' }).where(eq(leases.id, leaseId));
+		for (const user of [ownerA, managerA, { ...ownerA, role: 'viewer' as const }]) {
+			expect(await read(user)).toEqual({
+				[leaseId]: { status: 'created', pending: 1, superseded: false },
+				[other]: missing
+			});
+		}
+		expect(await statementPortals(db, 'b', statementId, '2026-03-02')).toEqual({});
+		vi.setSystemTime(new Date('2026-03-02T23:00:00Z'));
+		expect(await read()).toEqual({
+			[leaseId]: { status: 'expired', pending: 1, superseded: false },
+			[other]: missing
+		});
+		expect(
+			(await db.select().from(statementResults).where(eq(statementResults.id, result.id)))[0]
+		).toEqual(result);
+	});
+
+	it('keeps inquiries with the original version and marks it replaced only after delivery of the correction', async () => {
+		await act('approve');
+		await act('deliver', { leaseId, deliveredOn: '2026-03-02' });
+		const [result] = await db.select().from(statementResults);
+		await db.insert(statementInquiries).values({
+			accountId: 'a',
+			resultId: result.id,
+			reporter: 'F. Beispiel',
+			message: 'Bitte um Einsicht',
+			kind: 'inspection'
+		});
+		const correction = await createCorrection(db, contextA, statementId);
+		if (!correction.ok) throw new Error(correction.message);
+		expect(await act('approve', {}, correction.id)).toMatchObject({ data: { approved: true } });
+		const read = (id: string) => statementPortals(db, 'a', id, '2026-03-02');
+		expect(await read(correction.id)).toEqual({});
+		expect(await read(statementId)).toMatchObject({ [leaseId]: { pending: 1, superseded: false } });
+		await act('deliver', { leaseId, deliveredOn: '2026-03-02' }, correction.id);
+		expect(await read(correction.id)).toMatchObject({
+			[leaseId]: { pending: 0, superseded: false }
+		});
+		expect(await read(statementId)).toMatchObject({ [leaseId]: { pending: 1, superseded: true } });
 	});
 
 	it('protects the owner’s repair link and rejects stale payment instructions before booking', async () => {

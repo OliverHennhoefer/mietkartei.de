@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { parseApproval, parseDelivered } from '#lib/forms/statements.ts';
+import { statementPortals } from '#lib/server/portal-statements.ts';
 import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import { reviewStatement } from '#lib/server/statement-review.ts';
 import {
@@ -13,9 +14,13 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
-	const review = await reviewStatement(locals.db, requireUser(locals), params.id);
+	const user = requireUser(locals);
+	const review = await reviewStatement(locals.db, user, params.id);
 	if (!review) error(404, 'Diese Abrechnung gibt es nicht.');
-	return review;
+	const portals = review.view.leaseResults.some((row) => row.deliveredOn)
+		? await statementPortals(locals.db, user.accountId, params.id, review.today)
+		: null;
+	return { ...review, portals };
 };
 
 /** Every action answers 404 for a statement of another account before it reads the form. */
