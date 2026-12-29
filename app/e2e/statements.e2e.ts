@@ -714,3 +714,85 @@ test('values an oil tank and removes the boiler consumption from shared electric
 	await page.getByLabel('Wärmeerzeugung').selectOption('oil');
 	await expect(page.getByLabel('Menge (l)', { exact: true })).toHaveValue('300');
 });
+
+test('reviews a room bill with vacancy before approval and prints only the tenant share', async ({
+	page
+}) => {
+	const year = Number(berlinToday().slice(0, 4)) - 1;
+	const start = year + '-01-01',
+		end = year + '-12-31';
+	const suffix = crypto.randomUUID().slice(0, 8);
+	const row = async (table: string, values: Record<string, unknown>) =>
+		(await seedRows(page.request, table, [values])).ids[0];
+	const propertyId = await row('properties', {
+		name: 'WG ' + suffix,
+		street: 'Musterweg 1',
+		postalCode: '10115',
+		city: 'Berlin'
+	});
+	const unitId = await row('units', {
+		name: 'Wohnung ' + suffix,
+		propertyId,
+		kind: 'apartment',
+		floorArea: 60
+	});
+	const roomId = await row('unitRooms', {
+		name: 'Gartenzimmer',
+		floorArea: 20,
+		unitId,
+		startDate: start
+	});
+	await row('unitRooms', { name: 'Hofzimmer', floorArea: 20, unitId, startDate: start });
+	const tenantId = await row('tenants', { firstName: 'Mara', lastName: 'West-' + suffix });
+	const leaseId = await row('leases', { unitId, roomId, startDate: start, baseRent: 50000 });
+	await row('leaseTenants', { leaseId, tenantId });
+	await row('rentChanges', { leaseId, validFrom: start, baseRent: 50000, reason: 'initial' });
+	const categoryId = await row('costCategories', {
+		name: 'Heizung ' + suffix,
+		betrkvItem: 4,
+		allocable: true,
+		consumptionBased: true
+	});
+	const allocationKeyId = await row('allocationKeys', {
+		name: 'Messdienst ' + suffix,
+		kind: 'direct'
+	});
+	const costItemId = await row('costItems', {
+		propertyId,
+		categoryId,
+		allocationKeyId,
+		description: 'Wärme ' + suffix,
+		periodStart: start,
+		periodEnd: end,
+		amount: 15000
+	});
+	await row('costItemUnitAmounts', { costItemId, unitId, amount: 15000 });
+	await page.goto('/objekte/' + propertyId + '/einheiten/' + unitId + '/umlage');
+	await page.waitForLoadState('networkidle');
+	const plan = page.locator('form').filter({ hasText: 'Verteilung für die Wohnung' });
+	await plan.getByLabel('Gültig ab').fill(start);
+	await plan.getByLabel('Gemeinschaftsfläche').selectOption('equal');
+	await plan.getByLabel('Wohnungskosten').selectOption('area');
+	await plan.getByRole('button', { name: 'Verteilung speichern' }).click();
+	await expect(page.getByText('Ab ' + german(start), { exact: true })).toBeVisible();
+	const statementId = await createDraft(page, propertyId, start, end);
+	await expect(page.getByRole('button', { name: /^Freigeben: / })).toHaveCount(0);
+	await page.waitForLoadState('networkidle');
+	const proof = page.locator('#zimmernachweise form');
+	await proof.getByLabel(/Gartenzimmer/).fill('100,00');
+	await proof.getByLabel(/Hofzimmer/).fill('50,00');
+	await proof.getByLabel(/Nachweis und Begründung/).fill('Interne Referenz 862');
+	await proof.getByRole('button', { name: 'Nachweis speichern' }).click();
+	await expect(page.locator('#zimmernachweise summary')).toContainText('Nachweis erfasst');
+	await expect(page.locator('.stats')).toContainText('50,00 €');
+	await page.waitForLoadState('networkidle');
+	await approve(page);
+	const letter = await pdfOf(
+		page,
+		'/betriebskosten/abrechnungen/' + statementId + '/pdf/' + leaseId
+	);
+	expect(letter).toContain('Gartenzimmer');
+	expect(letter).toContain('100,00 €');
+	expect(letter).not.toContain('Hofzimmer');
+	expect(letter).not.toContain('Interne Referenz');
+});

@@ -8,6 +8,7 @@ import type { PropertyInput, UnitInput } from '../validation';
 import type { AuditContext } from './audit';
 import { auditEntry } from './audit';
 import { runBatch, selectInChunks } from './db/batch';
+import { listRooms, validRoomAreas } from './rooms';
 import { assertQuota } from './quotas';
 
 // All queries take the account explicitly, so data of one account can never leak into another.
@@ -151,6 +152,9 @@ export async function updateUnit(
 	const { accountId } = context;
 	const existing = await getUnit(db, accountId, unitId);
 	if (!existing) return false;
+	const rooms = await listRooms(db, accountId, unitId);
+	if (rooms.length && (input.kind !== 'apartment' || !validRoomAreas(input.floorArea, rooms)))
+		return false;
 	const property = await getProperty(db, accountId, existing.propertyId);
 	if (!property) return false;
 	await runBatch(db, [
@@ -203,6 +207,8 @@ async function tenantsOfLeases(
 
 /** A lease active on the given date that occupies a unit, with its tenants. */
 export type Occupancy = {
+	roomId?: string;
+	roomName?: string;
 	leaseId: string;
 	startDate: string;
 	endDate: string | null;
@@ -218,6 +224,7 @@ function activeLeases(db: Database, accountId: string, date: string) {
 	return db
 		.select({
 			id: leases.id,
+			roomId: leases.roomId,
 			unitId: leases.unitId,
 			startDate: leases.startDate,
 			endDate: leases.endDate
@@ -250,7 +257,8 @@ export async function unitsWithOccupancy(
 	propertyId: string,
 	date: string
 ): Promise<UnitWithOccupancy[]> {
-	const [ownUnits, active, extraRows] = await Promise.all([
+	const [rooms, ownUnits, active, extraRows] = await Promise.all([
+		listRooms(db, accountId),
 		listUnits(db, accountId, propertyId),
 		activeLeases(db, accountId, date),
 		leaseUnitRows(db, accountId)
@@ -279,6 +287,9 @@ export async function unitsWithOccupancy(
 			.filter((entry) => entry.unitId === unit.id)
 			.map(({ lease, main }) => ({
 				leaseId: lease.id,
+				...(main && lease.roomId
+					? { roomId: lease.roomId, roomName: rooms.find((r) => r.id === lease.roomId)?.name }
+					: {}),
 				startDate: lease.startDate,
 				endDate: lease.endDate,
 				main,

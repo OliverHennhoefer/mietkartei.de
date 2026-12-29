@@ -62,6 +62,7 @@
 			errors={form?.errors ?? {}}
 			depositWarning={form?.depositWarning}
 			units={data.units}
+			rooms={data.rooms}
 			tenants={data.tenants}
 			submitLabel="Mietvertrag anlegen"
 			nextLabel="Speichern und nächsten Mietvertrag"

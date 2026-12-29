@@ -13,7 +13,7 @@ import type { GermanState } from '../working-days';
 import type { AuditContext } from './audit';
 import { actorName, auditEntry } from './audit';
 import type { Database } from './db';
-import { overlapsOtherLease } from './integrity';
+import { invalidRoomLease, overlapsOtherLease } from './integrity';
 import { chunkIds, insertInChunks, runBatch, selectInChunks } from './db/batch';
 import {
 	chargeStatements,
@@ -40,6 +40,7 @@ import {
 	rentChanges,
 	statementResults,
 	tenants,
+	unitRooms,
 	units,
 	type HeatingCostModel,
 	type LeaseKind,
@@ -55,6 +56,7 @@ import type { TenantInput } from './tenants';
 // rent-adjustments.ts; this file only reads it through rents.ts.
 
 export type LeaseInput = {
+	roomId?: string | null;
 	unitId: string;
 	extraUnitIds: string[];
 	tenantIds: string[];
@@ -174,7 +176,13 @@ async function decorate(db: Database, accountId: string, rows: Lease[]): Promise
 	// table and group (selectInChunks).
 	const leaseIds = rows.map((row) => row.id);
 	const unitIds = [...new Set(rows.map((row) => row.unitId))];
-	const [matchedUnits, tenantLinks, extraLinks, changeRows] = await Promise.all([
+	const [rooms, matchedUnits, tenantLinks, extraLinks, changeRows] = await Promise.all([
+		selectInChunks([...new Set(rows.flatMap((r) => (r.roomId ? [r.roomId] : [])))], (ids) =>
+			db
+				.select()
+				.from(unitRooms)
+				.where(and(eq(unitRooms.accountId, accountId), inArray(unitRooms.id, ids)))
+		),
 		selectInChunks(unitIds, (ids) =>
 			db
 				.select()
@@ -227,7 +235,10 @@ async function decorate(db: Database, accountId: string, rows: Lease[]): Promise
 	const date = today();
 
 	return rows.flatMap((lease) => {
-		const unit = unitById.get(lease.unitId);
+		const apartment = unitById.get(lease.unitId);
+		const room = rooms.find((r) => r.id === lease.roomId);
+		const unit =
+			apartment && room ? { ...apartment, name: apartment.name + ' · ' + room.name } : apartment;
 		const property = unit && propertyById.get(unit.propertyId);
 		if (!unit || !property) return [];
 		const history: RentHistoryEntry[] = changesByLease.get(lease.id) ?? [];
@@ -375,7 +386,7 @@ export async function leaseTermsForUnits(db: Database, accountId: string, unitId
 	const [main, extra] = await Promise.all([
 		selectInChunks(unitIds, (ids) =>
 			db
-				.select({ ...term, unitId: leases.unitId })
+				.select({ ...term, unitId: leases.unitId, roomId: leases.roomId })
 				.from(leases)
 				.where(and(eq(leases.accountId, accountId), inArray(leases.unitId, ids)))
 		),
@@ -397,11 +408,18 @@ export async function leaseTermsForUnits(db: Database, accountId: string, unitId
 export async function overlappingLease(
 	db: Database,
 	accountId: string,
-	term: { unitIds: string[]; startDate: IsoDate; endDate: IsoDate | null },
+	term: { unitIds: string[]; roomId?: string | null; startDate: IsoDate; endDate: IsoDate | null },
 	exceptLeaseId?: string
 ): Promise<IsoDate | undefined> {
 	const { main, extra } = await leaseTermsForUnits(db, accountId, [...new Set(term.unitIds)]);
-	const starts = [...main, ...extra]
+	// Only two different rooms on the main unit can coexist. Extras are exclusive.
+	const starts = [
+		...main.filter(
+			(row) =>
+				!(term.roomId && row.unitId === term.unitIds[0] && row.roomId && row.roomId !== term.roomId)
+		),
+		...extra
+	]
 		.filter((lease) => lease.id !== exceptLeaseId && termsOverlap(lease, term))
 		.map((lease) => lease.startDate);
 	return starts.sort()[0];
@@ -424,7 +442,13 @@ export function overlapGuards(
 			db
 				.select()
 				.from(leases)
-				.where(and(eq(leases.accountId, accountId), inArray(leases.id, ids), overlapsOtherLease()))
+				.where(
+					and(
+						eq(leases.accountId, accountId),
+						inArray(leases.id, ids),
+						or(overlapsOtherLease(), invalidRoomLease())
+					)
+				)
 		)
 	);
 }
@@ -437,7 +461,13 @@ export function overlapGuards(
 export async function runOverlapGuarded(
 	db: Database,
 	accountId: string,
-	lease: { id: string; unitIds: string[]; startDate: IsoDate; endDate: IsoDate | null },
+	lease: {
+		id: string;
+		unitIds: string[];
+		roomId?: string | null;
+		startDate: IsoDate;
+		endDate: IsoDate | null;
+	},
 	statements: BatchItem<'sqlite'>[],
 	exceptLeaseId?: string
 ): Promise<IsoDate | undefined> {
@@ -474,6 +504,24 @@ async function checkReferences(
 			.where(and(eq(units.accountId, accountId), inArray(units.id, ids)))
 	);
 	if (unitRows.length !== unitIds.length) return 'unknown-unit';
+	if (input.roomId) {
+		const [room] = await db
+			.select()
+			.from(unitRooms)
+			.where(
+				and(
+					eq(unitRooms.accountId, accountId),
+					eq(unitRooms.id, input.roomId),
+					eq(unitRooms.unitId, input.unitId)
+				)
+			);
+		if (
+			!room ||
+			input.startDate < room.startDate ||
+			(room.endDate && (!input.endDate || input.endDate > room.endDate))
+		)
+			return 'unknown-unit';
+	}
 	const tenantIds = [...new Set(input.tenantIds)];
 	const tenantRows = await selectInChunks(tenantIds, (ids) =>
 		db
@@ -499,6 +547,7 @@ function validRoles(input: LeaseInput) {
 
 function leaseColumns(input: LeaseInput) {
 	return {
+		roomId: input.roomId ?? null,
 		unitId: input.unitId,
 		// Only legacy leases use the first tenant for addressing.
 		mainTenantId: input.mainTenantIds ? null : (input.tenantIds[0] ?? null),
@@ -681,6 +730,7 @@ export async function createLease(
 	};
 	if (!validRoles(input)) return { ok: false, reason: 'unknown-tenant' };
 	const term = {
+		roomId: input.roomId,
 		unitIds: [input.unitId, ...input.extraUnitIds],
 		startDate: input.startDate,
 		endDate: input.endDate
@@ -771,6 +821,7 @@ export async function updateLease(
 	const { accountId } = context;
 	const existing = await getLease(db, accountId, leaseId);
 	if (!existing) return { ok: false, reason: 'missing' };
+	if ((input.roomId ?? null) !== existing.roomId) return { ok: false, reason: 'unknown-unit' };
 	const reason = await checkReferences(db, accountId, input, {
 		unitIds: [existing.unitId, ...existing.extraUnits.map((unit) => unit.id)],
 		tenantIds: existing.parties.map((party) => party.tenant.id)
@@ -780,6 +831,7 @@ export async function updateLease(
 		return { ok: false, reason: 'settled-property' };
 	}
 	const term = {
+		roomId: input.roomId,
 		unitIds: [input.unitId, ...input.extraUnitIds],
 		startDate: input.startDate,
 		endDate: input.endDate
@@ -1043,6 +1095,7 @@ export function leaseInputOf(lease: LeaseSummary): LeaseInput {
 		...(mains.length ? { mainTenantIds: mains.map((p) => p.tenant.id) } : {}),
 		...(contact ? { contactTenantId: contact.tenant.id } : {}),
 		unitId: lease.unitId,
+		...(lease.roomId ? { roomId: lease.roomId } : {}),
 		extraUnitIds: lease.extraUnits.map((unit) => unit.id),
 		tenantIds: lease.parties.map((party) => party.tenant.id),
 		startDate: lease.startDate,
@@ -1086,10 +1139,19 @@ export async function endLease(
 	context: AuditContext,
 	leaseId: string,
 	input: LeaseEndInput
-): Promise<'ended' | 'missing' | 'before-start' | 'party-dates' | { overlap: IsoDate }> {
+): Promise<
+	'ended' | 'missing' | 'before-start' | 'outside-room' | 'party-dates' | { overlap: IsoDate }
+> {
 	const existing = await getLease(db, context.accountId, leaseId);
 	if (!existing) return 'missing';
 	if (input.endDate < existing.startDate) return 'before-start';
+	if (existing.roomId) {
+		const [room] = await db
+			.select()
+			.from(unitRooms)
+			.where(and(eq(unitRooms.id, existing.roomId), eq(unitRooms.accountId, context.accountId)));
+		if (!room || (room.endDate && room.endDate < input.endDate)) return 'outside-room';
+	}
 	// A tenant leaving on or after the new end stays a party to it; one joining only after it
 	// would never be one, so the end is refused until that is undone.
 	const leavingLater = existing.parties.filter(
@@ -1102,6 +1164,7 @@ export async function endLease(
 		return 'party-dates';
 	}
 	const term = {
+		roomId: existing.roomId,
 		unitIds: [existing.unitId, ...existing.extraUnits.map((unit) => unit.id)],
 		startDate: existing.startDate,
 		endDate: input.endDate

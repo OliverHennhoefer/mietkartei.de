@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RoomEvidenceForm from '#lib/components/RoomEvidenceForm.svelte';
 	import { enhance } from '$app/forms';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -269,6 +270,34 @@
 	</section>
 {/if}
 
+{#if property.roomReviews?.length}
+	<section id="zimmernachweise">
+		<h3>Nachweise für WG-Zimmer</h3>
+		{#each property.roomReviews as review (review.key)}
+			<RoomEvidenceForm
+				{review}
+				previous={statement.roomEvidence}
+				{draft}
+				submitted={form && 'evidence' in form && form.evidence?.key === review.key
+					? form.evidence
+					: undefined}
+			/>
+		{/each}
+	</section>
+{/if}
+{#if property.roomParts?.length}
+	<details class="card">
+		<summary>Verteilung auf WG-Zimmer und Leerstand</summary>
+		{#each property.roomParts as row, index (index)}
+			<p>
+				<strong>{row.description}</strong> · {row.detail} ·
+				{#if !row.leaseId}Leerstand beim Vermieter{:else if row.excluded}Pauschale oder
+					Inklusivmiete{:else}<a href="/vertraege/{row.leaseId}">Mietvertrag</a>{/if}
+				· <Money cents={row.amount} />
+			</p>
+		{/each}
+	</details>
+{/if}
 <div class="row receipts-head">
 	<h3>Belege im Zeitraum</h3>
 	{#if data.receipts > 0}
@@ -417,9 +446,9 @@
 								{/if}
 								{#if line.co2}
 									<br /><span class="muted small">
-										CO₂-Anteil Vermieter {line.co2.landlordPercent} %: −<Money
-											cents={line.co2.landlordAmount}
-										/>
+										CO₂-Anteil Vermieter {line.co2.landlordPercent} % {line.co2.alreadyDeducted
+											? 'bereits abgezogen'
+											: '−'}<Money cents={line.co2.landlordAmount} />
 									</span>
 								{/if}
 							</td>
@@ -667,6 +696,7 @@
 			card={property.late || emptyCredit}
 		>
 			<input type="hidden" name="heating" value={statement.heating ?? ''} />
+			<input type="hidden" name="roomEvidence" value={statement.roomEvidence ?? ''} />
 			{#if property.late}
 				<p class="late form-wide">
 					Die Abrechnungsfrist ist am {formatDate(property.deadline)} abgelaufen (§ 556 Abs. 3 BGB). Nachzahlungen

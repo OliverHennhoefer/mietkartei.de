@@ -729,6 +729,27 @@
       "when": 1798443604004,
       "tag": "0103_lease_party_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "6",
+      "when": 1798535169015,
+      "tag": "0104_room_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "6",
+      "when": 1798535681418,
+      "tag": "0105_room_allocation",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "6",
+      "when": 1798536405068,
+      "tag": "0106_room_evidence",
+      "breakpoints": true
     }
   ]
 }

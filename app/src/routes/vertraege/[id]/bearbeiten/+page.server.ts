@@ -99,7 +99,9 @@ export const actions: Actions = {
 						}
 					: outcome.reason === 'overlap'
 						? {
-								startDate: `Die Einheit ist in diesem Zeitraum schon an einen anderen Vertrag vermietet (ab ${formatDate(outcome.date)}). Zwei Verträge einer Einheit zur selben Zeit würden sich ihre Betriebskosten teilen; beende den anderen Vertrag vorher oder ändere die Daten.`
+								startDate: lease.roomId
+									? 'Das Zimmer, die Wohnung oder eine mitvermietete Einheit ist im Zeitraum bereits belegt.'
+									: `Die Einheit ist in diesem Zeitraum schon an einen anderen Vertrag vermietet (ab ${formatDate(outcome.date)}). Zwei Verträge einer Einheit zur selben Zeit würden sich ihre Betriebskosten teilen; beende den anderen Vertrag vorher oder ändere die Daten.`
 							}
 						: outcome.reason === 'settled-property'
 							? {
@@ -116,7 +118,11 @@ export const actions: Actions = {
 											tenantIds: 'Einer der Mieter ist archiviert. Hol ihn zuerst aus dem Archiv.'
 										}
 									: outcome.reason === 'unknown-unit'
-										? { unitId: 'Eine der Einheiten gibt es nicht.' }
+										? {
+												unitId: lease.roomId
+													? 'Das Zimmer gehört nicht zur Wohnung oder ist im Zeitraum nicht vermietbar.'
+													: 'Eine der Einheiten gibt es nicht.'
+											}
 										: { tenantIds: 'Einen der Mieter gibt es nicht.' };
 			return fail(400, { errors, values, depositWarning: depositWarning(result.data) });
 		}
