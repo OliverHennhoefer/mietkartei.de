@@ -148,6 +148,31 @@ describe('lease tools', () => {
 		});
 	});
 
+	it('creates an apartment room and preserves the room on lease edits', async () => {
+		const { unitId, propertyId } = await seedUnit(db, 'a');
+		await write('create_room', {
+			id: unitId,
+			name: 'Süd',
+			floorArea: 15.5,
+			startDate: '2025-01-01'
+		});
+		const property = await write('get_property', { id: propertyId });
+		const [unit] = property.units as { rentableRooms: { id: string; name: string }[] }[];
+		const [{ id: roomId }] = unit.rentableRooms;
+		const { id } = await write('create_lease', {
+			unitId,
+			roomId,
+			tenantIds: await seedTenant(db, 'a'),
+			startDate: '2025-01-01',
+			kind: 'residential',
+			rentModel: 'fixed',
+			operatingCostModel: 'prepayment',
+			heatingCostModel: 'prepayment',
+			baseRent: 50000
+		});
+		await write('update_lease', { id, notes: 'OK' });
+		expect(await getLease(db, 'a', String(id))).toMatchObject({ roomId, notes: 'OK' });
+	});
 	it('create a lease in cents, change it, add persons and a deposit, and end it', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		const tenantId = await seedTenant(db, 'a');
