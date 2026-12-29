@@ -1,0 +1,46 @@
+name: Browser journeys
+
+"on":
+  pull_request:
+    paths:
+      - ".github/workflows/journeys.yml"
+      - "app/e2e/journeys*.ts"
+      - "app/e2e/seed.ts"
+      - "app/src/**"
+      - "!app/src/**/*.spec.ts"
+      - "app/static/**"
+      - "app/drizzle/*.sql"
+      - "app/package*.json"
+      - "app/server.js"
+      - "app/vite.config.ts"
+      - "assets/brand/**"
+      - "website/rechenbeispiele/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: journeys-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  journeys:
+    name: Browser and accessibility smoke tests
+    if: github.repository == 'OliverHennhoefer/mietkartei.de'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium firefox webkit
+      - run: npm run test:journeys
