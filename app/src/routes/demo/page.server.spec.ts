@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateSession } from '#lib/server/auth.ts';
+import { DEMO_DESCRIPTION } from '#lib/server/demo.ts';
 import { DEMO_STARTS_PER_HOUR } from '#lib/server/demo-accounts.ts';
 import { accounts, memberships, operatingCostStatements, users } from '#lib/server/db/schema.ts';
 import { today } from '#lib/dates.ts';
@@ -41,11 +42,11 @@ describe('load', () => {
 	it('sends a visitor with a demo running into it', async () => {
 		expect(await outcome(() => load(routeEvent(db)))).toEqual({ redirect: '/' });
 		expect(await outcome(() => load(routeEvent(db, { user: null })))).toEqual({
-			data: { turnstileSiteKey: null, example: null }
+			data: { turnstileSiteKey: null, example: null, demoDescription: DEMO_DESCRIPTION }
 		});
 		Object.assign(env, { TURNSTILE_SITE_KEY: 'site', TURNSTILE_SECRET_KEY: 'secret' });
 		expect(await outcome(() => load(routeEvent(db, { user: null })))).toEqual({
-			data: { turnstileSiteKey: 'site', example: null }
+			data: { turnstileSiteKey: 'site', example: null, demoDescription: DEMO_DESCRIPTION }
 		});
 	});
 
@@ -53,6 +54,7 @@ describe('load', () => {
 		const example = {
 			data: {
 				turnstileSiteKey: null,
+				demoDescription: null,
 				example: { slug: 'mieterwechsel', title: 'Mieterwechsel mitten im Monat', year: 2025 }
 			}
 		};

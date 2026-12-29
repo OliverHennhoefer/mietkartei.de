@@ -357,23 +357,31 @@ describe('mieter', () => {
 		});
 	});
 
-	it('keeps a statement return path through validation but never redirects outside the draft route', async () => {
-		const params = { id: tenantId };
-		const back = '/betriebskosten/abrechnungen/draft-1';
-		expect(
-			await run(loadEdit, { params, url: `/mieter/${tenantId}/bearbeiten?return=${back}` })
-		).toMatchObject({ data: { returnTo: back } });
-		expect(await run(editActions.update, { params, form: { return: back } })).toMatchObject({
-			fail: 400,
-			data: { returnTo: back }
-		});
-		const save = (path: string) =>
-			run(editActions.update, { params, form: { ...tenant, return: path } });
-		expect(await save(back)).toEqual({ redirect: back });
-		for (const path of ['//example.org', '/mieter/neu', back + '/../../..', back + '?/delete']) {
-			expect(await save(path)).toEqual({ redirect: `/mieter/${tenantId}` });
+	it.each(['/betriebskosten/abrechnungen/draft-1', '/vertraege/lease-1/mieterwechsel'])(
+		'keeps the recipient return path %s through validation and rejects unsafe alternatives',
+		async (back) => {
+			const params = { id: tenantId };
+			expect(
+				await run(loadEdit, { params, url: `/mieter/${tenantId}/bearbeiten?return=${back}` })
+			).toMatchObject({ data: { returnTo: back } });
+			expect(await run(editActions.update, { params, form: { return: back } })).toMatchObject({
+				fail: 400,
+				data: { returnTo: back }
+			});
+			const save = (path: string) =>
+				run(editActions.update, { params, form: { ...tenant, return: path } });
+			expect(await save(back)).toEqual({ redirect: back });
+			for (const path of [
+				'//example.org',
+				'/mieter/neu',
+				'/vertraege/../mieterwechsel',
+				back + '/../../..',
+				back + '?/delete'
+			]) {
+				expect(await save(path)).toEqual({ redirect: `/mieter/${tenantId}` });
+			}
 		}
-	});
+	);
 
 	it('deletes a tenant without a lease and keeps one with a lease', async () => {
 		const { unitId } = await seedUnit(db, 'a');

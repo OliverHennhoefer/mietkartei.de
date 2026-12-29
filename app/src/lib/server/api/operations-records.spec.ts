@@ -199,7 +199,13 @@ describe('lease tools', () => {
 			baseRent: 65050,
 			notes: 'Hund erlaubt'
 		});
-		await write('add_lease_persons', { id: leaseId, validFrom: '2025-03-01', persons: 2 });
+		// The dialog redirects must not add the lease id to these operation results.
+		expect(
+			await write('add_lease_tenant', { id: leaseId, tenantId: await seedTenant(db, 'a') })
+		).toEqual({ ok: true });
+		expect(
+			await write('add_lease_persons', { id: leaseId, validFrom: '2025-03-01', persons: 2 })
+		).toEqual({ ok: true });
 		await write('record_deposit_movement', {
 			id: leaseId,
 			date: '2024-01-02',
@@ -215,12 +221,14 @@ describe('lease tools', () => {
 				endDate: '2026-01-31'
 			})
 		).rejects.toMatchObject({ status: 400, message: expect.stringContaining('573c') });
-		await write('end_lease', {
-			id: leaseId,
-			terminatedAt: '2026-01-10',
-			terminatedBy: 'tenant',
-			endDate: '2026-04-30'
-		});
+		expect(
+			await write('end_lease', {
+				id: leaseId,
+				terminatedAt: '2026-01-10',
+				terminatedBy: 'tenant',
+				endDate: '2026-04-30'
+			})
+		).toEqual({ ok: true });
 		expect((await getLease(db, 'a', leaseId))?.endDate).toBe('2026-04-30');
 	});
 });

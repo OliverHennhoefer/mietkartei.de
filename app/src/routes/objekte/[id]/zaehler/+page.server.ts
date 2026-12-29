@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { isIsoDate, today } from '#lib/dates.ts';
+import { calibrationDeadline } from '#lib/domain/meter-calibration.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import { formValues, parseMeter, parseReading, parseRemoval } from '#lib/forms/operating-costs.ts';
 import type { MeterInput, ReadingInput } from '#lib/server/operating-costs.ts';
@@ -48,10 +49,12 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
 	const { property } = await parent();
 	await ensureDefaults(locals.db, accountId);
-	const [meters, units] = await Promise.all([
+	const [rows, units] = await Promise.all([
 		listMeters(locals.db, accountId, property.id),
 		listUnits(locals.db, accountId, property.id)
 	]);
+	const date = today();
+	const meters = rows.map((meter) => ({ ...meter, calibration: calibrationDeadline(meter, date) }));
 	const unitFilter = url.searchParams.get('unit');
 	const filterUnit = units.find((unit) => unit.id === unitFilter) ?? null;
 	const expandedId = url.searchParams.get('meter');
@@ -61,7 +64,8 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const editing = readings.find((reading) => reading.id === url.searchParams.get('bearbeiten'));
 	const proposed = url.searchParams.get('datum') ?? '';
 	return {
-		readAt: isIsoDate(proposed) && proposed <= today() ? proposed : today(),
+		today: date,
+		readAt: isIsoDate(proposed) && proposed <= date ? proposed : date,
 		editing: editing ?? null,
 		meters: filterUnit ? meters.filter((meter) => meter.unitId === filterUnit.id) : meters,
 		units,
@@ -91,6 +95,10 @@ export const actions: Actions = {
 	updateMeter: async ({ request, locals, params }) => {
 		const form = await request.formData();
 		const meter = await meterOf(locals, params.id, idOf(form, 'meterId'));
+		// Older forms omit both fields. Only a deliberately emptied field clears a value.
+		for (const key of ['calibrationYear', 'calibrationDueDate'] as const) {
+			if (!form.has(key)) form.set(key, String(meter[key] ?? ''));
+		}
 		const result = parseMeter(form);
 		if (!result.ok) {
 			return fail(400, {
