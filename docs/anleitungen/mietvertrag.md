@@ -71,6 +71,8 @@ Steigt nur die Betriebskostenvorauszahlung von 140 € auf 160 €, bleiben 650 
 
 ## Mieterhöhung auf die Vergleichsmiete
 
+Für einzeln vermietete WG-Zimmer erstellt mietkartei kein Erhöhungsverlangen nach § 558 BGB. Die Wohnfläche der gesamten Wohnung würde den Vergleich für ein einzelnes Zimmer verfälschen.
+
 Bei einer festen Wohnraummiete zeigt **Miethöhe → Mieterhöhung auf die Vergleichsmiete** die bisherige Miete und den Spielraum unter der eingestellten Kappungsgrenze. Prüfe, welche Grenze für das Objekt gilt, und passe sie bei Bedarf am Objekt an.
 
 Gib den erwarteten Zugang, die neue Kaltmiete und die ortsübliche Vergleichsmiete je Quadratmeter ein. Wähle die Begründung und ergänze die Angaben, etwa zum Feld im Mietspiegel. Mit **Erhöhung verlangen** erstellst du das Schreiben.
