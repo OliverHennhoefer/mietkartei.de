@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { DEMO } from '$app/env/private';
+import { DEMO_DESCRIPTION } from '#lib/server/demo.ts';
 import { startDemo } from '#lib/server/demo-accounts.ts';
 import { referenceCase } from '#lib/server/reference-demo.ts';
 import { setSessionCookie } from '#lib/server/session.ts';
@@ -21,6 +22,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	}
 	return {
 		turnstileSiteKey: turnstileSiteKey(),
+		demoDescription: example ? null : DEMO_DESCRIPTION,
 		example: example ? { slug: example.slug, title: example.title, year: example.year } : null
 	};
 };

@@ -13,6 +13,7 @@ import {
 	properties,
 	rentCharges,
 	tenants,
+	unitRooms,
 	units
 } from './db/schema';
 import { importFields, type ImportKind } from './import';
@@ -108,10 +109,12 @@ async function leaseRows(db: Database, accountId: string) {
 	return db
 		.select({
 			lease: leases,
+			roomName: unitRooms.name,
 			unitName: units.name,
 			propertyName: properties.name
 		})
 		.from(leases)
+		.leftJoin(unitRooms, eq(unitRooms.id, leases.roomId))
 		.innerJoin(units, eq(units.id, leases.unitId))
 		.innerJoin(properties, eq(properties.id, units.propertyId))
 		.where(eq(leases.accountId, accountId))
@@ -191,7 +194,7 @@ export const readableTables: readonly ReadableTable[] = [
 			for (const row of openings) {
 				opening.set(row.leaseId, (opening.get(row.leaseId) ?? 0) + row.amount);
 			}
-			return rows.map(({ lease, unitName, propertyName }) => [
+			return rows.map(({ lease, unitName, propertyName, roomName }) => [
 				propertyName,
 				unitName,
 				mainFirst(parties.get(lease.id) ?? [], lease.mainTenantId)
@@ -209,7 +212,8 @@ export const readableTables: readonly ReadableTable[] = [
 				heatingCostModelWords[lease.heatingCostModel],
 				date(lease.ledgerStart),
 				opening.has(lease.id) ? amount(opening.get(lease.id)!) : '',
-				text(lease.notes)
+				text(lease.notes),
+				text(roomName)
 			]);
 		}
 	},
@@ -241,7 +245,8 @@ export const readableTables: readonly ReadableTable[] = [
 					text(main?.lastName),
 					date(payment.date),
 					amount(payment.amount),
-					text(payment.note)
+					text(payment.note),
+					text(lease.roomName)
 				];
 			});
 		}

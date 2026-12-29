@@ -1,3 +1,4 @@
+import { roomKeys } from '../../domain/room-allocation';
 import { sql } from 'drizzle-orm';
 import {
 	type AnySQLiteColumn,
@@ -222,6 +223,30 @@ export const units = sqliteTable(
 	]
 );
 
+/** Separately rentable room of an apartment (WG-Zimmer). units.rooms stays a room count. */
+export const unitRooms = sqliteTable(
+	'unit_rooms',
+	{
+		id: id(),
+		accountId: accountId(),
+		unitId: text('unit_id')
+			.notNull()
+			.references(() => units.id, { onDelete: 'no action' }),
+		/** Room name unique within the apartment over overlapping availability periods. */
+		name: text('name').notNull(),
+		/** Private floor area of the room in m², excluding shared spaces. */
+		floorArea: real('floor_area').notNull(),
+		/** First day the room is available for individual letting (ISO date). */
+		startDate: text('start_date').notNull(),
+		/** Last day the room is available for individual letting; null while open-ended. */
+		endDate: text('end_date')
+	},
+	(table) => [
+		index('unit_rooms_account_idx').on(table.accountId),
+		index('unit_rooms_unit_idx').on(table.unitId)
+	]
+);
+
 /** Mieter: a party to a lease. */
 export const tenants = sqliteTable(
 	'tenants',
@@ -284,6 +309,7 @@ export const leases = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
+		roomId: text('room_id').references(() => unitRooms.id, { onDelete: 'no action' }),
 		/** A lease can override its property's rent account. */
 		rentBankAccountId: text('rent_bank_account_id').references(() => bankAccounts.id, {
 			onDelete: 'no action'
@@ -339,6 +365,7 @@ export const leases = sqliteTable(
 	(table) => [
 		index('leases_rent_bank_account_id_idx').on(table.rentBankAccountId),
 		index('leases_account_id_idx').on(table.accountId),
+		index('leases_room_id_idx').on(table.roomId),
 		index('leases_unit_id_idx').on(table.unitId),
 		index('leases_main_tenant_id_idx').on(table.mainTenantId)
 	]
@@ -1348,6 +1375,8 @@ export const costItems = sqliteTable(
 		fuelKwh: real('fuel_kwh'),
 		co2Kg: real('co2_kg'),
 		co2Cost: integer('co2_cost'),
+		/** Direct bills only: the provider already deducted the landlord CO₂ share from amount and unit shares. */
+		co2AlreadyDeducted: bool('co2_already_deducted', false),
 		/**
 		 * For a cost of a WEG, from the Hausgeldabrechnung: the cost of the whole WEG, the key the
 		 * Verwalter split it by and the property's share of that key (e.g. 4200 € by MEA, 85 of
@@ -1485,6 +1514,8 @@ export const operatingCostStatements = sqliteTable(
 		}),
 		/** JSON of heating systems, cost item references and meter or stock inputs. */
 		heating: text('heating'),
+		/** Owner-side evidence for room-level apportionments of this draft. */
+		roomEvidence: text('room_evidence'),
 		/** JSON of the computed StatementResult (property level), frozen on approval; null for a draft. */
 		result: text('result'),
 		/** Approval after the 12-month deadline with "Verspätung nicht zu vertreten" (§ 556 Abs. 3). */
@@ -2567,9 +2598,8 @@ export const notificationStates = sqliteTable(
 
 /**
  * A Hinweis a user closed with its x, e.g. a Kostenart above the Betriebskostenspiegel in a
- * Nebenkostenabrechnung. `key` is the SHA-256 of where the Hinweis stands and its text, so a
- * Hinweis whose text changes (another amount) shows again. Only the user's own view; the others
- * of the account still see it.
+ * Nebenkostenabrechnung. `key` hashes the scope and the facts of the finding, or its text for
+ * a Hinweis without an identity. Other users of the account still see it.
  */
 export const dismissedHints = sqliteTable(
 	'dismissed_hints',
@@ -3078,5 +3108,59 @@ export const auditLog = sqliteTable(
 		index('audit_log_account_id_at_idx').on(table.accountId, table.at),
 		index('audit_log_user_id_idx').on(table.userId),
 		index('audit_log_account_entity_idx').on(table.accountId, table.entity, table.entityId)
+	]
+);
+
+/** Effective-dated room cost allocation rules for an apartment with separate room leases. */
+export const roomPlans = sqliteTable(
+	'room_plans',
+	{
+		id: id(),
+		accountId: accountId(),
+		unitId: text('unit_id')
+			.notNull()
+			.references(() => units.id, { onDelete: 'no action' }),
+		/** First day this allocation plan applies (ISO date). */
+		validFrom: text('valid_from').notNull(),
+		/** Agreed key for apportioning shared apartment space across rooms. */
+		sharedKey: text('shared_key', { enum: roomKeys }).notNull(),
+		/** Agreed default key for apportioning apartment operating costs across rooms. */
+		costKey: text('cost_key', { enum: roomKeys }).notNull(),
+		/** JSON map of room id to fixed contractual share in basis points (sum 10,000). */
+		shares: text('shares', { mode: 'json' }).notNull().$type<Record<string, number>>(),
+		/** Persons counted for each vacant room on person-day allocations. */
+		vacancyPersons: integer('vacancy_persons').notNull()
+	},
+	(t) => [
+		index('room_plans_account_idx').on(t.accountId),
+		uniqueIndex('room_plans_unit_date').on(t.unitId, t.validFrom)
+	]
+);
+
+/** Effective-dated contractual override for one room lease and cost category. */
+export const roomAgreements = sqliteTable(
+	'room_agreements',
+	{
+		id: id(),
+		accountId: accountId(),
+		leaseId: text('lease_id')
+			.notNull()
+			.references(() => leases.id, { onDelete: 'no action' }),
+		categoryId: text('category_id')
+			.notNull()
+			.references(() => costCategories.id, { onDelete: 'no action' }),
+		/** First day this contract-level agreement applies (ISO date). */
+		validFrom: text('valid_from').notNull(),
+		/** Allocation key override, or `plan` to follow the apartment's room plan. */
+		costKey: text('cost_key', { enum: ['plan', ...roomKeys] }).notNull(),
+		/** Fixed contractual percentage in basis points (0..10,000) when costKey is `fixed`. */
+		share: integer('share'),
+		/** Whether the category follows the lease model (`contract`), is flat-rate (`flat`), or prepaid (`prepayment`). */
+		billing: text('billing', { enum: ['contract', 'flat', 'prepayment'] }).notNull()
+	},
+	(t) => [
+		index('room_agreements_account_idx').on(t.accountId),
+		index('room_agreements_category_idx').on(t.categoryId),
+		uniqueIndex('room_agreements_lease_category_date').on(t.leaseId, t.categoryId, t.validFrom)
 	]
 );

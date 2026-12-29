@@ -3,6 +3,7 @@ import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import { allocationKeys, billingCircles, costCategories, costItems } from '../db/schema';
+import { deleteWithDependents } from '../db/dependents';
 import { assertQuota } from '../quotas';
 
 // Kostenarten: which costs exist, whether they may be passed on, and the key and circle a new
@@ -199,9 +200,11 @@ export async function deleteCategory(
 	if (!existing) return 'missing';
 	if (existing.costItemCount > 0) return 'in-use';
 	await runBatch(db, [
-		db
-			.delete(costCategories)
-			.where(and(eq(costCategories.accountId, accountId), eq(costCategories.id, categoryId))),
+		...deleteWithDependents(
+			db,
+			costCategories,
+			and(eq(costCategories.accountId, accountId), eq(costCategories.id, categoryId))
+		),
 		auditEntry(
 			db,
 			context,
