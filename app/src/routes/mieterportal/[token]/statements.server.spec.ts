@@ -5,6 +5,7 @@ import { resetAccount } from '#lib/server/accounts.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	auditLog,
+	leases,
 	statementInquiries,
 	statementReceiptShares,
 	statementResults
@@ -207,6 +208,31 @@ describe('delivered statements in the tenant portal', () => {
 		const log = await db.select().from(auditLog).where(eq(auditLog.entityId, entry.id));
 		expect(log.map((row) => row.action).sort()).toEqual(['create', 'update']);
 		expect(JSON.stringify(log)).not.toContain(inquiry().message);
+	});
+
+	it('shows replies and releases made after expiry if the lease is extended, unless the link was revoked', async () => {
+		await deliver();
+		await guest(actions.default, inquiry('inspection'));
+		const [entry] = await db.select().from(statementInquiries);
+		const setEnd = (endDate: string | null) =>
+			db.update(leases).set({ endDate }).where(eq(leases.id, leaseId));
+		await setEnd('2025-12-31');
+		vi.setSystemTime(new Date('2027-01-01T10:00:00Z'));
+		const reply = 'Die Belege liegen zur Einsicht bereit.';
+		await owner(landlord.reply, { inquiryId: entry.id, reply });
+		await release();
+		expect(await guest(load)).toMatchObject({ error: 404 });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+
+		await setEnd(null);
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { inquiries: [{ reply }], lines: [{ receipts: [{ id: documentId }] }] } }
+		});
+		await setEnd('2025-12-31');
+		expect(await owner(landlord.revoke, {})).toEqual({ data: { revoked: true } });
+		await setEnd(null);
+		expect(await guest(load)).toMatchObject({ error: 404 });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
 	});
 
 	it('never exposes a private file name, even on an allocated item, and rechecks every download', async () => {

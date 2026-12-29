@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
-import { portalOpenUntil, portalPath } from '#lib/domain/tenant-portal.ts';
+import { formatDate, today, type IsoDate } from '#lib/dates.ts';
+import { portalOpenOn, portalOpenUntil, portalPath } from '#lib/domain/tenant-portal.ts';
 import { listDocuments } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { formId } from '#lib/forms/fields.ts';
@@ -21,6 +22,15 @@ import {
 } from '#lib/server/tenant-portal.ts';
 import type { Actions, PageServerLoad } from './$types';
 
+function portalWindow(endDate: IsoDate | null) {
+	const openUntil = portalOpenUntil(endDate);
+	const expiryNotice =
+		openUntil && !portalOpenOn(endDate, today())
+			? `Die Zugangsfrist für das Mieterportal endete am ${formatDate(openUntil)}. Du kannst keinen neuen Link mehr erstellen.`
+			: null;
+	return { openUntil, expiryNotice };
+}
+
 // The Mieterportal tab of a lease: the secret link for its tenants, the documents shown there,
 // the meter readings they reported, waiting to be taken over, and their Schadensmeldungen.
 export const load: PageServerLoad = async ({ locals, parent }) => {
@@ -36,7 +46,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	return {
 		link,
 		statements,
-		openUntil: portalOpenUntil(lease.endDate),
+		...portalWindow(lease.endDate),
 		documents: documents.map((document) => ({
 			id: document.id,
 			name: document.name,
@@ -96,6 +106,8 @@ export const actions: Actions = {
 	},
 	link: async ({ locals, params, url }) => {
 		const lease = await leaseOf(locals, params.id);
+		const { expiryNotice } = portalWindow(lease.endDate);
+		if (expiryNotice) return fail(409, { expiryNotice });
 		const { token } = await createPortalLink(locals.db, auditContext(locals), lease);
 		return { linkUrl: `${url.origin}${portalPath(token)}` };
 	},

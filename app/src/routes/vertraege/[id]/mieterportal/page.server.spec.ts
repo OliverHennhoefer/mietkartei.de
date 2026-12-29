@@ -1,19 +1,29 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
-import { documents, meterReadings } from '#lib/server/db/schema.ts';
+import {
+	auditLog,
+	documents,
+	leases,
+	meterReadings,
+	tenantPortals
+} from '#lib/server/db/schema.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { createMeter } from '#lib/server/operating-costs.ts';
+import { enforceRole } from '#lib/server/roles.ts';
 import { openPortal, reportDamage, reportMeterReading } from '#lib/server/tenant-portal.ts';
 import {
 	contextA,
 	memoryStorage,
 	outcome,
+	ownerA,
 	routeEvent,
 	seedLease,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
+import { load as guestPortal } from '../../../mieterportal/[token]/+page.server';
 import { actions, load } from './+page.server';
 
 const storage = { current: memoryStorage() };
@@ -67,6 +77,76 @@ async function run(
 }
 
 describe('/vertraege/[id]/mieterportal', () => {
+	it('allows a link through the last Berlin day and refuses a stale replacement without losing the old link', async () => {
+		vi.setSystemTime(new Date('2028-02-27T12:00:00Z'));
+		expect(await run(load)).toMatchObject({
+			data: { link: null, openUntil: '2028-02-28', expiryNotice: null }
+		});
+		expect(await run(actions.link)).toMatchObject({ data: { linkUrl: expect.any(String) } });
+
+		vi.setSystemTime(new Date('2028-02-28T22:59:59Z'));
+		const created = (await run(actions.link)) as { data: { linkUrl: string } };
+		const token = created.data.linkUrl.split('/').pop()!;
+		expect(await openPortal(db, token)).toBeDefined();
+		expect(await run(load)).toMatchObject({ data: { expiryNotice: null } });
+		const stored = await db.select().from(tenantPortals);
+		const audit = () => db.select().from(auditLog).where(eq(auditLog.entity, 'tenant_portal'));
+		const before = await audit();
+
+		vi.setSystemTime(new Date('2028-02-28T23:00:00Z'));
+		const expiryNotice = expect.stringContaining('28.02.2028');
+		expect(await run(actions.link)).toEqual({ fail: 409, data: { expiryNotice } });
+		expect(await db.select().from(tenantPortals)).toEqual(stored);
+		expect(await audit()).toEqual(before);
+		expect(await run(load)).toMatchObject({
+			data: { link: { createdAt: expect.any(Date) }, expiryNotice }
+		});
+		expect(
+			await outcome(() => guestPortal(routeEvent(db, { user: null, params: { token } })))
+		).toEqual({ data: { state: 'invalid' } });
+
+		expect(await run(actions.revoke)).toEqual({ data: { revoked: true } });
+		expect(await run(load)).toMatchObject({ data: { link: null, expiryNotice } });
+		expect(await db.select().from(tenantPortals)).toHaveLength(0);
+		expect(await audit()).toContainEqual(
+			expect.objectContaining({ action: 'delete', entityId: stored[0].id })
+		);
+	});
+
+	it('checks the current lease before issuing a first link, even when the form had no end date', async () => {
+		await db.update(leases).set({ endDate: null }).where(eq(leases.id, leaseId));
+		const lease = await getLease(db, 'a', leaseId);
+		expect(await run(load)).toMatchObject({
+			data: { openUntil: null, expiryNotice: null, link: null }
+		});
+		await db.update(leases).set({ endDate: '2025-07-15' }).where(eq(leases.id, leaseId));
+		const expiryNotice = expect.stringContaining('15.07.2026');
+		expect(await run(actions.link, { parent: { lease } })).toEqual({
+			fail: 409,
+			data: { expiryNotice }
+		});
+		expect(await run(load)).toMatchObject({ data: { link: null, expiryNotice } });
+		expect(await db.select().from(tenantPortals)).toHaveLength(0);
+		expect(await db.select().from(auditLog).where(eq(auditLog.entity, 'tenant_portal'))).toEqual(
+			[]
+		);
+	});
+
+	it('keeps the expiry private to the account and denies viewer writes', async () => {
+		vi.setSystemTime(new Date('2028-02-29T10:00:00Z'));
+		const foreign = { ...ownerA, id: 'user-b', accountId: 'b' };
+		for (const action of ['link', 'revoke']) {
+			expect(await run(actions[action], { user: null })).toEqual({ redirect: '/anmelden' });
+			expect(await run(actions[action], { user: foreign })).toMatchObject({ error: 404 });
+			const event = routeEvent(db, {
+				user: { ...ownerA, role: 'viewer' },
+				url: `/vertraege/${leaseId}/mieterportal?/${action}`,
+				form: {}
+			});
+			expect(await outcome(() => enforceRole(event))).toMatchObject({ error: 403 });
+		}
+	});
+
 	it('creates a link shown once, which opens the portal, and revokes it', async () => {
 		const created = (await run(actions.link)) as { data: { linkUrl: string } };
 		expect(created.data.linkUrl).toMatch(/^http:\/\/localhost\/mieterportal\/[\w-]{43}$/);
@@ -84,7 +164,7 @@ describe('/vertraege/[id]/mieterportal', () => {
 		expect(await run(actions.revoke, { params: { id: 'other' } })).toMatchObject({ error: 404 });
 	});
 
-	it('shares documents and handles reported readings', async () => {
+	it('keeps shared documents, damage reports and reported readings available to the landlord after expiry', async () => {
 		const stored = await storeDocument(db, contextA, {
 			name: 'Hausordnung.pdf',
 			mimeType: 'application/pdf',
@@ -117,6 +197,8 @@ describe('/vertraege/[id]/mieterportal', () => {
 			phone: null,
 			photos: []
 		});
+		vi.setSystemTime(new Date('2028-02-29T10:00:00Z'));
+		expect(await run(actions.link)).toMatchObject({ fail: 409 });
 		const page = (await run(load)) as {
 			data: { meterReports: { id: string }[]; damages: unknown[]; documents: unknown[] };
 		};

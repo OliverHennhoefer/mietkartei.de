@@ -739,6 +739,34 @@ test('records a co-tenant leaving and another joining the lease', async ({ page 
 	}
 });
 
+test('returns to the lease after a native join and an enhanced edit', async ({ page }) => {
+	const { leaseId } = await seedLease(page.request);
+	const overview = `/vertraege/${leaseId}`;
+	// Keep another tenant eligible so a stale dialog could still open.
+	const { ids } = await seedRows(page.request, 'tenants', [
+		{ firstName: 'Jonas', lastName: `Neu-${suffix()}` },
+		{ firstName: 'Ria', lastName: `Frei-${suffix()}` }
+	]);
+	await page.goto(`${overview}?neu=eintritt`);
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Mieter tritt ein').selectOption(ids[0]);
+	await dialog.getByLabel('Eingetreten am (optional)').fill('2025-04-01');
+	// Submit as the browser would before hydration, bypassing the enhanced submit handler.
+	await dialog.locator('form').evaluate((form: HTMLFormElement) => form.submit());
+	const parties = page.getByRole('table', { name: 'Vertragsparteien' });
+	await expect(parties.getByRole('row').nth(2)).toContainText('01.04.2025');
+	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
+
+	// Closing the enhanced edit goes back one history entry.
+	const first = parties.getByRole('row').nth(1);
+	await first.getByRole('link', { name: 'Ein-/Austritt' }).click();
+	await dialog.getByLabel('Ausgetreten am (optional)').fill('2025-03-31');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page).toHaveURL(overview);
+	await expect(first).toContainText('31.03.2025');
+});
+
 test('lets two rooms of one apartment in parallel and shows both leases', async ({ page }) => {
 	const { unitId, propertyId, tenantId } = await seedUnitAndTenant(page);
 	const url = `/objekte/${propertyId}/einheiten/${unitId}`;

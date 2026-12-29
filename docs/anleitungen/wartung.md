@@ -20,6 +20,18 @@ Hast du die Aufgabe schon angelegt? Lass beim Anlegen des Geräts das Datum und 
 
 Bei Rauchwarnmeldern siehst du Hinweise zu den Räumen und zur Zuständigkeit für das Bundesland des Objekts. Fehlt es, ergänze es über **Bearbeiten** am Objekt. Prüfe die aktuelle Landesbauordnung, die Vereinbarungen mit den Bewohnern und die Herstellervorgaben. Bei anderen Anlagen helfen etwa der letzte Prüfbericht oder der Feuerstättenbescheid. Die vorgeschlagenen Intervalle dienen der Planung. Du legst die Fälligkeit selbst fest.
 
+### Eichfrist für Wasser- und Wärmezähler
+
+Unter **Aufgaben → Aufgabe anlegen → Vorlage verwenden** findest du **Eichfrist für Wasser- und Wärmezähler prüfen**. Für übliche Kaltwasser-, Warmwasser- und Wärmezähler beträgt die Eichfrist derzeit sechs Jahre ([Anlage 7 Nr. 5.5.1, 5.5.2 und 7.1 MessEV](https://www.gesetze-im-internet.de/messev/anlage_7.html)). Heizkostenverteiler am Heizkörper sind keine Wärmezähler.
+
+1. **Fristbeginn prüfen.** Bei einem neuen, konformitätsbewerteten Zähler beginnt die Frist mit dem Inverkehrbringen ([§ 37 Abs. 1 MessEG](https://www.gesetze-im-internet.de/messeg/__37.html)). Dafür wird das Jahr der Kennzeichnung vermutet. „M25“ neben dem CE-Zeichen steht für das Kennzeichnungsjahr 2025. Der Einbautag allein reicht nicht aus. Bei einer späteren Eichung zählt grundsätzlich der Tag der Eichung. Erfolgt sie verspätet, beginnt die neue Frist in der Regel schon mit Ablauf der vorigen.
+2. **Fristende abgleichen.** Die reguläre Frist endet am 31. Dezember des Jahres, in dem die sechs Jahre ablaufen ([§ 34 Abs. 1 und 2 MessEV](https://www.gesetze-im-internet.de/messev/__34.html)). Beginnt sie 2025, endet sie regulär am **31.12.2031**. Prüfe Kennzeichnung und Unterlagen für jeden Zähler. Frage bei älteren Geräten, fehlenden Angaben oder einer möglichen [Verlängerung durch Stichproben](https://www.gesetze-im-internet.de/messev/__35.html) den Messdienst nach dem konkreten Fristende.
+3. **Erinnerung planen.** Trage unter **Fällig am** einen Termin mit Vorlauf ein, im Beispiel etwa den 01.09.2031. Die Vorlage schlägt unter **Wiederholen** alle 6 Jahre vor. Der Folgetermin richtet sich nach deiner Fälligkeit. Prüfe ihn nach jedem Austausch oder jeder Eichung neu.
+
+Für Sondergeräte gelten eigene Regeln. So beträgt die Eichfrist bei Kondensatwasserzählern acht Jahre (Nr. 5.5.4). Für Einrichtungen zur Messwertübertragung nach Nr. 5.5.5 ist sie unbefristet. Elektronische Zusatzeinrichtungen sind gesondert geregelt (Nr. 5.5.3 und 7.3). Auch eine bis Ende 2014 erteilte Bauartzulassung der Physikalisch-Technischen Bundesanstalt kann eine andere Eichfrist festlegen.
+
+**Frühere Vorlage mit 5 Jahren (60 Monaten).** Gespeicherte Aufgaben bleiben unverändert. Öffne unter **Offene Aufgaben** den Eintrag **Wasser- und Wärmezähler tauschen (Eichfrist)**. Gleiche **Fällig am**, **Wiederholen** und **Notiz** mit den Unterlagen ab und speichere nötige Änderungen. Prüfe auch selbst umbenannte Aufgaben. Ein bewusst früher gewählter Termin kann sinnvoll bleiben.
+
 ## Einen Auftrag vorbereiten
 
 Öffne **Auftrag & Protokoll**. Wähle den Betrieb aus deinem Dienstleisterverzeichnis. Unter **Auftragstext zum Kopieren** findest du einen Entwurf mit Adresse, Gerät und Termin. Prüfe den Text und schicke ihn selbst an den Betrieb. Erst danach trägst du **Beauftragt am** ein. Für eine Prüfung in Eigenregie lässt du diese Felder frei.

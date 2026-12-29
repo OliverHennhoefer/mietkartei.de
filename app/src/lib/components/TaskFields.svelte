@@ -11,6 +11,7 @@
 		values,
 		errors,
 		templateKey,
+		legacyCalibration = false,
 		properties,
 		leases,
 		serviceProviders
@@ -18,6 +19,7 @@
 		values: Record<string, string>;
 		errors?: TaskFormErrors;
 		templateKey?: string;
+		legacyCalibration?: boolean;
 		properties: { id: string; name: string }[];
 		leases: { id: string; label: string; active: boolean }[];
 		serviceProviders: { id: string; name: string }[];
@@ -25,6 +27,8 @@
 
 	// From the label table: a component must not import the server schema.
 	const taskCategories = Object.keys(taskCategoryLabels) as TaskCategory[];
+	const calibrationHintId = $props.id();
+	const showCalibrationHint = $derived(templateKey === 'eichfrist' || legacyCalibration);
 </script>
 
 <!-- Only remount the fields a template fills. The date, link and provider belong to this task. -->
@@ -53,6 +57,7 @@
 		type="date"
 		name="dueDate"
 		defaultValue={values.dueDate ?? ''}
+		aria-describedby={showCalibrationHint ? calibrationHintId : undefined}
 		aria-invalid={errors?.dueDate ? 'true' : undefined}
 	/>
 </Field>
@@ -75,6 +80,24 @@
 		</select>
 	</Field>
 {/key}
+{#if showCalibrationHint}
+	<p id={calibrationHintId} class="small form-wide">
+		{#if legacyCalibration}
+			<strong>Die alte Vorlage nannte 5 Jahre für Warmwasser und Wärme.</strong>
+			Prüfe Fälligkeit, Wiederholung und Notiz.
+		{/if}
+		Für Kaltwasser-, Warmwasser- und Wärmezähler gelten in der Regel 6 Jahre bis zum Kalenderjahresende
+		(<a href="https://www.gesetze-im-internet.de/messev/__34.html" target="_blank" rel="noreferrer"
+			>§ 34 MessEV</a
+		>,
+		<a
+			href="https://www.gesetze-im-internet.de/messev/anlage_7.html"
+			target="_blank"
+			rel="noreferrer">Anlage 7 Nr. 5.5.1, 5.5.2 und 7.1</a
+		>). Prüfe die Kennzeichnung und die Unterlagen zum Zähler oder frage den Messdienst. Das
+		Einbaudatum allein reicht nicht aus. Wähle einen Termin vor Fristablauf.
+	</p>
+{/if}
 <Field label="Gehört zu (optional)" error={errors?.link}>
 	<select name="link" aria-invalid={errors?.link ? 'true' : undefined}>
 		<option value="" selected={!values.link}>–</option>
