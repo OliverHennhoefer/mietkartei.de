@@ -228,7 +228,11 @@
 							{#if errors?.acquisitionCost}<span class="error">{errors.acquisitionCost}</span>{/if}
 						</label>
 						{#if plan}
-							<span>Darlehenssumme<br /><Money cents={plan.principal} /></span>
+							<span
+								>{plan.currentPrincipal !== plan.principal
+									? 'Urspr. Darlehenssumme'
+									: 'Darlehenssumme'}<br /><Money cents={plan.principal} /></span
+							>
 						{:else}
 							<label>
 								Darlehenssumme
@@ -254,6 +258,9 @@
 					<p class="muted small">
 						<a href="/objekte/{row.id}/finanzierung">Finanzierung</a>
 						{#if plan}
+							{#if plan.currentPrincipal !== plan.principal}
+								· Anschlussfinanzierung <Money cents={plan.currentPrincipal} />
+							{/if}
 							{#if plan.remaining !== null}
 								· Restschuld am {formatDate(data.range.end)} (geschätzt) <Money
 									cents={plan.remaining}

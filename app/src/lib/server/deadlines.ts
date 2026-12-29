@@ -804,7 +804,11 @@ export async function listDeadlines(
 		);
 	}
 
+	const replacedLoans = new Set(
+		loanRows.flatMap(({ loan }) => (loan.replacesLoanId ? [loan.replacesLoanId] : []))
+	);
 	for (const { loan, property } of loanRows) {
+		if (replacedLoans.has(loan.id) || loan.settledDate) continue;
 		// After fixation only an explicitly postponed reminder can still be pending.
 		const expired = loan.fixedUntilDate < today;
 		if (expired && !byOccurrence.size) continue;

@@ -36,3 +36,54 @@ test('plans a loan from the property and follows its balance into returns', asyn
 	await page.getByRole('button', { name: 'Objekt löschen' }).click();
 	expect(await warning).toMatch(/1\sDarlehen/);
 });
+
+test('creates a linked Anschlussfinanzierung without double-counting in returns', async ({
+	page
+}) => {
+	const {
+		ids: [id]
+	} = await seedRows(page.request, 'properties', [
+		{ name: 'Anschlusshaus', street: 'Allee 2', postalCode: '10115', city: 'Berlin' }
+	]);
+	await page.goto(`/objekte/${id}/finanzierung`);
+
+	await page.getByRole('link', { name: 'Darlehen anlegen' }).click();
+	const createDialog = page.getByRole('dialog', { name: 'Darlehen anlegen' });
+	await createDialog.getByLabel('Bank', { exact: true }).fill('Sparkasse');
+	await createDialog.getByLabel('Darlehenssumme').fill('150000');
+	await createDialog.getByLabel('Auszahlungsdatum').fill('2016-01-01');
+	await createDialog.getByLabel('Sollzins').fill('1,55');
+	await createDialog.getByLabel('Monatliche Rate').fill('463');
+	await createDialog.getByLabel('Ende der Zinsbindung').fill('2026-01-01');
+	await createDialog.getByRole('button', { name: 'Speichern' }).click();
+
+	const table = page.getByRole('table', { name: 'Darlehen' });
+	await expect(table).toContainText('Zinsbindung beendet');
+
+	await table.getByRole('link', { name: 'Anschlussfinanzierung' }).click();
+	const refinanceDialog = page.getByRole('dialog', { name: 'Anschlussfinanzierung anlegen' });
+	await expect(refinanceDialog.getByLabel('Bank', { exact: true })).toHaveValue('Sparkasse');
+	await expect(refinanceDialog.getByLabel('Auszahlungsdatum')).toHaveValue('2026-01-01');
+	await refinanceDialog.getByLabel('Darlehenssumme').fill('115000');
+	await refinanceDialog.getByLabel('Sollzins').fill('3,26');
+	await refinanceDialog.getByLabel('Monatliche Rate').fill('600');
+	await refinanceDialog.getByLabel('Ende der Zinsbindung').fill('2031-01-01');
+	await refinanceDialog.getByRole('button', { name: 'Speichern' }).click();
+
+	await expect(table).toContainText('Abgelöst');
+	await expect(table).toContainText('Aktiv');
+	await expect(table).not.toContainText('Zinsbindung beendet');
+	const summary = page.getByRole('list', { name: 'Finanzierung gesamt' });
+	await expect(summary).toContainText('150.000,00');
+	await expect(summary).toContainText('115.000,00');
+
+	await page.getByRole('link', { name: 'Cashflow', exact: true }).click();
+	const financing = page.getByRole('region', { name: 'Kaufpreis und Darlehen' });
+	await expect(financing).toContainText('Urspr. Darlehenssumme');
+	await expect(financing).toContainText('150.000,00');
+	await expect(financing).toContainText('Anschlussfinanzierung');
+	await expect(financing).toContainText('115.000,00');
+	await expect(financing).not.toContainText('265.000,00');
+	await expect(financing).toContainText('Restschuld am');
+	await expect(financing).toContainText('Getilgt');
+});

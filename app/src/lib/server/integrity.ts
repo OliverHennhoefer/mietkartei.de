@@ -365,6 +365,19 @@ const sameProperty: [string, string][] = [
 		join instalment_agreements b on b.lease_id = a.lease_id and b.id > a.id
 		where a.start_date < coalesce(b.end_date, '9999-12-31')
 			and b.start_date < coalesce(a.end_date, '9999-12-31')`
+	],
+	[
+		'loans replace themselves or a loan of another property',
+		`select count(*) as value from loans l
+		join loans p on p.id = l.replaces_loan_id
+		where l.id = p.id or l.property_id <> p.property_id`
+	],
+	[
+		'loans have an invalid refinancing or settlement date',
+		`select count(*) as value from loans l
+		left join loans p on p.id = l.replaces_loan_id
+		where (l.settled_date is not null and l.settled_date < l.disbursement_date)
+			or (p.id is not null and (l.disbursement_date <= p.disbursement_date or p.settled_date is not null))`
 	]
 ];
 
