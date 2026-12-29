@@ -35,6 +35,7 @@
 		errors,
 		tenants,
 		units = [],
+		rooms = [],
 		lease,
 		depositWarning,
 		submitLabel,
@@ -46,6 +47,7 @@
 		values: Record<string, string>;
 		errors: Partial<Record<string, string>>;
 		tenants: Tenant[];
+		rooms?: { id: string; unitId: string; name: string }[];
 		units?: { unit: Unit; property: Property }[];
 		lease?: LeaseSummary;
 		depositWarning?: string;
@@ -103,6 +105,8 @@
 		if (!fixedPersons) persons = ids.length || 1;
 	}
 
+	let selectedUnit = $state<string>();
+	const choices = $derived(rooms.filter((r) => r.unitId === (selectedUnit ?? values.unitId)));
 	const unitOptions = $derived(
 		units.map(({ unit, property }) => ({
 			value: unit.id,
@@ -144,7 +148,12 @@
 		{#if mode === 'create'}
 			<div class="form-wide">
 				<Field label="Einheit" error={errors.unitId}>
-					<select name="unitId" aria-invalid={invalid('unitId')} required>
+					<select
+						onchange={(event) => (selectedUnit = event.currentTarget.value)}
+						name="unitId"
+						aria-invalid={invalid('unitId')}
+						required
+					>
 						<option value="" selected={!values.unitId}>Bitte wählen</option>
 						{#each units as { unit, property } (unit.id)}
 							<option value={unit.id} selected={values.unitId === unit.id}>
@@ -154,6 +163,18 @@
 					</select>
 				</Field>
 			</div>
+			{#if choices.length}
+				{#key selectedUnit ?? values.unitId}
+					<Field label="Mietgegenstand" error={errors.roomId}>
+						<select name="roomId">
+							<option value="">Ganze Wohnung</option>
+							{#each choices as room (room.id)}
+								<option value={room.id} selected={room.id === values.roomId}>{room.name}</option>
+							{/each}
+						</select>
+					</Field>
+				{/key}
+			{/if}
 			<MultiSelect
 				name="extraUnitIds"
 				label="Weitere Einheiten (optional)"

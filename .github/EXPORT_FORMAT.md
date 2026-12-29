@@ -201,6 +201,20 @@ Einheit: an apartment, commercial unit or parking space within a property.
 | `notes`      | text                                 |          |                                                                                                                         |
 | `createdAt`  | timestamp (ISO 8601)                 |          |                                                                                                                         |
 
+### `unit_rooms`
+
+Separately rentable room of an apartment (WG-Zimmer). units.rooms stays a room count.
+
+| Field       | Type   | Required | Description                                                                   |
+| ----------- | ------ | -------- | ----------------------------------------------------------------------------- |
+| `id`        | text   |          |                                                                               |
+| `accountId` | text   | yes      | References `accounts.id`.                                                     |
+| `unitId`    | text   | yes      | References `units.id`.                                                        |
+| `name`      | text   | yes      | Room name unique within the apartment over overlapping availability periods.  |
+| `floorArea` | number | yes      | Private floor area of the room in m², excluding shared spaces.                |
+| `startDate` | text   | yes      | First day the room is available for individual letting (ISO date).            |
+| `endDate`   | text   |          | Last day the room is available for individual letting; null while open-ended. |
+
 ### `tenants`
 
 Mieter: a party to a lease.
@@ -315,6 +329,7 @@ Mietvertrag: a lease for one main unit (plus extra units in lease_units). The re
 | ------------------------- | --------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                      | text                                    |          |                                                                                                                                                                                                |
 | `accountId`               | text                                    | yes      | References `accounts.id`.                                                                                                                                                                      |
+| `roomId`                  | text                                    |          | References `unit_rooms.id`.                                                                                                                                                                    |
 | `rentBankAccountId`       | text                                    |          | A lease can override its property's rent account. References `bank_accounts.id`.                                                                                                               |
 | `unitId`                  | text                                    | yes      | References `units.id`.                                                                                                                                                                         |
 | `startDate`               | text                                    | yes      | ISO date (YYYY-MM-DD).                                                                                                                                                                         |
@@ -762,6 +777,36 @@ Kostenart, usually one of the 17 items of § 2 BetrKV.
 | `sortOrder`        | integer              |          |                                                                                                          |
 | `createdAt`        | timestamp (ISO 8601) |          |                                                                                                          |
 
+### `room_plans`
+
+Effective-dated room cost allocation rules for an apartment with separate room leases.
+
+| Field            | Type                                | Required | Description                                                                  |
+| ---------------- | ----------------------------------- | -------- | ---------------------------------------------------------------------------- |
+| `id`             | text                                |          |                                                                              |
+| `accountId`      | text                                | yes      | References `accounts.id`.                                                    |
+| `unitId`         | text                                | yes      | References `units.id`.                                                       |
+| `validFrom`      | text                                | yes      | First day this allocation plan applies (ISO date).                           |
+| `sharedKey`      | `area`, `equal`, `persons`, `fixed` | yes      | Agreed key for apportioning shared apartment space across rooms.             |
+| `costKey`        | `area`, `equal`, `persons`, `fixed` | yes      | Agreed default key for apportioning apartment operating costs across rooms.  |
+| `shares`         | text                                | yes      | JSON map of room id to fixed contractual share in basis points (sum 10,000). |
+| `vacancyPersons` | integer                             | yes      | Persons counted for each vacant room on person-day allocations.              |
+
+### `room_agreements`
+
+Effective-dated contractual override for one room lease and cost category.
+
+| Field        | Type                                        | Required | Description                                                                                                  |
+| ------------ | ------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `id`         | text                                        |          |                                                                                                              |
+| `accountId`  | text                                        | yes      | References `accounts.id`.                                                                                    |
+| `leaseId`    | text                                        | yes      | References `leases.id`.                                                                                      |
+| `categoryId` | text                                        | yes      | References `cost_categories.id`.                                                                             |
+| `validFrom`  | text                                        | yes      | First day this contract-level agreement applies (ISO date).                                                  |
+| `costKey`    | `plan`, `area`, `equal`, `persons`, `fixed` | yes      | Allocation key override, or `plan` to follow the apartment's room plan.                                      |
+| `share`      | integer                                     |          | Fixed contractual percentage in basis points (0..10,000) when costKey is `fixed`.                            |
+| `billing`    | `contract`, `flat`, `prepayment`            | yes      | Whether the category follows the lease model (`contract`), is flat-rate (`flat`), or prepaid (`prepayment`). |
+
 ### `insurance_policies`
 
 Versicherung of a property. It renews every year on `renewalDate` (Hauptfälligkeit) until `endDate`; the notice deadline before each renewal is computed in deadlines.ts.
@@ -804,6 +849,7 @@ Beleg: an invoice or cost of a property for a period. The receipt is a document 
 | `fuelKwh`             | number                                           |          |                                                                                                                                                                                                                                                                          |
 | `co2Kg`               | number                                           |          |                                                                                                                                                                                                                                                                          |
 | `co2Cost`             | integer                                          |          |                                                                                                                                                                                                                                                                          |
+| `co2AlreadyDeducted`  | boolean                                          |          | Direct bills only: the provider already deducted the landlord CO₂ share from amount and unit shares.                                                                                                                                                                     |
 | `associationTotal`    | integer                                          |          | For a cost of a WEG, from the Hausgeldabrechnung: the cost of the whole WEG, the key the Verwalter split it by and the property's share of that key (e.g. 4200 € by MEA, 85 of 1000), so the tenant can follow how `amount` came about (§ 556a Abs. 3 BGB). All or none. |
 | `associationKey`      | text                                             |          |                                                                                                                                                                                                                                                                          |
 | `associationKeyTotal` | number                                           |          |                                                                                                                                                                                                                                                                          |
@@ -898,6 +944,7 @@ Betriebskostenabrechnung for a property and period. Drafts are recomputed on eve
 | `status`                | `draft`, `approved`  |          |                                                                                                                         |
 | `correctsId`            | text                 |          | The approved version this one corrects; approved versions are never deleted. References `operating_cost_statements.id`. |
 | `heating`               | text                 |          | JSON of heating systems, cost item references and meter or stock inputs.                                                |
+| `roomEvidence`          | text                 |          | Owner-side evidence for room-level apportionments of this draft.                                                        |
 | `result`                | text                 |          | JSON of the computed StatementResult (property level), frozen on approval; null for a draft.                            |
 | `lateApprovalJustified` | boolean              |          | Approval after the 12-month deadline with "Verspätung nicht zu vertreten" (§ 556 Abs. 3).                               |
 | `approvedAt`            | timestamp (ISO 8601) |          |                                                                                                                         |

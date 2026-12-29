@@ -56,7 +56,8 @@
 					{:else}
 						{#each unit.occupancies as occupancy (occupancy.leaseId)}
 							<a href="/vertraege/{occupancy.leaseId}">
-								{occupancy.tenants.length > 0
+								{#if occupancy.roomName}{occupancy.roomName} ·
+								{/if}{occupancy.tenants.length > 0
 									? leaseTenantName(occupancy.tenants)
 									: 'Mietvertrag ohne Mieter'}
 							</a>
