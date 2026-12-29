@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBankAccount } from '#lib/server/bank/accounts.ts';
+import type { Database } from '#lib/server/db/index.ts';
+import { recordAgreement } from '#lib/server/instalments.ts';
+import { leaseLedger } from '#lib/server/lease-ledger.ts';
+import { createPayment } from '#lib/server/ledger.ts';
+import { propertyMapFacts } from '#lib/server/map/facts.ts';
+import { listProperties } from '#lib/server/properties.ts';
+import {
+	contextA,
+	outcome,
+	ownerA,
+	routeEvent,
+	seedLease,
+	seedTenant,
+	seedUnit,
+	testDatabase
+} from '#lib/server/testing.ts';
+import { load as tasks, type Reminder } from './aufgaben/+page.server';
+import { load as tenants } from './mieter/+page.server';
+import { load as dossier } from './mieter/[id]/+page.server';
+import { load as balances } from './mietkonto/+page.server';
+
+let db: Database;
+let tenantId: string;
+let unitId: string;
+let propertyId: string;
+let leaseId: string;
+const day = '2026-03-20';
+const viewer: typeof ownerA = { ...ownerA, role: 'viewer' };
+const filter = '/mietkonto?filter=rueckstaende';
+const review = (id: string) => `/vertraege/${id}/mietkonto#ratenvereinbarung`;
+
+beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date(`${day}T12:00:00Z`));
+	db = await testDatabase();
+	tenantId = await seedTenant(db, 'a');
+	({ unitId, propertyId } = await seedUnit(db, 'a'));
+	leaseId = await seedLease(db, 'a', unitId, { tenantIds: [tenantId], startDate: '2026-03-01' });
+});
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+async function dispute(id: string) {
+	const ledger = await leaseLedger(db, 'a', id, day);
+	const { chargeId, rentMonth } = ledger.at(day).candidate!;
+	expect(
+		await recordAgreement(db, contextA, id, {
+			revision: ledger.revision,
+			confirmed: true,
+			chargeId,
+			terms: [
+				{ dueDate: '2026-03-25', amount: 30000 },
+				{ dueDate: '2026-03-31', amount: 50000 }
+			]
+		})
+	).toBeUndefined();
+	const payment = { leaseId: id, date: day, source: 'manual' as const };
+	await createPayment(db, contextA, { ...payment, amount: 20000, rentPeriod: rentMonth });
+	await createPayment(db, contextA, { ...payment, amount: -20000 });
+}
+
+async function summaries(overdue: number, instalmentReviewHref: string | null) {
+	const expected = { overdue, instalmentReviewHref };
+	expect(await outcome(() => tenants(routeEvent(db, { user: viewer })))).toMatchObject({
+		data: { tenants: [{ id: tenantId, groupId: 'attention', ...expected }] }
+	});
+	const detail = await outcome(() =>
+		dossier(routeEvent(db, { user: viewer, params: { id: tenantId } }))
+	);
+	expect(detail).toMatchObject({ data: { dossier: { finances: expected } } });
+	const facts = await propertyMapFacts(db, 'a', await listProperties(db, 'a'));
+	expect(facts[propertyId]).toMatchObject(expected);
+	return detail;
+}
+
+async function rentReminders(user = viewer) {
+	const result = (await outcome(() => tasks(routeEvent(db, { user })))) as {
+		data: { reminders: Reminder[] };
+	};
+	return result.data.reminders.filter((row) => row.kind === 'arrears');
+}
+
+describe('instalment reviews in rent summaries', () => {
+	it('keeps a zero review visible without a bank account and clears it on resolution', async () => {
+		await dispute(leaseId);
+		await summaries(0, review(leaseId));
+		expect(await rentReminders()).toEqual([
+			{
+				id: `instalment:${leaseId}`,
+				kind: 'arrears',
+				title: expect.stringContaining('Ratenvereinbarung prüfen'),
+				detail: expect.stringMatching(/Vorläufiger Rückstand 0,00\s€/),
+				href: review(leaseId)
+			}
+		]);
+		expect(await rentReminders({ ...ownerA, accountId: 'b', id: 'user-b' })).toEqual([]);
+		const { agreements, revision } = await leaseLedger(db, 'a', leaseId, day);
+		expect(
+			await recordAgreement(db, contextA, leaseId, {
+				confirmed: true,
+				revision,
+				agreementId: agreements[0].id
+			})
+		).toBeUndefined();
+		await summaries(80000, null);
+		expect((await rentReminders()).some((row) => row.id.startsWith('instalment:'))).toBe(false);
+	});
+
+	it('keeps the other debt in mixed totals and counts each lease once on Aufgaben', async () => {
+		await dispute(leaseId);
+		const older = await seedLease(db, 'a', unitId, {
+			tenantIds: [tenantId],
+			startDate: '2026-02-01',
+			endDate: '2026-02-28'
+		});
+		await createPayment(db, contextA, {
+			leaseId: older,
+			date: day,
+			source: 'manual',
+			amount: 5000
+		});
+		await createBankAccount(db, contextA, {
+			name: 'Miete',
+			iban: 'DE02120300000000202051',
+			bic: null,
+			holder: 'Erika'
+		});
+		await summaries(75000, review(leaseId));
+		vi.setSystemTime(new Date('2026-03-25T12:00:00Z'));
+		expect(await summaries(105000, review(leaseId))).toMatchObject({
+			data: {
+				dossier: {
+					leases: expect.arrayContaining([
+						expect.objectContaining({ id: leaseId, overdue: 30000, instalmentReview: true }),
+						expect.objectContaining({ id: older, overdue: 75000, instalmentReview: false })
+					])
+				}
+			}
+		});
+		expect(await rentReminders()).toMatchObject([
+			{ href: review(leaseId), detail: expect.stringMatching(/Vorläufiger Rückstand 300,00\s€/) },
+			{
+				id: 'arrears',
+				title: expect.stringMatching(/bei 1\sMietvertrag$/),
+				amount: 75000,
+				href: filter
+			}
+		]);
+	});
+
+	it('links several reviews to the filter that also includes ended leases', async () => {
+		const older = await seedLease(db, 'a', unitId, {
+			tenantIds: [tenantId],
+			startDate: '2026-02-01',
+			endDate: '2026-02-28'
+		});
+		await dispute(older);
+		await dispute(leaseId);
+		await summaries(0, filter);
+		expect((await rentReminders()).map((row) => row.href).sort()).toEqual(
+			[review(older), review(leaseId)].sort()
+		);
+		expect(
+			await outcome(() => balances(routeEvent(db, { url: filter, user: viewer })))
+		).toMatchObject({
+			data: {
+				rows: [
+					{ leaseId, instalmentReview: true },
+					{ leaseId: older, instalmentReview: true }
+				]
+			}
+		});
+	});
+});

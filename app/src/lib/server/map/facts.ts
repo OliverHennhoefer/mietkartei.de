@@ -1,3 +1,4 @@
+import { arrearsSummary } from '#lib/arrears-summary.ts';
 import { rentLevel } from '#lib/domain/rent-level.ts';
 import type { MapFacts } from '#lib/map/frame.ts';
 import type { Database } from '../db/index.ts';
@@ -27,9 +28,7 @@ export async function propertyMapFacts(
 		const ids = new Set(own.map((lease) => lease.id));
 		const municipality = findMunicipality(property);
 		facts[property.id] = {
-			overdue: balances
-				.filter((balance) => ids.has(balance.leaseId))
-				.reduce((sum, balance) => sum + balance.overdue, 0),
+			...arrearsSummary(balances.filter((balance) => ids.has(balance.leaseId))),
 			rentPerSquareMetre: rentLevel(own.filter((lease) => lease.active))?.perSquareMetre ?? null,
 			municipality: municipality && {
 				name: municipality.name,

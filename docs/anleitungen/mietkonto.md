@@ -41,6 +41,10 @@ Buche im Vertrag die tatsächlichen Zahlungseingänge. Eine Zahlung mit ausdrüc
 
 **Ratenvereinbarung prüfen** weist auf einen vorläufigen Rückstand hin. Das kann etwa nach einer Änderung der ursprünglichen Miete, einer gelöschten Zahlung oder einer Rückbuchung passieren. Strittige Beträge können in der Summe fehlen. Prüfe die Buchungen und die vereinbarten Termine. Bis zur Klärung lassen sich keine neuen Mahnungen erstellen und keine Rückstände mit der Kaution verrechnen.
 
+Auch bei **0,00 €** kann die Prüfung noch ausstehen. In der Mieterliste, auf der Seite des Mieters und auf der Straßenkarte ist dann der gesamte Rückstand des Mieters oder Objekts als vorläufig gekennzeichnet. Die Beträge der anderen Mietverträge bleiben in der Summe enthalten. **Ratenvereinbarung prüfen** führt dich direkt ins betroffene Mietkonto oder bei mehreren Verträgen zur Liste **nur Rückstände**.
+
+Unter **Aufgaben** hat jeder betroffene Mietvertrag einen eigenen Prüfhinweis. Die Anzahl und die Summe der übrigen Rückstände enthalten diese Verträge nicht.
+
 Pro Vertrag kann eine Vereinbarung laufen, pro Mietmonat kannst du eine Vereinbarung erfassen. Die letzte Fälligkeit beendet sie nicht automatisch. Wähle **Vereinbarung beenden** erst, wenn alle Raten erfüllt sind oder ihr euch auf die Beendigung und die Fälligkeit des Rests ab heute geeinigt habt. Die ursprünglichen Termine, das Ende und bisherige Schreiben bleiben nachvollziehbar. Danach kannst du für einen anderen Monat eine neue Vereinbarung erfassen.
 
 ## Vor einer Mahnung

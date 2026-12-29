@@ -62,7 +62,13 @@
 				vacant > 0 ? 'warn' : ''
 			);
 			const facts = property.facts;
-			if (facts && facts.overdue > 0)
+			if (facts?.instalmentReviewHref) {
+				line(entry, `Vorläufiger Rückstand ${formatCents(facts.overdue)}`, 'warn');
+				const review = document.createElement('a');
+				review.href = facts.instalmentReviewHref;
+				review.textContent = 'Ratenvereinbarung prüfen';
+				entry.append(review);
+			} else if (facts && facts.overdue > 0)
 				line(entry, `Rückstand: ${formatCents(facts.overdue)}`, 'warn');
 			if (facts?.rentPerSquareMetre) {
 				const average = facts.municipality?.rentPerSquareMetre;
@@ -179,9 +185,10 @@
 			const legend = new L.Control({ position: 'bottomleft' });
 			legend.onAdd = () => {
 				const box = L.DomUtil.create('div', 'street-map-legend');
+				const review = properties.some((property) => property.facts?.instalmentReviewHref);
 				for (const [color, text] of [
 					[NEON, 'Alles vermietet, kein Rückstand'],
-					[ATTENTION, 'Leerstand oder Rückstand']
+					[ATTENTION, review ? 'Leerstand oder Mietkonto prüfen' : 'Leerstand oder Rückstand']
 				]) {
 					const row = L.DomUtil.create('div', '', box);
 					L.DomUtil.create('span', 'swatch', row).style.background = color;
