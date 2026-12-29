@@ -16,19 +16,23 @@
 		leases: LeaseStatement[];
 		pending?: Set<string>;
 		keepVisible: (lease: LeaseStatement) => boolean;
-		card: Snippet<[LeaseStatement, boolean]>;
+		card: Snippet<[lease: LeaseStatement, filtered: boolean, followLink: boolean]>;
 	} = $props();
 
 	// The GET form also works without scripting. In the app, filter locally and keep names
 	// out of URLs. Back restores the list without navigating on each keystroke.
 	let query = $state(page.url.searchParams.get('suche') ?? '');
 	let openOnly = $state(page.url.searchParams.get('zustellung') === 'offen');
+	// A direct link overrides the initial filter until the user chooses another search
+	// or records delivery. A new fragment starts a new visit to that lease.
+	let followLink = $state(true);
 	let field: HTMLInputElement;
 	snapshot({
-		capture: () => ({ query, openOnly }),
+		capture: () => ({ query, openOnly, followLink }),
 		restore: (filters) => {
 			query = filters.query;
 			openOnly = filters.openOnly;
+			followLink = filters.followLink;
 		}
 	});
 
@@ -51,19 +55,27 @@
 
 	export function afterDelivery() {
 		// In the open list, saving removes the row and its focused button.
-		if (openOnly) field.focus();
+		if (openOnly) {
+			followLink = false;
+			field.focus();
+		}
 	}
 
 	function reset(event: MouseEvent) {
 		event.preventDefault();
 		query = '';
 		openOnly = false;
+		followLink = false;
 		field.focus();
 	}
 </script>
 
+<svelte:window onhashchange={() => (followLink = true)} />
+
 <form
 	method="GET"
+	action={page.url.pathname}
+	oninput={() => (followLink = false)}
 	role="search"
 	aria-label="Mietverträge"
 	onsubmit={(event) => event.preventDefault()}
@@ -111,7 +123,7 @@
 {/if}
 <!-- Keep each form and its disclosure state mounted while filtering. -->
 {#each leases as lease (lease.leaseId)}
-	{@render card(lease, !matches.has(lease.leaseId) && !keepVisible(lease))}
+	{@render card(lease, !matches.has(lease.leaseId) && !keepVisible(lease), followLink)}
 {/each}
 
 <style>

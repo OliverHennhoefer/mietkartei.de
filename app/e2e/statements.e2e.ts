@@ -559,6 +559,16 @@ test('prints the reference scenario with the four elements of a valid statement'
 	await page.goBack();
 	await expect(search).toHaveValue('Anna Alt');
 	await expect(letter).toBeVisible();
+
+	// A deep link takes priority on arrival, then yields to the next explicit search.
+	await page.goto(
+		'/betriebskosten/abrechnungen/' + statementId + '?suche=niemand#vertrag-' + oldLease
+	);
+	await expect(page.locator('#svelte-announcer')).toBeAttached();
+	await expect(letter).toBeInViewport();
+	await search.fill('Bernd Neu');
+	await expect(letter).toBeHidden();
+	await expect(page.getByRole('link', { name: /^PDF für / })).toHaveCount(1);
 	await page.getByRole('link', { name: 'Filter zurücksetzen' }).click();
 	await page.setViewportSize({ width: 1280, height: 840 });
 

@@ -660,7 +660,7 @@
 	</div>
 {/snippet}
 
-{#snippet leaseCard(lease: LeaseStatement, filtered: boolean)}
+{#snippet leaseCard(lease: LeaseStatement, filtered: boolean, followLink: boolean)}
 	{const frozen = $derived(leaseResult(lease.leaseId))}
 	{const effective = $derived(
 		draft
@@ -689,10 +689,14 @@
 	{/snippet}
 	<section
 		class={['lease card', { filtered }]}
+		hidden={filtered && !followLink}
 		id="vertrag-{lease.leaseId}"
 		tabindex="-1"
 		aria-label="Mietvertrag {identity}"
 	>
+		{#if filtered && followLink}
+			<span class="small muted">Direkt aufgerufen · außerhalb des Filters</span>
+		{/if}
 		<LeaseSummary
 			leaseId={lease.leaseId}
 			{names}
@@ -982,6 +986,7 @@
 		overflow-wrap: anywhere;
 	}
 	/* A link from Aufgaben must reach the right delivery even with an active filter. */
+	.lease[hidden],
 	.lease.filtered:not(:target):not(:has(:target)) {
 		display: none;
 	}
