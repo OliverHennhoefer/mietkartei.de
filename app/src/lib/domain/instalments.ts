@@ -42,6 +42,7 @@ export function termsError(terms: unknown, startDate: IsoDate, amount: number): 
 	}
 	if (total !== amount)
 		return `Die Raten ergeben ${formatCents(total)}. Vereinbare genau den offenen Betrag von ${formatCents(amount)}.`;
+	return undefined;
 }
 
 /** Restores can include corrected or removed source rents. Validate the immutable snapshot

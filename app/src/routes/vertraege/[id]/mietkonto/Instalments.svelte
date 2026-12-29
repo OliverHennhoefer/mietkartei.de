@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
@@ -8,13 +7,19 @@
 	import { formatCents } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: Pick<PageProps, 'data' | 'form'> = $props();
 	const view = $derived(data.instalments);
 	const candidate = $derived(view.candidate);
 	const owner = $derived(data.role === 'owner');
 	const failed = $derived(form?.agreementError);
 	const values = $derived(
 		failed && form?.agreementValues?.revision === view.revision ? form.agreementValues : undefined
+	);
+	// A stale submission must also reload the amounts before the owner can try again.
+	const refreshLedger = enhance(
+		() =>
+			({ update }) =>
+				update({ refreshAll: true })
 	);
 </script>
 
@@ -60,16 +65,7 @@
 			<details>
 				<summary>Vereinbarung beenden</summary>
 				{#key view.revision}
-					<form
-						method="POST"
-						action="?/endAgreement"
-						class="card"
-						use:enhance={() =>
-							async ({ result, update }) => {
-								if (result.type === 'failure') await invalidateAll();
-								await update();
-							}}
-					>
+					<form method="POST" action="?/endAgreement" class="card" {@attach refreshLedger}>
 						<input type="hidden" name="agreementId" value={agreement.id} />
 						<input type="hidden" name="revision" value={view.revision} />
 						<label class="form-wide">
@@ -105,15 +101,11 @@
 				action="?/agreement"
 				class="card"
 				aria-label="Ratenvereinbarung erfassen"
-				use:enhance={() =>
-					async ({ result, update }) => {
-						if (result.type === 'failure') await invalidateAll();
-						await update();
-					}}
+				{@attach refreshLedger}
 			>
 				<input type="hidden" name="chargeId" value={candidate.chargeId} />
 				<input type="hidden" name="revision" value={view.revision} />
-				{#each Array(MAX_INSTALMENTS) as _, i (i)}
+				{#each Array(MAX_INSTALMENTS).keys() as i (i)}
 					<Field rowStart label="{i + 1}. Rate fällig am{i < 2 ? '' : ' (optional)'}">
 						<input
 							type="date"

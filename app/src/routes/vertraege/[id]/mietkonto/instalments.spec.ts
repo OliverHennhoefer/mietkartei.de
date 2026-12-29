@@ -74,14 +74,15 @@ describe('lease ledger instalment actions', () => {
 		expect(await save({}, { ...ownerA, accountId: 'b', id: 'user-b' })).toMatchObject({
 			fail: 400
 		});
-		for (const patch of [
+		const invalid: Record<string, string>[] = [
 			{ date1: '' },
 			{ amount0: '310,04' },
 			{ amount1: 'x' },
 			{ confirmed: '' },
 			{ revision: 'old' }
-		])
-			expect(await save({ ...patch } as Record<string, string>)).toMatchObject({
+		];
+		for (const patch of invalid)
+			expect(await save(patch)).toMatchObject({
 				fail: 400,
 				data: { agreementError: expect.any(String), agreementValues: { ...form, ...patch } }
 			});

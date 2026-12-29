@@ -50,8 +50,7 @@ export async function recordAgreement(
 				`Ratenvereinbarung für ${formatMonth(active.rentMonth)} am ${formatDate(date)} beendet. Rest ab heute fällig.`
 			)
 		]);
-		if (!changed) return ledgerChanged;
-		return;
+		return changed ? undefined : ledgerChanged;
 	}
 	const { candidate } = ledger.at(date);
 	if (
@@ -81,5 +80,5 @@ export async function recordAgreement(
 			`Ratenvereinbarung für ${formatMonth(candidate.rentMonth)} über ${formatCents(candidate.amount)} ab ${formatDate(date)} erfasst (${decision.terms.length} Raten)`
 		)
 	]);
-	if (!saved) return ledgerChanged;
+	return saved ? undefined : ledgerChanged;
 }
