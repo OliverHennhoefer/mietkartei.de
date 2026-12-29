@@ -72,7 +72,7 @@ describe('abrechnungen/[id]', () => {
 		expect(await outcome(() => load(routeEvent(db, { params: { id: other.id } })))).toMatchObject({
 			error: 404
 		});
-		for (const action of ['approve', 'delete', 'correct', 'deliver'] as const) {
+		for (const action of ['approve', 'delete', 'correct', 'deliver', 'roomEvidence'] as const) {
 			expect(await act(action, {}, other.id), action).toMatchObject({ error: 404 });
 		}
 	});
@@ -189,5 +189,99 @@ describe('abrechnungen/[id]', () => {
 		).toEqual({
 			data: { approved: true }
 		});
+	});
+
+	it('saves room evidence through the action and preserves typed inputs on error', async () => {
+		const { allocationKeys, costCategories, costItems, costItemUnitAmounts } =
+			await import('#lib/server/db/schema.ts');
+		const { createLease } = await import('#lib/server/leases.ts');
+		const { saveRoom } = await import('#lib/server/rooms.ts');
+		const { saveRoomRule } = await import('#lib/server/room-plans.ts');
+		const { getStatement } = await import('#lib/server/statements.ts');
+		const { leaseInput } = await import('#lib/server/testing.ts');
+
+		const { propertyId, unitId } = await seedUnit(db, 'a', { floorArea: 60 });
+		const north = await saveRoom(db, contextA, unitId, {
+			name: 'Nord',
+			floorArea: 20,
+			startDate: '2025-01-01',
+			endDate: null
+		});
+		const south = await saveRoom(db, contextA, unitId, {
+			name: 'Süd',
+			floorArea: 20,
+			startDate: '2025-01-01',
+			endDate: null
+		});
+		if (!north.ok || !south.ok) throw new Error('setup');
+		await createLease(db, contextA, leaseInput(unitId, { roomId: north.id }));
+		const plan = new FormData();
+		for (const [k, v] of Object.entries({
+			rule: 'plan',
+			validFrom: '2025-01-01',
+			sharedKey: 'equal',
+			costKey: 'area',
+			vacancyPersons: '1'
+		}))
+			plan.set(k, v);
+		await saveRoomRule(db, contextA, unitId, plan);
+		await db
+			.insert(allocationKeys)
+			.values({ id: 'mess-act', accountId: 'a', name: 'Messdienst', kind: 'direct' });
+		await db.insert(costCategories).values({
+			id: 'heat-act',
+			accountId: 'a',
+			name: 'Heizung WG',
+			betrkvItem: 4,
+			consumptionBased: true
+		});
+		await db.insert(costItems).values({
+			id: 'bill-act',
+			accountId: 'a',
+			propertyId,
+			categoryId: 'heat-act',
+			allocationKeyId: 'mess-act',
+			amount: 15000,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			description: 'Wärme'
+		});
+		await db
+			.insert(costItemUnitAmounts)
+			.values({ costItemId: 'bill-act', accountId: 'a', unitId, amount: 15000, leaseId: null });
+		const wgDraft = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		if (!wgDraft.ok) throw new Error(wgDraft.message);
+		const view = (await getStatement(db, 'a', wgDraft.id))!;
+		const review = view.result.property.roomReviews![0];
+
+		const badForm: Record<string, string> = {
+			previous: '',
+			key: review.key,
+			basis: review.basis,
+			method: 'external',
+			note: 'Begründung bleibt erhalten'
+		};
+		review.rows.forEach((r, i) => (badForm['value-' + i] = r.leaseId ? '99,00' : '50,00'));
+		expect(await act('roomEvidence', badForm, wgDraft.id)).toMatchObject({
+			fail: 400,
+			data: {
+				message: expect.stringContaining('150,00'),
+				evidence: { key: review.key, note: 'Begründung bleibt erhalten' }
+			}
+		});
+
+		const okForm = { ...badForm };
+		review.rows.forEach((r, i) => (okForm['value-' + i] = r.leaseId ? '100,00' : '50,00'));
+		expect(await act('roomEvidence', okForm, wgDraft.id)).toEqual({
+			redirect: `/betriebskosten/abrechnungen/${wgDraft.id}#zimmernachweise`
+		});
+		const updated = (await getStatement(db, 'a', wgDraft.id))!;
+		expect(
+			await act('approve', { roomEvidence: updated.statement.roomEvidence ?? '' }, wgDraft.id)
+		).toEqual({ data: { approved: true } });
 	});
 });
