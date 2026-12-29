@@ -37,6 +37,7 @@ export const cappingPercents = [20, 15] as const;
 export type CappingPercent = (typeof cappingPercents)[number];
 
 export type ComparativeLease = {
+	roomId?: string | null;
 	kind: 'residential' | 'commercial' | 'parking';
 	rentModel: 'fixed' | 'graduated' | 'indexed';
 	property: { cappingPercent: CappingPercent };
@@ -171,6 +172,9 @@ export function comparativeSituation(
 			lease.rentModel === 'graduated'
 				? 'Bei einer Staffelmiete ist eine Erhöhung nach § 558 BGB ausgeschlossen (§ 557a Abs. 2 BGB).'
 				: 'Bei einer Indexmiete ist eine Erhöhung nach § 558 BGB ausgeschlossen (§ 557b Abs. 2 BGB).';
+	else if (lease.roomId)
+		refusal =
+			'Für WG-Zimmer kann mietkartei kein Erhöhungsverlangen nach § 558 BGB erstellen. Die Wohnfläche der ganzen Wohnung gilt für diesen Vertrag nicht.';
 	else if (pending)
 		refusal =
 			'Es gibt schon ein Erhöhungsverlangen. Trag die Zustimmung ein oder lösche es in der Tabelle.';
@@ -182,7 +186,7 @@ export function comparativeSituation(
 	return {
 		lastChange,
 		waitingUntil,
-		demandFrom: next?.demandFrom,
+		demandFrom: lease.roomId ? undefined : next?.demandFrom,
 		cappingPercent,
 		validFrom,
 		currentBaseRent: current?.baseRent,

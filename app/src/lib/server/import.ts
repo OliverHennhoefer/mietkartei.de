@@ -1,3 +1,4 @@
+import { listRooms, type Room } from './rooms';
 import { eq } from 'drizzle-orm';
 import { findHeaderRow } from '../csv';
 import { firstOfMonth, formatDate, monthOf, parseGermanDate, today, type IsoDate } from '../dates';
@@ -383,7 +384,14 @@ export const importFields: Record<ImportKind, readonly ImportField[]> = {
 			],
 			hint: 'Saldo am Beginn des Mietkontos: positiv = Rückstand, negativ = Guthaben'
 		},
-		notesField
+		notesField,
+		{
+			name: 'roomName',
+			label: 'WG-Zimmer',
+			required: false,
+			synonyms: ['wg-zimmer', 'zimmername'],
+			hint: 'Bezeichnung eines angelegten WG-Zimmers. Leer für die ganze Wohnung.'
+		}
 	],
 	payments: [
 		propertyField,
@@ -432,7 +440,8 @@ export const importFields: Record<ImportKind, readonly ImportField[]> = {
 				'beschreibung',
 				'betreff'
 			]
-		}
+		},
+		{ name: 'roomName', label: 'WG-Zimmer', required: false, synonyms: ['wg-zimmer', 'zimmername'] }
 	],
 	expenses: [
 		{ ...propertyField, required: false, hint: 'leer = der ganze Bestand' },
@@ -625,10 +634,12 @@ type TenantIdentity = {
 
 /** What the account already has, as far as the import needs it to resolve and deduplicate rows. */
 export type ImportContext = {
+	rooms?: Room[];
 	properties: { id: string; name: string; street: string; postalCode: string; city: string }[];
 	units: { id: string; propertyId: string; name: string; kind: UnitKind }[];
 	tenants: ({ id: string } & TenantIdentity)[];
 	leases: {
+		roomId?: string | null;
 		id: string;
 		unitId: string;
 		startDate: IsoDate;
@@ -648,6 +659,7 @@ export type ImportContext = {
 };
 
 export const emptyImportContext: ImportContext = {
+	rooms: [],
 	properties: [],
 	units: [],
 	tenants: [],
@@ -668,6 +680,7 @@ export async function loadImportContext(
 	const wantsPayments = kind === 'payments';
 	const wantsExpenses = kind === 'expenses';
 	const [
+		rooms,
 		propertyRows,
 		unitRows,
 		tenantRows,
@@ -677,6 +690,7 @@ export async function loadImportContext(
 		paymentRows,
 		expenseRows
 	] = await Promise.all([
+		wantsLeases ? listRooms(db, accountId) : [],
 		wantsProperties
 			? db
 					.select({
@@ -719,6 +733,7 @@ export async function loadImportContext(
 					.select({
 						id: leases.id,
 						unitId: leases.unitId,
+						roomId: leases.roomId,
 						startDate: leases.startDate,
 						endDate: leases.endDate
 					})
@@ -763,6 +778,7 @@ export async function loadImportContext(
 			: []
 	]);
 	return {
+		rooms,
 		properties: propertyRows,
 		units: unitRows,
 		tenants: tenantRows,
@@ -1255,24 +1271,42 @@ function planLeases(rows: DataRow[], context: ImportContext): ImportPlan {
 		}
 		const openingBalance = balance.data.openingBalance ?? 0;
 
+		if (values.roomName) {
+			const matches = context.rooms?.filter(
+				(r) =>
+					r.unitId === unit.id &&
+					norm(r.name) === norm(values.roomName) &&
+					r.startDate <= parsed.data.startDate &&
+					(!r.endDate || (parsed.data.endDate && parsed.data.endDate <= r.endDate))
+			);
+			if (matches?.length !== 1) {
+				result.reason = 'Das WG-Zimmer ist für den Vertragszeitraum nicht eindeutig zugeordnet.';
+				continue;
+			}
+			parsed.data.roomId = matches[0].id;
+		}
 		const label = `„${unit.name}“ in „${property.name}“ ab ${formatDate(parsed.data.startDate)}`;
 		if (
 			context.leases.some(
-				(lease) => lease.unitId === unit.id && lease.startDate === parsed.data.startDate
+				(lease) =>
+					lease.unitId === unit.id &&
+					(lease.roomId ?? null) === (parsed.data.roomId ?? null) &&
+					lease.startDate === parsed.data.startDate
 			)
 		) {
 			result.reason = `Den Mietvertrag für ${label} gibt es schon.`;
 			continue;
 		}
-		const key = `${unit.id}|${parsed.data.startDate}`;
+		const key = `${unit.id}|${parsed.data.roomId ?? ''}|${parsed.data.startDate}`;
 		if (seen.has(key)) {
 			result.reason = `Der Mietvertrag für ${label} steht doppelt in der Datei.`;
 			continue;
 		}
 		seen.add(key);
-		// Two leases of one unit at once would split its operating costs between them.
-		const holds = (lease: { unitId: string; extraUnitIds: string[] }) =>
-			lease.unitId === unit.id || lease.extraUnitIds.includes(unit.id);
+		const holds = (lease: { unitId: string; roomId?: string | null; extraUnitIds: string[] }) =>
+			(lease.unitId === unit.id &&
+				(!lease.roomId || !parsed.data.roomId || lease.roomId === parsed.data.roomId)) ||
+			lease.extraUnitIds.includes(unit.id);
 		const overlap = [
 			...context.leases.filter(holds),
 			...newLeases.map((lease) => lease.input).filter(holds)
@@ -1295,12 +1329,16 @@ function findLeaseForPayment(
 	context: ImportContext,
 	located: Located,
 	date: IsoDate,
-	tenantLastName: string
+	tenantLastName: string,
+	roomName?: string
 ): string | { reason: string } {
 	const { property, unit } = located;
 	const where = `„${unit.name}“ in „${property.name}“`;
-	const candidates = context.leases.filter(
-		(lease) => lease.unitId === unit.id || lease.extraUnitIds.includes(unit.id)
+	const candidates = context.leases.filter((lease) =>
+		roomName
+			? lease.unitId === unit.id &&
+				context.rooms?.some((r) => r.id === lease.roomId && norm(r.name) === norm(roomName))
+			: lease.unitId === unit.id || lease.extraUnitIds.includes(unit.id)
 	);
 	if (candidates.length === 0) return { reason: `Für ${where} gibt es keinen Mietvertrag.` };
 	const lastName = norm(tenantLastName.split(',')[0]);
@@ -1369,7 +1407,13 @@ function planPayments(rows: DataRow[], context: ImportContext): ImportPlan {
 			continue;
 		}
 		const { amount, note } = parsed.data;
-		const lease = findLeaseForPayment(context, located, date, values.tenantLastName);
+		const lease = findLeaseForPayment(
+			context,
+			located,
+			date,
+			values.tenantLastName,
+			values.roomName
+		);
 		if (typeof lease !== 'string') {
 			result.reason = lease.reason;
 			continue;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	estimatedReadings,
 	interimReadings,
 	meterConsumption,
 	readingNear,
@@ -72,6 +73,19 @@ describe('valueAt', () => {
 	it('marks an interpolation from an estimated reading', () => {
 		const estimated = [reading('2025-01-01', 0), reading('2025-12-31', 365, true)];
 		expect(valueAt(estimated, '2025-07-01')?.estimated).toBe(true);
+	});
+});
+
+describe('estimatedReadings', () => {
+	it('keeps only estimates used to interpolate or read the period bounds, in time order', () => {
+		const period = { start: '2025-01-01', end: '2025-12-31' };
+		const earlier = reading('2024-12-20', 900, true);
+		const later = reading('2025-12-30', 1900, true);
+		const m = meter({
+			readings: [later, reading('2025-06-30', 1600, true), reading('2025-01-05', 980), earlier]
+		});
+		expect(estimatedReadings(m, period)).toEqual([earlier, later]);
+		expect(estimatedReadings({ ...m, removedAt: '2024-12-31' }, period)).toEqual([]);
 	});
 });
 

@@ -265,6 +265,22 @@ export const recordOperations: Operation[] = [
 		params: unitParams
 	}),
 
+	pageOperation({
+		name: 'create_room',
+		description: `Adds a separately rentable room to an apartment. The dates describe when it is available for letting, including vacancies. Read the resulting room id with get_property. ${REFUSED}`,
+		path: '/units/{id}/rooms',
+		fields: {
+			id: id('unit'),
+			name: text('Room name.', 80),
+			floorArea: number('Private area in m².', 0),
+			startDate: date('First day available.'),
+			endDate: date('Last day available.')
+		},
+		required: ['id', 'name', 'floorArea', 'startDate'],
+		route: '/objekte/[id]/einheiten/[unitId]',
+		action: 'room',
+		params: unitParams
+	}),
 	// Leases
 	pageOperation({
 		name: 'create_lease',
@@ -272,6 +288,7 @@ export const recordOperations: Operation[] = [
 		path: '/leases',
 		fields: {
 			unitId: id('rented unit'),
+			roomId: id('room of this apartment from get_property, omitted for the entire unit'),
 			extraUnitIds: ids('Further units rented with it, e.g. a garage.'),
 			tenantIds: ids('All tenants of this lease.'),
 			...leaseTermFields,

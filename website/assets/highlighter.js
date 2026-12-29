@@ -13,7 +13,7 @@
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DPR = Math.min(window.devicePixelRatio || 1, 2);
-  const STAGE_PAD = 28;
+  const STAGE_PAD = 24; // Keep the canvas inside the page's narrowest side padding.
   const MAX_PASSES = 3; // Tightly bounded organic re-passes on revisit, pure #F5FF00 (no darkening).
 
   function mulberry32(seed) {
@@ -519,6 +519,7 @@
   }
 
   const stageInstances = stages.map((el) => new HighlightStage(el));
+  setupFeatureShowcase();
 
   if (reducedMotion) {
     for (const stage of stageInstances) {
@@ -667,19 +668,25 @@
   scanTriggers(performance.now());
 
   // --- Sticky Features Showcase (01-04 hybrid crossfade without scroll-hijacking) ---
-  const showcase = document.querySelector('[data-features-showcase]');
-  if (showcase) {
+  function setupFeatureShowcase() {
+    const showcase = document.querySelector('[data-features-showcase]');
+    if (!showcase) return;
+
     const steps = Array.from(showcase.querySelectorAll('[data-feature-step]'));
     const screens = Array.from(showcase.querySelectorAll('[data-feature-screen]'));
-    const jumps = Array.from(showcase.querySelectorAll('[data-feature-jump]'));
-    let activeIndex = 0;
+    const progress = showcase.querySelector('.features-progress');
+    const jumps = Array.from(progress.querySelectorAll('[data-feature-jump]'));
+    let activeIndex = -1;
 
     function setActive(index) {
       if (index === activeIndex || index < 0 || index >= steps.length) return;
       activeIndex = index;
       steps.forEach((el, i) => el.classList.toggle('is-active', i === index));
       screens.forEach((el, i) => el.classList.toggle('is-active', i === index));
-      jumps.forEach((el, i) => el.classList.toggle('is-active', i === index));
+      jumps.forEach((button, i) => {
+        if (i === index) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+      });
     }
 
     let showcaseScheduled = false;
@@ -700,32 +707,34 @@
       setActive(bestIdx);
     }
 
-    window.addEventListener(
-      'scroll',
-      () => {
-        if (showcaseScheduled) return;
-        showcaseScheduled = true;
-        requestAnimationFrame(syncShowcase);
-      },
-      { passive: true }
-    );
+    function scheduleSync() {
+      if (showcaseScheduled) return;
+      showcaseScheduled = true;
+      requestAnimationFrame(syncShowcase);
+    }
+
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync);
 
     const scrollBehavior = reducedMotion ? 'auto' : 'smooth';
     jumps.forEach((btn, i) => {
       btn.addEventListener('click', () => {
         setActive(i);
+        const heading = document.getElementById(btn.getAttribute('aria-controls'));
+        heading.focus({ preventScroll: true });
         steps[i]?.scrollIntoView({ behavior: scrollBehavior, block: 'center' });
       });
     });
 
     steps.forEach((step, i) => {
       step.addEventListener('click', (event) => {
-        if (i === activeIndex || event.target.closest('a, button')) return;
+        if (i === activeIndex || !progress.getClientRects().length || event.target.closest('a, button')) return;
         setActive(i);
         step.scrollIntoView({ behavior: scrollBehavior, block: 'center' });
       });
     });
 
+    progress.hidden = false;
     syncShowcase();
   }
 })();

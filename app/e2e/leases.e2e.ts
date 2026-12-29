@@ -738,3 +738,35 @@ test('records a co-tenant leaving and another joining the lease', async ({ page 
 		await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/parteien.png` });
 	}
 });
+
+test('lets two rooms of one apartment in parallel and shows both leases', async ({ page }) => {
+	const { unitId, propertyId, tenantId } = await seedUnitAndTenant(page);
+	const url = `/objekte/${propertyId}/einheiten/${unitId}`;
+	const second = await seedRows(page.request, 'tenants', [
+		{ firstName: 'Klara', lastName: 'West-' + suffix() }
+	]);
+	for (const [name, tenant] of [
+		['Nord', tenantId],
+		['Süd', second.ids[0]]
+	]) {
+		await page.goto(url);
+		await page.waitForLoadState('networkidle');
+		await page.getByText('Zimmer anlegen', { exact: true }).click();
+		const form = page.locator('details[open] form').filter({ hasText: 'Zimmer speichern' });
+		await form.getByLabel('Zimmername').fill(name);
+		await form.getByLabel('Eigene Wohnfläche').fill('15');
+		await form.getByLabel('Vermietbar ab').fill('2025-01-01');
+		await form.getByRole('button', { name: 'Zimmer speichern' }).click();
+		await expect(page.getByRole('heading', { name: new RegExp(name + ' ·') })).toBeVisible();
+		await page.goto(`/vertraege/neu?unitId=${unitId}&tenantId=${tenant}`);
+		await page.waitForLoadState('networkidle');
+		await page.getByLabel('Mietgegenstand').selectOption({ label: name });
+		await page.getByLabel('Beginn', { exact: true }).fill('2025-01-01');
+		await page.locator('input[name="baseRent"]').fill('500');
+		await page.getByRole('button', { name: 'Mietvertrag anlegen' }).click();
+		await expect(page).toHaveURL(/\/vertraege\/(?!neu)[^/?]+$/);
+	}
+	await page.goto(url);
+	await expect(page.getByText('2 von 2 Zimmern vermietet')).toBeVisible();
+	await expect(page.locator('#zimmer')).toContainText('34 m²');
+});

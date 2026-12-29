@@ -127,7 +127,8 @@
 			{fuelLabels[data.item.fuel]}{#if data.item.fuelKwh !== null}, {formatNumber(
 					data.item.fuelKwh
 				)} kWh{/if}{#if data.item.co2Kg !== null}, {formatNumber(data.item.co2Kg)} kg CO₂{/if}{#if data.item.co2Cost !== null},
-				CO₂-Kosten <Money cents={data.item.co2Cost} />{/if}
+				CO₂-Kosten <Money cents={data.item.co2Cost} />{/if}{#if data.item.co2AlreadyDeducted}
+				· Vermieteranteil bereits abgezogen{/if}
 		</dd>
 	{/if}
 	{#if data.item.taxRelief && data.item.laborCost !== null}

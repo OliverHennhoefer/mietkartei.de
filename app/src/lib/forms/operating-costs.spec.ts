@@ -392,6 +392,13 @@ describe('parseCostItem', () => {
 		}
 	});
 
+	it('requires CO₂ figures before recording that an external provider already deducted the landlord share', () => {
+		const input = { ...fields, co2AlreadyDeducted: 'on', fuel: 'gas' };
+		expect(parseCostItem(formDataOf(input)).ok).toBe(false);
+		expect(parseCostItem(formDataOf({ ...input, co2Kg: '1500', co2Cost: '100,00' }))).toMatchObject(
+			{ ok: true, data: { co2AlreadyDeducted: true } }
+		);
+	});
 	it('keeps the fuel figures only with a fuel', () => {
 		const result = parseCostItem(
 			formDataOf({ ...fields, fuel: 'gas', fuelKwh: '25000', co2Kg: '', co2Cost: '300,00' })
