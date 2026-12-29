@@ -1,3 +1,4 @@
+import { roomReview, reviewedParts, type RoomEvidence, type RoomReview } from './room-evidence';
 import {
 	personsOn,
 	roomVacancy,
@@ -188,6 +189,7 @@ export type StatementKey = {
 export type StatementCircle = { id: string; name: string; unitIds: string[] };
 
 export type StatementItem = {
+	co2AlreadyDeducted?: boolean;
 	id: string;
 	invoiceDate?: IsoDate | null;
 	description: string;
@@ -241,6 +243,7 @@ export type Landlord = {
 };
 
 export type StatementInput = {
+	roomEvidence?: RoomEvidence[];
 	/** Optional per-statement heating setup, validated again on every calculation. */
 	heating?: string | null;
 	property: StatementProperty;
@@ -342,6 +345,7 @@ export type Co2Disclosure = {
 	/** Floor area the emissions are measured against (the circle's or the property's), m². */
 	area: number;
 	kgPerSquareMetre: number;
+	alreadyDeducted?: boolean;
 	landlordPercent: number;
 	landlordAmount: number;
 	tenantAmount: number;
@@ -515,6 +519,7 @@ export type LeaseTotals = {
 
 /** The property-level result (operating_cost_statements.result), frozen on approval. */
 export type PropertyResult = {
+	roomReviews?: RoomReview[];
 	roomParts?: (RoomPart & { itemId: string; description: string; excluded: boolean })[];
 	heating?: HeatingReport[];
 	hasHeatingItems?: boolean;
@@ -1006,6 +1011,11 @@ function splitOf(
 	const cached = ctx.splitCache.get(cacheKey);
 	if (cached) return cached;
 	const occupancy = ctx.occupancies.get(unit.id)!;
+	// The apartment meter cannot identify simultaneous room users. Their periods
+	// and actual consumption are reviewed separately on the draft.
+	if (occupancy.leases.some((o) => o.lease.roomId && o.lease.unitIds[0] === unit.id)) {
+		return { weights: [], detail: [] };
+	}
 	const meters = metersOf(ctx, unit.id, kind);
 	const cuts = occupancy.segments.slice(1).map((segment) => segment.start);
 	const interim = interimReadings(meters, cuts);
@@ -1338,7 +1348,12 @@ function componentsOf(
 			// amount for the unit can only be split by days.
 			if (heating) {
 				circleUnits.forEach((unit, index) => {
-					if (leaseAmounts[index] || entered[index] === 0) return;
+					if (
+						leaseAmounts[index] ||
+						entered[index] === 0 ||
+						occupancy(unit).leases.some((o) => o.lease.roomId && o.lease.unitIds[0] === unit.id)
+					)
+						return;
 					if (occupancy(unit).segments.length <= 1) return;
 					warn(ctx, {
 						code: 'direct_by_days',
@@ -1655,6 +1670,7 @@ export function computeStatement(
 	}
 	const commonCosts = new Map<HeatingReport, number>();
 	const items: PropertyItem[] = [];
+	const roomReviews: RoomReview[] = [];
 	const roomParts: NonNullable<PropertyResult['roomParts']> = [];
 	let nonAllocableTotal = 0;
 	let allocableTotal = 0;
@@ -1753,6 +1769,7 @@ export function computeStatement(
 		}
 		allocableTotal += total;
 		const heating = category.consumptionBased;
+		const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 		// A delivery still in the tank contributes neither emissions nor a consumption line.
 		if (system && total === 0) continue;
 		const circleUnits =
@@ -1829,6 +1846,20 @@ export function computeStatement(
 		// Step 1, CO₂: the landlord's share of the CO₂ cost comes off before anything is allocated.
 		let allocated = total;
 		let co2: Co2Disclosure | undefined;
+		const alreadyDeducted = item.co2AlreadyDeducted && key.kind === 'direct';
+		if (
+			item.co2AlreadyDeducted &&
+			(!alreadyDeducted || !item.fuel || item.co2Kg === null || item.co2Cost === null)
+		) {
+			warn(ctx, {
+				code: 'heating_co2',
+				blocking: true,
+				itemId: item.id,
+				href: '/betriebskosten/belege/' + item.id,
+				message:
+					'Ein bereits erfolgter CO₂-Abzug setzt Einzelbeträge und vollständige CO₂-Angaben auf dem Beleg voraus.'
+			});
+		}
 		if (item.fuel && item.co2Kg !== null && item.co2Cost !== null) {
 			const co2Units = circleUnitsOf(item);
 			// The Wohnfläche: a garage's area next to the flats would lower the kg per m² and so the
@@ -1880,13 +1911,16 @@ export function computeStatement(
 				co2Cost,
 				area,
 				kgPerSquareMetre: split.kgPerSquareMetre,
+				...(alreadyDeducted && { alreadyDeducted: true }),
 				landlordPercent: split.landlordPercent,
 				landlordAmount: split.landlordAmount,
 				tenantAmount: split.tenantAmount
 			};
-			allocated -= split.landlordAmount;
-			landlordCo2Share += split.landlordAmount;
-			summary.landlordCo2Share = split.landlordAmount;
+			if (!alreadyDeducted) {
+				allocated -= split.landlordAmount;
+				landlordCo2Share += split.landlordAmount;
+				summary.landlordCo2Share = split.landlordAmount;
+			}
 			summary.co2 = co2;
 		}
 
@@ -1929,7 +1963,7 @@ export function computeStatement(
 				item,
 				partKey,
 				amount,
-				co2?.landlordAmount ?? 0,
+				summary.landlordCo2Share,
 				circleUnits,
 				range,
 				itemDays,
@@ -1987,7 +2021,7 @@ export function computeStatement(
 		};
 		const partsByLease = new Map<string, LeasePart>();
 		const separatelyBilled = new Set<string>();
-		for (const component of components) {
+		for (const [componentIndex, component] of components.entries()) {
 			const unitAmounts = component.direct ?? distributeCents(component.amount, component.weights);
 			undistributed += component.amount - sumOf(unitAmounts);
 			circleUnits.forEach((unit, unitIndex) => {
@@ -2007,27 +2041,58 @@ export function computeStatement(
 						unitId: unit.id,
 						area: unit.floorArea,
 						leases: contracts,
-						range,
+						range: component.splitBy === 'consumption' ? period : range,
 						amount: unitAmount,
 						categoryId: category.id,
 						vacancyPersons: input.property.vacancyPersons,
 						persons: component.splitBy === 'persons'
 					};
-					const split = !layout
-						? { error: 'Die Zimmerzuordnung fehlt.' }
-						: heating || component.splitBy === 'consumption' || component.leaseAmounts?.[unitIndex]
-							? {
-									error:
-										'Für die Verteilung auf einzelne WG-Zimmer fehlt der Nachweis zum Verbrauch oder zum Betrag je Mietvertrag.'
-								}
-							: splitRooms({ ...charge, layout });
+					let split: ReturnType<typeof splitRooms> = layout
+						? splitRooms({ ...charge, layout })
+						: { error: 'Die Zimmerzuordnung fehlt.' };
+					const requiresProof =
+						heating || component.splitBy === 'consumption' || !!component.leaseAmounts?.[unitIndex];
+					let review: RoomReview | undefined;
+					if (split.parts && requiresProof) {
+						review = roomReview({
+							itemId: item.id,
+							unitId: unit.id,
+							component: componentIndex,
+							label:
+								unit.name + ' · ' + item.description + ' · ' + (component.label.trim() || key.name),
+							rows: split.parts,
+							amount: unitAmount,
+							heating,
+							heat: !component.water && key.meterKind !== 'hot_water' && category.betrkvItem !== 5,
+							consumption: component.splitBy === 'consumption',
+							direct: key.kind === 'direct',
+							base: key.kind === 'mixed' && component.splitBy === 'days',
+							receiptAmounts: component.leaseAmounts?.[unitIndex],
+							source: JSON.stringify([
+								key.id,
+								item.categoryId,
+								component.unitShare(unitIndex),
+								component.keyTotal,
+								co2,
+								total,
+								range,
+								item.periodStart,
+								item.periodEnd
+							]),
+							proofs: input.roomEvidence ?? []
+						});
+						roomReviews.push(review);
+						split = reviewedParts(review);
+					}
 					if (!split.parts) {
 						warn(ctx, {
 							code: 'room_allocation',
 							blocking: true,
 							unitId: unit.id,
 							itemId: item.id,
-							href: '/objekte/' + input.property.id + '/einheiten/' + unit.id + '/umlage',
+							href: review
+								? '#zimmernachweise'
+								: '/objekte/' + input.property.id + '/einheiten/' + unit.id + '/umlage',
 							message: unit.name + ' · ' + item.description + ' · ' + split.error
 						});
 						summary.allocated -= unitAmount;
@@ -2035,6 +2100,20 @@ export function computeStatement(
 					}
 					for (const row of split.parts) {
 						const acc = row.leaseId ? accumulators.get(row.leaseId) : undefined;
+						if (
+							heating &&
+							fuelBill &&
+							acc?.lease.heatingCostModel === 'tenant_contract' &&
+							row.amount !== 0
+						) {
+							warn(ctx, {
+								code: 'own_heating_share',
+								blocking: true,
+								leaseId: acc.lease.id,
+								itemId: item.id,
+								message: 'Prüfe den Zimmeranteil bei einem eigenen Wärmeliefervertrag.'
+							});
+						}
 						const reason = acc
 							? row.billing === 'contract'
 								? exclusionReason(acc.lease, heating)
@@ -2182,7 +2261,6 @@ export function computeStatement(
 			const ownContract = accumulator.lease.heatingCostModel === 'tenant_contract';
 			// A tenant who buys the heat themselves has no share in the fuel of a central heating:
 			// their unit belongs outside the circle of this item.
-			const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 			if (heating && ownContract && fuelBill && part.amount !== 0) {
 				warn(ctx, {
 					code: 'own_heating_share',
@@ -2380,6 +2458,7 @@ export function computeStatement(
 
 	const property: PropertyResult = {
 		...(roomParts.length && { roomParts }),
+		...(roomReviews.length && { roomReviews }),
 		...(systems.reports.length && { heating: systems.reports }),
 		...((input.previous?.fuelStocks?.length ||
 			input.meters.some((m) => m.kind === 'heat') ||

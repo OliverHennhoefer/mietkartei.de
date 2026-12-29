@@ -68,6 +68,7 @@ export async function parseCostItemForm(
 		fuelKwh: resolved.fuelKwh,
 		co2Kg: resolved.co2Kg,
 		co2Cost: resolved.co2Cost,
+		co2AlreadyDeducted: resolved.co2AlreadyDeducted ?? false,
 		associationTotal: resolved.associationTotal,
 		associationKey: resolved.associationKey,
 		associationKeyTotal: resolved.associationKeyTotal,
