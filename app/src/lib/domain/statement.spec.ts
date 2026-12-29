@@ -713,6 +713,7 @@ describe('computeStatement warnings', () => {
 		expect(result.property.warnings).toEqual([
 			{
 				code: 'missing_area',
+				identity: expect.any(Array),
 				blocking: true,
 				unitId: 'og',
 				href: '/objekte/p/einheiten/og/bearbeiten',
@@ -1052,6 +1053,7 @@ describe('computeStatement warnings', () => {
 		expect(findings(result)).toEqual([
 			{
 				code: 'own_heating_share',
+				identity: expect.any(Array),
 				blocking: false,
 				itemId: 'i-heizung',
 				leaseId: 'l-og',
@@ -1138,6 +1140,7 @@ describe('computeStatement warnings', () => {
 		expect(short.property.warnings).toEqual([
 			{
 				code: 'direct_mismatch',
+				identity: expect.any(Array),
 				blocking: true,
 				itemId: 'i-gutschrift',
 				href: '/betriebskosten/belege/i-gutschrift',
@@ -1506,6 +1509,7 @@ describe('computeStatement warnings', () => {
 		expect(result.property.warnings.filter((w) => w.code === 'no_weight')).toEqual([
 			{
 				code: 'no_weight',
+				identity: expect.any(Array),
 				blocking: true,
 				itemId: 'i-grundsteuer',
 				href: '/betriebskosten/belege/i-grundsteuer',
@@ -1629,6 +1633,7 @@ describe('computeStatement CO₂ split (CO2KostAufG)', () => {
 		expect(result.property.warnings.filter((entry) => entry.code === 'co2_missing_area')).toEqual([
 			{
 				code: 'co2_missing_area',
+				identity: expect.any(Array),
 				blocking: true,
 				itemId: 'i-heizung',
 				href: '/objekte/p/einheiten/og/bearbeiten',
@@ -1757,6 +1762,106 @@ describe('computeStatement Vorjahresvergleich', () => {
 	});
 });
 
+describe('statement hint identities', () => {
+	it('distinguishes equal unit and lease labels without carrying names into the identities', () => {
+		const input = scenario();
+		input.items = [];
+		input.units.forEach((unit) => (unit.name = 'Zimmer'));
+		input.leases = input.leases.filter((lease) => lease.unitIds.includes('og'));
+		for (const lease of input.leases) {
+			lease.prepaymentsElsewhere = true;
+			lease.tenants = input.leases[0].tenants;
+		}
+		const { property, leases } = computeStatement(input, options);
+		const [vacantA, vacantB, leaseA, leaseB] = property.warnings;
+		expect(vacantA.message).toBe(vacantB.message);
+		expect(leaseA.message).toBe(leaseB.message);
+		expect(vacantA.identity).not.toEqual(vacantB.identity);
+		expect(leaseA.identity).not.toEqual(leaseB.identity);
+		expect(JSON.stringify(leaseA.identity)).not.toMatch(/Zimmer|Anna|Alt/);
+		expect(leases[0].warnings[0]).not.toHaveProperty('identity');
+		input.units[0].name = 'Erdgeschoss';
+		input.leases[0].tenants[0].lastName = 'Beispiel';
+		const renamed = computeStatement(input, options).property.warnings;
+		expect(renamed.map((w) => w.identity)).toEqual(property.warnings.map((w) => w.identity));
+		input.period = { ...period, end: '2025-11-30' };
+		expect(computeStatement(input, options).property.warnings[0].identity).not.toEqual(
+			vacantA.identity
+		);
+	});
+
+	it('reports a missing share once per key and unit, even if the key names match', () => {
+		const input = scenario();
+		const shares = [
+			{ unitId: 'eg', share: 1 },
+			{ unitId: 'og', share: 1 }
+		];
+		input.keys = ['a', 'b'].map((id) => key(id, 'Anteile', 'custom', { shares }));
+		input.items = ['a', 'b', 'a'].map((id, i) => item(String(i), 'Müll', 'c-muell', id, 1000));
+		const warnings = computeStatement(input, options).property.warnings;
+		expect(warnings).toHaveLength(2);
+		expect(warnings[0].message).toBe(warnings[1].message);
+		expect(warnings[0].identity).not.toEqual(warnings[1].identity);
+	});
+
+	it('ignores the row order but catches a changed split with an unchanged total', () => {
+		const input = scenario();
+		const unitAmounts = [
+			{ unitId: 'eg', leaseId: null, amount: 1000 },
+			{ unitId: 'og', leaseId: null, amount: 2000 }
+		];
+		input.keys = [key('d', 'Direkt', 'direct')];
+		input.items = [item('bill', 'Müll', 'c-muell', 'd', 4000, { unitAmounts })];
+		const mismatch = () =>
+			computeStatement(input, options).property.warnings.find((w) => w.code === 'direct_mismatch')!;
+		const original = mismatch();
+		unitAmounts.reverse();
+		expect(mismatch().identity).toEqual(original.identity);
+		unitAmounts[0].amount++;
+		unitAmounts[1].amount--;
+		expect(mismatch().message).toBe(original.message);
+		expect(mismatch().identity).not.toEqual(original.identity);
+	});
+
+	it('tracks the affected fuel stock without the name of the heating system', () => {
+		const input = scenario();
+		const lot = { quantity: '45', cost: '37,50', co2Kg: '12', co2Cost: '1,10' };
+		input.previous = {
+			start: '2024-01-01',
+			end: '2024-12-31',
+			categories: [],
+			fuelStocks: [{ name: 'Keller', source: 'oil', circleId: '', closing: [lot] }]
+		};
+		const stock = () =>
+			computeStatement(input, options).property.warnings.find((w) => w.code === 'heating_setup')!;
+		const before = stock();
+		expect(JSON.stringify(before.identity)).not.toContain('Keller');
+		lot.quantity = '46';
+		expect(stock().message).toBe(before.message);
+		expect(stock().identity).not.toEqual(before.identity);
+	});
+
+	it('keeps every benchmark group and notices cents hidden by rounding', () => {
+		const input = scenario();
+		input.units.forEach((unit, i) => (unit.floorArea = [72.1, 64.2, 48.3][i]));
+		input.items[1].amount = 120000;
+		input.items[2].amount = 120000;
+		const benchmarks = () =>
+			computeStatement(input, options).property.warnings.filter(
+				(w) => w.code === 'above_benchmark'
+			);
+		const before = benchmarks();
+		expect(before).toHaveLength(2);
+		input.units.reverse();
+		expect(benchmarks()).toEqual(before);
+		input.items[2].amount++;
+		const after = benchmarks();
+		expect(after.map((w) => w.message)).toEqual(before.map((w) => w.message));
+		expect(after[0].identity).not.toEqual(before[0].identity);
+		expect(after[1].identity).toEqual(before[1].identity);
+	});
+});
+
 describe('computeStatement Mieterbund hint', () => {
 	it('names the Kostenarten far above the Betriebskostenspiegel, without blocking', () => {
 		// 184,5 m²: a Hauswart of 1.200 € is 0,54 € per m² and month (Mieterbund 0,21 €). Müll
@@ -1769,6 +1874,7 @@ describe('computeStatement Mieterbund hint', () => {
 		expect(hints).toEqual([
 			{
 				code: 'above_benchmark',
+				identity: expect.any(Array),
 				blocking: false,
 				href: '/auswertung/nebenkosten?jahr=2025&objekt=p',
 				message: expect.stringMatching(
@@ -1955,6 +2061,7 @@ describe('computeStatement edge cases', () => {
 		const result = computeStatement(input, options);
 		expect(result.property.warnings).toContainEqual({
 			code: 'co2_missing_area',
+			identity: expect.any(Array),
 			blocking: true,
 			itemId: 'i-heizung',
 			href: '/objekte/p',

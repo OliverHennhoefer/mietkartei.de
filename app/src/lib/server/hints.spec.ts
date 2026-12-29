@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from './db';
 import { dismissedHints } from './db/schema';
-import { dismissHints, hintKey, isHintKey, restoreHints, withDismissals } from './hints';
-import { ownerA, testDatabase, seedMember } from './testing';
+import {
+	dismissHints,
+	hintKey,
+	isHintKey,
+	restoreHints,
+	statementHintScope,
+	withDismissals
+} from './hints';
+import { contextB, ownerA, testDatabase, seedMember } from './testing';
 
 let db: Database;
 
@@ -18,6 +25,7 @@ const hints = [
 describe('hintKey', () => {
 	it('depends on the place and the text', async () => {
 		const key = await hintKey('steuer:p:2025', 'Text');
+		expect(key).toBe('4d01930956f57687c4cf928ad1b7e6132bb1133371492028b7e08df76800e1ca');
 		expect(isHintKey(key)).toBe(true);
 		expect(await hintKey('steuer:p:2025', 'Text')).toBe(key);
 		expect(await hintKey('steuer:p:2024', 'Text')).not.toBe(key);
@@ -33,6 +41,70 @@ describe('hintKey', () => {
 });
 
 describe('withDismissals', () => {
+	it('keeps the same fact closed across wording and link changes, only for this period and user', async () => {
+		const scope = statementHintScope('p', '2025-01-01');
+		const hint = { message: 'Betrag prüfen', identity: ['difference', 'item', 12345] } as const;
+		const [original] = await withDismissals(db, ownerA.id, scope, [hint]);
+		expect(isHintKey(original.key)).toBe(true);
+		await dismissHints(db, ownerA, [original.key]);
+		const revised = { ...hint, message: 'Betrag prüfen.', href: '/neu' };
+		const current = await withDismissals(db, ownerA.id, scope, [
+			revised,
+			hint,
+			{ ...revised, identity: ['difference', 'item', 12346] },
+			{ ...revised, identity: ['difference', 'other', 12345] },
+			{ ...revised, identity: ['another_rule', 'item', 12345] }
+		]);
+		expect(current.map((h) => h.dismissed)).toEqual([true, false, false, false]);
+		expect(current[0]).toMatchObject({ ...revised, key: original.key });
+		expect(await hintKey(statementHintScope('q', '2025-01-01'), hint)).not.toBe(original.key);
+		expect(await hintKey(statementHintScope('p', '2024-01-01'), hint)).not.toBe(original.key);
+		await restoreHints(db, contextB.userId, [original.key]);
+		expect(await withDismissals(db, contextB.userId, scope, [hint])).toMatchObject([
+			{ dismissed: false }
+		]);
+		expect(await withDismissals(db, ownerA.id, scope, [hint])).toMatchObject([{ dismissed: true }]);
+		await restoreHints(db, ownerA.id, [original.key]);
+		expect(await withDismissals(db, ownerA.id, scope, [revised])).toMatchObject([
+			{ dismissed: false }
+		]);
+	});
+
+	it('retains the blocker even when a duplicate was closed before', async () => {
+		const hint = { ...hints[0], identity: ['rule', 'u1'] } as const;
+		const blocking = { ...hint, blocking: true, message: 'Freigabe gesperrt' };
+		await dismissHints(db, ownerA, [await hintKey('x', hint)]);
+		for (const same of [
+			[hint, blocking],
+			[blocking, hint]
+		]) {
+			expect(await withDismissals(db, ownerA.id, 'x', same)).toMatchObject([
+				{ ...blocking, dismissed: false }
+			]);
+		}
+	});
+
+	it('restores a frozen warning by its original key without silencing a new draft', async () => {
+		const scope = statementHintScope('p', '2025-01-01');
+		const frozen = { code: 'no_lease', unitId: 'old', message: 'Einheit EG ohne Mieter' };
+		const key = await hintKey(scope, frozen.message);
+		await dismissHints(db, ownerA, [key]);
+		expect(await withDismissals(db, ownerA.id, scope, [frozen])).toMatchObject([
+			{ key, dismissed: true }
+		]);
+		const draft = { ...frozen, unitId: 'new', identity: ['no_lease', 'new'] as const };
+		const [current] = await withDismissals(db, ownerA.id, scope, [draft]);
+		expect(current.dismissed).toBe(false);
+		await dismissHints(db, ownerA, [current.key]);
+		await restoreHints(db, ownerA.id, [key]);
+		expect(await withDismissals(db, ownerA.id, scope, [frozen])).toMatchObject([
+			{ key, dismissed: false }
+		]);
+		expect(await withDismissals(db, ownerA.id, scope, [draft])).toMatchObject([
+			{ dismissed: true }
+		]);
+	});
+
 	it('marks what the user closed, for that user only', async () => {
 		const before = await withDismissals(db, ownerA.id, 'abrechnung:p:2024-01-01', hints);
 		expect(before.map((hint) => hint.dismissed)).toEqual([false, false]);

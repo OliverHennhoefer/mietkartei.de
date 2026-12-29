@@ -72,6 +72,30 @@ test('opens the actual deadline period and keeps its property when the first bil
 	await expect(dialog.getByLabel('Objekt')).toHaveCount(0);
 });
 
+test('dismissals distinguish two vacant units with the same name', async ({ page }) => {
+	const year = Number(berlinToday().slice(0, 4)) - 1;
+	const { propertyId } = await seedLease(page.request, { lease: { startDate: `${year}-01-01` } });
+	const vacant = { propertyId, name: 'Zimmer', kind: 'apartment', floorArea: 16 };
+	const { ids } = await seedRows(page.request, 'units', [vacant, vacant]);
+	await createDraft(page, propertyId, `${year}-01-01`, `${year}-12-31`);
+	const warnings = page
+		.getByRole('listitem')
+		.filter({ hasText: 'Zimmer hatte im Zeitraum keinen Mietvertrag' });
+	await expect(warnings).toHaveCount(2);
+	const first = warnings.filter({ has: page.locator(`a[href$="/einheiten/${ids[0]}"]`) });
+	const saved = page.waitForResponse('**/hinweise');
+	await first.getByRole('button', { name: 'Hinweis ausblenden' }).press('Enter');
+	await saved;
+	await page.reload();
+	await expect(first).toHaveCount(0);
+	await expect(warnings.getByRole('link')).toHaveAttribute(
+		'href',
+		`/objekte/${propertyId}/einheiten/${ids[1]}`
+	);
+	await page.getByRole('button', { name: 'wieder anzeigen' }).click();
+	await expect(warnings).toHaveCount(2);
+});
+
 // One property with one apartment of 72,5 m² rented all of last year at 600 € rent plus 150 + 50 €
 // prepayments, a Grundsteuer of 3.000 € by area and 500 € of non-allocable administration. The
 // tenant paid the rent of January to November, not December's: the statement credits the 11 × 200
