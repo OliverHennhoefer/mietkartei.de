@@ -158,13 +158,25 @@ describe('workflow tools', () => {
 			approve({ recipientVersion, confirmedRecipientIds: ids.leaseId })
 		).rejects.toMatchObject({ status: 400 });
 		const confirmedRecipientIds = `${nextId}, ${ids.leaseId}`;
-		await db.update(tenants).set({ street: 'Anderer Weg 3' }).where(eq(tenants.id, ids.tenantId));
+		await db
+			.update(tenants)
+			.set({ firstName: 'Doğa', lastName: 'Yılmaz 王', street: 'Anderer Weg 3' })
+			.where(eq(tenants.id, ids.tenantId));
 		await expect(approve({ recipientVersion, confirmedRecipientIds })).rejects.toMatchObject({
 			status: 400,
 			message: expect.stringContaining('geändert')
 		});
 		const revised = await call('get_statement', { id });
-		expect(revised.recipients).toMatchObject({ [ids.leaseId]: { reviewReason: 'incomplete' } });
+		expect(revised.recipients).toMatchObject({
+			[ids.leaseId]: {
+				reviewReason: 'incomplete',
+				printed: {
+					lines: ['Doga Yilmaz ?', 'Anderer Weg 3'],
+					originals: ['Doğa Yılmaz 王'],
+					missing: ['王']
+				}
+			}
+		});
 		expect(
 			await approve({ recipientVersion: revised.recipientVersion, confirmedRecipientIds })
 		).toMatchObject({ approved: true });
