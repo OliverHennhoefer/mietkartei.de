@@ -108,6 +108,7 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 /* The scope sentence starts its own line (a plain line break, no paragraph gap), so it never breaks mid-sentence. */
 .hero-lead-scope { display: block; text-wrap: balance; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 40px; }
+.hero-actions .button-primary:focus-visible { outline-color: var(--foreground); }
 
 .stage { position: relative; padding-top: 24px; }
 .stage-glow { position: absolute; left: 50%; top: 18%; width: min(1100px, 90vw); height: 60%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--highlight) 55%, transparent), transparent); opacity: .35; filter: blur(40px); transform: translateX(-50%); pointer-events: none; }
