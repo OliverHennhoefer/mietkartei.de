@@ -4,8 +4,8 @@ import { createLease, getLease, leaseInputOf, updateLease, endLease } from './le
 import { unitsWithOccupancy, updateUnit } from './properties';
 import { deleteRoom, saveRoom, listRooms } from './rooms';
 import { roomLayouts, saveRoomRule } from './room-plans';
-import { allocationKeys, costCategories, costItems } from './db/schema';
-import { approveStatement, createStatement, getStatement } from './statements';
+import { allocationKeys, costCategories, costItems, costItemUnitAmounts } from './db/schema';
+import { approveStatement, createStatement, getStatement, saveRoomEvidence } from './statements';
 import { nextTenancy } from './tenant-turnover';
 
 const room = { name: 'Nord', floorArea: 15, startDate: '2025-01-01', endDate: null };
@@ -287,4 +287,124 @@ it('checks agreements within the account, blocks missing rules and freezes room 
 		await deleteRoomRule(db, contextA, unitId, fields({ rule: 'plan', id: layout.plans[0].id! }))
 	).toBeNull();
 	expect(await integrityProblems(db)).toEqual([]);
+});
+
+it('only approves the reviewed external room bill and keeps its evidence out of the tenant record', async () => {
+	const { db, unitId, propertyId, north } = await setup();
+	const lease = await createLease(db, contextA, leaseInput(unitId, { roomId: north }));
+	if (!lease.ok) throw Error('setup');
+	const validFrom = room.startDate,
+		periodEnd = '2025-12-31';
+	await saveRoomRule(
+		db,
+		contextA,
+		unitId,
+		fields({ rule: 'plan', validFrom, sharedKey: 'equal', costKey: 'area', vacancyPersons: '1' })
+	);
+	await db
+		.insert(allocationKeys)
+		.values({ id: 'mess', accountId: 'a', name: 'Messdienst', kind: 'direct' });
+	await db
+		.insert(costCategories)
+		.values({ id: 'heat', accountId: 'a', name: 'Heizung', betrkvItem: 4, consumptionBased: true });
+	await db.insert(costItems).values({
+		id: 'bill',
+		accountId: 'a',
+		propertyId,
+		categoryId: 'heat',
+		allocationKeyId: 'mess',
+		amount: 15000,
+		periodStart: validFrom,
+		periodEnd,
+		description: 'Messdienst',
+		fuel: 'gas',
+		co2Kg: 1600,
+		co2Cost: 2000,
+		co2AlreadyDeducted: true
+	});
+	await db
+		.insert(costItemUnitAmounts)
+		.values({ costItemId: 'bill', accountId: 'a', unitId, amount: 15000, leaseId: null });
+	const draft = await createStatement(db, contextA, {
+		propertyId,
+		periodStart: validFrom,
+		periodEnd
+	});
+	if (!draft.ok) throw Error(draft.message);
+	const get = async () => (await getStatement(db, 'a', draft.id))!;
+	const approve = (expectedRoomEvidence: string | null) =>
+		approveStatement(
+			db,
+			contextA,
+			draft.id,
+			{ lateApprovalJustified: false, note: null, expectedRoomEvidence },
+			{ today: '2026-03-15' }
+		);
+	expect((await approve(null)).ok).toBe(false);
+	const review = (await get()).result.property.roomReviews![0];
+	expect(review.amount).toBe(15000);
+	const form = fields({
+		previous: '',
+		key: review.key,
+		basis: review.basis,
+		method: 'external',
+		note: 'Privates Aktenzeichen WG 88'
+	});
+	review.rows.forEach((r, i) => form.set('value-' + i, r.leaseId ? '100,00' : '50,00'));
+	const save = () => saveRoomEvidence(db, contextA, draft.id, form);
+	expect((await saveRoomEvidence(db, { accountId: 'b', userId: null }, draft.id, form)).ok).toBe(
+		false
+	);
+	// Unknown review key, mismatched basis and invalid sum all fail cleanly.
+	const wrongKey = fields({ ...Object.fromEntries(form), key: '["missing"]' });
+	expect((await saveRoomEvidence(db, contextA, draft.id, wrongKey)).ok).toBe(false);
+	const wrongBasis = fields({ ...Object.fromEntries(form), basis: 'stale' });
+	expect((await saveRoomEvidence(db, contextA, draft.id, wrongBasis)).ok).toBe(false);
+	const wrongSum = fields({ ...Object.fromEntries(form), 'value-0': '10,00' });
+	expect((await saveRoomEvidence(db, contextA, draft.id, wrongSum)).ok).toBe(false);
+
+	expect(await save()).toMatchObject({ ok: true });
+	expect((await save()).ok).toBe(false);
+	expect((await approve(null)).ok).toBe(false);
+	const previous = (await get()).statement.roomEvidence;
+	expect(await approve(previous)).toMatchObject({ ok: true });
+	const { result } = await get();
+	expect(result.property.vacancyShare).toBe(5000);
+	expect(result.property.roomReviews![0].proof?.note).toBe('Privates Aktenzeichen WG 88');
+	expect(result.leases[0].costsTotal).toBe(10000);
+	expect(JSON.stringify(result.leases)).not.toContain('Privates Aktenzeichen');
+
+	// Tenant letter notes that the provider already deducted the landlord CO₂ share.
+	const { statementLetter } = await import('../domain/statement-letter');
+	expect(JSON.stringify(statementLetter(result.leases[0]))).toContain(
+		'Der Messdienst hat den Betrag bereits abgezogen.'
+	);
+
+	// Creating a correction carries roomEvidence over so unchanged reviews remain valid.
+	const { createCorrection } = await import('./statements');
+	const { operatingCostStatements } = await import('./db/schema');
+	const { eq } = await import('drizzle-orm');
+	const corr = await createCorrection(db, contextA, draft.id);
+	if (!corr.ok) throw Error(corr.message);
+	const corrView = (await getStatement(db, 'a', corr.id))!;
+	expect(corrView.statement.roomEvidence).toBe(previous);
+	expect(corrView.result.property.warnings.filter((w) => w.blocking)).toEqual([]);
+	// Corrupted or non-array stored JSON falls back safely without throwing.
+	await db
+		.update(operatingCostStatements)
+		.set({ roomEvidence: '{bad-json' })
+		.where(eq(operatingCostStatements.id, corr.id));
+	expect(
+		(await getStatement(db, 'a', corr.id))!.result.property.roomReviews![0].proof
+	).toBeUndefined();
+	await db
+		.update(operatingCostStatements)
+		.set({ roomEvidence: '{}' })
+		.where(eq(operatingCostStatements.id, corr.id));
+	expect(
+		(await getStatement(db, 'a', corr.id))!.result.property.roomReviews![0].proof
+	).toBeUndefined();
+
+	form.set('previous', previous!);
+	expect((await save()).ok).toBe(false);
 });

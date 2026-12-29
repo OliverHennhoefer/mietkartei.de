@@ -57,7 +57,7 @@
 			allocationKeyId: string | null;
 			billingCircleId: string | null;
 		}[];
-		keys: { id: string; name: string; propertyId: string | null }[];
+		keys: { id: string; name: string; propertyId: string | null; kind?: string }[];
 		circles: { id: string; name: string; propertyId: string }[];
 		item?: CostItemSummary;
 		history?: CostItemHistory;
@@ -658,6 +658,15 @@
 				aria-invalid={errors?.co2Cost ? 'true' : undefined}
 			/>
 		</Field>
+		{#if propertyKeys.some((k) => k.id === keyChoice && k.kind === 'direct')}
+			<label class="form-wide"
+				><input
+					type="checkbox"
+					name="co2AlreadyDeducted"
+					checked={values ? values.co2AlreadyDeducted === 'on' : item?.co2AlreadyDeducted}
+				/> Der Messdienst hat den CO₂-Vermieteranteil bereits vom Belegbetrag und den Einzelbeträgen abgezogen.</label
+			>
+		{/if}
 	</FormSection>
 
 	<FormSection title="Datei">

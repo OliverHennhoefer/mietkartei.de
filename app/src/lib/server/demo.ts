@@ -4094,7 +4094,7 @@ export async function createDemoData(
 		const hint = view?.result.property.warnings.find((warning) => !warning.blocking);
 		if (!view || !hint) continue;
 		const scope = statementHintScope(view.property.id, view.statement.periodStart);
-		await dismissHints(db, { id: userId!, accountId }, [await hintKey(scope, hint.message)]);
+		await dismissHints(db, { id: userId!, accountId }, [await hintKey(scope, hint)]);
 		break;
 	}
 

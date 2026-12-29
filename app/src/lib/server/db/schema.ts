@@ -1375,6 +1375,8 @@ export const costItems = sqliteTable(
 		fuelKwh: real('fuel_kwh'),
 		co2Kg: real('co2_kg'),
 		co2Cost: integer('co2_cost'),
+		/** Direct bills only: the provider already deducted the landlord CO₂ share from amount and unit shares. */
+		co2AlreadyDeducted: bool('co2_already_deducted', false),
 		/**
 		 * For a cost of a WEG, from the Hausgeldabrechnung: the cost of the whole WEG, the key the
 		 * Verwalter split it by and the property's share of that key (e.g. 4200 € by MEA, 85 of
@@ -1512,6 +1514,8 @@ export const operatingCostStatements = sqliteTable(
 		}),
 		/** JSON of heating systems, cost item references and meter or stock inputs. */
 		heating: text('heating'),
+		/** Owner-side evidence for room-level apportionments of this draft. */
+		roomEvidence: text('room_evidence'),
 		/** JSON of the computed StatementResult (property level), frozen on approval; null for a draft. */
 		result: text('result'),
 		/** Approval after the 12-month deadline with "Verspätung nicht zu vertreten" (§ 556 Abs. 3). */
@@ -2594,9 +2598,8 @@ export const notificationStates = sqliteTable(
 
 /**
  * A Hinweis a user closed with its x, e.g. a Kostenart above the Betriebskostenspiegel in a
- * Nebenkostenabrechnung. `key` is the SHA-256 of where the Hinweis stands and its text, so a
- * Hinweis whose text changes (another amount) shows again. Only the user's own view; the others
- * of the account still see it.
+ * Nebenkostenabrechnung. `key` hashes the scope and the facts of the finding, or its text for
+ * a Hinweis without an identity. Other users of the account still see it.
  */
 export const dismissedHints = sqliteTable(
 	'dismissed_hints',
