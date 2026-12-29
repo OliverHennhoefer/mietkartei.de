@@ -314,6 +314,54 @@ describe('agreed rent instalments', () => {
 		await check('2026-02-12', 0, null, true);
 		expect(await letter('2026-02-12')).toMatchObject({ ok: false });
 	});
+	it('keeps a removed designation under review even when a later transfer names the same month', async () => {
+		const original = await pay(30000, '2026-01-05', '2026-01');
+		// Already entered, but not part of the coverage on the signing day.
+		await pay(30000, '2026-01-15', '2026-01');
+		await agree([
+			{ ...terms[0], amount: 20000 },
+			{ ...terms[1], amount: 30000 }
+		]);
+		await check('2026-01-31', 0, null);
+		await deletePayment(db, contextA, original!);
+		const { balance } = await check('2026-01-31', 20000, '2026-01-20', true);
+		expect(balance.balance).toBe(50000);
+		expect(await letter('2026-01-31')).toMatchObject({
+			ok: false,
+			message: expect.stringContaining('Ratenvereinbarung')
+		});
+		await pay(80000, '2026-02-04', '2026-02');
+		await addDepositMovement(db, contextA, {
+			leaseId,
+			date: start,
+			kind: 'received',
+			amount: 180000
+		});
+		clock('2026-02-28');
+		expect(
+			await createSettlement(db, contextA, leaseId, {
+				date: '2026-02-28',
+				interest: 0,
+				deductions: [],
+				offsetArrears: true,
+				shownArrears: 50000
+			})
+		).toMatchObject({ ok: false, message: expect.stringContaining('Ratenvereinbarung') });
+	});
+	it('does not count a transfer assigned after signing even if its booking date is earlier', async () => {
+		const original = await pay(20000, '2026-01-05', '2026-01');
+		await agree([{ ...terms[0], amount: 10000 }, terms[1]]);
+		const [agreement] = (await read()).agreements;
+		const later = await pay(20000, '2026-01-08', '2026-01');
+		// Separate the database timestamps deterministically, even on a fast in-memory database.
+		await db
+			.update(payments)
+			.set({ createdAt: new Date(agreement.createdAt.getTime() + 1) })
+			.where(eq(payments.id, later!));
+		await check('2026-01-21', 0, null);
+		await deletePayment(db, contextA, original!);
+		await check('2026-01-21', 10000, '2026-01-20', true);
+	});
 	it('ignores negative payments outside an agreement window and keeps a corrected later due date after closure', async () => {
 		await pay(-5000, '2026-01-08');
 		await agree();

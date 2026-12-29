@@ -834,6 +834,7 @@ type BalanceCharge = Pick<
 type BalancePayment = {
 	rentPeriod?: IsoMonth | null;
 	date: IsoDate;
+	createdAt: Date;
 	amount: number;
 	note?: string | null;
 };
@@ -933,11 +934,10 @@ export function ledgerOpenItems(
 	const byMonth = new Map(started.map((row) => [row.rentMonth, row]));
 	let review =
 		!!active &&
-		(!matchesRent(
+		!matchesRent(
 			active,
 			remaining.charges.find((row) => row.kind === 'rent' && row.period === active.rentMonth)
-		) ||
-			(reserved.get(active.rentMonth) ?? 0) < active.designatedAtStart);
+		);
 	const chargeDue: (OrdinaryAllocation | ScheduledAllocation)[] = [];
 	const scheduled: ScheduledAllocation[] = [];
 	const { returned, held } = instalmentRefunds(started, remaining.payments, reserved, asOf);
@@ -975,6 +975,7 @@ export function ledgerOpenItems(
 	const lastDue = lastDueCharge(chargeDue, asOf);
 	const due: Allocation[] = [...chargeDue];
 	let received = 0;
+	let stillDesignatedAtStart = 0;
 	let lastPaymentDate: IsoDate | null = null;
 	for (const payment of remaining.payments) {
 		if (payment.date > asOf) continue;
@@ -988,12 +989,25 @@ export function ledgerOpenItems(
 			});
 		} else if (payment.amount > 0) {
 			received += payment.amount;
+			// A later transfer or a backdated assignment can pay instalments, but cannot
+			// replace a payment that covered part of the rent when the agreement was recorded.
+			if (
+				active &&
+				payment.rentPeriod === active.rentMonth &&
+				payment.date <= active.startDate &&
+				payment.createdAt <= active.createdAt
+			)
+				stillDesignatedAtStart += payment.amount;
 			if (!lastPaymentDate || payment.date > lastPaymentDate) lastPaymentDate = payment.date;
 		}
 	}
 	const allocated = openItems(due, received - total, asOf);
 	// A late change has reopened a part assumed to be covered on the signing day.
-	if (allocated.some((row) => row.prior)) review = true;
+	if (
+		active &&
+		(stillDesignatedAtStart < active.designatedAtStart || allocated.some((row) => row.prior))
+	)
+		review = true;
 	const items: OpenItem[] = allocated.map(
 		({ label, dueDate, open, amount, faceAmount, instalment }) => ({
 			label,
@@ -1075,6 +1089,7 @@ export async function listBalances(
 				.select({
 					leaseId: payments.leaseId,
 					date: payments.date,
+					createdAt: payments.createdAt,
 					amount: payments.amount,
 					rentPeriod: payments.rentPeriod
 				})

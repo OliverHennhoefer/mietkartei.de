@@ -14,6 +14,7 @@ export type RentArrears = {
 };
 
 export type InstalmentAgreement = RentArrears & {
+	createdAt: Date;
 	startDate: IsoDate;
 	endDate: IsoDate | null;
 	terms: Instalment[];

@@ -54,6 +54,7 @@ export async function leaseLedger(db: Database, accountId: string, leaseId: stri
 			.select({
 				id: payments.id,
 				date: payments.date,
+				createdAt: payments.createdAt,
 				amount: payments.amount,
 				note: payments.note,
 				rentPeriod: payments.rentPeriod
@@ -86,7 +87,13 @@ export async function leaseLedger(db: Database, accountId: string, leaseId: stri
 		r.referenceId,
 		r.reversesChargeId
 	]);
-	const paid = paymentRows.map((p) => [p.id, p.date, p.amount, p.rentPeriod]);
+	const paid = paymentRows.map((p) => [
+		p.id,
+		p.date,
+		p.amount,
+		p.rentPeriod,
+		p.createdAt.getTime()
+	]);
 	// Agreements are immutable except for the end date.
 	const plans = agreements.map((a) => [a.id, a.endDate]);
 	const history =
@@ -108,7 +115,7 @@ export async function leaseLedger(db: Database, accountId: string, leaseId: stri
 					sql`id, kind, period, amount, due_date, reference_id, reverses_charge_id`,
 					rent
 				),
-				...changedRows(payments, sql`id, date, amount, rent_period`, paid),
+				...changedRows(payments, sql`id, date, amount, rent_period, created_at`, paid),
 				...changedRows(instalmentAgreements, sql`id, end_date`, plans)
 			];
 			if (lease) {
