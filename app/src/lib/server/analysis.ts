@@ -1,4 +1,5 @@
 import { and, eq, lte } from 'drizzle-orm';
+import { arrearsSummary } from '../arrears-summary';
 import { dayOf, monthOf, today, type IsoDate } from '../dates';
 import { analyse, type Analysis, type AnalysisUnit } from '../domain/analysis';
 import type { Database } from './db';
@@ -21,6 +22,10 @@ import { listBalances } from './ledger';
 export type AnalysisPage = Analysis & {
 	/** Rückstand today of the leases in view. */
 	arrears: number;
+	/** Link to the affected lease or arrears filter while an instalment agreement needs review. */
+	instalmentReviewHref: string | null;
+	/** True when any lease in view has an instalment agreement under review and arrears is provisional. */
+	instalmentReview?: true;
 	/** The years with data, newest first, for the year select. */
 	years: number[];
 	/** Every property, for the property select. */
@@ -193,9 +198,16 @@ export async function loadAnalysis(
 	const leasesInView = new Set(
 		leaseRows.filter((lease) => unitsInView.has(lease.unitId)).map((lease) => lease.id)
 	);
-	const arrears = balances
-		.filter((balance) => leasesInView.has(balance.leaseId))
-		.reduce((sum, balance) => sum + balance.overdue, 0);
+	const { overdue: arrears, instalmentReviewHref } = arrearsSummary(
+		balances.filter((balance) => leasesInView.has(balance.leaseId))
+	);
 
-	return { ...result, arrears, years, propertyOptions: propertyRows };
+	return {
+		...result,
+		arrears,
+		instalmentReviewHref,
+		...(instalmentReviewHref && { instalmentReview: true as const }),
+		years,
+		propertyOptions: propertyRows
+	};
 }

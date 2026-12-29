@@ -632,7 +632,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_analysis',
-		description: `Returns the overview analysis (Auswertung › Übersicht) of one calendar year or all years: rent charged and received, expenses by category, collection and vacancy rate (Leerstand), rent per m², monthly/yearly series, and figures per property and unit. For Rendite & post-financing cashflow use get_returns; for tenant/lease profitability rankings use get_lease_profitability; for future projections use get_forecast; for Betriebskostenspiegel use get_cost_benchmark; for Anlage V use get_tax_overview. ${AMOUNTS}`,
+		description: `Returns the overview analysis (Auswertung › Übersicht) of one calendar year or all years: rent charged and received, expenses by category, collection and vacancy rate (Leerstand), rent per m², monthly/yearly series, and figures per property and unit. If instalmentReview is true, arrears is provisional. For Rendite & post-financing cashflow use get_returns; for tenant/lease profitability rankings use get_lease_profitability; for future projections use get_forecast; for Betriebskostenspiegel use get_cost_benchmark; for Anlage V use get_tax_overview. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis',
 		scope: 'read',
@@ -647,13 +647,20 @@ export const operations: Operation[] = [
 			allYears: { type: 'boolean', description: 'All years with data instead of one year.' },
 			propertyId: { type: 'string', description: 'Only this property.' }
 		}),
-		run: ({ db, caller }, input) =>
-			loadAnalysis(db, caller.user.accountId, {
-				period: input.allYears
-					? 'all'
-					: ((input.year as number | undefined) ?? Number(today().slice(0, 4))),
-				propertyId: (input.propertyId as string | undefined) ?? null
-			})
+		async run({ db, caller }, input) {
+			const { instalmentReviewHref: _drop, ...result } = await loadAnalysis(
+				db,
+				caller.user.accountId,
+				{
+					period: input.allYears
+						? 'all'
+						: ((input.year as number | undefined) ?? Number(today().slice(0, 4))),
+					propertyId: (input.propertyId as string | undefined) ?? null
+				}
+			);
+			void _drop;
+			return result;
+		}
 	},
 	{
 		name: 'get_tax_overview',

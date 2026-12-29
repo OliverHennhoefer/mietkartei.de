@@ -32,7 +32,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		listBalances(locals.db, accountId, { asOf: date }),
 		listRemindersByLease(locals.db, accountId)
 	]);
-	const balanceByLease = new Map(balances.map((balance) => [balance.leaseId, balance]));
 	const leasesByTenant = new Map<string, LeaseSummary[]>();
 	for (const lease of leases) {
 		for (const tenant of lease.tenants) {
@@ -45,7 +44,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const rows = tenants.map((tenant) => {
 		const own = leasesByTenant.get(tenant.id) ?? [];
 		const active = own.filter((lease) => lease.active);
-		const ownBalances = own.flatMap((lease) => balanceByLease.get(lease.id) ?? []);
+		const ownIds = new Set(own.map((lease) => lease.id));
+		const ownBalances = balances.filter((balance) => ownIds.has(balance.leaseId));
 		let openSince: IsoMonth | null = null;
 		const letters: { level: ReminderLevel; date: IsoDate }[] = [];
 		for (const balance of ownBalances) {

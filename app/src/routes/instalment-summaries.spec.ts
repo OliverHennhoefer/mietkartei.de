@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { operationByName } from '#lib/server/api/operations.ts';
+import { runOperation } from '#lib/server/api/request.ts';
 import { createBankAccount } from '#lib/server/bank/accounts.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { recordAgreement } from '#lib/server/instalments.ts';
@@ -19,6 +21,8 @@ import {
 	testDatabase
 } from '#lib/server/testing.ts';
 import { load as tasks, type Reminder } from './aufgaben/+page.server';
+import { load as analysisPage } from './auswertung/+page.server';
+import { load as rentIncomePage } from './auswertung/mieteinnahmen/+page.server';
 import { load as tenants } from './mieter/+page.server';
 import { load as dossier } from './mieter/[id]/+page.server';
 import { load as balances } from './mietkonto/+page.server';
@@ -32,6 +36,7 @@ let propertyId: string;
 let leaseId: string;
 const day = '2026-03-20';
 const viewer: typeof ownerA = { ...ownerA, role: 'viewer' };
+const reader = { user: viewer, scope: 'read' as const, keyId: 'key-a' };
 const filter = '/mietkonto?filter=rueckstaende';
 const review = (id: string) => `/vertraege/${id}/mietkonto#ratenvereinbarung`;
 
@@ -69,7 +74,11 @@ async function dispute(id: string) {
 async function summaries(overdue: number, instalmentReviewHref: string | null) {
 	const expected = { overdue, instalmentReviewHref };
 	expect(await outcome(() => tenants(routeEvent(db, { user: viewer })))).toMatchObject({
-		data: { tenants: [{ id: tenantId, groupId: 'attention', ...expected }] }
+		data: {
+			tenants: expect.arrayContaining([
+				expect.objectContaining({ id: tenantId, groupId: 'attention', ...expected })
+			])
+		}
 	});
 	const detail = await outcome(() =>
 		dossier(routeEvent(db, { user: viewer, params: { id: tenantId } }))
@@ -77,6 +86,23 @@ async function summaries(overdue: number, instalmentReviewHref: string | null) {
 	expect(detail).toMatchObject({ data: { dossier: { finances: expected } } });
 	const facts = await propertyMapFacts(db, 'a', await listProperties(db, 'a'));
 	expect(facts[propertyId]).toMatchObject(expected);
+	const analysis = (await outcome(() => analysisPage(routeEvent(db, { user: viewer })))) as {
+		data: Record<string, unknown>;
+	};
+	expect(analysis.data).toMatchObject({ arrears: overdue, instalmentReviewHref });
+	expect(analysis.data.instalmentReview).toBe(instalmentReviewHref ? true : undefined);
+	expect(await outcome(() => rentIncomePage(routeEvent(db, { user: viewer })))).toMatchObject({
+		data: { arrears: overdue, instalmentReviewHref }
+	});
+	const apiAnalysis = (await runOperation(
+		db,
+		reader,
+		operationByName.get('get_analysis')!,
+		{}
+	)) as Record<string, unknown>;
+	expect(apiAnalysis.arrears).toBe(overdue);
+	expect('instalmentReviewHref' in apiAnalysis).toBe(false);
+	expect(apiAnalysis.instalmentReview).toBe(instalmentReviewHref ? true : undefined);
 	return detail;
 }
 
@@ -89,8 +115,30 @@ async function rentReminders(user = viewer) {
 
 describe('instalment reviews in rent summaries', () => {
 	it('keeps a zero review visible without a bank account and clears it on resolution', async () => {
+		const otherTenant = await seedTenant(db, 'a');
+		const { unitId: otherUnit, propertyId: otherProperty } = await seedUnit(db, 'a');
+		const settledLease = await seedLease(db, 'a', otherUnit, {
+			tenantIds: [otherTenant],
+			startDate: '2026-03-01'
+		});
+		await createPayment(db, contextA, {
+			leaseId: settledLease,
+			date: '2026-03-02',
+			source: 'manual',
+			amount: 80000
+		});
 		await dispute(leaseId);
 		await summaries(0, review(leaseId));
+		const filtered = (await outcome(() =>
+			analysisPage(routeEvent(db, { user: viewer, url: `/auswertung?objekt=${otherProperty}` }))
+		)) as { data: Record<string, unknown> };
+		expect(filtered.data).toMatchObject({ arrears: 0, instalmentReviewHref: null });
+		expect(filtered.data.instalmentReview).toBeUndefined();
+		const apiFiltered = (await runOperation(db, reader, operationByName.get('get_analysis')!, {
+			propertyId: otherProperty
+		})) as Record<string, unknown>;
+		expect(apiFiltered.arrears).toBe(0);
+		expect(apiFiltered.instalmentReview).toBeUndefined();
 		expect(await rentReminders()).toEqual([
 			{
 				id: `instalment:${leaseId}`,

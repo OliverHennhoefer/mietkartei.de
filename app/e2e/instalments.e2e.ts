@@ -61,7 +61,7 @@ test('links provisional zero arrears to the affected ledger from every summary',
 	const date = today();
 	const month = addMonthsToMonth(monthOf(date), -1);
 	const name = `Ratenhaus ${crypto.randomUUID().slice(0, 6)}`;
-	const { leaseId, tenantId } = await seedLease(page.request, {
+	const { leaseId, tenantId, propertyId } = await seedLease(page.request, {
 		property: {
 			name,
 			latitude: 52.5321,
@@ -106,6 +106,18 @@ test('links provisional zero arrears to the affected ledger from every summary',
 	await expect(
 		page.getByRole('list', { name: 'Mietverträge' }).locator(`a[href="${href}"]`)
 	).toBeVisible();
+	await page.goto(`/vertraege/${leaseId}`);
+	await expect(page.getByLabel('Saldo')).toContainText('vorläufig');
+	await expect(review).toBeVisible();
+	await page.goto(`/vertraege/${leaseId}/mieterwechsel`);
+	await expect(page.getByRole('list', { name: 'Schlussabrechnung' })).toContainText('vorläufig');
+	await expect(review).toBeVisible();
+	await page.goto(`/auswertung?objekt=${propertyId}`);
+	await expect(review).toContainText('Vorläufige Rückstände heute');
+	await expect(review.locator('.value')).toHaveText(/0,00\s€/);
+	await expect(review).not.toContainText('ausgeglichen');
+	await page.goto(`/auswertung/mieteinnahmen?objekt=${propertyId}`);
+	await expect(review).toContainText('Vorläufiger Rückstand 0,00 €');
 
 	await page.goto('/objekte');
 	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
@@ -121,5 +133,7 @@ test('links provisional zero arrears to the affected ledger from every summary',
 	await page.getByRole('button', { name: 'Ende bestätigen' }).click();
 	await expect(page.getByText('Ratenvereinbarung beendet.', { exact: true })).toBeVisible();
 	await page.goto('/aufgaben');
+	await expect(review).toHaveCount(0);
+	await page.goto(`/auswertung?objekt=${propertyId}`);
 	await expect(review).toHaveCount(0);
 });

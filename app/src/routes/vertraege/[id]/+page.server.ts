@@ -39,7 +39,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		await Promise.all([
 			role === 'owner' ? rentAccounts(locals.db, accountId) : null,
 			listLeasePersons(locals.db, accountId, lease.id),
-			listBalances(locals.db, accountId, { leaseIds: [lease.id] }),
+			listBalances(locals.db, accountId, { leaseIds: [lease.id], asOf: date }),
 			listDepositMovements(locals.db, accountId, lease.id),
 			leaseDeletion(locals.db, accountId, lease.id),
 			listTenants(locals.db, accountId),

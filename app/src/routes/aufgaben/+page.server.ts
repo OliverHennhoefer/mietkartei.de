@@ -15,7 +15,7 @@ import { listDeadlines } from '#lib/server/deadlines.ts';
 import { countReceiptDrafts } from '#lib/server/documents.ts';
 import { leaseLabel, listLeases, listUnitsWithProperty } from '#lib/server/leases.ts';
 import { lettingLabel, lettingSuggestions, listLettings } from '#lib/server/lettings.ts';
-import { listBalances, type LeaseBalance } from '#lib/server/ledger.ts';
+import { listBalances } from '#lib/server/ledger.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { ADVANCE_DAYS, pendingPaymentsByLease } from '#lib/server/reminder-bank.ts';
 import { auditContext, requireUser } from '#lib/server/session.ts';
@@ -184,22 +184,20 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	const reminders: Reminder[] = [];
 	// Review each disputed agreement once, even before bank setup. Only the remaining
 	// leases contribute to the ordinary arrears reminder and its count.
-	const arrears: LeaseBalance[] = [];
-	for (const balance of balances) {
-		if (!balance.instalmentReview) {
-			if (balance.overdue > 0) arrears.push(balance);
-			continue;
-		}
-		const lease = leases.find((row) => row.id === balance.leaseId);
-		if (!lease) continue;
+	const reviewLeases = new Map(
+		balances
+			.filter((balance) => balance.instalmentReview)
+			.map((balance) => [balance.leaseId, balance.overdue])
+	);
+	const arrears = balances.filter((balance) => !balance.instalmentReview && balance.overdue > 0);
+	for (const lease of leases) {
+		const overdue = reviewLeases.get(lease.id);
+		if (overdue === undefined) continue;
 		reminders.push({
 			id: `instalment:${lease.id}`,
 			kind: 'arrears',
 			title: `Ratenvereinbarung prüfen · ${leaseLabel(lease)}`,
-			detail: [
-				leaseTenantName(lease.tenants),
-				`Vorläufiger Rückstand ${formatCents(balance.overdue)}`
-			]
+			detail: [leaseTenantName(lease.tenants), `Vorläufiger Rückstand ${formatCents(overdue)}`]
 				.filter(Boolean)
 				.join(' · '),
 			href: instalmentReviewHref(lease.id)

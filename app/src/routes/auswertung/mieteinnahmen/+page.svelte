@@ -94,11 +94,21 @@
 					</span>
 					<span class="progress-legend">
 						<span>{percent(share)} eingegangen</span>
-						{#if data.arrears > 0}
+						{#if data.instalmentReviewHref}
+							<a href={data.instalmentReviewHref}>
+								Vorläufiger Rückstand <Money cents={data.arrears} /> · Ratenvereinbarung prüfen
+							</a>
+						{:else if data.arrears > 0}
 							<a class="negative" href="/mietkonto?filter=rueckstaende">
 								<Balance cents={data.arrears} /> Rückstand heute
 							</a>
 						{/if}
+					</span>
+				{:else if data.instalmentReviewHref}
+					<span class="progress-legend">
+						<a href={data.instalmentReviewHref}>
+							Vorläufiger Rückstand <Money cents={data.arrears} /> · Ratenvereinbarung prüfen
+						</a>
 					</span>
 				{/if}
 			</li>
