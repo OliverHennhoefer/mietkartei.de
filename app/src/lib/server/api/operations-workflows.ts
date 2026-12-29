@@ -620,6 +620,13 @@ const costOperations: Operation[] = [
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),
+			recipientVersion: text(
+				'From get_statement. Required for any recipient with a reviewReason.',
+				64
+			),
+			confirmedRecipientIds: ids(
+				'Lease ids with a reviewReason in get_statement.recipients. Only after the landlord has explicitly confirmed each printed address (recipients[leaseId].printed).'
+			),
 			lateApprovalJustified: flag('The delay is not the landlord’s fault.'),
 			note: text('Why the delay is not the landlord’s fault.')
 		},

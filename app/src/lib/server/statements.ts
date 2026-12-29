@@ -39,6 +39,8 @@ import {
 } from '../domain/statement';
 import type { PrintableLeaseStatement } from '../domain/statement-letter';
 import { reconcileStatementCredits } from '../domain/statement-payouts';
+import { statementRecipient, type StatementRecipient } from '../domain/statement-recipient';
+import { sha256Hex } from '../encoding';
 import { pluralize } from '../format';
 import { formatCents, type AmountInput } from '../money';
 import { landlordAddress } from './accounts';
@@ -357,6 +359,7 @@ export async function loadStatementInput(
 				(row) => row.tenant.id
 			)
 		).map((tenant) => ({
+			id: tenant.id,
 			isMainTenant: tenant.isMainTenant,
 			isContact: tenant.isContact,
 			salutation: tenant.salutation,
@@ -684,6 +687,9 @@ export type StatementView = {
 	periodLabel: string;
 	/** Recomputed for a draft, the frozen one for an approved statement. */
 	result: StatementResult;
+	/** Exactly one recipient block per lease, keyed by lease id. */
+	recipients: Record<string, StatementRecipient>;
+	recipientVersion: string | null;
 	/** The statement_results rows of an approved statement (empty for a draft). */
 	leaseResults: LeaseResultRow[];
 	/** The warnings that stop the approval. */
@@ -1119,6 +1125,20 @@ export async function saveHeating(
 	}
 }
 
+/** Bind the review to this draft and the parties and addresses seen before approval.
+ * A correction always has a new id. */
+async function statementRecipients(row: StatementRow, leases: LeaseStatement[]) {
+	const recipients = Object.fromEntries(
+		leases.map((lease) => [lease.leaseId, statementRecipient(lease)])
+	);
+	if (row.status !== 'draft') return { recipients, recipientVersion: null };
+	// Keep the order of parties within each letter. The query order of leases is irrelevant.
+	const snapshot = [...leases]
+		.sort((a, b) => a.leaseId.localeCompare(b.leaseId))
+		.map((lease) => [recipients[lease.leaseId], lease.tenants]);
+	return { recipients, recipientVersion: await sha256Hex(JSON.stringify([row.id, snapshot])) };
+}
+
 /** The statement with its result: recomputed for a draft, frozen for an approved one. */
 export async function getStatement(
 	db: Database,
@@ -1155,6 +1175,7 @@ export async function getStatement(
 		property,
 		periodLabel: periodLabel(row.periodStart, row.periodEnd),
 		result,
+		...(await statementRecipients(row, result.leases)),
 		leaseResults,
 		blocking: result.property.warnings.filter((warning) => warning.blocking),
 		correctedBy,
@@ -1379,6 +1400,9 @@ export async function createStatement(
 export type ApprovalInput = {
 	emptyConfirmed?: boolean;
 	previousDeliveriesConfirmed?: boolean;
+	/** Lease ids whose printed address was explicitly reviewed after move-out. */
+	confirmedRecipientIds?: string[];
+	recipientVersion?: string;
 	/** Heating configuration shown to the person approving the draft. */
 	expectedHeating?: string | null;
 	expectedRoomEvidence?: string | null;
@@ -1449,10 +1473,36 @@ export async function approveStatement(
 		};
 	}
 
+	const { recipients, recipientVersion } = await statementRecipients(row, result.leases);
+	if (input.recipientVersion !== undefined && input.recipientVersion !== recipientVersion) {
+		return {
+			ok: false,
+			message:
+				'Die Empfänger oder Anschriften haben sich geändert. Bitte lade den Entwurf neu und prüfe sie erneut.'
+		};
+	}
+	const required = Object.values(recipients).filter((recipient) => recipient.reviewReason);
+	const confirmed = new Set(input.confirmedRecipientIds);
+	if (
+		(required.length > 0 && !input.recipientVersion) ||
+		required.length !== (input.confirmedRecipientIds?.length ?? 0) ||
+		required.some((recipient) => !confirmed.has(recipient.leaseId))
+	) {
+		return {
+			ok: false,
+			message:
+				'Bitte prüfe und bestätige vor der Freigabe jede markierte Anschrift für beendete Mietverträge.'
+		};
+	}
+
 	const creditDue = addDays(approvedOn, DUE_DAYS);
 	const period = monthOf(row.periodEnd);
 	const label = periodLabel(row.periodStart, row.periodEnd);
-	const name = statementName(label, result.property.propertyName);
+	const name =
+		statementName(label, result.property.propertyName) +
+		(confirmed.size
+			? ` (${pluralize(confirmed.size, 'Anschrift', 'Anschriften')} nach Vertragsende bestätigt)`
+			: '');
 	const statements: Statement[] = [];
 
 	// A correction takes the corrected statement's postings back first (as far as a late delivery
@@ -1493,6 +1543,7 @@ export async function approveStatement(
 	// The postings of the claims, with § 556 Abs. 3 BGB after the deadline: see approveLease.
 	const frozen: LeaseStatement[] = result.leases.map((lease) =>
 		approveLease(lease, approvedOn, {
+			recipientConfirmed: confirmed.has(lease.leaseId),
 			lateApprovalJustified: input.lateApprovalJustified,
 			previousPosting: previousPostings.get(lease.leaseId) ?? 0
 		})

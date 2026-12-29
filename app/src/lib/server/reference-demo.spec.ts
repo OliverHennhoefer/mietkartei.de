@@ -1,9 +1,18 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { referenceCases } from '../domain/reference-cases';
 import { computeStatement } from '../domain/statement';
+import { statementLetter } from '../domain/statement-letter';
 import type { Database } from './db';
+import { auditLog, rentCharges, statementResults, tenants } from './db/schema';
 import { createReferenceData, referenceCase } from './reference-demo';
-import { getStatement, loadStatementInput } from './statements';
+import {
+	approveStatement,
+	createCorrection,
+	getLeaseResult,
+	getStatement,
+	loadStatementInput
+} from './statements';
 import { contextA, seedUnit, testDatabase } from './testing';
 
 let db: Database;
@@ -27,6 +36,83 @@ describe('referenceCase', () => {
 });
 
 describe('createReferenceData', () => {
+	it('reviews the outgoing tenant’s actual letter before booking and freezes the exception only for this version', async () => {
+		const id = (await createReferenceData(db, contextA, referenceCase('mieterwechsel')!))!;
+		const view = (await getStatement(db, 'a', id))!;
+		const pending = Object.values(view.recipients).filter((entry) => entry.reviewReason);
+		expect(pending).toMatchObject([
+			{
+				tenantName: 'Petra Schulz',
+				lines: ['Frau Petra Schulz', 'Gartenstraße 12', '04107 Leipzig'],
+				endedOn: '2025-07-15',
+				reviewReason: 'property'
+			}
+		]);
+		const [{ leaseId, tenantId }] = pending;
+		const approval = { lateApprovalJustified: false, note: null };
+		const approved = {
+			...approval,
+			recipientVersion: view.recipientVersion!,
+			confirmedRecipientIds: [leaseId]
+		};
+		for (const fields of [
+			approval,
+			{ ...approval, confirmedRecipientIds: [leaseId] },
+			{ ...approved, confirmedRecipientIds: [] },
+			{ ...approved, confirmedRecipientIds: [leaseId, leaseId] },
+			{ ...approved, confirmedRecipientIds: [tenantId!] }
+		]) {
+			expect(await approveStatement(db, contextA, id, fields)).toMatchObject({
+				ok: false,
+				message: expect.stringContaining('Anschrift')
+			});
+		}
+		expect(await db.select().from(statementResults)).toEqual([]);
+		expect(
+			await db.select().from(rentCharges).where(eq(rentCharges.kind, 'statement_balance'))
+		).toEqual([]);
+		expect(await approveStatement(db, contextA, id, approved)).toEqual({ ok: true, id });
+		const [audit] = await db.select().from(auditLog).where(eq(auditLog.action, 'approve'));
+		expect(audit.summary).toContain('Anschrift nach Vertragsende bestätigt');
+		expect(audit.summary).not.toContain('Petra');
+		expect(audit.summary).not.toContain('04107');
+		const frozen = (await getStatement(db, 'a', id))!;
+		expect(frozen.recipients[leaseId].reviewReason).toBeNull();
+		expect(
+			frozen.result.leases.filter((lease) => lease.recipientConfirmed).map((lease) => lease.leaseId)
+		).toEqual([leaseId]);
+		const correction = await createCorrection(db, contextA, id);
+		if (!correction.ok) throw new Error(correction.message);
+		const fresh = (await getStatement(db, 'a', correction.id))!;
+		expect(fresh.recipients[leaseId].reviewReason).toBe('property');
+		expect(await approveStatement(db, contextA, correction.id, approved)).toMatchObject({
+			ok: false
+		});
+		await db
+			.update(tenants)
+			.set({ street: 'Am See 2', postalCode: '01067', city: 'Dresden' })
+			.where(eq(tenants.id, tenantId!));
+		expect(
+			await approveStatement(db, contextA, correction.id, {
+				...approved,
+				recipientVersion: fresh.recipientVersion!
+			})
+		).toMatchObject({ ok: false, message: expect.stringContaining('geändert') });
+		expect(await approveStatement(db, contextA, correction.id, approval)).toMatchObject({
+			ok: true
+		});
+		const original = (await getLeaseResult(db, 'a', id, leaseId))!;
+		const corrected = (await getLeaseResult(db, 'a', correction.id, leaseId))!;
+		expect(original.tenants[0].id).toBeUndefined();
+		expect(statementLetter(original).recipient).toEqual(pending[0].lines);
+		expect(statementLetter(corrected).recipient).toEqual([
+			'Frau Petra Schulz',
+			'Am See 2',
+			'01067 Dresden'
+		]);
+		expect(corrected.recipientConfirmed).toBeUndefined();
+	});
+
 	for (const c of referenceCases) {
 		it(`${c.slug}: the draft in the demo gives every tenant the share of the page`, async () => {
 			const id = await createReferenceData(db, contextA, c);

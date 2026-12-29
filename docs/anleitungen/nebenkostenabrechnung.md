@@ -139,6 +139,12 @@ Für gleichzeitig betriebene Anlagen brauchst du getrennte Abrechnungskreise mit
 
 ## 4. Freigeben und zustellen
 
+Unter **Empfänger im PDF** siehst du für jeden Mietvertrag, wen das Schreiben nennt und welche Anschrift es trägt. Hat der Vertrag schon geendet, prüfe die Anschrift besonders sorgfältig. Fehlt die Postanschrift, steht im PDF die Objektadresse. Ein Brief dorthin könnte beim Nachmieter ankommen.
+
+Die PDF-Schrift kann manche Zeichen nur näherungsweise darstellen. Aus „Yılmaz“ wird zum Beispiel „Yilmaz“. Für Zeichen ohne passenden Ersatz steht im PDF ein Fragezeichen. Die Vorschau zeigt dir in beiden Fällen auch die ursprüngliche Schreibweise. Die Mieterdaten bleiben unverändert.
+
+Über **Postanschrift … bearbeiten** trägst du die neue Adresse beim Mieter ein. Nach dem Speichern öffnet sich der Entwurf wieder. Fehlt die Anschrift, ist sie unvollständig oder entspricht sie der Objektadresse, musst du sie bei der Freigabe einzeln bestätigen. Das kann etwa sinnvoll sein, wenn der Mieter im selben Haus umgezogen ist oder du ihm die Abrechnung persönlich übergibst. Spätere Änderungen beim Mieter ändern das freigegebene PDF nicht.
+
 Stimmt alles, klickst du **Freigeben**. Ab dann ändert sich die Abrechnung nicht mehr, und Nachzahlungen und Guthaben werden auf den Mietkonten gebucht. Für jeden Mietvertrag steht dann ein PDF mit Kostenaufstellung, Umlageschlüsseln, CO₂-Angaben und Vorauszahlungen bereit. Als Anlage hat es ein Prüfprotokoll: eine Seite, die zeigt, worauf die Abrechnung geprüft wurde, etwa Abrechnungszeitraum und Frist, Umlagefähigkeit, Heizkostenverordnung, CO₂-Aufteilung und Nutzungszeitraum.
 
 Die Freigabe verschickt nichts. Lade die PDFs herunter und stell sie deinen Mietern selbst zu, per Post, per E-Mail oder persönlich. Trag danach ein, wann die Abrechnung beim Mieter angekommen ist. Davon hängen zwei Fristen ab:
