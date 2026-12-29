@@ -2533,9 +2533,7 @@ describe('one apartment, several room leases', () => {
 				{ operating: 0, heating: 0, months: [] },
 				{ salutation: 'Frau', firstName: 'Erika', lastName: 'W' }
 			),
-			...mixed.leases
-				.filter((l) => l.id !== 'B')
-				.map((l) => ({ ...l, startDate: '2025-07-01' }))
+			...mixed.leases.filter((l) => l.id !== 'B').map((l) => ({ ...l, startDate: '2025-07-01' }))
 		];
 		const mixedRes = computeStatement(mixed, options);
 		expect(mixedRes.property.warnings.filter((w) => w.blocking)).toEqual([]);
