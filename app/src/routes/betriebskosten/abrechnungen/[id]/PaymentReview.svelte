@@ -97,7 +97,7 @@
 {/snippet}
 
 {#if groups.length || limited}
-	<section aria-label="Zahlungswege im PDF">
+	<section id="zahlungswege" tabindex="-1" aria-label="Zahlungswege im PDF">
 		<h3>Zahlungswege im PDF</h3>
 		<p>Nachzahlungen sind {DUE_DAYS} Tage nach Zugang fällig.</p>
 		{@render review(groups)}
@@ -112,6 +112,7 @@
 
 <style>
 	section {
+		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
 		overflow-wrap: anywhere;
 	}
 	.card {

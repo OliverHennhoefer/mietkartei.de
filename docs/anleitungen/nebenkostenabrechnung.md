@@ -84,6 +84,14 @@ Die Belegliste zeigt unter dem Betrag, welche Belege bezahlt oder noch offen sin
 
 ## 3. Entwurf erstellen und prüfen
 
+Unter **Aufgaben → Betriebskostenabrechnungen** wählst du einen vorhandenen Entwurf nach Objekt, Zeitraum und Version aus. Mit **Entwurf prüfen** siehst du dieselbe Prüfliste wie im Entwurf. Der erste Link führt dich direkt zum nächsten offenen Punkt. Über **Hilfe** öffnest du die passende Anleitung.
+
+- **Freigabe blockiert** bedeutet, dass du zum Beispiel noch einen Zählerstand ergänzen oder das Ende des Zeitraums abwarten musst.
+- **Bestätigungen** gibst du im Entwurf ab. Prüfe etwa nach einem Auszug die Anschrift für jedes betroffene Schreiben.
+- **Hinweise** verhindern die Freigabe nicht. Ein gemeinsames Problem beim Zahlungsweg zählt einmal für alle betroffenen Mietverträge. Jede Reihe wiederkehrender Zahlungen ohne Beleg zählt einmal. Fehlt bei einem erfassten Beleg nur die Datei für das Belegpaket, kannst du sie freiwillig ergänzen.
+
+Bei mehreren gleichartigen Punkten führt der Link zum ersten. Öffne nach der Korrektur die Prüfliste erneut. Ausgeblendete Hinweise zählen nur für dich nicht mehr mit.
+
 In **Fällige Abrechnungen** führt jede Frist zum passenden Objekt und Zeitraum. Einen vorhandenen Entwurf kannst du direkt öffnen. Fehlt der erste Beleg, kannst du das Vorjahr auch schon im Januar im Belegfilter wählen. Sind Vorauszahlungen geleistet und im Zeitraum gar keine Belege erfasst, erfordert die Freigabe eine ausdrückliche Bestätigung und eine Begründung.
 
 Bei einem durchgehend eingebauten Zähler nutzt mietkartei denselben Stand für den Abschluss am 31. Dezember und den Beginn am 1. Januar. Liegt die nächste Ablesung erst am 4. Januar vor, wird der Jahresendstand mit der vorherigen Ablesung interpoliert. Trage einen tatsächlich gemessenen Stichtagswert ein, wenn er vorliegt.
@@ -148,6 +156,8 @@ Die PDF-Schrift kann manche Zeichen nur näherungsweise darstellen. Aus „Yılm
 Über **Postanschrift … bearbeiten** trägst du die neue Adresse beim Mieter ein. Nach dem Speichern öffnet sich der Entwurf wieder. Fehlt die Anschrift, ist sie unvollständig oder entspricht sie der Objektadresse, musst du sie bei der Freigabe einzeln bestätigen. Das kann etwa sinnvoll sein, wenn der Mieter im selben Haus umgezogen ist oder du ihm die Abrechnung persönlich übergibst. Spätere Änderungen beim Mieter ändern das freigegebene PDF nicht.
 
 Stimmt alles, klickst du **Freigeben**. Ab dann ändert sich die Abrechnung nicht mehr, und Nachzahlungen und Guthaben werden auf den Mietkonten gebucht. Für jeden Mietvertrag steht dann ein PDF mit Kostenaufstellung, Umlageschlüsseln, CO₂-Angaben und Vorauszahlungen bereit. Als Anlage hat es ein Prüfprotokoll: eine Seite, die zeigt, worauf die Abrechnung geprüft wurde, etwa Abrechnungszeitraum und Frist, Umlagefähigkeit, Heizkostenverordnung, CO₂-Aufteilung und Nutzungszeitraum.
+
+Unter **Aufgaben** führt beispielsweise **Gartenstraße 12 · 4 offene Zustellungen** direkt zu den vier Mietverträgen ohne erfasstes Zugangsdatum. Achte auf Zeitraum und Version. Solange eine Korrektur noch ein Entwurf ist, erfasst du den Zugang der bisherigen Fassung. Nach Freigabe der Korrektur zählt die Liste die Zustellungen der neuen Fassung. Das Datum allein ist kein Nachweis für den Zugang.
 
 Nach der Freigabe öffnest du das **PDF** direkt beim jeweiligen Mietvertrag. **Nur offene Zustellungen** zeigt die Verträge dieser Version, für die noch kein Zugang erfasst ist. Über **Filter zurücksetzen** siehst du wieder alle. Ein gespeichertes Datum kannst du unter **Zugangsdatum berichtigen** ändern.
 

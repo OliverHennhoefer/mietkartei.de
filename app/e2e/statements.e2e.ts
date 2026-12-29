@@ -682,6 +682,102 @@ test('prints the reference scenario with the four elements of a valid statement'
 	await expect(page.getByLabel('Heizkostenvorauszahlung')).toHaveValue('104,66');
 });
 
+for (const javaScriptEnabled of [true, false]) {
+	test.describe(
+		javaScriptEnabled ? 'interactive checklist' : 'checklist without JavaScript',
+		() => {
+			test.use({ javaScriptEnabled, viewport: { width: 390, height: 844 } });
+			test('follows a draft from Aufgaben to the letter and its pending delivery', async ({
+				page
+			}) => {
+				const year = Number(berlinToday().slice(0, 4)) - 1;
+				const periodStart = year + '-01-01',
+					periodEnd = year + '-12-31';
+				const suffix = crypto.randomUUID().slice(0, 8);
+				const name = 'Gartenstraße 12 ' + suffix;
+				const { propertyId, leaseId } = await seedLease(page.request, {
+					property: { name },
+					lease: { startDate: periodStart, endDate: periodEnd, ledgerStart: year + 1 + '-01-01' }
+				});
+				const {
+					ids: [categoryId]
+				} = await seedRows(page.request, 'costCategories', [
+					{ name: 'Grundsteuer ' + suffix, betrkvItem: 1 }
+				]);
+				const {
+					ids: [allocationKeyId]
+				} = await seedRows(page.request, 'allocationKeys', [
+					{ name: 'Fläche ' + suffix, kind: 'area' }
+				]);
+				const period = { propertyId, periodStart, periodEnd };
+				await seedRows(page.request, 'costItems', [
+					{ ...period, categoryId, allocationKeyId, description: 'Grundsteuer', amount: 120000 }
+				]);
+				await seedRows(page.request, 'units', [
+					{ propertyId, name: 'DG', kind: 'apartment', floorArea: 40 }
+				]);
+				const {
+					ids: [id]
+				} = await seedRows(page.request, 'operatingCostStatements', [period]);
+				const draft = '/betriebskosten/abrechnungen/' + id;
+				await page.goto('/aufgaben');
+				if (javaScriptEnabled) await expect(page.locator('#svelte-announcer')).toBeAttached();
+				const select = page.getByRole('combobox', { name: 'Entwurf für Objekt und Zeitraum' });
+				const list = page.getByRole('region', { name: 'Prüfliste zur Abrechnung' });
+				await expect(list).toHaveCount(0);
+				await select.selectOption(id);
+				await page.getByRole('button', { name: 'Entwurf prüfen' }).press('Enter');
+				await expect(list).toContainText('Noch 3 Punkte offen');
+				await expect(list).toContainText('1 Bestätigung nötig');
+				await expect(list.getByRole('link', { name: /^Hilfe · Anschrift/ })).toHaveAttribute(
+					'href',
+					/nebenkostenabrechnung\/#4-freigeben-und-zustellen$/
+				);
+				await expect
+					.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+					.toBeLessThanOrEqual(390);
+				const address = list.getByRole('link', { name: /^Anschrift prüfen/ });
+				await address.press('Enter');
+				await expect(page).toHaveURL(draft + '#vertrag-' + leaseId);
+				await expect(list).toContainText('Noch 3 Punkte offen');
+				await expect(page.getByRole('link', { name: /^Postanschrift von/ })).toBeInViewport();
+				await page.goBack();
+				await expect(select).toHaveValue(id);
+				await expect(list).toBeInViewport();
+				await address.press('Enter');
+				await page.getByRole('button', { name: 'Hinweis ausblenden' }).press('Enter');
+				await expect(list).toContainText('Noch 2 Punkte offen');
+				await page.getByRole('checkbox', { name: /Ich bestätige die Anschrift/ }).press('Space');
+				await approve(page);
+				await page.goto('/aufgaben');
+				if (javaScriptEnabled) await expect(page.locator('#svelte-announcer')).toBeAttached();
+				const panel = page.getByRole('region', { name: 'Betriebskostenabrechnungen' });
+				const link = panel.getByRole('link', {
+					name: name + ' · 1 offene Zustellung · ' + year + ' · Version 1'
+				});
+				if (!(await link.isVisible()))
+					await panel
+						.locator('summary')
+						.filter({ hasText: 'mit offenen Zustellungen' })
+						.press('Enter');
+				const pending = draft + '?zustellung=offen#mietvertraege';
+				await expect(link).toHaveAttribute('href', pending);
+				await expect(panel).toContainText('Datum allein belegt den Zugang nicht');
+				await link.press('Enter');
+				await expect(page.getByRole('search', { name: 'Mietverträge' })).toBeFocused();
+				await expect(
+					page.getByRole('checkbox', { name: 'Nur offene Zustellungen (1)' })
+				).toBeChecked();
+				await expect(page.getByRole('link', { name: /^PDF für/ })).toBeInViewport();
+				await page.getByRole('button', { name: /Speichern.*Zugang/ }).press('Enter');
+				await expect(page.getByText('Alle Zugänge sind erfasst.')).toBeVisible();
+				await page.goto('/aufgaben');
+				await expect(panel.locator('a[href="' + pending + '"]')).toHaveCount(0);
+			});
+		}
+	);
+}
+
 test('answers unknown statements with 404 and refuses a property of another account', async ({
 	page
 }) => {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import RoomEvidenceForm from '#lib/components/RoomEvidenceForm.svelte';
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -9,6 +10,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
+	import StatementChecklist from '#lib/components/StatementChecklist.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatDateTime, formatMonth } from '#lib/dates.ts';
 	import {
@@ -47,9 +49,8 @@
 	const unpaidAdvances = $derived(
 		result.leases.reduce((sum, lease) => sum + lease.unpaidPrepayments, 0)
 	);
-	const emptyCredit = $derived(
-		property.items.length === 0 && (property.guthaben > 0 || unpaidAdvances > 0)
-	);
+	const emptyCredit = $derived(data.checks?.emptyCredit ?? false);
+	let changed = $state<Record<string, boolean>>({});
 	const draft = $derived(statement.status === 'draft');
 	const canEdit = $derived(
 		(data.role === 'owner' || data.role === 'manager') && data.notice?.tone !== 'danger'
@@ -224,23 +225,16 @@
 		</span>
 	{/if}
 	{#if draft}
-		<a href="#pruefung">
-			{#if view.blocking.length}
-				<strong class="expired">Freigabe blockiert ({view.blocking.length})</strong>
-			{:else}
-				Prüfung und Freigabe
-			{/if}
-		</a>
-		{#if reviewLeases.length}
-			<a href="#vertrag-{reviewLeases[0].leaseId}"
-				>{pluralize(reviewLeases.length, 'Anschrift', 'Anschriften')} prüfen</a
-			>
-		{/if}
+		<a href="#pruefung">Prüfung und Freigabe</a>
 	{:else if data.hints.length}
 		<a href="#pruefung">Hinweise</a>
 	{/if}
 	<a href="#kosten">Kosten und Belege</a>
 </div>
+
+{#if data.checks}
+	<StatementChecklist checks={data.checks} {changed} justified={lateApprovalJustified} />
+{/if}
 
 {#if result.leases.length}
 	{#key statement.id + statement.status}
@@ -257,16 +251,16 @@
 {/if}
 
 <div id="pruefung" tabindex="-1">
-	<Hints hints={data.hints} />
+	<Hints hints={data.hints} bind:changed />
 
 	{#if data.unbilled.length > 0}
 		<Alert tone="warning">
-			<p>
+			<p id="zahlungen" tabindex="-1">
 				<strong>Betriebskosten im Abrechnungszeitraum ohne Beleg.</strong> Diese Zahlungen gehören zu
 				keinem Beleg und fehlen in der Abrechnung, etwa Abschläge ohne Jahresrechnung:
 			</p>
 			<ul>
-				{#each data.unbilled as group (group.label)}
+				{#each data.unbilled as group, index (index)}
 					<li>{group.count} Zahlungen „{group.label}“ über <Money cents={group.total} /></li>
 				{/each}
 			</ul>
@@ -772,7 +766,9 @@
 					{const restores = $derived(frozen.reversedOnDelivery > 0 && selected <= lease.deadline)}
 					<form
 						method="POST"
-						action="?/deliver"
+						action={page.url.searchParams.get('zustellung') === 'offen'
+							? '?/deliver&zustellung=offen'
+							: '?/deliver'}
 						class="row deliver"
 						{@attach enhance(() => async ({ result, update }) => {
 							await update();
@@ -853,8 +849,13 @@
 		canManageBanks={canEdit && data.role === 'owner'}
 		justified={lateApprovalJustified}
 	/>
-	<h3>Freigabe</h3>
-	{#if view.blocking.length > 0}
+	<h3 id="freigabe" tabindex="-1">Freigabe</h3>
+	{#if data.checks?.periodEnd}
+		<p>
+			Du kannst erst nach dem {formatDate(data.checks.periodEnd)} freigeben, wenn der Zeitraum beendet
+			ist.
+		</p>
+	{:else if view.blocking.length > 0}
 		<p>
 			Die Abrechnung kann noch nicht freigegeben werden: {view.blocking[0].message}
 		</p>
@@ -1012,6 +1013,8 @@
 	.lease,
 	.approval-result,
 	#pruefung,
+	#zahlungen,
+	#freigabe,
 	#kosten {
 		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
 	}

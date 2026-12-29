@@ -8,6 +8,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import StatementTasks from './StatementTasks.svelte';
 	import TaskFields from '#lib/components/TaskFields.svelte';
 	import { dayOf, daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import { pluralize } from '#lib/format.ts';
@@ -228,6 +229,10 @@
 			frag dann einfach nach Rückständen, Fristen oder Abrechnungen.
 		</p>
 	</section>
+{/if}
+
+{#if data.statementTasks}
+	<StatementTasks tasks={data.statementTasks} />
 {/if}
 
 <h2 id="offene-aufgaben">Offene Aufgaben</h2>
