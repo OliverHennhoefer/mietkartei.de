@@ -315,17 +315,18 @@
 	}}
 />
 
-{#snippet searchLink()}
+{#snippet searchLink(compact = false)}
 	{#if !guestPage}
 		<a
 			class="search-link"
 			href={resolve('/suche')}
-			aria-label="Bestand durchsuchen"
+			aria-label={compact ? 'Suche im Bestand' : undefined}
 			aria-haspopup={search ? 'dialog' : undefined}
 			aria-keyshortcuts="Control+k Meta+k"
-			title="Bestand durchsuchen (Strg+K oder ⌘K)"
+			title="Suche im Bestand (Strg+K oder ⌘K)"
 			onclick={(event) => search?.open(event)}
-			><Icon name="search" /><span>Suche</span><kbd aria-hidden="true">Strg K</kbd></a
+			><Icon name="search" />{#if !compact}<span>Suche<span class="sr-only"> im Bestand</span></span
+				><kbd aria-hidden="true">Strg K</kbd>{/if}</a
 		>
 	{/if}
 {/snippet}
@@ -369,7 +370,7 @@
 					<Icon name={open ? 'close' : 'menu'} size={20} />
 				</button>
 				{#if section}<span class="bar-section" aria-hidden="true">{section}</span>{/if}
-				{@render searchLink()}
+				{@render searchLink(true)}
 			</div>
 		</header>
 	{/if}

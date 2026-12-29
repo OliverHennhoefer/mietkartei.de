@@ -95,6 +95,22 @@ Neue Testdateien laufen zunächst in `account`. Dort bleiben das Abo, die gespei
 
 Der Testserver startet mit `E2E=true`. Damit ist der Endpunkt `/api/e2e/seed` aktiv, über den ein Test anlegt, was er braucht, aber nicht selbst prüft, etwa einen Mietvertrag mit Objekt, Einheit und Mieter (siehe `e2e/seed.ts`). Mails speichert der Testserver mit `MAIL_TRANSPORT=outbox` in der Datenbank, die Tests lesen sie unter `/api/e2e/outbox`. Setze `E2E` nie in einer echten Installation. Statt Stripe beantwortet ein kleiner Server aus `e2e/stripe-fake.ts` die Anfragen des Abos; er läuft auf Port 4299, mit `STRIPE_FAKE_PORT` auf einem anderen.
 
+### Drei Wege vor dem Release prüfen
+
+Führe vor einem Release im Verzeichnis `app/` zusätzlich die Browserprüfungen aus. Installiere die Browser nach jedem Playwright-Update neu.
+
+```sh
+npm ci
+npx playwright install --with-deps --only-shell chromium firefox webkit
+npm run test:journeys
+```
+
+Ein Node-Build startet zwei lokale Instanzen mit getrennten Datenbanken im Arbeitsspeicher. Die App läuft auf `E2E_PORT` (Standard 4173), die Demo auf dem nächsten Port. Die Tests geben im Beispiel **Mieterwechsel** die Abrechnung frei, ordnen im Demobestand eine Mietzahlung zu und prüfen, ob eine Antwort beim Mieter im Portal ankommt.
+
+Chromium, Firefox und WebKit prüfen alle drei Wege in heller und dunkler Ansicht bei 390 × 844 und 1440 × 900 Pixeln. Die schmale Ansicht nutzt Touch, Firefox dabei nur die Fenstergröße und Touch ohne mobile Browseremulation. Die Tests prüfen die Bedienung per Tastatur, den Fokus, die Seiten- und Feldbreiten und mit axe die automatisierbaren WCAG-Regeln der Stufen A und AA bis Version 2.2. Für die Bedienung auf echten Geräten und mit Screenreadern bleiben manuelle Prüfungen nötig.
+
+Bei Pull Requests mit Änderungen an der Oberfläche, am Build oder an diesen Tests läuft dafür der separate Workflow **Browser journeys**. Er benötigt einen zusätzlichen Runner für die Browserinstallation, einen Build und 36 Tests. Ein neuer Push im selben Pull Request bricht den vorigen Lauf ab. Für einen einzelnen Fall nutze etwa `npm run test:journeys -- --project=webkit-phone-dark -g "tenant turnover"`.
+
 ## Bildschirmfotos und Linkvorschauen
 
 `npm run build && npm run screenshots` erneuert die Bildschirmfotos der Website (`website/assets/screenshots/`) und der Anleitungen (`docs/assets/screenshots/`). Das Skript startet den Produktions-Build mit einer leeren Datenbank auf Port 4180, legt ein Konto mit den Demodaten an und fotografiert unter anderem Auswertung, Mietkonto, Bankumsätze und den Anteil eines Mieters in der Betriebskostenabrechnung. Erneuere sie, wenn sich diese Seiten sichtbar ändern.

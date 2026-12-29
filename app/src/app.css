@@ -180,7 +180,6 @@ textarea {
 .search-link:hover {
 	background: var(--color-hover);
 }
-.site-header .search-link :is(span, kbd),
 .site-nav .search-link {
 	display: none;
 }
