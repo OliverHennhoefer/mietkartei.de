@@ -174,13 +174,16 @@ describe('delivered statements in the tenant portal', () => {
 				}
 			}
 		});
+		// The ledger also needs review because no rent payments have been recorded.
+		const ledger = { kind: 'arrears', href: '/mietkonto?filter=rueckstaende' };
 		expect(await outcome(() => tasks(routeEvent(db)))).toMatchObject({
 			data: {
 				reminders: [
 					{
 						title: expect.stringContaining('Einwendung'),
 						href: `/vertraege/${leaseId}/mieterportal#abrechnungen`
-					}
+					},
+					ledger
 				]
 			}
 		});
@@ -195,6 +198,9 @@ describe('delivered statements in the tenant portal', () => {
 			fail: 409
 		});
 		expect(await countOpenInquiries(db, 'a')).toEqual([]);
+		expect(await outcome(() => tasks(routeEvent(db)))).toMatchObject({
+			data: { reminders: [ledger] }
+		});
 		expect(await guest(load)).toMatchObject({
 			data: { statement: { inquiries: [{ reply: answer.reply, repliedAt: expect.any(Date) }] } }
 		});
