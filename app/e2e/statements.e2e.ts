@@ -128,6 +128,9 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const statementId = await createDraft(page, propertyId, start, end);
 	await expect(page.locator('.stats')).toContainText('Gesamtkosten');
 	const lease = page.getByRole('region', { name: `Mietvertrag Wohnung EG ${suffix}` });
+	await expect(lease.getByRole('table', { name: /^Kosten / })).toBeHidden();
+	await lease.locator('summary').filter({ hasText: 'Rechenweg' }).press('Enter');
+	await expect(lease.getByRole('table', { name: /^Kosten / })).toBeVisible();
 	await expect(lease).toContainText('72,5 m² von 72,5 m²');
 	await expect(lease).toContainText('3.000,00 €');
 	await expect(lease).toContainText('Geleistete Vorauszahlungen 2.200,00 €');
@@ -141,6 +144,7 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 		`/bank/konten?bearbeiten=${rentBankAccountId}`
 	);
 	// The non-allocable item is listed, but not allocated.
+	await page.locator('summary').filter({ hasText: 'Gesamtkosten' }).click();
 	await expect(page.getByRole('table', { name: 'Belege' })).toContainText('nicht umlagefähig');
 
 	// An overlapping period would settle half of the year twice.
@@ -195,7 +199,27 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await lease.getByRole('button', { name: 'Speichern' }).click();
 	await expect(page.getByText('kann nicht vorher zugestellt worden sein')).toBeVisible();
 	await delivered.fill(today);
+	const search = page.getByRole('searchbox', { name: 'Name oder Einheit suchen' });
+	await search.fill('Kein Treffer');
+	await expect(page.getByText('Kein Mietvertrag passt zum Filter.')).toBeVisible();
+	// The date is not lost, and remains visible until saved.
+	await expect(delivered).toBeVisible();
+	await expect(delivered).toHaveValue(today);
+	await page.getByRole('link', { name: 'Filter zurücksetzen' }).press('Enter');
+	await expect(search).toBeFocused();
+	await page.getByRole('checkbox', { name: 'Nur offene Zustellungen (1)' }).press('Space');
 	await lease.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByText('Alle Zugänge sind erfasst.')).toBeVisible();
+	await expect(search).toBeFocused();
+	await expect(lease).toBeHidden();
+	await page.getByRole('link', { name: '← Alle Abrechnungen' }).click();
+	await page.waitForURL(/\/betriebskosten$/);
+	await page.goBack();
+	await expect(page.getByText('Alle Zugänge sind erfasst.')).toBeVisible();
+	await page.getByRole('link', { name: 'Filter zurücksetzen' }).click();
+	await expect(lease.getByText('Zugang am ' + german(today))).toBeVisible();
+	await lease.locator('summary').filter({ hasText: 'Zugangsdatum berichtigen' }).click();
+	await expect(delivered).toHaveValue(today);
 	await expect(lease).toContainText(`Einwendungsfrist bis ${german(objectionEnd)}`);
 	const due = addDays(today, 30);
 	await expect(lease).toContainText(`fällig am ${german(due)}`);
@@ -272,6 +296,9 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await expect(list.getByRole('row')).toHaveCount(3);
 	await page.goto(`/betriebskosten/abrechnungen/${statementId}`);
 	await expect(page.getByText('Ersetzt', { exact: true })).toBeVisible();
+	await expect(lease.getByRole('link', { name: /^PDF für / })).toBeVisible();
+	await expect(lease.getByLabel(/zugestellt am/)).toHaveCount(0);
+	await expect(page.getByLabel(/Nur offene Zustellungen/)).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Version 2' })).toHaveAttribute(
 		'href',
 		`/betriebskosten/abrechnungen/${correctionId}`
@@ -355,7 +382,7 @@ test('prints the reference scenario with the four elements of a valid statement'
 	const {
 		ids: [og, dg]
 	} = await seedRows(request, 'units', [
-		{ propertyId, name: `OG ${suffix}`, kind: 'apartment', floorArea: 64 },
+		{ propertyId, name: `Obergeschoss ${suffix}`, kind: 'apartment', floorArea: 64 },
 		{ propertyId, name: `DG ${suffix}`, kind: 'apartment', floorArea: 48 }
 	]);
 	const {
@@ -474,6 +501,10 @@ test('prints the reference scenario with the four elements of a valid statement'
 	const checks = page.getByRole('checkbox', { name: /Ich bestätige die Anschrift/ });
 	await expect(checks).toHaveCount(2);
 	await expect(checks.first()).not.toBeChecked();
+	const search = page.getByRole('searchbox', { name: 'Name oder Einheit suchen' });
+	await search.fill('muller');
+	await expect(lease).toBeVisible();
+	await expect(dgResult).toBeVisible();
 	await page.getByRole('button', { name: /^Freigeben: / }).click();
 	await expect(checks.first()).toBeFocused();
 	const edit = page.getByRole('link', { name: `Postanschrift von Anna Alt ${suffix} bearbeiten` });
@@ -493,6 +524,7 @@ test('prints the reference scenario with the four elements of a valid statement'
 		/Doga \? .*Lindenstraße 4, 10115 Berlin.*Doğa 王 .*Für „王“ steht im PDF ein Fragezeichen/
 	);
 	await checks.press('Space');
+	await page.setViewportSize({ width: 390, height: 844 });
 	await approve(page);
 	await expect(page.getByText('Anschrift bei Freigabe bestätigt', { exact: false })).toBeVisible();
 	expect(
@@ -501,6 +533,34 @@ test('prints the reference scenario with the four elements of a valid statement'
 	expect(await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${dgLease}`)).toContain(
 		`Frau Doga ? ${suffix} Lindenstraße 4 10115 Berlin`
 	);
+
+	// Both leases of one unit lead to distinct letters even on a phone.
+	await expect(page.locator('.lease h3').first()).toBeInViewport();
+	await expect(page.getByRole('link', { name: /^PDF für / }).first()).toBeInViewport();
+	await search.fill('Obergeschoss ' + suffix);
+	await expect(page.getByRole('link', { name: /^PDF für / })).toHaveCount(2);
+	const letter = page.getByRole('link', {
+		name: /PDF für Obergeschoss .*Anna Alt .*01.01.2025 – 30.06.2025/
+	});
+	await expect(letter).toHaveAttribute(
+		'href',
+		'/betriebskosten/abrechnungen/' + statementId + '/pdf/' + oldLease
+	);
+	await expect(
+		page.getByRole('link', { name: /PDF für Obergeschoss .*Bernd Neu .*01.07.2025 – 31.12.2025/ })
+	).toBeVisible();
+	await search.fill('Anna Alt');
+	await expect(page.getByRole('link', { name: /^PDF für / })).toHaveCount(1);
+	await page
+		.getByRole('heading', { name: 'Anna Alt ' + suffix })
+		.getByRole('link')
+		.click();
+	await page.waitForURL(/\/vertraege\//);
+	await page.goBack();
+	await expect(search).toHaveValue('Anna Alt');
+	await expect(letter).toBeVisible();
+	await page.getByRole('link', { name: 'Filter zurücksetzen' }).click();
+	await page.setViewportSize({ width: 1280, height: 840 });
 
 	// § 560 Abs. 4 BGB: operating 1.038,45 / 12 = 86,54 € and heating 1.255,88 / 12 = 104,66 €.
 	await expect(lease.getByRole('link', { name: 'Vorauszahlung anpassen' })).toHaveAttribute(
@@ -764,6 +824,7 @@ test('values an oil tank and removes the boiler consumption from shared electric
 	// 100 l at €0.90 + 700 l at €1.20 + €60 power. Lighting receives the other €240.
 	await expect(page.getByRole('region', { name: 'Heizkosten' })).toContainText('Heizung 990,00 €');
 	await expect(page.locator('.stats')).toContainText('1.230,00 €');
+	await page.locator('summary').filter({ hasText: 'Gesamtkosten' }).click();
 	await expect(
 		page
 			.getByRole('table', { name: 'Belege' })

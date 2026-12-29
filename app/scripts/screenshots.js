@@ -239,11 +239,13 @@ try {
 		'abrechnung-mieter',
 		page.url(),
 		['[data-slide] h3', '[data-slide] table tbody tr:nth-child(5)'],
-		mark('section.lease', 'Armin Schmidt'),
+		async (page) => {
+			await mark('section.lease', 'Armin Schmidt')(page);
+			await page.locator('[data-slide] summary').filter({ hasText: 'Rechenweg' }).click();
+		},
 		1440
 	);
-	// The page on the Nebenkostenabrechnung shows the whole draft: its sums, the Belege and the
-	// first tenant.
+	// The overview shows the first tenants and their results before the calculations.
 	await shootSlide('abrechnung-entwurf', page.url());
 	await page.evaluate(() => window.scrollTo(0, 0));
 	await shoot('abrechnung-entwurf', undefined, docsOutput);
