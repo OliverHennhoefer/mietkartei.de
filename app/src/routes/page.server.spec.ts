@@ -100,7 +100,16 @@ describe('start page', () => {
 			kind: 'lift',
 			contractReviewOn: '2026-03-09'
 		});
-		const upcoming = [{ overdue: true, href: `/objekte/${propertyId}/wartung#geraet-lift` }];
+		// Ordinary deadlines retain the source identifiers and fragment from Fristen.
+		const upcoming = await listDeadlines(db, 'a', { reminders: 'visible' });
+		expect(upcoming).toMatchObject([
+			{
+				kind: 'maintenance_contract',
+				propertyId,
+				overdue: true,
+				href: `/objekte/${propertyId}/wartung#geraet-lift`
+			}
+		]);
 		expect(await run(loadTasks, { user: managerA })).toMatchObject({
 			data: {
 				firstRun: {
@@ -147,10 +156,10 @@ describe('start page', () => {
 		).toMatchObject({ ok: true });
 		const deliveries = (await listDeadlines(db, 'a')).filter((row) => row.kind === 'statement');
 		expect(deliveries).toHaveLength(4);
-		const links = deliveries.map(({ leaseId, detail }) => ({
-			href: `${href}#zustellung-${leaseId}`,
-			title: 'Betriebskostenabrechnung 2025 zustellen',
-			detail
+		const links = deliveries.map((deadline) => ({
+			...deadline,
+			href: `${href}#zustellung-${deadline.leaseId}`,
+			title: 'Betriebskostenabrechnung 2025 zustellen'
 		}));
 		expect(new Set(links.map((link) => link.href)).size).toBe(4);
 		expect(await dashboard()).toMatchObject({ data: { upcoming: links, reminders: [] } });

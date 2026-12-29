@@ -805,6 +805,9 @@
 		margin: 0;
 		overflow-wrap: anywhere;
 	}
+	.lease-actions:not(:target) h4 {
+		display: none;
+	}
 	.deliver label {
 		font-weight: 400;
 	}

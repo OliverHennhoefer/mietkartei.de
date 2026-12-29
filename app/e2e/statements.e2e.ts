@@ -176,11 +176,15 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const objectionEnd = new Date(Date.UTC(deliveredYear + 1, deliveredMonth, 0))
 		.toISOString()
 		.slice(0, 10);
-	// A deep link from Aufgaben lands here, a long way below the tenant's name.
+	// Only a deep link from Aufgaben needs to repeat the recipient beside the controls.
 	const delivery = lease.locator(`#zustellung-${leaseId}`);
 	const recipient = `Wohnung EG ${suffix} · Erika Muster-${suffix} · ${german(start)} – ${german(end)}`;
-	await expect(delivery.getByRole('heading', { name: `Zustellung · ${recipient}` })).toBeVisible();
+	const heading = delivery.getByRole('heading', { name: `Zustellung · ${recipient}` });
 	const delivered = delivery.getByLabel(`zugestellt am Wohnung EG ${suffix}`);
+	await expect(heading).toBeHidden();
+	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
+	await page.goto(`/betriebskosten/abrechnungen/${statementId}#zustellung-${leaseId}`);
+	await expect(heading).toBeInViewport();
 	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
 	await delivered.fill(addDays(today, -1));
 	await lease.getByRole('button', { name: 'Speichern' }).click();

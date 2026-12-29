@@ -137,7 +137,13 @@
 </PageHeader>
 
 {#snippet deadlineLink(deadline: PageProps['data']['upcoming'][number], first: boolean)}
-	<a class="stat highlight" class:overdue={deadline.overdue} href={deadline.href}>
+	<!-- Let the browser activate :target on delivery links. SvelteKit's pushState leaves it unset. -->
+	<a
+		class="stat highlight"
+		class:overdue={deadline.overdue}
+		href={deadline.href}
+		data-sveltekit-reload={deadline.kind === 'statement' && Boolean(deadline.leaseId)}
+	>
 		<span class="kicker"
 			>{first ? 'Nächste Frist' : 'Frist'} ·
 			<span class="when" class:soon={!deadline.overdue && soon(deadline.date)}

@@ -354,13 +354,11 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		// same statement are distinct reminders, each with its own link and reminder date.
 		upcoming: deadlines
 			.filter(({ date: due }) => due === deadlines[0].date || daysBetween(date, due) <= 14)
-			.map(({ date, title, detail, overdue, href, kind, leaseId }) => ({
-				date,
-				title,
-				detail,
-				overdue,
-				href: kind === 'statement' && leaseId ? `${href}#zustellung-${leaseId}` : href
-			})),
+			.map((deadline) =>
+				deadline.kind === 'statement' && deadline.leaseId
+					? { ...deadline, href: `${deadline.href}#zustellung-${deadline.leaseId}` }
+					: deadline
+			),
 		editingExpenses,
 		open: tasks.open,
 		done: tasks.done,
