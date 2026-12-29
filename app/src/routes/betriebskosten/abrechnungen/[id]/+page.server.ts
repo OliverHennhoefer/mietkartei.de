@@ -52,13 +52,13 @@ async function requireStatement(locals: App.Locals, id: string): Promise<void> {
 export const actions: Actions = {
 	roomEvidence: async ({ request, locals, params }) => {
 		await requireStatement(locals, params.id);
-		const saved = await saveRoomEvidence(
-			locals.db,
-			auditContext(locals),
-			params.id,
-			await request.formData()
-		);
-		if (!saved.ok) return fail(400, { message: saved.message });
+		const form = await request.formData();
+		const saved = await saveRoomEvidence(locals.db, auditContext(locals), params.id, form);
+		if (!saved.ok)
+			return fail(400, {
+				message: saved.message,
+				evidence: Object.fromEntries([...form].map(([key, value]) => [key, String(value)]))
+			});
 		redirect(303, '/betriebskosten/abrechnungen/' + params.id + '#zimmernachweise');
 	},
 	approve: async ({ request, locals, params }) => {

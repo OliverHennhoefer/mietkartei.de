@@ -1375,6 +1375,7 @@ export const costItems = sqliteTable(
 		fuelKwh: real('fuel_kwh'),
 		co2Kg: real('co2_kg'),
 		co2Cost: integer('co2_cost'),
+		/** Direct bills only: the provider already deducted the landlord CO₂ share from amount and unit shares. */
 		co2AlreadyDeducted: bool('co2_already_deducted', false),
 		/**
 		 * For a cost of a WEG, from the Hausgeldabrechnung: the cost of the whole WEG, the key the

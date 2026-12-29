@@ -2720,4 +2720,68 @@ describe('heat and hot water in shared apartments', () => {
 			[]
 		);
 	});
+	it('covers room evidence validation, exception method, CO₂ prerequisites and own heating contracts', async () => {
+		const { parseRoomEvidence, reviewedParts } = await import('./room-evidence');
+		// Non-consumption heating item allows exception method (§ 11 HeizkostenV).
+		const excInput = sharedApartment();
+		excInput.items = [item('heat', 'Heizung', 'c-heizung', 'k-area', 90000)];
+		const excReview = computeStatement(excInput, options).property.roomReviews![0];
+		expect(excReview.methods).toContain('exception');
+		const excForm = new FormData();
+		excForm.set('method', 'exception');
+		excForm.set('basis', excReview.basis);
+		excForm.set('note', '§ 11 Abs. 1 Nr. 1a HeizkostenV Ausnahmebegründung');
+		const excProof = parseRoomEvidence(excReview, excForm)!;
+		expect(reviewedParts(excReview, excProof).parts).toBeDefined();
+
+		// parseRoomEvidence rejects invalid method/basis and handles readings parsing.
+		const heatInput = heated();
+		const consumptionReview = computeStatement(heatInput, options).property.roomReviews!.find((r) =>
+			r.methods.includes('readings')
+		)!;
+		const badMethod = new FormData();
+		badMethod.set('method', 'unknown');
+		badMethod.set('basis', consumptionReview.basis);
+		expect(parseRoomEvidence(consumptionReview, badMethod)).toBeUndefined();
+		const readForm = new FormData();
+		readForm.set('method', 'readings');
+		readForm.set('basis', consumptionReview.basis);
+		readForm.set('note', 'Ablesung');
+		consumptionReview.rows.forEach((_, i) => readForm.set('value-' + i, i === 0 ? 'bad' : '0'));
+		const badRead = parseRoomEvidence(consumptionReview, readForm)!;
+		expect(reviewedParts(consumptionReview, badRead).error).toBeTruthy();
+		// All-zero positive readings fail cleanly.
+		readForm.set('value-0', '0');
+		expect(
+			reviewedParts(consumptionReview, parseRoomEvidence(consumptionReview, readForm)!).error
+		).toContain('positiv');
+
+		// Invalid co2AlreadyDeducted without CO₂ fields warns with heating_co2.
+		const badCo2 = external();
+		badCo2.items[0].co2Kg = null;
+		expect(
+			computeStatement(badCo2, options).property.warnings.some(
+				(w) => w.code === 'heating_co2' && w.blocking
+			)
+		).toBe(true);
+
+		// A room lease with own heating contract receiving a non-zero heating share triggers own_heating_share.
+		const ownHeat = external();
+		ownHeat.leases[0].heatingCostModel = 'tenant_contract';
+		const ownReview = computeStatement(ownHeat, options).property.roomReviews![0];
+		ownHeat.roomEvidence = [
+			{
+				key: ownReview.key,
+				basis: ownReview.basis,
+				method: 'external',
+				note: 'Einzelabrechnung',
+				values: [20000, 10000, 5000, 30000, 35000]
+			}
+		];
+		expect(
+			computeStatement(ownHeat, options).property.warnings.some(
+				(w) => w.code === 'own_heating_share' && w.blocking
+			)
+		).toBe(true);
+	});
 });

@@ -355,6 +355,14 @@ it('only approves the reviewed external room bill and keeps its evidence out of 
 	expect((await saveRoomEvidence(db, { accountId: 'b', userId: null }, draft.id, form)).ok).toBe(
 		false
 	);
+	// Unknown review key, mismatched basis and invalid sum all fail cleanly.
+	const wrongKey = fields({ ...Object.fromEntries(form), key: '["missing"]' });
+	expect((await saveRoomEvidence(db, contextA, draft.id, wrongKey)).ok).toBe(false);
+	const wrongBasis = fields({ ...Object.fromEntries(form), basis: 'stale' });
+	expect((await saveRoomEvidence(db, contextA, draft.id, wrongBasis)).ok).toBe(false);
+	const wrongSum = fields({ ...Object.fromEntries(form), 'value-0': '10,00' });
+	expect((await saveRoomEvidence(db, contextA, draft.id, wrongSum)).ok).toBe(false);
+
 	expect(await save()).toMatchObject({ ok: true });
 	expect((await save()).ok).toBe(false);
 	expect((await approve(null)).ok).toBe(false);
@@ -365,6 +373,38 @@ it('only approves the reviewed external room bill and keeps its evidence out of 
 	expect(result.property.roomReviews![0].proof?.note).toBe('Privates Aktenzeichen WG 88');
 	expect(result.leases[0].costsTotal).toBe(10000);
 	expect(JSON.stringify(result.leases)).not.toContain('Privates Aktenzeichen');
+
+	// Tenant letter notes that the provider already deducted the landlord CO₂ share.
+	const { statementLetter } = await import('../domain/statement-letter');
+	expect(JSON.stringify(statementLetter(result.leases[0]))).toContain(
+		'Der Messdienst hat den Betrag bereits abgezogen.'
+	);
+
+	// Creating a correction carries roomEvidence over so unchanged reviews remain valid.
+	const { createCorrection } = await import('./statements');
+	const { operatingCostStatements } = await import('./db/schema');
+	const { eq } = await import('drizzle-orm');
+	const corr = await createCorrection(db, contextA, draft.id);
+	if (!corr.ok) throw Error(corr.message);
+	const corrView = (await getStatement(db, 'a', corr.id))!;
+	expect(corrView.statement.roomEvidence).toBe(previous);
+	expect(corrView.result.property.warnings.filter((w) => w.blocking)).toEqual([]);
+	// Corrupted or non-array stored JSON falls back safely without throwing.
+	await db
+		.update(operatingCostStatements)
+		.set({ roomEvidence: '{bad-json' })
+		.where(eq(operatingCostStatements.id, corr.id));
+	expect(
+		(await getStatement(db, 'a', corr.id))!.result.property.roomReviews![0].proof
+	).toBeUndefined();
+	await db
+		.update(operatingCostStatements)
+		.set({ roomEvidence: '{}' })
+		.where(eq(operatingCostStatements.id, corr.id));
+	expect(
+		(await getStatement(db, 'a', corr.id))!.result.property.roomReviews![0].proof
+	).toBeUndefined();
+
 	form.set('previous', previous!);
 	expect((await save()).ok).toBe(false);
 });

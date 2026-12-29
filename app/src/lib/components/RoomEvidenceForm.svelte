@@ -7,13 +7,26 @@
 	} from '#lib/domain/room-evidence.ts';
 	import { formatDate } from '#lib/dates.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
-	let { review, previous, draft }: { review: RoomReview; previous: string | null; draft: boolean } =
-		$props();
+	let {
+		review,
+		previous,
+		draft,
+		submitted
+	}: {
+		review: RoomReview;
+		previous: string | null;
+		draft: boolean;
+		submitted?: Record<string, string>;
+	} = $props();
 	// svelte-ignore state_referenced_locally
-	let method = $state<EvidenceMethod>(review.proof?.method ?? 'external');
+	const submittedMethod = review.methods.find((m) => m === submitted?.method);
+	// svelte-ignore state_referenced_locally
+	let method = $state<EvidenceMethod>(submittedMethod ?? review.proof?.method ?? 'external');
 	const indices = $derived(evidenceIndices(review, method));
 	const totals = $derived(method === 'days' || method === 'degree_days');
-	function value(position: number) {
+	function value(position: number, rowIndex: number) {
+		if (submitted && submittedMethod === method && 'value-' + rowIndex in submitted)
+			return submitted['value-' + rowIndex];
 		const supplied =
 			review.proof?.method === method
 				? review.proof.values[position]
@@ -25,7 +38,7 @@
 	}
 </script>
 
-<details class="card" open={!review.proof}>
+<details class="card" open={!review.proof || Boolean(submitted)}>
 	<summary
 		>{review.label} · {formatCents(review.amount)} · {review.proof
 			? 'Nachweis erfasst'
@@ -81,7 +94,7 @@
 							inputmode="decimal"
 							required
 							name="value-{i}"
-							value={value(j)}
+							value={value(j, i)}
 							readonly={method === 'external' && !!review.prescribed}
 						/>
 					</label>
@@ -89,8 +102,12 @@
 			{/key}
 			<label
 				>Nachweis und Begründung, bei Nutzerwechsel auch Vorgehen nach § 9b HeizkostenV
-				<textarea name="note" required maxlength="1000" rows="3" value={review.proof?.note ?? ''}
-				></textarea></label
+				<textarea
+					name="note"
+					required
+					maxlength="1000"
+					rows="3"
+					value={submitted?.note ?? review.proof?.note ?? ''}></textarea></label
 			>
 			<button type="submit">Nachweis speichern</button>
 		</form>
