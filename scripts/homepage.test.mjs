@@ -7,19 +7,40 @@ const { chromium, expect } = require('@playwright/test');
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH });
 after(() => browser.close());
 
-async function preview(t, options) {
+async function preview(t, options, path = '/') {
   const page = await browser.newPage(options);
   t.after(() => page.close());
-  await page.goto(`http://127.0.0.1:${process.env.HOMEPAGE_PORT || 8002}/`);
+  await page.goto(`http://127.0.0.1:${process.env.HOMEPAGE_PORT || 8002}${path}`);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  return page;
+}
+
+for (const path of ['/', '/ratgeber/co2-kosten-aufteilen/']) {
+  test(`the header on ${path} fits at 320 CSS pixels`, async (t) => {
+    const page = await preview(t, { viewport: { width: 320, height: 764 } }, path);
+    const header = page.getByRole('banner');
+    await expect(header.locator('.brand img')).toBeVisible();
+    await page.locator('.skip-link').focus();
+    for (const name of ['mietkartei — Startseite', 'Anmelden', 'mietkartei auf GitHub']) {
+      const link = header.getByRole('link', { name });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Tab');
+      await expect(link).toBeFocused();
+    }
+  });
+}
+
+async function taskPreview(t, options) {
+  const page = await preview(t, options);
   const features = page.locator('.features');
   await expect(features.getByRole('img')).toHaveCount(4);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   return { page, features };
 }
 
 for (const reducedMotion of ['no-preference', 'reduce']) {
   test(`keyboard navigation through yearly tasks with motion set to ${reducedMotion}`, async (t) => {
-    const { page, features } = await preview(t, { reducedMotion, viewport: { width: 1440, height: 490 } });
+    const { page, features } = await taskPreview(t, { reducedMotion, viewport: { width: 1440, height: 490 } });
     const group = features.getByRole('group', { name: 'Zu einer Aufgabe springen' });
     const current = group.locator('[aria-current="step"]');
     await features.getByRole('link', { name: 'Mehr zur Nebenkostenabrechnung' }).focus();
@@ -54,7 +75,7 @@ for (const [mode, options] of [
   ['without JavaScript', { javaScriptEnabled: false }]
 ]) {
   test(`yearly tasks ${mode} show inline screenshots and skip the buttons`, async (t) => {
-    const { page, features } = await preview(t, options);
+    const { page, features } = await taskPreview(t, options);
     await expect(features.getByRole('button')).toHaveCount(0);
     await expect(features.locator('.features-stage')).toBeHidden();
     for (const image of await features.getByRole('img').all()) {

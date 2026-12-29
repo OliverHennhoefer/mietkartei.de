@@ -434,10 +434,12 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 6px; }
   .brand img { height: 36px; }
   .header-links { gap: 4px; }
   .sign-in { min-height: 36px; padding: 0 12px; }
+  .article { hyphens: auto; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 380px) {
-  .brand img { height: 32px; }
+  .brand { min-width: 0; }
+  .brand img { width: 100%; max-width: 163px; height: auto; }
 }
 
 /* Reference cases (Rechenbeispiele): one step of a case at a time, bars as SVG rectangles. The
