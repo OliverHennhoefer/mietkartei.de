@@ -30,6 +30,7 @@ import { leaseTenantName } from '#lib/domain/addressee.ts';
 import { inquiryLabels } from '#lib/domain/tenant-portal.ts';
 import { countOpenInquiries } from '#lib/server/portal-statements.ts';
 import { pluralize } from '#lib/format.ts';
+import { statementTasks } from '#lib/server/statement-review.ts';
 import { listTenants } from '#lib/server/tenants.ts';
 import { countMeterReports } from '#lib/server/tenant-portal.ts';
 import { taskTemplates } from '#lib/task-templates.ts';
@@ -343,6 +344,11 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 			)
 			.slice(0, 3),
 		editingExpenses,
+		statementTasks: await statementTasks(
+			locals.db,
+			locals.user,
+			url.searchParams.get('abrechnung')
+		),
 		open: tasks.open,
 		done: tasks.done,
 		// Archived properties only for the task in the edit dialog that is linked to one.

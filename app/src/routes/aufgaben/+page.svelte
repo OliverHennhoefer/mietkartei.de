@@ -8,6 +8,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import StatementTasks from './StatementTasks.svelte';
 	import TaskFields from '#lib/components/TaskFields.svelte';
 	import { dayOf, daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import { linkValue } from '#lib/forms/tasks.ts';
@@ -200,6 +201,10 @@
 			<p class="stat none muted">Im gewählten Zeitraum steht keine Frist an.</p>
 		{/each}
 	</section>
+{/if}
+
+{#if data.statementTasks}
+	<StatementTasks tasks={data.statementTasks} />
 {/if}
 
 <h2 id="offene-aufgaben">Offene Aufgaben</h2>
