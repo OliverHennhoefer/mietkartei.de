@@ -782,7 +782,7 @@
 								defaultValue={initial}
 								max={data.today}
 								oninput={(event) => (deliveryDates[lease.leaseId] = event.currentTarget.value)}
-								aria-label="zugestellt am {unitNames(lease)}"
+								aria-label="zugestellt am {identity}"
 								required
 							/>
 						</label>
@@ -818,7 +818,7 @@
 						{@render deliveryForm()}
 					{/if}
 				{/if}
-				{#if frozen.deliveredOn && frozen.objectionDeadline}
+				{#if !view.superseded && frozen.deliveredOn && frozen.objectionDeadline}
 					<span class="muted small">
 						Einwendungsfrist bis {formatDate(frozen.objectionDeadline)}
 					</span>
@@ -856,7 +856,7 @@
 		<p>
 			Die Abrechnung kann noch nicht freigegeben werden: {view.blocking[0].message}
 		</p>
-	{:else}
+	{:else if canEdit}
 		<ConfirmButton
 			action="?/approve"
 			label={approveLabel}
@@ -865,7 +865,7 @@
 			card={property.late || emptyCredit || reviewLeases.length > 0}
 		>
 			<input type="hidden" name="recipientVersion" value={view.recipientVersion} />
-			{#if canEdit && reviewLeases.length}
+			{#if reviewLeases.length}
 				<p class="late form-wide">
 					<strong>Anschriften nach Vertragsende prüfen.</strong> Die Freigabe legt die Anschriften in
 					den PDFs fest. Bestätige sie nur, wenn du weißt, wie du die Abrechnung sicher zustellst, etwa
@@ -946,11 +946,13 @@
 		sind 30 Tage nach Zugang beim Mieter fällig, sobald du das Zustelldatum einträgst; Guthaben 30
 		Tage nach der Freigabe.
 	</p>
-	<ConfirmButton
-		action="?/delete"
-		label="Entwurf löschen"
-		message="Diesen Entwurf löschen? Belege und Zählerstände bleiben erhalten."
-	/>
+	{#if canEdit}
+		<ConfirmButton
+			action="?/delete"
+			label="Entwurf löschen"
+			message="Diesen Entwurf löschen? Belege und Zählerstände bleiben erhalten."
+		/>
+	{/if}
 {:else if !view.correctedBy && canEdit}
 	<h3>Korrektur</h3>
 	<p class="small muted">
