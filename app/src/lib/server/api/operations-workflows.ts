@@ -613,14 +613,18 @@ const costOperations: Operation[] = [
 		fields: {
 			id: id('statement'),
 			recipientVersion: text(
-				'From get_statement. Required for any recipient with a reviewReason.',
+				'Review recipients and paymentPreviews from get_statement. Send its recipientVersion to reject changes to parties, addresses, amounts or payment instructions. Required if any recipient has a reviewReason.',
 				64
 			),
 			confirmedRecipientIds: ids(
 				'Lease ids with a reviewReason in get_statement.recipients. Only after the landlord has explicitly confirmed each printed address.'
 			),
-			lateApprovalJustified: flag('The delay is not the landlord’s fault.'),
-			note: text('Why the delay is not the landlord’s fault.')
+			lateApprovalJustified: flag(
+				'Late approval is allowed without this flag, using amount with the cap on late residential claims. Set it only if the landlord is not responsible for the delay. This uses justifiedAmount and requires a note.'
+			),
+			note: text(
+				'Required when lateApprovalJustified is true. Explain why the delay is not the landlord’s fault.'
+			)
 		},
 		required: ['id'],
 		route: '/betriebskosten/abrechnungen/[id]',
