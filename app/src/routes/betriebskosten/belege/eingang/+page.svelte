@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { deserialize } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { navigating, page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -14,23 +16,65 @@
 	let { data }: PageProps = $props();
 	let ready = $state(false);
 	let dragging = $state(false);
-	let busy = $state(false);
+	let pending = $state(false);
+	const busy = $derived(pending || !!navigating.to);
+	let editedRevision: string | undefined;
 	let progress = $state('');
-	let uploadError = $state('');
-	let uploadNotice = $state('');
+	let error = $state('');
+	let notice = $state('');
 	let fileInput = $state<HTMLInputElement>();
 	let cameraInput = $state<HTMLInputElement>();
 
 	onMount(() => {
 		ready = true;
+		return () => {
+			ready = false;
+		};
 	});
+
+	// The lock belongs to the page: saving a revision replaces the Review component.
+	function beginWrite() {
+		if (busy) return false;
+		pending = true;
+		error = '';
+		notice = '';
+		return true;
+	}
+
+	async function finishWrite(message?: string, action: 'upload' | 'save' | 'advance' = 'upload') {
+		progress = '';
+		try {
+			if (!message || !ready || navigating.to) return;
+			const current = data.current;
+			if (action === 'advance') {
+				// Drop the completed selection and refresh in the same navigation.
+				await goto(resolve('/betriebskosten/belege/eingang'), { replace: true, refreshAll: true });
+			} else if (
+				action === 'upload' &&
+				current &&
+				current.revision === editedRevision &&
+				page.url.searchParams.get('id') !== current.id
+			) {
+				// A new upload can change the first row. Keep the edited draft mounted.
+				await goto(resolve(`/betriebskosten/belege/eingang?id=${encodeURIComponent(current.id)}`), {
+					replace: true,
+					reset: false,
+					refreshAll: true
+				});
+			} else {
+				await refreshAll();
+			}
+			notice = message;
+		} catch {
+			error = 'Gespeichert. Bitte lade den Belegeingang neu.';
+		} finally {
+			pending = false;
+		}
+	}
 
 	async function uploadFiles(files: FileList | File[]) {
 		const list = Array.from(files);
-		if (!list.length || busy) return;
-		busy = true;
-		uploadError = '';
-		uploadNotice = '';
+		if (!list.length || !beginWrite()) return;
 		let session: OcrSession | undefined;
 		let accepted = 0;
 		const failures: string[] = [];
@@ -48,54 +92,49 @@
 				);
 				const response = await fetch('?/upload', { method: 'POST', body: form });
 				const result = deserialize(await response.text());
-				if (result.type === 'failure') {
-					failures.push(`${file.name}: ${String(result.data?.error ?? 'Fehler beim Hochladen.')}`);
-				} else if (result.type === 'success') {
+				if (result.type === 'success') {
 					accepted += 1;
+				} else {
+					const reason = result.type === 'failure' ? result.data?.error : undefined;
+					failures.push(`${file.name}: ${String(reason ?? 'Fehler beim Hochladen.')}`);
 				}
 			}
-			progress = '';
-			if (accepted) {
-				uploadNotice =
-					accepted === 1 ? '1 Datei zur Prüfung gespeichert.' : `${accepted} Dateien gespeichert.`;
-				await invalidateAll();
-			}
-			if (failures.length) uploadError = failures.join(' ');
 		} catch {
-			uploadError = 'Die Verarbeitung wurde unterbrochen. Bitte prüfe den Belegeingang.';
+			failures.push('Die Verarbeitung wurde unterbrochen. Bitte prüfe den Belegeingang.');
 		} finally {
-			await session?.dispose();
-			progress = '';
-			busy = false;
 			if (fileInput) fileInput.value = '';
 			if (cameraInput) cameraInput.value = '';
+			error = failures.join(' ');
+			const message =
+				accepted === 1 ? '1 Datei zur Prüfung gespeichert.' : `${accepted} Dateien gespeichert.`;
+			try {
+				await session?.dispose();
+			} finally {
+				await finishWrite(accepted ? message : undefined);
+			}
 		}
 	}
 
 	async function takeExisting(doc: PageProps['data']['loose'][number]) {
-		if (busy) return;
-		busy = true;
-		uploadError = '';
-		uploadNotice = '';
+		if (!beginWrite()) return;
+		let message: string | undefined;
 		try {
 			const { receiptForm } = await import('./recognize');
 			const form = await receiptForm(doc, (message) => (progress = `${doc.name}: ${message}`));
 			const response = await fetch('?/upload', { method: 'POST', body: form });
 			const result = deserialize(await response.text());
 			if (result.type === 'success') {
-				uploadNotice = 'Dokument in den Belegeingang übernommen.';
-				await invalidateAll();
+				message = 'Dokument in den Belegeingang übernommen.';
 			} else {
-				uploadError = String(
+				error = String(
 					(result.type === 'failure' ? result.data?.error : undefined) ??
 						'Das Dokument konnte nicht übernommen werden.'
 				);
 			}
 		} catch {
-			uploadError = 'Das Dokument konnte nicht übernommen werden. Bitte versuche es erneut.';
+			error = 'Das Dokument konnte nicht übernommen werden. Bitte versuche es erneut.';
 		} finally {
-			progress = '';
-			busy = false;
+			await finishWrite(message);
 		}
 	}
 </script>
@@ -157,8 +196,8 @@
 		</label>
 		{#if progress}<span role="status">{progress}</span>{/if}
 	</div>
-	{#if uploadError}<Alert tone="danger"><p>{uploadError}</p></Alert>{/if}
-	{#if uploadNotice}<p role="status">{uploadNotice}</p>{/if}
+	{#if error}<Alert tone="danger"><p>{error}</p></Alert>{/if}
+	{#if notice}<p role="status">{notice}</p>{/if}
 </div>
 
 {#if data.loose.length}
@@ -183,7 +222,7 @@
 {/if}
 
 {#if data.queue.length > 0 && data.current}
-	<nav class="queue" aria-label="Offene Rechnungen">
+	<nav class="queue" aria-label="Offene Rechnungen" inert={pending}>
 		{#each data.queue as item (item.id)}
 			<a
 				class="queue-item"
@@ -199,15 +238,23 @@
 		{/each}
 	</nav>
 
-	{#key data.current.id + ':' + data.current.revision}
-		<Review
-			current={data.current}
-			properties={data.properties}
-			categories={data.categories}
-			keys={data.keys}
-			circles={data.circles}
-		/>
-	{/key}
+	<fieldset
+		disabled={busy}
+		aria-label="Rechnung prüfen"
+		oninput={() => (editedRevision = data.current?.revision)}
+	>
+		{#key data.current.id + ':' + data.current.revision}
+			<Review
+				current={data.current}
+				properties={data.properties}
+				categories={data.categories}
+				keys={data.keys}
+				circles={data.circles}
+				onstart={beginWrite}
+				onfinish={finishWrite}
+			/>
+		{/key}
+	</fieldset>
 {:else}
 	<EmptyState
 		title="Keine offenen Rechnungen"
@@ -216,6 +263,9 @@
 {/if}
 
 <style>
+	fieldset {
+		display: contents;
+	}
 	.dropzone {
 		border-style: dashed;
 		margin-bottom: 1.5rem;

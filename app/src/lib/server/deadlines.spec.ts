@@ -516,6 +516,81 @@ describe('Einwendungsfrist', () => {
 	});
 });
 
+describe('meter calibration checks', () => {
+	it('links each building and unit meter once without requiring a lease', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const other = await seedUnit(db, 'b');
+		const base = { accountId: 'a', propertyId, kind: 'hot_water' as const, unit: 'm³' };
+		await db.insert(meters).values([
+			{ ...base, id: 'main', calibrationYear: 2022 },
+			{
+				...base,
+				id: 'unit',
+				unitId,
+				serialNumber: 'W-1',
+				calibrationYear: 2023,
+				calibrationDueDate: '2026-10-19'
+			},
+			{ ...base, id: 'legacy', unitId, installedAt: '2022-01-01' },
+			{ ...base, id: 'other', accountId: 'b', propertyId: other.propertyId, calibrationYear: 2022 }
+		]);
+		expect(await list('meter_calibration')).toMatchObject([
+			{
+				meterId: 'unit',
+				date: '2026-10-19',
+				overdue: true,
+				calibrationSource: 'record',
+				href: `/objekte/${propertyId}/zaehler?meter=unit#eichfrist`,
+				detail: 'Haus · EG links · Warmwasser W-1 · laut Nachweis'
+			},
+			{
+				meterId: 'main',
+				date: '2028-12-31',
+				overdue: false,
+				calibrationSource: 'suggestion',
+				href: `/objekte/${propertyId}/zaehler?meter=main#eichfrist`,
+				detail: 'Haus · Gebäude · Warmwasser · Vorschlag ab 2022 (§ 34 MessEV)'
+			}
+		]);
+		await db.update(properties).set({ archivedAt: TODAY }).where(eq(properties.id, propertyId));
+		expect(await list('meter_calibration')).toEqual([]);
+	});
+
+	it('keeps reminder changes separate and never carries them to a replacement or renewal', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const base = {
+			accountId: 'a',
+			propertyId,
+			unitId,
+			kind: 'heat' as const,
+			unit: 'kWh',
+			calibrationDueDate: '2026-11-17'
+		};
+		await db.insert(meters).values({ ...base, id: 'old' });
+		const [original] = await list('meter_calibration');
+		const feed = (today: string) => calendarEntries(db, 'a', 'https://example.org', today);
+		const entries = await feed(TODAY);
+		expect(entries).toMatchObject([{ url: `https://example.org${original.href}` }]);
+		expect(dueNotices(entries, new Map(), '2026-10-19')).toEqual([]);
+		expect(dueNotices(entries, new Map(), TODAY)).toMatchObject([{ stage: 'lead' }]);
+		expect(dueNotices(entries, new Map(), '2026-11-14')).toMatchObject([{ stage: 'soon' }]);
+		await save(original, TODAY, { remindOn: '2026-11-22' });
+		expect(await feed(TODAY)).toMatchObject([
+			{ date: '2026-11-22', description: expect.stringContaining('17.11.2026') }
+		]);
+		expect(await list('meter_calibration')).toEqual([original]);
+		await save(original, TODAY, { hidden: 'on' });
+		expect(await feed(TODAY)).toEqual([]);
+		await db.update(meters).set({ calibrationDueDate: '2026-12-31' });
+		expect(await feed(TODAY)).toMatchObject([{ date: '2026-12-31' }]);
+		await db.update(meters).set({ removedAt: TODAY });
+		await db.insert(meters).values({ ...base, id: 'replacement', installedAt: TODAY });
+		expect(await feed(TODAY)).toMatchObject([
+			{ date: base.calibrationDueDate, url: expect.stringContaining('meter=replacement#eichfrist') }
+		]);
+	});
+});
+
 describe('lease end, deposit return and final meter reading', () => {
 	it('lists the end, the deposit settlement six months later and the reading of the unit meters', async () => {
 		const { leaseId, unitId, propertyId } = await lease(

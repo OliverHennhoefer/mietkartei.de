@@ -53,6 +53,33 @@ describe('page operations', () => {
 });
 
 describe('workflow tools', () => {
+	it('creates links for open-ended leases and refuses expired portals through REST and MCP', async () => {
+		const name = 'create_tenant_portal_link';
+		expect(await call(name, { id: ids.leaseId })).toEqual({
+			ok: true,
+			linkUrl: expect.any(String)
+		});
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, { startDate: '2020-01-01', endDate: '2021-07-15' });
+		await expect(
+			runOperation(db, { ...writer, scope: 'read' }, operationByName.get(name)!, { id })
+		).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+		const message = expect.stringContaining('15.07.2022');
+		await expect(call(name, { id })).rejects.toMatchObject({
+			status: 400,
+			code: 'refused',
+			message
+		});
+		expect(
+			await handleMessage(db, writer, {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name, arguments: { id } }
+			})
+		).toMatchObject({ result: { isError: true, content: [{ type: 'text', text: message }] } });
+	});
+
 	it('refuses a reminder without including the bank details in the API error', async () => {
 		await db.insert(bankAccounts).values({
 			id: 'rent',
@@ -283,6 +310,54 @@ describe('workflow tools', () => {
 			lettingId
 		});
 		expect(accepted).toMatchObject({ unitId: ids.unitId, tenantIds: [expect.any(String)] });
+	});
+
+	it('keeps meter dates on partial updates and allows an explicit reset', async () => {
+		const { id } = await call('create_meter', {
+			id: ids.propertyId,
+			kind: 'heat',
+			unit: 'kWh',
+			calibrationYear: 2022
+		});
+		const deadlines = () => call('list_deadlines');
+		expect(await deadlines()).toContainEqual(
+			expect.objectContaining({
+				kind: 'meter_calibration',
+				meterId: id,
+				date: '2028-12-31',
+				calibrationSource: 'suggestion'
+			})
+		);
+		const calibrationDueDate = '2030-11-30';
+		await call('update_meter', { id, calibrationDueDate });
+		await call('update_meter', { id, location: 'Keller' });
+		expect(await call('list_meters', { id: ids.propertyId })).toMatchObject([
+			{ id, calibrationYear: 2022, calibrationDueDate }
+		]);
+		expect(await deadlines()).toContainEqual(
+			expect.objectContaining({
+				meterId: id,
+				date: calibrationDueDate,
+				calibrationSource: 'record'
+			})
+		);
+		await expect(call('update_meter', { id, unit: 'Einheiten' })).rejects.toMatchObject({
+			status: 400
+		});
+		await expect(
+			call('update_meter', { id, resetCalibration: true, calibrationDueDate })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			runOperation(db, { ...writer, scope: 'read' }, operationByName.get('update_meter')!, {
+				id,
+				resetCalibration: true
+			})
+		).rejects.toMatchObject({ status: 403 });
+		await call('update_meter', { id, unit: 'Einheiten', resetCalibration: true });
+		expect(await call('list_meters', { id: ids.propertyId })).toMatchObject([
+			{ id, unit: 'Einheiten', calibrationYear: null, calibrationDueDate: null }
+		]);
+		expect(await deadlines()).not.toContainEqual(expect.objectContaining({ meterId: id }));
 	});
 
 	it('answer the id of a new meter, so its readings can follow', async () => {

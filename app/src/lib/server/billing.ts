@@ -143,12 +143,13 @@ export function noticeFor(
  * Paths that still accept every POST while the account is read-only; closing a Hinweis changes
  * only what the user sees.
  */
-// Feedback (/feedback) is no change of the account: a read-only account can still send it.
+// Feedback and search do not change the account. Search uses POST to keep the query private.
 const writablePaths = new Set([
 	'/abo',
 	'/abmelden',
 	'/api/webhooks/stripe',
 	'/feedback',
+	'/suche',
 	'/hinweise'
 ]);
 

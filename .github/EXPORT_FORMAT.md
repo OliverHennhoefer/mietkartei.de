@@ -900,19 +900,21 @@ Ausgabe: money the landlord paid out, entered by hand or assigned from an outgoi
 
 Zähler: a meter of the building (unitId null) or of one unit. A replaced meter is closed with removedAt and the new one opened with installedAt; consumption is clipped to that lifetime.
 
-| Field          | Type                                                    | Required | Description                                  |
-| -------------- | ------------------------------------------------------- | -------- | -------------------------------------------- |
-| `id`           | text                                                    |          |                                              |
-| `accountId`    | text                                                    | yes      | References `accounts.id`.                    |
-| `propertyId`   | text                                                    | yes      | References `properties.id`.                  |
-| `unitId`       | text                                                    |          | References `units.id`.                       |
-| `kind`         | `cold_water`, `hot_water`, `heat`, `gas`, `electricity` | yes      |                                              |
-| `serialNumber` | text                                                    |          |                                              |
-| `unit`         | text                                                    | yes      | m³, kWh or Einheiten (heat cost allocators). |
-| `location`     | text                                                    |          |                                              |
-| `installedAt`  | text                                                    |          |                                              |
-| `removedAt`    | text                                                    |          |                                              |
-| `createdAt`    | timestamp (ISO 8601)                                    |          |                                              |
+| Field                | Type                                                    | Required | Description                                                                     |
+| -------------------- | ------------------------------------------------------- | -------- | ------------------------------------------------------------------------------- |
+| `id`                 | text                                                    |          |                                                                                 |
+| `accountId`          | text                                                    | yes      | References `accounts.id`.                                                       |
+| `propertyId`         | text                                                    | yes      | References `properties.id`.                                                     |
+| `unitId`             | text                                                    |          | References `units.id`.                                                          |
+| `kind`               | `cold_water`, `hot_water`, `heat`, `gas`, `electricity` | yes      |                                                                                 |
+| `serialNumber`       | text                                                    |          |                                                                                 |
+| `unit`               | text                                                    | yes      | m³, kWh or Einheiten (heat cost allocators).                                    |
+| `location`           | text                                                    |          |                                                                                 |
+| `installedAt`        | text                                                    |          |                                                                                 |
+| `removedAt`          | text                                                    |          |                                                                                 |
+| `calibrationYear`    | integer                                                 |          | Confirmed starting year for the regular Eichfrist, independent of installation. |
+| `calibrationDueDate` | text                                                    |          | The individual end of the Eichfrist takes precedence over a regular term.       |
+| `createdAt`          | timestamp (ISO 8601)                                    |          |                                                                                 |
 
 ### `meter_readings`
 

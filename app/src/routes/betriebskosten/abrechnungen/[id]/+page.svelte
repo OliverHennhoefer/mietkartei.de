@@ -59,6 +59,14 @@
 	const leaseResult = (leaseId: string) => view.leaseResults.find((row) => row.leaseId === leaseId);
 	const unitNames = (lease: LeaseStatement) => lease.units.map((unit) => unit.name).join(' + ');
 	const tenantNames = (lease: LeaseStatement) => leaseTenantName(lease.tenants);
+	const deliveryRecipient = (lease: LeaseStatement) =>
+		[
+			unitNames(lease),
+			tenantNames(lease),
+			`${formatDate(lease.occupancy.start)} – ${formatDate(lease.occupancy.end)}`
+		]
+			.filter(Boolean)
+			.join(' · ');
 	const leaseArea = (lease: LeaseStatement) =>
 		lease.units.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0);
 	/** § 560 Abs. 4 BGB: a twelfth of the year's costs, operating and heating cost apart. */
@@ -615,7 +623,10 @@
 
 		{#if !draft && frozen}
 			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
-			<div class="row between lease-actions">
+			<div id="zustellung-{lease.leaseId}" class="row between lease-actions" tabindex="-1">
+				{#if !view.superseded}
+					<h4>Zustellung · {deliveryRecipient(lease)}</h4>
+				{/if}
 				<span class="row">
 					<PreviewLink
 						class="button secondary small"
@@ -649,7 +660,7 @@
 								defaultValue={initial}
 								max={data.today}
 								oninput={(event) => (deliveryDates[lease.leaseId] = event.currentTarget.value)}
-								aria-label="zugestellt am {unitNames(lease)}"
+								aria-label="zugestellt am {deliveryRecipient(lease)}"
 								required
 							/>
 						</label>
@@ -859,8 +870,17 @@
 		font-size: var(--text-lg);
 	}
 	.lease-actions {
+		scroll-margin-block-start: var(--header-height);
 		border-top: 1px solid var(--color-border);
 		padding-top: 0.75rem;
+	}
+	.lease-actions h4 {
+		flex-basis: 100%;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.lease-actions:not(:target) h4 {
+		display: none;
 	}
 	.deliver label {
 		font-weight: 400;

@@ -47,6 +47,16 @@ async function createTask(form: Record<string, string>) {
 	return (await listTasks(db, 'a')).open.at(-1)!.id;
 }
 
+async function addBankAccount() {
+	const bank = await createBankAccount(db, contextA, {
+		name: 'Mietkonto',
+		iban: 'DE02120300000000202051',
+		bic: null,
+		holder: 'Oliver'
+	});
+	if (!bank.ok) throw new Error('setup failed');
+}
+
 describe('aufgaben', () => {
 	it('creates tasks linked to a property or lease of the account only', async () => {
 		expect(
@@ -215,14 +225,8 @@ describe('aufgaben', () => {
 		});
 	});
 
-	it('reminds of a lease that ends soon and of an open Neuvermietung', async () => {
-		const bank = await createBankAccount(db, contextA, {
-			name: 'Mietkonto',
-			iban: 'DE02120300000000202051',
-			bic: null,
-			holder: 'Oliver'
-		});
-		if (!bank.ok) throw new Error('setup failed');
+	it.each([false, true])('shows letting reminders (bank: %s)', async (withBank) => {
+		if (withBank) await addBankAccount();
 		const ending = await seedUnit(db, 'a', { name: 'OG rechts', propertyName: 'Parkallee 8' });
 		const lastDay = addDays(today(), 60);
 		await seedLease(db, 'a', ending.unitId, { endDate: lastDay });
@@ -266,14 +270,8 @@ describe('aufgaben', () => {
 		).toMatchObject({ detail: '1\u00a0Mietinteressent' });
 	});
 
-	it('reminds of meter readings the tenants reported in the Mieterportal', async () => {
-		const bank = await createBankAccount(db, contextA, {
-			name: 'Mietkonto',
-			iban: 'DE02120300000000202051',
-			bic: null,
-			holder: 'Oliver'
-		});
-		if (!bank.ok) throw new Error('setup failed');
+	it.each([false, true])('shows reported meter readings (bank: %s)', async (withBank) => {
+		if (withBank) await addBankAccount();
 		const [unit] = await db.select().from(units);
 		const meter = await createMeter(db, contextA, propertyId, {
 			unitId: unit.id,

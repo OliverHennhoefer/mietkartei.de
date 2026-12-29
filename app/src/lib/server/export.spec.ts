@@ -7,7 +7,7 @@ import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from './db';
 import { chunk, rowsPerStatement } from './db/batch';
-import { auditLog, leaseTenants, properties } from './db/schema';
+import { auditLog, leaseTenants, meters, properties } from './db/schema';
 import { storeDocument } from './documents';
 import { readableTables } from './export-csv';
 import {
@@ -22,6 +22,7 @@ import {
 	type ExportData
 } from './export';
 import { createPayment, ensureCharges } from './ledger';
+import { restoreExport } from './restore';
 import { openFileStorage } from './storage/fs';
 import type { Storage } from './storage';
 import {
@@ -99,6 +100,48 @@ async function collect(accountId: string): Promise<ExportData> {
 }
 
 describe('exportJson', () => {
+	it('round trips meter calibration, leaves pre-0107 meters empty and rejects impossible data', async () => {
+		const target = await testDatabase();
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const values = { calibrationYear: 2022, calibrationDueDate: '2030-04-30' };
+		await db.insert(meters).values({
+			accountId: 'a',
+			propertyId,
+			unitId,
+			kind: 'hot_water',
+			unit: 'm³',
+			installedAt: '2023-02-01',
+			...values
+		});
+		const data = await collect('a');
+		expect(data.tables.meters).toMatchObject([values]);
+		const invalid = structuredClone(data);
+		Object.assign(invalid.tables.meters[0], {
+			calibrationYear: 2021,
+			calibrationDueDate: '2019-02-29'
+		});
+		expect(await restoreExport(target, contextB, invalid)).toMatchObject({
+			ok: false,
+			reason: 'malformed',
+			fields: expect.arrayContaining(['meters.calibrationYear', 'meters.calibrationDueDate'])
+		});
+		expect(await restoreExport(target, contextB, data)).toMatchObject({ ok: true });
+		expect(await target.select().from(meters)).toMatchObject([{ accountId: 'b', ...values }]);
+		const older = await collect('a');
+		older.schema = '0106_room_evidence';
+		delete older.tables.meters[0].calibrationYear;
+		delete older.tables.meters[0].calibrationDueDate;
+		const clean = await testDatabase();
+		expect(await restoreExport(clean, contextB, older)).toMatchObject({ ok: true });
+		expect(await clean.select().from(meters)).toMatchObject([
+			{
+				installedAt: '2023-02-01',
+				calibrationYear: null,
+				calibrationDueDate: null
+			}
+		]);
+	});
+
 	it('exports every row of the account, users without their hash, and the join rows', async () => {
 		const own = await seedAccount(contextA);
 		await seedAccount(contextB);
