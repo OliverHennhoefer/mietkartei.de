@@ -12,9 +12,8 @@
 	const candidate = $derived(view.candidate);
 	const owner = $derived(data.role === 'owner');
 	const failed = $derived(form?.agreementError);
-	const values = $derived(
-		failed && form?.agreementValues?.revision === view.revision ? form.agreementValues : undefined
-	);
+	const submitted = $derived(form && 'agreementValues' in form ? form.agreementValues : undefined);
+	const values = $derived(failed && submitted?.revision === view.revision ? submitted : undefined);
 	// A stale submission must also reload the amounts before the owner can try again.
 	const refreshLedger = enhance(
 		() =>
