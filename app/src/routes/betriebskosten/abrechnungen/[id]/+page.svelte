@@ -50,6 +50,14 @@
 	const leaseResult = (leaseId: string) => view.leaseResults.find((row) => row.leaseId === leaseId);
 	const unitNames = (lease: LeaseStatement) => lease.units.map((unit) => unit.name).join(' + ');
 	const tenantNames = (lease: LeaseStatement) => leaseTenantName(lease.tenants);
+	const deliveryRecipient = (lease: LeaseStatement) =>
+		[
+			unitNames(lease),
+			tenantNames(lease),
+			`${formatDate(lease.occupancy.start)} – ${formatDate(lease.occupancy.end)}`
+		]
+			.filter(Boolean)
+			.join(' · ');
 	const leaseArea = (lease: LeaseStatement) =>
 		lease.units.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0);
 	/** § 560 Abs. 4 BGB: a twelfth of the year's costs, operating and heating cost apart. */
@@ -569,16 +577,9 @@
 
 		{#if !draft && frozen}
 			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
-			{@const recipient = [
-				unitNames(lease),
-				tenantNames(lease),
-				`${formatDate(lease.occupancy.start)} – ${formatDate(lease.occupancy.end)}`
-			]
-				.filter(Boolean)
-				.join(' · ')}
 			<div id="zustellung-{lease.leaseId}" class="row between lease-actions" tabindex="-1">
 				{#if !view.superseded}
-					<h4>Zustellung · {recipient}</h4>
+					<h4>Zustellung · {deliveryRecipient(lease)}</h4>
 				{/if}
 				<span class="row">
 					<PreviewLink
@@ -613,7 +614,7 @@
 								defaultValue={initial}
 								max={data.today}
 								oninput={(event) => (deliveryDates[lease.leaseId] = event.currentTarget.value)}
-								aria-label="zugestellt am {recipient}"
+								aria-label="zugestellt am {deliveryRecipient(lease)}"
 								required
 							/>
 						</label>
