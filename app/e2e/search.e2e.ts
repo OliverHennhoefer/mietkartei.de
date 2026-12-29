@@ -99,9 +99,10 @@ test('the mobile header finds a payment and keeps the menu usable for a viewer',
 	const suffix = crypto.randomUUID().slice(0, 8);
 	const { leaseId } = await seedLease(page.request);
 	const {
-		ids: [payment]
+		ids: [payment, secondPayment]
 	} = await seedRows(page.request, 'payments', [
-		{ leaseId, date: '2025-03-20', amount: 7327, note: `Restmiete-${suffix}` }
+		{ leaseId, date: '2025-03-20', amount: 7327, note: `Restmiete-${suffix}` },
+		{ leaseId, date: '2025-03-25', amount: 5000, note: `Nachzahlung-${suffix}` }
 	]);
 	const viewer = await seedUser(page.request, {
 		email: `search-${suffix}@example.org`,
@@ -134,6 +135,15 @@ test('the mobile header finds a payment and keeps the menu usable for a viewer',
 	const row = page.locator('tr[aria-current="location"]');
 	await expect(row).toContainText(`Restmiete-${suffix}`);
 	await expect(row).toBeInViewport();
+	// Jumping to another payment on the same ledger month updates only the hash and still closes the modal.
+	await trigger.click();
+	await dialog.getByRole('searchbox').fill(`Nachzahlung-${suffix}`);
+	await dialog.getByRole('link', { name: /Mietkonto/ }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page).toHaveURL(
+		`/vertraege/${leaseId}/mietkonto?from=2025-03&to=2025-03#zahlung-${secondPayment}`
+	);
+	await expect(page.locator('tr[aria-current="location"]')).toContainText(`Nachzahlung-${suffix}`);
 	await expect(page.getByRole('button', { name: 'Menü öffnen' })).toBeVisible();
 });
 

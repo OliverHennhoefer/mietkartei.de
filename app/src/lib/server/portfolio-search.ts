@@ -16,14 +16,21 @@ import type { Database } from './db';
 // SQLite's lower() only handles ASCII. D1 caps GLOB patterns at 50 bytes,
 // so fold common Latin accents explicitly and use literal substring matching.
 // Only these fixed pairs go into SQL. All query terms are bound parameters.
-const accents = 'ÄÖÜÁÉÍÓÚÀÈÙÂÊÎÔÛÃÕÑÅÇËÏÝČĆŠŽĞ';
-const folds = Array.from(
-	accents + accents.toLowerCase() + 'ßẞİı' + '\u0308\u0301\u0300\u0303\u0307\u0327',
-	(letter) => {
-		const key = searchKey(letter);
-		return { key, pair: sql.raw(`'${letter}', '${key}'`) };
+const accents = 'ÄÖÜÁÉÍÓÚÀÈÙÂÊÎÔÛÃÕÑÅÇËÏÝČĆŠŽĞŞĄĘŃŚŹŻŘĚŮ';
+const combining = '\u0308\u0301\u0300\u0303\u0307\u0327\u0302\u0306\u030a\u030c\u0328';
+const extraFolds: Record<string, string> = { Ł: 'l', ł: 'l' };
+const folds = Array.from(accents + accents.toLowerCase() + 'ßẞİıŁł' + combining, (letter) => {
+	const key = extraFolds[letter] ?? searchKey(letter);
+	return { letter, key, pair: sql.raw(`'${letter}', '${key}'`) };
+});
+
+function foldQuery(text: string) {
+	let folded = text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+	for (const { letter, key } of folds) {
+		folded = folded.replaceAll(letter, key);
 	}
-);
+	return folded;
+}
 
 function fold(text: SQL, query: string) {
 	if (!/\p{Letter}/u.test(query)) return text;
@@ -105,7 +112,7 @@ export async function searchPortfolio(
 ): Promise<SearchResult | { message: string }> {
 	if (query.length > maxSearchLength)
 		return { message: `Gib höchstens ${maxSearchLength} Zeichen ein.` };
-	const key = searchKey(query.replaceAll('€', '')).trim();
+	const key = foldQuery(query.replaceAll('€', '')).trim();
 	if (key.length < minSearchLength || key.includes('\0')) {
 		return { message: `Gib mindestens ${minSearchLength} Zeichen ein.` };
 	}

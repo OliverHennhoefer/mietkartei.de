@@ -168,14 +168,33 @@ describe('portfolio search', () => {
 		}
 	});
 
-	it('handles decomposed accents and keeps long names readable', async () => {
+	it('handles decomposed accents, Turkish/Polish/Czech names, unlisted marks and long names', async () => {
 		const db = await testDatabase();
 		await seedTenant(db, 'a', { firstName: 'Ana', lastName: 'Mu\u0308ller' });
+		await seedTenant(db, 'a', { firstName: 'Aylin', lastName: 'Şahin' });
+		await seedTenant(db, 'a', { firstName: 'Łukasz', lastName: 'Szymański' });
+		await seedTenant(db, 'a', { firstName: 'Petr', lastName: 'Dvořák' });
+		await seedTenant(db, 'a', { firstName: 'Ion', lastName: 'Țară' });
 		expect((await search(db, 'MÜLLER')).hits[0].title).toBe('Ana Mu\u0308ller');
+		expect((await search(db, 'sahin')).hits[0].title).toBe('Aylin Şahin');
+		expect((await search(db, 'Şahin')).hits[0].title).toBe('Aylin Şahin');
+		expect((await search(db, 'lukasz szymanski')).hits[0].title).toBe('Łukasz Szymański');
+		expect((await search(db, 'dvorak')).hits[0].title).toBe('Petr Dvořák');
+		expect((await search(db, 'Țară')).hits[0].title).toBe('Ion Țară');
 		const name = 'Übernahme-' + 'A'.repeat(140) + '.pdf';
-		await db
-			.insert(documents)
-			.values({ accountId: 'a', name, storageKey: 'key', mimeType: 'application/pdf', size: 2 });
+		await db.insert(documents).values([
+			{ accountId: 'a', name, storageKey: 'key', mimeType: 'application/pdf', size: 2 },
+			{
+				accountId: 'a',
+				name: 'Cha\u0302teau-Erdog\u0306an.pdf',
+				storageKey: 'key2',
+				mimeType: 'application/pdf',
+				size: 2
+			}
+		]);
+		expect((await search(db, 'Château Erdoğan')).hits[0].title).toBe(
+			'Cha\u0302teau-Erdog\u0306an.pdf'
+		);
 		const { hits } = await search(db, 'a'.repeat(maxSearchLength));
 		expect(hits[0].title).toHaveLength(120);
 		expect(hits[0].title.endsWith('…')).toBe(true);
@@ -194,7 +213,7 @@ describe('portfolio search', () => {
 		const numeric = await search(db, '12 34 56 78 90 01');
 		expect(numeric).toMatchObject({ more: false, hits: [] });
 		await search(db, Array(6).fill('01.01.2026').join(' '));
-		await search(db, Array(6).fill('aeioucgsnyrz').join(' '));
+		await search(db, 'aeioucgsnyrzl aa ee ii oo uu');
 		for (const [statement] of all.mock.calls) {
 			if (typeof statement === 'string') throw new Error('Expected a bound query');
 			const { params, sql } = new SQLiteSyncDialect().sqlToQuery(statement.getSQL());
