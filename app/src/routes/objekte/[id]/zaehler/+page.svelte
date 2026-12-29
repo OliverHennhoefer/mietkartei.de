@@ -6,7 +6,8 @@
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
-	import { formatDate, today } from '#lib/dates.ts';
+	import { formatDate } from '#lib/dates.ts';
+	import { regularCalibration2021 } from '#lib/domain/meter-calibration.ts';
 	import { defaultMeterUnit } from '#lib/domain/operating-costs.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import { FreshForm } from '#lib/fresh-form.svelte.ts';
@@ -18,7 +19,8 @@
 	let { data, form }: PageProps = $props();
 
 	// ?neu opens the create dialog; it stays open while the server refuses the input.
-	const creating = $derived(page.url.searchParams.has('neu'));
+	const writable = $derived(data.role !== 'viewer');
+	const creating = $derived(writable && page.url.searchParams.has('neu'));
 	// The reading form of a meter starts empty again once its entry is saved.
 	const fresh = new FreshForm();
 
@@ -31,7 +33,11 @@
 	const removalForm = $derived(form?.form === 'removal' ? form : undefined);
 	const editForm = $derived(form?.form === 'editReading' ? form : undefined);
 	const editingMeter = $derived(
-		Boolean(data.expanded && (page.url.searchParams.has('zaehler-bearbeiten') || editMeterForm))
+		Boolean(
+			writable &&
+			data.expanded &&
+			(page.url.searchParams.has('zaehler-bearbeiten') || editMeterForm)
+		)
 	);
 	// After a refused save the typed values win; otherwise the dialog shows the meter as stored.
 	const editMeterValues = $derived(
@@ -42,7 +48,9 @@
 				serialNumber: data.expanded.serialNumber ?? '',
 				unit: data.expanded.unit,
 				location: data.expanded.location ?? '',
-				installedAt: data.expanded.installedAt ?? ''
+				installedAt: data.expanded.installedAt ?? '',
+				calibrationYear: String(data.expanded.calibrationYear ?? ''),
+				calibrationDueDate: data.expanded.calibrationDueDate ?? ''
 			})
 	);
 	// After a refused save the typed values win; otherwise the dialog shows the reading as stored.
@@ -155,7 +163,16 @@
 				{#each meterSort.rows(group.meters) as meter (meter.id)}
 					<tr>
 						<td>{meterKindLabels[meter.kind]}</td>
-						<td>{meter.serialNumber ?? '–'}</td>
+						<td>
+							{meter.serialNumber ?? '–'}
+							{#if meter.calibration?.active && !data.property.archivedAt}
+								<br />
+								<a href="{withUnit(meter.id)}#eichfrist" class="small">
+									{meter.calibration.suggested ? 'Eichfrist (Vorschlag)' : 'Eichfrist'}
+									{formatDate(meter.calibration.date)}
+								</a>
+							{/if}
+						</td>
 						<td>{meter.unit}</td>
 						<td>{meter.location ?? '–'}</td>
 						<td>{meter.installedAt ? formatDate(meter.installedAt) : '–'}</td>
@@ -181,7 +198,7 @@
 
 {#if data.expanded}
 	{@const meter = data.expanded}
-	<section class="card stack" aria-label="Zählerstände">
+	<section id="eichfrist" class="card stack" aria-label="Zählerstände">
 		<div class="row between">
 			<h3 class="no-margin">
 				Zählerstände {meterKindLabels[meter.kind]}
@@ -189,12 +206,31 @@
 				<span class="muted">({meter.unitName ?? 'Gebäude'})</span>
 			</h3>
 			<div class="row">
-				<a class="button secondary small" href="{withUnit(meter.id)}&zaehler-bearbeiten"
-					>Bearbeiten</a
-				>
+				{#if writable}
+					<a class="button secondary small" href="{withUnit(meter.id)}&zaehler-bearbeiten"
+						>Bearbeiten</a
+					>
+				{/if}
 				<a href={withUnit()}>Schließen</a>
 			</div>
 		</div>
+
+		{#if meter.calibration}
+			<p>
+				<strong>
+					{meter.calibration.suggested ? 'Eichfrist (Vorschlag)' : 'Eichfrist laut Nachweis'}
+					bis {formatDate(meter.calibration.date)}
+				</strong>
+				{#if meter.calibration.suggested}
+					· Regelfrist ab {meter.calibrationYear} (§ 34 MessEV). Bitte beim Messdienst prüfen.
+				{/if}
+				{#if !meter.calibration.active || data.property.archivedAt}
+					<span class="muted">Für diesen Zähler entfällt die Erinnerung.</span>
+				{:else if meter.calibration.date < data.today}
+					<Badge tone="warning">Termin verstrichen</Badge>
+				{/if}
+			</p>
+		{/if}
 
 		{#if data.readings.length === 0}
 			<p class="muted">Noch kein Zählerstand erfasst.</p>
@@ -260,7 +296,7 @@
 					<input
 						type="date"
 						name="removedAt"
-						defaultValue={removalForm?.values.removedAt ?? meter.removedAt ?? today()}
+						defaultValue={removalForm?.values.removedAt ?? meter.removedAt ?? data.today}
 						aria-invalid={removalForm?.errors.removedAt ? 'true' : undefined}
 						required
 					/>
@@ -356,6 +392,7 @@
 				aria-invalid={meterForm?.errors.installedAt ? 'true' : undefined}
 			/>
 		</Field>
+		{@render calibrationFields('neu', meterForm?.values, meterForm?.errors)}
 	</FormDialog>
 {/if}
 
@@ -424,9 +461,43 @@
 					aria-invalid={editMeterForm?.errors.installedAt ? 'true' : undefined}
 				/>
 			</Field>
+			{@render calibrationFields('bearbeiten', editMeterValues, editMeterForm?.errors)}
 		</FormDialog>
 	{/key}
 {/if}
+
+{#snippet calibrationFields(
+	scope: string,
+	values: Record<string, string> | undefined,
+	errors: Partial<Record<string, string>> | undefined
+)}
+	<Field label="Eichfrist laut Nachweis bis (optional)" error={errors?.calibrationDueDate}>
+		<input
+			type="date"
+			name="calibrationDueDate"
+			defaultValue={values?.calibrationDueDate ?? ''}
+			aria-describedby="eichhinweis-{scope}"
+			aria-invalid={errors?.calibrationDueDate ? 'true' : undefined}
+		/>
+	</Field>
+	<Field label="Regelfrist ab (Jahr, optional)" error={errors?.calibrationYear}>
+		<input
+			name="calibrationYear"
+			inputmode="numeric"
+			maxlength="4"
+			defaultValue={values?.calibrationYear ?? ''}
+			aria-describedby="eichhinweis-{scope}"
+			aria-invalid={errors?.calibrationYear ? 'true' : undefined}
+		/>
+	</Field>
+	<p id="eichhinweis-{scope}" class="form-wide muted small">
+		Das Datum laut Nachweis hat Vorrang. Für einen Vorschlag von {regularCalibration2021.years} Jahren
+		bis Jahresende trage nur den bestätigten Fristbeginn ab {regularCalibration2021.firstYear} ein (Kennzeichnung,
+		Inverkehrbringen oder Eichung). Das Einbaujahr genügt nicht. Das gilt nur für übliche Kalt- und Warmwasserzähler
+		in m³ und Wärmezähler in kWh oder MWh. Bei Heizkostenverteilern, Sonderfällen oder Unsicherheit lass
+		das Jahr leer.
+	</p>
+{/snippet}
 
 {#snippet readingFields(
 	unit: string,
@@ -482,6 +553,10 @@
 {/if}
 
 <style>
+	#eichfrist {
+		scroll-margin-top: 1rem;
+		overflow-wrap: anywhere;
+	}
 	.no-margin {
 		margin: 0;
 	}

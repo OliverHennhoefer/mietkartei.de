@@ -109,7 +109,7 @@ import type { TenantInput } from './tenants';
 // as it takes, but with eight years of history, so the Auswertung, the tax overview and the tenant
 // dossiers have something to show. A Mehrfamilienhaus in Berlin (three flats and two parking spaces,
 // central gas heating with heat meters) and two Eigentumswohnungen in a WEG, in Potsdam and in
-// Munich, with their Hausgeld and the Verwalter's Hausgeldabrechnungen. Twelve leases: a fixed rent
+// Munich, with their Hausgeld and the Verwalter's Hausgeldabrechnungen. The leases include a fixed rent
 // with a rise to the Mietspiegel, an index rent, a Staffelmiete, a parking space let to a company, one two months in arrears with a
 // Zahlungserinnerung and a Mahnung, and a tenant change in the history of every flat, the former
 // tenants archived with their new address and their deposit settled. The next change is under way:
@@ -135,6 +135,28 @@ export type DemoResult =
 
 /** Years of history before the current one, from 1 January. */
 const HISTORY_YEARS = 8;
+
+// Each key has one plan below, in the order the demo books the leases.
+const LEASE_KEYS = [
+	'kraus',
+	'hartmann',
+	'schulze',
+	'lorenz',
+	'fischer',
+	'schmidt',
+	'yilmaz',
+	'berger',
+	'hartwig',
+	'nowak',
+	'weber',
+	'krueger'
+] as const;
+
+export const DEMO_DESCRIPTION =
+	'Dein Beispielbestand umfasst ein Mehrfamilienhaus und zwei Eigentumswohnungen. ' +
+	`Du siehst insgesamt ${LEASE_KEYS.length} Mietverträge, darunter auch beendete und künftige. ` +
+	`Dazu kommen Mietzahlungen aus den letzten ${HISTORY_YEARS} Jahren, offene Bankumsätze, ` +
+	'Betriebskostenabrechnungen der Vorjahre und Aufgaben.';
 
 // Price tables by calendar year, from 2018 on.
 
@@ -673,8 +695,7 @@ export async function createDemoData(
 	const sophieLeft = at(-3, '03-31');
 	const yilmazDelivery = at(-1, '11-03');
 	const staffel = (step: number) => 92900 + 2300 * step;
-	const plans: {
-		key: string;
+	type LeasePlan = {
 		state: GermanState;
 		input: LeaseInput;
 		changes: DemoRentChange[];
@@ -686,9 +707,9 @@ export async function createDemoData(
 		demand?: { deliveredOn: IsoDate; baseRent: number; comparison: DemoComparison };
 		/** Who the rent comes from, as the bank shows it; only for leases paying on the bank account. */
 		bank?: { payer: string; iban: string; purpose: (month: IsoMonth) => string };
-	}[] = [
-		{
-			key: 'kraus',
+	};
+	const plansByKey: Record<(typeof LEASE_KEYS)[number], LeasePlan> = {
+		kraus: {
 			state: 'BE',
 			input: lease(unitId('Wohnung EG rechts'), [tenantIds.kraus], {
 				startDate: '2012-09-01',
@@ -715,8 +736,7 @@ export async function createDemoData(
 				withheld: [38000, 'Reparatur Badtür und Herd laut Abnahmeprotokoll']
 			}
 		},
-		{
-			key: 'hartmann',
+		hartmann: {
 			state: 'BE',
 			input: lease(unitId('Wohnung EG links'), [tenantIds.hartmann], {
 				startDate: at(-15, '06-01'),
@@ -740,8 +760,7 @@ export async function createDemoData(
 			],
 			moveOut: { day: at(-6, '05-18') }
 		},
-		{
-			key: 'schulze',
+		schulze: {
 			state: 'BE',
 			input: lease(unitId('Wohnung 1. OG'), [tenantIds.dieterSchulze, tenantIds.monikaSchulze], {
 				extraUnitIds: [unitId('Stellplatz 1')],
@@ -777,8 +796,7 @@ export async function createDemoData(
 				withheld: [25000, 'Schönheitsreparaturen Küche laut Abnahmeprotokoll']
 			}
 		},
-		{
-			key: 'lorenz',
+		lorenz: {
 			state: 'BB',
 			input: lease(unitId('Wohnung 14'), [tenantIds.lorenz], {
 				startDate: at(-13, '08-01'),
@@ -805,8 +823,7 @@ export async function createDemoData(
 			],
 			moveOut: { day: at(-7, '05-27') }
 		},
-		{
-			key: 'fischer',
+		fischer: {
 			state: 'BY',
 			input: lease(unitId('Wohnung 9'), [tenantIds.fischer], {
 				startDate: at(-12, '02-01'),
@@ -835,8 +852,7 @@ export async function createDemoData(
 			}
 		},
 
-		{
-			key: 'schmidt',
+		schmidt: {
 			state: 'BE',
 			input: lease(unitId('Wohnung EG links'), [tenantIds.schmidt], {
 				startDate: at(-6, '04-01'),
@@ -872,8 +888,7 @@ export async function createDemoData(
 				purpose: (month) => `Miete ${month} Lindenstr. 12 EG links`
 			}
 		},
-		{
-			key: 'yilmaz',
+		yilmaz: {
 			state: 'BE',
 			input: lease(unitId('Wohnung EG rechts'), [tenantIds.yilmaz], {
 				startDate: at(-4, '10-01'),
@@ -919,8 +934,7 @@ export async function createDemoData(
 				purpose: () => 'Miete EG rechts'
 			}
 		},
-		{
-			key: 'berger',
+		berger: {
 			state: 'BE',
 			input: lease(unitId('Wohnung 1. OG'), [tenantIds.berger], {
 				extraUnitIds: [unitId('Stellplatz 1')],
@@ -955,8 +969,7 @@ export async function createDemoData(
 				purpose: (month) => `Miete ${month} Berger 1.OG + Stellplatz`
 			}
 		},
-		{
-			key: 'hartwig',
+		hartwig: {
 			state: 'BE',
 			input: lease(unitId('Stellplatz 2'), [tenantIds.hartwig], {
 				kind: 'parking',
@@ -977,8 +990,7 @@ export async function createDemoData(
 				purpose: (month) => `Stellplatz 2 Lindenstr. ${month}`
 			}
 		},
-		{
-			key: 'nowak',
+		nowak: {
 			state: 'BB',
 			input: lease(unitId('Wohnung 14'), [tenantIds.nowak], {
 				startDate: at(-7, '05-01'),
@@ -1011,8 +1023,7 @@ export async function createDemoData(
 				purpose: (month) => `Miete ${month} Parkallee 8 Whg 14`
 			}
 		},
-		{
-			key: 'weber',
+		weber: {
 			state: 'BY',
 			// Julia Weber rented with her sister Sophie; Jonas Albrecht took Sophie's place in the
 			// lease by a Nachtrag on 1 April three years ago.
@@ -1046,8 +1057,7 @@ export async function createDemoData(
 				purpose: (month) => `Miete ${month} Rosenheimer Str 104 WE 9 Weber/Albrecht`
 			}
 		},
-		{
-			key: 'krueger',
+		krueger: {
 			state: 'BB',
 			input: lease(unitId('Wohnung 14'), [tenantIds.krueger], {
 				startDate: addDays(moveOutDay, 1),
@@ -1060,7 +1070,8 @@ export async function createDemoData(
 			}),
 			changes: []
 		}
-	];
+	};
+	const plans = LEASE_KEYS.map((key) => ({ key, ...plansByKey[key] }));
 	// Only the history years are booked: an older lease starts its ledger there.
 	for (const { input, changes } of plans) {
 		changes.sort((a, b) => (a.validFrom < b.validFrom ? -1 : 1));
@@ -4094,7 +4105,7 @@ export async function createDemoData(
 		const hint = view?.result.property.warnings.find((warning) => !warning.blocking);
 		if (!view || !hint) continue;
 		const scope = statementHintScope(view.property.id, view.statement.periodStart);
-		await dismissHints(db, { id: userId!, accountId }, [await hintKey(scope, hint.message)]);
+		await dismissHints(db, { id: userId!, accountId }, [await hintKey(scope, hint)]);
 		break;
 	}
 

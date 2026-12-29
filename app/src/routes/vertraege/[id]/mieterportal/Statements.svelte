@@ -10,16 +10,28 @@
 
 	let {
 		statements,
+		expired,
 		viewer,
 		form
-	}: { statements: PageProps['data']['statements']; viewer: boolean; form: PageProps['form'] } =
-		$props();
+	}: {
+		statements: PageProps['data']['statements'];
+		expired: boolean;
+		viewer: boolean;
+		form: PageProps['form'];
+	} = $props();
 </script>
 
 <h2 id="abrechnungen">Abrechnungen im Mieterportal</h2>
 <p class="muted small">
-	Jede Freigabe und jede Antwort gilt für alle Personen mit dem Link zu diesem Mietvertrag. Bei
-	einer Korrektur gibst du die Belege für die neue Fassung separat frei.
+	{#if expired}
+		Die Mieter können Antworten und Belege nicht mehr im Portal abrufen. Antworte ihnen direkt und
+		vereinbare die Belegeinsicht mit ihnen. Wenn du deine Antwort im Portal speicherst, erledigst du
+		die Erinnerung unter Aufgaben. Bei geändertem Vertragsende können die Mieter deine Antwort und
+		freigegebene Belege wieder sehen.
+	{:else}
+		Jede Freigabe und jede Antwort gilt für alle Personen mit dem Link zu diesem Mietvertrag. Bei
+		einer Korrektur gibst du die Belege für die neue Fassung separat frei.
+	{/if}
 </p>
 {#each statements as statement (statement.id)}
 	{@const pending = statement.inquiries.filter((entry) => !entry.repliedAt).length}
@@ -121,7 +133,9 @@
 						<Field label="Antwort im Mieterportal">
 							<textarea name="reply" rows="3" required maxlength="2000"></textarea>
 						</Field>
-						<button type="submit" class="small">Antwort veröffentlichen</button>
+						<button type="submit" class="small">
+							{expired ? 'Antwort im Portal speichern' : 'Antwort veröffentlichen'}
+						</button>
 					</form>
 				{/if}
 			</section>

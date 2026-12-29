@@ -81,10 +81,8 @@
 	{:else}
 		<h1>mietkartei ausprobieren</h1>
 		<p class="auth-lead">
-			Du bekommst einen eigenen Beispielbestand: ein Mehrfamilienhaus und zwei Eigentumswohnungen,
-			elf Mietverträge, acht Jahre Mietzahlungen, offene Bankumsätze und die
-			Betriebskostenabrechnungen der Vorjahre. Ändere, lösche und rechne nach Belieben. Nach 24
-			Stunden wird alles gelöscht.
+			{data.demoDescription}
+			Ändere, lösche und rechne nach Belieben. Nach 24 Stunden wird alles gelöscht.
 		</p>
 	{/if}
 	<form method="POST" class="card" use:enhance={start} aria-busy={starting}>

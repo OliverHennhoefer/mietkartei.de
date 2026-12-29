@@ -519,6 +519,40 @@ test('edits and deletes categories, keys, circles, cost items, meters and readin
 	await expect(page.getByText('Dieses Objekt hat noch keine Zähler.')).toBeVisible();
 });
 
+test('links a calibration reminder to its meter and retires it on replacement', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request);
+	const serial = `WMZ-Eich-${suffix}`;
+	await page.goto(`/objekte/${propertyId}/zaehler?neu`);
+	const create = page.getByRole('dialog', { name: 'Zähler anlegen' });
+	await create.getByLabel('Zählernummer (optional)').fill(serial);
+	await create.getByLabel('Eingebaut am (optional)').fill('2024-06-05');
+	await create.getByLabel('Regelfrist ab').fill('2022');
+	await create.getByRole('button', { name: 'Zähler anlegen' }).click();
+	const meter = page.getByRole('region', { name: 'Zählerstände' });
+	await expect(meter).toContainText('Eichfrist (Vorschlag) bis 31.12.2028');
+	const target = `${page.url()}#eichfrist`;
+	await meter.getByRole('link', { name: 'Bearbeiten' }).click();
+	const edit = page.getByRole('dialog', { name: 'Zähler bearbeiten' });
+	await expect(edit.getByLabel('Regelfrist ab')).toHaveValue('2022');
+	await edit.getByLabel('Eichfrist laut Nachweis bis').fill('2030-04-30');
+	await edit.getByRole('button', { name: 'Speichern' }).click();
+	await expect(meter).toContainText('Eichfrist laut Nachweis bis 30.04.2030');
+	await page.goto('/fristen?zeitraum=alle');
+	const reminder = page.getByRole('listitem').filter({ hasText: serial });
+	await expect(reminder).toHaveCount(1);
+	await expect(reminder).toContainText('30.04.2030');
+	await reminder.getByRole('link', { name: 'Eichfrist prüfen' }).click();
+	await expect(page).toHaveURL(target);
+	await expect(meter).toContainText(serial);
+	await meter.getByLabel('Ausgebaut am').fill('2026-03-01');
+	await meter.getByRole('button', { name: 'Zähler ausbauen' }).click();
+	await expect(meter).toBeHidden();
+	await page.goto('/fristen?zeitraum=alle');
+	await expect(reminder).toHaveCount(0);
+});
+
 test('takes the amounts per lease of a unit that changed tenants', async ({ page }) => {
 	const propertyName = `Wechselhaus ${suffix}`;
 	const { propertyId } = await seedLease(page.request, {

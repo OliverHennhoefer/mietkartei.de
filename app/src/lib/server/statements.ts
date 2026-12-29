@@ -38,6 +38,7 @@ import {
 	type StatementResult,
 	type StatementWarning
 } from '../domain/statement';
+import type { PrintableLeaseStatement } from '../domain/statement-letter';
 import { reconcileStatementCredits } from '../domain/statement-payouts';
 import { paymentDestination, type PaymentPreview } from '../domain/statement-payment';
 import { statementRecipient, type StatementRecipient } from '../domain/statement-recipient';
@@ -1281,10 +1282,12 @@ export async function getLeaseResult(
 	accountId: string,
 	statementId: string,
 	leaseId: string
-): Promise<LeaseStatement | undefined> {
+): Promise<PrintableLeaseStatement | undefined> {
 	const [row] = await db
 		.select({
+			id: statementResults.id,
 			result: statementResults.result,
+			version: operatingCostStatements.version,
 			status: operatingCostStatements.status,
 			claim: statementClaim(db)
 		})
@@ -1295,13 +1298,18 @@ export async function getLeaseResult(
 		)
 		.where(
 			and(
+				eq(operatingCostStatements.accountId, accountId),
 				eq(statementResults.accountId, accountId),
 				eq(statementResults.statementId, statementId),
 				eq(statementResults.leaseId, leaseId)
 			)
 		);
 	if (!row || row.status !== 'approved') return undefined;
-	const lease = JSON.parse(row.result) as LeaseStatement;
+	const lease = {
+		...(JSON.parse(row.result) as LeaseStatement),
+		version: row.version,
+		resultId: row.id
+	};
 	return row.claim === (lease.posted ?? lease.balance)
 		? lease
 		: { ...lease, posted: row.claim, dueDate: claimDueDate(lease, null, row.claim) };

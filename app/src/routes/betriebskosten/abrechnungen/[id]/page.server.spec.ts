@@ -142,14 +142,20 @@ describe('abrechnungen/[id]', () => {
 	it('marks the Hinweise the user closed', async () => {
 		// Past the deadline of § 556 Abs. 3 BGB, which the draft names as a Hinweis.
 		vi.setSystemTime(new Date('2027-02-01T10:00:00Z'));
-		const hints = async () => {
-			const loaded = await outcome(() => load(routeEvent(db, { params: { id: statementId } })));
+		const hints = async (id = statementId) => {
+			const loaded = await outcome(() => load(routeEvent(db, { params: { id } })));
 			return (loaded as { data: { hints: Hint[] } }).data.hints;
 		};
 		const [late] = await hints();
 		expect(late).toMatchObject({ code: 'deadline_passed', blocking: false, dismissed: false });
 		await dismissHints(db, ownerA, [late.key]);
 		expect(await hints()).toMatchObject([{ code: 'deadline_passed', dismissed: true }]);
+		expect(await act('approve')).toEqual({ data: { approved: true } });
+		expect(await hints()).toMatchObject([{ key: late.key, dismissed: true }]);
+		const { redirect } = (await act('correct')) as { redirect: string };
+		const corrected = redirect.split('/').at(-1)!;
+		expect(corrected).not.toBe(statementId);
+		expect(await hints(corrected)).toMatchObject([{ key: late.key, dismissed: true }]);
 	});
 
 	it('approves, prints, delivers and corrects a statement', async () => {

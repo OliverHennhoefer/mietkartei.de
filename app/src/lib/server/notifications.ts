@@ -90,6 +90,7 @@ export const notificationRules: Record<CalendarEntry['kind'], Rule> = {
 	comparative_consent: { lead: 14, soon: true },
 	co2_reimbursement: { lead: 30, soon: true },
 	meter_reading: { lead: 7, soon: true },
+	meter_calibration: { lead: 28, soon: true },
 	insurance_notice: { lead: 28, soon: true },
 	maintenance_contract: { lead: 28, soon: true },
 	loan_review: { lead: 0, soon: false },
