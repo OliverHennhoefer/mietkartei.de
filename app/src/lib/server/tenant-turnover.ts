@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { addDays, daysBetween, type IsoDate } from '../dates';
 import { statementDeadline } from '../domain/statement';
 import type { Database } from './db';
@@ -21,7 +21,8 @@ export async function nextTenancy(
 	db: Database,
 	accountId: string,
 	unitId: string,
-	endDate: IsoDate
+	endDate: IsoDate,
+	roomId?: string | null
 ) {
 	const asExtra = db
 		.select({ id: leaseUnits.leaseId })
@@ -47,7 +48,13 @@ export async function nextTenancy(
 			and(
 				eq(leases.accountId, accountId),
 				gt(leases.startDate, endDate),
-				or(eq(leases.unitId, unitId), inArray(leases.id, asExtra))
+				or(
+					and(
+						eq(leases.unitId, unitId),
+						roomId ? or(eq(leases.roomId, roomId), isNull(leases.roomId)) : undefined
+					),
+					inArray(leases.id, asExtra)
+				)
 			)
 		)
 		.orderBy(asc(leases.startDate))
