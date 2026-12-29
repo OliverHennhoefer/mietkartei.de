@@ -720,7 +720,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_statement',
-		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. Draft paymentPreviews show each claim (justifiedAmount if lateApprovalJustified applies) and the destination for positive claims. Use recipientVersion when approving. ${AMOUNTS}`,
+		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/statements/{id}',
 		scope: 'read',

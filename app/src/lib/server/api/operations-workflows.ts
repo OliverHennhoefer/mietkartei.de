@@ -605,19 +605,23 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'approve_statement',
 		description:
-			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. Review get_statement.paymentPreviews first. A late residential claim is limited unless lateApprovalJustified applies (§ 556 Abs. 3 BGB).',
+			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. A statement later than twelve months after the period (§ 556 Abs. 3 BGB) needs lateApprovalJustified.',
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),
 			recipientVersion: text(
-				'Send the recipientVersion from get_statement to reject changed parties, addresses or payment instructions. Required for any recipient with a reviewReason.',
+				'Review recipients and paymentPreviews from get_statement. Send its recipientVersion to reject changes to parties, addresses, amounts or payment instructions. Required if any recipient has a reviewReason.',
 				64
 			),
 			confirmedRecipientIds: ids(
 				'Lease ids with a reviewReason in get_statement.recipients. Only after the landlord has explicitly confirmed each printed address.'
 			),
-			lateApprovalJustified: flag('The delay is not the landlord’s fault.'),
-			note: text('Why the delay is not the landlord’s fault.')
+			lateApprovalJustified: flag(
+				'Late approval is allowed without this flag, using amount with the cap on late residential claims. Set it only if the landlord is not responsible for the delay. This uses justifiedAmount and requires a note.'
+			),
+			note: text(
+				'Required when lateApprovalJustified is true. Explain why the delay is not the landlord’s fault.'
+			)
 		},
 		required: ['id'],
 		route: '/betriebskosten/abrechnungen/[id]',
