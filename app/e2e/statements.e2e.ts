@@ -324,7 +324,7 @@ test('prints the reference scenario with the four elements of a valid statement'
 	} = await seedRows(request, 'tenants', [
 		{ salutation: 'Frau', firstName: 'Anna', lastName: `Alt ${suffix}` },
 		{ salutation: 'Herr', firstName: 'Bernd', lastName: `Neu ${suffix}` },
-		{ salutation: 'Frau', firstName: 'Dora', lastName: `Dach ${suffix}` }
+		{ salutation: 'Frau', firstName: 'Doğa', lastName: `王 ${suffix}` }
 	]);
 	const oldLease = await seedRawLease(request, {
 		unitId: og,
@@ -346,7 +346,7 @@ test('prints the reference scenario with the four elements of a valid statement'
 		heating: 5000,
 		paidMonths: 6
 	});
-	await seedRawLease(request, {
+	const dgLease = await seedRawLease(request, {
 		unitId: dg,
 		tenantId: dach,
 		startDate: '2022-01-01',
@@ -428,6 +428,10 @@ test('prints the reference scenario with the four elements of a valid statement'
 
 	// Both former tenants have no forwarding address. Correct one and explicitly
 	// approve the other for delivery by hand. The current tenants need no confirmation.
+	const dgResult = page.getByRole('region', { name: `Mietvertrag DG ${suffix}` });
+	await expect(dgResult).toContainText(`Frau Doga ? ${suffix}, Lindenstraße 4, 10115 Berlin`);
+	await expect(dgResult).toContainText(`„Frau Doğa 王 ${suffix}“`);
+	await expect(dgResult).toContainText('Für „王“ steht im PDF ein Fragezeichen.');
 	const checks = page.getByRole('checkbox', { name: /Ich bestätige die Anschrift/ });
 	await expect(checks).toHaveCount(2);
 	await expect(checks.first()).not.toBeChecked();
@@ -446,13 +450,18 @@ test('prints the reference scenario with the four elements of a valid statement'
 	await expect(page).toHaveURL(new RegExp(`/abrechnungen/${statementId}$`));
 	await expect(page.getByText(`Frau Anna Alt ${suffix}, Am See 2, 01067 Dresden`)).toBeVisible();
 	await expect(checks).toHaveCount(1);
-	await expect(checks).toHaveAccessibleName(/Dora Dach .*Lindenstraße 4, 10115 Berlin/);
+	await expect(checks).toHaveAccessibleName(
+		/Doga \? .*Lindenstraße 4, 10115 Berlin.*Doğa 王 .*Für „王“ steht im PDF ein Fragezeichen/
+	);
 	await checks.press('Space');
 	await approve(page);
 	await expect(page.getByText('Anschrift bei Freigabe bestätigt', { exact: false })).toBeVisible();
 	expect(
 		await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${oldLease}`)
 	).toContain(`Frau Anna Alt ${suffix} Am See 2 01067 Dresden`);
+	expect(await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${dgLease}`)).toContain(
+		`Frau Doga ? ${suffix} Lindenstraße 4 10115 Berlin`
+	);
 
 	// § 560 Abs. 4 BGB: operating 1.038,45 / 12 = 86,54 € and heating 1.255,88 / 12 = 104,66 €.
 	await expect(lease.getByRole('link', { name: 'Vorauszahlung anpassen' })).toHaveAttribute(

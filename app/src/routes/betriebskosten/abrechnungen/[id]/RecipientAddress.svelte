@@ -2,6 +2,7 @@
 	import { formatDate } from '#lib/dates.ts';
 	import type { StatementRecipient } from '#lib/domain/statement-recipient.ts';
 	import Icon from '#lib/components/Icon.svelte';
+	import RecipientSpelling from './RecipientSpelling.svelte';
 
 	let {
 		recipient,
@@ -16,7 +17,7 @@
 	} = $props();
 </script>
 
-{recipient.lines.join(', ')}
+<RecipientSpelling lines={recipient.lines} />
 {#if recipient.reviewReason && recipient.endedOn}
 	<p>
 		<Icon name="alert" size={16} />

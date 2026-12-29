@@ -2,6 +2,7 @@ import { addresseeLines, contactOrder } from './addressee';
 import { normalizePostalCode, singleLine, streetKey } from './address';
 import { personName } from '../format';
 import type { LeaseStatement, StatementTenant } from './statement';
+import { toWinAnsi } from './win-ansi';
 
 type Address = Pick<
 	LeaseStatement,
@@ -58,3 +59,14 @@ export function statementRecipient(lease: Address) {
 }
 
 export type StatementRecipient = ReturnType<typeof statementRecipient>;
+
+/** Match the PDF letterhead, keeping the original lines for editing and frozen letters. */
+export function printedRecipient(lines: readonly string[]) {
+	const missing = new Set<string>();
+	const printed = lines.map((line) => toWinAnsi(line, (char) => missing.add(char)));
+	return {
+		lines: printed,
+		originals: lines.filter((line, i) => line !== printed[i]),
+		missing: [...missing]
+	};
+}

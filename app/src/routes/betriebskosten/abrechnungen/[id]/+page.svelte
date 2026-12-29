@@ -28,6 +28,7 @@
 	import { formatCents } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import RecipientAddress from './RecipientAddress.svelte';
+	import RecipientSpelling from './RecipientSpelling.svelte';
 	import type { PageProps } from './$types';
 
 	// One statement: a draft (recomputed on every load, warnings as links to the fix, approval)
@@ -684,7 +685,7 @@
 							<input type="checkbox" name="confirmedRecipientIds" value={lease.leaseId} required />
 							<span>
 								Ich bestätige die Anschrift für {unitNames(lease)} ·
-								<strong>{view.recipients[lease.leaseId].lines.join(', ')}</strong>
+								<RecipientSpelling lines={view.recipients[lease.leaseId].lines} emphasize />
 							</span>
 						</label>
 					{/each}

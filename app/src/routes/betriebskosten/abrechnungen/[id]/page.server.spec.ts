@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { printedRecipient } from '#lib/domain/statement-recipient.ts';
 import type { LeaseStatement } from '#lib/domain/statement.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { statementResults } from '#lib/server/db/schema.ts';
@@ -17,6 +18,7 @@ import {
 	testDatabase
 } from '#lib/server/testing.ts';
 import { unzipSync } from 'fflate';
+import { pdfText } from '../../../../../e2e/pdf-text';
 import { GET as receiptsGET } from './belege/+server';
 import { GET } from './pdf/[leaseId]/+server';
 import { actions, load } from './+page.server';
@@ -121,7 +123,7 @@ describe('abrechnungen/[id]', () => {
 		delete legacy.namesOneTenant;
 		delete legacy.endedOn;
 		delete legacy.recipientConfirmed;
-		legacy.tenants = ['Anna', 'Kim'].map((firstName) => ({
+		legacy.tenants = ['Doğa', '李'].map((firstName) => ({
 			firstName,
 			lastName: 'Alt',
 			salutation: null,
@@ -133,6 +135,7 @@ describe('abrechnungen/[id]', () => {
 			.update(statementResults)
 			.set({ result: JSON.stringify(legacy) })
 			.where(eq(statementResults.id, row.id));
+		const lines = ['Doğa Alt', '李 Alt', 'Lindenstraße 4', '10115 Berlin'];
 		expect(
 			await outcome(() => load(routeEvent(db, { params: { id: statementId } })))
 		).toMatchObject({
@@ -141,7 +144,7 @@ describe('abrechnungen/[id]', () => {
 					recipientVersion: null,
 					recipients: {
 						[leaseId]: {
-							lines: ['Anna Alt', 'Kim Alt', 'Lindenstraße 4', '10115 Berlin'],
+							lines,
 							reviewReason: null
 						}
 					}
@@ -150,6 +153,9 @@ describe('abrechnungen/[id]', () => {
 		});
 		const printed = (await pdf()) as { data: Response };
 		expect(printed.data.headers.get('Content-Type')).toBe('application/pdf');
+		const text = await pdfText(await printed.data.arrayBuffer());
+		expect(text).toContain('Doga Alt\n? Alt\nLindenstraße 4\n10115 Berlin');
+		expect(text).toContain(printedRecipient(lines).lines.join('\n'));
 	});
 
 	it('downloads the Belegpaket of a draft, 404 for another account', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { referenceCases, referenceInput } from './reference-cases';
 import { computeStatement, type StatementTenant } from './statement';
 import { statementLetter } from './statement-letter';
-import { statementRecipient } from './statement-recipient';
+import { printedRecipient, statementRecipient } from './statement-recipient';
 
 const input = referenceInput(referenceCases.find((c) => c.slug === 'mieterwechsel')!);
 const former = computeStatement(input, { today: '2026-03-02' }).leases.find(
@@ -12,6 +12,31 @@ const petra: StatementTenant = { ...former.tenants[0], id: 'petra' };
 const elsewhere = { street: 'Am See 2', postalCode: '01067', city: 'Dresden' };
 
 describe('statement recipient', () => {
+	it('shows the PDF spelling of the incoming tenant without triggering an address review', () => {
+		const incoming = computeStatement(input, { today: '2026-03-02' }).leases.find(
+			(lease) => lease.leaseId === 'yilmaz'
+		)!;
+		const recipient = statementRecipient(incoming);
+		expect(printedRecipient(recipient.lines)).toEqual({
+			lines: ['Herr Deniz Yilmaz', 'Gartenstraße 12', '04107 Leipzig'],
+			originals: ['Herr Deniz Yılmaz'],
+			missing: []
+		});
+		expect(recipient.reviewReason).toBeNull();
+		expect(recipient.lines[0]).toBe('Herr Deniz Yılmaz');
+		expect(statementLetter(incoming).recipient).toEqual(recipient.lines);
+	});
+
+	it('distinguishes missing glyphs from literal question marks across names and addresses', () => {
+		expect(printedRecipient(['Frau Doğa 王', 'Weg 王 李 4?', 'Łódź'])).toEqual({
+			lines: ['Frau Doga ?', 'Weg ? ? 4?', 'Lódz'],
+			originals: ['Frau Doğa 王', 'Weg 王 李 4?', 'Łódź'],
+			missing: ['王', '李']
+		});
+		const lines = ['Frau Müller', 'Straße 4?', '04107 Leipzig'];
+		expect(printedRecipient(lines)).toEqual({ lines, originals: [], missing: [] });
+	});
+
 	it('checks the actual lease end, including move-out after the period and the last day of the lease', () => {
 		const leases = input.leases.map((lease) =>
 			lease.id === 'krueger' ? { ...lease, endDate: '2026-02-01' } : lease
@@ -76,7 +101,7 @@ describe('statement recipient', () => {
 		});
 		const legacy = {
 			...former,
-			tenants: [...tenants, { ...petra, firstName: 'Kim' }],
+			tenants: [...tenants, { ...petra, firstName: 'Doğa', lastName: '王' }],
 			namesOneTenant: undefined,
 			endedOn: undefined,
 			approvedOn: '2026-01-01'
@@ -84,7 +109,12 @@ describe('statement recipient', () => {
 		const recipient = statementRecipient(legacy);
 		expect(recipient).toMatchObject({
 			reviewReason: null,
-			lines: ['Frau Petra Schulz', 'Frau Kim Schulz', 'Gartenstraße 12', '04107 Leipzig']
+			lines: ['Frau Petra Schulz', 'Frau Doğa 王', 'Gartenstraße 12', '04107 Leipzig']
+		});
+		expect(printedRecipient(recipient.lines)).toEqual({
+			lines: ['Frau Petra Schulz', 'Frau Doga ?', 'Gartenstraße 12', '04107 Leipzig'],
+			originals: ['Frau Doğa 王'],
+			missing: ['王']
 		});
 		expect(statementLetter(legacy).recipient).toEqual(recipient.lines);
 	});
