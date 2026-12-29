@@ -147,14 +147,14 @@
 	{#each ranges as range, i (i)}
 		<div class="pair">
 			{#each ['from', 'to'] as key (key)}
-				{@const side = key as Side}
-				{@const label = side === 'from' ? 'Von' : 'Bis'}
-				{@const expanded = picker?.index === i && picker.side === side}
-				{@const n = readClock(range[side], side === 'to') ?? 0}
+				{const side = $derived(key as Side)}
+				{const label = $derived(side === 'from' ? 'Von' : 'Bis')}
+				{const expanded = $derived(picker?.index === i && picker.side === side)}
+				{const n = $derived(readClock(range[side], side === 'to') ?? 0)}
 				{#if side === 'to'}<span class="arrow"><Icon name="arrow-right" size={16} /></span>{/if}
 				<div class="time">
 					{#if !i}<label for="time-{i}-{side}">{label}</label>{/if}
-					<div class="clock" class:expanded>
+					<div class={['clock', { expanded }]}>
 						<input
 							type="text"
 							inputmode="numeric"
@@ -214,8 +214,8 @@
 			{/if}
 		</div>
 		{#if picker?.index === i}
-			{@const hours = picker.unit === 'hour'}
-			{@const end = picker.side === 'to'}
+			{const hours = $derived(picker.unit === 'hour')}
+			{const end = $derived(picker.side === 'to')}
 			<div class="picker">
 				<div class="units">
 					<button
@@ -238,13 +238,12 @@
 					<button type="button" onclick={close}><Icon name="check" size={16} />Fertig</button>
 				</div>
 				<div
-					class="numbers"
-					class:hours
+					class={['numbers', { hours }]}
 					role="group"
 					aria-label="{end ? 'Endzeit' : 'Startzeit'}, {hours ? 'Stunde' : 'Minute'}"
 				>
 					{#each Array.from({ length: hours ? 24 : 12 }, (_, j) => j) as j (j)}
-						{@const value = hours ? j : j * step}
+						{const value = $derived(hours ? j : j * step)}
 						<button
 							type="button"
 							aria-pressed={selected !== undefined &&

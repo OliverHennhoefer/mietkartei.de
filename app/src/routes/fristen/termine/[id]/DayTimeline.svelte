@@ -132,9 +132,9 @@
 >
 	<div class="track">
 		{#each ranges as range, i (i)}
-			{@const span = interval(range)}
+			{const span = $derived(interval(range))}
 			{#if span.end > span.start}
-				{@const normalized = asWindow(span)}
+				{const normalized = $derived(asWindow(span))}
 				<button
 					type="button"
 					class="bar"
@@ -160,7 +160,7 @@
 			{/if}
 		{/each}
 		{#if hint}
-			{@const value = interval(hint)}
+			{const value = $derived(interval(hint))}
 			<output style:left="clamp(5rem,{percent((value.start + value.end) / 2)},100% - 5rem)"
 				>{clock(value.start)}–{clock(value.end)} · {scope}</output
 			>
