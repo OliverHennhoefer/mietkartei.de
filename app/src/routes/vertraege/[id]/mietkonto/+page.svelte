@@ -257,6 +257,7 @@
 						><Balance
 							cents={data.windowBalance}
 							overdue={!data.reminders.instalmentActive}
+							provisional={data.reminders.instalmentReview}
 							tone={false}
 							label
 						/></td
@@ -297,7 +298,7 @@
 			{/if}
 		{/if}
 	</p>
-	{#if data.reminders.interest.amount > 0 && !data.reminders.baseRates.outdated}
+	{#if !data.reminders.instalmentReview && data.reminders.interest.amount > 0 && !data.reminders.baseRates.outdated}
 		<p>
 			Verzugszinsen bis heute: <strong><Money cents={data.reminders.interest.amount} /></strong>
 			<span class="muted"

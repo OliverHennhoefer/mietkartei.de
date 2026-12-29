@@ -35,7 +35,12 @@ export function termsError(terms: unknown, startDate: IsoDate, amount: number): 
 			term.dueDate <= previous
 		)
 			return 'Die erste Rate darf frühestens heute fällig sein. Jedes weitere Datum muss später liegen.';
-		if (!Number.isSafeInteger(term.amount) || term.amount < 1 || term.amount > amount)
+		if (
+			!Number.isSafeInteger(term.amount) ||
+			term.amount < 1 ||
+			term.amount > amount ||
+			term.amount > Number.MAX_SAFE_INTEGER - total
+		)
 			return 'Jede Rate muss mindestens einen Cent betragen und in den offenen Betrag passen.';
 		previous = term.dueDate;
 		total += term.amount;
@@ -54,10 +59,11 @@ export function validAgreements(
 	if (!rows.length) return true;
 	const originals = new Map(charges.map((row) => [row.id, row]));
 	const lastEnd = new Map<string, string>();
+	const seenMonths = new Set<string>();
 	const ordered = [...rows].sort(
 		(a, b) =>
 			String(a.startDate).localeCompare(String(b.startDate)) ||
-			String(a.endDate).localeCompare(String(b.endDate))
+			String(a.endDate ?? '9999-12-31').localeCompare(String(b.endDate ?? '9999-12-31'))
 	);
 	for (const row of ordered) {
 		const {
@@ -72,6 +78,7 @@ export function validAgreements(
 			amount,
 			terms
 		} = row;
+		const ended = endDate === undefined ? null : endDate;
 		if (
 			typeof chargeId !== 'string' ||
 			!chargeId ||
@@ -83,8 +90,7 @@ export function validAgreements(
 			typeof startDate !== 'string' ||
 			!isIsoDate(startDate) ||
 			chargeDueDate >= startDate ||
-			(endDate !== null &&
-				(typeof endDate !== 'string' || !isIsoDate(endDate) || endDate < startDate)) ||
+			(ended !== null && (typeof ended !== 'string' || !isIsoDate(ended) || ended < startDate)) ||
 			typeof amount !== 'number' ||
 			!Number.isSafeInteger(amount) ||
 			amount < 2 ||
@@ -99,13 +105,16 @@ export function validAgreements(
 			startDate < (lastEnd.get(leaseId) ?? '')
 		)
 			return false;
+		const monthKey = `${leaseId}\0${rentMonth}`;
+		if (seenMonths.has(monthKey)) return false;
+		seenMonths.add(monthKey);
 		const source = originals.get(chargeId);
 		if (
 			source &&
 			(source.leaseId !== leaseId || source.kind !== 'rent' || source.period !== rentMonth)
 		)
 			return false;
-		lastEnd.set(leaseId, endDate ?? '9999-12-31');
+		lastEnd.set(leaseId, ended ?? '9999-12-31');
 	}
 	return true;
 }

@@ -2,7 +2,7 @@ import type Sqlite from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '../dates';
-import { termsError, validAgreements, type Instalment } from '../domain/instalments';
+import { scheduledRent, termsError, validAgreements, type Instalment } from '../domain/instalments';
 import { accountRestoreSql } from './account-restore';
 import { resetAccount } from './accounts';
 import { arrearsEntries } from './arrears-notices';
@@ -20,6 +20,7 @@ import { createSettlement, settlementLedgerState } from './deposit-settlements';
 import { addDepositMovement } from './deposits';
 import { exportJson, type ExportData } from './export';
 import { recordAgreement } from './instalments';
+import * as leaseLedgerModule from './lease-ledger';
 import { leaseLedger, ledgerChanged } from './lease-ledger';
 import { createPayment, deletePayment, listBalances, listLedger, postCharge } from './ledger';
 import { createReminder, reminderLetter, reminderState } from './reminders';
@@ -51,6 +52,7 @@ beforeEach(async () => {
 	leaseId = await seedLease(db, 'a', unitId, { startDate: '2026-01-01', endDate: '2026-02-28' });
 });
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
 
@@ -288,12 +290,49 @@ describe('agreed rent instalments', () => {
 		await check('2026-02-07', 140000, '2026-02-04');
 		await check('2026-02-06', 70000, '2026-02-04', true);
 	});
-	it('flags a formerly covered share reopened by deleting a payment', async () => {
+	it('flags a formerly covered share reopened by deleting a payment, including a pre-start designated payment masked by later FIFO', async () => {
 		const id = await pay(20000, '2026-01-08');
 		await agree([{ ...terms[0], amount: 10000 }, terms[1]]);
 		await deletePayment(db, contextA, id!);
 		await check('2026-01-11', 20000, '2026-01-06', true);
 		expect(await letter('2026-01-11')).toMatchObject({ ok: false });
+
+		await end('2026-01-12');
+		// Deleting a designated payment recorded at signing must flag review even when a later
+		// undirected payment covers the prior share in FIFO and leaves zero overdue.
+		const febDesignated = await pay(30000, '2026-02-04', '2026-02');
+		clock('2026-02-10');
+		await agree(
+			[
+				{ dueDate: '2026-02-20', amount: 20000 },
+				{ dueDate: '2026-03-20', amount: 30000 }
+			],
+			'2026-02-10'
+		);
+		await pay(110000, '2026-02-11');
+		await deletePayment(db, contextA, febDesignated!);
+		await check('2026-02-12', 0, null, true);
+		expect(await letter('2026-02-12')).toMatchObject({ ok: false });
+	});
+	it('ignores negative payments outside an agreement window and keeps a corrected later due date after closure', async () => {
+		await pay(-5000, '2026-01-08');
+		await agree();
+		await check('2026-01-14', 5000, '2026-01-08', false);
+		expect(
+			scheduledRent(
+				(await read()).agreements[0],
+				{ id: 'other', dueDate: '2026-02-15', amount: 70000 },
+				'2026-01-20'
+			)
+		).toMatchObject([{ dueDate: '2026-02-15', amount: 0, prior: true }]);
+		await end('2026-01-20');
+		expect(
+			scheduledRent(
+				(await read()).agreements[0],
+				{ id: 'other', dueDate: '2026-02-15', amount: 70000 },
+				'2026-01-20'
+			)
+		).toEqual([{ dueDate: '2026-02-15', amount: 70000, label: 'Nach Ratenvereinbarung' }]);
 	});
 	it('excludes future amounts from deposit offsets, blocks backdated or unresolved demands', async () => {
 		await agree([
@@ -311,6 +350,7 @@ describe('agreed rent instalments', () => {
 		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-10')).toEqual({
 			arrears: 20000,
 			instalmentReview: false,
+			dateReview: false,
 			backdatedAgreement: true
 		});
 		const input = { date: '2026-03-20', interest: 0, deductions: [], offsetArrears: true };
@@ -323,7 +363,7 @@ describe('agreed rent instalments', () => {
 		await check('2026-03-22', 0, null);
 		await check('2026-03-29', 60000, '2026-03-29');
 	});
-	it('blocks deposit settlement during instalmentReview even at zero overdue and without offsetArrears', async () => {
+	it('blocks deposit settlement during instalmentReview even at zero overdue and distinguishes historical-only review', async () => {
 		await agree([
 			{ dueDate: '2026-03-25', amount: 20000 },
 			{ dueDate: '2026-03-31', amount: 60000 }
@@ -336,17 +376,19 @@ describe('agreed rent instalments', () => {
 			amount: 180000
 		});
 		// A designated payment reversed on the same day leaves overdue at 0 while triggering instalmentReview.
-		await pay(10000, '2026-03-20', '2026-01');
-		await pay(-10000, '2026-03-20');
+		await pay(10000, '2026-03-10', '2026-01');
+		await pay(-10000, '2026-03-10');
 		clock('2026-03-20');
 		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-20')).toEqual({
 			arrears: 0,
 			instalmentReview: true,
+			dateReview: false,
 			backdatedAgreement: false
 		});
 		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-10')).toEqual({
 			arrears: 0,
 			instalmentReview: true,
+			dateReview: false,
 			backdatedAgreement: true
 		});
 		for (const date of ['2026-03-20', '2026-03-10'] as const) {
@@ -357,8 +399,30 @@ describe('agreed rent instalments', () => {
 					deductions: [],
 					offsetArrears: false
 				})
-			).toMatchObject({ ok: false });
+			).toMatchObject({ ok: false, message: expect.stringContaining('Prüfe') });
 		}
+		// Once resolved on 2026-03-15, today can settle while backdating to 2026-03-10 flags dateReview.
+		await end('2026-03-15');
+		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-20')).toEqual({
+			arrears: 80000,
+			instalmentReview: false,
+			dateReview: false,
+			backdatedAgreement: false
+		});
+		expect(await settlementLedgerState(db, 'a', leaseId, '2026-03-10')).toEqual({
+			arrears: 0,
+			instalmentReview: true,
+			dateReview: true,
+			backdatedAgreement: true
+		});
+		expect(
+			await createSettlement(db, contextA, leaseId, {
+				date: '2026-03-10',
+				interest: 0,
+				deductions: [],
+				offsetArrears: false
+			})
+		).toMatchObject({ ok: false, message: expect.stringContaining('ungeklärt') });
 	});
 });
 
@@ -381,6 +445,16 @@ describe('agreement validation and atomicity', () => {
 		]) {
 			expect(termsError(invalid, start, 80000)).toBeTruthy();
 		}
+		expect(
+			termsError(
+				[
+					{ dueDate: '2026-01-20', amount: Number.MAX_SAFE_INTEGER },
+					{ dueDate: '2026-02-20', amount: 1 }
+				],
+				start,
+				Number.MAX_SAFE_INTEGER
+			)
+		).toBeTruthy();
 		const input = await offer();
 		expect(await recordAgreement(db, contextA, leaseId, { ...input, confirmed: false })).toContain(
 			'Bestätige'
@@ -395,6 +469,19 @@ describe('agreement validation and atomicity', () => {
 		await agree();
 		const [row] = (await read()).agreements;
 		expect(validAgreements([row])).toBe(true);
+		expect(validAgreements([{ ...row, endDate: undefined }])).toBe(true);
+		expect(
+			validAgreements([
+				{ ...row, endDate: start },
+				{ ...row, id: 'second', chargeId: 'c2', rentMonth: '2026-02', endDate: null }
+			])
+		).toBe(true);
+		expect(
+			validAgreements([
+				{ ...row, endDate: '2026-01-12' },
+				{ ...row, id: 'second', startDate: '2026-01-15', endDate: null }
+			])
+		).toBe(false);
 		expect(validAgreements([row], [{ id: row.chargeId, kind: 'rent', leaseId: 'other' }])).toBe(
 			false
 		);
@@ -421,7 +508,7 @@ describe('agreement validation and atomicity', () => {
 		).toBe(ledgerChanged);
 		expect((await leaseLedger(db, 'b', leaseId, start)).agreements).toEqual([]);
 	});
-	it('guards concurrent saves, letters based on an old balance and double cancellation', async () => {
+	it('guards concurrent saves, letters based on an old balance, double cancellation and concurrent writes', async () => {
 		const input = await offer();
 		const before = await read();
 		const save = () => recordAgreement(db, contextA, leaseId, input);
@@ -452,6 +539,37 @@ describe('agreement validation and atomicity', () => {
 		await expect(
 			(await read()).commit([db.insert(accounts).values({ id: 'a', name: 'duplicate' })])
 		).rejects.toThrow();
+		// A concurrent payment between reading the ledger and committing fails both letters and settlements.
+		clock('2026-03-20');
+		await addDepositMovement(db, contextA, {
+			leaseId,
+			date: start,
+			kind: 'received',
+			amount: 180000
+		});
+		const injectConcurrentPayment = () =>
+			vi.spyOn(leaseLedgerModule, 'leaseLedger').mockImplementationOnce(async (...args) => {
+				const snapshot = await leaseLedger(...args);
+				await pay(100, '2026-03-20');
+				return snapshot;
+			});
+		injectConcurrentPayment();
+		expect(
+			await createReminder(db, contextA, leaseId, {
+				date: '2026-03-20',
+				level: 1,
+				paymentDeadline: '2026-04-03'
+			})
+		).toMatchObject({ ok: false, message: ledgerChanged });
+		injectConcurrentPayment();
+		expect(
+			await createSettlement(db, contextA, leaseId, {
+				date: '2026-03-20',
+				interest: 0,
+				deductions: [],
+				offsetArrears: true
+			})
+		).toMatchObject({ ok: false, message: ledgerChanged });
 	});
 	it('checks a changed last payment across multiple D1-sized packets', async () => {
 		await db.run(sql`with recursive nums(i) as (select 1 union all select i+1 from nums where i<1001)

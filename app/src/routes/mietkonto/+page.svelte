@@ -41,7 +41,7 @@
 		reminder: bySeverity((row) =>
 			row.reminder
 				? 10 * row.reminder.level + (row.reminder.paymentDeadline < data.today ? 5 : 0)
-				: row.overdue > 0
+				: row.overdue > 0 && !row.instalmentReview
 					? 1
 					: 0
 		)
@@ -86,7 +86,8 @@
 	{#if data.filter === 'active' && data.otherArrearsCount > 0}
 		<p class="muted small other-arrears">
 			Außerdem {data.otherArrearsCount === 1 ? 'ist' : 'sind'}
-			{pluralize(data.otherArrearsCount, 'weiterer Mietvertrag', 'weitere Mietverträge')} im Rückstand.
+			{pluralize(data.otherArrearsCount, 'weiterer Mietvertrag', 'weitere Mietverträge')}
+			{data.otherHasReview ? 'im Rückstand oder zu prüfen' : 'im Rückstand'}.
 			<a href="/mietkonto?filter=rueckstaende">Rückstände anzeigen</a>
 		</p>
 	{/if}
@@ -94,9 +95,10 @@
 	{#if data.hasReview}
 		<Alert tone="warning"
 			><p>
-				Bei einer Ratenvereinbarung sind die Rückstände vorläufig. <a
-					href="/mietkonto?filter=rueckstaende">Ratenvereinbarung prüfen</a
-				>
+				Bei einer Ratenvereinbarung sind die Rückstände vorläufig.
+				{#if data.filter !== 'arrears'}
+					<a href="/mietkonto?filter=rueckstaende">Ratenvereinbarung prüfen</a>
+				{/if}
 			</p></Alert
 		>
 	{/if}
