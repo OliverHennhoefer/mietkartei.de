@@ -19,7 +19,14 @@ export const actions: Actions = {
 		const result = parseUnit(await request.formData());
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 		const updated = await updateUnit(locals.db, auditContext(locals), unit.id, result.data);
-		if (!updated) error(404, 'Diese Einheit gibt es nicht.');
+		if (!updated)
+			return fail(400, {
+				errors: {
+					floorArea:
+						'Bei erfassten WG-Zimmern muss die Wohnung mindestens die Summe der Zimmerflächen behalten.'
+				},
+				values: result.values
+			});
 		redirect(303, `/objekte/${params.id}/einheiten/${unit.id}`);
 	}
 };

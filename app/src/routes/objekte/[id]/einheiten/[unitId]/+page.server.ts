@@ -1,4 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { listRooms, saveRoom } from '#lib/server/rooms.ts';
+import { today } from '#lib/dates.ts';
 import { listLeases } from '#lib/server/leases.ts';
 import { openLettingOfUnit } from '#lib/server/lettings.ts';
 import { deleteUnit, unitDeletion } from '#lib/server/deletion.ts';
@@ -11,17 +13,21 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const accountId = requireAccount(locals);
 	const unit = await getUnit(locals.db, accountId, params.unitId);
 	if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
-	const [leases, deletion, openLettingId] = await Promise.all([
+	const [rooms, leases, deletion, openLettingId] = await Promise.all([
+		listRooms(locals.db, accountId, unit.id),
 		listLeases(locals.db, accountId, { unitId: unit.id }),
 		unitDeletion(locals.db, accountId, unit.id),
 		openLettingOfUnit(locals.db, accountId, unit.id)
 	]);
 	return {
+		rooms,
+		today: today(),
 		unit,
 		deletion,
 		openLettingId: openLettingId ?? null,
 		leases: leases.map((lease) => ({
 			id: lease.id,
+			roomId: lease.roomId,
 			startDate: lease.startDate,
 			endDate: lease.endDate,
 			active: lease.active,
@@ -33,6 +39,27 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 };
 
 export const actions: Actions = {
+	room: async ({ request, locals, params }) => {
+		const accountId = requireAccount(locals);
+		const unit = await getUnit(locals.db, accountId, params.unitId);
+		if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
+		const form = await request.formData();
+		const field = (key: string) => String(form.get(key) ?? '').trim();
+		const result = await saveRoom(
+			locals.db,
+			auditContext(locals),
+			unit.id,
+			{
+				name: field('name'),
+				floorArea: Number(field('floorArea').replace(',', '.')),
+				startDate: field('startDate'),
+				endDate: field('endDate') || null
+			},
+			field('roomId') || undefined
+		);
+		if (!result.ok) return fail(400, { roomError: result.message });
+		redirect(303, `/objekte/${params.id}/einheiten/${unit.id}#zimmer`);
+	},
 	delete: async ({ locals, params }) => {
 		const accountId = requireAccount(locals);
 		const unit = await getUnit(locals.db, accountId, params.unitId);

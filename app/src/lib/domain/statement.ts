@@ -128,6 +128,7 @@ export type LedgerCharge = {
 export type LedgerPayment = { rentPeriod?: IsoMonth | null; date: IsoDate; amount: number };
 
 export type StatementLease = {
+	roomId?: string | null;
 	/** Each lease can have its own beneficiary. Older inputs use the shared sender. */
 	recipient?: Pick<Landlord, 'iban' | 'bankName' | 'paymentHolder'>;
 	id: string;
@@ -286,6 +287,7 @@ export type WarningCode =
 	| 'estimated_reading'
 	| 'estimated_share'
 	| 'no_interim_reading'
+	| 'room_allocation'
 	| 'no_lease'
 	| 'vacancy_without_persons'
 	| 'heizkv_key'
@@ -1591,6 +1593,17 @@ export function computeStatement(
 	};
 
 	for (const occupancy of occupancies.values()) {
+		if (occupancy.leases.some((o) => o.lease.roomId && o.lease.unitIds[0] === occupancy.unit.id)) {
+			warn(ctx, {
+				code: 'room_allocation',
+				blocking: true,
+				unitId: occupancy.unit.id,
+				message:
+					'Für ' +
+					occupancy.unit.name +
+					' fehlt die Verteilung auf die einzelnen WG-Zimmer. Die Vorschau enthält nur die Wohnungsbeträge.'
+			});
+		}
 		if (occupancy.leases.length === 0) {
 			warn(ctx, {
 				code: 'no_lease',

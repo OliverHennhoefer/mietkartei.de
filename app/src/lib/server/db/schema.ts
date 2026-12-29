@@ -222,6 +222,26 @@ export const units = sqliteTable(
 	]
 );
 
+// A room belongs to exactly one physical apartment. The existing units.rooms is a count.
+export const unitRooms = sqliteTable(
+	'unit_rooms',
+	{
+		id: id(),
+		accountId: accountId(),
+		unitId: text('unit_id')
+			.notNull()
+			.references(() => units.id, { onDelete: 'no action' }),
+		name: text('name').notNull(),
+		floorArea: real('floor_area').notNull(),
+		startDate: text('start_date').notNull(),
+		endDate: text('end_date')
+	},
+	(table) => [
+		index('unit_rooms_account_idx').on(table.accountId),
+		index('unit_rooms_unit_idx').on(table.unitId)
+	]
+);
+
 /** Mieter: a party to a lease. */
 export const tenants = sqliteTable(
 	'tenants',
@@ -284,6 +304,7 @@ export const leases = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
+		roomId: text('room_id').references(() => unitRooms.id, { onDelete: 'no action' }),
 		/** A lease can override its property's rent account. */
 		rentBankAccountId: text('rent_bank_account_id').references(() => bankAccounts.id, {
 			onDelete: 'no action'
@@ -339,6 +360,7 @@ export const leases = sqliteTable(
 	(table) => [
 		index('leases_rent_bank_account_id_idx').on(table.rentBankAccountId),
 		index('leases_account_id_idx').on(table.accountId),
+		index('leases_room_id_idx').on(table.roomId),
 		index('leases_unit_id_idx').on(table.unitId),
 		index('leases_main_tenant_id_idx').on(table.mainTenantId)
 	]

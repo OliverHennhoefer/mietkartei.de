@@ -467,6 +467,27 @@ const leaseContext: ImportContext = {
 };
 
 describe('planImport: leases', () => {
+	it('matches named rooms before testing for a duplicate or conflicting lease', () => {
+		const rooms = ['Nord', 'Süd'].map((name) => ({
+			name,
+			id: name,
+			unitId: 'u1',
+			accountId: 'a',
+			floorArea: 12,
+			startDate: '2025-01-01',
+			endDate: null
+		}));
+		const csv = [
+			'Objekt;Einheit;Mieter;Beginn;Kaltmiete;WG-Zimmer',
+			...['Nord', 'Süd', 'West', '', 'Nord'].map(
+				(name) => 'Haus;EG links;Beispiel;01.01.2025;450;' + name
+			)
+		].join('\n');
+		const result = plan('leases', csv, { ...leaseContext, leases: [], rooms });
+		if (result.kind !== 'leases') throw new Error(result.kind);
+		expect(result.leases.map((l) => l.input.roomId)).toEqual(['Nord', 'Süd']);
+		expect(result.rows.filter((r) => r.reason)).toHaveLength(3);
+	});
 	it('resolves units and tenants by name, parses German amounts and dates and the ledger start', () => {
 		const csv = [
 			'Objekt;Einheit;Mieter;Beginn;Ende;Kaltmiete;Nebenkosten;Heizkosten;Kaution;Personen;Mietkonto ab;Anfangssaldo;Art',

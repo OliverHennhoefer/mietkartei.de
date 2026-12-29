@@ -14,6 +14,16 @@ Im Mietvertrag stehen die Beträge, die beim Einzug galten. Spätere Änderungen
 3. Trage **Beginn** und bei einem befristeten Vertrag das **Vertragsende** ein. Prüfe die **Art des Mietverhältnisses** und wähle das vereinbarte **Mietmodell**.
 4. Gehört eine Garage zum selben Vertrag, wähle sie unter **Weitere Einheiten**. Ihre Miete trägst du bei **Miete Garage/Stellplatz** ein. Die **Kaltmiete** der Wohnung gibst du ohne diesen Betrag an.
 
+## WG-Zimmer einzeln vermieten
+
+1. Öffne unter **Objekte** die Wohnung. Trage unter **Bearbeiten** ihre gesamte Wohnfläche ein.
+2. Wähle **WG-Zimmer → Zimmer anlegen**. Erfasse für jedes Zimmer die private Fläche. Die übrige Wohnfläche zählt als Gemeinschaftsfläche. Die Vermietbarkeit umfasst auch die Tage, an denen das Zimmer leer steht.
+3. Lege für jedes Zimmer einen eigenen Vertrag an. Wähle unter **Mietgegenstand** das Zimmer. Jeder Vertrag hat sein eigenes Mietkonto und seine eigene Kaution.
+
+Du kannst verschiedene Zimmer gleichzeitig vermieten. Ein Vertrag über die ganze Wohnung belegt alle Zimmer. Der letzte Vertragstag zählt noch mit. Die Spalte **WG-Zimmer** im Import von Mietverträgen und Zahlungen bezieht sich auf den Namen eines bereits erfassten Zimmers.
+
+Die Freigabe der Betriebskostenabrechnung ist für Verträge über einzelne Zimmer gesperrt, bis deren Kostenanteile berechnet werden können.
+
 ## Mehrere Hauptmieter in einem Vertrag
 
 Unterschreiben zum Beispiel drei Mitglieder einer WG gemeinsam, wähle alle drei unter **Mieter** aus. Bei einem neuen Vertrag sind zunächst alle als **Hauptmieter** markiert. Entferne den Haken bei Personen, die du nicht als Hauptmieter anschreiben willst. Die Reihenfolge spielt keine Rolle. Die WG hat eine gemeinsame Miete, ein Mietkonto und eine Kaution.

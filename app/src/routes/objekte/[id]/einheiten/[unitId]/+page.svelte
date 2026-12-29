@@ -12,6 +12,13 @@
 
 	let { data, form }: PageProps = $props();
 
+	const currentRooms = $derived(
+		data.rooms.filter((r) => r.startDate <= data.today && (!r.endDate || r.endDate >= data.today))
+	);
+	const whole = $derived(data.leases.some((l) => l.active && (!l.main || !l.roomId)));
+	const occupied = $derived(
+		currentRooms.filter((r) => data.leases.some((l) => l.active && l.roomId === r.id)).length
+	);
 	const vacant = $derived(!data.leases.some((lease) => lease.active));
 	// The running lease ends and no later one follows: time to look for the next tenant.
 	const ending = $derived(
@@ -59,7 +66,10 @@
 		<dd>{data.unit.rooms === null ? '–' : formatNumber(data.unit.rooms)}</dd>
 		<dt>Belegung</dt>
 		<dd>
-			{#if vacant}<Badge tone="warning">Leerstand</Badge>{:else}<Badge tone="success"
+			{#if currentRooms.length && !whole}<Badge
+					tone={occupied === currentRooms.length ? 'success' : 'warning'}
+					>{occupied} von {currentRooms.length} Zimmern vermietet</Badge
+				>{:else if vacant}<Badge tone="warning">Leerstand</Badge>{:else}<Badge tone="success"
 					>Vermietet</Badge
 				>{/if}
 		</dd>
@@ -70,6 +80,95 @@
 	</dl>
 </div>
 
+{#snippet roomForm(room?: PageProps['data']['rooms'][number])}
+	<form method="POST" action="?/room" class="card">
+		{#if room}<input type="hidden" name="roomId" value={room.id} />{/if}
+		<label
+			>Zimmername<input
+				name="name"
+				required
+				maxlength="80"
+				placeholder="Zimmer 1"
+				value={room?.name ?? ''}
+			/></label
+		>
+		<label
+			>Eigene Wohnfläche in m²<input
+				name="floorArea"
+				required
+				inputmode="decimal"
+				value={room?.floorArea ?? ''}
+			/></label
+		>
+		<label
+			>Vermietbar ab<input
+				type="date"
+				name="startDate"
+				required
+				value={room?.startDate ?? data.today.slice(0, 4) + '-01-01'}
+			/></label
+		>
+		<label
+			>Vermietbar bis (optional)<input
+				type="date"
+				name="endDate"
+				value={room?.endDate ?? ''}
+			/></label
+		>
+		<button class="button" type="submit"
+			>{room ? 'Änderungen speichern' : 'Zimmer speichern'}</button
+		>
+	</form>
+{/snippet}
+{#if data.unit.kind === 'apartment'}
+	<section id="zimmer">
+		<h2>WG-Zimmer</h2>
+		{#if form?.roomError}<p role="alert">{form.roomError}</p>{/if}
+		{#if !data.unit.floorArea}<p>
+				<a href="{base}/bearbeiten">Wohnfläche eintragen</a>, um einzelne Zimmer zu vermieten.
+			</p>
+		{:else}
+			{#if data.rooms.length}
+				<p>
+					Gemeinsam genutzte Fläche heute: {formatArea(
+						data.unit.floorArea - currentRooms.reduce((sum, r) => sum + r.floorArea, 0)
+					)}. Sie ergibt sich aus der Wohnfläche abzüglich der einzelnen Zimmer.
+				</p>
+				{#each data.rooms as room (room.id)}
+					{@const active = data.leases.find((l) => l.active && l.roomId === room.id)}
+					<div class="card">
+						<h3>{room.name} · {formatArea(room.floorArea)}</h3>
+						<p>
+							Vermietbar ab {formatDate(room.startDate)}{room.endDate
+								? ' bis ' + formatDate(room.endDate)
+								: ''}
+						</p>
+						{#if !currentRooms.includes(room)}<Badge>Außerhalb der Laufzeit</Badge>
+						{:else if whole}<Badge tone="success">Ganze Wohnung vermietet</Badge>
+						{:else if active}<a href="/vertraege/{active.id}"
+								>{leaseTenantName(active.tenants) || 'Vertrag ansehen'}</a
+							>
+						{:else}<Badge tone="warning">Leerstand</Badge>{/if}
+						<p>
+							<a href="/vertraege/neu?unitId={data.unit.id}&roomId={room.id}"
+								>Mietvertrag für {room.name} anlegen</a
+							>
+						</p>
+						<details><summary>Zimmer bearbeiten</summary>{@render roomForm(room)}</details>
+					</div>
+				{/each}
+			{/if}
+			<details>
+				<summary>Zimmer anlegen</summary>
+				<p>
+					Erfasse nur die privat genutzte Fläche. Küche, Bad und Flur zählen zur gemeinsamen Fläche.
+					Die Vermietbarkeit umfasst auch Leerstände zwischen Verträgen.
+				</p>
+				{@render roomForm()}
+			</details>
+		{/if}
+	</section>
+{/if}
 <h2>Mietverträge</h2>
 {#if data.leases.length === 0}
 	<p>Auf dieser Einheit liegt noch kein Mietvertrag.</p>
@@ -98,7 +197,13 @@
 							seit {formatDate(lease.startDate)}
 							{#if lease.endDate}bis {formatDate(lease.endDate)}{/if}
 						</td>
-						<td>{lease.main ? 'Haupteinheit' : 'Mitvermietet'}</td>
+						<td
+							>{lease.roomId && lease.main
+								? data.rooms.find((r) => r.id === lease.roomId)?.name
+								: lease.main
+									? 'Haupteinheit'
+									: 'Mitvermietet'}</td
+						>
 						<td>
 							<LeaseStatus
 								status={lease.active ? 'active' : lease.upcoming ? 'upcoming' : 'ended'}
