@@ -720,7 +720,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_statement',
-		description: `Returns one operating cost statement with its full result per lease and cost item, and the warnings that block its approval. ${AMOUNTS}`,
+		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. Draft paymentPreviews show each claim (justifiedAmount if lateApprovalJustified applies) and the destination for positive claims. Use recipientVersion when approving. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/statements/{id}',
 		scope: 'read',

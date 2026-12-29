@@ -144,13 +144,19 @@ Ein neu abgerufenes PDF und ein etwaiger GiroCode berücksichtigen den verbleibe
 
 Ein Guthaben steht nach der Freigabe als Gutschrift auf dem Mietkonto. Verrechnet der Mieter es mit der nächsten Miete, ist nichts weiter zu tun. Überweist du es ihm, ordnest du die Überweisung unter **Bank** als Miete seinem Mietvertrag zu; mietkartei schlägt den Vertrag vor, wenn der Betrag genau dem Guthaben entspricht. Ohne Kontoauszüge buchst du sie im Mietkonto unter **Zahlung buchen** als Rückzahlung.
 
-Eine Nachzahlung wird 30 Tage nach Zugang fällig. Ist ein Mietkonto zugeordnet, steht neben der Nachzahlung ein GiroCode. Der Mieter scannt ihn mit seiner Banking-App, Empfänger, Betrag und Verwendungszweck sind dann schon ausgefüllt. Weil der Verwendungszweck die Einheit und den Namen des Mieters nennt, ordnet der Bankabgleich die Zahlung von selbst zu.
+Eine Nachzahlung wird 30 Tage nach Zugang fällig. Unter **Zahlungswege im PDF** siehst du vor der Freigabe den Betrag, den Kontoinhaber und die IBAN für jede Überweisung. Bei einem Mieterwechsel erkennst du die Abrechnung an der Einheit, dem Namen und dem Nutzungszeitraum. Nach Ablauf der Abrechnungsfrist kann der verlangte Betrag kleiner sein als das rechnerische Ergebnis. Prüfe auch die Auswirkung von **Verspätung nicht zu vertreten**, falls das auf dich zutrifft.
+
+Der GiroCode füllt in der Banking-App des Mieters Empfänger, IBAN, Betrag und Verwendungszweck aus. Ist etwa der Name des Kontoinhabers zu lang für einen GiroCode, enthält das PDF die vollständigen Überweisungsdaten ohne Code. Der Verwendungszweck mit Einheit und Mietername hilft beim Bankabgleich.
 
 ### Mietkonto für Überweisungen
 
 Unter **Bank → Konten** legst du als Kontoinhaber die Bankverbindungen an. Wähle beim Objekt unter **Einheiten → Mietkonto für Überweisungen** das passende Konto aus. Soll ein Mieter auf ein anderes Konto zahlen, wähle es in der **Übersicht** seines Mietvertrags. Diese Auswahl hat Vorrang. Bei nur einem Konto verwendet mietkartei es automatisch.
 
-Ohne eindeutige Zuordnung erscheint vor dem Erstellen ein Hinweis. Der Brief enthält dann weder IBAN noch GiroCode. Die Zuordnung gilt auch für Mahnungen und Restforderungen nach einer Kautionsabrechnung. Der GiroCode nennt den Kontoinhaber als Empfänger. Der Absender bleibt der Vermieter aus dem Profil.
+Fehlt ein eindeutiges Mietkonto oder der Kontoinhaber, siehst du alle betroffenen Mietverträge zusammen. Als Kontoinhaber kannst du direkt ein Mietkonto anlegen, es zuordnen oder den Empfängernamen prüfen. Auch eine ungültige IBAN oder ein Name, den das PDF nur mit anderen Zeichen drucken könnte, führt zu einem Hinweis.
+
+Du kannst die Abrechnung trotzdem freigeben. Im PDF stehen dann der Betrag und die Frist mit der Bitte, den Zahlungsweg mit dir abzustimmen. Es enthält keine Überweisungsaufforderung, IBAN oder GiroCode. Die Buchungen auf den Mietkonten bleiben gleich.
+
+Ändern sich die Zahlungsangaben vor der Freigabe, lade den Entwurf neu und prüfe sie erneut. Eine spätere Änderung des Mietkontos ändert den Zahlungsweg in einer bereits freigegebenen Fassung nicht. Eine Korrektur nutzt die aktuelle Zuordnung. Sie gilt auch für Mahnungen und Restforderungen nach einer Kautionsabrechnung. Der Absender bleibt der Vermieter aus dem Profil.
 
 Beim Update und beim Einlesen einer älteren Sicherung übernimmt mietkartei eine bisher im Profil gespeicherte IBAN unter **Bank → Konten**. Ist die IBAN dort schon vorhanden, bleiben die Kontodaten erhalten. Fehlte im Profil der Name, klicke auf die Bankverbindung und ergänze den Kontoinhaber. Bis dahin bleiben IBAN und GiroCode im Schreiben leer. Prüfe bei mehreren Konten die Zuordnung vor dem ersten Schreiben.
 

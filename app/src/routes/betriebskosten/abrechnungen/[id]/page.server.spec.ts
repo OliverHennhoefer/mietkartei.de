@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { printedRecipient } from '#lib/domain/statement-recipient.ts';
 import type { LeaseStatement } from '#lib/domain/statement.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { statementResults } from '#lib/server/db/schema.ts';
+import { bankAccounts, costItems, rentCharges, statementResults } from '#lib/server/db/schema.ts';
 import { dismissHints } from '#lib/server/hints.ts';
-import { createStatement } from '#lib/server/statements.ts';
+import { createStatement, type StatementView } from '#lib/server/statements.ts';
 import {
 	contextA,
 	contextB,
+	managerA,
 	outcome,
 	ownerA,
 	routeEvent,
@@ -75,6 +76,67 @@ describe('abrechnungen/[id]', () => {
 		for (const action of ['approve', 'delete', 'correct', 'deliver'] as const) {
 			expect(await act(action, {}, other.id), action).toMatchObject({ error: 404 });
 		}
+	});
+
+	it('protects the owner’s repair link and rejects stale payment instructions before booking', async () => {
+		const read = async (user = ownerA) => {
+			const loaded = await outcome(() =>
+				load(routeEvent(db, { params: { id: statementId }, user }))
+			);
+			return (loaded as { data: { view: StatementView } }).data.view;
+		};
+		await db.update(costItems).set({ amount: 300000 });
+		const noBank = await read();
+		const bank = {
+			id: 'migrated-bank',
+			accountId: 'a',
+			name: 'Mieten',
+			iban: 'DE89370400440532013000',
+			holder: ''
+		};
+		await db.insert(bankAccounts).values(bank);
+		const manual = await read();
+		expect(manual.paymentPreviews[leaseId].destination).toEqual({
+			kind: 'manual',
+			issue: 'holder'
+		});
+		expect(manual.result.leases[0].paymentSource).toMatchObject({
+			kind: 'single',
+			bankId: bank.id
+		});
+		for (const user of [managerA, { ...managerA, role: 'viewer' as const }]) {
+			expect(JSON.stringify(await read(user))).not.toContain(bank.id);
+		}
+		await db.update(bankAccounts).set({ holder: 'Klara Beispiel' });
+		const first = await read();
+		expect(first.paymentPreviews[leaseId].destination).toEqual({
+			kind: 'transfer',
+			holder: 'Klara Beispiel',
+			iban: bank.iban
+		});
+		await db.update(bankAccounts).set({ holder: 'Erika Muster' });
+		const renamed = await read();
+		await db.update(bankAccounts).set({ iban: 'DE02120300000000202051' });
+		for (const old of [noBank, manual, first, renamed]) {
+			expect(await act('approve', { recipientVersion: old.recipientVersion! })).toMatchObject({
+				fail: 400,
+				data: { message: expect.stringContaining('Zahlungsangaben') }
+			});
+		}
+		expect(await db.select().from(statementResults)).toEqual([]);
+		expect(
+			await db.select().from(rentCharges).where(eq(rentCharges.kind, 'statement_balance'))
+		).toEqual([]);
+		const current = await read();
+		expect(await act('approve', { recipientVersion: current.recipientVersion! })).toEqual({
+			data: { approved: true }
+		});
+		const [frozen] = await db.select().from(statementResults);
+		expect(frozen.result).not.toContain(bank.id);
+		expect(JSON.parse(frozen.result)).toMatchObject({
+			paymentRoute: 'transfer',
+			landlord: { paymentHolder: 'Erika Muster', iban: 'DE02120300000000202051' }
+		});
 	});
 
 	it('marks the Hinweise the user closed', async () => {

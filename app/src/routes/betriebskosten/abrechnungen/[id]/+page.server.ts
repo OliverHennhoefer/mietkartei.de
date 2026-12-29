@@ -17,7 +17,9 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const accountId = requireAccount(locals);
-	const view = await getStatement(locals.db, accountId, params.id);
+	const view = await getStatement(locals.db, accountId, params.id, {
+		bankLinks: requireUser(locals).role === 'owner'
+	});
 	if (!view) error(404, 'Diese Abrechnung gibt es nicht.');
 	const receipts = await receiptCount(locals.db, accountId, view.result.property.items);
 	// Closed Hinweise stay closed in a correction of the same year as long as their text holds.

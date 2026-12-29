@@ -605,12 +605,12 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'approve_statement',
 		description:
-			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. A statement later than twelve months after the period (§ 556 Abs. 3 BGB) needs lateApprovalJustified.',
+			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. Review get_statement.paymentPreviews first. A late residential claim is limited unless lateApprovalJustified applies (§ 556 Abs. 3 BGB).',
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),
 			recipientVersion: text(
-				'From get_statement. Required for any recipient with a reviewReason.',
+				'Send the recipientVersion from get_statement to reject changed parties, addresses or payment instructions. Required for any recipient with a reviewReason.',
 				64
 			),
 			confirmedRecipientIds: ids(

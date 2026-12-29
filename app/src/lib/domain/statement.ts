@@ -16,6 +16,7 @@ import {
 } from '../dates';
 import { leaseTenantName, type PartyRoles } from './addressee';
 import { trackedFrom } from './charges';
+import { paymentDestination, type PaymentSource } from './statement-payment';
 import { formatArea, formatNumber } from '../format';
 import { meterKindLabels } from '../labels';
 import { distributeCents, formatCents, proRata } from '../money';
@@ -132,6 +133,7 @@ export type LedgerPayment = { rentPeriod?: IsoMonth | null; date: IsoDate; amoun
 export type StatementLease = {
 	/** Each lease can have its own beneficiary. Older inputs use the shared sender. */
 	recipient?: Pick<Landlord, 'iban' | 'bankName' | 'paymentHolder'>;
+	paymentSource?: PaymentSource;
 	id: string;
 	kind: LeaseKind;
 	startDate: IsoDate;
@@ -418,6 +420,9 @@ export type LeaseStatement = {
 	endedOn?: IsoDate;
 	/** The landlord explicitly approved this recipient after the lease ended. */
 	recipientConfirmed?: boolean;
+	paymentSource?: PaymentSource;
+	/** Absent on old letters, whose payment instructions retain the original wording. */
+	paymentRoute?: 'manual' | 'transfer';
 	property: { name: string; street: string; postalCode: string; city: string };
 	period: { start: IsoDate; end: IsoDate; days: number };
 	landlord: Landlord;
@@ -1535,18 +1540,24 @@ export type ApprovalOptions = {
  * the statement reached the tenant, so it has no due date yet; a credit is due 30 days after the
  * approval.
  */
+export function approvalClaim(lease: LeaseStatement, options: ApprovalOptions = {}): number {
+	const excluded =
+		lease.late && lease.leaseKind === 'residential' && !options.lateApprovalJustified;
+	const due = lease.balance - lease.unpaidPrepayments;
+	const posting = excluded ? Math.min(due, options.previousPosting ?? 0) : due;
+	return posting + lease.unpaidPrepayments;
+}
+
 export function approveLease(
 	lease: LeaseStatement,
 	approvedOn: IsoDate,
 	options: ApprovalOptions = {}
 ): LeaseStatement {
-	const excluded =
-		lease.late && lease.leaseKind === 'residential' && !options.lateApprovalJustified;
-	const due = lease.balance - lease.unpaidPrepayments;
-	const posting = excluded ? Math.min(due, options.previousPosting ?? 0) : due;
-	const posted = posting + lease.unpaidPrepayments;
+	const posted = approvalClaim(lease, options);
 	return {
 		...lease,
+		paymentRoute: paymentDestination(lease.landlord, lease.paymentSource).kind,
+		paymentSource: undefined,
 		// Editing links are for the draft only. A frozen letter is independent of live tenants.
 		tenants: lease.tenants.map((tenant) => ({ ...tenant, id: undefined })),
 		recipientConfirmed: options.recipientConfirmed || undefined,
@@ -2240,6 +2251,7 @@ export function computeStatement(
 			},
 			period: { start: period.start, end: period.end, days: periodDays },
 			landlord: lease.recipient ? { ...input.landlord, ...lease.recipient } : input.landlord,
+			paymentSource: lease.paymentSource,
 			tenants: lease.tenants,
 			units: units.map((unit) => ({ id: unit.id, name: unit.name, floorArea: unit.floorArea })),
 			occupancy: {

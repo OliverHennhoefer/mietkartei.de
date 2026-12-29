@@ -84,7 +84,13 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	const year = Number(today.slice(0, 4)) - 1;
 	const start = `${year}-01-01`;
 	const end = `${year}-12-31`;
+	const {
+		ids: [rentBankAccountId]
+	} = await seedRows(page.request, 'bankAccounts', [
+		{ name: `Mietkonto ${suffix}`, holder: '', iban: 'NL91ABNA0417164300', fromProfile: true }
+	]);
 	const { propertyId, leaseId } = await seedLease(page.request, {
+		property: { rentBankAccountId },
 		unit: { name: `Wohnung EG ${suffix}`, floorArea: 72.5 },
 		lease: { startDate: start, persons: 2 }
 	});
@@ -127,6 +133,13 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await expect(lease).toContainText('Geleistete Vorauszahlungen 2.200,00 €');
 	await expect(lease).toContainText('Nachzahlung 800,00 €');
 	await expect(lease).toContainText('Darin 200,00 € nicht geleistete Vorauszahlungen');
+	const review = page.getByRole('region', { name: 'Zahlungswege im PDF' });
+	await expect(review).toContainText('Der Kontoinhaber fehlt.');
+	await expect(review).toContainText(`800,00 € · Wohnung EG ${suffix}`);
+	await expect(review.getByRole('link', { name: 'Kontoinhaber prüfen' })).toHaveAttribute(
+		'href',
+		`/bank/konten?bearbeiten=${rentBankAccountId}`
+	);
 	// The non-allocable item is listed, but not allocated.
 	await expect(page.getByRole('table', { name: 'Belege' })).toContainText('nicht umlagefähig');
 
@@ -163,6 +176,8 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	expect(text).toContain('haben Sie 200,00 € nicht geleistet');
 	expect(text).toContain('geleistete Vorauszahlungen 2.200,00 €: Nachzahlung 800,00 €');
 	expect(text).toContain('innerhalb von 30 Tagen nach Zugang dieser Abrechnung');
+	expect(text).toContain('Bitte stimmen Sie den Zahlungsweg mit uns ab.');
+	expect(text).not.toMatch(/IBAN|überweisen|GiroCode/);
 	// The PDF route answers 404 for a lease that is not part of the statement.
 	const foreign = await page.request.get(
 		`/betriebskosten/abrechnungen/${statementId}/pdf/does-not-exist`
@@ -200,8 +215,32 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	);
 	await expect(lease).toContainText('Nachzahlung 300,00 €');
 
+	// A correction takes current bank details. Completing them in another tab invalidates
+	// the review, and does not change the first letter.
+	const repair = await review
+		.getByRole('link', { name: 'Kontoinhaber prüfen' })
+		.getAttribute('href');
+	const bank = await page.context().newPage();
+	await bank.goto(repair!);
+	const dialog = bank.getByRole('dialog', { name: `Mietkonto ${suffix}` });
+	await dialog.getByLabel('Kontoinhaber').fill('Erika Muster');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(dialog).toHaveCount(0);
+	await bank.close();
+	page.once('dialog', (confirmation) => confirmation.accept());
+	await page.getByRole('button', { name: /^Freigeben: / }).click();
+	await expect(page.getByText(/Zahlungsangaben haben sich geändert/)).toBeVisible();
+	await page.reload();
+	await expect(review).toContainText('Überweisung an Erika Muster · IBAN NL91 ABNA 0417 1643 00');
+	await expect(review).toContainText('300,00 €');
 	// Approving the correction reverses the 600 € and posts 300 − 200 = 100 € in one batch.
 	await approve(page);
+	expect(
+		await pdfOf(page, `/betriebskosten/abrechnungen/${correctionId}/pdf/${leaseId}`)
+	).toContain('an Erika Muster (IBAN NL91 ABNA 0417 1643 00).');
+	expect(
+		await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${leaseId}`)
+	).not.toContain('IBAN');
 	await expect(page.getByText('Freigegeben', { exact: true })).toBeVisible();
 	await page.goto(
 		`/vertraege/${leaseId}/mietkonto?from=${today.slice(0, 7)}&to=${due.slice(0, 7)}`
