@@ -1,12 +1,21 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBankAccount } from '#lib/server/bank/accounts.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { fingerprintRows } from '#lib/domain/bank-matching.ts';
-import { accounts, bankConnections, bankTransactions } from '#lib/server/db/schema.ts';
+import {
+	accounts,
+	bankConnections,
+	bankTransactions,
+	equipment,
+	tenants
+} from '#lib/server/db/schema.ts';
 import { createPayment, postCharge } from '#lib/server/ledger.ts';
+import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
+import { approveStatement, setDelivered } from '#lib/server/statements.ts';
 import {
 	contextA,
+	managerA,
 	outcome,
 	routeEvent,
 	seedLease,
@@ -69,40 +78,134 @@ describe('start page', () => {
 		expect(await run(load)).toMatchObject({ redirect: '/aufgaben' });
 	});
 
-	it('shows the first-run checklist until there is a lease and a bank account', async () => {
+	it('keeps reminders during setup and finishes the checklist with the first lease', async () => {
 		expect(await run(loadTasks)).toMatchObject({
 			data: {
 				firstRun: {
 					properties: false,
 					units: false,
-					leases: false,
-					bankAccounts: false,
+					offerBankAccount: true,
 					firstPropertyId: null
-				}
+				},
+				upcoming: [],
+				reminders: []
 			}
 		});
 		const { propertyId, unitId } = await seedUnit(db, 'a');
-		await seedLease(db, 'a', unitId);
-		expect(await run(loadTasks)).toMatchObject({
+		await db.insert(equipment).values({
+			id: 'lift',
+			accountId: 'a',
+			propertyId,
+			name: 'Aufzug',
+			kind: 'lift',
+			contractReviewOn: '2026-03-09'
+		});
+		const upcoming = [{ overdue: true, href: `/objekte/${propertyId}/wartung#geraet-lift` }];
+		expect(await run(loadTasks, { user: managerA })).toMatchObject({
 			data: {
 				firstRun: {
 					properties: true,
-					leases: true,
-					bankAccounts: false,
+					units: true,
+					offerBankAccount: false,
 					firstPropertyId: propertyId
-				}
+				},
+				upcoming,
+				reminders: []
 			}
 		});
-		await createBankAccount(db, contextA, {
-			name: 'Mietkonto',
-			iban: 'DE02120300000000202051',
-			bic: null,
-			holder: 'Oliver'
+		expect(await run(loadTasks, { user: { ...managerA, role: 'viewer' } })).toMatchObject({
+			data: { firstRun: null, upcoming, reminders: [] }
 		});
-		expect(await run(loadTasks)).toMatchObject({ data: { firstRun: null } });
+		await seedLease(db, 'a', unitId, { startDate: '2026-04-01', securityDeposit: 0 });
+		expect(await run(loadTasks)).toMatchObject({
+			data: { firstRun: null, upcoming, reminders: [] }
+		});
 	});
 
-	it('reminds of arrears and statements not loaded, lists vacant units, the account’s own only', async () => {
+	it('shows the draft and all four deliveries of the mieterwechsel example without a bank account', async () => {
+		vi.setSystemTime(new Date('2026-12-29T10:00:00Z'));
+		const id = (await createReferenceData(db, contextA, referenceCase('mieterwechsel')!))!;
+		const href = `/betriebskosten/abrechnungen/${id}`;
+		const cookies = new Map<string, string>();
+		const dashboard = () => run(loadTasks, { cookies });
+		expect(await dashboard()).toMatchObject({
+			data: {
+				firstRun: null,
+				open: [],
+				reminders: [],
+				upcoming: [{ date: '2026-12-31', title: 'Betriebskostenabrechnung 2025', href }]
+			}
+		});
+
+		// The tenant who moved out receives the statement at her new address.
+		await db
+			.update(tenants)
+			.set({ street: 'Am See 2', postalCode: '01067', city: 'Dresden' })
+			.where(and(eq(tenants.accountId, 'a'), eq(tenants.lastName, 'Schulz')));
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toMatchObject({ ok: true });
+		const deliveries = (await listDeadlines(db, 'a')).filter((row) => row.kind === 'statement');
+		expect(deliveries).toHaveLength(4);
+		const links = deliveries.map(({ leaseId, detail }) => ({
+			href: `${href}#zustellung-${leaseId}`,
+			title: 'Betriebskostenabrechnung 2025 zustellen',
+			detail
+		}));
+		expect(new Set(links.map((link) => link.href)).size).toBe(4);
+		expect(await dashboard()).toMatchObject({ data: { upcoming: links, reminders: [] } });
+
+		// Different reminders for two tenants in the same statement must remain independent.
+		await run(loadDeadlines, { url: '/fristen?zeitraum=1', cookies });
+		await run(deadlineActions.save, {
+			form: { occurrence: occurrence(deliveries[0]), hidden: 'on' }
+		});
+		await run(deadlineActions.save, {
+			form: { occurrence: occurrence(deliveries[1]), remindOn: '2027-02-01' }
+		});
+		expect(
+			await setDelivered(db, contextA, id, deliveries[2].leaseId!, '2026-12-29')
+		).toMatchObject({ ok: true });
+		vi.setSystemTime(new Date('2027-01-02T10:00:00Z'));
+		expect(await dashboard()).toMatchObject({
+			data: { months: '1', upcoming: [{ ...links[3], overdue: true }], reminders: [] }
+		});
+	});
+
+	it('distinguishes unrecorded payments, manual arrears and amounts not yet due', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, {
+			startDate: '2026-03-01',
+			securityDeposit: 0
+		});
+		const href = '/mietkonto?filter=rueckstaende';
+		vi.setSystemTime(new Date('2026-03-02T10:00:00Z'));
+		expect(await run(loadTasks)).toMatchObject({ data: { firstRun: null, reminders: [] } });
+		vi.setSystemTime(new Date('2026-03-10T10:00:00Z'));
+		expect(await run(loadTasks)).toMatchObject({
+			data: {
+				reminders: [
+					{ title: 'Zahlungseingänge bei 1\u00a0Mietvertrag prüfen', amount: 80000, href }
+				]
+			}
+		});
+		const pay = (amount: number) =>
+			createPayment(db, contextA, {
+				leaseId,
+				date: '2026-03-08',
+				amount,
+				source: 'manual',
+				note: null
+			});
+		await pay(75000);
+		expect(await run(loadTasks)).toMatchObject({
+			data: { reminders: [{ title: 'Rückstände bei 1\u00a0Mietvertrag', amount: 5000, href }] }
+		});
+		await pay(5000);
+		expect(await run(loadTasks)).toMatchObject({ data: { reminders: [] } });
+	});
+
+	it('shows what to check on an empty bank account and lists only the account’s own vacant units', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		await seedUnit(db, 'a', { name: 'Leer', propertyName: 'Zweites' });
 		await seedLease(db, 'a', unitId, { startDate: '2026-01-01' });
@@ -119,7 +222,11 @@ describe('start page', () => {
 		expect(result).toMatchObject({
 			data: {
 				reminders: [
-					{ kind: 'arrears', title: 'Rückstände bei 1\u00a0Mietvertrag', amount: 240000 },
+					{
+						kind: 'arrears',
+						title: 'Zahlungseingänge bei 1\u00a0Mietvertrag prüfen',
+						amount: 240000
+					},
 					{
 						kind: 'bank_import',
 						title: 'Kontoauszug laden: Mietkonto',
@@ -205,6 +312,10 @@ describe('start page reminders', () => {
 				href: `/bank/konten/${expired}/abruf`
 			})
 		]);
+
+		expect(await run(loadTasks, { user: managerA })).toMatchObject({
+			data: { reminders: [{ kind: 'arrears' }] }
+		});
 
 		// An account BANK_SYNC_EMAILS leaves out fetches nothing, so both need their statements.
 		env.BANK_SYNC_EMAILS = 'familie@example.org';
@@ -424,7 +535,17 @@ describe('mietkonto', () => {
 		const tenantId = await seedTenant(db, 'a');
 		const leaseId = await seedLease(db, 'a', unitId, {
 			tenantIds: [tenantId],
-			startDate: '2026-03-01'
+			startDate: '2026-02-01'
+		});
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2026-02-02',
+			amount: 80000,
+			source: 'manual',
+			note: null
+		});
+		expect(await run(loadTasks)).toMatchObject({
+			data: { reminders: [{ title: 'Rückstände bei 1\u00a0Mietvertrag' }] }
 		});
 		const bank = await createBankAccount(db, contextA, {
 			name: 'Mieten',
@@ -464,6 +585,17 @@ describe('mietkonto', () => {
 		});
 		// After due date (overdue > 0).
 		vi.setSystemTime(new Date('2026-03-10T10:00:00Z'));
+		expect(await run(loadTasks)).toMatchObject({
+			data: {
+				reminders: [
+					{
+						title: 'Zahlungseingänge bei 1\u00a0Mietvertrag prüfen',
+						href: '/mietkonto?filter=rueckstaende'
+					},
+					{ kind: 'bank', href: '/bank' }
+				]
+			}
+		});
 		expect(await run(loadBalances)).toMatchObject({
 			data: {
 				rows: [

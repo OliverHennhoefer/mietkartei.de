@@ -18,10 +18,6 @@ function openTask(page: Page, title: string) {
 }
 
 test('shows the deadlines of a lease that ends next month', async ({ page }) => {
-	// The dashboard shows deadlines once both a lease and a bank account exist.
-	await seedRows(page.request, 'bankAccounts', [
-		{ name: `Fristenkonto ${suffix}`, holder: 'Erika Muster', iban: `DE01${suffix}` }
-	]);
 	const endDate = addMonths(today(), 1);
 	await seedLease(page.request, {
 		property: { name: propertyName },

@@ -569,7 +569,7 @@
 
 		{#if !draft && frozen}
 			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
-			<div class="row between lease-actions">
+			<div id="zustellung-{lease.leaseId}" class="row between lease-actions">
 				<span class="row">
 					<PreviewLink
 						class="button secondary small"
