@@ -1,6 +1,7 @@
 import { matchingFieldIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
+import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
@@ -278,8 +279,7 @@ const ledgerOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'create_tenant_portal_link',
-		description:
-			'Creates the link to the Mieterportal of a lease, where the tenants see shared documents and report meter readings and damage. Answers linkUrl; an older link stops working.',
+		description: `Creates the link to the Mieterportal of a lease, where tenants see shared documents and report meter readings and damage. Returns linkUrl and replaces any earlier link. Refused after the last day of access, ${PORTAL_MONTHS_AFTER_END} months after the lease ends.`,
 		path: '/leases/{id}/portal',
 		fields: { id: leaseId },
 		required: ['id'],
