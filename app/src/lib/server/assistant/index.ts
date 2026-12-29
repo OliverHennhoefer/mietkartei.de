@@ -491,7 +491,7 @@ export function appPages(): string {
  * in the chat that is never the way to the account's data.
  */
 const EXTERNAL_RULE =
-	'- Verweise nie auf andere KI-Assistenten (etwa Claude oder ChatGPT) oder den MCP-Server, um Fragen zum Konto zu beantworten. Erkläre deren Einrichtung nur, wenn der Nutzer ausdrücklich danach fragt.';
+	'- Verweise nie auf andere KI-Assistenten (etwa Gemini, Claude oder ChatGPT) oder den MCP-Server, um Fragen zum Konto zu beantworten. Erkläre deren Einrichtung nur, wenn der Nutzer ausdrücklich danach fragt.';
 
 /** What the model may do in the account, as rules of the system prompt. */
 function roleRules(role: AssistantRole): string {

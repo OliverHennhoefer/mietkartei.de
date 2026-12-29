@@ -10,6 +10,16 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.22.1] - 2026-12-29
+
+### Geändert
+
+- Die Hinweise zur KI-Anbindung unter **Aufgaben**, im Hilfe-Assistenten, in der Dokumentation sowie auf der Start- und Preisseite nennen neben Claude und ChatGPT jetzt auch **Gemini**. Die Startseite zeigt wieder den kompakten Einstieg mit Demo- und Preis-Link, bereinigt die Link-Unterstreichung am Pfeil und trennt die kostenlose Docker-/NAS-Variante in der Preisübersicht klar vom eigenen Cloudflare-Konto ([#621](https://github.com/OliverHennhoefer/mietkartei.de/pull/621)).
+
+### Behoben
+
+- Für **0.22.0** wurde nach einem fehlgeschlagenen Browser-Test kein versioniertes Docker-Image veröffentlicht und `app.mietkartei.de` blieb auf **0.21.0**. Mit **0.22.1** erscheinen das Docker-Image (`0.22.1`, `0.22`, `stable`) und die Änderungen aus **0.22.0** vollständig. Wenn du mietkartei mit Docker oder auf einem NAS betreibst, kannst du direkt von **0.21.0** auf **0.22.1** aktualisieren. Sichere vorher deine Datenbank und dein Dokumentenverzeichnis.
+
 ## [0.22.0] - 2026-12-29
 
 ### Neu
@@ -508,7 +518,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.19.0...v0.20.0
