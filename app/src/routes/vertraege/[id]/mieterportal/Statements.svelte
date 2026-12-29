@@ -1,33 +1,54 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Money from '#lib/components/Money.svelte';
-	import { formatDate, formatDateTime } from '#lib/dates.ts';
-	import { inquiryLabels } from '#lib/domain/tenant-portal.ts';
+	import { formatDate, formatDateTime, today } from '#lib/dates.ts';
+	import { inquiryLabels, portalLinkStatus } from '#lib/domain/tenant-portal.ts';
 	import { pluralize } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
+	const portal = $derived(page.data as Pick<PageProps['data'], 'lease' | 'link'>);
+	const requested = $derived(page.url.searchParams.get('abrechnung'));
+
 	let {
 		statements,
+		expired,
 		viewer,
-		form
-	}: { statements: PageProps['data']['statements']; viewer: boolean; form: PageProps['form'] } =
-		$props();
+		form,
+		statementQuery
+	}: {
+		statements: PageProps['data']['statements'];
+		expired: boolean;
+		viewer: boolean;
+		form: PageProps['form'];
+		statementQuery: string;
+	} = $props();
 </script>
 
 <h2 id="abrechnungen">Abrechnungen im Mieterportal</h2>
 <p class="muted small">
-	Jede Freigabe und jede Antwort gilt für alle Personen mit dem Link zu diesem Mietvertrag. Bei
-	einer Korrektur gibst du die Belege für die neue Fassung separat frei.
+	{#if expired}
+		Die Mieter können Antworten und Belege nicht mehr im Portal abrufen. Antworte ihnen direkt und
+		vereinbare die Belegeinsicht mit ihnen. Wenn du deine Antwort im Portal speicherst, erledigst du
+		die Erinnerung unter Aufgaben. Bei geändertem Vertragsende können die Mieter deine Antwort und
+		freigegebene Belege wieder sehen.
+	{:else}
+		Jede Freigabe und jede Antwort gilt für alle Personen mit dem Link zu diesem Mietvertrag. Bei
+		einer Korrektur gibst du die Belege für die neue Fassung separat frei.
+	{/if}
 </p>
+<!-- Match only versions already loaded for this lease. The query also reaches the server. -->
+{const selected = $derived(statements.find((entry) => entry.statementId === requested)?.id)}
 {#each statements as statement (statement.id)}
 	{@const pending = statement.inquiries.filter((entry) => !entry.repliedAt).length}
 	{@const shared = statement.receipts.filter((file) => file.shared).length}
 	<!-- Spread open only when true so hydration does not fold back a click made before JS loads. -->
 	<details
 		class="card"
-		{...pending > 0 ||
+		id="abrechnung-{statement.statementId}"
+		{...(selected ? selected === statement.id : pending > 0) ||
 		(form && 'resultId' in form && form.resultId === statement.id) ||
 		(form && 'replied' in form && statement.inquiries.some((entry) => entry.id === form.replied)) ||
 		(form &&
@@ -50,8 +71,27 @@
 		</summary>
 		<p class="small muted">
 			Zugestellt am {formatDate(statement.deliveredOn)} ·
-			<a href="/betriebskosten/abrechnungen/{statement.statementId}">Abrechnung öffnen</a>
+			<a href="/betriebskosten/abrechnungen/{statement.statementId}#vertrag-{portal.lease.id}"
+				>Abrechnung öffnen</a
+			>
 		</p>
+		{#if selected === statement.id}
+			{const status = $derived(
+				expired ? 'expired' : portalLinkStatus(portal.lease.endDate, !!portal.link, today())
+			)}
+			<p class="small">
+				{#if status === 'expired'}
+					Die Zugangsfrist ist abgelaufen. Vereinbare die Belegeinsicht direkt und antworte den
+					Mietern auf anderem Weg.
+				{:else if status === 'missing'}
+					Es gibt keinen Portallink. Erst mit einem Link können die Mieter deine Freigaben und
+					Antworten sehen.
+				{:else}
+					Alle Personen mit dem Link zu diesem Mietvertrag sehen deine Freigaben und Antworten.
+				{/if}
+				<a href="#portalzugang">Portalzugang prüfen</a>
+			</p>
+		{/if}
 		<h3>Belegeinsicht</h3>
 		{#if statement.receipts.length}
 			<p class="small muted">
@@ -72,7 +112,7 @@
 						{#if viewer}
 							<Badge>{receipt.shared ? 'freigegeben' : 'privat'}</Badge>
 						{:else}
-							<form method="POST" action="?/receipt" use:enhance>
+							<form method="POST" action="?/receipt{statementQuery}" use:enhance>
 								<input type="hidden" name="resultId" value={statement.id} />
 								<input type="hidden" name="documentId" value={receipt.id} />
 								<input type="hidden" name="shared" value={receipt.shared ? '0' : '1'} />
@@ -116,12 +156,14 @@
 					<div class="muted small">Antwort vom {formatDateTime(entry.repliedAt)}</div>
 					<p class="message">{entry.reply}</p>
 				{:else if !viewer}
-					<form method="POST" action="?/reply" use:enhance>
+					<form method="POST" action="?/reply{statementQuery}" use:enhance>
 						<input type="hidden" name="inquiryId" value={entry.id} />
 						<Field label="Antwort im Mieterportal">
 							<textarea name="reply" rows="3" required maxlength="2000"></textarea>
 						</Field>
-						<button type="submit" class="small">Antwort veröffentlichen</button>
+						<button type="submit" class="small">
+							{expired ? 'Antwort im Portal speichern' : 'Antwort veröffentlichen'}
+						</button>
 					</form>
 				{/if}
 			</section>
@@ -135,6 +177,10 @@
 	details {
 		margin: 0.75rem 0;
 		overflow-wrap: anywhere;
+		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
+	}
+	details:target {
+		border-color: var(--color-text);
 	}
 	summary {
 		cursor: pointer;

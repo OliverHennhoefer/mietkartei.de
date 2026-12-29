@@ -23,6 +23,19 @@ Die gezahlten Vorauszahlungen liest mietkartei aus dem Mietkonto. Wenn du deine 
 
 Hast du die letzte Abrechnung mit dem kostenlosen Rechner erstellt und dort als Datei gespeichert, übernimmst du sie unter **Einstellungen → Datenübernahme → Abrechnung aus dem kostenlosen Rechner**. mietkartei legt daraus das Objekt mit seinen Einheiten an, dazu die Mieter, die Mietverträge, die Belege mit ihren Umlageschlüsseln und die Verbräuche als Zählerstände. Die Abrechnung erscheint als Entwurf und rechnet dasselbe wie der Rechner. Die Mietkonten beginnen mit dem laufenden Monat. Die Kaltmiete trägst du im Mietvertrag nach.
 
+### Eichfrist eines Zählers prüfen
+
+Im Objekt unter **Zähler** kannst du beim Anlegen oder unter **Stände → Bearbeiten** für jeden Gebäude- und Wohnungszähler eine Frist hinterlegen.
+
+- **Eichfrist laut Nachweis bis** übernimmt das genaue Datum aus den Unterlagen. Es hat Vorrang, auch bei einer [Verlängerung durch Stichproben](https://www.gesetze-im-internet.de/messev/__35.html) oder einem vorzeitigen Ende.
+- **Regelfrist ab** nutzt du für einen Vorschlag, wenn du den Fristbeginn bei einem üblichen Kalt- oder Warmwasserzähler in m³ oder einem Wärmezähler in kWh oder MWh kennst. Bei einem neuen, konformitätsbewerteten Zähler gilt das Jahr des Inverkehrbringens. Dafür wird das Kennzeichnungsjahr vermutet. Bei einer rechtzeitigen Nacheichung zählt das Eichjahr. Das Einbaujahr allein reicht nicht.
+
+Trägt ein Warmwasserzähler die Kennzeichnung **M22** und wurde er erst 2024 eingebaut, ergibt sich im Regelfall aus 2022 der Vorschlag **31.12.2028**. Die sechs Jahre enden zum Jahresende ([§ 37 MessEG](https://www.gesetze-im-internet.de/messeg/__37.html), [§ 34 Abs. 1 und 2 MessEV](https://www.gesetze-im-internet.de/messev/__34.html) und [Anlage 7 Nr. 5.5.1, 5.5.2 und 7.1](https://www.gesetze-im-internet.de/messev/anlage_7.html)).
+
+Vorschläge gibt es ab 2022. Für 2021 fehlt bei einer bloßen Jahresangabe der genaue Tag zur Einordnung der Änderung vom 3. November 2021. Frage bei älteren oder besonderen Geräten, verspäteter Eichung oder unklarem Fristbeginn den Messdienst nach dem genauen Fristende. Für Heizkostenverteiler am Heizkörper gilt diese Regelfrist nicht.
+
+Unter **Termine & Fristen → Fristen** führt **Eichfrist prüfen** zum Zähler. Wähle **Alle**, um auch spätere Termine zu sehen. [Erinnerungen](benachrichtigungen.md) lassen sich verschieben oder ausblenden. Die Frist am Zähler und eigene Aufgaben bleiben dabei unverändert. Leerst du beide Felder, entfällt die Erinnerung. Beim Austausch erfasst du den Ausbau und legst den neuen Zähler mit eigenen Angaben an. Die alten Zählerstände und Abrechnungen bleiben erhalten.
+
 ## 1. Umlageschlüssel prüfen
 
 Für Heizung und Warmwasser ist jeweils ein Schlüssel nach Verbrauch und Fläche (70/30) voreingestellt. Bei einer **verbundenen Heizungs- und Warmwasserversorgung** wählst du im Beleg den Heizschlüssel und trennst die Kosten später im Entwurf. Liegen fertige Beträge vom Messdienst vor, wählst du **Beträge je Einheit**.
@@ -71,13 +84,23 @@ Die Belegliste zeigt unter dem Betrag, welche Belege bezahlt oder noch offen sin
 
 ## 3. Entwurf erstellen und prüfen
 
+Unter **Aufgaben → Betriebskostenabrechnungen** wählst du einen vorhandenen Entwurf nach Objekt, Zeitraum und Version aus. Mit **Entwurf prüfen** siehst du dieselbe Prüfliste wie im Entwurf. Der erste Link führt dich direkt zum nächsten offenen Punkt. Über **Hilfe** öffnest du die passende Anleitung.
+
+- **Freigabe blockiert** bedeutet, dass du zum Beispiel noch einen Zählerstand ergänzen oder das Ende des Zeitraums abwarten musst.
+- **Bestätigungen** gibst du im Entwurf ab. Prüfe etwa nach einem Auszug die Anschrift für jedes betroffene Schreiben.
+- **Hinweise** verhindern die Freigabe nicht. Ein gemeinsames Problem beim Zahlungsweg zählt einmal für alle betroffenen Mietverträge. Jede Reihe wiederkehrender Zahlungen ohne Beleg zählt einmal. Fehlt bei einem erfassten Beleg nur die Datei für das Belegpaket, kannst du sie freiwillig ergänzen.
+
+Bei mehreren gleichartigen Punkten führt der Link zum ersten. Öffne nach der Korrektur die Prüfliste erneut. Ausgeblendete Hinweise zählen nur für dich nicht mehr mit.
+
 In **Fällige Abrechnungen** führt jede Frist zum passenden Objekt und Zeitraum. Einen vorhandenen Entwurf kannst du direkt öffnen. Fehlt der erste Beleg, kannst du das Vorjahr auch schon im Januar im Belegfilter wählen. Sind Vorauszahlungen geleistet und im Zeitraum gar keine Belege erfasst, erfordert die Freigabe eine ausdrückliche Bestätigung und eine Begründung.
 
 Bei einem durchgehend eingebauten Zähler nutzt mietkartei denselben Stand für den Abschluss am 31. Dezember und den Beginn am 1. Januar. Liegt die nächste Ablesung erst am 4. Januar vor, wird der Jahresendstand mit der vorherigen Ablesung interpoliert. Trage einen tatsächlich gemessenen Stichtagswert ein, wenn er vorliegt.
 
 Unter **Betriebskosten → Abrechnungen** klickst du **Abrechnung erstellen**, wählst Objekt und Zeitraum und klickst **Entwurf erstellen**. Der Zeitraum darf höchstens zwölf Monate lang sein.
 
-Der Entwurf zeigt oben die Summen: Gesamtkosten, umlagefähige Kosten, den Anteil des Leerstands und den CO₂-Anteil des Vermieters. Darunter steht für jeden Mietvertrag, welche Kosten mit welchem Schlüssel auf ihn entfallen, welche Vorauszahlungen er geleistet hat und ob eine Nachzahlung oder ein Guthaben herauskommt.
+Der Entwurf zeigt zuerst das Ergebnis je Mietvertrag. Suche nach Name oder Einheit. Beim Mieterwechsel unterscheidest du die Verträge am Namen und am Nutzungszeitraum. Unter **Rechenweg** siehst du die einzelnen Kosten, die Umlageschlüssel und die geleisteten Vorauszahlungen. Unter **Kosten und Belege** klappst du die Summen für das gesamte Objekt und die Belege im Zeitraum auf. Dort findest du auch die Anteile für Leerstand und CO₂.
+
+**Prüfung und Freigabe** führt dich zu den Hinweisen und den nächsten Schritten. Auch wenn du die Liste filterst, bleiben ungeprüfte Anschriften nach Vertragsende sichtbar. Die Freigabe gilt immer für alle Mietverträge der Abrechnung.
 
 Dabei gilt:
 
@@ -126,32 +149,52 @@ Für gleichzeitig betriebene Anlagen brauchst du getrennte Abrechnungskreise mit
 
 ## 4. Freigeben und zustellen
 
+Unter **Empfänger im PDF** siehst du für jeden Mietvertrag, wen das Schreiben nennt und welche Anschrift es trägt. Hat der Vertrag schon geendet, prüfe die Anschrift besonders sorgfältig. Fehlt die Postanschrift, steht im PDF die Objektadresse. Ein Brief dorthin könnte beim Nachmieter ankommen.
+
+Die PDF-Schrift kann manche Zeichen nur näherungsweise darstellen. Aus „Yılmaz“ wird zum Beispiel „Yilmaz“. Für Zeichen ohne passenden Ersatz steht im PDF ein Fragezeichen. Die Vorschau zeigt dir in beiden Fällen auch die ursprüngliche Schreibweise. Die Mieterdaten bleiben unverändert.
+
+Über **Postanschrift … bearbeiten** trägst du die neue Adresse beim Mieter ein. Nach dem Speichern öffnet sich der Entwurf wieder. Fehlt die Anschrift, ist sie unvollständig oder entspricht sie der Objektadresse, musst du sie bei der Freigabe einzeln bestätigen. Das kann etwa sinnvoll sein, wenn der Mieter im selben Haus umgezogen ist oder du ihm die Abrechnung persönlich übergibst. Spätere Änderungen beim Mieter ändern das freigegebene PDF nicht.
+
 Stimmt alles, klickst du **Freigeben**. Ab dann ändert sich die Abrechnung nicht mehr, und Nachzahlungen und Guthaben werden auf den Mietkonten gebucht. Für jeden Mietvertrag steht dann ein PDF mit Kostenaufstellung, Umlageschlüsseln, CO₂-Angaben und Vorauszahlungen bereit. Als Anlage hat es ein Prüfprotokoll: eine Seite, die zeigt, worauf die Abrechnung geprüft wurde, etwa Abrechnungszeitraum und Frist, Umlagefähigkeit, Heizkostenverordnung, CO₂-Aufteilung und Nutzungszeitraum.
+
+Unter **Aufgaben** führt beispielsweise **Gartenstraße 12 · 4 offene Zustellungen** direkt zu den vier Mietverträgen ohne erfasstes Zugangsdatum. Achte auf Zeitraum und Version. Solange eine Korrektur noch ein Entwurf ist, erfasst du den Zugang der bisherigen Fassung. Nach Freigabe der Korrektur zählt die Liste die Zustellungen der neuen Fassung. Das Datum allein ist kein Nachweis für den Zugang.
+
+Nach der Freigabe öffnest du das **PDF** direkt beim jeweiligen Mietvertrag. **Nur offene Zustellungen** zeigt die Verträge dieser Version, für die noch kein Zugang erfasst ist. Über **Filter zurücksetzen** siehst du wieder alle. Ein gespeichertes Datum kannst du unter **Zugangsdatum berichtigen** ändern.
 
 Die Freigabe verschickt nichts. Lade die PDFs herunter und stell sie deinen Mietern selbst zu, per Post, per E-Mail oder persönlich. Trag danach ein, wann die Abrechnung beim Mieter angekommen ist. Davon hängen zwei Fristen ab:
 
 - **Abrechnungsfrist:** Die Abrechnung muss dem Mieter spätestens zwölf Monate nach Ende des Abrechnungszeitraums zugehen (§ 556 Abs. 3 BGB). Kommt sie später an, kannst du eine Nachzahlung in der Regel nicht mehr verlangen. mietkartei bucht sie dann wieder aus.
 - **Einwendungsfrist:** Der Mieter kann bis zum Ende des zwölften Monats nach Zugang Einwände erheben.
 
+Sobald du den Zugang eingetragen hast, führt **Belege und Anliegen im Mieterportal** beim jeweiligen Mietvertrag zur zugestellten Fassung. Dort kannst du [einzelne Dateien freigeben und Rückfragen beantworten](mieterportal.md). **Abrechnung öffnen** bringt dich zum selben Mietvertrag in dieser Fassung zurück. Der Aufruf erstellt keinen Portallink und verschickt nichts.
+
 Erfasst du den Zugang erst nach der Abrechnungsfrist, trägst du das tatsächliche Datum selbst ein. Bei einer verspäteten Zustellung prüfst und bestätigst du die Auswirkung auf das Mietkonto. Geht eine Korrektur erst nach Fristablauf zu, bleibt in der Regel die letzte rechtzeitig zugestellte Fassung die Obergrenze für die Nachzahlung. Ein dort ausgewiesenes Guthaben bleibt mindestens in dieser Höhe erhalten. War das Datum falsch, kannst du es an der aktuellen Fassung berichtigen. Das Änderungsprotokoll hält die Berichtigung fest. Die ursprüngliche Buchung und ihr Storno bleiben im Mietkonto nachvollziehbar.
 
 Ein neu abgerufenes PDF und ein etwaiger GiroCode berücksichtigen den verbleibenden Anspruch. Bereits heruntergeladene Dokumente ändern sich dadurch nicht. Prüfe vor dem erneuten Versand die aktuelle Fassung.
 
+Am Dateinamen erkennst du Objekt, Einheit und Abrechnungszeitraum. Bei einem Mieterwechsel zeigt dir der Nutzungszeitraum, welches PDF zu welchem Mietvertrag gehört. Die Kennung hinter der Versionsnummer bleibt gleich, auch wenn sich die Nachzahlung durch eine verspätete Zustellung ändert. Die erste Korrektur der Abrechnung trägt `V2` und erhält eine neue Kennung.
+
 Ein Guthaben steht nach der Freigabe als Gutschrift auf dem Mietkonto. Verrechnet der Mieter es mit der nächsten Miete, ist nichts weiter zu tun. Überweist du es ihm, ordnest du die Überweisung unter **Bank** als Miete seinem Mietvertrag zu; mietkartei schlägt den Vertrag vor, wenn der Betrag genau dem Guthaben entspricht. Ohne Kontoauszüge buchst du sie im Mietkonto unter **Zahlung buchen** als Rückzahlung.
 
-Eine Nachzahlung wird 30 Tage nach Zugang fällig. Ist ein Mietkonto zugeordnet, steht neben der Nachzahlung ein GiroCode. Der Mieter scannt ihn mit seiner Banking-App, Empfänger, Betrag und Verwendungszweck sind dann schon ausgefüllt. Weil der Verwendungszweck die Einheit und den Namen des Mieters nennt, ordnet der Bankabgleich die Zahlung von selbst zu.
+Eine Nachzahlung wird 30 Tage nach Zugang fällig. Unter **Zahlungswege im PDF** siehst du vor der Freigabe den Betrag, den Kontoinhaber und die IBAN für jede Überweisung. Bei einem Mieterwechsel erkennst du die Abrechnung an der Einheit, dem Namen und dem Nutzungszeitraum. Nach Ablauf der Abrechnungsfrist kann der verlangte Betrag kleiner sein als das rechnerische Ergebnis. Prüfe auch die Auswirkung von **Verspätung nicht zu vertreten**, falls das auf dich zutrifft.
+
+Der GiroCode füllt in der Banking-App des Mieters Empfänger, IBAN, Betrag und Verwendungszweck aus. Ist etwa der Name des Kontoinhabers zu lang für einen GiroCode, enthält das PDF die vollständigen Überweisungsdaten ohne Code. Der Verwendungszweck mit Einheit und Mietername hilft beim Bankabgleich.
 
 ### Mietkonto für Überweisungen
 
 Unter **Bank → Konten** legst du als Kontoinhaber die Bankverbindungen an. Wähle beim Objekt unter **Einheiten → Mietkonto für Überweisungen** das passende Konto aus. Soll ein Mieter auf ein anderes Konto zahlen, wähle es in der **Übersicht** seines Mietvertrags. Diese Auswahl hat Vorrang. Bei nur einem Konto verwendet mietkartei es automatisch.
 
-Ohne eindeutige Zuordnung erscheint vor dem Erstellen ein Hinweis. Der Brief enthält dann weder IBAN noch GiroCode. Die Zuordnung gilt auch für Mahnungen und Restforderungen nach einer Kautionsabrechnung. Der GiroCode nennt den Kontoinhaber als Empfänger. Der Absender bleibt der Vermieter aus dem Profil.
+Fehlt ein eindeutiges Mietkonto oder der Kontoinhaber, siehst du alle betroffenen Mietverträge zusammen. Als Kontoinhaber kannst du direkt ein Mietkonto anlegen, es zuordnen oder den Empfängernamen prüfen. Auch eine ungültige IBAN oder ein Name, den das PDF nur mit anderen Zeichen drucken könnte, führt zu einem Hinweis.
+
+Du kannst die Abrechnung trotzdem freigeben. Im PDF stehen dann der Betrag und die Frist mit der Bitte, den Zahlungsweg mit dir abzustimmen. Es enthält keine Überweisungsaufforderung, IBAN oder GiroCode. Die Buchungen auf den Mietkonten bleiben gleich.
+
+Ändern sich die Zahlungsangaben vor der Freigabe, lade den Entwurf neu und prüfe sie erneut. Eine spätere Änderung des Mietkontos ändert den Zahlungsweg in einer bereits freigegebenen Fassung nicht. Eine Korrektur nutzt die aktuelle Zuordnung. Sie gilt auch für Mahnungen und Restforderungen nach einer Kautionsabrechnung. Der Absender bleibt der Vermieter aus dem Profil.
 
 Beim Update und beim Einlesen einer älteren Sicherung übernimmt mietkartei eine bisher im Profil gespeicherte IBAN unter **Bank → Konten**. Ist die IBAN dort schon vorhanden, bleiben die Kontodaten erhalten. Fehlte im Profil der Name, klicke auf die Bankverbindung und ergänze den Kontoinhaber. Bis dahin bleiben IBAN und GiroCode im Schreiben leer. Prüfe bei mehreren Konten die Zuordnung vor dem ersten Schreiben.
 
 Wenn du Mieten von Hand buchst, kannst du am Objekt oder Mietvertrag **Mietkonto für Briefe anlegen** wählen. Dann erhältst du weiterhin Hinweise auf ausbleibende Mieten. Erst nach dem ersten importierten Umsatz oder Bankabruf berücksichtigt mietkartei den Stand der Bankdaten.
 
-Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP)** neben der Überschrift „Belege im Zeitraum“ alles in einer Datei herunter: vorn eine Belegübersicht als PDF mit jeder umgelegten Kostenart, dahinter die eingescannten Belege, nummeriert wie in der Übersicht. Belege nicht umlagefähiger Kosten bleiben draußen. Die Schaltfläche erscheint, sobald mindestens ein Beleg eine Datei hat.
+Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP)** neben der Überschrift „Kosten und Belege“ alles in einer Datei herunter: vorn eine Belegübersicht als PDF mit jeder umgelegten Kostenart, dahinter die eingescannten Belege, nummeriert wie in der Übersicht. Belege nicht umlagefähiger Kosten bleiben draußen. Die Schaltfläche erscheint, sobald mindestens ein Beleg eine Datei hat.
 
 ## 5. Vorauszahlungen anpassen
 

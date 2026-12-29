@@ -1,3 +1,5 @@
+import { today } from '../dates';
+import { calibrationYearError } from '../domain/meter-calibration';
 import { allowsHeatedArea, CIRCLE_FROM_CATEGORY } from '../domain/operating-costs';
 import {
 	allocationKeyKinds,
@@ -133,13 +135,27 @@ export function parseMeter(form: FormData): ParseResult<MeterInput> {
 	const unit = parser.text('unit', { max: 20 });
 	const location = parser.optionalText('location', 200);
 	const installedAt = parser.date('installedAt', { required: false });
+	const year = parser.raw('calibrationYear');
+	const calibrationYear = !year ? null : /^\d{4}$/.test(year) ? Number(year) : NaN;
+	const issue = calibrationYearError(calibrationYear, kind, unit, today());
+	if (issue) parser.fail('calibrationYear', issue);
+	const calibrationDueDate = parser.date('calibrationDueDate', { required: false });
+	if (
+		!issue &&
+		calibrationYear &&
+		calibrationDueDate &&
+		calibrationDueDate < `${calibrationYear}-01-01`
+	)
+		parser.fail('calibrationDueDate', 'Die Eichfrist endet vor dem angegebenen Fristbeginn.');
 	return parser.result(() => ({
 		unitId,
 		kind: kind!,
 		serialNumber,
 		unit,
 		location,
-		installedAt
+		installedAt,
+		calibrationYear,
+		calibrationDueDate
 	}));
 }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedForeignLease, seedLease, seedRows } from './seed';
+import { seedForeignLease, seedLease, seedRows, seedUser, signInAs } from './seed';
 
 // Leases: the whole life of one lease on the pages this feature owns. Property, unit and
 // tenant are seeded as raw rows (the portfolio and tenant pages are not driven here).
@@ -555,6 +555,62 @@ test('follows a turnover from the old lease to the readings and the next lease',
 	);
 });
 
+test.describe('forwarding address at move-out without JavaScript', () => {
+	test.use({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
+
+	test('returns to the outgoing lease after correcting the postal address', async ({ page }) => {
+		const { leaseId, tenantId, unitId } = await seedLease(page.request, {
+			tenant: { firstName: 'Doğa', lastName: 'Yılmaz' },
+			lease: { endDate: '2025-06-30' }
+		});
+		await seedLease(page.request, { lease: { unitId, startDate: '2025-07-01' } });
+		const turnover = `/vertraege/${leaseId}/mieterwechsel`;
+		await page.goto(turnover);
+		const bills = page.getByRole('list', { name: 'Schlussabrechnung' });
+		await expect(bills).toContainText('Doga Yilmaz, Lindenstraße 4, 10115 Berlin');
+		await expect(bills).toContainText('„Doğa Yılmaz“');
+		await expect(bills).toContainText('Postanschrift prüfen');
+		const edit = bills.getByRole('link', { name: 'Postanschrift von Doğa Yılmaz bearbeiten' });
+		await expect(edit).toHaveAttribute(
+			'href',
+			`/mieter/${tenantId}/bearbeiten?return=${turnover}#anschrift`
+		);
+		await edit.press('Enter');
+		await page.getByLabel('Straße und Hausnummer').fill('Am See 2');
+		await page.getByLabel('Postleitzahl').fill('1067');
+		await page.getByLabel('Ort', { exact: true }).fill('Dresden');
+		const save = page.getByRole('button', { name: 'Speichern', exact: true });
+		await save.click();
+		await expect(page.getByText('Die Postleitzahl hat fünf Ziffern.')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Abbrechen' })).toHaveAttribute('href', turnover);
+		await page.getByLabel('Postleitzahl').fill('01067');
+		await save.click();
+		await expect(page).toHaveURL(turnover);
+		await expect(bills).toContainText('Doga Yilmaz, Am See 2, 01067 Dresden');
+		await expect(bills).not.toContainText('Postanschrift prüfen');
+	});
+});
+
+test('shows the move-out address to viewers without offering to edit it', async ({
+	page,
+	baseURL
+}) => {
+	const { leaseId } = await seedLease(page.request, {
+		tenant: { street: 'Lindenstr. 4', postalCode: '10115', city: 'Berlin' },
+		lease: { endDate: '2025-06-30' }
+	});
+	const viewer = await seedUser(page.request, {
+		email: `viewer-${suffix()}@example.org`,
+		password: 'passwort-zum-lesen',
+		role: 'viewer'
+	});
+	await signInAs(page.context(), viewer.id, baseURL!);
+	await page.goto(`/vertraege/${leaseId}/mieterwechsel`);
+	const bills = page.getByRole('list', { name: 'Schlussabrechnung' });
+	await expect(bills).toContainText('Die Postanschrift entspricht der Objektadresse.');
+	await expect(bills.getByRole('link', { name: /Postanschrift/ })).toHaveCount(0);
+});
+
 test('records the handover at moving in and out and prints the protocol', async ({ page }) => {
 	const { leaseId } = await seedLease(page.request, { lease: { endDate: '2025-12-31' } });
 	await page.goto(`/vertraege/${leaseId}/uebergabe`);
@@ -737,6 +793,34 @@ test('records a co-tenant leaving and another joining the lease', async ({ page 
 		await page.getByRole('heading', { name: 'Vertragsparteien' }).scrollIntoViewIfNeeded();
 		await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/parteien.png` });
 	}
+});
+
+test('returns to the lease after a native join and an enhanced edit', async ({ page }) => {
+	const { leaseId } = await seedLease(page.request);
+	const overview = `/vertraege/${leaseId}`;
+	// Keep another tenant eligible so a stale dialog could still open.
+	const { ids } = await seedRows(page.request, 'tenants', [
+		{ firstName: 'Jonas', lastName: `Neu-${suffix()}` },
+		{ firstName: 'Ria', lastName: `Frei-${suffix()}` }
+	]);
+	await page.goto(`${overview}?neu=eintritt`);
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Mieter tritt ein').selectOption(ids[0]);
+	await dialog.getByLabel('Eingetreten am (optional)').fill('2025-04-01');
+	// Submit as the browser would before hydration, bypassing the enhanced submit handler.
+	await dialog.locator('form').evaluate((form: HTMLFormElement) => form.submit());
+	const parties = page.getByRole('table', { name: 'Vertragsparteien' });
+	await expect(parties.getByRole('row').nth(2)).toContainText('01.04.2025');
+	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
+
+	// Closing the enhanced edit goes back one history entry.
+	const first = parties.getByRole('row').nth(1);
+	await first.getByRole('link', { name: 'Ein-/Austritt' }).click();
+	await dialog.getByLabel('Ausgetreten am (optional)').fill('2025-03-31');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page).toHaveURL(overview);
+	await expect(first).toContainText('31.03.2025');
 });
 
 test('lets two rooms of one apartment in parallel and shows both leases', async ({ page }) => {

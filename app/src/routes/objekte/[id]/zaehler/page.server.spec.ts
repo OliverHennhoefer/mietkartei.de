@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { getMeter, listMeters, listReadings } from '#lib/server/operating-costs.ts';
+import { load as dashboard } from '../../../aufgaben/+page.server';
 import { outcome, routeEvent, seedUnit, testDatabase } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
@@ -37,6 +38,46 @@ async function createMeter(): Promise<string> {
 }
 
 describe('zaehler', () => {
+	it('edits calibration independently of readings, preserving omitted fields and allowing a reset', async () => {
+		await act('createMeter', { ...meter, unitId, calibrationYear: '2022' });
+		const [{ id: meterId }] = await listMeters(db, 'a', propertyId);
+		const url = `?meter=${meterId}`;
+		const edit = { ...meter, meterId, unitId };
+		expect(await page(url)).toMatchObject({
+			data: { expanded: { calibration: { date: '2028-12-31', suggested: true } } }
+		});
+		const calibrationDueDate = '2025-03-16';
+		await act('updateMeter', { ...edit, calibrationDueDate });
+		await act('updateMeter', { ...edit, location: 'Flur' });
+		expect(await page(url)).toMatchObject({
+			data: {
+				expanded: {
+					calibrationYear: 2022,
+					calibration: { date: calibrationDueDate, suggested: false }
+				}
+			}
+		});
+		expect(await outcome(() => dashboard(routeEvent(db)))).toMatchObject({
+			data: {
+				upcoming: [{ meterId, href: `/objekte/${propertyId}/zaehler${url}#eichfrist` }],
+				open: []
+			}
+		});
+		expect(await act('updateMeter', { ...edit, unit: 'HKV' })).toMatchObject({
+			fail: 400,
+			data: { errors: { calibrationYear: expect.any(String) }, values: { calibrationDueDate } }
+		});
+		await act('createReading', { meterId, readAt: '2025-12-31', value: '18' });
+		await act('updateMeter', { ...edit, calibrationDueDate: '' });
+		expect(await page(url)).toMatchObject({
+			data: { expanded: { calibration: { suggested: true } } }
+		});
+		await act('updateMeter', { ...edit, calibrationYear: '' });
+		expect(await page(url)).toMatchObject({
+			data: { expanded: { calibration: null }, readings: [{ value: 18 }] }
+		});
+	});
+
 	it('prefills a reading date from a turnover', async () => {
 		expect(await page('?datum=2025-06-30')).toMatchObject({ data: { readAt: '2025-06-30' } });
 	});

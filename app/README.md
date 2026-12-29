@@ -73,6 +73,10 @@ npm run test:e2e      # End-to-End-Tests mit Playwright gegen einen Produktions-
 DEPLOY_TARGET=cloudflare npm run test:e2e   # dieselben Tests in workerd mit lokaler D1
 ```
 
+Bei Pull Requests vergleicht die CI die geänderten Svelte-Komponenten mit dem Zielzweig. Neue Warnungen zu veralteter Syntax lassen die Prüfung scheitern. Eine entfernte Warnung zählt nur für dasselbe Vorkommen in derselben Komponente. So darfst du zum Beispiel den Rückruf einer vorhandenen `use:enhance`-Direktive ändern. Eine zweite solche Direktive fällt auf, selbst wenn du im selben Zug ein `{@const …}` durch `{const … = $derived(…)}` ersetzt.
+
+Lokal prüft `node scripts/check-svelte-deprecations.js origin/main` die Arbeitskopie gegen deinen Stand von `origin/main`. Nimm neue Dateien vorher mit `git add` auf. Die Prüfung verwendet für beide Stände denselben Svelte-Compiler und übernimmt Umbenennungen, die Git erkennt. `npm run check` zeigt weiterhin alle Meldungen.
+
 Die Unit-Tests prüfen die Fachlogik in `src/lib` und die Server-Seite der Routen: Ladefunktionen, Formularaktionen und Endpunkte laufen gegen eine SQLite-Datenbank im Speicher. `routeEvent()` und `outcome()` aus `src/lib/server/testing.ts` bauen dafür die Anfrage und zeigen, ob die Route Daten liefert, mit `fail()` ablehnt, weiterleitet oder einen Fehler wirft. Die Svelte-Komponenten rendern nur die End-to-End-Tests, darum zählt die Testabdeckung sie nicht mit.
 
 Vor den End-to-End-Tests installiert `npx playwright install chromium` einmalig den Browser. Der Testserver läuft auf Port 4173; mit `E2E_PORT` wählst du einen anderen, etwa um beide Ziele gleichzeitig in zwei Arbeitskopien zu testen.

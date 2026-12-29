@@ -217,7 +217,7 @@
 />
 
 {#snippet confirmation({ date, action }: Confirmation)}
-	{@const ranges = action === 'all' ? windows(date) : draft.common}
+	{const ranges = $derived(action === 'all' ? windows(date) : draft.common)}
 	<div class="confirmation" role="group" aria-label="Änderung bestätigen">
 		<div>
 			{#if action === 'remove'}
@@ -255,12 +255,11 @@
 {/snippet}
 
 {#snippet controls(date: string)}
-	{@const single = !!draft.individual[date]}
+	{const single = $derived(!!draft.individual[date])}
 	<div class="buttons controls">
 		<button
-			class="binding"
+			class={['binding', { single }]}
 			type="button"
-			class:single
 			aria-label="{formatDate(date)} {single
 				? 'mit der Gruppe verknüpfen'
 				: 'von der Gruppe lösen'}"
@@ -510,11 +509,11 @@
 				</div>
 			{/if}
 			{#each rows as row (row.date)}
-				{@const date = row.date}
-				{@const scope = draft.individual[date]
-					? 'Nur ' + formatDate(date).slice(0, 6)
-					: days(linked.length)}
-				{@const question = request?.inRow && request.date === date}
+				{const date = $derived(row.date)}
+				{const scope = $derived(
+					draft.individual[date] ? 'Nur ' + formatDate(date).slice(0, 6) : days(linked.length)
+				)}
+				{const question = $derived(request?.inRow && request.date === date)}
 				{#each windows(date) as value, k (k)}
 					<input type="hidden" name="date" value={date} /><input
 						type="hidden"
@@ -526,10 +525,7 @@
 					{@render confirmation(request)}
 				{:else}
 					<div
-						class="line"
-						class:details
-						class:current={date === active && !drag}
-						class:affected={row.editing}
+						class={['line', { details, current: date === active && !drag, affected: row.editing }]}
 					>
 						<button
 							type="button"
@@ -553,9 +549,9 @@
 							/>
 							<div class="times">
 								{#each row.ranges as range, j (j)}
-									{@const span = interval(range)}
+									{const span = $derived(interval(range))}
 									{#if span.end > span.start}
-										{@const value = asWindow(span)}
+										{const value = $derived(asWindow(span))}
 										<span>{value.from}–{value.to}</span>
 									{/if}
 								{/each}

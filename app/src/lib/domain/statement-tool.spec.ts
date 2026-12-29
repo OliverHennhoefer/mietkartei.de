@@ -118,6 +118,20 @@ describe('computeTool', () => {
 		expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
 	});
 
+	it('uses the landlord’s own account for a transfer and avoids unusable payment instructions', () => {
+		const state = house();
+		fill(state, 1, '5000');
+		const letter = () =>
+			JSON.stringify(statementLetter(computeTool(state, today).statement!.leases[0]));
+		expect(letter()).toContain('an Eva Beispiel (IBAN DE02 1203 0000 0000 2020 51).');
+		expect(letter()).toContain('giroCode');
+		for (const iban of ['', 'DE02120300000000202052']) {
+			state.landlord.iban = iban;
+			expect(letter()).toContain('Zahlungsweg');
+			expect(letter()).not.toMatch(/IBAN|überweisen|giroCode/);
+		}
+	});
+
 	it('asks for the consumption a key needs and stops the PDF until it is there', () => {
 		const state = house();
 		fill(state, 2, '900', { key: 'consumption', meter: 'cold_water' });

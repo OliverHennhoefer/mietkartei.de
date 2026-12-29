@@ -24,6 +24,7 @@ import {
 } from '../dates';
 import { leaseTenantName, type PartyRoles } from './addressee';
 import { trackedFrom } from './charges';
+import { paymentDestination, type PaymentSource } from './statement-payment';
 import { formatArea, formatNumber } from '../format';
 import { meterKindLabels } from '../labels';
 import { distributeCents, formatCents, proRata } from '../money';
@@ -110,6 +111,8 @@ export type StatementUnit = {
 };
 
 export type StatementTenant = PartyRoles & {
+	/** Links the draft to the tenant whose postal address the letter uses. */
+	id?: string;
 	salutation: string | null;
 	/** A tenant that is a company; first and last name are then its contact person. */
 	companyName?: string | null;
@@ -142,6 +145,7 @@ export type StatementLease = {
 	roomId?: string | null;
 	/** Each lease can have its own beneficiary. Older inputs use the shared sender. */
 	recipient?: Pick<Landlord, 'iban' | 'bankName' | 'paymentHolder'>;
+	paymentSource?: PaymentSource;
 	id: string;
 	kind: LeaseKind;
 	startDate: IsoDate;
@@ -430,6 +434,13 @@ export type LeaseStatement = {
 	heatingNotes?: string[];
 	leaseId: string;
 	leaseKind: LeaseKind;
+	/** Lease already ended when computed. Absent on older frozen statements. */
+	endedOn?: IsoDate;
+	/** The landlord explicitly approved this recipient after the lease ended. */
+	recipientConfirmed?: boolean;
+	paymentSource?: PaymentSource;
+	/** Absent on old letters, whose payment instructions retain the original wording. */
+	paymentRoute?: 'manual' | 'transfer';
 	property: { name: string; street: string; postalCode: string; city: string };
 	period: { start: IsoDate; end: IsoDate; days: number };
 	landlord: Landlord;
@@ -1582,6 +1593,7 @@ function prepaymentsOf(lease: StatementLease, range: DateRange, asOf: IsoDate): 
  * prepayments. Throws when the period is invalid (the form checks it first).
  */
 export type ApprovalOptions = {
+	recipientConfirmed?: boolean;
 	/** The landlord is not to blame for missing the deadline (§ 556 Abs. 3 Satz 3 BGB). */
 	lateApprovalJustified?: boolean;
 	/** For a correction, the posting from the latest version delivered in time. */
@@ -1598,18 +1610,27 @@ export type ApprovalOptions = {
  * the statement reached the tenant, so it has no due date yet; a credit is due 30 days after the
  * approval.
  */
+export function approvalClaim(lease: LeaseStatement, options: ApprovalOptions = {}): number {
+	const excluded =
+		lease.late && lease.leaseKind === 'residential' && !options.lateApprovalJustified;
+	const due = lease.balance - lease.unpaidPrepayments;
+	const posting = excluded ? Math.min(due, options.previousPosting ?? 0) : due;
+	return posting + lease.unpaidPrepayments;
+}
+
 export function approveLease(
 	lease: LeaseStatement,
 	approvedOn: IsoDate,
 	options: ApprovalOptions = {}
 ): LeaseStatement {
-	const excluded =
-		lease.late && lease.leaseKind === 'residential' && !options.lateApprovalJustified;
-	const due = lease.balance - lease.unpaidPrepayments;
-	const posting = excluded ? Math.min(due, options.previousPosting ?? 0) : due;
-	const posted = posting + lease.unpaidPrepayments;
+	const posted = approvalClaim(lease, options);
 	return {
 		...lease,
+		paymentRoute: paymentDestination(lease.landlord, lease.paymentSource).kind,
+		paymentSource: undefined,
+		// Editing links are for the draft only. A frozen letter is independent of live tenants.
+		tenants: lease.tenants.map((tenant) => ({ ...tenant, id: undefined })),
+		recipientConfirmed: options.recipientConfirmed || undefined,
 		approvedOn,
 		dueDate: posted > 0 ? null : addDays(approvedOn, DUE_DAYS),
 		posted
@@ -2497,6 +2518,7 @@ export function computeStatement(
 			}),
 			leaseId: lease.id,
 			leaseKind: lease.kind,
+			endedOn: lease.endDate && lease.endDate < today ? lease.endDate : undefined,
 			property: {
 				name: input.property.name,
 				street: input.property.street,
@@ -2505,6 +2527,7 @@ export function computeStatement(
 			},
 			period: { start: period.start, end: period.end, days: periodDays },
 			landlord: lease.recipient ? { ...input.landlord, ...lease.recipient } : input.landlord,
+			paymentSource: lease.paymentSource,
 			tenants: lease.tenants,
 			units: units.map((unit) => ({ id: unit.id, name: unit.name, floorArea: unit.floorArea })),
 			occupancy: {

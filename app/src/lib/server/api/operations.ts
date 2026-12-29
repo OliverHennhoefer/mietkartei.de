@@ -729,7 +729,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_statement',
-		description: `Returns one operating cost statement with its full result per lease and cost item, and the warnings that block its approval. ${AMOUNTS}`,
+		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/statements/{id}',
 		scope: 'read',
@@ -744,7 +744,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_deadlines',
 		description:
-			'Lists the deadlines that follow from the data, by date: statements due, rent increases possible, deposit instalments, lease ends, meter readings. Overdue ones are always included. legalBasis names the sections a deadline follows from; get_law_section has their wording.',
+			'Lists deadlines by date, including statements, rent increases, deposits, lease ends, meter readings and calibration checks. Checks identify the meterId and calibrationSource (record or suggestion). Overdue deadlines are included. For sections in legalBasis, use get_law_section to read the law.',
 		method: 'GET',
 		path: '/deadlines',
 		scope: 'read',
@@ -879,7 +879,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_meters',
 		description:
-			'Lists the meters (Zähler) of a property: building meters (unitId null) and those of its units, each with kind, serial number, unit of measure and its latest reading. Use it to find the meter for record_meter_reading.',
+			'Lists building meters (unitId null) and unit meters (Zähler) with kind, serial number, unit of measure, latest reading and optional calibrationYear and calibrationDueDate. Use it to find the meter for record_meter_reading.',
 		method: 'GET',
 		path: '/properties/{id}/meters',
 		scope: 'read',

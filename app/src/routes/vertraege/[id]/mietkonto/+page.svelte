@@ -199,7 +199,12 @@
 			</thead>
 			<tbody>
 				{#each rowSort.rows(data.rows) as row (row.id)}
-					<tr>
+					<tr
+						id={row.kind === 'payment' ? `zahlung-${row.id}` : undefined}
+						aria-current={row.kind === 'payment' && page.url.hash === `#zahlung-${row.id}`
+							? 'location'
+							: undefined}
+					>
 						<td>
 							{#if row.deletable}
 								<a href={withRange('bearbeiten', row.id)} data-sveltekit-reset="false"
@@ -601,6 +606,12 @@
 {/snippet}
 
 <style>
+	.ledger tr:target,
+	.ledger tr[aria-current='location'] {
+		outline: 2px solid currentColor;
+		outline-offset: -2px;
+	}
+
 	.legend {
 		display: block;
 		font-weight: 400;

@@ -34,7 +34,7 @@ Mit **Importieren** speicherst du die Umsätze.
 
 ## 4. Zuordnen
 
-Unter **Bank → Umsätze** stehen die offenen Umsätze. Unter jedem wählst du bei **Buchen als**, was das Geld war:
+Unter **Bank → Umsätze** stehen die offenen Umsätze. Auf dem Handy öffnest du beim gewünschten Umsatz **Zuordnung prüfen**. Bei **Buchen als** wählst du, was das Geld war:
 
 - **Miete oder Kaution:** Geld von einem Mieter für seinen Mietvertrag.
 - **Ausgabe** (bei einer Gutschrift **Erstattung einer Ausgabe**): Kosten der Vermietung, etwa Stadtwerke, Handwerker oder die Hausordnung, auch wenn du sie an einen Mieter zahlst.
