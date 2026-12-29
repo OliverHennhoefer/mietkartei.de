@@ -164,6 +164,46 @@ textarea {
 	font-size: var(--text-sm);
 }
 
+/* The same search link in the phone header and above the desktop sidebar. */
+.search-link {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	min-height: var(--touch-target, 2.75rem);
+	min-width: var(--touch-target, 2.75rem);
+	margin-left: auto;
+	border-radius: var(--radius);
+	text-decoration: none;
+	color: var(--color-text);
+}
+.search-link:hover {
+	background: var(--color-hover);
+}
+.site-nav .search-link {
+	display: none;
+}
+@media (min-width: 60rem) {
+	.site-nav .search-link {
+		display: flex;
+		gap: 0.7rem;
+		margin: 0.75rem 0.75rem 0;
+		padding: 0.45rem 0.75rem;
+		border: 1px solid var(--color-border);
+		background: var(--color-surface);
+		font-size: var(--text-sm);
+	}
+	.site-nav .search-link:hover {
+		background: var(--color-hover);
+	}
+	.search-link kbd {
+		margin-left: auto;
+		color: var(--color-muted);
+		font: inherit;
+		font-size: var(--text-xs);
+	}
+}
+
 /* The notes above the page: quiet lines on the Übersicht, louder only when writes are refused. */
 .page-notices {
 	display: flex;

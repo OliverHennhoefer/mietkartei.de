@@ -163,6 +163,7 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 		'documents',
 		'expenses',
 		'handover_protocols',
+		'instalment_agreements',
 		'insurance_policies',
 		'invitations',
 		'lease_persons',
@@ -317,11 +318,16 @@ test('fills a fresh account with demo data and resets it to factory settings', a
 	const firstRun = page.getByRole('region', { name: 'Erste Schritte' });
 	await firstRun.getByRole('link', { name: 'Demodaten' }).click();
 	await expect(page).toHaveURL(/\/einstellungen\/konto$/);
+	await expect(page.getByRole('region', { name: 'Demodaten' })).toContainText('12 Mietverträge');
 	await page.getByRole('button', { name: 'Demodaten anlegen' }).click();
 	await expect(page).toHaveURL(/\/aufgaben$/);
 	await expect(firstRun).toHaveCount(0);
 	const attention = page.getByRole('list', { name: 'Offene Aufgaben' });
-	await expect(attention).toContainText('Rückstände bei');
+	// Once this month's rent is due, the demo also has receipts awaiting assignment.
+	await expect(
+		attention.getByRole('link', { name: /(?:Rückstände|Zahlungseingänge) bei/ })
+	).toHaveAttribute('href', '/mietkonto?filter=rueckstaende');
+	await expect(attention).toContainText('im Mietkonto offen');
 	await expect(attention).toContainText('6\u00a0Bankumsätze zuordnen');
 	await expect(attention).toContainText('Kontoauszug laden: Rücklagenkonto DKB');
 	await expect(page.getByRole('region', { name: 'Nächste Fristen' })).toContainText(

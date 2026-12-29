@@ -43,7 +43,7 @@
 	});
 </script>
 
-<section aria-label="Tage auswählen" class:collapsed>
+<section aria-label="Tage auswählen" class={{ collapsed }}>
 	<div class="month">
 		<h3 aria-live="polite">
 			<span>{formatMonth(month)}</span>
@@ -75,13 +75,11 @@
 	<div class="grid">
 		{#each ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as label (label)}<span>{label}</span>{/each}
 		{#each cells as day (day)}
-			{@const planned = dates.includes(day)}
-			{@const own = individual.includes(day)}
+			{const planned = $derived(dates.includes(day))}
+			{const own = $derived(individual.includes(day))}
 			<button
 				type="button"
-				class:own
-				class:other={monthOf(day) !== month}
-				class:existing={occupied.has(day)}
+				class={{ own, other: monthOf(day) !== month, existing: occupied.has(day) }}
 				aria-pressed={planned}
 				aria-current={day === active ? 'date' : undefined}
 				aria-label={formatDate(day) +

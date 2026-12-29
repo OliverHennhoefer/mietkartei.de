@@ -839,10 +839,13 @@ type BalancePayment = {
 };
 
 /** The newest positive charge due by `asOf`, excluding refunds. */
-function lastDueCharge(charges: readonly Allocation[], asOf: IsoDate): LeaseBalance['lastDue'] {
+function lastDueCharge(
+	charges: readonly (OrdinaryAllocation | ScheduledAllocation)[],
+	asOf: IsoDate
+): LeaseBalance['lastDue'] {
 	let last: LeaseBalance['lastDue'] = null;
 	for (const charge of charges) {
-		const amount = charge.source?.amount ?? charge.faceAmount ?? charge.amount;
+		const amount = charge.source ? charge.source.amount : charge.faceAmount;
 		const rent = charge.source?.kind === 'rent';
 		if (amount <= 0 || !charge.dueDate || charge.dueDate > asOf) continue;
 		if (!last || charge.dueDate > last.date) {
@@ -860,12 +863,25 @@ function lastDueCharge(charges: readonly Allocation[], asOf: IsoDate): LeaseBala
 }
 
 type LedgerCharge = BalanceCharge & { label?: string; period?: IsoMonth };
-type Allocation = DueCharge & {
-	source?: LedgerCharge;
-	instalment?: true;
-	faceAmount?: number;
+type OrdinaryAllocation = DueCharge & {
+	source: LedgerCharge;
+	instalment?: undefined;
+	faceAmount?: undefined;
+	prior?: undefined;
+};
+type ScheduledAllocation = DueCharge & {
+	source?: undefined;
+	instalment: true;
+	faceAmount: number;
 	prior?: boolean;
 };
+type RefundAllocation = DueCharge & {
+	source?: undefined;
+	instalment?: true;
+	faceAmount?: undefined;
+	prior?: undefined;
+};
+type Allocation = OrdinaryAllocation | ScheduledAllocation | RefundAllocation;
 
 /**
  * A negative entry cannot identify the payment it reverses. For a conservative projection,
@@ -917,12 +933,13 @@ export function ledgerOpenItems(
 	const byMonth = new Map(started.map((row) => [row.rentMonth, row]));
 	let review =
 		!!active &&
-		!matchesRent(
+		(!matchesRent(
 			active,
 			remaining.charges.find((row) => row.kind === 'rent' && row.period === active.rentMonth)
-		);
-	const due: Allocation[] = [];
-	const scheduled: Allocation[] = [];
+		) ||
+			(reserved.get(active.rentMonth) ?? 0) < active.designatedAtStart);
+	const chargeDue: (OrdinaryAllocation | ScheduledAllocation)[] = [];
+	const scheduled: ScheduledAllocation[] = [];
 	const { returned, held } = instalmentRefunds(started, remaining.payments, reserved, asOf);
 	if (active && returned.has(active.rentMonth)) review = true;
 	for (const charge of remaining.charges) {
@@ -931,7 +948,7 @@ export function ledgerOpenItems(
 		const agreement = month && byMonth.get(month);
 		let designated = month ? (reserved.get(month) ?? 0) : 0;
 		if (!agreement) {
-			due.push({ label, dueDate, amount: amount - designated, source: charge });
+			chargeDue.push({ label, dueDate, amount: amount - designated, source: charge });
 			continue;
 		}
 		const credits = splitDesignation(agreement, designated);
@@ -941,7 +958,7 @@ export function ledgerOpenItems(
 			const applied = Math.min(part.prior ? credits.prior : designated, part.amount);
 			designated -= applied;
 			// The covered part retains its original priority even on a day with several debts.
-			const target = part.prior ? due : scheduled;
+			const target = part.prior ? chargeDue : scheduled;
 			target.push({
 				label: `${part.label} · ${label}`,
 				dueDate: part.dueDate,
@@ -954,8 +971,9 @@ export function ledgerOpenItems(
 	}
 	// On the same day ordinary rent precedes an instalment. Keep gross figures for lastDue,
 	// including a charge fully covered by a designated payment. A refund is never a rent charge.
-	due.push(...scheduled);
-	const lastDue = lastDueCharge(due, asOf);
+	chargeDue.push(...scheduled);
+	const lastDue = lastDueCharge(chargeDue, asOf);
+	const due: Allocation[] = [...chargeDue];
 	let received = 0;
 	let lastPaymentDate: IsoDate | null = null;
 	for (const payment of remaining.payments) {

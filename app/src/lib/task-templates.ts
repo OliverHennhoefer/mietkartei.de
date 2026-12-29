@@ -1,4 +1,5 @@
 import type { TaskCategory } from './server/db/schema';
+import type { Task } from './server/tasks';
 
 // Repeat intervals offered by the task form, and templates for the recurring duties of a
 // landlord. A template only fills the form; the stored task does not remember it.
@@ -28,6 +29,20 @@ export type TaskTemplate = {
 	repeatMonths: number;
 	note: string;
 };
+
+/** Only suggest reviewing open tasks that still match all four fields of the old template. */
+export function needsCalibrationReview(
+	task: Pick<Task, 'done' | 'title' | 'category' | 'repeatMonths' | 'note'>
+): boolean {
+	return (
+		!task.done &&
+		task.repeatMonths === 60 &&
+		task.category === 'maintenance' &&
+		task.title === 'Wasser- und Wärmezähler tauschen (Eichfrist)' &&
+		task.note ===
+			'Eichfrist nach MessEV: Warmwasser- und Wärmezähler 5 Jahre, Kaltwasserzähler 6 Jahre. Die Frist endet mit dem Kalenderjahr.'
+	);
+}
 
 export const taskTemplates: TaskTemplate[] = [
 	{
@@ -60,10 +75,10 @@ export const taskTemplates: TaskTemplate[] = [
 	},
 	{
 		key: 'eichfrist',
-		title: 'Wasser- und Wärmezähler tauschen (Eichfrist)',
+		title: 'Eichfrist für Wasser- und Wärmezähler prüfen',
 		category: 'maintenance',
-		repeatMonths: 60,
-		note: 'Eichfrist nach MessEV: Warmwasser- und Wärmezähler 5 Jahre, Kaltwasserzähler 6 Jahre. Die Frist endet mit dem Kalenderjahr.'
+		repeatMonths: 72,
+		note: 'Für Kaltwasser-, Warmwasser- und Wärmezähler beträgt die Eichfrist in der Regel 6 Jahre und endet zum Jahresende (§ 34 MessEV, Anlage 7 Nr. 5.5.1, 5.5.2 und 7.1). Das gilt nicht für Heizkostenverteiler. Prüfe die Frist für jeden Zähler beim Messdienst.'
 	},
 	{
 		key: 'rueckstau',

@@ -208,7 +208,12 @@
 			</thead>
 			<tbody>
 				{#each rowSort.rows(data.rows) as row (row.id)}
-					<tr>
+					<tr
+						id={row.kind === 'payment' ? `zahlung-${row.id}` : undefined}
+						aria-current={row.kind === 'payment' && page.url.hash === `#zahlung-${row.id}`
+							? 'location'
+							: undefined}
+					>
 						<td>
 							{#if row.deletable}
 								<a href={withRange('bearbeiten', row.id)} data-sveltekit-reset="false"
@@ -252,6 +257,7 @@
 						><Balance
 							cents={data.windowBalance}
 							overdue={!data.reminders.instalmentActive}
+							provisional={data.reminders.instalmentReview}
 							tone={false}
 							label
 						/></td
@@ -292,7 +298,7 @@
 			{/if}
 		{/if}
 	</p>
-	{#if data.reminders.interest.amount > 0 && !data.reminders.baseRates.outdated}
+	{#if !data.reminders.instalmentReview && data.reminders.interest.amount > 0 && !data.reminders.baseRates.outdated}
 		<p>
 			Verzugszinsen bis heute: <strong><Money cents={data.reminders.interest.amount} /></strong>
 			<span class="muted"
@@ -641,6 +647,12 @@
 {/snippet}
 
 <style>
+	.ledger tr:target,
+	.ledger tr[aria-current='location'] {
+		outline: 2px solid currentColor;
+		outline-offset: -2px;
+	}
+
 	.legend {
 		display: block;
 		font-weight: 400;

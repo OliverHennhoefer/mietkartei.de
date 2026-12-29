@@ -114,6 +114,13 @@ const refuse = (failure: FormFailure) => fail(400, failure);
 const initialMessage =
 	'Der erste Eintrag gehört zum Vertragsbeginn und bleibt; die Personenzahl bei Einzug änderst du unter „Bearbeiten“.';
 
+// A native post must leave the overview in history, or closing the next dialog reopens this one.
+// The API calls the same actions without ?neu and would infer a record id from a redirect.
+function saved(url: URL, which: 'addParty' | 'persons' | 'end') {
+	if (url.searchParams.has('neu')) redirect(303, url.pathname);
+	return { which };
+}
+
 /** The field and message of a refused change of the parties. */
 function partyError(reason: Exclude<LeasePartyRefusal, 'missing'>): [string, string] {
 	switch (reason) {
@@ -158,7 +165,7 @@ export const actions: Actions = {
 			error(404, 'Diese Zuordnung ist nicht möglich.');
 		redirect(303, `/vertraege/${params.id}#mietkonto`);
 	},
-	addParty: async ({ request, locals, params }) => {
+	addParty: async ({ request, locals, params, url }) => {
 		const result = parseLeasePartyAdd(await request.formData());
 		if (!result.ok) {
 			return refuse({ which: 'addParty', errors: result.errors, values: result.values });
@@ -171,7 +178,7 @@ export const actions: Actions = {
 			tenantId,
 			joinedOn
 		);
-		if (outcome.ok) return { which: 'addParty' as const };
+		if (outcome.ok) return saved(url, 'addParty');
 		if (outcome.reason === 'missing') notFound();
 		const [field, message] = partyError(outcome.reason as Exclude<LeasePartyRefusal, 'missing'>);
 		return refuse({
@@ -207,7 +214,7 @@ export const actions: Actions = {
 		redirect(303, `/vertraege/${params.id}`);
 	},
 
-	addPersons: async ({ request, locals, params }) => {
+	addPersons: async ({ request, locals, params, url }) => {
 		const context = auditContext(locals);
 		const result = parseLeasePersons(await request.formData());
 		if (!result.ok) {
@@ -218,7 +225,7 @@ export const actions: Actions = {
 			});
 		}
 		const outcome = await addLeasePersons(locals.db, context, params.id, result.data);
-		if (outcome.ok) return { which: 'persons' as const };
+		if (outcome.ok) return saved(url, 'persons');
 		if (outcome.reason === 'missing') notFound();
 		return refuse({
 			which: 'persons',
@@ -272,7 +279,7 @@ export const actions: Actions = {
 		redirect(303, `/vertraege/${params.id}`);
 	},
 
-	end: async ({ request, locals, params }) => {
+	end: async ({ request, locals, params, url }) => {
 		const context = auditContext(locals);
 		const form = await request.formData();
 		const result = parseLeaseEnd(form);
@@ -338,7 +345,7 @@ export const actions: Actions = {
 				values
 			});
 		}
-		return { which: 'end' as const };
+		return saved(url, 'end');
 	},
 
 	delete: async ({ locals, params }) => {

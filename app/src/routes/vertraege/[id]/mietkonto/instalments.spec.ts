@@ -185,6 +185,7 @@ describe('lease ledger instalment actions', () => {
 		expect(all).toMatchObject({
 			data: {
 				otherArrearsCount: 1,
+				otherHasReview: true,
 				rows: [
 					{ leaseId: id, status: 'ended', instalmentReview: true, overdue: 0 },
 					{ leaseId: activeId }
@@ -203,7 +204,13 @@ describe('lease ledger instalment actions', () => {
 				)
 			)
 		).toMatchObject({
-			data: { settleable: true, arrears: 0, instalmentReview: true, backdatedAgreement: false }
+			data: {
+				settleable: true,
+				arrears: 0,
+				instalmentReview: true,
+				dateReview: false,
+				backdatedAgreement: false
+			}
 		});
 	});
 });

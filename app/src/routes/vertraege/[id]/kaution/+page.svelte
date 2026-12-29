@@ -269,11 +269,18 @@
 	{#if data.instalmentReview}
 		<Alert tone="warning">
 			<p>
-				<strong>Ratenvereinbarung prüfen.</strong> Der Mietrückstand ist vorläufig. Prüfe
-				Mietverlauf, Zahlungszuordnung und Vereinbarung im Mietkonto, bevor du die Kaution
-				abrechnest.
-				<a href="/vertraege/{data.lease.id}/mietkonto#ratenvereinbarung">Ratenvereinbarung prüfen</a
-				>
+				{#if data.dateReview}
+					<strong>Ratenvereinbarung war am {formatDate(data.settleDate)} ungeklärt.</strong>
+					Verwende das heutige Datum, um die Kaution abzurechnen.
+					<a href="/vertraege/{data.lease.id}/kaution#abrechnung">Heutiges Datum wählen</a>
+				{:else}
+					<strong>Ratenvereinbarung prüfen.</strong> Der Mietrückstand ist vorläufig. Prüfe
+					Mietverlauf, Zahlungszuordnung und Vereinbarung im Mietkonto, bevor du die Kaution
+					abrechnest.
+					<a href="/vertraege/{data.lease.id}/mietkonto#ratenvereinbarung"
+						>Ratenvereinbarung prüfen</a
+					>
+				{/if}
 			</p>
 		</Alert>
 	{:else}

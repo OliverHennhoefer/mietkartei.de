@@ -534,6 +534,8 @@ export function toolInput(state: ToolState): StatementInput {
 			street: state.landlord.street.trim() || null,
 			postalCode: state.landlord.postalCode.trim() || null,
 			city: state.landlord.city.trim() || null,
+			// In the standalone form the landlord supplies their own account directly.
+			paymentHolder: state.landlord.name.trim(),
 			iban: state.landlord.iban.trim() || null,
 			bankName: null
 		}

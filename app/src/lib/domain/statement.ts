@@ -24,6 +24,7 @@ import {
 } from '../dates';
 import { leaseTenantName, type PartyRoles } from './addressee';
 import { trackedFrom } from './charges';
+import { paymentDestination, type PaymentSource } from './statement-payment';
 import { formatArea, formatNumber } from '../format';
 import { meterKindLabels } from '../labels';
 import { distributeCents, formatCents, proRata } from '../money';
@@ -43,6 +44,7 @@ import type { UnitKind } from '../units';
 import { splitCo2Cost } from './co2';
 import { benchmarkOutliers, benchmarkSource } from './cost-benchmark';
 import {
+	estimatedReadings,
 	interimReadings,
 	meterConsumption,
 	meterPeriod,
@@ -58,6 +60,7 @@ import {
 	type HeatingReport,
 	type HeatingResult
 } from './heating';
+import { factSet, type HintFact, type HintIdentity } from './hints';
 import { monthlyAmounts, type RentChange } from './rents';
 
 // The operating cost statement (Betriebskostenabrechnung), pure: everything the computation
@@ -108,6 +111,8 @@ export type StatementUnit = {
 };
 
 export type StatementTenant = PartyRoles & {
+	/** Links the draft to the tenant whose postal address the letter uses. */
+	id?: string;
 	salutation: string | null;
 	/** A tenant that is a company; first and last name are then its contact person. */
 	companyName?: string | null;
@@ -140,6 +145,7 @@ export type StatementLease = {
 	roomId?: string | null;
 	/** Each lease can have its own beneficiary. Older inputs use the shared sender. */
 	recipient?: Pick<Landlord, 'iban' | 'bankName' | 'paymentHolder'>;
+	paymentSource?: PaymentSource;
 	id: string;
 	kind: LeaseKind;
 	startDate: IsoDate;
@@ -318,6 +324,8 @@ export type WarningCode =
 /** A finding of the computation; the draft page links `href` as the way to fix it. */
 export type StatementWarning = {
 	code: WarningCode;
+	/** Only on the property result. Older frozen warnings retain their text-based keys. */
+	identity?: HintIdentity;
 	message: string;
 	href?: string;
 	/** The statement cannot be approved while this stands. */
@@ -426,6 +434,13 @@ export type LeaseStatement = {
 	heatingNotes?: string[];
 	leaseId: string;
 	leaseKind: LeaseKind;
+	/** Lease already ended when computed. Absent on older frozen statements. */
+	endedOn?: IsoDate;
+	/** The landlord explicitly approved this recipient after the lease ended. */
+	recipientConfirmed?: boolean;
+	paymentSource?: PaymentSource;
+	/** Absent on old letters, whose payment instructions retain the original wording. */
+	paymentRoute?: 'manual' | 'transfer';
 	property: { name: string; street: string; postalCode: string; city: string };
 	period: { start: IsoDate; end: IsoDate; days: number };
 	landlord: Landlord;
@@ -854,7 +869,7 @@ type Context = {
 	input: StatementInput;
 	period: DateRange;
 	today: IsoDate;
-	warnings: StatementWarning[];
+	warnings: Map<string, { warning: StatementWarning; identity: HintIdentity }>;
 	/** The leases that ran in the period. */
 	leases: StatementLease[];
 	/** Over the whole period, by unit. */
@@ -907,17 +922,26 @@ function taxReliefShares(
 	return new Map(leaseIds.map((leaseId, index) => [leaseId, amounts[index]]));
 }
 
-function warn(ctx: Context, warning: StatementWarning): void {
-	// The same finding is reported once, however many items run into it.
-	const duplicate = ctx.warnings.some(
-		(existing) =>
-			existing.code === warning.code &&
-			existing.unitId === warning.unitId &&
-			existing.leaseId === warning.leaseId &&
-			existing.meterId === warning.meterId &&
-			existing.itemId === warning.itemId
-	);
-	if (!duplicate) ctx.warnings.push(warning);
+function warn(
+	ctx: Context,
+	{ facts = [], ...warning }: StatementWarning & { facts?: HintFact[] }
+): void {
+	// Scope supplies the property and period start. The end distinguishes a shorter period.
+	// Report a finding once even if several bills trigger it. Never lose an approval blocker.
+	const identity: HintIdentity = [
+		warning.code,
+		ctx.period.end,
+		warning.unitId ?? null,
+		warning.leaseId ?? null,
+		warning.meterId ?? null,
+		warning.itemId ?? null,
+		...facts
+	];
+	const key = JSON.stringify(identity);
+	const known = ctx.warnings.get(key);
+	if (!known || (warning.blocking && !known.warning.blocking)) {
+		ctx.warnings.set(key, { warning, identity });
+	}
 }
 
 function matchesMeterKind(meterKind: MeterKind, keyMeterKind: AllocationKeyMeterKind): boolean {
@@ -959,6 +983,7 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind
 	if (meters.length === 0 && unit.kind !== 'parking') {
 		warn(ctx, {
 			code: 'missing_meter',
+			facts: [kind],
 			blocking: true,
 			unitId: unit.id,
 			href: zaehlerHref(ctx),
@@ -991,6 +1016,7 @@ function usageOf(ctx: Context, unit: StatementUnit, kind: AllocationKeyMeterKind
 		const meter = meters.find((candidate) => candidate.id === meterId)!;
 		warn(ctx, {
 			code: 'estimated_reading',
+			facts: [meter.kind, estimatedReadings(meter, ctx.period).map((r) => [r.readAt, r.value])],
 			blocking: false,
 			unitId: unit.id,
 			meterId,
@@ -1025,8 +1051,14 @@ function splitOf(
 	if (!interim.complete && meters.length > 0) {
 		// During a gap in service there is no meter to open. Link to the property's meter list.
 		for (const meter of interim.missing.length ? interim.missing : [undefined]) {
+			const changes = occupancy.segments.slice(1).flatMap(({ start, leaseId }, index) => {
+				const at = interimReadings(meter ? [meter] : meters, [start]);
+				if (meter ? !at.missing.length : at.complete) return [];
+				return [[start, occupancy.segments[index].leaseId, leaseId]];
+			});
 			warn(ctx, {
 				code: 'no_interim_reading',
+				facts: [meter?.kind ?? kind, method, changes],
 				blocking: false,
 				unitId: unit.id,
 				meterId: meter?.id,
@@ -1141,6 +1173,16 @@ function consumptionComponent(
 	if (heating && totalArea > 0 && estimatedArea / totalArea > ESTIMATED_AREA_LIMIT) {
 		warn(ctx, {
 			code: 'estimated_share',
+			facts: [
+				kind,
+				factSet(
+					circleUnits.map((unit, i) => [
+						unit.id,
+						weighedArea(unit, circleUnits, key.heatedArea),
+						[...usages[i].estimatedMeterIds].sort()
+					])
+				)
+			],
 			blocking: false,
 			href: zaehlerHref(ctx),
 			message: `Geschätzte Verbräuche (${keyMeterKindLabel(kind)}) betreffen mehr als 25 % der Fläche; deshalb werden diese Kosten nur nach Fläche verteilt (§ 9a Abs. 2 HeizKV). Prüfe die Zählerstände.`
@@ -1202,11 +1244,14 @@ function componentsOf(
 					unit.kind !== 'parking' &&
 					ctx.input.property.vacancyPersons === 0
 				) {
+					// Several bills can overlap the same vacancy. Point to the unit once.
+					const vacant = ctx.occupancies.get(unit.id)!.segments.filter((s) => !s.leaseId);
 					warn(ctx, {
 						code: 'vacancy_without_persons',
+						facts: [unit.id, vacant.map((s) => [s.start, s.end])],
 						blocking: false,
 						href: `/objekte/${ctx.input.property.id}/bearbeiten`,
-						message: `Leerstand zählt beim Umlageschlüssel „Personen“ mit 0 Personen; die Kosten der leeren Einheiten tragen so die übrigen Mieter. Das Leerstandsrisiko liegt beim Vermieter: setze „Personen bei Leerstand“ auf mindestens 1.`
+						message: `Beim Umlageschlüssel „Personen“ zählt der Leerstand in der Einheit ${unit.name} mit 0 Personen. So tragen die übrigen Mieter die Kosten des Leerstands. Das Leerstandsrisiko liegt beim Vermieter. Setze „Personen bei Leerstand“ auf mindestens 1.`
 					});
 				}
 				return [
@@ -1288,6 +1333,7 @@ function componentsOf(
 				if (!share) {
 					warn(ctx, {
 						code: 'missing_share',
+						facts: [key.id],
 						blocking: false,
 						unitId: unit.id,
 						href: '/betriebskosten/schluessel',
@@ -1357,6 +1403,10 @@ function componentsOf(
 					if (occupancy(unit).segments.length <= 1) return;
 					warn(ctx, {
 						code: 'direct_by_days',
+						facts: [
+							entered[index],
+							occupancy(unit).segments.map((s) => [s.leaseId, s.start, s.end])
+						],
 						blocking: false,
 						itemId: item.id,
 						unitId: unit.id,
@@ -1399,6 +1449,12 @@ function componentsOf(
 			} else if (sum !== allocated) {
 				warn(ctx, {
 					code: 'direct_mismatch',
+					facts: [
+						sum,
+						allocated,
+						item.amount,
+						factSet(item.unitAmounts.map((row) => [row.unitId, row.leaseId, row.amount]))
+					],
 					blocking: false,
 					itemId: item.id,
 					href: `/betriebskosten/belege/${item.id}`,
@@ -1537,6 +1593,7 @@ function prepaymentsOf(lease: StatementLease, range: DateRange, asOf: IsoDate): 
  * prepayments. Throws when the period is invalid (the form checks it first).
  */
 export type ApprovalOptions = {
+	recipientConfirmed?: boolean;
 	/** The landlord is not to blame for missing the deadline (§ 556 Abs. 3 Satz 3 BGB). */
 	lateApprovalJustified?: boolean;
 	/** For a correction, the posting from the latest version delivered in time. */
@@ -1553,18 +1610,27 @@ export type ApprovalOptions = {
  * the statement reached the tenant, so it has no due date yet; a credit is due 30 days after the
  * approval.
  */
+export function approvalClaim(lease: LeaseStatement, options: ApprovalOptions = {}): number {
+	const excluded =
+		lease.late && lease.leaseKind === 'residential' && !options.lateApprovalJustified;
+	const due = lease.balance - lease.unpaidPrepayments;
+	const posting = excluded ? Math.min(due, options.previousPosting ?? 0) : due;
+	return posting + lease.unpaidPrepayments;
+}
+
 export function approveLease(
 	lease: LeaseStatement,
 	approvedOn: IsoDate,
 	options: ApprovalOptions = {}
 ): LeaseStatement {
-	const excluded =
-		lease.late && lease.leaseKind === 'residential' && !options.lateApprovalJustified;
-	const due = lease.balance - lease.unpaidPrepayments;
-	const posting = excluded ? Math.min(due, options.previousPosting ?? 0) : due;
-	const posted = posting + lease.unpaidPrepayments;
+	const posted = approvalClaim(lease, options);
 	return {
 		...lease,
+		paymentRoute: paymentDestination(lease.landlord, lease.paymentSource).kind,
+		paymentSource: undefined,
+		// Editing links are for the draft only. A frozen letter is independent of live tenants.
+		tenants: lease.tenants.map((tenant) => ({ ...tenant, id: undefined })),
+		recipientConfirmed: options.recipientConfirmed || undefined,
 		approvedOn,
 		dueDate: posted > 0 ? null : addDays(approvedOn, DUE_DAYS),
 		posted
@@ -1606,7 +1672,7 @@ export function computeStatement(
 		input,
 		period,
 		today,
-		warnings: [],
+		warnings: new Map(),
 		leases,
 		occupancies,
 		rangeOccupancies: new Map(),
@@ -1659,6 +1725,15 @@ export function computeStatement(
 		if (missingStock?.length) {
 			warn(ctx, {
 				code: 'heating_setup',
+				facts: [
+					factSet(
+						missingStock.map((stock) => [
+							stock.source,
+							stock.circleId,
+							stock.closing.map((lot) => [lot.quantity, lot.cost, lot.co2Kg, lot.co2Cost])
+						])
+					)
+				],
 				blocking: false,
 				message: `Für ${missingStock.map((stock) => `„${stock.name}“`).join(', ')} gab es am Ende der letzten Abrechnung noch Brennstoff. Prüfe unter „Heizkosten“ den Anfangsbestand. Der Restbestand ist in diesem Entwurf bisher nicht berücksichtigt.`
 			});
@@ -1822,6 +1897,15 @@ export function computeStatement(
 		) {
 			warn(ctx, {
 				code: 'heating_co2',
+				facts: [
+					system.report.source,
+					system.report.circleId,
+					item.fuel,
+					item.fuelKwh,
+					item.amount,
+					item.co2Kg,
+					item.co2Cost
+				],
 				blocking: false,
 				itemId: item.id,
 				href: system.opening ? undefined : `/betriebskosten/belege/${item.id}`,
@@ -1835,6 +1919,7 @@ export function computeStatement(
 			if (Math.abs(expected - item.amount) > ASSOCIATION_TOLERANCE) {
 				warn(ctx, {
 					code: 'association_mismatch',
+					facts: [associationTotal, keyTotal, keyShare, item.amount],
 					blocking: false,
 					itemId: item.id,
 					href: `/betriebskosten/belege/${item.id}`,
@@ -1873,6 +1958,7 @@ export function computeStatement(
 			if (missingArea.length > 0) {
 				warn(ctx, {
 					code: 'co2_missing_area',
+					facts: [missingArea.map((unit) => unit.id).sort()],
 					blocking: true,
 					itemId: item.id,
 					href:
@@ -1931,6 +2017,7 @@ export function computeStatement(
 		if (unsplitCombined) {
 			warn(ctx, {
 				code: 'heating_setup',
+				facts: [category.id, key.id, key.kind, item.billingCircleId],
 				blocking: false,
 				itemId: item.id,
 				href: '/betriebskosten/schluessel',
@@ -1947,6 +2034,7 @@ export function computeStatement(
 			if (!heizkv) {
 				warn(ctx, {
 					code: 'heizkv_key',
+					facts: [category.id, key.id, key.kind, key.consumptionPercent, item.billingCircleId],
 					blocking: false,
 					itemId: item.id,
 					href: '/betriebskosten/schluessel',
@@ -2264,6 +2352,7 @@ export function computeStatement(
 			if (heating && ownContract && fuelBill && part.amount !== 0) {
 				warn(ctx, {
 					code: 'own_heating_share',
+					facts: [part.amount, factSet([...part.unitAmounts])],
 					blocking: !!system,
 					itemId: item.id,
 					leaseId,
@@ -2322,13 +2411,23 @@ export function computeStatement(
 
 	// Kostenarten far above the Betriebskostenspiegel: not wrong as such, but what tenants ask about
 	// first. Measured against the floor area of the house, none when a unit lacks one.
-	const areaUnits = input.units.filter((unit) => unit.kind !== 'parking');
-	const houseArea = areaUnits.every((unit) => unit.floorArea)
-		? areaUnits.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0)
+	// Sum in a fixed order so renaming a unit cannot change a last decimal in the hint key.
+	const areas = input.units
+		.filter((unit) => unit.kind !== 'parking')
+		.map((unit) => unit.floorArea ?? 0);
+	const houseArea = areas.every(Boolean)
+		? areas.sort((a, b) => a - b).reduce((sum, area) => sum + area, 0)
 		: 0;
 	for (const { group, perSqm } of benchmarkOutliers(byBetrkvItem, houseArea, periodDays)) {
 		warn(ctx, {
 			code: 'above_benchmark',
+			facts: [
+				group.key,
+				benchmarkSource.year,
+				group.reference,
+				group.items.map((number) => byBetrkvItem.get(number) ?? 0),
+				houseArea
+			],
 			blocking: false,
 			href: `/auswertung/nebenkosten?jahr=${period.end.slice(0, 4)}&objekt=${input.property.id}`,
 			message: `${group.label}: ${formatCents(Math.round(perSqm))} je m² und Monat, der ${benchmarkSource.name} nennt ${formatCents(group.reference)} (bundesweit, ${benchmarkSource.year}). Das ist nicht falsch, aber die Stelle, nach der Mieter zuerst fragen; prüfe Vertrag und Rechnung.`
@@ -2346,6 +2445,7 @@ export function computeStatement(
 	if (late) {
 		warn(ctx, {
 			code: 'deadline_passed',
+			facts: [deadline],
 			blocking: false,
 			message: `Die Abrechnungsfrist von zwölf Monaten (§ 556 Abs. 3 BGB) ist am ${formatDate(deadline)} abgelaufen; Nachzahlungen von Wohnraummietern sind nur fällig, wenn du die Verspätung nicht zu vertreten hast.`
 		});
@@ -2360,6 +2460,7 @@ export function computeStatement(
 		if (!billsAnything(lease) && !accumulator.lines.length) {
 			warn(ctx, {
 				code: 'flat_lease',
+				facts: [lease.operatingCostModel, lease.heatingCostModel, [...lease.unitIds].sort()],
 				blocking: false,
 				leaseId: lease.id,
 				href: `/vertraege/${lease.id}`,
@@ -2370,6 +2471,12 @@ export function computeStatement(
 		if (accumulator.excluded.length > 0) {
 			warn(ctx, {
 				code: 'flat_lease',
+				facts: [
+					lease.operatingCostModel,
+					lease.heatingCostModel,
+					[...lease.unitIds].sort(),
+					factSet(accumulator.excluded.map((line) => [line.itemId, line.amount]))
+				],
 				blocking: false,
 				leaseId: lease.id,
 				href: `/vertraege/${lease.id}`,
@@ -2379,6 +2486,7 @@ export function computeStatement(
 		if (lease.prepaymentsElsewhere) {
 			warn(ctx, {
 				code: 'prepayments_elsewhere',
+				facts: [[...lease.unitIds].sort()],
 				blocking: false,
 				leaseId: lease.id,
 				href: `/vertraege/${lease.id}`,
@@ -2394,12 +2502,14 @@ export function computeStatement(
 		);
 		const balance = costsTotal - prepaymentsTotal;
 		const leaseLate = late && lease.kind === 'residential';
-		const warnings = ctx.warnings.filter(
-			(warning) =>
-				warning.leaseId === lease.id ||
-				(warning.unitId !== undefined && lease.unitIds.includes(warning.unitId)) ||
-				(warning.code === 'deadline_passed' && leaseLate)
-		);
+		const warnings = [...ctx.warnings.values()]
+			.map(({ warning }) => warning)
+			.filter(
+				(warning) =>
+					warning.leaseId === lease.id ||
+					(warning.unitId !== undefined && lease.unitIds.includes(warning.unitId)) ||
+					(warning.code === 'deadline_passed' && leaseLate)
+			);
 		leaseStatements.push({
 			...(systems.reports.length && {
 				heatingNotes: [
@@ -2408,6 +2518,7 @@ export function computeStatement(
 			}),
 			leaseId: lease.id,
 			leaseKind: lease.kind,
+			endedOn: lease.endDate && lease.endDate < today ? lease.endDate : undefined,
 			property: {
 				name: input.property.name,
 				street: input.property.street,
@@ -2416,6 +2527,7 @@ export function computeStatement(
 			},
 			period: { start: period.start, end: period.end, days: periodDays },
 			landlord: lease.recipient ? { ...input.landlord, ...lease.recipient } : input.landlord,
+			paymentSource: lease.paymentSource,
 			tenants: lease.tenants,
 			units: units.map((unit) => ({ id: unit.id, name: unit.name, floorArea: unit.floorArea })),
 			occupancy: {
@@ -2486,7 +2598,7 @@ export function computeStatement(
 		guthaben: totals.reduce((sum, lease) => sum + Math.max(-lease.balance, 0), 0),
 		deadline,
 		late,
-		warnings: ctx.warnings,
+		warnings: [...ctx.warnings.values()].map(({ warning, identity }) => ({ ...warning, identity })),
 		comparison: costComparison(items, input.previous),
 		approvedOn: null
 	};

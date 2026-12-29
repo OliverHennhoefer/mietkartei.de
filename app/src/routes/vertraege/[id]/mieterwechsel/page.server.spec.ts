@@ -1,23 +1,28 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { addDays, today } from '#lib/dates.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	lettings,
 	meterReadings,
 	meters,
 	operatingCostStatements,
-	statementResults
+	properties,
+	statementResults,
+	tenants
 } from '#lib/server/db/schema.ts';
 import { createSettlement, deleteSettlement } from '#lib/server/deposit-settlements.ts';
 import { listDeadlines } from '#lib/server/deadlines.ts';
 import { addDepositMovement } from '#lib/server/deposits.ts';
 import { deleteHandover, saveHandover } from '#lib/server/handovers.ts';
-import { getLease } from '#lib/server/leases.ts';
+import { getLease, updateLeaseParty } from '#lib/server/leases.ts';
+import { saveRoom } from '#lib/server/rooms.ts';
 import {
 	contextA,
 	outcome,
 	routeEvent,
 	seedLease,
+	seedTenant,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
@@ -100,6 +105,119 @@ describe('Mieterwechsel', () => {
 			startDate: '2025-07-01'
 		});
 		expect(await page(id)).toMatchObject({ data: { next: { id: next, vacantDays: 0 } } });
+	});
+
+	it('previews the main parties and contact of the departing room on the last day', async () => {
+		const startDate = today();
+		const end = addDays(startDate, 30);
+		const room = await saveRoom(db, contextA, unitId, {
+			name: 'Nord',
+			floorArea: 20,
+			startDate,
+			endDate: null
+		});
+		if (!room.ok) throw new Error(room.message);
+		const former = await seedTenant(db, 'a', { lastName: 'Alt', street: 'Alter Weg 1' });
+		const main = await seedTenant(db, 'a', { firstName: 'Doğa', lastName: 'Yılmaz' });
+		const second = await seedTenant(db, 'a', { firstName: 'Lena', lastName: 'Berg' });
+		const contact = await seedTenant(db, 'a', { firstName: 'Kim', street: 'Am See 2' });
+		const id = await seedLease(db, 'a', unitId, {
+			roomId: room.id,
+			startDate,
+			endDate: end,
+			tenantIds: [former, main, second, contact],
+			mainTenantIds: [former, main, second],
+			contactTenantId: contact
+		});
+		await updateLeaseParty(db, contextA, id, former, { joinedOn: null, leftOn: addDays(end, -1) });
+		await updateLeaseParty(db, contextA, id, main, { joinedOn: end, leftOn: null });
+		const successor = await seedTenant(db, 'a', { lastName: 'Neu' });
+		await seedLease(db, 'a', unitId, {
+			roomId: room.id,
+			startDate: addDays(end, 1),
+			tenantIds: [successor]
+		});
+		const names = ['Lena Berg', 'Doğa Yılmaz'];
+		expect(await page(id)).toMatchObject({
+			data: {
+				statements: [
+					{
+						recipient: {
+							leaseId: id,
+							tenantId: contact,
+							tenantName: 'Kim Mustermann',
+							lines: [...names, 'Am See 2'],
+							reviewReason: 'incomplete'
+						}
+					}
+				]
+			}
+		});
+		await db
+			.update(tenants)
+			.set({ postalCode: '01067', city: 'Dresden' })
+			.where(eq(tenants.id, contact));
+		expect(await page(id)).toMatchObject({
+			data: {
+				statements: [
+					{
+						recipient: {
+							tenantId: contact,
+							lines: [...names, 'Am See 2', '01067 Dresden'],
+							reviewReason: null
+						}
+					}
+				]
+			}
+		});
+	});
+
+	it('compares the postal address with each billing property even before the first draft', async () => {
+		const extra = await seedUnit(db, 'a', { name: 'Garage' });
+		await db
+			.update(properties)
+			.set({ street: 'Markt 2' })
+			.where(eq(properties.id, extra.propertyId));
+		const tenantId = await seedTenant(db, 'a');
+		const id = await seedLease(db, 'a', unitId, {
+			endDate,
+			tenantIds: [tenantId],
+			extraUnitIds: [extra.unitId]
+		});
+		expect(await page(id)).toMatchObject({
+			data: {
+				statements: [
+					{
+						propertyId,
+						recipient: {
+							tenantId,
+							reviewReason: 'property',
+							lines: ['Erika Mustermann', 'Lindenstraße 4', '10115 Berlin']
+						}
+					},
+					{
+						propertyId: extra.propertyId,
+						recipient: {
+							tenantId,
+							reviewReason: 'property',
+							lines: ['Erika Mustermann', 'Markt 2', '10115 Berlin']
+						}
+					}
+				]
+			}
+		});
+		await db
+			.update(tenants)
+			.set({ street: 'Lindenstr. 4', postalCode: '10115', city: 'Berlin' })
+			.where(eq(tenants.id, tenantId));
+		expect(await page(id)).toMatchObject({
+			data: {
+				statements: [
+					{ propertyId, recipient: { reviewReason: 'same' } },
+					{ propertyId: extra.propertyId, recipient: { reviewReason: null } }
+				]
+			}
+		});
 	});
 
 	it('checks only meters in service at lease end, independent of the protocol and its deletion', async () => {
@@ -241,7 +359,9 @@ describe('Mieterwechsel', () => {
 		await db.insert(statementResults).values({ ...result, leaseId: next });
 		expect(await page(leaseId)).toMatchObject({
 			data: {
-				statements: [{ deadline: '2027-03-31', latest: { balance: null, deliveredOn: null } }]
+				statements: [
+					{ deadline: '2027-03-31', latest: { balance: null, deliveredOn: null }, recipient: null }
+				]
 			}
 		});
 		await db.insert(statementResults).values({ ...result, leaseId, balance: 0 });
@@ -252,7 +372,15 @@ describe('Mieterwechsel', () => {
 			.insert(operatingCostStatements)
 			.values({ ...final, id: 'fix', correctsId: 'final', version: 2, status: 'draft' });
 		expect(await page(leaseId)).toMatchObject({
-			data: { statements: [{ deadline: null, latest: { id: 'fix', status: 'draft' } }] }
+			data: {
+				statements: [
+					{
+						deadline: null,
+						latest: { id: 'fix', status: 'draft' },
+						recipient: { leaseId, reviewReason: 'property' }
+					}
+				]
+			}
 		});
 		await db
 			.update(operatingCostStatements)
@@ -263,7 +391,13 @@ describe('Mieterwechsel', () => {
 			.values({ ...result, leaseId, statementId: 'fix', balance: -2000, deliveredOn: null });
 		expect(await page(leaseId)).toMatchObject({
 			data: {
-				statements: [{ deadline: null, latest: { id: 'fix', balance: -2000, deliveredOn: null } }]
+				statements: [
+					{
+						deadline: null,
+						latest: { id: 'fix', balance: -2000, deliveredOn: null },
+						recipient: null
+					}
+				]
 			}
 		});
 	});

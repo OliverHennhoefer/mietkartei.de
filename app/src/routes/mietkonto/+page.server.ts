@@ -146,15 +146,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			: filter === 'arrears'
 				? rows.filter((row) => row.overdue > 0 || row.instalmentReview)
 				: rows;
-	const otherArrearsCount = rows.filter(
+	const otherArrears = rows.filter(
 		(row) => row.status !== 'active' && (row.overdue > 0 || row.instalmentReview)
-	).length;
+	);
 
 	return {
 		leaseCount: rows.length,
 		rows: filtered,
 		filter,
-		otherArrearsCount,
+		otherArrearsCount: otherArrears.length,
+		otherHasReview: otherArrears.some((row) => row.instalmentReview),
 		hasReview: rows.some((row) => row.instalmentReview),
 		today: date
 	};

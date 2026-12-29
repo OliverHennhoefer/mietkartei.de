@@ -30,9 +30,13 @@
 {#if data.reminders.instalmentReview}
 	<Alert tone="warning">
 		<p id="ratenvereinbarung">
-			<strong>Ratenvereinbarung prüfen.</strong> Die Miete oder eine frühere Zahlung hat sich geändert
-			oder es gibt eine Rückzahlung, die auch eine Rückbuchung sein kann. Der Rückstand ist vorläufig.
-			Prüfe Mietverlauf, Zahlungszuordnung und Vereinbarung. Bis zur Klärung sind Schreiben gesperrt.
+			<strong>Ratenvereinbarung prüfen.</strong> Die Miete oder eine frühere Zahlung hat sich
+			geändert oder es gibt eine Rückzahlung, die auch eine Rückbuchung sein kann. Der Rückstand ist
+			vorläufig. Prüfe Mietverlauf, Zahlungszuordnung und Vereinbarung. Bis zur Klärung sind
+			Schreiben und die Kautionsabrechnung gesperrt.
+			{#if !owner}
+				Nur der Kontoinhaber kann die Vereinbarung beenden.
+			{/if}
 		</p>
 	</Alert>
 {/if}

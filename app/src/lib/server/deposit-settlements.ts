@@ -67,14 +67,20 @@ export async function arrearsOn(
 
 /**
  * Ledger state for the deposit settlement form: arrears on the chosen date, whether an unresolved
- * instalment agreement blocks settling, and whether a backdated date blocks offsetting arrears.
+ * instalment agreement blocks settling (today or only on a chosen past date), and whether a
+ * backdated date blocks offsetting arrears.
  */
 export async function settlementLedgerState(
 	db: Database,
 	accountId: string,
 	leaseId: string,
 	date: IsoDate
-): Promise<{ arrears: number; instalmentReview: boolean; backdatedAgreement: boolean }> {
+): Promise<{
+	arrears: number;
+	instalmentReview: boolean;
+	dateReview: boolean;
+	backdatedAgreement: boolean;
+}> {
 	const currentDay = today();
 	const ledger = await leaseLedger(db, accountId, leaseId, date);
 	const onDate = ledger.at(date);
@@ -82,13 +88,14 @@ export async function settlementLedgerState(
 		0,
 		onDate.items.reduce((sum, item) => sum + item.open, 0)
 	);
-	const instalmentReview = !!(
-		onDate.instalmentReview ||
-		(date < currentDay && ledger.at(currentDay).instalmentReview)
-	);
+	const currentReview = !!(date < currentDay
+		? ledger.at(currentDay).instalmentReview
+		: onDate.instalmentReview);
+	const dateReview = !currentReview && !!onDate.instalmentReview;
 	return {
 		arrears,
-		instalmentReview,
+		instalmentReview: currentReview || dateReview,
+		dateReview,
 		backdatedAgreement: ledger.agreements.length > 0 && date !== currentDay
 	};
 }
@@ -126,12 +133,17 @@ export async function createSettlement(
 		leaseLedger(db, accountId, leaseId, input.date)
 	]);
 	const onDate = ledger.at(input.date);
-	if (
-		onDate.instalmentReview ||
-		(input.date < currentDay && ledger.at(currentDay).instalmentReview)
-	) {
+	const currentReview = !!(input.date < currentDay
+		? ledger.at(currentDay).instalmentReview
+		: onDate.instalmentReview);
+	if (currentReview) {
 		return refuse(
 			'Prüfe die Ratenvereinbarung im Mietkonto. Bis zur Klärung lässt sich die Kaution nicht abrechnen.'
+		);
+	}
+	if (onDate.instalmentReview) {
+		return refuse(
+			`Am ${formatDate(input.date)} war die Ratenvereinbarung ungeklärt. Verwende das heutige Datum.`
 		);
 	}
 	if (input.offsetArrears && ledger.agreements.length && input.date !== currentDay) {

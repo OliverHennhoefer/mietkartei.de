@@ -4,11 +4,12 @@
 /**
  * Paths that accept every POST of a viewer: signing out, their own display settings, Hinweise and
  * calendar link, API keys, connecting an app, which gets read access only, closing a Hinweis
- * on a page, which hides it only for them, and sending feedback or asking the chat assistant,
+ * on a page, which hides it only for them, and sending feedback or using the search or chat assistant,
  * which change nothing of the account.
  */
 export const viewerPaths = new Set([
 	'/abmelden',
+	'/suche',
 	'/assistent',
 	'/assistent/zustimmung',
 	'/feedback',

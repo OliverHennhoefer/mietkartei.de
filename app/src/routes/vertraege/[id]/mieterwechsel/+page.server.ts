@@ -1,6 +1,11 @@
 import { redirect } from '@sveltejs/kit';
+import { and, eq, inArray } from 'drizzle-orm';
 import { addDays, today } from '#lib/dates.ts';
 import { leaseEndDeadlines } from '#lib/domain/lease-end.ts';
+import { partiesOn } from '#lib/domain/lease-parties.ts';
+import { statementRecipient } from '#lib/domain/statement-recipient.ts';
+import { selectInChunks } from '#lib/server/db/batch.ts';
+import { properties } from '#lib/server/db/schema.ts';
 import { getSettlement } from '#lib/server/deposit-settlements.ts';
 import { depositSummary, listDepositMovements } from '#lib/server/deposits.ts';
 import { handoverConflicts, handoverPhotos, listHandovers } from '#lib/server/handovers.ts';
@@ -39,6 +44,19 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	]);
 	const out = protocols.move_out;
 	const deposit = depositSummary(movements, lease.securityDeposit);
+	// Preview the parties on the last day, even when a change is still ahead. Each
+	// property supplies its own fallback address, including a separately billed garage.
+	const tenants = partiesOn(lease.parties, end);
+	const extraIds = statements
+		.filter((item) => item.propertyId !== lease.property.id && item.latest?.status !== 'approved')
+		.map((item) => item.propertyId);
+	const extra = await selectInChunks(extraIds, (ids) =>
+		db
+			.select()
+			.from(properties)
+			.where(and(eq(properties.accountId, accountId), inArray(properties.id, ids)))
+	);
+	const addresses = [lease.property, ...extra];
 	return {
 		today: today(),
 		end,
@@ -55,7 +73,22 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 				}
 			: null,
 		meters,
-		statements,
+		statements: statements.map((item) => {
+			const property = addresses.find((row) => row.id === item.propertyId);
+			// Approved letters keep their own frozen recipient, even before delivery.
+			const recipient =
+				property && item.latest?.status !== 'approved'
+					? statementRecipient({
+							leaseId: lease.id,
+							tenants,
+							namesOneTenant: true,
+							property,
+							endedOn: end,
+							approvedOn: null
+						})
+					: null;
+			return { ...item, recipient };
+		}),
 		balance: ledger.balance,
 		instalmentReview: !!ledger.instalmentReview,
 		deposit:

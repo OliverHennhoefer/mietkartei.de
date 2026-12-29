@@ -112,7 +112,7 @@
 		</Field>
 	</FormSection>
 	<FormSection title="Anschrift" description="Wohin Schreiben an den Mieter gehen.">
-		<div class="form-wide address">
+		<div class="form-wide address" id="anschrift">
 			<input type="hidden" name="addressChoice" value="1" />
 			<label class="inline">
 				<input type="checkbox" name="separateAddress" bind:checked={separate} />

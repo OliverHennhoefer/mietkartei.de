@@ -28,7 +28,7 @@ Unter **Einstellungen → Export** lädst du alle Daten deines Kontos als ZIP-Da
 
 Unter **Einstellungen → Datenübernahme** kannst du [mit einem Mietvertrag, einer Vorjahresabrechnung oder Tabellen starten](../docs/anleitungen/von-excel-umsteigen.md). Für den Tabellenimport lädst du je Datenart eine Excel- oder CSV-Datei mit höchstens 2 MB und 10.000 Datenzeilen hoch. Beginne mit Objekten und Einheiten, dann folgen Mieter, Mietverträge, Zahlungen und Ausgaben. Bei Excel liest mietkartei das erste Tabellenblatt. Prüfe die vorgeschlagene Spaltenzuordnung in der Vorschau. Ungültige und bereits vorhandene Zeilen werden übersprungen und aufgelistet.
 
-Zum Ausprobieren legt der Vermieter unter **Einstellungen → Konto** mit **Demodaten anlegen** einen Beispielbestand an: ein Mehrfamilienhaus und zwei Eigentumswohnungen, elf Mietverträge, acht Jahre Mietzahlungen, Bankkonten mit offenen Umsätzen, die Betriebskostenabrechnungen der Vorjahre und Aufgaben. Das geht nur, solange das Konto noch kein Objekt hat. Mit **Auf Werkseinstellungen zurücksetzen** löschst du alle Bestandsdaten endgültig, auch eigene Einträge und Dokumente. Lade vorher einen Export herunter. Das Konto, die Zugänge und das Abo bleiben bestehen.
+Solange das Konto noch kein Objekt hat, kann der Vermieter unter **Einstellungen → Konto** mit **Demodaten anlegen** einen Beispielbestand anlegen. Er enthält ein Mehrfamilienhaus und zwei Eigentumswohnungen mit beendeten, laufenden und künftigen Mietverträgen. Dazu kommen Mietzahlungen aus mehreren Jahren, Bankkonten mit offenen Umsätzen, die Betriebskostenabrechnungen der Vorjahre und Aufgaben. Mit **Auf Werkseinstellungen zurücksetzen** löschst du alle Bestandsdaten endgültig, auch eigene Einträge und Dokumente. Lade vorher einen Export herunter. Das Konto, die Zugänge und das Abo bleiben bestehen.
 
 Mit `DEMO=true` wird die Instanz zur öffentlichen Demo wie unter [demo.mietkartei.de](https://demo.mietkartei.de): Wer nicht angemeldet ist, landet auf `/demo` und startet dort mit einem Klick ein eigenes Konto mit den Demodaten, ohne E-Mail-Adresse und Passwort. Demo-Konten werden nach 24 Stunden gelöscht, jeweils wenn jemand eine neue Demo startet. Setze `DEMO` nur für eine solche Demo-Instanz.
 
@@ -73,6 +73,10 @@ npm run test:e2e      # End-to-End-Tests mit Playwright gegen einen Produktions-
 DEPLOY_TARGET=cloudflare npm run test:e2e   # dieselben Tests in workerd mit lokaler D1
 ```
 
+Bei Pull Requests vergleicht die CI die geänderten Svelte-Komponenten mit dem Zielzweig. Neue Warnungen zu veralteter Syntax lassen die Prüfung scheitern. Eine entfernte Warnung zählt nur für dasselbe Vorkommen in derselben Komponente. So darfst du zum Beispiel den Rückruf einer vorhandenen `use:enhance`-Direktive ändern. Eine zweite solche Direktive fällt auf, selbst wenn du im selben Zug ein `{@const …}` durch `{const … = $derived(…)}` ersetzt.
+
+Lokal prüft `node scripts/check-svelte-deprecations.js origin/main` die Arbeitskopie gegen deinen Stand von `origin/main`. Nimm neue Dateien vorher mit `git add` auf. Die Prüfung verwendet für beide Stände denselben Svelte-Compiler und übernimmt Umbenennungen, die Git erkennt. `npm run check` zeigt weiterhin alle Meldungen.
+
 Die Unit-Tests prüfen die Fachlogik in `src/lib` und die Server-Seite der Routen: Ladefunktionen, Formularaktionen und Endpunkte laufen gegen eine SQLite-Datenbank im Speicher. `routeEvent()` und `outcome()` aus `src/lib/server/testing.ts` bauen dafür die Anfrage und zeigen, ob die Route Daten liefert, mit `fail()` ablehnt, weiterleitet oder einen Fehler wirft. Die Svelte-Komponenten rendern nur die End-to-End-Tests, darum zählt die Testabdeckung sie nicht mit.
 
 Vor den End-to-End-Tests installiert `npx playwright install chromium` einmalig den Browser. Der Testserver läuft auf Port 4173; mit `E2E_PORT` wählst du einen anderen, etwa um beide Ziele gleichzeitig in zwei Arbeitskopien zu testen.
@@ -90,6 +94,22 @@ node scripts/check-e2e-groups.js
 Neue Testdateien laufen zunächst in `account`. Dort bleiben das Abo, die gespeicherten Dokumente und die Tests zusammen, die sonst leere Tabellen für den abschließenden Export und die Wiederherstellung füllen; `e2e/konto.e2e.ts` prüft, dass keine dieser Tabellen leer bleibt. Nimm eine Datei erst dann in die Liste `features` in `playwright.config.ts` auf, wenn sie alle nötigen Daten selbst anlegt und der Export weiterhin dieselben Tabellen und Dokumente abdeckt. Das Skript vergleicht die Testlisten beider Gruppen für beide Ziele mit dem vollständigen Lauf. Nur die Registrierung darf zweimal vorkommen.
 
 Der Testserver startet mit `E2E=true`. Damit ist der Endpunkt `/api/e2e/seed` aktiv, über den ein Test anlegt, was er braucht, aber nicht selbst prüft, etwa einen Mietvertrag mit Objekt, Einheit und Mieter (siehe `e2e/seed.ts`). Mails speichert der Testserver mit `MAIL_TRANSPORT=outbox` in der Datenbank, die Tests lesen sie unter `/api/e2e/outbox`. Setze `E2E` nie in einer echten Installation. Statt Stripe beantwortet ein kleiner Server aus `e2e/stripe-fake.ts` die Anfragen des Abos; er läuft auf Port 4299, mit `STRIPE_FAKE_PORT` auf einem anderen.
+
+### Drei Wege vor dem Release prüfen
+
+Führe vor einem Release im Verzeichnis `app/` zusätzlich die Browserprüfungen aus. Installiere die Browser nach jedem Playwright-Update neu.
+
+```sh
+npm ci
+npx playwright install --with-deps --only-shell chromium firefox webkit
+npm run test:journeys
+```
+
+Ein Node-Build startet zwei lokale Instanzen mit getrennten Datenbanken im Arbeitsspeicher. Die App läuft auf `E2E_PORT` (Standard 4173), die Demo auf dem nächsten Port. Die Tests geben im Beispiel **Mieterwechsel** die Abrechnung frei, ordnen im Demobestand eine Mietzahlung zu und prüfen, ob eine Antwort beim Mieter im Portal ankommt.
+
+Chromium, Firefox und WebKit prüfen alle drei Wege in heller und dunkler Ansicht bei 390 × 844 und 1440 × 900 Pixeln. Die schmale Ansicht nutzt Touch, Firefox dabei nur die Fenstergröße und Touch ohne mobile Browseremulation. Die Tests prüfen die Bedienung per Tastatur, den Fokus, die Seiten- und Feldbreiten und mit axe die automatisierbaren WCAG-Regeln der Stufen A und AA bis Version 2.2. Für die Bedienung auf echten Geräten und mit Screenreadern bleiben manuelle Prüfungen nötig.
+
+Bei Pull Requests mit Änderungen an der Oberfläche, am Build oder an diesen Tests läuft dafür der separate Workflow **Browser journeys**. Er benötigt einen zusätzlichen Runner für die Browserinstallation, einen Build und 36 Tests. Ein neuer Push im selben Pull Request bricht den vorigen Lauf ab. Für einen einzelnen Fall nutze etwa `npm run test:journeys -- --project=webkit-phone-dark -g "tenant turnover"`.
 
 ## Bildschirmfotos und Linkvorschauen
 

@@ -9,6 +9,7 @@
 	setContext('form-heading-level', 2);
 
 	let { data, form }: PageProps = $props();
+	const returnTo = $derived(form?.returnTo ?? data.returnTo);
 
 	// The tenant's columns as form strings; a failed submit shows what was typed instead.
 	const defaults = $derived<Record<string, string>>({
@@ -19,6 +20,7 @@
 		birthDate: data.tenant.birthDate ?? '',
 		email: data.tenant.email ?? '',
 		phone: data.tenant.phone ?? '',
+		separateAddress: returnTo ? 'on' : '',
 		street: data.tenant.street ?? '',
 		postalCode: data.tenant.postalCode ?? '',
 		city: data.tenant.city ?? '',
@@ -36,6 +38,7 @@
 	values={form?.values ?? defaults}
 	errors={form?.errors ?? {}}
 	submitLabel="Speichern"
-	cancelHref="/mieter/{data.tenant.id}"
+	{returnTo}
+	cancelHref={returnTo ?? `/mieter/${data.tenant.id}`}
 	leaseAddress={data.leaseAddress}
 />

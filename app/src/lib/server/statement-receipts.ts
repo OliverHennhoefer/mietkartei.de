@@ -53,7 +53,20 @@ export async function receiptCount(
 	accountId: string,
 	items: readonly PropertyItem[]
 ): Promise<number> {
-	return (await receiptDocuments(db, accountId, allocableIds(items))).length;
+	return (await receiptCoverage(db, accountId, items)).count;
+}
+
+/** Missing attachments refer to the same bills as the ZIP. A split bill needs just one file.
+ * Only building the ZIP actually reads storage. */
+export async function receiptCoverage(
+	db: Database,
+	accountId: string,
+	items: readonly PropertyItem[]
+) {
+	const ids = allocableIds(items);
+	const rows = await receiptDocuments(db, accountId, ids);
+	const attached = new Set(rows.map((row) => row.costItemId));
+	return { count: rows.length, missing: ids.filter((id) => !attached.has(id)) };
 }
 
 /** A file name for every system: path separators and reserved characters become underscores. */

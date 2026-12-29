@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { deserialize, enhance } from '$app/forms';
-	import { goto, invalidateAll } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -20,13 +18,17 @@
 		properties,
 		categories,
 		keys,
-		circles
+		circles,
+		onstart,
+		onfinish
 	}: {
 		current: NonNullable<PageData['current']>;
 		properties: PageData['properties'];
 		categories: PageData['categories'];
 		keys: PageData['keys'];
 		circles: PageData['circles'];
+		onstart: () => boolean;
+		onfinish: (message?: string, action?: 'save' | 'advance') => Promise<void>;
 	} = $props();
 
 	let fields = $state<Fields>(untrack(() => ({ ...current.fields })));
@@ -36,8 +38,6 @@
 	let checkedInput = $state(untrack(() => JSON.stringify(current.fields)));
 	let failedInput = $state('');
 	const checking = $derived(input !== checkedInput);
-	let saving = $state(false);
-	let message = $state('');
 	let errorText = $state('');
 	let existingLink = $state<string | undefined>();
 
@@ -133,33 +133,34 @@
 		class="card form"
 		method="POST"
 		action="?/review"
-		use:enhance={({ formData, submitter }) => {
-			saving = true;
-			message = '';
+		use:enhance={({ formData, submitter, cancel }) => {
+			if (!onstart()) {
+				cancel();
+				return;
+			}
 			errorText = '';
 			existingLink = undefined;
 			const decision = submitter?.getAttribute('value') ?? 'save';
 			formData.set('decision', decision);
 			formData.set('fields', input);
 			return async ({ result }) => {
-				saving = false;
+				if (result.type === 'success') {
+					await onfinish(
+						String(result.data?.notice ?? 'Gespeichert.'),
+						decision === 'save' ? 'save' : 'advance'
+					);
+					return;
+				}
 				if (result.type === 'failure') {
 					// Another booking can change the warnings while this form is open.
 					if (decision === 'accept') checkedInput = '';
 					errorText = String(result.data?.error ?? 'Speichern fehlgeschlagen.');
 					existingLink =
 						typeof result.data?.existing === 'string' ? result.data.existing : undefined;
-					return;
+				} else {
+					errorText = 'Speichern fehlgeschlagen. Bitte prüfe den Belegeingang.';
 				}
-				if (result.type === 'success') {
-					message = String(result.data?.notice ?? 'Gespeichert.');
-					if (decision === 'accept' || decision === 'dismiss') {
-						await invalidateAll();
-						await goto(resolve('/betriebskosten/belege/eingang'), { invalidateAll: true });
-					} else {
-						await invalidateAll();
-					}
-				}
+				await onfinish();
 			};
 		}}
 	>
@@ -301,24 +302,16 @@
 				</Alert>
 			</div>
 		{/if}
-		{#if message}
-			<div class="form-wide"><p role="status">{message}</p></div>
-		{/if}
-
 		<div class="form-actions form-wide">
 			<button
 				type="submit"
 				value="accept"
-				disabled={saving || checking || missingCircle || !!checks.duplicate}
+				disabled={checking || missingCircle || !!checks.duplicate}
 			>
 				Als Beleg übernehmen
 			</button>
-			<button type="submit" class="secondary" value="save" disabled={saving}>
-				Entwurf speichern
-			</button>
-			<button type="submit" class="secondary" value="dismiss" disabled={saving}>
-				Nur ablegen
-			</button>
+			<button type="submit" class="secondary" value="save"> Entwurf speichern </button>
+			<button type="submit" class="secondary" value="dismiss"> Nur ablegen </button>
 		</div>
 	</form>
 </div>

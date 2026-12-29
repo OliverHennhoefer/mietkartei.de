@@ -51,9 +51,9 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const asked = url.searchParams.get('datum') ?? '';
 	const settleDate =
 		settleable && isIsoDate(asked) && asked >= lease.endDate! && asked <= day ? asked : day;
-	const { arrears, instalmentReview, backdatedAgreement } = settleable
+	const { arrears, instalmentReview, dateReview, backdatedAgreement } = settleable
 		? await settlementLedgerState(locals.db, accountId, lease.id, settleDate)
-		: { arrears: 0, instalmentReview: false, backdatedAgreement: false };
+		: { arrears: 0, instalmentReview: false, dateReview: false, backdatedAgreement: false };
 	return {
 		movements,
 		editing: editing ?? null,
@@ -64,6 +64,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		missingBank: settleable && !(await leaseRecipient(locals.db, accountId, lease)).iban,
 		arrears,
 		instalmentReview,
+		dateReview,
 		backdatedAgreement,
 		settleDate,
 		maxDeductions: MAX_DEDUCTIONS,

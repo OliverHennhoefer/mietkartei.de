@@ -3,6 +3,7 @@
 	import Badge from '#lib/components/Badge.svelte';
 	import Balance from '#lib/components/Balance.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { balanceLabel, periodLabel } from '#lib/domain/statement.ts';
 	import { formatNumber, pluralize } from '#lib/format.ts';
@@ -15,6 +16,9 @@
 	const out = $derived(data.moveOut);
 	const next = $derived(data.next);
 	const deposit = $derived(data.deposit);
+	const canEdit = $derived(
+		(data.role === 'owner' || data.role === 'manager') && data.notice?.tone !== 'danger'
+	);
 	const missing = $derived(data.meters.filter((meter) => !meter.reading).length);
 	const estimated = $derived(data.meters.filter((meter) => meter.reading?.estimated).length);
 </script>
@@ -241,7 +245,7 @@
 		</li>
 	{/if}
 	{#each data.statements as item (item.propertyId)}
-		{@const statement = item.latest}
+		{const { latest: statement, recipient } = $derived(item)}
 		<li>
 			<div>
 				<h3>
@@ -268,6 +272,40 @@
 				{/if}
 				{#if item.deadline}
 					<p class:late={item.deadline < data.today}>Zustellung bis {formatDate(item.deadline)}</p>
+				{/if}
+				{#if recipient?.tenantId}
+					<p class="recipient">
+						<strong>Brief nach dem Auszug</strong> · <RecipientSpelling lines={recipient.lines} />
+					</p>
+					{#if recipient.reviewReason}
+						<p>
+							<Badge tone="warning">Postanschrift prüfen</Badge>
+							{#if recipient.reviewReason === 'incomplete'}
+								Die Postanschrift ist unvollständig.
+							{:else if recipient.reviewReason === 'same'}
+								Die Postanschrift entspricht der Objektadresse.
+							{:else}
+								Ohne eigene Postanschrift steht die Objektadresse im Brief.
+							{/if}
+							Kläre mit den Mietern, wohin die Abrechnung gehen soll.
+						</p>
+					{/if}
+					{#if canEdit}
+						<p>
+							<a
+								href="/mieter/{recipient.tenantId}/bearbeiten?return={base}/mieterwechsel#anschrift"
+								>Postanschrift von {recipient.tenantName} bearbeiten</a
+							>
+							· Änderungen gelten sofort für weitere Schreiben.
+						</p>
+					{/if}
+				{:else if recipient}
+					<p>
+						<Badge tone="warning">Empfänger fehlt</Badge>
+						{#if canEdit}
+							<a href="{base}/bearbeiten">Vertragsparteien prüfen</a>
+						{/if}
+					</p>
 				{/if}
 			</div>
 			{#if statement}
@@ -325,7 +363,9 @@
 	p {
 		color: var(--color-muted);
 	}
-	.damage {
+	.damage,
+	.recipient,
+	.steps > li p a {
 		color: var(--color-text);
 	}
 	.late {
