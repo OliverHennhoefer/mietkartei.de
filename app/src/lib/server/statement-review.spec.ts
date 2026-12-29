@@ -4,6 +4,7 @@ import { statementChecklist } from '../statement-checklist';
 import type { Database } from './db';
 import { bankAccounts, documents, expenses, tenants, units } from './db/schema';
 import { dismissHints } from './hints';
+import { saveRoom } from './rooms';
 import { reviewStatement, statementTasks } from './statement-review';
 import * as statements from './statements';
 import {
@@ -175,6 +176,34 @@ describe('statement review', () => {
 		expect(statementChecklist(mine, { [late.key]: false })).toEqual(statementChecklist(theirs));
 		const repeated = { ...mine, hints: [...mine.hints, { ...blocker, key: 'other' }] };
 		expect(statementChecklist(repeated).steps[0].count).toBe(2);
+	});
+
+	it('links a missing room allocation to the same blocking hint and guide in both views', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const room = await saveRoom(db, contextA, unitId, {
+			name: 'Nord',
+			floorArea: 15,
+			startDate: period.periodStart,
+			endDate: null
+		});
+		if (!room.ok) throw new Error(room.message);
+		await seedLease(db, 'a', unitId, { roomId: room.id });
+		await seedCostItem(db, 'a', propertyId);
+		const id = await draft(propertyId);
+		const review = (await reviewStatement(db, ownerA, id))!;
+		const hint = review.hints.find((hint) => hint.code === 'room_allocation')!;
+		expect(hint).toMatchObject({
+			blocking: true,
+			href: '/objekte/' + propertyId + '/einheiten/' + unitId + '/umlage'
+		});
+		const checks = (await statementTasks(db, ownerA, id))!.selected!.checks;
+		expect(checks).toEqual(review.checks);
+		expect(statementChecklist(checks).steps[0]).toMatchObject({
+			label: 'WG-Zimmer und Nachweise prüfen',
+			href: '#hinweis-' + hint.key,
+			help: 'https://docs.mietkartei.de/anleitungen/mietvertrag/#betriebskosten-auf-zimmer-verteilen',
+			status: 'Blockiert die Freigabe'
+		});
 	});
 
 	it('distinguishes a confirmation for an empty period from optional payment checks on a late claim', async () => {

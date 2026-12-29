@@ -23,7 +23,7 @@ const heating = statement + 'heizkosten-einer-eigenen-anlage-aufteilen';
 const allocation = guide + 'umlageschluessel/';
 const vacancy = allocation + '#leerstand';
 
-const topics: Partial<Record<WarningCode, [string, string]>> = {
+const topics: Record<WarningCode, [string, string]> = {
 	heating_setup: ['Heizkosten prüfen', heating],
 	heating_co2: ['CO₂-Angaben prüfen', heating],
 	missing_area: ['Wohnfläche ergänzen', statement + 'bevor-du-anfangst'],
@@ -34,6 +34,10 @@ const topics: Partial<Record<WarningCode, [string, string]>> = {
 	estimated_reading: ['Geschätzten Zählerstand prüfen', review],
 	estimated_share: ['Anteil der Schätzungen prüfen', allocation],
 	no_interim_reading: ['Zwischenablesung prüfen', review],
+	room_allocation: [
+		'WG-Zimmer und Nachweise prüfen',
+		guide + 'mietvertrag/#betriebskosten-auf-zimmer-verteilen'
+	],
 	no_lease: ['Leerstand prüfen', vacancy],
 	vacancy_without_persons: ['Personenzahl bei Leerstand prüfen', vacancy],
 	heizkv_key: ['Heizkostenschlüssel prüfen', allocation],
@@ -72,7 +76,7 @@ export function statementChecklist(
 	for (const { key, code, blocking, dismissed } of checks.hints) {
 		if (!blocking && (changed[key] ?? dismissed)) continue;
 		const group = blocking ? blocked : notes;
-		const [label, help] = topics[code] ?? ['Hinweis prüfen', review];
+		const [label, help] = Object.hasOwn(topics, code) ? topics[code] : ['Hinweis prüfen', review];
 		const same = group.find((step) => step.label === label);
 		if (same) same.count++;
 		else group.push({ label, help, href: '#hinweis-' + key, count: 1 });
