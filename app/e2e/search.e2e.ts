@@ -1,6 +1,7 @@
 import { expect, test, type Route } from '@playwright/test';
 import { seedLease, seedRows, seedUser, signInAs } from './seed';
 
+const triggerName = 'Suche im Bestand';
 const name = 'Bestand durchsuchen';
 
 test('search stays out of the URL and jumps to a lease by keyboard', async ({ page }) => {
@@ -11,7 +12,10 @@ test('search stays out of the URL and jumps to a lease by keyboard', async ({ pa
 		tenant: { lastName: `Müller-${suffix}` }
 	});
 	await page.goto('/objekte');
-	await expect(page.getByRole('link', { name })).toHaveAttribute('aria-haspopup', 'dialog');
+	await expect(page.getByRole('link', { name: triggerName })).toHaveAttribute(
+		'aria-haspopup',
+		'dialog'
+	);
 	const local = page.getByRole('searchbox', { name: 'Objekte durchsuchen' });
 	await local.fill('Finkenhof');
 	await page.keyboard.press('Control+k');
@@ -64,7 +68,10 @@ test('reopening before the native close event aborts the previous search and sta
 	page
 }) => {
 	await page.goto('/mieter');
-	await expect(page.getByRole('link', { name })).toHaveAttribute('aria-haspopup', 'dialog');
+	await expect(page.getByRole('link', { name: triggerName })).toHaveAttribute(
+		'aria-haspopup',
+		'dialog'
+	);
 	await page.keyboard.press('Control+k');
 	const dialog = page.getByRole('dialog', { name });
 	const field = dialog.getByRole('searchbox');
@@ -113,9 +120,12 @@ test('the mobile header finds a payment and keeps the menu usable for a viewer',
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await page.goto('/mieter');
-	await expect(page.getByRole('link', { name })).toHaveAttribute('aria-haspopup', 'dialog');
+	await expect(page.getByRole('link', { name: triggerName })).toHaveAttribute(
+		'aria-haspopup',
+		'dialog'
+	);
 	const header = page.getByRole('banner');
-	const trigger = header.getByRole('link', { name });
+	const trigger = header.getByRole('link', { name: triggerName });
 	await expect(trigger).toBeVisible();
 	await trigger.click();
 	const dialog = page.getByRole('dialog', { name });
@@ -152,7 +162,7 @@ test('a guest page never offers search and a portal link cannot replace a sessio
 	baseURL
 }) => {
 	await page.goto('/mieterportal/ungueltig');
-	await expect(page.getByRole('link', { name })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: triggerName })).toHaveCount(0);
 	await page.keyboard.press('Control+k');
 	await expect(page.getByRole('dialog', { name })).toHaveCount(0);
 	await page.context().clearCookies();
@@ -173,7 +183,7 @@ test.describe('without JavaScript', () => {
 			property: { name: `Sonnenhof-${suffix}` }
 		});
 		await page.goto('/mieter');
-		await page.getByRole('link', { name }).click();
+		await page.getByRole('link', { name: triggerName }).click();
 		await page.getByRole('searchbox').fill(`Sonnenhof-${suffix}`);
 		await page.getByRole('button', { name: 'Suchen' }).click();
 		await expect(page).toHaveURL(/\/suche$/);
@@ -197,12 +207,15 @@ test('a filename opens document details and leaves the download to the user', as
 	});
 	expect(upload.ok()).toBe(true);
 	await page.goto('/mieter');
-	await expect(page.getByRole('link', { name })).toHaveAttribute('aria-haspopup', 'dialog');
+	await expect(page.getByRole('link', { name: triggerName })).toHaveAttribute(
+		'aria-haspopup',
+		'dialog'
+	);
 	let downloaded = false;
 	page.on('download', () => {
 		downloaded = true;
 	});
-	await page.getByRole('link', { name }).click();
+	await page.getByRole('link', { name: triggerName }).click();
 	const dialog = page.getByRole('dialog', { name });
 	await dialog.getByRole('searchbox').fill(`buro-${suffix}`);
 	await dialog.getByRole('link', { name: /Dokument/ }).click();
