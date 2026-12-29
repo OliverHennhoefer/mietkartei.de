@@ -52,6 +52,33 @@ describe('page operations', () => {
 });
 
 describe('workflow tools', () => {
+	it('creates links for open-ended leases and refuses expired portals through REST and MCP', async () => {
+		const name = 'create_tenant_portal_link';
+		expect(await call(name, { id: ids.leaseId })).toEqual({
+			ok: true,
+			linkUrl: expect.any(String)
+		});
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, { startDate: '2020-01-01', endDate: '2021-07-15' });
+		await expect(
+			runOperation(db, { ...writer, scope: 'read' }, operationByName.get(name)!, { id })
+		).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+		const message = expect.stringContaining('15.07.2022');
+		await expect(call(name, { id })).rejects.toMatchObject({
+			status: 400,
+			code: 'refused',
+			message
+		});
+		expect(
+			await handleMessage(db, writer, {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name, arguments: { id } }
+			})
+		).toMatchObject({ result: { isError: true, content: [{ type: 'text', text: message }] } });
+	});
+
 	it('refuses a reminder without including the bank details in the API error', async () => {
 		await db.insert(bankAccounts).values({
 			id: 'rent',

@@ -2,6 +2,7 @@ import { matchingFieldIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
 import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
+import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
@@ -279,8 +280,7 @@ const ledgerOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'create_tenant_portal_link',
-		description:
-			'Creates the link to the Mieterportal of a lease, where the tenants see shared documents and report meter readings and damage. Answers linkUrl; an older link stops working.',
+		description: `Creates the link to the Mieterportal of a lease, where tenants see shared documents and report meter readings and damage. Returns linkUrl and replaces any earlier link. Refused after the last day of access, ${PORTAL_MONTHS_AFTER_END} months after the lease ends.`,
 		path: '/leases/{id}/portal',
 		fields: { id: leaseId },
 		required: ['id'],
@@ -616,7 +616,7 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'approve_statement',
 		description:
-			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. A statement later than twelve months after the period (§ 556 Abs. 3 BGB) needs lateApprovalJustified. Drafts with custom heating or room-level evidence must be approved in the web UI after review.',
+			'Approves a draft statement, books the results on the Mietkonten and prepares the letters. Review and approve drafts with custom heating settings or room-level evidence in the web UI only. Late residential claims are capped (§ 556 Abs. 3 BGB) unless the landlord documents why the delay was beyond their control and sets lateApprovalJustified.',
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),

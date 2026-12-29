@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { addDays, today } from '../src/lib/dates';
 import { watchCspViolations } from './csp';
 import { linkInMailTo } from './outbox';
 import { owner } from './owner';
-import { clearTables, seedRows } from './seed';
+import { clearTables, seedLease, seedRows } from './seed';
 
 test('the first visitor registers and becomes the owner', async ({ page, request }) => {
 	// The only run of the open registration form (and on the hosted variant of the page of its
@@ -48,6 +49,12 @@ test('the first visitor registers and becomes the owner', async ({ page, request
 		await expect(steps.getByRole('link', { name, exact: true })).toHaveAttribute('href', href);
 	}
 	await expect(steps).not.toContainText('erledigt');
+	await expect(steps).toContainText('Eine Bankverbindung ist optional.');
+	await expect(steps.getByRole('link', { name: 'Mietkonto' })).toHaveAttribute(
+		'href',
+		'/mietkonto'
+	);
+	await expect(steps.locator('ol')).not.toContainText('Bankverbindung');
 	// The owner of an empty account may try the demo data; the import is linked as well, also
 	// from the empty lists of properties and tenants.
 	await expect(steps.getByRole('link', { name: 'Demodaten' })).toHaveAttribute(
@@ -86,7 +93,37 @@ test('the first visitor registers and becomes the owner', async ({ page, request
 		'href',
 		`/objekte/${propertyId}`
 	);
-	await clearTables(page.request, ['properties']);
+	// Deadlines already matter during setup. The fourth remains reachable after the preview.
+	const { ids } = await seedRows(
+		page.request,
+		'equipment',
+		[-3, -2, -1, 0].map((days) => ({
+			propertyId,
+			name: `Aufzug ${days + 4}`,
+			kind: 'lift',
+			contractReviewOn: addDays(today(), days)
+		}))
+	);
+	await page.reload();
+	const deadlines = page.getByRole('region', { name: 'Nächste Fristen' });
+	await expect(steps).toBeVisible();
+	await expect(deadlines.getByRole('link', { name: /Wartungsvertrag prüfen/ })).toHaveCount(3);
+	await expect(page.getByText('Keine offenen Aufgaben.', { exact: true })).toHaveCount(0);
+	await deadlines.getByText(/1\sweitere Frist/).press('Enter');
+	await expect(deadlines.getByRole('link', { name: /Aufzug 4/ })).toHaveAttribute(
+		'href',
+		`/objekte/${propertyId}/wartung#geraet-${ids[3]}`
+	);
+
+	// A lease completes setup even if all payments will be booked by hand.
+	await seedLease(page.request, { lease: { startDate: addDays(today(), 15), securityDeposit: 0 } });
+	await page.reload();
+	await expect(steps).toHaveCount(0);
+	await expect(deadlines.getByRole('link', { name: 'Alle Fristen' })).toHaveAttribute(
+		'href',
+		'/fristen'
+	);
+	await clearTables(page.request, ['leases', 'properties', 'tenants']);
 	await page.context().storageState({ path: '.e2e/owner.json' });
 	expect(violations).toEqual([]);
 });
