@@ -89,7 +89,7 @@
 				required
 				maxlength="80"
 				placeholder="Zimmer 1"
-				value={room?.name ?? ''}
+				defaultValue={room?.name ?? ''}
 			/></label
 		>
 		<label
@@ -97,7 +97,7 @@
 				name="floorArea"
 				required
 				inputmode="decimal"
-				value={room?.floorArea ?? ''}
+				defaultValue={room?.floorArea ?? ''}
 			/></label
 		>
 		<label
@@ -105,14 +105,14 @@
 				type="date"
 				name="startDate"
 				required
-				value={room?.startDate ?? data.today.slice(0, 4) + '-01-01'}
+				defaultValue={room?.startDate ?? data.today.slice(0, 4) + '-01-01'}
 			/></label
 		>
 		<label
 			>Vermietbar bis (optional)<input
 				type="date"
 				name="endDate"
-				value={room?.endDate ?? ''}
+				defaultValue={room?.endDate ?? ''}
 			/></label
 		>
 		<button class="button" type="submit"
