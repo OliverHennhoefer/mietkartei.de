@@ -349,6 +349,9 @@ const costItemFields: Record<string, ActionField> = {
 	fuelKwh: number('Heating costs only: fuel used in kWh.', 0),
 	co2Kg: number('Heating costs only: CO₂ emissions in kg.', 0),
 	co2Cost: cents('Heating costs only: CO₂ cost on the bill.'),
+	co2AlreadyDeducted: flag(
+		'Direct bills only. The amount and all assigned shares already exclude the landlord CO₂ amount.'
+	),
 	associationTotal: cents('WEG only: the cost of the whole WEG.', -100_000_000_00),
 	associationKey: text('WEG only: the Verwalter’s key, e.g. "MEA".', 50),
 	associationKeyTotal: number('WEG only: the key’s total in the WEG.', 0),

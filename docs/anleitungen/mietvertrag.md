@@ -32,7 +32,18 @@ Alternativ kannst du die Gemeinschaftsfläche nach Zimmergröße, Personenzahl o
 
 Erfasse abweichende Vereinbarungen je **Zimmervertrag und Kostenart**. Die Pauschale eines Vertrags erhöht die Beträge der anderen Verträge nicht. Wenn die vereinbarten Anteile zusammen mehr oder weniger als 100 % ergeben, bleibt die Freigabe gesperrt. Prüfe dann die betroffenen Verträge. Änderungen mit einem späteren Beginn gelten ab diesem Tag. Eine Korrektur mit gleichem Beginn ersetzt die bisherige Eingabe. Freigegebene Abrechnungen bleiben unverändert.
 
-Unter **Verteilung auf WG-Zimmer und Leerstand** siehst du die einzelnen Beträge und Zeiträume. Für Heizkosten oder verbrauchsabhängige Kosten reicht die Verteilung nach Zimmerflächen allein nicht aus. Die Freigabe bleibt dafür vorerst gesperrt.
+Unter **Verteilung auf WG-Zimmer und Leerstand** siehst du die einzelnen Beträge und Zeiträume. Für Heizkosten oder verbrauchsabhängige Kosten reicht die Verteilung nach Zimmerflächen allein nicht aus. Öffne dafür im Entwurf **Nachweise für WG-Zimmer**.
+
+### Heizkosten, Warmwasser und Nachweise
+
+Ein Zähler für die ganze Wohnung belegt keinen Verbrauch einzelner Zimmer. Die Freigabe ist gesperrt, bis du die Berechnungsgrundlage und die Verteilung für jeden betroffenen Kostenanteil dokumentiert hast.
+
+- **Messdienst**. Trage die Einzelbeträge je Zeitraum einschließlich Leerstand ein. Beträge je Mietvertrag auf dem Beleg bleiben maßgeblich. Ergibt sich aus der Abrechnung ein eigener Betrag für Leerstand, trage auf dem Beleg den gesamten Wohnungsbetrag ein und teile ihn im Entwurf auf. Hat der Messdienst den CO₂-Vermieteranteil bereits vom Belegbetrag und von den Einzelbeträgen abgezogen, markiere das beim Beleg unter **Beträge je Einheit**. Erfasse auch die CO₂-Angaben für den Ausweis. Der Betrag wird dann kein zweites Mal abgezogen.
+- **Verbrauch**. Erfasse den gemessenen Verbrauch je Zimmer und Zeitraum in derselben Einheit. Bei einem Wechsel verwende Zwischenablesungen. Für Grundkosten kannst du bei einer gemischten Umlage die vereinbarte Flächen- und Zeitaufteilung bestätigen.
+- **Nutzerwechsel**. Liegt ein belegter Betrag je Zimmer vor, lässt sich dieser zeitanteilig oder bei Heizung nach Gradtagszahlen auf die Zeiträume verteilen. Prüfe für den verbrauchsabhängigen Teil die Voraussetzungen von [§ 9b HeizkostenV](https://www.gesetze-im-internet.de/heizkostenv/__9b.html) und dokumentiere, warum eine Zwischenablesung nicht möglich oder nicht hinreichend genau war.
+- **Ausnahme**. Dokumentiere bei einer Ausnahme die einschlägige Vorschrift und die konkreten Umstände. Die Software entscheidet nicht, ob [§ 11 HeizkostenV](https://www.gesetze-im-internet.de/heizkostenv/__11.html) im Einzelfall greift. Die Ausnahme für Gemeinschaftsräume allein genügt nicht für die gesamte Wohnung.
+
+Jeder Nachweis bezieht sich auf den angezeigten Betrag und die ausgewiesenen Zeiträume. Prüfe nach Änderungen die Zuordnung erneut. Die Begründung bleibt in der Verwaltung. Die Mieter erhalten ihren Rechenweg ohne die internen Vermerke.
 
 ## Mehrere Hauptmieter in einem Vertrag
 

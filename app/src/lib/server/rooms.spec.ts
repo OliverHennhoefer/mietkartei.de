@@ -3,8 +3,8 @@ import { testDatabase, contextA, integrityProblems, seedUnit, leaseInput } from 
 import { createLease, getLease, leaseInputOf, updateLease, endLease } from './leases';
 import { saveRoom, listRooms } from './rooms';
 import { roomLayouts, saveRoomRule } from './room-plans';
-import { allocationKeys, costCategories, costItems } from './db/schema';
-import { approveStatement, createStatement, getStatement } from './statements';
+import { allocationKeys, costCategories, costItems, costItemUnitAmounts } from './db/schema';
+import { approveStatement, createStatement, getStatement, saveRoomEvidence } from './statements';
 import { nextTenancy } from './tenant-turnover';
 
 const room = { name: 'Nord', floorArea: 15, startDate: '2025-01-01', endDate: null };
@@ -190,4 +190,86 @@ it('checks agreements within the account, blocks missing rules and freezes room 
 	expect(result.property.roomParts).toHaveLength(2);
 	expect(result.leases[0].costsTotal).toBe(4000);
 	expect(JSON.stringify(result.leases[0])).not.toContain(south);
+});
+
+it('only approves the reviewed external room bill and keeps its evidence out of the tenant record', async () => {
+	const { db, unitId, propertyId, north } = await setup();
+	const lease = await createLease(db, contextA, leaseInput(unitId, { roomId: north }));
+	if (!lease.ok) throw Error('setup');
+	const validFrom = room.startDate,
+		periodEnd = '2025-12-31';
+	await saveRoomRule(
+		db,
+		contextA,
+		unitId,
+		fields({ rule: 'plan', validFrom, sharedKey: 'equal', costKey: 'area', vacancyPersons: '1' })
+	);
+	await db
+		.insert(allocationKeys)
+		.values({ id: 'mess', accountId: 'a', name: 'Messdienst', kind: 'direct' });
+	await db
+		.insert(costCategories)
+		.values({ id: 'heat', accountId: 'a', name: 'Heizung', betrkvItem: 4, consumptionBased: true });
+	await db
+		.insert(costItems)
+		.values({
+			id: 'bill',
+			accountId: 'a',
+			propertyId,
+			categoryId: 'heat',
+			allocationKeyId: 'mess',
+			amount: 15000,
+			periodStart: validFrom,
+			periodEnd,
+			description: 'Messdienst',
+			fuel: 'gas',
+			co2Kg: 1600,
+			co2Cost: 2000,
+			co2AlreadyDeducted: true
+		});
+	await db
+		.insert(costItemUnitAmounts)
+		.values({ costItemId: 'bill', accountId: 'a', unitId, amount: 15000, leaseId: null });
+	const draft = await createStatement(db, contextA, {
+		propertyId,
+		periodStart: validFrom,
+		periodEnd
+	});
+	if (!draft.ok) throw Error(draft.message);
+	const get = async () => (await getStatement(db, 'a', draft.id))!;
+	const approve = (expectedRoomEvidence: string | null) =>
+		approveStatement(
+			db,
+			contextA,
+			draft.id,
+			{ lateApprovalJustified: false, note: null, expectedRoomEvidence },
+			{ today: '2026-03-15' }
+		);
+	expect((await approve(null)).ok).toBe(false);
+	const review = (await get()).result.property.roomReviews![0];
+	expect(review.amount).toBe(15000);
+	const form = fields({
+		previous: '',
+		key: review.key,
+		basis: review.basis,
+		method: 'external',
+		note: 'Privates Aktenzeichen WG 88'
+	});
+	review.rows.forEach((r, i) => form.set('value-' + i, r.leaseId ? '100,00' : '50,00'));
+	const save = () => saveRoomEvidence(db, contextA, draft.id, form);
+	expect((await saveRoomEvidence(db, { accountId: 'b', userId: null }, draft.id, form)).ok).toBe(
+		false
+	);
+	expect(await save()).toMatchObject({ ok: true });
+	expect((await save()).ok).toBe(false);
+	expect((await approve(null)).ok).toBe(false);
+	const previous = (await get()).statement.roomEvidence;
+	expect(await approve(previous)).toMatchObject({ ok: true });
+	const { result } = await get();
+	expect(result.property.vacancyShare).toBe(5000);
+	expect(result.property.roomReviews![0].proof?.note).toBe('Privates Aktenzeichen WG 88');
+	expect(result.leases[0].costsTotal).toBe(10000);
+	expect(JSON.stringify(result.leases)).not.toContain('Privates Aktenzeichen');
+	form.set('previous', previous!);
+	expect((await save()).ok).toBe(false);
 });
