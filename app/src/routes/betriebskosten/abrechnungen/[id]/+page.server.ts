@@ -4,6 +4,7 @@ import { auditContext, requireAccount, requireUser } from '#lib/server/session.t
 import { reviewStatement } from '#lib/server/statement-review.ts';
 import {
 	approveStatement,
+	saveRoomEvidence,
 	createCorrection,
 	deleteDraft,
 	setDelivered,
@@ -25,6 +26,17 @@ async function requireStatement(locals: App.Locals, id: string): Promise<void> {
 }
 
 export const actions: Actions = {
+	roomEvidence: async ({ request, locals, params }) => {
+		await requireStatement(locals, params.id);
+		const form = await request.formData();
+		const saved = await saveRoomEvidence(locals.db, auditContext(locals), params.id, form);
+		if (!saved.ok)
+			return fail(400, {
+				message: saved.message,
+				evidence: Object.fromEntries([...form].map(([key, value]) => [key, String(value)]))
+			});
+		redirect(303, '/betriebskosten/abrechnungen/' + params.id + '#zimmernachweise');
+	},
 	approve: async ({ request, locals, params }) => {
 		await requireStatement(locals, params.id);
 		const form = await request.formData();
@@ -38,7 +50,8 @@ export const actions: Actions = {
 			confirmedRecipientIds: form.getAll('confirmedRecipientIds').map(String),
 			emptyConfirmed: form.get('emptyConfirmed') === 'on',
 			previousDeliveriesConfirmed: form.get('previousDeliveriesConfirmed') === 'on',
-			expectedHeating: String(form.get('heating') ?? '') || null
+			expectedHeating: String(form.get('heating') ?? '') || null,
+			expectedRoomEvidence: String(form.get('roomEvidence') ?? '') || null
 		});
 		if (!approved.ok) return fail(400, { message: approved.message });
 		return { approved: true };
