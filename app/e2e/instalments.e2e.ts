@@ -17,7 +17,7 @@ for (const javaScriptEnabled of [true, false]) {
 		}) => {
 			const date = today();
 			const month = addMonthsToMonth(monthOf(date), -1);
-			const { leaseId } = await seedLease(page.request, {
+			const { leaseId, tenantId } = await seedLease(page.request, {
 				lease: { startDate: firstOfMonth(month), endDate: lastOfMonth(month) }
 			});
 			await page.goto(`/vertraege/${leaseId}/mietkonto`);
@@ -42,6 +42,13 @@ for (const javaScriptEnabled of [true, false]) {
 			await expect(open).toContainText('320,01 €');
 			await expect(open).not.toContainText('479,99 €');
 			await expect(page.locator('.balance strong')).toContainText('800,00 €');
+			await page.goto(`/mieter/${tenantId}`);
+			const contracts = page.getByRole('list', { name: 'Mietverträge' });
+			const finances = page.getByLabel('Finanzen');
+			for (const section of [contracts, finances]) {
+				await expect(section).toContainText('−800,00 € offen · Rückstand 320,01 €');
+			}
+			await page.goto(`/vertraege/${leaseId}/mietkonto`);
 			await page.getByText('Vereinbarung beenden', { exact: true }).click();
 			await page.getByLabel(/Die Vereinbarung ist erfüllt/).check();
 			await page.getByRole('button', { name: 'Ende bestätigen' }).click();
@@ -51,6 +58,10 @@ for (const javaScriptEnabled of [true, false]) {
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 			).toBe(true);
+			await page.goto(`/mieter/${tenantId}`);
+			for (const section of [contracts, finances]) {
+				await expect(section).toContainText('−800,00 € Rückstand');
+			}
 		});
 	});
 }

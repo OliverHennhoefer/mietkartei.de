@@ -33,6 +33,13 @@
 	const latestReminder = $derived(dossier.reminders[0]);
 </script>
 
+{#snippet accountBalance(balance: number, overdue: number, label = false)}
+	<Balance cents={balance} overdue={balance === overdue} {label} />
+	{#if overdue > 0 && overdue !== balance}
+		· Rückstand <Money cents={overdue} />
+	{/if}
+{/snippet}
+
 <PageHeader
 	title={personName(data.tenant)}
 	lead={[
@@ -188,9 +195,9 @@
 							/> ·
 							<a href={instalmentReviewHref(lease.id)}>Ratenvereinbarung prüfen</a>
 						{:else}
-							<a href="/vertraege/{lease.id}/mietkonto"
-								>Saldo <Balance cents={lease.balance} overdue={lease.overdue > 0} /></a
-							>
+							<a href="/vertraege/{lease.id}/mietkonto">
+								Saldo {@render accountBalance(lease.balance, lease.overdue)}
+							</a>
 						{/if}
 						· Kaution <Money cents={lease.depositHeld} />
 						{#if lease.depositAgreed > 0}von <Money cents={lease.depositAgreed} />{/if}
@@ -219,7 +226,7 @@
 				{formatCentsSigned(0 - finances.balance)}
 				<span class="muted small">Rückstand vorläufig</span>
 			{:else}
-				<Balance cents={finances.balance} overdue={finances.overdue > 0} label />
+				{@render accountBalance(finances.balance, finances.overdue, true)}
 			{/if}
 		</dd>
 		<dt>Letzte Zahlung</dt>
