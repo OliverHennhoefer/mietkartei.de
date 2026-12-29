@@ -1,7 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { invoiceFixture } from '../src/lib/domain/invoice-fixture';
 import { seedRows } from './seed';
+
+function xmlFile(supplier: string) {
+	return {
+		name: `${supplier}.xml`,
+		mimeType: 'application/xml',
+		buffer: Buffer.from(invoiceFixture('02', supplier))
+	};
+}
 
 test('requires a new allocation when the last billing circle of an XML draft was removed', async ({
 	page,
@@ -133,5 +141,87 @@ test('recognizes a PDF again after filing it and taking it back from documents',
 	await expect(page.getByLabel('Rechnungsnummer')).toHaveValue('EL-319');
 	await expect(page.getByLabel('Bruttobetrag in €')).toHaveValue('119,00');
 	await page.getByRole('button', { name: 'Nur ablegen' }).click();
+	await expect(page.getByText('Keine offenen Rechnungen')).toBeVisible();
+});
+
+test('refreshes once when filing a receipt and immediately uploading the next', async ({
+	page
+}) => {
+	await page.goto('/betriebskosten/belege/eingang');
+	const upload = page.locator('input[type="file"][multiple]');
+	const supplier = page.getByLabel('Lieferant');
+	const file = page.getByRole('button', { name: 'Nur ablegen' });
+	await expect(upload).toBeEnabled();
+	await upload.setInputFiles(xmlFile('Aue GmbH'));
+	await expect(supplier).toHaveValue('Aue GmbH');
+
+	// Hold the refresh after the server has committed the review. The previous
+	// revision must stay locked until the queue has actually been replaced.
+	const data = /\/betriebskosten\/belege\/eingang\/__data\.json/;
+	const requests: string[] = [];
+	page.on('request', (request) => {
+		const url = new URL(request.url());
+		if (data.test(url.pathname)) requests.push('refresh');
+		if (url.search === '?/review' || url.search === '?/upload') requests.push(url.search);
+	});
+	const refresh = Promise.withResolvers<Route>();
+	await page.route(data, (route) => refresh.resolve(route), { times: 1 });
+	await file.click();
+	const route = await refresh.promise;
+	try {
+		await expect(file).toBeDisabled();
+		await expect(supplier).toBeDisabled();
+		await expect(upload).toBeDisabled();
+		await page
+			.locator('form[action="?/review"]')
+			.evaluate((form: HTMLFormElement) => form.requestSubmit());
+	} finally {
+		await route.continue();
+	}
+	await expect(page.getByText('Keine offenen Rechnungen')).toBeVisible();
+	await expect(upload).toBeEnabled();
+	await upload.setInputFiles(xmlFile('Erle GmbH'));
+	await expect(page.getByText('1 Datei zur Prüfung gespeichert.')).toBeVisible();
+	await expect(supplier).toHaveValue('Erle GmbH');
+	expect(requests).toEqual(['?/review', 'refresh', '?/upload', 'refresh']);
+	await file.click();
+	await expect(page.getByText('Keine offenen Rechnungen')).toBeVisible();
+	await page.reload();
+	await expect(page.getByText('Keine offenen Rechnungen')).toBeVisible();
+});
+
+test('keeps unsaved edits across uploads and uses each saved revision for the next save', async ({
+	page
+}) => {
+	await page.goto('/betriebskosten/belege/eingang');
+	const upload = page.locator('input[type="file"][multiple]');
+	const supplier = page.getByLabel('Lieferant');
+	const queue = page.getByRole('navigation', { name: 'Offene Rechnungen' });
+	await expect(upload).toBeEnabled();
+	await upload.setInputFiles(xmlFile('Birke GmbH'));
+	await expect(supplier).toHaveValue('Birke GmbH');
+	await supplier.fill('Birke Nord GmbH');
+	await upload.setInputFiles(xmlFile('Eiche GmbH'));
+	await expect(queue.getByRole('link')).toHaveCount(2);
+	await expect(supplier).toHaveValue('Birke Nord GmbH');
+	const selected = await queue.getByRole('link', { name: /Birke GmbH/ }).getAttribute('href');
+	await expect(page).toHaveURL(selected!);
+
+	const save = page.getByRole('button', { name: 'Entwurf speichern' });
+	await save.click();
+	await expect(queue).toContainText('Birke Nord GmbH');
+	await supplier.fill('Birke Süd GmbH');
+	await save.click();
+	await expect(queue).toContainText('Birke Süd GmbH');
+	await page.reload();
+	await expect(supplier).toHaveValue('Birke Süd GmbH');
+	await expect(upload).toBeEnabled();
+	await queue.getByRole('link', { name: /Eiche GmbH/ }).click();
+	await expect(supplier).toHaveValue('Eiche GmbH');
+	const file = page.getByRole('button', { name: 'Nur ablegen' });
+	await file.click();
+	await expect(page).toHaveURL('/betriebskosten/belege/eingang');
+	await expect(supplier).toHaveValue('Birke Süd GmbH');
+	await file.click();
 	await expect(page.getByText('Keine offenen Rechnungen')).toBeVisible();
 });

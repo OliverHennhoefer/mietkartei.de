@@ -35,7 +35,7 @@ Trage als **Kaution** 1.950 € ein und klicke auf **Mietvertrag anlegen**. Die 
 
 Hat Lea erst 800 € gezahlt, buche nur diese 800 €. Jetzt fehlen 50 €. Wenn der Rest eingeht, buchst du die zweiten 50 € mit dem tatsächlichen Zahlungsdatum. So bleiben beide Eingänge im [Mietkonto](mietkonto.md) nachvollziehbar.
 
-In deinem eigenen Bestand kannst du die Zahlung auch direkt aus dem [Kontoauszug zuordnen](kontoauszuege-importieren.md). Erfasse denselben Eingang nur einmal.
+Für Buchungen von Hand brauchst du keine Bankverbindung. Du kannst die Zahlung auch direkt aus dem [Kontoauszug zuordnen](kontoauszuege-importieren.md). Erfasse denselben Eingang nur einmal.
 
 ## 4. Für den Alltag einrichten
 
@@ -50,4 +50,5 @@ Die Suche zeigt bis zu vier Treffer pro Bereich. Ergänze bei Bedarf einen zweit
 
 - Hinterlege unter **Einstellungen → Profil** deinen Namen und deine Anschrift für Schreiben an Mieter.
 - Prüfe unter **Betriebskosten → Kostenarten** die Umlageschlüssel für die [erste Nebenkostenabrechnung](nebenkostenabrechnung.md).
-- Auf **Aufgaben** siehst du unter anderem offene Bankumsätze und Rückstände. [Benachrichtigungen](benachrichtigungen.md) erinnern dich auch dann, wenn du die App gerade nicht geöffnet hast.
+- Unter **Aufgaben** siehst du schon während der Einrichtung anstehende Fristen. Stehen mehr als drei an, klappe die weiteren Fristen auf. Über **Alle Fristen** kannst du den [Zeitraum ändern oder Erinnerungen anpassen](benachrichtigungen.md#automatische-fristen-anpassen).
+- Zeigt **Aufgaben** offene Beträge im Mietkonto, prüfe, ob du alle Zahlungen gebucht oder zugeordnet hast. [Benachrichtigungen](benachrichtigungen.md) erinnern dich auch dann, wenn du die App gerade nicht geöffnet hast.

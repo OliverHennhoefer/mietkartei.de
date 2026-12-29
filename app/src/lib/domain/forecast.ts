@@ -27,6 +27,7 @@ import { monthlyAmounts, rentOn, total, type LeaseTerm } from './rents';
 
 export type ForecastLease = IndexLease &
 	LeaseTerm & {
+		roomId?: string | null;
 		id: string;
 		label: string;
 		propertyId: string;
@@ -145,7 +146,11 @@ function rentIncrease(
 		return { ...base, kind: 'indexed', from, increase: situation.proposal.increase };
 	}
 	const { changes, cappingPercent } = lease;
-	if (lease.kind !== 'residential' || changes.some((change) => change.status === 'proposed')) {
+	if (
+		lease.roomId ||
+		lease.kind !== 'residential' ||
+		changes.some((change) => change.status === 'proposed')
+	) {
 		return undefined;
 	}
 	const { next } = comparativeSchedule(changes, cappingPercent, today);

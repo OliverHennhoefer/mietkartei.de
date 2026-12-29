@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RoomEvidenceForm from '#lib/components/RoomEvidenceForm.svelte';
 	import { enhance } from '$app/forms';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -50,6 +51,14 @@
 	const leaseResult = (leaseId: string) => view.leaseResults.find((row) => row.leaseId === leaseId);
 	const unitNames = (lease: LeaseStatement) => lease.units.map((unit) => unit.name).join(' + ');
 	const tenantNames = (lease: LeaseStatement) => leaseTenantName(lease.tenants);
+	const deliveryRecipient = (lease: LeaseStatement) =>
+		[
+			unitNames(lease),
+			tenantNames(lease),
+			`${formatDate(lease.occupancy.start)} – ${formatDate(lease.occupancy.end)}`
+		]
+			.filter(Boolean)
+			.join(' · ');
 	const leaseArea = (lease: LeaseStatement) =>
 		lease.units.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0);
 	/** § 560 Abs. 4 BGB: a twelfth of the year's costs, operating and heating cost apart. */
@@ -261,6 +270,34 @@
 	</section>
 {/if}
 
+{#if property.roomReviews?.length}
+	<section id="zimmernachweise">
+		<h3>Nachweise für WG-Zimmer</h3>
+		{#each property.roomReviews as review (review.key)}
+			<RoomEvidenceForm
+				{review}
+				previous={statement.roomEvidence}
+				{draft}
+				submitted={form && 'evidence' in form && form.evidence?.key === review.key
+					? form.evidence
+					: undefined}
+			/>
+		{/each}
+	</section>
+{/if}
+{#if property.roomParts?.length}
+	<details class="card">
+		<summary>Verteilung auf WG-Zimmer und Leerstand</summary>
+		{#each property.roomParts as row, index (index)}
+			<p>
+				<strong>{row.description}</strong> · {row.detail} ·
+				{#if !row.leaseId}Leerstand beim Vermieter{:else if row.excluded}Pauschale oder
+					Inklusivmiete{:else}<a href="/vertraege/{row.leaseId}">Mietvertrag</a>{/if}
+				· <Money cents={row.amount} />
+			</p>
+		{/each}
+	</details>
+{/if}
 <div class="row receipts-head">
 	<h3>Belege im Zeitraum</h3>
 	{#if data.receipts > 0}
@@ -409,9 +446,9 @@
 								{/if}
 								{#if line.co2}
 									<br /><span class="muted small">
-										CO₂-Anteil Vermieter {line.co2.landlordPercent} %: −<Money
-											cents={line.co2.landlordAmount}
-										/>
+										CO₂-Anteil Vermieter {line.co2.landlordPercent} % {line.co2.alreadyDeducted
+											? 'bereits abgezogen'
+											: '−'}<Money cents={line.co2.landlordAmount} />
 									</span>
 								{/if}
 							</td>
@@ -569,7 +606,10 @@
 
 		{#if !draft && frozen}
 			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
-			<div class="row between lease-actions">
+			<div id="zustellung-{lease.leaseId}" class="row between lease-actions" tabindex="-1">
+				{#if !view.superseded}
+					<h4>Zustellung · {deliveryRecipient(lease)}</h4>
+				{/if}
 				<span class="row">
 					<PreviewLink
 						class="button secondary small"
@@ -603,7 +643,7 @@
 								defaultValue={initial}
 								max={data.today}
 								oninput={(event) => (deliveryDates[lease.leaseId] = event.currentTarget.value)}
-								aria-label="zugestellt am {unitNames(lease)}"
+								aria-label="zugestellt am {deliveryRecipient(lease)}"
 								required
 							/>
 						</label>
@@ -656,6 +696,7 @@
 			card={property.late || emptyCredit}
 		>
 			<input type="hidden" name="heating" value={statement.heating ?? ''} />
+			<input type="hidden" name="roomEvidence" value={statement.roomEvidence ?? ''} />
 			{#if property.late}
 				<p class="late form-wide">
 					Die Abrechnungsfrist ist am {formatDate(property.deadline)} abgelaufen (§ 556 Abs. 3 BGB). Nachzahlungen
@@ -785,8 +826,17 @@
 		font-size: var(--text-lg);
 	}
 	.lease-actions {
+		scroll-margin-block-start: var(--header-height);
 		border-top: 1px solid var(--color-border);
 		padding-top: 0.75rem;
+	}
+	.lease-actions h4 {
+		flex-basis: 100%;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.lease-actions:not(:target) h4 {
+		display: none;
 	}
 	.deliver label {
 		font-weight: 400;

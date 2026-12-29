@@ -148,6 +148,31 @@ describe('lease tools', () => {
 		});
 	});
 
+	it('creates an apartment room and preserves the room on lease edits', async () => {
+		const { unitId, propertyId } = await seedUnit(db, 'a');
+		await write('create_room', {
+			id: unitId,
+			name: 'Süd',
+			floorArea: 15.5,
+			startDate: '2025-01-01'
+		});
+		const property = await write('get_property', { id: propertyId });
+		const [unit] = property.units as { rentableRooms: { id: string; name: string }[] }[];
+		const [{ id: roomId }] = unit.rentableRooms;
+		const { id } = await write('create_lease', {
+			unitId,
+			roomId,
+			tenantIds: await seedTenant(db, 'a'),
+			startDate: '2025-01-01',
+			kind: 'residential',
+			rentModel: 'fixed',
+			operatingCostModel: 'prepayment',
+			heatingCostModel: 'prepayment',
+			baseRent: 50000
+		});
+		await write('update_lease', { id, notes: 'OK' });
+		expect(await getLease(db, 'a', String(id))).toMatchObject({ roomId, notes: 'OK' });
+	});
 	it('create a lease in cents, change it, add persons and a deposit, and end it', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		const tenantId = await seedTenant(db, 'a');
@@ -174,7 +199,13 @@ describe('lease tools', () => {
 			baseRent: 65050,
 			notes: 'Hund erlaubt'
 		});
-		await write('add_lease_persons', { id: leaseId, validFrom: '2025-03-01', persons: 2 });
+		// The dialog redirects must not add the lease id to these operation results.
+		expect(
+			await write('add_lease_tenant', { id: leaseId, tenantId: await seedTenant(db, 'a') })
+		).toEqual({ ok: true });
+		expect(
+			await write('add_lease_persons', { id: leaseId, validFrom: '2025-03-01', persons: 2 })
+		).toEqual({ ok: true });
 		await write('record_deposit_movement', {
 			id: leaseId,
 			date: '2024-01-02',
@@ -190,12 +221,14 @@ describe('lease tools', () => {
 				endDate: '2026-01-31'
 			})
 		).rejects.toMatchObject({ status: 400, message: expect.stringContaining('573c') });
-		await write('end_lease', {
-			id: leaseId,
-			terminatedAt: '2026-01-10',
-			terminatedBy: 'tenant',
-			endDate: '2026-04-30'
-		});
+		expect(
+			await write('end_lease', {
+				id: leaseId,
+				terminatedAt: '2026-01-10',
+				terminatedBy: 'tenant',
+				endDate: '2026-04-30'
+			})
+		).toEqual({ ok: true });
 		expect((await getLease(db, 'a', leaseId))?.endDate).toBe('2026-04-30');
 	});
 });

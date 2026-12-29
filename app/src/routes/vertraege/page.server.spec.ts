@@ -417,6 +417,40 @@ describe('vertraege/[id]', () => {
 		});
 	});
 
+	it('redirects successful dialog posts to the overview and keeps rejected input', async () => {
+		const path = `/vertraege/${id}`;
+		const joining = await seedTenant(db, 'a', { firstName: 'Neu' });
+		const add = (joinedOn: string) =>
+			run(leaseActions.addParty, {
+				params: { id },
+				url: `${path}?neu=eintritt&/addParty`,
+				form: { tenantId: joining, joinedOn }
+			});
+		expect(await add('2024-12-01')).toMatchObject({
+			fail: 400,
+			data: {
+				which: 'addParty',
+				errors: { joinedOn: expect.any(String) },
+				values: { tenantId: joining, joinedOn: '2024-12-01' }
+			}
+		});
+		expect(await add('2025-07-01')).toEqual({ redirect: path });
+		expect(
+			await run(leaseActions.addPersons, {
+				params: { id },
+				url: `${path}?neu=personen&/addPersons`,
+				form: { validFrom: '2025-07-01', persons: '3' }
+			})
+		).toEqual({ redirect: path });
+		expect(
+			await run(leaseActions.end, {
+				params: { id },
+				url: `${path}?neu=kuendigung&/end`,
+				form: { terminatedAt: '2026-03-02', terminatedBy: 'tenant', endDate: '2026-05-31' }
+			})
+		).toEqual({ redirect: path });
+	});
+
 	it('lets a tenant join and another leave the lease, with the dates in the dialog', async () => {
 		const joining = await seedTenant(db, 'a', { firstName: 'Neu' });
 		const before = (await overview(id)) as { data: { joinable: { id: string }[] } };
@@ -739,5 +773,75 @@ describe('vertraege/[id]', () => {
 				}
 			})
 		).toMatchObject({ fail: 400, data: { depositWarning: expect.stringContaining('551') } });
+	});
+
+	it('shows room-specific errors when creating, editing or ending a room lease', async () => {
+		const { saveRoom } = await import('#lib/server/rooms.ts');
+		const { unitId: wgUnitId } = await seedUnit(db, 'a', { floorArea: 60 });
+		const room = await saveRoom(db, contextA, wgUnitId, {
+			name: 'Nord',
+			floorArea: 20,
+			startDate: '2026-01-01',
+			endDate: '2026-12-31'
+		});
+		if (!room.ok) throw new Error(room.message);
+		const wgLease = () => ({ ...lease(), unitId: wgUnitId });
+		// Outside room availability on create.
+		expect(
+			await run(newActions.create, {
+				form: { ...wgLease(), roomId: room.id, startDate: '2025-12-01', endDate: '2026-06-30' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { unitId: expect.stringContaining('Zimmer') } }
+		});
+		// Valid room lease creation.
+		const created = await run(newActions.create, {
+			form: { ...wgLease(), roomId: room.id, startDate: '2026-01-01', endDate: '2026-06-30' }
+		});
+		const id = idOf(created);
+		// Overlapping room lease on create.
+		expect(
+			await run(newActions.create, {
+				form: { ...wgLease(), roomId: room.id, startDate: '2026-05-01', endDate: '2026-08-31' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { startDate: expect.stringContaining('Zimmer') } }
+		});
+		// Create a second non-overlapping room lease to trigger overlap on edit.
+		const second = await run(newActions.create, {
+			form: { ...wgLease(), roomId: room.id, startDate: '2026-07-01', endDate: '2026-12-31' }
+		});
+		const secondId = idOf(second);
+		expect(
+			await run(editActions.update, {
+				params: { id: secondId },
+				form: { ...wgLease(), startDate: '2026-06-01', endDate: '2026-12-31' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { startDate: expect.stringContaining('Zimmer') } }
+		});
+		// Move dates outside room availability on edit.
+		expect(
+			await run(editActions.update, {
+				params: { id },
+				form: { ...wgLease(), startDate: '2025-12-01', endDate: '2026-06-30' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { unitId: expect.stringContaining('Zimmer') } }
+		});
+		// End date beyond room availability on end action.
+		expect(
+			await run(leaseActions.end, {
+				params: { id },
+				form: { terminatedAt: '2026-03-01', terminatedBy: 'tenant', endDate: '2027-01-31' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { endDate: expect.stringContaining('Zimmervermietung') } }
+		});
 	});
 });

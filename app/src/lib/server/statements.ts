@@ -1,3 +1,5 @@
+import { parseRoomEvidence, reviewedParts, type RoomEvidence } from '../domain/room-evidence';
+import { roomLayouts } from './room-plans';
 import { leaseParty, partyColumns } from './lease-parties';
 import { rentAccounts, rentRecipient } from './bank/rent-account';
 import { mainFirst } from '../domain/addressee';
@@ -35,6 +37,7 @@ import {
 	type StatementResult,
 	type StatementWarning
 } from '../domain/statement';
+import type { PrintableLeaseStatement } from '../domain/statement-letter';
 import { reconcileStatementCredits } from '../domain/statement-payouts';
 import { pluralize } from '../format';
 import { formatCents, type AmountInput } from '../money';
@@ -116,6 +119,7 @@ export async function loadStatementInput(
 	period: DateRange
 ): Promise<StatementInput | undefined> {
 	const [
+		layouts,
 		[property],
 		unitRows,
 		itemRows,
@@ -129,6 +133,7 @@ export async function loadStatementInput(
 		banks,
 		previous
 	] = await Promise.all([
+		roomLayouts(db, accountId, propertyId),
 		db
 			.select()
 			.from(properties)
@@ -332,6 +337,7 @@ export async function loadStatementInput(
 		id: lease.id,
 		recipient: rentRecipient(banks, property, lease),
 		kind: lease.kind,
+		roomId: unitIdSet.has(lease.unitId) ? lease.roomId : null,
 		startDate: lease.startDate,
 		endDate: lease.endDate,
 		operatingCostModel: lease.operatingCostModel,
@@ -402,6 +408,7 @@ export async function loadStatementInput(
 		},
 		period,
 		units: unitRows.map((unit) => ({
+			...(layouts.has(unit.id) && { roomLayout: layouts.get(unit.id) }),
 			id: unit.id,
 			name: unit.name,
 			kind: unit.kind,
@@ -425,6 +432,7 @@ export async function loadStatementInput(
 			fuelKwh: item.fuelKwh,
 			co2Kg: item.co2Kg,
 			co2Cost: item.co2Cost,
+			...(item.co2AlreadyDeducted && { co2AlreadyDeducted: true }),
 			unitAmounts: unitAmountRows
 				.filter((row) => row.costItemId === item.id)
 				.map((row) => ({ unitId: row.unitId, leaseId: row.leaseId, amount: row.amount })),
@@ -850,7 +858,13 @@ async function computeDraft(
 		start: row.periodStart,
 		end: row.periodEnd
 	});
-	return input && computeStatement({ ...input, heating: row.heating }, options);
+	return (
+		input &&
+		computeStatement(
+			{ ...input, heating: row.heating, roomEvidence: readRoomEvidence(row.roomEvidence) },
+			options
+		)
+	);
 }
 
 function carryHeating(previous: StatementInput['previous'], input: HeatingInput): HeatingSystem[] {
@@ -946,7 +960,13 @@ export async function heatingDraft(db: Database, accountId: string, id: string) 
 
 // Like the period guard on creation, fail the entire batch on a race. A concurrent edit must
 // never freeze an older computation alongside newer heating inputs.
-function guardHeating(db: Database, accountId: string, id: string, previous: string | null) {
+function guardDraft(
+	db: Database,
+	accountId: string,
+	id: string,
+	previous: string | null,
+	roomEvidence?: string | null
+) {
 	const table = operatingCostStatements;
 	return db.insert(table).select(
 		db
@@ -956,7 +976,13 @@ function guardHeating(db: Database, accountId: string, id: string, previous: str
 				and(
 					eq(table.accountId, accountId),
 					eq(table.id, id),
-					or(eq(table.status, 'approved'), sql`${table.heating} is not ${previous}`)
+					or(
+						eq(table.status, 'approved'),
+						sql`${table.heating} is not ${previous}`,
+						roomEvidence === undefined
+							? undefined
+							: sql`${table.roomEvidence} is not ${roomEvidence}`
+					)
 				)
 			)
 	);
@@ -973,16 +999,84 @@ async function commitDraft(
 	accountId: string,
 	id: string,
 	previous: string | null,
-	statements: Statement[]
+	statements: Statement[],
+	roomEvidence?: string | null
 ): Promise<StatementOutcome> {
 	try {
-		await runBatch(db, [guardHeating(db, accountId, id, previous), ...statements]);
+		await runBatch(db, [guardDraft(db, accountId, id, previous, roomEvidence), ...statements]);
 		return { ok: true, id };
 	} catch (error) {
 		const row = await statementRow(db, accountId, id);
-		if (!row || row.status !== 'draft' || row.heating !== previous) return staleDraft;
+		if (
+			!row ||
+			row.status !== 'draft' ||
+			row.heating !== previous ||
+			(roomEvidence !== undefined && roomEvidence !== row.roomEvidence)
+		)
+			return staleDraft;
 		throw error;
 	}
+}
+
+function readRoomEvidence(raw: string | null): RoomEvidence[] {
+	if (!raw) return [];
+	try {
+		const inputs: unknown = JSON.parse(raw);
+		if (!Array.isArray(inputs)) return [];
+		return inputs.filter(
+			(p) =>
+				p &&
+				typeof p.key === 'string' &&
+				typeof p.basis === 'string' &&
+				typeof p.note === 'string' &&
+				Array.isArray(p.values)
+		);
+	} catch {
+		return [];
+	}
+}
+
+export async function saveRoomEvidence(
+	db: Database,
+	context: AuditContext,
+	id: string,
+	form: FormData
+): Promise<StatementOutcome> {
+	const { accountId } = context;
+	const row = await statementRow(db, accountId, id);
+	if (!row || row.status !== 'draft' || (row.roomEvidence ?? '') !== form.get('previous'))
+		return staleDraft;
+	const result = await computeDraft(db, accountId, row);
+	const review = result?.property.roomReviews?.find((r) => r.key === form.get('key'));
+	if (!review) return staleDraft;
+	const proof = parseRoomEvidence(review, form);
+	if (!proof) return staleDraft;
+	const checked = reviewedParts(review, proof);
+	if (!checked.parts) return { ok: false, message: checked.error };
+	const proofs = readRoomEvidence(row.roomEvidence).filter((p) => p.key !== proof.key);
+	proofs.push(proof);
+	const table = operatingCostStatements;
+	return commitDraft(
+		db,
+		accountId,
+		id,
+		row.heating,
+		[
+			db
+				.update(table)
+				.set({ roomEvidence: JSON.stringify(proofs) })
+				.where(and(eq(table.id, id), eq(table.accountId, accountId), eq(table.status, 'draft'))),
+			auditEntry(
+				db,
+				context,
+				'statement',
+				id,
+				'update',
+				'Nachweis für WG-Zimmer gespeichert · ' + review.label
+			)
+		],
+		row.roomEvidence
+	);
 }
 
 export async function saveHeating(
@@ -1132,10 +1226,12 @@ export async function getLeaseResult(
 	accountId: string,
 	statementId: string,
 	leaseId: string
-): Promise<LeaseStatement | undefined> {
+): Promise<PrintableLeaseStatement | undefined> {
 	const [row] = await db
 		.select({
+			id: statementResults.id,
 			result: statementResults.result,
+			version: operatingCostStatements.version,
 			status: operatingCostStatements.status,
 			claim: statementClaim(db)
 		})
@@ -1146,13 +1242,18 @@ export async function getLeaseResult(
 		)
 		.where(
 			and(
+				eq(operatingCostStatements.accountId, accountId),
 				eq(statementResults.accountId, accountId),
 				eq(statementResults.statementId, statementId),
 				eq(statementResults.leaseId, leaseId)
 			)
 		);
 	if (!row || row.status !== 'approved') return undefined;
-	const lease = JSON.parse(row.result) as LeaseStatement;
+	const lease = {
+		...(JSON.parse(row.result) as LeaseStatement),
+		version: row.version,
+		resultId: row.id
+	};
 	return row.claim === (lease.posted ?? lease.balance)
 		? lease
 		: { ...lease, posted: row.claim, dueDate: claimDueDate(lease, null, row.claim) };
@@ -1280,6 +1381,7 @@ export type ApprovalInput = {
 	previousDeliveriesConfirmed?: boolean;
 	/** Heating configuration shown to the person approving the draft. */
 	expectedHeating?: string | null;
+	expectedRoomEvidence?: string | null;
 	/** § 556 Abs. 3 BGB: the landlord is not responsible for the late statement. */
 	lateApprovalJustified: boolean;
 	note: string | null;
@@ -1306,6 +1408,8 @@ export async function approveStatement(
 	if (row.status === 'approved') {
 		return { ok: false, message: 'Diese Abrechnung ist schon freigegeben.' };
 	}
+	if (input.expectedRoomEvidence !== undefined && input.expectedRoomEvidence !== row.roomEvidence)
+		return staleDraft;
 	if (input.expectedHeating !== undefined && input.expectedHeating !== row.heating)
 		return staleDraft;
 	// The prepayments of months still to come are not charged yet; they would count as unpaid.
@@ -1423,37 +1527,44 @@ export async function approveStatement(
 		assertQuota(db, accountId, 'rentCharges', statements.length)
 	]);
 
-	return commitDraft(db, accountId, id, row.heating, [
-		db
-			.update(operatingCostStatements)
-			.set({
-				status: 'approved',
-				result: JSON.stringify(propertyResult),
-				lateApprovalJustified: input.lateApprovalJustified,
-				note: input.note,
-				approvedAt: options.today ? new Date(`${approvedOn}T10:00:00Z`) : new Date(),
-				approvedBy: context.userId
-			})
-			.where(
-				and(
-					eq(operatingCostStatements.accountId, accountId),
-					eq(operatingCostStatements.id, id),
-					eq(operatingCostStatements.status, 'draft')
-				)
+	return commitDraft(
+		db,
+		accountId,
+		id,
+		row.heating,
+		[
+			db
+				.update(operatingCostStatements)
+				.set({
+					status: 'approved',
+					result: JSON.stringify(propertyResult),
+					lateApprovalJustified: input.lateApprovalJustified,
+					note: input.note,
+					approvedAt: options.today ? new Date(`${approvedOn}T10:00:00Z`) : new Date(),
+					approvedBy: context.userId
+				})
+				.where(
+					and(
+						eq(operatingCostStatements.accountId, accountId),
+						eq(operatingCostStatements.id, id),
+						eq(operatingCostStatements.status, 'draft')
+					)
+				),
+			...chunk(resultRows, rowsPerStatement(statementResults)).map((rows) =>
+				db.insert(statementResults).values(rows)
 			),
-		...chunk(resultRows, rowsPerStatement(statementResults)).map((rows) =>
-			db.insert(statementResults).values(rows)
-		),
-		...statements,
-		auditEntry(
-			db,
-			context,
-			'statement',
-			id,
-			'approve',
-			`${name} freigegeben: ${pluralize(frozen.length, 'Mietvertrag', 'Mietverträge')}, Nachzahlungen ${formatCents(propertyResult.nachzahlungen)}, Guthaben ${formatCents(propertyResult.guthaben)}`
-		)
-	]);
+			...statements,
+			auditEntry(
+				db,
+				context,
+				'statement',
+				id,
+				'approve',
+				`${name} freigegeben: ${pluralize(frozen.length, 'Mietvertrag', 'Mietverträge')}, Nachzahlungen ${formatCents(propertyResult.nachzahlungen)}, Guthaben ${formatCents(propertyResult.guthaben)}`
+			)
+		],
+		row.roomEvidence
+	);
 }
 
 function postingNote(label: string, lease: LeaseStatement, posted: number): string {
@@ -1526,7 +1637,8 @@ export async function createCorrection(
 			version,
 			status: 'draft',
 			correctsId: id,
-			heating: row.heating
+			heating: row.heating,
+			roomEvidence: row.roomEvidence
 		}),
 		auditEntry(
 			db,
