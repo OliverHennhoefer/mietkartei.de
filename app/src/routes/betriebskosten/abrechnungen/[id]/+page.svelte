@@ -29,7 +29,7 @@
 	import { formatCents } from '#lib/money.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import RecipientAddress from './RecipientAddress.svelte';
-	import RecipientSpelling from './RecipientSpelling.svelte';
+	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 	import PaymentReview from './PaymentReview.svelte';
 	import type { PageProps } from './$types';
 
