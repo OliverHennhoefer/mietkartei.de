@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { closeLaunchNotice } from './launch-notice';
 import { linkInMailTo, readOutbox } from './outbox';
 import { owner } from './owner';
-import { seedLease } from './seed';
+import { seedLease, seedRows } from './seed';
 import { FAKE_SUBSCRIPTION_ID, requests, start, stop } from './stripe-fake';
 
 // Project "account", runs last with the owner's storage state: the export, then the deletion
@@ -25,6 +25,7 @@ let exported:
 			fileName: string;
 			content: Buffer;
 			leaseId: string;
+			meterPath: string;
 			documents: { id: string; bytes: Uint8Array }[];
 	  }
 	| undefined;
@@ -42,6 +43,18 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 	// A lease to link the document to, and a document with every byte value, so the copy out
 	// of the storage (the R2 bucket on cloudflare) is checked byte for byte.
 	const lease = await seedLease(page.request);
+	const calibration = { calibrationYear: 2022, calibrationDueDate: '2030-04-30' };
+	const {
+		ids: [meterId]
+	} = await seedRows(page.request, 'meters', [
+		{
+			propertyId: lease.propertyId,
+			unitId: lease.unitId,
+			kind: 'hot_water',
+			unit: 'm³',
+			...calibration
+		}
+	]);
 	const fileName = `Mietvertrag-${crypto.randomUUID().slice(0, 8)}.pdf`;
 	const content = Buffer.concat([
 		Buffer.from('%PDF-1.4\n'),
@@ -95,6 +108,9 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 	};
 	expect(data.format).toBe('mietkartei');
 	expect(data.tables.accounts).toEqual([expect.objectContaining({ id: data.accountId })]);
+	expect(data.tables.meters).toContainEqual(
+		expect.objectContaining({ id: meterId, ...calibration })
+	);
 	expect(data.tables.users.some((user) => user.email === owner.email)).toBe(true);
 	expect(data.tables.users.every((user) => !('passwordHash' in user))).toBe(true);
 	expect(data.tables.properties).toContainEqual(
@@ -207,6 +223,7 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 		fileName,
 		content,
 		documents,
+		meterPath: `/objekte/${lease.propertyId}/zaehler?meter=${meterId}`,
 		leaseId: lease.leaseId
 	};
 	// On node the file is visible in DATA_DIR, so the deletion can prove it removes it.
@@ -369,6 +386,11 @@ test('restores the export of the deleted account into the empty account', async 
 	);
 
 	// The lease, every exported file and the log of the old account are back.
+	await page.goto(exported!.meterPath);
+	const meter = page.getByRole('region', { name: 'Zählerstände' });
+	await expect(meter).toContainText('Eichfrist laut Nachweis bis 30.04.2030');
+	await meter.getByRole('link', { name: 'Bearbeiten' }).click();
+	await expect(page.getByLabel('Regelfrist ab')).toHaveValue('2022');
 	await page.goto(`/vertraege/${leaseId}`);
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	for (const { id, bytes } of documents) {

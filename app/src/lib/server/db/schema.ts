@@ -1457,6 +1457,10 @@ export const meters = sqliteTable(
 		location: text('location'),
 		installedAt: text('installed_at'),
 		removedAt: text('removed_at'),
+		/** Confirmed starting year for the regular Eichfrist, independent of installation. */
+		calibrationYear: integer('calibration_year'),
+		/** The individual end of the Eichfrist takes precedence over a regular term. */
+		calibrationDueDate: text('calibration_due_date'),
 		createdAt: createdAt()
 	},
 	(table) => [
