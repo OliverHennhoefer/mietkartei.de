@@ -136,6 +136,8 @@ Erfasst du den Zugang erst nach der Abrechnungsfrist, trägst du das tatsächlic
 
 Ein neu abgerufenes PDF und ein etwaiger GiroCode berücksichtigen den verbleibenden Anspruch. Bereits heruntergeladene Dokumente ändern sich dadurch nicht. Prüfe vor dem erneuten Versand die aktuelle Fassung.
 
+Am Dateinamen erkennst du Objekt, Einheit und Abrechnungszeitraum. Bei einem Mieterwechsel zeigt dir der Nutzungszeitraum, welches PDF zu welchem Mietvertrag gehört. Die Kennung hinter der Versionsnummer bleibt gleich, auch wenn sich die Nachzahlung durch eine verspätete Zustellung ändert. Die erste Korrektur der Abrechnung trägt `V2` und erhält eine neue Kennung.
+
 Ein Guthaben steht nach der Freigabe als Gutschrift auf dem Mietkonto. Verrechnet der Mieter es mit der nächsten Miete, ist nichts weiter zu tun. Überweist du es ihm, ordnest du die Überweisung unter **Bank** als Miete seinem Mietvertrag zu; mietkartei schlägt den Vertrag vor, wenn der Betrag genau dem Guthaben entspricht. Ohne Kontoauszüge buchst du sie im Mietkonto unter **Zahlung buchen** als Rückzahlung.
 
 Eine Nachzahlung wird 30 Tage nach Zugang fällig. Ist ein Mietkonto zugeordnet, steht neben der Nachzahlung ein GiroCode. Der Mieter scannt ihn mit seiner Banking-App, Empfänger, Betrag und Verwendungszweck sind dann schon ausgefüllt. Weil der Verwendungszweck die Einheit und den Namen des Mieters nennt, ordnet der Bankabgleich die Zahlung von selbst zu.

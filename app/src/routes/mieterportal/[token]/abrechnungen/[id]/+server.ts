@@ -13,5 +13,6 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	const result =
 		found && (await getLeaseResult(locals.db, access.accountId, found.statementId, found.leaseId));
 	if (!result) error(404, 'Diese Abrechnung gibt es nicht.');
-	return pdfResponse(await renderLetter(statementLetter(result)), statementFilename(result));
+	const bytes = await renderLetter(statementLetter(result));
+	return pdfResponse(bytes, await statementFilename(result));
 };
