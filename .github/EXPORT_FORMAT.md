@@ -201,6 +201,18 @@ Einheit: an apartment, commercial unit or parking space within a property.
 | `notes`      | text                                 |          |                                                                                                                         |
 | `createdAt`  | timestamp (ISO 8601)                 |          |                                                                                                                         |
 
+### `unit_rooms`
+
+| Field       | Type   | Required | Description               |
+| ----------- | ------ | -------- | ------------------------- |
+| `id`        | text   |          |                           |
+| `accountId` | text   | yes      | References `accounts.id`. |
+| `unitId`    | text   | yes      | References `units.id`.    |
+| `name`      | text   | yes      |                           |
+| `floorArea` | number | yes      |                           |
+| `startDate` | text   | yes      |                           |
+| `endDate`   | text   |          |                           |
+
 ### `tenants`
 
 Mieter: a party to a lease.
@@ -315,6 +327,7 @@ Mietvertrag: a lease for one main unit (plus extra units in lease_units). The re
 | ------------------------- | --------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                      | text                                    |          |                                                                                                                                                                                                |
 | `accountId`               | text                                    | yes      | References `accounts.id`.                                                                                                                                                                      |
+| `roomId`                  | text                                    |          | References `unit_rooms.id`.                                                                                                                                                                    |
 | `rentBankAccountId`       | text                                    |          | A lease can override its property's rent account. References `bank_accounts.id`.                                                                                                               |
 | `unitId`                  | text                                    | yes      | References `units.id`.                                                                                                                                                                         |
 | `startDate`               | text                                    | yes      | ISO date (YYYY-MM-DD).                                                                                                                                                                         |

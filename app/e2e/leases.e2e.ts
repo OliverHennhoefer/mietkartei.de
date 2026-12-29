@@ -750,6 +750,7 @@ test('lets two rooms of one apartment in parallel and shows both leases', async 
 		['Süd', second.ids[0]]
 	]) {
 		await page.goto(url);
+		await page.waitForLoadState('networkidle');
 		await page.getByText('Zimmer anlegen', { exact: true }).click();
 		const form = page.locator('details[open] form').filter({ hasText: 'Zimmer speichern' });
 		await form.getByLabel('Zimmername').fill(name);
@@ -758,6 +759,7 @@ test('lets two rooms of one apartment in parallel and shows both leases', async 
 		await form.getByRole('button', { name: 'Zimmer speichern' }).click();
 		await expect(page.getByRole('heading', { name: new RegExp(name + ' ·') })).toBeVisible();
 		await page.goto(`/vertraege/neu?unitId=${unitId}&tenantId=${tenant}`);
+		await page.waitForLoadState('networkidle');
 		await page.getByLabel('Mietgegenstand').selectOption({ label: name });
 		await page.getByLabel('Beginn', { exact: true }).fill('2025-01-01');
 		await page.locator('input[name="baseRent"]').fill('500');
