@@ -51,6 +51,7 @@ export function statementRecipient(lease: Address) {
 	return {
 		leaseId: lease.leaseId,
 		lines,
+		printed: printedRecipient(lines),
 		tenantId: edit?.id,
 		tenantName: edit && personName(edit),
 		endedOn: lease.endedOn,
