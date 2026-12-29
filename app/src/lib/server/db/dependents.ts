@@ -72,6 +72,7 @@ import {
 	tenantMeterReports,
 	tenantPortals,
 	tenants,
+	unitRooms,
 	units,
 	users,
 	viewingSlots
@@ -248,6 +249,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 	[
 		units,
 		[
+			[unitRooms.unitId, 'delete'],
 			[allocationKeyShares.unitId, 'delete'],
 			[billingCircleUnits.unitId, 'delete'],
 			[costItemUnitAmounts.unitId, 'delete'],

@@ -222,6 +222,30 @@ export const units = sqliteTable(
 	]
 );
 
+/** Separately rentable room of an apartment (WG-Zimmer). units.rooms stays a room count. */
+export const unitRooms = sqliteTable(
+	'unit_rooms',
+	{
+		id: id(),
+		accountId: accountId(),
+		unitId: text('unit_id')
+			.notNull()
+			.references(() => units.id, { onDelete: 'no action' }),
+		/** Room name unique within the apartment over overlapping availability periods. */
+		name: text('name').notNull(),
+		/** Private floor area of the room in m², excluding shared spaces. */
+		floorArea: real('floor_area').notNull(),
+		/** First day the room is available for individual letting (ISO date). */
+		startDate: text('start_date').notNull(),
+		/** Last day the room is available for individual letting; null while open-ended. */
+		endDate: text('end_date')
+	},
+	(table) => [
+		index('unit_rooms_account_idx').on(table.accountId),
+		index('unit_rooms_unit_idx').on(table.unitId)
+	]
+);
+
 /** Mieter: a party to a lease. */
 export const tenants = sqliteTable(
 	'tenants',
@@ -284,6 +308,7 @@ export const leases = sqliteTable(
 	{
 		id: id(),
 		accountId: accountId(),
+		roomId: text('room_id').references(() => unitRooms.id, { onDelete: 'no action' }),
 		/** A lease can override its property's rent account. */
 		rentBankAccountId: text('rent_bank_account_id').references(() => bankAccounts.id, {
 			onDelete: 'no action'
@@ -339,6 +364,7 @@ export const leases = sqliteTable(
 	(table) => [
 		index('leases_rent_bank_account_id_idx').on(table.rentBankAccountId),
 		index('leases_account_id_idx').on(table.accountId),
+		index('leases_room_id_idx').on(table.roomId),
 		index('leases_unit_id_idx').on(table.unitId),
 		index('leases_main_tenant_id_idx').on(table.mainTenantId)
 	]

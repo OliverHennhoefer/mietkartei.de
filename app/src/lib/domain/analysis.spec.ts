@@ -365,4 +365,79 @@ describe('analyse with overlapping and partial data', () => {
 		// The adjustment adds no base rent and no area, so the rent per m² stays 10 €.
 		expect(eg.rentPerSqm).toBe(10);
 	});
+
+	it('counts apartment floor area once per month and combines monthly rent across concurrent room leases', () => {
+		const data = input({
+			units: [
+				{
+					id: 'wg',
+					propertyId: 'haus',
+					name: 'WG',
+					floorArea: 90,
+					since: '2026-01-01',
+					sinceSource: 'created'
+				}
+			],
+			leases: [
+				{
+					id: 'r1',
+					unitId: 'wg',
+					extraUnitIds: [],
+					startDate: '2026-01-01',
+					endDate: '2026-01-31'
+				},
+				{
+					id: 'r2',
+					unitId: 'wg',
+					extraUnitIds: [],
+					startDate: '2026-01-01',
+					endDate: '2026-01-31'
+				},
+				{
+					id: 'r3',
+					unitId: 'wg',
+					extraUnitIds: [],
+					startDate: '2026-01-01',
+					endDate: '2026-01-31'
+				}
+			],
+			charges: [
+				{
+					leaseId: 'r1',
+					period: '2026-01',
+					kind: 'rent',
+					baseRent: 50000,
+					parkingRent: 0,
+					amount: 60000
+				},
+				{
+					leaseId: 'r2',
+					period: '2026-01',
+					kind: 'rent',
+					baseRent: 50000,
+					parkingRent: 0,
+					amount: 60000
+				},
+				{
+					leaseId: 'r3',
+					period: '2026-01',
+					kind: 'rent',
+					baseRent: 50000,
+					parkingRent: 0,
+					amount: 60000
+				}
+			],
+			payments: [],
+			expenses: [],
+			deposits: []
+		});
+		const { units, series } = analyse(data, year);
+		const wg = units[0];
+		// 1,500 € across 3 rooms in one 90 m² apartment = 16.67 €/m², not 5.56 €/m².
+		expect(wg.rentPerSqm).toBeCloseTo(1500 / 90);
+		expect(series[0].rentPerSqm).toBeCloseTo(1500 / 90);
+		// Full vacancy from Feb–Dec (334 days) priced at the combined 1,500 € apartment rent.
+		expect(wg.vacantDays).toBe(334);
+		expect(wg.lostRent).toBe(Math.round((334 * 150000 * 12) / 365));
+	});
 });

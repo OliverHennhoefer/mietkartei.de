@@ -332,6 +332,7 @@ export async function loadStatementInput(
 		id: lease.id,
 		recipient: rentRecipient(banks, property, lease),
 		kind: lease.kind,
+		roomId: unitIdSet.has(lease.unitId) ? lease.roomId : null,
 		startDate: lease.startDate,
 		endDate: lease.endDate,
 		operatingCostModel: lease.operatingCostModel,

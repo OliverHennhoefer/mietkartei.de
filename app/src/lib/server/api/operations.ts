@@ -1,3 +1,4 @@
+import { listRooms } from '../rooms';
 import { today } from '../../dates';
 import { suggestContraAccount, suggestLease } from '../../domain/bank-matching';
 import { loadAnalysis } from '../analysis';
@@ -197,6 +198,7 @@ function leaseEntry(lease: LeaseSummary) {
 		label: leaseLabel(lease),
 		propertyId: lease.property.id,
 		unitId: lease.unitId,
+		...(lease.roomId ? { roomId: lease.roomId } : {}),
 		extraUnitIds: lease.extraUnits.map((unit) => unit.id),
 		tenants: lease.tenants.map((tenant) => ({ id: tenant.id, name: personName(tenant) })),
 		kind: lease.kind,
@@ -431,7 +433,14 @@ export const operations: Operation[] = [
 			const property = await getProperty(db, accountId, String(input.id));
 			if (!property) notFound('Property');
 			const units = await unitsWithOccupancy(db, accountId, property.id, today());
-			return { ...property, units };
+			const rooms = await listRooms(db, accountId);
+			return {
+				...property,
+				units: units.map((unit) => ({
+					...unit,
+					rentableRooms: rooms.filter((r) => r.unitId === unit.id)
+				}))
+			};
 		}
 	},
 	{

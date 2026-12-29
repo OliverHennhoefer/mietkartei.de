@@ -114,6 +114,14 @@ describe('forecast', () => {
 		});
 	});
 
+	it('keeps rent from a room lease without suggesting a comparative increase', () => {
+		const result = forecast(input({ leases: [lease('room', { roomId: 'north' })] }), {
+			propertyId: null
+		});
+		expect(result.months[0].rent).toBe(1200_00);
+		expect(result.increases).toEqual([]);
+	});
+
 	it('waits for the year after the last change before a comparative increase', () => {
 		const { increases } = forecast(
 			input({ leases: [lease('neu', { changes: [change('2025-10-01', 1000_00)] })] }),
