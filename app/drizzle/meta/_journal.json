@@ -750,6 +750,13 @@
       "when": 1798536405068,
       "tag": "0106_room_evidence",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "6",
+      "when": 1798549463938,
+      "tag": "0107_meter_calibration",
+      "breakpoints": true
     }
   ]
 }

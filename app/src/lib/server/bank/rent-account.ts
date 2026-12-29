@@ -1,5 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { ibanNamedIn } from '../../domain/girocode';
+import type { PaymentSource } from '../../domain/statement-payment';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
@@ -24,7 +25,7 @@ export function rentAccounts(db: Database, accountId: string) {
 type Assignment = { rentBankAccountId: string | null };
 
 /** No guessing between accounts. For a multi-property lease, a statement uses the billed property. */
-export function rentRecipient(
+export function resolveRentAccount(
 	banks: Awaited<ReturnType<typeof rentAccounts>>,
 	property: Assignment,
 	lease: Assignment
@@ -33,10 +34,25 @@ export function rentRecipient(
 	const selected = id ? banks.find((b) => b.id === id) : banks.length === 1 ? banks[0] : undefined;
 	// A legacy IBAN may have no sender. Do not invent a beneficiary for the GiroCode.
 	const bank = selected?.holder.trim() ? selected : undefined;
+	const paymentSource: PaymentSource = {
+		kind: !selected
+			? banks.length
+				? 'unassigned'
+				: 'none'
+			: lease.rentBankAccountId
+				? 'lease'
+				: property.rentBankAccountId
+					? 'property'
+					: 'single',
+		bankId: selected?.id
+	};
 	return {
-		iban: bank?.iban ?? null,
-		paymentHolder: bank?.holder ?? null,
-		bankName: bank ? (bankOfIban(bank.iban)?.name ?? null) : null
+		paymentSource,
+		recipient: {
+			iban: bank?.iban ?? null,
+			paymentHolder: bank?.holder ?? null,
+			bankName: bank ? (bankOfIban(bank.iban)?.name ?? null) : null
+		}
 	};
 }
 
@@ -45,7 +61,7 @@ export async function leaseRecipient(
 	accountId: string,
 	lease: Assignment & { property: Assignment }
 ) {
-	return rentRecipient(await rentAccounts(db, accountId), lease.property, lease);
+	return resolveRentAccount(await rentAccounts(db, accountId), lease.property, lease).recipient;
 }
 
 /** For old letters only, keep the same text check as before 0099. Never use a later assignment. */

@@ -1,8 +1,9 @@
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
-import { bankAccounts, bankTransactions, loans } from '../db/schema';
+import { bankAccounts, bankTransactions, leases, loans, tenants } from '../db/schema';
 import { listExpenses } from '../expenses';
 import { getLease } from '../leases';
 import { getApplicant } from '../lettings';
@@ -52,6 +53,33 @@ describe('page operations', () => {
 });
 
 describe('workflow tools', () => {
+	it('creates links for open-ended leases and refuses expired portals through REST and MCP', async () => {
+		const name = 'create_tenant_portal_link';
+		expect(await call(name, { id: ids.leaseId })).toEqual({
+			ok: true,
+			linkUrl: expect.any(String)
+		});
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, { startDate: '2020-01-01', endDate: '2021-07-15' });
+		await expect(
+			runOperation(db, { ...writer, scope: 'read' }, operationByName.get(name)!, { id })
+		).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+		const message = expect.stringContaining('15.07.2022');
+		await expect(call(name, { id })).rejects.toMatchObject({
+			status: 400,
+			code: 'refused',
+			message
+		});
+		expect(
+			await handleMessage(db, writer, {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name, arguments: { id } }
+			})
+		).toMatchObject({ result: { isError: true, content: [{ type: 'text', text: message }] } });
+	});
+
 	it('refuses a reminder without including the bank details in the API error', async () => {
 		await db.insert(bankAccounts).values({
 			id: 'rent',
@@ -130,6 +158,82 @@ describe('workflow tools', () => {
 		expect(await call('get_statement', { id })).toMatchObject({ statement: { id } });
 		await call('delete_statement', { id });
 		await expect(call('get_statement', { id })).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('binds payment instructions to a supplied recipient version without requiring one for manual settlement', async () => {
+		await seedCostItem(db, 'a', ids.propertyId, { amount: 300000 });
+		const { id } = await call('create_statement', {
+			propertyId: ids.propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		const bank = {
+			id: 'own-private-bank',
+			accountId: 'a',
+			name: 'Mieten',
+			holder: 'Erika Muster',
+			iban: 'DE02120300000000202051'
+		};
+		await db.insert(bankAccounts).values(bank);
+		const preview = await call('get_statement', { id });
+		expect(preview.paymentPreviews).toMatchObject({
+			[ids.leaseId]: { destination: { kind: 'transfer', holder: bank.holder, iban: bank.iban } }
+		});
+		expect(JSON.stringify(preview)).not.toContain(bank.id);
+		await db.update(bankAccounts).set({ holder: '' });
+		await expect(
+			call('approve_statement', { id, recipientVersion: preview.recipientVersion })
+		).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Zahlungsangaben') });
+		expect(await call('approve_statement', { id })).toMatchObject({ approved: true });
+	});
+
+	it('accepts only a current review of all affected letters through the statement API', async () => {
+		await db.update(leases).set({ endDate: '2025-06-30' }).where(eq(leases.id, ids.leaseId));
+		const nextId = await seedLease(db, 'a', ids.unitId, {
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Zweite' })],
+			startDate: '2025-07-01',
+			endDate: '2025-12-31'
+		});
+		await seedCostItem(db, 'a', ids.propertyId);
+		const { id } = await call('create_statement', {
+			propertyId: ids.propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		const { recipientVersion, recipients } = await call('get_statement', { id });
+		expect(recipients).toMatchObject({
+			[ids.leaseId]: { tenantId: ids.tenantId, reviewReason: 'property' },
+			[nextId]: { reviewReason: 'property' }
+		});
+		const approve = (review: Record<string, unknown> = {}) =>
+			call('approve_statement', { id, ...review });
+		await expect(approve()).rejects.toMatchObject({ status: 400 });
+		await expect(
+			approve({ recipientVersion, confirmedRecipientIds: ids.leaseId })
+		).rejects.toMatchObject({ status: 400 });
+		const confirmedRecipientIds = `${nextId}, ${ids.leaseId}`;
+		await db
+			.update(tenants)
+			.set({ firstName: 'Doğa', lastName: 'Yılmaz 王', street: 'Anderer Weg 3' })
+			.where(eq(tenants.id, ids.tenantId));
+		await expect(approve({ recipientVersion, confirmedRecipientIds })).rejects.toMatchObject({
+			status: 400,
+			message: expect.stringContaining('geändert')
+		});
+		const revised = await call('get_statement', { id });
+		expect(revised.recipients).toMatchObject({
+			[ids.leaseId]: {
+				reviewReason: 'incomplete',
+				printed: {
+					lines: ['Doga Yilmaz ?', 'Anderer Weg 3'],
+					originals: ['Doğa Yılmaz 王'],
+					missing: ['王']
+				}
+			}
+		});
+		expect(
+			await approve({ recipientVersion: revised.recipientVersion, confirmedRecipientIds })
+		).toMatchObject({ approved: true });
 	});
 
 	it('keep the fields left out of a change', async () => {
@@ -233,6 +337,54 @@ describe('workflow tools', () => {
 			lettingId
 		});
 		expect(accepted).toMatchObject({ unitId: ids.unitId, tenantIds: [expect.any(String)] });
+	});
+
+	it('keeps meter dates on partial updates and allows an explicit reset', async () => {
+		const { id } = await call('create_meter', {
+			id: ids.propertyId,
+			kind: 'heat',
+			unit: 'kWh',
+			calibrationYear: 2022
+		});
+		const deadlines = () => call('list_deadlines');
+		expect(await deadlines()).toContainEqual(
+			expect.objectContaining({
+				kind: 'meter_calibration',
+				meterId: id,
+				date: '2028-12-31',
+				calibrationSource: 'suggestion'
+			})
+		);
+		const calibrationDueDate = '2030-11-30';
+		await call('update_meter', { id, calibrationDueDate });
+		await call('update_meter', { id, location: 'Keller' });
+		expect(await call('list_meters', { id: ids.propertyId })).toMatchObject([
+			{ id, calibrationYear: 2022, calibrationDueDate }
+		]);
+		expect(await deadlines()).toContainEqual(
+			expect.objectContaining({
+				meterId: id,
+				date: calibrationDueDate,
+				calibrationSource: 'record'
+			})
+		);
+		await expect(call('update_meter', { id, unit: 'Einheiten' })).rejects.toMatchObject({
+			status: 400
+		});
+		await expect(
+			call('update_meter', { id, resetCalibration: true, calibrationDueDate })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			runOperation(db, { ...writer, scope: 'read' }, operationByName.get('update_meter')!, {
+				id,
+				resetCalibration: true
+			})
+		).rejects.toMatchObject({ status: 403 });
+		await call('update_meter', { id, unit: 'Einheiten', resetCalibration: true });
+		expect(await call('list_meters', { id: ids.propertyId })).toMatchObject([
+			{ id, unit: 'Einheiten', calibrationYear: null, calibrationDueDate: null }
+		]);
+		expect(await deadlines()).not.toContainEqual(expect.objectContaining({ meterId: id }));
 	});
 
 	it('answer the id of a new meter, so its readings can follow', async () => {

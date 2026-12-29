@@ -1,31 +1,40 @@
 import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
+import type { IsoDate } from '../dates';
 import { periodLabel, type LeaseStatement } from '../domain/statement';
-import { inquiryLabels, MAX_OPEN_INQUIRIES } from '../domain/tenant-portal';
+import { inquiryLabels, MAX_OPEN_INQUIRIES, portalLinkStatus } from '../domain/tenant-portal';
 import type { StatementInquiryInput } from '../forms/tenant-portal';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch, selectInChunks } from './db/batch';
 import {
 	documents,
+	leases,
 	operatingCostStatements as statements,
 	statementInquiries as inquiries,
 	statementReceiptShares as shares,
-	statementResults as results
+	statementResults as results,
+	tenantPortals
 } from './db/schema';
 import { openDocument } from './documents';
 import { statementClaim } from './statements';
 import { assertQuota } from './quotas';
 import type { PortalAccess } from './tenant-portal';
 
-/** The same boundary for the list, PDF, details, messages and receipt downloads. */
-export function deliveredToLease(accountId: string, leaseId: string, resultId?: string) {
+function delivered(accountId: string) {
 	return and(
 		eq(results.accountId, accountId),
 		eq(statements.accountId, accountId),
-		eq(results.leaseId, leaseId),
 		eq(statements.status, 'approved'),
-		isNotNull(results.deliveredOn),
+		isNotNull(results.deliveredOn)
+	);
+}
+
+/** The same boundary for the list, PDF, details, messages and receipt downloads. */
+export function deliveredToLease(accountId: string, leaseId: string, resultId?: string) {
+	return and(
+		delivered(accountId),
+		eq(results.leaseId, leaseId),
 		resultId === undefined ? undefined : eq(results.id, resultId)
 	);
 }
@@ -59,6 +68,49 @@ export function portalSettlement(db: Database) {
 		claim: statementClaim(db),
 		superseded: exists(replacement).mapWith(Boolean)
 	};
+}
+
+/** One query for the statement page. Leave credentials, files and messages in the portal. */
+export async function statementPortals(
+	db: Database,
+	accountId: string,
+	statementId: string,
+	day: IsoDate
+) {
+	const rows = await db
+		.select({
+			leaseId: leases.id,
+			endDate: leases.endDate,
+			link: tenantPortals.id,
+			pending: count(inquiries.id),
+			superseded: portalSettlement(db).superseded
+		})
+		.from(results)
+		.innerJoin(statements, eq(statements.id, results.statementId))
+		.innerJoin(leases, and(eq(leases.id, results.leaseId), eq(leases.accountId, accountId)))
+		.leftJoin(
+			tenantPortals,
+			and(eq(tenantPortals.leaseId, leases.id), eq(tenantPortals.accountId, accountId))
+		)
+		.leftJoin(
+			inquiries,
+			and(
+				eq(inquiries.resultId, results.id),
+				eq(inquiries.accountId, accountId),
+				isNull(inquiries.repliedAt)
+			)
+		)
+		.where(and(delivered(accountId), eq(results.statementId, statementId)))
+		.groupBy(results.id);
+	return Object.fromEntries(
+		rows.map(
+			({ leaseId, endDate, link, pending, superseded }) =>
+				[
+					leaseId,
+					{ status: portalLinkStatus(endDate, link !== null, day), pending, superseded }
+				] as const
+		)
+	);
 }
 
 /** Only the lines and totals printed for this lease. Keep internal warnings and excluded items private. */

@@ -1,6 +1,8 @@
 import { matchingFieldIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
+import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
+import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
@@ -278,8 +280,7 @@ const ledgerOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'create_tenant_portal_link',
-		description:
-			'Creates the link to the Mieterportal of a lease, where the tenants see shared documents and report meter readings and damage. Answers linkUrl; an older link stops working.',
+		description: `Creates the link to the Mieterportal of a lease, where tenants see shared documents and report meter readings and damage. Returns linkUrl and replaces any earlier link. Refused after the last day of access, ${PORTAL_MONTHS_AFTER_END} months after the lease ends.`,
 		path: '/leases/{id}/portal',
 		fields: { id: leaseId },
 		required: ['id'],
@@ -398,7 +399,14 @@ const meterFields: Record<string, ActionField> = {
 	serialNumber: text('Serial number.', 100),
 	unit: text('Unit of the readings, e.g. "m³", "kWh".', 20),
 	location: text('Where it is.'),
-	installedAt: date('Day it was installed.')
+	installedAt: date('Day it was installed.'),
+	calibrationYear: integer(
+		'Confirmed regular start year from marking, market placement or verification for ordinary water (m³) or heat meters (kWh, MWh) only. Never infer from installation. Omit for allocators, exceptions or uncertainty.',
+		regularCalibration2021.firstYear
+	),
+	calibrationDueDate: date(
+		'Individual end of the Eichfrist as documented. Overrides the suggested date.'
+	)
 };
 
 const policyFields: Record<string, ActionField> = {
@@ -612,8 +620,19 @@ const costOperations: Operation[] = [
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),
-			lateApprovalJustified: flag('The delay is not the landlord’s fault.'),
-			note: text('Why the delay is not the landlord’s fault.')
+			recipientVersion: text(
+				'Review recipients and paymentPreviews from get_statement. Send its recipientVersion to reject changes to parties, addresses, amounts or payment instructions. Required if any recipient has a reviewReason.',
+				64
+			),
+			confirmedRecipientIds: ids(
+				'Lease ids with a reviewReason in get_statement.recipients. Only after the landlord has explicitly confirmed each printed address (recipients[leaseId].printed).'
+			),
+			lateApprovalJustified: flag(
+				'Late approval is allowed without this flag, using amount with the cap on late residential claims. Set it only if the landlord is not responsible for the delay. This uses justifiedAmount and requires a note.'
+			),
+			note: text(
+				'Required when lateApprovalJustified is true. Explain why the delay is not the landlord’s fault.'
+			)
 		},
 		required: ['id'],
 		route: '/betriebskosten/abrechnungen/[id]',
@@ -724,13 +743,28 @@ const propertyOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_meter',
-		description: `Changes a meter (Zähler). ${KEEP}`,
+		description:
+			'Changes a meter (Zähler). Omitted fields keep their values. Use resetCalibration to clear the year and individual deadline together.',
 		path: '/meters/{id}',
-		fields: { ...meterField, ...meterFields },
+		fields: {
+			...meterField,
+			...meterFields,
+			resetCalibration: flag('Clear both calibration fields.')
+		},
 		required: ['id'],
 		...meterRoute,
 		action: 'updateMeter',
-		current: ({ db, caller }, input) => getMeter(db, caller.user.accountId, String(input.id))
+		extraForm: (input) =>
+			input.resetCalibration ? { calibrationYear: '', calibrationDueDate: '' } : {},
+		current: ({ db, caller }, input) => {
+			if (input.resetCalibration && (input.calibrationYear || input.calibrationDueDate))
+				throw new ApiError(
+					400,
+					'invalid_input',
+					'Reset the calibration or supply new values in separate requests.'
+				);
+			return getMeter(db, caller.user.accountId, String(input.id));
+		}
 	}),
 	pageOperation({
 		name: 'update_meter_reading',

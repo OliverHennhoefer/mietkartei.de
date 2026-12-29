@@ -372,7 +372,7 @@
 	{/if}
 {/if}
 
-<h2>Belegdatei</h2>
+<h2 id="belegdatei" tabindex="-1">Belegdatei</h2>
 {#if data.receiptError}
 	<Alert tone="danger">
 		<p>Der Beleg ist gespeichert, die Datei aber nicht: {data.receiptError}</p>
@@ -422,6 +422,9 @@
 />
 
 <style>
+	#belegdatei {
+		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
+	}
 	.payments {
 		margin-bottom: 0.75rem;
 	}

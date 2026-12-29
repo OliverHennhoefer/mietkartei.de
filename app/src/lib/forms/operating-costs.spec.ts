@@ -166,6 +166,25 @@ describe('parseCircle', () => {
 });
 
 describe('parseMeter', () => {
+	it('requires an unambiguous regular start and consistent, real calendar dates', () => {
+		const meter = { kind: 'heat', unit: 'kWh' };
+		for (const calibrationYear of ['2021', '22', '2e3', '2.023', '2022.0', '9999']) {
+			expect(parseMeter(formDataOf({ ...meter, calibrationYear }))).toMatchObject({
+				ok: false,
+				errors: { calibrationYear: expect.any(String) },
+				values: { calibrationYear }
+			});
+		}
+		for (const calibrationDueDate of ['2023-02-29', '2021-12-31']) {
+			expect(
+				parseMeter(formDataOf({ ...meter, calibrationYear: '2022', calibrationDueDate }))
+			).toMatchObject({
+				ok: false,
+				errors: { calibrationDueDate: expect.any(String) }
+			});
+		}
+	});
+
 	it('treats the empty unit as the building', () => {
 		expect(
 			parseMeter(
@@ -186,7 +205,9 @@ describe('parseMeter', () => {
 				serialNumber: 'WMZ-1',
 				unit: 'kWh',
 				location: 'Keller',
-				installedAt: '2024-01-01'
+				installedAt: '2024-01-01',
+				calibrationYear: null,
+				calibrationDueDate: null
 			}
 		});
 	});
