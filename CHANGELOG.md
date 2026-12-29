@@ -10,7 +10,12 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
-## [0.22.1] - 2026-12-29
+## [0.23.0] - 2026-12-29
+
+### Neu
+
+- **Ratenvereinbarungen für eine rückständige Monatsmiete:** Unter **Mietvertrag → Mietkonto** kannst du für eine überfällige Monatsmiete eine ausdrücklich vereinbarte Ratenvereinbarung mit zwei bis sechs datierten Raten erfassen (eine laufende Vereinbarung je Vertrag, jede Monatsmiete einmalig). Noch nicht fällige Raten zählen nicht als aktueller Rückstand; fällige Raten werden einzeln gegen Zahlungen verrechnet, ohne Verzugszinsen zu schätzen. Die Vereinbarung endet erst durch ausdrückliches Abschließen. Ändern sich Ausgangsmiete oder zugeordnete Zahlungen oder entsteht eine unklare Rückbuchung, markiert mietkartei die Vereinbarung als prüfbedürftig und sperrt neue Mahnungen sowie Kautionsabrechnungen bis zur Klärung ([#614](https://github.com/OliverHennhoefer/mietkartei.de/pull/614)).
+- **Vorläufige Rückstände in allen Übersichten:** Muss eine Ratenvereinbarung geprüft werden, kennzeichnet mietkartei betroffene Salden und Summen auch bei `0,00 €` als vorläufig – in **Mieter**, im **Mieterdossier**, auf der **Objektkarte**, unter **Aufgaben**, in der **Vertragsübersicht**, bei **Mieterwechsel**, im **Mietkonto**, bei der **Kaution**, in der **Auswertung** (inkl. **Mieteinnahmen**) sowie über REST-API und MCP (`instalmentReview`) – und verlinkt direkt zur Prüfung der Vereinbarung ([#617](https://github.com/OliverHennhoefer/mietkartei.de/pull/617)).
 
 ### Geändert
 
@@ -18,7 +23,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
-- Für **0.22.0** wurde nach einem fehlgeschlagenen Browser-Test kein versioniertes Docker-Image veröffentlicht und `app.mietkartei.de` blieb auf **0.21.0**. Mit **0.22.1** erscheinen das Docker-Image (`0.22.1`, `0.22`, `stable`) und die Änderungen aus **0.22.0** vollständig. Wenn du mietkartei mit Docker oder auf einem NAS betreibst, kannst du direkt von **0.21.0** auf **0.22.1** aktualisieren. Sichere vorher deine Datenbank und dein Dokumentenverzeichnis.
+- Für **0.22.0** wurde nach einem fehlgeschlagenen Browser-Test kein versioniertes Docker-Image veröffentlicht und `app.mietkartei.de` blieb auf **0.21.0**. Mit **0.23.0** erscheinen das Docker-Image (`0.23.0`, `0.23`, `stable`) und die Änderungen aus **0.22.0** vollständig. Wenn du mietkartei mit Docker oder auf einem NAS betreibst, kannst du direkt von **0.21.0** auf **0.23.0** aktualisieren. Sichere vorher deine Datenbank und dein Dokumentenverzeichnis.
 
 ## [0.22.0] - 2026-12-29
 
@@ -518,8 +523,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.1...HEAD
-[0.22.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.22.1
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.19.0...v0.20.0
