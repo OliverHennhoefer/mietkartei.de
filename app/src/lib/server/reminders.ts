@@ -22,9 +22,9 @@ import { auditEntry, type AuditContext } from './audit';
 import { currentBaseRates, type BaseRateState } from './base-rate';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { payments, paymentReminders, rentCharges, type ReminderLevel } from './db/schema';
+import { paymentReminders, type ReminderLevel } from './db/schema';
 import { getLease } from './leases';
-import { chargeLabel, ensureCharges, ledgerOpenItems, loadChargeLeases } from './ledger';
+import { leaseLedger, ledgerChanged } from './lease-ledger';
 import { assertQuota } from './quotas';
 import { reminderBankReview, type PendingPayment, type ReminderBankReview } from './reminder-bank';
 import { recipientLines } from './rent-adjustments';
@@ -67,46 +67,9 @@ export async function listRemindersByLease(
 	return byLease;
 }
 
-/** Load the lease's charges and payments after syncing scheduled rent charges. */
-async function loadLeaseLedger(db: Database, accountId: string, leaseId: string) {
-	await ensureCharges(db, accountId, [leaseId]);
-	const [chargeRows, paymentRows] = await Promise.all([
-		db
-			.select({
-				id: rentCharges.id,
-				referenceId: rentCharges.referenceId,
-				reversesChargeId: rentCharges.reversesChargeId,
-				kind: rentCharges.kind,
-				period: rentCharges.period,
-				note: rentCharges.note,
-				dueDate: rentCharges.dueDate,
-				amount: rentCharges.amount
-			})
-			.from(rentCharges)
-			.where(and(eq(rentCharges.accountId, accountId), eq(rentCharges.leaseId, leaseId))),
-		db
-			.select({
-				date: payments.date,
-				amount: payments.amount,
-				note: payments.note,
-				rentPeriod: payments.rentPeriod
-			})
-			.from(payments)
-			.where(and(eq(payments.accountId, accountId), eq(payments.leaseId, leaseId)))
-	]);
-	// Only an advance payment for a month outside the synced ledger needs the contract.
-	const months = new Set(chargeRows.filter((row) => row.kind === 'rent').map((row) => row.period));
-	const [lease] = paymentRows.some((row) => row.rentPeriod && !months.has(row.rentPeriod))
-		? await loadChargeLeases(db, accountId, [leaseId])
-		: [];
-	return {
-		lease,
-		charges: chargeRows.map((row) => ({ ...row, label: chargeLabel(row) })),
-		payments: paymentRows
-	};
-}
-
 export type ReminderState = {
+	instalmentReview?: true;
+	instalmentActive?: true;
 	/** What is open on `asOf`, oldest first. */
 	items: OpenItem[];
 	/** Possible unassigned incoming bank payments to review before writing another letter. */
@@ -130,13 +93,13 @@ export async function reminderStateWithReview(
 	accountId: string,
 	leaseId: string,
 	asOf: IsoDate = today()
-): Promise<{ state: ReminderState; bankReview: ReminderBankReview }> {
+) {
 	const [ledger, reminders, baseRates] = await Promise.all([
-		loadLeaseLedger(db, accountId, leaseId),
+		leaseLedger(db, accountId, leaseId, asOf),
 		listReminders(db, accountId, leaseId),
 		currentBaseRates(db, asOf)
 	]);
-	const items = ledgerOpenItems(ledger.charges, ledger.payments, asOf, ledger.lease).items;
+	const { items, candidate, instalmentReview, instalmentActive } = ledger.at(asOf);
 	const bankReview = await reminderBankReview(db, accountId, leaseId, items, asOf);
 	const pendingPayments: PendingPayment[] =
 		bankReview?.matches.map(({ id, bookingDate, amount, source }) => ({
@@ -147,7 +110,10 @@ export async function reminderStateWithReview(
 		})) ?? [];
 	const current = currentReminders(reminders, items[0]?.dueDate ?? null);
 	return {
+		instalments: { candidate, agreements: ledger.agreements, revision: ledger.revision },
 		state: {
+			...(instalmentReview && { instalmentReview }),
+			...(instalmentActive && { instalmentActive }),
 			items,
 			pendingPayments,
 			overdue: items.reduce((sum, item) => sum + item.open, 0),
@@ -160,7 +126,7 @@ export async function reminderStateWithReview(
 				error: baseRates.error,
 				latest: baseRates.rates.at(-1) ?? null
 			}
-		},
+		} satisfies ReminderState,
 		bankReview
 	};
 }
@@ -193,7 +159,7 @@ export async function createReminder(
 	context: AuditContext,
 	leaseId: string,
 	input: ReminderInput,
-	review?: { key: string; reason: string },
+	review?: { key: string; reason: string; revision?: string },
 	createdOn: IsoDate = today()
 ): Promise<ReminderResult | undefined> {
 	const lease = await getLease(db, context.accountId, leaseId);
@@ -207,12 +173,29 @@ export async function createReminder(
 		return { ok: false, message: 'Die Zahlungsfrist muss nach dem Datum des Schreibens liegen.' };
 	}
 	const [ledger, reminders, recipient, baseRates] = await Promise.all([
-		loadLeaseLedger(db, context.accountId, leaseId),
+		leaseLedger(db, context.accountId, leaseId, createdOn),
 		listReminders(db, context.accountId, leaseId),
 		leaseRecipient(db, context.accountId, lease),
 		currentBaseRates(db, input.date)
 	]);
-	const items = ledgerOpenItems(ledger.charges, ledger.payments, input.date, ledger.lease).items;
+	if (review?.revision && review.revision !== ledger.revision)
+		return { ok: false, message: ledgerChanged };
+	if (
+		ledger.agreements.some(
+			(row) => row.startDate > input.date || (row.endDate && row.endDate > input.date)
+		)
+	)
+		return {
+			ok: false,
+			message: 'Die Ratenvereinbarung hat sich seitdem geändert. Verwende das heutige Datum.'
+		};
+	const { items, instalmentReview } = ledger.at(input.date);
+	if (instalmentReview || (input.date < createdOn && ledger.at(createdOn).instalmentReview)) {
+		return {
+			ok: false,
+			message: 'Prüfe zuerst die Ratenvereinbarung und die Buchungen im Mietkonto.'
+		};
+	}
 	if (items.length === 0) {
 		return {
 			ok: false,
@@ -222,7 +205,8 @@ export async function createReminder(
 	// A backdated letter must not demand money that has since arrived, even when new rent
 	// has fallen due in the meantime.
 	if (input.date < createdOn) {
-		const stillOpen = ledgerOpenItems(ledger.charges, ledger.payments, createdOn, ledger.lease)
+		const stillOpen = ledger
+			.at(createdOn)
 			.items.filter((item) => item.dueDate <= input.date)
 			.reduce((sum, item) => sum + item.open, 0);
 		const openOnDate = items.reduce((sum, item) => sum + item.open, 0);
@@ -271,13 +255,14 @@ export async function createReminder(
 		tenants: lease.tenants,
 		amount,
 		previous: previous ?? null,
+		hasInstalments: items.some((item) => item.instalment),
 		iban: recipient.iban,
 		bankName: recipient.bankName,
 		// An unavailable half-year rate must not turn an estimate into a written demand.
 		interest: baseRates.outdated ? 0 : defaultInterest(items, baseRates.rates, input.date).amount
 	});
 	const id = crypto.randomUUID();
-	await runBatch(db, [
+	const saved = await ledger.commit([
 		db.insert(paymentReminders).values({
 			id,
 			accountId: context.accountId,
@@ -298,7 +283,7 @@ export async function createReminder(
 			`${reminderSummary({ ...input, amount })} erstellt${auditNote}`
 		)
 	]);
-	return { ok: true, id };
+	return saved ? { ok: true, id } : { ok: false, message: ledgerChanged };
 }
 
 export async function deleteReminder(

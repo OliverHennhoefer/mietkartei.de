@@ -38,6 +38,8 @@ export function paymentExpectedBy(due: IsoDate): IsoDate {
 export type DueCharge = { label: string; dueDate: IsoDate | null; amount: number };
 
 export type OpenItem = {
+	/** An instalment or a balance after an agreement has ended. */
+	instalment?: true;
 	label: string;
 	dueDate: IsoDate;
 	amount: number;
@@ -51,23 +53,25 @@ export type OpenItem = {
  * amounts add up to that Rückstand. `paid` is the money received; a refund to the tenant is passed
  * as a charge on its date, so it is owed back like any other debt.
  */
-export function openItems(charges: readonly DueCharge[], paid: number, asOf: IsoDate): OpenItem[] {
+export function openItems<T extends DueCharge>(
+	charges: readonly T[],
+	paid: number,
+	asOf: IsoDate
+): (T & OpenItem)[] {
 	const due = charges
-		.filter((charge): charge is DueCharge & { dueDate: IsoDate } =>
+		.filter((charge): charge is T & { dueDate: IsoDate } =>
 			Boolean(charge.dueDate && charge.dueDate <= asOf)
 		)
 		.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
 	let available = due.reduce((sum, charge) => sum + Math.max(-charge.amount, 0), paid);
-	const items: OpenItem[] = [];
+	const items: (T & OpenItem)[] = [];
 	for (const charge of due) {
 		if (charge.amount <= 0) continue;
 		const settled = Math.min(Math.max(available, 0), charge.amount);
 		available -= settled;
 		if (settled < charge.amount) {
 			items.push({
-				label: charge.label,
-				dueDate: charge.dueDate,
-				amount: charge.amount,
+				...charge,
 				open: charge.amount - settled
 			});
 		}
@@ -112,6 +116,8 @@ export type ReminderContent = {
 	bankName: string | null;
 	/** Verzugszinsen accrued by `date` in cents, named from the Mahnung on; 0 leaves them out. */
 	interest: number;
+	/** Skip statutory default and termination claims on a letter containing rescheduled rent. */
+	hasInstalments?: boolean;
 };
 
 /** The rows of the open items table: due date, posting, open amount. */
@@ -172,8 +178,12 @@ export function reminderText(content: ReminderContent): string {
 			`${items}${previous}:`,
 			`Bitte überweisen Sie den offenen Betrag von ${amount} spätestens bis ` +
 				`zum ${deadline}${toAccount}.`,
-			`Die Miete ist zu festen Terminen fällig; mit dem Ablauf des Fälligkeitstags sind Sie ` +
-				`in Verzug (§ 286 Abs. 2 Nr. 1 BGB). ${interest}`,
+			...(content.hasInstalments
+				? []
+				: [
+						`Die Miete ist zu festen Terminen fällig; mit dem Ablauf des Fälligkeitstags sind Sie ` +
+							`in Verzug (§ 286 Abs. 2 Nr. 1 BGB). ${interest}`
+					]),
 			alreadyPaid,
 			talk
 		);
@@ -182,10 +192,14 @@ export function reminderText(content: ReminderContent): string {
 			`${items}${previous}:`,
 			`Wir fordern Sie letztmalig auf, den offenen Betrag von ${amount} bis ` +
 				`zum ${deadline}${toAccount} zu überweisen.`,
-			'Geht der Betrag bis dahin nicht ein, werden wir ohne weitere Ankündigung rechtliche ' +
-				'Schritte einleiten. Ein Mietrückstand kann außerdem zur fristlosen Kündigung des ' +
-				'Mietverhältnisses berechtigen (§ 543 Abs. 2 Satz 1 Nr. 3 BGB).',
-			...(content.interest > 0 ? [interest] : []),
+			...(content.hasInstalments
+				? []
+				: [
+						'Geht der Betrag bis dahin nicht ein, werden wir ohne weitere Ankündigung rechtliche ' +
+							'Schritte einleiten. Ein Mietrückstand kann außerdem zur fristlosen Kündigung des ' +
+							'Mietverhältnisses berechtigen (§ 543 Abs. 2 Satz 1 Nr. 3 BGB).',
+						...(content.interest > 0 ? [interest] : [])
+					]),
 			alreadyPaid
 		);
 	}

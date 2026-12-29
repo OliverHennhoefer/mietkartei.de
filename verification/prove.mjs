@@ -2,7 +2,7 @@ import { read, solve } from './solver.mjs';
 
 // Each proof file asks these four questions in order. Only the two middle
 // queries search for violations that must be impossible.
-for (const model of ['deposit', 'statement']) {
+for (const model of ['deposit', 'statement', 'instalments']) {
 	solve(model, read(`./${model}.proof.smt2`), [
 		{ label: 'Feasible example', expected: 'sat' },
 		{ label: 'Existence', expected: 'unsat' },

@@ -21,6 +21,7 @@ import { runBatch } from './db/batch';
 import { depositSettlements, depositTransactions, payments } from './db/schema';
 import { depositSummary, listDepositMovements } from './deposits';
 import { getLease } from './leases';
+import { leaseLedger, ledgerChanged } from './lease-ledger';
 import { listBalances } from './ledger';
 import { assertQuota } from './quotas';
 import { recipientLines } from './rent-adjustments';
@@ -65,6 +66,41 @@ export async function arrearsOn(
 }
 
 /**
+ * Ledger state for the deposit settlement form: arrears on the chosen date, whether an unresolved
+ * instalment agreement blocks settling (today or only on a chosen past date), and whether a
+ * backdated date blocks offsetting arrears.
+ */
+export async function settlementLedgerState(
+	db: Database,
+	accountId: string,
+	leaseId: string,
+	date: IsoDate
+): Promise<{
+	arrears: number;
+	instalmentReview: boolean;
+	dateReview: boolean;
+	backdatedAgreement: boolean;
+}> {
+	const currentDay = today();
+	const ledger = await leaseLedger(db, accountId, leaseId, date);
+	const onDate = ledger.at(date);
+	const arrears = Math.max(
+		0,
+		onDate.items.reduce((sum, item) => sum + item.open, 0)
+	);
+	const currentReview = !!(date < currentDay
+		? ledger.at(currentDay).instalmentReview
+		: onDate.instalmentReview);
+	const dateReview = !currentReview && !!onDate.instalmentReview;
+	return {
+		arrears,
+		instalmentReview: currentReview || dateReview,
+		dateReview,
+		backdatedAgreement: ledger.agreements.length > 0 && date !== currentDay
+	};
+}
+
+/**
  * Settles the deposit of an ended lease. Refused before the end, for a date in the future or
  * before the last deposit movement, a second time, when the Einbehalte exceed the deposit or when
  * the arrears to offset differ from those the form showed. Undefined when the lease is not in the
@@ -86,15 +122,36 @@ export async function createSettlement(
 				: 'Die Kaution lässt sich erst abrechnen, wenn der Mietvertrag ein Ende hat.'
 		);
 	}
-	if (input.date > today()) return refuse('Die Abrechnung kann nicht in der Zukunft liegen.');
+	const currentDay = today();
+	if (input.date > currentDay) return refuse('Die Abrechnung kann nicht in der Zukunft liegen.');
 	if (await getSettlement(db, accountId, leaseId)) {
 		return refuse('Die Kaution ist schon abgerechnet.');
 	}
 	await assertQuota(db, accountId, 'depositTransactions');
-	const [movements, arrears] = await Promise.all([
+	const [movements, ledger] = await Promise.all([
 		listDepositMovements(db, accountId, leaseId),
-		arrearsOn(db, accountId, leaseId, input.date)
+		leaseLedger(db, accountId, leaseId, input.date)
 	]);
+	const onDate = ledger.at(input.date);
+	const currentReview = !!(input.date < currentDay
+		? ledger.at(currentDay).instalmentReview
+		: onDate.instalmentReview);
+	if (currentReview) {
+		return refuse(
+			'Prüfe die Ratenvereinbarung im Mietkonto. Bis zur Klärung lässt sich die Kaution nicht abrechnen.'
+		);
+	}
+	if (onDate.instalmentReview) {
+		return refuse(
+			`Am ${formatDate(input.date)} war die Ratenvereinbarung ungeklärt. Verwende das heutige Datum.`
+		);
+	}
+	if (input.offsetArrears && ledger.agreements.length && input.date !== currentDay) {
+		return refuse(
+			'Prüfe die Ratenvereinbarung im Mietkonto. Verrechne nur geklärte Rückstände zum heutigen Datum.'
+		);
+	}
+	const arrears = onDate.items.reduce((sum, item) => sum + item.open, 0);
 	// The balance is the one on the date: a movement after it would be settled before it happened.
 	const last = movements.at(-1);
 	if (last && last.date > input.date) {
@@ -134,7 +191,7 @@ export async function createSettlement(
 			note,
 			settlementId: id
 		});
-	await runBatch(db, [
+	const saved = await ledger.commit([
 		db.insert(depositSettlements).values({
 			id,
 			accountId,
@@ -185,7 +242,7 @@ export async function createSettlement(
 			`Kautionsabrechnung vom ${formatDate(input.date)} erstellt: Auszahlung ${formatCents(figures.payout)}`
 		)
 	]);
-	return { ok: true, id };
+	return saved ? { ok: true, id } : refuse(ledgerChanged);
 }
 
 /** Deletes the settlement of the lease with its bookings; false when there is none. */

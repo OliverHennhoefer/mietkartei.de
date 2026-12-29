@@ -1,5 +1,6 @@
 // Only this adapter imports app code. All inputs are synthetic integer cents or flags.
 import { MAX_DEDUCTIONS, settlementFigures } from '../app/src/lib/domain/deposit-settlement.ts';
+import { splitDesignation } from '../app/src/lib/domain/instalments.ts';
 import { referenceCases, referenceInput } from '../app/src/lib/domain/reference-cases.ts';
 import {
 	approveLease,
@@ -155,3 +156,23 @@ for (const balance of [-100, -1, 0, 1, 60_000, 80_000]) {
 }
 // approveLease returns the claim only. Leave the corresponding charge symbolic.
 compare('statement', statements, 1152, '(declare-const charge Int)');
+
+// Only additional designated money can cover rates. Previously applied FIFO
+// payments stay on the original rent until all rates are covered.
+const instalments: Example[] = [];
+for (const charge of [2, 80_000, Number.MAX_SAFE_INTEGER]) {
+	for (const amount of [2, Math.max(2, Math.floor(charge / 2)), charge]) {
+		const prior = charge - amount;
+		for (const before of [0, Math.floor(prior / 2), prior]) {
+			for (const designated of [0, before, before + 1, before + amount - 1, before + amount, charge]) {
+				const result = splitDesignation({ amount, designatedAtStart: before }, designated);
+				instalments.push({
+					inputs: { charge, amount, before, designated },
+					details: {},
+					observation: `(valid ${cents(result.prior)} ${cents(result.scheduled)})`
+				});
+			}
+		}
+	}
+}
+compare('instalments', instalments, 162);

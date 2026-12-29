@@ -163,6 +163,7 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 		'documents',
 		'expenses',
 		'handover_protocols',
+		'instalment_agreements',
 		'insurance_policies',
 		'invitations',
 		'lease_persons',

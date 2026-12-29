@@ -48,6 +48,12 @@ Beispiel mit 800 € Saldo und 200 € offenen Vorauszahlungen. Regulär ergeben
 
 Der Abgleich variiert die Eingaben der Freigabe für Wohnraum, Gewerbe und Stellplätze. Er prüft den zurückgegebenen Saldo `posted`. Die zugehörige Buchung bleibt im Modell eine Unbekannte. Ob der [Server](../app/src/lib/server/statements.ts) genau diesen Betrag speichert, prüfen die [Datenbanktests](../app/src/lib/server/statements.spec.ts) gesondert.
 
+**Ratenvereinbarung** · [Vertrag](instalments.smt2) · [Beweis](instalments.proof.smt2) · [`splitDesignation`](../app/src/lib/domain/instalments.ts)
+
+Der ausdrücklich für einen Mietmonat bestimmte Betrag darf dessen Soll nicht übersteigen. Wir prüfen, wie er zwischen dem bei Abschluss bereits gedeckten Teil und den vereinbarten Raten aufzuteilen ist. Jeder Cent wird genau einmal verwendet. Weitere zweckgebundene Zahlungen decken zuerst die Raten. Erst wenn diese vollständig gedeckt sind, kann die Zahlung frühere allgemeine Zahlungseingänge wieder für andere Posten freigeben. Sinkt der zugeordnete Betrag unter den ursprünglichen Stand, entfällt davon nichts auf die Raten.
+
+Das Modell setzt die Höhe der Monatsmiete, den ursprünglich zugeordneten Betrag und die vereinbarte Summe voraus. Die zeitliche Zuordnung im Mietkonto, Rückbuchungen und die Behandlung von Korrekturen prüfen die [Datenbanktests](../app/src/lib/server/instalments.spec.ts).
+
 ## Ergebnisse einordnen
 
 Die Modelle rechnen mit mathematisch ganzen Centbeträgen. Die Beweise setzen die angegebenen Eingaben einschließlich Rückständen, Friststatus und Vorbuchungen voraus. Sie bestätigen weder die rechtliche Auslegung noch die Ermittlung dieser Werte. Der endliche Abgleich beweist keine allgemeine Korrektheit des TypeScript-Codes, seiner Zahlendarstellung oder paralleler Buchungen.

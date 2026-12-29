@@ -344,6 +344,27 @@ const sameProperty: [string, string][] = [
 	[
 		'tax years have a rental share outside 0..100',
 		`select count(*) as value from tax_years where rental_share is not null and (rental_share < 0 or rental_share > 100)`
+	],
+	[
+		'instalment agreements have invalid dates, amounts or terms',
+		`select count(*) as value from instalment_agreements
+		where charge_due_date >= start_date
+			or (end_date is not null and end_date < start_date)
+			or amount < 2
+			or amount > charge_amount
+			or designated_at_start < 0
+			or designated_at_start > charge_amount - amount
+			or json_valid(terms) = 0
+			or json_type(terms) <> 'array'
+			or json_array_length(terms) < 2
+			or json_array_length(terms) > 6`
+	],
+	[
+		'instalment agreements overlap on one lease',
+		`select count(*) as value from instalment_agreements a
+		join instalment_agreements b on b.lease_id = a.lease_id and b.id > a.id
+		where a.start_date < coalesce(b.end_date, '9999-12-31')
+			and b.start_date < coalesce(a.end_date, '9999-12-31')`
 	]
 ];
 

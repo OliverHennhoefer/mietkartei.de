@@ -27,6 +27,22 @@ Beim [Anlegen des Mietvertrags](mietvertrag.md) bestimmst du mit **Mietkonto fü
 
 Hast du den Saldo beim Anlegen ausgelassen, wähle **Korrektur oder Anfangssaldo** im Mietkonto. Startest du am 1. Januar mit 120 € Rückstand aus dem Vorjahr, buche an diesem Tag 120 € als **Forderung (Soll)** mit dem Vermerk „Anfangssaldo“. Ein Guthaben übernimmst du als **Gutschrift (Haben)**. Prüfe vorher, ob der Betrag schon in den Buchungen steht.
 
+## Eine Ratenvereinbarung festhalten
+
+Wenn du dich mit dem Mieter auf neue Zahlungstermine geeinigt hast, kannst du als Kontoinhaber die Vereinbarung unter **Mietvertrag → Mietkonto → Ratenvereinbarung erfassen** eintragen. Du veränderst damit die Fälligkeiten ab heute. Der Saldo bleibt gleich. Es wird keine Zahlung gebucht, keine Forderung erlassen und kein Schreiben versendet.
+
+1. Prüfe zuerst die Zahlungseingänge und die angezeigte Monatsmiete. Angeboten wird die älteste überfällige Monatsmiete ohne bisherige Vereinbarung mit mindestens zwei Cent Rest. Andere Monate, Korrekturen und Nachzahlungen bleiben eigenständige Posten.
+2. Trage für den gesamten offenen Teil dieser Miete zwei bis sechs Raten ein. Die erste darf heute fällig sein. Jedes weitere Datum muss später liegen. Die Summe muss centgenau stimmen.
+3. Bestätige die Absprache und wähle **Vereinbarung speichern**. Bei einer zwischenzeitlichen Buchung musst du den Stand neu prüfen.
+
+**Beispiel mit fiktiven Beträgen.** Von 800 € Januarmiete sind 300 € bezahlt. Am 10. Januar vereinbart ihr 200 € zum 20. Januar und 300 € zum 20. Februar. Der offene Saldo bleibt bei 500 €. Am 19. Januar ist davon noch nichts fällig. Gehen am 20. Januar 150 € ein, bleiben von der ersten Rate 50 € fällig. Die Februarmiete ist zum üblichen Termin zusätzlich fällig.
+
+Buche im Vertrag die tatsächlichen Zahlungseingänge. Eine Zahlung mit ausdrücklich zugeordnetem Mietmonat bleibt für diesen Monat reserviert, auch wenn sie vorzeitig eingeht. Andere Zahlungen und fällige Gutschriften decken zuerst die ältesten fälligen Posten. Bei gleichem Termin geht die laufende Miete der Rate vor. Für Raten berechnet mietkartei keine Verzugszinsen. Prüfe rechtliche Folgen im Einzelfall.
+
+**Ratenvereinbarung prüfen** weist auf einen vorläufigen Rückstand hin. Das kann etwa nach einer Änderung der ursprünglichen Miete, einer gelöschten Zahlung oder einer Rückbuchung passieren. Strittige Beträge können in der Summe fehlen. Prüfe die Buchungen und die vereinbarten Termine. Bis zur Klärung lassen sich keine neuen Mahnungen erstellen und die Kaution lässt sich nicht abrechnen. Auch nach einer Klärung verrechnet die Kautionsabrechnung Rückstände bei einer Ratenvereinbarung nur zum heutigen Datum.
+
+Pro Vertrag kann eine Vereinbarung laufen, pro Mietmonat kannst du eine Vereinbarung erfassen. Die letzte Fälligkeit beendet sie nicht automatisch. Wähle **Vereinbarung beenden** erst, wenn alle Raten erfüllt sind oder ihr euch auf die Beendigung und die Fälligkeit des Rests ab heute geeinigt habt. Die ursprünglichen Termine, das Ende und bisherige Schreiben bleiben nachvollziehbar. Danach kannst du für einen anderen Monat eine neue Vereinbarung erfassen.
+
 ## Vor einer Mahnung
 
 1. Prüfe die offenen Posten. Wenn **Zahlung prüfen** erscheint, öffne den vorgeschlagenen Umsatz. [Prüfe auch den Stand der Kontoauszüge](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung).

@@ -42,7 +42,8 @@ export async function arrearsEntries(
 	today: IsoDate
 ): Promise<CalendarEntry[]> {
 	const balances = (await listBalances(db, accountId, { asOf: today })).filter(
-		(balance) => balance.overdue > 0 && balance.lastDue && balance.openSinceDate
+		(balance) =>
+			!balance.instalmentReview && balance.overdue > 0 && balance.lastDue && balance.openSinceDate
 	);
 	if (balances.length === 0) return [];
 	const [leases, dataUntil, unmatched] = await Promise.all([

@@ -8,7 +8,8 @@
 		cents,
 		overdue = true,
 		label = false,
-		tone = true
+		tone = true,
+		provisional = false
 	}: {
 		/** The ledger balance: charged − paid, so positive = owed, negative = Guthaben. */
 		cents: number;
@@ -17,14 +18,27 @@
 		label?: boolean;
 		/** False for a running balance, where colour on every line would be noise. */
 		tone?: boolean;
+		/** True while an instalment agreement needs review; avoids definite arrears or settled status. */
+		provisional?: boolean;
 	} = $props();
 
-	const kind = $derived(cents < 0 ? 'credit' : cents > 0 ? (overdue ? 'arrears' : 'open') : 'even');
+	const kind = $derived(
+		provisional
+			? 'provisional'
+			: cents < 0
+				? 'credit'
+				: cents > 0
+					? overdue
+						? 'arrears'
+						: 'open'
+					: 'even'
+	);
 	const words = {
 		credit: 'Guthaben',
 		arrears: 'Rückstand',
 		open: 'offen',
-		even: 'ausgeglichen'
+		even: 'ausgeglichen',
+		provisional: 'vorläufig'
 	};
 	const text = $derived(
 		cents < 0 ? `+${formatCents(-cents)}` : cents > 0 ? `−${formatCents(cents)}` : formatCents(0)

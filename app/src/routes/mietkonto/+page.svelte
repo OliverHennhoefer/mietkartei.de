@@ -5,6 +5,7 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import LeaseStatus from '#lib/components/LeaseStatus.svelte';
+	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
@@ -28,7 +29,7 @@
 		ended: 'Beendet'
 	};
 	function rowGroup(row: Row): RowGroup {
-		if (row.overdue > 0 || row.status === 'active') return 'current';
+		if (row.overdue > 0 || row.instalmentReview || row.status === 'active') return 'current';
 		return row.status;
 	}
 	const sort = new TableSort<Row>({
@@ -40,7 +41,7 @@
 		reminder: bySeverity((row) =>
 			row.reminder
 				? 10 * row.reminder.level + (row.reminder.paymentDeadline < data.today ? 5 : 0)
-				: row.overdue > 0
+				: row.overdue > 0 && !row.instalmentReview
 					? 1
 					: 0
 		)
@@ -85,11 +86,22 @@
 	{#if data.filter === 'active' && data.otherArrearsCount > 0}
 		<p class="muted small other-arrears">
 			Außerdem {data.otherArrearsCount === 1 ? 'ist' : 'sind'}
-			{pluralize(data.otherArrearsCount, 'weiterer Mietvertrag', 'weitere Mietverträge')} im Rückstand.
+			{pluralize(data.otherArrearsCount, 'weiterer Mietvertrag', 'weitere Mietverträge')}
+			{data.otherHasReview ? 'im Rückstand oder zu prüfen' : 'im Rückstand'}.
 			<a href="/mietkonto?filter=rueckstaende">Rückstände anzeigen</a>
 		</p>
 	{/if}
 
+	{#if data.hasReview}
+		<Alert tone="warning"
+			><p>
+				Bei einer Ratenvereinbarung sind die Rückstände vorläufig.
+				{#if data.filter !== 'arrears'}
+					<a href="/mietkonto?filter=rueckstaende">Ratenvereinbarung prüfen</a>
+				{/if}
+			</p></Alert
+		>
+	{/if}
 	{#if data.rows.length === 0}
 		{#if data.filter === 'active'}
 			<p class="muted">
@@ -137,13 +149,28 @@
 							<td class="num">
 								<!-- The sign of the balance and the Rückstand are separate: a payment dated later can
 								     turn the balance into a Guthaben while rent due today is still unpaid. -->
-								<Balance cents={row.balance} overdue={row.overdue > 0} />
-								{#if row.balance > 0 && row.overdue === 0}
+								<Balance
+									cents={row.balance}
+									overdue={row.overdue > 0 &&
+										(!row.instalmentActive || row.overdue === row.balance)}
+									provisional={row.instalmentReview}
+								/>
+								{#if row.instalmentActive}
+									<span class="muted small due"
+										>{row.instalmentReview ? 'Rückstand vorläufig' : 'Ratenvereinbarung'}</span
+									>
+								{/if}
+								{#if row.balance > 0 && row.overdue === 0 && !row.instalmentReview}
 									<span class="muted small due">noch nicht fällig</span>
 								{:else if row.overdue > 0 && row.overdue !== row.balance}
 									<span class="muted small due">
-										{row.overdue < row.balance ? 'davon fällig' : 'fällig'}
-										<Balance cents={row.overdue} />
+										{#if row.instalmentReview}
+											{row.overdue < row.balance ? 'davon vorläufig fällig' : 'vorläufig fällig'}
+											<Money cents={row.overdue} />
+										{:else}
+											{row.overdue < row.balance ? 'davon fällig' : 'fällig'}
+											<Balance cents={row.overdue} />
+										{/if}
 									</span>
 								{/if}
 							</td>
@@ -162,7 +189,7 @@
 												: `Frist bis ${dayMonth(row.reminder.paymentDeadline)}`}
 										</span>
 									</span>
-								{:else if row.overdue > 0}
+								{:else if row.overdue > 0 && !row.instalmentReview}
 									<span class="muted">noch nicht</span>
 								{:else}
 									–
@@ -199,7 +226,13 @@
 											</button>
 										</form>
 									{/if}
-									{#if row.overdue > 0}
+									{#if row.instalmentReview}
+										<a
+											class="button secondary small"
+											href="/vertraege/{row.leaseId}/mietkonto#ratenvereinbarung"
+											>Ratenvereinbarung prüfen</a
+										>
+									{:else if row.overdue > 0}
 										<a
 											class="button secondary small"
 											href="/vertraege/{row.leaseId}/mietkonto#zahlungserinnerung"

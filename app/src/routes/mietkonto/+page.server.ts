@@ -34,6 +34,8 @@ export type BalanceRow = {
 	status: 'active' | 'upcoming' | 'ended';
 	balance: number;
 	overdue: number;
+	instalmentActive: boolean;
+	instalmentReview: boolean;
 	paymentPending: boolean;
 	paymentReviewHref: string | null;
 	openSince: string | null;
@@ -112,11 +114,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			status: lease.active ? 'active' : lease.upcoming ? 'upcoming' : 'ended',
 			balance: owed,
 			overdue: balance?.overdue ?? 0,
+			instalmentActive: !!balance?.instalmentActive,
+			instalmentReview: !!balance?.instalmentReview,
 			paymentPending,
 			paymentReviewHref,
 			openSince: balance?.openSince ?? null,
 			lastPaymentDate: balance?.lastPaymentDate ?? null,
-			rentReceived: paymentPending ? null : rentReceivedAmount(lease, owed),
+			rentReceived:
+				paymentPending || balance?.instalmentActive ? null : rentReceivedAmount(lease, owed),
 			reminder: reminder
 				? { level: reminder.level, date: reminder.date, paymentDeadline: reminder.paymentDeadline }
 				: null
@@ -125,8 +130,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// Overdue leases stay at the top so no unpaid balance is buried; within settled leases,
 	// active ones come first, then upcoming, then ended.
 	rows.sort((a, b) => {
-		const arrearsA = a.overdue > 0 ? 1 : 0;
-		const arrearsB = b.overdue > 0 ? 1 : 0;
+		const arrearsA = a.overdue > 0 || a.instalmentReview ? 1 : 0;
+		const arrearsB = b.overdue > 0 || b.instalmentReview ? 1 : 0;
 		return (
 			arrearsB - arrearsA ||
 			statusOrder[a.status] - statusOrder[b.status] ||
@@ -139,15 +144,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		filter === 'active'
 			? rows.filter((row) => row.status === 'active')
 			: filter === 'arrears'
-				? rows.filter((row) => row.overdue > 0)
+				? rows.filter((row) => row.overdue > 0 || row.instalmentReview)
 				: rows;
-	const otherArrearsCount = rows.filter((row) => row.status !== 'active' && row.overdue > 0).length;
+	const otherArrears = rows.filter(
+		(row) => row.status !== 'active' && (row.overdue > 0 || row.instalmentReview)
+	);
 
 	return {
 		leaseCount: rows.length,
 		rows: filtered,
 		filter,
-		otherArrearsCount,
+		otherArrearsCount: otherArrears.length,
+		otherHasReview: otherArrears.some((row) => row.instalmentReview),
+		hasReview: rows.some((row) => row.instalmentReview),
 		today: date
 	};
 };
@@ -160,6 +169,11 @@ export const actions: Actions = {
 		if (!lease) return fail(404, { message: 'Diesen Mietvertrag gibt es nicht.' });
 		const date = today();
 		const balances = await listBalances(locals.db, accountId, { leaseIds: [leaseId], asOf: date });
+		if (balances[0]?.instalmentActive)
+			return fail(400, {
+				message:
+					'Für diesen Vertrag gibt es eine Ratenvereinbarung. Buche den tatsächlichen Eingang im Mietkonto.'
+			});
 		const amount = rentReceivedAmount(lease, balances[0]?.balance ?? 0);
 		if (!amount) return fail(400, { message: 'Für diesen Mietvertrag ist nichts offen.' });
 		const pending = await pendingPaymentsByLease(

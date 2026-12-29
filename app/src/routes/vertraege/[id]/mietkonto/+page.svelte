@@ -19,6 +19,7 @@
 	import { byDate, byNumber, bySeverity, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 	import BankReview from './BankReview.svelte';
+	import Instalments from './Instalments.svelte';
 
 	let { data, form }: PageProps = $props();
 
@@ -79,6 +80,7 @@
 			: undefined
 	);
 	const latest = $derived(data.reminders.current[0]);
+	const hasInstalments = $derived(data.reminders.items.some((item) => item.instalment));
 	const rowSort = new TableSort<PageProps['data']['rows'][number]>({
 		date: byDate((row) => row.date),
 		label: byText((row) => row.label),
@@ -161,7 +163,14 @@
 {/if}
 
 <p class="balance">
-	<strong>Saldo <Balance cents={data.balance} label /></strong>
+	<strong
+		>Saldo <Balance
+			cents={data.balance}
+			overdue={!data.reminders.instalmentActive || data.reminders.overdue === data.balance}
+			provisional={data.reminders.instalmentReview}
+			label
+		/></strong
+	>
 	<span class="muted small">
 		über alle Buchungen · {formatMonth(data.range.from)} bis {formatMonth(data.range.to)} unten
 	</span>
@@ -244,22 +253,41 @@
 					<td colspan="2">Summe {formatMonth(data.range.from)} bis {formatMonth(data.range.to)}</td>
 					<td class="num"><Money cents={data.debit} /></td>
 					<td class="num"><Money cents={data.credit} /></td>
-					<td class="num"><Balance cents={data.windowBalance} tone={false} label /></td>
+					<td class="num"
+						><Balance
+							cents={data.windowBalance}
+							overdue={!data.reminders.instalmentActive}
+							provisional={data.reminders.instalmentReview}
+							tone={false}
+							label
+						/></td
+					>
 				</tr>
 			</tfoot>
 		</table>
 	</div>
 {/if}
 
+<Instalments {data} {form} />
+
 <h2 id="zahlungserinnerung">Zahlungserinnerung und Mahnung</h2>
 {#if refused}
 	<Alert tone="danger"><p>{refused.message}</p></Alert>
 {/if}
 {#if data.reminders.items.length === 0}
-	<p class="muted">Heute ist nichts überfällig.</p>
+	<p class="muted">
+		{data.reminders.instalmentReview
+			? 'Bis zur Klärung der Ratenvereinbarung sind Zahlungserinnerungen und Mahnungen gesperrt.'
+			: 'Heute ist nichts überfällig.'}
+	</p>
 {:else}
 	<p>
-		Heute überfällig: <strong><Balance cents={data.reminders.overdue} /></strong>
+		{data.reminders.instalmentReview ? 'Vorläufig fällig' : 'Heute überfällig'}:
+		{#if data.reminders.instalmentReview}
+			<strong><Money cents={data.reminders.overdue} /></strong>
+		{:else}
+			<strong><Balance cents={data.reminders.overdue} /></strong>
+		{/if}
 		{#if latest}
 			<span class="muted">
 				· zuletzt {reminderLevelLabels[latest.level]} vom {formatDate(latest.date)}, Frist bis
@@ -270,10 +298,15 @@
 			{/if}
 		{/if}
 	</p>
-	{#if data.reminders.interest.amount > 0 && !data.reminders.baseRates.outdated}
+	{#if !data.reminders.instalmentReview && data.reminders.interest.amount > 0 && !data.reminders.baseRates.outdated}
 		<p>
 			Verzugszinsen bis heute: <strong><Money cents={data.reminders.interest.amount} /></strong>
-			<span class="muted">· {interestBasis} Ab der Mahnung nennt das Schreiben den Betrag.</span>
+			<span class="muted"
+				>· {interestBasis}
+				{hasInstalments
+					? 'Ohne Raten. Das Schreiben nennt keinen Zinsbetrag.'
+					: 'Ab der Mahnung nennt das Schreiben den Betrag.'}</span
+			>
 		</p>
 	{/if}
 	{#if data.reminders.baseRates.outdated}
@@ -306,87 +339,93 @@
 			</tbody>
 		</table>
 	</div>
-	<form
-		method="POST"
-		action="?/reminder"
-		class="card"
-		aria-label="Zahlungserinnerung erstellen"
-		use:enhance={() =>
-			async ({ result, update }) => {
-				// A payment may have arrived in another tab. Refresh the open items on refusal too.
-				if (result.type === 'failure') await invalidateAll();
-				await update();
-			}}
-	>
-		{#if bankReview}
-			<BankReview review={bankReview} />
-		{/if}
-		<Field
-			label="Art des Schreibens"
-			error={reminderErrors?.level}
-			hint="Vorgeschlagen ist die Stufe nach dem letzten Schreiben zu diesem Rückstand. Verzug tritt bei der Miete auch ohne Mahnung ein."
+	{#if !data.reminders.instalmentReview}
+		<form
+			method="POST"
+			action="?/reminder"
+			class="card"
+			aria-label="Zahlungserinnerung erstellen"
+			use:enhance={() =>
+				async ({ result, update }) => {
+					// A payment may have arrived in another tab. Refresh the open items on refusal too.
+					if (result.type === 'failure') await invalidateAll();
+					await update();
+				}}
 		>
-			<select name="level" required>
-				{#each [1, 2, 3] as const as level (level)}
-					<option
-						value={String(level)}
-						selected={(reminderValues?.level ?? String(data.reminders.suggestedLevel)) ===
-							String(level)}
+			<input type="hidden" name="revision" value={data.instalments.revision} />
+			{#if bankReview}
+				<BankReview review={bankReview} />
+			{/if}
+			<Field
+				label="Art des Schreibens"
+				error={reminderErrors?.level}
+				hint={hasInstalments
+					? 'Prüfe die vereinbarten Termine und die passende Mahnstufe.'
+					: 'Vorgeschlagen ist die Stufe nach dem letzten Schreiben zu diesem Rückstand. Verzug tritt bei der Miete auch ohne Mahnung ein.'}
+			>
+				<select name="level" required>
+					{#each [1, 2, 3] as const as level (level)}
+						<option
+							value={String(level)}
+							selected={(reminderValues?.level ?? String(data.reminders.suggestedLevel)) ===
+								String(level)}
+						>
+							{reminderLevelLabels[level]}
+						</option>
+					{/each}
+				</select>
+			</Field>
+			<Field
+				label="Datum des Schreibens"
+				error={reminderErrors?.date}
+				hint="Aufgeführt wird, was an diesem Tag offen ist."
+			>
+				<input
+					type="date"
+					name="date"
+					max={data.today}
+					defaultValue={reminderValues?.date ?? data.today}
+					aria-invalid={reminderErrors?.date ? 'true' : undefined}
+					required
+				/>
+			</Field>
+			<Field label="Zahlungsfrist" error={reminderErrors?.paymentDeadline}>
+				<input
+					type="date"
+					name="paymentDeadline"
+					defaultValue={reminderValues?.paymentDeadline ?? data.paymentDeadlineDefault}
+					aria-invalid={reminderErrors?.paymentDeadline ? 'true' : undefined}
+					required
+				/>
+			</Field>
+			{#if data.missingBank}
+				<div class="form-wide">
+					<Alert tone="warning"
+						><p>
+							Mietkonto oder Kontoinhaber fehlt. Das Schreiben enthält keine IBAN und keinen
+							GiroCode.
+							{#if data.role === 'owner'}<a href="/vertraege/{data.lease.id}#mietkonto"
+									>Mietkonto wählen</a
+								>{/if}
+						</p></Alert
 					>
-						{reminderLevelLabels[level]}
-					</option>
-				{/each}
-			</select>
-		</Field>
-		<Field
-			label="Datum des Schreibens"
-			error={reminderErrors?.date}
-			hint="Aufgeführt wird, was an diesem Tag offen ist."
-		>
-			<input
-				type="date"
-				name="date"
-				max={data.today}
-				defaultValue={reminderValues?.date ?? data.today}
-				aria-invalid={reminderErrors?.date ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		<Field label="Zahlungsfrist" error={reminderErrors?.paymentDeadline}>
-			<input
-				type="date"
-				name="paymentDeadline"
-				defaultValue={reminderValues?.paymentDeadline ?? data.paymentDeadlineDefault}
-				aria-invalid={reminderErrors?.paymentDeadline ? 'true' : undefined}
-				required
-			/>
-		</Field>
-		{#if data.missingBank}
-			<div class="form-wide">
-				<Alert tone="warning"
-					><p>
-						Mietkonto oder Kontoinhaber fehlt. Das Schreiben enthält keine IBAN und keinen GiroCode.
-						{#if data.role === 'owner'}<a href="/vertraege/{data.lease.id}#mietkonto"
-								>Mietkonto wählen</a
-							>{/if}
-					</p></Alert
-				>
+				</div>
+			{/if}
+			{#if !data.landlordComplete}
+				<div class="form-wide">
+					<Alert tone="warning">
+						<p>
+							Der Absender für das Schreiben ist unvollständig.
+							<a href="/einstellungen/profil">Vermieterdaten ergänzen</a>
+						</p>
+					</Alert>
+				</div>
+			{/if}
+			<div class="form-actions">
+				<button type="submit" class="secondary">Schreiben erstellen</button>
 			</div>
-		{/if}
-		{#if !data.landlordComplete}
-			<div class="form-wide">
-				<Alert tone="warning">
-					<p>
-						Der Absender für das Schreiben ist unvollständig.
-						<a href="/einstellungen/profil">Vermieterdaten ergänzen</a>
-					</p>
-				</Alert>
-			</div>
-		{/if}
-		<div class="form-actions">
-			<button type="submit" class="secondary">Schreiben erstellen</button>
-		</div>
-	</form>
+		</form>
+	{/if}
 {/if}
 
 {#if data.reminders.reminders.length > 0}
@@ -458,8 +497,10 @@
 			errors: paymentErrors,
 			values: paymentValues,
 			defaultDate: data.today,
-			defaultAmount: formatCentsPlain(data.paymentDefault),
-			amountHint: 'Vorbelegt mit dem offenen Saldo, sonst der Gesamtmiete.',
+			defaultAmount: data.reminders.instalmentActive ? '' : formatCentsPlain(data.paymentDefault),
+			amountHint: data.reminders.instalmentActive
+				? 'Bei laufender Ratenvereinbarung den tatsächlichen Zahlungseingang eingeben.'
+				: 'Vorbelegt mit dem offenen Saldo, sonst der Gesamtmiete.',
 			notePlaceholder: 'z. B. Überweisung, bar erhalten'
 		})}
 	</FormDialog>

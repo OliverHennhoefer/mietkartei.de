@@ -40,6 +40,7 @@ import {
 	meterReadings,
 	meters,
 	operatingCostStatements,
+	instalmentAgreements,
 	paymentReminders,
 	payments,
 	properties,
@@ -81,6 +82,7 @@ export const QUOTAS = {
 	depositTransactions: { table: depositTransactions, max: 20_000, label: 'Kautionsbuchungen' },
 	payments: { table: payments, max: 200_000, label: 'Zahlungen' },
 	letterTemplates: { table: letterTemplates, max: 200, label: 'Briefvorlagen' },
+	instalmentAgreements: { table: instalmentAgreements, max: 20_000, label: 'Ratenvereinbarungen' },
 	paymentReminders: {
 		table: paymentReminders,
 		max: 50_000,

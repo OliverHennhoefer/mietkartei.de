@@ -1,5 +1,6 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { validAgreements } from '../domain/instalments';
 import { monthlyInterest } from '../domain/loans';
 import { addMonths, isIsoDate, isIsoMonth, today } from '../dates';
 import { calibrationYearError } from '../domain/meter-calibration';
@@ -282,6 +283,8 @@ function malformedFields(tables: ExportTables): string[] {
 			}
 		}
 	}
+	if (!validAgreements(tables.instalment_agreements ?? [], tables.rent_charges))
+		malformed.push('instalment_agreements.terms');
 	const date = today();
 	for (const row of tables.meters ?? []) {
 		if (calibrationYearError(row.calibrationYear, row.kind, row.unit, date))

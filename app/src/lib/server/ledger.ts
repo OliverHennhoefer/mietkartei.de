@@ -17,8 +17,15 @@ import {
 	type ChargeTerm,
 	type ExpectedCharge
 } from '../domain/charges';
+import {
+	matchesRent,
+	scheduledRent,
+	splitDesignation,
+	type InstalmentAgreement,
+	type RentArrears
+} from '../domain/instalments';
 import { designatedRent } from '../domain/rent-period';
-import { openItems, type DueCharge } from '../domain/reminders';
+import { openItems, type DueCharge, type OpenItem } from '../domain/reminders';
 import type { RentChange } from '../domain/rents';
 import { reconcileStatementCredits } from '../domain/statement-payouts';
 import { rentChargeKindLabels } from '../labels';
@@ -29,6 +36,7 @@ import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
+	instalmentAgreements,
 	leases,
 	payments,
 	properties,
@@ -788,6 +796,9 @@ export async function listLedger(
 }
 
 export type LeaseBalance = {
+	/** Only present while the agreement applies or the provisional arrears need review. */
+	instalmentActive?: true;
+	instalmentReview?: true;
 	leaseId: string;
 	charged: number;
 	paid: number;
@@ -823,27 +834,85 @@ type BalanceCharge = Pick<
 type BalancePayment = {
 	rentPeriod?: IsoMonth | null;
 	date: IsoDate;
+	createdAt: Date;
 	amount: number;
 	note?: string | null;
 };
 
 /** The newest positive charge due by `asOf`, excluding refunds. */
-function lastDueCharge(charges: readonly BalanceCharge[], asOf: IsoDate): LeaseBalance['lastDue'] {
+function lastDueCharge(
+	charges: readonly (OrdinaryAllocation | ScheduledAllocation)[],
+	asOf: IsoDate
+): LeaseBalance['lastDue'] {
 	let last: LeaseBalance['lastDue'] = null;
 	for (const charge of charges) {
-		if (charge.amount <= 0 || !charge.dueDate || charge.dueDate > asOf) continue;
+		const amount = charge.source ? charge.source.amount : charge.faceAmount;
+		const rent = charge.source?.kind === 'rent';
+		if (amount <= 0 || !charge.dueDate || charge.dueDate > asOf) continue;
 		if (!last || charge.dueDate > last.date) {
-			last = { open: 0, date: charge.dueDate, amount: charge.amount, rent: charge.kind === 'rent' };
+			last = { open: 0, date: charge.dueDate, amount, rent };
 		} else if (charge.dueDate === last.date) {
 			last = {
 				open: 0,
 				date: last.date,
-				amount: last.amount + charge.amount,
-				rent: last.rent && charge.kind === 'rent'
+				amount: last.amount + amount,
+				rent: last.rent && rent
 			};
 		}
 	}
 	return last;
+}
+
+type LedgerCharge = BalanceCharge & { label?: string; period?: IsoMonth };
+type OrdinaryAllocation = DueCharge & {
+	source: LedgerCharge;
+	instalment?: undefined;
+	faceAmount?: undefined;
+	prior?: undefined;
+};
+type ScheduledAllocation = DueCharge & {
+	source?: undefined;
+	instalment: true;
+	faceAmount: number;
+	prior?: boolean;
+};
+type RefundAllocation = DueCharge & {
+	source?: undefined;
+	instalment?: true;
+	faceAmount?: undefined;
+	prior?: undefined;
+};
+type Allocation = OrdinaryAllocation | ScheduledAllocation | RefundAllocation;
+
+/**
+ * A negative entry cannot identify the payment it reverses. For a conservative projection,
+ * reopen at most the designated instalments on their original dates. Keep these dates
+ * after explicit closure too, so no refund silently starts accruing retroactive interest.
+ * A statement payout has already been reconciled and is never a reversal here.
+ */
+function instalmentRefunds(
+	agreements: readonly InstalmentAgreement[],
+	payments: readonly BalancePayment[],
+	reserved: ReadonlyMap<string, number>,
+	asOf: IsoDate
+) {
+	const returned = new Map<string, number>();
+	const held = new Map<BalancePayment, number>();
+	if (agreements.length)
+		for (const payment of payments) {
+			if (payment.date > asOf || payment.amount >= 0) continue;
+			const agreement = agreements.find(
+				(row) => row.startDate <= payment.date && (!row.endDate || payment.date < row.endDate)
+			);
+			if (!agreement) continue;
+			const { rentMonth } = agreement;
+			const { scheduled } = splitDesignation(agreement, reserved.get(rentMonth) ?? 0);
+			const previous = returned.get(rentMonth) ?? 0;
+			const amount = Math.min(-payment.amount, scheduled - previous);
+			held.set(payment, amount);
+			returned.set(rentMonth, previous + amount);
+		}
+	return { returned, held };
 }
 
 /**
@@ -852,42 +921,134 @@ function lastDueCharge(charges: readonly BalanceCharge[], asOf: IsoDate): LeaseB
  * The overview needs no labels and can skip reading the notes of the whole account.
  */
 export function ledgerOpenItems(
-	charges: readonly (BalanceCharge & { label?: string; period?: IsoMonth })[],
+	charges: readonly LedgerCharge[],
 	payments: readonly BalancePayment[],
 	asOf: IsoDate,
-	lease?: ChargeLease
+	lease?: ChargeLease,
+	agreements: readonly InstalmentAgreement[] = []
 ) {
 	const remaining = reconcileStatementCredits(charges, payments);
 	const { reserved, total } = designatedRent(remaining.charges, remaining.payments, asOf, lease);
-	const due: DueCharge[] = remaining.charges.map(({ label, dueDate, amount, kind, period }) => ({
-		label: label ?? '',
-		dueDate,
-		amount: amount - (kind === 'rent' && period ? (reserved.get(period) ?? 0) : 0)
-	}));
+	const started = agreements.filter((row) => row.startDate <= asOf);
+	const active = started.find((row) => !row.endDate || row.endDate > asOf);
+	const byMonth = new Map(started.map((row) => [row.rentMonth, row]));
+	let review =
+		!!active &&
+		!matchesRent(
+			active,
+			remaining.charges.find((row) => row.kind === 'rent' && row.period === active.rentMonth)
+		);
+	const chargeDue: (OrdinaryAllocation | ScheduledAllocation)[] = [];
+	const scheduled: ScheduledAllocation[] = [];
+	const { returned, held } = instalmentRefunds(started, remaining.payments, reserved, asOf);
+	if (active && returned.has(active.rentMonth)) review = true;
+	for (const charge of remaining.charges) {
+		const { kind, period, amount, dueDate, label = '' } = charge;
+		const month = kind === 'rent' ? period : undefined;
+		const agreement = month && byMonth.get(month);
+		let designated = month ? (reserved.get(month) ?? 0) : 0;
+		if (!agreement) {
+			chargeDue.push({ label, dueDate, amount: amount - designated, source: charge });
+			continue;
+		}
+		const credits = splitDesignation(agreement, designated);
+		designated -= returned.get(agreement.rentMonth) ?? 0;
+		for (const part of scheduledRent(agreement, charge, asOf)) {
+			if (part.amount === 0) continue;
+			const applied = Math.min(part.prior ? credits.prior : designated, part.amount);
+			designated -= applied;
+			// The covered part retains its original priority even on a day with several debts.
+			const target = part.prior ? chargeDue : scheduled;
+			target.push({
+				label: `${part.label} · ${label}`,
+				dueDate: part.dueDate,
+				amount: part.amount - applied,
+				faceAmount: part.amount,
+				prior: part.prior && agreement === active,
+				instalment: true
+			});
+		}
+	}
+	// On the same day ordinary rent precedes an instalment. Keep gross figures for lastDue,
+	// including a charge fully covered by a designated payment. A refund is never a rent charge.
+	chargeDue.push(...scheduled);
+	const lastDue = lastDueCharge(chargeDue, asOf);
+	const due: Allocation[] = [...chargeDue];
 	let received = 0;
+	let stillDesignatedAtStart = 0;
 	let lastPaymentDate: IsoDate | null = null;
 	for (const payment of remaining.payments) {
 		if (payment.date > asOf) continue;
 		if (payment.amount < 0) {
-			// Other refunds are owed again from their payment date.
+			const amount = -payment.amount - (held.get(payment) ?? 0);
 			due.push({
 				label: payment.note || 'Rückzahlung',
 				dueDate: payment.date,
-				amount: -payment.amount
+				amount,
+				...(held.has(payment) && { instalment: true as const })
 			});
 		} else if (payment.amount > 0) {
 			received += payment.amount;
+			// A later transfer or a backdated assignment can pay instalments, but cannot
+			// replace a payment that covered part of the rent when the agreement was recorded.
+			if (
+				active &&
+				payment.rentPeriod === active.rentMonth &&
+				payment.date <= active.startDate &&
+				payment.createdAt <= active.createdAt
+			)
+				stillDesignatedAtStart += payment.amount;
 			if (!lastPaymentDate || payment.date > lastPaymentDate) lastPaymentDate = payment.date;
 		}
 	}
-	const items = openItems(due, received - total, asOf);
-	const lastDue = lastDueCharge(remaining.charges, asOf);
+	const allocated = openItems(due, received - total, asOf);
+	// A late change has reopened a part assumed to be covered on the signing day.
+	if (
+		active &&
+		(stillDesignatedAtStart < active.designatedAtStart || allocated.some((row) => row.prior))
+	)
+		review = true;
+	const items: OpenItem[] = allocated.map(
+		({ label, dueDate, open, amount, faceAmount, instalment }) => ({
+			label,
+			dueDate,
+			open,
+			amount: faceAmount ?? amount,
+			...(instalment && { instalment })
+		})
+	);
 	if (lastDue)
 		lastDue.open = items.reduce(
 			(sum, item) => sum + (item.dueDate === lastDue.date ? item.open : 0),
 			0
 		);
-	return { items, lastPaymentDate, lastDue };
+	// The earliest eligible month's whole outstanding amount. Use the actual charge id, never
+	// the formatted label or a client-supplied sum, and never schedule the same month twice.
+	const eligible =
+		!active &&
+		allocated.find(
+			(row) =>
+				row.source?.kind === 'rent' && row.source.period && row.open >= 2 && row.dueDate < asOf
+		);
+	const candidate: RentArrears | null =
+		eligible && eligible.source?.period
+			? {
+					chargeId: eligible.source.id,
+					rentMonth: eligible.source.period,
+					chargeDueDate: eligible.dueDate,
+					chargeAmount: eligible.source.amount,
+					designatedAtStart: reserved.get(eligible.source.period) ?? 0,
+					amount: eligible.open
+				}
+			: null;
+	return {
+		items,
+		lastPaymentDate,
+		lastDue,
+		candidate,
+		...(active && { instalmentActive: true as const }),
+		...(review && { instalmentReview: true as const })
+	};
 }
 
 /**
@@ -920,7 +1081,7 @@ export async function listBalances(
 			);
 	// The leases, their charges and payments in one round. The rent charges are synced
 	// (ensureCharges) from these rows and only read again when the sync changed a row.
-	const [chargeLeases, storedCharges, paymentRows] = await Promise.all([
+	const [chargeLeases, storedCharges, paymentRows, agreements] = await Promise.all([
 		chargeView(db, accountId, requested),
 		forLeases(requested, chargesOf),
 		forLeases(requested, (ids) =>
@@ -928,12 +1089,24 @@ export async function listBalances(
 				.select({
 					leaseId: payments.leaseId,
 					date: payments.date,
+					createdAt: payments.createdAt,
 					amount: payments.amount,
 					rentPeriod: payments.rentPeriod
 				})
 				.from(payments)
 				.where(
 					and(eq(payments.accountId, accountId), ids ? inArray(payments.leaseId, ids) : undefined)
+				)
+		),
+		forLeases(requested, (ids) =>
+			db
+				.select()
+				.from(instalmentAgreements)
+				.where(
+					and(
+						eq(instalmentAgreements.accountId, accountId),
+						ids ? inArray(instalmentAgreements.leaseId, ids) : undefined
+					)
 				)
 		)
 	]);
@@ -948,11 +1121,18 @@ export async function listBalances(
 	}
 	const chargesByLease = groupByLease(chargeRows);
 	const paymentsByLease = groupByLease(paymentRows);
+	const agreementsByLease = groupByLease(agreements);
 	const balances = chargeLeases.map((lease): LeaseBalance => {
 		const leaseId = lease.id;
 		const charges = chargesByLease.get(leaseId) ?? [];
 		const payments = paymentsByLease.get(leaseId) ?? [];
-		const { items, lastPaymentDate, lastDue } = ledgerOpenItems(charges, payments, asOf, lease);
+		const { items, lastPaymentDate, lastDue, instalmentActive, instalmentReview } = ledgerOpenItems(
+			charges,
+			payments,
+			asOf,
+			lease,
+			agreementsByLease.get(leaseId)
+		);
 		const openSinceDate = items[0]?.dueDate ?? null;
 		// The overall balance counts every booking, even if it is not due yet.
 		const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
@@ -962,6 +1142,8 @@ export async function listBalances(
 			charged,
 			paid,
 			balance: charged - paid,
+			...(instalmentActive && { instalmentActive }),
+			...(instalmentReview && { instalmentReview }),
 			overdue: items.reduce((sum, item) => sum + item.open, 0),
 			openSince: openSinceDate ? monthOf(openSinceDate) : null,
 			openSinceDate,

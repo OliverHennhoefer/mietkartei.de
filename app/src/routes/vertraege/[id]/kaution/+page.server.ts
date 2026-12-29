@@ -6,10 +6,10 @@ import { depositInstalments } from '#lib/domain/deposit.ts';
 import { MAX_DEDUCTIONS } from '#lib/domain/deposit-settlement.ts';
 import { parseDepositMovement, parseSettlement } from '#lib/forms/deposits.ts';
 import {
-	arrearsOn,
 	createSettlement,
 	deleteSettlement,
-	getSettlement
+	getSettlement,
+	settlementLedgerState
 } from '#lib/server/deposit-settlements.ts';
 import {
 	addDepositMovement,
@@ -51,9 +51,9 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const asked = url.searchParams.get('datum') ?? '';
 	const settleDate =
 		settleable && isIsoDate(asked) && asked >= lease.endDate! && asked <= day ? asked : day;
-	const arrears = settleable
-		? Math.max(0, await arrearsOn(locals.db, accountId, lease.id, settleDate))
-		: 0;
+	const { arrears, instalmentReview, dateReview, backdatedAgreement } = settleable
+		? await settlementLedgerState(locals.db, accountId, lease.id, settleDate)
+		: { arrears: 0, instalmentReview: false, dateReview: false, backdatedAgreement: false };
 	return {
 		movements,
 		editing: editing ?? null,
@@ -63,6 +63,9 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		settleable,
 		missingBank: settleable && !(await leaseRecipient(locals.db, accountId, lease)).iban,
 		arrears,
+		instalmentReview,
+		dateReview,
+		backdatedAgreement,
 		settleDate,
 		maxDeductions: MAX_DEDUCTIONS,
 		today: day
