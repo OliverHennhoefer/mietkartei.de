@@ -131,6 +131,34 @@ describe('start page', () => {
 		});
 	});
 
+	it('keeps lease identifiers and reminder details for ties on the next date in this account', async () => {
+		const ending = async (accountId: string, endDate: string) => {
+			const { unitId } = await seedUnit(db, accountId);
+			return seedLease(db, accountId, unitId, {
+				startDate: '2026-01-01',
+				endDate,
+				securityDeposit: 0
+			});
+		};
+		const date = '2026-07-01';
+		const leaseId = await ending('a', '2026-06-30');
+		const other = await ending('a', date);
+		await ending('b', date);
+		const [first] = await listDeadlines(db, 'a');
+		await run(deadlineActions.save, {
+			form: { occurrence: occurrence(first), remindOn: date, note: 'Abnahme' }
+		});
+
+		// Both dates lie beyond the usual 14 days. They are equally close after postponement.
+		const upcoming = await listDeadlines(db, 'a', { reminders: 'visible', to: date });
+		expect(upcoming).toHaveLength(2);
+		expect(upcoming).toContainEqual(
+			expect.objectContaining({ leaseId, date, originalDate: '2026-06-30', note: 'Abnahme' })
+		);
+		expect(upcoming).toContainEqual(expect.objectContaining({ leaseId: other, date }));
+		expect(await run(loadTasks)).toMatchObject({ data: { upcoming } });
+	});
+
 	it('shows the draft and all four deliveries of the mieterwechsel example without a bank account', async () => {
 		vi.setSystemTime(new Date('2026-12-29T10:00:00Z'));
 		const id = (await createReferenceData(db, contextA, referenceCase('mieterwechsel')!))!;
