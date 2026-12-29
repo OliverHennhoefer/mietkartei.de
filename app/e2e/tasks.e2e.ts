@@ -192,6 +192,59 @@ test('fills a repeating task from a template and brings it back when done', asyn
 	await expect(openTask(page, title)).toContainText(`bis ${formatDate(addMonths(today(), 12))}`);
 });
 
+test('suggests six years for meter calibration and leaves the date to the user', async ({
+	page
+}) => {
+	await page.goto('/aufgaben?neu&vorlage=eichfrist');
+	const dialog = page.getByRole('dialog', { name: 'Aufgabe anlegen' });
+	await expect(dialog.and(page.locator('dialog:modal'))).toBeVisible();
+	const due = dialog.getByLabel('Fällig am (optional)');
+	await expect(due).toHaveValue('');
+	await expect(due).toHaveAccessibleDescription(/Einbaudatum allein reicht nicht aus/);
+	await expect(dialog.getByLabel('Wiederholen')).toHaveValue('72');
+	await expect(dialog.getByLabel('Notiz (optional)')).toHaveValue(/6 Jahre/);
+	await expect(dialog.getByRole('link', { name: '§ 34 MessEV' })).toHaveAttribute(
+		'href',
+		'https://www.gesetze-im-internet.de/messev/__34.html'
+	);
+	await expect(dialog.getByRole('link', { name: /Anlage 7/ })).toHaveAttribute(
+		'href',
+		'https://www.gesetze-im-internet.de/messev/anlage_7.html'
+	);
+	const title = `Eichfrist prüfen ${suffix}`;
+	await dialog.getByLabel('Aufgabe', { exact: true }).fill(title);
+	await due.fill(today());
+	await dialog.getByRole('button', { name: 'Aufgabe anlegen' }).click();
+	await expect(openTask(page, title)).toContainText('alle 6 Jahre');
+	await page.getByRole('checkbox', { name: `„${title}“ erledigt` }).click();
+	await expect(openTask(page, title)).toContainText(`bis ${formatDate(addMonths(today(), 72))}`);
+});
+
+test('offers review of the old meter reminder without rescheduling it', async ({ page }) => {
+	const task = {
+		title: 'Wasser- und Wärmezähler tauschen (Eichfrist)',
+		category: 'maintenance',
+		dueDate: '2029-09-10',
+		repeatMonths: 60,
+		note: 'Eichfrist nach MessEV: Warmwasser- und Wärmezähler 5 Jahre, Kaltwasserzähler 6 Jahre. Die Frist endet mit dem Kalenderjahr.'
+	};
+	await seedRows(page.request, 'tasks', [task]);
+	await page.goto('/aufgaben');
+	const item = openTask(page, task.title);
+	await item.getByRole('link', { name: 'Eichfrist und Wiederholung prüfen' }).click();
+	const edit = page.getByRole('dialog', { name: 'Aufgabe bearbeiten' });
+	await expect(edit).toContainText('Prüfe Fälligkeit, Wiederholung und Notiz');
+	await expect(edit.getByLabel('Fällig am (optional)')).toHaveValue(task.dueDate);
+	await expect(edit.getByLabel('Wiederholen')).toHaveValue('60');
+	await expect(edit.getByLabel('Notiz (optional)')).toHaveValue(task.note);
+	await edit.getByLabel('Notiz (optional)').fill('Früherer Termin laut Wartungsvertrag');
+	await edit.getByRole('button', { name: 'Speichern' }).click();
+	await expect(item).toContainText('Früherer Termin laut Wartungsvertrag');
+	await expect(item).toContainText('alle 5 Jahre');
+	await expect(item).toContainText('bis 10.09.2029');
+	await expect(item.getByText('Eichfrist und Wiederholung prüfen')).toHaveCount(0);
+});
+
 test('names the created task when the dialog was opened by a link from elsewhere', async ({
 	page
 }) => {

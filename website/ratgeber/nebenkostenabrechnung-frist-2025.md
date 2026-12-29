@@ -41,8 +41,20 @@ Fehlt einer dieser Teile, gilt die Abrechnung als nicht erteilt. Ein inhaltliche
 
 Ab dem Zugang hat der Mieter zwölf Monate Zeit für Einwände. In dieser Zeit darf er die Rechnungen einsehen, die hinter der Abrechnung stehen. Eine Nachzahlung ist nach Zugang und einer angemessenen Zeit zur Prüfung fällig, üblich sind 30 Tage.
 
+## Wenn im Juli der Mieter wechselt
+
+Im [Rechenbeispiel](/rechenbeispiele/mieterwechsel/) endet der Mietvertrag von Frau Schulz am 15. Juli 2025. Herr Yılmaz übernimmt die Wohnung im Obergeschoss am nächsten Tag. Beide müssen ihre Abrechnung bis zum 31. Dezember 2026 bekommen. Die Frist für Einwände beginnt für jeden mit dem Zugang seines Briefs.
+
+In der Demo kannst du den [Mieterwechsel durchrechnen](https://demo.mietkartei.de/demo?beispiel=mieterwechsel). Öffne in der Belegliste des Entwurfs **Hausmeisterdienst 2025**. Ändere unter **Beleg bearbeiten** den Betrag von 1.095 € auf 2.190 € und speichere.
+
+Öffne unter **Abrechnungen** wieder den Entwurf für 2025 und prüfe den Rechenweg für beide Verträge. Auf jede der drei Wohnungen entfallen jetzt zwei Euro pro Tag. Der Anteil steigt für Frau Schulz von 196 € auf 392 €, für Herrn Yılmaz von 169 € auf 338 €.
+
 ## So hilft mietkartei
 
-mietkartei trägt die Abrechnungsfrist jedes Objekts in deine Fristen ein, auf Wunsch auch in deinen Kalender. Ist die Frist schon verstrichen, sagt es der Entwurf vor der Freigabe, und jedes PDF enthält Gesamtkosten, Schlüssel, Anteil und Vorauszahlungen. Nach der Zustellung trägst du das Zugangsdatum ein; liegt es nach der Frist, bucht mietkartei die Nachzahlung wieder aus. Wie das aussieht, zeigt die [Muster-Nebenkostenabrechnung](/rechenbeispiele/mieterwechsel/muster-nebenkostenabrechnung.pdf), mehr auf der Seite zur [Nebenkostenabrechnung](/nebenkostenabrechnung/).
+mietkartei trägt die Abrechnungsfrist jedes Objekts in deine Fristen ein, auf Wunsch auch in deinen Kalender. Ist sie schon verstrichen, siehst du das vor der Freigabe. Die [Muster-Nebenkostenabrechnung für Herrn Yılmaz](/rechenbeispiele/mieterwechsel/muster-nebenkostenabrechnung.pdf) zeigt den Brief mit den ursprünglichen Beträgen.
+
+Nach der Freigabe stellst du die [Nebenkostenabrechnung](/nebenkostenabrechnung/) selbst zu. Für jeden Vertrag trägst du ein, wann der Brief angekommen ist. Der Eintrag ersetzt keinen Zustellnachweis. Erhält Herr Yılmaz im Beispiel seine erste Abrechnung zu spät und hast du die Verspätung zu vertreten, entfällt seine Nachzahlung.
+
+Den geheimen Link zum [Mieterportal](https://docs.mietkartei.de/anleitungen/mieterportal/) gibst du für jeden Vertrag getrennt weiter. Hast du den Zugang eingetragen, können Mieter mit gültigem Link direkt zur Position „Hauswart“ nachfragen. Deine Antwort erscheint bei der Frage. Belegdateien gibst du bei Bedarf einzeln frei.
 
 Den Wortlaut findest du in [§ 556 BGB](https://www.gesetze-im-internet.de/bgb/__556.html). Dieser Beitrag ist eine allgemeine Information und keine Rechtsberatung.
