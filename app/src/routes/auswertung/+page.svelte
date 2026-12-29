@@ -160,9 +160,21 @@
 			</span>
 		</li>
 		<li class="card tile">
-			<a href="/mietkonto?filter=rueckstaende">
-				<span class="value"><Balance cents={data.arrears} /></span>
-				<span class="label">Rückstände heute</span>
+			<a href={data.instalmentReviewHref ?? '/mietkonto?filter=rueckstaende'}>
+				<span class="value">
+					{#if data.instalmentReviewHref}
+						<Money cents={data.arrears} />
+					{:else}
+						<Balance cents={data.arrears} />
+					{/if}
+				</span>
+				<span class="label">
+					{#if data.instalmentReviewHref}
+						Vorläufige Rückstände heute · Ratenvereinbarung prüfen
+					{:else}
+						Rückstände heute
+					{/if}
+				</span>
 			</a>
 		</li>
 		<li class="card tile">

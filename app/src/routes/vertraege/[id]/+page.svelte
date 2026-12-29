@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instalmentReviewHref } from '#lib/arrears-summary.ts';
 	import RentAccount from '#lib/components/RentAccount.svelte';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
@@ -282,8 +283,19 @@
 
 <h2>Saldo</h2>
 <p aria-label="Saldo">
-	<strong><Balance cents={data.balance} label /></strong>
-	· <a href="/vertraege/{lease.id}/mietkonto">Mietkonto</a>
+	<strong
+		><Balance
+			cents={data.balance}
+			overdue={data.overdue > 0 && (!data.instalmentActive || data.overdue === data.balance)}
+			provisional={data.instalmentReview}
+			label
+		/></strong
+	>
+	{#if data.instalmentReview}
+		· <a href={instalmentReviewHref(lease.id)}>Ratenvereinbarung prüfen</a>
+	{:else}
+		· <a href="/vertraege/{lease.id}/mietkonto">Mietkonto</a>
+	{/if}
 </p>
 
 {#if data.showDeposit}

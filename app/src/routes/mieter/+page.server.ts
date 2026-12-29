@@ -1,3 +1,4 @@
+import { arrearsSummary } from '#lib/arrears-summary.ts';
 import { today, type IsoDate, type IsoMonth } from '#lib/dates.ts';
 import { total } from '#lib/domain/rents.ts';
 import { currentReminders } from '#lib/domain/reminders.ts';
@@ -31,7 +32,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		listBalances(locals.db, accountId, { asOf: date }),
 		listRemindersByLease(locals.db, accountId)
 	]);
-	const balanceByLease = new Map(balances.map((balance) => [balance.leaseId, balance]));
 	const leasesByTenant = new Map<string, LeaseSummary[]>();
 	for (const lease of leases) {
 		for (const tenant of lease.tenants) {
@@ -44,17 +44,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const rows = tenants.map((tenant) => {
 		const own = leasesByTenant.get(tenant.id) ?? [];
 		const active = own.filter((lease) => lease.active);
-		let overdue = 0;
+		const ownIds = new Set(own.map((lease) => lease.id));
+		const ownBalances = balances.filter((balance) => ownIds.has(balance.leaseId));
 		let openSince: IsoMonth | null = null;
 		const letters: { level: ReminderLevel; date: IsoDate }[] = [];
-		for (const lease of own) {
-			const balance = balanceByLease.get(lease.id);
-			if (!balance?.overdue) continue;
-			overdue += balance.overdue;
+		for (const balance of ownBalances) {
+			if (!balance.overdue) continue;
 			if (balance.openSince && (!openSince || balance.openSince < openSince)) {
 				openSince = balance.openSince;
 			}
-			for (const sent of currentReminders(reminders.get(lease.id) ?? [], balance.openSinceDate)) {
+			for (const sent of currentReminders(
+				reminders.get(balance.leaseId) ?? [],
+				balance.openSinceDate
+			)) {
 				letters.push({ level: sent.level, date: sent.date });
 			}
 		}
@@ -83,7 +85,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				property: lease.property.name
 			})),
 			rent: active.reduce((sum, lease) => sum + total(lease.currentRent), 0),
-			overdue,
+			...arrearsSummary(ownBalances),
 			openSince,
 			reminder,
 			reminders: letters,
@@ -133,9 +135,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		.map(({ tenant, property }) => ({ ...tenant, groupId: property?.id ?? null }));
 	const moveDate = (tenant: (typeof active)[number]) =>
 		[tenant.moveOut?.date, tenant.moveIn?.date].filter((date) => date !== undefined).sort()[0];
-	const owing = active.filter((tenant) => tenant.overdue > 0).sort((a, b) => b.overdue - a.overdue);
+	const needsReview = (tenant: (typeof active)[number]) =>
+		tenant.overdue > 0 || !!tenant.instalmentReviewHref;
+	const owing = active.filter(needsReview).sort((a, b) => b.overdue - a.overdue);
 	const moving = active
-		.filter((tenant) => tenant.overdue === 0 && moveDate(tenant))
+		.filter((tenant) => !needsReview(tenant) && moveDate(tenant))
 		.sort((a, b) => moveDate(a)!.localeCompare(moveDate(b)!));
 	const attention = new Set([...owing, ...moving]);
 	const sorted = [

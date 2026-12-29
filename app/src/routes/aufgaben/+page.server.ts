@@ -2,6 +2,8 @@ import { fail, redirect } from '@sveltejs/kit';
 import { count, eq } from 'drizzle-orm';
 import { addDays, daysBetween, formatDate, localMinute } from '#lib/dates.ts';
 import { parseTask, type TaskFormErrors } from '#lib/forms/tasks.ts';
+import { instalmentReviewHref } from '#lib/arrears-summary.ts';
+import { formatCents } from '#lib/money.ts';
 import { appointmentLabel, upcomingAppointmentDays } from '#lib/server/appointments.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
 import { bankSyncOffered, connectionActive, listConnections } from '#lib/server/bank/sync.ts';
@@ -154,8 +156,6 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		countReceiptDrafts(locals.db, accountId),
 		upcomingAppointmentDays(locals.db, accountId, minute)
 	]);
-	// Rückstand is what is overdue today, not this month's rent before its due day.
-	const arrears = balances.filter((balance) => balance.overdue > 0);
 	// Active and upcoming leases already cover their units, so they do not ask for a new lease.
 	const occupied = new Set(
 		leases
@@ -182,6 +182,27 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	// Automatic reminders: what the data says needs doing now. They sit in the task list without a
 	// checkbox and go away once the matter is handled where they link to.
 	const reminders: Reminder[] = [];
+	// Review each disputed agreement once, even before bank setup. Only the remaining
+	// leases contribute to the ordinary arrears reminder and its count.
+	const reviewLeases = new Map(
+		balances
+			.filter((balance) => balance.instalmentReview)
+			.map((balance) => [balance.leaseId, balance.overdue])
+	);
+	const arrears = balances.filter((balance) => !balance.instalmentReview && balance.overdue > 0);
+	for (const lease of leases) {
+		const overdue = reviewLeases.get(lease.id);
+		if (overdue === undefined) continue;
+		reminders.push({
+			id: `instalment:${lease.id}`,
+			kind: 'arrears',
+			title: `Ratenvereinbarung prüfen · ${leaseLabel(lease)}`,
+			detail: [leaseTenantName(lease.tenants), `Vorläufiger Rückstand ${formatCents(overdue)}`]
+				.filter(Boolean)
+				.join(' · '),
+			href: instalmentReviewHref(lease.id)
+		});
+	}
 	for (const { id, title, propertyId, day, from, to, bookings } of appointmentDays) {
 		const property = properties.find((row) => row.id === propertyId) ?? null;
 		reminders.push({

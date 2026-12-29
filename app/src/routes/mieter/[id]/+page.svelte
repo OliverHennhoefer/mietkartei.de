@@ -8,10 +8,12 @@
 	import DeleteSection from '#lib/components/DeleteSection.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import { instalmentReviewHref } from '#lib/arrears-summary.ts';
 	import { formatDate, formatDateTime, formatMonth } from '#lib/dates.ts';
 	import { reminderLevelLabels } from '#lib/domain/reminders.ts';
 	import { contactName, personName } from '#lib/format.ts';
 	import { expenseCategoryLabels } from '#lib/labels.ts';
+	import { formatCentsSigned } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -30,6 +32,13 @@
 	const currentRent = $derived(running.reduce((sum, lease) => sum + lease.rent, 0));
 	const latestReminder = $derived(dossier.reminders[0]);
 </script>
+
+{#snippet accountBalance(balance: number, overdue: number, label = false)}
+	<Balance cents={balance} overdue={balance === overdue} {label} />
+	{#if overdue > 0 && overdue !== balance}
+		· Rückstand <Money cents={overdue} />
+	{/if}
+{/snippet}
 
 <PageHeader
 	title={personName(data.tenant)}
@@ -54,7 +63,14 @@
 	{/snippet}
 </PageHeader>
 
-{#if finances.overdue > 0}
+{#if finances.instalmentReviewHref}
+	<Alert tone="warning">
+		<p>
+			Der Rückstand ist vorläufig. In der Summe können Beträge fehlen.
+			<a href={finances.instalmentReviewHref}>Ratenvereinbarung prüfen</a>
+		</p>
+	</Alert>
+{:else if finances.overdue > 0}
 	<Alert tone="danger">
 		<p>
 			Rückstand <Money cents={finances.overdue} />{#if finances.openSince}
@@ -85,16 +101,21 @@
 			<span class="label">Warmmiete im Monat</span>
 		</div>
 		<div class="stat">
-			<span class="value"
-				><Balance
-					cents={finances.overdue > 0 ? finances.overdue : finances.balance}
-					overdue={finances.overdue > 0}
-				/></span
-			>
-			<span class="label">
-				{#if finances.overdue > 0}Rückstand{:else if finances.balance < 0}Guthaben des Mieters{:else if finances.balance > 0}Offen,
-					noch nicht fällig{:else}Mietkonto ausgeglichen{/if}
-			</span>
+			{#if finances.instalmentReviewHref}
+				<span class="value"><Money cents={finances.overdue} /></span>
+				<span class="label">Vorläufiger Rückstand</span>
+			{:else}
+				<span class="value"
+					><Balance
+						cents={finances.overdue > 0 ? finances.overdue : finances.balance}
+						overdue={finances.overdue > 0}
+					/></span
+				>
+				<span class="label">
+					{#if finances.overdue > 0}Rückstand{:else if finances.balance < 0}Guthaben des Mieters{:else if finances.balance > 0}Offen,
+						noch nicht fällig{:else}Mietkonto ausgeglichen{/if}
+				</span>
+			{/if}
 		</div>
 		<div class="stat">
 			<span class="value"><Money cents={finances.depositHeld} /></span>
@@ -168,9 +189,16 @@
 					</span>
 					<span class="figures muted small">
 						<Money cents={lease.rent} /> warm ·
-						<a href="/vertraege/{lease.id}/mietkonto"
-							>Saldo <Balance cents={lease.balance} overdue={lease.overdue > 0} /></a
-						>
+						{#if lease.instalmentReview}
+							Saldo {formatCentsSigned(0 - lease.balance)} · Vorläufiger Rückstand <Money
+								cents={lease.overdue}
+							/> ·
+							<a href={instalmentReviewHref(lease.id)}>Ratenvereinbarung prüfen</a>
+						{:else}
+							<a href="/vertraege/{lease.id}/mietkonto">
+								Saldo {@render accountBalance(lease.balance, lease.overdue)}
+							</a>
+						{/if}
 						· Kaution <Money cents={lease.depositHeld} />
 						{#if lease.depositAgreed > 0}von <Money cents={lease.depositAgreed} />{/if}
 					</span>
@@ -194,7 +222,12 @@
 		</dd>
 		<dt>Saldo</dt>
 		<dd>
-			<Balance cents={finances.balance} overdue={finances.overdue > 0} label />
+			{#if finances.instalmentReviewHref}
+				{formatCentsSigned(0 - finances.balance)}
+				<span class="muted small">Rückstand vorläufig</span>
+			{:else}
+				{@render accountBalance(finances.balance, finances.overdue, true)}
+			{/if}
 		</dd>
 		<dt>Letzte Zahlung</dt>
 		<dd>{finances.lastPaymentDate ? formatDate(finances.lastPaymentDate) : '–'}</dd>

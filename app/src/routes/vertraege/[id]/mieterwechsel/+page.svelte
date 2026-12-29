@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instalmentReviewHref } from '#lib/arrears-summary.ts';
 	import Badge from '#lib/components/Badge.svelte';
 	import Balance from '#lib/components/Balance.svelte';
 	import Money from '#lib/components/Money.svelte';
@@ -180,10 +181,26 @@
 <ul class="card steps" aria-label="Schlussabrechnung">
 	<li>
 		<div>
-			<h3>Mietkonto</h3>
-			<p>Aktueller Saldo <Balance cents={data.balance} overdue={false} label /></p>
+			<h3>
+				Mietkonto
+				{#if data.instalmentReview}<Badge tone="warning">Prüfen</Badge>{/if}
+			</h3>
+			<p>
+				Aktueller Saldo
+				<Balance cents={data.balance} overdue={false} provisional={data.instalmentReview} label />
+			</p>
+			{#if data.instalmentReview}
+				<p>
+					Ratenvereinbarung prüfen: Der Mietrückstand ist vorläufig. Bis zur Klärung lässt sich die
+					Kaution nicht abrechnen.
+				</p>
+			{/if}
 		</div>
-		<a href="{base}/mietkonto">Buchungen prüfen</a>
+		{#if data.instalmentReview}
+			<a href={instalmentReviewHref(lease.id)}>Ratenvereinbarung prüfen</a>
+		{:else}
+			<a href="{base}/mietkonto">Buchungen prüfen</a>
+		{/if}
 	</li>
 	{#if deposit}
 		<li>

@@ -38,11 +38,17 @@
 			return lease && `${lease.property} ${lease.unit}`;
 		}),
 		rent: byNumber((tenant) => tenant.rent || null),
-		balance: byNumber((tenant) => (tenant.activeLeases.length > 0 ? tenant.overdue : null)),
+		balance: byNumber((tenant) =>
+			tenant.activeLeases.length > 0 || tenant.overdue > 0 || tenant.instalmentReviewHref
+				? tenant.overdue
+				: null
+		),
 		since: byDate((tenant) => tenant.since),
 		hints: bySeverity(
 			(tenant) =>
-				(tenant.overdue > 0 ? 100 + 10 * tenant.reminders.length : 0) +
+				(tenant.overdue > 0 || tenant.instalmentReviewHref
+					? 100 + 10 * tenant.reminders.length
+					: 0) +
 				(tenant.moveOut ? 2 : 0) +
 				(tenant.moveIn ? 1 : 0)
 		)
@@ -53,7 +59,10 @@
 	);
 	/** The heading of a group of rows in the list's own order: who needs something, then by property. */
 	function groupLabel(groupId: string | null): string {
-		if (groupId === 'attention') return 'Rückstand oder Umzug';
+		if (groupId === 'attention')
+			return filteredTenants.some((tenant) => tenant.instalmentReviewHref)
+				? 'Mietkonto prüfen oder Umzug'
+				: 'Rückstand oder Umzug';
 		if (groupId === null) return 'Ohne laufenden Mietvertrag';
 		return data.properties.find((property) => property.id === groupId)?.name ?? '';
 	}
@@ -188,7 +197,10 @@
 									{#if tenant.rent > 0}<Money cents={tenant.rent} />{:else}–{/if}
 								</td>
 								<td class="num">
-									{#if tenant.overdue > 0}<Balance
+									{#if tenant.instalmentReviewHref}
+										<Money cents={tenant.overdue} />
+										<span class="muted small note">Rückstand vorläufig</span>
+									{:else if tenant.overdue > 0}<Balance
 											cents={tenant.overdue}
 										/>{:else if tenant.activeLeases.length > 0}<span class="muted"
 											>ausgeglichen</span
@@ -197,7 +209,9 @@
 								<td>{tenant.since ? formatDate(tenant.since) : '–'}</td>
 								<td>
 									<span class="badges">
-										{#if tenant.overdue > 0}
+										{#if tenant.instalmentReviewHref}
+											<a href={tenant.instalmentReviewHref}>Ratenvereinbarung prüfen</a>
+										{:else if tenant.overdue > 0}
 											<Badge tone="danger">Rückstand</Badge>
 											{#if tenant.reminder}
 												<Badge
@@ -222,8 +236,8 @@
 											<Badge tone="info">Einzug {formatDate(tenant.moveIn.date)}</Badge>
 										{/if}
 									</span>
-									{#if tenant.overdue > 0 && tenant.openSince}<span class="muted small note"
-											>Seit {formatMonth(tenant.openSince)} offen</span
+									{#if !tenant.instalmentReviewHref && tenant.overdue > 0 && tenant.openSince}<span
+											class="muted small note">Seit {formatMonth(tenant.openSince)} offen</span
 										>{/if}
 									{#if tenant.moveOut}<span class="muted small note"
 											>{tenant.moveOut.terminatedBy === 'tenant'

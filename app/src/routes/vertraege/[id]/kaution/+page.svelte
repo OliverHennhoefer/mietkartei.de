@@ -13,6 +13,7 @@
 	import Money from '#lib/components/Money.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
+	import { instalmentReviewHref } from '#lib/arrears-summary.ts';
 	import { formatDate } from '#lib/dates.ts';
 	import { depositTransactionKindLabels } from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain, parseAmount } from '#lib/money.ts';
@@ -277,9 +278,7 @@
 					<strong>Ratenvereinbarung prüfen.</strong> Der Mietrückstand ist vorläufig. Prüfe
 					Mietverlauf, Zahlungszuordnung und Vereinbarung im Mietkonto, bevor du die Kaution
 					abrechnest.
-					<a href="/vertraege/{data.lease.id}/mietkonto#ratenvereinbarung"
-						>Ratenvereinbarung prüfen</a
-					>
+					<a href={instalmentReviewHref(data.lease.id)}>Ratenvereinbarung prüfen</a>
 				{/if}
 			</p>
 		</Alert>

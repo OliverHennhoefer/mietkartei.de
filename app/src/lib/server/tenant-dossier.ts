@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNotNull, or } from 'drizzle-orm';
+import { arrearsSummary, type ArrearsSummary } from '../arrears-summary';
 import { today, type IsoDate, type IsoMonth } from '../dates';
 import { total } from '../domain/rents';
 import { periodLabel } from '../domain/statement';
@@ -54,19 +55,19 @@ export type DossierLease = {
 	/** charged − paid; positive = owed, negative = Guthaben. */
 	balance: number;
 	overdue: number;
+	instalmentReview: boolean;
 	openSince: IsoMonth | null;
 	depositAgreed: number;
 	depositHeld: number;
 	depositOutstanding: number;
 };
 
-export type DossierFinances = {
+export type DossierFinances = ArrearsSummary & {
 	/** Sollstellungen of all leases: rent, statement results, CO₂ shares, corrections. */
 	charged: number;
 	/** Money received minus refunds. */
 	paid: number;
 	balance: number;
-	overdue: number;
 	openSince: IsoMonth | null;
 	lastPaymentDate: IsoDate | null;
 	/** Sum of the statement results: positive = Nachzahlungen, negative = Guthaben. */
@@ -294,6 +295,7 @@ export async function tenantDossier(
 			paid: balance?.paid ?? 0,
 			balance: balance?.balance ?? 0,
 			overdue: balance?.overdue ?? 0,
+			instalmentReview: !!balance?.instalmentReview,
 			openSince: balance?.openSince ?? null,
 			depositAgreed: lease.securityDeposit,
 			depositHeld: deposit.held,
@@ -369,7 +371,7 @@ export async function tenantDossier(
 			charged: sum(dossierLeases.map((lease) => lease.charged)),
 			paid,
 			balance: sum(dossierLeases.map((lease) => lease.balance)),
-			overdue: sum(dossierLeases.map((lease) => lease.overdue)),
+			...arrearsSummary(balances),
 			openSince,
 			lastPaymentDate,
 			statementBalance: sum(statements.map((entry) => entry.amount)),

@@ -1,3 +1,4 @@
+import type { ArrearsSummary } from '../arrears-summary.ts';
 import { VIEW } from './projection.ts';
 
 // The section of the large map and the dots on it, in projected units (see projection.ts).
@@ -15,17 +16,19 @@ export type MapProperty = {
 };
 
 /** What the interactive street map shows of a property beside its dot; amounts in euro cents. */
-export type MapFacts = {
-	/** The Rückstand of its leases today. */
-	overdue: number;
+export type MapFacts = ArrearsSummary & {
 	/** The average Kaltmiete per square metre of its let flats. */
 	rentPerSquareMetre: number | null;
 	municipality: { name: string; rentPerSquareMetre: number | null } | null;
 };
 
-/** Whether the property needs a look: a vacant unit or a Rückstand. */
+/** A vacancy, arrears or a disputed instalment agreement needs attention. */
 export function needsAttention(property: MapProperty): boolean {
-	return (property.vacantUnits ?? 0) > 0 || (property.facts?.overdue ?? 0) > 0;
+	return (
+		(property.vacantUnits ?? 0) > 0 ||
+		(property.facts?.overdue ?? 0) > 0 ||
+		!!property.facts?.instalmentReviewHref
+	);
 }
 
 export type Box = { x: number; y: number; width: number; height: number };

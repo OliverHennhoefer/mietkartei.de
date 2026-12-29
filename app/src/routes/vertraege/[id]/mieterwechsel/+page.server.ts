@@ -23,6 +23,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	const end = lease.endDate;
 	if (!end) redirect(303, `/vertraege/${lease.id}`);
 	const { db } = locals;
+	const date = today();
 	const [
 		next,
 		lettingId,
@@ -40,7 +41,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		leaseEndChecks(db, accountId, lease),
 		listDepositMovements(db, accountId, lease.id),
 		getSettlement(db, accountId, lease.id),
-		listBalances(db, accountId, { leaseIds: [lease.id] })
+		listBalances(db, accountId, { leaseIds: [lease.id], asOf: date })
 	]);
 	const out = protocols.move_out;
 	const deposit = depositSummary(movements, lease.securityDeposit);
@@ -58,7 +59,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	);
 	const addresses = [lease.property, ...extra];
 	return {
-		today: today(),
+		today: date,
 		end,
 		freeFrom: addDays(end, 1),
 		next,
@@ -90,6 +91,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 			return { ...item, recipient };
 		}),
 		balance: ledger.balance,
+		instalmentReview: !!ledger.instalmentReview,
 		deposit:
 			lease.securityDeposit || movements.length || settlement
 				? {

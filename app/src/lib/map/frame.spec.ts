@@ -104,12 +104,23 @@ describe('placeLabels', () => {
 
 describe('needsAttention', () => {
 	const property = { id: 'a', name: 'A', city: 'Berlin', position: null };
-	const facts = { overdue: 0, rentPerSquareMetre: null, municipality: null };
+	const facts = {
+		overdue: 0,
+		instalmentReviewHref: null,
+		rentPerSquareMetre: null,
+		municipality: null
+	};
 
 	it('marks a vacant unit or a Rückstand, and nothing without figures', () => {
 		expect(needsAttention(property)).toBe(false);
 		expect(needsAttention({ ...property, vacantUnits: 0, facts })).toBe(false);
 		expect(needsAttention({ ...property, vacantUnits: 1, facts })).toBe(true);
 		expect(needsAttention({ ...property, facts: { ...facts, overdue: 100 } })).toBe(true);
+		expect(
+			needsAttention({
+				...property,
+				facts: { ...facts, instalmentReviewHref: '/mietkonto?filter=rueckstaende' }
+			})
+		).toBe(true);
 	});
 });
