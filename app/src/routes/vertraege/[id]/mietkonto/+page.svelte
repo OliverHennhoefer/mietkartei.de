@@ -167,6 +167,7 @@
 		>Saldo <Balance
 			cents={data.balance}
 			overdue={!data.reminders.instalmentActive || data.reminders.overdue === data.balance}
+			provisional={data.reminders.instalmentReview}
 			label
 		/></strong
 	>
@@ -268,11 +269,19 @@
 	<Alert tone="danger"><p>{refused.message}</p></Alert>
 {/if}
 {#if data.reminders.items.length === 0}
-	{#if !data.reminders.instalmentReview}<p class="muted">Heute ist nichts überfällig.</p>{/if}
+	<p class="muted">
+		{data.reminders.instalmentReview
+			? 'Bis zur Klärung der Ratenvereinbarung sind Zahlungserinnerungen und Mahnungen gesperrt.'
+			: 'Heute ist nichts überfällig.'}
+	</p>
 {:else}
 	<p>
 		{data.reminders.instalmentReview ? 'Vorläufig fällig' : 'Heute überfällig'}:
-		<strong><Balance cents={data.reminders.overdue} /></strong>
+		{#if data.reminders.instalmentReview}
+			<strong><Money cents={data.reminders.overdue} /></strong>
+		{:else}
+			<strong><Balance cents={data.reminders.overdue} /></strong>
+		{/if}
 		{#if latest}
 			<span class="muted">
 				· zuletzt {reminderLevelLabels[latest.level]} vom {formatDate(latest.date)}, Frist bis

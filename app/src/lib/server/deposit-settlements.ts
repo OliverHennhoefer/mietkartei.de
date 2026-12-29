@@ -66,6 +66,34 @@ export async function arrearsOn(
 }
 
 /**
+ * Ledger state for the deposit settlement form: arrears on the chosen date, whether an unresolved
+ * instalment agreement blocks settling, and whether a backdated date blocks offsetting arrears.
+ */
+export async function settlementLedgerState(
+	db: Database,
+	accountId: string,
+	leaseId: string,
+	date: IsoDate
+): Promise<{ arrears: number; instalmentReview: boolean; backdatedAgreement: boolean }> {
+	const currentDay = today();
+	const ledger = await leaseLedger(db, accountId, leaseId, date);
+	const onDate = ledger.at(date);
+	const arrears = Math.max(
+		0,
+		onDate.items.reduce((sum, item) => sum + item.open, 0)
+	);
+	const instalmentReview = !!(
+		onDate.instalmentReview ||
+		(date < currentDay && ledger.at(currentDay).instalmentReview)
+	);
+	return {
+		arrears,
+		instalmentReview,
+		backdatedAgreement: ledger.agreements.length > 0 && date !== currentDay
+	};
+}
+
+/**
  * Settles the deposit of an ended lease. Refused before the end, for a date in the future or
  * before the last deposit movement, a second time, when the Einbehalte exceed the deposit or when
  * the arrears to offset differ from those the form showed. Undefined when the lease is not in the
@@ -87,7 +115,8 @@ export async function createSettlement(
 				: 'Die Kaution lässt sich erst abrechnen, wenn der Mietvertrag ein Ende hat.'
 		);
 	}
-	if (input.date > today()) return refuse('Die Abrechnung kann nicht in der Zukunft liegen.');
+	const currentDay = today();
+	if (input.date > currentDay) return refuse('Die Abrechnung kann nicht in der Zukunft liegen.');
 	if (await getSettlement(db, accountId, leaseId)) {
 		return refuse('Die Kaution ist schon abgerechnet.');
 	}
@@ -98,13 +127,18 @@ export async function createSettlement(
 	]);
 	const onDate = ledger.at(input.date);
 	if (
-		input.offsetArrears &&
-		ledger.agreements.length &&
-		(input.date !== today() || onDate.instalmentReview)
-	)
+		onDate.instalmentReview ||
+		(input.date < currentDay && ledger.at(currentDay).instalmentReview)
+	) {
+		return refuse(
+			'Prüfe die Ratenvereinbarung im Mietkonto. Bis zur Klärung lässt sich die Kaution nicht abrechnen.'
+		);
+	}
+	if (input.offsetArrears && ledger.agreements.length && input.date !== currentDay) {
 		return refuse(
 			'Prüfe die Ratenvereinbarung im Mietkonto. Verrechne nur geklärte Rückstände zum heutigen Datum.'
 		);
+	}
 	const arrears = onDate.items.reduce((sum, item) => sum + item.open, 0);
 	// The balance is the one on the date: a movement after it would be settled before it happened.
 	const last = movements.at(-1);

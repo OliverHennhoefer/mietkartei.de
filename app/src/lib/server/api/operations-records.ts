@@ -465,7 +465,7 @@ export const recordOperations: Operation[] = [
 	pageOperation({
 		name: 'create_deposit_settlement',
 		description:
-			'Settles the Kaution after the end of the lease (Kautionsabrechnung): interest, up to five deductions (label1/amount1 …) and, with offsetArrears, the arrears of the Mietkonto. The letter is then in the app.',
+			'Settles the Kaution after the end of the lease (Kautionsabrechnung): interest, up to five deductions (label1/amount1 …) and, with offsetArrears, the arrears of the Mietkonto. Refused while an instalment agreement requires review (instalmentReview); offsetting arrears with an instalment agreement requires today’s date. The letter is then in the app.',
 		path: '/leases/{id}/deposit/settlement',
 		fields: {
 			id: id('lease'),

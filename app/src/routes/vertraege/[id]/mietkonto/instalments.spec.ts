@@ -1,7 +1,9 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { operationByName } from '#lib/server/api/operations.ts';
 import { runOperation } from '#lib/server/api/request.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { leases } from '#lib/server/db/schema.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { leaseLedger } from '#lib/server/lease-ledger.ts';
 import { createPayment } from '#lib/server/ledger.ts';
@@ -16,6 +18,7 @@ import {
 	testDatabase
 } from '#lib/server/testing.ts';
 import { actions as overviewActions, load as overview } from '../../../mietkonto/+page.server';
+import { load as kautionLoad } from '../kaution/+page.server';
 import { actions, load } from './+page.server';
 
 let db: Database;
@@ -173,6 +176,34 @@ describe('lease ledger instalment actions', () => {
 			await outcome(() => overview(routeEvent(db, { url: '/mietkonto?filter=rueckstaende' })))
 		).toMatchObject({
 			data: { hasReview: true, rows: [{ instalmentReview: true, overdue: 0, balance: 80000 }] }
+		});
+		// Ending the lease keeps a zero-overdue review pinned above settled active leases and flags Kaution.
+		await db.update(leases).set({ endDate: '2026-03-15' }).where(eq(leases.id, id));
+		const { unitId: otherUnit } = await seedUnit(db, 'a');
+		const activeId = await seedLease(db, 'a', otherUnit, { startDate: '2026-04-01' });
+		const all = await outcome(() => overview(routeEvent(db, { url: '/mietkonto?filter=alle' })));
+		expect(all).toMatchObject({
+			data: {
+				otherArrearsCount: 1,
+				rows: [
+					{ leaseId: id, status: 'ended', instalmentReview: true, overdue: 0 },
+					{ leaseId: activeId }
+				]
+			}
+		});
+		const lease = (await getLease(db, 'a', id))!;
+		expect(
+			await outcome(() =>
+				kautionLoad(
+					routeEvent(db, {
+						params: { id },
+						url: `/vertraege/${id}/kaution`,
+						parent: { lease }
+					})
+				)
+			)
+		).toMatchObject({
+			data: { settleable: true, arrears: 0, instalmentReview: true, backdatedAgreement: false }
 		});
 	});
 });

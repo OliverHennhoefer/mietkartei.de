@@ -130,8 +130,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// Overdue leases stay at the top so no unpaid balance is buried; within settled leases,
 	// active ones come first, then upcoming, then ended.
 	rows.sort((a, b) => {
-		const arrearsA = a.overdue > 0 ? 1 : 0;
-		const arrearsB = b.overdue > 0 ? 1 : 0;
+		const arrearsA = a.overdue > 0 || a.instalmentReview ? 1 : 0;
+		const arrearsB = b.overdue > 0 || b.instalmentReview ? 1 : 0;
 		return (
 			arrearsB - arrearsA ||
 			statusOrder[a.status] - statusOrder[b.status] ||
@@ -146,7 +146,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			: filter === 'arrears'
 				? rows.filter((row) => row.overdue > 0 || row.instalmentReview)
 				: rows;
-	const otherArrearsCount = rows.filter((row) => row.status !== 'active' && row.overdue > 0).length;
+	const otherArrearsCount = rows.filter(
+		(row) => row.status !== 'active' && (row.overdue > 0 || row.instalmentReview)
+	).length;
 
 	return {
 		leaseCount: rows.length,

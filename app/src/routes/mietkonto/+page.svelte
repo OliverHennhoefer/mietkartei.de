@@ -5,6 +5,7 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import LeaseStatus from '#lib/components/LeaseStatus.svelte';
+	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
@@ -28,7 +29,7 @@
 		ended: 'Beendet'
 	};
 	function rowGroup(row: Row): RowGroup {
-		if (row.overdue > 0 || row.status === 'active') return 'current';
+		if (row.overdue > 0 || row.instalmentReview || row.status === 'active') return 'current';
 		return row.status;
 	}
 	const sort = new TableSort<Row>({
@@ -150,6 +151,7 @@
 									cents={row.balance}
 									overdue={row.overdue > 0 &&
 										(!row.instalmentActive || row.overdue === row.balance)}
+									provisional={row.instalmentReview}
 								/>
 								{#if row.instalmentActive}
 									<span class="muted small due"
@@ -160,8 +162,13 @@
 									<span class="muted small due">noch nicht fällig</span>
 								{:else if row.overdue > 0 && row.overdue !== row.balance}
 									<span class="muted small due">
-										{row.overdue < row.balance ? 'davon fällig' : 'fällig'}
-										<Balance cents={row.overdue} />
+										{#if row.instalmentReview}
+											{row.overdue < row.balance ? 'davon vorläufig fällig' : 'vorläufig fällig'}
+											<Money cents={row.overdue} />
+										{:else}
+											{row.overdue < row.balance ? 'davon fällig' : 'fällig'}
+											<Balance cents={row.overdue} />
+										{/if}
 									</span>
 								{/if}
 							</td>
@@ -180,7 +187,7 @@
 												: `Frist bis ${dayMonth(row.reminder.paymentDeadline)}`}
 										</span>
 									</span>
-								{:else if row.overdue > 0}
+								{:else if row.overdue > 0 && !row.instalmentReview}
 									<span class="muted">noch nicht</span>
 								{:else}
 									–
@@ -218,7 +225,9 @@
 										</form>
 									{/if}
 									{#if row.instalmentReview}
-										<a class="button secondary small" href="/vertraege/{row.leaseId}/mietkonto"
+										<a
+											class="button secondary small"
+											href="/vertraege/{row.leaseId}/mietkonto#ratenvereinbarung"
 											>Ratenvereinbarung prüfen</a
 										>
 									{:else if row.overdue > 0}
