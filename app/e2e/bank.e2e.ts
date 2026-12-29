@@ -150,6 +150,78 @@ test('imports a Sparkasse export and recognises it as duplicates the second time
 	await expect(accountRow.getByRole('cell').nth(6)).toContainText(/Import \d{2}\.\d{2}\.\d{4}/);
 });
 
+test.describe('mobile transactions', () => {
+	test.beforeAll(async ({ request }) => {
+		await seedRows(request, 'bankAccounts', [
+			{
+				name: `Rücklagenkonto ${'Parkallee'.repeat(8)} ${suffix}`,
+				iban: 'DE75512108001245126199',
+				holder: 'Vera Vermieterin'
+			}
+		]);
+	});
+
+	for (const javaScriptEnabled of [true, false]) {
+		test.describe(javaScriptEnabled ? 'enhanced' : 'without JavaScript', () => {
+			test.use({ javaScriptEnabled, viewport: { width: 390, height: 844 } });
+
+			test('keeps the account filter and opens only the selected booking', async ({ page }) => {
+				await page.goto('/bank?status=all');
+				const account = page.getByRole('combobox', { name: 'Konto', exact: true });
+				await expect(account).toBeVisible();
+				// SvelteKit mounts the route announcer after hydration, when a change submits the filter.
+				if (javaScriptEnabled) await expect(page.locator('#svelte-announcer')).toBeAttached();
+				await page.evaluate(() => document.fonts.ready);
+				for (const width of [320, 360, 390, 430]) {
+					await page.setViewportSize({ width, height: 844 });
+					const above = await account.evaluate((select) => {
+						const text = document.createRange();
+						text.selectNodeContents(select.closest('label')!.firstChild!);
+						return (
+							text.getClientRects().length === 1 &&
+							text.getBoundingClientRect().bottom <= select.getBoundingClientRect().top
+						);
+					});
+					expect(above).toBe(true);
+					expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+				}
+
+				const [id] = await account.selectOption({ label: accountName });
+				if (!javaScriptEnabled) await page.getByRole('button', { name: 'Anzeigen' }).click();
+				await expect(page).toHaveURL(new RegExp(`status=all&konto=${id}`));
+				const outgoing = card(page, `Hausmeister ${suffix}`);
+				const incoming = card(page, purpose).first();
+				const modes = page.getByRole('group', { name: 'Buchen als' });
+				await expect(modes).toHaveCount(0);
+				await expect(incoming.getByText(`Vorschlag: ${unitName}`, { exact: false })).toBeVisible();
+
+				const openExpense = outgoing.locator('summary').filter({ hasText: 'Zuordnung prüfen' });
+				await openExpense.press('Enter');
+				const description = outgoing.getByRole('textbox', { name: 'Beschreibung' });
+				await description.fill('Hausmeister im Oktober');
+				await incoming.locator('summary').filter({ hasText: 'Zuordnung prüfen' }).press('Space');
+				await expect(modes).toHaveCount(1);
+				await expect(description).toBeHidden();
+				await expect(incoming.locator('select[name="leaseId"]')).toHaveValue(leaseId);
+
+				await openExpense.click();
+				await expect(description).toHaveValue('Hausmeister im Oktober');
+				await outgoing.getByRole('button', { name: 'Als Ausgabe buchen' }).click();
+				await expect(outgoing.locator('select[name="category"]')).toBeFocused();
+				await expect(outgoing.locator('.error').first()).toBeVisible();
+				await expect(description).toHaveValue('Hausmeister im Oktober');
+				await expect(modes).toHaveCount(1);
+				await expect(account).toHaveValue(id);
+
+				const transactionId = await outgoing.locator('input[name="id"]').first().inputValue();
+				await page.goto(`/bank?umsatz=${transactionId}&buchen=other`);
+				await expect(outgoing.getByRole('radio', { name: 'Privat oder Sonstiges' })).toBeChecked();
+				await expect(outgoing.getByRole('button', { name: 'Buchen', exact: true })).toBeVisible();
+			});
+		});
+	}
+});
+
 test('suggests the lease by the tenant name, assigns and remembers a rule', async ({ page }) => {
 	// The Umsätze tab is the Bank entry of the main navigation.
 	await page.goto('/objekte');

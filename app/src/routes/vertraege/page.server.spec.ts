@@ -417,6 +417,40 @@ describe('vertraege/[id]', () => {
 		});
 	});
 
+	it('redirects successful dialog posts to the overview and keeps rejected input', async () => {
+		const path = `/vertraege/${id}`;
+		const joining = await seedTenant(db, 'a', { firstName: 'Neu' });
+		const add = (joinedOn: string) =>
+			run(leaseActions.addParty, {
+				params: { id },
+				url: `${path}?neu=eintritt&/addParty`,
+				form: { tenantId: joining, joinedOn }
+			});
+		expect(await add('2024-12-01')).toMatchObject({
+			fail: 400,
+			data: {
+				which: 'addParty',
+				errors: { joinedOn: expect.any(String) },
+				values: { tenantId: joining, joinedOn: '2024-12-01' }
+			}
+		});
+		expect(await add('2025-07-01')).toEqual({ redirect: path });
+		expect(
+			await run(leaseActions.addPersons, {
+				params: { id },
+				url: `${path}?neu=personen&/addPersons`,
+				form: { validFrom: '2025-07-01', persons: '3' }
+			})
+		).toEqual({ redirect: path });
+		expect(
+			await run(leaseActions.end, {
+				params: { id },
+				url: `${path}?neu=kuendigung&/end`,
+				form: { terminatedAt: '2026-03-02', terminatedBy: 'tenant', endDate: '2026-05-31' }
+			})
+		).toEqual({ redirect: path });
+	});
+
 	it('lets a tenant join and another leave the lease, with the dates in the dialog', async () => {
 		const joining = await seedTenant(db, 'a', { firstName: 'Neu' });
 		const before = (await overview(id)) as { data: { joinable: { id: string }[] } };
