@@ -86,9 +86,9 @@ import { listServiceProviders } from '../service-providers';
 import { expenseCategoryLabels } from '../../labels';
 import { documentName } from '../../forms/documents';
 import { fromBase64 } from '../../encoding';
-import type { ExpenseScope } from '../../forms/expenses';
+import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
-import { schema, type InputSchema } from './input';
+import { schema, type InputObject, type InputSchema } from './input';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
@@ -139,7 +139,7 @@ export type Operation = {
 	/** The POST body is multipart/form-data: its text fields are the input, `file` the upload. */
 	multipart?: boolean;
 	input: InputSchema;
-	run(context: ApiContext, input: Record<string, string | number | boolean>): Promise<unknown>;
+	run(context: ApiContext, input: InputObject): Promise<unknown>;
 };
 
 export { ApiError };
@@ -216,7 +216,7 @@ const CATEGORIES = expenseCategories
 	.join(', ');
 
 /** Where an expense belongs: a unit, a property or, with neither, the whole portfolio. */
-function expenseScope(input: Record<string, string | number | boolean>): ExpenseScope {
+function expenseScope(input: InputObject): ExpenseScope {
 	if (input.propertyId && input.unitId) invalid('Pass either "propertyId" or "unitId".');
 	if (input.unitId) return { kind: 'unit', id: String(input.unitId) };
 	if (input.propertyId) return { kind: 'property', id: String(input.propertyId) };
@@ -288,7 +288,7 @@ const documentLinkFields = {
 } as const;
 
 /** The links of a document call; a link left out is null. */
-function documentLinks(input: Record<string, string | number | boolean>): DocumentLinks {
+function documentLinks(input: InputObject): DocumentLinks {
 	return Object.fromEntries(
 		Object.keys(documentLinkFields).map((key) => [key, (input[key] as string | undefined) ?? null])
 	);
@@ -1412,8 +1412,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'assign_bank_transaction_as_expense',
-		description:
-			"Books an open bank transaction as an expense (Ausgabe): an outgoing one as money paid out, an incoming one as a refund that lowers the category’s costs. For a unit, a property or (with neither) the whole portfolio. With contraAccountId (a Gegenkonto of kind expense, see list_contra_accounts) the category may be left out and the property defaults to the Gegenkonto's; the payee is then remembered for the next import.",
+		description: `Books an open bank transaction as an expense (Ausgabe): an outgoing one as money paid out, an incoming one as a refund that lowers the category’s costs. For a unit, a property or (with neither) the whole portfolio. For a single booking, pass contraAccountId (a Gegenkonto of kind expense, see list_contra_accounts) or category; with contraAccountId the category may be left out and the property defaults to the Gegenkonto's, and the payee is remembered for the next import. To split one transaction across several Gegenkonten or categories (e.g. a loan instalment into interest and repayment, or Hausgeld), pass splits instead of contraAccountId/category: each item takes amount (positive cents) and either contraAccountId or category, and all split amounts must add up to the full transaction amount. ${AMOUNTS}`,
 		method: 'POST',
 		path: '/bank-transactions/{id}/expense',
 		scope: 'write',
@@ -1426,27 +1425,89 @@ export const operations: Operation[] = [
 				costItemId: {
 					type: 'string',
 					description:
-						"The cost item (Beleg) the money pays, e.g. the gas supplier's Jahresrechnung for its Nachzahlung; of the same property, which it gives when no property or unit is passed."
+						"The cost item (Beleg) the money pays, e.g. the gas supplier's Jahresrechnung for its Nachzahlung; of the same property, which it gives when no property or unit is passed. Only for single bookings without splits."
+				},
+				splits: {
+					type: 'array',
+					minItems: 2,
+					maxItems: 20,
+					description:
+						'Splits the transaction across several expense bookings (instead of top-level contraAccountId/category). Each item takes amount (positive integer euro cents) and either contraAccountId or category; the amounts must sum to the absolute transaction amount.',
+					items: schema(
+						{
+							contraAccountId: {
+								type: 'string',
+								description: 'A Gegenkonto of kind expense (from list_contra_accounts).'
+							},
+							category: {
+								type: 'string',
+								enum: expenseCategories,
+								description: `Without contraAccountId: one of ${CATEGORIES}.`
+							},
+							amount: {
+								type: 'integer',
+								minimum: 1,
+								maximum: MAX_AMOUNT,
+								description: 'Part of the transaction in positive integer euro cents.'
+							}
+						},
+						['amount']
+					)
 				}
 			},
 			['id', 'description']
 		),
 		async run({ db, caller }, input) {
 			const description = String(input.description);
-			if (!input.category && !input.contraAccountId) {
-				invalid('Pass "category" or "contraAccountId".');
+			const rawSplits = input.splits as InputObject[] | undefined;
+			let category = (input.category as ExpenseCategory | undefined) ?? null;
+			let contraAccountId = (input.contraAccountId as string | undefined) ?? null;
+			let splits: ExpenseSplit[] | undefined;
+			if (rawSplits) {
+				if (category || contraAccountId) {
+					invalid('Pass either "splits" or "category"/"contraAccountId", not both.');
+				}
+				if (input.costItemId) invalid('"costItemId" cannot be combined with "splits".');
+				const parsed: ExpenseSplit[] = rawSplits.map((part, index) => {
+					const partContra = part.contraAccountId as string | undefined;
+					const partCategory = part.category as ExpenseCategory | undefined;
+					if (Boolean(partContra) === Boolean(partCategory)) {
+						invalid(`"splits[${index}]" must pass either "contraAccountId" or "category".`);
+					}
+					const amount = part.amount as number;
+					return partContra
+						? { amount, contraAccountId: partContra }
+						: { amount, category: partCategory! };
+				});
+				const transaction = await getTransaction(db, caller.user.accountId, String(input.id));
+				if (!transaction) notFound('Bank transaction');
+				if (transaction.status !== 'unmatched') return assignmentResult('not-open', transaction.id);
+				const total = Math.abs(transaction.amount);
+				const sum = parsed.reduce((acc, part) => acc + part.amount, 0);
+				if (sum !== total) {
+					invalid(
+						`Split amounts sum to ${sum} cents, but the bank transaction amount is ${total} cents.`
+					);
+				}
+				const [first, ...rest] = parsed;
+				category = first.category ?? null;
+				contraAccountId = first.contraAccountId ?? null;
+				splits = rest;
+			} else if (!category && !contraAccountId) {
+				invalid('Pass "category", "contraAccountId" or "splits".');
 			}
 			const outcome = await assignExpense(db, auditContextOf(caller), String(input.id), {
-				category: (input.category as ExpenseCategory | undefined) ?? null,
+				category,
 				scope: expenseScope(input),
 				description,
 				serviceProviderId: (input.serviceProviderId as string | undefined) ?? null,
-				contraAccountId: (input.contraAccountId as string | undefined) ?? null,
-				costItemId: (input.costItemId as string | undefined) ?? null
+				contraAccountId,
+				costItemId: (input.costItemId as string | undefined) ?? null,
+				splits
 			});
 			if (outcome === 'unknown-cost-item') notFound('Cost item of that property');
-			// Splits are made in the app; without them the outcome never says so.
-			if (outcome === 'split-too-large') invalid('Split payments are assigned in the app.');
+			// The sum check above guarantees the first part retains at least 1 cent.
+			if (outcome === 'split-too-large') invalid('Split amounts exceed the transaction amount.');
 			if (outcome === 'unknown-scope') notFound('Property or unit');
 			if (outcome === 'unknown-service-provider') notFound('Service provider');
 			return assignmentResult(outcome, String(input.id));

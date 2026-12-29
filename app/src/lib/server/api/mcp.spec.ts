@@ -117,4 +117,23 @@ describe('handleMessage', () => {
 			error: { code: -32600 }
 		});
 	});
+
+	it('exposes the splits schema on assign_bank_transaction_as_expense', () => {
+		const tool = listTools({ ...reader, scope: 'write' }).find(
+			(entry) => entry.name === 'assign_bank_transaction_as_expense'
+		);
+		expect(tool?.inputSchema.properties.splits).toMatchObject({
+			type: 'array',
+			minItems: 2,
+			items: {
+				type: 'object',
+				required: ['amount'],
+				properties: {
+					contraAccountId: { type: 'string' },
+					category: { type: 'string' },
+					amount: { type: 'integer', minimum: 1 }
+				}
+			}
+		});
+	});
 });

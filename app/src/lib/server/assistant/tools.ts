@@ -1,6 +1,6 @@
 import { and, eq, gt, lt } from 'drizzle-orm';
 import type { ApiCaller } from '../api-keys';
-import { InputError, parseInput } from '../api/input';
+import { InputError, parseInput, type InputObject } from '../api/input';
 import {
 	ApiError,
 	operationByName,
@@ -400,7 +400,7 @@ export async function runChatTool(
 				isError: true
 			};
 		}
-		let validated: Record<string, string | number | boolean>;
+		let validated: InputObject;
 		try {
 			validated = parseInput(rawInput, operation.input, false);
 		} catch (error) {

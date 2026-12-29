@@ -101,7 +101,7 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 - Hausgeldabrechnungen, Zähler und Zählerstände, Versicherungen, AfA, Schuldzinsen und Finanzierung erfassen,
 - Ausgaben, Aufgaben und Dienstleister anlegen, ändern und löschen,
 - [Terminvergaben](#terminvergabe) anlegen und Zeitfenster hinzufügen,
-- Bankumsätze zuordnen, ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
+- Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
 - Dokumente hochladen, lesen und zuordnen.

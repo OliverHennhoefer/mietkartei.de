@@ -268,7 +268,9 @@
 		tenantId: 'Mieter',
 		id: 'Datensatz',
 		reading: 'Zählerstand',
-		meterId: 'Zähler'
+		meterId: 'Zähler',
+		contraAccountId: 'Gegenkonto',
+		splits: 'Aufteilung'
 	};
 	const categoryLabels: Record<string, string> = {
 		...expenseCategoryLabels,
@@ -288,6 +290,22 @@
 			return formatCents(value);
 		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
 		if (key === 'category' && typeof value === 'string') return categoryLabels[value] ?? value;
+		if (key === 'splits' && Array.isArray(value)) {
+			return value
+				.map((item) => {
+					if (!item || typeof item !== 'object') return JSON.stringify(item);
+					const part = item as Record<string, unknown>;
+					const amount = typeof part.amount === 'number' ? formatCents(part.amount) : '';
+					const target =
+						typeof part.category === 'string'
+							? (categoryLabels[part.category] ?? part.category)
+							: typeof part.contraAccountId === 'string'
+								? part.contraAccountId
+								: '';
+					return [target, amount].filter(Boolean).join(': ');
+				})
+				.join(', ');
+		}
 		if (typeof value === 'string') return value;
 		if (typeof value === 'boolean') return value ? 'ja' : 'nein';
 		return JSON.stringify(value);

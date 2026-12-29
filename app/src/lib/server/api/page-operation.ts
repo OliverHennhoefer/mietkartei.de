@@ -1,6 +1,6 @@
 import type { ApiKeyScope } from '../db/schema';
 import { ApiError } from './errors';
-import { schema, type Field } from './input';
+import { schema, type Field, type InputObject } from './input';
 import type { ApiContext, Operation } from './operations';
 import { runPageAction, type FormValue, type PageActionResult } from './page-actions';
 
@@ -8,7 +8,7 @@ import { runPageAction, type FormValue, type PageActionResult } from './page-act
 // fields are the form's fields under the same names; only amounts differ: the tool takes integer
 // cents, the form a decimal comma. Fields marked as lists take comma-separated ids.
 
-export type Input = Record<string, string | number | boolean>;
+export type Input = InputObject;
 
 /**
  * A field of the tool: `money` for an amount in cents, `list` for comma-separated values, `as`
