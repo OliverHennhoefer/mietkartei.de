@@ -2,11 +2,11 @@
 	import Badge from '#lib/components/Badge.svelte';
 	import Balance from '#lib/components/Balance.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { balanceLabel, periodLabel } from '#lib/domain/statement.ts';
 	import { formatNumber, pluralize } from '#lib/format.ts';
 	import { terminatedByLabels } from '#lib/labels.ts';
-	import RecipientSpelling from '../../../betriebskosten/abrechnungen/[id]/RecipientSpelling.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
