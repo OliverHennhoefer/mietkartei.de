@@ -694,6 +694,7 @@ type UnitOccupancy = {
 	leases: Occupant[];
 	vacancyDays: number;
 	vacancyPersonDays: number;
+	hasRoomVacancy: boolean;
 	/** The period cut at every lease start and end; each piece has one occupant or none. */
 	segments: Segment[];
 };
@@ -717,6 +718,7 @@ function occupancyOf(
 
 	let vacancyDays = 0;
 	let emptyPersonDays = 0;
+	let hasRoomVacancy = false;
 	const contracts = occupants.map(({ lease }) =>
 		lease.unitIds[0] === unit.id ? lease : { ...lease, roomId: null }
 	);
@@ -729,8 +731,9 @@ function occupancyOf(
 			}
 		}
 		if (!covered) vacancyDays += 1;
-		if (unit.roomLayout)
-			emptyPersonDays += roomVacancy(unit.roomLayout, contracts, day, vacancyPersons);
+		const vacantRooms = unit.roomLayout && roomVacancy(unit.roomLayout, contracts, day);
+		if (vacantRooms) hasRoomVacancy = true;
+		emptyPersonDays += vacantRooms ?? (covered ? 0 : vacancyPersons);
 	}
 
 	const cuts = new Set<IsoDate>([period.start]);
@@ -757,12 +760,8 @@ function occupancyOf(
 		leases: occupants,
 		vacancyDays,
 		// Nobody lives in a parking space: a vacant one counts no persons, only a vacant flat does.
-		vacancyPersonDays:
-			unit.kind === 'parking'
-				? 0
-				: unit.roomLayout
-					? emptyPersonDays
-					: vacancyDays * vacancyPersons,
+		vacancyPersonDays: unit.kind === 'parking' ? 0 : emptyPersonDays,
+		hasRoomVacancy,
 		segments
 	};
 }
@@ -1770,6 +1769,7 @@ export function computeStatement(
 		}
 		allocableTotal += total;
 		const heating = category.consumptionBased;
+		const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 		// A delivery still in the tank contributes neither emissions nor a consumption line.
 		if (system && total === 0) continue;
 		const circleUnits =
@@ -2035,15 +2035,7 @@ export function computeStatement(
 				const contracts = occupancy.leases.map(({ lease }) =>
 					lease.unitIds[0] === unit.id ? lease : { ...lease, roomId: null }
 				);
-				const hasRoomPlan = Boolean(
-					unit.roomLayout?.plans.some((plan) => plan.validFrom <= range.start)
-				);
-				if (
-					contracts.some((lease) => lease.roomId) ||
-					(hasRoomPlan &&
-						unit.roomLayout?.rooms.some((r) => overlap(range, term(r))) &&
-						occupancy.vacancyDays > 0)
-				) {
+				if (contracts.some((lease) => lease.roomId) || occupancy.hasRoomVacancy) {
 					const layout = unit.roomLayout;
 					const charge = {
 						unitId: unit.id,
@@ -2108,7 +2100,12 @@ export function computeStatement(
 					}
 					for (const row of split.parts) {
 						const acc = row.leaseId ? accumulators.get(row.leaseId) : undefined;
-						if (heating && acc?.lease.heatingCostModel === 'tenant_contract' && row.amount !== 0) {
+						if (
+							heating &&
+							fuelBill &&
+							acc?.lease.heatingCostModel === 'tenant_contract' &&
+							row.amount !== 0
+						) {
 							warn(ctx, {
 								code: 'own_heating_share',
 								blocking: true,
@@ -2264,7 +2261,6 @@ export function computeStatement(
 			const ownContract = accumulator.lease.heatingCostModel === 'tenant_contract';
 			// A tenant who buys the heat themselves has no share in the fuel of a central heating:
 			// their unit belongs outside the circle of this item.
-			const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 			if (heating && ownContract && fuelBill && part.amount !== 0) {
 				warn(ctx, {
 					code: 'own_heating_share',

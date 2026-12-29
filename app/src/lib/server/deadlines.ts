@@ -650,7 +650,9 @@ export async function listDeadlines(
 			const demands = demandsByLease.get(lease.id) ?? [];
 			const { cappingPercent } = lease.property;
 			const next =
-				demands.length === 0 ? comparativeSchedule(history, cappingPercent).next : undefined;
+				!lease.roomId && demands.length === 0
+					? comparativeSchedule(history, cappingPercent).next
+					: undefined;
 			if (next && (!lease.endDate || next.validFrom <= lease.endDate)) {
 				push(
 					{
