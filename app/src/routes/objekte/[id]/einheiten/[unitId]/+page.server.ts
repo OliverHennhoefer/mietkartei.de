@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { listRooms, saveRoom } from '#lib/server/rooms.ts';
+import { deleteRoom, listRooms, saveRoom } from '#lib/server/rooms.ts';
 import { today } from '#lib/dates.ts';
 import { listLeases } from '#lib/server/leases.ts';
 import { openLettingOfUnit } from '#lib/server/lettings.ts';
@@ -45,18 +45,35 @@ export const actions: Actions = {
 		if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
 		const form = await request.formData();
 		const field = (key: string) => String(form.get(key) ?? '').trim();
+		const roomValues = {
+			roomId: field('roomId'),
+			name: field('name'),
+			floorArea: field('floorArea'),
+			startDate: field('startDate'),
+			endDate: field('endDate')
+		};
 		const result = await saveRoom(
 			locals.db,
 			auditContext(locals),
 			unit.id,
 			{
-				name: field('name'),
-				floorArea: Number(field('floorArea').replace(',', '.')),
-				startDate: field('startDate'),
-				endDate: field('endDate') || null
+				name: roomValues.name,
+				floorArea: Number(roomValues.floorArea.replace(',', '.')),
+				startDate: roomValues.startDate,
+				endDate: roomValues.endDate || null
 			},
-			field('roomId') || undefined
+			roomValues.roomId || undefined
 		);
+		if (!result.ok) return fail(400, { roomError: result.message, roomValues });
+		redirect(303, `/objekte/${params.id}/einheiten/${unit.id}#zimmer`);
+	},
+	deleteRoom: async ({ request, locals, params }) => {
+		const accountId = requireAccount(locals);
+		const unit = await getUnit(locals.db, accountId, params.unitId);
+		if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
+		const form = await request.formData();
+		const roomId = String(form.get('roomId') ?? '').trim();
+		const result = await deleteRoom(locals.db, auditContext(locals), unit.id, roomId);
 		if (!result.ok) return fail(400, { roomError: result.message });
 		redirect(303, `/objekte/${params.id}/einheiten/${unit.id}#zimmer`);
 	},

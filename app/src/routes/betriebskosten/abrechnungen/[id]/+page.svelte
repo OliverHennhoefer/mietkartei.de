@@ -266,7 +266,14 @@
 	<section id="zimmernachweise">
 		<h3>Nachweise für WG-Zimmer</h3>
 		{#each property.roomReviews as review (review.key)}
-			<RoomEvidenceForm {review} previous={statement.roomEvidence} {draft} />
+			<RoomEvidenceForm
+				{review}
+				previous={statement.roomEvidence}
+				{draft}
+				submitted={form && 'evidence' in form && form.evidence?.key === review.key
+					? form.evidence
+					: undefined}
+			/>
 		{/each}
 	</section>
 {/if}

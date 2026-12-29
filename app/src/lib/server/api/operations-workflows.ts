@@ -616,7 +616,7 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'approve_statement',
 		description:
-			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. A statement later than twelve months after the period (§ 556 Abs. 3 BGB) needs lateApprovalJustified.',
+			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. A statement later than twelve months after the period (§ 556 Abs. 3 BGB) needs lateApprovalJustified. Drafts with custom heating or room-level evidence must be approved in the web UI after review.',
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),

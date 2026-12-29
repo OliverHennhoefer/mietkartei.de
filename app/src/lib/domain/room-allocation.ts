@@ -26,6 +26,7 @@ export type RentalRoom = {
 	endDate: string | null;
 };
 export type RoomPlan = {
+	id?: string;
 	validFrom: string;
 	sharedKey: RoomKey;
 	costKey: RoomKey;
@@ -34,6 +35,7 @@ export type RoomPlan = {
 	vacancyPersons: number;
 };
 export type RoomAgreement = {
+	id?: string;
 	leaseId: string;
 	categoryId: string;
 	validFrom: string;
@@ -66,17 +68,14 @@ function current<T extends { validFrom: string }>(rows: readonly T[], day: strin
 }
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
-export function roomVacancy(
-	layout: RoomLayout,
-	leases: StatementLease[],
-	day: string,
-	defaultPersons: number
-) {
-	if (leases.some((l) => !l.roomId && active(l, day))) return 0;
+/** Undefined when the apartment as a whole determines vacancy on this day. */
+export function roomVacancy(layout: RoomLayout, leases: StatementLease[], day: string) {
+	const plan = current(layout.plans, day);
+	if (!plan || leases.some((l) => !l.roomId && active(l, day))) return;
 	const rooms = layout.rooms.filter((r) => active(r, day));
-	if (!rooms.length) return defaultPersons;
+	if (!rooms.length) return;
 	const empty = rooms.filter((r) => !leases.some((l) => l.roomId === r.id && active(l, day)));
-	return empty.length * (current(layout.plans, day)?.vacancyPersons ?? defaultPersons);
+	return empty.length * plan.vacancyPersons;
 }
 
 export type RoomSplitInput = {
@@ -131,7 +130,7 @@ export function splitRooms({
 		const problem = (message: string) => ({
 			error: formatDate(start) + ' – ' + formatDate(end) + ' · ' + message
 		});
-		if (whole || !available.length) {
+		if (whole || !available.length || (!plan && !contracts.length)) {
 			if (contracts.length > (whole ? 1 : 0))
 				return problem('Prüfe die Vertragslaufzeiten der Zimmer.');
 			slices.push({
@@ -209,7 +208,16 @@ export function splitRooms({
 								: fixed[i];
 			const label =
 				key === 'area'
-					? formatArea(areaShare) + ' von ' + formatArea(area)
+					? formatArea(areaShare) +
+						' von ' +
+						formatArea(area) +
+						(shared > 1e-8
+							? ' (' +
+								formatArea(room.floorArea) +
+								' Zimmer + ' +
+								formatArea(shared * fractions[i]) +
+								' Gemeinschaft)'
+							: '')
 					: key === 'persons'
 						? people[i] + ' von ' + heads + ' Personen'
 						: key === 'equal'

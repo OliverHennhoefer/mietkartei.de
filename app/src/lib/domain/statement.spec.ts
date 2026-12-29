@@ -2509,6 +2509,119 @@ describe('one apartment, several room leases', () => {
 		expect(costs(input).A).toBe(164250);
 		expect(computeStatement(input, options).property.vacancyShare).toBe(6750);
 	});
+	it('counts a vacant apartment once until its room plan takes effect', () => {
+		const input = sharedApartment();
+		input.items[0].allocationKeyId = input.keys.find((k) => k.kind === 'persons')!.id;
+		input.leases = [{ ...input.leases[0], roomId: null, endDate: '2025-06-30' }];
+		const layout = input.units[0].roomLayout!;
+		const [plan] = layout.plans;
+		layout.plans = [];
+		const whole = computeStatement(input, options);
+		expect(whole.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(whole.leases[0].costsTotal).toBe(181 * 900);
+		expect(whole.property.vacancyShare).toBe(184 * 900);
+
+		// July is a whole-unit vacancy. The three rooms count separately from August.
+		plan.validFrom = '2025-08-01';
+		layout.plans.push(plan);
+		input.items[0].amount = (181 + 31 + 3 * 153) * 100;
+		const mixed = computeStatement(input, options);
+		expect(mixed.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(mixed.leases[0].costsTotal).toBe(18100);
+		expect(mixed.property.roomParts?.filter((p) => !p.leaseId).map((p) => p.amount)).toEqual([
+			3100, 15300, 15300, 15300
+		]);
+	});
+
+	it('handles equal room shares, whole-apartment transitions, and blocks invalid layouts cleanly', () => {
+		const input = sharedApartment();
+		// Equal room split and breakdown text check.
+		expect(
+			computeStatement(input, options)
+				.leases.find((l) => l.leaseId === 'A')
+				?.lines[0].share.replaceAll('\u00a0', ' ')
+		).toContain('15 m² Zimmer + 10 m² Gemeinschaft');
+		input.units[0].roomLayout!.plans[0].costKey = 'equal';
+		expect(costs(input).A).toBe(109500);
+
+		// Whole-apartment lease in H1 + room leases in H2.
+		const mixed = sharedApartment();
+		mixed.units[0].roomLayout!.rooms.forEach((r) => (r.startDate = '2025-07-01'));
+		mixed.units[0].roomLayout!.plans[0].validFrom = '2025-07-01';
+		mixed.leases = [
+			lease(
+				'W',
+				['eg'],
+				{ start: period.start, end: '2025-06-30' },
+				2,
+				{ operating: 0, heating: 0, months: [] },
+				{ salutation: 'Frau', firstName: 'Erika', lastName: 'W' }
+			),
+			...mixed.leases.filter((l) => l.id !== 'B').map((l) => ({ ...l, startDate: '2025-07-01' }))
+		];
+		const mixedRes = computeStatement(mixed, options);
+		expect(mixedRes.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(
+			mixedRes.leases.reduce((n, l) => n + l.costsTotal, 0) + mixedRes.property.vacancyShare
+		).toBe(328500);
+
+		// Does not block a unit that has rooms defined but no room leases and no plan yet.
+		const wholeVac = sharedApartment();
+		wholeVac.units[0].roomLayout!.plans = [];
+		wholeVac.leases = [
+			lease(
+				'W',
+				['eg'],
+				{ start: period.start, end: '2025-06-30' },
+				1,
+				{ operating: 0, heating: 0, months: [] },
+				{ salutation: 'Frau', firstName: 'Erika', lastName: 'W' }
+			)
+		];
+		const wholeVacRes = computeStatement(wholeVac, options);
+		expect(wholeVacRes.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(wholeVacRes.property.vacancyShare).toBeGreaterThan(0);
+
+		// Missing floor area, rooms larger than apartment, invalid fixed plan shares, missing layout.
+		const badArea = sharedApartment();
+		badArea.units[0].floorArea = null;
+		expect(
+			computeStatement(badArea, options).property.warnings.some((w) => w.code === 'room_allocation')
+		).toBe(true);
+
+		const oversize = sharedApartment();
+		oversize.units[0].floorArea = 50;
+		expect(
+			computeStatement(oversize, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+
+		const badFixed = sharedApartment();
+		badFixed.units[0].roomLayout!.plans[0].costKey = 'fixed';
+		badFixed.units[0].roomLayout!.plans[0].shares = { '1': 5000, '2': 2000, '3': 2000 };
+		expect(
+			computeStatement(badFixed, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+
+		const badOccupancy = sharedApartment();
+		badOccupancy.leases[0].roomId = 'missing-room';
+		expect(
+			computeStatement(badOccupancy, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+
+		const noLayout = sharedApartment();
+		noLayout.units[0].roomLayout = undefined;
+		expect(
+			computeStatement(noLayout, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+	});
 });
 
 describe('heat and hot water in shared apartments', () => {
@@ -2628,5 +2741,111 @@ describe('heat and hot water in shared apartments', () => {
 		expect(computeStatement(input, options).property.warnings.filter((w) => w.blocking)).toEqual(
 			[]
 		);
+	});
+	it('allows documented boiler maintenance when tenants buy the gas themselves', () => {
+		const input = sharedApartment();
+		for (const lease of input.leases) lease.heatingCostModel = 'tenant_contract';
+		input.items = [item('service', 'Wartung Gastherme', 'c-heizung', 'k-units', 24000)];
+		const review = computeStatement(input, options).property.roomReviews![0];
+		input.roomEvidence = [
+			{
+				key: review.key,
+				basis: review.basis,
+				method: 'external',
+				note: 'Aufteilung der Wartung laut Rechnung',
+				values: [8000, 3300, 700, 4000, 8000]
+			}
+		];
+		const result = computeStatement(input, options);
+		expect(result.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(result.leases[0].lines[0]).toMatchObject({ amount: 8000, heating: false });
+		expect(result.property.vacancyShare).toBe(700);
+	});
+
+	it('applies DATEV input to room amounts and leaves meter readings unchanged', async () => {
+		const { parseRoomEvidence, reviewedParts } = await import('./room-evidence');
+		const review = computeStatement(external(), options).property.roomReviews![0];
+		const form = new FormData();
+		form.set('amountInput', 'datev');
+		form.set('basis', review.basis);
+		form.set('method', 'external');
+		form.set('note', 'Messdienst');
+		const amounts = [20000, 10000, 5000, 30000, 35000];
+		amounts.forEach((v, i) => form.set('value-' + i, String(v)));
+		const proof = parseRoomEvidence(review, form)!;
+		expect(proof.values).toEqual(amounts);
+		expect(reviewedParts(review, proof).parts?.[2].amount).toBe(5000);
+		const usage = computeStatement(heated(), options).property.roomReviews!.find((r) =>
+			r.methods.includes('readings')
+		)!;
+		form.set('basis', usage.basis);
+		form.set('method', 'readings');
+		form.set('value-0', '125');
+		expect(parseRoomEvidence(usage, form)!.values[0]).toBe(125);
+	});
+
+	it('covers room evidence validation, exception method, CO₂ prerequisites and own heating contracts', async () => {
+		const { parseRoomEvidence, reviewedParts } = await import('./room-evidence');
+		// Non-consumption heating item allows exception method (§ 11 HeizkostenV).
+		const excInput = sharedApartment();
+		excInput.items = [item('heat', 'Heizung', 'c-heizung', 'k-area', 90000)];
+		const excReview = computeStatement(excInput, options).property.roomReviews![0];
+		expect(excReview.methods).toContain('exception');
+		const excForm = new FormData();
+		excForm.set('method', 'exception');
+		excForm.set('basis', excReview.basis);
+		excForm.set('note', '§ 11 Abs. 1 Nr. 1a HeizkostenV Ausnahmebegründung');
+		const excProof = parseRoomEvidence(excReview, excForm)!;
+		expect(reviewedParts(excReview, excProof).parts).toBeDefined();
+
+		// parseRoomEvidence rejects invalid method/basis and handles readings parsing.
+		const heatInput = heated();
+		const consumptionReview = computeStatement(heatInput, options).property.roomReviews!.find((r) =>
+			r.methods.includes('readings')
+		)!;
+		const badMethod = new FormData();
+		badMethod.set('method', 'unknown');
+		badMethod.set('basis', consumptionReview.basis);
+		expect(parseRoomEvidence(consumptionReview, badMethod)).toBeUndefined();
+		const readForm = new FormData();
+		readForm.set('method', 'readings');
+		readForm.set('basis', consumptionReview.basis);
+		readForm.set('note', 'Ablesung');
+		consumptionReview.rows.forEach((_, i) => readForm.set('value-' + i, i === 0 ? 'bad' : '0'));
+		const badRead = parseRoomEvidence(consumptionReview, readForm)!;
+		expect(reviewedParts(consumptionReview, badRead).error).toBeTruthy();
+		// All-zero positive readings fail cleanly.
+		readForm.set('value-0', '0');
+		expect(
+			reviewedParts(consumptionReview, parseRoomEvidence(consumptionReview, readForm)!).error
+		).toContain('positiv');
+
+		// Invalid co2AlreadyDeducted without CO₂ fields warns with heating_co2.
+		const badCo2 = external();
+		badCo2.items[0].co2Kg = null;
+		expect(
+			computeStatement(badCo2, options).property.warnings.some(
+				(w) => w.code === 'heating_co2' && w.blocking
+			)
+		).toBe(true);
+
+		// A room lease with own heating contract receiving a non-zero heating share triggers own_heating_share.
+		const ownHeat = external();
+		ownHeat.leases[0].heatingCostModel = 'tenant_contract';
+		const ownReview = computeStatement(ownHeat, options).property.roomReviews![0];
+		ownHeat.roomEvidence = [
+			{
+				key: ownReview.key,
+				basis: ownReview.basis,
+				method: 'external',
+				note: 'Einzelabrechnung',
+				values: [20000, 10000, 5000, 30000, 35000]
+			}
+		];
+		expect(
+			computeStatement(ownHeat, options).property.warnings.some(
+				(w) => w.code === 'own_heating_share' && w.blocking
+			)
+		).toBe(true);
 	});
 });

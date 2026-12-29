@@ -1629,7 +1629,8 @@ export async function createCorrection(
 			version,
 			status: 'draft',
 			correctsId: id,
-			heating: row.heating
+			heating: row.heating,
+			roomEvidence: row.roomEvidence
 		}),
 		auditEntry(
 			db,

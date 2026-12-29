@@ -4,7 +4,7 @@ import { leaseTenantName } from '#lib/domain/addressee.ts';
 import { listLeases } from '#lib/server/leases.ts';
 import { listCategories } from '#lib/server/operating-costs/categories.ts';
 import { getUnit } from '#lib/server/properties.ts';
-import { roomLayouts, saveRoomRule } from '#lib/server/room-plans.ts';
+import { deleteRoomRule, roomLayouts, saveRoomRule } from '#lib/server/room-plans.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -33,11 +33,24 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	};
 };
 export const actions: Actions = {
-	default: async ({ locals, params, request }) => {
+	save: async ({ locals, params, request }) => {
 		const accountId = requireAccount(locals);
 		const unit = await getUnit(locals.db, accountId, params.unitId);
 		if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
-		const message = await saveRoomRule(
+		const form = await request.formData();
+		const message = await saveRoomRule(locals.db, auditContext(locals), unit.id, form);
+		if (message)
+			return fail(400, {
+				message,
+				values: Object.fromEntries([...form].map(([key, value]) => [key, String(value)]))
+			});
+		redirect(303, '/objekte/' + params.id + '/einheiten/' + unit.id + '/umlage#vereinbarungen');
+	},
+	delete: async ({ locals, params, request }) => {
+		const accountId = requireAccount(locals);
+		const unit = await getUnit(locals.db, accountId, params.unitId);
+		if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
+		const message = await deleteRoomRule(
 			locals.db,
 			auditContext(locals),
 			unit.id,

@@ -5,6 +5,7 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { units, unitRooms, roomPlans, roomAgreements, leases, costCategories } from './db/schema';
+import { assertQuota } from './quotas';
 import { listRooms } from './rooms';
 
 export async function roomLayouts(db: Database, accountId: string, propertyId: string) {
@@ -90,6 +91,7 @@ export async function saveRoomRule(
 			if (Object.values(shares).reduce((a, b) => a + b, 0) !== 10000)
 				return 'Die Anteile der Zimmer müssen zusammen 100 % ergeben.';
 		}
+		await assertQuota(db, accountId, 'roomPlans');
 		const values = { sharedKey, costKey, vacancyPersons, shares };
 		await runBatch(db, [
 			db
@@ -124,6 +126,7 @@ export async function saveRoomRule(
 		if (!category?.allocable) return 'Wähle eine umlagefähige Kostenart.';
 		const share = costKey === 'fixed' ? percentage(read('share')) : null;
 		if (costKey === 'fixed' && share === null) return 'Gib einen Anteil zwischen 0 und 100 % an.';
+		await assertQuota(db, accountId, 'roomAgreements');
 		const values = { costKey, share, billing } as const;
 		await runBatch(db, [
 			db
@@ -137,4 +140,76 @@ export async function saveRoomRule(
 		]);
 	} else return 'Wähle die Art der Vereinbarung.';
 	return null;
+}
+
+/** Deletes a saved room plan or contract agreement belonging to the unit and account. */
+export async function deleteRoomRule(
+	db: Database,
+	context: AuditContext,
+	unitId: string,
+	form: FormData
+): Promise<string | null> {
+	const { accountId } = context;
+	const rule = String(form.get('rule') ?? '').trim();
+	const id = String(form.get('id') ?? '').trim();
+	if (!id) return 'Dieser Eintrag existiert nicht.';
+	if (rule === 'plan') {
+		const [plan] = await db
+			.select({ id: roomPlans.id, validFrom: roomPlans.validFrom })
+			.from(roomPlans)
+			.where(
+				and(eq(roomPlans.id, id), eq(roomPlans.unitId, unitId), eq(roomPlans.accountId, accountId))
+			);
+		if (!plan) return 'Diese Verteilung gibt es nicht.';
+		await runBatch(db, [
+			db
+				.delete(roomPlans)
+				.where(
+					and(
+						eq(roomPlans.id, id),
+						eq(roomPlans.unitId, unitId),
+						eq(roomPlans.accountId, accountId)
+					)
+				),
+			auditEntry(
+				db,
+				context,
+				'unit',
+				unitId,
+				'update',
+				'WG-Umlage ab ' + plan.validFrom + ' gelöscht'
+			)
+		]);
+		return null;
+	}
+	if (rule === 'agreement') {
+		const [agreement] = await db
+			.select({ id: roomAgreements.id, validFrom: roomAgreements.validFrom })
+			.from(roomAgreements)
+			.innerJoin(leases, eq(leases.id, roomAgreements.leaseId))
+			.where(
+				and(
+					eq(roomAgreements.id, id),
+					eq(roomAgreements.accountId, accountId),
+					eq(leases.unitId, unitId),
+					eq(leases.accountId, accountId)
+				)
+			);
+		if (!agreement) return 'Diese Vereinbarung gibt es nicht.';
+		await runBatch(db, [
+			db
+				.delete(roomAgreements)
+				.where(and(eq(roomAgreements.id, id), eq(roomAgreements.accountId, accountId))),
+			auditEntry(
+				db,
+				context,
+				'unit',
+				unitId,
+				'update',
+				'WG-Vereinbarung ab ' + agreement.validFrom + ' gelöscht'
+			)
+		]);
+		return null;
+	}
+	return 'Wähle die Art der Vereinbarung.';
 }
