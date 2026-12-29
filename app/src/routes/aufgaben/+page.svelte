@@ -12,7 +12,7 @@
 	import { dayOf, daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import { linkValue } from '#lib/forms/tasks.ts';
 	import { taskCategoryLabels } from '#lib/labels.ts';
-	import { repeatLabel, taskTemplates } from '#lib/task-templates.ts';
+	import { needsCalibrationReview, repeatLabel, taskTemplates } from '#lib/task-templates.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -286,7 +286,16 @@
 								>{/if}
 						</span>
 					{/if}
-					{#if task.note}<p class="muted small note">{task.note}</p>{/if}
+					{#if needsCalibrationReview(task)}
+						<p class="small note">
+							Die Notiz entspricht einer früheren Vorlage. Heute gelten in der Regel 6 Jahre.
+							<a href="?bearbeiten={task.id}" data-sveltekit-reset="false"
+								>Eichfrist und Wiederholung prüfen</a
+							>
+						</p>
+					{:else if task.note}
+						<p class="muted small note">{task.note}</p>
+					{/if}
 				</div>
 				{#if task.dueDate}
 					<div class="due" class:soon={!late && soon(task.dueDate)}>
@@ -405,6 +414,7 @@
 			<TaskFields
 				values={editValues}
 				errors={editRefused?.errors}
+				legacyCalibration={needsCalibrationReview(data.editing)}
 				properties={data.properties}
 				leases={data.leases}
 				serviceProviders={data.serviceProviders}

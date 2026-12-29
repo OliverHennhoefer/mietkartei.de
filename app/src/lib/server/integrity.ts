@@ -11,6 +11,15 @@ import { leases, operatingCostStatements } from './db/schema';
 // (scripts/check-integrity.ts, .github/workflows/integrity.yml). It imports nothing but the
 // schema, so that script can run it outside the app.
 
+export function invalidRoomLease(): SQL {
+	return sql`${leases.roomId} is not null and not exists (
+ select 1 from unit_rooms r join units u on u.id = r.unit_id
+ where r.id = ${leases.roomId} and r.unit_id = ${leases.unitId} and r.account_id = ${leases.accountId}
+ and u.kind = 'apartment' and r.start_date <= ${leases.startDate}
+ and coalesce(r.end_date,'9999-12-31') >= coalesce(${leases.endDate},'9999-12-31')
+ )`;
+}
+
 /**
  * The SQL condition that the lease row of the surrounding query shares a day and a unit (as main
  * or extra unit, on either side) with another lease of its account. Shared with integrityProblems.
@@ -23,7 +32,8 @@ export function overlapsOtherLease(): SQL {
 			and other.start_date <= coalesce(${lease.endDate}, '9999-12-31')
 			and ${lease.startDate} <= coalesce(other.end_date, '9999-12-31')
 			and (
-				other.unit_id = ${lease.unitId}
+				(other.unit_id = ${lease.unitId}
+    and (other.room_id is null or ${lease.roomId} is null or other.room_id = ${lease.roomId}))
 				or other.unit_id in (select own.unit_id from lease_units own where own.lease_id = ${lease.id})
 				or ${lease.unitId} in (select theirs.unit_id from lease_units theirs where theirs.lease_id = other.id)
 				or exists (
@@ -118,7 +128,12 @@ export function integrityChecks(): IntegrityCheck[] {
 		problem: 'log entries of a user do not keep the user’s name',
 		query: sql`select count(*) as value from audit_log where user_id is not null and actor_name is null`
 	});
-	// Two leases of one unit at once would split its operating costs between them.
+	checks.push({
+		problem: 'leases outside their room or rental period',
+		query: sql`select count(*) as value from ${leases} where ${invalidRoomLease()}`
+	});
+	// Whole-unit claims include every room. Extra units are always whole.
+
 	checks.push({
 		problem: 'leases share a unit on a day with another lease',
 		query: sql`select count(*) as value from ${leases} where ${overlapsOtherLease()}`

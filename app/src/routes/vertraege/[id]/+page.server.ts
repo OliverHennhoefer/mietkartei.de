@@ -303,6 +303,12 @@ export const actions: Actions = {
 		}
 		const outcome = await endLease(locals.db, context, params.id, result.data);
 		if (outcome === 'missing') notFound();
+		if (outcome === 'outside-room')
+			return refuse({
+				which: 'end',
+				errors: { endDate: 'Das Vertragsende liegt nach dem Ende der Zimmervermietung.' },
+				values
+			});
 		if (outcome === 'before-start') {
 			return refuse({
 				which: 'end',

@@ -28,7 +28,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		settlement,
 		[ledger]
 	] = await Promise.all([
-		nextTenancy(db, accountId, lease.unitId, end),
+		nextTenancy(db, accountId, lease.unitId, end, lease.roomId),
 		openLettingOfUnit(db, accountId, lease.unitId),
 		listHandovers(db, accountId, lease.id),
 		handoverPhotos(db, accountId, lease.id),
