@@ -20,9 +20,14 @@
 	let {
 		statements,
 		viewer,
-		form
-	}: { statements: PageProps['data']['statements']; viewer: boolean; form: PageProps['form'] } =
-		$props();
+		form,
+		statementQuery
+	}: {
+		statements: PageProps['data']['statements'];
+		viewer: boolean;
+		form: PageProps['form'];
+		statementQuery: string;
+	} = $props();
 </script>
 
 <h2 id="abrechnungen">Abrechnungen im Mieterportal</h2>
@@ -105,7 +110,7 @@
 						{#if viewer}
 							<Badge>{receipt.shared ? 'freigegeben' : 'privat'}</Badge>
 						{:else}
-							<form method="POST" action="?/receipt" use:enhance>
+							<form method="POST" action="?/receipt{statementQuery}" use:enhance>
 								<input type="hidden" name="resultId" value={statement.id} />
 								<input type="hidden" name="documentId" value={receipt.id} />
 								<input type="hidden" name="shared" value={receipt.shared ? '0' : '1'} />
@@ -149,7 +154,7 @@
 					<div class="muted small">Antwort vom {formatDateTime(entry.repliedAt)}</div>
 					<p class="message">{entry.reply}</p>
 				{:else if !viewer}
-					<form method="POST" action="?/reply" use:enhance>
+					<form method="POST" action="?/reply{statementQuery}" use:enhance>
 						<input type="hidden" name="inquiryId" value={entry.id} />
 						<Field label="Antwort im Mieterportal">
 							<textarea name="reply" rows="3" required maxlength="2000"></textarea>

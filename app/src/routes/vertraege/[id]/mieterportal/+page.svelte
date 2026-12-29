@@ -119,7 +119,7 @@
 </div>
 
 {#if data.statements.length}
-	<Statements statements={data.statements} {viewer} {form} />
+	<Statements statements={data.statements} {viewer} {form} {statementQuery} />
 {/if}
 
 <h2>Gemeldete Zählerstände</h2>
