@@ -9,13 +9,13 @@
 	import { pluralize } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
-	const portal = $derived(page.data as PageProps['data']);
-	const status = $derived(portalLinkStatus(portal.lease.endDate, !!portal.link, today()));
-	// Match only versions already loaded for this lease. The query also reaches the server.
-	const selected = $derived.by(() => {
-		const id = page.url.searchParams.get('abrechnung');
-		return portal.statements.find((entry) => entry.statementId === id)?.id;
-	});
+	const portal = $derived(page.data as Pick<PageProps['data'], 'lease' | 'link'>);
+	const requested = $derived(page.url.searchParams.get('abrechnung'));
+
+	// A refused enhanced action can report expiry while the page still has the old lease.
+	function hasExpiryNotice(source: object | null | undefined) {
+		return !!(source && 'expiryNotice' in source && source.expiryNotice);
+	}
 
 	let {
 		statements,
@@ -30,6 +30,8 @@
 	Jede Freigabe und jede Antwort gilt für alle Personen mit dem Link zu diesem Mietvertrag. Bei
 	einer Korrektur gibst du die Belege für die neue Fassung separat frei.
 </p>
+<!-- Match only versions already loaded for this lease. The query also reaches the server. -->
+{const selected = $derived(statements.find((entry) => entry.statementId === requested)?.id)}
 {#each statements as statement (statement.id)}
 	{@const pending = statement.inquiries.filter((entry) => !entry.repliedAt).length}
 	{@const shared = statement.receipts.filter((file) => file.shared).length}
@@ -65,6 +67,11 @@
 			>
 		</p>
 		{#if selected === statement.id}
+			{const status = $derived(
+				hasExpiryNotice(form) || hasExpiryNotice(portal)
+					? 'expired'
+					: portalLinkStatus(portal.lease.endDate, !!portal.link, today())
+			)}
 			<p class="small">
 				{#if status === 'expired'}
 					Die Zugangsfrist ist abgelaufen. Vereinbare die Belegeinsicht direkt und antworte den
