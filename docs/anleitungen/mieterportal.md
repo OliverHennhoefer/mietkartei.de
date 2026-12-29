@@ -13,7 +13,7 @@ description: "Wie du deinen Mietern über einen geheimen Link ihre Nebenkostenab
 
 - **Drucken:** Der QR-Code passt auf einen Brief, etwa zur nächsten Abrechnung oder bei der Schlüsselübergabe.
 - **Als E-Mail vorbereiten:** öffnet dein E-Mail-Programm mit einem fertigen Text an den Mieter.
-- **Link kopieren:** zum Einfügen in einen Messenger.
+- **Link kopieren:** zum Einfügen in einen Messenger. **Kopiert** bestätigt das Kopieren des angezeigten Links. Falls der Browser das Kopieren blockiert, kopiere den markierten Link über das Kontextmenü. Einen Ersatzlink musst du erneut kopieren.
 
 Du siehst den Link nur beim Erstellen. mietkartei speichert davon nur einen Prüfwert. Solange die Zugangsfrist läuft, kannst du den Link mit **Neuen Link erstellen** ersetzen. Der alte Link gilt dann nicht mehr. Mit **Link sperren** beendest du den Zugang sofort.
 
@@ -23,7 +23,9 @@ Der Link gilt, solange der Mietvertrag läuft, und noch zwölf Monate nach seine
 
 Schicke Abrechnungen und Dokumente beispielsweise per Post. Beantworte offene Rückfragen und Einwendungen direkt und vereinbare bei Bedarf einen Termin zur Belegeinsicht. Die Mieter können auch freigegebene Belege nicht mehr über das Portal abrufen.
 
-Im Reiter **Mieterportal** bleiben die bisherigen Anliegen, Antworten und Meldungen erhalten. Mit **Antwort festhalten** kannst du deine Antwort zur Abrechnung eintragen und die Erinnerung unter **Aufgaben** erledigen. Die App verschickt die Antwort nicht. Eine Freigabe verlängert die Zugangsfrist nicht.
+Im Reiter **Mieterportal** bleiben die bisherigen Anliegen, Antworten und Meldungen erhalten. Mit **Antwort im Portal speichern** trägst du deine Antwort für die Mieter ein und erledigst die Erinnerung unter **Aufgaben**. Die App verschickt die Antwort nicht. Eine Freigabe verlängert die Zugangsfrist nicht.
+
+Änderst du das Vertragsende, können die Mieter wieder Zugang erhalten. Dann sehen alle Personen mit einem gültigen Link auch deine in der Zwischenzeit gespeicherten Antworten sowie freigegebene Belege und Dokumente. Der alte Link kann wieder gültig werden. Mit **Link sperren** verhinderst du das auch nach Ablauf der Zugangsfrist.
 
 ## 2. Was die Mieter sehen
 

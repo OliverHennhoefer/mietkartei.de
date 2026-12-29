@@ -35,10 +35,22 @@
 	);
 	const shared = $derived(data.documents.filter((document) => document.shared).length);
 
-	let copied = $state(false);
+	let linkField = $state<HTMLInputElement>();
+	// Reset on replacement or revocation. A pending clipboard request can outlive its link.
+	let copyState = $derived<'ready' | 'copying' | 'copied' | 'manual' | null>(
+		linkUrl ? 'ready' : null
+	);
 	async function copy(url: string) {
-		await navigator.clipboard.writeText(url);
-		copied = true;
+		copyState = 'copying';
+		try {
+			await navigator.clipboard.writeText(url);
+			if (url === linkUrl) copyState = 'copied';
+		} catch {
+			if (url !== linkUrl) return;
+			copyState = 'manual';
+			linkField?.focus();
+			linkField?.select();
+		}
 	}
 </script>
 
@@ -51,6 +63,10 @@
 			<p>
 				Schicke Abrechnungen und Dokumente etwa per Post an die Mieter. Beantworte Rückfragen direkt
 				und vereinbare bei Bedarf einen Termin zur Belegeinsicht.
+			</p>
+			<p>
+				Änderst du das Vertragsende, können deine Antworten sowie freigegebene Dokumente und Belege
+				wieder im Portal sichtbar werden.
 			</p>
 		</Alert>
 	{:else}
@@ -79,11 +95,28 @@
 				{/if}
 				<div>
 					<p>
-						<input class="link" readonly value={linkUrl} aria-label="Link zum Mieterportal" />
+						<input
+							bind:this={linkField}
+							class="link"
+							readonly
+							value={linkUrl}
+							aria-label="Link zum Mieterportal"
+							aria-describedby={copyState === 'manual' ? 'copy-help' : undefined}
+						/>
 					</p>
+					{#if copyState === 'manual'}
+						<p id="copy-help" role="alert" class="error">
+							Automatisches Kopieren ist nicht möglich. Kopiere den markierten Link über das
+							Kontextmenü oder mit Strg+C (auf dem Mac mit ⌘+C).
+						</p>
+					{/if}
 					<div class="toolbar">
-						<button type="button" class="secondary" onclick={() => copy(linkUrl)}
-							>{copied ? 'Kopiert' : 'Link kopieren'}</button
+						<button
+							type="button"
+							class="secondary"
+							disabled={copyState === 'copying'}
+							onclick={() => copy(linkUrl)}
+							>{copyState === 'copied' ? 'Kopiert' : 'Link kopieren'}</button
 						>
 						<a class="button secondary" href={mail}>Als E-Mail vorbereiten</a>
 						<button type="button" class="secondary" onclick={() => print()}>Drucken</button>
@@ -92,7 +125,10 @@
 			</div>
 		</Alert>
 	{:else if data.link && expiryNotice}
-		<p class="muted">Der Link vom {formatDate(dayOf(data.link.createdAt))} ist abgelaufen.</p>
+		<p class="muted">
+			Der Link vom {formatDate(dayOf(data.link.createdAt))} ist abgelaufen. Bei einem späteren Vertragsende
+			kann er wieder gültig werden. Mit „Link sperren“ verhinderst du das.
+		</p>
 	{:else if data.link}
 		<p class="muted">Ein Link ist aktiv seit {formatDate(dayOf(data.link.createdAt))}.</p>
 	{:else if form && 'revoked' in form}

@@ -25,8 +25,9 @@
 <p class="muted small">
 	{#if expired}
 		Die Mieter können Antworten und Belege nicht mehr im Portal abrufen. Antworte ihnen direkt und
-		vereinbare die Belegeinsicht mit ihnen. Wenn du die Antwort hier festhältst, erledigst du die
-		Erinnerung unter Aufgaben.
+		vereinbare die Belegeinsicht mit ihnen. Wenn du deine Antwort im Portal speicherst, erledigst du
+		die Erinnerung unter Aufgaben. Bei geändertem Vertragsende können die Mieter deine Antwort und
+		freigegebene Belege wieder sehen.
 	{:else}
 		Jede Freigabe und jede Antwort gilt für alle Personen mit dem Link zu diesem Mietvertrag. Bei
 		einer Korrektur gibst du die Belege für die neue Fassung separat frei.
@@ -133,7 +134,7 @@
 							<textarea name="reply" rows="3" required maxlength="2000"></textarea>
 						</Field>
 						<button type="submit" class="small">
-							{expired ? 'Antwort festhalten' : 'Antwort veröffentlichen'}
+							{expired ? 'Antwort im Portal speichern' : 'Antwort veröffentlichen'}
 						</button>
 					</form>
 				{/if}
