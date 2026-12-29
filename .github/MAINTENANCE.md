@@ -16,6 +16,7 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `labels.json`                           | German labels and their descriptions                                                        |
 | `workflows/labels.yml`                  | Creates and updates the labels                                                              |
 | `workflows/app.yml`                     | Checks the app, deploys the demo from main and publishes the Docker image                   |
+| `workflows/journeys.yml`                | Checks three user journeys and accessibility across browsers on relevant pull requests      |
 | `workflows/production.yml`              | Verifies the latest stable release and deploys it to app.mietkartei.de                       |
 | `workflows/verification.yml`            | Proves financial rules with Z3 and checks TypeScript examples against the same rules         |
 | `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
