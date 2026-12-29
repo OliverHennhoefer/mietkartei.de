@@ -15,7 +15,10 @@
 	let { data, form }: PageProps = $props();
 
 	const viewer = $derived(data.role === 'viewer');
-	const linkUrl = $derived(form && 'linkUrl' in form ? (form.linkUrl ?? '') : '');
+	// A refused enhanced form keeps its old load data, even if the lease has since ended.
+	const linkError = $derived(form && 'expiryNotice' in form ? form.expiryNotice : null);
+	const expiryNotice = $derived(linkError ?? data.expiryNotice);
+	const linkUrl = $derived(!expiryNotice && form && 'linkUrl' in form ? (form.linkUrl ?? '') : '');
 	const qr = $derived(linkUrl ? qrPath(linkUrl) : undefined);
 	const names = $derived(leaseTenantName(data.lease.tenants) ?? '');
 	const email = $derived(
@@ -42,19 +45,29 @@
 <h2 class="visually-hidden">Mieterportal</h2>
 
 <div class="card">
-	<p>
-		Über einen geheimen Link sehen die Mieter ihre Betriebskostenabrechnungen (sobald du die
-		Zustellung eingetragen hast) und die Dokumente, die du unten freigibst. Sie sehen auch die
-		Zählerstände und den Verbrauch ihrer Einheiten während der Mietzeit. Prüfe deshalb die Zuordnung
-		der Zähler. Ohne Konto können sie Rückfragen stellen, Belegeinsicht anfordern, Einwendungen
-		einreichen sowie Zählerstände und Schäden melden. Du gibst den Link selbst weiter, etwa als
-		QR-Code auf einem Brief, per E-Mail oder Messenger.
-	</p>
-	<p class="muted small">
-		Der Link gilt, solange der Mietvertrag läuft, und noch {PORTAL_MONTHS_AFTER_END} Monate nach seinem
-		Ende{data.openUntil ? `, also bis zum ${formatDate(data.openUntil)}` : ''}. Ein neuer Link
-		ersetzt den alten.
-	</p>
+	{#if expiryNotice}
+		<Alert tone={linkError ? 'danger' : 'warning'}>
+			<p><strong>{expiryNotice}</strong></p>
+			<p>
+				Schicke Abrechnungen und Dokumente etwa per Post an die Mieter. Beantworte Rückfragen direkt
+				und vereinbare bei Bedarf einen Termin zur Belegeinsicht.
+			</p>
+		</Alert>
+	{:else}
+		<p>
+			Über einen geheimen Link sehen die Mieter ihre Betriebskostenabrechnungen (sobald du die
+			Zustellung eingetragen hast) und die Dokumente, die du unten freigibst. Sie sehen auch die
+			Zählerstände und den Verbrauch ihrer Einheiten während der Mietzeit. Prüfe deshalb die
+			Zuordnung der Zähler. Ohne Konto können sie Rückfragen stellen, Belegeinsicht anfordern,
+			Einwendungen einreichen sowie Zählerstände und Schäden melden. Du gibst den Link selbst
+			weiter, etwa als QR-Code auf einem Brief, per E-Mail oder Messenger.
+		</p>
+		<p class="muted small">
+			Der Link gilt, solange der Mietvertrag läuft, und noch {PORTAL_MONTHS_AFTER_END} Monate nach seinem
+			Ende{data.openUntil ? `, also bis einschließlich ${formatDate(data.openUntil)}` : ''}. Ein
+			neuer Link ersetzt den alten.
+		</p>
+	{/if}
 	{#if linkUrl}
 		<Alert tone="success">
 			<p>Der Link wird nur jetzt angezeigt; kopiere oder drucke ihn gleich.</p>
@@ -78,16 +91,20 @@
 				</div>
 			</div>
 		</Alert>
+	{:else if data.link && expiryNotice}
+		<p class="muted">Der Link vom {formatDate(dayOf(data.link.createdAt))} ist abgelaufen.</p>
 	{:else if data.link}
 		<p class="muted">Ein Link ist aktiv seit {formatDate(dayOf(data.link.createdAt))}.</p>
 	{:else if form && 'revoked' in form}
 		<p class="muted">Der Link ist gesperrt.</p>
 	{/if}
-	{#if !viewer}
+	{#if !viewer && (!expiryNotice || data.link)}
 		<div class="toolbar">
-			<form method="POST" action="?/link" use:enhance>
-				<button type="submit">{data.link ? 'Neuen Link erstellen' : 'Link erstellen'}</button>
-			</form>
+			{#if !expiryNotice}
+				<form method="POST" action="?/link" use:enhance>
+					<button type="submit">{data.link ? 'Neuen Link erstellen' : 'Link erstellen'}</button>
+				</form>
+			{/if}
 			{#if data.link}
 				<form method="POST" action="?/revoke" use:enhance>
 					<button type="submit" class="secondary">Link sperren</button>
@@ -98,7 +115,7 @@
 </div>
 
 {#if data.statements.length}
-	<Statements statements={data.statements} {viewer} {form} />
+	<Statements statements={data.statements} expired={!!expiryNotice} {viewer} {form} />
 {/if}
 
 <h2>Gemeldete Zählerstände</h2>
@@ -178,14 +195,20 @@
 {#if data.documents.length === 0}
 	<EmptyState
 		title="Noch keine Dokumente zu diesem Mietvertrag"
-		text="Lade sie im Reiter Dokumente hoch und gib sie hier frei."
+		text={expiryNotice
+			? 'Lade sie im Reiter Dokumente hoch.'
+			: 'Lade sie im Reiter Dokumente hoch und gib sie hier frei.'}
 	/>
 {:else}
 	<p class="muted">
-		{shared === 0
-			? 'Die Mieter sehen noch kein Dokument.'
-			: `Die Mieter sehen ${shared === 1 ? 'ein Dokument' : `${shared} Dokumente`}.`}
-		Abrechnungen erscheinen von selbst.
+		{#if expiryNotice}
+			Die Mieter können auch freigegebene Dokumente nicht mehr im Portal abrufen.
+		{:else}
+			{shared === 0
+				? 'Die Mieter sehen noch kein Dokument.'
+				: `Die Mieter sehen ${shared === 1 ? 'ein Dokument' : `${shared} Dokumente`}.`}
+			Abrechnungen erscheinen von selbst.
+		{/if}
 	</p>
 	<ul class="plain">
 		{#each data.documents as document (document.id)}
