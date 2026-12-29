@@ -10,6 +10,32 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.22.0] - 2026-12-29
+
+### Neu
+
+- **WG-Zimmer einzeln vermieten und abrechnen:** Unter **Objekte → Wohnung → WG-Zimmer** legst du einzelne Zimmer mit privater Wohnfläche und Vermietbarkeitszeitraum an; die übrige Fläche zählt als Gemeinschaftsfläche. Für jedes Zimmer erstellst du unter **Mietgegenstand** einen eigenen Mietvertrag mit eigenem Mietkonto und eigener Kaution (auch über CSV-Import, REST-API und MCP). Unter **Kosten auf Zimmer verteilen** legst du stichtagsbezogene Umlageschlüssel für Gemeinschaftsfläche und Wohnungskosten (Fläche, gleichmäßig, Personen inklusive Leerstandspersonen oder feste Prozentsätze) sowie abweichende Vereinbarungen je Zimmervertrag und Kostenart fest; Leerstände und Pauschalen bleiben getrennt sichtbar. Für Heizkosten, Warmwasser und verbrauchsabhängige Kosten auf Zimmerebene dokumentierst du im Entwurf unter **Nachweise für WG-Zimmer** die belegte Aufteilung (Messdienst, Verbrauch, Nutzerwechsel oder Ausnahme); bei Direktbelegen lässt sich markieren, wenn der Messdienst den CO₂-Vermieteranteil bereits abgezogen hat. Bestehende Wohnungsverträge und bereits freigegebene Abrechnungen bleiben unverändert ([#570](https://github.com/OliverHennhoefer/mietkartei.de/issues/570), [#591](https://github.com/OliverHennhoefer/mietkartei.de/pull/591), [#592](https://github.com/OliverHennhoefer/mietkartei.de/pull/592), [#593](https://github.com/OliverHennhoefer/mietkartei.de/pull/593)).
+- **Eichfristen je Zähler:** Unter **Objekte → Zähler** kannst du für Gebäude- und Wohnungszähler eine dokumentierte Eichfrist oder das bestätigte Ausgangsjahr der regulären sechsjährigen Eichfrist (ab 2022 für Wasser- und Wärmezähler nach § 34 MessEV) erfassen. Aktive Zähler erscheinen automatisch in **Termine & Fristen**, unter **Aufgaben**, im Kalender, in den Benachrichtigungen sowie über REST-API und MCP ([#601](https://github.com/OliverHennhoefer/mietkartei.de/pull/601)).
+- **Bestandssuche:** Über die Seitenleiste, die Kopfzeile auf Mobilgeräten, **Strg/Cmd+K** oder `/suche` (auch ohne JavaScript) durchsuchst du deinen gesamten Bestand nach Objekten, Einheiten, Mietern, Mietverträgen, Bankumsätzen, Mietkonto-Zahlungen, Belegen und Dokumenten und springst direkt zum passenden Eintrag ([#604](https://github.com/OliverHennhoefer/mietkartei.de/pull/604)).
+- **Prüfung von Empfängern und Zahlungswegen vor Freigabe:** Vor der Freigabe einer **Betriebskostenabrechnung** prüfst du unter **Zahlungswege im PDF** gebündelt Kontoinhaber, IBAN und fehlende Zuordnungen sowie bei beendeten Mietverträgen die gedruckte Postanschrift; fehlende, unvollständige oder mit der Objektadresse identische Anschriften nach Vertragsende erfordern eine ausdrückliche Bestätigung ([#596](https://github.com/OliverHennhoefer/mietkartei.de/pull/596), [#599](https://github.com/OliverHennhoefer/mietkartei.de/pull/599)). Bereits unter **Mietvertrag → Mieterwechsel** zeigt eine Vorschau die voraussichtliche Anschrift für offene Schlussabrechnungen ([#615](https://github.com/OliverHennhoefer/mietkartei.de/pull/615)).
+- **Checkliste und Portal-Übergang für Abrechnungen:** Eine gemeinsame Checkliste zeigt unter **Aufgaben** und im Abrechnungsentwurf dieselben offenen Schritte, Blocker und Prüfungen je Objekt, Zeitraum und Fassung ([#610](https://github.com/OliverHennhoefer/mietkartei.de/pull/610)). Nach erfasster Zustellung führt jede Abrechnung je Mietvertrag direkt zu **Belege und Anliegen im Mieterportal** samt Portalstatus und Zahl offener Anliegen ([#616](https://github.com/OliverHennhoefer/mietkartei.de/pull/616)).
+
+### Geändert
+
+- Auf der Seite einer **Betriebskostenabrechnung** stehen Ergebnisse, PDFs und Zustellung je Mietvertrag jetzt im Vordergrund. Du kannst Verträge nach Name oder Einheit filtern und gezielt offene Zustellungen einblenden; Detailrechnungen, Belege und Vorjahresvergleich bleiben aufklappbar (auch ohne JavaScript) ([#602](https://github.com/OliverHennhoefer/mietkartei.de/pull/602)).
+- Heruntergeladene **Abrechnungs-PDFs** in der Vermieteransicht und im Mieterportal tragen jetzt eindeutige Dateinamen mit Zeitraum, Objekt, Einheit, Nutzungszeitraum (bei Teilzeiträumen), Fassung und kurzer Referenz, sodass bei Mieterwechseln oder Korrekturen keine Dateien mehr überschrieben werden ([#595](https://github.com/OliverHennhoefer/mietkartei.de/pull/595)).
+- Ausgeblendete **Hinweise** in Betriebskostenabrechnungen orientieren sich jetzt an den zugrunde liegenden Fakten statt am bloßen Hinweistext und bleiben damit über Korrekturen hinweg stabil ausgeblendet, solange sich die Werte nicht ändern. Bereits freigegebene ältere Abrechnungen behalten ihre bisherigen Ausblendungen ([#608](https://github.com/OliverHennhoefer/mietkartei.de/pull/608)).
+- Unter **Bank** nutzt die Kontoauswahl auf schmalen Bildschirmen die volle Breite und offene Umsätze öffnen ihr Buchungsformular einzeln über **Zuordnung prüfen** ([#600](https://github.com/OliverHennhoefer/mietkartei.de/pull/600)).
+
+### Behoben
+
+- Unter **Aufgaben** erscheinen fällige Fristen, eingereichte Zählerstände und weitere Erinnerungen jetzt auch dann, wenn noch kein Bankkonto eingerichtet ist und Mieten von Hand gebucht werden. Zeitraum, verschobene und ausgeblendete Erinnerungen aus **Termine & Fristen** werden übernommen, und offene Zustellungen führen direkt zum jeweiligen Mietvertrag ([#594](https://github.com/OliverHennhoefer/mietkartei.de/pull/594)).
+- Nach Ablauf der Zugangsfrist eines beendeten Mietvertrags (zwölf Monate nach Vertragsende) lässt sich kein neuer **Mieterportal-Link** mehr erstellen; bestehende Links können weiterhin gesperrt werden ([#611](https://github.com/OliverHennhoefer/mietkartei.de/pull/611)).
+- Im **Belegeingang** überschreibt eine verzögerte Aktualisierung nach dem Übernehmen oder Ablegen keinen frisch hochgeladenen Beleg mehr; begonnene Entwürfe bleiben bei weiteren Uploads erhalten ([#612](https://github.com/OliverHennhoefer/mietkartei.de/pull/612)).
+- Das Absenden der Dialoge am **Mietvertrag** (Mietereintritt, Personenzahl, Kündigung) leitet nach Erfolg wieder auf die Vertragsübersicht zurück, sodass der Zurück-Button den Dialog nicht erneut öffnet ([#613](https://github.com/OliverHennhoefer/mietkartei.de/pull/613)).
+- Die Aufgabenvorlage **Eichfrist für Wasser- und Wärmezähler prüfen** schlägt jetzt sechs Jahre (72 Monate) statt fünf Jahre vor und verweist auf § 34 MessEV; bestehende Aufgaben bleiben unverändert ([#598](https://github.com/OliverHennhoefer/mietkartei.de/pull/598)).
+- Die Aufgaben-Navigation auf der Startseite ist vollständig per Tastatur und Screenreader bedienbar und skaliert sauber bis 320 px Breite; die Demo-Beschreibungen nennen einheitlich alle zwölf Beispielverträge, und Startseite sowie Fristen-Ratgeber verlinken direkt in die Mieterwechsel-Demo ([#597](https://github.com/OliverHennhoefer/mietkartei.de/pull/597), [#603](https://github.com/OliverHennhoefer/mietkartei.de/pull/603), [#605](https://github.com/OliverHennhoefer/mietkartei.de/pull/605)).
+
 ## [0.21.0] - 2026-12-28
 
 ### Neu
@@ -482,7 +508,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.18.0...v0.19.0
