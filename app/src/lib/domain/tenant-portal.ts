@@ -35,6 +35,12 @@ export function portalOpenOn(endDate: IsoDate | null, day: IsoDate): boolean {
 	return until === null || day <= until;
 }
 
+/** Whether a link exists says nothing about whether it reached the tenants. */
+export function portalLinkStatus(endDate: IsoDate | null, hasLink: boolean, day: IsoDate) {
+	if (!portalOpenOn(endDate, day)) return 'expired';
+	return hasLink ? 'created' : 'missing';
+}
+
 /**
  * Datenschutzhinweis nach Art. 13 DSGVO for the tenants on the portal page. The landlord is the
  * controller; the software and its hosting are processors.

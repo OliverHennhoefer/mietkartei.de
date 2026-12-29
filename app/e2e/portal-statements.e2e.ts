@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { seedLease, seedRows } from './seed';
+import { seedLease, seedRows, seedUser, signInAs } from './seed';
 
 test('a tenant objects to one line, receives an answer and can only open a released receipt', async ({
 	page,
@@ -70,9 +70,25 @@ test('a tenant objects to one line, receives an answer and can only open a relea
 		).ok()
 	).toBe(true);
 
-	await page.goto(`/vertraege/${leaseId}/mieterportal`);
+	const statementId = draft.url().split('/').at(-1)!;
+	const details = `#abrechnung-${statementId}`;
+	const handoff = `/vertraege/${leaseId}/mieterportal?abrechnung=${statementId}${details}`;
+	const portalLink = { name: /^Belege und Anliegen im Mieterportal/ };
+	await page.goto(draft.url());
+	await expect(page.getByText('Kein Portallink')).toBeVisible();
+	await expect(page.getByRole('link', portalLink)).toHaveAttribute('href', handoff);
+	await page.getByRole('link', portalLink).press('Enter');
+	const card = page.locator(details);
+	await expect(card.getByText(/Es gibt keinen Portallink/)).toBeVisible();
+	await expect(card.getByRole('button', { name: /Beleg freigeben/ })).toBeVisible();
+	await expect(card.getByRole('link', { name: 'Abrechnung öffnen' })).toHaveAttribute(
+		'href',
+		`/betriebskosten/abrechnungen/${statementId}#vertrag-${leaseId}`
+	);
+	await card.getByRole('link', { name: 'Portalzugang prüfen' }).click();
 	await page.getByRole('button', { name: 'Link erstellen' }).click();
 	const link = await page.getByLabel('Link zum Mieterportal').inputValue();
+	await expect(page.getByRole('link', { name: /Mieteransicht der Demo/ })).toHaveCount(0);
 	const context = await browser.newContext({
 		storageState: { cookies: [], origins: [] },
 		viewport: { width: 360, height: 800 }
@@ -101,6 +117,35 @@ test('a tenant objects to one line, receives an answer and can only open a relea
 	await expect(tenant.getByLabel('Art des Anliegens')).toHaveValue('question');
 	await tenant.reload();
 	await expect(tenant.getByText(/Im März wurde/)).toHaveCount(1);
+	// A viewer can follow the same handoff without JavaScript, but cannot reply or share.
+	const { id } = await seedUser(page.request, {
+		email: `portal-${suffix}@example.org`,
+		password: crypto.randomUUID(),
+		role: 'viewer'
+	});
+	const reader = await browser.newContext({
+		javaScriptEnabled: false,
+		viewport: { width: 360, height: 800 },
+		colorScheme: 'dark',
+		baseURL
+	});
+	await signInAs(reader, id, baseURL!);
+	const viewer = await reader.newPage();
+	await viewer.goto(draft.url());
+	await expect(viewer.getByText('1 offenes Anliegen')).toBeVisible();
+	await expect(viewer.getByText('Portallink erstellt')).toBeVisible();
+	await viewer.getByRole('link', portalLink).click();
+	await expect(viewer.locator(details).getByText(/Im März wurde/)).toBeVisible();
+	await expect(viewer.locator(details).locator('form')).toHaveCount(0);
+	await expect(viewer.getByRole('button', { name: /Link erstellen/ })).toHaveCount(0);
+	await expect(viewer.getByLabel('Antwort im Mieterportal')).toHaveCount(0);
+	expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+		360
+	);
+	await viewer.getByRole('link', { name: 'Abrechnung öffnen' }).click();
+	await expect(viewer).toHaveURL(`${draft.url()}#vertrag-${leaseId}`);
+	await reader.close();
+
 	await page.goto('/aufgaben');
 	await page.getByRole('link', { name: /Einwendung zur Abrechnung prüfen/ }).click();
 	await expect(page.getByText(/Im März wurde/)).toBeVisible();

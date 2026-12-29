@@ -27,6 +27,14 @@ Der Link gilt, solange der Mietvertrag läuft, und noch zwölf Monate nach seine
 
 Mietkonto, einzelne Zahlungen und interne Notizen bleiben privat.
 
+### Von der Abrechnung ins Portal
+
+Öffne in der [Nebenkostenabrechnung](nebenkostenabrechnung.md) beim Mietvertrag **Belege und Anliegen im Mieterportal**. Der Link erscheint erst, wenn du den Zugang dieser Fassung eingetragen hast. Bei einem Mieterwechsel führt er zum Vertrag der jeweiligen Mietpartei. Die Zahl der offenen Anliegen gilt nur für diese Fassung. Eine Korrektur ersetzt sie im Portal erst, wenn du auch den Zugang der Korrektur für diesen Vertrag eingetragen hast.
+
+Mit **Portalzugang prüfen** gelangst du zum Link für die Mieter. **Portallink erstellt** sagt dir, dass ein Link vorhanden ist. Ob die Mieter ihn erhalten haben, weiß die App nicht. Fehlt der Link oder ist die Zugangsfrist abgelaufen, können die Mieter auch freigegebene Dateien und deine Antworten nicht abrufen.
+
+In der Demo kannst du direkt nach **Link erstellen** oder **Neuen Link erstellen** die **Mieteransicht der Demo öffnen**. Bleib dafür im selben Browser in der Demo angemeldet. Gib den Link nicht weiter.
+
 ### Anliegen zur Abrechnung beantworten
 
 Nach Zustellung einer Korrektur trägt die ältere Fassung den Hinweis **Durch Korrektur ersetzt**. Wenn sich wegen der Abrechnungsfrist nur ein Teil der rechnerischen Nachzahlung verlangen lässt oder sie ganz entfällt, zeigt die Detailseite die rechnerische Differenz und das begrenzte Ergebnis getrennt. Das Ergebnis berücksichtigt keine späteren Zahlungen auf dem Mietkonto.

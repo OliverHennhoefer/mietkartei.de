@@ -1,12 +1,21 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Money from '#lib/components/Money.svelte';
-	import { formatDate, formatDateTime } from '#lib/dates.ts';
-	import { inquiryLabels } from '#lib/domain/tenant-portal.ts';
+	import { formatDate, formatDateTime, today } from '#lib/dates.ts';
+	import { inquiryLabels, portalLinkStatus } from '#lib/domain/tenant-portal.ts';
 	import { pluralize } from '#lib/format.ts';
 	import type { PageProps } from './$types';
+
+	const portal = $derived(page.data as PageProps['data']);
+	const status = $derived(portalLinkStatus(portal.lease.endDate, !!portal.link, today()));
+	// Match only versions already loaded for this lease. The query also reaches the server.
+	const selected = $derived.by(() => {
+		const id = page.url.searchParams.get('abrechnung');
+		return portal.statements.find((entry) => entry.statementId === id)?.id;
+	});
 
 	let {
 		statements,
@@ -27,7 +36,8 @@
 	<!-- Spread open only when true so hydration does not fold back a click made before JS loads. -->
 	<details
 		class="card"
-		{...pending > 0 ||
+		id="abrechnung-{statement.statementId}"
+		{...(selected ? selected === statement.id : pending > 0) ||
 		(form && 'resultId' in form && form.resultId === statement.id) ||
 		(form && 'replied' in form && statement.inquiries.some((entry) => entry.id === form.replied)) ||
 		(form &&
@@ -50,8 +60,24 @@
 		</summary>
 		<p class="small muted">
 			Zugestellt am {formatDate(statement.deliveredOn)} ·
-			<a href="/betriebskosten/abrechnungen/{statement.statementId}">Abrechnung öffnen</a>
+			<a href="/betriebskosten/abrechnungen/{statement.statementId}#vertrag-{portal.lease.id}"
+				>Abrechnung öffnen</a
+			>
 		</p>
+		{#if selected === statement.id}
+			<p class="small">
+				{#if status === 'expired'}
+					Die Zugangsfrist ist abgelaufen. Vereinbare die Belegeinsicht direkt und antworte den
+					Mietern auf anderem Weg.
+				{:else if status === 'missing'}
+					Es gibt keinen Portallink. Erst mit einem Link können die Mieter deine Freigaben und
+					Antworten sehen.
+				{:else}
+					Alle Personen mit dem Link zu diesem Mietvertrag sehen deine Freigaben und Antworten.
+				{/if}
+				<a href="#portalzugang">Portalzugang prüfen</a>
+			</p>
+		{/if}
 		<h3>Belegeinsicht</h3>
 		{#if statement.receipts.length}
 			<p class="small muted">
@@ -135,6 +161,10 @@
 	details {
 		margin: 0.75rem 0;
 		overflow-wrap: anywhere;
+		scroll-margin-block-start: calc(var(--header-height) + 0.5rem);
+	}
+	details:target {
+		border-color: var(--color-text);
 	}
 	summary {
 		cursor: pointer;

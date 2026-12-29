@@ -684,6 +684,7 @@
 {/snippet}
 
 {#snippet leaseCard(lease: LeaseStatement, filtered: boolean, followLink: boolean)}
+	{const portal = $derived(data.portals?.[lease.leaseId])}
 	{const frozen = $derived(leaseResult(lease.leaseId))}
 	{const effective = $derived(
 		draft
@@ -824,6 +825,31 @@
 					</span>
 				{/if}
 			</div>
+			{#if frozen.deliveredOn && portal}
+				<div class="row small">
+					<a
+						href="/vertraege/{lease.leaseId}/mieterportal?abrechnung={statement.id}#abrechnung-{statement.id}"
+						>Belege und Anliegen im Mieterportal<span class="sr-only"> · {identity}</span></a
+					>
+					{#if portal.pending}
+						<Badge tone="warning"
+							>{pluralize(portal.pending, 'offenes Anliegen', 'offene Anliegen')}</Badge
+						>
+					{/if}
+					<span class="muted">
+						{#if portal.status === 'expired'}
+							Zugangsfrist abgelaufen
+						{:else if portal.status === 'missing'}
+							Kein Portallink
+						{:else}
+							Portallink erstellt
+						{/if}
+						{#if view.superseded}
+							· {portal.superseded ? 'Durch Korrektur ersetzt' : 'Letzte zugestellte Fassung'}
+						{/if}
+					</span>
+				</div>
+			{/if}
 		{/if}
 		{#if showAddress}{@render address()}{/if}
 		<details class="calculation">

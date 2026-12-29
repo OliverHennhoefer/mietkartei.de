@@ -259,6 +259,8 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await expect(review).toContainText('300,00 €');
 	// Approving the correction reverses the 600 € and posts 300 − 200 = 100 € in one batch.
 	await approve(page);
+	const portal = lease.getByRole('link', { name: /^Belege und Anliegen im Mieterportal/ });
+	await expect(portal).toHaveCount(0);
 	expect(
 		await pdfOf(page, `/betriebskosten/abrechnungen/${correctionId}/pdf/${leaseId}`)
 	).toContain('an Erika Muster (IBAN NL91 ABNA 0417 1643 00).');
@@ -303,6 +305,19 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 		'href',
 		`/betriebskosten/abrechnungen/${correctionId}`
 	);
+	await expect(lease).toContainText('Letzte zugestellte Fassung');
+	await page.getByRole('link', { name: 'Version 2' }).click();
+	await lease.getByRole('button', { name: 'Speichern' }).click();
+	await portal.click();
+	const corrected = page.locator(`#abrechnung-${correctionId}`);
+	const original = page.locator(`#abrechnung-${statementId}`);
+	await expect(corrected.getByText('Belegeinsicht', { exact: true })).toBeVisible();
+	await expect(original.getByText('Belegeinsicht', { exact: true })).toBeHidden();
+	await expect(original).toContainText('Durch Korrektur ersetzt');
+	await page.goto(`/betriebskosten/abrechnungen/${statementId}`);
+	await portal.click();
+	await expect(original.getByText('Belegeinsicht', { exact: true })).toBeVisible();
+	await expect(corrected.getByText('Belegeinsicht', { exact: true })).toBeHidden();
 });
 
 /** A lease seeded as raw rows on an existing unit, with its rent history, persons and tenant. */
