@@ -38,7 +38,11 @@
 			return lease && `${lease.property} ${lease.unit}`;
 		}),
 		rent: byNumber((tenant) => tenant.rent || null),
-		balance: byNumber((tenant) => (tenant.activeLeases.length > 0 ? tenant.overdue : null)),
+		balance: byNumber((tenant) =>
+			tenant.activeLeases.length > 0 || tenant.overdue > 0 || tenant.instalmentReviewHref
+				? tenant.overdue
+				: null
+		),
 		since: byDate((tenant) => tenant.since),
 		hints: bySeverity(
 			(tenant) =>

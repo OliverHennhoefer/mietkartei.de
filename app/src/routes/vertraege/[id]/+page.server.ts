@@ -22,7 +22,7 @@ import {
 	updateLeasePersons,
 	type LeasePartyRefusal
 } from '#lib/server/leases.ts';
-import { listLedger } from '#lib/server/ledger.ts';
+import { listBalances } from '#lib/server/ledger.ts';
 import { auditContext, requireOwner, requireUser } from '#lib/server/session.ts';
 import { listTenants } from '#lib/server/tenants.ts';
 import { leaseEndChecks } from '#lib/server/tenant-turnover.ts';
@@ -35,11 +35,11 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const { accountId, role } = requireUser(locals);
 	const { lease } = await parent();
 	const date = today();
-	const [banks, persons, ledger, movements, deletion, allTenants, { statements, meters }] =
+	const [banks, persons, [ledger], movements, deletion, allTenants, { statements, meters }] =
 		await Promise.all([
 			role === 'owner' ? rentAccounts(locals.db, accountId) : null,
 			listLeasePersons(locals.db, accountId, lease.id),
-			listLedger(locals.db, accountId, lease.id),
+			listBalances(locals.db, accountId, { leaseIds: [lease.id] }),
 			listDepositMovements(locals.db, accountId, lease.id),
 			leaseDeletion(locals.db, accountId, lease.id),
 			listTenants(locals.db, accountId),
@@ -73,6 +73,9 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 			total: current.baseRent + current.operatingCostPrepayment + current.heatingCostPrepayment
 		},
 		balance: ledger.balance,
+		overdue: ledger.overdue,
+		instalmentActive: !!ledger.instalmentActive,
+		instalmentReview: !!ledger.instalmentReview,
 		deposit,
 		// Prefilled for a tenant's notice received today; the page recomputes the end date when the
 		// receipt date or the party changes, and the action checks it.

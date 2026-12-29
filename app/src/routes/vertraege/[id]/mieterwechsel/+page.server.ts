@@ -57,6 +57,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		meters,
 		statements,
 		balance: ledger.balance,
+		instalmentReview: !!ledger.instalmentReview,
 		deposit:
 			lease.securityDeposit || movements.length || settlement
 				? {

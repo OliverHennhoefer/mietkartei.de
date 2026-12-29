@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { instalmentReviewHref } from '#lib/arrears-summary.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Balance from '#lib/components/Balance.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -225,9 +226,7 @@
 										</form>
 									{/if}
 									{#if row.instalmentReview}
-										<a
-											class="button secondary small"
-											href="/vertraege/{row.leaseId}/mietkonto#ratenvereinbarung"
+										<a class="button secondary small" href={instalmentReviewHref(row.leaseId)}
 											>Ratenvereinbarung prüfen</a
 										>
 									{:else if row.overdue > 0}

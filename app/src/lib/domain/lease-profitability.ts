@@ -54,7 +54,12 @@ export type ProfitabilityInput = {
 		description: string;
 	}[];
 	/** The Rückstand today per lease, from the ledger. */
-	balances: readonly { leaseId: string; overdue: number; openSince: IsoMonth | null }[];
+	balances: readonly {
+		leaseId: string;
+		overdue: number;
+		openSince: IsoMonth | null;
+		instalmentReview?: true;
+	}[];
 	/** Zahlungserinnerungen and Mahnungen per lease, all ever sent. */
 	reminders: readonly { leaseId: string; date: IsoDate }[];
 };
@@ -111,6 +116,8 @@ export type LeaseProfitability = {
 	/** Rückstand today, whatever the period. */
 	overdueToday: number;
 	overdueSince: IsoMonth | null;
+	/** True when an instalment agreement needs review and overdueToday is provisional. */
+	instalmentReview?: true;
 	/** Zahlungserinnerungen and Mahnungen sent in the period. */
 	reminders: number;
 	largestExpenses: {
@@ -136,6 +143,7 @@ export type Profitability = {
 		propertyShare: number;
 		contribution: number;
 		overdueToday: number;
+		instalmentReview?: true;
 	};
 	/** Expenses of the whole properties in view that no lease carries: the vacant share and units without area. */
 	unassignedPropertyExpenses: number;
@@ -364,6 +372,7 @@ export function leaseProfitability(
 					: null,
 			overdueToday: balance?.overdue ?? 0,
 			overdueSince: balance?.openSince ?? null,
+			...(balance?.instalmentReview && { instalmentReview: true as const }),
 			reminders: remindersOf.get(lease.id)?.length ?? 0,
 			largestExpenses: [...unitRows]
 				.sort((a, b) => b.amount - a.amount)
@@ -407,7 +416,8 @@ export function leaseProfitability(
 			unitExpenses: sum((lease) => lease.unitExpenses),
 			propertyShare: sum((lease) => lease.propertyShare),
 			contribution: sum((lease) => lease.contribution),
-			overdueToday: sum((lease) => lease.overdueToday)
+			overdueToday: sum((lease) => lease.overdueToday),
+			...(filtered.some((lease) => lease.instalmentReview) && { instalmentReview: true as const })
 		},
 		unassignedPropertyExpenses: ownTotal - carriedPropertyExpenses,
 		vacantUnitExpenses,

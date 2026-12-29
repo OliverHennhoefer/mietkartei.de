@@ -3,6 +3,8 @@ import { createBankAccount } from '#lib/server/bank/accounts.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { recordAgreement } from '#lib/server/instalments.ts';
 import { leaseLedger } from '#lib/server/lease-ledger.ts';
+import { loadLeaseProfitability } from '#lib/server/lease-profitability.ts';
+import { getLease } from '#lib/server/leases.ts';
 import { createPayment } from '#lib/server/ledger.ts';
 import { propertyMapFacts } from '#lib/server/map/facts.ts';
 import { listProperties } from '#lib/server/properties.ts';
@@ -20,6 +22,8 @@ import { load as tasks, type Reminder } from './aufgaben/+page.server';
 import { load as tenants } from './mieter/+page.server';
 import { load as dossier } from './mieter/[id]/+page.server';
 import { load as balances } from './mietkonto/+page.server';
+import { load as leaseOverview } from './vertraege/[id]/+page.server';
+import { load as turnover } from './vertraege/[id]/mieterwechsel/+page.server';
 
 let db: Database;
 let tenantId: string;
@@ -173,5 +177,46 @@ describe('instalment reviews in rent summaries', () => {
 				]
 			}
 		});
+		const endedLease = (await getLease(db, 'a', older))!;
+		expect(
+			await outcome(() =>
+				leaseOverview(
+					routeEvent(db, {
+						user: viewer,
+						params: { id: older },
+						url: `/vertraege/${older}`,
+						parent: { lease: endedLease }
+					})
+				)
+			)
+		).toMatchObject({
+			data: { instalmentActive: true, instalmentReview: true, overdue: 0 }
+		});
+		expect(
+			await outcome(() =>
+				turnover(
+					routeEvent(db, {
+						user: viewer,
+						params: { id: older },
+						url: `/vertraege/${older}/mieterwechsel`,
+						parent: { lease: endedLease }
+					})
+				)
+			)
+		).toMatchObject({
+			data: { instalmentReview: true }
+		});
+		const profitability = await loadLeaseProfitability(db, 'a', {
+			window: 'last12',
+			propertyId: null,
+			today: day
+		});
+		expect(profitability.totals.instalmentReview).toBe(true);
+		expect(profitability.leases).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ leaseId: older, overdueToday: 0, instalmentReview: true }),
+				expect.objectContaining({ leaseId, overdueToday: 0, instalmentReview: true })
+			])
+		);
 	});
 });
