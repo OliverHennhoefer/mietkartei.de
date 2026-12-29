@@ -1,5 +1,6 @@
 import { daysInclusive, formatDate } from '../dates';
-import { distributeCents, formatCents, parseCents } from '../money';
+import { amountInputOf, AMOUNT_INPUT_FIELD } from '../forms/fields';
+import { distributeCents, formatCents, parseAmount } from '../money';
 import { formatNumber } from '../format';
 import { degreeDays } from './degree-days';
 import type { RoomPart } from './room-allocation';
@@ -118,11 +119,12 @@ export function parseRoomEvidence(review: RoomReview, form: FormData): RoomEvide
 	const method = review.methods.find((m) => m === form.get('method'));
 	if (!method || review.basis !== form.get('basis')) return;
 	const note = String(form.get('note') ?? '').trim();
+	const style = amountInputOf(form.get(AMOUNT_INPUT_FIELD));
 	const values = evidenceIndices(review, method).map((i) => {
 		const value = String(form.get('value-' + i) ?? '').trim();
 		if (method === 'readings')
 			return /^\d{1,10}([.,]\d{1,6})?$/.test(value) ? Number(value.replace(',', '.')) : NaN;
-		return parseCents(value) ?? NaN;
+		return parseAmount(value, style) ?? NaN;
 	});
 	return { key: review.key, basis: review.basis, note, method, values };
 }

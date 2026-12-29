@@ -1770,6 +1770,7 @@ export function computeStatement(
 		}
 		allocableTotal += total;
 		const heating = category.consumptionBased;
+		const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 		// A delivery still in the tank contributes neither emissions nor a consumption line.
 		if (system && total === 0) continue;
 		const circleUnits =
@@ -2108,7 +2109,12 @@ export function computeStatement(
 					}
 					for (const row of split.parts) {
 						const acc = row.leaseId ? accumulators.get(row.leaseId) : undefined;
-						if (heating && acc?.lease.heatingCostModel === 'tenant_contract' && row.amount !== 0) {
+						if (
+							heating &&
+							fuelBill &&
+							acc?.lease.heatingCostModel === 'tenant_contract' &&
+							row.amount !== 0
+						) {
 							warn(ctx, {
 								code: 'own_heating_share',
 								blocking: true,
@@ -2264,7 +2270,6 @@ export function computeStatement(
 			const ownContract = accumulator.lease.heatingCostModel === 'tenant_contract';
 			// A tenant who buys the heat themselves has no share in the fuel of a central heating:
 			// their unit belongs outside the circle of this item.
-			const fuelBill = item.fuel !== null || key.kind === 'consumption' || key.kind === 'mixed';
 			if (heating && ownContract && fuelBill && part.amount !== 0) {
 				warn(ctx, {
 					code: 'own_heating_share',
