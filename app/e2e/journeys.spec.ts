@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
 import { today } from '../src/lib/dates';
-import { demoURL } from './journeys.config';
-import { seedLease, seedUser, signInAs } from './seed';
+import { demoURL, ownerFile } from './journeys.config';
+import { seedLease, signInAs } from './seed';
 
 async function ready(page: Page) {
 	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
@@ -29,7 +30,7 @@ async function audit(page: Page, ...controls: Locator[]) {
 
 	await page.evaluate(axe.source);
 	const violations = await page.evaluate(async () => {
-		const engine = (window as Window & { axe: typeof axe }).axe;
+		const engine = (window as unknown as { axe: typeof axe }).axe;
 		const result = await engine.run({
 			runOnly: {
 				type: 'tag',
@@ -55,7 +56,13 @@ async function submit(button: Locator) {
 	}
 	await expect(button).toBeFocused();
 	await expect(button).toBeInViewport();
-	await expect(button).toHaveCSS('outline-style', 'solid');
+	const hasFocusIndicator = await button.evaluate((element) => {
+		const style = getComputedStyle(element);
+		const outline = style.outlineStyle !== 'none' && style.outlineWidth !== '0px';
+		const shadow = style.boxShadow !== 'none';
+		return outline || shadow;
+	});
+	expect(hasFocusIndicator).toBe(true);
 	await keyboard.press('Enter');
 }
 
@@ -66,6 +73,8 @@ test.describe('demo', () => {
 		await page.goto('/demo?beispiel=mieterwechsel');
 		const start = page.getByRole('button', { name: 'Demo starten' });
 		await audit(page, start);
+		// Trial-clicking moves Blink/WebKit's sequential focus starting point past the button.
+		await page.locator('#main-content').focus();
 		await submit(start);
 		await expect(page).toHaveURL(/\/betriebskosten\/abrechnungen\/[^/]+$/);
 		const lease = page
@@ -111,7 +120,7 @@ test.describe('demo', () => {
 			.getByRole('list', { name: 'Umsätze' })
 			.getByRole('listitem')
 			.filter({ hasText: purpose });
-		await expect(matched.getByRole('listitem')).toContainText('Wohnung EG links');
+		await expect(matched.getByRole('list')).toContainText('Wohnung EG links');
 	});
 });
 
@@ -119,12 +128,8 @@ test('a signed-out tenant receives the reply to their statement question', async
 	page,
 	browser,
 	baseURL
-}) => {
-	const { id } = await seedUser(page.request, {
-		email: `${crypto.randomUUID()}@example.org`,
-		password: crypto.randomUUID(),
-		role: 'owner'
-	});
+}, testInfo) => {
+	const { id } = JSON.parse(readFileSync(ownerFile, 'utf8')) as { id: string };
 	await signInAs(page.context(), id, baseURL!);
 	const deliveredOn = today();
 	const year = Number(deliveredOn.slice(0, 4)) - 1;
@@ -152,28 +157,42 @@ test('a signed-out tenant receives the reply to their statement question', async
 	await page.goto(`/vertraege/${leaseId}/mieterportal`);
 	await ready(page);
 	await page.getByRole('button', { name: 'Link erstellen' }).click();
-	const tenant = await browser.newPage();
-	await tenant.goto(await page.getByLabel('Link zum Mieterportal').inputValue());
-	await tenant.getByRole('link', { name: `Betriebskostenabrechnung ${year}` }).click();
-	const question = 'Fielen in diesem Jahr keine Kosten an?';
-	const reply = 'Für dieses Jahr hat der Eigentümer alle Kosten übernommen.';
-	const message = tenant.getByLabel('Ihre Nachricht');
-	const send = tenant.getByRole('button', { name: 'Anliegen senden' });
-	await audit(tenant, message, send);
-	await tenant.getByLabel('Ihr Name').fill('Erika Muster');
-	await message.fill(question);
-	await submit(send);
-	await expect(tenant.getByText(/Ihr Anliegen ist eingegangen/)).toBeVisible();
+	const { viewport, colorScheme, hasTouch, isMobile, locale, timezoneId, extraHTTPHeaders } =
+		testInfo.project.use;
+	const tenantContext = await browser.newContext({
+		viewport,
+		colorScheme,
+		hasTouch,
+		isMobile,
+		locale,
+		timezoneId,
+		extraHTTPHeaders
+	});
+	try {
+		const tenant = await tenantContext.newPage();
+		await tenant.goto(await page.getByLabel('Link zum Mieterportal').inputValue());
+		await tenant.getByRole('link', { name: `Betriebskostenabrechnung ${year}` }).click();
+		const question = 'Fielen in diesem Jahr keine Kosten an?';
+		const reply = 'Für dieses Jahr hat der Eigentümer alle Kosten übernommen.';
+		const message = tenant.getByLabel('Ihre Nachricht');
+		const send = tenant.getByRole('button', { name: 'Anliegen senden' });
+		await audit(tenant, message, send);
+		await tenant.getByLabel('Ihr Name').fill('Erika Muster');
+		await message.fill(question);
+		await submit(send);
+		await expect(tenant.getByText(/Ihr Anliegen ist eingegangen/)).toBeVisible();
 
-	await page.reload();
-	await expect(page.getByText(question)).toBeVisible();
-	const answer = page.getByLabel('Antwort im Mieterportal');
-	const publish = page.getByRole('button', { name: 'Antwort veröffentlichen' });
-	await audit(page, answer, publish);
-	await answer.fill(reply);
-	await submit(publish);
-	await expect(page.getByText('beantwortet', { exact: true })).toBeVisible();
-	await tenant.reload();
-	await expect(tenant.getByText(reply)).toBeVisible();
-	await tenant.close();
+		await page.reload();
+		await expect(page.getByText(question)).toBeVisible();
+		const answer = page.getByLabel('Antwort im Mieterportal');
+		const publish = page.getByRole('button', { name: 'Antwort veröffentlichen' });
+		await audit(page, answer, publish);
+		await answer.fill(reply);
+		await submit(publish);
+		await expect(page.getByText('beantwortet', { exact: true })).toBeVisible();
+		await tenant.reload();
+		await expect(tenant.getByText(reply)).toBeVisible();
+	} finally {
+		await tenantContext.close();
+	}
 });

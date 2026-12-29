@@ -42,5 +42,13 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium firefox webkit
+      - timeout-minutes: 10
+        run: npx playwright install --with-deps --only-shell chromium firefox webkit
       - run: npm run test:journeys
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journeys-results
+          path: app/test-results
+          retention-days: 7
