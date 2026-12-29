@@ -110,7 +110,7 @@ Dokumentation = [
   { "anleitungen/dokumente.md" = "Dokumente hochladen, zuordnen und freigeben oder auf der eigenen Instanz aus Paperless-ngx übernehmen" },
   { "anleitungen/benachrichtigungen.md" = "Hinweise zu Fristen und Aufgaben per E-Mail, als Mitteilung auf Handy und Computer oder per Webhook, mit Format und Signatur des Webhooks" },
   { "anleitungen/zugaenge.md" = "Mitverwalter einladen, Lesezugriff vergeben und die Zwei-Faktor-Authentifizierung einrichten" },
-  { "anleitungen/ki-assistenten.md" = "KI-Assistenten wie Claude oder ChatGPT über den MCP-Server anbinden, ihre Rechte und die REST-API" },
+  { "anleitungen/ki-assistenten.md" = "KI-Assistenten wie Gemini, Claude oder ChatGPT über den MCP-Server anbinden, ihre Rechte und die REST-API" },
   { "anleitungen/umziehen.md" = "Mit allen Daten und Dokumenten zwischen app.mietkartei.de und einem eigenen Server umziehen" },
   { "selbst-hosten.md" = "mietkartei im eigenen Cloudflare-Konto, mit Docker oder aus dem Quellcode betreiben" },
 ]
