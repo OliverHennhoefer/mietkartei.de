@@ -13,6 +13,10 @@ python3 -m http.server 8002 --bind 127.0.0.1 --directory dist/homepage
 
 Then open [http://127.0.0.1:8002](http://127.0.0.1:8002). Rebuild the output after changes. Check the page at 1440, 1024 and 390 pixels wide in light and dark mode, that nothing scrolls sideways, and the links.
 
+With the preview running, use `node --test scripts/homepage.test.mjs` in a second terminal at the repository root to check keyboard navigation through the four yearly tasks. The tests use the [app's Playwright and Chromium](../app/README.md). Set `HOMEPAGE_PORT` for a different preview port or `PLAYWRIGHT_CHROMIUM_PATH` for a local Chromium executable.
+
+On desktop, Tab reaches the four buttons under the screenshot. Enter or Space moves focus to the chosen heading, including when reduced motion is enabled. Scrolling updates the current button without moving focus. On smaller screens and without JavaScript, each screenshot appears beside its description or below it and the buttons stay out of the tab order.
+
 ## Files
 
 | Path | Purpose |

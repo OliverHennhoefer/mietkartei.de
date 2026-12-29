@@ -238,21 +238,27 @@ html.has-highlighter .features-steps .feature { display: flex; align-items: cent
 html.has-highlighter .features-steps .feature:first-child,
 html.has-highlighter .features-steps .feature:last-child { min-height: clamp(280px, 44vh, 380px); }
 html.has-highlighter .features-steps .feature:hover { opacity: .82; }
+html.has-highlighter .features-steps .feature:has(:focus-visible) { opacity: 1; }
 html.has-highlighter .features-steps .feature.is-active { opacity: 1; cursor: default; }
 html.has-highlighter .features-steps .feature:nth-of-type(even) .feature-copy { order: 0; }
-html.has-highlighter .features-steps .feature-inline-media { display: none; }
-html.has-highlighter .features-stage { display: block; position: sticky; top: clamp(72px, calc(50vh - 265px), 180px); }
+/* Keep each screenshot description with its text when the visual copy is pinned. */
+@media (width > 900px) {
+  html.has-highlighter .features-steps .feature-inline-media { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+/* On short screens let the preview move up far enough to keep the controls in view. */
+html.has-highlighter .features-stage { display: block; position: sticky; top: min(clamp(72px, 50vh - 265px, 180px), 100vh - 530px); }
 .features-frame { position: relative; aspect-ratio: 16 / 10; }
 .features-screen { position: absolute; inset: 0; margin: 0; opacity: 0; transform: translateY(10px) scale(.992); transition: opacity 340ms ease, transform 420ms cubic-bezier(.22, 1, .36, 1); pointer-events: none; }
 .features-screen.is-active { opacity: 1; transform: none; pointer-events: auto; }
 .features-screen img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
-.features-progress { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 18px; padding-left: 2px; }
+.features-progress:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 18px; padding-left: 2px; }
 .features-progress button { padding: 4px 0 6px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; transition: color 160ms, border-color 160ms; }
 .features-progress button:hover { color: var(--foreground); }
-.features-progress button.is-active { color: var(--foreground); border-bottom-color: var(--highlight); }
+.features-progress button[aria-current="step"] { color: var(--foreground); border-bottom-color: var(--highlight); }
+.features-progress button:focus-visible, .features-steps h3:focus-visible { outline: 2px solid var(--foreground); outline-offset: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .button, html.has-highlighter .features-steps .feature, .features-screen { transition: none; }
+  .button, html.has-highlighter .features-steps .feature, .features-screen, .features-progress button { transition: none; }
 }
 
 @media (max-width: 1200px) {
@@ -273,7 +279,6 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: cl
   html.has-highlighter .features-steps .feature { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; margin-top: 56px; opacity: 1; cursor: default; }
   html.has-highlighter .features-steps .feature:first-child,
   html.has-highlighter .features-steps .feature:last-child { min-height: 0; }
-  html.has-highlighter .features-steps .feature-inline-media { display: block; }
   .feature, .assistant-inner { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .feature { margin-top: 64px; }
   .feature:nth-of-type(even) .feature-copy { order: 0; }
