@@ -57,7 +57,7 @@ Fehlt ein Reiter? Schau bei Objekten, Mietverträgen und unter **Bank** zuerst u
 ### Zugänge, KI und Daten
 
 - [Zugänge verwalten](anleitungen/zugaenge.md), Mitverwalter einladen und die Zwei-Faktor-Authentifizierung einrichten
-- [KI-Assistenten nutzen](anleitungen/ki-assistenten.md) in der App oder mit Claude und ChatGPT über den MCP-Server
+- [KI-Assistenten nutzen](anleitungen/ki-assistenten.md) in der App oder mit Gemini, Claude und ChatGPT über den MCP-Server
 - [Daten und Dokumente exportieren](anleitungen/umziehen.md) und zwischen zwei Installationen umziehen
 
 ## Hilfe und Mitmachen

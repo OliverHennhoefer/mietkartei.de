@@ -1,11 +1,11 @@
 ---
 title: KI-Assistenten anbinden
-description: "Wie du Claude, ChatGPT, Cursor oder einen anderen KI-Assistenten über den MCP-Server von mietkartei an deine Daten anbindest, was er lesen und ändern darf und wie die REST-API funktioniert."
+description: "Wie du Gemini, Claude, ChatGPT, Cursor oder einen anderen KI-Assistenten über den MCP-Server von mietkartei an deine Daten anbindest, was er lesen und ändern darf und wie die REST-API funktioniert."
 ---
 
 # KI-Assistenten anbinden
 
-mietkartei hat einen MCP-Server. Über ihn kann ein KI-Assistent wie Claude oder ChatGPT deine Daten lesen und auf Wunsch einzelne Dinge eintragen. Du kannst dann zum Beispiel fragen:
+mietkartei hat einen MCP-Server. Über ihn kann ein KI-Assistent wie Gemini, Claude oder ChatGPT deine Daten lesen und auf Wunsch einzelne Dinge eintragen. Du kannst dann zum Beispiel fragen:
 
 - „Wer ist mit der Miete im Rückstand, und seit wann?“
 - „Welcher Mieter ist am wenigsten profitabel, und warum?“

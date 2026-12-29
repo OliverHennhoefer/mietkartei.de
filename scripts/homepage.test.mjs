@@ -35,13 +35,12 @@ for (const path of ['/', '/ratgeber/co2-kosten-aufteilen/']) {
 const turnoverDemo = 'https://demo.mietkartei.de/demo?beispiel=mieterwechsel';
 
 for (const [width, height, javaScriptEnabled] of [[320, 764, false], [390, 844, true], [1440, 900, true]]) {
-  test(`the hero offers the example, full demo and pricing at ${width}px`, async (t) => {
+  test(`the hero offers the demo and pricing at ${width}px`, async (t) => {
     const page = await preview(t, { viewport: { width, height }, javaScriptEnabled });
     const hero = page.locator('.hero');
     await page.getByRole('link', { name: 'mietkartei auf GitHub' }).focus();
     for (const [name, href] of [
-      ['Mieterwechsel durchrechnen', turnoverDemo],
-      ['Gesamte Demo öffnen', 'https://demo.mietkartei.de/'],
+      ['Demo ansehen', 'https://demo.mietkartei.de/'],
       ['Gehostet oder selbst betreiben', '/preise/']
     ]) {
       const link = hero.getByRole('link', { name, exact: true });

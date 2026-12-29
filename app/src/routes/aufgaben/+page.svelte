@@ -225,7 +225,7 @@
 			{/if}
 		</p>
 		<p class="muted ai-hint">
-			Tipp: Verbinde <a href="/einstellungen/ki-assistenten">Claude oder ChatGPT</a> mit mietkartei und
+			Tipp: Verbinde <a href="/einstellungen/ki-assistenten">Gemini, Claude oder ChatGPT</a> mit mietkartei und
 			frag dann einfach nach Rückständen, Fristen oder Abrechnungen.
 		</p>
 	</section>

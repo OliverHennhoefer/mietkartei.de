@@ -5,7 +5,7 @@
 ### Die Hausverwaltung von Vermietern für Vermieter.
 
 Mietverwaltung, Bankabgleich und Nebenkostenabrechnung für private Vermieter an einem Ort.<br>
-Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude oder ChatGPT nutzbar.
+Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Gemini, Claude oder ChatGPT nutzbar.
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/OliverHennhoefer/mietkartei.de/app.yml?branch=main&label=Tests)](https://github.com/OliverHennhoefer/mietkartei.de/actions/workflows/app.yml)
 [![Cloudflare Workers](https://img.shields.io/website?url=https%3A%2F%2Fapp.mietkartei.de%2Fhealth&label=Cloudflare%20Workers&logo=cloudflare&logoColor=white&up_message=online&down_message=offline)](https://app.mietkartei.de)
@@ -49,7 +49,7 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Claude 
 - **Dokumente** am Objekt oder Vertrag ablegen und Serienbriefe erstellen.
 - **Aufgaben und Fristen** im Kalender abonnieren und Benachrichtigungen einrichten.
 - Der **KI-Assistent** erklärt Funktionen und ändert Daten nur nach Bestätigung.
-- **Claude und ChatGPT** per MCP-Server, eigene Programme per **REST-API** anbinden.
+- **Gemini, Claude und ChatGPT** per MCP-Server, eigene Programme per **REST-API** anbinden.
 - **Mitverwalter** einladen, Lesezugriff vergeben und Änderungen im Protokoll prüfen.
 - **Excel und CSV importieren**, Daten und Dokumente **als ZIP exportieren**.
 
