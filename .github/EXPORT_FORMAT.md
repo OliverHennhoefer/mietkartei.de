@@ -775,6 +775,32 @@ Kostenart, usually one of the 17 items of § 2 BetrKV.
 | `sortOrder`        | integer              |          |                                                                                                          |
 | `createdAt`        | timestamp (ISO 8601) |          |                                                                                                          |
 
+### `room_plans`
+
+| Field            | Type                                | Required | Description               |
+| ---------------- | ----------------------------------- | -------- | ------------------------- |
+| `id`             | text                                |          |                           |
+| `accountId`      | text                                | yes      | References `accounts.id`. |
+| `unitId`         | text                                | yes      | References `units.id`.    |
+| `validFrom`      | text                                | yes      |                           |
+| `sharedKey`      | `area`, `equal`, `persons`, `fixed` | yes      |                           |
+| `costKey`        | `area`, `equal`, `persons`, `fixed` | yes      |                           |
+| `shares`         | text                                | yes      |                           |
+| `vacancyPersons` | integer                             | yes      |                           |
+
+### `room_agreements`
+
+| Field        | Type                                        | Required | Description                      |
+| ------------ | ------------------------------------------- | -------- | -------------------------------- |
+| `id`         | text                                        |          |                                  |
+| `accountId`  | text                                        | yes      | References `accounts.id`.        |
+| `leaseId`    | text                                        | yes      | References `leases.id`.          |
+| `categoryId` | text                                        | yes      | References `cost_categories.id`. |
+| `validFrom`  | text                                        | yes      |                                  |
+| `costKey`    | `plan`, `area`, `equal`, `persons`, `fixed` | yes      |                                  |
+| `share`      | integer                                     |          |                                  |
+| `billing`    | `contract`, `flat`, `prepayment`            | yes      |                                  |
+
 ### `insurance_policies`
 
 Versicherung of a property. It renews every year on `renewalDate` (Hauptfälligkeit) until `endDate`; the notice deadline before each renewal is computed in deadlines.ts.
