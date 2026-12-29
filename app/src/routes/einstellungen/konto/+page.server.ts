@@ -13,7 +13,7 @@ import {
 	getBillingAccount,
 	subscriptionRuns
 } from '#lib/server/billing.ts';
-import { createDemoData, isEmptyAccount } from '#lib/server/demo.ts';
+import { createDemoData, DEMO_DESCRIPTION, isEmptyAccount } from '#lib/server/demo.ts';
 import { accessEndedMail, leaveAccount, listAccountUsers } from '#lib/server/invitations.ts';
 import { sendMailInBackground } from '#lib/server/mail.ts';
 import {
@@ -42,7 +42,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const isOwner = user.role === 'owner';
 	return {
 		isOwner,
-		canLoadDemo: isOwner && (await isEmptyAccount(locals.db, user.accountId)),
+		demoDescription:
+			isOwner && (await isEmptyAccount(locals.db, user.accountId)) ? DEMO_DESCRIPTION : null,
 		subscriptionRuns:
 			isOwner &&
 			billingEnabled() &&

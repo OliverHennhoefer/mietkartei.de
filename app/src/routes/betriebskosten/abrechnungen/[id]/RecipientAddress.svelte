@@ -2,7 +2,7 @@
 	import { formatDate } from '#lib/dates.ts';
 	import type { StatementRecipient } from '#lib/domain/statement-recipient.ts';
 	import Icon from '#lib/components/Icon.svelte';
-	import RecipientSpelling from './RecipientSpelling.svelte';
+	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 
 	let {
 		recipient,

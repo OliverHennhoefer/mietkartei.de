@@ -23,6 +23,19 @@ Die gezahlten Vorauszahlungen liest mietkartei aus dem Mietkonto. Wenn du deine 
 
 Hast du die letzte Abrechnung mit dem kostenlosen Rechner erstellt und dort als Datei gespeichert, übernimmst du sie unter **Einstellungen → Datenübernahme → Abrechnung aus dem kostenlosen Rechner**. mietkartei legt daraus das Objekt mit seinen Einheiten an, dazu die Mieter, die Mietverträge, die Belege mit ihren Umlageschlüsseln und die Verbräuche als Zählerstände. Die Abrechnung erscheint als Entwurf und rechnet dasselbe wie der Rechner. Die Mietkonten beginnen mit dem laufenden Monat. Die Kaltmiete trägst du im Mietvertrag nach.
 
+### Eichfrist eines Zählers prüfen
+
+Im Objekt unter **Zähler** kannst du beim Anlegen oder unter **Stände → Bearbeiten** für jeden Gebäude- und Wohnungszähler eine Frist hinterlegen.
+
+- **Eichfrist laut Nachweis bis** übernimmt das genaue Datum aus den Unterlagen. Es hat Vorrang, auch bei einer [Verlängerung durch Stichproben](https://www.gesetze-im-internet.de/messev/__35.html) oder einem vorzeitigen Ende.
+- **Regelfrist ab** nutzt du für einen Vorschlag, wenn du den Fristbeginn bei einem üblichen Kalt- oder Warmwasserzähler in m³ oder einem Wärmezähler in kWh oder MWh kennst. Bei einem neuen, konformitätsbewerteten Zähler gilt das Jahr des Inverkehrbringens. Dafür wird das Kennzeichnungsjahr vermutet. Bei einer rechtzeitigen Nacheichung zählt das Eichjahr. Das Einbaujahr allein reicht nicht.
+
+Trägt ein Warmwasserzähler die Kennzeichnung **M22** und wurde er erst 2024 eingebaut, ergibt sich im Regelfall aus 2022 der Vorschlag **31.12.2028**. Die sechs Jahre enden zum Jahresende ([§ 37 MessEG](https://www.gesetze-im-internet.de/messeg/__37.html), [§ 34 Abs. 1 und 2 MessEV](https://www.gesetze-im-internet.de/messev/__34.html) und [Anlage 7 Nr. 5.5.1, 5.5.2 und 7.1](https://www.gesetze-im-internet.de/messev/anlage_7.html)).
+
+Vorschläge gibt es ab 2022. Für 2021 fehlt bei einer bloßen Jahresangabe der genaue Tag zur Einordnung der Änderung vom 3. November 2021. Frage bei älteren oder besonderen Geräten, verspäteter Eichung oder unklarem Fristbeginn den Messdienst nach dem genauen Fristende. Für Heizkostenverteiler am Heizkörper gilt diese Regelfrist nicht.
+
+Unter **Termine & Fristen → Fristen** führt **Eichfrist prüfen** zum Zähler. Wähle **Alle**, um auch spätere Termine zu sehen. [Erinnerungen](benachrichtigungen.md) lassen sich verschieben oder ausblenden. Die Frist am Zähler und eigene Aufgaben bleiben dabei unverändert. Leerst du beide Felder, entfällt die Erinnerung. Beim Austausch erfasst du den Ausbau und legst den neuen Zähler mit eigenen Angaben an. Die alten Zählerstände und Abrechnungen bleiben erhalten.
+
 ## 1. Umlageschlüssel prüfen
 
 Für Heizung und Warmwasser ist jeweils ein Schlüssel nach Verbrauch und Fläche (70/30) voreingestellt. Bei einer **verbundenen Heizungs- und Warmwasserversorgung** wählst du im Beleg den Heizschlüssel und trennst die Kosten später im Entwurf. Liegen fertige Beträge vom Messdienst vor, wählst du **Beträge je Einheit**.
@@ -86,7 +99,7 @@ Dabei gilt:
 - **Tagesgenau:** Zieht ein Mieter im Mai aus, trägt er die Kosten bis zu seinem Auszugstag, der Nachmieter ab seinem Einzug. Steht die Wohnung dazwischen leer, trägst du diesen Anteil selbst.
 - **Personen über die Zeit:** Ändert sich die Personenzahl im Jahr, rechnet mietkartei mit Personentagen.
 - **CO₂-Kosten:** Bei Heizöl und Erdgas teilt mietkartei die CO₂-Kosten nach dem Stufenmodell des CO₂-Kostenaufteilungsgesetzes auf. Mehr dazu steht im Artikel [CO₂-Kosten aufteilen](https://mietkartei.de/ratgeber/co2-kosten-aufteilen/).
-- **Hinweise:** Fehlen Zählerstände, ist der Verbrauchsanteil der Heizkosten ungewöhnlich oder droht die Abrechnungsfrist abzulaufen, zeigt der Entwurf einen Hinweis mit einem Link zur Stelle, an der du es behebst. Hast du einen Hinweis geprüft, blendest du ihn mit dem x aus; das gilt nur für dich und bis sich der Hinweis ändert. Hinweise, die die Freigabe blockieren, haben kein x.
+- **Hinweise** führen dich zum Beispiel direkt zum fehlenden Zählerstand. Mit dem x blendest du einen geprüften Hinweis nur für dich aus. Das gilt auch bei einer Korrektur für dasselbe Objekt und denselben Zeitraum. Ändert sich nur der Wortlaut, bleibt der Hinweis ausgeblendet. Ändert sich der geprüfte Wert oder betrifft der Hinweis einen anderen Mietvertrag, siehst du ihn wieder. Mit **wieder anzeigen** holst du ausgeblendete Hinweise zurück. Was die Freigabe blockiert, bleibt immer sichtbar.
 - **Vergleich mit dem Mieterbund:** Liegt eine Kostenart je m² und Monat bei mehr als dem Doppelten des Werts aus dem Betriebskostenspiegel des Deutschen Mieterbunds, nennt der Entwurf beide Werte, etwa „Hauswart: 0,54 € je m² und Monat, der Betriebskostenspiegel nennt 0,21 €“. Das ist kein Fehler, aber die Stelle, nach der Mieter zuerst fragen. Die Grundsteuer ist ausgenommen, sie hängt am Hebesatz der Gemeinde.
 - **WG-Zimmer:** Bei einzeln vermieteten Zimmern einer Wohnung zählt die Wohnung im Haus einmal; ihren Anteil teilst du über die hinterlegte Zimmerverteilung auf Verträge und Leerstand auf. Heiz- und Verbrauchskosten erfordern zusätzlich dokumentierte [Nachweise je Zimmer](mietvertrag.md#heizkosten-warmwasser-und-nachweise). Details stehen unter [Betriebskosten auf Zimmer verteilen](mietvertrag.md#betriebskosten-auf-zimmer-verteilen).
 
@@ -146,6 +159,8 @@ Die Freigabe verschickt nichts. Lade die PDFs herunter und stell sie deinen Miet
 Erfasst du den Zugang erst nach der Abrechnungsfrist, trägst du das tatsächliche Datum selbst ein. Bei einer verspäteten Zustellung prüfst und bestätigst du die Auswirkung auf das Mietkonto. Geht eine Korrektur erst nach Fristablauf zu, bleibt in der Regel die letzte rechtzeitig zugestellte Fassung die Obergrenze für die Nachzahlung. Ein dort ausgewiesenes Guthaben bleibt mindestens in dieser Höhe erhalten. War das Datum falsch, kannst du es an der aktuellen Fassung berichtigen. Das Änderungsprotokoll hält die Berichtigung fest. Die ursprüngliche Buchung und ihr Storno bleiben im Mietkonto nachvollziehbar.
 
 Ein neu abgerufenes PDF und ein etwaiger GiroCode berücksichtigen den verbleibenden Anspruch. Bereits heruntergeladene Dokumente ändern sich dadurch nicht. Prüfe vor dem erneuten Versand die aktuelle Fassung.
+
+Am Dateinamen erkennst du Objekt, Einheit und Abrechnungszeitraum. Bei einem Mieterwechsel zeigt dir der Nutzungszeitraum, welches PDF zu welchem Mietvertrag gehört. Die Kennung hinter der Versionsnummer bleibt gleich, auch wenn sich die Nachzahlung durch eine verspätete Zustellung ändert. Die erste Korrektur der Abrechnung trägt `V2` und erhält eine neue Kennung.
 
 Ein Guthaben steht nach der Freigabe als Gutschrift auf dem Mietkonto. Verrechnet der Mieter es mit der nächsten Miete, ist nichts weiter zu tun. Überweist du es ihm, ordnest du die Überweisung unter **Bank** als Miete seinem Mietvertrag zu; mietkartei schlägt den Vertrag vor, wenn der Betrag genau dem Guthaben entspricht. Ohne Kontoauszüge buchst du sie im Mietkonto unter **Zahlung buchen** als Rückzahlung.
 

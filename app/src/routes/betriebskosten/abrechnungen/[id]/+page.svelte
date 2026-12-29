@@ -32,7 +32,7 @@
 	import LeaseResults from './LeaseResults.svelte';
 	import LeaseSummary from './LeaseSummary.svelte';
 	import RecipientAddress from './RecipientAddress.svelte';
-	import RecipientSpelling from './RecipientSpelling.svelte';
+	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 	import PaymentReview from './PaymentReview.svelte';
 	import type { PageProps } from './$types';
 
@@ -741,7 +741,10 @@
 
 		{#if !draft && frozen}
 			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
-			<div class="row between lease-actions">
+			<div id="zustellung-{lease.leaseId}" class="row between lease-actions" tabindex="-1">
+				{#if !view.superseded}
+					<h4>Zustellung · {identity}</h4>
+				{/if}
 				<span class="row">
 					<PreviewLink
 						class="button secondary small"
@@ -1090,8 +1093,17 @@
 		font-size: var(--text-lg);
 	}
 	.lease-actions {
+		scroll-margin-block-start: var(--header-height);
 		border-top: 1px solid var(--color-border);
 		padding-top: 0.75rem;
+	}
+	.lease-actions h4 {
+		flex-basis: 100%;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.lease-actions:not(:target) h4 {
+		display: none;
 	}
 	.deliver label {
 		font-weight: 400;

@@ -2,6 +2,7 @@
 	import CreateButton from '#lib/components/CreateButton.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
+	import { tick } from 'svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -27,11 +28,16 @@
 	// request (the server refuses a second assignment anyway).
 	let pending = $state<string | null>(null);
 	function submitting(id: string): SubmitFunction {
-		return () => {
+		return ({ cancel }) => {
+			if (pending === id) return cancel();
 			pending = id;
-			return async ({ update }) => {
+			return async ({ update, result, formElement }) => {
 				try {
 					await update();
+					if (result.type === 'failure') {
+						await tick();
+						formElement.querySelector<HTMLElement>('#booking-error')?.focus();
+					}
 				} finally {
 					pending = null;
 				}
@@ -61,6 +67,21 @@
 	const otherErrors = $derived(
 		form && 'otherErrors' in form ? (form.otherErrors as Record<string, string>) : undefined
 	);
+
+	// A native POST lands on the first invalid field via its fragment. Enhanced posts focus
+	// that same field after the row and its booking mode have been shown.
+	function fieldError(
+		transaction: Transaction,
+		issues: Record<string, string> | undefined,
+		field: string
+	) {
+		if (formId !== transaction.id || !issues?.[field]) return {};
+		return {
+			'aria-invalid': 'true' as const,
+			id: Object.keys(issues)[0] === field ? 'booking-error' : undefined
+		};
+	}
+
 	const leases = $derived(new Map(data.leases.map((lease) => [lease.id, lease])));
 	const contraAccounts = $derived(
 		new Map(data.contraAccounts.map((account) => [account.id, account]))
@@ -91,7 +112,7 @@
 
 	/** The lease preselected in a row: what was typed before an error, else the suggestion. */
 	function preselected(transaction: (typeof data.transactions)[number]): string {
-		if (formId === transaction.id && values?.leaseId) return values.leaseId;
+		if (formId === transaction.id && values?.leaseId !== undefined) return values.leaseId;
 		return transaction.suggestion?.leaseId ?? '';
 	}
 
@@ -218,6 +239,27 @@
 		return leadingForm(transaction);
 	}
 
+	/** Show possible duplicates first, before suggesting a new booking on a phone. */
+	function bookingHint(transaction: Transaction): string {
+		if (transaction.handEntries.length) return 'Schon von Hand erfasst?';
+		const contra = suggestedContra(transaction);
+		if (contra) return `Vorschlag: ${contra.label}`;
+		const suggestion = transaction.suggestion;
+		if (suggestion) {
+			return `Vorschlag: ${leases.get(suggestion.leaseId)?.label ?? suggestionSourceLabels[suggestion.source]}`;
+		}
+		if (transaction.costItemSuggestions.length) {
+			return pluralize(
+				transaction.costItemSuggestions.length,
+				'passender Beleg',
+				'passende Belege'
+			);
+		}
+		return transaction.expensePreset
+			? `Wie zuletzt: ${expenseCategoryLabels[transaction.expensePreset.category]}`
+			: '';
+	}
+
 	/** The choices of an open row; their words follow the direction of the money. */
 	function bookingModes(transaction: Transaction): { mode: Mode; label: string }[] {
 		const incoming = transaction.amount > 0;
@@ -306,17 +348,14 @@
 {#snippet rentForm(transaction: Transaction)}
 	<form
 		method="POST"
-		action={action('assign')}
+		action="{action('assign')}#booking-error"
 		class="assign rent"
 		use:enhance={submitting(transaction.id)}
 	>
 		<input type="hidden" name="id" value={transaction.id} />
 		<label>
 			Mietvertrag
-			<select
-				name="leaseId"
-				aria-invalid={formId === transaction.id && errors?.leaseId ? 'true' : undefined}
-			>
+			<select name="leaseId" {...fieldError(transaction, errors, 'leaseId')}>
 				<option value="" selected={preselected(transaction) === ''}>– bitte wählen –</option>
 				{#each data.leases as lease (lease.id)}
 					<option value={lease.id} selected={preselected(transaction) === lease.id}>
@@ -347,6 +386,7 @@
 				<input
 					type="month"
 					name="rentPeriod"
+					{...fieldError(transaction, errors, 'rentPeriod')}
 					value={formId === transaction.id
 						? rowValue(transaction, 'rentPeriod')
 						: (namedRentPeriod(transaction.purpose, transaction.bookingDate) ?? '')}
@@ -373,10 +413,7 @@
 				<div class="split-fields">
 					<label>
 						Zweiter Mietvertrag
-						<select
-							name="splitLeaseId"
-							aria-invalid={formId === transaction.id && errors?.splitLeaseId ? 'true' : undefined}
-						>
+						<select name="splitLeaseId" {...fieldError(transaction, errors, 'splitLeaseId')}>
 							<option value="" selected={rowValue(transaction, 'splitLeaseId') === ''}>
 								– keine Aufteilung –
 							</option>
@@ -397,6 +434,7 @@
 						Betrag erster Vertrag
 						<input
 							name="amount"
+							{...fieldError(transaction, errors, 'amount')}
 							inputmode="decimal"
 							defaultValue={rowValue(transaction, 'amount')}
 							placeholder={formatCents(Math.abs(transaction.amount))}
@@ -409,6 +447,7 @@
 						Betrag zweiter Vertrag
 						<input
 							name="splitAmount"
+							{...fieldError(transaction, errors, 'splitAmount')}
 							inputmode="decimal"
 							defaultValue={rowValue(transaction, 'splitAmount')}
 							placeholder="0"
@@ -426,7 +465,7 @@
 {#snippet expenseForm(transaction: Transaction)}
 	<form
 		method="POST"
-		action={action('expense')}
+		action="{action('expense')}#booking-error"
 		class="assign"
 		use:enhance={submitting(transaction.id)}
 	>
@@ -440,9 +479,7 @@
 				<select
 					name="contraAccountId"
 					onchange={applyContraAccount}
-					aria-invalid={formId === transaction.id && expenseErrors?.contraAccountId
-						? 'true'
-						: undefined}
+					{...fieldError(transaction, expenseErrors, 'contraAccountId')}
 				>
 					<option value="" selected={expenseValue(transaction, 'contraAccountId') === ''}>
 						– ohne –
@@ -468,10 +505,7 @@
 		</div>
 		<label>
 			Kategorie
-			<select
-				name="category"
-				aria-invalid={formId === transaction.id && expenseErrors?.category ? 'true' : undefined}
-			>
+			<select name="category" {...fieldError(transaction, expenseErrors, 'category')}>
 				<option value="" selected={expenseValue(transaction, 'category') === ''}>
 					– bitte wählen –
 				</option>
@@ -487,10 +521,7 @@
 		</label>
 		<label>
 			Betrifft
-			<select
-				name="scope"
-				aria-invalid={formId === transaction.id && expenseErrors?.scope ? 'true' : undefined}
-			>
+			<select name="scope" {...fieldError(transaction, expenseErrors, 'scope')}>
 				<option value="" selected={expenseValue(transaction, 'scope') === ''}>
 					– bitte wählen –
 				</option>
@@ -521,10 +552,7 @@
 			{@const chosen = costItemValue(transaction)}
 			<label>
 				Bezahlt den Beleg
-				<select
-					name="costItemId"
-					aria-invalid={formId === transaction.id && expenseErrors?.costItemId ? 'true' : undefined}
-				>
+				<select name="costItemId" {...fieldError(transaction, expenseErrors, 'costItemId')}>
 					<option value="" selected={chosen === ''}>– keinen –</option>
 					{#each transaction.costItemSuggestions as item (item.id)}
 						<option value={item.id} selected={chosen === item.id}>
@@ -542,9 +570,7 @@
 				Dienstleister
 				<select
 					name="serviceProviderId"
-					aria-invalid={formId === transaction.id && expenseErrors?.serviceProviderId
-						? 'true'
-						: undefined}
+					{...fieldError(transaction, expenseErrors, 'serviceProviderId')}
 				>
 					<option value="" selected={expenseValue(transaction, 'serviceProviderId') === ''}>
 						Unbekannt
@@ -567,7 +593,14 @@
 			>
 		</div>
 		<!-- Spread open only when true so hydration does not fold back a click made before JS loads. -->
-		<details class="split" {...splitValue(transaction, 1, 'Target') !== '' ? { open: true } : {}}>
+		<details
+			class="split"
+			{...splitValue(transaction, 1, 'Target') !== '' ||
+			(formId === transaction.id &&
+				Object.keys(expenseErrors ?? {}).some((key) => key.startsWith('split')))
+				? { open: true }
+				: {}}
+		>
 			<summary>Auf mehrere Konten aufteilen? Etwa Hausgeld oder Darlehensrate</summary>
 			<p class="muted small hint">
 				Trage die weiteren Teile ein, etwa die Rücklage oder die Tilgung. Der Rest bleibt auf dem
@@ -579,12 +612,7 @@
 				<div class="split-fields">
 					<label>
 						Teil {index + 1}
-						<select
-							name={targetField}
-							aria-invalid={formId === transaction.id && expenseErrors?.[targetField]
-								? 'true'
-								: undefined}
-						>
+						<select name={targetField} {...fieldError(transaction, expenseErrors, targetField)}>
 							<option value="" selected={splitValue(transaction, index, 'Target') === ''}>
 								– kein weiterer Teil –
 							</option>
@@ -622,9 +650,7 @@
 							inputmode="decimal"
 							defaultValue={splitValue(transaction, index, 'Amount')}
 							placeholder="0"
-							aria-invalid={formId === transaction.id && expenseErrors?.[amountField]
-								? 'true'
-								: undefined}
+							{...fieldError(transaction, expenseErrors, amountField)}
 						/>
 						{#if formId === transaction.id && expenseErrors?.[amountField]}
 							<span class="error">{expenseErrors[amountField]}</span>
@@ -639,7 +665,7 @@
 				name="description"
 				maxlength="200"
 				defaultValue={expenseDescription(transaction)}
-				aria-invalid={formId === transaction.id && expenseErrors?.description ? 'true' : undefined}
+				{...fieldError(transaction, expenseErrors, 'description')}
 			/>
 			{#if formId === transaction.id && expenseErrors?.description}
 				<span class="error">{expenseErrors.description}</span>
@@ -652,7 +678,7 @@
 {#snippet otherForm(transaction: Transaction)}
 	<form
 		method="POST"
-		action={action('other')}
+		action="{action('other')}#booking-error"
 		class="assign"
 		use:enhance={submitting(transaction.id)}
 	>
@@ -660,12 +686,7 @@
 		<div class="field">
 			<label>
 				Gegenkonto
-				<select
-					name="contraAccountId"
-					aria-invalid={formId === transaction.id && otherErrors?.contraAccountId
-						? 'true'
-						: undefined}
-				>
+				<select name="contraAccountId" {...fieldError(transaction, otherErrors, 'contraAccountId')}>
 					<option value="" selected={otherValue(transaction, 'contraAccountId') === ''}>
 						– nach Art –
 					</option>
@@ -689,10 +710,7 @@
 		</div>
 		<label>
 			Art (ohne Gegenkonto)
-			<select
-				name="kind"
-				aria-invalid={formId === transaction.id && otherErrors?.kind ? 'true' : undefined}
-			>
+			<select name="kind" {...fieldError(transaction, otherErrors, 'kind')}>
 				<option value="" selected={otherValue(transaction, 'kind') === ''}>– bitte wählen –</option>
 				{#each otherKindEntries as [value, label] (value)}
 					<option {value} selected={otherValue(transaction, 'kind') === value}>{label}</option>
@@ -705,7 +723,7 @@
 		{#if properties.length > 0}
 			<label>
 				Objekt
-				<select name="propertyId">
+				<select name="propertyId" {...fieldError(transaction, otherErrors, 'propertyId')}>
 					<option value="" selected={otherValue(transaction, 'propertyId') === ''}>
 						– keins –
 					</option>
@@ -773,7 +791,7 @@
 		{/each}
 	</nav>
 	{#if data.bankAccounts.length > 1}
-		<form method="GET" class="row">
+		<form method="GET" class="row account-filter">
 			{#if data.status !== 'unmatched'}<input
 					type="hidden"
 					name="status"
@@ -934,10 +952,27 @@
 
 				{#if transaction.status === 'unmatched'}
 					{@const mode = bookingMode(transaction)}
-					<!-- What the money was is chosen first, always visible: rent or deposit, an expense or
-					     refund, or something else (private, interest, taxes on income). The choice is a
-					     radio group that shows its form by CSS, so it works without JavaScript too. -->
-					<div class="work">
+					<!-- A named disclosure selects one row on phones, even without JS. Keep the forms
+					     beside it so they can stay visible on desktop and retain input when switching rows. -->
+					<details
+						class="booking"
+						name="booking"
+						{...(formId ?? data.transactionId) === transaction.id ? { open: true } : {}}
+					>
+						<summary aria-controls="booking-{transaction.id}">
+							Zuordnung prüfen
+							<span class="visually-hidden">
+								{transaction.counterpartName} · {formatDate(transaction.bookingDate)} · {formatCents(
+									transaction.amount
+								)}
+							</span>
+							<span class="muted small preview">{bookingHint(transaction)}</span>
+						</summary>
+						{#if transaction.counterpartIban}
+							<span class="muted small">{formatIban(transaction.counterpartIban)}</span>
+						{/if}
+					</details>
+					<div class="work" id="booking-{transaction.id}">
 						{#if transaction.handEntries.length > 0}
 							<div class="hand-entries">
 								<p class="small">
@@ -1081,8 +1116,8 @@
 		justify-self: end;
 		font-weight: 500;
 	}
-	/* A long account name is cut, whole on hover: the amounts stay one column. */
-	/* On a phone the account shares the date's line, at its right end. */
+	/* A long account name is cut on desktop, whole on hover. On a phone it wraps
+	   at the right end of the date's line. */
 	.account {
 		grid-area: date;
 		justify-self: end;
@@ -1095,6 +1130,14 @@
 	.trailing-action {
 		grid-area: action;
 		margin-top: 0.5rem;
+	}
+	.account-filter,
+	.account-filter label {
+		min-width: 0;
+		max-width: 100%;
+	}
+	.booking {
+		display: none;
 	}
 	/* What to do with an open transaction: a quiet panel under its row. */
 	.work {
@@ -1109,7 +1152,7 @@
 	.assign {
 		display: grid;
 		gap: 0.5rem;
-		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
 		align-items: start;
 	}
 	/* The description is free text: it takes the whole width, the selects share a line. */
@@ -1124,7 +1167,7 @@
 	.split-fields {
 		display: grid;
 		gap: 0.5rem;
-		grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
 		margin-top: 0.5rem;
 	}
 	.preset,
@@ -1223,6 +1266,63 @@
 	}
 	nav a[aria-current='page'] {
 		font-weight: 600;
+	}
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
+		.account-filter,
+		.account-filter label.inline {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			width: 100%;
+		}
+		@container (width < 52rem) {
+			.line {
+				grid-template-areas:
+					'status who amount'
+					'. purpose purpose'
+					'. date date'
+					'. assignments assignments'
+					'. action action';
+			}
+			.who {
+				display: contents;
+			}
+			.who strong {
+				grid-area: who;
+			}
+			.purpose {
+				grid-area: purpose;
+			}
+			.account {
+				white-space: normal;
+				text-align: right;
+			}
+		}
+		/* Keep the selected summary in view when a taller form above it closes. */
+		.transaction:not(:focus-within) {
+			overflow-anchor: none;
+		}
+		.booking {
+			display: block;
+		}
+		.booking summary {
+			font-weight: 600;
+			cursor: pointer;
+		}
+		.preview {
+			display: block;
+			margin-left: 1.375rem;
+			font-weight: 400;
+		}
+		.booking:not([open]) + .work {
+			display: none;
+		}
+		.work {
+			grid-template-columns: minmax(0, 1fr);
+			margin-top: 0.25rem;
+		}
+		.mode span {
+			white-space: normal;
+		}
 	}
 	@container (min-width: 52rem) {
 		.line {
