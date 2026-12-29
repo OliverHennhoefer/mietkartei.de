@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import type { HintIdentity } from '../domain/hints';
 import { sha256Hex } from '../encoding';
 import type { SessionUser } from './auth';
 import type { Database } from './db';
@@ -7,8 +8,7 @@ import { dismissedHints } from './db/schema';
 
 // Hinweise a user closes with their x: the checks of a Nebenkostenabrechnung, a Hausgeldabrechnung
 // or a Steuerübersicht that are worth a look but not wrong as such. Closing one only hides it for
-// that user. A Hinweis is known by where it stands and its text, so it shows again once its text
-// changes, e.g. with another amount. Hinweise that block an approval cannot be closed.
+// that user. Hinweise that block an approval cannot be closed.
 
 /**
  * Keys one post may close or show again: "wieder anzeigen" sends every closed Hinweis of a box at
@@ -18,6 +18,8 @@ export const MAX_HINT_KEYS = 1000;
 
 const KEY = /^[0-9a-f]{64}$/;
 
+type HintSource = { message: string; blocking?: boolean; identity?: HintIdentity };
+
 /** A Hinweis as the pages get it: with its key and whether the user closed it. */
 export type Hint<T> = T & { key: string; dismissed: boolean };
 
@@ -26,8 +28,15 @@ export function isHintKey(value: unknown): value is string {
 	return typeof value === 'string' && KEY.test(value);
 }
 
-/** The key of a Hinweis: the SHA-256 of its place (e.g. "steuer:<property>:2025") and text. */
-export function hintKey(scope: string, message: string): Promise<string> {
+/**
+ * Keep the original text key for older frozen statements, Hausgeld and Steuer. Never look up
+ * that key for a new finding: an old dismissal cannot tell two equal messages apart.
+ */
+export function hintKey(scope: string, hint: string | HintSource): Promise<string> {
+	if (typeof hint !== 'string' && hint.identity) {
+		return sha256Hex(JSON.stringify(['hint-v1', scope, hint.identity]));
+	}
+	const message = typeof hint === 'string' ? hint : hint.message;
 	return sha256Hex(`${scope}\n${message}`);
 }
 
@@ -37,26 +46,23 @@ export function statementHintScope(propertyId: string, periodStart: string): str
 }
 
 /**
- * The Hinweise of one place with their keys, marked as the user closed them. A text that comes
- * twice is shown once.
+ * The Hinweise of one place with their keys, marked as the user closed them. Repeat findings
+ * appear once, with a blocking version taking precedence.
  */
-export async function withDismissals<T extends { message: string; blocking?: boolean }>(
+export async function withDismissals<T extends HintSource>(
 	db: Database,
 	userId: string,
 	scope: string,
 	hints: readonly T[]
 ): Promise<Hint<T>[]> {
-	const byMessage = new Map<string, T>();
-	for (const hint of hints) {
-		const known = byMessage.get(hint.message);
-		if (!known || (hint.blocking && !known.blocking)) byMessage.set(hint.message, hint);
-	}
-	const keyed = await Promise.all(
-		[...byMessage.values()].map(async (hint) => ({
-			...hint,
-			key: await hintKey(scope, hint.message)
-		}))
-	);
+	const keys = await Promise.all(hints.map((hint) => hintKey(scope, hint)));
+	const byKey = new Map<string, T>();
+	hints.forEach((hint, index) => {
+		const key = keys[index];
+		const known = byKey.get(key);
+		if (!known || (hint.blocking && !known.blocking)) byKey.set(key, hint);
+	});
+	const keyed = [...byKey].map(([key, hint]) => ({ ...hint, key }));
 	const closable = keyed.filter((hint) => !hint.blocking).map((hint) => hint.key);
 	const rows = await selectInChunks(closable, (keys) =>
 		db

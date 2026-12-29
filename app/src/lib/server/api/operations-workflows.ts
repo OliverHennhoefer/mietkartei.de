@@ -1,6 +1,8 @@
 import { matchingFieldIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
+import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
+import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
@@ -278,8 +280,7 @@ const ledgerOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'create_tenant_portal_link',
-		description:
-			'Creates the link to the Mieterportal of a lease, where the tenants see shared documents and report meter readings and damage. Answers linkUrl; an older link stops working.',
+		description: `Creates the link to the Mieterportal of a lease, where tenants see shared documents and report meter readings and damage. Returns linkUrl and replaces any earlier link. Refused after the last day of access, ${PORTAL_MONTHS_AFTER_END} months after the lease ends.`,
 		path: '/leases/{id}/portal',
 		fields: { id: leaseId },
 		required: ['id'],
@@ -398,7 +399,14 @@ const meterFields: Record<string, ActionField> = {
 	serialNumber: text('Serial number.', 100),
 	unit: text('Unit of the readings, e.g. "m³", "kWh".', 20),
 	location: text('Where it is.'),
-	installedAt: date('Day it was installed.')
+	installedAt: date('Day it was installed.'),
+	calibrationYear: integer(
+		'Confirmed regular start year from marking, market placement or verification for ordinary water (m³) or heat meters (kWh, MWh) only. Never infer from installation. Omit for allocators, exceptions or uncertainty.',
+		regularCalibration2021.firstYear
+	),
+	calibrationDueDate: date(
+		'Individual end of the Eichfrist as documented. Overrides the suggested date.'
+	)
 };
 
 const policyFields: Record<string, ActionField> = {
@@ -608,7 +616,7 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'approve_statement',
 		description:
-			'Approves a draft statement: its results are booked on the Mietkonten and the letters are ready. A statement later than twelve months after the period (§ 556 Abs. 3 BGB) needs lateApprovalJustified. Drafts with custom heating or room-level evidence must be approved in the web UI after review.',
+			'Approves a draft statement, books the results on the Mietkonten and prepares the letters. Review and approve drafts with custom heating settings or room-level evidence in the web UI only. Late residential claims are capped (§ 556 Abs. 3 BGB) unless the landlord documents why the delay was beyond their control and sets lateApprovalJustified.',
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),
@@ -735,13 +743,28 @@ const propertyOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_meter',
-		description: `Changes a meter (Zähler). ${KEEP}`,
+		description:
+			'Changes a meter (Zähler). Omitted fields keep their values. Use resetCalibration to clear the year and individual deadline together.',
 		path: '/meters/{id}',
-		fields: { ...meterField, ...meterFields },
+		fields: {
+			...meterField,
+			...meterFields,
+			resetCalibration: flag('Clear both calibration fields.')
+		},
 		required: ['id'],
 		...meterRoute,
 		action: 'updateMeter',
-		current: ({ db, caller }, input) => getMeter(db, caller.user.accountId, String(input.id))
+		extraForm: (input) =>
+			input.resetCalibration ? { calibrationYear: '', calibrationDueDate: '' } : {},
+		current: ({ db, caller }, input) => {
+			if (input.resetCalibration && (input.calibrationYear || input.calibrationDueDate))
+				throw new ApiError(
+					400,
+					'invalid_input',
+					'Reset the calibration or supply new values in separate requests.'
+				);
+			return getMeter(db, caller.user.accountId, String(input.id));
+		}
 	}),
 	pageOperation({
 		name: 'update_meter_reading',

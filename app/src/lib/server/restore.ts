@@ -1,7 +1,8 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { monthlyInterest } from '../domain/loans';
-import { addMonths, isIsoDate, isIsoMonth } from '../dates';
+import { addMonths, isIsoDate, isIsoMonth, today } from '../dates';
+import { calibrationYearError } from '../domain/meter-calibration';
 import { canSpread } from '../domain/tax-allocation';
 import { cappingPercents } from '../domain/comparative-rent';
 import { storedMimeType } from '../domain/documents';
@@ -280,6 +281,17 @@ function malformedFields(tables: ExportTables): string[] {
 				malformed.push(`${name}.${key}`);
 			}
 		}
+	}
+	const date = today();
+	for (const row of tables.meters ?? []) {
+		if (calibrationYearError(row.calibrationYear, row.kind, row.unit, date))
+			malformed.push('meters.calibrationYear');
+		if (
+			typeof row.calibrationYear === 'number' &&
+			typeof row.calibrationDueDate === 'string' &&
+			row.calibrationDueDate < `${row.calibrationYear}-01-01`
+		)
+			malformed.push('meters.calibrationDueDate');
 	}
 	for (const row of tables.loans ?? []) {
 		if (typeof row.principal !== 'number' || row.principal < 1 || row.principal > 100_000_000_00)

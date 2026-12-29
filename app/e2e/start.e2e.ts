@@ -6,8 +6,8 @@ import { seedLease, seedRows } from './seed';
 
 // The start page is Aufgaben: reminders in the task list link the arrears, the open bank
 // transactions and the vacant units. Other tests share the owner's account, so the test reads
-// the list, seeds, and asserts the exact increase. The first seed (a bank account and a lease that
-// starts next month) makes sure the first-run checklist is gone even when this file runs alone.
+// the list, seeds, and asserts the exact increase. A lease that starts next month makes sure
+// the checklist is gone without adding any arrears of its own.
 
 const suffix = crypto.randomUUID().slice(0, 6);
 const currentMonth = firstOfMonth(monthOf(today()));
@@ -32,7 +32,7 @@ async function readAttention(page: Page): Promise<Attention> {
 	await expect(page).toHaveURL(/\/aufgaben$/);
 	await expect(page.getByRole('heading', { name: 'Erste Schritte' })).toHaveCount(0);
 	const items = page.getByRole('list', { name: 'Offene Aufgaben' }).getByRole('listitem');
-	const arrearsRow = items.filter({ hasText: 'Rückstände bei' });
+	const arrearsRow = items.filter({ hasText: /(?:Rückstände|Zahlungseingänge) bei/ });
 	const hasArrears = (await arrearsRow.count()) > 0;
 	const unmatchedRow = items.filter({ hasText: /Bankums(atz|ätze) zuordnen/ });
 	return {
@@ -113,10 +113,9 @@ test('starts on Aufgaben with arrears, open bank transactions and vacant units',
 	});
 
 	const reminders = page.getByRole('list', { name: 'Offene Aufgaben' }).getByRole('link');
-	await expect(reminders.filter({ hasText: 'Rückstände bei' })).toHaveAttribute(
-		'href',
-		'/mietkonto?filter=rueckstaende'
-	);
+	await expect(
+		reminders.filter({ hasText: /(?:Rückstände|Zahlungseingänge) bei/ })
+	).toHaveAttribute('href', '/mietkonto?filter=rueckstaende');
 	await expect(reminders.filter({ hasText: /Bankums(atz|ätze) zuordnen/ })).toHaveAttribute(
 		'href',
 		'/bank'

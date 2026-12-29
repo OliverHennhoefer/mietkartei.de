@@ -39,7 +39,7 @@ import { leaseTenantName } from '../domain/addressee';
 import { deletionDate } from '../domain/applicants';
 import { deleteExpired, listApplicants, listLettings } from './lettings';
 import type { LeaseStatement } from '../domain/statement';
-import { createDemoData, isEmptyAccount } from './demo';
+import { createDemoData, DEMO_DESCRIPTION, isEmptyAccount } from './demo';
 import { statementHintScope, withDismissals } from './hints';
 import { getStatement } from './statements';
 import { addDays, today } from '../dates';
@@ -138,9 +138,8 @@ describe('createDemoData', () => {
 		).toEqual([]);
 		expect(log.filter((row) => row.actorName === 'Petra Lindner')).toHaveLength(3);
 
-		const rows = async (
-			table: typeof properties | typeof units | typeof tenants | typeof leases | typeof tasks
-		) => db.select().from(table).where(eq(table.accountId, 'a'));
+		const rows = async (table: typeof properties | typeof units | typeof tenants | typeof tasks) =>
+			db.select().from(table).where(eq(table.accountId, 'a'));
 		const propertyRows = await db.select().from(properties).where(eq(properties.accountId, 'a'));
 		expect(propertyRows.map((row) => [row.kind, row.state])).toEqual([
 			['building', 'BE'],
@@ -225,7 +224,15 @@ describe('createDemoData', () => {
 		expect(leaseRows.filter((row) => row.startDate > today())).toEqual([
 			expect.objectContaining({ unitId: nowak.unitId, startDate: addDays(nowak.endDate!, 1) })
 		]);
-		expect(await rows(leases)).toHaveLength(12);
+		expect(leaseRows).toHaveLength(12);
+		expect(DEMO_DESCRIPTION).toContain(`${leaseRows.length} Mietverträge`);
+		const currentYear = today().slice(0, 4);
+		const paymentYears = await db
+			.selectDistinct({ year: sql<string>`substr(${payments.date}, 1, 4)` })
+			.from(payments)
+			.where(eq(payments.accountId, 'a'));
+		const pastYears = paymentYears.filter(({ year }) => year < currentYear);
+		expect(DEMO_DESCRIPTION).toContain(`aus den letzten ${pastYears.length} Jahren`);
 		// One lease per unit at a time, extra units included, as createLease demands.
 		const extra = await db.select().from(leaseUnits).where(eq(leaseUnits.accountId, 'a'));
 		const holders = leaseRows.flatMap((lease) => [

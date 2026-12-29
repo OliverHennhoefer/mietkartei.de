@@ -11,9 +11,10 @@
 	import StatementTasks from './StatementTasks.svelte';
 	import TaskFields from '#lib/components/TaskFields.svelte';
 	import { dayOf, daysBetween, dueIn, formatDate } from '#lib/dates.ts';
+	import { pluralize } from '#lib/format.ts';
 	import { linkValue } from '#lib/forms/tasks.ts';
 	import { taskCategoryLabels } from '#lib/labels.ts';
-	import { repeatLabel, taskTemplates } from '#lib/task-templates.ts';
+	import { needsCalibrationReview, repeatLabel, taskTemplates } from '#lib/task-templates.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -95,6 +96,10 @@
 	/** Due within two weeks: marked in neon. */
 	const soon = (date: string) => daysBetween(data.today, date) <= 14;
 
+	const preview = $derived(data.upcoming.slice(0, 3));
+	const more = $derived(data.upcoming.slice(preview.length));
+	const overdue = $derived(more.filter((deadline) => deadline.overdue).length);
+
 	// The setup checklist, in the order the data depends on each other; each step leads to the
 	// page that creates what it asks for.
 	const steps = $derived(
@@ -110,14 +115,9 @@
 					},
 					{ done: data.firstRun.tenants, href: '/mieter/neu', label: 'Mieter anlegen' },
 					{
-						done: data.firstRun.leases,
+						done: false,
 						href: '/vertraege/neu',
 						label: 'Mietvertrag mit Miete und Kaution anlegen'
-					},
-					{
-						done: data.firstRun.bankAccounts,
-						href: '/bank/konten',
-						label: 'Bankverbindung für den Umsatzabgleich anlegen'
 					},
 					{
 						done: data.firstRun.categories,
@@ -131,48 +131,38 @@
 
 <PageHeader title="Aufgaben">
 	{#snippet actions()}
-		<CreateButton href="?neu" label="Aufgabe anlegen" data-sveltekit-reset={false} />
+		{#if data.role !== 'viewer'}
+			<CreateButton href="?neu" label="Aufgabe anlegen" data-sveltekit-reset={false} />
+		{/if}
 	{/snippet}
 </PageHeader>
 
-{#if data.firstRun}
-	<section class="card first-run" aria-labelledby="first-run">
-		<h2 id="first-run">Erste Schritte</h2>
-		{#if !data.firstRun.properties}
-			<p class="muted">
-				Dein Bestand ist noch leer. So fängst du an{#if data.role === 'owner'}, oder du probierst
-					mietkartei erst mit <a href="/einstellungen/konto">Demodaten</a> aus{/if}. Hast du die
-				Daten schon in einer Tabelle, nimmt die
-				<a href="/einstellungen/datenuebernahme">Datenübernahme</a> sie dir ab.
-			</p>
-		{:else}
-			<p class="muted">
-				Sobald ein Mietvertrag und eine Bankverbindung angelegt sind, siehst du hier Rückstände und
-				offene Bankumsätze. Hast du die Daten in einer Tabelle, nimmt die
-				<a href="/einstellungen/datenuebernahme">Datenübernahme</a> sie dir ab.
-			</p>
-		{/if}
-		<ol class="steps">
-			{#each steps as step (step.label)}
-				<li class:done={step.done} class:next={step === steps.find((other) => !other.done)}>
-					<a href={step.href}>{step.label}</a>
-					{#if step.done}<span class="muted">erledigt</span>{/if}
-				</li>
-			{/each}
-		</ol>
-		<p class="muted ai-hint">
-			Tipp: Verbinde <a href="/einstellungen/ki-assistenten">Claude oder ChatGPT</a> mit mietkartei und
-			frag dann einfach nach Rückständen, Fristen oder Abrechnungen.
-		</p>
-	</section>
-{/if}
+{#snippet deadlineLink(deadline: PageProps['data']['upcoming'][number], first: boolean)}
+	<!-- Let the browser activate :target on delivery links. SvelteKit's pushState leaves it unset. -->
+	<a
+		class="stat highlight"
+		class:overdue={deadline.overdue}
+		href={deadline.href}
+		data-sveltekit-reload={deadline.kind === 'statement' && Boolean(deadline.leaseId)}
+	>
+		<span class="kicker"
+			>{first ? 'Nächste Frist' : 'Frist'} ·
+			<span class="when" class:soon={!deadline.overdue && soon(deadline.date)}
+				>{dueIn(data.today, deadline.date)}</span
+			></span
+		>
+		<strong>{deadline.title}</strong>
+		<span class="label"
+			>{[formatDate(deadline.date), deadline.detail].filter(Boolean).join(' · ')}</span
+		>
+	</a>
+{/snippet}
 
-<!-- Once the first steps are done: today's date and the deadlines that come up next. -->
-{#if !data.firstRun}
+{#if !data.firstRun || data.firstRun.properties || data.upcoming.length}
 	<section
 		class="stats banner"
 		aria-label="Nächste Fristen"
-		style:--count={Math.max(data.upcoming.length, 1)}
+		style:--count={Math.max(preview.length, 1)}
 	>
 		<p class="stats-kicker">
 			<span>{weekdayFormat.format(utc(data.today))}</span>
@@ -184,22 +174,60 @@
 						: `${data.months} Monate · `}<a href="/fristen">Alle Fristen</a></span
 			>
 		</p>
-		{#each data.upcoming as deadline, index (index)}
-			<a class="stat highlight" class:overdue={deadline.overdue} href={deadline.href}>
-				<span class="kicker"
-					>{index === 0 ? 'Nächste Frist' : 'Frist'} ·
-					<span class="when" class:soon={!deadline.overdue && soon(deadline.date)}
-						>{dueIn(data.today, deadline.date)}</span
-					></span
-				>
-				<strong title={deadline.title}>{deadline.title}</strong>
-				<span class="label"
-					>{[formatDate(deadline.date), deadline.detail].filter(Boolean).join(' · ')}</span
-				>
-			</a>
+		{#each preview as deadline, index (index)}
+			{@render deadlineLink(deadline, index === 0)}
 		{:else}
 			<p class="stat none muted">Im gewählten Zeitraum steht keine Frist an.</p>
 		{/each}
+		{#if more.length}
+			<details class="more">
+				<summary>
+					{pluralize(more.length, 'weitere Frist', 'weitere Fristen')}
+					{#if overdue}
+						· {overdue} überfällig{/if}
+					{#if overdue < more.length}
+						· bis {formatDate(more[more.length - 1].date)}{/if}
+				</summary>
+				<div class="dates">
+					{#each more as deadline, index (index)}
+						{@render deadlineLink(deadline, false)}
+					{/each}
+				</div>
+			</details>
+		{/if}
+	</section>
+{/if}
+
+{#if data.firstRun}
+	<section class="card first-run" aria-labelledby="first-run">
+		<h2 id="first-run">Erste Schritte</h2>
+		<p class="muted">
+			{#if !data.firstRun.properties}
+				Dein Bestand ist noch leer. So fängst du an{#if data.role === 'owner'}, oder du probierst
+					mietkartei erst mit <a href="/einstellungen/konto">Demodaten</a> aus{/if}.
+			{/if}
+			Hast du die Daten in einer Tabelle, nimmt die
+			<a href="/einstellungen/datenuebernahme">Datenübernahme</a> sie dir ab.
+		</p>
+		<ol class="steps">
+			{#each steps as step (step.label)}
+				<li class:done={step.done} class:next={step === steps.find((other) => !other.done)}>
+					<a href={step.href}>{step.label}</a>
+					{#if step.done}<span class="muted">erledigt</span>{/if}
+				</li>
+			{/each}
+		</ol>
+		<p class="muted">
+			Ab dem ersten Mietvertrag kannst du Zahlungen im <a href="/mietkonto">Mietkonto</a> von Hand
+			buchen. Eine Bankverbindung ist optional.
+			{#if data.firstRun.offerBankAccount}
+				<a href="/bank/konten">Bankverbindung für den Umsatzabgleich anlegen</a>
+			{/if}
+		</p>
+		<p class="muted ai-hint">
+			Tipp: Verbinde <a href="/einstellungen/ki-assistenten">Claude oder ChatGPT</a> mit mietkartei und
+			frag dann einfach nach Rückständen, Fristen oder Abrechnungen.
+		</p>
 	</section>
 {/if}
 
@@ -215,7 +243,9 @@
 	<p class="error" role="alert">{form.message}</p>
 {/if}
 {#if data.open.length === 0 && data.reminders.length === 0}
-	<p class="muted">Keine offenen Aufgaben.</p>
+	<p class="muted">
+		{data.upcoming.length ? 'Keine weiteren offenen Aufgaben.' : 'Keine offenen Aufgaben.'}
+	</p>
 {:else}
 	<ul class="tasks" aria-label="Offene Aufgaben">
 		{#each data.reminders as reminder (reminder.id)}
@@ -233,7 +263,7 @@
 				{#if reminder.amount !== undefined}
 					<div class="due">
 						<span class="relative amount"><Money cents={reminder.amount} /></span>
-						<span class="muted">überfällig</span>
+						<span class="muted">im Mietkonto offen</span>
 					</div>
 				{/if}
 			</li>
@@ -291,7 +321,16 @@
 								>{/if}
 						</span>
 					{/if}
-					{#if task.note}<p class="muted small note">{task.note}</p>{/if}
+					{#if needsCalibrationReview(task)}
+						<p class="small note">
+							Die Notiz entspricht einer früheren Vorlage. Heute gelten in der Regel 6 Jahre.
+							<a href="?bearbeiten={task.id}" data-sveltekit-reset="false"
+								>Eichfrist und Wiederholung prüfen</a
+							>
+						</p>
+					{:else if task.note}
+						<p class="muted small note">{task.note}</p>
+					{/if}
 				</div>
 				{#if task.dueDate}
 					<div class="due" class:soon={!late && soon(task.dueDate)}>
@@ -410,6 +449,7 @@
 			<TaskFields
 				values={editValues}
 				errors={editRefused?.errors}
+				legacyCalibration={needsCalibrationReview(data.editing)}
 				properties={data.properties}
 				leases={data.leases}
 				serviceProviders={data.serviceProviders}
@@ -583,11 +623,22 @@
 	}
 	/* The banner: today's date with the link to all deadlines, then the next ones; only when each
 	   is due is marked in neon, as in the list below. */
-	.banner {
+	.banner,
+	.dates {
+		display: grid;
 		grid-template-columns: repeat(var(--count), minmax(0, 1fr));
 	}
+	.more {
+		grid-column: 1 / -1;
+	}
+	.more summary {
+		padding: 0.5rem 1.75rem 1rem;
+		cursor: pointer;
+		font-size: var(--text-sm);
+	}
 	@media (max-width: 40rem) {
-		.banner {
+		.banner,
+		.dates {
 			grid-template-columns: minmax(0, 1fr);
 		}
 	}
@@ -631,13 +682,8 @@
 		margin: 0;
 		font-size: var(--text-sm);
 	}
-	@media (min-width: 40.01rem) {
-		.stat.highlight strong,
-		.stat.highlight .label {
-			overflow: hidden;
-			white-space: nowrap;
-			text-overflow: ellipsis;
-		}
+	.stat.highlight {
+		overflow-wrap: anywhere;
 	}
 	.check label {
 		padding-top: 0.2rem;
