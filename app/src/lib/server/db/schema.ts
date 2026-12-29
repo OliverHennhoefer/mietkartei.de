@@ -223,7 +223,7 @@ export const units = sqliteTable(
 	]
 );
 
-// A room belongs to exactly one physical apartment. The existing units.rooms is a count.
+/** Separately rentable room of an apartment (WG-Zimmer). units.rooms stays a room count. */
 export const unitRooms = sqliteTable(
 	'unit_rooms',
 	{
@@ -232,9 +232,13 @@ export const unitRooms = sqliteTable(
 		unitId: text('unit_id')
 			.notNull()
 			.references(() => units.id, { onDelete: 'no action' }),
+		/** Room name unique within the apartment over overlapping availability periods. */
 		name: text('name').notNull(),
+		/** Private floor area of the room in m², excluding shared spaces. */
 		floorArea: real('floor_area').notNull(),
+		/** First day the room is available for individual letting (ISO date). */
 		startDate: text('start_date').notNull(),
+		/** Last day the room is available for individual letting; null while open-ended. */
 		endDate: text('end_date')
 	},
 	(table) => [

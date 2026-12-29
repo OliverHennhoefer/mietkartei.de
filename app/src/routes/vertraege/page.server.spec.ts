@@ -740,4 +740,74 @@ describe('vertraege/[id]', () => {
 			})
 		).toMatchObject({ fail: 400, data: { depositWarning: expect.stringContaining('551') } });
 	});
+
+	it('shows room-specific errors when creating, editing or ending a room lease', async () => {
+		const { saveRoom } = await import('#lib/server/rooms.ts');
+		const { unitId: wgUnitId } = await seedUnit(db, 'a', { floorArea: 60 });
+		const room = await saveRoom(db, contextA, wgUnitId, {
+			name: 'Nord',
+			floorArea: 20,
+			startDate: '2026-01-01',
+			endDate: '2026-12-31'
+		});
+		if (!room.ok) throw new Error(room.message);
+		const wgLease = () => ({ ...lease(), unitId: wgUnitId });
+		// Outside room availability on create.
+		expect(
+			await run(newActions.create, {
+				form: { ...wgLease(), roomId: room.id, startDate: '2025-12-01', endDate: '2026-06-30' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { unitId: expect.stringContaining('Zimmer') } }
+		});
+		// Valid room lease creation.
+		const created = await run(newActions.create, {
+			form: { ...wgLease(), roomId: room.id, startDate: '2026-01-01', endDate: '2026-06-30' }
+		});
+		const id = idOf(created);
+		// Overlapping room lease on create.
+		expect(
+			await run(newActions.create, {
+				form: { ...wgLease(), roomId: room.id, startDate: '2026-05-01', endDate: '2026-08-31' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { startDate: expect.stringContaining('Zimmer') } }
+		});
+		// Create a second non-overlapping room lease to trigger overlap on edit.
+		const second = await run(newActions.create, {
+			form: { ...wgLease(), roomId: room.id, startDate: '2026-07-01', endDate: '2026-12-31' }
+		});
+		const secondId = idOf(second);
+		expect(
+			await run(editActions.update, {
+				params: { id: secondId },
+				form: { ...wgLease(), startDate: '2026-06-01', endDate: '2026-12-31' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { startDate: expect.stringContaining('Zimmer') } }
+		});
+		// Move dates outside room availability on edit.
+		expect(
+			await run(editActions.update, {
+				params: { id },
+				form: { ...wgLease(), startDate: '2025-12-01', endDate: '2026-06-30' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { unitId: expect.stringContaining('Zimmer') } }
+		});
+		// End date beyond room availability on end action.
+		expect(
+			await run(leaseActions.end, {
+				params: { id },
+				form: { terminatedAt: '2026-03-01', terminatedBy: 'tenant', endDate: '2027-01-31' }
+			})
+		).toMatchObject({
+			fail: 400,
+			data: { errors: { endDate: expect.stringContaining('Zimmervermietung') } }
+		});
+	});
 });

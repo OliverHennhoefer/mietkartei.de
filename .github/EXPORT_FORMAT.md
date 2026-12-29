@@ -203,15 +203,17 @@ Einheit: an apartment, commercial unit or parking space within a property.
 
 ### `unit_rooms`
 
-| Field       | Type   | Required | Description               |
-| ----------- | ------ | -------- | ------------------------- |
-| `id`        | text   |          |                           |
-| `accountId` | text   | yes      | References `accounts.id`. |
-| `unitId`    | text   | yes      | References `units.id`.    |
-| `name`      | text   | yes      |                           |
-| `floorArea` | number | yes      |                           |
-| `startDate` | text   | yes      |                           |
-| `endDate`   | text   |          |                           |
+Separately rentable room of an apartment (WG-Zimmer). units.rooms stays a room count.
+
+| Field       | Type   | Required | Description                                                                   |
+| ----------- | ------ | -------- | ----------------------------------------------------------------------------- |
+| `id`        | text   |          |                                                                               |
+| `accountId` | text   | yes      | References `accounts.id`.                                                     |
+| `unitId`    | text   | yes      | References `units.id`.                                                        |
+| `name`      | text   | yes      | Room name unique within the apartment over overlapping availability periods.  |
+| `floorArea` | number | yes      | Private floor area of the room in m², excluding shared spaces.                |
+| `startDate` | text   | yes      | First day the room is available for individual letting (ISO date).            |
+| `endDate`   | text   |          | Last day the room is available for individual letting; null while open-ended. |
 
 ### `tenants`
 
