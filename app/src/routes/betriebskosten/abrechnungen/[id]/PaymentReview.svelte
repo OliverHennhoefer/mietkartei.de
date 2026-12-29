@@ -22,7 +22,9 @@
 
 	const groups = $derived(paymentGroups(leases, previews, justified));
 	const limited = $derived(
-		Object.values(previews).some((entry) => entry.amount !== entry.justifiedAmount)
+		Object.values(previews).some(
+			(entry) => entry.destination !== null && entry.amount !== entry.justifiedAmount
+		)
 	);
 	const issues = {
 		none: 'Es ist kein Mietkonto hinterlegt.',

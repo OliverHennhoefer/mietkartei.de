@@ -617,7 +617,7 @@ const costOperations: Operation[] = [
 				64
 			),
 			confirmedRecipientIds: ids(
-				'Lease ids with a reviewReason in get_statement.recipients. Only after the landlord has explicitly confirmed each printed address.'
+				'Lease ids with a reviewReason in get_statement.recipients. Only after the landlord has explicitly confirmed each printed address (recipients[leaseId].printed).'
 			),
 			lateApprovalJustified: flag(
 				'Late approval is allowed without this flag, using amount with the cap on late residential claims. Set it only if the landlord is not responsible for the delay. This uses justifiedAmount and requires a note.'
