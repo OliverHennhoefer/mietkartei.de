@@ -579,7 +579,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_balances',
-		description: `Lists the balance of every lease, largest first: what was charged and paid, the overdue amount (Rückstand) today, since which month it is open and the last payment. Use it to find tenants in arrears. ${AMOUNTS}`,
+		description: `Lists the balance of every lease, largest first: what was charged and paid, the overdue amount (Rückstand) today, since which month it is open and the last payment. Use it to find tenants in arrears. Agreed rent instalments only count when due (instalmentActive). If instalmentReview is true, the result is provisional. Review the ledger before acting. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/balances',
 		scope: 'read',
@@ -600,7 +600,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_reminder_state',
-		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). Letters are written in the app. ${AMOUNTS}`,
+		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). No interest is estimated for instalments. If instalmentReview is true, the amount is provisional and letters are blocked. Letters are written in the app. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/reminders',
 		scope: 'read',

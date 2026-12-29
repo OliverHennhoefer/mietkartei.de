@@ -25,6 +25,7 @@ import {
 	meters,
 	operatingCostStatements,
 	payments,
+	instalmentAgreements,
 	paymentReminders,
 	properties,
 	propertyShares,
@@ -720,24 +721,36 @@ async function checkLeaseDeletion(
 ): Promise<{ check: DeletionCheck; orphaned: OrphanedDocument[] }> {
 	const ofLease = <T extends { accountId: SQLiteColumn; leaseId: SQLiteColumn }>(table: T) =>
 		and(eq(table.accountId, accountId), eq(table.leaseId, leaseId));
-	const [paid, deposit, posted, settled, reminded, rentRows, rules, taskCount, orphaned] =
-		await Promise.all([
-			countRows(db, payments, ofLease(payments)),
-			countRows(db, depositTransactions, ofLease(depositTransactions)),
-			countRows(db, rentCharges, and(ofLease(rentCharges), ne(rentCharges.kind, 'rent'))),
-			countRows(db, statementResults, ofLease(statementResults)),
-			countRows(db, paymentReminders, ofLease(paymentReminders)),
-			countRows(db, rentCharges, and(ofLease(rentCharges), eq(rentCharges.kind, 'rent'))),
-			countRows(db, matchingRules, ofLease(matchingRules)),
-			countRows(db, tasks, and(eq(tasks.accountId, accountId), eq(tasks.leaseId, leaseId))),
-			orphanedDocuments(db, accountId, { leaseIds: [leaseId] })
-		]);
+	const [
+		paid,
+		deposit,
+		posted,
+		settled,
+		reminded,
+		agreements,
+		rentRows,
+		rules,
+		taskCount,
+		orphaned
+	] = await Promise.all([
+		countRows(db, payments, ofLease(payments)),
+		countRows(db, depositTransactions, ofLease(depositTransactions)),
+		countRows(db, rentCharges, and(ofLease(rentCharges), ne(rentCharges.kind, 'rent'))),
+		countRows(db, statementResults, ofLease(statementResults)),
+		countRows(db, paymentReminders, ofLease(paymentReminders)),
+		countRows(db, instalmentAgreements, ofLease(instalmentAgreements)),
+		countRows(db, rentCharges, and(ofLease(rentCharges), eq(rentCharges.kind, 'rent'))),
+		countRows(db, matchingRules, ofLease(matchingRules)),
+		countRows(db, tasks, and(eq(tasks.accountId, accountId), eq(tasks.leaseId, leaseId))),
+		orphanedDocuments(db, accountId, { leaseIds: [leaseId] })
+	]);
 	const history = [
 		...line(paid, 'Zahlung', 'Zahlungen'),
 		...line(deposit, 'Kautionsbewegung', 'Kautionsbewegungen'),
 		...line(posted, 'Buchung', 'Buchungen', ' außer der Monatsmiete'),
 		...line(settled, 'Betriebskostenabrechnung', 'Betriebskostenabrechnungen'),
-		...line(reminded, 'Mahnung', 'Mahnungen')
+		...line(reminded, 'Mahnung', 'Mahnungen'),
+		...line(agreements, 'Ratenvereinbarung', 'Ratenvereinbarungen')
 	];
 	const blockers: DeletionBlocker[] =
 		history.length === 0
@@ -800,7 +813,8 @@ function historyGuard(db: Database, accountId: string, leaseId: string) {
 						any(depositTransactions, ofLease(depositTransactions)),
 						any(rentCharges, and(ofLease(rentCharges), ne(rentCharges.kind, 'rent'))),
 						any(statementResults, ofLease(statementResults)),
-						any(paymentReminders, ofLease(paymentReminders))
+						any(paymentReminders, ofLease(paymentReminders)),
+						any(instalmentAgreements, ofLease(instalmentAgreements))
 					)
 				)
 			)

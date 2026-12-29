@@ -1,6 +1,9 @@
 import { leaseRecipient } from '#lib/server/bank/rent-account.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { firstOfMonth, lastOfMonth, monthOf, today } from '#lib/dates.ts';
+import { MAX_INSTALMENTS } from '#lib/domain/instalments.ts';
+import { parseAmount } from '#lib/money.ts';
+import { recordAgreement } from '#lib/server/instalments.ts';
 import { defaultPaymentDeadline } from '#lib/domain/reminders.ts';
 import { total } from '#lib/domain/rents.ts';
 import { ledgerRange, parseAdjustment, parsePayment } from '#lib/forms/ledger.ts';
@@ -21,7 +24,7 @@ import {
 	type LedgerLine
 } from '#lib/server/ledger.ts';
 import { createReminder, deleteReminder, reminderStateWithReview } from '#lib/server/reminders.ts';
-import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { auditContext, requireAccount, requireOwner } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // The Mietkonto tab of a lease: the ledger lines of the chosen months, a form to book a payment,
@@ -104,6 +107,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		paymentDefault: ledger.balance > 0 ? ledger.balance : total(lease.currentRent),
 		lastPayment: latestPayment ?? null,
 		reminders,
+		instalments: reminderOverview.instalments,
 		bankReview: reminderOverview.bankReview,
 		paymentDeadlineDefault: defaultPaymentDeadline(currentDate),
 		landlordComplete: landlord.complete,
@@ -122,6 +126,45 @@ function idOf(form: FormData): string {
 }
 
 export const actions: Actions = {
+	agreement: async ({ request, locals, params }) => {
+		const { amountInput } = requireOwner(locals);
+		const form = await request.formData();
+		const values = stringValues(form, { trim: true });
+		for (const name of form.keys()) {
+			const row = /^(?:date|amount)(\d+)$/.exec(name);
+			if (row && (Number(row[1]) >= MAX_INSTALMENTS || form.getAll(name).length !== 1))
+				return fail(400, {
+					agreementError: `Gib höchstens ${MAX_INSTALMENTS} eindeutige Raten an.`
+				});
+		}
+		const terms = Array.from({ length: MAX_INSTALMENTS }, (_, i) => ({
+			dueDate: values[`date${i}`] ?? '',
+			value: values[`amount${i}`] ?? ''
+		}))
+			.filter((row) => row.dueDate || row.value)
+			.map(({ dueDate, value }) => ({ dueDate, amount: parseAmount(value, amountInput) ?? 0 }));
+		const agreementError = await recordAgreement(locals.db, auditContext(locals), params.id, {
+			chargeId: values.chargeId,
+			revision: values.revision,
+			confirmed: values.confirmed === 'on',
+			terms
+		});
+		return agreementError
+			? fail(400, { agreementError, agreementValues: values })
+			: { agreementSaved: 'Ratenvereinbarung erfasst.' };
+	},
+	endAgreement: async ({ request, locals, params }) => {
+		requireOwner(locals);
+		const values = stringValues(await request.formData());
+		const agreementError = await recordAgreement(locals.db, auditContext(locals), params.id, {
+			agreementId: values.agreementId,
+			revision: values.revision,
+			confirmed: values.confirmed === 'on'
+		});
+		return agreementError
+			? fail(400, { agreementError })
+			: { agreementSaved: 'Ratenvereinbarung beendet.' };
+	},
 	payment: async ({ request, locals, params }) => {
 		const result = parsePayment(await request.formData());
 		if (!result.ok) {
@@ -203,9 +246,10 @@ export const actions: Actions = {
 		if (!result.ok) {
 			return fail(400, { form: 'reminder' as const, errors: result.errors, values: result.values });
 		}
-		const { reviewKey = '', reviewReason = '' } = stringValues(form);
+		const { reviewKey = '', reviewReason = '', revision } = stringValues(form);
 		const created = await createReminder(locals.db, auditContext(locals), params.id, result.data, {
 			key: reviewKey,
+			revision,
 			reason: reviewReason
 		});
 		if (!created) error(404, 'Diesen Mietvertrag gibt es nicht.');

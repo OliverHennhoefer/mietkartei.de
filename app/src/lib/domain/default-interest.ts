@@ -41,6 +41,8 @@ export function defaultInterest(
 	let uncoveredDays = 0;
 	const used = new Map<IsoDate, BaseRate>();
 	for (const item of items) {
+		// A payment schedule says nothing about default, including after it has ended.
+		if (item.instalment) continue;
 		const first = addDays(item.dueDate, 1);
 		if (first > asOf) continue;
 		let itemInterest = 0;

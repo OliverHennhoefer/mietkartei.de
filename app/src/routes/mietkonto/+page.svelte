@@ -90,6 +90,15 @@
 		</p>
 	{/if}
 
+	{#if data.hasReview}
+		<Alert tone="warning"
+			><p>
+				Bei einer Ratenvereinbarung sind die Rückstände vorläufig. <a
+					href="/mietkonto?filter=rueckstaende">Ratenvereinbarung prüfen</a
+				>
+			</p></Alert
+		>
+	{/if}
 	{#if data.rows.length === 0}
 		{#if data.filter === 'active'}
 			<p class="muted">
@@ -137,8 +146,17 @@
 							<td class="num">
 								<!-- The sign of the balance and the Rückstand are separate: a payment dated later can
 								     turn the balance into a Guthaben while rent due today is still unpaid. -->
-								<Balance cents={row.balance} overdue={row.overdue > 0} />
-								{#if row.balance > 0 && row.overdue === 0}
+								<Balance
+									cents={row.balance}
+									overdue={row.overdue > 0 &&
+										(!row.instalmentActive || row.overdue === row.balance)}
+								/>
+								{#if row.instalmentActive}
+									<span class="muted small due"
+										>{row.instalmentReview ? 'Rückstand vorläufig' : 'Ratenvereinbarung'}</span
+									>
+								{/if}
+								{#if row.balance > 0 && row.overdue === 0 && !row.instalmentReview}
 									<span class="muted small due">noch nicht fällig</span>
 								{:else if row.overdue > 0 && row.overdue !== row.balance}
 									<span class="muted small due">
@@ -199,7 +217,11 @@
 											</button>
 										</form>
 									{/if}
-									{#if row.overdue > 0}
+									{#if row.instalmentReview}
+										<a class="button secondary small" href="/vertraege/{row.leaseId}/mietkonto"
+											>Ratenvereinbarung prüfen</a
+										>
+									{:else if row.overdue > 0}
 										<a
 											class="button secondary small"
 											href="/vertraege/{row.leaseId}/mietkonto#zahlungserinnerung"

@@ -1,3 +1,4 @@
+import type { Instalment } from '../../domain/instalments';
 import { roomKeys } from '../../domain/room-allocation';
 import { sql } from 'drizzle-orm';
 import {
@@ -802,6 +803,38 @@ export const payments = sqliteTable(
 		index('payments_bank_transaction_id_idx').on(table.bankTransactionId),
 		index('payments_settlement_id_idx').on(table.settlementId),
 		index('payments_contra_account_id_idx').on(table.contraAccountId)
+	]
+);
+
+/**
+ * A change of due dates, never a posting. Rent is derived and can disappear on a lease edit.
+ * Keep its identity and face value as signed, even after a correction or cancellation.
+ */
+export const instalmentAgreements = sqliteTable(
+	'instalment_agreements',
+	{
+		id: id(),
+		accountId: accountId(),
+		leaseId: text('lease_id')
+			.notNull()
+			.references(() => leases.id, { onDelete: 'no action' }),
+		chargeId: text('charge_id').notNull(),
+		rentMonth: text('rent_month').notNull(),
+		chargeDueDate: text('charge_due_date').notNull(),
+		chargeAmount: integer('charge_amount').notNull(),
+		designatedAtStart: integer('designated_at_start').notNull(),
+		amount: integer('amount').notNull(),
+		startDate: text('start_date').notNull(),
+		terms: text('terms', { mode: 'json' }).notNull().$type<Instalment[]>(),
+		endDate: text('end_date'),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('instalment_agreements_account_idx').on(table.accountId),
+		uniqueIndex('instalment_agreements_rent_unique').on(table.leaseId, table.rentMonth),
+		uniqueIndex('instalment_agreements_active_unique')
+			.on(table.leaseId)
+			.where(sql`${table.endDate} is null`)
 	]
 );
 

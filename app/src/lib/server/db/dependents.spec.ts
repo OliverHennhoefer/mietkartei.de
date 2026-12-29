@@ -31,6 +31,7 @@ const blocking = new Set([
 	'leases.unit_id',
 	'leases.room_id',
 	'statement_results.lease_id',
+	'instalment_agreements.lease_id',
 	// A cost item keeps its category and key; deleting a key in use is refused.
 	'cost_items.category_id',
 	'cost_items.allocation_key_id',

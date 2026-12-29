@@ -21,6 +21,7 @@ import { runBatch } from './db/batch';
 import { depositSettlements, depositTransactions, payments } from './db/schema';
 import { depositSummary, listDepositMovements } from './deposits';
 import { getLease } from './leases';
+import { leaseLedger, ledgerChanged } from './lease-ledger';
 import { listBalances } from './ledger';
 import { assertQuota } from './quotas';
 import { recipientLines } from './rent-adjustments';
@@ -91,10 +92,20 @@ export async function createSettlement(
 		return refuse('Die Kaution ist schon abgerechnet.');
 	}
 	await assertQuota(db, accountId, 'depositTransactions');
-	const [movements, arrears] = await Promise.all([
+	const [movements, ledger] = await Promise.all([
 		listDepositMovements(db, accountId, leaseId),
-		arrearsOn(db, accountId, leaseId, input.date)
+		leaseLedger(db, accountId, leaseId, input.date)
 	]);
+	const onDate = ledger.at(input.date);
+	if (
+		input.offsetArrears &&
+		ledger.agreements.length &&
+		(input.date !== today() || onDate.instalmentReview)
+	)
+		return refuse(
+			'Prüfe die Ratenvereinbarung im Mietkonto. Verrechne nur geklärte Rückstände zum heutigen Datum.'
+		);
+	const arrears = onDate.items.reduce((sum, item) => sum + item.open, 0);
 	// The balance is the one on the date: a movement after it would be settled before it happened.
 	const last = movements.at(-1);
 	if (last && last.date > input.date) {
@@ -134,7 +145,7 @@ export async function createSettlement(
 			note,
 			settlementId: id
 		});
-	await runBatch(db, [
+	const saved = await ledger.commit([
 		db.insert(depositSettlements).values({
 			id,
 			accountId,
@@ -185,7 +196,7 @@ export async function createSettlement(
 			`Kautionsabrechnung vom ${formatDate(input.date)} erstellt: Auszahlung ${formatCents(figures.payout)}`
 		)
 	]);
-	return { ok: true, id };
+	return saved ? { ok: true, id } : refuse(ledgerChanged);
 }
 
 /** Deletes the settlement of the lease with its bookings; false when there is none. */
