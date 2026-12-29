@@ -167,8 +167,11 @@ test.describe('mobile transactions', () => {
 
 			test('keeps the account filter and opens only the selected booking', async ({ page }) => {
 				await page.goto('/bank?status=all');
-				await page.waitForLoadState('networkidle');
 				const account = page.getByRole('combobox', { name: 'Konto', exact: true });
+				await expect(account).toBeVisible();
+				// SvelteKit mounts the route announcer after hydration, when a change submits the filter.
+				if (javaScriptEnabled) await expect(page.locator('#svelte-announcer')).toBeAttached();
+				await page.evaluate(() => document.fonts.ready);
 				for (const width of [320, 360, 390, 430]) {
 					await page.setViewportSize({ width, height: 844 });
 					const above = await account.evaluate((select) => {
