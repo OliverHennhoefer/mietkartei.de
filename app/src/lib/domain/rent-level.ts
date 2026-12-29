@@ -6,7 +6,7 @@ import { unitRent } from './rents';
 
 export type RentedUnit = {
 	kind: 'residential' | 'commercial' | 'parking';
-	unit: { floorArea: number | null };
+	unit: { id?: string; floorArea: number | null };
 	currentRent: { baseRent: number; parkingRent: number };
 };
 
@@ -15,7 +15,7 @@ export type RentLevel = {
 	perSquareMetre: number;
 	/** The floor area the average is over, in square metres. */
 	area: number;
-	/** The leases counted. */
+	/** The flats counted. */
 	count: number;
 };
 
@@ -25,9 +25,18 @@ export function rentLevel(leases: readonly RentedUnit[]): RentLevel | null {
 		(lease) => lease.kind === 'residential' && (lease.unit.floorArea ?? 0) > 0
 	);
 	if (counted.length === 0) return null;
-	const area = counted.reduce((sum, lease) => sum + (lease.unit.floorArea ?? 0), 0);
+	const seenUnits = new Set<string>();
+	let area = 0;
+	let count = 0;
+	for (const lease of counted) {
+		if (!lease.unit.id || !seenUnits.has(lease.unit.id)) {
+			if (lease.unit.id) seenUnits.add(lease.unit.id);
+			area += lease.unit.floorArea ?? 0;
+			count += 1;
+		}
+	}
 	const rent = counted.reduce((sum, lease) => sum + unitRent(lease.currentRent), 0);
-	return { perSquareMetre: Math.round(rent / area), area, count: counted.length };
+	return { perSquareMetre: Math.round(rent / area), area, count };
 }
 
 /** How far the property's rent lies above (positive) or below the average, in percent. */

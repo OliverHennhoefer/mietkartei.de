@@ -723,6 +723,54 @@ describe('planImport: payments', () => {
 		]);
 	});
 
+	it('resolves room-lease payments by the WG-Zimmer column', () => {
+		const rooms = ['Nord', 'Süd'].map((name) => ({
+			id: name,
+			accountId: 'a',
+			unitId: 'u1',
+			name,
+			floorArea: 15,
+			startDate: '2025-01-01',
+			endDate: null
+		}));
+		const context: ImportContext = {
+			...leaseContext,
+			rooms,
+			leases: [
+				{
+					id: 'ln',
+					unitId: 'u1',
+					roomId: 'Nord',
+					startDate: '2025-01-01',
+					endDate: null,
+					tenantIds: ['t1'],
+					extraUnitIds: []
+				},
+				{
+					id: 'ls',
+					unitId: 'u1',
+					roomId: 'Süd',
+					startDate: '2025-01-01',
+					endDate: null,
+					tenantIds: ['t2'],
+					extraUnitIds: []
+				}
+			],
+			payments: []
+		};
+		const csv = [
+			'Datum;Objekt;Einheit;Mieter;Betrag;Verwendungszweck;WG-Zimmer',
+			'03.02.2025;Haus;EG links;;500,00;Miete;Nord',
+			'03.02.2025;Haus;EG links;;500,00;Miete;West'
+		].join('\n');
+		const result = plan('payments', csv, context);
+		if (result.kind !== 'payments') throw new Error(result.kind);
+		expect(result.payments).toEqual([
+			{ leaseId: 'ln', date: '2025-02-03', amount: 50000, source: 'manual', note: 'Miete' }
+		]);
+		expect(reasons(result)).toEqual([[3, 'Für „EG links“ in „Haus“ gibt es keinen Mietvertrag.']]);
+	});
+
 	it('keeps the limits of the payment form', () => {
 		const csv = [
 			'Datum;Objekt;Einheit;Mieter;Betrag;Verwendungszweck',

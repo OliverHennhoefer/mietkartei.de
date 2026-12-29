@@ -2509,6 +2509,97 @@ describe('one apartment, several room leases', () => {
 		expect(costs(input).A).toBe(164250);
 		expect(computeStatement(input, options).property.vacancyShare).toBe(6750);
 	});
+	it('handles equal room shares, whole-apartment transitions, and blocks invalid layouts cleanly', () => {
+		const input = sharedApartment();
+		// Equal room split and breakdown text check.
+		expect(
+			computeStatement(input, options)
+				.leases.find((l) => l.leaseId === 'A')
+				?.lines[0].share.replaceAll('\u00a0', ' ')
+		).toContain('15 m² Zimmer + 10 m² Gemeinschaft');
+		input.units[0].roomLayout!.plans[0].costKey = 'equal';
+		expect(costs(input).A).toBe(109500);
+
+		// Whole-apartment lease in H1 + room leases in H2.
+		const mixed = sharedApartment();
+		mixed.units[0].roomLayout!.rooms.forEach((r) => (r.startDate = '2025-07-01'));
+		mixed.units[0].roomLayout!.plans[0].validFrom = '2025-07-01';
+		mixed.leases = [
+			lease(
+				'W',
+				['eg'],
+				{ start: period.start, end: '2025-06-30' },
+				2,
+				{ operating: 0, heating: 0, months: [] },
+				{ salutation: 'Frau', firstName: 'Erika', lastName: 'W' }
+			),
+			...mixed.leases
+				.filter((l) => l.id !== 'B')
+				.map((l) => ({ ...l, startDate: '2025-07-01' }))
+		];
+		const mixedRes = computeStatement(mixed, options);
+		expect(mixedRes.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(
+			mixedRes.leases.reduce((n, l) => n + l.costsTotal, 0) + mixedRes.property.vacancyShare
+		).toBe(328500);
+
+		// Does not block a unit that has rooms defined but no room leases and no plan yet.
+		const wholeVac = sharedApartment();
+		wholeVac.units[0].roomLayout!.plans = [];
+		wholeVac.leases = [
+			lease(
+				'W',
+				['eg'],
+				{ start: period.start, end: '2025-06-30' },
+				1,
+				{ operating: 0, heating: 0, months: [] },
+				{ salutation: 'Frau', firstName: 'Erika', lastName: 'W' }
+			)
+		];
+		const wholeVacRes = computeStatement(wholeVac, options);
+		expect(wholeVacRes.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		expect(wholeVacRes.property.vacancyShare).toBeGreaterThan(0);
+
+		// Missing floor area, rooms larger than apartment, invalid fixed plan shares, missing layout.
+		const badArea = sharedApartment();
+		badArea.units[0].floorArea = null;
+		expect(
+			computeStatement(badArea, options).property.warnings.some((w) => w.code === 'room_allocation')
+		).toBe(true);
+
+		const oversize = sharedApartment();
+		oversize.units[0].floorArea = 50;
+		expect(
+			computeStatement(oversize, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+
+		const badFixed = sharedApartment();
+		badFixed.units[0].roomLayout!.plans[0].costKey = 'fixed';
+		badFixed.units[0].roomLayout!.plans[0].shares = { '1': 5000, '2': 2000, '3': 2000 };
+		expect(
+			computeStatement(badFixed, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+
+		const badOccupancy = sharedApartment();
+		badOccupancy.leases[0].roomId = 'missing-room';
+		expect(
+			computeStatement(badOccupancy, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+
+		const noLayout = sharedApartment();
+		noLayout.units[0].roomLayout = undefined;
+		expect(
+			computeStatement(noLayout, options).property.warnings.some(
+				(w) => w.code === 'room_allocation'
+			)
+		).toBe(true);
+	});
 });
 
 describe('heat and hot water in shared apartments', () => {

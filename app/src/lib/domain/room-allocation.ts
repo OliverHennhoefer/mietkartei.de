@@ -26,6 +26,7 @@ export type RentalRoom = {
 	endDate: string | null;
 };
 export type RoomPlan = {
+	id?: string;
 	validFrom: string;
 	sharedKey: RoomKey;
 	costKey: RoomKey;
@@ -34,6 +35,7 @@ export type RoomPlan = {
 	vacancyPersons: number;
 };
 export type RoomAgreement = {
+	id?: string;
 	leaseId: string;
 	categoryId: string;
 	validFrom: string;
@@ -209,7 +211,16 @@ export function splitRooms({
 								: fixed[i];
 			const label =
 				key === 'area'
-					? formatArea(areaShare) + ' von ' + formatArea(area)
+					? formatArea(areaShare) +
+						' von ' +
+						formatArea(area) +
+						(shared > 1e-8
+							? ' (' +
+								formatArea(room.floorArea) +
+								' Zimmer + ' +
+								formatArea(shared * fractions[i]) +
+								' Gemeinschaft)'
+							: '')
 					: key === 'persons'
 						? people[i] + ' von ' + heads + ' Personen'
 						: key === 'equal'

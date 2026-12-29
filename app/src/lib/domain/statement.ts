@@ -2035,9 +2035,14 @@ export function computeStatement(
 				const contracts = occupancy.leases.map(({ lease }) =>
 					lease.unitIds[0] === unit.id ? lease : { ...lease, roomId: null }
 				);
+				const hasRoomPlan = Boolean(
+					unit.roomLayout?.plans.some((plan) => plan.validFrom <= range.start)
+				);
 				if (
 					contracts.some((lease) => lease.roomId) ||
-					(unit.roomLayout?.rooms.some((r) => overlap(range, term(r))) && occupancy.vacancyDays > 0)
+					(hasRoomPlan &&
+						unit.roomLayout?.rooms.some((r) => overlap(range, term(r))) &&
+						occupancy.vacancyDays > 0)
 				) {
 					const layout = unit.roomLayout;
 					const charge = {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { formatArea, formatNumber } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -15,10 +16,20 @@
 		flat: 'Pauschale',
 		prepayment: 'Vorauszahlung'
 	};
-	let shared = $state(''),
-		cost = $state(''),
-		override = $state('');
-	let date = $state('');
+	const planValues = $derived(form?.values?.rule === 'plan' ? form.values : undefined);
+	const agreementValues = $derived(form?.values?.rule === 'agreement' ? form.values : undefined);
+	let shared = $state(
+		untrack(() => (form?.values?.rule === 'plan' ? (form.values.sharedKey ?? '') : ''))
+	);
+	let cost = $state(
+		untrack(() => (form?.values?.rule === 'plan' ? (form.values.costKey ?? '') : ''))
+	);
+	let override = $state(
+		untrack(() => (form?.values?.rule === 'agreement' ? (form.values.costKey ?? '') : ''))
+	);
+	let date = $state(
+		untrack(() => (form?.values?.rule === 'plan' ? (form.values.validFrom ?? '') : ''))
+	);
 	const rooms = $derived(
 		data.layout.rooms.filter(
 			(r) => !date || (r.startDate <= date && (!r.endDate || r.endDate >= date))
@@ -39,7 +50,7 @@
 		value="persons">{names.persons}</option
 	><option value="fixed">{names.fixed}</option>
 {/snippet}
-<form method="POST" class="card">
+<form method="POST" action="?/save" class="card">
 	<input type="hidden" name="rule" value="plan" />
 	<h3>Verteilung für die Wohnung</h3>
 	<label>Gültig ab<input name="validFrom" type="date" required bind:value={date} /></label>
@@ -68,7 +79,7 @@
 			step="1"
 			required
 			name="vacancyPersons"
-			value="1"
+			value={planValues?.vacancyPersons ?? '1'}
 		/></label
 	>
 	{#if shared === 'fixed' || cost === 'fixed'}
@@ -82,6 +93,7 @@
 					required
 					inputmode="decimal"
 					name="share-{room.id}"
+					value={planValues?.['share-' + room.id] ?? ''}
 				/></label
 			>
 		{/each}
@@ -89,25 +101,39 @@
 	<button type="submit">Verteilung speichern</button>
 </form>
 {#if data.contracts.length && data.categories.length}
-	<form method="POST" class="card">
+	<form method="POST" action="?/save" class="card">
 		<input type="hidden" name="rule" value="agreement" />
 		<h3>Abweichende Vereinbarung je Kostenart</h3>
 		<label
 			>Zimmervertrag<select name="leaseId" required
-				>{#each data.contracts as c (c.id)}<option value={c.id}
+				>{#each data.contracts as c (c.id)}<option
+						value={c.id}
+						selected={agreementValues?.leaseId === c.id}
 						>{c.name} ab {formatDate(c.startDate)}</option
 					>{/each}</select
 			></label
 		>
 		<label
 			>Kostenart<select name="categoryId" required
-				>{#each data.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select
+				>{#each data.categories as c (c.id)}<option
+						value={c.id}
+						selected={agreementValues?.categoryId === c.id}>{c.name}</option
+					>{/each}</select
 			></label
 		>
-		<label>Gültig ab<input name="validFrom" type="date" required /></label>
+		<label
+			>Gültig ab<input
+				name="validFrom"
+				type="date"
+				required
+				value={agreementValues?.validFrom ?? ''}
+			/></label
+		>
 		<label
 			>Abrechnungsart<select name="billing"
-				>{#each Object.entries(billing) as [key, label] (key)}<option value={key}>{label}</option
+				>{#each Object.entries(billing) as [key, label] (key)}<option
+						value={key}
+						selected={agreementValues?.billing === key}>{label}</option
 					>{/each}</select
 			></label
 		>
@@ -117,7 +143,12 @@
 			></label
 		>
 		{#if override === 'fixed'}<label
-				>Vertraglicher Anteil in %<input name="share" inputmode="decimal" required /></label
+				>Vertraglicher Anteil in %<input
+					name="share"
+					inputmode="decimal"
+					required
+					value={agreementValues?.share ?? ''}
+				/></label
 			>{/if}
 		<button type="submit">Vereinbarung speichern</button>
 	</form>
@@ -128,21 +159,39 @@
 	diesen Vertrag und diese Kostenart. Freigegebene Abrechnungen bleiben erhalten.
 </p>
 {#each data.layout.plans as plan (plan.validFrom)}
-	<p>
-		<strong>Ab {formatDate(plan.validFrom)}</strong> · Gemeinschaftsfläche {names[plan.sharedKey]} · Kosten
-		{names[plan.costKey]} · Personen je leerem Zimmer {plan.vacancyPersons}
-		{#each Object.entries(plan.shares) as [id, n] (id)}
-			· {data.layout.rooms.find((r) => r.id === id)?.name} {formatNumber(n / 100)} %{/each}
-	</p>
+	<div class="saved-row">
+		<p>
+			<strong>Ab {formatDate(plan.validFrom)}</strong> · Gemeinschaftsfläche {names[plan.sharedKey]} ·
+			Kosten {names[plan.costKey]} · Personen je leerem Zimmer {plan.vacancyPersons}
+			{#each Object.entries(plan.shares) as [id, n] (id)}
+				· {data.layout.rooms.find((r) => r.id === id)?.name} {formatNumber(n / 100)} %{/each}
+		</p>
+		{#if plan.id}
+			<form method="POST" action="?/delete" class="inline-form">
+				<input type="hidden" name="rule" value="plan" />
+				<input type="hidden" name="id" value={plan.id} />
+				<button type="submit" class="button secondary small">Löschen</button>
+			</form>
+		{/if}
+	</div>
 {:else}<p>Für die Wohnung fehlt die Verteilung.</p>{/each}
 {#each data.layout.agreements as a (a.leaseId + a.categoryId + a.validFrom)}
-	<p>
-		<strong>Ab {formatDate(a.validFrom)}</strong> · {data.contracts.find((c) => c.id === a.leaseId)
-			?.name} · {data.categories.find((c) => c.id === a.categoryId)?.name} · {billing[a.billing]} · {names[
-			a.costKey
-		]}
-		{a.share === null ? '' : formatNumber(a.share / 100) + ' %'}
-	</p>
+	<div class="saved-row">
+		<p>
+			<strong>Ab {formatDate(a.validFrom)}</strong> · {data.contracts.find(
+				(c) => c.id === a.leaseId
+			)?.name} · {data.categories.find((c) => c.id === a.categoryId)?.name} · {billing[a.billing]}
+			· {names[a.costKey]}
+			{a.share === null ? '' : formatNumber(a.share / 100) + ' %'}
+		</p>
+		{#if a.id}
+			<form method="POST" action="?/delete" class="inline-form">
+				<input type="hidden" name="rule" value="agreement" />
+				<input type="hidden" name="id" value={a.id} />
+				<button type="submit" class="button secondary small">Löschen</button>
+			</form>
+		{/if}
+	</div>
 {/each}
 
 <style>
@@ -150,6 +199,17 @@
 		display: grid;
 		gap: var(--space-3, 1rem);
 		margin-block: 1rem;
+	}
+	.saved-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.inline-form {
+		display: inline;
+		margin-block: 0;
 	}
 	label {
 		display: grid;

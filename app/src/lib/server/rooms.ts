@@ -5,6 +5,7 @@ import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { leases, unitRooms, units } from './db/schema';
 import { invalidRoomLease } from './integrity';
+import { assertQuota } from './quotas';
 
 export type Room = typeof unitRooms.$inferSelect;
 export type RoomInput = Pick<Room, 'name' | 'floorArea' | 'startDate' | 'endDate'>;
@@ -77,6 +78,7 @@ export async function saveRoom(
 		return fail('Der Zimmername ist in diesem Zeitraum schon vergeben.');
 	if (!validRoomAreas(unit.floorArea, [...others, input]))
 		return fail('Die Zimmer sind zusammen größer als die Wohnung.');
+	if (!old) await assertQuota(db, accountId, 'unitRooms');
 	const id = old?.id ?? crypto.randomUUID();
 	const values = { ...input, name };
 	// A room cannot be retired under an open-ended lease, even if a concurrent
@@ -124,4 +126,54 @@ export async function saveRoom(
 		throw cause;
 	}
 	return { ok: true as const, id };
+}
+
+/** Deletes a room that no lease references; refuses otherwise so contract history stays intact. */
+export async function deleteRoom(
+	db: Database,
+	context: AuditContext,
+	unitId: string,
+	roomId: string
+): Promise<{ ok: true } | { ok: false; message: string }> {
+	const { accountId } = context;
+	const [[unit], [room], [used]] = await Promise.all([
+		db
+			.select()
+			.from(units)
+			.where(and(eq(units.id, unitId), eq(units.accountId, accountId))),
+		db
+			.select()
+			.from(unitRooms)
+			.where(
+				and(
+					eq(unitRooms.id, roomId),
+					eq(unitRooms.unitId, unitId),
+					eq(unitRooms.accountId, accountId)
+				)
+			),
+		db
+			.select({ id: leases.id })
+			.from(leases)
+			.where(and(eq(leases.accountId, accountId), eq(leases.roomId, roomId)))
+			.limit(1)
+	]);
+	if (!unit || !room) return { ok: false, message: 'Dieses Zimmer gibt es nicht.' };
+	if (used)
+		return {
+			ok: false,
+			message: 'Das Zimmer ist einem Mietvertrag zugeordnet und kann nicht gelöscht werden.'
+		};
+	await runBatch(db, [
+		db
+			.delete(unitRooms)
+			.where(
+				and(
+					eq(unitRooms.id, roomId),
+					eq(unitRooms.unitId, unitId),
+					eq(unitRooms.accountId, accountId)
+				)
+			),
+		auditEntry(db, context, 'unit', unitId, 'update', unit.name + ' · ' + room.name + ' gelöscht')
+	]);
+	return { ok: true };
 }

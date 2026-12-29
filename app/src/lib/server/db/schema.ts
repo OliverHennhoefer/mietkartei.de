@@ -223,7 +223,7 @@ export const units = sqliteTable(
 	]
 );
 
-// A room belongs to exactly one physical apartment. The existing units.rooms is a count.
+/** Separately rentable room of an apartment (WG-Zimmer). units.rooms stays a room count. */
 export const unitRooms = sqliteTable(
 	'unit_rooms',
 	{
@@ -232,9 +232,13 @@ export const unitRooms = sqliteTable(
 		unitId: text('unit_id')
 			.notNull()
 			.references(() => units.id, { onDelete: 'no action' }),
+		/** Room name unique within the apartment over overlapping availability periods. */
 		name: text('name').notNull(),
+		/** Private floor area of the room in m², excluding shared spaces. */
 		floorArea: real('floor_area').notNull(),
+		/** First day the room is available for individual letting (ISO date). */
 		startDate: text('start_date').notNull(),
+		/** Last day the room is available for individual letting; null while open-ended. */
 		endDate: text('end_date')
 	},
 	(table) => [
@@ -3107,7 +3111,7 @@ export const auditLog = sqliteTable(
 	]
 );
 
-// A new effective date supersedes a plan or clause. Approved statements carry their own copy.
+/** Effective-dated room cost allocation rules for an apartment with separate room leases. */
 export const roomPlans = sqliteTable(
 	'room_plans',
 	{
@@ -3116,10 +3120,15 @@ export const roomPlans = sqliteTable(
 		unitId: text('unit_id')
 			.notNull()
 			.references(() => units.id, { onDelete: 'no action' }),
+		/** First day this allocation plan applies (ISO date). */
 		validFrom: text('valid_from').notNull(),
+		/** Agreed key for apportioning shared apartment space across rooms. */
 		sharedKey: text('shared_key', { enum: roomKeys }).notNull(),
+		/** Agreed default key for apportioning apartment operating costs across rooms. */
 		costKey: text('cost_key', { enum: roomKeys }).notNull(),
+		/** JSON map of room id to fixed contractual share in basis points (sum 10,000). */
 		shares: text('shares', { mode: 'json' }).notNull().$type<Record<string, number>>(),
+		/** Persons counted for each vacant room on person-day allocations. */
 		vacancyPersons: integer('vacancy_persons').notNull()
 	},
 	(t) => [
@@ -3128,6 +3137,7 @@ export const roomPlans = sqliteTable(
 	]
 );
 
+/** Effective-dated contractual override for one room lease and cost category. */
 export const roomAgreements = sqliteTable(
 	'room_agreements',
 	{
@@ -3139,9 +3149,13 @@ export const roomAgreements = sqliteTable(
 		categoryId: text('category_id')
 			.notNull()
 			.references(() => costCategories.id, { onDelete: 'no action' }),
+		/** First day this contract-level agreement applies (ISO date). */
 		validFrom: text('valid_from').notNull(),
+		/** Allocation key override, or `plan` to follow the apartment's room plan. */
 		costKey: text('cost_key', { enum: ['plan', ...roomKeys] }).notNull(),
+		/** Fixed contractual percentage in basis points (0..10,000) when costKey is `fixed`. */
 		share: integer('share'),
+		/** Whether the category follows the lease model (`contract`), is flat-rate (`flat`), or prepaid (`prepayment`). */
 		billing: text('billing', { enum: ['contract', 'flat', 'prepayment'] }).notNull()
 	},
 	(t) => [
