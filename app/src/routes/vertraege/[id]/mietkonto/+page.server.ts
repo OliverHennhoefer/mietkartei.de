@@ -125,6 +125,10 @@ function idOf(form: FormData): string {
 	return typeof value === 'string' && value.length <= 64 ? value : '';
 }
 
+function refuseAgreement(agreementError: string, agreementValues?: Record<string, string>) {
+	return fail(400, { agreementError, agreementValues });
+}
+
 export const actions: Actions = {
 	agreement: async ({ request, locals, params }) => {
 		const { amountInput } = requireOwner(locals);
@@ -133,9 +137,7 @@ export const actions: Actions = {
 		for (const name of form.keys()) {
 			const row = /^(?:date|amount)(\d+)$/.exec(name);
 			if (row && (Number(row[1]) >= MAX_INSTALMENTS || form.getAll(name).length !== 1))
-				return fail(400, {
-					agreementError: `Gib höchstens ${MAX_INSTALMENTS} eindeutige Raten an.`
-				});
+				return refuseAgreement(`Gib höchstens ${MAX_INSTALMENTS} eindeutige Raten an.`);
 		}
 		const terms = Array.from({ length: MAX_INSTALMENTS }, (_, i) => ({
 			dueDate: values[`date${i}`] ?? '',
@@ -150,7 +152,7 @@ export const actions: Actions = {
 			terms
 		});
 		return agreementError
-			? fail(400, { agreementError, agreementValues: values })
+			? refuseAgreement(agreementError, values)
 			: { agreementSaved: 'Ratenvereinbarung erfasst.' };
 	},
 	endAgreement: async ({ request, locals, params }) => {
@@ -162,7 +164,7 @@ export const actions: Actions = {
 			confirmed: values.confirmed === 'on'
 		});
 		return agreementError
-			? fail(400, { agreementError })
+			? refuseAgreement(agreementError)
 			: { agreementSaved: 'Ratenvereinbarung beendet.' };
 	},
 	payment: async ({ request, locals, params }) => {
