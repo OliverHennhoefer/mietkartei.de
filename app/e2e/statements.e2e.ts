@@ -258,6 +258,8 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await page.goto(`/betriebskosten/abrechnungen/${statementId}#zustellung-${leaseId}`);
 	await expect(heading).toBeInViewport();
 	await expect(delivered).toHaveAccessibleName(`zugestellt am ${recipient}`);
+	await page.goBack();
+	await expect(heading).toBeHidden();
 	await delivered.fill(addDays(today, -1));
 	await lease.getByRole('button', { name: 'Speichern' }).click();
 	await expect(page.getByText('kann nicht vorher zugestellt worden sein')).toBeVisible();
