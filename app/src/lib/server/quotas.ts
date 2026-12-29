@@ -50,6 +50,7 @@ import {
 	statementResults,
 	tasks,
 	tenants,
+	unitRooms,
 	units
 } from './db/schema';
 
@@ -69,6 +70,7 @@ type Quota = { table: SQLiteTable & { accountId: SQLiteColumn }; max: number; la
 export const QUOTAS = {
 	properties: { table: properties, max: 500, label: 'Objekte' },
 	units: { table: units, max: 5_000, label: 'Einheiten' },
+	unitRooms: { table: unitRooms, max: 20_000, label: 'WG-Zimmer' },
 	tenants: { table: tenants, max: 10_000, label: 'Mieter' },
 	leases: { table: leases, max: 10_000, label: 'Mietverträge' },
 	leasePersons: { table: leasePersons, max: 20_000, label: 'Einträge zur Personenzahl' },

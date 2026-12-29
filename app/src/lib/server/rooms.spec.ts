@@ -1,17 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { testDatabase, contextA, integrityProblems, seedUnit, leaseInput } from './testing';
 import { createLease, getLease, leaseInputOf, updateLease, endLease } from './leases';
-import { saveRoom, listRooms } from './rooms';
+import { unitsWithOccupancy, updateUnit } from './properties';
+import { deleteRoom, saveRoom, listRooms } from './rooms';
+import { createStatement, getStatement } from './statements';
 import { nextTenancy } from './tenant-turnover';
 
 const room = { name: 'Nord', floorArea: 15, startDate: '2025-01-01', endDate: null };
 async function setup() {
 	const db = await testDatabase();
-	const { unitId } = await seedUnit(db, 'a', { floorArea: 40 });
+	const { propertyId, unitId } = await seedUnit(db, 'a', { floorArea: 40 });
 	const first = await saveRoom(db, contextA, unitId, room);
 	const second = await saveRoom(db, contextA, unitId, { ...room, name: 'Süd' });
 	if (!first.ok || !second.ok) throw Error('setup');
-	return { db, unitId, north: first.id, south: second.id };
+	return { db, propertyId, unitId, north: first.id, south: second.id };
 }
 describe('room leases', () => {
 	it('isolates rooms by account and validates use periods, areas and names', async () => {
@@ -47,7 +49,7 @@ describe('room leases', () => {
 		expect((await createLease(db, contextA, leaseInput(unitId, { roomId: north }))).ok).toBe(false);
 	});
 	it('allows parallel room leases and protects the whole apartment and any extra unit', async () => {
-		const { db, unitId, north, south } = await setup();
+		const { db, propertyId, unitId, north, south } = await setup();
 		const { unitId: garage } = await seedUnit(db, 'a');
 		const first = await createLease(
 			db,
@@ -68,8 +70,35 @@ describe('room leases', () => {
 		const lease = (await getLease(db, 'a', first.id))!;
 		expect(lease.unit.name).toContain('Nord');
 		expect(
+			await updateLease(db, contextA, first.id, { ...leaseInputOf(lease), roomId: south })
+		).toEqual({ ok: false, reason: 'unknown-unit' });
+		expect(
 			await updateLease(db, contextA, first.id, { ...leaseInputOf(lease), baseRent: 65000 })
 		).toEqual({ ok: true });
+		const [occupied] = await unitsWithOccupancy(db, 'a', propertyId, '2025-03-01');
+		expect(occupied.occupancies.map((o) => o.roomName).sort()).toEqual(['Nord', 'Süd']);
+		expect(
+			await updateUnit(db, contextA, unitId, {
+				name: 'EG',
+				kind: 'commercial',
+				floorArea: 40,
+				heatedArea: null,
+				floor: null,
+				rooms: null,
+				notes: null
+			})
+		).toBe(false);
+		expect(
+			await updateUnit(db, contextA, unitId, {
+				name: 'EG',
+				kind: 'apartment',
+				floorArea: 25,
+				heatedArea: null,
+				floor: null,
+				rooms: null,
+				notes: null
+			})
+		).toBe(false);
 		expect(
 			await endLease(db, contextA, first.id, {
 				terminatedAt: '2025-02-01',
@@ -89,12 +118,45 @@ describe('room leases', () => {
 				await createLease(
 					db,
 					contextA,
-					leaseInput(unitId, { roomId: north, startDate: '2025-07-01' })
+					leaseInput(unitId, { roomId: north, startDate: '2025-07-01', endDate: '2025-12-31' })
 				)
 			).ok
 		).toBe(true);
 		expect((await nextTenancy(db, 'a', unitId, '2025-05-31', north))?.vacantDays).toBe(30);
+		expect(
+			(await saveRoom(db, contextA, unitId, { ...room, endDate: '2025-12-31' }, north)).ok
+		).toBe(true);
+		expect(
+			await endLease(db, contextA, first.id, {
+				terminatedAt: '2025-02-01',
+				terminatedBy: 'tenant',
+				endDate: '2026-01-15'
+			})
+		).toBe('outside-room');
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+	it('deletes unused rooms and blocks statements for room leases until allocation exists', async () => {
+		const { db, propertyId, unitId, north, south } = await setup();
+		expect(await deleteRoom(db, contextA, unitId, 'missing')).toMatchObject({ ok: false });
+		expect(await deleteRoom(db, { accountId: 'b', userId: null }, unitId, north)).toMatchObject({
+			ok: false
+		});
+		const lease = await createLease(db, contextA, leaseInput(unitId, { roomId: north }));
+		if (!lease.ok) throw Error('setup');
+		expect(await deleteRoom(db, contextA, unitId, north)).toMatchObject({ ok: false });
+		expect(await deleteRoom(db, contextA, unitId, south)).toEqual({ ok: true });
+		expect((await listRooms(db, 'a', unitId)).map((r) => r.id)).toEqual([north]);
+
+		const draft = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		if (!draft.ok) throw Error(draft.message);
+		const view = (await getStatement(db, 'a', draft.id))!;
+		expect(view.result.property.warnings).toContainEqual(
+			expect.objectContaining({ code: 'room_allocation', blocking: true, unitId })
+		);
 	});
 	it('protects against simultaneous writes and a room lease inside a whole lease', async () => {
 		const { db, unitId, north } = await setup();

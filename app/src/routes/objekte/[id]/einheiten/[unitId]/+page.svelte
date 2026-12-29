@@ -81,6 +81,10 @@
 </div>
 
 {#snippet roomForm(room?: PageProps['data']['rooms'][number])}
+	{@const posted =
+		form?.roomValues && (form.roomValues.roomId || '') === (room?.id ?? '')
+			? form.roomValues
+			: undefined}
 	<form method="POST" action="?/room" class="card">
 		{#if room}<input type="hidden" name="roomId" value={room.id} />{/if}
 		<label
@@ -89,7 +93,7 @@
 				required
 				maxlength="80"
 				placeholder="Zimmer 1"
-				defaultValue={room?.name ?? ''}
+				defaultValue={posted?.name ?? room?.name ?? ''}
 			/></label
 		>
 		<label
@@ -97,7 +101,7 @@
 				name="floorArea"
 				required
 				inputmode="decimal"
-				defaultValue={room?.floorArea ?? ''}
+				defaultValue={posted?.floorArea ?? (room ? String(room.floorArea) : '')}
 			/></label
 		>
 		<label
@@ -105,14 +109,14 @@
 				type="date"
 				name="startDate"
 				required
-				defaultValue={room?.startDate ?? data.today.slice(0, 4) + '-01-01'}
+				defaultValue={posted?.startDate ?? room?.startDate ?? data.today.slice(0, 4) + '-01-01'}
 			/></label
 		>
 		<label
 			>Vermietbar bis (optional)<input
 				type="date"
 				name="endDate"
-				defaultValue={room?.endDate ?? ''}
+				defaultValue={posted?.endDate ?? room?.endDate ?? ''}
 			/></label
 		>
 		<button class="button" type="submit"
@@ -136,6 +140,10 @@
 				</p>
 				{#each data.rooms as room (room.id)}
 					{@const active = data.leases.find((l) => l.active && l.roomId === room.id)}
+					{@const upcoming = data.leases
+						.filter((l) => l.upcoming && l.roomId === room.id)
+						.sort((a, b) => a.startDate.localeCompare(b.startDate))[0]}
+					{@const hasLeases = data.leases.some((l) => l.roomId === room.id)}
 					<div class="card">
 						<h3>{room.name} · {formatArea(room.floorArea)}</h3>
 						<p>
@@ -145,20 +153,45 @@
 						</p>
 						{#if !currentRooms.includes(room)}<Badge>Außerhalb der Laufzeit</Badge>
 						{:else if whole}<Badge tone="success">Ganze Wohnung vermietet</Badge>
-						{:else if active}<a href="/vertraege/{active.id}"
-								>{leaseTenantName(active.tenants) || 'Vertrag ansehen'}</a
-							>
+						{:else if active}
+							<p>
+								<a href="/vertraege/{active.id}"
+									>{leaseTenantName(active.tenants) || 'Vertrag ansehen'}</a
+								>
+								· seit {formatDate(active.startDate)}{active.endDate
+									? ' bis ' + formatDate(active.endDate)
+									: ' (unbefristet)'}
+							</p>
 						{:else}<Badge tone="warning">Leerstand</Badge>{/if}
+						{#if upcoming}
+							<p class="muted small">
+								Folgevertrag: <a href="/vertraege/{upcoming.id}"
+									>{leaseTenantName(upcoming.tenants) || 'Vertrag ansehen'}</a
+								>
+								ab {formatDate(upcoming.startDate)}{upcoming.endDate
+									? ' bis ' + formatDate(upcoming.endDate)
+									: ''}
+							</p>
+						{/if}
 						<p>
 							<a href="/vertraege/neu?unitId={data.unit.id}&roomId={room.id}"
 								>Mietvertrag für {room.name} anlegen</a
 							>
 						</p>
-						<details><summary>Zimmer bearbeiten</summary>{@render roomForm(room)}</details>
+						<details open={form?.roomValues?.roomId === room.id}>
+							<summary>Zimmer bearbeiten</summary>
+							{@render roomForm(room)}
+							{#if !hasLeases}
+								<form method="POST" action="?/deleteRoom">
+									<input type="hidden" name="roomId" value={room.id} />
+									<button class="button secondary" type="submit">Zimmer löschen</button>
+								</form>
+							{/if}
+						</details>
 					</div>
 				{/each}
 			{/if}
-			<details>
+			<details open={Boolean(form?.roomValues && !form.roomValues.roomId)}>
 				<summary>Zimmer anlegen</summary>
 				<p>
 					Erfasse nur die privat genutzte Fläche. Küche, Bad und Flur zählen zur gemeinsamen Fläche.
