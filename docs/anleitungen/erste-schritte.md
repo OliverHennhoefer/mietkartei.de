@@ -39,6 +39,15 @@ Für Buchungen von Hand brauchst du keine Bankverbindung. Du kannst die Zahlung 
 
 ## 4. Für den Alltag einrichten
 
+Öffne **Suche** oben in der Seitenleiste oder tippe am Handy oben auf die Lupe. Mit **Strg+K** (am Mac **⌘K**) geht es von jeder Seite deines Bestands aus. Gib mindestens zwei Zeichen ein. Mit den Pfeiltasten wählst du einen Treffer, mit **Enter** öffnest du ihn. **Esc** schließt die Suche.
+
+- „Lea Berg“ führt zur Mieterin und zu ihren Mietverträgen. Vergleiche bei mehreren Verträgen Objekt, Einheit und Zeitraum.
+- „Lindenstraße“ findet das Haus, seine Einheiten, Mietverträge und Belege.
+- „850,00 €“ findet passende Bankumsätze, Zahlungen im Mietkonto und Belege. Ein Minus vor dem Betrag grenzt die Suche auf negative Beträge ein.
+- Bei Dokumenten reicht ein Teil des Dateinamens. Du öffnest zuerst die Angaben zur Datei. Der Dateiinhalt bleibt bei der Suche außen vor.
+
+Die Suche zeigt bis zu vier Treffer pro Bereich. Ergänze bei Bedarf einen zweiten Begriff, etwa „Lindenhof EG“.
+
 - Hinterlege unter **Einstellungen → Profil** deinen Namen und deine Anschrift für Schreiben an Mieter.
 - Prüfe unter **Betriebskosten → Kostenarten** die Umlageschlüssel für die [erste Nebenkostenabrechnung](nebenkostenabrechnung.md).
 - Unter **Aufgaben** siehst du schon während der Einrichtung anstehende Fristen. Stehen mehr als drei an, klappe die weiteren Fristen auf. Über **Alle Fristen** kannst du den [Zeitraum ändern oder Erinnerungen anpassen](benachrichtigungen.md#automatische-fristen-anpassen).
