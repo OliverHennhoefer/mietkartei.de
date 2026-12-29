@@ -675,8 +675,8 @@
 			{#if canEdit && reviewLeases.length}
 				<p class="late form-wide">
 					<strong>Anschriften nach Vertragsende prüfen.</strong> Die Freigabe legt die Anschriften in
-					den PDFs fest. Bestätige sie nur, wenn du weißt, wie du die Abrechnung sicher zustellst,
-					etwa bei einem Umzug im selben Haus oder bei persönlicher Übergabe.
+					den PDFs fest. Bestätige sie nur, wenn du weißt, wie du die Abrechnung sicher zustellst, etwa
+					bei einem Umzug im selben Haus oder bei persönlicher Übergabe.
 				</p>
 				{#key view.recipientVersion}
 					{#each reviewLeases as lease (lease.leaseId)}
