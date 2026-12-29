@@ -441,7 +441,7 @@ describe('loadStatementInput', () => {
 		};
 		await db.insert(bankAccounts).values({ ...account, accountId: 'b' });
 		const groups = async () => {
-			const view = (await getStatement(db, 'a', id))!;
+			const view = (await getStatement(db, 'a', id, { bankLinks: true }))!;
 			return paymentGroups(view.result.leases, view.paymentPreviews, false);
 		};
 		const [missing] = await groups();
@@ -450,7 +450,9 @@ describe('loadStatementInput', () => {
 			[leaseIds.ogA, leaseIds.ogB].sort()
 		);
 		await db.insert(bankAccounts).values({ ...account, id: 'migrated', holder: ' ' });
-		expect(await groups()).toMatchObject([{ destination: { issue: 'holder' } }]);
+		expect(await groups()).toMatchObject([
+			{ destination: { issue: 'holder' }, sharedBankId: 'migrated' }
+		]);
 		await db
 			.insert(bankAccounts)
 			.values({ ...account, id: 'extra', iban: 'DE89370400440532013000' });
@@ -470,6 +472,14 @@ describe('loadStatementInput', () => {
 			.set({ holder: 'Doğan', iban: account.iban })
 			.where(eq(bankAccounts.id, 'migrated'));
 		expect((await groups()).map(({ key }) => key).sort()).toEqual(['spelling', 'unassigned']);
+		await db.update(bankAccounts).set({ holder: '' });
+		await db
+			.update(properties)
+			.set({ rentBankAccountId: 'extra' })
+			.where(eq(properties.id, propertyId));
+		const [combined] = await groups();
+		expect(combined.entries).toHaveLength(2);
+		expect(combined.sharedBankId).toBeUndefined();
 	});
 
 	it('does not subtract an early statement payout from the prepayments of the next year', async () => {

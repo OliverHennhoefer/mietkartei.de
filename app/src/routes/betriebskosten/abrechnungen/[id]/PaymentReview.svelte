@@ -39,7 +39,7 @@
 </script>
 
 {#snippet review(list: typeof groups)}
-	{#each list as { key, destination, entries: payments } (key)}
+	{#each list as { key, destination, sharedBankId, entries: payments } (key)}
 		{#snippet entries()}
 			<ul>
 				{#each payments as { lease: { leaseId, units, tenants, occupancy, paymentSource: source }, amount } (leaseId)}
@@ -51,8 +51,10 @@
 								· {sources[source.kind]}
 							{/if}
 						{:else if canManageBanks && destination.issue !== 'none'}
-							{#if (destination.issue === 'holder' || destination.issue === 'spelling') && source?.bankId}
-								· <a href="/bank/konten?bearbeiten={source.bankId}">Kontoinhaber prüfen</a>
+							{#if destination.issue === 'holder' || destination.issue === 'spelling'}
+								{#if !sharedBankId && source?.bankId}
+									· <a href="/bank/konten?bearbeiten={source.bankId}">Kontoinhaber prüfen</a>
+								{/if}
 							{:else}
 								· <a href="/vertraege/{leaseId}#mietkonto">Mietkonto am Vertrag wählen</a>
 							{/if}
@@ -75,6 +77,8 @@
 							<a href="/bank/konten?neu=mietkonto">Mietkonto anlegen</a>
 						{:else if destination.issue === 'unassigned'}
 							<a href="/objekte/{propertyId}#mietkonto">Mietkonto am Objekt wählen</a>
+						{:else if sharedBankId}
+							<a href="/bank/konten?bearbeiten={sharedBankId}">Kontoinhaber prüfen</a>
 						{/if}
 					{/if}
 				</p>

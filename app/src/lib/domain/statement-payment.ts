@@ -45,6 +45,7 @@ export function paymentGroups(
 	type Group = {
 		key: string;
 		destination: Destination;
+		sharedBankId?: string;
 		entries: { lease: LeaseStatement; amount: number }[];
 	};
 	const groups = new Map<string, Group>();
@@ -57,7 +58,10 @@ export function paymentGroups(
 			destination.kind === 'manual'
 				? destination.issue
 				: JSON.stringify([destination.holder, destination.iban]);
-		const group = groups.get(key) ?? { key, destination, entries: [] };
+		// One link can repair every letter when the same account lacks its holder.
+		const bankId = lease.paymentSource?.bankId;
+		const group: Group = groups.get(key) ?? { key, destination, sharedBankId: bankId, entries: [] };
+		if (group.sharedBankId !== bankId) group.sharedBankId = undefined;
 		group.entries.push({ lease, amount });
 		groups.set(key, group);
 	}
