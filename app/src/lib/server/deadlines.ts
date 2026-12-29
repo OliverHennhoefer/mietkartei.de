@@ -18,6 +18,7 @@ import { comparativeSchedule, consentDeadline, lawsuitDeadline } from '../domain
 import { depositInstalments } from '../domain/deposit';
 import { nextCancellation, noticeDeadline } from '../domain/insurance';
 import { leaseEndDeadlines } from '../domain/lease-end';
+import { calibrationDeadline } from '../domain/meter-calibration';
 import { objectionDeadline, periodLabel, statementDeadline } from '../domain/statement';
 import { insuranceKindLabels } from '../labels';
 import { leaseTenantName } from '../domain/addressee';
@@ -35,10 +36,12 @@ import {
 	operatingCostStatements,
 	properties,
 	rentChanges,
-	statementResults
+	statementResults,
+	units
 } from './db/schema';
 import { cite, type Citation } from './law';
 import { leaseLabel, listLeases, type LeaseSummary } from './leases';
+import { meterLabel } from './operating-costs/meters';
 
 // Fristen: deadlines that follow from the data, computed on every request and never stored. Each
 // row links to the page where the matter is handled. Rows that only inform (a date to know,
@@ -59,6 +62,7 @@ export type DeadlineKind =
 	| 'comparative_consent'
 	| 'co2_reimbursement'
 	| 'meter_reading'
+	| 'meter_calibration'
 	| 'maintenance_contract'
 	| 'loan_review'
 	| 'insurance_notice'
@@ -81,6 +85,8 @@ export const deadlineLegalBasis: Record<DeadlineKind, Citation[]> = {
 	comparative_consent: [cite('bgb-558b', 'Abs. 1 und 2')],
 	co2_reimbursement: [cite('co2kostaufg-6', 'Abs. 2')],
 	meter_reading: [],
+	// The individual date can have another basis. Only suggestions name § 34 MessEV.
+	meter_calibration: [],
 	maintenance_contract: [],
 	loan_review: [],
 	insurance_notice: [],
@@ -99,6 +105,8 @@ export type Deadline = {
 	/** Links used by earlier calendars for this statement, oldest first. */
 	calendarHrefs?: string[];
 	leaseId?: string;
+	meterId?: string;
+	calibrationSource?: 'record' | 'suggestion';
 	propertyId: string;
 	overdue: boolean;
 	/** Set on the reminder views only. The source date remains the legal/contractual date. */
@@ -278,12 +286,33 @@ export async function listDeadlines(
 		db
 			.select({
 				id: meters.id,
+				propertyId: meters.propertyId,
+				propertyName: properties.name,
+				archivedAt: properties.archivedAt,
 				unitId: meters.unitId,
+				unitName: units.name,
+				kind: meters.kind,
+				unit: meters.unit,
+				serialNumber: meters.serialNumber,
+				calibrationYear: meters.calibrationYear,
+				calibrationDueDate: meters.calibrationDueDate,
 				installedAt: meters.installedAt,
 				removedAt: meters.removedAt
 			})
 			.from(meters)
-			.where(and(eq(meters.accountId, accountId), isNotNull(meters.unitId))),
+			.innerJoin(
+				properties,
+				and(eq(properties.id, meters.propertyId), eq(properties.accountId, accountId))
+			)
+			.leftJoin(
+				units,
+				and(
+					eq(units.id, meters.unitId),
+					eq(units.accountId, accountId),
+					eq(units.propertyId, meters.propertyId)
+				)
+			)
+			.where(eq(meters.accountId, accountId)),
 		db
 			.select({ meterId: meterReadings.meterId, readAt: meterReadings.readAt })
 			.from(meterReadings)
@@ -486,6 +515,23 @@ export async function listDeadlines(
 	}
 	const metersByUnit = new Map<string, typeof meterRows>();
 	for (const meter of meterRows) {
+		// Once per physical meter, even for an empty building or several leases of a unit.
+		const calibration = calibrationDeadline(meter, today);
+		if (calibration?.active && !meter.archivedAt && (!meter.unitId || meter.unitName !== null)) {
+			const source = calibration.suggested
+				? `Vorschlag ab ${meter.calibrationYear} (§ 34 MessEV)`
+				: 'laut Nachweis';
+			push({
+				kind: 'meter_calibration',
+				date: calibration.date,
+				title: 'Eichfrist prüfen',
+				detail: `${meter.propertyName} · ${meter.unitName ?? 'Gebäude'} · ${meterLabel(meter)} · ${source}`,
+				href: `/objekte/${meter.propertyId}/zaehler?meter=${encodeURIComponent(meter.id)}#eichfrist`,
+				propertyId: meter.propertyId,
+				meterId: meter.id,
+				calibrationSource: calibration.suggested ? 'suggestion' : 'record'
+			});
+		}
 		if (!meter.unitId) continue;
 		const list = metersByUnit.get(meter.unitId);
 		if (list) list.push(meter);

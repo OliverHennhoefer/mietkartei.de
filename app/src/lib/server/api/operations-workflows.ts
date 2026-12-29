@@ -1,5 +1,6 @@
 import { matchingFieldIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
+import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
@@ -398,7 +399,14 @@ const meterFields: Record<string, ActionField> = {
 	serialNumber: text('Serial number.', 100),
 	unit: text('Unit of the readings, e.g. "m³", "kWh".', 20),
 	location: text('Where it is.'),
-	installedAt: date('Day it was installed.')
+	installedAt: date('Day it was installed.'),
+	calibrationYear: integer(
+		'Confirmed regular start year from marking, market placement or verification for ordinary water (m³) or heat meters (kWh, MWh) only. Never infer from installation. Omit for allocators, exceptions or uncertainty.',
+		regularCalibration2021.firstYear
+	),
+	calibrationDueDate: date(
+		'Individual end of the Eichfrist as documented. Overrides the suggested date.'
+	)
 };
 
 const policyFields: Record<string, ActionField> = {
@@ -724,13 +732,28 @@ const propertyOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_meter',
-		description: `Changes a meter (Zähler). ${KEEP}`,
+		description:
+			'Changes a meter (Zähler). Omitted fields keep their values. Use resetCalibration to clear the year and individual deadline together.',
 		path: '/meters/{id}',
-		fields: { ...meterField, ...meterFields },
+		fields: {
+			...meterField,
+			...meterFields,
+			resetCalibration: flag('Clear both calibration fields.')
+		},
 		required: ['id'],
 		...meterRoute,
 		action: 'updateMeter',
-		current: ({ db, caller }, input) => getMeter(db, caller.user.accountId, String(input.id))
+		extraForm: (input) =>
+			input.resetCalibration ? { calibrationYear: '', calibrationDueDate: '' } : {},
+		current: ({ db, caller }, input) => {
+			if (input.resetCalibration && (input.calibrationYear || input.calibrationDueDate))
+				throw new ApiError(
+					400,
+					'invalid_input',
+					'Reset the calibration or supply new values in separate requests.'
+				);
+			return getMeter(db, caller.user.accountId, String(input.id));
+		}
 	}),
 	pageOperation({
 		name: 'update_meter_reading',

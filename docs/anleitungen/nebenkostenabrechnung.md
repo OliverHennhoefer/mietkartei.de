@@ -23,6 +23,19 @@ Die gezahlten Vorauszahlungen liest mietkartei aus dem Mietkonto. Wenn du deine 
 
 Hast du die letzte Abrechnung mit dem kostenlosen Rechner erstellt und dort als Datei gespeichert, übernimmst du sie unter **Einstellungen → Datenübernahme → Abrechnung aus dem kostenlosen Rechner**. mietkartei legt daraus das Objekt mit seinen Einheiten an, dazu die Mieter, die Mietverträge, die Belege mit ihren Umlageschlüsseln und die Verbräuche als Zählerstände. Die Abrechnung erscheint als Entwurf und rechnet dasselbe wie der Rechner. Die Mietkonten beginnen mit dem laufenden Monat. Die Kaltmiete trägst du im Mietvertrag nach.
 
+### Eichfrist eines Zählers prüfen
+
+Im Objekt unter **Zähler** kannst du beim Anlegen oder unter **Stände → Bearbeiten** für jeden Gebäude- und Wohnungszähler eine Frist hinterlegen.
+
+- **Eichfrist laut Nachweis bis** übernimmt das genaue Datum aus den Unterlagen. Es hat Vorrang, auch bei einer [Verlängerung durch Stichproben](https://www.gesetze-im-internet.de/messev/__35.html) oder einem vorzeitigen Ende.
+- **Regelfrist ab** nutzt du für einen Vorschlag, wenn du den Fristbeginn bei einem üblichen Kalt- oder Warmwasserzähler in m³ oder einem Wärmezähler in kWh oder MWh kennst. Bei einem neuen, konformitätsbewerteten Zähler gilt das Jahr des Inverkehrbringens. Dafür wird das Kennzeichnungsjahr vermutet. Bei einer rechtzeitigen Nacheichung zählt das Eichjahr. Das Einbaujahr allein reicht nicht.
+
+Trägt ein Warmwasserzähler die Kennzeichnung **M22** und wurde er erst 2024 eingebaut, ergibt sich im Regelfall aus 2022 der Vorschlag **31.12.2028**. Die sechs Jahre enden zum Jahresende ([§ 37 MessEG](https://www.gesetze-im-internet.de/messeg/__37.html), [§ 34 Abs. 1 und 2 MessEV](https://www.gesetze-im-internet.de/messev/__34.html) und [Anlage 7 Nr. 5.5.1, 5.5.2 und 7.1](https://www.gesetze-im-internet.de/messev/anlage_7.html)).
+
+Vorschläge gibt es ab 2022. Für 2021 fehlt bei einer bloßen Jahresangabe der genaue Tag zur Einordnung der Änderung vom 3. November 2021. Frage bei älteren oder besonderen Geräten, verspäteter Eichung oder unklarem Fristbeginn den Messdienst nach dem genauen Fristende. Für Heizkostenverteiler am Heizkörper gilt diese Regelfrist nicht.
+
+Unter **Termine & Fristen → Fristen** führt **Eichfrist prüfen** zum Zähler. Wähle **Alle**, um auch spätere Termine zu sehen. [Erinnerungen](benachrichtigungen.md) lassen sich verschieben oder ausblenden. Die Frist am Zähler und eigene Aufgaben bleiben dabei unverändert. Leerst du beide Felder, entfällt die Erinnerung. Beim Austausch erfasst du den Ausbau und legst den neuen Zähler mit eigenen Angaben an. Die alten Zählerstände und Abrechnungen bleiben erhalten.
+
 ## 1. Umlageschlüssel prüfen
 
 Für Heizung und Warmwasser ist jeweils ein Schlüssel nach Verbrauch und Fläche (70/30) voreingestellt. Bei einer **verbundenen Heizungs- und Warmwasserversorgung** wählst du im Beleg den Heizschlüssel und trennst die Kosten später im Entwurf. Liegen fertige Beträge vom Messdienst vor, wählst du **Beträge je Einheit**.
