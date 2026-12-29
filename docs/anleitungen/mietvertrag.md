@@ -22,7 +22,17 @@ Im Mietvertrag stehen die Beträge, die beim Einzug galten. Spätere Änderungen
 
 Du kannst verschiedene Zimmer gleichzeitig vermieten. Ein Vertrag über die ganze Wohnung belegt alle Zimmer. Der letzte Vertragstag zählt noch mit. Die Spalte **WG-Zimmer** im Import von Mietverträgen und Zahlungen bezieht sich auf den Namen eines bereits erfassten Zimmers.
 
-Die Freigabe der Betriebskostenabrechnung ist für Verträge über einzelne Zimmer gesperrt, bis deren Kostenanteile berechnet werden können.
+### Betriebskosten auf Zimmer verteilen
+
+Öffne bei der Wohnung **Kosten auf Zimmer verteilen**. Wähle den vereinbarten Schlüssel für die Gemeinschaftsfläche und für die Kosten der Wohnung. Bei einer Umlage nach Wohneinheiten zählt die Wohnung einmal. Für die Verteilung innerhalb der Wohnung gibst du einen Beginn an. Ohne Vereinbarung wählt mietkartei keinen Schlüssel für dich.
+
+Bei 90 m² Wohnfläche und Zimmern von 15, 20 und 25 m² bleiben 30 m² Gemeinschaftsfläche. Verteilst du sie gleichmäßig, rechnet mietkartei bei der Flächenumlage mit 25, 30 und 35 m². Die erfassten Zimmerflächen bleiben erhalten. Bei 3.285 € für das Kalenderjahr 2025 entfallen 1.095 € auf das zweite Zimmer. Davon trägt der Vertrag bis Ende Mai 453 €, der Vermieter für den Leerstand im Juni 90 € und der neue Vertrag ab Juli 552 €.
+
+Alternativ kannst du die Gemeinschaftsfläche nach Zimmergröße, Personenzahl oder festen Prozentsätzen verteilen. Bei einem Beleg nach Personentagen zählt die Belegung jedes Zimmers. Gib an, mit wie vielen Personen ein leeres Zimmer für den Vermieter zählt.
+
+Erfasse abweichende Vereinbarungen je **Zimmervertrag und Kostenart**. Die Pauschale eines Vertrags erhöht die Beträge der anderen Verträge nicht. Wenn die vereinbarten Anteile zusammen mehr oder weniger als 100 % ergeben, bleibt die Freigabe gesperrt. Prüfe dann die betroffenen Verträge. Änderungen mit einem späteren Beginn gelten ab diesem Tag. Eine Korrektur mit gleichem Beginn ersetzt die bisherige Eingabe. Freigegebene Abrechnungen bleiben unverändert.
+
+Unter **Verteilung auf WG-Zimmer und Leerstand** siehst du die einzelnen Beträge und Zeiträume. Für Heizkosten oder verbrauchsabhängige Kosten reicht die Verteilung nach Zimmerflächen allein nicht aus. Die Freigabe bleibt dafür vorerst gesperrt.
 
 ## Mehrere Hauptmieter in einem Vertrag
 

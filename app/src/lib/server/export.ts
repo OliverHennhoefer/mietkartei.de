@@ -76,6 +76,8 @@ export const exportTables: AccountTable[] = [
 	schema.billingCircles,
 	schema.billingCircleUnits,
 	schema.costCategories,
+	schema.roomPlans,
+	schema.roomAgreements,
 	schema.insurancePolicies,
 	schema.costItems,
 	schema.costItemUnitAmounts,

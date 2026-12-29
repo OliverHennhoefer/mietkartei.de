@@ -1,3 +1,4 @@
+import { roomLayouts } from './room-plans';
 import { leaseParty, partyColumns } from './lease-parties';
 import { rentAccounts, rentRecipient } from './bank/rent-account';
 import { mainFirst } from '../domain/addressee';
@@ -116,6 +117,7 @@ export async function loadStatementInput(
 	period: DateRange
 ): Promise<StatementInput | undefined> {
 	const [
+		layouts,
 		[property],
 		unitRows,
 		itemRows,
@@ -129,6 +131,7 @@ export async function loadStatementInput(
 		banks,
 		previous
 	] = await Promise.all([
+		roomLayouts(db, accountId, propertyId),
 		db
 			.select()
 			.from(properties)
@@ -403,6 +406,7 @@ export async function loadStatementInput(
 		},
 		period,
 		units: unitRows.map((unit) => ({
+			...(layouts.has(unit.id) && { roomLayout: layouts.get(unit.id) }),
 			id: unit.id,
 			name: unit.name,
 			kind: unit.kind,

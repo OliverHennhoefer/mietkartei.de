@@ -777,6 +777,36 @@ Kostenart, usually one of the 17 items of § 2 BetrKV.
 | `sortOrder`        | integer              |          |                                                                                                          |
 | `createdAt`        | timestamp (ISO 8601) |          |                                                                                                          |
 
+### `room_plans`
+
+Effective-dated room cost allocation rules for an apartment with separate room leases.
+
+| Field            | Type                                | Required | Description                                                                  |
+| ---------------- | ----------------------------------- | -------- | ---------------------------------------------------------------------------- |
+| `id`             | text                                |          |                                                                              |
+| `accountId`      | text                                | yes      | References `accounts.id`.                                                    |
+| `unitId`         | text                                | yes      | References `units.id`.                                                       |
+| `validFrom`      | text                                | yes      | First day this allocation plan applies (ISO date).                           |
+| `sharedKey`      | `area`, `equal`, `persons`, `fixed` | yes      | Agreed key for apportioning shared apartment space across rooms.             |
+| `costKey`        | `area`, `equal`, `persons`, `fixed` | yes      | Agreed default key for apportioning apartment operating costs across rooms.  |
+| `shares`         | text                                | yes      | JSON map of room id to fixed contractual share in basis points (sum 10,000). |
+| `vacancyPersons` | integer                             | yes      | Persons counted for each vacant room on person-day allocations.              |
+
+### `room_agreements`
+
+Effective-dated contractual override for one room lease and cost category.
+
+| Field        | Type                                        | Required | Description                                                                                                  |
+| ------------ | ------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `id`         | text                                        |          |                                                                                                              |
+| `accountId`  | text                                        | yes      | References `accounts.id`.                                                                                    |
+| `leaseId`    | text                                        | yes      | References `leases.id`.                                                                                      |
+| `categoryId` | text                                        | yes      | References `cost_categories.id`.                                                                             |
+| `validFrom`  | text                                        | yes      | First day this contract-level agreement applies (ISO date).                                                  |
+| `costKey`    | `plan`, `area`, `equal`, `persons`, `fixed` | yes      | Allocation key override, or `plan` to follow the apartment's room plan.                                      |
+| `share`      | integer                                     |          | Fixed contractual percentage in basis points (0..10,000) when costKey is `fixed`.                            |
+| `billing`    | `contract`, `flat`, `prepayment`            | yes      | Whether the category follows the lease model (`contract`), is flat-rate (`flat`), or prepaid (`prepayment`). |
+
 ### `insurance_policies`
 
 Versicherung of a property. It renews every year on `renewalDate` (Hauptfälligkeit) until `endDate`; the notice deadline before each renewal is computed in deadlines.ts.

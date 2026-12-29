@@ -1,3 +1,4 @@
+import { roomKeys } from '../../domain/room-allocation';
 import { sql } from 'drizzle-orm';
 import {
 	type AnySQLiteColumn,
@@ -3104,5 +3105,59 @@ export const auditLog = sqliteTable(
 		index('audit_log_account_id_at_idx').on(table.accountId, table.at),
 		index('audit_log_user_id_idx').on(table.userId),
 		index('audit_log_account_entity_idx').on(table.accountId, table.entity, table.entityId)
+	]
+);
+
+/** Effective-dated room cost allocation rules for an apartment with separate room leases. */
+export const roomPlans = sqliteTable(
+	'room_plans',
+	{
+		id: id(),
+		accountId: accountId(),
+		unitId: text('unit_id')
+			.notNull()
+			.references(() => units.id, { onDelete: 'no action' }),
+		/** First day this allocation plan applies (ISO date). */
+		validFrom: text('valid_from').notNull(),
+		/** Agreed key for apportioning shared apartment space across rooms. */
+		sharedKey: text('shared_key', { enum: roomKeys }).notNull(),
+		/** Agreed default key for apportioning apartment operating costs across rooms. */
+		costKey: text('cost_key', { enum: roomKeys }).notNull(),
+		/** JSON map of room id to fixed contractual share in basis points (sum 10,000). */
+		shares: text('shares', { mode: 'json' }).notNull().$type<Record<string, number>>(),
+		/** Persons counted for each vacant room on person-day allocations. */
+		vacancyPersons: integer('vacancy_persons').notNull()
+	},
+	(t) => [
+		index('room_plans_account_idx').on(t.accountId),
+		uniqueIndex('room_plans_unit_date').on(t.unitId, t.validFrom)
+	]
+);
+
+/** Effective-dated contractual override for one room lease and cost category. */
+export const roomAgreements = sqliteTable(
+	'room_agreements',
+	{
+		id: id(),
+		accountId: accountId(),
+		leaseId: text('lease_id')
+			.notNull()
+			.references(() => leases.id, { onDelete: 'no action' }),
+		categoryId: text('category_id')
+			.notNull()
+			.references(() => costCategories.id, { onDelete: 'no action' }),
+		/** First day this contract-level agreement applies (ISO date). */
+		validFrom: text('valid_from').notNull(),
+		/** Allocation key override, or `plan` to follow the apartment's room plan. */
+		costKey: text('cost_key', { enum: ['plan', ...roomKeys] }).notNull(),
+		/** Fixed contractual percentage in basis points (0..10,000) when costKey is `fixed`. */
+		share: integer('share'),
+		/** Whether the category follows the lease model (`contract`), is flat-rate (`flat`), or prepaid (`prepayment`). */
+		billing: text('billing', { enum: ['contract', 'flat', 'prepayment'] }).notNull()
+	},
+	(t) => [
+		index('room_agreements_account_idx').on(t.accountId),
+		index('room_agreements_category_idx').on(t.categoryId),
+		uniqueIndex('room_agreements_lease_category_date').on(t.leaseId, t.categoryId, t.validFrom)
 	]
 );
