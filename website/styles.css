@@ -102,12 +102,13 @@ h1 { margin: 0; font-size: clamp(44px, min(5.8vw, 9.5vh), 80px); font-weight: 50
 
 .hero { max-width: 900px; margin: 0 auto; padding: clamp(48px, 9vh, 112px) 0 56px; text-align: center; }
 .hero h1 { margin: 36px 0 0; font-size: clamp(40px, 5.4vw, 68px); font-weight: 500; line-height: 1.08; letter-spacing: -.045em; text-wrap: balance; }
-.hero-lead { max-width: 660px; margin: 28px auto 0 !important; color: var(--muted); font-size: var(--text-xl); line-height: 1.6; }
-/* The neon block of the logo marks the one task landlords dread most; black text in both schemes. */
-.hero-lead mark { padding: .02em .2em; background: var(--highlight); color: #000; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-/* The scope sentence starts its own line (a plain line break, no paragraph gap), so it never breaks mid-sentence. */
-.hero-lead-scope { display: block; text-wrap: balance; }
-.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 40px; }
+.hero-lead { max-width: 660px; margin: 28px auto 0 !important; color: var(--muted); font-size: var(--text-xl); line-height: 1.6; text-wrap: balance; }
+.hero-lead mark { display: inline-block; line-height: 1.2; padding: .02em .2em; background: var(--highlight); color: #000; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.hero .hero-example { margin-top: 36px; font-size: var(--text-xl); font-weight: 500; text-wrap: balance; }
+.hero .hero-hint { margin-top: 4px; color: var(--muted); text-wrap: balance; }
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 20px; }
+.hero-actions .button-primary:focus-visible { outline-color: var(--foreground); }
+.hero .price-link { display: inline-block; margin-top: 20px; font-size: var(--text-base); white-space: normal; }
 
 .stage { position: relative; padding-top: 24px; }
 .stage-glow { position: absolute; left: 50%; top: 18%; width: min(1100px, 90vw); height: 60%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--highlight) 55%, transparent), transparent); opacity: .35; filter: blur(40px); transform: translateX(-50%); pointer-events: none; }
@@ -289,11 +290,16 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: mi
   .steps { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (max-width: 700px) {
+  .hero-actions { flex-direction: column; max-width: 360px; margin-inline: auto; }
+}
+
 @media (max-width: 600px) {
   .home { font-size: var(--text-lg); }
   .hero { padding-top: 40px; }
   .hero h1 { font-size: clamp(30px, 8.6vw, 40px); }
-  .hero-actions { flex-direction: column; }
+  .hero-lead, .hero .hero-example { font-size: var(--text-lg); }
+  .hero .hero-hint { font-size: var(--text-base); }
   .section-lead { font-size: var(--text-lg); }
   .film { border-radius: 12px; }
   .film-play { gap: 10px; padding: 8px 18px 8px 8px; font-size: var(--text-base); }
@@ -308,6 +314,10 @@ html.has-highlighter .features-stage { display: block; position: sticky; top: mi
   .areas li { padding: 22px 20px; }
   .start { padding: 64px 0 72px; }
   .steps li { padding: 24px; }
+}
+
+@media (max-width: 380px) {
+  .hero-actions .button { font-size: var(--text-base); padding-inline: 12px; gap: 8px; }
 }
 
 /* Every page but the homepage shares one frame, set by the pricing page: the way back to the

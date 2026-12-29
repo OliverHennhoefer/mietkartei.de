@@ -1,4 +1,5 @@
 // Run against the local preview from .github/HOMEPAGE.md using the app's Playwright.
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { after, test } from 'node:test';
 
@@ -30,6 +31,51 @@ for (const path of ['/', '/ratgeber/co2-kosten-aufteilen/']) {
     }
   });
 }
+
+const turnoverDemo = 'https://demo.mietkartei.de/demo?beispiel=mieterwechsel';
+
+for (const [width, height, javaScriptEnabled] of [[320, 764, false], [390, 844, true], [1440, 900, true]]) {
+  test(`the hero offers the example, full demo and pricing at ${width}px`, async (t) => {
+    const page = await preview(t, { viewport: { width, height }, javaScriptEnabled });
+    const hero = page.locator('.hero');
+    await page.getByRole('link', { name: 'mietkartei auf GitHub' }).focus();
+    for (const [name, href] of [
+      ['Mieterwechsel durchrechnen', turnoverDemo],
+      ['Gesamte Demo öffnen', 'https://demo.mietkartei.de/'],
+      ['Gehostet oder selbst betreiben', '/preise/']
+    ]) {
+      const link = hero.getByRole('link', { name, exact: true });
+      await expect(link).toHaveAttribute('href', href);
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Tab');
+      await expect(link).toBeFocused();
+    }
+  });
+}
+
+test('the guide doubles the same bill and both upstairs shares as in the demo', async (t) => {
+  const page = await preview(t, { javaScriptEnabled: false }, '/ratgeber/nebenkostenabrechnung-frist-2025/');
+  const article = page.getByRole('article');
+  const link = page.getByRole('link', { name: 'Mieterwechsel durchrechnen' });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', turnoverDemo);
+  const cases = JSON.parse(readFileSync(new URL('../website/rechenbeispiele/faelle.json', import.meta.url), 'utf8'));
+  const example = cases.find((entry) => entry.slug === 'mieterwechsel');
+  const bill = example.items.find((item) => item.id === 'hausmeister');
+  const upstairs = example.leases.filter((lease) => lease.unitId === 'og');
+  expect(upstairs).toHaveLength(2);
+  await expect(article.locator('p').filter({ has: link })).toContainText(bill.description);
+  const euros = (cents) => (cents / 100).toLocaleString('de-DE') + ' €';
+  const doubled = (cents) => `von ${euros(cents)} auf ${euros(2 * cents)}`;
+  await expect(article).toContainText(doubled(bill.amount));
+  for (const { id, tenant } of upstairs) {
+    const change = doubled(example.expected.leases[id].shares[bill.id]);
+    await expect(article).toContainText(`${tenant.lastName} ${change}`);
+  }
+  await expect(article.getByRole('link', { name: 'Mieterportal' })).toHaveAttribute(
+    'href', 'https://docs.mietkartei.de/anleitungen/mieterportal/'
+  );
+});
 
 async function taskPreview(t, options) {
   const page = await preview(t, options);
