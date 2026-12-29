@@ -16,10 +16,18 @@ export const actions: Actions = {
 		const accountId = requireAccount(locals);
 		const unit = await getUnit(locals.db, accountId, params.unitId);
 		if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
-		const result = parseUnit(await request.formData());
+		const form = await request.formData();
+		const result = parseUnit(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 		const updated = await updateUnit(locals.db, auditContext(locals), unit.id, result.data);
-		if (!updated) error(404, 'Diese Einheit gibt es nicht.');
+		if (!updated)
+			return fail(400, {
+				errors: {
+					floorArea:
+						'Bei erfassten WG-Zimmern muss die Wohnung mindestens die Summe der Zimmerflächen behalten.'
+				},
+				values: Object.fromEntries([...form].map(([key, value]) => [key, String(value)]))
+			});
 		redirect(303, `/objekte/${params.id}/einheiten/${unit.id}`);
 	}
 };

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addMonthsToMonth, firstOfMonth, monthOf, today } from '../dates';
 import { effectiveFrom } from '../domain/index-rent';
 import type { Database } from './db';
+import { listDeadlines } from './deadlines';
 import { auditLog, consumerPriceIndex, properties, rentChanges, rentCharges } from './db/schema';
 import { getLease, leaseInputOf, updateLease, type LeaseSummary } from './leases';
 import { ensureCharges } from './ledger';
@@ -21,6 +22,7 @@ import {
 } from './rent-adjustments';
 import { QUOTAS } from './quotas';
 import { listRentChanges } from './rents';
+import { saveRoom } from './rooms';
 import {
 	contextA,
 	contextB,
@@ -990,6 +992,33 @@ describe('a § 558 demand and the consent', () => {
 		);
 		if (!lease.ok) throw new Error('setup failed');
 		fixedId = lease.id;
+	});
+
+	it('refuses to base a room demand on the area of the whole apartment', async () => {
+		const { unitId } = await seedUnit(db, 'a', { floorArea: 64 });
+		const startDate = '2024-01-01';
+		const room = await saveRoom(db, contextA, unitId, {
+			name: 'Nord',
+			startDate,
+			endDate: null,
+			floorArea: 15
+		});
+		if (!room.ok) throw new Error(room.message);
+		const lease = await createLeaseWithoutCharges(
+			db,
+			contextA,
+			leaseInput(unitId, { startDate, roomId: room.id })
+		);
+		if (!lease.ok) throw new Error('setup failed');
+		expect(await demandComparativeIncrease(db, contextA, lease.id, demand)).toMatchObject({
+			ok: false,
+			message: expect.stringContaining('WG-Zimmer')
+		});
+		expect(await listRentChanges(db, 'a', lease.id)).toHaveLength(1);
+		const deadlines = await listDeadlines(db, 'a', { today: '2024-12-01' });
+		expect(deadlines.some((d) => d.kind === 'comparative_possible' && d.leaseId === lease.id)).toBe(
+			false
+		);
 	});
 
 	it('stores the demand with its letter until the tenant consents, partly here', async () => {

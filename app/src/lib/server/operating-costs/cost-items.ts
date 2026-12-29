@@ -68,6 +68,7 @@ export type CostItemInput = {
 	fuelKwh: number | null;
 	co2Kg: number | null;
 	co2Cost: number | null;
+	co2AlreadyDeducted?: boolean;
 	/** For a cost of a WEG: the figures of the Hausgeldabrechnung, all or none. */
 	associationTotal: number | null;
 	associationKey: string | null;

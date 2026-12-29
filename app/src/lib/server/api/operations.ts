@@ -1,3 +1,4 @@
+import { listRooms } from '../rooms';
 import { today } from '../../dates';
 import { suggestContraAccount, suggestLease } from '../../domain/bank-matching';
 import { loadAnalysis } from '../analysis';
@@ -197,6 +198,7 @@ function leaseEntry(lease: LeaseSummary) {
 		label: leaseLabel(lease),
 		propertyId: lease.property.id,
 		unitId: lease.unitId,
+		...(lease.roomId ? { roomId: lease.roomId } : {}),
 		extraUnitIds: lease.extraUnits.map((unit) => unit.id),
 		tenants: lease.tenants.map((tenant) => ({ id: tenant.id, name: personName(tenant) })),
 		kind: lease.kind,
@@ -431,7 +433,14 @@ export const operations: Operation[] = [
 			const property = await getProperty(db, accountId, String(input.id));
 			if (!property) notFound('Property');
 			const units = await unitsWithOccupancy(db, accountId, property.id, today());
-			return { ...property, units };
+			const rooms = await listRooms(db, accountId);
+			return {
+				...property,
+				units: units.map((unit) => ({
+					...unit,
+					rentableRooms: rooms.filter((r) => r.unitId === unit.id)
+				}))
+			};
 		}
 	},
 	{
@@ -720,7 +729,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_statement',
-		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. Draft paymentPreviews show each claim (justifiedAmount if lateApprovalJustified applies) and the destination for positive claims. Use recipientVersion when approving. ${AMOUNTS}`,
+		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/statements/{id}',
 		scope: 'read',
