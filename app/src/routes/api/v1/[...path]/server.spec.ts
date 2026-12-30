@@ -55,7 +55,7 @@ async function call(
 	options: {
 		method?: 'GET' | 'POST';
 		key?: string | null;
-		body?: string | FormData;
+		body?: string | FormData | Blob;
 		address?: string;
 	} = {}
 ) {
@@ -373,9 +373,12 @@ describe('/api/v1/documents', () => {
 		expect(tooLarge.status).toBe(413);
 		expect(tooLarge.body.error.message).toBe('The file may have at most 10 MB.');
 		const huge = new File([new Uint8Array(11 * 1024 * 1024)], 'riesig.pdf');
-		expect(
-			(await call('/documents', { method: 'POST', key: writer, body: upload({}, huge) })).status
-		).toBe(413);
+		// Send the encoded multipart bytes as they arrive over HTTP. Cancelling Node 24's
+		// FormData encoder mid-upload can otherwise enqueue into an already closed stream.
+		const body = await new Response(upload({}, huge)).blob();
+		const oversized = await call('/documents', { method: 'POST', key: writer, body });
+		expect(oversized.status).toBe(413);
+		expect(oversized.body.error.code).toBe('too_large');
 		const broken = await POST({
 			request: new Request('http://localhost/api/v1/documents', {
 				method: 'POST',
