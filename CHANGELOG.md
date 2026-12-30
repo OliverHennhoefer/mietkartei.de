@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Über **REST-API und MCP** kannst du beim Anlegen und Ändern eines Belegs mit dem Umlageschlüssel **Beträge je Einheit** die Beträge mitgeben und wieder auslesen. Bei einem Mieterwechsel kannst du die Beträge des Messdienstes je Mietvertrag angeben. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Beispiel zum Mieterwechsel ([#630](https://github.com/OliverHennhoefer/mietkartei.de/issues/630)).
+
 ## [0.23.0] - 2026-12-30
 
 ### Neu
