@@ -18,7 +18,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
-- Unter **Objekte → Eigentumsanteile** und in den **Auswertungs-Diagrammen** kollidieren die CSS-Klassen nicht mehr mit kosmetischen Filterregeln verbreiteter Adblocker (`##.share-row` und `##.share-label` aus Fanboy's Social / Annoyance List), sodass Eingabezeilen und Beschriftungen auch bei aktivem Adblocker sichtbar bleiben. Danke an [@timokas](https://github.com/timokas) für die Meldung und Analyse ([#636](https://github.com/OliverHennhoefer/mietkartei.de/issues/636)).
+- Unter **Objekte → Eigentumsanteile** bleiben die Eingabefelder für Eigentümer auch mit dem Adblocker-Filter „Fanboy’s Social“ sichtbar. Das gilt auch für die Beschriftung „größter Posten“ im Ausgabendiagramm. Danke an [@timokas](https://github.com/timokas) für die Meldung und Analyse ([#636](https://github.com/OliverHennhoefer/mietkartei.de/issues/636), [#639](https://github.com/OliverHennhoefer/mietkartei.de/pull/639)).
 
 ## [0.23.0] - 2026-12-29
 
