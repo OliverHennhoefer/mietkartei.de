@@ -201,7 +201,7 @@ The commands are in [app/README.md](../app/README.md#prüfen).
 
 ### Browser journeys
 
-The end-to-end tests cover the features in Chromium. The [journeys](../app/e2e/journeys.spec.ts) use Playwright as well, but follow a few complete paths through Chromium, Firefox and WebKit, at phone and desktop size, in light and dark mode. Along the way they check the widths of pages and fields, operation by keyboard and the WCAG rules that [axe](https://github.com/dequelabs/axe-core) can test.
+The end-to-end tests cover the features in Chromium. The [journeys](../app/e2e/journeys.spec.ts) use Playwright as well, but follow a few complete paths through Chromium, Firefox and WebKit, at phone and desktop size, in light and dark mode. Along the way they check the widths of pages and fields, operation by keyboard and the WCAG rules that [axe](https://github.com/dequelabs/axe-core) can test. These three journeys were chosen to cover the main entry points and high-stakes flows without repeating the full Chromium suite: the public demo and annual statement approval, routine monthly rent matching, and the unauthenticated tenant portal across two sessions.
 
 | Journey | Path |
 | --- | --- |
