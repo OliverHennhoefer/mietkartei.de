@@ -666,7 +666,7 @@
 						/>
 					</Field>
 					<Field
-						label="Anteil der Wohnung (Mietvertrag)"
+						label="Wohnungsanteil laut Mietvertrag"
 						error={errors?.agreedKeyShare}
 						hint="Anteil deiner Wohnung an dem vereinbarten Schlüssel, z. B. 72,3."
 					>

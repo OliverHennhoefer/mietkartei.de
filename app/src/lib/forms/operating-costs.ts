@@ -315,7 +315,7 @@ function parseAssociationShare(parser: FormParser<CostItemForm>) {
 			'Der Anteil der Wohnung kann nicht größer sein als die Summe der WEG.'
 		);
 	}
-	if (agreedAny && agreedKey !== null && agreedKeyTotal !== null && agreedKeyShare !== null) {
+	if (agreedKeyTotal !== null && agreedKeyShare !== null) {
 		if (agreedKeyTotal <= 0) parser.fail('agreedKeyTotal', 'Die Summe muss über 0 liegen.');
 		else if (agreedKeyShare > agreedKeyTotal) {
 			parser.fail(
@@ -329,9 +329,9 @@ function parseAssociationShare(parser: FormParser<CostItemForm>) {
 		associationKey: keyName ?? 'MEA',
 		associationKeyTotal: keyTotal,
 		associationKeyShare: keyShare,
-		...(agreedAny && agreedKey !== null && agreedKeyTotal !== null && agreedKeyShare !== null
-			? { agreedKey, agreedKeyTotal, agreedKeyShare }
-			: noAgreed)
+		agreedKey,
+		agreedKeyTotal,
+		agreedKeyShare
 	};
 }
 

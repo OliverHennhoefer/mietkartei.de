@@ -29,54 +29,69 @@ test('creates an Eigentumswohnung with Verwalter and MEA', async ({ page }) => {
 	await expect(page.getByText('Verwalter Hausverwaltung Meier')).toBeVisible();
 });
 
-test('prints the cost of the WEG, its key and the share on the statement', async ({ page }) => {
-	const suffix = crypto.randomUUID().slice(0, 8);
-	const year = Number(new Date().getFullYear()) - 1;
-	const { propertyId, leaseId } = await seedLease(page.request, {
-		property: { kind: 'condominium', ownershipShare: 85, ownershipShareTotal: 1000 },
-		unit: { name: `Wohnung 3 ${suffix}`, floorArea: 72.3 },
-		lease: { startDate: `${year}-01-01` }
+for (const agreed of [false, true]) {
+	const key = agreed ? 'Wohnfläche: 900' : 'MEA der WEG: 1.000';
+	const share = agreed
+		? 'Gesamt 4.200,00 € · Wohnfläche 72,3 von 900 · Anteil 337,40 €'
+		: 'Gesamt 4.200,00 € · MEA 85 von 1.000 · Anteil 357,00 €';
+	test(`prints the WEG cost and the ${agreed ? 'lease-agreed' : 'manager’s'} share on the statement`, async ({
+		page
+	}) => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const year = Number(new Date().getFullYear()) - 1;
+		const { propertyId, leaseId } = await seedLease(page.request, {
+			property: { kind: 'condominium', ownershipShare: 85, ownershipShareTotal: 1000 },
+			unit: { name: `Wohnung 3 ${suffix}`, floorArea: 72.3 },
+			lease: { startDate: `${year}-01-01` }
+		});
+
+		// The form offers the WEG fields with the MEA of the property.
+		await page.goto(`/betriebskosten/belege/neu?property=${propertyId}&year=${year}`);
+		await page.waitForLoadState('networkidle');
+		await page.getByRole('combobox', { name: 'Kostenart' }).selectOption({ label: '14 Hauswart' });
+		await page.getByLabel('Beschreibung').fill(`Hauswart laut Hausgeldabrechnung ${suffix}`);
+		await page.getByLabel('Lieferant (optional)').fill('Hausverwaltung Meier');
+		await expect(page.getByLabel('Schlüssel der WEG')).toHaveValue('MEA');
+		await expect(page.getByLabel('Summe des Schlüssels in der WEG')).toHaveValue('1000');
+		await expect(page.getByLabel('Anteil der Wohnung')).toHaveValue('85');
+		await page.getByLabel('Betrag in €').fill('357,00');
+		await page.getByLabel('Gesamtkosten der WEG in €').fill('4.200,00');
+		await expect(page.getByText('85/1.000 (8,5 %) von 4.200,00 € sind 357,00 €.')).toBeVisible();
+		if (agreed) {
+			await page.getByText(/^Abweichender Schlüssel laut Mietvertrag/).click();
+			await page.getByLabel('Vereinbarter Schlüssel').fill('Wohnfläche');
+			await page.getByLabel('Wohnungsanteil laut Mietvertrag').fill('72,3');
+			await page.getByLabel('Summe des vereinbarten Schlüssels').fill('900');
+			await expect(page.getByText('337,40 € für die Nebenkostenabrechnung')).toBeVisible();
+		}
+		await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+		await expect(page).toHaveURL(/\/betriebskosten\/belege\/[0-9a-f-]+$/);
+		await expect(page.locator('dl.details')).toContainText(
+			'Gesamtkosten 4.200,00 €, verteilt nach MEA; Anteil der Wohnung 85/1.000 (8,5 %)'
+		);
+
+		await page.goto('/betriebskosten?neu');
+		await page.getByLabel('Objekt').selectOption({ value: propertyId });
+		await page.getByLabel('Zeitraum von').fill(`${year}-01-01`);
+		await page.getByLabel('Zeitraum bis').fill(`${year}-12-31`);
+		await page.getByRole('button', { name: 'Entwurf erstellen' }).click();
+		await expect(page).toHaveURL(/\/betriebskosten\/abrechnungen\/[0-9a-f-]{36}$/);
+		const statementUrl = page.url();
+		const lease = page.getByRole('region', { name: `Mietvertrag Wohnung 3 ${suffix}` });
+		await expect(lease).toContainText(key);
+		await expect(lease).toContainText(share);
+		await expect(lease).not.toContainText('72,3 m² von 72,3 m²');
+
+		page.once('dialog', (dialog) => dialog.accept());
+		await page.getByRole('button', { name: /^Freigeben: / }).click();
+		await expect(page.getByText('auf den Mietkonten gebucht')).toBeVisible();
+		const response = await page.request.get(`${statementUrl}/pdf/${leaseId}`);
+		expect(response.status()).toBe(200);
+		const text = (await pdfText(await response.body())).replace(/\s+/g, ' ');
+		expect(text).toContain('4.200,00 € WEG');
+		expect(text).toContain(share);
 	});
-
-	// The form offers the WEG fields with the MEA of the property.
-	await page.goto(`/betriebskosten/belege/neu?property=${propertyId}&year=${year}`);
-	await page.waitForLoadState('networkidle');
-	await page.getByRole('combobox', { name: 'Kostenart' }).selectOption({ label: '14 Hauswart' });
-	await page.getByLabel('Beschreibung').fill(`Hauswart laut Hausgeldabrechnung ${suffix}`);
-	await page.getByLabel('Lieferant (optional)').fill('Hausverwaltung Meier');
-	await expect(page.getByLabel('Schlüssel der WEG')).toHaveValue('MEA');
-	await expect(page.getByLabel('Summe des Schlüssels in der WEG')).toHaveValue('1000');
-	await expect(page.getByLabel('Anteil der Wohnung')).toHaveValue('85');
-	await page.getByLabel('Betrag in €').fill('357,00');
-	await page.getByLabel('Gesamtkosten der WEG in €').fill('4.200,00');
-	await expect(page.getByText('85/1.000 (8,5 %) von 4.200,00 € sind 357,00 €.')).toBeVisible();
-	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
-	await expect(page).toHaveURL(/\/betriebskosten\/belege\/[0-9a-f-]+$/);
-	await expect(page.locator('dl.details')).toContainText(
-		'Gesamtkosten 4.200,00 €, verteilt nach MEA; Anteil der Wohnung 85/1.000 (8,5 %)'
-	);
-
-	await page.goto('/betriebskosten?neu');
-	await page.getByLabel('Objekt').selectOption({ value: propertyId });
-	await page.getByLabel('Zeitraum von').fill(`${year}-01-01`);
-	await page.getByLabel('Zeitraum bis').fill(`${year}-12-31`);
-	await page.getByRole('button', { name: 'Entwurf erstellen' }).click();
-	await expect(page).toHaveURL(/\/betriebskosten\/abrechnungen\/[0-9a-f-]{36}$/);
-	const statementUrl = page.url();
-	const lease = page.getByRole('region', { name: `Mietvertrag Wohnung 3 ${suffix}` });
-	await expect(lease).toContainText('MEA der WEG: 1.000');
-	await expect(lease).toContainText('Gesamt 4.200,00 € · MEA 85 von 1.000 · Anteil 357,00 €');
-	await expect(lease).not.toContainText('72,3 m² von 72,3 m²');
-
-	page.once('dialog', (dialog) => dialog.accept());
-	await page.getByRole('button', { name: /^Freigeben: / }).click();
-	await expect(page.getByText('auf den Mietkonten gebucht')).toBeVisible();
-	const response = await page.request.get(`${statementUrl}/pdf/${leaseId}`);
-	expect(response.status()).toBe(200);
-	const text = (await pdfText(await response.body())).replace(/\s+/g, ' ');
-	expect(text).toContain('4.200,00 € WEG');
-	expect(text).toContain('Gesamt 4.200,00 € · MEA 85 von 1.000 · Anteil 357,00 €');
-});
+}
 
 test('reconciles a Hausgeldabrechnung against the Hausgeld paid', async ({ page }) => {
 	const { propertyId } = await seedLease(page.request, {

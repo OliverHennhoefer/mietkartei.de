@@ -530,6 +530,20 @@ describe('loadStatementInput', () => {
 			keyShare: 85
 		});
 		expect(input.items.filter((item) => item.association === null)).toHaveLength(4);
+		await db
+			.update(costItems)
+			.set({
+				agreedKey: 'Wohnfläche',
+				agreedKeyTotal: 900,
+				agreedKeyShare: 72.3
+			})
+			.where(eq(costItems.id, first.id));
+		const edited = (await loadStatementInput(db, 'a', propertyId, period))!;
+		expect(edited.items.find((item) => item.id === first.id)?.association).toMatchObject({
+			key: 'MEA',
+			keyShare: 85,
+			agreed: { key: 'Wohnfläche', keyTotal: 900, keyShare: 72.3 }
+		});
 	});
 
 	it('loads the scenario and reproduces the hand-computed balances', async () => {

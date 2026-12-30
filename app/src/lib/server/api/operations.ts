@@ -1211,7 +1211,6 @@ export const operations: Operation[] = [
 						'"agreedKey" requires "associationTotal", "associationKeyTotal" and "associationKeyShare".'
 					);
 				}
-				if (!String(input.agreedKey).trim()) invalid('"agreedKey" must not be empty.');
 				if (Number(input.agreedKeyTotal) <= 0) invalid('"agreedKeyTotal" must be above 0.');
 				if (Number(input.agreedKeyShare) > Number(input.agreedKeyTotal)) {
 					invalid('"agreedKeyShare" must not exceed "agreedKeyTotal".');

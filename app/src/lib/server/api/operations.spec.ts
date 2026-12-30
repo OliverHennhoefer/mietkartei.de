@@ -484,7 +484,7 @@ describe('write operations', () => {
 				associationKeyShare: 1001
 			})
 		).rejects.toMatchObject({ status: 400 });
-		const withAgreed = await write('create_cost_item', {
+		const agreedInput = {
 			...base,
 			associationTotal: 420000,
 			associationKeyTotal: 1000,
@@ -492,7 +492,13 @@ describe('write operations', () => {
 			agreedKey: 'Wohnfläche',
 			agreedKeyTotal: 900,
 			agreedKeyShare: 72.3
-		});
+		};
+		for (const invalid of [{ agreedKeyTotal: 0 }, { agreedKeyShare: 901 }, { agreedKey: ' ' }]) {
+			await expect(write('create_cost_item', { ...agreedInput, ...invalid })).rejects.toMatchObject(
+				{ status: 400 }
+			);
+		}
+		const withAgreed = await write('create_cost_item', agreedInput);
 		expect(withAgreed).toMatchObject({
 			associationTotal: 420000,
 			associationKey: 'MEA',
