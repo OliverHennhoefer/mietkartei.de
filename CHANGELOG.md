@@ -17,6 +17,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 - Im **Mietvertrag** kannst du unter **Schreiben und Notizen** eine englische Übersetzung der Betriebskostenabrechnung auswählen. Die deutsche Fassung bleibt maßgeblich. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#633](https://github.com/OliverHennhoefer/mietkartei.de/issues/633), [#635](https://github.com/OliverHennhoefer/mietkartei.de/pull/635)).
 - Über die **REST-API** lässt sich das PDF einer freigegebenen Betriebskostenabrechnung je Mietvertrag mit `GET /api/v1/statements/{id}/leases/{leaseId}/pdf` abrufen, etwa für ein Dokumentenarchiv. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#631](https://github.com/OliverHennhoefer/mietkartei.de/issues/631)).
 
+### Behoben
+
+- Unter **Objekte → Eigentumsanteile** bleiben die Eingabefelder für Eigentümer auch mit dem Adblocker-Filter „Fanboy’s Social“ sichtbar. Das gilt auch für die Beschriftung „größter Posten“ im Ausgabendiagramm. Danke an [@timokas](https://github.com/timokas) für die Meldung und Analyse ([#636](https://github.com/OliverHennhoefer/mietkartei.de/issues/636), [#639](https://github.com/OliverHennhoefer/mietkartei.de/pull/639)).
+
 ## [0.23.0] - 2026-12-29
 
 ### Neu
