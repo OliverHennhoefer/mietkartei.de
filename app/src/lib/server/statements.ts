@@ -1325,6 +1325,28 @@ export async function getLeaseResult(
 		: { ...lease, posted: row.claim, dueDate: claimDueDate(lease, null, row.claim) };
 }
 
+/** Recomputes one lease of a draft statement for PDF preview without storing or posting anything. */
+export async function getDraftLeasePreview(
+	db: Database,
+	accountId: string,
+	statementId: string,
+	leaseId: string
+): Promise<{ lease: LeaseStatement; version: number } | undefined> {
+	const row = await statementRow(db, accountId, statementId);
+	if (!row || row.status !== 'draft') return undefined;
+	const result = await computeDraft(db, accountId, row);
+	const lease = result?.leases.find((entry) => entry.leaseId === leaseId);
+	if (!result || !lease) return undefined;
+	const prior = result.property.late
+		? await priorDeliveries(db, accountId, row, result.property.deadline)
+		: undefined;
+	const posted = approvalClaim(lease, { previousPosting: prior?.limits.get(lease.leaseId) });
+	return {
+		lease: posted === lease.balance ? lease : { ...lease, posted },
+		version: row.version
+	};
+}
+
 // Life cycle
 
 export type StatementOutcome = { ok: true; id: string } | { ok: false; message: string };

@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream, type PDFPage } from 'pdf-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LeaseStatement } from '#lib/domain/statement.ts';
 import { sha256Hex } from '#lib/encoding.ts';
@@ -6,17 +7,25 @@ import type { Database } from '#lib/server/db/index.ts';
 import {
 	accounts,
 	bankAccounts,
+	leases,
 	properties,
+	rentCharges,
 	statementResults,
 	tenants,
 	units
 } from '#lib/server/db/schema.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
-import { approveStatement, createCorrection, setDelivered } from '#lib/server/statements.ts';
+import {
+	approveStatement,
+	createCorrection,
+	getStatement,
+	setDelivered
+} from '#lib/server/statements.ts';
 import { createPortalLink } from '#lib/server/tenant-portal.ts';
-import { contextA, outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
+import { contextA, outcome, ownerA, routeEvent, testDatabase } from '#lib/server/testing.ts';
 import { GET as portal } from '../../../mieterportal/[token]/abrechnungen/[id]/+server';
+import { GET as draftPreview } from './entwurf/[leaseId]/+server';
 import { GET } from './pdf/[leaseId]/+server';
 
 type Result = typeof statementResults.$inferSelect;
@@ -142,5 +151,105 @@ describe('statement PDF filenames', () => {
 		}
 		expect(files[0].utf8).not.toBe(files[1].utf8);
 		expect(files[0].ascii).not.toBe(files[1].ascii);
+	});
+});
+
+function pageText(page: PDFPage): string {
+	const contents = page.node.Contents();
+	const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
+	let text = '';
+	for (const ref of refs) {
+		const stream = page.doc.context.lookup(ref);
+		if (!(stream instanceof PDFRawStream)) continue;
+		const operators = new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode());
+		for (const [, hex] of operators.matchAll(/<([0-9A-Fa-f]*)>\s*Tj/g)) {
+			const bytes = Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
+			text += new TextDecoder('latin1').decode(bytes) + '\n';
+		}
+	}
+	return text;
+}
+
+describe('statement draft PDF preview', () => {
+	it('renders a watermarked preview for a draft without storing or posting anything', async () => {
+		const correction = await createCorrection(db, contextA, current.statementId);
+		if (!correction.ok) throw new Error(correction.message);
+		const draft = (await getStatement(db, 'a', correction.id))!;
+		expect(draft.statement.status).toBe('draft');
+
+		// The regular PDF route still refuses drafts.
+		expect(
+			await outcome(() =>
+				GET(routeEvent(db, { params: { id: correction.id, leaseId: current.leaseId } }))
+			)
+		).toMatchObject({ error: 404 });
+
+		const response = await draftPreview(
+			routeEvent(db, { params: { id: correction.id, leaseId: current.leaseId } })
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get('Content-Type')).toBe('application/pdf');
+		const file = names(response);
+		expect(file.utf8).toBe(
+			'Entwurf - Betriebskostenabrechnung 2025 - Gartenstraße 12 - Obergeschoss - Nutzung 16.07.2025 bis 31.12.2025 - V2.pdf'
+		);
+
+		const pdf = await PDFDocument.load(new Uint8Array(await response.arrayBuffer()));
+		expect(pdf.getPageCount()).toBeGreaterThanOrEqual(2);
+		for (const page of pdf.getPages()) {
+			expect(pageText(page)).toContain('ENTWURF');
+		}
+
+		// Nothing was saved or posted for the draft.
+		expect(
+			await db
+				.select()
+				.from(statementResults)
+				.where(eq(statementResults.statementId, correction.id))
+		).toEqual([]);
+		expect(
+			await db.select().from(rentCharges).where(eq(rentCharges.referenceId, correction.id))
+		).toEqual([]);
+
+		// Bilingual leases get a bilingual watermark on every page.
+		await db.update(leases).set({ letterLanguage: 'en' }).where(eq(leases.id, current.leaseId));
+		const bilingual = await draftPreview(
+			routeEvent(db, { params: { id: correction.id, leaseId: current.leaseId } })
+		);
+		const bilingualPdf = await PDFDocument.load(new Uint8Array(await bilingual.arrayBuffer()));
+		expect(bilingualPdf.getPageCount()).toBeGreaterThanOrEqual(3);
+		for (const page of bilingualPdf.getPages()) {
+			expect(pageText(page)).toContain('ENTWURF / DRAFT');
+		}
+	});
+
+	it('refuses approved statements, unknown leases, and other accounts', async () => {
+		expect(
+			await outcome(() =>
+				draftPreview(
+					routeEvent(db, { params: { id: current.statementId, leaseId: current.leaseId } })
+				)
+			)
+		).toMatchObject({ error: 404 });
+
+		const correction = await createCorrection(db, contextA, current.statementId);
+		if (!correction.ok) throw new Error(correction.message);
+
+		expect(
+			await outcome(() =>
+				draftPreview(routeEvent(db, { params: { id: correction.id, leaseId: 'unknown' } }))
+			)
+		).toMatchObject({ error: 404 });
+
+		expect(
+			await outcome(() =>
+				draftPreview(
+					routeEvent(db, {
+						user: { ...ownerA, id: 'owner-b', email: 'b@example.test', accountId: 'b' },
+						params: { id: correction.id, leaseId: current.leaseId }
+					})
+				)
+			)
+		).toMatchObject({ error: 404 });
 	});
 });

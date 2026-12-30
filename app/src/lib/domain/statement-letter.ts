@@ -73,6 +73,19 @@ export async function statementFilename(statement: PrintableLeaseStatement): Pro
 	return `${subject} - ${property} - ${units}${usage} - V${version} ${reference}.pdf`;
 }
 
+/** Filename for an unapproved draft preview, clearly separated from approved letters. */
+export function draftStatementFilename(statement: LeaseStatement, version: number): string {
+	const { period, occupancy } = statement;
+	const subject = statementSubject(statement).replace(' – ', ' bis ');
+	const property = filenameLabel(statement.property.name, 'Objekt');
+	const units = filenameLabel(statement.units.map((unit) => unit.name).join(' '), 'Einheit');
+	const usage =
+		occupancy.start === period.start && occupancy.end === period.end
+			? ''
+			: ` - Nutzung ${formatDate(occupancy.start)} bis ${formatDate(occupancy.end)}`;
+	return `Entwurf - ${subject} - ${property} - ${units}${usage} - V${version}.pdf`;
+}
+
 function paymentInstructions(statement: LeaseStatement, claimed: number) {
 	const { landlord } = statement;
 	const amount = formatCents(claimed);
@@ -124,7 +137,10 @@ function paymentInstructions(statement: LeaseStatement, claimed: number) {
  * prepayments and the balance with when it is due. PDFs write "CO2", the renderer has no
  * subscript glyph.
  */
-export function statementLetter(statement: LeaseStatement): Letter {
+export function statementLetter(
+	statement: LeaseStatement,
+	options: { draft?: boolean } = {}
+): Letter {
 	const { landlord, property } = statement;
 	const unitNames = statement.units.map((unit) => unit.name).join(' + ');
 	const periodText = `${formatDate(statement.period.start)} bis ${formatDate(statement.period.end)}`;
@@ -307,6 +323,7 @@ export function statementLetter(statement: LeaseStatement): Letter {
 		date,
 		subject: `${statementSubject(statement)} – ${property.name}, ${unitNames}`,
 		...(translation ? { pageFooter: 'numeric' as const } : {}),
+		...(options.draft ? { watermark: translation ? 'ENTWURF / DRAFT' : 'ENTWURF' } : {}),
 		paragraphs: [],
 		blocks: [
 			...intro.map((paragraph) => ({ paragraph })),
