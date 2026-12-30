@@ -74,6 +74,10 @@ export type CostItemInput = {
 	associationKey: string | null;
 	associationKeyTotal: number | null;
 	associationKeyShare: number | null;
+	/** Optional key agreed with the tenant (§ 556a Abs. 3 BGB), all or none with associationTotal. */
+	agreedKey?: string | null;
+	agreedKeyTotal?: number | null;
+	agreedKeyShare?: number | null;
 	/** § 35a EStG: the kind of the service and the labor cost in cents, both or none. */
 	taxRelief: TaxReliefKind | null;
 	laborCost: number | null;
@@ -106,7 +110,12 @@ export type CostItemFilter = {
 export type UnitAmount = { unitId: string; leaseId: string | null; amount: number };
 
 export type CostItemError =
-	'missing' | 'unknown-property' | 'unknown-category' | 'unknown-key' | 'unknown-circle';
+	| 'missing'
+	| 'unknown-property'
+	| 'unknown-category'
+	| 'unknown-key'
+	| 'unknown-circle'
+	| 'agreed-direct';
 
 function query(db: Database, accountId: string, filter: CostItemFilter & { id?: string }) {
 	const conditions = [eq(costItems.accountId, accountId)];
@@ -314,6 +323,8 @@ export async function checkCostItemReferences(
 			)
 		);
 	if (!key) return { reason: 'unknown-key' };
+	// Fixed amounts per unit or lease would bypass the amount calculated from the agreed key.
+	if (input.agreedKey && key.kind === 'direct') return { reason: 'agreed-direct' };
 	if (input.billingCircleId) {
 		const [circle] = await db
 			.select({ id: billingCircles.id })

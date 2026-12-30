@@ -10,7 +10,7 @@
 	import type { FieldErrors } from '../forms/fields';
 	import type { CostItemForm } from '../forms/operating-costs';
 	import { fuelLabels, taxReliefLabels, taxReliefParagraphs } from '../labels';
-	import { formatCents, formatCentsPlain, parseAmount } from '../money';
+	import { formatCents, formatCentsPlain, parseAmount, proRata } from '../money';
 	import type { Fuel, PropertyKind, TaxReliefKind } from '../server/db/schema';
 	import type { CostItemHistory, CostItemSummary } from '../server/operating-costs/cost-items';
 
@@ -249,7 +249,10 @@
 				'amount',
 				'associationTotal',
 				'associationKeyTotal',
-				'associationKeyShare'
+				'associationKeyShare',
+				'agreedKey',
+				'agreedKeyTotal',
+				'agreedKeyShare'
 			].map((name) => [name, String(entries.get(name) ?? '')])
 		);
 	}
@@ -317,6 +320,35 @@
 		const amount = amountOf(read('amount', item ? formatCentsPlain(item.amount) : ''));
 		const differs = amount !== undefined && Math.abs(amount - share) > 100;
 		return `${formatShareOf(keyShare, keyTotal)} von ${formatCents(total)} sind ${formatCents(share)}${differs ? `; eingetragen sind ${formatCents(amount)}` : ''}.`;
+	});
+
+	/** Open the agreed-key section when the item already has one or validation failed on it. */
+	const agreedOpen = $derived(
+		Boolean(
+			item?.agreedKey ||
+			values?.agreedKey ||
+			values?.agreedKeyTotal ||
+			values?.agreedKeyShare ||
+			errors?.agreedKey ||
+			errors?.agreedKeyTotal ||
+			errors?.agreedKeyShare
+		)
+	);
+
+	/** What the lease-agreed key (§ 556a Abs. 3 BGB) yields for the tenant statement. */
+	const agreedHint = $derived.by(() => {
+		const read = (name: string, fallback: string) => typed?.[name] ?? value(name, fallback);
+		const total = amountOf(
+			read(
+				'associationTotal',
+				item?.associationTotal != null ? formatCentsPlain(item.associationTotal) : ''
+			)
+		);
+		const keyTotal = parseDecimal(read('agreedKeyTotal', decimal(item?.agreedKeyTotal)));
+		const keyShare = parseDecimal(read('agreedKeyShare', decimal(item?.agreedKeyShare)));
+		if (total === undefined || !keyTotal || keyShare === null) return null;
+		const share = proRata(total, keyShare, keyTotal);
+		return `${formatShareOf(keyShare, keyTotal)} von ${formatCents(total)} sind ${formatCents(share)} für die Nebenkostenabrechnung.`;
 	});
 </script>
 
@@ -617,6 +649,51 @@
 					aria-invalid={errors?.associationKeyTotal ? 'true' : undefined}
 				/>
 			</Field>
+			<details class="form-wide agreed" open={agreedOpen}>
+				<summary>Abweichender Schlüssel laut Mietvertrag (§ 556a Abs. 3 BGB)</summary>
+				<p class="muted small">
+					Nur ausfüllen, wenn im Mietvertrag ein anderer Schlüssel vereinbart ist als in der WEG (z.
+					B. Wohnfläche statt MEA). Die Nebenkostenabrechnung rechnet dann mit diesem Schlüssel; der
+					Abgleich unter Hausgeld nutzt weiter den Betrag laut Hausgeldabrechnung.
+				</p>
+				<div class="form">
+					<Field label="Vereinbarter Schlüssel" error={errors?.agreedKey}>
+						<input
+							name="agreedKey"
+							defaultValue={value('agreedKey', item?.agreedKey ?? '')}
+							placeholder="z. B. Wohnfläche, Einheiten"
+							aria-invalid={errors?.agreedKey ? 'true' : undefined}
+						/>
+					</Field>
+					<Field
+						label="Anteil der Wohnung (Mietvertrag)"
+						error={errors?.agreedKeyShare}
+						hint="Anteil deiner Wohnung an dem vereinbarten Schlüssel, z. B. 72,3."
+					>
+						<input
+							name="agreedKeyShare"
+							inputmode="decimal"
+							defaultValue={value('agreedKeyShare', decimal(item?.agreedKeyShare))}
+							placeholder="z. B. 72,3"
+							aria-invalid={errors?.agreedKeyShare ? 'true' : undefined}
+						/>
+					</Field>
+					<Field
+						label="Summe des vereinbarten Schlüssels"
+						error={errors?.agreedKeyTotal}
+						hint="Gesamtsumme der Anlage für diesen Schlüssel, z. B. 900."
+						note={agreedHint ?? undefined}
+					>
+						<input
+							name="agreedKeyTotal"
+							inputmode="decimal"
+							defaultValue={value('agreedKeyTotal', decimal(item?.agreedKeyTotal))}
+							placeholder="z. B. 900"
+							aria-invalid={errors?.agreedKeyTotal ? 'true' : undefined}
+						/>
+					</Field>
+				</div>
+			</details>
 		</FormSection>
 	{/if}
 
@@ -703,5 +780,12 @@
 		align-items: center;
 		gap: 0.25rem 0.75rem;
 		margin: 0;
+	}
+	.agreed summary {
+		cursor: pointer;
+		font-weight: 500;
+	}
+	.agreed p {
+		margin: 0.5rem 0 0.75rem;
 	}
 </style>

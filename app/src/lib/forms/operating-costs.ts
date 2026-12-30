@@ -277,12 +277,35 @@ function parseAssociationShare(parser: FormParser<CostItemForm>) {
 		required: total !== null,
 		max: 1_000_000_000
 	});
+	const agreedAny = Boolean(
+		parser.raw('agreedKey') || parser.raw('agreedKeyTotal') || parser.raw('agreedKeyShare')
+	);
+	const agreedKey = parser.optionalText('agreedKey', 50);
+	const agreedKeyTotal = parser.number('agreedKeyTotal', {
+		required: agreedAny,
+		max: 1_000_000_000
+	});
+	const agreedKeyShare = parser.number('agreedKeyShare', {
+		required: agreedAny,
+		max: 1_000_000_000
+	});
+	const noAgreed = { agreedKey: null, agreedKeyTotal: null, agreedKeyShare: null };
+	if (agreedAny && total === null) {
+		parser.fail(
+			'associationTotal',
+			'Für einen abweichenden Schlüssel sind die Gesamtkosten der WEG erforderlich.'
+		);
+	}
+	if (agreedAny && !agreedKey) {
+		parser.fail('agreedKey', 'Bitte gib den vereinbarten Schlüssel an.');
+	}
 	if (total === null || keyTotal === null || keyShare === null) {
 		return {
 			associationTotal: null,
 			associationKey: null,
 			associationKeyTotal: null,
-			associationKeyShare: null
+			associationKeyShare: null,
+			...noAgreed
 		};
 	}
 	if (keyTotal <= 0) parser.fail('associationKeyTotal', 'Die Summe muss über 0 liegen.');
@@ -292,11 +315,23 @@ function parseAssociationShare(parser: FormParser<CostItemForm>) {
 			'Der Anteil der Wohnung kann nicht größer sein als die Summe der WEG.'
 		);
 	}
+	if (agreedAny && agreedKey !== null && agreedKeyTotal !== null && agreedKeyShare !== null) {
+		if (agreedKeyTotal <= 0) parser.fail('agreedKeyTotal', 'Die Summe muss über 0 liegen.');
+		else if (agreedKeyShare > agreedKeyTotal) {
+			parser.fail(
+				'agreedKeyShare',
+				'Der Anteil der Wohnung kann nicht größer sein als die Summe des Schlüssels.'
+			);
+		}
+	}
 	return {
 		associationTotal: total,
 		associationKey: keyName ?? 'MEA',
 		associationKeyTotal: keyTotal,
-		associationKeyShare: keyShare
+		associationKeyShare: keyShare,
+		...(agreedAny && agreedKey !== null && agreedKeyTotal !== null && agreedKeyShare !== null
+			? { agreedKey, agreedKeyTotal, agreedKeyShare }
+			: noAgreed)
 	};
 }
 
@@ -388,6 +423,8 @@ export const costItemMessages = {
 	'unknown-property': 'Dieses Objekt gibt es nicht.',
 	'unknown-category': 'Diese Kostenart gibt es nicht.',
 	'unknown-key': 'Dieser Umlageschlüssel gilt nicht für das gewählte Objekt.',
+	'agreed-direct':
+		'Für den vereinbarten Schlüssel wähle einen Umlageschlüssel ohne feste Beträge je Einheit.',
 	'unknown-circle': 'Dieser Abrechnungskreis gehört nicht zum gewählten Objekt.',
 	'no-key': 'Bitte wähle einen Umlageschlüssel.'
 } as const;
@@ -402,6 +439,7 @@ export function costItemErrorField(reason: keyof typeof costItemMessages): keyof
 		case 'unknown-category':
 			return 'categoryId';
 		case 'unknown-key':
+		case 'agreed-direct':
 		case 'no-key':
 			return 'allocationKeyId';
 		case 'unknown-circle':

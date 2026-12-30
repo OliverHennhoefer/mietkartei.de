@@ -1,8 +1,8 @@
 import { addMonths } from '../dates';
 import { monthlyInterest, type Loan } from '../domain/loans';
-import { FormParser, type ParseResult } from './fields';
+import { FormParser, type ParseResultWithValues } from './fields';
 
-export function parseLoan(form: FormData): ParseResult<Loan> {
+export function parseLoan(form: FormData): ParseResultWithValues<Loan> {
 	const fields = new FormParser<Loan>(form);
 	const bank = fields.text('bank', { max: 120 });
 	const principal = fields.money('principal', { min: 1 });
@@ -11,6 +11,8 @@ export function parseLoan(form: FormData): ParseResult<Loan> {
 	const disbursementDate = fields.date('disbursementDate');
 	const fixedUntilDate = fields.date('fixedUntilDate');
 	const leadMonths = fields.number('leadMonths', { integer: true, min: 1, max: 36 });
+	const replacesLoanId = fields.optionalText('replacesLoanId', 64);
+	const settledDate = fields.date('settledDate', { required: false });
 	if (
 		disbursementDate &&
 		fixedUntilDate &&
@@ -29,13 +31,18 @@ export function parseLoan(form: FormData): ParseResult<Loan> {
 	) {
 		fields.fail('payment', 'Die Rate muss mindestens die monatlichen Zinsen decken.');
 	}
-	return fields.result(() => ({
+	if (disbursementDate && settledDate && settledDate < disbursementDate) {
+		fields.fail('settledDate', 'Das Ablösedatum darf nicht vor der Auszahlung liegen.');
+	}
+	return fields.resultWithValues(() => ({
 		bank,
 		principal: principal!,
 		payment: payment!,
 		annualRate: annualRate!,
 		disbursementDate: disbursementDate!,
 		fixedUntilDate: fixedUntilDate!,
-		leadMonths: leadMonths!
+		leadMonths: leadMonths!,
+		replacesLoanId,
+		settledDate
 	}));
 }

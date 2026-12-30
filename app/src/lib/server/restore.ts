@@ -296,6 +296,8 @@ function malformedFields(tables: ExportTables): string[] {
 		)
 			malformed.push('meters.calibrationDueDate');
 	}
+	const loansById = new Map((tables.loans ?? []).map((row) => [row.id, row]));
+	const replacedLoanIds = new Set<unknown>();
 	for (const row of tables.loans ?? []) {
 		if (typeof row.principal !== 'number' || row.principal < 1 || row.principal > 100_000_000_00)
 			malformed.push('loans.principal');
@@ -320,6 +322,35 @@ function malformedFields(tables: ExportTables): string[] {
 				row.fixedUntilDate > addMonths(row.disbursementDate, 1200))
 		)
 			malformed.push('loans.fixedUntilDate');
+		if (row.settledDate !== null && row.settledDate !== undefined) {
+			if (
+				typeof row.settledDate !== 'string' ||
+				!isIsoDate(row.settledDate) ||
+				(typeof row.disbursementDate === 'string' &&
+					isIsoDate(row.disbursementDate) &&
+					row.settledDate < row.disbursementDate)
+			) {
+				malformed.push('loans.settledDate');
+			}
+		}
+		if (row.replacesLoanId !== null && row.replacesLoanId !== undefined) {
+			const predecessor = loansById.get(row.replacesLoanId);
+			if (
+				typeof row.replacesLoanId !== 'string' ||
+				row.replacesLoanId === row.id ||
+				!predecessor ||
+				predecessor.propertyId !== row.propertyId ||
+				(predecessor.settledDate !== null && predecessor.settledDate !== undefined) ||
+				replacedLoanIds.has(row.replacesLoanId) ||
+				(typeof row.disbursementDate === 'string' &&
+					typeof predecessor.disbursementDate === 'string' &&
+					row.disbursementDate <= predecessor.disbursementDate)
+			) {
+				malformed.push('loans.replacesLoanId');
+			} else {
+				replacedLoanIds.add(row.replacesLoanId);
+			}
+		}
 	}
 	for (const row of tables.tax_self_use ?? []) {
 		if (

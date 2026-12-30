@@ -91,6 +91,38 @@ describe('association statements', () => {
 		expect(await getAssociationStatement(db, 'b', created.id)).toBeUndefined();
 	});
 
+	it('reconciles with the Verwalter share even when a lease-agreed key differs', async () => {
+		const created = await createAssociationStatement(
+			db,
+			contextA,
+			propertyId,
+			input({
+				allocableCosts: 35700,
+				nonAllocableCosts: 0,
+				reserveContribution: 0,
+				feesDue: 35700,
+				statedBalance: 0
+			})
+		);
+		if (!created.ok) throw new Error(created.reason);
+		await fee('2025-01-01', 35700, {});
+		await seedCostItem(db, 'a', propertyId, {
+			amount: 35700,
+			associationTotal: 420000,
+			associationKey: 'MEA',
+			associationKeyTotal: 1000,
+			associationKeyShare: 85,
+			agreedKey: 'Wohnfläche',
+			agreedKeyTotal: 900,
+			agreedKeyShare: 72.3
+		});
+
+		const statement = (await getAssociationStatement(db, 'a', created.id))!;
+		expect(statement.allocableRecorded).toBe(35700);
+		expect(statement.allocableMissing).toBe(0);
+		expect(statement.findings).toEqual([]);
+	});
+
 	it('refuses a second statement for the same year and a property of another account', async () => {
 		expect((await createAssociationStatement(db, contextA, propertyId, input())).ok).toBe(true);
 		expect(await createAssociationStatement(db, contextA, propertyId, input())).toEqual({

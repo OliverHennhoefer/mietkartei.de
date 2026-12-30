@@ -189,14 +189,30 @@ describe('restoreExport', () => {
 			fixedUntilDate: '2034-01-31',
 			leadMonths: 6
 		};
-		await source.insert(loans).values({ ...plan, accountId: 'a' });
+		const [inserted] = await source
+			.insert(loans)
+			.values({ ...plan, accountId: 'a' })
+			.returning();
+		const followup = {
+			...plan,
+			bank: 'Folgebank',
+			principal: 6500000,
+			disbursementDate: '2034-01-31',
+			fixedUntilDate: '2039-01-31',
+			replacesLoanId: inserted.id
+		};
+		await source.insert(loans).values({ ...followup, accountId: 'a' });
 		const invalid = await collect(source, 'a');
 		Object.assign(invalid.tables.loans[0], {
 			principal: 0,
 			annualRate: -1,
 			payment: -1,
 			fixedUntilDate: '2023-01-01',
-			leadMonths: 40
+			leadMonths: 40,
+			settledDate: '2023-01-01'
+		});
+		Object.assign(invalid.tables.loans[1], {
+			disbursementDate: '2024-01-31'
 		});
 		expect(await restoreExport(target, contextB, invalid)).toMatchObject({
 			ok: false,
@@ -206,13 +222,25 @@ describe('restoreExport', () => {
 				'loans.annualRate',
 				'loans.payment',
 				'loans.fixedUntilDate',
-				'loans.leadMonths'
+				'loans.leadMonths',
+				'loans.settledDate',
+				'loans.replacesLoanId'
 			])
 		});
 		expect(await restoreExport(target, contextB, await collect(source, 'a'))).toMatchObject({
 			ok: true
 		});
-		expect(await target.select().from(loans)).toMatchObject([{ ...plan, accountId: 'b' }]);
+		expect(await target.select().from(loans)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					...plan,
+					accountId: 'b',
+					replacesLoanId: null,
+					settledDate: null
+				}),
+				expect.objectContaining({ ...followup, accountId: 'b', settledDate: null })
+			])
+		);
 	});
 
 	it('preserves receipt drafts and booked invoice keys and refuses malformed receipt metadata', async () => {

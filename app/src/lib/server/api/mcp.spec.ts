@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPENSE_SPLITS } from '../../expense-splits';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
 import { ownerA, seedUnit, testDatabase } from '../testing';
@@ -115,6 +116,26 @@ describe('handleMessage', () => {
 		expect(await handleMessage(db, reader, { id: 3, method: 'ping' })).toMatchObject({
 			id: 3,
 			error: { code: -32600 }
+		});
+	});
+
+	it('exposes the splits schema on assign_bank_transaction_as_expense', () => {
+		const tool = listTools({ ...reader, scope: 'write' }).find(
+			(entry) => entry.name === 'assign_bank_transaction_as_expense'
+		);
+		expect(tool?.inputSchema.properties.splits).toMatchObject({
+			type: 'array',
+			minItems: 2,
+			maxItems: EXPENSE_SPLITS + 1,
+			items: {
+				type: 'object',
+				required: ['amount'],
+				properties: {
+					contraAccountId: { type: 'string' },
+					category: { type: 'string' },
+					amount: { type: 'integer', minimum: 1 }
+				}
+			}
 		});
 	});
 });

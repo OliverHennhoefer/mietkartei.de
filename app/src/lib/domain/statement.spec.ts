@@ -2382,6 +2382,71 @@ describe('computeStatement: costs of a WEG', () => {
 			)
 		).toBe(false);
 	});
+
+	it('uses a lease-agreed key instead of the WEG key and omits "der WEG" (§ 556a Abs. 3 BGB)', () => {
+		const input = condominium();
+		input.items[0] = {
+			...input.items[0],
+			// Verwalter charged 357,00 € (MEA 85/1.000 of 4.200,00 €); lease agrees Wohnfläche 72,3/900.
+			amount: 35700,
+			association: {
+				total: 420000,
+				key: 'MEA',
+				keyTotal: 1000,
+				keyShare: 85,
+				agreed: { key: 'Wohnfläche', keyTotal: 900, keyShare: 72.3 }
+			}
+		};
+		const result = computeStatement(input, options);
+		const [statement] = result.leases;
+		const line = statement.lines.find((entry) => entry.itemId === 'i-hausmeister')!;
+		expect(line.keyName).toBe('Wohnfläche');
+		expect(line.keyTotal).toBe('900');
+		expect(plain(line.share)).toBe(
+			'Gesamt 4.200,00 € · Wohnfläche 72,3 von 900 · Anteil 337,40 € · 365 von 365 Tagen'
+		);
+		expect(line.itemTotal).toBe(33740);
+		expect(line.amount).toBe(33740);
+		// association_mismatch still validates item.amount against the Verwalter's MEA share.
+		expect(result.property.warnings.some((entry) => entry.code === 'association_mismatch')).toBe(
+			false
+		);
+		input.items[0] = { ...input.items[0], amount: 40000 };
+		expect(
+			computeStatement(input, options).property.warnings.some(
+				(entry) => entry.code === 'association_mismatch'
+			)
+		).toBe(true);
+	});
+
+	it('prorates the WEG total and agreed share and appends the property key for several units', () => {
+		const input = condominium();
+		input.units = [
+			...input.units,
+			{ id: 's', name: 'Stellplatz', kind: 'apartment', floorArea: 10, heatedArea: null }
+		];
+		input.items[0] = {
+			...input.items[0],
+			periodStart: '2025-07-01',
+			periodEnd: '2026-06-30',
+			association: {
+				total: 420000,
+				key: 'MEA',
+				keyTotal: 1000,
+				keyShare: 85,
+				agreed: { key: 'Wohnfläche', keyTotal: 900, keyShare: 72.3 }
+			}
+		};
+		const [statement] = computeStatement(input, options).leases;
+		const line = statement.lines.find((entry) => entry.itemId === 'i-hausmeister')!;
+		expect(line.keyName).toBe('Wohnfläche, dann Wohnfläche');
+		// 184 of 365 days of 337,40 € = 170,09 €; WEG total = 2.117,26 €.
+		expect(line.itemTotal).toBe(17009);
+		expect(line.association?.total).toBe(211726);
+		expect(plain(line.share)).toMatch(
+			/^Gesamt 2\.117,26 € · Wohnfläche 72,3 von 900 · Anteil 170,09 € · 72,3/
+		);
+	});
 });
 
 describe('computeStatement: § 35a EStG', () => {

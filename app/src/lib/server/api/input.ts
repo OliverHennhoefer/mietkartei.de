@@ -4,6 +4,9 @@ import { isIsoDate } from '../../dates';
 // publishes it as the tool's inputSchema, and parseInput checks both the tool arguments and the
 // query and path of a REST call against it.
 
+export type InputValue = string | number | boolean | InputObject | InputObject[];
+export type InputObject = { [key: string]: InputValue };
+
 export type Field =
 	| {
 			type: 'string';
@@ -14,7 +17,14 @@ export type Field =
 	  }
 	| { type: 'integer'; description: string; minimum?: number; maximum?: number }
 	| { type: 'number'; description: string; minimum?: number; maximum?: number }
-	| { type: 'boolean'; description: string };
+	| { type: 'boolean'; description: string }
+	| {
+			type: 'array';
+			description: string;
+			items: InputSchema;
+			minItems?: number;
+			maxItems?: number;
+	  };
 
 export type InputSchema = {
 	type: 'object';
@@ -39,30 +49,37 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * strings (query and path of a REST call) and integers and booleans are converted first. Blank
  * strings are dropped, as if the parameter was not sent.
  */
-export function parseInput(
+export function parseInput(input: unknown, schema: InputSchema, fromText = false): InputObject {
+	return parseObject(input ?? {}, schema, fromText);
+}
+
+function parseObject(
 	input: unknown,
 	schema: InputSchema,
-	fromText = false
-): Record<string, string | number | boolean> {
-	input ??= {};
-	if (typeof input !== 'object' || Array.isArray(input)) {
-		throw new InputError('The input must be an object.');
+	fromText: boolean,
+	prefix = ''
+): InputObject {
+	if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+		throw new InputError(
+			prefix ? `"${prefix}" must be an object.` : 'The input must be an object.'
+		);
 	}
-	const result: Record<string, string | number | boolean> = {};
+	const label = (name: string) => (prefix ? `${prefix}.${name}` : name);
+	const result: InputObject = {};
 	for (const [name, raw] of Object.entries(input as Record<string, unknown>)) {
 		const field = schema.properties[name];
-		if (!field) throw new InputError(`Unknown parameter "${name}".`);
+		if (!field) throw new InputError(`Unknown parameter "${label(name)}".`);
 		// A blank string counts as left out, so an empty optional id never reaches a foreign key.
 		if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) continue;
-		result[name] = parseValue(name, raw, field, fromText);
+		result[name] = parseValue(label(name), raw, field, fromText);
 	}
 	for (const name of schema.required ?? []) {
-		if (!(name in result)) throw new InputError(`Missing parameter "${name}".`);
+		if (!(name in result)) throw new InputError(`Missing parameter "${label(name)}".`);
 	}
 	return result;
 }
 
-function parseValue(name: string, raw: unknown, field: Field, fromText: boolean) {
+function parseValue(name: string, raw: unknown, field: Field, fromText: boolean): InputValue {
 	switch (field.type) {
 		case 'string': {
 			if (typeof raw !== 'string') throw new InputError(`"${name}" must be a string.`);
@@ -104,6 +121,18 @@ function parseValue(name: string, raw: unknown, field: Field, fromText: boolean)
 			const value = fromText && (raw === 'true' || raw === 'false') ? raw === 'true' : raw;
 			if (typeof value !== 'boolean') throw new InputError(`"${name}" must be true or false.`);
 			return value;
+		}
+		case 'array': {
+			if (!Array.isArray(raw)) throw new InputError(`"${name}" must be an array.`);
+			if (field.minItems !== undefined && raw.length < field.minItems) {
+				throw new InputError(`"${name}" must have at least ${field.minItems} items.`);
+			}
+			if (field.maxItems !== undefined && raw.length > field.maxItems) {
+				throw new InputError(`"${name}" may have at most ${field.maxItems} items.`);
+			}
+			return raw.map((item, index) =>
+				parseObject(item, field.items, fromText, `${name}[${index}]`)
+			);
 		}
 	}
 }

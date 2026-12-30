@@ -357,6 +357,9 @@ const costItemFields: Record<string, ActionField> = {
 	associationKey: text('WEG only: the Verwalter’s key, e.g. "MEA".', 50),
 	associationKeyTotal: number('WEG only: the key’s total in the WEG.', 0),
 	associationKeyShare: number('WEG only: the unit’s share of the key.', 0),
+	agreedKey: text('WEG only: allocation key agreed in the lease, e.g. "Wohnfläche".', 50),
+	agreedKeyTotal: number('WEG only: total of the lease-agreed key for the building.', 0),
+	agreedKeyShare: number('WEG only: the unit’s share of the lease-agreed key.', 0),
 	taxRelief: oneOf(
 		taxReliefKinds,
 		'§ 35a EStG: household_service (e.g. gardening, cleaning, caretaker) or craftsman (e.g. maintenance, chimney sweep). Needs laborCost.'

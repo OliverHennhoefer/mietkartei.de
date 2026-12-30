@@ -78,4 +78,56 @@ describe('parseInput', () => {
 		expect(() => parseInput('x', fields)).toThrow('must be an object');
 		expect(parseInput(undefined, schema())).toEqual({});
 	});
+
+	it('validates arrays of objects with bounds and nested errors', () => {
+		const withList = schema(
+			{
+				items: {
+					type: 'array',
+					description: 'items',
+					minItems: 2,
+					maxItems: 3,
+					items: schema(
+						{
+							target: { type: 'string', description: 'target' },
+							amount: { type: 'integer', minimum: 1, description: 'amount' }
+						},
+						['amount']
+					)
+				}
+			},
+			['items']
+		);
+
+		expect(
+			parseInput(
+				{
+					items: [
+						{ target: ' a ', amount: 100 },
+						{ target: ' ', amount: 200 }
+					]
+				},
+				withList
+			)
+		).toEqual({
+			items: [{ target: 'a', amount: 100 }, { amount: 200 }]
+		});
+
+		for (const [input, message] of [
+			[{ items: 'not-array' }, '"items" must be an array.'],
+			[{ items: [{ amount: 1 }] }, '"items" must have at least 2 items.'],
+			[
+				{ items: [{ amount: 1 }, { amount: 2 }, { amount: 3 }, { amount: 4 }] },
+				'"items" may have at most 3 items.'
+			],
+			[{ items: [null, { amount: 1 }] }, '"items[0]" must be an object.'],
+			[{ items: [[], { amount: 1 }] }, '"items[0]" must be an object.'],
+			[{ items: [{ amount: 1, extra: 2 }, { amount: 1 }] }, 'Unknown parameter "items[0].extra".'],
+			[{ items: [{ amount: 1 }, { target: 'b' }] }, 'Missing parameter "items[1].amount".'],
+			[{ items: [{ amount: 0 }, { amount: 1 }] }, '"items[0].amount" must be at least 1.']
+		] as const) {
+			expect(() => parseInput(input, withList)).toThrow(InputError);
+			expect(() => parseInput(input, withList)).toThrow(message);
+		}
+	});
 });

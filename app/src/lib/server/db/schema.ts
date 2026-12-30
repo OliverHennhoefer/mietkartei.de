@@ -1438,6 +1438,15 @@ export const costItems = sqliteTable(
 		associationKeyTotal: real('association_key_total'),
 		associationKeyShare: real('association_key_share'),
 		/**
+		 * Optional key agreed with the tenant (§ 556a Abs. 3 BGB) when it differs from the WEG's
+		 * key (e.g. Wohnfläche 72.3 of 900 instead of MEA 85 of 1000). The statement computes the
+		 * tenant's share from `associationTotal` using this key; Hausgeld reconciliation keeps
+		 * using `amount`. All or none, only with `associationTotal`.
+		 */
+		agreedKey: text('agreed_key'),
+		agreedKeyTotal: real('agreed_key_total'),
+		agreedKeyShare: real('agreed_key_share'),
+		/**
 		 * § 35a EStG: the kind of the service and the labor cost of the invoice (Arbeits-, Fahrt- und
 		 * Maschinenkosten with VAT, without material), so the statement can tell each tenant their
 		 * share for the income tax return. Both or none.
@@ -2103,11 +2112,18 @@ export const loans = sqliteTable(
 		annualRate: real('annual_rate').notNull(),
 		payment: integer('payment').notNull(),
 		fixedUntilDate: text('fixed_until_date').notNull(),
-		leadMonths: integer('lead_months').notNull()
+		leadMonths: integer('lead_months').notNull(),
+		/** Preceding loan replaced by this Anschlussfinanzierung; at most one successor per loan. */
+		replacesLoanId: text('replaces_loan_id').references((): AnySQLiteColumn => loans.id, {
+			onDelete: 'no action'
+		}),
+		/** Early payoff date without a follow-up loan (vorzeitige Ablösung). */
+		settledDate: text('settled_date')
 	},
 	(table) => [
 		index('loans_account_id_idx').on(table.accountId),
-		index('loans_property_id_idx').on(table.propertyId)
+		index('loans_property_id_idx').on(table.propertyId),
+		uniqueIndex('loans_replaces_loan_id_idx').on(table.replacesLoanId)
 	]
 );
 

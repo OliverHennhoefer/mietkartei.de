@@ -156,22 +156,20 @@ test('the owner invites a manager, who registers through the link', async ({
 	await expect(invitations).toContainText(second);
 	const firstLink = await linkInMailTo(page.request, second, '/einladung/');
 
-	// Sending it again replaces the link.
-	await invitations
-		.getByRole('row', { name: new RegExp(second) })
-		.getByRole('button', { name: 'Erneut senden' })
-		.click();
+	// Sending it again shows the same success message. Wait for the replacement invitation.
+	const secondRow = invitations.getByRole('row', { name: new RegExp(second) });
+	const invitationId = secondRow.locator('form[action="?/resend"] input[name="invitationId"]');
+	const firstId = await invitationId.inputValue();
+	await secondRow.getByRole('button', { name: 'Erneut senden' }).click();
+	await expect(invitationId).not.toHaveValue(firstId);
 	await expect(page.getByRole('status')).toContainText(`Die Einladung an ${second}`);
-	await expect(invitations.getByRole('row', { name: new RegExp(second) })).toHaveCount(1);
+	await expect(secondRow).toHaveCount(1);
 	expect((await page.request.get(firstLink)).status()).toBe(404);
 	const secondLink = await linkInMailTo(page.request, second, '/einladung/');
 	expect(secondLink).not.toBe(firstLink);
-	await invitations
-		.getByRole('row', { name: new RegExp(second) })
-		.getByRole('button', { name: 'Zurückziehen' })
-		.click();
+	await secondRow.getByRole('button', { name: 'Zurückziehen' }).click();
 	await expect(page.getByText('Die Einladung wurde zurückgezogen.')).toBeVisible();
-	await expect(invitations.getByRole('row', { name: new RegExp(second) })).toHaveCount(0);
+	await expect(secondRow).toHaveCount(0);
 	expect((await page.request.get(secondLink)).status()).toBe(404);
 
 	// Removing the manager ends their access at once, including the open session.
