@@ -23,6 +23,12 @@ Die gezahlten Vorauszahlungen liest mietkartei aus dem Mietkonto. Wenn du deine 
 
 Hast du die letzte Abrechnung mit dem kostenlosen Rechner erstellt und dort als Datei gespeichert, übernimmst du sie unter **Einstellungen → Datenübernahme → Abrechnung aus dem kostenlosen Rechner**. mietkartei legt daraus das Objekt mit seinen Einheiten an, dazu die Mieter, die Mietverträge, die Belege mit ihren Umlageschlüsseln und die Verbräuche als Zählerstände. Die Abrechnung erscheint als Entwurf und rechnet dasselbe wie der Rechner. Die Mietkonten beginnen mit dem laufenden Monat. Die Kaltmiete trägst du im Mietvertrag nach.
 
+### Englische Übersetzung beilegen
+
+Wähle im Mietvertrag unter **Schreiben und Notizen → Sprache für Schreiben** die Option **Deutsch + Englisch**. Die Abrechnung enthält dann nach dem deutschen Schreiben und dem Prüfprotokoll eine englische Übersetzung mit denselben Beträgen und Rechenschritten. Die deutsche Fassung bleibt maßgeblich. Eigene Bezeichnungen und Freitexte bleiben erhalten.
+
+Die Voreinstellung ist **Deutsch**. Die Auswahl gilt für diesen Mietvertrag und wird bei der Freigabe mit der Abrechnung gespeichert. Eine spätere Änderung der Sprache lässt bereits freigegebene Abrechnungen unverändert.
+
 ### Eichfrist eines Zählers prüfen
 
 Im Objekt unter **Zähler** kannst du beim Anlegen oder unter **Stände → Bearbeiten** für jeden Gebäude- und Wohnungszähler eine Frist hinterlegen.

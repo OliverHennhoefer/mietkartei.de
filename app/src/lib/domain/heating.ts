@@ -16,6 +16,14 @@ import {
 	proRata,
 	type AmountInput
 } from '../money';
+import {
+	enCents,
+	enDate,
+	enEnergy,
+	enHeatSources,
+	wording,
+	type Wording
+} from './statement-calculations';
 import { meterConsumption, readingsDecrease } from './consumption';
 import type { StatementInput, StatementItem, StatementKey } from './statement';
 
@@ -105,6 +113,8 @@ export type HeatingResult = {
 	items: StatementItem[];
 	shares: Map<string, HeatingShare>;
 	reports: HeatingReport[];
+	/** Kept outside the German property report. Only the supplied leases get these notes. */
+	translatedNotes: Map<HeatingReport, string[]>;
 };
 
 export class HeatingError extends Error {}
@@ -273,20 +283,26 @@ function waterEnergy(
 	system: HeatingSystem,
 	input: HeatingInput,
 	area: number,
-	explanation: string[]
+	explain: (note: Wording) => void
 ) {
 	if (system.method === 'none') return 0;
 	if (system.method === 'meter') {
 		if (!system.meterId) {
 			const q = quantity(system.waterKwh, 'Wärme für Warmwasser');
-			explanation.push(
-				`Wärmezähler für Warmwasser (§ 9 Abs. 2 HeizkostenV) · ${formatNumber(q, 3)} kWh.`
+			explain(
+				wording(
+					`Wärmezähler für Warmwasser (§ 9 Abs. 2 HeizkostenV) · ${formatNumber(q, 3)} kWh.`,
+					`Heat meter for hot water (§ 9 (2) HeizkostenV) · ${enEnergy(q)} kWh.`
+				)
 			);
 			return q;
 		}
 		const used = measuredKwh(input, input.period, system.meterId, 'heat');
-		explanation.push(
-			`Wärmezähler ${used.serial} für Warmwasser (§ 9 Abs. 2 HeizkostenV) · ${formatNumber(used.value, 3)} kWh.`
+		explain(
+			wording(
+				`Wärmezähler ${used.serial} für Warmwasser (§ 9 Abs. 2 HeizkostenV) · ${formatNumber(used.value, 3)} kWh.`,
+				`Heat meter ${used.serial} for hot water (§ 9 (2) HeizkostenV) · ${enEnergy(used.value)} kWh.`
+			)
 		);
 		return used.value;
 	}
@@ -296,6 +312,7 @@ function waterEnergy(
 	);
 	let q: number;
 	let formula: string;
+	let formulaEn: string;
 	if (system.method === 'volume') {
 		const v = quantity(system.volume, 'Gemessenes Warmwasservolumen');
 		const t = quantity(system.temperature, 'Warmwassertemperatur');
@@ -304,6 +321,7 @@ function waterEnergy(
 			'Die mittlere Warmwassertemperatur muss über 10 und höchstens 100 °C betragen.'
 		);
 		q = 2.5 * v * (t - 10);
+		formulaEn = `2.5 × ${enEnergy(v)} m³ × (${enEnergy(t)} − 10)`;
 		formula = `2,5 × ${formatNumber(v, 3)} m³ × (${formatNumber(t, 3)} − 10)`;
 	} else {
 		requireValue(
@@ -311,6 +329,7 @@ function waterEnergy(
 			'Die Flächenformel braucht die Wohn- oder Nutzfläche aller versorgten Einheiten.'
 		);
 		q = 32 * area;
+		formulaEn = `32 × ${enEnergy(area)} m²`;
 		formula = `32 × ${formatNumber(area, 3)} m²`;
 		const yearDays = daysInclusive(
 			input.period.start,
@@ -320,24 +339,31 @@ function waterEnergy(
 		if (days !== yearDays) {
 			q *= days / yearDays;
 			formula += ` × ${days}/${yearDays} Tage`;
+			formulaEn += ` × ${days}/${yearDays} days`;
 		}
 	}
 	// § 9 (2) applies these corrections to the two formulas, never to a meter reading.
 	if (system.source === 'gas') {
 		q *= 1.11;
 		formula += ' × 1,11';
+		formulaEn += ' × 1.11';
 	}
 	if (system.source === 'district') {
 		q /= 1.15;
 		formula += ' ÷ 1,15';
+		formulaEn += ' ÷ 1.15';
 	}
 	if (system.source === 'pump') {
 		q *= 0.3;
 		formula += ' × 0,30';
+		formulaEn += ' × 0.30';
 	}
 	const energyUnit = system.source === 'pump' ? 'kWh Strom' : 'kWh';
-	explanation.push(
-		`Ersatzberechnung für Warmwasser (§ 9 Abs. 2 HeizkostenV) · ${formula} = ${formatNumber(q, 3)} ${energyUnit}. ${system.reason.trim()}`
+	explain(
+		wording(
+			`Ersatzberechnung für Warmwasser (§ 9 Abs. 2 HeizkostenV) · ${formula} = ${formatNumber(q, 3)} ${energyUnit}. ${system.reason.trim()}`,
+			`Alternative calculation for hot water (§ 9 (2) HeizkostenV) · ${formulaEn} = ${enEnergy(q)} ${energyUnit === 'kWh' ? 'kWh' : 'kWh of electricity'}. ${system.reason.trim()}`
+		)
 	);
 	return q;
 }
@@ -390,7 +416,10 @@ function splitLightingPower(
 			description: `Betriebsstrom · ${original.description}`,
 			amount
 		},
-		note: `Betriebsstrom · ${original.description} · ${formatNumber(power, 3)} von ${formatNumber(total, 3)} kWh ergeben ${formatCents(amount)} von ${formatCents(original.amount)}. Für Beleuchtung bleiben ${formatCents(rest)}.`
+		note: wording(
+			`Betriebsstrom · ${original.description} · ${formatNumber(power, 3)} von ${formatNumber(total, 3)} kWh ergeben ${formatCents(amount)} von ${formatCents(original.amount)}. Für Beleuchtung bleiben ${formatCents(rest)}.`,
+			`Operating electricity · ${original.description} · ${enEnergy(power)} of ${enEnergy(total)} kWh account for ${enCents(amount)} of ${enCents(original.amount)}. The remaining ${enCents(rest)} is for lighting.`
+		)
 	};
 }
 
@@ -398,7 +427,12 @@ type Lot = { item: StatementItem; quantity: number; date?: string };
 
 /** Use thousandths of a litre/kg. Subtract the rounded cost of consumption from each lot so
  * both the receipt and its CO₂ cost reconcile to the cent, including partial deliveries. */
-function consumeStock(system: HeatingSystem, lots: Lot[], report: HeatingReport) {
+function consumeStock(
+	system: HeatingSystem,
+	lots: Lot[],
+	report: HeatingReport,
+	explain: (note: Wording) => void
+) {
 	const unit = system.source === 'oil' ? 'l' : 'kg';
 	const hi = quantity(system.heatingValue, 'Heizwert');
 	const available = lots.reduce((sum, lot) => sum + lot.quantity, 0);
@@ -409,8 +443,11 @@ function consumeStock(system: HeatingSystem, lots: Lot[], report: HeatingReport)
 	);
 	let left = available - closing;
 	report.totalKwh = (left * hi) / 1000;
-	report.explanation.push(
-		`Brennstoff nach FIFO · (${formatNumber(available / 1000, 3)} − ${formatNumber(closing / 1000, 3)}) ${unit} × ${formatNumber(hi, 3)} kWh/${unit} = ${formatNumber(report.totalKwh, 3)} kWh.`
+	explain(
+		wording(
+			`Brennstoff nach FIFO · (${formatNumber(available / 1000, 3)} − ${formatNumber(closing / 1000, 3)}) ${unit} × ${formatNumber(hi, 3)} kWh/${unit} = ${formatNumber(report.totalKwh, 3)} kWh.`,
+			`Fuel used (FIFO) · (${enEnergy(available / 1000)} − ${enEnergy(closing / 1000)}) ${unit} × ${enEnergy(hi)} kWh/${unit} = ${enEnergy(report.totalKwh)} kWh.`
+		)
 	);
 	for (const { item, quantity, date } of lots) {
 		const used = Math.min(left, quantity);
@@ -419,8 +456,11 @@ function consumeStock(system: HeatingSystem, lots: Lot[], report: HeatingReport)
 		const kg =
 			item.co2Kg === null ? null : proRata(Math.round(item.co2Kg * 1000), used, quantity) / 1000;
 		const co2 = item.co2Cost === null ? null : proRata(item.co2Cost, used, quantity);
-		report.explanation.push(
-			`${item.description}${date ? ' · ' + formatDate(date) : ''} · ${formatNumber(used / 1000, 3)} von ${formatNumber(quantity / 1000, 3)} ${unit} verbraucht, ${formatCents(amount)} von ${formatCents(item.amount)}.`
+		explain(
+			wording(
+				`${item.description}${date ? ' · ' + formatDate(date) : ''} · ${formatNumber(used / 1000, 3)} von ${formatNumber(quantity / 1000, 3)} ${unit} verbraucht, ${formatCents(amount)} von ${formatCents(item.amount)}.`,
+				`${item.description}${date ? ' · ' + enDate(date) : ''} · ${enEnergy(used / 1000)} of ${enEnergy(quantity / 1000)} ${unit} used, ${enCents(amount)} of ${enCents(item.amount)}.`
+			)
 		);
 		if (used < quantity)
 			report.closing.push({
@@ -441,7 +481,12 @@ function consumeStock(system: HeatingSystem, lots: Lot[], report: HeatingReport)
 /** Prepare copies for the annual CO₂ tier and the subsequent allocation. A missing or
  * reclassified receipt must stop approval even when it disappeared after saving the draft. */
 export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): HeatingResult {
-	const result: HeatingResult = { items: input.items.slice(), shares: new Map(), reports: [] };
+	const result: HeatingResult = {
+		items: input.items.slice(),
+		shares: new Map(),
+		reports: [],
+		translatedNotes: new Map()
+	};
 	if (!systems.length) return result;
 	const { start, end } = input.period;
 	const available = new Map(heatingItems(input).map((item) => [item.id, item]));
@@ -487,9 +532,18 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 			heatKey && (system.method === 'none' || waterKey),
 			'Wähle für Heizung und gegebenenfalls Warmwasser je einen passenden Schlüssel mit 50 bis 70 % Verbrauch.'
 		);
-		const explanation = [
-			`${name} · ${circle?.name ?? 'Gesamtes Objekt'} · ${formatDate(start)} bis ${formatDate(end)} · ${heatSources[source]}.`
-		];
+		const explanation: string[] = [];
+		const translated: string[] = [];
+		const explain = (note: Wording) => {
+			explanation.push(note.de);
+			translated.push(note.en);
+		};
+		explain(
+			wording(
+				`${name} · ${circle?.name ?? 'Gesamtes Objekt'} · ${formatDate(start)} bis ${formatDate(end)} · ${heatSources[source]}.`,
+				`${name} · ${circle?.name ?? 'Entire property'} · ${enDate(start)} to ${enDate(end)} · ${enHeatSources[source]}.`
+			)
+		);
 		const report: HeatingReport = {
 			name,
 			source,
@@ -502,6 +556,7 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 			water: 0
 		};
 		result.reports.push(report);
+		result.translatedNotes.set(report, translated);
 		const lots: Lot[] = [];
 		const stock = usesStock(source);
 		const stockFuel = source === 'oil' ? 'oil' : 'other';
@@ -586,7 +641,7 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 					waterKey,
 					receiptId: original.id
 				});
-				explanation.push(split.note);
+				explain(split.note);
 				continue;
 			}
 			requireValue(
@@ -614,7 +669,12 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 			replacements.set(item.id, item);
 			result.shares.set(item.id, { report, role: bill.role, waterKey });
 			if (bill.role === 'power')
-				explanation.push(`Betriebsstrom · ${description} · ${formatCents(item.amount)}.`);
+				explain(
+					wording(
+						`Betriebsstrom · ${description} · ${formatCents(item.amount)}.`,
+						`Operating electricity · ${description} · ${enCents(item.amount)}.`
+					)
+				);
 			if (bill.role !== 'fuel') continue;
 			fuels.push(item);
 			if (delivery) {
@@ -639,7 +699,7 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 			fuels.length || lots.length,
 			`Ordne „${name}“ eine Brennstoff- oder Wärmerechnung zu oder erfasse einen Anfangsbestand.`
 		);
-		const heatingValue = stock ? consumeStock(system, lots, report) : undefined;
+		const heatingValue = stock ? consumeStock(system, lots, report, explain) : undefined;
 		if (!stock && waterKey) {
 			// A heat pump with a hot-water heat meter needs thermal output, not electrical input.
 			// § 9 Abs. 2 S. 6 Nr. 3 substitute formulas (× 0,30) apply to the electrical input instead.
@@ -660,20 +720,27 @@ export function prepareHeating(input: HeatingInput, systems: HeatingSystem[]): H
 			const area = units.every((u) => u.floorArea)
 				? units.reduce((sum, u) => sum + u.floorArea!, 0)
 				: 0;
-			report.waterKwh = waterEnergy(system, input, area, explanation);
+			report.waterKwh = waterEnergy(system, input, area, explain);
 			requireValue(
 				report.waterKwh < report.totalKwh,
 				`Die Wärme für Warmwasser muss bei „${name}“ kleiner als der Gesamtverbrauch sein.`
 			);
 			if (heatingValue) {
 				const unit = source === 'oil' ? 'l' : 'kg';
-				explanation.push(
-					`Brennstoff für Warmwasser (§ 9 Abs. 3 HeizkostenV) · ${formatNumber(report.waterKwh, 3)} kWh ÷ ${formatNumber(heatingValue, 3)} kWh/${unit} = ${formatNumber(report.waterKwh / heatingValue, 3)} ${unit}.`
+				explain(
+					wording(
+						`Brennstoff für Warmwasser (§ 9 Abs. 3 HeizkostenV) · ${formatNumber(report.waterKwh, 3)} kWh ÷ ${formatNumber(heatingValue, 3)} kWh/${unit} = ${formatNumber(report.waterKwh / heatingValue, 3)} ${unit}.`,
+						`Fuel for hot water (§ 9 (3) HeizkostenV) · ${enEnergy(report.waterKwh)} kWh ÷ ${enEnergy(heatingValue)} kWh/${unit} = ${enEnergy(report.waterKwh / heatingValue)} ${unit}.`
+					)
 				);
 			}
 			const energyUnit = source === 'pump' && system.method !== 'meter' ? 'kWh Strom' : 'kWh';
-			explanation.push(
-				`Warmwasser ${formatNumber(report.waterKwh, 3)} von ${formatNumber(report.totalKwh, 3)} ${energyUnit} (${formatNumber((100 * report.waterKwh) / report.totalKwh, 3)} %), Heizung ${formatNumber(report.totalKwh - report.waterKwh, 3)} ${energyUnit}. Die Quote gilt nur für gemeinsame Kosten (§ 9 HeizkostenV).`
+			const englishUnit = energyUnit === 'kWh' ? 'kWh' : 'kWh of electricity';
+			explain(
+				wording(
+					`Warmwasser ${formatNumber(report.waterKwh, 3)} von ${formatNumber(report.totalKwh, 3)} ${energyUnit} (${formatNumber((100 * report.waterKwh) / report.totalKwh, 3)} %), Heizung ${formatNumber(report.totalKwh - report.waterKwh, 3)} ${energyUnit}. Die Quote gilt nur für gemeinsame Kosten (§ 9 HeizkostenV).`,
+					`Hot water ${enEnergy(report.waterKwh)} of ${enEnergy(report.totalKwh)} ${englishUnit} (${enEnergy((100 * report.waterKwh) / report.totalKwh)}%), space heating ${enEnergy(report.totalKwh - report.waterKwh)} ${englishUnit}. This ratio applies only to shared costs (§ 9 HeizkostenV).`
+				)
 			);
 		}
 	}

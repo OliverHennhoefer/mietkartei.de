@@ -926,6 +926,24 @@ async function seedSingleLease(db: Database, year: number, paidMonths: number) {
 }
 
 describe('approveStatement', () => {
+	it('freezes the language per lease when approving a statement', async () => {
+		travelTo('2026-12-15');
+		const { propertyId, leaseIds } = await seedScenario(db, 'a');
+		const setLanguage = (letterLanguage: 'de' | 'en') =>
+			db.update(leases).set({ letterLanguage }).where(eq(leases.id, leaseIds.eg));
+		await setLanguage('en');
+		const id = await draft(db, propertyId);
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toEqual({ ok: true, id });
+		await setLanguage('de');
+		const frozen = (await getLeaseResult(db, 'a', id, leaseIds.eg))!;
+		expect(frozen.letterLanguage).toBe('en');
+		expect(statementLetter(frozen).appendices?.[1].language).toBe('en-GB');
+		const german = (await getLeaseResult(db, 'a', id, leaseIds.ogA))!;
+		expect(statementLetter(german).appendices).toBeUndefined();
+	});
+
 	it.each([0, 12])(
 		'requires a reason before reversing advances with no costs (%i months paid)',
 		async (months) => {

@@ -356,7 +356,9 @@ export function translatedStatementAppendix(
 					? `− ${fmtCents(line.itemTotal - line.allocated)} CO2\n= ${fmtCents(line.allocated)}`
 					: null
 			).join('\n'),
-			`${line.keyName}: ${line.keyTotal}\n${line.share}`,
+			line.translatedKey
+				? `${line.translatedKey.name}: ${line.translatedKey.total}\n${line.translatedKey.share}`
+				: `${line.keyName}: ${line.keyTotal}\n${line.share}`,
 			fmtCents(line.amount)
 		]),
 		footer: [locale.costTable.total, '', '', fmtCents(statement.costsTotal)]
@@ -552,6 +554,10 @@ export function translatedStatementAppendix(
 			{ paragraph: locale.bindingNotice },
 			{ paragraph: intro },
 			{ table: costTable },
+			...(statement.translatedHeatingNotes ?? statement.heatingNotes ?? []).map((paragraph) => ({
+				paragraph,
+				keepTogether: true
+			})),
 			...co2.map((paragraph) => ({ paragraph })),
 			...(statement.ownHeatingContract ? [{ paragraph: locale.ownHeatingContract }] : []),
 			{ table: prepaymentTable },

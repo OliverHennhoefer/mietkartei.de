@@ -161,6 +161,24 @@ function input(systems: HeatingSystem[] = [system()]): StatementInput {
 }
 
 describe('connected systems', () => {
+	it('freezes the same heating calculation and allocation details for the English appendix', () => {
+		const data = input();
+		data.leases[0].letterLanguage = 'en';
+		const [bilingual, german] = computeStatement(data).leases;
+		const letter = statementLetter(JSON.parse(JSON.stringify(bilingual)));
+		const original = JSON.stringify(letter.blocks);
+		const translated = JSON.stringify(letter.appendices![1].blocks);
+		expect(original).toContain('Warmwasser 2.500 von 10.000 kWh');
+		expect(translated).toContain('Hot water 2,500 of 10,000 kWh (25%)');
+		expect(translated).toContain('space heating 7,500 kWh');
+		expect(translated).toContain('Heat meter for hot water');
+		expect(translated).toContain('Heating 70% by consumption');
+		expect(translated).toContain('Hot water 50% by floor area');
+		expect(translated).not.toContain('nach Verbrauch');
+		expect(translated).not.toContain(' von ');
+		expect(statementLetter(german).appendices).toBeUndefined();
+	});
+
 	it('splits a lighting receipt by a metered power fraction and retains the original total', () => {
 		const power = {
 			...bill('shared', 'power'),

@@ -2,6 +2,7 @@ import { daysInclusive, formatDate } from '../dates';
 import { amountInputOf, AMOUNT_INPUT_FIELD } from '../forms/fields';
 import { distributeCents, formatCents, parseAmount } from '../money';
 import { formatNumber } from '../format';
+import { enDate, enNumber, enCents } from './statement-calculations';
 import { degreeDays } from './degree-days';
 import type { RoomPart } from './room-allocation';
 
@@ -14,6 +15,15 @@ export const evidenceLabels = {
 	exception: 'Dokumentierte Ausnahme nach § 11 HeizkostenV'
 };
 export type EvidenceMethod = keyof typeof evidenceLabels;
+const englishLabels: Record<EvidenceMethod, string> = {
+	external: 'Amounts per individual statement',
+	area_days: 'Base costs by area and days',
+	readings: 'Measured consumption per period',
+	days: 'Room costs by days',
+	degree_days: 'Room costs by degree days',
+	exception: 'Documented exception under § 11 HeizkostenV'
+};
+const meterValue = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 6 }).format;
 export type RoomEvidence = {
 	key: string;
 	basis: string;
@@ -160,6 +170,12 @@ export function reviewedParts(review: RoomReview, proof = review.proof): Checked
 		);
 	const total = values.reduce((sum, n) => sum + n, 0);
 	const parts = rows.map((r) => ({ ...r }));
+	const translated = (r: RoomPart) =>
+		[
+			r.roomId ? r.roomName : 'Entire apartment',
+			enDate(r.start) + ' – ' + enDate(r.end),
+			englishLabels[method]
+		].join(' · ');
 	const detail = (r: RoomPart) =>
 		r.roomName +
 		' · ' +
@@ -169,7 +185,10 @@ export function reviewedParts(review: RoomReview, proof = review.proof): Checked
 		' · ' +
 		evidenceLabels[method];
 	if (method === 'exception' || method === 'area_days') {
-		for (const part of parts) part.detail += ' · ' + evidenceLabels[method];
+		for (const part of parts) {
+			part.detail += ' · ' + evidenceLabels[method];
+			if (part.translatedDetail) part.translatedDetail += ' · ' + englishLabels[method];
+		}
 	} else if (method === 'readings') {
 		if (total <= 0) return error('Der gemessene Gesamtverbrauch muss positiv sein.');
 		const groups = [...new Set(parts.map((p) => p.roomId))].map((id) =>
@@ -190,6 +209,9 @@ export function reviewedParts(review: RoomReview, proof = review.proof): Checked
 		for (const [i, p] of parts.entries()) {
 			p.amount = cents[i];
 			p.detail = detail(p) + ' · ' + formatNumber(values[i], 6) + ' von ' + formatNumber(total, 6);
+			if (p.translatedDetail)
+				p.translatedDetail =
+					translated(p) + ' · ' + meterValue(values[i]) + ' of ' + meterValue(total);
 		}
 	} else {
 		if (total !== amount)
@@ -208,6 +230,7 @@ export function reviewedParts(review: RoomReview, proof = review.proof): Checked
 					return error('Die Beträge weichen von der Aufteilung je Vertrag auf dem Beleg ab.');
 				p.amount = values[i];
 				p.detail = detail(p);
+				if (p.translatedDetail) p.translatedDetail = translated(p);
 			}
 		} else {
 			for (const [position, i] of indices.entries()) {
@@ -216,6 +239,7 @@ export function reviewedParts(review: RoomReview, proof = review.proof): Checked
 					method === 'degree_days' ? degreeDays(p) : daysInclusive(p.start, p.end)
 				);
 				const cents = distributeCents(values[position], weights);
+				const weightTotal = weights.reduce((a, b) => a + b, 0);
 				for (const [j, p] of group.entries()) {
 					p.amount = cents[j];
 					p.detail =
@@ -223,9 +247,18 @@ export function reviewedParts(review: RoomReview, proof = review.proof): Checked
 						' · ' +
 						formatNumber(weights[j]) +
 						' von ' +
-						formatNumber(weights.reduce((a, b) => a + b, 0)) +
+						formatNumber(weightTotal) +
 						' · Zimmer gesamt ' +
 						formatCents(values[position]);
+					if (p.translatedDetail)
+						p.translatedDetail =
+							translated(p) +
+							' · ' +
+							enNumber(weights[j]) +
+							' of ' +
+							enNumber(weightTotal) +
+							' · Room total ' +
+							enCents(values[position]);
 				}
 			}
 		}

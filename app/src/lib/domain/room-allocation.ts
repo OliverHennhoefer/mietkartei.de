@@ -1,4 +1,5 @@
 import { addDays, daysInclusive, formatDate, type DateRange } from '../dates';
+import { enDate, enNumber } from './statement-calculations';
 import { distributeCents } from '../money';
 import { formatArea, formatNumber } from '../format';
 import type { StatementLease, PersonsEntry } from './statement';
@@ -55,6 +56,7 @@ export type RoomPart = DateRange & {
 	leaseId: string | null;
 	amount: number;
 	detail: string;
+	translatedDetail?: string;
 	billing: RoomAgreement['billing'];
 };
 type Weighted = RoomPart & { weight: number };
@@ -143,7 +145,8 @@ export function splitRooms({
 				billing: 'contract',
 				amount: 0,
 				weight: days * (persons ? (whole ? personsOn(whole.persons, start) : vacancyPersons) : 1),
-				detail: 'Ganze Wohnung'
+				detail: 'Ganze Wohnung',
+				...(whole?.letterLanguage === 'en' && { translatedDetail: 'Entire apartment' })
 			});
 			continue;
 		}
@@ -206,23 +209,25 @@ export function splitRooms({
 							: agreement?.costKey === 'fixed'
 								? (agreement.share ?? 0) / 10000
 								: fixed[i];
-			const label =
-				key === 'area'
-					? formatArea(areaShare) +
-						' von ' +
-						formatArea(area) +
-						(shared > 1e-8
-							? ' (' +
-								formatArea(room.floorArea) +
-								' Zimmer + ' +
-								formatArea(shared * fractions[i]) +
-								' Gemeinschaft)'
-							: '')
-					: key === 'persons'
-						? people[i] + ' von ' + heads + ' Personen'
-						: key === 'equal'
-							? '1 von ' + available.length + ' Zimmern'
-							: formatNumber(100 * ratio) + ' %';
+			const label = (english: boolean) => {
+				const of = english ? ' of ' : ' von ';
+				const sqm = english ? (value: number) => `${enNumber(value)} m²` : formatArea;
+				if (key === 'area') {
+					const base = sqm(areaShare) + of + sqm(area);
+					if (shared <= 1e-8) return base;
+					return (
+						base +
+						' (' +
+						sqm(room.floorArea) +
+						(english ? ' room + ' : ' Zimmer + ') +
+						sqm(shared * fractions[i]) +
+						(english ? ' shared)' : ' Gemeinschaft)')
+					);
+				}
+				if (key === 'persons') return people[i] + of + heads + (english ? ' people' : ' Personen');
+				if (key === 'equal') return '1' + of + available.length + (english ? ' rooms' : ' Zimmern');
+				return english ? enNumber(100 * ratio) + '%' : formatNumber(100 * ratio) + ' %';
+			};
 			return {
 				ratio,
 				part: {
@@ -239,7 +244,10 @@ export function splitRooms({
 					amount: 0,
 					billing: agreement?.billing ?? 'contract',
 					weight: ratio * days * (persons ? heads : 1),
-					detail: room.name + ' · ' + label
+					detail: room.name + ' · ' + label(false),
+					...(lease?.letterLanguage === 'en' && {
+						translatedDetail: room.name + ' · ' + label(true)
+					})
 				}
 			};
 		});
@@ -289,6 +297,15 @@ export function splitRooms({
 		return group.map(({ weight, ...p }, j) => ({
 			...p,
 			amount: cents[j],
+			...(p.translatedDetail && {
+				translatedDetail:
+					p.translatedDetail +
+					(persons && p.key === 'persons' ? ' · ' + enNumber(weight) + ' person-days' : '') +
+					' · ' +
+					enDate(p.start) +
+					' – ' +
+					enDate(p.end)
+			}),
 			detail:
 				p.detail +
 				(persons && p.key === 'persons' ? ' · ' + formatNumber(weight) + ' Personentage' : '') +

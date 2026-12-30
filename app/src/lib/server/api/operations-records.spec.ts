@@ -123,6 +123,7 @@ describe('lease tools', () => {
 			tenantIds: [contact, ben, clara].join(','),
 			mainTenantIds: [clara, ben].join(','),
 			contactTenantId: contact,
+			letterLanguage: 'en',
 			startDate: '2025-01-01',
 			kind: 'residential',
 			rentModel: 'fixed',
@@ -132,6 +133,7 @@ describe('lease tools', () => {
 		});
 		await write('update_lease', { id, notes: 'WG' });
 		expect(await getLease(db, 'a', String(id))).toMatchObject({
+			letterLanguage: 'en',
 			tenants: [
 				{ id: contact, isContact: true, isMainTenant: false },
 				{ id: ben, isMainTenant: true },

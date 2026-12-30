@@ -53,6 +53,7 @@ import {
 	type Meter,
 	type UnitConsumption
 } from './consumption';
+import { enCents, enKeyName, enNumber, wording, type Wording } from './statement-calculations';
 import { degreeDays } from './degree-days';
 import {
 	HeatingError,
@@ -399,6 +400,8 @@ export type CostLine = {
 	keyTotal: string;
 	/** The lease's share of the key, e.g. `72,5 m² von 184,5 m² · 365 von 365 Tagen`. */
 	share: string;
+	/** Frozen with the same weights and amounts as the German key. */
+	translatedKey?: { name: string; total: string; share: string };
 	/** Set when the unit changed tenants in the period and the item follows consumption. */
 	method?: SplitMethod;
 	/** The lease's share in cents (Ihr Anteil). */
@@ -444,6 +447,7 @@ export type PersonsPeriod = { from: IsoDate; to: IsoDate; persons: number };
 export type LeaseStatement = {
 	/** The calculation for systems supplying this lease, frozen with its cost lines. */
 	heatingNotes?: string[];
+	translatedHeatingNotes?: string[];
 	leaseId: string;
 	leaseKind: LeaseKind;
 	/** Language for generated letters; absent or `de` prints German only. */
@@ -802,7 +806,7 @@ type UsageSplit = {
 	/** One weight per occupant in UnitOccupancy.leases order, then the vacancy. */
 	weights: number[];
 	/** The consumption or the share attributed to each occupant, for the share text. */
-	detail: string[];
+	detail: Wording[];
 };
 
 function usageSplit(
@@ -819,7 +823,7 @@ function usageSplit(
 
 	if (occupancy.segments.length <= 1) {
 		weights[index(occupancy.segments[0]?.leaseId ?? null)] = 1;
-		return { weights, detail: occupants.map(() => '') };
+		return { weights, detail: occupants.map(() => wording('', '')) };
 	}
 
 	if (method === 'readings') {
@@ -840,13 +844,20 @@ function usageSplit(
 	const total = weights.reduce((sum, weight) => sum + weight, 0);
 	const detail = occupants.map((occupant, i) => {
 		if (method === 'readings') {
-			return `davon ${formatNumber(weights[i])} ${usage.unit} laut Zwischenablesung`;
+			return wording(
+				`davon ${formatNumber(weights[i])} ${usage.unit} laut Zwischenablesung`,
+				`of which ${enNumber(weights[i])} ${usage.unit} by interim reading`
+			);
 		}
 		if (method === 'degree_days') {
 			const percent = total > 0 ? formatNumber((weights[i] / total) * 100, 1) : '0';
-			return `davon ${percent} % nach Gradtagszahlen`;
+			return wording(
+				`davon ${percent} % nach Gradtagszahlen`,
+				`of which ${percent.replace(',', '.')}% by degree days`
+			);
 		}
-		return `davon ${occupant.days} von ${daysInclusive(period.start, period.end)} Tagen`;
+		const days = daysText(occupant, daysInclusive(period.start, period.end));
+		return wording('davon ' + days.de, 'of which ' + days.en);
 	});
 	return { method, weights, detail };
 }
@@ -858,13 +869,13 @@ type Component = {
 	water?: boolean;
 	amount: number;
 	/** Prefix for the share text of a mixed key, e.g. `70 % nach Verbrauch: `; '' otherwise. */
-	label: string;
-	keyTotal: string;
+	label: Wording;
+	keyTotal: Wording;
 	/** One per circle unit; ignored when `direct` is set. */
 	weights: number[];
 	/** Amounts per circle unit for a `direct` key. */
 	direct?: number[];
-	unitShare: (unitIndex: number) => string;
+	unitShare: (unitIndex: number) => Wording;
 	splitBy: 'days' | 'persons' | 'consumption';
 	/** Per circle unit, when splitBy is consumption. */
 	usageSplits?: UsageSplit[];
@@ -1101,8 +1112,11 @@ function occupancyIn(ctx: Context, unit: StatementUnit, range: DateRange): UnitO
 	return occupancy;
 }
 
-function daysText(occupant: Occupant, rangeDays: number): string {
-	return `${occupant.days} von ${rangeDays} Tagen`;
+function daysText(occupant: Occupant, rangeDays: number): Wording {
+	return wording(
+		`${occupant.days} von ${rangeDays} Tagen`,
+		`${occupant.days} of ${rangeDays} days`
+	);
 }
 
 /**
@@ -1127,7 +1141,7 @@ function areaComponent(
 	ctx: Context,
 	amount: number,
 	circleUnits: StatementUnit[],
-	label: string,
+	label: Wording,
 	heated: boolean
 ): Component {
 	const weights = circleUnits.map((unit) => {
@@ -1150,9 +1164,13 @@ function areaComponent(
 	return {
 		amount,
 		label,
-		keyTotal: formatArea(total),
+		keyTotal: wording(formatArea(total), `${enNumber(total)} m²`),
 		weights,
-		unitShare: (index) => `${formatArea(weights[index])} von ${formatArea(total)}`,
+		unitShare: (index) =>
+			wording(
+				`${formatArea(weights[index])} von ${formatArea(total)}`,
+				`${enNumber(weights[index])} m² of ${enNumber(total)} m²`
+			),
 		splitBy: 'days'
 	};
 }
@@ -1163,9 +1181,9 @@ function consumptionComponent(
 	circleUnits: StatementUnit[],
 	key: StatementKey,
 	heating: boolean,
-	label: string,
+	label: Wording,
 	/** The label when § 9a Abs. 2 HeizKV moves the component to the floor area. */
-	fallbackLabel: string
+	fallbackLabel: Wording
 ): Component {
 	const kind = key.meterKind ?? 'heat';
 	const usages = circleUnits.map((unit) => usageOf(ctx, unit, kind));
@@ -1210,11 +1228,20 @@ function consumptionComponent(
 	return {
 		amount,
 		label,
-		keyTotal: `${formatNumber(total)} ${unitOfMeasure}`.trim(),
+		keyTotal: wording(
+			`${formatNumber(total)} ${unitOfMeasure}`.trim(),
+			`${enNumber(total)} ${unitOfMeasure}`.trim()
+		),
 		weights,
-		unitShare: (index) =>
-			`${formatNumber(weights[index])} von ${formatNumber(total)} ${unitOfMeasure}`.trim() +
-			(usages[index].estimatedMeterIds.length ? ' (geschätzt)' : ''),
+		unitShare: (index) => {
+			const estimated = usages[index].estimatedMeterIds.length > 0;
+			return wording(
+				`${formatNumber(weights[index])} von ${formatNumber(total)} ${unitOfMeasure}`.trim() +
+					(estimated ? ' (geschätzt)' : ''),
+				`${enNumber(weights[index])} of ${enNumber(total)} ${unitOfMeasure}`.trim() +
+					(estimated ? ' (estimated)' : '')
+			);
+		},
 		splitBy: 'consumption',
 		usageSplits
 	};
@@ -1240,7 +1267,7 @@ function componentsOf(
 					ctx,
 					allocated,
 					circleUnits,
-					key.heatedArea ? 'nach beheizter Fläche: ' : '',
+					key.heatedArea ? wording('nach beheizter Fläche: ', 'by heated area: ') : wording('', ''),
 					key.heatedArea
 				)
 			];
@@ -1278,11 +1305,17 @@ function componentsOf(
 			return [
 				{
 					amount: allocated,
-					label: '',
-					keyTotal: `${formatNumber(total)} Personentage`,
+					label: wording('', ''),
+					keyTotal: wording(
+						`${formatNumber(total)} Personentage`,
+						`${enNumber(total)} person-days`
+					),
 					weights,
 					unitShare: (index) =>
-						`${formatNumber(weights[index])} von ${formatNumber(total)} Personentagen`,
+						wording(
+							`${formatNumber(weights[index])} von ${formatNumber(total)} Personentagen`,
+							`${enNumber(weights[index])} of ${enNumber(total)} person-days`
+						),
 					splitBy: 'persons',
 					personSplits
 				}
@@ -1298,10 +1331,14 @@ function componentsOf(
 			return [
 				{
 					amount: allocated,
-					label: '',
-					keyTotal: `${total} Einheiten`,
+					label: wording('', ''),
+					keyTotal: wording(`${total} Einheiten`, `${total} units`),
 					weights,
-					unitShare: (index) => `${weights[index]} von ${total} Einheiten`,
+					unitShare: (index) =>
+						wording(
+							`${weights[index]} von ${total} Einheiten`,
+							`${weights[index]} of ${total} units`
+						),
 					splitBy: 'days'
 				}
 			];
@@ -1314,14 +1351,18 @@ function componentsOf(
 					circleUnits,
 					key,
 					heating,
-					'',
-					'nach Fläche statt Verbrauch (§ 9a Abs. 2 HeizKV): '
+					wording('', ''),
+					wording(
+						'nach Fläche statt Verbrauch (§ 9a Abs. 2 HeizKV): ',
+						'by area in place of consumption (§ 9a (2) HeizKV): '
+					)
 				)
 			];
 		case 'mixed': {
 			const percent = key.consumptionPercent ?? HEIZKV_CONSUMPTION_PERCENT.max;
 			const byConsumption = proRata(allocated, percent, 100);
 			const area = key.heatedArea ? 'beheizter Fläche' : 'Fläche';
+			const areaEn = key.heatedArea ? 'heated area' : 'floor area';
 			return [
 				consumptionComponent(
 					ctx,
@@ -1329,14 +1370,17 @@ function componentsOf(
 					circleUnits,
 					key,
 					heating,
-					`${percent} % nach Verbrauch: `,
-					`${percent} % nach ${area} statt Verbrauch (§ 9a Abs. 2 HeizKV): `
+					wording(`${percent} % nach Verbrauch: `, `${percent}% by consumption: `),
+					wording(
+						`${percent} % nach ${area} statt Verbrauch (§ 9a Abs. 2 HeizKV): `,
+						`${percent}% by ${areaEn} in place of consumption (§ 9a (2) HeizKV): `
+					)
 				),
 				areaComponent(
 					ctx,
 					allocated - byConsumption,
 					circleUnits,
-					`${100 - percent} % nach ${area}: `,
+					wording(`${100 - percent} % nach ${area}: `, `${100 - percent}% by ${areaEn}: `),
 					key.heatedArea
 				)
 			];
@@ -1360,11 +1404,14 @@ function componentsOf(
 			return [
 				{
 					amount: allocated,
-					label: '',
-					keyTotal: `${formatNumber(total)} Anteile`,
+					label: wording('', ''),
+					keyTotal: wording(`${formatNumber(total)} Anteile`, `${enNumber(total)} shares`),
 					weights,
 					unitShare: (index) =>
-						`${formatNumber(weights[index])} von ${formatNumber(total)} Anteilen`,
+						wording(
+							`${formatNumber(weights[index])} von ${formatNumber(total)} Anteilen`,
+							`${enNumber(weights[index])} of ${enNumber(total)} shares`
+						),
 					splitBy: 'days'
 				}
 			];
@@ -1478,11 +1525,11 @@ function componentsOf(
 			return [
 				{
 					amount: sum,
-					label: '',
-					keyTotal: 'laut Beleg',
+					label: wording('', ''),
+					keyTotal: wording('laut Beleg', 'as invoiced'),
 					weights: given,
 					direct,
-					unitShare: () => 'Betrag laut Beleg',
+					unitShare: () => wording('Betrag laut Beleg', 'Amount as invoiced'),
 					splitBy: 'days',
 					leaseAmounts
 				}
@@ -1722,6 +1769,7 @@ export function computeStatement(
 		accumulators.set(lease.id, { lease, units, range, lines: [], excluded: [] });
 	}
 
+	const translate = input.leases.some((lease) => lease.letterLanguage === 'en');
 	let systems: HeatingResult;
 	try {
 		const plants = readHeating(input.heating ?? null);
@@ -2078,6 +2126,7 @@ export function computeStatement(
 				heating
 			);
 		let components: Component[];
+		let translatedName = enKeyName(key.name);
 		if (system?.waterKey) {
 			const { report, role, waterKey } = system;
 			// Round on the running sum, so many small invoices still give the same total
@@ -2093,17 +2142,20 @@ export function computeStatement(
 			report.water += water;
 			report.heat += heat;
 			const parts = [
-				{ partKey: key, amount: heat, label: 'Heizung' },
-				{ partKey: waterKey, amount: water, label: 'Warmwasser' }
+				{ partKey: key, amount: heat, label: wording('Heizung', 'Heating') },
+				{ partKey: waterKey, amount: water, label: wording('Warmwasser', 'Hot water') }
 			].filter((part) => part.amount !== 0);
 			summary.keyName = parts
 				.map(({ partKey, amount }) => `${partKey.name} · ${formatCents(amount)}`)
+				.join(' / ');
+			translatedName = parts
+				.map(({ partKey, amount }) => `${enKeyName(partKey.name)} · ${enCents(amount)}`)
 				.join(' / ');
 			components = parts.flatMap(({ partKey, amount, label }) =>
 				componentsFor(partKey, amount).map((part) => ({
 					...part,
 					water: partKey === waterKey,
-					label: `${label} ${part.label}`
+					label: wording(`${label.de} ${part.label.de}`, `${label.en} ${part.label.en}`)
 				}))
 			);
 		} else {
@@ -2123,10 +2175,16 @@ export function computeStatement(
 			amount: number;
 			water: number;
 			/** `detail` is the split between the unit's leases, e.g. `365 von 365 Tagen`. */
-			shares: { unitId: string; text: string; detail: string }[];
+			shares: { unitId: string; text: Wording; detail: Wording }[];
 			unitAmounts: Map<string, number>;
 			method?: SplitMethod;
 		};
+		function shareOf(component: Component, unit: StatementUnit, index: number, detail: Wording) {
+			const share = component.unitShare(index);
+			const text = (lang: LetterLanguage) =>
+				component.label[lang] + share[lang] + (detail[lang] ? ' · ' + detail[lang] : '');
+			return { unitId: unit.id, detail, text: wording(text('de'), text('en')) };
+		}
 		const partsByLease = new Map<string, LeasePart>();
 		const separatelyBilled = new Set<string>();
 		for (const [componentIndex, component] of components.entries()) {
@@ -2167,7 +2225,11 @@ export function computeStatement(
 							unitId: unit.id,
 							component: componentIndex,
 							label:
-								unit.name + ' · ' + item.description + ' · ' + (component.label.trim() || key.name),
+								unit.name +
+								' · ' +
+								item.description +
+								' · ' +
+								(component.label.de.trim() || key.name),
 							rows: split.parts,
 							amount: unitAmount,
 							heating,
@@ -2179,8 +2241,8 @@ export function computeStatement(
 							source: JSON.stringify([
 								key.id,
 								item.categoryId,
-								component.unitShare(unitIndex),
-								component.keyTotal,
+								component.unitShare(unitIndex).de,
+								component.keyTotal.de,
 								co2,
 								total,
 								range,
@@ -2260,12 +2322,11 @@ export function computeStatement(
 							part.amount += row.amount;
 							if (component.water) part.water += row.amount;
 							part.unitAmounts.set(unit.id, (part.unitAmounts.get(unit.id) ?? 0) + row.amount);
-							const detail = row.detail + ' · ' + formatCents(row.amount);
-							part.shares.push({
-								unitId: unit.id,
-								text: component.label + component.unitShare(unitIndex) + ' · ' + detail,
-								detail
-							});
+							const detail = wording(
+								row.detail + ' · ' + formatCents(row.amount),
+								(row.translatedDetail ?? row.detail) + ' · ' + enCents(row.amount)
+							);
+							part.shares.push(shareOf(component, unit, unitIndex, detail));
 							partsByLease.set(id, part);
 						}
 					}
@@ -2273,7 +2334,7 @@ export function computeStatement(
 				}
 				let weights: number[];
 				let method: SplitMethod | undefined;
-				let details: string[] = [];
+				let details: Wording[] = [];
 				const leaseAmounts = component.leaseAmounts?.[unitIndex];
 				if (leaseAmounts) {
 					// The amounts are prorated to the leases' days in the range, so the occupants carry
@@ -2281,7 +2342,12 @@ export function computeStatement(
 					const own = occupancy.leases.map((o) => leaseAmounts.get(o.lease.id) ?? 0);
 					const sign = sumOf(own) < 0 ? -1 : 1;
 					weights = [...own.map((amount) => amount * sign), 0];
-					details = occupancy.leases.map(() => 'davon Betrag laut Beleg für diesen Mietvertrag');
+					details = occupancy.leases.map(() =>
+						wording(
+							'davon Betrag laut Beleg für diesen Mietvertrag',
+							'of which the amount invoiced for this lease'
+						)
+					);
 				} else if (component.splitBy === 'days') {
 					weights = [...occupancy.leases.map((o) => o.days), occupancy.vacancyDays];
 					details = occupancy.leases.map((o) => daysText(o, itemOverlap));
@@ -2289,8 +2355,11 @@ export function computeStatement(
 					weights = component.personSplits![unitIndex];
 					// The detail matters only when the unit's person-days are shared.
 					if (occupancy.leases.length > 1 || occupancy.vacancyDays > 0) {
-						details = occupancy.leases.map(
-							(_, i) => `davon ${formatNumber(weights[i])} Personentage`
+						details = occupancy.leases.map((_, i) =>
+							wording(
+								`davon ${formatNumber(weights[i])} Personentage`,
+								`of which ${enNumber(weights[i])} person-days`
+							)
 						);
 					}
 				} else {
@@ -2313,11 +2382,7 @@ export function computeStatement(
 					part.unitAmounts.set(unit.id, (part.unitAmounts.get(unit.id) ?? 0) + parts[i]);
 					if (method) part.method = method;
 					if (parts[i] !== 0 || occupancy.leases.length === 1) {
-						const detail = details[i] ?? '';
-						const text =
-							`${component.label}${component.unitShare(unitIndex)}` +
-							(detail ? ` · ${detail}` : '');
-						part.shares.push({ unitId: unit.id, text, detail });
+						part.shares.push(shareOf(component, unit, unitIndex, details[i] ?? wording('', '')));
 					}
 					partsByLease.set(occupant.lease.id, part);
 				});
@@ -2347,23 +2412,45 @@ export function computeStatement(
 			? { ...item.association, total: proRata(item.association.total, itemOverlap, itemDays) }
 			: undefined;
 		const displayKey = association?.agreed ?? association;
-		const associationText =
-			association && displayKey
-				? `Gesamt ${formatCents(association.total)} · ${displayKey.key} ${formatNumber(displayKey.keyShare)} von ${formatNumber(displayKey.keyTotal)} · Anteil ${formatCents(total)}`
-				: '';
 		const ownKey = !association || circleUnits.length > 1;
-		const shareText = (part: LeasePart) => {
+		const keyFor = (lang: LetterLanguage) => {
+			const name = lang === 'de' ? summary.keyName : translatedName;
+			const componentTotal = components.map((c) => c.label[lang] + c.keyTotal[lang]).join(' · ');
+			if (!association || !displayKey) return { name, total: componentTotal, prefix: '' };
+			const de = lang === 'de';
+			const money = de ? formatCents : enCents;
+			const number = de ? formatNumber : enNumber;
+			const label = de ? displayKey.key : enKeyName(displayKey.key);
+			const suffix = association.agreed ? '' : de ? ' der WEG' : ' of the HOA';
+			const next = ownKey ? (de ? ', dann ' + key.name : ', then ' + enKeyName(key.name)) : '';
+			const weight = number(displayKey.keyTotal);
+			const ratio = number(displayKey.keyShare) + (de ? ' von ' : ' of ') + weight;
+			return {
+				name: label + suffix + next,
+				total: ownKey ? weight + ' · ' + componentTotal : weight,
+				prefix: [
+					(de ? 'Gesamt ' : 'Total ') + money(association.total),
+					label + ' ' + ratio,
+					(de ? 'Anteil ' : 'Share ') + money(total)
+				].join(' · ')
+			};
+		};
+		const germanKey = keyFor('de');
+		const englishKey = translate ? keyFor('en') : undefined;
+		const shareText = (part: LeasePart, lang: LetterLanguage, prefix: string) => {
 			const bearing = part.shares.filter((share) => part.unitAmounts.get(share.unitId) !== 0);
 			const shares = bearing.length > 0 ? bearing : part.shares;
 			const texts = ownKey
-				? shares.map((share) => share.text)
-				: [...new Set(shares.map((share) => share.detail).filter(Boolean))];
+				? shares.map((share) => share.text[lang])
+				: [...new Set(shares.map((share) => share.detail[lang]).filter(Boolean))];
 			const totals = system?.waterKey
-				? `Heizung ${formatCents(part.amount - part.water)}, Warmwasser ${formatCents(part.water)}`
+				? wording(
+						`Heizung ${formatCents(part.amount - part.water)}, Warmwasser ${formatCents(part.water)}`,
+						`Heating ${enCents(part.amount - part.water)}, hot water ${enCents(part.water)}`
+					)[lang]
 				: '';
-			return [associationText, ...texts, totals].filter(Boolean).join(' · ');
+			return [prefix, ...texts, totals].filter(Boolean).join(' · ');
 		};
-		const componentKeyTotal = components.map((c) => `${c.label}${c.keyTotal}`).join(' · ');
 		const laborShares = taxReliefShares(item, partsByLease, itemOverlap, itemDays, allocated);
 		for (const [leaseId, part] of partsByLease) {
 			const accumulator = accumulators.get(leaseId);
@@ -2406,23 +2493,23 @@ export function computeStatement(
 				supplier: item.supplier,
 				categoryName: category.name,
 				betrkvItem: category.betrkvItem,
-				keyName:
-					association && displayKey
-						? `${displayKey.key}${association.agreed ? '' : ' der WEG'}${ownKey ? `, dann ${key.name}` : ''}`
-						: summary.keyName,
+				keyName: germanKey.name,
+				...(englishKey &&
+					accumulator.lease.letterLanguage === 'en' && {
+						translatedKey: {
+							name: englishKey.name,
+							total: englishKey.total,
+							share: shareText(part, 'en', englishKey.prefix)
+						}
+					}),
 				keyKind: key.kind,
 				// For an own supply contract the line is an operating cost (see exclusionReason).
 				heating: heating && !ownContract,
 				heizkv: heizkv && !ownContract,
 				itemTotal: total,
 				allocated,
-				keyTotal:
-					association && displayKey
-						? [formatNumber(displayKey.keyTotal), ...(ownKey ? [componentKeyTotal] : [])].join(
-								' · '
-							)
-						: componentKeyTotal,
-				share: shareText(part),
+				keyTotal: germanKey.total,
+				share: shareText(part, 'de', germanKey.prefix),
 				method: part.method,
 				amount: part.amount,
 				co2,
@@ -2536,11 +2623,17 @@ export function computeStatement(
 					(warning.unitId !== undefined && lease.unitIds.includes(warning.unitId)) ||
 					(warning.code === 'deadline_passed' && leaseLate)
 			);
+		const suppliedBy = [
+			...new Set(accumulator.lines.map((line) => systems.shares.get(line.itemId)?.report))
+		].filter((report) => report !== undefined);
 		leaseStatements.push({
 			...(systems.reports.length && {
-				heatingNotes: [
-					...new Set(accumulator.lines.map((line) => systems.shares.get(line.itemId)?.report))
-				].flatMap((report) => report?.explanation ?? [])
+				heatingNotes: suppliedBy.flatMap((report) => report.explanation),
+				...(lease.letterLanguage === 'en' && {
+					translatedHeatingNotes: suppliedBy.flatMap(
+						(report) => systems.translatedNotes.get(report) ?? []
+					)
+				})
 			}),
 			leaseId: lease.id,
 			leaseKind: lease.kind,
