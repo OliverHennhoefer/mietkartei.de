@@ -2,7 +2,7 @@ import { is, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig, SQLiteSyncDialect, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { Database } from './db';
 import * as schema from './db/schema';
-import { leases, operatingCostStatements } from './db/schema';
+import { leases, loans, operatingCostStatements } from './db/schema';
 
 // The rules of the data that the schema cannot express, as SQL. The write paths keep them (leases
 // and statements share the two overlap conditions below), and integrityProblems checks a whole
@@ -10,6 +10,13 @@ import { leases, operatingCostStatements } from './db/schema';
 // migration rehearsal on a copy of production and the nightly check of the hosted databases
 // (scripts/check-integrity.ts, .github/workflows/integrity.yml). It imports nothing but the
 // schema, so that script can run it outside the app.
+
+export function invalidLoanDates(): SQL {
+	return sql`(${loans.settledDate} < ${loans.disbursementDate} or exists (
+		select 1 from loans p where p.id = ${loans.replacesLoanId}
+			and (p.settled_date is not null or p.disbursement_date >= ${loans.disbursementDate})
+	))`;
+}
 
 export function invalidRoomLease(): SQL {
 	return sql`${leases.roomId} is not null and not exists (
@@ -142,6 +149,10 @@ export function integrityChecks(): IntegrityCheck[] {
 	checks.push({
 		problem: 'statements share a month with another period',
 		query: sql`select count(*) as value from ${operatingCostStatements} where ${overlapsOtherPeriod()}`
+	});
+	checks.push({
+		problem: 'loans have an invalid refinancing or settlement date',
+		query: sql`select count(*) as value from ${loans} where ${invalidLoanDates()}`
 	});
 	// Rows that belong to one property only point at what belongs to the same property.
 	for (const [problem, query] of sameProperty) {
@@ -365,6 +376,12 @@ const sameProperty: [string, string][] = [
 		join instalment_agreements b on b.lease_id = a.lease_id and b.id > a.id
 		where a.start_date < coalesce(b.end_date, '9999-12-31')
 			and b.start_date < coalesce(a.end_date, '9999-12-31')`
+	],
+	[
+		'loans replace themselves or a loan of another property',
+		`select count(*) as value from loans l
+		join loans p on p.id = l.replaces_loan_id
+		where l.id = p.id or l.property_id <> p.property_id`
 	]
 ];
 

@@ -41,9 +41,11 @@ Unter **Vom Mieteingang zum Cashflow** kannst du die Beträge mit deinen Buchung
 
 ## Restschuld und Anschlussfinanzierung prüfen
 
-Unter **Finanzierung** siehst du die geschätzte Restschuld heute und am Ende der Zinsbindung. Die Rechnung geht von voller Auszahlung und konstanten Monatsraten aus. Sie beginnt einen Monat nach der Auszahlung. Sondertilgungen und spätere Anschlusskonditionen sind nicht eingerechnet. Vergleiche die Schätzung deshalb mit dem Tilgungsplan deiner Bank.
+Unter **Finanzierung** siehst du die geschätzte Restschuld heute und am Ende der Zinsbindung. Die Rechnung geht von voller Auszahlung und konstanten Monatsraten aus. Sie beginnt einen Monat nach der Auszahlung. Sondertilgungen sind nicht eingerechnet. Vergleiche die Schätzung deshalb mit dem Tilgungsplan deiner Bank.
 
 Bleibt am Ende der Zinsbindung eine Restschuld, erscheint die Erinnerung zur Anschlussfinanzierung unter **Termine & Fristen**. Den Vorlauf kannst du am Darlehen ändern.
+
+Läuft eine Zinsbindung aus, legst du direkt am bestehenden Darlehen über **Anschlussfinanzierung** die nächste Finanzierungsperiode an. Bank, geschätzte Restschuld und Beginn der neuen Zinsbindung werden vorausgefüllt und lassen sich anpassen. Bereits erfasste Darlehen kannst du auch nachträglich über **Löst Darlehen ab** miteinander verknüpfen. Das abgelöste Darlehen bleibt in der Historie erhalten, erledigt die Erinnerung zur Anschlussfinanzierung und wird in der Renditeauswertung nicht doppelt gezählt: Für das Eigenkapital und die gesamte Tilgung zählt weiter die ursprüngliche Darlehenssumme, für die aktuelle Restschuld die laufende Periode. Wird ein Darlehen ohne Anschlussfinanzierung vollständig zurückgezahlt, trägst du das Datum unter **Vorzeitig abgelöst am** ein.
 
 ## Vorschau auf die nächsten zwölf Monate
 
