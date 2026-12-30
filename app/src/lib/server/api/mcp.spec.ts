@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPENSE_SPLITS } from '../../expense-splits';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
 import { ownerA, seedUnit, testDatabase } from '../testing';
@@ -125,6 +126,7 @@ describe('handleMessage', () => {
 		expect(tool?.inputSchema.properties.splits).toMatchObject({
 			type: 'array',
 			minItems: 2,
+			maxItems: EXPENSE_SPLITS + 1,
 			items: {
 				type: 'object',
 				required: ['amount'],

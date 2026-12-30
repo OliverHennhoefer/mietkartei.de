@@ -954,7 +954,7 @@ describe('write operations', () => {
 		]);
 	});
 
-	it('splits a bank transaction across multiple contra accounts or categories', async () => {
+	async function expenseTransactions() {
 		const bankAccountId = crypto.randomUUID();
 		await db.insert(bankAccounts).values({
 			id: bankAccountId,
@@ -974,21 +974,26 @@ describe('write operations', () => {
 			fingerprint: crypto.randomUUID()
 		});
 		const loan = tx(-60000, 'Sparkasse', 'Darlehen Zinsen 309,64 Tilgung 290,36');
+		const fee = tx(-15000, 'WEG Verwaltung', 'Hausgeld');
 		const refund = tx(15000, 'WEG Verwaltung', 'Hausgeld Erstattung');
-		await db.insert(bankTransactions).values([loan, refund]);
+		await db.insert(bankTransactions).values([loan, fee, refund]);
+		return { loan, fee, refund };
+	}
 
+	it('splits a bank transaction across multiple contra accounts or categories', async () => {
+		const { loan, refund } = await expenseTransactions();
 		const interestAccount = await createContraAccount(db, contextA, {
 			number: '212000',
 			name: 'Darlehenszinsen',
 			kind: 'expense',
-			expenseCategory: 'interest',
+			expenseCategory: 'loan_interest',
 			propertyId: null
 		});
 		const repaymentAccount = await createContraAccount(db, contextA, {
 			number: '170500',
 			name: 'Tilgung',
 			kind: 'expense',
-			expenseCategory: 'other',
+			expenseCategory: 'loan_repayment',
 			propertyId: null
 		});
 		const capitalAccount = await createContraAccount(db, contextA, {
@@ -1003,12 +1008,10 @@ describe('write operations', () => {
 		}
 		const bankProvider = await createServiceProvider(db, contextA, {
 			name: 'Sparkasse',
-			trade: 'Bank',
-			contact: '',
-			phone: '',
-			email: '',
-			address: '',
-			note: ''
+			service: 'Bank',
+			phone: null,
+			email: null,
+			note: null
 		});
 
 		// Validation failures before booking.
@@ -1050,11 +1053,14 @@ describe('write operations', () => {
 		await expect(
 			splitCall({
 				splits: [
-					{ contraAccountId: interestAccount.id, category: 'interest', amount: 30964 },
+					{ contraAccountId: interestAccount.id, category: 'loan_interest', amount: 30964 },
 					{ contraAccountId: repaymentAccount.id, amount: 29036 }
 				]
 			})
-		).rejects.toMatchObject({ status: 400 });
+		).rejects.toMatchObject({
+			status: 400,
+			message: '"splits[0]" must pass either "contraAccountId" or "category".'
+		});
 		await expect(
 			splitCall({
 				splits: [
@@ -1127,7 +1133,7 @@ describe('write operations', () => {
 			expect.arrayContaining([
 				expect.objectContaining({
 					amount: 30964,
-					category: 'interest',
+					category: 'loan_interest',
 					contraAccountId: interestAccount.id,
 					propertyId: ids.propertyId,
 					serviceProviderId: bankProvider,
@@ -1135,7 +1141,7 @@ describe('write operations', () => {
 				}),
 				expect.objectContaining({
 					amount: 29036,
-					category: 'other',
+					category: 'loan_repayment',
 					contraAccountId: repaymentAccount.id,
 					propertyId: ids.propertyId,
 					serviceProviderId: bankProvider,
@@ -1159,6 +1165,76 @@ describe('write operations', () => {
 				})
 			])
 		);
+	});
+
+	async function expenseAccount(propertyId: string) {
+		const account = await createContraAccount(db, contextA, {
+			number: null,
+			name: 'Hausgeld',
+			kind: 'expense',
+			expenseCategory: 'association_fee',
+			propertyId
+		});
+		if (!account.ok) throw new Error(account.reason);
+		return account.id;
+	}
+
+	it('accepts up to four parts and infers the same property in either order', async () => {
+		const { fee, refund } = await expenseTransactions();
+		const account = await expenseAccount(ids.propertyId);
+		const parts = [
+			{ category: 'maintenance', amount: 6000 },
+			{ category: 'operating_costs', amount: 4000 },
+			{ category: 'special_levy_reserve', amount: 3000 },
+			{ contraAccountId: account, amount: 2000 }
+		];
+		const book = (id: string, splits: typeof parts) =>
+			write('assign_bank_transaction_as_expense', { id, description: 'Hausgeld', splits });
+		await expect(
+			book(refund.id, [
+				...parts.slice(0, 3),
+				{ contraAccountId: account, amount: 1000 },
+				{ category: 'other', amount: 1000 }
+			])
+		).rejects.toMatchObject({ status: 400, message: '"splits" may have at most 4 items.' });
+		await book(refund.id, parts);
+		await book(fee.id, parts.toReversed());
+		const rows = (await run('list_expenses')) as { propertyId: string | null }[];
+		expect(rows).toHaveLength(8);
+		expect(rows.every((row) => row.propertyId === ids.propertyId)).toBe(true);
+	});
+
+	it('requires a property or unit when the split accounts name different properties', async () => {
+		const { fee, refund } = await expenseTransactions();
+		const second = await seedUnit(db, 'a', { propertyName: 'Hinterhaus' });
+		const firstId = await expenseAccount(ids.propertyId);
+		const secondId = await expenseAccount(second.propertyId);
+		const splits = [
+			{ contraAccountId: firstId, amount: 10000 },
+			{ contraAccountId: secondId, amount: 5000 }
+		];
+		const book = (input: Record<string, unknown>) =>
+			write('assign_bank_transaction_as_expense', {
+				id: refund.id,
+				description: 'Hausgeld',
+				...input
+			});
+		for (const order of [splits, splits.toReversed()]) {
+			await expect(book({ splits: order })).rejects.toMatchObject({
+				status: 400,
+				code: 'invalid_input',
+				message: expect.stringContaining('"propertyId" or "unitId"')
+			});
+		}
+		expect(await run('list_expenses')).toEqual([]);
+		await book({ splits, propertyId: second.propertyId });
+		await book({ id: fee.id, splits, unitId: ids.unitId });
+		const rows = (await run('list_expenses')) as { bankTransactionId: string }[];
+		const forTransaction = (id: string) => rows.filter((row) => row.bankTransactionId === id);
+		const property = { propertyId: second.propertyId, unitId: null };
+		const unit = { propertyId: ids.propertyId, unitId: ids.unitId };
+		expect(forTransaction(refund.id)).toMatchObject([property, property]);
+		expect(forTransaction(fee.id)).toMatchObject([unit, unit]);
 	});
 
 	it('reads bank accounts, meter reading history, audit log, custom key shares, and lease handovers', async () => {

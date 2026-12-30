@@ -108,6 +108,8 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
 
+Eine Ausgabe kann der Assistent auf zwei bis vier Gegenkonten oder Kategorien aufteilen, etwa eine Darlehensrate auf Zinsen und Tilgung. Alle Teile gehören zum selben Objekt oder zur selben Einheit. Ohne deine Angabe übernimmt mietkartei das Objekt, wenn sich aus den Gegenkonten genau eines ergibt. Bei verschiedenen Objekten musst du das Objekt oder die Einheit für die gesamte Buchung angeben. Ohne Objektbezug zählt die Ausgabe zum gesamten Bestand.
+
 Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei. Lehnt mietkartei eine Eingabe ab, bekommt der Assistent dieselbe Meldung, die du im Formular sehen würdest, und kann sie dir erklären. Briefe wie Mahnungen, Mieterhöhungen und Abrechnungen erstellt der Assistent nur. Ausdrucken oder verschicken musst du sie weiterhin selbst.
 
 Passt ein offener Bankumsatz zum Rückstand, stoppt mietkartei die Zahlungserinnerung oder Mahnung auch über die API. [Prüfe den Eingang im Mietkonto](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung). Nur dort kannst du begründen, warum du das Schreiben trotz offener Treffer erstellst.

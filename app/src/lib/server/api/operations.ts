@@ -84,6 +84,7 @@ import { loadTaxOverview } from '../tax';
 import { getTenant, listTenants } from '../tenants';
 import { listServiceProviders } from '../service-providers';
 import { expenseCategoryLabels } from '../../labels';
+import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
@@ -1412,7 +1413,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'assign_bank_transaction_as_expense',
-		description: `Books an open bank transaction as an expense (Ausgabe): an outgoing one as money paid out, an incoming one as a refund that lowers the category’s costs. For a unit, a property or (with neither) the whole portfolio. For a single booking, pass contraAccountId (a Gegenkonto of kind expense, see list_contra_accounts) or category; with contraAccountId the category may be left out and the property defaults to the Gegenkonto's, and the payee is remembered for the next import. To split one transaction across several Gegenkonten or categories (e.g. a loan instalment into interest and repayment, or Hausgeld), pass splits instead of contraAccountId/category: each item takes amount (positive cents) and either contraAccountId or category, and all split amounts must add up to the full transaction amount. ${AMOUNTS}`,
+		description: `Books an open bank transaction as an expense (Ausgabe) or an incoming refund that lowers costs. For a single booking, pass category or contraAccountId (an expense Gegenkonto from list_contra_accounts, which supplies the default category and remembers the payee). Use splits for a loan instalment, Hausgeld or other payments across several accounts or categories. All parts share one propertyId or unitId. If omitted, the booking uses the sole property named by the Gegenkonten, or the whole portfolio if none. If they name different properties, specify propertyId or unitId. ${AMOUNTS}`,
 		method: 'POST',
 		path: '/bank-transactions/{id}/expense',
 		scope: 'write',
@@ -1430,9 +1431,9 @@ export const operations: Operation[] = [
 				splits: {
 					type: 'array',
 					minItems: 2,
-					maxItems: 20,
+					maxItems: EXPENSE_SPLITS + 1,
 					description:
-						'Splits the transaction across several expense bookings (instead of top-level contraAccountId/category). Each item takes amount (positive integer euro cents) and either contraAccountId or category; the amounts must sum to the absolute transaction amount.',
+						'Use instead of top-level contraAccountId, category or costItemId. Each part takes amount (positive integer euro cents) and either contraAccountId or category. The amounts must sum to the absolute transaction amount.',
 					items: schema(
 						{
 							contraAccountId: {
@@ -1506,6 +1507,11 @@ export const operations: Operation[] = [
 				splits
 			});
 			if (outcome === 'unknown-cost-item') notFound('Cost item of that property');
+			if (outcome === 'ambiguous-scope') {
+				invalid(
+					'The split accounts name different properties. Pass "propertyId" or "unitId" for all parts.'
+				);
+			}
 			// The sum check above guarantees the first part retains at least 1 cent.
 			if (outcome === 'split-too-large') invalid('Split amounts exceed the transaction amount.');
 			if (outcome === 'unknown-scope') notFound('Property or unit');

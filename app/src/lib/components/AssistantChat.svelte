@@ -272,20 +272,18 @@
 		contraAccountId: 'Gegenkonto',
 		splits: 'Aufteilung'
 	};
-	const categoryLabels: Record<string, string> = {
-		...expenseCategoryLabels,
-		...taskCategoryLabels
-	};
 
 	/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
-	function fields(input: Record<string, unknown>): [string, string][] {
+	function fields({ input, tool }: Pending): [string, string][] {
+		// Tasks and expenses use the same key "maintenance" for different categories.
+		const categories = tool.endsWith('_task') ? taskCategoryLabels : expenseCategoryLabels;
 		return Object.entries(input)
 			.filter(([key]) => key !== 'requestId')
-			.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value)]);
+			.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value, categories)]);
 	}
 
 	/** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */
-	function shown(key: string, value: unknown): string {
+	function shown(key: string, value: unknown, categoryLabels: Record<string, string>): string {
 		if (typeof value === 'number' && (/amount/i.test(key) || key === 'associationTotal'))
 			return formatCents(value);
 		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
@@ -531,7 +529,7 @@
 										</p>
 										<p class="proposal-title">{pending.title}</p>
 										<dl>
-											{#each fields(pending.input) as [label, value] (label)}
+											{#each fields(pending) as [label, value] (label)}
 												<dt>{label}</dt>
 												<dd>{value}</dd>
 											{/each}

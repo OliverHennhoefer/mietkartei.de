@@ -696,6 +696,7 @@ export async function assignExpense(
 	| 'missing'
 	| 'not-open'
 	| 'unknown-scope'
+	| 'ambiguous-scope'
 	| 'unknown-service-provider'
 	| 'unknown-contra-account'
 	| 'unknown-cost-item'
@@ -735,11 +736,21 @@ export async function assignExpense(
 				.where(and(eq(costItems.accountId, accountId), eq(costItems.id, input.costItemId)))
 		: [];
 	if (input.costItemId && !costItem) return 'unknown-cost-item';
+	// All parts share one scope. Without a property, unit or Beleg, consider every Gegenkonto
+	// so that reordering a split cannot move the booking to a different property.
+	let defaultPropertyId = costItem?.propertyId ?? contra?.propertyId;
+	if (input.scope.kind === 'portfolio' && !costItem) {
+		for (const account of splitAccounts) {
+			if (!account?.propertyId) continue;
+			if (defaultPropertyId && defaultPropertyId !== account.propertyId) return 'ambiguous-scope';
+			defaultPropertyId = account.propertyId;
+		}
+	}
 	const scope = await resolveScope(
 		db,
 		accountId,
-		input.scope.kind === 'portfolio' && (costItem?.propertyId ?? contra?.propertyId)
-			? { kind: 'property', id: (costItem?.propertyId ?? contra?.propertyId)! }
+		input.scope.kind === 'portfolio' && defaultPropertyId
+			? { kind: 'property', id: defaultPropertyId }
 			: input.scope
 	);
 	if (!scope) return 'unknown-scope';
