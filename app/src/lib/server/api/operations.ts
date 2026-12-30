@@ -70,7 +70,7 @@ import {
 	listCategories,
 	costItemPayments,
 	linkPayments,
-	listCostItems,
+	listCostItemsWithAmounts,
 	listKeys
 } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
@@ -87,6 +87,8 @@ import { listServiceProviders } from '../service-providers';
 import { expenseCategoryLabels } from '../../labels';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
+import { costItemMessages } from '../../forms/operating-costs';
+import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
@@ -693,7 +695,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_cost_items',
-		description: `Lists the cost items (Belege) of the operating costs, newest invoice first, with category, allocation key and period. ${AMOUNTS}`,
+		description: `Lists the cost items (Belege) of the operating costs, newest invoice first, with category, allocation key and period. Direct keys include unitAmounts, with a null leaseId for a whole unit. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/cost-items',
 		scope: 'read',
@@ -708,7 +710,7 @@ export const operations: Operation[] = [
 			}
 		}),
 		run: ({ db, caller }, input) =>
-			listCostItems(db, caller.user.accountId, {
+			listCostItemsWithAmounts(db, caller.user.accountId, {
 				propertyId: input.propertyId as string | undefined,
 				year: input.year as number | undefined
 			})
@@ -1127,6 +1129,7 @@ export const operations: Operation[] = [
 				propertyId: id('property'),
 				categoryId: { type: 'string', description: 'The id of the cost category (Kostenart).' },
 				allocationKeyId: { type: 'string', description: 'Overrides the category’s key.' },
+				unitAmounts: unitAmountsField,
 				description: { type: 'string', maxLength: 200, description: 'E.g. "Grundsteuer 2026".' },
 				supplier: { type: 'string', maxLength: 200, description: 'Who issued the invoice.' },
 				invoiceDate: { type: 'string', format: 'date', description: 'The invoice’s date.' },
@@ -1304,20 +1307,23 @@ export const operations: Operation[] = [
 					taxRelief: (input.taxRelief as TaxReliefKind | undefined) ?? null,
 					laborCost: input.laborCost !== undefined ? Number(input.laborCost) : null
 				},
-				input.requestId as string | undefined
+				input.requestId as string | undefined,
+				unitAmountsOf(input)
 			);
 			if (!created.ok) {
 				if (created.reason === 'agreed-direct') {
 					invalid('An agreed key cannot be combined with fixed amounts per unit.');
 				}
-				const what = {
+				const missing: Partial<Record<typeof created.reason, string>> = {
 					missing: 'Cost item',
 					'unknown-property': 'Property',
 					'unknown-category': 'Cost category',
 					'unknown-key': 'Allocation key',
 					'unknown-circle': 'Billing circle'
-				}[created.reason];
-				notFound(what);
+				};
+				const what = missing[created.reason];
+				if (what) notFound(what);
+				invalid(`"unitAmounts": ${costItemMessages[created.reason]}`);
 			}
 			return getCostItem(db, accountId, created.id);
 		}
