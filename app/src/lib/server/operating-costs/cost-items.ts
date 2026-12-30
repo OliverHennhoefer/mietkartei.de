@@ -242,43 +242,59 @@ export async function costItemSuggestions(db: Database, accountId: string) {
 	return { descriptions: [...descriptions], suppliers: [...suppliers] };
 }
 
-/** Fetch every previous-year receipt for the current selection on demand. A newer receipt
- * cannot hide a prior one and the browser need not load the entire account history. */
-export function costItemHistory(
+/** Fetch every previous-year receipt for the current selection on demand, falling back to
+ * the latest earlier year when the previous year has none (e.g. multi-year inspection cycles). */
+export async function costItemHistory(
 	db: Database,
 	accountId: string,
 	{ propertyId, categoryId, year }: { propertyId: string; categoryId: string; year: number }
 ) {
-	return db
-		.select({
-			id: costItems.id,
-			allocationKeyId: costItems.allocationKeyId,
-			billingCircleId: costItems.billingCircleId,
-			description: costItems.description,
-			supplier: costItems.supplier,
-			amount: costItems.amount,
-			periodStart: costItems.periodStart,
-			periodEnd: costItems.periodEnd,
-			taxRelief: costItems.taxRelief,
-			associationTotal: costItems.associationTotal,
-			associationKey: costItems.associationKey,
-			associationKeyShare: costItems.associationKeyShare,
-			associationKeyTotal: costItems.associationKeyTotal,
-			agreedKey: costItems.agreedKey,
-			agreedKeyShare: costItems.agreedKeyShare,
-			agreedKeyTotal: costItems.agreedKeyTotal
-		})
-		.from(costItems)
-		.where(
-			and(
-				eq(costItems.accountId, accountId),
-				eq(costItems.propertyId, propertyId),
-				eq(costItems.categoryId, categoryId),
-				gte(costItems.periodStart, `${year - 1}-01-01`),
-				lt(costItems.periodStart, `${year}-01-01`)
+	const fields = {
+		id: costItems.id,
+		allocationKeyId: costItems.allocationKeyId,
+		billingCircleId: costItems.billingCircleId,
+		description: costItems.description,
+		supplier: costItems.supplier,
+		amount: costItems.amount,
+		periodStart: costItems.periodStart,
+		periodEnd: costItems.periodEnd,
+		taxRelief: costItems.taxRelief,
+		associationTotal: costItems.associationTotal,
+		associationKey: costItems.associationKey,
+		associationKeyShare: costItems.associationKeyShare,
+		associationKeyTotal: costItems.associationKeyTotal,
+		agreedKey: costItems.agreedKey,
+		agreedKeyShare: costItems.agreedKeyShare,
+		agreedKeyTotal: costItems.agreedKeyTotal
+	};
+	const base = and(
+		eq(costItems.accountId, accountId),
+		eq(costItems.propertyId, propertyId),
+		eq(costItems.categoryId, categoryId)
+	);
+	const forYear = (targetYear: number) =>
+		db
+			.select(fields)
+			.from(costItems)
+			.where(
+				and(
+					base,
+					gte(costItems.periodStart, `${targetYear}-01-01`),
+					lt(costItems.periodStart, `${targetYear + 1}-01-01`)
+				)
 			)
-		)
-		.orderBy(desc(costItems.periodEnd), desc(costItems.createdAt), desc(insertOrder));
+			.orderBy(desc(costItems.periodEnd), desc(costItems.createdAt), desc(insertOrder));
+
+	const previous = await forYear(year - 1);
+	if (previous.length > 0) return previous;
+	const [latest] = await db
+		.select({ periodStart: costItems.periodStart })
+		.from(costItems)
+		.where(and(base, lt(costItems.periodStart, `${year - 1}-01-01`)))
+		.orderBy(desc(costItems.periodStart))
+		.limit(1);
+	if (!latest) return [];
+	return forYear(Number(latest.periodStart.slice(0, 4)));
 }
 
 export type PreviousCostItem = Awaited<ReturnType<typeof costItemHistory>>[number];

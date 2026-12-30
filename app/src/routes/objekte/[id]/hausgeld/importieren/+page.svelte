@@ -85,7 +85,8 @@
 		} else {
 			periodStart = period?.periodStart ?? '';
 			periodEnd = period?.periodEnd ?? '';
-			rows = suggestions.map((line) => reviewLine(data, line, associationKeys.get('mea')));
+			const year = yearOf(periodStart);
+			rows = suggestions.map((line) => reviewLine(data, line, associationKeys.get('mea'), year));
 		}
 	}
 

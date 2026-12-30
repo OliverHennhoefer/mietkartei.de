@@ -311,6 +311,11 @@ describe('cost items', () => {
 		expect(await costItemHistory(db, 'a', { ...query, year: 2027 })).toMatchObject([
 			{ description: 'Miete 2026' }
 		]);
+		// Multi-year cycle (e.g. 2029 with no 2028 receipt) falls back to the latest earlier year.
+		expect(await costItemHistory(db, 'a', { ...query, year: 2029 })).toMatchObject([
+			{ description: 'Miete 2026' }
+		]);
+		expect(await costItemHistory(db, 'a', { ...query, year: 2024 })).toEqual([]);
 	});
 
 	it('offers every year a period overlaps, also the years in between', async () => {

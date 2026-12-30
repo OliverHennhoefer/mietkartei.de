@@ -280,6 +280,76 @@ describe('WEG PDF import', () => {
 		});
 		expect(categoryFields({ ...options, keys: [] }, cleaning.categoryId).allocationKeyId).toBe('');
 		expect(reviewLine(data)).toMatchObject({ amount: '', categoryId: '', taxRelief: '' });
+
+		const existing = [
+			{
+				id: 'prior-cleaning',
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31',
+				amount: 35000,
+				allocable: true,
+				description: 'Treppenhausreinigung 2025',
+				associationTotal: 410000,
+				agreedKey: 'Wohnfläche',
+				agreedKeyShare: 72.3,
+				agreedKeyTotal: 900,
+				categoryId: cleaning.categoryId,
+				betrkvItem: 9
+			},
+			{
+				id: 'prior-garden-a',
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31',
+				amount: 5000,
+				allocable: true,
+				description: 'Gartenpflege 2025',
+				associationTotal: 50000,
+				agreedKey: 'Wohnfläche',
+				agreedKeyShare: 72.3,
+				agreedKeyTotal: 900,
+				categoryId: reviewLine(data, suggestions[1]).categoryId,
+				betrkvItem: 10
+			},
+			{
+				id: 'prior-garden-b',
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31',
+				amount: 3000,
+				allocable: true,
+				description: 'Heckenschnitt 2025',
+				associationTotal: 30000,
+				agreedKey: null,
+				agreedKeyShare: null,
+				agreedKeyTotal: null,
+				categoryId: reviewLine(data, suggestions[1]).categoryId,
+				betrkvItem: 10
+			}
+		];
+		const withHistory = { ...data, review: { existing } };
+		// Slight wording change in the PDF ("Hausreinigung" vs "Treppenhausreinigung 2025")
+		// still pre-fills when all prior receipts in the category used the same agreed key.
+		expect(reviewLine(withHistory, suggestions[0], mea, 2026)).toMatchObject({
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: '72,3',
+			agreedKeyTotal: '900'
+		});
+		// Exact description match ("Gartenpflege" vs "Gartenpflege 2025") pre-fills even when
+		// another receipt in the same category had no agreed key.
+		expect(
+			reviewLine(withHistory, { ...suggestions[1], description: 'Gartenpflege 2026' }, mea, 2026)
+		).toMatchObject({
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: '72,3',
+			agreedKeyTotal: '900'
+		});
+		// Unmatched description in a mixed category stays empty rather than guessing.
+		expect(
+			reviewLine(withHistory, { ...suggestions[1], description: 'Rasenmähen' }, mea, 2026)
+		).toMatchObject({
+			agreedKey: '',
+			agreedKeyShare: '',
+			agreedKeyTotal: ''
+		});
 	});
 
 	it('saves entered shares once with their source, reconciles and uses only actual payments for tax', async () => {

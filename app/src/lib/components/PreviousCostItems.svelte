@@ -59,7 +59,7 @@
 	<div class="form-wide previous">
 		{#if items.length > 1}
 			<label
-				>Beleg aus {year - 1}
+				>Beleg aus {items[0].periodStart.slice(0, 4)}
 				<select bind:value={selected}>
 					{#each items as item, index (item.id)}
 						<option value={item.id}>{index + 1}. {label(item)}</option>

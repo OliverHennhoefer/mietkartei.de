@@ -87,6 +87,9 @@ function existingCosts(
 			allocable: costItems.allocable,
 			description: costItems.description,
 			associationTotal: costItems.associationTotal,
+			agreedKey: costItems.agreedKey,
+			agreedKeyShare: costItems.agreedKeyShare,
+			agreedKeyTotal: costItems.agreedKeyTotal,
 			categoryId: costItems.categoryId,
 			betrkvItem: costCategories.betrkvItem
 		})
