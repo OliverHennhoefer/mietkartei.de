@@ -29,6 +29,7 @@ import {
 	units
 } from './db/schema';
 import { ensureCharges, listBalances } from './ledger';
+import { changeAssociationKey, listAssociationKeys } from './association-keys';
 import { getLease, leaseInputOf, updateLease, updateLeaseParty } from './leases';
 import { leaseEndChecks } from './tenant-turnover';
 import { QUOTAS } from './quotas';
@@ -940,6 +941,72 @@ async function seedSingleLease(db: Database, year: number, paidMonths: number) {
 }
 
 describe('approveStatement', () => {
+	it('checks an exact 90-cent change in the WEG basis without blocking approval or changing frozen statements', async () => {
+		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 0);
+		await db.update(properties).set({ kind: 'condominium' }).where(eq(properties.id, propertyId));
+		const [item] = await db
+			.update(costItems)
+			.set({
+				description: 'Wartung 2025',
+				amount: 2160,
+				associationTotal: 180000,
+				associationKey: 'Rauchmelder',
+				associationKeyShare: 3,
+				associationKeyTotal: 250
+			})
+			.where(eq(costItems.propertyId, propertyId))
+			.returning();
+		await db.insert(costItems).values({
+			...item,
+			id: 'prior',
+			periodStart: '2024-01-01',
+			periodEnd: '2024-12-31',
+			description: 'Wartung 2024',
+			amount: 2250,
+			associationKeyTotal: 240
+		});
+		const id = await draft(db, propertyId);
+		const read = async () => (await getStatement(db, 'a', id))!;
+		const current = await read();
+		const warning = current.result.property.warnings.find(
+			(row) => row.code === 'association_key_change'
+		);
+		expect(warning).toMatchObject({
+			blocking: false,
+			itemId: item.id,
+			href: '/betriebskosten/belege/' + item.id,
+			message: expect.stringContaining('3 von 250, im Vorjahr 3 von 240')
+		});
+		expect(
+			current.result.property.warnings.some((row) => row.code === 'association_mismatch')
+		).toBe(false);
+		const template = { name: 'Rauchmelder', fromYear: 2024, share: 3, total: 240 };
+		await changeAssociationKey(db, contextA, propertyId, { action: 'create', input: template });
+		const updated = await read();
+		const check = updated.result.property.warnings.find(
+			(row) => row.code === 'association_key_change'
+		)!;
+		expect(check.message).toContain('in der Vorlage 3 von 240');
+		expect(check.identity).not.toEqual(warning?.identity);
+		expect(updated.result.leases).toEqual(current.result.leases);
+		expect(updated.blocking).toEqual([]);
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toEqual({ ok: true, id });
+		const frozen = await getLeaseResult(db, 'a', id, leaseId);
+		const approved = (await read()).result;
+		const [version] = await listAssociationKeys(db, 'a', propertyId);
+		await changeAssociationKey(db, contextA, propertyId, {
+			action: 'update',
+			id: version.id,
+			input: { ...template, total: 250 }
+		});
+		await changeAssociationKey(db, contextA, propertyId, { action: 'delete', id: version.id });
+		expect((await read()).result).toEqual(approved);
+		expect(await getLeaseResult(db, 'a', id, leaseId)).toEqual(frozen);
+		expect(await db.select().from(costItems).where(eq(costItems.id, item.id))).toEqual([item]);
+	});
+
 	it('freezes the language per lease when approving a statement', async () => {
 		travelTo('2026-12-15');
 		const { propertyId, leaseIds } = await seedScenario(db, 'a');

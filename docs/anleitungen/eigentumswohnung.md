@@ -25,6 +25,14 @@ Im Objekt findest du **Hausgeld** und **Steuer** direkt. Sobald die Wohnung verm
 
 ## 2. Kosten aus der Hausgeldabrechnung erfassen
 
+### Schlüssel der WEG hinterlegen
+
+Öffne im Objekt **Hausgeld → Schlüssel der WEG → Schlüssel anlegen**. Gib dem Schlüssel einen Namen und trage den Anteil deiner Wohnung, die Summe der Anlage und das erste gültige Jahr ein. Für „Rauchmelder“ könnten das 3 von 240 ab 2024 sein. Für „MEA“ stehen die Miteigentumsanteile aus dem Objekt schon zur Auswahl.
+
+Ändert sich die Verteilung, wähle **Neue Fassung** und gib das neue Jahr ein, etwa 3 von 250 ab 2025. Für jeden Namen gilt die letzte Fassung, die beim Beginn des Belegzeitraums schon gültig war. Mit **Bearbeiten** kannst du eine Fassung korrigieren oder löschen. Gespeicherte Belege und freigegebene Abrechnungen bleiben dabei unverändert.
+
+Am Beleg und beim PDF-Import kannst du unter **Vorlage der WEG** den passenden Schlüssel einsetzen. Für den abweichenden Schlüssel laut Mietvertrag gibt es dieselbe Auswahl. Prüfe jeweils Name, Anteil und Summe. Du kannst alle drei Angaben für diesen Beleg ändern oder von Hand eintragen. Erkannte Angaben aus der PDF bleiben stehen, bis du selbst eine Vorlage auswählst oder die Felder änderst.
+
 ### WEG-Abrechnung aus einer PDF übernehmen
 
 Öffne die Eigentumswohnung unter **Objekte → Hausgeld → WEG-Abrechnung importieren**. Wähle die Einzelabrechnung als PDF mit auswählbarem Text (bis 10 MB und 100 Seiten). Bei einem Scan brauchst du vorher eine Texterkennung. Bis zur Bestätigung liest dein Browser die Datei lokal.
@@ -44,6 +52,8 @@ Die vollständige PDF wird einmal am Objekt abgelegt. Unter **Hausgeld** findest
 
 Eine fehlende umlagefähige Position kannst du unter **Betriebskosten → Belege → Beleg erfassen** ergänzen. Übernimm dafür die Angaben aus der Hausgeldabrechnung.
 
+Mit **Vom Vorjahr übernehmen** kannst du einen früheren Beleg desselben Objekts und derselben Kostenart als Ausgangspunkt verwenden. Der Beginn des neuen Belegzeitraums bestimmt das Vorjahr. Wenn es mehrere Belege gibt, wähle zum Beispiel zwischen Wartung und Miete der Rauchmelder. Auch die Gesamtkosten der WEG und beide Schlüssel samt Anteil und Summe werden übernommen. Gleiche die Werte mit der neuen Hausgeldabrechnung ab.
+
 - **Betrag:** der Anteil deiner Wohnung laut Hausgeldabrechnung, zum Beispiel 357,00 €.
 - **Gesamtkosten der WEG:** die Kosten der ganzen Anlage, zum Beispiel 4.200,00 €.
 - **Schlüssel der WEG**, **Summe des Schlüssels** und **Anteil der Wohnung:** so, wie der Verwalter verteilt hat. mietkartei schlägt dafür die Miteigentumsanteile des Objekts vor. Verteilt der Verwalter eine Position anders, etwa nach Wohnfläche oder nach Einheiten, trägst du diesen Schlüssel mit seinen Zahlen ein.
@@ -60,6 +70,10 @@ Nicht umlagefähige Positionen der Hausgeldabrechnung, etwa die Verwaltervergüt
 ## 3. Abrechnung erstellen
 
 Nach dem Import kommst du über **Nebenkostenabrechnung vorbereiten** zum Entwurf, sobald WEG-Belege für das Objekt vorliegen. Objekt und Zeitraum sind vorausgewählt. Prüfe, ob alle umlagefähigen Kosten erfasst sind und der Zeitraum zum Mietvertrag passt.
+
+Der Entwurf vergleicht Anteil und Summe beider Schlüssel mit der jeweils gültigen Vorlage gleichen Namens und mit dem passenden Vorjahresbeleg. Für den Vorjahresvergleich müssen Objekt, Kostenart, Abrechnungskreis, Lieferant, Beschreibung und der um ein Jahr versetzte Zeitraum eindeutig zusammenpassen. Eine Jahreszahl in der Beschreibung darf mitwechseln.
+
+Bei 1.800 € Gesamtkosten entfallen auf 3 von 240 Rauchmeldern 22,50 €, auf 3 von 250 nur 21,60 €. Der Hinweis auf die geänderte Summe erscheint auch bei diesen 90 Cent Unterschied. Prüfe die Zahlen und korrigiere bei Bedarf den Beleg. Der Hinweis verhindert die Freigabe nicht.
 
 Den Entwurf erstellst du wie bei jedem Objekt, siehe [Nebenkostenabrechnung](nebenkostenabrechnung.md). In der Kostenaufstellung stehen bei den Positionen aus der Hausgeldabrechnung die Gesamtkosten der WEG, der Schlüssel des Verwalters und der Anteil deiner Wohnung. Hat das Objekt mehrere Einheiten, etwa Wohnung und Stellplatz, folgt dahinter, wie der Anteil auf die Einheiten verteilt ist.
 

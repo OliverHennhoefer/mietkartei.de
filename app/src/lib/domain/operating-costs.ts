@@ -16,6 +16,11 @@ export function yearOf(date: string): number {
 	return Number(date.slice(0, 4));
 }
 
+/** When repeating an invoice, move only standalone years, never digits inside e.g. a number. */
+export function repeatDescription(description: string, periodStart: string, year: number) {
+	return description.replace(new RegExp(`\\b${yearOf(periodStart)}\\b`, 'g'), String(year));
+}
+
 /** The first and last day of a calendar year. */
 export function calendarYear(year: number): { periodStart: string; periodEnd: string } {
 	return { periodStart: `${year}-01-01`, periodEnd: `${year}-12-31` };

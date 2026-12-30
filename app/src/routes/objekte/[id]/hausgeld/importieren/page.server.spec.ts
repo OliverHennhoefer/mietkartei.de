@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { suggestAssociation } from '#lib/domain/association-import.ts';
+import { changeAssociationKey } from '#lib/server/association-keys.ts';
 import {
 	associationImportOptions,
 	importedLines,
@@ -115,6 +116,37 @@ beforeEach(async () => {
 });
 
 describe('WEG PDF import', () => {
+	it('offers this property’s versions, validates the agreed key and saves the edited values as receipt snapshots', async () => {
+		const property = (await getProperty(db, 'a', propertyId))!;
+		const input = { name: 'Wohnfläche', fromYear: 2023, share: 72.3, total: 900 };
+		await changeAssociationKey(db, contextA, propertyId, { action: 'create', input });
+		expect(await outcome(() => load(routeEvent(db, { parent: { property } })))).toMatchObject({
+			data: { associationKeys: [{ ...input, propertyId }] }
+		});
+		const agreed = { '0.agreedKey': 'Wohnfläche', '0.agreedKeyShare': '72,4' };
+		expect(await post(agreed)).toMatchObject({ fail: 400, data: { index: 0 } });
+		expect(await post({ ...agreed, '0.agreedKeyTotal': '70' })).toMatchObject({
+			fail: 400,
+			data: { index: 0 }
+		});
+		expect(await listCostItems(db, 'a')).toEqual([]);
+		expect(
+			await post({ ...agreed, '0.agreedKeyTotal': '920', '0.associationKeyShare': '100,01' })
+		).toMatchObject({ redirect: expect.any(String) });
+		expect(await listCostItems(db, 'a')).toMatchObject([
+			{
+				associationKey: 'MEA',
+				associationKeyShare: 100.01,
+				associationKeyTotal: 1000,
+				associationTotal: 420000,
+				agreedKey: 'Wohnfläche',
+				agreedKeyShare: 72.4,
+				agreedKeyTotal: 920,
+				amount: 42000
+			}
+		]);
+	});
+
 	it('suggests the right defaults without creating a Beleg or mixing MEA and floor area', async () => {
 		const options = await associationImportOptions(db, 'a', propertyId);
 		const data = { options, property: { ownershipShare: 85, ownershipShareTotal: 1000 } };
@@ -127,6 +159,17 @@ describe('WEG PDF import', () => {
 			}))
 		);
 		const cleaning = reviewLine(data, suggestions[0]);
+		const mea = { name: 'MEA', share: 84.5, total: 1010 };
+		expect(reviewLine(data, suggestions[0], mea)).toMatchObject({
+			associationKeyShare: '84,5',
+			associationKeyTotal: '1010'
+		});
+		expect(reviewLine(data, { ...suggestions[0], keyShare: 83, keyTotal: 980 }, mea)).toMatchObject(
+			{
+				associationKeyShare: '83',
+				associationKeyTotal: '980'
+			}
+		);
 		expect(cleaning).toMatchObject({
 			categoryId: form['0.categoryId'],
 			allocationKeyId: form['0.allocationKeyId'],

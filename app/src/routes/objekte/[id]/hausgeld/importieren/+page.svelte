@@ -8,6 +8,8 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import { formatDate, isIsoDate } from '#lib/dates.ts';
+	import { effectiveKeys } from '#lib/domain/association-keys.ts';
+	import { yearOf } from '#lib/domain/operating-costs.ts';
 	import {
 		duplicateCost,
 		matchesHeating,
@@ -83,7 +85,7 @@
 		} else {
 			periodStart = period?.periodStart ?? '';
 			periodEnd = period?.periodEnd ?? '';
-			rows = suggestions.map((line) => reviewLine(data, line));
+			rows = suggestions.map((line) => reviewLine(data, line, associationKeys.get('mea')));
 		}
 	}
 
@@ -134,6 +136,9 @@
 		sumAssociationLines(selected.map((row) => ({ kind: row.kind, amount: amount(row) })))
 	);
 	const period = $derived({ periodStart, periodEnd });
+	const associationKeys = $derived(
+		effectiveKeys(data.associationKeys, data.property, yearOf(periodStart))
+	);
 	const validPeriod = $derived(
 		isIsoDate(periodStart) && isIsoDate(periodEnd) && periodStart <= periodEnd
 	);
@@ -370,6 +375,7 @@
 					bind:row={rows[index]}
 					{index}
 					options={data.options}
+					{associationKeys}
 					matches={matches[index]}
 					duplicate={duplicates.find((d) => d.index === index)?.other?.description}
 					changed={() => (confirmed = false)}
@@ -382,7 +388,7 @@
 				disabled={rows.length >= maxImportLines}
 				onclick={() => {
 					confirmed = false;
-					rows.push(reviewLine(data));
+					rows.push(reviewLine(data, undefined, associationKeys.get('mea')));
 				}}
 			>
 				<Icon name="plus" size={14} /> Position ergänzen

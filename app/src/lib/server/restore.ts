@@ -3,7 +3,8 @@ import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm
 import { validAgreements } from '../domain/instalments';
 import { parseIndexThreshold } from '../domain/index-rent';
 import { monthlyInterest } from '../domain/loans';
-import { addMonths, isIsoDate, isIsoMonth, today } from '../dates';
+import { addMonths, isIsoDate, isIsoMonth, MAX_YEAR, MIN_YEAR, today } from '../dates';
+import { keyName } from '../domain/association-keys';
 import { calibrationYearError } from '../domain/meter-calibration';
 import { canSpread } from '../domain/tax-allocation';
 import { cappingPercents } from '../domain/comparative-rent';
@@ -308,6 +309,21 @@ function malformedFields(tables: ExportTables): string[] {
 			row.calibrationDueDate < `${row.calibrationYear}-01-01`
 		)
 			malformed.push('meters.calibrationDueDate');
+	}
+	for (const row of tables.association_keys ?? []) {
+		if (
+			typeof row.name !== 'string' ||
+			!row.name.trim() ||
+			row.name.length > 50 ||
+			row.nameKey !== keyName(row.name)
+		)
+			malformed.push('association_keys.name');
+		if (typeof row.fromYear !== 'number' || row.fromYear < MIN_YEAR || row.fromYear > MAX_YEAR)
+			malformed.push('association_keys.fromYear');
+		if (typeof row.total !== 'number' || row.total <= 0 || row.total > 1_000_000_000)
+			malformed.push('association_keys.total');
+		else if (typeof row.share !== 'number' || row.share < 0 || row.share > row.total)
+			malformed.push('association_keys.share');
 	}
 	const loansById = new Map((tables.loans ?? []).map((row) => [row.id, row]));
 	const replacedLoanIds = new Set<unknown>();

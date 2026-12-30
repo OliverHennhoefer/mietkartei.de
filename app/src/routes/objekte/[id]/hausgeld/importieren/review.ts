@@ -1,4 +1,5 @@
 import type { Suggestion, LineKind } from '#lib/domain/association-import.ts';
+import { agreedFields, decimal, type AssociationKey } from '#lib/domain/association-keys.ts';
 import { defaultTaxRelief } from '#lib/domain/operating-costs.ts';
 import { formatCentsPlain } from '#lib/money.ts';
 import type { PageData } from './$types';
@@ -21,13 +22,16 @@ export function categoryFields(options: Options, categoryId: string) {
 	};
 }
 
-export function reviewLine({ options, property }: Defaults, line?: Suggestion) {
+export function reviewLine(
+	{ options, property }: Defaults,
+	line?: Suggestion,
+	mea?: AssociationKey
+) {
 	const category = line?.betrkvItem
 		? options.categories.find((c) => c.betrkvItem === line.betrkvItem)
 		: undefined;
 	const key = line?.key ?? 'MEA';
 	const useOwnership = key.toUpperCase() === 'MEA';
-	const decimal = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','));
 	return {
 		source: line?.source,
 		labor: line?.labor,
@@ -40,10 +44,13 @@ export function reviewLine({ options, property }: Defaults, line?: Suggestion) {
 		associationTotal:
 			line?.associationTotal === undefined ? '' : formatCentsPlain(line.associationTotal),
 		associationKey: key,
-		associationKeyShare: decimal(line?.keyShare ?? (useOwnership ? property.ownershipShare : null)),
-		associationKeyTotal: decimal(
-			line?.keyTotal ?? (useOwnership ? property.ownershipShareTotal : null)
+		associationKeyShare: decimal(
+			line?.keyShare ?? (useOwnership ? (mea?.share ?? property.ownershipShare) : null)
 		),
+		associationKeyTotal: decimal(
+			line?.keyTotal ?? (useOwnership ? (mea?.total ?? property.ownershipShareTotal) : null)
+		),
+		...agreedFields(),
 		...categoryFields(options, category?.id ?? ''),
 		laborCost: ''
 	};

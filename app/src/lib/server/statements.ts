@@ -46,6 +46,7 @@ import { sha256Hex } from '../encoding';
 import { pluralize } from '../format';
 import { formatCents, type AmountInput } from '../money';
 import { landlordAddress } from './accounts';
+import { associationKeyChanges } from './association-keys';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { overlapsOtherPeriod } from './integrity';
@@ -194,55 +195,57 @@ export async function loadStatementInput(
 	const versionIds = new Set(versions.map((version) => version.id));
 
 	// Leases whose main unit is in the property, plus leases renting one of its units as an extra.
-	const [mainLeases, extraLinks, unitAmountRows, circleUnitRows, readingRows] = await Promise.all([
-		selectInChunks(unitIds, (ids) =>
-			db
-				.select()
-				.from(leases)
-				.where(and(eq(leases.accountId, accountId), inArray(leases.unitId, ids)))
-		),
-		selectInChunks(unitIds, (ids) =>
-			db
-				.select()
-				.from(leaseUnits)
-				.where(and(eq(leaseUnits.accountId, accountId), inArray(leaseUnits.unitId, ids)))
-		),
-		selectInChunks(
-			itemRows.map((item) => item.id),
-			(ids) =>
+	const [mainLeases, extraLinks, unitAmountRows, circleUnitRows, readingRows, keyChanges] =
+		await Promise.all([
+			selectInChunks(unitIds, (ids) =>
 				db
 					.select()
-					.from(costItemUnitAmounts)
-					.where(
-						and(
-							eq(costItemUnitAmounts.accountId, accountId),
-							inArray(costItemUnitAmounts.costItemId, ids)
+					.from(leases)
+					.where(and(eq(leases.accountId, accountId), inArray(leases.unitId, ids)))
+			),
+			selectInChunks(unitIds, (ids) =>
+				db
+					.select()
+					.from(leaseUnits)
+					.where(and(eq(leaseUnits.accountId, accountId), inArray(leaseUnits.unitId, ids)))
+			),
+			selectInChunks(
+				itemRows.map((item) => item.id),
+				(ids) =>
+					db
+						.select()
+						.from(costItemUnitAmounts)
+						.where(
+							and(
+								eq(costItemUnitAmounts.accountId, accountId),
+								inArray(costItemUnitAmounts.costItemId, ids)
+							)
 						)
-					)
-		),
-		selectInChunks(
-			circleRows.map((circle) => circle.id),
-			(ids) =>
-				db
-					.select()
-					.from(billingCircleUnits)
-					.where(
-						and(
-							eq(billingCircleUnits.accountId, accountId),
-							inArray(billingCircleUnits.circleId, ids)
+			),
+			selectInChunks(
+				circleRows.map((circle) => circle.id),
+				(ids) =>
+					db
+						.select()
+						.from(billingCircleUnits)
+						.where(
+							and(
+								eq(billingCircleUnits.accountId, accountId),
+								inArray(billingCircleUnits.circleId, ids)
+							)
 						)
-					)
-		),
-		selectInChunks(
-			meterRows.map((meter) => meter.id),
-			(ids) =>
-				db
-					.select()
-					.from(meterReadings)
-					.where(and(eq(meterReadings.accountId, accountId), inArray(meterReadings.meterId, ids)))
-					.orderBy(asc(meterReadings.readAt))
-		)
-	]);
+			),
+			selectInChunks(
+				meterRows.map((meter) => meter.id),
+				(ids) =>
+					db
+						.select()
+						.from(meterReadings)
+						.where(and(eq(meterReadings.accountId, accountId), inArray(meterReadings.meterId, ids)))
+						.orderBy(asc(meterReadings.readAt))
+			),
+			associationKeyChanges(db, accountId, property, itemRows)
+		]);
 	const mainIds = new Set(mainLeases.map((lease) => lease.id));
 	const extraOnlyIds = [...new Set(extraLinks.map((link) => link.leaseId))].filter(
 		(id) => !mainIds.has(id)
@@ -423,6 +426,7 @@ export async function loadStatementInput(
 		})),
 		leases: statementLeases,
 		items: itemRows.map((item) => ({
+			associationKeyChanges: keyChanges.get(item.id),
 			id: item.id,
 			invoiceDate: item.invoiceDate,
 			description: item.description,
