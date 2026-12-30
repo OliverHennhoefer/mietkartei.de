@@ -52,14 +52,15 @@ type CostTableFormat = {
 function costGroups(statement: LeaseStatement): CostLine[][] {
 	if (statement.costTableVersion !== 2) return statement.lines.map((line) => [line]);
 	const groups: CostLine[][] = [];
-	const byKey = new Map<string, CostLine[]>();
+	const byKey = new Map<number | string, CostLine[]>();
 	for (const line of statement.lines) {
 		const group = line.costGroup;
 		if (!group) {
 			groups.push([line]);
 			continue;
 		}
-		const key = JSON.stringify([group.categoryId, group.keyId, group.circleId]);
+		const key =
+			'id' in group ? group.id : JSON.stringify([group.categoryId, group.keyId, group.circleId]);
 		const existing = byKey.get(key);
 		if (existing) existing.push(line);
 		else {
@@ -176,11 +177,12 @@ export function statementCostTables(
 		rows: Array.from(receipts.values(), (parts) => {
 			const [line] = parts;
 			const receipt = line.receipt!;
+			const name = receipt.description ?? line.description;
 			const key = allocation(line, !!translation);
 			return [
 				lines(
 					parts.map(category).join(' / '),
-					receipt.description !== line.categoryName ? receipt.description : null,
+					name !== line.categoryName ? name : null,
 					details.has(line) ? `${key.name}: ${key.total}\n${key.share}` : null
 				),
 				`${date(receipt.start)} – ${date(receipt.end)}`,

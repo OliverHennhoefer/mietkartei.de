@@ -940,6 +940,15 @@ async function seedSingleLease(db: Database, year: number, paidMonths: number) {
 }
 
 describe('approveStatement', () => {
+	it('permits larger property and lease results on local SQLite', async () => {
+		const { propertyId } = await seedSingleLease(db, 2025, 12);
+		const id = await draft(db, propertyId);
+		await db.update(costItems).set({ description: 'ü'.repeat(1_000_000) });
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toEqual({ ok: true, id });
+	});
+
 	it('freezes the language per lease when approving a statement', async () => {
 		travelTo('2026-12-15');
 		const { propertyId, leaseIds } = await seedScenario(db, 'a');

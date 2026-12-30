@@ -29,6 +29,45 @@ function tenant(input: StatementInput, unit = 'dg') {
 }
 
 describe('statement cost breakdown', () => {
+	it('keeps 3,000 ordinary invoices below the D1 row limit in both languages', () => {
+		const input = house();
+		input.leases[0].letterLanguage = 'de';
+		const item = input.items.find((row) => row.categoryId === 'hausmeister')!;
+		const categoryId = '491d8da5-fc56-4fbb-b68d-d006ffe053e1';
+		const allocationKeyId = 'b921406f-e07d-40c0-960b-df273464cee7';
+		input.categories = [
+			{ ...input.categories.find((row) => row.id === item.categoryId)!, id: categoryId }
+		];
+		input.keys = [
+			{ ...input.keys.find((row) => row.id === item.allocationKeyId)!, id: allocationKeyId }
+		];
+		input.items = Array.from({ length: 3000 }, (_, index) => ({
+			...item,
+			id: '5d60d3bb-440b-4ce0-981c-' + String(index).padStart(12, '0'),
+			amount: 1250 + (index % 80),
+			categoryId,
+			allocationKeyId,
+			description: `Hauswart Kleinreparatur und Wartungsdienst Nr. ${index + 1}`,
+			supplier: 'Beispiel GmbH'
+		}));
+		const { property, leases } = computeStatement(input, { today });
+		expect(property.warnings.filter((row) => row.blocking)).toEqual([]);
+		expect(property.items).toHaveLength(3000);
+		expect(leases.map((lease) => lease.letterLanguage ?? 'de')).toEqual(
+			expect.arrayContaining(['de', 'en'])
+		);
+		const bytes = (row: unknown) => new TextEncoder().encode(JSON.stringify(row)).byteLength;
+		expect(bytes({ ...property, approvedOn: today })).toBeLessThan(2_000_000);
+		expect(property.items[0].receipt).not.toHaveProperty('description');
+		for (const lease of leases) {
+			const approved = approveLease(lease, today);
+			expect(approved.lines).toHaveLength(3000);
+			expect(approved.lines[0].receipt).not.toHaveProperty('description');
+			expect(approved.lines[0].costGroup).toMatchObject({ id: 0 });
+			expect(bytes(approved)).toBeLessThan(2_000_000);
+		}
+	});
+
 	it('adds the allocated cents of each lease without redistributing the combined amount', () => {
 		const input = house();
 		const item = input.items.find((row) => row.categoryId === 'hausmeister')!;
@@ -240,6 +279,28 @@ describe('statement cost breakdown', () => {
 		expect(rows.filter((row) => row[1].includes('CO2'))).toHaveLength(2);
 		expect(appendicesOf(letter)).toHaveLength(2);
 		expect(tables(appendicesOf(letter)[1].blocks)[0].rows).toHaveLength(6);
+	});
+
+	it('reprints both languages identically for earlier version 2 approvals with full grouping keys', () => {
+		const input = house();
+		const current = tenant(input);
+		const previous = structuredClone(current);
+		for (const line of previous.lines) {
+			const item = input.items.find((row) => row.id === line.itemId)!;
+			line.receipt!.description = item.description;
+			if (line.costGroup) {
+				line.costGroup = {
+					categoryId: item.categoryId,
+					keyId: item.allocationKeyId,
+					circleId: item.billingCircleId,
+					fullShare: line.costGroup.fullShare,
+					translatedFullShare: line.costGroup.translatedFullShare
+				};
+			}
+		}
+		const letter = statementLetter(JSON.parse(JSON.stringify(previous)));
+		expect(appendicesOf(letter)).toHaveLength(4);
+		expect(letter).toEqual(statementLetter(current));
 	});
 
 	it('keeps the original order, descriptions, keys and appendices on older approvals', () => {

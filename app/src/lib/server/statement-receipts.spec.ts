@@ -119,8 +119,10 @@ describe('receiptPackage', () => {
 			.where(eq(costItems.id, grundsteuer));
 		const approved = (await getLeaseResult(db, 'a', statementId, leaseId))!;
 		expect(approved.costTableVersion).toBe(2);
+		expect(approved.lines[0].receipt).not.toHaveProperty('description');
 		expect(statementLetter(approved)).toEqual({ ...draft, watermark: undefined });
 		const text = await overview();
+		expect(text).toContain('Grundsteuer 2025');
 		expect(text).toContain('01.04.2024');
 		expect(text).toContain('31.03.2025');
 		expect(text).toContain('90 von 365');
@@ -128,8 +130,16 @@ describe('receiptPackage', () => {
 		expect(text).toContain(formatCents(22192));
 		expect(text).not.toMatch(/Kontoführung|Ersetzt/);
 
-		// Old approvals have the in-period amount only. They must not acquire today's dates.
 		const { property } = (await getStatement(db, 'a', statementId))!.result;
+		// Earlier version 2 approvals also stored the description inside the receipt.
+		for (const item of property.items) item.receipt!.description = item.description;
+		await db
+			.update(operatingCostStatements)
+			.set({ result: JSON.stringify(property) })
+			.where(eq(operatingCostStatements.id, statementId));
+		expect(await overview()).toEqual(text);
+
+		// Old approvals have the in-period amount only. They must not acquire today's dates.
 		for (const item of property.items) delete item.receipt;
 		await db
 			.update(operatingCostStatements)

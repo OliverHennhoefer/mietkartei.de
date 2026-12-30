@@ -234,6 +234,10 @@ describe('connected systems', () => {
 		expect(rows).toHaveLength(3);
 		const shared = rows.filter(([name]) => name.includes('shared'));
 		expect(shared).toHaveLength(1);
+		expect(shared[0][0]).not.toContain('Betriebsstrom · shared');
+		expect(lease.lines.find((line) => line.receiptId === 'shared')?.receipt?.description).toBe(
+			'shared'
+		);
 		expect(shared[0].slice(1, 5)).toEqual([
 			'15.03.2025 – 31.12.2025',
 			formatCents(25003),

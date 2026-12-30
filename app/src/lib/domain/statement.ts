@@ -378,7 +378,8 @@ export type SplitMethod = 'readings' | 'degree_days' | 'days';
 /** Original invoice, before proration, heating-system splits or stock consumption. */
 export type StatementReceipt = DateRange & {
 	amount: number;
-	description: string;
+	/** Only needed if a derived line has a different description, e.g. operating electricity. */
+	description?: string;
 	days: number;
 	periodDays: number;
 };
@@ -390,10 +391,11 @@ export type CostLine = {
 	/** Absent for opening stock and on older statements. */
 	receipt?: StatementReceipt;
 	/** Only ordinary invoices with the same category, key and circle can share a printed row. */
-	costGroup?: {
-		categoryId: string;
-		keyId: string;
-		circleId: string | null;
+	costGroup?: (
+		| { id: number }
+		/** Earlier version 2 approvals stored the grouping key on every line. */
+		| { categoryId: string; keyId: string; circleId: string | null }
+	) & {
 		/** A full-period unit share without the redundant "90 of 90 days" factor. */
 		fullShare?: string;
 		translatedFullShare?: string;
@@ -1797,17 +1799,10 @@ export function computeStatement(
 	}
 
 	const translate = input.leases.some((lease) => lease.letterLanguage === 'en');
-	const receipts = new Map<string, StatementReceipt>();
-	for (const { id, amount, description, periodStart: start, periodEnd: end } of input.items) {
-		receipts.set(id, {
-			amount,
-			description,
-			start,
-			end,
-			days: daysInclusive(start, end),
-			periodDays: overlapDays(period, { start, end })
-		});
-	}
+	const originals = new Map(input.items.map((item) => [item.id, item]));
+	// Assign each combination of category, key and circle a number within this statement.
+	// Repeating their UUIDs on every line can exceed D1's row limit.
+	const costGroups = new Map<string, number>();
 	let systems: HeatingResult;
 	try {
 		const plants = readHeating(input.heating ?? null);
@@ -1904,8 +1899,16 @@ export function computeStatement(
 		costsTotal += total;
 		const category = categoryById.get(item.categoryId);
 		const key = keyById.get(item.allocationKeyId);
+		const original = system?.opening ? undefined : originals.get(system?.receiptId ?? item.id);
 		const summary: PropertyItem = {
-			receipt: system?.opening ? undefined : receipts.get(system?.receiptId ?? item.id),
+			receipt: original && {
+				amount: original.amount,
+				...(original.description !== item.description && { description: original.description }),
+				start: original.periodStart,
+				end: original.periodEnd,
+				days: daysInclusive(original.periodStart, original.periodEnd),
+				periodDays: overlapDays(period, { start: original.periodStart, end: original.periodEnd })
+			},
 			...(system?.opening && { opening: true }),
 			...(system?.receiptId && { receiptId: system.receiptId }),
 			itemId: item.id,
@@ -2505,6 +2508,20 @@ export function computeStatement(
 			return [prefix, ...texts, totals].filter(Boolean).join(' · ');
 		};
 		const laborShares = taxReliefShares(item, partsByLease, itemOverlap, itemDays, allocated);
+		// Connected systems and both parts of a split electricity bill include
+		// calculations and amounts specific to that invoice.
+		let groupId: number | undefined;
+		if (
+			!system &&
+			summary.receipt?.amount === item.amount &&
+			!association &&
+			!co2 &&
+			key.kind !== 'direct'
+		) {
+			const identity = JSON.stringify([category.id, key.id, item.billingCircleId]);
+			groupId = costGroups.get(identity) ?? costGroups.size;
+			costGroups.set(identity, groupId);
+		}
 		for (const [leaseId, part] of partsByLease) {
 			const accumulator = accumulators.get(leaseId);
 			if (!accumulator) continue;
@@ -2543,19 +2560,10 @@ export function computeStatement(
 			accumulator.lines.push({
 				itemId: item.id,
 				receipt: summary.receipt,
-				// Room allocations, connected systems and both parts of a split electricity
-				// bill include calculations and amounts specific to that invoice.
 				costGroup:
-					!system &&
-					!separatelyBilled.has(leaseId) &&
-					summary.receipt?.amount === item.amount &&
-					!association &&
-					!co2 &&
-					key.kind !== 'direct'
+					groupId !== undefined && !separatelyBilled.has(leaseId)
 						? {
-								categoryId: category.id,
-								keyId: key.id,
-								circleId: item.billingCircleId,
+								id: groupId,
 								fullShare: fullShare?.de,
 								translatedFullShare:
 									accumulator.lease.letterLanguage === 'en' ? fullShare?.en : undefined

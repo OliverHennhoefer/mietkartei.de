@@ -169,6 +169,8 @@ Die PDF-Schrift kann manche Zeichen nur näherungsweise darstellen. Aus „Yılm
 
 Stimmt alles, klickst du **Freigeben**. Ab dann ändert sich die Abrechnung nicht mehr, und Nachzahlungen und Guthaben werden auf den Mietkonten gebucht. Für jeden Mietvertrag steht dann ein PDF mit Kostenaufstellung, Umlageschlüsseln, CO₂-Angaben und Vorauszahlungen bereit. Als Anlage hat es ein Prüfprotokoll: eine Seite, die zeigt, worauf die Abrechnung geprüft wurde, etwa Abrechnungszeitraum und Frist, Umlagefähigkeit, Heizkostenverordnung, CO₂-Aufteilung und Nutzungszeitraum.
 
+Bei [Cloudflare D1](https://developers.cloudflare.com/d1/platform/limits/) gilt die Speichergrenze von 2 MB für das Objekt und für jeden Mietvertrag getrennt. Überschreitet ein Ergebnis diese Grenze, nennt die Meldung das betroffene Objekt oder den Mietvertrag. Der Entwurf bleibt erhalten. Nachzahlungen und Guthaben werden noch nicht gebucht. Prüfe, ob du lange Belegbeschreibungen kürzen kannst. Die Dateien im Belegpaket zählen dabei nicht mit.
+
 Unter **Aufgaben** führt beispielsweise **Gartenstraße 12 · 4 offene Zustellungen** direkt zu den vier Mietverträgen ohne erfasstes Zugangsdatum. Achte auf Zeitraum und Version. Solange eine Korrektur noch ein Entwurf ist, erfasst du den Zugang der bisherigen Fassung. Nach Freigabe der Korrektur zählt die Liste die Zustellungen der neuen Fassung. Das Datum allein ist kein Nachweis für den Zugang.
 
 Nach der Freigabe öffnest du das **PDF** direkt beim jeweiligen Mietvertrag. **Nur offene Zustellungen** zeigt die Verträge dieser Version, für die noch kein Zugang erfasst ist. Über **Filter zurücksetzen** siehst du wieder alle. Ein gespeichertes Datum kannst du unter **Zugangsdatum berichtigen** ändern.
