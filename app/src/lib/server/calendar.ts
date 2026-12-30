@@ -1,11 +1,11 @@
-import { and, eq, isNotNull, like } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, isNull, like, or } from 'drizzle-orm';
 import { addDays, addMonths, today as todayInBerlin, type IsoDate } from '../dates';
 import { auditEntry, type AuditContext } from './audit';
 import { generateToken, hashToken } from './auth';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
-import { calendarFeeds, notificationStates, tasks } from './db/schema';
-import { listDeadlines, type DeadlineKind } from './deadlines';
+import { calendarFeeds, leases, notificationStates, tasks, units } from './db/schema';
+import { indexReminderLink, listDeadlines, type Deadline, type DeadlineKind } from './deadlines';
 
 // Fristenkalender: a secret link per user that a calendar app subscribes to (iCalendar, RFC 5545).
 // It holds the account's deadlines of the next two years, the overdue ones included, and the
@@ -81,6 +81,8 @@ export type CalendarEntry = {
 	/** `arrears` only in the Hinweise (arrears-notices.ts), not in the calendar feed. */
 	kind: DeadlineKind | 'task' | 'arrears';
 	date: IsoDate;
+	/** When the account explicitly moved this reminder, the date it was moved from. */
+	originalDate?: IsoDate;
 	/** The title without the overdue mark. */
 	title: string;
 	overdue: boolean;
@@ -89,6 +91,34 @@ export type CalendarEntry = {
 	/** Absolute link to the page where the matter is handled. */
 	url: string;
 };
+
+async function deadlineKey(
+	link: Pick<Deadline, 'kind' | 'leaseId' | 'propertyId' | 'href' | 'title'>
+) {
+	const key = [link.kind, link.leaseId, link.propertyId, link.href, link.title];
+	return `deadline-${(await hashToken(key.join('|'))).slice(0, 24)}`;
+}
+
+/** Once told, an increase must not be announced again if the VPI dips and recovers. */
+export async function indexReminderKeys(db: Database, accountId: string, today: IsoDate) {
+	const indexed = await db
+		.select({ id: leases.id, propertyId: units.propertyId })
+		.from(leases)
+		.innerJoin(units, eq(leases.unitId, units.id))
+		.where(
+			and(
+				eq(leases.accountId, accountId),
+				eq(leases.rentModel, 'indexed'),
+				eq(leases.kind, 'residential'),
+				or(isNull(leases.endDate), gte(leases.endDate, today))
+			)
+		);
+	return new Set(
+		await Promise.all(
+			indexed.map(({ id, propertyId }) => deadlineKey(indexReminderLink(id, propertyId)))
+		)
+	);
+}
 
 /** The entries of the account's feed: deadlines first, then the open tasks with a due date. */
 export async function calendarEntries(
@@ -129,10 +159,7 @@ export async function calendarEntries(
 		// Stable across requests, so a calendar app updates an entry instead of adding it again;
 		// a deadline that moves (the next notice deadline of a policy) keeps its entry.
 		const keys = await Promise.all(
-			(deadline.calendarHrefs ?? [deadline.href]).map(async (href) => {
-				const key = [deadline.kind, deadline.leaseId, deadline.propertyId, href, deadline.title];
-				return `deadline-${(await hashToken(key.join('|'))).slice(0, 24)}`;
-			})
+			(deadline.calendarHrefs ?? [deadline.href]).map((href) => deadlineKey({ ...deadline, href }))
 		);
 		const base = keys.find((key) => issued.has(key)) ?? keys[0];
 		let uid = base;
@@ -144,6 +171,7 @@ export async function calendarEntries(
 			...(keys.length > 1 && { previousKeys: keys.filter((key) => key !== uid) }),
 			kind: deadline.kind,
 			date: deadline.date,
+			...(deadline.originalDate && { originalDate: deadline.originalDate }),
 			title: deadline.title,
 			overdue: deadline.overdue,
 			summary: deadline.overdue ? `${deadline.title} (überfällig)` : deadline.title,

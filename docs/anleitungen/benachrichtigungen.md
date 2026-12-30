@@ -33,9 +33,12 @@ Unter **Erinnerung bearbeiten** kannst du eine Notiz ergänzen, die Erinnerung a
 | Zustimmung zur Mieterhöhung, Klagefrist                     | 14 Tage         | ja               |
 | Zählerstände bei Auszug                                     | 7 Tage          | ja               |
 | Nächste Mietstaffel, Ende einer Versicherung                | 30 bzw. 28 Tage | nein             |
-| Indexanpassung oder Mieterhöhung möglich                    | 14 Tage         | nein             |
+| Indexanpassung ohne Mindeststeigerung oder Mieterhöhung auf die Vergleichsmiete | 14 Tage | nein |
+| [Indexanpassung mit Mindeststeigerung](mietvertrag.md#an-eine-indexanpassung-erinnern-lassen) | sobald Wartefrist und Steigerung passen | nein |
 | Einwendungsfrist, Kautionsrate                              | 7 Tage          | nein             |
 | Eigene Aufgaben mit Fälligkeit                              | 7 Tage          | nein             |
+
+Zu einer möglichen Indexanpassung kommt **ein Hinweis**. Auch wenn der Index im nächsten Monat weiter steigt, aktualisiert sich nur der Betrag unter **Fristen**. Hast du schon vor dem frühestmöglichen Termin einen Hinweis bekommen, folgt danach kein zweiter. Über **Später erinnern** kannst du dir gezielt einen weiteren Hinweis schicken lassen.
 
 ## Wenn eine Miete ausbleibt
 

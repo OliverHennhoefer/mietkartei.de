@@ -360,6 +360,8 @@ export const leases = sqliteTable(
 		indexBaseValue: real('index_base_value'),
 		/** The base year (= 100) of indexBaseValue; a proposal needs VPI values of the same year. */
 		indexBaseYear: text('index_base_year').notNull().default('2020'),
+		/** Minimum VPI increase for an index rent reminder, in percent. Null keeps the annual date. */
+		indexThresholdPercent: real('index_threshold_percent'),
 		/** Language for generated letters; `de` prints German only, others append a translation. */
 		letterLanguage: text('letter_language', { enum: letterLanguages }).notNull().default('de'),
 		notes: text('notes'),

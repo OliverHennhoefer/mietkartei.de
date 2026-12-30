@@ -67,6 +67,26 @@ async function overview(id: string) {
 }
 
 describe('vertraege', () => {
+	it('prefills the saved reminder threshold and accepts an empty edit to clear it', async () => {
+		const form = {
+			...lease(),
+			rentModel: 'indexed',
+			indexBaseMonth: '2026-01',
+			indexBaseValue: '120',
+			indexThresholdPercent: '2,55'
+		};
+		const id = idOf(await run(newActions.create, { form }));
+		const params = { id };
+		const parent = { lease: await getLease(db, 'a', id) };
+		expect(await run(loadEdit, { params, parent })).toMatchObject({
+			data: { defaults: { indexThresholdPercent: '2,55' } }
+		});
+		expect(
+			await run(editActions.update, { params, form: { ...form, indexThresholdPercent: '' } })
+		).toMatchObject({ redirect: `/vertraege/${id}` });
+		expect((await getLease(db, 'a', id))?.indexThresholdPercent).toBeNull();
+	});
+
 	it('prefills the first vacant day for a follow-up lease', async () => {
 		expect(
 			await run(loadNew, { url: `/vertraege/neu?unitId=${unitId}&beginn=2026-06-17` })

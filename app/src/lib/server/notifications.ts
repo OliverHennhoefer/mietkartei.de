@@ -7,7 +7,7 @@ import { generateToken } from './auth';
 import { arrearsEntries } from './arrears-notices';
 import { syncDue } from './bank/sync';
 import { apiReadOnly } from './billing';
-import { calendarEntries, type CalendarEntry } from './calendar';
+import { calendarEntries, indexReminderKeys, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
@@ -115,7 +115,16 @@ export const channelKindLabels: Record<NotificationChannelKind, string> = {
 };
 
 /** The stage an entry is in on `today`, or null while it is too far ahead (or passed and informal). */
-export function stageOf(entry: Pick<CalendarEntry, 'kind' | 'date' | 'overdue'>, today: IsoDate) {
+export function stageOf(
+	entry: Pick<CalendarEntry, 'kind' | 'date' | 'overdue' | 'originalDate'>,
+	today: IsoDate
+) {
+	// A newly possible increase gets the same single stage as an earlier annual reminder.
+	// Moving it explicitly asks for a reminder on the chosen day, with no second lead time.
+	if (entry.kind === 'index_proposal') {
+		if (entry.date <= today) return 'lead' as const;
+		if (entry.originalDate) return null;
+	}
 	if (entry.overdue) return 'overdue' as const;
 	const days = daysBetween(today, entry.date);
 	if (days < 0) return null;
@@ -657,9 +666,13 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 			const stale = [...states]
 				.filter(([key, state]) => !current.has(key) && state.date < addDays(today, -60))
 				.map(([key]) => key);
+			// A temporary dip below the threshold can hide an opportunity long past its date.
+			const retained = stale.some((key) => key.startsWith('deadline-'))
+				? await indexReminderKeys(db, user.accountId, today)
+				: undefined;
 			await runBatch(db, [
 				db.update(users).set({ notificationsCheckedOn: today }).where(eq(users.id, user.id)),
-				...chunkIds(stale).map((keys) =>
+				...chunkIds(stale.filter((key) => !retained?.has(key))).map((keys) =>
 					db
 						.delete(notificationStates)
 						.where(

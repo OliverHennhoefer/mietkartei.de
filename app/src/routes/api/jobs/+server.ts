@@ -1,6 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { DEMO } from '$app/env/private';
 import { redeleteAccounts } from '#lib/server/accounts.ts';
+import { refreshIndexForReminders } from '#lib/server/consumer-price-index.ts';
 import { sendDueDeadlineMails } from '#lib/server/deadline-mails.ts';
 import { purgeFeedbackSends } from '#lib/server/feedback.ts';
 import { isJobRequest } from '#lib/server/jobs.ts';
@@ -21,6 +22,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!isJobRequest(request)) error(404, 'Not found');
 	if (DEMO) {
 		return json({
+			indexFetches: 0,
 			deadlineMails: 0,
 			notifications: 0,
 			deletedApplicants: 0,
@@ -49,6 +51,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const redeletedAccounts = await run('redeletedAccounts', () => redeleteAccounts(locals.db));
 	const purgedDocuments = await run('purgedDocuments', () => purgeDiscarded(locals.db));
 	const purgedFeedbackSends = await run('purgedFeedbackSends', () => purgeFeedbackSends(locals.db));
+	const indexFetches = await run('indexFetches', () => refreshIndexForReminders(locals.db));
 	const deadlineMails = await run('deadlineMails', () => sendDueDeadlineMails(locals.db));
 	const notifications = await run('notifications', () => sendDueNotifications(locals.db));
 	const backedUpDocuments = await run('backedUpDocuments', () => backUpDocuments(locals.db));
@@ -63,6 +66,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const checkedUpdates = await run('checkedUpdates', () => checkForUpdates(locals.db));
 	return json(
 		{
+			indexFetches,
 			deadlineMails,
 			notifications,
 			deletedApplicants,

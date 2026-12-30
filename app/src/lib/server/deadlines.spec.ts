@@ -6,6 +6,7 @@ import { saveReminder } from './deadline-reminders';
 import type { Database } from './db';
 import {
 	co2CostSplits,
+	consumerPriceIndex,
 	depositTransactions,
 	loans,
 	meterReadings,
@@ -883,6 +884,123 @@ describe('next Staffel step', () => {
 });
 
 describe('earliest index proposal (§ 557b Abs. 2 BGB)', () => {
+	const indexed = {
+		rentModel: 'indexed' as const,
+		indexBaseMonth: '2025-01',
+		indexBaseValue: 120,
+		baseRent: 80000
+	};
+	const value = (month: string, value: number, baseYear = '2020') =>
+		db.insert(consumerPriceIndex).values({ month, value, baseYear });
+	const reminders = async (today: string) =>
+		(await listDeadlines(db, 'a', { today, reminders: 'visible' })).filter(
+			(row) => row.kind === 'index_proposal'
+		);
+
+	it('waits for the threshold, including when the annual date predates onboarding', async () => {
+		const { leaseId } = await lease('a', {
+			...indexed,
+			indexThresholdPercent: 2,
+			ledgerStart: '2026-04-01'
+		});
+		await lease('b', indexed);
+		await value('2025-10', 121.5);
+		expect(await reminders('2025-11-01')).toEqual([]);
+		await value('2026-03', 122.6);
+		const [due] = await reminders('2026-04-15');
+		expect(due).toMatchObject({
+			date: '2025-11-01',
+			overdue: false,
+			leaseId,
+			href: `/vertraege/${leaseId}/miethoehe`
+		});
+		expect(due.detail).toMatch(/2,17\s%.*817,33\s€.*01\.06\.2026/);
+		// Like other non-overdue dates, the opportunity respects explicit API date ranges.
+		expect(await list('index_proposal', { from: TODAY })).toEqual([]);
+		expect(await list('index_proposal', { to: '2025-10-31' })).toEqual([]);
+		expect(await list('index_proposal', { from: due.date, to: due.date })).toHaveLength(1);
+		await value('2026-04', 123);
+		const [later] = await reminders('2026-05-04');
+		expect(occurrence(later)).toBe(occurrence(due));
+		expect(later.detail).toMatch(/2,50\s%.*820,00\s€/);
+		await save(later, '2026-05-04', { hidden: 'on', note: 'Prüfen' });
+		await value('2026-05', 124);
+		expect(await reminders('2026-06-08')).toEqual([]);
+		expect((await list('index_proposal'))[0].detail).toMatch(/826,67\s€/);
+		await save(later, '2026-06-08', { remindOn: '2026-06-15' });
+		const feed = (await calendarEntries(db, 'a', 'https://example.org', '2026-06-09')).filter(
+			(entry) => entry.kind === 'index_proposal'
+		);
+		expect(feed).toMatchObject([{ date: '2026-06-15', originalDate: due.date }]);
+		expect(dueNotices(feed, new Map(), '2026-06-09')).toEqual([]);
+		expect(dueNotices(feed, new Map(), '2026-06-15')).toMatchObject([{ stage: 'lead' }]);
+		expect(await reminders('2026-06-16')).toMatchObject([{ date: '2026-06-15', overdue: false }]);
+	});
+
+	it('requires the full unrounded rise and the sending date, then switches to the approved basis', async () => {
+		const { leaseId } = await lease('a', { ...indexed, indexThresholdPercent: 2 });
+		// 1.999... % would round to 2.00 % for display.
+		await value('2025-09', 122.3999);
+		expect(await reminders('2025-11-01')).toEqual([]);
+		await value('2025-10', 122.4);
+		expect(await reminders('2025-10-31')).toEqual([]);
+		const [first] = await reminders('2025-11-01');
+		expect(first.detail).toMatch(/2,00\s%.*816,00\s€/);
+		await db.insert(rentChanges).values({
+			id: 'proposal',
+			accountId: 'a',
+			leaseId,
+			validFrom: '2026-01-01',
+			baseRent: 81600,
+			status: 'proposed',
+			reason: 'indexed',
+			indexMonth: '2025-10',
+			indexValue: 122.4
+		});
+		expect(await reminders('2025-11-01')).toEqual([]);
+		await db.update(rentChanges).set({ status: 'approved' }).where(eq(rentChanges.id, 'proposal'));
+		await value('2026-09', 124);
+		expect(await reminders('2026-11-01')).toEqual([]);
+		await value('2026-10', 125);
+		const [next] = await reminders('2026-11-02');
+		expect(next.date).toBe('2026-11-01');
+		expect(occurrence(next)).not.toBe(occurrence(first));
+		expect(next.detail).toMatch(/2,12\s%.*833,33\s€/);
+	});
+
+	it('keeps the annual fallback with no VPI even with a threshold', async () => {
+		await lease('a', { ...indexed, indexThresholdPercent: 2 });
+		expect(await dates('index_proposal', '2025-10-15')).toEqual(['2025-11-01']);
+		expect(await dates('index_proposal', '2025-11-01')).toEqual(['2025-11-01']);
+		expect(await dates('index_proposal', '2025-11-02')).toEqual([]);
+	});
+
+	it('without a threshold, keeps the advance date and only retains a valid positive proposal', async () => {
+		const { leaseId } = await lease('a', indexed);
+		await value('2025-01', 125);
+		expect(await dates('index_proposal', '2025-10-01')).toEqual(['2025-11-01']);
+		expect(await reminders('2025-11-02')).toEqual([]); // not newer than the reference
+		await value('2025-02', 125, '2015');
+		expect(await reminders('2025-11-02')).toEqual([]); // wrong base year
+		await value('2025-03', 119);
+		expect(await reminders('2025-11-02')).toEqual([]);
+		await value('2025-04', 120);
+		expect(await reminders('2025-11-02')).toEqual([]);
+		await value('2025-05', 120.1);
+		await lease('a', { ...indexed, endDate: '2025-10-31' });
+		await lease('a', { ...indexed, endDate: '2025-12-31' });
+		expect(await reminders('2025-11-02')).toMatchObject([{ leaseId, overdue: false }]);
+		await db.insert(rentChanges).values({
+			accountId: 'a',
+			leaseId,
+			validFrom: '2026-01-01',
+			baseRent: 80067,
+			status: 'proposed',
+			reason: 'indexed'
+		});
+		expect(await reminders('2025-11-02')).toEqual([]);
+	});
+
 	it('is two months before the end of the twelve months after the last change of the base rent, ignoring § 560 changes', async () => {
 		const { leaseId } = await lease('a', { rentModel: 'indexed', indexBaseValue: 120 });
 		// Only the initial rent from 01.01.2025: the waiting period ended 01.01.2026, so nothing to

@@ -4,11 +4,13 @@ import { hashToken } from './auth';
 import { calendarEntries, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import {
+	consumerPriceIndex,
 	notificationChannels,
 	notificationDeliveries,
 	notificationStates,
 	operatingCostStatements,
 	outbox,
+	rentChanges,
 	statementResults,
 	tasks,
 	users
@@ -751,6 +753,87 @@ describe('statement reminders across upgrades', () => {
 });
 
 describe('sendDueNotifications', () => {
+	async function indexedLease(indexThresholdPercent: number | null) {
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, {
+			rentModel: 'indexed',
+			indexBaseValue: 120,
+			indexBaseMonth: '2025-01',
+			indexThresholdPercent,
+			baseRent: 80000,
+			ledgerStart: '2026-11-02'
+		});
+		await addChannel(
+			db,
+			contextA,
+			{ kind: 'email', urgentOnly: false, details: true },
+			ORIGIN,
+			false
+		);
+		return id;
+	}
+
+	it('does not escalate an annual lead when the increase becomes possible later', async () => {
+		await indexedLease(null);
+		await db.insert(consumerPriceIndex).values({ month: '2025-09', value: 120, baseYear: '2020' });
+		expect(await sendDueNotifications(db, morning('2025-10-20'))).toBe(1);
+		const [before] = await db.select().from(notificationStates);
+		expect(before).toMatchObject({ date: '2025-11-01', stage: 'lead' });
+		// Closed for longer than the ordinary notification state retention.
+		expect(await sendDueNotifications(db, morning('2026-03-16'))).toBe(0);
+		await db.insert(consumerPriceIndex).values({ month: '2026-03', value: 123, baseYear: '2020' });
+		expect(await findEntry(db, 'a', before.entry, ORIGIN, '2026-04-15')).toMatchObject({
+			kind: 'index_proposal',
+			overdue: false,
+			description: expect.stringMatching(/820,00\s€/)
+		});
+		expect(await sendDueNotifications(db, morning('2026-04-15'))).toBe(0);
+		expect(await db.select().from(outbox)).toHaveLength(1);
+	});
+
+	it('announces an index rise once per basis, across revisions and a temporary dip, and honours snoozing', async () => {
+		const leaseId = await indexedLease(2);
+		const publish = (month: string, value: number) =>
+			db.insert(consumerPriceIndex).values({ month, value, baseYear: '2020' });
+		await publish('2025-10', 121.5);
+		expect(await sendDueNotifications(db, morning('2025-11-03'))).toBe(0);
+		await publish('2026-03', 122.6);
+		expect(await sendDueNotifications(db, morning('2026-04-15'))).toBe(1);
+		const [mail] = await db.select().from(outbox);
+		expect(mail.subject).toBe('Fristen: 1 neu | mietkartei');
+		expect(mail.text).toMatch(/2,17\s%.*817,33\s€/);
+		await publish('2026-04', 122.8);
+		expect(await sendDueNotifications(db, morning('2026-05-04'))).toBe(0);
+		await publish('2026-05', 121.8);
+		expect(await sendDueNotifications(db, morning('2026-06-08'))).toBe(0);
+		await publish('2026-06', 123);
+		expect(await sendDueNotifications(db, morning('2026-07-07'))).toBe(0);
+
+		const [row] = await db.select().from(notificationStates);
+		const entry = (await findEntry(db, 'a', row.entry, ORIGIN, '2026-07-07'))!;
+		await snooze(db, contextA, entry, '2026-07-10');
+		expect(await sendDueNotifications(db, morning('2026-07-09'))).toBe(0);
+		expect(await sendDueNotifications(db, morning('2026-07-10'))).toBe(1);
+		expect(await sendDueNotifications(db, morning('2026-07-13'))).toBe(0);
+
+		// Recording a previously approved change creates a new annual date, with a new reference.
+		await db.insert(rentChanges).values({
+			accountId: 'a',
+			leaseId,
+			validFrom: '2026-01-01',
+			baseRent: 81000,
+			status: 'approved',
+			reason: 'indexed',
+			indexMonth: '2025-10',
+			indexValue: 121.5
+		});
+		await publish('2026-10', 124);
+		expect(await sendDueNotifications(db, morning('2026-11-02'))).toBe(1);
+		expect(await db.select().from(notificationStates)).toMatchObject([
+			{ entry: row.entry, date: '2026-11-01', stage: 'lead' }
+		]);
+	});
+
 	it('tells each stage once, at the user’s hour, on every channel by its urgency', async () => {
 		await addChannel(
 			db,

@@ -80,6 +80,16 @@ Steigt nur die Betriebskostenvorauszahlung von 140 € auf 160 €, bleiben 650 
 3. Prüfe die Rechnung und wähle **Erhöhung vorschlagen**. Bei einem Bezugsindex von 120 und einem neuen Wert von 126 steigt eine Kaltmiete von 650 € rechnerisch auf 682,50 €.
 4. Trage **Zugang beim Mieter am** ein und prüfe den Beginn der neuen Miete. Nach **Erhöhung freigeben** findest du das Schreiben unter **Mietänderungen → Brief**. Stelle es selbst zu. Weicht das tatsächliche Zugangsdatum ab, öffne die Mietänderung über ihr Datum und berichtige es.
 
+### An eine Indexanpassung erinnern lassen
+
+Bei Wohnraum kannst du im Mietvertrag die **Mindeststeigerung in %** eintragen, etwa `2` oder `2,5`. Möglich sind 0,01 bis 100 % mit bis zu zwei Nachkommastellen. Der Wert steuert nur die Erinnerung. Prüfe vor einem Vorschlag die Vereinbarung im Mietvertrag.
+
+Unter **Termine & Fristen → Fristen** erscheint die Erinnerung, sobald die Wartefrist ein Schreiben erlaubt und der Verbraucherpreisindex seit dem Bezugsmonat mindestens um diesen Prozentsatz gestiegen ist. Bei 800 € Kaltmiete und einem Bezugsindex von 120 reicht ein Index von 121,5 für eine Schwelle von 2 % noch nicht. Bei 122,6 zeigt die Erinnerung eine Steigerung von 2,17 % und eine mögliche Kaltmiete von 817,33 €.
+
+Ohne Mindeststeigerung siehst du den frühestmöglichen Termin wie bisher im Voraus. Auch wenn du den Vertrag erst nach diesem Termin anlegst, bleibt eine mögliche Erhöhung sichtbar, solange der Index über dem Bezugswert liegt. Das Datum bezeichnet den frühestmöglichen Versand. Eine spätere Erhöhung ist keine überfällige Aufgabe.
+
+Du kannst die [Erinnerung verschieben oder ausblenden](benachrichtigungen.md#automatische-fristen-anpassen). Sobald du die Erhöhung vorschlägst, verschwindet die Erinnerung. Nach der Freigabe zählt die neue Miete mit ihrem Bezugsindex. Liegen noch keine VPI-Werte vor, zeigt mietkartei nur den frühestmöglichen Termin, auch bei eingetragener Mindeststeigerung.
+
 ## Mieterhöhung auf die Vergleichsmiete
 
 Für einzeln vermietete WG-Zimmer erstellt mietkartei kein Erhöhungsverlangen nach § 558 BGB. Die Wohnfläche der gesamten Wohnung würde den Vergleich für ein einzelnes Zimmer verfälschen.

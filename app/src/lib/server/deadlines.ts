@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import {
 	addDays,
 	addMonths,
@@ -16,6 +16,14 @@ import { EXACT_READING_DAYS } from '../domain/consumption';
 import { co2Deadline } from '../domain/co2';
 import { comparativeSchedule, consentDeadline, lawsuitDeadline } from '../domain/comparative-rent';
 import { depositInstalments } from '../domain/deposit';
+import {
+	formatPercent,
+	indexSituation,
+	lastBaseRentChange,
+	meetsIndexThreshold,
+	type HistoryChange,
+	type IndexValueRow
+} from '../domain/index-rent';
 import { nextCancellation, noticeDeadline } from '../domain/insurance';
 import { leaseEndDeadlines } from '../domain/lease-end';
 import { calibrationDeadline } from '../domain/meter-calibration';
@@ -26,6 +34,7 @@ import { formatCents } from '../money';
 import type { Database } from './db';
 import {
 	co2CostSplits,
+	consumerPriceIndex,
 	deadlineReminders,
 	depositTransactions,
 	equipment,
@@ -144,6 +153,53 @@ function leaseDetail(lease: LeaseSummary): string {
 	return names ? `${names} · ${leaseLabel(lease)}` : leaseLabel(lease);
 }
 
+/** Also identifies an earlier notice while a lower VPI or a draft suppresses the reminder. */
+export function indexReminderLink(leaseId: string, propertyId: string) {
+	return {
+		kind: 'index_proposal' as const,
+		leaseId,
+		propertyId,
+		title: 'Indexanpassung frühestens möglich',
+		href: `/vertraege/${leaseId}/miethoehe`
+	};
+}
+
+/** Keep the earliest sending date as the identity of this opportunity, even as the VPI changes. */
+function indexReminder(
+	lease: LeaseSummary,
+	history: HistoryChange[],
+	values: IndexValueRow[],
+	today: IsoDate
+) {
+	const { waitingUntil, provisionalFrom, proposal, pending, refusal } = indexSituation(
+		lease,
+		history,
+		values,
+		today
+	);
+	if (!waitingUntil || pending) return;
+	// A letter sent this month takes effect on the first of the month after next.
+	const date = firstOfMonth(
+		addMonthsToMonth(monthOf(waitingUntil), waitingUntil.endsWith('-01') ? -2 : -1)
+	);
+	const threshold = lease.indexThresholdPercent;
+	if (!refusal && proposal && (!lease.endDate || provisionalFrom <= lease.endDate)) {
+		if (threshold !== null && !meetsIndexThreshold(proposal, threshold)) return;
+		return {
+			date,
+			mode: 'opportunity' as const,
+			text: `VPI um ${formatPercent(proposal.percent)} gestiegen · neue Kaltmiete ${formatCents(proposal.newBaseRent)} bei Zugang heute ab ${formatDate(provisionalFrom)}`
+		};
+	}
+	// With no threshold, or no VPI series at all, keep the existing advance reminder.
+	if (threshold !== null && values.length) return;
+	return {
+		date,
+		mode: 'info' as const,
+		text: `Erhöhung kann ab ${formatDate(date)} verlangt werden und frühestens ab ${formatDate(waitingUntil)} gelten; letzte Änderung der Kaltmiete am ${formatDate(lastBaseRentChange(history)!)}`
+	};
+}
+
 type Period = { start: IsoDate; end: IsoDate };
 
 export function hasPrepayments(lease: LeaseSummary) {
@@ -233,8 +289,13 @@ export async function listDeadlines(
 ): Promise<Deadline[]> {
 	const today = filter.today ?? todayInBerlin();
 	const allLeases = await listLeases(db, accountId);
+	const indexed = (lease: LeaseSummary) =>
+		lease.rentModel === 'indexed' &&
+		lease.kind === 'residential' &&
+		(!lease.endDate || lease.endDate >= today);
 	const [
 		changeRows,
+		indexValues,
 		depositRows,
 		statementRows,
 		resultRows,
@@ -247,6 +308,14 @@ export async function listDeadlines(
 		reminders
 	] = await Promise.all([
 		db.select().from(rentChanges).where(eq(rentChanges.accountId, accountId)),
+		// The same newest stored value as on Miethöhe, once for all leases. This read never fetches.
+		allLeases.some(indexed)
+			? db
+					.select()
+					.from(consumerPriceIndex)
+					.orderBy(desc(consumerPriceIndex.month), desc(consumerPriceIndex.baseYear))
+					.limit(1)
+			: [],
 		db
 			.select({
 				leaseId: depositTransactions.leaseId,
@@ -364,7 +433,7 @@ export async function listDeadlines(
 	// A new occurrence can already be due while the previous reminder is still pending.
 	const push = (
 		deadline: Omit<Deadline, 'overdue'>,
-		mode: 'action' | 'info' | 'postponed' = 'action'
+		mode: 'action' | 'info' | 'postponed' | 'opportunity' = 'action'
 	) => {
 		const reminder = byOccurrence.size ? byOccurrence.get(occurrence(deadline)) : undefined;
 		if (reminder?.hidden && filter.reminders === 'visible') return;
@@ -380,7 +449,9 @@ export async function listDeadlines(
 		deadlines.push({
 			...deadline,
 			date,
-			overdue: date < today,
+			// A rent increase can still be proposed when the lease was entered after this date.
+			// It is an opportunity, never a missed obligation.
+			overdue: mode !== 'opportunity' && date < today,
 			...(reminder && { hidden: reminder.hidden, note: reminder.note ?? undefined }),
 			...(date !== deadline.date && {
 				originalDate: deadline.date,
@@ -495,21 +566,7 @@ export async function listDeadlines(
 	}
 
 	// Per lease: end, deposit, Staffel, index, § 558, CO₂, meters.
-	const changesByLease = new Map<string, typeof changeRows>();
-	const demandsByLease = new Map<string, typeof changeRows>();
-	for (const change of changeRows) {
-		if (change.status !== 'approved') {
-			if (change.reason === 'comparative' && change.deliveredOn) {
-				const demands = demandsByLease.get(change.leaseId);
-				if (demands) demands.push(change);
-				else demandsByLease.set(change.leaseId, [change]);
-			}
-			continue;
-		}
-		const list = changesByLease.get(change.leaseId);
-		if (list) list.push(change);
-		else changesByLease.set(change.leaseId, [change]);
-	}
+	const changesByLease = Map.groupBy(changeRows, (change) => change.leaseId);
 	for (const list of changesByLease.values()) {
 		list.sort((a, b) => a.validFrom.localeCompare(b.validFrom));
 	}
@@ -638,7 +695,7 @@ export async function listDeadlines(
 		// The next Staffel step, to know about.
 		if (lease.rentModel === 'graduated' && !ended) {
 			for (const next of history) {
-				if (next.reason !== 'graduated') continue;
+				if (next.status !== 'approved' || next.reason !== 'graduated') continue;
 				const upcoming = next.validFrom > today;
 				if (!upcoming && !byOccurrence.size) continue;
 				push(
@@ -656,35 +713,16 @@ export async function listDeadlines(
 			}
 		}
 
-		// Earliest next index proposal (§ 557b Abs. 2 BGB): 12 months after the last change of
-		// the base rent; § 560 prepayment changes do not count.
-		if (lease.rentModel === 'indexed' && lease.kind === 'residential' && !ended) {
-			let lastChange: IsoDate | undefined;
-			let previousBaseRent: number | undefined;
-			for (const change of history) {
-				if (change.reason === 'statement') continue;
-				if (previousBaseRent === undefined || change.baseRent !== previousBaseRent) {
-					lastChange = change.validFrom;
-				}
-				previousBaseRent = change.baseRent;
-			}
-			if (lastChange) {
-				// The proposal may go out two months before it takes effect (§ 557b Abs. 3 BGB: from
-				// the start of the month after next), so the row names the earliest sending date.
-				const effective = addMonths(lastChange, 12);
-				const sendFrom = firstOfMonth(
-					addMonthsToMonth(monthOf(effective), effective.endsWith('-01') ? -2 : -1)
-				);
+		if (indexed(lease)) {
+			const reminder = indexReminder(lease, history, indexValues, today);
+			if (reminder) {
 				push(
 					{
-						kind: 'index_proposal',
-						date: sendFrom,
-						title: 'Indexanpassung frühestens möglich',
-						detail: `Erhöhung kann ab ${formatDate(sendFrom)} verlangt werden und frühestens ab ${formatDate(effective)} gelten; letzte Änderung der Kaltmiete am ${formatDate(lastChange)} · ${detail}`,
-						href: `/vertraege/${lease.id}/miethoehe`,
-						...base
+						...indexReminderLink(lease.id, lease.property.id),
+						date: reminder.date,
+						detail: `${reminder.text} · ${detail}`
 					},
-					'info'
+					reminder.mode
 				);
 			}
 		}
@@ -693,7 +731,10 @@ export async function listDeadlines(
 		// demand waiting for the tenant's consent: first the consent period, then the three months
 		// to sue for it (§ 558b Abs. 2 BGB).
 		if (lease.rentModel === 'fixed' && lease.kind === 'residential' && !ended) {
-			const demands = demandsByLease.get(lease.id) ?? [];
+			const demands = history.filter(
+				(change) =>
+					change.status === 'proposed' && change.reason === 'comparative' && change.deliveredOn
+			);
 			const { cappingPercent } = lease.property;
 			const next =
 				!lease.roomId && demands.length === 0
