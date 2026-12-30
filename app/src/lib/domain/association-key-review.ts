@@ -42,7 +42,9 @@ function keyOf(row: AssociationReceipt | undefined, kind: KeyChange['kind']) {
 
 /** The tenant's basis is the lease key when provided, otherwise the WEG share. Do not
  * infer a switch from incomplete data on either receipt. */
-function appliedKey(item?: AssociationReceipt) {
+function appliedKey(
+	item?: AssociationReceipt
+): { kind: KeyChange['kind']; key: AssociationKey } | undefined {
 	if (!item || item.associationTotal === null) return;
 	const association = keyOf(item, 'association');
 	if (!association) return;
@@ -50,7 +52,7 @@ function appliedKey(item?: AssociationReceipt) {
 		return { kind: 'association', key: association };
 	}
 	const agreed = keyOf(item, 'agreed');
-	if (agreed) return { kind: 'agreed', key: agreed };
+	return agreed ? { kind: 'agreed', key: agreed } : undefined;
 }
 
 function changedBasis(item: AssociationReceipt, prior?: AssociationReceipt) {
@@ -60,9 +62,9 @@ function changedBasis(item: AssociationReceipt, prior?: AssociationReceipt) {
 	// Different units can describe the same fraction. Allow only floating point noise.
 	const a = now.key.share / now.key.total;
 	const b = before.key.share / before.key.total;
-	if (Math.abs(a - b) > Number.EPSILON * Math.max(a, b)) {
-		return { kind: now.kind, from: before.key };
-	}
+	return Math.abs(a - b) > Number.EPSILON * Math.max(a, b)
+		? { kind: now.kind, from: before.key }
+		: undefined;
 }
 
 /** Match the exact recurring period, supplier, category, circle and description. Advance
