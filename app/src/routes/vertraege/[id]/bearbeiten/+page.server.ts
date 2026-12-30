@@ -48,6 +48,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		indexBaseYear: input.indexBaseYear,
 		terminatedAt: input.terminatedAt ?? '',
 		terminatedBy: input.terminatedBy ?? '',
+		letterLanguage: input.letterLanguage ?? 'de',
 		notes: input.notes ?? ''
 	};
 	return { tenants, defaults, depositWarning: depositWarning(input) };

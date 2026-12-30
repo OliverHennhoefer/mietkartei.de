@@ -1003,6 +1003,7 @@ describe('leaseInputOf', () => {
 			extraUnitIds: [parking],
 			rentDueDay: 5,
 			ledgerStart: '2025-06-01',
+			letterLanguage: 'en',
 			notes: 'Hinweis'
 		});
 		const result = await createLease(db, contextA, input);

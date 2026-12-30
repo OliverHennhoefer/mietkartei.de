@@ -3,6 +3,7 @@ import { parseAmount } from '../money';
 import {
 	heatingCostModels,
 	leaseKinds,
+	letterLanguages,
 	operatingCostModels,
 	rentModels,
 	terminatedByParties
@@ -167,6 +168,8 @@ export function parseLease(
 		parser.fail('terminatedAt', 'Bitte gib an, wann gekündigt wurde.');
 	}
 
+	const letterLanguage =
+		parser.oneOf('letterLanguage', letterLanguages, { required: false }) ?? 'de';
 	const notes = parser.optionalText('notes', 2000);
 
 	return parser.result(() => ({
@@ -195,6 +198,7 @@ export function parseLease(
 		indexBaseYear: indexed ? indexBaseYear : '2020',
 		terminatedAt,
 		terminatedBy,
+		letterLanguage,
 		notes
 	}));
 }
@@ -262,6 +266,9 @@ export function parseLeaseEdit(form: FormData, current: LeaseInput): ParseResult
 	}
 	if (current.contactTenantId && !merged.has('contactTenantId')) {
 		merged.set('contactTenantId', current.contactTenantId);
+	}
+	if (current.letterLanguage && !merged.has('letterLanguage')) {
+		merged.set('letterLanguage', current.letterLanguage);
 	}
 	merged.set('unitId', current.unitId);
 	merged.set('roomId', current.roomId ?? '');

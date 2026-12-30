@@ -14,6 +14,7 @@ import type {
 	HeatingCostModel,
 	InsuranceKind,
 	LeaseKind,
+	LetterLanguage,
 	MeterKind,
 	OperatingCostModel,
 	PropertyKind,
@@ -84,6 +85,11 @@ export const heatingCostValueLabels: Record<HeatingCostModel, string> = {
 export const terminatedByLabels: Record<TerminatedBy, string> = {
 	tenant: 'durch Mieter',
 	landlord: 'durch Vermieter'
+};
+
+export const letterLanguageLabels: Record<LetterLanguage, string> = {
+	de: 'Deutsch',
+	en: 'Deutsch + Englisch'
 };
 
 export const propertyKindLabels: Record<PropertyKind, string> = {

@@ -37,6 +37,20 @@ export type LetterBlock =
 	| { giroCode: GiroCode }
 	| { qrCode: QrBlock };
 
+/** Script required to render a letter or appendix (`latin` uses WinAnsi standard fonts; `unicode` allows embedded fonts for e.g. Cyrillic). */
+export type LetterScript = 'latin' | 'unicode';
+
+export type LetterAppendix = {
+	title: string;
+	/** BCP 47 language tag when the appendix uses another language (e.g. `en-GB`, `uk-UA`). */
+	language?: string;
+	/** Script needed to draw this appendix; defaults to `latin`. */
+	script?: LetterScript;
+	blocks: LetterBlock[];
+	/** Optional sign-off at the end of an appendix (e.g. a translated letter). */
+	closing?: string[];
+};
+
 export type Letter = {
 	/** Name and address of the landlord; the first line is also the small sender line above the window. */
 	sender: string[];
@@ -44,6 +58,10 @@ export type Letter = {
 	/** Already formatted, e.g. `Berlin, 15.03.2026`. */
 	date: string;
 	subject: string;
+	/** BCP 47 language tag of the PDF metadata; defaults to `de-DE`. */
+	language?: string;
+	/** `de` prints "Seite 1 von N" (default); `numeric` prints "1 / N" for multilingual PDFs. */
+	pageFooter?: 'de' | 'numeric';
 	/** Each may contain line breaks. */
 	paragraphs: string[];
 	/** Rendered after the paragraphs, in order. */
@@ -52,8 +70,10 @@ export type Letter = {
 	blocks?: LetterBlock[];
 	/** E.g. `['Mit freundlichen Grüßen', '', 'Erika Vermieter']`. */
 	closing?: string[];
-	/** An Anlage on a page of its own after the closing, under a bold title. */
-	appendix?: { title: string; blocks: LetterBlock[] };
+	/** A single Anlage on a page of its own after the closing, under a bold title. */
+	appendix?: LetterAppendix;
+	/** Multiple Anlagen, each starting on a page of its own; replaces `appendix` when given. */
+	appendices?: LetterAppendix[];
 };
 
 /** The paragraphs and tables in the order they are rendered: `blocks`, or else the paragraphs, then the tables. */
@@ -63,6 +83,12 @@ export function blocksOf(letter: Letter): LetterBlock[] {
 		...letter.paragraphs.map((paragraph) => ({ paragraph })),
 		...(letter.tables ?? []).map((table) => ({ table }))
 	];
+}
+
+/** The appendices of a letter, in order. */
+export function appendicesOf(letter: Letter): LetterAppendix[] {
+	if (letter.appendices) return letter.appendices;
+	return letter.appendix ? [letter.appendix] : [];
 }
 
 /** Column widths scaled to `totalWidth` (points in pdf.ts, 100 for percentages in LetterSheet). */

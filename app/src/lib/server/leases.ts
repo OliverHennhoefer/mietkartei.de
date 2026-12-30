@@ -44,6 +44,7 @@ import {
 	units,
 	type HeatingCostModel,
 	type LeaseKind,
+	type LetterLanguage,
 	type OperatingCostModel,
 	type RentModel,
 	type TerminatedBy
@@ -83,6 +84,7 @@ export type LeaseInput = {
 	indexBaseYear: string;
 	terminatedAt: string | null;
 	terminatedBy: TerminatedBy | null;
+	letterLanguage?: LetterLanguage;
 	notes: string | null;
 };
 
@@ -570,6 +572,7 @@ function leaseColumns(input: LeaseInput) {
 		indexBaseYear: input.indexBaseYear,
 		terminatedAt: input.terminatedAt,
 		terminatedBy: input.terminatedBy,
+		letterLanguage: input.letterLanguage ?? 'de',
 		notes: input.notes
 	};
 }
@@ -1117,6 +1120,7 @@ export function leaseInputOf(lease: LeaseSummary): LeaseInput {
 		indexBaseYear: lease.indexBaseYear,
 		terminatedAt: lease.terminatedAt,
 		terminatedBy: lease.terminatedBy,
+		letterLanguage: lease.letterLanguage,
 		notes: lease.notes
 	};
 }

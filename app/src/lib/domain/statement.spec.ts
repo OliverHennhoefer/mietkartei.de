@@ -2355,6 +2355,7 @@ describe('computeStatement: costs of a WEG', () => {
 
 	it('keeps the key of the property after the WEG’s when the property has several units', () => {
 		const input = condominium();
+		input.leases[0].letterLanguage = 'en';
 		input.units = [
 			...input.units,
 			{ id: 's', name: 'Stellplatz', kind: 'apartment', floorArea: 10, heatedArea: null }
@@ -2362,6 +2363,8 @@ describe('computeStatement: costs of a WEG', () => {
 		const [statement] = computeStatement(input, options).leases;
 		const line = statement.lines.find((entry) => entry.itemId === 'i-hausmeister')!;
 		expect(line.keyName).toBe('MEA der WEG, dann Wohnfläche');
+		expect(line.translatedKey?.name).toBe('Co-ownership shares (MEA) of the HOA, then Floor area');
+		expect(line.translatedKey?.share).toContain('Share €357.00 · 72.3 m² of 82.3 m²');
 		expect(plain(line.share)).toMatch(
 			/^Gesamt 4\.200,00 € · MEA 85 von 1\.000 · Anteil 357,00 € · 72,3/
 		);
@@ -2385,6 +2388,7 @@ describe('computeStatement: costs of a WEG', () => {
 
 	it('uses a lease-agreed key instead of the WEG key and omits "der WEG" (§ 556a Abs. 3 BGB)', () => {
 		const input = condominium();
+		input.leases[0].letterLanguage = 'en';
 		input.items[0] = {
 			...input.items[0],
 			// Verwalter charged 357,00 € (MEA 85/1.000 of 4.200,00 €); lease agrees Wohnfläche 72,3/900.
@@ -2402,6 +2406,11 @@ describe('computeStatement: costs of a WEG', () => {
 		const line = statement.lines.find((entry) => entry.itemId === 'i-hausmeister')!;
 		expect(line.keyName).toBe('Wohnfläche');
 		expect(line.keyTotal).toBe('900');
+		expect(line.translatedKey).toEqual({
+			name: 'Floor area',
+			total: '900',
+			share: 'Total €4,200.00 · Floor area 72.3 of 900 · Share €337.40 · 365 of 365 days'
+		});
 		expect(plain(line.share)).toBe(
 			'Gesamt 4.200,00 € · Wohnfläche 72,3 von 900 · Anteil 337,40 € · 365 von 365 Tagen'
 		);
@@ -2668,6 +2677,7 @@ describe('one apartment, several room leases', () => {
 	});
 	it('uses the agreed weights for the shared area and accounts for vacant rooms by person-days', () => {
 		const input = sharedApartment();
+		input.leases[0].letterLanguage = 'en';
 		const plan = input.units[0].roomLayout!.plans[0];
 		plan.sharedKey = 'area';
 		expect(costs(input).A).toBe(82125);
@@ -2679,6 +2689,9 @@ describe('one apartment, several room leases', () => {
 		expect(costs(input).A).toBe(109500);
 		input.items[0].allocationKeyId = input.keys.find((k) => k.kind === 'persons')!.id;
 		expect(costs(input).A).toBe(164250);
+		expect(computeStatement(input, options).leases[0].lines[0].translatedKey?.share).toContain(
+			'person-days'
+		);
 		expect(computeStatement(input, options).property.vacancyShare).toBe(6750);
 	});
 	it('counts a vacant apartment once until its room plan takes effect', () => {
@@ -2707,7 +2720,11 @@ describe('one apartment, several room leases', () => {
 
 	it('handles equal room shares, whole-apartment transitions, and blocks invalid layouts cleanly', () => {
 		const input = sharedApartment();
+		input.leases[0].letterLanguage = 'en';
 		// Equal room split and breakdown text check.
+		expect(computeStatement(input, options).leases[0].lines[0].translatedKey?.share).toContain(
+			'15 m² room + 10 m² shared'
+		);
 		expect(
 			computeStatement(input, options)
 				.leases.find((l) => l.leaseId === 'A')
@@ -2819,6 +2836,7 @@ describe('heat and hot water in shared apartments', () => {
 	}
 	it('needs room-level evidence in addition to the apartment meter, including for changes of user', () => {
 		const input = heated();
+		input.leases[0].letterLanguage = 'en';
 		const draft = computeStatement(input, options).property;
 		expect(draft.warnings.some((w) => w.code === 'room_allocation' && w.blocking)).toBe(true);
 		expect(draft.unallocatedTotal).toBe(109500);
@@ -2839,11 +2857,15 @@ describe('heat and hot water in shared apartments', () => {
 			109500
 		);
 		expect(JSON.stringify(result.leases)).not.toContain('Blatt 2');
+		const share = result.leases[0].lines[0].translatedKey?.share;
+		expect(share).toContain('Measured consumption per period');
+		expect(share).toContain('Base costs by area and days');
 		input.leases[2].startDate = '2025-06-30';
 		expect(computeStatement(input, options).property.warnings.some((w) => w.blocking)).toBe(true);
 	});
 	it('divides a documented room amount by degree days or calendar days, with an explicit reason', () => {
 		const input = heated();
+		input.leases[0].letterLanguage = 'en';
 		const { roomReviews } = computeStatement(input, options).property;
 		const roomTotals = (r: NonNullable<typeof roomReviews>[number]) => [0, r.amount, 0];
 		input.roomEvidence = roomReviews!.map((r) => ({
@@ -2860,11 +2882,13 @@ describe('heat and hot water in shared apartments', () => {
 		expect(result.property.warnings.filter((w) => w.blocking)).toEqual([]);
 		expect(result.property.vacancyShare).toBeGreaterThan(0);
 		expect(result.property.vacancyShare).not.toBe(9000);
+		expect(result.leases[0].lines[0].translatedKey?.share).toContain('Room costs by degree days');
 		for (const proof of input.roomEvidence) proof.method = 'days';
 		expect(computeStatement(input, options).property.vacancyShare).toBe(9000);
 	});
 	it('requires exact external amounts, never deducts an already settled CO₂ share twice', () => {
 		const input = external();
+		input.leases[0].letterLanguage = 'en';
 		const review = computeStatement(input, options).property.roomReviews![0];
 		expect(review.amount).toBe(100000);
 		input.roomEvidence = [
@@ -2880,6 +2904,9 @@ describe('heat and hot water in shared apartments', () => {
 		expect(result.property.warnings.filter((w) => w.blocking)).toEqual([]);
 		expect(result.property.landlordCo2Share).toBe(0);
 		expect(result.property.vacancyShare).toBe(5000);
+		expect(result.leases[0].lines[0].translatedKey?.share).toContain(
+			'Amounts per individual statement'
+		);
 		expect(result.property.items[0].co2?.landlordAmount).toBeGreaterThan(0);
 		expect(result.leases[0].lines[0].co2?.alreadyDeducted).toBe(true);
 		expect(result.leases.reduce((v, l) => v + l.costsTotal, 0)).toBe(95000);
