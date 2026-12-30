@@ -1,4 +1,4 @@
-import { and, eq, gt, lt } from 'drizzle-orm';
+import { and, eq, gt, inArray, lt } from 'drizzle-orm';
 import type { ApiCaller } from '../api-keys';
 import { InputError, parseInput, type InputObject } from '../api/input';
 import {
@@ -11,9 +11,10 @@ import {
 } from '../api/operations';
 import { runOperation } from '../api/request';
 import type { SessionUser } from '../auth';
+import { contraAccountLabel } from '../bank/contra-accounts';
 import { apiReadOnly } from '../billing';
 import type { Database } from '../db';
-import { assistantActions, type AssistantRole } from '../db/schema';
+import { assistantActions, contraAccounts, type AssistantRole } from '../db/schema';
 import { terms } from './knowledge';
 import type { ToolSpec } from './providers';
 
@@ -263,9 +264,25 @@ export type PendingAction = {
 	/** What will change, in German as the model put it, else the tool's description; for the card. */
 	title: string;
 	input: Record<string, unknown>;
+	/** Account numbers and names for the confirmation card only. */
+	contraAccountLabels?: Record<string, string>;
 };
 
 export type ToolOutcome = { output: string; isError?: boolean; pending?: PendingAction };
+
+/** Look up only the Gegenkonten named in this proposal, including its split parts. */
+async function proposedAccountLabels(db: Database, accountId: string, input: InputObject) {
+	const parts = Array.isArray(input.splits) ? input.splits : [];
+	const ids = [input, ...parts]
+		.map((part) => part.contraAccountId)
+		.filter((id) => typeof id === 'string');
+	if (!ids.length) return undefined;
+	const rows = await db
+		.select({ id: contraAccounts.id, number: contraAccounts.number, name: contraAccounts.name })
+		.from(contraAccounts)
+		.where(and(eq(contraAccounts.accountId, accountId), inArray(contraAccounts.id, ids)));
+	return Object.fromEntries(rows.map((row) => [row.id, contraAccountLabel(row)]));
+}
 
 const TRUNCATION_HINT =
 	'Ergebnis gekürzt – grenze die Abfrage ein (z. B. nach propertyId, id, year, from/to oder limit).';
@@ -412,6 +429,7 @@ export async function runChatTool(
 			}
 			throw error;
 		}
+		const contraAccountLabels = await proposedAccountLabels(db, caller.user.accountId, validated);
 		const [row] = await db
 			.insert(assistantActions)
 			.values({
@@ -433,7 +451,8 @@ export async function runChatTool(
 					typeof call.input.summary === 'string' && call.input.summary.trim()
 						? call.input.summary.trim().slice(0, 200)
 						: title(operation.description),
-				input: validated
+				input: validated,
+				contraAccountLabels
 			}
 		};
 	}
