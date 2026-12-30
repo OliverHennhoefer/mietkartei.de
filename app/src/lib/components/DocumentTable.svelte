@@ -86,6 +86,7 @@
 	const opened = $derived(
 		documents.find((document) => document.id === page.url.searchParams.get('bearbeiten'))
 	);
+	const originalLinks = $derived(opened && documentLinkVersion(opened));
 </script>
 
 <div class="table-wrap">
@@ -159,7 +160,6 @@
 
 {#if opened}
 	{@const links = describeDocumentLinks(opened, options, omit)}
-	{@const originalLinks = documentLinkVersion(opened)}
 	{#key JSON.stringify([opened.id, originalLinks, opened.category])}
 		<FormDialog
 			title={opened.name}
