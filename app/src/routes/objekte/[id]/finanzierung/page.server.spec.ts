@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { isConflictError } from '#lib/server/db/errors.ts';
 import { listDeadlines } from '#lib/server/deadlines.ts';
-import { listLoans } from '#lib/server/loans.ts';
+import { createLoan, listLoans } from '#lib/server/loans.ts';
 import { loadReturns, saveFinancing } from '#lib/server/returns.ts';
 import {
 	contextA,
@@ -155,7 +155,28 @@ it('links Anschlussfinanzierungen across periods, updates returns and deadlines,
 	expect(ret2022.loanPlans[id].currentPrincipal).toBe(15000000);
 	expect(ret2022.loanPlans[id].remaining).toBeGreaterThan(11500000);
 
-	// Duplicate successor on the same predecessor, cross-property link, and invalid date order are rejected.
+	// Load returns the chain in chronological order with derived refinanced status and successor metadata.
+	expect(await load(routeEvent(db, { params: { id } }))).toMatchObject({
+		loans: [
+			{
+				id: first.id,
+				periodIndex: 0,
+				status: 'refinanced',
+				balance: null,
+				successorId: second.id,
+				successorDate: '2026-01-01',
+				successorBank: 'ING'
+			},
+			{
+				id: second.id,
+				periodIndex: 1,
+				status: 'active',
+				successorId: null
+			}
+		]
+	});
+
+	// Duplicate successor, cross-property link, self-link, date order, and settlement conflicts are rejected.
 	expect(
 		await run(actions.save, {
 			...followupForm,
@@ -168,6 +189,16 @@ it('links Anschlussfinanzierungen across periods, updates returns and deadlines,
 		data: { errors: { replacesLoanId: expect.any(String) } }
 	});
 	expect(
+		await run(actions.save, { ...firstForm, id: first.id, replacesLoanId: first.id })
+	).toMatchObject({ fail: 400, data: { errors: { replacesLoanId: expect.any(String) } } });
+	expect(
+		await run(actions.save, {
+			...followupForm,
+			id: second.id,
+			disbursementDate: '2016-01-01'
+		})
+	).toMatchObject({ fail: 400, data: { errors: { disbursementDate: expect.any(String) } } });
+	expect(
 		await run(actions.save, { ...firstForm, id: first.id, settledDate: '2024-01-01' })
 	).toMatchObject({ fail: 400, data: { errors: { settledDate: expect.any(String) } } });
 	expect(
@@ -179,7 +210,7 @@ it('links Anschlussfinanzierungen across periods, updates returns and deadlines,
 		})
 	).toMatchObject({ fail: 400, data: { errors: { disbursementDate: expect.any(String) } } });
 
-	// Add a third period, then delete the middle period: the third stays linked to the first.
+	// Add a third period, reject turning the chain into a cycle, then delete the middle period.
 	expect(
 		await run(actions.save, {
 			bank: 'Commerzbank',
@@ -193,6 +224,16 @@ it('links Anschlussfinanzierungen across periods, updates returns and deadlines,
 		})
 	).toEqual({ redirect: `/objekte/${id}/finanzierung` });
 	const third = (await listLoans(db, 'a', id)).find((row) => row.replacesLoanId === second.id)!;
+	expect(
+		await run(actions.save, {
+			...firstForm,
+			id: first.id,
+			disbursementDate: '2032-01-01',
+			fixedUntilDate: '2037-01-01',
+			replacesLoanId: third.id
+		})
+	).toMatchObject({ fail: 400, data: { errors: { replacesLoanId: expect.any(String) } } });
+	expect(await run(actions.delete, {})).toMatchObject({ error: 404 });
 	expect(await run(actions.delete, { id: second.id })).toEqual({
 		redirect: `/objekte/${id}/finanzierung`
 	});
@@ -244,6 +285,18 @@ it('supports early settlement without follow-up loan and suppresses reminders', 
 			replacesLoanId: loan.id
 		})
 	).toMatchObject({ fail: 400, data: { errors: { replacesLoanId: expect.any(String) } } });
+	expect(
+		await createLoan(db, contextA, id, {
+			bank: 'Regionalbank',
+			principal: 10000000,
+			annualRate: 3,
+			payment: 60000,
+			disbursementDate: '2024-01-01',
+			fixedUntilDate: '2034-01-01',
+			leadMonths: 6,
+			settledDate: '2023-12-31'
+		})
+	).toMatchObject({ ok: false, reason: 'invalid', field: 'settledDate' });
 	expect(await integrityProblems(db)).toEqual([]);
 });
 

@@ -255,3 +255,9 @@ it('derives loan statuses accurately without settling a loan on fixation expiry 
 		)
 	).toBe('repaid');
 });
+
+it('keeps every loan when grouping malformed cyclic references', () => {
+	const a = { ...loan, id: 'a', replacesLoanId: 'b' };
+	const b = { ...loan, id: 'b', replacesLoanId: 'a' };
+	expect(loanChains([a, b]).map((chain) => chain.map((row) => row.id))).toEqual([['a', 'b']]);
+});
