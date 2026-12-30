@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { isConflictError } from '#lib/server/db/errors.ts';
 import { listDeadlines } from '#lib/server/deadlines.ts';
 import { listLoans } from '#lib/server/loans.ts';
 import { loadReturns, saveFinancing } from '#lib/server/returns.ts';
@@ -243,6 +244,24 @@ it('supports early settlement without follow-up loan and suppresses reminders', 
 			replacesLoanId: loan.id
 		})
 	).toMatchObject({ fail: 400, data: { errors: { replacesLoanId: expect.any(String) } } });
+	expect(await integrityProblems(db)).toEqual([]);
+});
+
+it('rolls back a concurrent settlement and refinancing of the same loan', async () => {
+	const db = await testDatabase();
+	const { propertyId: id } = await seedUnit(db, 'a');
+	const save = (fields: Record<string, string>) =>
+		outcome(() => actions.save(routeEvent(db, { params: { id }, form: fields })));
+	const next = { ...form, disbursementDate: '2034-01-01', fixedUntilDate: '2044-01-01' };
+	await save(form);
+	await save(next);
+	const [first, second] = await listLoans(db, 'a', id);
+	const results = await Promise.allSettled([
+		save({ ...form, id: first.id, settledDate: '2026-01-01' }),
+		save({ ...next, id: second.id, replacesLoanId: first.id })
+	]);
+	expect(results.filter((r) => r.status === 'fulfilled' && 'redirect' in r.value)).toHaveLength(1);
+	expect(results.some((r) => r.status === 'rejected' && isConflictError(r.reason))).toBe(true);
 	expect(await integrityProblems(db)).toEqual([]);
 });
 

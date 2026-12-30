@@ -4,6 +4,7 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { loans } from './db/schema';
+import { invalidLoanDates } from './integrity';
 import { getProperty } from './properties';
 import { assertQuota } from './quotas';
 
@@ -26,6 +27,17 @@ export function listLoans(db: Database, accountId: string, propertyId?: string) 
 }
 
 type StoredLoan = typeof loans.$inferSelect;
+
+// A concurrent save can change either end of a link after validation. Like overlapGuards,
+// copy any invalid row onto its own primary key to roll back the batch as a conflict.
+function guardLoanDates(db: Database, accountId: string, propertyId: string) {
+	const invalid = and(
+		eq(loans.accountId, accountId),
+		eq(loans.propertyId, propertyId),
+		invalidLoanDates()
+	);
+	return db.insert(loans).select(db.select().from(loans).where(invalid));
+}
 
 function validateLoanRelation(
 	existingLoans: readonly StoredLoan[],
@@ -134,6 +146,7 @@ export async function createLoan(
 	};
 	await runBatch(db, [
 		db.insert(loans).values(values),
+		guardLoanDates(db, accountId, propertyId),
 		auditEntry(
 			db,
 			context,
@@ -177,6 +190,7 @@ export async function changeLoan(
 					settledDate: loan.settledDate ?? null
 				})
 				.where(where),
+			guardLoanDates(db, accountId, propertyId),
 			auditEntry(db, context, 'loan', id, 'update', `Darlehen bei ${existing.bank} geändert`)
 		]);
 		return { ok: true };
@@ -199,6 +213,7 @@ export async function changeLoan(
 	}
 	statements.push(
 		db.delete(loans).where(where),
+		guardLoanDates(db, accountId, propertyId),
 		auditEntry(db, context, 'loan', id, 'delete', `Darlehen bei ${existing.bank} gelöscht`)
 	);
 	await runBatch(db, statements);
