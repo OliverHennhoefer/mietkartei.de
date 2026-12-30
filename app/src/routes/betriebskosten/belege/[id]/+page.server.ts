@@ -1,6 +1,4 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { overlap } from '#lib/dates.ts';
-import { leaseTenantName } from '#lib/domain/addressee.ts';
 import { yearOf } from '#lib/domain/operating-costs.ts';
 import { documentErrorMessage } from '#lib/forms/documents.ts';
 import {
@@ -11,6 +9,7 @@ import {
 	parseUnitAmounts
 } from '#lib/forms/operating-costs.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
+import { readUnitAmounts } from '#lib/server/api/cost-item-amounts.ts';
 import { itemSource } from '#lib/server/association-import.ts';
 import { deleteDocument, type DocumentError } from '#lib/server/documents.ts';
 import {
@@ -18,7 +17,6 @@ import {
 	costItemPayments,
 	deleteCostItem,
 	ensureDefaults,
-	getCircle,
 	getCostItem,
 	listCategories,
 	listCircles,
@@ -28,11 +26,11 @@ import {
 	paymentCandidates,
 	recordPayment,
 	replaceUnitAmounts,
+	splitUnits,
 	unlinkPayment,
 	updateCostItem
 } from '#lib/server/operating-costs.ts';
-import { listLeases } from '#lib/server/leases.ts';
-import { listProperties, listUnits } from '#lib/server/properties.ts';
+import { listProperties } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import { costItemFailure, itemPage, parseCostItemForm, storeReceipt } from '../save.server';
 import type { Actions, PageServerLoad } from './$types';
@@ -41,62 +39,6 @@ async function itemOf(locals: App.Locals, costItemId: string) {
 	const item = await getCostItem(locals.db, requireAccount(locals), costItemId);
 	if (!item) error(404, costItemMessages.missing);
 	return item;
-}
-
-/**
- * The units a direct key splits over: those of the item's circle, else all of the property. A
- * unit that changed tenants or stood empty in the item's period lists its leases of the period,
- * for the Messdienst's amounts per Nutzer (§ 9b HeizKV).
- */
-async function splitUnits(
-	locals: App.Locals,
-	item: {
-		propertyId: string;
-		billingCircleId: string | null;
-		periodStart: string;
-		periodEnd: string;
-	}
-) {
-	const accountId = requireAccount(locals);
-	const [allUnits, allLeases] = await Promise.all([
-		listUnits(locals.db, accountId, item.propertyId),
-		listLeases(locals.db, accountId)
-	]);
-	const circle = item.billingCircleId
-		? await getCircle(locals.db, accountId, item.billingCircleId)
-		: undefined;
-	const units = circle ? allUnits.filter((unit) => circle.unitIds.includes(unit.id)) : allUnits;
-	const period = { start: item.periodStart, end: item.periodEnd };
-	return units.map((unit) => {
-		const leases = allLeases
-			.filter(
-				(lease) =>
-					lease.unitId === unit.id || lease.extraUnits.some((extra) => extra.id === unit.id)
-			)
-			.flatMap((lease) => {
-				const range = overlap(period, {
-					start: lease.startDate,
-					end: lease.endDate ?? '9999-12-31'
-				});
-				return range ? [{ lease, range }] : [];
-			})
-			.sort((a, b) => a.range.start.localeCompare(b.range.start));
-		const whole =
-			leases.length === 1 &&
-			leases[0].range.start === period.start &&
-			leases[0].range.end === period.end;
-		return {
-			...unit,
-			leases: whole
-				? []
-				: leases.map(({ lease, range }) => ({
-						id: lease.id,
-						tenants: leaseTenantName(lease.tenants),
-						start: range.start,
-						end: range.end
-					}))
-		};
-	});
 }
 
 const documentErrors: DocumentError[] = ['too-large', 'empty', 'unknown-link', 'quota'];
@@ -117,7 +59,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			listBankAccounts(locals.db, accountId)
 		]);
 	const direct = item.keyKind === 'direct';
-	const units = direct ? await splitUnits(locals, item) : [];
+	const units = direct ? await splitUnits(locals.db, accountId, item) : [];
 	const unitAmounts = direct ? await listUnitAmounts(locals.db, accountId, item.id) : [];
 	// Set by a save whose receipt file was refused (see itemPage).
 	const receiptError = documentErrors.find(
@@ -145,11 +87,16 @@ export const actions: Actions = {
 	update: async ({ request, locals, params }) => {
 		const accountId = requireAccount(locals);
 		await itemOf(locals, params.id);
-		const parsed = await parseCostItemForm(locals.db, accountId, await request.formData());
+		const form = await request.formData();
+		const parsed = await parseCostItemForm(locals.db, accountId, form);
 		if (!parsed.ok) return fail(400, { form: 'item' as const, ...parsed.failure });
 		const { input, receipt, values } = parsed.parsed;
 		const context = auditContext(locals);
-		const updated = await updateCostItem(locals.db, context, params.id, input);
+		const amounts = readUnitAmounts(form);
+		if (amounts === null) {
+			return fail(400, { form: 'item' as const, ...costItemFailure('unknown-unit', values) });
+		}
+		const updated = await updateCostItem(locals.db, context, params.id, input, amounts);
 		if (!updated.ok) {
 			if (updated.reason === 'missing') error(404, costItemMessages.missing);
 			return fail(400, { form: 'item' as const, ...costItemFailure(updated.reason, values) });
@@ -164,10 +111,10 @@ export const actions: Actions = {
 		if (item.keyKind !== 'direct') {
 			return fail(400, {
 				form: 'amounts' as const,
-				refused: 'Beträge je Einheit gibt es nur bei einem Schlüssel „Beträge je Einheit“.'
+				refused: costItemMessages['not-direct']
 			});
 		}
-		const units = await splitUnits(locals, item);
+		const units = await splitUnits(locals.db, requireAccount(locals), item);
 		const result = parseUnitAmounts(
 			await request.formData(),
 			units.map((unit) => ({ unitId: unit.id, leaseIds: unit.leases.map((lease) => lease.id) }))

@@ -306,6 +306,20 @@ describe('belege/[id]', () => {
 		expect((await getCostItem(db, 'a', itemId))!.receipts).toEqual([]);
 	});
 
+	it('refuses malformed amounts even when the update action is posted directly', async () => {
+		const direct = (await listKeys(db, 'a')).find((key) => key.kind === 'direct')!;
+		const before = await getCostItem(db, 'a', itemId);
+		for (const unitAmounts of ['{', 'null', '[{"unitId":"x","amount":false}]', pdf()]) {
+			expect(
+				await act('update', fields({ allocationKeyId: direct.id, unitAmounts }))
+			).toMatchObject({
+				fail: 400,
+				data: { form: 'item', errors: { allocationKeyId: expect.any(String) } }
+			});
+		}
+		expect(await getCostItem(db, 'a', itemId)).toEqual(before);
+	});
+
 	it('splits per unit only for an item with the direct key', async () => {
 		expect(await act('amounts', { [`amount-${unitId}`]: '100,00' })).toMatchObject({
 			fail: 400,
