@@ -3,7 +3,7 @@ import { ZipPassThrough } from 'fflate';
 import { formatDate, today } from '../dates';
 import type { PdfColumn } from '../domain/letters';
 import { periodLabel, type PropertyItem } from '../domain/statement';
-import { formatCents } from '../money';
+import { formatCents, proRata } from '../money';
 import type { Database } from './db';
 import { selectInChunks } from './db/batch';
 import { documents } from './db/schema';
@@ -144,6 +144,11 @@ export async function receiptPackage(
 		}
 		// A separate portion (e.g. heating electricity) refers back to the original invoice.
 		const receipt = item.receiptId ? undefined : item.receipt;
+		const adjusted =
+			receipt && item.total !== proRata(receipt.amount, receipt.periodDays, receipt.days);
+		const costCell = adjusted
+			? `${formatCents(item.total)}\n${item.co2?.fromStock ? 'davon verbraucht' : 'Teilbetrag'}`
+			: formatCents(item.total);
 		tableRows.push([
 			number,
 			...(showReceipts
@@ -159,7 +164,7 @@ export async function receiptPackage(
 						receipt ? `${receipt.periodDays} von ${receipt.days}` : ''
 					]
 				: [item.description, item.categoryName]),
-			formatCents(item.total),
+			costCell,
 			item.receiptId
 				? `siehe Beleg ${items.findIndex((other) => other.itemId === item.receiptId) + 1}`
 				: item.opening

@@ -1,5 +1,5 @@
 import { formatDate, type IsoDate } from '../dates';
-import { formatCents } from '../money';
+import { formatCents, proRata } from '../money';
 import type { LetterAppendix, PdfTable } from './letters';
 import type { CostLine, LeaseStatement, StatementReceipt } from './statement';
 
@@ -16,6 +16,9 @@ export type CostTableLabels = {
 	receiptIntro: (start: string, end: string) => string;
 	receiptColumns: [string, string, string, string, string, string];
 	days: (receipt: StatementReceipt) => string;
+	agreedShare: string;
+	consumedPart: string;
+	partialAmount: string;
 };
 
 const german: CostTableLabels = {
@@ -38,7 +41,10 @@ const german: CostTableLabels = {
 		'Kosten im Zeitraum',
 		'Ihr Anteil'
 	],
-	days: ({ periodDays, days }) => `${periodDays} von ${days}`
+	days: ({ periodDays, days }) => `${periodDays} von ${days}`,
+	agreedShare: 'vereinbarter Anteil',
+	consumedPart: 'davon verbraucht',
+	partialAmount: 'Teilbetrag'
 };
 
 type CostTableFormat = {
@@ -179,6 +185,15 @@ export function statementCostTables(
 			const receipt = line.receipt!;
 			const name = receipt.description ?? line.description;
 			const key = allocation(line, !!translation);
+			const costInPeriod = sum(parts, 'itemTotal');
+			const adjusted = costInPeriod !== proRata(receipt.amount, receipt.periodDays, receipt.days);
+			const note = adjusted
+				? line.association?.agreed
+					? labels.agreedShare
+					: parts.some((part) => part.co2?.fromStock)
+						? labels.consumedPart
+						: labels.partialAmount
+				: null;
 			return [
 				lines(
 					parts.map(category).join(' / '),
@@ -188,7 +203,7 @@ export function statementCostTables(
 				`${date(receipt.start)} – ${date(receipt.end)}`,
 				money(receipt.amount),
 				labels.days(receipt),
-				money(sum(parts, 'itemTotal')),
+				lines(money(costInPeriod), note),
 				money(sum(parts, 'amount'))
 			];
 		})

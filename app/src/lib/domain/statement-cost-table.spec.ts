@@ -281,6 +281,107 @@ describe('statement cost breakdown', () => {
 		expect(tables(appendicesOf(letter)[1].blocks)[0].rows).toHaveLength(6);
 	});
 
+	it('labels receipt rows whose period cost differs from the day-prorated invoice amount', () => {
+		const input = house();
+		const [tax] = input.items;
+		input.categories.push({
+			id: 'heizung',
+			name: 'Heizung',
+			betrkvItem: 4,
+			allocable: true,
+			consumptionBased: true
+		});
+		input.keys.push({
+			id: 'heat',
+			name: 'Heizung 70/30',
+			kind: 'mixed',
+			meterKind: 'heat',
+			heatedArea: false,
+			consumptionPercent: 70,
+			shares: []
+		});
+		input.items = [
+			{ ...tax, id: 'tax-1', description: 'Grundsteuer Q1' },
+			{ ...tax, id: 'tax-2', description: 'Grundsteuer Q2' },
+			{
+				...tax,
+				id: 'weg-agreed',
+				categoryId: 'hausmeister',
+				description: 'Hauswart WEG',
+				amount: 72000,
+				association: {
+					total: 720000,
+					key: 'MEA',
+					keyShare: 100,
+					keyTotal: 1000,
+					agreed: { key: 'Wohnfläche', keyTotal: 1000, keyShare: 50 }
+				}
+			},
+			{
+				...tax,
+				id: 'oil-delivery',
+				categoryId: 'heizung',
+				allocationKeyId: 'heat',
+				description: 'Heizöl Lieferung',
+				amount: 100001,
+				fuel: 'oil',
+				co2Kg: 2660,
+				co2Cost: 12000
+			}
+		];
+		input.heating = JSON.stringify([
+			{
+				name: 'Ölheizung',
+				circleId: '',
+				source: 'oil',
+				heatKey: 'heat',
+				waterKey: '',
+				totalKwh: '',
+				method: 'none',
+				meterId: '',
+				waterKwh: '',
+				volume: '',
+				temperature: '',
+				reason: '',
+				heatingValue: '10',
+				opening: [],
+				closing: '500',
+				bills: [{ itemId: 'oil-delivery', role: 'fuel', quantity: '1000', date: '2025-02-13' }]
+			}
+		]);
+		input.meters.push(
+			...input.units.map((unit) => ({
+				id: `heat-${unit.id}`,
+				unitId: unit.id,
+				kind: 'heat' as const,
+				unit: 'kWh',
+				installedAt: null,
+				removedAt: null,
+				readings: [
+					{ readAt: '2025-01-01', value: 0, estimated: false },
+					{ readAt: '2025-12-31', value: 1000, estimated: false }
+				]
+			}))
+		);
+		const computed = computeStatement(input, { today });
+		expect(computed.property.warnings.filter((w) => w.blocking)).toEqual([]);
+		const letter = statementLetter(
+			approveLease(computed.leases.find((entry) => entry.leaseId === 'dg')!, today)
+		);
+		const [, receipts, , englishReceipts] = appendicesOf(letter);
+		const deRows = tables(receipts.blocks)[0].rows;
+		const enRows = tables(englishReceipts.blocks)[0].rows;
+		const deWeg = deRows.find((row) => row[0].includes('Hauswart WEG'))!;
+		const enWeg = enRows.find((row) => row[0].includes('Hauswart WEG'))!;
+		const deOil = deRows.find((row) => row[0].includes('Heizöl Lieferung'))!;
+		const enOil = enRows.find((row) => row[0].includes('Heizöl Lieferung'))!;
+		expect(deWeg[4]).toBe(`${formatCents(36000)}\nvereinbarter Anteil`);
+		expect(enWeg[4]).toBe('€360.00\nagreed share');
+		expect(deOil[2]).toBe(formatCents(100001));
+		expect(deOil[4]).toBe(`${formatCents(50001)}\ndavon verbraucht`);
+		expect(enOil[4]).toBe('€500.01\nconsumed part');
+	});
+
 	it('reprints both languages identically for earlier version 2 approvals with full grouping keys', () => {
 		const input = house();
 		const current = tenant(input);

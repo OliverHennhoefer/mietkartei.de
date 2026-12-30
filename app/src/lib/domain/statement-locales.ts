@@ -171,7 +171,10 @@ const en: StatementLocale = {
 			'Cost in period',
 			'Your share'
 		],
-		days: ({ periodDays, days }) => `${periodDays} of ${days}`
+		days: ({ periodDays, days }) => `${periodDays} of ${days}`,
+		agreedShare: 'agreed share',
+		consumedPart: 'consumed part',
+		partialAmount: 'partial amount'
 	},
 	ownHeatingContract:
 		'You operate your heating under a direct supply contract. Gas or heat is billed directly by your supplier and is not part of this statement.',
