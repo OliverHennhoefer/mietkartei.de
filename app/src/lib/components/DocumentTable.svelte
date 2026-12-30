@@ -11,6 +11,7 @@
 	import {
 		canInline,
 		describeDocumentLinks,
+		documentLinkVersion,
 		documentTypeLabel,
 		formatFileSize,
 		linkKindLabels,
@@ -158,7 +159,8 @@
 
 {#if opened}
 	{@const links = describeDocumentLinks(opened, options, omit)}
-	{#key opened.id}
+	{@const originalLinks = documentLinkVersion(opened)}
+	{#key JSON.stringify([opened.id, originalLinks, opened.category])}
 		<FormDialog
 			title={opened.name}
 			action={opened.draft ? undefined : assignAction}
@@ -195,6 +197,8 @@
 			</dl>
 			{#if assignAction && !opened.draft}
 				<div class="assign form-wide">
+					<input type="hidden" name="originalLinks" value={originalLinks} />
+					<input type="hidden" name="originalCategory" value={opened.category ?? ''} />
 					<DocumentCategoryField value={opened.category} />
 					{#each selects as select (select.kind)}
 						<Field label={linkKindLabels[select.kind]}>

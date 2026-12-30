@@ -385,6 +385,18 @@ describe('storeDocument with an id of the caller', () => {
 });
 
 describe('updateDocumentLinks', () => {
+	it('checks the previous category inside the write batch when two requests race', async () => {
+		const id = await store(contextA, {});
+		const attempts = await Promise.all(
+			['Vertrag', 'Beleg'].map((category) => updateDocumentLinks(db, contextA, id, {}, category))
+		);
+		expect(attempts).toContainEqual({ ok: true });
+		expect(attempts).toContainEqual({ ok: false, reason: 'stale' });
+		expect(await getDocument(db, 'a', id)).toMatchObject({
+			category: attempts[0].ok ? 'Vertrag' : 'Beleg'
+		});
+	});
+
 	it('replaces the links and refuses rows of another account', async () => {
 		const { propertyId } = await seedUnit(db, 'a');
 		const id = await store(contextA, {});
