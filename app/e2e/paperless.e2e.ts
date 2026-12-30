@@ -57,8 +57,12 @@ test('a self-hosted owner imports a tagged Paperless PDF only once', async ({ pa
 		await expect(page.getByLabel('Paperless-Tag')).toHaveValue('7');
 		await expect(page.getByLabel('API-Token')).toHaveValue('');
 		const grab = page.getByRole('button', { name: 'Dokumente holen' });
+		const category = page.getByLabel('Dokumentart (optional)');
+		await category.fill('Rechnung');
 		await grab.click();
 		await expect(page.getByText('1 neu übernommen · 0 bereits vorhanden')).toBeVisible();
+		await expect(category).toHaveValue('Rechnung');
+		await category.fill('Mietvertrag');
 		await grab.click();
 		await expect(page.getByText('0 neu übernommen · 1 bereits vorhanden')).toBeVisible();
 		const next = page.getByRole('button', { name: 'Nächste Seite holen' });
@@ -75,6 +79,14 @@ test('a self-hosted owner imports a tagged Paperless PDF only once', async ({ pa
 		await expect(page.getByText('Die Verbindung wurde getrennt.', { exact: false })).toBeVisible();
 		await page.goto('/dokumente?unassigned=1');
 		await expect(page.getByText('Mietbeleg.pdf', { exact: true })).toBeVisible();
+		const row = page.getByRole('row').filter({ hasText: 'Mietbeleg.pdf' });
+		await expect(row).toContainText('Rechnung');
+		await row.getByRole('link', { name: 'Mietbeleg.pdf' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Mietbeleg.pdf' });
+		await dialog.getByLabel('Dokumentart (optional)').fill('Wartungsrechnung');
+		await dialog.getByRole('button', { name: 'Speichern' }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(row).toContainText('Wartungsrechnung');
 	} finally {
 		fake.close();
 	}

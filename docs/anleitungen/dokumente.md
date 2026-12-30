@@ -11,14 +11,17 @@ Den unterschriebenen Mietvertrag brauchst du später bei der Wohnung, die Rechnu
 
 1. Öffne **Dokumente → Dokument hochladen** und wähle eine Datei mit höchstens 10 MB.
 2. Gib ihr auf Wunsch einen Namen wie „Übergabe EG links, März 2026“. Lässt du das Feld leer, bleibt der Dateiname stehen.
-3. Wähle die passende Verknüpfung, zum Beispiel den Mietvertrag für EG links. Mit **Keine Verknüpfung** kannst du die Zuordnung offenlassen.
-4. Klicke auf **Hochladen**. In der Spalte **Verknüpft mit** siehst du, wohin die Datei gehört.
+3. Wähle eine **Dokumentart** aus den Vorschlägen oder trage selbst eine ein, etwa „Wartungsrechnung“. Das Feld ist freiwillig.
+4. Wähle die passende Verknüpfung, zum Beispiel den Mietvertrag für EG links. Mit **Keine Verknüpfung** kannst du die Zuordnung offenlassen.
+5. Klicke auf **Hochladen**. In der Spalte **Verknüpft mit** siehst du, wohin die Datei gehört.
 
 Kennst du den Mietvertrag bereits, kannst du die Datei auch direkt in dessen Reiter **Dokumente** hochladen.
 
 ## Dateien wiederfinden und zuordnen
 
-Filtere unter **Dokumente** etwa nach Objekt oder Mietvertrag. Mit **Nur nicht zugeordnete** findest du Dateien, die noch auf ihre Zuordnung warten. Klicke auf den Dateinamen, prüfe die Verknüpfungen und speichere die Auswahl. Eine falsche Zuordnung kannst du hier auch ändern.
+Unter **Dokumente** zeigt die Spalte **Art** bei einem Scan wie „Immobilie_xy_001.pdf“ die eingetragene Dokumentart über dem Dateiformat. Klicke auf **Art**, um danach zu sortieren. Zum Ändern oder Entfernen klickst du auf den Dateinamen, bearbeitest das Feld **Dokumentart** und speicherst. Der Dateiname und bestehende Freigaben bleiben dabei erhalten. Im Mieterportal ist die Dokumentart nicht sichtbar.
+
+Filtere etwa nach Objekt oder Mietvertrag. Mit **Nur nicht zugeordnete** findest du Dateien, die noch auf ihre Zuordnung warten, auch wenn sie schon eine Dokumentart haben. Klicke auf den Dateinamen, prüfe die Verknüpfungen und speichere die Auswahl. Eine falsche Zuordnung kannst du hier auch ändern.
 
 Für eine Rechnung wählst du **Rechnungen im Belegeingang prüfen**. Vergleiche die erkannten Angaben mit dem Original. Erst wenn du den [Beleg übernimmst](nebenkostenabrechnung.md#belegeingang-fur-rechnungen), kannst du ihn in der Abrechnung verwenden.
 
@@ -32,9 +35,10 @@ Diese Verbindung gibt es für den Kontoinhaber einer selbst gehosteten Installat
 
 1. Öffne **Einstellungen → Paperless-ngx**. Gib die freigegebene Basisadresse ohne `/api` und das API-Token aus dem Paperless-Profil ein. Wähle **Verbindung testen und speichern**.
 2. Wähle den **Paperless-Tag**. Unter **Neue Dokumente ablegen unter** bestimmst du, ob die PDFs im Posteingang oder direkt bei einem Objekt, Mietvertrag oder Mieter landen.
-3. Klicke auf **Dokumente holen**. Pro Seite übernimmt mietkartei bis zu zehn PDFs mit jeweils höchstens 10 MB. Mit **Nächste Seite holen** fährst du fort.
+3. Enthält der Tag zum Beispiel nur Rechnungen, wähle **Rechnung** als **Dokumentart** für die neuen PDFs. Bei unterschiedlichen Dokumenten lass das Feld leer und trage die Art später einzeln unter **Dokumente** ein.
+4. Klicke auf **Dokumente holen**. Pro Seite übernimmt mietkartei bis zu zehn PDFs mit jeweils höchstens 10 MB. Mit **Nächste Seite holen** fährst du fort.
 
-Du startest jeden Import selbst. In Paperless bleiben Originale und Tags unverändert. An der Adresse und der Dokumentnummer erkennt mietkartei bereits importierte PDFs. Ein erneuter Abruf ändert ihre Zuordnung nicht. Verwende für dieselbe Datei nur einen Importweg, damit du sie nicht zusätzlich von Hand hochlädst.
+Du startest jeden Import selbst. In Paperless bleiben Originale und Tags unverändert. An der Adresse und der Dokumentnummer erkennt mietkartei bereits importierte PDFs. Bei einem erneuten Abruf behalten sie ihre Dokumentart und Zuordnung. Verwende für dieselbe Datei nur einen Importweg, damit du sie nicht zusätzlich von Hand hochlädst.
 
 ## Verbindung trennen oder umziehen
 

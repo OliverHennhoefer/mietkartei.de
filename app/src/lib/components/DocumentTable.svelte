@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import DocumentCategoryField from './DocumentCategoryField.svelte';
 	import DocumentLink from './DocumentLink.svelte';
 	import Field from './Field.svelte';
 	import FormDialog from './FormDialog.svelte';
@@ -28,6 +29,7 @@
 	type Row = DocumentLinkIds & {
 		id: string;
 		name: string;
+		category: string | null;
 		mimeType: string;
 		size: number;
 		createdAt: Date;
@@ -71,7 +73,7 @@
 	}
 	const sort = new TableSort<Row>({
 		name: byText((document) => document.name),
-		type: byText((document) => documentTypeLabel(document.mimeType)),
+		type: byText((document) => document.category ?? documentTypeLabel(document.mimeType)),
 		size: byNumber((document) => document.size),
 		created: byDate((document) => document.createdAt),
 		links: byText((document) =>
@@ -104,7 +106,14 @@
 					<td>
 						<a href={withDocument(document.id)} data-sveltekit-reset="false">{document.name}</a>
 					</td>
-					<td>{documentTypeLabel(document.mimeType)}</td>
+					<td>
+						{#if document.category}
+							<div class="category">{document.category}</div>
+							<span class="muted small">{documentTypeLabel(document.mimeType)}</span>
+						{:else}
+							{documentTypeLabel(document.mimeType)}
+						{/if}
+					</td>
 					<td class="num">{formatFileSize(document.size)}</td>
 					<td>{formatDateTime(document.createdAt)}</td>
 					<td>
@@ -160,7 +169,11 @@
 		>
 			<input type="hidden" name="documentId" value={opened.id} />
 			<dl class="details">
-				<dt>Art</dt>
+				{#if (!assignAction || opened.draft) && opened.category}
+					<dt>Dokumentart</dt>
+					<dd>{opened.category}</dd>
+				{/if}
+				<dt>Dateiformat</dt>
 				<dd>{documentTypeLabel(opened.mimeType)}, {formatFileSize(opened.size)}</dd>
 				<dt>Hochgeladen</dt>
 				<dd>{formatDateTime(opened.createdAt)}</dd>
@@ -182,6 +195,7 @@
 			</dl>
 			{#if assignAction && !opened.draft}
 				<div class="assign form-wide">
+					<DocumentCategoryField value={opened.category} />
 					{#each selects as select (select.kind)}
 						<Field label={linkKindLabels[select.kind]}>
 							<select name={select.kind}>
@@ -201,6 +215,10 @@
 {/if}
 
 <style>
+	.category {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
 	.assign {
 		display: grid;
 		gap: 0.75rem;

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Alert from '#lib/components/Alert.svelte';
+	import DocumentCategoryField from '#lib/components/DocumentCategoryField.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import type { PageProps } from './$types';
@@ -108,6 +109,12 @@
 					{#each form.tags as tag (tag.id)}<option value={tag.id}>{tag.name}</option>{/each}
 				</select>
 			</Field>
+			{#key tagId}
+				<DocumentCategoryField
+					value={summary?.tagId === tagId ? form?.category : null}
+					hint="Gilt für alle neuen PDFs dieser Auswahl. Bei gemischten Dokumenten kannst du die Art später unter Dokumente einzeln eintragen."
+				/>
+			{/key}
 			<Field label="Neue Dokumente ablegen unter">
 				<select name="destination">
 					<option value="">Posteingang</option>

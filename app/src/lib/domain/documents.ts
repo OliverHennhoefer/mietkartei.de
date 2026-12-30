@@ -3,6 +3,18 @@
 
 const oneDecimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 
+export const MAX_DOCUMENT_CATEGORY = 60;
+
+/** Categories are short, single-line labels. An empty field is stored as null. */
+export function validDocumentCategory(value: string) {
+	return (
+		value.length > 0 &&
+		value.length <= MAX_DOCUMENT_CATEGORY &&
+		value === value.trim() &&
+		!/\p{Cc}/u.test(value)
+	);
+}
+
 /** `1536` → `1,5 KB`: bytes below 1 KB, kilobytes below 1 MB, else megabytes, one decimal. */
 export function formatFileSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes}\u00a0B`;

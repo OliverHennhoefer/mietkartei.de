@@ -1026,6 +1026,7 @@ An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 | `id`               | text                 |          |                                                                                                |
 | `accountId`        | text                 | yes      | References `accounts.id`.                                                                      |
 | `name`             | text                 | yes      |                                                                                                |
+| `category`         | text                 |          | A local label for the kind of document, independent of the file name and its links.            |
 | `mimeType`         | text                 | yes      |                                                                                                |
 | `size`             | integer              | yes      |                                                                                                |
 | `storageKey`       | text                 | yes      |                                                                                                |

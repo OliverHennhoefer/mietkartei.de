@@ -156,6 +156,7 @@ describe('documentRow', () => {
 			id: 'd1',
 			accountId: 'a',
 			name: 'Mietvertrag.pdf',
+			category: 'Mietvertrag',
 			mimeType: 'application/pdf',
 			size: 1234,
 			storageKey: 'a/d1',
@@ -180,6 +181,7 @@ describe('documentRow', () => {
 		expect(documentRow(document)).toEqual({
 			id: 'd1',
 			name: 'Mietvertrag.pdf',
+			category: 'Mietvertrag',
 			mimeType: 'application/pdf',
 			size: 1234,
 			createdAt,

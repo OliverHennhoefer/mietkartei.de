@@ -150,6 +150,7 @@ export async function storeDocument(
 	context: AuditContext,
 	input: {
 		name: string;
+		category?: string | null;
 		mimeType: string;
 		bytes: Uint8Array;
 		links?: DocumentLinks;
@@ -204,6 +205,7 @@ export async function storeDocument(
 				id,
 				accountId,
 				name,
+				category: input.category,
 				mimeType,
 				size,
 				storageKey: key,
@@ -336,7 +338,8 @@ export async function updateDocumentLinks(
 	db: Database,
 	context: AuditContext,
 	documentId: string,
-	links: Omit<DocumentLinks, 'taskId' | 'equipmentId'>
+	links: Omit<DocumentLinks, 'taskId' | 'equipmentId'>,
+	category?: string | null
 ): Promise<
 	| { ok: true }
 	| { ok: false; reason: 'missing' | 'unknown-link' | 'property-locked' | 'draft-locked' }
@@ -344,14 +347,11 @@ export async function updateDocumentLinks(
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
 	if (document.receiptDraft !== null) return { ok: false, reason: 'draft-locked' };
-	// Saving the same assignment must keep existing receipt grants.
-	if (
-		linkTables.every(
-			([key]) => key === 'taskId' || key === 'equipmentId' || document[key] === (links[key] ?? null)
-		)
-	) {
-		return { ok: true };
-	}
+	// A category is local metadata. Editing it must keep existing receipt grants and links.
+	const sameLinks = linkTables.every(
+		([key]) => key === 'taskId' || key === 'equipmentId' || document[key] === (links[key] ?? null)
+	);
+	if (sameLinks && (category === undefined || category === document.category)) return { ok: true };
 	// A maintenance record belongs with its property even when edited from the inbox.
 	if (document.propertyId !== (links.propertyId ?? null)) {
 		if (document.equipmentId) return { ok: false, reason: 'property-locked' };
@@ -363,7 +363,7 @@ export async function updateDocumentLinks(
 			if (task?.equipmentId) return { ok: false, reason: 'property-locked' };
 		}
 	}
-	if (!(await linksBelongToAccount(db, context.accountId, links))) {
+	if (!sameLinks && !(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
 	const costItemChanged = document.costItemId !== (links.costItemId ?? null);
@@ -383,14 +383,18 @@ export async function updateDocumentLinks(
 				)
 		),
 		// A receipt approved for a particular statement line must never follow a reassignment.
-		db
-			.delete(statementReceiptShares)
-			.where(
-				and(
-					eq(statementReceiptShares.accountId, context.accountId),
-					eq(statementReceiptShares.documentId, documentId)
-				)
-			),
+		...(sameLinks
+			? []
+			: [
+					db
+						.delete(statementReceiptShares)
+						.where(
+							and(
+								eq(statementReceiptShares.accountId, context.accountId),
+								eq(statementReceiptShares.documentId, documentId)
+							)
+						)
+				]),
 		...(document.propertyId !== (links.propertyId ?? null)
 			? [
 					db
@@ -406,20 +410,25 @@ export async function updateDocumentLinks(
 			: []),
 		db
 			.update(documents)
-			.set({
-				propertyId: links.propertyId ?? null,
-				unitId: links.unitId ?? null,
-				leaseId: links.leaseId ?? null,
-				tenantId: links.tenantId ?? null,
-				costItemId: links.costItemId ?? null,
-				expenseId: links.expenseId ?? null,
-				...(costItemChanged ? { invoiceKey: null, invoiceNumber: null } : {}),
-				// Decided on the row as it is at the update, so a share in the meantime cannot follow
-				// the document to another lease.
-				sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`,
-				handoverId: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.handoverId} end`,
-				...(document.propertyId !== (links.propertyId ?? null) ? { letterBatchId: null } : {})
-			})
+			.set(
+				sameLinks
+					? { category }
+					: {
+							category,
+							propertyId: links.propertyId ?? null,
+							unitId: links.unitId ?? null,
+							leaseId: links.leaseId ?? null,
+							tenantId: links.tenantId ?? null,
+							costItemId: links.costItemId ?? null,
+							expenseId: links.expenseId ?? null,
+							...(costItemChanged ? { invoiceKey: null, invoiceNumber: null } : {}),
+							// Decided on the row as it is at the update, so a share in the meantime cannot follow
+							// the document to another lease.
+							sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`,
+							handoverId: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.handoverId} end`,
+							...(document.propertyId !== (links.propertyId ?? null) ? { letterBatchId: null } : {})
+						}
+			)
 			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
 		auditEntry(
 			db,
@@ -427,7 +436,9 @@ export async function updateDocumentLinks(
 			'document',
 			documentId,
 			'update',
-			`Zuordnung von Dokument ${document.name} geändert`
+			sameLinks
+				? `Dokumentart von ${document.name} geändert`
+				: `Zuordnung von Dokument ${document.name} geändert`
 		)
 	];
 	try {

@@ -1,3 +1,4 @@
+import { MAX_DOCUMENT_CATEGORY, validDocumentCategory } from '../domain/documents';
 import {
 	MAX_ACCOUNT_DOCUMENT_BYTES,
 	MAX_ACCOUNT_DOCUMENTS,
@@ -16,12 +17,27 @@ export type DocumentUploadInput = {
 	file: File;
 	/** The name shown in lists and used as the file name of the download. */
 	name: string;
+	category: string | null;
 	propertyId: string | null;
 	leaseId: string | null;
 	tenantId: string | null;
 };
 
 const MAX_MEGABYTES = Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024);
+
+/** Only an explicitly empty field clears a category. Older assignment forms omit it. */
+export function parseDocumentCategory(form: FormData) {
+	const entry = form.get('category');
+	if (entry === null) return { ok: true, category: undefined } as const;
+	if (typeof entry === 'string') {
+		const category = entry.trim() || null;
+		if (!category || validDocumentCategory(category)) return { ok: true, category } as const;
+	}
+	return {
+		ok: false,
+		message: `Gib die Dokumentart in einer Zeile mit höchstens ${MAX_DOCUMENT_CATEGORY} Zeichen ein.`
+	} as const;
+}
 
 export function parseDocumentUpload(form: FormData): ParseResult<DocumentUploadInput> {
 	const parser = new FormParser<DocumentUploadInput>(form);
@@ -34,10 +50,20 @@ export function parseDocumentUpload(form: FormData): ParseResult<DocumentUploadI
 		file = parser.file('file', { required: true, maxBytes: MAX_DOCUMENT_BYTES });
 	}
 	const name = documentName(parser.optionalText('name', MAX_DOCUMENT_NAME), file?.name ?? '');
+	const result = parseDocumentCategory(form);
+	if (!result.ok) parser.fail('category', result.message);
+	const category = parser.raw('category') || null;
 	const propertyId = parser.id('propertyId', { required: false });
 	const leaseId = parser.id('leaseId', { required: false });
 	const tenantId = parser.id('tenantId', { required: false });
-	return parser.result(() => ({ file: file as File, name, propertyId, leaseId, tenantId }));
+	return parser.result(() => ({
+		file: file as File,
+		name,
+		category,
+		propertyId,
+		leaseId,
+		tenantId
+	}));
 }
 
 /**

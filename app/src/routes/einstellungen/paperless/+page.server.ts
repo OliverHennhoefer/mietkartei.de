@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { DEMO, HOSTED } from '$app/env/private';
 import { leaseTenantName } from '#lib/domain/addressee.ts';
 import { personName } from '#lib/format.ts';
+import { parseDocumentCategory } from '#lib/forms/documents.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { leaseLabel, listLeases } from '#lib/server/leases.ts';
 import { connect, disconnect, importPage, paperlessSettings } from '#lib/server/paperless/index.ts';
@@ -66,6 +67,8 @@ export const actions: Actions = {
 			error(400, 'Paperless ist nicht eingerichtet.');
 		const form = await request.formData();
 		const destination = String(form.get('destination') ?? '');
+		const parsed = parseDocumentCategory(form);
+		if (!parsed.ok) return fail(400, { message: parsed.message });
 		if (
 			destination &&
 			!(await destinations(locals.db, accountId)).some((option) => option.value === destination)
@@ -77,9 +80,10 @@ export const actions: Actions = {
 				url: String(form.get('url') ?? ''),
 				tagId: Number(form.get('tagId')),
 				page: Number(form.get('page') ?? 1),
+				category: parsed.category,
 				links: destination ? { [field]: id } : {}
 			});
-			return { ...result, destination };
+			return { ...result, destination, category: parsed.category };
 		} catch (cause) {
 			if (cause instanceof PaperlessError) return fail(400, { message: cause.message });
 			throw cause;

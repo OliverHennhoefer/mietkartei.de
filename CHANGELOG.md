@@ -12,6 +12,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Neu
 
+- Unter **Dokumente** siehst du auch bei einem Scan mit automatisch vergebenem Dateinamen, ob es sich etwa um eine Rechnung oder einen Mietvertrag handelt. Die **Dokumentart** kannst du beim Hochladen, beim Import aus Paperless-ngx oder später für eine einzelne Datei eintragen. Danke an [@JutPie](https://github.com/JutPie) für den Vorschlag ([#646](https://github.com/OliverHennhoefer/mietkartei.de/issues/646)).
 - Unter **Objekte → Eigentümerprofile** kannst du als Kontoinhaber Profile schon vor dem ersten Objekt anlegen und zentral bearbeiten. Für jedes Jahr siehst du die Objekte und Anteile je Person. Löschen kannst du ein Profil nur, wenn es in keinem Jahr einem Objekt zugeordnet ist. Danke an [@timokas](https://github.com/timokas) für den Vorschlag und die Beispiele zur Verwaltung mehrerer Objekte ([#638](https://github.com/OliverHennhoefer/mietkartei.de/issues/638)).
 - Über **REST-API und MCP** kannst du beim Anlegen und Ändern eines Belegs mit dem Umlageschlüssel **Beträge je Einheit** die Beträge mitgeben und wieder auslesen. Bei einem Mieterwechsel kannst du die Beträge des Messdienstes je Mietvertrag angeben. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Beispiel zum Mieterwechsel ([#630](https://github.com/OliverHennhoefer/mietkartei.de/issues/630)).
 

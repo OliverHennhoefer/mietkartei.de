@@ -3,6 +3,7 @@ import { MAX_DOCUMENT_BYTES } from '../server/documents';
 import {
 	documentErrorMessage,
 	documentName,
+	parseDocumentCategory,
 	parseDocumentFilter,
 	parseDocumentId,
 	parseDocumentUpload
@@ -22,6 +23,7 @@ describe('parseDocumentUpload', () => {
 			data: {
 				file,
 				name: 'Mietvertrag unterschrieben.pdf',
+				category: null,
 				propertyId: 'p1',
 				leaseId: 'l1',
 				tenantId: null
@@ -42,7 +44,7 @@ describe('parseDocumentUpload', () => {
 		expect(missing).toEqual({
 			ok: false,
 			errors: { file: 'Bitte wähle eine Datei aus.' },
-			values: { name: 'x', propertyId: '', leaseId: '', tenantId: '' }
+			values: { name: 'x', category: '', propertyId: '', leaseId: '', tenantId: '' }
 		});
 
 		// What a browser sends when no file is chosen: a file without a name.
@@ -78,6 +80,30 @@ describe('parseDocumentUpload', () => {
 			name: 'Höchstens 200 Zeichen.',
 			leaseId: 'Ungültige Auswahl.'
 		});
+	});
+});
+
+describe('parseDocumentCategory', () => {
+	it('distinguishes an omitted field, an explicit clear and a short label', () => {
+		expect(parseDocumentCategory(formDataOf({}))).toEqual({ ok: true, category: undefined });
+		expect(parseDocumentCategory(formDataOf({ category: '  ' }))).toEqual({
+			ok: true,
+			category: null
+		});
+		expect(parseDocumentCategory(formDataOf({ category: '  Übergabe OG  ' }))).toEqual({
+			ok: true,
+			category: 'Übergabe OG'
+		});
+		expect(parseDocumentCategory(formDataOf({ category: 'x'.repeat(60) })).ok).toBe(true);
+	});
+
+	it('rejects invalid labels before accepting the upload', () => {
+		for (const category of ['x'.repeat(61), 'erste\nzweite', pdf()]) {
+			expect(parseDocumentUpload(formDataOf({ file: pdf(), category }))).toMatchObject({
+				ok: false,
+				errors: { category: expect.stringContaining('60 Zeichen') }
+			});
+		}
 	});
 });
 

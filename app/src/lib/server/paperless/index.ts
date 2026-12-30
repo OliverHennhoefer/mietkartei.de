@@ -89,7 +89,13 @@ export async function disconnect(db: Database, context: AuditContext) {
 export async function importPage(
 	db: Database,
 	context: AuditContext,
-	input: { url: string; tagId: number; page: number; links: DocumentLinks }
+	input: {
+		url: string;
+		tagId: number;
+		page: number;
+		links: DocumentLinks;
+		category?: string | null;
+	}
 ) {
 	const { accountId } = context;
 	const { tagId, page, links } = input;
@@ -128,7 +134,7 @@ export async function importPage(
 			const result = await storeDocument(
 				db,
 				context,
-				{ name, mimeType: 'application/pdf', bytes, links },
+				{ name, category: input.category, mimeType: 'application/pdf', bytes, links },
 				{
 					withDocument: (documentId) => [
 						db.insert(imports).values({ documentId, accountId, instanceHash, externalId: id })

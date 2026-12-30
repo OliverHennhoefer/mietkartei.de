@@ -136,6 +136,28 @@ describe('dokumente', () => {
 });
 
 describe('dokumente inbox', () => {
+	it('edits the category independently from the file and its assignment', async () => {
+		await run(actions.upload, { form: { file: pdf('scan.pdf'), category: ' Rechnung ' } });
+		const [scan] = await documents('/dokumente?unassigned=1');
+		expect(scan).toMatchObject({ name: 'scan.pdf', category: 'Rechnung' });
+		const assign = (values: Record<string, string>) =>
+			run(actions.assign, { form: { documentId: scan.id, ...values } });
+		expect(await assign({ category: 'x'.repeat(61), propertyId })).toMatchObject({ fail: 400 });
+		expect(await documents('/dokumente?unassigned=1')).toMatchObject([{ category: 'Rechnung' }]);
+		expect(await assign({ category: ' Anschreiben ' })).toEqual({ redirect: '/dokumente' });
+		expect(await documents('/dokumente?unassigned=1')).toMatchObject([{ category: 'Anschreiben' }]);
+		await assign({ propertyId });
+		expect(await documents()).toMatchObject([{ propertyId, category: 'Anschreiben' }]);
+		await assign({ leaseId, propertyId, category: 'Mietvertrag' });
+		expect(await documents()).toMatchObject([
+			{ name: 'scan.pdf', leaseId, propertyId, category: 'Mietvertrag' }
+		]);
+		await assign({ leaseId, propertyId, category: '' });
+		expect(await documents()).toMatchObject([
+			{ name: 'scan.pdf', leaseId, propertyId, category: null }
+		]);
+	});
+
 	it('shows the documents linked to nothing and assigns one, back to the filtered list', async () => {
 		await run(actions.upload, { form: { file: pdf('Rechnung.pdf') } });
 		await run(actions.upload, { form: { file: pdf(), propertyId } });
