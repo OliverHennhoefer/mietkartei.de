@@ -184,6 +184,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[viewingSlots.lettingId, 'delete']
 		]
 	],
+	[loans, [[loans.replacesLoanId, 'clear']]],
 	[
 		meters,
 		[

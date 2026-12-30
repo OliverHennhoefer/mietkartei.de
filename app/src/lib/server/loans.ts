@@ -4,8 +4,14 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { loans } from './db/schema';
+import { invalidLoanDates } from './integrity';
 import { getProperty } from './properties';
 import { assertQuota } from './quotas';
+
+export type LoanMutationResult =
+	| { ok: true }
+	| { ok: false; reason: 'missing' }
+	| { ok: false; reason: 'invalid'; field: keyof Loan; message: string };
 
 export function listLoans(db: Database, accountId: string, propertyId?: string) {
 	return db
@@ -20,21 +26,139 @@ export function listLoans(db: Database, accountId: string, propertyId?: string) 
 		.orderBy(loans.disbursementDate, loans.bank);
 }
 
+type StoredLoan = typeof loans.$inferSelect;
+
+// A concurrent save can change either end of a link after validation. Like overlapGuards,
+// copy any invalid row onto its own primary key to roll back the batch as a conflict.
+function guardLoanDates(db: Database, accountId: string, propertyId: string) {
+	const invalid = and(
+		eq(loans.accountId, accountId),
+		eq(loans.propertyId, propertyId),
+		invalidLoanDates()
+	);
+	return db.insert(loans).select(db.select().from(loans).where(invalid));
+}
+
+function validateLoanRelation(
+	existingLoans: readonly StoredLoan[],
+	loanId: string | null,
+	loan: Loan
+): { field: keyof Loan; message: string } | null {
+	const replacesLoanId = loan.replacesLoanId ?? null;
+	const settledDate = loan.settledDate ?? null;
+	if (settledDate && settledDate < loan.disbursementDate) {
+		return {
+			field: 'settledDate',
+			message: 'Das Ablösedatum darf nicht vor der Auszahlung liegen.'
+		};
+	}
+	if (replacesLoanId !== null) {
+		if (loanId !== null && replacesLoanId === loanId) {
+			return {
+				field: 'replacesLoanId',
+				message: 'Ein Darlehen kann sich nicht selbst ablösen.'
+			};
+		}
+		const predecessor = existingLoans.find((row) => row.id === replacesLoanId);
+		if (!predecessor) {
+			return {
+				field: 'replacesLoanId',
+				message: 'Das abzulösende Darlehen wurde nicht gefunden.'
+			};
+		}
+		if (predecessor.settledDate !== null) {
+			return {
+				field: 'replacesLoanId',
+				message: 'Ein vorzeitig abgelöstes Darlehen kann keine Anschlussfinanzierung erhalten.'
+			};
+		}
+		const otherSuccessor = existingLoans.find(
+			(row) => row.replacesLoanId === replacesLoanId && row.id !== loanId
+		);
+		if (otherSuccessor) {
+			return {
+				field: 'replacesLoanId',
+				message: 'Für dieses Darlehen besteht bereits eine Anschlussfinanzierung.'
+			};
+		}
+		if (loan.disbursementDate <= predecessor.disbursementDate) {
+			return {
+				field: 'disbursementDate',
+				message:
+					'Die Anschlussfinanzierung muss nach der Auszahlung des vorherigen Darlehens beginnen.'
+			};
+		}
+		if (loanId !== null) {
+			const byId = new Map(existingLoans.map((row) => [row.id, row]));
+			let cursor: string | null = predecessor.replacesLoanId;
+			while (cursor) {
+				if (cursor === loanId) {
+					return {
+						field: 'replacesLoanId',
+						message: 'Ein Darlehen kann nicht eine eigene Anschlussfinanzierung ablösen.'
+					};
+				}
+				cursor = byId.get(cursor)?.replacesLoanId ?? null;
+			}
+		}
+	}
+	if (loanId !== null) {
+		const successor = existingLoans.find((row) => row.replacesLoanId === loanId);
+		if (successor) {
+			if (settledDate !== null) {
+				return {
+					field: 'settledDate',
+					message:
+						'Ein Darlehen mit Anschlussfinanzierung kann nicht zusätzlich vorzeitig abgelöst werden.'
+				};
+			}
+			if (loan.disbursementDate >= successor.disbursementDate) {
+				return {
+					field: 'disbursementDate',
+					message: 'Die Auszahlung muss vor dem Beginn der Anschlussfinanzierung liegen.'
+				};
+			}
+		}
+	}
+	return null;
+}
+
 export async function createLoan(
 	db: Database,
 	context: AuditContext,
 	propertyId: string,
 	loan: Loan
-) {
+): Promise<LoanMutationResult> {
 	const { accountId } = context;
-	if (!(await getProperty(db, accountId, propertyId))) return false;
+	if (!(await getProperty(db, accountId, propertyId))) return { ok: false, reason: 'missing' };
+	const existingLoans = await listLoans(db, accountId, propertyId);
+	const problem = validateLoanRelation(existingLoans, null, loan);
+	if (problem) return { ok: false, reason: 'invalid', ...problem };
 	await assertQuota(db, accountId, 'loans');
 	const id = crypto.randomUUID();
+	const values = {
+		...loan,
+		replacesLoanId: loan.replacesLoanId ?? null,
+		settledDate: loan.settledDate ?? null,
+		id,
+		accountId,
+		propertyId
+	};
 	await runBatch(db, [
-		db.insert(loans).values({ ...loan, id, accountId, propertyId }),
-		auditEntry(db, context, 'loan', id, 'create', `Darlehen bei ${loan.bank} angelegt`)
+		db.insert(loans).values(values),
+		guardLoanDates(db, accountId, propertyId),
+		auditEntry(
+			db,
+			context,
+			'loan',
+			id,
+			'create',
+			values.replacesLoanId
+				? `Anschlussfinanzierung bei ${loan.bank} angelegt`
+				: `Darlehen bei ${loan.bank} angelegt`
+		)
 	]);
-	return true;
+	return { ok: true };
 }
 
 /** Null removes only the plan. Booked payments and the tax certificate stay untouched. */
@@ -44,24 +168,54 @@ export async function changeLoan(
 	propertyId: string,
 	id: string,
 	loan: Loan | null
-) {
+): Promise<LoanMutationResult> {
+	const { accountId } = context;
 	const where = and(
-		eq(loans.accountId, context.accountId),
+		eq(loans.accountId, accountId),
 		eq(loans.propertyId, propertyId),
 		eq(loans.id, id)
 	);
-	const [existing] = await db.select({ bank: loans.bank }).from(loans).where(where);
-	if (!existing) return false;
-	await runBatch(db, [
-		loan ? db.update(loans).set(loan).where(where) : db.delete(loans).where(where),
-		auditEntry(
-			db,
-			context,
-			'loan',
-			id,
-			loan ? 'update' : 'delete',
-			`Darlehen bei ${existing.bank} ${loan ? 'geändert' : 'gelöscht'}`
-		)
-	]);
-	return true;
+	const existingLoans = await listLoans(db, accountId, propertyId);
+	const existing = existingLoans.find((row) => row.id === id);
+	if (!existing) return { ok: false, reason: 'missing' };
+	if (loan) {
+		const problem = validateLoanRelation(existingLoans, id, loan);
+		if (problem) return { ok: false, reason: 'invalid', ...problem };
+		await runBatch(db, [
+			db
+				.update(loans)
+				.set({
+					...loan,
+					replacesLoanId: loan.replacesLoanId ?? null,
+					settledDate: loan.settledDate ?? null
+				})
+				.where(where),
+			guardLoanDates(db, accountId, propertyId),
+			auditEntry(db, context, 'loan', id, 'update', `Darlehen bei ${existing.bank} geändert`)
+		]);
+		return { ok: true };
+	}
+	const successor = existingLoans.find((row) => row.replacesLoanId === id);
+	const statements = [];
+	if (successor) {
+		const successorWhere = and(
+			eq(loans.accountId, accountId),
+			eq(loans.propertyId, propertyId),
+			eq(loans.id, successor.id)
+		);
+		// Release the predecessor's unique replaces_loan_id slot before re-linking the successor to it.
+		if (existing.replacesLoanId !== null) {
+			statements.push(db.update(loans).set({ replacesLoanId: null }).where(where));
+		}
+		statements.push(
+			db.update(loans).set({ replacesLoanId: existing.replacesLoanId }).where(successorWhere)
+		);
+	}
+	statements.push(
+		db.delete(loans).where(where),
+		guardLoanDates(db, accountId, propertyId),
+		auditEntry(db, context, 'loan', id, 'delete', `Darlehen bei ${existing.bank} gelöscht`)
+	);
+	await runBatch(db, statements);
+	return { ok: true };
 }
