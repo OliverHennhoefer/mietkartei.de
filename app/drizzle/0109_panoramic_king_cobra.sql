@@ -1,0 +1,1 @@
+ALTER TABLE `leases` ADD `letter_language` text DEFAULT 'de' NOT NULL;

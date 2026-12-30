@@ -301,6 +301,13 @@ export const terminatedByParties = ['tenant', 'landlord'] as const;
 export type TerminatedBy = (typeof terminatedByParties)[number];
 
 /**
+ * Language of generated letters for a lease. German (`de`) is always the legally binding original;
+ * any other language appends a translation with the same figures.
+ */
+export const letterLanguages = ['de', 'en'] as const;
+export type LetterLanguage = (typeof letterLanguages)[number];
+
+/**
  * Mietvertrag: a lease for one main unit (plus extra units in lease_units). The rent and persons
  * columns hold the initial values; the values valid on a day come from rent_changes and
  * lease_persons. Amounts in euro cents.
@@ -353,6 +360,8 @@ export const leases = sqliteTable(
 		indexBaseValue: real('index_base_value'),
 		/** The base year (= 100) of indexBaseValue; a proposal needs VPI values of the same year. */
 		indexBaseYear: text('index_base_year').notNull().default('2020'),
+		/** Language for generated letters; `de` prints German only, others append a translation. */
+		letterLanguage: text('letter_language', { enum: letterLanguages }).notNull().default('de'),
 		notes: text('notes'),
 		/**
 		 * Legacy addressing only: the tenant named unless all parties share a surname. If absent

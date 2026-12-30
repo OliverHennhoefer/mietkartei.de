@@ -346,6 +346,7 @@ export async function loadStatementInput(
 		endDate: lease.endDate,
 		operatingCostModel: lease.operatingCostModel,
 		heatingCostModel: lease.heatingCostModel,
+		letterLanguage: lease.letterLanguage,
 		ledgerStart: lease.ledgerStart,
 		unitIds: [
 			...(unitIdSet.has(lease.unitId) ? [lease.unitId] : []),

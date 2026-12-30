@@ -5,6 +5,7 @@ import { unitKinds } from '../../units';
 import {
 	heatingCostModels,
 	leaseKinds,
+	letterLanguages,
 	operatingCostModels,
 	propertyKinds,
 	rentModels,
@@ -112,6 +113,10 @@ const leaseTermFields: Record<string, ActionField> = {
 	indexBaseMonth: month('For an indexed rent: the month of the base index value.'),
 	indexBaseValue: number('For an indexed rent: the consumer price index of that month.', 0),
 	indexBaseYear: text('For an indexed rent: the base year of the index (default 2020).', 4),
+	letterLanguage: oneOf(
+		letterLanguages,
+		'Language of generated letters: de (German only, default) or en (German with an English translation).'
+	),
 	notes: text('Notes.', 2000)
 };
 

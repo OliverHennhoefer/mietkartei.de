@@ -35,6 +35,7 @@ import type {
 	Fuel,
 	HeatingCostModel,
 	LeaseKind,
+	LetterLanguage,
 	MeterKind,
 	OperatingCostModel,
 	RentChargeKind,
@@ -152,6 +153,8 @@ export type StatementLease = {
 	endDate: IsoDate | null;
 	operatingCostModel: OperatingCostModel;
 	heatingCostModel: HeatingCostModel;
+	/** Language of generated letters; omitted or `de` prints German only. */
+	letterLanguage?: LetterLanguage;
 	ledgerStart: IsoDate | null;
 	/** The main unit and the extra units, as far as they belong to the property. */
 	unitIds: string[];
@@ -434,6 +437,8 @@ export type LeaseStatement = {
 	heatingNotes?: string[];
 	leaseId: string;
 	leaseKind: LeaseKind;
+	/** Language for generated letters; absent or `de` prints German only. */
+	letterLanguage?: LetterLanguage;
 	/** Lease already ended when computed. Absent on older frozen statements. */
 	endedOn?: IsoDate;
 	/** The landlord explicitly approved this recipient after the lease ended. */
@@ -2518,6 +2523,9 @@ export function computeStatement(
 			}),
 			leaseId: lease.id,
 			leaseKind: lease.kind,
+			...(lease.letterLanguage && lease.letterLanguage !== 'de'
+				? { letterLanguage: lease.letterLanguage }
+				: {}),
 			endedOn: lease.endDate && lease.endDate < today ? lease.endDate : undefined,
 			property: {
 				name: input.property.name,

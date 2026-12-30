@@ -21,6 +21,7 @@
 		heatingCostModelLabels,
 		heatingCostValueLabels,
 		leaseKindLabels,
+		letterLanguageLabels,
 		operatingCostModelLabels,
 		operatingCostValueLabels,
 		rentModelLabels,
@@ -155,6 +156,10 @@
 					lease.indexBaseValue
 				)} (Basisjahr {lease.indexBaseYear}){/if}
 		</dd>
+	{/if}
+	{#if lease.letterLanguage !== 'de'}
+		<dt>Sprache für Schreiben</dt>
+		<dd>{letterLanguageLabels[lease.letterLanguage]}</dd>
 	{/if}
 	{#if lease.notes}
 		<dt>Notizen</dt>

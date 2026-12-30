@@ -74,6 +74,7 @@ describe('parseLease', () => {
 			indexBaseYear: '2015',
 			terminatedAt: '2027-09-30',
 			terminatedBy: 'tenant',
+			letterLanguage: 'en',
 			notes: 'Büro im EG, Stellplätze inklusive.'
 		});
 		expect(result).toEqual({
@@ -101,6 +102,7 @@ describe('parseLease', () => {
 				indexBaseYear: '2015',
 				terminatedAt: '2027-09-30',
 				terminatedBy: 'tenant',
+				letterLanguage: 'en',
 				notes: 'Büro im EG, Stellplätze inklusive.'
 			}
 		});
@@ -132,9 +134,20 @@ describe('parseLease', () => {
 				indexBaseYear: '2020',
 				terminatedAt: null,
 				terminatedBy: null,
+				letterLanguage: 'de',
 				notes: null
 			}
 		});
+	});
+
+	it('preserves letterLanguage on partial lease edits', () => {
+		const initial = parse({ letterLanguage: 'en' });
+		expect(initial.ok).toBe(true);
+		if (!initial.ok) return;
+		const edited = parseLeaseEdit(formDataOf({ ...minimal, notes: 'Updated' }), initial.data);
+		expect(edited.ok).toBe(true);
+		if (!edited.ok) return;
+		expect(edited.data.letterLanguage).toBe('en');
 	});
 
 	it('stores no operating cost prepayment when operating costs are included in the rent', () => {
@@ -415,6 +428,7 @@ describe('parseLeaseEdit', () => {
 				heatingCostModel: 'flat',
 				rentDueDay: 1,
 				ledgerStart: '2026-01-01',
+				letterLanguage: 'de',
 				notes: 'geändert'
 			}
 		});

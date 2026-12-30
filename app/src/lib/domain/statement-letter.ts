@@ -9,7 +9,8 @@ import { sha256Hex } from '../encoding';
 import { formatArea, formatNumber, personName, pluralize } from '../format';
 import { taxReliefLabels, taxReliefParagraphs } from '../labels';
 import { formatCents } from '../money';
-import type { Letter, LetterBlock, PdfTable } from './letters';
+import type { Letter, LetterAppendix, LetterBlock, PdfTable } from './letters';
+import { translatedStatementAppendix, translationFor } from './statement-locales';
 import {
 	balanceLabel,
 	changeLabel,
@@ -280,6 +281,22 @@ export function statementLetter(statement: LeaseStatement): Letter {
 				]
 			: [];
 
+	const translation = translationFor(statement.letterLanguage);
+	const checkAppendix: LetterAppendix = {
+		title: 'Anlage: Prüfprotokoll',
+		blocks: [
+			{
+				paragraph: 'Diese Abrechnung wurde vor dem Versand auf die folgenden Punkte geprüft.'
+			},
+			{
+				table: {
+					columns: [{ label: 'Prüfpunkt', width: 0.28 }, { label: 'Ergebnis' }],
+					rows: checkRows(statement)
+				}
+			}
+		]
+	};
+
 	return {
 		sender: lines(
 			landlord.name,
@@ -289,6 +306,7 @@ export function statementLetter(statement: LeaseStatement): Letter {
 		recipient,
 		date,
 		subject: `${statementSubject(statement)} – ${property.name}, ${unitNames}`,
+		...(translation ? { pageFooter: 'numeric' as const } : {}),
 		paragraphs: [],
 		blocks: [
 			...intro.map((paragraph) => ({ paragraph })),
@@ -307,23 +325,13 @@ export function statementLetter(statement: LeaseStatement): Letter {
 			{
 				paragraph:
 					'Die Belege können Sie nach Absprache einsehen. Einwendungen gegen diese Abrechnung teilen Sie uns bitte innerhalb von zwölf Monaten nach Zugang mit (§ 556 Abs. 3 BGB).'
-			}
+			},
+			...(translation ? [{ paragraph: translation.germanNotice }] : [])
 		],
 		closing: ['Mit freundlichen Grüßen', '', landlord.name],
-		appendix: {
-			title: 'Anlage: Prüfprotokoll',
-			blocks: [
-				{
-					paragraph: 'Diese Abrechnung wurde vor dem Versand auf die folgenden Punkte geprüft.'
-				},
-				{
-					table: {
-						columns: [{ label: 'Prüfpunkt', width: 0.28 }, { label: 'Ergebnis' }],
-						rows: checkRows(statement)
-					}
-				}
-			]
-		}
+		...(translation
+			? { appendices: [checkAppendix, translatedStatementAppendix(statement, translation)] }
+			: { appendix: checkAppendix })
 	};
 }
 

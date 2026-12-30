@@ -5,6 +5,7 @@
 		heatingCostModelLabels,
 		heatingCostValueLabels,
 		leaseKindLabels,
+		letterLanguageLabels,
 		operatingCostModelLabels,
 		operatingCostValueLabels,
 		rentModelLabels,
@@ -15,6 +16,7 @@
 	import type {
 		HeatingCostModel,
 		LeaseKind,
+		LetterLanguage,
 		OperatingCostModel,
 		RentModel,
 		TerminatedBy
@@ -62,6 +64,7 @@
 	const rentModels = Object.keys(rentModelLabels) as RentModel[];
 	const operatingCostModels = Object.keys(operatingCostModelLabels) as OperatingCostModel[];
 	const heatingCostModels = Object.keys(heatingCostModelLabels) as HeatingCostModel[];
+	const letterLanguages = Object.keys(letterLanguageLabels) as LetterLanguage[];
 	const terminatedByParties = Object.keys(terminatedByLabels) as TerminatedBy[];
 
 	const tenantOptions = $derived(
@@ -569,7 +572,20 @@
 		</FormSection>
 	{/if}
 
-	<FormSection title="Notizen">
+	<FormSection title="Schreiben und Notizen">
+		<Field
+			label="Sprache für Schreiben"
+			error={errors.letterLanguage}
+			hint="Die deutsche Fassung bleibt immer enthalten und maßgeblich; eine weitere Sprache wird der Betriebskostenabrechnung als Übersetzung angehängt."
+		>
+			<select name="letterLanguage" aria-invalid={invalid('letterLanguage')}>
+				{#each letterLanguages as lang (lang)}
+					<option value={lang} selected={(values.letterLanguage || 'de') === lang}>
+						{letterLanguageLabels[lang]}
+					</option>
+				{/each}
+			</select>
+		</Field>
 		<div class="form-wide">
 			<Field label="Notizen (optional)" error={errors.notes}>
 				<textarea name="notes" aria-invalid={invalid('notes')}>{values.notes ?? ''}</textarea>
