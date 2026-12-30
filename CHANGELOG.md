@@ -9,16 +9,15 @@ Hier steht, was sich von Version zu Version an mietkartei ändert. Das Format fo
 Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt und Inkompatibel. Was noch in keiner Version steckt, sammelt sich unter „Unveröffentlicht“.
 
 ## [Unveröffentlicht]
+### Geändert
+
+- Eine unter **Objekte → Steuer** eingetragene **Eigennutzung** zählt in der **Auswertung** weder als Leerstand noch als entgangene Kaltmiete. Objektliste, Karte, Einheiten, REST-API und MCP weisen die Eigennutzung gesondert aus. **Neuvermietung** und **Aufgaben** schlagen die Einheit erst wieder ab dem Tag nach Ende der Eigennutzung vor, sofern sie dann frei ist. Steuerberechnung, Mietkonto und Betriebskostenabrechnung bleiben unverändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und die Rechenbeispiele ([#637](https://github.com/OliverHennhoefer/mietkartei.de/issues/637), [#644](https://github.com/OliverHennhoefer/mietkartei.de/pull/644)).
 
 ### Neu
 
 - Über **MCP und REST-API** kannst du einen Bankumsatz auf zwei bis vier Gegenkonten oder Kategorien aufteilen, etwa eine Darlehensrate auf Zinsen und Tilgung. Alle Teilbuchungen bleiben mit dem Umsatz verknüpft. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und das Beispiel ([#624](https://github.com/OliverHennhoefer/mietkartei.de/issues/624), [#627](https://github.com/OliverHennhoefer/mietkartei.de/pull/627)).
 - Bei **Eigentumswohnungen** kannst du am Beleg zusätzlich zum WEG-Schlüssel den im Mietvertrag vereinbarten Umlageschlüssel hinterlegen. Die Betriebskostenabrechnung nutzt den vereinbarten Anteil, der Hausgeld-Abgleich weiterhin den Betrag des Verwalters. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#632](https://github.com/OliverHennhoefer/mietkartei.de/issues/632), [#634](https://github.com/OliverHennhoefer/mietkartei.de/pull/634)).
 - Im **Mietvertrag** kannst du unter **Schreiben und Notizen** eine englische Übersetzung der Betriebskostenabrechnung auswählen. Die deutsche Fassung bleibt maßgeblich. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#633](https://github.com/OliverHennhoefer/mietkartei.de/issues/633), [#635](https://github.com/OliverHennhoefer/mietkartei.de/pull/635)).
-
-### Geändert
-
-- **Eigennutzung zählt nicht mehr als Leerstand:** Einheiten mit eingetragener Eigennutzung (unter **Objekte → Steuer**) fallen in der **Auswertung** aus Leerstandstagen, Leerstandsquote und entgangener Kaltmiete heraus, erscheinen in der **Objektliste**, auf der **Objektkarte**, in der **Einheitenübersicht** sowie über REST-API/MCP (`vacantUnits`, `selfUsedUnits`, `selfUsed`) als selbst genutzt statt als Leerstand und werden unter **Neuvermietung** und **Aufgaben** nicht mehr vorgeschlagen. Endet die Eigennutzung, zählt die Einheit ab dem Folgetag wieder wie bisher. Steuerübersicht, Mietkonto und Nebenkostenabrechnung bleiben unverändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#637](https://github.com/OliverHennhoefer/mietkartei.de/issues/637)).
 
 ## [0.23.0] - 2026-12-29
 
