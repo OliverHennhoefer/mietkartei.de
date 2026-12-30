@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, inArray, notExists } from 'drizzle-orm';
 import { nameKey, type CoOwnerInput, type ShareInput } from '../forms/ownership';
-import { FULL_SHARE, type OwnershipShare } from '../domain/ownership';
+import { FULL_SHARE, sharesInYear, type OwnershipShare } from '../domain/ownership';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { insertInChunks, runBatch } from './db/batch';
-import { coOwners, propertyShares } from './db/schema';
+import { coOwners, properties, propertyShares } from './db/schema';
 import { getProperty } from './properties';
 import { assertQuota } from './quotas';
 
@@ -68,6 +68,63 @@ export async function listCoOwners(db: Database, accountId: string) {
 		.orderBy(asc(coOwners.name));
 }
 
+function profileNames(db: Database, accountId: string) {
+	return db
+		.select({ id: coOwners.id, name: coOwners.name })
+		.from(coOwners)
+		.where(eq(coOwners.accountId, accountId))
+		.orderBy(asc(coOwners.name));
+}
+
+/** Only the profile open for editing needs its bank and tax details. */
+export async function getCoOwner(db: Database, accountId: string, id: string) {
+	const [profile] = await db
+		.select({
+			id: coOwners.id,
+			name: coOwners.name,
+			iban: coOwners.iban,
+			taxNumber: coOwners.taxNumber,
+			datevAdvisorNumber: coOwners.datevAdvisorNumber,
+			datevClientNumber: coOwners.datevClientNumber
+		})
+		.from(coOwners)
+		.where(and(eq(coOwners.accountId, accountId), eq(coOwners.id, id)));
+	return profile ?? null;
+}
+
+export type CoOwnerProfile = NonNullable<Awaited<ReturnType<typeof getCoOwner>>>;
+
+/** Each property changes hands independently. Select its whole distribution before grouping by owner. */
+export async function coOwnerOverview(db: Database, accountId: string, year: number) {
+	const [profiles, history, buildings] = await Promise.all([
+		profileNames(db, accountId),
+		ownershipHistory(db, accountId),
+		db
+			.select({ id: properties.id, name: properties.name, archivedAt: properties.archivedAt })
+			.from(properties)
+			.where(eq(properties.accountId, accountId))
+			.orderBy(asc(properties.name), asc(properties.createdAt))
+	]);
+	const used = new Set(history.map((row) => row.coOwnerId));
+	const byProperty = Map.groupBy(history, (row) => row.propertyId);
+	const shares = buildings.flatMap(({ id, name, archivedAt }) =>
+		sharesInYear(byProperty.get(id) ?? [], year).map(({ coOwnerId, basisPoints, fromYear }) => ({
+			coOwnerId,
+			propertyId: id,
+			name,
+			archived: !!archivedAt,
+			basisPoints,
+			fromYear
+		}))
+	);
+	const byOwner = Map.groupBy(shares, (row) => row.coOwnerId);
+	return profiles.map((profile) => ({
+		...profile,
+		used: used.has(profile.id),
+		shares: byOwner.get(profile.id) ?? []
+	}));
+}
+
 function change(accountId: string, propertyId: string, year: number) {
 	return and(
 		eq(propertyShares.accountId, accountId),
@@ -97,10 +154,7 @@ export async function saveShares(
 		return 'invalid';
 	const where = change(accountId, propertyId, year);
 	const [profiles, previous] = await Promise.all([
-		db
-			.select({ id: coOwners.id, name: coOwners.name })
-			.from(coOwners)
-			.where(eq(coOwners.accountId, accountId)),
+		profileNames(db, accountId),
 		db.select({ id: propertyShares.id }).from(propertyShares).where(where)
 	]);
 	const ids = new Set(profiles.map((profile) => profile.id));
@@ -173,31 +227,39 @@ export async function removeShares(
 	return true;
 }
 
-export async function updateCoOwner(
+/** A new profile has no shares until assigned on a property's ownership page. */
+export async function saveCoOwner(
 	db: Database,
 	context: AuditContext,
-	id: string,
+	id: string | null,
 	input: CoOwnerInput
 ) {
 	const { accountId } = context;
-	const profiles = await db
-		.select({ id: coOwners.id, name: coOwners.name })
-		.from(coOwners)
-		.where(eq(coOwners.accountId, accountId));
-	if (!profiles.some((profile) => profile.id === id)) return 'missing';
+	const profiles = await profileNames(db, accountId);
+	if (id !== null && !profiles.some((profile) => profile.id === id)) return 'missing';
 	if (
 		profiles.some((profile) => profile.id !== id && nameKey(profile.name) === nameKey(input.name))
 	)
 		return 'duplicate';
 	const { advisorNumber, clientNumber, ...fields } = input;
+	const values = { ...fields, datevAdvisorNumber: advisorNumber, datevClientNumber: clientNumber };
+	if (id === null) {
+		await assertQuota(db, accountId, 'coOwners');
+		const profileId = crypto.randomUUID();
+		await runBatch(db, [
+			db.insert(coOwners).values({ ...values, id: profileId, accountId }),
+			auditEntry(db, context, 'co_owner', profileId, 'create', 'Eigentümerprofil angelegt')
+		]);
+		return { id: profileId };
+	}
 	await runBatch(db, [
 		db
 			.update(coOwners)
-			.set({ ...fields, datevAdvisorNumber: advisorNumber, datevClientNumber: clientNumber })
+			.set(values)
 			.where(and(eq(coOwners.id, id), eq(coOwners.accountId, accountId))),
 		auditEntry(db, context, 'co_owner', id, 'update', 'Eigentümerprofil geändert')
 	]);
-	return 'saved';
+	return { id };
 }
 
 /** A profile is unused only when no property references it, including earlier years. */
