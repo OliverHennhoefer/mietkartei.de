@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Objekte → Eigentümerprofile** kannst du als Kontoinhaber Profile schon vor dem ersten Objekt anlegen und zentral bearbeiten. Für jedes Jahr siehst du die Objekte und Anteile je Person. Löschen kannst du ein Profil nur, wenn es in keinem Jahr einem Objekt zugeordnet ist. Danke an [@timokas](https://github.com/timokas) für den Vorschlag und die Beispiele zur Verwaltung mehrerer Objekte ([#638](https://github.com/OliverHennhoefer/mietkartei.de/issues/638)).
+
 ## [0.23.0] - 2026-12-30
 
 ### Neu
