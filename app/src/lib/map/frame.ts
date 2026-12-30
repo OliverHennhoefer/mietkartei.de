@@ -10,6 +10,7 @@ export type MapProperty = {
 	position: number[] | null;
 	unitCount?: number;
 	vacantUnits?: number;
+	selfUsedUnits?: number;
 	/** Latitude and longitude for the interactive street map, where it is set up. */
 	location?: { lat: number; lon: number } | null;
 	facts?: MapFacts | null;

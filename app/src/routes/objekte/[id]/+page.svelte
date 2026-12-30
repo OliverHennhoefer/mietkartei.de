@@ -51,8 +51,12 @@
 				</div>
 				<div class="occupancy">
 					{#if unit.occupancies.length === 0}
-						<Badge tone="warning">Leerstand</Badge>
-						<a href="/vertraege/neu?unitId={unit.id}">Mietvertrag anlegen</a>
+						{#if unit.selfUsed}
+							<Badge tone="info">Selbst genutzt</Badge>
+						{:else}
+							<Badge tone="warning">Leerstand</Badge>
+							<a href="/vertraege/neu?unitId={unit.id}">Mietvertrag anlegen</a>
+						{/if}
 					{:else}
 						{#each unit.occupancies as occupancy (occupancy.leaseId)}
 							<a href="/vertraege/{occupancy.leaseId}">

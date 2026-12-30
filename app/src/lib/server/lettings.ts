@@ -24,6 +24,7 @@ import {
 	type ProofKey,
 	type SelfDisclosure
 } from '../domain/applicants';
+import type { TaxSelfUse } from '../domain/tax-allocation';
 import { personName } from '../format';
 import type { ApplicantInput, LettingInput } from '../forms/lettings';
 import { formatCents, formatCentsPlain } from '../money';
@@ -42,8 +43,9 @@ import {
 	units,
 	type ApplicantStatus
 } from './db/schema';
-import { listLeases } from './leases';
+import { isActive, listLeases } from './leases';
 import type { Report } from './pdf';
+import { listSelfUse } from './properties';
 import { assertQuota } from './quotas';
 
 // Neuvermietung: the landlord offers a unit that is or becomes free, collects Mietinteressenten
@@ -133,18 +135,24 @@ export type LettingTermsDefaults = {
 	securityDeposit: number;
 };
 
-/**
- * The terms a new letting of the unit starts with: the current rent of its latest lease as the
- * unit's main unit, free from the day after that lease ends. Zero without a lease.
- */
+/** Do not offer the day after a lease ends if the owner takes over the unit that day. */
+export function availableAfterLease(endDate: IsoDate, selfUse: readonly TaxSelfUse[]) {
+	const day = addDays(endDate, 1);
+	return selfUse.some((period) => isActive(period, day)) ? null : day;
+}
+
+/** The terms of the latest lease on this main unit and its first free day, if known. */
 export async function lettingDefaults(
 	db: Database,
 	accountId: string,
 	unitId: string
 ): Promise<LettingTermsDefaults> {
-	const latest = (await listLeases(db, accountId, { unitId })).find(
-		(lease) => lease.unitId === unitId
-	);
+	const date = today();
+	const [leases, selfUse] = await Promise.all([
+		listLeases(db, accountId, { unitId }),
+		listSelfUse(db, accountId, { unitId, from: date })
+	]);
+	const latest = leases.find((lease) => lease.unitId === unitId);
 	if (!latest) {
 		return {
 			availableFrom: null,
@@ -154,9 +162,11 @@ export async function lettingDefaults(
 			securityDeposit: 0
 		};
 	}
-	const date = today();
 	return {
-		availableFrom: latest.endDate && latest.endDate >= date ? addDays(latest.endDate, 1) : null,
+		availableFrom:
+			latest.endDate && latest.endDate >= date
+				? availableAfterLease(latest.endDate, selfUse)
+				: null,
 		baseRent: latest.currentRent.baseRent,
 		operatingCostPrepayment: latest.currentRent.operatingCostPrepayment,
 		heatingCostPrepayment: latest.currentRent.heatingCostPrepayment,
@@ -218,7 +228,9 @@ export async function lettingSuggestions(
 	db: Database,
 	accountId: string
 ): Promise<LettingSuggestion[]> {
-	const [unitRows, leaseList, open] = await Promise.all([
+	const date = today();
+	const horizon = addDays(date, SUGGESTION_DAYS);
+	const [unitRows, leaseList, open, selfUseRows] = await Promise.all([
 		db
 			.select(placeColumns)
 			.from(units)
@@ -229,10 +241,10 @@ export async function lettingSuggestions(
 		db
 			.select({ unitId: lettings.unitId })
 			.from(lettings)
-			.where(and(eq(lettings.accountId, accountId), isNull(lettings.closedAt)))
+			.where(and(eq(lettings.accountId, accountId), isNull(lettings.closedAt))),
+		listSelfUse(db, accountId, { from: date, through: addDays(horizon, 1) })
 	]);
-	const date = today();
-	const horizon = addDays(date, SUGGESTION_DAYS);
+	const selfUseByUnit = Map.groupBy(selfUseRows, (row) => row.unitId);
 	const offered = new Set(open.map((row) => row.unitId));
 	const rentedWith = new Set(leaseList.flatMap((lease) => lease.extraUnits.map((unit) => unit.id)));
 	return unitRows.flatMap(({ unit, property }) => {
@@ -240,6 +252,9 @@ export async function lettingSuggestions(
 		const onUnit = leaseList.filter(
 			(lease) => lease.unitId === unit.id || lease.extraUnits.some((extra) => extra.id === unit.id)
 		);
+		const selfUse = selfUseByUnit.get(unit.id) ?? [];
+		if (!onUnit.some((lease) => lease.active) && selfUse.some((period) => isActive(period, date)))
+			return [];
 		// A unit rented with another one (a parking space) goes with its main unit.
 		if (onUnit.length > 0 && onUnit.every((lease) => lease.unitId !== unit.id)) return [];
 		if (onUnit.length === 0 && rentedWith.has(unit.id)) return [];
@@ -253,7 +268,9 @@ export async function lettingSuggestions(
 				.at(-1) ?? null;
 		if (lastEnd && lastEnd > horizon) return [];
 		if (running.length > 0 && onUnit.some((lease) => lease.startDate > lastEnd!)) return [];
-		return [{ unit, property, freeFrom: lastEnd ? addDays(lastEnd, 1) : null }];
+		const freeFrom = lastEnd ? availableAfterLease(lastEnd, selfUse) : null;
+		if (lastEnd && !freeFrom) return [];
+		return [{ unit, property, freeFrom }];
 	});
 }
 

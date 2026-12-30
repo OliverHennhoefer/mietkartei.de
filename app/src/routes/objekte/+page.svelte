@@ -107,7 +107,8 @@
 								)}
 								· {property.vacantUnits === 0
 									? 'kein Leerstand'
-									: `Leerstand: ${pluralize(property.vacantUnits, 'Einheit', 'Einheiten')}`}
+									: `Leerstand: ${pluralize(property.vacantUnits, 'Einheit', 'Einheiten')}`}{#if property.selfUsedUnits > 0}
+									· selbst genutzt: {pluralize(property.selfUsedUnits, 'Einheit', 'Einheiten')}{/if}
 							</span>
 						</span>
 						<span class="property-arrow"><Icon name="arrow-right" size={18} /></span>

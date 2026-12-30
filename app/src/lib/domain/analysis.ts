@@ -68,6 +68,12 @@ export type AnalysisExpense = {
 
 export type AnalysisDeposit = { leaseId: string; amount: number };
 
+export type AnalysisSelfUse = {
+	unitId: string;
+	startDate: IsoDate;
+	endDate: IsoDate | null;
+};
+
 export type AnalysisInput = {
 	properties: readonly AnalysisProperty[];
 	units: readonly AnalysisUnit[];
@@ -76,6 +82,7 @@ export type AnalysisInput = {
 	payments: readonly AnalysisPayment[];
 	expenses: readonly AnalysisExpense[];
 	deposits: readonly AnalysisDeposit[];
+	selfUse?: readonly AnalysisSelfUse[];
 };
 
 export type AnalysisOptions = {
@@ -347,7 +354,8 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 	}
 	const expenses = counted.reduce((sum, expense) => sum + expense.amount, 0);
 
-	// Vacancy runs up to today at the latest, from when each unit counts.
+	// Vacancy runs up to today at the latest, from when each unit counts. Self-use days count
+	// neither as let nor as vacant, so they drop out of both unitDays and vacantDays.
 	const vacancyEnd = range.end < options.today ? range.end : options.today;
 	const occupiedBy = new Map<string, DateRange[]>();
 	for (const lease of input.leases) {
@@ -358,12 +366,23 @@ export function analyse(input: AnalysisInput, options: AnalysisOptions): Analysi
 			else occupiedBy.set(unitId, [interval]);
 		}
 	}
+	const selfUsedBy = new Map<string, DateRange[]>();
+	for (const period of input.selfUse ?? []) {
+		const interval = { start: period.startDate, end: period.endDate ?? '9999-12-31' };
+		const list = selfUsedBy.get(period.unitId);
+		if (list) list.push(interval);
+		else selfUsedBy.set(period.unitId, [interval]);
+	}
 	const occupancy = new Map(
 		units.map((unit) => {
 			const start = unit.since > range.start ? unit.since : range.start;
 			const window = { start, end: vacancyEnd };
-			const unitDays = start <= vacancyEnd ? daysInclusive(start, vacancyEnd) : 0;
-			const vacantDays = unitDays - coveredDays(occupiedBy.get(unit.id) ?? [], window);
+			const totalDays = start <= vacancyEnd ? daysInclusive(start, vacancyEnd) : 0;
+			const leaseIntervals = occupiedBy.get(unit.id) ?? [];
+			const selfUseIntervals = selfUsedBy.get(unit.id) ?? [];
+			const leasedDays = coveredDays(leaseIntervals, window);
+			const vacantDays = totalDays - coveredDays([...leaseIntervals, ...selfUseIntervals], window);
+			const unitDays = leasedDays + vacantDays;
 			const lastRent = perUnit.get(unit.id)!.lastRent;
 			const lostRent = lastRent ? Math.round((vacantDays * lastRent.baseRent * 12) / 365) : 0;
 			return [unit.id, { unitDays, vacantDays, lostRent }];
