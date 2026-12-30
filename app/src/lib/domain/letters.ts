@@ -62,6 +62,8 @@ export type Letter = {
 	language?: string;
 	/** `de` prints "Seite 1 von N" (default); `numeric` prints "1 / N" for multilingual PDFs. */
 	pageFooter?: 'de' | 'numeric';
+	/** Diagonal watermark and top-margin label printed on every page, e.g. "ENTWURF". */
+	watermark?: string;
 	/** Each may contain line breaks. */
 	paragraphs: string[];
 	/** Rendered after the paragraphs, in order. */
