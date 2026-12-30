@@ -470,7 +470,7 @@ describe('booking to Gegenkonten', () => {
 		expect(
 			await assignExpense(db, contextA, transaction.id, {
 				category: null,
-				scope: { kind: 'portfolio' },
+				scope: null,
 				description: 'Grundsteuer Q4',
 				contraAccountId: grundsteuer
 			})

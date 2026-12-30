@@ -216,12 +216,12 @@ const CATEGORIES = expenseCategories
 	.map((category) => `${category} (${expenseCategoryLabels[category]})`)
 	.join(', ');
 
-/** Where an expense belongs: a unit, a property or, with neither, the whole portfolio. */
-function expenseScope(input: InputObject): ExpenseScope {
+/** Leave the scope open when a bank booking can infer it from its accounts or Beleg. */
+function expenseScope(input: InputObject): ExpenseScope | null {
 	if (input.propertyId && input.unitId) invalid('Pass either "propertyId" or "unitId".');
 	if (input.unitId) return { kind: 'unit', id: String(input.unitId) };
 	if (input.propertyId) return { kind: 'property', id: String(input.propertyId) };
-	return { kind: 'portfolio' };
+	return null;
 }
 
 const scopeFields = {
@@ -1286,7 +1286,7 @@ export const operations: Operation[] = [
 					date: String(input.date),
 					amount: Number(input.amount),
 					category: input.category as ExpenseCategory,
-					scope: expenseScope(input),
+					scope: expenseScope(input) ?? { kind: 'portfolio' },
 					description: String(input.description),
 					serviceProviderId: (input.serviceProviderId as string | undefined) ?? null
 				},

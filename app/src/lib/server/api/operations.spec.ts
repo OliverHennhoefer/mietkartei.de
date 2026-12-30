@@ -892,7 +892,7 @@ describe('write operations', () => {
 			name: 'Grundsteuer',
 			kind: 'expense',
 			expenseCategory: 'operating_costs',
-			propertyId: null
+			propertyId: ids.propertyId
 		});
 		const capital = await createContraAccount(db, contextA, {
 			number: '1890',
@@ -925,7 +925,12 @@ describe('write operations', () => {
 			})
 		).toMatchObject({ status: 'matched' });
 		expect(await run('list_expenses')).toMatchObject([
-			{ amount: 21000, category: 'operating_costs', contraAccountId: taxAccount.id }
+			{
+				amount: 21000,
+				category: 'operating_costs',
+				contraAccountId: taxAccount.id,
+				propertyId: ids.propertyId
+			}
 		]);
 
 		const other = (input: Record<string, unknown>) =>
@@ -1202,6 +1207,20 @@ describe('write operations', () => {
 		const rows = (await run('list_expenses')) as { propertyId: string | null }[];
 		expect(rows).toHaveLength(8);
 		expect(rows.every((row) => row.propertyId === ids.propertyId)).toBe(true);
+	});
+
+	it('defaults to the portfolio when neither the caller nor the parts name a property', async () => {
+		const { fee } = await expenseTransactions();
+		await write('assign_bank_transaction_as_expense', {
+			id: fee.id,
+			description: 'Hausgeld',
+			splits: [
+				{ category: 'operating_costs', amount: 10000 },
+				{ category: 'association_fee', amount: 5000 }
+			]
+		});
+		const portfolio = { propertyId: null, unitId: null, bankTransactionId: fee.id };
+		expect(await run('list_expenses')).toMatchObject([portfolio, portfolio]);
 	});
 
 	it('requires a property or unit when the split accounts name different properties', async () => {
