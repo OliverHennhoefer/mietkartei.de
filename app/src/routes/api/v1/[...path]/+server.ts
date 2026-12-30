@@ -15,22 +15,25 @@ import type { RequestHandler } from './$types';
 // file in `file`. A download (GET /documents/<id>/file) answers with the file itself.
 // GET /api/v1 lists the operations.
 
-/** `/leases/{id}/ledger` as a pattern whose group is the id. */
+// Capture each path parameter by name, including both ids in a statement PDF URL.
 function pattern(path: string): RegExp {
-	return new RegExp(`^${path.replace('{id}', '([^/]+)')}$`);
+	return new RegExp(`^${path.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`);
 }
 
-// Tools that answer a file as MCP content are not offered here; download_document is.
+// Tools that answer a file as MCP content are not offered here; REST-only downloads are.
 const restOperations = operations.filter((operation) => !operation.mcpOnly);
 
 const routes = restOperations.map((operation) => ({ operation, pattern: pattern(operation.path) }));
 
-function match(method: string, path: string): { operation: Operation; id?: string } | undefined {
+function match(
+	method: string,
+	path: string
+): { operation: Operation; params: Record<string, string> } | undefined {
 	for (const route of routes) {
 		if (route.operation.method !== method) continue;
 		const found = route.pattern.exec(path);
 		// SvelteKit has decoded the path already; decoding again would throw on a literal "%".
-		if (found) return { operation: route.operation, id: found[1] };
+		if (found) return { operation: route.operation, params: found.groups ?? {} };
 	}
 	return undefined;
 }
@@ -88,7 +91,7 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			input = { ...(body as Record<string, unknown> | undefined) };
 			fromText = false;
 		}
-		if (found.id !== undefined) input.id = found.id;
+		Object.assign(input, found.params);
 		const data = await runOperation(
 			locals.db,
 			caller,

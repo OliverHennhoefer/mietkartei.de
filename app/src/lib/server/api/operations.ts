@@ -78,7 +78,8 @@ import { createReading, listMeters } from '../operating-costs/meters';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
 import { listRentChanges } from '../rents';
-import { getStatement, listStatements } from '../statements';
+import { statementResponse } from '../statement-response';
+import { getLeaseResult, getStatement, listStatements } from '../statements';
 import { createTask, getTask, listTasks, setDone } from '../tasks';
 import { loadTaxOverview } from '../tax';
 import { getTenant, listTenants } from '../tenants';
@@ -737,7 +738,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_statement',
-		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. ${AMOUNTS}`,
+		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. For an approved statement, the PDF letter per lease is at GET /api/v1/statements/{id}/leases/{leaseId}/pdf (REST only). ${AMOUNTS}`,
 		method: 'GET',
 		path: '/statements/{id}',
 		scope: 'read',
@@ -747,6 +748,33 @@ export const operations: Operation[] = [
 			const statement = await getStatement(db, caller.user.accountId, String(input.id));
 			if (!statement) notFound('Statement');
 			return statement;
+		}
+	},
+	{
+		name: 'download_statement_pdf',
+		description:
+			'Downloads the PDF letter of one lease in an approved operating cost statement (REST only): GET /api/v1/statements/{id}/leases/{leaseId}/pdf answers with the PDF bytes and its file name in Content-Disposition.',
+		method: 'GET',
+		path: '/statements/{id}/leases/{leaseId}/pdf',
+		scope: 'read',
+		readOnly: true,
+		restOnly: true,
+		input: schema(
+			{
+				id: id('statement'),
+				leaseId: id('lease')
+			},
+			['id', 'leaseId']
+		),
+		async run({ db, caller }, input) {
+			const result = await getLeaseResult(
+				db,
+				caller.user.accountId,
+				String(input.id),
+				String(input.leaseId)
+			);
+			if (!result) notFound('Approved statement result');
+			return statementResponse(result);
 		}
 	},
 	{
