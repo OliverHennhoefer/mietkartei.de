@@ -6,6 +6,7 @@
 	import { formatDate } from '#lib/dates.ts';
 	import { expenseCategoryLabels, taskCategoryLabels } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
+	import type { PendingAction } from '#lib/server/assistant/tools.ts';
 
 	// The chat assistant at the bottom right of every page of a signed-in user
 	// (#lib/server/assistant): a round button that opens a panel. Before the first question it
@@ -26,13 +27,7 @@
 		role: 'help' | 'read' | 'write';
 		ownKey: boolean;
 	};
-	type Pending = {
-		id: string;
-		tool: string;
-		actionLabel: string;
-		destructive?: boolean;
-		title: string;
-		input: Record<string, unknown>;
+	type Pending = PendingAction & {
 		state: 'open' | 'running' | 'done' | 'discarded' | 'failed';
 		note?: string;
 	};
@@ -268,26 +263,50 @@
 		tenantId: 'Mieter',
 		id: 'Datensatz',
 		reading: 'Zählerstand',
-		meterId: 'Zähler'
-	};
-	const categoryLabels: Record<string, string> = {
-		...expenseCategoryLabels,
-		...taskCategoryLabels
+		meterId: 'Zähler',
+		contraAccountId: 'Gegenkonto',
+		splits: 'Aufteilung'
 	};
 
 	/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
-	function fields(input: Record<string, unknown>): [string, string][] {
-		return Object.entries(input)
+	function fields(pending: PendingAction): [string, string][] {
+		return Object.entries(pending.input)
 			.filter(([key]) => key !== 'requestId')
-			.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value)]);
+			.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value, pending)]);
 	}
 
 	/** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */
-	function shown(key: string, value: unknown): string {
+	function shown(
+		key: string,
+		value: unknown,
+		{ tool, contraAccountLabels }: PendingAction
+	): string {
+		// Tasks and expenses use the same key "maintenance" for different categories.
+		const categoryLabels: Record<string, string> = tool.endsWith('_task')
+			? taskCategoryLabels
+			: expenseCategoryLabels;
+		const accountLabel = (id: string) => contraAccountLabels?.[id] ?? id;
+		if (key === 'contraAccountId' && typeof value === 'string') return accountLabel(value);
 		if (typeof value === 'number' && (/amount/i.test(key) || key === 'associationTotal'))
 			return formatCents(value);
 		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
 		if (key === 'category' && typeof value === 'string') return categoryLabels[value] ?? value;
+		if (key === 'splits' && Array.isArray(value)) {
+			return value
+				.map((item) => {
+					if (!item || typeof item !== 'object') return JSON.stringify(item);
+					const part = item as Record<string, unknown>;
+					const amount = typeof part.amount === 'number' ? formatCents(part.amount) : '';
+					const target =
+						typeof part.category === 'string'
+							? (categoryLabels[part.category] ?? part.category)
+							: typeof part.contraAccountId === 'string'
+								? accountLabel(part.contraAccountId)
+								: '';
+					return [target, amount].filter(Boolean).join(': ');
+				})
+				.join(', ');
+		}
 		if (typeof value === 'string') return value;
 		if (typeof value === 'boolean') return value ? 'ja' : 'nein';
 		return JSON.stringify(value);
@@ -513,7 +532,7 @@
 										</p>
 										<p class="proposal-title">{pending.title}</p>
 										<dl>
-											{#each fields(pending.input) as [label, value] (label)}
+											{#each fields(pending) as [label, value] (label)}
 												<dt>{label}</dt>
 												<dd>{value}</dd>
 											{/each}

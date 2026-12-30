@@ -101,12 +101,16 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 - Hausgeldabrechnungen, Zähler und Zählerstände, Versicherungen, AfA, Schuldzinsen und Finanzierung erfassen,
 - Ausgaben, Aufgaben und Dienstleister anlegen, ändern und löschen,
 - [Terminvergaben](#terminvergabe) anlegen und Zeitfenster hinzufügen,
-- Bankumsätze zuordnen, ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
+- Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
 - Dokumente hochladen, lesen und zuordnen.
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
+
+Eine Ausgabe kann der Assistent auf zwei bis vier Gegenkonten oder Kategorien aufteilen, etwa eine Darlehensrate auf Zinsen und Tilgung. Alle Teile gehören zum selben Objekt oder zur selben Einheit. Ohne deine Angabe übernimmt mietkartei das Objekt, wenn sich aus den Gegenkonten genau eines ergibt. Bei verschiedenen Objekten musst du das Objekt oder die Einheit für die gesamte Buchung angeben. Ohne Objektbezug zählt die Ausgabe zum gesamten Bestand.
+
+Im Hilfe-Assistenten siehst du vor der Bestätigung zu jedem Teil den Betrag und die Kategorie oder den Namen des Gegenkontos. Hast du eine Kontonummer hinterlegt, steht sie vor dem Namen.
 
 Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei. Lehnt mietkartei eine Eingabe ab, bekommt der Assistent dieselbe Meldung, die du im Formular sehen würdest, und kann sie dir erklären. Briefe wie Mahnungen, Mieterhöhungen und Abrechnungen erstellt der Assistent nur. Ausdrucken oder verschicken musst du sie weiterhin selbst.
 

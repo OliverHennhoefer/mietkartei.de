@@ -96,6 +96,8 @@ Mieten bucht mietkartei dann selbst auf die Gegenkonten des Objekts: Überweist 
 
 Bei einer Ausgabe oder einer sonstigen Buchung wählst du das Gegenkonto selbst. Kategorie und Objekt füllt mietkartei aus dem Gegenkonto vor.
 
+Wenn du eine Ausgabe aufteilst, gilt deine Auswahl unter **Betrifft** für alle Teile. Wählst du **Gesamter Bestand**, bleibt die Ausgabe auch dann beim gesamten Bestand, wenn ein Gegenkonto ein Objekt vorgibt. Gehören die Gegenkonten zu verschiedenen Objekten, musst du ein gemeinsames Objekt oder eine Einheit wählen. Bezahlst du einen Beleg, gehört die Ausgabe zum Objekt des Belegs.
+
 Für manuelle Zuordnungen und Bankregeln gilt die freigegebene Miethöhe des zugeordneten Monats, sonst die des Buchungsmonats. Steigt zum Januar die Vorauszahlung von 200 € auf 300 € bei 600 € Kaltmiete, wird die vorab gezahlte Januarmiete in 600 € und 300 € geteilt. Die Bankbuchung behält ihr Dezemberdatum. Prüfe die steuerliche Zuordnung in der [Steuerübersicht](steuer.md).
 
 Neben jedem Gegenkonto steht, was im gewählten Jahr darauf gebucht wurde, und darunter die Summe der Buchungen ohne Gegenkonto. So gleichst du vor dem DATEV-Export mit deinem Steuerberater ab.

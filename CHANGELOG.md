@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Über **MCP und REST-API** kannst du einen Bankumsatz auf zwei bis vier Gegenkonten oder Kategorien aufteilen, etwa eine Darlehensrate auf Zinsen und Tilgung. Alle Teilbuchungen bleiben mit dem Umsatz verknüpft. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und das Beispiel ([#624](https://github.com/OliverHennhoefer/mietkartei.de/issues/624), [#627](https://github.com/OliverHennhoefer/mietkartei.de/pull/627)).
+
 ## [0.23.0] - 2026-12-29
 
 ### Neu

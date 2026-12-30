@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { operations } from '../api/operations';
 import type { Database } from '../db';
-import { assistantActions, tasks } from '../db/schema';
+import { assistantActions, contraAccounts, tasks } from '../db/schema';
 import { managerA, ownerA, testDatabase } from '../testing';
 import {
 	ACTION_LIFETIME_MS,
@@ -329,6 +329,42 @@ describe('chat tools', () => {
 			output: expect.stringContaining('nur eine Änderung'),
 			isError: true
 		});
+	});
+
+	it('shows only the caller’s proposed Gegenkonten and keeps their IDs for confirmation', async () => {
+		const account = { accountId: 'a', kind: 'expense', expenseCategory: 'loan_interest' } as const;
+		await db.insert(contraAccounts).values([
+			{ ...account, id: 'interest', number: '212000', name: 'Darlehenszinsen' },
+			{ ...account, id: 'principal', name: 'Tilgung', expenseCategory: 'loan_repayment' },
+			{ ...account, id: 'unused', name: 'Weitere Zinsen' },
+			{ ...account, id: 'foreign', accountId: 'b', name: 'Fremdes Konto' }
+		]);
+		const proposeBooking = async (target: Record<string, unknown>) => {
+			const args = { id: 'loan', description: 'Darlehensrate', ...target };
+			const input = { name: 'assign_bank_transaction_as_expense', arguments: JSON.stringify(args) };
+			const { pending } = await runChatTool(
+				db,
+				chatCaller(ownerA, 'write'),
+				{ name: 'call_tool', input },
+				{ origin, mayPropose: true }
+			);
+			expect(pending?.input).toEqual(args);
+			return pending?.contraAccountLabels;
+		};
+		const splits = [
+			{ contraAccountId: 'interest', amount: 30964 },
+			{ contraAccountId: 'principal', amount: 29036 }
+		];
+		expect(await proposeBooking({ splits })).toEqual({
+			interest: '212000 Darlehenszinsen',
+			principal: 'Tilgung'
+		});
+		const [action] = await db.select().from(assistantActions);
+		expect(JSON.parse(action.input).splits).toEqual(splits);
+		expect(await proposeBooking({ contraAccountId: 'principal' })).toEqual({
+			principal: 'Tilgung'
+		});
+		expect(await proposeBooking({ contraAccountId: 'foreign' })).toEqual({});
 	});
 
 	it('runs a confirmed change once, for the user who asked only', async () => {

@@ -5,6 +5,7 @@ import { commitImport } from '#lib/server/bank/imports.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
 import { listTransactions } from '#lib/server/bank/transactions.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { contraAccounts } from '#lib/server/db/schema.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import {
 	contextA,
@@ -97,6 +98,43 @@ describe('bank', () => {
 		).toMatchObject({ error: 404 });
 	});
 
+	it.each(['first', 'second'])(
+		'keeps the portfolio when the %s part names a property',
+		async (part) => {
+			const { janitor } = await importFile();
+			const { propertyId } = await seedUnit(db, 'a', { propertyName: 'Hinterhaus' });
+			await db.insert(contraAccounts).values({
+				id: 'back',
+				accountId: 'a',
+				kind: 'expense',
+				expenseCategory: 'maintenance',
+				name: 'Hinterhaus',
+				propertyId
+			});
+			const form = {
+				id: janitor.id,
+				description: 'Hausmeister',
+				scope: 'portfolio',
+				...(part === 'first'
+					? { contraAccountId: 'back', split1Target: 'category:operating_costs' }
+					: { category: 'operating_costs', split1Target: 'contra:back' }),
+				split1Amount: '20,50'
+			};
+			expect(await run(actions.expense, { form })).toEqual({ data: { assigned: janitor.id } });
+			const page = (await run(load, { url: `/bank?umsatz=${janitor.id}` })) as {
+				data: { transactions: { assignments: unknown[] }[] };
+			};
+			const { assignments } = page.data.transactions[0];
+			expect(assignments).toHaveLength(2);
+			expect(assignments).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ amount: 10000, scope: 'Gesamter Bestand' }),
+					expect.objectContaining({ amount: 2050, scope: 'Gesamter Bestand' })
+				])
+			);
+		}
+	);
+
 	it('books the janitor as an expense and shows it on the row', async () => {
 		const { janitor } = await importFile();
 		expect(
@@ -158,6 +196,38 @@ describe('bank', () => {
 		expect(page.data.transactions[0].assignments).toEqual([
 			expect.objectContaining({ kind: 'expense', amount: 12050, scope: 'Gesamter Bestand' })
 		]);
+	});
+
+	it('keeps the split for correction when the Gegenkonten give conflicting properties', async () => {
+		const { janitor } = await importFile();
+		const first = await seedUnit(db, 'a', { propertyName: 'Vorderhaus' });
+		const second = await seedUnit(db, 'a', { propertyName: 'Hinterhaus' });
+		const account = { accountId: 'a', kind: 'expense', expenseCategory: 'maintenance' } as const;
+		await db.insert(contraAccounts).values([
+			{ ...account, id: 'front', name: 'Vorderhaus', propertyId: first.propertyId },
+			{ ...account, id: 'back', name: 'Hinterhaus', propertyId: second.propertyId }
+		]);
+		const values = {
+			description: 'Hausmeister',
+			contraAccountId: 'front',
+			scope: 'portfolio',
+			split1Target: 'contra:back',
+			split1Amount: '20,50'
+		};
+		const form = { id: janitor.id, ...values };
+		expect(await run(actions.expense, { form })).toMatchObject({
+			fail: 400,
+			data: {
+				id: janitor.id,
+				expenseErrors: { scope: expect.stringContaining('verschiedenen Objekten') },
+				values
+			}
+		});
+		expect(
+			await run(actions.expense, { form: { ...form, scope: `property:${first.propertyId}` } })
+		).toEqual({
+			data: { assigned: janitor.id }
+		});
 	});
 
 	it('lists open transactions with a suggestion by name', async () => {
