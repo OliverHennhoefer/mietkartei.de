@@ -173,7 +173,7 @@ Alle weiteren Felder sind freiwillig:
 
 Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
 
-`GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
+`GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter. Das PDF einer freigegebenen Betriebskostenabrechnung lädt `GET /api/v1/statements/{id}/leases/{leaseId}/pdf` je Mietvertrag herunter.
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (auf app.mietkartei.de 1 GB oder 2.000 Dokumente je Konto, selbst gehostet ohne Grenze) mit `403`.
 

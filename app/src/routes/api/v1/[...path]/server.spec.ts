@@ -3,6 +3,8 @@ import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
+import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
+import { approveStatement, getStatement } from '#lib/server/statements.ts';
 import {
 	contextA,
 	contextB,
@@ -395,9 +397,61 @@ describe('/api/v1/documents', () => {
 		expect(body.operations).toContainEqual(
 			expect.objectContaining({ method: 'POST', path: '/api/v1/documents', body: 'multipart' })
 		);
-		const download = body.operations.find(
-			(operation: { path: string }) => operation.path === '/api/v1/documents/{id}/file'
+		for (const path of [
+			'/api/v1/documents/{id}/file',
+			'/api/v1/statements/{id}/leases/{leaseId}/pdf'
+		]) {
+			const download = body.operations.find(
+				(operation: { path: string }) => operation.path === path
+			);
+			expect(download).toBeDefined();
+			expect(download).not.toHaveProperty('tool');
+		}
+	});
+
+	it('downloads the PDF of an approved statement lease, and refuses drafts or other accounts', async () => {
+		const statementId = (await createReferenceData(db, contextA, referenceCase('mieterwechsel')!))!;
+		const draft = (await getStatement(db, 'a', statementId))!;
+		const leaseId = draft.result.leases[0].leaseId;
+
+		// Drafts are not approved yet.
+		const before = await call(`/statements/${statementId}/leases/${leaseId}/pdf`);
+		expect(before.status).toBe(404);
+		expect(before.body.error.code).toBe('not_found');
+
+		// Approve the statement and download the PDF with a read key.
+		const approved = await approveStatement(
+			db,
+			contextA,
+			statementId,
+			{
+				lateApprovalJustified: false,
+				note: null,
+				recipientVersion: draft.recipientVersion ?? undefined,
+				confirmedRecipientIds: Object.values(draft.recipients)
+					.filter((recipient) => recipient.reviewReason)
+					.map((recipient) => recipient.leaseId)
+			},
+			{ today: '2026-03-01' }
 		);
-		expect(download).not.toHaveProperty('tool');
+		expect(approved).toMatchObject({ ok: true });
+
+		const pdf = await call(`/statements/${statementId}/leases/${leaseId}/pdf`);
+		expect(pdf.status).toBe(200);
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		expect(pdf.headers.get('content-disposition')).toContain('.pdf"');
+		expect(String(pdf.body).startsWith('%PDF-')).toBe(true);
+
+		// Unknown lease or other account are rejected with 404.
+		expect((await call(`/statements/${statementId}/leases/unknown/pdf`)).status).toBe(404);
+		const otherKey = await createApiKey(db, contextB, {
+			name: 'Other',
+			scope: 'read',
+			lifetimeDays: 30
+		});
+		if (!otherKey.ok) throw new Error(otherKey.reason);
+		expect(
+			(await call(`/statements/${statementId}/leases/${leaseId}/pdf`, { key: otherKey.key })).status
+		).toBe(404);
 	});
 });

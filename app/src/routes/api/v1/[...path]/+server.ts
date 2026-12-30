@@ -15,22 +15,36 @@ import type { RequestHandler } from './$types';
 // file in `file`. A download (GET /documents/<id>/file) answers with the file itself.
 // GET /api/v1 lists the operations.
 
-/** `/leases/{id}/ledger` as a pattern whose group is the id. */
-function pattern(path: string): RegExp {
-	return new RegExp(`^${path.replace('{id}', '([^/]+)')}$`);
+/** `/statements/{id}/leases/{leaseId}/pdf` as a pattern and its parameter names. */
+function compile(path: string): { pattern: RegExp; params: string[] } {
+	const params: string[] = [];
+	const source = path.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+		params.push(name);
+		return '([^/]+)';
+	});
+	return { pattern: new RegExp(`^${source}$`), params };
 }
 
-// Tools that answer a file as MCP content are not offered here; download_document is.
+// Tools that answer a file as MCP content are not offered here; REST-only downloads are.
 const restOperations = operations.filter((operation) => !operation.mcpOnly);
 
-const routes = restOperations.map((operation) => ({ operation, pattern: pattern(operation.path) }));
+const routes = restOperations.map((operation) => ({ operation, ...compile(operation.path) }));
 
-function match(method: string, path: string): { operation: Operation; id?: string } | undefined {
+function match(
+	method: string,
+	path: string
+): { operation: Operation; params: Record<string, string> } | undefined {
 	for (const route of routes) {
 		if (route.operation.method !== method) continue;
 		const found = route.pattern.exec(path);
 		// SvelteKit has decoded the path already; decoding again would throw on a literal "%".
-		if (found) return { operation: route.operation, id: found[1] };
+		if (found) {
+			const params: Record<string, string> = {};
+			route.params.forEach((name, index) => {
+				params[name] = found[index + 1];
+			});
+			return { operation: route.operation, params };
+		}
 	}
 	return undefined;
 }
@@ -88,7 +102,7 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			input = { ...(body as Record<string, unknown> | undefined) };
 			fromText = false;
 		}
-		if (found.id !== undefined) input.id = found.id;
+		for (const [name, value] of Object.entries(found.params)) input[name] = value;
 		const data = await runOperation(
 			locals.db,
 			caller,
