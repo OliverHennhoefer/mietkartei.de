@@ -38,7 +38,9 @@ Unter **Erinnerung bearbeiten** kannst du eine Notiz ergänzen, die Erinnerung a
 | Einwendungsfrist, Kautionsrate                              | 7 Tage          | nein             |
 | Eigene Aufgaben mit Fälligkeit                              | 7 Tage          | nein             |
 
-Zu einer möglichen Indexanpassung kommt **ein Hinweis**. Auch wenn der Index im nächsten Monat weiter steigt, aktualisiert sich nur der Betrag unter **Fristen**. Hast du schon vor dem frühestmöglichen Termin einen Hinweis bekommen, folgt danach kein zweiter. Über **Später erinnern** kannst du dir gezielt einen weiteren Hinweis schicken lassen.
+Ohne Mindeststeigerung genügt der Hinweis vor dem frühestmöglichen Termin. Mit Mindeststeigerung bekommst du **einmal einen Hinweis mit der möglichen neuen Kaltmiete**, sobald die Wartefrist ein Schreiben erlaubt und der Index die Schwelle erreicht. Das gilt auch, wenn du schon einen allgemeinen Hinweis zum Termin bekommen hast, weil damals noch Indexwerte fehlten oder du die Mindeststeigerung erst später eingetragen hast.
+
+Steigt der Index weiter oder fällt er zwischenzeitlich unter die Schwelle und erreicht sie erneut, folgt kein weiterer Hinweis zur selben Anpassung. Unter **Fristen** siehst du den aktuellen Betrag. Über **Später erinnern** kannst du dir gezielt einen weiteren Hinweis schicken lassen.
 
 ## Wenn eine Miete ausbleibt
 

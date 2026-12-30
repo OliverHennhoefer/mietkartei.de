@@ -937,6 +937,22 @@ describe('earliest index proposal (§ 557b Abs. 2 BGB)', () => {
 		expect(await reminders('2026-06-16')).toMatchObject([{ date: '2026-06-15', overdue: false }]);
 	});
 
+	it('keeps a hidden or moved annual reminder when the VPI first meets the threshold', async () => {
+		await lease('a', { ...indexed, indexThresholdPercent: 2 });
+		const [annual] = await reminders('2025-10-24');
+		await save(annual, '2025-10-24', { hidden: 'on' });
+		await value('2026-03', 122.6);
+		expect(await reminders('2026-04-15')).toEqual([]);
+		await save(annual, '2026-04-15', { remindOn: '2026-04-20' });
+		const feed = (await calendarEntries(db, 'a', 'https://example.org', '2026-04-16')).filter(
+			(entry) => entry.kind === 'index_proposal'
+		);
+		expect(dueNotices(feed, new Map(), '2026-04-16')).toEqual([]);
+		expect(dueNotices(feed, new Map(), '2026-04-20')).toMatchObject([
+			{ stage: 'lead', entry: { originalDate: annual.date, indexThresholdReached: true } }
+		]);
+	});
+
 	it('requires the full unrounded rise and the sending date, then switches to the approved basis', async () => {
 		const { leaseId } = await lease('a', { ...indexed, indexThresholdPercent: 2 });
 		// 1.999... % would round to 2.00 % for display.

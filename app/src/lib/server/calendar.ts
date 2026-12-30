@@ -83,6 +83,8 @@ export type CalendarEntry = {
 	date: IsoDate;
 	/** When the account explicitly moved this reminder, the date it was moved from. */
 	originalDate?: IsoDate;
+	/** The configured minimum increase is now possible on this same calendar entry. */
+	indexThresholdReached?: boolean;
 	/** The title without the overdue mark. */
 	title: string;
 	overdue: boolean;
@@ -172,6 +174,7 @@ export async function calendarEntries(
 			kind: deadline.kind,
 			date: deadline.date,
 			...(deadline.originalDate && { originalDate: deadline.originalDate }),
+			...(deadline.indexThresholdReached && { indexThresholdReached: true }),
 			title: deadline.title,
 			overdue: deadline.overdue,
 			summary: deadline.overdue ? `${deadline.title} (überfällig)` : deadline.title,
