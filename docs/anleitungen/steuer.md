@@ -51,9 +51,13 @@ Sind in den ersten drei Jahren nach dem Kauf Instandhaltung und Modernisierung z
 
 ### Wenn du eine Wohnung selbst nutzt
 
-Unter **Eigennutzung und Vermietungsanteil** wählst du die Einheit und trägst den ersten und letzten Tag der Eigennutzung ein. Beide Tage zählen. Bleibt der letzte Tag leer, läuft die Eigennutzung in den Folgejahren weiter. Du kannst einen Zeitraum aufklappen, um ihn zu ändern oder zu entfernen. Bei Überschneidungen mit einem Mietvertrag weist mietkartei dich darauf hin.
+Unter **Eigennutzung und Vermietungsanteil** wählst du die Einheit und trägst den ersten und letzten Tag der Eigennutzung ein. Beide Tage zählen. Bleibt der letzte Tag leer, läuft die Eigennutzung in den Folgejahren weiter. Du kannst einen Zeitraum aufklappen, um ihn zu ändern oder zu entfernen.
 
-Für eine leer stehende Wohnung mit fortbestehender Vermietungsabsicht lässt du die Eigennutzung leer. Prüfe, wie du die Vermietungsabsicht belegen kannst. Während einer eingetragenen Eigennutzung zählt die Einheit in der Auswertung, der Objekt- und Einheitenübersicht (einschließlich API), unter Neuvermietung und bei den Aufgaben nicht als Leerstand; endet die Eigennutzung, zählt sie ab dem Folgetag wieder wie bisher. Die Zahlungen, dein Mietkonto und die Nebenkostenabrechnung bleiben unverändert.
+Während der Eigennutzung zählt die Einheit in der Auswertung, der Objekt- und Einheitenübersicht (einschließlich API), unter Neuvermietung und bei den Aufgaben nicht als Leerstand. Endet die Eigennutzung, beginnt der Leerstand am nächsten Tag, sofern kein Mietvertrag läuft. Die Zahlungen, dein Mietkonto und die Nebenkostenabrechnung bleiben unverändert.
+
+Überschneidet sich ein später eingetragener Mietvertrag mit der Eigennutzung, zählt die Einheit an diesen Tagen für die Belegung und die Leerstandsquote als vermietet. Die Steuerübersicht weist dich auf die Überschneidung hin.
+
+Für eine leer stehende Wohnung mit fortbestehender Vermietungsabsicht lässt du die Eigennutzung leer. Prüfe, wie du die Vermietungsabsicht belegen kannst.
 
 | Welche Kosten fallen an? | Wie berechnet mietkartei den Vermietungsanteil? |
 | --- | --- |

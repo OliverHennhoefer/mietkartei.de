@@ -1,10 +1,10 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { deleteRoom, listRooms, saveRoom } from '#lib/server/rooms.ts';
 import { today } from '#lib/dates.ts';
-import { listLeases } from '#lib/server/leases.ts';
-import { openLettingOfUnit } from '#lib/server/lettings.ts';
+import { isActive, listLeases } from '#lib/server/leases.ts';
+import { availableAfterLease, openLettingOfUnit } from '#lib/server/lettings.ts';
 import { deleteUnit, unitDeletion } from '#lib/server/deletion.ts';
-import { activeSelfUseUnitIds, getUnit } from '#lib/server/properties.ts';
+import { getUnit, listSelfUse } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -14,18 +14,32 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const unit = await getUnit(locals.db, accountId, params.unitId);
 	if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
 	const date = today();
-	const [rooms, leases, deletion, openLettingId, selfUsedUnits] = await Promise.all([
+	const [rooms, leases, deletion, openLettingId, selfUse] = await Promise.all([
 		listRooms(locals.db, accountId, unit.id),
 		listLeases(locals.db, accountId, { unitId: unit.id }),
 		unitDeletion(locals.db, accountId, unit.id),
 		openLettingOfUnit(locals.db, accountId, unit.id),
-		activeSelfUseUnitIds(locals.db, accountId, date)
+		listSelfUse(locals.db, accountId, { unitId: unit.id, from: date })
 	]);
+	const active = leases.filter((lease) => lease.active);
+	const selfUsed = !active.length && selfUse.some((period) => isActive(period, date));
+	const vacant = !active.length && !selfUsed;
+	// With several room leases, check the day after the last one ends.
+	const lastEnd = active
+		.flatMap((lease) => (lease.unitId === unit.id && lease.endDate ? [lease.endDate] : []))
+		.sort()
+		.at(-1);
+	const ending =
+		lastEnd &&
+		!leases.some((lease) => lease.upcoming && lease.unitId === unit.id) &&
+		availableAfterLease(lastEnd, selfUse);
 	return {
 		rooms,
 		today: date,
 		unit,
-		selfUsed: selfUsedUnits.has(unit.id),
+		selfUsed,
+		vacant,
+		suggestLetting: vacant || !!ending,
 		deletion,
 		openLettingId: openLettingId ?? null,
 		leases: leases.map((lease) => ({

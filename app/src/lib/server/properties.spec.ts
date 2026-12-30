@@ -9,6 +9,7 @@ import {
 	getProperty,
 	getUnit,
 	listProperties,
+	listSelfUse,
 	listUnits,
 	propertyOverview,
 	unitsWithOccupancy,
@@ -367,6 +368,7 @@ describe('propertyOverview', () => {
 		});
 
 		const during = await propertyOverview(db, 'a', '2025-06-30');
+		expect(await listSelfUse(db, 'b', { from: '2025-01-01', unitId: eg!.id })).toEqual([]);
 		expect(during[0]).toMatchObject({
 			unitCount: 2,
 			activeLeases: 1,

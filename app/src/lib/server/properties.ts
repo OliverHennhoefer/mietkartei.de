@@ -1,5 +1,6 @@
 import { leaseParty, partyColumns } from './lease-parties';
 import { and, asc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import type { IsoDate } from '../dates';
 import { mainFirst } from '../domain/addressee';
 import { isPartyOn } from '../domain/lease-parties';
 import type { Database } from './db';
@@ -227,22 +228,32 @@ export type Occupancy = {
 
 export type UnitWithOccupancy = Unit & { occupancies: Occupancy[]; selfUsed: boolean };
 
-/** Units of the account with an active self-use period on the date. */
-export async function activeSelfUseUnitIds(
+/** Self-use periods intersecting the requested days, optionally for just one unit. */
+export function listSelfUse(
 	db: Database,
 	accountId: string,
-	date: string
-): Promise<Set<string>> {
-	const rows = await db
-		.select({ unitId: taxSelfUse.unitId })
+	{ from, through, unitId }: { from: IsoDate; through?: IsoDate; unitId?: string }
+) {
+	return db
+		.select({
+			unitId: taxSelfUse.unitId,
+			startDate: taxSelfUse.startDate,
+			endDate: taxSelfUse.endDate
+		})
 		.from(taxSelfUse)
 		.where(
 			and(
 				eq(taxSelfUse.accountId, accountId),
-				lte(taxSelfUse.startDate, date),
-				or(isNull(taxSelfUse.endDate), gte(taxSelfUse.endDate, date))
+				unitId ? eq(taxSelfUse.unitId, unitId) : undefined,
+				through ? lte(taxSelfUse.startDate, through) : undefined,
+				or(isNull(taxSelfUse.endDate), gte(taxSelfUse.endDate, from))
 			)
 		);
+}
+
+/** Units of the account with an active self-use period on the date. */
+export async function activeSelfUseUnitIds(db: Database, accountId: string, date: IsoDate) {
+	const rows = await listSelfUse(db, accountId, { from: date, through: date });
 	return new Set(rows.map((row) => row.unitId));
 }
 
@@ -309,21 +320,21 @@ export async function unitsWithOccupancy(
 		date
 	);
 
+	// A later lease can overlap recorded self-use. As in propertyOverview, the lease takes priority.
+	const byUnit = Map.groupBy(placed, (entry) => entry.unitId);
 	return ownUnits.map((unit) => ({
 		...unit,
-		selfUsed: selfUsed.has(unit.id),
-		occupancies: placed
-			.filter((entry) => entry.unitId === unit.id)
-			.map(({ lease, main }) => ({
-				leaseId: lease.id,
-				...(main && lease.roomId
-					? { roomId: lease.roomId, roomName: rooms.find((r) => r.id === lease.roomId)?.name }
-					: {}),
-				startDate: lease.startDate,
-				endDate: lease.endDate,
-				main,
-				tenants: tenantsOf.get(lease.id) ?? []
-			}))
+		selfUsed: !byUnit.has(unit.id) && selfUsed.has(unit.id),
+		occupancies: (byUnit.get(unit.id) ?? []).map(({ lease, main }) => ({
+			leaseId: lease.id,
+			...(main && lease.roomId
+				? { roomId: lease.roomId, roomName: rooms.find((r) => r.id === lease.roomId)?.name }
+				: {}),
+			startDate: lease.startDate,
+			endDate: lease.endDate,
+			main,
+			tenants: tenantsOf.get(lease.id) ?? []
+		}))
 	}));
 }
 

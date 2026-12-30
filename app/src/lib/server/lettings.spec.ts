@@ -184,10 +184,34 @@ describe('lettings', () => {
 
 		// Today is 2026-11-14: EG is still self-used, OG moves into self-use on 2027-01-01, DG ended yesterday.
 		expect((await lettingSuggestions(db, 'a')).map((row) => row.unit.name)).toEqual(['DG']);
+		expect(await lettingDefaults(db, 'a', endingToSelfUse.unitId)).toMatchObject({
+			availableFrom: null,
+			baseRent: 60000
+		});
 
 		// On 2026-11-15 (the day after EG's self-use ends), EG is suggested again.
 		vi.setSystemTime(new Date('2026-11-15T10:00:00Z'));
 		expect((await lettingSuggestions(db, 'a')).map((row) => row.unit.name)).toEqual(['EG', 'DG']);
+	});
+
+	it('checks the day after the last lease even at the edge of the suggestion window', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		await seedLease(db, 'a', unitId, { endDate: '2027-03-14' });
+		// A conflicting period today ends before the lease. The lease still takes priority.
+		await db.insert(taxSelfUse).values({
+			accountId: 'a',
+			unitId,
+			startDate: '2026-11-14',
+			endDate: '2026-11-15'
+		});
+		expect(await lettingSuggestions(db, 'a')).toMatchObject([{ freeFrom: '2027-03-15' }]);
+		await db.insert(taxSelfUse).values({
+			accountId: 'a',
+			unitId,
+			startDate: '2027-03-15',
+			endDate: '2027-03-15'
+		});
+		expect(await lettingSuggestions(db, 'a')).toEqual([]);
 	});
 
 	it('creates, changes, closes and deletes a letting, one open per unit', async () => {

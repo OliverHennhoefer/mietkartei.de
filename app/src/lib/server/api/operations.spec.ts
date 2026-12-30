@@ -5,7 +5,7 @@ import type { ApiCaller } from '../api-keys';
 import { createAssociationStatement } from '../association-statements';
 import { listAuditLog } from '../audit';
 import type { Database } from '../db';
-import { accounts, bankAccounts, bankTransactions } from '../db/schema';
+import { accounts, bankAccounts, bankTransactions, units } from '../db/schema';
 import { createContraAccount } from '../bank/contra-accounts';
 import { createExpense } from '../expenses';
 import { createPayment, listLedger } from '../ledger';
@@ -15,6 +15,7 @@ import { replaceKeyShares } from '../operating-costs/keys';
 import { createMeter, createReading } from '../operating-costs/meters';
 import { createServiceProvider } from '../service-providers';
 import { createTask } from '../tasks';
+import { saveSelfUse } from '../tax-allocation';
 import {
 	contextA,
 	managerA,
@@ -109,6 +110,54 @@ describe('operations', () => {
 			id: ids.leaseId,
 			rentChanges: [{ reason: 'initial', baseRent: 60000 }],
 			deposit: { outstanding: 180000, movements: [] }
+		});
+	});
+
+	it('gives a later lease priority over recorded self-use in both property reads', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a', { name: 'EG', propertyName: 'Villa' });
+		const [parking] = await db
+			.insert(units)
+			.values({ accountId: 'a', propertyId, name: 'Stellplatz', kind: 'parking' })
+			.returning();
+		for (const id of [unitId, parking.id]) {
+			expect(
+				await saveSelfUse(db, contextA, propertyId, {
+					id: null,
+					unitId: id,
+					startDate: today(),
+					endDate: null
+				})
+			).toBe('saved');
+		}
+		const detail = () => run('get_property', { id: propertyId });
+		expect(await detail()).toMatchObject({
+			units: [
+				{ id: unitId, selfUsed: true, occupancies: [] },
+				{ id: parking.id, selfUsed: true, occupancies: [] }
+			]
+		});
+		const leaseId = await seedLease(db, 'a', unitId, {
+			startDate: today(),
+			extraUnitIds: [parking.id]
+		});
+		expect(await run('list_properties')).toMatchObject([
+			{ id: ids.propertyId },
+			{ id: propertyId, activeLeases: 1, vacantUnits: 0, selfUsedUnits: 0 }
+		]);
+		expect(await detail()).toMatchObject({
+			units: [
+				{ id: unitId, selfUsed: false, occupancies: [{ leaseId, main: true }] },
+				{ id: parking.id, selfUsed: false, occupancies: [{ leaseId, main: false }] }
+			]
+		});
+		const tax = await run('get_tax_overview', {
+			id: propertyId,
+			year: Number(today().slice(0, 4))
+		});
+		expect(tax).toMatchObject({
+			findings: expect.arrayContaining([
+				expect.objectContaining({ code: 'self-use-overlap', blocking: true })
+			])
 		});
 	});
 
