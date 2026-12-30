@@ -1,12 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { createLease } from '#lib/server/leases.ts';
 import { listRooms, saveRoom } from '#lib/server/rooms.ts';
+import { saveSelfUse } from '#lib/server/tax-allocation.ts';
 import {
 	contextA,
 	leaseInput,
 	outcome,
 	routeEvent,
+	seedLease,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
@@ -49,6 +51,34 @@ describe('objekte/[id]/einheiten/[unitId]', () => {
 		expect(
 			await run(load, { params: { id: other.propertyId, unitId: other.unitId } })
 		).toMatchObject({ error: 404 });
+	});
+
+	it('offers no new letting when self-use follows the lease and resumes after its last day', async ({
+		onTestFinished
+	}) => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		vi.setSystemTime(new Date('2026-03-14T10:00:00Z'));
+		const page = () => run(load, { params: { id: propertyId, unitId } });
+		await seedLease(db, 'a', unitId, { endDate: '2026-03-14' });
+		expect(await page()).toMatchObject({ data: { selfUsed: false, suggestLetting: true } });
+		expect(
+			await saveSelfUse(db, contextA, propertyId, {
+				id: null,
+				unitId,
+				startDate: '2026-03-15',
+				endDate: '2026-03-17'
+			})
+		).toBe('saved');
+		expect(await page()).toMatchObject({ data: { selfUsed: false, suggestLetting: false } });
+		for (const day of ['15', '17']) {
+			vi.setSystemTime(new Date(`2026-03-${day}T10:00:00Z`));
+			expect(await page()).toMatchObject({ data: { selfUsed: true, suggestLetting: false } });
+		}
+		vi.setSystemTime(new Date('2026-03-18T10:00:00Z'));
+		expect(await page()).toMatchObject({ data: { selfUsed: false, suggestLetting: true } });
 	});
 
 	it('creates, updates, preserves failed inputs and deletes unused rooms', async () => {

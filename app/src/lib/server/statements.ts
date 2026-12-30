@@ -1325,6 +1325,33 @@ export async function getLeaseResult(
 		: { ...lease, posted: row.claim, dueDate: claimDueDate(lease, null, row.claim) };
 }
 
+/** Project today's letter using the same calculation as approval, without storing it or posting charges. */
+export async function getDraftLeasePreview(
+	db: Database,
+	accountId: string,
+	statementId: string,
+	leaseId: string,
+	lateApprovalJustified: boolean
+): Promise<{ lease: LeaseStatement; version: number } | undefined> {
+	const row = await statementRow(db, accountId, statementId);
+	if (!row || row.status !== 'draft') return undefined;
+	const date = today();
+	const result = await computeDraft(db, accountId, row, { today: date });
+	if (!result) return undefined;
+	const lease = result.leases.find((entry) => entry.leaseId === leaseId);
+	if (!lease) return undefined;
+	const prior = result.property.late
+		? await priorDeliveries(db, accountId, row, result.property.deadline, leaseId)
+		: undefined;
+	return {
+		lease: approveLease(lease, date, {
+			previousPosting: prior?.limits.get(leaseId),
+			lateApprovalJustified
+		}),
+		version: row.version
+	};
+}
+
 // Life cycle
 
 export type StatementOutcome = { ok: true; id: string } | { ok: false; message: string };

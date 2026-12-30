@@ -27,6 +27,9 @@
 
 <PageHeader title="Objekte">
 	{#snippet actions()}
+		{#if data.role === 'owner'}
+			<a href="/objekte/eigentuemer" class="button secondary">Eigentümerprofile</a>
+		{/if}
 		<CreateButton href="/objekte/neu" label="Objekt anlegen" />
 	{/snippet}
 </PageHeader>
@@ -104,7 +107,8 @@
 								)}
 								· {property.vacantUnits === 0
 									? 'kein Leerstand'
-									: `Leerstand: ${pluralize(property.vacantUnits, 'Einheit', 'Einheiten')}`}
+									: `Leerstand: ${pluralize(property.vacantUnits, 'Einheit', 'Einheiten')}`}{#if property.selfUsedUnits > 0}
+									· selbst genutzt: {pluralize(property.selfUsedUnits, 'Einheit', 'Einheiten')}{/if}
 							</span>
 						</span>
 						<span class="property-arrow"><Icon name="arrow-right" size={18} /></span>

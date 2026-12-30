@@ -27,7 +27,6 @@ import {
 	costItems,
 	documents,
 	expenses,
-	leases,
 	properties,
 	statementReceiptShares,
 	units,
@@ -35,13 +34,16 @@ import {
 	type Fuel,
 	type TaxReliefKind
 } from '../db/schema';
-import { MAX_YEAR, MIN_YEAR } from '../../dates';
+import { MAX_YEAR, MIN_YEAR, overlap } from '../../dates';
 import { discardFiles } from '../document-safety';
 import { assertQuota } from '../quotas';
 import type { Storage } from '../storage';
 import { invoiceKey } from '../../domain/receipt-draft';
 import { formatCents } from '../../money';
-import { unitsBelongToProperty } from './circles';
+import { leaseTenantName } from '../../domain/addressee';
+import { listLeases } from '../leases';
+import { listUnits } from '../properties';
+import { getCircle } from './circles';
 
 // Belege: an invoice or cost of a property for a period, with the category it belongs to, the
 // key it is split by and, optionally, the circle of units it concerns. A direct key carries the
@@ -115,7 +117,11 @@ export type CostItemError =
 	| 'unknown-category'
 	| 'unknown-key'
 	| 'unknown-circle'
-	| 'agreed-direct';
+	| 'agreed-direct'
+	| UnitAmountError;
+
+type UnitAmountError =
+	'not-direct' | 'unknown-unit' | 'duplicate-amount' | 'mixed-amounts' | 'mixed-signs';
 
 function query(db: Database, accountId: string, filter: CostItemFilter & { id?: string }) {
 	const conditions = [eq(costItems.accountId, accountId)];
@@ -350,15 +356,28 @@ export async function createCostItem(
 	db: Database,
 	context: AuditContext,
 	input: CostItemInput,
-	id: string = crypto.randomUUID()
+	id: string = crypto.randomUUID(),
+	amounts?: UnitAmount[]
 ): Promise<{ ok: true; id: string } | { ok: false; reason: CostItemError }> {
 	const { accountId } = context;
 	await assertQuota(db, accountId, 'costItems');
 	const checked = await checkCostItemReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
+	if (amounts) {
+		const reason = await unitAmountError(db, accountId, input, checked.keyKind, amounts);
+		if (reason) return { ok: false, reason };
+	}
 	await runBatch(db, [
 		db.insert(costItems).values({ id, accountId, ...input }),
-		auditEntry(db, context, 'cost_item', id, 'create', `Beleg ${itemLabel(input)} angelegt`)
+		...amountInserts(db, accountId, id, amounts ?? []),
+		auditEntry(
+			db,
+			context,
+			'cost_item',
+			id,
+			'create',
+			`Beleg ${itemLabel(input)}${amounts?.some((row) => row.amount) ? ' mit Beträgen je Einheit' : ''} angelegt`
+		)
 	]);
 	return { ok: true, id };
 }
@@ -373,7 +392,8 @@ export async function updateCostItem(
 	db: Database,
 	context: AuditContext,
 	costItemId: string,
-	input: CostItemInput
+	input: CostItemInput,
+	amounts?: UnitAmount[]
 ): Promise<
 	{ ok: true } | { ok: false; reason: CostItemError | 'duplicate-invoice' | 'invoice-supplier' }
 > {
@@ -385,7 +405,18 @@ export async function updateCostItem(
 	const numbered = existing.receipts.filter((r) => !!r.invoiceNumber);
 	if (numbered.length && !input.supplier) return { ok: false, reason: 'invoice-supplier' };
 	const moved = input.propertyId !== existing.propertyId;
-	const amountsStay = checked.keyKind === 'direct' && !moved;
+	const amountsStay = amounts === undefined && checked.keyKind === 'direct' && !moved;
+	// A patch can change the set of eligible units or leases. Never silently keep amounts
+	// outside the new circle or period, or discard them to make the edit go through.
+	const splitChanged =
+		existing.billingCircleId !== input.billingCircleId ||
+		existing.periodStart !== input.periodStart ||
+		existing.periodEnd !== input.periodEnd;
+	if (amounts || (amountsStay && splitChanged)) {
+		const rows = amounts ?? (await listUnitAmounts(db, accountId, costItemId));
+		const reason = await unitAmountError(db, accountId, input, checked.keyKind, rows);
+		if (reason) return { ok: false, reason };
+	}
 	// A separate Messdienst invoice without WEG figures was matched for these exact values.
 	const matchChanged =
 		existing.associationTotal === null &&
@@ -414,9 +445,7 @@ export async function updateCostItem(
 						)
 					)
 			),
-			...(amountsStay
-				? []
-				: [db.delete(costItemUnitAmounts).where(eq(costItemUnitAmounts.costItemId, costItemId))]),
+			...(amountsStay ? [] : amountChanges(db, accountId, costItemId, amounts ?? [])),
 			...(moved || matchChanged
 				? [
 						// The WEG statement and its original stay with the old property.
@@ -479,7 +508,7 @@ export async function updateCostItem(
 				'cost_item',
 				costItemId,
 				'update',
-				`Beleg ${itemLabel(input)} geändert`
+				`Beleg ${itemLabel(input)}${amounts ? ' und Beträge je Einheit' : ''} geändert`
 			)
 		]);
 	} catch (error) {
@@ -568,34 +597,161 @@ export async function deleteCostItem(
 	return 'deleted';
 }
 
-/** The per-unit amounts of a direct-key item, in the order of the units. */
+/**
+ * The units a direct key splits over: those of the item's circle, else all of the property. A
+ * unit that changed tenants or stood empty in the item's period lists its leases of the period,
+ * for the Messdienst's amounts per Nutzer (§ 9b HeizKV).
+ */
+export async function splitUnits(
+	db: Database,
+	accountId: string,
+	item: Pick<CostItemInput, 'propertyId' | 'billingCircleId' | 'periodStart' | 'periodEnd'>,
+	includeLeases = true
+) {
+	const [allUnits, allLeases, circle] = await Promise.all([
+		listUnits(db, accountId, item.propertyId),
+		includeLeases ? listLeases(db, accountId) : [],
+		item.billingCircleId ? getCircle(db, accountId, item.billingCircleId) : undefined
+	]);
+	const inCircle = new Set(circle?.unitIds);
+	const units = item.billingCircleId ? allUnits.filter((unit) => inCircle.has(unit.id)) : allUnits;
+	const period = { start: item.periodStart, end: item.periodEnd };
+	const byUnit = Map.groupBy(
+		allLeases.flatMap((lease) => {
+			const range = overlap(period, {
+				start: lease.startDate,
+				end: lease.endDate ?? '9999-12-31'
+			});
+			if (!range) return [];
+			return [lease.unit, ...lease.extraUnits].map((unit) => ({ unitId: unit.id, lease, range }));
+		}),
+		(row) => row.unitId
+	);
+	return units.map((unit) => {
+		const leases = (byUnit.get(unit.id) ?? []).sort((a, b) =>
+			a.range.start.localeCompare(b.range.start)
+		);
+		const whole =
+			leases.length === 1 &&
+			leases[0].range.start === period.start &&
+			leases[0].range.end === period.end;
+		return {
+			...unit,
+			leases: whole
+				? []
+				: leases.map(({ lease, range }) => ({
+						id: lease.id,
+						tenants: leaseTenantName(lease.tenants),
+						start: range.start,
+						end: range.end
+					}))
+		};
+	});
+}
+
+/** One query per group of items, in the order of the units within each item. */
+async function amountsByItem(db: Database, accountId: string, ids: string[]) {
+	const rows = await selectInChunks(ids, (group) =>
+		db
+			.select({
+				costItemId: costItemUnitAmounts.costItemId,
+				unitId: costItemUnitAmounts.unitId,
+				leaseId: costItemUnitAmounts.leaseId,
+				amount: costItemUnitAmounts.amount
+			})
+			.from(costItemUnitAmounts)
+			.innerJoin(units, eq(units.id, costItemUnitAmounts.unitId))
+			.where(
+				and(
+					eq(costItemUnitAmounts.accountId, accountId),
+					inArray(costItemUnitAmounts.costItemId, group)
+				)
+			)
+			.orderBy(asc(units.name), asc(units.id), asc(costItemUnitAmounts.leaseId))
+	);
+	const result = new Map<string, UnitAmount[]>();
+	for (const { costItemId, ...amount } of rows) {
+		const amounts = result.get(costItemId) ?? [];
+		amounts.push(amount);
+		result.set(costItemId, amounts);
+	}
+	return result;
+}
+
+/** The items of the API, including the direct amounts needed to check an invoice. */
+export async function listCostItemsWithAmounts(
+	db: Database,
+	accountId: string,
+	filter: CostItemFilter
+) {
+	const items = await listCostItems(db, accountId, filter);
+	const ids = items.filter((item) => item.keyKind === 'direct').map((item) => item.id);
+	const byItem = await amountsByItem(db, accountId, ids);
+	return items.map((item) => ({
+		...item,
+		...(item.keyKind === 'direct' && { unitAmounts: byItem.get(item.id) ?? [] })
+	}));
+}
+
 export async function listUnitAmounts(
 	db: Database,
 	accountId: string,
 	costItemId: string
 ): Promise<UnitAmount[]> {
-	return db
-		.select({
-			unitId: costItemUnitAmounts.unitId,
-			leaseId: costItemUnitAmounts.leaseId,
-			amount: costItemUnitAmounts.amount
-		})
-		.from(costItemUnitAmounts)
-		.innerJoin(units, eq(units.id, costItemUnitAmounts.unitId))
-		.where(
-			and(
-				eq(costItemUnitAmounts.accountId, accountId),
-				eq(costItemUnitAmounts.costItemId, costItemId)
-			)
-		)
-		.orderBy(asc(units.name), asc(costItemUnitAmounts.leaseId));
+	return (await amountsByItem(db, accountId, [costItemId])).get(costItemId) ?? [];
 }
 
-/**
- * Replaces the per-unit amounts of an item in one batch. Every unit must be one of the item's
- * property and every lease one of the account; a unit has either one amount of its own or
- * amounts per lease. An amount of 0 gets no row.
- */
+/** Check the submitted ids against exactly the fields offered on the item's page. */
+async function unitAmountError(
+	db: Database,
+	accountId: string,
+	item: CostItemInput,
+	keyKind: AllocationKeyKind,
+	amounts: UnitAmount[]
+): Promise<UnitAmountError | undefined> {
+	if (keyKind !== 'direct') return 'not-direct';
+	if (!amounts.length) return;
+	const withLeases = amounts.some((row) => row.leaseId !== null);
+	const units = await splitUnits(db, accountId, item, withLeases);
+	const allowed = new Map(units.map((unit) => [unit.id, new Set(unit.leases.map((l) => l.id))]));
+	for (const [unitId, entries] of Map.groupBy(amounts, (row) => row.unitId)) {
+		const leases = allowed.get(unitId);
+		const ids = entries.map((row) => row.leaseId);
+		if (!leases || ids.some((id) => id !== null && !leases.has(id))) return 'unknown-unit';
+		if (new Set(ids).size !== ids.length) return 'duplicate-amount';
+		const rows = entries.filter((row) => row.amount !== 0);
+		if (rows.length > 1 && rows.some((row) => row.leaseId === null)) return 'mixed-amounts';
+		if (rows.some((row) => row.amount < 0) && rows.some((row) => row.amount > 0))
+			return 'mixed-signs';
+	}
+	return undefined;
+}
+
+function amountInserts(db: Database, accountId: string, costItemId: string, amounts: UnitAmount[]) {
+	return insertInChunks(
+		db,
+		costItemUnitAmounts,
+		amounts
+			.filter((entry) => entry.amount !== 0)
+			.map(({ unitId, leaseId, amount }) => ({ accountId, costItemId, unitId, leaseId, amount }))
+	);
+}
+
+function amountChanges(db: Database, accountId: string, costItemId: string, amounts: UnitAmount[]) {
+	return [
+		db
+			.delete(costItemUnitAmounts)
+			.where(
+				and(
+					eq(costItemUnitAmounts.accountId, accountId),
+					eq(costItemUnitAmounts.costItemId, costItemId)
+				)
+			),
+		...amountInserts(db, accountId, costItemId, amounts)
+	];
+}
+
+/** Replaces the amounts on the item's page without changing the item itself. */
 export async function replaceUnitAmounts(
 	db: Database,
 	context: AuditContext,
@@ -605,34 +761,9 @@ export async function replaceUnitAmounts(
 	const { accountId } = context;
 	const item = await getCostItem(db, accountId, costItemId);
 	if (!item) return 'missing';
-	const rows = amounts.filter((entry) => entry.amount !== 0);
-	const unitIds = [...new Set(rows.map((entry) => entry.unitId))];
-	const entries = new Set(rows.map((entry) => `${entry.unitId}/${entry.leaseId ?? ''}`));
-	if (entries.size !== rows.length) return 'unknown-unit';
-	const mixed = unitIds.some(
-		(unitId) =>
-			rows.some((entry) => entry.unitId === unitId && entry.leaseId === null) &&
-			rows.some((entry) => entry.unitId === unitId && entry.leaseId !== null)
-	);
-	if (mixed) return 'unknown-unit';
-	const leaseIds = [...new Set(rows.flatMap((entry) => entry.leaseId ?? []))];
-	const ownLeases = await selectInChunks(leaseIds, (ids) =>
-		db
-			.select({ id: leases.id })
-			.from(leases)
-			.where(and(eq(leases.accountId, accountId), inArray(leases.id, ids)))
-	);
-	if (ownLeases.length !== leaseIds.length) return 'unknown-unit';
-	if (!(await unitsBelongToProperty(db, accountId, item.propertyId, unitIds))) {
-		return 'unknown-unit';
-	}
+	if (await unitAmountError(db, accountId, item, item.keyKind, amounts)) return 'unknown-unit';
 	await runBatch(db, [
-		db.delete(costItemUnitAmounts).where(eq(costItemUnitAmounts.costItemId, costItemId)),
-		...insertInChunks(
-			db,
-			costItemUnitAmounts,
-			rows.map((entry) => ({ accountId, costItemId, ...entry }))
-		),
+		...amountChanges(db, accountId, costItemId, amounts),
 		auditEntry(
 			db,
 			context,

@@ -52,13 +52,14 @@
 			});
 			entry.append(link);
 			const vacant = property.vacantUnits ?? 0;
+			const selfUsed = property.selfUsedUnits ?? 0;
 			line(
 				entry,
 				!property.unitCount
 					? 'Noch keine Einheiten'
 					: `${pluralize(property.unitCount, 'Einheit', 'Einheiten')} · ${
 							vacant === 0 ? 'kein Leerstand' : `Leerstand: ${vacant}`
-						}`,
+						}${selfUsed > 0 ? ` · selbst genutzt: ${selfUsed}` : ''}`,
 				vacant > 0 ? 'warn' : ''
 			);
 			const facts = property.facts;

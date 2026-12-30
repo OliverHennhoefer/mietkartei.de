@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadAnalysis } from './analysis';
 import type { Database } from './db';
-import { properties, units } from './db/schema';
+import { properties, taxSelfUse, units } from './db/schema';
 import { seedLease, seedUnit, testDatabase } from './testing';
 
 // The start of the vacancy: a unit entered in November whose only lease began on 15 March.
@@ -59,5 +59,42 @@ describe('loadAnalysis vacancy', () => {
 			.set({ acquisitionDate: '2026-06-01' })
 			.where(eq(properties.id, propertyId));
 		expect((await view(2026)).totals).toMatchObject({ vacantDays: 0, unitDays: 214 });
+	});
+
+	it('counts only the real vacancy between two self-use periods and keeps rent intact', async () => {
+		await db
+			.update(properties)
+			.set({ acquisitionDate: '2026-01-01' })
+			.where(eq(properties.id, propertyId));
+		const before = await view(2026);
+		await db.insert(taxSelfUse).values([
+			{ accountId: 'a', unitId, startDate: '2025-12-01', endDate: '2026-01-31' },
+			{ accountId: 'a', unitId, startDate: '2026-02-04', endDate: '2026-03-14' }
+		]);
+		expect((await view(2026)).totals).toMatchObject({
+			vacantDays: 3,
+			unitDays: 292 + 3,
+			vacancyRate: 3 / 295,
+			lostRent: Math.round((3 * 60000 * 12) / 365),
+			charged: before.totals.charged
+		});
+	});
+
+	it('excludes taxSelfUse periods from vacancy in loadAnalysis', async () => {
+		await db
+			.update(properties)
+			.set({ acquisitionDate: '2026-01-01' })
+			.where(eq(properties.id, propertyId));
+		await db.insert(taxSelfUse).values({
+			accountId: 'a',
+			unitId,
+			startDate: '2026-01-01',
+			endDate: '2026-03-14'
+		});
+		expect((await view(2026)).totals).toMatchObject({
+			vacantDays: 0,
+			unitDays: 292,
+			vacancyRate: 0
+		});
 	});
 });

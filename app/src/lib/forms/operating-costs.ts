@@ -356,16 +356,10 @@ export function parseUnitAmounts(
 			return amount !== null && amount !== 0 ? [{ unitId, leaseId, amount }] : [];
 		});
 		if (own !== null && own !== 0 && perLease.length > 0) {
-			parser.fail(
-				`amount-${unitId}`,
-				'Trage entweder den Betrag der Einheit ein oder die Beträge je Mietvertrag.'
-			);
+			parser.fail(`amount-${unitId}`, costItemMessages['mixed-amounts']);
 		}
 		if (perLease.some((row) => row.amount < 0) && perLease.some((row) => row.amount > 0)) {
-			parser.fail(
-				`amount-${unitId}-${perLease[0].leaseId}`,
-				'Die Beträge je Mietvertrag einer Einheit sind entweder alle Kosten oder alle Gutschriften.'
-			);
+			parser.fail(`amount-${unitId}-${perLease[0].leaseId}`, costItemMessages['mixed-signs']);
 		}
 		if (own !== null && own !== 0) amounts.push({ unitId, leaseId: null, amount: own });
 		amounts.push(...perLease);
@@ -423,6 +417,13 @@ export const costItemMessages = {
 	'unknown-property': 'Dieses Objekt gibt es nicht.',
 	'unknown-category': 'Diese Kostenart gibt es nicht.',
 	'unknown-key': 'Dieser Umlageschlüssel gilt nicht für das gewählte Objekt.',
+	'not-direct': 'Für diese Aufteilung wähle den Umlageschlüssel „Beträge je Einheit“.',
+	'unknown-unit':
+		'Prüfe die Beträge je Einheit und Mietvertrag für diesen Abrechnungskreis und Zeitraum.',
+	'duplicate-amount': 'Gib jeden Betrag je Einheit oder Mietvertrag nur einmal an.',
+	'mixed-amounts': 'Trage entweder den Betrag der Einheit ein oder die Beträge je Mietvertrag.',
+	'mixed-signs':
+		'Die Beträge je Mietvertrag einer Einheit sind entweder alle Kosten oder alle Gutschriften.',
 	'agreed-direct':
 		'Für den vereinbarten Schlüssel wähle einen Umlageschlüssel ohne feste Beträge je Einheit.',
 	'unknown-circle': 'Dieser Abrechnungskreis gehört nicht zum gewählten Objekt.',
@@ -439,6 +440,11 @@ export function costItemErrorField(reason: keyof typeof costItemMessages): keyof
 		case 'unknown-category':
 			return 'categoryId';
 		case 'unknown-key':
+		case 'not-direct':
+		case 'unknown-unit':
+		case 'duplicate-amount':
+		case 'mixed-amounts':
+		case 'mixed-signs':
 		case 'agreed-direct':
 		case 'no-key':
 			return 'allocationKeyId';

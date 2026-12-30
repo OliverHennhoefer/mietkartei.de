@@ -51,9 +51,13 @@ Sind in den ersten drei Jahren nach dem Kauf Instandhaltung und Modernisierung z
 
 ### Wenn du eine Wohnung selbst nutzt
 
-Unter **Eigennutzung und Vermietungsanteil** wählst du die Einheit und trägst den ersten und letzten Tag der Eigennutzung ein. Beide Tage zählen. Bleibt der letzte Tag leer, läuft die Eigennutzung in den Folgejahren weiter. Du kannst einen Zeitraum aufklappen, um ihn zu ändern oder zu entfernen. Bei Überschneidungen mit einem Mietvertrag weist mietkartei dich darauf hin.
+Unter **Eigennutzung und Vermietungsanteil** wählst du die Einheit und trägst den ersten und letzten Tag der Eigennutzung ein. Beide Tage zählen. Bleibt der letzte Tag leer, läuft die Eigennutzung in den Folgejahren weiter. Du kannst einen Zeitraum aufklappen, um ihn zu ändern oder zu entfernen.
 
-Für eine leer stehende Wohnung mit fortbestehender Vermietungsabsicht lässt du die Eigennutzung leer. Prüfe, wie du die Vermietungsabsicht belegen kannst. Diese Angaben ändern nur die Steuerübersicht. Die Zahlungen, dein Mietkonto und die Nebenkostenabrechnung bleiben unverändert.
+Während der Eigennutzung zählt die Einheit in der Auswertung, der Objekt- und Einheitenübersicht (einschließlich API), unter Neuvermietung und bei den Aufgaben nicht als Leerstand. Endet die Eigennutzung, beginnt der Leerstand am nächsten Tag, sofern kein Mietvertrag läuft. Die Zahlungen, dein Mietkonto und die Nebenkostenabrechnung bleiben unverändert.
+
+Überschneidet sich ein später eingetragener Mietvertrag mit der Eigennutzung, zählt die Einheit an diesen Tagen für die Belegung und die Leerstandsquote als vermietet. Die Steuerübersicht weist dich auf die Überschneidung hin.
+
+Für eine leer stehende Wohnung mit fortbestehender Vermietungsabsicht lässt du die Eigennutzung leer. Prüfe, wie du die Vermietungsabsicht belegen kannst.
 
 | Welche Kosten fallen an? | Wie berechnet mietkartei den Vermietungsanteil? |
 | --- | --- |
@@ -102,7 +106,9 @@ Bei einer [Eigentumswohnung](eigentumswohnung.md) zählt das gezahlte Hausgeld o
 
 ## Wenn euch das Objekt gemeinsam gehört
 
-Unter **Objekte → Objekt → Eigentum** (anfangs unter **Mehr**) kann der Kontoinhaber die Miteigentümer und ihre Anteile hinterlegen. Bei einer Eigentumswohnung bleiben die Anteile an der Wohnung und der Miteigentumsanteil der Wohnung an der WEG getrennt. Gehören euch 60 und 40 Prozent einer Wohnung, verteilt mietkartei nur die Beträge, die bereits auf diese Wohnung entfallen.
+Unter **Objekte → Eigentümerprofile** kannst du als Kontoinhaber schon vor dem ersten Objekt Profile anlegen. Über **Bearbeiten** änderst du Name, IBAN, Steuernummer und DATEV-Nummern. Wähle ein Jahr und klicke auf **Anzeigen**, um für jede Person die Objekte und ihre Anteile in diesem Jahr zu sehen. Von dort kommst du direkt zum Objekt und zur Verteilung, für das laufende Jahr und frühere Jahre auch zur Steuerübersicht und zur Auswertung.
+
+Unter **Objekte → Objekt → Eigentum** (anfangs unter **Mehr**) legst du die Anteile fest. Du kannst Profile auch weiterhin direkt dort anlegen und bearbeiten. Bei einer Eigentumswohnung bleiben die Anteile an der Wohnung und der Miteigentumsanteil der Wohnung an der WEG getrennt. Gehören euch 60 und 40 Prozent einer Wohnung, verteilt mietkartei nur die Beträge, die bereits auf diese Wohnung entfallen.
 
 1. Wähle das erste Kalenderjahr der Verteilung und klicke auf **Anzeigen**. Du kannst auch direkt in der Steuerübersicht des Jahres auf **Eigentumsanteile ab … hinterlegen** klicken.
 2. Gib die Namen ein. Besitzt dieselbe Person noch ein anderes Objekt, wähle dort das vorhandene Profil. Für gleichnamige Personen brauchst du einen unterscheidbaren Zusatz.
@@ -127,7 +133,7 @@ Das **Einzelblatt** als PDF zeigt nur die eigenen Steuerzeilen der Person. Falls
 
 Nur der Kontoinhaber kann die Eigentümerprofile und die Aufteilung sehen und bearbeiten. Änderungen an einem Profil gelten für alle Objekte und Jahre. Ein Profil erteilt keinen Zugang. Mietkonto, Absender, Bankabgleich und DATEV-Buchungsstapel bleiben unverändert. Der vollständige Kontoexport enthält auch die Profile und ihre Bank- und Steuerdaten.
 
-Wenn du ein Objekt löschst, entfallen seine Verteilungen. Die Profile bleiben erhalten. Unter **Objekte → Eigentümerprofile ohne Objekt** kannst du ein Profil samt Bank- und Steuerdaten löschen, sobald es in keinem Jahr mehr einem Objekt zugeordnet ist.
+Wenn du ein Objekt löschst, entfallen seine Verteilungen. Die Profile bleiben erhalten. Unter **Objekte → Eigentümerprofile → Bearbeiten** kannst du ein Profil samt Bank- und Steuerdaten löschen, sobald es in keinem Jahr mehr einem Objekt zugeordnet ist. Auch archivierte Objekte und künftige Verteilungen zählen. Ungenutzte Profile kannst du außerdem wie bisher unter **Objekte → Eigentümerprofile ohne Objekt** löschen.
 
 ## Einzelnes Objekt exportieren
 

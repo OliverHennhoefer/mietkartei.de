@@ -190,6 +190,12 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await expect(lease).toContainText('Geleistete Vorauszahlungen 2.200,00 €');
 	await expect(lease).toContainText('Nachzahlung 800,00 €');
 	await expect(lease).toContainText('Darin 200,00 € nicht geleistete Vorauszahlungen');
+	const previewPath = `/betriebskosten/abrechnungen/${statementId}/entwurf/${leaseId}?lateApprovalJustified=0`;
+	const previewLink = lease.getByRole('link', { name: /^PDF-Vorschau/ });
+	await expect(previewLink).toHaveAttribute('href', previewPath);
+	const previewText = await pdfOf(page, previewPath);
+	expect(previewText).toContain('ENTWURF');
+	expect(previewText).toContain('Nachzahlung 800,00 €');
 	const review = page.getByRole('region', { name: 'Zahlungswege im PDF' });
 	await expect(review).toContainText('Der Kontoinhaber fehlt.');
 	await expect(review).toContainText(`800,00 € · Wohnung EG ${suffix}`);
@@ -209,6 +215,8 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await page.goto(`/betriebskosten/abrechnungen/${statementId}`);
 	await approve(page);
 	await expect(lease).toContainText('fällig 30 Tage nach Zustellung');
+	await expect(previewLink).toHaveCount(0);
+	expect((await page.request.get(previewPath)).status()).toBe(404);
 	await expect(page.getByText('Freigegeben', { exact: true })).toBeVisible();
 	await expect(page.getByText(`freigegeben am ${german(today)}`)).toBeVisible();
 	await expect(lease.getByRole('link', { name: 'PDF' })).toHaveAttribute(
@@ -223,6 +231,7 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 
 	// The PDF from the frozen result.
 	const text = await pdfOf(page, `/betriebskosten/abrechnungen/${statementId}/pdf/${leaseId}`);
+	expect(text).not.toContain('ENTWURF');
 	expect(text).toContain(`Betriebskostenabrechnung ${year}`);
 	expect(text).toContain('Gesamtkosten');
 	expect(text).toContain(`Wohnfläche ${suffix}: 72,5 m²`);

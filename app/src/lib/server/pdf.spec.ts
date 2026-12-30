@@ -229,6 +229,21 @@ describe('renderLetter', () => {
 		expect(pages[0]).toContain('Anteil ... – - - 2 3 ? ŒœŠšŸŽžƒˆ˜–‘’‚“”„†‡•‰‹›€™');
 		expect(pages[0]).toContain('CO2\n3\n');
 	});
+
+	it('stamps a watermark on every page including appendices', async () => {
+		const { pages } = await renderAndLoad({
+			...letter,
+			watermark: 'ENTWURF',
+			appendix: {
+				title: 'Anlage: Prüfprotokoll',
+				blocks: [{ paragraph: 'Alle Punkte geprüft.' }]
+			}
+		});
+		expect(pages).toHaveLength(2);
+		for (const text of pages) {
+			expect(text).toContain('ENTWURF');
+		}
+	});
 });
 
 describe('toWinAnsi', () => {

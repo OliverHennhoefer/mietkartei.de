@@ -11,6 +11,7 @@ import {
 	payments,
 	properties,
 	rentCharges,
+	taxSelfUse,
 	units
 } from './db/schema';
 import { listBalances } from './ledger';
@@ -50,7 +51,8 @@ export async function loadAnalysis(
 		chargeRows,
 		paymentRows,
 		expenseRows,
-		depositRows
+		depositRows,
+		selfUseRows
 	] = await Promise.all([
 		db
 			.select({
@@ -117,7 +119,17 @@ export async function loadAnalysis(
 			.select({ leaseId: depositTransactions.leaseId, amount: depositTransactions.amount })
 			.from(depositTransactions)
 			// Held today: movements dated later have not happened yet, whatever the period shown.
-			.where(and(eq(depositTransactions.accountId, accountId), lte(depositTransactions.date, date)))
+			.where(
+				and(eq(depositTransactions.accountId, accountId), lte(depositTransactions.date, date))
+			),
+		db
+			.select({
+				unitId: taxSelfUse.unitId,
+				startDate: taxSelfUse.startDate,
+				endDate: taxSelfUse.endDate
+			})
+			.from(taxSelfUse)
+			.where(eq(taxSelfUse.accountId, accountId))
 	]);
 
 	// A unit counts for vacancy from the Kaufdatum of its property when given. Without it, from its
@@ -189,7 +201,8 @@ export async function loadAnalysis(
 			charges: chargeRows,
 			payments: paymentRows,
 			expenses: expenseRows,
-			deposits: depositRows
+			deposits: depositRows,
+			selfUse: selfUseRows
 		},
 		{ range, propertyId: options.propertyId, granularity: all ? 'year' : 'month', today: date }
 	);

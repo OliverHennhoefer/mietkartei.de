@@ -3,7 +3,7 @@ import type { ActionField } from './page-operation';
 // Short builders for the fields of the operations that run page actions.
 
 /** The largest amount the forms accept: 100 million euros, in cents. */
-const MAX_CENTS = 100_000_000_00;
+export const MAX_CENTS = 100_000_000_00;
 
 export const text = (description: string, maxLength = 200): ActionField => ({
 	type: 'string',

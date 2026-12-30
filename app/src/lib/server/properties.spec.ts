@@ -2,13 +2,14 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PropertyInput, UnitInput } from '../validation';
 import type { Database } from './db';
-import { auditLog, meters, units } from './db/schema';
+import { auditLog, meters, taxSelfUse, units } from './db/schema';
 import {
 	addProperty,
 	addUnit,
 	getProperty,
 	getUnit,
 	listProperties,
+	listSelfUse,
 	listUnits,
 	propertyOverview,
 	unitsWithOccupancy,
@@ -352,5 +353,40 @@ describe('propertyOverview', () => {
 			['Haus', 3, 1, 2],
 			['Leer', 0, 0, 0]
 		]);
+	});
+
+	it('does not count self-used units as vacant and resumes vacancy the day after self-use ends', async () => {
+		const { id: houseId } = await addProperty(db, contextA, propertyInput({ name: 'Haus' }));
+		const eg = await addUnit(db, contextA, houseId, unitInput({ name: 'EG' }));
+		const og = await addUnit(db, contextA, houseId, unitInput({ name: 'OG' }));
+		await seedLease(db, 'a', og!.id);
+		await db.insert(taxSelfUse).values({
+			accountId: 'a',
+			unitId: eg!.id,
+			startDate: '2025-01-01',
+			endDate: '2025-06-30'
+		});
+
+		const during = await propertyOverview(db, 'a', '2025-06-30');
+		expect(await listSelfUse(db, 'b', { from: '2025-01-01', unitId: eg!.id })).toEqual([]);
+		expect(during[0]).toMatchObject({
+			unitCount: 2,
+			activeLeases: 1,
+			vacantUnits: 0,
+			selfUsedUnits: 1
+		});
+		const unitsDuring = await unitsWithOccupancy(db, 'a', houseId, '2025-06-30');
+		expect(unitsDuring.find((unit) => unit.id === eg!.id)?.selfUsed).toBe(true);
+		expect(unitsDuring.find((unit) => unit.id === og!.id)?.selfUsed).toBe(false);
+
+		const dayAfter = await propertyOverview(db, 'a', '2025-07-01');
+		expect(dayAfter[0]).toMatchObject({
+			unitCount: 2,
+			activeLeases: 1,
+			vacantUnits: 1,
+			selfUsedUnits: 0
+		});
+		const unitsAfter = await unitsWithOccupancy(db, 'a', houseId, '2025-07-01');
+		expect(unitsAfter.find((unit) => unit.id === eg!.id)?.selfUsed).toBe(false);
 	});
 });

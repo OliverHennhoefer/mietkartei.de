@@ -3,13 +3,15 @@ import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
+import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
 import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
-import { approveStatement, getStatement } from '#lib/server/statements.ts';
+import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import {
 	contextA,
 	contextB,
 	memoryStorage,
 	seedLease,
+	seedTenant,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
@@ -55,7 +57,7 @@ async function call(
 	options: {
 		method?: 'GET' | 'POST';
 		key?: string | null;
-		body?: string | FormData;
+		body?: string | FormData | Blob;
 		address?: string;
 	} = {}
 ) {
@@ -187,6 +189,82 @@ describe('/api/v1', () => {
 		expect((await call('/leases?sort=name')).status).toBe(400);
 		expect((await call('/balances', { method: 'POST', body: '{}' })).status).toBe(405);
 		expect((await call('/tasks/x/done')).status).toBe(405);
+	});
+});
+
+describe('/api/v1/cost-items', () => {
+	it('allocates the metering service invoice across a tenant change and keeps an approved statement intact', async () => {
+		const writer = await writeKey();
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const former = await seedTenant(db, 'a', {
+			street: 'Parkweg 1',
+			postalCode: '10115',
+			city: 'Berlin'
+		});
+		const before = await seedLease(db, 'a', unitId, { endDate: '2025-04-30', tenantIds: [former] });
+		const after = await seedLease(db, 'a', unitId, {
+			startDate: '2025-05-01',
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Neumann' })]
+		});
+		await ensureDefaults(db, 'a');
+		const categoryId = (await listCategories(db, 'a')).find((c) => c.name === 'Heizung')!.id;
+		const allocationKeyId = (await listKeys(db, 'a')).find((k) => k.kind === 'direct')!.id;
+		const period = { propertyId, periodStart: '2025-01-01', periodEnd: '2025-12-31' };
+		const unitAmounts = [
+			{ unitId, leaseId: before, amount: 31000 },
+			{ unitId, leaseId: after, amount: 35000 }
+		];
+		const requestId = crypto.randomUUID();
+		const input = {
+			...period,
+			requestId,
+			categoryId,
+			allocationKeyId,
+			description: 'Heizkosten laut Messdienst',
+			amount: 66000,
+			unitAmounts
+		};
+		const post = (path: string, data: unknown, token = writer) =>
+			call(path, { method: 'POST', key: token, body: JSON.stringify(data) });
+		const path = `/cost-items/${requestId}`;
+		const list = async () => (await call('/cost-items?year=2025')).body.data;
+		expect((await post('/cost-items', input, key)).status).toBe(403);
+		expect((await post('/cost-items', input)).body.data).toMatchObject({ id: requestId });
+		expect((await post('/cost-items', { ...input, unitAmounts: [] })).status).toBe(200);
+		expect((await post(path, { unitAmounts: [] }, key)).status).toBe(403);
+		expect((await post(path, { unitAmounts: [unitAmounts[0], unitAmounts[0]] })).status).toBe(400);
+		expect((await post(path, { supplier: 'Messdienst' })).status).toBe(200);
+		expect(await list()).toMatchObject([
+			{
+				id: requestId,
+				supplier: 'Messdienst',
+				unitAmounts: expect.arrayContaining(unitAmounts)
+			}
+		]);
+		const draft = await createStatement(db, contextA, period);
+		if (!draft.ok) throw new Error(draft.message);
+		const totals = async () => {
+			const view = (await getStatement(db, 'a', draft.id))!;
+			return Object.fromEntries(view.result.leases.map((row) => [row.leaseId, row.costsTotal]));
+		};
+		const expected = { [before]: 31000, [after]: 35000 };
+		expect(await totals()).toEqual(expected);
+		expect(
+			await approveStatement(
+				db,
+				contextA,
+				draft.id,
+				{ lateApprovalJustified: false, note: null },
+				{ today: '2026-03-01' }
+			)
+		).toMatchObject({ ok: true });
+		expect((await post(path, { unitAmounts: [{ unitId, amount: 64000 }] })).status).toBe(200);
+		expect(await list()).toMatchObject([
+			{ unitAmounts: [{ unitId, leaseId: null, amount: 64000 }] }
+		]);
+		expect((await post(path, { unitAmounts: [] })).status).toBe(200);
+		expect(await list()).toMatchObject([{ unitAmounts: [] }]);
+		expect(await totals()).toEqual(expected);
 	});
 });
 
@@ -373,9 +451,12 @@ describe('/api/v1/documents', () => {
 		expect(tooLarge.status).toBe(413);
 		expect(tooLarge.body.error.message).toBe('The file may have at most 10 MB.');
 		const huge = new File([new Uint8Array(11 * 1024 * 1024)], 'riesig.pdf');
-		expect(
-			(await call('/documents', { method: 'POST', key: writer, body: upload({}, huge) })).status
-		).toBe(413);
+		// Send the encoded multipart bytes as they arrive over HTTP. Cancelling Node 24's
+		// FormData encoder mid-upload can otherwise enqueue into an already closed stream.
+		const body = await new Response(upload({}, huge)).blob();
+		const oversized = await call('/documents', { method: 'POST', key: writer, body });
+		expect(oversized.status).toBe(413);
+		expect(oversized.body.error.code).toBe('too_large');
 		const broken = await POST({
 			request: new Request('http://localhost/api/v1/documents', {
 				method: 'POST',

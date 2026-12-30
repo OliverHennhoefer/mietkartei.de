@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { addDays, today } from '../src/lib/dates';
 import { seedForeignLease, seedLease, seedRows } from './seed';
 
 // Names carry a random suffix, so the tests can find their own rows in a shared database.
@@ -130,6 +131,58 @@ test('edits a property and shows its occupancy in the list', async ({ page }) =>
 	await expect(page.getByLabel('Gebäudeart')).toHaveValue('non_residential');
 	await expect(page.getByLabel('Personen bei Leerstand')).toHaveValue('2');
 	await expect(page.getByLabel('Notizen')).toHaveValue('Dach 2024 erneuert');
+});
+
+test('shows self-use on a former WG and its current rooms without suggesting a lease', async ({
+	page
+}) => {
+	const { propertyId, unitId } = await seedLease(page.request, {
+		lease: { endDate: '2025-03-31' }
+	});
+	const room = { unitId, floorArea: 15, startDate: '2025-04-01' };
+	await seedRows(page.request, 'unitRooms', [
+		{ ...room, name: 'Nord' },
+		{ ...room, name: 'Süd' },
+		{ ...room, name: 'West', endDate: '2025-06-30' }
+	]);
+	await seedRows(page.request, 'taxSelfUse', [{ unitId, startDate: '2025-07-01' }]);
+
+	await page.goto(`/objekte/${propertyId}/einheiten/${unitId}`);
+	await expect(page.locator('dl.details')).toContainText('Selbst genutzt');
+	await expect(page.getByText(/Zimmern vermietet/)).toHaveCount(0);
+	const rooms = page.locator('#zimmer');
+	await expect(rooms.getByText('Selbst genutzt', { exact: true })).toHaveCount(2);
+	await expect(rooms.getByText('Außerhalb der Laufzeit')).toBeVisible();
+	await expect(rooms.getByText('Leerstand', { exact: true })).toHaveCount(0);
+	await expect(
+		page.getByRole('link', { name: /Mietvertrag.*anlegen|Neuvermietung anlegen/ })
+	).toHaveCount(0);
+});
+
+test('skips a new letting when self-use follows the lease but keeps an open letting accessible', async ({
+	page
+}) => {
+	const endDate = addDays(today(), 15);
+	const { propertyId, unitId } = await seedLease(page.request, { lease: { endDate } });
+	const path = `/objekte/${propertyId}/einheiten/${unitId}`;
+	const offer = page.getByRole('link', { name: 'Neuvermietung anlegen' });
+	await page.goto(path);
+	await expect(offer).toBeVisible();
+	await seedRows(page.request, 'taxSelfUse', [{ unitId, startDate: addDays(endDate, 1) }]);
+	await page.reload();
+	await expect(page.getByText('Vermietet', { exact: true })).toBeVisible();
+	await expect(offer).toHaveCount(0);
+	await page.goto(`/vermietung/neu?unitId=${unitId}`);
+	await expect(page.getByLabel('Frei ab (optional)')).toHaveValue('');
+
+	const {
+		ids: [lettingId]
+	} = await seedRows(page.request, 'lettings', [{ unitId }]);
+	await page.goto(path);
+	await expect(page.getByRole('link', { name: 'Zur Neuvermietung' })).toHaveAttribute(
+		'href',
+		`/vermietung/${lettingId}`
+	);
 });
 
 test('opens a unit, shows its lease and edits the unit', async ({ page }) => {

@@ -70,7 +70,7 @@ import {
 	listCategories,
 	costItemPayments,
 	linkPayments,
-	listCostItems,
+	listCostItemsWithAmounts,
 	listKeys
 } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
@@ -87,6 +87,8 @@ import { listServiceProviders } from '../service-providers';
 import { expenseCategoryLabels } from '../../labels';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
+import { costItemMessages } from '../../forms/operating-costs';
+import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
@@ -413,7 +415,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_properties',
 		description:
-			'Lists all properties (Objekte) of the account with their address and the number of units, running leases and vacant units today. archivedAt is set for archived (e.g. sold) properties.',
+			'Lists all properties (Objekte) of the account with their address and the number of units, running leases, vacant units and self-used units today (self-used units are not counted as vacant). archivedAt is set for archived (e.g. sold) properties.',
 		method: 'GET',
 		path: '/properties',
 		scope: 'read',
@@ -424,7 +426,7 @@ export const operations: Operation[] = [
 	{
 		name: 'get_property',
 		description:
-			'Returns one property with its units (Einheiten) and who occupies each unit today. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA.',
+			'Returns one property with its units (Einheiten), whether each unit is self-used today (selfUsed) and who occupies it. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA.',
 		method: 'GET',
 		path: '/properties/{id}',
 		scope: 'read',
@@ -693,7 +695,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_cost_items',
-		description: `Lists the cost items (Belege) of the operating costs, newest invoice first, with category, allocation key and period. ${AMOUNTS}`,
+		description: `Lists the cost items (Belege) of the operating costs, newest invoice first, with category, allocation key and period. Direct keys include unitAmounts, with a null leaseId for a whole unit. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/cost-items',
 		scope: 'read',
@@ -708,7 +710,7 @@ export const operations: Operation[] = [
 			}
 		}),
 		run: ({ db, caller }, input) =>
-			listCostItems(db, caller.user.accountId, {
+			listCostItemsWithAmounts(db, caller.user.accountId, {
 				propertyId: input.propertyId as string | undefined,
 				year: input.year as number | undefined
 			})
@@ -1127,6 +1129,7 @@ export const operations: Operation[] = [
 				propertyId: id('property'),
 				categoryId: { type: 'string', description: 'The id of the cost category (Kostenart).' },
 				allocationKeyId: { type: 'string', description: 'Overrides the category’s key.' },
+				unitAmounts: unitAmountsField,
 				description: { type: 'string', maxLength: 200, description: 'E.g. "Grundsteuer 2026".' },
 				supplier: { type: 'string', maxLength: 200, description: 'Who issued the invoice.' },
 				invoiceDate: { type: 'string', format: 'date', description: 'The invoice’s date.' },
@@ -1304,20 +1307,23 @@ export const operations: Operation[] = [
 					taxRelief: (input.taxRelief as TaxReliefKind | undefined) ?? null,
 					laborCost: input.laborCost !== undefined ? Number(input.laborCost) : null
 				},
-				input.requestId as string | undefined
+				input.requestId as string | undefined,
+				unitAmountsOf(input)
 			);
 			if (!created.ok) {
 				if (created.reason === 'agreed-direct') {
 					invalid('An agreed key cannot be combined with fixed amounts per unit.');
 				}
-				const what = {
+				const missing: Partial<Record<typeof created.reason, string>> = {
 					missing: 'Cost item',
 					'unknown-property': 'Property',
 					'unknown-category': 'Cost category',
 					'unknown-key': 'Allocation key',
 					'unknown-circle': 'Billing circle'
-				}[created.reason];
-				notFound(what);
+				};
+				const what = missing[created.reason];
+				if (what) notFound(what);
+				invalid(`"unitAmounts": ${costItemMessages[created.reason]}`);
 			}
 			return getCostItem(db, accountId, created.id);
 		}

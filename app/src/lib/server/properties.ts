@@ -1,9 +1,18 @@
 import { leaseParty, partyColumns } from './lease-parties';
 import { and, asc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import type { IsoDate } from '../dates';
 import { mainFirst } from '../domain/addressee';
 import { isPartyOn } from '../domain/lease-parties';
 import type { Database } from './db';
-import { leaseTenants, leaseUnits, leases, properties, tenants, units } from './db/schema';
+import {
+	leaseTenants,
+	leaseUnits,
+	leases,
+	properties,
+	taxSelfUse,
+	tenants,
+	units
+} from './db/schema';
 import type { PropertyInput, UnitInput } from '../validation';
 import type { AuditContext } from './audit';
 import { auditEntry } from './audit';
@@ -217,7 +226,36 @@ export type Occupancy = {
 	tenants: Tenant[];
 };
 
-export type UnitWithOccupancy = Unit & { occupancies: Occupancy[] };
+export type UnitWithOccupancy = Unit & { occupancies: Occupancy[]; selfUsed: boolean };
+
+/** Self-use periods intersecting the requested days, optionally for just one unit. */
+export function listSelfUse(
+	db: Database,
+	accountId: string,
+	{ from, through, unitId }: { from: IsoDate; through?: IsoDate; unitId?: string }
+) {
+	return db
+		.select({
+			unitId: taxSelfUse.unitId,
+			startDate: taxSelfUse.startDate,
+			endDate: taxSelfUse.endDate
+		})
+		.from(taxSelfUse)
+		.where(
+			and(
+				eq(taxSelfUse.accountId, accountId),
+				unitId ? eq(taxSelfUse.unitId, unitId) : undefined,
+				through ? lte(taxSelfUse.startDate, through) : undefined,
+				or(isNull(taxSelfUse.endDate), gte(taxSelfUse.endDate, from))
+			)
+		);
+}
+
+/** Units of the account with an active self-use period on the date. */
+export async function activeSelfUseUnitIds(db: Database, accountId: string, date: IsoDate) {
+	const rows = await listSelfUse(db, accountId, { from: date, through: date });
+	return new Set(rows.map((row) => row.unitId));
+}
 
 /** Leases of the account that run on the date. */
 function activeLeases(db: Database, accountId: string, date: string) {
@@ -257,11 +295,12 @@ export async function unitsWithOccupancy(
 	propertyId: string,
 	date: string
 ): Promise<UnitWithOccupancy[]> {
-	const [rooms, ownUnits, active, extraRows] = await Promise.all([
+	const [rooms, ownUnits, active, extraRows, selfUsed] = await Promise.all([
 		listRooms(db, accountId),
 		listUnits(db, accountId, propertyId),
 		activeLeases(db, accountId, date),
-		leaseUnitRows(db, accountId)
+		leaseUnitRows(db, accountId),
+		activeSelfUseUnitIds(db, accountId, date)
 	]);
 	const unitIds = new Set(ownUnits.map((unit) => unit.id));
 	const activeById = new Map(active.map((lease) => [lease.id, lease]));
@@ -281,20 +320,21 @@ export async function unitsWithOccupancy(
 		date
 	);
 
+	// A later lease can overlap recorded self-use. As in propertyOverview, the lease takes priority.
+	const byUnit = Map.groupBy(placed, (entry) => entry.unitId);
 	return ownUnits.map((unit) => ({
 		...unit,
-		occupancies: placed
-			.filter((entry) => entry.unitId === unit.id)
-			.map(({ lease, main }) => ({
-				leaseId: lease.id,
-				...(main && lease.roomId
-					? { roomId: lease.roomId, roomName: rooms.find((r) => r.id === lease.roomId)?.name }
-					: {}),
-				startDate: lease.startDate,
-				endDate: lease.endDate,
-				main,
-				tenants: tenantsOf.get(lease.id) ?? []
-			}))
+		selfUsed: !byUnit.has(unit.id) && selfUsed.has(unit.id),
+		occupancies: (byUnit.get(unit.id) ?? []).map(({ lease, main }) => ({
+			leaseId: lease.id,
+			...(main && lease.roomId
+				? { roomId: lease.roomId, roomName: rooms.find((r) => r.id === lease.roomId)?.name }
+				: {}),
+			startDate: lease.startDate,
+			endDate: lease.endDate,
+			main,
+			tenants: tenantsOf.get(lease.id) ?? []
+		}))
 	}));
 }
 
@@ -302,24 +342,27 @@ export type PropertyOverview = Property & {
 	unitCount: number;
 	/** Leases running on the date whose main unit is in the property. */
 	activeLeases: number;
-	/** Units no running lease occupies, as main unit or as extra unit. */
+	/** Units neither a running lease nor an active self-use period occupies. */
 	vacantUnits: number;
+	/** Units with an active self-use period and no running lease on the date. */
+	selfUsedUnits: number;
 };
 
-/** Every property of the account with its unit, lease and vacancy counts on the date; four queries. */
+/** Every property of the account with its unit, lease, vacancy and self-use counts on the date. */
 export async function propertyOverview(
 	db: Database,
 	accountId: string,
 	date: string
 ): Promise<PropertyOverview[]> {
-	const [rows, allUnits, active, extraRows] = await Promise.all([
+	const [rows, allUnits, active, extraRows, selfUsed] = await Promise.all([
 		listProperties(db, accountId, { archived: true }),
 		db
 			.select({ id: units.id, propertyId: units.propertyId })
 			.from(units)
 			.where(eq(units.accountId, accountId)),
 		activeLeases(db, accountId, date),
-		leaseUnitRows(db, accountId)
+		leaseUnitRows(db, accountId),
+		activeSelfUseUnitIds(db, accountId, date)
 	]);
 	const activeIds = new Set(active.map((lease) => lease.id));
 	const occupied = new Set<string>(active.map((lease) => lease.unitId));
@@ -333,7 +376,10 @@ export async function propertyOverview(
 			unitCount: ownUnits.length,
 			activeLeases: active.filter((lease) => propertyOfUnit.get(lease.unitId) === property.id)
 				.length,
-			vacantUnits: ownUnits.filter((unit) => !occupied.has(unit.id)).length
+			vacantUnits: ownUnits.filter((unit) => !occupied.has(unit.id) && !selfUsed.has(unit.id))
+				.length,
+			selfUsedUnits: ownUnits.filter((unit) => !occupied.has(unit.id) && selfUsed.has(unit.id))
+				.length
 		};
 	});
 }

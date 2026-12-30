@@ -19,12 +19,6 @@
 	const occupied = $derived(
 		currentRooms.filter((r) => data.leases.some((l) => l.active && l.roomId === r.id)).length
 	);
-	const vacant = $derived(!data.leases.some((lease) => lease.active));
-	// The running lease ends and no later one follows: time to look for the next tenant.
-	const ending = $derived(
-		data.leases.some((lease) => lease.active && lease.main && lease.endDate) &&
-			!data.leases.some((lease) => lease.upcoming && lease.main)
-	);
 	const base = $derived(`/objekte/${data.property.id}/einheiten/${data.unit.id}`);
 	const sort = new TableSort<PageProps['data']['leases'][number]>({
 		tenants: byText((lease) => leaseTenantName(lease.tenants)),
@@ -38,12 +32,12 @@
 <div class="toolbar">
 	<a class="button secondary" href="{base}/bearbeiten">Bearbeiten</a>
 	<a href="/objekte/{data.property.id}/zaehler?unit={data.unit.id}">Zähler</a>
-	{#if vacant}
+	{#if data.vacant}
 		<a href="/vertraege/neu?unitId={data.unit.id}">Mietvertrag anlegen</a>
 	{/if}
 	{#if data.openLettingId}
 		<a href="/vermietung/{data.openLettingId}">Zur Neuvermietung</a>
-	{:else if vacant || ending}
+	{:else if data.suggestLetting}
 		<a href="/vermietung/neu?unitId={data.unit.id}">Neuvermietung anlegen</a>
 	{/if}
 	<a href="/objekte/{data.property.id}">Alle Einheiten</a>
@@ -66,12 +60,17 @@
 		<dd>{data.unit.rooms === null ? '–' : formatNumber(data.unit.rooms)}</dd>
 		<dt>Belegung</dt>
 		<dd>
-			{#if currentRooms.length && !whole}<Badge
-					tone={occupied === currentRooms.length ? 'success' : 'warning'}
+			{#if data.selfUsed}
+				<Badge tone="info">Selbst genutzt</Badge>
+			{:else if currentRooms.length && !whole}
+				<Badge tone={occupied === currentRooms.length ? 'success' : 'warning'}
 					>{occupied} von {currentRooms.length} Zimmern vermietet</Badge
-				>{:else if vacant}<Badge tone="warning">Leerstand</Badge>{:else}<Badge tone="success"
-					>Vermietet</Badge
-				>{/if}
+				>
+			{:else if data.vacant}
+				<Badge tone="warning">Leerstand</Badge>
+			{:else}
+				<Badge tone="success">Vermietet</Badge>
+			{/if}
 		</dd>
 		{#if data.unit.notes}
 			<dt>Notizen</dt>
@@ -153,6 +152,7 @@
 								: ''}
 						</p>
 						{#if !currentRooms.includes(room)}<Badge>Außerhalb der Laufzeit</Badge>
+						{:else if data.selfUsed}<Badge tone="info">Selbst genutzt</Badge>
 						{:else if whole}<Badge tone="success">Ganze Wohnung vermietet</Badge>
 						{:else if active}
 							<p>
@@ -174,11 +174,13 @@
 									: ''}
 							</p>
 						{/if}
-						<p>
-							<a href="/vertraege/neu?unitId={data.unit.id}&roomId={room.id}"
-								>Mietvertrag für {room.name} anlegen</a
-							>
-						</p>
+						{#if !data.selfUsed}
+							<p>
+								<a href="/vertraege/neu?unitId={data.unit.id}&roomId={room.id}"
+									>Mietvertrag für {room.name} anlegen</a
+								>
+							</p>
+						{/if}
 						<details open={form?.roomValues?.roomId === room.id}>
 							<summary>Zimmer bearbeiten</summary>
 							{@render roomForm(room)}

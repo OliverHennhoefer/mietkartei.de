@@ -3,7 +3,7 @@
 // the renderer runs on Node and on Cloudflare Workers alike. The layout follows DIN 5008 form B,
 // so the recipient block shows in the window of a DIN lang envelope.
 
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { encode } from 'uqr';
 import { contentDisposition } from '../domain/documents';
 import { giroCodeModules, type GiroCode } from '../domain/girocode';
@@ -396,6 +396,49 @@ function writeLetterhead(ctx: Context, letter: Letter): void {
 	writeParagraph(ctx, letter.subject, ctx.bold);
 }
 
+const WATERMARK_COLOR = rgb(0.65, 0.15, 0.15);
+const WATERMARK_HEADER_BASELINE = PAGE_HEIGHT - 12 * MM;
+
+/** Stamps a translucent diagonal watermark and a top-margin label on every page of the PDF. */
+function writeWatermarks(ctx: Context, label: string): void {
+	const clean = ctx.bold.encode(label).replaceAll('\n', ' ').trim();
+	if (!clean) return;
+	const maxDiagonalWidth = PAGE_WIDTH * 0.85;
+	let size = 68;
+	let width = textWidth(ctx.bold, size, clean);
+	if (width > maxDiagonalWidth) {
+		size = (size * maxDiagonalWidth) / width;
+		width = textWidth(ctx.bold, size, clean);
+	}
+	const capHeight = size * 0.72;
+	const angle = Math.PI / 4;
+	const cos = Math.cos(angle);
+	const sin = Math.sin(angle);
+	const x = PAGE_WIDTH / 2 - (width / 2) * cos + (capHeight / 2) * sin;
+	const y = PAGE_HEIGHT / 2 - (width / 2) * sin - (capHeight / 2) * cos;
+	const headerWidth = textWidth(ctx.bold, SMALL_SIZE, clean);
+
+	for (const page of ctx.doc.getPages()) {
+		page.drawText(clean, {
+			x,
+			y,
+			font: ctx.bold.embedded,
+			size,
+			color: WATERMARK_COLOR,
+			opacity: 0.14,
+			rotate: degrees(45)
+		});
+		page.drawText(clean, {
+			x: (PAGE_WIDTH - headerWidth) / 2,
+			y: WATERMARK_HEADER_BASELINE,
+			font: ctx.bold.embedded,
+			size: SMALL_SIZE,
+			color: WATERMARK_COLOR,
+			opacity: 0.75
+		});
+	}
+}
+
 function writeFooters(ctx: Context, style: 'de' | 'numeric' = 'de'): void {
 	const pages = ctx.doc.getPages();
 	pages.forEach((page, index) => {
@@ -472,6 +515,7 @@ export async function renderLetter(
 	ctx.regular = fonts.regular;
 	ctx.bold = fonts.bold;
 	writeFooters(ctx, letter.pageFooter);
+	if (letter.watermark) writeWatermarks(ctx, letter.watermark);
 	return doc.save();
 }
 

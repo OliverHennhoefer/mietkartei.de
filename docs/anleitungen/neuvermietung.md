@@ -29,6 +29,8 @@ Endet ein Vertrag in den nächsten vier Monaten, erinnert dich **Aufgaben** dara
 
 Auch die Seite einer Einheit zeigt **Neuvermietung anlegen**, sobald die Einheit frei ist oder ihr Vertrag endet.
 
+Wenn du die Einheit [selbst nutzt](steuer.md#wenn-du-eine-wohnung-selbst-nutzt) oder direkt nach Vertragsende selbst einziehst, schlägt mietkartei dir keine Neuvermietung vor. Fällt der Tag nach Vertragsende in die Eigennutzung, bleibt **Frei ab** leer. Eine bereits begonnene Suche kannst du weiterhin öffnen.
+
 ## 2. Interessenten eintragen
 
 Jede Anfrage trägst du mit Namen und Kontakt ein, auf Wunsch gleich mit dem Termin der Besichtigung. Mehr brauchst du am Anfang nicht. So fragst du die Angaben schrittweise ab, wie es die Datenschutzaufsicht verlangt: erst Kontakt und Besichtigung, die Selbstauskunft erst bei ernsthaftem Interesse.
