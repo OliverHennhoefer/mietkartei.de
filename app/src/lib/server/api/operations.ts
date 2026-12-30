@@ -70,7 +70,7 @@ import {
 	listCategories,
 	costItemPayments,
 	linkPayments,
-	listCostItems,
+	listCostItemsWithAmounts,
 	listKeys
 } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
@@ -78,7 +78,8 @@ import { createReading, listMeters } from '../operating-costs/meters';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
 import { listRentChanges } from '../rents';
-import { getStatement, listStatements } from '../statements';
+import { statementResponse } from '../statement-response';
+import { getLeaseResult, getStatement, listStatements } from '../statements';
 import { createTask, getTask, listTasks, setDone } from '../tasks';
 import { loadTaxOverview } from '../tax';
 import { getTenant, listTenants } from '../tenants';
@@ -86,6 +87,8 @@ import { listServiceProviders } from '../service-providers';
 import { expenseCategoryLabels } from '../../labels';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
+import { costItemMessages } from '../../forms/operating-costs';
+import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
@@ -692,7 +695,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_cost_items',
-		description: `Lists the cost items (Belege) of the operating costs, newest invoice first, with category, allocation key and period. ${AMOUNTS}`,
+		description: `Lists the cost items (Belege) of the operating costs, newest invoice first, with category, allocation key and period. Direct keys include unitAmounts, with a null leaseId for a whole unit. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/cost-items',
 		scope: 'read',
@@ -707,7 +710,7 @@ export const operations: Operation[] = [
 			}
 		}),
 		run: ({ db, caller }, input) =>
-			listCostItems(db, caller.user.accountId, {
+			listCostItemsWithAmounts(db, caller.user.accountId, {
 				propertyId: input.propertyId as string | undefined,
 				year: input.year as number | undefined
 			})
@@ -737,7 +740,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_statement',
-		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. ${AMOUNTS}`,
+		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. For an approved statement, the PDF letter per lease is at GET /api/v1/statements/{id}/leases/{leaseId}/pdf (REST only). ${AMOUNTS}`,
 		method: 'GET',
 		path: '/statements/{id}',
 		scope: 'read',
@@ -747,6 +750,33 @@ export const operations: Operation[] = [
 			const statement = await getStatement(db, caller.user.accountId, String(input.id));
 			if (!statement) notFound('Statement');
 			return statement;
+		}
+	},
+	{
+		name: 'download_statement_pdf',
+		description:
+			'Downloads the PDF letter of one lease in an approved operating cost statement (REST only): GET /api/v1/statements/{id}/leases/{leaseId}/pdf answers with the PDF bytes and its file name in Content-Disposition.',
+		method: 'GET',
+		path: '/statements/{id}/leases/{leaseId}/pdf',
+		scope: 'read',
+		readOnly: true,
+		restOnly: true,
+		input: schema(
+			{
+				id: id('statement'),
+				leaseId: id('lease')
+			},
+			['id', 'leaseId']
+		),
+		async run({ db, caller }, input) {
+			const result = await getLeaseResult(
+				db,
+				caller.user.accountId,
+				String(input.id),
+				String(input.leaseId)
+			);
+			if (!result) notFound('Approved statement result');
+			return statementResponse(result);
 		}
 	},
 	{
@@ -1099,6 +1129,7 @@ export const operations: Operation[] = [
 				propertyId: id('property'),
 				categoryId: { type: 'string', description: 'The id of the cost category (Kostenart).' },
 				allocationKeyId: { type: 'string', description: 'Overrides the category’s key.' },
+				unitAmounts: unitAmountsField,
 				description: { type: 'string', maxLength: 200, description: 'E.g. "Grundsteuer 2026".' },
 				supplier: { type: 'string', maxLength: 200, description: 'Who issued the invoice.' },
 				invoiceDate: { type: 'string', format: 'date', description: 'The invoice’s date.' },
@@ -1276,20 +1307,23 @@ export const operations: Operation[] = [
 					taxRelief: (input.taxRelief as TaxReliefKind | undefined) ?? null,
 					laborCost: input.laborCost !== undefined ? Number(input.laborCost) : null
 				},
-				input.requestId as string | undefined
+				input.requestId as string | undefined,
+				unitAmountsOf(input)
 			);
 			if (!created.ok) {
 				if (created.reason === 'agreed-direct') {
 					invalid('An agreed key cannot be combined with fixed amounts per unit.');
 				}
-				const what = {
+				const missing: Partial<Record<typeof created.reason, string>> = {
 					missing: 'Cost item',
 					'unknown-property': 'Property',
 					'unknown-category': 'Cost category',
 					'unknown-key': 'Allocation key',
 					'unknown-circle': 'Billing circle'
-				}[created.reason];
-				notFound(what);
+				};
+				const what = missing[created.reason];
+				if (what) notFound(what);
+				invalid(`"unitAmounts": ${costItemMessages[created.reason]}`);
 			}
 			return getCostItem(db, accountId, created.id);
 		}

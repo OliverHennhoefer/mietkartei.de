@@ -3,14 +3,19 @@ import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
+import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
+import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
+import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import {
 	contextA,
 	contextB,
 	memoryStorage,
 	seedLease,
+	seedTenant,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
+import { pdfText } from '../../../../../e2e/pdf-text';
 import { GET, POST } from './+server';
 
 const env = vi.hoisted(() => ({
@@ -52,7 +57,7 @@ async function call(
 	options: {
 		method?: 'GET' | 'POST';
 		key?: string | null;
-		body?: string | FormData;
+		body?: string | FormData | Blob;
 		address?: string;
 	} = {}
 ) {
@@ -75,7 +80,7 @@ async function call(
 	return {
 		status: response.status,
 		headers: response.headers,
-		body: json ? await response.json() : await response.text()
+		body: json ? await response.json() : await response.arrayBuffer()
 	};
 }
 
@@ -187,6 +192,82 @@ describe('/api/v1', () => {
 	});
 });
 
+describe('/api/v1/cost-items', () => {
+	it('allocates the metering service invoice across a tenant change and keeps an approved statement intact', async () => {
+		const writer = await writeKey();
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const former = await seedTenant(db, 'a', {
+			street: 'Parkweg 1',
+			postalCode: '10115',
+			city: 'Berlin'
+		});
+		const before = await seedLease(db, 'a', unitId, { endDate: '2025-04-30', tenantIds: [former] });
+		const after = await seedLease(db, 'a', unitId, {
+			startDate: '2025-05-01',
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Neumann' })]
+		});
+		await ensureDefaults(db, 'a');
+		const categoryId = (await listCategories(db, 'a')).find((c) => c.name === 'Heizung')!.id;
+		const allocationKeyId = (await listKeys(db, 'a')).find((k) => k.kind === 'direct')!.id;
+		const period = { propertyId, periodStart: '2025-01-01', periodEnd: '2025-12-31' };
+		const unitAmounts = [
+			{ unitId, leaseId: before, amount: 31000 },
+			{ unitId, leaseId: after, amount: 35000 }
+		];
+		const requestId = crypto.randomUUID();
+		const input = {
+			...period,
+			requestId,
+			categoryId,
+			allocationKeyId,
+			description: 'Heizkosten laut Messdienst',
+			amount: 66000,
+			unitAmounts
+		};
+		const post = (path: string, data: unknown, token = writer) =>
+			call(path, { method: 'POST', key: token, body: JSON.stringify(data) });
+		const path = `/cost-items/${requestId}`;
+		const list = async () => (await call('/cost-items?year=2025')).body.data;
+		expect((await post('/cost-items', input, key)).status).toBe(403);
+		expect((await post('/cost-items', input)).body.data).toMatchObject({ id: requestId });
+		expect((await post('/cost-items', { ...input, unitAmounts: [] })).status).toBe(200);
+		expect((await post(path, { unitAmounts: [] }, key)).status).toBe(403);
+		expect((await post(path, { unitAmounts: [unitAmounts[0], unitAmounts[0]] })).status).toBe(400);
+		expect((await post(path, { supplier: 'Messdienst' })).status).toBe(200);
+		expect(await list()).toMatchObject([
+			{
+				id: requestId,
+				supplier: 'Messdienst',
+				unitAmounts: expect.arrayContaining(unitAmounts)
+			}
+		]);
+		const draft = await createStatement(db, contextA, period);
+		if (!draft.ok) throw new Error(draft.message);
+		const totals = async () => {
+			const view = (await getStatement(db, 'a', draft.id))!;
+			return Object.fromEntries(view.result.leases.map((row) => [row.leaseId, row.costsTotal]));
+		};
+		const expected = { [before]: 31000, [after]: 35000 };
+		expect(await totals()).toEqual(expected);
+		expect(
+			await approveStatement(
+				db,
+				contextA,
+				draft.id,
+				{ lateApprovalJustified: false, note: null },
+				{ today: '2026-03-01' }
+			)
+		).toMatchObject({ ok: true });
+		expect((await post(path, { unitAmounts: [{ unitId, amount: 64000 }] })).status).toBe(200);
+		expect(await list()).toMatchObject([
+			{ unitAmounts: [{ unitId, leaseId: null, amount: 64000 }] }
+		]);
+		expect((await post(path, { unitAmounts: [] })).status).toBe(200);
+		expect(await list()).toMatchObject([{ unitAmounts: [] }]);
+		expect(await totals()).toEqual(expected);
+	});
+});
+
 describe('/api/v1/documents', () => {
 	it('uploads a file into the inbox, lists and downloads it', async () => {
 		const writer = await writeKey();
@@ -212,7 +293,7 @@ describe('/api/v1/documents', () => {
 		expect(file.status).toBe(200);
 		expect(file.headers.get('content-type')).toBe('application/pdf');
 		expect(file.headers.get('content-disposition')).toContain('attachment');
-		expect(file.body).toBe('%PDF-1.4 Rechnung');
+		expect(new TextDecoder().decode(file.body)).toBe('%PDF-1.4 Rechnung');
 		expect((await call('/documents/unknown/file')).status).toBe(404);
 	});
 
@@ -370,9 +451,12 @@ describe('/api/v1/documents', () => {
 		expect(tooLarge.status).toBe(413);
 		expect(tooLarge.body.error.message).toBe('The file may have at most 10 MB.');
 		const huge = new File([new Uint8Array(11 * 1024 * 1024)], 'riesig.pdf');
-		expect(
-			(await call('/documents', { method: 'POST', key: writer, body: upload({}, huge) })).status
-		).toBe(413);
+		// Send the encoded multipart bytes as they arrive over HTTP. Cancelling Node 24's
+		// FormData encoder mid-upload can otherwise enqueue into an already closed stream.
+		const body = await new Response(upload({}, huge)).blob();
+		const oversized = await call('/documents', { method: 'POST', key: writer, body });
+		expect(oversized.status).toBe(413);
+		expect(oversized.body.error.code).toBe('too_large');
 		const broken = await POST({
 			request: new Request('http://localhost/api/v1/documents', {
 				method: 'POST',
@@ -395,9 +479,83 @@ describe('/api/v1/documents', () => {
 		expect(body.operations).toContainEqual(
 			expect.objectContaining({ method: 'POST', path: '/api/v1/documents', body: 'multipart' })
 		);
-		const download = body.operations.find(
-			(operation: { path: string }) => operation.path === '/api/v1/documents/{id}/file'
+		for (const path of [
+			'/api/v1/documents/{id}/file',
+			'/api/v1/statements/{id}/leases/{leaseId}/pdf'
+		]) {
+			const download = body.operations.find(
+				(operation: { path: string }) => operation.path === path
+			);
+			expect(download).toBeDefined();
+			expect(download).not.toHaveProperty('tool');
+		}
+	});
+});
+
+describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
+	it('returns the correct approved letter for each tenancy and rejects drafts and other accounts', async () => {
+		const statementId = (await createReferenceData(db, contextA, referenceCase('mieterwechsel')!))!;
+		const draft = (await getStatement(db, 'a', statementId))!;
+		// Two tenancies of the same unit in the same statement period.
+		const leaseId = draft.result.leases.find(
+			(lease) => lease.tenants[0].firstName === 'Petra'
+		)!.leaseId;
+		const nextId = draft.result.leases.find(
+			(lease) => lease.tenants[0].firstName === 'Deniz'
+		)!.leaseId;
+		const url = (id: string) => `/statements/${statementId}/leases/${id}/pdf`;
+
+		// Drafts are not approved yet.
+		const before = await call(url(leaseId));
+		expect(before.status).toBe(404);
+		expect(before.body.error.code).toBe('not_found');
+
+		// Approve the statement and download the PDF with a read key.
+		const approved = await approveStatement(
+			db,
+			contextA,
+			statementId,
+			{
+				lateApprovalJustified: false,
+				note: null,
+				recipientVersion: draft.recipientVersion ?? undefined,
+				confirmedRecipientIds: Object.values(draft.recipients)
+					.filter((recipient) => recipient.reviewReason)
+					.map((recipient) => recipient.leaseId)
+			},
+			{ today: '2026-03-01' }
 		);
-		expect(download).not.toHaveProperty('tool');
+		expect(approved).toMatchObject({ ok: true });
+
+		const pdf = await call(url(leaseId));
+		expect(pdf.status).toBe(200);
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		expect(pdf.headers.get('cache-control')).toBe('private, no-store');
+		const filename = pdf.headers.get('content-disposition');
+		expect(filename).toContain('.pdf"');
+		const text = await pdfText(pdf.body);
+		expect(text).toContain('Petra Schulz');
+		expect(text).not.toContain('Deniz');
+		const next = await call(url(nextId));
+		expect(next.status).toBe(200);
+		expect(next.headers.get('content-disposition')).not.toBe(filename);
+		const nextText = await pdfText(next.body);
+		expect(nextText).toContain('Deniz');
+		expect(nextText).not.toContain('Petra Schulz');
+
+		// As for other REST routes, the path takes precedence over query parameters.
+		const repeat = await call(url(leaseId) + `?id=other&leaseId=${nextId}`);
+		expect(repeat.headers.get('content-disposition')).toBe(filename);
+		expect(await pdfText(repeat.body)).toBe(text);
+
+		// Unknown lease or other account are rejected with 404.
+		expect((await call(url('unknown'))).status).toBe(404);
+		const otherKey = await createApiKey(db, contextB, {
+			name: 'Other',
+			scope: 'read',
+			lifetimeDays: 30
+		});
+		if (!otherKey.ok) throw new Error(otherKey.reason);
+		expect((await call(url(leaseId), { key: otherKey.key })).status).toBe(404);
 	});
 });

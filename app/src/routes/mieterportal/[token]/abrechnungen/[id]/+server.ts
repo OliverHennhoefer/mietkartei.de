@@ -1,6 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { statementFilename, statementLetter } from '#lib/domain/statement-letter.ts';
-import { pdfResponse, renderLetter } from '#lib/server/pdf.ts';
+import { statementResponse } from '#lib/server/statement-response.ts';
 import { getLeaseResult } from '#lib/server/statements.ts';
 import { openPortal, portalStatement } from '#lib/server/tenant-portal.ts';
 import type { RequestHandler } from './$types';
@@ -13,6 +12,5 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	const result =
 		found && (await getLeaseResult(locals.db, access.accountId, found.statementId, found.leaseId));
 	if (!result) error(404, 'Diese Abrechnung gibt es nicht.');
-	const bytes = await renderLetter(statementLetter(result));
-	return pdfResponse(bytes, await statementFilename(result));
+	return statementResponse(result);
 };

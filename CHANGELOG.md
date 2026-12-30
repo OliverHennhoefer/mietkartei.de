@@ -9,22 +9,28 @@ Hier steht, was sich von Version zu Version an mietkartei ändert. Das Format fo
 Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt und Inkompatibel. Was noch in keiner Version steckt, sammelt sich unter „Unveröffentlicht“.
 
 ## [Unveröffentlicht]
+
+### Neu
+
+- Unter **Objekte → Eigentümerprofile** kannst du als Kontoinhaber Profile schon vor dem ersten Objekt anlegen und zentral bearbeiten. Für jedes Jahr siehst du die Objekte und Anteile je Person. Löschen kannst du ein Profil nur, wenn es in keinem Jahr einem Objekt zugeordnet ist. Danke an [@timokas](https://github.com/timokas) für den Vorschlag und die Beispiele zur Verwaltung mehrerer Objekte ([#638](https://github.com/OliverHennhoefer/mietkartei.de/issues/638)).
+- Über **REST-API und MCP** kannst du beim Anlegen und Ändern eines Belegs mit dem Umlageschlüssel **Beträge je Einheit** die Beträge mitgeben und wieder auslesen. Bei einem Mieterwechsel kannst du die Beträge des Messdienstes je Mietvertrag angeben. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Beispiel zum Mieterwechsel ([#630](https://github.com/OliverHennhoefer/mietkartei.de/issues/630)).
+
 ### Geändert
 
 - Eine unter **Objekte → Steuer** eingetragene **Eigennutzung** zählt in der **Auswertung** weder als Leerstand noch als entgangene Kaltmiete. Objektliste, Karte, Einheiten, REST-API und MCP weisen die Eigennutzung gesondert aus. **Neuvermietung** und **Aufgaben** schlagen die Einheit erst wieder ab dem Tag nach Ende der Eigennutzung vor, sofern sie dann frei ist. Steuerberechnung, Mietkonto und Betriebskostenabrechnung bleiben unverändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und die Rechenbeispiele ([#637](https://github.com/OliverHennhoefer/mietkartei.de/issues/637), [#644](https://github.com/OliverHennhoefer/mietkartei.de/pull/644)).
 
-### Neu
-
-- Über **MCP und REST-API** kannst du einen Bankumsatz auf zwei bis vier Gegenkonten oder Kategorien aufteilen, etwa eine Darlehensrate auf Zinsen und Tilgung. Alle Teilbuchungen bleiben mit dem Umsatz verknüpft. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und das Beispiel ([#624](https://github.com/OliverHennhoefer/mietkartei.de/issues/624), [#627](https://github.com/OliverHennhoefer/mietkartei.de/pull/627)).
-- Bei **Eigentumswohnungen** kannst du am Beleg zusätzlich zum WEG-Schlüssel den im Mietvertrag vereinbarten Umlageschlüssel hinterlegen. Die Betriebskostenabrechnung nutzt den vereinbarten Anteil, der Hausgeld-Abgleich weiterhin den Betrag des Verwalters. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#632](https://github.com/OliverHennhoefer/mietkartei.de/issues/632), [#634](https://github.com/OliverHennhoefer/mietkartei.de/pull/634)).
-- Im **Mietvertrag** kannst du unter **Schreiben und Notizen** eine englische Übersetzung der Betriebskostenabrechnung auswählen. Die deutsche Fassung bleibt maßgeblich. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#633](https://github.com/OliverHennhoefer/mietkartei.de/issues/633), [#635](https://github.com/OliverHennhoefer/mietkartei.de/pull/635)).
-
-## [0.23.0] - 2026-12-29
+## [0.23.0] - 2026-12-30
 
 ### Neu
 
 - **Ratenvereinbarungen für eine rückständige Monatsmiete:** Unter **Mietvertrag → Mietkonto** kannst du für eine überfällige Monatsmiete eine ausdrücklich vereinbarte Ratenvereinbarung mit zwei bis sechs datierten Raten erfassen (eine laufende Vereinbarung je Vertrag, jede Monatsmiete einmalig). Noch nicht fällige Raten zählen nicht als aktueller Rückstand; fällige Raten werden einzeln gegen Zahlungen verrechnet, ohne Verzugszinsen zu schätzen. Die Vereinbarung endet erst durch ausdrückliches Abschließen. Ändern sich Ausgangsmiete oder zugeordnete Zahlungen oder entsteht eine unklare Rückbuchung, markiert mietkartei die Vereinbarung als prüfbedürftig und sperrt neue Mahnungen sowie Kautionsabrechnungen bis zur Klärung ([#614](https://github.com/OliverHennhoefer/mietkartei.de/pull/614)).
 - **Vorläufige Rückstände in allen Übersichten:** Muss eine Ratenvereinbarung geprüft werden, kennzeichnet mietkartei betroffene Salden und Summen auch bei `0,00 €` als vorläufig – in **Mieter**, im **Mieterdossier**, auf der **Objektkarte**, unter **Aufgaben**, in der **Vertragsübersicht**, bei **Mieterwechsel**, im **Mietkonto**, bei der **Kaution**, in der **Auswertung** (inkl. **Mieteinnahmen**) sowie über REST-API und MCP (`instalmentReview`) – und verlinkt direkt zur Prüfung der Vereinbarung ([#617](https://github.com/OliverHennhoefer/mietkartei.de/pull/617)).
+- Unter **Objekte → Finanzierung** kannst du **Anschlussfinanzierungen** mit früheren Darlehen verknüpfen oder eine vorzeitige Ablösung ohne Folgedarlehen eintragen. Die Finanzierungshistorie bleibt erhalten. In der Renditeauswertung zählt die ursprüngliche Darlehenssumme einmal, für die Restschuld zählt die laufende Finanzierung. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag ([#623](https://github.com/OliverHennhoefer/mietkartei.de/issues/623), [#628](https://github.com/OliverHennhoefer/mietkartei.de/pull/628)).
+- Über **MCP und REST-API** kannst du einen Bankumsatz auf zwei bis vier Gegenkonten oder Kategorien aufteilen, etwa eine Darlehensrate auf Zinsen und Tilgung. Alle Teilbuchungen bleiben mit dem Umsatz verknüpft. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und das Beispiel ([#624](https://github.com/OliverHennhoefer/mietkartei.de/issues/624), [#627](https://github.com/OliverHennhoefer/mietkartei.de/pull/627)).
+- Bei **Eigentumswohnungen** kannst du am Beleg zusätzlich zum WEG-Schlüssel den im Mietvertrag vereinbarten Umlageschlüssel hinterlegen. Die Betriebskostenabrechnung nutzt den vereinbarten Anteil, der Hausgeld-Abgleich weiterhin den Betrag des Verwalters. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#632](https://github.com/OliverHennhoefer/mietkartei.de/issues/632), [#634](https://github.com/OliverHennhoefer/mietkartei.de/pull/634)).
+- Im **Mietvertrag** kannst du unter **Schreiben und Notizen** eine englische Übersetzung der Betriebskostenabrechnung auswählen. Die deutsche Fassung bleibt maßgeblich. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#633](https://github.com/OliverHennhoefer/mietkartei.de/issues/633), [#635](https://github.com/OliverHennhoefer/mietkartei.de/pull/635)).
+- Über die **REST-API** lässt sich das PDF einer freigegebenen Betriebskostenabrechnung je Mietvertrag mit `GET /api/v1/statements/{id}/leases/{leaseId}/pdf` abrufen, etwa für ein Dokumentenarchiv. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#631](https://github.com/OliverHennhoefer/mietkartei.de/issues/631), [#640](https://github.com/OliverHennhoefer/mietkartei.de/pull/640)).
+- Im **Entwurf einer Betriebskostenabrechnung** lässt sich je Mietvertrag eine **PDF-Vorschau** öffnen, die auf jeder Seite deutlich als `ENTWURF` gekennzeichnet ist. Die Vorschau bucht nichts und wird nicht gespeichert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#631](https://github.com/OliverHennhoefer/mietkartei.de/issues/631), [#641](https://github.com/OliverHennhoefer/mietkartei.de/pull/641)).
 
 ### Geändert
 
@@ -32,7 +38,9 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
-- Für **0.22.0** wurde nach einem fehlgeschlagenen Browser-Test kein versioniertes Docker-Image veröffentlicht und `app.mietkartei.de` blieb auf **0.21.0**. Mit **0.23.0** erscheinen das Docker-Image (`0.23.0`, `0.23`, `stable`) und die Änderungen aus **0.22.0** vollständig. Wenn du mietkartei mit Docker oder auf einem NAS betreibst, kannst du direkt von **0.21.0** auf **0.23.0** aktualisieren. Sichere vorher deine Datenbank und dein Dokumentenverzeichnis.
+- Wenn du eine Anschlussfinanzierung neu zuordnest und gleichzeitig das bisherige Vorgängerdarlehen gelöscht wird, bleibt die neue Zuordnung erhalten. Die Restschuld wird damit auch bei paralleler Bearbeitung korrekt berechnet.
+- Unter **Objekte → Eigentumsanteile** bleiben die Eingabefelder für Eigentümer auch mit dem Adblocker-Filter „Fanboy’s Social“ sichtbar. Das gilt auch für die Beschriftung „größter Posten“ im Ausgabendiagramm. Danke an [@timokas](https://github.com/timokas) für die Meldung und Analyse ([#636](https://github.com/OliverHennhoefer/mietkartei.de/issues/636), [#639](https://github.com/OliverHennhoefer/mietkartei.de/pull/639)).
+- Für **0.22.0** fehlte nach einem fehlgeschlagenen Browser-Test das versionierte Docker-Image. `app.mietkartei.de` blieb auf **0.21.0**. **0.23.0** enthält auch alle Änderungen aus **0.22.0**. Mit Docker oder auf dem NAS kannst du direkt von **0.21.0** auf **0.23.0** aktualisieren. Sichere vorher bei gestopptem Container den gesamten Ordner `/data` einschließlich der Dokumente und verwende beim Update dasselbe Volume. Für ein eigenes Cloudflare-Konto behältst du die bestehende D1-Datenbank und den R2-Dokumentenspeicher.
 
 ## [0.22.0] - 2026-12-29
 

@@ -153,6 +153,36 @@ curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 
 `GET /api/v1` listet alle Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
 
+### Beträge des Messdienstes übernehmen
+
+Für den [Umlageschlüssel **Beträge je Einheit**](umlageschluessel.md) kannst du die Aufteilung zusammen mit dem Beleg speichern. Zum Anlegen verwendest du `create_cost_item` oder `POST /api/v1/cost-items`, zum Ändern `update_cost_item` oder `POST /api/v1/cost-items/{id}`. Den Schlüssel mit `kind: "direct"` findest du über `list_allocation_keys`. Ist er bei der Kostenart voreingestellt, kannst du `allocationKeyId` beim Anlegen weglassen.
+
+Wechselt der Mieter zum 1. Mai und weist der Messdienst 310 € für den alten und 350 € für den neuen Vertrag aus, ergänzt du den Beleg um diese Felder. Ersetze die Platzhalter durch die IDs aus `list_leases`.
+
+```json
+{
+  "amount": 66000,
+  "unitAmounts": [
+    { "unitId": "Wohnung", "leaseId": "Vertrag bis April", "amount": 31000 },
+    { "unitId": "Wohnung", "leaseId": "Vertrag ab Mai", "amount": 35000 }
+  ]
+}
+```
+
+Für einen Gesamtbetrag je Einheit lässt du `leaseId` weg. Bei Mieterwechsel oder zeitweisem Leerstand kannst du stattdessen die einzelnen Vertragsbeträge angeben. Gib für dieselbe Einheit entweder nur Kosten oder nur Gutschriften ein. Gutschriften sind negativ. Nullbeträge entfallen. Die Summe darf unter dem Belegbetrag liegen, etwa wenn du einen Teil wegen Leerstands selbst trägst.
+
+Beim Ändern ersetzt `unitAmounts` die gesamte Aufteilung. Mit `[]` leerst du sie. Lässt du das Feld weg, bleibt die Aufteilung erhalten, solange du weder das Objekt wechselst noch auf eine andere Schlüsselart umstellst. Passen die Beträge nach einem Wechsel des Zeitraums oder Abrechnungskreises nicht mehr, gib die neue Aufteilung im selben Aufruf mit. Über `list_cost_items` oder `GET /api/v1/cost-items` prüfst du die gespeicherten Beträge. Bei einem Gesamtbetrag je Einheit ist `leaseId` dort `null`.
+
+### Betriebskostenabrechnung als PDF herunterladen
+
+Mit einem API-Schlüssel mit Leserechten kannst du das freigegebene Schreiben für jeden Mietvertrag einzeln herunterladen, etwa für dein Dokumentenarchiv.
+
+1. Wähle mit `GET /api/v1/statements` die gewünschte Abrechnung aus. Die Liste ist nach Objekt gruppiert. Verwende die `id` der freigegebenen Fassung (`status` ist `approved`).
+2. Rufe `GET /api/v1/statements/{id}` auf. In `data.leaseResults` findest du die `leaseId` jedes abgerechneten Mietvertrags.
+3. Lade das Schreiben mit `GET /api/v1/statements/{id}/leases/{leaseId}/pdf` herunter. Die Antwort enthält das PDF. Der Dateiname steht im Header `Content-Disposition`.
+
+Das Schreiben entspricht dem PDF in der App, einschließlich einer gewählten englischen Übersetzung. Bei einem Entwurf oder einem Vertrag, der nicht zu dieser Abrechnung gehört, antwortet der Server mit `404`. Den PDF-Abruf gibt es nur über REST.
+
 ### Dokumente hochladen
 
 Rechnungen, Bescheide und Belege kann ein Programm direkt in mietkartei ablegen, etwa ein Skript, das sie aus [Paperless-ngx](https://docs.paperless-ngx.com/) übernimmt. Dafür braucht der Schlüssel Schreibrechte. Die Datei geht als `multipart/form-data` im Feld `file` an `POST /api/v1/documents`, höchstens 10 MB:

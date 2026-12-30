@@ -15,7 +15,7 @@ function decodeWinAnsi(bytes: Uint8Array): string {
 	).join('');
 }
 
-function pageText(page: PDFPage): string {
+export function pageText(page: PDFPage): string {
 	const contents = page.node.Contents();
 	const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
 	let text = '';

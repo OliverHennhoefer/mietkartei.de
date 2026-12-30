@@ -26,9 +26,18 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 		}
 	]);
 	const url = `/objekte/${propertyId}`;
+	// Reproduce the cosmetic filters from Fanboy's Social list without an extension.
+	const filter = '/social-filter.css';
+	await page.route(filter, (route) =>
+		route.fulfill({
+			contentType: 'text/css',
+			body: '.share-row, .share-label { display: none !important; }'
+		})
+	);
 	await page.goto(`${url}/steuer?jahr=${year}`);
 	await page.getByRole('link', { name: `Eigentumsanteile ab ${year} hinterlegen` }).click();
 	await expect(page.getByText(/Miteigentumsanteil 85/)).toBeVisible();
+	await page.addStyleTag({ url: filter });
 	await page.getByLabel('Eigentümer 1', { exact: true }).fill('Anna');
 	await page.getByLabel('Eigentümer 2', { exact: true }).fill('Jan Beispiel');
 	const parts = page.getByLabel('Anteil in %');
@@ -44,6 +53,7 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 	await expect(page.getByText(`Die Anteile ab ${year} sind gespeichert.`)).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByRole('button', { name: 'Eigentümer hinzufügen' }).click();
+	await expect(parts.nth(2)).toBeVisible();
 	await page.getByRole('button', { name: 'Gleich verteilen' }).click();
 	await expect(parts.first()).toHaveValue('33,34');
 	await expect(parts.last()).toHaveValue('33,33');
@@ -68,6 +78,8 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 	expect(text).toContain('12/345/67890');
 	expect(text).not.toContain('Jan Beispiel');
 	await page.goto(`/auswertung?objekt=${propertyId}&jahr=${year}`);
+	await page.addStyleTag({ url: filter });
+	await expect(page.getByText('größter Posten', { exact: true })).toBeVisible();
 	await expect(page.getByRole('row').filter({ hasText: 'Jan Beispiel' })).toContainText('280,00 €');
 	await page.goto(`/auswertung?objekt=${propertyId}&jahr=${year - 1}`);
 	await expect(page.getByRole('row').filter({ hasText: 'Ohne Aufteilung' })).toContainText(
@@ -87,4 +99,72 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 	await page.getByRole('button', { name: `Anteile ab ${year + 1} speichern` }).click();
 	await expect(page.getByText('Anna Beispiel 50 % · Jan Beispiel 50 %')).toBeVisible();
 	await expect(page.getByText('Anna Beispiel 60 % · Jan Beispiel 40 %')).toBeVisible();
+});
+
+test('manages a co-owner centrally and links to the property for the selected year', async ({
+	page
+}) => {
+	const year = new Date().getFullYear() - 1;
+	await page.goto('/objekte');
+	await page.getByRole('link', { name: 'Eigentümerprofile', exact: true }).click();
+	await page.getByRole('link', { name: 'Profil anlegen' }).click();
+	const create = page.getByRole('dialog', { name: 'Eigentümerprofil anlegen' });
+	await create.getByLabel('Name', { exact: true }).fill('Luisa');
+	await create.getByLabel('IBAN').fill('DE12');
+	await create.getByRole('button', { name: 'Profil anlegen' }).click();
+	await expect(create.getByText('Bitte gib eine gültige IBAN an.')).toBeVisible();
+	await expect(create.getByLabel('Name', { exact: true })).toHaveValue('Luisa');
+	await create.getByLabel('IBAN').fill('DE89370400440532013000');
+	await create.getByRole('button', { name: 'Profil anlegen' }).click();
+	await expect(create).toBeHidden();
+	await page.getByRole('link', { name: 'Profil von Luisa bearbeiten' }).click();
+	const edit = page.getByRole('dialog', { name: 'Eigentümerprofil bearbeiten' });
+	await expect(edit.getByLabel('IBAN')).toHaveValue('DE89370400440532013000');
+	await expect(edit.getByRole('button', { name: 'Löschen' })).toBeVisible();
+	const name = 'Luisa Sommer';
+	await edit.getByLabel('Name', { exact: true }).fill(name);
+	await edit.getByRole('button', { name: 'Profil speichern' }).click();
+	await expect(page.getByRole('heading', { name })).toBeVisible();
+
+	const { propertyId } = await seedLease(page.request, { property: { name: 'Haus am Park' } });
+	const property = `/objekte/${propertyId}`;
+	await page.goto(`${property}/eigentum?jahr=${year}`);
+	await page.getByRole('button', { name: 'Eigentümer 2 entfernen' }).click();
+	await page
+		.getByRole('combobox', { name: 'Eigentümer 1', exact: true })
+		.selectOption({ label: name });
+	await page.getByLabel('Anteil in %').fill('100');
+	await page.getByRole('button', { name: `Anteile ab ${year} speichern` }).click();
+	await expect(page.getByText(`Die Anteile ab ${year} sind gespeichert.`)).toBeVisible();
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/objekte/eigentuemer');
+	const show = async (value: number) => {
+		await page.getByRole('spinbutton', { name: 'Jahr' }).fill(String(value));
+		await page.getByRole('button', { name: 'Anzeigen' }).click();
+		await expect(page.getByRole('heading', { name: `Eigentumsanteile ${value}` })).toBeVisible();
+	};
+	await show(year - 1);
+	const row = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
+	await expect(row).toContainText(`Keine Anteile im Jahr ${year - 1}.`);
+	await row.getByRole('link', { name: /bearbeiten/ }).click();
+	await expect(edit).toBeVisible();
+	await expect(edit.getByRole('button', { name: 'Löschen' })).toHaveCount(0);
+	await edit.getByRole('link', { name: 'Abbrechen' }).click();
+	await expect(page).toHaveURL(`/objekte/eigentuemer?jahr=${year - 1}`);
+	await expect(edit).toBeHidden();
+	await show(year);
+	await expect(row).toContainText('100 %');
+	await expect(row.getByRole('link', { name: 'Haus am Park' })).toHaveAttribute('href', property);
+	await expect(row.getByRole('link', { name: 'Steuerübersicht' })).toHaveAttribute(
+		'href',
+		`${property}/steuer?jahr=${year}`
+	);
+	await expect(row.getByRole('link', { name: 'Auswertung' })).toHaveAttribute(
+		'href',
+		`/auswertung?objekt=${propertyId}&jahr=${year}`
+	);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await row.getByRole('link', { name: 'Eigentum', exact: true }).click();
+	await expect(page).toHaveURL(`${property}/eigentum?jahr=${year}`);
 });

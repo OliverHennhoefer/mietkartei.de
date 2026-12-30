@@ -28,6 +28,7 @@ import { getProperty } from '../properties';
 import { listServiceProviders } from '../service-providers';
 import { getTask } from '../tasks';
 import { ApiError } from './errors';
+import { unitAmountsField } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
@@ -335,6 +336,7 @@ const ledgerOperations: Operation[] = [
 // Operating costs and their statements
 
 const costItemFields: Record<string, ActionField> = {
+	unitAmounts: { ...unitAmountsField, skip: true },
 	propertyId: id('property'),
 	categoryId: id('cost category'),
 	allocationKeyId: id('allocation key that overrides the category’s'),
@@ -460,7 +462,8 @@ export function sharePairs(text: string): [string, string][] {
 const costOperations: Operation[] = [
 	pageOperation({
 		name: 'update_cost_item',
-		description: `Changes a cost item (Beleg). ${KEEP}`,
+		description:
+			'Changes a cost item (Beleg). Fields left out keep their value. Moving to a different property or leaving a direct key drops the previous unitAmounts.',
 		path: '/cost-items/{id}',
 		fields: { id: id('cost item'), ...costItemFields },
 		required: ['id'],
@@ -471,7 +474,7 @@ const costOperations: Operation[] = [
 			if ((values.taxRelief == null) !== (values.laborCost == null)) {
 				throw new ApiError(400, 'invalid_input', 'Pass "taxRelief" and "laborCost" together.');
 			}
-			return {};
+			return { unitAmounts: JSON.stringify(values.unitAmounts) };
 		}
 	}),
 	pageOperation({

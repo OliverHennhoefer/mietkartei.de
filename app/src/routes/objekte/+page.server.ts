@@ -1,15 +1,14 @@
-import { error } from '@sveltejs/kit';
 import { today } from '#lib/dates.ts';
-import { formId } from '#lib/forms/fields.ts';
 import { project } from '#lib/map/projection.ts';
 import { locateInBackground } from '#lib/server/geocoding.ts';
 import { propertyMapFacts } from '#lib/server/map/facts.ts';
 import { mapCenter, previewVersion } from '#lib/server/map/preview.ts';
 import { getStreetMap } from '#lib/server/map/tiles.ts';
-import { deleteCoOwner, listUnusedCoOwners } from '#lib/server/ownership.ts';
+import { listUnusedCoOwners } from '#lib/server/ownership.ts';
 import { showsPropertyMaps } from '#lib/server/preferences.ts';
 import { propertyOverview } from '#lib/server/properties.ts';
-import { auditContext, requireAccount, requireOwner, requireUser } from '#lib/server/session.ts';
+import { requireAccount, requireUser } from '#lib/server/session.ts';
+import { deleteProfile } from './ownership.server';
 import type { Actions, PageServerLoad } from './$types';
 
 // The current properties with their counts; the archived (sold) ones apart, below the list. Unless
@@ -52,12 +51,4 @@ export const load: PageServerLoad = async ({ locals }) => {
 	};
 };
 
-export const actions: Actions = {
-	deleteProfile: async ({ request, locals }) => {
-		requireOwner(locals);
-		const id = formId(await request.formData());
-		if (!id || !(await deleteCoOwner(locals.db, auditContext(locals), id)))
-			error(409, 'Nur ungenutzte Profile können gelöscht werden.');
-		return { deleted: true };
-	}
-};
+export const actions: Actions = { deleteProfile };

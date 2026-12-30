@@ -27,6 +27,9 @@
 
 <PageHeader title="Objekte">
 	{#snippet actions()}
+		{#if data.role === 'owner'}
+			<a href="/objekte/eigentuemer" class="button secondary">Eigentümerprofile</a>
+		{/if}
 		<CreateButton href="/objekte/neu" label="Objekt anlegen" />
 	{/snippet}
 </PageHeader>

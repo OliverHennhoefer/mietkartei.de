@@ -106,6 +106,8 @@ Unter **Betriebskosten → Abrechnungen** klickst du **Abrechnung erstellen**, w
 
 Der Entwurf zeigt zuerst das Ergebnis je Mietvertrag. Suche nach Name oder Einheit. Beim Mieterwechsel unterscheidest du die Verträge am Namen und am Nutzungszeitraum. Unter **Rechenweg** siehst du die einzelnen Kosten, die Umlageschlüssel und die geleisteten Vorauszahlungen. Unter **Kosten und Belege** klappst du die Summen für das gesamte Objekt und die Belege im Zeitraum auf. Dort findest du auch die Anteile für Leerstand und CO₂.
 
+Öffne am Mietvertrag die **PDF-Vorschau**. Sie zeigt das Schreiben so, wie es bei einer Freigabe heute aussehen würde. Dabei berücksichtigt sie auch deine Auswahl bei **Verspätung nicht zu vertreten**. Jede Seite trägt den Aufdruck **ENTWURF**, auch das Prüfprotokoll und die englische Übersetzung. Die Vorschau speichert kein Ergebnis und bucht nichts auf dem Mietkonto.
+
 **Prüfung und Freigabe** führt dich zu den Hinweisen und den nächsten Schritten. Auch wenn du die Liste filterst, bleiben ungeprüfte Anschriften nach Vertragsende sichtbar. Die Freigabe gilt immer für alle Mietverträge der Abrechnung.
 
 Dabei gilt:

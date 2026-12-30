@@ -78,7 +78,9 @@ describe('operations', () => {
 		expect(new Set(routes).size).toBe(routes.length);
 		for (const operation of operations) {
 			expect(operation.name).toMatch(/^[a-z_]+$/);
-			if (operation.path.includes('{id}')) expect(operation.input.required).toContain('id');
+			for (const [, name] of operation.path.matchAll(/\{(\w+)\}/g)) {
+				expect(operation.input.required, operation.path).toContain(name);
+			}
 		}
 	});
 

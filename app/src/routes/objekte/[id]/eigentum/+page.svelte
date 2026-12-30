@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
-	import Field from '#lib/components/Field.svelte';
+	import CoOwnerFields from '#lib/components/CoOwnerFields.svelte';
 	import { percentOf } from '#lib/domain/ownership.ts';
 	import type { FieldErrors } from '#lib/forms/fields.ts';
 	import type { CoOwnerInput } from '#lib/forms/ownership.ts';
@@ -124,42 +124,7 @@
 						><p>Profil gespeichert.</p></Alert
 					>{/if}
 				<form method="POST" action="?/profile&jahr={data.year}" class="form" use:enhance>
-					<input type="hidden" name="id" value={profile.id} />
-					<Field label="Name" error={errors?.name}
-						><input
-							name="name"
-							defaultValue={values?.name ?? profile.name}
-							maxlength="120"
-							required
-						/></Field
-					>
-					<Field label="IBAN (optional)" error={errors?.iban}
-						><input
-							name="iban"
-							autocomplete="off"
-							defaultValue={values?.iban ?? profile.iban ?? ''}
-						/></Field
-					>
-					<Field label="Steuernummer (optional)" error={errors?.taxNumber}
-						><input
-							name="taxNumber"
-							defaultValue={values?.taxNumber ?? profile.taxNumber ?? ''}
-						/></Field
-					>
-					<Field label="DATEV-Beraternummer (optional)" error={errors?.advisorNumber}
-						><input
-							name="advisorNumber"
-							inputmode="numeric"
-							defaultValue={values?.advisorNumber ?? profile.datevAdvisorNumber ?? ''}
-						/></Field
-					>
-					<Field label="DATEV-Mandantennummer (optional)" error={errors?.clientNumber}
-						><input
-							name="clientNumber"
-							inputmode="numeric"
-							defaultValue={values?.clientNumber ?? profile.datevClientNumber ?? ''}
-						/></Field
-					>
+					<CoOwnerFields {profile} {errors} {values} />
 					<div class="form-actions"><button type="submit">Profil speichern</button></div>
 				</form>
 			</details>
