@@ -915,8 +915,8 @@ describe('earliest index proposal (§ 557b Abs. 2 BGB)', () => {
 			href: `/vertraege/${leaseId}/miethoehe`
 		});
 		expect(due.detail).toMatch(/2,17\s%.*817,33\s€.*01\.06\.2026/);
-		// Like other non-overdue dates, the opportunity respects explicit API date ranges.
-		expect(await list('index_proposal', { from: TODAY })).toEqual([]);
+		// Open opportunities stay visible when filtering from today, like overdue deadlines.
+		expect(await list('index_proposal', { from: TODAY })).toHaveLength(1);
 		expect(await list('index_proposal', { to: '2025-10-31' })).toEqual([]);
 		expect(await list('index_proposal', { from: due.date, to: due.date })).toHaveLength(1);
 		await value('2026-04', 123);
@@ -988,6 +988,19 @@ describe('earliest index proposal (§ 557b Abs. 2 BGB)', () => {
 		await lease('a', { ...indexed, indexThresholdPercent: 2 });
 		expect(await dates('index_proposal', '2025-10-15')).toEqual(['2025-11-01']);
 		expect(await dates('index_proposal', '2025-11-01')).toEqual(['2025-11-01']);
+		expect(await dates('index_proposal', '2025-11-02')).toEqual([]);
+	});
+
+	it('falls back to the annual reminder with a threshold when no increase can be calculated', async () => {
+		await lease('a', { ...indexed, indexBaseYear: '2015', indexThresholdPercent: 2 });
+		await lease('a', {
+			rentModel: 'indexed',
+			startDate: '2025-01-01',
+			indexThresholdPercent: 2
+		});
+		await value('2025-10', 125, '2020');
+		expect(await dates('index_proposal', '2025-10-15')).toEqual(['2025-11-01', '2025-11-01']);
+		expect(await dates('index_proposal', '2025-11-01')).toEqual(['2025-11-01', '2025-11-01']);
 		expect(await dates('index_proposal', '2025-11-02')).toEqual([]);
 	});
 
