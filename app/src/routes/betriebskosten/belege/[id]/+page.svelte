@@ -102,6 +102,18 @@
 				data.item.associationKeyTotal ?? 0
 			)}
 		</dd>
+		{#if data.item.agreedKey && data.item.agreedKeyTotal && data.item.agreedKeyShare !== null}
+			{@const agreedAmount = Math.round(
+				(data.item.associationTotal * data.item.agreedKeyShare) / data.item.agreedKeyTotal
+			)}
+			<dt>Schlüssel laut Mietvertrag</dt>
+			<dd>
+				{data.item.agreedKey}, Anteil der Wohnung {formatShareOf(
+					data.item.agreedKeyShare,
+					data.item.agreedKeyTotal
+				)} · in der Abrechnung <Money cents={agreedAmount} />
+			</dd>
+		{/if}
 	{/if}
 	{#if data.source}
 		<dt>Quelle</dt>

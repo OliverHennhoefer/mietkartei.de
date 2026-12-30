@@ -47,6 +47,7 @@ Eine fehlende umlagefähige Position kannst du unter **Betriebskosten → Belege
 - **Betrag:** der Anteil deiner Wohnung laut Hausgeldabrechnung, zum Beispiel 357,00 €.
 - **Gesamtkosten der WEG:** die Kosten der ganzen Anlage, zum Beispiel 4.200,00 €.
 - **Schlüssel der WEG**, **Summe des Schlüssels** und **Anteil der Wohnung:** so, wie der Verwalter verteilt hat. mietkartei schlägt dafür die Miteigentumsanteile des Objekts vor. Verteilt der Verwalter eine Position anders, etwa nach Wohnfläche oder nach Einheiten, trägst du diesen Schlüssel mit seinen Zahlen ein.
+- **Abweichender Schlüssel laut Mietvertrag (§ 556a Abs. 3 BGB):** Ist im Mietvertrag ein anderer Schlüssel vereinbart als in der WEG – etwa Wohnfläche (72,3 von 900 m²) statt MEA –, trägst du ihn in dem ausklappbaren Abschnitt ein. Die Nebenkostenabrechnung rechnet dann mit diesem Schlüssel (ohne den Zusatz „der WEG“) und dem daraus errechneten Anteil, während der Abgleich unter **Hausgeld** weiter den Betrag laut Hausgeldabrechnung nutzt.
 
 Unter dem Anteil zeigt das Formular, welcher Betrag sich aus dem Schlüssel ergibt. Weicht dein Betrag um mehr als einen Euro davon ab, weist dich auch der Entwurf der Abrechnung darauf hin. Oft steckt dahinter ein Tippfehler oder eine Position, die der Verwalter anders verteilt hat.
 
@@ -83,4 +84,4 @@ Eine Sonderumlage buchst du als Ausgabe mit der Kategorie **Sonderumlage für Er
 
 ## Über die Schnittstelle
 
-KI-Assistenten und eigene Programme können solche Belege über die [Schnittstelle](ki-assistenten.md) anlegen. `create_cost_item` nimmt dafür `associationTotal`, `associationKey`, `associationKeyTotal` und `associationKeyShare` entgegen. `list_association_statements` liefert die Hausgeldabrechnungen mit dem Abgleich.
+KI-Assistenten und eigene Programme können solche Belege über die [Schnittstelle](ki-assistenten.md) anlegen. `create_cost_item` nimmt dafür `associationTotal`, `associationKey`, `associationKeyTotal` und `associationKeyShare` entgegen – sowie optional `agreedKey`, `agreedKeyTotal` und `agreedKeyShare` für einen abweichenden Schlüssel laut Mietvertrag. `list_association_statements` liefert die Hausgeldabrechnungen mit dem Abgleich.

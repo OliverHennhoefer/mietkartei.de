@@ -764,6 +764,13 @@
       "when": 1798555171001,
       "tag": "0108_instalment_agreements",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "6",
+      "when": 1798625254311,
+      "tag": "0109_agreed_allocation_key",
+      "breakpoints": true
     }
   ]
 }

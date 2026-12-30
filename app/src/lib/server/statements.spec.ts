@@ -2292,6 +2292,33 @@ describe('statementLetter variants', () => {
 		);
 	});
 
+	it('prints a lease-agreed key without "der WEG" next to the WEG total', () => {
+		const line = {
+			...base.lines[0],
+			itemTotal: 33740,
+			allocated: 33740,
+			amount: 33740,
+			keyName: 'Wohnfläche',
+			keyTotal: '900',
+			share: 'Gesamt 4.200,00 € · Wohnfläche 72,3 von 900 · Anteil 337,40 €',
+			association: {
+				total: 420000,
+				key: 'MEA',
+				keyTotal: 1000,
+				keyShare: 85,
+				agreed: { key: 'Wohnfläche', keyTotal: 900, keyShare: 72.3 }
+			}
+		};
+		const [table] = statementLetter({ ...base, lines: [line] }).blocks!.flatMap((block) =>
+			'table' in block ? [block.table] : []
+		);
+		expect(table.rows[0][1]).toBe('4.200,00\u00a0€ WEG\nAnteil 337,40\u00a0€');
+		expect(table.rows[0][2]).toBe(
+			'Wohnfläche: 900\nGesamt 4.200,00 € · Wohnfläche 72,3 von 900 · Anteil 337,40 €'
+		);
+		expect(table.rows[0][3]).toBe('337,40\u00a0€');
+	});
+
 	it('greets nobody by name when the lease lists no tenant', () => {
 		expect(paragraphsOf({ ...base, tenants: [] })[0]).toBe('Guten Tag,');
 	});

@@ -228,6 +228,9 @@ export type StatementItem = {
 /**
  * A cost of a WEG from the Hausgeldabrechnung: the cost of the whole WEG and the key the
  * Verwalter split it by, e.g. 4200 € by MEA, 85 of 1000; the item's amount is the property's share.
+ * When the lease agrees a different key (§ 556a Abs. 3 BGB), `agreed` holds it and the statement
+ * computes the tenant's share from `total` using `agreed` while Hausgeld reconciliation keeps
+ * `item.amount`.
  */
 export type AssociationShare = {
 	/** Cents, for the item's whole period. */
@@ -236,7 +239,20 @@ export type AssociationShare = {
 	key: string;
 	keyTotal: number;
 	keyShare: number;
+	/** Optional key agreed in the lease when it differs from the Verwalter's key. */
+	agreed?: {
+		key: string;
+		keyTotal: number;
+		keyShare: number;
+	};
 };
+
+/** The unit's share of a WEG cost in cents under a key agreed with the tenant (§ 556a Abs. 3 BGB). */
+export function agreedAssociationAmount(association: AssociationShare): number | null {
+	const agreed = association.agreed;
+	if (!agreed || agreed.keyTotal <= 0) return null;
+	return Math.round((association.total * agreed.keyShare) / agreed.keyTotal);
+}
 
 export type Landlord = {
 	name: string;
@@ -1793,8 +1809,11 @@ export function computeStatement(
 		// The part of the period the item covers: its cost is shared by who occupied the units then.
 		const range = overlap(period, { start: item.periodStart, end: item.periodEnd })!;
 		const itemDays = daysInclusive(item.periodStart, item.periodEnd);
-		// Step 1: the cost in the period.
-		const total = proRata(item.amount, itemOverlap, itemDays);
+		// Step 1: the cost in the period. When the lease agrees a key other than the WEG's
+		// (§ 556a Abs. 3 BGB), the tenant's share follows from the WEG total and that key.
+		const effectiveAmount =
+			(item.association && agreedAssociationAmount(item.association)) ?? item.amount;
+		const total = proRata(effectiveAmount, itemOverlap, itemDays);
 		costsTotal += total;
 		const category = categoryById.get(item.categoryId);
 		const key = keyById.get(item.allocationKeyId);
@@ -2320,15 +2339,17 @@ export function computeStatement(
 		summary.unallocated = allocated - summary.allocated;
 		unallocatedTotal += summary.unallocated;
 
-		// A WEG cost shows how the Verwalter split it first (§ 556a Abs. 3 BGB); within a property
-		// of one unit, the key of the property only repeats it, so only the split between leases
-		// follows.
+		// A WEG cost shows how the Verwalter split it first (§ 556a Abs. 3 BGB) — or the key
+		// agreed in the lease when that differs from the WEG's key; within a property of one unit,
+		// the key of the property only repeats it, so only the split between leases follows.
 		const association = item.association
 			? { ...item.association, total: proRata(item.association.total, itemOverlap, itemDays) }
 			: undefined;
-		const associationText = association
-			? `Gesamt ${formatCents(association.total)} · ${association.key} ${formatNumber(association.keyShare)} von ${formatNumber(association.keyTotal)} · Anteil ${formatCents(total)}`
-			: '';
+		const displayKey = association?.agreed ?? association;
+		const associationText =
+			association && displayKey
+				? `Gesamt ${formatCents(association.total)} · ${displayKey.key} ${formatNumber(displayKey.keyShare)} von ${formatNumber(displayKey.keyTotal)} · Anteil ${formatCents(total)}`
+				: '';
 		const ownKey = !association || circleUnits.length > 1;
 		const shareText = (part: LeasePart) => {
 			const bearing = part.shares.filter((share) => part.unitAmounts.get(share.unitId) !== 0);
@@ -2384,18 +2405,22 @@ export function computeStatement(
 				supplier: item.supplier,
 				categoryName: category.name,
 				betrkvItem: category.betrkvItem,
-				keyName: association
-					? `${association.key} der WEG${ownKey ? `, dann ${key.name}` : ''}`
-					: summary.keyName,
+				keyName:
+					association && displayKey
+						? `${displayKey.key}${association.agreed ? '' : ' der WEG'}${ownKey ? `, dann ${key.name}` : ''}`
+						: summary.keyName,
 				keyKind: key.kind,
 				// For an own supply contract the line is an operating cost (see exclusionReason).
 				heating: heating && !ownContract,
 				heizkv: heizkv && !ownContract,
 				itemTotal: total,
 				allocated,
-				keyTotal: association
-					? [formatNumber(association.keyTotal), ...(ownKey ? [componentKeyTotal] : [])].join(' · ')
-					: componentKeyTotal,
+				keyTotal:
+					association && displayKey
+						? [formatNumber(displayKey.keyTotal), ...(ownKey ? [componentKeyTotal] : [])].join(
+								' · '
+							)
+						: componentKeyTotal,
 				share: shareText(part),
 				method: part.method,
 				amount: part.amount,

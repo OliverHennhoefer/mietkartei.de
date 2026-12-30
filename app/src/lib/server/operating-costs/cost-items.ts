@@ -74,6 +74,10 @@ export type CostItemInput = {
 	associationKey: string | null;
 	associationKeyTotal: number | null;
 	associationKeyShare: number | null;
+	/** Optional key agreed with the tenant (§ 556a Abs. 3 BGB), all or none with associationTotal. */
+	agreedKey?: string | null;
+	agreedKeyTotal?: number | null;
+	agreedKeyShare?: number | null;
 	/** § 35a EStG: the kind of the service and the labor cost in cents, both or none. */
 	taxRelief: TaxReliefKind | null;
 	laborCost: number | null;
@@ -345,8 +349,14 @@ export async function createCostItem(
 	await assertQuota(db, accountId, 'costItems');
 	const checked = await checkCostItemReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
+	const normalized = {
+		...input,
+		agreedKey: input.agreedKey ?? null,
+		agreedKeyTotal: input.agreedKeyTotal ?? null,
+		agreedKeyShare: input.agreedKeyShare ?? null
+	};
 	await runBatch(db, [
-		db.insert(costItems).values({ id, accountId, ...input }),
+		db.insert(costItems).values({ id, accountId, ...normalized }),
 		auditEntry(db, context, 'cost_item', id, 'create', `Beleg ${itemLabel(input)} angelegt`)
 	]);
 	return { ok: true, id };
@@ -383,11 +393,17 @@ export async function updateCostItem(
 			input.periodStart !== existing.periodStart ||
 			input.periodEnd !== existing.periodEnd ||
 			input.amount !== existing.amount);
+	const normalized = {
+		...input,
+		agreedKey: input.agreedKey ?? null,
+		agreedKeyTotal: input.agreedKeyTotal ?? null,
+		agreedKeyShare: input.agreedKeyShare ?? null
+	};
 	try {
 		await runBatch(db, [
 			db
 				.update(costItems)
-				.set(moved ? { ...input, insurancePolicyId: null } : input)
+				.set(moved ? { ...normalized, insurancePolicyId: null } : normalized)
 				.where(and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))),
 			...numbered.map((r) =>
 				db

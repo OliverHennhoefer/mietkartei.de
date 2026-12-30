@@ -1137,6 +1137,24 @@ export const operations: Operation[] = [
 					maximum: 1_000_000_000,
 					description: 'WEG only: the unit’s share of the key, e.g. 85 MEA.'
 				},
+				agreedKey: {
+					type: 'string',
+					maxLength: 50,
+					description:
+						'WEG only (§ 556a Abs. 3 BGB): optional key agreed with the tenant when it differs from the WEG key, e.g. "Wohnfläche". Needs associationTotal and agreedKeyTotal/agreedKeyShare.'
+				},
+				agreedKeyTotal: {
+					type: 'number',
+					minimum: 0,
+					maximum: 1_000_000_000,
+					description: 'WEG only: total of the lease-agreed key in the building, e.g. 900 m².'
+				},
+				agreedKeyShare: {
+					type: 'number',
+					minimum: 0,
+					maximum: 1_000_000_000,
+					description: 'WEG only: the unit’s share of the lease-agreed key, e.g. 72.3 m².'
+				},
 				taxRelief: {
 					type: 'string',
 					enum: [...taxReliefKinds],
@@ -1178,6 +1196,24 @@ export const operations: Operation[] = [
 					invalid('"associationKeyTotal" must be above 0.');
 				if (Number(input.associationKeyShare) > Number(input.associationKeyTotal)) {
 					invalid('"associationKeyShare" must not exceed "associationKeyTotal".');
+				}
+			}
+			const agreedGiven = [input.agreedKey, input.agreedKeyTotal, input.agreedKeyShare].filter(
+				(value) => value !== undefined
+			).length;
+			if (agreedGiven !== 0 && agreedGiven !== 3) {
+				invalid('Pass "agreedKey", "agreedKeyTotal" and "agreedKeyShare" together.');
+			}
+			if (agreedGiven === 3) {
+				if (associationGiven !== 3) {
+					invalid(
+						'"agreedKey" requires "associationTotal", "associationKeyTotal" and "associationKeyShare".'
+					);
+				}
+				if (!String(input.agreedKey).trim()) invalid('"agreedKey" must not be empty.');
+				if (Number(input.agreedKeyTotal) <= 0) invalid('"agreedKeyTotal" must be above 0.');
+				if (Number(input.agreedKeyShare) > Number(input.agreedKeyTotal)) {
+					invalid('"agreedKeyShare" must not exceed "agreedKeyTotal".');
 				}
 			}
 			if ((input.taxRelief === undefined) !== (input.laborCost === undefined)) {
@@ -1234,6 +1270,9 @@ export const operations: Operation[] = [
 						: null,
 					associationKeyTotal: associationGiven ? Number(input.associationKeyTotal) : null,
 					associationKeyShare: associationGiven ? Number(input.associationKeyShare) : null,
+					agreedKey: agreedGiven ? String(input.agreedKey).trim() : null,
+					agreedKeyTotal: agreedGiven ? Number(input.agreedKeyTotal) : null,
+					agreedKeyShare: agreedGiven ? Number(input.agreedKeyShare) : null,
 					taxRelief: (input.taxRelief as TaxReliefKind | undefined) ?? null,
 					laborCost: input.laborCost !== undefined ? Number(input.laborCost) : null
 				},
