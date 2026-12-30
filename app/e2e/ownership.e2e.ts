@@ -26,9 +26,18 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 		}
 	]);
 	const url = `/objekte/${propertyId}`;
+	// Reproduce the cosmetic filters from Fanboy's Social list without an extension.
+	const filter = '/social-filter.css';
+	await page.route(filter, (route) =>
+		route.fulfill({
+			contentType: 'text/css',
+			body: '.share-row, .share-label { display: none !important; }'
+		})
+	);
 	await page.goto(`${url}/steuer?jahr=${year}`);
 	await page.getByRole('link', { name: `Eigentumsanteile ab ${year} hinterlegen` }).click();
 	await expect(page.getByText(/Miteigentumsanteil 85/)).toBeVisible();
+	await page.addStyleTag({ url: filter });
 	await page.getByLabel('Eigentümer 1', { exact: true }).fill('Anna');
 	await page.getByLabel('Eigentümer 2', { exact: true }).fill('Jan Beispiel');
 	const parts = page.getByLabel('Anteil in %');
@@ -44,6 +53,7 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 	await expect(page.getByText(`Die Anteile ab ${year} sind gespeichert.`)).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByRole('button', { name: 'Eigentümer hinzufügen' }).click();
+	await expect(parts.nth(2)).toBeVisible();
 	await page.getByRole('button', { name: 'Gleich verteilen' }).click();
 	await expect(parts.first()).toHaveValue('33,34');
 	await expect(parts.last()).toHaveValue('33,33');
@@ -68,6 +78,8 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 	expect(text).toContain('12/345/67890');
 	expect(text).not.toContain('Jan Beispiel');
 	await page.goto(`/auswertung?objekt=${propertyId}&jahr=${year}`);
+	await page.addStyleTag({ url: filter });
+	await expect(page.getByText('größter Posten', { exact: true })).toBeVisible();
 	await expect(page.getByRole('row').filter({ hasText: 'Jan Beispiel' })).toContainText('280,00 €');
 	await page.goto(`/auswertung?objekt=${propertyId}&jahr=${year - 1}`);
 	await expect(page.getByRole('row').filter({ hasText: 'Ohne Aufteilung' })).toContainText(
