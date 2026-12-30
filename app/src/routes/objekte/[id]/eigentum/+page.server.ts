@@ -1,24 +1,11 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { today } from '#lib/dates.ts';
 import { sharesInYear } from '#lib/domain/ownership.ts';
-import { formId } from '#lib/forms/fields.ts';
-import { parseCoOwner, parseShares } from '#lib/forms/ownership.ts';
-import {
-	listCoOwners,
-	ownershipHistory,
-	removeShares,
-	saveShares,
-	updateCoOwner
-} from '#lib/server/ownership.ts';
+import { parseShares } from '#lib/forms/ownership.ts';
+import { listCoOwners, ownershipHistory, removeShares, saveShares } from '#lib/server/ownership.ts';
 import { auditContext, requireOwner } from '#lib/server/session.ts';
+import { saveProfile, yearOf } from '../../ownership.server';
 import type { Actions, PageServerLoad } from './$types';
-
-function yearOf(input: string | null) {
-	const year = Number(input);
-	if (!input || !/^\d{4}$/.test(input) || year < 1900)
-		error(400, 'Bitte gib ein vierstelliges Jahr ab 1900 ein.');
-	return year;
-}
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const { accountId } = requireOwner(locals);
@@ -74,21 +61,5 @@ export const actions: Actions = {
 			error(404, 'Diese Verteilung gibt es nicht.');
 		redirect(303, `/objekte/${params.id}/eigentum?jahr=${year}`);
 	},
-	profile: async ({ request, locals }) => {
-		requireOwner(locals);
-		const form = await request.formData();
-		const id = formId(form);
-		if (!id) error(400, 'Bitte wähle ein Profil.');
-		const result = parseCoOwner(form);
-		if (!result.ok) return fail(400, { id, errors: result.errors, values: result.values });
-		const outcome = await updateCoOwner(locals.db, auditContext(locals), id, result.data);
-		if (outcome === 'missing') error(404, 'Dieses Profil gibt es nicht.');
-		if (outcome === 'duplicate')
-			return fail(400, {
-				id,
-				errors: { name: 'Diesen Namen gibt es schon.' },
-				values: result.values
-			});
-		return { savedProfile: id };
-	}
+	profile: (event) => saveProfile(event, 'update')
 };
