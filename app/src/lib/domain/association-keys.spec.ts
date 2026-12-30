@@ -155,6 +155,15 @@ describe('draft checks on WEG figures', () => {
 		expect(compareKeys(property, [], [fallback], []).size).toBe(0);
 	});
 
+	it('ignores incomplete figures on either receipt without skipping the other key', () => {
+		for (const missing of [{ associationKeyShare: null }, { associationKeyTotal: null }]) {
+			const actual = { ...receipt, ...missing, agreedKeyTotal: 950 };
+			const changes = compareKeys(property, [earlier], [actual], [prior]).get(receipt.id);
+			expect(changes?.map((change) => change.kind)).toEqual(['agreed']);
+			expect(compareKeys(property, [], [receipt], [{ ...prior, ...missing }]).size).toBe(0);
+		}
+	});
+
 	it('never guesses when either side is ambiguous, unrelated or from the wrong period', () => {
 		for (const other of [
 			{ supplier: 'Andere Verwaltung' },

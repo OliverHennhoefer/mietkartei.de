@@ -35,7 +35,8 @@ function keyOf(row: AssociationReceipt | undefined, kind: KeyChange['kind']) {
 	const name = agreed ? row.agreedKey : (row.associationKey ?? 'MEA');
 	const share = agreed ? row.agreedKeyShare : row.associationKeyShare;
 	const total = agreed ? row.agreedKeyTotal : row.associationKeyTotal;
-	if (name && share !== null && total !== null) return { name, share, total };
+	if (!name || share === null || total === null) return;
+	return { name, share, total };
 }
 
 /** Match the exact recurring period, supplier, category, circle and description. Only advance
