@@ -201,7 +201,9 @@ export async function changeLoan(
 		const successorWhere = and(
 			eq(loans.accountId, accountId),
 			eq(loans.propertyId, propertyId),
-			eq(loans.id, successor.id)
+			eq(loans.id, successor.id),
+			// A concurrent save may already have linked the successor to another loan.
+			eq(loans.replacesLoanId, id)
 		);
 		// Release the predecessor's unique replaces_loan_id slot before re-linking the successor to it.
 		if (existing.replacesLoanId !== null) {
