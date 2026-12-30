@@ -52,6 +52,7 @@ it('creates, edits and removes a plan within the property and keeps actuals and 
 	expect((await returns()).loanPlans[id]).toEqual({
 		principal: 10000000,
 		currentPrincipal: 10000000,
+		refinancingPrincipal: 0,
 		remaining: 9965000,
 		repaid: 35000
 	});
@@ -138,6 +139,7 @@ it('links Anschlussfinanzierungen across periods, updates returns and deadlines,
 	expect(ret2026.loanPlans[id]).toEqual({
 		principal: 15000000,
 		currentPrincipal: 11500000,
+		refinancingPrincipal: 11500000,
 		remaining: 11500000,
 		repaid: 3500000
 	});
@@ -227,7 +229,8 @@ it('supports early settlement without follow-up loan and suppresses reminders', 
 	});
 	expect(after.loanPlans[id]).toEqual({
 		principal: 10000000,
-		currentPrincipal: 10000000,
+		currentPrincipal: 0,
+		refinancingPrincipal: 0,
 		remaining: 0,
 		repaid: 10000000
 	});

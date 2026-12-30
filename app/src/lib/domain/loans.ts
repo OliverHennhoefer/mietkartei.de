@@ -102,12 +102,13 @@ export function loanChains<T extends Loan & { id?: string }>(loans: readonly T[]
 
 /**
  * Financing totals as of `date`. Each financing chain counts its original principal once (from its
- * first disbursed loan) and the remaining balance of the period active on `date`. Never present an
- * incomplete balance as a total. A future loan has not been paid out yet.
+ * first disbursed loan). The current principal covers open periods only, with the amount from
+ * follow-up loans tracked separately. Never present an incomplete balance as a total.
  */
 export function loanTotals(loans: readonly (Loan & { id?: string })[], date: IsoDate) {
 	let principal = 0,
 		currentPrincipal = 0,
+		refinancingPrincipal = 0,
 		remaining = 0;
 	let known = true;
 	for (const chain of loanChains(loans)) {
@@ -116,14 +117,18 @@ export function loanTotals(loans: readonly (Loan & { id?: string })[], date: Iso
 		const root = disbursed[0];
 		const current = disbursed[disbursed.length - 1];
 		principal += root.principal;
-		currentPrincipal += current.principal;
 		const balance = balanceAt(current, date);
+		// Expired fixation leaves the loan open with an unknown balance until payoff or refinancing.
+		if (balance === 0) continue;
+		currentPrincipal += current.principal;
+		if (disbursed.length > 1) refinancingPrincipal += current.principal;
 		if (balance === null) known = false;
 		else remaining += balance;
 	}
 	return {
 		principal,
 		currentPrincipal,
+		refinancingPrincipal,
 		remaining: known ? remaining : null,
 		repaid: known ? Math.max(0, principal - remaining) : null
 	};

@@ -27,12 +27,14 @@ it('counts only disbursed principal and withholds an incomplete projection', () 
 	expect(loanTotals([loan, loan, future], '2024-02-29')).toEqual({
 		principal: 20000000,
 		currentPrincipal: 20000000,
+		refinancingPrincipal: 0,
 		remaining: 19930000,
 		repaid: 70000
 	});
 	expect(loanTotals([loan, { ...loan, fixedUntilDate: '2024-02-01' }], '2024-03-31')).toEqual({
 		principal: 20000000,
 		currentPrincipal: 20000000,
+		refinancingPrincipal: 0,
 		remaining: null,
 		repaid: null
 	});
@@ -51,7 +53,8 @@ it('keeps a fully repaid loan at zero after fixation alongside active loans', ()
 	expect(balanceAt(repaid, '2024-02-29')).toBe(0);
 	expect(loanTotals([repaid, loan], '2024-02-29')).toEqual({
 		principal: 11200000,
-		currentPrincipal: 11200000,
+		currentPrincipal: 10000000,
+		refinancingPrincipal: 0,
 		remaining: 9965000,
 		repaid: 1235000
 	});
@@ -99,6 +102,7 @@ it('chains Anschlussfinanzierungen without double-counting principal and evaluat
 	const historical = loanTotals([original, followup], '2020-01-01');
 	expect(historical.principal).toBe(15000000);
 	expect(historical.currentPrincipal).toBe(15000000);
+	expect(historical.refinancingPrincipal).toBe(0);
 	expect(historical.remaining).toBe(balanceAt(original, '2020-01-01'));
 	expect(historical.repaid).toBe(15000000 - historical.remaining!);
 
@@ -106,6 +110,7 @@ it('chains Anschlussfinanzierungen without double-counting principal and evaluat
 	expect(loanTotals([original, followup], '2026-01-01')).toEqual({
 		principal: 15000000,
 		currentPrincipal: 11500000,
+		refinancingPrincipal: 11500000,
 		remaining: 11500000,
 		repaid: 3500000
 	});
@@ -116,6 +121,7 @@ it('chains Anschlussfinanzierungen without double-counting principal and evaluat
 	expect(duringFollowup).toEqual({
 		principal: 15000000,
 		currentPrincipal: 11500000,
+		refinancingPrincipal: 11500000,
 		remaining: expectedRemaining,
 		repaid: 15000000 - expectedRemaining
 	});
@@ -126,6 +132,7 @@ it('chains Anschlussfinanzierungen without double-counting principal and evaluat
 	expect(duringThird).toEqual({
 		principal: 15000000,
 		currentPrincipal: 9000000,
+		refinancingPrincipal: 9000000,
 		remaining: thirdRemaining,
 		repaid: 15000000 - thirdRemaining
 	});
@@ -177,6 +184,7 @@ it('handles two parallel loans with separate Anschlussfinanzierungen and early s
 	expect(loanTotals([kfw1, kfw2, bank1, bank2], '2026-01-01')).toEqual({
 		principal: 20000000,
 		currentPrincipal: 14500000,
+		refinancingPrincipal: 14500000,
 		remaining: 14500000,
 		repaid: 5500000
 	});
@@ -185,9 +193,34 @@ it('handles two parallel loans with separate Anschlussfinanzierungen and early s
 	const settledKfw = { ...kfw1, settledDate: '2024-06-01' };
 	expect(loanTotals([settledKfw, bank1, bank2], '2026-01-01')).toEqual({
 		principal: 20000000,
-		currentPrincipal: 16500000,
+		currentPrincipal: 11500000,
+		refinancingPrincipal: 11500000,
 		remaining: 11500000,
 		repaid: 8500000
+	});
+});
+
+it('counts only the open follow-up when an interest-only loan is refinanced at face value', () => {
+	const original = { ...loan, id: 'first', payment: 25000 };
+	const followup = {
+		...loan,
+		id: 'next',
+		replacesLoanId: original.id,
+		disbursementDate: original.fixedUntilDate,
+		fixedUntilDate: '2044-01-31',
+		settledDate: '2035-01-31'
+	};
+	const parallel = { ...loan, principal: 5000000, fixedUntilDate: '2044-01-31', payment: 12500 };
+	const plans = [original, followup, parallel];
+	expect(loanTotals(plans, '2034-01-31')).toMatchObject({
+		principal: 15000000,
+		currentPrincipal: 15000000,
+		refinancingPrincipal: 10000000
+	});
+	expect(loanTotals(plans, '2035-01-31')).toMatchObject({
+		principal: 15000000,
+		currentPrincipal: 5000000,
+		refinancingPrincipal: 0
 	});
 });
 

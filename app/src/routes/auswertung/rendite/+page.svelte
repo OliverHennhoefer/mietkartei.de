@@ -229,9 +229,8 @@
 						</label>
 						{#if plan}
 							<span
-								>{plan.currentPrincipal !== plan.principal
-									? 'Urspr. Darlehenssumme'
-									: 'Darlehenssumme'}<br /><Money cents={plan.principal} /></span
+								>{plan.refinancingPrincipal > 0 ? 'Urspr. Darlehenssumme' : 'Darlehenssumme'}<br
+								/><Money cents={plan.principal} /></span
 							>
 						{:else}
 							<label>
@@ -258,8 +257,8 @@
 					<p class="muted small">
 						<a href="/objekte/{row.id}/finanzierung">Finanzierung</a>
 						{#if plan}
-							{#if plan.currentPrincipal !== plan.principal}
-								· Anschlussfinanzierung <Money cents={plan.currentPrincipal} />
+							{#if plan.refinancingPrincipal > 0}
+								· Anschlussfinanzierung <Money cents={plan.refinancingPrincipal} />
 							{/if}
 							{#if plan.remaining !== null}
 								· Restschuld am {formatDate(data.range.end)} (geschätzt) <Money

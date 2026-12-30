@@ -87,3 +87,34 @@ test('creates a linked Anschlussfinanzierung without double-counting in returns'
 	await expect(financing).toContainText('Restschuld am');
 	await expect(financing).toContainText('Getilgt');
 });
+
+test('shows an equal-principal refinancing separately from a parallel loan', async ({ page }) => {
+	const {
+		ids: [propertyId]
+	} = await seedRows(page.request, 'properties', [
+		{ name: 'Zweibankenhaus', street: 'Weg 3', postalCode: '10115', city: 'Berlin' }
+	]);
+	const loan = {
+		propertyId,
+		bank: 'Hausbank',
+		principal: 10000000,
+		annualRate: 3,
+		payment: 25000,
+		disbursementDate: '2014-01-01',
+		fixedUntilDate: '2024-01-01',
+		leadMonths: 6
+	};
+	const {
+		ids: [replacesLoanId]
+	} = await seedRows(page.request, 'loans', [loan]);
+	await seedRows(page.request, 'loans', [
+		{ ...loan, replacesLoanId, disbursementDate: '2024-01-01', fixedUntilDate: '2054-01-01' },
+		{ ...loan, bank: 'KfW', principal: 5000000, payment: 12500, fixedUntilDate: '2044-01-01' }
+	]);
+	await page.goto(`/objekte/${propertyId}/finanzierung`);
+	const summary = page.getByRole('list', { name: 'Finanzierung gesamt' });
+	await expect(summary).toContainText('laufende Perioden: 150.000,00');
+	await page.getByRole('link', { name: 'Cashflow', exact: true }).click();
+	const financing = page.getByRole('region', { name: 'Kaufpreis und Darlehen' });
+	await expect(financing).toContainText('Anschlussfinanzierung 100.000,00');
+});

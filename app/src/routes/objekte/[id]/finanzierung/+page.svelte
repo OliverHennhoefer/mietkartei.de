@@ -94,7 +94,7 @@
 			<li class="card tile">
 				<span class="value"><Money cents={data.totals.principal} /></span>
 				<span class="label">Ursprüngliche Darlehenssumme</span>
-				{#if data.totals.currentPrincipal !== data.totals.principal}
+				{#if data.totals.refinancingPrincipal > 0 || data.totals.currentPrincipal !== data.totals.principal}
 					<span class="note">
 						laufende Perioden: <Money cents={data.totals.currentPrincipal} />
 					</span>
