@@ -15,20 +15,15 @@ import type { RequestHandler } from './$types';
 // file in `file`. A download (GET /documents/<id>/file) answers with the file itself.
 // GET /api/v1 lists the operations.
 
-/** `/statements/{id}/leases/{leaseId}/pdf` as a pattern and its parameter names. */
-function compile(path: string): { pattern: RegExp; params: string[] } {
-	const params: string[] = [];
-	const source = path.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
-		params.push(name);
-		return '([^/]+)';
-	});
-	return { pattern: new RegExp(`^${source}$`), params };
+// Capture each path parameter by name, including both ids in a statement PDF URL.
+function pattern(path: string): RegExp {
+	return new RegExp(`^${path.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`);
 }
 
 // Tools that answer a file as MCP content are not offered here; REST-only downloads are.
 const restOperations = operations.filter((operation) => !operation.mcpOnly);
 
-const routes = restOperations.map((operation) => ({ operation, ...compile(operation.path) }));
+const routes = restOperations.map((operation) => ({ operation, pattern: pattern(operation.path) }));
 
 function match(
 	method: string,
@@ -38,13 +33,7 @@ function match(
 		if (route.operation.method !== method) continue;
 		const found = route.pattern.exec(path);
 		// SvelteKit has decoded the path already; decoding again would throw on a literal "%".
-		if (found) {
-			const params: Record<string, string> = {};
-			route.params.forEach((name, index) => {
-				params[name] = found[index + 1];
-			});
-			return { operation: route.operation, params };
-		}
+		if (found) return { operation: route.operation, params: found.groups ?? {} };
 	}
 	return undefined;
 }
@@ -102,7 +91,7 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			input = { ...(body as Record<string, unknown> | undefined) };
 			fromText = false;
 		}
-		for (const [name, value] of Object.entries(found.params)) input[name] = value;
+		Object.assign(input, found.params);
 		const data = await runOperation(
 			locals.db,
 			caller,

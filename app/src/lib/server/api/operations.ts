@@ -78,8 +78,7 @@ import { createReading, listMeters } from '../operating-costs/meters';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
 import { listRentChanges } from '../rents';
-import { statementFilename, statementLetter } from '../../domain/statement-letter';
-import { pdfResponse, renderLetter } from '../pdf';
+import { statementResponse } from '../statement-response';
 import { getLeaseResult, getStatement, listStatements } from '../statements';
 import { createTask, getTask, listTasks, setDone } from '../tasks';
 import { loadTaxOverview } from '../tax';
@@ -775,8 +774,7 @@ export const operations: Operation[] = [
 				String(input.leaseId)
 			);
 			if (!result) notFound('Approved statement result');
-			const bytes = await renderLetter(statementLetter(result));
-			return pdfResponse(bytes, await statementFilename(result));
+			return statementResponse(result);
 		}
 	},
 	{

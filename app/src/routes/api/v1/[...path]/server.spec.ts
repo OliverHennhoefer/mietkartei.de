@@ -13,6 +13,7 @@ import {
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
+import { pdfText } from '../../../../../e2e/pdf-text';
 import { GET, POST } from './+server';
 
 const env = vi.hoisted(() => ({
@@ -77,7 +78,7 @@ async function call(
 	return {
 		status: response.status,
 		headers: response.headers,
-		body: json ? await response.json() : await response.text()
+		body: json ? await response.json() : await response.arrayBuffer()
 	};
 }
 
@@ -214,7 +215,7 @@ describe('/api/v1/documents', () => {
 		expect(file.status).toBe(200);
 		expect(file.headers.get('content-type')).toBe('application/pdf');
 		expect(file.headers.get('content-disposition')).toContain('attachment');
-		expect(file.body).toBe('%PDF-1.4 Rechnung');
+		expect(new TextDecoder().decode(file.body)).toBe('%PDF-1.4 Rechnung');
 		expect((await call('/documents/unknown/file')).status).toBe(404);
 	});
 
@@ -408,14 +409,23 @@ describe('/api/v1/documents', () => {
 			expect(download).not.toHaveProperty('tool');
 		}
 	});
+});
 
-	it('downloads the PDF of an approved statement lease, and refuses drafts or other accounts', async () => {
+describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
+	it('returns the correct approved letter for each tenancy and rejects drafts and other accounts', async () => {
 		const statementId = (await createReferenceData(db, contextA, referenceCase('mieterwechsel')!))!;
 		const draft = (await getStatement(db, 'a', statementId))!;
-		const leaseId = draft.result.leases[0].leaseId;
+		// Two tenancies of the same unit in the same statement period.
+		const leaseId = draft.result.leases.find(
+			(lease) => lease.tenants[0].firstName === 'Petra'
+		)!.leaseId;
+		const nextId = draft.result.leases.find(
+			(lease) => lease.tenants[0].firstName === 'Deniz'
+		)!.leaseId;
+		const url = (id: string) => `/statements/${statementId}/leases/${id}/pdf`;
 
 		// Drafts are not approved yet.
-		const before = await call(`/statements/${statementId}/leases/${leaseId}/pdf`);
+		const before = await call(url(leaseId));
 		expect(before.status).toBe(404);
 		expect(before.body.error.code).toBe('not_found');
 
@@ -436,22 +446,35 @@ describe('/api/v1/documents', () => {
 		);
 		expect(approved).toMatchObject({ ok: true });
 
-		const pdf = await call(`/statements/${statementId}/leases/${leaseId}/pdf`);
+		const pdf = await call(url(leaseId));
 		expect(pdf.status).toBe(200);
 		expect(pdf.headers.get('content-type')).toBe('application/pdf');
-		expect(pdf.headers.get('content-disposition')).toContain('.pdf"');
-		expect(String(pdf.body).startsWith('%PDF-')).toBe(true);
+		expect(pdf.headers.get('cache-control')).toBe('private, no-store');
+		const filename = pdf.headers.get('content-disposition');
+		expect(filename).toContain('.pdf"');
+		const text = await pdfText(pdf.body);
+		expect(text).toContain('Petra Schulz');
+		expect(text).not.toContain('Deniz');
+		const next = await call(url(nextId));
+		expect(next.status).toBe(200);
+		expect(next.headers.get('content-disposition')).not.toBe(filename);
+		const nextText = await pdfText(next.body);
+		expect(nextText).toContain('Deniz');
+		expect(nextText).not.toContain('Petra Schulz');
+
+		// As for other REST routes, the path takes precedence over query parameters.
+		const repeat = await call(url(leaseId) + `?id=other&leaseId=${nextId}`);
+		expect(repeat.headers.get('content-disposition')).toBe(filename);
+		expect(await pdfText(repeat.body)).toBe(text);
 
 		// Unknown lease or other account are rejected with 404.
-		expect((await call(`/statements/${statementId}/leases/unknown/pdf`)).status).toBe(404);
+		expect((await call(url('unknown'))).status).toBe(404);
 		const otherKey = await createApiKey(db, contextB, {
 			name: 'Other',
 			scope: 'read',
 			lifetimeDays: 30
 		});
 		if (!otherKey.ok) throw new Error(otherKey.reason);
-		expect(
-			(await call(`/statements/${statementId}/leases/${leaseId}/pdf`, { key: otherKey.key })).status
-		).toBe(404);
+		expect((await call(url(leaseId), { key: otherKey.key })).status).toBe(404);
 	});
 });
