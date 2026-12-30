@@ -194,10 +194,22 @@ New decisions with lasting effect get a row here. The discussion stays in the is
 | --- | --- |
 | Correct amounts | Unit tests in `lib/domain`, [reference cases](../app/src/lib/domain/reference-cases.ts), [formal verification](../verification/README.md) |
 | Data survives | [`migrations.spec.ts`](../app/src/lib/server/db/migrations.spec.ts), upgrade of a filled Docker installation, rehearsal on a copy of the hosted database |
-| Same behaviour on both targets | End-to-end tests against Node.js and the Cloudflare runtime |
-| Usable for everyone | [Browser journeys](workflows/journeys.yml) with keyboard and WCAG checks |
+| Same behaviour on both targets | End-to-end tests with [Playwright](https://playwright.dev) against Node.js and the Cloudflare runtime |
+| Usable for everyone | [Browser journeys](#browser-journeys) with keyboard and WCAG checks |
 
 The commands are in [app/README.md](../app/README.md#prüfen).
+
+### Browser journeys
+
+The end-to-end tests cover the features in Chromium. The [journeys](../app/e2e/journeys.spec.ts) use Playwright as well, but follow a few complete paths through Chromium, Firefox and WebKit, at phone and desktop size, in light and dark mode. Along the way they check the widths of pages and fields, operation by keyboard and the WCAG rules that [axe](https://github.com/dequelabs/axe-core) can test.
+
+| Journey | Path |
+| --- | --- |
+| Tenant turnover | The landlord starts the demo, checks the statement for a year with a change of tenants and approves it. |
+| Rent payment | The landlord assigns a bank transaction to the lease that the app suggests. |
+| Question about a statement | A tenant without an account asks in the tenant portal, the landlord publishes an answer, and the tenant sees it. |
+
+They run in a [workflow of their own](workflows/journeys.yml) on pull requests that change the interface, the build or these tests.
 
 ## 11. Risks
 
