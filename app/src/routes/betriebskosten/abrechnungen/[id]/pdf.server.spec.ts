@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream, type PDFPage } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LeaseStatement } from '#lib/domain/statement.ts';
 import { sha256Hex } from '#lib/encoding.ts';
@@ -7,6 +7,7 @@ import type { Database } from '#lib/server/db/index.ts';
 import {
 	accounts,
 	bankAccounts,
+	costItems,
 	leases,
 	properties,
 	rentCharges,
@@ -24,6 +25,7 @@ import {
 } from '#lib/server/statements.ts';
 import { createPortalLink } from '#lib/server/tenant-portal.ts';
 import { contextA, outcome, ownerA, routeEvent, testDatabase } from '#lib/server/testing.ts';
+import { pageText, pdfText } from '../../../../../e2e/pdf-text';
 import { GET as portal } from '../../../mieterportal/[token]/abrechnungen/[id]/+server';
 import { GET as draftPreview } from './entwurf/[leaseId]/+server';
 import { GET } from './pdf/[leaseId]/+server';
@@ -154,22 +156,6 @@ describe('statement PDF filenames', () => {
 	});
 });
 
-function pageText(page: PDFPage): string {
-	const contents = page.node.Contents();
-	const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
-	let text = '';
-	for (const ref of refs) {
-		const stream = page.doc.context.lookup(ref);
-		if (!(stream instanceof PDFRawStream)) continue;
-		const operators = new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode());
-		for (const [, hex] of operators.matchAll(/<([0-9A-Fa-f]*)>\s*Tj/g)) {
-			const bytes = Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
-			text += new TextDecoder('latin1').decode(bytes) + '\n';
-		}
-	}
-	return text;
-}
-
 describe('statement draft PDF preview', () => {
 	it('renders a watermarked preview for a draft without storing or posting anything', async () => {
 		const correction = await createCorrection(db, contextA, current.statementId);
@@ -221,6 +207,36 @@ describe('statement draft PDF preview', () => {
 		for (const page of bilingualPdf.getPages()) {
 			expect(pageText(page)).toContain('ENTWURF / DRAFT');
 		}
+	});
+
+	it('matches the late approval choice without posting the projected claim', async () => {
+		vi.setSystemTime(new Date('2027-01-03T10:00:00Z'));
+		const correction = await createCorrection(db, contextA, current.statementId);
+		if (!correction.ok) throw new Error(correction.message);
+		const params = { id: correction.id, leaseId: current.leaseId };
+		const read = async (url: string) => {
+			const response = await draftPreview(routeEvent(db, { params, url }));
+			return (await pdfText(await response.arrayBuffer())).replace(/\s+/g, ' ');
+		};
+		expect(await read('/')).toContain('die Nachzahlung von 52,99 € wird nicht verlangt');
+		const justified = await read('/?lateApprovalJustified=1');
+		expect(justified).toContain('Bitte überweisen Sie die Nachzahlung von 52,99 €');
+		expect(justified).not.toContain('wird nicht verlangt');
+		expect(
+			await db.select().from(rentCharges).where(eq(rentCharges.referenceId, correction.id))
+		).toEqual([]);
+	});
+
+	it('previews the refund date for approval today, without actually approving', async () => {
+		const correction = await createCorrection(db, contextA, current.statementId);
+		if (!correction.ok) throw new Error(correction.message);
+		await db.update(costItems).set({ amount: 100 }).where(eq(costItems.accountId, 'a'));
+		const params = { id: correction.id, leaseId: current.leaseId };
+		const preview = await draftPreview(routeEvent(db, { params }));
+		expect((await pdfText(await preview.arrayBuffer())).replace(/\s+/g, ' ')).toContain(
+			'erstatten wir Ihnen bis zum 31.03.2026'
+		);
+		expect((await getStatement(db, 'a', correction.id))!.statement.status).toBe('draft');
 	});
 
 	it('refuses approved statements, unknown leases, and other accounts', async () => {

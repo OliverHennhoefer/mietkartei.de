@@ -858,7 +858,9 @@
 				<span class="row">
 					<PreviewLink
 						class="button secondary small"
-						href="/betriebskosten/abrechnungen/{statement.id}/entwurf/{lease.leaseId}"
+						href="/betriebskosten/abrechnungen/{statement.id}/entwurf/{lease.leaseId}{lateApprovalJustified
+							? '?lateApprovalJustified=1'
+							: ''}"
 						ariaLabel="PDF-Vorschau für {identity}"
 						title="Entwurf · Abrechnung {identity}"
 						><Icon name="file" size={14} /> PDF-Vorschau</PreviewLink

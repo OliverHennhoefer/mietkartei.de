@@ -59,22 +59,7 @@ function filenameLabel(name: string, fallback: string): string {
 	return label.slice(0, read).trimEnd();
 }
 
-export async function statementFilename(statement: PrintableLeaseStatement): Promise<string> {
-	const { period, occupancy, version, resultId } = statement;
-	const subject = statementSubject(statement).replace(' – ', ' bis ');
-	const property = filenameLabel(statement.property.name, 'Objekt');
-	const units = filenameLabel(statement.units.map((unit) => unit.name).join(' '), 'Einheit');
-	const usage =
-		occupancy.start === period.start && occupancy.end === period.end
-			? ''
-			: ` - Nutzung ${formatDate(occupancy.start)} bis ${formatDate(occupancy.end)}`;
-	// Even identical labels and dates can refer to distinct results. Keep their IDs out of filenames.
-	const reference = (await sha256Hex(resultId)).slice(0, 12);
-	return `${subject} - ${property} - ${units}${usage} - V${version} ${reference}.pdf`;
-}
-
-/** Filename for an unapproved draft preview, clearly separated from approved letters. */
-export function draftStatementFilename(statement: LeaseStatement, version: number): string {
+function statementFileLabel(statement: LeaseStatement, version: number): string {
 	const { period, occupancy } = statement;
 	const subject = statementSubject(statement).replace(' – ', ' bis ');
 	const property = filenameLabel(statement.property.name, 'Objekt');
@@ -83,7 +68,17 @@ export function draftStatementFilename(statement: LeaseStatement, version: numbe
 		occupancy.start === period.start && occupancy.end === period.end
 			? ''
 			: ` - Nutzung ${formatDate(occupancy.start)} bis ${formatDate(occupancy.end)}`;
-	return `Entwurf - ${subject} - ${property} - ${units}${usage} - V${version}.pdf`;
+	return `${subject} - ${property} - ${units}${usage} - V${version}`;
+}
+
+export async function statementFilename(statement: PrintableLeaseStatement): Promise<string> {
+	// Even identical labels and dates can refer to distinct results. Keep their IDs out of filenames.
+	const reference = (await sha256Hex(statement.resultId)).slice(0, 12);
+	return `${statementFileLabel(statement, statement.version)} ${reference}.pdf`;
+}
+
+export function draftStatementFilename(statement: LeaseStatement, version: number): string {
+	return `Entwurf - ${statementFileLabel(statement, version)}.pdf`;
 }
 
 function paymentInstructions(statement: LeaseStatement, claimed: number) {
