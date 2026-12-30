@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, or, sql, sum } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
-import { storedMimeType } from '../domain/documents';
+import { documentLinkKeys, documentLinkVersion, storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
@@ -339,21 +339,31 @@ export async function updateDocumentLinks(
 	context: AuditContext,
 	documentId: string,
 	links: Omit<DocumentLinks, 'taskId' | 'equipmentId'>,
-	category?: string | null
+	category?: string | null,
+	original?: { links: string; category: string | null }
 ): Promise<
 	| { ok: true }
-	| { ok: false; reason: 'missing' | 'unknown-link' | 'property-locked' | 'draft-locked' }
+	| { ok: false; reason: 'missing' | 'unknown-link' | 'property-locked' | 'draft-locked' | 'stale' }
 > {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
 	if (document.receiptDraft !== null) return { ok: false, reason: 'draft-locked' };
-	// A category is local metadata. Editing it must keep existing receipt grants and links.
-	const sameLinks = linkTables.every(
-		([key]) => key === 'taskId' || key === 'equipmentId' || document[key] === (links[key] ?? null)
-	);
-	if (sameLinks && (category === undefined || category === document.category)) return { ok: true };
+	// Compare with what the user saw, not just with today's row. A label and the links
+	// can be edited independently. A combined edit needs both original values.
+	const currentLinks = documentLinkVersion(document);
+	const previous = original ?? { links: currentLinks, category: document.category };
+	const relink = documentLinkVersion(links) !== previous.links;
+	const relabel = category !== undefined && category !== previous.category;
+	if (!relink && !relabel) return { ok: true };
+	if (
+		(!original && relink && relabel) ||
+		(relink && previous.links !== currentLinks) ||
+		(relabel && previous.category !== document.category)
+	)
+		return { ok: false, reason: 'stale' };
+	const propertyChanged = relink && document.propertyId !== (links.propertyId ?? null);
 	// A maintenance record belongs with its property even when edited from the inbox.
-	if (document.propertyId !== (links.propertyId ?? null)) {
+	if (propertyChanged) {
 		if (document.equipmentId) return { ok: false, reason: 'property-locked' };
 		if (document.taskId) {
 			const [task] = await db
@@ -363,13 +373,13 @@ export async function updateDocumentLinks(
 			if (task?.equipmentId) return { ok: false, reason: 'property-locked' };
 		}
 	}
-	if (!sameLinks && !(await linksBelongToAccount(db, context.accountId, links))) {
+	if (relink && !(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
 	const costItemChanged = document.costItemId !== (links.costItemId ?? null);
 	const statements = [
-		// Intake can claim a loose document after the read above. Like the bank status guard,
-		// a conflicting row hits its own primary key and rolls back the entire assignment.
+		// Check the fields being written again in the batch, before revoking any grants.
+		// A conflicting row hits its own primary key and rolls back the entire assignment.
 		db.insert(documents).select(
 			db
 				.select()
@@ -378,12 +388,18 @@ export async function updateDocumentLinks(
 					and(
 						eq(documents.accountId, context.accountId),
 						eq(documents.id, documentId),
-						isNotNull(documents.receiptDraft)
+						or(
+							isNotNull(documents.receiptDraft),
+							relabel ? sql`${documents.category} is not ${document.category}` : undefined,
+							...(relink
+								? documentLinkKeys.map((key) => sql`${documents[key]} is not ${document[key]}`)
+								: [])
+						)
 					)
 				)
 		),
 		// A receipt approved for a particular statement line must never follow a reassignment.
-		...(sameLinks
+		...(!relink
 			? []
 			: [
 					db
@@ -395,7 +411,7 @@ export async function updateDocumentLinks(
 							)
 						)
 				]),
-		...(document.propertyId !== (links.propertyId ?? null)
+		...(propertyChanged
 			? [
 					db
 						.update(associationStatements)
@@ -411,10 +427,10 @@ export async function updateDocumentLinks(
 		db
 			.update(documents)
 			.set(
-				sameLinks
+				!relink
 					? { category }
 					: {
-							category,
+							...(relabel ? { category } : {}),
 							propertyId: links.propertyId ?? null,
 							unitId: links.unitId ?? null,
 							leaseId: links.leaseId ?? null,
@@ -426,7 +442,7 @@ export async function updateDocumentLinks(
 							// the document to another lease.
 							sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`,
 							handoverId: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.handoverId} end`,
-							...(document.propertyId !== (links.propertyId ?? null) ? { letterBatchId: null } : {})
+							...(propertyChanged ? { letterBatchId: null } : {})
 						}
 			)
 			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
@@ -436,7 +452,7 @@ export async function updateDocumentLinks(
 			'document',
 			documentId,
 			'update',
-			sameLinks
+			!relink
 				? `Dokumentart von ${document.name} geändert`
 				: `Zuordnung von Dokument ${document.name} geändert`
 		)
@@ -444,13 +460,10 @@ export async function updateDocumentLinks(
 	try {
 		await runBatch(db, statements);
 	} catch (error) {
-		if (
-			isConflictError(error) &&
-			(await getDocument(db, context.accountId, documentId))?.receiptDraft
-		) {
-			return { ok: false, reason: 'draft-locked' };
-		}
-		throw error;
+		if (!isConflictError(error)) throw error;
+		const latest = await getDocument(db, context.accountId, documentId);
+		if (!latest) return { ok: false, reason: 'missing' };
+		return { ok: false, reason: latest.receiptDraft !== null ? 'draft-locked' : 'stale' };
 	}
 	return { ok: true };
 }

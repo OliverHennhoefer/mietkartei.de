@@ -23,6 +23,8 @@ Unter **Dokumente** zeigt die Spalte **Art** bei einem Scan wie „Immobilie_xy_
 
 Filtere etwa nach Objekt oder Mietvertrag. Mit **Nur nicht zugeordnete** findest du Dateien, die noch auf ihre Zuordnung warten, auch wenn sie schon eine Dokumentart haben. Klicke auf den Dateinamen, prüfe die Verknüpfungen und speichere die Auswahl. Eine falsche Zuordnung kannst du hier auch ändern.
 
+Änderst du nur die Dokumentart, bleibt eine zwischenzeitlich geänderte Zuordnung erhalten. Bearbeitet ihr gleichzeitig dieselbe Angabe, meldet mietkartei einen Konflikt. Lade die Seite neu und prüfe die aktuelle Fassung, bevor du erneut speicherst.
+
 Für eine Rechnung wählst du **Rechnungen im Belegeingang prüfen**. Vergleiche die erkannten Angaben mit dem Original. Erst wenn du den [Beleg übernimmst](nebenkostenabrechnung.md#belegeingang-fur-rechnungen), kannst du ihn in der Abrechnung verwenden.
 
 ## Was sieht der Mieter?
