@@ -141,10 +141,22 @@ export type DocumentLinkOptions = {
 
 export type ExpenseOption = LinkOption & { href: string };
 
-export type LinkKind =
-	'propertyId' | 'unitId' | 'leaseId' | 'tenantId' | 'costItemId' | 'expenseId';
+export const documentLinkKeys = [
+	'propertyId',
+	'unitId',
+	'leaseId',
+	'tenantId',
+	'costItemId',
+	'expenseId'
+] as const;
+export type LinkKind = (typeof documentLinkKeys)[number];
 
 export type DocumentLinkIds = Record<LinkKind, string | null>;
+
+/** The six editable links in a fixed order, independent of how the page built its row. */
+export function documentLinkVersion(links: Partial<DocumentLinkIds>) {
+	return JSON.stringify(documentLinkKeys.map((key) => links[key] ?? null));
+}
 
 export type DocumentLink = { kind: LinkKind; label: string; href: string };
 

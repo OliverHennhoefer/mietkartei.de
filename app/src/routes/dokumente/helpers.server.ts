@@ -204,14 +204,23 @@ export async function assignDocument(
 	const links = parseDocumentLinks(form);
 	const parsed = parseDocumentCategory(form);
 	if (!parsed.ok) return fail(400, { message: parsed.message });
+	const originalLinks = form.get('originalLinks');
+	const originalCategory = form.get('originalCategory');
 	const result = await updateDocumentLinks(
 		locals.db,
 		auditContext(locals),
 		documentId,
 		links,
-		parsed.category
+		parsed.category,
+		typeof originalLinks === 'string' && typeof originalCategory === 'string'
+			? { links: originalLinks, category: originalCategory || null }
+			: undefined
 	);
 	if (!result.ok && result.reason === 'missing') error(404, 'Dieses Dokument gibt es nicht.');
+	if (!result.ok && result.reason === 'stale')
+		return fail(409, {
+			message: 'Das Dokument wurde inzwischen geändert. Lade die Seite neu und prüfe die Zuordnung.'
+		});
 	if (!result.ok)
 		return fail(400, {
 			message: documentErrorMessage(

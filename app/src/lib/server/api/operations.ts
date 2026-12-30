@@ -320,6 +320,7 @@ function documentEntry(document: Document) {
 /** The answer to a refused upload or assignment. */
 function documentRefused(
 	reason:
+		| 'stale'
 		| 'too-large'
 		| 'empty'
 		| 'unknown-link'
@@ -329,6 +330,8 @@ function documentRefused(
 		| 'missing'
 ): never {
 	if (reason === 'missing') notFound('Document');
+	if (reason === 'stale')
+		throw new ApiError(409, 'conflict', 'The document changed. Reload it before saving.');
 	if (reason === 'property-locked') {
 		invalid('Maintenance contracts and inspection records must stay with their property.');
 	}

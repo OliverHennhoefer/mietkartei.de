@@ -17,7 +17,8 @@ import {
 	notificationStates,
 	users,
 	type NotificationChannelKind,
-	type NotificationStage
+	type NotificationStage,
+	type StoredNotificationStage
 } from './db/schema';
 import { sendMail, type Mail } from './mail';
 import {
@@ -100,7 +101,12 @@ export const notificationRules: Record<CalendarEntry['kind'], Rule> = {
 	arrears: { lead: 0, soon: false }
 };
 
-const stageRank: Record<NotificationStage, number> = { lead: 1, soon: 2, overdue: 3 };
+const stageRank: Record<StoredNotificationStage, number> = {
+	lead: 1,
+	index_threshold: 2,
+	soon: 3,
+	overdue: 4
+};
 
 export const stageLabels: Record<NotificationStage, string> = {
 	lead: 'Neu anstehend',
@@ -119,7 +125,7 @@ export function stageOf(
 	entry: Pick<CalendarEntry, 'kind' | 'date' | 'overdue' | 'originalDate'>,
 	today: IsoDate
 ) {
-	// A newly possible increase gets the same single stage as an earlier annual reminder.
+	// An index increase is always non-urgent, even after the earliest possible date.
 	// Moving it explicitly asks for a reminder on the chosen day, with no second lead time.
 	if (entry.kind === 'index_proposal') {
 		if (entry.date <= today) return 'lead' as const;
@@ -138,12 +144,17 @@ export const isUrgent = (stage: NotificationStage) => stage !== 'lead';
 
 export type NotificationState = {
 	date: IsoDate;
-	stage: NotificationStage | null;
+	stage: StoredNotificationStage | null;
 	snoozedUntil: IsoDate | null;
 	updatedAt?: Date;
 };
 
 export type Notice = { entry: CalendarEntry; stage: NotificationStage };
+
+/** Only the delivery record distinguishes a reached threshold from an annual lead. */
+function storedStage(entry: CalendarEntry, stage: NotificationStage): StoredNotificationStage {
+	return entry.indexThresholdReached ? 'index_threshold' : stage;
+}
 
 const entryKeys = (entry: CalendarEntry) => [entry.key, ...(entry.previousKeys ?? [])];
 
@@ -177,7 +188,8 @@ export function dueNotices(
 		if (!stage) continue;
 		const current = currentState(entry, states);
 		if (current?.snoozedUntil && today < current.snoozedUntil) continue;
-		if (current?.stage && stageRank[current.stage] >= stageRank[stage]) continue;
+		if (current?.stage && stageRank[current.stage] >= stageRank[storedStage(entry, stage)])
+			continue;
 		notices.push({ entry, stage });
 	}
 	return notices.sort(
@@ -556,7 +568,7 @@ async function saveStates(
 		userId: user.id,
 		entry: entry.key,
 		date: entry.date,
-		stage,
+		stage: storedStage(entry, stage),
 		snoozedUntil: null,
 		updatedAt: now
 	}));

@@ -120,6 +120,8 @@ export type Deadline = {
 	overdue: boolean;
 	/** Set on the reminder views only. The source date remains the legal/contractual date. */
 	originalDate?: IsoDate;
+	/** A concrete increase meeting the lease's configured minimum, not the annual lead. */
+	indexThresholdReached?: boolean;
 	hidden?: boolean;
 	note?: string;
 };
@@ -720,6 +722,9 @@ export async function listDeadlines(
 					{
 						...indexReminderLink(lease.id, lease.property.id),
 						date: reminder.date,
+						...(filter.reminders &&
+							reminder.mode === 'opportunity' &&
+							lease.indexThresholdPercent !== null && { indexThresholdReached: true }),
 						detail: `${reminder.text} · ${detail}`
 					},
 					reminder.mode

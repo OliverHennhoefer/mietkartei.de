@@ -2672,6 +2672,10 @@ export const notificationChannels = sqliteTable(
 
 export const notificationStages = ['lead', 'soon', 'overdue'] as const;
 export type NotificationStage = (typeof notificationStages)[number];
+// Both index notices go out as non-urgent leads. Remember the concrete one separately
+// so that an earlier reminder about the annual date does not suppress it.
+const storedNotificationStages = [...notificationStages, 'index_threshold'] as const;
+export type StoredNotificationStage = (typeof storedNotificationStages)[number];
 
 /**
  * What a user was last told about a deadline or task, so each stage is told once. `entry` is the
@@ -2687,7 +2691,7 @@ export const notificationStates = sqliteTable(
 			.references(() => users.id, { onDelete: 'no action' }),
 		entry: text('entry').notNull(),
 		date: text('date').notNull(),
-		stage: text('stage', { enum: notificationStages }),
+		stage: text('stage', { enum: storedNotificationStages }),
 		/** No Hinweis about the entry before this day. */
 		snoozedUntil: text('snoozed_until'),
 		updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()

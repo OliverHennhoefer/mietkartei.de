@@ -88,7 +88,9 @@ Unter **Termine & Fristen → Fristen** erscheint die Erinnerung, sobald die War
 
 Ohne Mindeststeigerung siehst du den frühestmöglichen Termin wie bisher im Voraus. Auch wenn du den Vertrag erst nach diesem Termin anlegst, bleibt eine mögliche Erhöhung sichtbar, solange der Index über dem Bezugswert liegt. Das Datum bezeichnet den frühestmöglichen Versand. Eine spätere Erhöhung ist keine überfällige Aufgabe.
 
-Du kannst die [Erinnerung verschieben oder ausblenden](benachrichtigungen.md#automatische-fristen-anpassen). Sobald du die Erhöhung vorschlägst, verschwindet die Erinnerung. Nach der Freigabe zählt die neue Miete mit ihrem Bezugsindex. Liegen noch keine VPI-Werte vor, zeigt mietkartei nur den frühestmöglichen Termin, auch bei eingetragener Mindeststeigerung.
+Du kannst die [Erinnerung verschieben oder ausblenden](benachrichtigungen.md#automatische-fristen-anpassen). Sobald du die Erhöhung vorschlägst, verschwindet die Erinnerung. Nach der Freigabe zählt die neue Miete mit ihrem Bezugsindex.
+
+Liegen noch keine VPI-Werte vor, zeigt mietkartei nur den frühestmöglichen Termin, auch bei eingetragener Mindeststeigerung. Hast du dazu schon einen Hinweis bekommen, erhältst du später trotzdem einmal die [Benachrichtigung](benachrichtigungen.md) mit der möglichen neuen Kaltmiete, sobald beide Voraussetzungen erfüllt sind.
 
 ## Mieterhöhung auf die Vergleichsmiete
 

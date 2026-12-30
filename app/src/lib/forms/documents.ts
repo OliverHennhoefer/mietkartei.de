@@ -1,4 +1,8 @@
-import { MAX_DOCUMENT_CATEGORY, validDocumentCategory } from '../domain/documents';
+import {
+	documentLinkKeys,
+	MAX_DOCUMENT_CATEGORY,
+	validDocumentCategory
+} from '../domain/documents';
 import {
 	MAX_ACCOUNT_DOCUMENT_BYTES,
 	MAX_ACCOUNT_DOCUMENTS,
@@ -100,15 +104,6 @@ export function documentErrorMessage(
 	return errorMessages[reason];
 }
 
-const linkKeys = [
-	'propertyId',
-	'unitId',
-	'leaseId',
-	'tenantId',
-	'costItemId',
-	'expenseId'
-] as const;
-
 /** An id of a form or query, or undefined when it is empty or overlong. */
 function idOf(value: FormDataEntryValue | null): string | undefined {
 	const id = typeof value === 'string' ? value.trim() : '';
@@ -121,7 +116,7 @@ function idOf(value: FormDataEntryValue | null): string | undefined {
  */
 export function parseDocumentFilter(params: URLSearchParams): DocumentFilter {
 	const filter: DocumentFilter = {};
-	for (const key of linkKeys) {
+	for (const key of documentLinkKeys) {
 		const value = idOf(params.get(key));
 		if (value) filter[key] = value;
 	}
@@ -130,8 +125,8 @@ export function parseDocumentFilter(params: URLSearchParams): DocumentFilter {
 }
 
 /** The links the assign dialog sends; a select left at "Keine Verknüpfung" clears its link. */
-export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId'> {
-	return Object.fromEntries(linkKeys.map((key) => [key, idOf(form.get(key)) ?? null]));
+export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId' | 'equipmentId'> {
+	return Object.fromEntries(documentLinkKeys.map((key) => [key, idOf(form.get(key)) ?? null]));
 }
 
 /** The `documentId` a delete button sends, or undefined when it is missing or malformed. */
