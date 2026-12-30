@@ -940,15 +940,6 @@ async function seedSingleLease(db: Database, year: number, paidMonths: number) {
 }
 
 describe('approveStatement', () => {
-	it('permits larger property and lease results on local SQLite', async () => {
-		const { propertyId } = await seedSingleLease(db, 2025, 12);
-		const id = await draft(db, propertyId);
-		await db.update(costItems).set({ description: 'ü'.repeat(1_000_000) });
-		expect(
-			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
-		).toEqual({ ok: true, id });
-	});
-
 	it('freezes the language per lease when approving a statement', async () => {
 		travelTo('2026-12-15');
 		const { propertyId, leaseIds } = await seedScenario(db, 'a');
@@ -1091,6 +1082,20 @@ describe('approveStatement', () => {
 		const frozen = (await getLeaseResult(db, 'a', id, leaseIds.eg))!;
 		expect(frozen).toMatchObject({ leaseId: leaseIds.eg, balance: -10567, approvedOn });
 		expect(await getLeaseResult(db, 'b', id, leaseIds.eg)).toBeUndefined();
+	});
+
+	it('permits larger property and lease results on local SQLite', async () => {
+		const { propertyId } = await seedSingleLease(db, 2025, 12);
+		const id = await draft(db, propertyId);
+		await db.update(costItems).set({ description: 'ü'.repeat(1_000_000) });
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toEqual({ ok: true, id });
+		const [property] = await db.select().from(operatingCostStatements);
+		const [lease] = await db.select().from(statementResults);
+		for (const row of [property, lease]) {
+			expect(new TextEncoder().encode(row.result ?? '').byteLength).toBeGreaterThan(2_000_000);
+		}
 	});
 
 	it('refuses a second approval and a draft with a blocking warning', async () => {
