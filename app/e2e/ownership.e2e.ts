@@ -151,6 +151,8 @@ test('manages a co-owner centrally and links to the property for the selected ye
 	await expect(edit).toBeVisible();
 	await expect(edit.getByRole('button', { name: 'Löschen' })).toHaveCount(0);
 	await edit.getByRole('link', { name: 'Abbrechen' }).click();
+	await expect(page).toHaveURL(`/objekte/eigentuemer?jahr=${year - 1}`);
+	await expect(edit).toBeHidden();
 	await show(year);
 	await expect(row).toContainText('100 %');
 	await expect(row.getByRole('link', { name: 'Haus am Park' })).toHaveAttribute('href', property);
