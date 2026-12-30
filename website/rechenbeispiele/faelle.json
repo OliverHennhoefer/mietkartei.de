@@ -211,6 +211,14 @@
 		"result": {
 			"items": [
 				{
+					"receipt": {
+						"amount": 72000,
+						"description": "Grundsteuer 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "grundsteuer",
 					"description": "Grundsteuer 2025",
 					"categoryName": "Grundsteuer",
@@ -225,6 +233,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 54750,
+						"description": "Müllabfuhr 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "muell",
 					"description": "Müllabfuhr 2025",
 					"categoryName": "Müllbeseitigung",
@@ -239,6 +255,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 109500,
+						"description": "Hausmeisterdienst 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "hausmeister",
 					"description": "Hausmeisterdienst 2025",
 					"categoryName": "Hauswart",
@@ -253,6 +277,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 102200,
+						"description": "Gebäudeversicherung 07/2024 bis 06/2025",
+						"start": "2024-07-01",
+						"end": "2025-06-30",
+						"days": 365,
+						"periodDays": 181
+					},
 					"itemId": "versicherung-2024",
 					"description": "Gebäudeversicherung 07/2024 bis 06/2025",
 					"categoryName": "Sach- und Haftpflichtversicherung",
@@ -267,6 +299,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 109500,
+						"description": "Gebäudeversicherung 07/2025 bis 06/2026",
+						"start": "2025-07-01",
+						"end": "2026-06-30",
+						"days": 365,
+						"periodDays": 184
+					},
 					"itemId": "versicherung-2025",
 					"description": "Gebäudeversicherung 07/2025 bis 06/2026",
 					"categoryName": "Sach- und Haftpflichtversicherung",
@@ -715,6 +755,14 @@
 		"result": {
 			"items": [
 				{
+					"receipt": {
+						"amount": 360000,
+						"description": "Gas 2025, 40.000 kWh",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "gas",
 					"description": "Gas 2025, 40.000 kWh",
 					"categoryName": "Heizung",
@@ -1079,6 +1127,14 @@
 		"result": {
 			"items": [
 				{
+					"receipt": {
+						"amount": 64000,
+						"description": "Grundsteuer 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "grundsteuer",
 					"description": "Grundsteuer 2025",
 					"categoryName": "Grundsteuer",
@@ -1093,6 +1149,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 59400,
+						"description": "Müllabfuhr 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "muell",
 					"description": "Müllabfuhr 2025",
 					"categoryName": "Müllbeseitigung",
@@ -1107,6 +1171,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 96000,
+						"description": "Hausmeisterdienst 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "hausmeister",
 					"description": "Hausmeisterdienst 2025",
 					"categoryName": "Hauswart",
@@ -1121,6 +1193,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 88000,
+						"description": "Gebäudeversicherung 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "versicherung",
 					"description": "Gebäudeversicherung 2025",
 					"categoryName": "Sach- und Haftpflichtversicherung",
@@ -1514,6 +1594,14 @@
 		"result": {
 			"items": [
 				{
+					"receipt": {
+						"amount": 124740,
+						"description": "Frischwasser 2025, 378 m³",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "frischwasser",
 					"description": "Frischwasser 2025, 378 m³",
 					"categoryName": "Wasserversorgung",
@@ -1528,6 +1616,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 100170,
+						"description": "Schmutzwasser 2025, 378 m³",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "schmutzwasser",
 					"description": "Schmutzwasser 2025, 378 m³",
 					"categoryName": "Entwässerung",
@@ -1542,6 +1638,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 23400,
+						"description": "Niederschlagswasser 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "niederschlagswasser",
 					"description": "Niederschlagswasser 2025",
 					"categoryName": "Entwässerung",
@@ -1929,6 +2033,14 @@
 		"result": {
 			"items": [
 				{
+					"receipt": {
+						"amount": 57600,
+						"description": "Grundsteuer 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "grundsteuer",
 					"description": "Grundsteuer 2025",
 					"categoryName": "Grundsteuer",
@@ -1943,6 +2055,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 70200,
+						"description": "Müllabfuhr 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "muell",
 					"description": "Müllabfuhr 2025",
 					"categoryName": "Müllbeseitigung",
@@ -1957,6 +2077,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 121500,
+						"description": "Wasser und Abwasser 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "wasser",
 					"description": "Wasser und Abwasser 2025",
 					"categoryName": "Wasserversorgung",
@@ -1971,6 +2099,14 @@
 					"unallocated": 0
 				},
 				{
+					"receipt": {
+						"amount": 84000,
+						"description": "Gebäudeversicherung 2025",
+						"start": "2025-01-01",
+						"end": "2025-12-31",
+						"days": 365,
+						"periodDays": 365
+					},
 					"itemId": "versicherung",
 					"description": "Gebäudeversicherung 2025",
 					"categoryName": "Sach- und Haftpflichtversicherung",

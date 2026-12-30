@@ -108,6 +108,10 @@ Der Entwurf zeigt zuerst das Ergebnis je Mietvertrag. Suche nach Name oder Einhe
 
 Öffne am Mietvertrag die **PDF-Vorschau**. Sie zeigt das Schreiben so, wie es bei einer Freigabe heute aussehen würde. Dabei berücksichtigt sie auch deine Auswahl bei **Verspätung nicht zu vertreten**. Jede Seite trägt den Aufdruck **ENTWURF**, auch das Prüfprotokoll und die englische Übersetzung. Die Vorschau speichert kein Ergebnis und bucht nichts auf dem Mietkonto.
 
+Die **Kostenaufstellung** im PDF folgt den Nummern in § 2 BetrKV. Belege derselben Kostenart mit gleichem Umlageschlüssel und Abrechnungskreis stehen zusammen in einer Zeile, etwa **Gartenpflege (3 Belege)**. Dafür addiert mietkartei die bereits auf Cent verteilten Einzelbeträge. Positionen mit CO₂-Aufteilung, WEG-Angaben, festen Beträgen je Einheit, Aufteilung auf WG-Zimmer oder eigener Heizkostenberechnung bleiben einzeln. Die Bescheinigung nach § 35a EStG führt die Arbeitskosten weiterhin je Beleg auf.
+
+Fasst das PDF Belege zusammen oder reicht ein Beleg über den Abrechnungszeitraum hinaus, enthält es die **Anlage Belegübersicht**. Dort stehen zu jedem Beleg der ursprüngliche Zeitraum, der Rechnungsbetrag, die Tage im Abrechnungszeitraum, die Kosten für diese Tage und der Anteil des Mieters. Unterscheiden sich etwa die Personentage zweier Rechnungen, siehst du die Verteilung für jeden Zeitraum einzeln. Bei einer Versicherung über 900 € vom 1. April 2024 bis zum 31. März 2025 entfallen auf die Abrechnung 2025 beispielsweise 90 von 365 Tagen und damit 221,92 €. Früher freigegebene Abrechnungen behalten beim erneuten Drucken ihre bisherige Darstellung.
+
 **Prüfung und Freigabe** führt dich zu den Hinweisen und den nächsten Schritten. Auch wenn du die Liste filterst, bleiben ungeprüfte Anschriften nach Vertragsende sichtbar. Die Freigabe gilt immer für alle Mietverträge der Abrechnung.
 
 Dabei gilt:
@@ -202,7 +206,7 @@ Beim Update und beim Einlesen einer älteren Sicherung übernimmt mietkartei ein
 
 Wenn du Mieten von Hand buchst, kannst du am Objekt oder Mietvertrag **Mietkonto für Briefe anlegen** wählen. Dann erhältst du weiterhin Hinweise auf ausbleibende Mieten. Erst nach dem ersten importierten Umsatz oder Bankabruf berücksichtigt mietkartei den Stand der Bankdaten.
 
-Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP)** neben der Überschrift „Kosten und Belege“ alles in einer Datei herunter: vorn eine Belegübersicht als PDF mit jeder umgelegten Kostenart, dahinter die eingescannten Belege, nummeriert wie in der Übersicht. Belege nicht umlagefähiger Kosten bleiben draußen. Die Schaltfläche erscheint, sobald mindestens ein Beleg eine Datei hat.
+Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP)** neben der Überschrift „Kosten und Belege“ alles in einer Datei herunter. Die Belegübersicht im Paket zeigt für das ganze Objekt die umgelegten Kosten mit Belegzeitraum, Rechnungsbetrag, Tagen und Kosten im Abrechnungszeitraum. Die eingescannten Belege sind wie in der Übersicht nummeriert. Belege nicht umlagefähiger Kosten bleiben draußen. Die Schaltfläche erscheint, sobald mindestens ein Beleg eine Datei hat.
 
 ## 5. Vorauszahlungen anpassen
 

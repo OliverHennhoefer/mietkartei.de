@@ -1,9 +1,20 @@
+import { eq } from 'drizzle-orm';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pdfText } from '../../../e2e/pdf-text';
+import { statementLetter } from '../domain/statement-letter';
+import { formatCents } from '../money';
 import type { Database } from './db';
+import { costItems, operatingCostStatements } from './db/schema';
 import { storeDocument } from './documents';
 import { RECEIPTS_OVERVIEW, receiptCount, receiptPackage } from './statement-receipts';
-import { createStatement, getStatement } from './statements';
+import {
+	approveStatement,
+	createStatement,
+	getDraftLeasePreview,
+	getLeaseResult,
+	getStatement
+} from './statements';
 import {
 	contextA,
 	memoryStorage,
@@ -27,7 +38,10 @@ afterEach(() => {
 
 async function seed(storage: ReturnType<typeof memoryStorage>) {
 	const { propertyId, unitId } = await seedUnit(db, 'a');
-	await seedLease(db, 'a', unitId, { startDate: '2025-01-01' });
+	const leaseId = await seedLease(db, 'a', unitId, {
+		startDate: '2025-01-01',
+		letterLanguage: 'en'
+	});
 	const grundsteuer = await seedCostItem(db, 'a', propertyId, {
 		description: 'Grundsteuer 2025',
 		amount: 60000
@@ -61,7 +75,7 @@ async function seed(storage: ReturnType<typeof memoryStorage>) {
 		periodEnd: '2025-12-31'
 	});
 	if (!created.ok) throw new Error(created.message);
-	return { statementId: created.id };
+	return { statementId: created.id, leaseId, grundsteuer };
 }
 
 async function readStream(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
@@ -69,6 +83,63 @@ async function readStream(body: ReadableStream<Uint8Array>): Promise<Uint8Array>
 }
 
 describe('receiptPackage', () => {
+	it('freezes the same invoice in the preview, approved letter and ZIP without looking up later edits', async () => {
+		const storage = memoryStorage();
+		const { statementId, leaseId, grundsteuer } = await seed(storage);
+		const overview = async () => {
+			const pack = (await receiptPackage(db, 'a', statementId, { storage }))!;
+			return pdfText(unzipSync(await readStream(pack.body))[RECEIPTS_OVERVIEW]);
+		};
+		await db
+			.update(costItems)
+			.set({
+				periodStart: '2024-04-01',
+				periodEnd: '2025-03-31',
+				amount: 90000
+			})
+			.where(eq(costItems.id, grundsteuer));
+		const preview = (await getDraftLeasePreview(db, 'a', statementId, leaseId, false))!;
+		const draft = statementLetter(preview.lease, { draft: true });
+		expect(draft.appendices).toHaveLength(4);
+		expect(draft.watermark).toBe('ENTWURF / DRAFT');
+		expect(
+			await approveStatement(db, contextA, statementId, {
+				lateApprovalJustified: false,
+				note: null
+			})
+		).toMatchObject({ ok: true });
+		await db
+			.update(costItems)
+			.set({
+				periodStart: '2025-01-01',
+				periodEnd: '2025-12-31',
+				amount: 12345,
+				description: 'Ersetzt'
+			})
+			.where(eq(costItems.id, grundsteuer));
+		const approved = (await getLeaseResult(db, 'a', statementId, leaseId))!;
+		expect(approved.costTableVersion).toBe(2);
+		expect(statementLetter(approved)).toEqual({ ...draft, watermark: undefined });
+		const text = await overview();
+		expect(text).toContain('01.04.2024');
+		expect(text).toContain('31.03.2025');
+		expect(text).toContain('90 von 365');
+		expect(text).toContain(formatCents(90000));
+		expect(text).toContain(formatCents(22192));
+		expect(text).not.toMatch(/Kontoführung|Ersetzt/);
+
+		// Old approvals have the in-period amount only. They must not acquire today's dates.
+		const { property } = (await getStatement(db, 'a', statementId))!.result;
+		for (const item of property.items) delete item.receipt;
+		await db
+			.update(operatingCostStatements)
+			.set({ result: JSON.stringify(property) })
+			.where(eq(operatingCostStatements.id, statementId));
+		const legacy = await overview();
+		expect(legacy).toContain(formatCents(22192));
+		expect(legacy).not.toMatch(/Rechnungs-|01\.04\.2024|Ersetzt/);
+	});
+
 	it('packs the overview and the documents of the allocable items, numbered', async () => {
 		const storage = memoryStorage();
 		const { statementId } = await seed(storage);

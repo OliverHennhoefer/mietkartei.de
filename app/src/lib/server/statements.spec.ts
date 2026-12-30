@@ -2028,10 +2028,15 @@ describe('statementLetter', () => {
 			'Umlageschlüssel',
 			'Ihr Anteil'
 		]);
-		expect(tables[0].rows).toHaveLength(4);
+		expect(tables[0].rows.map(([name]) => name.split('\n')[0])).toEqual([
+			'Grundsteuer',
+			'Heizung',
+			'Müllbeseitigung',
+			'Hauswart'
+		]);
 		// The deducted CO₂ share and the allocated rest, each on its own line.
-		expect(tables[0].rows[3][1]).toBe('3.000,00\u00a0€\n− 120,00\u00a0€ CO2\n= 2.880,00\u00a0€');
-		expect(tables[0].rows[3][3]).toBe('698,44\u00a0€');
+		expect(tables[0].rows[1][1]).toBe('3.000,00\u00a0€\n− 120,00\u00a0€ CO2\n= 2.880,00\u00a0€');
+		expect(tables[0].rows[1][3]).toBe('698,44\u00a0€');
 		expect(tables[0].footer).toEqual(['Summe', '', '', '1.185,99\u00a0€']);
 		expect(tables[1].title).toBe('Geleistete Vorauszahlungen');
 		expect(tables[1].columns.map((column) => column.label)).toEqual([

@@ -1,6 +1,7 @@
 import { defaultCategories } from './operating-cost-defaults';
 import { formatIban } from './bank-matching';
 import { paymentDestination } from './statement-payment';
+import { statementCostTables, type CostTableLabels } from './statement-cost-table';
 import {
 	changeLabel,
 	DUE_DAYS,
@@ -47,14 +48,7 @@ export type StatementLocale = {
 	}) => string;
 	personsLabel: (count: number) => string;
 	personsPeriod: (count: number, from: string, to: string) => string;
-	costTable: {
-		title: string;
-		columns: [string, string, string, string];
-		betrkvRef: (item: number) => string;
-		hoaTotal: (amount: string) => string;
-		hoaShare: (amount: string) => string;
-		total: string;
-	};
+	costTable: CostTableLabels;
 	ownHeatingContract: string;
 	co2Note: (params: {
 		description: string;
@@ -163,7 +157,21 @@ const en: StatementLocale = {
 		betrkvRef: (item) => `§ 2 No. ${item} BetrKV`,
 		hoaTotal: (amount) => `${amount} HOA`,
 		hoaShare: (amount) => `Share ${amount}`,
-		total: 'Total'
+		total: 'Total',
+		count: (count) => `${count} receipts`,
+		seeReceipts: 'See appendix for each share',
+		receiptTitle: 'Appendix: Receipt overview',
+		receiptIntro: (start, end) =>
+			`“Days” shows how many days of each invoice period fall within the billing period from ${start} to ${end}. “Cost in period” is the amount from that invoice included in the total cost.`,
+		receiptColumns: [
+			'Cost item and receipt',
+			'Period',
+			'Invoice amount',
+			'Days',
+			'Cost in period',
+			'Your share'
+		],
+		days: ({ periodDays, days }) => `${periodDays} of ${days}`
 	},
 	ownHeatingContract:
 		'You operate your heating under a direct supply contract. Gas or heat is billed directly by your supplier and is not part of this statement.',
@@ -298,10 +306,10 @@ function translatedCategory(
  * Builds the non-binding translation appendix for a frozen LeaseStatement in `locale`.
  * Every monetary figure and period matches the legally binding German letter verbatim.
  */
-export function translatedStatementAppendix(
+export function translatedStatementAppendices(
 	statement: LeaseStatement,
 	locale: StatementLocale
-): LetterAppendix {
+): LetterAppendix[] {
 	const { bcp47 } = locale;
 	const currency = new Intl.NumberFormat(bcp47, { style: 'currency', currency: 'EUR' });
 	const fmtCents = (cents: number) => currency.format(cents / 100);
@@ -335,36 +343,12 @@ export function translatedStatementAppendix(
 		persons
 	});
 
-	const costTable: PdfTable = {
-		title: locale.costTable.title,
-		columns: [
-			{ label: locale.costTable.columns[0], width: 0.28 },
-			{ label: locale.costTable.columns[1], align: 'right', width: 0.18 },
-			{ label: locale.costTable.columns[2], width: 0.36 },
-			{ label: locale.costTable.columns[3], align: 'right', width: 0.18 }
-		],
-		rows: statement.lines.map((line) => [
-			lines(
-				translatedCategory(line.categoryName, line.betrkvItem, locale),
-				line.betrkvItem ? locale.costTable.betrkvRef(line.betrkvItem) : null,
-				line.description !== line.categoryName ? line.description : null
-			).join('\n'),
-			lines(
-				line.association ? locale.costTable.hoaTotal(fmtCents(line.association.total)) : null,
-				line.association
-					? locale.costTable.hoaShare(fmtCents(line.itemTotal))
-					: fmtCents(line.itemTotal),
-				line.allocated !== line.itemTotal
-					? `− ${fmtCents(line.itemTotal - line.allocated)} CO2\n= ${fmtCents(line.allocated)}`
-					: null
-			).join('\n'),
-			line.translatedKey
-				? `${line.translatedKey.name}: ${line.translatedKey.total}\n${line.translatedKey.share}`
-				: `${line.keyName}: ${line.keyTotal}\n${line.share}`,
-			fmtCents(line.amount)
-		]),
-		footer: [locale.costTable.total, '', '', fmtCents(statement.costsTotal)]
-	};
+	const costs = statementCostTables(statement, {
+		labels: locale.costTable,
+		money: fmtCents,
+		date: fmtDate,
+		category: (line) => translatedCategory(line.categoryName, line.betrkvItem, locale)
+	});
 
 	const co2 = statement.lines
 		.filter((line) => line.co2)
@@ -548,14 +532,14 @@ export function translatedStatementAppendix(
 
 	const period = periodLabel(statement.period.start, statement.period.end, fmtDate);
 
-	return {
+	const appendix: LetterAppendix = {
 		title: locale.appendixTitle(period),
 		language: locale.bcp47,
 		script: locale.script,
 		blocks: [
 			{ paragraph: locale.bindingNotice },
 			{ paragraph: intro },
-			{ table: costTable },
+			{ table: costs.table },
 			...(statement.translatedHeatingNotes ?? statement.heatingNotes ?? []).map((paragraph) => ({
 				paragraph,
 				keepTogether: true
@@ -573,4 +557,7 @@ export function translatedStatementAppendix(
 		],
 		closing: locale.closing(landlord.name)
 	};
+	return costs.appendix
+		? [appendix, { ...costs.appendix, language: locale.bcp47, script: locale.script }]
+		: [appendix];
 }
