@@ -193,8 +193,8 @@ function indexReminder(
 			text: `VPI um ${formatPercent(proposal.percent)} gestiegen · neue Kaltmiete ${formatCents(proposal.newBaseRent)} bei Zugang heute ab ${formatDate(provisionalFrom)}`
 		};
 	}
-	// With no threshold, or no VPI series at all, keep the existing advance reminder.
-	if (threshold !== null && values.length) return;
+	// Suppress the advance reminder only when a valid calculation exists under a threshold.
+	if (threshold !== null && proposal) return;
 	return {
 		date,
 		mode: 'info' as const,
@@ -432,6 +432,7 @@ export async function listDeadlines(
 	const leaseById = new Map(allLeases.map((lease) => [lease.id, lease]));
 	const byOccurrence = new Map(reminders.map((row) => [row.occurrence, row]));
 	const deadlines: Deadline[] = [];
+	const openOpportunities = new Set<Deadline>();
 	// A new occurrence can already be due while the previous reminder is still pending.
 	const push = (
 		deadline: Omit<Deadline, 'overdue'>,
@@ -448,7 +449,7 @@ export async function listDeadlines(
 		const lease =
 			mode === 'action' && deadline.leaseId ? leaseById.get(deadline.leaseId) : undefined;
 		if (lease && deadline.date < trackedFrom(lease)) return;
-		deadlines.push({
+		const entry: Deadline = {
 			...deadline,
 			date,
 			// A rent increase can still be proposed when the lease was entered after this date.
@@ -464,7 +465,9 @@ export async function listDeadlines(
 					.filter(Boolean)
 					.join(' · ')
 			})
-		});
+		};
+		if (mode === 'opportunity' && date < today) openOpportunities.add(entry);
+		deadlines.push(entry);
 	};
 
 	// Betriebskostenabrechnung (§ 556 Abs. 3 BGB): per property and ended billing period with a
@@ -887,7 +890,10 @@ export async function listDeadlines(
 	return deadlines
 		.filter(
 			(deadline) =>
-				(deadline.overdue || !filter.from || deadline.date >= filter.from) &&
+				(deadline.overdue ||
+					openOpportunities.has(deadline) ||
+					!filter.from ||
+					deadline.date >= filter.from) &&
 				(!filter.to || deadline.date <= filter.to)
 		)
 		.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'de'));

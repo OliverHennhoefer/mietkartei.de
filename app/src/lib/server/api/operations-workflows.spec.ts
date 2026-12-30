@@ -537,6 +537,50 @@ describe('document tools over MCP', () => {
 			result: { content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] }
 		});
 	});
+
+	it('stores, returns, updates and clears document categories through the API', async () => {
+		const png =
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const uploaded = await call('upload_document_content', {
+			fileName: 'rechnung.png',
+			mimeType: 'image/png',
+			contentBase64: png,
+			category: '  Rechnung  '
+		});
+		expect(uploaded).toMatchObject({ category: 'Rechnung', propertyId: null });
+
+		const listed = (await call('list_documents', { unassigned: true })) as unknown as {
+			id: string;
+			category: string | null;
+		}[];
+		expect(listed).toContainEqual(expect.objectContaining({ id: uploaded.id, category: 'Rechnung' }));
+
+		const linked = await call('assign_document', {
+			id: uploaded.id,
+			propertyId: ids.propertyId
+		});
+		expect(linked).toMatchObject({ propertyId: ids.propertyId, category: 'Rechnung' });
+
+		const relabeled = await call('assign_document', {
+			id: uploaded.id,
+			propertyId: ids.propertyId,
+			leaseId: ids.leaseId,
+			category: 'Mietvertrag'
+		});
+		expect(relabeled).toMatchObject({
+			propertyId: ids.propertyId,
+			leaseId: ids.leaseId,
+			category: 'Mietvertrag'
+		});
+
+		const cleared = await call('assign_document', {
+			id: uploaded.id,
+			propertyId: ids.propertyId,
+			leaseId: ids.leaseId,
+			clearCategory: true
+		});
+		expect(cleared).toMatchObject({ category: null });
+	});
 });
 
 describe('more tools', () => {
