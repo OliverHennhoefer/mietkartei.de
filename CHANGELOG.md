@@ -16,6 +16,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 - Bei **Eigentumswohnungen** kannst du am Beleg zusätzlich zum WEG-Schlüssel den im Mietvertrag vereinbarten Umlageschlüssel hinterlegen. Die Betriebskostenabrechnung nutzt den vereinbarten Anteil, der Hausgeld-Abgleich weiterhin den Betrag des Verwalters. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#632](https://github.com/OliverHennhoefer/mietkartei.de/issues/632), [#634](https://github.com/OliverHennhoefer/mietkartei.de/pull/634)).
 - Im **Mietvertrag** kannst du unter **Schreiben und Notizen** eine englische Übersetzung der Betriebskostenabrechnung auswählen. Die deutsche Fassung bleibt maßgeblich. Danke an [@chris299](https://github.com/chris299) für den Vorschlag ([#633](https://github.com/OliverHennhoefer/mietkartei.de/issues/633), [#635](https://github.com/OliverHennhoefer/mietkartei.de/pull/635)).
 
+### Behoben
+
+- Unter **Objekte → Eigentumsanteile** bleiben die Eingabefelder für Eigentümer auch mit dem Adblocker-Filter „Fanboy’s Social“ sichtbar. Das gilt auch für die Beschriftung „größter Posten“ im Ausgabendiagramm. Danke an [@timokas](https://github.com/timokas) für die Meldung und Analyse ([#636](https://github.com/OliverHennhoefer/mietkartei.de/issues/636), [#639](https://github.com/OliverHennhoefer/mietkartei.de/pull/639)).
+
 ## [0.23.0] - 2026-12-29
 
 ### Neu
