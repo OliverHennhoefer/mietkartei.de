@@ -5,7 +5,7 @@ import type { ApplicantInput, LettingInput } from '../forms/lettings';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
-import { accounts, applicants, auditLog, lettings, tenants, units } from './db/schema';
+import { accounts, applicants, auditLog, lettings, taxSelfUse, tenants, units } from './db/schema';
 import {
 	acceptApplicant,
 	closeLetting,
@@ -159,6 +159,35 @@ describe('lettings', () => {
 			.returning();
 		await seedLease(db, 'a', flat.unitId, { extraUnitIds: [parking.id], endDate: '2026-10-31' });
 		expect((await lettingSuggestions(db, 'a')).map((row) => row.unit.name)).toEqual(['Wohnung']);
+	});
+
+	it('skips self-used units and ending leases followed by self-use, resuming the day after', async () => {
+		const selfUsedNow = await seedUnit(db, 'a', { name: 'EG' });
+		const endingToSelfUse = await seedUnit(db, 'a', { name: 'OG', propertyName: 'Altbau' });
+		const endedYesterday = await seedUnit(db, 'a', { name: 'DG', propertyName: 'Neubau' });
+		await db.insert(taxSelfUse).values([
+			{
+				accountId: 'a',
+				unitId: selfUsedNow.unitId,
+				startDate: '2026-01-01',
+				endDate: '2026-11-14'
+			},
+			{ accountId: 'a', unitId: endingToSelfUse.unitId, startDate: '2027-01-01', endDate: null },
+			{
+				accountId: 'a',
+				unitId: endedYesterday.unitId,
+				startDate: '2026-01-01',
+				endDate: '2026-11-13'
+			}
+		]);
+		await seedLease(db, 'a', endingToSelfUse.unitId, { endDate: '2026-12-31' });
+
+		// Today is 2026-11-14: EG is still self-used, OG moves into self-use on 2027-01-01, DG ended yesterday.
+		expect((await lettingSuggestions(db, 'a')).map((row) => row.unit.name)).toEqual(['DG']);
+
+		// On 2026-11-15 (the day after EG's self-use ends), EG is suggested again.
+		vi.setSystemTime(new Date('2026-11-15T10:00:00Z'));
+		expect((await lettingSuggestions(db, 'a')).map((row) => row.unit.name)).toEqual(['EG', 'DG']);
 	});
 
 	it('creates, changes, closes and deletes a letting, one open per unit', async () => {

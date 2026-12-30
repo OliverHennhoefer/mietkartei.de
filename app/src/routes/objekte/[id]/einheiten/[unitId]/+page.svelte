@@ -19,7 +19,8 @@
 	const occupied = $derived(
 		currentRooms.filter((r) => data.leases.some((l) => l.active && l.roomId === r.id)).length
 	);
-	const vacant = $derived(!data.leases.some((lease) => lease.active));
+	const selfUsed = $derived(!data.leases.some((lease) => lease.active) && data.selfUsed);
+	const vacant = $derived(!data.leases.some((lease) => lease.active) && !data.selfUsed);
 	// The running lease ends and no later one follows: time to look for the next tenant.
 	const ending = $derived(
 		data.leases.some((lease) => lease.active && lease.main && lease.endDate) &&
@@ -69,9 +70,9 @@
 			{#if currentRooms.length && !whole}<Badge
 					tone={occupied === currentRooms.length ? 'success' : 'warning'}
 					>{occupied} von {currentRooms.length} Zimmern vermietet</Badge
-				>{:else if vacant}<Badge tone="warning">Leerstand</Badge>{:else}<Badge tone="success"
-					>Vermietet</Badge
-				>{/if}
+				>{:else if selfUsed}<Badge tone="info">Selbst genutzt</Badge>{:else if vacant}<Badge
+					tone="warning">Leerstand</Badge
+				>{:else}<Badge tone="success">Vermietet</Badge>{/if}
 		</dd>
 		{#if data.unit.notes}
 			<dt>Notizen</dt>

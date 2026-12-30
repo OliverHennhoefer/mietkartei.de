@@ -412,7 +412,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_properties',
 		description:
-			'Lists all properties (Objekte) of the account with their address and the number of units, running leases and vacant units today. archivedAt is set for archived (e.g. sold) properties.',
+			'Lists all properties (Objekte) of the account with their address and the number of units, running leases, vacant units and self-used units today (self-used units are not counted as vacant). archivedAt is set for archived (e.g. sold) properties.',
 		method: 'GET',
 		path: '/properties',
 		scope: 'read',
@@ -423,7 +423,7 @@ export const operations: Operation[] = [
 	{
 		name: 'get_property',
 		description:
-			'Returns one property with its units (Einheiten) and who occupies each unit today. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA.',
+			'Returns one property with its units (Einheiten), whether each unit is self-used today (selfUsed) and who occupies it. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA.',
 		method: 'GET',
 		path: '/properties/{id}',
 		scope: 'read',

@@ -38,6 +38,7 @@ import {
 	auditLog,
 	lettings,
 	properties,
+	taxSelfUse,
 	tenants,
 	units,
 	type ApplicantStatus
@@ -218,7 +219,7 @@ export async function lettingSuggestions(
 	db: Database,
 	accountId: string
 ): Promise<LettingSuggestion[]> {
-	const [unitRows, leaseList, open] = await Promise.all([
+	const [unitRows, leaseList, open, selfUseRows] = await Promise.all([
 		db
 			.select(placeColumns)
 			.from(units)
@@ -229,14 +230,30 @@ export async function lettingSuggestions(
 		db
 			.select({ unitId: lettings.unitId })
 			.from(lettings)
-			.where(and(eq(lettings.accountId, accountId), isNull(lettings.closedAt)))
+			.where(and(eq(lettings.accountId, accountId), isNull(lettings.closedAt))),
+		db
+			.select({
+				unitId: taxSelfUse.unitId,
+				startDate: taxSelfUse.startDate,
+				endDate: taxSelfUse.endDate
+			})
+			.from(taxSelfUse)
+			.where(eq(taxSelfUse.accountId, accountId))
 	]);
 	const date = today();
 	const horizon = addDays(date, SUGGESTION_DAYS);
 	const offered = new Set(open.map((row) => row.unitId));
 	const rentedWith = new Set(leaseList.flatMap((lease) => lease.extraUnits.map((unit) => unit.id)));
+	const selfUsedOn = (unitId: string, day: IsoDate) =>
+		selfUseRows.some(
+			(period) =>
+				period.unitId === unitId &&
+				period.startDate <= day &&
+				(!period.endDate || period.endDate >= day)
+		);
 	return unitRows.flatMap(({ unit, property }) => {
 		if (offered.has(unit.id)) return [];
+		if (selfUsedOn(unit.id, date)) return [];
 		const onUnit = leaseList.filter(
 			(lease) => lease.unitId === unit.id || lease.extraUnits.some((extra) => extra.id === unit.id)
 		);
@@ -253,7 +270,9 @@ export async function lettingSuggestions(
 				.at(-1) ?? null;
 		if (lastEnd && lastEnd > horizon) return [];
 		if (running.length > 0 && onUnit.some((lease) => lease.startDate > lastEnd!)) return [];
-		return [{ unit, property, freeFrom: lastEnd ? addDays(lastEnd, 1) : null }];
+		const freeFrom = lastEnd ? addDays(lastEnd, 1) : null;
+		if (freeFrom && selfUsedOn(unit.id, freeFrom)) return [];
+		return [{ unit, property, freeFrom }];
 	});
 }
 

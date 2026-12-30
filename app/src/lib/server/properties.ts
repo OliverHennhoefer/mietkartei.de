@@ -3,7 +3,15 @@ import { and, asc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import { mainFirst } from '../domain/addressee';
 import { isPartyOn } from '../domain/lease-parties';
 import type { Database } from './db';
-import { leaseTenants, leaseUnits, leases, properties, tenants, units } from './db/schema';
+import {
+	leaseTenants,
+	leaseUnits,
+	leases,
+	properties,
+	taxSelfUse,
+	tenants,
+	units
+} from './db/schema';
 import type { PropertyInput, UnitInput } from '../validation';
 import type { AuditContext } from './audit';
 import { auditEntry } from './audit';
@@ -217,7 +225,26 @@ export type Occupancy = {
 	tenants: Tenant[];
 };
 
-export type UnitWithOccupancy = Unit & { occupancies: Occupancy[] };
+export type UnitWithOccupancy = Unit & { occupancies: Occupancy[]; selfUsed: boolean };
+
+/** Units of the account with an active self-use period on the date. */
+export async function activeSelfUseUnitIds(
+	db: Database,
+	accountId: string,
+	date: string
+): Promise<Set<string>> {
+	const rows = await db
+		.select({ unitId: taxSelfUse.unitId })
+		.from(taxSelfUse)
+		.where(
+			and(
+				eq(taxSelfUse.accountId, accountId),
+				lte(taxSelfUse.startDate, date),
+				or(isNull(taxSelfUse.endDate), gte(taxSelfUse.endDate, date))
+			)
+		);
+	return new Set(rows.map((row) => row.unitId));
+}
 
 /** Leases of the account that run on the date. */
 function activeLeases(db: Database, accountId: string, date: string) {
@@ -257,11 +284,12 @@ export async function unitsWithOccupancy(
 	propertyId: string,
 	date: string
 ): Promise<UnitWithOccupancy[]> {
-	const [rooms, ownUnits, active, extraRows] = await Promise.all([
+	const [rooms, ownUnits, active, extraRows, selfUsed] = await Promise.all([
 		listRooms(db, accountId),
 		listUnits(db, accountId, propertyId),
 		activeLeases(db, accountId, date),
-		leaseUnitRows(db, accountId)
+		leaseUnitRows(db, accountId),
+		activeSelfUseUnitIds(db, accountId, date)
 	]);
 	const unitIds = new Set(ownUnits.map((unit) => unit.id));
 	const activeById = new Map(active.map((lease) => [lease.id, lease]));
@@ -283,6 +311,7 @@ export async function unitsWithOccupancy(
 
 	return ownUnits.map((unit) => ({
 		...unit,
+		selfUsed: selfUsed.has(unit.id),
 		occupancies: placed
 			.filter((entry) => entry.unitId === unit.id)
 			.map(({ lease, main }) => ({
@@ -302,24 +331,27 @@ export type PropertyOverview = Property & {
 	unitCount: number;
 	/** Leases running on the date whose main unit is in the property. */
 	activeLeases: number;
-	/** Units no running lease occupies, as main unit or as extra unit. */
+	/** Units neither a running lease nor an active self-use period occupies. */
 	vacantUnits: number;
+	/** Units with an active self-use period and no running lease on the date. */
+	selfUsedUnits: number;
 };
 
-/** Every property of the account with its unit, lease and vacancy counts on the date; four queries. */
+/** Every property of the account with its unit, lease, vacancy and self-use counts on the date. */
 export async function propertyOverview(
 	db: Database,
 	accountId: string,
 	date: string
 ): Promise<PropertyOverview[]> {
-	const [rows, allUnits, active, extraRows] = await Promise.all([
+	const [rows, allUnits, active, extraRows, selfUsed] = await Promise.all([
 		listProperties(db, accountId, { archived: true }),
 		db
 			.select({ id: units.id, propertyId: units.propertyId })
 			.from(units)
 			.where(eq(units.accountId, accountId)),
 		activeLeases(db, accountId, date),
-		leaseUnitRows(db, accountId)
+		leaseUnitRows(db, accountId),
+		activeSelfUseUnitIds(db, accountId, date)
 	]);
 	const activeIds = new Set(active.map((lease) => lease.id));
 	const occupied = new Set<string>(active.map((lease) => lease.unitId));
@@ -333,7 +365,10 @@ export async function propertyOverview(
 			unitCount: ownUnits.length,
 			activeLeases: active.filter((lease) => propertyOfUnit.get(lease.unitId) === property.id)
 				.length,
-			vacantUnits: ownUnits.filter((unit) => !occupied.has(unit.id)).length
+			vacantUnits: ownUnits.filter((unit) => !occupied.has(unit.id) && !selfUsed.has(unit.id))
+				.length,
+			selfUsedUnits: ownUnits.filter((unit) => !occupied.has(unit.id) && selfUsed.has(unit.id))
+				.length
 		};
 	});
 }

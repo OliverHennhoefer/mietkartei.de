@@ -440,4 +440,134 @@ describe('analyse with overlapping and partial data', () => {
 		expect(wg.vacantDays).toBe(334);
 		expect(wg.lostRent).toBe(Math.round((334 * 150000 * 12) / 365));
 	});
+
+	it('excludes self-use days from unitDays, vacantDays, vacancyRate and lostRent', () => {
+		const twoUnits = (): AnalysisInput => ({
+			properties: [{ id: 'h', name: 'Haus', acquisitionDate: '2025-01-01' }],
+			units: [
+				{
+					id: 'eg',
+					propertyId: 'h',
+					name: 'EG',
+					floorArea: 60,
+					since: '2025-01-01',
+					sinceSource: 'acquisition'
+				},
+				{
+					id: 'og',
+					propertyId: 'h',
+					name: 'OG',
+					floorArea: 60,
+					since: '2025-01-01',
+					sinceSource: 'acquisition'
+				}
+			],
+			leases: [
+				{ id: 'l-og', unitId: 'og', extraUnitIds: [], startDate: '2025-01-01', endDate: null }
+			],
+			charges: [],
+			payments: [],
+			expenses: [],
+			deposits: []
+		});
+		const year2025: AnalysisOptions = {
+			range: { start: '2025-01-01', end: '2025-12-31' },
+			propertyId: null,
+			granularity: 'month',
+			today: '2025-12-31'
+		};
+
+		// Full-year self-use on EG: 0% vacancy, 0 vacant days, 365 unitDays from OG only.
+		const fullYear = analyse(
+			{
+				...twoUnits(),
+				selfUse: [{ unitId: 'eg', startDate: '2025-01-01', endDate: null }]
+			},
+			year2025
+		);
+		expect(fullYear.totals).toMatchObject({
+			unitDays: 365,
+			vacantDays: 0,
+			vacancyRate: 0,
+			lostRent: 0
+		});
+
+		// EG rented until 30.06. for 600 €, self-used from 01.07. onwards: 0% vacancy, no lost rent.
+		const halfYear = analyse(
+			{
+				...twoUnits(),
+				leases: [
+					...twoUnits().leases,
+					{
+						id: 'l-eg',
+						unitId: 'eg',
+						extraUnitIds: [],
+						startDate: '2025-01-01',
+						endDate: '2025-06-30'
+					}
+				],
+				charges: [
+					{
+						leaseId: 'l-eg',
+						period: '2025-06',
+						kind: 'rent',
+						baseRent: 60000,
+						parkingRent: 0,
+						amount: 75000
+					}
+				],
+				selfUse: [{ unitId: 'eg', startDate: '2025-07-01', endDate: null }]
+			},
+			year2025
+		);
+		expect(halfYear.totals).toMatchObject({
+			unitDays: 365 + 181,
+			vacantDays: 0,
+			vacancyRate: 0,
+			lostRent: 0
+		});
+
+		// Self-use ends on 30.06.: from 01.07. onwards (184 days) EG counts as vacant again.
+		const ended = analyse(
+			{
+				...twoUnits(),
+				selfUse: [{ unitId: 'eg', startDate: '2025-01-01', endDate: '2025-06-30' }]
+			},
+			year2025
+		);
+		expect(ended.units.find((u) => u.id === 'eg')).toMatchObject({
+			unitDays: 184,
+			vacantDays: 184
+		});
+
+		// Conflicting overlap between lease and self-use must never produce negative vacantDays.
+		const overlap = analyse(
+			{
+				...twoUnits(),
+				selfUse: [{ unitId: 'og', startDate: '2025-01-01', endDate: '2025-06-30' }]
+			},
+			year2025
+		);
+		expect(overlap.units.find((u) => u.id === 'og')).toMatchObject({
+			unitDays: 365,
+			vacantDays: 0
+		});
+
+		// Only unit in view is self-used all year: vacancyRate is null, no division by zero.
+		const onlySelfUsed = analyse(
+			{
+				...twoUnits(),
+				units: [twoUnits().units[0]],
+				leases: [],
+				selfUse: [{ unitId: 'eg', startDate: '2025-01-01', endDate: null }]
+			},
+			year2025
+		);
+		expect(onlySelfUsed.totals).toMatchObject({
+			unitDays: 0,
+			vacantDays: 0,
+			vacancyRate: null,
+			lostRent: 0
+		});
+	});
 });

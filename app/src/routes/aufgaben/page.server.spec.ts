@@ -11,7 +11,7 @@ import {
 import { createBankAccount } from '#lib/server/bank/accounts.ts';
 import { createLetting } from '#lib/server/lettings.ts';
 import { createServiceProvider } from '#lib/server/service-providers.ts';
-import { applicants, expenses, units } from '#lib/server/db/schema.ts';
+import { applicants, expenses, taxSelfUse, units } from '#lib/server/db/schema.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { createMeter } from '#lib/server/operating-costs.ts';
 import { createPortalLink, openPortal, reportMeterReading } from '#lib/server/tenant-portal.ts';
@@ -388,5 +388,37 @@ describe('aufgaben', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('skips vacancy reminders for self-used units and resumes the day after self-use ends', async () => {
+		const rented = await seedUnit(db, 'a', { name: 'OG' });
+		await seedLease(db, 'a', rented.unitId);
+		const [eg] = await db
+			.insert(units)
+			.values({ accountId: 'a', propertyId: rented.propertyId, name: 'EG', kind: 'apartment' })
+			.returning();
+		const date = today();
+		await db.insert(taxSelfUse).values({
+			accountId: 'a',
+			unitId: eg.id,
+			startDate: addDays(date, -30),
+			endDate: date
+		});
+
+		const during = (await run(load)) as { data: { reminders: { id: string; kind: string }[] } };
+		expect(during.data.reminders.filter((r) => r.kind === 'vacancy')).toEqual([]);
+
+		// Move self-use end date to yesterday so today is the day after it ended.
+		await db.delete(taxSelfUse);
+		await db.insert(taxSelfUse).values({
+			accountId: 'a',
+			unitId: eg.id,
+			startDate: addDays(date, -30),
+			endDate: addDays(date, -1)
+		});
+		const after = (await run(load)) as { data: { reminders: { id: string; kind: string }[] } };
+		expect(after.data.reminders.filter((r) => r.kind === 'vacancy').map((r) => r.id)).toEqual([
+			`vacancy:${eg.id}`
+		]);
 	});
 });

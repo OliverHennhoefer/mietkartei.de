@@ -4,7 +4,7 @@ import { today } from '#lib/dates.ts';
 import { listLeases } from '#lib/server/leases.ts';
 import { openLettingOfUnit } from '#lib/server/lettings.ts';
 import { deleteUnit, unitDeletion } from '#lib/server/deletion.ts';
-import { getUnit } from '#lib/server/properties.ts';
+import { activeSelfUseUnitIds, getUnit } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -13,16 +13,19 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const accountId = requireAccount(locals);
 	const unit = await getUnit(locals.db, accountId, params.unitId);
 	if (!unit || unit.propertyId !== params.id) error(404, 'Diese Einheit gibt es nicht.');
-	const [rooms, leases, deletion, openLettingId] = await Promise.all([
+	const date = today();
+	const [rooms, leases, deletion, openLettingId, selfUsedUnits] = await Promise.all([
 		listRooms(locals.db, accountId, unit.id),
 		listLeases(locals.db, accountId, { unitId: unit.id }),
 		unitDeletion(locals.db, accountId, unit.id),
-		openLettingOfUnit(locals.db, accountId, unit.id)
+		openLettingOfUnit(locals.db, accountId, unit.id),
+		activeSelfUseUnitIds(locals.db, accountId, date)
 	]);
 	return {
 		rooms,
-		today: today(),
+		today: date,
 		unit,
+		selfUsed: selfUsedUnits.has(unit.id),
 		deletion,
 		openLettingId: openLettingId ?? null,
 		leases: leases.map((lease) => ({

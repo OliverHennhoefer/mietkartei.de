@@ -16,7 +16,7 @@ import { countReceiptDrafts } from '#lib/server/documents.ts';
 import { leaseLabel, listLeases, listUnitsWithProperty } from '#lib/server/leases.ts';
 import { lettingLabel, lettingSuggestions, listLettings } from '#lib/server/lettings.ts';
 import { listBalances } from '#lib/server/ledger.ts';
-import { listProperties } from '#lib/server/properties.ts';
+import { activeSelfUseUnitIds, listProperties } from '#lib/server/properties.ts';
 import { ADVANCE_DAYS, pendingPaymentsByLease } from '#lib/server/reminder-bank.ts';
 import { auditContext, requireUser } from '#lib/server/session.ts';
 import {
@@ -150,11 +150,12 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		lettingSuggestions(locals.db, accountId)
 	]);
 
-	const [meterReports, inquiries, draftCount, appointmentDays] = await Promise.all([
+	const [meterReports, inquiries, draftCount, appointmentDays, selfUsed] = await Promise.all([
 		countMeterReports(locals.db, accountId),
 		countOpenInquiries(locals.db, accountId),
 		countReceiptDrafts(locals.db, accountId),
-		upcomingAppointmentDays(locals.db, accountId, minute)
+		upcomingAppointmentDays(locals.db, accountId, minute),
+		activeSelfUseUnitIds(locals.db, accountId, date)
 	]);
 	// Active and upcoming leases already cover their units, so they do not ask for a new lease.
 	const occupied = new Set(
@@ -162,11 +163,14 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 			.filter((lease) => lease.active || lease.upcoming)
 			.flatMap((lease) => [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)])
 	);
-	// Archived properties (sold) count for the first steps, but not as vacancy.
+	// Archived properties (sold) and self-used units count for the first steps, but not as vacancy.
 	// Before the first lease the checklist already links to the lease form.
 	const vacant =
 		leases.length && role !== 'viewer'
-			? units.filter((row) => !row.property.archivedAt && !occupied.has(row.unit.id))
+			? units.filter(
+					(row) =>
+						!row.property.archivedAt && !occupied.has(row.unit.id) && !selfUsed.has(row.unit.id)
+				)
 			: [];
 	const firstRun: FirstRun | null =
 		leases.length || role === 'viewer'

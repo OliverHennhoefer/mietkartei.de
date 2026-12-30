@@ -53,7 +53,7 @@ Sind in den ersten drei Jahren nach dem Kauf Instandhaltung und Modernisierung z
 
 Unter **Eigennutzung und Vermietungsanteil** wählst du die Einheit und trägst den ersten und letzten Tag der Eigennutzung ein. Beide Tage zählen. Bleibt der letzte Tag leer, läuft die Eigennutzung in den Folgejahren weiter. Du kannst einen Zeitraum aufklappen, um ihn zu ändern oder zu entfernen. Bei Überschneidungen mit einem Mietvertrag weist mietkartei dich darauf hin.
 
-Für eine leer stehende Wohnung mit fortbestehender Vermietungsabsicht lässt du die Eigennutzung leer. Prüfe, wie du die Vermietungsabsicht belegen kannst. Diese Angaben ändern nur die Steuerübersicht. Die Zahlungen, dein Mietkonto und die Nebenkostenabrechnung bleiben unverändert.
+Für eine leer stehende Wohnung mit fortbestehender Vermietungsabsicht lässt du die Eigennutzung leer. Prüfe, wie du die Vermietungsabsicht belegen kannst. Während einer eingetragenen Eigennutzung zählt die Einheit in der Auswertung, der Objekt- und Einheitenübersicht (einschließlich API), unter Neuvermietung und bei den Aufgaben nicht als Leerstand; endet die Eigennutzung, zählt sie ab dem Folgetag wieder wie bisher. Die Zahlungen, dein Mietkonto und die Nebenkostenabrechnung bleiben unverändert.
 
 | Welche Kosten fallen an? | Wie berechnet mietkartei den Vermietungsanteil? |
 | --- | --- |
