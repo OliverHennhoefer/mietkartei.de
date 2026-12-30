@@ -53,6 +53,7 @@ describe('handleMessage', () => {
 				.map((operation) => operation.name)
 		);
 		expect(result.result.tools.map((tool) => tool.name)).not.toContain('download_document');
+		expect(result.result.tools.map((tool) => tool.name)).not.toContain('download_statement_pdf');
 		expect(
 			listTools({ ...reader, scope: 'write' }).find((tool) => tool.name === 'assign_document')
 		).toMatchObject({

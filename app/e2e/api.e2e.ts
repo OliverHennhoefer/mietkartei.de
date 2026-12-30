@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { pdfText } from './pdf-text';
 import { seedForeignLease, seedLease } from './seed';
 
 // The owner creates an API key on its settings page; a client without the browser's cookies then
@@ -149,6 +150,45 @@ test('creates a Terminvergabe via MCP and shares the same schedule and link acro
 	await page.goto(`/fristen/termine/${id}`);
 	await expect(page.getByRole('heading', { name: title })).toBeVisible();
 	await expect(page.getByLabel('Link zur Terminbuchung')).toHaveValue(detail.bookingUrl);
+});
+
+test('downloads the same approved letter through REST as in the app', async ({ page, baseURL }) => {
+	const year = new Date().getFullYear() - 1;
+	const periodStart = `${year}-01-01`;
+	const { propertyId, leaseId } = await seedLease(page.request, {
+		lease: { startDate: periodStart, letterLanguage: 'en' }
+	});
+	const period = { propertyId, periodStart, periodEnd: `${year}-12-31` };
+	const client = await writeClient(page, baseURL, 'Abrechnung');
+	try {
+		const categories = await (await client.get('/api/v1/cost-categories')).json();
+		const categoryId = categories.data.find(
+			(row: { betrkvItem: number }) => row.betrkvItem === 1
+		).id;
+		const item = await client.post('/api/v1/cost-items', {
+			data: { ...period, categoryId, description: `Grundsteuer ${suffix}`, amount: 45000 }
+		});
+		expect(item.status()).toBe(200);
+		const draft = await client.post('/api/v1/statements', { data: period });
+		expect(draft.status()).toBe(200);
+		const id = (await draft.json()).data.id;
+		const path = `/api/v1/statements/${id}`;
+		const url = `${path}/leases/${leaseId}/pdf`;
+		expect((await client.get(url)).status()).toBe(404);
+		const { recipientVersion } = (await (await client.get(path)).json()).data;
+		const approval = await client.post(`${path}/approve`, { data: { recipientVersion } });
+		expect(approval.status()).toBe(200);
+		const result = await client.get(url);
+		expect(result.status()).toBe(200);
+		const web = await page.request.get(`/betriebskosten/abrechnungen/${id}/pdf/${leaseId}`);
+		expect(result.headers()['content-disposition']).toBe(web.headers()['content-disposition']);
+		const text = await pdfText(await result.body());
+		expect(text).toContain(`Grundsteuer ${suffix}`);
+		expect(text).toContain('English Translation');
+		expect(text).toBe(await pdfText(await web.body()));
+	} finally {
+		await client.dispose();
+	}
 });
 
 test('takes a document upload of a script, without a browser, into the inbox', async ({
