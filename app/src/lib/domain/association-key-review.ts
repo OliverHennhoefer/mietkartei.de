@@ -1,4 +1,3 @@
-import { addMonths } from '../dates';
 import {
 	decimal,
 	effectiveKeys,
@@ -27,6 +26,8 @@ export type KeyChange = {
 	current: AssociationKey;
 	template?: AssociationKeyVersion;
 	previous?: AssociationKey;
+	/** The previous tenant basis when switching between WEG and lease figures. */
+	switchedFrom?: AssociationKey;
 };
 
 function keyOf(row: AssociationReceipt | undefined, kind: KeyChange['kind']) {
@@ -39,23 +40,54 @@ function keyOf(row: AssociationReceipt | undefined, kind: KeyChange['kind']) {
 	return { name, share, total };
 }
 
-/** Match the exact recurring period, supplier, category, circle and description. Only advance
- * the standalone year in the description, just as when copying the previous year's receipt.
+/** The tenant's basis is the lease key when provided, otherwise the WEG share. Do not
+ * infer a switch from incomplete data on either receipt. */
+function appliedKey(item?: AssociationReceipt) {
+	if (!item || item.associationTotal === null) return;
+	const association = keyOf(item, 'association');
+	if (!association) return;
+	if (item.agreedKey === null && item.agreedKeyShare === null && item.agreedKeyTotal === null) {
+		return { kind: 'association', key: association };
+	}
+	const agreed = keyOf(item, 'agreed');
+	if (agreed) return { kind: 'agreed', key: agreed };
+}
+
+function changedBasis(item: AssociationReceipt, prior?: AssociationReceipt) {
+	const now = appliedKey(item);
+	const before = appliedKey(prior);
+	if (!now || !before || now.kind === before.kind) return;
+	// Different units can describe the same fraction. Allow only floating point noise.
+	const a = now.key.share / now.key.total;
+	const b = before.key.share / before.key.total;
+	if (Math.abs(a - b) > Number.EPSILON * Math.max(a, b)) {
+		return { kind: now.kind, from: before.key };
+	}
+}
+
+/** Match the exact recurring period, supplier, category, circle and description. Advance
+ * years in the description just as when copying the previous year's receipt.
  * Multiple candidates on either side are ambiguous, even if they happen to have the same key. */
 function indexReceipts(items: AssociationReceipt[], prior: boolean) {
 	const index = new Map<string, AssociationReceipt | null>();
+	const offset = prior ? 1 : 0;
 	for (const item of items) {
-		const start = prior ? addMonths(item.periodStart, 12) : item.periodStart;
-		const end = prior ? addMonths(item.periodEnd, 12) : item.periodEnd;
+		const year = yearOf(item.periodStart) + offset;
+		// Compare month and day without clamping partial periods or leap-day starts.
+		// For whole calendar months only, February ends on the 28th or 29th. Use
+		// one token on both sides so a competing exact 28th is still ambiguous.
+		const leapEnd = item.periodStart.endsWith('-01') && item.periodEnd.endsWith('-02-29');
 		const description = prior
-			? repeatDescription(item.description, item.periodStart, yearOf(start))
+			? repeatDescription(item.description, item.periodStart, year)
 			: item.description;
 		const id = JSON.stringify([
 			item.propertyId,
 			item.categoryId,
 			item.billingCircleId,
-			start,
-			end,
+			year,
+			item.periodStart.slice(5),
+			yearOf(item.periodEnd) + offset,
+			leapEnd ? '02-28' : item.periodEnd.slice(5),
 			keyName(item.supplier ?? ''),
 			keyName(description)
 		]);
@@ -86,14 +118,18 @@ export function compareKeys(
 		const year = yearOf(item.periodStart);
 		if (!years.has(year)) years.set(year, effectiveKeys(versions, property, year));
 		const changes: KeyChange[] = [];
+		const previousItem = byId.get(item.id);
+		const basis = changedBasis(item, previousItem);
 		for (const kind of ['association', 'agreed'] as const) {
 			const current = keyOf(item, kind);
 			if (!current) continue;
 			const differing = <T extends AssociationKey>(key?: T) =>
 				key && (key.share !== current.share || key.total !== current.total) ? key : undefined;
 			const template = differing(years.get(year)!.get(keyName(current.name)));
-			const prior = differing(keyOf(byId.get(item.id), kind));
-			if (template || prior) changes.push({ kind, current, template, previous: prior });
+			const previous = differing(keyOf(previousItem, kind));
+			const switchedFrom = basis?.kind === kind ? basis.from : undefined;
+			if (template || previous || switchedFrom)
+				changes.push({ kind, current, template, previous, switchedFrom });
 		}
 		if (changes.length) result.set(item.id, changes);
 	}
@@ -101,16 +137,24 @@ export function compareKeys(
 }
 
 export function keyChangeHint(
-	{ kind, current, template, previous }: KeyChange,
+	{ kind, current, template, previous, switchedFrom }: KeyChange,
 	description: string
 ) {
 	const label = kind === 'association' ? 'Schlüssel der WEG' : 'Schlüssel laut Mietvertrag';
 	const figures = (key: AssociationKey) => decimal(key.share) + ' von ' + decimal(key.total);
-	const references: string[] = [];
+	const references = [figures(current)];
 	if (template) references.push('in der Vorlage ' + figures(template));
 	if (previous) {
 		const name = keyName(previous.name) === keyName(current.name) ? '' : previous.name + ' ';
 		references.push('im Vorjahr ' + name + figures(previous));
+	}
+	let transition = '';
+	if (switchedFrom) {
+		const former = `„${switchedFrom.name}“ (${figures(switchedFrom)})`;
+		transition =
+			kind === 'association'
+				? ` Im Vorjahr galt der Schlüssel laut Mietvertrag ${former}. Im neuen Beleg fehlt er. Prüfe, ob er weiterhin gilt.`
+				: ` Im Vorjahr galt der Schlüssel der WEG ${former}. Prüfe die Änderung anhand des Mietvertrags.`;
 	}
 	return {
 		facts: [
@@ -123,8 +167,9 @@ export function keyChangeHint(
 			template?.total ?? null,
 			previous?.name ?? null,
 			previous?.share ?? null,
-			previous?.total ?? null
+			previous?.total ?? null,
+			...(switchedFrom ? ['switch', switchedFrom.name, switchedFrom.share, switchedFrom.total] : [])
 		],
-		message: `„${description}“ · ${label} „${current.name}“: ${figures(current)}, ${references.join(', ')}.`
+		message: `„${description}“ · ${label} „${current.name}“: ${references.join(', ')}.${transition}`
 	};
 }

@@ -16,9 +16,22 @@ export function yearOf(date: string): number {
 	return Number(date.slice(0, 4));
 }
 
-/** When repeating an invoice, move only standalone years, never digits inside e.g. a number. */
+/** Advance standalone years and consecutive pairs like 2024/25 or 2024/2025. Keep the
+ * original separator and precision. Leave invoice numbers and ambiguous pairs alone. */
 export function repeatDescription(description: string, periodStart: string, year: number) {
-	return description.replace(new RegExp(`\\b${yearOf(periodStart)}\\b`, 'g'), String(year));
+	const from = yearOf(periodStart);
+	const reference = /(?:#|\b(?:\p{L}*(?:nr\.?|nummer)|re\.?|rg\.?))\s*:?\s*$/iu;
+	const years =
+		/(?<![\p{L}\d_./-])(\d{4})(?:(\s*[/–-]\s*)(\d+))?(?![\p{L}\d_/-]|\.\d|\s*[/–-]\s*\d)/gu;
+	return description.replace(
+		years,
+		(label, start: string, separator: string, end: string, offset: number) => {
+			if (Number(start) !== from || reference.test(description.slice(0, offset))) return label;
+			if (!end) return String(year);
+			if (end !== String(from + 1) && end !== String(from + 1).slice(-2)) return label;
+			return String(year) + separator + String(year + 1).slice(-end.length);
+		}
+	);
 }
 
 /** The first and last day of a calendar year. */

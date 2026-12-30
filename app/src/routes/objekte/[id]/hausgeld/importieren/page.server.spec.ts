@@ -33,6 +33,7 @@ import {
 } from '#lib/server/operating-costs.ts';
 import { getProperty } from '#lib/server/properties.ts';
 import { restoreExport } from '#lib/server/restore.ts';
+import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import { loadTaxOverview } from '#lib/server/tax.ts';
 import {
 	contextA,
@@ -43,6 +44,7 @@ import {
 	ownerA,
 	routeEvent,
 	seedCostItem,
+	seedLease,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
@@ -59,6 +61,7 @@ vi.mock('#lib/server/storage/index.ts', async (original) => ({
 
 let db: Database;
 let propertyId: string;
+let unitId: string;
 let form: Record<string, string | File>;
 const post = (changes: typeof form = {}, id = propertyId) =>
 	outcome(() => actions.default(routeEvent(db, { params: { id }, form: { ...form, ...changes } })));
@@ -66,7 +69,7 @@ const post = (changes: typeof form = {}, id = propertyId) =>
 beforeEach(async () => {
 	storage.current = memoryStorage();
 	db = await testDatabase();
-	({ propertyId } = await seedUnit(db, 'a'));
+	({ propertyId, unitId } = await seedUnit(db, 'a'));
 	await db
 		.update(properties)
 		.set({ kind: 'condominium', associationManager: 'Verwaltung' })
@@ -116,6 +119,97 @@ beforeEach(async () => {
 });
 
 describe('WEG PDF import', () => {
+	it('flags a missing lease key after importing the next PDF without replacing either receipt or the approved result', async () => {
+		await seedLease(db, 'a', unitId, { startDate: '2024-01-01' });
+		const property = { ownershipShare: 100, ownershipShareTotal: 1000 };
+		await db.update(properties).set(property).where(eq(properties.id, propertyId));
+		const options = await associationImportOptions(db, 'a', propertyId);
+		const { suggestions } = suggestAssociation([
+			{ page: 2, top: 0, height: 0.01, text: 'Hausreinigung 7.200,00 720,00' }
+		]);
+		const line = reviewLine({ options, property }, suggestions[0]);
+		const fields = {
+			'0.description': line.description,
+			'0.amount': line.amount,
+			'0.associationTotal': line.associationTotal,
+			'0.associationKey': line.associationKey,
+			'0.associationKeyShare': line.associationKeyShare,
+			'0.associationKeyTotal': line.associationKeyTotal,
+			'0.agreedKey': line.agreedKey,
+			'0.agreedKeyShare': line.agreedKeyShare,
+			'0.agreedKeyTotal': line.agreedKeyTotal,
+			'4.amount': '2.000,00',
+			'6.amount': '1.980,00'
+		};
+		const previous = { periodStart: '2024-01-01', periodEnd: '2024-12-31' };
+		expect(
+			await post({
+				...fields,
+				...previous,
+				'0.agreedKey': 'Wohnfläche',
+				'0.agreedKeyShare': '50',
+				'0.agreedKeyTotal': '1000'
+			})
+		).toHaveProperty('redirect');
+		const old = await createStatement(db, contextA, { propertyId, ...previous });
+		if (!old.ok) throw new Error(old.message);
+		expect(
+			await approveStatement(
+				db,
+				contextA,
+				old.id,
+				{ lateApprovalJustified: false, note: null },
+				{ today: '2025-03-01' }
+			)
+		).toMatchObject({ ok: true });
+		const result = async (id: string) => (await getStatement(db, 'a', id))!.result;
+		const frozen = await result(old.id);
+		expect(frozen.leases[0].costsTotal).toBe(36000);
+
+		expect(await post(fields)).toHaveProperty('redirect');
+		const next = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		if (!next.ok) throw new Error(next.message);
+		const before = await db.select().from(costItems).orderBy(costItems.periodStart);
+		expect(before).toMatchObject([
+			{ agreedKeyShare: 50 },
+			{ amount: 72000, agreedKey: null, agreedKeyShare: null, agreedKeyTotal: null }
+		]);
+		const current = await result(next.id);
+		expect(current.leases[0].costsTotal).toBe(72000);
+		expect(
+			current.property.warnings.filter((row) => row.code === 'association_key_change')
+		).toMatchObject([
+			{
+				itemId: before[1].id,
+				href: '/betriebskosten/belege/' + before[1].id,
+				blocking: false,
+				message: expect.stringContaining(
+					'Im Vorjahr galt der Schlüssel laut Mietvertrag „Wohnfläche“ (50 von 1000)'
+				)
+			}
+		]);
+		expect(await db.select().from(costItems).orderBy(costItems.periodStart)).toEqual(before);
+		// The draft follows an explicit correction without carrying over the former share.
+		expect(
+			await updateCostItem(db, contextA, before[1].id, {
+				...before[1],
+				agreedKey: 'Wohnfläche',
+				agreedKeyShare: 80,
+				agreedKeyTotal: 1000
+			})
+		).toEqual({ ok: true });
+		const corrected = await result(next.id);
+		expect(corrected.leases[0].costsTotal).toBe(57600);
+		expect(
+			corrected.property.warnings.find((row) => row.code === 'association_key_change')?.message
+		).toContain('80 von 1000, im Vorjahr 50 von 1000');
+		expect(await result(old.id)).toEqual(frozen);
+	});
+
 	it('offers this property’s versions, validates the agreed key and saves the edited values as receipt snapshots', async () => {
 		const property = (await getProperty(db, 'a', propertyId))!;
 		const input = { name: 'Wohnfläche', fromYear: 2023, share: 72.3, total: 900 };

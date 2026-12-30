@@ -71,7 +71,9 @@ Nicht umlagefähige Positionen der Hausgeldabrechnung, etwa die Verwaltervergüt
 
 Nach dem Import kommst du über **Nebenkostenabrechnung vorbereiten** zum Entwurf, sobald WEG-Belege für das Objekt vorliegen. Objekt und Zeitraum sind vorausgewählt. Prüfe, ob alle umlagefähigen Kosten erfasst sind und der Zeitraum zum Mietvertrag passt.
 
-Der Entwurf vergleicht Anteil und Summe beider Schlüssel mit der jeweils gültigen Vorlage gleichen Namens und mit dem passenden Vorjahresbeleg. Für den Vorjahresvergleich müssen Objekt, Kostenart, Abrechnungskreis, Lieferant, Beschreibung und der um ein Jahr versetzte Zeitraum eindeutig zusammenpassen. Eine Jahreszahl in der Beschreibung darf mitwechseln.
+Der Entwurf vergleicht Anteil und Summe beider Schlüssel mit der jeweils gültigen Vorlage gleichen Namens und mit dem passenden Vorjahresbeleg. Für den Vorjahresvergleich müssen Objekt, Kostenart, Abrechnungskreis, Lieferant, Beschreibung und der um ein Jahr versetzte Zeitraum eindeutig zusammenpassen. Auch ein voller Februar im Schaltjahr passt zum vollen Februar im Vorjahr. Beim Kopieren und Vergleichen wird aus „Wartung 2024/25“ im Folgejahr „Wartung 2025/26“.
+
+Fehlt im neuen Beleg der abweichende Schlüssel laut Mietvertrag, rechnet mietkartei mit dem Wohnungsanteil laut WEG. Ändert sich dadurch die Verteilung gegenüber dem Vorjahr, zeigt der Entwurf beide Schlüssel an. Prüfe besonders nach dem PDF-Import, ob die Vereinbarung weiter gilt. Trage sie gegebenenfalls im Beleg ein. Der Hinweis ändert keine Belege.
 
 Bei 1.800 € Gesamtkosten entfallen auf 3 von 240 Rauchmeldern 22,50 €, auf 3 von 250 nur 21,60 €. Der Hinweis auf die geänderte Summe erscheint auch bei diesen 90 Cent Unterschied. Prüfe die Zahlen und korrigiere bei Bedarf den Beleg. Der Hinweis verhindert die Freigabe nicht.
 
