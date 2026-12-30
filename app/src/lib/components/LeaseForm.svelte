@@ -576,7 +576,7 @@
 		<Field
 			label="Sprache für Schreiben"
 			error={errors.letterLanguage}
-			hint="Die deutsche Fassung bleibt immer enthalten und maßgeblich; eine weitere Sprache wird der Betriebskostenabrechnung als Übersetzung angehängt."
+			hint="Auf Wunsch enthält die Betriebskostenabrechnung eine englische Übersetzung als Anlage. Die deutsche Fassung bleibt immer enthalten und maßgeblich."
 		>
 			<select name="letterLanguage" aria-invalid={invalid('letterLanguage')}>
 				{#each letterLanguages as lang (lang)}

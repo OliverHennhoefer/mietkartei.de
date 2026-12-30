@@ -45,6 +45,16 @@ for (const agreed of [false, true]) {
 			lease: { startDate: `${year}-01-01` }
 		});
 
+		if (agreed) {
+			await page.goto(`/vertraege/${leaseId}/bearbeiten`);
+			await page.waitForLoadState('networkidle');
+			const language = page.getByLabel('Sprache für Schreiben');
+			await expect(language).toHaveValue('de');
+			await language.selectOption('en');
+			await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+			await expect(page.getByText('Deutsch + Englisch', { exact: true })).toBeVisible();
+		}
+
 		// The form offers the WEG fields with the MEA of the property.
 		await page.goto(`/betriebskosten/belege/neu?property=${propertyId}&year=${year}`);
 		await page.waitForLoadState('networkidle');
@@ -90,6 +100,13 @@ for (const agreed of [false, true]) {
 		const text = (await pdfText(await response.body())).replace(/\s+/g, ' ');
 		expect(text).toContain('4.200,00 € WEG');
 		expect(text).toContain(share);
+		if (agreed) {
+			expect(text).toContain('Rechtlich maßgeblich ist ausschließlich diese deutsche Fassung.');
+			expect(text).toContain('Only the German version is legally binding.');
+			expect(text).toContain('Total €4,200.00 · Floor area 72.3 of 900 · Share €337.40');
+		} else {
+			expect(text).not.toContain('English Translation');
+		}
 	});
 }
 

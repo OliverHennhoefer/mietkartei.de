@@ -2355,6 +2355,7 @@ describe('computeStatement: costs of a WEG', () => {
 
 	it('keeps the key of the property after the WEG’s when the property has several units', () => {
 		const input = condominium();
+		input.leases[0].letterLanguage = 'en';
 		input.units = [
 			...input.units,
 			{ id: 's', name: 'Stellplatz', kind: 'apartment', floorArea: 10, heatedArea: null }
@@ -2362,6 +2363,8 @@ describe('computeStatement: costs of a WEG', () => {
 		const [statement] = computeStatement(input, options).leases;
 		const line = statement.lines.find((entry) => entry.itemId === 'i-hausmeister')!;
 		expect(line.keyName).toBe('MEA der WEG, dann Wohnfläche');
+		expect(line.translatedKey?.name).toBe('Co-ownership shares (MEA) of the HOA, then Floor area');
+		expect(line.translatedKey?.share).toContain('Share €357.00 · 72.3 m² of 82.3 m²');
 		expect(plain(line.share)).toMatch(
 			/^Gesamt 4\.200,00 € · MEA 85 von 1\.000 · Anteil 357,00 € · 72,3/
 		);

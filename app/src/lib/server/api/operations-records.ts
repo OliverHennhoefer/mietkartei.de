@@ -115,7 +115,7 @@ const leaseTermFields: Record<string, ActionField> = {
 	indexBaseYear: text('For an indexed rent: the base year of the index (default 2020).', 4),
 	letterLanguage: oneOf(
 		letterLanguages,
-		'Language of generated letters: de (German only, default) or en (German with an English translation).'
+		'Use de for a German operating cost statement (default) or en to append an English translation.'
 	),
 	notes: text('Notes.', 2000)
 };

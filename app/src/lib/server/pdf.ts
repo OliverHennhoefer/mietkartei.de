@@ -66,18 +66,14 @@ type Cursor = {
 	top: number;
 };
 
-type FontSet = {
-	regular: PDFFont;
-	bold: PDFFont;
-	/** Prepares text for the embedded fonts (`toWinAnsi` for standard PDF fonts; identity for Unicode TTFs). */
+// Keep measurement, line breaking and drawing on the same encoding.
+type LetterFont = {
+	embedded: PDFFont;
 	encode: (text: string) => string;
 };
 
-/**
- * Loads the fonts for a script. Latin scripts use the built-in Helvetica standard fonts (no bundle
- * overhead on Node or Cloudflare Workers). Adding a non-WinAnsi script (such as Cyrillic for
- * Ukrainian) only needs an embedded TTF branch here via `@pdf-lib/fontkit`.
- */
+type FontSet = { regular: LetterFont; bold: LetterFont };
+
 async function embedFontSet(doc: PDFDocument, script: LetterScript = 'latin'): Promise<FontSet> {
 	if (script !== 'latin') {
 		throw new Error(`Unsupported PDF script: ${script}`);
@@ -86,14 +82,14 @@ async function embedFontSet(doc: PDFDocument, script: LetterScript = 'latin'): P
 		doc.embedFont(StandardFonts.Helvetica),
 		doc.embedFont(StandardFonts.HelveticaBold)
 	]);
-	return { regular, bold, encode: toWinAnsi };
+	return {
+		regular: { embedded: regular, encode: toWinAnsi },
+		bold: { embedded: bold, encode: toWinAnsi }
+	};
 }
 
-type Context = {
+type Context = FontSet & {
 	doc: PDFDocument;
-	regular: PDFFont;
-	bold: PDFFont;
-	encode: (text: string) => string;
 	cursor: Cursor;
 };
 
@@ -101,33 +97,29 @@ type TextOptions = {
 	x: number;
 	/** The baseline. */
 	y: number;
-	font: PDFFont;
+	font: LetterFont;
 	size?: number;
 	/** With `right`, `x` is the right edge of the text. */
 	align?: 'left' | 'right';
 	color?: ReturnType<typeof rgb>;
-	encode?: (text: string) => string;
 };
 
-function textWidth(
-	font: PDFFont,
-	size: number,
-	text: string,
-	encode: (text: string) => string = toWinAnsi
-): number {
-	return font.widthOfTextAtSize(encode(text), size);
+function textWidth(font: LetterFont, size: number, text: string): number {
+	return font.embedded.widthOfTextAtSize(font.encode(text), size);
 }
 
 /** Draws one physical line; line breaks in `text` become spaces. */
 function drawText(page: PDFPage, text: string, options: TextOptions): void {
-	const clean = (options.encode ?? toWinAnsi)(text).replaceAll('\n', ' ');
+	const clean = options.font.encode(text).replaceAll('\n', ' ');
 	const size = options.size ?? BODY_SIZE;
 	const x =
-		options.align === 'right' ? options.x - options.font.widthOfTextAtSize(clean, size) : options.x;
+		options.align === 'right'
+			? options.x - options.font.embedded.widthOfTextAtSize(clean, size)
+			: options.x;
 	page.drawText(clean, {
 		x,
 		y: options.y,
-		font: options.font,
+		font: options.font.embedded,
 		size,
 		color: options.color ?? BLACK
 	});
@@ -143,7 +135,7 @@ function drawRule(page: PDFPage, y: number): void {
 }
 
 /** Splits a word wider than `width` into pieces that fit; the last piece may be short. */
-function cutWord(font: PDFFont, size: number, word: string, width: number): string[] {
+function cutWord(font: LetterFont, size: number, word: string, width: number): string[] {
 	const pieces: string[] = [];
 	let piece = '';
 	for (const char of word) {
@@ -158,9 +150,9 @@ function cutWord(font: PDFFont, size: number, word: string, width: number): stri
 }
 
 /** Breaks `text` at spaces (and at its own line breaks) into lines no wider than `width`. */
-function wrap(font: PDFFont, size: number, text: string, width: number): string[] {
+function wrap(font: LetterFont, size: number, text: string, width: number): string[] {
 	const lines: string[] = [];
-	for (const raw of toWinAnsi(text).split('\n')) {
+	for (const raw of font.encode(text).split('\n')) {
 		let line = '';
 		for (const word of raw.split(' ')) {
 			const candidate = line ? `${line} ${word}` : word;
@@ -194,7 +186,7 @@ function ensureSpace(ctx: Context, height: number): void {
 }
 
 /** Writes one line at the cursor and moves it down; an empty string leaves a blank line. */
-function writeLine(ctx: Context, text: string, font: PDFFont): void {
+function writeLine(ctx: Context, text: string, font: LetterFont): void {
 	ensureSpace(ctx, LINE_HEIGHT);
 	if (text) {
 		drawText(ctx.cursor.page, text, {
@@ -206,7 +198,7 @@ function writeLine(ctx: Context, text: string, font: PDFFont): void {
 	ctx.cursor.y -= LINE_HEIGHT;
 }
 
-function writeParagraph(ctx: Context, text: string, font: PDFFont, keepTogether = false): void {
+function writeParagraph(ctx: Context, text: string, font: LetterFont, keepTogether = false): void {
 	const lines = wrap(font, BODY_SIZE, text, TEXT_WIDTH);
 	if (keepTogether && lines.length * LINE_HEIGHT <= PAGE_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM)
 		ensureSpace(ctx, lines.length * LINE_HEIGHT);
@@ -225,7 +217,7 @@ type Row = {
 	height: number;
 };
 
-function layoutRow(cells: string[], widths: number[], font: PDFFont): Row {
+function layoutRow(cells: string[], widths: number[], font: LetterFont): Row {
 	const wrapped = widths.map((width, index) =>
 		wrap(font, BODY_SIZE, cells[index] ?? '', Math.max(1, width - 2 * CELL_PADDING_X))
 	);
@@ -234,7 +226,7 @@ function layoutRow(cells: string[], widths: number[], font: PDFFont): Row {
 }
 
 /** Draws a laid-out row at the cursor; the caller has made sure it fits. */
-function drawRow(ctx: Context, row: Row, columns: PdfColumn[], widths: number[], font: PDFFont) {
+function drawRow(ctx: Context, row: Row, columns: PdfColumn[], widths: number[], font: LetterFont) {
 	const { page, y: top } = ctx.cursor;
 	let left = MARGIN_LEFT;
 	row.cells.forEach((lines, index) => {
@@ -411,14 +403,13 @@ function writeFooters(ctx: Context, style: 'de' | 'numeric' = 'de'): void {
 			style === 'numeric'
 				? `${index + 1} / ${pages.length}`
 				: `Seite ${index + 1} von ${pages.length}`;
-		const width = ctx.regular.widthOfTextAtSize(label, SMALL_SIZE);
+		const width = textWidth(ctx.regular, SMALL_SIZE, label);
 		drawText(page, label, {
 			x: (PAGE_WIDTH - width) / 2,
 			y: FOOTER_BASELINE,
 			font: ctx.regular,
 			size: SMALL_SIZE,
-			color: GREY,
-			encode: ctx.encode
+			color: GREY
 		});
 	});
 }
@@ -469,7 +460,6 @@ export async function renderLetter(
 		const appendixFonts = await loadFonts(appendix.script);
 		ctx.regular = appendixFonts.regular;
 		ctx.bold = appendixFonts.bold;
-		ctx.encode = appendixFonts.encode;
 		newPage(ctx);
 		writeParagraph(ctx, appendix.title, ctx.bold);
 		const appendixClosingHeight = (appendix.closing?.length ?? 0) * LINE_HEIGHT;
@@ -481,7 +471,6 @@ export async function renderLetter(
 
 	ctx.regular = fonts.regular;
 	ctx.bold = fonts.bold;
-	ctx.encode = fonts.encode;
 	writeFooters(ctx, letter.pageFooter);
 	return doc.save();
 }

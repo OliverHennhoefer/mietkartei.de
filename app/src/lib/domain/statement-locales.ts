@@ -1,3 +1,4 @@
+import { defaultCategories } from './operating-cost-defaults';
 import { formatIban } from './bank-matching';
 import { paymentDestination } from './statement-payment';
 import {
@@ -11,11 +12,8 @@ import type { LetterAppendix, LetterBlock, LetterScript, PdfTable } from './lett
 import type { IsoDate, IsoMonth } from '../dates';
 import type { LetterLanguage, TaxReliefKind } from '../server/db/schema';
 
-// Extensible translations of the operating cost statement. German is always the legally binding
-// original; any other LetterLanguage appends a translation appendix built from the exact same
-// frozen LeaseStatement. Adding a new language (e.g. Ukrainian `uk`) only requires adding its code
-// to `letterLanguages` in schema.ts, a label in labels.ts, and an entry in `statementTranslations`
-// (plus an embedded Unicode font in server/pdf.ts when `script` is `'unicode'`).
+// German is the binding original. The appendix uses the same frozen statement,
+// including the translated calculation details captured at approval.
 
 export type TranslationLanguage = Exclude<LetterLanguage, 'de'>;
 
@@ -221,7 +219,17 @@ const en: StatementLocale = {
 			`We will refund the credit of ${amount}${dueDate ? ` by ${dueDate}` : ''} or offset it against the next rent payment.`,
 		balanced: 'No payment or refund is due.'
 	},
-	excludedCosts: (reason, items) => `Not included (${reason}): ${items}.`,
+	excludedCosts: (reason, items) => {
+		const label =
+			reason === 'Betriebskostenpauschale'
+				? 'flat rate for operating costs'
+				: reason === 'Heizkostenpauschale'
+					? 'flat rate for heating costs'
+					: reason === 'Inklusivmiete'
+						? 'included in rent'
+						: reason.replace(/^Pauschale für /, 'flat rate for ');
+		return `Not included (${label}): ${items}.`;
+	},
 	comparisonTable: {
 		title: (previousPeriod) => `Comparison with statement ${previousPeriod}`,
 		categoryColumn: 'Cost item',
@@ -254,19 +262,6 @@ function lines(...parts: (string | null | undefined)[]): string[] {
 	return parts.filter((part): part is string => Boolean(part && part.trim()));
 }
 
-function formatLocaleCents(cents: number, bcp47: string): string {
-	return new Intl.NumberFormat(bcp47, {
-		style: 'currency',
-		currency: 'EUR',
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2
-	}).format(cents / 100);
-}
-
-function formatLocaleNumber(value: number, bcp47: string): string {
-	return new Intl.NumberFormat(bcp47, { maximumFractionDigits: 2 }).format(value);
-}
-
 function formatLocaleDate(date: IsoDate, bcp47: string): string {
 	const [year, month, day] = date.split('-').map(Number);
 	return new Intl.DateTimeFormat(bcp47, {
@@ -286,6 +281,10 @@ function formatLocaleMonth(month: IsoMonth, bcp47: string): string {
 	}).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
 }
 
+const categoryNumbers = new Map(
+	defaultCategories.map(({ name, betrkvItem }) => [name, betrkvItem])
+);
+
 function translatedCategory(
 	categoryName: string,
 	betrkvItem: number | null,
@@ -304,11 +303,14 @@ export function translatedStatementAppendix(
 	locale: StatementLocale
 ): LetterAppendix {
 	const { bcp47 } = locale;
-	const fmtCents = (cents: number) => formatLocaleCents(cents, bcp47);
-	const fmtNum = (value: number) => formatLocaleNumber(value, bcp47);
+	const currency = new Intl.NumberFormat(bcp47, { style: 'currency', currency: 'EUR' });
+	const fmtCents = (cents: number) => currency.format(cents / 100);
+	const fmtNum = new Intl.NumberFormat(bcp47, { maximumFractionDigits: 2 }).format;
 	const fmtDate = (date: IsoDate) => formatLocaleDate(date, bcp47);
 	const fmtArea = (sqm: number) => `${fmtNum(sqm)} m²`;
 
+	const categoryLabel = (name: string) =>
+		translatedCategory(name, categoryNumbers.get(name) ?? null, locale);
 	const { landlord, property } = statement;
 	const unitNames = statement.units.map((unit) => unit.name).join(' + ');
 	const periodRange = `${fmtDate(statement.period.start)}${locale.dateSeparator}${fmtDate(statement.period.end)}`;
@@ -470,24 +472,24 @@ export function translatedStatementAppendix(
 	const comparison = statement.comparison;
 	const comparisonTable: PdfTable | null = comparison && {
 		title: locale.comparisonTable.title(
-			periodLabel(comparison.previous.start, comparison.previous.end)
+			periodLabel(comparison.previous.start, comparison.previous.end, fmtDate)
 		),
 		columns: [
 			{ label: locale.comparisonTable.categoryColumn, width: 0.4 },
 			{
-				label: periodLabel(comparison.previous.start, comparison.previous.end),
+				label: periodLabel(comparison.previous.start, comparison.previous.end, fmtDate),
 				align: 'right',
 				width: 0.2
 			},
 			{
-				label: periodLabel(statement.period.start, statement.period.end),
+				label: periodLabel(statement.period.start, statement.period.end, fmtDate),
 				align: 'right',
 				width: 0.2
 			},
 			{ label: locale.comparisonTable.changeColumn, align: 'right', width: 0.2 }
 		],
 		rows: comparison.rows.map((row) => [
-			row.categoryName,
+			categoryLabel(row.categoryName),
 			row.previous === null ? '–' : fmtCents(row.previous),
 			row.current === null ? '–' : fmtCents(row.current),
 			changeLabel(row.previous, row.current)
@@ -538,13 +540,13 @@ export function translatedStatementAppendix(
 					locale.excludedCosts(
 						statement.excluded[0].reason,
 						statement.excluded
-							.map((line) => `${line.categoryName} ${fmtCents(line.amount)}`)
+							.map((line) => `${categoryLabel(line.categoryName)} ${fmtCents(line.amount)}`)
 							.join(', ')
 					)
 				]
 			: [];
 
-	const period = periodLabel(statement.period.start, statement.period.end);
+	const period = periodLabel(statement.period.start, statement.period.end, fmtDate);
 
 	return {
 		title: locale.appendixTitle(period),

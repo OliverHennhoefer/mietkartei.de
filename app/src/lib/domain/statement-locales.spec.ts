@@ -279,11 +279,37 @@ describe('statementTranslations & statementLetter bilingual output', () => {
 		expect(text).toContain('deducted from the total cost before allocation');
 		expect(text).toContain('direct supply contract');
 		expect(text).toContain('were not paid');
-		expect(text).toContain('Not included (Betriebskostenpauschale)');
+		expect(text).toContain(
+			'Not included (flat rate for operating costs): Street cleaning and waste disposal (Straßenreinigung und Müllbeseitigung)'
+		);
+		expect(text).toContain('Water supply (Wasserversorgung)');
 		expect(text).toContain('Comparison with statement 2024');
 		expect(text).toContain('Tax relief certificate pursuant to § 35a EStG');
 		expect(text).toContain('household-related services');
 		expect(text).toContain('tradesperson services');
+	});
+
+	it.each([
+		['Heizkostenpauschale', 'flat rate for heating costs'],
+		['Inklusivmiete', 'included in rent'],
+		['Pauschale für Gartendienst', 'flat rate for Gartendienst']
+	])('translates the exclusion reason %s and dates outside calendar years', (reason, label) => {
+		const period = { start: '2025-07-01', end: '2026-06-30', days: 365 };
+		const statement = sampleStatement({
+			period,
+			excluded: [
+				{
+					itemId: 'extra',
+					description: 'Gartendienst',
+					categoryName: 'Gartendienst',
+					amount: 1200,
+					reason
+				}
+			]
+		});
+		const appendix = appendicesOf(statementLetter(statement))[1];
+		expect(appendix.title).toContain('01/07/2025 – 30/06/2026');
+		expect(JSON.stringify(appendix)).toContain(`Not included (${label}): Gartendienst €12.00`);
 	});
 
 	it('translates all settlement variants: credit, balanced, manual, legacy transfer, and late limits', () => {

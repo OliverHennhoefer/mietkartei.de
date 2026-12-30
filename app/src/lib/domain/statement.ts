@@ -661,9 +661,13 @@ export function objectionDeadline(deliveredOn: IsoDate): IsoDate {
 }
 
 /** `2025` for a calendar year, else `01.07.2025 – 30.06.2026`. */
-export function periodLabel(start: IsoDate, end: IsoDate): string {
+export function periodLabel(
+	start: IsoDate,
+	end: IsoDate,
+	date: (value: IsoDate) => string = formatDate
+): string {
 	if (start.endsWith('-01-01') && end === `${start.slice(0, 4)}-12-31`) return start.slice(0, 4);
-	return `${formatDate(start)} – ${formatDate(end)}`;
+	return `${date(start)} – ${date(end)}`;
 }
 
 export function balanceLabel(balance: number): 'Nachzahlung' | 'Guthaben' | 'ausgeglichen' {
