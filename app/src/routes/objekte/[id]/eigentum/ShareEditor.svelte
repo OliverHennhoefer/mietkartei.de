@@ -43,7 +43,7 @@
 
 <form method="POST" action="?/save&jahr={data.year}" class="card" use:enhance>
 	{#each rows as row, index (row)}
-		<div class="share-row form-wide">
+		<div class="owner-row form-wide">
 			{#if data.profiles.length}
 				<Field label="Eigentümer {index + 1}">
 					<select name="coOwnerId" bind:value={row.id}>
@@ -103,19 +103,19 @@
 </form>
 
 <style>
-	.share-row {
+	.owner-row {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: end;
 		gap: 0.75rem;
 	}
-	.share-row :global(.field) {
+	.owner-row :global(.field) {
 		flex: 1 1 13rem;
 	}
-	.share-row :global(.field:last-of-type) {
+	.owner-row :global(.field:last-of-type) {
 		flex: 0 1 8rem;
 	}
-	.share-row button {
+	.owner-row button {
 		min-height: 2.75rem;
 	}
 </style>

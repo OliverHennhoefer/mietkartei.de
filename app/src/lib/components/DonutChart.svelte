@@ -75,8 +75,8 @@
 			{/each}
 		</g>
 		{#if leadShare !== null}
-			<text class="share" x={size / 2} y={size / 2 + 2} text-anchor="middle">{leadShare} %</text>
-			<text class="share-label" x={size / 2} y={size / 2 + 20} text-anchor="middle">
+			<text class="lead" x={size / 2} y={size / 2 + 2} text-anchor="middle">{leadShare} %</text>
+			<text class="lead-label" x={size / 2} y={size / 2 + 20} text-anchor="middle">
 				größter Posten
 			</text>
 		{/if}
@@ -123,13 +123,13 @@
 	.slice.shade-4 {
 		stroke: var(--color-chart-4);
 	}
-	.share {
+	.lead {
 		fill: var(--color-text);
 		font-size: var(--text-2xl);
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}
-	.share-label {
+	.lead-label {
 		fill: var(--color-muted);
 		font-size: var(--text-xs);
 	}
