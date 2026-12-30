@@ -2103,11 +2103,18 @@ export const loans = sqliteTable(
 		annualRate: real('annual_rate').notNull(),
 		payment: integer('payment').notNull(),
 		fixedUntilDate: text('fixed_until_date').notNull(),
-		leadMonths: integer('lead_months').notNull()
+		leadMonths: integer('lead_months').notNull(),
+		/** Preceding loan replaced by this Anschlussfinanzierung; at most one successor per loan. */
+		replacesLoanId: text('replaces_loan_id').references((): AnySQLiteColumn => loans.id, {
+			onDelete: 'no action'
+		}),
+		/** Early payoff date without a follow-up loan (vorzeitige Ablösung). */
+		settledDate: text('settled_date')
 	},
 	(table) => [
 		index('loans_account_id_idx').on(table.accountId),
-		index('loans_property_id_idx').on(table.propertyId)
+		index('loans_property_id_idx').on(table.propertyId),
+		uniqueIndex('loans_replaces_loan_id_idx').on(table.replacesLoanId)
 	]
 );
 

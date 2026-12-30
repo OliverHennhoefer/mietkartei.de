@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "15526933-7f40-416b-9407-29147532dc4c",
+  "id": "5ed094e6-d920-41c3-b93a-fefcd9cdede4",
   "prevId": "195de12a-7950-43ef-ba60-816f8de726e0",
   "tables": {
     "accounts": {
@@ -3958,27 +3958,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "agreed_key": {
-          "name": "agreed_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "agreed_key_total": {
-          "name": "agreed_key_total",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "agreed_key_share": {
-          "name": "agreed_key_share",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "tax_relief": {
           "name": "tax_relief",
           "type": "text",
@@ -7302,6 +7281,20 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "replaces_loan_id": {
+          "name": "replaces_loan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "settled_date": {
+          "name": "settled_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -7318,6 +7311,13 @@
             "property_id"
           ],
           "isUnique": false
+        },
+        "loans_replaces_loan_id_idx": {
+          "name": "loans_replaces_loan_id_idx",
+          "columns": [
+            "replaces_loan_id"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {
@@ -7340,6 +7340,19 @@
           "tableTo": "properties",
           "columnsFrom": [
             "property_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "loans_replaces_loan_id_loans_id_fk": {
+          "name": "loans_replaces_loan_id_loans_id_fk",
+          "tableFrom": "loans",
+          "tableTo": "loans",
+          "columnsFrom": [
+            "replaces_loan_id"
           ],
           "columnsTo": [
             "id"
