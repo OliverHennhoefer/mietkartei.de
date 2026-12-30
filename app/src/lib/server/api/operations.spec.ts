@@ -892,7 +892,7 @@ describe('write operations', () => {
 			name: 'Grundsteuer',
 			kind: 'expense',
 			expenseCategory: 'operating_costs',
-			propertyId: null
+			propertyId: ids.propertyId
 		});
 		const capital = await createContraAccount(db, contextA, {
 			number: '1890',
@@ -925,7 +925,12 @@ describe('write operations', () => {
 			})
 		).toMatchObject({ status: 'matched' });
 		expect(await run('list_expenses')).toMatchObject([
-			{ amount: 21000, category: 'operating_costs', contraAccountId: taxAccount.id }
+			{
+				amount: 21000,
+				category: 'operating_costs',
+				contraAccountId: taxAccount.id,
+				propertyId: ids.propertyId
+			}
 		]);
 
 		const other = (input: Record<string, unknown>) =>
@@ -952,6 +957,303 @@ describe('write operations', () => {
 		expect(listed.transactions).toEqual([
 			expect.objectContaining({ id: next.id, suggestedContraAccountId: taxAccount.id })
 		]);
+	});
+
+	async function expenseTransactions() {
+		const bankAccountId = crypto.randomUUID();
+		await db.insert(bankAccounts).values({
+			id: bankAccountId,
+			accountId: 'a',
+			name: 'Mietkonto',
+			iban: 'DE02120300000000202051',
+			holder: 'Vermieter'
+		});
+		const tx = (amount: number, counterpartName: string, purpose: string) => ({
+			id: crypto.randomUUID(),
+			accountId: 'a',
+			bankAccountId,
+			bookingDate: '2026-11-01',
+			amount,
+			counterpartName,
+			purpose,
+			fingerprint: crypto.randomUUID()
+		});
+		const loan = tx(-60000, 'Sparkasse', 'Darlehen Zinsen 309,64 Tilgung 290,36');
+		const fee = tx(-15000, 'WEG Verwaltung', 'Hausgeld');
+		const refund = tx(15000, 'WEG Verwaltung', 'Hausgeld Erstattung');
+		await db.insert(bankTransactions).values([loan, fee, refund]);
+		return { loan, fee, refund };
+	}
+
+	it('splits a bank transaction across multiple contra accounts or categories', async () => {
+		const { loan, refund } = await expenseTransactions();
+		const interestAccount = await createContraAccount(db, contextA, {
+			number: '212000',
+			name: 'Darlehenszinsen',
+			kind: 'expense',
+			expenseCategory: 'loan_interest',
+			propertyId: null
+		});
+		const repaymentAccount = await createContraAccount(db, contextA, {
+			number: '170500',
+			name: 'Tilgung',
+			kind: 'expense',
+			expenseCategory: 'loan_repayment',
+			propertyId: null
+		});
+		const capitalAccount = await createContraAccount(db, contextA, {
+			number: '1890',
+			name: 'Kapitalerträge',
+			kind: 'capital_income',
+			expenseCategory: null,
+			propertyId: null
+		});
+		if (!interestAccount.ok || !repaymentAccount.ok || !capitalAccount.ok) {
+			throw new Error('contra account setup failed');
+		}
+		const bankProvider = await createServiceProvider(db, contextA, {
+			name: 'Sparkasse',
+			service: 'Bank',
+			phone: null,
+			email: null,
+			note: null
+		});
+
+		// Validation failures before booking.
+		const splitCall = (input: Record<string, unknown>) =>
+			write('assign_bank_transaction_as_expense', {
+				id: loan.id,
+				description: 'Darlehensrate November 2026',
+				propertyId: ids.propertyId,
+				...input
+			});
+		await expect(
+			splitCall({
+				contraAccountId: interestAccount.id,
+				splits: [
+					{ contraAccountId: interestAccount.id, amount: 30964 },
+					{ contraAccountId: repaymentAccount.id, amount: 29036 }
+				]
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			splitCall({
+				costItemId: 'beleg-1',
+				splits: [
+					{ contraAccountId: interestAccount.id, amount: 30964 },
+					{ contraAccountId: repaymentAccount.id, amount: 29036 }
+				]
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			splitCall({
+				splits: [{ contraAccountId: interestAccount.id, amount: 60000 }]
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			splitCall({
+				splits: [{ amount: 30964 }, { contraAccountId: repaymentAccount.id, amount: 29036 }]
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			splitCall({
+				splits: [
+					{ contraAccountId: interestAccount.id, category: 'loan_interest', amount: 30964 },
+					{ contraAccountId: repaymentAccount.id, amount: 29036 }
+				]
+			})
+		).rejects.toMatchObject({
+			status: 400,
+			message: '"splits[0]" must pass either "contraAccountId" or "category".'
+		});
+		await expect(
+			splitCall({
+				splits: [
+					{ contraAccountId: interestAccount.id, amount: 30000 },
+					{ contraAccountId: repaymentAccount.id, amount: 29036 }
+				]
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			splitCall({
+				id: 'missing',
+				splits: [
+					{ contraAccountId: interestAccount.id, amount: 30964 },
+					{ contraAccountId: repaymentAccount.id, amount: 29036 }
+				]
+			})
+		).rejects.toMatchObject({ status: 404 });
+		await expect(
+			splitCall({
+				splits: [
+					{ contraAccountId: interestAccount.id, amount: 30964 },
+					{ contraAccountId: capitalAccount.id, amount: 29036 }
+				]
+			})
+		).rejects.toMatchObject({ status: 404 });
+
+		// Valid split across two expense Gegenkonten.
+		expect(
+			await splitCall({
+				serviceProviderId: bankProvider,
+				splits: [
+					{ contraAccountId: interestAccount.id, amount: 30964 },
+					{ contraAccountId: repaymentAccount.id, amount: 29036 }
+				]
+			})
+		).toEqual({ id: loan.id, status: 'matched' });
+
+		// Re-assigning the already matched transaction returns 409.
+		await expect(
+			splitCall({
+				splits: [
+					{ contraAccountId: interestAccount.id, amount: 30964 },
+					{ contraAccountId: repaymentAccount.id, amount: 29036 }
+				]
+			})
+		).rejects.toMatchObject({ status: 409 });
+
+		// Valid split of an incoming refund across categories (negative expense amounts).
+		expect(
+			await write('assign_bank_transaction_as_expense', {
+				id: refund.id,
+				description: 'Hausgeld Erstattung',
+				propertyId: ids.propertyId,
+				splits: [
+					{ category: 'operating_costs', amount: 10000 },
+					{ category: 'association_fee', amount: 5000 }
+				]
+			})
+		).toEqual({ id: refund.id, status: 'matched' });
+
+		const listed = (await run('list_expenses')) as {
+			amount: number;
+			category: string;
+			contraAccountId: string | null;
+			propertyId: string | null;
+			serviceProviderId: string | null;
+			bankTransactionId: string | null;
+		}[];
+		expect(listed.filter((row) => row.bankTransactionId === loan.id)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					amount: 30964,
+					category: 'loan_interest',
+					contraAccountId: interestAccount.id,
+					propertyId: ids.propertyId,
+					serviceProviderId: bankProvider,
+					bankTransactionId: loan.id
+				}),
+				expect.objectContaining({
+					amount: 29036,
+					category: 'loan_repayment',
+					contraAccountId: repaymentAccount.id,
+					propertyId: ids.propertyId,
+					serviceProviderId: bankProvider,
+					bankTransactionId: loan.id
+				})
+			])
+		);
+		expect(listed.filter((row) => row.bankTransactionId === refund.id)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					amount: -10000,
+					category: 'operating_costs',
+					contraAccountId: null,
+					bankTransactionId: refund.id
+				}),
+				expect.objectContaining({
+					amount: -5000,
+					category: 'association_fee',
+					contraAccountId: null,
+					bankTransactionId: refund.id
+				})
+			])
+		);
+	});
+
+	async function expenseAccount(propertyId: string) {
+		const account = await createContraAccount(db, contextA, {
+			number: null,
+			name: 'Hausgeld',
+			kind: 'expense',
+			expenseCategory: 'association_fee',
+			propertyId
+		});
+		if (!account.ok) throw new Error(account.reason);
+		return account.id;
+	}
+
+	it('accepts up to four parts and infers the same property in either order', async () => {
+		const { fee, refund } = await expenseTransactions();
+		const account = await expenseAccount(ids.propertyId);
+		const parts = [
+			{ category: 'maintenance', amount: 6000 },
+			{ category: 'operating_costs', amount: 4000 },
+			{ category: 'special_levy_reserve', amount: 3000 },
+			{ contraAccountId: account, amount: 2000 }
+		];
+		const book = (id: string, splits: typeof parts) =>
+			write('assign_bank_transaction_as_expense', { id, description: 'Hausgeld', splits });
+		await expect(
+			book(refund.id, [
+				...parts.slice(0, 3),
+				{ contraAccountId: account, amount: 1000 },
+				{ category: 'other', amount: 1000 }
+			])
+		).rejects.toMatchObject({ status: 400, message: '"splits" may have at most 4 items.' });
+		await book(refund.id, parts);
+		await book(fee.id, parts.toReversed());
+		const rows = (await run('list_expenses')) as { propertyId: string | null }[];
+		expect(rows).toHaveLength(8);
+		expect(rows.every((row) => row.propertyId === ids.propertyId)).toBe(true);
+	});
+
+	it('defaults to the portfolio when neither the caller nor the parts name a property', async () => {
+		const { fee } = await expenseTransactions();
+		await write('assign_bank_transaction_as_expense', {
+			id: fee.id,
+			description: 'Hausgeld',
+			splits: [
+				{ category: 'operating_costs', amount: 10000 },
+				{ category: 'association_fee', amount: 5000 }
+			]
+		});
+		const portfolio = { propertyId: null, unitId: null, bankTransactionId: fee.id };
+		expect(await run('list_expenses')).toMatchObject([portfolio, portfolio]);
+	});
+
+	it('requires a property or unit when the split accounts name different properties', async () => {
+		const { fee, refund } = await expenseTransactions();
+		const second = await seedUnit(db, 'a', { propertyName: 'Hinterhaus' });
+		const firstId = await expenseAccount(ids.propertyId);
+		const secondId = await expenseAccount(second.propertyId);
+		const splits = [
+			{ contraAccountId: firstId, amount: 10000 },
+			{ contraAccountId: secondId, amount: 5000 }
+		];
+		const book = (input: Record<string, unknown>) =>
+			write('assign_bank_transaction_as_expense', {
+				id: refund.id,
+				description: 'Hausgeld',
+				...input
+			});
+		for (const order of [splits, splits.toReversed()]) {
+			await expect(book({ splits: order })).rejects.toMatchObject({
+				status: 400,
+				code: 'invalid_input',
+				message: expect.stringContaining('"propertyId" or "unitId"')
+			});
+		}
+		expect(await run('list_expenses')).toEqual([]);
+		await book({ splits, propertyId: second.propertyId });
+		await book({ id: fee.id, splits, unitId: ids.unitId });
+		const rows = (await run('list_expenses')) as { bankTransactionId: string }[];
+		const forTransaction = (id: string) => rows.filter((row) => row.bankTransactionId === id);
+		const property = { propertyId: second.propertyId, unitId: null };
+		const unit = { propertyId: ids.propertyId, unitId: ids.unitId };
+		expect(forTransaction(refund.id)).toMatchObject([property, property]);
+		expect(forTransaction(fee.id)).toMatchObject([unit, unit]);
 	});
 
 	it('reads bank accounts, meter reading history, audit log, custom key shares, and lease handovers', async () => {

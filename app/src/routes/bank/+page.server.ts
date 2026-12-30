@@ -230,6 +230,16 @@ export const actions: Actions = {
 				values: result.values
 			});
 		}
+		if (outcome === 'ambiguous-scope') {
+			return fail(400, {
+				id,
+				expenseErrors: {
+					scope:
+						'Die Gegenkonten gehören zu verschiedenen Objekten. Wähle ein Objekt oder eine Einheit für alle Teile.'
+				},
+				values: result.values
+			});
+		}
 		if (outcome === 'split-too-large') {
 			return fail(400, {
 				id,

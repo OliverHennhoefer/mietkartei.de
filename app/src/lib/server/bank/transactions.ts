@@ -19,7 +19,7 @@ import { rememberStep, targetKey, type LeaseHints } from '../../domain/bank-matc
 import { taxTreatmentOnEdit } from '../../domain/tax-allocation';
 import type { AssignmentInput } from '../../forms/bank';
 import type { OtherBookingInput } from '../../forms/contra-accounts';
-import type { ExpenseAssignmentInput, ExpenseSplit } from '../../forms/expenses';
+import type { ExpenseAssignmentInput, ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { otherBookingKindLabels } from '../../labels';
 import { formatCents } from '../../money';
 import { auditEntry, type AuditContext } from '../audit';
@@ -676,15 +676,17 @@ export async function assignTransaction(
 }
 
 /** The expense assignment of a transaction; with a Gegenkonto, a null category takes its. */
-export type BankExpenseInput = Omit<ExpenseAssignmentInput, 'category'> & {
+export type BankExpenseInput = Omit<ExpenseAssignmentInput, 'category' | 'scope'> & {
 	category: Expense['category'] | null;
+	/** null when the API omits the scope. The form's "Gesamter Bestand" is an explicit choice. */
+	scope: ExpenseScope | null;
 };
 
 /**
  * Books the transaction as an expense: an outgoing transaction as money paid out, an incoming one
  * as a refund (a negative expense). Marks it matched. A Gegenkonto (kind expense) gives the
- * category when none is chosen and the place when the expense would belong to the whole
- * portfolio, and lets the counterpart be remembered (see rememberStep). One batch.
+ * category and property when omitted and lets the counterpart be remembered (see rememberStep).
+ * One batch.
  */
 export async function assignExpense(
 	db: Database,
@@ -696,6 +698,7 @@ export async function assignExpense(
 	| 'missing'
 	| 'not-open'
 	| 'unknown-scope'
+	| 'ambiguous-scope'
 	| 'unknown-service-provider'
 	| 'unknown-contra-account'
 	| 'unknown-cost-item'
@@ -735,13 +738,23 @@ export async function assignExpense(
 				.where(and(eq(costItems.accountId, accountId), eq(costItems.id, input.costItemId)))
 		: [];
 	if (input.costItemId && !costItem) return 'unknown-cost-item';
-	const scope = await resolveScope(
-		db,
-		accountId,
-		input.scope.kind === 'portfolio' && (costItem?.propertyId ?? contra?.propertyId)
-			? { kind: 'property', id: (costItem?.propertyId ?? contra?.propertyId)! }
-			: input.scope
-	);
+	let target = input.scope;
+	if (!target || target.kind === 'portfolio') {
+		if (costItem) {
+			target = { kind: 'property', id: costItem.propertyId };
+		} else {
+			// Different properties require a property or unit. A single property is only a default.
+			const propertyIds = new Set(
+				[contra, ...splitAccounts].flatMap((account) =>
+					account?.propertyId ? [account.propertyId] : []
+				)
+			);
+			if (propertyIds.size > 1) return 'ambiguous-scope';
+			const [id] = propertyIds;
+			target ??= id ? { kind: 'property', id } : { kind: 'portfolio' };
+		}
+	}
+	const scope = await resolveScope(db, accountId, target);
 	if (!scope) return 'unknown-scope';
 	if (costItem && scope.propertyId !== costItem.propertyId) return 'unknown-cost-item';
 	if (!(await knownServiceProvider(db, accountId, input.serviceProviderId))) {
