@@ -110,7 +110,12 @@ export type CostItemFilter = {
 export type UnitAmount = { unitId: string; leaseId: string | null; amount: number };
 
 export type CostItemError =
-	'missing' | 'unknown-property' | 'unknown-category' | 'unknown-key' | 'unknown-circle';
+	| 'missing'
+	| 'unknown-property'
+	| 'unknown-category'
+	| 'unknown-key'
+	| 'unknown-circle'
+	| 'agreed-direct';
 
 function query(db: Database, accountId: string, filter: CostItemFilter & { id?: string }) {
 	const conditions = [eq(costItems.accountId, accountId)];
@@ -318,6 +323,8 @@ export async function checkCostItemReferences(
 			)
 		);
 	if (!key) return { reason: 'unknown-key' };
+	// Fixed amounts per unit or lease would bypass the amount calculated from the agreed key.
+	if (input.agreedKey && key.kind === 'direct') return { reason: 'agreed-direct' };
 	if (input.billingCircleId) {
 		const [circle] = await db
 			.select({ id: billingCircles.id })
@@ -349,14 +356,8 @@ export async function createCostItem(
 	await assertQuota(db, accountId, 'costItems');
 	const checked = await checkCostItemReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
-	const normalized = {
-		...input,
-		agreedKey: input.agreedKey ?? null,
-		agreedKeyTotal: input.agreedKeyTotal ?? null,
-		agreedKeyShare: input.agreedKeyShare ?? null
-	};
 	await runBatch(db, [
-		db.insert(costItems).values({ id, accountId, ...normalized }),
+		db.insert(costItems).values({ id, accountId, ...input }),
 		auditEntry(db, context, 'cost_item', id, 'create', `Beleg ${itemLabel(input)} angelegt`)
 	]);
 	return { ok: true, id };
@@ -393,17 +394,11 @@ export async function updateCostItem(
 			input.periodStart !== existing.periodStart ||
 			input.periodEnd !== existing.periodEnd ||
 			input.amount !== existing.amount);
-	const normalized = {
-		...input,
-		agreedKey: input.agreedKey ?? null,
-		agreedKeyTotal: input.agreedKeyTotal ?? null,
-		agreedKeyShare: input.agreedKeyShare ?? null
-	};
 	try {
 		await runBatch(db, [
 			db
 				.update(costItems)
-				.set(moved ? { ...normalized, insurancePolicyId: null } : normalized)
+				.set(moved ? { ...input, insurancePolicyId: null } : input)
 				.where(and(eq(costItems.accountId, accountId), eq(costItems.id, costItemId))),
 			...numbered.map((r) =>
 				db

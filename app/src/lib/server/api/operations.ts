@@ -1279,6 +1279,9 @@ export const operations: Operation[] = [
 				input.requestId as string | undefined
 			);
 			if (!created.ok) {
+				if (created.reason === 'agreed-direct') {
+					invalid('An agreed key cannot be combined with fixed amounts per unit.');
+				}
 				const what = {
 					missing: 'Cost item',
 					'unknown-property': 'Property',

@@ -247,13 +247,6 @@ export type AssociationShare = {
 	};
 };
 
-/** The unit's share of a WEG cost in cents under a key agreed with the tenant (§ 556a Abs. 3 BGB). */
-export function agreedAssociationAmount(association: AssociationShare): number | null {
-	const agreed = association.agreed;
-	if (!agreed || agreed.keyTotal <= 0) return null;
-	return Math.round((association.total * agreed.keyShare) / agreed.keyTotal);
-}
-
 export type Landlord = {
 	name: string;
 	street: string | null;
@@ -1811,8 +1804,11 @@ export function computeStatement(
 		const itemDays = daysInclusive(item.periodStart, item.periodEnd);
 		// Step 1: the cost in the period. When the lease agrees a key other than the WEG's
 		// (§ 556a Abs. 3 BGB), the tenant's share follows from the WEG total and that key.
+		const agreed = item.association?.agreed;
 		const effectiveAmount =
-			(item.association && agreedAssociationAmount(item.association)) ?? item.amount;
+			item.association && agreed
+				? proRata(item.association.total, agreed.keyShare, agreed.keyTotal)
+				: item.amount;
 		const total = proRata(effectiveAmount, itemOverlap, itemDays);
 		costsTotal += total;
 		const category = categoryById.get(item.categoryId);

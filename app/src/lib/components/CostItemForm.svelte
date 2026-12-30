@@ -10,7 +10,7 @@
 	import type { FieldErrors } from '../forms/fields';
 	import type { CostItemForm } from '../forms/operating-costs';
 	import { fuelLabels, taxReliefLabels, taxReliefParagraphs } from '../labels';
-	import { formatCents, formatCentsPlain, parseAmount } from '../money';
+	import { formatCents, formatCentsPlain, parseAmount, proRata } from '../money';
 	import type { Fuel, PropertyKind, TaxReliefKind } from '../server/db/schema';
 	import type { CostItemHistory, CostItemSummary } from '../server/operating-costs/cost-items';
 
@@ -347,7 +347,7 @@
 		const keyTotal = parseDecimal(read('agreedKeyTotal', decimal(item?.agreedKeyTotal)));
 		const keyShare = parseDecimal(read('agreedKeyShare', decimal(item?.agreedKeyShare)));
 		if (total === undefined || !keyTotal || keyShare === null) return null;
-		const share = Math.round((total * keyShare) / keyTotal);
+		const share = proRata(total, keyShare, keyTotal);
 		return `${formatShareOf(keyShare, keyTotal)} von ${formatCents(total)} sind ${formatCents(share)} für die Nebenkostenabrechnung.`;
 	});
 </script>

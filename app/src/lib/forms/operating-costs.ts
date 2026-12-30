@@ -423,6 +423,8 @@ export const costItemMessages = {
 	'unknown-property': 'Dieses Objekt gibt es nicht.',
 	'unknown-category': 'Diese Kostenart gibt es nicht.',
 	'unknown-key': 'Dieser Umlageschlüssel gilt nicht für das gewählte Objekt.',
+	'agreed-direct':
+		'Für den vereinbarten Schlüssel wähle einen Umlageschlüssel ohne feste Beträge je Einheit.',
 	'unknown-circle': 'Dieser Abrechnungskreis gehört nicht zum gewählten Objekt.',
 	'no-key': 'Bitte wähle einen Umlageschlüssel.'
 } as const;
@@ -437,6 +439,7 @@ export function costItemErrorField(reason: keyof typeof costItemMessages): keyof
 		case 'unknown-category':
 			return 'categoryId';
 		case 'unknown-key':
+		case 'agreed-direct':
 		case 'no-key':
 			return 'allocationKeyId';
 		case 'unknown-circle':

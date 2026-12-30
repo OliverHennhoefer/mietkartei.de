@@ -10,7 +10,7 @@ import { getApplicant } from '../lettings';
 import { listServiceProviders } from '../service-providers';
 import { getProperty } from '../properties';
 import { getTask } from '../tasks';
-import { getCategory, getCostItem, getKey } from '../operating-costs';
+import { getCategory, getCostItem, getKey, listKeys } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
 import { listContraAccounts } from '../bank/contra-accounts';
 import { ownerA, seedCostItem, seedLease, seedTenant, seedUnit, testDatabase } from '../testing';
@@ -540,6 +540,53 @@ describe('document tools over MCP', () => {
 });
 
 describe('more tools', () => {
+	const agreedCost = {
+		amount: 35700,
+		associationTotal: 420000,
+		associationKey: 'MEA',
+		associationKeyTotal: 1000,
+		associationKeyShare: 85,
+		agreedKey: 'Wohnfläche',
+		agreedKeyTotal: 900,
+		agreedKeyShare: 72.3
+	};
+
+	it('keeps the agreed WEG key on an unrelated edit and supports partial key updates', async () => {
+		const id = await seedCostItem(db, 'a', ids.propertyId, agreedCost);
+		await call('update_cost_item', { id, supplier: 'Versicherung' });
+		expect(await getCostItem(db, 'a', id)).toMatchObject({
+			...agreedCost,
+			supplier: 'Versicherung'
+		});
+		await call('update_cost_item', { id, agreedKeyShare: 75 });
+		expect(await getCostItem(db, 'a', id)).toMatchObject({ ...agreedCost, agreedKeyShare: 75 });
+	});
+
+	it('refuses combining fixed amounts per unit with a lease-agreed WEG key', async () => {
+		const id = await seedCostItem(db, 'a', ids.propertyId);
+		const item = (await getCostItem(db, 'a', id))!;
+		const keys = await listKeys(db, 'a');
+		const allocationKeyId = keys.find((key) => key.kind === 'direct')!.id;
+		const fields = { ...agreedCost, allocationKeyId };
+		await expect(call('update_cost_item', { id, ...fields })).rejects.toMatchObject({
+			status: 400
+		});
+		expect(await getCostItem(db, 'a', id)).toMatchObject({
+			allocationKeyId: item.allocationKeyId,
+			agreedKey: null
+		});
+		await expect(
+			call('create_cost_item', {
+				propertyId: item.propertyId,
+				categoryId: item.categoryId,
+				description: item.description,
+				periodStart: item.periodStart,
+				periodEnd: item.periodEnd,
+				...fields
+			})
+		).rejects.toMatchObject({ status: 400 });
+	});
+
 	it('change cost items, categories and keys, keeping what is left out', async () => {
 		const itemId = await seedCostItem(db, 'a', ids.propertyId);
 		await call('update_cost_item', { id: itemId, supplier: 'Stadtkasse' });

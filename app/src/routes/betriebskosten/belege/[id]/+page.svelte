@@ -18,7 +18,7 @@
 		taxReliefLabels,
 		taxReliefParagraphs
 	} from '#lib/labels.ts';
-	import { formatCentsPlain } from '#lib/money.ts';
+	import { formatCentsPlain, proRata } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -103,15 +103,18 @@
 			)}
 		</dd>
 		{#if data.item.agreedKey && data.item.agreedKeyTotal && data.item.agreedKeyShare !== null}
-			{@const agreedAmount = Math.round(
-				(data.item.associationTotal * data.item.agreedKeyShare) / data.item.agreedKeyTotal
-			)}
 			<dt>Schlüssel laut Mietvertrag</dt>
 			<dd>
 				{data.item.agreedKey}, Anteil der Wohnung {formatShareOf(
 					data.item.agreedKeyShare,
 					data.item.agreedKeyTotal
-				)} · in der Abrechnung <Money cents={agreedAmount} />
+				)} · in der Abrechnung <Money
+					cents={proRata(
+						data.item.associationTotal,
+						data.item.agreedKeyShare,
+						data.item.agreedKeyTotal
+					)}
+				/>
 			</dd>
 		{/if}
 	{/if}
