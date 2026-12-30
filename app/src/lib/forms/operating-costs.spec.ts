@@ -432,6 +432,23 @@ describe('parseCostItem', () => {
 		if (!larger.ok) expect(Object.keys(larger.errors)).toEqual(['agreedKeyShare']);
 	});
 
+	it.each([
+		{ agreedKey: '', agreedKeyTotal: '900', agreedKeyShare: '72,3', error: 'agreedKey' },
+		{ agreedKey: 'Fläche', agreedKeyTotal: '0', agreedKeyShare: '0', error: 'agreedKeyTotal' },
+		{ agreedKey: '', agreedKeyTotal: '', agreedKeyShare: '72,3', error: 'agreedKeyTotal' }
+	])('rejects invalid agreed key data at $error', ({ error, ...values }) => {
+		const result = parseCostItem(
+			formDataOf({
+				...fields,
+				associationTotal: '4200',
+				associationKeyTotal: '1000',
+				associationKeyShare: '85',
+				...values
+			})
+		);
+		expect(result).toMatchObject({ ok: false, errors: { [error]: expect.any(String) } });
+	});
+
 	it('ignores the key of the WEG without its total', () => {
 		// The form fills the key from the MEA of the property; a Grundsteuer has no WEG total.
 		const result = parseCostItem(
