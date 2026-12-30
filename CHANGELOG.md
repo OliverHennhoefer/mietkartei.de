@@ -13,6 +13,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 ### Neu
 
 - Über **MCP und REST-API** kannst du einen Bankumsatz auf zwei bis vier Gegenkonten oder Kategorien aufteilen, etwa eine Darlehensrate auf Zinsen und Tilgung. Alle Teilbuchungen bleiben mit dem Umsatz verknüpft. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und das Beispiel ([#624](https://github.com/OliverHennhoefer/mietkartei.de/issues/624), [#627](https://github.com/OliverHennhoefer/mietkartei.de/pull/627)).
+- Bei **Eigentumswohnungen** kannst du am Beleg zusätzlich zum WEG-Schlüssel den im Mietvertrag vereinbarten Umlageschlüssel hinterlegen. Die Betriebskostenabrechnung nutzt den vereinbarten Anteil, der Hausgeld-Abgleich weiterhin den Betrag des Verwalters. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#632](https://github.com/OliverHennhoefer/mietkartei.de/issues/632), [#634](https://github.com/OliverHennhoefer/mietkartei.de/pull/634)).
 
 ## [0.23.0] - 2026-12-29
 

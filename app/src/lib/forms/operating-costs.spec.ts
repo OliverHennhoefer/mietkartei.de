@@ -300,6 +300,9 @@ describe('parseCostItem', () => {
 				associationKey: null,
 				associationKeyTotal: null,
 				associationKeyShare: null,
+				agreedKey: null,
+				agreedKeyTotal: null,
+				agreedKeyShare: null,
 				taxRelief: null,
 				laborCost: null,
 				receipt: null
@@ -352,9 +355,98 @@ describe('parseCostItem', () => {
 				associationTotal: 420000,
 				associationKey: 'MEA',
 				associationKeyTotal: 1000,
-				associationKeyShare: 85
+				associationKeyShare: 85,
+				agreedKey: null,
+				agreedKeyTotal: null,
+				agreedKeyShare: null
 			});
 		}
+	});
+
+	it('reads an optional lease-agreed key alongside the WEG figures', () => {
+		const result = parseCostItem(
+			formDataOf({
+				...fields,
+				amount: '357,00',
+				associationTotal: '4.200,00',
+				associationKey: 'MEA',
+				associationKeyTotal: '1000',
+				associationKeyShare: '85',
+				agreedKey: 'Wohnfläche',
+				agreedKeyTotal: '900',
+				agreedKeyShare: '72,3'
+			})
+		);
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.data).toMatchObject({
+				associationTotal: 420000,
+				associationKey: 'MEA',
+				associationKeyTotal: 1000,
+				associationKeyShare: 85,
+				agreedKey: 'Wohnfläche',
+				agreedKeyTotal: 900,
+				agreedKeyShare: 72.3
+			});
+		}
+	});
+
+	it('validates completeness and bounds of a lease-agreed key', () => {
+		const withoutTotal = parseCostItem(
+			formDataOf({
+				...fields,
+				agreedKey: 'Wohnfläche',
+				agreedKeyTotal: '900',
+				agreedKeyShare: '72,3'
+			})
+		);
+		expect(withoutTotal.ok).toBe(false);
+		if (!withoutTotal.ok) expect(Object.keys(withoutTotal.errors)).toEqual(['associationTotal']);
+
+		const partial = parseCostItem(
+			formDataOf({
+				...fields,
+				associationTotal: '4200',
+				associationKeyTotal: '1000',
+				associationKeyShare: '85',
+				agreedKey: 'Wohnfläche'
+			})
+		);
+		expect(partial.ok).toBe(false);
+		if (!partial.ok) {
+			expect(Object.keys(partial.errors).sort()).toEqual(['agreedKeyShare', 'agreedKeyTotal']);
+		}
+
+		const larger = parseCostItem(
+			formDataOf({
+				...fields,
+				associationTotal: '4200',
+				associationKeyTotal: '1000',
+				associationKeyShare: '85',
+				agreedKey: 'Wohnfläche',
+				agreedKeyTotal: '900',
+				agreedKeyShare: '901'
+			})
+		);
+		expect(larger.ok).toBe(false);
+		if (!larger.ok) expect(Object.keys(larger.errors)).toEqual(['agreedKeyShare']);
+	});
+
+	it.each([
+		{ agreedKey: '', agreedKeyTotal: '900', agreedKeyShare: '72,3', error: 'agreedKey' },
+		{ agreedKey: 'Fläche', agreedKeyTotal: '0', agreedKeyShare: '0', error: 'agreedKeyTotal' },
+		{ agreedKey: '', agreedKeyTotal: '', agreedKeyShare: '72,3', error: 'agreedKeyTotal' }
+	])('rejects invalid agreed key data at $error', ({ error, ...values }) => {
+		const result = parseCostItem(
+			formDataOf({
+				...fields,
+				associationTotal: '4200',
+				associationKeyTotal: '1000',
+				associationKeyShare: '85',
+				...values
+			})
+		);
+		expect(result).toMatchObject({ ok: false, errors: { [error]: expect.any(String) } });
 	});
 
 	it('ignores the key of the WEG without its total', () => {

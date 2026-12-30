@@ -449,7 +449,16 @@ export async function loadStatementInput(
 							total: item.associationTotal,
 							key: item.associationKey ?? 'MEA',
 							keyTotal: item.associationKeyTotal,
-							keyShare: item.associationKeyShare
+							keyShare: item.associationKeyShare,
+							...(item.agreedKey !== null &&
+								item.agreedKeyTotal !== null &&
+								item.agreedKeyShare !== null && {
+									agreed: {
+										key: item.agreedKey,
+										keyTotal: item.agreedKeyTotal,
+										keyShare: item.agreedKeyShare
+									}
+								})
 						}
 					: null,
 			taxRelief:

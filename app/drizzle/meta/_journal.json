@@ -771,6 +771,13 @@
       "when": 1798585371055,
       "tag": "0109_loan_refinancing",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "6",
+      "when": 1798627748413,
+      "tag": "0110_agreed_allocation_key",
+      "breakpoints": true
     }
   ]
 }

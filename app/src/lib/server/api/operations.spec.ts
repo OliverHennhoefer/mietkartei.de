@@ -484,6 +484,47 @@ describe('write operations', () => {
 				associationKeyShare: 1001
 			})
 		).rejects.toMatchObject({ status: 400 });
+		const agreedInput = {
+			...base,
+			associationTotal: 420000,
+			associationKeyTotal: 1000,
+			associationKeyShare: 85,
+			agreedKey: 'Wohnfläche',
+			agreedKeyTotal: 900,
+			agreedKeyShare: 72.3
+		};
+		for (const invalid of [{ agreedKeyTotal: 0 }, { agreedKeyShare: 901 }, { agreedKey: ' ' }]) {
+			await expect(write('create_cost_item', { ...agreedInput, ...invalid })).rejects.toMatchObject(
+				{ status: 400 }
+			);
+		}
+		const withAgreed = await write('create_cost_item', agreedInput);
+		expect(withAgreed).toMatchObject({
+			associationTotal: 420000,
+			associationKey: 'MEA',
+			associationKeyTotal: 1000,
+			associationKeyShare: 85,
+			agreedKey: 'Wohnfläche',
+			agreedKeyTotal: 900,
+			agreedKeyShare: 72.3
+		});
+		await expect(
+			write('create_cost_item', {
+				...base,
+				agreedKey: 'Wohnfläche',
+				agreedKeyTotal: 900,
+				agreedKeyShare: 72.3
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			write('create_cost_item', {
+				...base,
+				associationTotal: 420000,
+				associationKeyTotal: 1000,
+				associationKeyShare: 85,
+				agreedKey: 'Wohnfläche'
+			})
+		).rejects.toMatchObject({ status: 400 });
 	});
 
 	it('create a cost item with its § 35a labor cost', async () => {

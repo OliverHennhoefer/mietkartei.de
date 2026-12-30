@@ -73,6 +73,9 @@ export async function parseCostItemForm(
 		associationKey: resolved.associationKey,
 		associationKeyTotal: resolved.associationKeyTotal,
 		associationKeyShare: resolved.associationKeyShare,
+		agreedKey: resolved.agreedKey ?? null,
+		agreedKeyTotal: resolved.agreedKeyTotal ?? null,
+		agreedKeyShare: resolved.agreedKeyShare ?? null,
 		taxRelief: resolved.taxRelief,
 		laborCost: resolved.laborCost
 	};

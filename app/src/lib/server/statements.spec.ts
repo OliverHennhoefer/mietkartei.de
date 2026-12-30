@@ -530,6 +530,20 @@ describe('loadStatementInput', () => {
 			keyShare: 85
 		});
 		expect(input.items.filter((item) => item.association === null)).toHaveLength(4);
+		await db
+			.update(costItems)
+			.set({
+				agreedKey: 'Wohnfläche',
+				agreedKeyTotal: 900,
+				agreedKeyShare: 72.3
+			})
+			.where(eq(costItems.id, first.id));
+		const edited = (await loadStatementInput(db, 'a', propertyId, period))!;
+		expect(edited.items.find((item) => item.id === first.id)?.association).toMatchObject({
+			key: 'MEA',
+			keyShare: 85,
+			agreed: { key: 'Wohnfläche', keyTotal: 900, keyShare: 72.3 }
+		});
 	});
 
 	it('loads the scenario and reproduces the hand-computed balances', async () => {
@@ -2290,6 +2304,33 @@ describe('statementLetter variants', () => {
 		expect(table.rows[0][2]).toBe(
 			'MEA der WEG: 1.000\nGesamt 4.200,00 € · MEA 85 von 1.000 · Anteil 357,00 €'
 		);
+	});
+
+	it('prints a lease-agreed key without "der WEG" next to the WEG total', () => {
+		const line = {
+			...base.lines[0],
+			itemTotal: 33740,
+			allocated: 33740,
+			amount: 33740,
+			keyName: 'Wohnfläche',
+			keyTotal: '900',
+			share: 'Gesamt 4.200,00 € · Wohnfläche 72,3 von 900 · Anteil 337,40 €',
+			association: {
+				total: 420000,
+				key: 'MEA',
+				keyTotal: 1000,
+				keyShare: 85,
+				agreed: { key: 'Wohnfläche', keyTotal: 900, keyShare: 72.3 }
+			}
+		};
+		const [table] = statementLetter({ ...base, lines: [line] }).blocks!.flatMap((block) =>
+			'table' in block ? [block.table] : []
+		);
+		expect(table.rows[0][1]).toBe('4.200,00\u00a0€ WEG\nAnteil 337,40\u00a0€');
+		expect(table.rows[0][2]).toBe(
+			'Wohnfläche: 900\nGesamt 4.200,00 € · Wohnfläche 72,3 von 900 · Anteil 337,40 €'
+		);
+		expect(table.rows[0][3]).toBe('337,40\u00a0€');
 	});
 
 	it('greets nobody by name when the lease lists no tenant', () => {
