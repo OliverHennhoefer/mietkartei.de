@@ -190,7 +190,7 @@ test('creates, approves, prints and corrects a statement', async ({ page }) => {
 	await expect(lease).toContainText('Geleistete Vorauszahlungen 2.200,00 €');
 	await expect(lease).toContainText('Nachzahlung 800,00 €');
 	await expect(lease).toContainText('Darin 200,00 € nicht geleistete Vorauszahlungen');
-	const previewPath = `/betriebskosten/abrechnungen/${statementId}/entwurf/${leaseId}`;
+	const previewPath = `/betriebskosten/abrechnungen/${statementId}/entwurf/${leaseId}?lateApprovalJustified=0`;
 	const previewLink = lease.getByRole('link', { name: /^PDF-Vorschau/ });
 	await expect(previewLink).toHaveAttribute('href', previewPath);
 	const previewText = await pdfOf(page, previewPath);
