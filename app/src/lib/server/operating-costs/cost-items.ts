@@ -590,9 +590,8 @@ export async function updateCostItem(
 }
 
 /**
- * Deletes the item after its receipt documents; the per-unit amounts go with it. A receipt that is
- * also linked to another item, an Ausgabe or a WEG statement stays with that record and
- * only loses the link to the item. The API also protects receipts of approved statements.
+ * Deletes the item with its per-unit amounts and exclusive receipts. Shared files only lose
+ * the link to this item. The API also protects receipts of approved statements.
  */
 export async function deleteCostItem(
 	db: Database,
