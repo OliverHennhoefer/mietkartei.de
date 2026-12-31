@@ -1390,7 +1390,7 @@ export const operations: Operation[] = [
 	{
 		name: 'delete_cost_item',
 		description:
-			'Deletes a cost item (Beleg), its unit amounts and its receipt files unless also used by an expense or as a WEG original. Payments remain as expenses. Refused if any approved statement includes this item.',
+			'Deletes a cost item (Beleg), its unit amounts and its receipt files unless also used by another cost item, an expense or as a WEG original. Payments remain as expenses. Refused if any approved statement includes this item.',
 		method: 'POST',
 		path: '/cost-items/{id}/delete',
 		scope: 'write',

@@ -108,9 +108,14 @@ export const actions: Actions = {
 		if (amounts === null) {
 			return fail(400, { form: 'item' as const, ...costItemFailure('unknown-unit', values) });
 		}
-		const updated = await updateCostItem(locals.db, context, params.id, input, amounts);
+		const updated = await updateCostItem(locals.db, context, params.id, input, amounts, {
+			protectApproved: form.get('protectApproved') === '1'
+		});
 		if (!updated.ok) {
 			if (updated.reason === 'missing') error(404, costItemMessages.missing);
+			if (updated.reason === 'approved') {
+				error(409, 'Dieser Beleg gehört zu einer freigegebenen Betriebskostenabrechnung.');
+			}
 			return fail(400, { form: 'item' as const, ...costItemFailure(updated.reason, values) });
 		}
 		const receiptError = receipt

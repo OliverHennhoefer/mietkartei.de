@@ -424,6 +424,30 @@ export async function createCostItem(
 }
 
 /**
+ * Match frozen item ids, even after the bill has moved. Split heating bills can also
+ * refer to their original via receiptId. Used inside a write batch so a concurrent
+ * approval cannot slip between a separate preflight and the change.
+ */
+function approvedStatementForItem(db: Database, accountId: string, costItemId: string) {
+	const table = operatingCostStatements;
+	return db
+		.select()
+		.from(table)
+		.where(
+			and(
+				eq(table.accountId, accountId),
+				eq(table.status, 'approved'),
+				sql`exists (
+					select 1 from json_each(${table.result}, '$.items') item
+					where json_extract(item.value, '$.itemId') = ${costItemId}
+						or json_extract(item.value, '$.receiptId') = ${costItemId}
+				)`
+			)
+		)
+		.limit(1);
+}
+
+/**
  * Updates the item. Per-unit amounts belong to a direct key on one property, so they go when
  * the key is no longer direct or the property changes. Receipts move with the item to its new
  * property, so /dokumente files them where the item now is; the link to an insurance policy and
@@ -434,9 +458,11 @@ export async function updateCostItem(
 	context: AuditContext,
 	costItemId: string,
 	input: CostItemInput,
-	amounts?: UnitAmount[]
+	amounts?: UnitAmount[],
+	options?: { protectApproved?: boolean }
 ): Promise<
-	{ ok: true } | { ok: false; reason: CostItemError | 'duplicate-invoice' | 'invoice-supplier' }
+	| { ok: true }
+	| { ok: false; reason: CostItemError | 'duplicate-invoice' | 'invoice-supplier' | 'approved' }
 > {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
@@ -466,8 +492,12 @@ export async function updateCostItem(
 			input.periodStart !== existing.periodStart ||
 			input.periodEnd !== existing.periodEnd ||
 			input.amount !== existing.amount);
+	const approved = options?.protectApproved
+		? approvedStatementForItem(db, accountId, costItemId)
+		: undefined;
 	try {
 		await runBatch(db, [
+			...(approved ? [db.insert(operatingCostStatements).select(approved)] : []),
 			...(moved ? detachSharedReceipts(db, accountId, costItemId) : []),
 			db
 				.update(costItems)
@@ -546,6 +576,7 @@ export async function updateCostItem(
 			)
 		]);
 	} catch (error) {
+		if (approved && (await approved).length) return { ok: false, reason: 'approved' };
 		if (
 			/constraint failed: documents\.account_id, documents\.invoice_key/i.test(
 				String(error) + ' ' + String((error as Error).cause)
@@ -624,28 +655,10 @@ export async function deleteCostItem(
 		return 'deleted';
 	}
 
-	// Match frozen item ids, even after the bill has moved. Split heating bills can also
-	// refer to their original via receiptId. Check in the deletion batch so a concurrent
-	// approval cannot slip between a separate preflight and the receipt deletions.
-	const table = operatingCostStatements;
-	const approved = db
-		.select()
-		.from(table)
-		.where(
-			and(
-				eq(table.accountId, accountId),
-				eq(table.status, 'approved'),
-				sql`exists (
-					select 1 from json_each(${table.result}, '$.items') item
-					where json_extract(item.value, '$.itemId') = ${costItemId}
-						or json_extract(item.value, '$.receiptId') = ${costItemId}
-				)`
-			)
-		)
-		.limit(1);
+	const approved = approvedStatementForItem(db, accountId, costItemId);
 	try {
 		// Like guardDraft, inserting a matching row again aborts the whole batch on its primary key.
-		await runBatch(db, [db.insert(table).select(approved), ...statements]);
+		await runBatch(db, [db.insert(operatingCostStatements).select(approved), ...statements]);
 	} catch (error) {
 		if ((await approved).length) return 'approved';
 		throw error;

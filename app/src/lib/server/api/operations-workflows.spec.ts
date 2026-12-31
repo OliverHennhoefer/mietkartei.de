@@ -229,7 +229,9 @@ describe('workflow tools', () => {
 
 	it('protects the exact cost item and its receipts once included in an approved statement', async () => {
 		const { propertyId } = ids;
+		const otherProperty = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
 		const id = await seedCostItem(db, 'a', propertyId);
+		const sibling = await seedCostItem(db, 'a', propertyId);
 		const storage = memoryStorage();
 		const receipt = await storeDocument(
 			db,
@@ -238,7 +240,7 @@ describe('workflow tools', () => {
 				name: 'Bescheid.pdf',
 				mimeType: 'application/pdf',
 				bytes: new TextEncoder().encode('%PDF-1.4'),
-				links: { costItemId: id, propertyId }
+				links: { costItemIds: [id, sibling], propertyId }
 			},
 			{ storage }
 		);
@@ -258,7 +260,20 @@ describe('workflow tools', () => {
 			code: 'refused',
 			message: expect.stringContaining('freigegeben')
 		});
-		expect(await getCostItem(db, 'a', id)).toMatchObject({ receipts: [{ id: receipt.id }] });
+		await expect(
+			call('update_cost_item', { id, propertyId: otherProperty.propertyId, amount: 99999 })
+		).rejects.toMatchObject({
+			status: 409,
+			code: 'refused',
+			message: expect.stringContaining('freigegeben')
+		});
+		expect(await getCostItem(db, 'a', id)).toMatchObject({
+			propertyId,
+			receipts: [{ id: receipt.id, multipleItems: true }]
+		});
+		expect(await getCostItem(db, 'a', sibling)).toMatchObject({
+			receipts: [{ id: receipt.id, multipleItems: true }]
+		});
 		expect(await listAuditLog(db, 'a')).toEqual(before);
 		// The same period and property are not evidence of inclusion.
 		const later = await seedCostItem(db, 'a', propertyId);
@@ -1035,6 +1050,11 @@ describe('more tools', () => {
 		expect(await listRules(db, 'a')).toMatchObject([
 			{ leaseId: ids.leaseId, contraAccountId: null, direction: 'incoming' }
 		]);
+		await call('update_bank_rule', { id, contraAccountId: account.id });
+		expect(await listRules(db, 'a')).toMatchObject([
+			{ leaseId: null, contraAccountId: account.id, direction: 'both' }
+		]);
+		await call('update_bank_rule', { id, leaseId: ids.leaseId });
 		await call('update_bank_rule', { id, contraAccountId: account.id, direction: 'incoming' });
 		await expect(call('update_bank_rule', { id, direction: 'invalid' })).rejects.toMatchObject({
 			status: 400

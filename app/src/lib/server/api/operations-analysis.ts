@@ -126,7 +126,7 @@ export const analysisOperations: Operation[] = [
 	},
 	{
 		name: 'get_forecast',
-		description: `Returns the Prognose of the next twelve months: expected monthly rent and costs (12-month average including loan payments), rent increases currently due or possible across all leases (Staffel step, Indexmiete via VPI, Vergleichsmiete under Kappungsgrenze) with amount and date, and expected next Betriebskostenabrechnung balances per lease (Nachzahlung or Guthaben). Use get_rent_increase_options for the full legal details of one specific lease. ${AMOUNTS}`,
+		description: `Returns the Prognose of the next twelve months: expected monthly rent and costs (12-month average including loan payments), rent increases currently due or possible across all leases (Staffel step, Indexmiete via VPI, Vergleichsmiete under Kappungsgrenze) with amount and date (currentBaseRent includes parking), and expected next Betriebskostenabrechnung balances per lease (Nachzahlung or Guthaben). Use get_rent_increase_options for the full legal details of one specific lease. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis/forecast',
 		scope: 'read',
@@ -165,7 +165,7 @@ export const analysisOperations: Operation[] = [
 	},
 	{
 		name: 'get_rent_increase_options',
-		description: `Returns what the rent of one lease may do next (Mieterhöhung): the rent valid today, for an Indexmiete the VPI change since the last adjustment and the rent it allows from when, for a Staffelmiete whether the next step may be added, and for a usual lease the Mieterhöhung bis zur ortsüblichen Vergleichsmiete (§ 558 BGB): the earliest date, the Kappungsgrenze over three years and the highest rent it allows. The ortsübliche Vergleichsmiete itself (Mietspiegel) is not known to mietkartei. In rentToday and pending, ${LEASE_RENT} currentBaseRent and newBaseRent include parking. ${AMOUNTS}`,
+		description: `Returns what the rent of one lease may do next (Mieterhöhung): the rent valid today, for an Indexmiete the VPI change since the last adjustment and the rent it allows from when, for a Staffelmiete whether the next step may be added, and for a usual lease the Mieterhöhung bis zur ortsüblichen Vergleichsmiete (§ 558 BGB): the earliest date, the Kappungsgrenze over three years and the highest rent it allows. The ortsübliche Vergleichsmiete itself (Mietspiegel) is not known to mietkartei. In rentToday and pending, ${LEASE_RENT} comparative.capBase and comparative.caps exclude parking, whereas currentBaseRent and newBaseRent include parking. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/rent-increase',
 		scope: 'read',
