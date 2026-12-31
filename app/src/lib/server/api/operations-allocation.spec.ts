@@ -73,7 +73,12 @@ it('limits plans to the exact active rooms, including a signed contract override
 		vacancyPersons: 1
 	};
 	const row = { roomId: first.id, basisPoints: 5000 };
-	for (const shares of [[row], [row, row], [row, { ...row, roomId: 'another' }]])
+	for (const shares of [
+		[row],
+		[row, row],
+		[row, { ...row, roomId: 'another' }],
+		[row, { roomId: second.id, basisPoints: 4000 }]
+	])
 		await expect(run('set_room_plan', { ...plan, shares })).rejects.toMatchObject({ status: 400 });
 	await run('set_room_plan', { ...plan, shares: [row, { ...row, roomId: second.id }] });
 	const { plans } = await run<{ plans: { id: string }[] }>('get_room_allocation', { id });
@@ -90,6 +95,9 @@ it('limits plans to the exact active rooms, including a signed contract override
 		billing: 'contract'
 	};
 	await expect(run('set_room_agreement', rule)).rejects.toMatchObject({ status: 400 });
+	await expect(
+		run('set_room_agreement', { ...rule, costKey: 'plan', validFrom: '2000-01-01' })
+	).rejects.toMatchObject({ status: 400 });
 	const result = await run<{ agreements: { id: string }[] }>('set_room_agreement', {
 		...rule,
 		basisPoints: 4500
@@ -149,10 +157,16 @@ it('reviews room amounts by exact row, rejects stale evidence and approves only 
 		note: 'Einzelabrechnung des Messdiensts',
 		values
 	};
-	for (const bad of [[], [values[0], values[0]], [{ index: 0, value: 1.5 }]]) {
-		await expect(
-			run('set_statement_room_evidence', { ...input, values: bad })
-		).rejects.toMatchObject({ status: 400 });
+	for (const patch of [
+		{ key: 'outdated' },
+		{ basis: 'outdated' },
+		{ values: [] },
+		{ values: [values[0], values[0]] },
+		{ values: [{ index: 0, value: 1.5 }] }
+	]) {
+		await expect(run('set_statement_room_evidence', { ...input, ...patch })).rejects.toMatchObject({
+			status: 400
+		});
 	}
 	expect(await run('set_statement_room_evidence', input)).toMatchObject({ ok: true });
 	await expect(run('set_statement_room_evidence', input)).rejects.toMatchObject({ status: 400 });
