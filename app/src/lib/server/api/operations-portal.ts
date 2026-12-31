@@ -6,7 +6,7 @@ import { recordAgreement } from '../instalments';
 import { ledgerChanged } from '../lease-ledger';
 import { findLeaseRow } from '../leases';
 import { listPortalStatements, replyToInquiry, setReceiptShared } from '../portal-statements';
-import { reminderStateWithReview } from '../reminders';
+import { instalmentState } from '../reminders';
 import { listDamageReports, listMeterReports, portalLink } from '../tenant-portal';
 import { auditContextOf } from './audit';
 import { ApiError } from './errors';
@@ -64,7 +64,7 @@ export const portalOperations: Operation[] = [
 		input: schema({ id: leaseId }, ['id']),
 		async run(context, input) {
 			const { id } = await lease(context, input);
-			const { instalments, state } = await reminderStateWithReview(
+			const { instalments, state } = await instalmentState(
 				context.db,
 				context.caller.user.accountId,
 				id

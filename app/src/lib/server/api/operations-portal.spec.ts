@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiCaller } from '../api-keys';
+import * as rates from '../base-rate';
 import type { Database } from '../db';
 import { bankAccounts, bankTransactions, payments } from '../db/schema';
 import { managerA, ownerA, seedLease, seedUnit, testDatabase } from '../testing';
@@ -35,12 +36,15 @@ beforeEach(async () => {
 	});
 });
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
 
 describe('instalments and tenant portal', () => {
 	it('checks agreed terms, confirmation and revision and makes the remainder due when ended', async () => {
+		const refresh = vi.spyOn(rates, 'currentBaseRates');
 		const before = await read();
+		expect(refresh).not.toHaveBeenCalled();
 		expect(before).toMatchObject({
 			candidate: { rentMonth: '2026-01', amount: 80000 },
 			agreements: [],

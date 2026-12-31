@@ -87,18 +87,13 @@ export type ReminderState = {
 	baseRates: Omit<BaseRateState, 'rates'> & { latest: { validFrom: IsoDate; rate: number } | null };
 };
 
-/** The open items of a lease on `asOf` with its letters and full bank review, for the Mietkonto tab. */
-export async function reminderStateWithReview(
+export async function instalmentState(
 	db: Database,
 	accountId: string,
 	leaseId: string,
 	asOf: IsoDate = today()
 ) {
-	const [ledger, reminders, baseRates] = await Promise.all([
-		leaseLedger(db, accountId, leaseId, asOf),
-		listReminders(db, accountId, leaseId),
-		currentBaseRates(db, asOf)
-	]);
+	const ledger = await leaseLedger(db, accountId, leaseId, asOf);
 	const { items, candidate, instalmentReview, instalmentActive } = ledger.at(asOf);
 	const bankReview = await reminderBankReview(db, accountId, leaseId, items, asOf);
 	const pendingPayments: PendingPayment[] =
@@ -108,7 +103,6 @@ export async function reminderStateWithReview(
 			amount,
 			source
 		})) ?? [];
-	const current = currentReminders(reminders, items[0]?.dueDate ?? null);
 	return {
 		instalments: { candidate, agreements: ledger.agreements, revision: ledger.revision },
 		state: {
@@ -116,7 +110,30 @@ export async function reminderStateWithReview(
 			...(instalmentActive && { instalmentActive }),
 			items,
 			pendingPayments,
-			overdue: items.reduce((sum, item) => sum + item.open, 0),
+			overdue: items.reduce((sum, item) => sum + item.open, 0)
+		},
+		bankReview
+	};
+}
+
+/** The open items of a lease on `asOf` with its letters and full bank review, for the Mietkonto tab. */
+export async function reminderStateWithReview(
+	db: Database,
+	accountId: string,
+	leaseId: string,
+	asOf: IsoDate = today()
+) {
+	const [review, reminders, baseRates] = await Promise.all([
+		instalmentState(db, accountId, leaseId, asOf),
+		listReminders(db, accountId, leaseId),
+		currentBaseRates(db, asOf)
+	]);
+	const { items } = review.state;
+	const current = currentReminders(reminders, items[0]?.dueDate ?? null);
+	return {
+		...review,
+		state: {
+			...review.state,
 			reminders,
 			current,
 			suggestedLevel: nextLevel(current),
@@ -126,8 +143,7 @@ export async function reminderStateWithReview(
 				error: baseRates.error,
 				latest: baseRates.rates.at(-1) ?? null
 			}
-		} satisfies ReminderState,
-		bankReview
+		} satisfies ReminderState
 	};
 }
 
