@@ -43,7 +43,7 @@ Hier brauchst du keinen Schlüssel. Du trägst nur die Adresse ein und meldest d
 1. Füge in den Einstellungen deines Assistenten einen eigenen Connector hinzu. Bei Claude heißt das **Einstellungen → Connectors → Eigenen Connector hinzufügen**. Bei ChatGPT findest du es unter den Apps bzw. Connectors, je nach Tarif mit eingeschaltetem Entwicklermodus.
 2. Gib als Adresse `https://app.mietkartei.de/mcp` ein. Weitere Angaben wie eine Client-ID brauchst du nicht.
 3. Beim Verbinden öffnet sich mietkartei. Melde dich an, falls nötig. Danach siehst du, welche App zugreifen möchte und wohin es danach weitergeht.
-4. Wähle die Rechte (**Nur lesen** oder **Lesen und schreiben**) und klicke auf **Erlauben**.
+4. Wähle die [Rechte](#was-der-assistent-darf) und klicke auf **Erlauben**.
 
 Die Verbindung erscheint danach unter **Einstellungen → KI-Assistenten → Verbundene Apps**. Dort trennst du sie auch wieder. Nutzt die App die Verbindung 90 Tage lang nicht, endet sie von selbst.
 
@@ -52,7 +52,7 @@ Die Verbindung erscheint danach unter **Einstellungen → KI-Assistenten → Ver
 Claude Code, Claude Desktop, Cursor und eigene Programme melden sich mit einem API-Schlüssel an. Den legst du in mietkartei unter **Einstellungen → KI-Assistenten** mit **Neuer Schlüssel** an:
 
 1. Gib dem Schlüssel einen Namen, an dem du ihn wiedererkennst, etwa „Claude auf dem Laptop“.
-2. Wähle die Rechte: **Nur lesen** reicht für Fragen. **Lesen und schreiben** braucht es, wenn der Assistent auch etwas eintragen soll.
+2. Wähle die [Rechte](#was-der-assistent-darf). Für Fragen reicht **Nur lesen**.
 3. Wähle, wie lange der Schlüssel gilt (30, 90 oder 365 Tage).
 4. Kopiere den Schlüssel sofort. Er beginnt mit `mk_` und wird nur dieses eine Mal angezeigt.
 
@@ -90,7 +90,20 @@ Danach startest du den Client neu.
 
 ## Was der Assistent darf
 
-Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht alle Daten deines Kontos, auch die persönlichen Daten deiner Mieter. Gib ihn nur Programmen, denen du vertraust.
+Alle Rechte umfassen die Fachdaten deines Kontos einschließlich der persönlichen Daten deiner Mieter. Vertraue sie nur Programmen an, die du kennst. Wähle genau ein Profil für den jeweiligen Schlüssel oder die App.
+
+| Rechte | Was das Profil erlaubt |
+| --- | --- |
+| Nur lesen (`read`) | Fachdaten abfragen, einschließlich zugeordneter Dokumente |
+| Lesen und erfassen (`capture`) | Zusätzlich Aufgaben, Belege, Ausgaben, Zählerstände und Dokumente erfassen sowie Aufgaben erledigen |
+| Lesen und buchen (`finance`) | Zusätzlich Zahlungen und Kautionen buchen und Bankumsätze zuordnen |
+| Lesen und schreiben (`write`) | Fachdaten anlegen, bearbeiten und löschen, Buchungen vornehmen und Links erneuern |
+| Lesen und Konto verwalten (`manage`) | Als Inhaber den Absender ändern, Benachrichtigungszeiten setzen, Kalender-Links ersetzen oder widerrufen, Zugänge einsehen, Rollen ändern und Einladungen widerrufen |
+| Lesen und Daten exportieren (`export`) | Als Inhaber über `GET /api/v1/exports/account` eine vollständige ZIP-Sicherung einschließlich aller Dokumente herunterladen. Dieses Profil gibt es nur für API-Schlüssel. |
+
+Verwaltung und Gesamtexport musst du separat freigeben. Vorhandene Schreibschlüssel behalten ihre bisherigen Rechte. Ein Wechsel der Benutzerrolle begrenzt auch bereits ausgestellte Schlüssel. Die Berechtigungen des Chats in der App bleiben davon unabhängig.
+
+Mit `get_account_settings` liest du den Absender und die persönlichen Einstellungen für Hinweise und Kalender. Die Antwort enthält keine gespeicherten Zugangslinks oder Schlüssel. `list_account_access` zeigt die Mitglieder und offenen Einladungen. Bestätige eine Rollenänderung, einen Widerruf oder den Ersatz des Kalender-Links vor dem Aufruf ausdrücklich. Übermittle erst dann `confirm: true`.
 
 **Lesen** kann der Assistent Objekte und Einheiten, Mieter, Mietverträge mit Mietänderungen, Übergabeprotokollen, Kaution und Kautionsabrechnung, das Mietkonto jedes Vertrags, Salden und Rückstände, den Mahnstand mit Verzugszinsen, Belege, Kostenarten und Umlageschlüssel (inkl. eigener Anteile), Betriebskostenabrechnungen, Hausgeldabrechnungen von Eigentumswohnungen, Ausgaben, Bankkonten und Bankumsätze mit dem Zuordnungsvorschlag, Zähler mit allen Zählerständen, Dienstleister, Dokumente mit ihrer Zuordnung, das Protokoll der letzten Änderungen, die Auswertung mit Rendite und Cashflow, der Prognose und dem Nebenkosten-Vergleich, einen Vergleich der Mietverträge (was jeder Mieter gezahlt und an Kosten verursacht hat, mit Rückstand und Mahnungen), was die Miete eines Vertrags als Nächstes darf (Index, Staffel, Kappungsgrenze), die [Steuerübersicht](steuer.md) je Objekt und Jahr, Fristen und Aufgaben. Zu jeder gesetzlichen Frist nennt mietkartei die Rechtsgrundlage, und den Wortlaut der Paragraphen, die mietkartei anwendet (Mietrecht des BGB, Betriebskostenverordnung, Heizkostenverordnung, CO2-Kostenaufteilungsgesetz und einzelne Paragraphen des EStG), liest der Assistent in der aktuellen Fassung von [gesetze-im-internet.de](https://www.gesetze-im-internet.de/). So zitiert er das Gesetz statt aus dem Gedächtnis. Eine Rechtsberatung ersetzt das nicht.
 
@@ -120,7 +133,7 @@ Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei.
 
 Passt ein offener Bankumsatz zum Rückstand, stoppt mietkartei die Zahlungserinnerung oder Mahnung auch über die API. [Prüfe den Eingang im Mietkonto](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung). Nur dort kannst du begründen, warum du das Schreiben trotz offener Treffer erstellst.
 
-Der Assistent kann [Übergabeprotokolle](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe) zum Mietvertrag lesen. Anlegen und bearbeiten kannst du sie nur in der App. Auch Konto, Einstellungen, Zugänge, Abo, das Einrichten des Bankabrufs und die Datenübernahme aus Dateien bleiben der App vorbehalten.
+Der Assistent kann [Übergabeprotokolle](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe) zum Mietvertrag lesen. Anlegen und bearbeiten kannst du sie nur in der App. Passwort, zweiter Faktor, Inhaberwechsel, Abo, Bankverbindung und das Einspielen einer Sicherung bleiben in der App.
 
 Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Bei allem anderen schaut der Assistent nach einem Fehler besser erst nach, ob der Eintrag schon da ist. Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
 
@@ -128,7 +141,7 @@ Löschen kann der Assistent nur, was du auch in mietkartei löschen kannst, also
 
 Außerdem gilt:
 
-- Hast du als Mitverwalter nur **Lesezugriff** auf ein Konto, darf auch der Assistent nur lesen, egal welche Rechte du beim Anlegen gewählt hast.
+- Wechselt deine Rolle im Konto auf **Lesezugriff**, widerruft mietkartei deine Schlüssel und trennt verbundene Apps mit weitergehenden Rechten. Reine Lesezugänge bleiben bestehen. Auch wenn du später wieder schreiben darfst, musst du Schreibzugriffe neu einrichten.
 - Läuft dein Testzeitraum ohne Abo ab, ist das Konto schreibgeschützt, auch für den Assistenten.
 - Änderst du dein Passwort, werden alle deine Schlüssel widerrufen und alle Apps getrennt. Einzelne Schlüssel und Apps widerrufst du unter **Einstellungen → KI-Assistenten**.
 
@@ -155,7 +168,7 @@ Dieselben Daten gibt es auch als REST-API unter `https://app.mietkartei.de/api/v
 curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 ```
 
-`GET /api/v1` listet alle Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
+`GET /api/v1` listet die für dein Profil verfügbaren Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
 
 Bei Dienstleistern, Gegenkonten und Bankregeln enthält die Antwort auf eine Änderung immer `ok` und die `id` des betroffenen Eintrags. So kannst du etwa mit `POST /api/v1/contra-accounts` ein Gegenkonto anlegen und `data.id` direkt als `contraAccountId` für eine Bankregel verwenden. Unter `outputSchema` findest du die garantierten Antwortfelder dieser Endpunkte, auch in der Werkzeugliste von MCP.
 

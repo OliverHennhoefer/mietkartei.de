@@ -1,3 +1,4 @@
+import { allowedScopes, effectiveScope, auditScopeLabels } from '../api-scopes';
 import { and, eq, lt, notExists } from 'drizzle-orm';
 import { toBase64Url } from '../encoding';
 import { API_KEY_PREFIX } from './api-keys';
@@ -27,7 +28,13 @@ const UNUSED_CLIENT_LIFETIME = DAY;
 /** Refresh tokens start with this; access tokens are API keys and start with mk_. */
 const REFRESH_PREFIX = 'mkr_';
 
-export const OAUTH_SCOPES: readonly ApiKeyScope[] = ['read', 'write'];
+export const OAUTH_SCOPES: readonly ApiKeyScope[] = [
+	'read',
+	'capture',
+	'finance',
+	'write',
+	'manage'
+];
 
 /** Where the MCP server lives, the resource the tokens are for. */
 export function resourceOf(origin: string): string {
@@ -182,9 +189,13 @@ export function redirectWith(
 	return url.toString();
 }
 
-/** The scope parameter as one of ours: write when asked for, otherwise read. */
+/** Choose a single grant. Administration always needs an explicit choice on the consent form. */
 function requestedScope(value: string | null): ApiKeyScope {
-	return value?.split(' ').includes('write') ? 'write' : 'read';
+	const asked = value?.split(' ') ?? [];
+	if (asked.includes('write')) return 'write';
+	if (asked.includes('finance')) return 'finance';
+	if (asked.includes('capture')) return 'capture';
+	return 'read';
 }
 
 export async function checkAuthorizationRequest(
@@ -237,7 +248,7 @@ export async function checkAuthorizationRequest(
 
 /** The scopes a user may grant: viewers only read. */
 export function grantableScopes(user: SessionUser): ApiKeyScope[] {
-	return user.role === 'viewer' ? ['read'] : ['read', 'write'];
+	return allowedScopes(user.role).filter((scope) => OAUTH_SCOPES.includes(scope));
 }
 
 /** Approves the request for the user and returns the URI that brings the code to the app. */
@@ -290,8 +301,6 @@ async function challengeOf(verifier: string): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
 	return toBase64Url(new Uint8Array(digest));
 }
-
-const scopeLabels: Record<ApiKeyScope, string> = { read: 'Lesen', write: 'Lesen und Schreiben' };
 
 async function newTokens(now: number) {
 	const accessToken = `${API_KEY_PREFIX}${generateToken()}`;
@@ -366,7 +375,7 @@ async function exchangeCode(
 		.innerJoin(oauthClients, eq(oauthClients.id, code.clientId))
 		.where(and(eq(memberships.userId, code.userId), eq(memberships.accountId, code.accountId)));
 	if (!row) throw invalidGrant('The user or the client no longer exists.');
-	const scope = row.role === 'viewer' ? 'read' : code.scope;
+	const scope = effectiveScope(row.role, code.scope);
 	const tokens = await newTokens(now);
 	const id = crypto.randomUUID();
 	await runBatch(db, [
@@ -385,7 +394,7 @@ async function exchangeCode(
 			'api_key',
 			id,
 			'create',
-			`„${row.client}“ verbunden (${scopeLabels[scope]})`
+			`„${row.client}“ verbunden (${auditScopeLabels[scope]})`
 		)
 	]);
 	return tokenResponse(tokens.accessToken, tokens.refreshToken, scope);
@@ -394,7 +403,20 @@ async function exchangeCode(
 async function refresh(db: Database, form: URLSearchParams, now: number): Promise<TokenResponse> {
 	const refreshHash = await hashToken(required(form, 'refresh_token'));
 	const clientId = form.get('client_id');
-	const [grant] = await db.select().from(apiKeys).where(eq(apiKeys.refreshHash, refreshHash));
+	const [grant] = await db
+		.select({
+			id: apiKeys.id,
+			clientId: apiKeys.clientId,
+			expiresAt: apiKeys.expiresAt,
+			scope: apiKeys.scope,
+			role: memberships.role
+		})
+		.from(apiKeys)
+		.innerJoin(
+			memberships,
+			and(eq(memberships.userId, apiKeys.userId), eq(memberships.accountId, apiKeys.accountId))
+		)
+		.where(eq(apiKeys.refreshHash, refreshHash));
 	if (!grant || grant.expiresAt.getTime() <= now) {
 		throw invalidGrant('The refresh token is unknown, revoked or expired.');
 	}
@@ -405,7 +427,7 @@ async function refresh(db: Database, form: URLSearchParams, now: number): Promis
 	const tokens = await newTokens(now);
 	const [updated] = await db
 		.update(apiKeys)
-		.set(tokens.row)
+		.set({ ...tokens.row, scope: effectiveScope(grant.role, grant.scope) })
 		.where(and(eq(apiKeys.id, grant.id), eq(apiKeys.refreshHash, refreshHash)))
 		.returning({ scope: apiKeys.scope });
 	if (!updated) throw invalidGrant('The refresh token was used already.');

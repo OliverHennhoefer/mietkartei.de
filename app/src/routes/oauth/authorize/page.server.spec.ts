@@ -33,7 +33,12 @@ describe('load', () => {
 	it('shows the app, where it returns to and the scopes the user may grant', async () => {
 		const event = routeEvent(db, { url }) as never as { locals: App.Locals };
 		expect(await outcome(() => load(event as never))).toEqual({
-			data: { client: 'Claude', host: 'claude.ai', scopes: ['read', 'write'], scope: 'write' }
+			data: {
+				client: 'Claude',
+				host: 'claude.ai',
+				scopes: ['read', 'capture', 'finance', 'write', 'manage'],
+				scope: 'write'
+			}
 		});
 		expect(event.locals.formRedirectOrigin).toBe('https://claude.ai');
 		const viewer = { ...ownerA, role: 'viewer' as const };
@@ -77,7 +82,7 @@ describe('answer', () => {
 		expect(await listConnectedApps(db, contextA)).toEqual([]);
 	});
 
-	it('refuses invalid requests and visitors', async () => {
+	it('refuses invalid requests, forged scopes and visitors', async () => {
 		expect(await answer({ decision: 'approve' }, '/oauth/authorize')).toMatchObject({
 			error: 400
 		});
@@ -87,5 +92,15 @@ describe('answer', () => {
 		);
 		expect(unsupported).toMatchObject({ error: 400 });
 		expect(await answer({ decision: 'approve' }, url, null)).toMatchObject({ error: 401 });
+		expect(await answer({ decision: 'approve', scope: 'export' })).toMatchObject({ error: 400 });
+		expect(await answer({ decision: 'approve', scope: 'unknown' })).toMatchObject({ error: 400 });
+		const manager = { ...ownerA, role: 'manager' as const };
+		expect(
+			await outcome(() =>
+				actions.default(
+					routeEvent(db, { url, form: { decision: 'approve', scope: 'manage' }, user: manager })
+				)
+			)
+		).toMatchObject({ error: 400 });
 	});
 });

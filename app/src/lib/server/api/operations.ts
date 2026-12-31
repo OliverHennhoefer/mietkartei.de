@@ -99,6 +99,7 @@ import { costItemMessages } from '../../forms/operating-costs';
 import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
+import { settingsOperations } from './operations-settings';
 import { ApiError } from './errors';
 import { schema, type InputObject, type InputSchema } from './input';
 import { LEASE_RENT, rentForApi } from './lease-rent';
@@ -115,7 +116,9 @@ import { analysisOperations, requireProperty } from './operations-analysis';
 // item, an expense, a meter reading, the assignment of a bank transaction and a document. All
 // other writes use a shared record command or run the form action of their page,
 // so that the API changes what the app changes, with the same checks. Account, settings, access,
-// subscription and the bank connection stay with the app.
+// and data exports have separate permissions. Subscription changes stay in the app.
+
+export { permits } from './permissions';
 
 export type ApiContext = {
 	db: Database;
@@ -136,6 +139,8 @@ export type Operation = {
 	path: string;
 	/** The scope a key needs: write keys may also read. */
 	scope: ApiKeyScope;
+	/** Restricted to the current account owner, even with an otherwise sufficient grant. */
+	ownerOnly?: boolean;
 	/** Changes nothing; MCP clients may call it without asking. */
 	readOnly: boolean;
 	/** May remove something, such as the links assign_document replaces; MCP clients ask first. */
@@ -2009,16 +2014,12 @@ export const operations: Operation[] = [
 	},
 	...readOperations,
 	...analysisOperations,
+	...settingsOperations,
 	...recordOperations,
 	...workflowOperations
 ];
 
 export const operationByName = new Map(operations.map((operation) => [operation.name, operation]));
-
-/** May the caller run the operation? A write key may do everything a read key may. */
-export function permits(caller: ApiCaller, operation: Operation): boolean {
-	return operation.scope === 'read' || caller.scope === 'write';
-}
 
 /**
  * JSON for a result: dates as ISO strings, without undefined fields and without the account id,

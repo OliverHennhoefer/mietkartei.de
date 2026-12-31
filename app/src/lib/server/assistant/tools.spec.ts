@@ -153,7 +153,7 @@ describe('chat tools', () => {
 	});
 
 	it('offers every reading tool on its own, with an input schema every provider takes', async () => {
-		const tools = chatTools('read');
+		const tools = chatTools('read', 'owner');
 		const profitability = tools.find((tool) => tool.name === 'get_lease_profitability')!;
 		expect(profitability.parameters).toMatchObject({
 			type: 'object',

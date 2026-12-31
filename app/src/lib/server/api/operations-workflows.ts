@@ -301,6 +301,7 @@ const ledgerOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'create_tenant_portal_link',
+		destructive: true,
 		description: `Creates the link to the Mieterportal of a lease, where tenants see shared documents and report meter readings and damage. Returns linkUrl and replaces any earlier link. Refused after the last day of access, ${PORTAL_MONTHS_AFTER_END} months after the lease ends.`,
 		path: '/leases/{id}/portal',
 		fields: { id: leaseId },
@@ -1351,8 +1352,9 @@ const lettingOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'create_booking_link',
+		destructive: true,
 		description:
-			'Creates the public link where interested parties book a viewing slot. Answers bookingUrl.',
+			'Creates the public link where interested parties book a viewing slot. Replaces the previous link and returns bookingUrl once.',
 		path: '/lettings/{id}/booking-link',
 		fields: { id: id('letting') },
 		required: ['id'],
@@ -1422,8 +1424,9 @@ const lettingOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'create_self_disclosure_link',
+		destructive: true,
 		description:
-			'Creates the link where an applicant fills in the Mieterselbstauskunft. Answers linkUrl and when it expires.',
+			'Creates the link where an applicant fills in the Mieterselbstauskunft. Replaces the previous link and returns linkUrl once with its expiry.',
 		path: '/applicants/{id}/disclosure-link',
 		fields: applicantKeys,
 		required: ['id', 'lettingId'],
@@ -1446,6 +1449,7 @@ const lettingOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'accept_applicant',
+		destructive: true,
 		description:
 			'Gives an applicant the Zusage: the others are closed, the persons moving in become tenants, and the answer names the tenantIds and unitId for create_lease with the letting’s terms.',
 		path: '/applicants/{id}/accept',

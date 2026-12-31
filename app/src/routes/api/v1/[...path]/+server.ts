@@ -1,3 +1,4 @@
+import type { ApiCaller } from '#lib/server/api-keys.ts';
 import { json } from '@sveltejs/kit';
 import { ApiError, operations, permits, type Operation } from '#lib/server/api/operations.ts';
 import {
@@ -39,13 +40,16 @@ function match(
 }
 
 /** The operations as a table of contents, for people writing a client. */
-function index() {
+function index(caller: ApiCaller) {
+	const listed = restOperations.filter((operation) => permits(caller, operation));
 	return {
-		operations: restOperations.map((operation) => ({
+		scope: caller.scope,
+		operations: listed.map((operation) => ({
 			method: operation.method,
 			path: `/api/v1${operation.path}`,
 			tool: operation.restOnly ? undefined : operation.name,
 			scope: operation.scope,
+			destructive: operation.destructive ?? false,
 			body: operation.method === 'GET' ? undefined : operation.multipart ? 'multipart' : 'json',
 			description: operation.description,
 			input: operation.input,
@@ -58,7 +62,8 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 	try {
 		const caller = await authenticateRequest(locals.db, request, getClientAddress());
 		const path = `/${params.path}`.replace(/\/$/, '');
-		if (path === '' && request.method === 'GET') return json(index());
+		if (path === '' && request.method === 'GET')
+			return json(index(caller), { headers: { 'cache-control': 'private, no-store' } });
 		const found = match(request.method, path);
 		if (!found) {
 			const known = routes.some((route) => route.pattern.test(path));
@@ -68,7 +73,7 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 		}
 		// Before reading an upload of up to 10 MB that a read key may not send anyway.
 		if (!permits(caller, found.operation)) {
-			throw new ApiError(403, 'forbidden', 'This API key may only read.');
+			throw new ApiError(403, 'forbidden', 'This API key does not permit this operation.');
 		}
 		let input: Record<string, unknown>;
 		let fromText: boolean;
