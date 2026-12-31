@@ -86,9 +86,15 @@ describe('behgCost and behgHint', () => {
 		expect(behgHint(2026, 2000)).toContain('55 bis 65 € je Tonne (Versteigerung)');
 	});
 
-	it('has nothing for a year without a price or without emissions', () => {
-		expect(behgCost(2020, 1000)).toBeNull();
+	it('points to the invoice when a new year has no reference price', () => {
 		expect(behgCost(2027, 1000)).toBeNull();
+		expect(behgHint(2027, 1000)).toContain('Für 2027 ist kein CO₂-Vergleichspreis hinterlegt.');
+	});
+
+	it('shows no estimate for an incomplete year or missing emissions', () => {
+		expect(behgCost(2020, 1000)).toBeNull();
+		expect(behgHint(202, 1000)).toBeNull();
+		expect(behgHint(2027, 0)).toBeNull();
 		expect(behgCost(2025, 0)).toBeNull();
 		expect(behgHint(2025, Number.NaN)).toBeNull();
 	});

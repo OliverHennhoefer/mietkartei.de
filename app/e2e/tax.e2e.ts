@@ -253,3 +253,16 @@ test('splits a shared repair once, carries the rental part forward and can undo 
 	await expect(costs).toContainText('6.000,00 €');
 	await expect(plan).toHaveCount(0);
 });
+
+test('distinguishes the selected tax year from the form behind the line numbers', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request);
+	await page.goto(`/objekte/${propertyId}/steuer?jahr=2026`);
+	await expect(page.getByText('Die Zeilennummern folgen dem Vordruck 2025.')).toBeVisible();
+	await expect(
+		page.getByText('Gleiche sie beim Übertragen mit der Anlage V 2026 ab.')
+	).toBeVisible();
+	await page.goto(`/objekte/${propertyId}/steuer?jahr=2025`);
+	await expect(page.getByText('Gleiche sie beim Übertragen')).toHaveCount(0);
+});

@@ -60,6 +60,13 @@ const fields = {
 };
 
 describe('bank/gegenkonten', () => {
+	it('keeps an older bookmarked year in the shortcut list', async () => {
+		const page = await run(loadContra, { url: '/bank/gegenkonten?jahr=2020' });
+		expect(page).toMatchObject({
+			data: { year: 2020, years: expect.arrayContaining([2020]) }
+		});
+	});
+
 	it('creates, refuses, edits and deletes a Gegenkonto', async () => {
 		expect(await run(contraActions.create, { form: fields })).toEqual({ data: { created: true } });
 		expect(

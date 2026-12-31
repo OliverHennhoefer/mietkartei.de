@@ -120,8 +120,11 @@ export function behgCost(
 
 /** The line under the CO₂ cost field: what the emissions of the year cost at the BEHG price. */
 export function behgHint(year: number, co2Kg: number): string | null {
+	if (!(co2Kg > 0) || !Number.isInteger(year) || year < 2021 || year > 9999) return null;
 	const cost = behgCost(year, co2Kg);
-	if (!cost) return null;
+	if (!cost) {
+		return `Für ${year} ist kein CO₂-Vergleichspreis hinterlegt. Übernimm die CO₂-Kosten aus der Rechnung.`;
+	}
 	const kg = `${formatNumber(co2Kg, 1)} kg`;
 	if (cost.minPrice === cost.maxPrice) {
 		return (

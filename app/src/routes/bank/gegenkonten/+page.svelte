@@ -45,6 +45,9 @@
 	const kinds = Object.entries(contraAccountKindLabels);
 	// Opened from a bank transaction: ?art= picks the kind, ?return= leads back to the transaction.
 	const backTo = $derived(returnPath(page.url.searchParams.get('return')));
+	const list = $derived(
+		page.url.searchParams.has('jahr') ? `/bank/gegenkonten?jahr=${data.year}` : '/bank/gegenkonten'
+	);
 	const presetKind = $derived(
 		kinds.some(([kind]) => kind === page.url.searchParams.get('art'))
 			? page.url.searchParams.get('art')!
@@ -123,7 +126,9 @@
 					<tr>
 						<td class="number">{row.number ?? '–'}</td>
 						<td>
-							<a href="?bearbeiten={row.id}" data-sveltekit-reset="false">{row.name}</a>
+							<a href="?jahr={data.year}&bearbeiten={row.id}" data-sveltekit-reset="false"
+								>{row.name}</a
+							>
 						</td>
 						<td>{detail(row)}</td>
 						<td>{row.propertyId ? (propertyNames.get(row.propertyId) ?? '–') : 'alle'}</td>
@@ -154,7 +159,7 @@
 		title="Gegenkonto anlegen"
 		action="?/create"
 		submitLabel="Gegenkonto anlegen"
-		close={backTo ?? '/bank/gegenkonten'}
+		close={backTo ?? list}
 		onsaved={() => (created = true)}
 	>
 		{#if backTo}
@@ -233,7 +238,7 @@
 				? `${data.editing.number} ${data.editing.name}`
 				: data.editing
 						.name}“ löschen? Was darauf gebucht ist, bleibt gebucht, nur ohne Gegenkonto. Regeln auf dieses Konto werden gelöscht."
-			close="/bank/gegenkonten"
+			close={list}
 		>
 			<input type="hidden" name="id" value={data.editing.id} />
 			{@render fields(editValues, editRefused?.errors)}
