@@ -91,17 +91,20 @@ describe('betriebskosten', () => {
 						propertyId: other.propertyId,
 						label: '2025',
 						action: 'Beleg erfassen',
+						opensDialog: false,
 						href: `/betriebskosten/belege/neu?property=${other.propertyId}&from=2025-01-01&to=2025-12-31`
 					}),
 					expect.objectContaining({
 						propertyId,
 						label: '01.01.2025 – 30.06.2025',
 						action: 'Entwurf erstellen',
+						opensDialog: true,
 						href: `/betriebskosten?objekt=${propertyId}&von=2025-01-01&bis=2025-06-30&neu`
 					}),
 					expect.objectContaining({
 						propertyId,
 						action: 'Entwurf öffnen',
+						opensDialog: false,
 						href: created.redirect
 					})
 				])

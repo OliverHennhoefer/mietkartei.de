@@ -39,6 +39,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				propertyId,
 				name: property.name,
 				label: periodLabel(start, end),
+				opensDialog: !draft && !needsReceipt,
 				href: needsReceipt
 					? `/betriebskosten/belege/neu?property=${propertyId}&from=${start}&to=${end}`
 					: href,

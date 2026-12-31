@@ -72,8 +72,10 @@
 					{:else}
 						<span>Fällig bis {formatDate(deadline.date)}</span>
 					{/if}
-					<a aria-describedby="due-{i}" href={deadline.href} data-sveltekit-reset="false"
-						>{deadline.action}</a
+					<a
+						aria-describedby="due-{i}"
+						href={deadline.href}
+						data-sveltekit-reset={deadline.opensDialog ? 'false' : undefined}>{deadline.action}</a
 					>
 				</li>
 			{/each}

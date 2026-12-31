@@ -104,6 +104,31 @@ test('keeps the property and period from an overdue statement through receipt an
 	await expect(due.getByRole('link', { name: 'Entwurf öffnen' })).toHaveAttribute('href', draft);
 });
 
+test('opens the first receipt at the top after scrolling through overdue statements', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	// A long lease puts this period in the middle of the list, away from both scroll limits.
+	const year = Number(berlinToday().slice(0, 4)) - 10;
+	const name = `Fristenhaus ${crypto.randomUUID().slice(0, 8)}`;
+	const { propertyId } = await seedLease(page.request, {
+		property: { name },
+		lease: { startDate: `${year - 15}-01-01` }
+	});
+	await page.goto('/betriebskosten');
+	await page.waitForLoadState('networkidle');
+	const link = page
+		.getByRole('listitem')
+		.filter({ hasText: `${name} · ${year}` })
+		.getByRole('link', { name: 'Beleg erfassen' });
+	await link.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+	expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+	await link.click();
+	const property = page.getByRole('combobox', { name: 'Objekt', exact: true });
+	await expect(property).toHaveValue(propertyId);
+	await expect(property).toBeInViewport({ ratio: 1 });
+});
+
 test('opens the actual deadline period and keeps its property when the first bill is missing', async ({
 	page
 }) => {
