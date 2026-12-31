@@ -57,7 +57,7 @@ flowchart LR
 | --- | --- |
 | Correct amounts | Amounts are integer cents. The rules are pure functions, tested on their own, and some of them are [checked against a formal model](../verification/README.md). |
 | Data survives | Migrations keep every row and value. CI replays them on filled databases, see [MIGRATIONS.md](MIGRATIONS.md). |
-| Privacy | Every row belongs to an account, and every query filters by it. |
+| Privacy | Queries scope rental data to the current account, directly or through a parent record. |
 | Simple to host | One process with one SQLite file, documents as files next to it, no separate worker, queue or cache. |
 | One set of rules | Forms, REST API, MCP server and chat assistant go through the same code when they write. |
 
@@ -140,7 +140,7 @@ A draft stores no result. [Approval](../app/src/lib/server/statements.ts) stores
 
 Neither runtime can call into the app from outside a request. [`server.js`](../app/server.js) (timer) and [`worker.js`](../app/worker.js) (cron trigger) therefore post to `/api/jobs` every hour, with a token that never leaves the process. Each job runs on its own, so one failure does not hold back the others.
 
-Values from outside such as the consumer price index have no job. They are fetched when a page needs them and the last attempt is old enough.
+Pages can trigger a refresh of shared public data such as the consumer price index. The app records the last attempt to avoid repeated requests. See [the hourly job handler](../app/src/routes/api/jobs/+server.ts) for the tasks that also run without a page visit.
 
 ## 7. Deployment
 
@@ -163,7 +163,7 @@ Guides: [self-hosting for users](../docs/selbst-hosten.md) (German), [small serv
 
 ## 8. Cross-cutting concepts
 
-- **Accounts.** Every table with a landlord's data has an `accountId`. Commands take it from the session or the API key, never from the input. The test fixtures contain a second account whose only purpose is to show that nothing leaks.
+- **Accounts.** Commands get the current `accountId` from the session or API key. Most tables with rental data store it directly. For a link such as `lease_tenants`, check the account of the linked records. Public reference data such as the consumer price index is shared across accounts. Tests use a second account to check isolation.
 - **Roles.** Owner, manager and viewer. The hook refuses writes by viewers in one place. What only the owner may do is checked with `requireOwner`.
 - **Money and dates.** Integer euro cents and `YYYY-MM-DD` strings. Splitting an amount goes through [`money.ts`](../app/src/lib/money.ts), so that the parts add up to the whole.
 - **Writing.** Changes of several statements go through [`runBatch`](../app/src/lib/server/db/batch.ts), long lists through the chunk helpers next to it.
