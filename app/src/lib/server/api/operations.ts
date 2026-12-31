@@ -73,7 +73,6 @@ import {
 	ensureDefaults,
 	getCategoryForProperty,
 	getCostItem,
-	getKey,
 	listCategories,
 	costItemPayments,
 	linkPayments,
@@ -95,7 +94,12 @@ import { expenseCategoryLabels } from '../../labels';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
 import { costItemMessages } from '../../forms/operating-costs';
-import { heatingFields, unitAmountsField, unitAmountsOf } from './cost-item-amounts';
+import {
+	heatingFields,
+	unitAmountsField,
+	unitAmountsOf,
+	validateHeatingFigures
+} from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
@@ -1299,18 +1303,7 @@ export const operations: Operation[] = [
 			]);
 			if (!property) notFound('Property');
 			if (!category) notFound('Cost category');
-			if (
-				!input.fuel &&
-				(input.fuelKwh !== undefined || input.co2Kg !== undefined || input.co2Cost !== undefined)
-			)
-				invalid('Provide "fuel" with fuel consumption or CO₂ figures.');
-			if (
-				input.co2AlreadyDeducted &&
-				(!input.fuel || input.co2Kg === undefined || input.co2Cost === undefined)
-			)
-				invalid(
-					'Provide "fuel", "co2Kg" and "co2Cost" when the landlord share has already been deducted.'
-				);
+			validateHeatingFigures(input);
 			const resolved = applyCategoryDefaults(
 				{
 					allocationKeyId: (input.allocationKeyId as string | undefined) ?? null,
@@ -1327,11 +1320,6 @@ export const operations: Operation[] = [
 					'The category has no default allocation key for this property; pass "allocationKeyId".'
 				);
 			}
-			if (
-				input.co2AlreadyDeducted &&
-				(await getKey(db, accountId, resolved.allocationKeyId))?.kind !== 'direct'
-			)
-				invalid('"co2AlreadyDeducted" requires a direct allocation key.');
 			const created = await createCostItem(
 				db,
 				auditContextOf(caller),
@@ -1368,6 +1356,8 @@ export const operations: Operation[] = [
 				unitAmountsOf(input)
 			);
 			if (!created.ok) {
+				if (created.reason === 'not-direct' && input.co2AlreadyDeducted)
+					invalid('"co2AlreadyDeducted" requires a direct allocation key.');
 				if (created.reason === 'agreed-direct') {
 					invalid('An agreed key cannot be combined with fixed amounts per unit.');
 				}

@@ -8,6 +8,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	ne,
 	notExists,
 	or,
 	sql,
@@ -358,8 +359,27 @@ export async function setTaskExpenses(
 	if (!task) return 'missing';
 	const links = await expenseLinks(db, context.accountId, task.id, expenseIds);
 	if (!links) return 'unknown-expense';
+	// If another writer claimed an expense after the initial check, fail the batch
+	// on the task's own primary key so its old links are restored as well.
+	const linked = db
+		.select({ count: sql<number>`count(*)` })
+		.from(expenses)
+		.where(and(eq(expenses.accountId, context.accountId), eq(expenses.taskId, task.id)));
+	const guard = db.insert(tasks).select(
+		db
+			.select()
+			.from(tasks)
+			.where(
+				and(
+					eq(tasks.id, task.id),
+					eq(tasks.accountId, context.accountId),
+					ne(sql`(${linked})`, new Set(expenseIds).size)
+				)
+			)
+	);
 	await runBatch(db, [
 		...links,
+		guard,
 		...providerOfExpenses(db, context.accountId, task.id, task.serviceProviderId),
 		auditEntry(
 			db,

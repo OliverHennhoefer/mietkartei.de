@@ -28,7 +28,7 @@ import { getProperty } from '../properties';
 import { listServiceProviders } from '../service-providers';
 import { getTask } from '../tasks';
 import { ApiError } from './errors';
-import { heatingFields, unitAmountsField } from './cost-item-amounts';
+import { heatingFields, unitAmountsField, validateHeatingFigures } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
@@ -466,6 +466,7 @@ const costOperations: Operation[] = [
 		action: 'update',
 		current: ({ db, caller }, input) => getCostItem(db, caller.user.accountId, String(input.id)),
 		extraForm: (values) => {
+			validateHeatingFigures(values);
 			if ((values.taxRelief == null) !== (values.laborCost == null)) {
 				throw new ApiError(400, 'invalid_input', 'Pass "taxRelief" and "laborCost" together.');
 			}

@@ -278,7 +278,7 @@ export async function recordPayment(
 	db: Database,
 	context: AuditContext,
 	costItemId: string,
-	payment: { date: string; amount: number },
+	payment: { date: string; amount: number; rejectDuplicate?: boolean },
 	/** API retries use their request UUID as the expense primary key. */
 	id: string = crypto.randomUUID()
 ): Promise<{ ok: true; id: string } | { ok: false; reason: 'missing' }> {
@@ -297,7 +297,24 @@ export async function recordPayment(
 		description: item.description,
 		costItemId: item.id
 	};
+	// Two agents can pass the preview check together. As in the bank status guard,
+	// copying a matching row onto its own key aborts the whole batch with a conflict.
+	const duplicate = db.insert(expenses).select(
+		db
+			.select()
+			.from(expenses)
+			.where(
+				and(
+					eq(expenses.accountId, accountId),
+					eq(expenses.costItemId, item.id),
+					eq(expenses.date, payment.date),
+					eq(expenses.amount, payment.amount)
+				)
+			)
+			.limit(1)
+	);
 	await runBatch(db, [
+		...(payment.rejectDuplicate ? [duplicate] : []),
 		db.insert(expenses).values(row),
 		auditEntry(
 			db,

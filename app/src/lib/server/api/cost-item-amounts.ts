@@ -1,5 +1,6 @@
 import type { UnitAmount } from '../operating-costs/cost-items';
 import { fuels } from '../db/schema';
+import { ApiError } from './errors';
 import { flag, id, integer, MAX_CENTS, number, oneOf } from './fields';
 import { InputError, parseInput, schema, type Field, type InputObject } from './input';
 
@@ -16,6 +17,23 @@ export const heatingFields = {
 		'Direct bills only. The amount and all assigned shares already exclude the landlord CO₂ amount. Requires fuel, co2Kg and co2Cost.'
 	)
 };
+
+// The browser form clears consumption figures when fuel is absent. API callers
+// need a refusal instead of success for figures that would never be saved.
+export function validateHeatingFigures(input: InputObject) {
+	if (!input.fuel && (input.fuelKwh != null || input.co2Kg != null || input.co2Cost != null))
+		throw new ApiError(
+			400,
+			'invalid_input',
+			'Provide "fuel" with fuel consumption or CO₂ figures.'
+		);
+	if (input.co2AlreadyDeducted && (!input.fuel || input.co2Kg == null || input.co2Cost == null))
+		throw new ApiError(
+			400,
+			'invalid_input',
+			'Provide "fuel", "co2Kg" and "co2Cost" when the landlord share has already been deducted.'
+		);
+}
 
 export const unitAmountsField: Field = {
 	type: 'array',

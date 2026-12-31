@@ -136,7 +136,7 @@ export const linkOperations: Operation[] = [
 				db,
 				auditContextOf(caller),
 				item.id,
-				result.data,
+				{ ...result.data, rejectDuplicate: !input.confirmDuplicate },
 				expenseId
 			);
 			if (!recorded.ok) notFound('Cost item');

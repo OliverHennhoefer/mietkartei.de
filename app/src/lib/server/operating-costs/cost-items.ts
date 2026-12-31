@@ -331,6 +331,7 @@ export async function checkCostItemReferences(
 	if (!key) return { reason: 'unknown-key' };
 	// Fixed amounts per unit or lease would bypass the amount calculated from the agreed key.
 	if (input.agreedKey && key.kind === 'direct') return { reason: 'agreed-direct' };
+	if (input.co2AlreadyDeducted && key.kind !== 'direct') return { reason: 'not-direct' };
 	if (input.billingCircleId) {
 		const [circle] = await db
 			.select({ id: billingCircles.id })

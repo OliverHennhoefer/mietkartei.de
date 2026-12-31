@@ -110,6 +110,55 @@ describe('tasks, expenses and receipt links', () => {
 		expect(await db.select().from(expenses)).toHaveLength(2);
 	});
 
+	it('does not book the same payment twice when independent submissions overlap', async () => {
+		const id = await seedCostItem(db, 'a', propertyId);
+		const submit = () =>
+			call('record_cost_item_payment', {
+				id,
+				requestId: crypto.randomUUID(),
+				date: today(),
+				amount: 60000
+			});
+		const results = await Promise.allSettled([submit(), submit()]);
+		expect(results).toContainEqual(
+			expect.objectContaining({
+				status: 'rejected',
+				reason: expect.objectContaining({ status: 409 })
+			})
+		);
+		expect(await call('get_cost_item_payments', { id })).toMatchObject({ paid: 60000, open: 0 });
+		expect(await db.select().from(expenses)).toHaveLength(1);
+	});
+
+	it('preserves the other task’s links when two assignments claim the same expense', async () => {
+		const task = (title: string) => call('create_task', { title, propertyId });
+		const expense = (description: string) =>
+			call('create_expense', {
+				date: today(),
+				amount: 10000,
+				category: 'maintenance',
+				description,
+				unitId
+			});
+		const a = await task('Dach A'),
+			b = await task('Dach B');
+		const oldA = await expense('A'),
+			oldB = await expense('B'),
+			free = await expense('C');
+		const set = (id: unknown, expenseId: unknown) =>
+			call('set_task_expenses', { id, expenses: [{ id: expenseId }] });
+		await set(a.id, oldA.id);
+		await set(b.id, oldB.id);
+		const results = await Promise.allSettled([set(a.id, free.id), set(b.id, free.id)]);
+		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+		for (const [i, t] of [a, b].entries()) {
+			const expected = results[i].status === 'fulfilled' ? free : [oldA, oldB][i];
+			expect(await call('get_task', { id: t.id })).toMatchObject({
+				expenses: [{ id: expected.id }]
+			});
+		}
+	});
+
 	it('postpones, hides and restores one deadline without changing the contractual date', async () => {
 		const endDate = addDays(today(), 30);
 		const leaseId = await seedLease(db, 'a', unitId, { endDate });
@@ -376,6 +425,51 @@ describe('tasks, expenses and receipt links', () => {
 		expect(await call('get_cost_item_payments', { id, includeCandidates: true })).toMatchObject({
 			candidates: [{ id: first, likely: true }]
 		});
+	});
+
+	it('rejects heating edits that would silently discard CO₂ values or invalidate the allocation', async () => {
+		await ensureDefaults(db, 'a');
+		const category = (await listCategories(db, 'a')).find((c) => c.name === 'Heizung')!;
+		const keys = await listKeys(db, 'a');
+		const direct = keys.find((k) => k.kind === 'direct')!.id;
+		const area = keys.find((k) => k.kind === 'area')!.id;
+		const item = {
+			propertyId,
+			categoryId: category.id,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			description: 'Heizung',
+			amount: 380000
+		};
+		const co2 = { co2Cost: 28000, co2Kg: 4912.3, fuelKwh: 25000 };
+		const { id } = await call('create_cost_item', {
+			...item,
+			allocationKeyId: direct,
+			fuel: 'gas',
+			...co2,
+			co2AlreadyDeducted: true,
+			unitAmounts: [{ unitId, amount: item.amount }]
+		});
+		await expect(call('update_cost_item', { id, allocationKeyId: area })).rejects.toMatchObject({
+			status: 400
+		});
+		expect(await getCostItem(db, 'a', String(id))).toMatchObject({
+			keyKind: 'direct',
+			co2AlreadyDeducted: true
+		});
+		expect(
+			await call('update_cost_item', { id, allocationKeyId: area, co2AlreadyDeducted: false })
+		).toMatchObject({ ok: true });
+		expect(await getCostItem(db, 'a', String(id))).toMatchObject({
+			keyKind: 'area',
+			co2AlreadyDeducted: false
+		});
+		const plain = await call('create_cost_item', { ...item, allocationKeyId: area });
+		await expect(call('update_cost_item', { id: plain.id, ...co2 })).rejects.toMatchObject({
+			status: 400
+		});
+		await call('update_cost_item', { id: plain.id, fuel: 'gas', ...co2 });
+		expect(await getCostItem(db, 'a', String(plain.id))).toMatchObject(co2);
 	});
 
 	it('creates heating bills with a billing circle and applies shared CO₂ defaults and overrides', async () => {
