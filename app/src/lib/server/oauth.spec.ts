@@ -62,7 +62,7 @@ async function authorizationRequest(overrides: Record<string, string | null> = {
 /** Approves for the owner and returns the code from the redirect. */
 async function codeFor(
 	request: AuthorizationRequest,
-	scope: 'read' | 'write' = 'read',
+	scope: 'read' | 'write' | 'manage' = 'read',
 	now?: number
 ) {
 	const location = new URL(await approve(db, ownerA, request, scope, ORIGIN, now));
@@ -76,7 +76,7 @@ function exchange(fields: Record<string, string>, now?: number) {
 	return exchangeToken(db, new URLSearchParams(fields), now);
 }
 
-async function tokensFor(scope: 'read' | 'write' = 'read', now?: number) {
+async function tokensFor(scope: 'read' | 'write' | 'manage' = 'read', now?: number) {
 	const code = await codeFor(await authorizationRequest(), scope, now);
 	return exchange(
 		{
@@ -178,6 +178,9 @@ describe('checkAuthorizationRequest', () => {
 			client: { name: 'Claude' }
 		});
 		expect((await authorizationRequest({ scope: 'read write' })).scope).toBe('write');
+		expect((await authorizationRequest({ scope: 'manage' })).scope).toBe('read');
+		expect((await authorizationRequest({ scope: 'capture' })).scope).toBe('capture');
+		expect((await authorizationRequest({ scope: 'read finance' })).scope).toBe('finance');
 		expect((await authorizationRequest({ resource: `${ORIGIN}/mcp` })).scope).toBe('read');
 		// With one registered redirect URI, the request may leave it out.
 		expect((await authorizationRequest({ redirect_uri: null, state: null })).state).toBeNull();
@@ -215,7 +218,7 @@ describe('checkAuthorizationRequest', () => {
 	});
 
 	it('lets viewers grant reading only', () => {
-		expect(grantableScopes(ownerA)).toEqual(['read', 'write']);
+		expect(grantableScopes(ownerA)).toEqual(['read', 'capture', 'finance', 'write', 'manage']);
 		expect(grantableScopes({ ...ownerA, role: 'viewer' })).toEqual(['read']);
 	});
 });
@@ -306,6 +309,19 @@ describe('exchangeToken', () => {
 			code_verifier: VERIFIER
 		});
 		expect(tokens.scope).toBe('read');
+	});
+
+	it('returns and stores the reduced scope when an owner refreshes after a role change', async () => {
+		const first = await tokensFor('manage');
+		expect(first.scope).toBe('manage');
+		await db.update(memberships).set({ role: 'manager' }).where(eq(memberships.userId, 'user-a'));
+		const next = await exchange({
+			grant_type: 'refresh_token',
+			refresh_token: first.refresh_token
+		});
+		expect(next.scope).toBe('read');
+		await db.update(memberships).set({ role: 'owner' }).where(eq(memberships.userId, 'user-a'));
+		expect(await authenticateApiKey(db, next.access_token)).toMatchObject({ scope: 'read' });
 	});
 
 	it('refreshes both tokens, invalidating the old ones', async () => {

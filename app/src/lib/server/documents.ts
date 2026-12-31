@@ -23,7 +23,7 @@ import {
 	storedMimeType
 } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
-import type { Database } from './db';
+import type { Database, ListPage } from './db';
 import { additionalLinks, documentItemIds, linkedToItem } from './document-cost-items';
 import { runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
@@ -84,6 +84,7 @@ export type DocumentLinks = {
 };
 
 export type DocumentFilter = {
+	page?: ListPage;
 	propertyId?: string;
 	unitId?: string;
 	leaseId?: string;
@@ -554,11 +555,12 @@ export async function listDocuments(
 	if (filter.costItemId) conditions.push(linkedToItem(db, filter.costItemId)!);
 	if (filter.expenseId) conditions.push(eq(documents.expenseId, filter.expenseId));
 	if (filter.unassigned) conditions.push(...unassigned);
-	return db
+	const rows = db
 		.select(documentFields)
 		.from(documents)
 		.where(and(...conditions))
-		.orderBy(desc(documents.createdAt), asc(documents.name));
+		.orderBy(desc(documents.createdAt), asc(documents.name), asc(documents.id));
+	return filter.page ? rows.limit(filter.page.limit).offset(filter.page.offset) : rows;
 }
 
 /**
