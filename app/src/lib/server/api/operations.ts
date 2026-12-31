@@ -86,6 +86,7 @@ import {
 } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
 import { createReading, listMeters } from '../operating-costs/meters';
+import { propertyOperations } from './operations-properties';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
 import { letterOperations } from './operations-letters';
@@ -597,6 +598,7 @@ export const operations: Operation[] = [
 		input: schema(),
 		run: ({ db, caller }) => propertyOverview(db, caller.user.accountId, today())
 	},
+	...propertyOperations,
 	{
 		name: 'get_property',
 		description:

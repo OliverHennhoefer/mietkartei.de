@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { updateLandlord } from '#lib/server/accounts.ts';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { documentCostItems, documents, expenses } from '#lib/server/db/schema.ts';
@@ -9,6 +10,7 @@ import { createReferenceData, referenceCase } from '#lib/server/reference-demo.t
 import { demandComparativeIncrease } from '#lib/server/rent-adjustments.ts';
 import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import {
+	address,
 	contextA,
 	contextB,
 	memoryStorage,
@@ -518,6 +520,56 @@ describe('/api/v1/cost-items', () => {
 		expect((await post(path, { unitAmounts: [] })).status).toBe(200);
 		expect(await list()).toMatchObject([{ unitAmounts: [] }]);
 		expect(await totals()).toEqual(expected);
+	});
+});
+
+describe('/api/v1/properties/{id}', () => {
+	it('previews without a write grant and changes only the loan plan identified by the path', async () => {
+		const writer = await writeKey();
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, { tenantIds: [await seedTenant(db, 'a')] });
+		const base = `/properties/${propertyId}`;
+		const body = JSON.stringify({
+			leaseId,
+			subject: 'Prüfung {{Einheit}}',
+			body: '{{Anrede}}\n\nBitte melden Sie die Zählerstände.'
+		});
+		const preview = await call(`${base}/letters/preview`, { method: 'POST', body });
+		expect(preview.body.data).toMatchObject({
+			leaseId,
+			version: expect.any(String),
+			complete: false
+		});
+		expect((await call(`${base}/letters/preview/pdf`, { method: 'POST', body })).status).toBe(400);
+		await updateLandlord(db, contextA, { ...address, landlordName: 'Vera Vermieterin' });
+		const rendered = await call(`${base}/letters/preview/pdf`, { method: 'POST', body });
+		expect(rendered.headers.get('content-type')).toBe('application/pdf');
+		expect(await pdfText(rendered.body)).toContain('Zählerstände');
+		expect((await call(`${base}/letters`)).body.data).toEqual([]);
+		const plan = JSON.stringify({
+			bank: 'Bank A',
+			principal: 10000000,
+			payment: 60000,
+			annualRate: 3,
+			disbursementDate: '2024-01-01',
+			fixedUntilDate: '2034-01-01',
+			leadMonths: 12
+		});
+		expect((await call(`${base}/loans`, { method: 'POST', body: plan })).status).toBe(403);
+		const created = await call(`${base}/loans`, { method: 'POST', key: writer, body: plan });
+		const loan = `${base}/loans/${created.body.data.id}`;
+		expect(
+			(
+				await call(loan, {
+					method: 'POST',
+					key: writer,
+					body: JSON.stringify({ loanId: 'other', bank: 'Bank B' })
+				})
+			).status
+		).toBe(200);
+		expect((await call(loan)).body.data).toMatchObject({ bank: 'Bank B', payment: 60000 });
+		expect((await call(`${loan}/delete`, { method: 'POST', key: writer })).status).toBe(200);
+		expect((await call(loan)).status).toBe(404);
 	});
 });
 
