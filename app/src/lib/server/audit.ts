@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, notInArray, sql } from 'drizzle-orm';
 import type { Database } from './db';
 import { auditLog, users, type AuditAction } from './db/schema';
 
@@ -42,15 +42,55 @@ export function auditEntry(
 	});
 }
 
+/** Entities that reveal owner-only banking, access credentials or co-owner management. */
+const OWNER_ONLY_ENTITIES: string[] = [
+	'bankAccount',
+	'bankImport',
+	'api_key',
+	'invitation',
+	'co_owner'
+];
+
 /**
- * The newest entries of the account's log, optionally narrowed to one entity (the filter on
- * /einstellungen/protokoll).
+ * The newest entries of the account's log. Use the last id as a cursor so new entries
+ * between reads do not shift the next page, even within the same millisecond.
  */
 export async function listAuditLog(
 	db: Database,
 	accountId: string,
-	{ entity, limit = 200 }: { entity?: string; limit?: number } = {}
+	{
+		entity,
+		entityId,
+		beforeId,
+		hideOwnerEntries = false,
+		hideBankAccounts = false,
+		limit = 200
+	}: {
+		entity?: string;
+		entityId?: string;
+		beforeId?: string;
+		hideOwnerEntries?: boolean;
+		hideBankAccounts?: boolean;
+		limit?: number;
+	} = {}
 ) {
+	const scope = and(
+		eq(auditLog.accountId, accountId),
+		// Apply before the cursor and limit. Owner-only summaries can contain bank IBANs,
+		// import filenames, API key names, invitations or co-owner profile changes.
+		hideOwnerEntries || hideBankAccounts
+			? notInArray(auditLog.entity, OWNER_ONLY_ENTITIES)
+			: undefined,
+		entity ? eq(auditLog.entity, entity) : undefined,
+		entityId ? eq(auditLog.entityId, entityId) : undefined
+	);
+	// A cursor outside this filtered log matches nothing.
+	const cursor = beforeId
+		? db
+				.select({ at: auditLog.at, order: insertOrder })
+				.from(auditLog)
+				.where(and(scope, eq(auditLog.id, beforeId)))
+		: undefined;
 	return db
 		.select({
 			id: auditLog.id,
@@ -65,17 +105,26 @@ export async function listAuditLog(
 		})
 		.from(auditLog)
 		.leftJoin(users, eq(auditLog.userId, users.id))
-		.where(and(eq(auditLog.accountId, accountId), entity ? eq(auditLog.entity, entity) : undefined))
+		.where(and(scope, cursor && sql`(${auditLog.at}, ${insertOrder}) < ${cursor}`))
 		.orderBy(desc(auditLog.at), desc(insertOrder))
 		.limit(limit);
 }
 
 /** The distinct entities the account's log holds, for the filter. */
-export async function listAuditEntities(db: Database, accountId: string): Promise<string[]> {
+export async function listAuditEntities(
+	db: Database,
+	accountId: string,
+	{ hideOwnerEntries = false }: { hideOwnerEntries?: boolean } = {}
+): Promise<string[]> {
 	const rows = await db
 		.selectDistinct({ entity: auditLog.entity })
 		.from(auditLog)
-		.where(eq(auditLog.accountId, accountId))
+		.where(
+			and(
+				eq(auditLog.accountId, accountId),
+				hideOwnerEntries ? notInArray(auditLog.entity, OWNER_ONLY_ENTITIES) : undefined
+			)
+		)
 		.orderBy(asc(auditLog.entity));
 	return rows.map((row) => row.entity);
 }

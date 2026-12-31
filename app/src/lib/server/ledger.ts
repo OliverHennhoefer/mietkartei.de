@@ -662,7 +662,7 @@ export async function updateAdjustment(
 	return true;
 }
 
-export type LedgerLine = {
+type LedgerPosting = {
 	/**
 	 * A month's rent on the first of its month (the start of the charges in the first month), like
 	 * a Sollstellung in bookkeeping; other charges on their due date (the day they were posted while
@@ -670,12 +670,31 @@ export type LedgerLine = {
 	 * stands on its date.
 	 */
 	date: IsoDate;
-	kind: 'charge' | 'payment';
 	id: string;
 	/** "Miete April 2025", the kind of posting with its note, or the payment's note. */
 	label: string;
 	/** Charges as stored (positive = owed), payments as stored (positive = received). */
 	amount: number;
+} & (
+	| {
+			kind: 'charge';
+			chargeKind: RentChargeKind;
+			period: IsoMonth;
+			dueDate: IsoDate | null;
+			referenceId: string | null;
+			reversesChargeId: string | null;
+	  }
+	| {
+			kind: 'payment';
+			source: PaymentSource;
+			bankTransactionId: string | null;
+			rentPeriod: IsoMonth | null;
+			contraAccountId: string | null;
+			settlementId: string | null;
+	  }
+);
+
+export type LedgerLine = LedgerPosting & {
 	/** Charges minus payments up to this line; positive = Rückstand, negative = Guthaben. */
 	balance: number;
 };
@@ -702,7 +721,7 @@ function paymentLabel(payment: { amount: number; note: string | null }) {
 	return payment.note || (payment.amount < 0 ? 'Rückzahlung' : 'Zahlung');
 }
 
-type LedgerEntry = Omit<LedgerLine, 'balance'> & { createdAt: Date };
+type LedgerEntry = LedgerPosting & { createdAt: Date };
 
 /** Oldest first; a charge and a payment on the same day show the charge first. */
 function compareEntries(a: LedgerEntry, b: LedgerEntry): number {
@@ -758,6 +777,11 @@ export async function listLedger(
 		...chargeRows.map((row) => ({
 			date: chargeDate(row),
 			kind: 'charge' as const,
+			chargeKind: row.kind,
+			period: row.period,
+			dueDate: row.dueDate,
+			referenceId: row.referenceId,
+			reversesChargeId: row.reversesChargeId,
 			id: row.id,
 			label: chargeLabel(row),
 			amount: row.amount,
@@ -766,6 +790,11 @@ export async function listLedger(
 		...paymentRows.map((row) => ({
 			date: row.date,
 			kind: 'payment' as const,
+			source: row.source,
+			bankTransactionId: row.bankTransactionId,
+			rentPeriod: row.rentPeriod,
+			contraAccountId: row.contraAccountId,
+			settlementId: row.settlementId,
 			id: row.id,
 			label: paymentLabel(row),
 			amount: row.amount,
@@ -783,14 +812,9 @@ export async function listLedger(
 		if (options.from && entry.date < options.from) continue;
 		if (entry.kind === 'charge') charged += entry.amount;
 		else paid += entry.amount;
-		lines.push({
-			date: entry.date,
-			kind: entry.kind,
-			id: entry.id,
-			label: entry.label,
-			amount: entry.amount,
-			balance
-		});
+		const { createdAt, ...line } = entry;
+		void createdAt;
+		lines.push({ ...line, balance });
 	}
 	return { lines, charged, paid, balance };
 }
@@ -1160,8 +1184,7 @@ export type LedgerLineDetail =
 
 /**
  * What stands behind each ledger line, by line id: the kind of a charge, the source of a payment.
- * The ledger page decides with it which lines may be deleted (manual adjustments and payments)
- * and which ones belong to a bank transaction. Two selects, however many lines there are.
+ * The delete action checks this without computing the full ledger or syncing charges.
  */
 export async function listLedgerLineDetails(
 	db: Database,

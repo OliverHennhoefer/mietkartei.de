@@ -114,7 +114,7 @@ export const readOperations: Operation[] = [
 	{
 		name: 'list_audit_log',
 		description:
-			'Lists the newest entries of the activity log (Protokoll): who created, changed or deleted what and when. Narrow by entity (e.g. "lease", "payment", "cost_item", "task") or limit.',
+			'Lists activity log entries (Protokoll), newest first, showing who changed what and when. Only the owner sees bank account, statement import, API key, invitation and co-owner entries. For older entries, pass the last id as beforeId with the same filters until a page is shorter than the limit.',
 		method: 'GET',
 		path: '/audit-log',
 		scope: 'read',
@@ -123,6 +123,12 @@ export const readOperations: Operation[] = [
 			entity: {
 				type: 'string',
 				description: 'Only entries of this entity type (e.g. "lease", "payment", "property").'
+			},
+			entityId: { type: 'string', description: 'Only entries about this record.' },
+			beforeId: {
+				type: 'string',
+				description:
+					'Continue after this audit entry. Unknown or filtered-out ids return an empty page.'
 			},
 			limit: {
 				type: 'integer',
@@ -133,7 +139,10 @@ export const readOperations: Operation[] = [
 		}),
 		run: ({ db, caller }, input) =>
 			listAuditLog(db, caller.user.accountId, {
+				hideOwnerEntries: caller.user.role !== 'owner',
 				entity: input.entity as string | undefined,
+				entityId: input.entityId as string | undefined,
+				beforeId: input.beforeId as string | undefined,
 				limit: (input.limit as number | undefined) ?? 30
 			})
 	},
