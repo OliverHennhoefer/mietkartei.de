@@ -1,15 +1,38 @@
-import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, or, sql, sum } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	getTableColumns,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lte,
+	or,
+	sql,
+	sum
+} from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
-import { documentLinkKeys, documentLinkVersion, storedMimeType } from '../domain/documents';
+import {
+	documentLinkKeys,
+	documentLinkVersion,
+	linkedItemIds,
+	MAX_DOCUMENT_ITEMS,
+	storedMimeType
+} from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
-import { runBatch } from './db/batch';
+import { additionalLinks, documentItemIds, linkedToItem } from './document-cost-items';
+import { runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { isConflictError } from './db/errors';
 import { discardFiles } from './document-safety';
 import {
 	associationStatements,
 	costItems,
+	documentCostItems,
 	documents,
 	equipment,
 	expenses,
@@ -35,7 +58,8 @@ export const MAX_DOCUMENT_NAME = 200;
 export const MAX_ACCOUNT_DOCUMENT_BYTES = 1024 * 1024 * 1024;
 export const MAX_ACCOUNT_DOCUMENTS = 2000;
 
-export type Document = typeof documents.$inferSelect;
+export type Document = typeof documents.$inferSelect & { costItemIds: string[] };
+const documentFields = { ...getTableColumns(documents), costItemIds: documentItemIds };
 
 /** What a document belongs to; every link is optional and checked against the account. */
 export type DocumentLinks = {
@@ -44,6 +68,7 @@ export type DocumentLinks = {
 	leaseId?: string | null;
 	tenantId?: string | null;
 	costItemId?: string | null;
+	costItemIds?: string[];
 	/** The Ausgabe the document is the receipt of. */
 	expenseId?: string | null;
 	/** A damage photo or an inspection record. */
@@ -74,12 +99,11 @@ async function resolveStorage(options: StorageOptions | undefined): Promise<Stor
 
 type LinkedTable = SQLiteTable & { id: SQLiteColumn; accountId: SQLiteColumn };
 
-const linkTables: [keyof DocumentLinks, LinkedTable][] = [
+const linkTables: [Exclude<keyof DocumentLinks, 'costItemIds'>, LinkedTable][] = [
 	['propertyId', properties],
 	['unitId', units],
 	['leaseId', leases],
 	['tenantId', tenants],
-	['costItemId', costItems],
 	['expenseId', expenses],
 	['equipmentId', equipment],
 	['taskId', tasks]
@@ -96,12 +120,33 @@ async function linksBelongToAccount(
 	links: DocumentLinks
 ): Promise<boolean> {
 	if (links.equipmentId && !links.propertyId) return false;
+	const ids = linkedItemIds(links);
+	if (
+		ids.length > MAX_DOCUMENT_ITEMS ||
+		new Set(ids).size !== ids.length ||
+		(links.costItemIds && links.costItemId)
+	)
+		return false;
 	const checks: Promise<boolean>[] = [];
+	if (ids.length) {
+		checks.push(
+			selectInChunks(ids, (group) =>
+				db
+					.select({ propertyId: costItems.propertyId })
+					.from(costItems)
+					.where(and(eq(costItems.accountId, accountId), inArray(costItems.id, group)))
+			).then(
+				(rows) =>
+					rows.length === ids.length &&
+					rows.every((row) => row.propertyId === (links.propertyId ?? rows[0].propertyId))
+			)
+		);
+	}
 	for (const [key, table] of linkTables) {
 		const id = links[key];
 		if (!id) continue;
-		if (links.propertyId && (table === units || table === costItems || table === equipment)) {
-			const owned = table as typeof units | typeof costItems | typeof equipment;
+		if (links.propertyId && (table === units || table === equipment)) {
+			const owned = table as typeof units | typeof equipment;
 			checks.push(
 				db
 					.select({ propertyId: owned.propertyId })
@@ -172,6 +217,7 @@ export async function storeDocument(
 	if (size === 0) return { ok: false, reason: 'empty' };
 	if (size > MAX_DOCUMENT_BYTES) return { ok: false, reason: 'too-large' };
 	const links = input.links ?? {};
+	const itemIds = linkedItemIds(links);
 	if (!(await linksBelongToAccount(db, accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
@@ -213,7 +259,7 @@ export async function storeDocument(
 				unitId: links.unitId ?? null,
 				leaseId: links.leaseId ?? null,
 				tenantId: links.tenantId ?? null,
-				costItemId: links.costItemId ?? null,
+				costItemId: itemIds[0] ?? null,
 				expenseId: links.expenseId ?? null,
 				taskId: links.taskId ?? null,
 				handoverId: input.handoverId ?? null,
@@ -222,12 +268,19 @@ export async function storeDocument(
 				receiptDraft: input.receiptDraft ?? null,
 				uploadedBy: context.userId
 			}),
+			...additionalLinks(db, accountId, id, itemIds),
 			auditEntry(db, context, 'document', id, 'upload', `Dokument ${name} hochgeladen`),
 			...(options?.withDocument?.(id) ?? [])
 		]);
 	} catch (error) {
 		// The original error is what the caller needs to see, even if the cleanup fails too.
 		await storage.delete(key).catch(() => undefined);
+		if (
+			itemIds.length > 1 &&
+			isConflictError(error) &&
+			!(await linksBelongToAccount(db, accountId, links))
+		)
+			return { ok: false, reason: 'unknown-link' };
 		throw error;
 	}
 	return { ok: true, id };
@@ -239,7 +292,7 @@ export async function getDocument(
 	documentId: string
 ): Promise<Document | undefined> {
 	const [document] = await db
-		.select()
+		.select(documentFields)
 		.from(documents)
 		.where(and(eq(documents.accountId, accountId), eq(documents.id, documentId)));
 	return document;
@@ -376,7 +429,13 @@ export async function updateDocumentLinks(
 	if (relink && !(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
-	const costItemChanged = document.costItemId !== (links.costItemId ?? null);
+	// The order of checked boxes is immaterial. Keep the invoice identity while its original item stays.
+	const requested = linkedItemIds(links);
+	const itemIds =
+		document.costItemId && requested.includes(document.costItemId)
+			? [document.costItemId, ...requested.filter((id) => id !== document.costItemId)]
+			: requested;
+	const costItemChanged = document.costItemId !== (itemIds[0] ?? null);
 	const statements = [
 		// Check the fields being written again in the batch, before revoking any grants.
 		// A conflicting row hits its own primary key and rolls back the entire assignment.
@@ -390,6 +449,9 @@ export async function updateDocumentLinks(
 						eq(documents.id, documentId),
 						or(
 							isNotNull(documents.receiptDraft),
+							relink
+								? sql`${documentItemIds} <> ${JSON.stringify(document.costItemIds)}`
+								: undefined,
 							relabel ? sql`${documents.category} is not ${document.category}` : undefined,
 							...(relink
 								? documentLinkKeys.map((key) => sql`${documents[key]} is not ${document[key]}`)
@@ -402,6 +464,14 @@ export async function updateDocumentLinks(
 		...(!relink
 			? []
 			: [
+					db
+						.delete(documentCostItems)
+						.where(
+							and(
+								eq(documentCostItems.accountId, context.accountId),
+								eq(documentCostItems.documentId, documentId)
+							)
+						),
 					db
 						.delete(statementReceiptShares)
 						.where(
@@ -435,7 +505,7 @@ export async function updateDocumentLinks(
 							unitId: links.unitId ?? null,
 							leaseId: links.leaseId ?? null,
 							tenantId: links.tenantId ?? null,
-							costItemId: links.costItemId ?? null,
+							costItemId: itemIds[0] ?? null,
 							expenseId: links.expenseId ?? null,
 							...(costItemChanged ? { invoiceKey: null, invoiceNumber: null } : {}),
 							// Decided on the row as it is at the update, so a share in the meantime cannot follow
@@ -446,6 +516,7 @@ export async function updateDocumentLinks(
 						}
 			)
 			.where(and(eq(documents.accountId, context.accountId), eq(documents.id, documentId))),
+		...(relink ? additionalLinks(db, context.accountId, documentId, itemIds) : []),
 		auditEntry(
 			db,
 			context,
@@ -479,11 +550,11 @@ export async function listDocuments(
 	if (filter.unitId) conditions.push(eq(documents.unitId, filter.unitId));
 	if (filter.leaseId) conditions.push(eq(documents.leaseId, filter.leaseId));
 	if (filter.tenantId) conditions.push(eq(documents.tenantId, filter.tenantId));
-	if (filter.costItemId) conditions.push(eq(documents.costItemId, filter.costItemId));
+	if (filter.costItemId) conditions.push(linkedToItem(db, filter.costItemId)!);
 	if (filter.expenseId) conditions.push(eq(documents.expenseId, filter.expenseId));
 	if (filter.unassigned) conditions.push(...unassigned);
 	return db
-		.select()
+		.select(documentFields)
 		.from(documents)
 		.where(and(...conditions))
 		.orderBy(desc(documents.createdAt), asc(documents.name));
@@ -501,12 +572,22 @@ export async function deleteDocument(
 	options?: StorageOptions & {
 		/** Deletes the file instead, for taking back what a failed step stored a moment ago. */
 		permanently?: boolean;
+		onlyItem?: string;
 	}
 ): Promise<boolean> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return false;
+	if (
+		options?.onlyItem &&
+		(document.costItemId !== options.onlyItem || document.costItemIds.length !== 1)
+	)
+		return false;
 	if (options?.permanently) await (await resolveStorage(options)).delete(document.storageKey);
-	const where = and(eq(documents.accountId, context.accountId), eq(documents.id, documentId));
+	const where = and(
+		eq(documents.accountId, context.accountId),
+		eq(documents.id, documentId),
+		options?.onlyItem ? sql`${documentItemIds} = ${JSON.stringify([options.onlyItem])}` : undefined
+	);
 	await runBatch(db, [
 		...(options?.permanently ? [] : [discardFiles(db, where)]),
 		...deleteWithDependents(db, documents, where),

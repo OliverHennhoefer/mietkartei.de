@@ -132,6 +132,27 @@ const release = () => owner(landlord.receipt, { resultId, documentId, shared: '1
 const deliver = () => setDelivered(db, contextA, statementId, leaseId, today);
 
 describe('delivered statements in the tenant portal', () => {
+	it('requires a grant on the delivered result even when only an additional link matches', async () => {
+		await deliver();
+		await updateDocumentLinks(db, contextA, documentId, {
+			propertyId,
+			costItemIds: [excludedId, itemId]
+		});
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		expect(await listPortalStatements(db, 'a', leaseId)).toMatchObject([
+			{ receipts: [{ id: documentId, shared: false }] }
+		]);
+		await release();
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { lines: [{ itemId, receipts: [{ id: documentId }] }] } }
+		});
+		expect(await guest(receipt)).toMatchObject({ data: expect.any(Response) });
+		expect(await db.select().from(statementReceiptShares)).toMatchObject([{ costItemId: itemId }]);
+		await updateDocumentLinks(db, contextA, documentId, { propertyId, costItemId: excludedId });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		expect(await db.select().from(statementReceiptShares)).toEqual([]);
+	});
+
 	it('rejects unknown links, undelivered statements and other leases, including direct submissions and downloads', async () => {
 		expect(await guest(load)).toMatchObject({ error: 404 });
 		expect(await guest(actions.default, inquiry())).toMatchObject({ error: 404 });

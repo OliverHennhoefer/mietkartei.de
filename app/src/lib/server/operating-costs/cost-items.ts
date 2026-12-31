@@ -36,6 +36,7 @@ import {
 	type TaxReliefKind
 } from '../db/schema';
 import { MAX_YEAR, MIN_YEAR, overlap } from '../../dates';
+import { detachSharedReceipts, hasAdditionalLinks, receiptLinks } from '../document-cost-items';
 import { discardFiles } from '../document-safety';
 import { assertQuota } from '../quotas';
 import type { Storage } from '../storage';
@@ -48,7 +49,7 @@ import { getCircle } from './circles';
 
 // Belege: an invoice or cost of a property for a period, with the category it belongs to, the
 // key it is split by and, optionally, the circle of units it concerns. A direct key carries the
-// per-unit amounts in cost_item_unit_amounts; the receipt is a document with costItemId.
+// per-unit amounts in cost_item_unit_amounts; one document may serve as proof of several items.
 
 export type CostItem = typeof costItems.$inferSelect;
 
@@ -91,6 +92,7 @@ export type Receipt = {
 	name: string;
 	mimeType: string;
 	invoiceNumber?: string | null;
+	multipleItems?: boolean;
 };
 
 export type CostItemSummary = CostItem & {
@@ -162,17 +164,25 @@ async function receiptsOf(
 	accountId: string,
 	itemIds: string[]
 ): Promise<Map<string, Receipt[]>> {
+	const links = receiptLinks(db);
 	const rows = await selectInChunks(itemIds, (ids) =>
 		db
 			.select({
 				id: documents.id,
 				name: documents.name,
 				mimeType: documents.mimeType,
-				invoiceNumber: documents.invoiceNumber,
-				costItemId: documents.costItemId
+				invoiceNumber: sql<
+					string | null
+				>`case when ${links.costItemId} = ${documents.costItemId} then ${documents.invoiceNumber} end`,
+				multiple: hasAdditionalLinks,
+				costItemId: links.costItemId
 			})
 			.from(documents)
-			.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, ids)))
+			.innerJoin(
+				links,
+				and(eq(links.documentId, documents.id), eq(links.accountId, documents.accountId))
+			)
+			.where(and(eq(documents.accountId, accountId), inArray(links.costItemId, ids)))
 			.orderBy(asc(documents.createdAt), asc(documents.name))
 	);
 	const byItem = new Map<string, Receipt[]>();
@@ -184,6 +194,7 @@ async function receiptsOf(
 				id: row.id,
 				name: row.name,
 				mimeType: row.mimeType,
+				...(row.multiple ? { multipleItems: true } : {}),
 				...(row.invoiceNumber ? { invoiceNumber: row.invoiceNumber } : {})
 			}
 		]);
@@ -492,6 +503,7 @@ export async function updateCostItem(
 									eq(statementReceiptShares.costItemId, costItemId)
 								)
 							),
+						...detachSharedReceipts(db, accountId, costItemId),
 						// Keep the original PDF of a WEG statement with the old property; only drop the moved item link.
 						db
 							.update(documents)
@@ -547,7 +559,7 @@ export async function updateCostItem(
 
 /**
  * Deletes the item after its receipt documents; the per-unit amounts go with it. A receipt that is
- * also the receipt of an Ausgabe or the original PDF of a WEG statement stays with that record and
+ * also linked to another item, an Ausgabe or a WEG statement stays with that record and
  * only loses the link to the item.
  */
 export async function deleteCostItem(
@@ -580,6 +592,7 @@ export async function deleteCostItem(
 				eq(documents.accountId, accountId),
 				eq(documents.costItemId, costItemId),
 				isNull(documents.expenseId),
+				sql`not ${hasAdditionalLinks}`,
 				notAssociationOriginal()
 			)
 		);
@@ -587,12 +600,15 @@ export async function deleteCostItem(
 		const where = and(
 			eq(documents.accountId, accountId),
 			inArray(documents.id, ids),
+			eq(documents.costItemId, costItemId),
+			sql`not ${hasAdditionalLinks}`,
 			isNull(documents.expenseId),
 			notAssociationOriginal()
 		);
 		return [discardFiles(db, where), ...deleteWithDependents(db, documents, where)];
 	});
 	await runBatch(db, [
+		...detachSharedReceipts(db, accountId, costItemId),
 		// Clear invoice identifiers on surviving receipts (expense or WEG original) before unlinking costItemId.
 		db
 			.update(documents)

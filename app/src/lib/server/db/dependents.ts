@@ -30,6 +30,7 @@ import {
 	deadlineReminders,
 	depositTransactions,
 	dismissedHints,
+	documentCostItems,
 	documents,
 	paperlessImports,
 	equipment,
@@ -122,6 +123,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		costItems,
 		[
 			[costItemUnitAmounts.costItemId, 'delete'],
+			[documentCostItems.costItemId, 'delete'],
 			[statementReceiptShares.costItemId, 'delete'],
 			[associationStatementLines.costItemId, 'clear'],
 			[documents.costItemId, 'clear'],
@@ -131,6 +133,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 	[
 		documents,
 		[
+			[documentCostItems.documentId, 'delete'],
 			[paperlessImports.documentId, 'delete'],
 			[tenantMeterReports.documentId, 'clear'],
 			[statementReceiptShares.documentId, 'delete'],

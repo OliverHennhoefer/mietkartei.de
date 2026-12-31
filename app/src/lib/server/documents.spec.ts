@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { documentLinkVersion, MAX_DOCUMENT_ITEMS } from '../domain/documents';
 import type { Database } from './db';
 import {
 	allocationKeys,
@@ -31,6 +32,7 @@ import {
 	contextA,
 	contextB,
 	leaseInput,
+	seedCostItem as seedReceiptItem,
 	seedLease,
 	seedTenant,
 	seedUnit,
@@ -107,6 +109,89 @@ async function seedCostItem(db: Database, accountId: string, propertyId: string)
 }
 
 describe('storeDocument', () => {
+	it('validates every assignment before writing and keeps independent category changes', async () => {
+		const { propertyId } = await seedUnit(db, 'a');
+		const a = await seedReceiptItem(db, 'a', propertyId),
+			b = await seedReceiptItem(db, 'a', propertyId),
+			c = await seedReceiptItem(db, 'a', propertyId);
+		const other = await seedReceiptItem(db, 'a', (await seedUnit(db, 'a')).propertyId);
+		const foreign = await seedReceiptItem(db, 'b', (await seedUnit(db, 'b')).propertyId);
+		for (const bad of [a, foreign, other, 'missing']) {
+			expect(
+				await storeDocument(db, contextA, { ...pdf, links: { costItemIds: [a, bad] } }, { storage })
+			).toEqual({ ok: false, reason: 'unknown-link' });
+		}
+		expect(await storedFiles()).toEqual([]);
+		const id = await store(contextA, { links: { costItemIds: [a, b] } });
+		const original = { links: documentLinkVersion({ costItemIds: [a, b] }), category: null };
+		expect(await updateDocumentLinks(db, contextA, id, { costItemIds: [a, foreign] })).toEqual({
+			ok: false,
+			reason: 'unknown-link'
+		});
+		expect(
+			await updateDocumentLinks(db, contextA, id, { costItemIds: [c, a] }, undefined, original)
+		).toEqual({ ok: true });
+		expect(
+			await updateDocumentLinks(db, contextA, id, { costItemIds: [a] }, undefined, original)
+		).toEqual({ ok: false, reason: 'stale' });
+		expect(
+			await updateDocumentLinks(db, contextA, id, { costItemIds: [b, a] }, 'Rechnung', original)
+		).toEqual({ ok: true });
+		expect(await getDocument(db, 'a', id)).toMatchObject({
+			category: 'Rechnung',
+			costItemId: a,
+			costItemIds: [a, c]
+		});
+		expect(await listDocuments(db, 'a', { costItemId: b })).toEqual([]);
+		expect(await listDocuments(db, 'b', { costItemId: c })).toEqual([]);
+		await deleteDocument(db, contextA, id);
+		expect(await listDocuments(db, 'a', { costItemId: c })).toEqual([]);
+	});
+
+	it('saves the full selection across query batches and refuses one more without losing links', async () => {
+		const { propertyId } = await seedUnit(db, 'a');
+		const ids = [];
+		for (let i = 0; i < MAX_DOCUMENT_ITEMS; i++) {
+			ids.push(await seedReceiptItem(db, 'a', propertyId));
+		}
+		const id = await store(contextA, { links: { costItemIds: ids } });
+		const extra = await seedReceiptItem(db, 'a', propertyId);
+		expect(await updateDocumentLinks(db, contextA, id, { costItemIds: [...ids, extra] })).toEqual({
+			ok: false,
+			reason: 'unknown-link'
+		});
+		const files = await listDocuments(db, 'a', { costItemId: ids.at(-1) });
+		expect(files).toHaveLength(1);
+		expect(files[0].costItemId).toBe(ids[0]);
+		expect(files[0].costItemIds).toEqual([ids[0], ...ids.slice(1).sort()]);
+		expect(await storedFiles()).toEqual([`a/${id}`, `a/${id}.type`]);
+	});
+
+	it('rolls back the file and all links if a cost item moves while the upload is in progress', async () => {
+		const { propertyId } = await seedUnit(db, 'a');
+		const other = await seedUnit(db, 'a');
+		const first = await seedReceiptItem(db, 'a', propertyId);
+		const second = await seedReceiptItem(db, 'a', propertyId);
+		const put = storage.put.bind(storage);
+		storage.put = async (...args) => {
+			await put(...args);
+			await db
+				.update(costItems)
+				.set({ propertyId: other.propertyId })
+				.where(eq(costItems.id, second));
+		};
+		expect(
+			await storeDocument(
+				db,
+				contextA,
+				{ ...pdf, links: { costItemIds: [first, second] } },
+				{ storage }
+			)
+		).toEqual({ ok: false, reason: 'unknown-link' });
+		expect(await listDocuments(db, 'a')).toEqual([]);
+		expect(await storedFiles()).toEqual([]);
+	});
+
 	it('stores the bytes, the row with its links and an audit line', async () => {
 		const { propertyId, unitId } = await seedUnit(db, 'a');
 		const tenantId = await seedTenant(db, 'a');
