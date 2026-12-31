@@ -404,7 +404,11 @@ export async function runChatTool(
 				? `Kein Werkzeug "${name}". Suche zuerst mit search_tools.`
 				: operation.restOnly || operation.mcpOnly
 					? `"${name}" kann im Chat nicht aufgerufen werden (Dateiübertragung).`
-					: `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`,
+					: operation.scope === 'manage' || operation.scope === 'export'
+						? `"${name}" steht im Chat nicht zur Verfügung und erfordert einen eigenen Zugang unter Einstellungen → KI-Assistenten.`
+						: operation.ownerOnly && caller.user.role !== 'owner'
+							? `"${name}" darf nur der Inhaber des Kontos ausführen.`
+							: `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`,
 			isError: true
 		};
 	}

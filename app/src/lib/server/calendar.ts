@@ -20,15 +20,16 @@ const REMINDER_DAYS = 7;
 
 export const calendarPath = (token: string) => `/api/calendar/${token}.ics`;
 
-/** When the user's current link was created, or null without one. */
+/** When the user's current link in this account was created, or null without one. */
 export async function getCalendarFeed(
 	db: Database,
+	accountId: string,
 	userId: string
 ): Promise<{ createdAt: Date } | null> {
 	const [feed] = await db
 		.select({ createdAt: calendarFeeds.createdAt })
 		.from(calendarFeeds)
-		.where(eq(calendarFeeds.userId, userId));
+		.where(and(eq(calendarFeeds.accountId, accountId), eq(calendarFeeds.userId, userId)));
 	return feed ?? null;
 }
 
@@ -46,17 +47,19 @@ export async function createCalendarFeed(db: Database, context: AuditContext): P
 	return token;
 }
 
-/** Revokes the user's link. False when there was none. */
+/** Revokes the user's link in this account. False when there was none. */
 export async function deleteCalendarFeed(db: Database, context: AuditContext): Promise<boolean> {
-	const { userId } = context;
+	const { accountId, userId } = context;
 	if (!userId) return false;
 	const [feed] = await db
 		.select({ id: calendarFeeds.id })
 		.from(calendarFeeds)
-		.where(eq(calendarFeeds.userId, userId));
+		.where(and(eq(calendarFeeds.accountId, accountId), eq(calendarFeeds.userId, userId)));
 	if (!feed) return false;
 	await runBatch(db, [
-		db.delete(calendarFeeds).where(eq(calendarFeeds.id, feed.id)),
+		db
+			.delete(calendarFeeds)
+			.where(and(eq(calendarFeeds.id, feed.id), eq(calendarFeeds.accountId, accountId))),
 		auditEntry(db, context, 'calendar_feed', feed.id, 'delete', 'Kalender-Link widerrufen')
 	]);
 	return true;

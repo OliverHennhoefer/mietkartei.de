@@ -542,6 +542,7 @@ const costOperations: Operation[] = [
 		description:
 			'Sets the shares per unit of a custom allocation key (e.g. MEA), as "unitId:share,unitId:share" (";" works as well; a share may have a decimal comma or point, e.g. "85,5"). Units left out get no share.',
 		path: '/allocation-keys/{id}/shares',
+		destructive: true,
 		fields: {
 			id: id('allocation key'),
 			shares: { ...text('E.g. "<unitId>:85,<unitId>:120".', 20000), skip: true }
