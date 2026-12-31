@@ -94,16 +94,19 @@ export async function storeBaseRates(db: Database, rates: readonly BaseRate[]): 
 	);
 }
 
-export type RefreshOptions = { now?: Date; fetcher?: typeof fetch };
+export type RefreshOptions = { now?: Date; asOf?: IsoDate; fetcher?: typeof fetch };
 
 /**
- * Fetches the rates when the half-year of `now` is missing and the last attempt is older than
+ * Fetches the rates when the requested half-year is missing and the last attempt is older than
  * REFRESH_AFTER_MS. The attempt is recorded first, so a failing service is not asked on every
  * page view. A failure is recorded and logged, never thrown: the stored rates stay usable.
  */
 export async function refreshBaseRates(db: Database, options: RefreshOptions = {}): Promise<void> {
 	const now = options.now ?? new Date();
-	const wanted = halfYearStart(dayOf(now));
+	const currentDay = dayOf(now);
+	const wanted = halfYearStart(
+		options.asOf && options.asOf < currentDay ? options.asOf : currentDay
+	);
 	const [current] = await db.select().from(baseRates).where(eq(baseRates.validFrom, wanted));
 	if (current) return;
 	const last = await lastBaseRateFetch(db);
@@ -141,7 +144,9 @@ export async function currentBaseRates(
 	db: Database,
 	date: IsoDate = today()
 ): Promise<BaseRateState> {
-	await refreshBaseRates(db);
+	// A letter for a past date needs only the rates through that day. In particular,
+	// opening the demo in January need not wait for a new rate to write December's letter.
+	await refreshBaseRates(db, { asOf: date });
 	const [rates, last] = await Promise.all([listBaseRates(db), lastBaseRateFetch(db)]);
 	const wanted = halfYearStart(date);
 	return {

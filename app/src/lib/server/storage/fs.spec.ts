@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, unlink } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, unlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -93,8 +93,11 @@ describe('openFileStorage', () => {
 
 	it('purges what version 0.4.0 moved into the trash after its time', async () => {
 		await storage.put('trash/a/doc-1', new Uint8Array([1]), 'application/pdf');
-		expect(await storage.purgeTrash(new Date(Date.now() - 60_000))).toBe(0);
-		expect(await storage.purgeTrash(new Date(Date.now() + 60_000))).toBe(1);
+		// The filesystem clock can differ from the application clock during a rollover test.
+		const written = new Date('2026-12-31T23:59:59Z');
+		await utimes(join(root, 'trash/a/doc-1'), written, written);
+		expect(await storage.purgeTrash(written)).toBe(0);
+		expect(await storage.purgeTrash(new Date('2027-01-01T00:00:00Z'))).toBe(1);
 		expect(await readdir(join(root, 'trash'))).toEqual([]);
 	});
 

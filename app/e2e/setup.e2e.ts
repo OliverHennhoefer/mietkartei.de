@@ -124,6 +124,10 @@ test('the first visitor registers and becomes the owner', async ({ page, request
 		'/fristen'
 	);
 	await clearTables(page.request, ['leases', 'properties', 'tenants']);
+	// Keep the real Bundesbank out of browser tests when a new half-year starts.
+	await seedRows(page.request, 'publicDataFetches', [
+		{ id: 'bundesbank-base-rate', attemptedAt: Date.now() }
+	]);
 	await page.context().storageState({ path: '.e2e/owner.json' });
 	expect(violations).toEqual([]);
 });

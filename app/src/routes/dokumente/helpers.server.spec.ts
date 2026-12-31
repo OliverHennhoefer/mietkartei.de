@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { today } from '#lib/dates.ts';
 import {
 	allocationKeys,
 	costCategories,
@@ -78,7 +79,7 @@ describe('loadDocumentLinkOptions', () => {
 
 	it('offers the expenses of the last three years and older ones a document names', async () => {
 		const db = await testDatabase();
-		const year = Number(new Date().toISOString().slice(0, 4));
+		const year = Number(today().slice(0, 4));
 		const expense = (id: string, date: string, amount: number, description: string) => ({
 			id,
 			accountId: 'a',

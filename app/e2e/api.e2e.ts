@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { pdfText } from './pdf-text';
 import { seedForeignLease, seedLease } from './seed';
 
@@ -129,7 +130,7 @@ test('creates a Terminvergabe via MCP and shares the same schedule and link acro
 	};
 	const title = `Zählerablesung ${suffix}`;
 	const { id } = await call('create_appointment', { title });
-	const date = `${new Date().getFullYear() + 1}-03-01`;
+	const date = `${Number(today().slice(0, 4)) + 1}-03-01`;
 	const block = { date, from: '10:00', to: '11:00', minutes: 20, capacity: 1 };
 	expect(await call('add_appointment_slots', { id, ...block })).toMatchObject({ slotsAdded: 3 });
 	const path = `/api/v1/appointments/${id}`;
@@ -153,7 +154,7 @@ test('creates a Terminvergabe via MCP and shares the same schedule and link acro
 });
 
 test('downloads the same approved letter through REST as in the app', async ({ page, baseURL }) => {
-	const year = new Date().getFullYear() - 1;
+	const year = Number(today().slice(0, 4)) - 1;
 	const periodStart = `${year}-01-01`;
 	const { propertyId, leaseId } = await seedLease(page.request, {
 		lease: { startDate: periodStart, letterLanguage: 'en' }

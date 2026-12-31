@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { seedLease, seedRows } from './seed';
 
 const portrait = { width: 320, height: 568 };
@@ -94,7 +95,7 @@ test('both public booking forms reflow with the text and keep individual times i
 	} = await seedRows(page.request, 'lettings', [
 		{ unitId, bookingTokenHash: createHash('sha256').update(token).digest('hex') }
 	]);
-	const year = new Date().getFullYear() + 1;
+	const year = Number(today().slice(0, 4)) + 1;
 	const slots = ['10:05', '10:25', '10:45', '11:05'].map((time) => ({
 		startsAt: `${year}-05-15T${time}`,
 		minutes: 20

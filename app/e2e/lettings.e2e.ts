@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { seedLease } from './seed';
 
 // A Neuvermietung from start to lease: the unit whose lease ends shows up as soon free, the
@@ -9,7 +10,7 @@ test('finds the next tenant for a unit and turns the applicant into tenant and l
 	page,
 	browser
 }) => {
-	const year = new Date().getFullYear();
+	const year = Number(today().slice(0, 4));
 	const { unitId } = await seedLease(page.request, {
 		lease: { endDate: `${year + 1}-01-31` }
 	});

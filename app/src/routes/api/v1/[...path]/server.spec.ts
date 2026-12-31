@@ -911,7 +911,14 @@ describe('printable appointment notices and handovers', () => {
 });
 
 describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
-	it('returns the correct approved letter for each tenancy and rejects drafts and other accounts', async () => {
+	it('returns the correct approved letter for each tenancy and rejects drafts and other accounts', async ({
+		onTestFinished
+	}) => {
+		// Review the draft on the day of approval, before the 2025 statement becomes late.
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
 		const statementId = (await createReferenceData(db, contextA, referenceCase('mieterwechsel')!))!;
 		const draft = (await getStatement(db, 'a', statementId))!;
 		// Two tenancies of the same unit in the same statement period.
@@ -941,20 +948,14 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 		expect(before.body.error.code).toBe('not_found');
 
 		// Approve the statement and download the PDF with a read key.
-		const approved = await approveStatement(
-			db,
-			contextA,
-			statementId,
-			{
-				lateApprovalJustified: false,
-				note: null,
-				recipientVersion: draft.recipientVersion ?? undefined,
-				confirmedRecipientIds: Object.values(draft.recipients)
-					.filter((recipient) => recipient.reviewReason)
-					.map((recipient) => recipient.leaseId)
-			},
-			{ today: '2026-03-01' }
-		);
+		const approved = await approveStatement(db, contextA, statementId, {
+			lateApprovalJustified: false,
+			note: null,
+			recipientVersion: draft.recipientVersion ?? undefined,
+			confirmedRecipientIds: Object.values(draft.recipients)
+				.filter((recipient) => recipient.reviewReason)
+				.map((recipient) => recipient.leaseId)
+		});
 		expect(approved).toMatchObject({ ok: true });
 
 		const frozen = (await forLease(leaseId)).body.data;

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { seedForeignLease, seedLease } from './seed';
 
 // The operating costs setup: categories and keys under /betriebskosten, circles and meters on the
@@ -363,7 +364,7 @@ test('edits and deletes categories, keys, circles, cost items, meters and readin
 
 	// Without a year from the list, the period is last year's and the form says so.
 	await page.goto('/betriebskosten/belege/neu');
-	const lastYear = new Date().getUTCFullYear() - 1;
+	const lastYear = Number(today().slice(0, 4)) - 1;
 	await expect(page.getByLabel('Zeitraum von')).toHaveValue(`${lastYear}-01-01`);
 	await expect(page.getByLabel('Zeitraum bis')).toHaveValue(`${lastYear}-12-31`);
 	await expect(page.getByText('Vorbelegt mit dem Vorjahr')).toBeVisible();
