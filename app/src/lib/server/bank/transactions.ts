@@ -15,7 +15,13 @@ import {
 } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { formatDate } from '../../dates';
-import { rememberStep, targetKey, type LeaseHints } from '../../domain/bank-matching';
+import {
+	rememberStep,
+	suggestContraAccount,
+	suggestLease,
+	targetKey,
+	type LeaseHints
+} from '../../domain/bank-matching';
 import { taxTreatmentOnEdit } from '../../domain/tax-allocation';
 import type { AssignmentInput } from '../../forms/bank';
 import type { OtherBookingInput } from '../../forms/contra-accounts';
@@ -55,7 +61,8 @@ import {
 	type ContraAccount
 } from './contra-accounts';
 import { namedRentPeriod } from '../../domain/rent-period';
-import { expenseAmount } from './hand-entries';
+import { costItemSuggestions } from './cost-item-suggestions';
+import { expenseAmount, handEntriesFor } from './hand-entries';
 import { listRules, ruleEntry, unconfirmEntries } from './rules';
 import { accountLimits, assertQuota, QUOTAS, usage } from '../quotas';
 
@@ -95,7 +102,13 @@ export async function listTransactions(
 	const rows = await db
 		.select({ transaction: bankTransactions, bankAccountName: bankAccounts.name })
 		.from(bankTransactions)
-		.innerJoin(bankAccounts, eq(bankTransactions.bankAccountId, bankAccounts.id))
+		.innerJoin(
+			bankAccounts,
+			and(
+				eq(bankTransactions.bankAccountId, bankAccounts.id),
+				eq(bankAccounts.accountId, accountId)
+			)
+		)
 		.where(
 			and(
 				eq(bankTransactions.accountId, accountId),
@@ -145,32 +158,35 @@ export async function getTransaction(
 	return row;
 }
 
-export type Assignment =
-	| {
-			kind: 'rent';
-			rentPeriod?: string;
-			id: string;
-			leaseId: string;
-			amount: number;
-			contraAccountId: string | null;
-	  }
-	| { kind: 'deposit'; id: string; leaseId: string; amount: number }
+type Booking = {
+	id: string;
+	amount: number;
+	contraAccountId: string | null;
+} & (
+	| { kind: 'rent'; rentPeriod?: string; leaseId: string }
+	| { kind: 'deposit'; leaseId: string }
 	| {
 			kind: 'expense';
-			id: string;
-			amount: number;
 			category: Expense['category'];
 			scope: string;
-			contraAccountId: string | null;
+			propertyId: string | null;
+			unitId: string | null;
+			costItemId: string | null;
+			taskId: string | null;
+			serviceProviderId: string | null;
+			enteredByHand: boolean;
+			description: string;
 	  }
 	| {
 			kind: 'other';
-			id: string;
-			amount: number;
 			otherKind: OtherBooking['kind'];
 			scope: string;
-			contraAccountId: string | null;
-	  };
+			propertyId: string | null;
+			description: string;
+	  }
+);
+
+export type Assignment = Booking & { bankTransactionId: string };
 
 type OtherBooking = typeof otherBookings.$inferSelect;
 
@@ -183,6 +199,7 @@ export async function listAssignments(
 	accountId: string,
 	transactionIds: readonly string[]
 ): Promise<Map<string, Assignment[]>> {
+	if (!transactionIds.length) return new Map();
 	const ids = [...new Set(transactionIds)];
 	const [label, paymentRows, depositRows, expenseRows, otherRows] = await Promise.all([
 		scopeLabels(db, accountId),
@@ -198,7 +215,7 @@ export async function listAssignments(
 				})
 				.from(payments)
 				.where(and(eq(payments.accountId, accountId), inArray(payments.bankTransactionId, group)))
-				.orderBy(asc(payments.createdAt))
+				.orderBy(asc(payments.createdAt), asc(sql`"payments"."rowid"`))
 		),
 		selectInChunks(ids, (group) =>
 			db
@@ -206,7 +223,8 @@ export async function listAssignments(
 					id: depositTransactions.id,
 					leaseId: depositTransactions.leaseId,
 					amount: depositTransactions.amount,
-					bankTransactionId: depositTransactions.bankTransactionId
+					bankTransactionId: depositTransactions.bankTransactionId,
+					contraAccountId: depositTransactions.contraAccountId
 				})
 				.from(depositTransactions)
 				.where(
@@ -221,6 +239,7 @@ export async function listAssignments(
 				.select()
 				.from(expenses)
 				.where(and(eq(expenses.accountId, accountId), inArray(expenses.bankTransactionId, group)))
+				.orderBy(asc(expenses.createdAt), asc(sql`"expenses"."rowid"`))
 		),
 		selectInChunks(ids, (group) =>
 			db
@@ -235,15 +254,17 @@ export async function listAssignments(
 		)
 	]);
 	const result = new Map<string, Assignment[]>();
-	const add = (transactionId: string | null, assignment: Assignment) => {
-		if (!transactionId) return;
-		const list = result.get(transactionId);
+	const add = (bankTransactionId: string | null, booking: Booking) => {
+		if (!bankTransactionId) return;
+		const assignment = { ...booking, bankTransactionId };
+		const list = result.get(bankTransactionId);
 		if (list) list.push(assignment);
-		else result.set(transactionId, [assignment]);
+		else result.set(bankTransactionId, [assignment]);
 	};
-	for (const { rentPeriod, ...row } of paymentRows)
-		add(row.bankTransactionId, { kind: 'rent', ...row, ...(rentPeriod ? { rentPeriod } : {}) });
-	for (const row of depositRows) add(row.bankTransactionId, { kind: 'deposit', ...row });
+	for (const { bankTransactionId, rentPeriod, ...row } of paymentRows)
+		add(bankTransactionId, { kind: 'rent', ...row, ...(rentPeriod ? { rentPeriod } : {}) });
+	for (const { bankTransactionId, ...row } of depositRows)
+		add(bankTransactionId, { kind: 'deposit', ...row });
 	for (const row of expenseRows) {
 		add(row.bankTransactionId, {
 			kind: 'expense',
@@ -251,6 +272,13 @@ export async function listAssignments(
 			amount: row.amount,
 			category: row.category,
 			scope: label(row),
+			propertyId: row.propertyId,
+			unitId: row.unitId,
+			costItemId: row.costItemId,
+			taskId: row.taskId,
+			serviceProviderId: row.serviceProviderId,
+			enteredByHand: row.enteredByHand,
+			description: row.description,
 			contraAccountId: row.contraAccountId
 		});
 	}
@@ -261,10 +289,37 @@ export async function listAssignments(
 			amount: row.amount,
 			otherKind: row.kind,
 			scope: label({ propertyId: row.propertyId, unitId: null }),
+			propertyId: row.propertyId,
+			description: row.description,
 			contraAccountId: row.contraAccountId
 		});
 	}
 	return result;
+}
+
+/** Match the bank page and API in batches, keeping possible matches separate from actual bookings. */
+export async function reviewTransactions(
+	db: Database,
+	accountId: string,
+	rows: readonly TransactionRow[],
+	context: Parameters<typeof suggestLease>[1]
+) {
+	const open = rows.filter((row) => row.status === 'unmatched');
+	const matched = rows.filter((row) => row.status === 'matched').map((row) => row.id);
+	const [assignments, handEntries, suggestedItems] = await Promise.all([
+		listAssignments(db, accountId, matched),
+		handEntriesFor(db, accountId, open),
+		costItemSuggestions(db, accountId, open)
+	]);
+	return rows.map((row) => ({
+		...row,
+		assignments: assignments.get(row.id) ?? [],
+		suggestion: row.status === 'unmatched' ? (suggestLease(row, context) ?? null) : null,
+		contraSuggestion:
+			row.status === 'unmatched' ? (suggestContraAccount(row, context.rules) ?? null) : null,
+		handEntries: handEntries.get(row.id) ?? [],
+		costItemSuggestions: suggestedItems.get(row.id) ?? []
+	}));
 }
 
 /** Keep the bank total for each lease, even when a transfer was split across leases. */

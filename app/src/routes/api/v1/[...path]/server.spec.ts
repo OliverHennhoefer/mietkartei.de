@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { documents, expenses } from '#lib/server/db/schema.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
@@ -10,6 +11,7 @@ import {
 	contextA,
 	contextB,
 	memoryStorage,
+	seedCostItem,
 	seedLease,
 	seedTenant,
 	seedUnit,
@@ -147,6 +149,7 @@ describe('/api/v1', () => {
 
 	it('answers 404 for rows of another account and unknown paths', async () => {
 		const other = await seedUnit(db, 'b');
+		expect((await call(`/analysis?propertyId=${other.propertyId}`)).status).toBe(404);
 		expect((await call(`/properties/${other.propertyId}`)).body).toEqual({
 			error: { code: 'not_found', message: 'Property not found.' }
 		});
@@ -193,6 +196,66 @@ describe('/api/v1', () => {
 });
 
 describe('/api/v1/cost-items', () => {
+	it('paginates filtered invoices, payments and receipts without losing tied rows', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const foreign = await seedUnit(db, 'b');
+		const foreignItem = await seedCostItem(db, 'b', foreign.propertyId);
+		const costItemId = await seedCostItem(db, 'a', propertyId, { invoiceDate: '2025-03-01' });
+		const later = await seedCostItem(db, 'a', propertyId, { invoiceDate: '2025-04-01' });
+		await seedCostItem(db, 'a', (await seedUnit(db, 'a')).propertyId, {
+			invoiceDate: '2025-05-01'
+		});
+		const createdAt = new Date('2025-05-01T10:00:00Z');
+		await db.insert(expenses).values(
+			['p1', 'p2'].map((id) => ({
+				id,
+				accountId: 'a',
+				costItemId,
+				propertyId,
+				unitId,
+				amount: 15000,
+				category: 'operating_costs' as const,
+				date: '2025-03-05',
+				description: 'Abschlag',
+				createdAt
+			}))
+		);
+		await db.insert(documents).values(
+			['d2', 'd1'].map((id) => ({
+				id,
+				accountId: 'a',
+				propertyId,
+				costItemId,
+				name: 'Beleg',
+				createdAt,
+				mimeType: 'application/pdf',
+				size: 2,
+				storageKey: id
+			}))
+		);
+		const items = `/cost-items?propertyId=${propertyId}&year=2025`;
+		expect((await call(items)).body.data).toMatchObject([
+			{ id: later, paid: 0, open: 60000 },
+			{ id: costItemId, paid: 30000, open: 30000, receipts: [{}, {}] }
+		]);
+		expect((await call(items + '&limit=1&offset=1')).body.data).toMatchObject([
+			{ id: costItemId, paid: 30000 }
+		]);
+		expect((await call(`/cost-items?id=${foreignItem}`)).body.data).toEqual([]);
+		const linked = `/expenses?propertyId=${propertyId}&unitId=${unitId}&category=operating_costs&costItemId=${costItemId}`;
+		expect((await call(linked)).body.data).toMatchObject([{ id: 'p1' }, { id: 'p2' }]);
+		expect((await call(linked + '&limit=1&offset=1')).body.data).toMatchObject([{ id: 'p2' }]);
+		expect((await call(linked + '&offset=2')).body.data).toEqual([]);
+		expect((await call('/expenses?id=p2')).body.data).toMatchObject([{ id: 'p2' }]);
+		expect((await call(`/expenses?costItemId=${later}`)).body.data).toEqual([]);
+		expect(
+			(await call(`/documents?costItemId=${costItemId}&offset=1&limit=1`)).body.data
+		).toMatchObject([{ id: 'd2' }]);
+		expect((await call('/expenses?offset=-1')).status).toBe(400);
+		expect((await call('/cost-items?limit=201')).status).toBe(400);
+		expect((await call('/documents?limit=0')).status).toBe(400);
+	});
+
 	it('allocates the metering service invoice across a tenant change and keeps an approved statement intact', async () => {
 		const writer = await writeKey();
 		const { propertyId, unitId } = await seedUnit(db, 'a');
@@ -504,6 +567,18 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 			(lease) => lease.tenants[0].firstName === 'Deniz'
 		)!.leaseId;
 		const url = (id: string) => `/statements/${statementId}/leases/${id}/pdf`;
+		const forLease = (id: string) => call(`/statements/${statementId}?leaseId=${id}`);
+		expect((await forLease('unknown')).status).toBe(404);
+		const selected = (await forLease(leaseId)).body.data;
+		expect(selected).toMatchObject({
+			statement: { status: 'draft' },
+			result: { leases: [{ leaseId }] },
+			paymentPreviews: { [leaseId]: { leaseId } },
+			recipients: { [leaseId]: { leaseId } },
+			leaseResults: []
+		});
+		expect(selected).not.toHaveProperty('recipientVersion');
+		expect(JSON.stringify(selected)).not.toContain(nextId);
 
 		// Drafts are not approved yet.
 		const before = await call(url(leaseId));
@@ -526,6 +601,18 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 			{ today: '2026-03-01' }
 		);
 		expect(approved).toMatchObject({ ok: true });
+
+		const frozen = (await forLease(leaseId)).body.data;
+		expect(frozen).toMatchObject({
+			statement: { status: 'approved' },
+			result: { leases: [{ leaseId }] },
+			leaseResults: [{ leaseId }]
+		});
+		expect(frozen.paymentPreviews).toEqual({});
+		expect(JSON.stringify(frozen)).not.toContain(nextId);
+		const full = (await call(`/statements/${statementId}`)).body.data;
+		expect(full.leaseResults).toHaveLength(draft.result.leases.length);
+		expect(full).not.toHaveProperty('unbilledPayments');
 
 		const pdf = await call(url(leaseId));
 		expect(pdf.status).toBe(200);

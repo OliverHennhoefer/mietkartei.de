@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, or, sql, sum } 
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { documentLinkKeys, documentLinkVersion, storedMimeType } from '../domain/documents';
 import { auditEntry, type AuditContext } from './audit';
-import type { Database } from './db';
+import type { Database, ListPage } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { isConflictError } from './db/errors';
@@ -53,6 +53,7 @@ export type DocumentLinks = {
 };
 
 export type DocumentFilter = {
+	page?: ListPage;
 	propertyId?: string;
 	unitId?: string;
 	leaseId?: string;
@@ -482,11 +483,12 @@ export async function listDocuments(
 	if (filter.costItemId) conditions.push(eq(documents.costItemId, filter.costItemId));
 	if (filter.expenseId) conditions.push(eq(documents.expenseId, filter.expenseId));
 	if (filter.unassigned) conditions.push(...unassigned);
-	return db
+	const rows = db
 		.select()
 		.from(documents)
 		.where(and(...conditions))
-		.orderBy(desc(documents.createdAt), asc(documents.name));
+		.orderBy(desc(documents.createdAt), asc(documents.name), asc(documents.id));
+	return filter.page ? rows.limit(filter.page.limit).offset(filter.page.offset) : rows;
 }
 
 /**

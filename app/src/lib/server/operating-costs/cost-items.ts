@@ -14,7 +14,7 @@ import {
 	sql
 } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from '../audit';
-import type { Database } from '../db';
+import type { Database, ListPage } from '../db';
 import { chunkIds, insertInChunks, runBatch, selectInChunks } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
 import {
@@ -44,6 +44,7 @@ import { leaseTenantName } from '../../domain/addressee';
 import { listLeases } from '../leases';
 import { listUnits } from '../properties';
 import { getCircle } from './circles';
+import { paidByCostItem } from './cost-item-payments';
 
 // Belege: an invoice or cost of a property for a period, with the category it belongs to, the
 // key it is split by and, optionally, the circle of units it concerns. A direct key carries the
@@ -103,9 +104,11 @@ export type CostItemSummary = CostItem & {
 };
 
 export type CostItemFilter = {
+	id?: string;
 	propertyId?: string;
 	/** Items whose period overlaps the calendar year. */
 	year?: number;
+	page?: ListPage;
 };
 
 /** The amount of a unit, or with `leaseId` of one lease in it (the Messdienst's Nutzer). */
@@ -123,7 +126,7 @@ export type CostItemError =
 type UnitAmountError =
 	'not-direct' | 'unknown-unit' | 'duplicate-amount' | 'mixed-amounts' | 'mixed-signs';
 
-function query(db: Database, accountId: string, filter: CostItemFilter & { id?: string }) {
+function query(db: Database, accountId: string, filter: CostItemFilter) {
 	const conditions = [eq(costItems.accountId, accountId)];
 	if (filter.id) conditions.push(eq(costItems.id, filter.id));
 	if (filter.propertyId) conditions.push(eq(costItems.propertyId, filter.propertyId));
@@ -131,7 +134,7 @@ function query(db: Database, accountId: string, filter: CostItemFilter & { id?: 
 		conditions.push(lte(costItems.periodStart, `${filter.year}-12-31`));
 		conditions.push(gte(costItems.periodEnd, `${filter.year}-01-01`));
 	}
-	return db
+	const items = db
 		.select({
 			...getTableColumns(costItems),
 			propertyName: properties.name,
@@ -153,6 +156,7 @@ function query(db: Database, accountId: string, filter: CostItemFilter & { id?: 
 			desc(costItems.createdAt),
 			desc(insertOrder)
 		);
+	return filter.page ? items.limit(filter.page.limit).offset(filter.page.offset) : items;
 }
 
 /** The receipt documents of the given items, oldest first, as a map by item. */
@@ -686,11 +690,23 @@ export async function listCostItemsWithAmounts(
 ) {
 	const items = await listCostItems(db, accountId, filter);
 	const ids = items.filter((item) => item.keyKind === 'direct').map((item) => item.id);
-	const byItem = await amountsByItem(db, accountId, ids);
-	return items.map((item) => ({
-		...item,
-		...(item.keyKind === 'direct' && { unitAmounts: byItem.get(item.id) ?? [] })
-	}));
+	const [byItem, paidByItem] = await Promise.all([
+		amountsByItem(db, accountId, ids),
+		paidByCostItem(
+			db,
+			accountId,
+			items.map((item) => item.id)
+		)
+	]);
+	return items.map((item) => {
+		const paid = paidByItem.get(item.id) ?? 0;
+		return {
+			...item,
+			paid,
+			open: item.amount - paid,
+			...(item.keyKind === 'direct' && { unitAmounts: byItem.get(item.id) ?? [] })
+		};
+	});
 }
 
 export async function listUnitAmounts(

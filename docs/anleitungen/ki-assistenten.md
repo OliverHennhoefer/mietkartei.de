@@ -173,6 +173,18 @@ Für einen Gesamtbetrag je Einheit lässt du `leaseId` weg. Bei Mieterwechsel od
 
 Beim Ändern ersetzt `unitAmounts` die gesamte Aufteilung. Mit `[]` leerst du sie. Lässt du das Feld weg, bleibt die Aufteilung erhalten, solange du weder das Objekt wechselst noch auf eine andere Schlüsselart umstellst. Passen die Beträge nach einem Wechsel des Zeitraums oder Abrechnungskreises nicht mehr, gib die neue Aufteilung im selben Aufruf mit. Über `list_cost_items` oder `GET /api/v1/cost-items` prüfst du die gespeicherten Beträge. Bei einem Gesamtbetrag je Einheit ist `leaseId` dort `null`.
 
+### Zahlungen und Abrechnungen prüfen
+
+„Wie wurde die Überweisung von 850 € auf Wohnung und Garage aufgeteilt?“ Im Mietkonto (`get_rent_ledger`) steht bei jeder Zahlung, ob sie von Hand erfasst wurde (`source=manual`), aus einem Bankumsatz stammt (`bank`) oder mit der Kaution verrechnet wurde (`deposit`). Bei einer Bankzahlung übergibst du die `bankTransactionId` als `transactionId` an `list_bank_transactions` oder `GET /api/v1/bank-transactions`. So findest du den Umsatz auch nach der Zuordnung.
+
+Unter `assignments` siehst du jede Buchung mit Betrag und ID. Bei Ausgaben ist der Betrag positiv, wenn Geld abgeflossen ist. `enteredByHand=true` bedeutet, dass eine schon erfasste Ausgabe nachträglich mit dem Umsatz verbunden wurde. Bei offenen Umsätzen sind `handEntries` mögliche Treffer für solche Ausgaben und `costItemSuggestions` passende Belege. Prüfe die Vorschläge, bevor du eine neue Ausgabe buchst.
+
+Bei einem Beleg zeigen `paid` und `open`, wie viel bereits zugeordnet ist und wie viel noch fehlt. Die einzelnen Zahlungen findest du über `list_expenses` mit der `costItemId`. Für einen Abrechnungsentwurf liefert `get_statement` die Prüfpunkte in `checks`. Unter `unbilledPayments` stehen wiederkehrende Betriebskostenzahlungen ohne Beleg, etwa Gasabschläge, zu denen noch die Jahresrechnung fehlt. Mit `leaseId` rufst du nur die Angaben zu einem Vertrag ab. Prüfe vor der Freigabe den vollständigen Entwurf ohne diesen Filter. Nur er enthält die `recipientVersion`.
+
+Bei `list_expenses`, `list_cost_items` und `list_documents` kannst du die Ergebnisse in Seiten abrufen. Auf `GET /api/v1/expenses?limit=50` folgt zum Beispiel `GET /api/v1/expenses?limit=50&offset=50`. Erhöhe `offset` um die Seitengröße, bis eine Seite weniger Einträge enthält. Ohne beide Angaben erhältst du weiterhin die ganze Liste.
+
+Im Protokoll (`list_audit_log` oder `GET /api/v1/audit-log`) erhältst du zuerst die neuesten 30 Einträge, mit `limit` bis zu 100. Für die nächste Seite übergibst du die `id` des letzten Eintrags als `beforeId`. Lass dabei die Filter `entity` und `entityId` unverändert.
+
 ### Betriebskostenabrechnung als PDF herunterladen
 
 Mit einem API-Schlüssel mit Leserechten kannst du das freigegebene Schreiben für jeden Mietvertrag einzeln herunterladen, etwa für dein Dokumentenarchiv.

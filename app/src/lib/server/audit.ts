@@ -43,14 +43,36 @@ export function auditEntry(
 }
 
 /**
- * The newest entries of the account's log, optionally narrowed to one entity (the filter on
- * /einstellungen/protokoll).
+ * The newest entries of the account's log. Use the last id as a cursor so new entries
+ * between reads do not shift the next page, even within the same millisecond.
  */
 export async function listAuditLog(
 	db: Database,
 	accountId: string,
-	{ entity, limit = 200 }: { entity?: string; limit?: number } = {}
+	{
+		entity,
+		entityId,
+		beforeId,
+		limit = 200
+	}: {
+		entity?: string;
+		entityId?: string;
+		beforeId?: string;
+		limit?: number;
+	} = {}
 ) {
+	const scope = and(
+		eq(auditLog.accountId, accountId),
+		entity ? eq(auditLog.entity, entity) : undefined,
+		entityId ? eq(auditLog.entityId, entityId) : undefined
+	);
+	// A cursor outside this filtered log matches nothing.
+	const cursor = beforeId
+		? db
+				.select({ at: auditLog.at, order: insertOrder })
+				.from(auditLog)
+				.where(and(scope, eq(auditLog.id, beforeId)))
+		: undefined;
 	return db
 		.select({
 			id: auditLog.id,
@@ -65,7 +87,7 @@ export async function listAuditLog(
 		})
 		.from(auditLog)
 		.leftJoin(users, eq(auditLog.userId, users.id))
-		.where(and(eq(auditLog.accountId, accountId), entity ? eq(auditLog.entity, entity) : undefined))
+		.where(and(scope, cursor && sql`(${auditLog.at}, ${insertOrder}) < ${cursor}`))
 		.orderBy(desc(auditLog.at), desc(insertOrder))
 		.limit(limit);
 }

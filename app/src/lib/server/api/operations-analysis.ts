@@ -35,7 +35,7 @@ function pastYear(value: unknown): number | undefined {
 	return Number(value);
 }
 
-async function requireProperty(
+export async function requireProperty(
 	accountId: string,
 	db: Parameters<Operation['run']>[0]['db'],
 	id: unknown
