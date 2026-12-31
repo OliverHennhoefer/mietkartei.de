@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.24.0] - 2026-12-31
+
 ### Neu
 
 - Unter **Dokumente** kannst du eine Rechnung mehreren Betriebskostenbelegen desselben Objekts zuordnen, auch über REST-API und MCP. So reicht ein PDF etwa für Heizung und Warmwasser. Im Belegpaket steht die Datei einmal. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und die Beispiele ([#656](https://github.com/OliverHennhoefer/mietkartei.de/issues/656)).
@@ -545,7 +547,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0
