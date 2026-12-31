@@ -10,6 +10,7 @@ import {
 	contextA,
 	contextB,
 	memoryStorage,
+	seedCostItem,
 	seedLease,
 	seedTenant,
 	seedUnit,
@@ -26,6 +27,9 @@ const env = vi.hoisted(() => ({
 	STRIPE_PRICE_ID: '',
 	STRIPE_YEARLY_PRICE_ID: '',
 	FREE_ACCOUNT_EMAILS: '',
+	BANK_SYNC_EMAILS: '',
+	ENABLE_BANKING_APP_ID: '',
+	ENABLE_BANKING_PRIVATE_KEY: '',
 	GENESIS_API_TOKEN: ''
 }));
 vi.mock('$app/env/private', () => env);
@@ -180,6 +184,53 @@ describe('/api/v1', () => {
 			(await call('/tasks', { method: 'POST', body: '{"title":', key: created.key })).body.error
 				.code
 		).toBe('invalid_json');
+	});
+
+	it('keeps task links, receipt payments and attached files independent', async () => {
+		const writer = await writeKey();
+		const post = async (path: string, data = {}) =>
+			(await call(path, { method: 'POST', key: writer, body: JSON.stringify(data) })).body.data;
+		const { propertyId } = await seedUnit(db, 'a');
+		const task = await post('/tasks', { title: 'Rauchmelder prüfen', propertyId });
+		const expense = await post('/expenses', {
+			propertyId,
+			description: 'Prüfung',
+			date: '2025-03-05',
+			category: 'maintenance',
+			amount: 12500
+		});
+		const link = { id: expense.id };
+		const path = `/tasks/${task.id}`;
+		const receiptId = await seedCostItem(db, 'a', propertyId);
+		const payments = `/cost-items/${receiptId}/payments`;
+		const file = (
+			await call('/documents', {
+				method: 'POST',
+				key: writer,
+				body: upload({ expenseId: expense.id })
+			})
+		).body.data;
+		expect((await call('/task-reminders')).body.data).toEqual(expect.any(Array));
+		expect(await post(`${path}/expenses`, { expenses: [link] })).toMatchObject({
+			expenses: [link]
+		});
+		await post(path, { note: 'Erledigt' });
+		expect((await call(`${path}?includeCandidates=true`)).body.data).toMatchObject({
+			note: 'Erledigt',
+			expenses: [link],
+			candidates: []
+		});
+		expect(await post(payments, { expenseIds: expense.id })).toMatchObject({ paid: 12500 });
+		expect((await call(payments)).body.data).toMatchObject({ paid: 12500 });
+		const unlink = `${payments}/${expense.id}/unlink`;
+		const remove = `/documents/${file.id}/delete`;
+		for (const url of [`${path}/expenses`, unlink, remove]) {
+			expect((await call(url, { method: 'POST', body: '{}' })).status).toBe(403);
+		}
+		expect(await post(unlink)).toMatchObject({ paid: 0, payments: [] });
+		expect(await post(remove)).toMatchObject({ ok: true });
+		expect((await call(path)).body.data.expenses).toMatchObject([link]);
+		expect(await post(`${path}/expenses`, { expenses: [] })).toMatchObject({ expenses: [] });
 	});
 
 	it('answers 400 for invalid parameters and 405 for the wrong method', async () => {

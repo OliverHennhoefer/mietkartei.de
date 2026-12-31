@@ -1,6 +1,21 @@
 import type { UnitAmount } from '../operating-costs/cost-items';
-import { id, integer, MAX_CENTS } from './fields';
+import { fuels } from '../db/schema';
+import { flag, id, integer, MAX_CENTS, number, oneOf } from './fields';
 import { InputError, parseInput, schema, type Field, type InputObject } from './input';
+
+/** The same units and limits on create and update. The update form converts co2Cost to euros. */
+export const heatingFields = {
+	fuel: oneOf(fuels, 'Heating costs only: the fuel, for the CO₂ split.'),
+	fuelKwh: number('Heating costs only: fuel used in kWh.', 0),
+	co2Kg: number(
+		'Heating costs only: CO₂ emissions in kg. Estimated from kWh for gas, oil and LPG if omitted.',
+		0
+	),
+	co2Cost: integer('Heating costs only: CO₂ cost on the bill in euro cents.', 0, MAX_CENTS),
+	co2AlreadyDeducted: flag(
+		'Direct bills only. The amount and all assigned shares already exclude the landlord CO₂ amount. Requires fuel, co2Kg and co2Cost.'
+	)
+};
 
 export const unitAmountsField: Field = {
 	type: 'array',

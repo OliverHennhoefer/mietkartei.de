@@ -344,6 +344,35 @@ export function providerOfExpenses(
 	];
 }
 
+/** Replace just the expense links, without resubmitting any other fields of the task. */
+export async function setTaskExpenses(
+	db: Database,
+	context: AuditContext,
+	taskId: string,
+	expenseIds: string[]
+): Promise<TaskExpense[] | 'missing' | 'unknown-expense'> {
+	const [task] = await db
+		.select()
+		.from(tasks)
+		.where(and(eq(tasks.accountId, context.accountId), eq(tasks.id, taskId)));
+	if (!task) return 'missing';
+	const links = await expenseLinks(db, context.accountId, task.id, expenseIds);
+	if (!links) return 'unknown-expense';
+	await runBatch(db, [
+		...links,
+		...providerOfExpenses(db, context.accountId, task.id, task.serviceProviderId),
+		auditEntry(
+			db,
+			context,
+			'task',
+			task.id,
+			'update',
+			`Ausgaben der Aufgabe ${describe(task)} neu zugeordnet`
+		)
+	]);
+	return (await taskExpenses(db, context.accountId, task)).linked;
+}
+
 /** A new task can be part of the batch that also creates its equipment. */
 export function taskStatements(db: Database, context: AuditContext, input: TaskInput, id: string) {
 	return [

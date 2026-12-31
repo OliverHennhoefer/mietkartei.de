@@ -104,7 +104,7 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 - Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
-- Dokumente hochladen, lesen und zuordnen.
+- Dokumente hochladen, lesen, zuordnen und löschen.
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
 
@@ -153,6 +153,20 @@ curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 
 `GET /api/v1` listet alle Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
 
+### Ausgaben einer Aufgabe zuordnen
+
+Mit `list_tasks` siehst du die selbst angelegten Aufgaben. `list_task_reminders` oder `GET /api/v1/task-reminders` zeigt die automatischen Hinweise der Aufgabenseite, etwa zu leer stehenden Wohnungen. Diese Hinweise verschwinden, wenn die Ursache behoben ist. Sie lassen sich nicht mit `complete_task` abhaken.
+
+Beim Anlegen einer Aufgabe mit `create_task` kannst du über `serviceProviderId` einen Dienstleister aus `list_service_providers` auswählen. `get_task` oder `GET /api/v1/tasks/{id}` zeigt die Aufgabe mit den zugeordneten Ausgaben. Mit `includeCandidates=true` erhältst du zusätzlich Vorschläge aus den Instandhaltungsausgaben der letzten drei Jahre.
+
+`update_task` lässt die Ausgaben zugeordnet. Zum Ändern der Zuordnung ersetzt du mit `set_task_expenses` oder `POST /api/v1/tasks/{id}/expenses` die **gesamte Liste**. Schicke im JSON-Körper jede Ausgabe mit, die zugeordnet bleiben soll, etwa `{"expenses":[{"id":"…"},{"id":"…"}]}`. Eine Ausgabe darf nur zu einer Aufgabe gehören. Hat sie noch keinen Dienstleister, übernimmt sie ihn aus der Aufgabe. Mit `{"expenses":[]}` löst du alle Zuordnungen. Die Ausgaben und ihre Dienstleister bleiben erhalten.
+
+### Zahlungen eines Belegs prüfen
+
+Mit `get_cost_item_payments` oder `GET /api/v1/cost-items/{id}/payments` siehst du die Zahlungen zum Beleg, ihre Summe und den offenen Betrag. `includeCandidates=true` ergänzt passende Ausgaben. Über `link_expenses_to_cost_item` oder `POST /api/v1/cost-items/{id}/payments` ordnest du weitere Zahlungen zu. Übergib die IDs durch Kommas getrennt in `expenseIds`.
+
+Ist eine Zahlung falsch zugeordnet, löst du mit `unlink_expense_from_cost_item` oder `POST /api/v1/cost-items/{id}/payments/{expenseId}/unlink` genau diese Verbindung. Der Beleg, die Ausgabe und ihre Dokumente bleiben erhalten.
+
 ### Beträge des Messdienstes übernehmen
 
 Für den [Umlageschlüssel **Beträge je Einheit**](umlageschluessel.md) kannst du die Aufteilung zusammen mit dem Beleg speichern. Zum Anlegen verwendest du `create_cost_item` oder `POST /api/v1/cost-items`, zum Ändern `update_cost_item` oder `POST /api/v1/cost-items/{id}`. Den Schlüssel mit `kind: "direct"` findest du über `list_allocation_keys`. Ist er bei der Kostenart voreingestellt, kannst du `allocationKeyId` beim Anlegen weglassen.
@@ -172,6 +186,10 @@ Wechselt der Mieter zum 1. Mai und weist der Messdienst 310 € für den alten u
 Für einen Gesamtbetrag je Einheit lässt du `leaseId` weg. Bei Mieterwechsel oder zeitweisem Leerstand kannst du stattdessen die einzelnen Vertragsbeträge angeben. Gib für dieselbe Einheit entweder nur Kosten oder nur Gutschriften ein. Gutschriften sind negativ. Nullbeträge entfallen. Die Summe darf unter dem Belegbetrag liegen, etwa wenn du einen Teil wegen Leerstands selbst trägst.
 
 Beim Ändern ersetzt `unitAmounts` die gesamte Aufteilung. Mit `[]` leerst du sie. Lässt du das Feld weg, bleibt die Aufteilung erhalten, solange du weder das Objekt wechselst noch auf eine andere Schlüsselart umstellst. Passen die Beträge nach einem Wechsel des Zeitraums oder Abrechnungskreises nicht mehr, gib die neue Aufteilung im selben Aufruf mit. Über `list_cost_items` oder `GET /api/v1/cost-items` prüfst du die gespeicherten Beträge. Bei einem Gesamtbetrag je Einheit ist `leaseId` dort `null`.
+
+Den Abrechnungskreis wählst du beim Anlegen mit `billingCircleId` aus `list_billing_circles`. Bei Heizkosten kannst du den Brennstoff (`fuel`), den Verbrauch in kWh (`fuelKwh`), den CO₂-Ausstoß in kg (`co2Kg`) und die CO₂-Kosten in Cent (`co2Cost`) mitgeben. Fehlt der Ausstoß, schätzt mietkartei ihn bei Erdgas (`gas`), Heizöl (`oil`) und Flüssiggas (`lpg`) aus dem Verbrauch. Für Fernwärme (`district_heating`) und andere Brennstoffe (`other`) übernimmst du den Wert aus der Rechnung.
+
+Setze `co2AlreadyDeducted` nur dann auf `true`, wenn der Messdienst den Vermieteranteil an den CO₂-Kosten bereits vom Belegbetrag und den Beträgen je Einheit abgezogen hat. Dafür brauchst du den Schlüssel **Beträge je Einheit** und die Angaben `fuel`, `co2Kg` und `co2Cost`.
 
 ### Betriebskostenabrechnung als PDF herunterladen
 
@@ -204,6 +222,8 @@ Alle weiteren Felder sind freiwillig:
 Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
 
 `GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
+
+Mit `delete_document` oder `POST /api/v1/documents/{id}/delete` löschst du das Dokument einschließlich seiner Freigaben und Zuordnungen. Das gilt auch für bereits zugeordnete Dokumente. Der zugehörige Vertrag, der Beleg oder die Ausgabe bleibt erhalten. Möchtest du nur Zuordnungen ändern, verwende `assign_document`.
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (auf app.mietkartei.de 1 GB oder 2.000 Dokumente je Konto, selbst gehostet ohne Grenze) mit `403`.
 

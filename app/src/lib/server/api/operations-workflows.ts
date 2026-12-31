@@ -28,7 +28,7 @@ import { getProperty } from '../properties';
 import { listServiceProviders } from '../service-providers';
 import { getTask } from '../tasks';
 import { ApiError } from './errors';
-import { unitAmountsField } from './cost-item-amounts';
+import { heatingFields, unitAmountsField } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
@@ -348,13 +348,8 @@ const costItemFields: Record<string, ActionField> = {
 	periodEnd: date('Last day it covers.'),
 	amount: cents('Gross amount; negative for a credit note.', -100_000_000_00),
 	allocable: flag('May be passed on to tenants.'),
-	fuel: oneOf(fuels, 'Heating costs only: the fuel, for the CO₂ split.'),
-	fuelKwh: number('Heating costs only: fuel used in kWh.', 0),
-	co2Kg: number('Heating costs only: CO₂ emissions in kg.', 0),
-	co2Cost: cents('Heating costs only: CO₂ cost on the bill.'),
-	co2AlreadyDeducted: flag(
-		'Direct bills only. The amount and all assigned shares already exclude the landlord CO₂ amount.'
-	),
+	...heatingFields,
+	co2Cost: { ...heatingFields.co2Cost, money: true },
 	associationTotal: cents('WEG only: the cost of the whole WEG.', -100_000_000_00),
 	associationKey: text('WEG only: the Verwalter’s key, e.g. "MEA".', 50),
 	associationKeyTotal: number('WEG only: the key’s total in the WEG.', 0),
@@ -984,7 +979,7 @@ const everydayOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_task',
-		description: `Changes a task. ${KEEP}`,
+		description: `Changes a task. ${KEEP} Expense links are preserved. Change them separately with set_task_expenses.`,
 		path: '/tasks/{id}',
 		fields: { id: id('task'), ...taskFields },
 		required: ['id'],
@@ -993,7 +988,11 @@ const everydayOperations: Operation[] = [
 		action: 'update',
 		current: ({ db, caller }, input) => getTask(db, caller.user.accountId, String(input.id)),
 		exclusive: ['propertyId', 'leaseId'],
-		extraForm: (input) => ({ link: tagged(input, { leaseId: 'lease', propertyId: 'property' }) })
+		extraForm: (input) => {
+			if (input.leaseId && input.propertyId)
+				throw new ApiError(400, 'invalid_input', 'Link either "propertyId" or "leaseId".');
+			return { link: tagged(input, { leaseId: 'lease', propertyId: 'property' }) };
+		}
 	}),
 	pageOperation({
 		name: 'reopen_task',

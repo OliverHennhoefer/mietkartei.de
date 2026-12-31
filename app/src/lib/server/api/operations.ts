@@ -30,6 +30,7 @@ import {
 	type ApiKeyScope,
 	type BankTransactionStatus,
 	type ExpenseCategory,
+	type Fuel,
 	type TaskCategory,
 	type TaxReliefKind
 } from '../db/schema';
@@ -42,6 +43,7 @@ import {
 	validDocumentCategory
 } from '../../domain/documents';
 import {
+	deleteDocument,
 	getDocument,
 	listDocuments,
 	MAX_DOCUMENT_BYTES,
@@ -72,11 +74,14 @@ import {
 	ensureDefaults,
 	getCategoryForProperty,
 	getCostItem,
+	getKey,
 	listCategories,
 	costItemPayments,
 	linkPayments,
 	listCostItemsWithAmounts,
-	listKeys
+	listKeys,
+	paymentCandidates,
+	unlinkPayment
 } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
 import { createReading, listMeters } from '../operating-costs/meters';
@@ -85,7 +90,8 @@ import { listRemindersByLease, reminderState } from '../reminders';
 import { listRentChanges } from '../rents';
 import { statementResponse } from '../statement-response';
 import { getLeaseResult, getStatement, listStatements } from '../statements';
-import { createTask, getTask, listTasks, setDone } from '../tasks';
+import { createTask, getTask, listTasks, setDone, setTaskExpenses, taskExpenses } from '../tasks';
+import { taskOverview } from '../task-reminders';
 import { loadTaxOverview } from '../tax';
 import { getTenant, listTenants } from '../tenants';
 import { listServiceProviders } from '../service-providers';
@@ -93,7 +99,7 @@ import { expenseCategoryLabels } from '../../labels';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
 import { costItemMessages } from '../../forms/operating-costs';
-import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
+import { heatingFields, unitAmountsField, unitAmountsOf } from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
@@ -843,7 +849,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_tasks',
 		description:
-			'Lists the tasks (Aufgaben) the landlord wrote down: open ones by due date, done ones by completion.',
+			'Lists the tasks (Aufgaben) the landlord wrote down: open ones by due date, done ones by completion. Use get_task for linked expenses and list_task_reminders for automatic reminders.',
 		method: 'GET',
 		path: '/tasks',
 		scope: 'read',
@@ -861,6 +867,45 @@ export const operations: Operation[] = [
 			if (status === 'open') return open;
 			if (status === 'done') return done;
 			return [...open, ...done];
+		}
+	},
+	{
+		name: 'get_task',
+		description: `Returns one task (Aufgabe) with its Dienstleister, costs and linked expenses. Include candidates for up to 100 unassigned maintenance expenses suggested on the task page. Use set_task_expenses to replace links. ${AMOUNTS}`,
+		method: 'GET',
+		path: '/tasks/{id}',
+		scope: 'read',
+		readOnly: true,
+		input: schema(
+			{
+				id: id('task'),
+				includeCandidates: {
+					type: 'boolean',
+					description: 'Include suggestions for new expense links.'
+				}
+			},
+			['id']
+		),
+		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const task = await getTask(db, accountId, String(input.id));
+			if (!task) notFound('Task');
+			const { linked, candidates } = await taskExpenses(db, accountId, task);
+			return { ...task, expenses: linked, ...(input.includeCandidates ? { candidates } : {}) };
+		}
+	},
+	{
+		name: 'list_task_reminders',
+		description: `Lists automatic reminders (Erinnerungen auf der Aufgabenseite) for receipts, arrears, open bank transactions, vacancy, lettings, the tenant portal and appointments. Bank import reminders are owner-only. These go away when the issue is resolved and cannot be ticked off with complete_task. See also list_tasks and list_deadlines. ${AMOUNTS}`,
+		method: 'GET',
+		path: '/task-reminders',
+		scope: 'read',
+		readOnly: true,
+		input: schema(),
+		async run({ db, caller }) {
+			const { reminders } = await taskOverview(db, caller.user);
+			// Match list_bank_accounts: only the owner sees account names and IDs through the API.
+			return reminders.filter((row) => row.kind !== 'bank_import' || caller.user.role === 'owner');
 		}
 	},
 	{
@@ -1074,7 +1119,7 @@ export const operations: Operation[] = [
 	{
 		name: 'create_task',
 		description:
-			'Writes down a task (Aufgabe) for the landlord, optionally due on a date, repeating, and linked to a property or a lease.',
+			'Writes down a task (Aufgabe) for the landlord, optionally due on a date, repeating, linked to a property or a lease, and assigned to a service provider.',
 		method: 'POST',
 		path: '/tasks',
 		scope: 'write',
@@ -1085,7 +1130,7 @@ export const operations: Operation[] = [
 				category: {
 					type: 'string',
 					enum: taskCategories,
-					description: 'maintenance, inspection, insurance or other (default).'
+					description: 'repair, maintenance, inspection, insurance or other (default).'
 				},
 				dueDate: { type: 'string', format: 'date', description: 'When it is due.' },
 				repeatMonths: {
@@ -1096,6 +1141,7 @@ export const operations: Operation[] = [
 				},
 				propertyId: { type: 'string', description: 'The property it concerns.' },
 				leaseId: { type: 'string', description: 'The lease it concerns.' },
+				serviceProviderId: id('Dienstleister from list_service_providers'),
 				note: { type: 'string', maxLength: 2000, description: 'Details.' },
 				...requestId
 			},
@@ -1122,6 +1168,7 @@ export const operations: Operation[] = [
 					category: (input.category as TaskCategory | undefined) ?? 'other',
 					dueDate: (input.dueDate as string | undefined) ?? null,
 					repeatMonths,
+					serviceProviderId: (input.serviceProviderId as string | undefined) ?? null,
 					propertyId: (input.propertyId as string | undefined) ?? null,
 					leaseId: (input.leaseId as string | undefined) ?? null,
 					note: (input.note as string | undefined) || null
@@ -1129,9 +1176,38 @@ export const operations: Operation[] = [
 				input.requestId as string | undefined
 			);
 			if (!result.ok) {
+				if (result.reason === 'unknown-service-provider') notFound('Service provider');
 				notFound(result.reason === 'unknown-lease' ? 'Lease' : 'Property');
 			}
 			return getTask(db, accountId, result.id);
+		}
+	},
+	{
+		name: 'set_task_expenses',
+		description: `Replaces all expense links of a task (Aufgabe). First read get_task and include every expense to keep. Pass [] to remove all links. An expense without its own Dienstleister takes the task's. No expense is deleted. ${AMOUNTS}`,
+		method: 'POST',
+		path: '/tasks/{id}/expenses',
+		scope: 'write',
+		readOnly: false,
+		destructive: true,
+		input: schema(
+			{
+				id: id('task'),
+				expenses: {
+					type: 'array',
+					description: 'All expenses to link. Each must be free or already linked to this task.',
+					items: schema({ id: id('expense') }, ['id'])
+				}
+			},
+			['id', 'expenses']
+		),
+		async run({ db, caller }, input) {
+			const ids = (input.expenses as InputObject[]).map((row) => String(row.id));
+			const outcome = await setTaskExpenses(db, auditContextOf(caller), String(input.id), ids);
+			if (outcome === 'missing') notFound('Task');
+			if (outcome === 'unknown-expense')
+				invalid('Each expense must exist and must not belong to another task.');
+			return { id: input.id, expenses: outcome };
 		}
 	},
 	{
@@ -1153,7 +1229,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'create_cost_item',
-		description: `Records a cost item (Beleg) of the operating costs, e.g. an invoice for property tax or insurance, for the period it covers. Without allocationKeyId the category's default key applies. Heating costs with CO₂ data are entered in the app. For an Eigentumswohnung (property kind "condominium"), a cost from the Hausgeldabrechnung takes amount = the unit's share and associationTotal, associationKeyTotal and associationKeyShare from the Verwalter (e.g. 420000 cents by MEA, 85 of 1000), so the tenant's statement shows how the share came about. ${AMOUNTS}`,
+		description: `Records a cost item (Beleg) of the operating costs, e.g. an invoice for property tax or insurance, for the period it covers. Without allocationKeyId or billingCircleId the category's defaults apply. For heating bills include fuel, kWh and CO₂ figures. For an Eigentumswohnung (property kind "condominium"), a cost from the Hausgeldabrechnung takes amount = the unit's share and associationTotal, associationKeyTotal and associationKeyShare from the Verwalter (e.g. 420000 cents by MEA, 85 of 1000), so the tenant's statement shows how the share came about. ${AMOUNTS}`,
 		method: 'POST',
 		path: '/cost-items',
 		scope: 'write',
@@ -1163,6 +1239,10 @@ export const operations: Operation[] = [
 				propertyId: id('property'),
 				categoryId: { type: 'string', description: 'The id of the cost category (Kostenart).' },
 				allocationKeyId: { type: 'string', description: 'Overrides the category’s key.' },
+				billingCircleId: id(
+					'billing circle (Abrechnungskreis) of this property, overriding the category default'
+				),
+				...heatingFields,
 				unitAmounts: unitAmountsField,
 				description: { type: 'string', maxLength: 200, description: 'E.g. "Grundsteuer 2026".' },
 				supplier: { type: 'string', maxLength: 200, description: 'Who issued the invoice.' },
@@ -1294,14 +1374,26 @@ export const operations: Operation[] = [
 			]);
 			if (!property) notFound('Property');
 			if (!category) notFound('Cost category');
+			if (
+				!input.fuel &&
+				(input.fuelKwh !== undefined || input.co2Kg !== undefined || input.co2Cost !== undefined)
+			)
+				invalid('Provide "fuel" with fuel consumption or CO₂ figures.');
+			if (
+				input.co2AlreadyDeducted &&
+				(!input.fuel || input.co2Kg === undefined || input.co2Cost === undefined)
+			)
+				invalid(
+					'Provide "fuel", "co2Kg" and "co2Cost" when the landlord share has already been deducted.'
+				);
 			const resolved = applyCategoryDefaults(
 				{
 					allocationKeyId: (input.allocationKeyId as string | undefined) ?? null,
-					billingCircleId: null,
-					circleFromCategory: true,
-					fuel: null,
-					fuelKwh: null,
-					co2Kg: null
+					billingCircleId: (input.billingCircleId as string | undefined) ?? null,
+					circleFromCategory: input.billingCircleId === undefined,
+					fuel: (input.fuel as Fuel | undefined) ?? null,
+					fuelKwh: (input.fuelKwh as number | undefined) ?? null,
+					co2Kg: (input.co2Kg as number | undefined) ?? null
 				},
 				category
 			);
@@ -1310,6 +1402,11 @@ export const operations: Operation[] = [
 					'The category has no default allocation key for this property; pass "allocationKeyId".'
 				);
 			}
+			if (
+				input.co2AlreadyDeducted &&
+				(await getKey(db, accountId, resolved.allocationKeyId))?.kind !== 'direct'
+			)
+				invalid('"co2AlreadyDeducted" requires a direct allocation key.');
 			const created = await createCostItem(
 				db,
 				auditContextOf(caller),
@@ -1325,10 +1422,11 @@ export const operations: Operation[] = [
 					periodEnd: String(input.periodEnd),
 					amount: Number(input.amount),
 					allocable: (input.allocable as boolean | undefined) ?? category.allocable,
-					fuel: null,
-					fuelKwh: null,
-					co2Kg: null,
-					co2Cost: null,
+					fuel: resolved.fuel,
+					fuelKwh: resolved.fuelKwh,
+					co2Kg: resolved.co2Kg,
+					co2Cost: (input.co2Cost as number | undefined) ?? null,
+					co2AlreadyDeducted: input.co2AlreadyDeducted === true,
 					associationTotal: associationGiven ? Number(input.associationTotal) : null,
 					associationKey: associationGiven
 						? (input.associationKey as string | undefined) || 'MEA'
@@ -1443,6 +1541,54 @@ export const operations: Operation[] = [
 				);
 			}
 			const item = (await getCostItem(db, accountId, String(input.id)))!;
+			return costItemPayments(db, accountId, item);
+		}
+	},
+	{
+		name: 'get_cost_item_payments',
+		description: `Shows which expenses (Ausgaben) paid a cost item (Beleg) and how much is still open. Optionally suggests candidates. Use link_expenses_to_cost_item to add payments or unlink_expense_from_cost_item to remove one link. ${AMOUNTS}`,
+		method: 'GET',
+		path: '/cost-items/{id}/payments',
+		scope: 'read',
+		readOnly: true,
+		input: schema(
+			{
+				id: id('cost item'),
+				includeCandidates: {
+					type: 'boolean',
+					description: 'Include unlinked payment candidates of the property, likely matches first.'
+				}
+			},
+			['id']
+		),
+		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const item = await getCostItem(db, accountId, String(input.id));
+			if (!item) notFound('Cost item');
+			const paid = await costItemPayments(db, accountId, item);
+			return input.includeCandidates
+				? { ...paid, candidates: await paymentCandidates(db, accountId, item) }
+				: paid;
+		}
+	},
+	{
+		name: 'unlink_expense_from_cost_item',
+		description: `Removes one expense from the payments of a cost item (Beleg). Keeps the expense, the cost item and their documents. Returns the remaining payments and open amount. ${AMOUNTS}`,
+		method: 'POST',
+		path: '/cost-items/{id}/payments/{expenseId}/unlink',
+		scope: 'write',
+		readOnly: false,
+		destructive: true,
+		input: schema({ id: id('cost item'), expenseId: id('linked expense') }, ['id', 'expenseId']),
+		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const item = await getCostItem(db, accountId, String(input.id));
+			if (!item) notFound('Cost item');
+			if (
+				(await unlinkPayment(db, auditContextOf(caller), item.id, String(input.expenseId))) !==
+				'unlinked'
+			)
+				notFound('Linked expense');
 			return costItemPayments(db, accountId, item);
 		}
 	},
@@ -1785,6 +1931,22 @@ export const operations: Operation[] = [
 				opened.contentType,
 				bytes
 			);
+		}
+	},
+	{
+		name: 'delete_document',
+		description:
+			'Deletes a document and its shares and links as on the Documents page. The linked lease, expense or cost item itself remains. For changing links use assign_document.',
+		method: 'POST',
+		path: '/documents/{id}/delete',
+		scope: 'write',
+		readOnly: false,
+		destructive: true,
+		input: schema({ id: id('document') }, ['id']),
+		async run({ db, caller }, input) {
+			if (!(await deleteDocument(db, auditContextOf(caller), String(input.id))))
+				notFound('Document');
+			return { ok: true, id: input.id };
 		}
 	},
 	{

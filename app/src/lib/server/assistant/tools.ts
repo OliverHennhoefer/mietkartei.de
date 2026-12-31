@@ -207,6 +207,10 @@ export function searchTools(caller: ApiCaller, query: string) {
 export const writeToolLabels: Record<string, string> = {
 	record_payment: 'Zahlung im Mietkonto verbuchen',
 	create_task: 'Aufgabe anlegen',
+	update_task: 'Aufgabe ändern',
+	set_task_expenses: 'Ausgabenzuordnungen der Aufgabe ersetzen',
+	unlink_expense_from_cost_item: 'Zuordnung einer Ausgabe zum Beleg entfernen',
+	delete_document: 'Dokument samt Freigaben löschen',
 	create_appointment: 'Terminvergabe anlegen',
 	add_appointment_slots: 'Zeitfenster zur Terminvergabe hinzufügen',
 	complete_task: 'Aufgabe als erledigt markieren',
