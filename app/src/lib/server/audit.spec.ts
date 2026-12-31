@@ -103,4 +103,33 @@ describe('listAuditLog by entity and listAuditEntities', () => {
 		expect(await listAuditEntities(db, 'a')).toEqual(['property', 'unit', 'user']);
 		expect(await listAuditEntities(db, 'b')).toEqual(['property']);
 	});
+
+	it('hides owner-only entities from both listAuditLog and listAuditEntities when requested', async () => {
+		const sensitive = [
+			['bankAccount', 'ba1', 'Bankverbindung DE89 angelegt'],
+			['bankImport', 'bi1', 'Kontoauszug.csv importiert'],
+			['api_key', 'k1', 'API-Schlüssel „Agent“ angelegt'],
+			['invitation', 'i1', 'Einladung an m@example.org gesendet'],
+			['co_owner', 'co1', 'Eigentümerprofil geändert']
+		] as const;
+		await runBatch(
+			db,
+			sensitive.map(([entity, entityId, summary]) =>
+				auditEntry(db, contextA, entity, entityId, 'create', summary)
+			)
+		);
+
+		const ownerEntities = await listAuditEntities(db, 'a');
+		for (const [entity] of sensitive) expect(ownerEntities).toContain(entity);
+
+		const visibleEntities = await listAuditEntities(db, 'a', { hideOwnerEntries: true });
+		expect(visibleEntities).toEqual(['property', 'unit', 'user']);
+
+		const visibleLog = await listAuditLog(db, 'a', { hideOwnerEntries: true });
+		expect(visibleLog.map((entry) => entry.entity)).toEqual(['user', 'unit', 'property']);
+		for (const [entity] of sensitive) {
+			expect(await listAuditLog(db, 'a', { entity, hideOwnerEntries: true })).toEqual([]);
+		}
+		expect(await listAuditLog(db, 'a', { hideBankAccounts: true })).toEqual(visibleLog);
+	});
 });

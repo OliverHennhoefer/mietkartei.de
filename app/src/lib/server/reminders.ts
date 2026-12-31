@@ -11,11 +11,7 @@ import {
 	type OpenItem
 } from '../domain/reminders';
 import { defaultInterest, type InterestResult } from '../domain/default-interest';
-import {
-	letterText as editedLetterText,
-	type Letter,
-	type LetterTextResult
-} from '../domain/letters';
+import type { Letter, LetterTextResult } from '../domain/letters';
 import { formatCents } from '../money';
 import { addressLines, landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
@@ -25,6 +21,7 @@ import { runBatch } from './db/batch';
 import { paymentReminders, type ReminderLevel } from './db/schema';
 import { getLease } from './leases';
 import { leaseLedger, ledgerChanged } from './lease-ledger';
+import { saveLeaseLetterText } from './lease-letter-text';
 import { assertQuota } from './quotas';
 import { reminderBankReview, type PendingPayment, type ReminderBankReview } from './reminder-bank';
 import { recipientLines } from './rent-adjustments';
@@ -36,7 +33,7 @@ import { recipientLines } from './rent-adjustments';
 export type ReminderRow = typeof paymentReminders.$inferSelect;
 
 /** The letters of a lease, newest first. */
-async function listReminders(
+export async function listReminders(
 	db: Database,
 	accountId: string,
 	leaseId: string
@@ -332,7 +329,8 @@ export async function updateReminderText(
 	context: AuditContext,
 	leaseId: string,
 	reminderId: string,
-	paragraphs: unknown
+	paragraphs: unknown,
+	expectedText?: string
 ): Promise<LetterTextResult | undefined> {
 	const where = and(
 		eq(paymentReminders.accountId, context.accountId),
@@ -341,20 +339,15 @@ export async function updateReminderText(
 	);
 	const [reminder] = await db.select().from(paymentReminders).where(where);
 	if (!reminder) return undefined;
-	const result = editedLetterText(paragraphs, 2);
-	if (!result.ok || result.text === reminder.letterText) return result;
-	await runBatch(db, [
-		db.update(paymentReminders).set({ letterText: result.text }).where(where),
-		auditEntry(
-			db,
-			context,
-			'lease',
-			leaseId,
-			'update',
-			`Text: ${reminderSummary(reminder)} geändert`
-		)
-	]);
-	return result;
+	return saveLeaseLetterText(
+		db,
+		context,
+		paymentReminders,
+		reminder,
+		paragraphs,
+		`Text: ${reminderSummary(reminder)} geändert`,
+		expectedText
+	);
 }
 
 /** A stored letter as a Letter for renderLetter; undefined when it is not the lease's. */

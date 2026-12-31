@@ -36,7 +36,6 @@ for filename in (
     "assets/social.png",
     "assets/social-nebenkostenabrechnung.png",
     "assets/rechenbeispiele.js",
-    "assets/film.js",
     "assets/highlighter.js",
 ):
     destination = OUTPUT / filename
@@ -46,13 +45,6 @@ for filename in (
 (OUTPUT / "assets" / "screenshots").mkdir(parents=True, exist_ok=True)
 for screenshot in sorted((ROOT / "website" / "assets" / "screenshots").glob("*.png")):
     copyfile(screenshot, OUTPUT / "assets" / "screenshots" / screenshot.name)
-
-# The introduction film (rendered from video/): its poster on the homepage stage and the
-# preview the README links from.
-for filename in ("mietkartei-einfuehrung.mp4", "buehne.webp", "vorschau.webp"):
-    destination = OUTPUT / "assets" / "film" / filename
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    copyfile(ROOT / "website" / "assets" / "film" / filename, destination)
 
 for filename in (
     "mark.svg",

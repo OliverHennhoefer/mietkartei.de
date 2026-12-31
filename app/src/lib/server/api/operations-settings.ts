@@ -18,6 +18,7 @@ import { ApiError } from './errors';
 import { flag, id, integer, oneOf, text } from './fields';
 import { schema, type InputObject } from './input';
 import type { ApiContext, Operation } from './operations';
+import { ownershipOperations } from './operations-ownership';
 
 function audit({ caller }: ApiContext): AuditContext {
 	return { accountId: caller.user.accountId, userId: caller.user.id };
@@ -208,6 +209,7 @@ export const settingsOperations: Operation[] = [
 			return { ok: true, id: input.id };
 		}
 	},
+	...ownershipOperations,
 	{
 		name: 'download_account_export',
 		description:

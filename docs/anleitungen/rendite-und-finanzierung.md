@@ -47,6 +47,14 @@ Bleibt am Ende der Zinsbindung eine Restschuld, erscheint die Erinnerung zur Ans
 
 Läuft eine Zinsbindung aus, legst du direkt am bestehenden Darlehen über **Anschlussfinanzierung** die nächste Finanzierungsperiode an. Bank, geschätzte Restschuld und Beginn der neuen Zinsbindung werden vorausgefüllt und lassen sich anpassen. Bereits erfasste Darlehen kannst du auch nachträglich über **Löst Darlehen ab** miteinander verknüpfen. Das abgelöste Darlehen bleibt in der Historie erhalten, erledigt die Erinnerung zur Anschlussfinanzierung und wird in der Renditeauswertung nicht doppelt gezählt: Für das Eigenkapital und die gesamte Tilgung zählt weiter die ursprüngliche Darlehenssumme, für die aktuelle Restschuld die laufende Periode. Wird ein Darlehen ohne Anschlussfinanzierung vollständig zurückgezahlt, trägst du das Datum unter **Vorzeitig abgelöst am** ein.
 
+### Darlehen über MCP und REST verwalten
+
+Mit `list_loans` oder `GET /api/v1/properties/{id}/loans` liest dein [KI-Assistent](ki-assistenten.md) die Finanzierung eines Objekts einschließlich Restschulden und Anschlussfinanzierungen. Für einen einzelnen Plan verwende `get_loan` mit Objekt-ID `id` und `loanId`.
+
+Für `create_loan` oder `POST /api/v1/properties/{id}/loans` brauchst du den Namen der Bank (`bank`), das Auszahlungsdatum (`disbursementDate`), das Ende der Zinsbindung (`fixedUntilDate`) und den Vorlauf für die Erinnerung in Monaten (`leadMonths`). Gib den Darlehensbetrag (`principal`) und die Monatsrate (`payment`) in Cent an, den Jahreszins (`annualRate`) in Prozent. Ein Jahreszins von 3,5 Prozent entspricht im JSON dem Wert `3.5`. Für eine Anschlussfinanzierung gibst du mit `replacesLoanId` das vorherige Darlehen an. Für eine vorzeitige Ablösung verwendest du `settledDate`.
+
+Bei `update_loan` oder `POST /api/v1/properties/{id}/loans/{loanId}` bleiben ausgelassene Felder unverändert. Mit `clearPredecessor` oder `clearSettlement` entfernst du gezielt die Verknüpfung oder das Ablösedatum. Mit `delete_loan` oder `POST /api/v1/properties/{id}/loans/{loanId}/delete` löschst du den Plan. Gebuchte Zahlungen und erfasste Zinsbescheinigungen bleiben erhalten.
+
 ## Vorschau auf die nächsten zwölf Monate
 
 Unter **Auswertung → Prognose** siehst du, wie sich laufende Mieten und durchschnittliche Kosten auf den künftigen Cashflow auswirken könnten. Prüfe insbesondere, welche [Mieterhöhungen](mietvertrag.md) die Prognose annimmt. Sie zeigt mögliche Indexerhöhungen zum frühesten Termin. Das Schreiben dazu erstellst du im Mietvertrag.

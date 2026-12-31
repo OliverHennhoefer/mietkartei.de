@@ -33,8 +33,8 @@ export type HandoverInput = {
 	attendees: string | null;
 	rooms: HandoverRoom[];
 	keys: HandoverKey[];
-	/** Values by meter id, for the meters of the lease's units. */
-	readings: Record<string, number>;
+	/** Values by meter id. Omit on partial edits to keep the historical snapshot. */
+	readings?: Record<string, number>;
 	notes: string | null;
 };
 
@@ -171,23 +171,31 @@ export async function saveHandover(
 		};
 	}
 	const unitIds = [lease.unitId, ...lease.extraUnits.map((unit) => unit.id)];
-	const available = await handoverMeters(db, accountId, unitIds, input.date);
+	const previous = existing[kind];
+	// A correction to the text is not a new meter observation. Keep the original label
+	// and unit even if the meter has since been replaced or renamed.
+	const snapshot =
+		input.readings === undefined && previous?.date === input.date ? previous.readings : undefined;
+	const submitted = input.readings ?? {};
+	const available = snapshot ? [] : await handoverMeters(db, accountId, unitIds, input.date);
 	// A reading for a meter not in use on the day would be lost: the form showed other meters.
 	const inUse = new Set(available.map((meter) => meter.id));
-	if (Object.keys(input.readings).some((meterId) => !inUse.has(meterId))) {
+	if (Object.keys(submitted).some((meterId) => !inUse.has(meterId))) {
 		return {
 			ok: false,
 			message: `Am ${formatDate(input.date)} sind andere Zähler in Betrieb. Prüfe die Zählerstände und speichere erneut.`
 		};
 	}
-	const readings = available
-		.filter((meter) => input.readings[meter.id] !== undefined)
-		.map((meter) => ({
-			meterId: meter.id,
-			label: meterLabel(meter),
-			value: input.readings[meter.id],
-			unit: meter.unit
-		}));
+	const readings =
+		snapshot ??
+		available
+			.filter((meter) => submitted[meter.id] !== undefined)
+			.map((meter) => ({
+				meterId: meter.id,
+				label: meterLabel(meter),
+				value: submitted[meter.id],
+				unit: meter.unit
+			}));
 	// A second handover on the same day may confirm an existing reading. A different value
 	// would silently put one figure on the signed protocol and another on the statement.
 	const known = await handoverReadings(
@@ -199,8 +207,9 @@ export async function saveHandover(
 	const missing = [];
 	for (const reading of readings) {
 		const stored = known.get(reading.meterId);
-		if (stored?.readAt !== input.date) missing.push(reading);
-		else if (stored.estimated || stored.value !== reading.value) {
+		if (stored?.readAt !== input.date) {
+			if (!snapshot) missing.push(reading);
+		} else if (stored.estimated || stored.value !== reading.value) {
 			return {
 				ok: false,
 				message: `Für ${reading.label} ist am ${formatDate(input.date)} bereits ${formatNumber(stored.value, 6)} ${reading.unit}${stored.estimated ? ' (geschätzt)' : ''} erfasst. Prüfe den Stand unter „Zähler“ im Objekt und korrigiere ihn dort, falls nötig.`
@@ -217,7 +226,6 @@ export async function saveHandover(
 		readings,
 		notes: input.notes
 	};
-	const previous = existing[kind];
 	const id = previous?.id ?? crypto.randomUUID();
 	const label = `Übergabeprotokoll ${handoverKindLabels[kind]} vom ${formatDate(input.date)}`;
 	await runBatch(db, [
