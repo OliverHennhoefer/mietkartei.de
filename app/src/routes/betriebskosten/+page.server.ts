@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { isIsoDate, today } from '#lib/dates.ts';
-import { validatePeriod } from '#lib/domain/statement.ts';
+import { periodLabel, validatePeriod } from '#lib/domain/statement.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import { parseNewStatement, type NewStatementInput } from '#lib/forms/statements.ts';
 import { listDeadlines } from '#lib/server/deadlines.ts';
@@ -14,24 +14,40 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
+	const date = today();
 	const [groups, properties, deadlines] = await Promise.all([
 		listStatements(locals.db, accountId),
 		listPropertiesForStatements(locals.db, accountId),
-		listDeadlines(locals.db, accountId)
+		listDeadlines(locals.db, accountId, { today: date })
 	]);
 	// The statements still to be made: a property's period without an approved statement. The
 	// deliveries still open belong to a lease and show on the statement itself.
-	const due = deadlines
-		.filter((deadline) => deadline.kind === 'statement' && !deadline.leaseId && deadline.propertyId)
-		.map(({ title, date, overdue, propertyId, href }) => ({
-			href,
-			title,
-			date,
-			overdue,
-			propertyId: propertyId as string
-		}));
+	const byId = new Map(properties.map((property) => [property.id, property]));
+	const due = deadlines.flatMap((deadline) => {
+		const { kind, leaseId, statementPeriod, propertyId, title, date, overdue, href } = deadline;
+		if (kind !== 'statement' || leaseId || !statementPeriod) return [];
+		const property = byId.get(propertyId);
+		if (!property) return [];
+		const [start, end] = statementPeriod.split('/');
+		const draft = href.startsWith('/betriebskosten/abrechnungen/');
+		const needsReceipt = !draft && !property.hasCostItems;
+		return [
+			{
+				title,
+				date,
+				overdue,
+				propertyId,
+				name: property.name,
+				label: periodLabel(start, end),
+				href: needsReceipt
+					? `/betriebskosten/belege/neu?property=${propertyId}&from=${start}&to=${end}`
+					: href,
+				action: draft ? 'Entwurf öffnen' : needsReceipt ? 'Beleg erfassen' : 'Entwurf erstellen'
+			}
+		];
+	});
 	// A statement usually covers the last calendar year.
-	const lastYear = Number(today().slice(0, 4)) - 1;
+	const lastYear = Number(date.slice(0, 4)) - 1;
 	// A Hausgeldabrechnung may cover a different period from the usual calendar year.
 	const start = url.searchParams.get('von') ?? '';
 	const end = url.searchParams.get('bis') ?? '';

@@ -6,7 +6,6 @@
 	import Badge from '#lib/components/Badge.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
-	import Alert from '#lib/components/Alert.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { statementStatusLabels } from '#lib/labels.ts';
 	import { byDate, byNumber, bySeverity, TableSort } from '#lib/table-sort.svelte.ts';
@@ -34,8 +33,7 @@
 	// The version matters only once a statement was corrected.
 	const corrected = (statements: Statement[]) =>
 		statements.some((statement) => statement.version > 1);
-	const propertyName = (id: string) =>
-		data.properties.find((property) => property.id === id)?.name ?? 'Objekt';
+	const overdue = $derived(data.due.filter((deadline) => deadline.overdue).length);
 
 	// One order for the statements of all properties.
 	const sort = new TableSort<PageProps['data']['groups'][number]['statements'][number]>({
@@ -53,29 +51,34 @@
 </script>
 
 <h2 class="visually-hidden">Abrechnungen</h2>
-{#if data.groups.length === 0}
+{#if data.groups.length === 0 && data.due.length === 0}
 	<p class="muted">
-		Noch keine Abrechnung. Lege unten einen Entwurf für ein Objekt und einen Zeitraum an.
+		Noch keine Abrechnung. Wähle „Abrechnung erstellen“, um einen Entwurf anzulegen.
 	</p>
 {/if}
 {#if data.due.length > 0}
-	<Alert tone={data.due.some((deadline) => deadline.overdue) ? 'danger' : 'warning'}>
+	<details open class="pending">
+		<summary>
+			Offene Abrechnungen ({data.due.length})
+			{#if overdue}<Badge tone="danger">{overdue} überfällig</Badge>{/if}
+		</summary>
 		<ul class="due" aria-label="Fällige Abrechnungen">
-			{#each data.due as deadline (`${deadline.propertyId} ${deadline.date}`)}
+			{#each data.due as deadline, i (`${deadline.propertyId} ${deadline.date}`)}
 				<li>
-					<strong>{deadline.title} · {propertyName(deadline.propertyId)}</strong>
-					{deadline.overdue ? 'war fällig bis' : 'fällig bis'}
-					{formatDate(deadline.date)}
-					·
-					<a href={deadline.href} data-sveltekit-reset="false"
-						>{deadline.href.startsWith('/betriebskosten/abrechnungen/')
-							? 'Entwurf öffnen'
-							: 'Entwurf erstellen'}</a
+					<strong id="due-{i}">{deadline.name} · {deadline.label}</strong>
+					{#if deadline.overdue}
+						<Badge tone="danger" icon={false}>Frist abgelaufen am {formatDate(deadline.date)}</Badge
+						>
+					{:else}
+						<span>Fällig bis {formatDate(deadline.date)}</span>
+					{/if}
+					<a aria-describedby="due-{i}" href={deadline.href} data-sveltekit-reset="false"
+						>{deadline.action}</a
 					>
 				</li>
 			{/each}
 		</ul>
-	</Alert>
+	</details>
 {/if}
 {#each data.groups as group (group.property.id)}
 	<h3><a href="/objekte/{group.property.id}">{group.property.name}</a></h3>
@@ -198,9 +201,34 @@
 {/if}
 
 <style>
+	.pending {
+		margin-bottom: 1.5rem;
+	}
+	.pending summary {
+		font-weight: 600;
+		cursor: pointer;
+	}
 	.due {
-		margin: 0;
-		padding-left: 1.1rem;
+		list-style: none;
+		margin: 0.5rem 0 0;
+		padding: 0;
+	}
+	.due li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 1rem;
+		padding: 0.65rem 0;
+		border-bottom: 1px solid var(--color-border);
+	}
+	.due strong {
+		flex: 1 1 16rem;
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 40rem) {
+		.due strong {
+			flex-basis: 100%;
+		}
 	}
 	.older {
 		margin: 0.75rem 0 1.5rem;
