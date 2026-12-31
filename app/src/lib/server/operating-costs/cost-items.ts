@@ -492,9 +492,10 @@ export async function updateCostItem(
 			input.periodStart !== existing.periodStart ||
 			input.periodEnd !== existing.periodEnd ||
 			input.amount !== existing.amount);
-	const approved = options?.protectApproved
-		? approvedStatementForItem(db, accountId, costItemId)
-		: undefined;
+	const approved =
+		options?.protectApproved && moved
+			? approvedStatementForItem(db, accountId, costItemId)
+			: undefined;
 	try {
 		await runBatch(db, [
 			...(approved ? [db.insert(operatingCostStatements).select(approved)] : []),

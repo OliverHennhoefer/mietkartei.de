@@ -481,7 +481,7 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'update_cost_item',
 		description:
-			'Changes a cost item (Beleg). Fields left out keep their value. Moving to a different property or leaving a direct key drops the previous unitAmounts. Refused if any approved statement includes this item.',
+			'Changes a cost item (Beleg). Fields left out keep their value. Moving to a different property or leaving a direct key drops the previous unitAmounts; moving to another property is refused if any approved statement includes this item.',
 		path: '/cost-items/{id}',
 		destructive: true,
 		fields: { id: id('cost item'), ...costItemFields },
