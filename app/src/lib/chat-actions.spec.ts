@@ -97,6 +97,35 @@ describe('assistant confirmation cards', () => {
 		}
 	});
 
+	it('formats financing, instalments and room evidence without treating readings as money', () => {
+		expect(fields(proposal('create_loan', { principal: 123400, payment: 9012 }))).toEqual([
+			['Darlehensbetrag', formatCents(123400)],
+			['Monatliche Rate', formatCents(9012)]
+		]);
+		expect(
+			fields(
+				proposal('record_instalment_agreement', {
+					confirmed: true,
+					terms: [{ amount: 5012, dueDate: '2027-01-03' }]
+				})
+			)
+		).toEqual([
+			['Vereinbarung bestätigt', 'ja'],
+			['Vereinbarte Raten', '03.01.2027 · ' + formatCents(5012)]
+		]);
+		const evidence = (method: string) =>
+			fields(
+				proposal('set_statement_room_evidence', { method, values: [{ index: 0, value: 123 }] })
+			)[1][1];
+		expect(evidence('external')).toContain(formatCents(123));
+		expect(evidence('readings')).toContain('"value":123');
+		const stock = fields(
+			proposal('set_statement_heating', { systems: [{ opening: [{ cost: 1200, co2Cost: 150 }] }] })
+		)[0][1];
+		expect(stock).toContain(formatCents(1200));
+		expect(stock).toContain(formatCents(150));
+	});
+
 	it('preserves booking categories, per-unit splits, accounts and boolean flags', () => {
 		const split = proposal('assign_bank_transaction_as_expense', {
 			contraAccountId: 'a',

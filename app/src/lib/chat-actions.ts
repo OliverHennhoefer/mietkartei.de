@@ -113,6 +113,8 @@ const amounts: Record<string, string> = {
 	acquisitionCost: 'Anschaffungskosten',
 	loanInterest: 'Darlehenszinsen',
 	loanAmount: 'Darlehensbetrag',
+	principal: 'Darlehensbetrag',
+	payment: 'Monatliche Rate',
 	netIncome: 'Nettoeinkommen'
 };
 
@@ -146,18 +148,32 @@ const fieldLabels: Record<string, string> = {
 	reading: 'Zählerstand',
 	meterId: 'Zähler',
 	contraAccountId: 'Gegenkonto',
-	splits: 'Aufteilung'
+	splits: 'Aufteilung',
+	terms: 'Vereinbarte Raten',
+	systems: 'Heizanlagen',
+	allocationConfirmed: 'Umlage geprüft und bestätigt',
+	confirmDuplicate: 'Weitere gleich hohe Zahlung bestätigt',
+	values: 'Werte je Zeile'
 };
 
 /** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
 export function fields(pending: PendingAction): [string, string][] {
+	const agreement =
+		pending.tool === 'record_instalment_agreement' || pending.tool === 'end_instalment_agreement';
 	return Object.entries(pending.input)
 		.filter(([key]) => key !== 'requestId')
-		.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value, pending)]);
+		.map(([key, value]) => [
+			key === 'confirmed' && agreement ? 'Vereinbarung bestätigt' : (fieldLabels[key] ?? key),
+			shown(key, value, pending)
+		]);
 }
 
 /** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */
-function shown(key: string, value: unknown, { tool, contraAccountLabels }: PendingAction): string {
+function shown(
+	key: string,
+	value: unknown,
+	{ tool, contraAccountLabels, input }: PendingAction
+): string {
 	// Tasks and expenses use the same key "maintenance" for different categories.
 	const categoryLabels: Record<string, string> = tool.endsWith('_task')
 		? taskCategoryLabels
@@ -185,6 +201,29 @@ function shown(key: string, value: unknown, { tool, contraAccountLabels }: Pendi
 				return [target, amount].filter(Boolean).join(': ');
 			})
 			.join(', ');
+	}
+	if (key === 'terms' && Array.isArray(value) && tool === 'record_instalment_agreement')
+		return value
+			.map((part) =>
+				typeof part?.dueDate === 'string' && typeof part?.amount === 'number'
+					? formatDate(part.dueDate) + ' · ' + formatCents(part.amount)
+					: JSON.stringify(part)
+			)
+			.join(', ');
+	if (Array.isArray(value) && (key === 'systems' || key === 'values')) {
+		// Keep the entire nested input visible, including non-monetary readings.
+		return JSON.stringify(value, (field, raw) => {
+			if (typeof raw !== 'number') return raw;
+			if (tool === 'set_statement_heating' && (field === 'cost' || field === 'co2Cost'))
+				return formatCents(raw);
+			if (
+				tool === 'set_statement_room_evidence' &&
+				field === 'value' &&
+				input.method !== 'readings'
+			)
+				return formatCents(raw);
+			return raw;
+		});
 	}
 	if (typeof value === 'string') return value;
 	if (typeof value === 'boolean') return value ? 'ja' : 'nein';
