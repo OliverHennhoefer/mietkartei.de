@@ -210,6 +210,14 @@ export function searchTools(caller: ApiCaller, query: string) {
 
 /** Authoritative German labels for common write operations, shown on the confirmation card so a model summary cannot disguise what will run. */
 export const writeToolLabels: Record<string, string> = {
+	// Property financing and correspondence
+	create_loan: 'Darlehen anlegen',
+	update_loan: 'Darlehen ändern',
+	delete_loan: 'Darlehen aus der Finanzierungsplanung löschen',
+	save_letter_template: 'Briefvorlage für das gesamte Konto speichern',
+	delete_letter_template: 'Briefvorlage für das gesamte Konto löschen',
+	file_property_letters: 'Serienbriefe als Dokumente ablegen',
+
 	record_payment: 'Zahlung im Mietkonto verbuchen',
 	create_task: 'Aufgabe anlegen',
 	create_appointment: 'Terminvergabe anlegen',
