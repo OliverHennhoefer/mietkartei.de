@@ -4,7 +4,7 @@ import { calendarYear } from '#lib/domain/operating-costs.ts';
 import { parsePaidOn } from '#lib/forms/operating-costs.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
 import {
-	costItemHistory,
+	costItemSuggestions,
 	createCostItem,
 	ensureDefaults,
 	listCategories,
@@ -13,6 +13,7 @@ import {
 	recordPayment
 } from '#lib/server/operating-costs.ts';
 import { insurancePrefill, linkCostItemToPolicy } from '#lib/server/insurance.ts';
+import { listAssociationKeys } from '#lib/server/association-keys.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import { costItemFailure, itemPage, parseCostItemForm, storeReceipt } from '../save.server';
@@ -21,14 +22,16 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
 	await ensureDefaults(locals.db, accountId);
-	const [properties, categories, keys, circles, history, bankAccounts] = await Promise.all([
-		listProperties(locals.db, accountId, { archived: true }),
-		listCategories(locals.db, accountId),
-		listKeys(locals.db, accountId),
-		listCircles(locals.db, accountId),
-		costItemHistory(locals.db, accountId),
-		listBankAccounts(locals.db, accountId)
-	]);
+	const [properties, categories, keys, circles, history, associationKeys, bankAccounts] =
+		await Promise.all([
+			listProperties(locals.db, accountId, { archived: true }),
+			listCategories(locals.db, accountId),
+			listKeys(locals.db, accountId),
+			listCircles(locals.db, accountId),
+			costItemSuggestions(locals.db, accountId),
+			listAssociationKeys(locals.db, accountId),
+			listBankAccounts(locals.db, accountId)
+		]);
 	const hasBankAccount = bankAccounts.length > 0;
 	// ?versicherung=<id>&von=<start> comes from the Versicherungen tab: the Beleg of that
 	// insurance year.
@@ -37,7 +40,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	if (policyId && start && isIsoDate(start)) {
 		const prefill = await insurancePrefill(locals.db, accountId, policyId, start);
 		if (prefill) {
-			return { properties, categories, keys, circles, history, hasBankAccount, prefill };
+			return {
+				properties,
+				categories,
+				keys,
+				circles,
+				history,
+				associationKeys,
+				hasBankAccount,
+				prefill
+			};
 		}
 	}
 	// ?property= and ?year= come from the list, ?from=/?to= from "Speichern und nächsten Beleg".
@@ -58,6 +70,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		keys,
 		circles,
 		history,
+		associationKeys,
 		hasBankAccount,
 		prefill: { propertyId, ...period }
 	};

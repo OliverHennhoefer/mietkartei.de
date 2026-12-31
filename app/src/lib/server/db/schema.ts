@@ -1818,6 +1818,33 @@ export const documentBackups = sqliteTable(
 	(table) => [index('document_backups_copied_at_idx').on(table.copiedAt)]
 );
 
+/** Reusable WEG key versions. Cost items keep their own names and figures, with no back reference. */
+export const associationKeys = sqliteTable(
+	'association_keys',
+	{
+		id: id(),
+		accountId: accountId(),
+		propertyId: text('property_id')
+			.notNull()
+			.references(() => properties.id, { onDelete: 'no action' }),
+		name: text('name').notNull(),
+		/** Folded in the app because SQLite's NOCASE only covers ASCII. */
+		nameKey: text('name_key').notNull(),
+		fromYear: integer('from_year').notNull(),
+		share: real('share').notNull(),
+		total: real('total').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('association_keys_account_id_idx').on(table.accountId),
+		uniqueIndex('association_keys_version_unique').on(
+			table.propertyId,
+			table.nameKey,
+			table.fromYear
+		)
+	]
+);
+
 /**
  * Hausgeldabrechnung of an Eigentumswohnung for one Wirtschaftsjahr, as the Verwalter sent it:
  * the unit's share of the costs, split into what may be passed on to the tenant, what may not

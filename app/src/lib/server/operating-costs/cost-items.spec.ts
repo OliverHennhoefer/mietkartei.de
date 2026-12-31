@@ -23,6 +23,7 @@ import {
 import { createCircle } from './circles';
 import {
 	costItemHistory,
+	costItemSuggestions,
 	createCostItem,
 	deleteCostItem,
 	getCostItem,
@@ -231,7 +232,7 @@ describe('cost items', () => {
 		expect(await listCostItemYears(db, 'a')).toEqual([2026, 2025, 2024]);
 	});
 
-	it('remembers the texts and the last item per property and category for the next one', async () => {
+	it('offers distinct recent texts independently of the selected year', async () => {
 		await create(contextA);
 		await create(contextA, {
 			description: 'Grundsteuer 2026',
@@ -246,22 +247,75 @@ describe('cost items', () => {
 			taxRelief: 'household_service',
 			laborCost: 10000
 		});
-		const history = await costItemHistory(db, 'a');
+		const history = await costItemSuggestions(db, 'a');
 		expect(history.descriptions).toEqual(['Grundsteuer 2026', 'Müllabfuhr', 'Grundsteuer 2025']);
 		expect(history.suppliers).toEqual(['Stadt Berlin', 'BSR']);
-		expect(history.last).toHaveLength(2);
-		expect(history.last.find((row) => row.categoryId === categoryId.Grundsteuer)).toMatchObject({
-			description: 'Grundsteuer 2026',
-			amount: 125000,
-			periodEnd: '2026-12-31',
-			taxRelief: null
+
+		expect(await costItemSuggestions(db, 'b')).toEqual({ descriptions: [], suppliers: [] });
+	});
+
+	it('offers all items starting in the previous year, including both WEG keys, even after a new entry', async () => {
+		const category = categoryId['Sonstige Betriebskosten'];
+		const query = { propertyId, categoryId: category, year: 2026 };
+		const keys = {
+			associationTotal: 180000,
+			associationKey: 'Rauchmelder',
+			associationKeyShare: 3,
+			associationKeyTotal: 240,
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: 72.3,
+			agreedKeyTotal: 900
+		};
+		const maintenance = await create(contextA, {
+			categoryId: category,
+			description: 'Wartung 2025',
+			amount: 2250,
+			...keys
 		});
-		expect(
-			history.last.find(
-				(row) => row.categoryId === categoryId['Straßenreinigung und Müllbeseitigung']
-			)
-		).toMatchObject({ taxRelief: 'household_service' });
-		expect(await costItemHistory(db, 'b')).toEqual({ descriptions: [], suppliers: [], last: [] });
+		const rent = await create(contextA, {
+			categoryId: category,
+			description: 'Miete 2025',
+			periodStart: '2025-07-01',
+			periodEnd: '2026-06-30',
+			supplier: null,
+			taxRelief: 'household_service',
+			laborCost: 5000
+		});
+		await create(contextA, {
+			categoryId: category,
+			description: 'Miete 2026',
+			periodStart: '2026-01-01',
+			periodEnd: '2026-12-31'
+		});
+		await create(contextA, {
+			categoryId: category,
+			description: 'Miete 2024',
+			periodStart: '2024-01-01',
+			periodEnd: '2024-12-31'
+		});
+		await create(contextA);
+		const other = await seedUnit(db, 'a', { propertyName: 'Anderes Haus' });
+		await create(contextA, { propertyId: other.propertyId, categoryId: category });
+
+		expect(await costItemHistory(db, 'a', query)).toMatchObject([
+			{
+				id: rent,
+				supplier: null,
+				taxRelief: 'household_service',
+				associationTotal: null,
+				agreedKey: null
+			},
+			{ id: maintenance, description: 'Wartung 2025', amount: 2250, taxRelief: null, ...keys }
+		]);
+		expect(await costItemHistory(db, 'b', query)).toEqual([]);
+		expect(await costItemHistory(db, 'a', { ...query, year: 2027 })).toMatchObject([
+			{ description: 'Miete 2026' }
+		]);
+		// Multi-year cycle (e.g. 2029 with no 2028 receipt) falls back to the latest earlier year.
+		expect(await costItemHistory(db, 'a', { ...query, year: 2029 })).toMatchObject([
+			{ description: 'Miete 2026' }
+		]);
+		expect(await costItemHistory(db, 'a', { ...query, year: 2024 })).toEqual([]);
 	});
 
 	it('offers every year a period overlaps, also the years in between', async () => {
