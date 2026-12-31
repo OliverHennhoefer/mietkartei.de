@@ -1,5 +1,10 @@
 import { sha256Hex } from '../../encoding';
-import { heatSources, heatingRoles, type HeatingSystem } from '../../domain/heating';
+import {
+	heatSources,
+	heatingRoles,
+	type FuelStock,
+	type HeatingSystem
+} from '../../domain/heating';
 import { evidenceIndices, evidenceLabels, type EvidenceMethod } from '../../domain/room-evidence';
 import { formatCentsPlain, parseCents } from '../../money';
 import { getStatement, heatingDraft, saveHeating, saveRoomEvidence } from '../statements';
@@ -20,10 +25,11 @@ const quantity = text(
 	'Quantity in the same unit as the statement editor. Use a comma for decimals, no thousands separators.',
 	40
 );
-const previous = text(
-	'Copy the saved JSON string from get_statement.statement unchanged. Omit only if null.',
-	100000
-);
+// The accumulated evidence can exceed the REST body limit. The service still checks
+// the full saved value at write time, while clients send one short revision per edit.
+function evidenceVersion(saved: string | null) {
+	return saved === null ? null : sha256Hex(saved);
+}
 const systemFields = schema(
 	{
 		name: text('Name of the heating system.', 300),
@@ -77,15 +83,11 @@ const systemFields = schema(
 );
 
 // The existing heating service stores editor strings. Only the API represents money in cents.
+function stockForApi(lot: FuelStock) {
+	return { ...lot, cost: parseCents(lot.cost), co2Cost: parseCents(lot.co2Cost) };
+}
 function systemForApi(system: HeatingSystem) {
-	return {
-		...system,
-		opening: system.opening.map((lot) => ({
-			...lot,
-			cost: parseCents(lot.cost),
-			co2Cost: parseCents(lot.co2Cost)
-		}))
-	};
+	return { ...system, opening: system.opening.map(stockForApi) };
 }
 function systemForEditor(system: InputObject) {
 	return {
@@ -138,7 +140,9 @@ async function roomReview({ db, caller }: ApiContext, id: string) {
 				id,
 				view.recipientVersion,
 				view.statement.heating,
-				view.statement.roomEvidence
+				view.statement.roomEvidence,
+				// Charges can move between receipts without changing a recipient's balance.
+				view.result
 			])
 		),
 		reviews: (view.result.property.roomReviews ?? []).map((review) => ({
@@ -166,6 +170,10 @@ export const statementInputOperations: Operation[] = [
 			if (!draft) missing();
 			return {
 				...draft,
+				stocks: draft.stocks.map((stock) => ({
+					...stock,
+					closing: stock.closing.map(stockForApi)
+				})),
 				systems: draft.systems.map(systemForApi),
 				carriedSystems: draft.carriedSystems.map(systemForApi)
 			};
@@ -183,7 +191,7 @@ export const statementInputOperations: Operation[] = [
 		input: schema(
 			{
 				id: draftId,
-				previous,
+				previous: text('Copy previous from get_statement_heating unchanged. Omit if null.', 100000),
 				systems: {
 					type: 'array',
 					description: 'Complete set of systems.',
@@ -215,7 +223,10 @@ export const statementInputOperations: Operation[] = [
 		scope: 'read',
 		readOnly: true,
 		input: schema({ id: draftId }, ['id']),
-		run: (context, input) => roomReview(context, String(input.id))
+		async run(context, input) {
+			const review = await roomReview(context, String(input.id));
+			return { ...review, previous: await evidenceVersion(review.previous) };
+		}
 	},
 	{
 		name: 'set_statement_room_evidence',
@@ -229,7 +240,10 @@ export const statementInputOperations: Operation[] = [
 		input: schema(
 			{
 				id: draftId,
-				previous,
+				previous: text(
+					'Copy previous from get_statement_allocation_review unchanged. Omit if null.',
+					64
+				),
 				key: text('Review key.', 1000),
 				basis: text('Review basis.', 100000),
 				note: text(
@@ -254,15 +268,17 @@ export const statementInputOperations: Operation[] = [
 		),
 		async run(context, input) {
 			const id = String(input.id);
-			const { reviews } = await roomReview(context, id);
+			const { reviews, previous } = await roomReview(context, id);
+			if ((input.previous ?? null) !== (await evidenceVersion(previous)))
+				refused('The room evidence has changed. Read get_statement_allocation_review again.');
 			const review = reviews.find((r) => r.key === input.key);
 			const method = input.method as EvidenceMethod;
 			if (!review || !review.methods.includes(method))
 				refused('Choose an available review and method.');
 			const required = new Set(review.indices[method]);
 			const form = new FormData();
-			for (const key of ['key', 'basis', 'note', 'method', 'previous'])
-				form.set(key, String(input[key] ?? ''));
+			form.set('previous', previous ?? '');
+			for (const key of ['key', 'basis', 'note', 'method']) form.set(key, String(input[key] ?? ''));
 			for (const row of input.values as InputObject[]) {
 				if (!required.delete(Number(row.index))) refused('Unexpected or duplicate row index.');
 				const value = Number(row.value);

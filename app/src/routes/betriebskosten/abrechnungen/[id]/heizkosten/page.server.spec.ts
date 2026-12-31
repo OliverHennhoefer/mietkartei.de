@@ -160,6 +160,48 @@ it('round trips fuel stock through the agent editor without changing cents or sk
 	).toMatchObject({ approved: true });
 });
 
+it('requires a new allocation review when receipt shares change but the tenant balance does not', async () => {
+	const { db, id, itemId, act, propertyId } = await setup();
+	await act();
+	const power = (await listCategories(db, 'a')).find((c) => c.betrkvItem === 11)!;
+	const powerId = await seedCostItem(db, 'a', propertyId, {
+		description: 'Strom',
+		categoryId: power.id,
+		allocationKeyId: power.allocationKeyId!,
+		amount: 30000
+	});
+	const run = (name: string, extra: Record<string, unknown> = {}) =>
+		runOperation(db, { user: ownerA, keyId: 'owner', scope: 'write' }, operationByName.get(name)!, {
+			id,
+			...extra
+		});
+	const review = () =>
+		run('get_statement_allocation_review') as Promise<{
+			recipientVersion: string;
+			allocationVersion: string;
+		}>;
+	const before = await review();
+	await db.update(costItems).set({ amount: 100000 }).where(eq(costItems.id, itemId));
+	await db.update(costItems).set({ amount: 46000 }).where(eq(costItems.id, powerId));
+	const after = await review();
+	expect(after.recipientVersion).toBe(before.recipientVersion);
+	expect(after.allocationVersion).not.toBe(before.allocationVersion);
+	await expect(
+		run('approve_statement', {
+			allocationVersion: before.allocationVersion,
+			recipientVersion: before.recipientVersion,
+			allocationConfirmed: true
+		})
+	).rejects.toMatchObject({ status: 409 });
+	expect(
+		await run('approve_statement', {
+			allocationVersion: after.allocationVersion,
+			recipientVersion: after.recipientVersion,
+			allocationConfirmed: true
+		})
+	).toMatchObject({ approved: true });
+});
+
 describe('heating in a draft', () => {
 	it('refuses viewers on both load and submit', async () => {
 		const { db, id, systems, act } = await setup();
@@ -222,7 +264,20 @@ describe('heating in a draft', () => {
 		const view = (await getStatement(db, 'a', id))!;
 		expect(view.result.property.costsTotal).toBe(96000);
 		expect(view.result.leases[0].heatingNotes?.join(' ')).toContain('800 von 1.000 l');
-		const next = await heatingDraft(db, 'a', await create(2026));
+		const nextId = await create(2026);
+		const next = await heatingDraft(db, 'a', nextId);
+		const lot = { quantity: '200', cost: 24000, co2Kg: '520', co2Cost: 2000 };
+		expect(
+			await runOperation(
+				db,
+				{ user: ownerA, keyId: 'owner', scope: 'read' },
+				operationByName.get('get_statement_heating')!,
+				{ id: nextId }
+			)
+		).toMatchObject({
+			stocks: [{ closing: [lot] }],
+			carriedSystems: [{ opening: [lot] }]
+		});
 		expect(next?.stocks).toMatchObject([
 			{
 				source: 'oil',

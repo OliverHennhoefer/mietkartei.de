@@ -161,6 +161,7 @@ it('reviews room amounts by exact row, rejects stale evidence and approves only 
 		allocationVersion: string;
 		previous: string;
 	}>('get_statement_allocation_review', { id });
+	expect(previous).toMatch(/^[a-f0-9]{64}$/);
 	await expect(run('approve_statement', { id, recipientVersion })).rejects.toMatchObject({
 		status: 400
 	});
@@ -175,6 +176,9 @@ it('reviews room amounts by exact row, rejects stale evidence and approves only 
 	await expect(
 		run('approve_statement', { id, recipientVersion, allocationVersion, allocationConfirmed: true })
 	).rejects.toMatchObject({ status: 409 });
+	await expect(run('set_statement_room_evidence', { ...input, previous })).rejects.toMatchObject({
+		status: 400
+	});
 	const updated = await run<{ recipientVersion: string; allocationVersion: string }>(
 		'get_statement_allocation_review',
 		{ id }
