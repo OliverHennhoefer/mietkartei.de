@@ -175,6 +175,21 @@ describe('Übergabeprotokoll tools', () => {
 		);
 	});
 
+	it('keeps the original snapshot and does not recreate a removed reading when only notes change', async () => {
+		await save({ ...moveIn, readings: [{ meterId, value: 4.7 }] });
+		const [{ id: readingId }] = await db.select().from(meterReadings);
+		await call('delete_meter_reading', { id: meterId, readingId });
+		await db.update(meters).set({ serialNumber: 'NEU' }).where(eq(meters.id, meterId));
+		await save({ notes: 'Schlüssel nachgereicht' });
+		expect(await db.select().from(meterReadings)).toEqual([]);
+		expect(await read()).toMatchObject({
+			protocol: {
+				notes: 'Schlüssel nachgereicht',
+				readings: [{ meterId, value: 4.7, label: 'Kaltwasser 123', unit: 'm³' }]
+			}
+		});
+	});
+
 	it('keeps meter corrections separate and reports discrepancies without changing the saved protocol', async () => {
 		const readings = [{ meterId, value: 4.7 }];
 		await save({ ...moveIn, readings });
