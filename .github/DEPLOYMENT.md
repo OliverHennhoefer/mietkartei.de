@@ -144,7 +144,7 @@ Links in mails point to the host Cloudflare routed the request to, so the hosted
 
 ### Consumer price index (Destatis)
 
-Index rent proposals need the Verbraucherpreisindex. The app fetches it from the GENESIS web service of Destatis (table 61111-0002, base year 2020 = 100) into one table shared by all accounts, at most every six hours, when someone opens the VPI settings or the Miethöhe tab of a lease. GENESIS has no guest access, so the app needs the API token of a free GENESIS account. Without it the app has no VPI values and refuses index proposals.
+Index rent proposals need the Verbraucherpreisindex. The app fetches it from the GENESIS web service of Destatis (table 61111-0002, base year 2020 = 100) into one table shared by all accounts. Opening the VPI settings or the Miethöhe tab of a lease triggers a due refresh. For active residential indexed leases the hourly job also checks before sending reminders. Both paths share the six-hour cache. GENESIS has no guest access, so the app needs the API token of a free GENESIS account. Without a token no fetch runs. Without VPI values the app shows the annual reminder and refuses index proposals.
 
 1. Register at [genesis.destatis.de](https://genesis.destatis.de) and sign in.
 2. Open **Webservice-Schnittstelle (API)**, which GENESIS shows to signed-in users, and copy the API token.

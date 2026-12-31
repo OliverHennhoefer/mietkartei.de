@@ -16,6 +16,7 @@ import {
 	statementResults as results,
 	tenantPortals
 } from './db/schema';
+import { documentItemIds, linkedToItem, receiptLinks } from './document-cost-items';
 import { openDocument } from './documents';
 import { statementClaim } from './statements';
 import { assertQuota } from './quotas';
@@ -184,17 +185,17 @@ function receiptWhere(accountId: string) {
 const receiptFields = {
 	id: documents.id,
 	name: documents.name,
-	costItemId: documents.costItemId,
+	costItemIds: documentItemIds,
 	propertyId: documents.propertyId
 };
 
 /** A shared electricity bill can have one or both lines on this lease. */
 function receiptLines(
 	result: DeliveredResult,
-	file: { propertyId: string | null; costItemId: string | null }
+	file: { propertyId: string | null; costItemIds: string[] }
 ) {
 	if (file.propertyId !== null && file.propertyId !== result.propertyId) return [];
-	return result.lines.filter((line) => line.receiptId === file.costItemId);
+	return result.lines.filter((line) => file.costItemIds.includes(line.receiptId));
 }
 
 /** Read the live grant and the document assignment together. A correction starts without grants. */
@@ -204,7 +205,7 @@ function sharedReceipts(db: Database, accountId: string, resultIds: string[], do
 		.from(shares)
 		.innerJoin(
 			documents,
-			and(eq(documents.id, shares.documentId), eq(documents.costItemId, shares.costItemId))
+			and(eq(documents.id, shares.documentId), linkedToItem(db, shares.costItemId))
 		)
 		.where(
 			and(
@@ -262,7 +263,7 @@ export async function portalStatementDetails(
 			receipts: files
 				.filter(
 					(file) =>
-						file.costItemId === receiptId &&
+						file.costItemIds.includes(receiptId) &&
 						(!file.propertyId || file.propertyId === result.propertyId)
 				)
 				.map(({ id, name }) => ({ id, name }))
@@ -289,17 +290,30 @@ export async function listPortalStatements(db: Database, accountId: string, leas
 	const versions = await deliveredResults(db, accountId, leaseId);
 	const resultIds = versions.map((row) => row.id);
 	const itemIds = [...new Set(versions.flatMap((row) => row.lines.map((line) => line.receiptId)))];
-	const [files, grants, history] = await Promise.all([
+	const links = receiptLinks(db);
+	const [candidates, grants, history] = await Promise.all([
 		selectInChunks(itemIds, (ids) =>
 			db
 				.select(receiptFields)
 				.from(documents)
-				.where(and(receiptWhere(accountId), inArray(documents.costItemId, ids)))
+				.where(
+					and(
+						receiptWhere(accountId),
+						inArray(
+							documents.id,
+							db
+								.select({ id: links.documentId })
+								.from(links)
+								.where(and(eq(links.accountId, accountId), inArray(links.costItemId, ids)))
+						)
+					)
+				)
 				.orderBy(asc(documents.name))
 		),
 		selectInChunks(resultIds, (ids) => sharedReceipts(db, accountId, ids)),
 		messages(db, accountId, resultIds)
 	]);
+	const files = [...new Map(candidates.map((file) => [file.id, file])).values()];
 	return versions.map((result) => {
 		const released = new Set(
 			grants.filter((file) => file.resultId === result.id).map((file) => file.id)
@@ -348,7 +362,8 @@ export async function setReceiptShared(
 		.select(receiptFields)
 		.from(documents)
 		.where(and(receiptWhere(accountId), eq(documents.id, documentId)));
-	if (!file || !receiptLines(result, file).length) return false;
+	const costItemId = file && receiptLines(result, file)[0]?.receiptId;
+	if (!costItemId) return false;
 	const where = and(
 		eq(shares.accountId, accountId),
 		eq(shares.resultId, resultId),
@@ -359,7 +374,7 @@ export async function setReceiptShared(
 	if (shared) await assertQuota(db, accountId, 'statementReceiptShares');
 	await runBatch(db, [
 		shared
-			? db.insert(shares).values({ accountId, resultId, documentId, costItemId: file.costItemId! })
+			? db.insert(shares).values({ accountId, resultId, documentId, costItemId })
 			: db.delete(shares).where(where),
 		auditEntry(
 			db,

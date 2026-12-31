@@ -10,7 +10,8 @@ import { formatArea, formatNumber, personName, pluralize } from '../format';
 import { taxReliefLabels, taxReliefParagraphs } from '../labels';
 import { formatCents } from '../money';
 import type { Letter, LetterAppendix, LetterBlock, PdfTable } from './letters';
-import { translatedStatementAppendix, translationFor } from './statement-locales';
+import { translatedStatementAppendices, translationFor } from './statement-locales';
+import { statementCostTables } from './statement-cost-table';
 import {
 	balanceLabel,
 	changeLabel,
@@ -157,33 +158,7 @@ export function statementLetter(
 			`Fläche ${formatArea(area)}, ${persons}.`
 	];
 
-	const costTable: PdfTable = {
-		title: 'Kostenaufstellung',
-		columns: [
-			// Wide enough for the bold "Gesamtkosten" header, which the renderer would otherwise cut.
-			{ label: 'Kostenart', width: 0.28 },
-			{ label: 'Gesamtkosten', align: 'right', width: 0.18 },
-			{ label: 'Umlageschlüssel', width: 0.36 },
-			{ label: 'Ihr Anteil', align: 'right', width: 0.18 }
-		],
-		rows: statement.lines.map((line) => [
-			lines(
-				line.categoryName,
-				line.betrkvItem ? `§ 2 Nr. ${line.betrkvItem} BetrKV` : null,
-				line.description !== line.categoryName ? line.description : null
-			).join('\n'),
-			lines(
-				line.association ? `${formatCents(line.association.total)} WEG` : null,
-				line.association ? `Anteil ${formatCents(line.itemTotal)}` : formatCents(line.itemTotal),
-				line.allocated !== line.itemTotal
-					? `− ${formatCents(line.itemTotal - line.allocated)} CO2\n= ${formatCents(line.allocated)}`
-					: null
-			).join('\n'),
-			`${line.keyName}: ${line.keyTotal}\n${line.share}`,
-			formatCents(line.amount)
-		]),
-		footer: ['Summe', '', '', formatCents(statement.costsTotal)]
-	};
+	const costs = statementCostTables(statement);
 
 	const co2 = statement.lines
 		.filter((line) => line.co2)
@@ -308,6 +283,10 @@ export function statementLetter(
 		]
 	};
 
+	const appendices = [checkAppendix];
+	if (costs.appendix) appendices.push(costs.appendix);
+	if (translation) appendices.push(...translatedStatementAppendices(statement, translation));
+
 	return {
 		sender: lines(
 			landlord.name,
@@ -322,7 +301,7 @@ export function statementLetter(
 		paragraphs: [],
 		blocks: [
 			...intro.map((paragraph) => ({ paragraph })),
-			{ table: costTable },
+			{ table: costs.table },
 			...(statement.heatingNotes ?? []).map((paragraph) => ({ paragraph, keepTogether: true })),
 			...co2.map((paragraph) => ({ paragraph })),
 			...(statement.ownHeatingContract ? [{ paragraph: OWN_HEATING_CONTRACT }] : []),
@@ -341,9 +320,7 @@ export function statementLetter(
 			...(translation ? [{ paragraph: translation.germanNotice }] : [])
 		],
 		closing: ['Mit freundlichen Grüßen', '', landlord.name],
-		...(translation
-			? { appendices: [checkAppendix, translatedStatementAppendix(statement, translation)] }
-			: { appendix: checkAppendix })
+		...(appendices.length > 1 ? { appendices } : { appendix: checkAppendix })
 	};
 }
 

@@ -82,6 +82,7 @@ export type LeaseInput = {
 	indexBaseMonth: string | null;
 	indexBaseValue: number | null;
 	indexBaseYear: string;
+	indexThresholdPercent?: number | null;
 	terminatedAt: string | null;
 	terminatedBy: TerminatedBy | null;
 	letterLanguage?: LetterLanguage;
@@ -570,6 +571,7 @@ function leaseColumns(input: LeaseInput) {
 		indexBaseMonth: input.indexBaseMonth,
 		indexBaseValue: input.indexBaseValue,
 		indexBaseYear: input.indexBaseYear,
+		indexThresholdPercent: input.indexThresholdPercent ?? null,
 		terminatedAt: input.terminatedAt,
 		terminatedBy: input.terminatedBy,
 		letterLanguage: input.letterLanguage ?? 'de',
@@ -1118,6 +1120,7 @@ export function leaseInputOf(lease: LeaseSummary): LeaseInput {
 		indexBaseMonth: lease.indexBaseMonth,
 		indexBaseValue: lease.indexBaseValue,
 		indexBaseYear: lease.indexBaseYear,
+		indexThresholdPercent: lease.indexThresholdPercent,
 		terminatedAt: lease.terminatedAt,
 		terminatedBy: lease.terminatedBy,
 		letterLanguage: lease.letterLanguage,

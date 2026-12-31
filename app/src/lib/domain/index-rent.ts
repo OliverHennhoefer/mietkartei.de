@@ -69,6 +69,13 @@ export function formatPercent(value: number): string {
 	return `${percentFormat.format(value)}\u00a0%`;
 }
 
+/** A reminder threshold in percent, with at most two decimal places. */
+export function parseIndexThreshold(raw: string): number | null {
+	if (!/^\d{1,3}([,.]\d{1,2})?$/.test(raw)) return null;
+	const percent = Number(raw.replace(',', '.'));
+	return percent > 0 && percent <= 100 ? percent : null;
+}
+
 function byValidFrom(a: { validFrom: IsoDate }, b: { validFrom: IsoDate }): number {
 	return a.validFrom < b.validFrom ? -1 : a.validFrom > b.validFrom ? 1 : 0;
 }
@@ -111,6 +118,13 @@ export function latestIndex(values: readonly IndexValueRow[]): LatestIndex {
 	let latest = values[0];
 	for (const value of values) if (value.month > latest.month) latest = value;
 	return { ok: true, latest };
+}
+
+/** Compare the raw VPI values in basis points before rounding the percentage or the rent. */
+export function meetsIndexThreshold(proposal: IndexProposal, percent: number): boolean {
+	const required = proposal.reference.value * (10_000 + Math.round(percent * 100));
+	// Allow one floating-point rounding error at exact equality.
+	return proposal.latest.value * 10_000 + required * Number.EPSILON >= required;
 }
 
 /**
