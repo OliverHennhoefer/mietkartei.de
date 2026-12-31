@@ -89,10 +89,10 @@ async function call(
 	};
 }
 
-async function writeKey() {
+async function writeKey(scope: 'write' | 'manage' = 'write') {
 	const created = await createApiKey(db, contextA, {
 		name: 'Paperless',
-		scope: 'write',
+		scope,
 		lifetimeDays: 30
 	});
 	if (!created.ok) throw new Error(created.reason);
@@ -443,6 +443,36 @@ describe('/api/v1/cost-items', () => {
 });
 
 describe('/api/v1/documents', () => {
+	it('previews and confirms a multipart camt statement for the chosen IBAN only', async () => {
+		const key = await writeKey('manage');
+		const iban = 'DE02120300000000202051';
+		const created = await call('/bank-accounts', {
+			method: 'POST',
+			key,
+			body: JSON.stringify({ iban, name: 'Mietkonto', holder: 'Erika' })
+		});
+		const path = '/bank-accounts/' + created.body.data.id + '/imports';
+		const statement = (iban: string) => `<Stmt><Acct><Id><IBAN>${iban}</IBAN></Id></Acct>
+			<Ntry><Amt Ccy="EUR">850.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+			<BookgDt><Dt>2026-10-01</Dt></BookgDt></Ntry></Stmt>`;
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+			<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+			<BkToCstmrStmt>${statement(iban)}${statement('DE89370400440532013000')}</BkToCstmrStmt></Document>`;
+		const file = new File([xml], 'auszug.xml', { type: 'application/xml' });
+		const preview = await call(path + '/preview', { method: 'POST', key, body: upload({}, file) });
+		expect(preview.body.data).toMatchObject({
+			counts: { new: 1, invalid: 1 },
+			rows: [{ row: { amount: 850_00 } }, { row: null }]
+		});
+		const fields = { previewVersion: preview.body.data.previewVersion, confirm: 'true' };
+		expect((await call(path, { method: 'POST', body: upload(fields, file) })).status).toBe(403);
+		const commit = await call(path, { method: 'POST', key, body: upload(fields, file) });
+		expect(commit.body.data).toMatchObject({ imported: 1, invalid: 1 });
+		expect((await call('/bank-imports', { key })).body.data).toMatchObject([
+			{ id: commit.body.data.importId, fileName: file.name, rowCount: 2, importedCount: 1 }
+		]);
+	});
+
 	it('uploads a file into the inbox, lists and downloads it', async () => {
 		const writer = await writeKey();
 		const uploaded = await call('/documents', {

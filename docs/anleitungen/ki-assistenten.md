@@ -98,7 +98,7 @@ Alle Rechte umfassen die Fachdaten deines Kontos einschließlich der persönlich
 | Lesen und erfassen (`capture`) | Zusätzlich Aufgaben, Belege, Ausgaben, Zählerstände und Dokumente erfassen sowie Aufgaben erledigen |
 | Lesen und buchen (`finance`) | Zusätzlich Zahlungen und Kautionen buchen und Bankumsätze zuordnen |
 | Lesen und schreiben (`write`) | Fachdaten anlegen, bearbeiten und löschen, Buchungen vornehmen und Links erneuern |
-| Lesen und Konto verwalten (`manage`) | Als Inhaber den Absender ändern, Benachrichtigungszeiten setzen, Kalender-Links ersetzen oder widerrufen, Zugänge einsehen, Rollen ändern und Einladungen widerrufen |
+| Lesen und Konto verwalten (`manage`) | Nur für Inhaber. Der Assistent kann den Absender und Benachrichtigungszeiten ändern, Kalender-Links ersetzen oder widerrufen, Zugänge einsehen, Rollen ändern und Einladungen widerrufen. Er kann manuelle Bankkonten verwalten, Kontoauszüge importieren und das Empfängerkonto für neue Briefe und GiroCodes ändern. Er kann auch Eigentumsanteile und private Zahlungs- und Steuerdaten von Miteigentümern verwalten. |
 | Lesen und Daten exportieren (`export`) | Als Inhaber über `GET /api/v1/exports/account` eine vollständige ZIP-Sicherung einschließlich aller Dokumente herunterladen. Dieses Profil gibt es nur für API-Schlüssel. |
 
 Verwaltung und Gesamtexport musst du separat freigeben. Vorhandene Schreibschlüssel behalten ihre bisherigen Rechte. Ein Wechsel der Benutzerrolle begrenzt auch bereits ausgestellte Schlüssel. Die Berechtigungen des Chats in der App bleiben davon unabhängig.
@@ -251,6 +251,24 @@ Mit einem API-Schlüssel mit Leserechten kannst du das freigegebene Schreiben f�
 3. Lade das Schreiben mit `GET /api/v1/statements/{id}/leases/{leaseId}/pdf` herunter. Die Antwort enthält das PDF. Der Dateiname steht im Header `Content-Disposition`.
 
 Das Schreiben entspricht dem PDF in der App, einschließlich einer gewählten englischen Übersetzung. Bei einem Entwurf oder einem Vertrag, der nicht zu dieser Abrechnung gehört, antwortet der Server mit `404`. Den PDF-Abruf gibt es nur über REST.
+
+### Kontoauszüge prüfen und importieren
+
+Für Änderungen an manuellen Bankverbindungen und den Import brauchst du als Inhaber das Profil **Lesen und Konto verwalten**. Mit Leserechten kannst du die Vorschau und den Importverlauf prüfen. Als Kontoinhaber kannst du über `list_bank_accounts` die Bankverbindung auswählen oder mit `create_bank_account` eine manuelle Bankverbindung anlegen. Mit `update_bank_account` änderst du den Kontoinhaber oder die DATEV-Kontonummer. Bei eingerichtetem oder begonnenem Bankabruf sind Änderungen und Löschung nur in der App möglich. `delete_bank_account` löscht nach Bestätigung auch die Importliste und alle offenen und ignorierten Umsätze. Solange die Bankverbindung einem Objekt oder Mietvertrag zugeordnet ist oder Umsätze gebucht sind, bleibt sie erhalten.
+
+Mit `get_property_rent_account` und `get_lease_rent_account` prüfst du als Kontoinhaber, welches Mietkonto du ausgewählt hast und welches für neue Briefe und GiroCodes gilt. Die Auswahl im Mietvertrag geht der des Objekts vor. Ohne Auswahl übernimmt mietkartei die einzige Bankverbindung, wenn genau eine vorhanden ist. Bei mehreren Konten musst du eine auswählen. Prüfe auch den Kontoinhaber für die Überweisung.
+
+Mit **Lesen und Konto verwalten** kannst du über `set_property_rent_account` oder `set_lease_rent_account` das Mietkonto ändern. Prüfe vor der Bestätigung Objekt oder Vertrag und die IBAN. Gib dafür die jeweilige `id`, die `bankAccountId` und `confirm=true` an. Mit `clear=true` anstelle der `bankAccountId` hebst du die Auswahl auf. Dann gilt wieder die oben beschriebene Reihenfolge. Bereits erstellte Briefe bleiben unverändert.
+
+Für den [Import eines Kontoauszugs](kontoauszuege-importieren.md) brauchst du eine CSV-Datei oder einen camt.053-Auszug als XML oder ZIP mit höchstens 2 MB und 10.000 Zeilen.
+
+1. Lass dir mit `preview_bank_import` die Vorschau zeigen. Über MCP übergibst du die Bankverbindung als `id`, den Dateinamen als `fileName` und die Datei als `contentBase64`. Über REST sendest du die Datei im Feld `file` als `multipart/form-data` an `POST /api/v1/bank-accounts/{id}/imports/preview`.
+2. Bei unbekannten CSV-Spalten zeigt `mappingError`, welche Angaben fehlen. Gib für `bookingDate` und `amount` die passenden Spaltenüberschriften aus `columns` an und wiederhole die Vorschau. Prüfe insbesondere, welche Umsätze bekannte Regeln automatisch buchen. Bei automatisch zugeordneten Mietzahlungen zeigt `rentPeriod` den Mietmonat. Der Wert `null` bedeutet, dass kein Monat festgelegt ist. Unter `parts` siehst du für jede Buchung den Betrag in Cent (`amount`) und das Gegenkonto (`contraAccountId`). Solange `more` wahr ist, erhöhe `offset` um `limit` (standardmäßig 50).
+3. Erst nach deiner Zustimmung sendet der Assistent dieselbe Datei mit denselben Spaltenangaben, der `previewVersion` und `confirm=true` an `import_bank_transactions` oder `POST /api/v1/bank-accounts/{id}/imports`. Ändern sich zwischenzeitlich die vorgesehenen Buchungen oder die erkannten Duplikate, musst du die Vorschau erneut prüfen. Enthält die Datei nur Duplikate oder ungültige Zeilen, bleibt der Importverlauf unverändert und du erhältst `importId: null`. Die bisherigen Importe findest du mit `list_bank_imports`.
+
+Hast du eine Ausgabe schon von Hand erfasst, verbindet `match_bank_transaction` den offenen Umsatz über `expenseId` mit der Ausgabe und übernimmt den Buchungstag. Bei einem Jahreswechsel musst du die steuerlichen Angaben erneut prüfen. Mit `undo_bank_transaction` löst du die Verbindung wieder. Die Ausgabe bleibt erhalten.
+
+Eine gemeinsame Überweisung für Wohnung und Stellplatz verteilst du mit `assign_bank_transaction` auf zwei Mietverträge. Für 800 € und 100 € gibst du `leaseId` mit `amount=80000` und `splitLeaseId` mit `splitAmount=10000` an. Auch bei einer Erstattung gibst du beide Beträge positiv in Cent an. Für eingehende Miete kannst du mit `rentPeriod` den Mietmonat (etwa `2026-10`) festlegen oder mit `fifo` zuerst die ältesten offenen Beträge ausgleichen. Kautionen gehören immer zu einem einzigen Mietvertrag.
 
 ### Dokumente hochladen
 

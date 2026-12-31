@@ -11,6 +11,7 @@ import {
 	isNull,
 	lte,
 	ne,
+	notExists,
 	sql
 } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
@@ -961,31 +962,55 @@ export async function matchHandEntry(
 	);
 	const [expense] = await db.select().from(expenses).where(where);
 	if (!expense || expense.amount !== expenseAmount(transaction)) return 'unknown-expense';
+	// Two different bank transactions can compete for the same hand entry. In addition
+	// to the transaction's status guard, recheck the expense inside the same batch.
+	const available = db
+		.select({ id: expenses.id })
+		.from(expenses)
+		.where(and(where, eq(expenses.amount, expense.amount), eq(expenses.date, expense.date)));
+	const guard = db.insert(bankTransactions).select(
+		db
+			.select()
+			.from(bankTransactions)
+			.where(
+				and(
+					eq(bankTransactions.accountId, accountId),
+					eq(bankTransactions.id, transaction.id),
+					notExists(available)
+				)
+			)
+	);
 	const moved =
 		expense.date === transaction.bookingDate
 			? ''
 			: `, Datum ${formatDate(expense.date)} → ${formatDate(transaction.bookingDate)}`;
-	const done = await setStatus(
-		db,
-		context,
-		transaction,
-		'unmatched',
-		'matched',
-		'assign',
-		`${transactionLabel(transaction)} mit der erfassten ${expenseSummary(expense)} verbunden${moved}`,
-		[
-			db
-				.update(expenses)
-				.set({
-					bankTransactionId: transaction.id,
-					enteredByHand: true,
-					date: transaction.bookingDate,
-					...taxTreatmentOnEdit(expense.date, transaction.bookingDate)
-				})
-				.where(where)
-		]
-	);
-	return done ? 'matched' : 'not-open';
+	try {
+		const done = await setStatus(
+			db,
+			context,
+			transaction,
+			'unmatched',
+			'matched',
+			'assign',
+			`${transactionLabel(transaction)} mit der erfassten ${expenseSummary(expense)} verbunden${moved}`,
+			[
+				guard,
+				db
+					.update(expenses)
+					.set({
+						bankTransactionId: transaction.id,
+						enteredByHand: true,
+						date: transaction.bookingDate,
+						...taxTreatmentOnEdit(expense.date, transaction.bookingDate)
+					})
+					.where(where)
+			]
+		);
+		return done ? 'matched' : 'not-open';
+	} catch (error) {
+		if (!(await available).length) return 'unknown-expense';
+		throw error;
+	}
 }
 
 /**

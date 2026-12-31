@@ -1111,7 +1111,7 @@ const bankOperations: Operation[] = [
 	pageOperation({
 		name: 'undo_bank_transaction',
 		description:
-			'Undoes the assignment of a bank transaction: the payment or expense it booked is removed, and the transaction is open again.',
+			'Reopens a bank transaction and removes the payment or expense it created. For a manual expense linked with match_bank_transaction only the link is removed.',
 		path: '/bank-transactions/{id}/undo',
 		destructive: true,
 		fields: bankTransactionId,

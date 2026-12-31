@@ -1,11 +1,6 @@
 import { fail } from '@sveltejs/kit';
-import {
-	GENERIC_PRESET_ID,
-	proposeGenericMapping,
-	type ColumnMapping
-} from '#lib/domain/bank-matching.ts';
+import { GENERIC_PRESET_ID } from '#lib/domain/bank-matching.ts';
 import { fromBase64, toBase64 } from '#lib/encoding.ts';
-import { parseBankUpload, restrictToAccount, type ParsedUpload } from '#lib/domain/camt.ts';
 import {
 	MAX_IMPORT_ROWS,
 	mappingError,
@@ -14,8 +9,8 @@ import {
 	type ImportInput
 } from '#lib/forms/bank.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
-import type { Database } from '#lib/server/db/index.ts';
-import { getBankAccount, listBankAccounts } from '#lib/server/bank/accounts.ts';
+import { listBankAccounts } from '#lib/server/bank/accounts.ts';
+import { prepareImportFile, readImportRows, TOO_MANY_ROWS } from '#lib/server/bank/import-file.ts';
 import { commitImport, previewImport, type PreviewRow } from '#lib/server/bank/imports.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -75,24 +70,6 @@ export type Preview = {
 
 const emptyCounts = { total: 0, new: 0, duplicates: 0, rules: 0, invalid: 0 };
 
-/** The rows of the upload, restricted to the chosen bank account; the reason when unreadable. */
-async function readRows(
-	db: Database,
-	accountId: string,
-	bankAccountId: string,
-	bytes: Uint8Array,
-	generic: ColumnMapping | null
-): Promise<ParsedUpload> {
-	const parsed = parseBankUpload(bytes, generic);
-	if (!parsed.ok || !parsed.accountIbans) return parsed;
-	const account = await getBankAccount(db, accountId, bankAccountId);
-	if (!account) return { ok: false, reason: 'Diese Bankverbindung gibt es nicht.' };
-	const results = restrictToAccount(parsed.file.results, parsed.accountIbans, account.iban);
-	return { ...parsed, file: { ...parsed.file, results } };
-}
-
-const TOO_MANY_ROWS = `Eine Datei darf höchstens ${MAX_IMPORT_ROWS.toLocaleString('de-DE')} Zeilen haben. Bitte teile den Zeitraum auf.`;
-
 function failed(message: string, values: Record<string, string>) {
 	const errors: FieldErrors<ImportInput> = { file: message };
 	return fail(400, { errors, values });
@@ -107,24 +84,15 @@ export const actions: Actions = {
 		const file = await readFile(input);
 		if (!file) return failed('Bitte wähle eine Datei aus.', {});
 
-		let generic: ColumnMapping | null =
-			input.preset === GENERIC_PRESET_ID && !mappingError(input.mapping)
-				? toColumnMapping(input.mapping)
-				: null;
-		let upload = await readRows(locals.db, accountId, input.bankAccountId, file.bytes, generic);
+		const upload = await prepareImportFile(
+			locals.db,
+			accountId,
+			input.bankAccountId,
+			file.bytes,
+			input.preset === GENERIC_PRESET_ID ? input.mapping : undefined
+		);
 		if (!upload.ok) return failed(upload.reason, {});
-		// The first look at a file without a known format proposes the columns from their names;
-		// when that finds the date and the amount, the preview follows right away.
-		if (!upload.file.preset && input.preset === '') {
-			input.mapping = proposeGenericMapping(upload.file.columns);
-			if (!mappingError(input.mapping)) {
-				generic = toColumnMapping(input.mapping);
-				upload = await readRows(locals.db, accountId, input.bankAccountId, file.bytes, generic);
-				if (!upload.ok) return failed(upload.reason, {});
-			}
-		}
 		const parsed = upload.file;
-		if (parsed.results.length > MAX_IMPORT_ROWS) return failed(TOO_MANY_ROWS, {});
 
 		const preview: Preview = {
 			bankAccountId: input.bankAccountId,
@@ -133,13 +101,13 @@ export const actions: Actions = {
 			preset: parsed.preset?.id ?? GENERIC_PRESET_ID,
 			presetName: parsed.preset?.name ?? null,
 			columns: parsed.columns,
-			mapping: input.mapping,
-			mappingError: parsed.preset ? null : (mappingError(input.mapping) ?? null),
+			mapping: parsed.preset ? input.mapping : upload.mapping,
+			mappingError: upload.mappingError,
 			rows: [],
 			hiddenRows: 0,
 			counts: emptyCounts
 		};
-		if (!parsed.preset && (!generic || preview.mappingError)) return { preview };
+		if (preview.mappingError) return { preview };
 
 		const analysed = await previewImport(locals.db, accountId, input.bankAccountId, parsed.results);
 		if (!analysed) return failed('Diese Bankverbindung gibt es nicht.', {});
@@ -162,7 +130,7 @@ export const actions: Actions = {
 			if (message) return failed(message, {});
 		}
 		const context = auditContext(locals);
-		const upload = await readRows(
+		const upload = await readImportRows(
 			locals.db,
 			context.accountId,
 			input.bankAccountId,
