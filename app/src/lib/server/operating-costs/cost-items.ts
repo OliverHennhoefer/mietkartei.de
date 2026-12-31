@@ -27,6 +27,7 @@ import {
 	costItems,
 	documents,
 	expenses,
+	operatingCostStatements,
 	properties,
 	statementReceiptShares,
 	units,
@@ -526,15 +527,14 @@ export async function updateCostItem(
 /**
  * Deletes the item after its receipt documents; the per-unit amounts go with it. A receipt that is
  * also the receipt of an Ausgabe or the original PDF of a WEG statement stays with that record and
- * only loses the link to the item.
+ * only loses the link to the item. The API also protects receipts of approved statements.
  */
 export async function deleteCostItem(
 	db: Database,
 	context: AuditContext,
 	costItemId: string,
-	options?: { storage?: Storage }
-): Promise<'deleted' | 'missing'> {
-	void options;
+	options?: { storage?: Storage; protectApproved?: boolean }
+): Promise<'deleted' | 'missing' | 'approved'> {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return 'missing';
@@ -570,7 +570,7 @@ export async function deleteCostItem(
 		);
 		return [discardFiles(db, where), ...deleteWithDependents(db, documents, where)];
 	});
-	await runBatch(db, [
+	const statements = [
 		// Clear invoice identifiers on surviving receipts (expense or WEG original) before unlinking costItemId.
 		db
 			.update(documents)
@@ -593,7 +593,38 @@ export async function deleteCostItem(
 			'delete',
 			`Beleg ${itemLabel(existing)} gelöscht`
 		)
-	]);
+	];
+	if (!options?.protectApproved) {
+		await runBatch(db, statements);
+		return 'deleted';
+	}
+
+	// Match frozen item ids, even after the bill has moved. Split heating bills can also
+	// refer to their original via receiptId. Check in the deletion batch so a concurrent
+	// approval cannot slip between a separate preflight and the receipt deletions.
+	const table = operatingCostStatements;
+	const approved = db
+		.select()
+		.from(table)
+		.where(
+			and(
+				eq(table.accountId, accountId),
+				eq(table.status, 'approved'),
+				sql`exists (
+					select 1 from json_each(${table.result}, '$.items') item
+					where json_extract(item.value, '$.itemId') = ${costItemId}
+						or json_extract(item.value, '$.receiptId') = ${costItemId}
+				)`
+			)
+		)
+		.limit(1);
+	try {
+		// Like guardDraft, inserting a matching row again aborts the whole batch on its primary key.
+		await runBatch(db, [db.insert(table).select(approved), ...statements]);
+	} catch (error) {
+		if ((await approved).length) return 'approved';
+		throw error;
+	}
 	return 'deleted';
 }
 

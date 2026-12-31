@@ -113,6 +113,51 @@ describe('property and unit tools', () => {
 });
 
 describe('lease tools', () => {
+	it('round trips the initial unit rent and exposes parking separately in every lease read', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const tenantId = await seedTenant(db, 'a');
+		const { id } = await write('create_lease', {
+			unitId,
+			tenantIds: tenantId,
+			startDate: '2025-01-01',
+			kind: 'residential',
+			rentModel: 'fixed',
+			operatingCostModel: 'prepayment',
+			heatingCostModel: 'prepayment',
+			baseRent: 65000,
+			parkingRent: 5000
+		});
+		const initial = { baseRent: 65000, parkingRent: 5000, baseRentIncludingParking: 70000 };
+		const current = { baseRent: 69000, parkingRent: 5000, baseRentIncludingParking: 74000 };
+		await write('record_rent_change', {
+			id,
+			validFrom: '2025-07-01',
+			reason: 'manual',
+			baseRent: current.baseRent,
+			parkingRent: current.parkingRent
+		});
+		const lease = await write('get_lease', { id });
+		expect(lease).toMatchObject({
+			...initial,
+			currentRent: current,
+			rentChanges: [initial, current]
+		});
+		await write('update_lease', { id, baseRent: lease.baseRent, parkingRent: lease.parkingRent });
+		await write('update_lease', { id, notes: 'Garage' });
+		expect(await getLease(db, 'a', String(id))).toMatchObject({
+			baseRent: 70000,
+			parkingRent: 5000,
+			currentRent: { baseRent: 74000, parkingRent: 5000 }
+		});
+		expect(await write('list_leases')).toMatchObject([{ id, currentRent: current }]);
+		expect(await write('get_tenant', { id: tenantId })).toMatchObject({
+			leases: [{ id, currentRent: current }]
+		});
+		expect(await write('get_rent_increase_options', { id })).toMatchObject({
+			rentToday: current
+		});
+	});
+
 	it('accepts named parties and a separate contact and keeps both on partial writes', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		const contact = await seedTenant(db, 'a', { firstName: 'Ada' });

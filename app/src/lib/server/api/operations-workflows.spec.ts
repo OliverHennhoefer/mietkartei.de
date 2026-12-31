@@ -3,9 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
-import { bankAccounts, bankTransactions, leases, loans, tenants } from '../db/schema';
+import {
+	bankAccounts,
+	bankTransactions,
+	leases,
+	loans,
+	rentChanges,
+	tenants,
+	units
+} from '../db/schema';
+import { listAuditLog } from '../audit';
+import { storeDocument } from '../documents';
 import { listExpenses } from '../expenses';
 import { getLease } from '../leases';
+import { listRentChanges } from '../rents';
 import { getApplicant } from '../lettings';
 import { listServiceProviders } from '../service-providers';
 import { getProperty } from '../properties';
@@ -13,8 +24,19 @@ import { getTask } from '../tasks';
 import { getCategory, getCostItem, getKey, listKeys } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
 import { listContraAccounts } from '../bank/contra-accounts';
-import { ownerA, seedCostItem, seedLease, seedTenant, seedUnit, testDatabase } from '../testing';
-import { handleMessage } from './mcp';
+import { listRules } from '../bank/rules';
+import {
+	contextA,
+	memoryStorage,
+	ownerA,
+	seedCostItem,
+	seedLease,
+	seedTenant,
+	seedUnit,
+	testDatabase
+} from '../testing';
+import { bookViewing, createBookingLink, listViewingSlots } from '../viewings';
+import { handleMessage, listTools } from './mcp';
 import { operationByName, operations } from './operations';
 import { hasPageAction } from './page-actions';
 import { runOperation } from './request';
@@ -146,6 +168,104 @@ describe('workflow tools', () => {
 			lines?: { note?: string }[];
 		};
 		expect(JSON.stringify(ledger)).toContain('Schlüssel nachgemacht');
+	});
+
+	it('keeps the approved rent components at the change date, including an explicit zero', async () => {
+		const id = ids.leaseId;
+		const change = (validFrom: string, amounts: Record<string, unknown>) =>
+			call('record_rent_change', { id, validFrom, reason: 'manual', ...amounts });
+		const first = {
+			baseRent: 65000,
+			parkingRent: 4000,
+			operatingCostPrepayment: 17000,
+			heatingCostPrepayment: 6000
+		};
+		await change('2025-03-01', { ...first, note: 'Einmalige Begründung' });
+		await change('2025-07-01', {
+			baseRent: 68000,
+			parkingRent: 5500,
+			operatingCostPrepayment: 18000,
+			heatingCostPrepayment: 8000
+		});
+		await db.insert(rentChanges).values({
+			accountId: 'a',
+			leaseId: id,
+			validFrom: '2025-04-01',
+			status: 'proposed',
+			reason: 'comparative',
+			baseRent: 90000,
+			parkingRent: 7000
+		});
+		await change('2025-05-01', {
+			baseRent: first.baseRent,
+			reason: 'statement',
+			heatingCostPrepayment: 6500
+		});
+		await change('2025-06-01', { baseRent: 66000 });
+		const cleared = { parkingRent: 0, operatingCostPrepayment: 0, heatingCostPrepayment: 0 };
+		await change('2025-09-01', { baseRent: 68000, ...cleared });
+		expect(await listRentChanges(db, 'a', id)).toMatchObject([
+			{ reason: 'initial' },
+			{ baseRent: 69000 },
+			{ status: 'proposed', baseRent: 90000 },
+			{ ...first, baseRent: 69000, heatingCostPrepayment: 6500, note: null },
+			{ ...first, baseRent: 70000, heatingCostPrepayment: 6500, note: null },
+			{
+				baseRent: 73500,
+				parkingRent: 5500,
+				operatingCostPrepayment: 18000,
+				heatingCostPrepayment: 8000
+			},
+			{ baseRent: 68000, ...cleared }
+		]);
+		expect(await call('get_rent_increase_options', { id })).toMatchObject({
+			comparative: {
+				pending: { baseRent: 83000, parkingRent: 7000, baseRentIncludingParking: 90000 }
+			}
+		});
+		await expect(change('2024-12-01', { baseRent: 50000 })).rejects.toMatchObject({ status: 400 });
+		await expect(change('2025-06-01', { baseRent: 50000 })).rejects.toMatchObject({ status: 400 });
+	});
+
+	it('protects the exact cost item and its receipts once included in an approved statement', async () => {
+		const { propertyId } = ids;
+		const id = await seedCostItem(db, 'a', propertyId);
+		const storage = memoryStorage();
+		const receipt = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Bescheid.pdf',
+				mimeType: 'application/pdf',
+				bytes: new TextEncoder().encode('%PDF-1.4'),
+				links: { costItemId: id, propertyId }
+			},
+			{ storage }
+		);
+		if (!receipt.ok) throw new Error(receipt.reason);
+		const draftOnly = await seedCostItem(db, 'a', propertyId);
+		const statement = await call('create_statement', {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		expect(await call('delete_cost_item', { id: draftOnly })).toEqual({ ok: true });
+		expect(await getCostItem(db, 'a', draftOnly)).toBeUndefined();
+		await call('approve_statement', { id: statement.id });
+		const before = await listAuditLog(db, 'a');
+		await expect(call('delete_cost_item', { id })).rejects.toMatchObject({
+			status: 400,
+			code: 'refused',
+			message: expect.stringContaining('freigegeben')
+		});
+		expect(await getCostItem(db, 'a', id)).toMatchObject({ receipts: [{ id: receipt.id }] });
+		expect(await listAuditLog(db, 'a')).toEqual(before);
+		// The same period and property are not evidence of inclusion.
+		const later = await seedCostItem(db, 'a', propertyId);
+		expect(await call('delete_cost_item', { id: later })).toEqual({ ok: true });
+		const foreign = await seedCostItem(db, 'b', (await seedUnit(db, 'b')).propertyId);
+		await expect(call('delete_cost_item', { id: foreign })).rejects.toMatchObject({ status: 404 });
+		expect(await getCostItem(db, 'b', foreign)).toBeDefined();
 	});
 
 	it('create a statement draft and delete it again', async () => {
@@ -290,6 +410,38 @@ describe('workflow tools', () => {
 		expect((await listExpenses(db, 'a', { id: String(expense.id) }))[0]).toMatchObject({
 			costItemId
 		});
+	});
+
+	it('refuses to delete a booked viewing and only deletes free slots', async () => {
+		const date = addDays(today(), 7);
+		const { id } = await call('create_letting', {
+			unitId: ids.unitId,
+			availableFrom: date,
+			baseRent: 72000
+		});
+		await call('add_viewing_slots', {
+			id,
+			date,
+			from: '17:00',
+			to: '18:00',
+			minutes: 30,
+			capacity: 2
+		});
+		const [booked, free] = await listViewingSlots(db, 'a', String(id));
+		const token = await createBookingLink(db, contextA, String(id));
+		await bookViewing(db, token!, {
+			slotId: booked.id,
+			firstName: 'Ada',
+			lastName: 'Muster',
+			email: 'ada@example.org',
+			phone: null
+		});
+		await expect(call('delete_viewing_slot', { id, slotId: booked.id })).rejects.toMatchObject({
+			code: 'refused',
+			message: expect.stringContaining('gebucht')
+		});
+		await call('delete_viewing_slot', { id, slotId: free.id });
+		expect(await listViewingSlots(db, 'a', String(id))).toMatchObject([{ id: booked.id }]);
 	});
 
 	it('run a Neuvermietung up to the Zusage', async () => {
@@ -727,6 +879,102 @@ describe('more tools', () => {
 		]);
 		await call('update_allocation_key', { id: key.id, name: 'Miteigentumsanteile' });
 		expect(await getKey(db, 'a', key.id)).toMatchObject({ name: 'Miteigentumsanteile' });
+	});
+
+	it('rejects a whole share replacement if any unit is unknown, foreign or duplicated', async () => {
+		const { propertyId, unitId } = ids;
+		const [other] = await db
+			.insert(units)
+			.values({
+				accountId: 'a',
+				propertyId,
+				name: 'OG',
+				kind: 'apartment'
+			})
+			.returning();
+		await call('create_allocation_key', { name: 'MEA', kind: 'custom', propertyId });
+		const { id } = (await listKeys(db, 'a')).find((key) => key.name === 'MEA')!;
+		const set = (shares: string) => call('set_allocation_key_shares', { id, shares });
+		await set(`${unitId}:85,5; ${other.id}:120.5`);
+		const original = [
+			{ unitId, share: 85.5 },
+			{ unitId: other.id, share: 120.5 }
+		];
+		expect(await listKeyShares(db, 'a', id)).toEqual(original);
+		const wrongProperty = await seedUnit(db, 'a');
+		const foreign = await seedUnit(db, 'b');
+		const before = await listAuditLog(db, 'a');
+		for (const shares of [
+			`${crypto.randomUUID()}:10`,
+			`${unitId}:200,${wrongProperty.unitId}:20`,
+			`${unitId}:200,${foreign.unitId}:0`,
+			`${unitId}:1,${unitId}:2`,
+			`${unitId}:1,${other.id}:bad`
+		]) {
+			await expect(set(shares)).rejects.toMatchObject({ status: 400 });
+			expect(await listKeyShares(db, 'a', id)).toEqual(original);
+		}
+		expect(await listAuditLog(db, 'a')).toEqual(before);
+		await set(`${unitId}:90`);
+		expect(await listKeyShares(db, 'a', id)).toEqual([{ unitId, share: 90 }]);
+		await set(`${unitId}:0`);
+		expect(await listKeyShares(db, 'a', id)).toEqual([]);
+	});
+
+	it('flags replacement and deletion tools as destructive', () => {
+		const tools = listTools(writer);
+		for (const name of [
+			'set_allocation_key_shares',
+			'update_allocation_key',
+			'update_cost_item',
+			'delete_cost_item',
+			'delete_viewing_slot'
+		]) {
+			expect(
+				tools.find((tool) => tool.name === name),
+				name
+			).toMatchObject({
+				annotations: { destructiveHint: true, readOnlyHint: false }
+			});
+		}
+	});
+
+	it('keeps bank rule direction, target and confirmation on a rename and accepts explicit changes', async () => {
+		await call('create_contra_account', { name: 'Privat', kind: 'private' });
+		const [account] = await listContraAccounts(db, 'a');
+		const fields = {
+			name: 'Privat',
+			field: 'purpose',
+			pattern: 'Entnahme',
+			contraAccountId: account.id
+		};
+		await call('create_bank_rule', { ...fields, direction: 'outgoing', confirmed: true });
+		const [{ id }] = await listRules(db, 'a');
+		await call('update_bank_rule', { id, name: 'Ausgang' });
+		expect(await call('list_bank_rules')).toMatchObject([
+			{ ...fields, id, name: 'Ausgang', leaseId: null, direction: 'outgoing', confirmed: true }
+		]);
+		await call('update_bank_rule', { id, direction: 'both', confirmed: false });
+		expect(await listRules(db, 'a')).toMatchObject([{ direction: 'both', confirmed: false }]);
+		await call('update_bank_rule', { id, leaseId: ids.leaseId });
+		expect(await listRules(db, 'a')).toMatchObject([
+			{ leaseId: ids.leaseId, contraAccountId: null, direction: 'incoming' }
+		]);
+		await call('update_bank_rule', { id, contraAccountId: account.id, direction: 'incoming' });
+		await expect(call('update_bank_rule', { id, direction: 'invalid' })).rejects.toMatchObject({
+			status: 400
+		});
+		await expect(
+			call('update_bank_rule', { id, leaseId: ids.leaseId, contraAccountId: account.id })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			call('update_bank_rule', { id: crypto.randomUUID(), name: 'Unbekannt' })
+		).rejects.toMatchObject({ status: 404 });
+		await call('create_bank_rule', { ...fields, name: 'Ohne Richtung' });
+		expect(await listRules(db, 'a')).toMatchObject([
+			{ leaseId: null, contraAccountId: account.id, direction: 'incoming' },
+			{ direction: 'both' }
+		]);
 	});
 
 	it('keep bank rules, contra accounts, insurance and circles', async () => {

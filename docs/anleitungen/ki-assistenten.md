@@ -153,6 +153,20 @@ curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 
 `GET /api/v1` listet alle Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
 
+### Miete und Stellplatz getrennt angeben
+
+Für eine Wohnung mit 650 € Kaltmiete und 50 € Garagenmiete gibst du `baseRent: 65000` und `parkingRent: 5000` an. Beim Lesen des Mietvertrags erhältst du dieselben Werte. Die gesamte Kaltmiete von 700 € steht in `baseRentIncludingParking`.
+
+**Wenn du ein bestehendes Programm anpasst**, beachte die Änderung beim Lesen. Bisher enthielt `baseRent` auch die Stellplatzmiete. Verwende für die Summe jetzt `baseRentIncludingParking`. Das gilt für die Anfangsmiete und die Mietänderungen (`rentChanges`) in `get_lease` sowie für `currentRent` in `get_lease`, `list_leases` und `get_tenant`. Bei `get_rent_increase_options` gilt dieselbe Aufteilung für `rentToday` und offene Vorschläge (`pending`). Die Vergleichswerte `currentBaseRent` und `newBaseRent` enthalten weiterhin die Stellplatzmiete.
+
+Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Änderungen verwendest du `record_rent_change` oder `POST /api/v1/leases/{id}/rent-changes`. Gib die Kaltmiete der Wohnung ohne Stellplatz an. Lässt du `parkingRent`, `operatingCostPrepayment` oder `heatingCostPrepayment` weg, bleibt der am Stichtag (`validFrom`) geltende Betrag erhalten. Mit `0` setzt du ihn auf null. Bei einer Anpassung nach Abrechnung (`reason: "statement"`) dürfen sich nur die Vorauszahlungen ändern.
+
+### Anteile, Belege und Bankregeln ändern
+
+- `set_allocation_key_shares` ersetzt **alle Anteile** des Umlageschlüssels. Prüfe sie vorher mit `list_allocation_keys`. Nicht genannte Einheiten und Einheiten mit dem Anteil `0` verlieren ihren Anteil. Ist eine Einheit unbekannt, gehört sie zu einem anderen Objekt oder kommt sie doppelt vor, bleibt die gesamte Verteilung erhalten.
+- `delete_cost_item` löscht den Beleg mit seiner Aufteilung und seinen Dateien. Dateien, die auch zu einer Ausgabe gehören oder das Original einer Hausgeldabrechnung sind, bleiben erhalten. Zugeordnete Zahlungen bleiben als Ausgaben bestehen. Sobald eine freigegebene Betriebskostenabrechnung den Beleg enthält, lehnt die API das Löschen ab.
+- Mit `create_bank_rule` und `update_bank_rule` legst du für ein Gegenkonto die Richtung fest. `direction` kann `incoming` (Eingänge), `outgoing` (Ausgänge) oder `both` (beide Richtungen) sein. Neue Regeln für Gegenkonten gelten ohne Angabe für beide Richtungen. Regeln für Mietverträge gelten nur für Eingänge. Beim Umbenennen bleiben Richtung, Zuordnung und Bestätigung erhalten. Bestätigte Regeln buchen passende Umsätze beim Import automatisch.
+
 ### Beträge des Messdienstes übernehmen
 
 Für den [Umlageschlüssel **Beträge je Einheit**](umlageschluessel.md) kannst du die Aufteilung zusammen mit dem Beleg speichern. Zum Anlegen verwendest du `create_cost_item` oder `POST /api/v1/cost-items`, zum Ändern `update_cost_item` oder `POST /api/v1/cost-items/{id}`. Den Schlüssel mit `kind: "direct"` findest du über `list_allocation_keys`. Ist er bei der Kostenart voreingestellt, kannst du `allocationKeyId` beim Anlegen weglassen.

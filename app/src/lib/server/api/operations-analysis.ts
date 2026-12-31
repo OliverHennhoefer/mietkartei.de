@@ -1,6 +1,10 @@
 import { today } from '../../dates';
 import { comparativeSituation } from '../../domain/comparative-rent';
-import { indexSituation, nextGraduatedStepAllowed } from '../../domain/index-rent';
+import {
+	indexSituation,
+	nextGraduatedStepAllowed,
+	type HistoryChange
+} from '../../domain/index-rent';
 import { rentOn } from '../../domain/rents';
 import { currentIndexValues } from '../consumer-price-index';
 import { loadCostBenchmark } from '../cost-benchmark';
@@ -12,6 +16,7 @@ import { loadReturns } from '../returns';
 import { listRentChanges } from '../rents';
 import { ApiError } from './errors';
 import { schema, type Field } from './input';
+import { LEASE_RENT, rentForApi } from './lease-rent';
 import type { Operation } from './operations';
 
 // The evaluations behind the pages under Auswertung and the Miethöhe tab, for questions such as
@@ -44,6 +49,10 @@ async function requireProperty(
 	if (!(await getProperty(db, accountId, String(id))))
 		throw new ApiError(404, 'not_found', 'Property not found.');
 	return String(id);
+}
+
+function withPendingRent<T extends { pending: HistoryChange | undefined }>(situation: T) {
+	return { ...situation, pending: situation.pending && rentForApi(situation.pending) };
 }
 
 export const analysisOperations: Operation[] = [
@@ -156,7 +165,7 @@ export const analysisOperations: Operation[] = [
 	},
 	{
 		name: 'get_rent_increase_options',
-		description: `Returns what the rent of one lease may do next (Mieterhöhung): the rent valid today, for an Indexmiete the VPI change since the last adjustment and the rent it allows from when, for a Staffelmiete whether the next step may be added, and for a usual lease the Mieterhöhung bis zur ortsüblichen Vergleichsmiete (§ 558 BGB): the earliest date, the Kappungsgrenze over three years and the highest rent it allows. The ortsübliche Vergleichsmiete itself (Mietspiegel) is not known to mietkartei. ${AMOUNTS}`,
+		description: `Returns what the rent of one lease may do next (Mieterhöhung): the rent valid today, for an Indexmiete the VPI change since the last adjustment and the rent it allows from when, for a Staffelmiete whether the next step may be added, and for a usual lease the Mieterhöhung bis zur ortsüblichen Vergleichsmiete (§ 558 BGB): the earliest date, the Kappungsgrenze over three years and the highest rent it allows. The ortsübliche Vergleichsmiete itself (Mietspiegel) is not known to mietkartei. In rentToday and pending, ${LEASE_RENT} currentBaseRent and newBaseRent include parking. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/rent-increase',
 		scope: 'read',
@@ -175,15 +184,15 @@ export const analysisOperations: Operation[] = [
 				leaseId: lease.id,
 				label: leaseLabel(lease),
 				rentModel: lease.rentModel,
-				rentToday: rentOn(changes, date) ?? lease.currentRent,
+				rentToday: rentForApi(rentOn(changes, date) ?? lease.currentRent),
 				index:
-					lease.rentModel === 'indexed' ? indexSituation(lease, changes, values, date) : undefined,
+					lease.rentModel === 'indexed'
+						? withPendingRent(indexSituation(lease, changes, values, date))
+						: undefined,
 				nextGraduatedStepAllowed:
 					lease.rentModel === 'graduated' ? nextGraduatedStepAllowed(changes) : undefined,
-				comparative: comparativeSituation(
-					{ ...lease, floorArea: lease.unit.floorArea },
-					changes,
-					date
+				comparative: withPendingRent(
+					comparativeSituation({ ...lease, floorArea: lease.unit.floorArea }, changes, date)
 				)
 			};
 		}

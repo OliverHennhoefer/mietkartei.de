@@ -69,6 +69,7 @@ import { listDamageReports, listMeterReports } from '../tenant-portal';
 import { createPayment, getPayment, listBalances, listLedger } from '../ledger';
 import {
 	createCostItem,
+	deleteCostItem,
 	ensureDefaults,
 	getCategoryForProperty,
 	getCostItem,
@@ -98,6 +99,7 @@ import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
 import { schema, type InputObject, type InputSchema } from './input';
+import { LEASE_RENT, rentForApi } from './lease-rent';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
@@ -215,7 +217,7 @@ function leaseEntry(lease: LeaseSummary) {
 		endDate: lease.endDate,
 		active: lease.active,
 		upcoming: lease.upcoming,
-		currentRent: lease.currentRent,
+		currentRent: rentForApi(lease.currentRent),
 		securityDeposit: lease.securityDeposit
 	};
 }
@@ -494,7 +496,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_tenant',
-		description: 'Returns one tenant with their contact details and all their leases.',
+		description: `Returns one tenant with their contact details and all their leases. ${LEASE_RENT} ${AMOUNTS}`,
 		method: 'GET',
 		path: '/tenants/{id}',
 		scope: 'read',
@@ -510,7 +512,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_leases',
-		description: `Lists the leases (Mietverträge), newest start first, with unit, tenants, term and current rent (Kaltmiete plus prepayments). ${AMOUNTS}`,
+		description: `Lists the leases (Mietverträge), newest start first, with unit, tenants, term and current rent (Kaltmiete plus prepayments). ${LEASE_RENT} ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases',
 		scope: 'read',
@@ -542,7 +544,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_lease',
-		description: `Returns one lease in full: unit, property, tenants, rent model, the history of rent changes (with pending proposals and demands), the security deposit (Kaution) with its movements and settlement (Kautionsabrechnung), handover protocols (Übergabeprotokolle: move_in/move_out rooms, damages, keys), persons history, reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
+		description: `Returns one lease in full. Top-level rent fields are the initial terms for update_lease. In those fields, currentRent and rentChanges, ${LEASE_RENT} Includes unit, property, tenants, rent model, pending proposals and demands, security deposit (Kaution) with movements and settlement (Kautionsabrechnung), handover protocols (Übergabeprotokolle: move_in/move_out rooms, damages, keys), persons history, reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}',
 		scope: 'read',
@@ -574,9 +576,10 @@ export const operations: Operation[] = [
 				listDamageReports(db, accountId, lease.id)
 			]);
 			return {
-				...lease,
+				...rentForApi(lease),
+				currentRent: rentForApi(lease.currentRent),
 				label: leaseLabel(lease),
-				rentChanges,
+				rentChanges: rentChanges.map(rentForApi),
 				deposit: {
 					...depositSummary(movements, lease.securityDeposit),
 					movements,
@@ -1360,6 +1363,31 @@ export const operations: Operation[] = [
 				invalid(`"unitAmounts": ${costItemMessages[created.reason]}`);
 			}
 			return getCostItem(db, accountId, created.id);
+		}
+	},
+	{
+		name: 'delete_cost_item',
+		description:
+			'Deletes a cost item (Beleg), its unit amounts and its receipt files unless also used by an expense or as a WEG original. Payments remain as expenses. Refused if any approved statement includes this item.',
+		method: 'POST',
+		path: '/cost-items/{id}/delete',
+		scope: 'write',
+		readOnly: false,
+		destructive: true,
+		input: schema({ id: id('cost item') }, ['id']),
+		async run({ db, caller }, input) {
+			const outcome = await deleteCostItem(db, auditContextOf(caller), String(input.id), {
+				protectApproved: true
+			});
+			if (outcome === 'missing') notFound('Cost item');
+			if (outcome === 'approved') {
+				throw new ApiError(
+					400,
+					'refused',
+					'Dieser Beleg gehört zu einer freigegebenen Betriebskostenabrechnung.'
+				);
+			}
+			return { ok: true };
 		}
 	},
 	{
