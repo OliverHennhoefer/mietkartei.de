@@ -21,7 +21,7 @@ export const scopeHelp: Record<ApiKeyScope, string> = {
 	write:
 		'Zusätzlich Fachdaten anlegen, ändern und löschen, Buchungen vornehmen und Zugangslinks für Mieter oder Interessenten ersetzen.',
 	manage:
-		'Zusätzlich Einstellungen und Zugänge verwalten, etwa die Rolle eines Mitverwalters ändern. Nur für Inhaber.',
+		'Zusätzlich Einstellungen, Zugänge und manuelle Bankkonten verwalten sowie Kontoauszüge importieren. Nur für Inhaber.',
 	export:
 		'Zusätzlich die vollständige Datensicherung mit Dokumenten über REST herunterladen. Nur für Inhaber.'
 };

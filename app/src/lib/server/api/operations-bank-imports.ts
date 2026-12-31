@@ -172,7 +172,7 @@ function bankImport(commit: boolean, multipart: boolean): Operation {
 		method: 'POST',
 		path:
 			'/bank-accounts/{id}/imports' + (commit ? '' : '/preview') + (multipart ? '' : '/content'),
-		scope: commit ? 'write' : 'read',
+		scope: commit ? 'manage' : 'read',
 		readOnly: !commit,
 		...(multipart ? { restOnly: true, multipart: true } : { mcpOnly: true }),
 		input: schema(fields, required),

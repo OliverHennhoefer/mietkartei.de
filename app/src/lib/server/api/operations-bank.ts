@@ -98,7 +98,7 @@ const ownerOperations: Operation[] = [
 			'Creates a manual bank account (Bankverbindung) for the owner. Does not connect to a bank. A missing BIC is looked up locally where available.',
 		method: 'POST',
 		path: '/bank-accounts',
-		scope: 'write',
+		scope: 'manage',
 		readOnly: false,
 		input: schema(
 			{
@@ -129,7 +129,7 @@ const ownerOperations: Operation[] = [
 			'Changes the beneficiary or DATEV number of a manual bank account (owner only). The IBAN stays fixed. Existing letters keep their payment details.',
 		method: 'POST',
 		path: '/bank-accounts/{id}',
-		scope: 'write',
+		scope: 'manage',
 		readOnly: false,
 		input: schema(
 			{
@@ -173,7 +173,7 @@ const ownerOperations: Operation[] = [
 			'Deletes a manual bank account, its imports and all open or ignored transactions (owner only). Refused for connected accounts and while linked to a property, lease or assigned transaction.',
 		method: 'POST',
 		path: '/bank-accounts/{id}/delete',
-		scope: 'write',
+		scope: 'manage',
 		readOnly: false,
 		destructive: true,
 		input: schema(
@@ -228,23 +228,8 @@ const ownerOperations: Operation[] = [
 	...bankImportOperations
 ];
 
-function ownerOnly(operation: Operation): Operation {
-	return {
-		...operation,
-		run(context, input) {
-			if (context.caller.user.role !== 'owner')
-				throw new ApiError(
-					403,
-					'forbidden',
-					'Only the owner can manage bank accounts and imports.'
-				);
-			return operation.run(context, input);
-		}
-	};
-}
-
 export const bankOperations: Operation[] = [
-	...ownerOperations.map(ownerOnly),
+	...ownerOperations.map((operation) => ({ ...operation, ownerOnly: true })),
 	{
 		name: 'match_bank_transaction',
 		description:

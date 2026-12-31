@@ -30,13 +30,21 @@ import { operationByName } from './operations';
 import { runOperation } from './request';
 
 let db: Database;
-const owner: ApiCaller = { user: ownerA, scope: 'write', keyId: 'owner' };
+const owner: ApiCaller = { user: ownerA, scope: 'manage', keyId: 'owner' };
+const writer: ApiCaller = { ...owner, scope: 'write' };
 const reader: ApiCaller = { ...owner, scope: 'read' };
 const manager: ApiCaller = { ...owner, user: managerA, scope: 'write' };
 const account = { name: 'Mietkonto', iban: 'DE02120300000000202051', holder: 'Erika' };
 const bank = { ...account, bic: null };
-const run = (name: string, input: Record<string, unknown> = {}, caller = owner) =>
-	runOperation(db, caller, operationByName.get(name)!, input);
+const run = (
+	name: string,
+	input: Record<string, unknown> = {},
+	caller = ['assign_bank_transaction', 'match_bank_transaction', 'undo_bank_transaction'].includes(
+		name
+	)
+		? writer
+		: owner
+) => runOperation(db, caller, operationByName.get(name)!, input);
 
 beforeEach(async () => {
 	db = await testDatabase();
@@ -70,7 +78,9 @@ async function transaction(bankAccountId: string, amount: number, purpose = '') 
 
 describe('manual bank accounts', () => {
 	it('lets only an owner create a valid account and change its holder or ledger number independently', async () => {
-		for (const user of [reader, manager]) {
+		expect(listTools(manager).map((t) => t.name)).not.toContain('list_bank_imports');
+		expect(listTools(writer).map((t) => t.name)).not.toContain('import_bank_transactions');
+		for (const user of [reader, writer, manager]) {
 			await expect(run('create_bank_account', account, user)).rejects.toMatchObject({
 				status: 403
 			});

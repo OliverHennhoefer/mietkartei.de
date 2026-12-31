@@ -84,10 +84,10 @@ async function call(
 	};
 }
 
-async function writeKey() {
+async function writeKey(scope: 'write' | 'manage' = 'write') {
 	const created = await createApiKey(db, contextA, {
 		name: 'Paperless',
-		scope: 'write',
+		scope,
 		lifetimeDays: 30
 	});
 	if (!created.ok) throw new Error(created.reason);
@@ -293,7 +293,7 @@ describe('/api/v1/cost-items', () => {
 
 describe('/api/v1/documents', () => {
 	it('previews and confirms a multipart camt statement for the chosen IBAN only', async () => {
-		const key = await writeKey();
+		const key = await writeKey('manage');
 		const iban = 'DE02120300000000202051';
 		const created = await call('/bank-accounts', {
 			method: 'POST',
