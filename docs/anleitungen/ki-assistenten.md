@@ -129,7 +129,7 @@ Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei.
 
 Passt ein offener Bankumsatz zum Rückstand, stoppt mietkartei die Zahlungserinnerung oder Mahnung auch über die API. [Prüfe den Eingang im Mietkonto](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung). Nur dort kannst du begründen, warum du das Schreiben trotz offener Treffer erstellst.
 
-Der Assistent kann [Übergabeprotokolle](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe) zum Mietvertrag lesen. Anlegen und bearbeiten kannst du sie nur in der App. Passwort, zweiter Faktor, Inhaberwechsel, Abo, das Einrichten des Bankabrufs und das Einspielen einer Sicherung bleiben in der App.
+Der Assistent kann [Übergabeprotokolle](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe) zum Mietvertrag lesen. Anlegen und bearbeiten kannst du sie nur in der App. Passwort, zweiter Faktor, Inhaberwechsel, Abo, Bankverbindung und das Einspielen einer Sicherung bleiben in der App.
 
 Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Bei allem anderen schaut der Assistent nach einem Fehler besser erst nach, ob der Eintrag schon da ist. Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
 
