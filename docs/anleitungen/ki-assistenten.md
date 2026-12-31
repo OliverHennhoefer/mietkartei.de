@@ -121,7 +121,7 @@ Mit `get_account_settings` liest du den Absender und die persönlichen Einstellu
 - Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
-- Dokumente hochladen, lesen und zuordnen.
+- Dokumente hochladen, lesen, zuordnen und löschen.
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
 
@@ -185,6 +185,30 @@ Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Ä
 - `set_allocation_key_shares` ersetzt **alle Anteile** des Umlageschlüssels. Prüfe sie vorher mit `list_allocation_keys`. Nicht genannte Einheiten und Einheiten mit dem Anteil `0` verlieren ihren Anteil. Ist eine Einheit unbekannt, gehört sie zu einem anderen Objekt oder kommt sie doppelt vor, bleibt die gesamte Verteilung erhalten.
 - `delete_cost_item` löscht den Beleg mit seiner Aufteilung und seinen Dateien. Dateien mit weiteren Zuordnungen bleiben erhalten, etwa die Rechnung zu einer Ausgabe oder das Original einer Hausgeldabrechnung. Zugeordnete Zahlungen bleiben als Ausgaben bestehen. Sobald eine freigegebene Betriebskostenabrechnung den Beleg enthält, lehnt die API sowohl `delete_cost_item` als auch das Verschieben in ein anderes Objekt über `update_cost_item` ab.
 - Mit `create_bank_rule` und `update_bank_rule` legst du für ein Gegenkonto die Richtung fest. `direction` kann `incoming` (Eingänge), `outgoing` (Ausgänge) oder `both` (beide Richtungen) sein. Neue Regeln für Gegenkonten – und Regeln, die von einem Mietvertrag auf ein Gegenkonto umgestellt werden – gelten ohne Angabe für beide Richtungen. Regeln für Mietverträge gelten nur für Eingänge. Beim Umbenennen bleiben Richtung, Zuordnung und Bestätigung erhalten. Bestätigte Regeln buchen passende Umsätze beim Import automatisch.
+
+### Ausgaben einer Aufgabe zuordnen
+
+Mit `list_tasks` siehst du die selbst angelegten Aufgaben. `list_task_reminders` oder `GET /api/v1/task-reminders` zeigt die automatischen Hinweise der Aufgabenseite, etwa zu leer stehenden Wohnungen. Diese Hinweise verschwinden, wenn die Ursache behoben ist. Sie lassen sich nicht mit `complete_task` abhaken.
+
+Beim Anlegen einer Aufgabe mit `create_task` kannst du über `serviceProviderId` einen Dienstleister aus `list_service_providers` auswählen. `get_task` oder `GET /api/v1/tasks/{id}` zeigt die Aufgabe mit den zugeordneten Ausgaben. Mit `includeCandidates=true` erhältst du zusätzlich Vorschläge aus den Instandhaltungsausgaben der letzten drei Jahre.
+
+`update_task` lässt die Ausgaben zugeordnet. Zum Ändern der Zuordnung ersetzt du mit `set_task_expenses` oder `POST /api/v1/tasks/{id}/expenses` die **gesamte Liste**. Schicke im JSON-Körper jede Ausgabe mit, die zugeordnet bleiben soll, etwa `{"expenses":[{"id":"…"},{"id":"…"}]}`. Eine Ausgabe darf nur zu einer Aufgabe gehören. Hat sie noch keinen Dienstleister, übernimmt sie ihn aus der Aufgabe. Mit `{"expenses":[]}` löst du alle Zuordnungen. Die Ausgaben und ihre Dienstleister bleiben erhalten.
+
+### Fristerinnerungen ändern
+
+Über `list_deadline_reminders` oder `GET /api/v1/deadline-reminders` findest du auch ausgeblendete Fristen. Mit `hidden=true` siehst du nur diese. Übernimm `occurrence` unverändert in `save_deadline_reminder` oder `POST /api/v1/deadline-reminders`. Gib mit `hidden` an, ob die Erinnerung ausgeblendet wird. Du kannst einen späteren Erinnerungstag (`remindOn`) und eine Notiz (`note`) ergänzen. Ausgelassene Angaben werden gelöscht. Nur `occurrence` und `hidden=false` setzen die Erinnerung zurück. Die ursprüngliche Frist aus `list_deadlines` bleibt unverändert.
+
+### Zahlungen eines Belegs prüfen
+
+Mit `get_cost_item_payments` oder `GET /api/v1/cost-items/{id}/payments` siehst du die Zahlungen zum Beleg, ihre Summe und den offenen Betrag. `includeCandidates=true` ergänzt passende Ausgaben. Über `link_expenses_to_cost_item` oder `POST /api/v1/cost-items/{id}/payments` ordnest du weitere Zahlungen zu. Übergib die IDs durch Kommas getrennt in `expenseIds`.
+
+Für eine noch nicht erfasste Zahlung außerhalb der importierten Bankkonten verwendest du `record_cost_item_payment` oder `POST /api/v1/cost-items/{id}/payments/record`. Mietkartei legt eine verknüpfte Ausgabe an. Übergib den Zahlungstag (`date`), den Betrag in Cent (`amount`) und eine neue UUID als `requestId`. Wiederhole nach einem Verbindungsabbruch denselben Aufruf mit derselben UUID. Prüfe bei `409` die vorhandenen Zahlungen. Setze `confirmDuplicate` nur für eine tatsächlich weitere Zahlung mit gleichem Betrag und Datum auf `true`.
+
+Ist eine Zahlung falsch zugeordnet, löst du mit `unlink_expense_from_cost_item` oder `POST /api/v1/cost-items/{id}/payments/{expenseId}/unlink` genau diese Verbindung. Der Beleg, die Ausgabe und ihre Dokumente bleiben erhalten.
+
+Den Abrechnungskreis wählst du beim Anlegen mit `billingCircleId` aus `list_billing_circles`. Bei Heizkosten kannst du den Brennstoff (`fuel`), den Verbrauch in kWh (`fuelKwh`), den CO₂-Ausstoß in kg (`co2Kg`) und die CO₂-Kosten in Cent (`co2Cost`) mitgeben. Fehlt der Ausstoß, schätzt mietkartei ihn bei Erdgas (`gas`), Heizöl (`oil`) und Flüssiggas (`lpg`) aus dem Verbrauch. Für Fernwärme (`district_heating`) und andere Brennstoffe (`other`) übernimmst du den Wert aus der Rechnung.
+
+Setze `co2AlreadyDeducted` nur dann auf `true`, wenn der Messdienst den Vermieteranteil an den CO₂-Kosten bereits vom Belegbetrag und den Beträgen je Einheit abgezogen hat. Dafür brauchst du den Schlüssel **Beträge je Einheit** und die Angaben `fuel`, `co2Kg` und `co2Cost`.
 
 ### Beträge des Messdienstes übernehmen
 
@@ -253,6 +277,8 @@ Für mehrere Betriebskostenbelege desselben Objekts verwendest du statt `costIte
 Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
 
 `GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
+
+Mit `delete_document` oder `POST /api/v1/documents/{id}/delete` löschst du das Dokument einschließlich aller Freigaben (auch im Mieterportal) und aller Zuordnungen — auch wenn es an mehreren Betriebskostenbelegen oder einer Hausgeldabrechnung hängt. Die zugehörigen Verträge, Belege oder Ausgaben bleiben erhalten. Übergibst du `onlyCostItemId`, löscht mietkartei das Dokument nur dann, wenn es ausschließlich diesem einen Betriebskostenbeleg zugeordnet ist (andernfalls `409`). Möchtest du das Dokument für andere Belege behalten oder nur Zuordnungen ändern, verwende `assign_document`.
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (auf app.mietkartei.de 1 GB oder 2.000 Dokumente je Konto, selbst gehostet ohne Grenze) mit `403`.
 

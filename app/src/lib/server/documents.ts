@@ -28,7 +28,12 @@ import { additionalLinks, documentItemIds, linkedToItem } from './document-cost-
 import { runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { isConflictError } from './db/errors';
-import { auditDocumentDeletion, discardFiles } from './document-safety';
+import {
+	auditDocumentDeletion,
+	discardFiles,
+	exclusiveReceipt,
+	noOtherLinks
+} from './document-safety';
 import {
 	associationStatements,
 	auditLog,
@@ -352,14 +357,8 @@ export async function expenseReceipts(
 /** A document linked to nothing: no record of the account says what it belongs to. */
 export const unlinked = [
 	isNull(documents.propertyId),
-	isNull(documents.unitId),
-	isNull(documents.leaseId),
-	isNull(documents.tenantId),
 	isNull(documents.costItemId),
-	isNull(documents.expenseId),
-	isNull(documents.handoverId),
-	isNull(documents.equipmentId),
-	isNull(documents.taskId)
+	...noOtherLinks
 ];
 
 /** An unassigned document outside the receipt inbox. */
@@ -585,9 +584,7 @@ export async function deleteDocument(
 	const where = and(
 		eq(documents.accountId, context.accountId),
 		eq(documents.id, documentId),
-		options?.onlyItem !== undefined
-			? sql`${documentItemIds} = ${JSON.stringify([options.onlyItem])}`
-			: undefined
+		options?.onlyItem !== undefined ? exclusiveReceipt(db, options.onlyItem) : undefined
 	);
 	const auditId = crypto.randomUUID();
 	await runBatch(db, [

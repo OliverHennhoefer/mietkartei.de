@@ -6,7 +6,7 @@ import { applyCategoryDefaults } from '../../domain/operating-costs';
 import { personName } from '../../format';
 import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
-import type { AuditContext } from '../audit';
+import { auditContextOf } from './audit';
 import type { Database } from '../db';
 import { listContraAccounts, openGuthaben } from '../bank/contra-accounts';
 import { listRules } from '../bank/rules';
@@ -30,6 +30,7 @@ import {
 	type ApiKeyScope,
 	type BankTransactionStatus,
 	type ExpenseCategory,
+	type Fuel,
 	type TaskCategory,
 	type TaxReliefKind
 } from '../db/schema';
@@ -96,7 +97,12 @@ import { expenseCategoryLabels } from '../../labels';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
 import { costItemMessages } from '../../forms/operating-costs';
-import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
+import {
+	heatingFields,
+	unitAmountsField,
+	unitAmountsOf,
+	validateHeatingFigures
+} from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { settingsOperations } from './operations-settings';
@@ -105,6 +111,7 @@ import { schema, type InputObject, type InputSchema } from './input';
 import { LEASE_RENT, rentForApi } from './lease-rent';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
+import { linkOperations } from './operations-links';
 import { readOperations } from './operations-reads';
 import { analysisOperations, requireProperty } from './operations-analysis';
 
@@ -268,11 +275,6 @@ const requestId = {
 
 /** The largest amount a write accepts, as the forms do: 100 million euros, in cents. */
 const MAX_AMOUNT = 100_000_000_00;
-
-/** Writes are audited as changes of the key's user. */
-function auditContextOf(caller: ApiCaller): AuditContext {
-	return { accountId: caller.user.accountId, userId: caller.user.id };
-}
 
 function invalid(message: string): never {
 	throw new ApiError(400, 'invalid_input', message);
@@ -978,7 +980,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_tasks',
 		description:
-			'Lists the tasks (Aufgaben) the landlord wrote down: open ones by due date, done ones by completion.',
+			'Lists the tasks (Aufgaben) the landlord wrote down: open ones by due date, done ones by completion. Use get_task for linked expenses and list_task_reminders for automatic reminders.',
 		method: 'GET',
 		path: '/tasks',
 		scope: 'read',
@@ -1234,7 +1236,7 @@ export const operations: Operation[] = [
 	{
 		name: 'create_task',
 		description:
-			'Writes down a task (Aufgabe) for the landlord, optionally due on a date, repeating, and linked to a property or a lease.',
+			'Writes down a task (Aufgabe) for the landlord, optionally due on a date, repeating, linked to a property or a lease, and assigned to a service provider.',
 		method: 'POST',
 		path: '/tasks',
 		scope: 'write',
@@ -1245,7 +1247,7 @@ export const operations: Operation[] = [
 				category: {
 					type: 'string',
 					enum: taskCategories,
-					description: 'maintenance, inspection, insurance or other (default).'
+					description: 'repair, maintenance, inspection, insurance or other (default).'
 				},
 				dueDate: { type: 'string', format: 'date', description: 'When it is due.' },
 				repeatMonths: {
@@ -1256,6 +1258,7 @@ export const operations: Operation[] = [
 				},
 				propertyId: { type: 'string', description: 'The property it concerns.' },
 				leaseId: { type: 'string', description: 'The lease it concerns.' },
+				serviceProviderId: id('Dienstleister from list_service_providers'),
 				note: { type: 'string', maxLength: 2000, description: 'Details.' },
 				...requestId
 			},
@@ -1282,6 +1285,7 @@ export const operations: Operation[] = [
 					category: (input.category as TaskCategory | undefined) ?? 'other',
 					dueDate: (input.dueDate as string | undefined) ?? null,
 					repeatMonths,
+					serviceProviderId: (input.serviceProviderId as string | undefined) ?? null,
 					propertyId: (input.propertyId as string | undefined) ?? null,
 					leaseId: (input.leaseId as string | undefined) ?? null,
 					note: (input.note as string | undefined) || null
@@ -1289,6 +1293,7 @@ export const operations: Operation[] = [
 				input.requestId as string | undefined
 			);
 			if (!result.ok) {
+				if (result.reason === 'unknown-service-provider') notFound('Service provider');
 				notFound(result.reason === 'unknown-lease' ? 'Lease' : 'Property');
 			}
 			return getTask(db, accountId, result.id);
@@ -1313,7 +1318,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'create_cost_item',
-		description: `Records a cost item (Beleg) of the operating costs, e.g. an invoice for property tax or insurance, for the period it covers. Without allocationKeyId the category's default key applies. Heating costs with CO₂ data are entered in the app. For an Eigentumswohnung (property kind "condominium"), a cost from the Hausgeldabrechnung takes amount = the unit's share and associationTotal, associationKeyTotal and associationKeyShare from the Verwalter (e.g. 420000 cents by MEA, 85 of 1000), so the tenant's statement shows how the share came about. ${AMOUNTS}`,
+		description: `Records a cost item (Beleg) of the operating costs, e.g. an invoice for property tax or insurance, for the period it covers. Without allocationKeyId or billingCircleId the category's defaults apply. For heating bills include fuel, kWh and CO₂ figures. For an Eigentumswohnung (property kind "condominium"), a cost from the Hausgeldabrechnung takes amount = the unit's share and associationTotal, associationKeyTotal and associationKeyShare from the Verwalter (e.g. 420000 cents by MEA, 85 of 1000), so the tenant's statement shows how the share came about. ${AMOUNTS}`,
 		method: 'POST',
 		path: '/cost-items',
 		scope: 'write',
@@ -1323,6 +1328,10 @@ export const operations: Operation[] = [
 				propertyId: id('property'),
 				categoryId: { type: 'string', description: 'The id of the cost category (Kostenart).' },
 				allocationKeyId: { type: 'string', description: 'Overrides the category’s key.' },
+				billingCircleId: id(
+					'billing circle (Abrechnungskreis) of this property, overriding the category default'
+				),
+				...heatingFields,
 				unitAmounts: unitAmountsField,
 				description: { type: 'string', maxLength: 200, description: 'E.g. "Grundsteuer 2026".' },
 				supplier: { type: 'string', maxLength: 200, description: 'Who issued the invoice.' },
@@ -1454,14 +1463,15 @@ export const operations: Operation[] = [
 			]);
 			if (!property) notFound('Property');
 			if (!category) notFound('Cost category');
+			validateHeatingFigures(input);
 			const resolved = applyCategoryDefaults(
 				{
 					allocationKeyId: (input.allocationKeyId as string | undefined) ?? null,
-					billingCircleId: null,
-					circleFromCategory: true,
-					fuel: null,
-					fuelKwh: null,
-					co2Kg: null
+					billingCircleId: (input.billingCircleId as string | undefined) ?? null,
+					circleFromCategory: input.billingCircleId === undefined,
+					fuel: (input.fuel as Fuel | undefined) ?? null,
+					fuelKwh: (input.fuelKwh as number | undefined) ?? null,
+					co2Kg: (input.co2Kg as number | undefined) ?? null
 				},
 				category
 			);
@@ -1485,10 +1495,11 @@ export const operations: Operation[] = [
 					periodEnd: String(input.periodEnd),
 					amount: Number(input.amount),
 					allocable: (input.allocable as boolean | undefined) ?? category.allocable,
-					fuel: null,
-					fuelKwh: null,
-					co2Kg: null,
-					co2Cost: null,
+					fuel: resolved.fuel,
+					fuelKwh: resolved.fuelKwh,
+					co2Kg: resolved.co2Kg,
+					co2Cost: (input.co2Cost as number | undefined) ?? null,
+					co2AlreadyDeducted: input.co2AlreadyDeducted === true,
 					associationTotal: associationGiven ? Number(input.associationTotal) : null,
 					associationKey: associationGiven
 						? (input.associationKey as string | undefined) || 'MEA'
@@ -1505,6 +1516,8 @@ export const operations: Operation[] = [
 				unitAmountsOf(input)
 			);
 			if (!created.ok) {
+				if (created.reason === 'not-direct' && input.co2AlreadyDeducted)
+					invalid('"co2AlreadyDeducted" requires a direct allocation key.');
 				if (created.reason === 'agreed-direct') {
 					invalid('An agreed key cannot be combined with fixed amounts per unit.');
 				}
@@ -2012,6 +2025,7 @@ export const operations: Operation[] = [
 			return documentEntry((await getDocument(db, caller.user.accountId, documentId))!);
 		}
 	},
+	...linkOperations,
 	...readOperations,
 	...analysisOperations,
 	...settingsOperations,

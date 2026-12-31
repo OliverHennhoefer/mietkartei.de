@@ -10,7 +10,6 @@ import {
 	isNull,
 	lt,
 	lte,
-	notExists,
 	or,
 	sql
 } from 'drizzle-orm';
@@ -37,7 +36,7 @@ import {
 } from '../db/schema';
 import { MAX_YEAR, MIN_YEAR, overlap } from '../../dates';
 import { detachSharedReceipts, hasAdditionalLinks, receiptLinks } from '../document-cost-items';
-import { auditDocumentDeletion, discardFiles } from '../document-safety';
+import { auditDocumentDeletion, discardFiles, exclusiveReceipt } from '../document-safety';
 import { assertQuota } from '../quotas';
 import type { Storage } from '../storage';
 import { invoiceKey } from '../../domain/receipt-draft';
@@ -376,6 +375,7 @@ export async function checkCostItemReferences(
 	if (!key) return { reason: 'unknown-key' };
 	// Fixed amounts per unit or lease would bypass the amount calculated from the agreed key.
 	if (input.agreedKey && key.kind === 'direct') return { reason: 'agreed-direct' };
+	if (input.co2AlreadyDeducted && key.kind !== 'direct') return { reason: 'not-direct' };
 	if (input.billingCircleId) {
 		const [circle] = await db
 			.select({ id: billingCircles.id })
@@ -606,23 +606,7 @@ export async function deleteCostItem(
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return 'missing';
-	const ownReceipt = and(
-		eq(documents.accountId, accountId),
-		eq(documents.costItemId, costItemId),
-		isNull(documents.expenseId),
-		sql`not ${hasAdditionalLinks}`,
-		notExists(
-			db
-				.select({ one: sql`1` })
-				.from(associationStatements)
-				.where(
-					and(
-						eq(associationStatements.accountId, accountId),
-						eq(associationStatements.documentId, documents.id)
-					)
-				)
-		)
-	);
+	const ownReceipt = and(eq(documents.accountId, accountId), exclusiveReceipt(db, costItemId));
 	const ownReceipts = await db.select({ id: documents.id }).from(documents).where(ownReceipt);
 	const receiptStatements = chunkIds(ownReceipts.map((receipt) => receipt.id)).flatMap((ids) => {
 		const where = and(ownReceipt, inArray(documents.id, ids));
