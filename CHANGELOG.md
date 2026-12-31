@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Inkompatibel
+
+- Bei **REST-API und MCP** enthält `baseRent` beim Lesen der Miete jetzt wie beim Schreiben nur die Kaltmiete ohne Stellplatz. Wenn dein Programm bisher mit der Summe gerechnet hat, verwende stattdessen `baseRentIncludingParking`. Die Stellplatzmiete steht in `parkingRent`.
+
 ## [0.24.0] - 2026-12-31
 
 ### Neu
