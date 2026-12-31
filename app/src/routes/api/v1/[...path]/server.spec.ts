@@ -6,6 +6,7 @@ import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
 import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
+import { demandComparativeIncrease } from '#lib/server/rent-adjustments.ts';
 import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import {
 	contextA,
@@ -109,6 +110,84 @@ function upload(fields: Record<string, string> = {}, file?: File) {
 	for (const [name, value] of Object.entries(fields)) form.set(name, value);
 	return form;
 }
+
+describe('/api/v1/leases/{id}/letters', () => {
+	it('uses the path to load, update and download a letter and refuses stale writes', async () => {
+		const writer = await writeKey();
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, { tenantIds: [await seedTenant(db, 'a')] });
+		const change = await demandComparativeIncrease(db, contextA, id, {
+			deliveredOn: '2026-03-10',
+			baseRent: 72000,
+			comparativeRent: 1150,
+			cappingPercent: 20,
+			comparisonSource: 'rent_index',
+			comparisonDetails: 'Mietspiegel 2026, Feld C2'
+		});
+		if (!change?.ok) throw new Error('test setup');
+		const letters = `/leases/${id}/letters`;
+		const [{ kind, letterId }] = (await call(letters)).body.data;
+		expect({ kind, letterId }).toEqual({ kind: 'rent_change', letterId: change.id });
+		const path = `${letters}/${kind}/${letterId}`;
+		const { version, pdfPath } = (await call(path)).body.data;
+		expect(pdfPath).toBe(`/api/v1${path}/pdf`);
+		const body = JSON.stringify({
+			id: 'other',
+			letterId: 'other',
+			version,
+			text: 'Neuer Wortlaut'
+		});
+		expect((await call(path, { method: 'POST', body })).status).toBe(403);
+		expect((await call(path, { method: 'POST', body, key: writer })).status).toBe(200);
+		expect((await call(path, { method: 'POST', body, key: writer })).status).toBe(409);
+		const pdf = await call(`${path}/pdf?id=other&letterId=other`);
+		expect(pdf.status).toBe(200);
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		const printed = await pdfText(pdf.body);
+		expect(printed).toContain('Neuer Wortlaut');
+		expect(printed).toContain('Kaltmiete');
+		expect((await call(`${letters}/rent_change/missing/pdf`)).status).toBe(404);
+		expect((await call(`${letters}/unknown/${letterId}`)).status).toBe(400);
+
+		// Valid letters larger than the default 64 KiB REST limit (e.g. 20 × 3,500 chars ≈ 70 KiB)
+		// succeed and can be paged back in paragraph slices, while oversized bodies still return 413.
+		const latest = (await call(path)).body.data;
+		const longText = Array.from(
+			{ length: 20 },
+			(_, i) => `Absatz ${i + 1}: ` + 'x'.repeat(3500)
+		).join('\n\n');
+		expect(longText.length).toBeGreaterThan(64 * 1024);
+		const longUpdate = await call(path, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ version: latest.version, text: longText })
+		});
+		expect(longUpdate.status).toBe(200);
+		const page1 = (await call(`${path}?fromParagraph=1&maxParagraphs=8`)).body.data;
+		expect(page1).toMatchObject({
+			fromParagraph: 1,
+			toParagraph: 8,
+			totalParagraphs: 20,
+			hasMore: true
+		});
+		expect(page1).not.toHaveProperty('version');
+		const page2 = (await call(`${path}?fromParagraph=9&maxParagraphs=12`)).body.data;
+		expect(page2).toMatchObject({
+			fromParagraph: 9,
+			toParagraph: 20,
+			totalParagraphs: 20,
+			hasMore: false,
+			version: expect.any(String)
+		});
+		expect(`${page1.text}\n\n${page2.text}`).toBe(longText);
+		const oversized = await call(path, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ version: page2.version, text: 'x'.repeat(512 * 1024) })
+		});
+		expect(oversized.status).toBe(413);
+	});
+});
 
 describe('/api/v1', () => {
 	it('refuses calls without a valid key', async () => {

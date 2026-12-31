@@ -87,6 +87,7 @@ import { listKeyShares } from '../operating-costs/keys';
 import { createReading, listMeters } from '../operating-costs/meters';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
+import { letterOperations } from './operations-letters';
 import { listRentChanges } from '../rents';
 import { statementResponse } from '../statement-response';
 import { statementReviewDetails } from '../statement-review';
@@ -166,6 +167,8 @@ export type Operation = {
 	pageAction?: { route: string; action: string };
 	/** The POST body is multipart/form-data: its text fields are the input, `file` the upload. */
 	multipart?: boolean;
+	/** Larger JSON body limit in bytes for operations whose valid input exceeds the default 64 KiB. */
+	maxBodyBytes?: number;
 	input: InputSchema;
 	/** Guaranteed fields in the structured result. Additional domain fields are allowed. */
 	outputSchema?: Pick<InputSchema, 'type' | 'properties' | 'required'>;
@@ -775,7 +778,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_reminder_state',
-		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). No interest is estimated for instalments. If instalmentReview is true, the amount is provisional and letters are blocked. Letters are written in the app. ${AMOUNTS}`,
+		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). No interest is estimated for instalments. If instalmentReview is true, the amount is provisional and letters are blocked. Use list_lease_letters for saved letters and get_lease_letter for their current wording. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/reminders',
 		scope: 'read',
@@ -2071,6 +2074,7 @@ export const operations: Operation[] = [
 	...settingsOperations,
 	...reportOperations,
 	...recordOperations,
+	...letterOperations,
 	...workflowOperations
 ];
 

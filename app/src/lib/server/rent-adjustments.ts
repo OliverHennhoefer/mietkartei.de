@@ -22,11 +22,7 @@ import {
 	type ComparativeDemand
 } from '../domain/comparative-rent';
 import { contactOrder, addresseeLines } from '../domain/addressee';
-import {
-	letterText as editedLetterText,
-	type Letter,
-	type LetterTextResult
-} from '../domain/letters';
+import type { Letter, LetterTextResult } from '../domain/letters';
 import { rentOn, total, unitRent, type RentAmounts } from '../domain/rents';
 import { formatCents } from '../money';
 import { addressLines, landlordAddress, type LandlordAddress } from './accounts';
@@ -37,6 +33,7 @@ import { listIndexValues } from './consumer-price-index';
 import { rentChanges } from './db/schema';
 import { getLease, type LeaseSummary } from './leases';
 import { leaseChargeStatements } from './ledger';
+import { saveLeaseLetterText } from './lease-letter-text';
 import { laterRows, laterRowsNote, noLaterRows, withLaterRows } from './rent-history';
 import { listRentChanges, type RentChangeRow } from './rents';
 import { assertQuota } from './quotas';
@@ -819,27 +816,20 @@ export async function updateRentLetterText(
 	context: AuditContext,
 	leaseId: string,
 	changeId: string,
-	paragraphs: unknown
+	paragraphs: unknown,
+	expectedText?: string
 ): Promise<LetterTextResult | undefined> {
 	const change = await getRentChange(db, context.accountId, leaseId, changeId);
 	if (!change?.letterText) return undefined;
-	const result = editedLetterText(paragraphs, 1);
-	if (!result.ok || result.text === change.letterText) return result;
-	await runBatch(db, [
-		db
-			.update(rentChanges)
-			.set({ letterText: result.text })
-			.where(and(eq(rentChanges.accountId, context.accountId), eq(rentChanges.id, changeId))),
-		auditEntry(
-			db,
-			context,
-			'lease',
-			leaseId,
-			'update',
-			`Text des Mieterhöhungsschreibens ab ${formatDate(change.validFrom)} geändert`
-		)
-	]);
-	return result;
+	return saveLeaseLetterText(
+		db,
+		context,
+		rentChanges,
+		change,
+		paragraphs,
+		`Text des Mieterhöhungsschreibens ab ${formatDate(change.validFrom)} geändert`,
+		expectedText
+	);
 }
 
 const letterSubjects: Partial<Record<RentChangeRow['reason'], string>> = {

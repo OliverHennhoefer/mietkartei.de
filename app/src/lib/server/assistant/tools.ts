@@ -294,6 +294,7 @@ export const writeToolLabels: Record<string, string> = {
 	assign_bank_transaction: 'Bankumsatz einem oder zwei Mietverträgen zuordnen',
 	assign_bank_transaction_as_expense: 'Bankumsatz als Ausgabe verbuchen',
 	assign_bank_transaction_as_other: 'Bankumsatz als sonstige Buchung verbuchen',
+	update_lease_letter: 'Text eines Mieterschreibens ersetzen',
 	assign_document: 'Dokumentzuordnungen ersetzen'
 };
 
@@ -509,7 +510,14 @@ async function runRead(
 		const result = await runOperation(db, caller, operation, filters, false, undefined, origin);
 		if (result instanceof ToolFile || result instanceof Response)
 			return {
-				output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.',
+				isError: true,
+				output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.'
+			};
+		// A partial preview must not supply the version for replacing the entire letter.
+		if (operation.name === 'get_lease_letter' && JSON.stringify(result).length > RESULT_MAX)
+			return {
+				output:
+					'Das Schreiben ist zu lang. Lies es absatzweise mit fromParagraph und maxParagraphs.',
 				isError: true
 			};
 		return { output: serializeResult(result, page) };
