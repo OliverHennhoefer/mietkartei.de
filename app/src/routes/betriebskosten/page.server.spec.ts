@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { today } from '#lib/dates.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	outcome,
@@ -44,7 +45,7 @@ describe('betriebskosten', () => {
 	});
 
 	it('suggests last calendar year for a new statement', async () => {
-		const lastYear = new Date().getFullYear() - 1;
+		const lastYear = Number(today().slice(0, 4)) - 1;
 		expect(await outcome(() => load(routeEvent(db)))).toMatchObject({
 			data: {
 				groups: [],
@@ -69,7 +70,7 @@ describe('betriebskosten', () => {
 		const url = `/betriebskosten?objekt=${propertyId}&von=2020-07-01&bis=2021-06-30&neu`;
 		expect(await outcome(() => load(routeEvent(db, { url })))).toMatchObject({
 			data: {
-				recentFrom: `${new Date().getFullYear() - 3}-01-01`,
+				recentFrom: `${Number(today().slice(0, 4)) - 3}-01-01`,
 				defaults: { propertyId, periodStart: '2020-07-01', periodEnd: '2021-06-30' }
 			}
 		});

@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { pdfText } from './pdf-text';
 import { seedLease, seedRows } from './seed';
 
 test('splits a shared flat by year and gives each owner a private tax sheet', async ({ page }) => {
-	const year = new Date().getFullYear() - 1;
+	const year = Number(today().slice(0, 4)) - 1;
 	const { propertyId, leaseId } = await seedLease(page.request, {
 		property: { kind: 'condominium', ownershipShare: 85, ownershipShareTotal: 1000 },
 		lease: { startDate: `${year}-01-01` }
@@ -104,7 +105,7 @@ test('splits a shared flat by year and gives each owner a private tax sheet', as
 test('manages a co-owner centrally and links to the property for the selected year', async ({
 	page
 }) => {
-	const year = new Date().getFullYear() - 1;
+	const year = Number(today().slice(0, 4)) - 1;
 	await page.goto('/objekte');
 	await page.getByRole('link', { name: 'Eigentümerprofile', exact: true }).click();
 	await page.getByRole('link', { name: 'Profil anlegen' }).click();

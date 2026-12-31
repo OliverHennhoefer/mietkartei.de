@@ -67,6 +67,23 @@ beforeEach(async () => {
 });
 
 describe('createDemoData', () => {
+	it('keeps the first advance of January out of the previous gas bill', async () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T23:00:00Z') });
+		try {
+			await createDemoData(db, contextA);
+			const advances = await db
+				.select()
+				.from(expenses)
+				.where(eq(expenses.description, 'Abschlag Erdgas'));
+			expect(advances.filter((row) => row.date.startsWith('2026-'))).toHaveLength(12);
+			expect(advances.filter((row) => row.date >= '2027-01-01')).toMatchObject([
+				{ date: '2027-01-01', costItemId: null }
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('checks both unassigned rents and the early payout before writing a reminder', async ({
 		onTestFinished
 	}) => {

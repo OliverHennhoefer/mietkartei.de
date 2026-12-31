@@ -4,6 +4,7 @@ import { createBankAccount, listBankAccounts } from '#lib/server/bank/accounts.t
 import { createContraAccount, listContraAccounts } from '#lib/server/bank/contra-accounts.ts';
 import { commitImport } from '#lib/server/bank/imports.ts';
 import { listAssignments, listTransactions } from '#lib/server/bank/transactions.ts';
+import { today } from '#lib/dates.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	contextA,
@@ -60,6 +61,13 @@ const fields = {
 };
 
 describe('bank/gegenkonten', () => {
+	it('keeps an older bookmarked year in the shortcut list', async () => {
+		const page = await run(loadContra, { url: '/bank/gegenkonten?jahr=2020' });
+		expect(page).toMatchObject({
+			data: { year: 2020, years: expect.arrayContaining([2020]) }
+		});
+	});
+
 	it('creates, refuses, edits and deletes a Gegenkonto', async () => {
 		expect(await run(contraActions.create, { form: fields })).toEqual({ data: { created: true } });
 		expect(
@@ -110,7 +118,7 @@ describe('bank/gegenkonten', () => {
 					data: { year: number };
 				}
 			).data.year
-		).toBe(Number(new Date().toISOString().slice(0, 4)));
+		).toBe(Number(today().slice(0, 4)));
 		expect(page.data.editing.id).toBe(rent.id);
 		expect(page.data.properties).toHaveLength(1);
 

@@ -1,16 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { strFromU8, unzipSync } from 'fflate';
 import { pdfText } from './pdf-text';
 import { seedLease, seedRows } from './seed';
 
 test('reviews an early rent from either tax year and undoes the transfer', async ({ page }) => {
-	const year =
-		Number(
-			new Intl.DateTimeFormat('de-DE', { year: 'numeric', timeZone: 'Europe/Berlin' }).format(
-				new Date()
-			)
-		) - 1;
+	const year = Number(today().slice(0, 4)) - 1;
 	const { propertyId, leaseId } = await seedLease(page.request, {
 		lease: { startDate: `${year}-01-01` }
 	});
@@ -35,7 +31,7 @@ test('reviews an early rent from either tax year and undoes the transfer', async
 
 test('sorts a year of an Eigentumswohnung into the lines of the Anlage V', async ({ page }) => {
 	const suffix = crypto.randomUUID().slice(0, 8);
-	const year = new Date().getFullYear() - 1;
+	const year = Number(today().slice(0, 4)) - 1;
 	const { propertyId, leaseId } = await seedLease(page.request, {
 		property: { kind: 'condominium', ownershipShare: 85, ownershipShareTotal: 1000 },
 		unit: { name: `Wohnung 5 ${suffix}`, floorArea: 60 },
@@ -189,7 +185,7 @@ test('sorts a year of an Eigentumswohnung into the lines of the Anlage V', async
 test('splits a shared repair once, carries the rental part forward and can undo the election', async ({
 	page
 }) => {
-	const year = new Date().getFullYear() - 2;
+	const year = Number(today().slice(0, 4)) - 2;
 	const { propertyId } = await seedLease(page.request, {
 		unit: { name: 'OG vermietet', floorArea: 60 },
 		lease: { startDate: `${year}-01-01` }
@@ -252,4 +248,17 @@ test('splits a shared repair once, carries the rental part forward and can undo 
 	await page.getByRole('button', { name: 'Aufteilung speichern' }).click();
 	await expect(costs).toContainText('6.000,00 €');
 	await expect(plan).toHaveCount(0);
+});
+
+test('distinguishes the selected tax year from the form behind the line numbers', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request);
+	await page.goto(`/objekte/${propertyId}/steuer?jahr=2026`);
+	await expect(page.getByText('Die Zeilennummern folgen dem Vordruck 2025.')).toBeVisible();
+	await expect(
+		page.getByText('Gleiche sie beim Übertragen mit der Anlage V 2026 ab.')
+	).toBeVisible();
+	await page.goto(`/objekte/${propertyId}/steuer?jahr=2025`);
+	await expect(page.getByText('Gleiche sie beim Übertragen')).toHaveCount(0);
 });

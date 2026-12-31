@@ -574,3 +574,25 @@ test('imports a camt.053 statement, leaving out the lines of another account', a
 	await page.goto('/bank');
 	await expect(card(page, `Strom camt ${suffix}`)).toContainText('-49,90 €');
 });
+
+test('keeps the selected year and DATEV range after reopening a Gegenkonto', async ({ page }) => {
+	const name = `Grundsteuer ${suffix}`;
+	await seedRows(page.request, 'contraAccounts', [
+		{ name, kind: 'expense', expenseCategory: 'operating_costs' }
+	]);
+	await page.goto('/bank/gegenkonten?jahr=2020');
+	await expect(
+		page.getByRole('navigation', { name: 'Jahr' }).getByRole('link', { name: '2020' })
+	).toHaveAttribute('aria-current', 'page');
+	await page.getByRole('link', { name, exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Gegenkonto bearbeiten' });
+	await expect(dialog).toBeVisible();
+	// A bookmark has no preceding list entry in the browser's history.
+	await page.reload();
+	await dialog.getByRole('link', { name: 'Abbrechen' }).click();
+	await expect(page).toHaveURL(/gegenkonten\?jahr=2020$/);
+	await expect(page.getByRole('link', { name: 'DATEV-Export 2020' })).toHaveAttribute(
+		'href',
+		'/bank/datev?von=2020-01-01&bis=2020-12-31'
+	);
+});
