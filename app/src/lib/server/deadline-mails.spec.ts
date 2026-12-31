@@ -54,7 +54,7 @@ describe('digestMail', () => {
 		kind: 'task' as const,
 		date,
 		title: summary,
-		overdue: false,
+		overdue: date < '2026-11-02',
 		summary,
 		description,
 		url: `https://app.example.org/aufgaben?bearbeiten=${summary}`

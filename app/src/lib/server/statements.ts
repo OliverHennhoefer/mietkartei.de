@@ -46,6 +46,7 @@ import { sha256Hex } from '../encoding';
 import { pluralize } from '../format';
 import { formatCents, type AmountInput } from '../money';
 import { landlordAddress } from './accounts';
+import { associationKeyChanges } from './association-keys';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { overlapsOtherPeriod } from './integrity';
@@ -194,55 +195,57 @@ export async function loadStatementInput(
 	const versionIds = new Set(versions.map((version) => version.id));
 
 	// Leases whose main unit is in the property, plus leases renting one of its units as an extra.
-	const [mainLeases, extraLinks, unitAmountRows, circleUnitRows, readingRows] = await Promise.all([
-		selectInChunks(unitIds, (ids) =>
-			db
-				.select()
-				.from(leases)
-				.where(and(eq(leases.accountId, accountId), inArray(leases.unitId, ids)))
-		),
-		selectInChunks(unitIds, (ids) =>
-			db
-				.select()
-				.from(leaseUnits)
-				.where(and(eq(leaseUnits.accountId, accountId), inArray(leaseUnits.unitId, ids)))
-		),
-		selectInChunks(
-			itemRows.map((item) => item.id),
-			(ids) =>
+	const [mainLeases, extraLinks, unitAmountRows, circleUnitRows, readingRows, keyChanges] =
+		await Promise.all([
+			selectInChunks(unitIds, (ids) =>
 				db
 					.select()
-					.from(costItemUnitAmounts)
-					.where(
-						and(
-							eq(costItemUnitAmounts.accountId, accountId),
-							inArray(costItemUnitAmounts.costItemId, ids)
+					.from(leases)
+					.where(and(eq(leases.accountId, accountId), inArray(leases.unitId, ids)))
+			),
+			selectInChunks(unitIds, (ids) =>
+				db
+					.select()
+					.from(leaseUnits)
+					.where(and(eq(leaseUnits.accountId, accountId), inArray(leaseUnits.unitId, ids)))
+			),
+			selectInChunks(
+				itemRows.map((item) => item.id),
+				(ids) =>
+					db
+						.select()
+						.from(costItemUnitAmounts)
+						.where(
+							and(
+								eq(costItemUnitAmounts.accountId, accountId),
+								inArray(costItemUnitAmounts.costItemId, ids)
+							)
 						)
-					)
-		),
-		selectInChunks(
-			circleRows.map((circle) => circle.id),
-			(ids) =>
-				db
-					.select()
-					.from(billingCircleUnits)
-					.where(
-						and(
-							eq(billingCircleUnits.accountId, accountId),
-							inArray(billingCircleUnits.circleId, ids)
+			),
+			selectInChunks(
+				circleRows.map((circle) => circle.id),
+				(ids) =>
+					db
+						.select()
+						.from(billingCircleUnits)
+						.where(
+							and(
+								eq(billingCircleUnits.accountId, accountId),
+								inArray(billingCircleUnits.circleId, ids)
+							)
 						)
-					)
-		),
-		selectInChunks(
-			meterRows.map((meter) => meter.id),
-			(ids) =>
-				db
-					.select()
-					.from(meterReadings)
-					.where(and(eq(meterReadings.accountId, accountId), inArray(meterReadings.meterId, ids)))
-					.orderBy(asc(meterReadings.readAt))
-		)
-	]);
+			),
+			selectInChunks(
+				meterRows.map((meter) => meter.id),
+				(ids) =>
+					db
+						.select()
+						.from(meterReadings)
+						.where(and(eq(meterReadings.accountId, accountId), inArray(meterReadings.meterId, ids)))
+						.orderBy(asc(meterReadings.readAt))
+			),
+			associationKeyChanges(db, accountId, property, itemRows)
+		]);
 	const mainIds = new Set(mainLeases.map((lease) => lease.id));
 	const extraOnlyIds = [...new Set(extraLinks.map((link) => link.leaseId))].filter(
 		(id) => !mainIds.has(id)
@@ -423,6 +426,7 @@ export async function loadStatementInput(
 		})),
 		leases: statementLeases,
 		items: itemRows.map((item) => ({
+			associationKeyChanges: keyChanges.get(item.id),
 			id: item.id,
 			invoiceDate: item.invoiceDate,
 			description: item.description,
@@ -1483,6 +1487,35 @@ export type ApprovalInput = {
 	note: string | null;
 };
 
+// https://developers.cloudflare.com/d1/platform/limits/ — splitting a batch cannot
+// help if one complete row (including the columns outside the JSON) is too large.
+const D1_ROW_BYTES = 2_000_000;
+
+function exceedsD1RowLimit(row: StatementRow | typeof statementResults.$inferSelect): boolean {
+	if (__DEPLOY_TARGET__ !== 'cloudflare') return false;
+	const encoder = new TextEncoder();
+	// Conservative SQLite record size. For these tables the header length takes one byte.
+	// A text serial type takes at most four bytes up to this limit. Other serial types
+	// need one, plus up to eight bytes of data for a number or timestamp.
+	let bytes = 1;
+	for (const value of Object.values(row)) {
+		if (typeof value === 'string') {
+			if (value.length > D1_ROW_BYTES - bytes) return true;
+			bytes += 4 + encoder.encode(value).byteLength;
+		} else {
+			bytes += value === null || typeof value === 'boolean' ? 1 : 9;
+		}
+	}
+	return bytes > D1_ROW_BYTES;
+}
+
+function statementTooLarge(subject: string): StatementOutcome {
+	return {
+		ok: false,
+		message: `Die Abrechnung für ${subject} überschreitet die Speichergrenze von 2 MB. Der Entwurf bleibt erhalten. Kürze nach Möglichkeit lange Belegtexte und versuche die Freigabe erneut.`
+	};
+}
+
 /**
  * Approves a draft once its period has ended: freezes the results, posts one `statement_balance`
  * charge per lease (the Nachzahlung of a residential lease after the deadline only with
@@ -1623,16 +1656,34 @@ export async function approveStatement(
 		})
 	);
 	const propertyResult: PropertyResult = { ...result.property, approvedOn };
-
-	const resultRows = frozen.map((lease) => ({
-		id: crypto.randomUUID(),
-		accountId,
-		statementId: id,
-		leaseId: lease.leaseId,
-		balance: lease.balance,
-		result: JSON.stringify(lease)
-	}));
+	const approval = {
+		status: 'approved' as const,
+		result: JSON.stringify(propertyResult),
+		lateApprovalJustified: input.lateApprovalJustified,
+		note: input.note,
+		approvedAt: options.today ? new Date(`${approvedOn}T10:00:00Z`) : new Date(),
+		approvedBy: context.userId
+	};
+	if (exceedsD1RowLimit({ ...row, ...approval })) {
+		return statementTooLarge(`das Objekt „${propertyResult.propertyName}“`);
+	}
+	const resultRows: (typeof statementResults.$inferInsert)[] = [];
 	for (const lease of frozen) {
+		const resultRow = {
+			id: crypto.randomUUID(),
+			accountId,
+			statementId: id,
+			leaseId: lease.leaseId,
+			balance: lease.balance,
+			result: JSON.stringify(lease)
+		};
+		// Reserve space for the database-generated timestamp and the later delivery date.
+		if (
+			exceedsD1RowLimit({ ...resultRow, createdAt: approval.approvedAt, deliveredOn: approvedOn })
+		) {
+			return statementTooLarge(`den Mietvertrag „${leaseLabel(lease.units, lease.tenants)}“`);
+		}
+		resultRows.push(resultRow);
 		const posted = lease.posted ?? lease.balance;
 		const amount = posted - lease.unpaidPrepayments;
 		statements.push(
@@ -1660,14 +1711,7 @@ export async function approveStatement(
 		[
 			db
 				.update(operatingCostStatements)
-				.set({
-					status: 'approved',
-					result: JSON.stringify(propertyResult),
-					lateApprovalJustified: input.lateApprovalJustified,
-					note: input.note,
-					approvedAt: options.today ? new Date(`${approvedOn}T10:00:00Z`) : new Date(),
-					approvedBy: context.userId
-				})
+				.set(approval)
 				.where(
 					and(
 						eq(operatingCostStatements.accountId, accountId),

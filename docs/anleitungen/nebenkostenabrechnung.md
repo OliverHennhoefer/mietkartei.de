@@ -52,11 +52,13 @@ Für die übrigen üblichen Kostenarten ist die Wohnfläche voreingestellt. Brau
 
 Unter **Betriebskosten → Belege → Beleg erfassen** trägst du jede Rechnung ein: Objekt, Kostenart, Zeitraum und Betrag, auf Wunsch mit dem eingescannten Beleg. Die 17 Kostenarten aus § 2 Betriebskostenverordnung sind vorbelegt, etwa Grundsteuer, Wasser, Müllabfuhr, Gebäudeversicherung oder Hausmeister.
 
-Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die nächste Rechnung stehen. Ab dem zweiten Jahr bietet dir das Formular die Belege der Vorjahre zum Übernehmen an, sodass du oft nur noch den Betrag änderst.
+Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die nächste Rechnung stehen. Unter **Vom Vorjahr übernehmen** kannst du jeden Beleg desselben Objekts und derselben Kostenart auswählen, dessen Zeitraum im Vorjahr beginnt. Bei einer [Eigentumswohnung](eigentumswohnung.md#schlussel-der-weg-hinterlegen) übernimmt das Formular auch die Gesamtkosten der WEG und die Zahlen zum Schlüssel der WEG und zum vereinbarten Schlüssel laut Mietvertrag. Prüfe sie anhand der aktuellen Hausgeldabrechnung.
 
 Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnung des Verwalters. Wie du sie mit Gesamtkosten und Schlüssel der WEG erfasst, steht unter [Eigentumswohnung vermieten](eigentumswohnung.md).
 
 ### Belegeingang für Rechnungen
+
+Erfasst du etwa Heizung und Warmwasser als getrennte Belege, kannst du [dieselbe Rechnung beiden Belegen zuordnen](dokumente.md#eine-rechnung-fur-mehrere-belege). Im Belegpaket steht die Datei einmal, die weiteren Positionen verweisen auf sie.
 
 Unter **Betriebskosten → Belege → Belegeingang** kannst du Rechnungen als PDF, JPG, PNG, WebP oder E-Rechnung (UBL, CII, ZUGFeRD) hochladen oder noch nicht zugeordnete Dateien aus **Dokumente** übernehmen. Dein Browser liest den Text und bei Scans auch die ersten drei Seiten per Texterkennung lokal aus.
 
@@ -107,6 +109,10 @@ Unter **Betriebskosten → Abrechnungen** klickst du **Abrechnung erstellen**, w
 Der Entwurf zeigt zuerst das Ergebnis je Mietvertrag. Suche nach Name oder Einheit. Beim Mieterwechsel unterscheidest du die Verträge am Namen und am Nutzungszeitraum. Unter **Rechenweg** siehst du die einzelnen Kosten, die Umlageschlüssel und die geleisteten Vorauszahlungen. Unter **Kosten und Belege** klappst du die Summen für das gesamte Objekt und die Belege im Zeitraum auf. Dort findest du auch die Anteile für Leerstand und CO₂.
 
 Öffne am Mietvertrag die **PDF-Vorschau**. Sie zeigt das Schreiben so, wie es bei einer Freigabe heute aussehen würde. Dabei berücksichtigt sie auch deine Auswahl bei **Verspätung nicht zu vertreten**. Jede Seite trägt den Aufdruck **ENTWURF**, auch das Prüfprotokoll und die englische Übersetzung. Die Vorschau speichert kein Ergebnis und bucht nichts auf dem Mietkonto.
+
+Die **Kostenaufstellung** im PDF folgt den Nummern in § 2 BetrKV. Belege derselben Kostenart mit gleichem Umlageschlüssel und Abrechnungskreis stehen zusammen in einer Zeile, etwa **Gartenpflege (3 Belege)**. Dafür addiert mietkartei die bereits auf Cent verteilten Einzelbeträge. Positionen mit CO₂-Aufteilung, WEG-Angaben, festen Beträgen je Einheit, Aufteilung auf WG-Zimmer oder eigener Heizkostenberechnung bleiben einzeln. Die Bescheinigung nach § 35a EStG führt die Arbeitskosten weiterhin je Beleg auf.
+
+Fasst das PDF Belege zusammen oder reicht ein Beleg über den Abrechnungszeitraum hinaus, enthält es die **Anlage Belegübersicht**. Dort stehen zu jedem Beleg der ursprüngliche Zeitraum, der Rechnungsbetrag, die Tage im Abrechnungszeitraum, die Kosten für diese Tage und der Anteil des Mieters. Unterscheiden sich etwa die Personentage zweier Rechnungen, siehst du die Verteilung für jeden Zeitraum einzeln. Bei einer Versicherung über 900 € vom 1. April 2024 bis zum 31. März 2025 entfallen auf die Abrechnung 2025 beispielsweise 90 von 365 Tagen und damit 221,92 €. Früher freigegebene Abrechnungen behalten beim erneuten Drucken ihre bisherige Darstellung.
 
 **Prüfung und Freigabe** führt dich zu den Hinweisen und den nächsten Schritten. Auch wenn du die Liste filterst, bleiben ungeprüfte Anschriften nach Vertragsende sichtbar. Die Freigabe gilt immer für alle Mietverträge der Abrechnung.
 
@@ -165,6 +171,8 @@ Die PDF-Schrift kann manche Zeichen nur näherungsweise darstellen. Aus „Yılm
 
 Stimmt alles, klickst du **Freigeben**. Ab dann ändert sich die Abrechnung nicht mehr, und Nachzahlungen und Guthaben werden auf den Mietkonten gebucht. Für jeden Mietvertrag steht dann ein PDF mit Kostenaufstellung, Umlageschlüsseln, CO₂-Angaben und Vorauszahlungen bereit. Als Anlage hat es ein Prüfprotokoll: eine Seite, die zeigt, worauf die Abrechnung geprüft wurde, etwa Abrechnungszeitraum und Frist, Umlagefähigkeit, Heizkostenverordnung, CO₂-Aufteilung und Nutzungszeitraum.
 
+Bei [Cloudflare D1](https://developers.cloudflare.com/d1/platform/limits/) gilt die Speichergrenze von 2 MB für das Objekt und für jeden Mietvertrag getrennt. Überschreitet ein Ergebnis diese Grenze, nennt die Meldung das betroffene Objekt oder den Mietvertrag. Der Entwurf bleibt erhalten. Nachzahlungen und Guthaben werden noch nicht gebucht. Prüfe, ob du lange Belegbeschreibungen kürzen kannst. Die Dateien im Belegpaket zählen dabei nicht mit.
+
 Unter **Aufgaben** führt beispielsweise **Gartenstraße 12 · 4 offene Zustellungen** direkt zu den vier Mietverträgen ohne erfasstes Zugangsdatum. Achte auf Zeitraum und Version. Solange eine Korrektur noch ein Entwurf ist, erfasst du den Zugang der bisherigen Fassung. Nach Freigabe der Korrektur zählt die Liste die Zustellungen der neuen Fassung. Das Datum allein ist kein Nachweis für den Zugang.
 
 Nach der Freigabe öffnest du das **PDF** direkt beim jeweiligen Mietvertrag. **Nur offene Zustellungen** zeigt die Verträge dieser Version, für die noch kein Zugang erfasst ist. Über **Filter zurücksetzen** siehst du wieder alle. Ein gespeichertes Datum kannst du unter **Zugangsdatum berichtigen** ändern.
@@ -202,7 +210,7 @@ Beim Update und beim Einlesen einer älteren Sicherung übernimmt mietkartei ein
 
 Wenn du Mieten von Hand buchst, kannst du am Objekt oder Mietvertrag **Mietkonto für Briefe anlegen** wählen. Dann erhältst du weiterhin Hinweise auf ausbleibende Mieten. Erst nach dem ersten importierten Umsatz oder Bankabruf berücksichtigt mietkartei den Stand der Bankdaten.
 
-Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP)** neben der Überschrift „Kosten und Belege“ alles in einer Datei herunter: vorn eine Belegübersicht als PDF mit jeder umgelegten Kostenart, dahinter die eingescannten Belege, nummeriert wie in der Übersicht. Belege nicht umlagefähiger Kosten bleiben draußen. Die Schaltfläche erscheint, sobald mindestens ein Beleg eine Datei hat.
+Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP)** neben der Überschrift „Kosten und Belege“ alles in einer Datei herunter. Die Belegübersicht im Paket zeigt für das ganze Objekt die umgelegten Kosten mit Belegzeitraum, Rechnungsbetrag, Tagen und Kosten im Abrechnungszeitraum. Die eingescannten Belege sind wie in der Übersicht nummeriert. Belege nicht umlagefähiger Kosten bleiben draußen. Die Schaltfläche erscheint, sobald mindestens ein Beleg eine Datei hat.
 
 ## 5. Vorauszahlungen anpassen
 

@@ -1,0 +1,1 @@
+ALTER TABLE `leases` ADD `index_threshold_percent` real;

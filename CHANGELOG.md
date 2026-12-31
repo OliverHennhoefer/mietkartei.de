@@ -10,8 +10,13 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.24.0] - 2026-12-31
+
 ### Neu
 
+- Unter **Dokumente** kannst du eine Rechnung mehreren Betriebskostenbelegen desselben Objekts zuordnen, auch über REST-API und MCP. So reicht ein PDF etwa für Heizung und Warmwasser. Im Belegpaket steht die Datei einmal. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und die Beispiele ([#656](https://github.com/OliverHennhoefer/mietkartei.de/issues/656)).
+- Unter **Objekte → Hausgeld → Schlüssel der WEG** kannst du mehrere Verteilerschlüssel mit Anteil, Summe und Gültigkeitsjahr hinterlegen. Am Beleg und beim PDF-Import kannst du sie auch für den im Mietvertrag vereinbarten Schlüssel verwenden. **Vom Vorjahr übernehmen** bietet alle passenden Belege samt WEG-Angaben an. Der Abrechnungsentwurf meldet geänderte Anteile oder Summen auch bei weniger als einem Euro Unterschied. Er weist dich auch darauf hin, wenn sich der Anteil durch einen Wechsel zwischen Mietvertrags- und WEG-Schlüssel ändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Beispiel mit den Rauchmeldern ([#648](https://github.com/OliverHennhoefer/mietkartei.de/issues/648)).
+- Bei einer **Indexmiete für Wohnraum** kannst du eine **Mindeststeigerung in %** für die Erinnerung eintragen. **Termine & Fristen** zeigt dann die Steigerung und die mögliche neue Kaltmiete, auch wenn der Index die Schwelle erst nach der Wartefrist erreicht. Den Hinweis zur erreichten Mindeststeigerung bekommst du einmal pro Anpassung, auch nach einem allgemeinen Hinweis zum Jahrestermin. Ohne Mindeststeigerung bleibt der bisherige Termin bei gestiegenem Index sichtbar. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#642](https://github.com/OliverHennhoefer/mietkartei.de/issues/642)).
 - Unter **Dokumente** siehst du auch bei einem Scan mit automatisch vergebenem Dateinamen, ob es sich etwa um eine Rechnung oder einen Mietvertrag handelt. Die **Dokumentart** kannst du beim Hochladen, beim Import aus Paperless-ngx oder später für eine einzelne Datei eintragen. Danke an [@JutPie](https://github.com/JutPie) für den Vorschlag ([#646](https://github.com/OliverHennhoefer/mietkartei.de/issues/646)).
 - Unter **Objekte → Eigentümerprofile** kannst du als Kontoinhaber Profile schon vor dem ersten Objekt anlegen und zentral bearbeiten. Für jedes Jahr siehst du die Objekte und Anteile je Person. Löschen kannst du ein Profil nur, wenn es in keinem Jahr einem Objekt zugeordnet ist. Danke an [@timokas](https://github.com/timokas) für den Vorschlag und die Beispiele zur Verwaltung mehrerer Objekte ([#638](https://github.com/OliverHennhoefer/mietkartei.de/issues/638)).
 - Über **REST-API und MCP** kannst du beim Anlegen und Ändern eines Belegs mit dem Umlageschlüssel **Beträge je Einheit** die Beträge mitgeben und wieder auslesen. Bei einem Mieterwechsel kannst du die Beträge des Messdienstes je Mietvertrag angeben. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Beispiel zum Mieterwechsel ([#630](https://github.com/OliverHennhoefer/mietkartei.de/issues/630)).
@@ -19,6 +24,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 ### Geändert
 
 - Eine unter **Objekte → Steuer** eingetragene **Eigennutzung** zählt in der **Auswertung** weder als Leerstand noch als entgangene Kaltmiete. Objektliste, Karte, Einheiten, REST-API und MCP weisen die Eigennutzung gesondert aus. **Neuvermietung** und **Aufgaben** schlagen die Einheit erst wieder ab dem Tag nach Ende der Eigennutzung vor, sofern sie dann frei ist. Steuerberechnung, Mietkonto und Betriebskostenabrechnung bleiben unverändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und die Rechenbeispiele ([#637](https://github.com/OliverHennhoefer/mietkartei.de/issues/637), [#644](https://github.com/OliverHennhoefer/mietkartei.de/pull/644)).
+- In neuen **Betriebskostenabrechnungen** fasst das PDF Belege je Kostenart und Umlageschlüssel zusammen und sortiert sie nach § 2 BetrKV. Bei zusammengefassten oder zeitanteiligen Belegen zeigt eine Anlage die Rechnungsbeträge, Zeiträume und Einzelanteile. Die Berechnung und der Ausdruck früherer Freigaben bleiben unverändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#651](https://github.com/OliverHennhoefer/mietkartei.de/issues/651)).
 
 ## [0.23.0] - 2026-12-30
 
@@ -541,7 +547,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0

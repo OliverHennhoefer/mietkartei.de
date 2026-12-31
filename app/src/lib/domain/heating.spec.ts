@@ -13,6 +13,8 @@ import {
 	type StatementLease
 } from './statement';
 import { statementLetter } from './statement-letter';
+import { statementCostTables } from './statement-cost-table';
+import { formatCents } from '../money';
 import type { Meter } from './consumption';
 
 const start = '2025-01-01',
@@ -213,6 +215,42 @@ describe('connected systems', () => {
 		expect(property.items[2]).toMatchObject({ total: 5001, receiptId: 'shared', keyKind: 'mixed' });
 		expect(leases[0].costsTotal + leases[1].costsTotal).toBe(125003);
 		expect(property.heating![0].explanation.join(' ')).toContain('200 von 1.000 kWh');
+		// A second, cross-period bill triggers the appendix. The heating component uses
+		// the system's period, but both parts must still point to the one real invoice.
+		const withOtherBill = structuredClone(data);
+		withOtherBill.items[1].periodStart = '2025-03-15';
+		withOtherBill.meters.find((meter) => meter.id === 'power')!.readings[0].readAt = '2025-03-15';
+		withOtherBill.items.push(
+			item('other', 1000, {
+				periodStart: '2024-12-01',
+				categoryId: 'lighting',
+				allocationKeyId: 'area'
+			})
+		);
+		const lease = computeStatement(withOtherBill).leases[0];
+		const { table, appendix } = statementCostTables(lease);
+		expect(table.rows).toHaveLength(4);
+		const rows = appendix!.blocks.flatMap((block) => ('table' in block ? block.table.rows : []));
+		expect(rows).toHaveLength(3);
+		const shared = rows.filter(([name]) => name.includes('shared'));
+		expect(shared).toHaveLength(1);
+		expect(shared[0][0]).not.toContain('Betriebsstrom · shared');
+		expect(lease.lines.find((line) => line.receiptId === 'shared')?.receipt?.description).toBe(
+			'shared'
+		);
+		expect(shared[0].slice(1, 5)).toEqual([
+			'15.03.2025 – 31.12.2025',
+			formatCents(25003),
+			'292 von 292',
+			formatCents(25003)
+		]);
+		expect(shared[0][5]).toBe(
+			formatCents(
+				lease.lines
+					.filter((line) => (line.receiptId ?? line.itemId) === 'shared')
+					.reduce((sum, line) => sum + line.amount, 0)
+			)
+		);
 		power.powerMeterId = '';
 		expect(prepareHeating(data, [conf]).items[2].amount).toBe(2500);
 		power.powerKwh = '1001';
@@ -527,6 +565,9 @@ describe('stock', () => {
 		expect(property.costsTotal).toBe(68001);
 		expect(property.items[1].co2?.buildingCo2Kg).toBe(1800);
 		expect(property.items[2].opening).toBe(true);
+		expect(property.items[2].receipt).toBeUndefined();
+		expect(leases[0].lines[0]).toMatchObject({ receipt: { amount: 100001 }, itemTotal: 50001 });
+		expect(leases[0].lines[1].receipt).toBeUndefined();
 		expect(leases[0].heatingNotes?.join(' ')).toContain('2.500 kWh ÷ 10 kWh/l = 250 l');
 		expect(leases[0].costsTotal + leases[1].costsTotal + property.landlordCo2Share).toBe(68001);
 		expect(data).toEqual(before);

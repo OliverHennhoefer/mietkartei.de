@@ -165,6 +165,18 @@ test('imports an alternative column layout with a credit and a separate reserve 
 	page
 }) => {
 	const { propertyId } = await seedLease(page.request, { property: { kind: 'condominium' } });
+	await seedRows(page.request, 'associationKeys', [
+		{ propertyId, name: 'MEA', nameKey: 'mea', fromYear: 2024, share: 83, total: 1000 },
+		{
+			propertyId,
+			name: 'Wohnfläche',
+			nameKey: 'wohnfläche',
+			fromYear: 2025,
+			share: 72.3,
+			total: 900
+		},
+		{ propertyId, name: 'Wohnfläche', nameKey: 'wohnfläche', fromYear: 2026, share: 73, total: 910 }
+	]);
 	const url = `/objekte/${propertyId}/hausgeld`;
 	await page.goto(url + '/importieren');
 	await expect(page.locator('input[type=file]')).toBeEnabled();
@@ -195,10 +207,22 @@ test('imports an alternative column layout with a credit and a separate reserve 
 	await expect(page.getByLabel('Wirtschaftsjahr bis')).toHaveValue('2026-06-30');
 	await expect(page.getByLabel('Anteil der Wohnung')).toHaveValue('83,5');
 	await expect(page.getByLabel('Summe des Schlüssels')).toHaveValue('1000');
+	// The extracted value wins until the owner explicitly picks a template.
+	await page.getByLabel('Vorlage der WEG').selectOption('mea');
+	await expect(page.getByLabel('Anteil der Wohnung')).toHaveValue('83');
+	await page.getByLabel('Anteil der Wohnung').fill('83,5');
+	await page.getByText(/^Abweichender Schlüssel laut Mietvertrag/).click();
+	await page.getByLabel('Vorlage für den Mietvertrag').selectOption('wohnfläche');
+	await expect(page.getByLabel('Wohnungsanteil laut Mietvertrag')).toHaveValue('72,3');
+	await page.getByLabel('Summe des vereinbarten Schlüssels').fill('920');
 	await expect(page.locator('dl.details')).toContainText('Guthaben 34,75');
 	await page.getByLabel('Ich habe Zeitraum').check();
 	await page.getByRole('button', { name: 'Abrechnung übernehmen' }).click();
 	await expect(page).toHaveURL(new RegExp(url + '/[a-f0-9-]{36}$'));
+	await page.getByRole('link', { name: 'Zum Beleg' }).click();
+	await expect(page.getByLabel('Anteil der Wohnung')).toHaveValue('83,5');
+	await expect(page.getByLabel('Vereinbarter Schlüssel')).toHaveValue('Wohnfläche');
+	await expect(page.getByLabel('Summe des vereinbarten Schlüssels')).toHaveValue('920');
 	await page.goto(url);
 	await expect(page.getByText(/als Belege erfasst.*125,25/)).toBeVisible();
 });
@@ -328,4 +352,56 @@ test('links an existing Messdienst bill, counting it once in the preview and the
 	await expect(page.locator('a[href="/betriebskosten/belege/' + id + '"]')).toHaveCount(1);
 	await page.goto(url);
 	await expect(page.getByText(/als Belege erfasst.*2\.017,00/)).toBeVisible();
+});
+
+test('drops the previous lease key when a PDF position is reassigned', async ({ page }) => {
+	const { propertyId } = await seedLease(page.request, {
+		property: { kind: 'condominium', associationManager: 'Verwaltung' }
+	});
+	await page.goto('/betriebskosten/belege/neu?property=' + propertyId + '&year=2024');
+	const categoryId = await page
+		.getByRole('option', { name: /^9 Gebäudereinigung/ })
+		.getAttribute('value');
+	const allocationKeyId = await page
+		.getByRole('option', { name: /^Wohnfläche/ })
+		.first()
+		.getAttribute('value');
+	await seedRows(page.request, 'costItems', [
+		{
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			supplier: 'Verwaltung',
+			periodStart: '2024-01-01',
+			periodEnd: '2024-12-31',
+			description: 'Hausreinigung',
+			allocable: true,
+			amount: 42000,
+			associationTotal: 420000,
+			associationKey: 'MEA',
+			associationKeyShare: 100,
+			associationKeyTotal: 1000,
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: 200,
+			agreedKeyTotal: 1000
+		}
+	]);
+	await page.goto('/objekte/' + propertyId + '/hausgeld/importieren');
+	const upload = page.locator('input[type=file]');
+	await expect(upload).toBeEnabled();
+	await upload.setInputFiles(await example('original'));
+	const cleaning = page
+		.getByRole('group', { name: /^Position \d+$/ })
+		.filter({ has: page.getByLabel('Beleg anlegen', { exact: true }) })
+		.nth(1);
+	await expect(cleaning.getByRole('textbox', { name: /^Position \d+$/ })).toHaveValue(
+		'Hausreinigung'
+	);
+	await cleaning.getByLabel('Beleg anlegen').check();
+	const agreed = cleaning.getByLabel('Wohnungsanteil laut Mietvertrag');
+	await expect(agreed).toHaveValue('200');
+	await cleaning.getByRole('textbox', { name: /^Position \d+$/ }).fill('Schädlingsbekämpfung');
+	await expect(agreed).toHaveValue('');
+	await expect(cleaning.getByLabel('Vereinbarter Schlüssel')).toHaveValue('');
+	await expect(cleaning.getByLabel('Summe des vereinbarten Schlüssels')).toHaveValue('');
 });

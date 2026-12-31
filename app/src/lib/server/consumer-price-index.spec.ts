@@ -10,9 +10,10 @@ import {
 	parseGenesisTable,
 	REFRESH_AFTER_MS,
 	RETRY_AFTER_MS,
+	refreshIndexForReminders,
 	refreshIndexValues
 } from './consumer-price-index';
-import { testDatabase } from './testing';
+import { seedLease, seedUnit, testDatabase } from './testing';
 
 let db: Database;
 
@@ -144,6 +145,39 @@ describe('downloadIndexValues', () => {
 describe('refreshIndexValues', () => {
 	const now = new Date('2026-10-24T12:00:00Z');
 	const later = (ms: number) => new Date(now.getTime() + ms);
+
+	it('only schedules a due refresh for an active residential indexed lease on the instance', async () => {
+		const fetcher = vi.fn(async () => new Response(table));
+		const options = { token: 't', now, fetcher };
+		const indexed = {
+			rentModel: 'indexed' as const,
+			indexBaseValue: 120,
+			indexBaseMonth: '2025-01'
+		};
+		for (const terms of [
+			{ rentModel: 'fixed' as const },
+			{ ...indexed, endDate: '2026-10-23' },
+			{ ...indexed, startDate: '2026-10-25' },
+			{ ...indexed, kind: 'commercial' as const }
+		]) {
+			const { unitId } = await seedUnit(db, 'a');
+			await seedLease(db, 'a', unitId, terms);
+		}
+		expect(await refreshIndexForReminders(db, options)).toBe(0);
+		const { unitId } = await seedUnit(db, 'b');
+		await seedLease(db, 'b', unitId, indexed);
+		expect(await refreshIndexForReminders(db, { ...options, token: '' })).toBe(0);
+		expect(await lastIndexFetch(db)).toBeUndefined();
+		expect(fetcher).not.toHaveBeenCalled();
+		const attempts = await Promise.all([
+			refreshIndexForReminders(db, options),
+			refreshIndexForReminders(db, options)
+		]);
+		expect(attempts.sort()).toEqual([0, 1]);
+		expect(await refreshIndexForReminders(db, { ...options, now: later(60 * 60 * 1000) })).toBe(0);
+		expect(fetcher).toHaveBeenCalledTimes(1);
+		expect(await listIndexValues(db)).toHaveLength(2);
+	});
 
 	it('fetches nothing without a token', async () => {
 		const fetcher = vi.fn();

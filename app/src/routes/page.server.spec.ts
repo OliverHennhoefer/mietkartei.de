@@ -7,6 +7,7 @@ import {
 	accounts,
 	bankConnections,
 	bankTransactions,
+	consumerPriceIndex,
 	equipment,
 	tenants
 } from '#lib/server/db/schema.ts';
@@ -76,6 +77,33 @@ function run(handler: (event: never) => unknown, options: Parameters<typeof rout
 describe('start page', () => {
 	it('leads to Aufgaben', async () => {
 		expect(await run(load)).toMatchObject({ redirect: '/aufgaben' });
+	});
+
+	it('shows the same current index opportunity on Aufgaben and Fristen until hidden', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, {
+			rentModel: 'indexed',
+			indexBaseValue: 120,
+			indexBaseMonth: '2025-01',
+			indexThresholdPercent: 2,
+			baseRent: 80000,
+			ledgerStart: '2026-03-10'
+		});
+		await db
+			.insert(consumerPriceIndex)
+			.values({ month: '2026-02', value: 122.6, baseYear: '2020' });
+		const [entry] = await listDeadlines(db, 'a');
+		expect(entry).toMatchObject({
+			kind: 'index_proposal',
+			leaseId,
+			overdue: false,
+			detail: expect.stringMatching(/2,17\s%.*817,33\s€/)
+		});
+		expect(await run(loadTasks)).toMatchObject({ data: { upcoming: [entry] } });
+		expect(await run(loadDeadlines)).toMatchObject({ data: { deadlines: [entry] } });
+		await run(deadlineActions.save, { form: { occurrence: occurrence(entry), hidden: 'on' } });
+		expect(await run(loadTasks)).toMatchObject({ data: { upcoming: [] } });
+		expect(await run(loadDeadlines)).toMatchObject({ data: { deadlines: [], hiddenCount: 1 } });
 	});
 
 	it('keeps reminders during setup and finishes the checklist with the first lease', async () => {

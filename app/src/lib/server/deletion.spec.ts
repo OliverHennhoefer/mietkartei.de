@@ -322,6 +322,8 @@ describe('leases', () => {
 });
 
 describe('integrity', () => {
+	// Seeds two full demo accounts, deletes every record twice and checks all integrity rules
+	// three times; grows with the schema and demo size.
 	it('stays intact whatever is deleted, in any order', async () => {
 		await createDemoData(db, contextA, { storage });
 		await createDemoData(db, contextB, { storage });
@@ -377,5 +379,5 @@ describe('integrity', () => {
 		expect(others.filter((row) => row.expenseId).length).toBeGreaterThan(0);
 		expect(others.every((row) => !row.costItemId)).toBe(true);
 		expect(await db.select().from(tasks).where(eq(tasks.accountId, 'a'))).not.toEqual([]);
-	});
+	}, 30_000);
 });
