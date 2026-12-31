@@ -33,6 +33,7 @@ import {
 	contextA,
 	integrityProblems,
 	memoryStorage,
+	seedCostItem,
 	seedTenant,
 	seedUnit,
 	testDatabase
@@ -221,6 +222,84 @@ describe('receipt inbox v1', () => {
 			})
 		).toMatchObject({ error: expect.stringContaining('bereits übernommen') });
 		expect(await listCostItems(db, 'a')).toHaveLength(1);
+	});
+
+	it.each(['unlink', 'delete', 'move'])(
+		'keeps the duplicate check on the remaining receipt after %s of the first item',
+		async (action) => {
+			const first = await upload();
+			const saved = await accept(db, contextA, first.id, first.revision, first.fields);
+			if (!('itemId' in saved) || !saved.itemId) throw Error('missing item');
+			const second = await seedCostItem(db, 'a', propertyId, {
+				supplier: first.fields.supplier,
+				amount: 6000
+			});
+			expect(
+				await updateDocumentLinks(db, contextA, first.id, {
+					propertyId,
+					costItemIds: [saved.itemId, second]
+				})
+			).toEqual({ ok: true });
+
+			if (action === 'unlink') {
+				expect(
+					await updateDocumentLinks(db, contextA, first.id, {
+						propertyId,
+						costItemIds: [second]
+					})
+				).toEqual({ ok: true });
+			} else if (action === 'delete') {
+				expect(await deleteCostItem(db, contextA, saved.itemId)).toBe('deleted');
+			} else {
+				const other = await seedUnit(db, 'a');
+				const [item] = await db.select().from(costItems).where(eq(costItems.id, saved.itemId));
+				expect(
+					await updateCostItem(db, contextA, saved.itemId, {
+						...item,
+						propertyId: other.propertyId,
+						billingCircleId: null,
+						supplier: 'Anderer Betrieb'
+					})
+				).toEqual({ ok: true });
+			}
+			expect(await getDocument(db, 'a', first.id)).toMatchObject({
+				costItemIds: [second],
+				invoiceNumber: first.fields.number,
+				invoiceKey: '["feingmbh","re202501"]'
+			});
+			// Different bytes bypass the file hash check. The supplier and number must still block it.
+			const again = await upload(invoiceFixture() + ' ');
+			const fields = { ...again.fields, propertyId };
+			const checks = await review(db, 'a', fields, again.id);
+			expect(checks.duplicate).toMatchObject({ id: first.id, item: second });
+			expect(
+				await accept(db, contextA, again.id, again.revision, fields, {
+					confirmation: checks.confirmation
+				})
+			).toMatchObject({ error: expect.stringContaining('bereits übernommen'), existing: second });
+			expect(await integrityProblems(db)).toEqual([]);
+		}
+	);
+
+	it('keeps the original supplier on promotion until the last assignment is replaced', async () => {
+		const { id, revision, fields } = await upload();
+		const saved = await accept(db, contextA, id, revision, fields);
+		if (!('itemId' in saved) || !saved.itemId) throw Error('missing item');
+		const second = await seedCostItem(db, 'a', propertyId, { supplier: 'Anderer Betrieb' });
+		const assign = (costItemIds: string[]) =>
+			updateDocumentLinks(db, contextA, id, { propertyId, costItemIds });
+		expect(await assign([saved.itemId, second])).toEqual({ ok: true });
+		expect(await assign([second])).toEqual({ ok: true });
+		const [item] = await db.select().from(costItems).where(eq(costItems.id, second));
+		expect(await updateCostItem(db, contextA, second, { ...item, supplier: null })).toEqual({
+			ok: true
+		});
+		expect(await getDocument(db, 'a', id)).toMatchObject({
+			invoiceKey: '["feingmbh","re202501"]',
+			invoiceNumber: fields.number
+		});
+		expect(await assign([saved.itemId])).toEqual({ ok: true });
+		expect(await getDocument(db, 'a', id)).toMatchObject({ invoiceKey: null, invoiceNumber: null });
 	});
 
 	it('requires renewed confirmation if a duplicate arrives while the form is open', async () => {

@@ -1,24 +1,29 @@
 <script lang="ts">
-	import { page } from '$app/state';
+	import AssociationKeyFields from './AssociationKeyFields.svelte';
+	import PreviousCostItems from './PreviousCostItems.svelte';
 	import Field from './Field.svelte';
 	import FormSection from './FormSection.svelte';
 	import { enhance } from '$app/forms';
-	import { formatDate, today } from '../dates';
+	import { today } from '../dates';
+	import { associationFields, effectiveKeys, type PropertyKey } from '../domain/association-keys';
 	import { behgHint, co2KgFromKwh } from '../domain/co2';
-	import { defaultCostPeriod, defaultTaxRelief } from '../domain/operating-costs';
-	import { formatShareOf, parseDecimal } from '../format';
+	import {
+		defaultCostPeriod,
+		defaultTaxRelief,
+		repeatDescription,
+		yearOf
+	} from '../domain/operating-costs';
+	import { parseDecimal } from '../format';
 	import type { FieldErrors } from '../forms/fields';
 	import type { CostItemForm } from '../forms/operating-costs';
 	import { fuelLabels, taxReliefLabels, taxReliefParagraphs } from '../labels';
-	import { formatCents, formatCentsPlain, parseAmount, proRata } from '../money';
+	import { formatCentsPlain } from '../money';
 	import type { Fuel, PropertyKind, TaxReliefKind } from '../server/db/schema';
-	import type { CostItemHistory, CostItemSummary } from '../server/operating-costs/cost-items';
+	import type { PreviousCostItem, CostItemSummary } from '../server/operating-costs/cost-items';
 
 	// The one form of a Beleg, for creating (/belege/neu) and editing (/belege/[id]). The key and
-	// circle selects start on the category's defaults and mark them as "Vorgabe"; the circle select
-	// only shows for a property with circles. Keys and circles are narrowed to the chosen property. Earlier items feed the
-	// suggestions of the text fields and, when creating, the "Übernehmen" of the last item of the
-	// chosen property and category.
+	// circle selects start on the category's defaults. When creating, the property, category
+	// and period start also determine which receipts can be copied from the preceding year.
 
 	// The fuel list comes from the labels: schema.ts is server-only code.
 	const fuels = Object.keys(fuelLabels) as Fuel[];
@@ -32,6 +37,7 @@
 		circles,
 		item,
 		history,
+		associationKeys,
 		prefill,
 		errors,
 		values,
@@ -60,7 +66,8 @@
 		keys: { id: string; name: string; propertyId: string | null; kind?: string }[];
 		circles: { id: string; name: string; propertyId: string }[];
 		item?: CostItemSummary;
-		history?: CostItemHistory;
+		history?: { descriptions: string[]; suppliers: string[] };
+		associationKeys: PropertyKey[];
 		prefill?: {
 			propertyId?: string;
 			periodStart?: string;
@@ -82,8 +89,6 @@
 		paymentHint?: string;
 		paidOnError?: string;
 	} = $props();
-	/** An amount as the user types them (Einstellungen › Darstellung). */
-	const amountOf = (input: string) => parseAmount(input, page.data.amountInput ?? 'comma');
 
 	const value = (name: string, fallback: string) => values?.[name] ?? fallback;
 	// Without a year from the list, the period is last year's: most receipts entered now, such as
@@ -182,50 +187,58 @@
 	}
 
 	let formElement = $state<HTMLFormElement>();
-	const lastItem = $derived(
-		item
-			? undefined
-			: history?.last.find(
-					(candidate) => candidate.propertyId === propertyId && candidate.categoryId === categoryId
-				)
-	);
 
-	/** Sets a field of the form; a select only to one of its options. */
-	function setField(name: string, value: string) {
-		const field = formElement?.elements.namedItem(name);
-		if (field instanceof HTMLSelectElement) {
-			if ([...field.options].some((option) => option.value === value)) field.value = value;
-		} else if (field instanceof HTMLInputElement) {
-			field.value = value;
+	// svelte-ignore state_referenced_locally
+	let periodStart = $state(
+		value('periodStart', item?.periodStart ?? prefill?.periodStart ?? period.periodStart)
+	);
+	const year = $derived(yearOf(periodStart));
+	const choices = $derived(effectiveKeys(associationKeys, property ?? { id: '' }, year));
+
+	function initialFields() {
+		const fields = associationFields(item, choices.get('mea'));
+		for (const name of Object.keys(fields) as (keyof typeof fields)[]) {
+			fields[name] = value(name, fields[name]);
 		}
+		return fields;
+	}
+	let fields = $state(initialFields());
+	// A new receipt's MEA follows the period until the first manual choice. Copied and saved
+	// receipts must keep their actual numbers even when the owner edits the period afterwards.
+	// svelte-ignore state_referenced_locally
+	let followsMea = $state(!item && !values);
+	$effect(() => {
+		if (!followsMea || !year) return;
+		const defaults = associationFields(undefined, choices.get('mea'));
+		fields.associationKey = defaults.associationKey;
+		fields.associationKeyShare = defaults.associationKeyShare;
+		fields.associationKeyTotal = defaults.associationKeyTotal;
+	});
+
+	function changeProperty() {
+		fields = associationFields();
+		followsMea = true;
 	}
 
-	/**
-	 * Fills the form from the last item of the property and category: the yearly bill usually
-	 * repeats with the same supplier, key and circle. A year in the description moves to the year
-	 * of the period entered.
-	 */
-	function copyLast() {
-		if (!lastItem || !formElement) return;
-		const start = formElement.elements.namedItem('periodStart');
-		const year = start instanceof HTMLInputElement ? start.value.slice(0, 4) : '';
-		const lastYear = lastItem.periodEnd.slice(0, 4);
-		setField(
-			'description',
-			/^\d{4}$/.test(year)
-				? lastItem.description.replace(new RegExp(`\\b${lastYear}\\b`, 'g'), year)
-				: lastItem.description
-		);
-		setField('supplier', lastItem.supplier ?? '');
-		setField('amount', formatCentsPlain(lastItem.amount));
-		keyChoice = lastItem.allocationKeyId;
+	function copyPrevious(previous: PreviousCostItem) {
+		if (!formElement) return;
+		const setField = (name: string, value: string) => {
+			const field = formElement?.elements.namedItem(name);
+			if (field instanceof HTMLInputElement) field.value = value;
+		};
+		setField('description', repeatDescription(previous.description, previous.periodStart, year));
+		setField('supplier', previous.supplier ?? '');
+		setField('amount', formatCentsPlain(previous.amount));
+		setField('laborCost', '');
+		followsMea = false;
+		fields = associationFields(previous);
+		keyChoice = previous.allocationKeyId;
 		keyPicked = true;
-		circleChoice = lastItem.billingCircleId ?? '';
+		circleChoice = previous.billingCircleId ?? '';
 		circlePicked = true;
-		if (lastItem.taxRelief) {
-			reliefChoice = lastItem.taxRelief;
-			reliefPicked = true;
-		}
+		reliefChoice = previous.taxRelief ?? '';
+		reliefPicked = true;
+		readFuelFields(formElement);
 	}
 
 	const fuelChoice = $derived(value('fuel', item?.fuel ?? ''));
@@ -240,20 +253,10 @@
 	function readFuelFields(element: HTMLFormElement) {
 		const entries = new FormData(element);
 		typed = Object.fromEntries(
-			[
-				'periodStart',
-				'periodEnd',
-				'fuel',
-				'fuelKwh',
-				'co2Kg',
-				'amount',
-				'associationTotal',
-				'associationKeyTotal',
-				'associationKeyShare',
-				'agreedKey',
-				'agreedKeyTotal',
-				'agreedKeyShare'
-			].map((name) => [name, String(entries.get(name) ?? '')])
+			['periodEnd', 'fuel', 'fuelKwh', 'co2Kg', 'amount'].map((name) => [
+				name,
+				String(entries.get(name) ?? '')
+			])
 		);
 	}
 
@@ -262,13 +265,10 @@
 	 * across the turn of the year would mix two prices.
 	 */
 	const costHint = $derived.by(() => {
-		const start =
-			typed?.periodStart ??
-			value('periodStart', item?.periodStart ?? prefill?.periodStart ?? period.periodStart);
 		const end =
 			typed?.periodEnd ??
 			value('periodEnd', item?.periodEnd ?? prefill?.periodEnd ?? period.periodEnd);
-		const year = start.slice(0, 4);
+		const year = periodStart.slice(0, 4);
 		if (!/^\d{4}$/.test(year) || end.slice(0, 4) !== year) return null;
 		const fuel = typed?.fuel ?? fuelChoice;
 		const kg =
@@ -278,77 +278,6 @@
 				parseDecimal(typed?.fuelKwh ?? value('fuelKwh', item?.fuelKwh?.toString() ?? ''))
 			);
 		return kg === null ? null : behgHint(Number(year), kg);
-	});
-
-	/** A decimal for a field, as typed in Germany. */
-	const decimal = (saved: number | null | undefined) =>
-		saved === null || saved === undefined ? '' : String(saved).replace('.', ',');
-	/** The WEG fields start from the item, else from the MEA of the property. */
-	const associationValue = (
-		name: 'associationKey' | 'associationKeyTotal' | 'associationKeyShare'
-	) => {
-		if (item) {
-			if (name === 'associationKey') return value(name, item.associationKey ?? '');
-			return value(name, decimal(item[name]));
-		}
-		if (name === 'associationKey') return value(name, 'MEA');
-		return value(
-			name,
-			decimal(
-				name === 'associationKeyTotal' ? property?.ownershipShareTotal : property?.ownershipShare
-			)
-		);
-	};
-
-	/** What the key of the WEG gives the property, next to the amount entered from the Verwalter. */
-	const associationHint = $derived.by(() => {
-		const read = (name: string, fallback: string) => typed?.[name] ?? value(name, fallback);
-		const total = amountOf(
-			read(
-				'associationTotal',
-				item?.associationTotal != null ? formatCentsPlain(item.associationTotal) : ''
-			)
-		);
-		const keyTotal = parseDecimal(
-			read('associationKeyTotal', associationValue('associationKeyTotal'))
-		);
-		const keyShare = parseDecimal(
-			read('associationKeyShare', associationValue('associationKeyShare'))
-		);
-		if (total === undefined || !keyTotal || keyShare === null) return null;
-		const share = Math.round((total * keyShare) / keyTotal);
-		const amount = amountOf(read('amount', item ? formatCentsPlain(item.amount) : ''));
-		const differs = amount !== undefined && Math.abs(amount - share) > 100;
-		return `${formatShareOf(keyShare, keyTotal)} von ${formatCents(total)} sind ${formatCents(share)}${differs ? `; eingetragen sind ${formatCents(amount)}` : ''}.`;
-	});
-
-	/** Open the agreed-key section when the item already has one or validation failed on it. */
-	const agreedOpen = $derived(
-		Boolean(
-			item?.agreedKey ||
-			values?.agreedKey ||
-			values?.agreedKeyTotal ||
-			values?.agreedKeyShare ||
-			errors?.agreedKey ||
-			errors?.agreedKeyTotal ||
-			errors?.agreedKeyShare
-		)
-	);
-
-	/** What the lease-agreed key (§ 556a Abs. 3 BGB) yields for the tenant statement. */
-	const agreedHint = $derived.by(() => {
-		const read = (name: string, fallback: string) => typed?.[name] ?? value(name, fallback);
-		const total = amountOf(
-			read(
-				'associationTotal',
-				item?.associationTotal != null ? formatCentsPlain(item.associationTotal) : ''
-			)
-		);
-		const keyTotal = parseDecimal(read('agreedKeyTotal', decimal(item?.agreedKeyTotal)));
-		const keyShare = parseDecimal(read('agreedKeyShare', decimal(item?.agreedKeyShare)));
-		if (total === undefined || !keyTotal || keyShare === null) return null;
-		const share = proRata(total, keyShare, keyTotal);
-		return `${formatShareOf(keyShare, keyTotal)} von ${formatCents(total)} sind ${formatCents(share)} für die Nebenkostenabrechnung.`;
 	});
 </script>
 
@@ -372,6 +301,7 @@
 			<select
 				name="propertyId"
 				bind:value={propertyId}
+				onchange={changeProperty}
 				aria-invalid={errors?.propertyId ? 'true' : undefined}
 				required
 			>
@@ -395,14 +325,9 @@
 				{/each}
 			</select>
 		</Field>
-		{#if lastItem}
-			<p class="form-wide last muted small">
-				<span>
-					Letzter Beleg dieser Kostenart: {lastItem.supplier ?? lastItem.description} ·
-					{formatCents(lastItem.amount)} · bis {formatDate(lastItem.periodEnd)}
-				</span>
-				<button type="button" class="secondary small" onclick={copyLast}>Übernehmen</button>
-			</p>
+
+		{#if !item && history?.descriptions.length}
+			<PreviousCostItems {propertyId} {categoryId} {year} copy={copyPrevious} />
 		{/if}
 		<Field
 			label="Umlageschlüssel"
@@ -579,10 +504,7 @@
 			<input
 				type="date"
 				name="periodStart"
-				defaultValue={value(
-					'periodStart',
-					item?.periodStart ?? prefill?.periodStart ?? period.periodStart
-				)}
+				bind:value={periodStart}
 				aria-invalid={errors?.periodStart ? 'true' : undefined}
 				required
 			/>
@@ -603,97 +525,13 @@
 			title="Aus der Hausgeldabrechnung (WEG)"
 			description="Die Gesamtkosten der WEG und der Schlüssel, mit dem der Verwalter sie verteilt hat. Als Betrag oben trägst du den Anteil der Wohnung laut Hausgeldabrechnung ein. Die Abrechnung an den Mieter zeigt dann alle drei Werte, damit er den Anteil nachrechnen kann."
 		>
-			<Field label="Gesamtkosten der WEG in €" error={errors?.associationTotal}>
-				<input
-					name="associationTotal"
-					inputmode="decimal"
-					defaultValue={value(
-						'associationTotal',
-						item?.associationTotal != null ? formatCentsPlain(item.associationTotal) : ''
-					)}
-					aria-invalid={errors?.associationTotal ? 'true' : undefined}
-				/>
-			</Field>
-			<Field label="Schlüssel der WEG" error={errors?.associationKey}>
-				<input
-					name="associationKey"
-					defaultValue={associationValue('associationKey')}
-					placeholder="z. B. MEA, Wohnfläche, Einheiten"
-					aria-invalid={errors?.associationKey ? 'true' : undefined}
-				/>
-			</Field>
-			<Field
-				label="Anteil der Wohnung"
-				error={errors?.associationKeyShare}
-				hint="Bei MEA die erste Zahl des Bruchs, z. B. 85. Vorbelegt aus dem Objekt."
-			>
-				<input
-					name="associationKeyShare"
-					inputmode="decimal"
-					defaultValue={associationValue('associationKeyShare')}
-					placeholder="z. B. 85"
-					aria-invalid={errors?.associationKeyShare ? 'true' : undefined}
-				/>
-			</Field>
-			<Field
-				label="Summe des Schlüssels in der WEG"
-				error={errors?.associationKeyTotal}
-				hint="Bei MEA die zweite Zahl des Bruchs, z. B. 1000. Vorbelegt aus dem Objekt."
-				note={associationHint ?? undefined}
-			>
-				<input
-					name="associationKeyTotal"
-					inputmode="decimal"
-					defaultValue={associationValue('associationKeyTotal')}
-					placeholder="z. B. 1000"
-					aria-invalid={errors?.associationKeyTotal ? 'true' : undefined}
-				/>
-			</Field>
-			<details class="form-wide agreed" open={agreedOpen}>
-				<summary>Abweichender Schlüssel laut Mietvertrag (§ 556a Abs. 3 BGB)</summary>
-				<p class="muted small">
-					Nur ausfüllen, wenn im Mietvertrag ein anderer Schlüssel vereinbart ist als in der WEG (z.
-					B. Wohnfläche statt MEA). Die Nebenkostenabrechnung rechnet dann mit diesem Schlüssel; der
-					Abgleich unter Hausgeld nutzt weiter den Betrag laut Hausgeldabrechnung.
-				</p>
-				<div class="form">
-					<Field label="Vereinbarter Schlüssel" error={errors?.agreedKey}>
-						<input
-							name="agreedKey"
-							defaultValue={value('agreedKey', item?.agreedKey ?? '')}
-							placeholder="z. B. Wohnfläche, Einheiten"
-							aria-invalid={errors?.agreedKey ? 'true' : undefined}
-						/>
-					</Field>
-					<Field
-						label="Wohnungsanteil laut Mietvertrag"
-						error={errors?.agreedKeyShare}
-						hint="Anteil deiner Wohnung an dem vereinbarten Schlüssel, z. B. 72,3."
-					>
-						<input
-							name="agreedKeyShare"
-							inputmode="decimal"
-							defaultValue={value('agreedKeyShare', decimal(item?.agreedKeyShare))}
-							placeholder="z. B. 72,3"
-							aria-invalid={errors?.agreedKeyShare ? 'true' : undefined}
-						/>
-					</Field>
-					<Field
-						label="Summe des vereinbarten Schlüssels"
-						error={errors?.agreedKeyTotal}
-						hint="Gesamtsumme der Anlage für diesen Schlüssel, z. B. 900."
-						note={agreedHint ?? undefined}
-					>
-						<input
-							name="agreedKeyTotal"
-							inputmode="decimal"
-							defaultValue={value('agreedKeyTotal', decimal(item?.agreedKeyTotal))}
-							placeholder="z. B. 900"
-							aria-invalid={errors?.agreedKeyTotal ? 'true' : undefined}
-						/>
-					</Field>
-				</div>
-			</details>
+			<AssociationKeyFields
+				bind:fields
+				{choices}
+				{errors}
+				changed={() => (followsMea = false)}
+				amount={typed?.amount ?? value('amount', item ? formatCentsPlain(item.amount) : '')}
+			/>
 		</FormSection>
 	{/if}
 
@@ -772,20 +610,3 @@
 		{/if}
 	</div>
 </form>
-
-<style>
-	.last {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.25rem 0.75rem;
-		margin: 0;
-	}
-	.agreed summary {
-		cursor: pointer;
-		font-weight: 500;
-	}
-	.agreed p {
-		margin: 0.5rem 0 0.75rem;
-	}
-</style>
