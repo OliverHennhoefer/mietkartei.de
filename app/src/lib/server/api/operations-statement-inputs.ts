@@ -153,6 +153,7 @@ async function roomReview({ db, caller }: ApiContext, id: string) {
 export const statementInputOperations: Operation[] = [
 	{
 		name: 'get_statement_heating',
+		editorOnly: true,
 		description:
 			'Returns the draft heating systems, eligible receipts, meters, keys and optional systems carried over from last year. Stock costs in cents. Review before replacing the systems.',
 		path: '/statements/{id}/heating',
@@ -161,8 +162,6 @@ export const statementInputOperations: Operation[] = [
 		readOnly: true,
 		input: schema({ id: draftId }, ['id']),
 		async run({ db, caller }, input) {
-			if (caller.user.role === 'viewer')
-				throw new ApiError(403, 'forbidden', 'Only editors may open the heating configuration.');
 			const draft = await heatingDraft(db, caller.user.accountId, String(input.id));
 			if (!draft) missing();
 			return {

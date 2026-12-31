@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, expect, it } from 'vitest';
 import type { ApiCaller } from '../api-keys';
+import { chatTools } from '../assistant/tools';
 import type { Database } from '../db';
 import { properties } from '../db/schema';
 import { ensureDefaults, listCategories, listKeys, replaceUnitAmounts } from '../operating-costs';
@@ -14,7 +15,8 @@ import {
 	seedUnit,
 	testDatabase
 } from '../testing';
-import { operationByName } from './operations';
+import { listTools } from './mcp';
+import { operationByName, permits } from './operations';
 import { runOperation } from './request';
 let db: Database;
 const writer: ApiCaller = { user: ownerA, keyId: 'owner', scope: 'write' };
@@ -26,6 +28,16 @@ beforeEach(async () => {
 });
 const period = { periodStart: '2025-01-01', periodEnd: '2025-12-31' };
 const room = { floorArea: 20, startDate: period.periodStart, endDate: null };
+it('lists the heating draft only for account editors, even when using a read key', () => {
+	const name = 'get_statement_heating';
+	for (const role of ['owner', 'manager', 'viewer'] as const) {
+		const caller: ApiCaller = { ...writer, user: { ...ownerA, role }, scope: 'read' };
+		const visible = role !== 'viewer';
+		expect(permits(caller, operationByName.get(name)!)).toBe(visible);
+		expect(listTools(caller).some((tool) => tool.name === name)).toBe(visible);
+		expect(chatTools('read', role).some((tool) => tool.name === name)).toBe(visible);
+	}
+});
 it('keeps WEG versions scoped to a condominium, validates shares and reports conflicts', async () => {
 	const { propertyId: id } = await seedUnit(db, 'a');
 	const input = { id, name: 'Miteigentum', fromYear: 2024, share: 75.5, total: 1000 };

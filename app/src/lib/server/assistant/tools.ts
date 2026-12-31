@@ -9,6 +9,7 @@ import {
 	ToolFile,
 	type Operation
 } from '../api/operations';
+import { permitsRole } from '../api/permissions';
 import { runOperation } from '../api/request';
 import type { SessionUser } from '../auth';
 import { contraAccountLabel } from '../bank/contra-accounts';
@@ -83,7 +84,7 @@ function parametersOf(operation: Operation): Record<string, unknown> {
  */
 export function chatTools(role: AssistantRole, userRole?: SessionUser['role']): ToolSpec[] {
 	const reads: ToolSpec[] = readOperations()
-		.filter((operation) => !operation.ownerOnly || userRole === 'owner')
+		.filter((operation) => permitsRole(userRole, operation))
 		.map((operation) => ({
 			name: operation.name,
 			description: operation.description,
