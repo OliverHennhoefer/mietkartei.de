@@ -77,6 +77,14 @@ Eine Schadensmeldung wird sofort eine offene **Reparatur** unter **Aufgaben**, m
 
 Damit ein Link nicht missbraucht werden kann, nimmt das Portal je Mietvertrag höchstens zehn offene Schadensmeldungen und zwanzig offene Zählerstände an.
 
+## Mieterportal über die Schnittstelle verwalten
+
+Mit `get_tenant_portal` oder `GET /api/v1/leases/{id}/portal` siehst du den Linkstatus, das Ende der Zugangsfrist, Dokumente, Zählerstände, Schäden und zugestellte Abrechnungen. Der geheime Link bleibt verborgen. Der Status `created` sagt nur, dass ein gültiger Link besteht. Er gibt keine Auskunft darüber, ob die Mieter ihn erhalten haben.
+
+Standardmäßig siehst du je Abrechnung die Anzahl offener Anliegen. Mit `includeInquiries=true` erhältst du zusätzlich Namen, Nachrichten und Antworten. Prüfe den Wortlaut, bevor du mit `reply_to_tenant_inquiry` oder `POST /api/v1/leases/{id}/portal/inquiries/reply` die `inquiryId` aus `inquiries[].id` und deine Antwort als `reply` übermittelst. **Du kannst nur einmal antworten.** Alle Personen mit Zugang zu diesem Portal können die Antwort lesen. Es geht keine E-Mail an die Mieter.
+
+Für die Belegeinsicht nutzt du `share_statement_receipt` oder `POST /api/v1/leases/{id}/portal/receipts`. Verwende die `id` der zugestellten Fassung unter `statements` als `resultId` und die `id` des geprüften Belegs unter `receipts` als `documentId`. Mit `shared=true` gibst du die Datei in genau dieser Fassung frei, mit `shared=false` sperrst du sie wieder. Prüfe vorab die Daten Dritter. Bereits heruntergeladene Kopien bleiben bei den Empfängern.
+
 ## Datenschutz
 
 Für das Portal bist du als Vermieter verantwortlich. Die Seite nennt deinen Namen und deine Anschrift aus **Einstellungen → Profil**, den Zweck, die Rechtsgrundlage und die Rechte der Mieter. Sie setzt keine Cookies und speichert nichts im Browser. Wie mietkartei die Daten in deinem Auftrag verarbeitet, regelt der [Vertrag zur Auftragsverarbeitung](https://mietkartei.de/auftragsverarbeitung/).

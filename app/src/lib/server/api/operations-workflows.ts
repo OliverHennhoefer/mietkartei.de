@@ -4,6 +4,7 @@ import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
 import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { repeatOptions } from '../../task-templates';
+import { portalOperations } from './operations-portal';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
 import { listContraAccounts } from '../bank/contra-accounts';
@@ -279,6 +280,7 @@ const ledgerOperations: Operation[] = [
 		route: '/vertraege/[id]/co2',
 		action: 'delete'
 	}),
+	...portalOperations,
 	pageOperation({
 		name: 'create_tenant_portal_link',
 		destructive: true,

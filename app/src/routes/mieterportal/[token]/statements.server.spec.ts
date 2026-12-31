@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_OPEN_INQUIRIES } from '#lib/domain/tenant-portal.ts';
 import { resetAccount } from '#lib/server/accounts.ts';
+import { operationByName } from '#lib/server/api/operations.ts';
+import { runOperation } from '#lib/server/api/request.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	auditLog,
@@ -32,6 +34,7 @@ import {
 	contextB,
 	integrityProblems,
 	memoryStorage,
+	ownerA,
 	outcome,
 	routeEvent,
 	seedCostItem,
@@ -132,6 +135,61 @@ const release = () => owner(landlord.receipt, { resultId, documentId, shared: '1
 const deliver = () => setDelivered(db, contextA, statementId, leaseId, today);
 
 describe('delivered statements in the tenant portal', () => {
+	it('exposes inquiries on request, publishes one reply and gates receipt access through the landlord API', async () => {
+		const api = (name: string, args: Record<string, unknown> = {}) =>
+			runOperation(
+				db,
+				{ user: ownerA, scope: 'write', keyId: 'owner' },
+				operationByName.get(name)!,
+				{ id: leaseId, ...args }
+			);
+		const share = { resultId, documentId, shared: true };
+		await expect(api('share_statement_receipt', share)).rejects.toMatchObject({ status: 404 });
+		await deliver();
+		await guest(actions.default, inquiry('inspection'));
+		const [entry] = await db.select().from(statementInquiries);
+		const leaseDocument = await upload(itemId, 'Vertrag.pdf', true);
+		const overview = await api('get_tenant_portal');
+		expect(overview).toMatchObject({
+			documents: [{ id: leaseDocument, name: 'Vertrag.pdf', shared: false, fromTenant: false }],
+			statements: [
+				{ id: resultId, openInquiries: 1, receipts: [{ id: documentId, shared: false }] }
+			]
+		});
+		expect(JSON.stringify(overview)).not.toContain(inquiry().message);
+		expect(JSON.stringify(overview)).not.toMatch(/storageKey|uploadedBy|tokenHash/);
+		const detail = await api('get_tenant_portal', { includeInquiries: true });
+		expect(detail).toMatchObject({
+			statements: [{ inquiries: [{ id: entry.id, ...inquiry('inspection') }] }]
+		});
+		expect(JSON.stringify(detail)).not.toContain(token);
+		const otherId = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId);
+		const answer = { inquiryId: entry.id, reply: 'Wir prüfen den Bescheid.' };
+		await expect(api('reply_to_tenant_inquiry', { ...answer, id: otherId })).rejects.toMatchObject({
+			status: 409
+		});
+		await expect(
+			api('reply_to_tenant_inquiry', { ...answer, reply: 'a'.repeat(2001) })
+		).rejects.toMatchObject({ status: 400 });
+		await api('reply_to_tenant_inquiry', answer);
+		await expect(
+			api('reply_to_tenant_inquiry', { ...answer, reply: 'Ersatz' })
+		).rejects.toMatchObject({ status: 409 });
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { inquiries: [{ reply: answer.reply }] } }
+		});
+		await expect(api('share_statement_receipt', { ...share, id: otherId })).rejects.toMatchObject({
+			status: 404
+		});
+		expect(await api('share_statement_receipt', share)).toEqual(share);
+		expect(await guest(receipt)).toMatchObject({ data: expect.any(Response) });
+		expect(await api('get_tenant_portal')).toMatchObject({
+			statements: [{ openInquiries: 0, receipts: [{ shared: true }] }]
+		});
+		await api('share_statement_receipt', { ...share, shared: false });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+	});
+
 	it('rejects unknown links, undelivered statements and other leases, including direct submissions and downloads', async () => {
 		expect(await guest(load)).toMatchObject({ error: 404 });
 		expect(await guest(actions.default, inquiry())).toMatchObject({ error: 404 });

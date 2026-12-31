@@ -221,6 +221,10 @@ export const writeToolLabels: Record<string, string> = {
 	record_meter_reading: 'Zählerstand erfassen',
 	assign_bank_transaction: 'Bankumsatz einem Mietvertrag zuordnen',
 	assign_bank_transaction_as_expense: 'Bankumsatz als Ausgabe verbuchen',
+	record_instalment_agreement: 'Vereinbarte Raten im Mietkonto erfassen',
+	end_instalment_agreement: 'Ratenvereinbarung beenden und Restbetrag heute fällig stellen',
+	reply_to_tenant_inquiry: 'Endgültige Antwort im Mieterportal veröffentlichen',
+	share_statement_receipt: 'Belegfreigabe zur Abrechnung im Mieterportal ändern',
 	assign_bank_transaction_as_other: 'Bankumsatz als sonstige Buchung verbuchen',
 	assign_document: 'Dokumentzuordnungen ersetzen'
 };
