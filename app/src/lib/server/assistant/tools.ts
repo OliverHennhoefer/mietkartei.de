@@ -296,7 +296,9 @@ export type ToolOutcome = { output: string; isError?: boolean; pending?: Pending
 
 /** Look up only the Gegenkonten named in this proposal, including its split parts. */
 async function proposedAccountLabels(db: Database, accountId: string, input: InputObject) {
-	const parts = Array.isArray(input.splits) ? input.splits : [];
+	const parts = Array.isArray(input.splits)
+		? input.splits.filter((part) => typeof part !== 'string')
+		: [];
 	const ids = [input, ...parts]
 		.map((part) => part.contraAccountId)
 		.filter((id) => typeof id === 'string');
@@ -421,7 +423,11 @@ export async function runChatTool(
 				? `Kein Werkzeug "${name}". Suche zuerst mit search_tools.`
 				: operation.restOnly || operation.mcpOnly
 					? `"${name}" kann im Chat nicht aufgerufen werden (Dateiübertragung).`
-					: `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`,
+					: operation.scope === 'manage' || operation.scope === 'export'
+						? `"${name}" steht im Chat nicht zur Verfügung und erfordert einen eigenen Zugang unter Einstellungen → KI-Assistenten.`
+						: operation.ownerOnly && caller.user.role !== 'owner'
+							? `"${name}" darf nur der Inhaber des Kontos ausführen.`
+							: `"${name}" ändert Daten; der Assistent darf in diesem Konto nur lesen.`,
 			isError: true
 		};
 	}

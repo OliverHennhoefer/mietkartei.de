@@ -5,6 +5,7 @@ import {
 	defaultTaxRelief,
 	defaultMeterUnit,
 	filterYears,
+	repeatDescription,
 	sumByCategory,
 	unitAmountsSummary
 } from './operating-costs';
@@ -16,6 +17,42 @@ describe('defaultMeterUnit', () => {
 		expect(defaultMeterUnit('heat')).toBe('kWh');
 		expect(defaultMeterUnit('gas')).toBe('kWh');
 		expect(defaultMeterUnit('electricity')).toBe('kWh');
+	});
+});
+
+describe('repeatDescription', () => {
+	it.each([
+		['Wartung 2024/25', 'Wartung 2025/26'],
+		['Wartung 2024/2025', 'Wartung 2025/2026'],
+		['Wartung (2024 / 25)', 'Wartung (2025 / 26)'],
+		['Wartung 2024–2025', 'Wartung 2025–2026'],
+		['Wartung 2024-25 und Miete 2024', 'Wartung 2025-26 und Miete 2025']
+	])('moves the full period in %s', (title, expected) => {
+		expect(repeatDescription(title, '2024-04-01', 2025)).toBe(expected);
+	});
+
+	it('keeps the short year at a century boundary', () => {
+		expect(repeatDescription('Wartung 1998/99', '1998-04-01', 1999)).toBe('Wartung 1999/00');
+	});
+
+	it.each([
+		'Nr. 120240',
+		'RE-2024-001',
+		'RG 2024/25',
+		'RE 2024-2025',
+		'2024/25000',
+		'2024/25/123',
+		'2024/2025-45',
+		'Rechnungsnr. 2024/25',
+		'Rechnungsnummer 2024/2025',
+		'Nr. 2024',
+		'2024/27',
+		'2024-12-01',
+		'2023/2024'
+	])('leaves identifiers and unrelated dates such as %s intact', (identifier) => {
+		expect(repeatDescription(identifier + ' · Wartung 2024', '2024-04-01', 2025)).toBe(
+			identifier + ' · Wartung 2025'
+		);
 	});
 });
 

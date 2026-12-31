@@ -9,6 +9,8 @@ import {
 	emailChanges,
 	invitations,
 	memberships,
+	oauthClients,
+	oauthCodes,
 	passwordResets,
 	sessions,
 	users
@@ -30,7 +32,8 @@ import {
 	changeRole,
 	removeUser,
 	resendInvitation,
-	revokeInvitation
+	revokeInvitation,
+	transferOwnership
 } from './invitations';
 import { QUOTAS } from './quotas';
 import { contextA, contextB, testDatabase, seedMember } from './testing';
@@ -615,27 +618,36 @@ describe('changeRole', () => {
 		});
 	});
 
-	it('turns a manager into a viewer, drops their write keys and logs it', async () => {
-		await db.insert(apiKeys).values([
-			{
-				id: 'key-read',
+	it('revokes all writing keys and OAuth grants on demotion without reviving them later', async () => {
+		await db.insert(oauthClients).values({
+			id: 'client',
+			name: 'Buchhaltung',
+			redirectUris: ['https://example.org/callback']
+		});
+		await db.insert(apiKeys).values(
+			(['read', 'write', 'capture', 'finance'] as const).map((scope) => ({
+				id: 'key-' + scope,
 				accountId: 'a',
 				userId: 'manager-a',
-				name: 'Lesen',
-				prefix: 'mk_r',
-				scope: 'read',
+				name: scope,
+				prefix: 'mk_' + scope,
+				scope,
+				clientId: scope === 'finance' ? 'client' : null,
 				expiresAt: new Date(later)
-			},
-			{
-				id: 'key-write',
-				accountId: 'a',
+			}))
+		);
+		await db.insert(oauthCodes).values(
+			(['read', 'write', 'capture', 'finance'] as const).map((scope) => ({
+				id: 'code-' + scope,
+				clientId: 'client',
 				userId: 'manager-a',
-				name: 'Schreiben',
-				prefix: 'mk_w',
-				scope: 'write',
+				accountId: 'a',
+				scope,
+				redirectUri: 'https://example.org/callback',
+				codeChallenge: 'challenge',
 				expiresAt: new Date(later)
-			}
-		]);
+			}))
+		);
 		expect(await changeRole(db, contextA, 'manager-a', 'viewer')).toBe('changed');
 		const [membership] = await db
 			.select()
@@ -643,8 +655,11 @@ describe('changeRole', () => {
 			.where(eq(memberships.userId, 'manager-a'));
 		expect(membership.role).toBe('viewer');
 		expect((await db.select().from(apiKeys)).map((key) => key.id)).toEqual(['key-read']);
+		expect((await db.select().from(oauthCodes)).map((code) => code.id)).toEqual(['code-read']);
 		expect(await changeRole(db, contextA, 'manager-a', 'viewer')).toBe('unchanged');
 		expect(await changeRole(db, contextA, 'manager-a', 'manager')).toBe('changed');
+		expect((await db.select().from(apiKeys)).map((key) => key.id)).toEqual(['key-read']);
+		expect((await db.select().from(oauthCodes)).map((code) => code.id)).toEqual(['code-read']);
 		const audit = await db.select().from(auditLog).where(eq(auditLog.action, 'update'));
 		expect(audit.map((entry) => entry.summary)).toEqual([
 			'Max ist jetzt mit Lesezugriff dabei',
@@ -657,6 +672,76 @@ describe('changeRole', () => {
 		expect(await changeRole(db, contextA, 'user-b', 'viewer')).toBe('missing');
 		const manager = { accountId: 'a', userId: 'manager-a' };
 		expect(await changeRole(db, manager, 'user-a', 'viewer')).toBe('owner');
+	});
+});
+
+describe('transferOwnership', () => {
+	beforeEach(async () => {
+		await seedMember(db, {
+			id: 'manager-a',
+			accountId: 'a',
+			email: 'm@example.org',
+			passwordHash: 'x',
+			role: 'manager',
+			name: 'Max'
+		});
+	});
+
+	it('revokes owner-only API keys, OAuth grants and codes on handover without reviving them on return', async () => {
+		await db.insert(oauthClients).values({
+			id: 'client',
+			name: 'Verwaltung',
+			redirectUris: ['https://example.org/callback']
+		});
+		await db.insert(apiKeys).values(
+			(['read', 'capture', 'finance', 'write', 'manage', 'export'] as const).map((scope) => ({
+				id: 'key-' + scope,
+				accountId: 'a',
+				userId: 'user-a',
+				name: scope,
+				prefix: 'mk_' + scope,
+				scope,
+				clientId: scope === 'manage' ? 'client' : null,
+				expiresAt: new Date(later)
+			}))
+		);
+		await db.insert(oauthCodes).values(
+			(['read', 'write', 'manage'] as const).map((scope) => ({
+				id: 'code-' + scope,
+				clientId: 'client',
+				userId: 'user-a',
+				accountId: 'a',
+				scope,
+				redirectUri: 'https://example.org/callback',
+				codeChallenge: 'challenge',
+				expiresAt: new Date(later)
+			}))
+		);
+		expect(await transferOwnership(db, contextA, 'manager-a')).toMatchObject({ ok: true });
+		expect((await db.select().from(apiKeys)).map((key) => key.id).sort()).toEqual([
+			'key-capture',
+			'key-finance',
+			'key-read',
+			'key-write'
+		]);
+		expect((await db.select().from(oauthCodes)).map((code) => code.id).sort()).toEqual([
+			'code-read',
+			'code-write'
+		]);
+		// Transferring ownership back does not revive the former owner's manage/export grants.
+		expect(
+			await transferOwnership(db, { accountId: 'a', userId: 'manager-a' }, 'user-a')
+		).toMatchObject({ ok: true });
+		expect((await db.select().from(apiKeys)).map((key) => key.id).sort()).toEqual([
+			'key-capture',
+			'key-finance',
+			'key-read',
+			'key-write'
+		]);
+		expect((await db.select().from(oauthCodes)).map((code) => code.id).sort()).toEqual([
+			'code-read',
+			'code-write'
+		]);
 	});
 });
 

@@ -9,6 +9,7 @@ import {
 	parseDocumentCategory,
 	parseDocumentId,
 	parseDocumentLinks,
+	parseDocumentItems,
 	parseDocumentUpload,
 	type DocumentUploadInput
 } from '#lib/forms/documents.ts';
@@ -54,6 +55,7 @@ export function documentRow(document: Document): DocumentRow {
 		leaseId: document.leaseId,
 		tenantId: document.tenantId,
 		costItemId: document.costItemId,
+		costItemIds: document.costItemIds,
 		expenseId: document.expenseId
 	};
 }
@@ -73,7 +75,14 @@ export async function loadDocumentLinkOptions(
 			listLeases(db, accountId),
 			listTenants(db, accountId, { archived: true }),
 			db
-				.select({ id: costItems.id, description: costItems.description })
+				.select({
+					id: costItems.id,
+					description: costItems.description,
+					propertyId: costItems.propertyId,
+					start: costItems.periodStart,
+					end: costItems.periodEnd,
+					amount: costItems.amount
+				})
 				.from(costItems)
 				.where(eq(costItems.accountId, accountId))
 				.orderBy(asc(costItems.description), asc(costItems.createdAt)),
@@ -105,6 +114,7 @@ export async function loadDocumentLinkOptions(
 				)
 				.orderBy(desc(expenses.date), desc(expenses.createdAt))
 		]);
+	const propertyNames = new Map(propertyRows.map((property) => [property.id, property.name]));
 	return {
 		properties: propertyRows.map((property) => ({ id: property.id, label: property.name })),
 		units: unitRows.map(({ unit, property }) => ({
@@ -117,7 +127,10 @@ export async function loadDocumentLinkOptions(
 			return { id: lease.id, label: names ? `${leaseLabel(lease)} · ${names}` : leaseLabel(lease) };
 		}),
 		tenants: tenantRows.map((tenant) => ({ id: tenant.id, label: personName(tenant) })),
-		costItems: costItemRows.map((item) => ({ id: item.id, label: item.description })),
+		costItems: costItemRows.map((item) => ({
+			id: item.id,
+			label: `${item.description} · ${propertyNames.get(item.propertyId)} · ${formatDate(item.start)} – ${formatDate(item.end)} · ${formatCents(item.amount)}`
+		})),
 		expenses: expenseRows.map((expense) => {
 			const year = expense.date.slice(0, 4);
 			// One from a bank transaction is changed under Bank, so its year's list is the page.
@@ -130,6 +143,8 @@ export async function loadDocumentLinkOptions(
 		})
 	};
 }
+
+const itemError = 'Prüfe die Verknüpfungen. Alle Belege müssen zum selben Objekt gehören.';
 
 type UploadFailure = ActionFailure<{
 	errors: FieldErrors<DocumentUploadInput>;
@@ -147,19 +162,25 @@ export async function uploadDocument(
 	fixed: DocumentLinks = {}
 ): Promise<UploadFailure | { uploaded: string }> {
 	const context = auditContext(locals);
-	const result = parseDocumentUpload(await request.formData());
+	const form = await request.formData();
+	const result = parseDocumentUpload(form);
 	if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 	const { file, name, category, ...chosen } = result.data;
+	const costItemIds = parseDocumentItems(form);
+	if (!costItemIds) return fail(400, { errors: { file: 'Ungültige Belegauswahl.' }, values: {} });
 	const stored = await storeDocument(locals.db, context, {
 		name,
 		category,
 		mimeType: file.type,
 		bytes: new Uint8Array(await file.arrayBuffer()),
-		links: { ...chosen, ...fixed }
+		links: { ...chosen, costItemIds, ...fixed }
 	});
 	if (stored.ok) return { uploaded: name };
 
-	const message = documentErrorMessage(stored.reason);
+	const message =
+		costItemIds.length && stored.reason === 'unknown-link'
+			? itemError
+			: documentErrorMessage(stored.reason);
 	const errors: FieldErrors<DocumentUploadInput> = {};
 	if (stored.reason === 'unknown-link') {
 		for (const key of ['propertyId', 'leaseId', 'tenantId'] as const) {
@@ -201,7 +222,9 @@ export async function assignDocument(
 	const form = await request.formData();
 	const documentId = parseDocumentId(form);
 	if (!documentId) error(400, 'Bitte gib an, welches Dokument zugeordnet werden soll.');
-	const links = parseDocumentLinks(form);
+	const costItemIds = parseDocumentItems(form);
+	if (!costItemIds) return fail(400, { message: 'Ungültige Belegauswahl.' });
+	const links = { ...parseDocumentLinks(form), costItemIds };
 	const parsed = parseDocumentCategory(form);
 	if (!parsed.ok) return fail(400, { message: parsed.message });
 	const originalLinks = form.get('originalLinks');
@@ -223,11 +246,14 @@ export async function assignDocument(
 		});
 	if (!result.ok)
 		return fail(400, {
-			message: documentErrorMessage(
-				result.reason === 'property-locked' || result.reason === 'draft-locked'
-					? result.reason
-					: 'unknown-link'
-			)
+			message:
+				result.reason === 'unknown-link' && costItemIds.length
+					? itemError
+					: documentErrorMessage(
+							result.reason === 'property-locked' || result.reason === 'draft-locked'
+								? result.reason
+								: 'unknown-link'
+						)
 		});
 	redirect(303, back);
 }

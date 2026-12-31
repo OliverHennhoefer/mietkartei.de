@@ -56,7 +56,7 @@ function handoverInput(input: InputObject, stored?: HandoverRow): HandoverInput 
 		})) ??
 		stored?.keys ??
 		[];
-	const readings = (input.readings as InputObject[] | undefined) ?? stored?.readings ?? [];
+	const readings = (input.readings as InputObject[] | undefined) ?? [];
 	const byMeter = Object.fromEntries(
 		readings.map((row) => [String(row.meterId), Number(row.value)])
 	);
@@ -68,7 +68,7 @@ function handoverInput(input: InputObject, stored?: HandoverRow): HandoverInput 
 		attendees: optionalText(input, 'attendees', 'clearAttendees', stored?.attendees ?? null),
 		rooms,
 		keys,
-		readings: byMeter,
+		readings: input.readings === undefined ? undefined : byMeter,
 		notes: optionalText(input, 'notes', 'clearNotes', stored?.notes ?? null)
 	};
 }
