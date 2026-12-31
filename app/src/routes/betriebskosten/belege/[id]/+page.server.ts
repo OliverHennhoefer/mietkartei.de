@@ -212,13 +212,12 @@ export const actions: Actions = {
 		const item = await itemOf(locals, params.id);
 		const documentId = (await request.formData()).get('documentId');
 		const receipt = item.receipts.find((candidate) => candidate.id === documentId);
-		if (receipt?.multipleItems)
-			error(409, 'Diese Datei gehört zu mehreren Belegen. Ändere die Zuordnung unter Dokumente.');
+		if (!receipt) error(404, 'Diese Datei gibt es nicht.');
 		if (
-			!receipt ||
+			receipt.multipleItems ||
 			!(await deleteDocument(locals.db, auditContext(locals), receipt.id, { onlyItem: item.id }))
 		) {
-			error(404, 'Diese Datei gibt es nicht.');
+			error(409, 'Die Zuordnung dieser Datei hat sich geändert. Prüfe sie unter Dokumente.');
 		}
 		redirect(303, itemPage(item.id));
 	},

@@ -2,9 +2,11 @@ import { eq } from 'drizzle-orm';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { documentLinkVersion, MAX_DOCUMENT_ITEMS } from '../domain/documents';
 import type { Database } from './db';
+import * as batch from './db/batch';
+import { deleteCostItem } from './operating-costs/cost-items';
 import {
 	allocationKeys,
 	auditLog,
@@ -438,10 +440,50 @@ describe('deleteDocument', () => {
 		]);
 
 		const audit = await db.select().from(auditLog).where(eq(auditLog.action, 'delete'));
-		expect(audit.map((entry) => [entry.entity, entry.entityId, entry.summary])).toEqual([
-			['document', id, 'Dokument Beleg.pdf gelöscht']
+		expect(audit).toMatchObject([
+			{
+				entity: 'document',
+				entityId: id,
+				summary: 'Dokument Beleg.pdf gelöscht',
+				actorName: 'a@example.org'
+			}
 		]);
+		expect(await deleteDocument(db, contextA, id)).toBe(false);
 	});
+
+	it.each(['file', 'item'])(
+		'does not log a file deletion when a second link arrives during %s deletion',
+		async (target) => {
+			const { propertyId } = await seedUnit(db, 'a');
+			const first = await seedReceiptItem(db, 'a', propertyId);
+			const second = await seedReceiptItem(db, 'a', propertyId);
+			const id = await store(contextA, { links: { costItemId: first } });
+			const run = batch.runBatch;
+			const spy = vi
+				.spyOn(batch, 'runBatch')
+				.mockImplementationOnce(async (database, statements) => {
+					expect(
+						await updateDocumentLinks(db, contextA, id, { costItemIds: [first, second] })
+					).toEqual({ ok: true });
+					return run(database, statements);
+				});
+			try {
+				const result =
+					target === 'file'
+						? await deleteDocument(db, contextA, id, { onlyItem: first })
+						: await deleteCostItem(db, contextA, first);
+				expect((await getDocument(db, 'a', id))?.costItemIds).toEqual(
+					target === 'file' ? [first, second] : [second]
+				);
+				expect(await db.select().from(discardedFiles)).toEqual([]);
+				const log = await db.select().from(auditLog).where(eq(auditLog.entityId, id));
+				expect(log.map((entry) => entry.action)).not.toContain('delete');
+				expect(result).toBe(target === 'file' ? false : 'deleted');
+			} finally {
+				spy.mockRestore();
+			}
+		}
+	);
 
 	it('does not delete a document of another account', async () => {
 		const id = await store(contextB, {});

@@ -1,8 +1,8 @@
-import { and, eq, exists, or, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Database } from './db';
 import { insertInChunks } from './db/batch';
-import { documentCostItems as links, documents } from './db/schema';
+import { documentCostItems as links, documents, statementReceiptShares } from './db/schema';
 
 // Read the first and all additional links in the same snapshot. Keep the primary first for
 // costItemId clients and the rest in a stable order for the optimistic write check.
@@ -96,17 +96,28 @@ export const hasAdditionalLinks = sql<boolean>`exists (
 )`;
 
 /** Before a move or deletion, detach just this item. If the primary leaves a shared document,
- * promote one of its other links in the same transaction. The old invoice key belonged to
- * the old primary's supplier. */
+ * promote one of its other links without changing the identity of the invoice. */
 export function detachSharedReceipts(db: Database, accountId: string, itemId: string) {
+	// A grant names only one statement line, but approves the whole file. Revoke it
+	// before removing any links, even when another line was used for the grant.
+	const affected = db
+		.select({ id: documents.id })
+		.from(documents)
+		.where(and(eq(documents.accountId, accountId), linkedToItem(db, itemId)));
 	return [
+		db
+			.delete(statementReceiptShares)
+			.where(
+				and(
+					eq(statementReceiptShares.accountId, accountId),
+					inArray(statementReceiptShares.documentId, affected)
+				)
+			),
 		db.delete(links).where(and(eq(links.accountId, accountId), eq(links.costItemId, itemId))),
 		db
 			.update(documents)
 			.set({
-				costItemId: sql`(select min(cost_item_id) from document_cost_items where document_id = documents.id)`,
-				invoiceNumber: null,
-				invoiceKey: null
+				costItemId: sql`(select min(cost_item_id) from document_cost_items where document_id = documents.id)`
 			})
 			.where(
 				and(

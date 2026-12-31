@@ -28,9 +28,10 @@ import { additionalLinks, documentItemIds, linkedToItem } from './document-cost-
 import { runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { isConflictError } from './db/errors';
-import { discardFiles } from './document-safety';
+import { auditDocumentDeletion, discardFiles } from './document-safety';
 import {
 	associationStatements,
+	auditLog,
 	costItems,
 	documentCostItems,
 	documents,
@@ -429,13 +430,14 @@ export async function updateDocumentLinks(
 	if (relink && !(await linksBelongToAccount(db, context.accountId, links))) {
 		return { ok: false, reason: 'unknown-link' };
 	}
-	// The order of checked boxes is immaterial. Keep the invoice identity while its original item stays.
+	// Keep the primary stable regardless of checkbox order. The invoice still counts as
+	// booked as long as at least one of its previous assignments remains.
 	const requested = linkedItemIds(links);
 	const itemIds =
 		document.costItemId && requested.includes(document.costItemId)
 			? [document.costItemId, ...requested.filter((id) => id !== document.costItemId)]
 			: requested;
-	const costItemChanged = document.costItemId !== (itemIds[0] ?? null);
+	const keepsInvoice = requested.some((id) => document.costItemIds.includes(id));
 	const statements = [
 		// Check the fields being written again in the batch, before revoking any grants.
 		// A conflicting row hits its own primary key and rolls back the entire assignment.
@@ -507,7 +509,7 @@ export async function updateDocumentLinks(
 							tenantId: links.tenantId ?? null,
 							costItemId: itemIds[0] ?? null,
 							expenseId: links.expenseId ?? null,
-							...(costItemChanged ? { invoiceKey: null, invoiceNumber: null } : {}),
+							...(keepsInvoice ? {} : { invoiceKey: null, invoiceNumber: null }),
 							// Decided on the row as it is at the update, so a share in the meantime cannot follow
 							// the document to another lease.
 							sharedWithTenant: sql`case when ${documents.leaseId} is ${links.leaseId ?? null} then ${documents.sharedWithTenant} else 0 end`,
@@ -563,35 +565,38 @@ export async function listDocuments(
 /**
  * Deletes the row and notes its file as discarded in the same batch (discardFiles): the file stays
  * for TRASH_DAYS, so it can be put back, and a database restore finds it. Returns false when the
- * document is not in the account.
+ * document is not in the account or no longer belongs exclusively to onlyItem.
  */
 export async function deleteDocument(
 	db: Database,
 	context: AuditContext,
 	documentId: string,
-	options?: StorageOptions & {
-		/** Deletes the file instead, for taking back what a failed step stored a moment ago. */
-		permanently?: boolean;
-		onlyItem?: string;
-	}
+	options?: StorageOptions &
+		({ onlyItem?: string; permanently?: false } | { permanently: true; onlyItem?: never })
 ): Promise<boolean> {
-	const document = await getDocument(db, context.accountId, documentId);
-	if (!document) return false;
-	if (
-		options?.onlyItem &&
-		(document.costItemId !== options.onlyItem || document.costItemIds.length !== 1)
-	)
-		return false;
-	if (options?.permanently) await (await resolveStorage(options)).delete(document.storageKey);
+	if (options?.permanently) {
+		// Only for taking back a file that a failed step stored a moment ago.
+		const document = await getDocument(db, context.accountId, documentId);
+		if (!document) return false;
+		await (await resolveStorage(options)).delete(document.storageKey);
+	}
 	const where = and(
 		eq(documents.accountId, context.accountId),
 		eq(documents.id, documentId),
-		options?.onlyItem ? sql`${documentItemIds} = ${JSON.stringify([options.onlyItem])}` : undefined
+		options?.onlyItem !== undefined
+			? sql`${documentItemIds} = ${JSON.stringify([options.onlyItem])}`
+			: undefined
 	);
+	const auditId = crypto.randomUUID();
 	await runBatch(db, [
+		auditDocumentDeletion(db, context, documentId, where, auditId),
 		...(options?.permanently ? [] : [discardFiles(db, where)]),
-		...deleteWithDependents(db, documents, where),
-		auditEntry(db, context, 'document', documentId, 'delete', `Dokument ${document.name} gelöscht`)
+		...deleteWithDependents(db, documents, where)
 	]);
-	return true;
+	// Check this batch's result, even if another request has since deleted the file.
+	const [deleted] = await db
+		.select({ id: auditLog.id })
+		.from(auditLog)
+		.where(eq(auditLog.id, auditId));
+	return !!deleted;
 }
