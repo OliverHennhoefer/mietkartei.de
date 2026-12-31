@@ -75,8 +75,21 @@ test('adjusts an index rent from the VPI and writes the letter', async ({ page }
 	await expect(values.getByRole('row').nth(1)).toContainText('124,3');
 	await expect(page.getByText('Datenquelle: Statistisches Bundesamt (Destatis)')).toBeVisible();
 
+	// A qualifying increase remains on Fristen even though the annual date has passed.
+	await page.goto(`/vertraege/${leaseId}/bearbeiten`);
+	await page.waitForLoadState('networkidle');
+	await page.getByLabel('Mindeststeigerung in %').fill('5,1');
+	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(page.getByText('5,10 % Indexsteigerung')).toBeVisible();
+	await page.goto('/fristen');
+	const reminder = page.getByRole('listitem').filter({
+		has: page.locator(`a[href="/vertraege/${leaseId}/miethoehe"]`)
+	});
+	await expect(reminder).toContainText(/5,16\s%.*630,96\s€/);
+	await expect(reminder).toContainText('jetzt möglich');
+
 	// The Miethöhe tab computes 600,00 × 124,3 ÷ 118,2 = 630,96 €.
-	await page.goto(`/vertraege/${leaseId}/miethoehe`);
+	await reminder.getByRole('link', { name: 'Indexanpassung frühestens möglich' }).click();
 	await expect(page.getByRole('link', { name: 'Miethöhe' })).toHaveAttribute(
 		'aria-current',
 		'page'

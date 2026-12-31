@@ -84,6 +84,34 @@ beforeAll(async () => {
 });
 
 describe('restoreExport', () => {
+	it('round trips the threshold, rejects malformed percentages and accepts older indexed leases', async () => {
+		const source = await testDatabase();
+		const { unitId } = await seedUnit(source, 'a');
+		const id = await seedLease(source, 'a', unitId, {
+			rentModel: 'indexed',
+			indexBaseMonth: '2025-01',
+			indexBaseValue: 120,
+			indexThresholdPercent: 2.75
+		});
+		const data = await collect(source, 'a');
+		expect(data.tables.leases[0].indexThresholdPercent).toBe(2.75);
+		expect(await restoreExport(target, contextB, data)).toMatchObject({ ok: true });
+		expect((await getLease(target, 'b', id))?.indexThresholdPercent).toBe(2.75);
+
+		const older = await testDatabase();
+		const old = await collect(source, 'a');
+		old.tables.leases[0].indexThresholdPercent = 2.555;
+		expect(await restoreExport(older, contextB, old)).toMatchObject({
+			ok: false,
+			reason: 'malformed',
+			fields: ['leases.indexThresholdPercent']
+		});
+		old.schema = '0111_lease_letter_language';
+		delete old.tables.leases[0].indexThresholdPercent;
+		expect(await restoreExport(older, contextB, old)).toMatchObject({ ok: true });
+		expect((await getLease(older, 'b', id))?.indexThresholdPercent).toBeNull();
+	});
+
 	it('round trips the roles of a shared lease and reads exports from before party roles', async () => {
 		const source = await testDatabase();
 		const { unitId } = await seedUnit(source, 'a');

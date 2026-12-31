@@ -210,8 +210,9 @@ export function formatDateTime(date: Date): string {
 }
 
 /** "heute", "morgen", "in 7 Tagen", "in 3 Monaten" or "überfällig seit 2 Tagen". */
-export function dueIn(today: IsoDate, date: IsoDate): string {
+export function dueIn(today: IsoDate, date: IsoDate, overdue = date < today): string {
 	const days = daysBetween(today, date);
+	if (days < 0 && !overdue) return 'jetzt möglich';
 	if (days < 0) return `überfällig seit ${pluralize(-days, 'Tag', 'Tagen')}`;
 	if (days === 0) return 'heute';
 	if (days === 1) return 'morgen';
