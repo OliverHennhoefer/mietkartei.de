@@ -154,12 +154,27 @@ export const reportOperations: Operation[] = [
 				id: id('property'),
 				year,
 				...(format === 'pdf'
-					? { coOwnerId: id('co-owner whose share to download, for the account owner only') }
+					? {
+							coOwnerId: id(
+								'co-owner whose private tax sheet to download, requires the account owner and manage scope'
+							)
+						}
 					: {})
 			},
 			['id', 'year']
 		),
 		async run({ db, caller }, input) {
+			// Unlike the overview, an individual sheet contains private tax and DATEV numbers.
+			if (
+				input.coOwnerId !== undefined &&
+				(caller.user.role !== 'owner' || caller.scope !== 'manage')
+			) {
+				throw new ApiError(
+					403,
+					'forbidden',
+					'Individual tax sheets require an owner key with manage access.'
+				);
+			}
 			const { propertyTaxDownload } = await import('../report-downloads');
 			return propertyTaxDownload(
 				db,

@@ -1,7 +1,9 @@
 import { beforeEach, expect, it } from 'vitest';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
-import { ownerA, managerA, seedUnit, testDatabase } from '../testing';
+import { coOwners } from '../db/schema';
+import { saveShares } from '../ownership';
+import { contextA, ownerA, managerA, seedUnit, testDatabase } from '../testing';
 import { listTools } from './mcp';
 import { operationByName } from './operations';
 import { runOperation } from './request';
@@ -57,7 +59,7 @@ it('applies the same owner check to JSON, CSV and PDF and refuses foreign proper
 	expect(pdf.headers.get('content-type')).toContain('pdf');
 	expect((await pdf.arrayBuffer()).byteLength).toBeGreaterThan(100);
 	await expect(
-		run('download_tax_pdf', { ...input, coOwnerId: 'other' }, manager)
+		run('download_tax_pdf', { ...input, coOwnerId: 'other' }, admin)
 	).rejects.toMatchObject({ status: 404 });
 	await expect(
 		run('download_tax_csv', { ...input, id: (await seedUnit(db, 'b')).propertyId })
@@ -65,6 +67,35 @@ it('applies the same owner check to JSON, CSV and PDF and refuses foreign proper
 	await expect(run('download_statement_receipts', { id: 'missing' })).rejects.toMatchObject({
 		status: 404
 	});
+});
+it('limits individual tax sheets with private tax and DATEV numbers to owner management access', async () => {
+	const { propertyId: id } = await seedUnit(db, 'a');
+	const [{ id: coOwnerId }] = await db
+		.insert(coOwners)
+		.values({
+			accountId: 'a',
+			name: 'Anna',
+			taxNumber: '12/345/67890',
+			datevAdvisorNumber: '1001',
+			datevClientNumber: '8'
+		})
+		.returning({ id: coOwners.id });
+	await saveShares(db, contextA, id, 2024, [{ coOwnerId, name: '', basisPoints: 10000 }]);
+	const input = { id, year: 2025, coOwnerId };
+	for (const caller of [
+		owner,
+		manager,
+		exporter,
+		{ ...owner, scope: 'capture' as const },
+		{ ...owner, scope: 'finance' as const },
+		{ ...owner, scope: 'write' as const },
+		{ ...manager, scope: 'manage' as const }
+	]) {
+		await expect(run('download_tax_pdf', input, caller)).rejects.toMatchObject({ status: 403 });
+	}
+	const pdf = (await run('download_tax_pdf', input, admin)) as Response;
+	expect(pdf.headers.get('content-type')).toContain('pdf');
+	expect(pdf.headers.get('content-disposition')).toContain('Anna');
 });
 it('requires a separate export grant to stream the ZIP and validates the year', async () => {
 	const input = { year: 2025 };
