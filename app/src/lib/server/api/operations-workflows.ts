@@ -34,8 +34,8 @@ import type { ApiContext, Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
-// their statements, meters, insurance, expenses, tasks, Dienstleister, the bank, general
-// appointments and the Neuvermietung. Every write runs the form action of the page that offers it.
+// their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, general
+// appointments and the Neuvermietung. Writes share commands or form actions with the web pages.
 
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
 const ALL = 'Send every field the record should keep: fields left out are emptied.';
