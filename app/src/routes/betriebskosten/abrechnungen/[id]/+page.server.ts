@@ -47,6 +47,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const result = parseApproval(form);
 		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
+		const allocationVersion = form.get('allocationVersion');
 		const approved = await approveStatement(locals.db, auditContext(locals), params.id, {
 			...result.data,
 			recipientVersion: form.has('recipientVersion')
@@ -55,9 +56,15 @@ export const actions: Actions = {
 			confirmedRecipientIds: form.getAll('confirmedRecipientIds').map(String),
 			emptyConfirmed: form.get('emptyConfirmed') === 'on',
 			previousDeliveriesConfirmed: form.get('previousDeliveriesConfirmed') === 'on',
-			expectedHeating: String(form.get('heating') ?? '') || null,
-			expectedRoomEvidence: String(form.get('roomEvidence') ?? '') || null
+			...(allocationVersion
+				? { expectedAllocationVersion: String(allocationVersion) }
+				: {
+						expectedHeating: String(form.get('heating') ?? '') || null,
+						expectedRoomEvidence: String(form.get('roomEvidence') ?? '') || null
+					})
 		});
+		if (!approved.ok && approved.code)
+			return fail(409, { code: approved.code, message: approved.message });
 		if (!approved.ok) return fail(400, { message: approved.message });
 		return { approved: true };
 	},

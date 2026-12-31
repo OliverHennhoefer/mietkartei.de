@@ -1,4 +1,3 @@
-import { sha256Hex } from '../../encoding';
 import {
 	heatSources,
 	heatingRoles,
@@ -7,7 +6,14 @@ import {
 } from '../../domain/heating';
 import { evidenceIndices, evidenceLabels, type EvidenceMethod } from '../../domain/room-evidence';
 import { formatCentsPlain, parseCents } from '../../money';
-import { getStatement, heatingDraft, saveHeating, saveRoomEvidence } from '../statements';
+import {
+	allocationVersion,
+	draftVersion,
+	getStatement,
+	heatingDraft,
+	saveHeating,
+	saveRoomEvidence
+} from '../statements';
 import { auditContextOf } from './audit';
 import { ApiError } from './errors';
 import { cents, date, id, integer, number, oneOf, text } from './fields';
@@ -25,11 +31,6 @@ const quantity = text(
 	'Quantity in the same unit as the statement editor. Use a comma for decimals, no thousands separators.',
 	40
 );
-// The accumulated evidence can exceed the REST body limit. The service still checks
-// the full saved value at write time, while clients send one short revision per edit.
-function evidenceVersion(saved: string | null) {
-	return saved === null ? null : sha256Hex(saved);
-}
 const systemFields = schema(
 	{
 		name: text('Name of the heating system.', 300),
@@ -113,38 +114,22 @@ function systemForEditor(system: InputObject) {
 	};
 }
 
-// The approval carries exactly the reviewed settings through to the existing atomic
-// draft checks. Raw web form fields cannot be replayed as an agent approval.
-export async function reviewedAllocation(context: ApiContext, input: InputObject) {
+export function reviewedAllocation(input: InputObject) {
 	if (!input.allocationVersion && !input.allocationConfirmed) return {};
 	if (!input.allocationConfirmed || !input.allocationVersion || !input.recipientVersion)
 		refused('Review and explicitly confirm both the allocation and recipients.');
-	const review = await roomReview(context, String(input.id));
-	if (
-		review.allocationVersion !== input.allocationVersion ||
-		review.recipientVersion !== input.recipientVersion
-	)
-		throw new ApiError(409, 'stale_review', 'Review the updated statement before approval.');
-	return { heating: review.heating, roomEvidence: review.previous };
+	return { allocationVersion: String(input.allocationVersion) };
 }
 
 async function roomReview({ db, caller }: ApiContext, id: string) {
-	const view = await getStatement(db, caller.user.accountId, id);
+	// Include bank links in the revision just as approval does. Only the digest leaves the service.
+	const view = await getStatement(db, caller.user.accountId, id, { bankLinks: true });
 	if (!view || view.statement.status !== 'draft') missing();
 	return {
 		previous: view.statement.roomEvidence,
-		heating: view.statement.heating,
+		heatingVersion: await draftVersion(view.statement.heating),
 		recipientVersion: view.recipientVersion,
-		allocationVersion: await sha256Hex(
-			JSON.stringify([
-				id,
-				view.recipientVersion,
-				view.statement.heating,
-				view.statement.roomEvidence,
-				// Charges can move between receipts without changing a recipient's balance.
-				view.result
-			])
-		),
+		allocationVersion: await allocationVersion(view.statement, view.recipientVersion, view.result),
 		reviews: (view.result.property.roomReviews ?? []).map((review) => ({
 			...review,
 			indices: Object.fromEntries(
@@ -170,6 +155,7 @@ export const statementInputOperations: Operation[] = [
 			if (!draft) missing();
 			return {
 				...draft,
+				previous: await draftVersion(draft.previous),
 				stocks: draft.stocks.map((stock) => ({
 					...stock,
 					closing: stock.closing.map(stockForApi)
@@ -191,7 +177,7 @@ export const statementInputOperations: Operation[] = [
 		input: schema(
 			{
 				id: draftId,
-				previous: text('Copy previous from get_statement_heating unchanged. Omit if null.', 100000),
+				previous: text('Copy previous from get_statement_heating unchanged. Omit if null.', 64),
 				systems: {
 					type: 'array',
 					description: 'Complete set of systems.',
@@ -208,7 +194,7 @@ export const statementInputOperations: Operation[] = [
 				auditContextOf(caller),
 				String(input.id),
 				JSON.stringify(systems),
-				(input.previous as string | undefined) ?? null
+				{ version: (input.previous as string | undefined) ?? null }
 			);
 			if (!result.ok) refused(result.message);
 			return { ok: true, id: input.id };
@@ -217,7 +203,7 @@ export const statementInputOperations: Operation[] = [
 	{
 		name: 'get_statement_allocation_review',
 		description:
-			'Reviews the exact saved heating settings and room-level costs of a draft. Use allocationVersion to confirm them before approval. indices lists the required row indexes per method including vacancy. Amounts in cents.',
+			'Reviews room-level costs of a draft. For heating settings read get_statement_heating and check that previous matches heatingVersion. Use allocationVersion to confirm them before approval. indices lists the required row indexes per method including vacancy. Amounts in cents.',
 		path: '/statements/{id}/room-evidence',
 		method: 'GET',
 		scope: 'read',
@@ -225,7 +211,7 @@ export const statementInputOperations: Operation[] = [
 		input: schema({ id: draftId }, ['id']),
 		async run(context, input) {
 			const review = await roomReview(context, String(input.id));
-			return { ...review, previous: await evidenceVersion(review.previous) };
+			return { ...review, previous: await draftVersion(review.previous) };
 		}
 	},
 	{
@@ -269,7 +255,7 @@ export const statementInputOperations: Operation[] = [
 		async run(context, input) {
 			const id = String(input.id);
 			const { reviews, previous } = await roomReview(context, id);
-			if ((input.previous ?? null) !== (await evidenceVersion(previous)))
+			if ((input.previous ?? null) !== (await draftVersion(previous)))
 				refused('The room evidence has changed. Read get_statement_allocation_review again.');
 			const review = reviews.find((r) => r.key === input.key);
 			const method = input.method as EvidenceMethod;
@@ -278,7 +264,7 @@ export const statementInputOperations: Operation[] = [
 			const required = new Set(review.indices[method]);
 			const form = new FormData();
 			form.set('previous', previous ?? '');
-			for (const key of ['key', 'basis', 'note', 'method']) form.set(key, String(input[key] ?? ''));
+			for (const key of ['key', 'basis', 'note', 'method']) form.set(key, String(input[key]));
 			for (const row of input.values as InputObject[]) {
 				if (!required.delete(Number(row.index))) refused('Unexpected or duplicate row index.');
 				const value = Number(row.value);

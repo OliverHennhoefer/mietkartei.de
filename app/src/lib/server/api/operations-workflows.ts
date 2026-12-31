@@ -663,8 +663,7 @@ const costOperations: Operation[] = [
 		route: '/betriebskosten/abrechnungen/[id]',
 		action: 'approve',
 		destructive: true,
-		current: reviewedAllocation,
-		keep: ['heating', 'roomEvidence']
+		extraForm: reviewedAllocation
 	}),
 	pageOperation({
 		name: 'mark_statement_delivered',

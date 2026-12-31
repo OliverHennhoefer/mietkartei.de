@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import type { HeatingSystem } from '#lib/domain/heating.ts';
 import {
+	bankAccounts,
 	costItems,
 	meters,
 	meterReadings,
@@ -118,6 +119,13 @@ async function setup(operatingCostModel: 'flat' | 'prepayment' = 'prepayment') {
 
 it('round trips fuel stock through the agent editor without changing cents or skipping the review', async () => {
 	const { db, id, system } = await setup();
+	await db.insert(bankAccounts).values({
+		id: 'rent',
+		accountId: 'a',
+		name: 'Mieten',
+		iban: 'DE02120300000000202051',
+		holder: 'Erika Muster'
+	});
 	const caller = {
 		user: { ...ownerA, amountInput: 'datev' as const },
 		keyId: 'agent',
@@ -140,8 +148,14 @@ it('round trips fuel stock through the agent editor without changing cents or sk
 		previous: string;
 	};
 	expect(systems).toMatchObject([{ opening }]);
+	expect(previous).toMatch(/^[a-f0-9]{64}$/);
+	await expect(
+		run('set_statement_heating', { systems: [], previous: 'old' })
+	).rejects.toMatchObject({ status: 400 });
 	await run('set_statement_heating', { systems, previous });
-	expect((await getStatement(db, 'a', id))!.result.property.costsTotal).toBe(114000);
+	const { result } = (await getStatement(db, 'a', id, { bankLinks: true }))!;
+	expect(result.property.costsTotal).toBe(114000);
+	expect(result.leases[0].paymentSource?.bankId).toBe('rent');
 	await expect(run('approve_statement', { heating: previous })).rejects.toMatchObject({
 		status: 400,
 		code: 'invalid_input'
@@ -151,6 +165,8 @@ it('round trips fuel stock through the agent editor without changing cents or sk
 		recipientVersion: string;
 		allocationVersion: string;
 	};
+	expect(review).toHaveProperty('heatingVersion', previous);
+	expect(review).not.toHaveProperty('heating');
 	expect(
 		await run('approve_statement', {
 			recipientVersion: review.recipientVersion,
@@ -192,7 +208,7 @@ it('requires a new allocation review when receipt shares change but the tenant b
 			recipientVersion: before.recipientVersion,
 			allocationConfirmed: true
 		})
-	).rejects.toMatchObject({ status: 409 });
+	).rejects.toMatchObject({ status: 409, code: 'stale_review' });
 	expect(
 		await run('approve_statement', {
 			allocationVersion: after.allocationVersion,
