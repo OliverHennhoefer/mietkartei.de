@@ -311,6 +311,7 @@
 		circles={data.circles}
 		item={data.item}
 		history={data.history}
+		associationKeys={data.associationKeys}
 		errors={itemForm && 'errors' in itemForm ? itemForm.errors : undefined}
 		values={itemForm && 'values' in itemForm ? itemForm.values : undefined}
 	/>

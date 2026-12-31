@@ -9,6 +9,7 @@ import {
 	emailChanges,
 	invitations,
 	memberships,
+	oauthClients,
 	passwordResets,
 	sessions,
 	users
@@ -615,27 +616,24 @@ describe('changeRole', () => {
 		});
 	});
 
-	it('turns a manager into a viewer, drops their write keys and logs it', async () => {
-		await db.insert(apiKeys).values([
-			{
-				id: 'key-read',
+	it('revokes all writing keys and OAuth grants on demotion without reviving them later', async () => {
+		await db.insert(oauthClients).values({
+			id: 'client',
+			name: 'Buchhaltung',
+			redirectUris: ['https://example.org/callback']
+		});
+		await db.insert(apiKeys).values(
+			(['read', 'write', 'capture', 'finance'] as const).map((scope) => ({
+				id: 'key-' + scope,
 				accountId: 'a',
 				userId: 'manager-a',
-				name: 'Lesen',
-				prefix: 'mk_r',
-				scope: 'read',
+				name: scope,
+				prefix: 'mk_' + scope,
+				scope,
+				clientId: scope === 'finance' ? 'client' : null,
 				expiresAt: new Date(later)
-			},
-			{
-				id: 'key-write',
-				accountId: 'a',
-				userId: 'manager-a',
-				name: 'Schreiben',
-				prefix: 'mk_w',
-				scope: 'write',
-				expiresAt: new Date(later)
-			}
-		]);
+			}))
+		);
 		expect(await changeRole(db, contextA, 'manager-a', 'viewer')).toBe('changed');
 		const [membership] = await db
 			.select()
@@ -645,6 +643,7 @@ describe('changeRole', () => {
 		expect((await db.select().from(apiKeys)).map((key) => key.id)).toEqual(['key-read']);
 		expect(await changeRole(db, contextA, 'manager-a', 'viewer')).toBe('unchanged');
 		expect(await changeRole(db, contextA, 'manager-a', 'manager')).toBe('changed');
+		expect((await db.select().from(apiKeys)).map((key) => key.id)).toEqual(['key-read']);
 		const audit = await db.select().from(auditLog).where(eq(auditLog.action, 'update'));
 		expect(audit.map((entry) => entry.summary)).toEqual([
 			'Max ist jetzt mit Lesezugriff dabei',

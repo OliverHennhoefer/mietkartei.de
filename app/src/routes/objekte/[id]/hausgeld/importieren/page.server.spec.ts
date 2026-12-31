@@ -1,8 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { suggestAssociation } from '#lib/domain/association-import.ts';
+import { changeAssociationKey } from '#lib/server/association-keys.ts';
 import {
 	associationImportOptions,
+	associationReview,
 	importedLines,
 	itemSource
 } from '#lib/server/association-import.ts';
@@ -32,6 +34,7 @@ import {
 } from '#lib/server/operating-costs.ts';
 import { getProperty } from '#lib/server/properties.ts';
 import { restoreExport } from '#lib/server/restore.ts';
+import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import { loadTaxOverview } from '#lib/server/tax.ts';
 import {
 	contextA,
@@ -42,11 +45,12 @@ import {
 	ownerA,
 	routeEvent,
 	seedCostItem,
+	seedLease,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
-import { categoryFields, reviewLine } from './review';
+import { categoryFields, clearPreviousAgreement, reviewLine, reviewLines } from './review';
 
 const storage = vi.hoisted(() => ({
 	current: undefined as unknown as ReturnType<typeof memoryStorage>
@@ -58,6 +62,7 @@ vi.mock('#lib/server/storage/index.ts', async (original) => ({
 
 let db: Database;
 let propertyId: string;
+let unitId: string;
 let form: Record<string, string | File>;
 const post = (changes: typeof form = {}, id = propertyId) =>
 	outcome(() => actions.default(routeEvent(db, { params: { id }, form: { ...form, ...changes } })));
@@ -65,7 +70,7 @@ const post = (changes: typeof form = {}, id = propertyId) =>
 beforeEach(async () => {
 	storage.current = memoryStorage();
 	db = await testDatabase();
-	({ propertyId } = await seedUnit(db, 'a'));
+	({ propertyId, unitId } = await seedUnit(db, 'a'));
 	await db
 		.update(properties)
 		.set({ kind: 'condominium', associationManager: 'Verwaltung' })
@@ -115,6 +120,189 @@ beforeEach(async () => {
 });
 
 describe('WEG PDF import', () => {
+	it('does not apply the cleaning clause to pest control just because both are BetrKV 9', async () => {
+		await seedLease(db, 'a', unitId, { startDate: '2024-01-01' });
+		const property = { ownershipShare: 100, ownershipShareTotal: 1000 };
+		await db.update(properties).set(property).where(eq(properties.id, propertyId));
+		// The lease only specifies a different share for Hausreinigung.
+		expect(
+			await post({
+				periodStart: '2024-01-01',
+				periodEnd: '2024-12-31',
+				'0.description': 'Hausreinigung',
+				'0.agreedKey': 'Wohnfläche',
+				'0.agreedKeyShare': '200',
+				'0.agreedKeyTotal': '1000'
+			})
+		).toHaveProperty('redirect');
+		const options = await associationImportOptions(db, 'a', propertyId);
+		const review = await associationReview(db, 'a', propertyId);
+		const { suggestions } = suggestAssociation([
+			{ page: 2, top: 0, height: 0.01, text: 'Schädlingsbekämpfung 4.200,00 420,00' }
+		]);
+		const data = {
+			options,
+			property: { ...property, id: propertyId, associationManager: 'Verwaltung' },
+			review
+		};
+		const period = { periodStart: '2025-01-01', periodEnd: '2025-12-31' };
+		const [row] = reviewLines(data, suggestions, undefined, period);
+		expect(
+			reviewLines(data, [{ ...suggestions[0], description: 'Hausreinigung' }], undefined, period)[0]
+		).toMatchObject({
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: '200',
+			agreedKeyTotal: '1000'
+		});
+		expect(row.categoryId).toBe(form['0.categoryId']);
+		expect(
+			await post({
+				'0.description': row.description,
+				'0.categoryId': row.categoryId,
+				'0.allocationKeyId': row.allocationKeyId,
+				'0.amount': row.amount,
+				'0.laborCost': '',
+				'0.associationTotal': row.associationTotal,
+				'0.associationKey': row.associationKey,
+				'0.associationKeyShare': row.associationKeyShare,
+				'0.associationKeyTotal': row.associationKeyTotal,
+				'0.agreedKey': row.agreedKey,
+				'0.agreedKeyShare': row.agreedKeyShare,
+				'0.agreedKeyTotal': row.agreedKeyTotal
+			})
+		).toHaveProperty('redirect');
+		const next = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		if (!next.ok) throw new Error(next.message);
+		const draft = (await getStatement(db, 'a', next.id))!.result;
+		expect(draft.leases[0].costsTotal).toBe(42000);
+	});
+
+	it('flags a missing lease key after importing the next PDF without replacing either receipt or the approved result', async () => {
+		await seedLease(db, 'a', unitId, { startDate: '2024-01-01' });
+		const property = { ownershipShare: 100, ownershipShareTotal: 1000 };
+		await db.update(properties).set(property).where(eq(properties.id, propertyId));
+		const options = await associationImportOptions(db, 'a', propertyId);
+		const { suggestions } = suggestAssociation([
+			{ page: 2, top: 0, height: 0.01, text: 'Hausreinigung 7.200,00 720,00' }
+		]);
+		const line = reviewLine({ options, property }, suggestions[0]);
+		const fields = {
+			'0.description': line.description,
+			'0.amount': line.amount,
+			'0.associationTotal': line.associationTotal,
+			'0.associationKey': line.associationKey,
+			'0.associationKeyShare': line.associationKeyShare,
+			'0.associationKeyTotal': line.associationKeyTotal,
+			'0.agreedKey': line.agreedKey,
+			'0.agreedKeyShare': line.agreedKeyShare,
+			'0.agreedKeyTotal': line.agreedKeyTotal,
+			'4.amount': '2.000,00',
+			'6.amount': '1.980,00'
+		};
+		const previous = { periodStart: '2024-01-01', periodEnd: '2024-12-31' };
+		expect(
+			await post({
+				...fields,
+				...previous,
+				'0.agreedKey': 'Wohnfläche',
+				'0.agreedKeyShare': '50',
+				'0.agreedKeyTotal': '1000'
+			})
+		).toHaveProperty('redirect');
+		const old = await createStatement(db, contextA, { propertyId, ...previous });
+		if (!old.ok) throw new Error(old.message);
+		expect(
+			await approveStatement(
+				db,
+				contextA,
+				old.id,
+				{ lateApprovalJustified: false, note: null },
+				{ today: '2025-03-01' }
+			)
+		).toMatchObject({ ok: true });
+		const result = async (id: string) => (await getStatement(db, 'a', id))!.result;
+		const frozen = await result(old.id);
+		expect(frozen.leases[0].costsTotal).toBe(36000);
+
+		expect(await post(fields)).toHaveProperty('redirect');
+		const next = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		if (!next.ok) throw new Error(next.message);
+		const before = await db.select().from(costItems).orderBy(costItems.periodStart);
+		expect(before).toMatchObject([
+			{ agreedKeyShare: 50 },
+			{ amount: 72000, agreedKey: null, agreedKeyShare: null, agreedKeyTotal: null }
+		]);
+		const current = await result(next.id);
+		expect(current.leases[0].costsTotal).toBe(72000);
+		expect(
+			current.property.warnings.filter((row) => row.code === 'association_key_change')
+		).toMatchObject([
+			{
+				itemId: before[1].id,
+				href: '/betriebskosten/belege/' + before[1].id,
+				blocking: false,
+				message: expect.stringContaining(
+					'Im Vorjahr galt der Schlüssel laut Mietvertrag „Wohnfläche“ (50 von 1000)'
+				)
+			}
+		]);
+		expect(await db.select().from(costItems).orderBy(costItems.periodStart)).toEqual(before);
+		// The draft follows an explicit correction without carrying over the former share.
+		expect(
+			await updateCostItem(db, contextA, before[1].id, {
+				...before[1],
+				agreedKey: 'Wohnfläche',
+				agreedKeyShare: 80,
+				agreedKeyTotal: 1000
+			})
+		).toEqual({ ok: true });
+		const corrected = await result(next.id);
+		expect(corrected.leases[0].costsTotal).toBe(57600);
+		expect(
+			corrected.property.warnings.find((row) => row.code === 'association_key_change')?.message
+		).toContain('80 von 1000, im Vorjahr 50 von 1000');
+		expect(await result(old.id)).toEqual(frozen);
+	});
+
+	it('offers this property’s versions, validates the agreed key and saves the edited values as receipt snapshots', async () => {
+		const property = (await getProperty(db, 'a', propertyId))!;
+		const input = { name: 'Wohnfläche', fromYear: 2023, share: 72.3, total: 900 };
+		await changeAssociationKey(db, contextA, propertyId, { action: 'create', input });
+		expect(await outcome(() => load(routeEvent(db, { parent: { property } })))).toMatchObject({
+			data: { associationKeys: [{ ...input, propertyId }] }
+		});
+		const agreed = { '0.agreedKey': 'Wohnfläche', '0.agreedKeyShare': '72,4' };
+		expect(await post(agreed)).toMatchObject({ fail: 400, data: { index: 0 } });
+		expect(await post({ ...agreed, '0.agreedKeyTotal': '70' })).toMatchObject({
+			fail: 400,
+			data: { index: 0 }
+		});
+		expect(await listCostItems(db, 'a')).toEqual([]);
+		expect(
+			await post({ ...agreed, '0.agreedKeyTotal': '920', '0.associationKeyShare': '100,01' })
+		).toMatchObject({ redirect: expect.any(String) });
+		expect(await listCostItems(db, 'a')).toMatchObject([
+			{
+				associationKey: 'MEA',
+				associationKeyShare: 100.01,
+				associationKeyTotal: 1000,
+				associationTotal: 420000,
+				agreedKey: 'Wohnfläche',
+				agreedKeyShare: 72.4,
+				agreedKeyTotal: 920,
+				amount: 42000
+			}
+		]);
+	});
+
 	it('suggests the right defaults without creating a Beleg or mixing MEA and floor area', async () => {
 		const options = await associationImportOptions(db, 'a', propertyId);
 		const data = { options, property: { ownershipShare: 85, ownershipShareTotal: 1000 } };
@@ -127,6 +315,17 @@ describe('WEG PDF import', () => {
 			}))
 		);
 		const cleaning = reviewLine(data, suggestions[0]);
+		const mea = { name: 'MEA', share: 84.5, total: 1010 };
+		expect(reviewLine(data, suggestions[0], mea)).toMatchObject({
+			associationKeyShare: '84,5',
+			associationKeyTotal: '1010'
+		});
+		expect(reviewLine(data, { ...suggestions[0], keyShare: 83, keyTotal: 980 }, mea)).toMatchObject(
+			{
+				associationKeyShare: '83',
+				associationKeyTotal: '980'
+			}
+		);
 		expect(cleaning).toMatchObject({
 			categoryId: form['0.categoryId'],
 			allocationKeyId: form['0.allocationKeyId'],
@@ -143,6 +342,82 @@ describe('WEG PDF import', () => {
 		});
 		expect(categoryFields({ ...options, keys: [] }, cleaning.categoryId).allocationKeyId).toBe('');
 		expect(reviewLine(data)).toMatchObject({ amount: '', categoryId: '', taxRelief: '' });
+	});
+
+	it('pre-fills only an unambiguous recurring WEG receipt and preserves manual corrections', async () => {
+		const options = await associationImportOptions(db, 'a', propertyId);
+		const property = (await getProperty(db, 'a', propertyId))!;
+		const { suggestions } = suggestAssociation([
+			{ page: 1, top: 0, height: 0.01, text: 'Gartenpflege m² 55,00 / 550,00 80,00' }
+		]);
+		const line = { ...suggestions[0], description: 'Gartenpflege 2026' };
+		const prior = {
+			id: 'prior-garden',
+			propertyId,
+			billingCircleId: null,
+			supplier: 'Verwaltung',
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			amount: 5000,
+			allocable: true,
+			description: 'Gartenpflege 2025',
+			associationTotal: 50000,
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: 72.3,
+			agreedKeyTotal: 900,
+			categoryId: reviewLine({ options, property }, line).categoryId,
+			betrkvItem: 10
+		};
+		const period = { periodStart: '2026-01-01', periodEnd: '2026-12-31' };
+		const data = { options, property, review: { existing: [prior] } };
+		const empty = { agreedKey: '', agreedKeyShare: '', agreedKeyTotal: '' };
+		expect(reviewLines(data, [line], undefined)[0]).toMatchObject(empty);
+		expect(reviewLines(data, [line, line], undefined, period)).toMatchObject([empty, empty]);
+		expect(
+			reviewLines(data, [{ ...line, betrkvItem: undefined }], undefined, period)[0]
+		).toMatchObject(empty);
+		const withHistory = (existing: Awaited<ReturnType<typeof associationReview>>['existing']) =>
+			reviewLines({ options, property, review: { existing } }, [line], undefined, period)[0];
+		expect(withHistory([prior, { ...prior, id: 'second' }])).toMatchObject(empty);
+		for (const change of [
+			{ propertyId: 'other' },
+			{ categoryId: 'other' },
+			{ billingCircleId: 'other' },
+			{ supplier: 'Andere Verwaltung' },
+			{ periodEnd: '2025-11-30' },
+			{ periodStart: '2024-01-01', periodEnd: '2024-12-31', description: 'Gartenpflege 2024' },
+			{ allocable: false },
+			{ associationTotal: null },
+			{ agreedKeyShare: null }
+		]) {
+			expect(withHistory([{ ...prior, ...change }])).toMatchObject(empty);
+		}
+		const row = withHistory([
+			prior,
+			{
+				...prior,
+				id: 'other',
+				description: 'Heckenschnitt 2025',
+				agreedKey: null,
+				agreedKeyShare: null,
+				agreedKeyTotal: null
+			}
+		]);
+		expect(row).toMatchObject({
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: '72,3',
+			agreedKeyTotal: '900'
+		});
+		clearPreviousAgreement(row);
+		expect(row).toMatchObject(empty);
+		const edited = withHistory([prior]);
+		edited.agreedKeyShare = '75';
+		clearPreviousAgreement(edited);
+		expect(edited).toMatchObject({
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: '75',
+			agreedKeyTotal: '900'
+		});
 	});
 
 	it('saves entered shares once with their source, reconciles and uses only actual payments for tax', async () => {
