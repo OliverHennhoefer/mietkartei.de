@@ -116,7 +116,7 @@ function directory(
 	if (keys.some((key) => childPath(path, key).length > PATH_MAX || key !== key.trim()))
 		return textPage(full, path, offset, 'json');
 	checkOffset(offset, keys.length);
-	const parts = [];
+	const parts: (readonly [string, unknown])[] = [];
 	let size = 0;
 	for (const key of keys.slice(offset)) {
 		const item = (value as Record<string, unknown>)[key];
