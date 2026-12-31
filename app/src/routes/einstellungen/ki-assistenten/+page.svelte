@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scopeLabels, scopeHelp } from '#lib/api-scopes.ts';
 	import Field from '#lib/components/Field.svelte';
 	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
@@ -26,7 +27,6 @@
 		creating ? undefined : (issued ?? (form && 'created' in form ? form.created : undefined))
 	);
 
-	const scopeLabels: Record<string, string> = { read: 'Nur lesen', write: 'Lesen und schreiben' };
 	// What was copied last: the server address or the new key.
 	let copied = $state<'url' | 'key' | undefined>();
 
@@ -223,16 +223,15 @@
 		onsaved={(saved) => (issued = saved?.created as { name: string; key: string })}
 	>
 		<p class="muted form-wide">
-			Ein Schlüssel hat dieselben Rechte wie du und gibt Zugriff auf alle Daten deines Kontos, auch
-			auf die persönlichen Daten deiner Mieter. Gib ihn nur Programmen, denen du vertraust. Wenn du
-			dein Passwort änderst, werden alle deine Schlüssel widerrufen.
+			{scopeHelp.read} Gib ihn nur Programmen, denen du vertraust. Wenn du dein Passwort änderst, werden
+			alle deine Schlüssel widerrufen.
 		</p>
 		{#if data.scopes.length > 1}
-			<p class="muted form-wide">
-				Ein Schlüssel zum Schreiben darf zusätzlich Zahlungen buchen, Aufgaben anlegen und
-				erledigen, Belege, Ausgaben und Zählerstände erfassen sowie offene Bankumsätze zuordnen.
-				Löschen oder ändern kann er nichts. Jede Änderung steht unter deinem Namen im Protokoll.
-			</p>
+			<div class="muted form-wide">
+				{#each data.scopes.filter((scope) => scope !== 'read') as scope (scope)}
+					<p><strong>{scopeLabels[scope]}</strong> · {scopeHelp[scope]}</p>
+				{/each}
+			</div>
 		{/if}
 		<Field label="Name" error={errors?.name}>
 			<input

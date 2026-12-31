@@ -65,6 +65,7 @@ export const readOperations: Operation[] = [
 	},
 	{
 		name: 'list_bank_accounts',
+		ownerOnly: true,
 		description:
 			'Lists the bank accounts (Bankkonten) of the landlord with name, IBAN, BIC, last import date and newest booking date. Only for the owner of the account.',
 		method: 'GET',

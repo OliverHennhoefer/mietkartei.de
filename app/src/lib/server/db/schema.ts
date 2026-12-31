@@ -2771,7 +2771,7 @@ export const sessions = sqliteTable(
 	]
 );
 
-export const apiKeyScopes = ['read', 'write'] as const;
+export const apiKeyScopes = ['read', 'capture', 'finance', 'write', 'manage', 'export'] as const;
 export type ApiKeyScope = (typeof apiKeyScopes)[number];
 
 /**

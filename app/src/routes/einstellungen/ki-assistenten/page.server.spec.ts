@@ -35,7 +35,7 @@ describe('api-schluessel', () => {
 		};
 		expect(loaded.data.keys).toMatchObject([{ name: 'Claude' }]);
 		expect(JSON.stringify(loaded.data)).not.toContain(key);
-		expect(loaded.data.scopes).toEqual(['read', 'write']);
+		expect(loaded.data.scopes).toEqual(['read', 'capture', 'finance', 'write', 'manage', 'export']);
 		expect(loaded.data.origin).toBe('http://localhost');
 	});
 
@@ -84,6 +84,18 @@ describe('api-schluessel', () => {
 		expect(await listApiKeys(db, contextA)).toEqual([]);
 	});
 
+	it('refuses forged owner grants and lets an owner choose a limited grant', async () => {
+		for (const scope of ['manage', 'export']) {
+			expect(await create({ name: 'Test', lifetimeDays: '30', scope }, managerA)).toMatchObject({
+				fail: 400,
+				data: { errors: { scope: expect.any(String) } }
+			});
+		}
+		expect(await create({ name: 'Belege', scope: 'capture', lifetimeDays: '30' })).toMatchObject({
+			data: { created: { name: 'Belege' } }
+		});
+		expect(await listApiKeys(db, contextA)).toMatchObject([{ scope: 'capture' }]);
+	});
 	it('revokes a key of the user', async () => {
 		await create({ name: 'Claude', lifetimeDays: '30' });
 		const [key] = await listApiKeys(db, contextA);

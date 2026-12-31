@@ -33,7 +33,12 @@ describe('load', () => {
 	it('shows the app, where it returns to and the scopes the user may grant', async () => {
 		const event = routeEvent(db, { url }) as never as { locals: App.Locals };
 		expect(await outcome(() => load(event as never))).toEqual({
-			data: { client: 'Claude', host: 'claude.ai', scopes: ['read', 'write'], scope: 'write' }
+			data: {
+				client: 'Claude',
+				host: 'claude.ai',
+				scopes: ['read', 'capture', 'finance', 'write', 'manage'],
+				scope: 'write'
+			}
 		});
 		expect(event.locals.formRedirectOrigin).toBe('https://claude.ai');
 		const viewer = { ...ownerA, role: 'viewer' as const };
