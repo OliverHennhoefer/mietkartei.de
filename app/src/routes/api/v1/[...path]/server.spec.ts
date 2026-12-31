@@ -122,6 +122,29 @@ describe('/api/v1', () => {
 		expect(last?.headers.get('retry-after')).toBe('60');
 	});
 
+	it('filters discovery by grant and streams an account backup only with separate export access', async () => {
+		for (const scope of ['capture', 'manage', 'export'] as const) {
+			const result = await createApiKey(db, contextA, { name: scope, scope, lifetimeDays: 30 });
+			if (!result.ok) throw new Error(result.reason);
+			const key = result.key;
+			const index = await call('', { key });
+			expect(index.body.scope).toBe(scope);
+			const paths = index.body.operations.map((entry: { path: string }) => entry.path);
+			expect(paths.includes('/api/v1/settings')).toBe(scope === 'manage');
+			expect(paths.includes('/api/v1/exports/account')).toBe(scope === 'export');
+			const backup = await call('/exports/account', { key });
+			if (scope !== 'export') {
+				expect(backup.status).toBe(403);
+				continue;
+			}
+			expect(backup.headers.get('cache-control')).toContain('no-store');
+			expect(backup.headers.get('content-type')).toBe('application/zip');
+			expect([...new Uint8Array(backup.body).slice(0, 2)]).toEqual([80, 75]);
+		}
+		expect(
+			(await call('')).body.operations.every((op: { scope: string }) => op.scope === 'read')
+		).toBe(true);
+	});
 	it('lists the operations', async () => {
 		const { status, body } = await call('');
 		expect(status).toBe(200);
@@ -475,7 +498,7 @@ describe('/api/v1/documents', () => {
 	});
 
 	it('lists the upload and the download in the index, but not as MCP tools', async () => {
-		const { body } = await call('');
+		const { body } = await call('', { key: await writeKey() });
 		expect(body.operations).toContainEqual(
 			expect.objectContaining({ method: 'POST', path: '/api/v1/documents', body: 'multipart' })
 		);

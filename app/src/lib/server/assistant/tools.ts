@@ -39,7 +39,8 @@ export function chatCaller(user: SessionUser, role: AssistantRole): ApiCaller {
 /** The reading operations the chat offers the model as native tools. */
 function readOperations() {
 	return operations.filter(
-		(operation) => operation.readOnly && !operation.restOnly && !operation.mcpOnly
+		(operation) =>
+			operation.scope === 'read' && operation.readOnly && !operation.restOnly && !operation.mcpOnly
 	);
 }
 
@@ -47,7 +48,9 @@ function readOperations() {
 export function isParallelSafeCall(name: string): boolean {
 	if (name === 'search_tools') return true;
 	const direct = operationByName.get(name);
-	return Boolean(direct && direct.readOnly && !direct.restOnly && !direct.mcpOnly);
+	return Boolean(
+		direct && direct.scope === 'read' && direct.readOnly && !direct.restOnly && !direct.mcpOnly
+	);
 }
 
 /**

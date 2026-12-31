@@ -102,6 +102,8 @@ import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
 import { analysisOperations } from './operations-analysis';
+import { settingsOperations } from './operations-settings';
+export { permits } from './permissions';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
@@ -110,8 +112,7 @@ import { analysisOperations } from './operations-analysis';
 // writes defined here take a requestId, so a retry books nothing twice: a payment, a task, a cost
 // item, an expense, a meter reading, the assignment of a bank transaction and a document. All
 // other writes run the form action of their page (operations-records.ts, operations-workflows.ts),
-// so that the API changes what the app changes, with the same checks. Account, settings, access,
-// subscription and the bank connection stay with the app.
+// so that the API changes what the app changes, with the same checks. Owner-only settings and exports require distinct grants.
 
 export type ApiContext = {
 	db: Database;
@@ -132,6 +133,8 @@ export type Operation = {
 	path: string;
 	/** The scope a key needs: write keys may also read. */
 	scope: ApiKeyScope;
+	/** Restricted to the current account owner, even with an otherwise sufficient grant. */
+	ownerOnly?: boolean;
 	/** Changes nothing; MCP clients may call it without asking. */
 	readOnly: boolean;
 	/** May remove something, such as the links assign_document replaces; MCP clients ask first. */
@@ -1827,16 +1830,12 @@ export const operations: Operation[] = [
 	},
 	...readOperations,
 	...analysisOperations,
+	...settingsOperations,
 	...recordOperations,
 	...workflowOperations
 ];
 
 export const operationByName = new Map(operations.map((operation) => [operation.name, operation]));
-
-/** May the caller run the operation? A write key may do everything a read key may. */
-export function permits(caller: ApiCaller, operation: Operation): boolean {
-	return operation.scope === 'read' || caller.scope === 'write';
-}
 
 /**
  * JSON for a result: dates as ISO strings, without undefined fields and without the account id,

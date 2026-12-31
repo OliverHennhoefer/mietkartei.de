@@ -62,7 +62,7 @@ export async function runOperation(
 	origin = 'http://localhost'
 ): Promise<unknown> {
 	if (!permits(caller, operation)) {
-		throw new ApiError(403, 'forbidden', 'This API key may only read.');
+		throw new ApiError(403, 'forbidden', 'This API key does not permit this operation.');
 	}
 	if (!operation.readOnly && (await apiReadOnly(db, caller.user.accountId))) {
 		throw new ApiError(

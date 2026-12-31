@@ -1,3 +1,4 @@
+import { effectiveScope, auditScopeLabels } from '../api-scopes';
 import { and, asc, count, eq, isNotNull, isNull, lt, or, type SQL } from 'drizzle-orm';
 import { dayOf, formatDate } from '../dates';
 import { auditEntry, type AuditContext } from './audit';
@@ -81,8 +82,6 @@ async function listRows(
 		.orderBy(asc(apiKeys.createdAt));
 }
 
-const scopeLabels: Record<ApiKeyScope, string> = { read: 'Lesen', write: 'Lesen und Schreiben' };
-
 /**
  * Creates a key for the signed-in user and returns it; this is the only time it is readable.
  * Expired keys of the user are cleaned up first, so they do not count towards the limit.
@@ -123,7 +122,7 @@ export async function createApiKey(
 			'api_key',
 			id,
 			'create',
-			`API-Schlüssel „${input.name}“ (${scopeLabels[input.scope]}, gültig bis ${formatDate(dayOf(expiresAt))}) angelegt`
+			`API-Schlüssel „${input.name}“ (${auditScopeLabels[input.scope]}, gültig bis ${formatDate(dayOf(expiresAt))}) angelegt`
 		)
 	]);
 	return { ok: true, id, key };
@@ -216,7 +215,7 @@ export async function authenticateApiKey(
 			.set({ lastUsedAt: new Date(now) })
 			.where(eq(apiKeys.id, id));
 	}
-	// A viewer only reads, whatever the key says.
-	const scope = row.user.role === 'viewer' ? 'read' : row.scope;
+	// Membership changes apply immediately to previously issued keys and connected apps.
+	const scope = effectiveScope(row.user.role, row.scope);
 	return { user: row.user, scope, keyId: id };
 }
