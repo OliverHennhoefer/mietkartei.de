@@ -1,3 +1,4 @@
+import { taxOperations } from './operations-tax';
 import { listRooms } from '../rooms';
 import { today } from '../../dates';
 import { loadAnalysis } from '../analysis';
@@ -856,6 +857,7 @@ export const operations: Operation[] = [
 			return result;
 		}
 	},
+	...taxOperations,
 	{
 		name: 'get_tax_overview',
 		description: `Returns the tax overview (Steuerübersicht) of one property for one calendar year, sorted into the lines of the Anlage V (2025 form). Income covers rent, parking and Umlagen received. Werbungskosten include AfA, interest, maintenance and operating costs after private use. Hausgeld excludes reserve contributions. Withdrawals for repairs count as maintenance. usage and splits explain rental shares in percent. maintenancePlans show § 82b EStDV instalments. Their cost line uses "§ 82b" in place of a single form number. nonDeductible lists private and other excluded amounts. Check findings for missing figures before using the Überschuss. This is an aid, not tax advice. ${AMOUNTS}`,

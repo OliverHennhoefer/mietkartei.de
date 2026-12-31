@@ -53,9 +53,6 @@ export const actions: Actions = {
 		const mode = fields.get('mode');
 		if (
 			!id ||
-			!Number.isInteger(january) ||
-			january < 1901 ||
-			january > Number(today().slice(0, 4)) + 1 ||
 			(mode !== 'confirm' && mode !== 'undo') ||
 			!(await setJanuaryTaxYear(
 				locals.db,
