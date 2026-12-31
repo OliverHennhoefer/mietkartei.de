@@ -27,6 +27,7 @@ import {
 	appointments,
 	appointmentSlots,
 	appointmentBookings,
+	associationKeys,
 	associationStatements,
 	associationStatementLines,
 	taxSelfUse,
@@ -134,6 +135,7 @@ export const QUOTAS = {
 	appointments: { table: appointments, max: 2_000, label: 'Terminvergaben' },
 	appointmentSlots: { table: appointmentSlots, max: 10_000, label: 'Termine' },
 	appointmentBookings: { table: appointmentBookings, max: 50_000, label: 'Terminbuchungen' },
+	associationKeys: { table: associationKeys, max: 50_000, label: 'WEG-Schlüssel' },
 	associationStatements: {
 		table: associationStatements,
 		max: 5_000,
