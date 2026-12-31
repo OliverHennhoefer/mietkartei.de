@@ -23,7 +23,7 @@ export const scopeHelp: Record<ApiKeyScope, string> = {
 	manage:
 		'Nur für Inhaber. Der Assistent kann Einstellungen, Zugänge und manuelle Bankkonten verwalten, Kontoauszüge importieren und das Empfängerkonto für neue Briefe und GiroCodes ändern. Er kann auch Eigentumsanteile und private Zahlungs- und Steuerdaten von Miteigentümern verwalten.',
 	export:
-		'Zusätzlich die vollständige Datensicherung mit Dokumenten über REST herunterladen. Nur für Inhaber.'
+		'Nur für Inhaber. Über REST die vollständige Datensicherung mit Dokumenten und das Steuerberaterpaket herunterladen.'
 };
 
 export function allowedScopes(role: UserRole): ApiKeyScope[] {
