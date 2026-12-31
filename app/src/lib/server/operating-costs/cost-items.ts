@@ -8,6 +8,7 @@ import {
 	gte,
 	inArray,
 	isNull,
+	lt,
 	lte,
 	notExists,
 	or,
@@ -29,14 +30,14 @@ import {
 	expenses,
 	operatingCostStatements,
 	properties,
-	statementReceiptShares,
 	units,
 	type AllocationKeyKind,
 	type Fuel,
 	type TaxReliefKind
 } from '../db/schema';
 import { MAX_YEAR, MIN_YEAR, overlap } from '../../dates';
-import { discardFiles } from '../document-safety';
+import { detachSharedReceipts, hasAdditionalLinks, receiptLinks } from '../document-cost-items';
+import { auditDocumentDeletion, discardFiles } from '../document-safety';
 import { assertQuota } from '../quotas';
 import type { Storage } from '../storage';
 import { invoiceKey } from '../../domain/receipt-draft';
@@ -48,7 +49,7 @@ import { getCircle } from './circles';
 
 // Belege: an invoice or cost of a property for a period, with the category it belongs to, the
 // key it is split by and, optionally, the circle of units it concerns. A direct key carries the
-// per-unit amounts in cost_item_unit_amounts; the receipt is a document with costItemId.
+// per-unit amounts in cost_item_unit_amounts; one document may serve as proof of several items.
 
 export type CostItem = typeof costItems.$inferSelect;
 
@@ -91,6 +92,7 @@ export type Receipt = {
 	name: string;
 	mimeType: string;
 	invoiceNumber?: string | null;
+	multipleItems?: boolean;
 };
 
 export type CostItemSummary = CostItem & {
@@ -160,31 +162,52 @@ function query(db: Database, accountId: string, filter: CostItemFilter & { id?: 
 async function receiptsOf(
 	db: Database,
 	accountId: string,
-	itemIds: string[]
+	items: Pick<CostItem, 'id' | 'supplier'>[]
 ): Promise<Map<string, Receipt[]>> {
-	const rows = await selectInChunks(itemIds, (ids) =>
+	const links = receiptLinks(db);
+	const suppliers = new Map(items.map((item) => [item.id, item.supplier]));
+	const rows = await selectInChunks([...suppliers.keys()], (ids) =>
 		db
 			.select({
 				id: documents.id,
 				name: documents.name,
 				mimeType: documents.mimeType,
-				invoiceNumber: documents.invoiceNumber,
-				costItemId: documents.costItemId
+				invoiceKey: documents.invoiceKey,
+				invoiceNumber: sql<
+					string | null
+				>`case when ${links.costItemId} = ${documents.costItemId} then ${documents.invoiceNumber} end`,
+				multiple: hasAdditionalLinks,
+				costItemId: links.costItemId
 			})
 			.from(documents)
-			.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, ids)))
+			.innerJoin(
+				links,
+				and(eq(links.documentId, documents.id), eq(links.accountId, documents.accountId))
+			)
+			.where(and(eq(documents.accountId, accountId), inArray(links.costItemId, ids)))
 			.orderBy(asc(documents.createdAt), asc(documents.name))
 	);
 	const byItem = new Map<string, Receipt[]>();
 	for (const row of rows) {
 		if (!row.costItemId) continue;
+		// A promoted item may have a different supplier. Editing it must not rewrite
+		// the original invoice's duplicate key or require a supplier on that item.
+		const ownsNumber =
+			row.invoiceNumber &&
+			(!row.invoiceKey ||
+				row.invoiceKey ===
+					invoiceKey({
+						supplier: suppliers.get(row.costItemId) ?? '',
+						number: row.invoiceNumber
+					}));
 		byItem.set(row.costItemId, [
 			...(byItem.get(row.costItemId) ?? []),
 			{
 				id: row.id,
 				name: row.name,
 				mimeType: row.mimeType,
-				...(row.invoiceNumber ? { invoiceNumber: row.invoiceNumber } : {})
+				...(row.multiple ? { multipleItems: true } : {}),
+				...(ownsNumber ? { invoiceNumber: row.invoiceNumber } : {})
 			}
 		]);
 	}
@@ -197,11 +220,7 @@ async function decorate(
 	rows: Omit<CostItemSummary, 'receipts'>[]
 ): Promise<CostItemSummary[]> {
 	if (rows.length === 0) return [];
-	const receipts = await receiptsOf(
-		db,
-		accountId,
-		rows.map((row) => row.id)
-	);
+	const receipts = await receiptsOf(db, accountId, rows);
 	return rows.map((row) => ({ ...row, receipts: receipts.get(row.id) ?? [] }));
 }
 
@@ -223,60 +242,81 @@ export async function getCostItem(
 	return item;
 }
 
-/** The last item of a property and category, which the next one usually repeats. */
-export type LastCostItem = Pick<
-	CostItem,
-	| 'propertyId'
-	| 'categoryId'
-	| 'allocationKeyId'
-	| 'billingCircleId'
-	| 'description'
-	| 'supplier'
-	| 'amount'
-	| 'periodEnd'
-	| 'taxRelief'
->;
-
-/** What the Beleg form offers from earlier items: the texts as suggestions, the last items to copy. */
-export type CostItemHistory = {
-	/** Distinct, most recently used first. */
-	descriptions: string[];
-	suppliers: string[];
-	/** The latest item per property and category (by period end). */
-	last: LastCostItem[];
-};
-
 /** How many texts the suggestion lists offer at most. */
 const SUGGESTIONS = 200;
 
-/** The earlier items of the account, for the suggestions of the Beleg form. One query. */
-export async function costItemHistory(db: Database, accountId: string): Promise<CostItemHistory> {
+/** Distinct texts, most recently used first, for both new and edited receipts. */
+export async function costItemSuggestions(db: Database, accountId: string) {
 	const rows = await db
-		.select({
-			propertyId: costItems.propertyId,
-			categoryId: costItems.categoryId,
-			allocationKeyId: costItems.allocationKeyId,
-			billingCircleId: costItems.billingCircleId,
-			description: costItems.description,
-			supplier: costItems.supplier,
-			amount: costItems.amount,
-			periodEnd: costItems.periodEnd,
-			taxRelief: costItems.taxRelief
-		})
+		.select({ description: costItems.description, supplier: costItems.supplier })
 		.from(costItems)
 		.where(eq(costItems.accountId, accountId))
 		.orderBy(desc(costItems.periodEnd), desc(costItems.createdAt), desc(insertOrder));
 	const descriptions = new Set<string>();
 	const suppliers = new Set<string>();
-	const last = new Map<string, LastCostItem>();
 	for (const row of rows) {
 		if (descriptions.size < SUGGESTIONS) descriptions.add(row.description);
 		if (row.supplier && suppliers.size < SUGGESTIONS) suppliers.add(row.supplier);
-		const key = `${row.propertyId}:${row.categoryId}`;
-		if (!last.has(key)) last.set(key, row);
 	}
-	return { descriptions: [...descriptions], suppliers: [...suppliers], last: [...last.values()] };
+	return { descriptions: [...descriptions], suppliers: [...suppliers] };
 }
+
+/** Fetch every previous-year receipt for the current selection on demand, falling back to
+ * the latest earlier year when the previous year has none (e.g. multi-year inspection cycles). */
+export async function costItemHistory(
+	db: Database,
+	accountId: string,
+	{ propertyId, categoryId, year }: { propertyId: string; categoryId: string; year: number }
+) {
+	const fields = {
+		id: costItems.id,
+		allocationKeyId: costItems.allocationKeyId,
+		billingCircleId: costItems.billingCircleId,
+		description: costItems.description,
+		supplier: costItems.supplier,
+		amount: costItems.amount,
+		periodStart: costItems.periodStart,
+		periodEnd: costItems.periodEnd,
+		taxRelief: costItems.taxRelief,
+		associationTotal: costItems.associationTotal,
+		associationKey: costItems.associationKey,
+		associationKeyShare: costItems.associationKeyShare,
+		associationKeyTotal: costItems.associationKeyTotal,
+		agreedKey: costItems.agreedKey,
+		agreedKeyShare: costItems.agreedKeyShare,
+		agreedKeyTotal: costItems.agreedKeyTotal
+	};
+	const base = and(
+		eq(costItems.accountId, accountId),
+		eq(costItems.propertyId, propertyId),
+		eq(costItems.categoryId, categoryId)
+	);
+	const forYear = (targetYear: number) =>
+		db
+			.select(fields)
+			.from(costItems)
+			.where(
+				and(
+					base,
+					gte(costItems.periodStart, `${targetYear}-01-01`),
+					lt(costItems.periodStart, `${targetYear + 1}-01-01`)
+				)
+			)
+			.orderBy(desc(costItems.periodEnd), desc(costItems.createdAt), desc(insertOrder));
+
+	const previous = await forYear(year - 1);
+	if (previous.length > 0) return previous;
+	const [latest] = await db
+		.select({ periodStart: costItems.periodStart })
+		.from(costItems)
+		.where(and(base, lt(costItems.periodStart, `${year - 1}-01-01`)))
+		.orderBy(desc(costItems.periodStart))
+		.limit(1);
+	if (!latest) return [];
+	return forYear(Number(latest.periodStart.slice(0, 4)));
+}
+
+export type PreviousCostItem = Awaited<ReturnType<typeof costItemHistory>>[number];
 
 /**
  * Every calendar year a period of the account overlaps, newest first: the years the list filter
@@ -403,9 +443,9 @@ export async function updateCostItem(
 	if (!existing) return { ok: false, reason: 'missing' };
 	const checked = await checkCostItemReferences(db, accountId, input);
 	if ('reason' in checked) return { ok: false, reason: checked.reason };
-	const numbered = existing.receipts.filter((r) => !!r.invoiceNumber);
-	if (numbered.length && !input.supplier) return { ok: false, reason: 'invoice-supplier' };
 	const moved = input.propertyId !== existing.propertyId;
+	const numbered = existing.receipts.filter((r) => r.invoiceNumber && !(moved && r.multipleItems));
+	if (numbered.length && !input.supplier) return { ok: false, reason: 'invoice-supplier' };
 	const amountsStay = amounts === undefined && checked.keyKind === 'direct' && !moved;
 	// A patch can change the set of eligible units or leases. Never silently keep amounts
 	// outside the new circle or period, or discard them to make the edit go through.
@@ -428,6 +468,7 @@ export async function updateCostItem(
 			input.amount !== existing.amount);
 	try {
 		await runBatch(db, [
+			...(moved ? detachSharedReceipts(db, accountId, costItemId) : []),
 			db
 				.update(costItems)
 				.set(moved ? { ...input, insurancePolicyId: null } : input)
@@ -463,14 +504,6 @@ export async function updateCostItem(
 				: []),
 			...(moved
 				? [
-						db
-							.delete(statementReceiptShares)
-							.where(
-								and(
-									eq(statementReceiptShares.accountId, accountId),
-									eq(statementReceiptShares.costItemId, costItemId)
-								)
-							),
 						// Keep the original PDF of a WEG statement with the old property; only drop the moved item link.
 						db
 							.update(documents)
@@ -526,7 +559,7 @@ export async function updateCostItem(
 
 /**
  * Deletes the item after its receipt documents; the per-unit amounts go with it. A receipt that is
- * also the receipt of an Ausgabe or the original PDF of a WEG statement stays with that record and
+ * also linked to another item, an Ausgabe or a WEG statement stays with that record and
  * only loses the link to the item. The API also protects receipts of approved statements.
  */
 export async function deleteCostItem(
@@ -538,7 +571,11 @@ export async function deleteCostItem(
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return 'missing';
-	const notAssociationOriginal = () =>
+	const ownReceipt = and(
+		eq(documents.accountId, accountId),
+		eq(documents.costItemId, costItemId),
+		isNull(documents.expenseId),
+		sql`not ${hasAdditionalLinks}`,
 		notExists(
 			db
 				.select({ one: sql`1` })
@@ -549,37 +586,25 @@ export async function deleteCostItem(
 						eq(associationStatements.documentId, documents.id)
 					)
 				)
-		);
-	const ownReceipts = await db
-		.select({ id: documents.id, name: documents.name })
-		.from(documents)
-		.where(
-			and(
-				eq(documents.accountId, accountId),
-				eq(documents.costItemId, costItemId),
-				isNull(documents.expenseId),
-				notAssociationOriginal()
-			)
-		);
+		)
+	);
+	const ownReceipts = await db.select({ id: documents.id }).from(documents).where(ownReceipt);
 	const receiptStatements = chunkIds(ownReceipts.map((receipt) => receipt.id)).flatMap((ids) => {
-		const where = and(
-			eq(documents.accountId, accountId),
-			inArray(documents.id, ids),
-			isNull(documents.expenseId),
-			notAssociationOriginal()
-		);
-		return [discardFiles(db, where), ...deleteWithDependents(db, documents, where)];
+		const where = and(ownReceipt, inArray(documents.id, ids));
+		return [
+			...ids.map((id) => auditDocumentDeletion(db, context, id, ownReceipt)),
+			discardFiles(db, where),
+			...deleteWithDependents(db, documents, where)
+		];
 	});
 	const statements = [
+		...detachSharedReceipts(db, accountId, costItemId),
 		// Clear invoice identifiers on surviving receipts (expense or WEG original) before unlinking costItemId.
 		db
 			.update(documents)
 			.set({ invoiceKey: null, invoiceNumber: null })
 			.where(and(eq(documents.accountId, accountId), eq(documents.costItemId, costItemId))),
 		...receiptStatements,
-		...ownReceipts.map((receipt) =>
-			auditEntry(db, context, 'document', receipt.id, 'delete', `Dokument ${receipt.name} gelöscht`)
-		),
 		...deleteWithDependents(
 			db,
 			costItems,
