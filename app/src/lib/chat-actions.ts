@@ -90,6 +90,7 @@ export function actionResult(
 /** Every top-level amount a write operation accepts, in euro cents. */
 const amounts: Record<string, string> = {
 	amount: 'Betrag',
+	splitAmount: 'Zweiter Teilbetrag',
 	...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`amount${i}`, `Einbehalt ${i}`])),
 	baseRent: 'Kaltmiete',
 	parkingRent: 'Stellplatzmiete',
@@ -136,6 +137,9 @@ const fieldLabels: Record<string, string> = {
 	repeatMonths: 'Wiederholen alle (Monate)',
 	propertyId: 'Objekt',
 	leaseId: 'Mietvertrag',
+	splitLeaseId: 'Zweiter Mietvertrag',
+	rentPeriod: 'Mietmonat',
+	expenseId: 'Ausgabe',
 	unitId: 'Wohnung',
 	tenantId: 'Mieter',
 	id: 'Datensatz',
