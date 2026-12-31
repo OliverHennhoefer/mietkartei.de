@@ -301,15 +301,15 @@ describe('stored lease letters', () => {
 		const longText = paragraphs.join('\n\n');
 		await call('update_lease_letter', { ...key, version: before.version, text: longText }, writer);
 
-		// Without paging, the 40k chat limit truncates inside text before version is serialized.
-		const chatTruncated = await runChatTool(
+		const preview = await runChatTool(
 			db,
 			reader,
 			{ name: 'get_lease_letter', input: key },
 			{ origin: 'http://localhost', mayPropose: false }
 		);
-		expect(chatTruncated.output).toContain('Ergebnis gekürzt');
-		expect(chatTruncated.output).not.toContain('"version"');
+		expect(preview.isError).toBe(true);
+		expect(preview.output).toContain('maxParagraphs');
+		expect(preview.output).not.toContain('"version"');
 
 		// Paging in slices fits within the chat limit and returns version on the final page.
 		const slices: string[] = [];

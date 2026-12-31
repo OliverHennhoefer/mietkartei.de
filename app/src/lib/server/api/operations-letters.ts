@@ -183,8 +183,6 @@ export const letterOperations: Operation[] = [
 				tableAfterParagraph: blocks.findIndex((block) => 'table' in block),
 				closing: letter.closing,
 				pdfPath: `/api/v1/leases/${encodeURIComponent(id)}/letters/${kind}/${encodeURIComponent(letterId)}/pdf`,
-				// Placed after text so chat truncation cannot expose version for an incomplete preview,
-				// and omitted on intermediate sliced pages until the final page is reached.
 				...(hasMore ? {} : { version: await version(input, letter) })
 			};
 		}

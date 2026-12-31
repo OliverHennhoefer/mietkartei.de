@@ -474,7 +474,14 @@ async function runRead(
 		const result = await runOperation(db, caller, operation, input, false, undefined, origin);
 		if (result instanceof ToolFile || result instanceof Response)
 			return {
-				output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.',
+				isError: true,
+				output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.'
+			};
+		// A partial preview must not supply the version for replacing the entire letter.
+		if (operation.name === 'get_lease_letter' && JSON.stringify(result).length > RESULT_MAX)
+			return {
+				output:
+					'Das Schreiben ist zu lang. Lies es absatzweise mit fromParagraph und maxParagraphs.',
 				isError: true
 			};
 		return { output: serializeResult(result) };
