@@ -177,6 +177,7 @@ export const propertyOperations: Operation[] = [
 		path: '/properties/{id}/loans/{loanId}',
 		scope: 'write',
 		readOnly: false,
+		destructive: true,
 		input: schema(
 			{
 				...loanKey,
@@ -293,7 +294,7 @@ export const propertyOperations: Operation[] = [
 	{
 		name: 'render_property_letter_pdf',
 		description:
-			'Renders the same single preview as a PDF (REST only). Does not save, send or share.',
+			'Renders a PDF preview with a complete sender address (REST only). Does not save, send or share.',
 		method: 'POST',
 		path: '/properties/{id}/letters/preview/pdf',
 		scope: 'read',
@@ -301,7 +302,8 @@ export const propertyOperations: Operation[] = [
 		restOnly: true,
 		input: previewInput,
 		async run(context, input) {
-			const { letter } = await preview(context, input);
+			const { letter, complete } = await preview(context, input);
+			if (!complete) invalid('Complete the sender address in the profile before rendering a PDF.');
 			const { renderLetter, pdfResponse } = await import('../pdf');
 			return pdfResponse(await renderLetter(letter), 'Brief.pdf');
 		}

@@ -294,7 +294,7 @@ describe('property correspondence', () => {
 			]) {
 				await expect(call(name, {}, caller)).rejects.toMatchObject({ status: 403 });
 			}
-			if (name.startsWith('delete') || name === 'save_letter_template')
+			if (name.startsWith('delete') || name === 'save_letter_template' || name === 'update_loan')
 				expect(listTools(writer).find((t) => t.name === name)?.annotations.destructiveHint).toBe(
 					true
 				);

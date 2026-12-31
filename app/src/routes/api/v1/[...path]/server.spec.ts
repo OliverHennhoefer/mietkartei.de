@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { updateLandlord } from '#lib/server/accounts.ts';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { storeDocument } from '#lib/server/documents.ts';
@@ -7,6 +8,7 @@ import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-
 import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
 import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import {
+	address,
 	contextA,
 	contextB,
 	memoryStorage,
@@ -303,7 +305,13 @@ describe('/api/v1/properties/{id}', () => {
 			body: '{{Anrede}}\n\nBitte melden Sie die Zählerstände.'
 		});
 		const preview = await call(`${base}/letters/preview`, { method: 'POST', body });
-		expect(preview.body.data).toMatchObject({ leaseId, version: expect.any(String) });
+		expect(preview.body.data).toMatchObject({
+			leaseId,
+			version: expect.any(String),
+			complete: false
+		});
+		expect((await call(`${base}/letters/preview/pdf`, { method: 'POST', body })).status).toBe(400);
+		await updateLandlord(db, contextA, { ...address, landlordName: 'Vera Vermieterin' });
 		const rendered = await call(`${base}/letters/preview/pdf`, { method: 'POST', body });
 		expect(rendered.headers.get('content-type')).toBe('application/pdf');
 		expect(await pdfText(rendered.body)).toContain('Zählerstände');
