@@ -48,6 +48,7 @@ export function listTools(caller: ApiCaller) {
 			name: operation.name,
 			description: operation.description,
 			inputSchema: operation.input,
+			...(operation.outputSchema && { outputSchema: operation.outputSchema }),
 			annotations: {
 				readOnlyHint: operation.readOnly,
 				destructiveHint: operation.destructive ?? false,

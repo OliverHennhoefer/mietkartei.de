@@ -134,6 +134,33 @@ describe('/api/v1', () => {
 		);
 	});
 
+	it('publishes the guaranteed result fields and identifies newly created records', async () => {
+		const key = await writeKey();
+		const { body } = await call('', { key });
+		expect(body.operations).toContainEqual(
+			expect.objectContaining({
+				tool: 'create_service_provider',
+				outputSchema: expect.objectContaining({ required: ['ok', 'id'] })
+			})
+		);
+		const created = await call('/service-providers', {
+			key,
+			method: 'POST',
+			body: JSON.stringify({ name: 'Firma' })
+		});
+		expect(created.body.data).toEqual({ ok: true, id: expect.any(String), created: 'Firma' });
+		const { id } = created.body.data;
+		expect(
+			(
+				await call('/service-providers/' + id, {
+					key,
+					method: 'POST',
+					body: JSON.stringify({ phone: '030 1' })
+				})
+			).body.data
+		).toEqual({ ok: true, id });
+	});
+
 	it('answers an operation with the data of the key’s account', async () => {
 		const { unitId, propertyId } = await seedUnit(db, 'a');
 		const leaseId = await seedLease(db, 'a', unitId);
