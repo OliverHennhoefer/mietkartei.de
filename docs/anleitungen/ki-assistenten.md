@@ -117,7 +117,8 @@ Mit `get_account_settings` liest du den Absender und die persönlichen Einstellu
 - Belege, Kostenarten, Umlageschlüssel und Abrechnungskreise pflegen, die Betriebskostenabrechnung erstellen, freigeben und die Zustellung eintragen,
 - Hausgeldabrechnungen, Zähler und Zählerstände, Versicherungen, AfA, Schuldzinsen und Finanzierung erfassen,
 - Ausgaben, Aufgaben und Dienstleister anlegen, ändern und löschen,
-- [Terminvergaben](#terminvergabe) anlegen und Zeitfenster hinzufügen,
+- [Terminvergaben](#terminvergabe) planen und verwalten, Aushänge bearbeiten und Buchungen stornieren,
+- [Übergabeprotokolle](#ubergabeprotokolle) zum Einzug oder Auszug mit Fotos und Zählerständen anlegen, bearbeiten und löschen,
 - Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
@@ -133,7 +134,7 @@ Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei.
 
 Passt ein offener Bankumsatz zum Rückstand, stoppt mietkartei die Zahlungserinnerung oder Mahnung auch über die API. [Prüfe den Eingang im Mietkonto](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung). Nur dort kannst du begründen, warum du das Schreiben trotz offener Treffer erstellst.
 
-Der Assistent kann [Übergabeprotokolle](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe) zum Mietvertrag lesen. Anlegen und bearbeiten kannst du sie nur in der App. Passwort, zweiter Faktor, Inhaberwechsel, Abo, Bankverbindung und das Einspielen einer Sicherung bleiben in der App.
+Passwort, zweiter Faktor, Inhaberwechsel, Abo, das Einrichten des Bankabrufs und das Einspielen einer Sicherung bleiben in der App.
 
 Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Bei allem anderen schaut der Assistent nach einem Fehler besser erst nach, ob der Eintrag schon da ist. Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
 
@@ -159,6 +160,68 @@ Mit Leserechten kann der Assistent nachsehen, welche Termine noch frei sind. Sta
 - **Belegung prüfen** mit `get_appointment` oder `GET /api/v1/appointments/{id}`. Mit `date` fragst du die Zeitfenster für einen einzelnen Tag ab.
 - **Terminvergabe anlegen** mit `create_appointment` oder `POST /api/v1/appointments`. Gib mindestens den Titel (`title`) an. Die Antwort enthält die `id` für die weiteren Aufrufe.
 - **Zeitfenster hinzufügen** mit `add_appointment_slots` oder `POST /api/v1/appointments/{id}/slots`. Gib den Tag (`date`), Beginn und Ende (`from` und `to` in Berliner Ortszeit), die Dauer je Termin (`minutes`) und die Plätze je Termin (`capacity`) an. Bereits vorhandene Startzeiten überspringt mietkartei.
+
+Die folgenden Pfade beginnen jeweils mit `/api/v1/appointments/{id}`. Änderungen gehen per `POST` an den angegebenen Pfad.
+
+| Vorhaben | MCP-Werkzeug | Pfad nach der Id |
+| --- | --- | --- |
+| Öffentliche Angaben ändern | `update_appointment` | kein Zusatz |
+| Mehrere Tage oder Pausen planen | `plan_appointment_slots` | `/slots/plan` |
+| Freies Zeitfenster löschen | `delete_appointment_slot` | `/slots/delete` |
+| Buchung stornieren | `cancel_appointment_booking` | `/bookings/cancel` |
+| Link und QR-Code ersetzen | `rotate_appointment_link` | `/link/rotate` |
+| Buchungslink sperren | `revoke_appointment_link` | `/link/revoke` |
+| Text des Aushangs ersetzen | `update_appointment_notice` | `/notice` |
+| Eigenen Text verwerfen | `reset_appointment_notice` | `/notice/reset` |
+| Terminvergabe abschließen | `close_appointment` | `/close` |
+| Terminvergabe löschen | `delete_appointment` | `/delete` |
+
+Beim Ändern bleiben ausgelassene Angaben erhalten. Mit `clearProperty=true`, `clearContact=true` oder `clearNote=true` entfernst du den Objektbezug, die Kontaktangabe oder den Hinweis.
+
+So planst du mit `POST /api/v1/appointments/{id}/slots/plan` zwei Vormittage mit jeweils vier Terminen. Bei MCP gibst du zusätzlich die `id` der Terminvergabe an.
+
+```json
+{
+  "minutes": 15,
+  "capacity": 1,
+  "windows": [
+    { "date": "2027-05-10", "from": "09:00", "to": "10:00" },
+    { "date": "2027-05-11", "from": "09:00", "to": "10:00" }
+  ]
+}
+```
+
+Der Plan überspringt Überschneidungen mit bestehenden Terminen. Wenn `linkRotated` den Wert `true` hat, ist der bisherige Buchungslink abgelaufen. Rufe den neuen Link ab und ersetze den Aushang. Bei gesperrtem Link bleiben Buchungen bestehen. Gäste können noch absagen. Zum Buchen oder Verlegen brauchen sie wieder einen aktiven Link.
+
+Den Text des Aushangs liest du mit `get_appointment` und `includeNoticeText=true`. Der neue `text` ersetzt alle Absätze. Trenne sie durch eine Leerzeile. Titel, QR-Code und Buchungsseite bleiben dabei unverändert. `GET /api/v1/appointments/{id}/notice/pdf` lädt den Aushang als PDF herunter. Bei aktivem Link enthält er die Buchungsadresse und den QR-Code.
+
+**Informiere die Gäste selbst.** Die Änderungen lösen keine E-Mail aus. Eine Stornierung mit der `bookingId` aus `slots[].booked[].id` löscht sofort die Gästedaten dieser Buchung und gibt den Platz frei. Ein Zeitfenster kannst du mit seiner `slotId` aus `slots[].id` erst löschen, wenn es keine Buchungen mehr hat. Abschließen sperrt alle Links dauerhaft und erhält die Buchungen zur Dokumentation. Löschen entfernt die gesamte Terminvergabe samt Zeitfenstern, Buchungen und Gästedaten.
+
+## Übergabeprotokolle
+
+„Zeig mir die Räume aus dem Einzugsprotokoll und die Zähler, die am Auszugstag zur Wohnung gehören. Ich sage dir dann, was wir vor Ort festgestellt haben.“
+
+Mit `get_handover` oder `GET /api/v1/leases/{id}/handovers/{kind}` prüfst du ein [Übergabeprotokoll](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe). Die `id` gehört zum Mietvertrag, `kind` ist `move_in` für den Einzug oder `move_out` für den Auszug. Ohne gespeichertes Protokoll ist `protocol` leer (`null`). Mit `date` fragst du die Zähler für einen bestimmten Tag ab. Prüfe Raum- und Schlüsselvorschläge (`suggestions`) und zeitnahe Zählerstände (`nearby`) vor Ort. Unter `conflicts` findest du Abweichungen zwischen gespeichertem Protokoll und Zählerständen am selben Tag.
+
+Zum Speichern brauchst du Schreibrechte. Sende die Angaben mit `save_handover` oder per `POST` an denselben Pfad. Für ein neues Protokoll sind Tag und Räume erforderlich. Gib für jeden Raum den beobachteten Zustand an, also in Ordnung (`good`), abgenutzt (`worn`) oder beschädigt (`damaged`). So sieht ein Beispiel für den REST-Aufruf aus. Ersetze die Zähler-Id durch die passende `id` aus `meters`.
+
+```json
+{
+  "date": "2026-03-31",
+  "rooms": [
+    { "name": "Flur", "condition": "good" },
+    { "name": "Bad", "condition": "damaged", "note": "Sprung im Waschbecken" }
+  ],
+  "keys": [{ "label": "Haustür", "count": 2 }],
+  "readings": [{ "meterId": "…", "value": 54.125 }]
+}
+```
+
+Bei Änderungen bleiben ausgelassene Angaben erhalten. Jede mitgeschickte Liste ersetzt die bisherige vollständig. `clearAttendees=true` entfernt die Anwesenden, `clearNotes=true` die Bemerkungen. Neue Messwerte speichert mietkartei auch am Zähler. Bei einem anderen Datum musst du die Stände für diesen Tag neu angeben oder mit `readings: []` aus dem Protokoll entfernen. Bereits am Zähler gespeicherte Werte bleiben erhalten.
+
+Die Antwort auf das Speichern enthält die `handoverId`. Übergib sie zusammen mit der `leaseId` an `upload_document_content` oder beim [Dokumentenupload](#dokumente-hochladen), um Fotos im Format JPEG, PNG oder WebP anzuhängen. `get_handover` liefert die Dokument-Ids unter `photos`.
+
+Das Protokoll zum Ausdrucken und Unterschreiben erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. Es wird weder verschickt noch unterschrieben. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
 
 ## REST-API
 
@@ -286,6 +349,7 @@ Alle weiteren Felder sind freiwillig:
 
 - `name`: der Name in mietkartei, sonst der Dateiname. Die Dateiendung bleibt erhalten.
 - `propertyId`, `unitId`, `leaseId`, `tenantId`, `costItemId`, `expenseId`: wozu das Dokument gehört, also Objekt, Einheit, Mietvertrag, Mieter, Beleg der Betriebskosten oder Ausgabe. Die Ids liefern die übrigen Endpunkte, etwa `GET /api/v1/expenses`.
+- Für Fotos zum [Übergabeprotokoll](#ubergabeprotokolle) gibst du `handoverId` und `leaseId` an. Das Objekt ergibt sich aus dem Mietvertrag. Außer der passenden `propertyId` sind keine weiteren Zuordnungen möglich.
 - `requestId`: eine selbst gewählte UUID. Kommt dieselbe noch einmal, legt mietkartei die Datei nicht doppelt ab und antwortet mit dem Dokument vom ersten Mal. Für Paperless-ngx eignet sich eine UUID, die aus der Dokumentnummer abgeleitet ist (siehe Beispiel unten), dann bleibt auch ein zweiter Lauf des Skripts folgenlos. Eine `requestId` gilt für die ganze Installation: Zwei Konten können nicht dieselbe verwenden.
 
 Für mehrere Betriebskostenbelege desselben Objekts verwendest du statt `costItemId` das Feld `costItemIds`. Beim Upload per REST übermittelst du dafür je Beleg ein Textfeld mit demselben Namen, etwa `-F 'costItemIds=…' -F 'costItemIds=…'`. Bei `POST /api/v1/documents/{id}/links` und in den MCP-Werkzeugen `upload_document_content` und `assign_document` übergibst du eine Liste mit bis zu 100 verschiedenen IDs, etwa `{"costItemIds": ["id-heizung", "id-warmwasser"]}`.

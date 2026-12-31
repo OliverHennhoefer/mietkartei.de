@@ -40,6 +40,7 @@ import { isConflictError } from '../db/errors';
 import { documentResponse } from '../document-response';
 import {
 	documentLinkVersion,
+	handoverPhotoType,
 	MAX_DOCUMENT_ITEMS,
 	MAX_DOCUMENT_CATEGORY,
 	validDocumentCategory
@@ -412,6 +413,15 @@ const documentCategoryField = {
 	}
 };
 
+const handoverPhotoField = {
+	handoverId: {
+		type: 'string' as const,
+		maxLength: 64,
+		description:
+			'For a JPEG, PNG or WebP handover photo, pass the protocol id from get_handover and its leaseId. The lease supplies the property. No other links.'
+	}
+};
+
 function documentCategory(input: InputObject): string | null | undefined {
 	if (input.clearCategory && input.category !== undefined) {
 		invalid('Pass either "category" or "clearCategory", not both.');
@@ -438,6 +448,7 @@ function documentEntry(document: Document) {
 		propertyId: document.propertyId,
 		unitId: document.unitId,
 		leaseId: document.leaseId,
+		...(document.handoverId ? { handoverId: document.handoverId } : {}),
 		tenantId: document.tenantId,
 		costItemId: document.costItemId,
 		costItemIds: document.costItemIds,
@@ -504,6 +515,7 @@ const uploadDocument: Operation = {
 				'The name shown in the app; the file name if left out. The extension of the file is kept.'
 		},
 		...documentCategoryField,
+		...handoverPhotoField,
 		...documentWriteFields,
 		...requestId
 	}),
@@ -513,6 +525,26 @@ const uploadDocument: Operation = {
 		if (known) return documentEntry(known);
 		if (!file) invalid('Send the file in the multipart field "file".');
 		const category = documentCategory(input) ?? null;
+		const links = documentLinks(input);
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		const handoverId = input.handoverId as string | undefined;
+		if (handoverId) {
+			if (
+				!links.leaseId ||
+				links.unitId ||
+				links.tenantId ||
+				links.costItemId ||
+				links.costItemIds?.length ||
+				links.expenseId
+			) {
+				invalid('For a handover photo, pass only "leaseId" and optionally its "propertyId".');
+			}
+			const lease = await getLease(db, accountId, links.leaseId);
+			if (!lease || (links.propertyId && links.propertyId !== lease.property.id)) notFound('Lease');
+			links.propertyId = lease.property.id;
+			if (!handoverPhotoType(file.type, bytes))
+				invalid('A handover photo must be JPEG, PNG or WebP.');
+		}
 		let stored;
 		try {
 			stored = await storeDocument(db, auditContextOf(caller), {
@@ -520,8 +552,9 @@ const uploadDocument: Operation = {
 				name: documentName((input.name as string | undefined) ?? null, file.name),
 				category,
 				mimeType: file.type,
-				bytes: new Uint8Array(await file.arrayBuffer()),
-				links: documentLinks(input)
+				bytes,
+				handoverId,
+				links
 			});
 		} catch (error) {
 			// A retry that overlapped the first call: answer with what that call stored.
@@ -1945,6 +1978,7 @@ export const operations: Operation[] = [
 					description: 'The name shown in the app; the file name if left out.'
 				},
 				...documentCategoryField,
+				...handoverPhotoField,
 				...documentWriteFields,
 				...requestId
 			},

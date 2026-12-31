@@ -31,6 +31,8 @@ import { getProperty } from '../properties';
 import { listRentChanges } from '../rents';
 import { getServiceProvider } from '../service-providers';
 import { getTask } from '../tasks';
+import { appointmentFields, appointmentManagement } from './operations-appointments';
+import { handoverOperations } from './operations-handovers';
 import { ApiError } from './errors';
 import { heatingFields, unitAmountsField, validateHeatingFigures } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
@@ -1218,12 +1220,7 @@ const appointmentOperations: Operation[] = [
 		description:
 			'Creates a self-service appointment schedule (Terminvergabe), e.g. for maintenance or meter readings. The title, property address, contact and note are visible to guests. Use the returned id with add_appointment_slots.',
 		path: '/appointments',
-		fields: {
-			title: text('Title of the appointment schedule.', 120),
-			propertyId: id('property'),
-			contact: text('Public contact for questions.', 150),
-			note: text('Public instructions for guests.', 2000)
-		},
+		fields: appointmentFields,
 		required: ['title'],
 		route: '/fristen/termine',
 		action: 'create'
@@ -1486,5 +1483,7 @@ export const workflowOperations: Operation[] = [
 	...everydayOperations,
 	...bankOperations,
 	...appointmentOperations,
+	...appointmentManagement,
+	...handoverOperations,
 	...lettingOperations
 ];

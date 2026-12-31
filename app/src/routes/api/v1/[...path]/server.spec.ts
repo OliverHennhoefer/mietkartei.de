@@ -685,6 +685,8 @@ describe('/api/v1/documents', () => {
 		);
 		for (const path of [
 			'/api/v1/documents/{id}/file',
+			'/api/v1/appointments/{id}/notice/pdf',
+			'/api/v1/leases/{id}/handovers/{kind}/pdf',
 			'/api/v1/statements/{id}/leases/{leaseId}/pdf'
 		]) {
 			const download = body.operations.find(
@@ -693,6 +695,70 @@ describe('/api/v1/documents', () => {
 			expect(download).toBeDefined();
 			expect(download).not.toHaveProperty('tool');
 		}
+	});
+});
+
+describe('printable appointment notices and handovers', () => {
+	it('edits the notice, renders it with the active link and removes that link after revocation', async () => {
+		const post = { method: 'POST' as const, key: await writeKey() };
+		const created = await call('/appointments', {
+			...post,
+			body: JSON.stringify({ title: 'Heizungswartung' })
+		});
+		const route = `/appointments/${created.body.data.id}`;
+		const text = 'Bitte Zugang zum Heizraum freihalten.';
+		expect(
+			(await call(route + '/notice', { ...post, body: JSON.stringify({ text }) })).status
+		).toBe(200);
+		const detail = await call(route + '?includeNoticeText=true&includeBookingUrl=true');
+		const { bookingUrl } = detail.body.data;
+		expect(detail.body.data).toMatchObject({ noticeText: text, bookingUrl: expect.any(String) });
+		const pdf = await call(route + '/notice/pdf');
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		expect(pdf.headers.get('cache-control')).toBe('private, no-store');
+		const printed = await pdfText(pdf.body);
+		expect(printed).toContain(text);
+		expect(printed).toContain(bookingUrl);
+		expect((await call(route + '/link/revoke', post)).status).toBe(200);
+		const locked = await pdfText((await call(route + '/notice/pdf')).body);
+		expect(locked).toContain(text);
+		expect(locked).not.toContain(bookingUrl);
+	});
+
+	it('puts the protocol on the lease in the URL, attaches a photo and prints the selected kind only', async () => {
+		const { unitId, propertyId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId);
+		const route = `/leases/${leaseId}/handovers/move_in`;
+		const post = { method: 'POST' as const, key: await writeKey() };
+		const body = JSON.stringify({
+			id: 'ignored',
+			kind: 'move_out',
+			date: '2025-01-02',
+			rooms: [{ name: 'Balkon', condition: 'damaged', note: 'Riss im Boden' }]
+		});
+		expect((await call(route, { method: 'POST', body })).status).toBe(403);
+		const saved = await call(route, { ...post, body });
+		expect(saved.body.data).toMatchObject({ leaseId, kind: 'move_in' });
+		const { handoverId } = saved.body.data;
+		const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0x01])], 'Balkon.jpg', {
+			type: 'image/jpeg'
+		});
+		const uploaded = await call('/documents', {
+			...post,
+			body: upload({ leaseId, handoverId }, photo)
+		});
+		expect(uploaded.body.data).toMatchObject({ leaseId, propertyId, handoverId });
+		expect((await call(route + '?kind=move_out')).body.data).toMatchObject({
+			kind: 'move_in',
+			photos: [{ id: uploaded.body.data.id, name: 'Balkon.jpg' }]
+		});
+		const pdf = await call(route + '/pdf');
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		expect(pdf.headers.get('cache-control')).toBe('private, no-store');
+		expect(await pdfText(pdf.body)).toContain('Riss im Boden');
+		expect((await call(`/leases/${leaseId}/handovers/move_out/pdf`)).status).toBe(404);
+		expect((await call(route + '/delete', post)).status).toBe(200);
+		expect((await call(route + '/pdf')).status).toBe(404);
 	});
 });
 

@@ -1,5 +1,6 @@
 import { appointmentLinkStatus, appointmentShareLink } from '../appointment-links';
 import {
+	appointmentNoticeParagraphs,
 	appointmentSummary,
 	getAppointment,
 	listAppointments,
@@ -182,6 +183,10 @@ export const readOperations: Operation[] = [
 					description:
 						'Include guest names, contact details and notes per slot only when needed. Defaults to false.'
 				},
+				includeNoticeText: {
+					type: 'boolean',
+					description: 'Include the printable notice text without the QR code or booking URL.'
+				},
 				includeBookingUrl: {
 					type: 'boolean',
 					description:
@@ -211,6 +216,10 @@ export const readOperations: Operation[] = [
 				linkActive,
 				linkExpired,
 				bookingUrl,
+				hasCustomNotice: appointment.noticeText !== null,
+				noticeText: input.includeNoticeText
+					? appointmentNoticeParagraphs(appointment, slots, linkActive).join('\n\n')
+					: undefined,
 				slots: slots
 					.filter((slot) => !input.date || slot.startsAt.slice(0, 10) === input.date)
 					.map((slot) => ({
