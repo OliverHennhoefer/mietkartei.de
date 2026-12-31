@@ -14,6 +14,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const thisYear = Number(today().slice(0, 4));
 	const asked = Number(url.searchParams.get('jahr'));
 	const year = Number.isInteger(asked) && asked >= 2000 && asked <= thisYear ? asked : thisYear;
+	// A bookmarked year can have dropped out of the six shortcuts since New Year.
+	const years = Array.from({ length: 6 }, (_, index) => thisYear - index);
+	if (!years.includes(year)) years.push(year);
 	const [contraAccounts, properties, totals] = await Promise.all([
 		listContraAccounts(locals.db, accountId),
 		listProperties(locals.db, accountId, { archived: true }),
@@ -24,7 +27,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	return {
 		contraAccounts,
 		year,
-		years: Array.from({ length: 6 }, (_, index) => thisYear - index),
+		years,
 		totals: Object.fromEntries(
 			[...totals].map(([id, total]) => [id ?? 'none', total] as const)
 		) as Record<string, { amount: number; count: number }>,

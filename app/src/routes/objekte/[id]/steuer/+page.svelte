@@ -82,8 +82,11 @@
 	<p>
 		Die Steuerübersicht hilft dir beim Ausfüllen der Anlage V und beim Gespräch mit deinem
 		Steuerberater. Sie ist keine Steuerberatung und kennt nur, was in mietkartei gebucht ist.
-		Einnahmen und Ausgaben zählen grundsätzlich im Zahlungsjahr. Die Zeilen folgen dem Vordruck {FORM_YEAR};
-		in anderen Jahren können die Nummern abweichen.
+		Einnahmen und Ausgaben zählen grundsätzlich im Zahlungsjahr. Die Zeilennummern folgen dem
+		Vordruck {FORM_YEAR}.
+		{#if data.year !== FORM_YEAR}
+			<strong>Gleiche sie beim Übertragen mit der Anlage V {data.year} ab.</strong>
+		{/if}
 	</p>
 </Alert>
 
