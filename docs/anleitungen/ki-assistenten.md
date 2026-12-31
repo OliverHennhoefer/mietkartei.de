@@ -153,6 +153,8 @@ curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 
 `GET /api/v1` listet alle Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
 
+Bei Dienstleistern, Gegenkonten und Bankregeln enthält die Antwort auf eine Änderung immer `ok` und die `id` des betroffenen Eintrags. So kannst du etwa mit `POST /api/v1/contra-accounts` ein Gegenkonto anlegen und `data.id` direkt als `contraAccountId` für eine Bankregel verwenden. Unter `outputSchema` findest du die garantierten Antwortfelder dieser Endpunkte, auch in der Werkzeugliste von MCP.
+
 ### Miete und Stellplatz getrennt angeben
 
 Für eine Wohnung mit 650 € Kaltmiete und 50 € Garagenmiete gibst du `baseRent: 65000` und `parkingRent: 5000` an. Beim Lesen des Mietvertrags erhältst du dieselben Werte. Die gesamte Kaltmiete von 700 € steht in `baseRentIncludingParking`.

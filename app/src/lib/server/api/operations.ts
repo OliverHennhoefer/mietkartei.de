@@ -111,7 +111,7 @@ import { analysisOperations } from './operations-analysis';
 // account of the key's user; writes are audited under that user like a change on the page. The
 // writes defined here take a requestId, so a retry books nothing twice: a payment, a task, a cost
 // item, an expense, a meter reading, the assignment of a bank transaction and a document. All
-// other writes run the form action of their page (operations-records.ts, operations-workflows.ts),
+// other writes use a shared record command or run the form action of their page,
 // so that the API changes what the app changes, with the same checks. Account, settings, access,
 // subscription and the bank connection stay with the app.
 
@@ -150,6 +150,8 @@ export type Operation = {
 	/** The POST body is multipart/form-data: its text fields are the input, `file` the upload. */
 	multipart?: boolean;
 	input: InputSchema;
+	/** Guaranteed fields in the structured result. Additional domain fields are allowed. */
+	outputSchema?: Pick<InputSchema, 'type' | 'properties' | 'required'>;
 	run(context: ApiContext, input: InputObject): Promise<unknown>;
 };
 

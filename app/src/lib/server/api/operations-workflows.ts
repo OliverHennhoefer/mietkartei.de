@@ -7,8 +7,9 @@ import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
-import { listContraAccounts } from '../bank/contra-accounts';
-import { listRules } from '../bank/rules';
+import { getContraAccount } from '../bank/contra-accounts';
+import { getRule } from '../bank/rules';
+import { accounts, providers, rules } from '../commands/records';
 import {
 	allocationKeyKinds,
 	allocationKeyMeterKinds,
@@ -28,17 +29,23 @@ import { getCategory, getCostItem, getKey } from '../operating-costs';
 import { getMeter } from '../operating-costs/meters';
 import { getProperty } from '../properties';
 import { listRentChanges } from '../rents';
-import { listServiceProviders } from '../service-providers';
+import { getServiceProvider } from '../service-providers';
 import { getTask } from '../tasks';
 import { ApiError } from './errors';
 import { unitAmountsField } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
-import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
+import {
+	commandOperation,
+	pageOperation,
+	paramsFrom,
+	type ActionField,
+	type Input
+} from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
 // their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, general
-// appointments and the Neuvermietung. Every write runs the form action of the page that offers it.
+// appointments and the Neuvermietung. Writes share commands or form actions with the web pages.
 
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
 const ALL = 'Send every field the record should keep: fields left out are emptied.';
@@ -950,9 +957,9 @@ const taskFields: Record<string, ActionField> = {
 };
 
 const providerFields: Record<string, ActionField> = {
-	name: text('Name of the firm or person.'),
-	service: text('What they do, e.g. "Heizungswartung".'),
-	phone: text('Phone.', 50),
+	name: text('Name of the firm or person.', 120),
+	service: text('What they do, e.g. "Heizungswartung".', 80),
+	phone: text('Phone.', 40),
 	email: text('E-mail.', 254),
 	note: text('Note.', 2000)
 };
@@ -1028,39 +1035,32 @@ const everydayOperations: Operation[] = [
 		route: '/aufgaben',
 		action: 'delete'
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'create_service_provider',
 		description: 'Records a Dienstleister (craftsman, service firm).',
 		path: '/service-providers',
 		fields: providerFields,
 		required: ['name'],
-		route: '/dienstleister',
-		action: 'create'
+		command: providers.create
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'update_service_provider',
 		description: `Changes a Dienstleister. ${KEEP}`,
 		path: '/service-providers/{id}',
 		fields: { id: id('Dienstleister'), ...providerFields },
 		required: ['id'],
-		paramFields: [],
-		route: '/dienstleister',
-		action: 'update',
-		current: async ({ db, caller }, input) =>
-			(await listServiceProviders(db, caller.user.accountId)).find(
-				(provider) => provider.id === input.id
-			)
+		command: providers.update,
+		current: ({ db, caller }, input) =>
+			getServiceProvider(db, caller.user.accountId, String(input.id))
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'delete_service_provider',
 		description: 'Deletes a Dienstleister; tasks and expenses keep their record without the name.',
 		path: '/service-providers/{id}/delete',
 		destructive: true,
 		fields: { id: id('Dienstleister') },
 		required: ['id'],
-		paramFields: [],
-		route: '/dienstleister',
-		action: 'delete'
+		command: providers.delete
 	})
 ];
 
@@ -1129,83 +1129,70 @@ const bankOperations: Operation[] = [
 		route: '/bank',
 		action: 'reopen'
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'create_contra_account',
 		description: 'Creates a contra account (Gegenkonto) for bookings that are no rent.',
 		path: '/contra-accounts',
 		fields: contraAccountFields,
 		required: ['name', 'kind'],
-		route: '/bank/gegenkonten',
-		action: 'create'
+		command: accounts.create
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'update_contra_account',
 		description: `Changes a contra account. ${KEEP}`,
 		path: '/contra-accounts/{id}',
 		fields: { id: id('contra account'), ...contraAccountFields },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/gegenkonten',
-		action: 'update',
-		current: async ({ db, caller }, input) =>
-			(await listContraAccounts(db, caller.user.accountId)).find((row) => row.id === input.id)
+		command: accounts.update,
+		current: ({ db, caller }, input) =>
+			getContraAccount(db, caller.user.accountId, String(input.id))
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'delete_contra_account',
-		description: 'Deletes a contra account nothing is booked on.',
+		description: 'Deletes a contra account. Existing bookings lose their link to it.',
 		path: '/contra-accounts/{id}/delete',
 		destructive: true,
 		fields: { id: id('contra account') },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/gegenkonten',
-		action: 'delete'
+		command: accounts.delete
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'create_bank_rule',
 		description:
 			'Creates a rule for transactions whose field contains the pattern. Pass either leaseId for incoming rent or contraAccountId. Confirmed rules book matching transactions automatically.',
 		path: '/bank-rules',
 		fields: ruleFields,
 		required: ['name', 'field', 'pattern'],
-		route: '/bank/regeln',
-		action: 'create',
+		command: rules.create,
 		extraForm: ruleTarget
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'confirm_bank_rule',
 		description: 'Confirms a suggested rule, so it assigns without asking.',
 		path: '/bank-rules/{id}/confirm',
 		fields: { id: id('rule') },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/regeln',
-		action: 'confirm'
+		command: rules.confirm
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'update_bank_rule',
 		description: `Changes a bank rule. A new leaseId or contraAccountId replaces the previous target. Confirmed rules book matching transactions automatically. ${KEEP}`,
 		path: '/bank-rules/{id}',
 		fields: { id: id('rule'), ...ruleFields },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/regeln',
-		action: 'update',
-		current: async ({ db, caller }, input) =>
-			(await listRules(db, caller.user.accountId)).find((rule) => rule.id === input.id),
+		command: rules.update,
+		current: ({ db, caller }, input) => getRule(db, caller.user.accountId, String(input.id)),
 		exclusive: ['leaseId', 'contraAccountId'],
 		extraForm: ruleTarget
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'delete_bank_rule',
 		description: 'Deletes a bank rule.',
 		path: '/bank-rules/{id}/delete',
 		destructive: true,
 		fields: { id: id('rule') },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/regeln',
-		action: 'delete'
+		command: rules.delete
 	})
 ];
 

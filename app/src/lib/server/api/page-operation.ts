@@ -2,7 +2,8 @@ import type { ApiKeyScope } from '../db/schema';
 import { ApiError } from './errors';
 import { schema, type Field, type InputObject } from './input';
 import type { ApiContext, Operation } from './operations';
-import { runPageAction, type FormValue, type PageActionResult } from './page-actions';
+import type { RecordCommand } from '../commands/records';
+import { formDataOf, runPageAction, type FormValue, type PageActionResult } from './page-actions';
 
 // Builds an operation that runs a page's form action (see page-actions.ts). The tool's input
 // fields are the form's fields under the same names; only amounts differ: the tool takes integer
@@ -25,7 +26,7 @@ export type ActionField = Field & {
 	skip?: true;
 };
 
-export type PageOperationSpec = {
+type FormSpec = {
 	name: string;
 	description: string;
 	/** The REST path below /api/v1; `{id}` is filled from the input field `id`. */
@@ -34,13 +35,6 @@ export type PageOperationSpec = {
 	destructive?: boolean;
 	fields: Record<string, ActionField>;
 	required?: string[];
-	/** The page's route id and action, e.g. `/vertraege/[id]/kaution` and `add`. */
-	route: string;
-	action: string;
-	/** The route parameters; by default `id` from the input. */
-	params?: (context: ApiContext, input: Input) => Promise<Record<string, string>>;
-	/** Input fields that only fill route parameters and are not sent with the form. */
-	paramFields?: string[];
 	/**
 	 * For a change of a whole record: its current values, as the tool's input would give them,
 	 * so fields left out keep their value. Undefined when the record does not exist.
@@ -55,6 +49,16 @@ export type PageOperationSpec = {
 	keep?: string[];
 	/** Form fields built from the input, e.g. `scope=property:<id>` from propertyId. */
 	extraForm?: (input: Input) => Record<string, FormValue | undefined>;
+};
+
+export type PageOperationSpec = FormSpec & {
+	/** The page's route id and action, e.g. `/vertraege/[id]/kaution` and `add`. */
+	route: string;
+	action: string;
+	/** The route parameters; by default `id` from the input. */
+	params?: (context: ApiContext, input: Input) => Promise<Record<string, string>>;
+	/** Input fields that only fill route parameters and are not sent with the form. */
+	paramFields?: string[];
 	/** The answer; by default the id of what the action created or changed. */
 	result?: (
 		context: ApiContext,
@@ -106,7 +110,7 @@ function notFound(): never {
 	throw new ApiError(404, 'not_found', 'Not found.');
 }
 
-export function pageOperation(spec: PageOperationSpec): Operation {
+function contract(spec: FormSpec): Omit<Operation, 'run'> {
 	const properties = Object.fromEntries(
 		Object.entries(spec.fields).map(([name, field]) => {
 			const { money, list, as, on, off, skip, ...plain } = field;
@@ -114,7 +118,7 @@ export function pageOperation(spec: PageOperationSpec): Operation {
 			return [name, plain as Field];
 		})
 	);
-	const paramFields = new Set(spec.paramFields ?? ['id']);
+
 	return {
 		name: spec.name,
 		description: spec.description,
@@ -123,7 +127,66 @@ export function pageOperation(spec: PageOperationSpec): Operation {
 		scope: spec.scope ?? 'write',
 		readOnly: false,
 		destructive: spec.destructive,
-		input: schema(properties, spec.required ?? []),
+		input: schema(properties, spec.required ?? [])
+	};
+}
+
+async function formFor(spec: FormSpec, context: ApiContext, input: Input, omit: string[] = []) {
+	const paramFields = new Set(omit);
+	let values: Record<string, unknown> = input;
+	if (spec.current) {
+		const current = await spec.current(context, input);
+		if (!current) notFound();
+		const kept = new Set([...Object.keys(spec.fields), ...(spec.keep ?? [])]);
+		const exclusive = spec.exclusive ?? [];
+		if (exclusive.some((name) => input[name] !== undefined)) {
+			for (const name of exclusive) kept.delete(name);
+		}
+		values = {
+			...Object.fromEntries(Object.entries(current).filter(([name]) => kept.has(name))),
+			...input
+		};
+	}
+	const form: Record<string, FormValue | undefined> = {};
+	for (const [name, value] of Object.entries(values)) {
+		const field = spec.fields[name];
+		if (paramFields.has(name) || field?.skip) continue;
+		form[field?.as ?? name] = formValue(field, value);
+	}
+	Object.assign(form, spec.extraForm?.(values as Input));
+
+	return form;
+}
+
+/** Commands answer with an explicit record id. Only the web adapter follows redirects. */
+export function commandOperation(spec: FormSpec & { command: RecordCommand }): Operation {
+	return {
+		...contract(spec),
+		outputSchema: {
+			type: 'object',
+			properties: {
+				ok: { type: 'boolean', description: 'The command succeeded.' },
+				id: { type: 'string', description: 'The id of the affected record.' }
+			},
+			required: ['ok', 'id']
+		},
+		async run(context, input) {
+			const form = await formFor(spec, context, input);
+			const { accountId, id: userId } = context.caller.user;
+			const result = await spec.command(context.db, { accountId, userId }, formDataOf(form));
+			if (result.ok) return result;
+			if ('missing' in result) throw new ApiError(404, 'not_found', result.missing);
+			const message = Object.entries(result.errors)
+				.map(([field, text]) => `${field}: ${text}`)
+				.join(' ');
+			throw new ApiError(400, 'refused', message);
+		}
+	};
+}
+
+export function pageOperation(spec: PageOperationSpec): Operation {
+	return {
+		...contract(spec),
 		pageAction: { route: spec.route, action: spec.action },
 		async run(context, input) {
 			const params = spec.params
@@ -131,27 +194,7 @@ export function pageOperation(spec: PageOperationSpec): Operation {
 				: input.id !== undefined
 					? { id: String(input.id) }
 					: {};
-			let values: Record<string, unknown> = input;
-			if (spec.current) {
-				const current = await spec.current(context, input);
-				if (!current) notFound();
-				const kept = new Set([...Object.keys(spec.fields), ...(spec.keep ?? [])]);
-				const exclusive = spec.exclusive ?? [];
-				if (exclusive.some((name) => input[name] !== undefined)) {
-					for (const name of exclusive) kept.delete(name);
-				}
-				values = {
-					...Object.fromEntries(Object.entries(current).filter(([name]) => kept.has(name))),
-					...input
-				};
-			}
-			const form: Record<string, FormValue | undefined> = {};
-			for (const [name, value] of Object.entries(values)) {
-				const field = spec.fields[name];
-				if (paramFields.has(name) || field?.skip) continue;
-				form[field?.as ?? name] = formValue(field, value);
-			}
-			Object.assign(form, spec.extraForm?.(values as Input));
+			const form = await formFor(spec, context, input, spec.paramFields ?? ['id']);
 			const outcome = await runPageAction(context.db, context.caller, context.origin, {
 				route: spec.route,
 				action: spec.action,
