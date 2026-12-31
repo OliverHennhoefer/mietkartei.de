@@ -451,6 +451,47 @@ describe('cost items', () => {
 		]);
 	});
 
+	it('preserves the original when detaching, moving or deleting any of its items', async () => {
+		const other = await seedUnit(db, 'a');
+		const first = await create(contextA);
+		const second = await create(contextA);
+		const third = await create(contextA);
+		const fourth = await create(contextA);
+		const saved = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Gas.pdf',
+				mimeType: 'application/pdf',
+				bytes: new TextEncoder().encode('%PDF-1.4'),
+				links: { propertyId, costItemIds: [first, second, third, fourth] }
+			},
+			{ storage }
+		);
+		if (!saved.ok) throw new Error(saved.reason);
+		for (const id of [first, second, third, fourth])
+			expect((await getCostItem(db, 'a', id))!.receipts).toMatchObject([
+				{ id: saved.id, multipleItems: true }
+			]);
+		expect(await deleteCostItem(db, contextA, second)).toBe('deleted');
+		expect(
+			await updateCostItem(db, contextA, first, input({ propertyId: other.propertyId }))
+		).toEqual({ ok: true });
+		expect((await getCostItem(db, 'a', first))!.receipts).toEqual([]);
+		const current = (await getDocument(db, 'a', saved.id))!;
+		expect(current.propertyId).toBe(propertyId);
+		expect(current.costItemIds).toEqual([third, fourth].sort());
+		await deleteCostItem(db, contextA, current.costItemId!);
+		const last = current.costItemIds[1];
+		expect(await getDocument(db, 'a', saved.id)).toMatchObject({
+			costItemId: last,
+			costItemIds: [last]
+		});
+		expect(await integrityProblems(db)).toEqual([]);
+		await deleteCostItem(db, contextA, last);
+		expect(await getDocument(db, 'a', saved.id)).toBeUndefined();
+	});
+
 	it('moves its receipts along when it moves to another property', async () => {
 		const other = await seedUnit(db, 'a', { propertyName: 'Anderes Haus' });
 		const id = await create(contextA);
