@@ -1,4 +1,4 @@
-import { and, asc, count, eq, lte, max } from 'drizzle-orm';
+import { and, asc, count, eq, exists, lte, max, sql } from 'drizzle-orm';
 import { dayOf, type IsoDate } from '../../dates';
 import { formatIban } from '../../domain/bank-matching';
 import type { BankAccountInput, BankDetails } from '../../forms/bank';
@@ -151,16 +151,36 @@ export async function createBankAccount(
 	return { ok: true, id };
 }
 
+/** When the API changes a manual account, a pending or active connection must not be
+ * modified or removed. Check inside the batch too. Copying a row onto its own primary
+ * key aborts the batch if a connection was added since the check. */
+function manualAccountGuard(db: Database, accountId: string, id: string) {
+	const connection = db
+		.select({ one: sql`1` })
+		.from(bankConnections)
+		.where(and(eq(bankConnections.accountId, accountId), eq(bankConnections.bankAccountId, id)));
+	return db.insert(bankAccounts).select(
+		db
+			.select()
+			.from(bankAccounts)
+			.where(
+				and(eq(bankAccounts.accountId, accountId), eq(bankAccounts.id, id), exists(connection))
+			)
+	);
+}
+
 /** Update the beneficiary and bookkeeping number without changing existing letters. */
 export async function updateBankDetails(
 	db: Database,
 	context: AuditContext,
 	bankAccountId: string,
-	{ ledgerNumber, holder }: BankDetails
+	{ ledgerNumber, holder }: Partial<BankDetails>,
+	options: { manualOnly?: boolean } = {}
 ): Promise<boolean> {
 	const account = await getBankAccount(db, context.accountId, bankAccountId);
 	if (!account) return false;
 	await runBatch(db, [
+		...(options.manualOnly ? [manualAccountGuard(db, context.accountId, bankAccountId)] : []),
 		db
 			.update(bankAccounts)
 			.set({ ledgerNumber, holder })
@@ -173,7 +193,7 @@ export async function updateBankDetails(
 			'bankAccount',
 			bankAccountId,
 			'update',
-			holder !== undefined && holder !== account.holder
+			holder !== undefined && (holder !== account.holder || ledgerNumber === undefined)
 				? `Kontoinhaber der Bankverbindung „${account.name}“ geändert`
 				: ledgerNumber
 					? `Kontonummer der Bankverbindung „${account.name}“ auf ${ledgerNumber} gesetzt`
@@ -190,7 +210,8 @@ export async function updateBankDetails(
 export async function deleteBankAccount(
 	db: Database,
 	context: AuditContext,
-	bankAccountId: string
+	bankAccountId: string,
+	options: { manualOnly?: boolean } = {}
 ): Promise<'deleted' | 'in-use' | 'assigned' | 'missing'> {
 	const existing = await getBankAccount(db, context.accountId, bankAccountId);
 	if (!existing) return 'missing';
@@ -216,6 +237,7 @@ export async function deleteBankAccount(
 		);
 	if (matched.value > 0) return 'in-use';
 	await runBatch(db, [
+		...(options.manualOnly ? [manualAccountGuard(db, context.accountId, bankAccountId)] : []),
 		...deleteWithDependents(
 			db,
 			bankAccounts,
