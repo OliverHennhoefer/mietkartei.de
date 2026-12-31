@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedLease } from './seed';
+import { seedLease, seedRows } from './seed';
 
 // The documents feature: /dokumente (upload, list, filter, delete), the download route and the
 // Dokumente tab of a lease. Leases come from the seed; only the feature's own pages are driven.
@@ -162,4 +162,61 @@ test('answers an unknown document id on the download route with 404', async ({ p
 	const htmlResponse = await page.goto('/dokumente/does-not-exist/herunterladen');
 	expect(htmlResponse?.status()).toBe(404);
 	await expect(page.getByText('Dieses Dokument gibt es nicht.')).toBeVisible();
+});
+
+test('links a single invoice to multiple items and edits the links and category independently', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request);
+	const tag = crypto.randomUUID().slice(0, 8);
+	const {
+		ids: [categoryId]
+	} = await seedRows(page.request, 'costCategories', [{ name: `Wasser ${tag}` }]);
+	const {
+		ids: [allocationKeyId]
+	} = await seedRows(page.request, 'allocationKeys', [{ name: `Fläche ${tag}`, kind: 'area' }]);
+	const { ids } = await seedRows(
+		page.request,
+		'costItems',
+		[2025, 2026].map((year) => ({
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			description: `Wasser ${tag} ${year}`,
+			periodStart: `${year}-01-01`,
+			periodEnd: `${year}-12-31`,
+			amount: 12300
+		}))
+	);
+	const name = `Wasser-${tag}.pdf`;
+	await page.goto('/dokumente');
+	// The multi-select handles searches only after SvelteKit has hydrated the page.
+	await expect(page.locator('#svelte-announcer')).toBeAttached();
+	const upload = uploadForm(page);
+	await upload
+		.getByLabel('Datei')
+		.setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') });
+	await upload.getByRole('combobox', { name: 'Betriebskostenbelege' }).fill(`Wasser ${tag} 2025`);
+	await upload.getByRole('option', { name: new RegExp(`Wasser ${tag} 2025`) }).click();
+	await upload.getByRole('button', { name: 'Hochladen' }).click();
+	const row = rowOf(page, name);
+	const dialog = page.getByRole('dialog', { name });
+	await row.getByRole('link', { name, exact: true }).click();
+	await expect(upload.locator('input[name="costItemId"]')).toHaveCount(0);
+	await expect(dialog.locator('input[name="costItemId"]')).toHaveValue(ids[0]);
+	await dialog.getByRole('combobox', { name: 'Betriebskostenbelege' }).fill(`Wasser ${tag} 2026`);
+	await dialog.getByRole('option', { name: new RegExp(`Wasser ${tag} 2026`) }).click();
+	await dialog.getByLabel('Dokumentart (optional)').fill('Rechnung');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(row).toContainText('Rechnung');
+	for (const id of ids)
+		await expect(row.locator(`a[href="/betriebskosten/belege/${id}"]`)).toBeVisible();
+	await page.goto(`/dokumente?costItemId=${ids[1]}`);
+	await expect(page.locator('#svelte-announcer')).toBeAttached();
+	await row.getByRole('link', { name, exact: true }).click();
+	await expect(dialog.locator('input[name="costItemId"]')).toHaveCount(2);
+	await dialog.getByRole('button', { name: new RegExp(`Wasser ${tag} 2025.*entfernen`) }).click();
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(row.locator('a[href^="/betriebskosten/belege/"]')).toHaveCount(1);
+	await expect(row).toContainText('Rechnung');
 });

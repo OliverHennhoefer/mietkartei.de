@@ -13,7 +13,7 @@ import { readUnitAmounts } from '#lib/server/api/cost-item-amounts.ts';
 import { itemSource } from '#lib/server/association-import.ts';
 import { deleteDocument, type DocumentError } from '#lib/server/documents.ts';
 import {
-	costItemHistory,
+	costItemSuggestions,
 	costItemPayments,
 	deleteCostItem,
 	ensureDefaults,
@@ -30,6 +30,7 @@ import {
 	unlinkPayment,
 	updateCostItem
 } from '#lib/server/operating-costs.ts';
+import { listAssociationKeys } from '#lib/server/association-keys.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import { costItemFailure, itemPage, parseCostItemForm, storeReceipt } from '../save.server';
@@ -47,17 +48,27 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const accountId = requireAccount(locals);
 	await ensureDefaults(locals.db, accountId);
 	const item = await itemOf(locals, params.id);
-	const [properties, categories, keys, circles, history, payments, candidates, bankAccounts] =
-		await Promise.all([
-			listProperties(locals.db, accountId, { archived: true }),
-			listCategories(locals.db, accountId),
-			listKeys(locals.db, accountId),
-			listCircles(locals.db, accountId),
-			costItemHistory(locals.db, accountId),
-			costItemPayments(locals.db, accountId, item),
-			paymentCandidates(locals.db, accountId, item),
-			listBankAccounts(locals.db, accountId)
-		]);
+	const [
+		properties,
+		categories,
+		keys,
+		circles,
+		history,
+		associationKeys,
+		payments,
+		candidates,
+		bankAccounts
+	] = await Promise.all([
+		listProperties(locals.db, accountId, { archived: true }),
+		listCategories(locals.db, accountId),
+		listKeys(locals.db, accountId),
+		listCircles(locals.db, accountId),
+		costItemSuggestions(locals.db, accountId),
+		listAssociationKeys(locals.db, accountId),
+		costItemPayments(locals.db, accountId, item),
+		paymentCandidates(locals.db, accountId, item),
+		listBankAccounts(locals.db, accountId)
+	]);
 	const direct = item.keyKind === 'direct';
 	const units = direct ? await splitUnits(locals.db, accountId, item) : [];
 	const unitAmounts = direct ? await listUnitAmounts(locals.db, accountId, item.id) : [];
@@ -73,6 +84,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		keys,
 		circles,
 		history,
+		associationKeys,
 		units,
 		unitAmounts,
 		payments,
@@ -96,9 +108,14 @@ export const actions: Actions = {
 		if (amounts === null) {
 			return fail(400, { form: 'item' as const, ...costItemFailure('unknown-unit', values) });
 		}
-		const updated = await updateCostItem(locals.db, context, params.id, input, amounts);
+		const updated = await updateCostItem(locals.db, context, params.id, input, amounts, {
+			protectApproved: form.get('protectApproved') === '1'
+		});
 		if (!updated.ok) {
 			if (updated.reason === 'missing') error(404, costItemMessages.missing);
+			if (updated.reason === 'approved') {
+				error(409, 'Dieser Beleg gehört zu einer freigegebenen Betriebskostenabrechnung.');
+			}
 			return fail(400, { form: 'item' as const, ...costItemFailure(updated.reason, values) });
 		}
 		const receiptError = receipt
@@ -200,8 +217,12 @@ export const actions: Actions = {
 		const item = await itemOf(locals, params.id);
 		const documentId = (await request.formData()).get('documentId');
 		const receipt = item.receipts.find((candidate) => candidate.id === documentId);
-		if (!receipt || !(await deleteDocument(locals.db, auditContext(locals), receipt.id))) {
-			error(404, 'Diese Datei gibt es nicht.');
+		if (!receipt) error(404, 'Diese Datei gibt es nicht.');
+		if (
+			receipt.multipleItems ||
+			!(await deleteDocument(locals.db, auditContext(locals), receipt.id, { onlyItem: item.id }))
+		) {
+			error(409, 'Die Zuordnung dieser Datei hat sich geändert. Prüfe sie unter Dokumente.');
 		}
 		redirect(303, itemPage(item.id));
 	},

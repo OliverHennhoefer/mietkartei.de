@@ -39,7 +39,7 @@ import { bookViewing, createBookingLink, listViewingSlots } from '../viewings';
 import { handleMessage, listTools } from './mcp';
 import { operationByName, operations } from './operations';
 import { hasPageAction } from './page-actions';
-import { runOperation } from './request';
+import { readMultipartBody, runOperation } from './request';
 
 vi.mock(import('$app/env/private'), async (importOriginal) => ({
 	...(await importOriginal()),
@@ -229,7 +229,9 @@ describe('workflow tools', () => {
 
 	it('protects the exact cost item and its receipts once included in an approved statement', async () => {
 		const { propertyId } = ids;
+		const otherProperty = await seedUnit(db, 'a', { propertyName: 'Zweites Haus' });
 		const id = await seedCostItem(db, 'a', propertyId);
+		const sibling = await seedCostItem(db, 'a', propertyId);
 		const storage = memoryStorage();
 		const receipt = await storeDocument(
 			db,
@@ -238,7 +240,7 @@ describe('workflow tools', () => {
 				name: 'Bescheid.pdf',
 				mimeType: 'application/pdf',
 				bytes: new TextEncoder().encode('%PDF-1.4'),
-				links: { costItemId: id, propertyId }
+				links: { costItemIds: [id, sibling], propertyId }
 			},
 			{ storage }
 		);
@@ -258,7 +260,20 @@ describe('workflow tools', () => {
 			code: 'refused',
 			message: expect.stringContaining('freigegeben')
 		});
-		expect(await getCostItem(db, 'a', id)).toMatchObject({ receipts: [{ id: receipt.id }] });
+		await expect(
+			call('update_cost_item', { id, propertyId: otherProperty.propertyId, amount: 99999 })
+		).rejects.toMatchObject({
+			status: 409,
+			code: 'refused',
+			message: expect.stringContaining('freigegeben')
+		});
+		expect(await getCostItem(db, 'a', id)).toMatchObject({
+			propertyId,
+			receipts: [{ id: receipt.id, multipleItems: true }]
+		});
+		expect(await getCostItem(db, 'a', sibling)).toMatchObject({
+			receipts: [{ id: receipt.id, multipleItems: true }]
+		});
 		expect(await listAuditLog(db, 'a')).toEqual(before);
 		// The same period and property are not evidence of inclusion.
 		const later = await seedCostItem(db, 'a', propertyId);
@@ -659,6 +674,81 @@ describe('workflow tools', () => {
 });
 
 describe('document tools over MCP', () => {
+	it('uploads once, finds the second item and replaces all links without changing the category', async () => {
+		const { propertyId } = ids;
+		const a = await seedCostItem(db, 'a', propertyId);
+		const b = await seedCostItem(db, 'a', propertyId);
+		const c = await seedCostItem(db, 'a', propertyId);
+		for (const name of ['assign_document', 'upload_document_content']) {
+			expect(
+				listTools(writer).find((tool) => tool.name === name)!.inputSchema.properties.costItemIds
+			).toMatchObject({ type: 'array', items: { type: 'string' } });
+		}
+		const id = crypto.randomUUID();
+		const upload = {
+			requestId: id,
+			fileName: 'Gas.pdf',
+			mimeType: 'application/pdf',
+			contentBase64: btoa('%PDF-1.7'),
+			category: 'Rechnung',
+			costItemIds: [a, b]
+		};
+		const tool = (name: string, args: Record<string, unknown>) =>
+			handleMessage(db, writer, {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name, arguments: args }
+			});
+		const file = { id, category: 'Rechnung', costItemId: a, costItemIds: [a, b] };
+		expect(await tool('upload_document_content', upload)).toMatchObject({
+			result: { structuredContent: file }
+		});
+		expect(await call('upload_document_content', upload)).toMatchObject(file);
+		expect(await tool('list_documents', { costItemId: b })).toMatchObject({
+			result: { structuredContent: { items: [file] } }
+		});
+		expect(await tool('assign_document', { id, costItemIds: [b, c] })).toMatchObject({
+			result: {
+				structuredContent: { id, category: 'Rechnung', costItemId: b, costItemIds: [b, c] }
+			}
+		});
+		expect(await call('list_documents', { costItemId: a })).toEqual([]);
+		for (const bad of [
+			{ costItemIds: [a, a] },
+			{ costItemIds: [a, 1] },
+			{ costItemIds: [' '] },
+			{ costItemId: a, costItemIds: [b] },
+			{ costItemIds: Array(101).fill(a) }
+		]) {
+			await expect(call('assign_document', { id, ...bad })).rejects.toMatchObject({ status: 400 });
+		}
+		expect(await call('assign_document', { id, costItemId: c })).toMatchObject({
+			costItemId: c,
+			costItemIds: [c]
+		});
+		expect(await call('assign_document', { id, costItemIds: [] })).toMatchObject({
+			costItemId: null,
+			costItemIds: []
+		});
+		expect(await call('list_documents', { unassigned: true })).toMatchObject([{ id }]);
+	});
+
+	it('accepts repeated costItemIds in a REST multipart upload', async () => {
+		const a = await seedCostItem(db, 'a', ids.propertyId);
+		const b = await seedCostItem(db, 'a', ids.propertyId);
+		const form = new FormData();
+		form.set('file', new File(['%PDF-1.7'], 'Bescheid.pdf', { type: 'application/pdf' }));
+		form.append('costItemIds', a);
+		form.append('costItemIds', b);
+		const { fields, file } = await readMultipartBody(
+			new Request('http://localhost/api/v1/documents', { method: 'POST', body: form })
+		);
+		expect(
+			await runOperation(db, writer, operationByName.get('upload_document')!, fields, true, file)
+		).toMatchObject({ costItemIds: [a, b] });
+	});
+
 	it('upload a file as base64 and hand it back as an image', async () => {
 		const png =
 			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -960,6 +1050,11 @@ describe('more tools', () => {
 		expect(await listRules(db, 'a')).toMatchObject([
 			{ leaseId: ids.leaseId, contraAccountId: null, direction: 'incoming' }
 		]);
+		await call('update_bank_rule', { id, contraAccountId: account.id });
+		expect(await listRules(db, 'a')).toMatchObject([
+			{ leaseId: null, contraAccountId: account.id, direction: 'both' }
+		]);
+		await call('update_bank_rule', { id, leaseId: ids.leaseId });
 		await call('update_bank_rule', { id, contraAccountId: account.id, direction: 'incoming' });
 		await expect(call('update_bank_rule', { id, direction: 'invalid' })).rejects.toMatchObject({
 			status: 400

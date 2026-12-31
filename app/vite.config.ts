@@ -131,6 +131,10 @@ export default defineConfig({
 	},
 	test: {
 		globalSetup: ['./src/lib/server/testing-setup.ts'],
+		// Integration tests that seed the full eight-year demo or scan the source tree can exceed
+		// Vitest's 5 s default under V8 coverage on slower CI runners.
+		testTimeout: 20_000,
+		hookTimeout: 20_000,
 		expect: { requireAssertions: true },
 		// No test asks the public geocoder or release feed; unit tests pass their own fetch.
 		env: { GEOCODER_URL: 'off', UPDATE_CHECK_URL: 'off' },

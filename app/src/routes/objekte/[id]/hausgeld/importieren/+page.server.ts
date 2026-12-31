@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { parseAssociationImport } from '#lib/forms/association-import.ts';
+import { listAssociationKeys } from '#lib/server/association-keys.ts';
 import {
 	associationImportOptions,
 	associationReview,
@@ -21,12 +22,14 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	const { property } = await parent();
 	if (property.kind !== 'condominium') error(404, missing);
 	await ensureDefaults(locals.db, accountId);
-	const [options, review] = await Promise.all([
+	const [options, review, associationKeys] = await Promise.all([
 		associationImportOptions(locals.db, accountId, property.id),
-		associationReview(locals.db, accountId, property.id)
+		associationReview(locals.db, accountId, property.id),
+		listAssociationKeys(locals.db, accountId, property.id)
 	]);
 	return {
 		options,
+		associationKeys,
 		review,
 		maxBytes: MAX_DOCUMENT_BYTES
 	};

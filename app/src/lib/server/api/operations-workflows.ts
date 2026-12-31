@@ -488,7 +488,7 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'update_cost_item',
 		description:
-			'Changes a cost item (Beleg). Fields left out keep their value. Moving to a different property or leaving a direct key drops the previous unitAmounts.',
+			'Changes a cost item (Beleg). Fields left out keep their value. Moving to a different property or leaving a direct key drops the previous unitAmounts. Refused if any approved statement includes this item.',
 		path: '/cost-items/{id}',
 		destructive: true,
 		fields: { id: id('cost item'), ...costItemFields },
@@ -500,7 +500,7 @@ const costOperations: Operation[] = [
 			if ((values.taxRelief == null) !== (values.laborCost == null)) {
 				throw new ApiError(400, 'invalid_input', 'Pass "taxRelief" and "laborCost" together.');
 			}
-			return { unitAmounts: JSON.stringify(values.unitAmounts) };
+			return { unitAmounts: JSON.stringify(values.unitAmounts), protectApproved: '1' };
 		}
 	}),
 	pageOperation({
@@ -1176,12 +1176,18 @@ const bankOperations: Operation[] = [
 	}),
 	commandOperation({
 		name: 'update_bank_rule',
-		description: `Changes a bank rule. A new leaseId or contraAccountId replaces the previous target. Confirmed rules book matching transactions automatically. ${KEEP}`,
+		description: `Changes a bank rule. A new leaseId or contraAccountId replaces the previous target (switching from a lease rule to a contraAccountId defaults direction to "both" unless direction is given). Confirmed rules book matching transactions automatically. ${KEEP}`,
 		path: '/bank-rules/{id}',
 		fields: { id: id('rule'), ...ruleFields },
 		required: ['id'],
 		command: rules.update,
-		current: ({ db, caller }, input) => getRule(db, caller.user.accountId, String(input.id)),
+		current: async ({ db, caller }, input) => {
+			const rule = await getRule(db, caller.user.accountId, String(input.id));
+			if (!rule) return undefined;
+			return rule.leaseId && input.contraAccountId && input.direction === undefined
+				? { ...rule, direction: 'both' }
+				: rule;
+		},
 		exclusive: ['leaseId', 'contraAccountId'],
 		extraForm: ruleTarget
 	}),

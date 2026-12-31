@@ -1,6 +1,7 @@
 import {
 	documentLinkKeys,
 	MAX_DOCUMENT_CATEGORY,
+	MAX_DOCUMENT_ITEMS,
 	validDocumentCategory
 } from '../domain/documents';
 import {
@@ -124,9 +125,23 @@ export function parseDocumentFilter(params: URLSearchParams): DocumentFilter {
 	return filter;
 }
 
+export function parseDocumentItems(form: FormData) {
+	const ids = form
+		.getAll('costItemId')
+		.filter((value) => value !== '')
+		.map(idOf);
+	if (ids.length > MAX_DOCUMENT_ITEMS || ids.some((id) => !id) || new Set(ids).size !== ids.length)
+		return undefined;
+	return ids as string[];
+}
+
 /** The links the assign dialog sends; a select left at "Keine Verknüpfung" clears its link. */
 export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId' | 'equipmentId'> {
-	return Object.fromEntries(documentLinkKeys.map((key) => [key, idOf(form.get(key)) ?? null]));
+	return Object.fromEntries(
+		documentLinkKeys
+			.filter((key) => key !== 'costItemId')
+			.map((key) => [key, idOf(form.get(key)) ?? null])
+	);
 }
 
 /** The `documentId` a delete button sends, or undefined when it is missing or malformed. */
