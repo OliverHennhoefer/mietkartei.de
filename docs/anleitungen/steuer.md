@@ -169,3 +169,39 @@ Das Paket zeigt den aktuellen Stand. Bei einer erneuten Übergabe desselben Jahr
 ## Über die Schnittstelle
 
 KI-Assistenten und eigene Programme lesen die Steuerübersicht über die [Schnittstelle](ki-assistenten.md) mit `get_tax_overview`. Die Felder `usage` und `splits` erklären die Aufteilung, `maintenancePlans` enthält die Jahresbeträge und den Rest. Bei verteilten Erhaltungsaufwendungen steht in `line` der Text `§ 82b`, weil je nach Zahlungsjahr unterschiedliche Felder im Steuerformular infrage kommen.
+
+Mit Schreibrechten kannst du die Angaben auch ändern. Verwende bei MCP die Objekt-Id als `id`. Bei REST beginnen die folgenden Pfade mit `/api/v1/properties/{id}`. Zum Lesen dient `GET`, zum Ändern `POST`. Beträge sind ganze Eurocent, Anteile Prozentwerte.
+
+| Vorhaben | MCP-Werkzeug | Pfad nach der Objekt-Id |
+| --- | --- | --- |
+| Übersicht für `year` lesen | `get_tax_overview` | `/tax` |
+| Januarmieten prüfen | `list_january_rents` | `/tax/january-rents` |
+| Steuerjahr bestätigen oder zurücksetzen | `set_january_rent_year` | `/tax/january-rents` |
+| AfA ändern | `set_depreciation` | `/depreciation` |
+| Schuldzinsen erfassen | `set_loan_interest` | `/loan-interest` |
+| Eigennutzung anlegen oder ändern | `save_self_use` | `/tax/self-use` |
+| Eigennutzung löschen | `delete_self_use` | `/tax/self-use/delete` |
+| Vermietungsanteil des Objekts ändern | `set_rental_share` | `/tax/rental-share` |
+| Einzelne Kostenposition aufteilen | `set_tax_treatment` | `/tax/treatment` |
+
+**Januarmiete.** Prüfe zuerst die Vorschläge für das Steuerjahr `year`. Erst wenn du den Mietzeitraum geklärt hast, übernimmst du die `id` der Zahlung als `paymentId` und das vorgeschlagene Januarjahr als `january`. Mit `mode` gleich `confirm` bestätigst du die Zuordnung, mit `undo` nimmst du sie zurück. Bei einer aufgeteilten Überweisung gilt die Änderung für alle Teilbuchungen dieses Mietvertrags. Datum, Betrag und Mietkonto bleiben unverändert.
+
+**AfA und Zinsen.** Beim Ändern der AfA bleiben ausgelassene Werte erhalten. `clearDepreciation=true` entfernt Gebäudeanteil und AfA-Satz. Kaufdatum und Anschaffungskosten bleiben für die Auswertung gespeichert, bis du sie mit `clearAcquisitionDate=true` oder `clearAcquisitionCost=true` entfernst. Für die Zinsbescheinigung gibst du `year` und `loanInterest` an. Ein Betrag von null erfasst ausdrücklich null Euro. Mit `clearLoanInterest=true` entfernst du den Eintrag für dieses Jahr.
+
+**Eigennutzung.** Für einen neuen Zeitraum brauchst du `unitId` und `startDate`, bei einem abgeschlossenen Zeitraum auch `endDate`. Zum Ändern gibst du für dieselbe Einheit die zurückgegebene `periodId` mit. Sie steht auch in `selfUse[].id` der Übersicht. Mit `clearEndDate=true` lässt du das Ende wieder offen. Löschen entfernt den gesamten Zeitraum über alle betroffenen Jahre hinweg.
+
+**Aufteilung.** Mit `year` und `rentalShare` legst du den Anteil für gemeinsame Kosten fest. Zum Ändern einer einzelnen Position nimmst du aus `costSources` die `id` als `sourceId`. Als `kind` gibst du bei einer Entnahme aus der Erhaltungsrücklage `withdrawal` an, sonst `expense`. `clearRentalShare=true` stellt jeweils die automatische Aufteilung wieder her.
+
+Für die Dachreparatur aus dem Beispiel oben sendest du nach Prüfung der Voraussetzungen für § 82b EStDV folgende Angaben an `POST /api/v1/properties/{id}/tax/treatment`. Ersetze die Platzhalter durch die Ids des Objekts und der Reparatur.
+
+```json
+{
+  "year": 2025,
+  "kind": "expense",
+  "sourceId": "…",
+  "rentalShare": 60,
+  "maintenanceYears": 3
+}
+```
+
+Wähle immer das Zahlungsjahr als `year`. Änderungen gelten auch für Folgejahre. Ausgelassene Einstellungen bleiben erhalten. Mit `maintenanceEndYear` setzt du bei einem zulässigen vorzeitigen Restabzug das letzte Jahr, mit `clearMaintenanceEndYear=true` kehrst du zur regulären Laufzeit zurück. `clearMaintenanceYears=true` hebt die Verteilung ganz auf.

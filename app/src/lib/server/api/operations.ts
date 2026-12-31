@@ -1,3 +1,4 @@
+import { taxOperations } from './operations-tax';
 import { listRooms } from '../rooms';
 import { today } from '../../dates';
 import { suggestContraAccount, suggestLease } from '../../domain/bank-matching';
@@ -451,6 +452,7 @@ const uploadDocument: Operation = {
 };
 
 export const operations: Operation[] = [
+	...taxOperations,
 	{
 		name: 'list_properties',
 		description:

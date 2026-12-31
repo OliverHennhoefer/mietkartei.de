@@ -582,3 +582,29 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 		expect((await call(url(leaseId), { key: otherKey.key })).status).toBe(404);
 	});
 });
+
+it('edits private use and allocation by REST, with the property fixed by the path', async () => {
+	const { propertyId, unitId } = await seedUnit(db, 'a');
+	const route = `/properties/${propertyId}/tax`;
+	const post = { method: 'POST' as const, key: await writeKey() };
+	const body = JSON.stringify({ id: 'ignored', unitId, startDate: '2025-10-01' });
+	expect((await call(route + '/self-use', { method: 'POST', body })).status).toBe(403);
+	const created = await call(route + '/self-use', { ...post, body });
+	const { periodId } = created.body.data;
+	expect(
+		(
+			await call(route + '/rental-share', {
+				...post,
+				body: JSON.stringify({ year: 2025, rentalShare: 80 })
+			})
+		).status
+	).toBe(200);
+	expect((await call(route + '?year=2025')).body.data).toMatchObject({
+		selfUse: [{ id: periodId, unitId }],
+		usage: { manualShare: 80 }
+	});
+	expect((await call(route + '/january-rents?year=2025')).body.data).toEqual([]);
+	expect(
+		(await call(route + '/self-use/delete', { ...post, body: JSON.stringify({ periodId }) })).status
+	).toBe(200);
+});

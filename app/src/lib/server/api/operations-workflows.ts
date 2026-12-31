@@ -34,7 +34,7 @@ import type { ApiContext, Operation } from './operations';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
-// their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, general
+// their statements, meters, insurance, expenses, tasks, Dienstleister, the bank, general
 // appointments and the Neuvermietung. Every write runs the form action of the page that offers it.
 
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
@@ -718,7 +718,7 @@ const costOperations: Operation[] = [
 	})
 ];
 
-// Meters, insurance, tax
+// Meters, insurance, financing
 
 // A meter is named by its own id, as in record_meter_reading; the Zähler page of its property
 // takes it as meterId.
@@ -857,35 +857,6 @@ const propertyOperations: Operation[] = [
 		action: 'delete',
 		params: paramsFrom({ id: 'propertyId', policyId: 'id' }),
 		paramFields: ['id', 'propertyId']
-	}),
-	pageOperation({
-		name: 'set_depreciation',
-		description: `Sets the basis of the AfA of a property: acquisition date and cost, the building’s share and the rate. The AfA needs all four; the date alone starts the vacancy of the analysis. ${KEEP}`,
-		path: '/properties/{id}/depreciation',
-		fields: {
-			id: id('property'),
-			acquisitionDate: date('The day of the acquisition (Übergang von Nutzen und Lasten).'),
-			acquisitionCost: cents('Acquisition cost including incidental costs.'),
-			buildingShare: number('The building’s share of it in percent.', 0, 100),
-			depreciationRate: number('The AfA rate in percent, e.g. 2.', 0, 100)
-		},
-		required: ['id'],
-		route: '/objekte/[id]/steuer',
-		action: 'depreciation',
-		current: ({ db, caller }, input) => getProperty(db, caller.user.accountId, String(input.id))
-	}),
-	pageOperation({
-		name: 'set_loan_interest',
-		description: 'Records the loan interest of a property paid in a year, for the tax overview.',
-		path: '/properties/{id}/loan-interest',
-		fields: {
-			id: id('property'),
-			year: integer('The year.', 1900, 9999),
-			loanInterest: cents('Interest paid in that year.')
-		},
-		required: ['id', 'year', 'loanInterest'],
-		route: '/objekte/[id]/steuer',
-		action: 'interest'
 	}),
 	pageOperation({
 		name: 'set_financing',
