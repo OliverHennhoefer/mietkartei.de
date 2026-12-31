@@ -176,9 +176,10 @@ export function commandOperation(spec: FormSpec & { command: RecordCommand }): O
 			const result = await spec.command(context.db, { accountId, userId }, formDataOf(form));
 			if (result.ok) return result;
 			if ('missing' in result) throw new ApiError(404, 'not_found', result.missing);
-			const message = Object.entries(result.errors)
-				.map(([field, text]) => `${field}: ${text}`)
-				.join(' ');
+			const message =
+				Object.entries(result.errors)
+					.flatMap(([field, text]) => (text ? [`${field}: ${text}`] : []))
+					.join(' ') || 'The input was refused.';
 			throw new ApiError(400, 'refused', message);
 		}
 	};

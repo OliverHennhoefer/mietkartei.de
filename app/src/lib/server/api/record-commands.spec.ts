@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../db';
+import { recordActions } from '../commands/web';
 import { ownerA, outcome, routeEvent, seedUnit, testDatabase } from '../testing';
 import { actions as accountActions } from '../../../routes/bank/gegenkonten/+page.server';
 import { actions as ruleActions } from '../../../routes/bank/regeln/+page.server';
 import { handleMessage, listTools } from './mcp';
 import { operationByName } from './operations';
+import { commandOperation } from './page-operation';
 import { runOperation } from './request';
 
 let db: Database;
@@ -117,5 +119,25 @@ describe('shared record commands', () => {
 		expect(await run(accountActions.create, { ...account, kind: 'invalid' })).toMatchObject({
 			fail: 400
 		});
+	});
+	it('omits undefined error entries and empty created payloads in command adapters', async () => {
+		const op = (errors: Record<string, string | undefined>) =>
+			commandOperation({
+				name: 'test_cmd',
+				description: 'test',
+				path: '/test',
+				fields: {},
+				command: async () => ({ ok: false, errors, values: {} })
+			});
+		await expect(
+			runOperation(db, writer, op({ name: undefined, amount: 'Ungültig.' }), {})
+		).rejects.toMatchObject({ status: 400, message: 'amount: Ungültig.' });
+		await expect(runOperation(db, writer, op({}), {})).rejects.toMatchObject({
+			status: 400,
+			message: 'The input was refused.'
+		});
+		const silent = async () => ({ ok: true as const, id: 'id-1' });
+		const actions = recordActions({ create: silent, update: silent, delete: silent }, '/test');
+		expect(await outcome(() => actions.create(routeEvent(db, { form: {} })))).toEqual({ data: {} });
 	});
 });

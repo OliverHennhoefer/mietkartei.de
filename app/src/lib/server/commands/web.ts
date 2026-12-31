@@ -26,7 +26,7 @@ export function recordActions(
 			const back = returnField && returnPath(url.searchParams.get('return'));
 			if (back)
 				redirect(303, `${back}${back.includes('?') ? '&' : '?'}${returnField}=${result.id}`);
-			return { created: result.created };
+			return result.created !== undefined ? { created: result.created } : {};
 		},
 		update: async ({ request, locals }: Event) => {
 			const result = await commands.update(
