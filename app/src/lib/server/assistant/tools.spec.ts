@@ -92,8 +92,10 @@ describe('chat tools', () => {
 			expect(searchTools(writer, query)[0].name).toBe('update_allocation_key');
 		}
 		expect(searchTools(writer, 'Bankregel anpassen')[0].name).toBe('update_bank_rule');
+		expect(searchTools(writer, 'Regel für Bankumsätze ändern')[0].name).toBe('update_bank_rule');
 		expect(searchTools(writer, 'Zuordnungsregel bestätigen')[0].name).toBe('confirm_bank_rule');
 		expect(searchTools(writer, 'Miete anpassen')[0].name).toBe('record_rent_change');
+		expect(searchTools(writer, 'Indexmiete anpassen')[0].name).toBe('propose_index_rent_change');
 		expect(searchTools(writer, 'Umlageschlüssel anlegen')[0].name).toBe('create_allocation_key');
 		expect(searchTools(writer, 'Anteile Umlageschlüssel festlegen')[0].name).toBe(
 			'set_allocation_key_shares'

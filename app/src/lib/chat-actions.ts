@@ -174,10 +174,12 @@ function shown(
 	value: unknown,
 	{ tool, contraAccountLabels, input }: PendingAction
 ): string {
-	// Tasks and expenses use the same key "maintenance" for different categories.
+	// Tasks and expenses use the same key "maintenance" for different categories; document categories are free text.
 	const categoryLabels: Record<string, string> = tool.endsWith('_task')
 		? taskCategoryLabels
-		: expenseCategoryLabels;
+		: tool === 'assign_document'
+			? {}
+			: expenseCategoryLabels;
 	const accountLabel = (id: string) => contraAccountLabels?.[id] ?? id;
 	if (key === 'contraAccountId' && typeof value === 'string') return accountLabel(value);
 	if (typeof value === 'number' && Object.hasOwn(amounts, key)) return formatCents(value);

@@ -67,6 +67,10 @@ function metadata(path: string, offset: number, shown: number, total: number, un
 
 /** Fit complete rows or text including all JSON escaping and metadata. */
 function fit(remaining: number, build: (size: number) => string): string | undefined {
+	if (remaining > 0 && remaining <= RESULT_MAX) {
+		const all = build(remaining);
+		if (all.length <= RESULT_MAX) return all;
+	}
 	let lo = 1;
 	let hi = Math.min(RESULT_MAX, remaining);
 	let best: string | undefined;
@@ -101,6 +105,10 @@ function textPage(text: string, path: string, offset: number, unit: 'text' | 'js
 	})!;
 }
 
+function stringify(value: unknown): string {
+	return JSON.stringify(value) ?? 'null';
+}
+
 /**
  * A wide object or a single oversized row: retain small fields, give each large child its own
  * continuation. Paths select only data from a fresh, authorized read, never a stored response.
@@ -121,7 +129,7 @@ function directory(
 	for (const key of keys.slice(offset)) {
 		const item = (value as Record<string, unknown>)[key];
 		let part: unknown = item;
-		if (JSON.stringify(item).length > RESULT_MAX / 2) {
+		if (stringify(item).length > RESULT_MAX / 2) {
 			const [total, unit] =
 				typeof item === 'string'
 					? ([item.length, 'text'] as const)
@@ -131,7 +139,7 @@ function directory(
 			part = { _truncated: metadata(childPath(path, key), 0, 0, total, unit) };
 		}
 		parts.push([key, part] as const);
-		size += JSON.stringify(part).length + key.length;
+		size += stringify(part).length + key.length;
 		if (size >= RESULT_MAX) break;
 	}
 	const array = Array.isArray(value);
@@ -147,12 +155,14 @@ function directory(
 /** Unchanged for small reads. Partial reads always contain a valid, independently usable JSON page. */
 export function serializeResult(result: unknown, { path = '', offset = 0 }: Page = {}): string {
 	const value = section(result, path);
-	const full = JSON.stringify(value);
+	const full = stringify(value);
 	if (!offset && full.length <= RESULT_MAX) return full;
 	if (typeof value === 'string') return textPage(value, path, offset, 'text');
 	if (!value || typeof value !== 'object')
 		throw new InputError('Dieser Wert hat keine weiteren Seiten.');
 	if (Array.isArray(value)) {
+		if (Object.keys(value).some((key) => childPath(path, key).length > PATH_MAX))
+			return textPage(full, path, offset, 'json');
 		checkOffset(offset, value.length);
 		const page = fit(value.length - offset, (shown) =>
 			JSON.stringify({

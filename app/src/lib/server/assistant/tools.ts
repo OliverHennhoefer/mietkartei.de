@@ -162,18 +162,29 @@ function matches(wanted: string, word: string): boolean {
 	);
 }
 
+function normalizeSearch(text: string): string {
+	return text
+		.replace(/\b(anpassen|bearbeiten)\b/gi, 'ändern')
+		.replace(/\bBankregel(n)?\b/gi, 'Zuordnungsregel');
+}
+
 /**
  * The operations that fit a query best, by name, German action label, description and parameters.
  * In write mode, searches only write operations (read tools are already exposed natively) so the
  * 8 result slots are not crowded out by read tools.
  */
 export function searchTools(caller: ApiCaller, query: string) {
-	const normalized = query
-		.replace(/\b(anpassen|bearbeiten)\b/gi, 'ändern')
-		.replace(/\bBankregel(n)?\b/gi, 'Zuordnungsregel');
-	const raw = terms(normalized);
-	const folded = terms(foldGerman(normalized));
-	const wanted = raw.map((word, index) => [word, folded[index] ?? word]);
+	const wanted = (normalizeSearch(query).match(/[\p{L}\p{N}]+/gu) ?? []).flatMap((token) => {
+		const raw = terms(token);
+		const folded = terms(foldGerman(token));
+		if (raw.length) return [[raw[0], folded[0] ?? raw[0]] as const];
+		// Keep 2-letter umlaut words like "Öl" whose folded form ("oel") survives terms().
+		const stripped = token
+			.toLowerCase()
+			.normalize('NFKD')
+			.replace(/[\u0300-\u036f]/g, '');
+		return stripped.length < 3 && folded.length ? [[folded[0], folded[0]] as const] : [];
+	});
 	const hits = (words: string[]) => {
 		const set = new Set(words);
 		return wanted.filter(([a, b]) => [...set].some((word) => matches(a, word) || matches(b, word)))
@@ -189,7 +200,9 @@ export function searchTools(caller: ApiCaller, query: string) {
 			const name = expandedTerms(operation.name.replaceAll('_', ' '));
 			// Keep the noun in the query so "Mietänderung löschen" can match its full label.
 			if (operation.name === 'record_rent_change') name.push(...expandedTerms('Mietänderung'));
-			const label = operation.readOnly ? [] : expandedTerms(actionLabelFor(operation.name));
+			const label = operation.readOnly
+				? []
+				: expandedTerms(normalizeSearch(actionLabelFor(operation.name)));
 			const words = expandedTerms(operation.description);
 			const params = expandedTerms(
 				Object.entries(operation.input.properties)
@@ -527,7 +540,7 @@ export async function decideAction(
 			origin
 		);
 		// Confirmations go only to the user's card. Never suggest repeating a write to fetch more.
-		const text = JSON.stringify(result);
+		const text = JSON.stringify(result) ?? '{}';
 		return {
 			ok: true,
 			result:

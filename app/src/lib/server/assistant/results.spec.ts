@@ -118,6 +118,28 @@ describe('chat result pages', () => {
 		expect(JSON.parse(collectText(result))).toEqual(result);
 	});
 
+	it('pages an array at an unaddressable path as exact JSON across every page', () => {
+		const key = 'p'.repeat(1022);
+		const nested = [{ body: 'a'.repeat(RESULT_MAX + 500) }, { body: 'b'.repeat(200) }];
+		const root = { [key]: nested };
+		const first = read(root, { path: '/' + key });
+		expect(first._truncated).toMatchObject({ unit: 'json', offset: 0 });
+		expect(first._truncated.next).not.toBeNull();
+		expect(JSON.parse(collectText(root, { path: '/' + key }))).toEqual(nested);
+	});
+
+	it('handles undefined array slots and single-page boundary fits without throwing', () => {
+		expect(read([{ body: 'x'.repeat(RESULT_MAX) }, undefined])).toMatchObject({
+			items: [{ _truncated: { unit: 'fields' } }, null]
+		});
+		expect(read([undefined], { path: '/0' })).toBeNull();
+		// A remainder that fits only with the shorter final-page metadata completes in one page.
+		const total = RESULT_MAX - 150;
+		const page = read('a'.repeat(total), { offset: 1 });
+		expect(page._truncated.next).toBeNull();
+		expect(page.text).toHaveLength(total - 1);
+	});
+
 	it('rejects invalid offsets and pointers, including inherited properties', () => {
 		for (const page of [
 			{ path: 'x' },

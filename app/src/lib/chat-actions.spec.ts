@@ -148,6 +148,9 @@ describe('assistant confirmation cards', () => {
 		expect(fields(proposal('create_task', { category: 'maintenance' }))).toEqual([
 			['Kategorie', 'Wartung']
 		]);
+		expect(fields(proposal('assign_document', { category: 'maintenance' }))).toEqual([
+			['Kategorie', 'maintenance']
+		]);
 		expect(
 			fields(
 				proposal('create_cost_item', { unitAmounts: [{ unitId: 'A', leaseId: 'B', amount: -80 }] })
