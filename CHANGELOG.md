@@ -10,9 +10,30 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.25.0] - 2026-12-31
+
+### Neu
+
+- Unter **Einstellungen → KI-Assistenten** kannst du den Schreibzugriff auf **Lesen und erfassen** oder **Lesen und buchen** begrenzen. So kann ein Assistent etwa Rechnungen ablegen, ohne Zahlungen zu buchen. Für die Kontoverwaltung und den vollständigen Datenexport gibt es eigene Rechte, die nur Kontoinhaber vergeben können.
+- Über **REST-API und MCP** kannst du Kontoauszüge im CSV- oder camt.053-Format vor dem Import prüfen. Die Vorschau zeigt dir doppelte Umsätze und die Buchungen, die deine Bankregeln auslösen würden. Erst nach deiner Bestätigung übernimmt mietkartei die neuen Umsätze.
+- Dein Assistent kann eine **Terminvergabe** für die Heizungswartung einrichten und den Wartungsnachweis beim Gerät ablegen. Bei der Wohnungsübergabe kann er Zählerstände und Fotos ins **Übergabeprotokoll** aufnehmen.
+- Über REST-API und MCP kannst du Ratenzahlungen erfassen, Rückfragen im **Mieterportal** beantworten und Briefe für einzelne Mietverträge oder ein ganzes Objekt vorbereiten.
+- Bei der **Betriebskostenabrechnung** kannst du über REST-API und MCP Heizkosten, Verteilerschlüssel der WEG und die Aufteilung in einer WG prüfen und bearbeiten. Ändert sich nach der Prüfung die Verteilung der Kosten, musst du sie vor der Freigabe erneut bestätigen.
+- Über die Schnittstellen kannst du auch Darlehenspläne, Eigentumsanteile und Angaben zur Steuer bearbeiten. Für den **DATEV-Export** siehst du vorab, welche Umsätze fehlen und warum. Die fertigen Dateien lädst du über die REST-API herunter.
+
+### Geändert
+
+- Der **Hilfe-Assistent** in der App kann lange Listen und Abrechnungen abschnittsweise nachladen. Wenn du einen neuen Link zum Mieterportal erstellst, kopiere ihn vor dem Verlassen der Seite direkt aus der Ergebniskarte. Der Link bleibt im Browser und wird bei der nächsten Frage nicht an das Sprachmodell übermittelt.
+- Auf der **Startseite** siehst du unter den Schaltflächen für Demo und Preise die Auswertung anstelle des Einführungsvideos.
+
+### Behoben
+
+- Änderst du über REST-API oder MCP die Miete, bleiben die Stellplatzmiete und die Vorauszahlungen für Betriebs- und Heizkosten erhalten, wenn du diese Beträge weglässt. Beim Umbenennen einer Bankregel bleiben die Buchungsrichtung und die Zuordnung bestehen.
+- Beim Löschen eines Belegs bleiben Dokumente erhalten, die noch an anderer Stelle gebraucht werden, etwa bei einer Ausgabe oder einem Wartungsvertrag.
+
 ### Inkompatibel
 
-- Bei **REST-API und MCP** enthält `baseRent` beim Lesen der Miete jetzt wie beim Schreiben nur die Kaltmiete ohne Stellplatz. Wenn dein Programm bisher mit der Summe gerechnet hat, verwende stattdessen `baseRentIncludingParking`. Die Stellplatzmiete steht in `parkingRent`.
+- Bei **REST-API und MCP** enthält `baseRent` beim Lesen jetzt wie beim Schreiben nur die Kaltmiete ohne Stellplatz. Wenn dein Programm bisher mit der Summe gerechnet hat, verwende dafür `baseRentIncludingParking`. Bei 650 € Kaltmiete und 50 € Stellplatzmiete erhältst du in Cent `baseRent` = 65000, `parkingRent` = 5000 und `baseRentIncludingParking` = 70000. Gespeicherte Mieten bleiben unverändert.
 
 ## [0.24.0] - 2026-12-31
 
@@ -551,7 +572,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.24.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...v0.22.0
