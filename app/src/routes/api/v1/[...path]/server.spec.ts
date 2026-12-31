@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { documentCostItems, documents, expenses } from '#lib/server/db/schema.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
@@ -11,6 +12,7 @@ import {
 	contextA,
 	contextB,
 	memoryStorage,
+	seedCostItem,
 	seedLease,
 	seedTenant,
 	seedUnit,
@@ -27,6 +29,9 @@ const env = vi.hoisted(() => ({
 	STRIPE_PRICE_ID: '',
 	STRIPE_YEARLY_PRICE_ID: '',
 	FREE_ACCOUNT_EMAILS: '',
+	BANK_SYNC_EMAILS: '',
+	ENABLE_BANKING_APP_ID: '',
+	ENABLE_BANKING_PRIVATE_KEY: '',
 	GENESIS_API_TOKEN: ''
 }));
 vi.mock('$app/env/private', () => env);
@@ -85,10 +90,10 @@ async function call(
 	};
 }
 
-async function writeKey() {
+async function writeKey(scope: 'write' | 'manage' = 'write') {
 	const created = await createApiKey(db, contextA, {
 		name: 'Paperless',
-		scope: 'write',
+		scope,
 		lifetimeDays: 30
 	});
 	if (!created.ok) throw new Error(created.reason);
@@ -201,6 +206,29 @@ describe('/api/v1', () => {
 		expect(last?.headers.get('retry-after')).toBe('60');
 	});
 
+	it('filters discovery by grant and streams an account backup only with separate export access', async () => {
+		for (const scope of ['capture', 'manage', 'export'] as const) {
+			const result = await createApiKey(db, contextA, { name: scope, scope, lifetimeDays: 30 });
+			if (!result.ok) throw new Error(result.reason);
+			const key = result.key;
+			const index = await call('', { key });
+			expect(index.body.scope).toBe(scope);
+			const paths = index.body.operations.map((entry: { path: string }) => entry.path);
+			expect(paths.includes('/api/v1/settings')).toBe(scope === 'manage');
+			expect(paths.includes('/api/v1/exports/account')).toBe(scope === 'export');
+			const backup = await call('/exports/account', { key });
+			if (scope !== 'export') {
+				expect(backup.status).toBe(403);
+				continue;
+			}
+			expect(backup.headers.get('cache-control')).toContain('no-store');
+			expect(backup.headers.get('content-type')).toBe('application/zip');
+			expect([...new Uint8Array(backup.body).slice(0, 2)]).toEqual([80, 75]);
+		}
+		expect(
+			(await call('')).body.operations.every((op: { scope: string }) => op.scope === 'read')
+		).toBe(true);
+	});
 	it('lists the operations', async () => {
 		const { status, body } = await call('');
 		expect(status).toBe(200);
@@ -211,6 +239,33 @@ describe('/api/v1', () => {
 				tool: 'get_rent_ledger'
 			})
 		);
+	});
+
+	it('publishes the guaranteed result fields and identifies newly created records', async () => {
+		const key = await writeKey();
+		const { body } = await call('', { key });
+		expect(body.operations).toContainEqual(
+			expect.objectContaining({
+				tool: 'create_service_provider',
+				outputSchema: expect.objectContaining({ required: ['ok', 'id'] })
+			})
+		);
+		const created = await call('/service-providers', {
+			key,
+			method: 'POST',
+			body: JSON.stringify({ name: 'Firma' })
+		});
+		expect(created.body.data).toEqual({ ok: true, id: expect.any(String), created: 'Firma' });
+		const { id } = created.body.data;
+		expect(
+			(
+				await call('/service-providers/' + id, {
+					key,
+					method: 'POST',
+					body: JSON.stringify({ phone: '030 1' })
+				})
+			).body.data
+		).toEqual({ ok: true, id });
 	});
 
 	it('answers an operation with the data of the key’s account', async () => {
@@ -226,6 +281,7 @@ describe('/api/v1', () => {
 
 	it('answers 404 for rows of another account and unknown paths', async () => {
 		const other = await seedUnit(db, 'b');
+		expect((await call(`/analysis?propertyId=${other.propertyId}`)).status).toBe(404);
 		expect((await call(`/properties/${other.propertyId}`)).body).toEqual({
 			error: { code: 'not_found', message: 'Property not found.' }
 		});
@@ -261,6 +317,53 @@ describe('/api/v1', () => {
 		).toBe('invalid_json');
 	});
 
+	it('keeps task links, receipt payments and attached files independent', async () => {
+		const writer = await writeKey();
+		const post = async (path: string, data = {}) =>
+			(await call(path, { method: 'POST', key: writer, body: JSON.stringify(data) })).body.data;
+		const { propertyId } = await seedUnit(db, 'a');
+		const task = await post('/tasks', { title: 'Rauchmelder prüfen', propertyId });
+		const expense = await post('/expenses', {
+			propertyId,
+			description: 'Prüfung',
+			date: '2025-03-05',
+			category: 'maintenance',
+			amount: 12500
+		});
+		const link = { id: expense.id };
+		const path = `/tasks/${task.id}`;
+		const receiptId = await seedCostItem(db, 'a', propertyId);
+		const payments = `/cost-items/${receiptId}/payments`;
+		const file = (
+			await call('/documents', {
+				method: 'POST',
+				key: writer,
+				body: upload({ expenseId: expense.id })
+			})
+		).body.data;
+		expect((await call('/task-reminders')).body.data).toEqual(expect.any(Array));
+		expect(await post(`${path}/expenses`, { expenses: [link] })).toMatchObject({
+			expenses: [link]
+		});
+		await post(path, { note: 'Erledigt' });
+		expect((await call(`${path}?includeCandidates=true`)).body.data).toMatchObject({
+			note: 'Erledigt',
+			expenses: [link],
+			candidates: []
+		});
+		expect(await post(payments, { expenseIds: expense.id })).toMatchObject({ paid: 12500 });
+		expect((await call(payments)).body.data).toMatchObject({ paid: 12500 });
+		const unlink = `${payments}/${expense.id}/unlink`;
+		const remove = `/documents/${file.id}/delete`;
+		for (const url of [`${path}/expenses`, unlink, remove]) {
+			expect((await call(url, { method: 'POST', body: '{}' })).status).toBe(403);
+		}
+		expect(await post(unlink)).toMatchObject({ paid: 0, payments: [] });
+		expect(await post(remove)).toMatchObject({ ok: true });
+		expect((await call(path)).body.data.expenses).toMatchObject([link]);
+		expect(await post(`${path}/expenses`, { expenses: [] })).toMatchObject({ expenses: [] });
+	});
+
 	it('answers 400 for invalid parameters and 405 for the wrong method', async () => {
 		const invalid = await call('/cost-items?year=zwanzig');
 		expect(invalid.status).toBe(400);
@@ -272,6 +375,77 @@ describe('/api/v1', () => {
 });
 
 describe('/api/v1/cost-items', () => {
+	it('paginates filtered invoices, payments and receipts without losing tied rows', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const foreign = await seedUnit(db, 'b');
+		const foreignItem = await seedCostItem(db, 'b', foreign.propertyId);
+		const costItemId = await seedCostItem(db, 'a', propertyId, { invoiceDate: '2025-03-01' });
+		const later = await seedCostItem(db, 'a', propertyId, { invoiceDate: '2025-04-01' });
+		await seedCostItem(db, 'a', (await seedUnit(db, 'a')).propertyId, {
+			invoiceDate: '2025-05-01'
+		});
+		const createdAt = new Date('2025-05-01T10:00:00Z');
+		await db.insert(expenses).values(
+			['p1', 'p2'].map((id) => ({
+				id,
+				accountId: 'a',
+				costItemId,
+				propertyId,
+				unitId,
+				amount: 15000,
+				category: 'operating_costs' as const,
+				date: '2025-03-05',
+				description: 'Abschlag',
+				createdAt
+			}))
+		);
+		await db.insert(documents).values(
+			['d2', 'd1'].map((id) => ({
+				id,
+				accountId: 'a',
+				propertyId,
+				costItemId,
+				name: 'Beleg',
+				createdAt,
+				mimeType: 'application/pdf',
+				size: 2,
+				storageKey: id
+			}))
+		);
+		await db.insert(documentCostItems).values([
+			{ accountId: 'a', documentId: 'd1', costItemId: later },
+			{ accountId: 'a', documentId: 'd2', costItemId: later }
+		]);
+		const items = `/cost-items?propertyId=${propertyId}&year=2025`;
+		expect((await call(items)).body.data).toMatchObject([
+			{ id: later, paid: 0, open: 60000 },
+			{ id: costItemId, paid: 30000, open: 30000, receipts: [{}, {}] }
+		]);
+		expect((await call(items + '&limit=1&offset=1')).body.data).toMatchObject([
+			{ id: costItemId, paid: 30000 }
+		]);
+		expect((await call(`/cost-items?id=${foreignItem}`)).body.data).toEqual([]);
+		const linked = `/expenses?propertyId=${propertyId}&unitId=${unitId}&category=operating_costs&costItemId=${costItemId}`;
+		expect((await call(linked)).body.data).toMatchObject([{ id: 'p1' }, { id: 'p2' }]);
+		expect((await call(linked + '&limit=1&offset=1')).body.data).toMatchObject([{ id: 'p2' }]);
+		expect((await call(linked + '&offset=2')).body.data).toEqual([]);
+		expect((await call('/expenses?id=p2')).body.data).toMatchObject([{ id: 'p2' }]);
+		expect((await call(`/expenses?costItemId=${later}`)).body.data).toEqual([]);
+		expect(
+			(await call(`/documents?costItemId=${costItemId}&offset=1&limit=1`)).body.data
+		).toMatchObject([{ id: 'd2', costItemIds: expect.arrayContaining([costItemId, later]) }]);
+		expect((await call(`/documents?costItemId=${later}&offset=0&limit=1`)).body.data).toMatchObject(
+			[{ id: 'd1', costItemIds: expect.arrayContaining([costItemId, later]) }]
+		);
+		expect((await call(`/documents?costItemId=${later}&offset=1&limit=1`)).body.data).toMatchObject(
+			[{ id: 'd2', costItemIds: expect.arrayContaining([costItemId, later]) }]
+		);
+		expect((await call('/expenses?offset=-1')).status).toBe(400);
+		expect((await call('/expenses?offset=100001')).status).toBe(400);
+		expect((await call('/cost-items?limit=201')).status).toBe(400);
+		expect((await call('/documents?limit=0')).status).toBe(400);
+	});
+
 	it('allocates the metering service invoice across a tenant change and keeps an approved statement intact', async () => {
 		const writer = await writeKey();
 		const { propertyId, unitId } = await seedUnit(db, 'a');
@@ -348,6 +522,36 @@ describe('/api/v1/cost-items', () => {
 });
 
 describe('/api/v1/documents', () => {
+	it('previews and confirms a multipart camt statement for the chosen IBAN only', async () => {
+		const key = await writeKey('manage');
+		const iban = 'DE02120300000000202051';
+		const created = await call('/bank-accounts', {
+			method: 'POST',
+			key,
+			body: JSON.stringify({ iban, name: 'Mietkonto', holder: 'Erika' })
+		});
+		const path = '/bank-accounts/' + created.body.data.id + '/imports';
+		const statement = (iban: string) => `<Stmt><Acct><Id><IBAN>${iban}</IBAN></Id></Acct>
+			<Ntry><Amt Ccy="EUR">850.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+			<BookgDt><Dt>2026-10-01</Dt></BookgDt></Ntry></Stmt>`;
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+			<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+			<BkToCstmrStmt>${statement(iban)}${statement('DE89370400440532013000')}</BkToCstmrStmt></Document>`;
+		const file = new File([xml], 'auszug.xml', { type: 'application/xml' });
+		const preview = await call(path + '/preview', { method: 'POST', key, body: upload({}, file) });
+		expect(preview.body.data).toMatchObject({
+			counts: { new: 1, invalid: 1 },
+			rows: [{ row: { amount: 850_00 } }, { row: null }]
+		});
+		const fields = { previewVersion: preview.body.data.previewVersion, confirm: 'true' };
+		expect((await call(path, { method: 'POST', body: upload(fields, file) })).status).toBe(403);
+		const commit = await call(path, { method: 'POST', key, body: upload(fields, file) });
+		expect(commit.body.data).toMatchObject({ imported: 1, invalid: 1 });
+		expect((await call('/bank-imports', { key })).body.data).toMatchObject([
+			{ id: commit.body.data.importId, fileName: file.name, rowCount: 2, importedCount: 1 }
+		]);
+	});
+
 	it('uploads a file into the inbox, lists and downloads it', async () => {
 		const writer = await writeKey();
 		const uploaded = await call('/documents', {
@@ -554,12 +758,14 @@ describe('/api/v1/documents', () => {
 	});
 
 	it('lists the upload and the download in the index, but not as MCP tools', async () => {
-		const { body } = await call('');
+		const { body } = await call('', { key: await writeKey() });
 		expect(body.operations).toContainEqual(
 			expect.objectContaining({ method: 'POST', path: '/api/v1/documents', body: 'multipart' })
 		);
 		for (const path of [
 			'/api/v1/documents/{id}/file',
+			'/api/v1/appointments/{id}/notice/pdf',
+			'/api/v1/leases/{id}/handovers/{kind}/pdf',
 			'/api/v1/statements/{id}/leases/{leaseId}/pdf'
 		]) {
 			const download = body.operations.find(
@@ -568,6 +774,70 @@ describe('/api/v1/documents', () => {
 			expect(download).toBeDefined();
 			expect(download).not.toHaveProperty('tool');
 		}
+	});
+});
+
+describe('printable appointment notices and handovers', () => {
+	it('edits the notice, renders it with the active link and removes that link after revocation', async () => {
+		const post = { method: 'POST' as const, key: await writeKey() };
+		const created = await call('/appointments', {
+			...post,
+			body: JSON.stringify({ title: 'Heizungswartung' })
+		});
+		const route = `/appointments/${created.body.data.id}`;
+		const text = 'Bitte Zugang zum Heizraum freihalten.';
+		expect(
+			(await call(route + '/notice', { ...post, body: JSON.stringify({ text }) })).status
+		).toBe(200);
+		const detail = await call(route + '?includeNoticeText=true&includeBookingUrl=true');
+		const { bookingUrl } = detail.body.data;
+		expect(detail.body.data).toMatchObject({ noticeText: text, bookingUrl: expect.any(String) });
+		const pdf = await call(route + '/notice/pdf');
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		expect(pdf.headers.get('cache-control')).toBe('private, no-store');
+		const printed = await pdfText(pdf.body);
+		expect(printed).toContain(text);
+		expect(printed).toContain(bookingUrl);
+		expect((await call(route + '/link/revoke', post)).status).toBe(200);
+		const locked = await pdfText((await call(route + '/notice/pdf')).body);
+		expect(locked).toContain(text);
+		expect(locked).not.toContain(bookingUrl);
+	});
+
+	it('puts the protocol on the lease in the URL, attaches a photo and prints the selected kind only', async () => {
+		const { unitId, propertyId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId);
+		const route = `/leases/${leaseId}/handovers/move_in`;
+		const post = { method: 'POST' as const, key: await writeKey() };
+		const body = JSON.stringify({
+			id: 'ignored',
+			kind: 'move_out',
+			date: '2025-01-02',
+			rooms: [{ name: 'Balkon', condition: 'damaged', note: 'Riss im Boden' }]
+		});
+		expect((await call(route, { method: 'POST', body })).status).toBe(403);
+		const saved = await call(route, { ...post, body });
+		expect(saved.body.data).toMatchObject({ leaseId, kind: 'move_in' });
+		const { handoverId } = saved.body.data;
+		const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0x01])], 'Balkon.jpg', {
+			type: 'image/jpeg'
+		});
+		const uploaded = await call('/documents', {
+			...post,
+			body: upload({ leaseId, handoverId }, photo)
+		});
+		expect(uploaded.body.data).toMatchObject({ leaseId, propertyId, handoverId });
+		expect((await call(route + '?kind=move_out')).body.data).toMatchObject({
+			kind: 'move_in',
+			photos: [{ id: uploaded.body.data.id, name: 'Balkon.jpg' }]
+		});
+		const pdf = await call(route + '/pdf');
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		expect(pdf.headers.get('cache-control')).toBe('private, no-store');
+		expect(await pdfText(pdf.body)).toContain('Riss im Boden');
+		expect((await call(`/leases/${leaseId}/handovers/move_out/pdf`)).status).toBe(404);
+		expect((await call(route + '/delete', post)).status).toBe(200);
+		expect((await call(route + '/pdf')).status).toBe(404);
 	});
 });
 
@@ -583,6 +853,18 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 			(lease) => lease.tenants[0].firstName === 'Deniz'
 		)!.leaseId;
 		const url = (id: string) => `/statements/${statementId}/leases/${id}/pdf`;
+		const forLease = (id: string) => call(`/statements/${statementId}?leaseId=${id}`);
+		expect((await forLease('unknown')).status).toBe(404);
+		const selected = (await forLease(leaseId)).body.data;
+		expect(selected).toMatchObject({
+			statement: { status: 'draft' },
+			result: { leases: [{ leaseId }] },
+			paymentPreviews: { [leaseId]: { leaseId } },
+			recipients: { [leaseId]: { leaseId } },
+			leaseResults: []
+		});
+		expect(selected).not.toHaveProperty('recipientVersion');
+		expect(JSON.stringify(selected)).not.toContain(nextId);
 
 		// Drafts are not approved yet.
 		const before = await call(url(leaseId));
@@ -605,6 +887,18 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 			{ today: '2026-03-01' }
 		);
 		expect(approved).toMatchObject({ ok: true });
+
+		const frozen = (await forLease(leaseId)).body.data;
+		expect(frozen).toMatchObject({
+			statement: { status: 'approved' },
+			result: { leases: [{ leaseId }] },
+			leaseResults: [{ leaseId }]
+		});
+		expect(frozen.paymentPreviews).toEqual({});
+		expect(JSON.stringify(frozen)).not.toContain(nextId);
+		const full = (await call(`/statements/${statementId}`)).body.data;
+		expect(full.leaseResults).toHaveLength(draft.result.leases.length);
+		expect(full).not.toHaveProperty('unbilledPayments');
 
 		const pdf = await call(url(leaseId));
 		expect(pdf.status).toBe(200);

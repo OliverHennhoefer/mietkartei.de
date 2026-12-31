@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../db';
-import { auditLog, documents, expenses } from '../db/schema';
+import { auditLog, costItems, documents, expenses } from '../db/schema';
 import { expenseJournal } from '../tax-package/receipts';
 import { storeDocument } from '../documents';
 import { createExpense, deleteExpense, updateExpense } from '../expenses';
@@ -301,5 +301,27 @@ describe('payments of a Beleg', () => {
 		expect(await deleteExpense(db, contextA, second)).toBe('deleted');
 		expect((await costItemPayments(db, 'a', item())).payments).toEqual([]);
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('aborts recordPayment when the Beleg moves to another property mid-flight and prevents double unlink audits', async () => {
+		const moved = await Promise.allSettled([
+			recordPayment(db, contextA, itemId, { date: '2026-03-10', amount: 400_00 }),
+			db.update(costItems).set({ propertyId: otherPropertyId }).where(eq(costItems.id, itemId))
+		]);
+		expect(moved[0].status).toBe('rejected');
+		expect(await db.select().from(expenses)).toHaveLength(0);
+		expect(await integrityProblems(db)).toEqual([]);
+
+		const paid = await expense('2025-02-05', 250_00, { kind: 'property', id: otherPropertyId });
+		expect(await linkPayments(db, contextA, itemId, [paid])).toBe('linked');
+		const unlinks = await Promise.all([
+			unlinkPayment(db, contextA, itemId, paid),
+			unlinkPayment(db, contextA, itemId, paid)
+		]);
+		expect(unlinks.sort()).toEqual(['missing', 'unlinked']);
+		const unlinkAudits = (
+			await db.select().from(auditLog).where(eq(auditLog.entityId, paid))
+		).filter((entry) => entry.summary.includes('vom Beleg gelöst'));
+		expect(unlinkAudits).toHaveLength(1);
 	});
 });

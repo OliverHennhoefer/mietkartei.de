@@ -28,6 +28,10 @@ Unten rechts in mietkartei sitzt ein Hilfe-Assistent. Er nutzt dieselben Werkzeu
 - **Leser**: Er liest die Daten deines Kontos und beantwortet Fragen wie „Wer ist mit der Miete im Rückstand?“. Ändern kann er nichts.
 - **Verwalter**: Er schlägt zusätzlich Änderungen vor, etwa eine neue Aufgabe oder eine Zahlung. Im Chat erscheint dann eine Karte mit allen Angaben. Ausgeführt wird erst, wenn die fragende Person auf **Ausführen** klickt. Die Änderung steht im Protokoll unter ihrem Namen.
 
+Nach dem Ausführen zeigt die Karte das Ergebnis der Änderung. Einen neuen Link zum Mieterportal, zur Selbstauskunft oder zur Besichtigung kopierst du direkt aus der Karte. Der vorherige Link wird dadurch ungültig. Kopiere den neuen Link vor dem Verlassen der Seite. Das Ergebnis der Bestätigung bleibt im Browser und wird bei der nächsten Frage nicht an das Sprachmodell geschickt.
+
+Bei langen Listen und Abrechnungen kann der Assistent einzelne Abschnitte nachladen. Dabei liest er die aktuellen Daten erneut. Ändert sich der Bestand während der Abfrage, können sich Einträge verschieben. Frage bei großen Beständen möglichst gezielt nach einem Objekt oder Zeitraum.
+
 Für **Leser** und **Verwalter** bestätigst du, dass der Assistent dafür Daten deines Kontos an den Anbieter des Sprachmodells schickt, auch Namen, Verträge und Zahlungen deiner Mieter. Wechselt der Anbieter, antwortet er wieder nur aus der Dokumentation, bis du erneut bestätigst. Für Personen mit Lesezugriff liest er höchstens.
 
 Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google hinterlegen. Dann fragt der Assistent deinen Anbieter, rechnet direkt mit dir ab, und das Monatslimit entfällt. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt. Löschen kannst du ihn jederzeit, auch wenn dein Konto nur noch lesbar ist.
@@ -39,7 +43,7 @@ Hier brauchst du keinen Schlüssel. Du trägst nur die Adresse ein und meldest d
 1. Füge in den Einstellungen deines Assistenten einen eigenen Connector hinzu. Bei Claude heißt das **Einstellungen → Connectors → Eigenen Connector hinzufügen**. Bei ChatGPT findest du es unter den Apps bzw. Connectors, je nach Tarif mit eingeschaltetem Entwicklermodus.
 2. Gib als Adresse `https://app.mietkartei.de/mcp` ein. Weitere Angaben wie eine Client-ID brauchst du nicht.
 3. Beim Verbinden öffnet sich mietkartei. Melde dich an, falls nötig. Danach siehst du, welche App zugreifen möchte und wohin es danach weitergeht.
-4. Wähle die Rechte (**Nur lesen** oder **Lesen und schreiben**) und klicke auf **Erlauben**.
+4. Wähle die [Rechte](#was-der-assistent-darf) und klicke auf **Erlauben**.
 
 Die Verbindung erscheint danach unter **Einstellungen → KI-Assistenten → Verbundene Apps**. Dort trennst du sie auch wieder. Nutzt die App die Verbindung 90 Tage lang nicht, endet sie von selbst.
 
@@ -48,7 +52,7 @@ Die Verbindung erscheint danach unter **Einstellungen → KI-Assistenten → Ver
 Claude Code, Claude Desktop, Cursor und eigene Programme melden sich mit einem API-Schlüssel an. Den legst du in mietkartei unter **Einstellungen → KI-Assistenten** mit **Neuer Schlüssel** an:
 
 1. Gib dem Schlüssel einen Namen, an dem du ihn wiedererkennst, etwa „Claude auf dem Laptop“.
-2. Wähle die Rechte: **Nur lesen** reicht für Fragen. **Lesen und schreiben** braucht es, wenn der Assistent auch etwas eintragen soll.
+2. Wähle die [Rechte](#was-der-assistent-darf). Für Fragen reicht **Nur lesen**.
 3. Wähle, wie lange der Schlüssel gilt (30, 90 oder 365 Tage).
 4. Kopiere den Schlüssel sofort. Er beginnt mit `mk_` und wird nur dieses eine Mal angezeigt.
 
@@ -86,7 +90,20 @@ Danach startest du den Client neu.
 
 ## Was der Assistent darf
 
-Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht alle Daten deines Kontos, auch die persönlichen Daten deiner Mieter. Gib ihn nur Programmen, denen du vertraust.
+Alle Rechte umfassen die Fachdaten deines Kontos einschließlich der persönlichen Daten deiner Mieter. Vertraue sie nur Programmen an, die du kennst. Wähle genau ein Profil für den jeweiligen Schlüssel oder die App.
+
+| Rechte | Was das Profil erlaubt |
+| --- | --- |
+| Nur lesen (`read`) | Fachdaten abfragen, einschließlich zugeordneter Dokumente |
+| Lesen und erfassen (`capture`) | Zusätzlich Aufgaben, Belege, Ausgaben, Zählerstände und Dokumente erfassen sowie Aufgaben erledigen |
+| Lesen und buchen (`finance`) | Zusätzlich Zahlungen und Kautionen buchen und Bankumsätze zuordnen |
+| Lesen und schreiben (`write`) | Fachdaten anlegen, bearbeiten und löschen, Buchungen vornehmen und Links erneuern |
+| Lesen und Konto verwalten (`manage`) | Nur für Inhaber. Der Assistent kann den Absender und Benachrichtigungszeiten ändern, Kalender-Links ersetzen oder widerrufen, Zugänge einsehen, Rollen ändern und Einladungen widerrufen. Er kann manuelle Bankkonten verwalten, Kontoauszüge importieren und das Empfängerkonto für neue Briefe und GiroCodes ändern. Er kann auch Eigentumsanteile und private Zahlungs- und Steuerdaten von Miteigentümern verwalten. |
+| Lesen und Daten exportieren (`export`) | Als Inhaber über `GET /api/v1/exports/account` eine vollständige ZIP-Sicherung einschließlich aller Dokumente herunterladen. Dieses Profil gibt es nur für API-Schlüssel. |
+
+Verwaltung und Gesamtexport musst du separat freigeben. Vorhandene Schreibschlüssel behalten ihre bisherigen Rechte. Ein Wechsel der Benutzerrolle begrenzt auch bereits ausgestellte Schlüssel. Die Berechtigungen des Chats in der App bleiben davon unabhängig.
+
+Mit `get_account_settings` liest du den Absender und die persönlichen Einstellungen für Hinweise und Kalender. Die Antwort enthält keine gespeicherten Zugangslinks oder Schlüssel. `list_account_access` zeigt die Mitglieder und offenen Einladungen. Bestätige eine Rollenänderung, einen Widerruf oder den Ersatz des Kalender-Links vor dem Aufruf ausdrücklich. Übermittle erst dann `confirm: true`.
 
 **Lesen** kann der Assistent Objekte und Einheiten, Mieter, Mietverträge mit Mietänderungen, Übergabeprotokollen, Kaution und Kautionsabrechnung, das Mietkonto jedes Vertrags, Salden und Rückstände, den Mahnstand mit Verzugszinsen, Belege, Kostenarten und Umlageschlüssel (inkl. eigener Anteile), Betriebskostenabrechnungen, Hausgeldabrechnungen von Eigentumswohnungen, Ausgaben, Bankkonten und Bankumsätze mit dem Zuordnungsvorschlag, Zähler mit allen Zählerständen, Dienstleister, Dokumente mit ihrer Zuordnung, das Protokoll der letzten Änderungen, die Auswertung mit Rendite und Cashflow, der Prognose und dem Nebenkosten-Vergleich, einen Vergleich der Mietverträge (was jeder Mieter gezahlt und an Kosten verursacht hat, mit Rückstand und Mahnungen), was die Miete eines Vertrags als Nächstes darf (Index, Staffel, Kappungsgrenze), die [Steuerübersicht](steuer.md) je Objekt und Jahr, Fristen und Aufgaben. Zu jeder gesetzlichen Frist nennt mietkartei die Rechtsgrundlage, und den Wortlaut der Paragraphen, die mietkartei anwendet (Mietrecht des BGB, Betriebskostenverordnung, Heizkostenverordnung, CO2-Kostenaufteilungsgesetz und einzelne Paragraphen des EStG), liest der Assistent in der aktuellen Fassung von [gesetze-im-internet.de](https://www.gesetze-im-internet.de/). So zitiert er das Gesetz statt aus dem Gedächtnis. Eine Rechtsberatung ersetzt das nicht.
 
@@ -100,11 +117,12 @@ Ein Schlüssel oder eine verbundene App hat dieselben Rechte wie du und sieht al
 - Belege, Kostenarten, Umlageschlüssel und Abrechnungskreise pflegen, die Betriebskostenabrechnung erstellen, freigeben und die Zustellung eintragen,
 - Hausgeldabrechnungen, Zähler und Zählerstände, Versicherungen, AfA, Schuldzinsen und Finanzierung erfassen,
 - Ausgaben, Aufgaben und Dienstleister anlegen, ändern und löschen,
-- [Terminvergaben](#terminvergabe) anlegen und Zeitfenster hinzufügen,
+- [Terminvergaben](#terminvergabe) planen und verwalten, Aushänge bearbeiten und Buchungen stornieren,
+- [Übergabeprotokolle](#ubergabeprotokolle) zum Einzug oder Auszug mit Fotos und Zählerständen anlegen, bearbeiten und löschen,
 - Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
-- Dokumente hochladen, lesen und zuordnen.
+- Dokumente hochladen, lesen, zuordnen und löschen.
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
 
@@ -116,7 +134,7 @@ Jede Änderung läuft durch dieselben Prüfungen wie das Formular in mietkartei.
 
 Passt ein offener Bankumsatz zum Rückstand, stoppt mietkartei die Zahlungserinnerung oder Mahnung auch über die API. [Prüfe den Eingang im Mietkonto](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung). Nur dort kannst du begründen, warum du das Schreiben trotz offener Treffer erstellst.
 
-Der Assistent kann [Übergabeprotokolle](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe) zum Mietvertrag lesen. Anlegen und bearbeiten kannst du sie nur in der App. Auch Konto, Einstellungen, Zugänge, Abo, das Einrichten des Bankabrufs und die Datenübernahme aus Dateien bleiben der App vorbehalten.
+Passwort, zweiter Faktor, Inhaberwechsel, Abo, das Einrichten des Bankabrufs und das Einspielen einer Sicherung bleiben in der App.
 
 Geht die Antwort unterwegs verloren, etwa weil der Client nicht länger warten wollte, ist die Buchung trotzdem da. Damit ein neuer Versuch sie nicht doppelt anlegt, geben Zahlung, Aufgabe, Beleg, Ausgabe und hochgeladenes Dokument eine selbst gewählte `requestId` mit (eine UUID). Bei allem anderen schaut der Assistent nach einem Fehler besser erst nach, ob der Eintrag schon da ist. Kommt derselbe Aufruf mit derselben `requestId` noch einmal, schreibt mietkartei nichts Neues und antwortet mit dem, was der erste Aufruf angelegt hat.
 
@@ -124,7 +142,7 @@ Löschen kann der Assistent nur, was du auch in mietkartei löschen kannst, also
 
 Außerdem gilt:
 
-- Hast du als Mitverwalter nur **Lesezugriff** auf ein Konto, darf auch der Assistent nur lesen, egal welche Rechte du beim Anlegen gewählt hast.
+- Wechselt deine Rolle im Konto auf **Lesezugriff**, widerruft mietkartei deine Schlüssel und trennt verbundene Apps mit weitergehenden Rechten. Reine Lesezugänge bleiben bestehen. Auch wenn du später wieder schreiben darfst, musst du Schreibzugriffe neu einrichten.
 - Läuft dein Testzeitraum ohne Abo ab, ist das Konto schreibgeschützt, auch für den Assistenten.
 - Änderst du dein Passwort, werden alle deine Schlüssel widerrufen und alle Apps getrennt. Einzelne Schlüssel und Apps widerrufst du unter **Einstellungen → KI-Assistenten**.
 
@@ -143,6 +161,68 @@ Mit Leserechten kann der Assistent nachsehen, welche Termine noch frei sind. Sta
 - **Terminvergabe anlegen** mit `create_appointment` oder `POST /api/v1/appointments`. Gib mindestens den Titel (`title`) an. Die Antwort enthält die `id` für die weiteren Aufrufe.
 - **Zeitfenster hinzufügen** mit `add_appointment_slots` oder `POST /api/v1/appointments/{id}/slots`. Gib den Tag (`date`), Beginn und Ende (`from` und `to` in Berliner Ortszeit), die Dauer je Termin (`minutes`) und die Plätze je Termin (`capacity`) an. Bereits vorhandene Startzeiten überspringt mietkartei.
 
+Die folgenden Pfade beginnen jeweils mit `/api/v1/appointments/{id}`. Änderungen gehen per `POST` an den angegebenen Pfad.
+
+| Vorhaben | MCP-Werkzeug | Pfad nach der Id |
+| --- | --- | --- |
+| Öffentliche Angaben ändern | `update_appointment` | kein Zusatz |
+| Mehrere Tage oder Pausen planen | `plan_appointment_slots` | `/slots/plan` |
+| Freies Zeitfenster löschen | `delete_appointment_slot` | `/slots/delete` |
+| Buchung stornieren | `cancel_appointment_booking` | `/bookings/cancel` |
+| Link und QR-Code ersetzen | `rotate_appointment_link` | `/link/rotate` |
+| Buchungslink sperren | `revoke_appointment_link` | `/link/revoke` |
+| Text des Aushangs ersetzen | `update_appointment_notice` | `/notice` |
+| Eigenen Text verwerfen | `reset_appointment_notice` | `/notice/reset` |
+| Terminvergabe abschließen | `close_appointment` | `/close` |
+| Terminvergabe löschen | `delete_appointment` | `/delete` |
+
+Beim Ändern bleiben ausgelassene Angaben erhalten. Mit `clearProperty=true`, `clearContact=true` oder `clearNote=true` entfernst du den Objektbezug, die Kontaktangabe oder den Hinweis.
+
+So planst du mit `POST /api/v1/appointments/{id}/slots/plan` zwei Vormittage mit jeweils vier Terminen. Bei MCP gibst du zusätzlich die `id` der Terminvergabe an.
+
+```json
+{
+  "minutes": 15,
+  "capacity": 1,
+  "windows": [
+    { "date": "2027-05-10", "from": "09:00", "to": "10:00" },
+    { "date": "2027-05-11", "from": "09:00", "to": "10:00" }
+  ]
+}
+```
+
+Der Plan überspringt Überschneidungen mit bestehenden Terminen. Wenn `linkRotated` den Wert `true` hat, ist der bisherige Buchungslink abgelaufen. Rufe den neuen Link ab und ersetze den Aushang. Bei gesperrtem Link bleiben Buchungen bestehen. Gäste können noch absagen. Zum Buchen oder Verlegen brauchen sie wieder einen aktiven Link.
+
+Den Text des Aushangs liest du mit `get_appointment` und `includeNoticeText=true`. Der neue `text` ersetzt alle Absätze. Trenne sie durch eine Leerzeile. Titel, QR-Code und Buchungsseite bleiben dabei unverändert. `GET /api/v1/appointments/{id}/notice/pdf` lädt den Aushang als PDF herunter. Bei aktivem Link enthält er die Buchungsadresse und den QR-Code.
+
+**Informiere die Gäste selbst.** Die Änderungen lösen keine E-Mail aus. Eine Stornierung mit der `bookingId` aus `slots[].booked[].id` löscht sofort die Gästedaten dieser Buchung und gibt den Platz frei. Ein Zeitfenster kannst du mit seiner `slotId` aus `slots[].id` erst löschen, wenn es keine Buchungen mehr hat. Abschließen sperrt alle Links dauerhaft und erhält die Buchungen zur Dokumentation. Löschen entfernt die gesamte Terminvergabe samt Zeitfenstern, Buchungen und Gästedaten.
+
+## Übergabeprotokolle
+
+„Zeig mir die Räume aus dem Einzugsprotokoll und die Zähler, die am Auszugstag zur Wohnung gehören. Ich sage dir dann, was wir vor Ort festgestellt haben.“
+
+Mit `get_handover` oder `GET /api/v1/leases/{id}/handovers/{kind}` prüfst du ein [Übergabeprotokoll](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe). Die `id` gehört zum Mietvertrag, `kind` ist `move_in` für den Einzug oder `move_out` für den Auszug. Ohne gespeichertes Protokoll ist `protocol` leer (`null`). Mit `date` fragst du die Zähler für einen bestimmten Tag ab. Prüfe Raum- und Schlüsselvorschläge (`suggestions`) und zeitnahe Zählerstände (`nearby`) vor Ort. Unter `conflicts` findest du Abweichungen zwischen gespeichertem Protokoll und Zählerständen am selben Tag.
+
+Zum Speichern brauchst du Schreibrechte. Sende die Angaben mit `save_handover` oder per `POST` an denselben Pfad. Für ein neues Protokoll sind Tag und Räume erforderlich. Gib für jeden Raum den beobachteten Zustand an, also in Ordnung (`good`), abgenutzt (`worn`) oder beschädigt (`damaged`). So sieht ein Beispiel für den REST-Aufruf aus. Ersetze die Zähler-Id durch die passende `id` aus `meters`.
+
+```json
+{
+  "date": "2026-03-31",
+  "rooms": [
+    { "name": "Flur", "condition": "good" },
+    { "name": "Bad", "condition": "damaged", "note": "Sprung im Waschbecken" }
+  ],
+  "keys": [{ "label": "Haustür", "count": 2 }],
+  "readings": [{ "meterId": "…", "value": 54.125 }]
+}
+```
+
+Bei Änderungen bleiben ausgelassene Angaben erhalten. Jede mitgeschickte Liste ersetzt die bisherige vollständig. `clearAttendees=true` entfernt die Anwesenden, `clearNotes=true` die Bemerkungen. Neue Messwerte speichert mietkartei auch am Zähler. Bei einem anderen Datum musst du die Stände für diesen Tag neu angeben oder mit `readings: []` aus dem Protokoll entfernen. Bereits am Zähler gespeicherte Werte bleiben erhalten.
+
+Die Antwort auf das Speichern enthält die `handoverId`. Übergib sie zusammen mit der `leaseId` an `upload_document_content` oder beim [Dokumentenupload](#dokumente-hochladen), um Fotos im Format JPEG, PNG oder WebP anzuhängen. `get_handover` liefert die Dokument-Ids unter `photos`.
+
+Das Protokoll zum Ausdrucken und Unterschreiben erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. Es wird weder verschickt noch unterschrieben. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
+
 ## REST-API
 
 Dieselben Daten gibt es auch als REST-API unter `https://app.mietkartei.de/api/v1`, mit demselben Schlüssel:
@@ -151,7 +231,47 @@ Dieselben Daten gibt es auch als REST-API unter `https://app.mietkartei.de/api/v
 curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 ```
 
-`GET /api/v1` listet alle Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
+`GET /api/v1` listet die für dein Profil verfügbaren Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
+
+Bei Dienstleistern, Gegenkonten und Bankregeln enthält die Antwort auf eine Änderung immer `ok` und die `id` des betroffenen Eintrags. So kannst du etwa mit `POST /api/v1/contra-accounts` ein Gegenkonto anlegen und `data.id` direkt als `contraAccountId` für eine Bankregel verwenden. Unter `outputSchema` findest du die garantierten Antwortfelder dieser Endpunkte, auch in der Werkzeugliste von MCP.
+
+### Miete und Stellplatz getrennt angeben
+
+Für eine Wohnung mit 650 € Kaltmiete und 50 € Garagenmiete gibst du `baseRent: 65000` und `parkingRent: 5000` an. Beim Lesen des Mietvertrags erhältst du dieselben Werte. Die gesamte Kaltmiete von 700 € steht in `baseRentIncludingParking`.
+
+**Wenn du ein bestehendes Programm anpasst**, beachte die Änderung beim Lesen. Bisher enthielt `baseRent` auch die Stellplatzmiete. Verwende für die Summe jetzt `baseRentIncludingParking`. Das gilt für die Anfangsmiete und die Mietänderungen (`rentChanges`) in `get_lease` sowie für `currentRent` in `get_lease`, `list_leases` und `get_tenant`. Bei `get_rent_increase_options` gilt dieselbe Aufteilung für `rentToday` und offene Vorschläge (`pending`); `comparative.capBase` und `comparative.caps` schließen den Stellplatz aus, während `currentBaseRent` und `newBaseRent` (auch in `get_forecast`) die Stellplatzmiete weiterhin enthalten.
+
+Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Änderungen verwendest du `record_rent_change` oder `POST /api/v1/leases/{id}/rent-changes`. Gib die Kaltmiete der Wohnung ohne Stellplatz an. Lässt du `parkingRent`, `operatingCostPrepayment` oder `heatingCostPrepayment` weg, bleibt der am Stichtag (`validFrom`) geltende Betrag erhalten. Mit `0` setzt du ihn auf null. Bei einer Anpassung nach Abrechnung (`reason: "statement"`) dürfen sich nur die Vorauszahlungen ändern.
+
+### Anteile, Belege und Bankregeln ändern
+
+- `set_allocation_key_shares` ersetzt **alle Anteile** des Umlageschlüssels. Prüfe sie vorher mit `list_allocation_keys`. Nicht genannte Einheiten und Einheiten mit dem Anteil `0` verlieren ihren Anteil. Ist eine Einheit unbekannt, gehört sie zu einem anderen Objekt oder kommt sie doppelt vor, bleibt die gesamte Verteilung erhalten.
+- `delete_cost_item` löscht den Beleg mit seiner Aufteilung und seinen Dateien. Dateien mit weiteren Zuordnungen bleiben erhalten, etwa die Rechnung zu einer Ausgabe oder das Original einer Hausgeldabrechnung. Zugeordnete Zahlungen bleiben als Ausgaben bestehen. Sobald eine freigegebene Betriebskostenabrechnung den Beleg enthält, lehnt die API sowohl `delete_cost_item` als auch das Verschieben in ein anderes Objekt über `update_cost_item` ab.
+- Mit `create_bank_rule` und `update_bank_rule` legst du für ein Gegenkonto die Richtung fest. `direction` kann `incoming` (Eingänge), `outgoing` (Ausgänge) oder `both` (beide Richtungen) sein. Neue Regeln für Gegenkonten – und Regeln, die von einem Mietvertrag auf ein Gegenkonto umgestellt werden – gelten ohne Angabe für beide Richtungen. Regeln für Mietverträge gelten nur für Eingänge. Beim Umbenennen bleiben Richtung, Zuordnung und Bestätigung erhalten. Bestätigte Regeln buchen passende Umsätze beim Import automatisch.
+
+### Ausgaben einer Aufgabe zuordnen
+
+Mit `list_tasks` siehst du die selbst angelegten Aufgaben. `list_task_reminders` oder `GET /api/v1/task-reminders` zeigt die automatischen Hinweise der Aufgabenseite, etwa zu leer stehenden Wohnungen. Diese Hinweise verschwinden, wenn die Ursache behoben ist. Sie lassen sich nicht mit `complete_task` abhaken.
+
+Beim Anlegen einer Aufgabe mit `create_task` kannst du über `serviceProviderId` einen Dienstleister aus `list_service_providers` auswählen. `get_task` oder `GET /api/v1/tasks/{id}` zeigt die Aufgabe mit den zugeordneten Ausgaben. Mit `includeCandidates=true` erhältst du zusätzlich Vorschläge aus den Instandhaltungsausgaben der letzten drei Jahre.
+
+`update_task` lässt die Ausgaben zugeordnet. Zum Ändern der Zuordnung ersetzt du mit `set_task_expenses` oder `POST /api/v1/tasks/{id}/expenses` die **gesamte Liste**. Schicke im JSON-Körper jede Ausgabe mit, die zugeordnet bleiben soll, etwa `{"expenses":[{"id":"…"},{"id":"…"}]}`. Eine Ausgabe darf nur zu einer Aufgabe gehören. Hat sie noch keinen Dienstleister, übernimmt sie ihn aus der Aufgabe. Mit `{"expenses":[]}` löst du alle Zuordnungen. Die Ausgaben und ihre Dienstleister bleiben erhalten.
+
+### Fristerinnerungen ändern
+
+Über `list_deadline_reminders` oder `GET /api/v1/deadline-reminders` findest du auch ausgeblendete Fristen. Mit `hidden=true` siehst du nur diese. Übernimm `occurrence` unverändert in `save_deadline_reminder` oder `POST /api/v1/deadline-reminders`. Gib mit `hidden` an, ob die Erinnerung ausgeblendet wird. Du kannst einen späteren Erinnerungstag (`remindOn`) und eine Notiz (`note`) ergänzen. Ausgelassene Angaben werden gelöscht. Nur `occurrence` und `hidden=false` setzen die Erinnerung zurück. Die ursprüngliche Frist aus `list_deadlines` bleibt unverändert.
+
+### Zahlungen eines Belegs prüfen
+
+Mit `get_cost_item_payments` oder `GET /api/v1/cost-items/{id}/payments` siehst du die Zahlungen zum Beleg, ihre Summe und den offenen Betrag. `includeCandidates=true` ergänzt passende Ausgaben. Über `link_expenses_to_cost_item` oder `POST /api/v1/cost-items/{id}/payments` ordnest du weitere Zahlungen zu. Übergib die IDs durch Kommas getrennt in `expenseIds`.
+
+Für eine noch nicht erfasste Zahlung außerhalb der importierten Bankkonten verwendest du `record_cost_item_payment` oder `POST /api/v1/cost-items/{id}/payments/record`. Mietkartei legt eine verknüpfte Ausgabe an. Übergib den Zahlungstag (`date`), den Betrag in Cent (`amount`) und eine neue UUID als `requestId`. Wiederhole nach einem Verbindungsabbruch denselben Aufruf mit derselben UUID. Prüfe bei `409` die vorhandenen Zahlungen. Setze `confirmDuplicate` nur für eine tatsächlich weitere Zahlung mit gleichem Betrag und Datum auf `true`.
+
+Ist eine Zahlung falsch zugeordnet, löst du mit `unlink_expense_from_cost_item` oder `POST /api/v1/cost-items/{id}/payments/{expenseId}/unlink` genau diese Verbindung. Der Beleg, die Ausgabe und ihre Dokumente bleiben erhalten.
+
+Den Abrechnungskreis wählst du beim Anlegen mit `billingCircleId` aus `list_billing_circles`. Bei Heizkosten kannst du den Brennstoff (`fuel`), den Verbrauch in kWh (`fuelKwh`), den CO₂-Ausstoß in kg (`co2Kg`) und die CO₂-Kosten in Cent (`co2Cost`) mitgeben. Fehlt der Ausstoß, schätzt mietkartei ihn bei Erdgas (`gas`), Heizöl (`oil`) und Flüssiggas (`lpg`) aus dem Verbrauch. Für Fernwärme (`district_heating`) und andere Brennstoffe (`other`) übernimmst du den Wert aus der Rechnung.
+
+Setze `co2AlreadyDeducted` nur dann auf `true`, wenn der Messdienst den Vermieteranteil an den CO₂-Kosten bereits vom Belegbetrag und den Beträgen je Einheit abgezogen hat. Dafür brauchst du den Schlüssel **Beträge je Einheit** und die Angaben `fuel`, `co2Kg` und `co2Cost`.
 
 ### Beträge des Messdienstes übernehmen
 
@@ -173,6 +293,18 @@ Für einen Gesamtbetrag je Einheit lässt du `leaseId` weg. Bei Mieterwechsel od
 
 Beim Ändern ersetzt `unitAmounts` die gesamte Aufteilung. Mit `[]` leerst du sie. Lässt du das Feld weg, bleibt die Aufteilung erhalten, solange du weder das Objekt wechselst noch auf eine andere Schlüsselart umstellst. Passen die Beträge nach einem Wechsel des Zeitraums oder Abrechnungskreises nicht mehr, gib die neue Aufteilung im selben Aufruf mit. Über `list_cost_items` oder `GET /api/v1/cost-items` prüfst du die gespeicherten Beträge. Bei einem Gesamtbetrag je Einheit ist `leaseId` dort `null`.
 
+### Zahlungen und Abrechnungen prüfen
+
+„Wie wurde die Überweisung von 850 € auf Wohnung und Garage aufgeteilt?“ Im Mietkonto (`get_rent_ledger`) steht bei jeder Zahlung, ob sie von Hand erfasst wurde (`source=manual`), aus einem Bankumsatz stammt (`bank`) oder mit der Kaution verrechnet wurde (`deposit`). Bei einer Bankzahlung übergibst du die `bankTransactionId` als `transactionId` an `list_bank_transactions` oder `GET /api/v1/bank-transactions`. So findest du den Umsatz auch nach der Zuordnung.
+
+Unter `assignments` siehst du jede Buchung mit Betrag und ID. Bei Ausgaben ist der Betrag positiv, wenn Geld abgeflossen ist. `enteredByHand=true` bedeutet, dass eine schon erfasste Ausgabe nachträglich mit dem Umsatz verbunden wurde. Bei offenen Umsätzen sind `handEntries` mögliche Treffer für solche Ausgaben und `costItemSuggestions` passende Belege. Prüfe die Vorschläge, bevor du eine neue Ausgabe buchst.
+
+Bei einem Beleg zeigen `paid` und `open`, wie viel bereits zugeordnet ist und wie viel noch fehlt. Die einzelnen Zahlungen findest du über `list_expenses` mit der `costItemId`. Für einen Abrechnungsentwurf liefert `get_statement` die Prüfpunkte in `checks`. Unter `unbilledPayments` stehen wiederkehrende Betriebskostenzahlungen ohne Beleg, etwa Gasabschläge, zu denen noch die Jahresrechnung fehlt. Mit `leaseId` rufst du nur die Angaben zu einem Vertrag ab. Prüfe vor der Freigabe den vollständigen Entwurf ohne diesen Filter. Nur er enthält die `recipientVersion`.
+
+Bei `list_expenses`, `list_cost_items` und `list_documents` kannst du die Ergebnisse in Seiten abrufen. Auf `GET /api/v1/expenses?limit=50` folgt zum Beispiel `GET /api/v1/expenses?limit=50&offset=50`. Erhöhe `offset` um die Seitengröße, bis eine Seite weniger Einträge enthält. Ohne beide Angaben erhältst du weiterhin die ganze Liste.
+
+Im Protokoll (`list_audit_log` oder `GET /api/v1/audit-log`) erhältst du zuerst die neuesten 30 Einträge, mit `limit` bis zu 100. Für die nächste Seite übergibst du die `id` des letzten Eintrags als `beforeId`. Lass dabei die Filter `entity` und `entityId` unverändert. Einträge zu Bankverbindungen, Kontoauszugsimporten, API-Schlüsseln, Einladungen und Eigentümerprofilen sieht im Protokoll (in der App und über die Schnittstelle) nur der Kontoinhaber. Mitverwalter und Leser sehen die auf Abrechnungen mit Nachzahlung oder Mahnungen gedruckte Empfänger-IBAN, aber keine Kontenliste, Bankverbindungen oder Import-Historien (bei Guthaben oder ausgeglichenen Abrechnungen wird die Empfänger-IBAN für Nicht-Inhaber ausgeblendet).
+
 ### Betriebskostenabrechnung als PDF herunterladen
 
 Mit einem API-Schlüssel mit Leserechten kannst du das freigegebene Schreiben für jeden Mietvertrag einzeln herunterladen, etwa für dein Dokumentenarchiv.
@@ -182,6 +314,24 @@ Mit einem API-Schlüssel mit Leserechten kannst du das freigegebene Schreiben f�
 3. Lade das Schreiben mit `GET /api/v1/statements/{id}/leases/{leaseId}/pdf` herunter. Die Antwort enthält das PDF. Der Dateiname steht im Header `Content-Disposition`.
 
 Das Schreiben entspricht dem PDF in der App, einschließlich einer gewählten englischen Übersetzung. Bei einem Entwurf oder einem Vertrag, der nicht zu dieser Abrechnung gehört, antwortet der Server mit `404`. Den PDF-Abruf gibt es nur über REST.
+
+### Kontoauszüge prüfen und importieren
+
+Für Änderungen an manuellen Bankverbindungen und den Import brauchst du als Inhaber das Profil **Lesen und Konto verwalten**. Mit Leserechten kannst du die Vorschau und den Importverlauf prüfen. Als Kontoinhaber kannst du über `list_bank_accounts` die Bankverbindung auswählen oder mit `create_bank_account` eine manuelle Bankverbindung anlegen. Mit `update_bank_account` änderst du den Kontoinhaber oder die DATEV-Kontonummer. Bei eingerichtetem oder begonnenem Bankabruf sind Änderungen und Löschung nur in der App möglich. `delete_bank_account` löscht nach Bestätigung auch die Importliste und alle offenen und ignorierten Umsätze. Solange die Bankverbindung einem Objekt oder Mietvertrag zugeordnet ist oder Umsätze gebucht sind, bleibt sie erhalten.
+
+Mit `get_property_rent_account` und `get_lease_rent_account` prüfst du als Kontoinhaber, welches Mietkonto du ausgewählt hast und welches für neue Briefe und GiroCodes gilt. Die Auswahl im Mietvertrag geht der des Objekts vor. Ohne Auswahl übernimmt mietkartei die einzige Bankverbindung, wenn genau eine vorhanden ist. Bei mehreren Konten musst du eine auswählen. Prüfe auch den Kontoinhaber für die Überweisung.
+
+Mit **Lesen und Konto verwalten** kannst du über `set_property_rent_account` oder `set_lease_rent_account` das Mietkonto ändern. Prüfe vor der Bestätigung Objekt oder Vertrag und die IBAN. Gib dafür die jeweilige `id`, die `bankAccountId` und `confirm=true` an. Mit `clear=true` anstelle der `bankAccountId` hebst du die Auswahl auf. Dann gilt wieder die oben beschriebene Reihenfolge. Bereits erstellte Briefe bleiben unverändert.
+
+Für den [Import eines Kontoauszugs](kontoauszuege-importieren.md) brauchst du eine CSV-Datei oder einen camt.053-Auszug als XML oder ZIP mit höchstens 2 MB und 10.000 Zeilen.
+
+1. Lass dir mit `preview_bank_import` die Vorschau zeigen. Über MCP übergibst du die Bankverbindung als `id`, den Dateinamen als `fileName` und die Datei als `contentBase64`. Über REST sendest du die Datei im Feld `file` als `multipart/form-data` an `POST /api/v1/bank-accounts/{id}/imports/preview`.
+2. Bei unbekannten CSV-Spalten zeigt `mappingError`, welche Angaben fehlen. Gib für `bookingDate` und `amount` die passenden Spaltenüberschriften aus `columns` an und wiederhole die Vorschau. Prüfe insbesondere, welche Umsätze bekannte Regeln automatisch buchen. Bei automatisch zugeordneten Mietzahlungen zeigt `rentPeriod` den Mietmonat. Der Wert `null` bedeutet, dass kein Monat festgelegt ist. Unter `parts` siehst du für jede Buchung den Betrag in Cent (`amount`) und das Gegenkonto (`contraAccountId`). Solange `more` wahr ist, erhöhe `offset` um `limit` (standardmäßig 50).
+3. Erst nach deiner Zustimmung sendet der Assistent dieselbe Datei mit denselben Spaltenangaben, der `previewVersion` und `confirm=true` an `import_bank_transactions` oder `POST /api/v1/bank-accounts/{id}/imports`. Ändern sich zwischenzeitlich die vorgesehenen Buchungen oder die erkannten Duplikate, musst du die Vorschau erneut prüfen. Enthält die Datei nur Duplikate oder ungültige Zeilen, bleibt der Importverlauf unverändert und du erhältst `importId: null`. Die bisherigen Importe findest du mit `list_bank_imports`.
+
+Hast du eine Ausgabe schon von Hand erfasst, verbindet `match_bank_transaction` den offenen Umsatz über `expenseId` mit der Ausgabe und übernimmt den Buchungstag. Bei einem Jahreswechsel musst du die steuerlichen Angaben erneut prüfen. Mit `undo_bank_transaction` löst du die Verbindung wieder. Die Ausgabe bleibt erhalten.
+
+Eine gemeinsame Überweisung für Wohnung und Stellplatz verteilst du mit `assign_bank_transaction` auf zwei Mietverträge. Für 800 € und 100 € gibst du `leaseId` mit `amount=80000` und `splitLeaseId` mit `splitAmount=10000` an. Auch bei einer Erstattung gibst du beide Beträge positiv in Cent an. Für eingehende Miete kannst du mit `rentPeriod` den Mietmonat (etwa `2026-10`) festlegen oder mit `fifo` zuerst die ältesten offenen Beträge ausgleichen. Kautionen gehören immer zu einem einzigen Mietvertrag.
 
 ### Dokumente hochladen
 
@@ -199,6 +349,7 @@ Alle weiteren Felder sind freiwillig:
 
 - `name`: der Name in mietkartei, sonst der Dateiname. Die Dateiendung bleibt erhalten.
 - `propertyId`, `unitId`, `leaseId`, `tenantId`, `costItemId`, `expenseId`: wozu das Dokument gehört, also Objekt, Einheit, Mietvertrag, Mieter, Beleg der Betriebskosten oder Ausgabe. Die Ids liefern die übrigen Endpunkte, etwa `GET /api/v1/expenses`.
+- Für Fotos zum [Übergabeprotokoll](#ubergabeprotokolle) gibst du `handoverId` und `leaseId` an. Das Objekt ergibt sich aus dem Mietvertrag. Außer der passenden `propertyId` sind keine weiteren Zuordnungen möglich.
 - `requestId`: eine selbst gewählte UUID. Kommt dieselbe noch einmal, legt mietkartei die Datei nicht doppelt ab und antwortet mit dem Dokument vom ersten Mal. Für Paperless-ngx eignet sich eine UUID, die aus der Dokumentnummer abgeleitet ist (siehe Beispiel unten), dann bleibt auch ein zweiter Lauf des Skripts folgenlos. Eine `requestId` gilt für die ganze Installation: Zwei Konten können nicht dieselbe verwenden.
 
 Für mehrere Betriebskostenbelege desselben Objekts verwendest du statt `costItemId` das Feld `costItemIds`. Beim Upload per REST übermittelst du dafür je Beleg ein Textfeld mit demselben Namen, etwa `-F 'costItemIds=…' -F 'costItemIds=…'`. Bei `POST /api/v1/documents/{id}/links` und in den MCP-Werkzeugen `upload_document_content` und `assign_document` übergibst du eine Liste mit bis zu 100 verschiedenen IDs, etwa `{"costItemIds": ["id-heizung", "id-warmwasser"]}`.
@@ -208,6 +359,8 @@ Für mehrere Betriebskostenbelege desselben Objekts verwendest du statt `costIte
 Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
 
 `GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
+
+Mit `delete_document` oder `POST /api/v1/documents/{id}/delete` löschst du das Dokument einschließlich aller Freigaben (auch im Mieterportal) und aller Zuordnungen — auch wenn es an mehreren Betriebskostenbelegen oder einer Hausgeldabrechnung hängt. Die zugehörigen Verträge, Belege oder Ausgaben bleiben erhalten. Übergibst du `onlyCostItemId`, löscht mietkartei das Dokument nur dann, wenn es ausschließlich diesem einen Betriebskostenbeleg zugeordnet ist (andernfalls `409`). Möchtest du das Dokument für andere Belege behalten oder nur Zuordnungen ändern, verwende `assign_document`.
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (auf app.mietkartei.de 1 GB oder 2.000 Dokumente je Konto, selbst gehostet ohne Grenze) mit `403`.
 
@@ -264,3 +417,11 @@ done < "$LIST"
 ```
 
 Bei einer selbst gehosteten Installation setzt du `MIETKARTEI` auf deine Adresse.
+
+### Steuerunterlagen und Belege herunterladen
+
+Mit `get_datev_export` prüfst du Buchungen und übersprungene Umsätze eines Zeitraums. Die Vorschau zeigt je Liste bis zu `limit` Einträge (standardmäßig 50). Solange `more` wahr ist, erhöhst du `offset` um `limit`. Die Gesamtzahlen stehen in `bookingCount` und `skippedCount`. Für die EXTF-Datei verwendest du beispielsweise `GET /api/v1/datev/file?from=2025-01-01&to=2025-12-31`. Mit dem Profil **Lesen und Konto verwalten** kannst du Berater- und Mandantennummer über `set_datev_numbers` hinterlegen.
+
+Die Steuerübersicht eines Objekts bekommst du unter `GET /api/v1/properties/{id}/tax/pdf?year=2025` oder als CSV unter `GET /api/v1/properties/{id}/tax/csv?year=2025`. Als Inhaber siehst du mit `get_tax_overview` auch die Eigentumsanteile. Das PDF für einen einzelnen Anteil (`coOwnerId`) kann die Steuernummer und DATEV-Nummern enthalten. Dafür brauchst du als Inhaber das Profil **Lesen und Konto verwalten** (`manage`).
+
+Das Belegpaket einer Betriebskostenabrechnung erhältst du über `GET /api/v1/statements/{id}/receipts`. Für das gesamte Steuerberaterpaket prüfst du als Inhaber zuerst mit `get_tax_package_review` die offenen Punkte. Für `GET /api/v1/tax-package/file?year=2025` brauchst du einen eigenen Exportschlüssel. Mit `includeOriginals=false` lässt du die Originalbelege weg.

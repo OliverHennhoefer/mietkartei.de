@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { parseApiKey } from '#lib/forms/api-keys.ts';
-import { operations } from '#lib/server/api/operations.ts';
+import { allowedScopes } from '#lib/api-scopes.ts';
 import {
 	API_KEY_LIFETIMES,
 	createApiKey,
@@ -18,11 +18,8 @@ import type { Actions, PageServerLoad } from './$types';
 // that exist, revoke them. Every user manages their own keys; a key has the rights of its user.
 // The apps connected by OAuth (#lib/server/oauth.ts) are listed here as well and revoked alike.
 
-/** Write keys are offered only once there is something to write, and never to viewers. */
-const writable = operations.some((operation) => operation.scope === 'write');
-
 function scopesOf(locals: App.Locals): ApiKeyScope[] {
-	return writable && requireUser(locals).role !== 'viewer' ? ['read', 'write'] : ['read'];
+	return allowedScopes(requireUser(locals).role);
 }
 
 export const load: PageServerLoad = async ({ locals, url }) => {

@@ -62,7 +62,7 @@ export async function runOperation(
 	origin = 'http://localhost'
 ): Promise<unknown> {
 	if (!permits(caller, operation)) {
-		throw new ApiError(403, 'forbidden', 'This API key may only read.');
+		throw new ApiError(403, 'forbidden', 'This API key does not permit this operation.');
 	}
 	if (!operation.readOnly && (await apiReadOnly(db, caller.user.accountId))) {
 		throw new ApiError(
@@ -81,7 +81,7 @@ export async function runOperation(
 	try {
 		const result = await operation.run({ db, caller, file, origin }, input);
 		// A file download answers with its own Response.
-		return result instanceof Response ? result : toJson(result);
+		return result instanceof Response ? result : toJson(result, caller.user.role === 'owner');
 	} catch (error) {
 		// Thrown by the functions the pages share, e.g. a quota that is reached.
 		if (isHttpError(error)) throw new ApiError(error.status, 'refused', error.body.message);

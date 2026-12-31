@@ -2,10 +2,15 @@
 	import { tick } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { chatMarkdown } from '#lib/chat-markdown.ts';
+	import AssistantResult from '#lib/components/AssistantResult.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import { formatDate } from '#lib/dates.ts';
-	import { expenseCategoryLabels, taskCategoryLabels } from '#lib/labels.ts';
-	import { formatCents } from '#lib/money.ts';
+	import {
+		actionResult,
+		conversation,
+		fields,
+		type Message,
+		type Pending
+	} from '#lib/chat-actions.ts';
 	import type { PendingAction } from '#lib/server/assistant/tools.ts';
 
 	// The chat assistant at the bottom right of every page of a signed-in user
@@ -27,21 +32,6 @@
 		role: 'help' | 'read' | 'write';
 		ownKey: boolean;
 	};
-	type Pending = PendingAction & {
-		state: 'open' | 'running' | 'done' | 'discarded' | 'failed';
-		note?: string;
-	};
-	type Message = {
-		role: 'user' | 'assistant';
-		content: string;
-		fixed?: boolean;
-		error?: boolean;
-		failed?: boolean;
-		pending?: Pending;
-	};
-
-	/** Turns sent along with a question; the server takes no more. */
-	const HISTORY = 8;
 	const QUESTION_MAX = 1000;
 	const helpSuggestions = [
 		'Wie erstelle ich die Nebenkostenabrechnung?',
@@ -162,15 +152,11 @@
 		draft = '';
 		sending = true;
 		void scrollDown();
-		const conversation = messages
-			.filter((message) => !message.error && !message.failed)
-			.slice(-(HISTORY + 1))
-			.map(({ role, content }) => ({ role, content }));
 		try {
 			const response = await fetch('/assistent', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ messages: conversation })
+				body: JSON.stringify({ messages: conversation(messages) })
 			});
 			const body = (await response.json().catch(() => ({}))) as {
 				answer?: string;
@@ -179,7 +165,7 @@
 				error?: string;
 				message?: string;
 				consentNeeded?: boolean;
-				pending?: Omit<Pending, 'state'>;
+				pending?: PendingAction;
 			};
 			if (response.ok && body.answer) {
 				messages.push({
@@ -229,87 +215,32 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ id: pending.id, confirm })
 			});
-			const body = (await response.json().catch(() => ({}))) as {
+			const body = (await response.json()) as {
+				ok?: boolean;
+				result?: string;
 				error?: string;
 				message?: string;
 			};
-			if (!response.ok) {
+			if (!response.ok || !body.ok) {
 				pending.state = 'failed';
 				pending.note = body.error ?? body.message ?? 'Das hat nicht geklappt.';
 				return;
 			}
 			pending.state = confirm ? 'done' : 'discarded';
-			if (confirm) await invalidateAll();
+			if (confirm) pending.result = actionResult(pending.tool, body.result, location.origin);
 		} catch {
-			pending.state = 'open';
-			pending.note = 'Keine Verbindung. Bitte versuch es noch einmal.';
+			pending.state = 'failed';
+			pending.note = 'Keine Antwort erhalten. Prüfe in der App, ob die Änderung ausgeführt wurde.';
+			return;
 		}
-	}
-
-	/** German names of the input fields a proposed change has most often; others show as they are. */
-	const fieldLabels: Record<string, string> = {
-		title: 'Titel',
-		description: 'Beschreibung',
-		note: 'Notiz',
-		category: 'Kategorie',
-		dueDate: 'Fällig am',
-		date: 'Datum',
-		amount: 'Betrag',
-		associationTotal: 'Gesamtkosten (WEG)',
-		repeatMonths: 'Wiederholen alle (Monate)',
-		propertyId: 'Objekt',
-		leaseId: 'Mietvertrag',
-		unitId: 'Wohnung',
-		tenantId: 'Mieter',
-		id: 'Datensatz',
-		reading: 'Zählerstand',
-		meterId: 'Zähler',
-		contraAccountId: 'Gegenkonto',
-		splits: 'Aufteilung'
-	};
-
-	/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
-	function fields(pending: PendingAction): [string, string][] {
-		return Object.entries(pending.input)
-			.filter(([key]) => key !== 'requestId')
-			.map(([key, value]) => [fieldLabels[key] ?? key, shown(key, value, pending)]);
-	}
-
-	/** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */
-	function shown(
-		key: string,
-		value: unknown,
-		{ tool, contraAccountLabels }: PendingAction
-	): string {
-		// Tasks and expenses use the same key "maintenance" for different categories.
-		const categoryLabels: Record<string, string> = tool.endsWith('_task')
-			? taskCategoryLabels
-			: expenseCategoryLabels;
-		const accountLabel = (id: string) => contraAccountLabels?.[id] ?? id;
-		if (key === 'contraAccountId' && typeof value === 'string') return accountLabel(value);
-		if (typeof value === 'number' && (/amount/i.test(key) || key === 'associationTotal'))
-			return formatCents(value);
-		if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
-		if (key === 'category' && typeof value === 'string') return categoryLabels[value] ?? value;
-		if (key === 'splits' && Array.isArray(value)) {
-			return value
-				.map((item) => {
-					if (!item || typeof item !== 'object') return JSON.stringify(item);
-					const part = item as Record<string, unknown>;
-					const amount = typeof part.amount === 'number' ? formatCents(part.amount) : '';
-					const target =
-						typeof part.category === 'string'
-							? (categoryLabels[part.category] ?? part.category)
-							: typeof part.contraAccountId === 'string'
-								? accountLabel(part.contraAccountId)
-								: '';
-					return [target, amount].filter(Boolean).join(': ');
-				})
-				.join(', ');
+		// A failed refresh must never reopen a confirmed action or hide a newly issued link.
+		if (confirm) {
+			try {
+				await invalidateAll();
+			} catch {
+				pending.note = 'Die Ansicht konnte nicht aktualisiert werden.';
+			}
 		}
-		if (typeof value === 'string') return value;
-		if (typeof value === 'boolean') return value ? 'ja' : 'nein';
-		return JSON.stringify(value);
 	}
 
 	function submit(event: SubmitEvent) {
@@ -406,6 +337,7 @@
 						class="icon-button"
 						aria-label="Neuer Chat"
 						title="Neuer Chat"
+						disabled={sending || messages.some((message) => message.pending?.state === 'running')}
 						onclick={restart}><Icon name="plus" size={18} /></button
 					>
 				{/if}
@@ -527,7 +459,9 @@
 											<Icon name="check" size={14} />
 											<span>{pending.actionLabel}</span>
 											{#if pending.destructive}
-												<span class="proposal-warn">löscht oder ersetzt Daten</span>
+												<span class="proposal-warn"
+													>{pending.warning ?? 'Löscht oder ersetzt Daten.'}</span
+												>
 											{/if}
 										</p>
 										<p class="proposal-title">{pending.title}</p>
@@ -554,6 +488,9 @@
 											</div>
 										{:else if pending.state === 'done'}
 											<p class="proposal-state" role="status">Erledigt.</p>
+											{#if pending.result}
+												<AssistantResult result={pending.result} />
+											{/if}
 										{:else if pending.state === 'discarded'}
 											<p class="proposal-state muted" role="status">Verworfen.</p>
 										{/if}
