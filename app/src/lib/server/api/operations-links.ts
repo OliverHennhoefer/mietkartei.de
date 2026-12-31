@@ -1,15 +1,21 @@
+import { today } from '../../dates';
+import { parseCostItemPayment } from '../../forms/operating-costs';
+import { saveReminder } from '../deadline-reminders';
+import { listDeadlines, occurrence } from '../deadlines';
 import { deleteDocument } from '../documents';
 import {
 	getCostItem,
 	costItemPayments,
 	paymentCandidates,
+	recordPayment,
 	unlinkPayment
 } from '../operating-costs';
 import { taskOverview } from '../task-reminders';
 import { getTask, setTaskExpenses, taskExpenses } from '../tasks';
 import { auditContextOf } from './audit';
 import { ApiError } from './errors';
-import { id } from './fields';
+import { date, flag, id, integer, MAX_CENTS, text } from './fields';
+import { centsText } from './page-operation';
 import { schema, type InputObject } from './input';
 import type { Operation } from './operations';
 
@@ -20,6 +26,123 @@ function notFound(what: string): never {
 }
 
 export const linkOperations: Operation[] = [
+	{
+		name: 'list_deadline_reminders',
+		description:
+			'Lists deadline reminders (Fristerinnerungen) including hidden and postponed occurrences. originalDate is the unchanged source date. Use the exact occurrence with save_deadline_reminder. For underlying deadlines use list_deadlines.',
+		path: '/deadline-reminders',
+		method: 'GET',
+		scope: 'read',
+		readOnly: true,
+		input: schema({ hidden: flag('Filter by visibility. Omit for all reminders.') }),
+		async run({ db, caller }, input) {
+			const rows = await listDeadlines(db, caller.user.accountId, { reminders: 'all' });
+			return rows
+				.filter((row) => input.hidden === undefined || Boolean(row.hidden) === input.hidden)
+				.map((row) => ({
+					occurrence: occurrence(row),
+					kind: row.kind,
+					title: row.title,
+					detail: row.detail,
+					leaseId: row.leaseId,
+					propertyId: row.propertyId,
+					originalDate: row.originalDate ?? row.date,
+					remindOn: row.originalDate ? row.date : null,
+					hidden: Boolean(row.hidden),
+					note: row.note ?? null
+				}));
+		}
+	},
+	{
+		name: 'save_deadline_reminder',
+		description:
+			'Replaces the reminder (Fristerinnerung) for one occurrence from list_deadline_reminders. Omitted note and remindOn are cleared. To reset, pass hidden=false without either. The underlying deadline remains unchanged.',
+		path: '/deadline-reminders',
+		method: 'POST',
+		scope: 'write',
+		readOnly: false,
+		destructive: true,
+		input: schema(
+			{
+				occurrence: text('Exact occurrence from list_deadline_reminders.', 2048),
+				hidden: flag('Hide this reminder.'),
+				remindOn: date('New reminder day after originalDate.'),
+				note: text('Reminder note.', 500)
+			},
+			['occurrence', 'hidden']
+		),
+		async run({ db, caller }, input) {
+			const form = new FormData();
+			form.set('occurrence', String(input.occurrence));
+			if (input.hidden) form.set('hidden', 'on');
+			if (input.remindOn) form.set('remindOn', String(input.remindOn));
+			if (input.note) form.set('note', String(input.note));
+			const message = await saveReminder(db, auditContextOf(caller), form, today());
+			if (message) throw new ApiError(400, 'invalid_input', message);
+			return { ok: true };
+		}
+	},
+	{
+		name: 'record_cost_item_payment',
+		description:
+			'Records a new manual payment for a cost item (Beleg) as a linked expense. First check get_cost_item_payments. Link existing expenses and bank payments instead. Use a fresh requestId for each payment and repeat the same requestId on retries. Returns expenseId, payments and open amount in cents.',
+		path: '/cost-items/{id}/payments/record',
+		method: 'POST',
+		scope: 'write',
+		readOnly: false,
+		input: schema(
+			{
+				id: id('cost item'),
+				date: date('Day of payment.'),
+				amount: integer('Paid amount in euro cents.', 1, MAX_CENTS),
+				requestId: {
+					type: 'string',
+					format: 'uuid',
+					description: 'Unique UUID for this payment. Reuse unchanged on retries.'
+				},
+				confirmDuplicate: flag(
+					'Only after checking that another payment of this amount on this date is intentional.'
+				)
+			},
+			['id', 'date', 'amount', 'requestId']
+		),
+		async run({ db, caller }, input) {
+			const { accountId } = caller.user;
+			const item = await getCostItem(db, accountId, String(input.id));
+			if (!item) notFound('Cost item');
+			const form = new FormData();
+			form.set('paidOn', String(input.date));
+			form.set('paidAmount', centsText(Number(input.amount)));
+			const result = parseCostItemPayment(form);
+			if (!result.ok)
+				throw new ApiError(400, 'invalid_input', Object.values(result.errors).join(' '));
+			const expenseId = String(input.requestId);
+			const current = await costItemPayments(db, accountId, item);
+			const prior = current.payments.find((p) => p.id === expenseId);
+			const matches = (p: { date: string; amount: number }) =>
+				p.date === result.data.date && p.amount === result.data.amount;
+			if (prior) {
+				if (!matches(prior) || prior.fromBank)
+					throw new ApiError(409, 'conflict', 'The requestId already identifies another payment.');
+				return { expenseId, ...current };
+			}
+			if (!input.confirmDuplicate && current.payments.some(matches))
+				throw new ApiError(
+					409,
+					'possible_duplicate',
+					'Check get_cost_item_payments first. Set confirmDuplicate only for a separate payment.'
+				);
+			const recorded = await recordPayment(
+				db,
+				auditContextOf(caller),
+				item.id,
+				result.data,
+				expenseId
+			);
+			if (!recorded.ok) notFound('Cost item');
+			return { expenseId, ...(await costItemPayments(db, accountId, item)) };
+		}
+	},
 	{
 		name: 'get_task',
 		description: `Returns one task (Aufgabe) with its Dienstleister, costs and linked expenses. Include candidates for up to 100 unassigned maintenance expenses suggested on the task page. Use set_task_expenses to replace links. ${AMOUNTS}`,

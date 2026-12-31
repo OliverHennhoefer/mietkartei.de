@@ -161,9 +161,15 @@ Beim Anlegen einer Aufgabe mit `create_task` kannst du über `serviceProviderId`
 
 `update_task` lässt die Ausgaben zugeordnet. Zum Ändern der Zuordnung ersetzt du mit `set_task_expenses` oder `POST /api/v1/tasks/{id}/expenses` die **gesamte Liste**. Schicke im JSON-Körper jede Ausgabe mit, die zugeordnet bleiben soll, etwa `{"expenses":[{"id":"…"},{"id":"…"}]}`. Eine Ausgabe darf nur zu einer Aufgabe gehören. Hat sie noch keinen Dienstleister, übernimmt sie ihn aus der Aufgabe. Mit `{"expenses":[]}` löst du alle Zuordnungen. Die Ausgaben und ihre Dienstleister bleiben erhalten.
 
+### Fristerinnerungen ändern
+
+Über `list_deadline_reminders` oder `GET /api/v1/deadline-reminders` findest du auch ausgeblendete Fristen. Mit `hidden=true` siehst du nur diese. Übernimm `occurrence` unverändert in `save_deadline_reminder` oder `POST /api/v1/deadline-reminders`. Gib mit `hidden` an, ob die Erinnerung ausgeblendet wird. Du kannst einen späteren Erinnerungstag (`remindOn`) und eine Notiz (`note`) ergänzen. Ausgelassene Angaben werden gelöscht. Nur `occurrence` und `hidden=false` setzen die Erinnerung zurück. Die ursprüngliche Frist aus `list_deadlines` bleibt unverändert.
+
 ### Zahlungen eines Belegs prüfen
 
 Mit `get_cost_item_payments` oder `GET /api/v1/cost-items/{id}/payments` siehst du die Zahlungen zum Beleg, ihre Summe und den offenen Betrag. `includeCandidates=true` ergänzt passende Ausgaben. Über `link_expenses_to_cost_item` oder `POST /api/v1/cost-items/{id}/payments` ordnest du weitere Zahlungen zu. Übergib die IDs durch Kommas getrennt in `expenseIds`.
+
+Für eine noch nicht erfasste Zahlung außerhalb der importierten Bankkonten verwendest du `record_cost_item_payment` oder `POST /api/v1/cost-items/{id}/payments/record`. Mietkartei legt eine verknüpfte Ausgabe an. Übergib den Zahlungstag (`date`), den Betrag in Cent (`amount`) und eine neue UUID als `requestId`. Wiederhole nach einem Verbindungsabbruch denselben Aufruf mit derselben UUID. Prüfe bei `409` die vorhandenen Zahlungen. Setze `confirmDuplicate` nur für eine tatsächlich weitere Zahlung mit gleichem Betrag und Datum auf `true`.
 
 Ist eine Zahlung falsch zugeordnet, löst du mit `unlink_expense_from_cost_item` oder `POST /api/v1/cost-items/{id}/payments/{expenseId}/unlink` genau diese Verbindung. Der Beleg, die Ausgabe und ihre Dokumente bleiben erhalten.
 

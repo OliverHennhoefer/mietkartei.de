@@ -208,6 +208,8 @@ export const writeToolLabels: Record<string, string> = {
 	record_payment: 'Zahlung im Mietkonto verbuchen',
 	create_task: 'Aufgabe anlegen',
 	update_task: 'Aufgabe ändern',
+	save_deadline_reminder: 'Fristerinnerung ersetzen',
+	record_cost_item_payment: 'Neue Zahlung zum Beleg als Ausgabe erfassen',
 	set_task_expenses: 'Ausgabenzuordnungen der Aufgabe ersetzen',
 	unlink_expense_from_cost_item: 'Zuordnung einer Ausgabe zum Beleg entfernen',
 	delete_document: 'Dokument samt Freigaben löschen',

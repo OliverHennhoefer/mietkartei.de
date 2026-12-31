@@ -278,13 +278,14 @@ export async function recordPayment(
 	db: Database,
 	context: AuditContext,
 	costItemId: string,
-	payment: { date: string; amount: number }
+	payment: { date: string; amount: number },
+	/** API retries use their request UUID as the expense primary key. */
+	id: string = crypto.randomUUID()
 ): Promise<{ ok: true; id: string } | { ok: false; reason: 'missing' }> {
 	const { accountId } = context;
 	const item = await itemOf(db, accountId, costItemId);
 	if (!item) return { ok: false, reason: 'missing' };
 	await assertQuota(db, accountId, 'expenses');
-	const id = crypto.randomUUID();
 	const row = {
 		id,
 		accountId,

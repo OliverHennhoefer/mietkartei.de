@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { today } from '../../dates';
+import { addDays, today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
 import {
@@ -59,6 +59,109 @@ beforeEach(async () => {
 });
 
 describe('tasks, expenses and receipt links', () => {
+	it('records one manual expense per request UUID and requires explicit confirmation for another matching payment', async () => {
+		const id = await seedCostItem(db, 'a', propertyId);
+		const requestId = crypto.randomUUID();
+		const data = { id, date: today(), amount: 12345, requestId };
+		const first = await call('record_cost_item_payment', data);
+		expect(first).toMatchObject({
+			expenseId: requestId,
+			paid: 12345,
+			open: 47655,
+			payments: [{ id: requestId, date: data.date, amount: 12345, fromBank: false }]
+		});
+		expect(await tool('record_cost_item_payment', data)).toMatchObject({
+			result: { structuredContent: first }
+		});
+		await expect(call('record_cost_item_payment', { ...data, amount: 1 })).rejects.toMatchObject({
+			status: 409
+		});
+		const second = { ...data, requestId: crypto.randomUUID() };
+		await expect(call('record_cost_item_payment', second)).rejects.toMatchObject({
+			status: 409,
+			code: 'possible_duplicate'
+		});
+		await expect(call('record_cost_item_payment', data, reader)).rejects.toMatchObject({
+			status: 403
+		});
+		const foreign = await seedCostItem(db, 'b', (await seedUnit(db, 'b')).propertyId);
+		await expect(call('record_cost_item_payment', { ...data, id: foreign })).rejects.toMatchObject({
+			status: 404
+		});
+		for (const bad of [
+			{ requestId: undefined },
+			{ requestId: 'old' },
+			{ amount: 0 },
+			{ amount: 100.5 },
+			{ date: '2025-02-31' }
+		]) {
+			await expect(call('record_cost_item_payment', { ...data, ...bad })).rejects.toMatchObject({
+				status: 400
+			});
+		}
+		expect(await db.select().from(expenses)).toMatchObject([
+			{ id: requestId, costItemId: id, propertyId, category: 'operating_costs' }
+		]);
+		expect(
+			await call('record_cost_item_payment', { ...second, confirmDuplicate: true })
+		).toMatchObject({ paid: 24690, open: 35310 });
+		await call('unlink_expense_from_cost_item', { id, expenseId: requestId });
+		await expect(call('record_cost_item_payment', data)).rejects.toMatchObject({ status: 409 });
+		expect(await db.select().from(expenses)).toHaveLength(2);
+	});
+
+	it('postpones, hides and restores one deadline without changing the contractual date', async () => {
+		const endDate = addDays(today(), 30);
+		const leaseId = await seedLease(db, 'a', unitId, { endDate });
+		const list = async (hidden?: boolean) =>
+			(
+				(await call('list_deadline_reminders', { hidden }, reader)) as unknown as {
+					occurrence: string;
+					kind: string;
+					leaseId: string;
+				}[]
+			).find((row) => row.leaseId === leaseId && row.kind === 'lease_end');
+		const original = await list();
+		expect(original).toMatchObject({
+			originalDate: endDate,
+			hidden: false,
+			note: null,
+			remindOn: null
+		});
+		const occurrence = original!.occurrence;
+		const data = {
+			occurrence,
+			hidden: true,
+			note: 'Übergabe prüfen',
+			remindOn: addDays(endDate, 5)
+		};
+		await expect(call('save_deadline_reminder', data, reader)).rejects.toMatchObject({
+			status: 403
+		});
+		for (const bad of [
+			{ occurrence: 'unknown' },
+			{ remindOn: endDate },
+			{ note: 'x'.repeat(501) }
+		]) {
+			await expect(call('save_deadline_reminder', { ...data, ...bad })).rejects.toMatchObject({
+				status: 400
+			});
+		}
+		expect(await tool('save_deadline_reminder', data)).toMatchObject({
+			result: { structuredContent: { ok: true } }
+		});
+		expect(await list(false)).toBeUndefined();
+		expect(await list(true)).toMatchObject({ ...data, originalDate: endDate });
+		expect(await call('list_deadlines', {}, reader)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ kind: 'lease_end', date: endDate, leaseId })
+			])
+		);
+		await call('save_deadline_reminder', { occurrence, hidden: false });
+		expect(await list(false)).toEqual(original);
+		expect(await list(true)).toBeUndefined();
+	});
+
 	it('offers account reads to readers and flags every replacement or deletion for confirmation', async () => {
 		for (const name of ['get_task', 'list_task_reminders', 'get_cost_item_payments']) {
 			expect(listTools(reader).find((t) => t.name === name)).toMatchObject({
