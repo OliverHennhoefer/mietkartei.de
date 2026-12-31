@@ -7,7 +7,7 @@ import { applyCategoryDefaults } from '../../domain/operating-costs';
 import { personName } from '../../format';
 import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
-import type { AuditContext } from '../audit';
+import { auditContextOf } from './audit';
 import type { Database } from '../db';
 import { listContraAccounts, openGuthaben } from '../bank/contra-accounts';
 import { listRules } from '../bank/rules';
@@ -38,6 +38,7 @@ import { isConflictError } from '../db/errors';
 import { documentResponse } from '../document-response';
 import {
 	documentLinkVersion,
+	handoverPhotoType,
 	MAX_DOCUMENT_CATEGORY,
 	validDocumentCategory
 } from '../../domain/documents';
@@ -196,11 +197,6 @@ const requestId = {
 /** The largest amount a write accepts, as the forms do: 100 million euros, in cents. */
 const MAX_AMOUNT = 100_000_000_00;
 
-/** Writes are audited as changes of the key's user. */
-function auditContextOf(caller: ApiCaller): AuditContext {
-	return { accountId: caller.user.accountId, userId: caller.user.id };
-}
-
 function invalid(message: string): never {
 	throw new ApiError(400, 'invalid_input', message);
 }
@@ -316,6 +312,15 @@ const documentCategoryField = {
 	}
 };
 
+const handoverPhotoField = {
+	handoverId: {
+		type: 'string' as const,
+		maxLength: 64,
+		description:
+			'For a JPEG, PNG or WebP handover photo, pass the protocol id from get_handover and its leaseId. The lease supplies the property. No other links.'
+	}
+};
+
 function documentCategory(input: InputObject): string | null | undefined {
 	if (input.clearCategory && input.category !== undefined) {
 		invalid('Pass either "category" or "clearCategory", not both.');
@@ -342,6 +347,7 @@ function documentEntry(document: Document) {
 		propertyId: document.propertyId,
 		unitId: document.unitId,
 		leaseId: document.leaseId,
+		...(document.handoverId ? { handoverId: document.handoverId } : {}),
 		tenantId: document.tenantId,
 		costItemId: document.costItemId,
 		expenseId: document.expenseId,
@@ -407,6 +413,7 @@ const uploadDocument: Operation = {
 				'The name shown in the app; the file name if left out. The extension of the file is kept.'
 		},
 		...documentCategoryField,
+		...handoverPhotoField,
 		...documentLinkFields,
 		...requestId
 	}),
@@ -416,6 +423,19 @@ const uploadDocument: Operation = {
 		if (known) return documentEntry(known);
 		if (!file) invalid('Send the file in the multipart field "file".');
 		const category = documentCategory(input) ?? null;
+		const links = documentLinks(input);
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		const handoverId = input.handoverId as string | undefined;
+		if (handoverId) {
+			if (!links.leaseId || links.unitId || links.tenantId || links.costItemId || links.expenseId) {
+				invalid('For a handover photo, pass only "leaseId" and optionally its "propertyId".');
+			}
+			const lease = await getLease(db, accountId, links.leaseId);
+			if (!lease || (links.propertyId && links.propertyId !== lease.property.id)) notFound('Lease');
+			links.propertyId = lease.property.id;
+			if (!handoverPhotoType(file.type, bytes))
+				invalid('A handover photo must be JPEG, PNG or WebP.');
+		}
 		let stored;
 		try {
 			stored = await storeDocument(db, auditContextOf(caller), {
@@ -423,8 +443,9 @@ const uploadDocument: Operation = {
 				name: documentName((input.name as string | undefined) ?? null, file.name),
 				category,
 				mimeType: file.type,
-				bytes: new Uint8Array(await file.arrayBuffer()),
-				links: documentLinks(input)
+				bytes,
+				handoverId,
+				links
 			});
 		} catch (error) {
 			// A retry that overlapped the first call: answer with what that call stored.
@@ -1746,6 +1767,7 @@ export const operations: Operation[] = [
 					description: 'The name shown in the app; the file name if left out.'
 				},
 				...documentCategoryField,
+				...handoverPhotoField,
 				...documentLinkFields,
 				...requestId
 			},

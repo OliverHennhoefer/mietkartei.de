@@ -91,6 +91,12 @@ export function storedMimeType(declared: string, bytes: Uint8Array): string {
 	return matches ? type : 'application/octet-stream';
 }
 
+/** A handover photo must be a supported image with matching bytes. */
+export function handoverPhotoType(declared: string, bytes: Uint8Array): string | undefined {
+	const type = storedMimeType(declared, bytes);
+	return ['image/jpeg', 'image/png', 'image/webp'].includes(type) ? type : undefined;
+}
+
 const transliterations: Record<string, string> = {
 	ä: 'ae',
 	ö: 'oe',

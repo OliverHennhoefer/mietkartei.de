@@ -31,11 +31,13 @@ import { ApiError } from './errors';
 import { unitAmountsField } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
+import { appointmentFields, appointmentManagement } from './operations-appointments';
+import { handoverOperations } from './operations-handovers';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
 // their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, general
-// appointments and the Neuvermietung. Every write runs the form action of the page that offers it.
+// appointments and the Neuvermietung. Writes use the page's form action or its server command.
 
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
 const ALL = 'Send every field the record should keep: fields left out are emptied.';
@@ -1204,12 +1206,7 @@ const appointmentOperations: Operation[] = [
 		description:
 			'Creates a self-service appointment schedule (Terminvergabe), e.g. for maintenance or meter readings. The title, property address, contact and note are visible to guests. Use the returned id with add_appointment_slots.',
 		path: '/appointments',
-		fields: {
-			title: text('Title of the appointment schedule.', 120),
-			propertyId: id('property'),
-			contact: text('Public contact for questions.', 150),
-			note: text('Public instructions for guests.', 2000)
-		},
+		fields: appointmentFields,
 		required: ['title'],
 		route: '/fristen/termine',
 		action: 'create'
@@ -1472,5 +1469,7 @@ export const workflowOperations: Operation[] = [
 	...everydayOperations,
 	...bankOperations,
 	...appointmentOperations,
+	...appointmentManagement,
+	...handoverOperations,
 	...lettingOperations
 ];

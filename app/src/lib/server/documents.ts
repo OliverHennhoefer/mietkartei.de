@@ -154,7 +154,7 @@ export async function storeDocument(
 		mimeType: string;
 		bytes: Uint8Array;
 		links?: DocumentLinks;
-		/** Set only by the photo upload on the lease's Übergabe tab. */
+		/** Set for handover photos uploaded on the Übergabe tab or via the API. */
 		handoverId?: string;
 		/** Optional SHA-256 hex digest and JSON draft when stored via the receipt inbox. */
 		contentHash?: string | null;
