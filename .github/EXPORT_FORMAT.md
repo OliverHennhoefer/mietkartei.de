@@ -852,7 +852,7 @@ Versicherung of a property. It renews every year on `renewalDate` (Hauptfälligk
 
 ### `cost_items`
 
-Beleg: an invoice or cost of a property for a period. The receipt is a document with costItemId.
+Beleg: an invoice or cost of a property for a period. Originals are linked via documents.costItemId and document_cost_items.
 
 | Field                 | Type                                             | Required | Description                                                                                                                                                                                                                                                                                                                    |
 | --------------------- | ------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1022,32 +1022,42 @@ CO₂-Kostenaufteilung for a tenant with their own fuel contract (§ 6 CO2KostAu
 
 An uploaded file, stored via the storage adapter under `<accountId>/<id>`.
 
-| Field              | Type                 | Required | Description                                                                                    |
-| ------------------ | -------------------- | -------- | ---------------------------------------------------------------------------------------------- |
-| `id`               | text                 |          |                                                                                                |
-| `accountId`        | text                 | yes      | References `accounts.id`.                                                                      |
-| `name`             | text                 | yes      |                                                                                                |
-| `category`         | text                 |          | A local label for the kind of document, independent of the file name and its links.            |
-| `mimeType`         | text                 | yes      |                                                                                                |
-| `size`             | integer              | yes      |                                                                                                |
-| `storageKey`       | text                 | yes      |                                                                                                |
-| `letterBatchId`    | text                 |          | PDFs filed together from the property's Briefe tab.                                            |
-| `propertyId`       | text                 |          | References `properties.id`.                                                                    |
-| `unitId`           | text                 |          | References `units.id`.                                                                         |
-| `leaseId`          | text                 |          | References `leases.id`.                                                                        |
-| `tenantId`         | text                 |          | References `tenants.id`.                                                                       |
-| `costItemId`       | text                 |          | References `cost_items.id`.                                                                    |
-| `expenseId`        | text                 |          | The Ausgabe the document is the receipt of. References `expenses.id`.                          |
-| `taskId`           | text                 |          | A tenant's damage photo or the proof of one maintenance visit. References `tasks.id`.          |
-| `handoverId`       | text                 |          | A photo of the move-in or move-out protocol of this lease. References `handover_protocols.id`. |
-| `equipmentId`      | text                 |          | The equipment a maintenance contract belongs to. References `equipment.id`.                    |
-| `uploadedBy`       | text                 |          | References `users.id`.                                                                         |
-| `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                         |
-| `contentHash`      | text                 |          | SHA-256 of an invoice uploaded via the receipt inbox, for duplicate detection.                 |
-| `receiptDraft`     | text                 |          | JSON draft while an invoice waits in the receipt inbox for review.                             |
-| `invoiceNumber`    | text                 |          | Supplier invoice number recorded when accepting a receipt draft.                               |
-| `invoiceKey`       | text                 |          | Normalized [supplier, invoiceNumber] key while linked to a cost item.                          |
-| `createdAt`        | timestamp (ISO 8601) |          |                                                                                                |
+| Field              | Type                 | Required | Description                                                                                                 |
+| ------------------ | -------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `id`               | text                 |          |                                                                                                             |
+| `accountId`        | text                 | yes      | References `accounts.id`.                                                                                   |
+| `name`             | text                 | yes      |                                                                                                             |
+| `category`         | text                 |          | A local label for the kind of document, independent of the file name and its links.                         |
+| `mimeType`         | text                 | yes      |                                                                                                             |
+| `size`             | integer              | yes      |                                                                                                             |
+| `storageKey`       | text                 | yes      |                                                                                                             |
+| `letterBatchId`    | text                 |          | PDFs filed together from the property's Briefe tab.                                                         |
+| `propertyId`       | text                 |          | References `properties.id`.                                                                                 |
+| `unitId`           | text                 |          | References `units.id`.                                                                                      |
+| `leaseId`          | text                 |          | References `leases.id`.                                                                                     |
+| `tenantId`         | text                 |          | References `tenants.id`.                                                                                    |
+| `costItemId`       | text                 |          | First cost item. See document_cost_items for additional links to the same file. References `cost_items.id`. |
+| `expenseId`        | text                 |          | The Ausgabe the document is the receipt of. References `expenses.id`.                                       |
+| `taskId`           | text                 |          | A tenant's damage photo or the proof of one maintenance visit. References `tasks.id`.                       |
+| `handoverId`       | text                 |          | A photo of the move-in or move-out protocol of this lease. References `handover_protocols.id`.              |
+| `equipmentId`      | text                 |          | The equipment a maintenance contract belongs to. References `equipment.id`.                                 |
+| `uploadedBy`       | text                 |          | References `users.id`.                                                                                      |
+| `sharedWithTenant` | boolean              |          | Shown to the tenants of its lease in the Mieterportal.                                                      |
+| `contentHash`      | text                 |          | SHA-256 of an invoice uploaded via the receipt inbox, for duplicate detection.                              |
+| `receiptDraft`     | text                 |          | JSON draft while an invoice waits in the receipt inbox for review.                                          |
+| `invoiceNumber`    | text                 |          | Supplier invoice number recorded when accepting a receipt draft.                                            |
+| `invoiceKey`       | text                 |          | Normalized [supplier, invoiceNumber] key while linked to a cost item.                                       |
+| `createdAt`        | timestamp (ISO 8601) |          |                                                                                                             |
+
+### `document_cost_items`
+
+Additional receipts of the same property. The first link stays on documents for old clients, invoice recognition and existing uploads. A single link never needs a second row.
+
+| Field        | Type | Required | Description                 |
+| ------------ | ---- | -------- | --------------------------- |
+| `accountId`  | text | yes      | References `accounts.id`.   |
+| `documentId` | text | yes      | References `documents.id`.  |
+| `costItemId` | text | yes      | References `cost_items.id`. |
 
 ### `paperless_imports`
 
@@ -1105,6 +1115,22 @@ Permission to view one receipt in one lease's delivered statement version.
 | `documentId` | text                 | yes      | References `documents.id`.         |
 | `costItemId` | text                 | yes      | References `cost_items.id`.        |
 | `createdAt`  | timestamp (ISO 8601) |          |                                    |
+
+### `association_keys`
+
+Reusable WEG key versions. Cost items keep their own names and figures, with no back reference.
+
+| Field        | Type                 | Required | Description                                                  |
+| ------------ | -------------------- | -------- | ------------------------------------------------------------ |
+| `id`         | text                 |          |                                                              |
+| `accountId`  | text                 | yes      | References `accounts.id`.                                    |
+| `propertyId` | text                 | yes      | References `properties.id`.                                  |
+| `name`       | text                 | yes      |                                                              |
+| `nameKey`    | text                 | yes      | Folded in the app because SQLite's NOCASE only covers ASCII. |
+| `fromYear`   | integer              | yes      |                                                              |
+| `share`      | number               | yes      |                                                              |
+| `total`      | number               | yes      |                                                              |
+| `createdAt`  | timestamp (ISO 8601) |          |                                                              |
 
 ### `association_statements`
 

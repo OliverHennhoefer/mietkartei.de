@@ -42,6 +42,9 @@ function lineFields(form: FormData, index: number) {
 		'associationKey',
 		'associationKeyShare',
 		'associationKeyTotal',
+		'agreedKey',
+		'agreedKeyShare',
+		'agreedKeyTotal',
 		'taxRelief',
 		'laborCost'
 	]) {

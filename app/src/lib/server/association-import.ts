@@ -81,12 +81,18 @@ function existingCosts(
 	return db
 		.select({
 			id: costItems.id,
+			propertyId: costItems.propertyId,
+			supplier: costItems.supplier,
+			billingCircleId: costItems.billingCircleId,
 			periodStart: costItems.periodStart,
 			periodEnd: costItems.periodEnd,
 			amount: costItems.amount,
 			allocable: costItems.allocable,
 			description: costItems.description,
 			associationTotal: costItems.associationTotal,
+			agreedKey: costItems.agreedKey,
+			agreedKeyShare: costItems.agreedKeyShare,
+			agreedKeyTotal: costItems.agreedKeyTotal,
 			categoryId: costItems.categoryId,
 			betrkvItem: costCategories.betrkvItem
 		})

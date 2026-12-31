@@ -225,6 +225,10 @@ Alle weiteren Felder sind freiwillig:
 - `propertyId`, `unitId`, `leaseId`, `tenantId`, `costItemId`, `expenseId`: wozu das Dokument gehört, also Objekt, Einheit, Mietvertrag, Mieter, Beleg der Betriebskosten oder Ausgabe. Die Ids liefern die übrigen Endpunkte, etwa `GET /api/v1/expenses`.
 - `requestId`: eine selbst gewählte UUID. Kommt dieselbe noch einmal, legt mietkartei die Datei nicht doppelt ab und antwortet mit dem Dokument vom ersten Mal. Für Paperless-ngx eignet sich eine UUID, die aus der Dokumentnummer abgeleitet ist (siehe Beispiel unten), dann bleibt auch ein zweiter Lauf des Skripts folgenlos. Eine `requestId` gilt für die ganze Installation: Zwei Konten können nicht dieselbe verwenden.
 
+Für mehrere Betriebskostenbelege desselben Objekts verwendest du statt `costItemId` das Feld `costItemIds`. Beim Upload per REST übermittelst du dafür je Beleg ein Textfeld mit demselben Namen, etwa `-F 'costItemIds=…' -F 'costItemIds=…'`. Bei `POST /api/v1/documents/{id}/links` und in den MCP-Werkzeugen `upload_document_content` und `assign_document` übergibst du eine Liste mit bis zu 100 verschiedenen IDs, etwa `{"costItemIds": ["id-heizung", "id-warmwasser"]}`.
+
+`list_documents` und `GET /api/v1/documents` liefern alle Zuordnungen in `costItemIds` und die erste weiterhin in `costItemId`. Der Filter `costItemId` findet auch weitere Zuordnungen. Sende beim Ändern alle gewünschten IDs in `costItemIds` mit. Eine leere Liste löst alle Belegzuordnungen.
+
 Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
 
 `GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.

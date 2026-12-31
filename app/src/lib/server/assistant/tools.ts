@@ -278,7 +278,9 @@ export type ToolOutcome = { output: string; isError?: boolean; pending?: Pending
 
 /** Look up only the Gegenkonten named in this proposal, including its split parts. */
 async function proposedAccountLabels(db: Database, accountId: string, input: InputObject) {
-	const parts = Array.isArray(input.splits) ? input.splits : [];
+	const parts = Array.isArray(input.splits)
+		? input.splits.filter((part) => typeof part !== 'string')
+		: [];
 	const ids = [input, ...parts]
 		.map((part) => part.contraAccountId)
 		.filter((id) => typeof id === 'string');

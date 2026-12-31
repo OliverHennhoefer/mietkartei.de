@@ -52,11 +52,13 @@ Für die übrigen üblichen Kostenarten ist die Wohnfläche voreingestellt. Brau
 
 Unter **Betriebskosten → Belege → Beleg erfassen** trägst du jede Rechnung ein: Objekt, Kostenart, Zeitraum und Betrag, auf Wunsch mit dem eingescannten Beleg. Die 17 Kostenarten aus § 2 Betriebskostenverordnung sind vorbelegt, etwa Grundsteuer, Wasser, Müllabfuhr, Gebäudeversicherung oder Hausmeister.
 
-Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die nächste Rechnung stehen. Ab dem zweiten Jahr bietet dir das Formular die Belege der Vorjahre zum Übernehmen an, sodass du oft nur noch den Betrag änderst.
+Mit **Speichern und nächsten Beleg** bleiben Objekt und Zeitraum für die nächste Rechnung stehen. Unter **Vom Vorjahr übernehmen** kannst du jeden Beleg desselben Objekts und derselben Kostenart auswählen, dessen Zeitraum im Vorjahr beginnt. Bei einer [Eigentumswohnung](eigentumswohnung.md#schlussel-der-weg-hinterlegen) übernimmt das Formular auch die Gesamtkosten der WEG und die Zahlen zum Schlüssel der WEG und zum vereinbarten Schlüssel laut Mietvertrag. Prüfe sie anhand der aktuellen Hausgeldabrechnung.
 
 Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnung des Verwalters. Wie du sie mit Gesamtkosten und Schlüssel der WEG erfasst, steht unter [Eigentumswohnung vermieten](eigentumswohnung.md).
 
 ### Belegeingang für Rechnungen
+
+Erfasst du etwa Heizung und Warmwasser als getrennte Belege, kannst du [dieselbe Rechnung beiden Belegen zuordnen](dokumente.md#eine-rechnung-fur-mehrere-belege). Im Belegpaket steht die Datei einmal, die weiteren Positionen verweisen auf sie.
 
 Unter **Betriebskosten → Belege → Belegeingang** kannst du Rechnungen als PDF, JPG, PNG, WebP oder E-Rechnung (UBL, CII, ZUGFeRD) hochladen oder noch nicht zugeordnete Dateien aus **Dokumente** übernehmen. Dein Browser liest den Text und bei Scans auch die ersten drei Seiten per Texterkennung lokal aus.
 
