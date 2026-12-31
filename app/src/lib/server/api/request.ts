@@ -81,7 +81,7 @@ export async function runOperation(
 	try {
 		const result = await operation.run({ db, caller, file, origin }, input);
 		// A file download answers with its own Response.
-		return result instanceof Response ? result : toJson(result);
+		return result instanceof Response ? result : toJson(result, caller.user.role === 'owner');
 	} catch (error) {
 		// Thrown by the functions the pages share, e.g. a quota that is reached.
 		if (isHttpError(error)) throw new ApiError(error.status, 'refused', error.body.message);
@@ -144,7 +144,7 @@ async function readBody(request: Request, limit: number): Promise<Blob> {
  */
 export async function readMultipartBody(
 	request: Request
-): Promise<{ fields: Record<string, string>; file?: File }> {
+): Promise<{ fields: Record<string, string | string[]>; file?: File }> {
 	const type = request.headers.get('content-type') ?? '';
 	if (!/^multipart\/form-data\s*;/i.test(type)) {
 		throw new ApiError(
@@ -160,7 +160,8 @@ export async function readMultipartBody(
 	} catch {
 		throw new ApiError(400, 'invalid_body', 'The body is not valid multipart/form-data.');
 	}
-	const fields: Record<string, string> = {};
+	const fields: Record<string, string | string[]> = {};
+	const costItemIds: string[] = [];
 	let file: File | undefined;
 	for (const [name, value] of form) {
 		if (name === 'file') {
@@ -169,7 +170,10 @@ export async function readMultipartBody(
 			}
 			file = value;
 		} else if (typeof value === 'string') {
-			fields[name] = value;
+			if (name === 'costItemIds') {
+				costItemIds.push(value);
+				fields[name] = costItemIds;
+			} else fields[name] = value;
 		} else {
 			throw new ApiError(400, 'invalid_input', `"${name}" must be text, not a file.`);
 		}

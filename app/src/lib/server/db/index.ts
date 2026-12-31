@@ -7,6 +7,9 @@ import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
  */
 export type Database = BaseSQLiteDatabase<'sync' | 'async', unknown>;
 
+/** Apply after filtering and ordering, before loading detail rows. */
+export type ListPage = { limit: number; offset: number };
+
 export async function getDatabase(): Promise<Database> {
 	// better-sqlite3 is a native module and cannot run on Workers, so the cloudflare bundle must
 	// not contain it. __DEPLOY_TARGET__ is a build-time constant, which lets the bundler drop it.

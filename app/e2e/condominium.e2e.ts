@@ -29,6 +29,85 @@ test('creates an Eigentumswohnung with Verwalter and MEA', async ({ page }) => {
 	await expect(page.getByText('Verwalter Hausverwaltung Meier')).toBeVisible();
 });
 
+test('versions WEG keys, copies either previous receipt and clears absent fields', async ({
+	page
+}) => {
+	const { propertyId } = await seedLease(page.request, {
+		property: { kind: 'condominium', ownershipShare: 85, ownershipShareTotal: 1000 }
+	});
+	await page.goto('/objekte/' + propertyId + '/hausgeld');
+	await page.getByRole('link', { name: 'Schlüssel der WEG' }).click();
+	await page.getByRole('link', { name: 'Schlüssel anlegen' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Name').fill('Rauchmelder');
+	await dialog.getByLabel('Gültig ab Jahr').fill('2024');
+	await dialog.getByLabel('Anteil der Wohnung').fill('3');
+	await dialog.getByLabel('Summe des Schlüssels').fill('240');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await page.getByRole('link', { name: 'Neue Fassung' }).click();
+	await expect(dialog.getByLabel('Gültig ab Jahr')).toHaveValue('2025');
+	await dialog.getByLabel('Summe des Schlüssels').fill('250');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByRole('list', { name: 'Schlüssel der WEG' })).toContainText('3 von 250');
+
+	const start = async (year: number) => {
+		await page.goto('/betriebskosten/belege/neu?property=' + propertyId + '&year=' + year);
+		await page.waitForLoadState('networkidle');
+		await page
+			.getByRole('combobox', { name: 'Kostenart' })
+			.selectOption({ label: '17 Sonstige Betriebskosten' });
+	};
+	const next = page.getByRole('button', { name: 'Speichern und nächsten Beleg' });
+	await start(2024);
+	await page.getByLabel('Beschreibung').fill('Wartung 2024');
+	await page.getByLabel('Betrag in €').fill('22,50');
+	await page.getByLabel('Gesamtkosten der WEG in €').fill('1.800,00');
+	await page.getByLabel('Vorlage der WEG').selectOption('rauchmelder');
+	await expect(page.getByLabel('Summe des Schlüssels in der WEG')).toHaveValue('240');
+	await page.getByText(/^Abweichender Schlüssel laut Mietvertrag/).click();
+	await page.getByLabel('Vorlage für den Mietvertrag').selectOption('mea');
+	await page.getByLabel('Wohnungsanteil laut Mietvertrag').fill('84,5');
+	await next.click();
+	await expect(page.getByLabel('Beschreibung')).toHaveValue('');
+	await page
+		.getByRole('combobox', { name: 'Kostenart' })
+		.selectOption({ label: '17 Sonstige Betriebskosten' });
+	await page.getByLabel('Beschreibung').fill('Miete 2024');
+	await page.getByLabel('Betrag in €').fill('20,00');
+	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Miete 2024' })).toBeVisible();
+
+	await start(2025);
+	const previous = page.getByLabel('Beleg aus 2024');
+	const copy = page.getByRole('button', { name: 'Vom Vorjahr übernehmen' });
+	await expect(previous.locator('option')).toHaveCount(2);
+	await previous.selectOption({ index: 1 });
+	await copy.click();
+	await expect(page.getByLabel('Beschreibung')).toHaveValue('Wartung 2025');
+	await expect(page.getByLabel('Gesamtkosten der WEG in €')).toHaveValue('1.800,00');
+	await expect(page.getByLabel('Summe des Schlüssels in der WEG')).toHaveValue('240');
+	await expect(page.getByLabel('Wohnungsanteil laut Mietvertrag')).toHaveValue('84,5');
+	await previous.selectOption({ index: 0 });
+	await copy.click();
+	await expect(page.getByLabel('Beschreibung')).toHaveValue('Miete 2025');
+	await expect(page.getByLabel('Gesamtkosten der WEG in €')).toHaveValue('');
+	await expect(page.getByLabel('Schlüssel der WEG')).toHaveValue('');
+	await expect(page.getByLabel('Wohnungsanteil laut Mietvertrag')).toHaveValue('');
+	await previous.selectOption({ index: 1 });
+	await copy.click();
+	await page.getByLabel('Vorlage der WEG').selectOption('rauchmelder');
+	await expect(page.getByLabel('Summe des Schlüssels in der WEG')).toHaveValue('250');
+	await page.getByLabel('Betrag in €').fill('21,60');
+	await next.click();
+	await expect(page.getByLabel('Beschreibung')).toHaveValue('');
+	await page
+		.getByRole('combobox', { name: 'Kostenart' })
+		.selectOption({ label: '17 Sonstige Betriebskosten' });
+	await expect(previous.locator('option')).toHaveCount(2);
+	await page.getByLabel('Zeitraum von').fill('2024-01-01');
+	await expect(previous).toHaveCount(0);
+});
+
 for (const agreed of [false, true]) {
 	const key = agreed ? 'Wohnfläche: 900' : 'MEA der WEG: 1.000';
 	const share = agreed

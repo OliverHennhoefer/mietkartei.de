@@ -1,6 +1,43 @@
 import type { UnitAmount } from '../operating-costs/cost-items';
-import { id, integer, MAX_CENTS } from './fields';
+import { fuels } from '../db/schema';
+import { ApiError } from './errors';
+import { flag, id, integer, MAX_CENTS, number, oneOf } from './fields';
 import { InputError, parseInput, schema, type Field, type InputObject } from './input';
+
+/** Matches FormParser.number so create_cost_item never saves values update_cost_item rejects. */
+const MAX_MEASURE = 1_000_000_000;
+
+/** The same units and limits on create and update. The update form converts co2Cost to euros. */
+export const heatingFields = {
+	fuel: oneOf(fuels, 'Heating costs only: the fuel, for the CO₂ split.'),
+	fuelKwh: number('Heating costs only: fuel used in kWh.', 0, MAX_MEASURE),
+	co2Kg: number(
+		'Heating costs only: CO₂ emissions in kg. Estimated from kWh for gas, oil and LPG if omitted.',
+		0,
+		MAX_MEASURE
+	),
+	co2Cost: integer('Heating costs only: CO₂ cost on the bill in euro cents.', 0, MAX_CENTS),
+	co2AlreadyDeducted: flag(
+		'Direct bills only. The amount and all assigned shares already exclude the landlord CO₂ amount. Requires fuel, co2Kg and co2Cost.'
+	)
+};
+
+// The browser form clears consumption figures when fuel is absent. API callers
+// need a refusal instead of success for figures that would never be saved.
+export function validateHeatingFigures(input: InputObject) {
+	if (!input.fuel && (input.fuelKwh != null || input.co2Kg != null || input.co2Cost != null))
+		throw new ApiError(
+			400,
+			'invalid_input',
+			'Provide "fuel" with fuel consumption or CO₂ figures.'
+		);
+	if (input.co2AlreadyDeducted && (!input.fuel || input.co2Kg == null || input.co2Cost == null))
+		throw new ApiError(
+			400,
+			'invalid_input',
+			'Provide "fuel", "co2Kg" and "co2Cost" when the landlord share has already been deducted.'
+		);
+}
 
 export const unitAmountsField: Field = {
 	type: 'array',

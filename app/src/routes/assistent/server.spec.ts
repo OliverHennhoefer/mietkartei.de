@@ -2,8 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '#lib/server/db/index.ts';
 import { setAssistantRole } from '#lib/server/assistant/index.ts';
 import { chatCaller, runChatTool } from '#lib/server/assistant/tools.ts';
-import { tasks } from '#lib/server/db/schema.ts';
-import { contextA, outcome, ownerA, routeEvent, testDatabase } from '#lib/server/testing.ts';
+import { actionResult, conversation } from '#lib/chat-actions.ts';
+import { openPortal } from '#lib/server/tenant-portal.ts';
+import { assistantActions, auditLog, tasks } from '#lib/server/db/schema.ts';
+import {
+	contextA,
+	outcome,
+	ownerA,
+	routeEvent,
+	seedLease,
+	seedUnit,
+	testDatabase
+} from '#lib/server/testing.ts';
 import { refusesViewer } from '#lib/server/roles.ts';
 import { GET, POST } from './+server';
 import { POST as CONSENT } from './zustimmung/+server';
@@ -130,6 +140,81 @@ describe('/assistent', () => {
 	it('lets viewers ask, as it changes nothing of the account', () => {
 		expect(refusesViewer('POST', '/assistent')).toBe(false);
 		expect(refusesViewer('POST', '/assistent/zustimmung')).toBe(false);
+	});
+
+	it('returns the active portal link once, privately, and keeps it out of provider requests and logs', async () => {
+		await setAssistantRole(db, contextA, 'write');
+		await request(CONSENT, '/assistent/zustimmung', {});
+		const { unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId);
+		const origin = 'http://localhost';
+		const create = async () => {
+			const { pending } = await runChatTool(
+				db,
+				chatCaller(ownerA, 'write'),
+				{
+					name: 'call_tool',
+					input: {
+						name: 'create_tenant_portal_link',
+						arguments: JSON.stringify({ id: leaseId }),
+						summary: 'Link nachsehen'
+					}
+				},
+				{ origin, mayPropose: true }
+			);
+			expect(pending).toMatchObject({
+				actionLabel: 'Neuen Link zum Mieterportal erstellen',
+				destructive: true,
+				warning: expect.stringContaining('sofort ungültig')
+			});
+			const path = '/assistent/aktion';
+			const body = { id: pending!.id, confirm: true };
+			const event = routeEvent(db, { url: path }) as { request: Request };
+			event.request = new Request(origin + path, {
+				method: 'POST',
+				headers: { origin, 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+			const response = await DECIDE(event as never);
+			expect(response.headers.get('cache-control')).toContain('no-store');
+			const { result } = await response.json();
+			const card = actionResult(pending!.tool, result, origin)!;
+			expect(card).toMatchObject({
+				kind: 'link',
+				text: expect.stringMatching(/^http:\/\/localhost\/mieterportal\/[\w-]{43}$/)
+			});
+			expect(await request(DECIDE, path, body)).toMatchObject({ data: { status: 404 } });
+			return {
+				token: card.text.split('/').at(-1)!,
+				pending: { ...pending!, result: card, state: 'done' as const }
+			};
+		};
+		const old = await create();
+		expect(await openPortal(db, old.token)).toMatchObject({ lease: { id: leaseId } });
+		const current = await create();
+		expect(await openPortal(db, old.token)).toBeUndefined();
+		expect(await openPortal(db, current.token)).toMatchObject({ lease: { id: leaseId } });
+		expect(await db.select().from(assistantActions)).toEqual([]);
+		const log = JSON.stringify(await db.select().from(auditLog));
+		const fetch = vi.fn(async () =>
+			Response.json({
+				output: [{ type: 'message', content: [{ type: 'output_text', text: 'Erledigt.' }] }]
+			})
+		);
+		vi.stubGlobal('fetch', fetch);
+		const messages = conversation([
+			{ role: 'user', content: 'Portal' },
+			{ role: 'assistant', content: 'Bitte bestätigen.', pending: current.pending },
+			{ role: 'user', content: 'Wo steht der Vertrag?' }
+		]);
+		expect(await request(POST, '/assistent', { messages })).toMatchObject({
+			data: { status: 200 }
+		});
+		expect(fetch).toHaveBeenCalledOnce();
+		for (const { token } of [old, current]) {
+			expect(log).not.toContain(token);
+			expect(JSON.stringify(fetch.mock.calls)).not.toContain(token);
+		}
 	});
 
 	it('runs or discards a proposed change for the user who confirms it', async () => {

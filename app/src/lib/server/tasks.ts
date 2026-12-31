@@ -8,6 +8,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	ne,
 	notExists,
 	or,
 	sql,
@@ -17,11 +18,12 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { addMonths, formatDate, today as todayInBerlin, type IsoDate } from '../dates';
 import { beforeInstallation } from '../domain/maintenance';
 import { scopeLabels } from './expenses';
-import { auditEntry, type AuditContext } from './audit';
+import { actorName, auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunkIds, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
+	auditLog,
 	documents,
 	equipment,
 	serviceProviders,
@@ -342,6 +344,83 @@ export function providerOfExpenses(
 				)
 			)
 	];
+}
+
+/** Replace just the expense links, without resubmitting any other fields of the task. */
+export async function setTaskExpenses(
+	db: Database,
+	context: AuditContext,
+	taskId: string,
+	expenseIds: string[]
+): Promise<TaskExpense[] | 'missing' | 'unknown-expense'> {
+	const [task] = await db
+		.select()
+		.from(tasks)
+		.where(and(eq(tasks.accountId, context.accountId), eq(tasks.id, taskId)));
+	if (!task) return 'missing';
+	const links = await expenseLinks(db, context.accountId, task.id, expenseIds);
+	if (!links) return 'unknown-expense';
+	// If another writer claimed an expense after the initial check, fail the batch
+	// on the task's own primary key so its old links are restored as well.
+	const linked = db
+		.select({ count: sql<number>`count(*)` })
+		.from(expenses)
+		.where(and(eq(expenses.accountId, context.accountId), eq(expenses.taskId, task.id)));
+	const guard = db.insert(tasks).select(
+		db
+			.select()
+			.from(tasks)
+			.where(
+				and(
+					eq(tasks.id, task.id),
+					eq(tasks.accountId, context.accountId),
+					ne(sql`(${linked})`, new Set(expenseIds).size)
+				)
+			)
+	);
+	const currentProvider = sql<
+		string | null
+	>`(select ${tasks.serviceProviderId} from ${tasks} where ${tasks.accountId} = ${context.accountId} and ${tasks.id} = ${task.id})`;
+	const auditId = crypto.randomUUID();
+	const summary = `Ausgaben der Aufgabe ${describe(task)} neu zugeordnet`;
+	await runBatch(db, [
+		...links,
+		guard,
+		db
+			.update(expenses)
+			.set({ serviceProviderId: currentProvider })
+			.where(
+				and(
+					eq(expenses.accountId, context.accountId),
+					eq(expenses.taskId, task.id),
+					isNull(expenses.serviceProviderId),
+					sql`${currentProvider} is not null`
+				)
+			),
+		// Audit only if the task still exists when the batch runs (catches concurrent deletion on []).
+		db.insert(auditLog).select(
+			db
+				.select({
+					id: sql<string>`${auditId}`.as('id'),
+					accountId: tasks.accountId,
+					userId: sql<string | null>`${context.userId}`.as('user_id'),
+					actorName: (actorName(context.userId) ?? sql<null>`null`).as('actor_name'),
+					at: sql<Date>`(unixepoch('subsec') * 1000)`.as('created_at'),
+					entity: sql<string>`'task'`.as('entity'),
+					entityId: tasks.id,
+					action: sql<string>`'update'`.as('action'),
+					summary: sql<string>`${summary}`.as('summary')
+				})
+				.from(tasks)
+				.where(and(eq(tasks.accountId, context.accountId), eq(tasks.id, task.id)))
+		)
+	]);
+	const [updated] = await db
+		.select({ id: auditLog.id })
+		.from(auditLog)
+		.where(eq(auditLog.id, auditId));
+	if (!updated) return 'missing';
+	return (await taskExpenses(db, context.accountId, task)).linked;
 }
 
 /** A new task can be part of the batch that also creates its equipment. */

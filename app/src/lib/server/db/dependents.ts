@@ -10,6 +10,7 @@ import {
 	appointmentBookings,
 	appointmentSlots,
 	appointments,
+	associationKeys,
 	associationStatementLines,
 	associationStatements,
 	auditLog,
@@ -29,6 +30,7 @@ import {
 	deadlineReminders,
 	depositTransactions,
 	dismissedHints,
+	documentCostItems,
 	documents,
 	paperlessImports,
 	equipment,
@@ -121,6 +123,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		costItems,
 		[
 			[costItemUnitAmounts.costItemId, 'delete'],
+			[documentCostItems.costItemId, 'delete'],
 			[statementReceiptShares.costItemId, 'delete'],
 			[associationStatementLines.costItemId, 'clear'],
 			[documents.costItemId, 'clear'],
@@ -130,6 +133,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 	[
 		documents,
 		[
+			[documentCostItems.documentId, 'delete'],
 			[paperlessImports.documentId, 'delete'],
 			[tenantMeterReports.documentId, 'clear'],
 			[statementReceiptShares.documentId, 'delete'],
@@ -212,6 +216,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		[
 			[allocationKeys.propertyId, 'delete'],
 			[appointments.propertyId, 'clear'],
+			[associationKeys.propertyId, 'delete'],
 			[associationStatements.propertyId, 'delete'],
 			[billingCircles.propertyId, 'delete'],
 			[contraAccounts.propertyId, 'clear'],

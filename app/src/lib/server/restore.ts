@@ -3,11 +3,12 @@ import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm
 import { validAgreements } from '../domain/instalments';
 import { parseIndexThreshold } from '../domain/index-rent';
 import { monthlyInterest } from '../domain/loans';
-import { addMonths, isIsoDate, isIsoMonth, today } from '../dates';
+import { addMonths, isIsoDate, isIsoMonth, MAX_YEAR, MIN_YEAR, today } from '../dates';
+import { keyName } from '../domain/association-keys';
 import { calibrationYearError } from '../domain/meter-calibration';
 import { canSpread } from '../domain/tax-allocation';
 import { cappingPercents } from '../domain/comparative-rent';
-import { storedMimeType, validDocumentCategory } from '../domain/documents';
+import { MAX_DOCUMENT_ITEMS, storedMimeType, validDocumentCategory } from '../domain/documents';
 import { FULL_SHARE, MAX_OWNERS } from '../domain/ownership';
 import { validDraft } from '../domain/receipt-draft';
 import { auditEntry, type AuditContext } from './audit';
@@ -308,6 +309,43 @@ function malformedFields(tables: ExportTables): string[] {
 			row.calibrationDueDate < `${row.calibrationYear}-01-01`
 		)
 			malformed.push('meters.calibrationDueDate');
+	}
+	for (const row of tables.association_keys ?? []) {
+		if (
+			typeof row.name !== 'string' ||
+			!row.name.trim() ||
+			row.name.length > 50 ||
+			row.nameKey !== keyName(row.name)
+		)
+			malformed.push('association_keys.name');
+		if (typeof row.fromYear !== 'number' || row.fromYear < MIN_YEAR || row.fromYear > MAX_YEAR)
+			malformed.push('association_keys.fromYear');
+		if (typeof row.total !== 'number' || row.total <= 0 || row.total > 1_000_000_000)
+			malformed.push('association_keys.total');
+		else if (typeof row.share !== 'number' || row.share < 0 || row.share > row.total)
+			malformed.push('association_keys.share');
+	}
+	const primary = new Map((tables.documents ?? []).map((row) => [row.id, row]));
+	const propertiesByItem = new Map(
+		(tables.cost_items ?? []).map((row) => [row.id, row.propertyId])
+	);
+	const counts = new Map<unknown, number>();
+	for (const link of tables.document_cost_items ?? []) {
+		const doc = primary.get(link.documentId);
+		const property = propertiesByItem.get(link.costItemId);
+		const count = (counts.get(link.documentId) ?? 1) + 1;
+		if (
+			!doc?.costItemId ||
+			doc.costItemId === link.costItemId ||
+			!property ||
+			propertiesByItem.get(doc.costItemId) !== property ||
+			(doc.propertyId && doc.propertyId !== property) ||
+			count > MAX_DOCUMENT_ITEMS
+		) {
+			malformed.push('document_cost_items.costItemId');
+			break;
+		}
+		counts.set(link.documentId, count);
 	}
 	const loansById = new Map((tables.loans ?? []).map((row) => [row.id, row]));
 	const replacedLoanIds = new Set<unknown>();

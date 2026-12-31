@@ -91,6 +91,12 @@ export function storedMimeType(declared: string, bytes: Uint8Array): string {
 	return matches ? type : 'application/octet-stream';
 }
 
+/** A handover photo must be a supported image with matching bytes. */
+export function handoverPhotoType(declared: string, bytes: Uint8Array): string | undefined {
+	const type = storedMimeType(declared, bytes);
+	return ['image/jpeg', 'image/png', 'image/webp'].includes(type) ? type : undefined;
+}
+
 const transliterations: Record<string, string> = {
 	ä: 'ae',
 	ö: 'oe',
@@ -151,11 +157,20 @@ export const documentLinkKeys = [
 ] as const;
 export type LinkKind = (typeof documentLinkKeys)[number];
 
-export type DocumentLinkIds = Record<LinkKind, string | null>;
+export const MAX_DOCUMENT_ITEMS = 100;
+export type DocumentLinkIds = Record<LinkKind, string | null> & { costItemIds?: string[] };
+
+export function linkedItemIds(links: Pick<Partial<DocumentLinkIds>, 'costItemId' | 'costItemIds'>) {
+	return links.costItemIds ?? (links.costItemId ? [links.costItemId] : []);
+}
 
 /** The six editable links in a fixed order, independent of how the page built its row. */
 export function documentLinkVersion(links: Partial<DocumentLinkIds>) {
-	return JSON.stringify(documentLinkKeys.map((key) => links[key] ?? null));
+	const ids = linkedItemIds(links);
+	const items = ids.length > 1 ? [...ids].sort() : (ids[0] ?? null);
+	return JSON.stringify(
+		documentLinkKeys.map((key) => (key === 'costItemId' ? items : (links[key] ?? null)))
+	);
 }
 
 export type DocumentLink = { kind: LinkKind; label: string; href: string };
@@ -204,13 +219,15 @@ export function describeDocumentLinks(
 	if (tenant && !omit.includes('tenantId')) {
 		links.push({ kind: 'tenantId', label: tenant.label, href: `/mieter/${tenant.id}` });
 	}
-	const costItem = option(options.costItems, document.costItemId);
-	if (costItem && !omit.includes('costItemId')) {
-		links.push({
-			kind: 'costItemId',
-			label: costItem.label,
-			href: `/betriebskosten/belege/${costItem.id}`
-		});
+	for (const id of linkedItemIds(document)) {
+		const costItem = option(options.costItems, id);
+		if (costItem && !omit.includes('costItemId')) {
+			links.push({
+				kind: 'costItemId',
+				label: costItem.label,
+				href: `/betriebskosten/belege/${costItem.id}`
+			});
+		}
 	}
 	const expense = option(options.expenses, document.expenseId);
 	if (expense && !omit.includes('expenseId')) {

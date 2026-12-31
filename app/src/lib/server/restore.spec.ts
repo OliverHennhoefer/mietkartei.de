@@ -23,7 +23,7 @@ import {
 	tasks
 } from './db/schema';
 import { createDemoData } from './demo';
-import { storeDocument } from './documents';
+import { getDocument, storeDocument } from './documents';
 import { exportJson, type ExportData } from './export';
 import { currentSchema } from './export-upgrades';
 import { ensureCharges } from './ledger';
@@ -269,6 +269,44 @@ describe('restoreExport', () => {
 				expect.objectContaining({ ...followup, accountId: 'b', settledDate: null })
 			])
 		);
+	});
+
+	it('restores all item links of one original and refuses duplicate or cross-property links', async () => {
+		const source = await testDatabase();
+		const { propertyId } = await seedUnit(source, 'a');
+		const first = await seedCostItem(source, 'a', propertyId);
+		const second = await seedCostItem(source, 'a', propertyId);
+		const other = await seedCostItem(source, 'a', (await seedUnit(source, 'a')).propertyId);
+		const saved = await storeDocument(
+			source,
+			contextA,
+			{
+				name: 'Heizung.pdf',
+				mimeType: 'application/pdf',
+				bytes: new Uint8Array([1]),
+				links: { costItemIds: [first, second] }
+			},
+			{ storage: memoryStorage() }
+		);
+		if (!saved.ok) throw new Error(saved.reason);
+		const data = await collect(source, 'a');
+		expect(data.tables.documents).toHaveLength(1);
+		const [link] = data.tables.document_cost_items;
+		expect(link).toMatchObject({ documentId: saved.id, costItemId: second });
+		for (const bad of [first, other]) {
+			link.costItemId = bad;
+			expect(await restoreExport(target, contextB, data)).toMatchObject({
+				ok: false,
+				reason: 'malformed',
+				fields: ['document_cost_items.costItemId']
+			});
+		}
+		link.costItemId = second;
+		expect(await restoreExport(target, contextB, data)).toMatchObject({ ok: true, documents: 1 });
+		expect(await getDocument(target, 'b', saved.id)).toMatchObject({
+			costItemIds: [first, second]
+		});
+		expect(await integrityProblems(target)).toEqual([]);
 	});
 
 	it('preserves receipt drafts and booked invoice keys and refuses malformed receipt metadata', async () => {
