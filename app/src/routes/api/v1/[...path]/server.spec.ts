@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { updateLandlord } from '#lib/server/accounts.ts';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { documentCostItems, documents, expenses } from '#lib/server/db/schema.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
 import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
+import { demandComparativeIncrease } from '#lib/server/rent-adjustments.ts';
 import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import {
+	address,
 	contextA,
 	contextB,
 	memoryStorage,
+	seedCostItem,
 	seedLease,
 	seedTenant,
 	seedUnit,
@@ -26,6 +31,9 @@ const env = vi.hoisted(() => ({
 	STRIPE_PRICE_ID: '',
 	STRIPE_YEARLY_PRICE_ID: '',
 	FREE_ACCOUNT_EMAILS: '',
+	BANK_SYNC_EMAILS: '',
+	ENABLE_BANKING_APP_ID: '',
+	ENABLE_BANKING_PRIVATE_KEY: '',
 	GENESIS_API_TOKEN: ''
 }));
 vi.mock('$app/env/private', () => env);
@@ -84,10 +92,10 @@ async function call(
 	};
 }
 
-async function writeKey() {
+async function writeKey(scope: 'write' | 'manage' = 'write') {
 	const created = await createApiKey(db, contextA, {
 		name: 'Paperless',
-		scope: 'write',
+		scope,
 		lifetimeDays: 30
 	});
 	if (!created.ok) throw new Error(created.reason);
@@ -104,6 +112,84 @@ function upload(fields: Record<string, string> = {}, file?: File) {
 	for (const [name, value] of Object.entries(fields)) form.set(name, value);
 	return form;
 }
+
+describe('/api/v1/leases/{id}/letters', () => {
+	it('uses the path to load, update and download a letter and refuses stale writes', async () => {
+		const writer = await writeKey();
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, { tenantIds: [await seedTenant(db, 'a')] });
+		const change = await demandComparativeIncrease(db, contextA, id, {
+			deliveredOn: '2026-03-10',
+			baseRent: 72000,
+			comparativeRent: 1150,
+			cappingPercent: 20,
+			comparisonSource: 'rent_index',
+			comparisonDetails: 'Mietspiegel 2026, Feld C2'
+		});
+		if (!change?.ok) throw new Error('test setup');
+		const letters = `/leases/${id}/letters`;
+		const [{ kind, letterId }] = (await call(letters)).body.data;
+		expect({ kind, letterId }).toEqual({ kind: 'rent_change', letterId: change.id });
+		const path = `${letters}/${kind}/${letterId}`;
+		const { version, pdfPath } = (await call(path)).body.data;
+		expect(pdfPath).toBe(`/api/v1${path}/pdf`);
+		const body = JSON.stringify({
+			id: 'other',
+			letterId: 'other',
+			version,
+			text: 'Neuer Wortlaut'
+		});
+		expect((await call(path, { method: 'POST', body })).status).toBe(403);
+		expect((await call(path, { method: 'POST', body, key: writer })).status).toBe(200);
+		expect((await call(path, { method: 'POST', body, key: writer })).status).toBe(409);
+		const pdf = await call(`${path}/pdf?id=other&letterId=other`);
+		expect(pdf.status).toBe(200);
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		const printed = await pdfText(pdf.body);
+		expect(printed).toContain('Neuer Wortlaut');
+		expect(printed).toContain('Kaltmiete');
+		expect((await call(`${letters}/rent_change/missing/pdf`)).status).toBe(404);
+		expect((await call(`${letters}/unknown/${letterId}`)).status).toBe(400);
+
+		// Valid letters larger than the default 64 KiB REST limit (e.g. 20 × 3,500 chars ≈ 70 KiB)
+		// succeed and can be paged back in paragraph slices, while oversized bodies still return 413.
+		const latest = (await call(path)).body.data;
+		const longText = Array.from(
+			{ length: 20 },
+			(_, i) => `Absatz ${i + 1}: ` + 'x'.repeat(3500)
+		).join('\n\n');
+		expect(longText.length).toBeGreaterThan(64 * 1024);
+		const longUpdate = await call(path, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ version: latest.version, text: longText })
+		});
+		expect(longUpdate.status).toBe(200);
+		const page1 = (await call(`${path}?fromParagraph=1&maxParagraphs=8`)).body.data;
+		expect(page1).toMatchObject({
+			fromParagraph: 1,
+			toParagraph: 8,
+			totalParagraphs: 20,
+			hasMore: true
+		});
+		expect(page1).not.toHaveProperty('version');
+		const page2 = (await call(`${path}?fromParagraph=9&maxParagraphs=12`)).body.data;
+		expect(page2).toMatchObject({
+			fromParagraph: 9,
+			toParagraph: 20,
+			totalParagraphs: 20,
+			hasMore: false,
+			version: expect.any(String)
+		});
+		expect(`${page1.text}\n\n${page2.text}`).toBe(longText);
+		const oversized = await call(path, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ version: page2.version, text: 'x'.repeat(512 * 1024) })
+		});
+		expect(oversized.status).toBe(413);
+	});
+});
 
 describe('/api/v1', () => {
 	it('refuses calls without a valid key', async () => {
@@ -157,6 +243,33 @@ describe('/api/v1', () => {
 		);
 	});
 
+	it('publishes the guaranteed result fields and identifies newly created records', async () => {
+		const key = await writeKey();
+		const { body } = await call('', { key });
+		expect(body.operations).toContainEqual(
+			expect.objectContaining({
+				tool: 'create_service_provider',
+				outputSchema: expect.objectContaining({ required: ['ok', 'id'] })
+			})
+		);
+		const created = await call('/service-providers', {
+			key,
+			method: 'POST',
+			body: JSON.stringify({ name: 'Firma' })
+		});
+		expect(created.body.data).toEqual({ ok: true, id: expect.any(String), created: 'Firma' });
+		const { id } = created.body.data;
+		expect(
+			(
+				await call('/service-providers/' + id, {
+					key,
+					method: 'POST',
+					body: JSON.stringify({ phone: '030 1' })
+				})
+			).body.data
+		).toEqual({ ok: true, id });
+	});
+
 	it('answers an operation with the data of the key’s account', async () => {
 		const { unitId, propertyId } = await seedUnit(db, 'a');
 		const leaseId = await seedLease(db, 'a', unitId);
@@ -170,6 +283,7 @@ describe('/api/v1', () => {
 
 	it('answers 404 for rows of another account and unknown paths', async () => {
 		const other = await seedUnit(db, 'b');
+		expect((await call(`/analysis?propertyId=${other.propertyId}`)).status).toBe(404);
 		expect((await call(`/properties/${other.propertyId}`)).body).toEqual({
 			error: { code: 'not_found', message: 'Property not found.' }
 		});
@@ -205,6 +319,53 @@ describe('/api/v1', () => {
 		).toBe('invalid_json');
 	});
 
+	it('keeps task links, receipt payments and attached files independent', async () => {
+		const writer = await writeKey();
+		const post = async (path: string, data = {}) =>
+			(await call(path, { method: 'POST', key: writer, body: JSON.stringify(data) })).body.data;
+		const { propertyId } = await seedUnit(db, 'a');
+		const task = await post('/tasks', { title: 'Rauchmelder prüfen', propertyId });
+		const expense = await post('/expenses', {
+			propertyId,
+			description: 'Prüfung',
+			date: '2025-03-05',
+			category: 'maintenance',
+			amount: 12500
+		});
+		const link = { id: expense.id };
+		const path = `/tasks/${task.id}`;
+		const receiptId = await seedCostItem(db, 'a', propertyId);
+		const payments = `/cost-items/${receiptId}/payments`;
+		const file = (
+			await call('/documents', {
+				method: 'POST',
+				key: writer,
+				body: upload({ expenseId: expense.id })
+			})
+		).body.data;
+		expect((await call('/task-reminders')).body.data).toEqual(expect.any(Array));
+		expect(await post(`${path}/expenses`, { expenses: [link] })).toMatchObject({
+			expenses: [link]
+		});
+		await post(path, { note: 'Erledigt' });
+		expect((await call(`${path}?includeCandidates=true`)).body.data).toMatchObject({
+			note: 'Erledigt',
+			expenses: [link],
+			candidates: []
+		});
+		expect(await post(payments, { expenseIds: expense.id })).toMatchObject({ paid: 12500 });
+		expect((await call(payments)).body.data).toMatchObject({ paid: 12500 });
+		const unlink = `${payments}/${expense.id}/unlink`;
+		const remove = `/documents/${file.id}/delete`;
+		for (const url of [`${path}/expenses`, unlink, remove]) {
+			expect((await call(url, { method: 'POST', body: '{}' })).status).toBe(403);
+		}
+		expect(await post(unlink)).toMatchObject({ paid: 0, payments: [] });
+		expect(await post(remove)).toMatchObject({ ok: true });
+		expect((await call(path)).body.data.expenses).toMatchObject([link]);
+		expect(await post(`${path}/expenses`, { expenses: [] })).toMatchObject({ expenses: [] });
+	});
+
 	it('answers 400 for invalid parameters and 405 for the wrong method', async () => {
 		const invalid = await call('/cost-items?year=zwanzig');
 		expect(invalid.status).toBe(400);
@@ -216,6 +377,77 @@ describe('/api/v1', () => {
 });
 
 describe('/api/v1/cost-items', () => {
+	it('paginates filtered invoices, payments and receipts without losing tied rows', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const foreign = await seedUnit(db, 'b');
+		const foreignItem = await seedCostItem(db, 'b', foreign.propertyId);
+		const costItemId = await seedCostItem(db, 'a', propertyId, { invoiceDate: '2025-03-01' });
+		const later = await seedCostItem(db, 'a', propertyId, { invoiceDate: '2025-04-01' });
+		await seedCostItem(db, 'a', (await seedUnit(db, 'a')).propertyId, {
+			invoiceDate: '2025-05-01'
+		});
+		const createdAt = new Date('2025-05-01T10:00:00Z');
+		await db.insert(expenses).values(
+			['p1', 'p2'].map((id) => ({
+				id,
+				accountId: 'a',
+				costItemId,
+				propertyId,
+				unitId,
+				amount: 15000,
+				category: 'operating_costs' as const,
+				date: '2025-03-05',
+				description: 'Abschlag',
+				createdAt
+			}))
+		);
+		await db.insert(documents).values(
+			['d2', 'd1'].map((id) => ({
+				id,
+				accountId: 'a',
+				propertyId,
+				costItemId,
+				name: 'Beleg',
+				createdAt,
+				mimeType: 'application/pdf',
+				size: 2,
+				storageKey: id
+			}))
+		);
+		await db.insert(documentCostItems).values([
+			{ accountId: 'a', documentId: 'd1', costItemId: later },
+			{ accountId: 'a', documentId: 'd2', costItemId: later }
+		]);
+		const items = `/cost-items?propertyId=${propertyId}&year=2025`;
+		expect((await call(items)).body.data).toMatchObject([
+			{ id: later, paid: 0, open: 60000 },
+			{ id: costItemId, paid: 30000, open: 30000, receipts: [{}, {}] }
+		]);
+		expect((await call(items + '&limit=1&offset=1')).body.data).toMatchObject([
+			{ id: costItemId, paid: 30000 }
+		]);
+		expect((await call(`/cost-items?id=${foreignItem}`)).body.data).toEqual([]);
+		const linked = `/expenses?propertyId=${propertyId}&unitId=${unitId}&category=operating_costs&costItemId=${costItemId}`;
+		expect((await call(linked)).body.data).toMatchObject([{ id: 'p1' }, { id: 'p2' }]);
+		expect((await call(linked + '&limit=1&offset=1')).body.data).toMatchObject([{ id: 'p2' }]);
+		expect((await call(linked + '&offset=2')).body.data).toEqual([]);
+		expect((await call('/expenses?id=p2')).body.data).toMatchObject([{ id: 'p2' }]);
+		expect((await call(`/expenses?costItemId=${later}`)).body.data).toEqual([]);
+		expect(
+			(await call(`/documents?costItemId=${costItemId}&offset=1&limit=1`)).body.data
+		).toMatchObject([{ id: 'd2', costItemIds: expect.arrayContaining([costItemId, later]) }]);
+		expect((await call(`/documents?costItemId=${later}&offset=0&limit=1`)).body.data).toMatchObject(
+			[{ id: 'd1', costItemIds: expect.arrayContaining([costItemId, later]) }]
+		);
+		expect((await call(`/documents?costItemId=${later}&offset=1&limit=1`)).body.data).toMatchObject(
+			[{ id: 'd2', costItemIds: expect.arrayContaining([costItemId, later]) }]
+		);
+		expect((await call('/expenses?offset=-1')).status).toBe(400);
+		expect((await call('/expenses?offset=100001')).status).toBe(400);
+		expect((await call('/cost-items?limit=201')).status).toBe(400);
+		expect((await call('/documents?limit=0')).status).toBe(400);
+	});
+
 	it('allocates the metering service invoice across a tenant change and keeps an approved statement intact', async () => {
 		const writer = await writeKey();
 		const { propertyId, unitId } = await seedUnit(db, 'a');
@@ -291,7 +523,87 @@ describe('/api/v1/cost-items', () => {
 	});
 });
 
+describe('/api/v1/properties/{id}', () => {
+	it('previews without a write grant and changes only the loan plan identified by the path', async () => {
+		const writer = await writeKey();
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, { tenantIds: [await seedTenant(db, 'a')] });
+		const base = `/properties/${propertyId}`;
+		const body = JSON.stringify({
+			leaseId,
+			subject: 'Prüfung {{Einheit}}',
+			body: '{{Anrede}}\n\nBitte melden Sie die Zählerstände.'
+		});
+		const preview = await call(`${base}/letters/preview`, { method: 'POST', body });
+		expect(preview.body.data).toMatchObject({
+			leaseId,
+			version: expect.any(String),
+			complete: false
+		});
+		expect((await call(`${base}/letters/preview/pdf`, { method: 'POST', body })).status).toBe(400);
+		await updateLandlord(db, contextA, { ...address, landlordName: 'Vera Vermieterin' });
+		const rendered = await call(`${base}/letters/preview/pdf`, { method: 'POST', body });
+		expect(rendered.headers.get('content-type')).toBe('application/pdf');
+		expect(await pdfText(rendered.body)).toContain('Zählerstände');
+		expect((await call(`${base}/letters`)).body.data).toEqual([]);
+		const plan = JSON.stringify({
+			bank: 'Bank A',
+			principal: 10000000,
+			payment: 60000,
+			annualRate: 3,
+			disbursementDate: '2024-01-01',
+			fixedUntilDate: '2034-01-01',
+			leadMonths: 12
+		});
+		expect((await call(`${base}/loans`, { method: 'POST', body: plan })).status).toBe(403);
+		const created = await call(`${base}/loans`, { method: 'POST', key: writer, body: plan });
+		const loan = `${base}/loans/${created.body.data.id}`;
+		expect(
+			(
+				await call(loan, {
+					method: 'POST',
+					key: writer,
+					body: JSON.stringify({ loanId: 'other', bank: 'Bank B' })
+				})
+			).status
+		).toBe(200);
+		expect((await call(loan)).body.data).toMatchObject({ bank: 'Bank B', payment: 60000 });
+		expect((await call(`${loan}/delete`, { method: 'POST', key: writer })).status).toBe(200);
+		expect((await call(loan)).status).toBe(404);
+	});
+});
+
 describe('/api/v1/documents', () => {
+	it('previews and confirms a multipart camt statement for the chosen IBAN only', async () => {
+		const key = await writeKey('manage');
+		const iban = 'DE02120300000000202051';
+		const created = await call('/bank-accounts', {
+			method: 'POST',
+			key,
+			body: JSON.stringify({ iban, name: 'Mietkonto', holder: 'Erika' })
+		});
+		const path = '/bank-accounts/' + created.body.data.id + '/imports';
+		const statement = (iban: string) => `<Stmt><Acct><Id><IBAN>${iban}</IBAN></Id></Acct>
+			<Ntry><Amt Ccy="EUR">850.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+			<BookgDt><Dt>2026-10-01</Dt></BookgDt></Ntry></Stmt>`;
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+			<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+			<BkToCstmrStmt>${statement(iban)}${statement('DE89370400440532013000')}</BkToCstmrStmt></Document>`;
+		const file = new File([xml], 'auszug.xml', { type: 'application/xml' });
+		const preview = await call(path + '/preview', { method: 'POST', key, body: upload({}, file) });
+		expect(preview.body.data).toMatchObject({
+			counts: { new: 1, invalid: 1 },
+			rows: [{ row: { amount: 850_00 } }, { row: null }]
+		});
+		const fields = { previewVersion: preview.body.data.previewVersion, confirm: 'true' };
+		expect((await call(path, { method: 'POST', body: upload(fields, file) })).status).toBe(403);
+		const commit = await call(path, { method: 'POST', key, body: upload(fields, file) });
+		expect(commit.body.data).toMatchObject({ imported: 1, invalid: 1 });
+		expect((await call('/bank-imports', { key })).body.data).toMatchObject([
+			{ id: commit.body.data.importId, fileName: file.name, rowCount: 2, importedCount: 1 }
+		]);
+	});
+
 	it('uploads a file into the inbox, lists and downloads it', async () => {
 		const writer = await writeKey();
 		const uploaded = await call('/documents', {
@@ -593,6 +905,18 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 			(lease) => lease.tenants[0].firstName === 'Deniz'
 		)!.leaseId;
 		const url = (id: string) => `/statements/${statementId}/leases/${id}/pdf`;
+		const forLease = (id: string) => call(`/statements/${statementId}?leaseId=${id}`);
+		expect((await forLease('unknown')).status).toBe(404);
+		const selected = (await forLease(leaseId)).body.data;
+		expect(selected).toMatchObject({
+			statement: { status: 'draft' },
+			result: { leases: [{ leaseId }] },
+			paymentPreviews: { [leaseId]: { leaseId } },
+			recipients: { [leaseId]: { leaseId } },
+			leaseResults: []
+		});
+		expect(selected).not.toHaveProperty('recipientVersion');
+		expect(JSON.stringify(selected)).not.toContain(nextId);
 
 		// Drafts are not approved yet.
 		const before = await call(url(leaseId));
@@ -615,6 +939,18 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 			{ today: '2026-03-01' }
 		);
 		expect(approved).toMatchObject({ ok: true });
+
+		const frozen = (await forLease(leaseId)).body.data;
+		expect(frozen).toMatchObject({
+			statement: { status: 'approved' },
+			result: { leases: [{ leaseId }] },
+			leaseResults: [{ leaseId }]
+		});
+		expect(frozen.paymentPreviews).toEqual({});
+		expect(JSON.stringify(frozen)).not.toContain(nextId);
+		const full = (await call(`/statements/${statementId}`)).body.data;
+		expect(full.leaseResults).toHaveLength(draft.result.leases.length);
+		expect(full).not.toHaveProperty('unbilledPayments');
 
 		const pdf = await call(url(leaseId));
 		expect(pdf.status).toBe(200);
@@ -647,4 +983,30 @@ describe('/api/v1/statements/{id}/leases/{leaseId}/pdf', () => {
 		if (!otherKey.ok) throw new Error(otherKey.reason);
 		expect((await call(url(leaseId), { key: otherKey.key })).status).toBe(404);
 	});
+});
+
+it('edits private use and allocation by REST, with the property fixed by the path', async () => {
+	const { propertyId, unitId } = await seedUnit(db, 'a');
+	const route = `/properties/${propertyId}/tax`;
+	const post = { method: 'POST' as const, key: await writeKey() };
+	const body = JSON.stringify({ id: 'ignored', unitId, startDate: '2025-10-01' });
+	expect((await call(route + '/self-use', { method: 'POST', body })).status).toBe(403);
+	const created = await call(route + '/self-use', { ...post, body });
+	const { periodId } = created.body.data;
+	expect(
+		(
+			await call(route + '/rental-share', {
+				...post,
+				body: JSON.stringify({ year: 2025, rentalShare: 80 })
+			})
+		).status
+	).toBe(200);
+	expect((await call(route + '?year=2025')).body.data).toMatchObject({
+		selfUse: [{ id: periodId, unitId }],
+		usage: { manualShare: 80 }
+	});
+	expect((await call(route + '/january-rents?year=2025')).body.data).toEqual([]);
+	expect(
+		(await call(route + '/self-use/delete', { ...post, body: JSON.stringify({ periodId }) })).status
+	).toBe(200);
 });

@@ -52,7 +52,8 @@ function index(caller: ApiCaller) {
 			destructive: operation.destructive ?? false,
 			body: operation.method === 'GET' ? undefined : operation.multipart ? 'multipart' : 'json',
 			description: operation.description,
-			input: operation.input
+			input: operation.input,
+			outputSchema: operation.outputSchema
 		}))
 	};
 }
@@ -86,7 +87,7 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			file = body.file;
 			fromText = true;
 		} else {
-			const body = await readJsonBody(request);
+			const body = await readJsonBody(request, found.operation.maxBodyBytes);
 			if (
 				body !== undefined &&
 				(typeof body !== 'object' || body === null || Array.isArray(body))

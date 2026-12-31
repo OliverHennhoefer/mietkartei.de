@@ -1,5 +1,5 @@
 import { and, between, eq, gt, or } from 'drizzle-orm';
-import { formatDate } from '../dates';
+import { formatDate, today } from '../dates';
 import { namedRentPeriod } from '../domain/rent-period';
 import { formatCents } from '../money';
 import { auditEntry, type AuditContext } from './audit';
@@ -102,6 +102,8 @@ export async function setJanuaryTaxYear(
 	january: number,
 	confirm: boolean
 ) {
+	if (!Number.isInteger(january) || january < 1901 || january > Number(today().slice(0, 4)) + 1)
+		return false;
 	const { accountId } = context;
 	const rows = await reviewJanuaryRent(db, accountId, propertyId, january);
 	const row = rows.find((entry) => entry.id === paymentId && entry.january === january);

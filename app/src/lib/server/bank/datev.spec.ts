@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { parseBankFile } from '../../domain/bank-matching';
 import type { Database } from '../db';
 import { createLease } from '../leases';
-import { contextA, leaseInput, seedTenant, seedUnit, testDatabase } from '../testing';
+import { operationByName } from '../api/operations';
+import { runOperation } from '../api/request';
+import { contextA, ownerA, leaseInput, seedTenant, seedUnit, testDatabase } from '../testing';
 import { createBankAccount } from './accounts';
 import { createContraAccount } from './contra-accounts';
 import { datevExport, datevFile, getDatevNumbers, setDatevNumbers } from './datev';
@@ -124,6 +126,25 @@ describe('datevExport', () => {
 			['2025-03-31', 'no-contra-number'],
 			['2025-03-31', 'no-ledger-number']
 		]);
+		const page = (offset: number) =>
+			runOperation(
+				db,
+				{ user: ownerA, scope: 'read', keyId: 'owner' },
+				operationByName.get('get_datev_export')!,
+				{ from: '2025-01-01', to: '2025-12-31', limit: 2, offset }
+			);
+		expect(await page(0)).toMatchObject({
+			bookings: data.bookings.slice(0, 2),
+			skipped: data.skipped,
+			bookingCount: 3,
+			skippedCount: 2,
+			more: true
+		});
+		expect(await page(2)).toMatchObject({
+			bookings: data.bookings.slice(2),
+			skipped: [],
+			more: false
+		});
 		expect(data.accountLength).toBe(4);
 		expect(data.uneven).toEqual([]);
 		// Another account sees nothing.

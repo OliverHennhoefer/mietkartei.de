@@ -41,3 +41,12 @@ Fehlt eine Anschrift, öffnet der Link zum Ergänzen einen neuen Tab. Klicke ans
 Die Vorschau zeigt die Schreibweise der PDF-Schrift, zum Beispiel „Yilmaz“ für „Yılmaz“. Kann die Schrift ein Zeichen nur durch ein Fragezeichen ersetzen, nennt mietkartei das Zeichen und den betroffenen Brief. In diesem Fall speichert mietkartei keinen der ausgewählten Briefe.
 
 Die Ablage verschickt keine Briefe. Möchtest du ein Schreiben im [Mieterportal](mieterportal.md) zeigen, gib es dort beim passenden Mietvertrag ausdrücklich frei.
+
+## Serienbriefe mit einem KI-Assistenten erstellen
+
+Du kannst [deinen Assistenten](ki-assistenten.md) auch über MCP oder die REST-API mit den Briefen eines Objekts arbeiten lassen. Verwende als `id` die Objekt-ID aus `list_properties`.
+
+1. Mit `list_letter_templates` erhältst du die gespeicherten Vorlagen und Platzhalter. `save_letter_template` speichert `name`, `subject` und `body`. Mit `templateId` ersetzt du eine vorhandene Vorlage. `delete_letter_template` löscht sie. Vorlagen gelten für alle Objekte des Kontos.
+2. Prüfe mit `get_letter_audience` die Empfänger. Übergib an `preview_property_letter` die `leaseId`, den Betreff (`subject`) und den Text (`body`). Die Vorschau zeigt den fertigen Brief. Das PDF erhältst du mit denselben Angaben per `POST /api/v1/properties/{id}/letters/preview/pdf`. Für die Vorschau genügt Lesezugriff.
+3. Zum Ablegen übergibst du an `file_property_letters` oder `POST /api/v1/properties/{id}/letters` denselben Betreff und Text sowie `recipients` mit bis zu 35 Empfängern, etwa `[{"leaseId":"…","version":"…"}]`. Verwende jeweils die Werte aus der Vorschau. Ändert sich eine Anschrift, prüfe die Vorschau erneut. Jeder Aufruf legt eine neue Serie ab. Die Briefe werden weder versendet noch im Mieterportal freigegeben.
+4. Über `list_letter_batches` findest du die gespeicherten Serien. Lade die gesamte Serie per `GET /api/v1/properties/{id}/letters/{batchId}/zip` oder einen einzelnen Brief per `GET /api/v1/documents/{id}/file` mit seiner Dokument-ID herunter.

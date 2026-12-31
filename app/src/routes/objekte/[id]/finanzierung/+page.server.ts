@@ -1,39 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { today } from '#lib/dates.ts';
-import { balanceAt, loanChains, loanStatus, loanTotals } from '#lib/domain/loans.ts';
 import { parseLoan } from '#lib/forms/loans.ts';
 import { formId } from '#lib/forms/fields.ts';
-import { listLoans, createLoan, changeLoan } from '#lib/server/loans.ts';
+import { loanOverview, createLoan, changeLoan } from '#lib/server/loans.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
-	const date = today();
-	const rows = await listLoans(locals.db, requireAccount(locals), params.id);
-	const chains = loanChains(rows);
-	const totals = rows.length > 0 ? loanTotals(rows, date) : null;
-	return {
-		today: date,
-		totals,
-		loans: chains.flatMap((chain, chainIndex) =>
-			chain.map((loan, periodIndex) => {
-				const successor = chain[periodIndex + 1];
-				const status = loanStatus(loan, successor, date);
-				return {
-					...loan,
-					chainIndex,
-					periodIndex,
-					chainLength: chain.length,
-					status,
-					balance: status === 'refinanced' ? null : balanceAt(loan, date),
-					atEnd: balanceAt(loan, loan.fixedUntilDate),
-					successorId: successor?.id ?? null,
-					successorDate: successor?.disbursementDate ?? null,
-					successorBank: successor?.bank ?? null
-				};
-			})
-		)
-	};
+	return loanOverview(locals.db, requireAccount(locals), params.id);
 };
 
 export const actions: Actions = {

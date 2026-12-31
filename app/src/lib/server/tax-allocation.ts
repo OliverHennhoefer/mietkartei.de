@@ -23,6 +23,39 @@ export async function saveSelfUse(
 	propertyId: string,
 	input: SelfUseForm
 ): Promise<'saved' | 'missing' | 'overlap' | 'leased'> {
+	const result = await saveSelfUsePeriod(db, context, propertyId, input);
+	return typeof result === 'string' ? result : 'saved';
+}
+
+/** An edit can only keep dates from the same unit and property. */
+export async function selfUsePeriod(
+	db: Database,
+	accountId: string,
+	propertyId: string,
+	unitId: string,
+	id: string
+) {
+	const [row] = await db
+		.select()
+		.from(taxSelfUse)
+		.where(
+			and(
+				eq(taxSelfUse.accountId, accountId),
+				eq(taxSelfUse.id, id),
+				eq(taxSelfUse.unitId, unitId),
+				inArray(taxSelfUse.unitId, propertyUnits(db, accountId, propertyId))
+			)
+		);
+	return row;
+}
+
+/** Return the actual saved id so clients can edit the period without inferring it from dates. */
+export async function saveSelfUsePeriod(
+	db: Database,
+	context: AuditContext,
+	propertyId: string,
+	input: SelfUseForm
+): Promise<{ id: string } | 'missing' | 'overlap' | 'leased'> {
 	const { accountId } = context;
 	const { id, ...period } = input;
 	const [unit] = await db
@@ -61,7 +94,7 @@ export async function saveSelfUse(
 			`Eigennutzung für ${unit.name} ab ${formatDate(input.startDate)}${until} gespeichert`
 		)
 	]);
-	return 'saved';
+	return { id: key };
 }
 
 export async function deleteSelfUse(
@@ -95,6 +128,56 @@ export async function deleteSelfUse(
 	return true;
 }
 
+function withdrawalOfProperty(accountId: string, propertyId: string, id: string) {
+	return and(
+		eq(associationStatements.id, id),
+		eq(associationStatements.accountId, accountId),
+		eq(associationStatements.propertyId, propertyId)
+	);
+}
+
+function expenseOfProperty(db: Database, accountId: string, propertyId: string, id: string) {
+	return and(
+		eq(expenses.id, id),
+		eq(expenses.accountId, accountId),
+		or(
+			eq(expenses.propertyId, propertyId),
+			inArray(expenses.unitId, propertyUnits(db, accountId, propertyId))
+		)
+	);
+}
+
+/** Load the treatment directly from its source for a partial edit in the payment year. */
+export async function taxTreatment(
+	db: Database,
+	accountId: string,
+	propertyId: string,
+	source: Pick<TreatmentForm, 'kind' | 'id' | 'year'>
+) {
+	const { kind, id, year } = source;
+	const [row] =
+		kind === 'withdrawal'
+			? await db
+					.select({
+						date: associationStatements.periodStart,
+						rentalShare: associationStatements.taxRentalShare,
+						maintenanceYears: associationStatements.maintenanceYears,
+						maintenanceEndYear: associationStatements.maintenanceEndYear
+					})
+					.from(associationStatements)
+					.where(withdrawalOfProperty(accountId, propertyId, id))
+			: await db
+					.select({
+						date: expenses.date,
+						rentalShare: expenses.taxRentalShare,
+						maintenanceYears: expenses.maintenanceYears,
+						maintenanceEndYear: expenses.maintenanceEndYear
+					})
+					.from(expenses)
+					.where(expenseOfProperty(db, accountId, propertyId, id));
+	return row?.date.startsWith(`${year}-`) ? row : undefined;
+}
+
 /** Resolve the original amount, year and category on the server, including unit-only bookings. */
 export async function saveTreatment(
 	db: Database,
@@ -117,24 +200,13 @@ export async function saveTreatment(
 		`Anlage V ${year} · Vermietungsanteil ${ratio}, ${duration}${end}`
 	);
 	if (kind === 'withdrawal') {
-		const filter = and(
-			eq(associationStatements.id, id),
-			eq(associationStatements.accountId, accountId),
-			eq(associationStatements.propertyId, propertyId)
-		);
+		const filter = withdrawalOfProperty(accountId, propertyId, id);
 		const [row] = await db.select().from(associationStatements).where(filter);
 		if (!row || !row.periodStart.startsWith(`${year}-`)) return 'missing';
 		if (row.reserveWithdrawal <= 0) return 'ineligible';
 		await runBatch(db, [db.update(associationStatements).set(treatment).where(filter), log]);
 	} else {
-		const filter = and(
-			eq(expenses.id, id),
-			eq(expenses.accountId, accountId),
-			or(
-				eq(expenses.propertyId, propertyId),
-				inArray(expenses.unitId, propertyUnits(db, accountId, propertyId))
-			)
-		);
+		const filter = expenseOfProperty(db, accountId, propertyId, id);
 		const [row] = await db.select().from(expenses).where(filter);
 		if (!row || !row.date.startsWith(`${year}-`)) return 'missing';
 		if (!isTaxCost(row.category) || (maintenanceYears && !canSpread(row.category, row.amount)))
