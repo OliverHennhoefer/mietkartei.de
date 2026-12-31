@@ -119,9 +119,19 @@ The change and its line in the audit log are written in one batch, so neither ex
 
 ### A change through the API
 
-Most writing operations do not have code of their own. They [run the form action](../app/src/lib/server/api/page-actions.ts) of the page that offers the change, as if the user of the API key had sent the form. A new check on a page therefore applies to REST, MCP and the chat assistant at once. The chat assistant also waits until the user confirms a change.
+[The operation registry](../app/src/lib/server/api/operations.ts) describes REST routes and MCP tools. Discovery and execution both check what the caller may do. File downloads can use REST exclusively. The built-in chat exposes a subset and waits for the user to confirm a proposed write.
 
-The consequence: the name of a form field is part of the API. Renaming one means updating the operation that sends it.
+For new workflows, put validation and changes in a server function that accepts the database, the authenticated account and actor, and typed arguments. Call it from the form and the agent operation. Keep transport-specific details such as redirects, multipart files and MCP tool results in the adapters. Return the affected record ID so a client can read the result. Document how to retry a write safely.
+
+Many existing operations still [run the form action](../app/src/lib/server/api/page-actions.ts). A form field rename must update the corresponding adapter. When moving a workflow to a shared server function, preserve the original permission, account checks, validation and audit behavior.
+
+[The surface tests](../app/src/lib/server/api/surface.spec.ts) compare the actual form actions against the registry and explicit review lists. They also flag new server pages and standalone endpoints. For a changed workflow, check the following before updating the inventory.
+
+- Can an agent discover the record, read all relevant fields, apply the change and verify the result with its granted rights?
+- What happens on a retry, an obsolete review or a reference to another account? Can an omitted field unintentionally clear a value?
+- Which actions require a person, a separate grant, a guest link or the original file? Record those boundaries in the user guide and test the refusal as well as the permitted call.
+
+The inventory detects unreviewed changes. Functional tests establish what agents can actually do.
 
 ### An operating cost statement
 
