@@ -295,7 +295,11 @@ export async function previewImport(
 	};
 }
 
-export type ImportResult = ImportCounts & { importId: string; imported: number; assigned: number };
+export type ImportResult = ImportCounts & {
+	importId: string | null;
+	imported: number;
+	assigned: number;
+};
 
 /**
  * Writes the import, its new transactions, the payments of the rule hits and the audit entries
@@ -341,6 +345,9 @@ async function commitOnce(
 	}
 	const { analyzed, rentByRow } = analysis;
 	const counts = countRows(analyzed);
+	// A duplicate-only preview stays valid on every retry. Record only actual imports.
+	if (approval && !counts.new && !counts.rules)
+		return { ...counts, importId: null, imported: 0, assigned: 0 };
 	const importId = crypto.randomUUID();
 
 	const transactionRows: (typeof bankTransactions.$inferInsert)[] = [];

@@ -201,6 +201,10 @@ describe('manual bank accounts', () => {
 		await expect(
 			run('update_bank_account', { id, iban: 'DE89370400440532013000' })
 		).rejects.toMatchObject({ status: 400 });
+		expect(
+			listTools(owner).find((tool) => tool.name === 'update_bank_account')?.annotations
+				.destructiveHint
+		).toBe(true);
 		expect(await run('update_bank_account', { id, holder: 'Anna' })).toEqual({ id, updated: true });
 		expect(await run('list_bank_accounts')).toMatchObject([
 			{ ...account, id, holder: 'Anna', ledgerNumber: '1200', bic: expect.any(String) }
@@ -335,7 +339,16 @@ describe('bank import', () => {
 		});
 		expect(await db.select().from(payments)).toMatchObject([{ leaseId, amount: 850_00 }]);
 		await expect(commit(confirmed)).rejects.toMatchObject({ code: 'stale_preview' });
-		expect(await run('preview_bank_import', input)).toMatchObject({ counts: { duplicates: 2 } });
+		const repeated = (await run('preview_bank_import', input)) as { previewVersion: string };
+		expect(repeated).toMatchObject({ counts: { duplicates: 2 } });
+		expect(await commit({ previewVersion: repeated.previewVersion })).toMatchObject({
+			duplicates: 2,
+			imported: 0,
+			importId: null
+		});
+		expect(await db.select().from(auditLog).where(eq(auditLog.entity, 'bankImport'))).toHaveLength(
+			1
+		);
 		expect(await run('list_bank_imports', { bankAccountId: id })).toMatchObject([
 			{ bankAccountId: id, fileName: input.fileName, importedCount: 2, importedBy: ownerA.id }
 		]);

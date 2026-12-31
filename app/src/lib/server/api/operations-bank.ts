@@ -219,6 +219,7 @@ const ownerOperations: Operation[] = [
 		path: '/bank-accounts/{id}',
 		scope: 'manage',
 		readOnly: false,
+		destructive: true,
 		input: schema(
 			{
 				id: bankId,
