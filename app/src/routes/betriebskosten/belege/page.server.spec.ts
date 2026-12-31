@@ -109,7 +109,12 @@ describe('belege', () => {
 describe('belege payments', () => {
 	it('shows what each item has been paid and recurring Betriebskosten of a past year without one', async () => {
 		const list = (url: string) => outcome(() => loadList(routeEvent(db, { url })));
-		for (const day of ['2024-03-01', '2024-04-01']) {
+		expect(await list('/betriebskosten/belege')).toMatchObject({
+			data: { items: [{ paid: null }], unbilled: [] }
+		});
+
+		vi.setSystemTime(new Date('2026-12-31T22:59:59Z'));
+		for (const day of ['2026-11-01', '2026-12-01']) {
 			await createExpense(db, contextA, {
 				date: day,
 				amount: 25_00,
@@ -120,9 +125,14 @@ describe('belege payments', () => {
 			});
 		}
 		expect(await list('/betriebskosten/belege')).toMatchObject({
-			data: { items: [{ paid: null }], unbilled: [] }
+			data: { year: 2026, unbilled: [] }
 		});
-		expect(await list('/betriebskosten/belege?year=2024')).toMatchObject({
+
+		vi.setSystemTime(new Date('2026-12-31T23:00:00Z'));
+		expect(await list('/betriebskosten/belege')).toMatchObject({
+			data: { year: 2027, years: [2027, 2026, 2025], unbilled: [] }
+		});
+		expect(await list('/betriebskosten/belege?year=2026')).toMatchObject({
 			data: { unbilled: [{ label: 'Hausordnung', count: 2, total: 50_00 }] }
 		});
 		expect(await list('/betriebskosten/belege?year=')).toMatchObject({ data: { unbilled: [] } });

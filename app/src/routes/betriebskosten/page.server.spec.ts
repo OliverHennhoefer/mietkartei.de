@@ -76,6 +76,43 @@ describe('betriebskosten', () => {
 		});
 	});
 
+	it('offers the right next step for a missing receipt, a short period and an existing draft', async () => {
+		const other = await seedUnit(db, 'a', { name: 'OG', propertyName: 'Haus B' });
+		await seedLease(db, 'a', other.unitId);
+		const created = await create({
+			propertyId,
+			periodStart: '2025-07-01',
+			periodEnd: '2026-06-30'
+		});
+		if (!('redirect' in created)) throw new Error('Expected the new draft');
+		expect(await outcome(() => load(routeEvent(db)))).toMatchObject({
+			data: {
+				due: expect.arrayContaining([
+					expect.objectContaining({
+						propertyId: other.propertyId,
+						label: '2025',
+						action: 'Beleg erfassen',
+						opensDialog: false,
+						href: `/betriebskosten/belege/neu?property=${other.propertyId}&from=2025-01-01&to=2025-12-31`
+					}),
+					expect.objectContaining({
+						propertyId,
+						label: '01.01.2025 – 30.06.2025',
+						action: 'Entwurf erstellen',
+						opensDialog: true,
+						href: `/betriebskosten?objekt=${propertyId}&von=2025-01-01&bis=2025-06-30&neu`
+					}),
+					expect.objectContaining({
+						propertyId,
+						action: 'Entwurf öffnen',
+						opensDialog: false,
+						href: created.redirect
+					})
+				])
+			}
+		});
+	});
+
 	it('creates a draft and opens it', async () => {
 		const result = await create({ propertyId, periodStart: '2025-01-01', periodEnd: '2025-12-31' });
 		expect(result).toEqual({

@@ -51,6 +51,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	]);
 	return {
 		drafts,
+		currentYear: current,
 		properties,
 		years,
 		property,

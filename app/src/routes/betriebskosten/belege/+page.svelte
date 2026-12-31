@@ -86,11 +86,17 @@
 		<CreateButton href="/objekte/neu" label="Objekt anlegen" />
 	</EmptyState>
 {:else if data.items.length === 0}
+	{#snippet previousYear()}
+		<a href="?year={data.currentYear - 1}{data.property ? `&property=${data.property.id}` : ''}">
+			Belege für {data.currentYear - 1} anzeigen
+		</a>
+	{/snippet}
 	<EmptyState
 		title="Keine Belege"
 		text={data.year !== null
 			? `Für ${data.year} sind noch keine Belege erfasst.`
 			: 'Es sind noch keine Belege erfasst.'}
+		children={data.year === data.currentYear ? previousYear : undefined}
 	/>
 {:else}
 	<div class="table-wrap">
