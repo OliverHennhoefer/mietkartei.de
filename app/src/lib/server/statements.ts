@@ -1118,16 +1118,19 @@ export async function saveHeating(
 	context: AuditContext,
 	id: string,
 	raw: string,
-	previous: string | null,
+	previous: string | null | { version: string | null },
 	amountInput: AmountInput = 'comma'
 ): Promise<StatementOutcome> {
 	const { accountId } = context;
 	const draft = await heatingDraft(db, accountId, id);
-	if (!draft || draft.previous !== previous) return staleDraft;
+	if (!draft) return staleDraft;
+	if (previous && typeof previous === 'object') {
+		if (previous.version !== (await draftVersion(draft.previous))) return staleDraft;
+	} else if (draft.previous !== previous) return staleDraft;
 	try {
 		const systems = readHeating(raw, amountInput);
 		prepareHeating(draft.input, systems);
-		return commitDraft(db, accountId, id, previous, [
+		return commitDraft(db, accountId, id, draft.previous, [
 			db
 				.update(operatingCostStatements)
 				.set({ heating: systems.length ? JSON.stringify(systems) : null })
@@ -1368,7 +1371,8 @@ export async function getDraftLeasePreview(
 
 // Life cycle
 
-export type StatementOutcome = { ok: true; id: string } | { ok: false; message: string };
+export type StatementOutcome =
+	{ ok: true; id: string } | { ok: false; message: string; code?: 'stale_review' };
 
 function statementName(label: string, propertyName: string): string {
 	return `Betriebskostenabrechnung ${label} für ${propertyName}`;
@@ -1483,7 +1487,24 @@ export async function createStatement(
 	return { ok: true, id };
 }
 
+// API clients echo a compact revision. The write batch still checks the exact stored inputs.
+export function draftVersion(saved: string | null) {
+	return saved === null ? null : sha256Hex(saved);
+}
+
+// Charges can move between receipts without changing a recipient's balance.
+export function allocationVersion(
+	row: StatementRow,
+	recipientVersion: string | null,
+	result: StatementResult
+) {
+	return sha256Hex(
+		JSON.stringify([row.id, recipientVersion, row.heating, row.roomEvidence, result])
+	);
+}
+
 export type ApprovalInput = {
+	expectedAllocationVersion?: string;
 	emptyConfirmed?: boolean;
 	previousDeliveriesConfirmed?: boolean;
 	/** Lease ids whose printed address was explicitly reviewed after move-out. */
@@ -1596,6 +1617,13 @@ export async function approveStatement(
 		result.leases,
 		prior?.limits
 	);
+	if (
+		input.expectedAllocationVersion &&
+		(input.recipientVersion !== recipientVersion ||
+			input.expectedAllocationVersion !== (await allocationVersion(row, recipientVersion, result)))
+	) {
+		return { ...staleDraft, code: 'stale_review' };
+	}
 	if (input.recipientVersion !== undefined && input.recipientVersion !== recipientVersion) {
 		return {
 			ok: false,

@@ -155,6 +155,8 @@ export type Operation = {
 	scope: ApiKeyScope;
 	/** Restricted to the current account owner, even with an otherwise sufficient grant. */
 	ownerOnly?: boolean;
+	/** Requires editing rights on the account even when the operation only reads a draft. */
+	editorOnly?: boolean;
 	/** Changes nothing; MCP clients may call it without asking. */
 	readOnly: boolean;
 	/** May remove something, such as the links assign_document replaces; MCP clients ask first. */

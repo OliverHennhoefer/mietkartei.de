@@ -1,5 +1,7 @@
 import { matchingFieldIds, ruleDirectionIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
+import { allocationOperations } from './operations-allocation';
+import { reviewedAllocation, statementInputOperations } from './operations-statement-inputs';
 import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
 import { rentOn } from '../../domain/rents';
@@ -642,10 +644,26 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'approve_statement',
 		description:
-			'Approves a draft statement, books the results on the Mietkonten and prepares the letters. Review and approve drafts with custom heating settings or room-level evidence in the web UI only. Late residential claims are capped (§ 556 Abs. 3 BGB) unless the landlord documents why the delay was beyond their control and sets lateApprovalJustified.',
+			'Approves a draft statement, books the results on the Mietkonten and prepares the letters. Review get_statement first. For heating settings or room evidence read get_statement_allocation_review and confirm the exact allocationVersion with recipientVersion. A changed draft must be reviewed again. Late residential claims are capped (§ 556 Abs. 3 BGB) unless the landlord documents why the delay was beyond their control and sets lateApprovalJustified.',
 		path: '/statements/{id}/approve',
 		fields: {
 			id: id('statement'),
+			allocationVersion: {
+				...text('Version from get_statement_allocation_review.', 64),
+				skip: true
+			},
+			allocationConfirmed: {
+				...flag(
+					'Set only after reviewing and confirming the saved heating settings and WG evidence.'
+				),
+				skip: true
+			},
+			emptyConfirmed: flag(
+				'Only after explicitly confirming an empty statement and providing a note.'
+			),
+			previousDeliveriesConfirmed: flag(
+				'After checking delivery of the preceding statement for a late correction.'
+			),
 			recipientVersion: text(
 				'Review recipients and paymentPreviews from get_statement. Send its recipientVersion to reject changes to parties, addresses, amounts or payment instructions. Required if any recipient has a reviewReason.',
 				64
@@ -662,7 +680,9 @@ const costOperations: Operation[] = [
 		},
 		required: ['id'],
 		route: '/betriebskosten/abrechnungen/[id]',
-		action: 'approve'
+		action: 'approve',
+		destructive: true,
+		extraForm: reviewedAllocation
 	}),
 	pageOperation({
 		name: 'mark_statement_delivered',
@@ -1454,6 +1474,8 @@ export const workflowOperations: Operation[] = [
 	...rentOperations,
 	...ledgerOperations,
 	...costOperations,
+	...allocationOperations,
+	...statementInputOperations,
 	...propertyOperations,
 	...everydayOperations,
 	...bankOperations,

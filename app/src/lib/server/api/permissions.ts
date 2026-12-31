@@ -1,5 +1,6 @@
 import { effectiveScope } from '../../api-scopes';
 import type { ApiCaller } from '../api-keys';
+import type { UserRole } from '../db/schema';
 import type { Operation } from './operations';
 
 // Only the named writes belong to a limited grant. New commands require a deliberate
@@ -23,8 +24,15 @@ const limitedWrites = {
 	])
 };
 
+/** Share account role checks across MCP, the REST index, chat and actual execution. */
+export function permitsRole(role: UserRole | undefined, operation: Operation): boolean {
+	if (operation.ownerOnly) return role === 'owner';
+	if (operation.editorOnly) return role === 'owner' || role === 'manager';
+	return true;
+}
+
 export function permits(caller: ApiCaller, operation: Operation): boolean {
-	if (operation.ownerOnly && caller.user.role !== 'owner') return false;
+	if (!permitsRole(caller.user.role, operation)) return false;
 	if (operation.scope === 'read') return true;
 	const scope = effectiveScope(caller.user.role, caller.scope);
 	if (scope === operation.scope) return true;

@@ -9,6 +9,7 @@ import {
 	ToolFile,
 	type Operation
 } from '../api/operations';
+import { permitsRole } from '../api/permissions';
 import { runOperation } from '../api/request';
 import type { SessionUser } from '../auth';
 import { contraAccountLabel } from '../bank/contra-accounts';
@@ -84,7 +85,7 @@ function parametersOf(operation: Operation): Record<string, unknown> {
  */
 export function chatTools(role: AssistantRole, userRole?: SessionUser['role']): ToolSpec[] {
 	const reads: ToolSpec[] = readOperations()
-		.filter((operation) => !operation.ownerOnly || userRole === 'owner')
+		.filter((operation) => permitsRole(userRole, operation))
 		.map((operation) => ({
 			name: operation.name,
 			description: operation.description,
@@ -268,6 +269,14 @@ export const writeToolLabels: Record<string, string> = {
 	save_handover: 'Übergabeprotokoll und Zählerstände speichern',
 	delete_handover: 'Übergabeprotokoll löschen',
 	complete_task: 'Aufgabe als erledigt markieren',
+	set_statement_heating: 'Heizanlagen des Entwurfs ersetzen',
+	set_statement_room_evidence: 'Nachweis für WG-Zimmer speichern',
+	set_room_plan: 'WG-Umlage festlegen',
+	set_room_agreement: 'Umlage eines Zimmervertrags festlegen',
+	delete_room_rule: 'WG-Umlageregel löschen',
+	delete_room: 'Zimmer löschen',
+	save_association_key: 'WEG-Schlüssel speichern',
+	delete_association_key: 'WEG-Schlüssel löschen',
 	create_cost_item: 'Betriebskostenbeleg erfassen',
 	create_allocation_key: 'Umlageschlüssel anlegen',
 	update_allocation_key: 'Umlageschlüssel ändern',

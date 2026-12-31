@@ -95,8 +95,8 @@ const noCookies = {
 };
 
 /**
- * Runs the form action for the caller. A refused form throws ApiError 400 with the page's
- * messages (in German); an error() of the page passes through, see runOperation.
+ * A refused form returns the page's messages, preserving explicit conflict codes.
+ * An error() of the page passes through, see runOperation.
  */
 export async function runPageAction(
 	db: Database,
@@ -135,6 +135,9 @@ export async function runPageAction(
 		throw error;
 	}
 	if (isActionFailure(result)) {
+		const data = result.data as { code?: unknown } | undefined;
+		if (result.status === 409 && typeof data?.code === 'string')
+			throw new ApiError(409, data.code, failureMessage(data));
 		throw new ApiError(result.status === 404 ? 404 : 400, 'refused', failureMessage(result.data));
 	}
 	return result && typeof result === 'object' ? { data: result as Record<string, unknown> } : {};
