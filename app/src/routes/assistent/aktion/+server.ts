@@ -19,5 +19,5 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	const role = await userRole(locals.db, user);
 	const result = await decideAction(locals.db, chatCaller(user, role), id, confirm, url.origin);
 	if (!result.ok) return json({ error: result.error }, { status: result.status });
-	return json(result);
+	return json(result, { headers: { 'cache-control': 'private, no-store' } });
 };
