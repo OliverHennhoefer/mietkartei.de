@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { seedLease, seedRows } from './seed';
 
 test('a visit is filed against one device and only the plan repeats', async ({ page }) => {
@@ -7,7 +8,7 @@ test('a visit is filed against one device and only the plan repeats', async ({ p
 		ids: [provider]
 	} = await seedRows(page.request, 'serviceProviders', [{ name: 'Prüfdienst Fichte' }]);
 	const path = '/objekte/' + propertyId + '/wartung';
-	const year = new Date().getFullYear() + 1;
+	const year = Number(today().slice(0, 4)) + 1;
 	await page.goto('/objekte/' + propertyId);
 	const tabs = page.getByRole('navigation', { name: 'Bereiche' });
 	await tabs.getByText('Mehr', { exact: true }).click();

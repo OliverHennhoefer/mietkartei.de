@@ -33,6 +33,13 @@ describe('defaultInterest', () => {
 		expect(result.periods.map((period) => period.interestRate)).toEqual([627, 652]);
 	});
 
+	it('counts 31 December and 1 January once at their respective rates', () => {
+		const next = { validFrom: '2027-01-01', rate: 177 };
+		const result = defaultInterest([item('2026-12-30', 3650000)], [...rates, next], '2027-01-01');
+		expect(result.periods.map((period) => period.interestRate)).toEqual([652, 677]);
+		expect(result.amount).toBe(652 + 677);
+	});
+
 	it('adds up the items and leaves out those not overdue yet', () => {
 		const result = defaultInterest(
 			[item('2026-03-03', 100000), item('2026-04-02', 100000)],

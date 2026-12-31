@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { seedRows } from './seed';
 
 // A Versicherung of its own property: its notice deadline among the Fristen and its premium as a
@@ -50,7 +51,7 @@ test('records a policy, lists its notice deadline and enters its premium as a Be
 	// With the first policy in place, the tab is visible on the overview.
 	await page.goto(`/objekte/${propertyId}`);
 	await tabs.getByRole('link', { name: 'Versicherungen', exact: true }).click();
-	const year = new Date().getFullYear();
+	const year = Number(today().slice(0, 4));
 	await page
 		.getByRole('list', { name: 'Belege zu Wohngebäudeversicherung' })
 		.getByRole('listitem')

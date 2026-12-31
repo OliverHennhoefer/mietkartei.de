@@ -4,6 +4,7 @@ import { createBankAccount, listBankAccounts } from '#lib/server/bank/accounts.t
 import { createContraAccount, listContraAccounts } from '#lib/server/bank/contra-accounts.ts';
 import { commitImport } from '#lib/server/bank/imports.ts';
 import { listAssignments, listTransactions } from '#lib/server/bank/transactions.ts';
+import { today } from '#lib/dates.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	contextA,
@@ -117,7 +118,7 @@ describe('bank/gegenkonten', () => {
 					data: { year: number };
 				}
 			).data.year
-		).toBe(Number(new Date().toISOString().slice(0, 4)));
+		).toBe(Number(today().slice(0, 4)));
 		expect(page.data.editing.id).toBe(rent.id);
 		expect(page.data.properties).toHaveLength(1);
 

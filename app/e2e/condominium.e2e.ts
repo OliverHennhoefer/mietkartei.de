@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { today } from '../src/lib/dates';
 import { pdfText } from './pdf-text';
 import { seedLease, seedRows } from './seed';
 
@@ -117,7 +118,7 @@ for (const agreed of [false, true]) {
 		page
 	}) => {
 		const suffix = crypto.randomUUID().slice(0, 8);
-		const year = Number(new Date().getFullYear()) - 1;
+		const year = Number(today().slice(0, 4)) - 1;
 		const { propertyId, leaseId } = await seedLease(page.request, {
 			property: { kind: 'condominium', ownershipShare: 85, ownershipShareTotal: 1000 },
 			unit: { name: `Wohnung 3 ${suffix}`, floorArea: 72.3 },

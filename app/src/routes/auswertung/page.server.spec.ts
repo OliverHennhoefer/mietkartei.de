@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { today } from '#lib/dates.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { createBankAccount } from '#lib/server/bank/accounts.ts';
 import { assignExpense } from '#lib/server/bank/transactions.ts';
@@ -36,7 +37,7 @@ function run(handler: (event: never) => unknown, options: Parameters<typeof rout
 	return outcome(() => handler(routeEvent(db, options)));
 }
 
-const year = Number(new Date().toISOString().slice(0, 4));
+const year = Number(today().slice(0, 4));
 
 describe('auswertung', () => {
 	it('keeps the year linked from ownership selectable before the first booking', async () => {

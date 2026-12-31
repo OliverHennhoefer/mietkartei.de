@@ -88,6 +88,26 @@ describe('refreshBaseRates', () => {
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 
+	it('refreshes at Berlin midnight for January, leaving a covered December letter offline', async () => {
+		const db = await testDatabase();
+		const fetcher = answer(csv);
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') });
+		vi.stubGlobal('fetch', fetcher);
+		try {
+			expect((await currentBaseRates(db)).outdated).toBe(false);
+			vi.setSystemTime(new Date('2026-12-31T23:00:00Z'));
+			expect((await currentBaseRates(db, '2026-12-31')).outdated).toBe(false);
+			expect(fetcher).not.toHaveBeenCalled();
+			const january = await currentBaseRates(db);
+			expect(fetcher).toHaveBeenCalledTimes(1);
+			expect(january.outdated).toBe(false);
+			expect(january.rates.at(-1)).toEqual({ validFrom: '2027-01-01', rate: 177 });
+		} finally {
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
+	});
+
 	it('fetches a missing half-year, at most every few hours while it fails', async () => {
 		const db = await testDatabase();
 		const now = new Date('2027-01-02T08:00:00Z');

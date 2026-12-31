@@ -95,7 +95,7 @@ test('existing notices work until the last slot ends and expired links stay inac
 		{ title: 'Wartung Bestand', bookingCode: code },
 		{ title: 'Wartung Vorjahr', bookingCode: pastCode, noticeText: 'Bitte im Hof warten.' }
 	]);
-	const future = `${new Date().getFullYear() + 1}-03-01`;
+	const future = `${Number(today().slice(0, 4)) + 1}-03-01`;
 	const {
 		ids: [, slotId]
 	} = await seedRows(page.request, 'appointmentSlots', [
@@ -325,7 +325,7 @@ test.describe('without JavaScript', () => {
 		const {
 			ids: [appointmentId]
 		} = await seedRows(page.request, 'appointments', [{ title: 'Gruppentermine' }]);
-		const day = `${new Date().getFullYear() + 1}-03-01`;
+		const day = `${Number(today().slice(0, 4)) + 1}-03-01`;
 		const {
 			ids: [slotId]
 		} = await seedRows(
@@ -380,7 +380,7 @@ test.describe('without JavaScript', () => {
 		} = await seedRows(page.request, 'appointments', [{ title: 'Schlüsselübergabe' }]);
 		await page.goto(`/fristen/termine/${id}?termine`);
 		const dialog = page.getByRole('dialog', { name: 'Zeitfenster anlegen' });
-		const day = `${new Date().getFullYear() + 1}-02-01`;
+		const day = `${Number(today().slice(0, 4)) + 1}-02-01`;
 		await dialog.getByLabel('Tag', { exact: true }).fill(day);
 		await dialog.getByLabel('Von').fill('23:30');
 		await dialog.getByRole('button', { name: 'Termine anlegen' }).click();
