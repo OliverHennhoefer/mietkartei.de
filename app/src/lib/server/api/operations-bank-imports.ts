@@ -166,7 +166,7 @@ function bankImport(commit: boolean, multipart: boolean): Operation {
 		description:
 			(commit
 				? 'Imports the same file and mapping after preview and explicit approval. Applies confirmed rules and skips invalid and duplicate rows. Preview again on a 409 conflict.'
-				: 'Previews all changes without importing. Review every page of rows, including rule matches, before requesting approval. If mappingError is set, choose headers from columns and preview again.') +
+				: 'Previews all changes without importing. Review every page of rows, including rule matches, before requesting approval. For automatic rent bookings check rentPeriod (null if no month is designated) and parts (amount in euro cents and contraAccountId per posting). If mappingError is set, choose headers from columns and preview again.') +
 			' Owner only. CSV or camt.053 (XML or ZIP), up to 2 MB and 10,000 rows.' +
 			(multipart ? ' Send multipart/form-data with the upload in file.' : ''),
 		method: 'POST',

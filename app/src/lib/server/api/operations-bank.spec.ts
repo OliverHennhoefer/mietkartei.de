@@ -4,6 +4,8 @@ import { toBase64 } from '../../encoding';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_ROWS } from '../../forms/bank';
 import type { ApiCaller } from '../api-keys';
 import { createBankAccount, deleteBankAccount, updateBankDetails } from '../bank/accounts';
+import { createContraAccount } from '../bank/contra-accounts';
+import type { PreviewRow } from '../bank/imports';
 import { createRule } from '../bank/rules';
 import type { Database } from '../db';
 import {
@@ -317,7 +319,15 @@ describe('bank import', () => {
 		const updated = (await run('preview_bank_import', input)) as { previewVersion: string };
 		expect(updated).toMatchObject({
 			counts: { rules: 1 },
-			rows: [{ leaseId, status: 'rule' }, { status: 'new' }]
+			rows: [
+				{
+					leaseId,
+					status: 'rule',
+					rentPeriod: null,
+					parts: [{ amount: 850_00, contraAccountId: null }]
+				},
+				{ status: 'new' }
+			]
 		});
 		const confirmed = { ...approval, previewVersion: updated.previewVersion };
 		expect(await call('import_bank_transactions', confirmed)).toMatchObject({
@@ -329,6 +339,68 @@ describe('bank import', () => {
 		expect(await run('list_bank_imports', { bankAccountId: id })).toMatchObject([
 			{ bankAccountId: id, fileName: input.fileName, importedCount: 2, importedBy: ownerA.id }
 		]);
+	});
+
+	it('shows the designated month and every rent posting before approving a changed split', async () => {
+		const id = await newBank();
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId);
+		await createRule(db, contextA, {
+			name: 'Miete',
+			leaseId,
+			contraAccountId: null,
+			direction: 'incoming',
+			field: 'purpose',
+			pattern: 'Miete',
+			confirmed: true
+		});
+		const text =
+			'Datum;Name;Verwendungszweck;Betrag\n28.12.2025;Erika;Miete Januar 2026;800,00\n02.01.2025;Erika;Miete Dezember 2024;800,00';
+		const input = file(id, text);
+		const before = (await run('preview_bank_import', input)) as { previewVersion: string };
+		expect(before).toMatchObject({
+			rows: [
+				{ leaseId, rentPeriod: '2026-01', parts: [{ amount: 800_00, contraAccountId: null }] },
+				{ status: 'new', leaseId: null }
+			]
+		});
+		const contra = await createContraAccount(db, contextA, {
+			name: 'Nebenkosten',
+			number: '4000',
+			kind: 'operating_costs',
+			propertyId,
+			expenseCategory: null
+		});
+		if (!contra.ok) throw new Error(contra.reason);
+		const commit = (previewVersion: string) =>
+			run('import_bank_transactions', { ...input, previewVersion, confirm: true });
+		await expect(commit(before.previewVersion)).rejects.toMatchObject({ code: 'stale_preview' });
+		const after = (await run('preview_bank_import', input)) as {
+			previewVersion: string;
+			rows: PreviewRow[];
+		};
+		const parts = [
+			{ amount: 600_00, contraAccountId: null },
+			{ amount: 200_00, contraAccountId: contra.id }
+		];
+		expect(after.rows[0]).toMatchObject({ leaseId, rentPeriod: '2026-01', parts });
+		// The second month predates the lease, so its rule was dropped during planning.
+		expect(after.rows[1]).not.toHaveProperty('parts');
+		expect(after.rows[1]).not.toHaveProperty('rentPeriod');
+		expect(
+			await runOperation(
+				db,
+				owner,
+				operationByName.get('preview_bank_import_file')!,
+				{ id },
+				true,
+				new File([text], input.fileName)
+			)
+		).toEqual(after);
+		await commit(after.previewVersion);
+		expect(await db.select().from(payments)).toMatchObject(
+			parts.map((part) => ({ ...part, leaseId, rentPeriod: '2026-01' }))
+		);
 	});
 
 	it('asks for unknown generic headers, validates mappings and keeps history scoped and paged', async () => {

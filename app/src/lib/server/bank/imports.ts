@@ -6,6 +6,7 @@ import {
 	type FingerprintedRow,
 	type RowResult
 } from '../../domain/bank-matching';
+import type { PaymentPart } from '../../domain/contra-accounts';
 import { formatDate } from '../../dates';
 import { sha256Hex } from '../../encoding';
 import { pluralize } from '../../format';
@@ -56,6 +57,9 @@ export type PreviewRow = {
 	contraAccountId: string | null;
 	/** The lease or Gegenkonto of a rule hit. */
 	targetLabel: string | null;
+	/** Versioned previews include the exact postings of a rent rule. Null means no designated month. */
+	rentPeriod?: string | null;
+	parts?: PaymentPart[];
 };
 
 export type ImportCounts = {
@@ -275,6 +279,11 @@ export async function previewImport(
 		const { fingerprinted: _, contraAccount: __, ...row } = entry;
 		void _;
 		void __;
+		// An out-of-contract month can turn a planned rule back into an open transaction.
+		if (sourceHash && row.status === 'rule' && row.leaseId) {
+			const rent = analysis.rentByRow.get(row.index)!;
+			return { ...row, rentPeriod: rent.rentPeriod, parts: rent.parts };
+		}
 		return row;
 	});
 	return {
