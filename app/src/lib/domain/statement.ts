@@ -23,6 +23,7 @@ import {
 	type IsoMonth
 } from '../dates';
 import { leaseTenantName, type PartyRoles } from './addressee';
+import { keyChangeHint, type KeyChange } from './association-key-review';
 import { trackedFrom } from './charges';
 import { paymentDestination, type PaymentSource } from './statement-payment';
 import { formatArea, formatNumber } from '../format';
@@ -222,6 +223,8 @@ export type StatementItem = {
 	unitAmounts: { unitId: string; leaseId: string | null; amount: number }[];
 	/** For a cost of a WEG: how the Verwalter arrived at `amount`. */
 	association: AssociationShare | null;
+	/** Owner-only checks, never part of a tenant's WEG calculation or disclosure. */
+	associationKeyChanges?: KeyChange[];
 	/**
 	 * § 35a EStG: the kind of the service and the labor cost within `amount`, for the item's whole
 	 * period. Absent in the statement tool, which does not ask for it.
@@ -332,6 +335,7 @@ export type WarningCode =
 	| 'unknown_key'
 	| 'unknown_category'
 	| 'association_mismatch'
+	| 'association_key_change'
 	| 'above_benchmark';
 
 /** A finding of the computation; the draft page links `href` as the way to fix it. */
@@ -1925,6 +1929,15 @@ export function computeStatement(
 			unallocated: 0
 		};
 		items.push(summary);
+		for (const change of item.associationKeyChanges ?? []) {
+			warn(ctx, {
+				code: 'association_key_change',
+				blocking: false,
+				itemId: item.id,
+				href: '/betriebskosten/belege/' + item.id,
+				...keyChangeHint(change, item.description)
+			});
+		}
 		if (!summary.allocable) {
 			nonAllocableTotal += total;
 			continue;

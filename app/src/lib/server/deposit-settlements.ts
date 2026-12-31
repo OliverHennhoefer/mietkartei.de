@@ -8,11 +8,7 @@ import {
 	settlementText,
 	type SettlementInput
 } from '../domain/deposit-settlement';
-import {
-	letterText as editedLetterText,
-	type Letter,
-	type LetterTextResult
-} from '../domain/letters';
+import type { Letter, LetterTextResult } from '../domain/letters';
 import { formatCents } from '../money';
 import { addressLines, landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
@@ -22,6 +18,7 @@ import { depositSettlements, depositTransactions, payments } from './db/schema';
 import { depositSummary, listDepositMovements } from './deposits';
 import { getLease } from './leases';
 import { leaseLedger, ledgerChanged } from './lease-ledger';
+import { saveLeaseLetterText } from './lease-letter-text';
 import { listBalances } from './ledger';
 import { assertQuota } from './quotas';
 import { recipientLines } from './rent-adjustments';
@@ -291,42 +288,34 @@ export async function updateSettlementText(
 	db: Database,
 	context: AuditContext,
 	leaseId: string,
-	paragraphs: unknown
+	paragraphs: unknown,
+	settlementId?: string,
+	expectedText?: string
 ): Promise<LetterTextResult | undefined> {
 	const settlement = await getSettlement(db, context.accountId, leaseId);
-	if (!settlement) return undefined;
-	const result = editedLetterText(paragraphs, 2);
-	if (!result.ok || result.text === settlement.letterText) return result;
-	await runBatch(db, [
-		db
-			.update(depositSettlements)
-			.set({ letterText: result.text })
-			.where(
-				and(
-					eq(depositSettlements.accountId, context.accountId),
-					eq(depositSettlements.id, settlement.id)
-				)
-			),
-		auditEntry(
-			db,
-			context,
-			'lease',
-			leaseId,
-			'update',
-			`Text der Kautionsabrechnung vom ${formatDate(settlement.date)} geändert`
-		)
-	]);
-	return result;
+	if (!settlement || (settlementId !== undefined && settlement.id !== settlementId))
+		return undefined;
+	return saveLeaseLetterText(
+		db,
+		context,
+		depositSettlements,
+		settlement,
+		paragraphs,
+		`Text der Kautionsabrechnung vom ${formatDate(settlement.date)} geändert`,
+		expectedText
+	);
 }
 
 /** The stored settlement as a Letter for renderLetter; undefined when the lease has none. */
 export async function settlementLetter(
 	db: Database,
 	accountId: string,
-	leaseId: string
+	leaseId: string,
+	settlementId?: string
 ): Promise<{ letter: Letter; filename: string } | undefined> {
 	const settlement = await getSettlement(db, accountId, leaseId);
-	if (!settlement) return undefined;
+	if (!settlement || (settlementId !== undefined && settlement.id !== settlementId))
+		return undefined;
 	const lease = await getLease(db, accountId, leaseId);
 	if (!lease) return undefined;
 	const landlord = await landlordAddress(db, accountId);

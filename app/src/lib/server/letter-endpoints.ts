@@ -2,6 +2,7 @@ import { error, json, type RequestHandler } from '@sveltejs/kit';
 import { blocksOf, type Letter, type LetterTextResult } from '../domain/letters';
 import type { AuditContext } from './audit';
 import type { Database } from './db';
+import { staleLetter } from './lease-letter-text';
 import { auditContext, requireAccount } from './session';
 
 /**
@@ -37,6 +38,7 @@ export function letterTextEndpoints<Params extends Partial<Record<string, string
 			const body = await request.json().catch(() => null);
 			const result = await update(locals.db, auditContext(locals), params, body?.paragraphs);
 			if (!result) error(404, missing);
+			if (result === staleLetter) error(409, result.message);
 			if (!result.ok) error(400, result.message);
 			return new Response(null, { status: 204 });
 		}

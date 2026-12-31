@@ -19,14 +19,6 @@ Open Source, nachvollziehbar gerechnet, ohne Einarbeitung und direkt mit Gemini,
 > [!NOTE]
 > **mietkartei ist noch in aktiver Entwicklung (Version 0.x).** Updates behalten deine Daten: Jede Änderung an der Datenbank wird vorab automatisch auf Datenverlust geprüft, auch an einer Kopie echter Daten, und die Docker-Version legt vor jeder solchen Änderung eine Sicherung an. Eine Garantie können wir trotzdem nicht geben. Lade deshalb regelmäßig und vor jedem Update unter **Einstellungen → Export** eine Sicherung herunter. Wer selbst hostet, nimmt das Image `stable` mit dem neuesten Release statt `latest`, denn `latest` folgt dem laufenden Entwicklungsstand.
 
-## Produktvorstellung
-
-<div align="center">
-
-<a href="https://mietkartei.de/assets/film/mietkartei-einfuehrung.mp4"><img src="website/assets/film/vorschau.webp" alt="Film ansehen: mietkartei in 55 Sekunden, von der Nebenkostenabrechnung über Bankabgleich und Mietkonto bis zur Anlage V" width="900"></a>
-
-</div>
-
 ## Funktionen
 
 - **Häuser, Eigentumswohnungen, Gewerbeeinheiten und Stellplätze** verwalten.

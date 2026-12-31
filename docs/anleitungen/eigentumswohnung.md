@@ -25,6 +25,14 @@ Im Objekt findest du **Hausgeld** und **Steuer** direkt. Sobald die Wohnung verm
 
 ## 2. Kosten aus der Hausgeldabrechnung erfassen
 
+### Schlüssel der WEG hinterlegen
+
+Öffne im Objekt **Hausgeld → Schlüssel der WEG → Schlüssel anlegen**. Gib dem Schlüssel einen Namen und trage den Anteil deiner Wohnung, die Summe der Anlage und das erste gültige Jahr ein. Für „Rauchmelder“ könnten das 3 von 240 ab 2024 sein. Für „MEA“ stehen die Miteigentumsanteile aus dem Objekt schon zur Auswahl.
+
+Ändert sich die Verteilung, wähle **Neue Fassung** und gib das neue Jahr ein, etwa 3 von 250 ab 2025. Für jeden Namen gilt die letzte Fassung, die beim Beginn des Belegzeitraums schon gültig war. Mit **Bearbeiten** kannst du eine Fassung korrigieren oder löschen. Gespeicherte Belege und freigegebene Abrechnungen bleiben dabei unverändert.
+
+Am Beleg und beim PDF-Import kannst du unter **Vorlage der WEG** den passenden Schlüssel einsetzen. Für den abweichenden Schlüssel laut Mietvertrag gibt es dieselbe Auswahl. Prüfe jeweils Name, Anteil und Summe. Du kannst alle drei Angaben für diesen Beleg ändern oder von Hand eintragen. Erkannte Angaben aus der PDF bleiben stehen, bis du selbst eine Vorlage auswählst oder die Felder änderst.
+
 ### WEG-Abrechnung aus einer PDF übernehmen
 
 Öffne die Eigentumswohnung unter **Objekte → Hausgeld → WEG-Abrechnung importieren**. Wähle die Einzelabrechnung als PDF mit auswählbarem Text (bis 10 MB und 100 Seiten). Bei einem Scan brauchst du vorher eine Texterkennung. Bis zur Bestätigung liest dein Browser die Datei lokal.
@@ -36,6 +44,8 @@ Im Objekt findest du **Hausgeld** und **Steuer** direkt. Sobald die Wohnung verm
 5. **Heizung abgleichen.** Ist die Heizung als umlagefähiger Beleg derselben Wohnung mit identischem Zeitraum und Betrag erfasst, kannst du den passenden Beleg des Messdienstes zuordnen. Er zählt einmal. Fehlt der Nachweis, lasse die Position ohne Beleg und prüfe sie separat – oder wähle ausdrücklich **Trotzdem neuen Beleg anlegen**, falls es sich um eine andere Position handelt.
 6. **Summen bestätigen.** Trage ein Guthaben mit Minuszeichen ein. Ergänze fehlendes Soll-Hausgeld, ausdrücklich auch 0 €, falls keines fällig war. Bei mehr als einem Euro Differenz zu den Kontrollsummen oder zur Abrechnungsspitze korrigierst du die Werte vor der Übernahme. Prüfe mögliche Dubletten. Bestätige deine Prüfung und wähle **Abrechnung übernehmen**.
 
+Den abweichenden Schlüssel laut Mietvertrag füllt mietkartei nur bei einem eindeutigen Vorjahresbeleg vor. Dafür müssen Objekt, Kostenart, Abrechnungskreis, Lieferant, Beschreibung und der um ein Jahr versetzte Zeitraum zusammenpassen. Prüfe, ob die Vereinbarung noch gilt. Bei einer anderen Position derselben Kostenart kannst du bei Bedarf selbst eine Vorlage auswählen.
+
 **Beispiel.** Du übernimmst 357 € Gebäudeversicherung und 420 € Hausreinigung. Mit einem vorhandenen Heizkostenbeleg über 1.240 € sind die 2.017 € umlagefähigen Kosten abgedeckt. Bei 360 € Verwaltung, 900 € Rücklagenzuführung und 3.200 € Soll-Hausgeld beträgt die Abrechnungsspitze 77 €. Hast du 3.100 € gezahlt, ergibt sich für dich gegenüber der WEG eine Nachzahlung von 177 €. Den Saldo deines Mieters berechnet erst die Nebenkostenabrechnung.
 
 Die vollständige PDF wird einmal am Objekt abgelegt. Unter **Hausgeld** findest du die bestätigten Positionen mit Seitenzahlen und den Links zu den Belegen. Das Original bleibt privat. Der Import bucht keine Hausgeldzahlung. Für bereits erfasste Zeiträume zeigt mietkartei die bisherigen Werte zum Vergleich. Korrigiere bei Bedarf die vorhandene Hausgeldabrechnung und betroffene Belege separat.
@@ -43,6 +53,8 @@ Die vollständige PDF wird einmal am Objekt abgelegt. Unter **Hausgeld** findest
 ### Belege von Hand erfassen
 
 Eine fehlende umlagefähige Position kannst du unter **Betriebskosten → Belege → Beleg erfassen** ergänzen. Übernimm dafür die Angaben aus der Hausgeldabrechnung.
+
+Mit **Vom Vorjahr übernehmen** kannst du einen früheren Beleg desselben Objekts und derselben Kostenart als Ausgangspunkt verwenden. Der Beginn des neuen Belegzeitraums bestimmt das Vorjahr. Wenn es mehrere Belege gibt, wähle zum Beispiel zwischen Wartung und Miete der Rauchmelder. Auch die Gesamtkosten der WEG und beide Schlüssel samt Anteil und Summe werden übernommen. Gleiche die Werte mit der neuen Hausgeldabrechnung ab.
 
 - **Betrag:** der Anteil deiner Wohnung laut Hausgeldabrechnung, zum Beispiel 357,00 €.
 - **Gesamtkosten der WEG:** die Kosten der ganzen Anlage, zum Beispiel 4.200,00 €.
@@ -60,6 +72,12 @@ Nicht umlagefähige Positionen der Hausgeldabrechnung, etwa die Verwaltervergüt
 ## 3. Abrechnung erstellen
 
 Nach dem Import kommst du über **Nebenkostenabrechnung vorbereiten** zum Entwurf, sobald WEG-Belege für das Objekt vorliegen. Objekt und Zeitraum sind vorausgewählt. Prüfe, ob alle umlagefähigen Kosten erfasst sind und der Zeitraum zum Mietvertrag passt.
+
+Der Entwurf vergleicht Anteil und Summe beider Schlüssel mit der jeweils gültigen Vorlage gleichen Namens und mit dem passenden Vorjahresbeleg. Für den Vorjahresvergleich müssen Objekt, Kostenart, Abrechnungskreis, Lieferant, Beschreibung und der um ein Jahr versetzte Zeitraum eindeutig zusammenpassen. Auch ein voller Februar im Schaltjahr passt zum vollen Februar im Vorjahr. Beim Kopieren und Vergleichen wird aus „Wartung 2024/25“ im Folgejahr „Wartung 2025/26“.
+
+Fehlt im neuen Beleg der abweichende Schlüssel laut Mietvertrag, rechnet mietkartei mit dem Wohnungsanteil laut WEG. Ändert sich dadurch die Verteilung gegenüber dem Vorjahr, zeigt der Entwurf beide Schlüssel an. Prüfe besonders nach dem PDF-Import, ob die Vereinbarung weiter gilt. Trage sie gegebenenfalls im Beleg ein. Der Hinweis ändert keine Belege.
+
+Bei 1.800 € Gesamtkosten entfallen auf 3 von 240 Rauchmeldern 22,50 €, auf 3 von 250 nur 21,60 €. Der Hinweis auf die geänderte Summe erscheint auch bei diesen 90 Cent Unterschied. Prüfe die Zahlen und korrigiere bei Bedarf den Beleg. Der Hinweis verhindert die Freigabe nicht.
 
 Den Entwurf erstellst du wie bei jedem Objekt, siehe [Nebenkostenabrechnung](nebenkostenabrechnung.md). In der Kostenaufstellung stehen bei den Positionen aus der Hausgeldabrechnung die Gesamtkosten der WEG, der Schlüssel des Verwalters und der Anteil deiner Wohnung. Hat das Objekt mehrere Einheiten, etwa Wohnung und Stellplatz, folgt dahinter, wie der Anteil auf die Einheiten verteilt ist.
 

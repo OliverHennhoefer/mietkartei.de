@@ -126,7 +126,7 @@ export async function createRule(
 	return { ok: true, id: entry.id };
 }
 
-async function getRule(db: Database, accountId: string, ruleId: string) {
+export async function getRule(db: Database, accountId: string, ruleId: string) {
 	const [rule] = await db
 		.select()
 		.from(matchingRules)

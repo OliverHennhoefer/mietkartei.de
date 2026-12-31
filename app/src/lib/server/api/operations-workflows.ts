@@ -1,12 +1,15 @@
-import { matchingFieldIds } from '../../domain/bank-matching';
+import { matchingFieldIds, ruleDirectionIds } from '../../domain/bank-matching';
 import { cappingPercents } from '../../domain/comparative-rent';
 import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
+import { rentOn } from '../../domain/rents';
 import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
-import { listContraAccounts } from '../bank/contra-accounts';
+import { getContraAccount } from '../bank/contra-accounts';
+import { getRule } from '../bank/rules';
+import { accounts, providers, rules } from '../commands/records';
 import {
 	allocationKeyKinds,
 	allocationKeyMeterKinds,
@@ -25,17 +28,26 @@ import { listLoans } from '../loans';
 import { getCategory, getCostItem, getKey } from '../operating-costs';
 import { getMeter } from '../operating-costs/meters';
 import { getProperty } from '../properties';
-import { listServiceProviders } from '../service-providers';
+import { listRentChanges } from '../rents';
+import { getServiceProvider } from '../service-providers';
 import { getTask } from '../tasks';
+import { appointmentFields, appointmentManagement } from './operations-appointments';
+import { handoverOperations } from './operations-handovers';
 import { ApiError } from './errors';
-import { unitAmountsField } from './cost-item-amounts';
+import { heatingFields, unitAmountsField, validateHeatingFigures } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
-import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
+import {
+	commandOperation,
+	pageOperation,
+	paramsFrom,
+	type ActionField,
+	type Input
+} from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
 // their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, general
-// appointments and the Neuvermietung. Every write runs the form action of the page that offers it.
+// appointments and the Neuvermietung. Writes share commands or form actions with the web pages.
 
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
 const ALL = 'Send every field the record should keep: fields left out are emptied.';
@@ -56,7 +68,7 @@ const rentOperations: Operation[] = [
 	pageOperation({
 		name: 'record_rent_change',
 		description:
-			'Records a new monthly rent of a lease from a date on: Kaltmiete and prepayments, e.g. after an agreement or new prepayments after a statement (reason "statement"). On a residential graduated or indexed lease a change of the Kaltmiete needs a note with its reason.',
+			'Records a new monthly rent from validFrom. Omitted parkingRent and prepayments keep their approved values on that date. Pass 0 to clear an amount. Use reason "statement" only to adjust prepayments. On a residential graduated or indexed lease a change of the Kaltmiete needs a note with its reason.',
 		path: '/leases/{id}/rent-changes',
 		fields: {
 			id: leaseId,
@@ -70,7 +82,17 @@ const rentOperations: Operation[] = [
 		},
 		required: ['id', 'validFrom', 'baseRent', 'reason'],
 		route: '/vertraege/[id]/miethoehe',
-		action: 'change'
+		action: 'change',
+		current: async ({ db, caller }, input) => {
+			const changes = await listRentChanges(db, caller.user.accountId, String(input.id));
+			const rent = rentOn(changes, String(input.validFrom));
+			// Leave an invalid date or missing lease to the form. Never copy a previous note.
+			return {
+				parkingRent: rent?.parkingRent,
+				operatingCostPrepayment: rent?.operatingCostPrepayment,
+				heatingCostPrepayment: rent?.heatingCostPrepayment
+			};
+		}
 	}),
 	pageOperation({
 		name: 'add_graduated_rent_step',
@@ -80,7 +102,7 @@ const rentOperations: Operation[] = [
 		fields: {
 			id: leaseId,
 			validFrom: date('From this day on.'),
-			baseRent: cents('Monthly Kaltmiete of the step.')
+			baseRent: cents('Monthly Kaltmiete of the unit at this step, excluding parking.')
 		},
 		required: ['id', 'validFrom', 'baseRent'],
 		route: '/vertraege/[id]/miethoehe',
@@ -132,7 +154,7 @@ const rentOperations: Operation[] = [
 		fields: {
 			id: leaseId,
 			deliveredOn: date('The day the demand reached the tenant.'),
-			baseRent: cents('The demanded monthly Kaltmiete.', 1),
+			baseRent: cents('The demanded monthly Kaltmiete of the unit, excluding parking.', 1),
 			comparativeRent: cents('The comparative rent per m² and month.', 1),
 			cappingPercent: oneOf(cappingPercents.map(String), 'The Kappungsgrenze in percent.'),
 			comparisonSource: oneOf(comparisonSources, 'How the comparative rent is shown.'),
@@ -159,7 +181,7 @@ const rentOperations: Operation[] = [
 			id: leaseId,
 			changeId: id('rent change'),
 			consentedOn: date('The day the tenant consented.'),
-			baseRent: cents('The agreed monthly Kaltmiete.', 1)
+			baseRent: cents('The agreed monthly Kaltmiete of the unit, excluding parking.', 1)
 		},
 		required: ['id', 'changeId', 'consentedOn', 'baseRent'],
 		route: '/vertraege/[id]/miethoehe',
@@ -349,13 +371,8 @@ const costItemFields: Record<string, ActionField> = {
 	periodEnd: date('Last day it covers.'),
 	amount: cents('Gross amount; negative for a credit note.', -100_000_000_00),
 	allocable: flag('May be passed on to tenants.'),
-	fuel: oneOf(fuels, 'Heating costs only: the fuel, for the CO₂ split.'),
-	fuelKwh: number('Heating costs only: fuel used in kWh.', 0),
-	co2Kg: number('Heating costs only: CO₂ emissions in kg.', 0),
-	co2Cost: cents('Heating costs only: CO₂ cost on the bill.'),
-	co2AlreadyDeducted: flag(
-		'Direct bills only. The amount and all assigned shares already exclude the landlord CO₂ amount.'
-	),
+	...heatingFields,
+	co2Cost: { ...heatingFields.co2Cost, money: true },
 	associationTotal: cents('WEG only: the cost of the whole WEG.', -100_000_000_00),
 	associationKey: text('WEG only: the Verwalter’s key, e.g. "MEA".', 50),
 	associationKeyTotal: number('WEG only: the key’s total in the WEG.', 0),
@@ -447,6 +464,7 @@ const UNIT_SHARE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * out would remove the shares of those units.
  */
 export function sharePairs(text: string): [string, string][] {
+	const seen = new Set<string>();
 	return text
 		.split(/[,;]\s*(?=[0-9a-f]{8}-)/i)
 		.map((pair) => pair.trim())
@@ -456,7 +474,11 @@ export function sharePairs(text: string): [string, string][] {
 			if (!match) {
 				throw new ApiError(400, 'invalid_input', `"shares": "${pair}" is not "unitId:share".`);
 			}
-			return [match[1], match[2]];
+			const unitId = match[1].toLowerCase();
+			if (seen.has(unitId))
+				throw new ApiError(400, 'invalid_input', 'Pass each unit only once in "shares".');
+			seen.add(unitId);
+			return [unitId, match[2]];
 		});
 }
 
@@ -464,29 +486,21 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'update_cost_item',
 		description:
-			'Changes a cost item (Beleg). Fields left out keep their value. Moving to a different property or leaving a direct key drops the previous unitAmounts.',
+			'Changes a cost item (Beleg). Fields left out keep their value. Moving to a different property or leaving a direct key drops the previous unitAmounts; moving to another property is refused if any approved statement includes this item.',
 		path: '/cost-items/{id}',
+		destructive: true,
 		fields: { id: id('cost item'), ...costItemFields },
 		required: ['id'],
 		route: '/betriebskosten/belege/[id]',
 		action: 'update',
 		current: ({ db, caller }, input) => getCostItem(db, caller.user.accountId, String(input.id)),
 		extraForm: (values) => {
+			validateHeatingFigures(values);
 			if ((values.taxRelief == null) !== (values.laborCost == null)) {
 				throw new ApiError(400, 'invalid_input', 'Pass "taxRelief" and "laborCost" together.');
 			}
-			return { unitAmounts: JSON.stringify(values.unitAmounts) };
+			return { unitAmounts: JSON.stringify(values.unitAmounts), protectApproved: '1' };
 		}
-	}),
-	pageOperation({
-		name: 'delete_cost_item',
-		description: 'Deletes a cost item (Beleg). Refused while an approved statement settles it.',
-		path: '/cost-items/{id}/delete',
-		destructive: true,
-		fields: { id: id('cost item') },
-		required: ['id'],
-		route: '/betriebskosten/belege/[id]',
-		action: 'delete'
 	}),
 	pageOperation({
 		name: 'create_cost_category',
@@ -529,8 +543,9 @@ const costOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_allocation_key',
-		description: `Changes an allocation key. ${KEEP}`,
+		description: `Changes an allocation key. Changing the property or leaving kind "custom" removes all shares. ${KEEP}`,
 		path: '/allocation-keys/{id}',
+		destructive: true,
 		fields: { id: id('allocation key'), ...keyFields },
 		required: ['id'],
 		route: '/betriebskosten/schluessel/[id]',
@@ -540,8 +555,9 @@ const costOperations: Operation[] = [
 	pageOperation({
 		name: 'set_allocation_key_shares',
 		description:
-			'Sets the shares per unit of a custom allocation key (e.g. MEA), as "unitId:share,unitId:share" (";" works as well; a share may have a decimal comma or point, e.g. "85,5"). Units left out get no share.',
+			'Replaces all shares of a custom allocation key (e.g. MEA). Omitted units and zero shares lose their share. Supply each unit of the key’s property at most once as "unitId:share,unitId:share". A semicolon also separates pairs and shares can use a decimal comma or point.',
 		path: '/allocation-keys/{id}/shares',
+		destructive: true,
 		fields: {
 			id: id('allocation key'),
 			shares: { ...text('E.g. "<unitId>:85,<unitId>:120".', 20000), skip: true }
@@ -940,9 +956,9 @@ const taskFields: Record<string, ActionField> = {
 };
 
 const providerFields: Record<string, ActionField> = {
-	name: text('Name of the firm or person.'),
-	service: text('What they do, e.g. "Heizungswartung".'),
-	phone: text('Phone.', 50),
+	name: text('Name of the firm or person.', 120),
+	service: text('What they do, e.g. "Heizungswartung".', 80),
+	phone: text('Phone.', 40),
 	email: text('E-mail.', 254),
 	note: text('Note.', 2000)
 };
@@ -985,7 +1001,7 @@ const everydayOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_task',
-		description: `Changes a task. ${KEEP}`,
+		description: `Changes a task. ${KEEP} Expense links are preserved. Change them separately with set_task_expenses.`,
 		path: '/tasks/{id}',
 		fields: { id: id('task'), ...taskFields },
 		required: ['id'],
@@ -994,7 +1010,11 @@ const everydayOperations: Operation[] = [
 		action: 'update',
 		current: ({ db, caller }, input) => getTask(db, caller.user.accountId, String(input.id)),
 		exclusive: ['propertyId', 'leaseId'],
-		extraForm: (input) => ({ link: tagged(input, { leaseId: 'lease', propertyId: 'property' }) })
+		extraForm: (input) => {
+			if (input.leaseId && input.propertyId)
+				throw new ApiError(400, 'invalid_input', 'Link either "propertyId" or "leaseId".');
+			return { link: tagged(input, { leaseId: 'lease', propertyId: 'property' }) };
+		}
 	}),
 	pageOperation({
 		name: 'reopen_task',
@@ -1018,39 +1038,32 @@ const everydayOperations: Operation[] = [
 		route: '/aufgaben',
 		action: 'delete'
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'create_service_provider',
 		description: 'Records a Dienstleister (craftsman, service firm).',
 		path: '/service-providers',
 		fields: providerFields,
 		required: ['name'],
-		route: '/dienstleister',
-		action: 'create'
+		command: providers.create
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'update_service_provider',
 		description: `Changes a Dienstleister. ${KEEP}`,
 		path: '/service-providers/{id}',
 		fields: { id: id('Dienstleister'), ...providerFields },
 		required: ['id'],
-		paramFields: [],
-		route: '/dienstleister',
-		action: 'update',
-		current: async ({ db, caller }, input) =>
-			(await listServiceProviders(db, caller.user.accountId)).find(
-				(provider) => provider.id === input.id
-			)
+		command: providers.update,
+		current: ({ db, caller }, input) =>
+			getServiceProvider(db, caller.user.accountId, String(input.id))
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'delete_service_provider',
 		description: 'Deletes a Dienstleister; tasks and expenses keep their record without the name.',
 		path: '/service-providers/{id}/delete',
 		destructive: true,
 		fields: { id: id('Dienstleister') },
 		required: ['id'],
-		paramFields: [],
-		route: '/dienstleister',
-		action: 'delete'
+		command: providers.delete
 	})
 ];
 
@@ -1070,12 +1083,19 @@ const ruleFields: Record<string, ActionField> = {
 	contraAccountId: { ...id('contra account they go to; instead of leaseId'), skip: true },
 	field: oneOf(matchingFieldIds, 'The field of the transaction the pattern is looked for in.'),
 	pattern: text('Text the field contains, at least two characters.'),
+	direction: oneOf(
+		ruleDirectionIds,
+		'Money in or out. New contra account rules default to both. Lease rules are always incoming.'
+	),
 	confirmed: flag('Assign matching transactions without asking.')
 };
 
-const ruleTarget = (input: Input) => ({
-	target: tagged(input, { leaseId: 'lease', contraAccountId: 'contra' })
-});
+function ruleTarget(input: Input) {
+	if (input.leaseId && input.contraAccountId) {
+		throw new ApiError(400, 'invalid_input', 'Pass only one of "leaseId" and "contraAccountId".');
+	}
+	return { target: tagged(input, { leaseId: 'lease', contraAccountId: 'contra' }) };
+}
 
 const bankTransactionId = { id: id('bank transaction') };
 
@@ -1093,7 +1113,7 @@ const bankOperations: Operation[] = [
 	pageOperation({
 		name: 'undo_bank_transaction',
 		description:
-			'Undoes the assignment of a bank transaction: the payment or expense it booked is removed, and the transaction is open again.',
+			'Reopens a bank transaction and removes the payment or expense it created. For a manual expense linked with match_bank_transaction only the link is removed.',
 		path: '/bank-transactions/{id}/undo',
 		destructive: true,
 		fields: bankTransactionId,
@@ -1112,80 +1132,76 @@ const bankOperations: Operation[] = [
 		route: '/bank',
 		action: 'reopen'
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'create_contra_account',
 		description: 'Creates a contra account (Gegenkonto) for bookings that are no rent.',
 		path: '/contra-accounts',
 		fields: contraAccountFields,
 		required: ['name', 'kind'],
-		route: '/bank/gegenkonten',
-		action: 'create'
+		command: accounts.create
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'update_contra_account',
 		description: `Changes a contra account. ${KEEP}`,
 		path: '/contra-accounts/{id}',
 		fields: { id: id('contra account'), ...contraAccountFields },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/gegenkonten',
-		action: 'update',
-		current: async ({ db, caller }, input) =>
-			(await listContraAccounts(db, caller.user.accountId)).find((row) => row.id === input.id)
+		command: accounts.update,
+		current: ({ db, caller }, input) =>
+			getContraAccount(db, caller.user.accountId, String(input.id))
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'delete_contra_account',
-		description: 'Deletes a contra account nothing is booked on.',
+		description: 'Deletes a contra account. Existing bookings lose their link to it.',
 		path: '/contra-accounts/{id}/delete',
 		destructive: true,
 		fields: { id: id('contra account') },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/gegenkonten',
-		action: 'delete'
+		command: accounts.delete
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'create_bank_rule',
 		description:
-			'Creates a rule that assigns bank transactions whose field contains the pattern to a lease or a contra account.',
+			'Creates a rule for transactions whose field contains the pattern. Pass either leaseId for incoming rent or contraAccountId. Confirmed rules book matching transactions automatically.',
 		path: '/bank-rules',
 		fields: ruleFields,
 		required: ['name', 'field', 'pattern'],
-		route: '/bank/regeln',
-		action: 'create',
+		command: rules.create,
 		extraForm: ruleTarget
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'confirm_bank_rule',
 		description: 'Confirms a suggested rule, so it assigns without asking.',
 		path: '/bank-rules/{id}/confirm',
 		fields: { id: id('rule') },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/regeln',
-		action: 'confirm'
+		command: rules.confirm
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'update_bank_rule',
-		description: `Changes a bank rule. ${ALL}`,
+		description: `Changes a bank rule. A new leaseId or contraAccountId replaces the previous target (switching from a lease rule to a contraAccountId defaults direction to "both" unless direction is given). Confirmed rules book matching transactions automatically. ${KEEP}`,
 		path: '/bank-rules/{id}',
 		fields: { id: id('rule'), ...ruleFields },
-		required: ['id', 'name', 'field', 'pattern'],
-		paramFields: [],
-		route: '/bank/regeln',
-		action: 'update',
+		required: ['id'],
+		command: rules.update,
+		current: async ({ db, caller }, input) => {
+			const rule = await getRule(db, caller.user.accountId, String(input.id));
+			if (!rule) return undefined;
+			return rule.leaseId && input.contraAccountId && input.direction === undefined
+				? { ...rule, direction: 'both' }
+				: rule;
+		},
+		exclusive: ['leaseId', 'contraAccountId'],
 		extraForm: ruleTarget
 	}),
-	pageOperation({
+	commandOperation({
 		name: 'delete_bank_rule',
 		description: 'Deletes a bank rule.',
 		path: '/bank-rules/{id}/delete',
 		destructive: true,
 		fields: { id: id('rule') },
 		required: ['id'],
-		paramFields: [],
-		route: '/bank/regeln',
-		action: 'delete'
+		command: rules.delete
 	})
 ];
 
@@ -1204,12 +1220,7 @@ const appointmentOperations: Operation[] = [
 		description:
 			'Creates a self-service appointment schedule (Terminvergabe), e.g. for maintenance or meter readings. The title, property address, contact and note are visible to guests. Use the returned id with add_appointment_slots.',
 		path: '/appointments',
-		fields: {
-			title: text('Title of the appointment schedule.', 120),
-			propertyId: id('property'),
-			contact: text('Public contact for questions.', 150),
-			note: text('Public instructions for guests.', 2000)
-		},
+		fields: appointmentFields,
 		required: ['title'],
 		route: '/fristen/termine',
 		action: 'create'
@@ -1328,7 +1339,7 @@ const lettingOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'delete_viewing_slot',
-		description: 'Deletes a viewing slot; booked parties are told by mail.',
+		description: 'Deletes a viewing slot unless an active applicant has booked it. Sends no email.',
 		path: '/lettings/{id}/slots/delete',
 		destructive: true,
 		fields: { id: id('letting'), slotId: id('viewing slot') },
@@ -1472,5 +1483,7 @@ export const workflowOperations: Operation[] = [
 	...everydayOperations,
 	...bankOperations,
 	...appointmentOperations,
+	...appointmentManagement,
+	...handoverOperations,
 	...lettingOperations
 ];

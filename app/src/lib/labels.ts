@@ -360,6 +360,7 @@ export const auditEntityLabels: Record<string, string> = {
 	meter: 'Zähler',
 	insurance_policy: 'Versicherung',
 	equipment: 'Gerät',
+	association_key: 'WEG-Schlüssel',
 	association_statement: 'Hausgeldabrechnung',
 	tax_year: 'Steuerjahr',
 	tax_self_use: 'Eigennutzung',

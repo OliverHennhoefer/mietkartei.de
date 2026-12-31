@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import DocumentCostItems from './DocumentCostItems.svelte';
 	import DocumentCategoryField from './DocumentCategoryField.svelte';
 	import DocumentLink from './DocumentLink.svelte';
 	import Field from './Field.svelte';
@@ -59,7 +60,6 @@
 		{ kind: 'unitId', options: options.units },
 		{ kind: 'leaseId', options: options.leases },
 		{ kind: 'tenantId', options: options.tenants },
-		{ kind: 'costItemId', options: options.costItems },
 		{ kind: 'expenseId', options: options.expenses }
 	]);
 
@@ -127,7 +127,7 @@
 							<span class="muted">–</span>
 						{:else}
 							<ul class="links">
-								{#each links as link (link.kind)}
+								{#each links as link (link.href)}
 									<li>
 										<span class="muted small">{linkKindLabels[link.kind]}</span>
 										<a href={link.href}>{link.label}</a>
@@ -166,7 +166,7 @@
 			action={opened.draft ? undefined : assignAction}
 			{error}
 			{deleteAction}
-			deleteMessage={`Dokument „${opened.name}“ wirklich löschen?`}
+			deleteMessage={`Dokument „${opened.name}“${(opened.costItemIds?.length ?? 0) > 1 ? ' für alle verknüpften Belege' : ''} wirklich löschen?`}
 			close={withDocument()}
 		>
 			<input type="hidden" name="documentId" value={opened.id} />
@@ -187,7 +187,7 @@
 						>
 					</dd>
 				{:else if !assignAction}
-					{#each links as link (link.kind)}
+					{#each links as link (link.href)}
 						<dt>{linkKindLabels[link.kind]}</dt>
 						<dd><a href={link.href}>{link.label}</a></dd>
 					{/each}
@@ -212,6 +212,7 @@
 							</select>
 						</Field>
 					{/each}
+					<DocumentCostItems options={options.costItems} selected={opened.costItemIds} />
 				</div>
 			{/if}
 		</FormDialog>

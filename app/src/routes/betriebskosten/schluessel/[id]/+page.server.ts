@@ -64,10 +64,20 @@ export const actions: Actions = {
 			});
 		}
 		const units = await listUnits(locals.db, accountId, key.propertyId);
-		const result = parseKeyShares(
-			await request.formData(),
-			units.map((unit) => unit.id)
-		);
+		const form = await request.formData();
+		const unitIds = units.map((unit) => unit.id);
+		// The parser reads only known units. Reject stray fields before dropping any old shares.
+		const expected = new Set(unitIds.map((id) => `share-${id}`));
+		for (const name of form.keys()) {
+			if (name.startsWith('share-') && !expected.delete(name)) {
+				return fail(400, {
+					form: 'shares' as const,
+					refused:
+						'Gib jede Einheit höchstens einmal an. Alle Einheiten müssen zu diesem Objekt gehören.'
+				});
+			}
+		}
+		const result = parseKeyShares(form, unitIds);
 		if (!result.ok) {
 			return fail(400, {
 				form: 'shares' as const,

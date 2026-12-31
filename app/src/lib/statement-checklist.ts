@@ -55,6 +55,7 @@ const topics: Record<WarningCode, [string, string]> = {
 	unknown_key: ['Umlageschlüssel prüfen', allocation],
 	unknown_category: ['Kostenart prüfen', bills],
 	association_mismatch: ['WEG-Anteil prüfen', guide + 'eigentumswohnung/'],
+	association_key_change: ['Verteilerschlüssel der WEG prüfen', guide + 'eigentumswohnung/'],
 	above_benchmark: ['Kosten mit dem Betriebskostenspiegel vergleichen', review]
 };
 

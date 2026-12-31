@@ -27,6 +27,14 @@ Filtere etwa nach Objekt oder Mietvertrag. Mit **Nur nicht zugeordnete** findest
 
 Für eine Rechnung wählst du **Rechnungen im Belegeingang prüfen**. Vergleiche die erkannten Angaben mit dem Original. Erst wenn du den [Beleg übernimmst](nebenkostenabrechnung.md#belegeingang-fur-rechnungen), kannst du ihn in der Abrechnung verwenden.
 
+## Eine Rechnung für mehrere Belege
+
+Du hast die Gasrechnung auf Raumheizung und Warmwasser aufgeteilt? Öffne unter **Dokumente** den Dateinamen oder wähle die Datei beim Hochladen aus. Suche im Feld **Betriebskostenbelege** nach dem ersten Beleg, wähle ihn aus und füge den zweiten hinzu. Prüfe Objekt, Zeitraum und Betrag und speichere die Auswahl. Du kannst bis zu 100 Belege desselben Objekts auswählen, auch aus verschiedenen Jahren.
+
+Die Datei zählt für jeden ausgewählten Beleg als Nachweis. Die Beträge und Umlageschlüssel bleiben unverändert. Im Belegpaket liegt die Rechnung einmal. Bei den weiteren Positionen verweist die Übersicht auf die erste Belegnummer.
+
+Um nur eine Zuordnung zu lösen, klicke auf das Kreuz beim betreffenden Beleg und speichere. **Löschen** unter **Dokumente** entfernt die Datei für alle Belege. Änderst du die Zuordnung, prüfe die Belegfreigabe im Mieterportal erneut. Gib die Datei nur frei, wenn der Mieter die ganze Rechnung sehen darf.
+
 ## Was sieht der Mieter?
 
 Das Hochladen allein gibt die Datei nicht frei. Öffne am Mietvertrag das [Mieterportal](mieterportal.md) und wähle die Dokumente aus, die über den Vertragslink sichtbar sein sollen. Bei einer Anfrage zur Belegeinsicht prüfst du die Freigabe für die jeweilige Abrechnung und Datei.
