@@ -21,12 +21,17 @@
 
 <!-- The heading and tab bar come from the layout; this page is the "Hausgeld" tab. -->
 <h2 class="visually-hidden">Hausgeldabrechnungen</h2>
-{#if data.property.kind === 'condominium' && data.role !== 'viewer'}
+{#if data.property.kind === 'condominium'}
 	<div class="toolbar">
-		<a class="button secondary" href="/objekte/{data.property.id}/hausgeld/importieren">
-			<Icon name="file" size={16} /> WEG-Abrechnung importieren
+		<a class="button secondary" href="/objekte/{data.property.id}/hausgeld/schluessel">
+			Schlüssel der WEG
 		</a>
-		<span class="muted small">PDF prüfen und Positionen als Belege übernehmen</span>
+		{#if data.role !== 'viewer'}
+			<a class="button secondary" href="/objekte/{data.property.id}/hausgeld/importieren">
+				<Icon name="file" size={16} /> WEG-Abrechnung importieren
+			</a>
+			<span class="muted small">PDF prüfen und Positionen als Belege übernehmen</span>
+		{/if}
 	</div>
 {/if}
 <p class="muted">

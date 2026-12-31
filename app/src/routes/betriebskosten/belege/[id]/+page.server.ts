@@ -13,7 +13,7 @@ import { readUnitAmounts } from '#lib/server/api/cost-item-amounts.ts';
 import { itemSource } from '#lib/server/association-import.ts';
 import { deleteDocument, type DocumentError } from '#lib/server/documents.ts';
 import {
-	costItemHistory,
+	costItemSuggestions,
 	costItemPayments,
 	deleteCostItem,
 	ensureDefaults,
@@ -30,6 +30,7 @@ import {
 	unlinkPayment,
 	updateCostItem
 } from '#lib/server/operating-costs.ts';
+import { listAssociationKeys } from '#lib/server/association-keys.ts';
 import { listProperties } from '#lib/server/properties.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
 import { costItemFailure, itemPage, parseCostItemForm, storeReceipt } from '../save.server';
@@ -47,17 +48,27 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const accountId = requireAccount(locals);
 	await ensureDefaults(locals.db, accountId);
 	const item = await itemOf(locals, params.id);
-	const [properties, categories, keys, circles, history, payments, candidates, bankAccounts] =
-		await Promise.all([
-			listProperties(locals.db, accountId, { archived: true }),
-			listCategories(locals.db, accountId),
-			listKeys(locals.db, accountId),
-			listCircles(locals.db, accountId),
-			costItemHistory(locals.db, accountId),
-			costItemPayments(locals.db, accountId, item),
-			paymentCandidates(locals.db, accountId, item),
-			listBankAccounts(locals.db, accountId)
-		]);
+	const [
+		properties,
+		categories,
+		keys,
+		circles,
+		history,
+		associationKeys,
+		payments,
+		candidates,
+		bankAccounts
+	] = await Promise.all([
+		listProperties(locals.db, accountId, { archived: true }),
+		listCategories(locals.db, accountId),
+		listKeys(locals.db, accountId),
+		listCircles(locals.db, accountId),
+		costItemSuggestions(locals.db, accountId),
+		listAssociationKeys(locals.db, accountId),
+		costItemPayments(locals.db, accountId, item),
+		paymentCandidates(locals.db, accountId, item),
+		listBankAccounts(locals.db, accountId)
+	]);
 	const direct = item.keyKind === 'direct';
 	const units = direct ? await splitUnits(locals.db, accountId, item) : [];
 	const unitAmounts = direct ? await listUnitAmounts(locals.db, accountId, item.id) : [];
@@ -73,6 +84,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		keys,
 		circles,
 		history,
+		associationKeys,
 		units,
 		unitAmounts,
 		payments,

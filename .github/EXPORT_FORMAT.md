@@ -1106,6 +1106,22 @@ Permission to view one receipt in one lease's delivered statement version.
 | `costItemId` | text                 | yes      | References `cost_items.id`.        |
 | `createdAt`  | timestamp (ISO 8601) |          |                                    |
 
+### `association_keys`
+
+Reusable WEG key versions. Cost items keep their own names and figures, with no back reference.
+
+| Field        | Type                 | Required | Description                                                  |
+| ------------ | -------------------- | -------- | ------------------------------------------------------------ |
+| `id`         | text                 |          |                                                              |
+| `accountId`  | text                 | yes      | References `accounts.id`.                                    |
+| `propertyId` | text                 | yes      | References `properties.id`.                                  |
+| `name`       | text                 | yes      |                                                              |
+| `nameKey`    | text                 | yes      | Folded in the app because SQLite's NOCASE only covers ASCII. |
+| `fromYear`   | integer              | yes      |                                                              |
+| `share`      | number               | yes      |                                                              |
+| `total`      | number               | yes      |                                                              |
+| `createdAt`  | timestamp (ISO 8601) |          |                                                              |
+
 ### `association_statements`
 
 Hausgeldabrechnung of an Eigentumswohnung for one Wirtschaftsjahr, as the Verwalter sent it: the unit's share of the costs, split into what may be passed on to the tenant, what may not and the Zuführung zur Erhaltungsrücklage, and the Hausgeld due under the Wirtschaftsplan. The app sets it against the Hausgeld paid (expenses of category association_fee) and the Belege taken over from it. Amounts in cents.

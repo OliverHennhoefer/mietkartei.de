@@ -10,6 +10,7 @@ import {
 	appointmentBookings,
 	appointmentSlots,
 	appointments,
+	associationKeys,
 	associationStatementLines,
 	associationStatements,
 	auditLog,
@@ -212,6 +213,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		[
 			[allocationKeys.propertyId, 'delete'],
 			[appointments.propertyId, 'clear'],
+			[associationKeys.propertyId, 'delete'],
 			[associationStatements.propertyId, 'delete'],
 			[billingCircles.propertyId, 'delete'],
 			[contraAccounts.propertyId, 'clear'],

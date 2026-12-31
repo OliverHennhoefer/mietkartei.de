@@ -138,7 +138,7 @@ Löschen kann der Assistent nur, was du auch in mietkartei löschen kannst, also
 
 Außerdem gilt:
 
-- Hast du als Mitverwalter nur **Lesezugriff** auf ein Konto, darf auch der Assistent nur lesen, egal welche Rechte du beim Anlegen gewählt hast.
+- Wechselt deine Rolle im Konto auf **Lesezugriff**, widerruft mietkartei deine Schlüssel und trennt verbundene Apps mit weitergehenden Rechten. Reine Lesezugänge bleiben bestehen. Auch wenn du später wieder schreiben darfst, musst du Schreibzugriffe neu einrichten.
 - Läuft dein Testzeitraum ohne Abo ab, ist das Konto schreibgeschützt, auch für den Assistenten.
 - Änderst du dein Passwort, werden alle deine Schlüssel widerrufen und alle Apps getrennt. Einzelne Schlüssel und Apps widerrufst du unter **Einstellungen → KI-Assistenten**.
 
