@@ -105,3 +105,13 @@ Nach der Zustimmung des Mieters erfasst du **Zugestimmt am** und die **Vereinbar
 ## Wenn der Vertrag endet
 
 Wähle **Kündigung eintragen** im Vertrag. Sobald das Ende feststeht, führt dich der Reiter **Mieterwechsel** durch [Übergabe, Zwischenablesung und Neuvermietung](neuvermietung.md#den-mieterwechsel-im-blick-behalten).
+
+## Schreiben mit dem KI-Assistenten prüfen und bearbeiten
+
+`list_lease_letters` oder `GET /api/v1/leases/{id}/letters` listet gespeicherte Zahlungserinnerungen und Mahnungen (`reminder`), Mieterhöhungen nach Index oder Vergleichsmiete (`rent_change`) und Kautionsabrechnungen (`deposit_settlement`). Ein gespeichertes Schreiben belegt keinen Versand.
+
+Mit der Vertrags-ID `id`, der Art `kind` und der `letterId` aus der Liste liest du über `get_lease_letter` oder `GET /api/v1/leases/{id}/letters/{kind}/{letterId}` den aktuellen Wortlaut. Die Antwort enthält auch Anschrift, Betreff, Tabelle und Grußformel. Über den Pfad in `pdfPath` lädst du per `GET` das PDF aus der App herunter. Das geht nur über REST.
+
+Mit Schreibrechten kannst du den Text über `update_lease_letter` oder `POST /api/v1/leases/{id}/letters/{kind}/{letterId}` ersetzen. Übergib die gelesene `version` und den vollständigen neuen `text`. Trenne Absätze durch eine Leerzeile. Bei einer Mahnung, Zahlungserinnerung oder Kautionsabrechnung müssen vor der Tabelle mindestens zwei Absätze stehen. Bei einer Mieterhöhung genügt einer. Lass Tabelle und Grußformel im Text weg. Sie bleiben erhalten. Die Änderung versendet kein Schreiben.
+
+Bei `409` hat sich das Schreiben seit dem Lesen geändert. Lies es erneut und prüfe die Änderungen vor dem Speichern. Falls du später zum früheren Wortlaut zurückkehren möchtest, sichere vor der Änderung den bisherigen `text` und übergib ihn dann mit der aktuellen `version`. Die Liste enthält nur die jeweils aktuelle Fassung.
