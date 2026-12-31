@@ -617,13 +617,11 @@ describe('changeRole', () => {
 	});
 
 	it('revokes all writing keys and OAuth grants on demotion without reviving them later', async () => {
-		await db
-			.insert(oauthClients)
-			.values({
-				id: 'client',
-				name: 'Buchhaltung',
-				redirectUris: ['https://example.org/callback']
-			});
+		await db.insert(oauthClients).values({
+			id: 'client',
+			name: 'Buchhaltung',
+			redirectUris: ['https://example.org/callback']
+		});
 		await db.insert(apiKeys).values(
 			(['read', 'write', 'capture', 'finance'] as const).map((scope) => ({
 				id: 'key-' + scope,
