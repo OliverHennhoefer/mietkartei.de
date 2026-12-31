@@ -272,12 +272,12 @@ test('sets up categories, keys, circles, meters and a cost item with a receipt',
 	await expect(page.getByLabel('Zeitraum von')).toHaveValue('2025-01-01');
 	await expect(page.getByLabel('Beschreibung')).toHaveValue('');
 
-	// "Übernehmen" repeats the last Beleg of the category for the next year.
+	// Copy the category's previous-year receipt.
 	await page.goto(`/betriebskosten/belege/neu?property=${propertyId}&year=2026`);
 	await page.waitForLoadState('networkidle');
 	await page.getByRole('combobox', { name: 'Kostenart' }).selectOption({ label: '1 Grundsteuer' });
-	await expect(page.getByText('Letzter Beleg dieser Kostenart: Stadt Berlin')).toBeVisible();
-	await page.getByRole('button', { name: 'Übernehmen' }).click();
+	await expect(page.getByText('Stadt Berlin · 1.200,00 € · bis 31.12.2025')).toBeVisible();
+	await page.getByRole('button', { name: 'Vom Vorjahr übernehmen' }).click();
 	await expect(page.getByLabel('Beschreibung')).toHaveValue(`Grundsteuer 2026 ${suffix}`);
 	await expect(page.getByLabel('Lieferant (optional)')).toHaveValue('Stadt Berlin');
 	await expect(page.getByLabel('Betrag in €')).toHaveValue('1.200,00');

@@ -8,6 +8,8 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import { formatDate, isIsoDate } from '#lib/dates.ts';
+	import { effectiveKeys } from '#lib/domain/association-keys.ts';
+	import { yearOf } from '#lib/domain/operating-costs.ts';
 	import {
 		duplicateCost,
 		matchesHeating,
@@ -27,7 +29,12 @@
 	import { formatFileSize } from '#lib/domain/documents.ts';
 	import { parseDecimal } from '#lib/format.ts';
 	import { parseAmount } from '#lib/money.ts';
-	import { reviewLine, type ReviewLine as Row } from './review';
+	import {
+		clearPreviousAgreement,
+		reviewLine,
+		reviewLines,
+		type ReviewLine as Row
+	} from './review';
 	import ReviewLine from './ReviewLine.svelte';
 	import SourcePreview from './SourcePreview.svelte';
 	import type { PageProps } from './$types';
@@ -83,7 +90,7 @@
 		} else {
 			periodStart = period?.periodStart ?? '';
 			periodEnd = period?.periodEnd ?? '';
-			rows = suggestions.map((line) => reviewLine(data, line));
+			rows = reviewLines(data, suggestions, associationKeys.get('mea'), period);
 		}
 	}
 
@@ -134,6 +141,9 @@
 		sumAssociationLines(selected.map((row) => ({ kind: row.kind, amount: amount(row) })))
 	);
 	const period = $derived({ periodStart, periodEnd });
+	const associationKeys = $derived(
+		effectiveKeys(data.associationKeys, data.property, yearOf(periodStart))
+	);
 	const validPeriod = $derived(
 		isIsoDate(periodStart) && isIsoDate(periodEnd) && periodStart <= periodEnd
 	);
@@ -225,7 +235,9 @@
 	method="POST"
 	enctype="multipart/form-data"
 	oninput={(event) => {
-		if ((event.target as HTMLInputElement).name !== 'confirmed') confirmed = false;
+		const { name } = event.target as HTMLInputElement;
+		if (name !== 'confirmed') confirmed = false;
+		if (name === 'periodStart' || name === 'periodEnd') rows.forEach(clearPreviousAgreement);
 	}}
 	use:enhance={({ cancel }) => {
 		if (!rows.length || saving || reading || rangeChanged || blocked || !confirmed) {
@@ -370,6 +382,7 @@
 					bind:row={rows[index]}
 					{index}
 					options={data.options}
+					{associationKeys}
 					matches={matches[index]}
 					duplicate={duplicates.find((d) => d.index === index)?.other?.description}
 					changed={() => (confirmed = false)}
@@ -382,7 +395,7 @@
 				disabled={rows.length >= maxImportLines}
 				onclick={() => {
 					confirmed = false;
-					rows.push(reviewLine(data));
+					rows.push(reviewLine(data, undefined, associationKeys.get('mea')));
 				}}
 			>
 				<Icon name="plus" size={14} /> Position ergänzen

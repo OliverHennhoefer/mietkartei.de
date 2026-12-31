@@ -15,6 +15,7 @@ import {
 	equipment,
 	expenses,
 	insurancePolicies,
+	associationKeys,
 	associationStatements,
 	leaseTenants,
 	leaseUnits,
@@ -463,6 +464,7 @@ async function checkPropertyDeletion(
 		loanCount,
 		equipmentCount,
 		associationCount,
+		associationKeyCount,
 		shareCount,
 		taskCount,
 		meterLine,
@@ -508,6 +510,11 @@ async function checkPropertyDeletion(
 		),
 		countRows(
 			db,
+			associationKeys,
+			and(eq(associationKeys.accountId, accountId), ofProperty(associationKeys.propertyId))
+		),
+		countRows(
+			db,
 			propertyShares,
 			and(eq(propertyShares.accountId, accountId), ofProperty(propertyShares.propertyId))
 		),
@@ -537,6 +544,7 @@ async function checkPropertyDeletion(
 				...line(loanCount, 'Darlehen', 'Darlehen'),
 				...line(equipmentCount, 'Gerät', 'Geräte'),
 				...line(associationCount, 'Hausgeldabrechnung', 'Hausgeldabrechnungen'),
+				...line(associationKeyCount, 'WEG-Schlüssel', 'WEG-Schlüssel'),
 				...(shareCount ? ['die Eigentumsanteile aller Jahre (die Profile bleiben erhalten)'] : []),
 				...documentsLine(orphaned),
 				'die Umlageschlüssel und Abrechnungskreise des Objekts'

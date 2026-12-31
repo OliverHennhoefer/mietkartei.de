@@ -124,6 +124,12 @@ export function integrityChecks(): IntegrityCheck[] {
 			)`
 	});
 	checks.push({
+		problem: 'association keys with an invalid year or share',
+		query: sql`select count(*) as value from association_keys
+			where from_year not between 1900 and 2100 or share < 0 or share > total
+				or total <= 0 or total > 1000000000`
+	});
+	checks.push({
 		problem: 'property shares that do not form a complete ownership distribution',
 		query: sql`select count(*) as value from (
 			select property_id, from_year from property_shares group by property_id, from_year

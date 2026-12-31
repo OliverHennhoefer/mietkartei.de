@@ -783,7 +783,7 @@ export async function changeRole(
 							and(
 								inArray(apiKeys.userId, viewer),
 								eq(apiKeys.accountId, context.accountId),
-								eq(apiKeys.scope, 'write')
+								ne(apiKeys.scope, 'read')
 							)
 						)
 				]

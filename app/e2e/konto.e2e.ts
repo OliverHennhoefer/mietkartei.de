@@ -145,6 +145,7 @@ test('downloads the export as a ZIP with export.json and the uploaded documents'
 		'appointment_bookings',
 		'appointment_slots',
 		'appointments',
+		'association_keys',
 		'association_statement_lines',
 		'association_statements',
 		'audit_log',
