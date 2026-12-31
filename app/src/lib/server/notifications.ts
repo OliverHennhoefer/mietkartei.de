@@ -757,12 +757,28 @@ export async function setNotificationTiming(
 	db: Database,
 	userId: string,
 	hour: number,
-	weekends: boolean
+	weekends: boolean,
+	context?: AuditContext
 ): Promise<void> {
-	await db
+	const update = db
 		.update(users)
 		.set({ notificationHour: hour, notificationWeekends: weekends })
 		.where(eq(users.id, userId));
+	if (context) {
+		await runBatch(db, [
+			update,
+			auditEntry(
+				db,
+				context,
+				'user',
+				userId,
+				'update',
+				`Hinweis-Zeit auf ${hour} Uhr (${weekends ? 'auch am Wochenende' : 'werktags'}) gestellt`
+			)
+		]);
+		return;
+	}
+	await update;
 }
 
 export type ChannelInput = {

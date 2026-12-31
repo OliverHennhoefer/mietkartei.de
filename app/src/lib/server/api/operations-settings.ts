@@ -18,6 +18,7 @@ import { ApiError } from './errors';
 import { flag, id, integer, oneOf, text } from './fields';
 import { schema, type InputObject } from './input';
 import type { ApiContext, Operation } from './operations';
+import { ownershipOperations } from './operations-ownership';
 
 function audit({ caller }: ApiContext): AuditContext {
 	return { accountId: caller.user.accountId, userId: caller.user.id };
@@ -46,7 +47,7 @@ export const settingsOperations: Operation[] = [
 			const [landlord, settings, calendar] = await Promise.all([
 				getLandlord(db, accountId),
 				getNotificationSettings(db, userId),
-				getCalendarFeed(db, userId)
+				getCalendarFeed(db, accountId, userId)
 			]);
 			return {
 				landlord,
@@ -104,8 +105,14 @@ export const settingsOperations: Operation[] = [
 			},
 			['hour', 'weekends']
 		),
-		async run({ db, caller }, input) {
-			await setNotificationTiming(db, caller.user.id, Number(input.hour), input.weekends === true);
+		async run(context, input) {
+			await setNotificationTiming(
+				context.db,
+				context.caller.user.id,
+				Number(input.hour),
+				input.weekends === true,
+				audit(context)
+			);
 			return { ok: true };
 		}
 	},
@@ -202,6 +209,7 @@ export const settingsOperations: Operation[] = [
 			return { ok: true, id: input.id };
 		}
 	},
+	...ownershipOperations,
 	{
 		name: 'download_account_export',
 		description:

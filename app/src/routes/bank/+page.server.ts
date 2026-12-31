@@ -1,10 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { stringValues } from '#lib/forms/fields.ts';
-import {
-	suggestContraAccount,
-	suggestLease,
-	type SuggestionSource
-} from '#lib/domain/bank-matching.ts';
+import type { SuggestionSource } from '#lib/domain/bank-matching.ts';
 import { parseAssignment, type AssignmentFields } from '#lib/forms/bank.ts';
 import { parseOtherBooking } from '#lib/forms/contra-accounts.ts';
 import { parseExpenseAssignment } from '#lib/forms/expenses.ts';
@@ -15,8 +11,6 @@ import {
 	listContraAccounts,
 	openGuthaben
 } from '#lib/server/bank/contra-accounts.ts';
-import { costItemSuggestions } from '#lib/server/bank/cost-item-suggestions.ts';
-import { handEntriesFor } from '#lib/server/bank/hand-entries.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
 import { syncDue } from '#lib/server/bank/sync.ts';
 import { apiReadOnly } from '#lib/server/billing.ts';
@@ -32,12 +26,11 @@ import {
 	leaseByIban,
 	leaseHints,
 	leaseOptions,
-	listAssignments,
 	listTransactions,
 	matchHandEntry,
 	reopenTransaction,
-	undoAssignment,
-	type Assignment
+	reviewTransactions,
+	undoAssignment
 } from '#lib/server/bank/transactions.ts';
 import { bankTransactionStatuses, type BankTransactionStatus } from '#lib/server/db/schema.ts';
 import { scopeOptions } from '#lib/server/expenses.ts';
@@ -98,38 +91,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		listContraAccounts(locals.db, accountId),
 		openGuthaben(locals.db, accountId, today())
 	]);
-	const [assignments, handEntries, suggestedItems] = await Promise.all([
-		listAssignments(
-			locals.db,
-			accountId,
-			listed.rows.map((row) => row.id)
-		),
-		handEntriesFor(
-			locals.db,
-			accountId,
-			listed.rows.filter((row) => row.status === 'unmatched')
-		),
-		costItemSuggestions(
-			locals.db,
-			accountId,
-			listed.rows.filter((row) => row.status === 'unmatched')
-		)
-	]);
-	const hints = leaseHints(leases);
-	const transactions = listed.rows.map((row) => ({
+	const reviewed = await reviewTransactions(locals.db, accountId, listed.rows, {
+		rules,
+		leaseByIban: byIban,
+		leases: leaseHints(leases),
+		guthaben
+	});
+	const transactions = reviewed.map((row) => ({
 		...row,
-		suggestion:
-			row.status === 'unmatched'
-				? (suggestLease(row, { rules, leaseByIban: byIban, leases: hints, guthaben }) ?? null)
-				: null,
-		contraSuggestion:
-			row.status === 'unmatched' ? (suggestContraAccount(row, rules) ?? null) : null,
-		expensePreset: row.status === 'unmatched' ? (expensePreset(row, presets) ?? null) : null,
-		assignments: (assignments.get(row.id) ?? []) as Assignment[],
-		/** Expenses entered by hand this transaction may be, to match instead of booking twice. */
-		handEntries: handEntries.get(row.id) ?? [],
-		/** Open Belege the money may pay, for the expense form. */
-		costItemSuggestions: suggestedItems.get(row.id) ?? []
+		expensePreset: row.status === 'unmatched' ? (expensePreset(row, presets) ?? null) : null
 	}));
 	// Back from creating a Gegenkonto or Dienstleister for the one row of ?umsatz=: the form it was
 	// created from (?buchen=), with the new entry chosen.

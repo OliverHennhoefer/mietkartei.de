@@ -4,7 +4,7 @@ import { isIsoDate } from '../../dates';
 // publishes it as the tool's inputSchema, and parseInput checks both the tool arguments and the
 // query and path of a REST call against it.
 
-export type InputValue = string | number | boolean | InputObject | InputObject[];
+export type InputValue = string | number | boolean | InputObject | InputObject[] | string[];
 export type InputObject = { [key: string]: InputValue };
 
 export type Field =
@@ -21,7 +21,7 @@ export type Field =
 	| {
 			type: 'array';
 			description: string;
-			items: InputSchema;
+			items: InputSchema | { type: 'string'; description: string; maxLength?: number };
 			minItems?: number;
 			maxItems?: number;
 	  };
@@ -130,9 +130,15 @@ function parseValue(name: string, raw: unknown, field: Field, fromText: boolean)
 			if (field.maxItems !== undefined && raw.length > field.maxItems) {
 				throw new InputError(`"${name}" may have at most ${field.maxItems} items.`);
 			}
-			return raw.map((item, index) =>
-				parseObject(item, field.items, fromText, `${name}[${index}]`)
-			);
+			const { items } = field;
+			if (items.type === 'string')
+				return raw.map((item, index) => {
+					const label = `${name}[${index}]`;
+					const value = parseValue(label, item, items, fromText) as string;
+					if (!value) throw new InputError(`"${label}" must not be blank.`);
+					return value;
+				});
+			return raw.map((item, index) => parseObject(item, items, fromText, `${name}[${index}]`));
 		}
 	}
 }

@@ -14,6 +14,7 @@
 		label,
 		options,
 		selected = [],
+		closeOnChange = false,
 		placeholder = 'Suchen …',
 		empty = 'Keine Treffer.',
 		hint,
@@ -26,6 +27,8 @@
 		label: string;
 		options: MultiSelectOption[];
 		selected?: string[];
+		/** Keep the next form action accessible when the field is just above it. */
+		closeOnChange?: boolean;
 		placeholder?: string;
 		empty?: string;
 		hint?: string;
@@ -83,12 +86,14 @@
 		query = '';
 		active = 0;
 		input.focus();
+		if (closeOnChange) open = false;
 	}
 
 	function remove(value: string) {
 		chosen = chosen.filter((v) => v !== value);
 		onchange?.([...chosen]);
 		input.focus();
+		if (closeOnChange) open = false;
 	}
 
 	function onkeydown(event: KeyboardEvent) {

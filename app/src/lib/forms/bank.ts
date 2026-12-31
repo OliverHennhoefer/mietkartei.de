@@ -70,15 +70,15 @@ export type ImportInput = {
 	mapping: MappingFields;
 };
 
-const MAX_CSV_BYTES = 2 * 1024 * 1024;
+export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 /** Rows of one file; a year of a landlord's account is a few hundred. */
 export const MAX_IMPORT_ROWS = 10_000;
 
 export function parseImport(form: FormData): ParseResult<ImportInput> {
 	const parser = new FormParser<ImportInput>(form);
 	const bankAccountId = parser.id('bankAccountId');
-	const content = parser.optionalText('content', 4 * MAX_CSV_BYTES);
-	const file = parser.file('file', { required: !content, maxBytes: MAX_CSV_BYTES });
+	const content = parser.optionalText('content', 4 * MAX_IMPORT_BYTES);
+	const file = parser.file('file', { required: !content, maxBytes: MAX_IMPORT_BYTES });
 	const fileName = parser.optionalText('fileName') ?? file?.name ?? 'kontoauszug.csv';
 	const preset = parser.optionalText('preset', 40) ?? '';
 	const mapping = {} as MappingFields;

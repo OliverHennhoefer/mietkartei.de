@@ -11,6 +11,7 @@ import {
 	outcome,
 	ownerA,
 	routeEvent,
+	seedCostItem,
 	seedLease,
 	seedTenant,
 	seedUnit,
@@ -139,6 +140,29 @@ describe('dokumente', () => {
 });
 
 describe('dokumente inbox', () => {
+	it('accepts multiple selections and refuses invalid or mixed properties without dropping links', async () => {
+		const a = await seedCostItem(db, 'a', propertyId);
+		const b = await seedCostItem(db, 'a', propertyId);
+		const other = await seedCostItem(db, 'a', (await seedUnit(db, 'a')).propertyId);
+		const upload = (costItemId: string[]) =>
+			run(actions.upload, { form: { file: pdf(), costItemId } });
+		expect(await upload([a, b])).toMatchObject({ data: { uploaded: 'Mietvertrag.pdf' } });
+		const [{ id: documentId }] = await documents();
+		const assign = (costItemId: string[]) =>
+			run(actions.assign, { form: { documentId, costItemId } });
+		for (const invalid of [
+			[a, other],
+			[a, a],
+			[a, 'x'.repeat(65)]
+		]) {
+			expect(await upload(invalid)).toMatchObject({ fail: 400 });
+			expect(await assign(invalid)).toMatchObject({ fail: 400 });
+		}
+		expect(await documents()).toMatchObject([{ costItemIds: [a, b] }]);
+		expect(await assign([b])).toEqual({ redirect: '/dokumente' });
+		expect(await documents()).toMatchObject([{ costItemId: b, costItemIds: [b] }]);
+	});
+
 	it('edits the category independently from the file and its assignment', async () => {
 		await run(actions.upload, { form: { file: pdf('scan.pdf'), category: ' Rechnung ' } });
 		const [scan] = await documents('/dokumente?unassigned=1');

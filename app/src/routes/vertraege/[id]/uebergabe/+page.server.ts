@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formId, stringValues } from '#lib/forms/fields.ts';
-import { storedMimeType } from '#lib/domain/documents.ts';
+import { handoverPhotoType } from '#lib/domain/documents.ts';
 import { documentErrorMessage, parseDocumentUpload } from '#lib/forms/documents.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
@@ -97,8 +97,8 @@ export const actions: Actions = {
 		if (!parsed.ok) return fail(400, { photoError: Object.values(parsed.errors)[0] });
 		const { file, name } = parsed.data;
 		const bytes = new Uint8Array(await file.arrayBuffer());
-		const mimeType = storedMimeType(file.type, bytes);
-		if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+		const mimeType = handoverPhotoType(file.type, bytes);
+		if (!mimeType) {
 			return fail(400, { photoError: 'Bitte wähle ein Foto im Format JPEG, PNG oder WebP.' });
 		}
 		const result = await storeDocument(locals.db, context, {

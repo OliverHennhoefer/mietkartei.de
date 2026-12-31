@@ -793,6 +793,23 @@ export async function resetAppointmentNoticeText(
 	return true;
 }
 
+/** The editable text alone needs neither the public URL nor the personal booking links. */
+export function appointmentNoticeParagraphs(
+	appointment: AppointmentWithProperty,
+	slots: AppointmentSlotRow[],
+	hasBookingLink: boolean
+) {
+	if (appointment.noticeText) return appointment.noticeText.split('\n\n');
+	return defaultNoticeParagraphs({
+		title: appointment.title,
+		address: formatPropertyAddress(appointment.property),
+		note: appointment.note,
+		contact: appointment.contact,
+		hasBookingLink,
+		days: [...new Set(slots.filter((slot) => !slot.past).map((slot) => slot.startsAt.slice(0, 10)))]
+	});
+}
+
 /** Builds the printable DIN 5008 Aushang / Brief with QR code, link and contact details. */
 export async function appointmentNoticeLetter(
 	db: Database,
@@ -807,21 +824,8 @@ export async function appointmentNoticeLetter(
 		landlordAddress(db, accountId),
 		listAppointmentSlots(db, accountId, appointmentId, now)
 	]);
-	const address = formatPropertyAddress(appointment.property);
-	const upcomingDays = [
-		...new Set(slots.filter((slot) => !slot.past).map((slot) => slot.startsAt.slice(0, 10)))
-	];
 	const { bookingUrl } = await appointmentShareLink(db, appointment, slots, origin, now);
-	const paragraphs = appointment.noticeText
-		? appointment.noticeText.split('\n\n')
-		: defaultNoticeParagraphs({
-				title: appointment.title,
-				address,
-				note: appointment.note,
-				contact: appointment.contact,
-				hasBookingLink: Boolean(bookingUrl),
-				days: upcomingDays
-			});
+	const paragraphs = appointmentNoticeParagraphs(appointment, slots, Boolean(bookingUrl));
 	const blocks: LetterBlock[] = [
 		...paragraphs.map((paragraph) => ({ paragraph })),
 		...(bookingUrl

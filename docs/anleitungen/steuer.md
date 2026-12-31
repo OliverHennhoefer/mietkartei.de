@@ -135,6 +135,14 @@ Nur der Kontoinhaber kann die Eigentümerprofile und die Aufteilung sehen und be
 
 Wenn du ein Objekt löschst, entfallen seine Verteilungen. Die Profile bleiben erhalten. Unter **Objekte → Eigentümerprofile → Bearbeiten** kannst du ein Profil samt Bank- und Steuerdaten löschen, sobald es in keinem Jahr mehr einem Objekt zugeordnet ist. Auch archivierte Objekte und künftige Verteilungen zählen. Ungenutzte Profile kannst du außerdem wie bisher unter **Objekte → Eigentümerprofile ohne Objekt** löschen.
 
+### Eigentumsanteile mit einem KI-Assistenten verwalten
+
+Als Kontoinhaber kannst du deinen [KI-Assistenten](ki-assistenten.md) zum Beispiel fragen, wem ein Objekt 2024 gehörte und wann sich die Anteile geändert haben. Mit `list_co_owners` sieht er die Profile und ihre Anteile im gewählten Jahr, mit `get_property_ownership` die gültige Verteilung und den Verlauf für ein Objekt. Beide Aufrufe kommen mit Leserechten aus. IBAN, Steuernummer und DATEV-Nummern bleiben dabei verborgen.
+
+Für die privaten Angaben eines einzelnen Profils (`get_co_owner`) und für Änderungen brauchst du den Zugriff **Lesen und Konto verwalten**. Über `create_co_owner` und `update_co_owner` legst du Profile an und änderst sie. Ausgelassene Angaben bleiben erhalten. Zum Entfernen einzelner Angaben gibt es `clearIban`, `clearTaxNumber` und `clearDatevNumbers`. Mit `delete_co_owner` löschst du ein ungenutztes Profil nach Bestätigung.
+
+Lass dir vor dem Speichern die vollständige Verteilung für das gewünschte Jahr zeigen. `set_property_ownership` ersetzt nach deiner Bestätigung alle Anteile mit demselben Anfangsjahr (`fromYear`). Für 60 % und 40 % stehen in `shares` zwei Einträge mit `basisPoints` von 6000 und 4000. Gib je Eintrag die `coOwnerId` eines vorhandenen Profils oder für ein neues Profil den Namen (`name`) an. Die Reihenfolge entscheidet bei gleichen Rundungsresten. Mit `remove_property_ownership` entfernst du nach Bestätigung nur die Verteilung, die genau in diesem Jahr beginnt.
+
 ## Einzelnes Objekt exportieren
 
 Mit **PDF** lädst du die Übersicht als Bericht herunter, mit den Zeilen, den Einnahmen je Mietvertrag, der AfA-Rechnung und den Hinweisen. **CSV** liefert dieselben Zahlen als Tabelle mit Semikolon und Dezimalkomma, die Excel und die meisten Programme direkt öffnen. Die Werte trägst du in ELSTER oder dein Steuerprogramm in die genannten Zeilen ein.

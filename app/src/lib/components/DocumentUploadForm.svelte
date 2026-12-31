@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Field from './Field.svelte';
+	import DocumentCostItems from './DocumentCostItems.svelte';
 	import DocumentCategoryField from './DocumentCategoryField.svelte';
 	import { enhance } from '$app/forms';
 	import type { Snippet } from 'svelte';
@@ -25,6 +26,8 @@
 		children?: Snippet;
 	} = $props();
 
+	// MultiSelect holds its own state. Reset it with the native file input after a successful upload.
+	let selectionVersion = $state(0);
 	const selects = $derived(
 		options
 			? [
@@ -42,6 +45,7 @@
 	enctype="multipart/form-data"
 	class="card"
 	aria-label="Dokument hochladen"
+	onreset={() => selectionVersion++}
 	use:enhance
 >
 	{#if children}{@render children()}{/if}
@@ -75,6 +79,7 @@
 			</select>
 		</Field>
 	{/each}
+	{#if options}{#key selectionVersion}<DocumentCostItems options={options.costItems} />{/key}{/if}
 	<div class="form-actions">
 		<button type="submit">Hochladen</button>
 		{#if uploaded}<span role="status">„{uploaded}“ wurde hochgeladen.</span>{/if}
