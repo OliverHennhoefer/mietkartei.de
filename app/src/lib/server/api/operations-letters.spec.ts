@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pdfText } from '../../../../e2e/pdf-text';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
-import { auditLog, bankAccounts, tenants } from '../db/schema';
+import { auditLog, bankAccounts, paymentReminders, tenants } from '../db/schema';
 import { createSettlement, getSettlement, updateSettlementText } from '../deposit-settlements';
 import { addDepositMovement } from '../deposits';
+import { saveLeaseLetterText, staleLetter } from '../lease-letter-text';
 import { createReminder } from '../reminders';
 import { demandComparativeIncrease } from '../rent-adjustments';
 import { listRentChanges } from '../rents';
@@ -135,11 +136,64 @@ describe('stored lease letters', () => {
 		await expect(call('update_lease_letter', {})).rejects.toMatchObject({ status: 403 });
 	});
 
-	it.each([
+	const letters = [
 		['reminder', reminder],
 		['rent change', rent],
 		['settlement', settlement]
-	] as const)(
+	] as const;
+
+	it('rejects a change between the last service read and the write batch without auditing it', async () => {
+		const key = await reminder();
+		const [row] = await db.select().from(paymentReminders);
+		await db
+			.update(paymentReminders)
+			.set({ letterText: text })
+			.where(eq(paymentReminders.id, row.id));
+		const result = await saveLeaseLetterText(
+			db,
+			contextA,
+			paymentReminders,
+			row,
+			['Guten Tag', 'Bitte prüfen Sie die Tabelle.'],
+			'Conflicting edit',
+			row.letterText
+		);
+		expect(result).toBe(staleLetter);
+		expect((await read(key)).text).toBe(text);
+		expect(
+			await db.select().from(auditLog).where(eq(auditLog.summary, 'Conflicting edit'))
+		).toHaveLength(0);
+	});
+
+	it.each(letters)(
+		'accepts just one concurrent edit of the same %s version',
+		async (_name, create) => {
+			const key = await create();
+			const { version } = await read(key);
+			const edits = [text + ' A', text + ' B'];
+			const results = await Promise.allSettled(
+				edits.map((text) => call('update_lease_letter', { ...key, version, text }, writer))
+			);
+			expect(results).toEqual(
+				expect.arrayContaining([
+					{ status: 'fulfilled', value: { ok: true, ...key } },
+					{
+						status: 'rejected',
+						reason: expect.objectContaining({ status: 409, code: 'letter_changed' })
+					}
+				])
+			);
+			expect((await read(key)).text).toBe(
+				edits[results.findIndex((r) => r.status === 'fulfilled')]
+			);
+			const audits = await db.select().from(auditLog).where(eq(auditLog.action, 'update'));
+			expect(
+				audits.filter((row) => row.entityId === key.id && row.summary.includes('Text'))
+			).toHaveLength(1);
+		}
+	);
+
+	it.each(letters)(
 		'shows and edits the %s, keeps the fixed table and can restore saved wording',
 		async (_name, create) => {
 			const key = await create();

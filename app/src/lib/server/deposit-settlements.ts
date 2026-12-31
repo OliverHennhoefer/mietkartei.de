@@ -8,11 +8,7 @@ import {
 	settlementText,
 	type SettlementInput
 } from '../domain/deposit-settlement';
-import {
-	letterText as editedLetterText,
-	type Letter,
-	type LetterTextResult
-} from '../domain/letters';
+import type { Letter, LetterTextResult } from '../domain/letters';
 import { formatCents } from '../money';
 import { addressLines, landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
@@ -22,6 +18,7 @@ import { depositSettlements, depositTransactions, payments } from './db/schema';
 import { depositSummary, listDepositMovements } from './deposits';
 import { getLease } from './leases';
 import { leaseLedger, ledgerChanged } from './lease-ledger';
+import { saveLeaseLetterText } from './lease-letter-text';
 import { listBalances } from './ledger';
 import { assertQuota } from './quotas';
 import { recipientLines } from './rent-adjustments';
@@ -292,33 +289,21 @@ export async function updateSettlementText(
 	context: AuditContext,
 	leaseId: string,
 	paragraphs: unknown,
-	settlementId?: string
+	settlementId?: string,
+	expectedText?: string
 ): Promise<LetterTextResult | undefined> {
 	const settlement = await getSettlement(db, context.accountId, leaseId);
 	if (!settlement || (settlementId !== undefined && settlement.id !== settlementId))
 		return undefined;
-	const result = editedLetterText(paragraphs, 2);
-	if (!result.ok || result.text === settlement.letterText) return result;
-	await runBatch(db, [
-		db
-			.update(depositSettlements)
-			.set({ letterText: result.text })
-			.where(
-				and(
-					eq(depositSettlements.accountId, context.accountId),
-					eq(depositSettlements.id, settlement.id)
-				)
-			),
-		auditEntry(
-			db,
-			context,
-			'lease',
-			leaseId,
-			'update',
-			`Text der Kautionsabrechnung vom ${formatDate(settlement.date)} geändert`
-		)
-	]);
-	return result;
+	return saveLeaseLetterText(
+		db,
+		context,
+		depositSettlements,
+		settlement,
+		paragraphs,
+		`Text der Kautionsabrechnung vom ${formatDate(settlement.date)} geändert`,
+		expectedText
+	);
 }
 
 /** The stored settlement as a Letter for renderLetter; undefined when the lease has none. */

@@ -7,6 +7,7 @@ import {
 } from '../../domain/letters';
 import { sha256Hex } from '../../encoding';
 import { getSettlement, settlementLetter, updateSettlementText } from '../deposit-settlements';
+import { staleLetter } from '../lease-letter-text';
 import { getLease } from '../leases';
 import { listReminders, reminderLetter, updateReminderText } from '../reminders';
 import { rentLetter, updateRentLetterText } from '../rent-adjustments';
@@ -32,6 +33,14 @@ const key = (input: InputObject) => ({
 
 function missing(): never {
 	throw new ApiError(404, 'not_found', 'Lease letter not found.');
+}
+
+function changed(): never {
+	throw new ApiError(
+		409,
+		'letter_changed',
+		'Read the current letter with get_lease_letter and review it before editing.'
+	);
 }
 
 async function current({ db, caller }: ApiContext, input: InputObject) {
@@ -162,12 +171,8 @@ export const letterOperations: Operation[] = [
 		),
 		async run(context, input) {
 			const { letter } = await current(context, input);
-			if (input.version !== (await version(input, letter)))
-				throw new ApiError(
-					409,
-					'letter_changed',
-					'Read the current letter with get_lease_letter and review it before editing.'
-				);
+			if (input.version !== (await version(input, letter))) changed();
+			const expectedText = letterParagraphs(letter).join('\n\n');
 			const {
 				db,
 				caller: { user }
@@ -179,11 +184,12 @@ export const letterOperations: Operation[] = [
 				.split(/\n[ \t]*\n/);
 			const result =
 				kind === 'reminder'
-					? await updateReminderText(db, audit, id, letterId, paragraphs)
+					? await updateReminderText(db, audit, id, letterId, paragraphs, expectedText)
 					: kind === 'rent_change'
-						? await updateRentLetterText(db, audit, id, letterId, paragraphs)
-						: await updateSettlementText(db, audit, id, paragraphs, letterId);
+						? await updateRentLetterText(db, audit, id, letterId, paragraphs, expectedText)
+						: await updateSettlementText(db, audit, id, paragraphs, letterId, expectedText);
 			if (!result) missing();
+			if (result === staleLetter) changed();
 			if (!result.ok) throw new ApiError(400, 'invalid_input', result.message);
 			return { ok: true, id, kind, letterId };
 		}
