@@ -366,7 +366,10 @@ describe('statement cost breakdown', () => {
 		const computed = computeStatement(input, { today });
 		expect(computed.property.warnings.filter((w) => w.blocking)).toEqual([]);
 		const letter = statementLetter(
-			approveLease(computed.leases.find((entry) => entry.leaseId === 'dg')!, today)
+			approveLease(
+				computed.leases.find((entry) => entry.leaseId === 'dg')!,
+				today
+			)
 		);
 		const [, receipts, , englishReceipts] = appendicesOf(letter);
 		const deRows = tables(receipts.blocks)[0].rows;
