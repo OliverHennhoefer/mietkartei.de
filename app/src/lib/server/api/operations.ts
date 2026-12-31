@@ -149,6 +149,8 @@ export type Operation = {
 	pageAction?: { route: string; action: string };
 	/** The POST body is multipart/form-data: its text fields are the input, `file` the upload. */
 	multipart?: boolean;
+	/** Larger JSON body limit in bytes for operations whose valid input exceeds the default 64 KiB. */
+	maxBodyBytes?: number;
 	input: InputSchema;
 	run(context: ApiContext, input: InputObject): Promise<unknown>;
 };

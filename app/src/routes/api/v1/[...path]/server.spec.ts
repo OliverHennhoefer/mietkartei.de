@@ -143,6 +143,44 @@ describe('/api/v1/leases/{id}/letters', () => {
 		expect(printed).toContain('Kaltmiete');
 		expect((await call(`${letters}/rent_change/missing/pdf`)).status).toBe(404);
 		expect((await call(`${letters}/unknown/${letterId}`)).status).toBe(400);
+
+		// Valid letters larger than the default 64 KiB REST limit (e.g. 20 × 3,500 chars ≈ 70 KiB)
+		// succeed and can be paged back in paragraph slices, while oversized bodies still return 413.
+		const latest = (await call(path)).body.data;
+		const longText = Array.from(
+			{ length: 20 },
+			(_, i) => `Absatz ${i + 1}: ` + 'x'.repeat(3500)
+		).join('\n\n');
+		expect(longText.length).toBeGreaterThan(64 * 1024);
+		const longUpdate = await call(path, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ version: latest.version, text: longText })
+		});
+		expect(longUpdate.status).toBe(200);
+		const page1 = (await call(`${path}?fromParagraph=1&maxParagraphs=8`)).body.data;
+		expect(page1).toMatchObject({
+			fromParagraph: 1,
+			toParagraph: 8,
+			totalParagraphs: 20,
+			hasMore: true
+		});
+		expect(page1).not.toHaveProperty('version');
+		const page2 = (await call(`${path}?fromParagraph=9&maxParagraphs=12`)).body.data;
+		expect(page2).toMatchObject({
+			fromParagraph: 9,
+			toParagraph: 20,
+			totalParagraphs: 20,
+			hasMore: false,
+			version: expect.any(String)
+		});
+		expect(`${page1.text}\n\n${page2.text}`).toBe(longText);
+		const oversized = await call(path, {
+			method: 'POST',
+			key: writer,
+			body: JSON.stringify({ version: page2.version, text: 'x'.repeat(512 * 1024) })
+		});
+		expect(oversized.status).toBe(413);
 	});
 });
 

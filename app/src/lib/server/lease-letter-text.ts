@@ -47,7 +47,20 @@ export async function saveLeaseLetterText(
 		]);
 		return result;
 	} catch (cause) {
-		if (!(await current).length) return staleLetter;
+		if (!(await current).length) {
+			const [existing] = await db
+				.select({ letterText: table.letterText })
+				.from(table)
+				.where(
+					and(
+						eq(table.accountId, context.accountId),
+						eq(table.leaseId, row.leaseId),
+						eq(table.id, row.id)
+					)
+				);
+			if (!existing || existing.letterText === null) return undefined;
+			return staleLetter;
+		}
 		throw cause;
 	}
 }

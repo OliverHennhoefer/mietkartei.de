@@ -13,9 +13,12 @@ import { listReminders, reminderLetter, updateReminderText } from '../reminders'
 import { rentLetter, updateRentLetterText } from '../rent-adjustments';
 import { listRentChanges } from '../rents';
 import { ApiError } from './errors';
-import { id, oneOf, text } from './fields';
+import { id, integer, oneOf, text } from './fields';
 import { schema, type InputObject } from './input';
 import type { ApiContext, Operation } from './operations';
+
+/** Room for 30 × 4,000-character UTF-8 paragraphs plus JSON escaping and framing. */
+const MAX_LETTER_BODY_BYTES = 512 * 1024;
 
 // Only the stored letters of a lease. An unapproved index proposal, for example, has no letter.
 const kinds = ['reminder', 'rent_change', 'deposit_settlement'] as const;
@@ -119,30 +122,70 @@ export const letterOperations: Operation[] = [
 	{
 		name: 'get_lease_letter',
 		description:
-			'Shows the current text, address, subject, fixed table and closing of a saved letter (Mahnung, Mieterhöhung, Kautionsabrechnung). The table follows tableAfterParagraph paragraphs. Save text before editing. Use version with update_lease_letter. The PDF is at pdfPath (REST only).',
+			'Shows the current text, address, subject, fixed table and closing of a saved letter (Mahnung, Mieterhöhung, Kautionsabrechnung). The table follows tableAfterParagraph paragraphs. For very long letters, pass fromParagraph and maxParagraphs to read in pages; version is returned on the complete or final page for use with update_lease_letter. Save text before editing. The PDF is at pdfPath (REST only).',
 		method: 'GET',
 		path,
 		scope: 'read',
 		readOnly: true,
-		input: schema(fields, Object.keys(fields)),
+		input: schema(
+			{
+				...fields,
+				fromParagraph: integer(
+					'Optional 1-based first paragraph to return when paging a very long letter.',
+					1,
+					MAX_LETTER_PARAGRAPHS
+				),
+				maxParagraphs: integer(
+					'Optional maximum number of paragraphs to return starting at fromParagraph.',
+					1,
+					MAX_LETTER_PARAGRAPHS
+				)
+			},
+			Object.keys(fields)
+		),
 		async run(context, input) {
 			const { letter } = await current(context, input);
 			const { id, kind, letterId } = key(input);
 			const blocks = blocksOf(letter);
+			const paragraphs = letterParagraphs(letter);
+			const sliced = input.fromParagraph !== undefined || input.maxParagraphs !== undefined;
+			const start = Number(input.fromParagraph ?? 1) - 1;
+			if (start >= paragraphs.length) {
+				throw new ApiError(
+					400,
+					'invalid_input',
+					`"fromParagraph" must be at most ${paragraphs.length}.`
+				);
+			}
+			const end =
+				input.maxParagraphs !== undefined
+					? Math.min(paragraphs.length, start + Number(input.maxParagraphs))
+					: paragraphs.length;
+			const hasMore = end < paragraphs.length;
 			return {
 				id,
 				kind,
 				letterId,
-				version: await version(input, letter),
 				sender: letter.sender,
 				recipient: letter.recipient,
 				date: letter.date,
 				subject: letter.subject,
-				text: letterParagraphs(letter).join('\n\n'),
+				text: paragraphs.slice(start, end).join('\n\n'),
+				...(sliced
+					? {
+							fromParagraph: start + 1,
+							toParagraph: end,
+							totalParagraphs: paragraphs.length,
+							hasMore
+						}
+					: {}),
 				table: blocks.find((block) => 'table' in block)?.table,
 				tableAfterParagraph: blocks.findIndex((block) => 'table' in block),
 				closing: letter.closing,
-				pdfPath: `/api/v1/leases/${encodeURIComponent(id)}/letters/${kind}/${encodeURIComponent(letterId)}/pdf`
+				pdfPath: `/api/v1/leases/${encodeURIComponent(id)}/letters/${kind}/${encodeURIComponent(letterId)}/pdf`,
+				// Placed after text so chat truncation cannot expose version for an incomplete preview,
+				// and omitted on intermediate sliced pages until the final page is reached.
+				...(hasMore ? {} : { version: await version(input, letter) })
 			};
 		}
 	},
@@ -155,6 +198,7 @@ export const letterOperations: Operation[] = [
 		scope: 'write',
 		readOnly: false,
 		destructive: true,
+		maxBodyBytes: MAX_LETTER_BODY_BYTES,
 		input: schema(
 			{
 				...fields,

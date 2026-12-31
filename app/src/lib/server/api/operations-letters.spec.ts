@@ -11,6 +11,8 @@ import { createReminder } from '../reminders';
 import { demandComparativeIncrease } from '../rent-adjustments';
 import { listRentChanges } from '../rents';
 import { contextA, ownerA, seedLease, seedTenant, seedUnit, testDatabase } from '../testing';
+import { runChatTool } from '../assistant/tools';
+import { letterTextEndpoints } from '../letter-endpoints';
 import { handleMessage, listTools } from './mcp';
 import { operationByName } from './operations';
 import { runOperation } from './request';
@@ -290,5 +292,96 @@ describe('stored lease letters', () => {
 			call('update_lease_letter', { ...key, version: before.version, text }, writer)
 		).rejects.toMatchObject({ status: 409 });
 		expect((await read(key)).text).toBe(before.text);
+	});
+
+	it('pages long letters safely in chat without leaking version on a truncated preview', async () => {
+		const key = await reminder();
+		const before = await read(key);
+		const paragraphs = Array.from({ length: 20 }, (_, i) => `Absatz ${i + 1}: ` + 'x'.repeat(3500));
+		const longText = paragraphs.join('\n\n');
+		await call('update_lease_letter', { ...key, version: before.version, text: longText }, writer);
+
+		// Without paging, the 40k chat limit truncates inside text before version is serialized.
+		const chatTruncated = await runChatTool(
+			db,
+			reader,
+			{ name: 'get_lease_letter', input: key },
+			{ origin: 'http://localhost', mayPropose: false }
+		);
+		expect(chatTruncated.output).toContain('Ergebnis gekürzt');
+		expect(chatTruncated.output).not.toContain('"version"');
+
+		// Paging in slices fits within the chat limit and returns version on the final page.
+		const slices: string[] = [];
+		let finalVersion: string | undefined;
+		for (const fromParagraph of [1, 9, 17]) {
+			const page = await runChatTool(
+				db,
+				reader,
+				{ name: 'get_lease_letter', input: { ...key, fromParagraph, maxParagraphs: 8 } },
+				{ origin: 'http://localhost', mayPropose: false }
+			);
+			const parsed = JSON.parse(page.output) as {
+				text: string;
+				hasMore: boolean;
+				totalParagraphs: number;
+				version?: string;
+			};
+			expect(parsed.totalParagraphs).toBe(20);
+			slices.push(parsed.text);
+			if (fromParagraph < 17) {
+				expect(parsed.hasMore).toBe(true);
+				expect(parsed.version).toBeUndefined();
+			} else {
+				expect(parsed.hasMore).toBe(false);
+				expect(parsed.version).toBeTypeOf('string');
+				finalVersion = parsed.version;
+			}
+		}
+		expect(slices.join('\n\n')).toBe(longText);
+		await expect(call('get_lease_letter', { ...key, fromParagraph: 21 })).rejects.toMatchObject({
+			status: 400
+		});
+		expect(
+			await call('update_lease_letter', { ...key, version: finalVersion, text }, writer)
+		).toMatchObject({ ok: true });
+	});
+
+	it('returns undefined (404) when a letter is deleted mid-flight and 409 from web PUT on conflict', async () => {
+		await reminder();
+		const [row] = await db.select().from(paymentReminders);
+		await db.delete(paymentReminders).where(eq(paymentReminders.id, row.id));
+		const deleted = await saveLeaseLetterText(
+			db,
+			contextA,
+			paymentReminders,
+			row,
+			['Guten Tag', 'Bitte prüfen Sie die Tabelle.'],
+			'Deleted edit',
+			row.letterText
+		);
+		expect(deleted).toBeUndefined();
+		expect(
+			await db.select().from(auditLog).where(eq(auditLog.summary, 'Deleted edit'))
+		).toHaveLength(0);
+
+		const { PUT } = letterTextEndpoints(
+			'Nicht gefunden',
+			async () => undefined,
+			async () => staleLetter
+		);
+		const url = new URL('http://localhost/text');
+		await expect(
+			PUT({
+				locals: { db, user: ownerA },
+				params: {},
+				url,
+				request: new Request(url, {
+					method: 'PUT',
+					headers: { origin: url.origin, 'content-type': 'application/json' },
+					body: JSON.stringify({ paragraphs: ['A', 'B'] })
+				})
+			} as never)
+		).rejects.toMatchObject({ status: 409 });
 	});
 });

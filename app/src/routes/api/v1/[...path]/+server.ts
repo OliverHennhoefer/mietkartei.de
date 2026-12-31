@@ -81,7 +81,7 @@ const handle: RequestHandler = async ({ request, params, url, locals, getClientA
 			file = body.file;
 			fromText = true;
 		} else {
-			const body = await readJsonBody(request);
+			const body = await readJsonBody(request, found.operation.maxBodyBytes);
 			if (
 				body !== undefined &&
 				(typeof body !== 'object' || body === null || Array.isArray(body))
