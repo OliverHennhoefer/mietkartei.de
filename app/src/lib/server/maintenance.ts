@@ -122,6 +122,7 @@ export async function saveEquipment(
 		!(await getServiceProvider(db, accountId, input.serviceProviderId))
 	)
 		return 'provider';
+	const deviceId = id ?? crypto.randomUUID();
 	if (id) {
 		const { installedOn } = input;
 		if (installedOn && installedOn !== existing?.installedOn) {
@@ -148,7 +149,6 @@ export async function saveEquipment(
 	} else {
 		await assertQuota(db, accountId, 'equipment');
 		if (schedule?.dueDate) await assertQuota(db, accountId, 'tasks');
-		const deviceId = crypto.randomUUID();
 		await runBatch(db, [
 			db.insert(equipment).values({ ...input, id: deviceId, accountId, propertyId }),
 			auditEntry(
@@ -169,7 +169,7 @@ export async function saveEquipment(
 				: [])
 		]);
 	}
-	return 'saved';
+	return { id: deviceId };
 }
 
 export async function deleteEquipment(

@@ -36,6 +36,7 @@ import {
 import { deadlineLegalBasis, listDeadlines } from '../deadlines';
 import { isConflictError } from '../db/errors';
 import { documentResponse } from '../document-response';
+import { maintenanceUploadFields, maintenanceUploadLinks } from './operations-maintenance';
 import {
 	documentLinkVersion,
 	handoverPhotoType,
@@ -352,6 +353,7 @@ function documentEntry(document: Document) {
 		costItemId: document.costItemId,
 		expenseId: document.expenseId,
 		taskId: document.taskId,
+		...(document.equipmentId && { equipmentId: document.equipmentId }),
 		sharedWithTenant: document.sharedWithTenant
 	};
 }
@@ -415,9 +417,11 @@ const uploadDocument: Operation = {
 		...documentCategoryField,
 		...handoverPhotoField,
 		...documentLinkFields,
+		...maintenanceUploadFields,
 		...requestId
 	}),
-	async run({ db, caller, file }, input) {
+	async run(context, input) {
+		const { db, caller, file } = context;
 		const { accountId } = caller.user;
 		const known = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
 		if (known) return documentEntry(known);
@@ -427,6 +431,8 @@ const uploadDocument: Operation = {
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		const handoverId = input.handoverId as string | undefined;
 		if (handoverId) {
+			if (input.equipmentId || input.taskId)
+				invalid('A handover photo cannot be linked to maintenance.');
 			if (!links.leaseId || links.unitId || links.tenantId || links.costItemId || links.expenseId) {
 				invalid('For a handover photo, pass only "leaseId" and optionally its "propertyId".');
 			}
@@ -445,7 +451,7 @@ const uploadDocument: Operation = {
 				mimeType: file.type,
 				bytes,
 				handoverId,
-				links
+				links: { ...links, ...(await maintenanceUploadLinks(context, input)) }
 			});
 		} catch (error) {
 			// A retry that overlapped the first call: answer with what that call stored.
@@ -1769,6 +1775,7 @@ export const operations: Operation[] = [
 				...documentCategoryField,
 				...handoverPhotoField,
 				...documentLinkFields,
+				...maintenanceUploadFields,
 				...requestId
 			},
 			['fileName', 'mimeType', 'contentBase64']

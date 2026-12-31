@@ -3,6 +3,7 @@ import { cappingPercents } from '../../domain/comparative-rent';
 import { regularCalibration2021 } from '../../domain/meter-calibration';
 import { closedStatuses, openStatuses } from '../../domain/applicants';
 import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
+import { maintenanceOperations } from './operations-maintenance';
 import { repeatOptions } from '../../task-templates';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
@@ -820,6 +821,7 @@ const propertyOperations: Operation[] = [
 		...meterRoute,
 		action: 'deleteMeter'
 	}),
+	...maintenanceOperations,
 	pageOperation({
 		name: 'create_insurance_policy',
 		description: 'Records an insurance policy of a property.',

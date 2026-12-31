@@ -49,3 +49,11 @@ Wechselt der Betrieb, ändere den Dienstleister am Gerät. Neue Folgetermine üb
 Über **Wieder öffnen** holst du die Aufgabe zurück. Eine noch leere Folgeaufgabe entfällt. Hast du dort bereits einen Auftrag, eine Ausführung, einen Nachweis oder Kosten erfasst oder den Folgetermin einem anderen Gerät zugeordnet, bleiben beide Termine erhalten.
 
 Löschst du ein ausgetauschtes Gerät, kannst du das Prüfprotokoll weiterhin unter **Aufgaben** lesen. Öffne dazu die zugehörige Aufgabe. Hochgeladene Dateien findest du unter **Dokumente**.
+
+## Wartungen mit einem KI-Assistenten verwalten
+
+Frage deinen [KI-Assistenten](ki-assistenten.md) zum Beispiel, welche Prüfungen am Haus überfällig sind oder wo noch ein Nachweis fehlt. Mit `list_maintenance` sieht er für ein Objekt die Geräte, Wartungsverträge, Aufgaben, Kosten und Prüfprotokolle. Mit `equipmentId` kannst du die Anzeige auf ein Gerät eingrenzen.
+
+Mit Schreibrechten kann der Assistent über `create_equipment` das Gerät samt erstem Termin anlegen und über `update_equipment` etwa den Wartungsvertrag ändern. Für einen weiteren Termin nutzt er `create_maintenance_plan`. Gibt es schon eine passende offene Aufgabe, verbindet er sie mit `link_maintenance_task`. Die Objekt-ID heißt bei diesen Aufrufen `id`.
+
+Mit `record_maintenance_visit` hältst du Auftrag, Ausführung und Ergebnis fest. Der Assistent verschickt keinen Auftrag. Für einen Vertrag gibst du beim [Dokumentenupload](ki-assistenten.md#dokumente-hochladen) `propertyId` und `equipmentId` an, für einen Nachweis zusätzlich die `taskId` des Termins. Mit `set_maintenance_done` und `done=true` schließt du die Aufgabe ab. Mit `done=false` öffnest du sie wieder. Bei archivierten Objekten kannst du Wartungen nur nachlesen.
