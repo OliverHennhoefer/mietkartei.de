@@ -686,7 +686,7 @@ export async function answer(
 	const chunks = relevantKnowledge(question.length < 60 ? textLookup : question);
 	const system = systemPromptStatic(!HOSTED, role);
 	const systemDynamic = systemPromptSources(chunks);
-	const tools = role === 'help' ? undefined : chatTools(role);
+	const tools = role === 'help' ? undefined : chatTools(role, user.role);
 	const caller = chatCaller(user, role);
 	const steps: ToolStep[] = [];
 	let pending: PendingAction | undefined;

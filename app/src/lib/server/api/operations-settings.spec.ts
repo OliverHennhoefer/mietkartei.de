@@ -53,6 +53,8 @@ describe('agent access profiles', () => {
 		expect(effectiveScope('owner', 'write')).toBe('write');
 	});
 	it('hides administrative and file tools across interfaces, and denies direct calls too', async () => {
+		expect(chatTools('read', 'manager').map((t) => t.name)).not.toContain('list_bank_accounts');
+		expect(chatTools('read', 'owner').map((t) => t.name)).toContain('list_bank_accounts');
 		const ownerNames = listTools(owner).map((t) => t.name);
 		expect(ownerNames).toContain('get_account_settings');
 		expect(ownerNames).not.toContain('download_account_export');
