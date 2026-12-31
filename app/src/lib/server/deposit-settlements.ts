@@ -291,10 +291,12 @@ export async function updateSettlementText(
 	db: Database,
 	context: AuditContext,
 	leaseId: string,
-	paragraphs: unknown
+	paragraphs: unknown,
+	settlementId?: string
 ): Promise<LetterTextResult | undefined> {
 	const settlement = await getSettlement(db, context.accountId, leaseId);
-	if (!settlement) return undefined;
+	if (!settlement || (settlementId !== undefined && settlement.id !== settlementId))
+		return undefined;
 	const result = editedLetterText(paragraphs, 2);
 	if (!result.ok || result.text === settlement.letterText) return result;
 	await runBatch(db, [
@@ -323,10 +325,12 @@ export async function updateSettlementText(
 export async function settlementLetter(
 	db: Database,
 	accountId: string,
-	leaseId: string
+	leaseId: string,
+	settlementId?: string
 ): Promise<{ letter: Letter; filename: string } | undefined> {
 	const settlement = await getSettlement(db, accountId, leaseId);
-	if (!settlement) return undefined;
+	if (!settlement || (settlementId !== undefined && settlement.id !== settlementId))
+		return undefined;
 	const lease = await getLease(db, accountId, leaseId);
 	if (!lease) return undefined;
 	const landlord = await landlordAddress(db, accountId);

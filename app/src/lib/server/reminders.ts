@@ -36,7 +36,7 @@ import { recipientLines } from './rent-adjustments';
 export type ReminderRow = typeof paymentReminders.$inferSelect;
 
 /** The letters of a lease, newest first. */
-async function listReminders(
+export async function listReminders(
 	db: Database,
 	accountId: string,
 	leaseId: string

@@ -217,6 +217,7 @@ export const writeToolLabels: Record<string, string> = {
 	assign_bank_transaction: 'Bankumsatz einem Mietvertrag zuordnen',
 	assign_bank_transaction_as_expense: 'Bankumsatz als Ausgabe verbuchen',
 	assign_bank_transaction_as_other: 'Bankumsatz als sonstige Buchung verbuchen',
+	update_lease_letter: 'Text eines Mieterschreibens ersetzen',
 	assign_document: 'Dokumentzuordnungen ersetzen'
 };
 

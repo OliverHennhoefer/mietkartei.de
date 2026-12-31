@@ -5,6 +5,7 @@ import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
 import { createReferenceData, referenceCase } from '#lib/server/reference-demo.ts';
+import { demandComparativeIncrease } from '#lib/server/rent-adjustments.ts';
 import { approveStatement, createStatement, getStatement } from '#lib/server/statements.ts';
 import {
 	contextA,
@@ -489,6 +490,46 @@ describe('/api/v1/documents', () => {
 			expect(download).toBeDefined();
 			expect(download).not.toHaveProperty('tool');
 		}
+	});
+});
+
+describe('/api/v1/leases/{id}/letters', () => {
+	it('uses the path to load, update and download a letter and refuses stale writes', async () => {
+		const writer = await writeKey();
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, { tenantIds: [await seedTenant(db, 'a')] });
+		const change = await demandComparativeIncrease(db, contextA, id, {
+			deliveredOn: '2026-03-10',
+			baseRent: 72000,
+			comparativeRent: 1150,
+			cappingPercent: 20,
+			comparisonSource: 'rent_index',
+			comparisonDetails: 'Mietspiegel 2026, Feld C2'
+		});
+		if (!change?.ok) throw new Error('test setup');
+		const letters = `/leases/${id}/letters`;
+		const [{ kind, letterId }] = (await call(letters)).body.data;
+		expect({ kind, letterId }).toEqual({ kind: 'rent_change', letterId: change.id });
+		const path = `${letters}/${kind}/${letterId}`;
+		const { version, pdfPath } = (await call(path)).body.data;
+		expect(pdfPath).toBe(`/api/v1${path}/pdf`);
+		const body = JSON.stringify({
+			id: 'other',
+			letterId: 'other',
+			version,
+			text: 'Neuer Wortlaut'
+		});
+		expect((await call(path, { method: 'POST', body })).status).toBe(403);
+		expect((await call(path, { method: 'POST', body, key: writer })).status).toBe(200);
+		expect((await call(path, { method: 'POST', body, key: writer })).status).toBe(409);
+		const pdf = await call(`${path}/pdf?id=other&letterId=other`);
+		expect(pdf.status).toBe(200);
+		expect(pdf.headers.get('content-type')).toBe('application/pdf');
+		const printed = await pdfText(pdf.body);
+		expect(printed).toContain('Neuer Wortlaut');
+		expect(printed).toContain('Kaltmiete');
+		expect((await call(`${letters}/rent_change/missing/pdf`)).status).toBe(404);
+		expect((await call(`${letters}/unknown/${letterId}`)).status).toBe(400);
 	});
 });
 

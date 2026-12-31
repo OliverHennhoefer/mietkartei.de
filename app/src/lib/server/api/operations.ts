@@ -98,6 +98,7 @@ import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { ApiError } from './errors';
 import { schema, type InputObject, type InputSchema } from './input';
+import { letterOperations } from './operations-letters';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
@@ -638,7 +639,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_reminder_state',
-		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). No interest is estimated for instalments. If instalmentReview is true, the amount is provisional and letters are blocked. Letters are written in the app. ${AMOUNTS}`,
+		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). No interest is estimated for instalments. If instalmentReview is true, the amount is provisional and letters are blocked. Use list_lease_letters for saved letters and get_lease_letter for their current wording. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/reminders',
 		scope: 'read',
@@ -1828,6 +1829,7 @@ export const operations: Operation[] = [
 	...readOperations,
 	...analysisOperations,
 	...recordOperations,
+	...letterOperations,
 	...workflowOperations
 ];
 
