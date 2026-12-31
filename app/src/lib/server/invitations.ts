@@ -669,6 +669,16 @@ export async function transferOwnership(
 		eq(memberships.accountId, context.accountId),
 		eq(memberships.userId, target.id)
 	);
+	const formerOwner = db
+		.select({ id: memberships.userId })
+		.from(memberships)
+		.where(
+			and(
+				eq(memberships.accountId, context.accountId),
+				eq(memberships.userId, owner.id),
+				eq(memberships.role, 'manager')
+			)
+		);
 	await runBatch(db, [
 		db
 			.update(memberships)
@@ -695,6 +705,25 @@ export async function transferOwnership(
 								and(eq(memberships.accountId, context.accountId), eq(memberships.role, 'owner'))
 							)
 					)
+				)
+			),
+		// Owner-only grants do not survive a handover, so a later transfer back cannot revive them.
+		db
+			.delete(apiKeys)
+			.where(
+				and(
+					inArray(apiKeys.userId, formerOwner),
+					eq(apiKeys.accountId, context.accountId),
+					inArray(apiKeys.scope, ['manage', 'export'])
+				)
+			),
+		db
+			.delete(oauthCodes)
+			.where(
+				and(
+					inArray(oauthCodes.userId, formerOwner),
+					eq(oauthCodes.accountId, context.accountId),
+					inArray(oauthCodes.scope, ['manage', 'export'])
 				)
 			)
 	]);
@@ -784,6 +813,15 @@ export async function changeRole(
 								inArray(apiKeys.userId, viewer),
 								eq(apiKeys.accountId, context.accountId),
 								ne(apiKeys.scope, 'read')
+							)
+						),
+					db
+						.delete(oauthCodes)
+						.where(
+							and(
+								inArray(oauthCodes.userId, viewer),
+								eq(oauthCodes.accountId, context.accountId),
+								ne(oauthCodes.scope, 'read')
 							)
 						)
 				]

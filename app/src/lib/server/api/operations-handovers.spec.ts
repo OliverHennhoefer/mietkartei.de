@@ -4,7 +4,15 @@ import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
 import { auditLog, documents, meterReadings, meters, units } from '../db/schema';
 import { listHandovers } from '../handovers';
-import { memoryStorage, ownerA, seedLease, seedTenant, seedUnit, testDatabase } from '../testing';
+import {
+	memoryStorage,
+	ownerA,
+	seedCostItem,
+	seedLease,
+	seedTenant,
+	seedUnit,
+	testDatabase
+} from '../testing';
 import { handleMessage, listTools } from './mcp';
 import { operationByName } from './operations';
 import { runOperation } from './request';
@@ -260,6 +268,7 @@ describe('Übergabeprotokoll tools', () => {
 		const otherId = await seedLease(db, 'a', another.unitId);
 		for (const patch of [
 			{ leaseId: null },
+			{ costItemIds: [await seedCostItem(db, 'a', propertyId)] },
 			{ unitId },
 			{ contentBase64: 'JVBERi0=' },
 			{ mimeType: 'image/gif', contentBase64: 'R0lGODlh' }

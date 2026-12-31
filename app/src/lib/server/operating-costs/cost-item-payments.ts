@@ -13,6 +13,7 @@ import {
 	properties,
 	units
 } from '../db/schema';
+import { receiptLinks } from '../document-cost-items';
 import { expenseSummary } from '../expenses';
 import { assertQuota } from '../quotas';
 
@@ -344,16 +345,23 @@ export async function costItemsOfExpenses(
 		costItemIds.add(row.id);
 	}
 	if (costItemIds.size === 0) return { items, receipts };
-	const files = await db
-		.select({
-			id: documents.id,
-			name: documents.name,
-			mimeType: documents.mimeType,
-			costItemId: documents.costItemId
-		})
-		.from(documents)
-		.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, [...costItemIds])))
-		.orderBy(asc(documents.name));
+	const links = receiptLinks(db);
+	const files = await selectInChunks([...costItemIds], (ids) =>
+		db
+			.select({
+				id: documents.id,
+				name: documents.name,
+				mimeType: documents.mimeType,
+				costItemId: links.costItemId
+			})
+			.from(documents)
+			.innerJoin(
+				links,
+				and(eq(links.documentId, documents.id), eq(links.accountId, documents.accountId))
+			)
+			.where(and(eq(documents.accountId, accountId), inArray(links.costItemId, ids)))
+			.orderBy(asc(documents.name))
+	);
 	const byItem = new Map<string, { id: string; name: string; mimeType: string }[]>();
 	for (const file of files) {
 		const list = byItem.get(file.costItemId!) ?? [];

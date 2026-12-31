@@ -6,7 +6,7 @@ import { deleteWithDependents } from '#lib/server/db/dependents.ts';
 import { costItems, documents, expenses, leases } from '#lib/server/db/schema.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import { createPolicy } from '#lib/server/insurance.ts';
-import { MAX_ACCOUNT_DOCUMENT_BYTES } from '#lib/server/documents.ts';
+import { MAX_ACCOUNT_DOCUMENT_BYTES, updateDocumentLinks } from '#lib/server/documents.ts';
 import { documentErrorMessage } from '#lib/forms/documents.ts';
 import {
 	createCircle,
@@ -264,6 +264,19 @@ describe('belege/[id]', () => {
 			fail: 400,
 			data: { form: 'item' }
 		});
+	});
+
+	it('does not delete an invoice from a stale item page after another link was added', async () => {
+		await act('upload', { receipt: pdf() });
+		const [receipt] = (await getCostItem(db, 'a', itemId))!.receipts;
+		const other = await seedCostItem(db, 'a', propertyId);
+		await updateDocumentLinks(db, contextA, receipt.id, { costItemIds: [itemId, other] });
+		for (const id of [itemId, other]) {
+			expect(await act('deleteReceipt', { documentId: receipt.id }, id)).toMatchObject({
+				error: 409
+			});
+			expect((await getCostItem(db, 'a', id))!.receipts).toMatchObject([{ id: receipt.id }]);
+		}
 	});
 
 	it('uploads and deletes receipts', async () => {

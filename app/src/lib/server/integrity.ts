@@ -251,6 +251,13 @@ const sameProperty: [string, string][] = [
 		where d.property_id is not null and d.property_id <> i.property_id`
 	],
 	[
+		'additional receipt links duplicate the first link or belong to another property',
+		`select count(*) as value from document_cost_items l join documents d on d.id = l.document_id
+        join cost_items i on i.id = l.cost_item_id
+        left join cost_items p on p.id = d.cost_item_id
+        where p.id is null or p.id = i.id or p.property_id <> i.property_id`
+	],
+	[
 		'association statements link a document of another property',
 		`select count(*) as value from association_statements s join documents d on d.id = s.document_id
 		where d.property_id is null or d.property_id <> s.property_id`
