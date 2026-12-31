@@ -11,6 +11,7 @@ import type { AuditContext } from '../audit';
 import type { Database } from '../db';
 import { listContraAccounts, openGuthaben } from '../bank/contra-accounts';
 import { listRules } from '../bank/rules';
+import { bankOperations, leaseAssignment, leaseAssignmentFields } from './operations-bank';
 import {
 	assignExpense,
 	assignOther,
@@ -103,7 +104,6 @@ import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
 import { analysisOperations } from './operations-analysis';
-import { bankOperations, leaseAssignment, leaseAssignmentFields } from './operations-bank';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
