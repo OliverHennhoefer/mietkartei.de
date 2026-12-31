@@ -7,6 +7,7 @@ import { formatCents, proRata } from '../money';
 import type { Database } from './db';
 import { selectInChunks } from './db/batch';
 import { documents } from './db/schema';
+import { receiptLinks } from './document-cost-items';
 import { renderReport, type Report } from './pdf';
 import { getStatement } from './statements';
 import { getStorage, hasStoredObject, type Storage } from './storage';
@@ -29,16 +30,21 @@ async function receiptDocuments(
 	accountId: string,
 	itemIds: string[]
 ): Promise<ReceiptDocument[]> {
+	const links = receiptLinks(db);
 	const rows = await selectInChunks(itemIds, (group) =>
 		db
 			.select({
 				id: documents.id,
 				name: documents.name,
 				storageKey: documents.storageKey,
-				costItemId: documents.costItemId
+				costItemId: links.costItemId
 			})
 			.from(documents)
-			.where(and(eq(documents.accountId, accountId), inArray(documents.costItemId, group)))
+			.innerJoin(
+				links,
+				and(eq(links.documentId, documents.id), eq(links.accountId, documents.accountId))
+			)
+			.where(and(eq(documents.accountId, accountId), inArray(links.costItemId, group)))
 	);
 	return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1));
 }
@@ -67,7 +73,10 @@ export async function receiptCoverage(
 	const ids = allocableIds(items);
 	const rows = await receiptDocuments(db, accountId, ids);
 	const attached = new Set(rows.map((row) => row.costItemId));
-	return { count: rows.length, missing: ids.filter((id) => !attached.has(id)) };
+	return {
+		count: new Set(rows.map((row) => row.id)).size,
+		missing: ids.filter((id) => !attached.has(id))
+	};
 }
 
 /** A file name for every system: path separators and reserved characters become underscores. */
@@ -123,13 +132,21 @@ export async function receiptPackage(
 
 	const entries: { path: string; storageKey: string }[] = [];
 	const tableRows: string[][] = [];
+	const byItem = Map.groupBy(rows, (row) => row.costItemId);
+	const included = new Map<string, string>();
 	let count = 0;
 	let missing = 0;
 	for (const [index, item] of items.entries()) {
 		const number = String(index + 1).padStart(2, '0');
-		const own = rows.filter((row) => row.costItemId === item.itemId);
+		const own = byItem.get(item.itemId) ?? [];
 		const names: string[] = [];
 		for (const [position, document] of own.entries()) {
+			const first = included.get(document.id);
+			if (first) {
+				names.push(`${document.name} (siehe Beleg ${first})`);
+				continue;
+			}
+			included.set(document.id, number);
 			storage ??= await getStorage();
 			if (!(await hasStoredObject(storage, document.storageKey))) {
 				missing++;

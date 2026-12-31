@@ -38,6 +38,7 @@ import { isConflictError } from '../db/errors';
 import { documentResponse } from '../document-response';
 import {
 	documentLinkVersion,
+	MAX_DOCUMENT_ITEMS,
 	MAX_DOCUMENT_CATEGORY,
 	validDocumentCategory
 } from '../../domain/documents';
@@ -301,11 +302,31 @@ const documentLinkFields = {
 	expenseId: { type: 'string', description: 'The expense (Ausgabe) it is the receipt of.' }
 } as const;
 
+const documentWriteFields = {
+	...documentLinkFields,
+	costItemIds: {
+		type: 'array',
+		maxItems: MAX_DOCUMENT_ITEMS,
+		items: { type: 'string', description: 'Cost item ID', maxLength: 64 },
+		description:
+			'All cost items of the same property this document proves. Use instead of costItemId. Repeat the field for multipart uploads.'
+	}
+} as const;
+
 /** The links of a document call; a link left out is null. */
 function documentLinks(input: InputObject): DocumentLinks {
-	return Object.fromEntries(
-		Object.keys(documentLinkFields).map((key) => [key, (input[key] as string | undefined) ?? null])
-	);
+	const ids = input.costItemIds as string[] | undefined;
+	if (ids && input.costItemId) invalid('Pass either "costItemIds" or "costItemId".');
+	if (ids && new Set(ids).size !== ids.length) invalid('Each cost item may appear only once.');
+	return {
+		...(ids && { costItemIds: ids }),
+		...Object.fromEntries(
+			Object.keys(documentLinkFields).map((key) => [
+				key,
+				(input[key] as string | undefined) ?? null
+			])
+		)
+	};
 }
 
 const documentCategoryField = {
@@ -344,6 +365,7 @@ function documentEntry(document: Document) {
 		leaseId: document.leaseId,
 		tenantId: document.tenantId,
 		costItemId: document.costItemId,
+		costItemIds: document.costItemIds,
 		expenseId: document.expenseId,
 		taskId: document.taskId,
 		sharedWithTenant: document.sharedWithTenant
@@ -407,7 +429,7 @@ const uploadDocument: Operation = {
 				'The name shown in the app; the file name if left out. The extension of the file is kept.'
 		},
 		...documentCategoryField,
-		...documentLinkFields,
+		...documentWriteFields,
 		...requestId
 	}),
 	async run({ db, caller, file }, input) {
@@ -1678,7 +1700,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_documents',
 		description:
-			'Lists the documents (Dokumente) of the account, newest first: uploaded files such as a signed lease, an invoice or a letter, with what each belongs to (property, unit, lease, tenant, cost item, expense). unassigned=true lists only the documents linked to nothing yet, e.g. receipts uploaded through the API that still wait to be assigned. The file itself is at GET /api/v1/documents/{id}/file (REST only).',
+			'Lists the documents (Dokumente) of the account, newest first: uploaded files such as a signed lease, an invoice or a letter, with what each belongs to (property, unit, lease, tenant, cost items, expense). costItemIds lists all linked receipts, costItemId is the first. Filter by costItemId to find any matching link. unassigned=true lists only the documents linked to nothing yet, e.g. receipts uploaded through the API that still wait to be assigned. The file itself is at GET /api/v1/documents/{id}/file (REST only).',
 		method: 'GET',
 		path: '/documents',
 		scope: 'read',
@@ -1746,7 +1768,7 @@ export const operations: Operation[] = [
 					description: 'The name shown in the app; the file name if left out.'
 				},
 				...documentCategoryField,
-				...documentLinkFields,
+				...documentWriteFields,
 				...requestId
 			},
 			['fileName', 'mimeType', 'contentBase64']
@@ -1795,7 +1817,7 @@ export const operations: Operation[] = [
 	{
 		name: 'assign_document',
 		description:
-			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg), and optionally its category (Dokumentart). Replaces all links: a link left out is removed, so pass every link the document should keep (see list_documents). Leaving category out keeps the current category; pass clearCategory=true to remove it. A unit or cost item must belong to the given property.',
+			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg), and optionally its category (Dokumentart). Replaces all links: a link left out is removed. Pass all links to keep, including the full costItemIds from list_documents for multiple receipts. Leaving category out keeps the current category; pass clearCategory=true to remove it. A unit or cost item must belong to the given property.',
 		method: 'POST',
 		path: '/documents/{id}/links',
 		scope: 'write',
@@ -1809,7 +1831,7 @@ export const operations: Operation[] = [
 					type: 'boolean',
 					description: 'Remove the document category.'
 				},
-				...documentLinkFields
+				...documentWriteFields
 			},
 			['id']
 		),

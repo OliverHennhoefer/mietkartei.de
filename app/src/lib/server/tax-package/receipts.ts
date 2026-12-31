@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import type { BankBooking } from '../bank/datev';
 import type { Database } from '../db';
 import { documents, expenses } from '../db/schema';
+import { documentItemIds, receiptLinks } from '../document-cost-items';
 import { listExpenses, type ExpenseRow } from '../expenses';
 import { accountPrefix, getStorage, type Storage } from '../storage';
 
@@ -69,6 +70,7 @@ export async function expenseJournal(
 		gte(expenses.date, range.from),
 		lte(expenses.date, range.to)
 	);
+	const links = receiptLinks(db);
 	const [rows, files] = await Promise.all([
 		listExpenses(db, accountId, range),
 		db
@@ -78,7 +80,7 @@ export async function expenseJournal(
 				mimeType: documents.mimeType,
 				key: documents.storageKey,
 				expenseId: documents.expenseId,
-				costItemId: documents.costItemId
+				costItemIds: documentItemIds
 			})
 			.from(documents)
 			.where(
@@ -90,8 +92,12 @@ export async function expenseJournal(
 							db.select({ id: expenses.id }).from(expenses).where(period)
 						),
 						inArray(
-							documents.costItemId,
-							db.select({ id: expenses.costItemId }).from(expenses).where(period)
+							documents.id,
+							db
+								.select({ id: links.documentId })
+								.from(links)
+								.innerJoin(expenses, eq(links.costItemId, expenses.costItemId))
+								.where(and(period, eq(links.accountId, accountId)))
 						)
 					)
 				)
@@ -134,8 +140,7 @@ export async function expenseJournal(
 		}
 		if (file.expenseId)
 			byExpense.set(file.expenseId, [...(byExpense.get(file.expenseId) ?? []), receipt]);
-		if (file.costItemId)
-			byItem.set(file.costItemId, [...(byItem.get(file.costItemId) ?? []), receipt]);
+		for (const id of file.costItemIds) byItem.set(id, [...(byItem.get(id) ?? []), receipt]);
 	}
 	const byId = new Map<string, { booking: BankBooking; line: number }>();
 	bookings.forEach((booking, index) => {
