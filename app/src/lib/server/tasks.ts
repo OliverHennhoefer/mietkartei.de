@@ -18,11 +18,12 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { addMonths, formatDate, today as todayInBerlin, type IsoDate } from '../dates';
 import { beforeInstallation } from '../domain/maintenance';
 import { scopeLabels } from './expenses';
-import { auditEntry, type AuditContext } from './audit';
+import { actorName, auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunkIds, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
+	auditLog,
 	documents,
 	equipment,
 	serviceProviders,
@@ -377,19 +378,48 @@ export async function setTaskExpenses(
 				)
 			)
 	);
+	const currentProvider = sql<
+		string | null
+	>`(select ${tasks.serviceProviderId} from ${tasks} where ${tasks.accountId} = ${context.accountId} and ${tasks.id} = ${task.id})`;
+	const auditId = crypto.randomUUID();
+	const summary = `Ausgaben der Aufgabe ${describe(task)} neu zugeordnet`;
 	await runBatch(db, [
 		...links,
 		guard,
-		...providerOfExpenses(db, context.accountId, task.id, task.serviceProviderId),
-		auditEntry(
-			db,
-			context,
-			'task',
-			task.id,
-			'update',
-			`Ausgaben der Aufgabe ${describe(task)} neu zugeordnet`
+		db
+			.update(expenses)
+			.set({ serviceProviderId: currentProvider })
+			.where(
+				and(
+					eq(expenses.accountId, context.accountId),
+					eq(expenses.taskId, task.id),
+					isNull(expenses.serviceProviderId),
+					sql`${currentProvider} is not null`
+				)
+			),
+		// Audit only if the task still exists when the batch runs (catches concurrent deletion on []).
+		db.insert(auditLog).select(
+			db
+				.select({
+					id: sql<string>`${auditId}`.as('id'),
+					accountId: tasks.accountId,
+					userId: sql<string | null>`${context.userId}`.as('user_id'),
+					actorName: (actorName(context.userId) ?? sql<null>`null`).as('actor_name'),
+					at: sql<Date>`(unixepoch('subsec') * 1000)`.as('created_at'),
+					entity: sql<string>`'task'`.as('entity'),
+					entityId: tasks.id,
+					action: sql<string>`'update'`.as('action'),
+					summary: sql<string>`${summary}`.as('summary')
+				})
+				.from(tasks)
+				.where(and(eq(tasks.accountId, context.accountId), eq(tasks.id, task.id)))
 		)
 	]);
+	const [updated] = await db
+		.select({ id: auditLog.id })
+		.from(auditLog)
+		.where(eq(auditLog.id, auditId));
+	if (!updated) return 'missing';
 	return (await taskExpenses(db, context.accountId, task)).linked;
 }
 

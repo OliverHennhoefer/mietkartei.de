@@ -233,7 +233,7 @@ Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt
 
 `GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
 
-Mit `delete_document` oder `POST /api/v1/documents/{id}/delete` löschst du das Dokument einschließlich seiner Freigaben und Zuordnungen. Das gilt auch für bereits zugeordnete Dokumente. Der zugehörige Vertrag, der Beleg oder die Ausgabe bleibt erhalten. Möchtest du nur Zuordnungen ändern, verwende `assign_document`.
+Mit `delete_document` oder `POST /api/v1/documents/{id}/delete` löschst du das Dokument einschließlich aller Freigaben (auch im Mieterportal) und aller Zuordnungen — auch wenn es an mehreren Betriebskostenbelegen oder einer Hausgeldabrechnung hängt. Die zugehörigen Verträge, Belege oder Ausgaben bleiben erhalten. Übergibst du `onlyCostItemId`, löscht mietkartei das Dokument nur dann, wenn es ausschließlich diesem einen Betriebskostenbeleg zugeordnet ist (andernfalls `409`). Möchtest du das Dokument für andere Belege behalten oder nur Zuordnungen ändern, verwende `assign_document`.
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (auf app.mietkartei.de 1 GB oder 2.000 Dokumente je Konto, selbst gehostet ohne Grenze) mit `403`.
 

@@ -1,10 +1,11 @@
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { addMonths } from '../../dates';
 import { formatCents } from '../../money';
-import { auditEntry, type AuditContext } from '../audit';
+import { actorName, auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { chunkIds, runBatch, selectInChunks } from '../db/batch';
 import {
+	auditLog,
 	bankTransactions,
 	contraAccounts,
 	costItems,
@@ -256,18 +257,33 @@ export async function unlinkPayment(
 		.from(expenses)
 		.where(where);
 	if (!row) return 'missing';
+	const auditId = crypto.randomUUID();
+	const summary = `${expenseSummary(row)} vom Beleg gelöst`;
 	await runBatch(db, [
-		db.update(expenses).set({ costItemId: null }).where(where),
-		auditEntry(
-			db,
-			context,
-			'expense',
-			expenseId,
-			'update',
-			`${expenseSummary(row)} vom Beleg gelöst`
-		)
+		// Record the audit row only if the link still exists when the batch runs.
+		db.insert(auditLog).select(
+			db
+				.select({
+					id: sql<string>`${auditId}`.as('id'),
+					accountId: expenses.accountId,
+					userId: sql<string | null>`${context.userId}`.as('user_id'),
+					actorName: (actorName(context.userId) ?? sql<null>`null`).as('actor_name'),
+					at: sql<Date>`(unixepoch('subsec') * 1000)`.as('created_at'),
+					entity: sql<string>`'expense'`.as('entity'),
+					entityId: expenses.id,
+					action: sql<string>`'update'`.as('action'),
+					summary: sql<string>`${summary}`.as('summary')
+				})
+				.from(expenses)
+				.where(where)
+		),
+		db.update(expenses).set({ costItemId: null }).where(where)
 	]);
-	return 'unlinked';
+	const [unlinked] = await db
+		.select({ id: auditLog.id })
+		.from(auditLog)
+		.where(eq(auditLog.id, auditId));
+	return unlinked ? 'unlinked' : 'missing';
 }
 
 /**
@@ -298,6 +314,20 @@ export async function recordPayment(
 		description: item.description,
 		costItemId: item.id
 	};
+	// Abort the batch if a concurrent edit moved the cost item to another property.
+	const moved = db.insert(costItems).select(
+		db
+			.select()
+			.from(costItems)
+			.where(
+				and(
+					eq(costItems.accountId, accountId),
+					eq(costItems.id, item.id),
+					ne(costItems.propertyId, item.propertyId)
+				)
+			)
+			.limit(1)
+	);
 	// Two agents can pass the preview check together. As in the bank status guard,
 	// copying a matching row onto its own key aborts the whole batch with a conflict.
 	const duplicate = db.insert(expenses).select(
@@ -315,6 +345,7 @@ export async function recordPayment(
 			.limit(1)
 	);
 	await runBatch(db, [
+		moved,
 		...(payment.rejectDuplicate ? [duplicate] : []),
 		db.insert(expenses).values(row),
 		auditEntry(

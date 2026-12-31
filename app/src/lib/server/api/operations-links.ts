@@ -1,8 +1,9 @@
 import { today } from '../../dates';
 import { parseCostItemPayment } from '../../forms/operating-costs';
+import { isConflictError } from '../db/errors';
 import { saveReminder } from '../deadline-reminders';
 import { listDeadlines, occurrence } from '../deadlines';
-import { deleteDocument } from '../documents';
+import { deleteDocument, getDocument } from '../documents';
 import {
 	getCostItem,
 	costItemPayments,
@@ -132,14 +133,38 @@ export const linkOperations: Operation[] = [
 					'possible_duplicate',
 					'Check get_cost_item_payments first. Set confirmDuplicate only for a separate payment.'
 				);
-			const recorded = await recordPayment(
-				db,
-				auditContextOf(caller),
-				item.id,
-				{ ...result.data, rejectDuplicate: !input.confirmDuplicate },
-				expenseId
-			);
-			if (!recorded.ok) notFound('Cost item');
+			try {
+				const recorded = await recordPayment(
+					db,
+					auditContextOf(caller),
+					item.id,
+					{ ...result.data, rejectDuplicate: !input.confirmDuplicate },
+					expenseId
+				);
+				if (!recorded.ok) notFound('Cost item');
+			} catch (error) {
+				if (!isConflictError(error)) throw error;
+				const latest = await getCostItem(db, accountId, item.id);
+				if (!latest) notFound('Cost item');
+				const after = await costItemPayments(db, accountId, latest);
+				const retry = after.payments.find((p) => p.id === expenseId);
+				if (retry) {
+					if (!matches(retry) || retry.fromBank)
+						throw new ApiError(
+							409,
+							'conflict',
+							'The requestId already identifies another payment.'
+						);
+					return { expenseId, ...after };
+				}
+				if (!input.confirmDuplicate && after.payments.some(matches))
+					throw new ApiError(
+						409,
+						'possible_duplicate',
+						'Check get_cost_item_payments first. Set confirmDuplicate only for a separate payment.'
+					);
+				throw error;
+			}
 			return { expenseId, ...(await costItemPayments(db, accountId, item)) };
 		}
 	},
@@ -265,16 +290,40 @@ export const linkOperations: Operation[] = [
 	{
 		name: 'delete_document',
 		description:
-			'Deletes a document and its shares and links as on the Documents page. The linked lease, expense or cost item itself remains. For changing links use assign_document.',
+			'Deletes a document and all of its shares and links across every linked cost item, tenant portal share and association statement, as on the Documents page. The linked lease, expense or cost items remain. Pass onlyCostItemId to delete only when the document belongs exclusively to that cost item; to keep the file for other cost items or change links, use assign_document.',
 		method: 'POST',
 		path: '/documents/{id}/delete',
 		scope: 'write',
 		readOnly: false,
 		destructive: true,
-		input: schema({ id: id('document') }, ['id']),
+		input: schema(
+			{
+				id: id('document'),
+				onlyCostItemId: id(
+					'cost item; refuse deletion if the document is also linked to another cost item or not linked to this one'
+				)
+			},
+			['id']
+		),
 		async run({ db, caller }, input) {
-			if (!(await deleteDocument(db, auditContextOf(caller), String(input.id))))
+			const documentId = String(input.id);
+			const onlyItem = input.onlyCostItemId ? String(input.onlyCostItemId) : undefined;
+			const deleted = await deleteDocument(
+				db,
+				auditContextOf(caller),
+				documentId,
+				onlyItem ? { onlyItem } : undefined
+			);
+			if (!deleted) {
+				if (onlyItem && (await getDocument(db, caller.user.accountId, documentId))) {
+					throw new ApiError(
+						409,
+						'document_shared',
+						'The document is not linked exclusively to that cost item. Use assign_document to remove a single link, or omit onlyCostItemId to delete the file everywhere.'
+					);
+				}
 				notFound('Document');
+			}
 			return { ok: true, id: input.id };
 		}
 	}

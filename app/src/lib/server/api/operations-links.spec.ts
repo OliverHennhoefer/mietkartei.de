@@ -19,7 +19,7 @@ import {
 	listCategories,
 	listKeys
 } from '../operating-costs';
-import { getTask } from '../tasks';
+import { getTask, setTaskExpenses } from '../tasks';
 import {
 	contextA,
 	contextB,
@@ -123,10 +123,22 @@ describe('tasks, expenses and receipt links', () => {
 		expect(results).toContainEqual(
 			expect.objectContaining({
 				status: 'rejected',
-				reason: expect.objectContaining({ status: 409 })
+				reason: expect.objectContaining({ status: 409, code: 'possible_duplicate' })
 			})
 		);
 		expect(await call('get_cost_item_payments', { id })).toMatchObject({ paid: 60000, open: 0 });
+		expect(await db.select().from(expenses)).toHaveLength(1);
+	});
+
+	it('answers overlapping retries with the same requestId idempotently with 200', async () => {
+		const id = await seedCostItem(db, 'a', propertyId);
+		const data = { id, requestId: crypto.randomUUID(), date: today(), amount: 15000 };
+		const [first, second] = await Promise.all([
+			call('record_cost_item_payment', data),
+			call('record_cost_item_payment', data)
+		]);
+		expect(first).toEqual(second);
+		expect(first).toMatchObject({ expenseId: data.requestId, paid: 15000, open: 45000 });
 		expect(await db.select().from(expenses)).toHaveLength(1);
 	});
 
@@ -516,7 +528,9 @@ describe('tasks, expenses and receipt links', () => {
 			{ fuel: null },
 			{ fuel: 'unknown' },
 			{ fuelKwh: -1 },
+			{ fuelKwh: 1_000_000_001 },
 			{ co2Kg: -0.1 },
+			{ co2Kg: 1_000_000_001 },
 			{ co2Cost: 0.11 },
 			{ co2AlreadyDeducted: true },
 			{ co2AlreadyDeducted: true, co2Kg: 3000 }
@@ -565,5 +579,61 @@ describe('tasks, expenses and receipt links', () => {
 		expect(await db.select().from(auditLog).where(eq(auditLog.action, 'delete'))).toHaveLength(2);
 		expect(await db.select().from(expenses)).toMatchObject([{ id: expenseId }]);
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('guards shared multi-item receipts with onlyCostItemId and avoids orphan audits on deleted tasks', async () => {
+		const storage = memoryStorage();
+		const firstItem = await seedCostItem(db, 'a', propertyId, { description: 'Heizung' });
+		const secondItem = await seedCostItem(db, 'a', propertyId, { description: 'Warmwasser' });
+		const shared = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Sammelrechnung.pdf',
+				mimeType: 'application/pdf',
+				bytes: new Uint8Array([37, 80, 68, 70]),
+				links: { costItemIds: [firstItem, secondItem] }
+			},
+			{ storage }
+		);
+		const solo = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Einzelrechnung.pdf',
+				mimeType: 'application/pdf',
+				bytes: new Uint8Array([37, 80, 68, 70]),
+				links: { costItemIds: [firstItem] }
+			},
+			{ storage }
+		);
+		if (!shared.ok || !solo.ok) throw new Error('document setup failed');
+
+		await expect(
+			call('delete_document', { id: shared.id, onlyCostItemId: firstItem })
+		).rejects.toMatchObject({ status: 409, code: 'document_shared' });
+		expect(await getDocument(db, 'a', shared.id)).toBeDefined();
+
+		await expect(
+			call('delete_document', { id: 'missing', onlyCostItemId: firstItem })
+		).rejects.toMatchObject({ status: 404 });
+
+		expect(await call('delete_document', { id: solo.id, onlyCostItemId: firstItem })).toEqual({
+			ok: true,
+			id: solo.id
+		});
+		expect(await getDocument(db, 'a', solo.id)).toBeUndefined();
+
+		expect(await call('delete_document', { id: shared.id })).toEqual({ ok: true, id: shared.id });
+		expect(await getDocument(db, 'a', shared.id)).toBeUndefined();
+
+		// Clearing task expenses while the task is deleted concurrently returns 'missing' with no audit row.
+		await db.insert(tasks).values({ id: 'race-task', accountId: 'a', title: 'Rinne' });
+		const [outcome] = await Promise.all([
+			setTaskExpenses(db, contextA, 'race-task', []),
+			db.delete(tasks).where(eq(tasks.id, 'race-task'))
+		]);
+		expect(outcome).toBe('missing');
+		expect(await db.select().from(auditLog).where(eq(auditLog.entityId, 'race-task'))).toEqual([]);
 	});
 });

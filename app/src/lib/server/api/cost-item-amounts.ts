@@ -4,13 +4,17 @@ import { ApiError } from './errors';
 import { flag, id, integer, MAX_CENTS, number, oneOf } from './fields';
 import { InputError, parseInput, schema, type Field, type InputObject } from './input';
 
+/** Matches FormParser.number so create_cost_item never saves values update_cost_item rejects. */
+const MAX_MEASURE = 1_000_000_000;
+
 /** The same units and limits on create and update. The update form converts co2Cost to euros. */
 export const heatingFields = {
 	fuel: oneOf(fuels, 'Heating costs only: the fuel, for the CO₂ split.'),
-	fuelKwh: number('Heating costs only: fuel used in kWh.', 0),
+	fuelKwh: number('Heating costs only: fuel used in kWh.', 0, MAX_MEASURE),
 	co2Kg: number(
 		'Heating costs only: CO₂ emissions in kg. Estimated from kWh for gas, oil and LPG if omitted.',
-		0
+		0,
+		MAX_MEASURE
 	),
 	co2Cost: integer('Heating costs only: CO₂ cost on the bill in euro cents.', 0, MAX_CENTS),
 	co2AlreadyDeducted: flag(
