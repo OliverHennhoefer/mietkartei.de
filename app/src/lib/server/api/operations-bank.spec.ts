@@ -76,6 +76,103 @@ async function transaction(bankAccountId: string, amount: number, purpose = '') 
 	return id;
 }
 
+describe('rent account assignments', () => {
+	it('shows explicit and effective selections and restores the fallback when an override is cleared', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId);
+		const read = () => run('get_lease_rent_account', { id: leaseId }, reader);
+		expect(await read()).toMatchObject({
+			paymentSource: { kind: 'none' },
+			effectiveBankAccountId: null
+		});
+		const first = await newBank();
+		expect(await read()).toMatchObject({
+			selectedBankAccountId: null,
+			paymentSource: { kind: 'single', bankId: first },
+			recipient: { iban: bank.iban, paymentHolder: bank.holder }
+		});
+		const second = await createBankAccount(db, contextA, {
+			...bank,
+			name: 'Zweitkonto',
+			iban: 'DE89370400440532013000'
+		});
+		if (!second.ok) throw new Error(second.reason);
+		expect(await read()).toMatchObject({
+			paymentSource: { kind: 'unassigned' },
+			recipient: { iban: null }
+		});
+		const property = { id: propertyId, confirm: true };
+		const lease = { id: leaseId, confirm: true };
+		await run('set_property_rent_account', { ...property, bankAccountId: first });
+		expect(await read()).toMatchObject({
+			propertyId,
+			selectedBankAccountId: null,
+			effectiveBankAccountId: first,
+			paymentSource: { kind: 'property' }
+		});
+		expect(
+			await run('set_lease_rent_account', { ...lease, bankAccountId: second.id })
+		).toMatchObject({
+			selectedBankAccountId: second.id,
+			propertyBankAccountId: first,
+			effectiveBankAccountName: 'Zweitkonto',
+			paymentSource: { kind: 'lease', bankId: second.id }
+		});
+		expect(await run('get_property_rent_account', { id: propertyId }, reader)).toMatchObject({
+			selectedBankAccountId: first,
+			effectiveBankAccountId: first
+		});
+		expect(await run('set_lease_rent_account', { ...lease, clear: true })).toMatchObject({
+			selectedBankAccountId: null,
+			effectiveBankAccountId: first
+		});
+		await run('set_property_rent_account', { ...property, clear: true });
+		expect(await read()).toMatchObject({
+			effectiveBankAccountId: null,
+			propertyBankAccountId: null
+		});
+		const entries = await db.select().from(auditLog);
+		expect(
+			entries.filter((event) => event.summary.includes('Mietkonto') && event.action === 'update')
+		).toHaveLength(4);
+	});
+
+	it('requires the owner management grant and a confirmed, unambiguous change in this account', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId);
+		const foreign = await seedUnit(db, 'b');
+		const foreignLease = await seedLease(db, 'b', foreign.unitId);
+		const bankAccountId = await newBank();
+		const foreignBank = await newBank(true);
+		for (const [entity, id, other] of [
+			['property', propertyId, foreign.propertyId],
+			['lease', leaseId, foreignLease]
+		]) {
+			const get = 'get_' + entity + '_rent_account';
+			const set = 'set_' + entity + '_rent_account';
+			const input = { id, bankAccountId, confirm: true };
+			expect(listTools(owner).find((tool) => tool.name === set)?.annotations.destructiveHint).toBe(
+				true
+			);
+			expect(listTools(manager).map((tool) => tool.name)).not.toContain(get);
+			await expect(run(get, { id }, manager)).rejects.toMatchObject({ status: 403 });
+			for (const user of [reader, writer, manager])
+				await expect(run(set, input, user)).rejects.toMatchObject({ status: 403 });
+			await expect(run(set, { ...input, confirm: false })).rejects.toMatchObject({
+				code: 'confirmation_required'
+			});
+			await expect(run(set, { id, confirm: true })).rejects.toMatchObject({ status: 400 });
+			await expect(run(set, { ...input, clear: true })).rejects.toMatchObject({ status: 400 });
+			await expect(run(set, { ...input, bankAccountId: foreignBank })).rejects.toMatchObject({
+				status: 404
+			});
+			await expect(run(set, { ...input, id: other })).rejects.toMatchObject({ status: 404 });
+			await expect(run(get, { id: other })).rejects.toMatchObject({ status: 404 });
+			expect(await run(get, { id })).toMatchObject({ selectedBankAccountId: null });
+		}
+	});
+});
+
 describe('manual bank accounts', () => {
 	it('lets only an owner create a valid account and change its holder or ledger number independently', async () => {
 		expect(listTools(manager).map((t) => t.name)).not.toContain('list_bank_imports');

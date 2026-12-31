@@ -200,6 +200,10 @@ Das Schreiben entspricht dem PDF in der App, einschließlich einer gewählten en
 
 Für Änderungen an manuellen Bankverbindungen und den Import brauchst du als Inhaber das Profil **Lesen und Konto verwalten**. Mit Leserechten kannst du die Vorschau und den Importverlauf prüfen. Als Kontoinhaber kannst du über `list_bank_accounts` die Bankverbindung auswählen oder mit `create_bank_account` eine manuelle Bankverbindung anlegen. Mit `update_bank_account` änderst du den Kontoinhaber oder die DATEV-Kontonummer. Bei eingerichtetem oder begonnenem Bankabruf sind Änderungen und Löschung nur in der App möglich. `delete_bank_account` löscht nach Bestätigung auch die Importliste und alle offenen und ignorierten Umsätze. Solange die Bankverbindung einem Objekt oder Mietvertrag zugeordnet ist oder Umsätze gebucht sind, bleibt sie erhalten.
 
+Mit `get_property_rent_account` und `get_lease_rent_account` prüfst du als Kontoinhaber, welches Mietkonto du ausgewählt hast und welches für neue Briefe und GiroCodes gilt. Die Auswahl im Mietvertrag geht der des Objekts vor. Ohne Auswahl übernimmt mietkartei die einzige Bankverbindung, wenn genau eine vorhanden ist. Bei mehreren Konten musst du eine auswählen. Prüfe auch den Kontoinhaber für die Überweisung.
+
+Mit **Lesen und Konto verwalten** kannst du über `set_property_rent_account` oder `set_lease_rent_account` das Mietkonto ändern. Prüfe vor der Bestätigung Objekt oder Vertrag und die IBAN. Gib dafür die jeweilige `id`, die `bankAccountId` und `confirm=true` an. Mit `clear=true` anstelle der `bankAccountId` hebst du die Auswahl auf. Dann gilt wieder die oben beschriebene Reihenfolge. Bereits erstellte Briefe bleiben unverändert.
+
 Für den [Import eines Kontoauszugs](kontoauszuege-importieren.md) brauchst du eine CSV-Datei oder einen camt.053-Auszug als XML oder ZIP mit höchstens 2 MB und 10.000 Zeilen.
 
 1. Lass dir mit `preview_bank_import` die Vorschau zeigen. Über MCP übergibst du die Bankverbindung als `id`, den Dateinamen als `fileName` und die Datei als `contentBase64`. Über REST sendest du die Datei im Feld `file` als `multipart/form-data` an `POST /api/v1/bank-accounts/{id}/imports/preview`.

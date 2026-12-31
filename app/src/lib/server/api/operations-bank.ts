@@ -4,9 +4,13 @@ import { type ParseResult } from '../../forms/fields';
 import { formatCentsPlain } from '../../money';
 import { createBankAccount, deleteBankAccount, updateBankDetails } from '../bank/accounts';
 import { listBankImports } from '../bank/imports';
+import { assignRentAccount, rentAccounts, resolveRentAccount } from '../bank/rent-account';
 import { matchHandEntry } from '../bank/transactions';
 import { bankConnections } from '../db/schema';
+import { getLease } from '../leases';
+import { getProperty } from '../properties';
 import { ApiError } from './errors';
+import { flag, id } from './fields';
 import { schema, type InputObject } from './input';
 import type { ApiContext, Operation } from './operations';
 import { bankImportOperations } from './operations-bank-imports';
@@ -91,7 +95,91 @@ async function requireManual(context: ApiContext, id: string) {
 		throw new ApiError(409, 'connected', 'Manage an account with a bank connection in the app.');
 }
 
+/** Letters use the main property of a lease. A lease override wins, then the
+ * property's selection, then the only bank account if there is exactly one. */
+async function rentSelection({ db, caller }: ApiContext, entity: 'property' | 'lease', id: string) {
+	const { accountId } = caller.user;
+	const lease = entity === 'lease' ? await getLease(db, accountId, id) : null;
+	const property = entity === 'property' ? await getProperty(db, accountId, id) : lease?.property;
+	if (!property) throw new ApiError(404, 'not_found', 'Property or lease not found.');
+	const banks = await rentAccounts(db, accountId);
+	const { paymentSource, recipient } = resolveRentAccount(
+		banks,
+		property,
+		lease ?? { rentBankAccountId: null }
+	);
+	return {
+		id,
+		propertyId: property.id,
+		selectedBankAccountId: (lease ?? property).rentBankAccountId,
+		propertyBankAccountId: property.rentBankAccountId,
+		effectiveBankAccountId: paymentSource.bankId ?? null,
+		effectiveBankAccountName: banks.find((bank) => bank.id === paymentSource.bankId)?.name ?? null,
+		paymentSource,
+		recipient
+	};
+}
+
+function rentAccountOperations(entity: 'property' | 'lease'): Operation[] {
+	const path =
+		entity === 'property' ? '/properties/{id}/rent-account' : '/leases/{id}/rent-account';
+	const target = { id: id(entity) };
+	const fallback =
+		entity === 'property'
+			? 'Clearing uses the only account if there is exactly one. Lease overrides stay in effect.'
+			: 'Clearing restores the main property’s selection, or the only account if there is exactly one.';
+	return [
+		{
+			name: `get_${entity}_rent_account`,
+			description: `Returns the selected and effective rent account (Mietkonto für Überweisungen) of the ${entity} for new letters and GiroCodes. A missing holder leaves the recipient empty. ${fallback}`,
+			method: 'GET',
+			path,
+			scope: 'read',
+			readOnly: true,
+			input: schema(target, ['id']),
+			run: (context, input) => rentSelection(context, entity, String(input.id))
+		},
+		{
+			name: `set_${entity}_rent_account`,
+			description: `Changes the ${entity}’s rent payment destination for future letters and GiroCodes. Existing letters stay unchanged. Choose bankAccountId or clear=true. ${fallback}`,
+			method: 'POST',
+			path,
+			scope: 'manage',
+			readOnly: false,
+			destructive: true,
+			input: schema(
+				{
+					...target,
+					bankAccountId: bankId,
+					clear: flag('Remove this explicit selection.'),
+					confirm: flag(
+						'True only after the owner has confirmed the new payment destination or clearing it.'
+					)
+				},
+				['id', 'confirm']
+			),
+			async run(context, input) {
+				if (input.confirm !== true)
+					throw new ApiError(
+						400,
+						'confirmation_required',
+						'Confirm the rent account change with the owner first.'
+					);
+				if (Boolean(input.bankAccountId) === Boolean(input.clear))
+					invalid('Pass either bankAccountId or clear=true.');
+				const id = String(input.id);
+				const bank = input.clear ? null : String(input.bankAccountId);
+				if (!(await assignRentAccount(context.db, actor(context), entity, id, bank)))
+					throw new ApiError(404, 'not_found', 'Property, lease or bank account not found.');
+				return rentSelection(context, entity, id);
+			}
+		}
+	];
+}
+
 const ownerOperations: Operation[] = [
+	...rentAccountOperations('property'),
+	...rentAccountOperations('lease'),
 	{
 		name: 'create_bank_account',
 		description:
