@@ -170,8 +170,7 @@ function matches(wanted: string, word: string): boolean {
 export function searchTools(caller: ApiCaller, query: string) {
 	const normalized = query
 		.replace(/\b(anpassen|bearbeiten)\b/gi, 'ändern')
-		.replace(/\bBankregel(n)?\b/gi, 'Zuordnungsregel')
-		.replace(/\bMietänderung\b/gi, 'Miete ändern');
+		.replace(/\bBankregel(n)?\b/gi, 'Zuordnungsregel');
 	const raw = terms(normalized);
 	const folded = terms(foldGerman(normalized));
 	const wanted = raw.map((word, index) => [word, folded[index] ?? word]);
@@ -188,6 +187,8 @@ export function searchTools(caller: ApiCaller, query: string) {
 		.map((operation) => {
 			// A word of the name or German action label counts more than one of the description or fields.
 			const name = expandedTerms(operation.name.replaceAll('_', ' '));
+			// Keep the noun in the query so "Mietänderung löschen" can match its full label.
+			if (operation.name === 'record_rent_change') name.push(...expandedTerms('Mietänderung'));
 			const label = operation.readOnly ? [] : expandedTerms(actionLabelFor(operation.name));
 			const words = expandedTerms(operation.description);
 			const params = expandedTerms(
@@ -246,6 +247,7 @@ export const writeToolLabels: Record<string, string> = {
 	demand_comparative_rent_increase: 'Mieterhöhung auf die Vergleichsmiete verlangen',
 	create_lease: 'Mietvertrag anlegen',
 	update_lease: 'Mietvertrag ändern',
+	delete_lease: 'Mietvertrag löschen',
 	create_expense: 'Ausgabe erfassen',
 	link_expenses_to_cost_item: 'Ausgaben einem Betriebskostenbeleg zuordnen',
 	record_meter_reading: 'Zählerstand erfassen',

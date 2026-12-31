@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { operations } from '../api/operations';
+import { operations, permits } from '../api/operations';
 import type { Database } from '../db';
 import { assistantActions, contraAccounts, tasks } from '../db/schema';
 import { managerA, ownerA, testDatabase } from '../testing';
@@ -13,7 +13,8 @@ import {
 	serializeResult,
 	isParallelSafeCall,
 	runChatTool,
-	searchTools
+	searchTools,
+	writeToolLabels
 } from './tools';
 
 let db: Database;
@@ -41,7 +42,28 @@ describe('chat tools', () => {
 		for (const operation of writeOps) {
 			expect(actionLabelFor(operation.name)).toBeTruthy();
 		}
-		expect(actionLabelFor('delete_lease')).toBe('Löschen (delete_lease)');
+		expect(actionLabelFor('delete_lease_persons')).toBe('Löschen (delete_lease_persons)');
+	});
+
+	it('finds each available write by its German confirmation label', () => {
+		const writer = chatCaller(ownerA, 'write');
+		for (const op of operations) {
+			const label = writeToolLabels[op.name];
+			if (!label || op.readOnly || op.restOnly || op.mcpOnly || !permits(writer, op)) continue;
+			expect(
+				searchTools(writer, label).map((tool) => tool.name),
+				label
+			).toContain(op.name);
+		}
+	});
+
+	it('distinguishes deleting a rent change from recording one or deleting the lease', () => {
+		const writer = chatCaller(ownerA, 'write');
+		const first = (query: string) => searchTools(writer, query)[0]?.name;
+		expect(first('Mietänderung löschen')).toBe('delete_rent_change');
+		expect(first('Bitte die Mietaenderung loeschen')).toBe('delete_rent_change');
+		expect(first('Mietvertrag löschen')).toBe('delete_lease');
+		expect(first('Mietänderung')).toBe('record_rent_change');
 	});
 
 	it('omits search_tools and call_tool in read mode and includes them in write mode', () => {
