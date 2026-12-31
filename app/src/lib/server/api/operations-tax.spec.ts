@@ -51,7 +51,7 @@ describe('tax actions', () => {
 			expect(pageAction).toBeUndefined();
 			expect(actionLabelFor(name)).not.toContain(name);
 			expect(tools.find((tool) => tool.name === name)).toMatchObject({
-				annotations: { readOnlyHint: false, destructiveHint: name !== 'save_self_use' }
+				annotations: { readOnlyHint: false, destructiveHint: true }
 			});
 			for (const scope of ['read', 'finance', 'capture', 'manage', 'export'] as const) {
 				await expect(call(name, { id }, { ...manager, scope, user: ownerA })).rejects.toMatchObject(
@@ -212,6 +212,15 @@ describe('tax actions', () => {
 		await expect(call('set_tax_treatment', { ...data, sourceId: empty.id })).rejects.toMatchObject({
 			status: 400
 		});
+		await expect(
+			call('set_tax_treatment', {
+				id,
+				year,
+				sourceId: empty.id,
+				kind: 'withdrawal',
+				rentalShare: 75
+			})
+		).rejects.toMatchObject({ message: expect.stringContaining('Vermietungsanteil') });
 		await expect(
 			call('set_tax_treatment', { ...data, id: (await seedUnit(db, 'a')).propertyId })
 		).rejects.toMatchObject({ status: 404 });

@@ -162,6 +162,7 @@ export const taxOperations: Operation[] = [
 		path: path + '/self-use',
 		scope: 'write',
 		readOnly: false,
+		destructive: true,
 		input: schema(
 			{
 				id: property,
@@ -321,7 +322,9 @@ export const taxOperations: Operation[] = [
 				throw new ApiError(
 					400,
 					'refused',
-					'Nur positive Erhaltungsaufwendungen lassen sich verteilen.'
+					data.maintenanceYears
+						? 'Nur positive Erhaltungsaufwendungen lassen sich verteilen.'
+						: 'Für diesen Eintrag lässt sich kein Vermietungsanteil festlegen.'
 				);
 			return { ok: true };
 		}
