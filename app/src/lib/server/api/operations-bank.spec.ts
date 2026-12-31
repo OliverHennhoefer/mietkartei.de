@@ -1,0 +1,398 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { toBase64 } from '../../encoding';
+import { MAX_IMPORT_BYTES, MAX_IMPORT_ROWS } from '../../forms/bank';
+import type { ApiCaller } from '../api-keys';
+import { createBankAccount, deleteBankAccount, updateBankDetails } from '../bank/accounts';
+import { createRule } from '../bank/rules';
+import type { Database } from '../db';
+import {
+	auditLog,
+	bankAccounts,
+	bankConnections,
+	bankImports,
+	bankTransactions,
+	expenses,
+	payments,
+	properties
+} from '../db/schema';
+import {
+	contextA,
+	contextB,
+	managerA,
+	ownerA,
+	seedLease,
+	seedUnit,
+	testDatabase
+} from '../testing';
+import { handleMessage, listTools } from './mcp';
+import { operationByName } from './operations';
+import { runOperation } from './request';
+
+let db: Database;
+const owner: ApiCaller = { user: ownerA, scope: 'write', keyId: 'owner' };
+const reader: ApiCaller = { ...owner, scope: 'read' };
+const manager: ApiCaller = { ...owner, user: managerA, scope: 'write' };
+const account = { name: 'Mietkonto', iban: 'DE02120300000000202051', holder: 'Erika' };
+const bank = { ...account, bic: null };
+const run = (name: string, input: Record<string, unknown> = {}, caller = owner) =>
+	runOperation(db, caller, operationByName.get(name)!, input);
+
+beforeEach(async () => {
+	db = await testDatabase();
+});
+
+async function newBank(other = false) {
+	const result = await createBankAccount(db, other ? contextB : contextA, bank);
+	if (!result.ok) throw new Error(result.reason);
+	return result.id;
+}
+
+async function newLease(other = false) {
+	const id = other ? 'b' : 'a';
+	const unit = await seedUnit(db, id);
+	return seedLease(db, id, unit.unitId);
+}
+
+async function transaction(bankAccountId: string, amount: number, purpose = '') {
+	const id = crypto.randomUUID();
+	await db.insert(bankTransactions).values({
+		id,
+		accountId: 'a',
+		bankAccountId,
+		amount,
+		purpose,
+		bookingDate: '2026-10-01',
+		fingerprint: id
+	});
+	return id;
+}
+
+describe('manual bank accounts', () => {
+	it('lets only an owner create a valid account and change its holder or ledger number independently', async () => {
+		for (const user of [reader, manager]) {
+			await expect(run('create_bank_account', account, user)).rejects.toMatchObject({
+				status: 403
+			});
+		}
+		await expect(run('create_bank_account', { ...account, iban: 'invalid' })).rejects.toMatchObject(
+			{ status: 400 }
+		);
+		const { id } = (await run('create_bank_account', { ...account, ledgerNumber: '1200' })) as {
+			id: string;
+		};
+		await expect(run('create_bank_account', account)).rejects.toMatchObject({
+			status: 409,
+			code: 'duplicate'
+		});
+		await expect(run('update_bank_account', { id })).rejects.toMatchObject({ status: 400 });
+		await expect(
+			run('update_bank_account', { id, ledgerNumber: '1000', clearLedgerNumber: true })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			run('update_bank_account', { id, iban: 'DE89370400440532013000' })
+		).rejects.toMatchObject({ status: 400 });
+		expect(await run('update_bank_account', { id, holder: 'Anna' })).toEqual({ id, updated: true });
+		expect(await run('list_bank_accounts')).toMatchObject([
+			{ ...account, id, holder: 'Anna', ledgerNumber: '1200', bic: expect.any(String) }
+		]);
+		await run('update_bank_account', { id, clearLedgerNumber: true });
+		expect(await run('list_bank_accounts')).toMatchObject([{ holder: 'Anna', ledgerNumber: null }]);
+		await expect(run('delete_bank_account', { id, confirm: false })).rejects.toMatchObject({
+			status: 400
+		});
+		expect(await run('delete_bank_account', { id, confirm: true })).toEqual({ id, deleted: true });
+		expect(await run('list_bank_accounts')).toEqual([]);
+		expect(await db.select().from(auditLog)).toMatchObject([
+			{ action: 'create' },
+			{ action: 'update' },
+			{ action: 'update' },
+			{ action: 'delete' }
+		]);
+	});
+
+	it('leaves other accounts, assigned accounts and pending bank connections alone', async () => {
+		const id = await newBank();
+		const foreign = await newBank(true);
+		const update = (id: string) => run('update_bank_account', { id, holder: 'Anna' });
+		const remove = (id: string) => run('delete_bank_account', { id, confirm: true });
+		await expect(update(foreign)).rejects.toMatchObject({ status: 404 });
+		await expect(remove(foreign)).rejects.toMatchObject({ status: 404 });
+		const { propertyId } = await seedUnit(db, 'a');
+		await db.update(properties).set({ rentBankAccountId: id }).where(eq(properties.id, propertyId));
+		await expect(remove(id)).rejects.toMatchObject({ code: 'assigned' });
+		await db
+			.update(properties)
+			.set({ rentBankAccountId: null })
+			.where(eq(properties.id, propertyId));
+		await db.insert(bankConnections).values({
+			accountId: 'a',
+			bankAccountId: id,
+			aspspName: 'Bank',
+			aspspCountry: 'DE',
+			state: 'pending'
+		});
+		await expect(update(id)).rejects.toMatchObject({ code: 'connected' });
+		await expect(remove(id)).rejects.toMatchObject({ code: 'connected' });
+		// If a connection starts after the API check the batch still rolls back.
+		await expect(
+			updateBankDetails(db, contextA, id, { holder: 'Anna' }, { manualOnly: true })
+		).rejects.toThrow();
+		await expect(deleteBankAccount(db, contextA, id, { manualOnly: true })).rejects.toThrow();
+		expect(await db.select().from(bankAccounts)).toMatchObject([account, account]);
+		expect(await db.select().from(bankConnections)).toMatchObject([{ state: 'pending' }]);
+	});
+});
+
+describe('bank import', () => {
+	const csv =
+		'Datum;Name;Verwendungszweck;Betrag\n01.10.2026;Erika;Miete;850,00\n02.10.2026;Bank;Gebühren;-1,00';
+	const file = (id: string, text = csv) => ({
+		id,
+		fileName: 'Oktober.csv',
+		contentBase64: toBase64(new TextEncoder().encode(text))
+	});
+
+	it('reviews the whole file across MCP pages, then imports only the approved bookings', async () => {
+		const id = await newBank();
+		const input = file(id);
+		const tools = listTools(owner).map((tool) => tool.name);
+		expect(tools).toContain('import_bank_transactions');
+		expect(tools).not.toContain('import_bank_transactions_file');
+		const call = (name: string, args: Record<string, unknown>) =>
+			handleMessage(db, owner, {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name, arguments: args }
+			});
+		const response = (await call('preview_bank_import', { ...input, limit: 1 })) as {
+			result: { structuredContent: { previewVersion: string } };
+		};
+		const preview = response.result.structuredContent;
+		expect(preview).toMatchObject({
+			counts: { total: 2, new: 2 },
+			more: true,
+			rows: [{ row: { amount: 850_00 } }]
+		});
+		expect(JSON.stringify(preview)).not.toContain('fingerprint');
+		const { previewVersion } = preview;
+		expect(await run('preview_bank_import', { ...input, offset: 1, limit: 1 })).toMatchObject({
+			previewVersion,
+			more: false,
+			rows: [{ row: { amount: -1_00 } }]
+		});
+		const approval = { ...input, previewVersion, confirm: true };
+		const commit = (changes: Record<string, unknown>) =>
+			run('import_bank_transactions', { ...approval, ...changes });
+		await expect(commit({ previewVersion: undefined })).rejects.toMatchObject({ status: 400 });
+		await expect(commit({ confirm: false })).rejects.toMatchObject({ status: 400 });
+		await expect(commit({ fileName: 'other.csv' })).rejects.toMatchObject({
+			code: 'stale_preview'
+		});
+		await expect(commit(file(id, csv.replace('-1,00', '-2,00')))).rejects.toMatchObject({
+			code: 'stale_preview'
+		});
+		// A new automatic booking needs fresh approval even for an identical file.
+		const leaseId = await newLease();
+		await createRule(db, contextA, {
+			name: 'Miete',
+			leaseId,
+			contraAccountId: null,
+			direction: 'incoming',
+			field: 'purpose',
+			pattern: 'Miete',
+			confirmed: true
+		});
+		await expect(commit({})).rejects.toMatchObject({ code: 'stale_preview' });
+		expect(await run('list_bank_imports')).toEqual([]);
+		expect(await db.select().from(bankTransactions)).toEqual([]);
+		const updated = (await run('preview_bank_import', input)) as { previewVersion: string };
+		expect(updated).toMatchObject({
+			counts: { rules: 1 },
+			rows: [{ leaseId, status: 'rule' }, { status: 'new' }]
+		});
+		const confirmed = { ...approval, previewVersion: updated.previewVersion };
+		expect(await call('import_bank_transactions', confirmed)).toMatchObject({
+			result: { structuredContent: { imported: 2, assigned: 1 } }
+		});
+		expect(await db.select().from(payments)).toMatchObject([{ leaseId, amount: 850_00 }]);
+		await expect(commit(confirmed)).rejects.toMatchObject({ code: 'stale_preview' });
+		expect(await run('preview_bank_import', input)).toMatchObject({ counts: { duplicates: 2 } });
+		expect(await run('list_bank_imports', { bankAccountId: id })).toMatchObject([
+			{ bankAccountId: id, fileName: input.fileName, importedCount: 2, importedBy: ownerA.id }
+		]);
+	});
+
+	it('asks for unknown generic headers, validates mappings and keeps history scoped and paged', async () => {
+		const id = await newBank();
+		const input = file(id, 'Datum;Wert;Text\n01.10.2026;850,00;Miete');
+		expect(await run('preview_bank_import', input)).toMatchObject({
+			columns: ['Datum', 'Wert', 'Text'],
+			mappingError: expect.any(String),
+			previewVersion: null
+		});
+		await expect(
+			run('import_bank_transactions', { ...input, previewVersion: 'invalid', confirm: true })
+		).rejects.toMatchObject({ status: 400 });
+		const mapped = { ...input, bookingDate: 'Datum', amount: 'Wert', purpose: 'Text' };
+		await expect(
+			run('preview_bank_import', { ...mapped, purpose: 'unknown' })
+		).rejects.toMatchObject({ status: 400 });
+		const preview = (await run('preview_bank_import', mapped)) as { previewVersion: string };
+		expect(preview).toMatchObject({ rows: [{ row: { amount: 850_00, purpose: 'Miete' } }] });
+		const approved = { ...mapped, previewVersion: preview.previewVersion, confirm: true };
+		await expect(
+			run('import_bank_transactions', { ...approved, purpose: undefined })
+		).rejects.toMatchObject({ code: 'stale_preview' });
+		const result = (await run('import_bank_transactions', approved)) as { importId: string };
+		const other = await newBank(true);
+		const earlier = {
+			fileName: 'September.csv',
+			rowCount: 2,
+			importedCount: 1,
+			duplicateCount: 1,
+			createdAt: new Date(0)
+		};
+		await db.insert(bankImports).values([
+			{ ...earlier, bankAccountId: id, accountId: 'a' },
+			{ ...earlier, bankAccountId: other, accountId: 'b' }
+		]);
+		expect(await run('list_bank_imports', { limit: 1 })).toMatchObject([{ id: result.importId }]);
+		expect(await run('list_bank_imports', { offset: 1 })).toMatchObject([
+			{ fileName: earlier.fileName }
+		]);
+		expect(await run('list_bank_imports', { bankAccountId: other })).toEqual([]);
+		await run('delete_bank_account', { id, confirm: true });
+		expect(await run('list_bank_imports')).toEqual([]);
+		expect(await db.select().from(bankTransactions)).toEqual([]);
+	});
+
+	it('checks owner, account, file size, row count and encoding before import', async () => {
+		const id = await newBank();
+		const input = file(id);
+		await expect(run('list_bank_imports', {}, manager)).rejects.toMatchObject({ status: 403 });
+		await expect(run('preview_bank_import', input, manager)).rejects.toMatchObject({ status: 403 });
+		await expect(run('preview_bank_import', file(await newBank(true)))).rejects.toMatchObject({
+			status: 404
+		});
+		await expect(
+			run('import_bank_transactions', { ...input, confirm: true, previewVersion: 'x' }, reader)
+		).rejects.toMatchObject({ status: 403 });
+		await expect(
+			run('preview_bank_import', { ...input, contentBase64: '%bad' })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(run('preview_bank_import', file(id, 'not a CSV'))).rejects.toMatchObject({
+			status: 400
+		});
+		await expect(
+			run(
+				'preview_bank_import',
+				file(id, 'Datum;Betrag\n' + '01.10.2026;1,00\n'.repeat(MAX_IMPORT_ROWS + 1))
+			)
+		).rejects.toMatchObject({ status: 400 });
+		const preview = (file: File) =>
+			runOperation(db, owner, operationByName.get('preview_bank_import_file')!, { id }, true, file);
+		await expect(preview(new File(['x'], ''))).rejects.toMatchObject({ status: 400 });
+		await expect(preview(new File([], 'empty.csv'))).rejects.toMatchObject({ status: 400 });
+		await expect(
+			preview(new File([new Uint8Array(MAX_IMPORT_BYTES + 1)], 'big.csv'))
+		).rejects.toMatchObject({ status: 413 });
+	});
+});
+
+describe('bank transaction assignment', () => {
+	it('splits the signed amount across two distinct leases with one explicit period or FIFO', async () => {
+		const accountId = await newBank();
+		const id = await transaction(accountId, 900_00, 'Miete Januar 2020');
+		const leaseId = await newLease();
+		const splitLeaseId = await newLease();
+		const input = {
+			id,
+			leaseId,
+			splitLeaseId,
+			amount: 800_00,
+			splitAmount: 100_00,
+			rentPeriod: '2026-10'
+		};
+		const assign = (changes: Record<string, unknown>) =>
+			run('assign_bank_transaction', { ...input, ...changes });
+		for (const changes of [
+			{ splitLeaseId: leaseId },
+			{ splitLeaseId: undefined },
+			{ amount: undefined },
+			{ splitAmount: 99_99 },
+			{ rentPeriod: '2026-13' },
+			{ rentPeriod: '2020-01' },
+			{ target: 'deposit', rentPeriod: undefined }
+		]) {
+			await expect(assign(changes)).rejects.toMatchObject({ status: 400 });
+		}
+		await expect(assign({ splitLeaseId: await newLease(true) })).rejects.toMatchObject({
+			status: 404
+		});
+		expect(await db.select().from(payments)).toEqual([]);
+		expect(await assign({})).toEqual({ id, status: 'matched' });
+		const refund = await transaction(accountId, -900_00);
+		await expect(assign({ id: refund })).rejects.toMatchObject({ status: 400 });
+		await assign({ id: refund, rentPeriod: undefined });
+		const fifo = await transaction(accountId, 100_00, 'Miete Januar 2020');
+		await run('assign_bank_transaction', { id: fifo, leaseId, rentPeriod: 'fifo' });
+		expect(await db.select().from(payments)).toMatchObject([
+			{ bankTransactionId: id, leaseId, amount: 800_00, rentPeriod: '2026-10' },
+			{ bankTransactionId: id, leaseId: splitLeaseId, amount: 100_00, rentPeriod: '2026-10' },
+			{ bankTransactionId: refund, leaseId, amount: -800_00, rentPeriod: null },
+			{ bankTransactionId: refund, leaseId: splitLeaseId, amount: -100_00, rentPeriod: null },
+			{ bankTransactionId: fifo, leaseId, amount: 100_00, rentPeriod: null }
+		]);
+		await expect(
+			run('delete_bank_account', { id: accountId, confirm: true })
+		).rejects.toMatchObject({ code: 'in_use' });
+	});
+
+	it('never matches a manual expense twice, even when two open transactions compete for it', async () => {
+		const accountId = await newBank();
+		const first = await transaction(accountId, -210_00);
+		const second = await transaction(accountId, -210_00);
+		const entry = {
+			accountId: 'a',
+			date: '2026-09-29',
+			amount: 210_00,
+			category: 'operating_costs',
+			description: 'Grundsteuer'
+		} as const;
+		await db.insert(expenses).values([
+			{ ...entry, id: 'tax' },
+			{ ...entry, id: 'wrong', amount: 1 },
+			{ ...entry, id: 'foreign', accountId: 'b' }
+		]);
+		const match = (id: string, expenseId = 'tax') =>
+			run('match_bank_transaction', { id, expenseId });
+		await expect(match('absent')).rejects.toMatchObject({ status: 404 });
+		await expect(match(first, 'foreign')).rejects.toMatchObject({ status: 404 });
+		await expect(match(first, 'wrong')).rejects.toMatchObject({ status: 404 });
+		const results = await Promise.allSettled([match(first), match(second)]);
+		expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+		expect(results).toContainEqual(
+			expect.objectContaining({
+				status: 'rejected',
+				reason: expect.objectContaining({ status: 404 })
+			})
+		);
+		const [matched] = await db
+			.select()
+			.from(bankTransactions)
+			.where(eq(bankTransactions.status, 'matched'));
+		expect(
+			await db.select().from(bankTransactions).where(eq(bankTransactions.status, 'unmatched'))
+		).toHaveLength(1);
+		expect(await db.select().from(expenses).where(eq(expenses.id, 'tax'))).toMatchObject([
+			{ bankTransactionId: matched.id, date: matched.bookingDate, enteredByHand: true }
+		]);
+		await expect(match(matched.id)).rejects.toMatchObject({ status: 409 });
+		await run('undo_bank_transaction', { id: matched.id });
+		expect(await db.select().from(expenses).where(eq(expenses.id, 'tax'))).toMatchObject([
+			{ bankTransactionId: null }
+		]);
+	});
+});

@@ -219,7 +219,11 @@ export const writeToolLabels: Record<string, string> = {
 	create_expense: 'Ausgabe erfassen',
 	link_expenses_to_cost_item: 'Ausgaben einem Betriebskostenbeleg zuordnen',
 	record_meter_reading: 'Zählerstand erfassen',
-	assign_bank_transaction: 'Bankumsatz einem Mietvertrag zuordnen',
+	create_bank_account: 'Bankverbindung anlegen',
+	update_bank_account: 'Bankverbindung ändern',
+	delete_bank_account: 'Bankverbindung mit offenen und ignorierten Umsätzen löschen',
+	match_bank_transaction: 'Bankumsatz mit erfasster Ausgabe verbinden',
+	assign_bank_transaction: 'Bankumsatz einem oder zwei Mietverträgen zuordnen',
 	assign_bank_transaction_as_expense: 'Bankumsatz als Ausgabe verbuchen',
 	assign_bank_transaction_as_other: 'Bankumsatz als sonstige Buchung verbuchen',
 	assign_document: 'Dokumentzuordnungen ersetzen'

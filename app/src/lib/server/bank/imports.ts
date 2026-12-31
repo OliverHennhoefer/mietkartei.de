@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
 	applyRules,
 	fingerprintRows,
@@ -7,6 +7,7 @@ import {
 	type RowResult
 } from '../../domain/bank-matching';
 import { formatDate } from '../../dates';
+import { sha256Hex } from '../../encoding';
 import { pluralize } from '../../format';
 import { formatCents } from '../../money';
 import { actorName, auditEntry, type AuditContext } from '../audit';
@@ -65,7 +66,27 @@ export type ImportCounts = {
 	invalid: number;
 };
 
-export type ImportPreview = { rows: PreviewRow[]; counts: ImportCounts };
+export type ImportPreview = { rows: PreviewRow[]; counts: ImportCounts; previewVersion?: string };
+
+/** The import log stores counts and file names, never file contents. */
+export async function listBankImports(
+	db: Database,
+	accountId: string,
+	filter: { bankAccountId?: string; limit: number; offset: number }
+) {
+	return db
+		.select()
+		.from(bankImports)
+		.where(
+			and(
+				eq(bankImports.accountId, accountId),
+				filter.bankAccountId ? eq(bankImports.bankAccountId, filter.bankAccountId) : undefined
+			)
+		)
+		.orderBy(desc(bankImports.createdAt), desc(bankImports.id))
+		.limit(filter.limit)
+		.offset(filter.offset);
+}
 
 type AnalyzedRow = PreviewRow & {
 	fingerprinted: FingerprintedRow | null;
@@ -213,12 +234,40 @@ function countRows(rows: readonly PreviewRow[]): ImportCounts {
 	return counts;
 }
 
+export class StaleBankPreview extends Error {}
+
+/** Bind the reviewed file and column choices to every row, including those outside the
+ * preview page. A changed rule, payment split or duplicate must be reviewed again. */
+function importVersion(
+	accountId: string,
+	bankAccountId: string,
+	sourceHash: string,
+	analysis: NonNullable<Awaited<ReturnType<typeof analyze>>>
+) {
+	const rows = analysis.analyzed.map((entry) => [
+		entry.status,
+		entry.reason,
+		entry.fingerprinted?.fingerprint,
+		entry.targetLabel,
+		entry.leaseId,
+		analysis.rentByRow.get(entry.index),
+		entry.contraAccountId,
+		entry.contraAccount?.kind,
+		entry.contraAccount?.expenseCategory,
+		entry.contraAccount?.propertyId
+	]);
+	return sha256Hex(JSON.stringify([accountId, bankAccountId, sourceHash, rows]));
+}
+
+type Approval = { sourceHash: string; previewVersion: string };
+
 /** What the import would do; undefined when the bank account is not in the account. */
 export async function previewImport(
 	db: Database,
 	accountId: string,
 	bankAccountId: string,
-	results: RowResult[]
+	results: RowResult[],
+	sourceHash?: string
 ): Promise<ImportPreview | undefined> {
 	const analysis = await analyze(db, accountId, bankAccountId, results);
 	if (!analysis) return undefined;
@@ -228,7 +277,13 @@ export async function previewImport(
 		void __;
 		return row;
 	});
-	return { rows, counts: countRows(rows) };
+	return {
+		rows,
+		counts: countRows(rows),
+		...(sourceHash && {
+			previewVersion: await importVersion(accountId, bankAccountId, sourceHash, analysis)
+		})
+	};
 }
 
 export type ImportResult = ImportCounts & { importId: string; imported: number; assigned: number };
@@ -247,11 +302,12 @@ export async function commitImport(
 	context: AuditContext,
 	bankAccountId: string,
 	fileName: string,
-	results: RowResult[]
+	results: RowResult[],
+	approval?: Approval
 ): Promise<ImportResult | undefined> {
-	const first = await commitOnce(db, context, bankAccountId, fileName, results);
+	const first = await commitOnce(db, context, bankAccountId, fileName, results, approval);
 	if (first !== 'conflict') return first;
-	const second = await commitOnce(db, context, bankAccountId, fileName, results);
+	const second = await commitOnce(db, context, bankAccountId, fileName, results, approval);
 	if (second === 'conflict') throw new Error('bank import conflicted twice');
 	return second;
 }
@@ -261,11 +317,19 @@ async function commitOnce(
 	context: AuditContext,
 	bankAccountId: string,
 	fileName: string,
-	results: RowResult[]
+	results: RowResult[],
+	approval?: Approval
 ): Promise<ImportResult | undefined | 'conflict'> {
 	const { accountId } = context;
 	const analysis = await analyze(db, accountId, bankAccountId, results);
 	if (!analysis) return undefined;
+	if (
+		approval &&
+		approval.previewVersion !==
+			(await importVersion(accountId, bankAccountId, approval.sourceHash, analysis))
+	) {
+		throw new StaleBankPreview();
+	}
 	const { analyzed, rentByRow } = analysis;
 	const counts = countRows(analyzed);
 	const importId = crypto.randomUUID();

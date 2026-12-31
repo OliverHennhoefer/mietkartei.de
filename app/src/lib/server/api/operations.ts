@@ -103,6 +103,7 @@ import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
 import { analysisOperations } from './operations-analysis';
+import { bankOperations, leaseAssignment, leaseAssignmentFields } from './operations-bank';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
@@ -119,7 +120,7 @@ export { permits } from './permissions';
 export type ApiContext = {
 	db: Database;
 	caller: ApiCaller;
-	/** The uploaded file of a multipart call (upload_document). */
+	/** The uploaded document or bank statement of a multipart call. */
 	file?: File;
 	/** The app's own origin, e.g. https://app.mietkartei.de. */
 	origin: string;
@@ -1497,7 +1498,7 @@ export const operations: Operation[] = [
 	{
 		name: 'assign_bank_transaction',
 		description:
-			'Assigns an open bank transaction in full to one lease: as rent (target "rent", the default: a payment on the Mietkonto) or as a Kaution movement (target "deposit"). Rent is booked to the Gegenkonten of the lease\'s property, split into Kaltmiete and Nebenkosten when the landlord keeps both. Remembers the payer for the next import, as an assignment on the page does. Split payments are assigned in the app.',
+			'Assigns an open transaction to rent (default, one or two leases) or a deposit (one lease only). For two leases, pass splitLeaseId and both shares in positive cents. Rent follows the property’s Gegenkonten for Kaltmiete and Nebenkosten. A single incoming rent can remember the payer for future imports.',
 		method: 'POST',
 		path: '/bank-transactions/{id}/assign',
 		scope: 'write',
@@ -1506,6 +1507,7 @@ export const operations: Operation[] = [
 			{
 				id: id('bank transaction'),
 				leaseId: id('lease'),
+				...leaseAssignmentFields,
 				target: {
 					type: 'string',
 					enum: ['rent', 'deposit'],
@@ -1518,10 +1520,12 @@ export const operations: Operation[] = [
 			const { accountId } = caller.user;
 			const transaction = await getTransaction(db, accountId, String(input.id));
 			if (!transaction) notFound('Bank transaction');
-			const outcome = await assignTransaction(db, auditContextOf(caller), transaction.id, {
-				target: (input.target as 'rent' | 'deposit' | undefined) ?? 'rent',
-				parts: [{ leaseId: String(input.leaseId), amount: transaction.amount }]
-			});
+			const outcome = await assignTransaction(
+				db,
+				auditContextOf(caller),
+				transaction.id,
+				leaseAssignment(input, transaction.amount)
+			);
 			return assignmentResult(outcome, transaction.id);
 		}
 	},
@@ -1831,6 +1835,7 @@ export const operations: Operation[] = [
 		}
 	},
 	...readOperations,
+	...bankOperations,
 	...analysisOperations,
 	...settingsOperations,
 	...recordOperations,
