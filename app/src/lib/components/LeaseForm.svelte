@@ -126,6 +126,7 @@
 	// The index section shows while the rent model is an indexed rent.
 	// svelte-ignore state_referenced_locally
 	let rentModel = $state(values.rentModel || 'fixed');
+	let leaseKind = $state(untrack(() => values.kind || 'residential'));
 	// Follows the select, so the heating prepayment field disappears for a tenant's own contract.
 	// svelte-ignore state_referenced_locally
 	let heatingCostModel = $state((values.heatingCostModel || 'prepayment') as HeatingCostModel);
@@ -292,9 +293,9 @@
 			error={errors.kind}
 			hint="Vorbelegt mit Wohnraum; für einen Stellplatz oder ein Gewerbe bitte anpassen. Die Regeln zu Kaution, Staffel und Index gelten nur für Wohnraum, die Kündigungsfristen richten sich nach der Art."
 		>
-			<select name="kind" aria-invalid={invalid('kind')} required>
+			<select name="kind" bind:value={leaseKind} aria-invalid={invalid('kind')} required>
 				{#each leaseKinds as kind (kind)}
-					<option value={kind} selected={(values.kind || 'residential') === kind}>
+					<option value={kind}>
 						{leaseKindLabels[kind]}
 					</option>
 				{/each}
@@ -546,6 +547,20 @@
 					aria-invalid={invalid('indexBaseYear')}
 				/>
 			</Field>
+			{#if leaseKind === 'residential'}
+				<Field
+					label="Mindeststeigerung in % (optional)"
+					error={errors.indexThresholdPercent}
+					hint="Ab dieser Steigerung des Verbraucherpreisindex erinnert dich mietkartei nach der Wartefrist, z. B. ab 2,5 %. Leer lassen für die Erinnerung zum frühestmöglichen Termin."
+				>
+					<input
+						name="indexThresholdPercent"
+						defaultValue={values.indexThresholdPercent ?? ''}
+						inputmode="decimal"
+						aria-invalid={invalid('indexThresholdPercent')}
+					/>
+				</Field>
+			{/if}
 		</FormSection>
 	{/if}
 

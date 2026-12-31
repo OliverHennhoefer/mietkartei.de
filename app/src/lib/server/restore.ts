@@ -1,12 +1,13 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { validAgreements } from '../domain/instalments';
+import { parseIndexThreshold } from '../domain/index-rent';
 import { monthlyInterest } from '../domain/loans';
 import { addMonths, isIsoDate, isIsoMonth, today } from '../dates';
 import { calibrationYearError } from '../domain/meter-calibration';
 import { canSpread } from '../domain/tax-allocation';
 import { cappingPercents } from '../domain/comparative-rent';
-import { storedMimeType } from '../domain/documents';
+import { storedMimeType, validDocumentCategory } from '../domain/documents';
 import { FULL_SHARE, MAX_OWNERS } from '../domain/ownership';
 import { validDraft } from '../domain/receipt-draft';
 import { auditEntry, type AuditContext } from './audit';
@@ -230,6 +231,7 @@ function fits(key: string, column: SQLiteColumn, value: unknown): boolean {
 			return typeof value === 'object';
 		case 'SQLiteText':
 			if (typeof value !== 'string') return false;
+			if (column === documents.category) return validDocumentCategory(value);
 			if (column === documents.contentHash) return /^[a-f0-9]{64}$/.test(value);
 			if (column === documents.receiptDraft) return validDraft(value);
 			if (column === documents.invoiceKey) {
@@ -282,6 +284,17 @@ function malformedFields(tables: ExportTables): string[] {
 				malformed.push(`${name}.${key}`);
 			}
 		}
+	}
+	for (const row of tables.leases ?? []) {
+		const threshold = row.indexThresholdPercent;
+		if (
+			threshold != null &&
+			(row.rentModel !== 'indexed' ||
+				row.kind !== 'residential' ||
+				typeof threshold !== 'number' ||
+				parseIndexThreshold(String(threshold)) !== threshold)
+		)
+			malformed.push('leases.indexThresholdPercent');
 	}
 	if (!validAgreements(tables.instalment_agreements ?? [], tables.rent_charges))
 		malformed.push('instalment_agreements.terms');

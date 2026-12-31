@@ -46,6 +46,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		indexBaseMonth: input.indexBaseMonth ?? '',
 		indexBaseValue: input.indexBaseValue === null ? '' : String(input.indexBaseValue),
 		indexBaseYear: input.indexBaseYear,
+		indexThresholdPercent: input.indexThresholdPercent?.toString().replace('.', ',') ?? '',
 		terminatedAt: input.terminatedAt ?? '',
 		terminatedBy: input.terminatedBy ?? '',
 		letterLanguage: input.letterLanguage ?? 'de',

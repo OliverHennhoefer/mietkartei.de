@@ -1,4 +1,5 @@
 import type { IsoDate } from '../dates';
+import { parseIndexThreshold } from '../domain/index-rent';
 import { parseAmount } from '../money';
 import {
 	heatingCostModels,
@@ -154,6 +155,14 @@ export function parseLease(
 		parser.fail('indexBaseYear', 'Bitte gib das Basisjahr mit vier Ziffern an, z. B. 2020.');
 	}
 	const indexed = rentModel === 'indexed';
+	const threshold = parser.raw('indexThresholdPercent');
+	const indexThresholdPercent = parseIndexThreshold(threshold);
+	if (threshold && indexThresholdPercent === null) {
+		parser.fail(
+			'indexThresholdPercent',
+			'Gib die Mindeststeigerung zwischen 0,01 und 100 % mit höchstens zwei Nachkommastellen ein.'
+		);
+	}
 	if (indexed && (indexBaseMonth === null || indexBaseValue === null)) {
 		const message = 'Für eine Indexmiete brauchst du den Basismonat und den Indexwert.';
 		if (indexBaseMonth === null) parser.fail('indexBaseMonth', message);
@@ -196,6 +205,7 @@ export function parseLease(
 		indexBaseMonth: indexed ? indexBaseMonth : null,
 		indexBaseValue: indexed ? indexBaseValue : null,
 		indexBaseYear: indexed ? indexBaseYear : '2020',
+		indexThresholdPercent: indexed && kind === 'residential' ? indexThresholdPercent : null,
 		terminatedAt,
 		terminatedBy,
 		letterLanguage,
@@ -269,6 +279,9 @@ export function parseLeaseEdit(form: FormData, current: LeaseInput): ParseResult
 	}
 	if (current.letterLanguage && !merged.has('letterLanguage')) {
 		merged.set('letterLanguage', current.letterLanguage);
+	}
+	if (current.indexThresholdPercent != null && !merged.has('indexThresholdPercent')) {
+		merged.set('indexThresholdPercent', String(current.indexThresholdPercent));
 	}
 	merged.set('unitId', current.unitId);
 	merged.set('roomId', current.roomId ?? '');

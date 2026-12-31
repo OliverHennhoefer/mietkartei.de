@@ -30,6 +30,7 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `workflows/map.yml`                     | Monthly upload of the street map of Germany to the R2 bucket `mietkartei-map`               |
 | `workflows/selfhost-update.yml`         | Manual update of a self-hosted copy on Cloudflare to the newest release of this repository  |
 | `HOMEPAGE.md`                           | Preview, build and deployment of the homepage                                               |
+| `ARCHITECTURE.md`                       | Structure, runtime behaviour and decisions of the app, after arc42                          |
 | `DOCUMENTATION.md`                      | Preview, build and deployment of the documentation                                          |
 | `DEPLOYMENT.md`                         | Cloudflare access, domains and hosting migration                                            |
 | `MIGRATIONS.md`                         | Data-preserving database migrations, backups and restore                                    |

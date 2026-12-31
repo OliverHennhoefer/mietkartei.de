@@ -261,6 +261,14 @@ describe('delivered statements in the tenant portal', () => {
 		expect(await guest(receipt, undefined, { documentId: second })).toMatchObject({ error: 404 });
 		// Saving the existing assignment in Dokumente keeps the grant.
 		await updateDocumentLinks(db, contextA, documentId, { propertyId, costItemId: itemId });
+		await updateDocumentLinks(
+			db,
+			contextA,
+			documentId,
+			{ propertyId, costItemId: itemId },
+			'Interner Vermerk'
+		);
+		expect(JSON.stringify(await guest(load))).not.toContain('Interner Vermerk');
 		const opened = (await guest(receipt)) as { data: Response };
 		expect(opened.data).toBeInstanceOf(Response);
 		expect(opened.data.headers.get('Cache-Control')).toBe('private, no-store');

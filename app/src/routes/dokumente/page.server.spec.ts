@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { documentLinkVersion } from '#lib/domain/documents.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { storeDocument } from '#lib/server/documents.ts';
+import { getDocument, storeDocument } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
+import { setDocumentShared } from '#lib/server/tenant-portal.ts';
 import {
+	contextA,
 	contextB,
 	memoryStorage,
 	outcome,
@@ -136,6 +139,93 @@ describe('dokumente', () => {
 });
 
 describe('dokumente inbox', () => {
+	it('edits the category independently from the file and its assignment', async () => {
+		await run(actions.upload, { form: { file: pdf('scan.pdf'), category: ' Rechnung ' } });
+		const [scan] = await documents('/dokumente?unassigned=1');
+		expect(scan).toMatchObject({ name: 'scan.pdf', category: 'Rechnung' });
+		const assign = (values: Record<string, string>) =>
+			run(actions.assign, { form: { documentId: scan.id, ...values } });
+		expect(await assign({ category: 'x'.repeat(61), propertyId })).toMatchObject({ fail: 400 });
+		expect(await documents('/dokumente?unassigned=1')).toMatchObject([{ category: 'Rechnung' }]);
+		expect(await assign({ category: ' Anschreiben ' })).toEqual({ redirect: '/dokumente' });
+		expect(await documents('/dokumente?unassigned=1')).toMatchObject([{ category: 'Anschreiben' }]);
+		await assign({ propertyId });
+		expect(await documents()).toMatchObject([{ propertyId, category: 'Anschreiben' }]);
+		await assign({
+			leaseId,
+			propertyId,
+			category: 'Mietvertrag',
+			originalLinks: documentLinkVersion({ propertyId }),
+			originalCategory: 'Anschreiben'
+		});
+		expect(await documents()).toMatchObject([
+			{ name: 'scan.pdf', leaseId, propertyId, category: 'Mietvertrag' }
+		]);
+		await assign({ leaseId, propertyId, category: '' });
+		expect(await documents()).toMatchObject([
+			{ name: 'scan.pdf', leaseId, propertyId, category: null }
+		]);
+	});
+
+	it('keeps a new lease and its portal share when another tab only edits the category', async () => {
+		await run(actions.upload, { form: { file: pdf(), category: 'Scan' } });
+		const [{ id }] = await documents();
+		const opened = {
+			documentId: id,
+			originalLinks: documentLinkVersion({}),
+			originalCategory: 'Scan',
+			category: 'Scan'
+		};
+		expect(await run(actions.assign, { form: { ...opened, leaseId } })).toEqual({
+			redirect: '/dokumente'
+		});
+		expect(await setDocumentShared(db, contextA, leaseId, id, true)).toBe(true);
+
+		// Without the original values a combined edit is ambiguous.
+		expect(
+			await run(actions.assign, { form: { documentId: id, category: 'Mietvertrag' } })
+		).toMatchObject({ fail: 409 });
+		expect(
+			await run(actions.assign, { form: { ...opened, category: 'Mietvertrag', propertyId } })
+		).toMatchObject({ fail: 409 });
+		expect(await getDocument(db, 'a', id)).toMatchObject({
+			leaseId,
+			propertyId: null,
+			sharedWithTenant: true,
+			category: 'Scan'
+		});
+		expect(await run(actions.assign, { form: { ...opened, category: 'Mietvertrag' } })).toEqual({
+			redirect: '/dokumente'
+		});
+		expect(await getDocument(db, 'a', id)).toMatchObject({
+			leaseId,
+			sharedWithTenant: true,
+			category: 'Mietvertrag'
+		});
+	});
+
+	it('keeps a new category on a link-only edit and rejects a competing label', async () => {
+		await run(actions.upload, { form: { file: pdf() } });
+		const [{ id }] = await documents();
+		const opened = {
+			documentId: id,
+			originalLinks: documentLinkVersion({}),
+			originalCategory: '',
+			category: ''
+		};
+		expect(await run(actions.assign, { form: { ...opened, category: 'Vertrag' } })).toEqual({
+			redirect: '/dokumente'
+		});
+		expect(
+			await run(actions.assign, { form: { ...opened, category: 'Beleg', leaseId } })
+		).toMatchObject({ fail: 409 });
+		expect(await getDocument(db, 'a', id)).toMatchObject({ leaseId: null, category: 'Vertrag' });
+		expect(await run(actions.assign, { form: { ...opened, leaseId } })).toEqual({
+			redirect: '/dokumente'
+		});
+		expect(await getDocument(db, 'a', id)).toMatchObject({ leaseId, category: 'Vertrag' });
+	});
+
 	it('shows the documents linked to nothing and assigns one, back to the filtered list', async () => {
 		await run(actions.upload, { form: { file: pdf('Rechnung.pdf') } });
 		await run(actions.upload, { form: { file: pdf(), propertyId } });

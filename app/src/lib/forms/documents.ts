@@ -1,4 +1,9 @@
 import {
+	documentLinkKeys,
+	MAX_DOCUMENT_CATEGORY,
+	validDocumentCategory
+} from '../domain/documents';
+import {
 	MAX_ACCOUNT_DOCUMENT_BYTES,
 	MAX_ACCOUNT_DOCUMENTS,
 	MAX_DOCUMENT_BYTES,
@@ -16,12 +21,27 @@ export type DocumentUploadInput = {
 	file: File;
 	/** The name shown in lists and used as the file name of the download. */
 	name: string;
+	category: string | null;
 	propertyId: string | null;
 	leaseId: string | null;
 	tenantId: string | null;
 };
 
 const MAX_MEGABYTES = Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024);
+
+/** Only an explicitly empty field clears a category. Older assignment forms omit it. */
+export function parseDocumentCategory(form: FormData) {
+	const entry = form.get('category');
+	if (entry === null) return { ok: true, category: undefined } as const;
+	if (typeof entry === 'string') {
+		const category = entry.trim() || null;
+		if (!category || validDocumentCategory(category)) return { ok: true, category } as const;
+	}
+	return {
+		ok: false,
+		message: `Gib die Dokumentart in einer Zeile mit höchstens ${MAX_DOCUMENT_CATEGORY} Zeichen ein.`
+	} as const;
+}
 
 export function parseDocumentUpload(form: FormData): ParseResult<DocumentUploadInput> {
 	const parser = new FormParser<DocumentUploadInput>(form);
@@ -34,10 +54,20 @@ export function parseDocumentUpload(form: FormData): ParseResult<DocumentUploadI
 		file = parser.file('file', { required: true, maxBytes: MAX_DOCUMENT_BYTES });
 	}
 	const name = documentName(parser.optionalText('name', MAX_DOCUMENT_NAME), file?.name ?? '');
+	const result = parseDocumentCategory(form);
+	if (!result.ok) parser.fail('category', result.message);
+	const category = parser.raw('category') || null;
 	const propertyId = parser.id('propertyId', { required: false });
 	const leaseId = parser.id('leaseId', { required: false });
 	const tenantId = parser.id('tenantId', { required: false });
-	return parser.result(() => ({ file: file as File, name, propertyId, leaseId, tenantId }));
+	return parser.result(() => ({
+		file: file as File,
+		name,
+		category,
+		propertyId,
+		leaseId,
+		tenantId
+	}));
 }
 
 /**
@@ -74,15 +104,6 @@ export function documentErrorMessage(
 	return errorMessages[reason];
 }
 
-const linkKeys = [
-	'propertyId',
-	'unitId',
-	'leaseId',
-	'tenantId',
-	'costItemId',
-	'expenseId'
-] as const;
-
 /** An id of a form or query, or undefined when it is empty or overlong. */
 function idOf(value: FormDataEntryValue | null): string | undefined {
 	const id = typeof value === 'string' ? value.trim() : '';
@@ -95,7 +116,7 @@ function idOf(value: FormDataEntryValue | null): string | undefined {
  */
 export function parseDocumentFilter(params: URLSearchParams): DocumentFilter {
 	const filter: DocumentFilter = {};
-	for (const key of linkKeys) {
+	for (const key of documentLinkKeys) {
 		const value = idOf(params.get(key));
 		if (value) filter[key] = value;
 	}
@@ -104,8 +125,8 @@ export function parseDocumentFilter(params: URLSearchParams): DocumentFilter {
 }
 
 /** The links the assign dialog sends; a select left at "Keine Verknüpfung" clears its link. */
-export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId'> {
-	return Object.fromEntries(linkKeys.map((key) => [key, idOf(form.get(key)) ?? null]));
+export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId' | 'equipmentId'> {
+	return Object.fromEntries(documentLinkKeys.map((key) => [key, idOf(form.get(key)) ?? null]));
 }
 
 /** The `documentId` a delete button sends, or undefined when it is missing or malformed. */

@@ -6,6 +6,7 @@ import { formatDate, today } from '#lib/dates.ts';
 import { personName } from '#lib/format.ts';
 import {
 	documentErrorMessage,
+	parseDocumentCategory,
 	parseDocumentId,
 	parseDocumentLinks,
 	parseDocumentUpload,
@@ -34,6 +35,7 @@ import { listTenants } from '#lib/server/tenants.ts';
 export type DocumentRow = DocumentLinkIds & {
 	id: string;
 	name: string;
+	category: string | null;
 	mimeType: string;
 	size: number;
 	createdAt: Date;
@@ -43,6 +45,7 @@ export function documentRow(document: Document): DocumentRow {
 	return {
 		id: document.id,
 		name: document.name,
+		category: document.category,
 		mimeType: document.mimeType,
 		size: document.size,
 		createdAt: document.createdAt,
@@ -146,9 +149,10 @@ export async function uploadDocument(
 	const context = auditContext(locals);
 	const result = parseDocumentUpload(await request.formData());
 	if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
-	const { file, name, ...chosen } = result.data;
+	const { file, name, category, ...chosen } = result.data;
 	const stored = await storeDocument(locals.db, context, {
 		name,
+		category,
 		mimeType: file.type,
 		bytes: new Uint8Array(await file.arrayBuffer()),
 		links: { ...chosen, ...fixed }
@@ -164,7 +168,7 @@ export async function uploadDocument(
 	}
 	if (Object.keys(errors).length === 0) errors.file = message;
 	const values = Object.fromEntries(
-		Object.entries({ name, ...chosen }).map(([key, value]) => [key, value ?? ''])
+		Object.entries({ name, category, ...chosen }).map(([key, value]) => [key, value ?? ''])
 	);
 	return fail(400, { errors, values });
 }
@@ -198,8 +202,25 @@ export async function assignDocument(
 	const documentId = parseDocumentId(form);
 	if (!documentId) error(400, 'Bitte gib an, welches Dokument zugeordnet werden soll.');
 	const links = parseDocumentLinks(form);
-	const result = await updateDocumentLinks(locals.db, auditContext(locals), documentId, links);
+	const parsed = parseDocumentCategory(form);
+	if (!parsed.ok) return fail(400, { message: parsed.message });
+	const originalLinks = form.get('originalLinks');
+	const originalCategory = form.get('originalCategory');
+	const result = await updateDocumentLinks(
+		locals.db,
+		auditContext(locals),
+		documentId,
+		links,
+		parsed.category,
+		typeof originalLinks === 'string' && typeof originalCategory === 'string'
+			? { links: originalLinks, category: originalCategory || null }
+			: undefined
+	);
 	if (!result.ok && result.reason === 'missing') error(404, 'Dieses Dokument gibt es nicht.');
+	if (!result.ok && result.reason === 'stale')
+		return fail(409, {
+			message: 'Das Dokument wurde inzwischen geändert. Lade die Seite neu und prüfe die Zuordnung.'
+		});
 	if (!result.ok)
 		return fail(400, {
 			message: documentErrorMessage(

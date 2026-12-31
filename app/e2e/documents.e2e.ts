@@ -25,6 +25,7 @@ test('uploads a document, shows it on the lease, downloads, filters and deletes 
 		.getByLabel('Datei')
 		.setInputFiles({ name: fileName, mimeType: 'text/plain', buffer: content });
 	await upload.getByLabel('Mietvertrag').selectOption(lease.leaseId);
+	await upload.getByLabel('Dokumentart (optional)').fill('Protokoll');
 	await upload.getByRole('button', { name: 'Hochladen' }).click();
 	await expect(upload.getByRole('status')).toHaveText(`„${fileName}“ wurde hochgeladen.`);
 
@@ -42,6 +43,7 @@ test('uploads a document, shows it on the lease, downloads, filters and deletes 
 	await expect(page.getByRole('heading', { level: 2, name: 'Dokumente' })).toBeVisible();
 	const leaseRow = rowOf(page, fileName);
 	await expect(leaseRow).toBeVisible();
+	await expect(leaseRow).toContainText('Protokoll');
 	await expect(leaseRow.getByRole('link', { name: /Erika Muster-/ })).toHaveCount(0);
 
 	// The download carries the bytes and the name, with an ASCII fallback for old clients.

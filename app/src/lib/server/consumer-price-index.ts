@@ -1,16 +1,16 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import { strFromU8, unzipSync } from 'fflate';
 import { GENESIS_API_TOKEN } from '$app/env/private';
-import type { IsoMonth } from '../dates';
+import { dayOf, type IsoMonth } from '../dates';
 import type { IndexPoint, IndexValueRow } from '../domain/index-rent';
 import { isZip } from '../zip-reader';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
-import { consumerPriceIndex, consumerPriceIndexFetches } from './db/schema';
+import { consumerPriceIndex, consumerPriceIndexFetches, leases } from './db/schema';
 
 // The Verbraucherpreisindex for Germany, one table for all accounts. It is fetched from the
 // GENESIS web service of Destatis (table 61111-0002, base year 2020 = 100) in the background when
-// a page that needs it is opened and the last attempt is older than REFRESH_AFTER_MS. The service needs the API
+// a page that needs it is opened or by the hourly job for active indexed leases. The service needs the API
 // token of a (free) GENESIS account; without GENESIS_API_TOKEN nothing is fetched. Destatis
 // publishes the data under the Datenlizenz Deutschland – Namensnennung – Version 2.0, so the
 // pages that show values name the source.
@@ -230,18 +230,43 @@ export function indexFetchRunning(fetch: IndexFetch | undefined, now = new Date(
  */
 async function claimRefresh(
 	db: Database,
-	options: RefreshOptions
+	options: RefreshOptions,
+	forReminders = false
 ): Promise<(() => Promise<void>) | undefined> {
 	if (!options.token) return undefined;
 	const now = options.now ?? new Date();
 	const last = await lastIndexFetch(db);
 	const wait = last?.error ? RETRY_AFTER_MS : REFRESH_AFTER_MS;
 	if (last && now.getTime() - last.attemptedAt.getTime() < wait) return undefined;
+	if (forReminders) {
+		// One series for the whole instance. Check for demand only when the cache is due.
+		const today = dayOf(now);
+		const [lease] = await db
+			.select({ id: leases.id })
+			.from(leases)
+			.where(
+				and(
+					eq(leases.kind, 'residential'),
+					eq(leases.rentModel, 'indexed'),
+					lte(leases.startDate, today),
+					or(isNull(leases.endDate), gte(leases.endDate, today))
+				)
+			)
+			.limit(1);
+		if (!lease) return undefined;
+	}
 	const claim = { attemptedAt: now, error: STAGES.waiting };
-	await db
+	// A page may have started a refresh while the scheduled job checked the leases.
+	const [claimed] = await db
 		.insert(consumerPriceIndexFetches)
 		.values({ id: FETCH_ID, ...claim })
-		.onConflictDoUpdate({ target: consumerPriceIndexFetches.id, set: claim });
+		.onConflictDoUpdate({
+			target: consumerPriceIndexFetches.id,
+			set: claim,
+			setWhere: last ? eq(consumerPriceIndexFetches.attemptedAt, last.attemptedAt) : sql`false`
+		})
+		.returning({ id: consumerPriceIndexFetches.id });
+	if (!claimed) return undefined;
 
 	const record = async (values: Partial<IndexFetch>) => {
 		await db
@@ -276,6 +301,17 @@ export async function refreshIndexValues(db: Database, options: RefreshOptions):
 
 /** Whether this instance fetches the values (GENESIS_API_TOKEN is set). */
 export const indexFetchConfigured = Boolean(GENESIS_API_TOKEN);
+
+/** Before sending reminders, wait for a due fetch. Returns the number of attempts. */
+export async function refreshIndexForReminders(
+	db: Database,
+	options: RefreshOptions = { token: GENESIS_API_TOKEN }
+): Promise<number> {
+	const run = await claimRefresh(db, options, true);
+	if (!run) return 0;
+	await run();
+	return 1;
+}
 
 /** Start a due refresh in the background so the page need not wait for Destatis. */
 export async function startIndexRefresh(db: Database): Promise<void> {

@@ -360,6 +360,8 @@ export const leases = sqliteTable(
 		indexBaseValue: real('index_base_value'),
 		/** The base year (= 100) of indexBaseValue; a proposal needs VPI values of the same year. */
 		indexBaseYear: text('index_base_year').notNull().default('2020'),
+		/** Minimum VPI increase for an index rent reminder, in percent. Null keeps the annual date. */
+		indexThresholdPercent: real('index_threshold_percent'),
 		/** Language for generated letters; `de` prints German only, others append a translation. */
 		letterLanguage: text('letter_language', { enum: letterLanguages }).notNull().default('de'),
 		notes: text('notes'),
@@ -1689,6 +1691,8 @@ export const documents = sqliteTable(
 		id: id(),
 		accountId: accountId(),
 		name: text('name').notNull(),
+		/** A local label for the kind of document, independent of the file name and its links. */
+		category: text('category'),
 		mimeType: text('mime_type').notNull(),
 		size: integer('size').notNull(),
 		storageKey: text('storage_key').notNull(),
@@ -2641,6 +2645,10 @@ export const notificationChannels = sqliteTable(
 
 export const notificationStages = ['lead', 'soon', 'overdue'] as const;
 export type NotificationStage = (typeof notificationStages)[number];
+// Both index notices go out as non-urgent leads. Remember the concrete one separately
+// so that an earlier reminder about the annual date does not suppress it.
+const storedNotificationStages = [...notificationStages, 'index_threshold'] as const;
+export type StoredNotificationStage = (typeof storedNotificationStages)[number];
 
 /**
  * What a user was last told about a deadline or task, so each stage is told once. `entry` is the
@@ -2656,7 +2664,7 @@ export const notificationStates = sqliteTable(
 			.references(() => users.id, { onDelete: 'no action' }),
 		entry: text('entry').notNull(),
 		date: text('date').notNull(),
-		stage: text('stage', { enum: notificationStages }),
+		stage: text('stage', { enum: storedNotificationStages }),
 		/** No Hinweis about the entry before this day. */
 		snoozedUntil: text('snoozed_until'),
 		updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()

@@ -94,7 +94,7 @@
 					{/if}
 				</div>
 				<span class="due">
-					<span class="relative">{dueIn(data.today, deadline.date)}</span>
+					<span class="relative">{dueIn(data.today, deadline.date, deadline.overdue)}</span>
 					<span class="muted">{formatDate(deadline.date)}</span>
 				</span>
 			</li>
