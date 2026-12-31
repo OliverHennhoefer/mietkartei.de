@@ -17,6 +17,9 @@ import type { Database } from '../db';
 import { assistantActions, contraAccounts, type AssistantRole } from '../db/schema';
 import { terms } from './knowledge';
 import type { ToolSpec } from './providers';
+import { parsePage, resultPage, RESULT_MAX, serializeResult } from './results';
+
+export { RESULT_MAX, serializeResult };
 
 // The chat assistant works in the account through the operations of the API, the same tools an
 // MCP client gets (#lib/server/api/operations.ts), so the chat and outside assistants can do the
@@ -26,8 +29,6 @@ import type { ToolSpec } from './providers';
 
 /** Operations search_tools names at most per call. */
 const SEARCH_RESULTS = 8;
-/** Characters of a tool result the model gets; longer results are trimmed cleanly at item boundaries. */
-export const RESULT_MAX = 40_000;
 /** How long a proposed change waits for the user's decision. */
 export const ACTION_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -67,7 +68,7 @@ function parametersOf(operation: Operation): Record<string, unknown> {
 	);
 	return {
 		type: 'object',
-		properties,
+		properties: { ...properties, resultPage },
 		...(operation.input.required?.length ? { required: [...operation.input.required] } : {})
 	};
 }
@@ -94,6 +95,7 @@ export function chatTools(role: AssistantRole): ToolSpec[] {
 			parameters: {
 				type: 'object',
 				properties: {
+					resultPage,
 					query: {
 						type: 'string',
 						description:
@@ -166,8 +168,12 @@ function matches(wanted: string, word: string): boolean {
  * 8 result slots are not crowded out by read tools.
  */
 export function searchTools(caller: ApiCaller, query: string) {
-	const raw = terms(query);
-	const folded = terms(foldGerman(query));
+	const normalized = query
+		.replace(/\b(anpassen|bearbeiten)\b/gi, 'ändern')
+		.replace(/\bBankregel(n)?\b/gi, 'Zuordnungsregel')
+		.replace(/\bMietänderung\b/gi, 'Miete ändern');
+	const raw = terms(normalized);
+	const folded = terms(foldGerman(normalized));
 	const wanted = raw.map((word, index) => [word, folded[index] ?? word]);
 	const hits = (words: string[]) => {
 		const set = new Set(words);
@@ -211,6 +217,35 @@ export const writeToolLabels: Record<string, string> = {
 	add_appointment_slots: 'Zeitfenster zur Terminvergabe hinzufügen',
 	complete_task: 'Aufgabe als erledigt markieren',
 	create_cost_item: 'Betriebskostenbeleg erfassen',
+	create_allocation_key: 'Umlageschlüssel anlegen',
+	update_allocation_key: 'Umlageschlüssel ändern',
+	set_allocation_key_shares: 'Anteile des Umlageschlüssels festlegen',
+	delete_allocation_key: 'Umlageschlüssel löschen',
+	create_tenant_portal_link: 'Neuen Link zum Mieterportal erstellen',
+	revoke_tenant_portal_link: 'Link zum Mieterportal widerrufen',
+	create_booking_link: 'Neuen Buchungslink zur Besichtigung erstellen',
+	revoke_booking_link: 'Buchungslink zur Besichtigung widerrufen',
+	create_self_disclosure_link: 'Neuen Link zur Mieterselbstauskunft erstellen',
+	revoke_self_disclosure_link: 'Link zur Mieterselbstauskunft widerrufen',
+	record_rent_change: 'Monatliche Miete ändern',
+	propose_index_rent_change: 'Indexmiete anpassen und als Entwurf speichern',
+	approve_rent_change: 'Änderung der Indexmiete bestätigen',
+	correct_rent_change_delivery: 'Zugang der Mietänderung korrigieren',
+	record_rent_increase_consent: 'Zustimmung zur Mieterhöhung erfassen',
+	delete_rent_change: 'Mietänderung löschen',
+	accept_applicant: 'Mietinteressenten zusagen und als Mieter übernehmen',
+	create_bank_rule: 'Zuordnungsregel für Bankumsätze anlegen',
+	confirm_bank_rule: 'Zuordnungsregel für automatische Buchungen bestätigen',
+	update_bank_rule: 'Zuordnungsregel für Bankumsätze ändern',
+	delete_bank_rule: 'Zuordnungsregel für Bankumsätze löschen',
+	create_contra_account: 'Gegenkonto anlegen',
+	update_contra_account: 'Gegenkonto ändern',
+	delete_contra_account: 'Gegenkonto löschen',
+	undo_bank_transaction: 'Zuordnung des Bankumsatzes rückgängig machen',
+	add_graduated_rent_step: 'Staffelmiete um eine Stufe ergänzen',
+	demand_comparative_rent_increase: 'Mieterhöhung auf die Vergleichsmiete verlangen',
+	create_lease: 'Mietvertrag anlegen',
+	update_lease: 'Mietvertrag ändern',
 	create_expense: 'Ausgabe erfassen',
 	link_expenses_to_cost_item: 'Ausgaben einem Betriebskostenbeleg zuordnen',
 	record_meter_reading: 'Zählerstand erfassen',
@@ -254,6 +289,17 @@ export function actionLabelFor(name: string): string {
 	return verbLabels[verb] ? `${verbLabels[verb]} (${name})` : name;
 }
 
+/** Consequences that must be visible even when the model's summary omits them. */
+const actionWarnings: Record<string, string> = {
+	accept_applicant:
+		'Die Neuvermietung endet. Alle anderen offenen Bewerbungen werden als abgesagt markiert.',
+	create_tenant_portal_link: 'Der bisherige Link zum Mieterportal wird sofort ungültig.',
+	create_booking_link: 'Der bisherige Buchungslink zur Besichtigung wird sofort ungültig.',
+	create_self_disclosure_link: 'Der bisherige Link zur Selbstauskunft wird sofort ungültig.',
+	set_allocation_key_shares:
+		'Die neuen Anteile ersetzen alle bisherigen. Nicht genannte Einheiten erhalten keinen Anteil.'
+};
+
 export type PendingAction = {
 	id: string;
 	tool: string;
@@ -261,6 +307,7 @@ export type PendingAction = {
 	actionLabel: string;
 	/** True when the operation replaces or removes existing data/links. */
 	destructive?: boolean;
+	warning?: string;
 	/** What will change, in German as the model put it, else the tool's description; for the card. */
 	title: string;
 	input: Record<string, unknown>;
@@ -282,71 +329,6 @@ async function proposedAccountLabels(db: Database, accountId: string, input: Inp
 		.from(contraAccounts)
 		.where(and(eq(contraAccounts.accountId, accountId), inArray(contraAccounts.id, ids)));
 	return Object.fromEntries(rows.map((row) => [row.id, contraAccountLabel(row)]));
-}
-
-const TRUNCATION_HINT =
-	'Ergebnis gekürzt – grenze die Abfrage ein (z. B. nach propertyId, id, year, from/to oder limit).';
-
-function fitArray<T>(items: readonly T[], build: (slice: readonly T[]) => string): string | null {
-	let lo = 0;
-	let hi = items.length;
-	let best: string | null = null;
-	while (lo <= hi) {
-		const mid = Math.floor((lo + hi) / 2);
-		const candidate = build(items.slice(0, mid));
-		if (candidate.length <= RESULT_MAX) {
-			best = candidate;
-			lo = mid + 1;
-		} else {
-			hi = mid - 1;
-		}
-	}
-	return best;
-}
-
-/**
- * Serializes a tool result within RESULT_MAX, keeping valid JSON by trimming at array-item
- * boundaries where possible so the model always sees exact shown/total counts and a filter hint.
- */
-export function serializeResult(value: unknown): string {
-	const full = JSON.stringify(value);
-	if (full.length <= RESULT_MAX) return full;
-	if (Array.isArray(value)) {
-		const fitted = fitArray(value, (slice) =>
-			JSON.stringify({
-				items: slice,
-				_truncated: { shown: slice.length, total: value.length, hint: TRUNCATION_HINT }
-			})
-		);
-		if (fitted) return fitted;
-	} else if (value && typeof value === 'object') {
-		const record = value as Record<string, unknown>;
-		let largestKey: string | undefined;
-		let largestLength = 0;
-		for (const [key, entry] of Object.entries(record)) {
-			if (Array.isArray(entry) && entry.length > largestLength) {
-				largestKey = key;
-				largestLength = entry.length;
-			}
-		}
-		if (largestKey) {
-			const list = record[largestKey] as unknown[];
-			const fitted = fitArray(list, (slice) =>
-				JSON.stringify({
-					...record,
-					[largestKey]: slice,
-					_truncated: {
-						field: largestKey,
-						shown: slice.length,
-						total: list.length,
-						hint: TRUNCATION_HINT
-					}
-				})
-			);
-			if (fitted) return fitted;
-		}
-	}
-	return `${full.slice(0, RESULT_MAX)}… (${TRUNCATION_HINT})`;
 }
 
 function parseArguments(value: unknown): Record<string, unknown> | undefined {
@@ -378,11 +360,16 @@ export async function runChatTool(
 ): Promise<ToolOutcome> {
 	if (call.name === 'search_tools') {
 		const found = searchTools(caller, String(call.input.query ?? ''));
-		return {
-			output: found.length
-				? JSON.stringify(found)
-				: 'Nichts gefunden. Versuche andere Wörter, etwa das Fachwort aus der Oberfläche.'
-		};
+		if (!found.length)
+			return {
+				output: 'Nichts gefunden. Versuche andere Wörter, etwa das Fachwort aus der Oberfläche.'
+			};
+		try {
+			return { output: serializeResult(found, parsePage(call.input.resultPage)) };
+		} catch (error) {
+			if (error instanceof InputError) return { output: error.message, isError: true };
+			throw error;
+		}
 	}
 	const direct = operationByName.get(call.name);
 	if (direct && readOperations().includes(direct))
@@ -446,7 +433,8 @@ export async function runChatTool(
 				id: row.id,
 				tool: operation.name,
 				actionLabel: actionLabelFor(operation.name),
-				...(operation.destructive ? { destructive: true } : {}),
+				...(operation.destructive || actionWarnings[operation.name] ? { destructive: true } : {}),
+				warning: actionWarnings[operation.name],
 				title:
 					typeof call.input.summary === 'string' && call.input.summary.trim()
 						? call.input.summary.trim().slice(0, 200)
@@ -468,14 +456,17 @@ async function runRead(
 	origin: string
 ): Promise<ToolOutcome> {
 	try {
-		const result = await runOperation(db, caller, operation, input, false, undefined, origin);
+		const { resultPage, ...filters } = input;
+		const page = parsePage(resultPage);
+		const result = await runOperation(db, caller, operation, filters, false, undefined, origin);
 		if (result instanceof ToolFile || result instanceof Response)
 			return {
 				output: 'Das Ergebnis ist eine Datei, die der Chat nicht zeigen kann.',
 				isError: true
 			};
-		return { output: serializeResult(result) };
+		return { output: serializeResult(result, page) };
 	} catch (error) {
+		if (error instanceof InputError) return { output: error.message, isError: true };
 		if (error instanceof ApiError) return { output: `Fehler: ${error.message}`, isError: true };
 		throw error;
 	}
@@ -531,7 +522,22 @@ export async function decideAction(
 			undefined,
 			origin
 		);
-		return { ok: true, result: serializeResult(result) };
+		// Confirmations go only to the user's card. Never suggest repeating a write to fetch more.
+		const text = JSON.stringify(result);
+		return {
+			ok: true,
+			result:
+				text.length <= RESULT_MAX
+					? text
+					: JSON.stringify({
+							_truncated: {
+								total: text.length,
+								unit: 'json',
+								shown: 0,
+								hint: 'Das vollständige Ergebnis findest du in der App.'
+							}
+						})
+		};
 	} catch (error) {
 		if (!(error instanceof ApiError)) throw error;
 		return { ok: false, status: error.status, error: error.message };

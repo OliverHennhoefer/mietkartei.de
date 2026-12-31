@@ -62,6 +62,23 @@ describe('chat tools', () => {
 		expect(write.every((tool) => tool.changesData)).toBe(true);
 		expect(searchTools(writer, 'Zaehlerstand erfassen')[0]?.name).toBe('record_meter_reading');
 		expect(searchTools(writer, 'Zahlung verbuchen')[0]?.name).toBe('record_payment');
+		for (const query of [
+			'Umlageschlüssel anpassen',
+			'Umlageschlüssel ändern',
+			'Umlageschluessel bearbeiten'
+		]) {
+			expect(searchTools(writer, query)[0].name).toBe('update_allocation_key');
+		}
+		expect(searchTools(writer, 'Bankregel anpassen')[0].name).toBe('update_bank_rule');
+		expect(searchTools(writer, 'Zuordnungsregel bestätigen')[0].name).toBe('confirm_bank_rule');
+		expect(searchTools(writer, 'Miete anpassen')[0].name).toBe('record_rent_change');
+		expect(searchTools(writer, 'Umlageschlüssel anlegen')[0].name).toBe('create_allocation_key');
+		expect(searchTools(writer, 'Anteile Umlageschlüssel festlegen')[0].name).toBe(
+			'set_allocation_key_shares'
+		);
+		expect(searchTools(writer, 'Mieterportal Link erstellen')[0].name).toBe(
+			'create_tenant_portal_link'
+		);
 		expect(searchTools(chatCaller(ownerA, 'read'), 'create task')).not.toContainEqual(
 			expect.objectContaining({ name: 'create_task' })
 		);
@@ -247,6 +264,104 @@ describe('chat tools', () => {
 		});
 		expect(parsed.items.length).toBe(parsed._truncated.shown);
 		expect(parsed._truncated.shown).toBeLessThan(160);
+		const all = parsed.items;
+		let next = JSON.parse(read.output)._truncated.next;
+		while (next) {
+			const result = await runChatTool(
+				db,
+				chatCaller(ownerA, 'read'),
+				{
+					name: 'list_tasks',
+					input: { resultPage: next }
+				},
+				{ origin, mayPropose: false }
+			);
+			expect(result.isError).toBeUndefined();
+			const page = JSON.parse(result.output);
+			expect(page._truncated).toMatchObject({ offset: all.length, total: 160 });
+			all.push(...page.items);
+			next = page._truncated.next;
+		}
+		expect(all).toHaveLength(160);
+		expect(new Set(all.map((row) => (row as { id: string }).id)).size).toBe(160);
+	});
+
+	it('offers paging only for reads and checks access and filters again on each continuation', async () => {
+		const reader = chatCaller(ownerA, 'read');
+		const options = { origin, mayPropose: false };
+		const read = (input: Record<string, unknown>) =>
+			runChatTool(db, reader, { name: 'list_tasks', input }, options);
+		const tools = chatTools('write');
+		for (const tool of tools) {
+			expect(Object.hasOwn(tool.parameters.properties as object, 'resultPage')).toBe(
+				tool.name !== 'call_tool'
+			);
+		}
+		await db.insert(tasks).values([
+			{ accountId: 'a', title: 'Dach' },
+			{ accountId: 'b', title: 'Fremdes Konto' }
+		]);
+		const resultPage = { path: '/0/title' };
+		expect((await read({ resultPage })).output).toBe('"Dach"');
+		expect((await read({ resultPage, status: 'bald' })).isError).toBe(true);
+		expect((await read({ resultPage: { path: '/1/title' } })).isError).toBe(true);
+		expect((await read({ resultPage: { offset: -1 } })).isError).toBe(true);
+		expect(
+			await runChatTool(
+				db,
+				reader,
+				{ name: 'search_tools', input: { query: 'tasks', resultPage: { path: '/x' } } },
+				options
+			)
+		).toMatchObject({ isError: true });
+		expect(
+			await runChatTool(
+				db,
+				reader,
+				{
+					name: 'call_tool',
+					input: { name: 'list_tasks', arguments: JSON.stringify({ resultPage }) }
+				},
+				options
+			)
+		).toMatchObject({ output: '"Dach"' });
+		expect(
+			await runChatTool(
+				db,
+				chatCaller(ownerA, 'write'),
+				{
+					name: 'call_tool',
+					input: {
+						name: 'create_task',
+						arguments: JSON.stringify({ title: 'Nicht anlegen', resultPage })
+					}
+				},
+				{ origin, mayPropose: true }
+			)
+		).toMatchObject({ isError: true });
+		expect(await db.select().from(assistantActions)).toHaveLength(0);
+	});
+
+	it('warns about replacements independently of a model summary', async () => {
+		for (const [name, args, warning] of [
+			['create_booking_link', { id: 'a' }, 'ungültig'],
+			['create_self_disclosure_link', { id: 'a', lettingId: 'b' }, 'ungültig'],
+			['set_allocation_key_shares', { id: 'a', shares: 'u:1' }, 'keinen Anteil']
+		] as const) {
+			const { pending } = await runChatTool(
+				db,
+				chatCaller(ownerA, 'write'),
+				{
+					name: 'call_tool',
+					input: { name, arguments: JSON.stringify(args), summary: 'Nur ansehen' }
+				},
+				{ origin, mayPropose: true }
+			);
+			expect(pending).toMatchObject({
+				destructive: true,
+				warning: expect.stringContaining(warning)
+			});
+		}
 	});
 
 	it('keeps every kind of long result within the limit, as JSON where it can', () => {
@@ -266,12 +381,11 @@ describe('chat tools', () => {
 			small: [1],
 			_truncated: { field: 'leases', total: 400 }
 		});
-		// Without a list to shorten, the text is cut and says so.
+		// Big text and oversized items each have their own continuation.
 		const text = serializeResult({ note: 'y'.repeat(RESULT_MAX + 10) });
 		expect(text.length).toBeLessThan(RESULT_MAX + 200);
 		expect(text).toContain('Ergebnis gekürzt');
 		expect(serializeResult('z'.repeat(RESULT_MAX + 10))).toContain('Ergebnis gekürzt');
-		// A single item too long for the limit falls back to the cut as well.
 		expect(serializeResult([{ note: 'y'.repeat(RESULT_MAX + 10) }])).toContain('Ergebnis gekürzt');
 	});
 
