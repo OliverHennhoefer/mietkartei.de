@@ -7,7 +7,7 @@ import { personName } from '../../format';
 import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
 import type { AuditContext } from '../audit';
-import type { Database, ListPage } from '../db';
+import type { Database } from '../db';
 import { listContraAccounts, openGuthaben } from '../bank/contra-accounts';
 import { listRules } from '../bank/rules';
 import {
@@ -190,7 +190,7 @@ const pageFields = {
 	}
 } as const;
 
-function pageOf(input: InputObject): ListPage | undefined {
+function pageOf(input: InputObject) {
 	if (input.limit === undefined && input.offset === undefined) return;
 	return { limit: Number(input.limit ?? 200), offset: Number(input.offset ?? 0) };
 }
