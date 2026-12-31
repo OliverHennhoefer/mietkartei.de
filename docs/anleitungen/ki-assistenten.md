@@ -28,6 +28,10 @@ Unten rechts in mietkartei sitzt ein Hilfe-Assistent. Er nutzt dieselben Werkzeu
 - **Leser**: Er liest die Daten deines Kontos und beantwortet Fragen wie „Wer ist mit der Miete im Rückstand?“. Ändern kann er nichts.
 - **Verwalter**: Er schlägt zusätzlich Änderungen vor, etwa eine neue Aufgabe oder eine Zahlung. Im Chat erscheint dann eine Karte mit allen Angaben. Ausgeführt wird erst, wenn die fragende Person auf **Ausführen** klickt. Die Änderung steht im Protokoll unter ihrem Namen.
 
+Nach dem Ausführen zeigt die Karte das Ergebnis der Änderung. Einen neuen Link zum Mieterportal, zur Selbstauskunft oder zur Besichtigung kopierst du direkt aus der Karte. Der vorherige Link wird dadurch ungültig. Kopiere den neuen Link vor dem Verlassen der Seite. Das Ergebnis der Bestätigung bleibt im Browser und wird bei der nächsten Frage nicht an das Sprachmodell geschickt.
+
+Bei langen Listen und Abrechnungen kann der Assistent einzelne Abschnitte nachladen. Dabei liest er die aktuellen Daten erneut. Ändert sich der Bestand während der Abfrage, können sich Einträge verschieben. Frage bei großen Beständen möglichst gezielt nach einem Objekt oder Zeitraum.
+
 Für **Leser** und **Verwalter** bestätigst du, dass der Assistent dafür Daten deines Kontos an den Anbieter des Sprachmodells schickt, auch Namen, Verträge und Zahlungen deiner Mieter. Wechselt der Anbieter, antwortet er wieder nur aus der Dokumentation, bis du erneut bestätigst. Für Personen mit Lesezugriff liest er höchstens.
 
 Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google hinterlegen. Dann fragt der Assistent deinen Anbieter, rechnet direkt mit dir ab, und das Monatslimit entfällt. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt. Löschen kannst du ihn jederzeit, auch wenn dein Konto nur noch lesbar ist.
