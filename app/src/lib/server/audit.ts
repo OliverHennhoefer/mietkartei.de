@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, notInArray, sql } from 'drizzle-orm';
 import type { Database } from './db';
 import { auditLog, users, type AuditAction } from './db/schema';
 
@@ -53,16 +53,21 @@ export async function listAuditLog(
 		entity,
 		entityId,
 		beforeId,
+		hideBankAccounts = false,
 		limit = 200
 	}: {
 		entity?: string;
 		entityId?: string;
 		beforeId?: string;
+		hideBankAccounts?: boolean;
 		limit?: number;
 	} = {}
 ) {
 	const scope = and(
 		eq(auditLog.accountId, accountId),
+		// Apply before the cursor and limit. Bank summaries can contain a full IBAN
+		// and statement filenames are part of the owner's import history.
+		hideBankAccounts ? notInArray(auditLog.entity, ['bankAccount', 'bankImport']) : undefined,
 		entity ? eq(auditLog.entity, entity) : undefined,
 		entityId ? eq(auditLog.entityId, entityId) : undefined
 	);

@@ -1942,17 +1942,23 @@ export function permits(caller: ApiCaller, operation: Operation): boolean {
 
 /**
  * JSON for a result: dates as ISO strings, without undefined fields and without the account id,
- * which the caller knows and which says nothing about the data.
+ * which the caller knows and which says nothing about the data. A property or lease may
+ * also be nested in another result. Its bank account assignment is owner-only.
  */
-export function toJson(value: unknown): unknown {
+export function toJson(value: unknown, includeRentAccount = false): unknown {
 	if (value instanceof ToolFile) return value;
 	if (value instanceof Date) return value.toISOString();
-	if (Array.isArray(value)) return value.map(toJson);
+	if (Array.isArray(value)) return value.map((item) => toJson(item, includeRentAccount));
 	if (value && typeof value === 'object') {
 		return Object.fromEntries(
 			Object.entries(value)
-				.filter(([key, inner]) => key !== 'accountId' && inner !== undefined)
-				.map(([key, inner]) => [key, toJson(inner)])
+				.filter(
+					([key, inner]) =>
+						key !== 'accountId' &&
+						(includeRentAccount || key !== 'rentBankAccountId') &&
+						inner !== undefined
+				)
+				.map(([key, inner]) => [key, toJson(inner, includeRentAccount)])
 		);
 	}
 	return value;

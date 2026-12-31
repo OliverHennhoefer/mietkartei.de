@@ -6,6 +6,8 @@ import { createAssociationStatement } from '../association-statements';
 import { listAuditLog } from '../audit';
 import type { Database } from '../db';
 import { accounts, bankAccounts, bankTransactions, units } from '../db/schema';
+import { createBankAccount } from '../bank/accounts';
+import { assignRentAccount } from '../bank/rent-account';
 import { createContraAccount } from '../bank/contra-accounts';
 import { assignTransaction, matchHandEntry, undoAssignment } from '../bank/transactions';
 import { createExpense } from '../expenses';
@@ -1585,6 +1587,42 @@ describe('write operations', () => {
 		const unit = { propertyId: ids.propertyId, unitId: ids.unitId };
 		expect(forTransaction(refund.id)).toMatchObject([property, property]);
 		expect(forTransaction(fee.id)).toMatchObject([unit, unit]);
+	});
+
+	it('keeps bank details out of non-owner audit pages, property and lease results', async () => {
+		const bank = await createBankAccount(db, contextA, {
+			name: 'Mietkonto',
+			holder: 'Erika Vermieterin',
+			iban: 'DE89370400440532013000',
+			bic: null
+		});
+		if (!bank.ok) throw new Error('bank setup failed');
+		await assignRentAccount(db, contextA, 'property', ids.propertyId, bank.id);
+		await assignRentAccount(db, contextA, 'lease', ids.leaseId, bank.id);
+		const managerRead = (name: string, input: Record<string, unknown> = {}) =>
+			runOperation(db, { ...reader, user: managerA }, operationByName.get(name)!, input);
+		const log = (await run('list_audit_log')) as { id: string; entity: string; summary: string }[];
+		const entry = log.find((row) => row.entity === 'bankAccount')!;
+		expect(entry.summary).toContain('DE89');
+		expect(await managerRead('list_audit_log', { entityId: bank.id })).toEqual([]);
+		expect(await managerRead('list_audit_log', { beforeId: entry.id })).toEqual([]);
+		expect(await managerRead('list_audit_log', { beforeId: log[1].id, limit: 1 })).toEqual([
+			log[3]
+		]);
+		expect(await run('get_property', { id: ids.propertyId })).toHaveProperty(
+			'rentBankAccountId',
+			bank.id
+		);
+		expect(await run('get_lease', { id: ids.leaseId })).toHaveProperty(
+			'rentBankAccountId',
+			bank.id
+		);
+		for (const result of [
+			await managerRead('list_properties'),
+			await managerRead('get_property', { id: ids.propertyId }),
+			await managerRead('get_lease', { id: ids.leaseId })
+		])
+			expect(JSON.stringify(result)).not.toContain(bank.id);
 	});
 
 	it('reads bank accounts, meter reading history, audit log, custom key shares, and lease handovers', async () => {
