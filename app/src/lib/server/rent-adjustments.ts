@@ -142,7 +142,7 @@ export async function manualChange(
 		return refuse(
 			`Eine Anpassung nach Abrechnung (§ 560 BGB) ändert nur die Vorauszahlungen. Am ${formatDate(input.validFrom)} gilt eine Kaltmiete von ${formatCents(before.baseRent)}` +
 				(before.parkingRent > 0
-					? `, davon ${formatCents(before.parkingRent)} für Garage/Stellplatz`
+					? ` (Wohnung ${formatCents(before.baseRent - before.parkingRent)}, davon ${formatCents(before.parkingRent)} für Garage/Stellplatz)`
 					: '') +
 				'; trage sie so ein oder wähle als Grund „Änderung“.'
 		);

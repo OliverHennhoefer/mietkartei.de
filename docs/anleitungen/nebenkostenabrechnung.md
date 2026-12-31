@@ -58,6 +58,8 @@ Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnun
 
 ### Belegeingang für Rechnungen
 
+Erfasst du etwa Heizung und Warmwasser als getrennte Belege, kannst du [dieselbe Rechnung beiden Belegen zuordnen](dokumente.md#eine-rechnung-fur-mehrere-belege). Im Belegpaket steht die Datei einmal, die weiteren Positionen verweisen auf sie.
+
 Unter **Betriebskosten → Belege → Belegeingang** kannst du Rechnungen als PDF, JPG, PNG, WebP oder E-Rechnung (UBL, CII, ZUGFeRD) hochladen oder noch nicht zugeordnete Dateien aus **Dokumente** übernehmen. Dein Browser liest den Text und bei Scans auch die ersten drei Seiten per Texterkennung lokal aus.
 
 Prüfe die vorgeschlagenen Werte direkt neben dem Original. mietkartei warnt bei doppelten Dateien oder Rechnungsnummern, überlappenden Zeiträumen und starken Betragsabweichungen und bietet passende offene Ausgaben zum Verknüpfen an. Erst mit **Als Beleg übernehmen** wird der Beleg angelegt; mit **Nur ablegen** wandert die Datei zurück in **Dokumente**.

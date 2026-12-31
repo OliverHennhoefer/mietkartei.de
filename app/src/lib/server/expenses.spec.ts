@@ -346,6 +346,14 @@ describe('bank transactions as expenses', () => {
 				amount: 125000,
 				category: 'maintenance',
 				scope: 'Haus',
+				bankTransactionId: transactionId,
+				description: 'Sanitär Meier',
+				propertyId,
+				unitId: null,
+				costItemId: null,
+				taskId: null,
+				serviceProviderId: null,
+				enteredByHand: false,
 				contraAccountId: null
 			}
 		]);

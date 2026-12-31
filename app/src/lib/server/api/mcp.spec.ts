@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
+import { insertInChunks, runBatch } from '../db/batch';
+import { auditLog } from '../db/schema';
 import { ownerA, seedUnit, testDatabase } from '../testing';
 import { handleMessage, listTools, PROTOCOL_VERSIONS } from './mcp';
 import { operations } from './operations';
@@ -93,6 +95,44 @@ describe('handleMessage', () => {
 		expect(items[0]).toMatchObject({ name: 'Lindenhaus', unitCount: 1, vacantUnits: 1 });
 		expect(items[0]).not.toHaveProperty('accountId');
 		expect(answer.result.structuredContent.items).toEqual(items);
+	});
+
+	it('pages past 100 audit entries with tied timestamps and concurrent inserts', async () => {
+		const at = new Date('2026-03-01T10:00:00Z');
+		const entry = (id: string, accountId = 'a') => ({
+			id,
+			accountId,
+			at,
+			entity: 'expense',
+			entityId: 'bill',
+			action: 'update',
+			summary: id
+		});
+		const rows = Array.from({ length: 102 }, (_, index) => entry(String(index)));
+		await runBatch(
+			db,
+			insertInChunks(db, auditLog, [
+				{ ...entry('older'), at: new Date(at.getTime() - 1) },
+				...rows,
+				entry('foreign', 'b'),
+				{ ...entry('other'), entityId: 'something-else' }
+			])
+		);
+		const page = async (beforeId?: string) => {
+			const reply = (await call('tools/call', {
+				name: 'list_audit_log',
+				arguments: { entity: 'expense', entityId: 'bill', limit: 100, beforeId }
+			})) as { result: { structuredContent: { items: { id: string }[] } } };
+			return reply.result.structuredContent.items.map((row) => row.id);
+		};
+		const first = await page();
+		expect(first).toHaveLength(100);
+		await db.insert(auditLog).values(entry('new'));
+		const second = await page(first.at(-1));
+		expect([...first, ...second]).toEqual([...rows.map((row) => row.id).reverse(), 'older']);
+		expect(await page('older')).toEqual([]);
+		expect(await page('foreign')).toEqual([]);
+		expect(await page('other')).toEqual([]);
 	});
 
 	it('reports failures of a tool as its result, for the model to read', async () => {

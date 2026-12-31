@@ -9,7 +9,8 @@ import { auditContext, requireUser } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
-	return { feed: await getCalendarFeed(locals.db, requireUser(locals).id) };
+	const user = requireUser(locals);
+	return { feed: await getCalendarFeed(locals.db, user.accountId, user.id) };
 };
 
 export const actions: Actions = {

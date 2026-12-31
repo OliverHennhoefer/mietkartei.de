@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
-import { apiKeyScopes, type ApiKeyScope } from '#lib/server/db/schema.ts';
+import type { ApiKeyScope } from '#lib/server/db/schema.ts';
 import { approve, checkAuthorizationRequest, deny, grantableScopes } from '#lib/server/oauth.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -36,7 +36,10 @@ export const actions: Actions = {
 		const form = await request.formData();
 		if (form.get('decision') !== 'approve') toApp(deny(check.request, url.origin));
 		const scope = form.get('scope');
-		const chosen = apiKeyScopes.find((value) => value === scope) ?? 'read';
-		toApp(await approve(locals.db, locals.user, check.request, chosen as ApiKeyScope, url.origin));
+		const allowed = grantableScopes(locals.user);
+		if (typeof scope !== 'string' || !allowed.includes(scope as ApiKeyScope)) {
+			error(400, 'Dieser Zugriff kann hier nicht freigegeben werden.');
+		}
+		toApp(await approve(locals.db, locals.user, check.request, scope as ApiKeyScope, url.origin));
 	}
 };

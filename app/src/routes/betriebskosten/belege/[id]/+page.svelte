@@ -413,14 +413,18 @@
 		{#each data.item.receipts as receipt (receipt.id)}
 			<li class="card">
 				<DocumentLink document={receipt} />
-				<ConfirmButton
-					action="?/deleteReceipt"
-					label="Datei löschen"
-					message="Datei „{receipt.name}“ wirklich löschen?"
-					tone="secondary"
-				>
-					<input type="hidden" name="documentId" value={receipt.id} />
-				</ConfirmButton>
+				{#if receipt.multipleItems}
+					<a href="/dokumente?bearbeiten={receipt.id}">Zuordnung zu mehreren Belegen ändern</a>
+				{:else}
+					<ConfirmButton
+						action="?/deleteReceipt"
+						label="Datei löschen"
+						message="Datei „{receipt.name}“ wirklich löschen?"
+						tone="secondary"
+					>
+						<input type="hidden" name="documentId" value={receipt.id} />
+					</ConfirmButton>
+				{/if}
 			</li>
 		{/each}
 	</ul>
@@ -428,8 +432,8 @@
 
 <h2>Beleg löschen</h2>
 <p class="muted">
-	Die Belegdatei und die Beträge je Einheit werden mit gelöscht. Die zugeordneten Zahlungen bleiben
-	als Ausgaben erhalten.
+	Dateien, die noch zu anderen Belegen gehören, bleiben erhalten. Die übrigen Belegdateien und die
+	Beträge je Einheit werden mit gelöscht. Die zugeordneten Zahlungen bleiben als Ausgaben erhalten.
 </p>
 <ConfirmButton
 	action="?/delete"
