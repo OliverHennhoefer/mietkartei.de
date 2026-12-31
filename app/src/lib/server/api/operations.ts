@@ -96,14 +96,13 @@ import { costItemMessages } from '../../forms/operating-costs';
 import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
+import { settingsOperations } from './operations-settings';
 import { ApiError } from './errors';
 import { schema, type InputObject, type InputSchema } from './input';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
 import { readOperations } from './operations-reads';
 import { analysisOperations } from './operations-analysis';
-import { settingsOperations } from './operations-settings';
-export { permits } from './permissions';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
@@ -112,7 +111,10 @@ export { permits } from './permissions';
 // writes defined here take a requestId, so a retry books nothing twice: a payment, a task, a cost
 // item, an expense, a meter reading, the assignment of a bank transaction and a document. All
 // other writes run the form action of their page (operations-records.ts, operations-workflows.ts),
-// so that the API changes what the app changes, with the same checks. Owner-only settings and exports require distinct grants.
+// so that the API changes what the app changes, with the same checks. Account, settings, access,
+// and data exports have separate permissions. Subscription changes stay in the app.
+
+export { permits } from './permissions';
 
 export type ApiContext = {
 	db: Database;
