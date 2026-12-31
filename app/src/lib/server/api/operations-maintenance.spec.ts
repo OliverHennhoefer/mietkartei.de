@@ -4,7 +4,7 @@ import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
 import { documents, properties, serviceProviders, tasks } from '../db/schema';
 import { listMaintenance } from '../maintenance';
-import { memoryStorage, ownerA, seedUnit, testDatabase } from '../testing';
+import { memoryStorage, ownerA, seedLease, seedUnit, testDatabase } from '../testing';
 import { operationByName } from './operations';
 import { runOperation } from './request';
 
@@ -119,6 +119,21 @@ describe('equipment and maintenance', () => {
 			upload({ ...links, handoverId: 'handover', leaseId: 'lease' })
 		).rejects.toMatchObject({ status: 400, message: expect.stringContaining('maintenance') });
 		await expect(upload({ equipmentId })).rejects.toMatchObject({ status: 400 });
+		await expect(upload({ ...links, unitId })).rejects.toMatchObject({ status: 400 });
+		const leaseId = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId);
+		await expect(upload({ ...links, taskId, leaseId })).rejects.toMatchObject({
+			status: 400
+		});
+		await expect(
+			call('upload_document_content', {
+				...links,
+				taskId,
+				costItemIds: ['receipt'],
+				fileName: file.name,
+				mimeType: file.type,
+				contentBase64: btoa('%PDF-1.4 Proof')
+			})
+		).rejects.toMatchObject({ status: 400 });
 		await expect(upload({ ...links, taskId: 'absent' })).rejects.toMatchObject({ status: 404 });
 		await expect(upload({ ...links, equipmentId: 'absent' })).rejects.toMatchObject({
 			status: 404
@@ -149,7 +164,11 @@ describe('equipment and maintenance', () => {
 	it('enforces account, property, unit and visit boundaries, including archived properties', async () => {
 		const { propertyId: foreign, unitId: foreignUnit } = await seedUnit(db, 'b');
 		const add = { ...device, id };
-		await expect(call('create_equipment', add, reader)).rejects.toMatchObject({ status: 403 });
+		for (const scope of ['read', 'capture', 'finance', 'manage', 'export'] as const) {
+			await expect(call('create_equipment', add, { ...reader, scope })).rejects.toMatchObject({
+				status: 403
+			});
+		}
 		await expect(call('create_equipment', { ...add, id: foreign })).rejects.toMatchObject({
 			status: 404
 		});

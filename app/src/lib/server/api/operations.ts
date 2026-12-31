@@ -452,17 +452,16 @@ const uploadDocument: Operation = {
 		const links = documentLinks(input);
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		const handoverId = input.handoverId as string | undefined;
+		const otherLinks =
+			links.unitId ||
+			links.tenantId ||
+			links.costItemId ||
+			links.costItemIds?.length ||
+			links.expenseId;
+		if ((input.equipmentId || input.taskId) && (handoverId || links.leaseId || otherLinks))
+			invalid('For a maintenance file, pass only propertyId, equipmentId and optionally taskId.');
 		if (handoverId) {
-			if (input.equipmentId || input.taskId)
-				invalid('A handover photo cannot be linked to maintenance.');
-			if (
-				!links.leaseId ||
-				links.unitId ||
-				links.tenantId ||
-				links.costItemId ||
-				links.costItemIds?.length ||
-				links.expenseId
-			) {
+			if (!links.leaseId || otherLinks) {
 				invalid('For a handover photo, pass only "leaseId" and optionally its "propertyId".');
 			}
 			const lease = await getLease(db, accountId, links.leaseId);
@@ -471,6 +470,7 @@ const uploadDocument: Operation = {
 			if (!handoverPhotoType(file.type, bytes))
 				invalid('A handover photo must be JPEG, PNG or WebP.');
 		}
+		const maintenance = await maintenanceUploadLinks(context, input);
 		let stored;
 		try {
 			stored = await storeDocument(db, auditContextOf(caller), {
@@ -480,7 +480,7 @@ const uploadDocument: Operation = {
 				mimeType: file.type,
 				bytes,
 				handoverId,
-				links: { ...links, ...(await maintenanceUploadLinks(context, input)) }
+				links: { ...links, ...maintenance }
 			});
 		} catch (error) {
 			// A retry that overlapped the first call: answer with what that call stored.
