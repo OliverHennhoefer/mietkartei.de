@@ -28,6 +28,7 @@ import {
 	costItems,
 	documents,
 	expenses,
+	operatingCostStatements,
 	properties,
 	units,
 	type AllocationKeyKind,
@@ -427,6 +428,30 @@ export async function createCostItem(
 }
 
 /**
+ * Match frozen item ids, even after the bill has moved. Split heating bills can also
+ * refer to their original via receiptId. Used inside a write batch so a concurrent
+ * approval cannot slip between a separate preflight and the change.
+ */
+function approvedStatementForItem(db: Database, accountId: string, costItemId: string) {
+	const table = operatingCostStatements;
+	return db
+		.select()
+		.from(table)
+		.where(
+			and(
+				eq(table.accountId, accountId),
+				eq(table.status, 'approved'),
+				sql`exists (
+					select 1 from json_each(${table.result}, '$.items') item
+					where json_extract(item.value, '$.itemId') = ${costItemId}
+						or json_extract(item.value, '$.receiptId') = ${costItemId}
+				)`
+			)
+		)
+		.limit(1);
+}
+
+/**
  * Updates the item. Per-unit amounts belong to a direct key on one property, so they go when
  * the key is no longer direct or the property changes. Receipts move with the item to its new
  * property, so /dokumente files them where the item now is; the link to an insurance policy and
@@ -437,9 +462,11 @@ export async function updateCostItem(
 	context: AuditContext,
 	costItemId: string,
 	input: CostItemInput,
-	amounts?: UnitAmount[]
+	amounts?: UnitAmount[],
+	options?: { protectApproved?: boolean }
 ): Promise<
-	{ ok: true } | { ok: false; reason: CostItemError | 'duplicate-invoice' | 'invoice-supplier' }
+	| { ok: true }
+	| { ok: false; reason: CostItemError | 'duplicate-invoice' | 'invoice-supplier' | 'approved' }
 > {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
@@ -469,8 +496,13 @@ export async function updateCostItem(
 			input.periodStart !== existing.periodStart ||
 			input.periodEnd !== existing.periodEnd ||
 			input.amount !== existing.amount);
+	const approved =
+		options?.protectApproved && moved
+			? approvedStatementForItem(db, accountId, costItemId)
+			: undefined;
 	try {
 		await runBatch(db, [
+			...(approved ? [db.insert(operatingCostStatements).select(approved)] : []),
 			...(moved ? detachSharedReceipts(db, accountId, costItemId) : []),
 			db
 				.update(costItems)
@@ -549,6 +581,7 @@ export async function updateCostItem(
 			)
 		]);
 	} catch (error) {
+		if (approved && (await approved).length) return { ok: false, reason: 'approved' };
 		if (
 			/constraint failed: documents\.account_id, documents\.invoice_key/i.test(
 				String(error) + ' ' + String((error as Error).cause)
@@ -561,17 +594,15 @@ export async function updateCostItem(
 }
 
 /**
- * Deletes the item after its receipt documents; the per-unit amounts go with it. A receipt that is
- * also linked to another item, an Ausgabe or a WEG statement stays with that record and
- * only loses the link to the item.
+ * Deletes the item with its per-unit amounts and exclusive receipts. Shared files only lose
+ * the link to this item. The API also protects receipts of approved statements.
  */
 export async function deleteCostItem(
 	db: Database,
 	context: AuditContext,
 	costItemId: string,
-	options?: { storage?: Storage }
-): Promise<'deleted' | 'missing'> {
-	void options;
+	options?: { storage?: Storage; protectApproved?: boolean }
+): Promise<'deleted' | 'missing' | 'approved'> {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return 'missing';
@@ -601,7 +632,7 @@ export async function deleteCostItem(
 			...deleteWithDependents(db, documents, where)
 		];
 	});
-	await runBatch(db, [
+	const statements = [
 		...detachSharedReceipts(db, accountId, costItemId),
 		// Clear invoice identifiers on surviving receipts (expense or WEG original) before unlinking costItemId.
 		db
@@ -622,7 +653,20 @@ export async function deleteCostItem(
 			'delete',
 			`Beleg ${itemLabel(existing)} gelöscht`
 		)
-	]);
+	];
+	if (!options?.protectApproved) {
+		await runBatch(db, statements);
+		return 'deleted';
+	}
+
+	const approved = approvedStatementForItem(db, accountId, costItemId);
+	try {
+		// Like guardDraft, inserting a matching row again aborts the whole batch on its primary key.
+		await runBatch(db, [db.insert(operatingCostStatements).select(approved), ...statements]);
+	} catch (error) {
+		if ((await approved).length) return 'approved';
+		throw error;
+	}
 	return 'deleted';
 }
 
