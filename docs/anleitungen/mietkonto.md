@@ -47,6 +47,14 @@ Unter **Aufgaben** hat jeder betroffene Mietvertrag einen eigenen Prüfhinweis. 
 
 Pro Vertrag kann eine Vereinbarung laufen, pro Mietmonat kannst du eine Vereinbarung erfassen. Die letzte Fälligkeit beendet sie nicht automatisch. Wähle **Vereinbarung beenden** erst, wenn alle Raten erfüllt sind oder ihr euch auf die Beendigung und die Fälligkeit des Rests ab heute geeinigt habt. Die ursprünglichen Termine, das Ende und bisherige Schreiben bleiben nachvollziehbar. Danach kannst du für einen anderen Monat eine neue Vereinbarung erfassen.
 
+### Raten über die Schnittstelle erfassen
+
+Mit `get_instalment_agreements` oder `GET /api/v1/leases/{id}/instalments` siehst du die Vereinbarungen und die für Raten infrage kommende Monatsmiete (`candidate`). Prüfe unter `pendingPayments` auch mögliche Zahlungseingänge. Das sind Hinweise, die du erst zuordnen musst, wenn sie zu dieser Miete gehören. Beträge sind ganze Eurocent.
+
+Nur als Kontoinhaber mit Schreibrechten kannst du eine bereits mit dem Mieter getroffene Vereinbarung mit `record_instalment_agreement` oder per `POST` an denselben Pfad festhalten. Übernimm die `chargeId` des Vorschlags und die aktuelle `revision`. Gib unter `terms` zwei bis sechs Raten mit `dueDate` und `amount` an. Bestätige die Absprache mit `confirmed=true`. Wenn sich das Mietkonto inzwischen geändert hat, prüfe den neuen Stand, bevor du es erneut versuchst.
+
+Mit `end_instalment_agreement` oder `POST /api/v1/leases/{id}/instalments/end` beendest du die Vereinbarung. Gib ihre `id` als `agreementId` an, dazu die aktuelle `revision` und `confirmed=true`. **Ein offener Rest wird heute fällig.** Beide Aufrufe ändern die Fälligkeiten, buchen keine Zahlung und versenden kein Schreiben.
+
 ## Vor einer Mahnung
 
 1. Prüfe die offenen Posten. Wenn **Zahlung prüfen** erscheint, öffne den vorgeschlagenen Umsatz. [Prüfe auch den Stand der Kontoauszüge](kontoauszuege-importieren.md#vor-einer-zahlungserinnerung-oder-mahnung).

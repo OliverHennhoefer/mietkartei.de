@@ -231,6 +231,23 @@ describe('/api/v1', () => {
 			(await call('')).body.operations.every((op: { scope: string }) => op.scope === 'read')
 		).toBe(true);
 	});
+	it('shows lease portal status and instalments without revealing the portal link or allowing a read key to reply', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId);
+		const path = `/leases/${id}`;
+		const created = await call(path + '/portal', { method: 'POST', key: await writeKey() });
+		expect(created.body.data.linkUrl).toContain('/mieterportal/');
+		const portal = await call(path + '/portal?includeInquiries=true');
+		expect(portal.body.data).toMatchObject({ linkStatus: 'created', statements: [] });
+		expect(JSON.stringify(portal.body)).not.toContain(created.body.data.linkUrl.split('/').at(-1));
+		expect((await call(path + '/portal/inquiries/reply', { method: 'POST' })).status).toBe(403);
+		expect((await call(path + '/instalments')).body.data).toMatchObject({
+			revision: expect.any(String),
+			agreements: [],
+			pendingPayments: []
+		});
+	});
+
 	it('lists the operations', async () => {
 		const { status, body } = await call('');
 		expect(status).toBe(200);

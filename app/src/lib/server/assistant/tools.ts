@@ -315,6 +315,10 @@ export const writeToolLabels: Record<string, string> = {
 	match_bank_transaction: 'Bankumsatz mit erfasster Ausgabe verbinden',
 	assign_bank_transaction: 'Bankumsatz einem oder zwei Mietverträgen zuordnen',
 	assign_bank_transaction_as_expense: 'Bankumsatz als Ausgabe verbuchen',
+	record_instalment_agreement: 'Vereinbarte Raten im Mietkonto erfassen',
+	end_instalment_agreement: 'Ratenvereinbarung beenden und Restbetrag heute fällig stellen',
+	reply_to_tenant_inquiry: 'Endgültige Antwort im Mieterportal veröffentlichen',
+	share_statement_receipt: 'Belegfreigabe zur Abrechnung im Mieterportal ändern',
 	assign_bank_transaction_as_other: 'Bankumsatz als sonstige Buchung verbuchen',
 	update_lease_letter: 'Text eines Mieterschreibens ersetzen',
 	assign_document: 'Dokumentzuordnungen ersetzen'

@@ -6,6 +6,7 @@ import { rentOn } from '../../domain/rents';
 import { PORTAL_MONTHS_AFTER_END } from '../../domain/tenant-portal';
 import { maintenanceOperations } from './operations-maintenance';
 import { repeatOptions } from '../../task-templates';
+import { portalOperations } from './operations-portal';
 import { PORTFOLIO_SCOPE } from '../../expense-scope';
 import { MAX_SLOTS_PER_BLOCK } from '../../forms/appointments';
 import { getContraAccount } from '../bank/contra-accounts';
@@ -302,6 +303,7 @@ const ledgerOperations: Operation[] = [
 		route: '/vertraege/[id]/co2',
 		action: 'delete'
 	}),
+	...portalOperations,
 	pageOperation({
 		name: 'create_tenant_portal_link',
 		destructive: true,
