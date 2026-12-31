@@ -2,10 +2,16 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { allowedScopes, effectiveScope } from '../../api-scopes';
 import { createApiKey, authenticateApiKey, type ApiCaller } from '../api-keys';
-import { chatTools } from '../assistant/tools';
+import { chatCaller, chatTools, runChatTool } from '../assistant/tools';
 import { accountOfToken } from '../calendar';
 import type { Database } from '../db';
-import { invitations, memberships, notificationChannels, type ApiKeyScope } from '../db/schema';
+import {
+	auditLog,
+	invitations,
+	memberships,
+	notificationChannels,
+	type ApiKeyScope
+} from '../db/schema';
 import { contextA, managerA, ownerA, seedMember, testDatabase } from '../testing';
 import { listTools } from './mcp';
 import { operationByName, operations, permits } from './operations';
@@ -59,6 +65,22 @@ describe('agent access profiles', () => {
 		expect(ownerNames).toContain('get_account_settings');
 		expect(ownerNames).not.toContain('download_account_export');
 		expect(chatTools('write').map((t) => t.name)).not.toContain('list_account_access');
+		const manageDenied = await runChatTool(
+			db,
+			chatCaller(ownerA, 'write'),
+			{ name: 'call_tool', input: { name: 'update_landlord', arguments: '{}', summary: 'x' } },
+			{ origin: 'http://localhost', mayPropose: true }
+		);
+		expect(manageDenied).toMatchObject({ isError: true });
+		expect(manageDenied.output).toContain('Einstellungen → KI-Assistenten');
+		const ownerDenied = await runChatTool(
+			db,
+			chatCaller(managerA, 'write'),
+			{ name: 'call_tool', input: { name: 'list_bank_accounts', arguments: '{}', summary: 'x' } },
+			{ origin: 'http://localhost', mayPropose: true }
+		);
+		expect(ownerDenied).toMatchObject({ isError: true });
+		expect(ownerDenied.output).toContain('Inhaber');
 		for (const caller of [
 			{ ...owner, user: managerA },
 			{ ...owner, scope: 'write' as const }
@@ -77,7 +99,8 @@ describe('agent access profiles', () => {
 			'create_booking_link',
 			'create_self_disclosure_link',
 			'create_tenant_portal_link',
-			'accept_applicant'
+			'accept_applicant',
+			'set_allocation_key_shares'
 		]) {
 			expect(tools.find((t) => t.name === name)?.annotations.destructiveHint).toBe(true);
 		}
@@ -109,6 +132,10 @@ describe('agent access profiles', () => {
 		await call('update_landlord', { landlordName: 'Frau Meier', postalCode: '13589' });
 		await call('update_landlord', { city: 'Berlin' });
 		await call('set_notification_timing', { hour: 11, weekends: true });
+		const timingAudit = await db.select().from(auditLog).where(eq(auditLog.entity, 'user'));
+		expect(timingAudit.map((row) => row.summary)).toContain(
+			'Hinweis-Zeit auf 11 Uhr (auch am Wochenende) gestellt'
+		);
 		await expect(
 			call('set_notification_timing', { hour: 24, weekends: false })
 		).rejects.toMatchObject({ status: 400 });

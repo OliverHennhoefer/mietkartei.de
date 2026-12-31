@@ -89,6 +89,7 @@ export const exportTables: AccountTable[] = [
 	schema.statementResults,
 	schema.co2CostSplits,
 	schema.documents,
+	schema.documentCostItems,
 	schema.paperlessImports,
 	schema.tenantMeterReports,
 	schema.statementInquiries,

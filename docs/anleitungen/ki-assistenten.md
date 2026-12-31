@@ -28,6 +28,10 @@ Unten rechts in mietkartei sitzt ein Hilfe-Assistent. Er nutzt dieselben Werkzeu
 - **Leser**: Er liest die Daten deines Kontos und beantwortet Fragen wie „Wer ist mit der Miete im Rückstand?“. Ändern kann er nichts.
 - **Verwalter**: Er schlägt zusätzlich Änderungen vor, etwa eine neue Aufgabe oder eine Zahlung. Im Chat erscheint dann eine Karte mit allen Angaben. Ausgeführt wird erst, wenn die fragende Person auf **Ausführen** klickt. Die Änderung steht im Protokoll unter ihrem Namen.
 
+Nach dem Ausführen zeigt die Karte das Ergebnis der Änderung. Einen neuen Link zum Mieterportal, zur Selbstauskunft oder zur Besichtigung kopierst du direkt aus der Karte. Der vorherige Link wird dadurch ungültig. Kopiere den neuen Link vor dem Verlassen der Seite. Das Ergebnis der Bestätigung bleibt im Browser und wird bei der nächsten Frage nicht an das Sprachmodell geschickt.
+
+Bei langen Listen und Abrechnungen kann der Assistent einzelne Abschnitte nachladen. Dabei liest er die aktuellen Daten erneut. Ändert sich der Bestand während der Abfrage, können sich Einträge verschieben. Frage bei großen Beständen möglichst gezielt nach einem Objekt oder Zeitraum.
+
 Für **Leser** und **Verwalter** bestätigst du, dass der Assistent dafür Daten deines Kontos an den Anbieter des Sprachmodells schickt, auch Namen, Verträge und Zahlungen deiner Mieter. Wechselt der Anbieter, antwortet er wieder nur aus der Dokumentation, bis du erneut bestätigst. Für Personen mit Lesezugriff liest er höchstens.
 
 Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google hinterlegen. Dann fragt der Assistent deinen Anbieter, rechnet direkt mit dir ab, und das Monatslimit entfällt. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt. Löschen kannst du ihn jederzeit, auch wenn dein Konto nur noch lesbar ist.
@@ -117,7 +121,7 @@ Mit `get_account_settings` liest du den Absender und die persönlichen Einstellu
 - Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
 - den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
-- Dokumente hochladen, lesen und zuordnen.
+- Dokumente hochladen, lesen, zuordnen und löschen.
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
 
@@ -166,6 +170,46 @@ curl -H "Authorization: Bearer mk_…" https://app.mietkartei.de/api/v1/leases
 
 `GET /api/v1` listet die für dein Profil verfügbaren Endpunkte mit ihren Parametern. Beträge sind ganze Cent, Datumsangaben haben die Form `JJJJ-MM-TT`. Je Schlüssel sind die Anfragen pro Minute begrenzt. Wird die Grenze überschritten, antwortet der Server mit `429` und sagt, wann es weitergeht.
 
+Bei Dienstleistern, Gegenkonten und Bankregeln enthält die Antwort auf eine Änderung immer `ok` und die `id` des betroffenen Eintrags. So kannst du etwa mit `POST /api/v1/contra-accounts` ein Gegenkonto anlegen und `data.id` direkt als `contraAccountId` für eine Bankregel verwenden. Unter `outputSchema` findest du die garantierten Antwortfelder dieser Endpunkte, auch in der Werkzeugliste von MCP.
+
+### Miete und Stellplatz getrennt angeben
+
+Für eine Wohnung mit 650 € Kaltmiete und 50 € Garagenmiete gibst du `baseRent: 65000` und `parkingRent: 5000` an. Beim Lesen des Mietvertrags erhältst du dieselben Werte. Die gesamte Kaltmiete von 700 € steht in `baseRentIncludingParking`.
+
+**Wenn du ein bestehendes Programm anpasst**, beachte die Änderung beim Lesen. Bisher enthielt `baseRent` auch die Stellplatzmiete. Verwende für die Summe jetzt `baseRentIncludingParking`. Das gilt für die Anfangsmiete und die Mietänderungen (`rentChanges`) in `get_lease` sowie für `currentRent` in `get_lease`, `list_leases` und `get_tenant`. Bei `get_rent_increase_options` gilt dieselbe Aufteilung für `rentToday` und offene Vorschläge (`pending`); `comparative.capBase` und `comparative.caps` schließen den Stellplatz aus, während `currentBaseRent` und `newBaseRent` (auch in `get_forecast`) die Stellplatzmiete weiterhin enthalten.
+
+Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Änderungen verwendest du `record_rent_change` oder `POST /api/v1/leases/{id}/rent-changes`. Gib die Kaltmiete der Wohnung ohne Stellplatz an. Lässt du `parkingRent`, `operatingCostPrepayment` oder `heatingCostPrepayment` weg, bleibt der am Stichtag (`validFrom`) geltende Betrag erhalten. Mit `0` setzt du ihn auf null. Bei einer Anpassung nach Abrechnung (`reason: "statement"`) dürfen sich nur die Vorauszahlungen ändern.
+
+### Anteile, Belege und Bankregeln ändern
+
+- `set_allocation_key_shares` ersetzt **alle Anteile** des Umlageschlüssels. Prüfe sie vorher mit `list_allocation_keys`. Nicht genannte Einheiten und Einheiten mit dem Anteil `0` verlieren ihren Anteil. Ist eine Einheit unbekannt, gehört sie zu einem anderen Objekt oder kommt sie doppelt vor, bleibt die gesamte Verteilung erhalten.
+- `delete_cost_item` löscht den Beleg mit seiner Aufteilung und seinen Dateien. Dateien mit weiteren Zuordnungen bleiben erhalten, etwa die Rechnung zu einer Ausgabe oder das Original einer Hausgeldabrechnung. Zugeordnete Zahlungen bleiben als Ausgaben bestehen. Sobald eine freigegebene Betriebskostenabrechnung den Beleg enthält, lehnt die API sowohl `delete_cost_item` als auch das Verschieben in ein anderes Objekt über `update_cost_item` ab.
+- Mit `create_bank_rule` und `update_bank_rule` legst du für ein Gegenkonto die Richtung fest. `direction` kann `incoming` (Eingänge), `outgoing` (Ausgänge) oder `both` (beide Richtungen) sein. Neue Regeln für Gegenkonten – und Regeln, die von einem Mietvertrag auf ein Gegenkonto umgestellt werden – gelten ohne Angabe für beide Richtungen. Regeln für Mietverträge gelten nur für Eingänge. Beim Umbenennen bleiben Richtung, Zuordnung und Bestätigung erhalten. Bestätigte Regeln buchen passende Umsätze beim Import automatisch.
+
+### Ausgaben einer Aufgabe zuordnen
+
+Mit `list_tasks` siehst du die selbst angelegten Aufgaben. `list_task_reminders` oder `GET /api/v1/task-reminders` zeigt die automatischen Hinweise der Aufgabenseite, etwa zu leer stehenden Wohnungen. Diese Hinweise verschwinden, wenn die Ursache behoben ist. Sie lassen sich nicht mit `complete_task` abhaken.
+
+Beim Anlegen einer Aufgabe mit `create_task` kannst du über `serviceProviderId` einen Dienstleister aus `list_service_providers` auswählen. `get_task` oder `GET /api/v1/tasks/{id}` zeigt die Aufgabe mit den zugeordneten Ausgaben. Mit `includeCandidates=true` erhältst du zusätzlich Vorschläge aus den Instandhaltungsausgaben der letzten drei Jahre.
+
+`update_task` lässt die Ausgaben zugeordnet. Zum Ändern der Zuordnung ersetzt du mit `set_task_expenses` oder `POST /api/v1/tasks/{id}/expenses` die **gesamte Liste**. Schicke im JSON-Körper jede Ausgabe mit, die zugeordnet bleiben soll, etwa `{"expenses":[{"id":"…"},{"id":"…"}]}`. Eine Ausgabe darf nur zu einer Aufgabe gehören. Hat sie noch keinen Dienstleister, übernimmt sie ihn aus der Aufgabe. Mit `{"expenses":[]}` löst du alle Zuordnungen. Die Ausgaben und ihre Dienstleister bleiben erhalten.
+
+### Fristerinnerungen ändern
+
+Über `list_deadline_reminders` oder `GET /api/v1/deadline-reminders` findest du auch ausgeblendete Fristen. Mit `hidden=true` siehst du nur diese. Übernimm `occurrence` unverändert in `save_deadline_reminder` oder `POST /api/v1/deadline-reminders`. Gib mit `hidden` an, ob die Erinnerung ausgeblendet wird. Du kannst einen späteren Erinnerungstag (`remindOn`) und eine Notiz (`note`) ergänzen. Ausgelassene Angaben werden gelöscht. Nur `occurrence` und `hidden=false` setzen die Erinnerung zurück. Die ursprüngliche Frist aus `list_deadlines` bleibt unverändert.
+
+### Zahlungen eines Belegs prüfen
+
+Mit `get_cost_item_payments` oder `GET /api/v1/cost-items/{id}/payments` siehst du die Zahlungen zum Beleg, ihre Summe und den offenen Betrag. `includeCandidates=true` ergänzt passende Ausgaben. Über `link_expenses_to_cost_item` oder `POST /api/v1/cost-items/{id}/payments` ordnest du weitere Zahlungen zu. Übergib die IDs durch Kommas getrennt in `expenseIds`.
+
+Für eine noch nicht erfasste Zahlung außerhalb der importierten Bankkonten verwendest du `record_cost_item_payment` oder `POST /api/v1/cost-items/{id}/payments/record`. Mietkartei legt eine verknüpfte Ausgabe an. Übergib den Zahlungstag (`date`), den Betrag in Cent (`amount`) und eine neue UUID als `requestId`. Wiederhole nach einem Verbindungsabbruch denselben Aufruf mit derselben UUID. Prüfe bei `409` die vorhandenen Zahlungen. Setze `confirmDuplicate` nur für eine tatsächlich weitere Zahlung mit gleichem Betrag und Datum auf `true`.
+
+Ist eine Zahlung falsch zugeordnet, löst du mit `unlink_expense_from_cost_item` oder `POST /api/v1/cost-items/{id}/payments/{expenseId}/unlink` genau diese Verbindung. Der Beleg, die Ausgabe und ihre Dokumente bleiben erhalten.
+
+Den Abrechnungskreis wählst du beim Anlegen mit `billingCircleId` aus `list_billing_circles`. Bei Heizkosten kannst du den Brennstoff (`fuel`), den Verbrauch in kWh (`fuelKwh`), den CO₂-Ausstoß in kg (`co2Kg`) und die CO₂-Kosten in Cent (`co2Cost`) mitgeben. Fehlt der Ausstoß, schätzt mietkartei ihn bei Erdgas (`gas`), Heizöl (`oil`) und Flüssiggas (`lpg`) aus dem Verbrauch. Für Fernwärme (`district_heating`) und andere Brennstoffe (`other`) übernimmst du den Wert aus der Rechnung.
+
+Setze `co2AlreadyDeducted` nur dann auf `true`, wenn der Messdienst den Vermieteranteil an den CO₂-Kosten bereits vom Belegbetrag und den Beträgen je Einheit abgezogen hat. Dafür brauchst du den Schlüssel **Beträge je Einheit** und die Angaben `fuel`, `co2Kg` und `co2Cost`.
+
 ### Beträge des Messdienstes übernehmen
 
 Für den [Umlageschlüssel **Beträge je Einheit**](umlageschluessel.md) kannst du die Aufteilung zusammen mit dem Beleg speichern. Zum Anlegen verwendest du `create_cost_item` oder `POST /api/v1/cost-items`, zum Ändern `update_cost_item` oder `POST /api/v1/cost-items/{id}`. Den Schlüssel mit `kind: "direct"` findest du über `list_allocation_keys`. Ist er bei der Kostenart voreingestellt, kannst du `allocationKeyId` beim Anlegen weglassen.
@@ -185,6 +229,18 @@ Wechselt der Mieter zum 1. Mai und weist der Messdienst 310 € für den alten u
 Für einen Gesamtbetrag je Einheit lässt du `leaseId` weg. Bei Mieterwechsel oder zeitweisem Leerstand kannst du stattdessen die einzelnen Vertragsbeträge angeben. Gib für dieselbe Einheit entweder nur Kosten oder nur Gutschriften ein. Gutschriften sind negativ. Nullbeträge entfallen. Die Summe darf unter dem Belegbetrag liegen, etwa wenn du einen Teil wegen Leerstands selbst trägst.
 
 Beim Ändern ersetzt `unitAmounts` die gesamte Aufteilung. Mit `[]` leerst du sie. Lässt du das Feld weg, bleibt die Aufteilung erhalten, solange du weder das Objekt wechselst noch auf eine andere Schlüsselart umstellst. Passen die Beträge nach einem Wechsel des Zeitraums oder Abrechnungskreises nicht mehr, gib die neue Aufteilung im selben Aufruf mit. Über `list_cost_items` oder `GET /api/v1/cost-items` prüfst du die gespeicherten Beträge. Bei einem Gesamtbetrag je Einheit ist `leaseId` dort `null`.
+
+### Zahlungen und Abrechnungen prüfen
+
+„Wie wurde die Überweisung von 850 € auf Wohnung und Garage aufgeteilt?“ Im Mietkonto (`get_rent_ledger`) steht bei jeder Zahlung, ob sie von Hand erfasst wurde (`source=manual`), aus einem Bankumsatz stammt (`bank`) oder mit der Kaution verrechnet wurde (`deposit`). Bei einer Bankzahlung übergibst du die `bankTransactionId` als `transactionId` an `list_bank_transactions` oder `GET /api/v1/bank-transactions`. So findest du den Umsatz auch nach der Zuordnung.
+
+Unter `assignments` siehst du jede Buchung mit Betrag und ID. Bei Ausgaben ist der Betrag positiv, wenn Geld abgeflossen ist. `enteredByHand=true` bedeutet, dass eine schon erfasste Ausgabe nachträglich mit dem Umsatz verbunden wurde. Bei offenen Umsätzen sind `handEntries` mögliche Treffer für solche Ausgaben und `costItemSuggestions` passende Belege. Prüfe die Vorschläge, bevor du eine neue Ausgabe buchst.
+
+Bei einem Beleg zeigen `paid` und `open`, wie viel bereits zugeordnet ist und wie viel noch fehlt. Die einzelnen Zahlungen findest du über `list_expenses` mit der `costItemId`. Für einen Abrechnungsentwurf liefert `get_statement` die Prüfpunkte in `checks`. Unter `unbilledPayments` stehen wiederkehrende Betriebskostenzahlungen ohne Beleg, etwa Gasabschläge, zu denen noch die Jahresrechnung fehlt. Mit `leaseId` rufst du nur die Angaben zu einem Vertrag ab. Prüfe vor der Freigabe den vollständigen Entwurf ohne diesen Filter. Nur er enthält die `recipientVersion`.
+
+Bei `list_expenses`, `list_cost_items` und `list_documents` kannst du die Ergebnisse in Seiten abrufen. Auf `GET /api/v1/expenses?limit=50` folgt zum Beispiel `GET /api/v1/expenses?limit=50&offset=50`. Erhöhe `offset` um die Seitengröße, bis eine Seite weniger Einträge enthält. Ohne beide Angaben erhältst du weiterhin die ganze Liste.
+
+Im Protokoll (`list_audit_log` oder `GET /api/v1/audit-log`) erhältst du zuerst die neuesten 30 Einträge, mit `limit` bis zu 100. Für die nächste Seite übergibst du die `id` des letzten Eintrags als `beforeId`. Lass dabei die Filter `entity` und `entityId` unverändert. Einträge zu Bankverbindungen, Kontoauszugsimporten, API-Schlüsseln, Einladungen und Eigentümerprofilen sieht im Protokoll (in der App und über die Schnittstelle) nur der Kontoinhaber. Mitverwalter und Leser sehen die auf Abrechnungen mit Nachzahlung oder Mahnungen gedruckte Empfänger-IBAN, aber keine Kontenliste, Bankverbindungen oder Import-Historien (bei Guthaben oder ausgeglichenen Abrechnungen wird die Empfänger-IBAN für Nicht-Inhaber ausgeblendet).
 
 ### Betriebskostenabrechnung als PDF herunterladen
 
@@ -232,9 +288,15 @@ Alle weiteren Felder sind freiwillig:
 - `propertyId`, `unitId`, `leaseId`, `tenantId`, `costItemId`, `expenseId`: wozu das Dokument gehört, also Objekt, Einheit, Mietvertrag, Mieter, Beleg der Betriebskosten oder Ausgabe. Die Ids liefern die übrigen Endpunkte, etwa `GET /api/v1/expenses`.
 - `requestId`: eine selbst gewählte UUID. Kommt dieselbe noch einmal, legt mietkartei die Datei nicht doppelt ab und antwortet mit dem Dokument vom ersten Mal. Für Paperless-ngx eignet sich eine UUID, die aus der Dokumentnummer abgeleitet ist (siehe Beispiel unten), dann bleibt auch ein zweiter Lauf des Skripts folgenlos. Eine `requestId` gilt für die ganze Installation: Zwei Konten können nicht dieselbe verwenden.
 
+Für mehrere Betriebskostenbelege desselben Objekts verwendest du statt `costItemId` das Feld `costItemIds`. Beim Upload per REST übermittelst du dafür je Beleg ein Textfeld mit demselben Namen, etwa `-F 'costItemIds=…' -F 'costItemIds=…'`. Bei `POST /api/v1/documents/{id}/links` und in den MCP-Werkzeugen `upload_document_content` und `assign_document` übergibst du eine Liste mit bis zu 100 verschiedenen IDs, etwa `{"costItemIds": ["id-heizung", "id-warmwasser"]}`.
+
+`list_documents` und `GET /api/v1/documents` liefern alle Zuordnungen in `costItemIds` und die erste weiterhin in `costItemId`. Der Filter `costItemId` findet auch weitere Zuordnungen. Sende beim Ändern alle gewünschten IDs in `costItemIds` mit. Eine leere Liste löst alle Belegzuordnungen.
+
 Ohne Zuordnung landet das Dokument im **Posteingang**: Unter **Dokumente** zeigt mietkartei an, wie viele Dokumente noch nicht zugeordnet sind. Ein Klick auf den Namen öffnet das Dokument, dort wählst du Objekt, Vertrag, Beleg oder Ausgabe. Über die API geht das mit `POST /api/v1/documents/{id}/links` und einem JSON-Körper wie `{"expenseId": "…", "propertyId": "…"}`. Dieser Aufruf ersetzt alle Zuordnungen, nicht genannte werden entfernt.
 
 `GET /api/v1/documents` listet die Dokumente, mit `?unassigned=true` nur die aus dem Posteingang. `GET /api/v1/documents/{id}/file` lädt eine Datei herunter.
+
+Mit `delete_document` oder `POST /api/v1/documents/{id}/delete` löschst du das Dokument einschließlich aller Freigaben (auch im Mieterportal) und aller Zuordnungen — auch wenn es an mehreren Betriebskostenbelegen oder einer Hausgeldabrechnung hängt. Die zugehörigen Verträge, Belege oder Ausgaben bleiben erhalten. Übergibst du `onlyCostItemId`, löscht mietkartei das Dokument nur dann, wenn es ausschließlich diesem einen Betriebskostenbeleg zugeordnet ist (andernfalls `409`). Möchtest du das Dokument für andere Belege behalten oder nur Zuordnungen ändern, verwende `assign_document`.
 
 Die Antwort auf einen erfolgreichen Upload hat den Status `200` und enthält das angelegte Dokument. Eine zu große Datei beantwortet mietkartei mit `413`, eine unbekannte Zuordnung mit `404` und einen vollen Speicher (auf app.mietkartei.de 1 GB oder 2.000 Dokumente je Konto, selbst gehostet ohne Grenze) mit `403`.
 
