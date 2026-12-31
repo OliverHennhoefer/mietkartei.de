@@ -8,6 +8,7 @@ import {
 	gte,
 	inArray,
 	isNull,
+	lt,
 	lte,
 	notExists,
 	or,
@@ -222,60 +223,81 @@ export async function getCostItem(
 	return item;
 }
 
-/** The last item of a property and category, which the next one usually repeats. */
-export type LastCostItem = Pick<
-	CostItem,
-	| 'propertyId'
-	| 'categoryId'
-	| 'allocationKeyId'
-	| 'billingCircleId'
-	| 'description'
-	| 'supplier'
-	| 'amount'
-	| 'periodEnd'
-	| 'taxRelief'
->;
-
-/** What the Beleg form offers from earlier items: the texts as suggestions, the last items to copy. */
-export type CostItemHistory = {
-	/** Distinct, most recently used first. */
-	descriptions: string[];
-	suppliers: string[];
-	/** The latest item per property and category (by period end). */
-	last: LastCostItem[];
-};
-
 /** How many texts the suggestion lists offer at most. */
 const SUGGESTIONS = 200;
 
-/** The earlier items of the account, for the suggestions of the Beleg form. One query. */
-export async function costItemHistory(db: Database, accountId: string): Promise<CostItemHistory> {
+/** Distinct texts, most recently used first, for both new and edited receipts. */
+export async function costItemSuggestions(db: Database, accountId: string) {
 	const rows = await db
-		.select({
-			propertyId: costItems.propertyId,
-			categoryId: costItems.categoryId,
-			allocationKeyId: costItems.allocationKeyId,
-			billingCircleId: costItems.billingCircleId,
-			description: costItems.description,
-			supplier: costItems.supplier,
-			amount: costItems.amount,
-			periodEnd: costItems.periodEnd,
-			taxRelief: costItems.taxRelief
-		})
+		.select({ description: costItems.description, supplier: costItems.supplier })
 		.from(costItems)
 		.where(eq(costItems.accountId, accountId))
 		.orderBy(desc(costItems.periodEnd), desc(costItems.createdAt), desc(insertOrder));
 	const descriptions = new Set<string>();
 	const suppliers = new Set<string>();
-	const last = new Map<string, LastCostItem>();
 	for (const row of rows) {
 		if (descriptions.size < SUGGESTIONS) descriptions.add(row.description);
 		if (row.supplier && suppliers.size < SUGGESTIONS) suppliers.add(row.supplier);
-		const key = `${row.propertyId}:${row.categoryId}`;
-		if (!last.has(key)) last.set(key, row);
 	}
-	return { descriptions: [...descriptions], suppliers: [...suppliers], last: [...last.values()] };
+	return { descriptions: [...descriptions], suppliers: [...suppliers] };
 }
+
+/** Fetch every previous-year receipt for the current selection on demand, falling back to
+ * the latest earlier year when the previous year has none (e.g. multi-year inspection cycles). */
+export async function costItemHistory(
+	db: Database,
+	accountId: string,
+	{ propertyId, categoryId, year }: { propertyId: string; categoryId: string; year: number }
+) {
+	const fields = {
+		id: costItems.id,
+		allocationKeyId: costItems.allocationKeyId,
+		billingCircleId: costItems.billingCircleId,
+		description: costItems.description,
+		supplier: costItems.supplier,
+		amount: costItems.amount,
+		periodStart: costItems.periodStart,
+		periodEnd: costItems.periodEnd,
+		taxRelief: costItems.taxRelief,
+		associationTotal: costItems.associationTotal,
+		associationKey: costItems.associationKey,
+		associationKeyShare: costItems.associationKeyShare,
+		associationKeyTotal: costItems.associationKeyTotal,
+		agreedKey: costItems.agreedKey,
+		agreedKeyShare: costItems.agreedKeyShare,
+		agreedKeyTotal: costItems.agreedKeyTotal
+	};
+	const base = and(
+		eq(costItems.accountId, accountId),
+		eq(costItems.propertyId, propertyId),
+		eq(costItems.categoryId, categoryId)
+	);
+	const forYear = (targetYear: number) =>
+		db
+			.select(fields)
+			.from(costItems)
+			.where(
+				and(
+					base,
+					gte(costItems.periodStart, `${targetYear}-01-01`),
+					lt(costItems.periodStart, `${targetYear + 1}-01-01`)
+				)
+			)
+			.orderBy(desc(costItems.periodEnd), desc(costItems.createdAt), desc(insertOrder));
+
+	const previous = await forYear(year - 1);
+	if (previous.length > 0) return previous;
+	const [latest] = await db
+		.select({ periodStart: costItems.periodStart })
+		.from(costItems)
+		.where(and(base, lt(costItems.periodStart, `${year - 1}-01-01`)))
+		.orderBy(desc(costItems.periodStart))
+		.limit(1);
+	if (!latest) return [];
+	return forYear(Number(latest.periodStart.slice(0, 4)));
+}
+
+export type PreviousCostItem = Awaited<ReturnType<typeof costItemHistory>>[number];
 
 /**
  * Every calendar year a period of the account overlaps, newest first: the years the list filter

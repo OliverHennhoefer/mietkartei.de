@@ -1,19 +1,19 @@
 <script lang="ts">
-	import { page } from '$app/state';
+	import AssociationKeyFields from '#lib/components/AssociationKeyFields.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import { associationTolerance } from '#lib/domain/association.ts';
+	import type { AssociationKeyVersion } from '#lib/domain/association-keys.ts';
 	import { lineLabels, type SourceLine } from '#lib/domain/association-import.ts';
-	import { parseDecimal } from '#lib/format.ts';
 	import { taxReliefLabels } from '#lib/labels.ts';
-	import { formatCents, formatCentsPlain, parseAmount } from '#lib/money.ts';
-	import { categoryFields, type ReviewLine } from './review';
+	import { formatCents, formatCentsPlain } from '#lib/money.ts';
+	import { categoryFields, clearPreviousAgreement, type ReviewLine } from './review';
 	import type { PageData } from './$types';
 
 	let {
 		row = $bindable(),
 		index,
 		options,
+		associationKeys,
 		matches,
 		duplicate,
 		changed,
@@ -22,6 +22,7 @@
 		row: ReviewLine;
 		index: number;
 		options: PageData['options'];
+		associationKeys: Map<string, AssociationKeyVersion>;
 		matches: PageData['review']['existing'];
 		duplicate?: string;
 		changed: () => void;
@@ -31,15 +32,6 @@
 	const activeExistingId = $derived(
 		matches.some((match) => match.id === row.existingId) ? row.existingId : ''
 	);
-	const money = (input: string) => parseAmount(input, page.data.amountInput ?? 'comma');
-	const expected = $derived.by(() => {
-		const total = money(row.associationTotal);
-		const share = parseDecimal(row.associationKeyShare);
-		const sum = parseDecimal(row.associationKeyTotal);
-		return total !== undefined && share !== null && sum && sum > 0
-			? Math.round((total * share) / sum)
-			: undefined;
-	});
 </script>
 
 {#snippet categorySelect()}
@@ -50,6 +42,7 @@
 			required
 			onchange={(event) => {
 				row.existingId = '';
+				clearPreviousAgreement(row);
 				Object.assign(row, categoryFields(options, event.currentTarget.value));
 			}}
 		>
@@ -70,6 +63,7 @@
 			<input
 				name="{index}.description"
 				bind:value={row.description}
+				oninput={() => clearPreviousAgreement(row)}
 				maxlength="200"
 				required={!ignored}
 			/>
@@ -89,6 +83,7 @@
 				name="{index}.kind"
 				bind:value={row.kind}
 				onchange={() => {
+					clearPreviousAgreement(row);
 					row.createItem = false;
 					row.existingId = '';
 				}}
@@ -171,7 +166,11 @@
 				</Field>
 				{#if options.circles.length}
 					<Field label="Abrechnungskreis">
-						<select name="{index}.billingCircleId" bind:value={row.billingCircleId}>
+						<select
+							name="{index}.billingCircleId"
+							bind:value={row.billingCircleId}
+							onchange={() => clearPreviousAgreement(row)}
+						>
 							<option value="">Alle Einheiten</option>
 							{#each options.circles as circle (circle.id)}<option value={circle.id}
 									>{circle.name}</option
@@ -179,51 +178,14 @@
 						</select>
 					</Field>
 				{/if}
-				<Field label="Gesamtkosten der WEG in €">
-					<input
-						name="{index}.associationTotal"
-						inputmode="decimal"
-						bind:value={row.associationTotal}
-						required
-					/>
-				</Field>
-				<Field
-					label="Schlüssel der WEG"
-					hint="Die Miteigentumsanteile des Objekts sind ein Vorschlag. Prüfe, wie die WEG diese Position tatsächlich verteilt."
-				>
-					<input
-						name="{index}.associationKey"
-						bind:value={row.associationKey}
-						maxlength="50"
-						required
-					/>
-				</Field>
-				<Field label="Anteil der Wohnung">
-					<input
-						name="{index}.associationKeyShare"
-						bind:value={row.associationKeyShare}
-						inputmode="decimal"
-						required
-					/>
-				</Field>
-				<Field label="Summe des Schlüssels">
-					<input
-						name="{index}.associationKeyTotal"
-						bind:value={row.associationKeyTotal}
-						inputmode="decimal"
-						required
-					/>
-				</Field>
-				{#if expected !== undefined}
-					<div
-						class="form-wide small"
-						class:error={Math.abs(expected - (money(row.amount) ?? 0)) > associationTolerance}
-					>
-						Der Schlüssel ergibt {formatCents(expected)} für die Wohnung.
-						{#if Math.abs(expected - (money(row.amount) ?? 0)) > associationTolerance}Prüfe die
-							Abweichung vom eingetragenen Betrag.{/if}
-					</div>
-				{/if}
+
+				<AssociationKeyFields
+					bind:fields={row}
+					choices={associationKeys}
+					amount={row.amount}
+					prefix="{index}."
+					{changed}
+				/>
 				<Field label="Steuerermäßigung nach § 35a EStG">
 					<select name="{index}.taxRelief" bind:value={row.taxRelief}>
 						<option value="">Keine</option>
