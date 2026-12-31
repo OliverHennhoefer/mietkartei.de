@@ -10,7 +10,7 @@ import {
 } from './association-keys';
 import { repeatDescription, yearOf } from './operating-costs';
 
-export type AssociationReceipt = Snapshot & {
+type ReceiptIdentity = {
 	id: string;
 	propertyId: string;
 	categoryId: string;
@@ -20,6 +20,8 @@ export type AssociationReceipt = Snapshot & {
 	description: string;
 	supplier: string | null;
 };
+
+export type AssociationReceipt = Snapshot & ReceiptIdentity;
 
 export type KeyChange = {
 	kind: 'association' | 'agreed';
@@ -70,8 +72,8 @@ function changedBasis(item: AssociationReceipt, prior?: AssociationReceipt) {
 /** Match the exact recurring period, supplier, category, circle and description. Advance
  * years in the description just as when copying the previous year's receipt.
  * Multiple candidates on either side are ambiguous, even if they happen to have the same key. */
-function indexReceipts(items: AssociationReceipt[], prior: boolean) {
-	const index = new Map<string, AssociationReceipt | null>();
+function indexReceipts<T extends ReceiptIdentity>(items: readonly T[], prior: boolean) {
+	const index = new Map<string, T | null>();
 	const offset = prior ? 1 : 0;
 	for (const item of items) {
 		const year = yearOf(item.periodStart) + offset;
@@ -98,6 +100,21 @@ function indexReceipts(items: AssociationReceipt[], prior: boolean) {
 	return index;
 }
 
+/** Import defaults and draft warnings must agree on which receipt recurs. */
+export function previousReceipts<T extends ReceiptIdentity>(
+	receipts: readonly ReceiptIdentity[],
+	previous: readonly T[]
+) {
+	const before = indexReceipts(previous, true);
+	const unique = indexReceipts(receipts, false);
+	const byId = new Map<string, T>();
+	for (const [id, item] of unique) {
+		const prior = before.get(id);
+		if (item && prior) byId.set(item.id, prior);
+	}
+	return byId;
+}
+
 /** Compare each number directly, including proportional changes such as 3/240 to 6/480.
  * The separate monetary reconciliation keeps its rounding tolerance. */
 export function compareKeys(
@@ -106,13 +123,7 @@ export function compareKeys(
 	receipts: AssociationReceipt[],
 	previous: AssociationReceipt[]
 ) {
-	const before = indexReceipts(previous, true);
-	const unique = indexReceipts(receipts, false);
-	const byId = new Map<string, AssociationReceipt>();
-	for (const [id, item] of unique) {
-		const prior = before.get(id);
-		if (item && prior) byId.set(item.id, prior);
-	}
+	const byId = previousReceipts(receipts, previous);
 
 	const result = new Map<string, KeyChange[]>();
 	const years = new Map<number, Map<string, AssociationKeyVersion>>();

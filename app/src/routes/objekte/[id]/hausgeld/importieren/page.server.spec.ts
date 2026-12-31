@@ -4,6 +4,7 @@ import { suggestAssociation } from '#lib/domain/association-import.ts';
 import { changeAssociationKey } from '#lib/server/association-keys.ts';
 import {
 	associationImportOptions,
+	associationReview,
 	importedLines,
 	itemSource
 } from '#lib/server/association-import.ts';
@@ -49,7 +50,7 @@ import {
 	testDatabase
 } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
-import { categoryFields, reviewLine } from './review';
+import { categoryFields, clearPreviousAgreement, reviewLine, reviewLines } from './review';
 
 const storage = vi.hoisted(() => ({
 	current: undefined as unknown as ReturnType<typeof memoryStorage>
@@ -119,6 +120,67 @@ beforeEach(async () => {
 });
 
 describe('WEG PDF import', () => {
+	it('does not apply the cleaning clause to pest control just because both are BetrKV 9', async () => {
+		await seedLease(db, 'a', unitId, { startDate: '2024-01-01' });
+		const property = { ownershipShare: 100, ownershipShareTotal: 1000 };
+		await db.update(properties).set(property).where(eq(properties.id, propertyId));
+		// The lease only specifies a different share for Hausreinigung.
+		expect(
+			await post({
+				periodStart: '2024-01-01',
+				periodEnd: '2024-12-31',
+				'0.description': 'Hausreinigung',
+				'0.agreedKey': 'Wohnfläche',
+				'0.agreedKeyShare': '200',
+				'0.agreedKeyTotal': '1000'
+			})
+		).toHaveProperty('redirect');
+		const options = await associationImportOptions(db, 'a', propertyId);
+		const review = await associationReview(db, 'a', propertyId);
+		const { suggestions } = suggestAssociation([
+			{ page: 2, top: 0, height: 0.01, text: 'Schädlingsbekämpfung 4.200,00 420,00' }
+		]);
+		const data = {
+			options,
+			property: { ...property, id: propertyId, associationManager: 'Verwaltung' },
+			review
+		};
+		const period = { periodStart: '2025-01-01', periodEnd: '2025-12-31' };
+		const [row] = reviewLines(data, suggestions, undefined, period);
+		expect(
+			reviewLines(data, [{ ...suggestions[0], description: 'Hausreinigung' }], undefined, period)[0]
+		).toMatchObject({
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: '200',
+			agreedKeyTotal: '1000'
+		});
+		expect(row.categoryId).toBe(form['0.categoryId']);
+		expect(
+			await post({
+				'0.description': row.description,
+				'0.categoryId': row.categoryId,
+				'0.allocationKeyId': row.allocationKeyId,
+				'0.amount': row.amount,
+				'0.laborCost': '',
+				'0.associationTotal': row.associationTotal,
+				'0.associationKey': row.associationKey,
+				'0.associationKeyShare': row.associationKeyShare,
+				'0.associationKeyTotal': row.associationKeyTotal,
+				'0.agreedKey': row.agreedKey,
+				'0.agreedKeyShare': row.agreedKeyShare,
+				'0.agreedKeyTotal': row.agreedKeyTotal
+			})
+		).toHaveProperty('redirect');
+		const next = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		if (!next.ok) throw new Error(next.message);
+		const draft = (await getStatement(db, 'a', next.id))!.result;
+		expect(draft.leases[0].costsTotal).toBe(42000);
+	});
+
 	it('flags a missing lease key after importing the next PDF without replacing either receipt or the approved result', async () => {
 		await seedLease(db, 'a', unitId, { startDate: '2024-01-01' });
 		const property = { ownershipShare: 100, ownershipShareTotal: 1000 };
@@ -280,75 +342,81 @@ describe('WEG PDF import', () => {
 		});
 		expect(categoryFields({ ...options, keys: [] }, cleaning.categoryId).allocationKeyId).toBe('');
 		expect(reviewLine(data)).toMatchObject({ amount: '', categoryId: '', taxRelief: '' });
+	});
 
-		const existing = [
+	it('pre-fills only an unambiguous recurring WEG receipt and preserves manual corrections', async () => {
+		const options = await associationImportOptions(db, 'a', propertyId);
+		const property = (await getProperty(db, 'a', propertyId))!;
+		const { suggestions } = suggestAssociation([
+			{ page: 1, top: 0, height: 0.01, text: 'Gartenpflege m² 55,00 / 550,00 80,00' }
+		]);
+		const line = { ...suggestions[0], description: 'Gartenpflege 2026' };
+		const prior = {
+			id: 'prior-garden',
+			propertyId,
+			billingCircleId: null,
+			supplier: 'Verwaltung',
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			amount: 5000,
+			allocable: true,
+			description: 'Gartenpflege 2025',
+			associationTotal: 50000,
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: 72.3,
+			agreedKeyTotal: 900,
+			categoryId: reviewLine({ options, property }, line).categoryId,
+			betrkvItem: 10
+		};
+		const period = { periodStart: '2026-01-01', periodEnd: '2026-12-31' };
+		const data = { options, property, review: { existing: [prior] } };
+		const empty = { agreedKey: '', agreedKeyShare: '', agreedKeyTotal: '' };
+		expect(reviewLines(data, [line], undefined)[0]).toMatchObject(empty);
+		expect(reviewLines(data, [line, line], undefined, period)).toMatchObject([empty, empty]);
+		expect(
+			reviewLines(data, [{ ...line, betrkvItem: undefined }], undefined, period)[0]
+		).toMatchObject(empty);
+		const withHistory = (existing: Awaited<ReturnType<typeof associationReview>>['existing']) =>
+			reviewLines({ options, property, review: { existing } }, [line], undefined, period)[0];
+		expect(withHistory([prior, { ...prior, id: 'second' }])).toMatchObject(empty);
+		for (const change of [
+			{ propertyId: 'other' },
+			{ categoryId: 'other' },
+			{ billingCircleId: 'other' },
+			{ supplier: 'Andere Verwaltung' },
+			{ periodEnd: '2025-11-30' },
+			{ periodStart: '2024-01-01', periodEnd: '2024-12-31', description: 'Gartenpflege 2024' },
+			{ allocable: false },
+			{ associationTotal: null },
+			{ agreedKeyShare: null }
+		]) {
+			expect(withHistory([{ ...prior, ...change }])).toMatchObject(empty);
+		}
+		const row = withHistory([
+			prior,
 			{
-				id: 'prior-cleaning',
-				periodStart: '2025-01-01',
-				periodEnd: '2025-12-31',
-				amount: 35000,
-				allocable: true,
-				description: 'Treppenhausreinigung 2025',
-				associationTotal: 410000,
-				agreedKey: 'Wohnfläche',
-				agreedKeyShare: 72.3,
-				agreedKeyTotal: 900,
-				categoryId: cleaning.categoryId,
-				betrkvItem: 9
-			},
-			{
-				id: 'prior-garden-a',
-				periodStart: '2025-01-01',
-				periodEnd: '2025-12-31',
-				amount: 5000,
-				allocable: true,
-				description: 'Gartenpflege 2025',
-				associationTotal: 50000,
-				agreedKey: 'Wohnfläche',
-				agreedKeyShare: 72.3,
-				agreedKeyTotal: 900,
-				categoryId: reviewLine(data, suggestions[1]).categoryId,
-				betrkvItem: 10
-			},
-			{
-				id: 'prior-garden-b',
-				periodStart: '2025-01-01',
-				periodEnd: '2025-12-31',
-				amount: 3000,
-				allocable: true,
+				...prior,
+				id: 'other',
 				description: 'Heckenschnitt 2025',
-				associationTotal: 30000,
 				agreedKey: null,
 				agreedKeyShare: null,
-				agreedKeyTotal: null,
-				categoryId: reviewLine(data, suggestions[1]).categoryId,
-				betrkvItem: 10
+				agreedKeyTotal: null
 			}
-		];
-		const withHistory = { ...data, review: { existing } };
-		// Slight wording change in the PDF ("Hausreinigung" vs "Treppenhausreinigung 2025")
-		// still pre-fills when all prior receipts in the category used the same agreed key.
-		expect(reviewLine(withHistory, suggestions[0], mea, 2026)).toMatchObject({
+		]);
+		expect(row).toMatchObject({
 			agreedKey: 'Wohnfläche',
 			agreedKeyShare: '72,3',
 			agreedKeyTotal: '900'
 		});
-		// Exact description match ("Gartenpflege" vs "Gartenpflege 2025") pre-fills even when
-		// another receipt in the same category had no agreed key.
-		expect(
-			reviewLine(withHistory, { ...suggestions[1], description: 'Gartenpflege 2026' }, mea, 2026)
-		).toMatchObject({
+		clearPreviousAgreement(row);
+		expect(row).toMatchObject(empty);
+		const edited = withHistory([prior]);
+		edited.agreedKeyShare = '75';
+		clearPreviousAgreement(edited);
+		expect(edited).toMatchObject({
 			agreedKey: 'Wohnfläche',
-			agreedKeyShare: '72,3',
+			agreedKeyShare: '75',
 			agreedKeyTotal: '900'
-		});
-		// Unmatched description in a mixed category stays empty rather than guessing.
-		expect(
-			reviewLine(withHistory, { ...suggestions[1], description: 'Rasenmähen' }, mea, 2026)
-		).toMatchObject({
-			agreedKey: '',
-			agreedKeyShare: '',
-			agreedKeyTotal: ''
 		});
 	});
 

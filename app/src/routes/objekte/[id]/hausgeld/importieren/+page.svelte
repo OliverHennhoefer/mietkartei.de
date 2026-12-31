@@ -29,7 +29,12 @@
 	import { formatFileSize } from '#lib/domain/documents.ts';
 	import { parseDecimal } from '#lib/format.ts';
 	import { parseAmount } from '#lib/money.ts';
-	import { reviewLine, type ReviewLine as Row } from './review';
+	import {
+		clearPreviousAgreement,
+		reviewLine,
+		reviewLines,
+		type ReviewLine as Row
+	} from './review';
 	import ReviewLine from './ReviewLine.svelte';
 	import SourcePreview from './SourcePreview.svelte';
 	import type { PageProps } from './$types';
@@ -85,8 +90,7 @@
 		} else {
 			periodStart = period?.periodStart ?? '';
 			periodEnd = period?.periodEnd ?? '';
-			const year = yearOf(periodStart);
-			rows = suggestions.map((line) => reviewLine(data, line, associationKeys.get('mea'), year));
+			rows = reviewLines(data, suggestions, associationKeys.get('mea'), period);
 		}
 	}
 
@@ -231,7 +235,9 @@
 	method="POST"
 	enctype="multipart/form-data"
 	oninput={(event) => {
-		if ((event.target as HTMLInputElement).name !== 'confirmed') confirmed = false;
+		const { name } = event.target as HTMLInputElement;
+		if (name !== 'confirmed') confirmed = false;
+		if (name === 'periodStart' || name === 'periodEnd') rows.forEach(clearPreviousAgreement);
 	}}
 	use:enhance={({ cancel }) => {
 		if (!rows.length || saving || reading || rangeChanged || blocked || !confirmed) {

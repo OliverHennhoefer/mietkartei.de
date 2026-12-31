@@ -353,3 +353,55 @@ test('links an existing Messdienst bill, counting it once in the preview and the
 	await page.goto(url);
 	await expect(page.getByText(/als Belege erfasst.*2\.017,00/)).toBeVisible();
 });
+
+test('drops the previous lease key when a PDF position is reassigned', async ({ page }) => {
+	const { propertyId } = await seedLease(page.request, {
+		property: { kind: 'condominium', associationManager: 'Verwaltung' }
+	});
+	await page.goto('/betriebskosten/belege/neu?property=' + propertyId + '&year=2024');
+	const categoryId = await page
+		.getByRole('option', { name: /^9 Gebäudereinigung/ })
+		.getAttribute('value');
+	const allocationKeyId = await page
+		.getByRole('option', { name: /^Wohnfläche/ })
+		.first()
+		.getAttribute('value');
+	await seedRows(page.request, 'costItems', [
+		{
+			propertyId,
+			categoryId,
+			allocationKeyId,
+			supplier: 'Verwaltung',
+			periodStart: '2024-01-01',
+			periodEnd: '2024-12-31',
+			description: 'Hausreinigung',
+			allocable: true,
+			amount: 42000,
+			associationTotal: 420000,
+			associationKey: 'MEA',
+			associationKeyShare: 100,
+			associationKeyTotal: 1000,
+			agreedKey: 'Wohnfläche',
+			agreedKeyShare: 200,
+			agreedKeyTotal: 1000
+		}
+	]);
+	await page.goto('/objekte/' + propertyId + '/hausgeld/importieren');
+	const upload = page.locator('input[type=file]');
+	await expect(upload).toBeEnabled();
+	await upload.setInputFiles(await example('original'));
+	const cleaning = page
+		.getByRole('group', { name: /^Position \d+$/ })
+		.filter({ has: page.getByLabel('Beleg anlegen', { exact: true }) })
+		.nth(1);
+	await expect(cleaning.getByRole('textbox', { name: /^Position \d+$/ })).toHaveValue(
+		'Hausreinigung'
+	);
+	await cleaning.getByLabel('Beleg anlegen').check();
+	const agreed = cleaning.getByLabel('Wohnungsanteil laut Mietvertrag');
+	await expect(agreed).toHaveValue('200');
+	await cleaning.getByRole('textbox', { name: /^Position \d+$/ }).fill('Schädlingsbekämpfung');
+	await expect(agreed).toHaveValue('');
+	await expect(cleaning.getByLabel('Vereinbarter Schlüssel')).toHaveValue('');
+	await expect(cleaning.getByLabel('Summe des vereinbarten Schlüssels')).toHaveValue('');
+});

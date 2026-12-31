@@ -6,7 +6,7 @@
 	import { lineLabels, type SourceLine } from '#lib/domain/association-import.ts';
 	import { taxReliefLabels } from '#lib/labels.ts';
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
-	import { categoryFields, type ReviewLine } from './review';
+	import { categoryFields, clearPreviousAgreement, type ReviewLine } from './review';
 	import type { PageData } from './$types';
 
 	let {
@@ -42,6 +42,7 @@
 			required
 			onchange={(event) => {
 				row.existingId = '';
+				clearPreviousAgreement(row);
 				Object.assign(row, categoryFields(options, event.currentTarget.value));
 			}}
 		>
@@ -62,6 +63,7 @@
 			<input
 				name="{index}.description"
 				bind:value={row.description}
+				oninput={() => clearPreviousAgreement(row)}
 				maxlength="200"
 				required={!ignored}
 			/>
@@ -81,6 +83,7 @@
 				name="{index}.kind"
 				bind:value={row.kind}
 				onchange={() => {
+					clearPreviousAgreement(row);
 					row.createItem = false;
 					row.existingId = '';
 				}}
@@ -163,7 +166,11 @@
 				</Field>
 				{#if options.circles.length}
 					<Field label="Abrechnungskreis">
-						<select name="{index}.billingCircleId" bind:value={row.billingCircleId}>
+						<select
+							name="{index}.billingCircleId"
+							bind:value={row.billingCircleId}
+							onchange={() => clearPreviousAgreement(row)}
+						>
 							<option value="">Alle Einheiten</option>
 							{#each options.circles as circle (circle.id)}<option value={circle.id}
 									>{circle.name}</option
