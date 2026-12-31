@@ -11,11 +11,7 @@ import {
 	type OpenItem
 } from '../domain/reminders';
 import { defaultInterest, type InterestResult } from '../domain/default-interest';
-import {
-	letterText as editedLetterText,
-	type Letter,
-	type LetterTextResult
-} from '../domain/letters';
+import type { Letter, LetterTextResult } from '../domain/letters';
 import { formatCents } from '../money';
 import { addressLines, landlordAddress } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
@@ -25,6 +21,7 @@ import { runBatch } from './db/batch';
 import { paymentReminders, type ReminderLevel } from './db/schema';
 import { getLease } from './leases';
 import { leaseLedger, ledgerChanged } from './lease-ledger';
+import { saveLeaseLetterText } from './lease-letter-text';
 import { assertQuota } from './quotas';
 import { reminderBankReview, type PendingPayment, type ReminderBankReview } from './reminder-bank';
 import { recipientLines } from './rent-adjustments';
@@ -36,7 +33,7 @@ import { recipientLines } from './rent-adjustments';
 export type ReminderRow = typeof paymentReminders.$inferSelect;
 
 /** The letters of a lease, newest first. */
-async function listReminders(
+export async function listReminders(
 	db: Database,
 	accountId: string,
 	leaseId: string
@@ -87,18 +84,13 @@ export type ReminderState = {
 	baseRates: Omit<BaseRateState, 'rates'> & { latest: { validFrom: IsoDate; rate: number } | null };
 };
 
-/** The open items of a lease on `asOf` with its letters and full bank review, for the Mietkonto tab. */
-export async function reminderStateWithReview(
+export async function instalmentState(
 	db: Database,
 	accountId: string,
 	leaseId: string,
 	asOf: IsoDate = today()
 ) {
-	const [ledger, reminders, baseRates] = await Promise.all([
-		leaseLedger(db, accountId, leaseId, asOf),
-		listReminders(db, accountId, leaseId),
-		currentBaseRates(db, asOf)
-	]);
+	const ledger = await leaseLedger(db, accountId, leaseId, asOf);
 	const { items, candidate, instalmentReview, instalmentActive } = ledger.at(asOf);
 	const bankReview = await reminderBankReview(db, accountId, leaseId, items, asOf);
 	const pendingPayments: PendingPayment[] =
@@ -108,7 +100,6 @@ export async function reminderStateWithReview(
 			amount,
 			source
 		})) ?? [];
-	const current = currentReminders(reminders, items[0]?.dueDate ?? null);
 	return {
 		instalments: { candidate, agreements: ledger.agreements, revision: ledger.revision },
 		state: {
@@ -116,7 +107,30 @@ export async function reminderStateWithReview(
 			...(instalmentActive && { instalmentActive }),
 			items,
 			pendingPayments,
-			overdue: items.reduce((sum, item) => sum + item.open, 0),
+			overdue: items.reduce((sum, item) => sum + item.open, 0)
+		},
+		bankReview
+	};
+}
+
+/** The open items of a lease on `asOf` with its letters and full bank review, for the Mietkonto tab. */
+export async function reminderStateWithReview(
+	db: Database,
+	accountId: string,
+	leaseId: string,
+	asOf: IsoDate = today()
+) {
+	const [review, reminders, baseRates] = await Promise.all([
+		instalmentState(db, accountId, leaseId, asOf),
+		listReminders(db, accountId, leaseId),
+		currentBaseRates(db, asOf)
+	]);
+	const { items } = review.state;
+	const current = currentReminders(reminders, items[0]?.dueDate ?? null);
+	return {
+		...review,
+		state: {
+			...review.state,
 			reminders,
 			current,
 			suggestedLevel: nextLevel(current),
@@ -126,8 +140,7 @@ export async function reminderStateWithReview(
 				error: baseRates.error,
 				latest: baseRates.rates.at(-1) ?? null
 			}
-		} satisfies ReminderState,
-		bankReview
+		} satisfies ReminderState
 	};
 }
 
@@ -316,7 +329,8 @@ export async function updateReminderText(
 	context: AuditContext,
 	leaseId: string,
 	reminderId: string,
-	paragraphs: unknown
+	paragraphs: unknown,
+	expectedText?: string
 ): Promise<LetterTextResult | undefined> {
 	const where = and(
 		eq(paymentReminders.accountId, context.accountId),
@@ -325,20 +339,15 @@ export async function updateReminderText(
 	);
 	const [reminder] = await db.select().from(paymentReminders).where(where);
 	if (!reminder) return undefined;
-	const result = editedLetterText(paragraphs, 2);
-	if (!result.ok || result.text === reminder.letterText) return result;
-	await runBatch(db, [
-		db.update(paymentReminders).set({ letterText: result.text }).where(where),
-		auditEntry(
-			db,
-			context,
-			'lease',
-			leaseId,
-			'update',
-			`Text: ${reminderSummary(reminder)} geändert`
-		)
-	]);
-	return result;
+	return saveLeaseLetterText(
+		db,
+		context,
+		paymentReminders,
+		reminder,
+		paragraphs,
+		`Text: ${reminderSummary(reminder)} geändert`,
+		expectedText
+	);
 }
 
 /** A stored letter as a Letter for renderLetter; undefined when it is not the lease's. */

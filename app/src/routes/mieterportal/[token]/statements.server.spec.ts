@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_OPEN_INQUIRIES } from '#lib/domain/tenant-portal.ts';
 import { resetAccount } from '#lib/server/accounts.ts';
+import { operationByName } from '#lib/server/api/operations.ts';
+import { runOperation } from '#lib/server/api/request.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import {
 	auditLog,
@@ -13,7 +15,11 @@ import {
 import { deleteDocument, storeDocument, updateDocumentLinks } from '#lib/server/documents.ts';
 import { exportJson } from '#lib/server/export.ts';
 import { getLease } from '#lib/server/leases.ts';
-import { getCostItem, updateCostItem } from '#lib/server/operating-costs/cost-items.ts';
+import {
+	deleteCostItem,
+	getCostItem,
+	updateCostItem
+} from '#lib/server/operating-costs/cost-items.ts';
 import {
 	countOpenInquiries,
 	listPortalStatements,
@@ -32,6 +38,7 @@ import {
 	contextB,
 	integrityProblems,
 	memoryStorage,
+	ownerA,
 	outcome,
 	routeEvent,
 	seedCostItem,
@@ -132,6 +139,82 @@ const release = () => owner(landlord.receipt, { resultId, documentId, shared: '1
 const deliver = () => setDelivered(db, contextA, statementId, leaseId, today);
 
 describe('delivered statements in the tenant portal', () => {
+	it('exposes inquiries on request, publishes one reply and gates receipt access through the landlord API', async () => {
+		const api = (name: string, args: Record<string, unknown> = {}) =>
+			runOperation(
+				db,
+				{ user: ownerA, scope: 'write', keyId: 'owner' },
+				operationByName.get(name)!,
+				{ id: leaseId, ...args }
+			);
+		const share = { resultId, documentId, shared: true };
+		await expect(api('share_statement_receipt', share)).rejects.toMatchObject({ status: 404 });
+		await deliver();
+		await guest(actions.default, inquiry('inspection'));
+		const [entry] = await db.select().from(statementInquiries);
+		const leaseDocument = await upload(itemId, 'Vertrag.pdf', true);
+		const overview = await api('get_tenant_portal');
+		expect(overview).toMatchObject({
+			documents: [{ id: leaseDocument, name: 'Vertrag.pdf', shared: false, fromTenant: false }],
+			statements: [
+				{ id: resultId, openInquiries: 1, receipts: [{ id: documentId, shared: false }] }
+			]
+		});
+		expect(JSON.stringify(overview)).not.toContain(inquiry().message);
+		expect(JSON.stringify(overview)).not.toMatch(/storageKey|uploadedBy|tokenHash/);
+		const detail = await api('get_tenant_portal', { includeInquiries: true });
+		expect(detail).toMatchObject({
+			statements: [{ inquiries: [{ id: entry.id, ...inquiry('inspection') }] }]
+		});
+		expect(JSON.stringify(detail)).not.toContain(token);
+		const otherId = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId);
+		const answer = { inquiryId: entry.id, reply: 'Wir prüfen den Bescheid.' };
+		await expect(api('reply_to_tenant_inquiry', { ...answer, id: otherId })).rejects.toMatchObject({
+			status: 409
+		});
+		await expect(
+			api('reply_to_tenant_inquiry', { ...answer, reply: 'a'.repeat(2001) })
+		).rejects.toMatchObject({ status: 400 });
+		await api('reply_to_tenant_inquiry', answer);
+		await expect(
+			api('reply_to_tenant_inquiry', { ...answer, reply: 'Ersatz' })
+		).rejects.toMatchObject({ status: 409 });
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { inquiries: [{ reply: answer.reply }] } }
+		});
+		await expect(api('share_statement_receipt', { ...share, id: otherId })).rejects.toMatchObject({
+			status: 404
+		});
+		expect(await api('share_statement_receipt', share)).toEqual(share);
+		expect(await guest(receipt)).toMatchObject({ data: expect.any(Response) });
+		expect(await api('get_tenant_portal')).toMatchObject({
+			statements: [{ openInquiries: 0, receipts: [{ shared: true }] }]
+		});
+		await api('share_statement_receipt', { ...share, shared: false });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+	});
+
+	it('requires a grant on the delivered result even when only an additional link matches', async () => {
+		await deliver();
+		await updateDocumentLinks(db, contextA, documentId, {
+			propertyId,
+			costItemIds: [excludedId, itemId]
+		});
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		expect(await listPortalStatements(db, 'a', leaseId)).toMatchObject([
+			{ receipts: [{ id: documentId, shared: false }] }
+		]);
+		await release();
+		expect(await guest(load)).toMatchObject({
+			data: { statement: { lines: [{ itemId, receipts: [{ id: documentId }] }] } }
+		});
+		expect(await guest(receipt)).toMatchObject({ data: expect.any(Response) });
+		expect(await db.select().from(statementReceiptShares)).toMatchObject([{ costItemId: itemId }]);
+		await updateDocumentLinks(db, contextA, documentId, { propertyId, costItemId: excludedId });
+		expect(await guest(receipt)).toMatchObject({ error: 404 });
+		expect(await db.select().from(statementReceiptShares)).toEqual([]);
+	});
+
 	it('rejects unknown links, undelivered statements and other leases, including direct submissions and downloads', async () => {
 		expect(await guest(load)).toMatchObject({ error: 404 });
 		expect(await guest(actions.default, inquiry())).toMatchObject({ error: 404 });
@@ -410,6 +493,51 @@ describe('delivered statements in the tenant portal', () => {
 		}
 		expect(await guest(actions.default, inquiry())).toMatchObject({ fail: 429 });
 	});
+
+	it.each(['unlink', 'delete', 'move'])(
+		'revokes the file grant on %s of an additional item and keeps other grants',
+		async (action) => {
+			await deliver();
+			const otherFile = await upload(itemId, 'Andere.pdf');
+			expect(
+				await updateDocumentLinks(db, contextA, documentId, {
+					propertyId,
+					costItemIds: [itemId, excludedId]
+				})
+			).toEqual({ ok: true });
+			await release();
+			await setReceiptShared(db, contextA, leaseId, resultId, otherFile, true);
+			expect(await guest(receipt)).toMatchObject({ data: expect.any(Response) });
+			if (action === 'unlink') {
+				expect(
+					await updateDocumentLinks(db, contextA, documentId, {
+						propertyId,
+						costItemIds: [itemId]
+					})
+				).toEqual({ ok: true });
+			} else if (action === 'delete') {
+				expect(await deleteCostItem(db, contextA, excludedId)).toBe('deleted');
+			} else {
+				const other = await seedUnit(db, 'a');
+				const item = (await getCostItem(db, 'a', excludedId))!;
+				expect(
+					await updateCostItem(db, contextA, excludedId, {
+						...item,
+						propertyId: other.propertyId
+					})
+				).toEqual({ ok: true });
+			}
+			expect(await guest(receipt)).toMatchObject({ error: 404 });
+			expect(await db.select().from(statementReceiptShares)).toMatchObject([
+				{ documentId: otherFile }
+			]);
+			expect(await guest(receipt, undefined, { documentId: otherFile })).toMatchObject({
+				data: expect.any(Response)
+			});
+			await release();
+			expect(await guest(receipt)).toMatchObject({ data: expect.any(Response) });
+		}
+	);
 
 	it('revokes receipt shares when a cost item moves to another property, even if moved back', async () => {
 		await deliver();

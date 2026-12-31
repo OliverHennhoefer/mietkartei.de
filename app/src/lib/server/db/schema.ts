@@ -1394,7 +1394,7 @@ export const taxReliefKinds = ['household_service', 'craftsman'] as const;
 export type TaxReliefKind = (typeof taxReliefKinds)[number];
 export type Fuel = (typeof fuels)[number];
 
-/** Beleg: an invoice or cost of a property for a period. The receipt is a document with costItemId. */
+/** Beleg: an invoice or cost of a property for a period. Originals are linked via documents.costItemId and document_cost_items. */
 export const costItems = sqliteTable(
 	'cost_items',
 	{
@@ -1702,6 +1702,7 @@ export const documents = sqliteTable(
 		unitId: text('unit_id').references(() => units.id, { onDelete: 'no action' }),
 		leaseId: text('lease_id').references(() => leases.id, { onDelete: 'no action' }),
 		tenantId: text('tenant_id').references(() => tenants.id, { onDelete: 'no action' }),
+		/** First cost item. See document_cost_items for additional links to the same file. */
 		costItemId: text('cost_item_id').references(() => costItems.id, { onDelete: 'no action' }),
 		/** The Ausgabe the document is the receipt of. */
 		expenseId: text('expense_id').references(() => expenses.id, { onDelete: 'no action' }),
@@ -1751,6 +1752,26 @@ export const documents = sqliteTable(
 		uniqueIndex('documents_invoice_idx')
 			.on(table.accountId, table.invoiceKey)
 			.where(sql`${table.invoiceKey} is not null and ${table.costItemId} is not null`)
+	]
+);
+
+/** Additional receipts of the same property. The first link stays on documents for old clients,
+ * invoice recognition and existing uploads. A single link never needs a second row. */
+export const documentCostItems = sqliteTable(
+	'document_cost_items',
+	{
+		accountId: accountId(),
+		documentId: text('document_id')
+			.notNull()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		costItemId: text('cost_item_id')
+			.notNull()
+			.references(() => costItems.id, { onDelete: 'no action' })
+	},
+	(table) => [
+		primaryKey({ columns: [table.documentId, table.costItemId] }),
+		index('document_cost_items_account_id_idx').on(table.accountId),
+		index('document_cost_items_cost_item_id_idx').on(table.costItemId)
 	]
 );
 
@@ -2771,7 +2792,7 @@ export const sessions = sqliteTable(
 	]
 );
 
-export const apiKeyScopes = ['read', 'write'] as const;
+export const apiKeyScopes = ['read', 'capture', 'finance', 'write', 'manage', 'export'] as const;
 export type ApiKeyScope = (typeof apiKeyScopes)[number];
 
 /**

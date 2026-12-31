@@ -3,10 +3,14 @@ import { eq } from 'drizzle-orm';
 import { today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import { createAssociationStatement } from '../association-statements';
-import { listAuditLog } from '../audit';
+import { auditEntry, listAuditLog } from '../audit';
 import type { Database } from '../db';
+import { runBatch } from '../db/batch';
 import { accounts, bankAccounts, bankTransactions, units } from '../db/schema';
+import { createBankAccount } from '../bank/accounts';
+import { assignRentAccount } from '../bank/rent-account';
 import { createContraAccount } from '../bank/contra-accounts';
+import { assignTransaction, matchHandEntry, undoAssignment } from '../bank/transactions';
 import { createExpense } from '../expenses';
 import { createPayment, listLedger } from '../ledger';
 import { QUOTAS } from '../quotas';
@@ -14,6 +18,7 @@ import { createCategory, createCircle, createKey } from '../operating-costs';
 import { replaceKeyShares } from '../operating-costs/keys';
 import { createMeter, createReading } from '../operating-costs/meters';
 import { createServiceProvider } from '../service-providers';
+import { approveStatement } from '../statements';
 import { createTask } from '../tasks';
 import { saveSelfUse } from '../tax-allocation';
 import {
@@ -173,7 +178,11 @@ describe('operations', () => {
 		const ledger = (await run('get_rent_ledger', { id: ids.leaseId, to: '2025-02-28' })) as {
 			lines: { kind: string }[];
 		};
-		expect(ledger.lines.map((line) => line.kind)).toEqual(['charge', 'payment', 'charge']);
+		expect(ledger.lines).toMatchObject([
+			{ kind: 'charge', chargeKind: 'rent', period: '2025-01', dueDate: '2025-01-06' },
+			{ kind: 'payment', source: 'manual', bankTransactionId: null },
+			{ kind: 'charge', chargeKind: 'rent', period: '2025-02' }
+		]);
 		const balances = (await run('list_balances')) as { leaseId: string; label: string }[];
 		expect(balances).toHaveLength(1);
 		expect(balances[0]).toMatchObject({ leaseId: ids.leaseId, label: 'EG links · Haus' });
@@ -195,6 +204,35 @@ describe('operations', () => {
 		expect(await run('list_tasks')).toMatchObject([{ title: 'Rauchmelder prüfen' }]);
 		expect(await run('list_tasks', { status: 'done' })).toEqual([]);
 		expect(await run('list_tasks', { status: 'all' })).toHaveLength(1);
+	});
+
+	it('shows the checks of a full draft, including recurring expenses with no bill in its property and period', async () => {
+		const { propertyId } = ids;
+		const other = await seedUnit(db, 'a', { propertyName: 'Anderes Objekt' });
+		for (const id of [propertyId, other.propertyId]) {
+			for (const date of ['2025-03-01', '2025-04-01', '2026-03-01']) {
+				await createExpense(db, contextA, {
+					scope: { kind: 'property', id },
+					date,
+					amount: 8000,
+					category: 'operating_costs',
+					description: 'Abschlag Gas'
+				});
+			}
+		}
+		const { id } = (await write('create_statement', {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		})) as { id: string };
+		expect(await run('list_statements', { propertyId: other.propertyId })).toEqual([]);
+		expect(await run('list_statements', { propertyId })).toMatchObject([{ statements: [{ id }] }]);
+		expect(await run('get_statement', { id })).toMatchObject({
+			receipts: 0,
+			checks: { unbilled: 1, missing: [expect.any(String)] },
+			unbilledPayments: [{ propertyId, label: 'Abschlag Gas', count: 2, total: 16000 }],
+			recipientVersion: expect.any(String)
+		});
 	});
 
 	it('return the dunning state, the expenses and the analysis', async () => {
@@ -230,10 +268,15 @@ describe('operations', () => {
 		const all = (await run('get_analysis', { allYears: true })) as { totals: { expenses: number } };
 		expect(all.totals.expenses).toBe(125000);
 		// Without a year, the current one; another property's figures stay out.
-		const current = (await run('get_analysis', { propertyId: 'other' })) as {
+		const empty = await seedUnit(db, 'a', { propertyName: 'Leer' });
+		const current = (await run('get_analysis', { propertyId: empty.propertyId })) as {
 			totals: { expenses: number; charged: number };
 		};
 		expect(current.totals).toMatchObject({ expenses: 0, charged: 0 });
+		await expect(run('get_analysis', { propertyId: 'other' })).rejects.toMatchObject({
+			status: 404,
+			code: 'not_found'
+		});
 	});
 
 	it('return the evaluations of the Auswertung pages', async () => {
@@ -298,6 +341,10 @@ describe('operations', () => {
 			operationByName.get('list_leases')!,
 			{}
 		)) as { id: string; propertyId: string; tenants: { id: string }[] }[];
+		await expect(run('get_analysis', { propertyId: otherLease.propertyId })).rejects.toMatchObject({
+			status: 404,
+			code: 'not_found'
+		});
 		for (const [name, id] of [
 			['get_property', otherLease.propertyId],
 			['get_tenant', otherLease.tenants[0].id],
@@ -879,7 +926,9 @@ describe('write operations', () => {
 		expect(listed.transactions.find((row) => row.id === rent.id)).toMatchObject({
 			amount: 80000,
 			counterpartName: 'Erika Mustermann',
-			suggestedLeaseId: ids.leaseId
+			suggestedLeaseId: ids.leaseId,
+			suggestedLeaseSource: 'name',
+			assignments: []
 		});
 		expect(listed.transactions.find((row) => row.id === repair.id)?.suggestedLeaseId).toBeNull();
 
@@ -944,9 +993,42 @@ describe('write operations', () => {
 			{ amount: 48790, category: 'maintenance', bankTransactionId: repair.id }
 		]);
 		expect(await run('list_bank_transactions')).toEqual({ transactions: [], more: false });
-		expect(
-			(await run('list_bank_transactions', { status: 'matched' })) as { transactions: unknown[] }
-		).toMatchObject({ transactions: [{}, {}, {}] });
+		expect(await run('list_bank_transactions', { status: 'matched', bankAccountId })).toMatchObject(
+			{
+				transactions: expect.arrayContaining([
+					expect.objectContaining({
+						id: deposit.id,
+						bankAccountId,
+						assignments: [
+							expect.objectContaining({
+								kind: 'deposit',
+								leaseId: ids.leaseId,
+								amount: 60000,
+								contraAccountId: null
+							})
+						]
+					}),
+					expect.objectContaining({
+						id: rent.id,
+						suggestedLeaseId: null,
+						assignments: [
+							expect.objectContaining({ kind: 'rent', leaseId: ids.leaseId, amount: 80000 })
+						]
+					})
+				])
+			}
+		);
+		const manager = (input: Record<string, unknown>) =>
+			runOperation(
+				db,
+				{ ...reader, user: managerA },
+				operationByName.get('list_bank_transactions')!,
+				input
+			);
+		await expect(manager({ bankAccountId })).rejects.toMatchObject({ status: 403 });
+		const managed = await manager({ transactionId: rent.id });
+		expect(managed).toMatchObject({ transactions: [{ id: rent.id }] });
+		expect(JSON.stringify(managed)).not.toContain(bankAccountId);
 		await expect(
 			write('assign_bank_transaction_as_expense', {
 				id: 'other',
@@ -1037,6 +1119,22 @@ describe('write operations', () => {
 		expect(
 			await other({ id: interest.id, contraAccountId: capital.id, description: 'Zinsen' })
 		).toMatchObject({ status: 'matched' });
+		expect(await run('list_bank_transactions', { transactionId: interest.id })).toMatchObject({
+			transactions: [
+				{
+					id: interest.id,
+					assignments: [
+						{
+							kind: 'other',
+							otherKind: 'capital_income',
+							amount: 312,
+							contraAccountId: capital.id,
+							description: 'Zinsen'
+						}
+					]
+				}
+			]
+		});
 		expect(await other({ id: withdrawal.id, kind: 'private' })).toMatchObject({
 			status: 'matched'
 		});
@@ -1076,6 +1174,128 @@ describe('write operations', () => {
 		await db.insert(bankTransactions).values([loan, fee, refund]);
 		return { loan, fee, refund };
 	}
+
+	it('links both rent payments of a split bank transaction to their respective ledgers', async () => {
+		const { refund } = await expenseTransactions();
+		const other = await seedLease(db, 'a', (await seedUnit(db, 'a')).unitId);
+		const parts = [
+			{ leaseId: ids.leaseId, amount: 9000 },
+			{ leaseId: other, amount: 6000 }
+		];
+		expect(
+			await assignTransaction(db, contextA, refund.id, {
+				target: 'rent',
+				parts,
+				rentPeriod: '2025-03'
+			})
+		).toBe('assigned');
+		const assignments = [];
+		for (const { leaseId, amount } of parts) {
+			const ledger = (await run('get_rent_ledger', {
+				id: leaseId,
+				from: refund.bookingDate,
+				to: refund.bookingDate
+			})) as {
+				lines: { kind: string; id: string }[];
+			};
+			const payment = ledger.lines.find((line) => line.kind === 'payment')!;
+			expect(payment).toMatchObject({
+				source: 'bank',
+				bankTransactionId: refund.id,
+				amount,
+				rentPeriod: '2025-03'
+			});
+			assignments.push({ kind: 'rent', id: payment.id, leaseId, amount, rentPeriod: '2025-03' });
+		}
+		expect(await run('list_bank_transactions', { transactionId: refund.id })).toMatchObject({
+			transactions: [
+				{
+					id: refund.id,
+					assignments,
+					suggestedLeaseId: null,
+					handEntries: [],
+					costItemSuggestions: []
+				}
+			]
+		});
+		expect(
+			await run('list_bank_transactions', { transactionId: refund.id, status: 'unmatched' })
+		).toEqual({ transactions: [], more: false });
+	});
+
+	it('distinguishes candidate expenses and cost items from a confirmed hand entry, including undo', async () => {
+		const { fee } = await expenseTransactions();
+		const costItemId = await seedCostItem(db, 'a', ids.propertyId, {
+			periodStart: '2026-01-01',
+			periodEnd: '2026-12-31',
+			amount: 15000
+		});
+		const entered = await createExpense(db, contextA, {
+			amount: 15000,
+			date: fee.bookingDate,
+			category: 'operating_costs',
+			description: 'Abschlag',
+			scope: { kind: 'unit', id: ids.unitId }
+		});
+		if (!entered.ok) throw new Error(entered.reason);
+		const transaction = () => run('list_bank_transactions', { transactionId: fee.id });
+		const open = await transaction();
+		expect(open).toMatchObject({
+			transactions: [
+				{
+					assignments: [],
+					handEntries: [{ id: entered.id }],
+					costItemSuggestions: [{ id: costItemId, exact: true }]
+				}
+			]
+		});
+		expect(await matchHandEntry(db, contextA, fee.id, entered.id)).toBe('matched');
+		expect(await transaction()).toMatchObject({
+			transactions: [
+				{
+					handEntries: [],
+					costItemSuggestions: [],
+					assignments: [
+						{
+							kind: 'expense',
+							id: entered.id,
+							bankTransactionId: fee.id,
+							unitId: ids.unitId,
+							propertyId: ids.propertyId,
+							amount: 15000,
+							enteredByHand: true
+						}
+					]
+				}
+			]
+		});
+		expect(await undoAssignment(db, contextA, fee.id)).toBe('undone');
+		expect(await transaction()).toEqual(open);
+		await write('assign_bank_transaction_as_expense', {
+			id: fee.id,
+			costItemId,
+			category: 'operating_costs',
+			description: 'Abschlag'
+		});
+		expect(await transaction()).toMatchObject({
+			transactions: [
+				{
+					assignments: [{ kind: 'expense', enteredByHand: false, costItemId }]
+				}
+			]
+		});
+		expect(await run('list_cost_items', { id: costItemId })).toMatchObject([
+			{ paid: 15000, open: 0 }
+		]);
+		expect(
+			await runOperation(
+				db,
+				{ ...reader, user: { ...ownerA, id: 'user-b', accountId: 'b' } },
+				operationByName.get('list_bank_transactions')!,
+				{ transactionId: fee.id }
+			)
+		).toEqual({ transactions: [], more: false });
+	});
 
 	it('splits a bank transaction across multiple contra accounts or categories', async () => {
 		const { loan, refund } = await expenseTransactions();
@@ -1194,6 +1414,29 @@ describe('write operations', () => {
 				]
 			})
 		).toEqual({ id: loan.id, status: 'matched' });
+		expect(await run('list_bank_transactions', { transactionId: loan.id })).toMatchObject({
+			transactions: [
+				{
+					id: loan.id,
+					amount: -60000,
+					suggestedContraAccountId: null,
+					assignments: [
+						{
+							kind: 'expense',
+							amount: 30964,
+							contraAccountId: interestAccount.id,
+							serviceProviderId: bankProvider
+						},
+						{
+							kind: 'expense',
+							amount: 29036,
+							contraAccountId: repaymentAccount.id,
+							serviceProviderId: bankProvider
+						}
+					]
+				}
+			]
+		});
 
 		// Re-assigning the already matched transaction returns 409.
 		await expect(
@@ -1346,6 +1589,159 @@ describe('write operations', () => {
 		const unit = { propertyId: ids.propertyId, unitId: ids.unitId };
 		expect(forTransaction(refund.id)).toMatchObject([property, property]);
 		expect(forTransaction(fee.id)).toMatchObject([unit, unit]);
+	});
+
+	it('keeps bank details out of non-owner audit pages, property and lease results', async () => {
+		const bank = await createBankAccount(db, contextA, {
+			name: 'Mietkonto',
+			holder: 'Erika Vermieterin',
+			iban: 'DE89370400440532013000',
+			bic: null
+		});
+		if (!bank.ok) throw new Error('bank setup failed');
+		await assignRentAccount(db, contextA, 'property', ids.propertyId, bank.id);
+		await assignRentAccount(db, contextA, 'lease', ids.leaseId, bank.id);
+		const managerRead = (name: string, input: Record<string, unknown> = {}) =>
+			runOperation(db, { ...reader, user: managerA }, operationByName.get(name)!, input);
+		const log = (await run('list_audit_log')) as { id: string; entity: string; summary: string }[];
+		const entry = log.find((row) => row.entity === 'bankAccount')!;
+		expect(entry.summary).toContain('DE89');
+		expect(await managerRead('list_audit_log', { entityId: bank.id })).toEqual([]);
+		expect(await managerRead('list_audit_log', { beforeId: entry.id })).toEqual([]);
+		expect(await managerRead('list_audit_log', { beforeId: log[1].id, limit: 1 })).toEqual([
+			log[3]
+		]);
+		expect(await run('get_property', { id: ids.propertyId })).toHaveProperty(
+			'rentBankAccountId',
+			bank.id
+		);
+		expect(await run('get_lease', { id: ids.leaseId })).toHaveProperty(
+			'rentBankAccountId',
+			bank.id
+		);
+		for (const result of [
+			await managerRead('list_properties'),
+			await managerRead('get_property', { id: ids.propertyId }),
+			await managerRead('get_lease', { id: ids.leaseId })
+		])
+			expect(JSON.stringify(result)).not.toContain(bank.id);
+	});
+
+	it('hides owner-only audit entities and non-transfer statement IBANs from non-owners, and caps offset', async () => {
+		const bank = await createBankAccount(db, contextA, {
+			name: 'Mietkonto',
+			holder: 'Erika Vermieterin',
+			iban: 'DE89370400440532013000',
+			bic: null
+		});
+		if (!bank.ok) throw new Error('bank setup failed');
+		await runBatch(db, [
+			auditEntry(db, contextA, 'api_key', 'k1', 'create', 'Schlüssel angelegt'),
+			auditEntry(db, contextA, 'invitation', 'i1', 'create', 'Einladung gesendet'),
+			auditEntry(db, contextA, 'co_owner', 'co1', 'update', 'Eigentümerprofil geändert')
+		]);
+		const managerRead = (name: string, input: Record<string, unknown> = {}) =>
+			runOperation(db, { ...reader, user: managerA }, operationByName.get(name)!, input);
+		const ownerAudit = (await run('list_audit_log')) as { entity: string }[];
+		expect(ownerAudit.map((row) => row.entity)).toEqual(
+			expect.arrayContaining(['bankAccount', 'api_key', 'invitation', 'co_owner'])
+		);
+		const managerAudit = (await managerRead('list_audit_log')) as { entity: string }[];
+		for (const entity of ['bankAccount', 'bankImport', 'api_key', 'invitation', 'co_owner']) {
+			expect(managerAudit.some((row) => row.entity === entity)).toBe(false);
+			expect(await managerRead('list_audit_log', { entity })).toEqual([]);
+		}
+
+		// Two leases on one property: debtor owes Nachzahlung (> 0), creditor has Guthaben (< 0).
+		const { propertyId, unitId: unit1 } = await seedUnit(db, 'a', { propertyName: 'IBAN-Test' });
+		const [unit2] = await db
+			.insert(units)
+			.values({ accountId: 'a', propertyId, name: 'EG rechts', floorArea: 64, kind: 'apartment' })
+			.returning({ id: units.id });
+		await assignRentAccount(db, contextA, 'property', propertyId, bank.id);
+		const debtor = await seedLease(db, 'a', unit1, {
+			startDate: '2025-01-01',
+			baseRent: 50000,
+			operatingCostPrepayment: 10000,
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Schuldner' })]
+		});
+		const creditor = await seedLease(db, 'a', unit2.id, {
+			startDate: '2025-01-01',
+			baseRent: 50000,
+			operatingCostPrepayment: 10000,
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Guthaben' })]
+		});
+		await createPayment(db, contextA, {
+			leaseId: creditor,
+			date: '2025-06-01',
+			amount: 12 * 60000,
+			source: 'manual',
+			note: 'Jahreszahlung'
+		});
+		await seedCostItem(db, 'a', propertyId, {
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			amount: 60000
+		});
+		const { id: statementId } = (await write('create_statement', {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		})) as { id: string };
+
+		type StatementLease = {
+			leaseId: string;
+			balance: number;
+			landlord: { iban: string | null; paymentHolder?: string | null; bankName: string | null };
+		};
+		const leasesOf = (view: unknown) =>
+			(view as { result: { leases: StatementLease[] } }).result.leases;
+
+		// Draft: owner sees IBAN on both leases; manager sees IBAN only on Nachzahlung (debtor).
+		const ownerDraft = leasesOf(await run('get_statement', { id: statementId }));
+		expect(ownerDraft.find((l) => l.leaseId === creditor)?.landlord.iban).toBe(
+			'DE89370400440532013000'
+		);
+		const managerDraft = leasesOf(await managerRead('get_statement', { id: statementId }));
+		expect(managerDraft.find((l) => l.leaseId === debtor)?.balance).toBeGreaterThan(0);
+		expect(managerDraft.find((l) => l.leaseId === debtor)?.landlord.iban).toBe(
+			'DE89370400440532013000'
+		);
+		expect(managerDraft.find((l) => l.leaseId === creditor)?.balance).toBeLessThan(0);
+		expect(managerDraft.find((l) => l.leaseId === creditor)?.landlord).toMatchObject({
+			iban: null,
+			paymentHolder: null,
+			bankName: null
+		});
+		expect(
+			leasesOf(await managerRead('get_statement', { id: statementId, leaseId: creditor }))[0]
+				.landlord.iban
+		).toBeNull();
+
+		// Approved statement keeps the same non-owner boundary.
+		expect(
+			await approveStatement(
+				db,
+				contextA,
+				statementId,
+				{ lateApprovalJustified: false, note: null },
+				{ today: '2026-03-01' }
+			)
+		).toMatchObject({ ok: true });
+		const managerApproved = leasesOf(await managerRead('get_statement', { id: statementId }));
+		expect(managerApproved.find((l) => l.leaseId === debtor)?.landlord.iban).toBe(
+			'DE89370400440532013000'
+		);
+		expect(managerApproved.find((l) => l.leaseId === creditor)?.landlord.iban).toBeNull();
+		expect(
+			leasesOf(await run('get_statement', { id: statementId, leaseId: creditor }))[0].landlord.iban
+		).toBe('DE89370400440532013000');
+
+		// Offset cap prevents huge OFFSET scans; out-of-range expense pages short-circuit cleanly.
+		for (const op of ['list_expenses', 'list_documents', 'list_bank_transactions']) {
+			await expect(run(op, { offset: 100_001 })).rejects.toMatchObject({ status: 400 });
+		}
+		expect(await run('list_expenses', { offset: 500, limit: 10 })).toEqual([]);
 	});
 
 	it('reads bank accounts, meter reading history, audit log, custom key shares, and lease handovers', async () => {

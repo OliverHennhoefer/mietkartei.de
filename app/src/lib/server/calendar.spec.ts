@@ -22,10 +22,12 @@ beforeEach(async () => {
 
 describe('calendar links', () => {
 	it('creates a link per user, replaces it and revokes it', async () => {
-		expect(await getCalendarFeed(db, 'user-a')).toBeNull();
+		expect(await getCalendarFeed(db, 'a', 'user-a')).toBeNull();
 		const first = await createCalendarFeed(db, contextA);
 		expect(await accountOfToken(db, first)).toBe('a');
-		expect(await getCalendarFeed(db, 'user-a')).toMatchObject({ createdAt: expect.any(Date) });
+		expect(await getCalendarFeed(db, 'a', 'user-a')).toMatchObject({ createdAt: expect.any(Date) });
+		expect(await getCalendarFeed(db, 'b', 'user-a')).toBeNull();
+		expect(await deleteCalendarFeed(db, { accountId: 'b', userId: 'user-a' })).toBe(false);
 
 		const second = await createCalendarFeed(db, contextA);
 		expect(await accountOfToken(db, first)).toBeUndefined();

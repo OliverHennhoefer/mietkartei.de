@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
-import type { Loan } from '../domain/loans';
+import { today } from '../dates';
+import { balanceAt, loanChains, loanStatus, loanTotals, type Loan } from '../domain/loans';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
@@ -9,7 +10,7 @@ import { getProperty } from './properties';
 import { assertQuota } from './quotas';
 
 export type LoanMutationResult =
-	| { ok: true }
+	| { ok: true; id: string }
 	| { ok: false; reason: 'missing' }
 	| { ok: false; reason: 'invalid'; field: keyof Loan; message: string };
 
@@ -24,6 +25,40 @@ export function listLoans(db: Database, accountId: string, propertyId?: string) 
 			)
 		)
 		.orderBy(loans.disbursementDate, loans.bank);
+}
+
+/** The same refinancing chains, current balances and totals on the property page and in the API. */
+export async function loanOverview(
+	db: Database,
+	accountId: string,
+	propertyId: string,
+	date = today()
+) {
+	const rows = await listLoans(db, accountId, propertyId);
+	const chains = loanChains(rows);
+	const totals = rows.length > 0 ? loanTotals(rows, date) : null;
+	return {
+		today: date,
+		totals,
+		loans: chains.flatMap((chain, chainIndex) =>
+			chain.map((loan, periodIndex) => {
+				const successor = chain[periodIndex + 1];
+				const status = loanStatus(loan, successor, date);
+				return {
+					...loan,
+					chainIndex,
+					periodIndex,
+					chainLength: chain.length,
+					status,
+					balance: status === 'refinanced' ? null : balanceAt(loan, date),
+					atEnd: balanceAt(loan, loan.fixedUntilDate),
+					successorId: successor?.id ?? null,
+					successorDate: successor?.disbursementDate ?? null,
+					successorBank: successor?.bank ?? null
+				};
+			})
+		)
+	};
 }
 
 type StoredLoan = typeof loans.$inferSelect;
@@ -158,7 +193,7 @@ export async function createLoan(
 				: `Darlehen bei ${loan.bank} angelegt`
 		)
 	]);
-	return { ok: true };
+	return { ok: true, id };
 }
 
 /** Null removes only the plan. Booked payments and the tax certificate stay untouched. */
@@ -193,7 +228,7 @@ export async function changeLoan(
 			guardLoanDates(db, accountId, propertyId),
 			auditEntry(db, context, 'loan', id, 'update', `Darlehen bei ${existing.bank} geändert`)
 		]);
-		return { ok: true };
+		return { ok: true, id };
 	}
 	const successor = existingLoans.find((row) => row.replacesLoanId === id);
 	const statements = [];
@@ -219,5 +254,5 @@ export async function changeLoan(
 		auditEntry(db, context, 'loan', id, 'delete', `Darlehen bei ${existing.bank} gelöscht`)
 	);
 	await runBatch(db, statements);
-	return { ok: true };
+	return { ok: true, id };
 }

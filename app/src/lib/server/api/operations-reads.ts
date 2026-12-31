@@ -1,5 +1,6 @@
 import { appointmentLinkStatus, appointmentShareLink } from '../appointment-links';
 import {
+	appointmentNoticeParagraphs,
 	appointmentSummary,
 	getAppointment,
 	listAppointments,
@@ -65,6 +66,7 @@ export const readOperations: Operation[] = [
 	},
 	{
 		name: 'list_bank_accounts',
+		ownerOnly: true,
 		description:
 			'Lists the bank accounts (Bankkonten) of the landlord with name, IBAN, BIC, last import date and newest booking date. Only for the owner of the account.',
 		method: 'GET',
@@ -114,7 +116,7 @@ export const readOperations: Operation[] = [
 	{
 		name: 'list_audit_log',
 		description:
-			'Lists the newest entries of the activity log (Protokoll): who created, changed or deleted what and when. Narrow by entity (e.g. "lease", "payment", "cost_item", "task") or limit.',
+			'Lists activity log entries (Protokoll), newest first, showing who changed what and when. Only the owner sees bank account, statement import, API key, invitation and co-owner entries. For older entries, pass the last id as beforeId with the same filters until a page is shorter than the limit.',
 		method: 'GET',
 		path: '/audit-log',
 		scope: 'read',
@@ -123,6 +125,12 @@ export const readOperations: Operation[] = [
 			entity: {
 				type: 'string',
 				description: 'Only entries of this entity type (e.g. "lease", "payment", "property").'
+			},
+			entityId: { type: 'string', description: 'Only entries about this record.' },
+			beforeId: {
+				type: 'string',
+				description:
+					'Continue after this audit entry. Unknown or filtered-out ids return an empty page.'
 			},
 			limit: {
 				type: 'integer',
@@ -133,7 +141,10 @@ export const readOperations: Operation[] = [
 		}),
 		run: ({ db, caller }, input) =>
 			listAuditLog(db, caller.user.accountId, {
+				hideOwnerEntries: caller.user.role !== 'owner',
 				entity: input.entity as string | undefined,
+				entityId: input.entityId as string | undefined,
+				beforeId: input.beforeId as string | undefined,
 				limit: (input.limit as number | undefined) ?? 30
 			})
 	},
@@ -172,6 +183,10 @@ export const readOperations: Operation[] = [
 					description:
 						'Include guest names, contact details and notes per slot only when needed. Defaults to false.'
 				},
+				includeNoticeText: {
+					type: 'boolean',
+					description: 'Include the printable notice text without the QR code or booking URL.'
+				},
 				includeBookingUrl: {
 					type: 'boolean',
 					description:
@@ -201,6 +216,10 @@ export const readOperations: Operation[] = [
 				linkActive,
 				linkExpired,
 				bookingUrl,
+				hasCustomNotice: appointment.noticeText !== null,
+				noticeText: input.includeNoticeText
+					? appointmentNoticeParagraphs(appointment, slots, linkActive).join('\n\n')
+					: undefined,
 				slots: slots
 					.filter((slot) => !input.date || slot.startsAt.slice(0, 10) === input.date)
 					.map((slot) => ({

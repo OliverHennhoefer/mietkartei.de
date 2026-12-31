@@ -1,16 +1,17 @@
+import { taxOperations } from './operations-tax';
 import { listRooms } from '../rooms';
 import { today } from '../../dates';
-import { suggestContraAccount, suggestLease } from '../../domain/bank-matching';
 import { loadAnalysis } from '../analysis';
 import { listAssociationStatements } from '../association-statements';
 import { applyCategoryDefaults } from '../../domain/operating-costs';
 import { personName } from '../../format';
 import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
-import type { AuditContext } from '../audit';
+import { auditContextOf } from './audit';
 import type { Database } from '../db';
 import { listContraAccounts, openGuthaben } from '../bank/contra-accounts';
 import { listRules } from '../bank/rules';
+import { bankOperations, leaseAssignment, leaseAssignmentFields } from './operations-bank';
 import {
 	assignExpense,
 	assignOther,
@@ -18,7 +19,8 @@ import {
 	getTransaction,
 	leaseByIban,
 	leaseHints,
-	listTransactions
+	listTransactions,
+	reviewTransactions
 } from '../bank/transactions';
 import {
 	bankTransactionStatuses,
@@ -30,14 +32,18 @@ import {
 	type ApiKeyScope,
 	type BankTransactionStatus,
 	type ExpenseCategory,
+	type Fuel,
 	type TaskCategory,
 	type TaxReliefKind
 } from '../db/schema';
 import { deadlineLegalBasis, listDeadlines } from '../deadlines';
 import { isConflictError } from '../db/errors';
 import { documentResponse } from '../document-response';
+import { maintenanceUploadFields, maintenanceUploadLinks } from './operations-maintenance';
 import {
 	documentLinkVersion,
+	handoverPhotoType,
+	MAX_DOCUMENT_ITEMS,
 	MAX_DOCUMENT_CATEGORY,
 	validDocumentCategory
 } from '../../domain/documents';
@@ -69,6 +75,7 @@ import { listDamageReports, listMeterReports } from '../tenant-portal';
 import { createPayment, getPayment, listBalances, listLedger } from '../ledger';
 import {
 	createCostItem,
+	deleteCostItem,
 	ensureDefaults,
 	getCategoryForProperty,
 	getCostItem,
@@ -80,11 +87,14 @@ import {
 } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
 import { createReading, listMeters } from '../operating-costs/meters';
+import { propertyOperations } from './operations-properties';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
+import { letterOperations } from './operations-letters';
 import { listRentChanges } from '../rents';
 import { statementResponse } from '../statement-response';
-import { getLeaseResult, getStatement, listStatements } from '../statements';
+import { statementReviewDetails } from '../statement-review';
+import { getLeaseResult, getStatement, listStatements, type StatementView } from '../statements';
 import { createTask, getTask, listTasks, setDone } from '../tasks';
 import { loadTaxOverview } from '../tax';
 import { getTenant, listTenants } from '../tenants';
@@ -93,15 +103,24 @@ import { expenseCategoryLabels } from '../../labels';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import { documentName } from '../../forms/documents';
 import { costItemMessages } from '../../forms/operating-costs';
-import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
+import {
+	heatingFields,
+	unitAmountsField,
+	unitAmountsOf,
+	validateHeatingFigures
+} from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
+import { settingsOperations } from './operations-settings';
+import { reportOperations } from './operations-reports';
 import { ApiError } from './errors';
 import { schema, type InputObject, type InputSchema } from './input';
+import { LEASE_RENT, rentForApi } from './lease-rent';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
+import { linkOperations } from './operations-links';
 import { readOperations } from './operations-reads';
-import { analysisOperations } from './operations-analysis';
+import { analysisOperations, requireProperty } from './operations-analysis';
 
 // The operations of the API, described once: the REST routes under /api/v1 and the tools of the
 // MCP server under /mcp both dispatch to this list, so both always offer the same data with the
@@ -109,14 +128,16 @@ import { analysisOperations } from './operations-analysis';
 // account of the key's user; writes are audited under that user like a change on the page. The
 // writes defined here take a requestId, so a retry books nothing twice: a payment, a task, a cost
 // item, an expense, a meter reading, the assignment of a bank transaction and a document. All
-// other writes run the form action of their page (operations-records.ts, operations-workflows.ts),
+// other writes use a shared record command or run the form action of their page,
 // so that the API changes what the app changes, with the same checks. Account, settings, access,
-// subscription and the bank connection stay with the app.
+// and data exports have separate permissions. Subscription changes stay in the app.
+
+export { permits } from './permissions';
 
 export type ApiContext = {
 	db: Database;
 	caller: ApiCaller;
-	/** The uploaded file of a multipart call (upload_document). */
+	/** The uploaded document or bank statement of a multipart call. */
 	file?: File;
 	/** The app's own origin, e.g. https://app.mietkartei.de. */
 	origin: string;
@@ -132,6 +153,10 @@ export type Operation = {
 	path: string;
 	/** The scope a key needs: write keys may also read. */
 	scope: ApiKeyScope;
+	/** Restricted to the current account owner, even with an otherwise sufficient grant. */
+	ownerOnly?: boolean;
+	/** Requires editing rights on the account even when the operation only reads a draft. */
+	editorOnly?: boolean;
 	/** Changes nothing; MCP clients may call it without asking. */
 	readOnly: boolean;
 	/** May remove something, such as the links assign_document replaces; MCP clients ask first. */
@@ -147,7 +172,11 @@ export type Operation = {
 	pageAction?: { route: string; action: string };
 	/** The POST body is multipart/form-data: its text fields are the input, `file` the upload. */
 	multipart?: boolean;
+	/** Larger JSON body limit in bytes for operations whose valid input exceeds the default 64 KiB. */
+	maxBodyBytes?: number;
 	input: InputSchema;
+	/** Guaranteed fields in the structured result. Additional domain fields are allowed. */
+	outputSchema?: Pick<InputSchema, 'type' | 'properties' | 'required'>;
 	run(context: ApiContext, input: InputObject): Promise<unknown>;
 };
 
@@ -174,6 +203,73 @@ const AMOUNTS = 'Amounts are integer euro cents; dates are YYYY-MM-DD.';
 
 const id = (what: string) => ({ type: 'string' as const, description: `The id of the ${what}.` });
 
+const MAX_OFFSET = 100_000;
+
+const pageFields = {
+	limit: {
+		type: 'integer',
+		minimum: 1,
+		maximum: 200,
+		description: 'Maximum rows. Without limit or offset, returns all rows.'
+	},
+	offset: {
+		type: 'integer',
+		minimum: 0,
+		maximum: MAX_OFFSET,
+		description:
+			'Skip this many filtered rows (default 0). With offset alone, returns up to 200 rows. Advance by limit until a page is shorter.'
+	}
+} as const;
+
+function pageOf(input: InputObject) {
+	if (input.limit === undefined && input.offset === undefined) return;
+	return { limit: Number(input.limit ?? 200), offset: Number(input.offset ?? 0) };
+}
+
+/** Non-owners see the rent-receiving IBAN only on leases that call for a transfer. */
+function statementForRole(view: StatementView, isOwner: boolean): StatementView {
+	if (isOwner) return view;
+	return {
+		...view,
+		result: {
+			...view.result,
+			leases: view.result.leases.map((lease) => {
+				const preview = view.paymentPreviews[lease.leaseId];
+				const callsForTransfer = preview
+					? preview.amount > 0 || preview.justifiedAmount > 0
+					: (lease.posted ?? lease.balance) > 0;
+				return callsForTransfer
+					? lease
+					: {
+							...lease,
+							landlord: { ...lease.landlord, iban: null, paymentHolder: null, bankName: null }
+						};
+			})
+		}
+	};
+}
+
+/** A single letter omits the property-wide calculation (also frozen as JSON on approved
+ * statements), the other recipients and the approval token for the whole draft. */
+function statementForLease(view: StatementView, leaseId: string) {
+	const lease = view.result.leases.find((entry) => entry.leaseId === leaseId);
+	if (!lease) notFound('Lease in this statement');
+	const { id, propertyId, periodStart, periodEnd, version, status, approvedAt } = view.statement;
+	const preview = view.paymentPreviews[leaseId];
+	return {
+		statement: { id, propertyId, periodStart, periodEnd, version, status, approvedAt },
+		property: view.property,
+		periodLabel: view.periodLabel,
+		result: { leases: [lease] },
+		leaseResults: view.leaseResults.filter((entry) => entry.leaseId === leaseId),
+		recipients: { [leaseId]: view.recipients[leaseId] },
+		paymentPreviews: preview ? { [leaseId]: preview } : {},
+		superseded: view.superseded,
+		correctedBy: view.correctedBy,
+		corrects: view.corrects
+	};
+}
+
 /**
  * A reply can get lost although the write went through, e.g. when the client gives up waiting.
  * With a requestId of the caller's choosing, the new record takes it as its id, and calling
@@ -190,11 +286,6 @@ const requestId = {
 
 /** The largest amount a write accepts, as the forms do: 100 million euros, in cents. */
 const MAX_AMOUNT = 100_000_000_00;
-
-/** Writes are audited as changes of the key's user. */
-function auditContextOf(caller: ApiCaller): AuditContext {
-	return { accountId: caller.user.accountId, userId: caller.user.id };
-}
 
 function invalid(message: string): never {
 	throw new ApiError(400, 'invalid_input', message);
@@ -215,7 +306,7 @@ function leaseEntry(lease: LeaseSummary) {
 		endDate: lease.endDate,
 		active: lease.active,
 		upcoming: lease.upcoming,
-		currentRent: lease.currentRent,
+		currentRent: rentForApi(lease.currentRent),
 		securityDeposit: lease.securityDeposit
 	};
 }
@@ -296,11 +387,31 @@ const documentLinkFields = {
 	expenseId: { type: 'string', description: 'The expense (Ausgabe) it is the receipt of.' }
 } as const;
 
+const documentWriteFields = {
+	...documentLinkFields,
+	costItemIds: {
+		type: 'array',
+		maxItems: MAX_DOCUMENT_ITEMS,
+		items: { type: 'string', description: 'Cost item ID', maxLength: 64 },
+		description:
+			'All cost items of the same property this document proves. Use instead of costItemId. Repeat the field for multipart uploads.'
+	}
+} as const;
+
 /** The links of a document call; a link left out is null. */
 function documentLinks(input: InputObject): DocumentLinks {
-	return Object.fromEntries(
-		Object.keys(documentLinkFields).map((key) => [key, (input[key] as string | undefined) ?? null])
-	);
+	const ids = input.costItemIds as string[] | undefined;
+	if (ids && input.costItemId) invalid('Pass either "costItemIds" or "costItemId".');
+	if (ids && new Set(ids).size !== ids.length) invalid('Each cost item may appear only once.');
+	return {
+		...(ids && { costItemIds: ids }),
+		...Object.fromEntries(
+			Object.keys(documentLinkFields).map((key) => [
+				key,
+				(input[key] as string | undefined) ?? null
+			])
+		)
+	};
 }
 
 const documentCategoryField = {
@@ -308,6 +419,15 @@ const documentCategoryField = {
 		type: 'string' as const,
 		maxLength: MAX_DOCUMENT_CATEGORY,
 		description: 'Optional document type label (Dokumentart), e.g. "Rechnung" or "Mietvertrag".'
+	}
+};
+
+const handoverPhotoField = {
+	handoverId: {
+		type: 'string' as const,
+		maxLength: 64,
+		description:
+			'For a JPEG, PNG or WebP handover photo, pass the protocol id from get_handover and its leaseId. The lease supplies the property. No other links.'
 	}
 };
 
@@ -337,10 +457,13 @@ function documentEntry(document: Document) {
 		propertyId: document.propertyId,
 		unitId: document.unitId,
 		leaseId: document.leaseId,
+		...(document.handoverId ? { handoverId: document.handoverId } : {}),
 		tenantId: document.tenantId,
 		costItemId: document.costItemId,
+		costItemIds: document.costItemIds,
 		expenseId: document.expenseId,
 		taskId: document.taskId,
+		...(document.equipmentId && { equipmentId: document.equipmentId }),
 		sharedWithTenant: document.sharedWithTenant
 	};
 }
@@ -402,15 +525,40 @@ const uploadDocument: Operation = {
 				'The name shown in the app; the file name if left out. The extension of the file is kept.'
 		},
 		...documentCategoryField,
-		...documentLinkFields,
+		...handoverPhotoField,
+		...documentWriteFields,
+		...maintenanceUploadFields,
 		...requestId
 	}),
-	async run({ db, caller, file }, input) {
+	async run(context, input) {
+		const { db, caller, file } = context;
 		const { accountId } = caller.user;
 		const known = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
 		if (known) return documentEntry(known);
 		if (!file) invalid('Send the file in the multipart field "file".');
 		const category = documentCategory(input) ?? null;
+		const links = documentLinks(input);
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		const handoverId = input.handoverId as string | undefined;
+		const otherLinks =
+			links.unitId ||
+			links.tenantId ||
+			links.costItemId ||
+			links.costItemIds?.length ||
+			links.expenseId;
+		if ((input.equipmentId || input.taskId) && (handoverId || links.leaseId || otherLinks))
+			invalid('For a maintenance file, pass only propertyId, equipmentId and optionally taskId.');
+		if (handoverId) {
+			if (!links.leaseId || otherLinks) {
+				invalid('For a handover photo, pass only "leaseId" and optionally its "propertyId".');
+			}
+			const lease = await getLease(db, accountId, links.leaseId);
+			if (!lease || (links.propertyId && links.propertyId !== lease.property.id)) notFound('Lease');
+			links.propertyId = lease.property.id;
+			if (!handoverPhotoType(file.type, bytes))
+				invalid('A handover photo must be JPEG, PNG or WebP.');
+		}
+		const maintenance = await maintenanceUploadLinks(context, input);
 		let stored;
 		try {
 			stored = await storeDocument(db, auditContextOf(caller), {
@@ -418,8 +566,9 @@ const uploadDocument: Operation = {
 				name: documentName((input.name as string | undefined) ?? null, file.name),
 				category,
 				mimeType: file.type,
-				bytes: new Uint8Array(await file.arrayBuffer()),
-				links: documentLinks(input)
+				bytes,
+				handoverId,
+				links: { ...links, ...maintenance }
 			});
 		} catch (error) {
 			// A retry that overlapped the first call: answer with what that call stored.
@@ -457,6 +606,7 @@ export const operations: Operation[] = [
 		input: schema(),
 		run: ({ db, caller }) => propertyOverview(db, caller.user.accountId, today())
 	},
+	...propertyOperations,
 	{
 		name: 'get_property',
 		description:
@@ -494,7 +644,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_tenant',
-		description: 'Returns one tenant with their contact details and all their leases.',
+		description: `Returns one tenant with their contact details and all their leases. ${LEASE_RENT} ${AMOUNTS}`,
 		method: 'GET',
 		path: '/tenants/{id}',
 		scope: 'read',
@@ -510,7 +660,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_leases',
-		description: `Lists the leases (Mietverträge), newest start first, with unit, tenants, term and current rent (Kaltmiete plus prepayments). ${AMOUNTS}`,
+		description: `Lists the leases (Mietverträge), newest start first, with unit, tenants, term and current rent (Kaltmiete plus prepayments). ${LEASE_RENT} ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases',
 		scope: 'read',
@@ -542,7 +692,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_lease',
-		description: `Returns one lease in full: unit, property, tenants, rent model, the history of rent changes (with pending proposals and demands), the security deposit (Kaution) with its movements and settlement (Kautionsabrechnung), handover protocols (Übergabeprotokolle: move_in/move_out rooms, damages, keys), persons history, reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
+		description: `Returns one lease in full. Top-level rent fields are the initial terms for update_lease. In those fields, currentRent and rentChanges, ${LEASE_RENT} Includes unit, property, tenants, rent model, pending proposals and demands, security deposit (Kaution) with movements and settlement (Kautionsabrechnung), handover protocols (Übergabeprotokolle: move_in/move_out rooms, damages, keys), persons history, reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}',
 		scope: 'read',
@@ -574,9 +724,10 @@ export const operations: Operation[] = [
 				listDamageReports(db, accountId, lease.id)
 			]);
 			return {
-				...lease,
+				...rentForApi(lease),
+				currentRent: rentForApi(lease.currentRent),
 				label: leaseLabel(lease),
-				rentChanges,
+				rentChanges: rentChanges.map(rentForApi),
 				deposit: {
 					...depositSummary(movements, lease.securityDeposit),
 					movements,
@@ -592,7 +743,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_rent_ledger',
-		description: `Returns the rent account (Mietkonto) of one lease: charges and payments in date order with a running balance (positive = owed by the tenant, negative = credit). ${AMOUNTS}`,
+		description: `Returns the rent account (Mietkonto) of one lease in date order, with running balance (positive = owed by the tenant, negative = credit). Charges include chargeKind, period, dueDate and referenceId. Payments include source (manual, bank or deposit), rentPeriod if designated and bankTransactionId for lookup in list_bank_transactions. Only manual payments and adjustment charges can be edited directly. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/ledger',
 		scope: 'read',
@@ -638,7 +789,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_reminder_state',
-		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). No interest is estimated for instalments. If instalmentReview is true, the amount is provisional and letters are blocked. Letters are written in the app. ${AMOUNTS}`,
+		description: `Returns the dunning state (Mahnwesen) of one lease today: the open items oldest first, the overdue total, unassigned incoming bank payments that should be reviewed first (pendingPayments, without IBAN, name or purpose), the reminders and dunning letters (Zahlungserinnerung, Mahnungen) already sent, the level the next letter should have, and the default interest (Verzugszinsen, § 288 BGB) on the open items with the Basiszinssatz it uses. Interest rates are in basis points (152 = 1.52 %). No interest is estimated for instalments. If instalmentReview is true, the amount is provisional and letters are blocked. Use list_lease_letters for saved letters and get_lease_letter for their current wording. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/reminders',
 		scope: 'read',
@@ -659,11 +810,27 @@ export const operations: Operation[] = [
 		scope: 'read',
 		readOnly: true,
 		input: schema({
+			id: id('expense'),
+			propertyId: { type: 'string', description: 'Only this property, including its units.' },
+			unitId: id('unit'),
+			costItemId: { type: 'string', description: 'Only payments linked to this cost item.' },
+			category: {
+				type: 'string',
+				enum: expenseCategories,
+				description: 'Only expenses in this category.'
+			},
+			...pageFields,
 			from: { type: 'string', format: 'date', description: 'Earliest day to include.' },
 			to: { type: 'string', format: 'date', description: 'Latest day to include.' }
 		}),
 		run: ({ db, caller }, input) =>
 			listExpenses(db, caller.user.accountId, {
+				id: input.id as string | undefined,
+				propertyId: input.propertyId as string | undefined,
+				unitId: input.unitId as string | undefined,
+				costItemId: input.costItemId as string | undefined,
+				category: input.category as ExpenseCategory | undefined,
+				page: pageOf(input),
 				from: input.from as string | undefined,
 				to: input.to as string | undefined
 			})
@@ -693,13 +860,14 @@ export const operations: Operation[] = [
 					period: input.allYears
 						? 'all'
 						: ((input.year as number | undefined) ?? Number(today().slice(0, 4))),
-					propertyId: (input.propertyId as string | undefined) ?? null
+					propertyId: await requireProperty(caller.user.accountId, db, input.propertyId)
 				}
 			);
 			void _drop;
 			return result;
 		}
 	},
+	...taxOperations,
 	{
 		name: 'get_tax_overview',
 		description: `Returns the tax overview (Steuerübersicht) of one property for one calendar year, sorted into the lines of the Anlage V (2025 form). Income covers rent, parking and Umlagen received. Werbungskosten include AfA, interest, maintenance and operating costs after private use. Hausgeld excludes reserve contributions. Withdrawals for repairs count as maintenance. usage and splits explain rental shares in percent. maintenancePlans show § 82b EStDV instalments. Their cost line uses "§ 82b" in place of a single form number. nonDeductible lists private and other excluded amounts. Check findings for missing figures before using the Überschuss. This is an aid, not tax advice. ${AMOUNTS}`,
@@ -724,17 +892,19 @@ export const operations: Operation[] = [
 			const property = await getProperty(db, accountId, String(input.id));
 			if (!property) notFound('Property');
 			const year = (input.year as number | undefined) ?? Number(today().slice(0, 4)) - 1;
-			return loadTaxOverview(db, accountId, property, year);
+			return loadTaxOverview(db, accountId, property, year, caller.user.role === 'owner');
 		}
 	},
 	{
 		name: 'list_cost_items',
-		description: `Lists the cost items (Belege) of the operating costs, newest invoice first, with category, allocation key and period. Direct keys include unitAmounts, with a null leaseId for a whole unit. ${AMOUNTS}`,
+		description: `Lists operating cost items (Belege), newest invoice first, with category, allocation key, period, paid (sum of linked expenses) and open (amount minus paid). Find the payments with list_expenses and costItemId. Direct keys include unitAmounts, with a null leaseId for a whole unit. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/cost-items',
 		scope: 'read',
 		readOnly: true,
 		input: schema({
+			id: id('cost item'),
+			...pageFields,
 			propertyId: { type: 'string', description: 'Only cost items of this property.' },
 			year: {
 				type: 'integer',
@@ -745,6 +915,8 @@ export const operations: Operation[] = [
 		}),
 		run: ({ db, caller }, input) =>
 			listCostItemsWithAmounts(db, caller.user.accountId, {
+				id: input.id as string | undefined,
+				page: pageOf(input),
 				propertyId: input.propertyId as string | undefined,
 				year: input.year as number | undefined
 			})
@@ -769,21 +941,36 @@ export const operations: Operation[] = [
 		path: '/statements',
 		scope: 'read',
 		readOnly: true,
-		input: schema(),
-		run: ({ db, caller }) => listStatements(db, caller.user.accountId)
+		input: schema({ propertyId: id('property') }),
+		run: ({ db, caller }, input) =>
+			listStatements(db, caller.user.accountId, input.propertyId as string | undefined)
 	},
 	{
 		name: 'get_statement',
-		description: `Returns one operating cost statement with its full result per lease and cost item and the warnings that block its approval. For drafts, paymentPreviews maps lease ids to claims at approval. Use amount by default or justifiedAmount with lateApprovalJustified. Only a positive selected amount calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange payment separately). Send recipientVersion with approve_statement. For an approved statement, the PDF letter per lease is at GET /api/v1/statements/{id}/leases/{leaseId}/pdf (REST only). ${AMOUNTS}`,
+		description: `Returns an operating cost statement by lease and cost item. Review the full draft before approval: blocking warnings, checks (including missing receipt files), unbilledPayments (recurring operating expenses without a cost item), recipients and paymentPreviews. Only a positive amount (justifiedAmount with lateApprovalJustified) calls for payment. Check destination.kind for transfer (holder and iban) or manual (arrange separately). Send recipientVersion from the full draft with approve_statement. Approved PDF per lease: GET /api/v1/statements/{id}/leases/{leaseId}/pdf (REST only). ${AMOUNTS}`,
 		method: 'GET',
 		path: '/statements/{id}',
 		scope: 'read',
 		readOnly: true,
-		input: schema({ id: id('statement') }, ['id']),
+		input: schema(
+			{
+				id: id('statement'),
+				leaseId: {
+					type: 'string',
+					description:
+						'Only this lease’s calculation, recipient, payment preview or delivery details. Omits statement-wide checks and recipientVersion.'
+				}
+			},
+			['id']
+		),
 		async run({ db, caller }, input) {
-			const statement = await getStatement(db, caller.user.accountId, String(input.id));
-			if (!statement) notFound('Statement');
-			return statement;
+			const raw = await getStatement(db, caller.user.accountId, String(input.id));
+			if (!raw) notFound('Statement');
+			const view = statementForRole(raw, caller.user.role === 'owner');
+			if (input.leaseId) return statementForLease(view, String(input.leaseId));
+			if (view.statement.status === 'approved') return view;
+			const { receipts, checks, unbilled } = await statementReviewDetails(db, caller.user, view);
+			return { ...view, receipts, checks, unbilledPayments: unbilled };
 		}
 	},
 	{
@@ -843,7 +1030,7 @@ export const operations: Operation[] = [
 	{
 		name: 'list_tasks',
 		description:
-			'Lists the tasks (Aufgaben) the landlord wrote down: open ones by due date, done ones by completion.',
+			'Lists the tasks (Aufgaben) the landlord wrote down: open ones by due date, done ones by completion. Use get_task for linked expenses and list_task_reminders for automatic reminders.',
 		method: 'GET',
 		path: '/tasks',
 		scope: 'read',
@@ -966,7 +1153,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_bank_transactions',
-		description: `Lists imported bank transactions (Umsätze), newest first, by default the open ones still to assign; page with offset or narrow by booking date. Positive amounts came in, negative ones went out. An open one carries suggestedLeaseId when a rule, the IBAN, a tenant's name or a unit's name points to a lease (for money going out only an open statement Guthaben of exactly that amount), or suggestedContraAccountId when a rule points to a Gegenkonto. Assign with assign_bank_transaction, assign_bank_transaction_as_expense or assign_bank_transaction_as_other. ${AMOUNTS}`,
+		description: `Lists imported bank transactions (Umsätze), newest first. Positive came in, negative went out. Matched transactions include all assignments (rent payments, deposit movements, expenses or other bookings), each with its own id and amount. Expense amounts are positive for money paid out. enteredByHand marks an existing expense linked later. On open transactions suggestedLeaseId, suggestedContraAccountId, handEntries (possible existing expenses) and costItemSuggestions are only suggestions. Check for an existing expense before booking again. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/bank-transactions',
 		scope: 'read',
@@ -975,7 +1162,16 @@ export const operations: Operation[] = [
 			status: {
 				type: 'string',
 				enum: [...bankTransactionStatuses, 'all'],
-				description: 'unmatched (default, still open), matched, ignored or all.'
+				description:
+					'unmatched (default, still open), matched, ignored or all. Defaults to all with transactionId.'
+			},
+			transactionId: {
+				type: 'string',
+				description: 'One transaction, e.g. a bankTransactionId from the ledger or an expense.'
+			},
+			bankAccountId: {
+				type: 'string',
+				description: 'Only this bank account from list_bank_accounts (owner only).'
 			},
 			from: { type: 'string', format: 'date', description: 'Booked on or after this day.' },
 			to: { type: 'string', format: 'date', description: 'Booked on or before this day.' },
@@ -983,46 +1179,62 @@ export const operations: Operation[] = [
 			offset: {
 				type: 'integer',
 				minimum: 0,
+				maximum: MAX_OFFSET,
 				description: 'How many to skip; when more is true, pass offset + limit for the next page.'
 			}
 		}),
 		async run({ db, caller }, input) {
 			const { accountId } = caller.user;
-			const status = (input.status as BankTransactionStatus | 'all' | undefined) ?? 'unmatched';
-			const needsSuggestions = status === 'unmatched' || status === 'all';
-			const [listed, leases, rules, byIban, guthaben] = await Promise.all([
-				listTransactions(db, accountId, {
-					status,
-					from: (input.from as string | undefined) ?? null,
-					to: (input.to as string | undefined) ?? null,
-					limit: (input.limit as number | undefined) ?? 50,
-					offset: (input.offset as number | undefined) ?? 0
-				}),
-				needsSuggestions ? listLeases(db, accountId) : Promise.resolve([]),
-				needsSuggestions ? listRules(db, accountId) : Promise.resolve([]),
-				needsSuggestions ? leaseByIban(db, accountId) : Promise.resolve(new Map<string, string>()),
-				needsSuggestions
-					? openGuthaben(db, accountId, today())
-					: Promise.resolve(new Map<string, number[]>())
-			]);
-			const hints = needsSuggestions ? leaseHints(leases) : [];
+			const owner = caller.user.role === 'owner';
+			if (input.bankAccountId && !owner) {
+				throw new ApiError(403, 'forbidden', 'Only the owner can filter by bank account.');
+			}
+			const transactionId = input.transactionId as string | undefined;
+			const status =
+				(input.status as BankTransactionStatus | 'all' | undefined) ??
+				(transactionId ? 'all' : 'unmatched');
+			const listed = await listTransactions(db, accountId, {
+				status,
+				transactionId,
+				bankAccountId: input.bankAccountId as string | undefined,
+				from: (input.from as string | undefined) ?? null,
+				to: (input.to as string | undefined) ?? null,
+				limit: (input.limit as number | undefined) ?? 50,
+				offset: (input.offset as number | undefined) ?? 0
+			});
+			const needsSuggestions = listed.rows.some((row) => row.status === 'unmatched');
+			const [leases, rules, byIban, guthaben] = needsSuggestions
+				? await Promise.all([
+						listLeases(db, accountId),
+						listRules(db, accountId),
+						leaseByIban(db, accountId),
+						openGuthaben(db, accountId, today())
+					])
+				: [[], [], new Map<string, string>(), new Map<string, number[]>()];
+			const reviewed = await reviewTransactions(db, accountId, listed.rows, {
+				rules,
+				leaseByIban: byIban,
+				leases: leaseHints(leases),
+				guthaben
+			});
 			return {
-				transactions: listed.rows.map((row) => ({
+				transactions: reviewed.map((row) => ({
 					id: row.id,
+					...(owner && { bankAccountId: row.bankAccountId }),
 					bankAccountName: row.bankAccountName,
 					bookingDate: row.bookingDate,
+					valueDate: row.valueDate,
 					amount: row.amount,
 					counterpartName: row.counterpartName,
 					counterpartIban: row.counterpartIban,
 					purpose: row.purpose,
 					status: row.status,
-					suggestedLeaseId:
-						row.status === 'unmatched'
-							? (suggestLease(row, { rules, leaseByIban: byIban, leases: hints, guthaben })
-									?.leaseId ?? null)
-							: null,
-					suggestedContraAccountId:
-						row.status === 'unmatched' ? (suggestContraAccount(row, rules) ?? null) : null
+					assignments: row.assignments,
+					suggestedLeaseId: row.suggestion?.leaseId ?? null,
+					suggestedLeaseSource: row.suggestion?.source ?? null,
+					suggestedContraAccountId: row.contraSuggestion,
+					handEntries: row.handEntries,
+					costItemSuggestions: row.costItemSuggestions
 				})),
 				more: listed.more
 			};
@@ -1074,7 +1286,7 @@ export const operations: Operation[] = [
 	{
 		name: 'create_task',
 		description:
-			'Writes down a task (Aufgabe) for the landlord, optionally due on a date, repeating, and linked to a property or a lease.',
+			'Writes down a task (Aufgabe) for the landlord, optionally due on a date, repeating, linked to a property or a lease, and assigned to a service provider.',
 		method: 'POST',
 		path: '/tasks',
 		scope: 'write',
@@ -1085,7 +1297,7 @@ export const operations: Operation[] = [
 				category: {
 					type: 'string',
 					enum: taskCategories,
-					description: 'maintenance, inspection, insurance or other (default).'
+					description: 'repair, maintenance, inspection, insurance or other (default).'
 				},
 				dueDate: { type: 'string', format: 'date', description: 'When it is due.' },
 				repeatMonths: {
@@ -1096,6 +1308,7 @@ export const operations: Operation[] = [
 				},
 				propertyId: { type: 'string', description: 'The property it concerns.' },
 				leaseId: { type: 'string', description: 'The lease it concerns.' },
+				serviceProviderId: id('Dienstleister from list_service_providers'),
 				note: { type: 'string', maxLength: 2000, description: 'Details.' },
 				...requestId
 			},
@@ -1122,6 +1335,7 @@ export const operations: Operation[] = [
 					category: (input.category as TaskCategory | undefined) ?? 'other',
 					dueDate: (input.dueDate as string | undefined) ?? null,
 					repeatMonths,
+					serviceProviderId: (input.serviceProviderId as string | undefined) ?? null,
 					propertyId: (input.propertyId as string | undefined) ?? null,
 					leaseId: (input.leaseId as string | undefined) ?? null,
 					note: (input.note as string | undefined) || null
@@ -1129,6 +1343,7 @@ export const operations: Operation[] = [
 				input.requestId as string | undefined
 			);
 			if (!result.ok) {
+				if (result.reason === 'unknown-service-provider') notFound('Service provider');
 				notFound(result.reason === 'unknown-lease' ? 'Lease' : 'Property');
 			}
 			return getTask(db, accountId, result.id);
@@ -1153,7 +1368,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'create_cost_item',
-		description: `Records a cost item (Beleg) of the operating costs, e.g. an invoice for property tax or insurance, for the period it covers. Without allocationKeyId the category's default key applies. Heating costs with CO₂ data are entered in the app. For an Eigentumswohnung (property kind "condominium"), a cost from the Hausgeldabrechnung takes amount = the unit's share and associationTotal, associationKeyTotal and associationKeyShare from the Verwalter (e.g. 420000 cents by MEA, 85 of 1000), so the tenant's statement shows how the share came about. ${AMOUNTS}`,
+		description: `Records a cost item (Beleg) of the operating costs, e.g. an invoice for property tax or insurance, for the period it covers. Without allocationKeyId or billingCircleId the category's defaults apply. For heating bills include fuel, kWh and CO₂ figures. For an Eigentumswohnung (property kind "condominium"), a cost from the Hausgeldabrechnung takes amount = the unit's share and associationTotal, associationKeyTotal and associationKeyShare from the Verwalter (e.g. 420000 cents by MEA, 85 of 1000), so the tenant's statement shows how the share came about. ${AMOUNTS}`,
 		method: 'POST',
 		path: '/cost-items',
 		scope: 'write',
@@ -1163,6 +1378,10 @@ export const operations: Operation[] = [
 				propertyId: id('property'),
 				categoryId: { type: 'string', description: 'The id of the cost category (Kostenart).' },
 				allocationKeyId: { type: 'string', description: 'Overrides the category’s key.' },
+				billingCircleId: id(
+					'billing circle (Abrechnungskreis) of this property, overriding the category default'
+				),
+				...heatingFields,
 				unitAmounts: unitAmountsField,
 				description: { type: 'string', maxLength: 200, description: 'E.g. "Grundsteuer 2026".' },
 				supplier: { type: 'string', maxLength: 200, description: 'Who issued the invoice.' },
@@ -1294,14 +1513,15 @@ export const operations: Operation[] = [
 			]);
 			if (!property) notFound('Property');
 			if (!category) notFound('Cost category');
+			validateHeatingFigures(input);
 			const resolved = applyCategoryDefaults(
 				{
 					allocationKeyId: (input.allocationKeyId as string | undefined) ?? null,
-					billingCircleId: null,
-					circleFromCategory: true,
-					fuel: null,
-					fuelKwh: null,
-					co2Kg: null
+					billingCircleId: (input.billingCircleId as string | undefined) ?? null,
+					circleFromCategory: input.billingCircleId === undefined,
+					fuel: (input.fuel as Fuel | undefined) ?? null,
+					fuelKwh: (input.fuelKwh as number | undefined) ?? null,
+					co2Kg: (input.co2Kg as number | undefined) ?? null
 				},
 				category
 			);
@@ -1325,10 +1545,11 @@ export const operations: Operation[] = [
 					periodEnd: String(input.periodEnd),
 					amount: Number(input.amount),
 					allocable: (input.allocable as boolean | undefined) ?? category.allocable,
-					fuel: null,
-					fuelKwh: null,
-					co2Kg: null,
-					co2Cost: null,
+					fuel: resolved.fuel,
+					fuelKwh: resolved.fuelKwh,
+					co2Kg: resolved.co2Kg,
+					co2Cost: (input.co2Cost as number | undefined) ?? null,
+					co2AlreadyDeducted: input.co2AlreadyDeducted === true,
 					associationTotal: associationGiven ? Number(input.associationTotal) : null,
 					associationKey: associationGiven
 						? (input.associationKey as string | undefined) || 'MEA'
@@ -1345,6 +1566,8 @@ export const operations: Operation[] = [
 				unitAmountsOf(input)
 			);
 			if (!created.ok) {
+				if (created.reason === 'not-direct' && input.co2AlreadyDeducted)
+					invalid('"co2AlreadyDeducted" requires a direct allocation key.');
 				if (created.reason === 'agreed-direct') {
 					invalid('An agreed key cannot be combined with fixed amounts per unit.');
 				}
@@ -1360,6 +1583,31 @@ export const operations: Operation[] = [
 				invalid(`"unitAmounts": ${costItemMessages[created.reason]}`);
 			}
 			return getCostItem(db, accountId, created.id);
+		}
+	},
+	{
+		name: 'delete_cost_item',
+		description:
+			'Deletes a cost item (Beleg), its unit amounts and its receipt files. Files still linked to another record stay with that record. Payments remain as expenses. Refused if any approved statement includes this item.',
+		method: 'POST',
+		path: '/cost-items/{id}/delete',
+		scope: 'write',
+		readOnly: false,
+		destructive: true,
+		input: schema({ id: id('cost item') }, ['id']),
+		async run({ db, caller }, input) {
+			const outcome = await deleteCostItem(db, auditContextOf(caller), String(input.id), {
+				protectApproved: true
+			});
+			if (outcome === 'missing') notFound('Cost item');
+			if (outcome === 'approved') {
+				throw new ApiError(
+					400,
+					'refused',
+					'Dieser Beleg gehört zu einer freigegebenen Betriebskostenabrechnung.'
+				);
+			}
+			return { ok: true };
 		}
 	},
 	{
@@ -1492,7 +1740,7 @@ export const operations: Operation[] = [
 	{
 		name: 'assign_bank_transaction',
 		description:
-			'Assigns an open bank transaction in full to one lease: as rent (target "rent", the default: a payment on the Mietkonto) or as a Kaution movement (target "deposit"). Rent is booked to the Gegenkonten of the lease\'s property, split into Kaltmiete and Nebenkosten when the landlord keeps both. Remembers the payer for the next import, as an assignment on the page does. Split payments are assigned in the app.',
+			'Assigns an open transaction to rent (default, one or two leases) or a deposit (one lease only). For two leases, pass splitLeaseId and both shares in positive cents. Rent follows the property’s Gegenkonten for Kaltmiete and Nebenkosten. A single incoming rent can remember the payer for future imports.',
 		method: 'POST',
 		path: '/bank-transactions/{id}/assign',
 		scope: 'write',
@@ -1501,6 +1749,7 @@ export const operations: Operation[] = [
 			{
 				id: id('bank transaction'),
 				leaseId: id('lease'),
+				...leaseAssignmentFields,
 				target: {
 					type: 'string',
 					enum: ['rent', 'deposit'],
@@ -1513,10 +1762,12 @@ export const operations: Operation[] = [
 			const { accountId } = caller.user;
 			const transaction = await getTransaction(db, accountId, String(input.id));
 			if (!transaction) notFound('Bank transaction');
-			const outcome = await assignTransaction(db, auditContextOf(caller), transaction.id, {
-				target: (input.target as 'rent' | 'deposit' | undefined) ?? 'rent',
-				parts: [{ leaseId: String(input.leaseId), amount: transaction.amount }]
-			});
+			const outcome = await assignTransaction(
+				db,
+				auditContextOf(caller),
+				transaction.id,
+				leaseAssignment(input, transaction.amount)
+			);
 			return assignmentResult(outcome, transaction.id);
 		}
 	},
@@ -1673,13 +1924,14 @@ export const operations: Operation[] = [
 	{
 		name: 'list_documents',
 		description:
-			'Lists the documents (Dokumente) of the account, newest first: uploaded files such as a signed lease, an invoice or a letter, with what each belongs to (property, unit, lease, tenant, cost item, expense). unassigned=true lists only the documents linked to nothing yet, e.g. receipts uploaded through the API that still wait to be assigned. The file itself is at GET /api/v1/documents/{id}/file (REST only).',
+			'Lists the documents (Dokumente) of the account, newest first: uploaded files such as a signed lease, an invoice or a letter, with what each belongs to (property, unit, lease, tenant, cost items, expense). costItemIds lists all linked receipts, costItemId is the first. Filter by costItemId to find any matching link. unassigned=true lists only the documents linked to nothing yet, e.g. receipts uploaded through the API that still wait to be assigned. The file itself is at GET /api/v1/documents/{id}/file (REST only).',
 		method: 'GET',
 		path: '/documents',
 		scope: 'read',
 		readOnly: true,
 		input: schema({
 			...documentLinkFields,
+			...pageFields,
 			unassigned: {
 				type: 'boolean',
 				description: 'Only documents linked to nothing yet (the inbox).'
@@ -1688,6 +1940,7 @@ export const operations: Operation[] = [
 		async run({ db, caller }, input) {
 			const rows = await listDocuments(db, caller.user.accountId, {
 				...(documentLinks(input) as Record<string, string>),
+				page: pageOf(input),
 				unassigned: input.unassigned === true
 			});
 			return rows.map(documentEntry);
@@ -1741,7 +1994,9 @@ export const operations: Operation[] = [
 					description: 'The name shown in the app; the file name if left out.'
 				},
 				...documentCategoryField,
-				...documentLinkFields,
+				...handoverPhotoField,
+				...documentWriteFields,
+				...maintenanceUploadFields,
 				...requestId
 			},
 			['fileName', 'mimeType', 'contentBase64']
@@ -1790,7 +2045,7 @@ export const operations: Operation[] = [
 	{
 		name: 'assign_document',
 		description:
-			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg), and optionally its category (Dokumentart). Replaces all links: a link left out is removed, so pass every link the document should keep (see list_documents). Leaving category out keeps the current category; pass clearCategory=true to remove it. A unit or cost item must belong to the given property.',
+			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg), and optionally its category (Dokumentart). Replaces all links: a link left out is removed. Pass all links to keep, including the full costItemIds from list_documents for multiple receipts. Leaving category out keeps the current category; pass clearCategory=true to remove it. A unit or cost item must belong to the given property.',
 		method: 'POST',
 		path: '/documents/{id}/links',
 		scope: 'write',
@@ -1804,7 +2059,7 @@ export const operations: Operation[] = [
 					type: 'boolean',
 					description: 'Remove the document category.'
 				},
-				...documentLinkFields
+				...documentWriteFields
 			},
 			['id']
 		),
@@ -1825,32 +2080,38 @@ export const operations: Operation[] = [
 			return documentEntry((await getDocument(db, caller.user.accountId, documentId))!);
 		}
 	},
+	...linkOperations,
 	...readOperations,
+	...bankOperations,
 	...analysisOperations,
+	...settingsOperations,
+	...reportOperations,
 	...recordOperations,
+	...letterOperations,
 	...workflowOperations
 ];
 
 export const operationByName = new Map(operations.map((operation) => [operation.name, operation]));
 
-/** May the caller run the operation? A write key may do everything a read key may. */
-export function permits(caller: ApiCaller, operation: Operation): boolean {
-	return operation.scope === 'read' || caller.scope === 'write';
-}
-
 /**
  * JSON for a result: dates as ISO strings, without undefined fields and without the account id,
- * which the caller knows and which says nothing about the data.
+ * which the caller knows and which says nothing about the data. A property or lease may
+ * also be nested in another result. Its bank account assignment is owner-only.
  */
-export function toJson(value: unknown): unknown {
+export function toJson(value: unknown, includeRentAccount = false): unknown {
 	if (value instanceof ToolFile) return value;
 	if (value instanceof Date) return value.toISOString();
-	if (Array.isArray(value)) return value.map(toJson);
+	if (Array.isArray(value)) return value.map((item) => toJson(item, includeRentAccount));
 	if (value && typeof value === 'object') {
 		return Object.fromEntries(
 			Object.entries(value)
-				.filter(([key, inner]) => key !== 'accountId' && inner !== undefined)
-				.map(([key, inner]) => [key, toJson(inner)])
+				.filter(
+					([key, inner]) =>
+						key !== 'accountId' &&
+						(includeRentAccount || key !== 'rentBankAccountId') &&
+						inner !== undefined
+				)
+				.map(([key, inner]) => [key, toJson(inner, includeRentAccount)])
 		);
 	}
 	return value;

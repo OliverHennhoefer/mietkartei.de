@@ -58,6 +58,8 @@ Vermietest du eine Eigentumswohnung, kommen die Kosten aus der Hausgeldabrechnun
 
 ### Belegeingang für Rechnungen
 
+Erfasst du etwa Heizung und Warmwasser als getrennte Belege, kannst du [dieselbe Rechnung beiden Belegen zuordnen](dokumente.md#eine-rechnung-fur-mehrere-belege). Im Belegpaket steht die Datei einmal, die weiteren Positionen verweisen auf sie.
+
 Unter **Betriebskosten → Belege → Belegeingang** kannst du Rechnungen als PDF, JPG, PNG, WebP oder E-Rechnung (UBL, CII, ZUGFeRD) hochladen oder noch nicht zugeordnete Dateien aus **Dokumente** übernehmen. Dein Browser liest den Text und bei Scans auch die ersten drei Seiten per Texterkennung lokal aus.
 
 Prüfe die vorgeschlagenen Werte direkt neben dem Original. mietkartei warnt bei doppelten Dateien oder Rechnungsnummern, überlappenden Zeiträumen und starken Betragsabweichungen und bietet passende offene Ausgaben zum Verknüpfen an. Erst mit **Als Beleg übernehmen** wird der Beleg angelegt; mit **Nur ablegen** wandert die Datei zurück in **Dokumente**.
@@ -221,3 +223,13 @@ Eine freigegebene Abrechnung bleibt, wie sie ist. Mit **Korrektur erstellen** le
 ## Ausprobieren
 
 In der [Demo](https://demo.mietkartei.de/demo?ziel=abrechnung) liegt eine fertige Abrechnung für ein Beispielhaus; der Link öffnet sie direkt. Dort kannst du jeden Schritt ohne Anmeldung durchklicken. Wie das PDF für einen Mieter aussieht, zeigt die [Muster-Nebenkostenabrechnung](https://mietkartei.de/rechenbeispiele/mieterwechsel/muster-nebenkostenabrechnung.pdf) aus den [Rechenbeispielen](https://mietkartei.de/rechenbeispiele/).
+
+## Abrechnungen mit einem KI-Assistenten prüfen
+
+Über MCP oder REST kannst du mit `list_association_keys` die WEG-Schlüssel für eine Eigentumswohnung lesen. `save_association_key` speichert eine Jahresfassung, `delete_association_key` löscht diese Fassung. Bereits erfasste Belege bleiben erhalten.
+
+Bei einer WG liest du die Zimmer und Vereinbarungen mit `get_room_allocation`. Für `set_room_plan` und `set_room_agreement` gibst du feste Anteile in Hundertstel Prozent an. 5.000 entspricht 50 Prozent. Eine neue Fassung zum selben Stichtag ersetzt die bisherige. Einzelne Regeln entfernst du mit `delete_room_rule`, ungenutzte Zimmer mit `delete_room`.
+
+1. Prüfe mit `get_statement_heating` die Anlagen und zugehörigen Belege. Mit `set_statement_heating` ersetzt du die vollständige Liste. Übernimm die Versionskennung aus `previous`. Ist sie leer, lässt du das Feld weg. Vergleiche sie vor der Freigabe mit `heatingVersion` aus `get_statement_allocation_review`. Bei einer Änderung prüfst du die Anlagen erneut.
+2. Prüfe mit `get_statement_allocation_review` die Nachweise. Für `set_statement_room_evidence` übernimmst du `key`, `basis` und, soweit vorhanden, die kurze Versionskennung `previous`. Lies sie nach jedem Speichern erneut aus. Gib die Werte für alle unter `indices` aufgeführten Zeilen der gewählten Methode an. Geldbeträge stehen in Cent, bei Zählerständen verwendest du die gemessene Menge.
+3. Lies die Abrechnung mit `get_statement` und die Nachweise erneut. Prüfe Adressen, Empfänger, Beträge und Berechnungsgrundlagen. Für die Freigabe mit eigenen Heizanlagen oder Zimmernachweisen benötigt `approve_statement` die aktuelle `recipientVersion`, die `allocationVersion` und deine ausdrückliche Bestätigung mit `allocationConfirmed`. Hat sich die Fassung geändert, prüfst du sie vor der Freigabe erneut.

@@ -14,13 +14,18 @@ import {
 import { statementHintScope, withDismissals } from './hints';
 import { unbilledPayments } from './operating-costs';
 import { receiptCoverage } from './statement-receipts';
-import { getStatement } from './statements';
+import { getStatement, type StatementView } from './statements';
 
-/** The draft and Aufgaben use the same review. Only the draft page receives the full view. */
+/** The draft and Aufgaben use the same review. Only the owner sees links to bank settings. */
 export async function reviewStatement(db: Database, user: SessionUser, id: string) {
-	const { accountId } = user;
-	const view = await getStatement(db, accountId, id, { bankLinks: user.role === 'owner' });
+	const view = await getStatement(db, user.accountId, id, { bankLinks: user.role === 'owner' });
 	if (!view) return;
+	return { view, ...(await statementReviewDetails(db, user, view)) };
+}
+
+/** Reuse the calculation already loaded by the caller, including the API's bank-link redaction. */
+export async function statementReviewDetails(db: Database, user: SessionUser, view: StatementView) {
+	const { accountId } = user;
 	const { statement, result, property } = view;
 	const { periodStart, periodEnd } = statement;
 	const draft = statement.status === 'draft';
@@ -68,7 +73,7 @@ export async function reviewStatement(db: Database, user: SessionUser, id: strin
 				justifiedPayments: payments(true)
 			}
 		: null;
-	return { view, receipts: files.count, hints, unbilled, today: date, checks };
+	return { receipts: files.count, hints, unbilled, today: date, checks };
 }
 
 /** A correction takes over the delivery list only on approval. Count frozen results for that
