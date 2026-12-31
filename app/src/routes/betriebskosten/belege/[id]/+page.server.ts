@@ -114,7 +114,10 @@ export const actions: Actions = {
 		if (!updated.ok) {
 			if (updated.reason === 'missing') error(404, costItemMessages.missing);
 			if (updated.reason === 'approved') {
-				error(409, 'Dieser Beleg gehört zu einer freigegebenen Betriebskostenabrechnung.');
+				error(
+					409,
+					'Dieser Beleg gehört zu einer freigegebenen Betriebskostenabrechnung und kann nicht in ein anderes Objekt verschoben werden.'
+				);
 			}
 			return fail(400, { form: 'item' as const, ...costItemFailure(updated.reason, values) });
 		}
