@@ -7,7 +7,7 @@ import { applyCategoryDefaults } from '../../domain/operating-costs';
 import { personName } from '../../format';
 import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
-import type { AuditContext } from '../audit';
+import { auditContextOf } from './audit';
 import type { Database } from '../db';
 import { listContraAccounts, openGuthaben } from '../bank/contra-accounts';
 import { listRules } from '../bank/rules';
@@ -43,7 +43,6 @@ import {
 	validDocumentCategory
 } from '../../domain/documents';
 import {
-	deleteDocument,
 	getDocument,
 	listDocuments,
 	MAX_DOCUMENT_BYTES,
@@ -79,9 +78,7 @@ import {
 	costItemPayments,
 	linkPayments,
 	listCostItemsWithAmounts,
-	listKeys,
-	paymentCandidates,
-	unlinkPayment
+	listKeys
 } from '../operating-costs';
 import { listKeyShares } from '../operating-costs/keys';
 import { createReading, listMeters } from '../operating-costs/meters';
@@ -90,8 +87,7 @@ import { listRemindersByLease, reminderState } from '../reminders';
 import { listRentChanges } from '../rents';
 import { statementResponse } from '../statement-response';
 import { getLeaseResult, getStatement, listStatements } from '../statements';
-import { createTask, getTask, listTasks, setDone, setTaskExpenses, taskExpenses } from '../tasks';
-import { taskOverview } from '../task-reminders';
+import { createTask, getTask, listTasks, setDone } from '../tasks';
 import { loadTaxOverview } from '../tax';
 import { getTenant, listTenants } from '../tenants';
 import { listServiceProviders } from '../service-providers';
@@ -106,6 +102,7 @@ import { ApiError } from './errors';
 import { schema, type InputObject, type InputSchema } from './input';
 import { recordOperations } from './operations-records';
 import { workflowOperations } from './operations-workflows';
+import { linkOperations } from './operations-links';
 import { readOperations } from './operations-reads';
 import { analysisOperations } from './operations-analysis';
 
@@ -196,11 +193,6 @@ const requestId = {
 
 /** The largest amount a write accepts, as the forms do: 100 million euros, in cents. */
 const MAX_AMOUNT = 100_000_000_00;
-
-/** Writes are audited as changes of the key's user. */
-function auditContextOf(caller: ApiCaller): AuditContext {
-	return { accountId: caller.user.accountId, userId: caller.user.id };
-}
 
 function invalid(message: string): never {
 	throw new ApiError(400, 'invalid_input', message);
@@ -870,45 +862,6 @@ export const operations: Operation[] = [
 		}
 	},
 	{
-		name: 'get_task',
-		description: `Returns one task (Aufgabe) with its Dienstleister, costs and linked expenses. Include candidates for up to 100 unassigned maintenance expenses suggested on the task page. Use set_task_expenses to replace links. ${AMOUNTS}`,
-		method: 'GET',
-		path: '/tasks/{id}',
-		scope: 'read',
-		readOnly: true,
-		input: schema(
-			{
-				id: id('task'),
-				includeCandidates: {
-					type: 'boolean',
-					description: 'Include suggestions for new expense links.'
-				}
-			},
-			['id']
-		),
-		async run({ db, caller }, input) {
-			const { accountId } = caller.user;
-			const task = await getTask(db, accountId, String(input.id));
-			if (!task) notFound('Task');
-			const { linked, candidates } = await taskExpenses(db, accountId, task);
-			return { ...task, expenses: linked, ...(input.includeCandidates ? { candidates } : {}) };
-		}
-	},
-	{
-		name: 'list_task_reminders',
-		description: `Lists automatic reminders (Erinnerungen auf der Aufgabenseite) for receipts, arrears, open bank transactions, vacancy, lettings, the tenant portal and appointments. Bank import reminders are owner-only. These go away when the issue is resolved and cannot be ticked off with complete_task. See also list_tasks and list_deadlines. ${AMOUNTS}`,
-		method: 'GET',
-		path: '/task-reminders',
-		scope: 'read',
-		readOnly: true,
-		input: schema(),
-		async run({ db, caller }) {
-			const { reminders } = await taskOverview(db, caller.user);
-			// Match list_bank_accounts: only the owner sees account names and IDs through the API.
-			return reminders.filter((row) => row.kind !== 'bank_import' || caller.user.role === 'owner');
-		}
-	},
-	{
 		name: 'list_cost_categories',
 		description:
 			'Lists the cost categories (Kostenarten) with their § 2 BetrKV number, whether they may be passed on to tenants, and their default allocation key (Umlageschlüssel). Use their ids for create_cost_item.',
@@ -1180,34 +1133,6 @@ export const operations: Operation[] = [
 				notFound(result.reason === 'unknown-lease' ? 'Lease' : 'Property');
 			}
 			return getTask(db, accountId, result.id);
-		}
-	},
-	{
-		name: 'set_task_expenses',
-		description: `Replaces all expense links of a task (Aufgabe). First read get_task and include every expense to keep. Pass [] to remove all links. An expense without its own Dienstleister takes the task's. No expense is deleted. ${AMOUNTS}`,
-		method: 'POST',
-		path: '/tasks/{id}/expenses',
-		scope: 'write',
-		readOnly: false,
-		destructive: true,
-		input: schema(
-			{
-				id: id('task'),
-				expenses: {
-					type: 'array',
-					description: 'All expenses to link. Each must be free or already linked to this task.',
-					items: schema({ id: id('expense') }, ['id'])
-				}
-			},
-			['id', 'expenses']
-		),
-		async run({ db, caller }, input) {
-			const ids = (input.expenses as InputObject[]).map((row) => String(row.id));
-			const outcome = await setTaskExpenses(db, auditContextOf(caller), String(input.id), ids);
-			if (outcome === 'missing') notFound('Task');
-			if (outcome === 'unknown-expense')
-				invalid('Each expense must exist and must not belong to another task.');
-			return { id: input.id, expenses: outcome };
 		}
 	},
 	{
@@ -1541,54 +1466,6 @@ export const operations: Operation[] = [
 				);
 			}
 			const item = (await getCostItem(db, accountId, String(input.id)))!;
-			return costItemPayments(db, accountId, item);
-		}
-	},
-	{
-		name: 'get_cost_item_payments',
-		description: `Shows which expenses (Ausgaben) paid a cost item (Beleg) and how much is still open. Optionally suggests candidates. Use link_expenses_to_cost_item to add payments or unlink_expense_from_cost_item to remove one link. ${AMOUNTS}`,
-		method: 'GET',
-		path: '/cost-items/{id}/payments',
-		scope: 'read',
-		readOnly: true,
-		input: schema(
-			{
-				id: id('cost item'),
-				includeCandidates: {
-					type: 'boolean',
-					description: 'Include unlinked payment candidates of the property, likely matches first.'
-				}
-			},
-			['id']
-		),
-		async run({ db, caller }, input) {
-			const { accountId } = caller.user;
-			const item = await getCostItem(db, accountId, String(input.id));
-			if (!item) notFound('Cost item');
-			const paid = await costItemPayments(db, accountId, item);
-			return input.includeCandidates
-				? { ...paid, candidates: await paymentCandidates(db, accountId, item) }
-				: paid;
-		}
-	},
-	{
-		name: 'unlink_expense_from_cost_item',
-		description: `Removes one expense from the payments of a cost item (Beleg). Keeps the expense, the cost item and their documents. Returns the remaining payments and open amount. ${AMOUNTS}`,
-		method: 'POST',
-		path: '/cost-items/{id}/payments/{expenseId}/unlink',
-		scope: 'write',
-		readOnly: false,
-		destructive: true,
-		input: schema({ id: id('cost item'), expenseId: id('linked expense') }, ['id', 'expenseId']),
-		async run({ db, caller }, input) {
-			const { accountId } = caller.user;
-			const item = await getCostItem(db, accountId, String(input.id));
-			if (!item) notFound('Cost item');
-			if (
-				(await unlinkPayment(db, auditContextOf(caller), item.id, String(input.expenseId))) !==
-				'unlinked'
-			)
-				notFound('Linked expense');
 			return costItemPayments(db, accountId, item);
 		}
 	},
@@ -1934,22 +1811,6 @@ export const operations: Operation[] = [
 		}
 	},
 	{
-		name: 'delete_document',
-		description:
-			'Deletes a document and its shares and links as on the Documents page. The linked lease, expense or cost item itself remains. For changing links use assign_document.',
-		method: 'POST',
-		path: '/documents/{id}/delete',
-		scope: 'write',
-		readOnly: false,
-		destructive: true,
-		input: schema({ id: id('document') }, ['id']),
-		async run({ db, caller }, input) {
-			if (!(await deleteDocument(db, auditContextOf(caller), String(input.id))))
-				notFound('Document');
-			return { ok: true, id: input.id };
-		}
-	},
-	{
 		name: 'assign_document',
 		description:
 			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg), and optionally its category (Dokumentart). Replaces all links: a link left out is removed, so pass every link the document should keep (see list_documents). Leaving category out keeps the current category; pass clearCategory=true to remove it. A unit or cost item must belong to the given property.',
@@ -1987,6 +1848,7 @@ export const operations: Operation[] = [
 			return documentEntry((await getDocument(db, caller.user.accountId, documentId))!);
 		}
 	},
+	...linkOperations,
 	...readOperations,
 	...analysisOperations,
 	...recordOperations,
