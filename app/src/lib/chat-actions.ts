@@ -69,7 +69,7 @@ export function actionResult(
 	const link = links[tool];
 	if (link) {
 		const text = data?.[link.key];
-		const prefix = `${origin}/${link.path}/`;
+		const prefix = [origin, link.path, ''].join('/');
 		if (
 			typeof text !== 'string' ||
 			!text.startsWith(prefix) ||
