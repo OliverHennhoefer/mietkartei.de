@@ -15,7 +15,7 @@ import {
 	sql
 } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from '../audit';
-import type { Database } from '../db';
+import type { Database, ListPage } from '../db';
 import { chunkIds, insertInChunks, runBatch, selectInChunks } from '../db/batch';
 import { deleteWithDependents } from '../db/dependents';
 import {
@@ -28,6 +28,7 @@ import {
 	costItems,
 	documents,
 	expenses,
+	operatingCostStatements,
 	properties,
 	units,
 	type AllocationKeyKind,
@@ -45,6 +46,7 @@ import { leaseTenantName } from '../../domain/addressee';
 import { listLeases } from '../leases';
 import { listUnits } from '../properties';
 import { getCircle } from './circles';
+import { paidByCostItem } from './cost-item-payments';
 
 // Belege: an invoice or cost of a property for a period, with the category it belongs to, the
 // key it is split by and, optionally, the circle of units it concerns. A direct key carries the
@@ -105,9 +107,11 @@ export type CostItemSummary = CostItem & {
 };
 
 export type CostItemFilter = {
+	id?: string;
 	propertyId?: string;
 	/** Items whose period overlaps the calendar year. */
 	year?: number;
+	page?: ListPage;
 };
 
 /** The amount of a unit, or with `leaseId` of one lease in it (the Messdienst's Nutzer). */
@@ -125,7 +129,7 @@ export type CostItemError =
 type UnitAmountError =
 	'not-direct' | 'unknown-unit' | 'duplicate-amount' | 'mixed-amounts' | 'mixed-signs';
 
-function query(db: Database, accountId: string, filter: CostItemFilter & { id?: string }) {
+function query(db: Database, accountId: string, filter: CostItemFilter) {
 	const conditions = [eq(costItems.accountId, accountId)];
 	if (filter.id) conditions.push(eq(costItems.id, filter.id));
 	if (filter.propertyId) conditions.push(eq(costItems.propertyId, filter.propertyId));
@@ -133,7 +137,7 @@ function query(db: Database, accountId: string, filter: CostItemFilter & { id?: 
 		conditions.push(lte(costItems.periodStart, `${filter.year}-12-31`));
 		conditions.push(gte(costItems.periodEnd, `${filter.year}-01-01`));
 	}
-	return db
+	const items = db
 		.select({
 			...getTableColumns(costItems),
 			propertyName: properties.name,
@@ -155,6 +159,7 @@ function query(db: Database, accountId: string, filter: CostItemFilter & { id?: 
 			desc(costItems.createdAt),
 			desc(insertOrder)
 		);
+	return filter.page ? items.limit(filter.page.limit).offset(filter.page.offset) : items;
 }
 
 /** The receipt documents of the given items, oldest first, as a map by item. */
@@ -423,6 +428,30 @@ export async function createCostItem(
 }
 
 /**
+ * Match frozen item ids, even after the bill has moved. Split heating bills can also
+ * refer to their original via receiptId. Used inside a write batch so a concurrent
+ * approval cannot slip between a separate preflight and the change.
+ */
+function approvedStatementForItem(db: Database, accountId: string, costItemId: string) {
+	const table = operatingCostStatements;
+	return db
+		.select()
+		.from(table)
+		.where(
+			and(
+				eq(table.accountId, accountId),
+				eq(table.status, 'approved'),
+				sql`exists (
+					select 1 from json_each(${table.result}, '$.items') item
+					where json_extract(item.value, '$.itemId') = ${costItemId}
+						or json_extract(item.value, '$.receiptId') = ${costItemId}
+				)`
+			)
+		)
+		.limit(1);
+}
+
+/**
  * Updates the item. Per-unit amounts belong to a direct key on one property, so they go when
  * the key is no longer direct or the property changes. Receipts move with the item to its new
  * property, so /dokumente files them where the item now is; the link to an insurance policy and
@@ -433,9 +462,11 @@ export async function updateCostItem(
 	context: AuditContext,
 	costItemId: string,
 	input: CostItemInput,
-	amounts?: UnitAmount[]
+	amounts?: UnitAmount[],
+	options?: { protectApproved?: boolean }
 ): Promise<
-	{ ok: true } | { ok: false; reason: CostItemError | 'duplicate-invoice' | 'invoice-supplier' }
+	| { ok: true }
+	| { ok: false; reason: CostItemError | 'duplicate-invoice' | 'invoice-supplier' | 'approved' }
 > {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
@@ -465,8 +496,13 @@ export async function updateCostItem(
 			input.periodStart !== existing.periodStart ||
 			input.periodEnd !== existing.periodEnd ||
 			input.amount !== existing.amount);
+	const approved =
+		options?.protectApproved && moved
+			? approvedStatementForItem(db, accountId, costItemId)
+			: undefined;
 	try {
 		await runBatch(db, [
+			...(approved ? [db.insert(operatingCostStatements).select(approved)] : []),
 			...(moved ? detachSharedReceipts(db, accountId, costItemId) : []),
 			db
 				.update(costItems)
@@ -545,6 +581,7 @@ export async function updateCostItem(
 			)
 		]);
 	} catch (error) {
+		if (approved && (await approved).length) return { ok: false, reason: 'approved' };
 		if (
 			/constraint failed: documents\.account_id, documents\.invoice_key/i.test(
 				String(error) + ' ' + String((error as Error).cause)
@@ -557,17 +594,15 @@ export async function updateCostItem(
 }
 
 /**
- * Deletes the item after its receipt documents; the per-unit amounts go with it. A receipt that is
- * also linked to another item, an Ausgabe or a WEG statement stays with that record and
- * only loses the link to the item.
+ * Deletes the item with its per-unit amounts and exclusive receipts. Shared files only lose
+ * the link to this item. The API also protects receipts of approved statements.
  */
 export async function deleteCostItem(
 	db: Database,
 	context: AuditContext,
 	costItemId: string,
-	options?: { storage?: Storage }
-): Promise<'deleted' | 'missing'> {
-	void options;
+	options?: { storage?: Storage; protectApproved?: boolean }
+): Promise<'deleted' | 'missing' | 'approved'> {
 	const { accountId } = context;
 	const existing = await getCostItem(db, accountId, costItemId);
 	if (!existing) return 'missing';
@@ -597,7 +632,7 @@ export async function deleteCostItem(
 			...deleteWithDependents(db, documents, where)
 		];
 	});
-	await runBatch(db, [
+	const statements = [
 		...detachSharedReceipts(db, accountId, costItemId),
 		// Clear invoice identifiers on surviving receipts (expense or WEG original) before unlinking costItemId.
 		db
@@ -618,7 +653,20 @@ export async function deleteCostItem(
 			'delete',
 			`Beleg ${itemLabel(existing)} gelöscht`
 		)
-	]);
+	];
+	if (!options?.protectApproved) {
+		await runBatch(db, statements);
+		return 'deleted';
+	}
+
+	const approved = approvedStatementForItem(db, accountId, costItemId);
+	try {
+		// Like guardDraft, inserting a matching row again aborts the whole batch on its primary key.
+		await runBatch(db, [db.insert(operatingCostStatements).select(approved), ...statements]);
+	} catch (error) {
+		if ((await approved).length) return 'approved';
+		throw error;
+	}
 	return 'deleted';
 }
 
@@ -711,11 +759,23 @@ export async function listCostItemsWithAmounts(
 ) {
 	const items = await listCostItems(db, accountId, filter);
 	const ids = items.filter((item) => item.keyKind === 'direct').map((item) => item.id);
-	const byItem = await amountsByItem(db, accountId, ids);
-	return items.map((item) => ({
-		...item,
-		...(item.keyKind === 'direct' && { unitAmounts: byItem.get(item.id) ?? [] })
-	}));
+	const [byItem, paidByItem] = await Promise.all([
+		amountsByItem(db, accountId, ids),
+		paidByCostItem(
+			db,
+			accountId,
+			items.map((item) => item.id)
+		)
+	]);
+	return items.map((item) => {
+		const paid = paidByItem.get(item.id) ?? 0;
+		return {
+			...item,
+			paid,
+			open: item.amount - paid,
+			...(item.keyKind === 'direct' && { unitAmounts: byItem.get(item.id) ?? [] })
+		};
+	});
 }
 
 export async function listUnitAmounts(

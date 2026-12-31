@@ -48,7 +48,8 @@ function index() {
 			scope: operation.scope,
 			body: operation.method === 'GET' ? undefined : operation.multipart ? 'multipart' : 'json',
 			description: operation.description,
-			input: operation.input
+			input: operation.input,
+			outputSchema: operation.outputSchema
 		}))
 	};
 }

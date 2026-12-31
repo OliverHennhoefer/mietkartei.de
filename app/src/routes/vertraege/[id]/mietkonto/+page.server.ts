@@ -58,35 +58,30 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const to = lastOfMonth(range.to);
 
 	// One ledger read from `from` on, without an upper bound, so the balance is the lease's real
-	// one; the lines after `to` are dropped here. listLedger syncs the rent charges first, so the
-	// details are read after it.
+	// one; the lines after `to` are dropped here.
 	const ledger = await listLedger(locals.db, accountId, lease.id, { from });
 	const currentDate = today();
 	// ?bearbeiten=<id> opens a manual payment or adjustment in the edit dialog, ?schreiben=<id> a
 	// reminder in its dialog.
 	const editId = url.searchParams.get('bearbeiten');
-	const [details, reminderOverview, recipient, landlord, latestPayment, editLine] =
-		await Promise.all([
-			listLedgerLineDetails(locals.db, accountId, lease.id),
-			reminderStateWithReview(locals.db, accountId, lease.id, currentDate),
-			leaseRecipient(locals.db, accountId, lease),
-			landlordAddress(locals.db, accountId),
-			lastPayment(locals.db, accountId, lease.id),
-			editId ? getEditableLine(locals.db, accountId, lease.id, editId) : undefined
-		]);
+	const [reminderOverview, recipient, landlord, latestPayment, editLine] = await Promise.all([
+		reminderStateWithReview(locals.db, accountId, lease.id, currentDate),
+		leaseRecipient(locals.db, accountId, lease),
+		landlordAddress(locals.db, accountId),
+		lastPayment(locals.db, accountId, lease.id),
+		editId ? getEditableLine(locals.db, accountId, lease.id, editId) : undefined
+	]);
 	const reminders = reminderOverview.state;
 	const reminderId = url.searchParams.get('schreiben');
 
 	const shown = ledger.lines.filter((line) => line.date <= to);
 	const carried = ledger.balance - ledger.charged + ledger.paid;
 	const rows: LedgerRow[] = shown.map((line) => {
-		const detail = details[line.id];
-		const fromBank = detail?.kind === 'payment' && detail.source === 'bank';
+		const fromBank = line.kind === 'payment' && line.source === 'bank';
 		const deletable =
-			(detail?.kind === 'payment' && detail.source === 'manual') ||
-			(detail?.kind === 'charge' && detail.chargeKind === 'adjustment');
-		const bankTransactionId =
-			detail?.kind === 'payment' && fromBank ? detail.bankTransactionId : null;
+			(line.kind === 'payment' && line.source === 'manual') ||
+			(line.kind === 'charge' && line.chargeKind === 'adjustment');
+		const bankTransactionId = fromBank ? line.bankTransactionId : null;
 		return { ...line, deletable, fromBank, bankTransactionId, ...sides(line) };
 	});
 	const debit = rows.reduce((sum, row) => sum + row.debit, 0);
