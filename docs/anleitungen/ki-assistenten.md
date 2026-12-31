@@ -276,7 +276,7 @@ Bei einer selbst gehosteten Installation setzt du `MIETKARTEI` auf deine Adresse
 
 ### Steuerunterlagen und Belege herunterladen
 
-Mit `get_datev_export` prüfst du Buchungen und übersprungene Umsätze eines Zeitraums. Für die EXTF-Datei verwendest du beispielsweise `GET /api/v1/datev/file?from=2025-01-01&to=2025-12-31`. Mit dem Profil **Lesen und Konto verwalten** kannst du Berater- und Mandantennummer über `set_datev_numbers` hinterlegen.
+Mit `get_datev_export` prüfst du Buchungen und übersprungene Umsätze eines Zeitraums. Die Vorschau zeigt je Liste bis zu `limit` Einträge (standardmäßig 50). Solange `more` wahr ist, erhöhst du `offset` um `limit`. Die Gesamtzahlen stehen in `bookingCount` und `skippedCount`. Für die EXTF-Datei verwendest du beispielsweise `GET /api/v1/datev/file?from=2025-01-01&to=2025-12-31`. Mit dem Profil **Lesen und Konto verwalten** kannst du Berater- und Mandantennummer über `set_datev_numbers` hinterlegen.
 
 Die Steuerübersicht eines Objekts bekommst du unter `GET /api/v1/properties/{id}/tax/pdf?year=2025` oder als CSV unter `GET /api/v1/properties/{id}/tax/csv?year=2025`. Als Inhaber siehst du mit `get_tax_overview` auch die Eigentumsanteile. Das PDF für einen einzelnen Anteil (`coOwnerId`) kann die Steuernummer und DATEV-Nummern enthalten. Dafür brauchst du als Inhaber das Profil **Lesen und Konto verwalten** (`manage`).
 

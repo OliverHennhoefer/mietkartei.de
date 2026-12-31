@@ -41,12 +41,19 @@ export const reportOperations: Operation[] = [
 	{
 		name: 'get_datev_export',
 		description:
-			'Previews the DATEV Buchungsstapel for an inclusive date range, including numbers, bookings, unequal account lengths and skipped transactions with reasons. Download the EXTF file via GET /api/v1/datev/file.',
+			'Previews the DATEV Buchungsstapel for an inclusive date range, including numbers, unequal account lengths and one page each of bookings and skipped transactions. Increase offset by limit while more is true. Download the EXTF file via GET /api/v1/datev/file.',
 		method: 'GET',
 		path: '/datev',
 		scope: 'read',
 		readOnly: true,
-		input: period,
+		input: {
+			...period,
+			properties: {
+				...period.properties,
+				limit: integer('Maximum rows per list, default 50.', 1, 200),
+				offset: integer('Rows to skip in each list, default 0.', 0)
+			}
+		},
 		async run({ db, caller }, input) {
 			const { from, to } = periodOf(input);
 			const { accountId } = caller.user;
@@ -54,7 +61,19 @@ export const reportOperations: Operation[] = [
 				getDatevNumbers(db, accountId),
 				datevExport(db, accountId, from, to)
 			]);
-			return { from, to, numbers, ...data };
+			const offset = Number(input.offset ?? 0);
+			const end = offset + Number(input.limit ?? 50);
+			return {
+				from,
+				to,
+				numbers,
+				...data,
+				bookingCount: data.bookings.length,
+				skippedCount: data.skipped.length,
+				bookings: data.bookings.slice(offset, end),
+				skipped: data.skipped.slice(offset, end),
+				more: end < data.bookings.length || end < data.skipped.length
+			};
 		}
 	},
 	{
@@ -64,6 +83,7 @@ export const reportOperations: Operation[] = [
 		method: 'POST',
 		path: '/datev/numbers',
 		scope: 'manage',
+		ownerOnly: true,
 		readOnly: false,
 		input: schema(
 			{

@@ -23,7 +23,7 @@ export const scopeHelp: Record<ApiKeyScope, string> = {
 	manage:
 		'Zusätzlich Einstellungen und Zugänge verwalten, etwa die Rolle eines Mitverwalters ändern. Nur für Inhaber.',
 	export:
-		'Zusätzlich die vollständige Datensicherung mit Dokumenten über REST herunterladen. Nur für Inhaber.'
+		'Nur für Inhaber. Über REST die vollständige Datensicherung mit Dokumenten und das Steuerberaterpaket herunterladen.'
 };
 
 export function allowedScopes(role: UserRole): ApiKeyScope[] {
