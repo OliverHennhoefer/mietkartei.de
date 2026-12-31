@@ -176,6 +176,8 @@ const AMOUNTS = 'Amounts are integer euro cents; dates are YYYY-MM-DD.';
 
 const id = (what: string) => ({ type: 'string' as const, description: `The id of the ${what}.` });
 
+const MAX_OFFSET = 100_000;
+
 const pageFields = {
 	limit: {
 		type: 'integer',
@@ -186,6 +188,7 @@ const pageFields = {
 	offset: {
 		type: 'integer',
 		minimum: 0,
+		maximum: MAX_OFFSET,
 		description:
 			'Skip this many filtered rows (default 0). With offset alone, returns up to 200 rows. Advance by limit until a page is shorter.'
 	}
@@ -194,6 +197,29 @@ const pageFields = {
 function pageOf(input: InputObject) {
 	if (input.limit === undefined && input.offset === undefined) return;
 	return { limit: Number(input.limit ?? 200), offset: Number(input.offset ?? 0) };
+}
+
+/** Non-owners see the rent-receiving IBAN only on leases that call for a transfer. */
+function statementForRole(view: StatementView, isOwner: boolean): StatementView {
+	if (isOwner) return view;
+	return {
+		...view,
+		result: {
+			...view.result,
+			leases: view.result.leases.map((lease) => {
+				const preview = view.paymentPreviews[lease.leaseId];
+				const callsForTransfer = preview
+					? preview.amount > 0 || preview.justifiedAmount > 0
+					: (lease.posted ?? lease.balance) > 0;
+				return callsForTransfer
+					? lease
+					: {
+							...lease,
+							landlord: { ...lease.landlord, iban: null, paymentHolder: null, bankName: null }
+						};
+			})
+		}
+	};
 }
 
 /** A single letter omits the property-wide calculation (also frozen as JSON on approved
@@ -876,8 +902,9 @@ export const operations: Operation[] = [
 			['id']
 		),
 		async run({ db, caller }, input) {
-			const view = await getStatement(db, caller.user.accountId, String(input.id));
-			if (!view) notFound('Statement');
+			const raw = await getStatement(db, caller.user.accountId, String(input.id));
+			if (!raw) notFound('Statement');
+			const view = statementForRole(raw, caller.user.role === 'owner');
 			if (input.leaseId) return statementForLease(view, String(input.leaseId));
 			if (view.statement.status === 'approved') return view;
 			const { receipts, checks, unbilled } = await statementReviewDetails(db, caller.user, view);
@@ -1090,6 +1117,7 @@ export const operations: Operation[] = [
 			offset: {
 				type: 'integer',
 				minimum: 0,
+				maximum: MAX_OFFSET,
 				description: 'How many to skip; when more is true, pass offset + limit for the next page.'
 			}
 		}),
@@ -1103,24 +1131,24 @@ export const operations: Operation[] = [
 			const status =
 				(input.status as BankTransactionStatus | 'all' | undefined) ??
 				(transactionId ? 'all' : 'unmatched');
-			const needsSuggestions = status === 'unmatched' || status === 'all';
-			const [listed, leases, rules, byIban, guthaben] = await Promise.all([
-				listTransactions(db, accountId, {
-					status,
-					transactionId,
-					bankAccountId: input.bankAccountId as string | undefined,
-					from: (input.from as string | undefined) ?? null,
-					to: (input.to as string | undefined) ?? null,
-					limit: (input.limit as number | undefined) ?? 50,
-					offset: (input.offset as number | undefined) ?? 0
-				}),
-				needsSuggestions ? listLeases(db, accountId) : Promise.resolve([]),
-				needsSuggestions ? listRules(db, accountId) : Promise.resolve([]),
-				needsSuggestions ? leaseByIban(db, accountId) : Promise.resolve(new Map<string, string>()),
-				needsSuggestions
-					? openGuthaben(db, accountId, today())
-					: Promise.resolve(new Map<string, number[]>())
-			]);
+			const listed = await listTransactions(db, accountId, {
+				status,
+				transactionId,
+				bankAccountId: input.bankAccountId as string | undefined,
+				from: (input.from as string | undefined) ?? null,
+				to: (input.to as string | undefined) ?? null,
+				limit: (input.limit as number | undefined) ?? 50,
+				offset: (input.offset as number | undefined) ?? 0
+			});
+			const needsSuggestions = listed.rows.some((row) => row.status === 'unmatched');
+			const [leases, rules, byIban, guthaben] = needsSuggestions
+				? await Promise.all([
+						listLeases(db, accountId),
+						listRules(db, accountId),
+						leaseByIban(db, accountId),
+						openGuthaben(db, accountId, today())
+					])
+				: [[], [], new Map<string, string>(), new Map<string, number[]>()];
 			const reviewed = await reviewTransactions(db, accountId, listed.rows, {
 				rules,
 				leaseByIban: byIban,

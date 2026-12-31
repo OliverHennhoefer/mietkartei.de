@@ -183,7 +183,7 @@ Bei einem Beleg zeigen `paid` und `open`, wie viel bereits zugeordnet ist und wi
 
 Bei `list_expenses`, `list_cost_items` und `list_documents` kannst du die Ergebnisse in Seiten abrufen. Auf `GET /api/v1/expenses?limit=50` folgt zum Beispiel `GET /api/v1/expenses?limit=50&offset=50`. Erhöhe `offset` um die Seitengröße, bis eine Seite weniger Einträge enthält. Ohne beide Angaben erhältst du weiterhin die ganze Liste.
 
-Im Protokoll (`list_audit_log` oder `GET /api/v1/audit-log`) erhältst du zuerst die neuesten 30 Einträge, mit `limit` bis zu 100. Für die nächste Seite übergibst du die `id` des letzten Eintrags als `beforeId`. Lass dabei die Filter `entity` und `entityId` unverändert. Einträge zu Bankverbindungen und Kontoauszugsimporten sieht über die Schnittstelle nur der Kontoinhaber.
+Im Protokoll (`list_audit_log` oder `GET /api/v1/audit-log`) erhältst du zuerst die neuesten 30 Einträge, mit `limit` bis zu 100. Für die nächste Seite übergibst du die `id` des letzten Eintrags als `beforeId`. Lass dabei die Filter `entity` und `entityId` unverändert. Einträge zu Bankverbindungen, Kontoauszugsimporten, API-Schlüsseln, Einladungen und Eigentümerprofilen sieht im Protokoll (in der App und über die Schnittstelle) nur der Kontoinhaber. Mitverwalter und Leser sehen die auf Abrechnungen mit Nachzahlung oder Mahnungen gedruckte Empfänger-IBAN, aber keine Kontenliste, Bankverbindungen oder Import-Historien (bei Guthaben oder ausgeglichenen Abrechnungen wird die Empfänger-IBAN für Nicht-Inhaber ausgeblendet).
 
 ### Betriebskostenabrechnung als PDF herunterladen
 

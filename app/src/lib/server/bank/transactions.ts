@@ -233,6 +233,7 @@ export async function listAssignments(
 						inArray(depositTransactions.bankTransactionId, group)
 					)
 				)
+				.orderBy(asc(depositTransactions.createdAt), asc(sql`"deposit_transactions"."rowid"`))
 		),
 		selectInChunks(ids, (group) =>
 			db
@@ -251,6 +252,7 @@ export async function listAssignments(
 						inArray(otherBookings.bankTransactionId, group)
 					)
 				)
+				.orderBy(asc(otherBookings.createdAt), asc(sql`"other_bookings"."rowid"`))
 		)
 	]);
 	const result = new Map<string, Assignment[]>();

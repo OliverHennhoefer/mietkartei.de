@@ -42,6 +42,15 @@ export function auditEntry(
 	});
 }
 
+/** Entities that reveal owner-only banking, access credentials or co-owner management. */
+const OWNER_ONLY_ENTITIES: string[] = [
+	'bankAccount',
+	'bankImport',
+	'api_key',
+	'invitation',
+	'co_owner'
+];
+
 /**
  * The newest entries of the account's log. Use the last id as a cursor so new entries
  * between reads do not shift the next page, even within the same millisecond.
@@ -53,21 +62,25 @@ export async function listAuditLog(
 		entity,
 		entityId,
 		beforeId,
+		hideOwnerEntries = false,
 		hideBankAccounts = false,
 		limit = 200
 	}: {
 		entity?: string;
 		entityId?: string;
 		beforeId?: string;
+		hideOwnerEntries?: boolean;
 		hideBankAccounts?: boolean;
 		limit?: number;
 	} = {}
 ) {
 	const scope = and(
 		eq(auditLog.accountId, accountId),
-		// Apply before the cursor and limit. Bank summaries can contain a full IBAN
-		// and statement filenames are part of the owner's import history.
-		hideBankAccounts ? notInArray(auditLog.entity, ['bankAccount', 'bankImport']) : undefined,
+		// Apply before the cursor and limit. Owner-only summaries can contain bank IBANs,
+		// import filenames, API key names, invitations or co-owner profile changes.
+		hideOwnerEntries || hideBankAccounts
+			? notInArray(auditLog.entity, OWNER_ONLY_ENTITIES)
+			: undefined,
 		entity ? eq(auditLog.entity, entity) : undefined,
 		entityId ? eq(auditLog.entityId, entityId) : undefined
 	);
@@ -98,11 +111,20 @@ export async function listAuditLog(
 }
 
 /** The distinct entities the account's log holds, for the filter. */
-export async function listAuditEntities(db: Database, accountId: string): Promise<string[]> {
+export async function listAuditEntities(
+	db: Database,
+	accountId: string,
+	{ hideOwnerEntries = false }: { hideOwnerEntries?: boolean } = {}
+): Promise<string[]> {
 	const rows = await db
 		.selectDistinct({ entity: auditLog.entity })
 		.from(auditLog)
-		.where(eq(auditLog.accountId, accountId))
+		.where(
+			and(
+				eq(auditLog.accountId, accountId),
+				hideOwnerEntries ? notInArray(auditLog.entity, OWNER_ONLY_ENTITIES) : undefined
+			)
+		)
 		.orderBy(asc(auditLog.entity));
 	return rows.map((row) => row.entity);
 }

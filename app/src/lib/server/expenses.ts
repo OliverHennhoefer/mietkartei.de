@@ -146,8 +146,9 @@ export async function listExpenses(
 			)
 		)
 		.orderBy(desc(expenses.date), desc(expenses.createdAt), asc(sql`"expenses"."rowid"`));
-	const [rows, label, names] = await Promise.all([
-		range.page ? query.limit(range.page.limit).offset(range.page.offset) : query,
+	const rows = await (range.page ? query.limit(range.page.limit).offset(range.page.offset) : query);
+	if (rows.length === 0) return [];
+	const [label, names] = await Promise.all([
 		scopeLabels(db, accountId),
 		serviceProviderNames(db, accountId)
 	]);

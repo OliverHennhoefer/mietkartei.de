@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiKey } from '#lib/server/api-keys.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { documents, expenses } from '#lib/server/db/schema.ts';
+import { documentCostItems, documents, expenses } from '#lib/server/db/schema.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { createExpense } from '#lib/server/expenses.ts';
 import { ensureDefaults, listCategories, listKeys } from '#lib/server/operating-costs.ts';
@@ -233,6 +233,10 @@ describe('/api/v1/cost-items', () => {
 				storageKey: id
 			}))
 		);
+		await db.insert(documentCostItems).values([
+			{ accountId: 'a', documentId: 'd1', costItemId: later },
+			{ accountId: 'a', documentId: 'd2', costItemId: later }
+		]);
 		const items = `/cost-items?propertyId=${propertyId}&year=2025`;
 		expect((await call(items)).body.data).toMatchObject([
 			{ id: later, paid: 0, open: 60000 },
@@ -250,8 +254,15 @@ describe('/api/v1/cost-items', () => {
 		expect((await call(`/expenses?costItemId=${later}`)).body.data).toEqual([]);
 		expect(
 			(await call(`/documents?costItemId=${costItemId}&offset=1&limit=1`)).body.data
-		).toMatchObject([{ id: 'd2' }]);
+		).toMatchObject([{ id: 'd2', costItemIds: expect.arrayContaining([costItemId, later]) }]);
+		expect((await call(`/documents?costItemId=${later}&offset=0&limit=1`)).body.data).toMatchObject(
+			[{ id: 'd1', costItemIds: expect.arrayContaining([costItemId, later]) }]
+		);
+		expect((await call(`/documents?costItemId=${later}&offset=1&limit=1`)).body.data).toMatchObject(
+			[{ id: 'd2', costItemIds: expect.arrayContaining([costItemId, later]) }]
+		);
 		expect((await call('/expenses?offset=-1')).status).toBe(400);
+		expect((await call('/expenses?offset=100001')).status).toBe(400);
 		expect((await call('/cost-items?limit=201')).status).toBe(400);
 		expect((await call('/documents?limit=0')).status).toBe(400);
 	});

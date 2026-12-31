@@ -3,8 +3,9 @@ import { eq } from 'drizzle-orm';
 import { today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
 import { createAssociationStatement } from '../association-statements';
-import { listAuditLog } from '../audit';
+import { auditEntry, listAuditLog } from '../audit';
 import type { Database } from '../db';
+import { runBatch } from '../db/batch';
 import { accounts, bankAccounts, bankTransactions, units } from '../db/schema';
 import { createBankAccount } from '../bank/accounts';
 import { assignRentAccount } from '../bank/rent-account';
@@ -17,6 +18,7 @@ import { createCategory, createCircle, createKey } from '../operating-costs';
 import { replaceKeyShares } from '../operating-costs/keys';
 import { createMeter, createReading } from '../operating-costs/meters';
 import { createServiceProvider } from '../service-providers';
+import { approveStatement } from '../statements';
 import { createTask } from '../tasks';
 import { saveSelfUse } from '../tax-allocation';
 import {
@@ -1623,6 +1625,123 @@ describe('write operations', () => {
 			await managerRead('get_lease', { id: ids.leaseId })
 		])
 			expect(JSON.stringify(result)).not.toContain(bank.id);
+	});
+
+	it('hides owner-only audit entities and non-transfer statement IBANs from non-owners, and caps offset', async () => {
+		const bank = await createBankAccount(db, contextA, {
+			name: 'Mietkonto',
+			holder: 'Erika Vermieterin',
+			iban: 'DE89370400440532013000',
+			bic: null
+		});
+		if (!bank.ok) throw new Error('bank setup failed');
+		await runBatch(db, [
+			auditEntry(db, contextA, 'api_key', 'k1', 'create', 'Schlüssel angelegt'),
+			auditEntry(db, contextA, 'invitation', 'i1', 'create', 'Einladung gesendet'),
+			auditEntry(db, contextA, 'co_owner', 'co1', 'update', 'Eigentümerprofil geändert')
+		]);
+		const managerRead = (name: string, input: Record<string, unknown> = {}) =>
+			runOperation(db, { ...reader, user: managerA }, operationByName.get(name)!, input);
+		const ownerAudit = (await run('list_audit_log')) as { entity: string }[];
+		expect(ownerAudit.map((row) => row.entity)).toEqual(
+			expect.arrayContaining(['bankAccount', 'api_key', 'invitation', 'co_owner'])
+		);
+		const managerAudit = (await managerRead('list_audit_log')) as { entity: string }[];
+		for (const entity of ['bankAccount', 'bankImport', 'api_key', 'invitation', 'co_owner']) {
+			expect(managerAudit.some((row) => row.entity === entity)).toBe(false);
+			expect(await managerRead('list_audit_log', { entity })).toEqual([]);
+		}
+
+		// Two leases on one property: debtor owes Nachzahlung (> 0), creditor has Guthaben (< 0).
+		const { propertyId, unitId: unit1 } = await seedUnit(db, 'a', { propertyName: 'IBAN-Test' });
+		const [unit2] = await db
+			.insert(units)
+			.values({ accountId: 'a', propertyId, name: 'EG rechts', floorArea: 64, kind: 'apartment' })
+			.returning({ id: units.id });
+		await assignRentAccount(db, contextA, 'property', propertyId, bank.id);
+		const debtor = await seedLease(db, 'a', unit1, {
+			startDate: '2025-01-01',
+			baseRent: 50000,
+			operatingCostPrepayment: 10000,
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Schuldner' })]
+		});
+		const creditor = await seedLease(db, 'a', unit2.id, {
+			startDate: '2025-01-01',
+			baseRent: 50000,
+			operatingCostPrepayment: 10000,
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Guthaben' })]
+		});
+		await createPayment(db, contextA, {
+			leaseId: creditor,
+			date: '2025-06-01',
+			amount: 12 * 60000,
+			source: 'manual',
+			note: 'Jahreszahlung'
+		});
+		await seedCostItem(db, 'a', propertyId, {
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			amount: 60000
+		});
+		const { id: statementId } = (await write('create_statement', {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		})) as { id: string };
+
+		type StatementLease = {
+			leaseId: string;
+			balance: number;
+			landlord: { iban: string | null; paymentHolder?: string | null; bankName: string | null };
+		};
+		const leasesOf = (view: unknown) =>
+			(view as { result: { leases: StatementLease[] } }).result.leases;
+
+		// Draft: owner sees IBAN on both leases; manager sees IBAN only on Nachzahlung (debtor).
+		const ownerDraft = leasesOf(await run('get_statement', { id: statementId }));
+		expect(ownerDraft.find((l) => l.leaseId === creditor)?.landlord.iban).toBe(
+			'DE89370400440532013000'
+		);
+		const managerDraft = leasesOf(await managerRead('get_statement', { id: statementId }));
+		expect(managerDraft.find((l) => l.leaseId === debtor)?.balance).toBeGreaterThan(0);
+		expect(managerDraft.find((l) => l.leaseId === debtor)?.landlord.iban).toBe(
+			'DE89370400440532013000'
+		);
+		expect(managerDraft.find((l) => l.leaseId === creditor)?.balance).toBeLessThan(0);
+		expect(managerDraft.find((l) => l.leaseId === creditor)?.landlord).toMatchObject({
+			iban: null,
+			paymentHolder: null,
+			bankName: null
+		});
+		expect(
+			leasesOf(await managerRead('get_statement', { id: statementId, leaseId: creditor }))[0]
+				.landlord.iban
+		).toBeNull();
+
+		// Approved statement keeps the same non-owner boundary.
+		expect(
+			await approveStatement(
+				db,
+				contextA,
+				statementId,
+				{ lateApprovalJustified: false, note: null },
+				{ today: '2026-03-01' }
+			)
+		).toMatchObject({ ok: true });
+		const managerApproved = leasesOf(await managerRead('get_statement', { id: statementId }));
+		expect(managerApproved.find((l) => l.leaseId === debtor)?.landlord.iban).toBe(
+			'DE89370400440532013000'
+		);
+		expect(managerApproved.find((l) => l.leaseId === creditor)?.landlord.iban).toBeNull();
+		expect(
+			leasesOf(await run('get_statement', { id: statementId, leaseId: creditor }))[0].landlord.iban
+		).toBe('DE89370400440532013000');
+
+		// Offset cap prevents huge OFFSET scans; out-of-range expense pages short-circuit cleanly.
+		for (const op of ['list_expenses', 'list_documents', 'list_bank_transactions']) {
+			await expect(run(op, { offset: 100_001 })).rejects.toMatchObject({ status: 400 });
+		}
+		expect(await run('list_expenses', { offset: 500, limit: 10 })).toEqual([]);
 	});
 
 	it('reads bank accounts, meter reading history, audit log, custom key shares, and lease handovers', async () => {
