@@ -100,6 +100,7 @@ describe('parseLease', () => {
 				indexBaseMonth: '2025-12',
 				indexBaseValue: 121.4,
 				indexBaseYear: '2015',
+				indexThresholdPercent: null,
 				terminatedAt: '2027-09-30',
 				terminatedBy: 'tenant',
 				letterLanguage: 'en',
@@ -132,12 +133,42 @@ describe('parseLease', () => {
 				indexBaseMonth: null,
 				indexBaseValue: null,
 				indexBaseYear: '2020',
+				indexThresholdPercent: null,
 				terminatedAt: null,
 				terminatedBy: null,
 				letterLanguage: 'de',
 				notes: null
 			}
 		});
+	});
+
+	it('accepts a threshold only for residential indexed rent and clears it on request', () => {
+		const indexed = { rentModel: 'indexed', indexBaseMonth: '2025-12', indexBaseValue: '121,4' };
+		const result = parse({ ...indexed, indexThresholdPercent: '2,50' });
+		expect(result).toMatchObject({ ok: true, data: { indexThresholdPercent: 2.5 } });
+		if (!result.ok) return;
+		const edit = (values: Record<string, string>) =>
+			parseLeaseEdit(formDataOf({ ...minimal, ...indexed, ...values }), result.data);
+		expect(edit({})).toMatchObject({ data: { indexThresholdPercent: 2.5 } });
+		expect(edit({ indexThresholdPercent: '0.01' })).toMatchObject({
+			data: { indexThresholdPercent: 0.01 }
+		});
+		expect(edit({ indexThresholdPercent: '100' })).toMatchObject({
+			data: { indexThresholdPercent: 100 }
+		});
+		const clear: Record<string, string>[] = [
+			{ rentModel: 'fixed' },
+			{ kind: 'commercial' },
+			{ indexThresholdPercent: '' }
+		];
+		for (const values of clear) {
+			expect(edit(values)).toMatchObject({ data: { indexThresholdPercent: null } });
+		}
+		for (const indexThresholdPercent of ['0', '-1', '100.01', '2,001', '1e1', '2%', 'NaN']) {
+			expect(errorsOf({ ...indexed, indexThresholdPercent })).toMatchObject({
+				indexThresholdPercent: expect.stringContaining('Mindeststeigerung')
+			});
+		}
 	});
 
 	it('preserves letterLanguage on partial lease edits', () => {
@@ -371,6 +402,7 @@ const current: LeaseInput = {
 	indexBaseMonth: null,
 	indexBaseValue: null,
 	indexBaseYear: '2020',
+	indexThresholdPercent: null,
 	terminatedAt: null,
 	terminatedBy: null,
 	notes: null

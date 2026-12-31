@@ -15,6 +15,7 @@ import {
 import { getLease, leaseInputOf } from '../leases';
 import { getProperty, getUnit } from '../properties';
 import { getTenant } from '../tenants';
+import { ApiError } from './errors';
 import { cents, date, flag, id, ids, integer, month, number, oneOf, text } from './fields';
 import type { ApiContext, Operation } from './operations';
 import { pageOperation, type ActionField, type Input } from './page-operation';
@@ -113,6 +114,11 @@ const leaseTermFields: Record<string, ActionField> = {
 	indexBaseMonth: month('For an indexed rent: the month of the base index value.'),
 	indexBaseValue: number('For an indexed rent: the consumer price index of that month.', 0),
 	indexBaseYear: text('For an indexed rent: the base year of the index (default 2020).', 4),
+	indexThresholdPercent: number(
+		'For a residential indexed rent: minimum VPI increase for a reminder, in percent (e.g. 2.5, at most two decimals). Omit for the annual date on creation.',
+		0.01,
+		100
+	),
 	letterLanguage: oneOf(
 		letterLanguages,
 		'Use de for a German operating cost statement (default) or en to append an English translation.'
@@ -317,13 +323,26 @@ export const recordOperations: Operation[] = [
 	}),
 	pageOperation({
 		name: 'update_lease',
-		description: `Changes a lease's terms as agreed at its start. Changes of the rent later on are rent changes (record_rent_change, add_graduated_rent_step, …), changes of persons add_lease_persons, the end end_lease. The units cannot change: end the lease and create a new one. ${KEEP} ${REFUSED}`,
+		description: `Changes a lease's terms as agreed at its start. Changes of the rent later on are rent changes (record_rent_change, add_graduated_rent_step, …), changes of persons add_lease_persons, the end end_lease. The units cannot change: end the lease and create a new one. Omitted fields keep their values. Only the index reminder threshold can be cleared, with resetIndexThreshold. ${REFUSED}`,
 		path: '/leases/{id}',
-		fields: { id: id('lease'), ...leaseTermFields },
+		fields: {
+			id: id('lease'),
+			...leaseTermFields,
+			resetIndexThreshold: flag('Remove the reminder threshold and keep the indexed rent.')
+		},
 		required: ['id'],
 		route: '/vertraege/[id]/bearbeiten',
 		action: 'update',
-		current: ({ db, caller }, input) => leaseValues(db, caller.user.accountId, String(input.id)),
+		extraForm: (input) => (input.resetIndexThreshold ? { indexThresholdPercent: '' } : {}),
+		current: ({ db, caller }, input) => {
+			if (input.resetIndexThreshold && input.indexThresholdPercent !== undefined)
+				throw new ApiError(
+					400,
+					'invalid_input',
+					'Set or clear the index threshold in separate requests.'
+				);
+			return leaseValues(db, caller.user.accountId, String(input.id));
+		},
 		keep: ['tenantIds', 'terminatedAt', 'terminatedBy']
 	}),
 	pageOperation({

@@ -148,7 +148,7 @@
 		<span class="kicker"
 			>{first ? 'Nächste Frist' : 'Frist'} ·
 			<span class="when" class:soon={!deadline.overdue && soon(deadline.date)}
-				>{dueIn(data.today, deadline.date)}</span
+				>{dueIn(data.today, deadline.date, deadline.overdue)}</span
 			></span
 		>
 		<strong>{deadline.title}</strong>

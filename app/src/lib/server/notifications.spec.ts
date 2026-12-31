@@ -4,11 +4,14 @@ import { hashToken } from './auth';
 import { calendarEntries, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import {
+	consumerPriceIndex,
+	leases,
 	notificationChannels,
 	notificationDeliveries,
 	notificationStates,
 	operatingCostStatements,
 	outbox,
+	rentChanges,
 	statementResults,
 	tasks,
 	users
@@ -751,6 +754,160 @@ describe('statement reminders across upgrades', () => {
 });
 
 describe('sendDueNotifications', () => {
+	async function indexedLease(indexThresholdPercent: number | null) {
+		const { unitId } = await seedUnit(db, 'a');
+		const id = await seedLease(db, 'a', unitId, {
+			rentModel: 'indexed',
+			indexBaseValue: 120,
+			indexBaseMonth: '2025-01',
+			indexThresholdPercent,
+			baseRent: 80000,
+			ledgerStart: '2026-11-02'
+		});
+		await addChannel(
+			db,
+			contextA,
+			{ kind: 'email', urgentOnly: false, details: true },
+			ORIGIN,
+			false
+		);
+		return id;
+	}
+
+	it('does not escalate an annual lead when the increase becomes possible later', async () => {
+		await indexedLease(null);
+		await db.insert(consumerPriceIndex).values({ month: '2025-09', value: 120, baseYear: '2020' });
+		expect(await sendDueNotifications(db, morning('2025-10-20'))).toBe(1);
+		const [before] = await db.select().from(notificationStates);
+		expect(before).toMatchObject({ date: '2025-11-01', stage: 'lead' });
+		// Closed for longer than the ordinary notification state retention.
+		expect(await sendDueNotifications(db, morning('2026-03-16'))).toBe(0);
+		await db.insert(consumerPriceIndex).values({ month: '2026-03', value: 123, baseYear: '2020' });
+		expect(await findEntry(db, 'a', before.entry, ORIGIN, '2026-04-15')).toMatchObject({
+			kind: 'index_proposal',
+			overdue: false,
+			description: expect.stringMatching(/820,00\s€/)
+		});
+		expect(await sendDueNotifications(db, morning('2026-04-15'))).toBe(0);
+		expect(await db.select().from(outbox)).toHaveLength(1);
+	});
+
+	it.each([true, false])(
+		'notifies the first qualifying increase after an annual lead (threshold set up front: %s)',
+		async (upFront) => {
+			const leaseId = await indexedLease(upFront ? 2 : null);
+			// Either the VPI series is still missing, or no threshold has been set yet.
+			if (!upFront)
+				await db
+					.insert(consumerPriceIndex)
+					.values({ month: '2025-09', value: 121.5, baseYear: '2020' });
+			const [annual] = await calendarEntries(db, 'a', ORIGIN, '2025-10-24');
+			expect(await sendDueNotifications(db, morning('2025-10-24'))).toBe(1);
+			const [lead] = await db.select().from(outbox);
+			expect(lead.text).toContain(`/erinnerung/${annual.key}`);
+			expect(lead.text).not.toContain('neue Kaltmiete');
+			expect(await db.select().from(notificationStates)).toMatchObject([
+				{ entry: annual.key, date: annual.date, stage: 'lead' }
+			]);
+			if (!upFront)
+				await db.update(leases).set({ indexThresholdPercent: 2 }).where(eq(leases.id, leaseId));
+			await db
+				.insert(consumerPriceIndex)
+				.values({ month: '2025-10', value: 121.5, baseYear: '2020' });
+			expect(await sendDueNotifications(db, morning('2025-11-05'))).toBe(0);
+			await db
+				.insert(consumerPriceIndex)
+				.values({ month: '2026-03', value: 122.6, baseYear: '2020' });
+			const current = await findEntry(db, 'a', annual.key, ORIGIN, '2026-04-15');
+			expect(current).toMatchObject({ uid: annual.uid, key: annual.key, date: annual.date });
+			expect(await sendDueNotifications(db, morning('2026-04-15'))).toBe(1);
+			expect(await sendDueNotifications(db, morning('2026-04-16'))).toBe(0);
+			const mails = await db.select().from(outbox);
+			expect(mails).toHaveLength(2);
+			const increase = mails.find((mail) => mail.text.includes('817,33'));
+			expect(increase?.subject).toBe('Fristen: 1 neu | mietkartei');
+			expect(increase?.text).toMatch(/2,17\s%.*817,33\s€/);
+			expect(increase?.text).toContain(`/erinnerung/${annual.key}`);
+		}
+	);
+
+	it('keeps a personal snooze from the annual reminder across a missing VPI and a later threshold', async () => {
+		await indexedLease(2);
+		expect(await sendDueNotifications(db, morning('2025-10-24'))).toBe(1);
+		const [annual] = await calendarEntries(db, 'a', ORIGIN, '2025-10-24');
+		await snooze(db, contextA, annual, '2026-04-17', morning('2025-10-24'));
+		expect(await sendDueNotifications(db, morning('2026-03-16'))).toBe(0);
+		await db
+			.insert(consumerPriceIndex)
+			.values({ month: '2026-03', value: 122.6, baseYear: '2020' });
+		const current = (await findEntry(db, 'a', annual.key, ORIGIN, '2026-04-15'))!;
+		expect(await snoozedUntil(db, 'user-a', current, '2026-04-15')).toBe('2026-04-17');
+		expect(await sendDueNotifications(db, morning('2026-04-15'))).toBe(0);
+		expect(await sendDueNotifications(db, morning('2026-04-17'))).toBe(1);
+		expect(await sendDueNotifications(db, morning('2026-04-20'))).toBe(0);
+	});
+
+	it('keeps a newly met threshold off urgent-only channels', async () => {
+		await indexedLease(2);
+		expect(await sendDueNotifications(db, morning('2025-10-24'))).toBe(1);
+		await db
+			.update(notificationChannels)
+			.set({ urgentOnly: true })
+			.where(eq(notificationChannels.userId, 'user-a'));
+		await db
+			.insert(consumerPriceIndex)
+			.values({ month: '2026-03', value: 122.6, baseYear: '2020' });
+		expect(await sendDueNotifications(db, morning('2026-04-15'))).toBe(0);
+		expect(await db.select().from(outbox)).toHaveLength(1);
+	});
+
+	it('announces an index rise once per basis, across revisions and a temporary dip, and honours snoozing', async () => {
+		const leaseId = await indexedLease(2);
+		const publish = (month: string, value: number) =>
+			db.insert(consumerPriceIndex).values({ month, value, baseYear: '2020' });
+		await publish('2025-10', 121.5);
+		expect(await sendDueNotifications(db, morning('2025-11-03'))).toBe(0);
+		await publish('2026-03', 122.6);
+		expect(await sendDueNotifications(db, morning('2026-04-15'))).toBe(1);
+		const [mail] = await db.select().from(outbox);
+		expect(mail.subject).toBe('Fristen: 1 neu | mietkartei');
+		expect(mail.text).toMatch(/2,17\s%.*817,33\s€/);
+		await publish('2026-04', 122.8);
+		expect(await sendDueNotifications(db, morning('2026-05-04'))).toBe(0);
+		await publish('2026-05', 121.8);
+		expect(await sendDueNotifications(db, morning('2026-06-08'))).toBe(0);
+		await publish('2026-06', 123);
+		expect(await sendDueNotifications(db, morning('2026-07-07'))).toBe(0);
+
+		const [row] = await db.select().from(notificationStates);
+		const entry = (await findEntry(db, 'a', row.entry, ORIGIN, '2026-07-07'))!;
+		await snooze(db, contextA, entry, '2026-07-10');
+		expect(await sendDueNotifications(db, morning('2026-07-09'))).toBe(0);
+		expect(await sendDueNotifications(db, morning('2026-07-10'))).toBe(1);
+		expect(await sendDueNotifications(db, morning('2026-07-13'))).toBe(0);
+		await db.update(leases).set({ indexThresholdPercent: null }).where(eq(leases.id, leaseId));
+		expect(await sendDueNotifications(db, morning('2026-07-14'))).toBe(0);
+		await db.update(leases).set({ indexThresholdPercent: 2 }).where(eq(leases.id, leaseId));
+		expect(await sendDueNotifications(db, morning('2026-07-15'))).toBe(0);
+
+		// Recording a previously approved change creates a new annual date, with a new reference.
+		await db.insert(rentChanges).values({
+			accountId: 'a',
+			leaseId,
+			validFrom: '2026-01-01',
+			baseRent: 81000,
+			status: 'approved',
+			reason: 'indexed',
+			indexMonth: '2025-10',
+			indexValue: 121.5
+		});
+		await publish('2026-10', 124);
+		expect(await sendDueNotifications(db, morning('2026-11-02'))).toBe(1);
+		expect(await db.select().from(notificationStates)).toMatchObject([
+			{ entry: row.entry, date: '2026-11-01', stage: 'index_threshold' }
+		]);
+	});
+
 	it('tells each stage once, at the user’s hour, on every channel by its urgency', async () => {
 		await addChannel(
 			db,

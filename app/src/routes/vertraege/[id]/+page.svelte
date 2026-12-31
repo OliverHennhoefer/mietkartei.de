@@ -14,7 +14,7 @@
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth, isIsoDate } from '#lib/dates.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
-	import { formatIndexValue } from '#lib/domain/index-rent.ts';
+	import { formatIndexValue, formatPercent } from '#lib/domain/index-rent.ts';
 	import { proposedEndDate } from '#lib/domain/lease-end.ts';
 	import { personName } from '#lib/format.ts';
 	import {
@@ -156,6 +156,10 @@
 					lease.indexBaseValue
 				)} (Basisjahr {lease.indexBaseYear}){/if}
 		</dd>
+		{#if lease.indexThresholdPercent !== null}
+			<dt>Erinnerung ab</dt>
+			<dd>{formatPercent(lease.indexThresholdPercent)} Indexsteigerung</dd>
+		{/if}
 	{/if}
 	{#if lease.letterLanguage !== 'de'}
 		<dt>Sprache für Schreiben</dt>
