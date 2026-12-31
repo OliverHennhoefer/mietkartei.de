@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Field from './Field.svelte';
+	import DocumentCategoryField from './DocumentCategoryField.svelte';
 	import { enhance } from '$app/forms';
 	import type { Snippet } from 'svelte';
 	import type { DocumentLinkOptions } from '../domain/documents';
@@ -61,6 +62,7 @@
 			aria-invalid={errors?.name ? 'true' : undefined}
 		/>
 	</Field>
+	<DocumentCategoryField value={values?.category} error={errors?.category} />
 	{#each selects as select (select.name)}
 		<Field label={select.label} error={errors?.[select.name]}>
 			<select name={select.name} aria-invalid={errors?.[select.name] ? 'true' : undefined}>

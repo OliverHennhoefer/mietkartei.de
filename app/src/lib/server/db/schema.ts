@@ -1689,6 +1689,8 @@ export const documents = sqliteTable(
 		id: id(),
 		accountId: accountId(),
 		name: text('name').notNull(),
+		/** A local label for the kind of document, independent of the file name and its links. */
+		category: text('category'),
 		mimeType: text('mime_type').notNull(),
 		size: integer('size').notNull(),
 		storageKey: text('storage_key').notNull(),

@@ -3,6 +3,18 @@
 
 const oneDecimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 
+export const MAX_DOCUMENT_CATEGORY = 60;
+
+/** Categories are short, single-line labels. An empty field is stored as null. */
+export function validDocumentCategory(value: string) {
+	return (
+		value.length > 0 &&
+		value.length <= MAX_DOCUMENT_CATEGORY &&
+		value === value.trim() &&
+		!/\p{Cc}/u.test(value)
+	);
+}
+
 /** `1536` → `1,5 KB`: bytes below 1 KB, kilobytes below 1 MB, else megabytes, one decimal. */
 export function formatFileSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes}\u00a0B`;
@@ -129,10 +141,22 @@ export type DocumentLinkOptions = {
 
 export type ExpenseOption = LinkOption & { href: string };
 
-export type LinkKind =
-	'propertyId' | 'unitId' | 'leaseId' | 'tenantId' | 'costItemId' | 'expenseId';
+export const documentLinkKeys = [
+	'propertyId',
+	'unitId',
+	'leaseId',
+	'tenantId',
+	'costItemId',
+	'expenseId'
+] as const;
+export type LinkKind = (typeof documentLinkKeys)[number];
 
 export type DocumentLinkIds = Record<LinkKind, string | null>;
+
+/** The six editable links in a fixed order, independent of how the page built its row. */
+export function documentLinkVersion(links: Partial<DocumentLinkIds>) {
+	return JSON.stringify(documentLinkKeys.map((key) => links[key] ?? null));
+}
 
 export type DocumentLink = { kind: LinkKind; label: string; href: string };
 

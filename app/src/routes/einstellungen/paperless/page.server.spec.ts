@@ -144,17 +144,28 @@ it('pins the exact base, including its path, ignores pagination URLs and never e
 	expect(await db.select().from(paperlessConnections)).toEqual([]);
 });
 
+it('rejects an invalid category before fetching any documents', async () => {
+	await connect();
+	remote.mockClear();
+	expect(await grab({ category: 'x'.repeat(61) })).toMatchObject({
+		fail: 400,
+		data: { message: expect.stringContaining('60 Zeichen') }
+	});
+	expect(remote).not.toHaveBeenCalled();
+});
+
 it('uses the document store, skips duplicates across tags and reconnects, and restores import identities but no credentials', async () => {
 	await connect();
 	remote
 		.mockResolvedValueOnce(list(tags))
 		.mockResolvedValueOnce(list([row], 'https://other.invalid'));
-	expect(await grab()).toMatchObject({
-		data: { summary: { imported: 1, skipped: 0, more: true, failed: [] } }
+	expect(await grab({ category: ' Mietvertrag ' })).toMatchObject({
+		data: { category: 'Mietvertrag', summary: { imported: 1, skipped: 0, more: true, failed: [] } }
 	});
 	const [file] = await db.select().from(documents);
 	expect(file).toMatchObject({
 		name: 'Vertrag.pdf',
+		category: 'Mietvertrag',
 		accountId: 'a',
 		mimeType: 'application/pdf',
 		leaseId: null,
@@ -168,7 +179,7 @@ it('uses the document store, skips duplicates across tags and reconnects, and re
 	);
 	await post('disconnect');
 	await connect();
-	expect(await grab({ tagId: '4', page: '2' })).toMatchObject({
+	expect(await grab({ tagId: '4', page: '2', category: 'Rechnung' })).toMatchObject({
 		data: { summary: { imported: 0, skipped: 1, page: 2 } }
 	});
 	expect(remote.mock.calls.filter(([input]) => String(input).endsWith('/download/'))).toHaveLength(
@@ -182,7 +193,16 @@ it('uses the document store, skips duplicates across tags and reconnects, and re
 	expect(json).not.toContain(url);
 	expect(json).not.toContain(token);
 	const restored = await testDatabase();
+	const invalid = JSON.parse(json);
+	invalid.tables.documents[0].category = 'x'.repeat(61);
+	expect(await restoreExport(restored, contextB, invalid)).toMatchObject({
+		ok: false,
+		reason: 'malformed'
+	});
 	expect(await restoreExport(restored, contextB, JSON.parse(json))).toMatchObject({ ok: true });
+	expect(await restored.select().from(documents)).toMatchObject([
+		{ name: 'Vertrag.pdf', category: 'Mietvertrag' }
+	]);
 	expect(await restored.select().from(paperlessConnections)).toHaveLength(0);
 	expect(await restored.select().from(paperlessImports)).toMatchObject([
 		{ accountId: 'b', documentId: file.id, externalId: 23 }

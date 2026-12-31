@@ -37,6 +37,11 @@ import { deadlineLegalBasis, listDeadlines } from '../deadlines';
 import { isConflictError } from '../db/errors';
 import { documentResponse } from '../document-response';
 import {
+	documentLinkVersion,
+	MAX_DOCUMENT_CATEGORY,
+	validDocumentCategory
+} from '../../domain/documents';
+import {
 	getDocument,
 	listDocuments,
 	MAX_DOCUMENT_BYTES,
@@ -298,11 +303,34 @@ function documentLinks(input: InputObject): DocumentLinks {
 	);
 }
 
+const documentCategoryField = {
+	category: {
+		type: 'string' as const,
+		maxLength: MAX_DOCUMENT_CATEGORY,
+		description: 'Optional document type label (Dokumentart), e.g. "Rechnung" or "Mietvertrag".'
+	}
+};
+
+function documentCategory(input: InputObject): string | null | undefined {
+	if (input.clearCategory && input.category !== undefined) {
+		invalid('Pass either "category" or "clearCategory", not both.');
+	}
+	if (input.clearCategory) return null;
+	if (input.category === undefined) return undefined;
+	const value = String(input.category).trim();
+	if (!value) return null;
+	if (!validDocumentCategory(value)) {
+		invalid(`"category" must be a single line of at most ${MAX_DOCUMENT_CATEGORY} characters.`);
+	}
+	return value;
+}
+
 /** A document as the API shows it: without its storage key and uploader. */
 function documentEntry(document: Document) {
 	return {
 		id: document.id,
 		name: document.name,
+		category: document.category,
 		mimeType: document.mimeType,
 		size: document.size,
 		createdAt: document.createdAt,
@@ -320,6 +348,7 @@ function documentEntry(document: Document) {
 /** The answer to a refused upload or assignment. */
 function documentRefused(
 	reason:
+		| 'stale'
 		| 'too-large'
 		| 'empty'
 		| 'unknown-link'
@@ -329,6 +358,8 @@ function documentRefused(
 		| 'missing'
 ): never {
 	if (reason === 'missing') notFound('Document');
+	if (reason === 'stale')
+		throw new ApiError(409, 'conflict', 'The document changed. Reload it before saving.');
 	if (reason === 'property-locked') {
 		invalid('Maintenance contracts and inspection records must stay with their property.');
 	}
@@ -370,6 +401,7 @@ const uploadDocument: Operation = {
 			description:
 				'The name shown in the app; the file name if left out. The extension of the file is kept.'
 		},
+		...documentCategoryField,
 		...documentLinkFields,
 		...requestId
 	}),
@@ -378,11 +410,13 @@ const uploadDocument: Operation = {
 		const known = input.requestId && (await getDocument(db, accountId, String(input.requestId)));
 		if (known) return documentEntry(known);
 		if (!file) invalid('Send the file in the multipart field "file".');
+		const category = documentCategory(input) ?? null;
 		let stored;
 		try {
 			stored = await storeDocument(db, auditContextOf(caller), {
 				id: input.requestId as string | undefined,
 				name: documentName((input.name as string | undefined) ?? null, file.name),
+				category,
 				mimeType: file.type,
 				bytes: new Uint8Array(await file.arrayBuffer()),
 				links: documentLinks(input)
@@ -1706,6 +1740,7 @@ export const operations: Operation[] = [
 					maxLength: 200,
 					description: 'The name shown in the app; the file name if left out.'
 				},
+				...documentCategoryField,
 				...documentLinkFields,
 				...requestId
 			},
@@ -1755,20 +1790,36 @@ export const operations: Operation[] = [
 	{
 		name: 'assign_document',
 		description:
-			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg). Replaces all links: a link left out is removed, so pass every link the document should keep (see list_documents). A unit or cost item must belong to the given property.',
+			'Sets what a document belongs to, e.g. a receipt from the inbox to its expense (Ausgabe) or cost item (Beleg), and optionally its category (Dokumentart). Replaces all links: a link left out is removed, so pass every link the document should keep (see list_documents). Leaving category out keeps the current category; pass clearCategory=true to remove it. A unit or cost item must belong to the given property.',
 		method: 'POST',
 		path: '/documents/{id}/links',
 		scope: 'write',
 		readOnly: false,
 		destructive: true,
-		input: schema({ id: id('document'), ...documentLinkFields }, ['id']),
+		input: schema(
+			{
+				id: id('document'),
+				...documentCategoryField,
+				clearCategory: {
+					type: 'boolean',
+					description: 'Remove the document category.'
+				},
+				...documentLinkFields
+			},
+			['id']
+		),
 		async run({ db, caller }, input) {
 			const documentId = String(input.id);
+			const category = documentCategory(input);
+			const current = await getDocument(db, caller.user.accountId, documentId);
+			if (!current) notFound('Document');
 			const result = await updateDocumentLinks(
 				db,
 				auditContextOf(caller),
 				documentId,
-				documentLinks(input)
+				documentLinks(input),
+				category,
+				{ links: documentLinkVersion(current), category: current.category }
 			);
 			if (!result.ok) documentRefused(result.reason);
 			return documentEntry((await getDocument(db, caller.user.accountId, documentId))!);
