@@ -34,7 +34,7 @@ Verweise auf das zugehörige Issue, falls eines vorhanden ist. Erläutere das Pr
 
 ## Änderungen prüfen
 
-Für Änderungen an der Anwendung in `app/` führe dort die folgenden Befehle aus. Einrichtung, lokale Entwicklung und die End-to-End-Tests für beide Laufzeiten beschreibt [app/README.md](app/README.md).
+Für Änderungen an der Anwendung in `app/` führe dort die folgenden Befehle aus. Einrichtung, lokale Entwicklung und die End-to-End-Tests für beide Laufzeiten beschreibt [app/README.md](app/README.md). Einen Überblick über Aufbau und Entscheidungen gibt die [Architekturübersicht](.github/ARCHITECTURE.md) (englisch).
 
 ```sh
 npm run lint

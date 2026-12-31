@@ -538,6 +538,45 @@ describe('document tools over MCP', () => {
 		});
 	});
 
+	it('rejects invalid category changes before replacing document links', async () => {
+		const { id } = await call('upload_document_content', {
+			fileName: 'vertrag.pdf',
+			mimeType: 'application/pdf',
+			contentBase64: btoa('%PDF-1.4 test'),
+			category: 'Vertrag',
+			leaseId: ids.leaseId
+		});
+		for (const change of [
+			{ category: 'Mietvertrag', clearCategory: true },
+			{ category: 'Miet\nvertrag' },
+			{ category: 'A'.repeat(61) }
+		]) {
+			await expect(call('assign_document', { id, ...change })).rejects.toMatchObject({
+				status: 400,
+				code: 'invalid_input'
+			});
+		}
+		expect(await call('list_documents', { leaseId: ids.leaseId })).toMatchObject([
+			{ id, category: 'Vertrag', leaseId: ids.leaseId }
+		]);
+	});
+
+	it('reports a conflict when two requests change the same document category', async () => {
+		const { id } = await call('upload_document_content', {
+			fileName: 'scan.pdf',
+			mimeType: 'application/pdf',
+			contentBase64: btoa('%PDF-1.4 test')
+		});
+		const results = await Promise.allSettled(
+			['Rechnung', 'Bescheid'].map((category) => call('assign_document', { id, category }))
+		);
+		expect(results).toContainEqual(expect.objectContaining({ status: 'fulfilled' }));
+		expect(results).toContainEqual({
+			status: 'rejected',
+			reason: expect.objectContaining({ status: 409, code: 'conflict' })
+		});
+	});
+
 	it('stores, returns, updates and clears document categories through the API', async () => {
 		const png =
 			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -553,7 +592,9 @@ describe('document tools over MCP', () => {
 			id: string;
 			category: string | null;
 		}[];
-		expect(listed).toContainEqual(expect.objectContaining({ id: uploaded.id, category: 'Rechnung' }));
+		expect(listed).toContainEqual(
+			expect.objectContaining({ id: uploaded.id, category: 'Rechnung' })
+		);
 
 		const linked = await call('assign_document', {
 			id: uploaded.id,
