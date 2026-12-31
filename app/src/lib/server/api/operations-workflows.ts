@@ -27,17 +27,17 @@ import { getMeter } from '../operating-costs/meters';
 import { getProperty } from '../properties';
 import { listServiceProviders } from '../service-providers';
 import { getTask } from '../tasks';
+import { appointmentFields, appointmentManagement } from './operations-appointments';
+import { handoverOperations } from './operations-handovers';
 import { ApiError } from './errors';
 import { unitAmountsField } from './cost-item-amounts';
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
-import { appointmentFields, appointmentManagement } from './operations-appointments';
-import { handoverOperations } from './operations-handovers';
 import { pageOperation, paramsFrom, type ActionField, type Input } from './page-operation';
 
 // The workflows around the master data: rent changes, the Mietkonto, dunning, operating costs and
 // their statements, meters, insurance, tax, expenses, tasks, Dienstleister, the bank, general
-// appointments and the Neuvermietung. Writes use the page's form action or its server command.
+// appointments and the Neuvermietung. Writes share commands or form actions with the web pages.
 
 const KEEP = 'Fields left out keep their value; a field cannot be emptied here.';
 const ALL = 'Send every field the record should keep: fields left out are emptied.';
