@@ -64,7 +64,14 @@ describe('loadDocumentLinkOptions', () => {
 			units: [{ id: unitId, label: 'EG links · Lindenstraße 4', propertyId }],
 			leases: [{ id: lease.id, label: 'EG links · Lindenstraße 4 · Erika Mustermann' }],
 			tenants: [{ id: tenantId, label: 'Erika Mustermann' }],
-			costItems: [{ id: costItemId, label: 'Grundsteuer 2025' }],
+			costItems: [
+				{
+					id: costItemId,
+					label: expect.stringContaining(
+						'Grundsteuer 2025 · Lindenstraße 4 · 01.01.2025 – 31.12.2025'
+					)
+				}
+			],
 			expenses: []
 		});
 	});
@@ -145,7 +152,9 @@ describe('loadDocumentLinkOptions', () => {
 		const own = await loadDocumentLinkOptions(db, 'b');
 		expect(own.properties).toHaveLength(1);
 		expect(own.leases).toHaveLength(1);
-		expect(own.costItems).toEqual([{ id: expect.any(String), label: 'Fremd' }]);
+		expect(own.costItems).toEqual([
+			{ id: expect.any(String), label: expect.stringContaining('Fremd ·') }
+		]);
 	});
 });
 
@@ -178,7 +187,7 @@ describe('documentRow', () => {
 			invoiceKey: null,
 			createdAt
 		};
-		expect(documentRow(document)).toEqual({
+		expect(documentRow({ ...document, costItemIds: [] })).toEqual({
 			id: 'd1',
 			name: 'Mietvertrag.pdf',
 			category: 'Mietvertrag',
@@ -189,6 +198,7 @@ describe('documentRow', () => {
 			unitId: null,
 			leaseId: 'l1',
 			tenantId: null,
+			costItemIds: [],
 			costItemId: null,
 			expenseId: 'e1'
 		});

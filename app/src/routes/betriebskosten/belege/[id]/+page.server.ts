@@ -108,9 +108,17 @@ export const actions: Actions = {
 		if (amounts === null) {
 			return fail(400, { form: 'item' as const, ...costItemFailure('unknown-unit', values) });
 		}
-		const updated = await updateCostItem(locals.db, context, params.id, input, amounts);
+		const updated = await updateCostItem(locals.db, context, params.id, input, amounts, {
+			protectApproved: form.get('protectApproved') === '1'
+		});
 		if (!updated.ok) {
 			if (updated.reason === 'missing') error(404, costItemMessages.missing);
+			if (updated.reason === 'approved') {
+				error(
+					409,
+					'Dieser Beleg gehört zu einer freigegebenen Betriebskostenabrechnung und kann nicht in ein anderes Objekt verschoben werden.'
+				);
+			}
 			return fail(400, { form: 'item' as const, ...costItemFailure(updated.reason, values) });
 		}
 		const receiptError = receipt
@@ -212,8 +220,12 @@ export const actions: Actions = {
 		const item = await itemOf(locals, params.id);
 		const documentId = (await request.formData()).get('documentId');
 		const receipt = item.receipts.find((candidate) => candidate.id === documentId);
-		if (!receipt || !(await deleteDocument(locals.db, auditContext(locals), receipt.id))) {
-			error(404, 'Diese Datei gibt es nicht.');
+		if (!receipt) error(404, 'Diese Datei gibt es nicht.');
+		if (
+			receipt.multipleItems ||
+			!(await deleteDocument(locals.db, auditContext(locals), receipt.id, { onlyItem: item.id }))
+		) {
+			error(409, 'Die Zuordnung dieser Datei hat sich geändert. Prüfe sie unter Dokumente.');
 		}
 		redirect(303, itemPage(item.id));
 	},

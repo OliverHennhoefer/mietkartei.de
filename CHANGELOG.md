@@ -10,8 +10,15 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Inkompatibel
+
+- Bei **REST-API und MCP** enthält `baseRent` beim Lesen der Miete jetzt wie beim Schreiben nur die Kaltmiete ohne Stellplatz. Wenn dein Programm bisher mit der Summe gerechnet hat, verwende stattdessen `baseRentIncludingParking`. Die Stellplatzmiete steht in `parkingRent`.
+
+## [0.24.0] - 2026-12-31
+
 ### Neu
 
+- Unter **Dokumente** kannst du eine Rechnung mehreren Betriebskostenbelegen desselben Objekts zuordnen, auch über REST-API und MCP. So reicht ein PDF etwa für Heizung und Warmwasser. Im Belegpaket steht die Datei einmal. Danke an [@nschemel](https://github.com/nschemel) für den Vorschlag und die Beispiele ([#656](https://github.com/OliverHennhoefer/mietkartei.de/issues/656)).
 - Unter **Objekte → Hausgeld → Schlüssel der WEG** kannst du mehrere Verteilerschlüssel mit Anteil, Summe und Gültigkeitsjahr hinterlegen. Am Beleg und beim PDF-Import kannst du sie auch für den im Mietvertrag vereinbarten Schlüssel verwenden. **Vom Vorjahr übernehmen** bietet alle passenden Belege samt WEG-Angaben an. Der Abrechnungsentwurf meldet geänderte Anteile oder Summen auch bei weniger als einem Euro Unterschied. Er weist dich auch darauf hin, wenn sich der Anteil durch einen Wechsel zwischen Mietvertrags- und WEG-Schlüssel ändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Beispiel mit den Rauchmeldern ([#648](https://github.com/OliverHennhoefer/mietkartei.de/issues/648)).
 - Bei einer **Indexmiete für Wohnraum** kannst du eine **Mindeststeigerung in %** für die Erinnerung eintragen. **Termine & Fristen** zeigt dann die Steigerung und die mögliche neue Kaltmiete, auch wenn der Index die Schwelle erst nach der Wartefrist erreicht. Den Hinweis zur erreichten Mindeststeigerung bekommst du einmal pro Anpassung, auch nach einem allgemeinen Hinweis zum Jahrestermin. Ohne Mindeststeigerung bleibt der bisherige Termin bei gestiegenem Index sichtbar. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#642](https://github.com/OliverHennhoefer/mietkartei.de/issues/642)).
 - Unter **Dokumente** siehst du auch bei einem Scan mit automatisch vergebenem Dateinamen, ob es sich etwa um eine Rechnung oder einen Mietvertrag handelt. Die **Dokumentart** kannst du beim Hochladen, beim Import aus Paperless-ngx oder später für eine einzelne Datei eintragen. Danke an [@JutPie](https://github.com/JutPie) für den Vorschlag ([#646](https://github.com/OliverHennhoefer/mietkartei.de/issues/646)).
@@ -544,7 +551,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.20.0...v0.21.0

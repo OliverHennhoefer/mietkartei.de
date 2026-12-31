@@ -8,7 +8,7 @@ import { keyName } from '../domain/association-keys';
 import { calibrationYearError } from '../domain/meter-calibration';
 import { canSpread } from '../domain/tax-allocation';
 import { cappingPercents } from '../domain/comparative-rent';
-import { storedMimeType, validDocumentCategory } from '../domain/documents';
+import { MAX_DOCUMENT_ITEMS, storedMimeType, validDocumentCategory } from '../domain/documents';
 import { FULL_SHARE, MAX_OWNERS } from '../domain/ownership';
 import { validDraft } from '../domain/receipt-draft';
 import { auditEntry, type AuditContext } from './audit';
@@ -324,6 +324,28 @@ function malformedFields(tables: ExportTables): string[] {
 			malformed.push('association_keys.total');
 		else if (typeof row.share !== 'number' || row.share < 0 || row.share > row.total)
 			malformed.push('association_keys.share');
+	}
+	const primary = new Map((tables.documents ?? []).map((row) => [row.id, row]));
+	const propertiesByItem = new Map(
+		(tables.cost_items ?? []).map((row) => [row.id, row.propertyId])
+	);
+	const counts = new Map<unknown, number>();
+	for (const link of tables.document_cost_items ?? []) {
+		const doc = primary.get(link.documentId);
+		const property = propertiesByItem.get(link.costItemId);
+		const count = (counts.get(link.documentId) ?? 1) + 1;
+		if (
+			!doc?.costItemId ||
+			doc.costItemId === link.costItemId ||
+			!property ||
+			propertiesByItem.get(doc.costItemId) !== property ||
+			(doc.propertyId && doc.propertyId !== property) ||
+			count > MAX_DOCUMENT_ITEMS
+		) {
+			malformed.push('document_cost_items.costItemId');
+			break;
+		}
+		counts.set(link.documentId, count);
 	}
 	const loansById = new Map((tables.loans ?? []).map((row) => [row.id, row]));
 	const replacedLoanIds = new Set<unknown>();

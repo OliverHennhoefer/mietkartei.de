@@ -147,12 +147,13 @@ export async function fileLetters(
 	context: AuditContext,
 	propertyId: string,
 	draft: LetterDraft,
-	versions: string[]
+	versions: (string | { leaseId: string; version: string })[]
 ): Promise<Result> {
 	if (
 		!versions.length ||
 		versions.length > MAX_LETTERS ||
-		new Set(versions).size !== versions.length
+		new Set(versions.map((entry) => (typeof entry === 'string' ? entry : entry.version))).size !==
+			versions.length
 	)
 		return {
 			ok: false,
@@ -162,7 +163,13 @@ export async function fileLetters(
 	const { sender, complete, recipients } = await letterAudience(db, accountId, propertyId);
 	if (!complete)
 		return { ok: false, message: 'Bitte ergänze zuerst die Absenderadresse im Profil.' };
-	const selected = recipients.filter((r) => versions.includes(r.version));
+	const selected = recipients.filter((r) =>
+		versions.some((entry) =>
+			typeof entry === 'string'
+				? entry === r.version
+				: entry.leaseId === r.leaseId && entry.version === r.version
+		)
+	);
 	if (selected.length !== versions.length) return { ok: false, message: changedLetterData };
 	const letterBatchId = crypto.randomUUID();
 	const files = [];

@@ -593,14 +593,24 @@ function parseProperty(row: Pick<StatementRow, 'result'>): PropertyResult | unde
 }
 
 /** The statements of the account grouped by property, newest period and version first. */
-export async function listStatements(db: Database, accountId: string): Promise<StatementGroup[]> {
+export async function listStatements(
+	db: Database,
+	accountId: string,
+	propertyId?: string
+): Promise<StatementGroup[]> {
 	const rows = await db
 		.select({ statement: operatingCostStatements, propertyName: properties.name })
 		.from(operatingCostStatements)
 		.innerJoin(properties, eq(operatingCostStatements.propertyId, properties.id))
-		.where(eq(operatingCostStatements.accountId, accountId))
+		.where(
+			and(
+				eq(operatingCostStatements.accountId, accountId),
+				propertyId ? eq(operatingCostStatements.propertyId, propertyId) : undefined
+			)
+		)
 		.orderBy(
 			asc(properties.name),
+			asc(properties.id),
 			desc(operatingCostStatements.periodStart),
 			desc(operatingCostStatements.version)
 		);

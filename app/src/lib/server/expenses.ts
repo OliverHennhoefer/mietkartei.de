@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte, min, notExists, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lte, min, notExists, sql } from 'drizzle-orm';
 import { formatDate } from '../dates';
 import { canSpread, taxTreatmentOnEdit } from '../domain/tax-allocation';
 import { PORTFOLIO_SCOPE } from '../expense-scope';
@@ -6,7 +6,7 @@ import { scopeValue, type ExpenseInput, type ExpenseScope } from '../forms/expen
 import { expenseCategoryLabels } from '../labels';
 import { formatCents } from '../money';
 import { auditEntry, type AuditContext } from './audit';
-import type { Database } from './db';
+import type { Database, ListPage } from './db';
 import { runBatch } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
@@ -115,25 +115,40 @@ export function expenseSummary(expense: {
 	return `Ausgabe ${formatCents(expense.amount)} vom ${formatDate(expense.date)} (${expenseCategoryLabels[expense.category]})`;
 }
 
-/** Newest first, optionally limited to a date range or to the expense with `id`. */
+/** Newest first. Parts of one split on the same day stay in booking order. */
 export async function listExpenses(
 	db: Database,
 	accountId: string,
-	range: { from?: string; to?: string; id?: string } = {}
+	range: {
+		from?: string;
+		to?: string;
+		id?: string;
+		propertyId?: string;
+		unitId?: string;
+		costItemId?: string;
+		category?: Expense['category'];
+		page?: ListPage;
+	} = {}
 ): Promise<ExpenseRow[]> {
-	const [rows, label, names] = await Promise.all([
-		db
-			.select()
-			.from(expenses)
-			.where(
-				and(
-					eq(expenses.accountId, accountId),
-					range.from ? gte(expenses.date, range.from) : undefined,
-					range.to ? lte(expenses.date, range.to) : undefined,
-					range.id ? eq(expenses.id, range.id) : undefined
-				)
+	const query = db
+		.select()
+		.from(expenses)
+		.where(
+			and(
+				eq(expenses.accountId, accountId),
+				range.from ? gte(expenses.date, range.from) : undefined,
+				range.to ? lte(expenses.date, range.to) : undefined,
+				range.propertyId ? eq(expenses.propertyId, range.propertyId) : undefined,
+				range.unitId ? eq(expenses.unitId, range.unitId) : undefined,
+				range.costItemId ? eq(expenses.costItemId, range.costItemId) : undefined,
+				range.category ? eq(expenses.category, range.category) : undefined,
+				range.id ? eq(expenses.id, range.id) : undefined
 			)
-			.orderBy(desc(expenses.date), desc(expenses.createdAt)),
+		)
+		.orderBy(desc(expenses.date), desc(expenses.createdAt), asc(sql`"expenses"."rowid"`));
+	const rows = await (range.page ? query.limit(range.page.limit).offset(range.page.offset) : query);
+	if (rows.length === 0) return [];
+	const [label, names] = await Promise.all([
 		scopeLabels(db, accountId),
 		serviceProviderNames(db, accountId)
 	]);

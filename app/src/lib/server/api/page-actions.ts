@@ -43,7 +43,7 @@ export function routePath(route: string, params: Record<string, string>): string
 	});
 }
 
-function formDataOf(form: PageActionCall['form']): FormData {
+export function formDataOf(form: PageActionCall['form']): FormData {
 	const data = new FormData();
 	// Amounts are sent with a decimal comma, whatever the user's own setting is.
 	data.set(AMOUNT_INPUT_FIELD, 'comma');

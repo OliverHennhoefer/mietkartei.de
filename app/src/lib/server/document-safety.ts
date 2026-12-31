@@ -7,14 +7,23 @@ import {
 	isNull,
 	lt,
 	ne,
+	notExists,
 	notInArray,
 	or,
 	sql,
 	type SQL
 } from 'drizzle-orm';
+import { actorName, type AuditContext } from './audit';
 import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch } from './db/batch';
-import { discardedFiles, documentBackups, documents } from './db/schema';
+import { hasAdditionalLinks } from './document-cost-items';
+import {
+	associationStatements,
+	auditLog,
+	discardedFiles,
+	documentBackups,
+	documents
+} from './db/schema';
 import { BACKUP_REFRESH_DAYS, getStorage, TRASH_DAYS, type Storage } from './storage';
 
 // The hourly upkeep of the documents (routes/api/jobs). Both jobs read what to do from the
@@ -33,6 +42,64 @@ export const BACKUP_BATCH = 200;
 export const PURGE_BATCH = 1000;
 
 const day = 86_400_000;
+
+// A receipt normally belongs to its property and cost item. Any other attachment keeps the file.
+export const noOtherLinks = [
+	isNull(documents.unitId),
+	isNull(documents.leaseId),
+	isNull(documents.tenantId),
+	isNull(documents.expenseId),
+	isNull(documents.handoverId),
+	isNull(documents.equipmentId),
+	isNull(documents.taskId)
+];
+
+/** Recheck ownership in the batch that discards the file and deletes its links. */
+export function exclusiveReceipt(db: Database, costItemId: string) {
+	return and(
+		eq(documents.costItemId, costItemId),
+		...noOtherLinks,
+		sql`not ${hasAdditionalLinks}`,
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(associationStatements)
+				.where(
+					and(
+						eq(associationStatements.accountId, documents.accountId),
+						eq(associationStatements.documentId, documents.id)
+					)
+				)
+		)
+	);
+}
+
+/** Read the name and check ownership in the delete batch. A receipt that gained
+ * another link after the initial read must not get a deletion entry. */
+export function auditDocumentDeletion(
+	db: Database,
+	context: AuditContext,
+	documentId: string,
+	where: SQL | undefined,
+	auditId: string = crypto.randomUUID()
+) {
+	return db.insert(auditLog).select(
+		db
+			.select({
+				id: sql<string>`${auditId}`.as('id'),
+				accountId: documents.accountId,
+				userId: sql<string | null>`${context.userId}`.as('user_id'),
+				actorName: (actorName(context.userId) ?? sql<null>`null`).as('actor_name'),
+				at: sql<Date>`(unixepoch('subsec') * 1000)`.as('created_at'),
+				entity: sql<string>`'document'`.as('entity'),
+				entityId: documents.id,
+				action: sql<string>`'delete'`.as('action'),
+				summary: sql<string>`'Dokument ' || ${documents.name} || ' gelöscht'`.as('summary')
+			})
+			.from(documents)
+			.where(and(eq(documents.id, documentId), where))
+	);
+}
 
 /**
  * The statement that notes the files of the documents `where` selects as discarded, for the same
