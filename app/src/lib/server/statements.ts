@@ -1483,6 +1483,35 @@ export type ApprovalInput = {
 	note: string | null;
 };
 
+// https://developers.cloudflare.com/d1/platform/limits/ — splitting a batch cannot
+// help if one complete row (including the columns outside the JSON) is too large.
+const D1_ROW_BYTES = 2_000_000;
+
+function exceedsD1RowLimit(row: StatementRow | typeof statementResults.$inferSelect): boolean {
+	if (__DEPLOY_TARGET__ !== 'cloudflare') return false;
+	const encoder = new TextEncoder();
+	// Conservative SQLite record size. For these tables the header length takes one byte.
+	// A text serial type takes at most four bytes up to this limit. Other serial types
+	// need one, plus up to eight bytes of data for a number or timestamp.
+	let bytes = 1;
+	for (const value of Object.values(row)) {
+		if (typeof value === 'string') {
+			if (value.length > D1_ROW_BYTES - bytes) return true;
+			bytes += 4 + encoder.encode(value).byteLength;
+		} else {
+			bytes += value === null || typeof value === 'boolean' ? 1 : 9;
+		}
+	}
+	return bytes > D1_ROW_BYTES;
+}
+
+function statementTooLarge(subject: string): StatementOutcome {
+	return {
+		ok: false,
+		message: `Die Abrechnung für ${subject} überschreitet die Speichergrenze von 2 MB. Der Entwurf bleibt erhalten. Kürze nach Möglichkeit lange Belegtexte und versuche die Freigabe erneut.`
+	};
+}
+
 /**
  * Approves a draft once its period has ended: freezes the results, posts one `statement_balance`
  * charge per lease (the Nachzahlung of a residential lease after the deadline only with
@@ -1623,16 +1652,34 @@ export async function approveStatement(
 		})
 	);
 	const propertyResult: PropertyResult = { ...result.property, approvedOn };
-
-	const resultRows = frozen.map((lease) => ({
-		id: crypto.randomUUID(),
-		accountId,
-		statementId: id,
-		leaseId: lease.leaseId,
-		balance: lease.balance,
-		result: JSON.stringify(lease)
-	}));
+	const approval = {
+		status: 'approved' as const,
+		result: JSON.stringify(propertyResult),
+		lateApprovalJustified: input.lateApprovalJustified,
+		note: input.note,
+		approvedAt: options.today ? new Date(`${approvedOn}T10:00:00Z`) : new Date(),
+		approvedBy: context.userId
+	};
+	if (exceedsD1RowLimit({ ...row, ...approval })) {
+		return statementTooLarge(`das Objekt „${propertyResult.propertyName}“`);
+	}
+	const resultRows: (typeof statementResults.$inferInsert)[] = [];
 	for (const lease of frozen) {
+		const resultRow = {
+			id: crypto.randomUUID(),
+			accountId,
+			statementId: id,
+			leaseId: lease.leaseId,
+			balance: lease.balance,
+			result: JSON.stringify(lease)
+		};
+		// Reserve space for the database-generated timestamp and the later delivery date.
+		if (
+			exceedsD1RowLimit({ ...resultRow, createdAt: approval.approvedAt, deliveredOn: approvedOn })
+		) {
+			return statementTooLarge(`den Mietvertrag „${leaseLabel(lease.units, lease.tenants)}“`);
+		}
+		resultRows.push(resultRow);
 		const posted = lease.posted ?? lease.balance;
 		const amount = posted - lease.unpaidPrepayments;
 		statements.push(
@@ -1660,14 +1707,7 @@ export async function approveStatement(
 		[
 			db
 				.update(operatingCostStatements)
-				.set({
-					status: 'approved',
-					result: JSON.stringify(propertyResult),
-					lateApprovalJustified: input.lateApprovalJustified,
-					note: input.note,
-					approvedAt: options.today ? new Date(`${approvedOn}T10:00:00Z`) : new Date(),
-					approvedBy: context.userId
-				})
+				.set(approval)
 				.where(
 					and(
 						eq(operatingCostStatements.accountId, accountId),
