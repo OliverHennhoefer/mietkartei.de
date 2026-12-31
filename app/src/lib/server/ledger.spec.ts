@@ -1,6 +1,6 @@
 import { isHttpError } from '@sveltejs/kit';
 import { asc, eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dayOf } from '../dates';
 import { formatCents } from '../money';
 import { auditEntry } from './audit';
@@ -557,6 +557,40 @@ describe('listLedger', () => {
 });
 
 describe('listBalances', () => {
+	it('carries December arrears across Berlin midnight and charges January only once', async ({
+		onTestFinished
+	}) => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const rent = 800_00;
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2026-12-31',
+			amount: 23 * rent,
+			source: 'manual'
+		});
+		expect(await listBalances(db, 'a')).toMatchObject([
+			{ balance: rent, overdue: rent, openSince: '2026-12' }
+		]);
+
+		vi.setSystemTime(new Date('2026-12-31T23:00:00Z'));
+		expect(await listBalances(db, 'a')).toMatchObject([
+			{ balance: 2 * rent, overdue: rent, openSince: '2026-12' }
+		]);
+		await createPayment(db, contextA, {
+			leaseId,
+			date: '2027-01-01',
+			amount: rent,
+			source: 'manual'
+		});
+		expect(await listBalances(db, 'a')).toMatchObject([{ balance: rent, overdue: 0 }]);
+		const rows = await rentRows(leaseId);
+		expect(rows).toHaveLength(25);
+		expect(rows.at(-1)).toMatchObject({ period: '2027-01', dueDate: '2027-01-06' });
+	});
+
 	it('reports balance, last payment and the first open month of every lease, arrears first', async () => {
 		// Lease 1: three months, 1.300 € paid of 2.400 €: January is covered, February not.
 		await db.update(leases).set({ endDate: '2025-03-31' }).where(eq(leases.id, leaseId));
