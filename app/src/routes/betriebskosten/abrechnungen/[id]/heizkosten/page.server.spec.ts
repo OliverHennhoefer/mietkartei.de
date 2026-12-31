@@ -1,3 +1,5 @@
+import { operationByName } from '#lib/server/api/operations.ts';
+import { runOperation } from '#lib/server/api/request.ts';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import type { HeatingSystem } from '#lib/domain/heating.ts';
@@ -113,6 +115,50 @@ async function setup(operatingCostModel: 'flat' | 'prepayment' = 'prepayment') {
 		);
 	return { db, id, propertyId, unitId, leaseId, itemId, system, systems, act, create, approve };
 }
+
+it('round trips fuel stock through the agent editor without changing cents or skipping the review', async () => {
+	const { db, id, system } = await setup();
+	const caller = {
+		user: { ...ownerA, amountInput: 'datev' as const },
+		keyId: 'agent',
+		scope: 'write' as const
+	};
+	const run = (name: string, extra: Record<string, unknown> = {}) =>
+		runOperation(db, caller, operationByName.get(name)!, { id, ...extra });
+	await expect(
+		runOperation(
+			db,
+			{ ...caller, user: { ...caller.user, role: 'viewer' } },
+			operationByName.get('get_statement_heating')!,
+			{ id }
+		)
+	).rejects.toMatchObject({ status: 403 });
+	const opening = [{ quantity: '200', cost: 18000, co2Kg: '500', co2Cost: 2000 }];
+	await run('set_statement_heating', { systems: [{ ...system, opening }] });
+	const { systems, previous } = (await run('get_statement_heating')) as {
+		systems: unknown[];
+		previous: string;
+	};
+	expect(systems).toMatchObject([{ opening }]);
+	await run('set_statement_heating', { systems, previous });
+	expect((await getStatement(db, 'a', id))!.result.property.costsTotal).toBe(114000);
+	await expect(run('approve_statement', { heating: previous })).rejects.toMatchObject({
+		status: 400,
+		code: 'invalid_input'
+	});
+	await expect(run('approve_statement')).rejects.toMatchObject({ status: 400 });
+	const review = (await run('get_statement_allocation_review')) as {
+		recipientVersion: string;
+		allocationVersion: string;
+	};
+	expect(
+		await run('approve_statement', {
+			recipientVersion: review.recipientVersion,
+			allocationVersion: review.allocationVersion,
+			allocationConfirmed: true
+		})
+	).toMatchObject({ approved: true });
+});
 
 describe('heating in a draft', () => {
 	it('refuses viewers on both load and submit', async () => {

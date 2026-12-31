@@ -161,6 +161,8 @@ export const statementInputOperations: Operation[] = [
 		readOnly: true,
 		input: schema({ id: draftId }, ['id']),
 		async run({ db, caller }, input) {
+			if (caller.user.role === 'viewer')
+				throw new ApiError(403, 'forbidden', 'Only editors may open the heating configuration.');
 			const draft = await heatingDraft(db, caller.user.accountId, String(input.id));
 			if (!draft) missing();
 			return {
