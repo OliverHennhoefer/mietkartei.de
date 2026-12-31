@@ -1084,6 +1084,20 @@ describe('approveStatement', () => {
 		expect(await getLeaseResult(db, 'b', id, leaseIds.eg)).toBeUndefined();
 	});
 
+	it('permits larger property and lease results on local SQLite', async () => {
+		const { propertyId } = await seedSingleLease(db, 2025, 12);
+		const id = await draft(db, propertyId);
+		await db.update(costItems).set({ description: 'ü'.repeat(1_000_000) });
+		expect(
+			await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null })
+		).toEqual({ ok: true, id });
+		const [property] = await db.select().from(operatingCostStatements);
+		const [lease] = await db.select().from(statementResults);
+		for (const row of [property, lease]) {
+			expect(new TextEncoder().encode(row.result ?? '').byteLength).toBeGreaterThan(2_000_000);
+		}
+	});
+
 	it('refuses a second approval and a draft with a blocking warning', async () => {
 		const { propertyId, meter, unit } = await seedScenario(db, 'a');
 		const id = await draft(db, propertyId);
@@ -2028,10 +2042,15 @@ describe('statementLetter', () => {
 			'Umlageschlüssel',
 			'Ihr Anteil'
 		]);
-		expect(tables[0].rows).toHaveLength(4);
+		expect(tables[0].rows.map(([name]) => name.split('\n')[0])).toEqual([
+			'Grundsteuer',
+			'Heizung',
+			'Müllbeseitigung',
+			'Hauswart'
+		]);
 		// The deducted CO₂ share and the allocated rest, each on its own line.
-		expect(tables[0].rows[3][1]).toBe('3.000,00\u00a0€\n− 120,00\u00a0€ CO2\n= 2.880,00\u00a0€');
-		expect(tables[0].rows[3][3]).toBe('698,44\u00a0€');
+		expect(tables[0].rows[1][1]).toBe('3.000,00\u00a0€\n− 120,00\u00a0€ CO2\n= 2.880,00\u00a0€');
+		expect(tables[0].rows[1][3]).toBe('698,44\u00a0€');
 		expect(tables[0].footer).toEqual(['Summe', '', '', '1.185,99\u00a0€']);
 		expect(tables[1].title).toBe('Geleistete Vorauszahlungen');
 		expect(tables[1].columns.map((column) => column.label)).toEqual([

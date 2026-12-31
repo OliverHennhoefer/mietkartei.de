@@ -128,6 +128,7 @@ describe('dueIn', () => {
 	it('says how far off a date is, counted from today', () => {
 		const today = '2026-03-10';
 		expect(dueIn(today, '2026-03-08')).toBe('überfällig seit 2\u00a0Tagen');
+		expect(dueIn(today, '2026-03-08', false)).toBe('jetzt möglich');
 		expect(dueIn(today, '2026-03-09')).toBe('überfällig seit 1\u00a0Tag');
 		expect(dueIn(today, '2026-03-10')).toBe('heute');
 		expect(dueIn(today, '2026-03-11')).toBe('morgen');

@@ -358,6 +358,13 @@
 					: ''}{formatCents(situation.proposal.increase)})
 			</dd>
 		{/if}
+		{#if lease.indexThresholdPercent !== null}
+			<dt>Erinnerung ab</dt>
+			<dd>
+				{formatPercent(lease.indexThresholdPercent)} Indexsteigerung ·
+				<a href="/vertraege/{lease.id}/bearbeiten">Mindeststeigerung ändern</a>
+			</dd>
+		{/if}
 	</dl>
 
 	{#if pending}

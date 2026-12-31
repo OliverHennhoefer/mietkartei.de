@@ -26,6 +26,7 @@ export function leaseInput(unitId: string, overrides: Partial<LeaseInput> = {}):
 		indexBaseMonth: null,
 		indexBaseValue: null,
 		indexBaseYear: '2020',
+		indexThresholdPercent: null,
 		terminatedAt: null,
 		terminatedBy: null,
 		notes: null,

@@ -1,6 +1,7 @@
 import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { validAgreements } from '../domain/instalments';
+import { parseIndexThreshold } from '../domain/index-rent';
 import { monthlyInterest } from '../domain/loans';
 import { addMonths, isIsoDate, isIsoMonth, today } from '../dates';
 import { calibrationYearError } from '../domain/meter-calibration';
@@ -283,6 +284,17 @@ function malformedFields(tables: ExportTables): string[] {
 				malformed.push(`${name}.${key}`);
 			}
 		}
+	}
+	for (const row of tables.leases ?? []) {
+		const threshold = row.indexThresholdPercent;
+		if (
+			threshold != null &&
+			(row.rentModel !== 'indexed' ||
+				row.kind !== 'residential' ||
+				typeof threshold !== 'number' ||
+				parseIndexThreshold(String(threshold)) !== threshold)
+		)
+			malformed.push('leases.indexThresholdPercent');
 	}
 	if (!validAgreements(tables.instalment_agreements ?? [], tables.rent_charges))
 		malformed.push('instalment_agreements.terms');

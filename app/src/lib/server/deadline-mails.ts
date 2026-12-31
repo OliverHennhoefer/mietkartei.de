@@ -43,8 +43,8 @@ export function digestMail(
 	today: IsoDate
 ): Mail {
 	const until = addDays(today, DIGEST_DAYS - 1);
-	const overdue = entries.filter((entry) => entry.date < today);
-	const upcoming = entries.filter((entry) => entry.date >= today);
+	const overdue = entries.filter((entry) => entry.overdue);
+	const upcoming = entries.filter((entry) => !entry.overdue);
 	const line = (entry: CalendarEntry) =>
 		[
 			`- ${formatDate(entry.date)}: ${entry.summary}`,

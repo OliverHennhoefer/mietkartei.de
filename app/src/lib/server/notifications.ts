@@ -7,7 +7,7 @@ import { generateToken } from './auth';
 import { arrearsEntries } from './arrears-notices';
 import { syncDue } from './bank/sync';
 import { apiReadOnly } from './billing';
-import { calendarEntries, type CalendarEntry } from './calendar';
+import { calendarEntries, indexReminderKeys, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
@@ -17,7 +17,8 @@ import {
 	notificationStates,
 	users,
 	type NotificationChannelKind,
-	type NotificationStage
+	type NotificationStage,
+	type StoredNotificationStage
 } from './db/schema';
 import { sendMail, type Mail } from './mail';
 import {
@@ -100,7 +101,12 @@ export const notificationRules: Record<CalendarEntry['kind'], Rule> = {
 	arrears: { lead: 0, soon: false }
 };
 
-const stageRank: Record<NotificationStage, number> = { lead: 1, soon: 2, overdue: 3 };
+const stageRank: Record<StoredNotificationStage, number> = {
+	lead: 1,
+	index_threshold: 2,
+	soon: 3,
+	overdue: 4
+};
 
 export const stageLabels: Record<NotificationStage, string> = {
 	lead: 'Neu anstehend',
@@ -115,7 +121,16 @@ export const channelKindLabels: Record<NotificationChannelKind, string> = {
 };
 
 /** The stage an entry is in on `today`, or null while it is too far ahead (or passed and informal). */
-export function stageOf(entry: Pick<CalendarEntry, 'kind' | 'date' | 'overdue'>, today: IsoDate) {
+export function stageOf(
+	entry: Pick<CalendarEntry, 'kind' | 'date' | 'overdue' | 'originalDate'>,
+	today: IsoDate
+) {
+	// An index increase is always non-urgent, even after the earliest possible date.
+	// Moving it explicitly asks for a reminder on the chosen day, with no second lead time.
+	if (entry.kind === 'index_proposal') {
+		if (entry.date <= today) return 'lead' as const;
+		if (entry.originalDate) return null;
+	}
 	if (entry.overdue) return 'overdue' as const;
 	const days = daysBetween(today, entry.date);
 	if (days < 0) return null;
@@ -129,12 +144,17 @@ export const isUrgent = (stage: NotificationStage) => stage !== 'lead';
 
 export type NotificationState = {
 	date: IsoDate;
-	stage: NotificationStage | null;
+	stage: StoredNotificationStage | null;
 	snoozedUntil: IsoDate | null;
 	updatedAt?: Date;
 };
 
 export type Notice = { entry: CalendarEntry; stage: NotificationStage };
+
+/** Only the delivery record distinguishes a reached threshold from an annual lead. */
+function storedStage(entry: CalendarEntry, stage: NotificationStage): StoredNotificationStage {
+	return entry.indexThresholdReached ? 'index_threshold' : stage;
+}
 
 const entryKeys = (entry: CalendarEntry) => [entry.key, ...(entry.previousKeys ?? [])];
 
@@ -168,7 +188,8 @@ export function dueNotices(
 		if (!stage) continue;
 		const current = currentState(entry, states);
 		if (current?.snoozedUntil && today < current.snoozedUntil) continue;
-		if (current?.stage && stageRank[current.stage] >= stageRank[stage]) continue;
+		if (current?.stage && stageRank[current.stage] >= stageRank[storedStage(entry, stage)])
+			continue;
 		notices.push({ entry, stage });
 	}
 	return notices.sort(
@@ -547,7 +568,7 @@ async function saveStates(
 		userId: user.id,
 		entry: entry.key,
 		date: entry.date,
-		stage,
+		stage: storedStage(entry, stage),
 		snoozedUntil: null,
 		updatedAt: now
 	}));
@@ -657,9 +678,13 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 			const stale = [...states]
 				.filter(([key, state]) => !current.has(key) && state.date < addDays(today, -60))
 				.map(([key]) => key);
+			// A temporary dip below the threshold can hide an opportunity long past its date.
+			const retained = stale.some((key) => key.startsWith('deadline-'))
+				? await indexReminderKeys(db, user.accountId, today)
+				: undefined;
 			await runBatch(db, [
 				db.update(users).set({ notificationsCheckedOn: today }).where(eq(users.id, user.id)),
-				...chunkIds(stale).map((keys) =>
+				...chunkIds(stale.filter((key) => !retained?.has(key))).map((keys) =>
 					db
 						.delete(notificationStates)
 						.where(

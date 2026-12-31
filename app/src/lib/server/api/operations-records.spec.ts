@@ -158,6 +158,43 @@ describe('lease tools', () => {
 		});
 	});
 
+	it('creates, reads and edits the index reminder threshold through the REST and MCP operations', async () => {
+		const { unitId } = await seedUnit(db, 'a');
+		const { id } = await write('create_lease', {
+			unitId,
+			tenantIds: await seedTenant(db, 'a'),
+			startDate: '2025-01-01',
+			kind: 'residential',
+			rentModel: 'indexed',
+			operatingCostModel: 'prepayment',
+			heatingCostModel: 'prepayment',
+			baseRent: 80000,
+			indexBaseMonth: '2025-01',
+			indexBaseValue: 120,
+			indexThresholdPercent: 2.5
+		});
+		await write('update_lease', { id, notes: 'Index' });
+		expect(await write('get_lease', { id })).toMatchObject({ indexThresholdPercent: 2.5 });
+		for (const indexThresholdPercent of [0, -1, 100.01, 2.555, '2,5']) {
+			await expect(write('update_lease', { id, indexThresholdPercent })).rejects.toMatchObject({
+				status: 400
+			});
+		}
+		await write('update_lease', { id, indexThresholdPercent: 1.75 });
+		expect(await write('get_lease', { id })).toMatchObject({ indexThresholdPercent: 1.75 });
+		await expect(
+			write('update_lease', { id, resetIndexThreshold: true, indexThresholdPercent: 1 })
+		).rejects.toMatchObject({ status: 400 });
+		await write('update_lease', { id, resetIndexThreshold: true });
+		expect(await write('get_lease', { id })).toMatchObject({
+			rentModel: 'indexed',
+			indexThresholdPercent: null
+		});
+		await write('update_lease', { id, indexThresholdPercent: 2 });
+		await write('update_lease', { id, rentModel: 'fixed' });
+		expect(await write('get_lease', { id })).toMatchObject({ indexThresholdPercent: null });
+	});
+
 	it('accepts named parties and a separate contact and keeps both on partial writes', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		const contact = await seedTenant(db, 'a', { firstName: 'Ada' });

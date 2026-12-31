@@ -61,7 +61,7 @@ Das Update holt immer das neueste [Release](https://github.com/OliverHennhoefer/
 
 Optionale Funktionen schaltest du im Cloudflare-Dashboard unter **Workers & Pages → mietkartei → Einstellungen → Variablen und geheime Schlüssel** ein. Lege jeden Wert als Typ **Geheim** an; sie bleiben bei jedem Update erhalten.
 
-- **Verbraucherpreisindex für Indexmieten:** Lege ein kostenloses Konto bei [GENESIS-Online](https://genesis.destatis.de) des Statistischen Bundesamts an und trage dessen API-Token als `GENESIS_API_TOKEN` ein.
+- **Verbraucherpreisindex für Indexmieten:** Lege ein kostenloses Konto bei [GENESIS-Online](https://genesis.destatis.de) des Statistischen Bundesamts an und trage dessen API-Token als `GENESIS_API_TOKEN` ein. Bei laufenden Wohnraumverträgen mit Indexmiete prüft der stündliche Lauf vor dem Versand der Hinweise, ob ein Abruf fällig ist. Du musst dafür keine Seite öffnen. Scheitert der Abruf, bleiben die zuletzt gespeicherten Werte verfügbar.
 - **Bankabruf:** Damit mietkartei die Umsätze selbst bei deiner Bank abholt, legst du eine kostenlose Anwendung bei Enable Banking an, wie unter [Bankabruf](#bankabruf) beschrieben. Als Weiterleitungsadresse nimmst du deine `.workers.dev`-Adresse mit `/bank/abruf` am Ende.
 
 ## Mit Docker

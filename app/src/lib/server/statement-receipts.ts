@@ -1,8 +1,9 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { ZipPassThrough } from 'fflate';
 import { formatDate, today } from '../dates';
+import type { PdfColumn } from '../domain/letters';
 import { periodLabel, type PropertyItem } from '../domain/statement';
-import { formatCents } from '../money';
+import { formatCents, proRata } from '../money';
 import type { Database } from './db';
 import { selectInChunks } from './db/batch';
 import { documents } from './db/schema';
@@ -98,6 +99,24 @@ export async function receiptPackage(
 	const view = await getStatement(db, accountId, statementId);
 	if (!view) return undefined;
 	const items = view.result.property.items.filter((item) => item.allocable);
+	// Older approvals have no invoice snapshots. Keep their original columns and numbering.
+	const showReceipts = items.some((item) => item.receipt);
+	const columns: PdfColumn[] = showReceipts
+		? [
+				{ label: 'Nr.', width: 0.06 },
+				{ label: 'Kostenart und Beleg', width: 0.26 },
+				{ label: 'Rechnungs-\nbetrag', align: 'right', width: 0.15 },
+				{ label: 'Tage', align: 'right', width: 0.14 },
+				{ label: 'Kosten im Zeitraum', align: 'right', width: 0.15 },
+				{ label: 'Datei' }
+			]
+		: [
+				{ label: 'Nr.', width: 0.06 },
+				{ label: 'Beleg', width: 0.3 },
+				{ label: 'Kostenart', width: 0.26 },
+				{ label: 'Kosten', align: 'right', width: 0.13 },
+				{ label: 'Datei' }
+			];
 	const rows = await receiptDocuments(db, accountId, allocableIds(items));
 	// Opened on the first document, so a package without documents needs no storage.
 	let storage = options.storage;
@@ -123,11 +142,29 @@ export async function receiptPackage(
 			names.push(document.name);
 			count++;
 		}
+		// A separate portion (e.g. heating electricity) refers back to the original invoice.
+		const receipt = item.receiptId ? undefined : item.receipt;
+		const adjusted =
+			receipt && item.total !== proRata(receipt.amount, receipt.periodDays, receipt.days);
+		const costCell = adjusted
+			? `${formatCents(item.total)}\n${item.co2?.fromStock ? 'davon verbraucht' : 'Teilbetrag'}`
+			: formatCents(item.total);
 		tableRows.push([
 			number,
-			item.description,
-			item.categoryName,
-			formatCents(item.total),
+			...(showReceipts
+				? [
+						[
+							item.categoryName,
+							item.description !== item.categoryName && item.description,
+							receipt && `${formatDate(receipt.start)} – ${formatDate(receipt.end)}`
+						]
+							.filter(Boolean)
+							.join('\n'),
+						receipt ? formatCents(receipt.amount) : '',
+						receipt ? `${receipt.periodDays} von ${receipt.days}` : ''
+					]
+				: [item.description, item.categoryName]),
+			costCell,
 			item.receiptId
 				? `siehe Beleg ${items.findIndex((other) => other.itemId === item.receiptId) + 1}`
 				: item.opening
@@ -155,18 +192,13 @@ export async function receiptPackage(
 			},
 			{
 				table: {
-					columns: [
-						{ label: 'Nr.', width: 0.06 },
-						{ label: 'Beleg', width: 0.3 },
-						{ label: 'Kostenart', width: 0.26 },
-						{ label: 'Kosten', align: 'right', width: 0.13 },
-						{ label: 'Datei' }
-					],
+					columns,
 					rows: tableRows,
 					footer: [
 						'',
 						'Summe',
 						'',
+						...(showReceipts ? [''] : []),
 						formatCents(items.reduce((sum, item) => sum + item.total, 0)),
 						''
 					]
