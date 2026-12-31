@@ -7,6 +7,8 @@ import {
 	auditLog,
 	bankAccounts,
 	discardedFiles,
+	documents,
+	equipment,
 	expenses,
 	serviceProviders,
 	tasks
@@ -543,7 +545,9 @@ describe('tasks, expenses and receipt links', () => {
 
 	it('uses ordinary document deletion for both inbox and linked files, preserving the expense and file retention', async () => {
 		const storage = memoryStorage();
+		const costItemId = await seedCostItem(db, 'a', propertyId);
 		const { id: expenseId } = await call('create_expense', {
+			propertyId,
 			description: 'Dach',
 			amount: 500,
 			date: today(),
@@ -557,7 +561,7 @@ describe('tasks, expenses and receipt links', () => {
 					name: 'Rechnung.pdf',
 					mimeType: 'application/pdf',
 					bytes: new Uint8Array([37, 80, 68, 70]),
-					links: attached ? { expenseId: String(expenseId) } : {}
+					links: attached ? { propertyId, costItemId, expenseId: String(expenseId) } : {}
 				},
 				{ storage }
 			);
@@ -567,7 +571,12 @@ describe('tasks, expenses and receipt links', () => {
 		const foreign = await store(contextB);
 		await expect(call('delete_document', { id: foreign })).rejects.toMatchObject({ status: 404 });
 		expect(await getDocument(db, 'b', foreign)).toBeDefined();
-		for (const id of [await store(contextA), await store(contextA, true)]) {
+		const attached = await store(contextA, true);
+		await expect(
+			call('delete_document', { id: attached, onlyCostItemId: costItemId })
+		).rejects.toMatchObject({ status: 409, code: 'document_shared' });
+		expect(await db.select().from(discardedFiles)).toEqual([]);
+		for (const id of [await store(contextA), attached]) {
 			expect(await tool('delete_document', { id })).toMatchObject({
 				result: { structuredContent: { ok: true, id } }
 			});
@@ -579,6 +588,37 @@ describe('tasks, expenses and receipt links', () => {
 		expect(await db.select().from(auditLog).where(eq(auditLog.action, 'delete'))).toHaveLength(2);
 		expect(await db.select().from(expenses)).toMatchObject([{ id: expenseId }]);
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('keeps maintenance contracts and visit proofs when deleting the cost item', async () => {
+		const costItemId = await seedCostItem(db, 'a', propertyId);
+		const owner = { accountId: 'a', propertyId };
+		await db
+			.insert(equipment)
+			.values({ ...owner, id: 'device', kind: 'smoke_alarm', name: 'Melder' });
+		await db
+			.insert(tasks)
+			.values({ ...owner, id: 'visit', equipmentId: 'device', title: 'Prüfung' });
+		const file = {
+			...owner,
+			costItemId,
+			name: 'Wartung.pdf',
+			mimeType: 'application/pdf',
+			size: 10
+		};
+		await db.insert(documents).values([
+			{ ...file, equipmentId: 'device', storageKey: 'contract' },
+			{ ...file, taskId: 'visit', storageKey: 'proof' }
+		]);
+		await call('delete_cost_item', { id: costItemId });
+		expect(await getCostItem(db, 'a', costItemId)).toBeUndefined();
+		expect(await db.select().from(documents)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ taskId: 'visit', costItemId: null }),
+				expect.objectContaining({ equipmentId: 'device', costItemId: null })
+			])
+		);
+		expect(await db.select().from(discardedFiles)).toEqual([]);
 	});
 
 	it('guards shared multi-item receipts with onlyCostItemId and avoids orphan audits on deleted tasks', async () => {

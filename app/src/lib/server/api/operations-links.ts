@@ -300,7 +300,7 @@ export const linkOperations: Operation[] = [
 			{
 				id: id('document'),
 				onlyCostItemId: id(
-					'cost item; refuse deletion if the document is also linked to another cost item or not linked to this one'
+					'cost item that must be the sole attachment of this file within the property'
 				)
 			},
 			['id']
