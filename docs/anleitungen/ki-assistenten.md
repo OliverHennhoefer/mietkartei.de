@@ -196,6 +196,14 @@ Mit einem API-Schlüssel mit Leserechten kannst du das freigegebene Schreiben f�
 
 Das Schreiben entspricht dem PDF in der App, einschließlich einer gewählten englischen Übersetzung. Bei einem Entwurf oder einem Vertrag, der nicht zu dieser Abrechnung gehört, antwortet der Server mit `404`. Den PDF-Abruf gibt es nur über REST.
 
+### Steuerunterlagen und Belege herunterladen
+
+Mit `get_datev_export` prüfst du Buchungen und übersprungene Umsätze eines Zeitraums. Für die EXTF-Datei verwendest du beispielsweise `GET /api/v1/datev/file?from=2025-01-01&to=2025-12-31`. Mit dem Profil **Lesen und Konto verwalten** kannst du Berater- und Mandantennummer über `set_datev_numbers` hinterlegen.
+
+Die Steuerübersicht eines Objekts bekommst du unter `GET /api/v1/properties/{id}/tax/pdf?year=2025` oder als CSV unter `GET /api/v1/properties/{id}/tax/csv?year=2025`. Als Inhaber siehst du mit `get_tax_overview` auch die Eigentumsanteile und kannst im PDF mit `coOwnerId` einen einzelnen Anteil auswählen.
+
+Das Belegpaket einer Betriebskostenabrechnung erhältst du über `GET /api/v1/statements/{id}/receipts`. Für das gesamte Steuerberaterpaket prüfst du als Inhaber zuerst mit `get_tax_package_review` die offenen Punkte. Für `GET /api/v1/tax-package/file?year=2025` brauchst du einen eigenen Exportschlüssel. Mit `includeOriginals=false` lässt du die Originalbelege weg.
+
 ### Dokumente hochladen
 
 Rechnungen, Bescheide und Belege kann ein Programm direkt in mietkartei ablegen, etwa ein Skript, das sie aus [Paperless-ngx](https://docs.paperless-ngx.com/) übernimmt. Dafür braucht der Schlüssel Schreibrechte. Die Datei geht als `multipart/form-data` im Feld `file` an `POST /api/v1/documents`, höchstens 10 MB:

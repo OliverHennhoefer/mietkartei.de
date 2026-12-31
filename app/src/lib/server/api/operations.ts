@@ -97,6 +97,7 @@ import { unitAmountsField, unitAmountsOf } from './cost-item-amounts';
 import { fromBase64 } from '../../encoding';
 import type { ExpenseScope, ExpenseSplit } from '../../forms/expenses';
 import { settingsOperations } from './operations-settings';
+import { reportOperations } from './operations-reports';
 import { ApiError } from './errors';
 import { schema, type InputObject, type InputSchema } from './input';
 import { recordOperations } from './operations-records';
@@ -729,7 +730,7 @@ export const operations: Operation[] = [
 			const property = await getProperty(db, accountId, String(input.id));
 			if (!property) notFound('Property');
 			const year = (input.year as number | undefined) ?? Number(today().slice(0, 4)) - 1;
-			return loadTaxOverview(db, accountId, property, year);
+			return loadTaxOverview(db, accountId, property, year, caller.user.role === 'owner');
 		}
 	},
 	{
@@ -1833,6 +1834,7 @@ export const operations: Operation[] = [
 	...readOperations,
 	...analysisOperations,
 	...settingsOperations,
+	...reportOperations,
 	...recordOperations,
 	...workflowOperations
 ];
