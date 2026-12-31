@@ -21,6 +21,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 ### Geändert
 
 - Eine unter **Objekte → Steuer** eingetragene **Eigennutzung** zählt in der **Auswertung** weder als Leerstand noch als entgangene Kaltmiete. Objektliste, Karte, Einheiten, REST-API und MCP weisen die Eigennutzung gesondert aus. **Neuvermietung** und **Aufgaben** schlagen die Einheit erst wieder ab dem Tag nach Ende der Eigennutzung vor, sofern sie dann frei ist. Steuerberechnung, Mietkonto und Betriebskostenabrechnung bleiben unverändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und die Rechenbeispiele ([#637](https://github.com/OliverHennhoefer/mietkartei.de/issues/637), [#644](https://github.com/OliverHennhoefer/mietkartei.de/pull/644)).
+- In neuen **Betriebskostenabrechnungen** fasst das PDF Belege je Kostenart und Umlageschlüssel zusammen und sortiert sie nach § 2 BetrKV. Bei zusammengefassten oder zeitanteiligen Belegen zeigt eine Anlage die Rechnungsbeträge, Zeiträume und Einzelanteile. Die Berechnung und der Ausdruck früherer Freigaben bleiben unverändert. Danke an [@chris299](https://github.com/chris299) für den Vorschlag und das Rechenbeispiel ([#651](https://github.com/OliverHennhoefer/mietkartei.de/issues/651)).
 
 ## [0.23.0] - 2026-12-30
 

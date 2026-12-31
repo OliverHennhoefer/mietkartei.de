@@ -379,10 +379,31 @@ export type Co2Disclosure = {
 /** How a unit's consumption was split between the leases that occupied it in turn. */
 export type SplitMethod = 'readings' | 'degree_days' | 'days';
 
+/** Original invoice, before proration, heating-system splits or stock consumption. */
+export type StatementReceipt = DateRange & {
+	amount: number;
+	/** Only needed if a derived line has a different description, e.g. operating electricity. */
+	description?: string;
+	days: number;
+	periodDays: number;
+};
+
 export type CostLine = {
 	itemId: string;
 	/** Original cost item when a separately distributed amount shares its receipt. */
 	receiptId?: string;
+	/** Absent for opening stock and on older statements. */
+	receipt?: StatementReceipt;
+	/** Only ordinary invoices with the same category, key and circle can share a printed row. */
+	costGroup?: (
+		| { id: number }
+		/** Earlier version 2 approvals stored the grouping key on every line. */
+		| { categoryId: string; keyId: string; circleId: string | null }
+	) & {
+		/** A full-period unit share without the redundant "90 of 90 days" factor. */
+		fullShare?: string;
+		translatedFullShare?: string;
+	};
 	description: string;
 	supplier: string | null;
 	categoryName: string;
@@ -449,6 +470,8 @@ export type PersonsPeriod = { from: IsoDate; to: IsoDate; persons: number };
 
 /** The frozen per-lease result (statement_results.result); the PDF prints exactly this. */
 export type LeaseStatement = {
+	/** Absent on older approvals, whose letters keep one row per item in the original order. */
+	costTableVersion?: 2;
 	/** The calculation for systems supplying this lease, frozen with its cost lines. */
 	heatingNotes?: string[];
 	translatedHeatingNotes?: string[];
@@ -516,6 +539,8 @@ export type LeaseStatement = {
 };
 
 export type PropertyItem = {
+	/** Frozen for the overview in the receipt package. */
+	receipt?: StatementReceipt;
 	/** Link a separately distributed amount back to its sole original receipt. */
 	receiptId?: string;
 	/** A carried opening balance has no receipt in the current year. */
@@ -1778,6 +1803,10 @@ export function computeStatement(
 	}
 
 	const translate = input.leases.some((lease) => lease.letterLanguage === 'en');
+	const originals = new Map(input.items.map((item) => [item.id, item]));
+	// Assign each combination of category, key and circle a number within this statement.
+	// Repeating their UUIDs on every line can exceed D1's row limit.
+	const costGroups = new Map<string, number>();
 	let systems: HeatingResult;
 	try {
 		const plants = readHeating(input.heating ?? null);
@@ -1874,7 +1903,16 @@ export function computeStatement(
 		costsTotal += total;
 		const category = categoryById.get(item.categoryId);
 		const key = keyById.get(item.allocationKeyId);
+		const original = system?.opening ? undefined : originals.get(system?.receiptId ?? item.id);
 		const summary: PropertyItem = {
+			receipt: original && {
+				amount: original.amount,
+				...(original.description !== item.description && { description: original.description }),
+				start: original.periodStart,
+				end: original.periodEnd,
+				days: daysInclusive(original.periodStart, original.periodEnd),
+				periodDays: overlapDays(period, { start: original.periodStart, end: original.periodEnd })
+			},
 			...(system?.opening && { opening: true }),
 			...(system?.receiptId && { receiptId: system.receiptId }),
 			itemId: item.id,
@@ -2192,15 +2230,26 @@ export function computeStatement(
 			amount: number;
 			water: number;
 			/** `detail` is the split between the unit's leases, e.g. `365 von 365 Tagen`. */
-			shares: { unitId: string; text: Wording; detail: Wording }[];
+			shares: { unitId: string; text: Wording; detail: Wording; fullShare?: Wording }[];
 			unitAmounts: Map<string, number>;
 			method?: SplitMethod;
 		};
-		function shareOf(component: Component, unit: StatementUnit, index: number, detail: Wording) {
+		function shareOf(
+			component: Component,
+			unit: StatementUnit,
+			index: number,
+			detail: Wording,
+			fullDays = false
+		) {
 			const share = component.unitShare(index);
 			const text = (lang: LetterLanguage) =>
 				component.label[lang] + share[lang] + (detail[lang] ? ' · ' + detail[lang] : '');
-			return { unitId: unit.id, detail, text: wording(text('de'), text('en')) };
+			return {
+				unitId: unit.id,
+				detail,
+				text: wording(text('de'), text('en')),
+				fullShare: fullDays && !component.label.de ? share : undefined
+			};
 		}
 		const partsByLease = new Map<string, LeasePart>();
 		const separatelyBilled = new Set<string>();
@@ -2399,7 +2448,10 @@ export function computeStatement(
 					part.unitAmounts.set(unit.id, (part.unitAmounts.get(unit.id) ?? 0) + parts[i]);
 					if (method) part.method = method;
 					if (parts[i] !== 0 || occupancy.leases.length === 1) {
-						part.shares.push(shareOf(component, unit, unitIndex, details[i] ?? wording('', '')));
+						const fullDays = component.splitBy === 'days' && occupant.days === itemOverlap;
+						part.shares.push(
+							shareOf(component, unit, unitIndex, details[i] ?? wording('', ''), fullDays)
+						);
 					}
 					partsByLease.set(occupant.lease.id, part);
 				});
@@ -2469,6 +2521,20 @@ export function computeStatement(
 			return [prefix, ...texts, totals].filter(Boolean).join(' · ');
 		};
 		const laborShares = taxReliefShares(item, partsByLease, itemOverlap, itemDays, allocated);
+		// Connected systems and both parts of a split electricity bill include
+		// calculations and amounts specific to that invoice.
+		let groupId: number | undefined;
+		if (
+			!system &&
+			summary.receipt?.amount === item.amount &&
+			!association &&
+			!co2 &&
+			key.kind !== 'direct'
+		) {
+			const identity = JSON.stringify([category.id, key.id, item.billingCircleId]);
+			groupId = costGroups.get(identity) ?? costGroups.size;
+			costGroups.set(identity, groupId);
+		}
 		for (const [leaseId, part] of partsByLease) {
 			const accumulator = accumulators.get(leaseId);
 			if (!accumulator) continue;
@@ -2503,8 +2569,19 @@ export function computeStatement(
 				summary.excludedShare += part.amount;
 				continue;
 			}
+			const fullShare = part.shares.length === 1 ? part.shares[0].fullShare : undefined;
 			accumulator.lines.push({
 				itemId: item.id,
+				receipt: summary.receipt,
+				costGroup:
+					groupId !== undefined && !separatelyBilled.has(leaseId)
+						? {
+								id: groupId,
+								fullShare: fullShare?.de,
+								translatedFullShare:
+									accumulator.lease.letterLanguage === 'en' ? fullShare?.en : undefined
+							}
+						: undefined,
 				...(summary.receiptId && { receiptId: summary.receiptId }),
 				description: item.description,
 				supplier: item.supplier,
@@ -2644,6 +2721,7 @@ export function computeStatement(
 			...new Set(accumulator.lines.map((line) => systems.shares.get(line.itemId)?.report))
 		].filter((report) => report !== undefined);
 		leaseStatements.push({
+			costTableVersion: 2,
 			...(systems.reports.length && {
 				heatingNotes: suppliedBy.flatMap((report) => report.explanation),
 				...(lease.letterLanguage === 'en' && {
