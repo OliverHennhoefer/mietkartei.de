@@ -179,16 +179,20 @@ test('both public booking forms reflow with the text and keep individual times i
 test('keeps the active property tab in view at twice the text size', async ({ page }) => {
 	const { propertyId } = await seedLease(page.request);
 	await page.goto(`/objekte/${propertyId}`);
+	// Wait for hydration so clicking the tab uses client navigation and preserves textScale.
+	await expect(page.locator('#svelte-announcer')).toBeAttached();
 	await textScale(page, 2);
 	const tabs = page.getByRole('navigation', { name: 'Bereiche' });
 	await tabs.getByText('Mehr', { exact: true }).click();
 	await tabs.getByRole('link', { name: /^Abrechnungskreise/ }).click();
 	const current = tabs.getByRole('link', { name: 'Abrechnungskreise', exact: true });
 	await expect(current).toHaveAttribute('aria-current', 'page');
-	const bar = (await tabs.locator('.tabs').boundingBox())!;
-	const link = (await current.boundingBox())!;
-	expect(link.x).toBeGreaterThanOrEqual(bar.x);
-	expect(link.x + link.width).toBeLessThanOrEqual(bar.x + bar.width);
+	await expect(async () => {
+		const bar = (await tabs.locator('.tabs').boundingBox())!;
+		const link = (await current.boundingBox())!;
+		expect(link.x).toBeGreaterThanOrEqual(bar.x);
+		expect(link.x + link.width).toBeLessThanOrEqual(bar.x + bar.width);
+	}).toPass();
 });
 
 test('navigation and form controls stay touch sized in both orientations', async ({ page }) => {
