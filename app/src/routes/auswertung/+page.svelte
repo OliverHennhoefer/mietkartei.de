@@ -291,13 +291,11 @@
 					<ol class="top">
 						{#each data.topExpenses as expense (expense.id)}
 							<li>
-								<span class="top-what">
-									{expense.description}
-									<span class="muted small">
-										{formatDate(expense.date)} · {expenseCategoryLabels[expense.category]}
-									</span>
-								</span>
+								<span class="top-what" title={expense.description}>{expense.description}</span>
 								<Money cents={expense.amount} />
+								<span class="muted small">
+									{formatDate(expense.date)} · {expenseCategoryLabels[expense.category]}
+								</span>
 							</li>
 						{/each}
 					</ol>
@@ -391,7 +389,7 @@
 	.split {
 		display: grid;
 		gap: 0.75rem;
-		grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
 	}
 	h3 {
 		margin-top: 0;
@@ -405,13 +403,18 @@
 		gap: 0.5rem;
 	}
 	.top li {
-		display: flex;
-		justify-content: space-between;
-		gap: 1rem;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: 1rem;
 	}
 	.top-what {
-		display: grid;
-		overflow-wrap: anywhere;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.top .muted {
+		grid-column: 1 / -1;
+		text-wrap: balance;
 	}
 	.section-head {
 		display: flex;

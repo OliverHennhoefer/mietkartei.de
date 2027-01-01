@@ -38,7 +38,7 @@
 			>Jahr
 			<input type="number" name="jahr" min="1900" max="9999" value={data.year} required />
 		</label>
-		<button type="submit" class="secondary small">Anzeigen</button>
+		<button type="submit" class="secondary">Anzeigen</button>
 	</form>
 	<h2>Eigentumsanteile {data.year}</h2>
 	<ul class="list" aria-label="Eigentümerprofile">

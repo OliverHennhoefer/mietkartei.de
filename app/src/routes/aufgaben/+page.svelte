@@ -93,7 +93,7 @@
 	} as const;
 	const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 
-	/** Due within two weeks: marked in neon. */
+	/** Highlight overdue items and those coming up in the next two weeks. */
 	const soon = (date: string) => daysBetween(data.today, date) <= 14;
 
 	const preview = $derived(data.upcoming.slice(0, 3));
@@ -141,13 +141,12 @@
 	<!-- Let the browser activate :target on delivery links. SvelteKit's pushState leaves it unset. -->
 	<a
 		class="stat highlight"
-		class:overdue={deadline.overdue}
 		href={deadline.href}
 		data-sveltekit-reload={deadline.kind === 'statement' && Boolean(deadline.leaseId)}
 	>
 		<span class="kicker"
 			>{first ? 'Nächste Frist' : 'Frist'} ·
-			<span class="when" class:soon={!deadline.overdue && soon(deadline.date)}
+			<span class={['when', { soon: soon(deadline.date) }]}
 				>{dueIn(data.today, deadline.date, deadline.overdue)}</span
 			></span
 		>
@@ -333,7 +332,7 @@
 					{/if}
 				</div>
 				{#if task.dueDate}
-					<div class="due" class:soon={!late && soon(task.dueDate)}>
+					<div class={['due', { soon: soon(task.dueDate) }]}>
 						<span class="relative">{dueIn(data.today, task.dueDate)}</span>
 						<span class="muted">bis {formatDate(task.dueDate)}</span>
 					</div>
@@ -540,7 +539,7 @@
 	.ai-hint {
 		margin: 1rem 0 0;
 	}
-	/* The open tasks form one block, a late one marked by a red edge. */
+	/* The open tasks form one block, with a neon edge on overdue tasks. */
 	.tasks {
 		list-style: none;
 		margin: 0;
@@ -562,7 +561,7 @@
 		border-top: 1px solid var(--color-border);
 	}
 	.task.late {
-		border-left-color: var(--color-danger);
+		border-left-color: var(--color-highlight);
 	}
 	.task .body {
 		flex: 1;
@@ -667,16 +666,11 @@
 		font-size: var(--text-lg);
 		line-height: 1.3;
 	}
-	/* Neon only within two weeks, as in the list below and under Fristen. */
-	.stat.highlight .when.soon {
+	.stat.highlight .when.soon,
+	.due.soon .relative {
 		padding: 0 0.35em;
 		background: var(--color-highlight);
 		color: var(--color-highlight-text);
-	}
-	.stat.highlight.overdue .when {
-		padding: 0;
-		background: none;
-		color: var(--color-danger);
 	}
 	.stat.none {
 		margin: 0;
@@ -688,7 +682,6 @@
 	.check label {
 		padding-top: 0.2rem;
 	}
-	/* When it is due: relative and in neon within two weeks, red once overdue, the date below. */
 	.due {
 		display: grid;
 		justify-items: end;
@@ -701,14 +694,6 @@
 	.due .relative {
 		font-size: var(--text-base);
 		font-weight: 600;
-	}
-	.due.soon .relative {
-		padding: 0 0.35em;
-		background: var(--color-highlight);
-		color: var(--color-highlight-text);
-	}
-	.late .due .relative {
-		color: var(--color-danger);
 	}
 	@media (max-width: 40rem) {
 		.task {
@@ -726,6 +711,8 @@
 			justify-items: start;
 			margin-left: 2rem;
 			text-align: left;
+			white-space: normal;
+			overflow-wrap: anywhere;
 		}
 	}
 	.done {
