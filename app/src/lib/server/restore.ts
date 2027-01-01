@@ -325,6 +325,24 @@ function malformedFields(tables: ExportTables): string[] {
 		)
 			malformed.push('meters.calibrationDueDate');
 	}
+	for (const row of tables.association_statements ?? []) {
+		if (
+			typeof row.associationIncome === 'number' &&
+			(row.associationIncome < 0 || row.associationIncome > 100_000_000_00)
+		)
+			malformed.push('association_statements.associationIncome');
+	}
+	for (const row of tables.association_statement_lines ?? []) {
+		if (
+			row.kind !== 'associationIncome' &&
+			row.kind !== 'checkIncome' &&
+			row.kind !== 'checkNetTotal'
+		)
+			continue;
+		if (row.costItemId != null) malformed.push('association_statement_lines.costItemId');
+		if (row.kind !== 'checkNetTotal' && typeof row.amount === 'number' && row.amount < 0)
+			malformed.push('association_statement_lines.amount');
+	}
 	for (const row of tables.association_keys ?? []) {
 		if (
 			typeof row.name !== 'string' ||

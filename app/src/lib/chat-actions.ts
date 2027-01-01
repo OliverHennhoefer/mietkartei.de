@@ -106,6 +106,7 @@ const amounts: Record<string, string> = {
 	annualPremium: 'Jahresbeitrag',
 	allocableCosts: 'Umlagefähige Kosten',
 	nonAllocableCosts: 'Nicht umlagefähige Kosten',
+	associationIncome: 'Erträge der WEG',
 	reserveContribution: 'Zuführung zur Rücklage',
 	reserveWithdrawal: 'Entnahme aus der Rücklage',
 	feesDue: 'Hausgeld',

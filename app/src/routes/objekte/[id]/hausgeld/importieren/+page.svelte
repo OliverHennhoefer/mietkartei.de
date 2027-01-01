@@ -350,6 +350,11 @@
 					/>
 				</p>
 				<p>
+					Bisher Erträge <Money cents={previous.associationIncome} /> · jetzt <Money
+						cents={totals.associationIncome}
+					/>
+				</p>
+				<p>
 					Bisher Zuführung <Money cents={previous.reserveContribution} /> · jetzt <Money
 						cents={totals.reserveContribution}
 					/>
@@ -371,6 +376,10 @@
 		<p class="muted">
 			Prüfe über die Seitenzahl, ob der letzte Betrag jeder Zeile dein Wohnungsanteil ist.
 			Kontrollsummen werden nur verglichen. Trage ein Guthaben mit Minuszeichen ein.
+		</p>
+		<p class="muted">
+			Ordne „Erträge“ nur Beträgen zu, die den Saldo deiner Wohnung mindern. Gib sie positiv ein.
+			Lass Erträge aus, die schon von den Kosten abgezogen sind oder in der Rücklage bleiben.
 		</p>
 		<p class="muted">
 			Wähle „Beleg anlegen“ nur für Kosten, die du laut Mietvertrag umlegen darfst und die noch
@@ -418,6 +427,10 @@
 				<dd><Money cents={totals.reserveContribution} /></dd>
 				<dt>Kosten gesamt</dt>
 				<dd><strong><Money cents={totals.total} /></strong></dd>
+				<dt>Abzüglich Erträge</dt>
+				<dd><Money cents={totals.associationIncome} /></dd>
+				<dt>Kosten nach Abzug der Erträge</dt>
+				<dd><strong><Money cents={totals.netCosts} /></strong></dd>
 				<dt>Entnahme aus der Rücklage</dt>
 				<dd>
 					<Money cents={totals.reserveWithdrawal} />

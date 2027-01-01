@@ -18,6 +18,7 @@ export function parseAssociationStatement(form: FormData): ParseResult<Associati
 		required: false,
 		min: -100_000_000_00
 	});
+	const associationIncome = parser.money('associationIncome', { required: false });
 	const reserveContribution = parser.money('reserveContribution', { required: false });
 	const reserveWithdrawal = parser.money('reserveWithdrawal', { required: false });
 	const feesDue = parser.money('feesDue', { required: false });
@@ -29,6 +30,7 @@ export function parseAssociationStatement(form: FormData): ParseResult<Associati
 		periodEnd: periodEnd!,
 		allocableCosts: allocableCosts ?? 0,
 		nonAllocableCosts: nonAllocableCosts ?? 0,
+		associationIncome: associationIncome ?? 0,
 		reserveContribution: reserveContribution ?? 0,
 		reserveWithdrawal: reserveWithdrawal ?? 0,
 		feesDue: feesDue ?? 0,
@@ -47,6 +49,7 @@ export function associationStatementInput(
 		periodEnd: form.periodEnd,
 		allocableCosts: form.allocableCosts,
 		nonAllocableCosts: form.nonAllocableCosts,
+		associationIncome: form.associationIncome,
 		reserveContribution: form.reserveContribution,
 		reserveWithdrawal: form.reserveWithdrawal,
 		feesDue: form.feesDue,

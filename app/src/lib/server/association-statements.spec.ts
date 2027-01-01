@@ -27,6 +27,7 @@ function input(overrides: Partial<AssociationStatementInput> = {}): AssociationS
 		periodEnd: '2025-12-31',
 		allocableCosts: 180000,
 		nonAllocableCosts: 60000,
+		associationIncome: 0,
 		reserveContribution: 40000,
 		reserveWithdrawal: 0,
 		feesDue: 300000,

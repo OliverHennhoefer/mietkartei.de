@@ -7,6 +7,7 @@ const fields = {
 	periodEnd: '2025-12-31',
 	allocableCosts: '1.800,00',
 	nonAllocableCosts: '600',
+	associationIncome: '42,75',
 	reserveContribution: '400,00',
 	reserveWithdrawal: '250,00',
 	feesDue: '3.000,00',
@@ -25,6 +26,7 @@ describe('parseAssociationStatement', () => {
 			periodEnd: '2025-12-31',
 			allocableCosts: 180000,
 			nonAllocableCosts: 60000,
+			associationIncome: 4275,
 			reserveContribution: 40000,
 			reserveWithdrawal: 25000,
 			feesDue: 300000,
@@ -42,11 +44,20 @@ describe('parseAssociationStatement', () => {
 		expect(result.data).toMatchObject({
 			allocableCosts: 0,
 			nonAllocableCosts: 0,
+			associationIncome: 0,
 			reserveContribution: 0,
 			reserveWithdrawal: 0,
 			feesDue: 0,
 			statedBalance: null
 		});
+	});
+
+	it('rejects negative credits while allowing refunds in cost fields', () => {
+		const result = parseAssociationStatement(
+			formDataOf({ ...fields, associationIncome: '-25', nonAllocableCosts: '-2' })
+		);
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(Object.keys(result.errors)).toEqual(['associationIncome']);
 	});
 
 	it('refuses a period that ends before it starts', () => {

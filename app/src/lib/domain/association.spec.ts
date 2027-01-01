@@ -8,6 +8,7 @@ const figures: AssociationFigures = {
 	periodEnd: '2025-12-31',
 	allocableCosts: 180000,
 	nonAllocableCosts: 60000,
+	associationIncome: 0,
 	reserveContribution: 40000,
 	feesDue: 300000,
 	statedBalance: -20000
@@ -23,6 +24,7 @@ describe('reconcileAssociation', () => {
 		]);
 		expect(result).toEqual({
 			costsTotal: 280000,
+			netCosts: 280000,
 			computedBalance: -20000,
 			balanceDifference: 0,
 			feesPaid: 300000,
@@ -32,6 +34,24 @@ describe('reconcileAssociation', () => {
 			allocableMissing: 0,
 			findings: []
 		});
+	});
+
+	it('deducts income from both balances without changing gross costs, fees or tenant receipts', () => {
+		const result = reconcileAssociation(
+			{ ...figures, associationIncome: 12575, statedBalance: -32575 },
+			275000,
+			[{ ...figures, amount: 180000, allocable: true }]
+		);
+		expect(result).toMatchObject({
+			costsTotal: 280000,
+			netCosts: 267425,
+			computedBalance: -32575,
+			settlement: -7575,
+			balanceDifference: 0,
+			feesOutstanding: 25000,
+			allocableMissing: 0
+		});
+		expect(result.findings.map((row) => row.code)).toEqual(['fees']);
 	});
 
 	it('names a stated balance that does not follow from the figures', () => {

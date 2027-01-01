@@ -1869,7 +1869,7 @@ export const associationKeys = sqliteTable(
 /**
  * Hausgeldabrechnung of an Eigentumswohnung for one Wirtschaftsjahr, as the Verwalter sent it:
  * the unit's share of the costs, split into what may be passed on to the tenant, what may not
- * and the Zuführung zur Erhaltungsrücklage, and the Hausgeld due under the Wirtschaftsplan. The
+ * and the Zuführung zur Erhaltungsrücklage, plus income and Hausgeld due under the Wirtschaftsplan. The
  * app sets it against the Hausgeld paid (expenses of category association_fee) and the Belege
  * taken over from it. Amounts in cents.
  */
@@ -1889,6 +1889,8 @@ export const associationStatements = sqliteTable(
 		allocableCosts: integer('allocable_costs').notNull(),
 		/** Nicht umlagefähige Kosten, e.g. Verwaltervergütung, Instandhaltung, Bankgebühren. */
 		nonAllocableCosts: integer('non_allocable_costs').notNull(),
+		/** Unit's income credited in the WEG settlement, positive and separate from costs. */
+		associationIncome: integer('association_income').notNull().default(0),
 		/** Zuführung zur Erhaltungsrücklage. */
 		reserveContribution: integer('reserve_contribution').notNull(),
 		/** Hausgeld due for the year under the Wirtschaftsplan (Soll-Vorauszahlungen). */
@@ -1953,7 +1955,7 @@ export const associationStatementLines = sqliteTable(
 		page: integer('page'),
 		description: text('description').notNull(),
 		kind: text('kind', { enum: lineKinds }).notNull(),
-		/** The unit's share in cents. A negative statedBalance is a Guthaben. */
+		/** The unit's share in cents. Income is positive, a negative statedBalance is a Guthaben. */
 		amount: integer('amount').notNull()
 	},
 	(table) => [

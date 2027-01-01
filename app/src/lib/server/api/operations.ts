@@ -923,7 +923,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_association_statements',
-		description: `Lists the Hausgeldabrechnungen of Eigentumswohnungen (properties of kind "condominium"), newest Wirtschaftsjahr first: the unit's allocable and non-allocable costs, the Zuführung zur Erhaltungsrücklage and the Hausgeld due under the Wirtschaftsplan, reconciled against the Hausgeld paid (expenses of category association_fee) and the allocable cost items with WEG figures. computedBalance and statedBalance are positive for a Nachzahlung; settlement is what remains after the Hausgeld paid; findings name what does not add up. The Zuführung zur Rücklage is not deductible for tax until the Verwalter spends it. ${AMOUNTS}`,
+		description: `Lists the Hausgeldabrechnungen of Eigentumswohnungen (properties of kind "condominium"), newest Wirtschaftsjahr first: the unit's allocable and non-allocable costs, the Zuführung zur Erhaltungsrücklage and the Hausgeld due under the Wirtschaftsplan, reconciled against the Hausgeld paid (expenses of category association_fee) and the allocable cost items with WEG figures. costsTotal includes the reserve contribution. netCosts deducts associationIncome (the positive income credited to this unit) once. computedBalance and statedBalance are positive for a Nachzahlung; settlement is what remains after the Hausgeld paid; findings name what does not add up. The Zuführung zur Rücklage is not deductible for tax until the Verwalter spends it. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/association-statements',
 		scope: 'read',

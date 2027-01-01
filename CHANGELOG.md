@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Bei der **Hausgeldabrechnung** kannst du Erträge der WEG aus der PDF übernehmen oder von Hand erfassen. Sie mindern den Saldo deiner Wohnung. Die Steuerübersicht weist den Betrag zur Prüfung aus.
+
 ## [0.25.0] - 2027-01-01
 
 ### Neu
