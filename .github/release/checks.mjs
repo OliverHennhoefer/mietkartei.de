@@ -25,6 +25,12 @@ export function api(path, method = 'GET', body) {
 	);
 }
 
+export function apiPages(path, run = gh) {
+	const pages = JSON.parse(run('api', '--paginate', '--slurp', `repos/${repository}/${path}`));
+	assert.ok(Array.isArray(pages) && pages.every(Array.isArray), 'Expected paginated JSON arrays');
+	return pages.flat();
+}
+
 export function version(tag) {
 	assert.match(tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, 'Expected a stable tag vX.Y.Z');
 	return tag.slice(1);
