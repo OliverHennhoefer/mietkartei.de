@@ -1,6 +1,4 @@
-# Repository guidelines for AI coding agents
-
-This file provides provider-agnostic project rules for any coding agent working in this repository. Keep personal or machine-local instructions in `AGENTS.override.md` (gitignored).
+# Repository guidelines
 
 ## Languages and contributions
 
