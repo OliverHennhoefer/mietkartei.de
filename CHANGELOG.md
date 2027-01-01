@@ -10,9 +10,15 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.26.0] - 2027-01-01
+
 ### Neu
 
 - Bei der **Hausgeldabrechnung** kannst du deinen Anteil an den Erträgen der WEG aus der PDF übernehmen oder von Hand erfassen. Einnahmen etwa aus dem Verkauf von Waschmarken verringern deine Nachzahlung oder erhöhen dein Guthaben. Die Steuerübersicht weist den Betrag zur Prüfung aus. Danke an [@mbalzert85](https://github.com/mbalzert85) für den Vorschlag und die Beispiele ([#684](https://github.com/OliverHennhoefer/mietkartei.de/issues/684), [#685](https://github.com/OliverHennhoefer/mietkartei.de/pull/685)).
+
+### Geändert
+
+- Du kannst **direkt von 0.23.0 auf 0.26.0** wechseln. Nach fehlgeschlagenen Browsertests blieben `app.mietkartei.de` und das Docker-Image `stable` auf 0.23.0. Das Update enthält auch die Änderungen aus 0.24.0 und 0.25.0. Wenn du selbst hostest, sichere vor dem Update Datenbank und Dokumente. Verwende bei Docker und auf dem NAS dasselbe Volume für `/data`. Prüfe bestehende API-Schlüssel mit Schreibzugriff (`write`), da sie jetzt auch Dokumente samt Freigaben löschen können.
 
 ## [0.25.0] - 2027-01-01
 
@@ -576,7 +582,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.25.0...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.22.0...v0.23.0
