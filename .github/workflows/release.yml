@@ -5,7 +5,7 @@ run-name: Release ${{ inputs.tag }}
   workflow_dispatch:
     inputs:
       tag:
-        description: GitHub draft pinned to the tested main commit (vX.Y.Z)
+        description: Version reviewed in .github/release/notes.md (vX.Y.Z). This workflow creates the draft.
         required: true
         type: string
 
@@ -38,13 +38,14 @@ jobs:
       worker: ${{ steps.candidate.outputs.worker }}
       digest: ${{ steps.candidate.outputs.digest }}
       assets: ${{ steps.upload.outputs.assets }}
+      feed: ${{ steps.upload.outputs.feed }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Check draft, main, successful App run and GHCR image
+      - name: Verify the main build and stage the reviewed release notes
         id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,6 +79,15 @@ jobs:
           sha256sum -c SHA256SUMS
           cp "$BUNDLE" "$NAME.intoto.jsonl"
           node .github/release/release.mjs attach
+
+      # A draft can be published by hand. Keep the update channel out of it until promotion.
+      - name: Save the prepared feed for publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-feed
+          path: releases.json
+          if-no-files-found: error
+          overwrite: true
 
   rehearse:
     name: Rehearse migrations
@@ -282,6 +292,12 @@ jobs:
 
       - uses: ./.github/release
 
+      - name: Retrieve the prepared feed
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-feed
+          path: ${{ runner.temp }}/release-feed
+
       - name: Recheck the active Worker, database and sign-in page
         timeout-minutes: 3
         env:
@@ -296,6 +312,7 @@ jobs:
           DRAFT_ID: ${{ needs.prepare.outputs.draft }}
           DIGEST: ${{ needs.prepare.outputs.digest }}
           ASSETS: ${{ needs.prepare.outputs.assets }}
+          FEED_DIGEST: ${{ needs.prepare.outputs.feed }}
         run: node .github/release/release.mjs publish
 
   announce:

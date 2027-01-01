@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
 	activeWorker,
@@ -8,8 +9,11 @@ import {
 	filterFeed,
 	homepageFeed,
 	production,
+	releaseNotes,
+	stageDraft,
 	validateCandidate,
 	validateDraft,
+	validateRelease,
 	verifyAssets,
 	version
 } from './checks.mjs';
@@ -17,10 +21,47 @@ import {
 const sha = 'a'.repeat(40);
 const tag = 'v0.26.0';
 const previous = { tag_name: 'v0.9.0' };
-const draft = { draft: true, tag_name: tag, body: 'Änderungen', target_commitish: sha };
+const draft = { draft: true, name: tag, tag_name: tag, body: 'Änderungen', target_commitish: sha };
+
+test('the release PR includes reviewed notes for the package version', () => {
+	const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+	const current = JSON.parse(read('../../app/package.json')).version;
+	releaseNotes(read('./notes.md'), `v${current}`);
+	assert.equal(releaseNotes(`# ${tag}\r\n\r\nÄnderungen\r\n`, tag), draft.body);
+	assert.throws(() => releaseNotes('# v0.25.0\n\nOld notes', tag));
+	assert.throws(() => releaseNotes(`# ${tag}\n\n<!-- TODO -->`, tag));
+	assert.throws(() => releaseNotes(read('../RELEASE_TEMPLATE.md').replace('vX.Y.Z', tag), tag));
+});
+
+test('a publication retry checks the public release against the reviewed commit and text', () => {
+	const published = { ...draft, draft: false, body: 'Erste Zeile\r\nZweite Zeile' };
+	const notes = 'Erste Zeile\nZweite Zeile';
+	validateRelease(published, tag, sha, notes);
+	for (const change of [{ body: 'Edited' }, { name: 'Other' }, { target_commitish: 'main' }]) {
+		assert.throws(() => validateRelease({ ...published, ...change }, tag, sha, notes));
+	}
+});
+
+test('create a pinned draft exactly once and only reuse that reviewed draft', () => {
+	const created = [];
+	const stage = (matches, latest = previous) =>
+		stageDraft(matches, latest, tag, sha, draft.body, (data) => {
+			created.push(data);
+			return { ...data, id: 123 };
+		});
+	const result = stage([]);
+	assert.deepEqual(created, [draft]);
+	assert.equal(stage([result]).id, 123);
+	assert.throws(() => stage([result, result]));
+	assert.throws(() => stage([{ ...result, draft: false }]));
+	assert.throws(() => stage([{ ...result, body: 'Edited in the UI' }]));
+	assert.throws(() => stage([{ ...result, target_commitish: 'main' }]));
+	assert.throws(() => stage([], { tag_name: tag }));
+	assert.equal(created.length, 1);
+});
 
 test('only a reviewed draft for a newer stable version on the selected commit is eligible', () => {
-	validateDraft(draft, previous, tag, sha);
+	validateDraft(draft, previous, tag, sha, draft.body);
 	for (const change of [
 		{ draft: false },
 		{ target_commitish: 'main' },
@@ -28,9 +69,9 @@ test('only a reviewed draft for a newer stable version on the selected commit is
 		{ body: ' ' },
 		{ tag_name: 'v0.27.0' }
 	])
-		assert.throws(() => validateDraft({ ...draft, ...change }, previous, tag, sha));
+		assert.throws(() => validateDraft({ ...draft, ...change }, previous, tag, sha, draft.body));
 	for (const newer of [tag, 'v1.0.0', 'v0.26.1']) {
-		assert.throws(() => validateDraft(draft, { tag_name: newer }, tag, sha));
+		assert.throws(() => validateDraft(draft, { tag_name: newer }, tag, sha, draft.body));
 	}
 	for (const invalid of ['0.26.0', 'v0.26.0-rc', 'v0.26.00', 'v0.26.0\nTAG=main']) {
 		assert.throws(() => version(invalid));
@@ -74,6 +115,7 @@ test('an absent, incomplete or changed release asset blocks publication', () => 
 	const sums = { 'archive.tar.gz': 'sha256:abc' };
 	const asset = { name: 'archive.tar.gz', state: 'uploaded', digest: 'sha256:abc' };
 	verifyAssets({ assets: [asset] }, sums);
+	assert.throws(() => verifyAssets({ assets: [asset, { ...asset, name: 'other' }] }, sums));
 	for (const assets of [[], [{ ...asset, state: 'new' }], [{ ...asset, digest: 'sha256:other' }]]) {
 		assert.throws(() => verifyAssets({ assets }, sums));
 	}

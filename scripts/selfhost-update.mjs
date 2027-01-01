@@ -107,13 +107,29 @@ export function releaseFromLocation(location) {
 	return /\/releases\/tag\/(v\d+\.\d+\.\d+)$/.exec(location ?? '')?.[1];
 }
 
-/** The newest published release, asked of GitHub's web page, which needs no token. */
-async function latestRelease() {
-	const response = await fetch(`${RELEASES}/latest`, { method: 'HEAD', redirect: 'manual' });
+// A manual GitHub publication can point "latest" at a tag without a delivery.
+// Check the versioned feed before fetching code or changing the self-hosted copy.
+export async function latestRelease(request = fetch) {
+	const response = await request(`${RELEASES}/latest`, {
+		method: 'HEAD',
+		redirect: 'manual',
+		signal: AbortSignal.timeout(15_000)
+	});
 	if (response.status < 300 || response.status >= 400) {
 		throw new Error(`${RELEASES}/latest answered ${response.status}.`);
 	}
-	return releaseFromLocation(response.headers.get('location'));
+	const tag = releaseFromLocation(response.headers.get('location'));
+	if (!tag) throw new Error('mietkartei.de has no release to update to.');
+	const feed = await request(`${RELEASES}/download/${tag}/releases.json`, {
+		headers: { accept: 'application/json' },
+		signal: AbortSignal.timeout(15_000)
+	});
+	if (!feed.ok || (await feed.json()).releases?.[0]?.version !== tag.slice(1)) {
+		throw new Error(
+			`The update feed for ${tag} is missing or does not match. Leaving this copy unchanged.`
+		);
+	}
+	return tag;
 }
 
 /**
@@ -142,7 +158,6 @@ function git(...args) {
 
 async function update() {
 	const release = await latestRelease();
-	if (!release) throw new Error('mietkartei.de has no release to update to.');
 	git('fetch', '-q', '--depth', '1', UPSTREAM, `refs/tags/${release}`);
 	const upstream = git('rev-parse', 'FETCH_HEAD^{commit}').trim();
 	const ahead = migrationsAhead(migrationFiles('HEAD'), migrationFiles(upstream));

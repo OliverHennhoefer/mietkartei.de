@@ -20,10 +20,12 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `workflows/verification.yml`            | Proves financial rules with Z3 and checks TypeScript examples against the same rules         |
 | `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
 | `workflows/scorecard.yml`               | Rates the repository's security practices with OpenSSF Scorecard                            |
-| `workflows/release.yml`                 | Promotes a tested App build, publishes the draft and refreshes the update feed              |
+| `workflows/release.yml`                 | Stages a draft, promotes the tested build, publishes and refreshes the update feed          |
+| `workflows/release-audit.yml`           | Reports manual release publications without access to deployments                         |
 | `release/action.yml`                    | Installs Node.js and the locked Wrangler SDK for release checks                            |
 | `release/checks.mjs`                    | Verifies the candidate, Cloudflare deployment, update feeds and image digests               |
 | `release/checks.test.mjs`               | Regression tests for release checks and update feeds                                       |
+| `release/notes.md`                      | Reviewed German release notes for the current package version                              |
 | `release/release.mjs`                   | Checks and promotes the candidate and filters the update feed                              |
 | `workflows/municipalities.yml`          | Monthly update of the bundled Gemeinde table from Destatis                                  |
 | `workflows/registry-cleanup.yml`        | Weekly deletion of stale image versions in GHCR                                             |
@@ -94,7 +96,7 @@ After relevant changes on `main`, the workflow deploys the homepage and the docu
 
 ## Protecting the default branch
 
-Pull requests are required for `main`, including for administrators. With the current single maintainer, no additional approval is required. Before merging, the checks "Check websites" and "App checks" must pass against the current state of `main`, and all review conversations must be resolved. GitHub Actions is set as the source of both required checks. Direct pushes, force pushes and deleting `main` stay blocked.
+Require pull requests for `main`, including for administrators. With the current single maintainer, no additional approval is required. Require **Check websites** and **App checks** from GitHub Actions against the current state of `main` and resolve all review conversations. Check the actual required contexts with `gh api repos/OliverHennhoefer/mietkartei.de/branches/main --jq '.protection.required_status_checks.checks'`. Keep direct pushes, force pushes and deletion of `main` blocked.
 
 Both required checks run on every pull request without a path filter, so contributions that change neither the websites nor the app are not blocked by a missing status. "App checks" in [app.yml](workflows/app.yml) always requires both [financial verification](../verification/README.md) jobs to pass, and also requires static checks, unit tests with coverage, both Node and Cloudflare browser test groups and the Docker checks to pass. It accepts skipped app jobs only after change detection confirms that a pull request leaves the app unchanged. Add each new required job to its `needs` and check the dependencies of rehearsal, demo deployment and publication.
 
@@ -109,29 +111,42 @@ Release notes are aimed at users and self-hosters and are therefore written in G
 1. Review the changes planned for the release and their state on the default branch.
 2. Label the pull requests accordingly. In particular, mark breaking changes and security fixes.
 3. In [CHANGELOG.md](../CHANGELOG.md), rename the "Unveröffentlicht" section to the new version with today's date (`## [1.0.0] - 2026-11-01`), start a new empty "Unveröffentlicht" section above it and update the comparison links at the bottom. Pick the number by [semantic versioning](https://semver.org/lang/de/): major for breaking changes to the REST API, the export format or self-hosting steps, minor for new features, patch for fixes.
-4. Set `version` in [app/package.json](../app/package.json) (and `npm install` for the lockfile) to the new version without the leading `v`, and merge that change. The app shows it at the bottom of its sidebar, linked to the releases.
-5. Wait for the whole **App** run on the merged commit, including the demo, image publication and any rehearsal. Try the changes on `demo.mietkartei.de`. Review German notes using the [release template](RELEASE_TEMPLATE.md). Credit contributors, including suggestions and examples. Include required upgrade steps and limitations. Update [SECURITY.md](../SECURITY.md) if needed.
-6. Save a draft pinned to that full commit SHA. Leave publication to **Release**. From a current checkout of the merged commit with reviewed notes in `notes.md`, run
+4. Set `version` in [app/package.json](../app/package.json) and update the lockfile with `npm install` in `app/`. Use the version without the leading `v`.
+5. In the same PR, replace [the release notes](release/notes.md). The first line must be `# vX.Y.Z` with the new version. GitHub receives the rest as the release description. Use the [template](RELEASE_TEMPLATE.md) to review the German notes. Credit contributors, including suggestions and examples. Include upgrade steps, limitations and any changes to [SECURITY.md](../SECURITY.md).
+6. Merge the reviewed PR. Wait for the whole **App** run on the merged commit, including the demo, image publication and any rehearsal. Try the changes on `demo.mietkartei.de`.
+7. Open **Actions → Release → Run workflow**, select `main` and enter `vX.Y.Z`. Alternatively, from the merged commit run
 
    ```sh
    tag="v$(node -p "require('./app/package.json').version")"
-   gh release create "$tag" --draft --target "$(git rev-parse HEAD)" --title "$tag" --notes-file notes.md
    gh workflow run release.yml --ref main -f tag="$tag"
    ```
 
-7. Follow **Actions → Release** through **Publish verified self-hosted update**. A draft, a tag or clicking Publish on GitHub starts no deployment. Never publish the draft by hand.
+8. Follow the run through **Publish verified self-hosted update**. The workflow creates the pinned draft after verifying the build. A retry reuses it only if the commit and reviewed text match. Never create a tag or click **Publish release** by hand.
 
-[Release](workflows/release.yml) accepts a newer version and a successful same-repository **App** run on that exact `main` commit. It stages the source archive, `SHA256SUMS`, signed archive provenance and `releases.json` in the draft and checks all four SHA-256 digests against GitHub. The provenance identifies the tested commit on `main`. The release tag must resolve to that commit. Check the bundle offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`.
+[Release](workflows/release.yml) accepts a newer version and a successful same-repository **App** run on that exact `main` commit. It stages the source archive, `SHA256SUMS` and signed archive provenance in the draft and verifies their digests. The prepared `releases.json` stays in a separate Actions artifact until promotion. Publishing the draft early cannot expose the update feed through GitHub Releases. The provenance identifies the tested commit on `main`. The release tag must resolve to that commit. Check the bundle offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`.
 
-After [rehearsal and deployment](DEPLOYMENT.md#deploying-the-app), Release moves the version, minor and finally `stable` tags to the tested image by digest. Before promotion and again before publication it checks the active Worker version, traffic allocation, database response and sign-in form, including on retries. The public registry must serve the expected digest and commit before Release publishes the draft as latest. This makes its update feed available to self-hosted instances at the same time. Release uses the app’s download client to fetch the public asset anonymously and compares its digest with the draft. It then calls **Websites** directly to update and check the homepage copy for older installations.
+After [rehearsal and deployment](DEPLOYMENT.md#deploying-the-app), Release moves the version, minor and finally `stable` tags to the tested image by digest. Before promotion and again before publication it checks the active Worker version, traffic allocation, database response and sign-in form, including on retries. Once the public registry serves the expected digest and commit, Release checks the saved feed against its original SHA-256, attaches it, verifies all four assets and publishes the draft as latest. Release uses the app’s download client to fetch the public asset anonymously and compares its digest with the draft. It then calls **Websites** directly to update and check the homepage copy for older installations.
 
 ### Release failures and recovery
 
 Checks run during builds and releases. There is no scheduled release monitor or automatic incident issue. For notifications about failed runs you started, enable **Settings → Notifications → Actions → Only notify for failed workflows** in your GitHub account. Check the run directly for cancellations. These checks do not detect outages between releases.
 
 - Open the failed job and the run summary. Fix the cause and use **Re-run failed jobs** on the same run. This preserves the candidate and resumes at the failed job. A failed homepage deployment after publication only needs that job. If the anonymous download failed, check the published asset and retry **Publish the verified draft**. The retry verifies the same publication without publishing again. **Websites** on `main` can also refresh the homepage copy.
+- If an interrupted upload leaves a zero-byte `releases.json` in GitHub's `starter` state, confirm the release is still the pinned draft and remove only that empty placeholder before retrying the failed job. Leave uploaded files intact.
 - If the candidate expired (14 days), run **App** on `main` again before starting a new release. If `main` moved before migration, review and pin a new draft to the current tested commit. Never reuse a published version or replace a versioned image with a different digest.
 - Cloudflare, GHCR and GitHub change in sequence. Check which steps completed before intervening. A later failure can leave production or `stable` ahead of GitHub. Prefer completing the same run. For data problems follow [migration recovery](MIGRATIONS.md). Restoring D1 automatically could discard newer writes.
+
+### Accidental publication
+
+[Detect manual releases](workflows/release-audit.yml) reports a stable publication made from the UI or with a personal token. It has no deployment access and never changes a release. GitHub [suppresses events from the workflow token](https://docs.github.com/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow), including the normal publication. This alert runs after publication and relies on the workflow being present on the released ref. The Cloudflare **Update** workflow also checks the versioned feed before fetching a release into a self-hosted copy.
+
+1. Check for an active or failed **Release** run first. Compare the release ID, tag commit, current `main`, deployed version, Docker digests and attached files. Keep the tag and any distributed artifacts intact.
+2. Only for a mutable, empty release with no versioned image, no deployment and no run in progress, verify that the tag points to the successful **App** commit at the tip of `main`. Save the metadata and confirm the notes match the reviewed file. Restore that same release ID to a draft with `draft=true` and `target_commitish` set to the full commit SHA. Check the returned draft, notes and tag, and confirm the previous verified version is latest before starting **Release**.
+3. If any condition differs, stop and investigate the partial publication. Never move a public tag or overwrite a distributed artifact. After recovery, check the anonymous download with the app client and compare its SHA-256 digest with the release asset.
+
+### Repository protections
+
+Require **App checks** as well as **Check websites** on `main`. To restrict creation of `refs/tags/v*`, use a dedicated GitHub App limited to this repository with contents write access. Keep its credentials in a protected environment available only to the release publisher on `main`. Test the publisher's tag creation and denial for manual creation before enforcing the rule. Switching the publisher to an App token also requires distinguishing that installation in the publication alert because its events trigger workflows. A tag rule alone cannot prevent releases for existing tags. Enable immutable releases only after testing the publishing and recovery paths.
 
 The repository only allows actions pinned to a full commit SHA. That rules out the SLSA generator of slsa-framework, which has to be referenced by tag, so the provenance comes from `actions/attest-build-provenance` like the image's.
 
