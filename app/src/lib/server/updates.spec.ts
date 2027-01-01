@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RELEASE_FEED_URL } from '../release-feed';
 import type { Database } from './db';
 import { updateChecks } from './db/schema';
 import { testDatabase } from './testing';
@@ -79,13 +80,59 @@ describe('updateCheckEnabled', () => {
 });
 
 describe('fetchReleases', () => {
-	it('disallows redirects, parses valid feeds and sanitizes network, stream, HTTP, JSON and size errors', async () => {
+	it('fetches the latest public GitHub asset without sending account data', async () => {
+		const versioned =
+			'https://github.com/OliverHennhoefer/mietkartei.de/releases/download/v0.15.0/releases.json';
+		const asset = 'https://release-assets.githubusercontent.com/file?signature=test';
+		const fetcher = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(Response.redirect(versioned))
+			.mockResolvedValueOnce(Response.redirect(asset))
+			.mockResolvedValueOnce(jsonResponse(sampleFeed));
+		const releases = await fetchReleases(RELEASE_FEED_URL, fetcher);
+		expect(releases[0].version).toBe('0.15.0');
+		expect(fetcher.mock.calls.map(([url]) => url)).toEqual([RELEASE_FEED_URL, versioned, asset]);
+		expect(fetcher.mock.calls.map(([, options]) => options?.redirect)).toEqual([
+			'manual',
+			'manual',
+			'manual'
+		]);
+		expect(fetcher.mock.calls[2][1]?.headers).toEqual({ accept: 'application/json' });
+	});
+
+	it('rejects redirects outside the official release and asset hosts', async () => {
+		for (const url of [
+			'https://github.com/another/project/releases/download/v1.0.0/releases.json',
+			'https://release-assets.githubusercontent.com.example.org/file',
+			'http://release-assets.githubusercontent.com/file',
+			'https://user@release-assets.githubusercontent.com/file',
+			'http://localhost/'
+		]) {
+			const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.redirect(url));
+			await expect(fetchReleases(RELEASE_FEED_URL, fetcher)).rejects.toThrow('nicht geladen');
+			expect(fetcher).toHaveBeenCalledTimes(1);
+		}
+	});
+
+	it('never follows a redirect from a custom feed or a signed download', async () => {
+		const asset = 'https://release-assets.githubusercontent.com/file?signature=test';
+		for (const url of ['https://custom.example/releases.json', RELEASE_FEED_URL]) {
+			const fetcher = vi.fn<typeof fetch>();
+			if (url === RELEASE_FEED_URL) fetcher.mockResolvedValueOnce(Response.redirect(asset));
+			fetcher.mockResolvedValueOnce(Response.redirect('https://unexpected.example'));
+			await expect(fetchReleases(url, fetcher)).rejects.toThrow('Status 302');
+			expect(fetcher).toHaveBeenCalledTimes(url === RELEASE_FEED_URL ? 2 : 1);
+			expect(fetcher.mock.calls.every(([, options]) => options?.redirect === 'manual')).toBe(true);
+		}
+	});
+
+	it('parses valid feeds and sanitizes network, stream, HTTP, JSON and size errors', async () => {
 		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(sampleFeed));
 		const releases = await fetchReleases('https://releases.example/releases.json', fetcher);
 		expect(releases.map((r) => r.version)).toEqual(['0.15.0', '0.14.0', '0.13.1']);
 		expect(fetcher).toHaveBeenCalledWith(
 			'https://releases.example/releases.json',
-			expect.objectContaining({ redirect: 'error' })
+			expect.objectContaining({ redirect: 'manual' })
 		);
 
 		await expect(fetchReleases('not a url', fetcher)).rejects.toThrow('ungültig');

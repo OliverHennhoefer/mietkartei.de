@@ -173,7 +173,11 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 
 ## Hinweise auf neue Versionen
 
-Einmal am Tag – und jederzeit per Klick unter **Einstellungen → Updates** – prüft eine selbst gehostete Installation (mit Docker oder bei Cloudflare) anhand von `https://mietkartei.de/releases.json`, ob neue stabile Versionen erschienen sind. Der Hinweis erscheint erst, wenn die Version auf GitHub veröffentlicht ist und das passende Docker-Image unter `stable` bereitsteht. Dabei werden keine Konto- oder Nutzerdaten übertragen. Liegen neuere Versionen vor, sehen Kontoinhaber (Vermieter) an der Versionsnummer unten in der Seitenleiste die Anzahl der verpassten Releases (ab zehn als `9+`), und unter **Einstellungen → Updates** stehen die deutschen Versionshinweise samt Anleitung zum Aktualisieren. Mit `UPDATE_CHECK_URL=off` schaltest du die Abfrage ab; die Änderungen bis zur installierten Version bleiben dort weiter lesbar.
+Wenn du mietkartei mit Docker oder bei Cloudflare selbst hostest, prüft die App einmal am Tag, ob eine neue stabile Version erschienen ist. Unter **Einstellungen → Updates** kannst du die Prüfung jederzeit selbst starten. Du siehst nur Versionen, die auf GitHub veröffentlicht sind und für die das Docker-Image bereitsteht. Die Zahl neben der Versionsnummer unten in der Seitenleiste zeigt Kontoinhabern, wie viele Updates fehlen (ab zehn als `9+`). Unter **Einstellungen → Updates** findest du die Änderungen und die Anleitung zum Aktualisieren.
+
+Die App fragt dazu `https://mietkartei.de/releases.json` ab. Sie sendet keine Konto- oder Mieterdaten.
+
+Mit `UPDATE_CHECK_URL=off` schaltest du die Prüfung ab. Die Änderungen bis zur installierten Version bleiben lesbar. Wenn du eine eigene Adresse einträgst, muss sie die Datei ohne Weiterleitung ausliefern.
 
 ## Paperless-ngx
 

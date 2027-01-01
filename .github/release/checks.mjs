@@ -1,4 +1,4 @@
-// Shared by the release, homepage and independent scheduled checks. No application dependencies.
+// Release and homepage checks. Only the live service probes need Wrangler.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -8,7 +8,6 @@ const repository = 'OliverHennhoefer/mietkartei.de';
 const packageName = 'oliverhennhoefer/mietkartei';
 export const image = `ghcr.io/${packageName}`;
 const app = 'https://app.mietkartei.de';
-const feed = 'https://mietkartei.de/releases.json';
 
 export function gh(...args) {
 	return execFileSync('gh', args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
@@ -83,46 +82,59 @@ async function get(url, headers) {
 	return res;
 }
 
-export function oldestActive(runs) {
-	// GitHub lists runs newest first. A newly queued run must not reset the deadline.
-	return runs.findLast((run) => run.status !== 'completed');
-}
-
-export function matchesPublication(run, latest, sha) {
-	const number = version(latest.tag_name);
-	const files = [`mietkartei-${number}.tar.gz`, `mietkartei-${number}.intoto.jsonl`, 'SHA256SUMS'];
-	return (
-		run.head_sha === sha &&
-		run.display_title === `Release ${latest.tag_name}` &&
-		files.every((name) =>
-			latest.assets.some(
-				(a) => a.name === name && a.state === 'uploaded' && /^sha256:[a-f0-9]{64}$/.test(a.digest)
-			)
-		)
+// Deployments are newest first, as in wrangler deployments status. Check the version
+// returned by this deployment, including when promotion or publication is retried.
+export async function activeWorker(expected) {
+	const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env;
+	assert.ok(account && token, 'Missing Cloudflare credentials');
+	const base = `https://api.cloudflare.com/client/v4/accounts/${account}/workers`;
+	const headers = { authorization: `Bearer ${token}` };
+	const deployments = await (await get(`${base}/scripts/mietkartei-app/deployments`, headers)).json();
+	const versions = deployments.result?.deployments?.[0]?.versions;
+	assert.ok(
+		deployments.success && versions?.length === 1 && versions[0].percentage === 100,
+		'Expected one live production Worker version with 100% of traffic'
 	);
+	const id = versions[0].version_id;
+	assert.ok(id, 'Missing Worker version ID');
+	if (expected !== undefined) assert.equal(id, expected, 'The active Worker version has changed');
+	const url = `${base}/domains/records?service=mietkartei-app&environment=production`;
+	const domains = await (await get(url, headers)).json();
+	assert.ok(
+		domains.success && domains.result.some((d) => d.hostname === 'app.mietkartei.de' && d.enabled !== false),
+		'Production domain missing from mietkartei-app'
+	);
+	console.log(`mietkartei-app serves app.mietkartei.de at version ${id}`);
 }
 
-export function runState(run, now = Date.now()) {
-	if (run.status === 'completed') return run.conclusion;
-	const started = Date.parse(run.run_started_at ?? run.created_at);
-	return now - started > 45 * 60_000 ? 'seit über 45 Minuten ohne Abschluss' : 'pending';
+async function fromWorker(service, url) {
+	const res = await service.fetch(url, { redirect: 'manual' });
+	assert.equal(res.status, 200, `${url}: Worker returned HTTP ${res.status}`);
+	return res;
 }
 
-export async function production(tag, sha, beforeFirstRelease = false) {
-	const health = await (await get(`${app}/health?check=${Date.now()}`)).json();
+// Before migration, confirm that the binding reaches the live database. The old
+// sign-in page and feed may be the very things this release is meant to fix.
+export async function checkDatabase(service) {
+	const health = await (await fromWorker(service, `${app}/health`)).json();
 	assert.equal(health.status, 'ok');
-	// The production build predating this workflow only reports database health.
-	if (!beforeFirstRelease || 'revision' in health) {
-		assert.equal(health.version, version(tag), 'Unexpected production version');
-		assert.equal(health.revision, sha, 'Unexpected production commit');
-	}
-	const page = await (await get(`${app}/anmelden`)).text();
+	return health;
+}
+
+export async function production(service, { tag, sha }) {
+	const health = await checkDatabase(service);
+	assert.match(sha, /^[a-f0-9]{40}$/);
+	assert.equal(health.version, version(tag), 'Unexpected production version');
+	assert.equal(health.revision, sha, 'Unexpected production commit');
+	const page = await (await fromWorker(service, `${app}/anmelden`)).text();
 	assert.ok(page.includes('name="password"') && page.includes('Anmelden'), 'Sign-in form missing');
 }
 
-export async function checkFeed(tag) {
-	const data = await (await get(`${feed}?check=${Date.now()}`)).json();
-	assert.equal(data.releases[0]?.version, version(tag), 'Unexpected self-hosted update');
+export async function homepageFeed(service, tag) {
+	const response = await fromWorker(service, 'https://mietkartei.de/releases.json');
+	const data = await response.json();
+	assert.ok(data.releases?.[0]?.version, 'Empty update feed');
+	assert.equal(data.releases[0].version, version(tag), 'Unexpected homepage update');
 }
 
 export async function imageTags() {
@@ -140,6 +152,14 @@ export function filterFeed(data, releases, tags, latest) {
 	const entries = data.releases.filter((r) => published.has(`v${r.version}`) && tags.has(r.version));
 	assert.equal(entries[0]?.version, version(latest), 'Latest release missing from CHANGELOG.md or GHCR');
 	return { releases: entries };
+}
+
+// Stage the next version privately. Its feed is only published after its own image is stable.
+export function draftFeed(data, releases, tags, latest, tag) {
+	const [candidate, ...history] = data.releases;
+	assert.equal(candidate?.version, version(tag), 'The draft must be first in the changelog');
+	const previous = filterFeed({ releases: history }, releases, tags, latest);
+	return { releases: [candidate, ...previous.releases] };
 }
 
 export function docker(...args) {

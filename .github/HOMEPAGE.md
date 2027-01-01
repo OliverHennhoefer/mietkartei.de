@@ -87,6 +87,6 @@ Cloudflare serves the page as static assets of the Worker **mietkartei-de**. The
 
 The shared GitHub Actions workflow **Websites** automatically deploys relevant changes from the production branch `main` in the shared environment **production**, which the documentation uses as well. The [deployment guide](DEPLOYMENT.md) describes the setup and the replacement of the previous Cloudflare Git integration.
 
-The local build includes every dated changelog entry. Before deployment the workflow filters `releases.json` against published GitHub releases and GHCR tags. It checks that the newest release and `stable` have the same digest and build revision. **Release** calls this workflow for the homepage after publication.
+The local build includes every dated changelog entry. Before deployment the workflow filters `releases.json` against published GitHub releases and GHCR tags. It checks that the newest release and `stable` have the same digest and build revision. **Release** calls this workflow after publication and reads the feed through a temporary service binding to the deployed homepage Worker. Keep the homepage URL working for existing installations even after switching the default to the `releases.json` asset on GitHub.
 
 Use **Actions → Websites → Run workflow → Branch: main** for a manual deployment so that the feed is checked.

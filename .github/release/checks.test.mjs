@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+	activeWorker,
 	candidateRun,
-	checkFeed,
+	checkDatabase,
+	draftFeed,
 	filterFeed,
-	matchesPublication,
-	oldestActive,
+	homepageFeed,
 	production,
-	runState,
 	validateCandidate,
 	validateDraft,
 	verifyAssets,
@@ -99,50 +99,85 @@ test('the update feed drops unreleased entries and historical releases without i
 	assert.throws(() => filterFeed(data, releases, tags, tag));
 });
 
-test('an older live commit, broken login or stale update feed blocks success', async (t) => {
-	const health = { status: 'ok', version: '0.26.0', revision: sha };
+test('the private feed stages only the selected version above available published releases', () => {
+	const data = { releases: ['0.26.0', '0.25.0', '0.23.0'].map((version) => ({ version })) };
+	const releases = [draft, { tag_name: 'v0.25.0' }, { tag_name: 'v0.23.0' }];
+	const tags = new Set(['0.23.0']);
+	const feed = draftFeed(data, releases, tags, 'v0.23.0', tag);
+	assert.deepEqual(feed.releases, [data.releases[0], data.releases[2]]);
+	assert.throws(() => draftFeed(data, releases, tags, 'v0.23.0', 'v0.27.0'));
+	assert.throws(() => draftFeed(data, releases, tags, 'v0.25.0', tag));
+});
+
+test('preflight accepts the previous build, deployment requires the new commit and working sign-in', async () => {
+	const health = { status: 'ok' };
 	let page = '<h1>Anmelden</h1><input name="password">';
-	t.mock.method(globalThis, 'fetch', async (url) => {
-		if (url.includes('/health')) return Response.json(health);
-		if (url.includes('/anmelden')) return new Response(page);
-		return Response.json({ releases: [{ version: '0.25.0' }] });
-	});
-	await production(tag, sha);
-	await assert.rejects(production(tag, 'other'));
-	await assert.rejects(production('v0.27.0', sha));
-	await assert.rejects(checkFeed(tag));
+	const service = {
+		async fetch(url, options) {
+			assert.equal(options.redirect, 'manual');
+			if (url === 'https://app.mietkartei.de/health') return Response.json(health);
+			assert.equal(url, 'https://app.mietkartei.de/anmelden');
+			return new Response(page);
+		}
+	};
+	await checkDatabase(service);
+	await assert.rejects(production(service, { tag, sha }), /production version/);
+	Object.assign(health, { version: '0.26.0', revision: sha });
+	await production(service, { tag, sha });
+	await assert.rejects(production(service, { tag, sha: 'b'.repeat(40) }), /production commit/);
+	await assert.rejects(production(service, { tag: 'v0.27.0', sha }), /production version/);
 	page = '<h1>Anmelden</h1>';
-	await assert.rejects(production(tag, sha));
+	await checkDatabase(service);
+	await assert.rejects(production(service, { tag, sha }), /Sign-in/);
+	health.status = 'unhealthy';
+	await assert.rejects(checkDatabase(service), /unhealthy/);
+	await assert.rejects(production(service, { tag, sha }), /unhealthy/);
 });
 
-test('a slow run has a grace period, failures and cancellations surface immediately', () => {
-	const now = Date.now();
-	const running = { status: 'in_progress', run_started_at: new Date(now).toISOString() };
-	assert.equal(runState(running, now), 'pending');
-	assert.notEqual(runState(running, now + 46 * 60_000), 'pending');
-	for (const conclusion of ['failure', 'cancelled', 'timed_out', 'success']) {
-		assert.equal(runState({ status: 'completed', conclusion }), conclusion);
+test('a broken binding or outdated compatibility feed cannot pass the release checks', async () => {
+	for (const status of [302, 403, 500]) {
+		const blocked = { fetch: async () => new Response(null, { status }) };
+		await assert.rejects(checkDatabase(blocked), /Worker returned HTTP/);
+		await assert.rejects(homepageFeed(blocked, tag), /Worker returned HTTP/);
 	}
+	const service = { fetch: async () => Response.json({ releases: [{ version: '0.26.0' }] }) };
+	await homepageFeed(service, tag);
+	await assert.rejects(homepageFeed(service, 'v0.27.0'), /Unexpected homepage/);
 });
 
-test('another queued build cannot hide the oldest stalled run', () => {
-	const old = { status: 'in_progress', run_started_at: new Date(0).toISOString() };
-	const next = { status: 'queued', created_at: new Date().toISOString() };
-	const active = oldestActive([next, old, { status: 'completed' }]);
-	assert.equal(active, old);
-	assert.notEqual(runState(active), 'pending');
-});
-
-test('manual feed recovery requires the failed run’s tag, commit and complete published assets', () => {
-	const run = { head_sha: sha, display_title: `Release ${tag}`, conclusion: 'failure' };
-	const assets = ['mietkartei-0.26.0.tar.gz', 'mietkartei-0.26.0.intoto.jsonl', 'SHA256SUMS'].map((name) => ({
-		name,
-		state: 'uploaded',
-		digest: 'sha256:' + 'b'.repeat(64)
-	}));
-	const latest = { tag_name: tag, assets };
-	assert.ok(matchesPublication(run, latest, sha));
-	assert.ok(!matchesPublication(run, latest, 'other'));
-	assert.ok(!matchesPublication({ ...run, display_title: 'Release v0.27.0' }, latest, sha));
-	assert.ok(!matchesPublication(run, { ...latest, assets: assets.slice(1) }, sha));
+test('promotion requires the verified deployment serving the production domain at 100%', async (t) => {
+	const env = { ...process.env, CLOUDFLARE_ACCOUNT_ID: 'test', CLOUDFLARE_API_TOKEN: 'test-token' };
+	t.mock.property(process, 'env', env);
+	const live = { version_id: 'current', percentage: 100 };
+	const versions = [live];
+	const domain = { hostname: 'app.mietkartei.de', enabled: true };
+	t.mock.method(globalThis, 'fetch', async (url, options) => {
+		const base = 'https://api.cloudflare.com/client/v4/accounts/test/workers';
+		assert.equal(options.headers.authorization, 'Bearer test-token');
+		assert.equal(options.redirect, 'error');
+		if (url === base + '/scripts/mietkartei-app/deployments') {
+			return Response.json({
+				success: true,
+				result: { deployments: [{ versions }, { versions: [{ version_id: 'old', percentage: 100 }] }] }
+			});
+		}
+		assert.equal(url, base + '/domains/records?service=mietkartei-app&environment=production');
+		return Response.json({ success: true, result: [domain] });
+	});
+	await activeWorker();
+	await activeWorker('current');
+	await assert.rejects(activeWorker('old'), /has changed/);
+	live.percentage = 90;
+	await assert.rejects(activeWorker('current'), /100%/);
+	versions.push({ version_id: 'old', percentage: 10 });
+	await assert.rejects(activeWorker('current'), /100%/);
+	versions.pop();
+	live.percentage = 100;
+	domain.enabled = false;
+	await assert.rejects(activeWorker('current'), /domain missing/);
+	domain.enabled = true;
+	domain.hostname = 'demo.mietkartei.de';
+	await assert.rejects(activeWorker('current'), /domain missing/);
+	delete env.CLOUDFLARE_API_TOKEN;
+	await assert.rejects(activeWorker('current'), /credentials/);
 });

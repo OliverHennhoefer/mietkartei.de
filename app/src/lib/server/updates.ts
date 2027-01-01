@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { DEMO, HOSTED, UPDATE_CHECK_URL } from '$app/env/private';
 import bundledChangelog from '../../../../CHANGELOG.md?raw';
+import { requestReleaseFeed } from '../release-feed';
 import { readBytesLimited } from './limited-response';
 import {
 	compareVersions,
@@ -16,8 +17,8 @@ import { updateChecks } from './db/schema';
 import { currentInstallation, type Installation } from './feedback';
 
 // Checks for newer stable releases of mietkartei on self-hosted instances (Docker and Cloudflare
-// self-hosting). Fetches the static JSON feed generated from CHANGELOG.md (UPDATE_CHECK_URL, by
-// default https://mietkartei.de/releases.json) once a day via /api/jobs and on demand under
+// self-hosting). Fetches the static JSON feed generated from CHANGELOG.md (UPDATE_CHECK_URL)
+// once a day via /api/jobs and on demand under
 // Einstellungen → Updates. Sends no account or user data. Never runs on app.mietkartei.de
 // (HOSTED=true), the demo (DEMO=true) or with UPDATE_CHECK_URL=off.
 
@@ -117,7 +118,7 @@ async function readTextLimited(response: Response, maxBytes: number): Promise<st
 	return new TextDecoder().decode(bytes);
 }
 
-/** Downloads and validates the release feed from `url` without following redirects. */
+/** Downloads and validates the release feed from the official release or a configured URL. */
 export async function fetchReleases(
 	url = UPDATE_CHECK_URL,
 	fetcher: typeof fetch = fetch
@@ -134,12 +135,11 @@ export async function fetchReleases(
 
 	let response: Response;
 	try {
-		response = await fetcher(parsedUrl.toString(), {
-			method: 'GET',
-			headers: { accept: 'application/json' },
-			redirect: 'error',
-			signal: AbortSignal.timeout(TIMEOUT_MS)
-		});
+		response = await requestReleaseFeed(
+			parsedUrl.toString(),
+			fetcher,
+			AbortSignal.timeout(TIMEOUT_MS)
+		);
 	} catch (cause) {
 		throw new Error('Die Versionsliste konnte nicht geladen werden.', { cause });
 	}

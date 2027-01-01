@@ -1,0 +1,10 @@
+// Used only by Wrangler's authenticated remote bindings during a release. Never deployed.
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "mietkartei-release-check",
+	"compatibility_date": "2026-10-01",
+	"services": [
+		{ "binding": "APP", "service": "mietkartei-app", "remote": true },
+		{ "binding": "HOMEPAGE", "service": "mietkartei-de", "remote": true }
+	]
+}
