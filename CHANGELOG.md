@@ -10,6 +10,8 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+## [0.26.2] - 2027-01-01
+
 ### Geändert
 
 - Wenn du selbst hostest, lädt mietkartei die Versionsliste für die **Update-Prüfung** jetzt direkt vom neuesten GitHub-Release. So kann der Bot-Schutz der Website die Abfrage nicht unterbrechen. Falls du ausgehende Verbindungen einschränkst, erlaube dafür `github.com` und `release-assets.githubusercontent.com`. Eine eigene Adresse und `UPDATE_CHECK_URL=off` gelten weiter.
@@ -599,7 +601,8 @@ Erste öffentliche Version. Sie enthält:
 - Betrieb gehostet unter app.mietkartei.de oder selbst als Docker-Container.
 - Selbst betreiben im eigenen Cloudflare-Konto ohne eigene Domain: eingerichtet über „Deploy to Cloudflare“, die erste Registrierung mit einem selbst gewählten Einrichtungscode, Updates per Klick in GitHub.
 
-[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.1...HEAD
+[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.24.0...v0.25.0
