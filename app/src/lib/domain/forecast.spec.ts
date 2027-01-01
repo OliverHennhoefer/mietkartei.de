@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { forecast, type ForecastInput, type ForecastLease } from './forecast';
+import { forecast, projectSettlement, type ForecastInput, type ForecastLease } from './forecast';
 import type { HistoryChange } from './index-rent';
 
 // Today is 15.03.2026. Three leases in one house: a fixed rent unchanged since 2023, a Staffel
 // with a step in August 2026, an Indexmiete with a reference of 100 and the index now at 110.
 
 const today = '2026-03-15';
+const period = { start: '2025-01-01', end: '2025-12-31' };
+const statement = {
+	leaseId: 'fest',
+	periodEnd: period.end,
+	balance: 520_00,
+	result: {
+		period,
+		occupancy: { ...period, days: 365 },
+		lines: [
+			{ heating: false, betrkvItem: 1, amount: 1800_00 },
+			{ heating: true, betrkvItem: 4, amount: 1120_00 }
+		]
+	}
+};
 
 function change(validFrom: string, baseRent: number, extra: Partial<HistoryChange> = {}) {
 	return {
@@ -71,10 +85,7 @@ function input(overrides: Partial<ForecastInput> = {}): ForecastInput {
 			{ date: '2026-02-10', amount: 1200_00, category: 'operating_costs', propertyId: 'haus' },
 			{ date: '2026-03-01', amount: 9999_00, category: 'maintenance', propertyId: 'haus' }
 		],
-		statements: [
-			// 2.920 € of costs over 2025; the prepayments today make 2.400 € a year.
-			{ leaseId: 'fest', periodEnd: '2025-12-31', costs: 2920_00, days: 365, balance: 520_00 }
-		],
+		statements: [statement],
 		...overrides
 	};
 }
@@ -169,6 +180,25 @@ describe('forecast', () => {
 		});
 	});
 
+	it('withholds partial estimates without a split and updates a preview without altering the statement', () => {
+		const result = {
+			period,
+			occupancy: { start: '2025-01-01', end: '2025-04-30', days: 120 },
+			lines: [{ heating: true, betrkvItem: 4, amount: 636_00 }]
+		};
+		const data = input({ statements: [{ ...statement, result }] });
+		const [row] = forecast(data, { propertyId: null }).settlements;
+		expect(row).toMatchObject({ balance: null, yearlyCosts: null, suggestedPrepayment: null });
+		expect(row.warning).toContain('Verbrauchsanteil');
+		expect(projectSettlement(row, { consumption: 636_00, priceChange: 120_00 })).toMatchObject({
+			yearlyCosts: 1320_00,
+			balance: -1080_00,
+			suggestedPrepayment: 110_00
+		});
+		expect(projectSettlement(row).balance).toBeNull();
+		expect(result.lines[0].amount).toBe(636_00);
+	});
+
 	it('prorates an index increase in the month the lease ends', () => {
 		const data = input();
 		const leases = data.leases.map((row) =>
@@ -198,13 +228,35 @@ describe('forecast', () => {
 		expect(increases[0]).toMatchObject({ kind: 'comparative', increase: 100_00 });
 	});
 
-	it('leaves a flat rate out of the prepayments a statement counts', () => {
+	it.each(['flat', 'tenant_contract'] as const)('leaves heating out of a %s lease', (model) => {
 		const data = input();
 		const leases = data.leases.map((row) =>
-			row.id === 'fest' ? { ...row, heatingCostModel: 'flat' as const } : row
+			row.id === 'fest' ? { ...row, heatingCostModel: model } : row
 		);
 		const [estimate] = forecast({ ...data, leases }, { propertyId: null }).settlements;
-		expect(estimate).toMatchObject({ currentPrepayment: 150_00, yearlyPrepayments: 1800_00 });
+		expect(estimate).toMatchObject({
+			currentPrepayment: 150_00,
+			yearlyPrepayments: 1800_00,
+			yearlyCosts: 1800_00
+		});
+	});
+
+	it('requires heating lines when the tenant is paying an advance for heating', () => {
+		const operating = { ...statement.result, lines: statement.result.lines.slice(0, 1) };
+		const estimate = (advance: number) =>
+			forecast(
+				input({
+					leases: [
+						lease('fest', {
+							changes: [change('2023-01-01', 1000_00, { heatingCostPrepayment: advance })]
+						})
+					],
+					statements: [{ ...statement, result: operating }]
+				}),
+				{ propertyId: null }
+			).settlements[0];
+		expect(estimate(0).yearlyCosts).toBe(1800_00);
+		expect(estimate(50_00).yearlyCosts).toBeNull();
 	});
 
 	it('leaves out what does not apply: a pending index change, a business lease, ended and coming leases', () => {
@@ -230,8 +282,8 @@ describe('forecast', () => {
 					})
 				],
 				statements: [
-					{ leaseId: 'alt', periodEnd: '2025-12-31', costs: 2400_00, days: 365, balance: 0 },
-					{ leaseId: 'neu', periodEnd: '2025-12-31', costs: 2400_00, days: 365, balance: 0 }
+					{ ...statement, leaseId: 'alt' },
+					{ ...statement, leaseId: 'neu' }
 				]
 			},
 			{ propertyId: null }

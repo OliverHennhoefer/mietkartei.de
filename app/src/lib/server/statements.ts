@@ -692,6 +692,7 @@ export async function listPropertiesForStatements(
 
 export type LeaseResultRow = {
 	leaseId: string;
+	heatingCostModel?: StatementLease['heatingCostModel'];
 	balance: number;
 	deliveredOn: IsoDate | null;
 	/**
@@ -1269,7 +1270,7 @@ async function viewResult(
 		db
 			.select({
 				entry: statementResults,
-				lease: { id: leases.id, endDate: leases.endDate }
+				lease: { id: leases.id, endDate: leases.endDate, heatingCostModel: leases.heatingCostModel }
 			})
 			.from(statementResults)
 			.leftJoin(
@@ -1292,6 +1293,7 @@ async function viewResult(
 		const claim = (frozen.posted ?? frozen.balance) + adjustment;
 		return {
 			leaseId: entry.leaseId,
+			heatingCostModel: lease?.heatingCostModel,
 			balance: entry.balance,
 			deliveredOn: entry.deliveredOn,
 			dueDate: claimDueDate(frozen, entry.deliveredOn, claim),

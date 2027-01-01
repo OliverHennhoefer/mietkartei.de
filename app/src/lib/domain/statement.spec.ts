@@ -1668,8 +1668,14 @@ describe('helpers', () => {
 		// 1.255,88 € / 12 = 104,656… → 104,66 €. Not 2.294,33 / 12 = 191,19 € into one field.
 		expect(suggestedPrepayments(byLease['l-eg'])).toEqual({ operating: 8654, heating: 10466 });
 		// OG B, 184 days: operating 209,84 + 67,27 + 151,23 = 428,34 € × 365 / 184 / 12 = 70,808… →
-		// 70,81 €; heating 517,63 € × 365 / 184 / 12 = 85,568… → 85,57 €.
-		expect(suggestedPrepayments(byLease['l-og-b'])).toEqual({ operating: 7081, heating: 8557 });
+		// 70,81 €; July to December account for 417‰ of space heating. The actual consumption
+		// share is 366,54 €, not 70 % of 517,63 €. (366,54 / 0.417 + 151,09 × 365 / 184) / 12.
+		const b = byLease['l-og-b'];
+		expect(b.lines.find((line) => line.heating)?.heatingSplit).toEqual({
+			consumption: 36654,
+			hotWater: 0
+		});
+		expect(suggestedPrepayments(b)).toEqual({ operating: 7081, heating: 9823 });
 		// Without heating lines (a Heizkostenpauschale) the heating prepayment is left alone.
 		const flat = { ...byLease['l-eg'], lines: byLease['l-eg'].lines.filter((l) => !l.heating) };
 		expect(suggestedPrepayments(flat)).toEqual({ operating: 8654, heating: null });

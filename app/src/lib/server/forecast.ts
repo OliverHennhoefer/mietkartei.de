@@ -66,8 +66,7 @@ export async function loadForecast(
 		return {
 			leaseId: row.leaseId,
 			periodEnd: row.periodEnd,
-			costs: result.costsTotal,
-			days: result.occupancy.days,
+			result,
 			balance: row.balance
 		};
 	});

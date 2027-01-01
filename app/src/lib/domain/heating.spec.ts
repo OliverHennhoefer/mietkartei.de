@@ -167,6 +167,9 @@ describe('connected systems', () => {
 		const data = input();
 		data.leases[0].letterLanguage = 'en';
 		const [bilingual, german] = computeStatement(data).leases;
+		// The forecast uses the actual 80% of 525 € and 20% of 125 € plus 62,50 € for water.
+		expect(bilingual.lines[0].heatingSplit).toEqual({ consumption: 42000, hotWater: 8750 });
+		expect(german.lines[0].heatingSplit).toEqual({ consumption: 10500, hotWater: 16250 });
 		const letter = statementLetter(JSON.parse(JSON.stringify(bilingual)));
 		const original = JSON.stringify(letter.blocks);
 		const translated = JSON.stringify(letter.appendices![1].blocks);

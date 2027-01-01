@@ -18,7 +18,9 @@ beforeEach(async () => {
 	leaseId = await seedLease(db, 'a', unit.unitId, { startDate: '2024-01-01' });
 });
 
-async function statement(version: number, costs: number) {
+const year = { start: '2025-01-01', end: '2025-12-31', days: 365 };
+
+async function statement(version: number, costs: number, occupancy = year) {
 	const [row] = await db
 		.insert(operatingCostStatements)
 		.values({
@@ -35,11 +37,41 @@ async function statement(version: number, costs: number) {
 		statementId: row.id,
 		leaseId,
 		balance: 100_00,
-		result: JSON.stringify({ costsTotal: costs, occupancy: { days: 365 } })
+		result: JSON.stringify({
+			costsTotal: costs,
+			period: year,
+			occupancy,
+			lines: [
+				{
+					heating: true,
+					amount: costs,
+					betrkvItem: 4,
+					heatingSplit: { consumption: costs, hotWater: 0 }
+				}
+			]
+		})
 	});
 }
 
 describe('loadForecast', () => {
+	it('uses the frozen split and the occupancy of a lease running for only part of the year', async () => {
+		await statement(1, 636_00, { start: year.start, end: '2025-04-30', days: 120 });
+		const load = async () =>
+			(await loadForecast(db, 'a', { propertyId, today: '2026-03-15' })).settlements[0];
+		expect(await load()).toMatchObject({
+			yearlyCosts: 1200_00,
+			suggestedPrepayment: 100_00,
+			balance: -1200_00
+		});
+		await statement(2, 48_00, { start: '2025-06-01', end: '2025-08-31', days: 92 });
+		expect(await load()).toMatchObject({
+			yearlyCosts: null,
+			suggestedPrepayment: null,
+			balance: null,
+			warning: expect.stringContaining('4 %')
+		});
+	});
+
 	it('takes the latest version of the latest statement and the costs of the last year', async () => {
 		await statement(1, 2000_00);
 		await statement(2, 3650_00);

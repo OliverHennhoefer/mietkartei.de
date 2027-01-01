@@ -1,6 +1,7 @@
 // Only this adapter imports app code. All inputs are synthetic integer cents or flags.
 import { MAX_DEDUCTIONS, settlementFigures } from '../app/src/lib/domain/deposit-settlement.ts';
 import { splitDesignation } from '../app/src/lib/domain/instalments.ts';
+import { prepaymentBasis, projectPrepayments } from '../app/src/lib/domain/prepayment-forecast.ts';
 import { referenceCases, referenceInput } from '../app/src/lib/domain/reference-cases.ts';
 import {
 	approveLease,
@@ -176,3 +177,34 @@ for (const charge of [2, 80_000, Number.MAX_SAFE_INTEGER]) {
 	}
 }
 compare('instalments', instalments, 162);
+
+// Independently specified day counts and thousandths of the annual heating demand.
+// Place half the time-based cost in hot water and include both short leases and a full year.
+const heating: Example[] = [];
+for (const [start, end, days, yearDays, share, measured] of [
+	['2025-01-01', '2025-04-30', 120, 365, 530, 63_600],
+	['2025-04-01', '2025-04-21', 21, 365, 56, 6_720],
+	['2025-05-01', '2025-08-31', 123, 365, 80, 9_600],
+	['2025-06-01', '2025-08-31', 92, 365, 40, 4_800],
+	['2024-02-01', '2024-02-29', 29, 366, 150, 18_000],
+	['2024-01-01', '2024-12-31', 366, 366, 1000, 120_000]
+] as const) {
+	const year = start.slice(0, 4);
+	for (const [consumption, timed] of [[measured, 0], [measured + 1, 12_001], [0, 6_000]]) {
+		const heatingSplit = { consumption, hotWater: Math.floor(timed / 2) };
+		const basis = prepaymentBasis({
+			period: { start: `${year}-01-01`, end: `${year}-12-31` },
+			occupancy: { start, end, days },
+			lines: [{ heating: true, betrkvItem: 6, amount: consumption + timed, heatingSplit }]
+		});
+		for (const change of [-1_000_000, -12_000, 0, 6, 12_000]) {
+			const { heating: monthly } = projectPrepayments(basis, { priceChange: change });
+			heating.push({
+				inputs: { consumption, timed, share, days, yearDays, change },
+				details: { start, end },
+				observation: `(valid ${cents(monthly ?? -1)})`
+			});
+		}
+	}
+}
+compare('heating-prepayment', heating, 90);

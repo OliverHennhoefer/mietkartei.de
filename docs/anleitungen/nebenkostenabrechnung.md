@@ -214,7 +214,15 @@ Will ein Mieter die Belege sehen (§ 259 BGB), lädst du über **Belegpaket (ZIP
 
 ## 5. Vorauszahlungen anpassen
 
-Zu jedem Mietvertrag schlägt die Abrechnung eine neue monatliche Vorauszahlung vor, ein Zwölftel der Jahreskosten (§ 560 Abs. 4 BGB). Mit **Vorauszahlung anpassen** übernimmst du sie in den Mietvertrag. Möchte der Mieter unabhängig davon mehr oder weniger vorauszahlen, trägst du den neuen Betrag im Mietvertrag unter **Miethöhe → Änderung ab Datum** ein.
+Nach der Freigabe kannst du für einen laufenden Mietvertrag die monatliche Vorauszahlung prüfen (§ 560 Abs. 4 BGB). Für zwölf Monate entspricht der Vorschlag einem Zwölftel der Kosten. Bei einem kürzeren Zeitraum, etwa nach einem Einzug, kommt es darauf an, welche Monate der Mieter in der Wohnung gewohnt hat.
+
+Öffne die **Heizkostenprognose** beim Mietvertrag. Für die verbrauchsabhängigen Kosten der Raumwärme verwendet mietkartei Gradtagszahlen. Sie geben an, welcher Anteil des jährlichen Heizbedarfs auf die einzelnen Monate entfällt. Grundkosten, Warmwasser und die übrigen Betriebskosten rechnet mietkartei nach Tagen hoch.
+
+**Beispiel mit fiktiven Beträgen.** Auf Januar bis April entfallen 53 % des Heizbedarfs eines Jahres. Hat der Mieter in dieser Zeit 636 € an Verbrauchskosten für Raumwärme, ergibt das geschätzt 1.200 € im Jahr und 100 € im Monat. Steigen seine Kosten laut neuem Tarif um 120 € im Jahr, trägst du unter **Bekannte Preisänderung** den Betrag 120,00 ein. Der monatliche Vorschlag steigt auf 110 €. Bei einer Preissenkung gibst du den Betrag mit Minuszeichen ein.
+
+Weist der Messdienst für einen Teil des Jahres nur einen Gesamtbetrag aus, prüfe in den Unterlagen, wie viel davon auf den Verbrauch für Raumwärme entfällt. Trage diesen Teilbetrag unter **Davon Raumwärme nach Verbrauch** ein. Fehlt die Aufteilung oder umfasst die Mietzeit weniger als 28 Tage, bleibt der Heizkostenvorschlag offen. Das gilt auch, wenn du Verbrauchskosten für Raumwärme aus einem Zeitraum mit höchstens 4 % des jährlichen Heizbedarfs hochrechnen würdest, etwa Juni bis August. Diese Grenzen gelten nur für die Schätzung. Die Betriebskostenvorauszahlung kannst du trotzdem anpassen.
+
+**Vorauszahlung anpassen** öffnet die Miethöhe mit den vorgeschlagenen Beträgen. Prüfe Betrag und Beginn, bevor du die Änderung speicherst. Die Vorschau verändert weder die freigegebene Abrechnung noch den Mietvertrag. Möchte der Mieter unabhängig davon mehr oder weniger vorauszahlen, trägst du den neuen Betrag im Mietvertrag unter **Miethöhe → Änderung ab Datum** ein.
 
 ## Fehler entdeckt?
 

@@ -126,7 +126,7 @@ export const analysisOperations: Operation[] = [
 	},
 	{
 		name: 'get_forecast',
-		description: `Returns the Prognose of the next twelve months: expected monthly rent and costs (12-month average including loan payments), rent increases currently due or possible across all leases (Staffel step, Indexmiete via VPI, Vergleichsmiete under Kappungsgrenze) with amount and date (currentBaseRent includes parking), and expected next Betriebskostenabrechnung balances per lease (Nachzahlung or Guthaben). Use get_rent_increase_options for the full legal details of one specific lease. ${AMOUNTS}`,
+		description: `Returns the Prognose of the next twelve months: expected monthly rent and costs (12-month average including loan payments), rent increases currently due or possible across all leases (Staffel step, Indexmiete via VPI, Vergleichsmiete under Kappungsgrenze) with amount and date (currentBaseRent includes parking), and expected next Betriebskostenabrechnung balances per lease (Nachzahlung or Guthaben). Estimates use seasonal space heating at unchanged prices. Where heating data is insufficient, yearlyCosts, balance and suggestedPrepayment are null and warning explains why. Use get_rent_increase_options for the full legal details of one specific lease. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/analysis/forecast',
 		scope: 'read',
