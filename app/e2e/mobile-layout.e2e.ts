@@ -266,7 +266,7 @@ test('desktop keeps its layout after changing size and on a touch-capable displa
 		storageState: await page.context().storageState()
 	});
 	const path = `/fristen/termine/${appointment}?termine`;
-	const screenshot = async (target: Page) => {
+	const layout = async (target: Page) => {
 		const dialog = target.locator('dialog:modal');
 		await expect(dialog).toBeVisible();
 		await target.evaluate(() => document.fonts.ready);
@@ -274,18 +274,30 @@ test('desktop keeps its layout after changing size and on a touch-capable displa
 		const box = (await dialog.boundingBox())!;
 		expect(box.width).toBeLessThan(viewport.width);
 		expect(box.x + box.width / 2).toBeCloseTo(viewport.width / 2, 0);
-		return dialog.screenshot({ animations: 'disabled', caret: 'hide' });
+		// Chromium can rasterize a shadow differently after a resize. Compare the
+		// actual layout, including each line of a wrapping inline element.
+		return dialog.evaluate((root) =>
+			[root, ...root.querySelectorAll('*')].flatMap((element) =>
+				Array.from(element.getClientRects(), ({ x, y, width, height }) => ({
+					tag: element.localName,
+					x,
+					y,
+					width,
+					height
+				}))
+			)
+		);
 	};
 	try {
 		await desktop.goto(path);
-		const reference = await screenshot(desktop);
+		const reference = await layout(desktop);
 		await desktop.setViewportSize(portrait);
 		await expect(desktop.locator('dialog:modal')).toHaveCSS('height', `${portrait.height}px`);
 		await desktop.setViewportSize(viewport);
-		expect((await screenshot(desktop)).equals(reference)).toBe(true);
+		expect(await layout(desktop)).toEqual(reference);
 		await page.setViewportSize(viewport);
 		await page.goto(path);
-		expect((await screenshot(page)).equals(reference)).toBe(true);
+		expect(await layout(page)).toEqual(reference);
 	} finally {
 		await desktop.close();
 	}
