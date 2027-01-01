@@ -3,7 +3,13 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { getPlatformProxy } from 'wrangler';
-import { activeWorker, homepageFeed, production, retry } from '../../.github/release/checks.mjs';
+import {
+	activeWorker,
+	checkDatabase,
+	homepageFeed,
+	production,
+	retry
+} from '../../.github/release/checks.mjs';
 
 const phase = process.argv[2];
 const { TAG: tag, GITHUB_SHA: sha, WORKER_VERSION: worker } = process.env;
@@ -23,8 +29,7 @@ const session = await getPlatformProxy({
 try {
 	const { APP, HOMEPAGE } = session.env;
 	if (phase === 'preflight') {
-		await retry(() => production(APP));
-		await retry(() => homepageFeed(HOMEPAGE));
+		await retry(() => checkDatabase(APP));
 	} else if (phase === 'deployed') {
 		await retry(() => production(APP, { tag, sha }), 6);
 	} else {

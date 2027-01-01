@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import {
 	api,
-	activeWorker,
 	candidateRun,
 	digest,
 	docker,
@@ -157,10 +156,6 @@ switch (process.argv[2]) {
 	case 'before-deploy':
 		checkMain();
 		verifyAssets(draft(), JSON.parse(process.env.ASSETS));
-		break;
-	case 'active':
-		assert.ok(process.env.WORKER_VERSION, 'Missing verified deployment ID');
-		await retry(() => activeWorker(process.env.WORKER_VERSION));
 		break;
 	case 'promote':
 		verifyAssets(draft(), JSON.parse(process.env.ASSETS));

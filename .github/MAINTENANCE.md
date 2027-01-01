@@ -21,6 +21,7 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
 | `workflows/scorecard.yml`               | Rates the repository's security practices with OpenSSF Scorecard                            |
 | `workflows/release.yml`                 | Promotes a tested App build, publishes the draft and refreshes the update feed              |
+| `release/action.yml`                    | Installs Node.js and the locked Wrangler SDK for release checks                            |
 | `release/checks.mjs`                    | Verifies the candidate, Cloudflare deployment, update feeds and image digests               |
 | `release/checks.test.mjs`               | Regression tests for release checks and update feeds                                       |
 | `release/release.mjs`                   | Checks and promotes the candidate and filters the update feed                              |
@@ -122,7 +123,7 @@ Release notes are aimed at users and self-hosters and are therefore written in G
 
 [Release](workflows/release.yml) accepts a newer version and a successful same-repository **App** run on that exact `main` commit. It stages the source archive, `SHA256SUMS`, signed archive provenance and `releases.json` in the draft and checks all four SHA-256 digests against GitHub. The provenance identifies the tested commit on `main`. The release tag must resolve to that commit. Check the bundle offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`.
 
-After [rehearsal and deployment](DEPLOYMENT.md#deploying-the-app), Release moves the version, minor and finally `stable` tags to the tested image by digest. Before promotion and publication it checks that the verified Worker still serves all traffic. The public registry must serve the expected digest and commit before Release publishes the draft as latest. This makes its update feed available to self-hosted instances at the same time. Release downloads the feed anonymously through the same URL as the app and compares its digest with the draft. It then calls **Websites** directly to update and check the homepage copy for older installations.
+After [rehearsal and deployment](DEPLOYMENT.md#deploying-the-app), Release moves the version, minor and finally `stable` tags to the tested image by digest. Before promotion and again before publication it checks the active Worker version, traffic allocation, database response and sign-in form, including on retries. The public registry must serve the expected digest and commit before Release publishes the draft as latest. This makes its update feed available to self-hosted instances at the same time. Release downloads the feed anonymously through the same URL as the app and compares its digest with the draft. It then calls **Websites** directly to update and check the homepage copy for older installations.
 
 ### Release failures and recovery
 

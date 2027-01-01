@@ -113,15 +113,19 @@ async function fromWorker(service, url) {
 	return res;
 }
 
-export async function production(service, candidate) {
+// Before migration, confirm that the binding reaches the live database. The old
+// sign-in page and feed may be the very things this release is meant to fix.
+export async function checkDatabase(service) {
 	const health = await (await fromWorker(service, `${app}/health`)).json();
 	assert.equal(health.status, 'ok');
-	// Preflight also runs on the previous build. Require both identifiers after deployment.
-	if (candidate) {
-		assert.match(candidate.sha, /^[a-f0-9]{40}$/);
-		assert.equal(health.version, version(candidate.tag), 'Unexpected production version');
-		assert.equal(health.revision, candidate.sha, 'Unexpected production commit');
-	}
+	return health;
+}
+
+export async function production(service, { tag, sha }) {
+	const health = await checkDatabase(service);
+	assert.match(sha, /^[a-f0-9]{40}$/);
+	assert.equal(health.version, version(tag), 'Unexpected production version');
+	assert.equal(health.revision, sha, 'Unexpected production commit');
 	const page = await (await fromWorker(service, `${app}/anmelden`)).text();
 	assert.ok(page.includes('name="password"') && page.includes('Anmelden'), 'Sign-in form missing');
 }
@@ -130,7 +134,7 @@ export async function homepageFeed(service, tag) {
 	const response = await fromWorker(service, 'https://mietkartei.de/releases.json');
 	const data = await response.json();
 	assert.ok(data.releases?.[0]?.version, 'Empty update feed');
-	if (tag) assert.equal(data.releases[0].version, version(tag), 'Unexpected homepage update');
+	assert.equal(data.releases[0].version, version(tag), 'Unexpected homepage update');
 }
 
 export async function imageTags() {

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
 	activeWorker,
 	candidateRun,
+	checkDatabase,
 	draftFeed,
 	filterFeed,
 	homepageFeed,
@@ -119,26 +120,27 @@ test('preflight accepts the previous build, deployment requires the new commit a
 			return new Response(page);
 		}
 	};
-	await production(service);
+	await checkDatabase(service);
 	await assert.rejects(production(service, { tag, sha }), /production version/);
 	Object.assign(health, { version: '0.26.0', revision: sha });
 	await production(service, { tag, sha });
 	await assert.rejects(production(service, { tag, sha: 'b'.repeat(40) }), /production commit/);
 	await assert.rejects(production(service, { tag: 'v0.27.0', sha }), /production version/);
 	page = '<h1>Anmelden</h1>';
+	await checkDatabase(service);
 	await assert.rejects(production(service, { tag, sha }), /Sign-in/);
 	health.status = 'unhealthy';
-	await assert.rejects(production(service), /unhealthy/);
+	await assert.rejects(checkDatabase(service), /unhealthy/);
+	await assert.rejects(production(service, { tag, sha }), /unhealthy/);
 });
 
 test('a broken binding or outdated compatibility feed cannot pass the release checks', async () => {
 	for (const status of [302, 403, 500]) {
 		const blocked = { fetch: async () => new Response(null, { status }) };
-		await assert.rejects(production(blocked), /Worker returned HTTP/);
-		await assert.rejects(homepageFeed(blocked), /Worker returned HTTP/);
+		await assert.rejects(checkDatabase(blocked), /Worker returned HTTP/);
+		await assert.rejects(homepageFeed(blocked, tag), /Worker returned HTTP/);
 	}
 	const service = { fetch: async () => Response.json({ releases: [{ version: '0.26.0' }] }) };
-	await homepageFeed(service);
 	await homepageFeed(service, tag);
 	await assert.rejects(homepageFeed(service, 'v0.27.0'), /Unexpected homepage/);
 });

@@ -178,17 +178,8 @@ jobs:
           wranglerVersion: ${{ env.WRANGLER_VERSION }}
           command: deploy --config website/wrangler.toml
 
-      - name: Set up Node.js for the release check
+      - uses: ./.github/release
         if: inputs.tag != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - name: Install the pinned Wrangler SDK
-        if: inputs.tag != ''
-        run: npm ci --prefix app --ignore-scripts
 
       - name: Verify the homepage feed for existing installations
         if: inputs.tag != ''

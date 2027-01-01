@@ -240,12 +240,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Confirm that the verified Worker still serves all traffic
+      - uses: ./.github/release
+
+      - name: Recheck the active Worker, database and sign-in page
+        timeout-minutes: 3
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_VERSION: ${{ needs.deploy.outputs.version }}
-        run: node .github/release/release.mjs active
+        run: node app/scripts/check-release.js deployed
 
       - name: Move and verify Docker tags
         env:
@@ -263,7 +266,7 @@ jobs:
     needs: [prepare, deploy, promote]
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -272,17 +275,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js for the app's update check
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
+      - uses: ./.github/release
 
-      - name: Confirm that the verified Worker still serves all traffic
+      - name: Recheck the active Worker, database and sign-in page
+        timeout-minutes: 3
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_VERSION: ${{ needs.deploy.outputs.version }}
-        run: node .github/release/release.mjs active
+        run: node app/scripts/check-release.js deployed
 
       - name: Verify public GHCR, publish the draft and check the public feed
         env:
