@@ -123,7 +123,8 @@ export default defineConfig({
 	define: {
 		// Replaced at build time, so the bundle for one target never contains the other's driver.
 		__DEPLOY_TARGET__: JSON.stringify(target),
-		__APP_VERSION__: JSON.stringify(version)
+		__APP_VERSION__: JSON.stringify(version),
+		__APP_REVISION__: JSON.stringify(process.env.APP_REVISION || null)
 	},
 	server: {
 		// The logo and favicon are shared with the website and docs in ../assets/brand.

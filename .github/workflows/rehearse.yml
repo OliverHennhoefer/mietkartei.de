@@ -5,7 +5,7 @@ name: Rehearse migrations
 # that still exists, or breaks a rule of app/src/lib/server/integrity.ts (scripts/
 # rehearse-migrations.ts; a migration meant to change values names them in
 # scripts/rehearsal-intended.json). App runs it on pushes to main that change migrations or
-# rehearsal/integrity rules, and Production runs it for the verified release commit before
+# rehearsal/integrity rules, and Release runs it for the verified release commit before
 # migrating the hosted database. A manual run can rehearse a branch before merging it.
 #
 # The copy is a `wrangler d1 export` of the hosted database. It holds personal data, so it stays on

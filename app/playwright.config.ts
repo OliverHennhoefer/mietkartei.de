@@ -61,17 +61,18 @@ const features = [
 //
 // The street map is the made-up one of scripts/map-fixture.js, from a file on node and from the
 // local R2 on cloudflare; GEOCODER_URL=off keeps the tests away from Nominatim.
+// CI unpacks the same Worker and Docker server build for both groups.
 const commands = {
 	node: [
 		'rm -rf .e2e',
 		'node scripts/map-fixture.js .e2e/map.pmtiles',
-		'npm run build',
+		...(process.env.E2E_PREBUILT === 'true' ? [] : ['npm run build']),
 		`DATABASE_PATH=.e2e/node.db DATA_DIR=.e2e/documents MAP_TILES_PATH=.e2e/map.pmtiles GEOCODER_URL=off UPDATE_CHECK_URL=off MAIL_TRANSPORT=outbox E2E=true TOTP_KEY_SECRET=local-only-authenticator-test-secret PAPERLESS_KEY_SECRET=local-only-paperless-test-secret-key PAPERLESS_ALLOWED_URLS=http://127.0.0.1:${paperlessPort} ADDRESS_HEADER=cf-connecting-ip STRIPE_SECRET_KEY=sk_test_fake STRIPE_PRICE_ID=price_fake STRIPE_WEBHOOK_SECRET=whsec_fake STRIPE_API_BASE=http://localhost:${stripePort} PORT=${port} node server.js`
 	],
 	cloudflare: [
 		'rm -rf .e2e',
 		'node scripts/map-fixture.js .e2e/map.pmtiles',
-		'npm run build:cloudflare',
+		...(process.env.E2E_PREBUILT === 'true' ? [] : ['npm run build:cloudflare']),
 		// Wrangler validates module source maps during deployment, even when dev starts fine.
 		// Skip the duplicate dry-run on features; account and full runs validate the same bundle.
 		...(group === 'features'

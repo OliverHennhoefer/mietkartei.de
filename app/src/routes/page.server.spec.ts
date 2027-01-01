@@ -811,6 +811,11 @@ describe('layout', () => {
 describe('health', () => {
 	it('answers ok once the database answers', async () => {
 		const response = (await run(health)) as { data: Response };
-		expect(await response.data.json()).toEqual({ status: 'ok' });
+		expect(response.data.headers.get('cache-control')).toBe('no-store');
+		expect(await response.data.json()).toEqual({
+			status: 'ok',
+			version: __APP_VERSION__,
+			revision: __APP_REVISION__
+		});
 	});
 });

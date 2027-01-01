@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-// scripts/baseline-release.sh picks the release the Docker update test starts from and the image
-// stable points at. Here curl, git and docker are stand-ins that answer like GitHub and the registry.
+// scripts/baseline-release.sh picks the release the Docker update test starts from.
+// Here curl, git and docker are stand-ins that answer like GitHub and the registry.
 
 let bin: string;
 
@@ -22,12 +22,7 @@ function stub(name: string, script: string) {
 	chmodSync(join(bin, name), 0o755);
 }
 
-function baseline(
-	latest: string | undefined,
-	tags: string[],
-	images: string[],
-	args: string[] = []
-): string {
+function baseline(latest: string | undefined, tags: string[], images: string[]): string {
 	stub(
 		'curl',
 		latest
@@ -40,7 +35,7 @@ function baseline(
 		'docker',
 		`case "$4" in ${images.map((version) => `*:${version}`).join('|') || 'none'}) exit 0;; *) exit 1;; esac`
 	);
-	return execFileSync('bash', ['scripts/baseline-release.sh', ...args], {
+	return execFileSync('bash', ['scripts/baseline-release.sh'], {
 		encoding: 'utf8',
 		env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
 		stdio: ['ignore', 'pipe', 'ignore']
@@ -54,7 +49,7 @@ describe('baseline-release.sh', () => {
 		expect(baseline('0.6.0', tags, ['0.4.0', '0.5.0', '0.6.0', '0.7.0'])).toBe('0.6.0');
 	});
 
-	it('is the release before while the newest one is being published', () => {
+	it('is the release before when the newest image is missing', () => {
 		expect(baseline('0.6.0', tags, ['0.4.0', '0.5.0'])).toBe('0.5.0');
 	});
 
@@ -64,12 +59,6 @@ describe('baseline-release.sh', () => {
 
 	it('never is a tag above the newest published release', () => {
 		expect(baseline('0.5.0', tags, ['0.5.0', '0.6.0', '0.7.0'])).toBe('0.5.0');
-	});
-
-	it('with --newest is the newest release only, never one before it', () => {
-		expect(baseline('0.6.0', tags, ['0.5.0', '0.6.0', '0.7.0'], ['--newest'])).toBe('0.6.0');
-		// The image is being published, or the registry did not answer: stable must not move back.
-		expect(baseline('0.6.0', tags, ['0.4.0', '0.5.0'], ['--newest'])).toBe('');
 	});
 
 	it('is nothing without a published release', () => {

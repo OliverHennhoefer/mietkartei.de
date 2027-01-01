@@ -17,11 +17,15 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `workflows/labels.yml`                  | Creates and updates the labels                                                              |
 | `workflows/app.yml`                     | Checks the app, deploys the demo from main and publishes the Docker image                   |
 | `workflows/journeys.yml`                | Checks three user journeys and accessibility across browsers on relevant pull requests      |
-| `workflows/production.yml`              | Verifies the latest stable release and deploys it to app.mietkartei.de                       |
+| `workflows/release-watch.yml`           | Detects failed or stalled deliveries and checks public versions every ten minutes           |
 | `workflows/verification.yml`            | Proves financial rules with Z3 and checks TypeScript examples against the same rules         |
 | `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
 | `workflows/scorecard.yml`               | Rates the repository's security practices with OpenSSF Scorecard                            |
-| `workflows/release.yml`                 | Attaches the source archive, checksum and SLSA provenance to a published release            |
+| `workflows/release.yml`                 | Promotes a tested App build, publishes the draft and refreshes the update feed              |
+| `release/checks.mjs`                    | Shared checks for candidate identity, public versions and digests                           |
+| `release/checks.test.mjs`               | Regression tests for release checks and monitoring                                         |
+| `release/release.mjs`                   | Checks and promotes the candidate and filters the update feed                              |
+| `release/watch.mjs`                     | Checks workflow runs and live services and maintains the incident issue                    |
 | `workflows/municipalities.yml`          | Monthly update of the bundled Gemeinde table from Destatis                                  |
 | `workflows/registry-cleanup.yml`        | Weekly deletion of stale image versions in GHCR                                             |
 | `workflows/backup.yml`                  | Weekly export of the app database to the R2 bucket `mietkartei-backups`                     |
@@ -105,16 +109,30 @@ Release notes are aimed at users and self-hosters and are therefore written in G
 
 1. Review the changes planned for the release and their state on the default branch.
 2. Label the pull requests accordingly. In particular, mark breaking changes and security fixes.
-3. In [CHANGELOG.md](../CHANGELOG.md), rename the "Unveröffentlicht" section to the new version with today's date (`## [1.0.0] – 2026-11-01`), start a new empty "Unveröffentlicht" section above it and update the comparison links at the bottom. Pick the number by [semantic versioning](https://semver.org/lang/de/): major for breaking changes to the REST API, the export format or self-hosting steps, minor for new features, patch for fixes.
+3. In [CHANGELOG.md](../CHANGELOG.md), rename the "Unveröffentlicht" section to the new version with today's date (`## [1.0.0] - 2026-11-01`), start a new empty "Unveröffentlicht" section above it and update the comparison links at the bottom. Pick the number by [semantic versioning](https://semver.org/lang/de/): major for breaking changes to the REST API, the export format or self-hosting steps, minor for new features, patch for fixes.
 4. Set `version` in [app/package.json](../app/package.json) (and `npm install` for the lockfile) to the new version without the leading `v`, and merge that change. The app shows it at the bottom of its sidebar, linked to the releases.
-5. Check that **Deploy demo** (and **Rehearse migrations** when migrations changed) passed for the merged commit on `main`, and try the changes on `demo.mietkartei.de`. Create a release draft on GitHub targeting `main` (the merged commit on `main`, not a branch commit). Use a tag of the form `v1.2.3` matching the version in `app/package.json`.
-6. If needed, copy the [release template](RELEASE_TEMPLATE.md) into the description. GitHub does not insert this file into the release form automatically.
-7. Generate the release notes and review them. `release.yml` sorts the entries into German categories; "Weitere Änderungen" collects contributions without a matching category. The behavior is described in [GitHub's documentation on release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes).
-8. Add required upgrade steps and known limitations. Update the supported versions in [SECURITY.md](../SECURITY.md) if needed.
-9. Publish the stable release as the latest release after a final review.
-10. Check **Actions → App** for the release tag and then **Actions → Production** for the [deployment](DEPLOYMENT.md#deploying-the-app) of that commit. Fixes for the hosted app also need a release.
+5. Wait for the whole **App** run on the merged commit, including the demo, image publication and any rehearsal. Try the changes on `demo.mietkartei.de`. Review German notes using the [release template](RELEASE_TEMPLATE.md). Credit contributors, including suggestions and examples. Include required upgrade steps and limitations. Update [SECURITY.md](../SECURITY.md) if needed.
+6. Save a draft pinned to that full commit SHA. Leave publication to **Release**. From a current checkout of the merged commit with reviewed notes in `notes.md`, run
 
-Publishing runs [release.yml](workflows/release.yml): it attaches the source archive, `SHA256SUMS` and the signed build provenance of the archive (`mietkartei-<version>.intoto.jsonl`, a Sigstore bundle with SLSA provenance; check it offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`) to the release. The app workflow pushes the versioned Docker image with a build provenance attestation. Check afterwards that the three assets are on the release; the OpenSSF Scorecard counts them for Signed-Releases. If the run failed, start **Release** by hand under Actions and pick the release tag under "Use workflow from"; it attaches the files to the existing release. This works for tags whose commit already has the manual trigger, that is from v0.1.1 on.
+   ```sh
+   tag="v$(node -p "require('./app/package.json').version")"
+   gh release create "$tag" --draft --target "$(git rev-parse HEAD)" --title "$tag" --notes-file notes.md
+   gh workflow run release.yml --ref main -f tag="$tag"
+   ```
+
+7. Follow **Actions → Release** through **Publish verified self-hosted update**. A draft, a tag or clicking Publish on GitHub starts no deployment. Never publish the draft by hand.
+
+[Release](workflows/release.yml) accepts a newer version and a successful same-repository **App** run on that exact `main` commit. It stages the source archive, `SHA256SUMS` and signed provenance in the draft and compares their SHA-256 digests with GitHub. The provenance identifies the tested commit on `main`. The release tag must resolve to that commit. Check the bundle offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`.
+
+After [rehearsal and deployment](DEPLOYMENT.md#deploying-the-app), Release moves the version, minor and finally `stable` tags to the tested image by digest. It checks production and the public registry again before publishing the draft as latest. It then calls **Websites** directly and checks the public update feed. Publication with the workflow token generates no downstream workflow runs.
+
+### Recovery and monitoring
+
+- Open the failed job and the run summary. Fix the cause and use **Re-run failed jobs** on the same run. This preserves the candidate and resumes at the failed job. A failed homepage deployment after publication only needs that job. For an already published version, **Websites** on `main` can also refresh the feed.
+- If the candidate expired (14 days), run **App** on `main` again before starting a new release. If `main` moved before migration, review and pin a new draft to the current tested commit. Never reuse a published version or replace a versioned image with a different digest.
+- Cloudflare, GHCR and GitHub change in sequence. Check which steps completed before intervening. A later failure can leave production or `stable` ahead of GitHub. Prefer completing the same run. For data problems follow [migration recovery](MIGRATIONS.md). Restoring D1 automatically could discard newer writes.
+- [Release watch](workflows/release-watch.yml) checks after App and Release finish on `main` and every ten minutes. Failures, cancellations, runs over 45 minutes and mismatches open one issue assigned to the owner with links to the logs. The issue closes on recovery. Enable GitHub notifications for assignments.
+- GitHub schedules can be delayed or stop entirely. To monitor that separately, set the repository secret `RELEASE_HEARTBEAT_URL` to an external HTTPS heartbeat endpoint. Alert on a missing successful ping for 30 minutes. Only successful scheduled checks ping it. No external monitoring service is provisioned by this repository.
 
 The repository only allows actions pinned to a full commit SHA. That rules out the SLSA generator of slsa-framework, which has to be referenced by tag, so the provenance comes from `actions/attest-build-provenance` like the image's.
 

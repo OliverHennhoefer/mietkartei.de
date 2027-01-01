@@ -1,51 +1,54 @@
 name: Release
+run-name: Release ${{ inputs.tag }}
 
-# A published release gets the source archive, its checksum and a signed build provenance that ties
-# the archive to this repository, the tag and this workflow. Self-hosters can check a download with
-# `sha256sum -c SHA256SUMS` and `gh attestation verify <archive> --owner OliverHennhoefer`. The
-# Docker image is attested in app.yml when it is pushed. Started by hand on a release tag ("Use
-# workflow from" the tag), it attaches the files to that release again, e.g. after a failed run.
-# The run must start from the tag itself, since the provenance names the ref and commit it ran on.
 "on":
-  release:
-    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: GitHub draft pinned to the tested main commit (vX.Y.Z)
+        required: true
+        type: string
+
+# Serialize the entire promotion, including retries and the final homepage deployment.
+concurrency:
+  group: release
+  queue: max
 
 permissions:
+  actions: read
   contents: read
 
+env:
+  TAG: ${{ inputs.tag }}
+
 jobs:
-  archive:
-    name: Source archive
+  prepare:
+    name: Verify candidate and stage signed archive
+    if: github.repository == 'OliverHennhoefer/mietkartei.de' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
+      actions: read
       attestations: write
       contents: write
       id-token: write
-    if: github.ref_type == 'tag'
-    env:
-      TAG: ${{ github.ref_name }}
+    outputs:
+      draft: ${{ steps.candidate.outputs.draft }}
+      run: ${{ steps.candidate.outputs.run }}
+      worker: ${{ steps.candidate.outputs.worker }}
+      digest: ${{ steps.candidate.outputs.digest }}
+      assets: ${{ steps.upload.outputs.assets }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
 
-      # The app shows the version from package.json, so the tag must name the same one,
-      # and Production only deploys commits on main's first-parent history.
-      - name: Check tag against app version and main
-        run: |
-          declared=$(node -p "require('./app/package.json').version")
-          if [ "${TAG#v}" != "$declared" ]; then
-            echo "::error::Release tag $TAG does not match version $declared in app/package.json."
-            exit 1
-          fi
-          if ! git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$GITHUB_SHA" > /dev/null; then
-            echo "::error::Release tag $TAG ($GITHUB_SHA) must point to a commit on main."
-            exit 1
-          fi
+      - name: Check draft, main, successful App run and GHCR image
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/release/release.mjs prepare
 
       - name: Build archive and checksum
         id: archive
@@ -61,14 +64,195 @@ jobs:
         with:
           subject-path: ${{ steps.archive.outputs.name }}.tar.gz
 
-      # The signed bundle on the release lets the archive be checked offline. It holds an in-toto
-      # statement with SLSA provenance, and the .intoto.jsonl name gives the OpenSSF Scorecard's
-      # Signed-Releases check its full score (a .sigstore.json name only counts as a signature).
-      - name: Attach to the release
+      - name: Verify and attach to the draft
+        id: upload
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ steps.candidate.outputs.draft }}
           NAME: ${{ steps.archive.outputs.name }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
+          sha256sum -c SHA256SUMS
           cp "$BUNDLE" "$NAME.intoto.jsonl"
-          gh release upload "$TAG" "$NAME.tar.gz" "$NAME.intoto.jsonl" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          node .github/release/release.mjs attach
+
+  rehearse:
+    name: Rehearse migrations
+    needs: prepare
+    uses: ./.github/workflows/rehearse.yml
+    with:
+      sha: ${{ github.sha }}
+    secrets: inherit
+
+  deploy:
+    name: Deploy app
+    needs: [prepare, rehearse]
+    # GitHub only exposes drafts to callers with push access. Recheck the draft on every retry.
+    permissions:
+      actions: read
+      contents: write
+    defaults:
+      run:
+        working-directory: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://app.mietkartei.de
+    # The Cloudflare token can take over the production app and its database, so only the
+    # wrangler steps see it; the install and the build run third-party code.
+    steps:
+      - name: Check out the tested release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the hosted database is configured
+        run: |
+          if grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' wrangler.jsonc; then
+            echo "::error::Enter the D1 database ID in app/wrangler.jsonc, see .github/DEPLOYMENT.md."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Restore the Worker tested by App
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_RUN: ${{ needs.prepare.outputs.run }}
+          CHECKSUM: ${{ needs.prepare.outputs.worker }}
+        run: |
+          gh run download "$APP_RUN" --repo "$GITHUB_REPOSITORY" --name runtime-cloudflare
+          echo "$CHECKSUM  cloudflare.tar.gz" | sha256sum --check
+          tar -xzf cloudflare.tar.gz
+
+      - name: Check the production Worker and its database
+        run: |
+          jq -e '.name == "mietkartei-app" and .vars.DEMO == null and .vars.E2E == null and
+            .d1_databases[0].database_name == "mietkartei"' .svelte-kit/cloudflare/worker/wrangler.json
+
+      # The street map bucket; the Map workflow fills it.
+      - name: Create the map bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 bucket info mietkartei-map --jurisdiction eu ||
+            npx wrangler r2 bucket create mietkartei-map --jurisdiction eu
+
+      # The nightly copy of the documents (DOCUMENT_BACKUP); the hourly jobs fill it. The rule that
+      # deletes copies older than 12 weeks is checked on every run, as in backup.yml.
+      - name: Create the document backup bucket and its retention rule
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 bucket info mietkartei-document-backups --jurisdiction eu ||
+            npx wrangler r2 bucket create mietkartei-document-backups --jurisdiction eu
+          if ! npx wrangler r2 bucket lifecycle list mietkartei-document-backups --jurisdiction eu | grep -q expire-after-12-weeks; then
+            npx wrangler r2 bucket lifecycle add mietkartei-document-backups expire-after-12-weeks --expire-days 84 --jurisdiction eu --force
+          fi
+
+      - name: Reject stale deployments before touching D1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ needs.prepare.outputs.draft }}
+          ASSETS: ${{ needs.prepare.outputs.assets }}
+        working-directory: .
+        run: node .github/release/release.mjs before-deploy
+
+      # D1 Time Travel restores the database to any minute of the last 30 days; this is the one to
+      # return to if a migration goes wrong, see .github/MIGRATIONS.md.
+      - name: Note the restore point
+        run: |
+          at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "Restore point before the migrations: $at"
+          echo "Restore point before the migrations: \`npx wrangler d1 time-travel restore mietkartei --timestamp=$at\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply database migrations
+        id: migrate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply DB --remote
+
+      # The build wrote wrangler.jsonc, resolved for the app, next to the Worker; see vite.config.ts.
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json
+
+      - name: Check the hosted database
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx scripts/check-integrity.ts --d1
+
+      - name: Verify the deployed revision, database and sign-in page
+        working-directory: .
+        run: node .github/release/release.mjs smoke
+
+  promote:
+    name: Promote the tested digest to version, minor and stable
+    needs: [prepare, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Revalidate the original draft and checksums before moving public tags.
+      contents: write
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Move and verify Docker tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+          DRAFT_ID: ${{ needs.prepare.outputs.draft }}
+          ASSETS: ${{ needs.prepare.outputs.assets }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          node .github/release/release.mjs promote
+
+  publish:
+    name: Publish the verified draft
+    needs: [prepare, promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check production, public GHCR and archive before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ needs.prepare.outputs.draft }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+          ASSETS: ${{ needs.prepare.outputs.assets }}
+        run: node .github/release/release.mjs publish
+
+  announce:
+    name: Publish verified self-hosted update
+    needs: publish
+    uses: ./.github/workflows/websites.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit

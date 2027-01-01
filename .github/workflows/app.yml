@@ -5,8 +5,6 @@ name: App
     branches: [main]
   # Every pull request reports "App checks", even when it changes no app files.
   pull_request:
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +46,7 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
 
-      # Every push to main, release and manual run goes through the full checks.
+      # Every push to main and manual run goes through the full checks.
       - name: Detect changed paths
         id: changes
         env:
@@ -59,7 +57,7 @@ jobs:
           # Git matches the paths itself, so file names with umlauts, which its output would
           # quote, count too. An error counts as a change and runs the app jobs.
           if [ "$EVENT_NAME" = pull_request ] &&
-            git diff --quiet --no-renames HEAD^1 HEAD -- app assets/brand CHANGELOG.md wrangler.jsonc package.json scripts/selfhost-update.mjs website/rechenbeispiele website/.well-known/security.txt docs/index.md docs/selbst-hosten.md docs/anleitungen website/ratgeber .dockerignore .github/workflows/app.yml .github/workflows/production.yml .github/workflows/rehearse.yml; then
+            git diff --quiet --no-renames HEAD^1 HEAD -- app assets/brand CHANGELOG.md wrangler.jsonc package.json scripts/selfhost-update.mjs website/rechenbeispiele website/.well-known/security.txt docs/index.md docs/selbst-hosten.md docs/anleitungen website/ratgeber .dockerignore .github/workflows/app.yml .github/workflows/release.yml .github/workflows/release-watch.yml .github/release .github/workflows/rehearse.yml; then
             echo "app=false" >> "$GITHUB_OUTPUT"
           else
             echo "app=true" >> "$GITHUB_OUTPUT"
@@ -140,6 +138,9 @@ jobs:
           node --test scripts/check-svelte-deprecations.test.js
           node scripts/check-svelte-deprecations.js HEAD^1
 
+      - name: Test release checks
+        run: node --test ../.github/release/*.test.mjs
+
       - name: Check that the E2E groups cover the full Playwright suite
         run: node scripts/check-e2e-groups.js
 
@@ -204,9 +205,50 @@ jobs:
           disable_search: true
           fail_ci_if_error: false
 
+  worker:
+    name: Build production Worker
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      checksum: ${{ steps.build.outputs.checksum }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Worker and assets
+        id: build
+        env:
+          APP_REVISION: ${{ github.sha }}
+        run: |
+          npm run build:cloudflare
+          tar -czf cloudflare.tar.gz .svelte-kit/cloudflare
+          echo "checksum=$(sha256sum cloudflare.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-cloudflare
+          path: app/cloudflare.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
   e2e:
     name: End-to-end tests (${{ matrix.target }}, ${{ matrix.group }})
-    needs: changes
+    needs: [changes, worker, docker]
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -240,8 +282,19 @@ jobs:
         timeout-minutes: 5
         run: npx playwright install --only-shell chromium
 
+      - name: Download the build under test
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime-${{ matrix.target }}
+          path: app
+
       - name: Run end-to-end tests
-        run: npm run test:e2e
+        env:
+          APP_REVISION: ${{ github.sha }}
+          E2E_PREBUILT: "true"
+        run: |
+          tar -xzf "$DEPLOY_TARGET.tar.gz"
+          npm run test:e2e
 
       - name: Upload test results
         if: failure()
@@ -267,7 +320,11 @@ jobs:
           persist-credentials: false
 
       - name: Build image
-        run: docker build -f app/Dockerfile -t mietkartei:ci .
+        run: |
+          docker build -f app/Dockerfile -t mietkartei:ci \
+            --build-arg "APP_REVISION=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
 
       - name: Start container and check health
         run: |
@@ -276,8 +333,8 @@ jobs:
             --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
             -v mietkartei-data:/data mietkartei:ci
           for attempt in $(seq 1 30); do
-            if curl -fsS http://localhost:3000/health; then
-              echo
+            if health=$(curl -fsS http://localhost:3000/health); then
+              jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .revision == $sha' <<< "$health"
               curl -fsS -o /dev/null http://localhost:3000/objekte
               exit 0
             fi
@@ -301,11 +358,36 @@ jobs:
       - name: Update from the newest release
         run: app/scripts/docker-upgrade.sh mietkartei:ci
 
+      - name: Extract the server for Playwright
+        shell: bash
+        run: docker cp mietkartei:/app/build - | gzip > node.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-node
+          path: node.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+      - name: Save the tested image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save -o image.tar mietkartei:ci
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: docker-image
+          path: image.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
   # Every pull request needs financial verification. The other app jobs may be skipped
   # when no app paths changed.
   gate:
     name: App checks
-    needs: [changes, check, unit, e2e, docker, verification]
+    needs: [changes, check, unit, e2e, worker, docker, verification]
     if: always() && github.repository == 'OliverHennhoefer/mietkartei.de'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -337,7 +419,7 @@ jobs:
           exit "$failed"
 
   # Rehearse pending migrations on a copy of production as soon as main changes them, before a
-  # release publishes artifacts; production.yml rehearses the verified release commit again.
+  # release publishes artifacts; release.yml rehearses the verified release commit again.
   rehearse:
     name: Rehearse migrations
     needs: [changes, gate]
@@ -348,7 +430,7 @@ jobs:
     secrets: inherit
 
   # The shared Cloudflare credentials live in the main-only GitHub environment production.
-  # Only production.yml deploys the hosted app, after a successful release run.
+  # Only release.yml deploys the hosted app.
   demo:
     name: Deploy demo
     needs: gate
@@ -433,13 +515,10 @@ jobs:
 
   publish:
     name: Publish image
-    needs: [check, unit, e2e, docker, verification]
-    if: github.event_name == 'release' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    needs: [gate, worker]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    concurrency:
-      group: app-publish
-      cancel-in-progress: false
     permissions:
       attestations: write
       contents: read
@@ -451,43 +530,15 @@ jobs:
     env:
       IMAGE: ghcr.io/oliverhennhoefer/mietkartei
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'release' && '0' || '1' }}
+          name: docker-image
 
-      # main publishes latest; a release v1.2.3 publishes 1.2.3 and 1.2 so self-hosters can pin,
-      # and the step after the push points stable at the newest release.
-      - name: Build image
-        env:
-          EVENT_NAME: ${{ github.event_name }}
+      - name: Tag the tested image
         run: |
-          tags=(-t "$IMAGE:sha-${GITHUB_SHA::7}")
-          if [ "$EVENT_NAME" = release ]; then
-            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Release tag $GITHUB_REF_NAME is not of the form v1.2.3."
-              exit 1
-            fi
-            if ! git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$GITHUB_SHA" > /dev/null; then
-              echo "::error::Release tag $GITHUB_REF_NAME ($GITHUB_SHA) must point to a commit on main."
-              exit 1
-            fi
-            version="${GITHUB_REF_NAME#v}"
-            # The app shows the version from package.json, so the tag must name the same one.
-            declared=$(node -p "require('./app/package.json').version")
-            if [ "$version" != "$declared" ]; then
-              echo "::error::Release tag $GITHUB_REF_NAME does not match version $declared in app/package.json."
-              exit 1
-            fi
-            tags+=(-t "$IMAGE:$version" -t "$IMAGE:${version%.*}")
-          else
-            tags+=(-t "$IMAGE:latest")
-          fi
-          docker build -f app/Dockerfile \
-            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            "${tags[@]}" .
+          docker load -i image.tar
+          docker tag mietkartei:ci "$IMAGE:sha-${GITHUB_SHA::7}"
+          docker tag mietkartei:ci "$IMAGE:latest"
 
       - name: Push to GitHub Container Registry
         id: push
@@ -500,8 +551,9 @@ jobs:
           for attempt in 1 2 3; do
             if docker push --all-tags "$IMAGE"; then
               # The registry's digest of the pushed image, which the attestation names.
-              digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:sha-${GITHUB_SHA::7}")
-              echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+              set -o pipefail
+              digest=$(docker buildx imagetools inspect "$IMAGE:sha-${GITHUB_SHA::7}" --raw | sha256sum)
+              echo "digest=sha256:${digest%% *}" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "::warning::Push attempt $attempt failed, retrying."
@@ -517,32 +569,21 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-      # stable is the image of the newest release, which the self-hosting guide recommends: latest
-      # follows main, the state in development. Set again after every push, so it also comes back
-      # when a release's run failed. It only ever points at the newest release: when that image
-      # cannot be read, stable stays where it is, and the run of the release itself fails.
-      - name: Point stable at the newest release
+      - name: Record the tested pair for Release
         env:
-          EVENT: ${{ github.event_name }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          WORKER: ${{ needs.worker.outputs.checksum }}
         run: |
-          release=$(app/scripts/baseline-release.sh --newest)
-          if [ -z "$release" ]; then
-            if [ "$EVENT" = release ]; then
-              echo "::error::The newest release has no readable image, stable was not moved."
-              exit 1
-            fi
-            echo "stable stays where it is."
-            exit 0
-          fi
-          for attempt in 1 2 3; do
-            if docker buildx imagetools create -t "$IMAGE:stable" "$IMAGE:$release"; then
-              echo "stable is now $release."
-              exit 0
-            fi
-            echo "::warning::Pointing stable attempt $attempt failed, retrying."
-            sleep $((attempt * 10))
-          done
-          exit 1
+          jq -n --arg sha "$GITHUB_SHA" --arg digest "$DIGEST" --arg worker "$WORKER" \
+            '{sha:$sha, digest:$digest, worker:$worker}' > candidate.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: candidate.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
       - name: Log out of the registry
         if: ${{ always() }}
