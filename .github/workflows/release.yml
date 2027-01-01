@@ -87,6 +87,10 @@ jobs:
   deploy:
     name: Deploy app
     needs: [prepare, rehearse]
+    # GitHub only exposes drafts to callers with push access. Recheck the draft on every retry.
+    permissions:
+      actions: read
+      contents: write
     defaults:
       run:
         working-directory: app
@@ -160,6 +164,8 @@ jobs:
       - name: Reject stale deployments before touching D1
         env:
           GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ needs.prepare.outputs.draft }}
+          ASSETS: ${{ needs.prepare.outputs.assets }}
         working-directory: .
         run: node .github/release/release.mjs before-deploy
 
@@ -202,7 +208,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      # Revalidate the original draft and checksums before moving public tags.
+      contents: write
       packages: write
     steps:
       - name: Check out repository
@@ -214,6 +221,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ needs.prepare.outputs.digest }}
+          DRAFT_ID: ${{ needs.prepare.outputs.draft }}
+          ASSETS: ${{ needs.prepare.outputs.assets }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT

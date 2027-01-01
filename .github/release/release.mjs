@@ -5,7 +5,6 @@ import {
 	api,
 	candidateRun,
 	checkFeed,
-	checkNewer,
 	digest,
 	docker,
 	filterFeed,
@@ -140,16 +139,14 @@ switch (process.argv[2]) {
 		break;
 	case 'before-deploy':
 		checkMain();
-		checkNewer(tag, latest());
-		checkTag();
+		verifyAssets(draft(), JSON.parse(process.env.ASSETS));
 		break;
 	case 'smoke':
 		await retry(() => production(tag, sha), 6);
 		break;
 	case 'promote':
 		await retry(() => production(tag, sha));
-		checkNewer(tag, latest());
-		checkTag();
+		verifyAssets(draft(), JSON.parse(process.env.ASSETS));
 		await promote();
 		break;
 	case 'publish':

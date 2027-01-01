@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { api, checkFeed, production, retry, runState, verifyStable } from './checks.mjs';
+import {
+	api,
+	checkFeed,
+	matchesPublication,
+	oldestActive,
+	production,
+	retry,
+	runState,
+	verifyStable
+} from './checks.mjs';
 
 const title = 'Release-Prüfung fehlgeschlagen';
 const repository = process.env.GITHUB_REPOSITORY;
@@ -13,25 +22,28 @@ function runs(workflow, query) {
 
 async function check() {
 	const main = api('commits/main');
-	const app = runs('app', `head_sha=${main.sha}&per_page=20`)[0];
-	const release = runs('release', 'event=workflow_dispatch&per_page=1')[0];
+	const builds = runs('app', 'per_page=100');
+	const app = builds.find((run) => run.head_sha === main.sha);
+	const releases = runs('release', 'event=workflow_dispatch&per_page=100');
+	const activeApp = oldestActive(builds);
+	const activeRelease = oldestActive(releases);
 	const failures = [];
-	let pending = false;
+	const pending = Boolean(activeApp || activeRelease);
 	for (const [name, run] of [
-		['App', app],
-		['Release', release]
+		['App', activeApp ?? app],
+		['Release', activeRelease]
 	]) {
 		if (!run) continue;
 		const state = runState(run);
-		if (state === 'pending') pending = true;
-		else if (state !== 'success')
+		if (state !== 'pending' && state !== 'success')
 			failures.push(`[${name} für ${run.head_sha.slice(0, 7)}](${run.html_url}) – ${state}`);
 	}
 	if (!app && Date.now() - Date.parse(main.commit.committer.date) > 45 * 60_000) {
 		failures.push(`[App](${actions}/workflows/app.yml) fehlt für ${main.sha.slice(0, 7)}.`);
 	}
 	// Promotion briefly puts production, Docker and the public release on different versions.
-	if (!release || release.status === 'completed') {
+	if (!activeRelease) {
+		const release = releases[0];
 		const latest = api('releases/latest');
 		const tag = latest.tag_name;
 		const sha = api(`git/ref/tags/${tag}`).object.sha;
@@ -40,11 +52,12 @@ async function check() {
 			['Docker stable', () => verifyStable(tag, sha)],
 			['Update-Hinweis', () => checkFeed(tag)]
 		];
-		if (
-			release?.conclusion === 'success' &&
-			(release.head_sha !== sha || release.display_title !== `Release ${tag}`)
-		) {
-			failures.push(`[Release](${release.html_url}) stimmt nicht mit ${tag} (${sha.slice(0, 7)}) überein.`);
+		// Websites can repair a failed announcement independently. Require the exact publication
+		// and all live checks even when the last Release run reported success.
+		if (release && !matchesPublication(release, latest, sha)) {
+			failures.push(
+				`[Release](${release.html_url}) (${release.conclusion}) stimmt nicht mit ${tag} und den veröffentlichten Dateien überein.`
+			);
 		}
 		for (const [name, probe] of checks) {
 			try {

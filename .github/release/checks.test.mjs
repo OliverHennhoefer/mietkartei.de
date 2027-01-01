@@ -4,6 +4,8 @@ import {
 	candidateRun,
 	checkFeed,
 	filterFeed,
+	matchesPublication,
+	oldestActive,
 	production,
 	runState,
 	validateCandidate,
@@ -121,4 +123,26 @@ test('a slow run has a grace period, failures and cancellations surface immediat
 	for (const conclusion of ['failure', 'cancelled', 'timed_out', 'success']) {
 		assert.equal(runState({ status: 'completed', conclusion }), conclusion);
 	}
+});
+
+test('another queued build cannot hide the oldest stalled run', () => {
+	const old = { status: 'in_progress', run_started_at: new Date(0).toISOString() };
+	const next = { status: 'queued', created_at: new Date().toISOString() };
+	const active = oldestActive([next, old, { status: 'completed' }]);
+	assert.equal(active, old);
+	assert.notEqual(runState(active), 'pending');
+});
+
+test('manual feed recovery requires the failed run’s tag, commit and complete published assets', () => {
+	const run = { head_sha: sha, display_title: `Release ${tag}`, conclusion: 'failure' };
+	const assets = ['mietkartei-0.26.0.tar.gz', 'mietkartei-0.26.0.intoto.jsonl', 'SHA256SUMS'].map((name) => ({
+		name,
+		state: 'uploaded',
+		digest: 'sha256:' + 'b'.repeat(64)
+	}));
+	const latest = { tag_name: tag, assets };
+	assert.ok(matchesPublication(run, latest, sha));
+	assert.ok(!matchesPublication(run, latest, 'other'));
+	assert.ok(!matchesPublication({ ...run, display_title: 'Release v0.27.0' }, latest, sha));
+	assert.ok(!matchesPublication(run, { ...latest, assets: assets.slice(1) }, sha));
 });

@@ -31,7 +31,7 @@ export function version(tag) {
 	return tag.slice(1);
 }
 
-export function checkNewer(tag, latest) {
+function checkNewer(tag, latest) {
 	assert.ok(
 		version(tag).localeCompare(version(latest.tag_name), 'en', { numeric: true }) > 0,
 		'A release must be newer than the latest published version'
@@ -81,6 +81,25 @@ async function get(url, headers) {
 	const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000), redirect: 'error' });
 	assert.ok(res.ok, `${url}: HTTP ${res.status}`);
 	return res;
+}
+
+export function oldestActive(runs) {
+	// GitHub lists runs newest first. A newly queued run must not reset the deadline.
+	return runs.findLast((run) => run.status !== 'completed');
+}
+
+export function matchesPublication(run, latest, sha) {
+	const number = version(latest.tag_name);
+	const files = [`mietkartei-${number}.tar.gz`, `mietkartei-${number}.intoto.jsonl`, 'SHA256SUMS'];
+	return (
+		run.head_sha === sha &&
+		run.display_title === `Release ${latest.tag_name}` &&
+		files.every((name) =>
+			latest.assets.some(
+				(a) => a.name === name && a.state === 'uploaded' && /^sha256:[a-f0-9]{64}$/.test(a.digest)
+			)
+		)
+	);
 }
 
 export function runState(run, now = Date.now()) {
