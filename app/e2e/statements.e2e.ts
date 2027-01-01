@@ -858,7 +858,9 @@ test('previews a partial heating bill without changing the approved statement', 
 	await expect(row.getByRole('cell').last()).toHaveText('131,00 €');
 	await row.getByLabel('Davon Raumwärme nach Verbrauch').clear();
 	await expect(row).toContainText('Keine Schätzung');
-	await expect(row.getByRole('cell').last()).toHaveText('–');
+	// On narrow screens the table hides empty cells, leaving the current advance visible.
+	await expect(row.getByRole('cell', { includeHidden: true }).last()).toHaveText('–');
+	await expect(row.getByRole('cell').last()).toHaveText('200,00 €');
 });
 
 for (const javaScriptEnabled of [true, false]) {
