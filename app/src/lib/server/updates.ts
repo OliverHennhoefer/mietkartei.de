@@ -17,8 +17,8 @@ import { updateChecks } from './db/schema';
 import { currentInstallation, type Installation } from './feedback';
 
 // Checks for newer stable releases of mietkartei on self-hosted instances (Docker and Cloudflare
-// self-hosting). Fetches the static JSON feed generated from CHANGELOG.md (UPDATE_CHECK_URL, by
-// default the latest GitHub release asset) once a day via /api/jobs and on demand under
+// self-hosting). Fetches the static JSON feed generated from CHANGELOG.md (UPDATE_CHECK_URL)
+// once a day via /api/jobs and on demand under
 // Einstellungen → Updates. Sends no account or user data. Never runs on app.mietkartei.de
 // (HOSTED=true), the demo (DEMO=true) or with UPDATE_CHECK_URL=off.
 

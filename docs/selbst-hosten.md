@@ -175,7 +175,7 @@ Lege die Datei ins Datenverzeichnis und setze `MAP_TILES_PATH=/data/deutschland.
 
 Wenn du mietkartei mit Docker oder bei Cloudflare selbst hostest, prüft die App einmal am Tag, ob eine neue stabile Version erschienen ist. Unter **Einstellungen → Updates** kannst du die Prüfung jederzeit selbst starten. Du siehst nur Versionen, die auf GitHub veröffentlicht sind und für die das Docker-Image bereitsteht. Die Zahl neben der Versionsnummer unten in der Seitenleiste zeigt Kontoinhabern, wie viele Updates fehlen (ab zehn als `9+`). Unter **Einstellungen → Updates** findest du die Änderungen und die Anleitung zum Aktualisieren.
 
-Die App lädt dazu die Datei `releases.json` unter `https://github.com/OliverHennhoefer/mietkartei.de/releases/latest/download/releases.json`. GitHub leitet den Download an `release-assets.githubusercontent.com` weiter. Bei der Abfrage sieht GitHub die öffentliche IP-Adresse deines Servers. Die App sendet keine Konto- oder Mieterdaten. Ältere Installationen rufen die Liste weiter unter `https://mietkartei.de/releases.json` ab.
+Die App fragt dazu `https://mietkartei.de/releases.json` ab. Sie sendet keine Konto- oder Mieterdaten.
 
 Mit `UPDATE_CHECK_URL=off` schaltest du die Prüfung ab. Die Änderungen bis zur installierten Version bleiben lesbar. Wenn du eine eigene Adresse einträgst, muss sie die Datei ohne Weiterleitung ausliefern.
 
