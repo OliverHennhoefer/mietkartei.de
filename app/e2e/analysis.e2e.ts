@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { today } from '../src/lib/dates';
-import { seedLease } from './seed';
+import { seedLease, seedRows } from './seed';
 
 // The Auswertung end to end: an expense entered by hand on the seeded unit shows up in the
 // year's list, in the property's figures and in the unit comparison. The lease is seeded; only
@@ -99,4 +99,42 @@ test('enters an expense and finds it in the analysis of its property', async ({ 
 	await expect(
 		page.getByRole('group', { name: 'Erwartete Einnahmen und Ausgaben je Monat' })
 	).toBeVisible();
+});
+
+test('fits long expense descriptions and the category chart to their cards', async ({ page }) => {
+	const { propertyId } = await seedLease(page.request);
+	const description = `Verwaltungskosten für das erste Quartal, Referenz ${'1234567890'.repeat(10)}`;
+	await seedRows(
+		page.request,
+		'expenses',
+		[description, 'Hausgeld', 'Wasser', 'Heizung', 'Strom'].map((name, index) => ({
+			propertyId,
+			date: `${year}-01-01`,
+			description: name,
+			category: index === 0 ? 'management' : 'operating_costs',
+			amount: 123450 - index
+		}))
+	);
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(`/auswertung?jahr=${year}&objekt=${propertyId}`);
+	const section = page.getByRole('region', { name: 'Ausgaben nach Kategorie' });
+	const expense = section.getByRole('listitem').filter({ hasText: description });
+	const name = expense.getByText(description, { exact: true });
+	await expect(expense).toContainText('1.234,50 €');
+	await expect(name).toHaveAttribute('title', description);
+	await expect(name).toHaveCSS('text-overflow', 'ellipsis');
+	expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+
+	const ring = section.locator('circle').first();
+	const wide = await ring.boundingBox();
+	for (const width of [1024, 390]) {
+		await page.setViewportSize({ width, height: 844 });
+		const narrow = await ring.boundingBox();
+		expect(narrow!.width).toBeLessThan(wide!.width);
+		const cards = section.locator('.card');
+		expect(
+			await cards.evaluateAll((items) => items.every((el) => el.scrollWidth <= el.clientWidth))
+		).toBe(true);
+	}
 });
