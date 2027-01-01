@@ -44,8 +44,7 @@
 	--color-chart-3: light-dark(#a3a3a3, #6e6e6e);
 	--color-chart-4: light-dark(#d4d4d4, #454545);
 	--color-chart-net: var(--color-highlight);
-	/* The neon block of the logo; used sparingly, only around the subscription. Black text on it
-	   in both colour schemes. */
+	/* The neon yellow of the logo, with black text in both colour schemes. */
 	--color-highlight: #f5ff00;
 	--color-highlight-text: #000;
 	/* The maps of the properties: dark in both colour schemes, so the neon dots stand out. */
@@ -1983,11 +1982,10 @@ dl.details dd {
 		hyphens: auto;
 	}
 	/* A check box whose text wraps keeps the text beside it, not under it. */
-	label.inline {
+	label.inline:has(> input:is([type='checkbox'], [type='radio'])) {
 		align-items: flex-start;
 	}
-	label.inline > input {
-		flex-shrink: 0;
+	label.inline > input:is([type='checkbox'], [type='radio']) {
 		margin-top: 0.15rem;
 	}
 	/* A chart or table that scrolls sideways fades out where more follows (scroll-fade.ts). */
