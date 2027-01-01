@@ -9,6 +9,7 @@ declare global {
 	const __DEPLOY_TARGET__: 'node' | 'cloudflare';
 	/** Set by vite.config.ts from the version in package.json. */
 	const __APP_VERSION__: string;
+	const __APP_REVISION__: string | null;
 
 	interface Window {
 		/** Cloudflare Turnstile, loaded by the registration page when the bot check is on. */

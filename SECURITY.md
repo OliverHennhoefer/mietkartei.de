@@ -17,7 +17,7 @@ Verwende fiktive Daten und entferne Zugangsdaten aus Beispielen und Anhängen. W
 
 ## Unterstützter Stand
 
-Unterstützt wird der aktuelle Stand des Hauptzweigs `main`: Er läuft unter app.mietkartei.de und steckt im jeweils neuesten Docker-Image. Sicherheitsmeldungen beziehen sich auf diesen Stand, Korrekturen erscheinen dort.
+Sicherheitsmeldungen zum aktuellen stabilen Release und zum Entwicklungsstand auf `main` sind willkommen. Korrekturen erscheinen zuerst auf `main`. Mit der nächsten Freigabe erreichen sie app.mietkartei.de und das Docker-Image `stable`.
 
 ## Ablauf nach einer Meldung
 

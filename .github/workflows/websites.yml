@@ -5,6 +5,12 @@ name: Websites
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published release to announce
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -34,11 +40,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A release finishing after another push must keep that push's homepage.
+          ref: ${{ inputs.tag && 'main' || github.sha }}
           fetch-depth: 0
 
       - name: Detect changed websites
         id: changes
         env:
+          RELEASE_TAG: ${{ inputs.tag }}
           WEB_EVENT_NAME: ${{ github.event_name }}
           WEB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -46,7 +55,8 @@ jobs:
           import os
           import subprocess
 
-          documentation = homepage = True
+          documentation = not os.environ['RELEASE_TAG']
+          homepage = True
           base = os.environ['WEB_BASE_SHA']
           if os.environ['WEB_EVENT_NAME'] != 'workflow_dispatch' and base and set(base) != {'0'}:
               subprocess.run(['git', 'diff', '--check', base, 'HEAD'], check=True)
@@ -68,7 +78,8 @@ jobs:
               homepage = shared or any(
                   path.startswith('website/') or path in {
                       'CHANGELOG.md', 'scripts/build_homepage.py', 'scripts/build_guides.py',
-                      'scripts/build_reference_cases.py',
+                      'scripts/build_reference_cases.py', '.github/release/checks.mjs',
+                      '.github/release/release.mjs',
                   }
                   for path in paths
               )
@@ -115,6 +126,7 @@ jobs:
         with:
           name: homepage
           path: dist/homepage
+          overwrite: true
           # Keeps .well-known/security.txt, which the action skips by default.
           include-hidden-files: true
           if-no-files-found: error
@@ -152,6 +164,12 @@ jobs:
           name: homepage
           path: dist/homepage
 
+      - name: Include only published releases with Docker images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: node .github/release/release.mjs feed
+
       - name: Deploy to Cloudflare
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
@@ -159,6 +177,12 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: ${{ env.WRANGLER_VERSION }}
           command: deploy --config website/wrangler.toml
+
+      - name: Verify the public update feed
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node .github/release/release.mjs verify-feed
 
   deploy_docs:
     name: Deploy docs

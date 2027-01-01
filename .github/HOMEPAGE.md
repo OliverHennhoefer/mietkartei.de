@@ -87,11 +87,6 @@ Cloudflare serves the page as static assets of the Worker **mietkartei-de**. The
 
 The shared GitHub Actions workflow **Websites** automatically deploys relevant changes from the production branch `main` in the shared environment **production**, which the documentation uses as well. The [deployment guide](DEPLOYMENT.md) describes the setup and the replacement of the previous Cloudflare Git integration.
 
-For a manual deployment with Wrangler already signed in:
+The local build includes every dated changelog entry. Before deployment the workflow filters `releases.json` against published GitHub releases and GHCR tags. It checks that the newest release and `stable` have the same digest and build revision. **Release** calls this workflow for the homepage after publication.
 
-```sh
-python3 scripts/build_homepage.py
-npx wrangler@4 deploy --config website/wrangler.toml
-```
-
-Manual Wrangler deployments create no GitHub environment entry. For a redeploy that shows up in the deployment history, use **Actions → Websites → Run workflow → Branch: main**.
+Use **Actions → Websites → Run workflow → Branch: main** for a manual deployment so that the feed is checked.

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { closeLaunchNotice } from './launch-notice';
 import { linkInMailTo, readOutbox } from './outbox';
 import { owner } from './owner';
@@ -9,7 +10,11 @@ test.beforeEach(({ page }) => closeLaunchNotice(page));
 test('health check works without signing in', async ({ request }) => {
 	const response = await request.get('/health');
 	expect(response.ok()).toBe(true);
-	expect(await response.json()).toEqual({ status: 'ok' });
+	expect(await response.json()).toEqual({
+		status: 'ok',
+		version: JSON.parse(readFileSync('package.json', 'utf8')).version,
+		revision: process.env.APP_REVISION || null
+	});
 });
 
 test('redirects to the sign-in page when signed out', async ({ page }) => {
