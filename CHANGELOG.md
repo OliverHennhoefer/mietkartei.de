@@ -12,8 +12,14 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [0.26.1] - 2027-01-01
 
+### Geändert
+
+- Unter **Fristen** und **Aufgaben** hebt mietkartei gelb hervor, was überfällig ist oder in den nächsten 14 Tagen fällig wird. Bei verpassten Fristen siehst du weiterhin, seit wann sie überfällig sind.
+- Bei den Filtern für Zeitraum und Jahr ist die Schaltfläche **Anzeigen** jetzt so hoch wie das Auswahlfeld.
+
 ### Behoben
 
+- In der **Auswertung** bleiben die Beträge unter **Größte Ausgaben** auch bei langen Buchungstexten sichtbar. Das Ringdiagramm passt sich dem verfügbaren Platz an.
 - Wenn du mietkartei bei Cloudflare selbst hostest, kann die **Update-Prüfung** die Versionsliste wieder abrufen. Die bisherige Einstellung für Weiterleitungen war mit der verwendeten Worker-Version nicht kompatibel.
 - Unter **Einstellungen → Updates** wurden beim Selbsthosten auch Versionen angekündigt, für die das Docker-Image fehlte. Der Hinweis erscheint jetzt erst, wenn die neue Version auf app.mietkartei.de läuft, das passende Image unter `stable` bereitsteht und das Release auf GitHub veröffentlicht ist.
 
