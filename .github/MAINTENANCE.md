@@ -43,7 +43,7 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `SELF_HOSTING.md`                       | Running the app as a Docker container on a small server                                     |
 | `dependabot.yml`                        | Weekly dependency update proposals                                                          |
 | `release.yml`                           | Categories for automatically generated release notes                                        |
-| `RELEASE_TEMPLATE.md`                   | Template for a release description, used manually                                           |
+| `RELEASE_TEMPLATE.md`                   | Template for the German release notes copied into `release/notes.md`                        |
 
 Every file in `.github/` needs a row in this table. [`scripts/check_references.py`](../scripts/check_references.py) fails in the check **Check websites** when one is missing.
 
