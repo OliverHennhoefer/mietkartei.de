@@ -16,6 +16,7 @@ import {
 	type HeatingSystem
 } from '../domain/heating';
 import { currentParties } from '../domain/lease-parties';
+import { rentOn } from '../domain/rents';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { addDays, formatDate, monthOf, today, type DateRange, type IsoDate } from '../dates';
 import type { Meter, Reading } from '../domain/consumption';
@@ -693,6 +694,8 @@ export async function listPropertiesForStatements(
 export type LeaseResultRow = {
 	leaseId: string;
 	heatingCostModel?: StatementLease['heatingCostModel'];
+	/** Whether today's approved rent includes a heating advance. */
+	expectsHeating: boolean;
 	balance: number;
 	deliveredOn: IsoDate | null;
 	/**
@@ -1266,7 +1269,7 @@ async function viewResult(
 	}
 	const propertyResult = parseProperty(row);
 	if (!propertyResult) return undefined;
-	const [rows, reversals] = await Promise.all([
+	const [rows, reversals, changes] = await Promise.all([
 		db
 			.select({
 				entry: statementResults,
@@ -1281,8 +1284,30 @@ async function viewResult(
 				and(eq(statementResults.accountId, accountId), eq(statementResults.statementId, row.id))
 			)
 			.orderBy(asc(statementResults.createdAt), asc(statementResults.id)),
-		deliveryReversals(db, accountId, row.id)
+		deliveryReversals(db, accountId, row.id),
+		// The proposal uses the same current rent as the forecast. Load the history of
+		// all recipients together, independently of the prepayments frozen on approval.
+		db
+			.select({
+				leaseId: rentChanges.leaseId,
+				validFrom: rentChanges.validFrom,
+				status: rentChanges.status,
+				baseRent: rentChanges.baseRent,
+				parkingRent: rentChanges.parkingRent,
+				operatingCostPrepayment: rentChanges.operatingCostPrepayment,
+				heatingCostPrepayment: rentChanges.heatingCostPrepayment
+			})
+			.from(rentChanges)
+			.innerJoin(statementResults, eq(statementResults.leaseId, rentChanges.leaseId))
+			.where(
+				and(
+					eq(rentChanges.accountId, accountId),
+					eq(statementResults.accountId, accountId),
+					eq(statementResults.statementId, row.id)
+				)
+			)
 	]);
+	const history = Map.groupBy(changes, (change) => change.leaseId);
 	const frozenLeases = rows.map(({ entry }) => JSON.parse(entry.result) as LeaseStatement);
 	const day = today();
 	const leaseResults = rows.map(({ entry, lease }, index) => {
@@ -1290,10 +1315,12 @@ async function viewResult(
 			.filter((charge) => charge.leaseId === entry.leaseId)
 			.reduce((sum, charge) => sum + charge.amount, 0);
 		const frozen = frozenLeases[index];
+		const current = rentOn(history.get(entry.leaseId) ?? [], day);
 		const claim = (frozen.posted ?? frozen.balance) + adjustment;
 		return {
 			leaseId: entry.leaseId,
 			heatingCostModel: lease?.heatingCostModel,
+			expectsHeating: (current?.heatingCostPrepayment ?? 0) > 0,
 			balance: entry.balance,
 			deliveredOn: entry.deliveredOn,
 			dueDate: claimDueDate(frozen, entry.deliveredOn, claim),

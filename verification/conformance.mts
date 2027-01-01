@@ -1,5 +1,6 @@
 // Only this adapter imports app code. All inputs are synthetic integer cents or flags.
 import { MAX_DEDUCTIONS, settlementFigures } from '../app/src/lib/domain/deposit-settlement.ts';
+import { projectSettlement } from '../app/src/lib/domain/forecast.ts';
 import { splitDesignation } from '../app/src/lib/domain/instalments.ts';
 import { prepaymentBasis, projectPrepayments } from '../app/src/lib/domain/prepayment-forecast.ts';
 import { referenceCases, referenceInput } from '../app/src/lib/domain/reference-cases.ts';
@@ -208,3 +209,26 @@ for (const [start, end, days, yearDays, share, measured] of [
 	}
 }
 compare('heating-prepayment', heating, 90);
+
+// Annual amounts around zero and the boundary between two whole-euro suggestions.
+const estimates: Example[] = [];
+const fullYear = { start: '2025-01-01', end: '2025-12-31' };
+for (const costs of [-12_000, -100, -1, 0, 1, 1_199, 1_200, 1_201, 120_000]) {
+	const basis = prepaymentBasis(
+		{
+			period: fullYear,
+			occupancy: { ...fullYear, days: 365 },
+			lines: [{ heating: false, betrkvItem: 1, amount: costs }]
+		},
+		'flat'
+	);
+	for (const advances of [0, 180_000]) {
+		const row = projectSettlement({ basis, yearlyPrepayments: advances });
+		estimates.push({
+			inputs: { costs, advances },
+			details: {},
+			observation: `(valid ${cents(row.balance)} ${cents(row.suggestedPrepayment)})`
+		});
+	}
+}
+compare('settlement-prepayment', estimates, 18);

@@ -61,6 +61,26 @@ describe('heating prepayment forecasts', () => {
 		expect(projectPrepayments(basis)).toMatchObject({ heating: 91_25, yearlyCosts: 1095_00 });
 	});
 
+	it('keeps a full year unchanged even when its two February fragments have different lengths', () => {
+		const range = { start: '2024-02-15', end: '2025-02-14' };
+		const basis = prepaymentBasis(statement(range, [measured(1200_00, 240_00, 120_00)]));
+		expect(projectPrepayments(basis)).toMatchObject({
+			heating: 130_00,
+			breakdown: { yearlyConsumption: 1200_00, yearlyTimed: 360_00 }
+		});
+	});
+
+	it('counts an unsplit full-year bill once alongside separate hot water', () => {
+		const basis = prepaymentBasis(
+			statement(year, [
+				{ ...direct, amount: 900_00 },
+				{ ...direct, betrkvItem: 5, amount: 300_00 }
+			])
+		);
+		expect(basis.heating).toMatchObject({ unsplit: 900_00, hotWater: 300_00 });
+		expect(projectPrepayments(basis)).toMatchObject({ heating: 100_00, yearlyCosts: 1200_00 });
+	});
+
 	it('rounds a half cent up even for partial months with fractional degree days', () => {
 		const range = { start: '2025-03-24', end: '2025-05-28' };
 		const basis = prepaymentBasis(statement(range, [measured(148422)]));

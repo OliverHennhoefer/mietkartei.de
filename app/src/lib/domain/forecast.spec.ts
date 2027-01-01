@@ -259,6 +259,75 @@ describe('forecast', () => {
 		expect(estimate(50_00).yearlyCosts).toBeNull();
 	});
 
+	it.each(['prepayment', 'flat', 'tenant_contract'] as const)(
+		'explains a missing estimate when no costs apply under %s',
+		(heatingCostModel) => {
+			const lines = heatingCostModel === 'prepayment' ? [] : statement.result.lines.slice(1);
+			const data = input({
+				leases: [
+					lease('fest', {
+						heatingCostModel,
+						changes: [change('2023-01-01', 1000_00, { heatingCostPrepayment: 0 })]
+					})
+				],
+				statements: [{ ...statement, result: { ...statement.result, lines } }]
+			});
+			const [row] = forecast(data, { propertyId: null }).settlements;
+			expect(row).toMatchObject({
+				yearlyCosts: null,
+				balance: null,
+				suggestedPrepayment: null,
+				warning: expect.stringContaining('keine Kosten'),
+				lastBalance: statement.balance
+			});
+		}
+	);
+
+	it.each([-120_00, -1_00, 0])(
+		'preserves %i cents of net costs but never suggests a negative advance',
+		(amount) => {
+			const result = { ...statement.result, lines: [{ heating: false, betrkvItem: 1, amount }] };
+			const [row] = forecast(
+				input({
+					leases: [lease('fest', { heatingCostModel: 'flat' })],
+					statements: [{ ...statement, result }]
+				}),
+				{ propertyId: null }
+			).settlements;
+			expect(row.yearlyCosts).toBe(amount);
+			expect(row.balance).toBe(amount - 1800_00);
+			expect(row.suggestedPrepayment).toBe(0);
+			expect(row.warning).toBeUndefined();
+		}
+	);
+
+	it('sorts balances from arrears to credits and keeps missing estimates last in lease order', () => {
+		const cases = [
+			['first', null],
+			['credit', 1200_00],
+			['second', null],
+			['arrears', 3000_00]
+		] as const;
+		const data = input({
+			leases: cases.map(([id]) => lease(id, {})),
+			statements: cases.map(([leaseId, amount]) => ({
+				...statement,
+				leaseId,
+				result: {
+					...statement.result,
+					lines: amount === null ? [] : [{ heating: true, betrkvItem: 4, amount }]
+				}
+			}))
+		});
+		const rows = forecast(data, { propertyId: null }).settlements;
+		expect(rows.map(({ leaseId, balance }) => [leaseId, balance])).toEqual([
+			['arrears', 600_00],
+			['credit', -1200_00],
+			['first', null],
+			['second', null]
+		]);
+	});
+
 	it('leaves out what does not apply: a pending index change, a business lease, ended and coming leases', () => {
 		const data = input();
 		const index = data.leases.find((row) => row.id === 'index')!;

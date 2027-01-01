@@ -2534,13 +2534,15 @@ export function computeStatement(
 			costGroups.set(identity, groupId);
 		}
 		const hotWater = !system && (category.betrkvItem === 5 || key.meterKind === 'hot_water');
+		// An area key determines who pays. Even without fuel data, it does not establish
+		// that a heating invoice contains only fixed charges.
 		const knownSplit =
 			hotWater ||
 			(!association &&
 				!unsplitCombined &&
-				key.kind !== 'direct' &&
-				!components.some((part) => part.areaFallback) &&
-				(key.meterKind === 'heat' || !fuelBill));
+				(key.kind === 'mixed' || key.kind === 'consumption') &&
+				key.meterKind === 'heat' &&
+				!components.some((part) => part.areaFallback));
 		for (const [leaseId, part] of partsByLease) {
 			const accumulator = accumulators.get(leaseId);
 			if (!accumulator) continue;

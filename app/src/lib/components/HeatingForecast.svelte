@@ -68,8 +68,9 @@
 		</p>
 		{#if partial && heat.unsplit}
 			<p>
-				Für {formatCents(heat.unsplit)} fehlt die Aufteilung. Der Rest nach Abzug der verbrauchsabhängigen
-				Raumwärme zählt zu Grundkosten und Warmwasser.
+				Für {formatCents(heat.unsplit)} fehlt die Aufteilung. Trage den Verbrauchsanteil für Raumwärme
+				laut Beleg ein. Der Rest zählt zu Grundkosten und Warmwasser. Besteht der Betrag nur aus diesen
+				Kosten, trage 0,00 ein.
 			</p>
 			{#if interactive}
 				<label>
@@ -80,10 +81,15 @@
 					/>
 				</label>
 			{/if}
+		{:else if heat.unsplit}
+			<p>
+				Heizkosten ohne Aufteilung {formatCents(heat.unsplit)}. Für ein volles Jahr genügt die
+				Gesamtsumme.
+			</p>
 		{/if}
 		{#if !heat.unsplit || heat.consumption || heat.base || heat.hotWater}
 			<p>
-				{#if heat.unsplit}Bereits aufgeteilt ·
+				{#if partial && heat.unsplit}Bereits aufgeteilt ·
 				{/if}
 				Raumwärme nach Verbrauch {formatCents(heat.consumption)} · Grundkosten {formatCents(
 					heat.base
@@ -134,7 +140,12 @@
 {/if}
 <div aria-live="polite" class="small">
 	{#if estimate.warning}
-		<p><strong>Keine verlässliche Heizkostenprognose.</strong> {estimate.warning}</p>
+		<p>
+			{#if heat || estimate.operating !== null}
+				<strong>Keine verlässliche Heizkostenprognose.</strong>
+			{/if}
+			{estimate.warning}
+		</p>
 	{/if}
 	{#if leaseId && query}
 		<a href="/vertraege/{leaseId}/miethoehe?{query}">Vorauszahlung anpassen</a>

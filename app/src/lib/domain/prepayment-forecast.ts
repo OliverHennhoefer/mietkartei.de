@@ -101,7 +101,14 @@ export function prepaymentBasis(
 			operating === null ? null : Math.max(0, proRata(operating, yearDays, occupancy.days * 12)),
 		heating: null
 	};
-	if ((model && model !== 'prepayment') || (total === null && !expectsHeating)) return basis;
+	if ((model && model !== 'prepayment') || (total === null && !expectsHeating)) {
+		return operating === null
+			? {
+					...basis,
+					warning: 'Die Abrechnung enthält keine Kosten für die aktuellen Vorauszahlungen.'
+				}
+			: basis;
+	}
 	if (total === null || total <= 0) {
 		return { ...basis, warning: 'Es fehlen positive Heizkosten für diesen Mietvertrag.' };
 	}
@@ -155,23 +162,27 @@ export function projectPrepayments(
 	const heat = basis.heating;
 	if (!heat) return unavailable(basis.warning);
 	const { occupancy, yearDays, degreeDays, base, hotWater, unsplit } = heat;
-	const needsSplit = occupancy.days < yearDays && unsplit !== 0;
-	if (needsSplit && consumption === undefined) {
-		return unavailable(
-			'Der Verbrauchsanteil für Raumwärme fehlt. Prüfe die Aufteilung auf dem Beleg.'
-		);
-	}
-	const confirmed = needsSplit ? (consumption ?? 0) : 0;
-	if (needsSplit && (!Number.isSafeInteger(confirmed) || confirmed < 0 || confirmed > unsplit)) {
-		return unavailable('Gib einen Verbrauchsanteil zwischen null und dem offenen Betrag ein.');
+	const partial = occupancy.days < yearDays;
+	let confirmed = 0;
+	if (partial && unsplit !== 0) {
+		if (consumption === undefined) {
+			return unavailable(
+				'Der Verbrauchsanteil für Raumwärme fehlt. Prüfe die Aufteilung auf dem Beleg.'
+			);
+		}
+		if (!Number.isSafeInteger(consumption) || consumption < 0 || consumption > unsplit) {
+			return unavailable('Gib einen Verbrauchsanteil zwischen null und dem offenen Betrag ein.');
+		}
+		confirmed = consumption;
 	}
 	const seasonal = heat.consumption + confirmed;
-	if (seasonal && degreeDays <= SUMMER_SHARE) {
+	if (partial && seasonal && degreeDays <= SUMMER_SHARE) {
 		return unavailable('Der Mietzeitraum deckt höchstens 4 % des jährlichen Heizbedarfs ab.');
 	}
 	const timed = base + hotWater + unsplit - confirmed;
-	const yearlyConsumption = annualConsumption(seasonal, degreeDays);
-	const yearlyTimed = proRata(timed, yearDays, occupancy.days);
+	// A full year's costs already cover all seasons, even across a leap day.
+	const yearlyConsumption = partial ? annualConsumption(seasonal, degreeDays) : seasonal;
+	const yearlyTimed = partial ? proRata(timed, yearDays, occupancy.days) : timed;
 	const yearlyHeating = yearlyConsumption + yearlyTimed + priceChange;
 	if (!Number.isSafeInteger(priceChange)) {
 		return unavailable(

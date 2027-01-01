@@ -818,7 +818,7 @@
 			</div>
 			{#if frozen.active && !view.superseded && canEdit}
 				<HeatingForecast
-					basis={prepaymentBasis(lease, frozen.heatingCostModel)}
+					basis={prepaymentBasis(lease, frozen.heatingCostModel, frozen.expectsHeating)}
 					leaseId={lease.leaseId}
 				/>
 			{/if}

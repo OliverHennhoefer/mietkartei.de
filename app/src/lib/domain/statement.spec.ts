@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Meter, Reading } from './consumption';
+import { prepaymentBasis, projectPrepayments } from './prepayment-forecast';
 import {
 	balanceLabel,
 	changeLabel,
@@ -1659,6 +1660,22 @@ describe('helpers', () => {
 		// Received on 15.03.2026: objections until 31.03.2027, not 15.03.2027.
 		expect(objectionDeadline('2026-03-15')).toBe('2027-03-31');
 		expect(objectionDeadline('2026-02-01')).toBe('2027-02-28');
+	});
+
+	it('requires a confirmed split for partial heating allocated by area without fuel data', () => {
+		const input = scenario();
+		input.period = { start: '2025-01-01', end: '2025-04-30' };
+		input.units = input.units.slice(0, 1);
+		input.leases = input.leases.slice(0, 1);
+		input.items = [
+			item('heat', 'Heizung', 'c-heizung', 'k-area', 636_00, { periodEnd: input.period.end })
+		];
+		const [lease] = computeStatement(input, options).leases;
+		expect(lease.lines[0].heatingSplit).toBeUndefined();
+		const basis = prepaymentBasis(lease);
+		expect(projectPrepayments(basis).heating).toBeNull();
+		expect(projectPrepayments(basis, { consumption: 636_00 }).heating).toBe(100_00);
+		expect(projectPrepayments(basis, { consumption: 0 }).heating).toBe(161_21);
 	});
 
 	it('suggests the new prepayments per kind, scaled to a year', () => {

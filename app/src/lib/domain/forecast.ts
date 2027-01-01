@@ -112,7 +112,9 @@ export function projectSettlement(
 	return {
 		yearlyCosts,
 		balance: yearlyCosts === null ? null : yearlyCosts - yearlyPrepayments,
-		suggestedPrepayment: yearlyCosts === null ? null : Math.ceil(yearlyCosts / 12 / 100) * 100,
+		// Net credits affect the balance, but cannot create a negative monthly advance.
+		suggestedPrepayment:
+			yearlyCosts === null ? null : Math.max(0, Math.ceil(yearlyCosts / 1200) * 100),
 		warning
 	};
 }
@@ -258,7 +260,10 @@ export function forecast(input: ForecastInput, options: { propertyId: string | n
 			currentPrepayment
 		});
 	}
-	settlements.sort((a, b) => (b.balance ?? -Infinity) - (a.balance ?? -Infinity));
+	settlements.sort((a, b) => {
+		if (a.balance === null) return b.balance === null ? 0 : 1;
+		return b.balance === null ? -1 : b.balance - a.balance;
+	});
 
 	return { months: forecastMonthsRows, monthlyCosts, increases, settlements };
 }
