@@ -41,8 +41,8 @@ export function releaseNotes(markdown, tag) {
 	const [title, ...lines] = markdown.split(/\r?\n/);
 	assert.equal(title, `# ${tag}`, 'Update .github/release/notes.md for this version');
 	const notes = lines.join('\n').trim();
-	const text = notes.replace(/<!--[\s\S]*?-->/g, '').replace(/^#+[ \t].*$/gm, '');
-	assert.ok(text.trim(), 'Missing release notes');
+	const sections = notes.split(/<!--[\s\S]*?-->/);
+	assert.ok(sections.some((section) => /^(?!#+[ \t])\S/m.test(section)), 'Missing release notes');
 	return notes;
 }
 

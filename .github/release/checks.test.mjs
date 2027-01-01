@@ -28,8 +28,11 @@ test('the release PR includes reviewed notes for the package version', () => {
 	const current = JSON.parse(read('../../app/package.json')).version;
 	releaseNotes(read('./notes.md'), `v${current}`);
 	assert.equal(releaseNotes(`# ${tag}\r\n\r\nÄnderungen\r\n`, tag), draft.body);
+	const reviewed = '## Update\n\n<!-- Internal note -->\n\n- Ohne Migration';
+	assert.equal(releaseNotes(`# ${tag}\n\n${reviewed}`, tag), reviewed);
 	assert.throws(() => releaseNotes('# v0.25.0\n\nOld notes', tag));
 	assert.throws(() => releaseNotes(`# ${tag}\n\n<!-- TODO -->`, tag));
+	assert.throws(() => releaseNotes(`# ${tag}\n\n## Update\n\n<!--\nTODO\n-->`, tag));
 	assert.throws(() => releaseNotes(read('../RELEASE_TEMPLATE.md').replace('vX.Y.Z', tag), tag));
 });
 
