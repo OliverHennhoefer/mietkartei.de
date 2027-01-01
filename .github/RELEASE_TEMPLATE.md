@@ -1,4 +1,6 @@
-<!-- Diese Vorlage wird beim Erstellen eines Releases manuell in die Beschreibung kopiert. GitHub übernimmt sie nicht automatisch. Ergänze anschließend bei Bedarf die automatisch generierten Versionshinweise. Entferne unzutreffende Abschnitte. -->
+# vX.Y.Z
+
+<!-- Ersetze in .github/release/notes.md die bisherigen Hinweise durch diese Vorlage. Trage oben die neue Version ein und entferne unzutreffende Abschnitte. Der Workflow Release erstellt den GitHub-Entwurf aus dem geprüften Text. -->
 
 ## Überblick
 

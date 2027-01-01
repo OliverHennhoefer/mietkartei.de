@@ -37,11 +37,38 @@ function checkNewer(tag, latest) {
 	);
 }
 
-export function validateDraft(draft, latest, tag, sha) {
-	assert.equal(draft.tag_name, tag);
-	assert.ok(draft.draft && !draft.prerelease && draft.body?.trim(), 'Expected a draft with release notes');
-	assert.equal(draft.target_commitish, sha, 'Pin the draft to the tested commit');
+export function releaseNotes(markdown, tag) {
+	const [title, ...lines] = markdown.split(/\r?\n/);
+	assert.equal(title, `# ${tag}`, 'Update .github/release/notes.md for this version');
+	const notes = lines.join('\n').trim();
+	const sections = notes.split(/<!--[\s\S]*?-->/);
+	assert.ok(sections.some((section) => /^(?!#+[ \t])\S/m.test(section)), 'Missing release notes');
+	return notes;
+}
+
+export function validateRelease(release, tag, sha, notes) {
+	assert.equal(release.tag_name, tag);
+	assert.equal(release.name, tag, 'Unexpected release title');
+	assert.ok(!release.prerelease, 'Expected a stable release');
+	assert.equal(release.target_commitish, sha, 'Pin the release to the tested commit');
+	assert.equal(release.body?.replaceAll('\r\n', '\n').trim(), notes, 'Release differs from reviewed notes');
+}
+
+export function validateDraft(draft, latest, tag, sha, notes) {
+	assert.ok(draft.draft, 'Expected an unpublished draft');
+	validateRelease(draft, tag, sha, notes);
 	checkNewer(tag, latest);
+}
+
+// A retry may find the draft created by an earlier attempt. Never edit a different draft.
+export function stageDraft(releases, latest, tag, sha, notes, create) {
+	const matches = releases.filter((r) => r.tag_name === tag);
+	assert.ok(matches.length <= 1, 'Multiple releases for this tag');
+	checkNewer(tag, latest);
+	const draft =
+		matches[0] ?? create({ tag_name: tag, name: tag, target_commitish: sha, draft: true, body: notes });
+	validateDraft(draft, latest, tag, sha, notes);
+	return draft;
 }
 
 export function candidateRun(runs, sha) {
@@ -191,6 +218,7 @@ export function verifyStable(tag, sha, expected) {
 }
 
 export function verifyAssets(release, files) {
+	assert.equal(release.assets.length, Object.keys(files).length, 'Unexpected set of release assets');
 	for (const [name, digest] of Object.entries(files)) {
 		const asset = release.assets.find((a) => a.name === name && a.state === 'uploaded');
 		assert.equal(asset?.digest, digest, `Missing or corrupt release asset: ${name}`);

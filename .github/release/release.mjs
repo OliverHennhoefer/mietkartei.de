@@ -11,9 +11,12 @@ import {
 	gh,
 	image,
 	imageTags,
+	releaseNotes,
 	retry,
+	stageDraft,
 	validateCandidate,
 	validateDraft,
+	validateRelease,
 	verifyAssets,
 	verifyImage,
 	verifyStable,
@@ -25,6 +28,8 @@ const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const output = (name, value) => appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
 const latest = () => api('releases/latest');
 const releases = () => api('releases?per_page=100');
+const notes = () => releaseNotes(readFileSync(new URL('./notes.md', import.meta.url), 'utf8'), tag);
+const checksum = (file) => 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex');
 
 function checkMain() {
 	assert.equal(api('git/ref/heads/main').object.sha, sha, 'main has moved since dispatch');
@@ -37,7 +42,7 @@ function checkTag() {
 
 function draft() {
 	const release = api(`releases/${id}`);
-	validateDraft(release, latest(), tag, sha);
+	validateDraft(release, latest(), tag, sha, notes());
 	checkTag();
 	return release;
 }
@@ -51,9 +56,7 @@ async function prepare() {
 	assert.ok(readFileSync('CHANGELOG.md', 'utf8').includes(`\n## [${number}] - `), 'Missing changelog entry');
 	checkMain();
 	checkTag();
-	const matches = releases().filter((r) => r.tag_name === tag);
-	assert.equal(matches.length, 1, 'Expected one pinned GitHub draft');
-	validateDraft(matches[0], latest(), tag, sha);
+	const body = notes();
 	const runs = api(`actions/workflows/app.yml/runs?branch=main&head_sha=${sha}&per_page=50`);
 	const run = candidateRun(runs.workflow_runs, sha);
 	const directory = `${process.env.RUNNER_TEMP}/release-candidate`;
@@ -72,8 +75,11 @@ async function prepare() {
 	validateCandidate(candidate, sha);
 	await retry(() => verifyImage(candidate.digest, sha));
 	await checkVersionTag(number, candidate.digest);
+	checkMain();
+	checkTag();
+	const release = stageDraft(releases(), latest(), tag, sha, body, (data) => api('releases', 'POST', data));
 	output('run', run);
-	output('draft', matches[0].id);
+	output('draft', release.id);
 	output('worker', candidate.worker);
 	output('digest', candidate.digest);
 	console.log(`Verified ${tag} (${sha}) from App run ${run}, ${candidate.digest}`);
@@ -85,7 +91,6 @@ async function checkVersionTag(number, expected) {
 }
 
 async function attach() {
-	draft();
 	const name = `mietkartei-${version(tag)}`;
 	const feed = draftFeed(
 		json('dist/homepage/releases.json'),
@@ -95,13 +100,13 @@ async function attach() {
 		tag
 	);
 	writeFileSync('releases.json', JSON.stringify(feed));
-	const files = [`${name}.tar.gz`, `${name}.intoto.jsonl`, 'SHA256SUMS', 'releases.json'];
-	const sums = Object.fromEntries(
-		files.map((file) => [file, 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex')])
-	);
+	const files = [`${name}.tar.gz`, `${name}.intoto.jsonl`, 'SHA256SUMS'];
+	const sums = Object.fromEntries(files.map((file) => [file, checksum(file)]));
+	draft();
 	gh('release', 'upload', tag, ...files, '--clobber', '--repo', process.env.GITHUB_REPOSITORY);
 	await retry(() => verifyAssets(draft(), sums));
 	output('assets', JSON.stringify(sums));
+	output('feed', checksum('releases.json'));
 }
 
 async function promote() {
@@ -121,17 +126,25 @@ async function promote() {
 
 async function publish() {
 	const { RELEASE_FEED_URL, requestReleaseFeed } = await import('../../app/src/lib/release-feed.ts');
-	const sums = JSON.parse(process.env.ASSETS);
+	const archive = JSON.parse(process.env.ASSETS);
+	const sums = { ...archive, 'releases.json': process.env.FEED_DIGEST };
 	await retry(() => verifyStable(tag, sha, expected));
 	// A lost response to PATCH must not cause a second publication on retry.
 	if (api(`releases/${id}`).draft) {
-		verifyAssets(draft(), sums);
+		const release = draft();
+		if (!release.assets.some((asset) => asset.name === 'releases.json')) {
+			verifyAssets(release, archive);
+			const path = `${process.env.RUNNER_TEMP}/release-feed/releases.json`;
+			assert.equal(checksum(path), sums['releases.json'], 'Unexpected prepared feed');
+			gh('release', 'upload', tag, path, '--repo', process.env.GITHUB_REPOSITORY);
+		}
+		await retry(() => verifyAssets(draft(), sums));
 		api(`releases/${id}`, 'PATCH', { draft: false, make_latest: 'true', target_commitish: sha });
 	}
 	await retry(() => {
 		const release = latest();
 		assert.equal(String(release.id), id);
-		assert.equal(release.tag_name, tag);
+		validateRelease(release, tag, sha, notes());
 		assert.equal(api(`git/ref/tags/${tag}`).object.sha, sha);
 		verifyAssets(release, sums);
 	});

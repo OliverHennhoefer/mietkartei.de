@@ -1,0 +1,23 @@
+name: Detect manual releases
+
+# The Release workflow publishes with GITHUB_TOKEN, which does not trigger a
+# release event. A publication from the UI or a personal token does.
+"on":
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  unexpected:
+    name: Stable release published outside the Release workflow
+    if: github.repository == 'OliverHennhoefer/mietkartei.de' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      # This event runs on the tag. Never run its code or give it deployment credentials.
+      - name: Report the unexpected publication
+        run: |
+          echo "::error::Manual publication does not deploy the app or promote Docker stable. Check the Release run before taking action."
+          echo 'Follow [Release failures and recovery](https://github.com/OliverHennhoefer/mietkartei.de/blob/main/.github/MAINTENANCE.md#release-failures-and-recovery) before retrying. Keep the existing tag.' >> "$GITHUB_STEP_SUMMARY"
+          exit 1

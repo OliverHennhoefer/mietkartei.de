@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+	latestRelease,
 	mergeWranglerConfig,
 	migrationsAhead,
 	releaseFromLocation,
@@ -56,6 +57,26 @@ describe('wrangler.jsonc of a self-hosted copy after an update', () => {
 });
 
 describe('release a self-hosted copy updates to', () => {
+	it('requires the versioned feed before taking over a published tag', async () => {
+		const releases = 'https://github.com/OliverHennhoefer/mietkartei.de/releases';
+		const check = (feed: Response) =>
+			latestRelease(async (url, options) => {
+				if (url === `${releases}/latest`) {
+					expect(options?.redirect).toBe('manual');
+					return Response.redirect(`${releases}/tag/v0.26.1`);
+				}
+				expect(url).toBe(`${releases}/download/v0.26.1/releases.json`);
+				return feed;
+			});
+		await expect(check(new Response(null, { status: 404 }))).rejects.toThrow('unchanged');
+		await expect(check(Response.json({ releases: [{ version: '0.26.0' }] }))).rejects.toThrow(
+			'unchanged'
+		);
+		await expect(check(Response.json({ releases: [{ version: '0.26.1' }] }))).resolves.toBe(
+			'v0.26.1'
+		);
+	});
+
 	it('is the published release GitHub names as the latest', () => {
 		const releases = 'https://github.com/OliverHennhoefer/mietkartei.de/releases';
 		expect(releaseFromLocation(`${releases}/tag/v0.10.0`)).toBe('v0.10.0');
