@@ -552,14 +552,15 @@ describe('WEG PDF import', () => {
 			'9.description': 'Abrechnungssumme',
 			'9.amount': '1.675,00'
 		};
-		for (const change of [
+		const invalid: (typeof form)[] = [
 			{ '7.createItem': 'on' },
 			{ '7.existingId': crypto.randomUUID() },
 			{ '7.amount': '-5,00' },
 			{ '8.amount': '0,00' },
 			{ '9.amount': '1.680,00' },
 			{ '5.amount': '-20,00' }
-		]) {
+		];
+		for (const change of invalid) {
 			expect(await post({ ...income, ...change })).toMatchObject({ fail: 400 });
 		}
 		expect(await post(income)).toHaveProperty('redirect');
