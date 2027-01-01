@@ -12,6 +12,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
+- Wenn du mietkartei bei Cloudflare selbst hostest, kann die **Update-Prüfung** die Versionsliste wieder abrufen. Die bisherige Einstellung für Weiterleitungen war mit der verwendeten Worker-Version nicht kompatibel.
 - Unter **Einstellungen → Updates** wurden beim Selbsthosten auch Versionen angekündigt, für die das Docker-Image fehlte. Der Hinweis erscheint jetzt erst, wenn die neue Version auf app.mietkartei.de läuft, das passende Image unter `stable` bereitsteht und das Release auf GitHub veröffentlicht ist.
 
 ## [0.26.0] - 2027-01-01

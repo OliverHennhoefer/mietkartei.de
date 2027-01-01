@@ -178,11 +178,17 @@ jobs:
           wranglerVersion: ${{ env.WRANGLER_VERSION }}
           command: deploy --config website/wrangler.toml
 
-      - name: Verify the public update feed
+      - uses: ./.github/release
         if: inputs.tag != ''
+
+      - name: Verify the homepage feed for existing installations
+        if: inputs.tag != ''
+        timeout-minutes: 3
         env:
           TAG: ${{ inputs.tag }}
-        run: node .github/release/release.mjs verify-feed
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node app/scripts/check-release.js homepage
 
   deploy_docs:
     name: Deploy docs
