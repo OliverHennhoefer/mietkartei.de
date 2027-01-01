@@ -82,12 +82,15 @@ test('keeps the deadline filter aligned and long due dates within the page', asy
 	await page.goto('/fristen?zeitraum=12');
 	const period = page.getByRole('combobox', { name: 'Zeitraum' });
 	const apply = page.getByRole('button', { name: 'Anzeigen', exact: true });
-	const overdue = page
+	const card = page
 		.getByRole('list', { name: 'Fristen' })
-		.getByText(/^überfällig seit/)
+		.getByRole('listitem')
+		.filter({ hasText: /überfällig seit/ })
 		.first();
+	const overdue = card.getByText(/^überfällig seit/);
 	const neon = 'rgb(245, 255, 0)';
-	await expect(apply).toHaveCSS('background-color', neon);
+	await expect(apply).toContainClass('secondary');
+	await expect(card.locator('.month')).toHaveCSS('background-color', neon);
 	await expectTargets(period.or(apply));
 	await expect(overdue).toBeVisible();
 

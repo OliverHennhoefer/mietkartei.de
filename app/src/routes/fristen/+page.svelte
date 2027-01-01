@@ -27,7 +27,7 @@
 					<option value="12" selected={data.months === '12'}>12 Monate</option>
 					<option value="alle" selected={data.months === 'alle'}>Alle</option>
 				</select>
-				<button class="highlight" type="submit">Anzeigen</button>
+				<button class="secondary" type="submit">Anzeigen</button>
 			</div>
 		</form>
 		{#if data.hiddenCount}
