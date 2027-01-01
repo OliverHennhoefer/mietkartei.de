@@ -1,12 +1,16 @@
 name: Release
-run-name: Release ${{ inputs.tag }}
+run-name: ${{ inputs.tag && format('Release {0}', inputs.tag) || (github.event_name == 'workflow_run' && 'Release (from App)' || 'Release from main') }}
 
 "on":
+  workflow_run:
+    workflows: [App]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
-        description: Version reviewed in .github/release/notes.md (vX.Y.Z). This workflow creates the draft.
-        required: true
+        description: Optional version tag (vX.Y.Z); defaults to app/package.json on main
+        required: false
         type: string
 
 # Serialize the entire promotion, including retries and the final homepage deployment.
@@ -18,13 +22,49 @@ permissions:
   actions: read
   contents: read
 
-env:
-  TAG: ${{ inputs.tag }}
-
 jobs:
+  detect:
+    name: Check whether main carries a new release
+    if: >-
+      github.repository == 'OliverHennhoefer/mietkartei.de' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          github.event.workflow_run.path == '.github/workflows/app.yml' &&
+          (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Resolve the release target
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node .github/release/release.mjs detect
+
   prepare:
     name: Verify candidate and stage signed archive
-    if: github.repository == 'OliverHennhoefer/mietkartei.de' && github.ref == 'refs/heads/main'
+    needs: detect
+    if: needs.detect.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -32,6 +72,8 @@ jobs:
       attestations: write
       contents: write
       id-token: write
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
     outputs:
       draft: ${{ steps.candidate.outputs.draft }}
       run: ${{ steps.candidate.outputs.run }}
@@ -99,7 +141,9 @@ jobs:
 
   deploy:
     name: Deploy app
-    needs: [prepare, rehearse]
+    needs: [detect, prepare, rehearse]
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
     outputs:
       version: ${{ steps.worker.outputs.version }}
     # GitHub only exposes drafts to callers with push access. Recheck the draft on every retry.
@@ -241,7 +285,7 @@ jobs:
 
   promote:
     name: Promote the tested digest to version, minor and stable
-    needs: [prepare, deploy]
+    needs: [detect, prepare, deploy]
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -249,6 +293,8 @@ jobs:
       # Revalidate the original draft and checksums before moving public tags.
       contents: write
       packages: write
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -278,12 +324,14 @@ jobs:
 
   publish:
     name: Publish the verified draft
-    needs: [prepare, deploy, promote]
+    needs: [detect, prepare, deploy, promote]
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -317,8 +365,8 @@ jobs:
 
   announce:
     name: Publish verified self-hosted update
-    needs: publish
+    needs: [detect, publish]
     uses: ./.github/workflows/websites.yml
     with:
-      tag: ${{ inputs.tag }}
+      tag: ${{ needs.detect.outputs.tag }}
     secrets: inherit

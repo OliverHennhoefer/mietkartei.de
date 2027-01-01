@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import {
@@ -13,6 +14,7 @@ import {
 	image,
 	imageTags,
 	releaseNotes,
+	resolveRelease,
 	retry,
 	stageDraft,
 	validateCandidate,
@@ -27,10 +29,49 @@ import {
 const { TAG: tag, GITHUB_SHA: sha, DIGEST: expected, DRAFT_ID: id } = process.env;
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const output = (name, value) => appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+const summary = (line) => {
+	if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
+};
 const latest = () => api('releases/latest');
 const releases = () => apiPages('releases?per_page=100');
 const notes = () => releaseNotes(readFileSync(new URL('./notes.md', import.meta.url), 'utf8'), tag);
 const checksum = (file) => 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex');
+
+function parentPackageVersion() {
+	try {
+		const content = execFileSync('git', ['show', 'HEAD^1:app/package.json'], {
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore']
+		});
+		return JSON.parse(content).version ?? null;
+	} catch {
+		return null;
+	}
+}
+
+async function detect() {
+	const decision = resolveRelease({
+		eventName: process.env.EVENT_NAME,
+		inputTag: process.env.INPUT_TAG,
+		currentVersion: json('app/package.json').version,
+		parentVersion: parentPackageVersion(),
+		latestTag: latest().tag_name,
+		sha,
+		runSha: process.env.WORKFLOW_RUN_SHA,
+		mainSha: api('git/ref/heads/main').object.sha
+	});
+	output('release', String(decision.release));
+	if (decision.release) {
+		output('tag', decision.tag);
+		const line = `Release ${decision.tag} selected on ${sha}.`;
+		console.log(line);
+		summary(line);
+		return;
+	}
+	const line = `Skipping release: ${decision.reason}.`;
+	console.log(line);
+	summary(line);
+}
 
 function checkMain() {
 	assert.equal(api('git/ref/heads/main').object.sha, sha, 'main has moved since dispatch');
@@ -172,6 +213,9 @@ async function buildFeed() {
 }
 
 switch (process.argv[2]) {
+	case 'detect':
+		await detect();
+		break;
 	case 'prepare':
 		await prepare();
 		break;
