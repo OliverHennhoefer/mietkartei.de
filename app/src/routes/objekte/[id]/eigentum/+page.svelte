@@ -43,7 +43,7 @@
 			required
 		/></label
 	>
-	<button type="submit" class="secondary small">Anzeigen</button>
+	<button type="submit" class="secondary">Anzeigen</button>
 	{#if !changingYear && from && data.year <= data.current}
 		<a href="/objekte/{data.property.id}/steuer?jahr={data.year}">Steuerübersicht</a>
 		<a href="/auswertung?objekt={data.property.id}&jahr={data.year}">Auswertung</a>

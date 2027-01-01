@@ -77,6 +77,38 @@ test('table cards respond to the row width and fit long values at twice the text
 	}
 });
 
+test('keeps the deadline filter aligned and long due dates within the page', async ({ page }) => {
+	await seedLease(page.request);
+	await page.goto('/fristen?zeitraum=12');
+	const period = page.getByRole('combobox', { name: 'Zeitraum' });
+	const apply = page.getByRole('button', { name: 'Anzeigen', exact: true });
+	const overdue = page
+		.getByRole('list', { name: 'Fristen' })
+		.getByText(/^überfällig seit/)
+		.first();
+	const neon = 'rgb(245, 255, 0)';
+	await expect(apply).toHaveCSS('background-color', neon);
+	await expectTargets(period.or(apply));
+	await expect(overdue).toBeVisible();
+
+	for (const viewport of [{ width: 1280, height: 900 }, portrait]) {
+		await page.setViewportSize(viewport);
+		await textScale(page, 1);
+		const field = (await period.boundingBox())!;
+		const button = (await apply.boundingBox())!;
+		expect(button.x).toBeGreaterThan(field.x + field.width);
+		expect(button.y).toBeCloseTo(field.y, 0);
+		expect(button.height).toBeCloseTo(field.height, 0);
+		await expectFits(page, '.range, .deadline, .deadline .body, .due');
+		await textScale(page, 2);
+		await expectFits(page, '.range, .deadline, .deadline .body, .due');
+	}
+
+	// With no room for the calendar leaf, the text carries its highlight.
+	await expect(overdue).toHaveCSS('background-color', neon);
+	await expect(overdue).toHaveCSS('color', 'rgb(0, 0, 0)');
+});
+
 test('both public booking forms reflow with the text and keep individual times intact', async ({
 	page
 }) => {

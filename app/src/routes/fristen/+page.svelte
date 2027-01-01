@@ -8,27 +8,27 @@
 	const monthFormat = new Intl.DateTimeFormat('de-DE', { month: 'short', timeZone: 'UTC' });
 	const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 
-	/** Due within two weeks: marked in neon. */
+	/** Highlight overdue deadlines and those coming up in the next two weeks. */
 	const soon = (date: string) => daysBetween(data.today, date) <= 14;
 </script>
 
 <h2 class="visually-hidden">Fristen</h2>
 
-<div class="range">
+<div class="row range">
 	{#if data.hidden}
 		<a href="/fristen">Zurück zu den Fristen</a>
 	{:else}
-		<form method="GET" class="range">
-			<label
-				>Zeitraum
-				<select name="zeitraum">
+		<form method="GET" class="row">
+			<label for="deadline-range">Zeitraum</label>
+			<div class="row">
+				<select id="deadline-range" name="zeitraum">
 					<option value="1" selected={data.months === '1'}>1 Monat</option>
 					<option value="3" selected={data.months === '3'}>3 Monate</option>
 					<option value="12" selected={data.months === '12'}>12 Monate</option>
 					<option value="alle" selected={data.months === 'alle'}>Alle</option>
 				</select>
-			</label>
-			<button class="secondary small" type="submit">Anzeigen</button>
+				<button class="highlight" type="submit">Anzeigen</button>
+			</div>
 		</form>
 		{#if data.hiddenCount}
 			<a href="?ausgeblendet">Ausgeblendet ({data.hiddenCount})</a>
@@ -47,8 +47,8 @@
 {:else}
 	<ul class="deadlines" aria-label="Fristen">
 		{#each data.deadlines as deadline (deadline.occurrence)}
-			<li class="card deadline" class:overdue={deadline.overdue}>
-				<span class="leaf" class:soon={!deadline.overdue && soon(deadline.date)} aria-hidden="true">
+			<li class={['card deadline', { soon: soon(deadline.date) }]}>
+				<span class="leaf" aria-hidden="true">
 					<span class="month">{monthFormat.format(utc(deadline.date)).replace('.', '')}</span>
 					<span class="day">{Number(deadline.date.slice(8))}</span>
 				</span>
@@ -94,7 +94,9 @@
 					{/if}
 				</div>
 				<span class="due">
-					<span class="relative">{dueIn(data.today, deadline.date, deadline.overdue)}</span>
+					<span class={['relative', { overdue: deadline.overdue }]}>
+						{dueIn(data.today, deadline.date, deadline.overdue)}
+					</span>
 					<span class="muted">{formatDate(deadline.date)}</span>
 				</span>
 			</li>
@@ -103,7 +105,7 @@
 {/if}
 
 <style>
-	/* When it is due: relative and in neon within two weeks, red once overdue, the date below. */
+	/* Keep the exact date with the relative time, including the overdue status. */
 	.due {
 		display: grid;
 		justify-items: end;
@@ -113,30 +115,34 @@
 		font-size: var(--text-xs);
 		font-variant-numeric: tabular-nums;
 	}
-	.due .relative {
+	.relative {
 		font-size: var(--text-base);
-		font-weight: 600;
+		color: var(--color-muted);
 	}
-	.overdue .due .relative {
-		color: var(--color-danger);
+	.relative.overdue {
+		font-weight: 600;
+		color: var(--color-text);
 	}
 	.deadlines {
+		container: deadlines / inline-size;
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
 		gap: 0.5rem;
 	}
-	.range,
-	.range label {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		flex-wrap: wrap;
-	}
-	div.range {
+	.range {
 		justify-content: space-between;
 		margin-bottom: 1rem;
+	}
+	.range .row {
+		gap: 0.5rem 0.75rem;
+		font-size: var(--text-sm);
+	}
+	/* Wrap the label first so the field and its action stay together. */
+	.range form .row,
+	.range select {
+		flex: auto;
 	}
 	.range select {
 		width: auto;
@@ -180,15 +186,7 @@
 		display: grid;
 		gap: 0.1rem;
 	}
-	.deadline .due .relative {
-		font-weight: 400;
-		color: var(--color-muted);
-	}
-	.deadline.overdue .due .relative {
-		font-weight: 600;
-		color: var(--color-danger);
-	}
-	/* A calendar leaf: the month on the dark strip, neon when it is near, red when overdue. */
+	/* The month strip is the only highlighted part of the calendar leaf. */
 	.leaf {
 		flex-shrink: 0;
 		display: grid;
@@ -215,27 +213,41 @@
 		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
 	}
-	.leaf.soon .month {
+	.soon .month {
 		background: var(--color-highlight);
 		color: var(--color-highlight-text);
 	}
-	.overdue .leaf .month {
-		background: var(--color-danger);
-		color: var(--color-background);
-	}
-	@media (max-width: 40rem) {
+	@container deadlines (inline-size < 42rem) {
 		.deadline {
 			display: grid;
 			grid-template-columns: auto minmax(0, 1fr);
-			column-gap: 1rem;
+			gap: 0.5rem 1rem;
 			align-items: flex-start;
 			padding: 0.75rem 1rem;
 		}
 		.deadline .due {
 			grid-column: 2;
 			display: flex;
-			gap: 0.5rem;
-			margin-top: 0.3rem;
+			flex-wrap: wrap;
+			gap: 0.1rem 0.5rem;
+			white-space: normal;
+			text-align: left;
+			overflow-wrap: anywhere;
+		}
+	}
+	/* With large text, give the date and title the width of the whole card. */
+	@container deadlines (inline-size < 18rem) {
+		.leaf {
+			display: none;
+		}
+		.deadline .body,
+		.deadline .due {
+			grid-column: 1 / -1;
+		}
+		.soon .relative {
+			padding-inline: 0.2em;
+			background: var(--color-highlight);
+			color: var(--color-highlight-text);
 		}
 	}
 </style>

@@ -138,7 +138,7 @@
 			bis
 			<input type="month" name="to" value={data.range.to} required />
 		</label>
-		<button type="submit" class="secondary small">Anzeigen</button>
+		<button type="submit" class="secondary">Anzeigen</button>
 	</form>
 	<a class="small" href="/mietkonto?filter=alle">Alle Mietkonten</a>
 </div>
