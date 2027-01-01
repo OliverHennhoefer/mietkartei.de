@@ -1,4 +1,5 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
+import { RELEASE_FEED_URL } from './lib/release-feed';
 
 export const variables = defineEnvVars({
 	DATABASE_PATH: {
@@ -200,10 +201,10 @@ export const variables = defineEnvVars({
 	UPDATE_CHECK_URL: {
 		description:
 			'Static release feed a self-hosted instance checks once a day and on request under ' +
-			'Einstellungen → Updates (https://mietkartei.de/releases.json). Sends no account or user ' +
+			'Einstellungen → Updates (GitHub Releases). Sends no account or user ' +
 			'data. "off" disables outbound checks; the bundled changelog remains readable. Unused on ' +
 			'the hosted variant (HOSTED=true) and the demo.',
-		schema: (value) => value || 'https://mietkartei.de/releases.json'
+		schema: (value) => value || RELEASE_FEED_URL
 	},
 	ASSISTANT_PROVIDER: {
 		description:

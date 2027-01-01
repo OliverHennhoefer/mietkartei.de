@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Wenn du selbst hostest, lädt mietkartei die Versionsliste für die **Update-Prüfung** jetzt direkt vom neuesten GitHub-Release. So kann der Bot-Schutz der Website die Abfrage nicht unterbrechen. Falls du ausgehende Verbindungen einschränkst, erlaube dafür `github.com` und `release-assets.githubusercontent.com`. Eine eigene Adresse und `UPDATE_CHECK_URL=off` gelten weiter.
+
 ## [0.26.1] - 2027-01-01
 
 ### Geändert
