@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
 	activeWorker,
+	apiPages,
 	candidateRun,
 	checkDatabase,
 	draftFeed,
@@ -225,4 +226,23 @@ test('promotion requires the verified deployment serving the production domain a
 	await assert.rejects(activeWorker('current'), /domain missing/);
 	delete env.CLOUDFLARE_API_TOKEN;
 	await assert.rejects(activeWorker('current'), /credentials/);
+});
+
+test('paginated GitHub API lists flatten every page and reject malformed payloads', () => {
+	const calls = [];
+	const items = apiPages('releases?per_page=100', (...args) => {
+		calls.push(args);
+		return JSON.stringify([[{ tag_name: 'v0.26.1' }], [{ tag_name: 'v0.26.0' }]]);
+	});
+	assert.deepEqual(calls, [
+		['api', '--paginate', '--slurp', 'repos/OliverHennhoefer/mietkartei.de/releases?per_page=100']
+	]);
+	assert.deepEqual(items, [{ tag_name: 'v0.26.1' }, { tag_name: 'v0.26.0' }]);
+	assert.deepEqual(
+		apiPages('releases?per_page=100', () => '[[]]'),
+		[]
+	);
+	for (const bad of ['{}', '[{"tag_name":"v0.26.1"}]', '[null]']) {
+		assert.throws(() => apiPages('releases?per_page=100', () => bad), /paginated JSON arrays/);
+	}
 });

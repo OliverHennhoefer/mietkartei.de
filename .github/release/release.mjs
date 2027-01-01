@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import {
 	api,
+	apiPages,
 	candidateRun,
 	digest,
 	docker,
@@ -27,7 +28,7 @@ const { TAG: tag, GITHUB_SHA: sha, DIGEST: expected, DRAFT_ID: id } = process.en
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const output = (name, value) => appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
 const latest = () => api('releases/latest');
-const releases = () => api('releases?per_page=100');
+const releases = () => apiPages('releases?per_page=100');
 const notes = () => releaseNotes(readFileSync(new URL('./notes.md', import.meta.url), 'utf8'), tag);
 const checksum = (file) => 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex');
 
