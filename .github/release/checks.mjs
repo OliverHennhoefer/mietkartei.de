@@ -36,11 +36,51 @@ export function version(tag) {
 	return tag.slice(1);
 }
 
+function compareVersions(a, b) {
+	return version(a).localeCompare(version(b), 'en', { numeric: true });
+}
+
 function checkNewer(tag, latest) {
-	assert.ok(
-		version(tag).localeCompare(version(latest.tag_name), 'en', { numeric: true }) > 0,
-		'A release must be newer than the latest published version'
-	);
+	assert.ok(compareVersions(tag, latest.tag_name) > 0, 'A release must be newer than the latest published version');
+}
+
+export function resolveRelease({
+	eventName,
+	inputTag,
+	currentVersion,
+	parentVersion,
+	latestTag,
+	sha,
+	runSha,
+	mainSha = sha
+}) {
+	const currentTag = `v${currentVersion}`;
+	version(currentTag);
+	if (eventName === 'workflow_dispatch') {
+		const tag = inputTag?.trim() || currentTag;
+		version(tag);
+		assert.equal(tag, currentTag, `Tag ${tag} does not match app/package.json (${currentVersion})`);
+		checkNewer(tag, { tag_name: latestTag });
+		return { release: true, tag };
+	}
+	assert.equal(eventName, 'workflow_run', `Unexpected release event: ${eventName}`);
+	if (runSha !== sha || mainSha !== sha) {
+		return { release: false, reason: `main moved past App run ${runSha}` };
+	}
+	if (compareVersions(currentTag, latestTag) <= 0) {
+		return { release: false, reason: `${currentTag} is not newer than ${latestTag}` };
+	}
+	if (!parentVersion) {
+		return { release: false, reason: 'Missing parent version for automatic release check' };
+	}
+	const parentTag = `v${parentVersion}`;
+	if (compareVersions(currentTag, parentTag) <= 0) {
+		return {
+			release: false,
+			reason: `${currentTag} was already set on the previous commit (${parentTag}); start Release manually if intended`
+		};
+	}
+	return { release: true, tag: currentTag };
 }
 
 export function releaseNotes(markdown, tag) {

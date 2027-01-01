@@ -11,6 +11,7 @@ import {
 	homepageFeed,
 	production,
 	releaseNotes,
+	resolveRelease,
 	stageDraft,
 	validateCandidate,
 	validateDraft,
@@ -328,4 +329,46 @@ test('paginated GitHub API lists flatten every page and reject malformed payload
 	for (const bad of ['{}', '[{"tag_name":"v0.26.1"}]', '[null]']) {
 		assert.throws(() => apiPages('releases?per_page=100', () => bad), /paginated JSON arrays/);
 	}
+});
+
+test('automatic releases run only when a main commit bumps the version above latest', () => {
+	const base = {
+		eventName: 'workflow_run',
+		inputTag: '',
+		currentVersion: '0.26.3',
+		parentVersion: '0.26.2',
+		latestTag: 'v0.26.2',
+		sha,
+		runSha: sha
+	};
+	assert.deepEqual(resolveRelease(base), { release: true, tag: 'v0.26.3' });
+	assert.equal(resolveRelease({ ...base, currentVersion: '0.26.2' }).release, false);
+	assert.equal(resolveRelease({ ...base, parentVersion: '0.26.3' }).release, false);
+	assert.equal(resolveRelease({ ...base, parentVersion: null }).release, false);
+	assert.equal(resolveRelease({ ...base, runSha: 'b'.repeat(40) }).release, false);
+	assert.equal(resolveRelease({ ...base, mainSha: 'b'.repeat(40) }).release, false);
+	assert.equal(resolveRelease({ ...base, currentVersion: '0.26.2', parentVersion: '0.26.3' }).release, false);
+	assert.deepEqual(resolveRelease({ ...base, currentVersion: '0.26.4', parentVersion: '0.26.3' }), {
+		release: true,
+		tag: 'v0.26.4'
+	});
+});
+
+test('manual dispatch releases the explicit or package version even after a follow-up fix commit', () => {
+	const base = {
+		eventName: 'workflow_dispatch',
+		inputTag: '',
+		currentVersion: '0.26.3',
+		parentVersion: '0.26.3',
+		latestTag: 'v0.26.2',
+		sha,
+		runSha: ''
+	};
+	assert.deepEqual(resolveRelease(base), { release: true, tag: 'v0.26.3' });
+	assert.deepEqual(resolveRelease({ ...base, inputTag: ' v0.26.3 ' }), { release: true, tag: 'v0.26.3' });
+	assert.throws(() => resolveRelease({ ...base, inputTag: 'v0.26.4' }), /does not match/);
+	assert.throws(() => resolveRelease({ ...base, inputTag: 'v0.26.2' }), /does not match/);
+	assert.throws(() => resolveRelease({ ...base, currentVersion: '0.26.2' }), /newer/);
+	assert.throws(() => resolveRelease({ ...base, inputTag: 'latest' }), /stable tag/);
+	assert.throws(() => resolveRelease({ ...base, eventName: 'push' }), /Unexpected release event/);
 });
