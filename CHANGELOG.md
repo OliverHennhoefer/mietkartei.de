@@ -10,7 +10,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
-## [0.25.0] - 2026-12-31
+## [0.25.0] - 2027-01-01
 
 ### Neu
 
@@ -23,17 +23,17 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Geändert
 
+- Bei Mietverträgen über **REST-API und MCP** enthält `baseRent` beim Lesen weiterhin die gesamte Kaltmiete einschließlich Stellplatz. `baseRentIncludingParking` und `baseRentExcludingParking` weisen die Beträge mit und ohne Stellplatz aus. Beim Schreiben gibst du die Wohnungsmiete ohne Stellplatz und die Stellplatzmiete getrennt an.
 - Der **Hilfe-Assistent** in der App kann lange Listen und Abrechnungen abschnittsweise nachladen. Wenn du einen neuen Link zum Mieterportal erstellst, kopiere ihn vor dem Verlassen der Seite direkt aus der Ergebniskarte. Der Link bleibt im Browser und wird bei der nächsten Frage nicht an das Sprachmodell übermittelt.
 - Auf der **Startseite** siehst du unter den Schaltflächen für Demo und Preise die Auswertung anstelle des Einführungsvideos.
 
 ### Behoben
 
+- Beim Einspielen eines Exports schützt mietkartei auch Konten, die bisher nur einzelne Daten wie Aufgaben, Termine oder Bankumsätze enthalten. Kommen nach der ersten Prüfung eigene Daten hinzu, bricht das Einspielen ab. Vorhandene Protokolleinträge bleiben erhalten.
+- Unter **Betriebskosten** siehst du für jede offene Abrechnung den Zeitraum, die Frist und den nächsten Schritt. Du kannst direkt zu den passenden Belegen wechseln.
+- Das gewählte Jahr für den **DATEV-Export** bleibt beim Bearbeiten eines Gegenkontos und nach dem Neuladen erhalten. Für ältere Mahnungen nutzt mietkartei die bereits vorhandenen Basiszinssätze, wenn sie den Zeitraum bis zum Briefdatum abdecken.
 - Änderst du über REST-API oder MCP die Miete, bleiben die Stellplatzmiete und die Vorauszahlungen für Betriebs- und Heizkosten erhalten, wenn du diese Beträge weglässt. Beim Umbenennen einer Bankregel bleiben die Buchungsrichtung und die Zuordnung bestehen.
 - Beim Löschen eines Belegs bleiben Dokumente erhalten, die noch an anderer Stelle gebraucht werden, etwa bei einer Ausgabe oder einem Wartungsvertrag.
-
-### Inkompatibel
-
-- Bei **REST-API und MCP** enthält `baseRent` beim Lesen jetzt wie beim Schreiben nur die Kaltmiete ohne Stellplatz. Wenn dein Programm bisher mit der Summe gerechnet hat, verwende dafür `baseRentIncludingParking`. Bei 650 € Kaltmiete und 50 € Stellplatzmiete erhältst du in Cent `baseRent` = 65000, `parkingRent` = 5000 und `baseRentIncludingParking` = 70000. Gespeicherte Mieten bleiben unverändert.
 
 ## [0.24.0] - 2026-12-31
 

@@ -156,9 +156,9 @@
 		{#if !data.canRestore}
 			<Alert tone="info" role="note">
 				<p>
-					Dein Konto enthält schon Objekte oder Dokumente. Ein Export lässt sich nur in ein leeres
-					Konto einspielen, damit nichts verloren geht. Fehlen nach dem Einspielen Dokumente, wähle
-					die Exportdatei noch einmal: Dann werden nur die fehlenden Dokumente nachgereicht.
+					Dein Konto enthält schon eigene Daten. Einen vollständigen Export kannst du nur in ein
+					leeres Konto einspielen. Fehlen nach einem früheren Import noch Dokumente, wähle dieselbe
+					Exportdatei erneut aus. Dann werden nur die fehlenden Dateien nachgereicht.
 				</p>
 			</Alert>
 		{/if}

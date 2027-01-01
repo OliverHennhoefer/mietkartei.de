@@ -237,9 +237,17 @@ Bei Dienstleistern, Gegenkonten und Bankregeln enthält die Antwort auf eine Än
 
 ### Miete und Stellplatz getrennt angeben
 
-Für eine Wohnung mit 650 € Kaltmiete und 50 € Garagenmiete gibst du `baseRent: 65000` und `parkingRent: 5000` an. Beim Lesen des Mietvertrags erhältst du dieselben Werte. Die gesamte Kaltmiete von 700 € steht in `baseRentIncludingParking`.
+Beim Lesen enthält `baseRent` wie bisher die Stellplatzmiete. Für 650 € Wohnungsmiete und 50 € Garagenmiete liefert mietkartei die folgenden Beträge in Cent.
 
-**Wenn du ein bestehendes Programm anpasst**, beachte die Änderung beim Lesen. Bisher enthielt `baseRent` auch die Stellplatzmiete. Verwende für die Summe jetzt `baseRentIncludingParking`. Das gilt für die Anfangsmiete und die Mietänderungen (`rentChanges`) in `get_lease` sowie für `currentRent` in `get_lease`, `list_leases` und `get_tenant`. Bei `get_rent_increase_options` gilt dieselbe Aufteilung für `rentToday` und offene Vorschläge (`pending`); `comparative.capBase` und `comparative.caps` schließen den Stellplatz aus, während `currentBaseRent` und `newBaseRent` (auch in `get_forecast`) die Stellplatzmiete weiterhin enthalten.
+| Feld beim Lesen | Betrag |
+| --- | ---: |
+| `baseRent` und `baseRentIncludingParking` | 70000 |
+| `baseRentExcludingParking` | 65000 |
+| `parkingRent` | 5000 |
+
+Beim **Schreiben** übergibst du die Wohnungsmiete ohne Stellplatz als `baseRent` und die Stellplatzmiete als `parkingRent`. Wenn du Werte aus einer Antwort übernimmst, verwende daher `baseRentExcludingParking` für das Eingabefeld `baseRent`. So berechnest du den Stellplatz nicht doppelt.
+
+Die Felder stehen in `get_lease` bei der Anfangsmiete und den Mietänderungen (`rentChanges`), bei `currentRent` in `get_lease`, `list_leases` und `get_tenant` sowie bei `rentToday` und offenen Vorschlägen (`pending`) in `get_rent_increase_options`. `comparative.capBase` und `comparative.caps` schließen den Stellplatz aus. `currentBaseRent` und `newBaseRent` (auch in `get_forecast`) enthalten weiterhin die Stellplatzmiete.
 
 Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Änderungen verwendest du `record_rent_change` oder `POST /api/v1/leases/{id}/rent-changes`. Gib die Kaltmiete der Wohnung ohne Stellplatz an. Lässt du `parkingRent`, `operatingCostPrepayment` oder `heatingCostPrepayment` weg, bleibt der am Stichtag (`validFrom`) geltende Betrag erhalten. Mit `0` setzt du ihn auf null. Bei einer Anpassung nach Abrechnung (`reason: "statement"`) dürfen sich nur die Vorauszahlungen ändern.
 

@@ -66,7 +66,8 @@ beforeAll(async () => {
 	if (!created.ok) throw new Error(created.reason);
 	await source
 		.update(accounts)
-		.set({ landlordName: 'Erika Muster', iban: 'DE02120300000000202051' });
+		.set({ landlordName: 'Erika Muster', iban: 'DE02120300000000202051' })
+		.where(eq(accounts.id, 'a'));
 	const [property] = await source.select({ id: properties.id }).from(properties).limit(1);
 	const stored = await storeDocument(
 		source,
@@ -159,8 +160,10 @@ describe('restoreExport', () => {
 			.insert(bankAccounts)
 			.values({ accountId: 'a', holder: 'GmbH', name: 'Bestehend', iban });
 		const existing = { ...(await collect(source, 'a')), schema: '0099_property_loans' };
-		expect(await restoreExport(target, contextB, existing)).toMatchObject({ ok: true });
-		expect(await target.select().from(bankAccounts)).toMatchObject([
+		// The first import already created a bank account. Try the second variant in a fresh account.
+		const secondTarget = await testDatabase();
+		expect(await restoreExport(secondTarget, contextB, existing)).toMatchObject({ ok: true });
+		expect(await secondTarget.select().from(bankAccounts)).toMatchObject([
 			{ accountId: 'b', holder: 'GmbH', name: 'Bestehend', iban, fromProfile: false }
 		]);
 	});
@@ -512,17 +515,20 @@ describe('restoreExport', () => {
 		expect(again.tables.users.map((row) => row.id)).toEqual(['user-b']);
 	});
 
-	it('replaces what an empty account holds already, such as seeded categories and tasks', async () => {
-		const source = demo.open();
-		const exported = await collect(source, 'a');
+	it('refuses to replace a task in an account without properties or documents', async () => {
+		const source = await testDatabase();
+		await seedUnit(source, 'a');
 		await target
 			.insert(tasks)
 			.values({ accountId: 'a', title: 'Alte Aufgabe', dueDate: '2025-01-01' });
 
-		expect(await restoreExport(target, contextA, exported)).toMatchObject({ ok: true });
-		const titles = (await target.select({ title: tasks.title }).from(tasks)).map((t) => t.title);
-		expect(titles).not.toContain('Alte Aufgabe');
-		expect(titles).toHaveLength(exported.tables.tasks.length);
+		expect(await canRestore(target, 'a')).toBe(false);
+		expect(await restoreExport(target, contextA, await collect(source, 'a'))).toEqual({
+			ok: false,
+			reason: 'not-empty'
+		});
+		expect(await target.select().from(tasks)).toMatchObject([{ title: 'Alte Aufgabe' }]);
+		expect(await target.select().from(properties)).toEqual([]);
 	});
 
 	it('inserts a row a table refers to before the rows that refer to it', async () => {

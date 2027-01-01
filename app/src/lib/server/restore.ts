@@ -1,4 +1,4 @@
-import { and, count, eq, getTableColumns, getTableName, inArray } from 'drizzle-orm';
+import { and, eq, getTableColumns, getTableName, isNotNull, not, or, sql } from 'drizzle-orm';
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { validAgreements } from '../domain/instalments';
 import { parseIndexThreshold } from '../domain/index-rent';
@@ -12,11 +12,26 @@ import { MAX_DOCUMENT_ITEMS, storedMimeType, validDocumentCategory } from '../do
 import { FULL_SHARE, MAX_OWNERS } from '../domain/ownership';
 import { validDraft } from '../domain/receipt-draft';
 import { auditEntry, type AuditContext } from './audit';
+import {
+	defaultCategories,
+	defaultKeyNameFor,
+	defaultKeys,
+	defaultLandlordCategories
+} from '../domain/operating-cost-defaults';
 import type { Database } from './db';
 import { chunk, rowsPerStatement, runBatch } from './db/batch';
 import { orderParentsFirst } from './db/order';
 import * as schema from './db/schema';
-import { accounts, documents, leaseTenants, leases, properties, users } from './db/schema';
+import {
+	accounts,
+	allocationKeys,
+	costCategories,
+	documents,
+	leaseTenants,
+	leases,
+	properties,
+	users
+} from './db/schema';
 import { MAX_ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, MAX_DOCUMENT_BYTES } from './documents';
 import { EXPORT_FORMAT, EXPORT_VERSION, exportTables } from './export';
 import { upgradesFor, type ExportTables } from './export-upgrades';
@@ -43,8 +58,8 @@ const skippedTables = new Set<SQLiteTable>([
 ]);
 
 /** What is restored, parents before children, as exportTables lists them. */
-export const restoredTables: SQLiteTable[] = exportTables.flatMap((table) => {
-	if (skippedTables.has(table)) return [];
+const accountTables = exportTables.filter((table) => !skippedTables.has(table));
+export const restoredTables: SQLiteTable[] = accountTables.flatMap((table) => {
 	return table === leases ? [table, leaseTenants] : [table];
 });
 
@@ -490,24 +505,71 @@ function exceededQuotas(tables: ExportTables): string[] {
 		.map(({ label }) => label);
 }
 
-/** Whether nothing the landlord entered is in the account yet, so a restore loses nothing. */
+// Visiting the operating costs page seeds these two tables. Compare the actual values, including
+// the key assigned to each category, so a renamed or edited default is protected as well.
+// JSON keeps the statement within D1's parameter limit, independently of the number of defaults.
+const keyDefaults = defaultKeys.map((key) => [
+	key.name,
+	key.kind,
+	key.meterKind,
+	key.consumptionPercent,
+	0,
+	null
+]);
+const categoryDefaults = [...defaultCategories, ...defaultLandlordCategories].map((category) => [
+	category.name,
+	category.betrkvItem,
+	Number(category.allocable),
+	Number(category.consumptionBased),
+	category.sortOrder,
+	defaultKeyNameFor(category.name),
+	null
+]);
+
+// Correlate with the outer accounts row. Every new restored table is protected by default.
+// lease_tenants is covered by leases. Audit entries stay in place, even on an otherwise empty account.
+const hasData = or(
+	...accountFields
+		.filter((field) => field !== 'name' && field !== 'operatingCostDefaultsSeeded')
+		.map((field) => isNotNull(accounts[field])),
+	...accountTables
+		.filter(
+			(table) => table !== schema.auditLog && table !== allocationKeys && table !== costCategories
+		)
+		.map((table) => sql`exists (select 1 from ${table} where ${table.accountId} = ${accounts.id})`),
+	// A partial list also counts as an edit. Before first use both tables must be empty.
+	sql`(select count(*) from ${allocationKeys} where ${allocationKeys.accountId} = ${accounts.id})
+		<> case when ${accounts.operatingCostDefaultsSeeded} then ${keyDefaults.length} else 0 end`,
+	sql`(select count(*) from ${costCategories} where ${costCategories.accountId} = ${accounts.id})
+		<> case when ${accounts.operatingCostDefaultsSeeded} then ${categoryDefaults.length} else 0 end`,
+	sql`exists (
+		select json_array(${allocationKeys.name}, ${allocationKeys.kind}, ${allocationKeys.meterKind},
+			${allocationKeys.consumptionPercent}, ${allocationKeys.heatedArea}, ${allocationKeys.propertyId})
+		from ${allocationKeys} where ${allocationKeys.accountId} = ${accounts.id}
+		except select value from json_each(${JSON.stringify(keyDefaults)})
+	)`,
+	sql`exists (
+		select json_array(${costCategories.name}, ${costCategories.betrkvItem}, ${costCategories.allocable},
+			${costCategories.consumptionBased}, ${costCategories.sortOrder}, ${allocationKeys.name},
+			${costCategories.billingCircleId})
+		from ${costCategories} left join ${allocationKeys} on ${allocationKeys.id} = ${costCategories.allocationKeyId}
+		where ${costCategories.accountId} = ${accounts.id}
+		except select value from json_each(${JSON.stringify(categoryDefaults)})
+	)`
+)!;
+
+/** Only an empty account can receive an export. */
 export async function canRestore(db: Database, accountId: string): Promise<boolean> {
-	const [propertyCount] = await db
-		.select({ count: count() })
-		.from(properties)
-		.where(eq(properties.accountId, accountId));
-	const [documentCount] = await db
-		.select({ count: count() })
-		.from(documents)
-		.where(eq(documents.accountId, accountId));
-	return propertyCount.count === 0 && documentCount.count === 0;
+	const [empty] = await db
+		.select({ id: accounts.id })
+		.from(accounts)
+		.where(and(eq(accounts.id, accountId), not(hasData)));
+	return !!empty;
 }
 
 /**
- * Restores export.json (parsed) into the account of `context`, which must be empty (canRestore).
- * What the account holds already, such as seeded cost categories or tasks, is replaced, all in
- * one batch: a failure leaves the account as it was. Documents arrive without their files, which
- * restoreDocument stores afterwards.
+ * Restores export.json into an empty account. Only the standard cost defaults are replaced.
+ * The entire batch succeeds or nothing changes. The files follow via restoreDocument.
  */
 export async function restoreExport(
 	db: Database,
@@ -537,28 +599,26 @@ export async function restoreExport(
 	// Managers of the old account do not exist here; what they did stays, without a name.
 	const mapUser = (id: unknown) => (owners.has(id) ? context.userId : null);
 
-	const statements = [];
-	// Children first, so the subquery of the lease tenants still finds the leases.
-	for (const table of [...restoredTables].reverse()) {
-		if (table === leaseTenants) {
-			const accountLeases = db
-				.select({ id: leases.id })
-				.from(leases)
-				.where(eq(leases.accountId, accountId));
-			statements.push(db.delete(leaseTenants).where(inArray(leaseTenants.leaseId, accountLeases)));
-			continue;
-		}
-		const column = getTableColumns(table).accountId;
-		statements.push(db.delete(table).where(eq(column, accountId)));
-	}
+	// Recheck inside the same SQLite transaction or D1 batch as the writes. If another request
+	// saved data since canRestore, the duplicate primary key aborts the entire restore.
+	const guard = db.insert(accounts).select(
+		db
+			.select()
+			.from(accounts)
+			.where(and(eq(accounts.id, accountId), hasData))
+	);
+	const statements: Parameters<typeof runBatch>[1] = [
+		guard,
+		db.delete(costCategories).where(eq(costCategories.accountId, accountId)),
+		db.delete(allocationKeys).where(eq(allocationKeys.accountId, accountId))
+	];
 
-	const account: Row = {};
+	// When a legacy export omits the flag, the target may need to seed the defaults again.
+	const account: Row = { operatingCostDefaultsSeeded: false };
 	for (const field of accountFields) {
 		if (field in exportedAccount) account[field] = exportedAccount[field];
 	}
-	if (Object.keys(account).length > 0) {
-		statements.push(db.update(accounts).set(account).where(eq(accounts.id, accountId)));
-	}
+	statements.push(db.update(accounts).set(account).where(eq(accounts.id, accountId)));
 
 	const restored = new Map<SQLiteTable, Row[]>();
 	for (const table of restoredTables) {
@@ -592,8 +652,9 @@ export async function restoreExport(
 	statements.push(auditEntry(db, context, 'account', accountId, 'import', 'Export eingespielt'));
 
 	try {
-		await runBatch(db, statements as Parameters<typeof runBatch>[1]);
+		await runBatch(db, statements);
 	} catch {
+		if (!(await canRestore(db, accountId))) return { ok: false, reason: 'not-empty' };
 		// Rows that do not fit this schema, or ids that exist already (the exported account is
 		// still on this instance).
 		return { ok: false, reason: 'rejected' };

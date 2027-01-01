@@ -411,7 +411,7 @@ test('restores the export of the deleted account into the empty account', async 
 	// failed part-way. All documents are already present.
 	const nachreichen = async () => {
 		await page.goto('/einstellungen/export');
-		await expect(page.getByText('Dein Konto enthält schon Objekte oder Dokumente.')).toBeVisible();
+		await expect(page.getByText('Dein Konto enthält schon eigene Daten.')).toBeVisible();
 		await restore.getByLabel('Exportdatei (ZIP)').setInputFiles(exportFile);
 		await restore.getByRole('button', { name: 'Dokumente nachreichen' }).click();
 	};

@@ -11,9 +11,9 @@ const messages = {
 	newer:
 		'Der Export stammt von einer neueren Version von mietkartei. Aktualisiere zuerst diese Instanz und spiele ihn dann ein.',
 	'not-empty':
-		'Dein Konto enthält schon Objekte oder Dokumente. Ein Export lässt sich nur in ein leeres Konto einspielen.',
+		'Dein Konto enthält schon eigene Daten. Einen vollständigen Export kannst du nur in ein leeres Konto einspielen.',
 	rejected:
-		'Der Export ließ sich nicht einspielen. Liegt das exportierte Konto noch auf dieser Instanz, lösche es dort zuerst oder nutze eine andere Instanz.'
+		'Der Export ließ sich nicht einspielen. Dein Konto ist unverändert. Sind die Einträge auf dieser Instanz schon vorhanden, nutze für den Umzug eine andere Instanz. Bewahre das ursprüngliche Konto auf, bis du die übernommenen Daten und Dokumente geprüft hast.'
 };
 
 /**
