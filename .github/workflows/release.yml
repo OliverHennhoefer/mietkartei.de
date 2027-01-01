@@ -64,6 +64,9 @@ jobs:
         with:
           subject-path: ${{ steps.archive.outputs.name }}.tar.gz
 
+      - name: Build the update feed from the release commit
+        run: python3 scripts/build_homepage.py
+
       - name: Verify and attach to the draft
         id: upload
         env:
@@ -87,6 +90,8 @@ jobs:
   deploy:
     name: Deploy app
     needs: [prepare, rehearse]
+    outputs:
+      version: ${{ steps.worker.outputs.version }}
     # GitHub only exposes drafts to callers with push access. Recheck the draft on every retry.
     permissions:
       actions: read
@@ -100,7 +105,7 @@ jobs:
       name: production
       url: https://app.mietkartei.de
     # The Cloudflare token can take over the production app and its database, so only the
-    # wrangler steps see it; the install and the build run third-party code.
+    # Cloudflare steps see it. Dependency installation runs third-party code.
     steps:
       - name: Check out the tested release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,6 +143,13 @@ jobs:
         run: |
           jq -e '.name == "mietkartei-app" and .vars.DEMO == null and .vars.E2E == null and
             .d1_databases[0].database_name == "mietkartei"' .svelte-kit/cloudflare/worker/wrangler.json
+
+      - name: Verify live Worker access before changing production
+        timeout-minutes: 2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/check-release.js preflight
 
       # The street map bucket; the Map workflow fills it.
       - name: Create the map bucket
@@ -186,10 +198,16 @@ jobs:
 
       # The build wrote wrangler.jsonc, resolved for the app, next to the Worker; see vite.config.ts.
       - name: Deploy to Cloudflare
+        id: worker
         env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deployment.jsonl
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json
+        run: |
+          npx wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json
+          version=$(jq -ser 'map(select(.type == "deploy" and .worker_name == "mietkartei-app"))
+            | last.version_id | strings | select(test("^[a-f0-9-]{36}$"))' "$WRANGLER_OUTPUT_FILE_PATH")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Check the hosted database
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
@@ -199,12 +217,17 @@ jobs:
         run: npx tsx scripts/check-integrity.ts --d1
 
       - name: Verify the deployed revision, database and sign-in page
-        working-directory: .
-        run: node .github/release/release.mjs smoke
+        timeout-minutes: 3
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_VERSION: ${{ steps.worker.outputs.version }}
+        run: node scripts/check-release.js deployed
 
   promote:
     name: Promote the tested digest to version, minor and stable
     needs: [prepare, deploy]
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -216,6 +239,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Confirm that the verified Worker still serves all traffic
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_VERSION: ${{ needs.deploy.outputs.version }}
+        run: node .github/release/release.mjs active
 
       - name: Move and verify Docker tags
         env:
@@ -230,7 +260,8 @@ jobs:
 
   publish:
     name: Publish the verified draft
-    needs: [prepare, promote]
+    needs: [prepare, deploy, promote]
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -241,7 +272,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check production, public GHCR and archive before publishing
+      - name: Set up Node.js for the app's update check
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Confirm that the verified Worker still serves all traffic
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_VERSION: ${{ needs.deploy.outputs.version }}
+        run: node .github/release/release.mjs active
+
+      - name: Verify public GHCR, publish the draft and check the public feed
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT_ID: ${{ needs.prepare.outputs.draft }}

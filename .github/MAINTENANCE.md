@@ -17,15 +17,13 @@ GitHub uses the issue and pull request templates from the default branch `main`.
 | `workflows/labels.yml`                  | Creates and updates the labels                                                              |
 | `workflows/app.yml`                     | Checks the app, deploys the demo from main and publishes the Docker image                   |
 | `workflows/journeys.yml`                | Checks three user journeys and accessibility across browsers on relevant pull requests      |
-| `workflows/release-watch.yml`           | Detects failed or stalled deliveries and checks public versions every ten minutes           |
 | `workflows/verification.yml`            | Proves financial rules with Z3 and checks TypeScript examples against the same rules         |
 | `workflows/websites.yml`                | Checks and deploys homepage and documentation                                               |
 | `workflows/scorecard.yml`               | Rates the repository's security practices with OpenSSF Scorecard                            |
 | `workflows/release.yml`                 | Promotes a tested App build, publishes the draft and refreshes the update feed              |
-| `release/checks.mjs`                    | Shared checks for candidate identity, public versions and digests                           |
-| `release/checks.test.mjs`               | Regression tests for release checks and monitoring                                         |
+| `release/checks.mjs`                    | Verifies the candidate, Cloudflare deployment, update feeds and image digests               |
+| `release/checks.test.mjs`               | Regression tests for release checks and update feeds                                       |
 | `release/release.mjs`                   | Checks and promotes the candidate and filters the update feed                              |
-| `release/watch.mjs`                     | Checks workflow runs and live services and maintains the incident issue                    |
 | `workflows/municipalities.yml`          | Monthly update of the bundled Gemeinde table from Destatis                                  |
 | `workflows/registry-cleanup.yml`        | Weekly deletion of stale image versions in GHCR                                             |
 | `workflows/backup.yml`                  | Weekly export of the app database to the R2 bucket `mietkartei-backups`                     |
@@ -122,17 +120,17 @@ Release notes are aimed at users and self-hosters and are therefore written in G
 
 7. Follow **Actions → Release** through **Publish verified self-hosted update**. A draft, a tag or clicking Publish on GitHub starts no deployment. Never publish the draft by hand.
 
-[Release](workflows/release.yml) accepts a newer version and a successful same-repository **App** run on that exact `main` commit. It stages the source archive, `SHA256SUMS` and signed provenance in the draft and compares their SHA-256 digests with GitHub. The provenance identifies the tested commit on `main`. The release tag must resolve to that commit. Check the bundle offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`.
+[Release](workflows/release.yml) accepts a newer version and a successful same-repository **App** run on that exact `main` commit. It stages the source archive, `SHA256SUMS`, signed archive provenance and `releases.json` in the draft and checks all four SHA-256 digests against GitHub. The provenance identifies the tested commit on `main`. The release tag must resolve to that commit. Check the bundle offline with `gh attestation verify <archive> --bundle mietkartei-<version>.intoto.jsonl --owner OliverHennhoefer`.
 
-After [rehearsal and deployment](DEPLOYMENT.md#deploying-the-app), Release moves the version, minor and finally `stable` tags to the tested image by digest. It checks production and the public registry again before publishing the draft as latest. It then calls **Websites** directly and checks the public update feed. Publication with the workflow token generates no downstream workflow runs.
+After [rehearsal and deployment](DEPLOYMENT.md#deploying-the-app), Release moves the version, minor and finally `stable` tags to the tested image by digest. Before promotion and publication it checks that the verified Worker still serves all traffic. The public registry must serve the expected digest and commit before Release publishes the draft as latest. This makes its update feed available to self-hosted instances at the same time. Release downloads the feed anonymously through the same URL as the app and compares its digest with the draft. It then calls **Websites** directly to update and check the homepage copy for older installations.
 
-### Recovery and monitoring
+### Release failures and recovery
 
-- Open the failed job and the run summary. Fix the cause and use **Re-run failed jobs** on the same run. This preserves the candidate and resumes at the failed job. A failed homepage deployment after publication only needs that job. For an already published version, **Websites** on `main` can also refresh the feed.
+Checks run during builds and releases. There is no scheduled release monitor or automatic incident issue. For notifications about failed runs you started, enable **Settings → Notifications → Actions → Only notify for failed workflows** in your GitHub account. Check the run directly for cancellations. These checks do not detect outages between releases.
+
+- Open the failed job and the run summary. Fix the cause and use **Re-run failed jobs** on the same run. This preserves the candidate and resumes at the failed job. A failed homepage deployment after publication only needs that job. If the anonymous download failed, check the published asset and retry **Publish the verified draft**. The retry verifies the same publication without publishing again. **Websites** on `main` can also refresh the homepage copy.
 - If the candidate expired (14 days), run **App** on `main` again before starting a new release. If `main` moved before migration, review and pin a new draft to the current tested commit. Never reuse a published version or replace a versioned image with a different digest.
 - Cloudflare, GHCR and GitHub change in sequence. Check which steps completed before intervening. A later failure can leave production or `stable` ahead of GitHub. Prefer completing the same run. For data problems follow [migration recovery](MIGRATIONS.md). Restoring D1 automatically could discard newer writes.
-- [Release watch](workflows/release-watch.yml) checks after App and Release finish on `main` and every ten minutes. Failures, cancellations, runs over 45 minutes and mismatches open one issue assigned to the owner with links to the logs. The issue closes on recovery. Enable GitHub notifications for assignments.
-- GitHub schedules can be delayed or stop entirely. To monitor that separately, set the repository secret `RELEASE_HEARTBEAT_URL` to an external HTTPS heartbeat endpoint. Alert on a missing successful ping for 30 minutes. Only successful scheduled checks ping it. No external monitoring service is provisioned by this repository.
 
 The repository only allows actions pinned to a full commit SHA. That rules out the SLSA generator of slsa-framework, which has to be referenced by tag, so the provenance comes from `actions/attest-build-provenance` like the image's.
 

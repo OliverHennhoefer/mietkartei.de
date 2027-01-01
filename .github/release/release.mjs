@@ -3,15 +3,15 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import {
 	api,
+	activeWorker,
 	candidateRun,
-	checkFeed,
 	digest,
 	docker,
+	draftFeed,
 	filterFeed,
 	gh,
 	image,
 	imageTags,
-	production,
 	retry,
 	validateCandidate,
 	validateDraft,
@@ -77,7 +77,15 @@ async function checkVersionTag(number, expected) {
 async function attach() {
 	draft();
 	const name = `mietkartei-${version(tag)}`;
-	const files = [`${name}.tar.gz`, `${name}.intoto.jsonl`, 'SHA256SUMS'];
+	const feed = draftFeed(
+		json('dist/homepage/releases.json'),
+		releases(),
+		await retry(imageTags),
+		latest().tag_name,
+		tag
+	);
+	writeFileSync('releases.json', JSON.stringify(feed));
+	const files = [`${name}.tar.gz`, `${name}.intoto.jsonl`, 'SHA256SUMS', 'releases.json'];
 	const sums = Object.fromEntries(
 		files.map((file) => [file, 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex')])
 	);
@@ -102,8 +110,8 @@ async function promote() {
 }
 
 async function publish() {
+	const { RELEASE_FEED_URL, requestReleaseFeed } = await import('../../app/src/lib/release-feed.ts');
 	const sums = JSON.parse(process.env.ASSETS);
-	await retry(() => production(tag, sha));
 	await retry(() => verifyStable(tag, sha, expected));
 	// A lost response to PATCH must not cause a second publication on retry.
 	if (api(`releases/${id}`).draft) {
@@ -117,6 +125,15 @@ async function publish() {
 		assert.equal(api(`git/ref/tags/${tag}`).object.sha, sha);
 		verifyAssets(release, sums);
 	});
+
+	// Fetch exactly as a self-hosted instance does, with no GitHub credentials.
+	await retry(async () => {
+		const response = await requestReleaseFeed(RELEASE_FEED_URL, fetch, AbortSignal.timeout(10_000));
+		assert.ok(response.ok, `Release feed returned HTTP ${response.status}`);
+		const bytes = await response.arrayBuffer();
+		const hash = createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
+		assert.equal(`sha256:${hash}`, sums['releases.json'], 'Unexpected public release feed');
+	}, 6);
 }
 
 async function buildFeed() {
@@ -141,11 +158,11 @@ switch (process.argv[2]) {
 		checkMain();
 		verifyAssets(draft(), JSON.parse(process.env.ASSETS));
 		break;
-	case 'smoke':
-		await retry(() => production(tag, sha), 6);
+	case 'active':
+		assert.ok(process.env.WORKER_VERSION, 'Missing verified deployment ID');
+		await retry(() => activeWorker(process.env.WORKER_VERSION));
 		break;
 	case 'promote':
-		await retry(() => production(tag, sha));
 		verifyAssets(draft(), JSON.parse(process.env.ASSETS));
 		await promote();
 		break;
@@ -154,9 +171,6 @@ switch (process.argv[2]) {
 		break;
 	case 'feed':
 		await retry(buildFeed);
-		break;
-	case 'verify-feed':
-		await retry(() => checkFeed(tag), 6);
 		break;
 	default:
 		throw new Error('Unknown release command');
