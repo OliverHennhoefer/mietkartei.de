@@ -2,9 +2,13 @@ import type { RentAmounts } from '../../domain/rents';
 import { formRentOf } from '../../forms/leases';
 
 export const LEASE_RENT =
-	'baseRent excludes parkingRent, as in lease writes. The combined Kaltmiete is baseRentIncludingParking.';
+	'On reads, baseRent and baseRentIncludingParking include parkingRent. For create_lease, update_lease and record_rent_change, use baseRentExcludingParking as baseRent and pass parkingRent separately.';
 
-/** Storage includes parking in baseRent. Return the two inputs separately for safe reuse. */
+/** Keep the v1 total and expose an explicit unit rent for writes without double-counting parking. */
 export function rentForApi<T extends RentAmounts>(rent: T) {
-	return { ...rent, baseRent: formRentOf(rent), baseRentIncludingParking: rent.baseRent };
+	return {
+		...rent,
+		baseRentIncludingParking: rent.baseRent,
+		baseRentExcludingParking: formRentOf(rent)
+	};
 }

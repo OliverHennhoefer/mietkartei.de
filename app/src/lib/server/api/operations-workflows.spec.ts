@@ -220,7 +220,12 @@ describe('workflow tools', () => {
 		]);
 		expect(await call('get_rent_increase_options', { id })).toMatchObject({
 			comparative: {
-				pending: { baseRent: 83000, parkingRent: 7000, baseRentIncludingParking: 90000 }
+				pending: {
+					baseRent: 90000,
+					parkingRent: 7000,
+					baseRentIncludingParking: 90000,
+					baseRentExcludingParking: 83000
+				}
 			}
 		});
 		await expect(change('2024-12-01', { baseRent: 50000 })).rejects.toMatchObject({ status: 400 });

@@ -692,7 +692,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'get_lease',
-		description: `Returns one lease in full. Top-level rent fields are the initial terms for update_lease. In those fields, currentRent and rentChanges, ${LEASE_RENT} Includes unit, property, tenants, rent model, pending proposals and demands, security deposit (Kaution) with movements and settlement (Kautionsabrechnung), handover protocols (Übergabeprotokolle: move_in/move_out rooms, damages, keys), persons history, reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
+		description: `Returns one lease in full. Top-level rent fields describe the initial terms. In those fields, currentRent and rentChanges, ${LEASE_RENT} Includes unit, property, tenants, rent model, pending proposals and demands, security deposit (Kaution) with movements and settlement (Kautionsabrechnung), handover protocols (Übergabeprotokolle: move_in/move_out rooms, damages, keys), persons history, reminders written, CO₂ splits and what the tenants reported in the Mieterportal. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}',
 		scope: 'read',

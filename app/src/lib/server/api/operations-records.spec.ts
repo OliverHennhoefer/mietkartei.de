@@ -113,7 +113,7 @@ describe('property and unit tools', () => {
 });
 
 describe('lease tools', () => {
-	it('round trips the initial unit rent and exposes parking separately in every lease read', async () => {
+	it('keeps the v1 total on reads and round trips the unit rent without adding parking twice', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		const tenantId = await seedTenant(db, 'a');
 		const { id } = await write('create_lease', {
@@ -127,13 +127,23 @@ describe('lease tools', () => {
 			baseRent: 65000,
 			parkingRent: 5000
 		});
-		const initial = { baseRent: 65000, parkingRent: 5000, baseRentIncludingParking: 70000 };
-		const current = { baseRent: 69000, parkingRent: 5000, baseRentIncludingParking: 74000 };
+		const initial = {
+			baseRent: 70000,
+			parkingRent: 5000,
+			baseRentIncludingParking: 70000,
+			baseRentExcludingParking: 65000
+		};
+		const current = {
+			baseRent: 74000,
+			parkingRent: 5000,
+			baseRentIncludingParking: 74000,
+			baseRentExcludingParking: 69000
+		};
 		await write('record_rent_change', {
 			id,
 			validFrom: '2025-07-01',
 			reason: 'manual',
-			baseRent: current.baseRent,
+			baseRent: current.baseRentExcludingParking,
 			parkingRent: current.parkingRent
 		});
 		const lease = await write('get_lease', { id });
@@ -142,7 +152,11 @@ describe('lease tools', () => {
 			currentRent: current,
 			rentChanges: [initial, current]
 		});
-		await write('update_lease', { id, baseRent: lease.baseRent, parkingRent: lease.parkingRent });
+		await write('update_lease', {
+			id,
+			baseRent: lease.baseRentExcludingParking,
+			parkingRent: lease.parkingRent
+		});
 		await write('update_lease', { id, notes: 'Garage' });
 		expect(await getLease(db, 'a', String(id))).toMatchObject({
 			baseRent: 70000,
