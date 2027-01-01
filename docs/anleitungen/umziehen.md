@@ -22,7 +22,9 @@ Passwörter und API-Schlüssel sind nicht enthalten. Den Export darf nur der Ver
 
 ## 2. Neue Instanz vorbereiten
 
-Lege in der neuen Instanz ein Konto an. Wie du mietkartei selbst betreibst, steht unter [Selbst hosten](../selbst-hosten.md). Das neue Konto muss leer sein: Es darf noch keine Objekte und keine Dokumente enthalten. Was sonst schon darin steht, etwa die Standard-Kostenarten, ersetzt der Export.
+Lege in der neuen Instanz ein Konto an. Wie du mietkartei selbst betreibst, steht unter [Selbst hosten](../selbst-hosten.md). Spiele den Export ein, bevor du im neuen Konto eigene Daten erfasst. Auch einzelne Aufgaben, Termine, Bankkonten oder Angaben zum Vermieter können das Einspielen verhindern.
+
+Automatisch angelegte Kostenarten und Umlageschlüssel darfst du unverändert lassen. Der Export ersetzt sie durch deine bisherigen Einstellungen. Vorhandene Protokolleinträge bleiben erhalten.
 
 ## 3. Export einspielen
 
