@@ -89,13 +89,14 @@ const laborLabel = /arbeitskosten|lohn(?:kosten|anteil)/i;
 // Only unambiguous proceeds belong here. A credit on an invoice remains a signed cost.
 const incomeLabel =
 	/\bertr(?:ag|äge)\b|(?:zins|miet|pacht|gesamt)ertr(?:ag|äge)\b|erlöse?\b|einnahmen?\b|(?:gut)?habenzins(?:en)?\b|waschmarkenverk[aä]uf|verkauf (?:von )?waschmarken|vermietung.*(?:gemeinschafts?|allgemein)eigentum/;
-const incomeHeading = /^(?:erträge|erlöse|einnahmen)(?: der weg)?[:.]?$/;
+const incomeHeading =
+	/^(?:(?:nicht[- ])?(?:umlagefähige|umlegbare) )?(?:erträge|erlöse|einnahmen)(?: der weg)?[:.]?$/;
 const incomeTotal = /^(?:abzgl\.?|abzüglich|minus)\s*(?:der )?(?:erträge|erlöse|einnahmen)$/;
 const reserve = /rücklag|rückstell/;
 const reserveAnnex =
-	/entwicklung der.*rück(?:lage|stellung)|rücklagen(?:entwicklung|spiegel)|zinsbescheinigung|steuerbescheinigung/i;
+	/entwicklung .*rück(?:lage|stellung)|rücklagen(?:entwicklung|spiegel)|zinsbescheinigung|steuerbescheinigung/i;
 const netTotal =
-	/abrechnungssumme|(?:kosten|ausgaben)(?: gesamt)?\s*(?:abzüglich|abzgl\.?|nach(?: abzug)?|minus|−|-)\s*(?:der )?(?:erträge|erlöse|einnahmen)/;
+	/abrechnungssumme|(?:kosten|ausgaben)(?: gesamt)?\s*(?:abzüglich|abzgl\.?|nach(?: abzug)?|minus|\.\/\.|[−–—-])\s*(?:der )?(?:erträge|erlöse|einnahmen)/;
 const incomeHint =
 	'Prüfe, ob der Betrag die Abrechnung mindert oder bereits verrechnet wurde. Zinsen, die in der Rücklage bleiben, lässt du aus.';
 
@@ -124,12 +125,16 @@ export function classifyAssociationLine(
 		if (/hausgeld|wohngeld|vorauszahlung|sonderumlage/.test(text)) return ignored;
 		if (
 			reserve.test(text) ||
-			/verrechnet|berücksichtigt|enthalten|nachrichtlich|davon|storno|korrektur/.test(text)
+			/verrechnet|abgezogen|berücksichtigt|enthalten|nachrichtlich|davon|storno|korrektur/.test(
+				text
+			)
 		)
 			return { ...ignored, hint: incomeHint };
+		// Treat summaries as controls. Never infer a new credit from a mixed cost/income label.
+		if (/saldo|ausgaben|\bkosten\b|gesamtkosten/.test(text)) return ignored;
 		if (incomeHeading.test(text) || incomeTotal.test(text) || /summe|gesamt/.test(text))
 			return { kind: 'checkIncome' };
-		if (/saldo|ausgaben|gesamtkosten|abzug|abzüglich|abzgl/.test(text)) return ignored;
+		if (/abzug|abzüglich|abzgl/.test(text)) return ignored;
 		return { kind: 'associationIncome' };
 	}
 	const subtotal = text.replace(/^(?:summe|gesamt(?:summe)?)\s*(?:der\s+)?/, '');
@@ -452,7 +457,10 @@ export function suggestAssociation(lines: SourceLine[]) {
 			reversedPage = source.page;
 		const line = readLine(source, columnsPage === source.page);
 		if (!line) {
-			const header = source.text.trim().toLowerCase();
+			const header = source.text
+				.trim()
+				.toLowerCase()
+				.replace(/^\d+[.)-]?\s+/, '');
 			const isHeatingHeader = isHeatingHeading(header);
 			if (isHeatingHeader) heatingStart ??= suggestions.length;
 			if (reserveAnnex.test(header) || /§\s*35\s*a|haushaltsnahe dienstleistungen/.test(header))
@@ -464,7 +472,8 @@ export function suggestAssociation(lines: SourceLine[]) {
 			else if (/nicht[- ]*(umlagefähig|umlegbar)/.test(header)) section = 'landlord';
 			else if (
 				!isHeatingHeader &&
-				/umlagefähig|umlegbar|einzelabrechnung|abrechnungsergebnis|^ausgaben|^kosten/.test(header)
+				(/umlagefähig|umlegbar|einzelabrechnung|abrechnungsergebnis/.test(header) ||
+					/^(?:ausgaben|kosten)(?: der weg)?[:.]?$/.test(header))
 			)
 				section = undefined;
 			continue;

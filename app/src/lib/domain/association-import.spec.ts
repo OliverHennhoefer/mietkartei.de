@@ -160,6 +160,63 @@ describe('WEG statements', () => {
 		});
 	});
 
+	it('keeps the section across column headings and resets it at an expenses heading', () => {
+		const header = 'Kostenart Gesamtkosten Schlüssel Gesamtanteile Ihr Anteil Ihre Kosten';
+		const { suggestions } = read(
+			'Nicht umlagefähige Kosten',
+			header,
+			'Rechtsschutzversicherung 900,00 € MEA 1.000,00 100,00 90,00 €',
+			'Erträge',
+			header,
+			'Waschküche 20,00',
+			'Erhaltungsrücklage',
+			header,
+			'Habenzinsen 5,00',
+			'Kosten',
+			header,
+			'Hausreinigung 40,00'
+		);
+		expect(suggestions.map(({ kind }) => kind)).toEqual([
+			'nonAllocableCosts',
+			'ignore',
+			'ignore',
+			'allocableCosts'
+		]);
+	});
+
+	it('keeps income and reserve headings distinct from tenant costs and credited interest', () => {
+		const { suggestions } = read(
+			'1. Umlagefähige Erträge',
+			'Waschküche 5,00',
+			'2. Nicht umlagefähige Erträge',
+			'Waschküche 6,00',
+			'Entwicklung Erhaltungsrücklage',
+			'Habenzinsen 10,00'
+		);
+		expect(suggestions.map(({ kind }) => kind)).toEqual(['ignore', 'ignore', 'ignore']);
+	});
+
+	it.each(['Kosten ./. Erträge', 'Kosten – Erträge', 'Ausgaben − Einnahmen'])(
+		'checks the net amount in %s without counting it as income',
+		(label) => {
+			const { suggestions } = read(
+				'Hausmeister 100,00',
+				'Waschmarkenverkäufe 20,00',
+				'Erträge bereits abgezogen 20,00',
+				label + ' 80,00',
+				'Hausgeld 80,00'
+			);
+			expect(suggestions[2].kind).toBe('ignore');
+			expect(suggestions[3].kind).toBe('checkNetTotal');
+			expect(sumAssociationLines(suggestions)).toMatchObject({
+				associationIncome: 2000,
+				computedBalance: 0,
+				warnings: [],
+				blocked: false
+			});
+		}
+	);
+
 	it('treats a repeated deduction in the summary as a check, never as a second credit', () => {
 		const { suggestions } = read(
 			'Hausreinigung 250,00',
