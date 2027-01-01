@@ -12,7 +12,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Neu
 
-- Bei der **Hausgeldabrechnung** kannst du Erträge der WEG aus der PDF übernehmen oder von Hand erfassen. Sie mindern den Saldo deiner Wohnung. Die Steuerübersicht weist den Betrag zur Prüfung aus.
+- Bei der **Hausgeldabrechnung** kannst du deinen Anteil an den Erträgen der WEG aus der PDF übernehmen oder von Hand erfassen. Einnahmen etwa aus dem Verkauf von Waschmarken verringern deine Nachzahlung oder erhöhen dein Guthaben. Die Steuerübersicht weist den Betrag zur Prüfung aus. Danke an [@mbalzert85](https://github.com/mbalzert85) für den Vorschlag und die Beispiele ([#684](https://github.com/OliverHennhoefer/mietkartei.de/issues/684), [#685](https://github.com/OliverHennhoefer/mietkartei.de/pull/685)).
 
 ## [0.25.0] - 2027-01-01
 
