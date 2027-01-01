@@ -18,6 +18,13 @@ import {
 	type IndexValueRow
 } from './index-rent';
 import { monthlyAmounts, rentOn, total, type LeaseTerm } from './rents';
+import {
+	prepaymentBasis,
+	projectPrepayments,
+	type HeatingPreview,
+	type PrepaymentBasis,
+	type PrepaymentStatement
+} from './prepayment-forecast';
 
 // Prognose: the next twelve months from what is known today. The rent is what the leases owe
 // with every approved change (Staffel steps included); an Indexmiete that may rise is added from
@@ -52,9 +59,7 @@ export type ForecastInput = {
 	statements: readonly {
 		leaseId: string;
 		periodEnd: IsoDate;
-		/** The costs of the lease and the days it ran in the period. */
-		costs: number;
-		days: number;
+		result: PrepaymentStatement;
 		balance: number;
 	}[];
 };
@@ -85,16 +90,34 @@ export type SettlementEstimate = {
 	label: string;
 	lastPeriodEnd: IsoDate;
 	lastBalance: number;
-	/** The costs of a year at the level of the last statement. */
-	yearlyCosts: number;
+	basis: PrepaymentBasis;
+	/** Null if a reliable estimate is not possible. */
+	yearlyCosts: number | null;
 	/** The prepayments of a year at today's amounts. */
 	yearlyPrepayments: number;
 	/** yearlyCosts − yearlyPrepayments: positive = Nachzahlung. */
-	balance: number;
+	balance: number | null;
 	/** The monthly prepayment that would cover the costs, rounded up to whole euros. */
-	suggestedPrepayment: number;
+	suggestedPrepayment: number | null;
+	warning?: string;
 	currentPrepayment: number;
 };
+
+/** Recalculate the same settlement with a local preview, leaving the last statement intact. */
+export function projectSettlement(
+	{ basis, yearlyPrepayments }: Pick<SettlementEstimate, 'basis' | 'yearlyPrepayments'>,
+	preview?: HeatingPreview
+) {
+	const { yearlyCosts, warning } = projectPrepayments(basis, preview);
+	return {
+		yearlyCosts,
+		balance: yearlyCosts === null ? null : yearlyCosts - yearlyPrepayments,
+		// Net credits affect the balance, but cannot create a negative monthly advance.
+		suggestedPrepayment:
+			yearlyCosts === null ? null : Math.max(0, Math.ceil(yearlyCosts / 1200) * 100),
+		warning
+	};
+}
 
 export type Forecast = {
 	months: ForecastMonth[];
@@ -219,22 +242,28 @@ export function forecast(input: ForecastInput, options: { propertyId: string | n
 		if (!current) continue;
 		const currentPrepayment =
 			(lease.operatingCostModel === 'prepayment' ? current.operatingCostPrepayment : 0) +
-			(lease.heatingCostModel !== 'flat' ? current.heatingCostPrepayment : 0);
-		const yearlyCosts = Math.round((statement.costs * 365) / statement.days);
+			(lease.heatingCostModel === 'prepayment' ? current.heatingCostPrepayment : 0);
+		const basis = prepaymentBasis(
+			statement.result,
+			lease.heatingCostModel,
+			current.heatingCostPrepayment > 0
+		);
 		const yearlyPrepayments = currentPrepayment * 12;
 		settlements.push({
 			leaseId: lease.id,
 			label: lease.label,
 			lastPeriodEnd: statement.periodEnd,
 			lastBalance: statement.balance,
-			yearlyCosts,
+			basis,
 			yearlyPrepayments,
-			balance: yearlyCosts - yearlyPrepayments,
-			suggestedPrepayment: Math.ceil(yearlyCosts / 12 / 100) * 100,
+			...projectSettlement({ basis, yearlyPrepayments }),
 			currentPrepayment
 		});
 	}
-	settlements.sort((a, b) => b.balance - a.balance);
+	settlements.sort((a, b) => {
+		if (a.balance === null) return b.balance === null ? 0 : 1;
+		return b.balance === null ? -1 : b.balance - a.balance;
+	});
 
 	return { months: forecastMonthsRows, monthlyCosts, increases, settlements };
 }

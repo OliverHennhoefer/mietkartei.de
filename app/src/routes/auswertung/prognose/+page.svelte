@@ -1,13 +1,15 @@
 <script lang="ts">
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FlowChart from '#lib/components/FlowChart.svelte';
+	import HeatingForecast from '#lib/components/HeatingForecast.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import Sections from '../Sections.svelte';
 	import PropertySelect from '../PropertySelect.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
-	import type { RentIncrease } from '#lib/domain/forecast.ts';
+	import { projectSettlement, type RentIncrease } from '#lib/domain/forecast.ts';
+	import type { HeatingPreview } from '#lib/domain/prepayment-forecast.ts';
 	import { byDate, byNumber, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -26,7 +28,25 @@
 	const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 	const cashflow = $derived(sum(data.months.map((month) => month.rent - month.costs)));
 	const fromIncreases = $derived(sum(data.months.map((month) => month.increases)));
-	const backPayments = $derived(sum(data.settlements.map((row) => Math.max(0, row.balance))));
+	// A sort keeps the same controls. Loading different statements replaces both the
+	// editable values and their input elements, even if a lease appears on both pages.
+	const drafts = $derived(
+		data.settlements.map((row) => {
+			const input = $state<{ preview?: HeatingPreview }>({});
+			return { row, input };
+		})
+	);
+	const settlements = $derived(
+		drafts.map(({ row, input }) => ({
+			...row,
+			...(input.preview && projectSettlement(row, input.preview)),
+			input
+		}))
+	);
+	const estimated = $derived(
+		settlements.flatMap((row) => (row.balance === null ? [] : [row.balance]))
+	);
+	const backPayments = $derived(sum(estimated.map((balance) => Math.max(0, balance))));
 	const kinds = {
 		graduated: 'Staffelmiete',
 		indexed: 'Indexmiete',
@@ -97,11 +117,17 @@
 		</li>
 		<li class="card tile">
 			<span class="value" class:negative={backPayments > 0}>
-				<Money cents={backPayments} />
+				{#if estimated.length}
+					<Money cents={backPayments} />
+				{:else}
+					–
+				{/if}
 			</span>
 			<span class="label">erwartete Nachzahlungen</span>
 			<span class="note">
-				{#if data.settlements.length}
+				{#if estimated.length < settlements.length}
+					für {estimated.length} von {settlements.length} Mietverträgen geschätzt
+				{:else if data.settlements.length}
 					in der nächsten Nebenkostenabrechnung, geschätzt
 				{:else}
 					braucht eine freigegebene Abrechnung
@@ -217,21 +243,32 @@
 						</tr>
 					</thead>
 					<tbody>
-						{#each settlementSort.rows(data.settlements) as row (row.leaseId)}
+						{#each settlementSort.rows(settlements) as row (row.input)}
 							<tr>
-								<td><a href="/vertraege/{row.leaseId}/miethoehe">{row.label}</a></td>
+								<td>
+									<a href="/vertraege/{row.leaseId}/miethoehe">{row.label}</a>
+									<HeatingForecast basis={row.basis} bind:preview={row.input.preview} />
+								</td>
 								<td class="number">
 									{row.lastBalance > 0 ? 'Nachzahlung' : 'Guthaben'}
 									<Money cents={Math.abs(row.lastBalance)} />
 									<span class="muted small">bis {formatDate(row.lastPeriodEnd)}</span>
 								</td>
-								<td class="number" class:negative={row.balance > 0}>
-									{row.balance > 0 ? 'Nachzahlung' : 'Guthaben'}
-									<Money cents={Math.abs(row.balance)} />
+								<td class={['number', { negative: row.balance !== null && row.balance > 0 }]}>
+									{#if row.balance === null}
+										Keine Schätzung
+									{:else if row.balance === 0}
+										ausgeglichen
+									{:else}
+										{row.balance > 0 ? 'Nachzahlung' : 'Guthaben'}
+										<Money cents={Math.abs(row.balance)} />
+									{/if}
 								</td>
 								<td class="number"><Money cents={row.currentPrepayment} /></td>
 								<td class="number">
-									{#if row.suggestedPrepayment > row.currentPrepayment}
+									{#if row.suggestedPrepayment === null}
+										–
+									{:else if row.suggestedPrepayment > row.currentPrepayment}
 										<strong><Money cents={row.suggestedPrepayment} /></strong>
 									{:else}
 										<Money cents={row.suggestedPrepayment} />
@@ -244,8 +281,9 @@
 			</div>
 			<p class="muted small">
 				Geschätzt aus den Kosten der letzten freigegebenen Abrechnung, auf ein Jahr gerechnet, gegen
-				die Vorauszahlungen von heute. Steigen die Kosten, fällt die Nachzahlung höher aus. Nach
-				einer Abrechnung darfst du die Vorauszahlung angemessen anpassen (§ 560 Abs. 4 BGB).
+				die Vorauszahlungen von heute. Die deckende Monatszahlung ist auf volle Euro aufgerundet.
+				Die Summe oben berücksichtigt nur Mietverträge mit Schätzung. Nach einer Abrechnung darfst
+				du die Vorauszahlung angemessen anpassen (§ 560 Abs. 4 BGB).
 			</p>
 		{:else}
 			<p class="muted">

@@ -65,6 +65,7 @@ import {
 } from './heating';
 import { factSet, type HintFact, type HintIdentity } from './hints';
 import { monthlyAmounts, type RentChange } from './rents';
+import { prepaymentBasis, projectPrepayments } from './prepayment-forecast';
 
 // The operating cost statement (Betriebskostenabrechnung), pure: everything the computation
 // needs is passed in, nothing is read from the database. Step 1 takes each cost item's share of
@@ -412,6 +413,9 @@ export type CostLine = {
 	keyKind: AllocationKeyKind;
 	/** The item counts as heating cost (Pauschale rules, HeizKV). */
 	heating: boolean;
+	/** Actual lease shares in cents after allocation. The rest is the base charge.
+	 * Absent on older approvals and where the invoice does not distinguish the parts. */
+	heatingSplit?: { consumption: number; hotWater: number };
 	/**
 	 * A heating line split 50–70 % by consumption as §§ 7, 8 HeizKV want, without falling back to
 	 * the floor area; false for any other line.
@@ -713,14 +717,8 @@ export function suggestedPrepayments(lease: LeaseStatement): {
 	operating: number | null;
 	heating: number | null;
 } {
-	const days = Math.min(Math.max(lease.occupancy.days, 1), 365);
-	const monthly = (heating: boolean) => {
-		const lines = lease.lines.filter((line) => line.heating === heating);
-		if (lines.length === 0) return null;
-		const total = lines.reduce((sum, line) => sum + line.amount, 0);
-		return Math.max(0, proRata(total, 365, days * 12));
-	};
-	return { operating: monthly(false), heating: monthly(true) };
+	const { operating, heating } = projectPrepayments(prepaymentBasis(lease));
+	return { operating, heating };
 }
 
 /** The lease's label in the statement: unit names, then the tenants. */
@@ -2229,6 +2227,7 @@ export function computeStatement(
 		type LeasePart = {
 			amount: number;
 			water: number;
+			consumption: number;
 			/** `detail` is the split between the unit's leases, e.g. `365 von 365 Tagen`. */
 			shares: { unitId: string; text: Wording; detail: Wording; fullShare?: Wording }[];
 			unitAmounts: Map<string, number>;
@@ -2252,6 +2251,23 @@ export function computeStatement(
 			};
 		}
 		const partsByLease = new Map<string, LeasePart>();
+		// Record the actual cents for the forecast before the components merge into one line.
+		// A mixed key's percentage applies to the whole building, not to an individual lease.
+		const addPart = (id: string, unitId: string, component: Component, amount: number) => {
+			const part: LeasePart = partsByLease.get(id) ?? {
+				amount: 0,
+				water: 0,
+				consumption: 0,
+				shares: [],
+				unitAmounts: new Map()
+			};
+			part.amount += amount;
+			if (component.water) part.water += amount;
+			else if (component.splitBy === 'consumption') part.consumption += amount;
+			part.unitAmounts.set(unitId, (part.unitAmounts.get(unitId) ?? 0) + amount);
+			partsByLease.set(id, part);
+			return part;
+		};
 		const separatelyBilled = new Set<string>();
 		for (const [componentIndex, component] of components.entries()) {
 			const unitAmounts = component.direct ?? distributeCents(component.amount, component.weights);
@@ -2379,21 +2395,12 @@ export function computeStatement(
 						} else {
 							const id = acc.lease.id;
 							separatelyBilled.add(id);
-							const part: LeasePart = partsByLease.get(id) ?? {
-								amount: 0,
-								water: 0,
-								shares: [],
-								unitAmounts: new Map()
-							};
-							part.amount += row.amount;
-							if (component.water) part.water += row.amount;
-							part.unitAmounts.set(unit.id, (part.unitAmounts.get(unit.id) ?? 0) + row.amount);
+							const part = addPart(id, unit.id, component, row.amount);
 							const detail = wording(
 								row.detail + ' · ' + formatCents(row.amount),
 								(row.translatedDetail ?? row.detail) + ' · ' + enCents(row.amount)
 							);
 							part.shares.push(shareOf(component, unit, unitIndex, detail));
-							partsByLease.set(id, part);
 						}
 					}
 					return;
@@ -2437,15 +2444,7 @@ export function computeStatement(
 				const parts = distributeCents(unitAmount, weights);
 				undistributed += unitAmount - sumOf(parts);
 				occupancy.leases.forEach((occupant, i) => {
-					const part: LeasePart = partsByLease.get(occupant.lease.id) ?? {
-						amount: 0,
-						water: 0,
-						shares: [],
-						unitAmounts: new Map()
-					};
-					part.amount += parts[i];
-					if (component.water) part.water += parts[i];
-					part.unitAmounts.set(unit.id, (part.unitAmounts.get(unit.id) ?? 0) + parts[i]);
+					const part = addPart(occupant.lease.id, unit.id, component, parts[i]);
 					if (method) part.method = method;
 					if (parts[i] !== 0 || occupancy.leases.length === 1) {
 						const fullDays = component.splitBy === 'days' && occupant.days === itemOverlap;
@@ -2453,7 +2452,6 @@ export function computeStatement(
 							shareOf(component, unit, unitIndex, details[i] ?? wording('', ''), fullDays)
 						);
 					}
-					partsByLease.set(occupant.lease.id, part);
 				});
 				const vacancy = parts[occupancy.leases.length];
 				vacancyShare += vacancy;
@@ -2535,6 +2533,16 @@ export function computeStatement(
 			groupId = costGroups.get(identity) ?? costGroups.size;
 			costGroups.set(identity, groupId);
 		}
+		const hotWater = !system && (category.betrkvItem === 5 || key.meterKind === 'hot_water');
+		// An area key determines who pays. Even without fuel data, it does not establish
+		// that a heating invoice contains only fixed charges.
+		const knownSplit =
+			hotWater ||
+			(!association &&
+				!unsplitCombined &&
+				(key.kind === 'mixed' || key.kind === 'consumption') &&
+				key.meterKind === 'heat' &&
+				!components.some((part) => part.areaFallback));
 		for (const [leaseId, part] of partsByLease) {
 			const accumulator = accumulators.get(leaseId);
 			if (!accumulator) continue;
@@ -2599,6 +2607,14 @@ export function computeStatement(
 				keyKind: key.kind,
 				// For an own supply contract the line is an operating cost (see exclusionReason).
 				heating: heating && !ownContract,
+				...(heating &&
+					!ownContract &&
+					knownSplit && {
+						heatingSplit: {
+							consumption: hotWater ? 0 : part.consumption,
+							hotWater: hotWater ? part.amount : part.water
+						}
+					}),
 				heizkv: heizkv && !ownContract,
 				itemTotal: total,
 				allocated,

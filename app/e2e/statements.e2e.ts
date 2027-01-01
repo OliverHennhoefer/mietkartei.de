@@ -781,6 +781,175 @@ test('prints the reference scenario with the four elements of a valid statement'
 	await expect(page.getByLabel('Heizkostenvorauszahlung')).toHaveValue('104,66');
 });
 
+test('shows every part of a mixed annual bill without asking for a split', async ({ page }) => {
+	const suffix = crypto.randomUUID().slice(0, 8);
+	const { propertyId, unitId } = await seedLease(page.request, {
+		unit: { name: `Jahr ${suffix}` },
+		lease: { ledgerStart: '2026-01-01' }
+	});
+	const { ids: categories } = await seedRows(page.request, 'costCategories', [
+		{ name: `Heizung ${suffix}`, betrkvItem: 4, consumptionBased: true },
+		{ name: `Warmwasser ${suffix}`, betrkvItem: 5, consumptionBased: true }
+	]);
+	const {
+		ids: [direct]
+	} = await seedRows(page.request, 'allocationKeys', [
+		{ name: `Messdienst ${suffix}`, kind: 'direct' }
+	]);
+	const period = { propertyId, periodStart: '2025-01-01', periodEnd: '2025-12-31' };
+	const amounts = [90000, 30000];
+	const { ids } = await seedRows(
+		page.request,
+		'costItems',
+		categories.map((categoryId, i) => ({
+			...period,
+			categoryId,
+			allocationKeyId: direct,
+			description: i ? 'Warmwasser' : 'Heizung',
+			amount: amounts[i]
+		}))
+	);
+	await seedRows(
+		page.request,
+		'costItemUnitAmounts',
+		ids.map((costItemId, i) => ({
+			costItemId,
+			unitId,
+			amount: amounts[i]
+		}))
+	);
+	await createDraft(page, propertyId, period.periodStart, period.periodEnd);
+	await approve(page);
+	const lease = page.getByRole('region', { name: `Mietvertrag Jahr ${suffix}` });
+	const details = lease.locator('details').filter({ hasText: 'Heizkostenprognose' });
+	await details.locator('summary').click();
+	await expect(details).toContainText('Heizkosten ohne Aufteilung 900,00 €');
+	await expect(details).toContainText('Warmwasser 300,00 €');
+	await expect(details).toContainText('1.200,00 € im Jahr');
+	await expect(details).toContainText('100,00 € im Monat');
+	await expect(details.getByLabel('Davon Raumwärme nach Verbrauch')).toHaveCount(0);
+});
+
+test('keeps an operating credit and skips heating warnings when no heat is due', async ({
+	page
+}) => {
+	const suffix = crypto.randomUUID().slice(0, 8);
+	const { propertyId, leaseId } = await seedLease(page.request, {
+		unit: { name: `Gutschrift ${suffix}` },
+		lease: { heatingCostPrepayment: 0, ledgerStart: '2026-01-01' }
+	});
+	const {
+		ids: [categoryId]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: `Grundsteuer ${suffix}`, betrkvItem: 1 }
+	]);
+	const {
+		ids: [allocationKeyId]
+	} = await seedRows(page.request, 'allocationKeys', [{ name: `Fläche ${suffix}`, kind: 'area' }]);
+	const period = { propertyId, periodStart: '2025-01-01', periodEnd: '2025-12-31' };
+	await seedRows(page.request, 'costItems', [
+		{ ...period, categoryId, allocationKeyId, description: 'Erstattung', amount: -12000 }
+	]);
+	await createDraft(page, propertyId, period.periodStart, period.periodEnd);
+	await approve(page);
+	const lease = page.getByRole('region', { name: `Mietvertrag Gutschrift ${suffix}` });
+	await expect(lease.getByRole('link', { name: 'Vorauszahlung anpassen' })).toHaveAttribute(
+		'href',
+		`/vertraege/${leaseId}/miethoehe?prepayment=0`
+	);
+	await expect(lease).not.toContainText('Heizkostenprognose');
+	await expect(lease).not.toContainText('Nur die Betriebskosten');
+	await page.goto(`/auswertung/prognose?objekt=${propertyId}`);
+	const row = page
+		.getByRole('region', { name: 'Nächste Nebenkostenabrechnung' })
+		.getByRole('row')
+		.filter({ hasText: `Gutschrift ${suffix}` });
+	await expect(row.getByRole('cell').last()).toHaveText('0,00 €');
+	await expect(row).toContainText('Guthaben 1.920,00 €');
+});
+
+test('previews a partial heating bill without changing the approved statement', async ({
+	page
+}) => {
+	const suffix = crypto.randomUUID().slice(0, 8);
+	const { propertyId, unitId, leaseId } = await seedLease(page.request, {
+		unit: { name: `Winter ${suffix}` },
+		lease: { startDate: '2025-01-01', ledgerStart: '2025-05-01' }
+	});
+	const {
+		ids: [heat, tax]
+	} = await seedRows(page.request, 'costCategories', [
+		{ name: `Heizung ${suffix}`, betrkvItem: 4, consumptionBased: true },
+		{ name: `Grundsteuer ${suffix}`, betrkvItem: 1 }
+	]);
+	const {
+		ids: [direct, area]
+	} = await seedRows(page.request, 'allocationKeys', [
+		{ name: `Messdienst ${suffix}`, kind: 'direct' },
+		{ name: `Fläche ${suffix}`, kind: 'area' }
+	]);
+	const period = { propertyId, periodStart: '2025-01-01', periodEnd: '2025-04-30' };
+	const {
+		ids: [costItemId]
+	} = await seedRows(page.request, 'costItems', [
+		{
+			...period,
+			categoryId: heat,
+			allocationKeyId: direct,
+			description: 'Messdienst',
+			amount: 63600
+		},
+		{ ...period, categoryId: tax, allocationKeyId: area, description: 'Grundsteuer', amount: 12000 }
+	]);
+	await seedRows(page.request, 'costItemUnitAmounts', [{ costItemId, unitId, amount: 63600 }]);
+
+	await createDraft(page, propertyId, period.periodStart, period.periodEnd);
+	await approve(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	const lease = page.getByRole('region', { name: `Mietvertrag Winter ${suffix}` });
+	const adjust = lease.getByRole('link', { name: 'Vorauszahlung anpassen' });
+	// 120 calendar days for the operating costs. The heating bill has no breakdown yet.
+	const href = `/vertraege/${leaseId}/miethoehe?prepayment=3042`;
+	await expect(adjust).toHaveAttribute('href', href);
+	await lease.locator('summary').filter({ hasText: 'Heizkostenprognose' }).click();
+	// January to April account for 53% of annual heating demand. 636 / 0.53 / 12 = 100.
+	await lease.getByLabel('Davon Raumwärme nach Verbrauch').fill('637');
+	await expect(adjust).toHaveAttribute('href', href);
+	await lease.getByLabel('Davon Raumwärme nach Verbrauch').fill('636');
+	await expect(adjust).toHaveAttribute('href', href + '&heating=10000');
+	await lease.getByLabel('Bekannte Preisänderung').fill('120');
+	await expect(adjust).toHaveAttribute('href', href + '&heating=11000');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await adjust.click();
+	await expect(page.getByLabel('Heizkostenvorauszahlung')).toHaveValue('110,00');
+
+	// Following the link only filled the rent form. Neither preview value was saved.
+	await page.goBack();
+	await expect(adjust).toHaveAttribute('href', href);
+	await expect(lease).toContainText('Guthaben 44,00 €');
+
+	// The separate forecast uses the same breakdown. Its combined suggestion rounds up to euros.
+	await page.goto(`/auswertung/prognose?objekt=${propertyId}`);
+	const row = page
+		.getByRole('region', { name: 'Nächste Nebenkostenabrechnung' })
+		.getByRole('row')
+		.filter({ hasText: `Winter ${suffix}` });
+	await expect(row).toContainText('Keine Schätzung');
+	await row.locator('summary').filter({ hasText: 'Heizkostenprognose' }).click();
+	await row.getByLabel('Davon Raumwärme nach Verbrauch').fill('636');
+	await expect(row.getByRole('cell').last()).toHaveText('131,00 €');
+	await row.getByLabel('Bekannte Preisänderung').fill('-120');
+	await expect(row.getByRole('cell').last()).toHaveText('121,00 €');
+	await expect(row).toContainText('Guthaben 955,00 €');
+	await row.getByLabel('Bekannte Preisänderung').clear();
+	await expect(row.getByRole('cell').last()).toHaveText('131,00 €');
+	await row.getByLabel('Davon Raumwärme nach Verbrauch').clear();
+	await expect(row).toContainText('Keine Schätzung');
+	// On narrow screens the table hides empty cells, leaving the current advance visible.
+	await expect(row.getByRole('cell', { includeHidden: true }).last()).toHaveText('–');
+	await expect(row.getByRole('cell').last()).toHaveText('200,00 €');
+});
+
 for (const javaScriptEnabled of [true, false]) {
 	test.describe(
 		javaScriptEnabled ? 'interactive checklist' : 'checklist without JavaScript',

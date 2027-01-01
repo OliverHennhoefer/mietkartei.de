@@ -251,6 +251,10 @@ Die Felder stehen in `get_lease` bei der Anfangsmiete und den Mietänderungen (`
 
 Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Änderungen verwendest du `record_rent_change` oder `POST /api/v1/leases/{id}/rent-changes`. Gib die Kaltmiete der Wohnung ohne Stellplatz an. Lässt du `parkingRent`, `operatingCostPrepayment` oder `heatingCostPrepayment` weg, bleibt der am Stichtag (`validFrom`) geltende Betrag erhalten. Mit `0` setzt du ihn auf null. Bei einer Anpassung nach Abrechnung (`reason: "statement"`) dürfen sich nur die Vorauszahlungen ändern.
 
+### Prognose der nächsten Nebenkostenabrechnung
+
+`get_forecast` und `GET /api/v1/analysis/forecast` schätzen die Kosten für jeden Mietvertrag unter `settlements` bei gleichbleibenden Preisen. Eigene Eingaben in der [Heizkostenprognose](nebenkostenabrechnung.md#5-vorauszahlungen-anpassen) gelten nur in der geöffneten Vorschau. Wenn eine Schätzung fehlt, enthalten `yearlyCosts`, `balance` und `suggestedPrepayment` den Wert `null`. Prüfe den Hinweis in `warning` und lass diesen Vertrag beim Addieren der Schätzwerte aus. Der Saldo der letzten Abrechnung bleibt unter `lastBalance` abrufbar.
+
 ### Anteile, Belege und Bankregeln ändern
 
 - `set_allocation_key_shares` ersetzt **alle Anteile** des Umlageschlüssels. Prüfe sie vorher mit `list_allocation_keys`. Nicht genannte Einheiten und Einheiten mit dem Anteil `0` verlieren ihren Anteil. Ist eine Einheit unbekannt, gehört sie zu einem anderen Objekt oder kommt sie doppelt vor, bleibt die gesamte Verteilung erhalten.

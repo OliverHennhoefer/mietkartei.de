@@ -23,6 +23,7 @@ import {
 	operatingCostStatements,
 	payments,
 	properties,
+	rentChanges,
 	rentCharges,
 	statementResults,
 	tenants,
@@ -941,6 +942,34 @@ async function seedSingleLease(db: Database, year: number, paidMonths: number) {
 }
 
 describe('approveStatement', () => {
+	it('checks the current approved heating advance without changing the frozen statement', async () => {
+		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 12);
+		const id = await draft(db, propertyId);
+		await approveStatement(db, contextA, id, { lateApprovalJustified: false, note: null });
+		const view = async () => (await getStatement(db, 'a', id))!;
+		const before = await view();
+		expect(before.leaseResults[0].expectsHeating).toBe(true);
+
+		const change = {
+			accountId: 'a',
+			leaseId,
+			reason: 'manual' as const,
+			baseRent: 600_00,
+			operatingCostPrepayment: 150_00,
+			heatingCostPrepayment: 50_00
+		};
+		await db.insert(rentChanges).values([
+			{ ...change, validFrom: '2026-04-01', heatingCostPrepayment: 0 },
+			{ ...change, validFrom: '2026-06-01', status: 'proposed' },
+			{ ...change, validFrom: '2026-07-01' }
+		]);
+		const after = await view();
+		expect(after.leaseResults[0].expectsHeating).toBe(false);
+		expect(after.result.leases).toEqual(before.result.leases);
+		travelTo('2026-07-01');
+		expect((await view()).leaseResults[0].expectsHeating).toBe(true);
+	});
+
 	it('checks an exact 90-cent change in the WEG basis without blocking approval or changing frozen statements', async () => {
 		const { propertyId, leaseId } = await seedSingleLease(db, 2025, 0);
 		await db.update(properties).set({ kind: 'condominium' }).where(eq(properties.id, propertyId));

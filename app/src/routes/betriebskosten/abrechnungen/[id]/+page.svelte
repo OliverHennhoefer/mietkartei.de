@@ -6,6 +6,7 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
+	import HeatingForecast from '#lib/components/HeatingForecast.svelte';
 	import Hints from '#lib/components/Hints.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
@@ -17,11 +18,11 @@
 		balanceLabel,
 		changeLabel,
 		periodLabel,
-		suggestedPrepayments,
 		taxReliefTotals,
 		type LeaseStatement
 	} from '#lib/domain/statement.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
+	import { prepaymentBasis } from '#lib/domain/prepayment-forecast.ts';
 	import { formatArea, personName, pluralize } from '#lib/format.ts';
 	import {
 		allocationKeyKindLabels,
@@ -77,15 +78,6 @@
 	const tenantNames = (lease: LeaseStatement) => leaseTenantName(lease.tenants);
 	const leaseArea = (lease: LeaseStatement) =>
 		lease.units.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0);
-	/** § 560 Abs. 4 BGB: a twelfth of the year's costs, operating and heating cost apart. */
-	const prepaymentHref = (lease: LeaseStatement) => {
-		const { operating, heating } = suggestedPrepayments(lease);
-		const query = [
-			operating !== null ? `prepayment=${operating}` : null,
-			heating !== null ? `heating=${heating}` : null
-		].filter(Boolean);
-		return query.length > 0 ? `/vertraege/${lease.leaseId}/miethoehe?${query.join('&')}` : null;
-	};
 	// One order for the cost and prepayment tables of all leases, so they stay comparable.
 	type Line = LeaseStatement['lines'][number];
 	type Prepayment = LeaseStatement['prepayments'][number];
@@ -735,7 +727,6 @@
 		{/if}
 
 		{#if !draft && frozen}
-			{@const adjustHref = frozen.active && !view.superseded ? prepaymentHref(lease) : null}
 			<div id="zustellung-{lease.leaseId}" class="row between lease-actions" tabindex="-1">
 				{#if !view.superseded}
 					<h4>Zustellung · {identity}</h4>
@@ -747,9 +738,6 @@
 						ariaLabel="PDF für {identity}"
 						title="Abrechnung {identity}"><Icon name="file" size={14} /> PDF</PreviewLink
 					>
-					{#if adjustHref && canEdit}
-						<a class="small" href={adjustHref}>Vorauszahlung anpassen</a>
-					{/if}
 					{#if frozen.dueDate}
 						<span class="muted small">fällig am {formatDate(frozen.dueDate)}</span>
 					{:else if effective > 0}
@@ -828,6 +816,12 @@
 					</span>
 				{/if}
 			</div>
+			{#if frozen.active && !view.superseded && canEdit}
+				<HeatingForecast
+					basis={prepaymentBasis(lease, frozen.heatingCostModel, frozen.expectsHeating)}
+					leaseId={lease.leaseId}
+				/>
+			{/if}
 			{#if frozen.deliveredOn && portal}
 				<div class="row small">
 					<a

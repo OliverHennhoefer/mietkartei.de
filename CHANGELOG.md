@@ -10,6 +10,18 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Bei einer Abrechnung über weniger als zwölf Monate berücksichtigt mietkartei für die **Heizkostenvorauszahlung**, wie viel Heizbedarf auf die abgerechneten Monate entfällt. In der Abrechnung und unter **Auswertung → Prognose** kannst du den Rechenweg prüfen und bekannte Preisänderungen durchspielen. Reichen die Angaben für einen Vorschlag nicht aus, siehst du den Grund.
+
+### Behoben
+
+- Übersteigen die Gutschriften die Kosten, schlägt **Auswertung → Prognose** eine monatliche Vorauszahlung von 0,00 € vor. Das Guthaben bleibt vollständig im Saldo enthalten.
+
+### Inkompatibel
+
+- Bei `get_forecast` und `GET /api/v1/analysis/forecast` können `yearlyCosts`, `balance` und `suggestedPrepayment` je Mietvertrag jetzt `null` sein. Prüfe vor dem Rechnen, ob eine Schätzung vorliegt. Der Hinweis unter `warning` erklärt, welche Angaben fehlen.
+
 ## [0.26.3] - 2027-01-01
 
 ### Geändert

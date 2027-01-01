@@ -54,6 +54,16 @@ Der ausdrücklich für einen Mietmonat bestimmte Betrag darf dessen Soll nicht �
 
 Das Modell setzt die Höhe der Monatsmiete, den ursprünglich zugeordneten Betrag und die vereinbarte Summe voraus. Die zeitliche Zuordnung im Mietkonto, Rückbuchungen und die Behandlung von Korrekturen prüfen die [Datenbanktests](../app/src/lib/server/instalments.spec.ts).
 
+**Heizkostenvorauszahlung** · [Vertrag](heating-prepayment.smt2) · [Beweis](heating-prepayment.proof.smt2) · [`projectPrepayments`](../app/src/lib/domain/prepayment-forecast.ts)
+
+Der Vergleich setzt bekannte, nichtnegative Kostenanteile und einen Heizbedarf in ganzen Promille voraus. Die Verbrauchskosten für Raumwärme folgen dem Anteil am jährlichen Heizbedarf, Grundkosten und Warmwasser den Kalendertagen. Die beiden Jahresbeträge werden jeweils auf Cent gerundet. Danach wird die bekannte jährliche Preisänderung einmal berücksichtigt. Der vorgeschlagene Monatsbetrag muss die Jahreskosten bei zwölf Zahlungen so genau wie möglich treffen. Bei gleichem Abstand wird aufgerundet.
+
+Für ein volles Jahr übernimmt die Prognose beide Beträge unverändert vor der Preisänderung. Der Abgleich umfasst Winter, Sommer, ein Schaltjahr, reine Zeitanteile, Mischfälle, Preisänderungen und den Verzicht auf eine Hochrechnung. Die Grenzen für die Hochrechnung sind Annahmen der Prognose. Wie die Kosten auf die Mieter verteilt wurden, bleibt außerhalb dieses Modells.
+
+**Monatliche Vorauszahlung in der Prognose** · [Vertrag](settlement-prepayment.smt2) · [Beweis](settlement-prepayment.proof.smt2) · [`projectSettlement`](../app/src/lib/domain/forecast.ts)
+
+Das Modell setzt bekannte Jahreskosten und nichtnegative Vorauszahlungen voraus. Auch negative Jahreskosten gehen vollständig in den Saldo ein. Der Vorschlag ist der kleinste nichtnegative Betrag in ganzen Euro, mit dem zwölf Zahlungen die Jahreskosten decken. Der Abgleich prüft Gutschriften, Kosten von null und die Rundung an der Grenze zwischen zwei Monatsbeträgen.
+
 ## Ergebnisse einordnen
 
 Die Modelle rechnen mit mathematisch ganzen Centbeträgen. Die Beweise setzen die angegebenen Eingaben einschließlich Rückständen, Friststatus und Vorbuchungen voraus. Sie bestätigen weder die rechtliche Auslegung noch die Ermittlung dieser Werte. Der endliche Abgleich beweist keine allgemeine Korrektheit des TypeScript-Codes, seiner Zahlendarstellung oder paralleler Buchungen.
