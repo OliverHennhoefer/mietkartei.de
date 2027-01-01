@@ -75,8 +75,11 @@
 			{/each}
 		</g>
 		{#if leadShare !== null}
-			<text class="lead" x={size / 2} y={size / 2 + 2} text-anchor="middle">{leadShare} %</text>
-			<text class="lead-label" x={size / 2} y={size / 2 + 20} text-anchor="middle">
+			<!-- Use SVG units so the text scales once with the ring, even with larger browser fonts. -->
+			<text class="lead" x={size / 2} y={size / 2} font-size="28" text-anchor="middle">
+				{leadShare} %
+			</text>
+			<text class="lead-label" x={size / 2} y={size / 2 + 18} font-size="13" text-anchor="middle">
 				größter Posten
 			</text>
 		{/if}
@@ -84,7 +87,7 @@
 	<ul aria-label={label}>
 		{#each shown as slice, index (slice.key)}
 			<li>
-				<span><i class="swatch shade-{index + 1}"></i>{slice.label}</span>
+				<span class="category"><i class="swatch shade-{index + 1}"></i>{slice.label}</span>
 				<span class="amount"><Money cents={slice.amount} /></span>
 			</li>
 		{/each}
@@ -93,15 +96,20 @@
 
 <style>
 	.donut {
-		display: grid;
-		grid-template-columns: 9.5rem 1fr;
-		gap: 1.5rem;
+		display: flex;
+		flex-wrap: wrap;
+		height: 100%;
+		gap: 1rem;
+		justify-content: center;
 		align-items: center;
 	}
 	svg {
-		width: 100%;
-		height: auto;
-		display: block;
+		/* Let the cards set the height. The square viewBox keeps the ring round as it grows. */
+		flex: 2 1 10rem;
+		max-width: 16rem;
+		min-height: 10rem;
+		align-self: stretch;
+		contain: size;
 	}
 	.track {
 		fill: none;
@@ -125,15 +133,14 @@
 	}
 	.lead {
 		fill: var(--color-text);
-		font-size: var(--text-2xl);
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}
 	.lead-label {
 		fill: var(--color-muted);
-		font-size: var(--text-xs);
 	}
 	ul {
+		flex: 1 1 18rem;
 		list-style: none;
 		margin: 0;
 		padding: 0;
@@ -142,21 +149,27 @@
 	}
 	li {
 		display: flex;
-		justify-content: space-between;
-		gap: 1rem;
+		flex-wrap: wrap;
+		column-gap: 0.75rem;
 		font-size: var(--text-base);
 	}
+	.category {
+		display: flex;
+		flex: 1 1 min-content;
+		text-wrap: balance;
+	}
 	.amount {
+		margin-left: auto;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
 	.swatch {
-		display: inline-block;
+		flex-shrink: 0;
 		width: 0.7rem;
 		height: 0.7rem;
 		border-radius: 3px;
+		margin-top: 0.5rem;
 		margin-right: 0.5rem;
-		vertical-align: -0.05rem;
 	}
 	.swatch.shade-1 {
 		background: var(--color-chart-1);
@@ -169,17 +182,5 @@
 	}
 	.swatch.shade-4 {
 		background: var(--color-chart-4);
-	}
-	@media (max-width: 30rem) {
-		.donut {
-			grid-template-columns: 1fr;
-			justify-items: center;
-		}
-		svg {
-			max-width: 10rem;
-		}
-		ul {
-			width: 100%;
-		}
 	}
 </style>
