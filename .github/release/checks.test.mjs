@@ -16,6 +16,7 @@ import {
 	validateCandidate,
 	validateDraft,
 	validateRelease,
+	validateReleaseMetadata,
 	verifyAssets,
 	version
 } from './checks.mjs';
@@ -36,6 +37,88 @@ test('the release PR includes reviewed notes for the package version', () => {
 	assert.throws(() => releaseNotes(`# ${tag}\n\n<!-- TODO -->`, tag));
 	assert.throws(() => releaseNotes(`# ${tag}\n\n## Update\n\n<!--\nTODO\n-->`, tag));
 	assert.throws(() => releaseNotes(read('../RELEASE_TEMPLATE.md').replace('vX.Y.Z', tag), tag));
+});
+
+test('package lockfile and changelog stay aligned with the package version', () => {
+	const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+	const current = JSON.parse(read('../../app/package.json')).version;
+	const lock = JSON.parse(read('../../app/package-lock.json'));
+	const changelog = read('../../CHANGELOG.md');
+	validateReleaseMetadata(current, lock, changelog);
+
+	const sampleLock = { version: '0.26.3', packages: { '': { version: '0.26.3' } } };
+	const sampleChangelog = [
+		'## [Unveröffentlicht]',
+		'',
+		'## [0.26.3] - 2027-01-02',
+		'',
+		'[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.3...HEAD',
+		'[0.26.3]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.2...v0.26.3'
+	].join('\n');
+	validateReleaseMetadata('0.26.3', sampleLock, sampleChangelog);
+	validateReleaseMetadata(
+		'0.1.0',
+		{ version: '0.1.0', packages: { '': { version: '0.1.0' } } },
+		[
+			'## [Unveröffentlicht]',
+			'',
+			'## [0.1.0] - 2026-11-01',
+			'',
+			'[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.1.0...HEAD',
+			'[0.1.0]: https://github.com/OliverHennhoefer/mietkartei.de/releases/tag/v0.1.0'
+		].join('\r\n')
+	);
+
+	assert.throws(() => validateReleaseMetadata('v0.26.3', sampleLock, sampleChangelog), /stable tag/);
+	assert.throws(
+		() => validateReleaseMetadata('0.26.3', { ...sampleLock, version: '0.26.2' }, sampleChangelog),
+		/package-lock\.json version/
+	);
+	assert.throws(
+		() =>
+			validateReleaseMetadata(
+				'0.26.3',
+				{ version: '0.26.3', packages: { '': { version: '0.26.2' } } },
+				sampleChangelog
+			),
+		/root package version/
+	);
+	assert.throws(
+		() => validateReleaseMetadata('0.26.3', sampleLock, sampleChangelog.replace('## [Unveröffentlicht]\n', '')),
+		/Unveröffentlicht heading/
+	);
+	assert.throws(
+		() => validateReleaseMetadata('0.26.3', sampleLock, sampleChangelog.replace('## [0.26.3] - 2027-01-02', '## [0.26.3]')),
+		/dated CHANGELOG\.md heading/
+	);
+	assert.throws(
+		() =>
+			validateReleaseMetadata(
+				'0.26.3',
+				sampleLock,
+				[
+					'## [0.26.3] - 2027-01-02',
+					'',
+					'## [Unveröffentlicht]',
+					'',
+					'[Unveröffentlicht]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.3...HEAD',
+					'[0.26.3]: https://github.com/OliverHennhoefer/mietkartei.de/compare/v0.26.2...v0.26.3'
+				].join('\n')
+			),
+		/above/
+	);
+	assert.throws(
+		() => validateReleaseMetadata('0.26.3', sampleLock, sampleChangelog.replace('v0.26.3...HEAD', 'v0.26.2...HEAD')),
+		/Unveröffentlicht comparison link/
+	);
+	assert.throws(
+		() => validateReleaseMetadata('0.26.3', sampleLock, sampleChangelog.replace('[0.26.3]:', '[0.26.2]:')),
+		/comparison link for 0\.26\.3/
+	);
+	assert.throws(
+		() => validateReleaseMetadata('0.26.3', sampleLock, sampleChangelog.replace('v0.26.2...v0.26.3', 'v0.26.3...v0.26.3')),
+		/newer/
+	);
 });
 
 test('a publication retry checks the public release against the reviewed commit and text', () => {

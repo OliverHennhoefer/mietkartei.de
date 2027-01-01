@@ -270,3 +270,37 @@ export function verifyAssets(release, files) {
 		assert.equal(asset?.digest, digest, `Missing or corrupt release asset: ${name}`);
 	}
 }
+
+export function validateReleaseMetadata(currentVersion, lock, changelog) {
+	const number = version(`v${currentVersion}`);
+	assert.equal(lock.version, number, 'Update app/package-lock.json version to match app/package.json');
+	assert.equal(
+		lock.packages?.['']?.version,
+		number,
+		'Update app/package-lock.json root package version to match app/package.json'
+	);
+	const text = changelog.replaceAll('\r\n', '\n');
+	const unreleasedHeading = /^## \[Unveröffentlicht\]$/m;
+	assert.match(text, unreleasedHeading, 'Keep an Unveröffentlicht heading in CHANGELOG.md');
+	const escaped = number.replaceAll('.', '\\.');
+	const releaseHeading = new RegExp(`^## \\[${escaped}\\] - \\d{4}-\\d{2}-\\d{2}$`, 'm');
+	assert.match(text, releaseHeading, `Missing dated CHANGELOG.md heading for ${number}`);
+	assert.ok(
+		text.search(unreleasedHeading) < text.search(releaseHeading),
+		`Place ## [Unveröffentlicht] above ## [${number}] in CHANGELOG.md`
+	);
+	const escapedBase = `https://github.com/${repository}`.replaceAll('.', '\\.');
+	assert.match(
+		text,
+		new RegExp(`^\\[Unveröffentlicht\\]: ${escapedBase}/compare/v${escaped}\\.\\.\\.HEAD$`, 'm'),
+		`Update the Unveröffentlicht comparison link in CHANGELOG.md to v${number}`
+	);
+	const linkMatch = text.match(
+		new RegExp(
+			`^\\[${escaped}\\]: ${escapedBase}/(?:compare/(v[^\\s]+)\\.\\.\\.v${escaped}|releases/tag/v${escaped})$`,
+			'm'
+		)
+	);
+	assert.ok(linkMatch, `Missing CHANGELOG.md comparison link for ${number}`);
+	if (linkMatch[1]) checkNewer(`v${number}`, { tag_name: linkMatch[1] });
+}
