@@ -129,19 +129,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Restore the Worker tested by App
+      # Keep files from the build run outside the checkout and its deployment scripts.
+      - name: Download the Worker tested by App
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.run }}
+          name: runtime-cloudflare
+          path: ${{ runner.temp }}/release-worker
+
+      - name: Verify the Worker archive and production bindings
+        working-directory: ${{ runner.temp }}/release-worker
         env:
-          GH_TOKEN: ${{ github.token }}
-          APP_RUN: ${{ needs.prepare.outputs.run }}
           CHECKSUM: ${{ needs.prepare.outputs.worker }}
         run: |
-          gh run download "$APP_RUN" --repo "$GITHUB_REPOSITORY" --name runtime-cloudflare
           echo "$CHECKSUM  cloudflare.tar.gz" | sha256sum --check
-          tar -xzf cloudflare.tar.gz
-
-      - name: Check the production Worker and its database
-        run: |
+          tar -xzf cloudflare.tar.gz -- .svelte-kit/cloudflare
           jq -e '.name == "mietkartei-app" and .vars.DEMO == null and .vars.E2E == null and
+            .main == "index.js" and .assets.directory == "../client" and .build.command == null and
             .d1_databases[0].database_name == "mietkartei"' .svelte-kit/cloudflare/worker/wrangler.json
 
       - name: Verify live Worker access before changing production
@@ -204,7 +209,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx wrangler deploy --config .svelte-kit/cloudflare/worker/wrangler.json
+          npx wrangler deploy --config "$RUNNER_TEMP/release-worker/.svelte-kit/cloudflare/worker/wrangler.json"
           version=$(jq -ser 'map(select(.type == "deploy" and .worker_name == "mietkartei-app"))
             | last.version_id | strings | select(test("^[a-f0-9-]{36}$"))' "$WRANGLER_OUTPUT_FILE_PATH")
           echo "version=$version" >> "$GITHUB_OUTPUT"

@@ -56,8 +56,19 @@ async function prepare() {
 	validateDraft(matches[0], latest(), tag, sha);
 	const runs = api(`actions/workflows/app.yml/runs?branch=main&head_sha=${sha}&per_page=50`);
 	const run = candidateRun(runs.workflow_runs, sha);
-	gh('run', 'download', String(run), '--repo', process.env.GITHUB_REPOSITORY, '--name', 'candidate');
-	const candidate = json('candidate.json');
+	const directory = `${process.env.RUNNER_TEMP}/release-candidate`;
+	gh(
+		'run',
+		'download',
+		String(run),
+		'--repo',
+		process.env.GITHUB_REPOSITORY,
+		'--name',
+		'candidate',
+		'--dir',
+		directory
+	);
+	const candidate = json(`${directory}/candidate.json`);
 	validateCandidate(candidate, sha);
 	await retry(() => verifyImage(candidate.digest, sha));
 	await checkVersionTag(number, candidate.digest);
