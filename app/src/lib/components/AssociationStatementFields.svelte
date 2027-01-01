@@ -53,7 +53,7 @@
 	</Field>
 </FormSection>
 <FormSection
-	title="Kosten"
+	title="Kosten und Erträge"
 	description="Der Anteil dieser Wohnung, wie ihn der Verwalter in der Abrechnung ausweist."
 >
 	<Field
@@ -84,6 +84,18 @@
 				statement ? formatCentsPlain(statement.nonAllocableCosts) : ''
 			)}
 			aria-invalid={errors?.nonAllocableCosts ? 'true' : undefined}
+		/>
+	</Field>
+	<Field
+		label="Erträge in € (optional)"
+		error={errors?.associationIncome}
+		hint="Trage den gutgeschriebenen Anteil deiner Wohnung positiv ein. Lass bereits abgezogene Erträge und Zinsen, die in der Rücklage bleiben, weg."
+	>
+		<input
+			name="associationIncome"
+			inputmode="decimal"
+			defaultValue={money('associationIncome', statement?.associationIncome || null)}
+			aria-invalid={errors?.associationIncome ? 'true' : undefined}
 		/>
 	</Field>
 </FormSection>
@@ -137,7 +149,7 @@
 	<Field
 		label="Ergebnis laut Verwalter in € (optional)"
 		error={errors?.statedBalance}
-		hint="Die Abrechnungsspitze: Kosten abzüglich Hausgeld laut Wirtschaftsplan."
+		hint="Kosten einschließlich Rücklagenzuführung abzüglich Erträge und Hausgeld laut Wirtschaftsplan."
 	>
 		<input
 			name="statedBalance"

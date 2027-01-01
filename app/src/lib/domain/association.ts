@@ -13,6 +13,8 @@ export type AssociationFigures = {
 	periodEnd: IsoDate;
 	allocableCosts: number;
 	nonAllocableCosts: number;
+	/** Credited to the unit, always positive. Never offset against either cost category. */
+	associationIncome: number;
 	reserveContribution: number;
 	feesDue: number;
 	/** Positive = Nachzahlung, negative = Guthaben; null when not entered. */
@@ -34,7 +36,9 @@ export type AssociationFinding = { code: AssociationFindingCode; message: string
 export type AssociationReconciliation = {
 	/** The unit's costs of the year: allocable + non-allocable + Zuführung zur Rücklage. */
 	costsTotal: number;
-	/** Costs less the Hausgeld due: the Abrechnungsspitze as it follows from the figures. */
+	/** Costs less the unit's share of income, before Hausgeld. */
+	netCosts: number;
+	/** Net costs less the Hausgeld due: the Abrechnungsspitze. */
 	computedBalance: number;
 	/** Stated less computed balance; null without a stated one. */
 	balanceDifference: number | null;
@@ -42,7 +46,7 @@ export type AssociationReconciliation = {
 	feesPaid: number;
 	/** Hausgeld due less paid: positive = still owed to the WEG, negative = paid in excess. */
 	feesOutstanding: number;
-	/** What the landlord still pays (positive) or gets back (negative): costs less Hausgeld paid. */
+	/** What the landlord still pays (positive) or gets back (negative): net costs less Hausgeld paid. */
 	settlement: number;
 	/** The allocable Belege of the WEG, prorated to the period. */
 	allocableRecorded: number;
@@ -51,6 +55,19 @@ export type AssociationReconciliation = {
 	findings: AssociationFinding[];
 };
 
+// The PDF review, validated import and later reconciliation use exactly the same figures.
+export function associationTotals(
+	figures: Pick<
+		AssociationFigures,
+		'allocableCosts' | 'nonAllocableCosts' | 'reserveContribution' | 'associationIncome' | 'feesDue'
+	>
+) {
+	const costsTotal =
+		figures.allocableCosts + figures.nonAllocableCosts + figures.reserveContribution;
+	const netCosts = costsTotal - figures.associationIncome;
+	return { costsTotal, netCosts, computedBalance: netCosts - figures.feesDue };
+}
+
 /** The Verwalter's figures against the Hausgeld paid and the Belege taken over. */
 export function reconcileAssociation(
 	figures: AssociationFigures,
@@ -58,9 +75,7 @@ export function reconcileAssociation(
 	items: readonly AssociationItem[]
 ): AssociationReconciliation {
 	const period: DateRange = { start: figures.periodStart, end: figures.periodEnd };
-	const costsTotal =
-		figures.allocableCosts + figures.nonAllocableCosts + figures.reserveContribution;
-	const computedBalance = costsTotal - figures.feesDue;
+	const { costsTotal, netCosts, computedBalance } = associationTotals(figures);
 	const balanceDifference =
 		figures.statedBalance === null ? null : figures.statedBalance - computedBalance;
 	const feesOutstanding = figures.feesDue - feesPaid;
@@ -80,7 +95,7 @@ export function reconcileAssociation(
 	if (balanceDifference !== null && Math.abs(balanceDifference) > associationTolerance) {
 		findings.push({
 			code: 'balance',
-			message: `Die Abrechnungsspitze laut Verwalter (${signed(figures.statedBalance!)}) weicht um ${formatCents(Math.abs(balanceDifference))} davon ab, was sich aus Kosten und Hausgeld laut Wirtschaftsplan ergibt (${signed(computedBalance)}). Prüfe die eingetragenen Summen.`
+			message: `Die Abrechnungsspitze laut Verwalter (${signed(figures.statedBalance!)}) weicht um ${formatCents(Math.abs(balanceDifference))} davon ab, was sich aus Kosten, Erträgen und Hausgeld laut Wirtschaftsplan ergibt (${signed(computedBalance)}). Prüfe die eingetragenen Summen.`
 		});
 	}
 	if (feesOutstanding > associationTolerance) {
@@ -108,11 +123,12 @@ export function reconcileAssociation(
 
 	return {
 		costsTotal,
+		netCosts,
 		computedBalance,
 		balanceDifference,
 		feesPaid,
 		feesOutstanding,
-		settlement: costsTotal - feesPaid,
+		settlement: netCosts - feesPaid,
 		allocableRecorded,
 		allocableMissing,
 		findings

@@ -1,24 +1,40 @@
 import { parseGermanDate } from '../dates';
 import { formatCents, parseCents } from '../money';
-import { associationTolerance } from './association';
+import { associationTolerance, associationTotals } from './association';
 import { calendarYear } from './operating-costs';
 
 // Only the unit's share goes into the statement. Printed subtotals are checks, never expenses.
 export const lineLabels = {
 	allocableCosts: 'Umlagefähige Kosten',
 	nonAllocableCosts: 'Vermieterkosten',
+	associationIncome: 'Erträge',
 	reserveContribution: 'Zuführung zur Rücklage',
 	reserveWithdrawal: 'Entnahme aus der Rücklage',
 	feesDue: 'Hausgeld laut Wirtschaftsplan',
 	statedBalance: 'Ergebnis (+ Nachzahlung, − Guthaben)',
 	checkAllocable: 'Kontrollsumme umlagefähig',
 	checkNonAllocable: 'Kontrollsumme Vermieterkosten',
-	checkTotal: 'Kontrollsumme gesamt',
+	checkTotal: 'Kontrollsumme Kosten vor Erträgen',
+	checkIncome: 'Kontrollsumme Erträge',
+	checkNetTotal: 'Kontrollsumme Kosten nach Erträgen',
 	ignore: 'Auslassen'
 } as const;
 
 export type LineKind = keyof typeof lineLabels;
 export const lineKinds = Object.keys(lineLabels) as [LineKind, ...LineKind[]];
+export const sumFields = [
+	'allocableCosts',
+	'nonAllocableCosts',
+	'associationIncome',
+	'reserveContribution',
+	'reserveWithdrawal',
+	'feesDue'
+] as const satisfies readonly LineKind[];
+
+export function isSumField(kind: LineKind): kind is (typeof sumFields)[number] {
+	return sumFields.some((field) => field === kind);
+}
+
 export const maxImportLines = 200;
 export const maxPdfPages = 100;
 
@@ -69,6 +85,21 @@ export function isHeating(item: number | null | undefined) {
 
 const laborLabel = /arbeitskosten|lohn(?:kosten|anteil)/i;
 
+// Income can mention a cost category (Waschküche) or contain "Guthaben" (Guthabenzinsen).
+// Only unambiguous proceeds belong here. A credit on an invoice remains a signed cost.
+const incomeLabel =
+	/\bertr(?:ag|äge)\b|(?:zins|miet|pacht|gesamt)ertr(?:ag|äge)\b|erlöse?\b|einnahmen?\b|(?:gut)?habenzins(?:en)?\b|waschmarkenverk[aä]uf|verkauf (?:von )?waschmarken|vermietung.*(?:gemeinschafts?|allgemein)eigentum/;
+const incomeHeading =
+	/^(?:(?:nicht[- ])?(?:umlagefähige|umlegbare) )?(?:erträge|erlöse|einnahmen)(?: der weg)?[:.]?$/;
+const incomeTotal = /^(?:abzgl\.?|abzüglich|minus)\s*(?:der )?(?:erträge|erlöse|einnahmen)$/;
+const reserve = /rücklag|rückstell/;
+const reserveAnnex =
+	/entwicklung .*rück(?:lage|stellung)|rücklagen(?:entwicklung|spiegel)|zinsbescheinigung|steuerbescheinigung/i;
+const netTotal =
+	/abrechnungssumme|(?:kosten|ausgaben)(?: gesamt)?\s*(?:abzüglich|abzgl\.?|nach(?: abzug)?|minus|\.\/\.|[−–—-])\s*(?:der )?(?:erträge|erlöse|einnahmen)/;
+const incomeHint =
+	'Prüfe, ob der Betrag die Abrechnung mindert oder bereits verrechnet wurde. Zinsen, die in der Rücklage bleiben, lässt du aus.';
+
 export function classifyAssociationLine(
 	label: string
 ): Pick<Suggestion, 'kind' | 'betrkvItem' | 'hint'> {
@@ -81,13 +112,38 @@ export function classifyAssociationLine(
 		)
 	)
 		return ignored;
+	if (
+		/(?:kosten|ausgaben)(?: gesamt)? vor (?:abzug )?(?:der )?(?:erträge|erlöse|einnahmen)/.test(
+			text
+		)
+	)
+		return { kind: 'checkTotal' };
+	if (netTotal.test(text)) return { kind: 'checkNetTotal' };
+	if (reserve.test(text) && /zins/.test(text)) return { ...ignored, hint: incomeHint };
+	if (incomeLabel.test(text)) {
+		// Owner payments are neither proceeds nor evidence of the planned Hausgeld.
+		if (/hausgeld|wohngeld|vorauszahlung|sonderumlage/.test(text)) return ignored;
+		if (
+			reserve.test(text) ||
+			/verrechnet|abgezogen|berücksichtigt|enthalten|nachrichtlich|davon|storno|korrektur/.test(
+				text
+			)
+		)
+			return { ...ignored, hint: incomeHint };
+		// Treat summaries as controls. Never infer a new credit from a mixed cost/income label.
+		if (/saldo|ausgaben|\bkosten\b|gesamtkosten/.test(text)) return ignored;
+		if (incomeHeading.test(text) || incomeTotal.test(text) || /summe|gesamt/.test(text))
+			return { kind: 'checkIncome' };
+		if (/abzug|abzüglich|abzgl/.test(text)) return ignored;
+		return { kind: 'associationIncome' };
+	}
 	const subtotal = text.replace(/^(?:summe|gesamt(?:summe)?)\s*(?:der\s+)?/, '');
 	if (/^(?:nicht[- ]*(?:umlagefähig|umlegbar)|vermieterkosten)/.test(subtotal))
 		return { kind: 'checkNonAllocable' };
 	if (/^(?:umlagefähig|umlegbar)/.test(subtotal)) return { kind: 'checkAllocable' };
 	if (/abrechnungsspitze|nachzahlung|nachschuss|guthaben|abrechnungsergebnis/.test(text))
 		return { kind: 'statedBalance' };
-	if (/rücklag|rückstell/.test(text)) {
+	if (reserve.test(text)) {
 		if (/entnahme|entnommen|aus der/.test(text)) return { kind: 'reserveWithdrawal' };
 		if (
 			/zuführung|zufuhr|einzahlung|beitrag|dotierung/.test(text) ||
@@ -102,7 +158,7 @@ export function classifyAssociationLine(
 		if (/(?:haus|wohn)geldzahlung/.test(text) && !/soll|wirtschaftsplan/.test(text)) return ignored;
 		return { kind: 'feesDue' };
 	}
-	if (/gesamtkosten|kosten gesamt|summe kosten|gesamtsumme|abrechnungssumme/.test(text))
+	if (/gesamtkosten|kosten gesamt|summe kosten|gesamtsumme/.test(text))
 		return { kind: 'checkTotal' };
 	if (/summe|gesamt|saldo|abschlag/.test(text)) return ignored;
 	if (
@@ -167,11 +223,13 @@ function readLine(source: SourceLine, separateColumns: boolean): Suggestion | un
 		source: { ...source, text, amountRange: { start, end } },
 		description: description.slice(0, 200),
 		amount:
-			classification.kind === 'statedBalance' &&
-			/guthaben/i.test(description) &&
-			!/nachzahlung|nachschuss/i.test(description)
-				? -Math.abs(amount)
-				: amount,
+			classification.kind === 'associationIncome' || classification.kind === 'checkIncome'
+				? Math.abs(amount)
+				: classification.kind === 'statedBalance' &&
+					  /guthaben/i.test(description) &&
+					  !/nachzahlung|nachschuss/i.test(description)
+					? -Math.abs(amount)
+					: amount,
 		associationTotal: amounts.length >= 2 ? amountOf(amounts[0]) : undefined,
 		key: key && /miteigentumsanteil/i.test(key) ? 'MEA' : key,
 		keyShare: ratio ? weight(ratio[1]) : weights ? weight(weights[2]) : undefined,
@@ -218,7 +276,7 @@ function statementScope(lines: SourceLine[]) {
 					trimmed
 				);
 			if (headingOrBalance && isHeatingHeading(trimmed)) inHeatingAnnex = true;
-			if (/entwicklung der.*rücklage|§\s*35\s*a|haushaltsnahe dienstleistungen/i.test(text))
+			if (reserveAnnex.test(text) || /§\s*35\s*a|haushaltsnahe dienstleistungen/i.test(text))
 				inAnnex = true;
 		}
 		for (const match of text.matchAll(
@@ -371,6 +429,8 @@ function checkHeatingBreakdown(rows: Suggestion[], start: number) {
 			(row.kind === 'feesDue' ||
 				row.kind === 'statedBalance' ||
 				row.kind === 'checkTotal' ||
+				row.kind === 'checkIncome' ||
+				row.kind === 'checkNetTotal' ||
 				row.kind === 'checkAllocable' ||
 				row.kind === 'checkNonAllocable') &&
 			priorKinds.has(row.kind)
@@ -387,7 +447,7 @@ export function suggestAssociation(lines: SourceLine[]) {
 	let reversedPage = 0;
 	const suggestions: Suggestion[] = [];
 	const seen = new Set<string>();
-	let section: 'landlord' | 'annex' | undefined;
+	let section: 'landlord' | 'income' | 'reserve' | 'annex' | undefined;
 	let heatingStart: number | undefined;
 	for (const source of lines) {
 		// Avoid running the currency patterns over a whole embedded document without line breaks.
@@ -397,17 +457,23 @@ export function suggestAssociation(lines: SourceLine[]) {
 			reversedPage = source.page;
 		const line = readLine(source, columnsPage === source.page);
 		if (!line) {
-			const header = source.text.trim().toLowerCase();
+			const header = source.text
+				.trim()
+				.toLowerCase()
+				.replace(/^\d+[.)-]?\s+/, '');
 			const isHeatingHeader = isHeatingHeading(header);
 			if (isHeatingHeader) heatingStart ??= suggestions.length;
-			if (/§\s*35\s*a|haushaltsnahe dienstleistungen|entwicklung der.*rücklage/.test(header))
+			if (reserveAnnex.test(header) || /§\s*35\s*a|haushaltsnahe dienstleistungen/.test(header))
 				section = 'annex';
 			else if (section === 'annex') {
 				if (isAssociationHeading(source.text)) section = undefined;
-			} else if (/nicht[- ]*(umlagefähig|umlegbar)/.test(header)) section = 'landlord';
+			} else if (incomeHeading.test(header)) section = 'income';
+			else if (/^(?:erhaltungs|instandhaltungs)?rücklagen?:?$/.test(header)) section = 'reserve';
+			else if (/nicht[- ]*(umlagefähig|umlegbar)/.test(header)) section = 'landlord';
 			else if (
 				!isHeatingHeader &&
-				/umlagefähig|umlegbar|einzelabrechnung|abrechnungsergebnis/.test(header)
+				(/umlagefähig|umlegbar|einzelabrechnung|abrechnungsergebnis/.test(header) ||
+					/^(?:ausgaben|kosten)(?: der weg)?[:.]?$/.test(header))
 			)
 				section = undefined;
 			continue;
@@ -427,11 +493,31 @@ export function suggestAssociation(lines: SourceLine[]) {
 			line.kind = 'ignore';
 			line.hint =
 				'Diese Zeile steht im Anhang. Bitte prüfe, ob sie bereits in den Kosten enthalten ist.';
+		} else if (
+			section === 'reserve' &&
+			(line.kind === 'associationIncome' || line.kind === 'checkIncome')
+		) {
+			line.kind = 'ignore';
+			line.hint = incomeHint;
+		} else if (
+			section === 'income' &&
+			(line.kind === 'allocableCosts' || line.kind === 'nonAllocableCosts')
+		) {
+			// A bare "Waschküche" under Einnahmen is not evidence of an allocable bill.
+			line.kind = 'ignore';
+			line.hint =
+				'Diese Position steht unter den Erträgen. Prüfe, ob sie den Saldo der Wohnung mindert.';
 		} else if (section === 'landlord' && line.kind === 'allocableCosts') {
 			line.kind = 'nonAllocableCosts';
 			line.hint = 'Die WEG führt diese Position unter den nicht umlagefähigen Kosten.';
 		}
-		if (line.kind === 'checkNonAllocable' || line.kind === 'checkAllocable') section = undefined;
+		if (
+			line.kind === 'checkNonAllocable' ||
+			line.kind === 'checkAllocable' ||
+			((section === 'income' || section === 'reserve') &&
+				(line.kind.startsWith('check') || line.kind === 'feesDue' || line.kind === 'statedBalance'))
+		)
+			section = undefined;
 		const signature = line.description.toLowerCase() + '|' + line.amount;
 		if (seen.has(signature)) {
 			line.kind = 'ignore';
@@ -451,6 +537,7 @@ export function sumAssociationLines(lines: ImportLine[]) {
 	const sums = {
 		allocableCosts: 0,
 		nonAllocableCosts: 0,
+		associationIncome: 0,
 		reserveContribution: 0,
 		reserveWithdrawal: 0,
 		feesDue: 0
@@ -458,33 +545,27 @@ export function sumAssociationLines(lines: ImportLine[]) {
 	let statedBalance: number | null = null;
 	for (const { kind, amount } of lines) {
 		if (kind === 'statedBalance') statedBalance = amount;
-		else if (
-			kind === 'allocableCosts' ||
-			kind === 'nonAllocableCosts' ||
-			kind === 'reserveContribution' ||
-			kind === 'reserveWithdrawal' ||
-			kind === 'feesDue'
-		)
-			sums[kind] += amount;
+		else if (isSumField(kind)) sums[kind] += amount;
 	}
-	const total = sums.allocableCosts + sums.nonAllocableCosts + sums.reserveContribution;
-	const computedBalance = total - sums.feesDue;
+	const { costsTotal: total, netCosts, computedBalance } = associationTotals(sums);
 	const warnings: string[] = [];
 	let blocked = false;
-	const checks = {
+	const checks: Partial<Record<LineKind, number>> = {
 		checkAllocable: sums.allocableCosts,
 		checkNonAllocable: sums.nonAllocableCosts,
 		checkTotal: total,
+		checkIncome: sums.associationIncome,
+		checkNetTotal: netCosts,
 		statedBalance: computedBalance
 	};
 	for (const { kind, amount } of lines) {
-		if (
-			kind === 'checkAllocable' ||
-			kind === 'checkNonAllocable' ||
-			kind === 'checkTotal' ||
-			kind === 'statedBalance'
-		) {
-			const difference = checks[kind] - amount;
+		if ((kind === 'associationIncome' || kind === 'checkIncome') && amount < 0) {
+			blocked = true;
+			warnings.push('Trage Erträge und ihre Kontrollsumme als positive Beträge ein.');
+		}
+		const expected = checks[kind];
+		if (expected !== undefined) {
+			const difference = expected - amount;
 			// Same one-euro tolerance as the ongoing association reconciliation.
 			if (Math.abs(difference) > associationTolerance) blocked = true;
 			if (Math.abs(difference) > 1)
@@ -502,5 +583,14 @@ export function sumAssociationLines(lines: ImportLine[]) {
 			'Das Hausgeld laut Wirtschaftsplan fehlt. Ergänze den Sollbetrag. Trage 0 € ein, wenn kein Hausgeld fällig war.'
 		);
 	}
-	return { ...sums, statedBalance, total, computedBalance, warnings, blocked };
+	if (
+		sums.associationIncome > 0 &&
+		statedBalance === null &&
+		!lines.some((line) => line.kind === 'checkNetTotal')
+	) {
+		warnings.push(
+			'Es fehlt ein Vergleichswert nach Abzug der Erträge. Prüfe, ob die Erträge schon in den Kosten berücksichtigt sind.'
+		);
+	}
+	return { ...sums, statedBalance, total, netCosts, computedBalance, warnings, blocked };
 }

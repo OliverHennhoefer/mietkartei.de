@@ -1,5 +1,7 @@
 import {
+	isSumField,
 	lineKinds,
+	sumFields,
 	maxImportLines,
 	maxPdfPages,
 	sumAssociationLines,
@@ -119,7 +121,11 @@ export function parseAssociationImport(
 		const description = row.text('description');
 		const page = row.number('page', { integer: true, required: false, min: 1, max: maxPdfPages });
 		const positive =
-			kind === 'feesDue' || kind === 'reserveContribution' || kind === 'reserveWithdrawal';
+			kind === 'associationIncome' ||
+			kind === 'checkIncome' ||
+			kind === 'feesDue' ||
+			kind === 'reserveContribution' ||
+			kind === 'reserveWithdrawal';
 		const amount = row.money('amount', { min: positive ? 0 : -100_000_000_00 });
 		if (!kind || amount === null || row.hasErrors)
 			return { index, message: Object.values(row.errors)[0] };
@@ -137,14 +143,8 @@ export function parseAssociationImport(
 		if (item && 'message' in item) return { index, ...item };
 		lines.push({ kind, description, page, amount, item, existingId: existingId ?? undefined });
 	}
-	if (
-		!lines.some((line) =>
-			['allocableCosts', 'nonAllocableCosts', 'reserveContribution', 'reserveWithdrawal'].includes(
-				line.kind
-			)
-		)
-	) {
-		return { message: 'Wähle mindestens eine Kosten- oder Rücklagenposition aus.' };
+	if (!lines.some(({ kind }) => isSumField(kind) && kind !== 'feesDue')) {
+		return { message: 'Wähle mindestens eine Position für Kosten, Erträge oder Rücklagen aus.' };
 	}
 	// The browser never supplies trusted totals. Feed the sums through the ordinary statement rules.
 	const sums = sumAssociationLines(lines);
@@ -152,13 +152,7 @@ export function parseAssociationImport(
 	const header = new FormData();
 	header.set('periodStart', periodStart);
 	header.set('periodEnd', periodEnd);
-	for (const field of [
-		'allocableCosts',
-		'nonAllocableCosts',
-		'reserveContribution',
-		'reserveWithdrawal',
-		'feesDue'
-	] as const) {
+	for (const field of sumFields) {
 		header.set(field, formatCentsPlain(sums[field]));
 	}
 	if (sums.statedBalance !== null) {

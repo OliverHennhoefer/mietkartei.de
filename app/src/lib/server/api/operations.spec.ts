@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { today } from '../../dates';
 import type { ApiCaller } from '../api-keys';
-import { createAssociationStatement } from '../association-statements';
 import { auditEntry, listAuditLog } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
@@ -651,20 +650,37 @@ describe('write operations', () => {
 	});
 
 	it('list the Hausgeldabrechnungen with their reconciliation', async () => {
-		await createAssociationStatement(db, contextA, ids.propertyId, {
+		const fields = {
 			periodStart: '2025-01-01',
 			periodEnd: '2025-12-31',
 			allocableCosts: 180000,
 			nonAllocableCosts: 60000,
+			associationIncome: 5050,
 			reserveContribution: 40000,
 			reserveWithdrawal: 0,
-			feesDue: 300000,
-			statedBalance: null,
-			note: null
+			feesDue: 300000
+		};
+		await write('create_association_statement', { id: ids.propertyId, ...fields });
+		const list = () =>
+			run('list_association_statements', { propertyId: ids.propertyId }) as Promise<
+				{ id: string }[]
+			>;
+		const [row] = await list();
+		expect(row).toMatchObject({
+			costsTotal: 280000,
+			associationIncome: 5050,
+			netCosts: 274950,
+			computedBalance: -25050,
+			feesPaid: 0,
+			feesOutstanding: 300000
 		});
-		expect(await run('list_association_statements', { propertyId: ids.propertyId })).toMatchObject([
-			{ costsTotal: 280000, computedBalance: -20000, feesPaid: 0, feesOutstanding: 300000 }
-		]);
+		await write('update_association_statement', {
+			id: row.id,
+			propertyId: ids.propertyId,
+			...fields,
+			associationIncome: 0
+		});
+		expect(await list()).toMatchObject([{ associationIncome: 0, computedBalance: -20000 }]);
 		expect(await run('list_association_statements', { propertyId: 'other' })).toEqual([]);
 	});
 

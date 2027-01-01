@@ -127,6 +127,7 @@ export async function associationReview(db: Database, accountId: string, propert
 				periodEnd: associationStatements.periodEnd,
 				allocableCosts: associationStatements.allocableCosts,
 				nonAllocableCosts: associationStatements.nonAllocableCosts,
+				associationIncome: associationStatements.associationIncome,
 				reserveContribution: associationStatements.reserveContribution,
 				reserveWithdrawal: associationStatements.reserveWithdrawal,
 				feesDue: associationStatements.feesDue

@@ -39,10 +39,16 @@ Am Beleg und beim PDF-Import kannst du unter **Vorlage der WEG** den passenden S
 
 1. **Wohnung und Zeitraum prüfen.** Enthält die PDF mehrere Wohnungen oder Wirtschaftsjahre, zeigt mietkartei einen Warnhinweis. Grenze den Seitenbereich ein und wähle **Seiten auswerten** (das setzt deine bisherigen Eingaben zurück) oder prüfe Zeitraum und Positionen besonders sorgfältig. Vergleiche die Angaben immer selbst mit dem gewählten Objekt. Pro Import kannst du bis zu 200 Positionen prüfen.
 2. **Wohnungsanteile vergleichen.** Klicke bei jeder Position auf die Seitenzahl. Die Vorschau markiert die Zeile im Original und hebt den erkannten Betrag im Text darüber hervor. Mit **Vergrößern** prüfst du Details. **Seitenbreite** zeigt wieder alle Spalten. Als Wohnungsanteil schlägt mietkartei den letzten erkannten Eurobetrag der Zeile vor. Steht dort etwa der Vorjahreswert, korrigiere den Betrag. Prüfe bei getrennter Angabe von Gesamtanteilen und Wohnungsanteilen auch die Reihenfolge der beiden Spalten.
-3. **Kosten zuordnen.** Die Verwaltervergütung gehört zu den Vermieterkosten. Zuführungen zur Rücklage und Entnahmen erfasst du getrennt. Kontrollsummen dienen nur zum Vergleich. Unklare oder wiederholte Zeilen kannst du auslassen und fehlende Positionen ergänzen.
+3. **Kosten und Erträge zuordnen.** Die Verwaltervergütung gehört zu den Vermieterkosten. Zuführungen zur Rücklage und Entnahmen erfasst du getrennt. Für **Erträge** zählt nur die Gutschrift auf den Anteil deiner Wohnung. Kontrollsummen dienen nur zum Vergleich. Unklare oder wiederholte Zeilen kannst du auslassen und fehlende Positionen ergänzen.
 4. **Belege auswählen.** Setze **Beleg anlegen** nur für Kosten, die du laut Mietvertrag umlegen darfst und noch nicht erfasst hast. Prüfe den Verteilerschlüssel der WEG und den Umlageschlüssel für die Mieter getrennt. Weicht ein Wohnungsanteil um mehr als einen Euro vom errechneten Schlüssel ab, weist dich mietkartei mit einer Warnung darauf hin. Für § 35a kannst du eindeutig zugeordnete Arbeitskosten auf ihrer eigenen Seite prüfen und per Klick einsetzen. Sie sind im Rechnungsbetrag bereits enthalten.
 5. **Heizung abgleichen.** Ist die Heizung als umlagefähiger Beleg derselben Wohnung mit identischem Zeitraum und Betrag erfasst, kannst du den passenden Beleg des Messdienstes zuordnen. Er zählt einmal. Fehlt der Nachweis, lasse die Position ohne Beleg und prüfe sie separat – oder wähle ausdrücklich **Trotzdem neuen Beleg anlegen**, falls es sich um eine andere Position handelt.
 6. **Summen bestätigen.** Trage ein Guthaben mit Minuszeichen ein. Ergänze fehlendes Soll-Hausgeld, ausdrücklich auch 0 €, falls keines fällig war. Bei mehr als einem Euro Differenz zu den Kontrollsummen oder zur Abrechnungsspitze korrigierst du die Werte vor der Übernahme. Prüfe mögliche Dubletten. Bestätige deine Prüfung und wähle **Abrechnung übernehmen**.
+
+**Erträge prüfen.** Bei Waschmarkenverkäufen, Habenzinsen oder der Vermietung von Gemeinschaftseigentum prüfst du, ob der Verwalter den Betrag deiner Wohnung gutschreibt. Trage ihn dann unter **Erträge** positiv ein, auch wenn in der PDF ein Minus steht. Die Beträge mindern deinen Saldo gegenüber der WEG. Daraus entstehen keine Belege für deine Mieter.
+
+- Sind die Erträge schon von den Kosten abgezogen oder bleiben Zinsen in der Rücklage, wähle **Auslassen**. Eine Erstattung zu einer bestimmten Rechnung bleibt bei der zugehörigen Kostenart.
+- Stehen Einzelbeträge und eine Summe in der Abrechnung, ordne die Summe der **Kontrollsumme Erträge** zu. Steht dort nur die Summe, kannst du sie einmal als **Erträge** übernehmen.
+- Vergleiche die Gesamtkosten vor und nach Abzug der Erträge mit der jeweils passenden Kontrollsumme. Bei 1.200 € Kosten, 100 € Erträgen und 1.150 € Soll-Hausgeld ergibt sich ein Guthaben von 50 €.
 
 Den abweichenden Schlüssel laut Mietvertrag füllt mietkartei nur bei einem eindeutigen Vorjahresbeleg vor. Dafür müssen Objekt, Kostenart, Abrechnungskreis, Lieferant, Beschreibung und der um ein Jahr versetzte Zeitraum zusammenpassen. Prüfe, ob die Vereinbarung noch gilt. Bei einer anderen Position derselben Kostenart kannst du bei Bedarf selbst eine Vorlage auswählen.
 
@@ -87,6 +93,7 @@ Bei einer Eigentumswohnung hat das Objekt den Reiter **Hausgeld**. Dort erfasst 
 
 - umlagefähige Kosten,
 - nicht umlagefähige Kosten,
+- gesondert gutgeschriebene Erträge als positiven Betrag,
 - Zuführung zur Erhaltungsrücklage,
 - Hausgeld laut Wirtschaftsplan, also die Vorauszahlungen, die du im Jahr zahlen solltest,
 - auf Wunsch die Entnahme aus der Erhaltungsrücklage, also was der Verwalter im Jahr aus der Rücklage für Reparaturen ausgegeben hat,
@@ -94,7 +101,7 @@ Bei einer Eigentumswohnung hat das Objekt den Reiter **Hausgeld**. Dort erfasst 
 
 Das monatliche Hausgeld erfasst du als Ausgabe mit der Kategorie **Hausgeld (WEG)**, von Hand oder aus deinen [Kontoauszügen](kontoauszuege-importieren.md). mietkartei gleicht dann drei Dinge ab:
 
-- **Ergebnis:** Stimmt das Ergebnis des Verwalters mit Kosten minus Hausgeld laut Wirtschaftsplan überein?
+- **Ergebnis:** Stimmt das Ergebnis des Verwalters mit den Kosten einschließlich Rücklagenzuführung abzüglich Erträgen und Hausgeld laut Wirtschaftsplan überein?
 - **Hausgeld:** Hast du so viel gezahlt, wie der Wirtschaftsplan vorsieht? Fehlt etwas, zeigt mietkartei den Rückstand. Unter **Mit dem gezahlten Hausgeld** steht, was du nach deinen tatsächlichen Zahlungen noch zahlst oder zurückbekommst.
 - **Belege:** Decken die Belege mit WEG-Angaben und die beim Import verknüpften Heizkostenbelege die umlagefähigen Kosten ab? Fehlt ein Teil, fehlt er auch in der Nebenkostenabrechnung deines Mieters.
 
@@ -104,4 +111,4 @@ Eine Sonderumlage buchst du als Ausgabe mit der Kategorie **Sonderumlage für Er
 
 ## Über die Schnittstelle
 
-KI-Assistenten und eigene Programme können solche Belege über die [Schnittstelle](ki-assistenten.md) anlegen und ändern. `create_cost_item` und `update_cost_item` nehmen dafür `associationTotal`, `associationKey`, `associationKeyTotal` und `associationKeyShare` entgegen. Für den abweichenden Schlüssel laut Mietvertrag gibt es zusätzlich `agreedKey`, `agreedKeyTotal` und `agreedKeyShare`. Bei Änderungen bleiben ausgelassene Felder erhalten. `list_association_statements` liefert die Hausgeldabrechnungen mit dem Abgleich.
+KI-Assistenten und eigene Programme können solche Belege über die [Schnittstelle](ki-assistenten.md) anlegen und ändern. `create_cost_item` und `update_cost_item` nehmen dafür `associationTotal`, `associationKey`, `associationKeyTotal` und `associationKeyShare` entgegen. Für den abweichenden Schlüssel laut Mietvertrag gibt es zusätzlich `agreedKey`, `agreedKeyTotal` und `agreedKeyShare`. Bei Änderungen bleiben ausgelassene Felder erhalten. Bei `create_association_statement` und `update_association_statement` übergibst du gutgeschriebene Erträge mit `associationIncome` in Cent. `list_association_statements` liefert die Hausgeldabrechnungen mit dem Abgleich. `costsTotal` enthält die Kosten einschließlich Rücklagenzuführung, `netCosts` den Betrag nach Abzug der Erträge.

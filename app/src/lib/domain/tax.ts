@@ -109,6 +109,7 @@ export type TaxAssociationStatement = TaxTreatment & {
 	periodStart: string;
 	allocableCosts: number;
 	nonAllocableCosts: number;
+	associationIncome: number;
 	reserveContribution: number;
 	reserveWithdrawal: number;
 };
@@ -186,6 +187,7 @@ export type TaxFindingCode =
 	| 'depreciation-missing'
 	| 'interest-missing'
 	| 'association-missing'
+	| 'association-income'
 	| 'january-rent'
 	| 'prorated'
 	| 'acquisition-related'
@@ -549,6 +551,15 @@ export function taxOverview(input: TaxInput): TaxOverview {
 			statements.reduce((sum, row) => sum + pick(row), 0);
 		const allocable = total((row) => row.allocableCosts);
 		const nonAllocable = total((row) => row.nonAllocableCosts);
+		// A WEG credit can mix interest, rental income and other proceeds. The settlement
+		// alone provides neither a tax classification nor the date of receipt.
+		const credited = total((row) => row.associationIncome);
+		if (credited > 0) {
+			findings.push({
+				code: 'association-income',
+				message: `Die Hausgeldabrechnung weist ${money(credited)} Erträge für deine Wohnung aus. Diese Summe ist hier nicht als Einnahme eingerechnet. Prüfe mit den Unterlagen der WEG, welche Beträge du für welches Jahr angeben musst. Zinsen und Mieteinnahmen können steuerlich unterschiedlich behandelt werden.`
+			});
+		}
 		// Only Hausgeld actually paid can have gone into the reserve; an unpaid Zuführung is no refund.
 		const reserve = Math.min(
 			total((row) => row.reserveContribution),

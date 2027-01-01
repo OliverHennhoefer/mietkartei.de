@@ -438,6 +438,12 @@ describe('WEG PDF import', () => {
 			propertyId: 'b',
 			accountId: 'b',
 			allocableCosts: '1234',
+			associationIncome: '4321',
+			'7.kind': 'associationIncome',
+			'7.description': 'Waschmarkenverkäufe',
+			'7.amount': '12,45',
+			'7.page': '3',
+			'5.amount': '-32,45',
 			'0.propertyId': 'b',
 			'0.periodStart': '2010-01-01'
 		});
@@ -452,7 +458,12 @@ describe('WEG PDF import', () => {
 			reserveWithdrawal: 7000,
 			feesDue: 170000,
 			feesPaid: 168000,
-			statedBalance: -2000,
+			associationIncome: 1245,
+			costsTotal: 168000,
+			netCosts: 166755,
+			computedBalance: -3245,
+			settlement: -1245,
+			statedBalance: -3245,
 			balanceDifference: 0
 		});
 		expect(await listDocuments(db, 'a')).toMatchObject([
@@ -472,7 +483,14 @@ describe('WEG PDF import', () => {
 			}
 		]);
 		const lines = await importedLines(db, 'a', statement.id);
-		expect(lines).toHaveLength(7);
+		expect(lines).toHaveLength(8);
+		expect(lines[7]).toMatchObject({
+			kind: 'associationIncome',
+			amount: 1245,
+			costItemId: null,
+			page: 3
+		});
+		expect((await associationReview(db, 'a', propertyId)).previous[0].associationIncome).toBe(1245);
 		expect(lines[0]).toMatchObject({ costItemId: items[0].id, page: 2 });
 		expect(await itemSource(db, 'a', propertyId, items[0].id)).toEqual({
 			statementId: statement.id,
@@ -482,6 +500,11 @@ describe('WEG PDF import', () => {
 		expect(await itemSource(db, 'b', propertyId, items[0].id)).toBeUndefined();
 		expect(await importedLines(db, 'b', statement.id)).toEqual([]);
 		const tax = await loadTaxOverview(db, 'a', property, 2025);
+		expect(tax.incomeTotal).toBe(0);
+		expect(tax.findings).toContainEqual({
+			code: 'association-income',
+			message: expect.stringContaining('12,45')
+		});
 		expect(Object.fromEntries(tax.costs.map((row) => [row.key, row.amount]))).toEqual({
 			allocatedCosts: 42000,
 			unallocatedCosts: 36000,
@@ -498,6 +521,9 @@ describe('WEG PDF import', () => {
 		for await (const part of exportJson(db, 'a')) json += part;
 		const restored = await testDatabase();
 		expect(await restoreExport(restored, contextB, JSON.parse(json))).toMatchObject({ ok: true });
+		expect(await listAssociationStatements(restored, 'b')).toMatchObject([
+			{ associationIncome: 1245, computedBalance: -3245 }
+		]);
 		expect(await importedLines(restored, 'b', statement.id)).toEqual(
 			lines.map((line) => ({ ...line, accountId: 'b' }))
 		);
@@ -510,6 +536,41 @@ describe('WEG PDF import', () => {
 		await deleteAssociationStatement(db, contextA, statement.id);
 		expect(await importedLines(db, 'a', statement.id)).toEqual([]);
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('checks income server-side and never accepts tenant receipts on income lines', async () => {
+		const income = {
+			'7.kind': 'associationIncome',
+			'7.description': 'Habenzinsen',
+			'7.amount': '5,00',
+			'5.amount': '-25,00',
+			count: '10',
+			'8.kind': 'checkIncome',
+			'8.description': 'Summe Erträge',
+			'8.amount': '5,00',
+			'9.kind': 'checkNetTotal',
+			'9.description': 'Abrechnungssumme',
+			'9.amount': '1.675,00'
+		};
+		const invalid: (typeof form)[] = [
+			{ '7.createItem': 'on' },
+			{ '7.existingId': crypto.randomUUID() },
+			{ '7.amount': '-5,00' },
+			{ '8.amount': '0,00' },
+			{ '9.amount': '1.680,00' },
+			{ '5.amount': '-20,00' }
+		];
+		for (const change of invalid) {
+			expect(await post({ ...income, ...change })).toMatchObject({ fail: 400 });
+		}
+		expect(await post(income)).toHaveProperty('redirect');
+		const [statement] = await listAssociationStatements(db, 'a');
+		expect(statement).toMatchObject({
+			associationIncome: 500,
+			computedBalance: -2500,
+			allocableMissing: 0
+		});
+		expect(await listCostItems(db, 'a')).toHaveLength(1);
 	});
 
 	it('rejects other properties, unauthorized references, incomplete and inconsistent forms before any writes', async () => {

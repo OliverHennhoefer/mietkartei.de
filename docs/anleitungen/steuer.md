@@ -104,6 +104,8 @@ Eine Darlehensrate enthält Zinsen und Tilgung. Abziehbar sind nur die Zinsen. B
 
 Bei einer [Eigentumswohnung](eigentumswohnung.md) zählt das gezahlte Hausgeld ohne die Zuführung zur Erhaltungsrücklage. Die Aufteilung in umgelegte und nicht umgelegte Kosten und die Zuführung kommen aus der Hausgeldabrechnung des Wirtschaftsjahres. Was der Verwalter aus der Rücklage für Reparaturen ausgegeben hat, zählt im Jahr der Ausgabe als Erhaltungsaufwand. Fehlt die Hausgeldabrechnung, steht das Hausgeld voll in Zeile 76, und mietkartei weist darauf hin.
 
+Für gesondert gutgeschriebene **Erträge der WEG** zeigt die Steuerübersicht einen Hinweis mit dem Wohnungsanteil im Jahr, in dem das Wirtschaftsjahr beginnt. Die Erträge ändern die Aufteilung der Hausgeldkosten nicht. Ob und wann du zum Beispiel Zinsen oder Einnahmen aus der Vermietung von Gemeinschaftseigentum angeben musst, prüfst du anhand der Unterlagen der WEG. mietkartei übernimmt die Summe deshalb nicht automatisch in die Anlage V.
+
 ## Wenn euch das Objekt gemeinsam gehört
 
 Unter **Objekte → Eigentümerprofile** kannst du als Kontoinhaber schon vor dem ersten Objekt Profile anlegen. Über **Bearbeiten** änderst du Name, IBAN, Steuernummer und DATEV-Nummern. Wähle ein Jahr und klicke auf **Anzeigen**, um für jede Person die Objekte und ihre Anteile in diesem Jahr zu sehen. Von dort kommst du direkt zum Objekt und zur Verteilung, für das laufende Jahr und frühere Jahre auch zur Steuerübersicht und zur Auswertung.

@@ -50,6 +50,33 @@ describe('objekte/[id]/hausgeld', () => {
 		});
 	});
 
+	it('creates and edits income without changing costs and allows clearing it', async () => {
+		await createStatement({ ...fields, associationIncome: '35,50', statedBalance: '235,50' });
+		const [statement] = await listAssociationStatements(db, 'a', propertyId);
+		expect(statement).toMatchObject({
+			associationIncome: 3550,
+			costsTotal: 280000,
+			computedBalance: -23550,
+			balanceDifference: 0
+		});
+		const params = { id: propertyId, statementId: statement.id };
+		for (const [amount, expected] of [
+			['40,00', 4000],
+			['', 0]
+		] as const) {
+			expect(
+				await run(statementActions.update, {
+					params,
+					form: { ...fields, associationIncome: amount }
+				})
+			).toHaveProperty('redirect');
+			expect(await getAssociationStatement(db, 'a', statement.id)).toMatchObject({
+				associationIncome: expected,
+				computedBalance: -20000 - expected
+			});
+		}
+	});
+
 	it('refuses bad fields, a second statement for the period and a foreign property', async () => {
 		expect(await createStatement({ ...fields, periodEnd: '2024-12-31' })).toMatchObject({
 			fail: 400,

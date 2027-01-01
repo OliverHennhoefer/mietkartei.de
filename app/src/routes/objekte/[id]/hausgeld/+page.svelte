@@ -73,6 +73,12 @@
 					<dd><Money cents={statement.reserveContribution} /></dd>
 					<dt>Kosten gesamt</dt>
 					<dd><Money cents={statement.costsTotal} /></dd>
+					{#if statement.associationIncome}
+						<dt>Abzüglich Erträge</dt>
+						<dd><Money cents={statement.associationIncome} /></dd>
+						<dt>Kosten nach Abzug der Erträge</dt>
+						<dd><Money cents={statement.netCosts} /></dd>
+					{/if}
 					{#if statement.reserveWithdrawal}
 						<dt>Entnahme aus der Rücklage</dt>
 						<dd><Money cents={statement.reserveWithdrawal} /></dd>

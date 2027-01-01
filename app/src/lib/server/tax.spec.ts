@@ -196,6 +196,7 @@ describe('loadTaxOverview', () => {
 			periodEnd: '2025-12-31',
 			allocableCosts: 1_800_00,
 			nonAllocableCosts: 600_00,
+			associationIncome: 0,
 			reserveContribution: 600_00,
 			reserveWithdrawal: 100_00,
 			feesDue: 3_000_00,

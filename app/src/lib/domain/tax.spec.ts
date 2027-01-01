@@ -225,6 +225,7 @@ describe('rental shares and § 82b EStDV', () => {
 					periodStart: '2025-01-01',
 					allocableCosts: 600_00,
 					nonAllocableCosts: 200_00,
+					associationIncome: 0,
 					reserveContribution: 200_00,
 					reserveWithdrawal: 1_000_00,
 					maintenanceYears: 2
@@ -552,6 +553,7 @@ describe('taxOverview', () => {
 						periodStart: '2025-01-01',
 						allocableCosts: 1_800_00,
 						nonAllocableCosts: 600_00,
+						associationIncome: 0,
 						reserveContribution: 400_00,
 						reserveWithdrawal: 150_00
 					},
@@ -559,6 +561,7 @@ describe('taxOverview', () => {
 						periodStart: '2024-01-01',
 						allocableCosts: 0,
 						nonAllocableCosts: 0,
+						associationIncome: 123_00,
 						reserveContribution: 9_999_00,
 						reserveWithdrawal: 0
 					}
@@ -575,10 +578,13 @@ describe('taxOverview', () => {
 			{ label: 'Zuführung zur Erhaltungsrücklage', amount: 400_00 }
 		]);
 
+		expect(overview.findings.map((row) => row.code)).not.toContain('association-income');
+
 		// Two short Wirtschaftsjahre add up; without payments no Zuführung is excluded.
 		const half = {
 			allocableCosts: 900_00,
 			nonAllocableCosts: 300_00,
+			associationIncome: 12_34,
 			reserveContribution: 200_00,
 			reserveWithdrawal: 50_00
 		};
@@ -592,6 +598,11 @@ describe('taxOverview', () => {
 				]
 			})
 		);
+		expect(split.findings).toContainEqual({
+			code: 'association-income',
+			message: expect.stringContaining('24,68')
+		});
+		expect(split.incomeTotal).toBe(overview.incomeTotal);
 		expect(line(split, 'allocatedCosts')?.amount).toBe(1_950_00);
 		expect(line(split, 'maintenance')?.amount).toBe(100_00);
 		const unpaid = taxOverview(

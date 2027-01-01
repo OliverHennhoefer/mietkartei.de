@@ -31,7 +31,7 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	first.drawText('Hausreinigung 420,00 EUR', { x: 40, y: 660, size: 12 });
 	const second = doc.addPage();
 	second.drawText(
-		'Verwaltervergütung 360,00 EUR\nErhaltungsrücklage 900,00 EUR\nHeizkosten 1.240,00 EUR\nSumme umlagefähige Kosten 2.017,00 EUR\nHausgeld laut Wirtschaftsplan 3.500,00 EUR\nGuthaben 223,00 EUR',
+		'Verwaltervergütung 360,00 EUR\nErhaltungsrücklage 900,00 EUR\nHeizkosten 1.240,00 EUR\nSumme umlagefähige Kosten 2.017,00 EUR\nHausgeld laut Wirtschaftsplan 3.500,00 EUR\nWaschmarkenverkäufe 20,00-\nGuthabenzinsen 5,00\nVermietung von Gemeinschaftseigentum 75,00\nSumme Erträge 100,00\nGuthaben 323,00 EUR',
 		{ x: 40, y: 720, size: 12, lineHeight: 20 }
 	);
 	doc
@@ -43,7 +43,18 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	await page.getByRole('button', { name: 'Seiten auswerten' }).click();
 	await expect(page.getByLabel('Wirtschaftsjahr bis')).toHaveValue('2025-12-31');
 	await expect(page.locator('dl.details')).toContainText('Kosten gesamt 3.277,00 €');
-	await expect(page.locator('dl.details')).toContainText('Guthaben 223,00 €');
+	await expect(page.locator('dl.details')).toContainText('Abzüglich Erträge 100,00 €');
+	await expect(page.locator('dl.details')).toContainText(
+		'Kosten nach Abzug der Erträge 3.177,00 €'
+	);
+	await expect(page.locator('dl.details')).toContainText('Guthaben 323,00 €');
+	const income = page.getByRole('group', { name: 'Position 8', exact: true });
+	await expect(income.getByLabel('Zuordnung')).toHaveValue('associationIncome');
+	await expect(income.getByLabel('Dein Anteil in €')).toHaveValue('20,00');
+	await expect(income.getByLabel('Beleg anlegen')).toHaveCount(0);
+	await income.getByLabel('Zuordnung').selectOption('ignore');
+	await expect(page.getByText(/Kontrollsumme Erträge weicht um 20,00/)).toBeVisible();
+	await income.getByLabel('Zuordnung').selectOption('associationIncome');
 	await expect(page.getByText(/Mit der Messdienstabrechnung/)).toBeVisible();
 	await page.getByRole('button', { name: 'Position 3 auf Seite 2 prüfen' }).click();
 	const preview = page.getByRole('dialog', { name: 'Fundstelle im Original' });
@@ -84,6 +95,8 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	const lines = page.getByRole('table', { name: 'Importierte Positionen' });
 	await expect(lines.getByRole('link', { name: 'Zum Beleg' })).toHaveCount(1);
 	await expect(lines).toContainText('Verwaltervergütung');
+	await expect(lines).toContainText('Guthabenzinsen');
+	await expect(page.getByLabel('Erträge in €')).toHaveValue('100,00');
 	const url = await page.getByRole('link', { name: 'Original-PDF' }).getAttribute('href');
 	expect((await page.request.get(url!)).headers()['content-type']).toBe('application/pdf');
 	await lines.getByRole('link', { name: 'Zum Beleg' }).click();
@@ -101,10 +114,12 @@ test('reviews a WEG PDF in the browser, then saves one original and only the sel
 	const lease = page.getByRole('region', { name: /^Mietvertrag / });
 	await expect(lease).toContainText('Gesamt 4.200,00 € · MEA 85 von 1.000 · Anteil 357,00 €');
 	await expect(lease).not.toContainText('Verwaltervergütung');
+	await expect(lease).not.toContainText('Waschmarkenverkäufe');
 	await page.goto(base);
 	const statement = page.getByRole('list', { name: 'Hausgeldabrechnungen' });
 	await expect(statement).toContainText('als Belege erfasst 357,00 €');
-	await expect(statement).toContainText('Guthaben 223,00 € (laut Verwalter)');
+	await expect(statement).toContainText('Abzüglich Erträge 100,00 €');
+	await expect(statement).toContainText('Guthaben 323,00 € (laut Verwalter)');
 });
 
 // Entirely invented. Table cells are separate PDF text items, deliberately drawn out of order.

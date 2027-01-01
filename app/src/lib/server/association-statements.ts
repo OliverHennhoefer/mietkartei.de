@@ -25,6 +25,7 @@ export type AssociationStatementInput = {
 	periodEnd: string;
 	allocableCosts: number;
 	nonAllocableCosts: number;
+	associationIncome: number;
 	reserveContribution: number;
 	reserveWithdrawal: number;
 	feesDue: number;

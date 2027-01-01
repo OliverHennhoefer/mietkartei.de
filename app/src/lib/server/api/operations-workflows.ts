@@ -453,6 +453,9 @@ const associationStatementFields: Record<string, ActionField> = {
 	periodEnd: date('Last day.'),
 	allocableCosts: cents('Allocable costs of the unit (umlagefähig).'),
 	nonAllocableCosts: cents('Non-allocable costs of the unit.'),
+	associationIncome: cents(
+		'Income credited to this unit in the WEG settlement, as a positive amount. Exclude income already netted against costs or retained in the reserve.'
+	),
 	reserveContribution: cents('Contribution to the Erhaltungsrücklage.'),
 	reserveWithdrawal: cents('Withdrawal from the reserve.'),
 	feesDue: cents('Hausgeld due for the year.'),

@@ -1,0 +1,1 @@
+ALTER TABLE `association_statements` ADD `association_income` integer DEFAULT 0 NOT NULL;

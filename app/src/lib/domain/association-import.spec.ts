@@ -61,6 +61,8 @@ describe('WEG statements', () => {
 		expect(sumAssociationLines(suggestions)).toEqual({
 			allocableCosts: 201700,
 			nonAllocableCosts: 36000,
+			associationIncome: 0,
+			netCosts: 327700,
 			reserveContribution: 90000,
 			reserveWithdrawal: 17621,
 			feesDue: 350000,
@@ -71,6 +73,198 @@ describe('WEG statements', () => {
 			warnings: []
 		});
 	});
+	it('deducts the unit’s credited income once and compares gross, income and net totals separately', () => {
+		const { suggestions } = read(
+			'Gebäudeversicherung 1.000,00',
+			'Verwaltervergütung 200,00',
+			'Summe nicht umlagefähige Kosten 200,00',
+			'Gesamtkosten 1.200,00',
+			'Erträge',
+			'Waschmarkenverkäufe 200,00 MEA 100 / 1000 20,00-',
+			'Habenzinsen −5,00',
+			'Vermietung von Allgemeineigentum 75,00',
+			'Summe Erträge -100,00',
+			'Kosten abzgl. Erträge 1.100,00',
+			'Hausgeld laut Wirtschaftsplan 1.150,00',
+			'Guthaben 50,00'
+		);
+		expect(suggestions.slice(4, 9)).toMatchObject([
+			{ kind: 'associationIncome', amount: 2000, associationTotal: 20000 },
+			{ kind: 'associationIncome', amount: 500 },
+			{ kind: 'associationIncome', amount: 7500 },
+			{ kind: 'checkIncome', amount: 10000 },
+			{ kind: 'checkNetTotal', amount: 110000 }
+		]);
+		expect(sumAssociationLines(suggestions)).toMatchObject({
+			total: 120000,
+			associationIncome: 10000,
+			netCosts: 110000,
+			computedBalance: -5000,
+			statedBalance: -5000,
+			warnings: [],
+			blocked: false
+		});
+		suggestions[4].amount += 101;
+		expect(sumAssociationLines(suggestions)).toMatchObject({
+			blocked: true,
+			warnings: [
+				expect.stringContaining('Kontrollsumme Erträge'),
+				expect.stringContaining('Kontrollsumme Kosten nach Erträgen'),
+				expect.stringContaining('Ergebnis')
+			]
+		});
+	});
+
+	it('distinguishes income from expenses, fees, already offset income, reserves and annex figures', () => {
+		const { suggestions } = read(
+			'Erträge Waschküche 20,00',
+			'Guthabenzinsen 5,00',
+			'Mieteinnahmen Gemeinschaftseigentum 75,00',
+			'Waschküche 12,00-',
+			'Erträge Waschküche bereits verrechnet 20,00',
+			'Hausgeldeinnahmen 900,00',
+			'Zinserträge aus der Rücklage 5,00',
+			'Zinsen aus der Erhaltungsrücklage 2,00',
+			'Erhaltungsrücklage',
+			'Habenzinsen 7,00',
+			'Einnahmen',
+			'Waschküche 20,00',
+			'Erlöse Waschmarken 12,00',
+			'Gesamteinnahmen 112,00',
+			'Umlagefähige Kosten',
+			'Hausreinigung 55,00',
+			'Entwicklung der Erhaltungsrücklage',
+			'Guthabenzinsen 17,00'
+		);
+		expect(suggestions.map((row) => row.kind)).toEqual([
+			'associationIncome',
+			'associationIncome',
+			'associationIncome',
+			'allocableCosts',
+			'ignore',
+			'ignore',
+			'ignore',
+			'ignore',
+			'ignore',
+			'ignore',
+			'associationIncome',
+			'checkIncome',
+			'allocableCosts',
+			'ignore'
+		]);
+		expect(sumAssociationLines(suggestions)).toMatchObject({
+			associationIncome: 11200,
+			allocableCosts: 4300,
+			statedBalance: null,
+			reserveWithdrawal: 0
+		});
+	});
+
+	it('keeps the section across column headings and resets it at an expenses heading', () => {
+		const header = 'Kostenart Gesamtkosten Schlüssel Gesamtanteile Ihr Anteil Ihre Kosten';
+		const { suggestions } = read(
+			'Nicht umlagefähige Kosten',
+			header,
+			'Rechtsschutzversicherung 900,00 € MEA 1.000,00 100,00 90,00 €',
+			'Erträge',
+			header,
+			'Waschküche 20,00',
+			'Erhaltungsrücklage',
+			header,
+			'Habenzinsen 5,00',
+			'Kosten',
+			header,
+			'Hausreinigung 40,00'
+		);
+		expect(suggestions.map(({ kind }) => kind)).toEqual([
+			'nonAllocableCosts',
+			'ignore',
+			'ignore',
+			'allocableCosts'
+		]);
+	});
+
+	it('keeps income and reserve headings distinct from tenant costs and credited interest', () => {
+		const { suggestions } = read(
+			'1. Umlagefähige Erträge',
+			'Waschküche 5,00',
+			'2. Nicht umlagefähige Erträge',
+			'Waschküche 6,00',
+			'Entwicklung Erhaltungsrücklage',
+			'Habenzinsen 10,00'
+		);
+		expect(suggestions.map(({ kind }) => kind)).toEqual(['ignore', 'ignore', 'ignore']);
+	});
+
+	it.each(['Kosten ./. Erträge', 'Kosten – Erträge', 'Ausgaben − Einnahmen'])(
+		'checks the net amount in %s without counting it as income',
+		(label) => {
+			const { suggestions } = read(
+				'Hausmeister 100,00',
+				'Waschmarkenverkäufe 20,00',
+				'Erträge bereits abgezogen 20,00',
+				label + ' 80,00',
+				'Hausgeld 80,00'
+			);
+			expect(suggestions[2].kind).toBe('ignore');
+			expect(suggestions[3].kind).toBe('checkNetTotal');
+			expect(sumAssociationLines(suggestions)).toMatchObject({
+				associationIncome: 2000,
+				computedBalance: 0,
+				warnings: [],
+				blocked: false
+			});
+		}
+	);
+
+	it('treats a repeated deduction in the summary as a check, never as a second credit', () => {
+		const { suggestions } = read(
+			'Hausreinigung 250,00',
+			'Verkauf von Waschmarken 30,00',
+			'Gesamtkosten vor Erträgen 250,00',
+			'abzgl. Einnahmen -30,00',
+			'Kosten nach Erträgen 220,00',
+			'Soll-Hausgeld 220,00',
+			'Saldo Einnahmen und Ausgaben 220,00'
+		);
+		expect(suggestions.map(({ kind }) => kind)).toEqual([
+			'allocableCosts',
+			'associationIncome',
+			'checkTotal',
+			'checkIncome',
+			'checkNetTotal',
+			'feesDue',
+			'ignore'
+		]);
+		expect(sumAssociationLines(suggestions)).toMatchObject({
+			associationIncome: 3000,
+			computedBalance: 0,
+			blocked: false,
+			warnings: []
+		});
+	});
+
+	it('warns without a net comparison, blocks negative input and keeps net credits signed', () => {
+		const lines = read('Guthabenzinsen 5,00', 'Soll-Hausgeld 0,00').suggestions;
+		expect(sumAssociationLines(lines)).toMatchObject({
+			computedBalance: -500,
+			blocked: false,
+			warnings: [expect.stringContaining('Vergleichswert')]
+		});
+		expect(
+			sumAssociationLines([...lines, ...read('Abrechnungssumme -5,00').suggestions])
+		).toMatchObject({
+			warnings: [],
+			blocked: false
+		});
+		expect(sumAssociationLines([...lines, { kind: 'checkIncome', amount: -500 }]).blocked).toBe(
+			true
+		);
+		expect(
+			sumAssociationLines([...lines, { kind: 'associationIncome', amount: -500 }]).blocked
+		).toBe(true);
+	});
+
 	it('flags repeats, ignores balances, labor-only annexes and ambiguous rows, and warns about differences', () => {
 		const { period, suggestions } = read(
 			'Wirtschaftsjahr: 2024',

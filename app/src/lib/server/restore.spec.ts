@@ -11,6 +11,7 @@ import {
 	appointmentBookings,
 	appointmentSlots,
 	appointments,
+	associationStatements,
 	auditLog,
 	bankAccounts,
 	documents,
@@ -111,6 +112,43 @@ describe('restoreExport', () => {
 		delete old.tables.leases[0].indexThresholdPercent;
 		expect(await restoreExport(older, contextB, old)).toMatchObject({ ok: true });
 		expect((await getLease(older, 'b', id))?.indexThresholdPercent).toBeNull();
+	});
+
+	it('preserves pre-income WEG statements and refuses invalid income amounts and receipt links', async () => {
+		const source = await testDatabase();
+		const { propertyId } = await seedUnit(source, 'a');
+		await source.insert(associationStatements).values({
+			accountId: 'a',
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31',
+			allocableCosts: 15000,
+			nonAllocableCosts: 2500,
+			reserveContribution: 0,
+			feesDue: 17500
+		});
+		const data = await collect(source, 'a');
+		const statement = data.tables.association_statements[0];
+		statement.associationIncome = -100;
+		data.tables.association_statement_lines = [
+			{ kind: 'associationIncome', costItemId: crypto.randomUUID(), amount: -100 }
+		];
+		expect(await restoreExport(target, contextB, data)).toMatchObject({
+			ok: false,
+			reason: 'malformed',
+			fields: expect.arrayContaining([
+				'association_statements.associationIncome',
+				'association_statement_lines.costItemId',
+				'association_statement_lines.amount'
+			])
+		});
+		data.schema = '0115_document_cost_items';
+		delete statement.associationIncome;
+		data.tables.association_statement_lines = [];
+		expect(await restoreExport(target, contextB, data)).toMatchObject({ ok: true });
+		expect(await target.select().from(associationStatements)).toMatchObject([
+			{ associationIncome: 0, allocableCosts: 15000, nonAllocableCosts: 2500 }
+		]);
 	});
 
 	it('round trips the roles of a shared lease and reads exports from before party roles', async () => {
