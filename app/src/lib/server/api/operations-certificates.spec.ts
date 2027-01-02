@@ -70,20 +70,48 @@ describe('landlord certificates API and route', () => {
 		expect(tools).not.toContain('download_lease_certificate_pdf');
 	});
 
-	it('returns Wohnungsgeberbestätigung preview and DIN 5008 PDF for Einzug and Auszug', async () => {
+	it('returns Wohnungsgeberbestätigung / Auszugsbestätigung preview and DIN 5008 PDF for residential leases only', async () => {
+		const parking = await seedUnit(db, 'a');
+		const parkingLeaseId = await seedLease(db, 'a', parking.unitId, {
+			kind: 'parking',
+			startDate: '2026-01-01'
+		});
+		await expect(
+			call('get_lease_certificate', { id: parkingLeaseId, kind: 'wohnungsgeber' })
+		).rejects.toMatchObject({ status: 404 });
+		expect(
+			await outcome(() =>
+				certificateRoute(
+					routeEvent(db, {
+						params: { id: parkingLeaseId, art: 'wohnungsgeber' },
+						url: `/vertraege/${parkingLeaseId}/bescheinigungen/wohnungsgeber`
+					})
+				)
+			)
+		).toMatchObject({ error: 404 });
+
 		const preview = (await call('get_lease_certificate', {
 			id: endedLeaseId,
 			kind: 'wohnungsgeber',
 			mode: 'auszug',
-			owner: false
+			moveDate: '2026-09-29',
+			owner: false,
+			ownerInfo: 'Eigentümer GmbH, Parkweg 1, 10115 Berlin',
+			occupants: 'Lisa Müller'
 		})) as { mode: string; pdfPath: string; text: string; subject: string };
 		expect(preview).toMatchObject({
 			mode: 'auszug',
-			pdfPath: `/api/v1/leases/${endedLeaseId}/certificates/wohnungsgeber/pdf?mode=auszug&owner=false`,
-			subject: expect.stringContaining('Auszug')
+			subject: 'Auszugsbestätigung'
 		});
-		expect(preview.text).toContain('Max Müller');
-		expect(preview.text).toContain('nicht Eigentümer');
+		expect(preview.pdfPath).toContain('mode=auszug');
+		expect(preview.pdfPath).toContain('owner=false');
+		expect(preview.pdfPath).toContain('moveDate=2026-09-29');
+		expect(preview.pdfPath).toContain('ownerInfo=');
+		expect(preview.pdfPath).toContain('occupants=Lisa');
+		expect(preview.text).toContain('29.09.2026');
+		expect(preview.text).toContain('Max Müller\nLisa Müller');
+		expect(preview.text).toContain('Eigentümer GmbH, Parkweg 1, 10115 Berlin');
+		expect(preview.text).not.toContain('§ 19 Abs. 3 BMG');
 
 		const pdf = (await call('download_lease_certificate_pdf', {
 			id: endedLeaseId,
@@ -97,14 +125,32 @@ describe('landlord certificates API and route', () => {
 			certificateRoute(
 				routeEvent(db, {
 					params: { id: endedLeaseId, art: 'wohnungsgeber' },
-					url: `/vertraege/${endedLeaseId}/bescheinigungen/wohnungsgeber?art=auszug&eigentuemer=0`
+					url: `/vertraege/${endedLeaseId}/bescheinigungen/wohnungsgeber?art=auszug&datum=2026-09-29&eigentuemer=0&eigentuemerName=Eigent%C3%BCmer&personen=Lisa`
 				})
 			)
 		)) as { data: Response };
 		expect(viaWeb.data.headers.get('Content-Type')).toBe('application/pdf');
 	});
 
-	it('computes Mietschuldenfreiheitsbescheinigung from the rent ledger with arrears and review guardrails', async () => {
+	it('computes Mietschuldenfreiheitsbescheinigung strictly up to asOf and rejects future dates', async () => {
+		await expect(
+			call('get_lease_certificate', {
+				id: leaseId,
+				kind: 'mietschuldenfreiheit',
+				asOf: '2026-10-02'
+			})
+		).rejects.toMatchObject({ status: 400 });
+		expect(
+			await outcome(() =>
+				certificateRoute(
+					routeEvent(db, {
+						params: { id: leaseId, art: 'mietschuldenfreiheit' },
+						url: `/vertraege/${leaseId}/bescheinigungen/mietschuldenfreiheit?stichtag=2026-10-02`
+					})
+				)
+			)
+		).toMatchObject({ error: 400 });
+
 		// Unpaid August/September/October rents exist => overdue > 0!
 		const unpaid = (await call('get_lease_certificate', {
 			id: leaseId,
@@ -115,28 +161,42 @@ describe('landlord certificates API and route', () => {
 			blocked: boolean;
 			warnings: string[];
 			ledger: { overdue: number };
+			filename: string;
 			pdfPath: string;
 		};
 		expect(unpaid.debtFree).toBe(false);
 		expect(unpaid.blocked).toBe(true);
 		expect(unpaid.ledger.overdue).toBeGreaterThan(0);
 		expect(unpaid.warnings.length).toBeGreaterThan(0);
+		expect(unpaid.filename).toContain('Zahlungsstand');
 		expect(unpaid.pdfPath).toContain('asOf=2026-10-01');
 
-		// Pay all charges (3 * 800 EUR = 240000 cents).
+		// Pay all charges on 2026-10-01 (3 * 800 EUR = 240000 cents).
 		await db.insert(payments).values({
 			accountId: 'a',
 			leaseId,
 			date: '2026-10-01',
 			amount: 240000
 		});
+		// Strict asOf before the payment still sees August arrears!
+		const earlier = (await call('get_lease_certificate', {
+			id: leaseId,
+			kind: 'mietschuldenfreiheit',
+			asOf: '2026-09-15'
+		})) as { debtFree: boolean; blocked: boolean; ledger: { overdue: number } };
+		expect(earlier.debtFree).toBe(false);
+		expect(earlier.blocked).toBe(true);
+		expect(earlier.ledger.overdue).toBe(160000);
+
 		const clean = (await call('get_lease_certificate', {
 			id: leaseId,
 			kind: 'mietschuldenfreiheit'
-		})) as { debtFree: boolean; blocked: boolean; warnings: string[] };
+		})) as { debtFree: boolean; blocked: boolean; warnings: string[]; text: string };
 		expect(clean.debtFree).toBe(true);
 		expect(clean.blocked).toBe(false);
 		expect(clean.warnings).toEqual([]);
+		expect(clean.text).toContain('§ 397 BGB');
+		expect(clean.text).not.toContain('pünktlich');
 
 		// An unresolved instalment agreement blocks certifying debt-freedom even with 0 overdue.
 		await db.insert(instalmentAgreements).values({
@@ -179,6 +239,8 @@ describe('landlord certificates API and route', () => {
 			kind: 'kuendigung'
 		})) as { subject: string; text: string };
 		expect(notice.subject).toBe('Kündigungsbestätigung zum 30.09.2026');
+		expect(notice.text).toContain('Guten Tag');
+		expect(notice.text).toContain('§ 545 BGB');
 		expect(notice.text).toContain('Schlüsselrückgabe');
 
 		expect(

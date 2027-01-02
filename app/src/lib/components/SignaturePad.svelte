@@ -2,30 +2,41 @@
 	import { onMount } from 'svelte';
 
 	// Progressive-enhancement signature pad: captures a touch, stylus or mouse signature on an
-	// HTML5 canvas as a PNG data URL with a white background (safe for PDF embedding). Without
-	// JavaScript, <noscript> offers a plain PNG file upload fallback.
+	// HTML5 canvas as a high-resolution PNG data URL with a white background (safe for PDF
+	// embedding). An accessible PNG upload fallback inside <details> is available to all users
+	// (keyboard, assistive tech, and browsers without JavaScript).
 	let {
 		name = 'signatureData',
 		fileName = 'signatureFile',
-		label = 'Unterschrift'
+		label = 'Unterschrift',
+		hasSignature = $bindable(false)
 	}: {
 		/** Hidden field name carrying the PNG data URL when drawn on the canvas. */
 		name?: string;
-		/** File input name used in the non-JS PNG upload fallback. */
+		/** File input name used in the accessible PNG upload fallback. */
 		fileName?: string;
 		label?: string;
+		/** Bindable flag so the parent dialog can disable submit until a stroke or file exists. */
+		hasSignature?: boolean;
 	} = $props();
 
 	let enhanced = $state(false);
 	let canvas = $state<HTMLCanvasElement>();
+	let fileInput = $state<HTMLInputElement>();
 	let dataUrl = $state('');
 	let hasStroke = $state(false);
-	let drawing = false;
+	let hasFile = $state(false);
+	let activePointerId: number | null = null;
 	let lastX = 0;
 	let lastY = 0;
 
-	const CANVAS_WIDTH = 560;
-	const CANVAS_HEIGHT = 180;
+	const CANVAS_WIDTH = 1120;
+	const CANVAS_HEIGHT = 360;
+	const STROKE_WIDTH = 5.2;
+
+	$effect(() => {
+		hasSignature = hasStroke || hasFile;
+	});
 
 	function resetCanvas() {
 		if (!canvas) return;
@@ -34,11 +45,12 @@
 		ctx.fillStyle = '#ffffff';
 		ctx.fillRect(0, 0, canvas.width, canvas.height);
 		ctx.strokeStyle = '#111827';
-		ctx.lineWidth = 2.6;
+		ctx.lineWidth = STROKE_WIDTH;
 		ctx.lineCap = 'round';
 		ctx.lineJoin = 'round';
 		hasStroke = false;
 		dataUrl = '';
+		activePointerId = null;
 	}
 
 	onMount(() => {
@@ -46,7 +58,20 @@
 	});
 
 	$effect(() => {
-		if (canvas) resetCanvas();
+		if (!canvas) return;
+		resetCanvas();
+		const form = canvas.closest('form');
+		const handleReset = () => {
+			// Re-sync hidden dataUrl if the browser clears form inputs while leaving canvas pixels intact.
+			if (hasStroke && canvas) {
+				const preserved = canvas.toDataURL('image/png');
+				queueMicrotask(() => {
+					dataUrl = preserved;
+				});
+			}
+		};
+		form?.addEventListener('reset', handleReset);
+		return () => form?.removeEventListener('reset', handleReset);
 	});
 
 	function pointOf(event: PointerEvent) {
@@ -60,24 +85,30 @@
 	}
 
 	function start(event: PointerEvent) {
-		if (!canvas) return;
+		if (!canvas || !event.isPrimary) return;
+		if (event.pointerType === 'mouse' && event.button !== 0) return;
+		if (activePointerId !== null) return;
 		event.preventDefault();
+		activePointerId = event.pointerId;
 		canvas.setPointerCapture(event.pointerId);
 		const point = pointOf(event);
-		drawing = true;
 		lastX = point.x;
 		lastY = point.y;
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
 		ctx.beginPath();
-		ctx.arc(point.x, point.y, 1.3, 0, Math.PI * 2);
+		ctx.arc(point.x, point.y, STROKE_WIDTH / 2, 0, Math.PI * 2);
 		ctx.fillStyle = '#111827';
 		ctx.fill();
 		hasStroke = true;
+		if (fileInput?.value) {
+			fileInput.value = '';
+			hasFile = false;
+		}
 	}
 
 	function move(event: PointerEvent) {
-		if (!drawing || !canvas) return;
+		if (activePointerId !== event.pointerId || !canvas) return;
 		event.preventDefault();
 		const point = pointOf(event);
 		const ctx = canvas.getContext('2d');
@@ -91,12 +122,18 @@
 	}
 
 	function stop(event: PointerEvent) {
-		if (!drawing || !canvas) return;
-		drawing = false;
+		if (activePointerId !== event.pointerId || !canvas) return;
+		activePointerId = null;
 		if (canvas.hasPointerCapture(event.pointerId)) {
 			canvas.releasePointerCapture(event.pointerId);
 		}
 		dataUrl = canvas.toDataURL('image/png');
+	}
+
+	function onFileChange() {
+		const selected = Boolean(fileInput?.files?.length);
+		hasFile = selected;
+		if (selected && hasStroke) resetCanvas();
 	}
 </script>
 
@@ -118,20 +155,29 @@
 			<span class="muted small">
 				{hasStroke
 					? 'Unterschrift erfasst.'
-					: 'Mit Finger, Stift oder Maus im Feld unterschreiben.'}
+					: hasFile
+						? 'PNG-Datei ausgewählt.'
+						: 'Mit Finger, Stift oder Maus im Feld unterschreiben.'}
 			</span>
 			<button type="button" class="secondary small" onclick={resetCanvas} disabled={!hasStroke}>
 				Löschen
 			</button>
 		</div>
 	{/if}
-	<noscript>
+	<details class="fallback-details" open={!enhanced}>
+		<summary class="small">Unterschrift stattdessen als PNG-Datei hochladen</summary>
 		<label class="fallback">
-			Unterschrift als PNG hochladen
-			<input type="file" name={fileName} accept="image/png" required />
-			<span class="muted small">Ohne JavaScript lade hier ein PNG der Unterschrift hoch.</span>
+			PNG-Datei
+			<input
+				bind:this={fileInput}
+				type="file"
+				name={fileName}
+				accept="image/png"
+				onchange={onFileChange}
+			/>
+			<span class="muted small">Alternative für Tastatur, Hilfsmittel oder ohne JavaScript.</span>
 		</label>
-	</noscript>
+	</details>
 </div>
 
 <style>
@@ -162,9 +208,14 @@
 		justify-content: space-between;
 		gap: 0.5rem;
 	}
+	.fallback-details summary {
+		cursor: pointer;
+		color: var(--color-muted);
+	}
 	.fallback {
 		display: grid;
 		gap: 0.35rem;
 		font-size: var(--text-sm);
+		margin-top: 0.45rem;
 	}
 </style>

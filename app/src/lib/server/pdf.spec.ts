@@ -123,27 +123,132 @@ describe('renderReport', () => {
 		expect(appendixText).toContain('konnte nicht gelesen werden');
 		expect(appendixText).toContain('größer als 4 MB');
 		expect(appendixText).toContain('nicht unterstütztes Format');
+		expect(appendixText).toContain('separat archiviert');
+		expect(appendixText).not.toContain('unter Dokumente');
 	});
 
-	it('notes photos beyond the 20-image embedding limit without crashing', async () => {
+	it('counts embedded photos instead of raw index, honors skipReason and cumulative size, and rotates EXIF JPEGs', async () => {
 		const tinyPng = Uint8Array.from(
 			atob(
 				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 			),
 			(char) => char.charCodeAt(0)
 		);
-		const images = Array.from({ length: 21 }, (_, index) => ({
-			name: `Foto-${index + 1}.png`,
-			bytes: tinyPng,
-			mimeType: 'image/png',
-			date: '02.01.2027'
-		}));
+		// Minimal valid 1x1 JPEG with an APP1 Exif Orientation tag.
+		const baseJpeg = Uint8Array.from(
+			atob(
+				'/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='
+			),
+			(char) => char.charCodeAt(0)
+		);
+		const withExifOrientation = (orientation: number, littleEndian = false) => {
+			const tiff = new Uint8Array(26);
+			const view = new DataView(tiff.buffer);
+			view.setUint16(0, littleEndian ? 0x4949 : 0x4d4d, false);
+			view.setUint16(2, 42, littleEndian);
+			view.setUint32(4, 8, littleEndian);
+			view.setUint16(8, 1, littleEndian);
+			view.setUint16(10, 0x0112, littleEndian);
+			view.setUint16(12, 3, littleEndian);
+			view.setUint32(14, 1, littleEndian);
+			view.setUint16(18, orientation, littleEndian);
+			const segLen = 2 + 6 + tiff.length;
+			const out = new Uint8Array(2 + 2 + segLen + baseJpeg.length - 2);
+			out[0] = 0xff;
+			out[1] = 0xd8;
+			out[2] = 0xff;
+			out[3] = 0xe1;
+			out[4] = (segLen >> 8) & 0xff;
+			out[5] = segLen & 0xff;
+			out.set([0x45, 0x78, 0x69, 0x66, 0x00, 0x00], 6);
+			out.set(tiff, 12);
+			out.set(baseJpeg.subarray(2), 12 + tiff.length);
+			return out;
+		};
+		const paddedPng = (size: number) => {
+			const out = new Uint8Array(size);
+			out.set(tinyPng);
+			return out;
+		};
+
+		const skippedAndLimitImages = [
+			{
+				name: 'Skipped-Format.webp',
+				bytes: new Uint8Array(0),
+				mimeType: 'image/webp',
+				skipReason: 'format' as const
+			},
+			{
+				name: 'Skipped-Total.png',
+				bytes: new Uint8Array(0),
+				mimeType: 'image/png',
+				skipReason: 'total-limit' as const
+			},
+			{
+				name: 'Orient-3.jpg',
+				bytes: withExifOrientation(3, true),
+				mimeType: 'image/jpeg',
+				date: '02.01.2027'
+			},
+			{
+				name: 'Orient-6.jpg',
+				bytes: withExifOrientation(6, false),
+				mimeType: 'image/jpeg',
+				date: '02.01.2027'
+			},
+			{
+				name: 'Orient-8.jpg',
+				bytes: withExifOrientation(8, true),
+				mimeType: 'image/jpeg',
+				date: '02.01.2027'
+			},
+			{
+				name: 'Orient-Default.jpg',
+				bytes: baseJpeg,
+				mimeType: 'image/jpeg',
+				date: '02.01.2027'
+			},
+			...Array.from({ length: 17 }, (_, index) => ({
+				name: `Foto-${index + 5}.png`,
+				bytes: tinyPng,
+				mimeType: 'image/png',
+				date: '02.01.2027'
+			}))
+		];
 		const doc = await PDFDocument.load(
-			await renderReport({ title: 'Protokoll', subtitle: [], blocks: [], images })
+			await renderReport({
+				title: 'Protokoll',
+				subtitle: [],
+				blocks: [],
+				images: skippedAndLimitImages
+			})
 		);
 		const appendix = doc.getPages().slice(1).map(pageText).join('\n');
+		// 2 skipped metadata photos do NOT count against the 20-image limit: Foto-20 embeds, Foto-21 skips!
+		expect(appendix).toContain('Skipped-Format.webp');
+		expect(appendix).toContain('Gesamtgröße von 16 MB');
+		expect(appendix).toContain('Orient-3.jpg');
+		expect(appendix).toContain('Orient-6.jpg');
+		expect(appendix).toContain('Orient-8.jpg');
+		expect(appendix).toContain('Foto-20.png');
 		expect(appendix).toContain('Foto-21.png');
 		expect(appendix).toContain('Limit von 20 eingebetteten Fotos');
+
+		const totalLimitDoc = await PDFDocument.load(
+			await renderReport({
+				title: 'Total Limit',
+				subtitle: [],
+				blocks: [],
+				images: Array.from({ length: 5 }, (_, index) => ({
+					name: `Big-${index + 1}.png`,
+					bytes: paddedPng(4 * 1024 * 1024),
+					mimeType: 'image/png'
+				}))
+			})
+		);
+		const totalText = totalLimitDoc.getPages().slice(1).map(pageText).join('\n');
+		expect(totalText).toContain('Big-5.png');
+		expect(totalText).toContain('Gesamtgröße von 16 MB');
 	});
 });
 

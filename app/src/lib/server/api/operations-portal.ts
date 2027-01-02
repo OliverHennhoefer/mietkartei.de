@@ -1,5 +1,4 @@
 import { today } from '../../dates';
-import { isHandoverSignatureCategory } from '../../domain/handover';
 import { MAX_INSTALMENTS } from '../../domain/instalments';
 import { portalLinkStatus, portalOpenUntil } from '../../domain/tenant-portal';
 import { listDocuments } from '../documents';
@@ -164,18 +163,13 @@ export const portalOperations: Operation[] = [
 				linkStatus: portalLinkStatus(endDate, !!link, today()),
 				linkCreatedAt: link?.createdAt ?? null,
 				openUntil: portalOpenUntil(endDate),
-				documents: documents
-					.filter(
-						(document) =>
-							document.sharedWithTenant || !isHandoverSignatureCategory(document.category)
-					)
-					.map(({ id, name, createdAt, sharedWithTenant, uploadedBy }) => ({
-						id,
-						name,
-						createdAt,
-						shared: sharedWithTenant,
-						fromTenant: uploadedBy === null
-					})),
+				documents: documents.map(({ id, name, createdAt, sharedWithTenant, uploadedBy }) => ({
+					id,
+					name,
+					createdAt,
+					shared: sharedWithTenant,
+					fromTenant: uploadedBy === null
+				})),
 				meterReports,
 				damages,
 				statements: statements.map(({ inquiries, ...row }) => ({

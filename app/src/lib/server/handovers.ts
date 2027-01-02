@@ -16,6 +16,7 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
+import { discardFiles } from './document-safety';
 import {
 	documents,
 	handoverProtocols,
@@ -28,7 +29,14 @@ import {
 import { deleteDocument, storeDocument } from './documents';
 import { getLease, leaseLabel } from './leases';
 import { meterLabel } from './operating-costs/meters';
-import type { Report, ReportImage, ReportSignature } from './pdf';
+import {
+	MAX_EMBED_IMAGE_BYTES,
+	MAX_EMBED_IMAGES,
+	MAX_TOTAL_EMBED_BYTES,
+	type Report,
+	type ReportImage,
+	type ReportSignature
+} from './pdf';
 import { assertQuota } from './quotas';
 import { getStorage, type Storage } from './storage';
 import { formatNumber, personName } from '../format';
@@ -271,6 +279,10 @@ export async function saveHandover(
 	};
 	const id = previous?.id ?? crypto.randomUUID();
 	const label = `Übergabeprotokoll ${handoverKindLabels[kind]} vom ${formatDate(input.date)}`;
+	const sigWhere = previous ? protocolSignaturesWhere(accountId, leaseId, id) : undefined;
+	const hadSignatures = previous
+		? (await db.select({ id: documents.id }).from(documents).where(sigWhere)).length > 0
+		: false;
 	await runBatch(db, [
 		previous
 			? db
@@ -278,6 +290,20 @@ export async function saveHandover(
 					.set(values)
 					.where(and(eq(handoverProtocols.accountId, accountId), eq(handoverProtocols.id, id)))
 			: db.insert(handoverProtocols).values({ id, accountId, leaseId, kind, ...values }),
+		...(hadSignatures
+			? [
+					discardFiles(db, sigWhere),
+					...deleteWithDependents(db, documents, sigWhere),
+					auditEntry(
+						db,
+						context,
+						'lease',
+						leaseId,
+						'delete',
+						`Digitale Unterschriften von ${label} nach Änderung entfernt`
+					)
+				]
+			: []),
 		...missing.map((reading) =>
 			db.insert(meterReadings).values({
 				accountId,
@@ -299,6 +325,15 @@ export async function saveHandover(
 	return { ok: true, id };
 }
 
+function protocolSignaturesWhere(accountId: string, leaseId: string, protocolId: string) {
+	return and(
+		eq(documents.accountId, accountId),
+		eq(documents.leaseId, leaseId),
+		eq(documents.handoverId, protocolId),
+		inArray(documents.category, handoverSignatureCategoryValues)
+	);
+}
+
 export async function deleteHandover(
 	db: Database,
 	context: AuditContext,
@@ -307,7 +342,24 @@ export async function deleteHandover(
 ): Promise<boolean> {
 	const protocol = (await listHandovers(db, context.accountId, leaseId))[kind];
 	if (!protocol) return false;
+	const sigWhere = protocolSignaturesWhere(context.accountId, leaseId, protocol.id);
+	const hadSignatures =
+		(await db.select({ id: documents.id }).from(documents).where(sigWhere)).length > 0;
 	await runBatch(db, [
+		...(hadSignatures
+			? [
+					discardFiles(db, sigWhere),
+					...deleteWithDependents(db, documents, sigWhere),
+					auditEntry(
+						db,
+						context,
+						'lease',
+						leaseId,
+						'delete',
+						`Digitale Unterschriften von Übergabeprotokoll ${handoverKindLabels[kind]} vom ${formatDate(protocol.date)} gelöscht`
+					)
+				]
+			: []),
 		...deleteWithDependents(
 			db,
 			handoverProtocols,
@@ -328,6 +380,13 @@ export async function deleteHandover(
 const signatureDateFormatter = new Intl.DateTimeFormat('de-DE', {
 	dateStyle: 'medium',
 	timeStyle: 'short',
+	timeZone: 'Europe/Berlin'
+});
+
+const photoDateFormatter = new Intl.DateTimeFormat('de-DE', {
+	day: '2-digit',
+	month: '2-digit',
+	year: 'numeric',
 	timeZone: 'Europe/Berlin'
 });
 
@@ -460,6 +519,7 @@ export async function handoverReport(
 			name: documents.name,
 			category: documents.category,
 			mimeType: documents.mimeType,
+			size: documents.size,
 			storageKey: documents.storageKey,
 			createdAt: documents.createdAt
 		})
@@ -485,14 +545,84 @@ export async function handoverReport(
 
 	const images: ReportImage[] = [];
 	if (storage) {
+		let embeddedCount = 0;
+		let embeddedBytes = 0;
 		for (const row of photoRows) {
+			const date = photoDateFormatter.format(row.createdAt);
+			if (row.mimeType !== 'image/jpeg' && row.mimeType !== 'image/png') {
+				images.push({
+					name: row.name,
+					bytes: new Uint8Array(0),
+					mimeType: row.mimeType,
+					date,
+					skipReason: 'format'
+				});
+				continue;
+			}
+			if (row.size > MAX_EMBED_IMAGE_BYTES) {
+				images.push({
+					name: row.name,
+					bytes: new Uint8Array(0),
+					mimeType: row.mimeType,
+					date,
+					skipReason: 'too-large'
+				});
+				continue;
+			}
+			if (embeddedCount >= MAX_EMBED_IMAGES) {
+				images.push({
+					name: row.name,
+					bytes: new Uint8Array(0),
+					mimeType: row.mimeType,
+					date,
+					skipReason: 'limit'
+				});
+				continue;
+			}
+			if (embeddedBytes + row.size > MAX_TOTAL_EMBED_BYTES) {
+				images.push({
+					name: row.name,
+					bytes: new Uint8Array(0),
+					mimeType: row.mimeType,
+					date,
+					skipReason: 'total-limit'
+				});
+				continue;
+			}
 			const bytes = await readStorageBytes(storage, row.storageKey).catch(() => undefined);
-			images.push({
-				name: row.name,
-				bytes: bytes ?? new Uint8Array(0),
-				mimeType: row.mimeType,
-				date: formatDate(row.createdAt.toISOString().slice(0, 10))
-			});
+			if (!bytes) {
+				images.push({
+					name: row.name,
+					bytes: new Uint8Array(0),
+					mimeType: row.mimeType,
+					date,
+					skipReason: 'missing'
+				});
+				continue;
+			}
+			if (bytes.byteLength > MAX_EMBED_IMAGE_BYTES) {
+				images.push({
+					name: row.name,
+					bytes: new Uint8Array(0),
+					mimeType: row.mimeType,
+					date,
+					skipReason: 'too-large'
+				});
+				continue;
+			}
+			if (embeddedBytes + bytes.byteLength > MAX_TOTAL_EMBED_BYTES) {
+				images.push({
+					name: row.name,
+					bytes: new Uint8Array(0),
+					mimeType: row.mimeType,
+					date,
+					skipReason: 'total-limit'
+				});
+				continue;
+			}
+			embeddedCount += 1;
+			embeddedBytes += bytes.byteLength;
+			images.push({ name: row.name, bytes, mimeType: row.mimeType, date });
 		}
 	}
 

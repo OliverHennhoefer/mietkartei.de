@@ -84,6 +84,8 @@
 	const activeSignatureRole = $derived<HandoverSignatureRole | null>(
 		signatureRoleParam === 'landlord' || signatureRoleParam === 'tenant' ? signatureRoleParam : null
 	);
+	const canEdit = $derived(data.role !== 'viewer');
+	let signatureReady = $state(false);
 	const timestampFormatter = new Intl.DateTimeFormat('de-DE', {
 		dateStyle: 'medium',
 		timeStyle: 'short',
@@ -107,9 +109,22 @@
 {#each ['move_in', 'move_out'] as const as kind (kind)}
 	{@const protocol = data.protocols[kind]}
 	<h2 id={slugs[kind]}>{protocolTitle(kind)}</h2>
-	{#if data.editing === kind && data.form}
+	{#if canEdit && data.editing === kind && data.form}
+		{const editingSigned = $derived(
+			Boolean(protocol && data.signatures.some((sig) => sig.handoverId === protocol.id))
+		)}
 		<!-- The query stays, so a refusal shows the form again. -->
 		<form method="POST" action="?/save&{page.url.searchParams}" class="card form">
+			{#if editingSigned}
+				<div class="form-wide">
+					<Alert tone="warning">
+						<p>
+							Beim Speichern von Änderungen werden vorhandene digitale Unterschriften entfernt und
+							müssen neu geleistet werden.
+						</p>
+					</Alert>
+				</div>
+			{/if}
 			<input type="hidden" name="art" value={slugs[kind]} />
 			<Field label="Datum der Übergabe" error={errors.date}>
 				<input
@@ -153,6 +168,7 @@
 								<label for={noteId}>Bemerkung</label>
 								<VoiceInputButton
 									compact
+									targetId={noteId}
 									ariaLabel="Bemerkung für Raum {row} diktieren"
 									onTranscript={(text) => appendDictation(noteId, text)}
 								/>
@@ -231,6 +247,7 @@
 					<label for="handover-notes-{slugs[kind]}">Bemerkungen und Vereinbarungen (optional)</label
 					>
 					<VoiceInputButton
+						targetId="handover-notes-{slugs[kind]}"
 						ariaLabel="Bemerkungen und Vereinbarungen diktieren"
 						onTranscript={(text) => appendDictation(`handover-notes-${slugs[kind]}`, text)}
 					/>
@@ -286,8 +303,9 @@
 					{/each}
 				</ul>
 				<p class="muted small">
-					JPEG- und PNG-Fotos erscheinen automatisch im Anhang des Protokoll-PDFs (WebP wird als
-					Hinweis aufgeführt). Du verwaltest sie unter
+					JPEG- und PNG-Fotos erscheinen automatisch im Anhang des Protokoll-PDFs (bis 20 Fotos, je
+					4 MB, insgesamt 16 MB; WebP und größere Dateien werden als Hinweis aufgeführt). Du
+					verwaltest sie unter
 					<a href="/vertraege/{data.lease.id}/dokumente">Dokumente</a>.
 				</p>
 			{/if}
@@ -307,28 +325,33 @@
 								<span class="muted small">
 									{timestampFormatter.format(saved.createdAt)} Uhr
 								</span>
-								<div class="signature-actions">
+								{#if canEdit}
+									<div class="signature-actions">
+										<a
+											class="button secondary small"
+											href="?unterschrift={slugs[kind]}&rolle={entry.role}"
+											data-sveltekit-reset="false">Ersetzen</a
+										>
+										<ConfirmButton
+											small
+											action="?/deleteSignature"
+											label="Entfernen"
+											message="{entry.label} wirklich entfernen?"
+										>
+											<input type="hidden" name="art" value={slugs[kind]} />
+											<input type="hidden" name="rolle" value={entry.role} />
+										</ConfirmButton>
+									</div>
+								{/if}
+							{:else}
+								<p class="muted small">Noch nicht digital unterschrieben.</p>
+								{#if canEdit}
 									<a
 										class="button secondary small"
 										href="?unterschrift={slugs[kind]}&rolle={entry.role}"
-										data-sveltekit-reset="false">Ersetzen</a
+										data-sveltekit-reset="false">Digital unterschreiben</a
 									>
-									<ConfirmButton
-										action="?/deleteSignature"
-										label="Entfernen"
-										message="{entry.label} wirklich entfernen?"
-									>
-										<input type="hidden" name="art" value={slugs[kind]} />
-										<input type="hidden" name="rolle" value={entry.role} />
-									</ConfirmButton>
-								</div>
-							{:else}
-								<p class="muted small">Noch nicht digital unterschrieben.</p>
-								<a
-									class="button secondary small"
-									href="?unterschrift={slugs[kind]}&rolle={entry.role}"
-									data-sveltekit-reset="false">Digital unterschreiben</a
-								>
+								{/if}
 							{/if}
 						</div>
 					{/each}
@@ -344,22 +367,24 @@
 					title="{protocolTitle(kind)} vom {formatDate(protocol.date)}"
 					class="button secondary"><Icon name="file" size={14} /> Protokoll ansehen</PreviewLink
 				>
-				<a class="button secondary" href="?protokoll={slugs[kind]}">Bearbeiten</a>
-				<a class="button secondary" href="?foto={slugs[kind]}" data-sveltekit-reset="false"
-					>Foto hinzufügen</a
-				>
-				<ConfirmButton
-					action="?/delete"
-					label="Löschen"
-					message="{protocolTitle(kind)} vom {formatDate(
-						protocol.date
-					)} löschen? Die Zählerstände bleiben bei den Zählern. Fotos bleiben unter Dokumente."
-				>
-					<input type="hidden" name="art" value={slugs[kind]} />
-				</ConfirmButton>
+				{#if canEdit}
+					<a class="button secondary" href="?protokoll={slugs[kind]}">Bearbeiten</a>
+					<a class="button secondary" href="?foto={slugs[kind]}" data-sveltekit-reset="false"
+						>Foto hinzufügen</a
+					>
+					<ConfirmButton
+						action="?/delete"
+						label="Löschen"
+						message="{protocolTitle(kind)} vom {formatDate(
+							protocol.date
+						)} löschen? Die Zählerstände bleiben bei den Zählern. Fotos bleiben unter Dokumente, gespeicherte Unterschriften werden entfernt."
+					>
+						<input type="hidden" name="art" value={slugs[kind]} />
+					</ConfirmButton>
+				{/if}
 			</div>
 		</div>
-		{#if page.url.searchParams.get('foto') === slugs[kind]}
+		{#if canEdit && page.url.searchParams.get('foto') === slugs[kind]}
 			<FormDialog
 				title="Foto zum {protocolTitle(kind)}"
 				upload
@@ -385,26 +410,34 @@
 				</p>
 			</FormDialog>
 		{/if}
-		{#if page.url.searchParams.get('unterschrift') === slugs[kind] && activeSignatureRole}
-			<FormDialog
-				title="{HANDOVER_SIGNATURE_CATEGORIES[activeSignatureRole]} – {protocolTitle(kind)}"
-				upload
-				action="?/signature"
-				submitLabel="Unterschrift speichern"
-				close={base}
-				error={form?.signatureError}
-			>
-				<input type="hidden" name="art" value={slugs[kind]} />
-				<input type="hidden" name="rolle" value={activeSignatureRole} />
-				<div class="form-wide">
-					<SignaturePad label={HANDOVER_SIGNATURE_CATEGORIES[activeSignatureRole]} />
-				</div>
-			</FormDialog>
+		{#if canEdit && page.url.searchParams.get('unterschrift') === slugs[kind] && activeSignatureRole}
+			{#key `${kind}-${activeSignatureRole}`}
+				<FormDialog
+					title="{HANDOVER_SIGNATURE_CATEGORIES[activeSignatureRole]} – {protocolTitle(kind)}"
+					upload
+					action="?/signature"
+					submitLabel="Unterschrift speichern"
+					submitDisabled={!signatureReady}
+					close={base}
+					error={form?.signatureError}
+				>
+					<input type="hidden" name="art" value={slugs[kind]} />
+					<input type="hidden" name="rolle" value={activeSignatureRole} />
+					<div class="form-wide">
+						<SignaturePad
+							bind:hasSignature={signatureReady}
+							label={HANDOVER_SIGNATURE_CATEGORIES[activeSignatureRole]}
+						/>
+					</div>
+				</FormDialog>
+			{/key}
 		{/if}
-	{:else}
+	{:else if canEdit}
 		<p>
 			<a class="button secondary" href="?protokoll={slugs[kind]}">Protokoll anlegen</a>
 		</p>
+	{:else}
+		<p class="muted small">Noch kein Protokoll erfasst.</p>
 	{/if}
 {/each}
 
@@ -506,6 +539,7 @@
 		display: grid;
 		grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 4fr);
 		gap: 0.75rem;
+		align-items: end;
 	}
 	.key {
 		display: grid;
