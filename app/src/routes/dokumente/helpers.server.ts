@@ -1,6 +1,7 @@
 import { error, fail, redirect, type ActionFailure } from '@sveltejs/kit';
 import { and, asc, desc, eq, gte, inArray, isNotNull, or } from 'drizzle-orm';
 import type { DocumentLinkIds, DocumentLinkOptions } from '#lib/domain/documents.ts';
+import { isHandoverSignatureCategory } from '#lib/domain/handover.ts';
 import { leaseTenantName } from '#lib/domain/addressee.ts';
 import { formatDate, today } from '#lib/dates.ts';
 import { personName } from '#lib/format.ts';
@@ -11,6 +12,7 @@ import {
 	parseDocumentLinks,
 	parseDocumentItems,
 	parseDocumentUpload,
+	parseExtractedPages,
 	type DocumentUploadInput
 } from '#lib/forms/documents.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
@@ -166,14 +168,22 @@ export async function uploadDocument(
 	const result = parseDocumentUpload(form);
 	if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
 	const { file, name, category, ...chosen } = result.data;
+	if (isHandoverSignatureCategory(category)) {
+		const values = Object.fromEntries(
+			Object.entries({ name, category, ...chosen }).map(([key, value]) => [key, value ?? ''])
+		);
+		return fail(400, { errors: { category: documentErrorMessage('signature-locked') }, values });
+	}
 	const costItemIds = parseDocumentItems(form);
 	if (!costItemIds) return fail(400, { errors: { file: 'Ungültige Belegauswahl.' }, values: {} });
+	const extractedPages = parseExtractedPages(form);
 	const stored = await storeDocument(locals.db, context, {
 		name,
 		category,
 		mimeType: file.type,
 		bytes: new Uint8Array(await file.arrayBuffer()),
-		links: { ...chosen, costItemIds, ...fixed }
+		links: { ...chosen, costItemIds, ...fixed },
+		extractedPages
 	});
 	if (stored.ok) return { uploaded: name };
 
@@ -227,6 +237,9 @@ export async function assignDocument(
 	const links = { ...parseDocumentLinks(form), costItemIds };
 	const parsed = parseDocumentCategory(form);
 	if (!parsed.ok) return fail(400, { message: parsed.message });
+	if (isHandoverSignatureCategory(parsed.category)) {
+		return fail(400, { message: documentErrorMessage('signature-locked') });
+	}
 	const originalLinks = form.get('originalLinks');
 	const originalCategory = form.get('originalCategory');
 	const result = await updateDocumentLinks(
@@ -250,7 +263,9 @@ export async function assignDocument(
 				result.reason === 'unknown-link' && costItemIds.length
 					? itemError
 					: documentErrorMessage(
-							result.reason === 'property-locked' || result.reason === 'draft-locked'
+							result.reason === 'property-locked' ||
+								result.reason === 'draft-locked' ||
+								result.reason === 'signature-locked'
 								? result.reason
 								: 'unknown-link'
 						)

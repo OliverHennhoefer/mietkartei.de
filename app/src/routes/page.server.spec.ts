@@ -54,7 +54,9 @@ const env = vi.hoisted(() => ({
 	ASSISTANT_API_KEY: '',
 	ASSISTANT_MODEL: '',
 	ASSISTANT_API_BASE: '',
-	ASSISTANT_KEY_SECRET: ''
+	ASSISTANT_KEY_SECRET: '',
+	INBOUND_EMAIL_SECRET: '',
+	INBOUND_EMAIL_DOMAIN: ''
 }));
 vi.mock('$app/env/private', () => env);
 
@@ -389,6 +391,107 @@ describe('start page reminders', () => {
 			'Kontoauszug laden: Altes Konto',
 			'Kontoauszug laden: Neues Konto'
 		]);
+	});
+
+	it('warns owners about expiring Bankabruf consents and persistent sync failures on Aufgaben and Fristen', async () => {
+		const expiring = await bankAccount('Bald abgelaufen', 'DE02120300000000202051');
+		const failing = await bankAccount('Mit Fehler', 'DE89370400440532013000');
+		const expiredWithError = await bankAccount('Abgelaufen Fehler', 'DE44500105175407324931');
+		const transient = await bankAccount('Kurzzeitfehler', 'DE75512108001245126199');
+		const missingExpiry = await bankAccount('Ohne Ablauf', 'DE12500105170648489890');
+		const connection = {
+			accountId: 'a',
+			aspspName: 'Testbank',
+			aspspCountry: 'DE',
+			sessionId: 's',
+			accountUid: 'u'
+		};
+		await db.insert(bankConnections).values([
+			{ ...connection, bankAccountId: expiring, validUntil: new Date('2026-03-20T00:00:00Z') },
+			{
+				...connection,
+				bankAccountId: failing,
+				validUntil: new Date('2026-06-01T00:00:00Z'),
+				lastSyncedAt: new Date('2026-03-08T10:00:00Z'),
+				lastAttemptAt: new Date('2026-03-10T10:00:00Z'),
+				lastError: 'Quota exceeded'
+			},
+			{
+				...connection,
+				bankAccountId: expiredWithError,
+				validUntil: new Date('2026-03-01T00:00:00Z'),
+				lastAttemptAt: new Date('2026-03-10T10:00:00Z'),
+				lastError: 'Unauthorized'
+			},
+			{
+				...connection,
+				bankAccountId: transient,
+				validUntil: new Date('2026-06-01T00:00:00Z'),
+				lastSyncedAt: new Date('2026-03-10T06:00:00Z'),
+				lastAttemptAt: new Date('2026-03-10T10:00:00Z'),
+				lastError: 'Temporary error'
+			},
+			{
+				...connection,
+				bankAccountId: missingExpiry,
+				validUntil: null
+			}
+		]);
+		const ownerReminders = await reminders();
+		expect(ownerReminders).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					id: `bank_consent:${expiring}`,
+					kind: 'bank_import',
+					title: 'Bankabruf läuft bald ab: Bald abgelaufen',
+					href: `/bank/konten/${expiring}/abruf`
+				}),
+				expect.objectContaining({
+					id: `bank_sync_error:${failing}`,
+					kind: 'bank_import',
+					title: 'Bankabruf fehlgeschlagen: Mit Fehler',
+					href: '/bank/konten'
+				}),
+				expect.objectContaining({
+					id: `bank_import:${expiredWithError}`,
+					kind: 'bank_import',
+					title: 'Bankabruf erneuern: Abgelaufen Fehler',
+					href: `/bank/konten/${expiredWithError}/abruf`
+				}),
+				expect.objectContaining({
+					id: `bank_import:${missingExpiry}`,
+					kind: 'bank_import',
+					title: 'Bankabruf erneuern: Ohne Ablauf',
+					href: `/bank/konten/${missingExpiry}/abruf`
+				})
+			])
+		);
+		expect(
+			ownerReminders.find((r) => r.id === `bank_sync_error:${expiredWithError}`)
+		).toBeUndefined();
+		expect(ownerReminders.find((r) => r.id === `bank_sync_error:${transient}`)).toBeUndefined();
+		const managerTasks = await run(loadTasks, { user: managerA });
+		expect(JSON.stringify(managerTasks)).not.toMatch(
+			/Bald abgelaufen|Mit Fehler|Abgelaufen Fehler|Ohne Ablauf|bank_consent|bank_sync_error/
+		);
+
+		const ownerDeadlines = (await run(loadDeadlines)) as {
+			data: { bankAlerts: { reason: string; bankAccountId: string }[] };
+		};
+		expect(ownerDeadlines.data.bankAlerts.map((a) => [a.reason, a.bankAccountId])).toEqual([
+			['expired', expiredWithError],
+			['error', failing],
+			['expired', missingExpiry],
+			['expiring', expiring]
+		]);
+		const hiddenDeadlines = (await run(loadDeadlines, { url: '/fristen?ausgeblendet' })) as {
+			data: { bankAlerts: unknown[] };
+		};
+		expect(hiddenDeadlines.data.bankAlerts).toEqual([]);
+		const managerDeadlines = (await run(loadDeadlines, { user: managerA })) as {
+			data: { bankAlerts: unknown[] };
+		};
+		expect(managerDeadlines.data.bankAlerts).toEqual([]);
 	});
 
 	it('names an old statement by its last transaction and lists five vacant units, then the rest', async () => {
@@ -752,6 +855,7 @@ describe('layout', () => {
 				amountInput: 'comma',
 				hiddenNavSections: [],
 				billingEnabled: false,
+				inboundEmailEnabled: false,
 				demo: false,
 				prelaunch: false,
 				hosted: false,
