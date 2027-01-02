@@ -40,7 +40,8 @@ import type { Completion, CompletionRequest } from './providers';
 const env = vi.hoisted(() => ({
 	DEMO: false,
 	HOSTED: true,
-	ASSISTANT_PROVIDER: 'anthropic' as '' | 'anthropic' | 'openai' | 'gemini',
+	ASSISTANT_PROVIDER: 'anthropic' as
+		'' | 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'openai_compatible',
 	ASSISTANT_API_KEY: 'key',
 	ASSISTANT_MODEL: '',
 	ASSISTANT_MONTHLY_LIMIT: undefined as number | undefined,
@@ -600,5 +601,36 @@ describe('assistant', () => {
 		await setAssistantRole(db, contextA, 'help');
 		expect((await assistantStatus(db, userA)).consentNeeded).toBe(false);
 		expect((await assistantStatus(db, managerA)).consentNeeded).toBe(false);
+	});
+
+	it('enables openai_compatible from env without ASSISTANT_API_KEY and passes apiBase/model', async () => {
+		Object.assign(env, {
+			HOSTED: false,
+			ASSISTANT_PROVIDER: 'openai_compatible',
+			ASSISTANT_API_KEY: '',
+			ASSISTANT_API_BASE: '',
+			ASSISTANT_MODEL: ''
+		});
+		try {
+			expect(assistantEnabled()).toBe(false);
+			env.ASSISTANT_API_BASE = 'http://localhost:11434/v1';
+			env.ASSISTANT_MODEL = 'llama3.2';
+			expect(assistantEnabled()).toBe(true);
+			await recordConsent(db, userA);
+			const capture = vi.fn(async (req: CompletionRequest): Promise<Completion> => {
+				expect(req.provider).toBe('openai_compatible');
+				expect(req.apiBase).toBe('http://localhost:11434/v1');
+				expect(req.model).toBe('llama3.2');
+				expect(req.apiKey).toBe('');
+				return { ok: true, text: 'Antwort', calls: [], raw: null };
+			});
+			expect(await answer(db, userA, question, { send: capture })).toMatchObject({
+				ok: true,
+				answer: 'Antwort'
+			});
+			expect(capture).toHaveBeenCalledOnce();
+		} finally {
+			Object.assign(env, { ASSISTANT_API_BASE: '', ASSISTANT_MODEL: '' });
+		}
 	});
 });

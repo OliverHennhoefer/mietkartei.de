@@ -1,15 +1,16 @@
-import { ASSISTANT_KEY_SECRET, DEMO } from '$app/env/private';
+import { ASSISTANT_KEY_SECRET, DEMO, HOSTED } from '$app/env/private';
 import { eq } from 'drizzle-orm';
 import { secretBox } from '../secret-box';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import { assistantKeys } from '../db/schema';
-import { isProvider, providerInfo, type Provider } from './providers';
+import { isProvider, providerInfo, validAssistantApiBase, type Provider } from './providers';
 
-// An account's own API key for the chat assistant: the owner stores it under Zugänge, the app
-// encrypts it with ASSISTANT_KEY_SECRET and never shows it again. With it, the assistant asks the
-// account's provider without the instance's limits, as the account pays the provider itself.
+// An account's own API key (or OpenAI-compatible endpoint config) for the chat assistant and
+// hybrid document extraction: the owner stores it under Zugänge, the app encrypts it with
+// ASSISTANT_KEY_SECRET and never shows the key again. Plain string ciphertexts remain readable as
+// `{ apiKey }` for backwards compatibility without a schema migration.
 
 /** Whether accounts may store a key of their own: with a secret, and never in the demo. */
 export function ownKeysEnabled(): boolean {
@@ -18,9 +19,56 @@ export function ownKeysEnabled(): boolean {
 
 const { encrypt, decrypt } = secretBox('mietkartei assistant keys', () => ASSISTANT_KEY_SECRET);
 
+type StoredPayload = {
+	v: 1;
+	apiKey: string;
+	apiBase?: string;
+	model?: string;
+};
+
+function decodeStoredPayload(
+	plaintext: string
+): { apiKey: string; apiBase?: string; model?: string } | undefined {
+	const trimmed = plaintext.trim();
+	if (trimmed.startsWith('{')) {
+		try {
+			const parsed: unknown = JSON.parse(trimmed);
+			if (
+				parsed &&
+				typeof parsed === 'object' &&
+				(parsed as Partial<StoredPayload>).v === 1 &&
+				typeof (parsed as Partial<StoredPayload>).apiKey === 'string'
+			) {
+				const payload = parsed as StoredPayload;
+				const apiBase =
+					typeof payload.apiBase === 'string' && payload.apiBase.trim()
+						? payload.apiBase.trim()
+						: undefined;
+				const model =
+					typeof payload.model === 'string' && payload.model.trim()
+						? payload.model.trim()
+						: undefined;
+				return { apiKey: payload.apiKey, apiBase, model };
+			}
+			return undefined;
+		} catch {
+			return undefined;
+		}
+	}
+	return plaintext ? { apiKey: plaintext } : undefined;
+}
+
+function buildHint(provider: Provider, apiKey: string, apiBase?: string, model?: string): string {
+	if (provider !== 'openai_compatible') return apiKey.slice(-4);
+	let host = '';
+	if (apiBase && URL.canParse(apiBase)) host = new URL(apiBase).host;
+	const parts = [host, model, apiKey.length >= 4 ? `…${apiKey.slice(-4)}` : ''].filter(Boolean);
+	return parts.join(' · ').slice(0, 80) || 'eigener Endpunkt';
+}
+
 export type OwnKeySummary = { provider: Provider; hint: string; createdAt: Date };
 
-/** What the owner sees of the stored key: the provider and its last four characters. */
+/** What the owner sees of the stored key: the provider and a non-secret hint. */
 export async function ownKeySummary(
 	db: Database,
 	accountId: string
@@ -40,7 +88,7 @@ export async function ownKeySummary(
 
 export type OwnKeyState =
 	| { state: 'none' }
-	| { state: 'ok'; provider: Provider; apiKey: string }
+	| { state: 'ok'; provider: Provider; apiKey: string; apiBase?: string; model?: string }
 	| { state: 'unreadable'; provider: Provider };
 
 /** Whether the account has a stored own key, and whether it decrypts under the current secret. */
@@ -51,32 +99,83 @@ export async function ownKeyState(db: Database, accountId: string): Promise<OwnK
 		.from(assistantKeys)
 		.where(eq(assistantKeys.accountId, accountId));
 	if (!row || !isProvider(row.provider)) return { state: 'none' };
-	const apiKey = await decrypt(accountId, row.ciphertext);
-	return apiKey
-		? { state: 'ok', provider: row.provider, apiKey }
-		: { state: 'unreadable', provider: row.provider };
+	const plaintext = await decrypt(accountId, row.ciphertext);
+	if (plaintext === undefined) return { state: 'unreadable', provider: row.provider };
+	const decoded = decodeStoredPayload(plaintext);
+	if (!decoded) return { state: 'unreadable', provider: row.provider };
+	if (
+		row.provider === 'openai_compatible' &&
+		(!decoded.apiBase || !decoded.model || !validAssistantApiBase(decoded.apiBase, !HOSTED))
+	) {
+		return { state: 'unreadable', provider: row.provider };
+	}
+	return {
+		state: 'ok',
+		provider: row.provider,
+		apiKey: decoded.apiKey,
+		...(decoded.apiBase ? { apiBase: decoded.apiBase } : {}),
+		...(decoded.model ? { model: decoded.model } : {})
+	};
 }
 
 /** The stored key in plain text, for a request to the provider; undefined without a usable one. */
 export async function ownKey(
 	db: Database,
 	accountId: string
-): Promise<{ provider: Provider; apiKey: string } | undefined> {
+): Promise<{ provider: Provider; apiKey: string; apiBase?: string; model?: string } | undefined> {
 	const result = await ownKeyState(db, accountId);
-	return result.state === 'ok' ? { provider: result.provider, apiKey: result.apiKey } : undefined;
+	if (result.state !== 'ok') return undefined;
+	return {
+		provider: result.provider,
+		apiKey: result.apiKey,
+		...(result.apiBase ? { apiBase: result.apiBase } : {}),
+		...(result.model ? { model: result.model } : {})
+	};
 }
 
-export type OwnKeyInput = { provider: string; apiKey: string };
+export type OwnKeyInput = {
+	provider: string;
+	apiKey: string;
+	apiBase?: string;
+	model?: string;
+};
 
-/** Checks the form: a known provider and a key of plausible length without spaces. */
-export function parseOwnKey(
-	input: OwnKeyInput
-): { ok: true; provider: Provider; apiKey: string } | { ok: false; error: string } {
+export type ParsedOwnKey =
+	| { ok: true; provider: Provider; apiKey: string; apiBase?: string; model?: string }
+	| { ok: false; error: string };
+
+/** Checks the form: a known provider, key shape, and (for custom endpoints) safe URL and model. */
+export function parseOwnKey(input: OwnKeyInput): ParsedOwnKey {
 	const apiKey = input.apiKey.trim();
+	const model = input.model?.trim() ?? '';
 	if (!isProvider(input.provider)) return { ok: false, error: 'Bitte wähle einen Anbieter.' };
+	if (model.length > 200 || /\s/.test(model)) {
+		return { ok: false, error: 'Das sieht nicht nach einem gültigen Modellnamen aus.' };
+	}
+	if (input.provider === 'openai_compatible') {
+		const apiBase = input.apiBase?.trim() ?? '';
+		if (!validAssistantApiBase(apiBase, !HOSTED)) {
+			return {
+				ok: false,
+				error: HOSTED
+					? 'Bitte gib eine öffentliche HTTPS-Basis-URL ohne Zugangsdaten oder Parameter an.'
+					: 'Bitte gib eine gültige Basis-URL (http:// oder https://) ohne Zugangsdaten oder Parameter an.'
+			};
+		}
+		if (!model) return { ok: false, error: 'Bitte gib einen Modellnamen an.' };
+		if (apiKey && (apiKey.length > 500 || /\s/.test(apiKey))) {
+			return { ok: false, error: 'Das sieht nicht nach einem API-Schlüssel aus.' };
+		}
+		return { ok: true, provider: input.provider, apiKey, apiBase, model };
+	}
 	if (apiKey.length < 20 || apiKey.length > 500 || /\s/.test(apiKey))
 		return { ok: false, error: 'Das sieht nicht nach einem API-Schlüssel aus.' };
-	return { ok: true, provider: input.provider, apiKey };
+	return {
+		ok: true,
+		provider: input.provider,
+		apiKey,
+		...(model ? { model } : {})
+	};
 }
 
 /** Stores or replaces the account's key; the audit log names the provider, never the key. */
@@ -84,10 +183,26 @@ export async function saveOwnKey(
 	db: Database,
 	context: AuditContext,
 	provider: Provider,
-	apiKey: string
+	apiKey: string,
+	options: { apiBase?: string; model?: string } = {}
 ): Promise<void> {
-	const ciphertext = await encrypt(context.accountId, apiKey);
-	const hint = apiKey.slice(-4);
+	const apiBase = options.apiBase?.trim() || undefined;
+	const model = options.model?.trim() || undefined;
+	const plaintext =
+		provider === 'openai_compatible' || apiBase || model
+			? JSON.stringify({
+					v: 1,
+					apiKey,
+					...(apiBase ? { apiBase } : {}),
+					...(model ? { model } : {})
+				} satisfies StoredPayload)
+			: apiKey;
+	const ciphertext = await encrypt(context.accountId, plaintext);
+	const hint = buildHint(provider, apiKey, apiBase, model);
+	const summary =
+		provider === 'openai_compatible'
+			? 'Eigenen OpenAI-kompatiblen Endpunkt für den Hilfe-Assistenten hinterlegt'
+			: `Eigenen API-Schlüssel von ${providerInfo[provider].company} für den Hilfe-Assistenten hinterlegt`;
 	await runBatch(db, [
 		db
 			.insert(assistantKeys)
@@ -96,14 +211,7 @@ export async function saveOwnKey(
 				target: assistantKeys.accountId,
 				set: { provider, ciphertext, hint, createdAt: new Date() }
 			}),
-		auditEntry(
-			db,
-			context,
-			'account',
-			context.accountId,
-			'update',
-			`Eigenen API-Schlüssel von ${providerInfo[provider].company} für den Hilfe-Assistenten hinterlegt`
-		)
+		auditEntry(db, context, 'account', context.accountId, 'update', summary)
 	]);
 }
 

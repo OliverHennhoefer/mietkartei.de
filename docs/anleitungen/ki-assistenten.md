@@ -34,7 +34,9 @@ Bei langen Listen und Abrechnungen kann der Assistent einzelne Abschnitte nachla
 
 Für **Leser** und **Verwalter** bestätigst du, dass der Assistent dafür Daten deines Kontos an den Anbieter des Sprachmodells schickt, auch Namen, Verträge und Zahlungen deiner Mieter. Wechselt der Anbieter, antwortet er wieder nur aus der Dokumentation, bis du erneut bestätigst. Für Personen mit Lesezugriff liest er höchstens.
 
-Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google hinterlegen. Dann fragt der Assistent deinen Anbieter, rechnet direkt mit dir ab, und das Monatslimit entfällt. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt. Löschen kannst du ihn jederzeit, auch wenn dein Konto nur noch lesbar ist.
+Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schlüssel von Anthropic, OpenAI, Google oder **Mistral AI (EU)** hinterlegen – oder einen **eigenen OpenAI-kompatiblen Endpunkt** eintragen (etwa OpenRouter oder beim Selbst-Hosten ein lokales Ollama). Dann fragt der Assistent deinen Anbieter, rechnet direkt mit dir ab, und das Monatslimit entfällt. Auf `app.mietkartei.de` sind für eigene Endpunkte nur öffentliche HTTPS-Adressen erlaubt; in selbst gehosteten Installationen sind auch lokale Adressen wie `http://localhost:11434/v1` zulässig (ein API-Schlüssel ist dort optional). Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt. Löschen kannst du ihn jederzeit, auch wenn dein Konto nur noch lesbar ist.
+
+Wenn der Assistent mindestens die Rolle **Leser** hat und deine Zustimmung zur Datenweitergabe vorliegt, steht in mehreren Import-Dialogen zusätzlich die freiwillige Schaltfläche **Mit KI auslesen** bereit: im **Belegeingang**, beim **WEG-Import**, bei **Bestand aus Dokumenten übernehmen** (verlinkt unter **Einstellungen → Datenübernahme**) sowie für PDF-Kontoauszüge unter **Bank → Import**. Die KI füllt dabei nur einen prüfbaren Entwurf aus und speichert nichts ohne deine Bestätigung.
 
 ## claude.ai, Claude-App und ChatGPT
 

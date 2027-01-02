@@ -14,7 +14,8 @@ import {
 
 const env = vi.hoisted(() => ({
 	ASSISTANT_KEY_SECRET: 'ein langes geheimnis für die tests',
-	DEMO: false
+	DEMO: false,
+	HOSTED: false
 }));
 vi.mock('$app/env/private', () => env);
 
@@ -22,7 +23,11 @@ let db: Database;
 const key = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz-1234';
 
 beforeEach(async () => {
-	Object.assign(env, { ASSISTANT_KEY_SECRET: 'ein langes geheimnis für die tests', DEMO: false });
+	Object.assign(env, {
+		ASSISTANT_KEY_SECRET: 'ein langes geheimnis für die tests',
+		DEMO: false,
+		HOSTED: false
+	});
 	db = await testDatabase();
 });
 
@@ -41,11 +46,92 @@ describe('own assistant keys', () => {
 			provider: 'anthropic',
 			apiKey: key
 		});
-		expect(parseOwnKey({ provider: 'mistral', apiKey: key })).toMatchObject({ ok: false });
+		expect(parseOwnKey({ provider: 'mistral', apiKey: key })).toEqual({
+			ok: true,
+			provider: 'mistral',
+			apiKey: key
+		});
+		expect(
+			parseOwnKey({ provider: 'mistral', apiKey: key, model: 'mistral-medium-latest' })
+		).toEqual({
+			ok: true,
+			provider: 'mistral',
+			apiKey: key,
+			model: 'mistral-medium-latest'
+		});
+		expect(parseOwnKey({ provider: 'unknown', apiKey: key })).toMatchObject({ ok: false });
 		expect(parseOwnKey({ provider: 'openai', apiKey: 'kurz' })).toMatchObject({ ok: false });
 		expect(
 			parseOwnKey({ provider: 'openai', apiKey: 'mit leerzeichen drin 1234567890' })
 		).toMatchObject({ ok: false });
+		expect(
+			parseOwnKey({ provider: 'mistral', apiKey: key, model: 'bad model name' })
+		).toMatchObject({ ok: false });
+	});
+
+	it('validates openai_compatible endpoints according to HOSTED mode', () => {
+		expect(
+			parseOwnKey({
+				provider: 'openai_compatible',
+				apiKey: '',
+				apiBase: 'http://localhost:11434/v1',
+				model: 'llama3.2'
+			})
+		).toEqual({
+			ok: true,
+			provider: 'openai_compatible',
+			apiKey: '',
+			apiBase: 'http://localhost:11434/v1',
+			model: 'llama3.2'
+		});
+		expect(
+			parseOwnKey({
+				provider: 'openai_compatible',
+				apiKey: '',
+				apiBase: 'http://localhost:11434/v1',
+				model: ''
+			})
+		).toMatchObject({ ok: false });
+		expect(
+			parseOwnKey({
+				provider: 'openai_compatible',
+				apiKey: 'has space',
+				apiBase: 'http://localhost:11434/v1',
+				model: 'llama3.2'
+			})
+		).toMatchObject({ ok: false });
+		expect(
+			parseOwnKey({
+				provider: 'openai_compatible',
+				apiKey: '',
+				apiBase: 'http://169.254.169.254/latest/meta-data',
+				model: 'llama3.2'
+			})
+		).toMatchObject({ ok: false });
+
+		env.HOSTED = true;
+		expect(
+			parseOwnKey({
+				provider: 'openai_compatible',
+				apiKey: '',
+				apiBase: 'http://localhost:11434/v1',
+				model: 'llama3.2'
+			})
+		).toMatchObject({ ok: false, error: expect.stringContaining('HTTPS') });
+		expect(
+			parseOwnKey({
+				provider: 'openai_compatible',
+				apiKey: 'or-key-123',
+				apiBase: 'https://openrouter.ai/api/v1',
+				model: 'mistralai/mistral-small'
+			})
+		).toEqual({
+			ok: true,
+			provider: 'openai_compatible',
+			apiKey: 'or-key-123',
+			apiBase: 'https://openrouter.ai/api/v1',
+			model: 'mistralai/mistral-small'
+		});
 	});
 
 	it('stores the key encrypted, shows only its end and logs the provider', async () => {
@@ -61,6 +147,32 @@ describe('own assistant keys', () => {
 		expect(entry.summary).not.toContain(key);
 	});
 
+	it('stores openai_compatible config as versioned encrypted JSON without a migration', async () => {
+		await saveOwnKey(db, contextA, 'openai_compatible', '', {
+			apiBase: 'http://localhost:11434/v1',
+			model: 'llama3.2'
+		});
+		const [row] = await db.select().from(assistantKeys);
+		expect(row.ciphertext).not.toContain('llama3.2');
+		expect(row.ciphertext).not.toContain('localhost');
+		expect(row.hint).toBe('localhost:11434 · llama3.2');
+		expect(await ownKey(db, 'a')).toEqual({
+			provider: 'openai_compatible',
+			apiKey: '',
+			apiBase: 'http://localhost:11434/v1',
+			model: 'llama3.2'
+		});
+		const [entry] = await db.select().from(auditLog);
+		expect(entry.summary).toContain('OpenAI-kompatiblen Endpunkt');
+
+		// Switching to HOSTED rejects a previously stored local endpoint cleanly.
+		env.HOSTED = true;
+		expect(await ownKeyState(db, 'a')).toEqual({
+			state: 'unreadable',
+			provider: 'openai_compatible'
+		});
+	});
+
 	it('replaces a key and cannot be read under another account or secret', async () => {
 		await saveOwnKey(db, contextA, 'anthropic', key);
 		await saveOwnKey(db, contextA, 'openai', `${key}-neu9`);
@@ -72,6 +184,22 @@ describe('own assistant keys', () => {
 		env.ASSISTANT_KEY_SECRET = 'ein ganz anderes geheimnis für die tests';
 		expect(await ownKey(db, 'a')).toBeUndefined();
 		expect(await ownKeyState(db, 'a')).toEqual({ state: 'unreadable', provider: 'openai' });
+	});
+
+	it('rejects malformed JSON envelopes stored as ciphertext', async () => {
+		const { secretBox } = await import('../secret-box');
+		const box = secretBox('mietkartei assistant keys', () => env.ASSISTANT_KEY_SECRET);
+		const bad = await box.encrypt('a', '{"v":2,"apiKey":"x"}');
+		await db.insert(assistantKeys).values({
+			accountId: 'a',
+			provider: 'openai_compatible',
+			ciphertext: bad,
+			hint: 'bad'
+		});
+		expect(await ownKeyState(db, 'a')).toEqual({
+			state: 'unreadable',
+			provider: 'openai_compatible'
+		});
 	});
 
 	it('deletes the key and logs it', async () => {

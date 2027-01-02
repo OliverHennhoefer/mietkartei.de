@@ -375,4 +375,197 @@ describe('providers', () => {
 			truncated: true
 		});
 	});
+
+	it('builds requests and reads answers for mistral and openai_compatible', async () => {
+		const { normalizeOpenAiBase, validAssistantApiBase } = await import('./providers');
+		expect(normalizeOpenAiBase('http://localhost:11434')).toBe(
+			'http://localhost:11434/v1/chat/completions'
+		);
+		expect(normalizeOpenAiBase('http://localhost:11434/v1/')).toBe(
+			'http://localhost:11434/v1/chat/completions'
+		);
+		expect(normalizeOpenAiBase('https://openrouter.ai/api/v1/chat/completions/')).toBe(
+			'https://openrouter.ai/api/v1/chat/completions'
+		);
+
+		expect(validAssistantApiBase('https://openrouter.ai/api/v1', false)).toBe(true);
+		expect(validAssistantApiBase('http://localhost:11434/v1', true)).toBe(true);
+		expect(validAssistantApiBase('http://169.254.169.254/v1', true)).toBe(false);
+		expect(validAssistantApiBase('https://openrouter.ai/api/v1?x=1', false)).toBe(false);
+		expect(validAssistantApiBase('https://openrouter.ai/api/v1#frag', false)).toBe(false);
+		expect(validAssistantApiBase('http://localhost:11434/v1', false)).toBe(false);
+
+		const tools = [
+			{ name: 'list_tasks', description: 'Liest.', parameters: { type: 'object', properties: {} } }
+		];
+		const step = {
+			raw: { role: 'assistant', content: null, tool_calls: [{ id: 'm1' }] },
+			results: [{ id: 'm1', name: 'list_tasks', output: '[]' }]
+		};
+		expect(
+			buildRequest({ ...base, provider: 'mistral', tools, steps: [step], forbidToolCalls: true })
+		).toMatchObject({
+			url: 'https://api.mistral.ai/v1/chat/completions',
+			headers: { authorization: 'Bearer key' },
+			body: {
+				model: 'model-1',
+				max_tokens: 100,
+				tools: [{ type: 'function', function: { name: 'list_tasks', description: 'Liest.' } }],
+				tool_choice: 'none',
+				messages: [
+					{ role: 'system', content: 'Hilf.' },
+					...base.messages,
+					step.raw,
+					{ role: 'tool', tool_call_id: 'm1', content: '[]' }
+				]
+			}
+		});
+		expect(
+			buildRequest({
+				...base,
+				provider: 'mistral',
+				apiBase: 'http://localhost:4300'
+			}).url
+		).toBe('http://localhost:4300/v1/chat/completions');
+		expect(
+			buildRequest({
+				...base,
+				provider: 'openai_compatible',
+				apiKey: '',
+				apiBase: 'http://localhost:11434/v1'
+			})
+		).toMatchObject({
+			url: 'http://localhost:11434/v1/chat/completions',
+			headers: {}
+		});
+
+		const reply = {
+			choices: [
+				{
+					finish_reason: 'length',
+					message: {
+						role: 'assistant',
+						content: 'Mistral-Antwort',
+						tool_calls: [
+							{
+								id: 'tc1',
+								type: 'function',
+								function: { name: 'list_tasks', arguments: '{"limit":5}' }
+							},
+							{
+								function: { name: 'search_tools', arguments: 'bad-json' }
+							}
+						]
+					}
+				}
+			]
+		};
+		expect(answerText('mistral', reply)).toBe('Mistral-Antwort');
+		expect(
+			answerText('openai_compatible', {
+				choices: [
+					{
+						message: {
+							content: [
+								{ type: 'text', text: 'Teil ' },
+								{ type: 'text', text: '2' }
+							]
+						}
+					}
+				]
+			})
+		).toBe('Teil 2');
+		expect(toolCalls('mistral', reply)).toEqual([
+			{ id: 'tc1', name: 'list_tasks', input: { limit: 5 } },
+			{ id: 'search_tools-1', name: 'search_tools', input: {} }
+		]);
+		expect(rawAnswer('openai_compatible', reply)).toEqual(reply.choices[0].message);
+
+		const fetchMock = vi.fn(async () => Response.json(reply));
+		vi.stubGlobal('fetch', fetchMock);
+		expect(
+			await complete({
+				...base,
+				provider: 'openai_compatible',
+				apiBase: 'http://localhost:11434/v1'
+			})
+		).toMatchObject({ ok: true, text: 'Mistral-Antwort', truncated: true });
+		expect(fetchMock).toHaveBeenCalledWith(
+			'http://localhost:11434/v1/chat/completions',
+			expect.objectContaining({ redirect: 'error' })
+		);
+		expect(await complete({ ...base, provider: 'openai_compatible' })).toMatchObject({
+			ok: false,
+			status: 502
+		});
+		expect(
+			await complete({ ...base, provider: 'openai_compatible', apiBase: 'not-a-url' })
+		).toMatchObject({ ok: false, status: 502 });
+	});
+
+	it('formats multimodal image attachments for all five providers', () => {
+		const withImage = {
+			...base,
+			messages: [
+				{
+					role: 'user' as const,
+					content: 'Lies den Beleg.',
+					attachments: [{ mimeType: 'image/jpeg' as const, dataBase64: 'YWJj' }]
+				}
+			]
+		};
+		expect(buildRequest({ ...withImage, provider: 'anthropic' }).body).toMatchObject({
+			messages: [
+				{
+					role: 'user',
+					content: [
+						{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'YWJj' } },
+						{ type: 'text', text: 'Lies den Beleg.' }
+					]
+				}
+			]
+		});
+		expect(buildRequest({ ...withImage, provider: 'openai' }).body).toMatchObject({
+			input: [
+				{
+					role: 'user',
+					content: [
+						{ type: 'input_text', text: 'Lies den Beleg.' },
+						{ type: 'input_image', image_url: 'data:image/jpeg;base64,YWJj' }
+					]
+				}
+			]
+		});
+		expect(buildRequest({ ...withImage, provider: 'gemini' }).body).toMatchObject({
+			contents: [
+				{
+					role: 'user',
+					parts: [
+						{ text: 'Lies den Beleg.' },
+						{ inlineData: { mimeType: 'image/jpeg', data: 'YWJj' } }
+					]
+				}
+			]
+		});
+		for (const provider of ['mistral', 'openai_compatible'] as const) {
+			expect(
+				buildRequest({
+					...withImage,
+					provider,
+					apiBase: provider === 'openai_compatible' ? 'https://openrouter.ai/api/v1' : undefined
+				}).body
+			).toMatchObject({
+				messages: [
+					{ role: 'system', content: 'Hilf.' },
+					{
+						role: 'user',
+						content: [
+							{ type: 'text', text: 'Lies den Beleg.' },
+							{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,YWJj' } }
+						]
+					}
+				]
+			});
+		}
+	});
 });

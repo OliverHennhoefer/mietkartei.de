@@ -6,10 +6,12 @@
 	import {
 		sources,
 		suggestPortfolio,
+		type FieldName,
 		type Source,
 		type SourceLine,
 		type Suggestions
 	} from '#lib/domain/portfolio-import.ts';
+	import type { PortfolioExtraction } from '#lib/server/assistant/extract.ts';
 	import Original from './Original.svelte';
 	import Review from './Review.svelte';
 	import type { PageProps } from './$types';
@@ -23,12 +25,17 @@
 	let pages = $state({ lease: 0, statement: 0 });
 	let progress = $state('');
 	let problem = $state('');
+	let aiNotice = $state('');
+	let aiNeedsSettings = $state(false);
 	let draft = $state.raw<Suggestions>();
+	let draftVersion = $state(0);
 	let original = $state<SourceLine>();
 	let heading = $state<HTMLHeadingElement>();
 
 	async function read() {
 		problem = '';
+		aiNotice = '';
+		aiNeedsSettings = false;
 		const lines: SourceLine[] = [];
 		const warnings: string[] = [];
 		for (const source of kinds) {
@@ -76,8 +83,55 @@
 				'Die Texterkennung kann Ziffern oder Namen verwechseln. Vergleiche die Vorschläge mit dem Scan.'
 			);
 		draft = { ...result, warnings: [...warnings, ...result.warnings] };
+		draftVersion += 1;
 		await tick();
 		heading?.focus();
+	}
+
+	async function readWithAi() {
+		if (progress) return;
+		const list = kinds.flatMap((source) =>
+			files[source] ? [{ file: files[source]!, label: sources[source] }] : []
+		);
+		if (!list.length) return;
+		problem = '';
+		aiNotice = '';
+		aiNeedsSettings = false;
+		progress = 'Unterlagen werden für die KI vorbereitet …';
+		try {
+			const { callAiExtraction, prepareAiInput } = await import('#lib/ai-document-input.ts');
+			const prepared = await prepareAiInput(list, (msg) => (progress = msg));
+			progress = 'KI liest Unterlagen aus …';
+			const result = await callAiExtraction<PortfolioExtraction>('portfolio', prepared);
+			if (!result.ok) {
+				problem = result.error;
+				aiNeedsSettings =
+					!!result.consentNeeded || result.error.includes('Einstellungen → Zugänge');
+				return;
+			}
+			const existing = draft ?? { values: {}, evidence: {}, conflicts: [], warnings: [] };
+			const mergedValues: Partial<Record<FieldName, string>> = { ...existing.values };
+			for (const [key, value] of Object.entries(result.data.values) as [FieldName, string][]) {
+				if (value) mergedValues[key] = value;
+			}
+			draft = {
+				values: mergedValues,
+				evidence: existing.evidence,
+				conflicts: existing.conflicts.filter((key) => !result.data.values[key]),
+				warnings: [
+					...new Set([...existing.warnings, ...prepared.warnings, ...result.data.warnings])
+				]
+			};
+			draftVersion += 1;
+			aiNotice =
+				'Felder per KI ergänzt. Bitte vergleiche alle Angaben vor der Übernahme mit dem Original.';
+			await tick();
+			heading?.focus();
+		} catch {
+			problem = 'Die KI-Auswertung konnte nicht abgeschlossen werden.';
+		} finally {
+			progress = '';
+		}
 	}
 </script>
 
@@ -114,15 +168,38 @@
 				</Field>
 			{/each}
 		</div>
-		{#if problem}<Alert tone="danger"><p>{problem}</p></Alert>{/if}
+		{#if problem}
+			<Alert tone="danger">
+				<p>
+					{problem}
+					{#if aiNeedsSettings}
+						<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+					{/if}
+				</p>
+			</Alert>
+		{/if}
 		<div class="toolbar">
 			<button
 				type="button"
 				disabled={!!progress || (!files.lease && !files.statement)}
 				onclick={read}>Vorschläge prüfen</button
 			>
+			{#if data.aiExtraction?.available}
+				<button
+					type="button"
+					class="secondary"
+					disabled={!!progress || (!files.lease && !files.statement)}
+					onclick={readWithAi}>Mit KI auslesen</button
+				>
+			{/if}
 			<span role="status">{progress}</span>
 		</div>
+		{#if data.aiExtraction?.available}
+			<p class="muted small">
+				„Mit KI auslesen“ sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
+					data.aiExtraction.providerLabel}.
+			</p>
+		{/if}
 	</div>
 {:else}
 	<h2 tabindex="-1" bind:this={heading}>Vorschläge prüfen</h2>
@@ -138,23 +215,44 @@
 				</button>
 			{/if}
 		{/each}
+		{#if data.aiExtraction?.available}
+			<button type="button" class="secondary small" disabled={!!progress} onclick={readWithAi}>
+				Mit KI auslesen
+			</button>
+		{/if}
+		{#if progress}<span role="status">{progress}</span>{/if}
 	</div>
+	{#if problem}
+		<Alert tone="danger">
+			<p>
+				{problem}
+				{#if aiNeedsSettings}
+					<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+				{/if}
+			</p>
+		</Alert>
+	{/if}
+	{#if aiNotice}<Alert tone="info"><p>{aiNotice}</p></Alert>{/if}
 	{#if draft.warnings.length}
 		<Alert tone="warning"
 			>{#each draft.warnings as warning (warning)}<p>{warning}</p>{/each}</Alert
 		>
 	{/if}
-	<Review
-		{data}
-		{draft}
-		hasLease={!!files.lease}
-		hasStatement={!!files.statement}
-		show={(line) => (original = line)}
-		discard={() => {
-			selected = {};
-			draft = undefined;
-		}}
-	/>
+	{#key draftVersion}
+		<Review
+			{data}
+			{draft}
+			hasLease={!!files.lease}
+			hasStatement={!!files.statement}
+			show={(line) => (original = line)}
+			discard={() => {
+				selected = {};
+				draft = undefined;
+				aiNotice = '';
+				problem = '';
+			}}
+		/>
+	{/key}
 	{#if original}
 		<Original
 			file={files[original.source]!}

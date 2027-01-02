@@ -29,6 +29,7 @@
 	import { formatFileSize } from '#lib/domain/documents.ts';
 	import { parseDecimal } from '#lib/format.ts';
 	import { parseAmount } from '#lib/money.ts';
+	import type { AssociationExtraction } from '#lib/server/assistant/extract.ts';
 	import {
 		clearPreviousAgreement,
 		reviewLine,
@@ -42,6 +43,7 @@
 	let { data }: PageProps = $props();
 	const back = $derived('/objekte/' + data.property.id + '/hausgeld');
 	let pdf = $state.raw<PDFDocumentProxy>();
+	let selectedFile = $state<File>();
 	let preview = $state.raw<SourceLine>();
 	let rows = $state<Row[]>([]);
 	let lines = $state.raw<SourceLine[]>([]);
@@ -59,6 +61,9 @@
 	let unit = $state<string>();
 	let closed = false;
 	let ready = $state(false);
+	let aiNotice = $state('');
+	let aiError = $state('');
+	let aiNeedsSettings = $state(false);
 
 	onMount(() => {
 		ready = true;
@@ -72,7 +77,8 @@
 	function evaluatePages() {
 		rows = [];
 		confirmed = rangeChanged = false;
-		problem = rejection = '';
+		problem = rejection = aiNotice = aiError = '';
+		aiNeedsSettings = false;
 		scopeWarnings = [];
 		const {
 			period,
@@ -94,13 +100,64 @@
 		}
 	}
 
+	async function extractWithAi() {
+		if (!selectedFile || reading || saving) return;
+		aiError = '';
+		aiNotice = '';
+		aiNeedsSettings = false;
+		problem = rejection = '';
+		reading = 'Dokument wird für die KI vorbereitet …';
+		try {
+			const { callAiExtraction, prepareAiInput } = await import('#lib/ai-document-input.ts');
+			const prepared = await prepareAiInput(
+				[
+					{
+						file: selectedFile,
+						label: selectedFile.name,
+						...(pdf ? { fromPage: from, toPage: to } : {})
+					}
+				],
+				(msg) => (reading = msg)
+			);
+			reading = 'KI liest Hausgeldabrechnung aus …';
+			const result = await callAiExtraction<AssociationExtraction>('association', prepared);
+			if (!result.ok) {
+				aiError = result.error;
+				aiNeedsSettings =
+					!!result.consentNeeded || result.error.includes('Einstellungen → Zugänge');
+				return;
+			}
+			const extracted = result.data;
+			if (!extracted.lines.length) {
+				problem = 'Die KI hat keine Positionen in der Datei gefunden.';
+				scopeWarnings = [...prepared.warnings, ...extracted.warnings];
+				return;
+			}
+			periodStart = extracted.periodStart || periodStart;
+			periodEnd = extracted.periodEnd || periodEnd;
+			unit = extracted.unit || unit;
+			scopeWarnings = [...prepared.warnings, ...extracted.warnings];
+			const nextPeriod = periodStart && periodEnd ? { periodStart, periodEnd } : undefined;
+			rows = reviewLines(data, extracted.lines, associationKeys.get('mea'), nextPeriod);
+			confirmed = rangeChanged = false;
+			aiNotice =
+				'Positionen per KI ausgelesen. Bitte prüfe jede Zeile und alle Beträge sorgfältig gegen das Original.';
+		} catch {
+			aiError = 'Die KI-Auswertung konnte nicht abgeschlossen werden.';
+		} finally {
+			reading = '';
+		}
+	}
+
 	async function choose(file?: File) {
 		void pdf?.loadingTask.destroy();
 		pdf = undefined;
+		selectedFile = file;
 		lines = [];
 		rows = [];
 		confirmed = false;
-		problem = rejection = '';
+		problem = rejection = aiNotice = aiError = '';
+		aiNeedsSettings = false;
 		scopeWarnings = [];
 		if (!file) return;
 		if (file.size > data.maxBytes) {
@@ -118,8 +175,9 @@
 				return;
 			}
 			if (!result.lines.length) {
-				problem =
-					'Diese PDF enthält keinen lesbaren Text. Bei einem Scan brauchst du zuerst eine Texterkennung (OCR).';
+				problem = data.aiExtraction?.available
+					? 'Diese PDF enthält keinen lesbaren Text. Du kannst sie unten mit „Mit KI auslesen“ auswerten oder die Abrechnung von Hand erfassen.'
+					: 'Diese PDF enthält keinen lesbaren Text. Bei einem Scan brauchst du zuerst eine Texterkennung (OCR).';
 				await result.document.loadingTask.destroy();
 				return;
 			}
@@ -307,6 +365,22 @@
 				</p>
 			</div>
 		{/if}
+		{#if data.aiExtraction?.available && selectedFile}
+			<div class="form-wide ai-bar">
+				<button
+					type="button"
+					class="secondary"
+					disabled={!!reading || saving}
+					onclick={extractWithAi}
+				>
+					Mit KI auslesen
+				</button>
+				<span class="muted small">
+					Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
+						data.aiExtraction.providerLabel}.
+				</span>
+			</div>
+		{/if}
 		{#if rows.length}
 			<Field label="Wirtschaftsjahr von"
 				><input type="date" name="periodStart" bind:value={periodStart} required /></Field
@@ -317,6 +391,17 @@
 		{/if}
 	</div>
 	{#if reading}<p role="status">{reading}</p>{/if}
+	{#if aiError}
+		<Alert tone="danger">
+			<p>
+				{aiError}
+				{#if aiNeedsSettings}
+					<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+				{/if}
+			</p>
+		</Alert>
+	{/if}
+	{#if aiNotice}<Alert tone="info"><p>{aiNotice}</p></Alert>{/if}
 	{#if problem}
 		<Alert tone="danger"><p>{problem} <a href="{back}?neu">Von Hand erfassen</a></p></Alert>
 	{/if}
@@ -533,6 +618,12 @@
 	}
 	.range + p {
 		margin: 0.5rem 0 0;
+	}
+	.ai-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 0.75rem;
 	}
 	.add {
 		margin-top: 1rem;

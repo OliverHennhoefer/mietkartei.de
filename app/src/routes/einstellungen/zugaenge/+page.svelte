@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import Field from '#lib/components/Field.svelte';
 	import { enhance } from '$app/forms';
 	import Alert from '#lib/components/Alert.svelte';
@@ -34,6 +35,15 @@
 			chosenAssistantRole !== 'help' &&
 			(chosenAssistantRole !== data.assistant.role || data.assistant.consentMissing)
 	);
+	let ready = $state(false);
+	let keyProvider = $state<string | undefined>(undefined);
+	const chosenKeyProvider = $derived(
+		keyProvider ?? data.assistant?.ownKey?.provider ?? data.assistant?.providers[0]?.value ?? ''
+	);
+	const isCustomEndpoint = $derived(chosenKeyProvider === 'openai_compatible');
+	onMount(() => {
+		ready = true;
+	});
 	const invitationSort = new TableSort<PageProps['data']['invitations'][number]>({
 		email: byText((invitation) => invitation.email),
 		role: byText((invitation) => userRoleLabels[invitation.role]),
@@ -183,15 +193,18 @@
 {#if data.assistant?.ownKeys}
 	<h2>Eigener Schlüssel für den Hilfe-Assistenten</h2>
 	<p class="muted">
-		Mit einem eigenen API-Schlüssel fragt der Assistent deinen Anbieter, und das Monatslimit
-		entfällt. Die Kosten rechnet der Anbieter mit dir ab; die Fragen gehen dann an ihn. Der
-		Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt.
+		Mit einem eigenen API-Schlüssel oder einem eigenen OpenAI-kompatiblen Endpunkt fragt der
+		Assistent deinen Anbieter, und das Monatslimit entfällt. Die Kosten rechnet der Anbieter mit dir
+		ab; die Fragen gehen dann an ihn. Der Schlüssel wird verschlüsselt gespeichert und nie wieder
+		angezeigt.
 	</p>
 	{#if data.assistant.ownKey}
 		<div class="card">
 			<p>
 				{data.assistant.providers.find((item) => item.value === data.assistant?.ownKey?.provider)
-					?.label}, Schlüssel endet auf <code>…{data.assistant.ownKey.hint}</code>, hinterlegt am
+					?.label}{#if data.assistant.ownKey.provider === 'openai_compatible'}, Endpunkt:
+					<code>{data.assistant.ownKey.hint}</code>{:else}, Schlüssel endet auf
+					<code>…{data.assistant.ownKey.hint}</code>{/if}, hinterlegt am
 				{formatDateTime(data.assistant.ownKey.createdAt)}.
 			</p>
 			<ConfirmButton
@@ -204,22 +217,64 @@
 	{/if}
 	<form method="POST" action="?/assistantKey" class="card" use:enhance>
 		<Field label="Anbieter">
-			<select name="provider" required>
+			<select
+				name="provider"
+				required
+				bind:value={() => chosenKeyProvider, (value) => (keyProvider = value)}
+			>
 				{#each data.assistant.providers as provider (provider.value)}
-					<option
-						value={provider.value}
-						selected={provider.value === data.assistant.ownKey?.provider}>{provider.label}</option
-					>
+					<option value={provider.value}>{provider.label}</option>
 				{/each}
 			</select>
 		</Field>
+		<div hidden={ready && !isCustomEndpoint}>
+			<Field
+				label={isCustomEndpoint ? 'Basis-URL' : 'Basis-URL (nur für eigenen Endpunkt)'}
+				hint={data.assistant.isHosted
+					? 'Öffentliche HTTPS-Adresse, z. B. https://openrouter.ai/api/v1'
+					: 'z. B. http://localhost:11434/v1 für Ollama oder https://openrouter.ai/api/v1'}
+			>
+				<input
+					type="url"
+					name="apiBase"
+					autocomplete="off"
+					maxlength="500"
+					placeholder={data.assistant.isHosted
+						? 'https://openrouter.ai/api/v1'
+						: 'http://localhost:11434/v1'}
+					required={ready && isCustomEndpoint}
+					disabled={ready && !isCustomEndpoint}
+				/>
+			</Field>
+		</div>
+		<Field
+			label={isCustomEndpoint ? 'Modell' : 'Modell (optional)'}
+			hint={isCustomEndpoint
+				? 'Pflichtfeld für eigene Endpunkte, z. B. llama3.2 oder mistral-small-latest'
+				: 'Leer lassen für das Standardmodell des Anbieters.'}
+		>
+			<input
+				type="text"
+				name="model"
+				autocomplete="off"
+				maxlength="200"
+				placeholder={isCustomEndpoint ? 'z. B. llama3.2' : ''}
+				required={ready && isCustomEndpoint}
+			/>
+		</Field>
 		<PasswordField
-			label={data.assistant.ownKey ? 'Neuer API-Schlüssel' : 'API-Schlüssel'}
+			label={data.assistant.ownKey
+				? isCustomEndpoint
+					? 'Neuer API-Schlüssel (optional)'
+					: 'Neuer API-Schlüssel'
+				: isCustomEndpoint
+					? 'API-Schlüssel (optional)'
+					: 'API-Schlüssel'}
 			name="apiKey"
 			subject="Schlüssel"
 			autocomplete="off"
 			maxlength={500}
-			required
+			required={ready && !isCustomEndpoint}
 		/>
 		<div class="form-actions">
 			<button type="submit"

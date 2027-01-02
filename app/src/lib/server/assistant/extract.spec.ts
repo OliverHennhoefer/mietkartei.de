@@ -1,0 +1,477 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database } from '../db';
+import { accounts, assistantBudget, assistantUsage } from '../db/schema';
+import { contextA, ownerA, testDatabase } from '../testing';
+
+const viewerA = { ...ownerA, id: 'viewer-a', email: 'viewer@example.org', role: 'viewer' as const };
+import {
+	EXTRACT_MAX_ATTACHMENTS,
+	EXTRACT_MAX_BANK_ROWS,
+	EXTRACT_TEXT_MAX,
+	extractDocument,
+	extractionStatus,
+	parseExtractRequest,
+	parseJsonReply,
+	validateExtraction
+} from './extract';
+import { recordConsent, setAssistantRole } from './index';
+import { saveOwnKey } from './keys';
+import type { Completion, CompletionRequest } from './providers';
+
+const env = vi.hoisted(() => ({
+	DEMO: false,
+	HOSTED: true,
+	ASSISTANT_PROVIDER: 'mistral' as
+		'' | 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'openai_compatible',
+	ASSISTANT_API_KEY: 'key',
+	ASSISTANT_MODEL: '',
+	ASSISTANT_API_BASE: '',
+	ASSISTANT_MONTHLY_LIMIT: undefined as number | undefined,
+	ASSISTANT_DAILY_LIMIT: undefined as number | undefined,
+	ASSISTANT_KEY_SECRET: '',
+	STRIPE_SECRET_KEY: '',
+	STRIPE_PRICE_ID: '',
+	BILLING_REQUIRED: false
+}));
+vi.mock('$app/env/private', async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return new Proxy(actual, {
+		get: (target, name: string) => (name in env ? env[name as keyof typeof env] : target[name])
+	});
+});
+
+let db: Database;
+
+beforeEach(async () => {
+	Object.assign(env, {
+		DEMO: false,
+		HOSTED: true,
+		ASSISTANT_PROVIDER: 'mistral',
+		ASSISTANT_API_KEY: 'key',
+		ASSISTANT_MODEL: '',
+		ASSISTANT_API_BASE: '',
+		ASSISTANT_MONTHLY_LIMIT: undefined,
+		ASSISTANT_DAILY_LIMIT: undefined,
+		ASSISTANT_KEY_SECRET: '',
+		STRIPE_SECRET_KEY: '',
+		STRIPE_PRICE_ID: '',
+		BILLING_REQUIRED: false
+	});
+	db = await testDatabase();
+});
+
+describe('extraction request & JSON parsing', () => {
+	it('validates mode, text bounds, attachments and base64 limits', () => {
+		expect(parseExtractRequest(null)).toMatchObject({ ok: false });
+		expect(parseExtractRequest({ mode: 'other', text: 'x' })).toMatchObject({ ok: false });
+		expect(parseExtractRequest({ mode: 'receipt', text: 123 })).toMatchObject({ ok: false });
+		expect(parseExtractRequest({ mode: 'receipt', text: '   ' })).toMatchObject({ ok: false });
+		expect(
+			parseExtractRequest({ mode: 'receipt', text: 'a'.repeat(EXTRACT_TEXT_MAX + 1) })
+		).toMatchObject({ ok: false });
+		expect(parseExtractRequest({ mode: 'receipt', attachments: 'nope' })).toMatchObject({
+			ok: false
+		});
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: Array.from({ length: EXTRACT_MAX_ATTACHMENTS + 1 }, () => ({
+					mimeType: 'image/jpeg',
+					dataBase64: 'YWJj'
+				}))
+			})
+		).toMatchObject({ ok: false });
+		expect(parseExtractRequest({ mode: 'receipt', attachments: [null] })).toMatchObject({
+			ok: false
+		});
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: [{ mimeType: 'image/gif', dataBase64: 'YWJj' }]
+			})
+		).toMatchObject({ ok: false });
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: [{ mimeType: 'image/png', dataBase64: 'bad!' }]
+			})
+		).toMatchObject({ ok: false });
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: [{ mimeType: 'image/png', dataBase64: 'AAAA'.repeat(2_200_000) }]
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				text: ' Rechnung ',
+				attachments: [{ mimeType: 'image/webp', dataBase64: 'YWJj', name: 'seite1.webp' }]
+			})
+		).toEqual({
+			ok: true,
+			request: {
+				mode: 'receipt',
+				text: 'Rechnung',
+				attachments: [{ mimeType: 'image/webp', dataBase64: 'YWJj', name: 'seite1.webp' }]
+			}
+		});
+	});
+
+	it('parses JSON from plain replies, markdown fences, and prose wrappers', () => {
+		expect(parseJsonReply('')).toBeUndefined();
+		expect(parseJsonReply('{"a":1}')).toEqual({ a: 1 });
+		expect(parseJsonReply('```json\n{"a":2}\n```')).toEqual({ a: 2 });
+		expect(parseJsonReply('Hier das Ergebnis: {"a":3} Danke!')).toEqual({ a: 3 });
+		expect(parseJsonReply('```json\nkaputt\n```')).toBeUndefined();
+		expect(parseJsonReply('{kaputt}')).toBeUndefined();
+		expect(parseJsonReply('kein json')).toBeUndefined();
+	});
+});
+
+describe('validateExtraction', () => {
+	it('returns null for non-objects', () => {
+		expect(validateExtraction('receipt', [])).toBeNull();
+		expect(validateExtraction('receipt', 'str')).toBeNull();
+	});
+
+	it('validates receipt fields and clears inverted periods', () => {
+		expect(
+			validateExtraction('receipt', {
+				supplier: 'Stadtwerke\nGmbH',
+				number: 'R-2026-1',
+				date: '15.03.2026',
+				start: '2026-12-31',
+				end: '2026-01-01',
+				total: '1.234,56 €',
+				description: 'Trinkwasser',
+				address: 'Lindenstr. 1',
+				evidence: ['Stadtwerke GmbH', ''],
+				warnings: ['Hinweis']
+			})
+		).toEqual({
+			supplier: 'Stadtwerke GmbH',
+			number: 'R-2026-1',
+			date: '2026-03-15',
+			start: '',
+			end: '',
+			total: '1.234,56',
+			description: 'Trinkwasser',
+			address: 'Lindenstr. 1',
+			evidence: ['Stadtwerke GmbH'],
+			warnings: ['Hinweis', 'Leistungszeitraum war unplausibel und wurde geleert. Bitte prüfen.']
+		});
+	});
+
+	it('validates association lines, unknown kinds, caps, and dropped items', () => {
+		const valid = validateExtraction('association', {
+			periodStart: '2026-12-31',
+			periodEnd: '2026-01-01',
+			unit: 'WE 3',
+			lines: [
+				null,
+				{ kind: 'allocableCosts', description: '', amount: 10 },
+				{
+					kind: 'allocableCosts',
+					description: 'Grundsteuer',
+					amount: 250.5,
+					associationTotal: '2.505,00',
+					betrkvItem: 1,
+					key: 'MEA',
+					keyShare: '100,5',
+					keyTotal: 1000,
+					hint: 'ok'
+				},
+				{ kind: 'weird_kind', description: 'Sonstiges', amount: '12,00' }
+			],
+			warnings: []
+		});
+		expect(valid).toEqual({
+			periodStart: '',
+			periodEnd: '',
+			unit: 'WE 3',
+			lines: [
+				{
+					kind: 'allocableCosts',
+					description: 'Grundsteuer',
+					amount: 25050,
+					associationTotal: 250500,
+					betrkvItem: 1,
+					key: 'MEA',
+					keyShare: 100.5,
+					keyTotal: 1000,
+					hint: 'ok'
+				},
+				{ kind: 'ignore', description: 'Sonstiges', amount: 1200 }
+			],
+			warnings: [
+				'Wirtschaftsjahr war unplausibel und wurde geleert. Bitte prüfen.',
+				'2 unvollständige Position(en) wurden ausgelassen.',
+				'1 Position(en) ohne eindeutige Zuordnung wurden auf „Auslassen“ gesetzt.'
+			]
+		});
+	});
+
+	it('validates portfolio fields including postal code, floor area, persons and money', () => {
+		expect(
+			validateExtraction('portfolio', {
+				values: {
+					street: 'Hauptstr. 5',
+					postalCode: '12345',
+					city: 'Berlin',
+					unitName: 'EG links',
+					floorArea: '68,50',
+					persons: '2',
+					tenantNames: 'Anna Muster',
+					startDate: '01.01.2026',
+					endDate: '2025-12-31',
+					baseRent: '850,00',
+					operatingCostPrepayment: 150,
+					heatingCostPrepayment: '100.00',
+					securityDeposit: '-50',
+					notes: 'Abrechnung 2025\n\n\nKostenanteil: 900 €'
+				}
+			})
+		).toEqual({
+			values: {
+				street: 'Hauptstr. 5',
+				postalCode: '12345',
+				city: 'Berlin',
+				unitName: 'EG links',
+				floorArea: '68,5',
+				persons: '2',
+				tenantNames: 'Anna Muster',
+				baseRent: '850,00',
+				operatingCostPrepayment: '150,00',
+				heatingCostPrepayment: '100,00',
+				notes: 'Abrechnung 2025\n\nKostenanteil: 900 €'
+			},
+			warnings: ['Vertragsende lag vor Mietbeginn und wurde ausgelassen.']
+		});
+	});
+
+	it('validates bank statement rows, normalizes IBANs, drops invalid rows, and caps length', () => {
+		const many = Array.from({ length: EXTRACT_MAX_BANK_ROWS + 2 }, (_, i) => ({
+			bookingDate: '2026-12-01',
+			valueDate: i === 0 ? '2026-12-02' : null,
+			amount: i === 0 ? -124.9 : '10,00',
+			counterpartName: 'Max Muster',
+			counterpartIban: i === 0 ? 'de89 3704 0044 0532 0130 00' : null,
+			purpose: 'Miete'
+		}));
+		const result = validateExtraction('bank_statement', {
+			rows: [null, { bookingDate: 'ungültig', amount: 10 }, ...many]
+		});
+		expect(result).toMatchObject({
+			warnings: expect.arrayContaining([
+				expect.stringContaining('500 Buchungen'),
+				expect.stringContaining('2 unvollständige')
+			])
+		});
+		if (result && 'rows' in result) {
+			expect(result.rows).toHaveLength(EXTRACT_MAX_BANK_ROWS - 2);
+			expect(result.rows[0]).toEqual({
+				bookingDate: '2026-12-01',
+				valueDate: '2026-12-02',
+				amount: -12490,
+				counterpartName: 'Max Muster',
+				counterpartIban: 'DE89370400440532013000',
+				purpose: 'Miete'
+			});
+		}
+	});
+});
+
+describe('extractDocument & extractionStatus', () => {
+	const req = { mode: 'receipt' as const, text: 'Rechnung 123 über 99,00 EUR', attachments: [] };
+	const okSend = vi.fn(async (): Promise<Completion> => ({
+		ok: true,
+		text: JSON.stringify({
+			supplier: 'Stadtwerke',
+			number: '123',
+			date: '2026-12-01',
+			start: '',
+			end: '',
+			total: '99,00',
+			description: 'Wasser',
+			address: '',
+			evidence: ['99,00 EUR'],
+			warnings: []
+		}),
+		calls: [],
+		raw: null
+	}));
+
+	it('enforces viewer, read-only, provider, role, and consent guardrails', async () => {
+		expect(await extractionStatus(db, viewerA)).toEqual({ available: false });
+		expect(await extractDocument(db, viewerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 403
+		});
+
+		Object.assign(env, {
+			STRIPE_SECRET_KEY: 'sk_test',
+			STRIPE_PRICE_ID: 'price',
+			BILLING_REQUIRED: true
+		});
+		await db.update(accounts).set({ subscriptionStatus: 'canceled' }).where(eq(accounts.id, 'a'));
+		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 403
+		});
+		Object.assign(env, { STRIPE_SECRET_KEY: '', STRIPE_PRICE_ID: '', BILLING_REQUIRED: false });
+		await db.update(accounts).set({ subscriptionStatus: 'active' }).where(eq(accounts.id, 'a'));
+
+		env.ASSISTANT_PROVIDER = '';
+		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 404
+		});
+
+		env.ASSISTANT_PROVIDER = 'mistral';
+		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 403,
+			error: expect.stringContaining('Einstellungen → Zugänge')
+		});
+
+		await setAssistantRole(db, contextA, 'read');
+		// Switching provider leaves data consent missing for the new provider.
+		env.ASSISTANT_PROVIDER = 'openai';
+		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 403,
+			error: expect.stringContaining('Zustimmung')
+		});
+
+		env.ASSISTANT_PROVIDER = 'mistral';
+		expect(await extractionStatus(db, ownerA)).toEqual({
+			available: true,
+			providerLabel: 'Mistral AI (EU)',
+			company: 'Mistral AI SAS',
+			country: 'Frankreich (EU)'
+		});
+		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 403,
+			consentNeeded: true
+		});
+	});
+
+	it('counts usage, refunds on failure or invalid JSON, and succeeds once consented', async () => {
+		await setAssistantRole(db, contextA, 'read');
+		await recordConsent(db, ownerA);
+		env.ASSISTANT_MONTHLY_LIMIT = 2;
+		env.ASSISTANT_DAILY_LIMIT = 5;
+
+		const failSend = vi.fn(async (): Promise<Completion> => ({
+			ok: false,
+			status: 502,
+			error: 'Kaputt'
+		}));
+		expect(await extractDocument(db, ownerA, req, { send: failSend })).toMatchObject({
+			ok: false,
+			status: 502
+		});
+		expect((await db.select().from(assistantUsage))[0]?.requests ?? 0).toBe(0);
+		expect((await db.select().from(assistantBudget))[0]?.requests ?? 0).toBe(0);
+
+		const badJsonSend = vi.fn(async (): Promise<Completion> => ({
+			ok: true,
+			text: 'kein json',
+			calls: [],
+			raw: null
+		}));
+		expect(await extractDocument(db, ownerA, req, { send: badJsonSend })).toMatchObject({
+			ok: false,
+			status: 502
+		});
+		expect((await db.select().from(assistantUsage))[0]?.requests ?? 0).toBe(0);
+
+		const captureSend = vi.fn(async (sent: CompletionRequest): Promise<Completion> => {
+			expect(sent.provider).toBe('mistral');
+			expect(sent.messages[0].attachments).toEqual([
+				{ mimeType: 'image/jpeg', dataBase64: 'YWJj' }
+			]);
+			return okSend();
+		});
+		const res = await extractDocument(
+			db,
+			ownerA,
+			{
+				mode: 'receipt',
+				text: '',
+				attachments: [{ mimeType: 'image/jpeg', dataBase64: 'YWJj' }]
+			},
+			{ send: captureSend }
+		);
+		expect(res).toMatchObject({
+			ok: true,
+			mode: 'receipt',
+			data: { supplier: 'Stadtwerke', total: '99,00' }
+		});
+		expect((await db.select().from(assistantUsage))[0]?.requests).toBe(1);
+
+		// Monthly limit hit
+		env.ASSISTANT_MONTHLY_LIMIT = 1;
+		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 429
+		});
+		// Daily limit hit
+		env.ASSISTANT_MONTHLY_LIMIT = 10;
+		env.ASSISTANT_DAILY_LIMIT = 1;
+		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
+			ok: false,
+			status: 429
+		});
+	});
+
+	it('skips limits with own key and guards against unreadable or disallowed custom endpoints', async () => {
+		env.ASSISTANT_KEY_SECRET = 'geheim-genug-fuer-tests';
+		env.HOSTED = false;
+		await saveOwnKey(db, contextA, 'openai_compatible', '', {
+			apiBase: 'http://localhost:11434/v1',
+			model: 'llama3.2'
+		});
+		await setAssistantRole(db, contextA, 'read');
+		await recordConsent(db, ownerA);
+		env.ASSISTANT_MONTHLY_LIMIT = 0;
+
+		const ownSend = vi.fn(async (sent: CompletionRequest): Promise<Completion> => {
+			expect(sent.provider).toBe('openai_compatible');
+			expect(sent.apiBase).toBe('http://localhost:11434/v1');
+			expect(sent.model).toBe('llama3.2');
+			return {
+				ok: true,
+				text: '{"rows":[{"bookingDate":"2026-12-01","amount":"50,00","purpose":"Miete"}],"warnings":[]}',
+				calls: [],
+				raw: null
+			};
+		});
+		expect(
+			await extractDocument(
+				db,
+				ownerA,
+				{ mode: 'bank_statement', text: '01.12.2026 Miete 50,00', attachments: [] },
+				{ send: ownSend }
+			)
+		).toMatchObject({
+			ok: true,
+			mode: 'bank_statement',
+			data: { rows: [{ bookingDate: '2026-12-01', amount: 5000 }] }
+		});
+
+		env.HOSTED = true;
+		expect(await extractDocument(db, ownerA, req, { send: ownSend })).toMatchObject({
+			ok: false,
+			status: 502
+		});
+	});
+});
