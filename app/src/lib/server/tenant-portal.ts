@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, inArray, isNull, or, gt } from 'drizzle-orm'
 import { formatDate, today, type IsoDate } from '../dates';
 import { storedMimeType } from '../domain/documents';
 import { periodLabel } from '../domain/statement';
+import type { DamageCategory, DamageUrgency } from '../domain/damage-triage';
 import {
 	damageNote,
 	MAX_OPEN_DAMAGE_REPORTS,
@@ -54,6 +55,9 @@ export type DamageReportInput = {
 	description: string;
 	reporter: string;
 	phone: string | null;
+	category?: DamageCategory | null;
+	urgency?: DamageUrgency | null;
+	checks?: readonly string[];
 	photos: PortalPhoto[];
 };
 
@@ -494,7 +498,10 @@ export async function reportDamage(
 				description: input.description,
 				reporter: input.reporter,
 				phone: input.phone,
-				reportedOn: formatDate(day)
+				reportedOn: formatDate(day),
+				category: input.category,
+				urgency: input.urgency,
+				checks: input.checks
 			}),
 			reportedByTenant: true
 		}),

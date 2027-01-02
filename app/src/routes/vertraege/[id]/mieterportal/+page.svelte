@@ -171,11 +171,31 @@
 	{/if}
 </div>
 
+{#if form && 'notified' in form && form.notified}
+	<Alert tone="success">
+		<p>Die Mieterseite wurde per E-Mail über die Aktualisierung informiert.</p>
+	</Alert>
+{:else if form && 'notifyFailed' in form && form.notifyFailed}
+	<Alert tone="warning">
+		<p>
+			Die Änderung wurde gespeichert, aber die E-Mail-Benachrichtigung konnte nicht gesendet werden.
+		</p>
+	</Alert>
+{:else if form && 'notifySkipped' in form && form.notifySkipped}
+	<Alert tone="warning">
+		<p>
+			Die Änderung wurde gespeichert. Eine E-Mail konnte nicht gesendet werden (kein aktiver Link,
+			keine E-Mail-Adresse oder kein Versandweg).
+		</p>
+	</Alert>
+{/if}
+
 {#if data.statements.length}
 	<Statements
 		statements={data.statements}
 		expired={!!expiryNotice}
 		{viewer}
+		canNotifyTenant={data.canNotifyTenant}
 		{form}
 		{statementQuery}
 	/>
@@ -276,7 +296,7 @@
 	<ul class="plain">
 		{#each data.documents as document (document.id)}
 			<li>
-				<form method="POST" action="?/share" use:enhance>
+				<form method="POST" action="?/share" use:enhance class="share-form">
 					<input type="hidden" name="documentId" value={document.id} />
 					<input type="hidden" name="shared" value={document.shared ? '0' : '1'} />
 					<button
@@ -287,11 +307,19 @@
 						aria-label="{document.name} im Mieterportal zeigen"
 						>{document.shared ? '✓' : '○'}</button
 					>
+					<span>{document.name}</span>
+					<span class="muted small"
+						>{formatDate(dayOf(document.createdAt))}{document.fromTenant
+							? ' · vom Mieter'
+							: ''}</span
+					>
+					{#if !document.shared && !viewer && data.canNotifyTenant && !expiryNotice}
+						<label class="notify small">
+							<input type="checkbox" name="notifyTenant" value="1" />
+							Mieter per E-Mail über neue Freigabe informieren
+						</label>
+					{/if}
 				</form>
-				<span>{document.name}</span>
-				<span class="muted small"
-					>{formatDate(dayOf(document.createdAt))}{document.fromTenant ? ' · vom Mieter' : ''}</span
-				>
 			</li>
 		{/each}
 	</ul>
@@ -333,6 +361,18 @@
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0.35rem 0;
+	}
+	.share-form {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.notify {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		cursor: pointer;
 	}
 	.actions {
 		display: flex;

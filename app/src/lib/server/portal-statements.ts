@@ -1,9 +1,26 @@
-import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	exists,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	sql
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { IsoDate } from '../dates';
 import { periodLabel, type LeaseStatement } from '../domain/statement';
-import { inquiryLabels, MAX_OPEN_INQUIRIES, portalLinkStatus } from '../domain/tenant-portal';
-import type { StatementInquiryInput } from '../forms/tenant-portal';
+import {
+	inquiryLabels,
+	MAX_INQUIRY_MESSAGES,
+	MAX_OPEN_INQUIRIES,
+	portalLinkStatus
+} from '../domain/tenant-portal';
+import type { InquiryFollowUpInput, StatementInquiryInput } from '../forms/tenant-portal';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch, selectInChunks } from './db/batch';
@@ -12,15 +29,29 @@ import {
 	leases,
 	operatingCostStatements as statements,
 	statementInquiries as inquiries,
+	statementInquiryMessages as inquiryMessages,
 	statementReceiptShares as shares,
 	statementResults as results,
-	tenantPortals
+	tenantPortals,
+	users,
+	type InquiryMessageSender
 } from './db/schema';
 import { documentItemIds, linkedToItem, receiptLinks } from './document-cost-items';
 import { openDocument } from './documents';
 import { statementClaim } from './statements';
 import { assertQuota } from './quotas';
 import type { PortalAccess } from './tenant-portal';
+
+/** A single reply or follow-up message in a statement inquiry conversation thread. */
+export type InquiryMessage = {
+	id: string;
+	sender: InquiryMessageSender;
+	authorName: string;
+	body: string;
+	createdAt: Date;
+};
+
+const messageInsertOrder = sql`"statement_inquiry_messages"."rowid"`;
 
 function delivered(accountId: string) {
 	return and(
@@ -218,8 +249,8 @@ function sharedReceipts(db: Database, accountId: string, resultIds: string[], do
 		.orderBy(asc(documents.name));
 }
 
-function messages(db: Database, accountId: string, resultIds: string[]) {
-	return selectInChunks(resultIds, (ids) =>
+async function messages(db: Database, accountId: string, resultIds: string[]) {
+	const rows = await selectInChunks(resultIds, (ids) =>
 		db
 			.select({
 				id: inquiries.id,
@@ -236,6 +267,50 @@ function messages(db: Database, accountId: string, resultIds: string[]) {
 			.where(and(eq(inquiries.accountId, accountId), inArray(inquiries.resultId, ids)))
 			.orderBy(desc(inquiries.createdAt), asc(inquiries.id))
 	);
+	const inquiryIds = rows.map((row) => row.id);
+	const threadRows = await selectInChunks(inquiryIds, (ids) =>
+		db
+			.select({
+				id: inquiryMessages.id,
+				inquiryId: inquiryMessages.inquiryId,
+				sender: inquiryMessages.sender,
+				authorName: inquiryMessages.authorName,
+				body: inquiryMessages.body,
+				createdAt: inquiryMessages.createdAt
+			})
+			.from(inquiryMessages)
+			.where(and(eq(inquiryMessages.accountId, accountId), inArray(inquiryMessages.inquiryId, ids)))
+			.orderBy(asc(inquiryMessages.createdAt), asc(messageInsertOrder))
+	);
+	const byInquiry = new Map<string, InquiryMessage[]>();
+	for (const { inquiryId, ...message } of threadRows) {
+		const list = byInquiry.get(inquiryId);
+		if (list) list.push(message);
+		else byInquiry.set(inquiryId, [message]);
+	}
+	return rows.map((entry) => {
+		const persisted = byInquiry.get(entry.id) ?? [];
+		// Legacy single-reply rows created before 0117 have no message rows yet.
+		const thread: InquiryMessage[] =
+			persisted.length > 0
+				? persisted
+				: entry.reply !== null && entry.repliedAt !== null
+					? [
+							{
+								id: `${entry.id}:legacy-reply`,
+								sender: 'landlord',
+								authorName: 'Vermieter',
+								body: entry.reply,
+								createdAt: entry.repliedAt
+							}
+						]
+					: [];
+		return {
+			...entry,
+			messages: thread,
+			canFollowUp: 1 + thread.length < MAX_INQUIRY_MESSAGES - 1
+		};
+	});
 }
 
 /** Tenant view. No file names or ids of documents awaiting release leave the server. */
@@ -425,7 +500,90 @@ export async function submitStatementInquiry(
 	return { id };
 }
 
-/** Only the first reply wins, even with two managers answering in parallel. */
+/** Display name for a landlord reply without ever exposing a user's login email to tenants. */
+async function landlordAuthorName(db: Database, userId: string | null): Promise<string> {
+	if (!userId) return 'Vermieter';
+	const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+	return user?.name?.trim() || 'Vermieter';
+}
+
+/** Appends a tenant follow-up message to an existing inquiry and reopens it for the landlord. */
+export async function submitInquiryFollowUp(
+	db: Database,
+	{ accountId, lease }: PortalAccess,
+	resultId: string,
+	input: InquiryFollowUpInput
+): Promise<{ id: string } | 'missing' | 'thread-full'> {
+	const [result] = await deliveredResults(db, accountId, lease.id, resultId);
+	if (!result) return 'missing';
+	const [entry] = await db
+		.select({
+			id: inquiries.id,
+			kind: inquiries.kind,
+			reply: inquiries.reply,
+			repliedAt: inquiries.repliedAt
+		})
+		.from(inquiries)
+		.where(
+			and(
+				eq(inquiries.accountId, accountId),
+				eq(inquiries.resultId, resultId),
+				eq(inquiries.id, input.inquiryId)
+			)
+		);
+	if (!entry) return 'missing';
+	const [existingCount] = await db
+		.select({ value: count() })
+		.from(inquiryMessages)
+		.where(and(eq(inquiryMessages.accountId, accountId), eq(inquiryMessages.inquiryId, entry.id)));
+	const needsLegacyBackfill =
+		existingCount.value === 0 && entry.reply !== null && entry.repliedAt !== null;
+	const currentThreadLength = existingCount.value + (needsLegacyBackfill ? 1 : 0);
+	// Reserve the final slot so the landlord can always post a closing reply.
+	if (1 + currentThreadLength >= MAX_INQUIRY_MESSAGES - 1) return 'thread-full';
+	await assertQuota(db, accountId, 'statementInquiryMessages', needsLegacyBackfill ? 2 : 1);
+	const now = new Date();
+	const id = crypto.randomUUID();
+	await runBatch(db, [
+		...(needsLegacyBackfill
+			? [
+					db.insert(inquiryMessages).values({
+						accountId,
+						inquiryId: entry.id,
+						sender: 'landlord',
+						authorName: 'Vermieter',
+						body: entry.reply!,
+						createdAt: entry.repliedAt!
+					})
+				]
+			: []),
+		db.insert(inquiryMessages).values({
+			id,
+			accountId,
+			inquiryId: entry.id,
+			sender: 'tenant',
+			authorName: input.reporter,
+			body: input.message,
+			createdAt: now
+		}),
+		// Keep `reply` intact for backwards compatibility; clear `repliedAt` so it reopens under Aufgaben.
+		db
+			.update(inquiries)
+			.set({ repliedAt: null })
+			.where(and(eq(inquiries.accountId, accountId), eq(inquiries.id, entry.id))),
+		auditEntry(
+			db,
+			{ accountId, userId: null },
+			'statement_inquiry',
+			entry.id,
+			'update',
+			`Nachfrage zu ${inquiryLabels[entry.kind]} zur Abrechnung ${result.label} über das Mieterportal eingegangen`
+		)
+	]);
+	return { id };
+}
+
+/** Only the first reply per open turn wins, even with two managers answering in parallel. */
 export async function replyToInquiry(
 	db: Database,
 	context: AuditContext,
@@ -439,9 +597,10 @@ export async function replyToInquiry(
 		.from(results)
 		.innerJoin(statements, eq(statements.id, results.statementId))
 		.where(deliveredToLease(accountId, leaseId));
+	const now = new Date();
 	const [answered] = await db
 		.update(inquiries)
-		.set({ reply, repliedAt: new Date() })
+		.set({ reply, repliedAt: now })
 		.where(
 			and(
 				eq(inquiries.accountId, accountId),
@@ -452,14 +611,25 @@ export async function replyToInquiry(
 		)
 		.returning({ id: inquiries.id });
 	if (!answered) return false;
-	await auditEntry(
-		db,
-		context,
-		'statement_inquiry',
-		inquiryId,
-		'update',
-		'Anliegen zur Abrechnung im Mieterportal beantwortet'
-	);
+	const authorName = await landlordAuthorName(db, context.userId);
+	await runBatch(db, [
+		db.insert(inquiryMessages).values({
+			accountId,
+			inquiryId,
+			sender: 'landlord',
+			authorName,
+			body: reply,
+			createdAt: now
+		}),
+		auditEntry(
+			db,
+			context,
+			'statement_inquiry',
+			inquiryId,
+			'update',
+			'Anliegen zur Abrechnung im Mieterportal beantwortet'
+		)
+	]);
 	return true;
 }
 

@@ -121,7 +121,7 @@ Mit `get_account_settings` liest du den Absender und die persönlichen Einstellu
 - [Übergabeprotokolle](#ubergabeprotokolle) zum Einzug oder Auszug mit Fotos und Zählerständen anlegen, bearbeiten und löschen,
 - Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
-- den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
+- den Link zum Mieterportal erstellen, Dokumente und Belege dort freigeben, Anliegen im Nachrichtenverlauf beantworten (`inquiries[].messages`, ohne E-Mail-Versand) und gemeldete Zählerstände übernehmen,
 - Dokumente hochladen, lesen, zuordnen und löschen.
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).

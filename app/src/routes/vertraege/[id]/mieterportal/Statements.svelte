@@ -16,12 +16,14 @@
 		statements,
 		expired,
 		viewer,
+		canNotifyTenant,
 		form,
 		statementQuery
 	}: {
 		statements: PageProps['data']['statements'];
 		expired: boolean;
 		viewer: boolean;
+		canNotifyTenant: boolean;
 		form: PageProps['form'];
 		statementQuery: string;
 	} = $props();
@@ -112,10 +114,16 @@
 						{#if viewer}
 							<Badge>{receipt.shared ? 'freigegeben' : 'privat'}</Badge>
 						{:else}
-							<form method="POST" action="?/receipt{statementQuery}" use:enhance>
+							<form method="POST" action="?/receipt{statementQuery}" use:enhance class="share-form">
 								<input type="hidden" name="resultId" value={statement.id} />
 								<input type="hidden" name="documentId" value={receipt.id} />
 								<input type="hidden" name="shared" value={receipt.shared ? '0' : '1'} />
+								{#if !receipt.shared && canNotifyTenant && !expired}
+									<label class="notify small">
+										<input type="checkbox" name="notifyTenant" value="1" />
+										Mieter per E-Mail über neue Freigabe informieren
+									</label>
+								{/if}
 								<button
 									type="submit"
 									class="secondary small"
@@ -149,18 +157,34 @@
 					</div>
 				{/if}
 				<p class="message">{entry.message}</p>
+				{#each entry.messages as msg (msg.id)}
+					<div class={['thread-message', msg.sender === 'landlord' && 'landlord']}>
+						<div class="muted small">
+							<strong
+								>{msg.sender === 'landlord'
+									? `Antwort (${msg.authorName})`
+									: `Nachfrage (${msg.authorName})`}</strong
+							>
+							· {formatDateTime(msg.createdAt)}
+						</div>
+						<p class="message">{msg.body}</p>
+					</div>
+				{/each}
 				{#if form && 'inquiryId' in form && form.inquiryId === entry.id}
 					<p class="error" role="alert">{form.replyError}</p>
 				{/if}
-				{#if entry.repliedAt}
-					<div class="muted small">Antwort vom {formatDateTime(entry.repliedAt)}</div>
-					<p class="message">{entry.reply}</p>
-				{:else if !viewer}
+				{#if !entry.repliedAt && !viewer}
 					<form method="POST" action="?/reply{statementQuery}" use:enhance>
 						<input type="hidden" name="inquiryId" value={entry.id} />
 						<Field label="Antwort im Mieterportal">
 							<textarea name="reply" rows="3" required maxlength="2000"></textarea>
 						</Field>
+						{#if canNotifyTenant && !expired}
+							<label class="notify small">
+								<input type="checkbox" name="notifyTenant" value="1" />
+								Mieter per E-Mail über neue Nachricht informieren
+							</label>
+						{/if}
 						<button type="submit" class="small">
 							{expired ? 'Antwort im Portal speichern' : 'Antwort veröffentlichen'}
 						</button>
@@ -195,6 +219,23 @@
 		align-items: center;
 		gap: 0.5rem;
 	}
+	.share-form {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.5rem 0.75rem;
+	}
+	.notify {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin-top: 0.5rem;
+		cursor: pointer;
+	}
+	.share-form .notify {
+		margin-top: 0;
+	}
 	ul {
 		padding: 0;
 		margin: 0;
@@ -206,6 +247,16 @@
 	}
 	.message {
 		white-space: pre-wrap;
+		margin: 0.35rem 0 0;
+	}
+	.thread-message {
+		margin-top: 0.6rem;
+		padding: 0.6rem 0.85rem;
+		border-left: 3px solid var(--color-border);
+		background: var(--color-subtle);
+	}
+	.thread-message.landlord {
+		border-left-color: var(--color-text);
 	}
 	section button {
 		margin-top: 0.75rem;

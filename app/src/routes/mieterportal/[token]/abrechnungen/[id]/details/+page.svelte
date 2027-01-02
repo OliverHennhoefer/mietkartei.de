@@ -15,8 +15,23 @@
 	const statement = $derived(data.statement);
 	const portal = $derived(portalPath(page.params.token!));
 	const base = $derived(`${portal}/abrechnungen/${page.params.id}`);
-	const errors = $derived<Partial<Record<string, string>>>(form?.errors ?? {});
-	let selected = $derived(form?.values.itemId ?? page.url.searchParams.get('position') ?? '');
+	const isFollowUpForm = $derived(Boolean(form && 'followUp' in form && form.followUp));
+	const errors = $derived<Partial<Record<string, string>>>(
+		!isFollowUpForm ? (form?.errors ?? {}) : {}
+	);
+	const newValues = $derived<Partial<Record<string, string>>>(
+		!isFollowUpForm ? (form?.values ?? {}) : {}
+	);
+	const followUpErrors = $derived<Partial<Record<string, string>>>(
+		isFollowUpForm ? (form?.errors ?? {}) : {}
+	);
+	const followUpInquiryId = $derived(
+		isFollowUpForm && form && 'inquiryId' in form ? form.inquiryId : undefined
+	);
+	const followUpValues = $derived<Partial<Record<string, string>>>(
+		isFollowUpForm ? (form?.values ?? {}) : {}
+	);
+	let selected = $derived(newValues.itemId ?? page.url.searchParams.get('position') ?? '');
 	const history = $derived(statement.inquiries);
 
 	let sending = $state(false);
@@ -132,7 +147,7 @@
 		<Field label="Art des Anliegens" error={errors.kind}>
 			<select name="kind" required>
 				{#each Object.entries(inquiryLabels) as [kind, label] (kind)}
-					<option value={kind} selected={form?.values.kind === kind}>{label}</option>
+					<option value={kind} selected={newValues.kind === kind}>{label}</option>
 				{/each}
 			</select>
 		</Field>
@@ -142,12 +157,12 @@
 				required
 				maxlength="100"
 				autocomplete="name"
-				defaultValue={form?.values.reporter ?? ''}
+				defaultValue={newValues.reporter ?? ''}
 			/>
 		</Field>
 		<Field label="Ihre Nachricht" error={errors.message}>
 			<textarea name="message" rows="4" required maxlength="2000"
-				>{form?.values.message ?? ''}</textarea
+				>{newValues.message ?? ''}</textarea
 			>
 		</Field>
 		<div class="muted small">
@@ -169,7 +184,7 @@
 		{/if}
 		<div class="card">
 			{#each history as entry (entry.id)}
-				<section>
+				<section id="anliegen-{entry.id}">
 					<div class="row">
 						<strong
 							>{inquiryLabels[entry.kind]} · {statement.lines.find(
@@ -182,11 +197,65 @@
 					</div>
 					<div class="small muted">{entry.reporter} · {formatDateTime(entry.createdAt)}</div>
 					<p class="message">{entry.message}</p>
-					{#if entry.repliedAt}
-						<div class="reply">
-							<strong>Antwort des Vermieters</strong> · {formatDateTime(entry.repliedAt)}
-							<p class="message">{entry.reply}</p>
+					{#each entry.messages as msg (msg.id)}
+						<div class={['reply', msg.sender === 'landlord' && 'landlord']}>
+							<strong
+								>{msg.sender === 'landlord'
+									? `Antwort (${msg.authorName})`
+									: `Nachfrage (${msg.authorName})`}</strong
+							>
+							· {formatDateTime(msg.createdAt)}
+							<p class="message">{msg.body}</p>
 						</div>
+					{/each}
+					{#if data.sentFollowUp === entry.id}
+						<Alert tone="success">
+							<p>Ihre Nachricht wurde diesem Verlauf hinzugefügt.</p>
+						</Alert>
+					{/if}
+					{#if entry.canFollowUp}
+						<details class="followup" open={followUpInquiryId === entry.id ? true : undefined}>
+							<summary class="small">Rückfrage oder Antwort ergänzen</summary>
+							<form
+								method="POST"
+								action="{base}/details#anliegen-{entry.id}"
+								{@attach enhance(send)}
+							>
+								<input type="hidden" name="inquiryId" value={entry.id} />
+								<Field
+									label="Ihr Name"
+									error={followUpInquiryId === entry.id ? followUpErrors.reporter : undefined}
+								>
+									<input
+										name="reporter"
+										required
+										maxlength="100"
+										autocomplete="name"
+										defaultValue={followUpInquiryId === entry.id
+											? (followUpValues.reporter ?? '')
+											: ''}
+									/>
+								</Field>
+								<Field
+									label="Ihre Nachricht"
+									error={followUpInquiryId === entry.id ? followUpErrors.message : undefined}
+								>
+									<textarea name="message" rows="3" required maxlength="2000"
+										>{followUpInquiryId === entry.id
+											? (followUpValues.message ?? '')
+											: ''}</textarea
+									>
+								</Field>
+								<div class="form-actions">
+									<button type="submit" class="small" disabled={sending}>Nachricht senden</button>
+								</div>
+							</form>
+						</details>
+					{:else}
+						<p class="small muted">
+							Die maximale Anzahl an Nachrichten in diesem Verlauf ist erreicht. Bei weiteren Fragen
+							wenden Sie sich bitte direkt an den Vermieter.
+						</p>
 					{/if}
 				</section>
 			{/each}
@@ -239,7 +308,19 @@
 		background: var(--color-subtle);
 		border-left: 3px solid var(--color-border);
 	}
-	h2 {
+	.reply.landlord {
+		border-left-color: var(--color-text);
+	}
+	.followup {
+		margin-top: 0.75rem;
+	}
+	.followup summary {
+		cursor: pointer;
+		font-weight: 500;
+		margin-bottom: 0.5rem;
+	}
+	h2,
+	section[id] {
 		scroll-margin-top: 1rem;
 	}
 	select {

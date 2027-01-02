@@ -8,6 +8,13 @@
 	import { dayOf, formatDate } from '#lib/dates.ts';
 	import { formatFileSize } from '#lib/domain/documents.ts';
 	import Consumption from './Consumption.svelte';
+	import {
+		damageCategoryById,
+		damageCategoryDefinitions,
+		damageUrgencies,
+		damageUrgencyLabels,
+		type DamageCategory
+	} from '#lib/domain/damage-triage.ts';
 	import { MAX_DAMAGE_PHOTOS } from '#lib/domain/tenant-portal.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -32,6 +39,15 @@
 		(damageForm && 'values' in damageForm ? damageForm.values : undefined) ?? {}
 	);
 	const base = $derived(`/mieterportal/${page.params.token}`);
+
+	let selectedCategory = $derived(damageValues.category ?? '');
+	let selectedUrgency = $derived(damageValues.urgency || 'normal');
+	const checkedDefaults = $derived(new Set((damageValues.checks ?? '').split(',').filter(Boolean)));
+	const activeCategory = $derived(
+		selectedCategory && selectedCategory in damageCategoryById
+			? damageCategoryById[selectedCategory as DamageCategory]
+			: undefined
+	);
 
 	// All photos go in one request, which the server accepts up to 12 MB; checked here so that a
 	// tenant sees a message instead of an error page. The server checks the same budget.
@@ -240,6 +256,66 @@
 				({ update }) =>
 					update({ reset: true })}
 		>
+			<Field label="Schadenskategorie (optional)" error={damageErrors?.category}>
+				<select name="category" bind:value={selectedCategory}>
+					<option value="">Bitte wählen</option>
+					{#each damageCategoryDefinitions as category (category.id)}
+						<option value={category.id}>{category.label}</option>
+					{/each}
+				</select>
+			</Field>
+			<Field label="Dringlichkeit" error={damageErrors?.urgency}>
+				<select name="urgency" bind:value={selectedUrgency}>
+					{#each damageUrgencies as urgency (urgency)}
+						<option value={urgency}>{damageUrgencyLabels[urgency]}</option>
+					{/each}
+				</select>
+			</Field>
+			{#if selectedUrgency === 'emergency'}
+				<div class="form-wide">
+					<Alert tone="warning">
+						<p>
+							Bitte rufen Sie bei einem akuten Notfall (z. B. Wasserrohrbruch, Gasgeruch oder
+							Stromausfall) sofort den Vermieter oder den Notdienst an.
+						</p>
+					</Alert>
+				</div>
+			{/if}
+			{#if activeCategory}
+				<fieldset class="triage form-wide">
+					<legend>Vorab-Check: {activeCategory.label}</legend>
+					<p class="muted small">
+						Kurze Prüfung vorab hilft bei der schnelleren Einschätzung (freiwillig):
+					</p>
+					{#each activeCategory.checks as check (check.id)}
+						<label class="triage-item">
+							<input
+								type="checkbox"
+								name="checks"
+								value={check.id}
+								checked={checkedDefaults.has(check.id)}
+							/>
+							<span>{check.label}</span>
+						</label>
+					{/each}
+					{#if activeCategory.emergencyHint}
+						<p class="muted small triage-hint">{activeCategory.emergencyHint}</p>
+					{/if}
+				</fieldset>
+			{/if}
+			<noscript class="form-wide">
+				{#each damageCategoryDefinitions as category (category.id)}
+					<fieldset class="triage">
+						<legend>Vorab-Check: {category.label} (optional)</legend>
+						{#each category.checks as check (check.id)}
+							<label class="triage-item">
+								<input type="checkbox" name="checks" value={check.id} />
+								<span>{check.label}</span>
+							</label>
+						{/each}
+					</fieldset>
+				{/each}
+			</noscript>
 			<Field label="Was ist kaputt?" error={damageErrors?.title}>
 				<input
 					name="title"
@@ -324,6 +400,27 @@
 	}
 	.list li + li {
 		border-top: 1px solid var(--color-border);
+	}
+	.triage {
+		border: 1px solid var(--color-border);
+		border-radius: 0.5rem;
+		padding: 0.75rem 1rem;
+		margin: 0;
+		background: var(--color-subtle);
+	}
+	.triage legend {
+		font-weight: 600;
+		padding: 0 0.35rem;
+	}
+	.triage-item {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0.35rem 0;
+		cursor: pointer;
+	}
+	.triage-hint {
+		margin: 0.5rem 0 0;
 	}
 	.notice p {
 		font-size: 0.9rem;

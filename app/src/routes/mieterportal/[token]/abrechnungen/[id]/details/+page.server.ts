@@ -1,7 +1,11 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { portalPath } from '#lib/domain/tenant-portal.ts';
-import { parseStatementInquiry } from '#lib/forms/tenant-portal.ts';
-import { portalStatementDetails, submitStatementInquiry } from '#lib/server/portal-statements.ts';
+import { parseInquiryFollowUp, parseStatementInquiry } from '#lib/forms/tenant-portal.ts';
+import {
+	portalStatementDetails,
+	submitInquiryFollowUp,
+	submitStatementInquiry
+} from '#lib/server/portal-statements.ts';
 import { openPortal } from '#lib/server/tenant-portal.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -11,14 +15,48 @@ export const load: PageServerLoad = async ({ locals, params, setHeaders, url }) 
 	const statement = access && (await portalStatementDetails(locals.db, access, params.id));
 	if (!statement) error(404, 'Diese Abrechnung ist nicht verfügbar.');
 	const sent = url.searchParams.get('eingang');
-	return { statement, sent: statement.inquiries.find((entry) => entry.id === sent)?.id };
+	const followUp = url.searchParams.get('nachfrage');
+	return {
+		statement,
+		sent: statement.inquiries.find((entry) => entry.id === sent)?.id,
+		sentFollowUp: statement.inquiries.find((entry) => entry.id === followUp)?.id
+	};
 };
 
 export const actions: Actions = {
 	default: async ({ locals, params, request }) => {
 		const access = await openPortal(locals.db, params.token);
 		if (!access) error(404, 'Dieser Link gilt nicht mehr.');
-		const parsed = parseStatementInquiry(await request.formData());
+		const formData = await request.formData();
+		if (formData.has('inquiryId')) {
+			const parsed = parseInquiryFollowUp(formData);
+			if (!parsed.ok) {
+				return fail(400, {
+					followUp: true as const,
+					inquiryId: parsed.values.inquiryId,
+					errors: parsed.errors,
+					values: parsed.values
+				});
+			}
+			const result = await submitInquiryFollowUp(locals.db, access, params.id, parsed.data);
+			if (result === 'missing') error(404, 'Dieses Anliegen ist nicht verfügbar.');
+			if (result === 'thread-full') {
+				return fail(429, {
+					followUp: true as const,
+					inquiryId: parsed.data.inquiryId,
+					errors: {
+						message:
+							'Die maximale Anzahl an Nachrichten in diesem Verlauf ist erreicht. Bitte wenden Sie sich direkt an den Vermieter.'
+					},
+					values: parsed.data
+				});
+			}
+			redirect(
+				303,
+				`${portalPath(params.token)}/abrechnungen/${params.id}/details?nachfrage=${parsed.data.inquiryId}#anliegen-${parsed.data.inquiryId}`
+			);
+		}
+		const parsed = parseStatementInquiry(formData);
 		if (!parsed.ok) return fail(400, { errors: parsed.errors, values: parsed.values });
 		const result = await submitStatementInquiry(locals.db, access, params.id, parsed.data);
 		if (result === 'missing') error(404, 'Diese Abrechnung ist nicht verfügbar.');

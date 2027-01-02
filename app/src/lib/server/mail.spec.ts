@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { outbox } from './db/schema';
-import { sendMail, sendMailInBackground } from './mail';
+import { mailConfigured, sendMail, sendMailInBackground } from './mail';
 import { testDatabase } from './testing';
 
 const env = vi.hoisted(() => ({
@@ -14,11 +14,26 @@ const mail = { to: 'a@example.org', subject: 'Betreff', text: 'Hallo' };
 
 beforeEach(() => {
 	env.MAIL_TRANSPORT = 'outbox';
+	env.MAIL_API_KEY = 're_unit';
 });
 
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
+});
+
+describe('mailConfigured', () => {
+	it('reports deliverable transports only', () => {
+		env.MAIL_TRANSPORT = 'outbox';
+		expect(mailConfigured()).toBe(true);
+		env.MAIL_TRANSPORT = 'resend';
+		env.MAIL_API_KEY = 're_unit';
+		expect(mailConfigured()).toBe(true);
+		env.MAIL_API_KEY = '';
+		expect(mailConfigured()).toBe(false);
+		env.MAIL_TRANSPORT = 'console';
+		expect(mailConfigured()).toBe(false);
+	});
 });
 
 describe('sendMail', () => {

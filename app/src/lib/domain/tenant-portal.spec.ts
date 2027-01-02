@@ -42,6 +42,19 @@ describe('tenant portal rules', () => {
 				reportedOn: '27.11.2026'
 			})
 		).toBe('Tür klemmt\n\nGemeldet über das Mieterportal von Lena am 27.11.2026.');
+		expect(
+			damageNote({
+				description: 'Heizkörper bleibt kalt',
+				reporter: 'Lena',
+				phone: '0170 111222',
+				reportedOn: '27.11.2026',
+				category: 'heating',
+				urgency: 'urgent',
+				checks: ['thermostat', 'all_radiators']
+			})
+		).toBe(
+			'Kategorie: Heizung & Warmwasser\nDringlichkeit: Dringend\nVorab-Check:\n- [x] Thermostat voll aufgedreht?\n- [ ] Heizkörper entlüftet?\n- [x] Betrifft es alle Heizkörper?\n\nHeizkörper bleibt kalt\n\nGemeldet über das Mieterportal von Lena am 27.11.2026, Rückruf unter 0170 111222.'
+		);
 	});
 
 	it('draws a QR code as one path of square modules', () => {

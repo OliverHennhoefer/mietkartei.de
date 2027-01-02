@@ -14,6 +14,11 @@ export type Mail = {
 	replyTo?: string;
 };
 
+/** Whether outgoing mail is configured for delivery (Resend with API key, or outbox). */
+export function mailConfigured(): boolean {
+	return MAIL_TRANSPORT === 'outbox' || (MAIL_TRANSPORT === 'resend' && Boolean(MAIL_API_KEY));
+}
+
 export async function sendMail(db: Database, mail: Mail): Promise<void> {
 	switch (MAIL_TRANSPORT) {
 		case 'resend': {
