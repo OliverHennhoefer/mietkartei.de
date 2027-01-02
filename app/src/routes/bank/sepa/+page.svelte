@@ -283,10 +283,6 @@
 												<span class="muted small block">
 													Aus letztem Zahlungseingang – bitte prüfen
 												</span>
-											{:else if row.ibanSource === 'settlement'}
-												<span class="muted small block">
-													Aus Kautionsabrechnung – bitte prüfen
-												</span>
 											{/if}
 										</td>
 										<td class="number" data-label="Betrag (EUR)">

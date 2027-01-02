@@ -40,7 +40,7 @@ export type SepaAccountOption = {
 	bic: string | null;
 };
 
-export type SepaIbanSource = 'settlement' | 'last_payment' | null;
+export type SepaIbanSource = 'last_payment' | null;
 
 export type SepaPayoutCandidate = {
 	key: string;
@@ -196,9 +196,7 @@ export async function loadSepaContext(
 				id: depositSettlements.id,
 				leaseId: depositSettlements.leaseId,
 				date: depositSettlements.date,
-				payout: depositSettlements.payout,
-				paymentIban: depositSettlements.paymentIban,
-				paymentHolder: depositSettlements.paymentHolder
+				payout: depositSettlements.payout
 			})
 			.from(depositSettlements)
 			.where(and(eq(depositSettlements.accountId, accountId), gt(depositSettlements.payout, 0)))
@@ -290,14 +288,10 @@ export async function loadSepaContext(
 						row.date >= settlement.date)
 			);
 			if (alreadyConfirmed) continue;
-			const fallbackIban = ibanByLease.get(lease.id) ?? '';
-			const rawIban = settlement.paymentIban ?? fallbackIban;
-			const ibanSource: SepaIbanSource = settlement.paymentIban
-				? 'settlement'
-				: fallbackIban
-					? 'last_payment'
-					: null;
-			const recipientName = settlement.paymentHolder?.trim() || tenantNameOf(lease.tenants);
+			// depositSettlements.paymentIban / paymentHolder hold the landlord's receiving account for shortfall GiroCodes, not the tenant's IBAN.
+			const rawIban = ibanByLease.get(lease.id) ?? '';
+			const ibanSource: SepaIbanSource = rawIban ? 'last_payment' : null;
+			const recipientName = tenantNameOf(lease.tenants);
 			const targetIban = normalizeIban(rawIban);
 			const targetName = normalizePartyName(recipientName);
 			const bankMatch = outgoingBankTx.find((tx) => {

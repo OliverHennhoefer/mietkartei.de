@@ -334,8 +334,8 @@ describe('loadSepaContext', () => {
 			date: '2026-12-21',
 			payout: 30000,
 			remaining: 0,
-			paymentIban: 'DE02500105170137075030',
-			paymentHolder: 'Erika Zahler',
+			paymentIban: LANDLORD_IBAN,
+			paymentHolder: 'Anna Vermieter',
 			items: [],
 			letterText: 'Kaution'
 		});
@@ -351,8 +351,9 @@ describe('loadSepaContext', () => {
 		const secondDep = ctx.payouts.find(
 			(p) => p.kind === 'deposit_refund' && p.leaseId === secondLeaseId
 		)!;
-		expect(secondDep.ibanSource).toBe('settlement');
-		expect(secondDep.recipientName).toBe('Erika Zahler');
+		expect(secondDep.ibanSource).toBe('last_payment');
+		expect(secondDep.recipientIban.replace(/\s+/g, '')).toBe('DE93999999990000000001');
+		expect(secondDep.recipientName).toBe('Mieter');
 		expect(secondDep.payoutStatus).toBe('possibly_paid');
 		expect(secondDep.matchedBankDate).toBe('2026-12-22');
 
