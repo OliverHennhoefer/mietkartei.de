@@ -82,6 +82,58 @@ test('a guest can type the short link from the notice and book without an accoun
 	await guest.close();
 });
 
+test('a guest sees a slot conflict on a phone and can retry without retyping', async ({
+	page,
+	browser
+}) => {
+	const {
+		ids: [appointmentId]
+	} = await seedRows(page.request, 'appointments', [
+		{ title: 'Rauchmelderprüfung', bookingCode: 'B'.repeat(43) }
+	]);
+	const day = addDays(today(), 7);
+	await seedRows(page.request, 'appointmentSlots', [
+		{ appointmentId, startsAt: `${day}T09:00`, minutes: 15 },
+		{ appointmentId, startsAt: `${day}T09:15`, minutes: 15 }
+	]);
+	await page.goto(`/fristen/termine/${appointmentId}`);
+	const link = await page.getByLabel('Link zur Terminbuchung').inputValue();
+
+	const guest = await browser.newPage({
+		storageState: { cookies: [], origins: [] },
+		viewport: { width: 375, height: 720 }
+	});
+	await guest.goto(link);
+	await guest.getByText('09:00', { exact: true }).click();
+	await guest.getByLabel('Vorname').fill('Anna');
+	await guest.getByLabel('Nachname').fill('Weber');
+	await guest.getByLabel('E-Mail').fill('anna@example.org');
+	const slotId = await guest.getByRole('radio', { name: /09:00–09:15/ }).inputValue();
+
+	// Another household takes the selected slot while the form is open.
+	const other = await guest.request.post(guest.url(), {
+		headers: { origin: new URL(link).origin, accept: 'text/html' },
+		form: { slotId, firstName: 'Ben', lastName: 'Klein', phone: '0170 12345' },
+		maxRedirects: 0
+	});
+	expect(other.status()).toBe(303);
+	await guest.getByRole('button', { name: /09:00.*buchen$/ }).click();
+	await expect(guest.getByRole('alert')).toContainText('inzwischen vergeben');
+	await expect(guest.getByRole('alert')).toBeInViewport({ ratio: 1 });
+	await expect(guest.getByRole('radio', { name: /09:00–09:15/ })).toBeDisabled();
+	await expect(guest.getByLabel('E-Mail')).toHaveValue('anna@example.org');
+	await guest.getByText('09:15', { exact: true }).click();
+	await guest.getByRole('button', { name: /09:15.*buchen$/ }).click();
+	await expect(guest.getByRole('heading', { name: 'Termin gebucht' })).toBeVisible();
+	await guest.close();
+
+	await page.reload();
+	await expect(page.getByLabel('Link zur Terminbuchung')).toHaveValue(link);
+	await expect(page.locator('.slot-day > summary')).toContainText('2 Buchungen');
+	await expect(page.getByText('Ben Klein')).toBeVisible();
+	await expect(page.getByText('Anna Weber')).toBeVisible();
+});
+
 test('existing notices work until the last slot ends and expired links stay inactive', async ({
 	page,
 	browser

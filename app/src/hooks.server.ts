@@ -192,6 +192,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 					}
 				);
 			}
+			if (event.route.id === '/termin/[code]') {
+				console.info('[appointment_booking] rejected', 'rate_limit');
+			}
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}
