@@ -774,7 +774,7 @@ describe('createDraft workflows', () => {
 				db,
 				ownerA,
 				{ kind: 'monthly_briefing', month: '2026-03' },
-				{ send: vi.fn(async () => ({ ok: false, status: 502, error: 'Fehler' })) }
+				{ send: vi.fn(async () => ({ ok: false as const, status: 502, error: 'Fehler' })) }
 			)
 		).toEqual({ ok: false, status: 502, error: 'Fehler' });
 
