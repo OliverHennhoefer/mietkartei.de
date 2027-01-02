@@ -164,6 +164,7 @@ describe('POST /api/jobs', () => {
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
 			purgedFeedbackSends: 0,
+			indexedDocuments: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0,
 			checkedUpdates: 0
@@ -177,6 +178,7 @@ describe('POST /api/jobs', () => {
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
 			purgedFeedbackSends: 1,
+			indexedDocuments: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0,
 			checkedUpdates: 0
@@ -189,6 +191,7 @@ describe('POST /api/jobs', () => {
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
 			purgedFeedbackSends: 0,
+			indexedDocuments: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0,
 			checkedUpdates: 0
@@ -215,6 +218,7 @@ describe('POST /api/jobs', () => {
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
 			purgedFeedbackSends: 0,
+			indexedDocuments: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0,
 			checkedUpdates: 0,

@@ -1775,6 +1775,29 @@ export const documentCostItems = sqliteTable(
 	]
 );
 
+/** Extracted page text for full-text search across uploaded documents. Derived index, not exported. */
+export const documentTexts = sqliteTable(
+	'document_texts',
+	{
+		id: id(),
+		accountId: accountId(),
+		documentId: text('document_id')
+			.notNull()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		/** 1-indexed page number. */
+		page: integer('page').notNull(),
+		/** Normalized extracted text of the page. */
+		content: text('content').notNull(),
+		updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		uniqueIndex('document_texts_document_page_unique').on(table.documentId, table.page),
+		index('document_texts_account_id_idx').on(table.accountId, table.documentId)
+	]
+);
+
 /** One credential per account. The ciphertext is bound to the instance URL and account. */
 export const paperlessConnections = sqliteTable('paperless_connections', {
 	accountId: accountId().primaryKey(),

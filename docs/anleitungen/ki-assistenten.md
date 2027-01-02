@@ -453,3 +453,32 @@ Mit `get_datev_export` prüfst du Buchungen und übersprungene Umsätze eines Ze
 Die Steuerübersicht eines Objekts bekommst du unter `GET /api/v1/properties/{id}/tax/pdf?year=2025` oder als CSV unter `GET /api/v1/properties/{id}/tax/csv?year=2025`. Als Inhaber siehst du mit `get_tax_overview` auch die Eigentumsanteile. Das PDF für einen einzelnen Anteil (`coOwnerId`) kann die Steuernummer und DATEV-Nummern enthalten. Dafür brauchst du als Inhaber das Profil **Lesen und Konto verwalten** (`manage`).
 
 Das Belegpaket einer Betriebskostenabrechnung erhältst du über `GET /api/v1/statements/{id}/receipts`. Für das gesamte Steuerberaterpaket prüfst du als Inhaber zuerst mit `get_tax_package_review` die offenen Punkte. Für `GET /api/v1/tax-package/file?year=2025` brauchst du einen eigenen Exportschlüssel. Mit `includeOriginals=false` lässt du die Originalbelege weg.
+
+## Dokumentinhalte durchsuchen
+
+Mit `search_document_contents` oder `GET /api/v1/documents/search?query=…` durchsuchst du den indizierten Text deiner hochgeladenen Dokumente (etwa Mietverträge, Teilungserklärungen, ETV-Protokolle, Versicherungen und Rechnungen) direkt nach Begriffen oder Phrasen. Umlaute und Schreibweisen wie `ae`/`ä` oder `ss`/`ß` werden dabei berücksichtigt. Über optionale Filter (`propertyId`, `unitId`, `leaseId`, `tenantId`, `category`, `limit`) grenzt du die Treffer ein.
+
+Jeder Treffer liefert `documentId`, Dokumentname (`name`), Seitenzahl (`page`, ab 1 gezählt), Relevanzwert (`score`) und einen kurzen Textauszug (`excerpt`), sodass der Assistent seine Antwort mit Dokumentname und Seite belegen kann. Einzelne Seiten eines Dokuments liest du danach gezielt mit `get_document_text` oder `GET /api/v1/documents/{id}/text` (paginiert über `fromPage` und `maxPages`).
+
+Das Werkzeug steht über MCP, die REST-API und im eingebauten Hilfe-Assistenten (ab der Rolle **Leser**) zur Verfügung.
+
+## MCP-Prompts und MCP-Ressourcen
+
+Über MCP bietet mietkartei zusätzlich vorgefertigte Arbeitsabläufe (**Prompts**) und direkte Kontext-Schnappschüsse (**Ressourcen**) an:
+
+| Prompt | Optionale Angaben | Zweck |
+| --- | --- | --- |
+| `monatsabschluss` | `month` (`JJJJ-MM`) | Mieteingänge, Rückstände, offene Bankumsätze und anstehende Fristen prüfen |
+| `nebenkosten_pruefen` | `propertyId`, `year` | Abrechnungsentwurf vor Freigabe prüfen (Prüfhinweise, Vorjahr, Betriebskostenspiegel, fehlende Zahlungen, Adressen) |
+| `mieterwechsel_abwickeln` | `leaseId` | Checkliste für Aus- und Einzug (Übergabeprotokoll, Zählerstände, Kaution, Nachsendeadresse, Schlussabrechnung) |
+| `steuerjahr_pruefen` | `year` | Anlage V und Steuerberaterpaket prüfen (offene Bankumsätze, fehlende Belege, AfA/Zinsen, 10-Tage-Regel, § 82b EStDV) |
+| `rueckstand_pruefen` | `leaseId` | Rückstand und Mahnstand prüfen (zuerst offene Bankumsätze, dann Ratenpläne, Verzugszinsen und Rechtsgrundlagen) |
+
+Als Ressourcen stehen bereit:
+
+- `mietkartei://portfolio/summary`: kompakte Bestandsübersicht mit Objekten, Einheiten, aktiven Verträgen und offenen Mietrückständen des Kontos.
+- `mietkartei://deadlines/upcoming`: überfällige und in den nächsten 90 Tagen fällige Fristen mit Rechtsgrundlagen.
+- `mietkartei://laws/{code}/{section}`: amtlicher Wortlaut einzelner Paragraphen (z. B. `mietkartei://laws/bgb/556` oder `mietkartei://laws/heizkv/9a`).
+- `mietkartei://documents/{id}/text`: extrahierte Textseiten eines Dokuments aus deinem Konto.
+
+Alle Prompts und Ressourcen prüfen die Berechtigungen des Schlüssels und liefern ausschließlich Daten des eigenen Kontos.

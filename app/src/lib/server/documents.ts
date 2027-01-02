@@ -21,12 +21,14 @@ import {
 	documentLinkVersion,
 	linkedItemIds,
 	MAX_DOCUMENT_ITEMS,
-	storedMimeType
+	storedMimeType,
+	type ExtractedDocumentPage
 } from '../domain/documents';
 import { handoverSignatureCategoryValues, isHandoverSignatureCategory } from '../domain/handover';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database, ListPage } from './db';
 import { additionalLinks, documentItemIds, linkedToItem } from './document-cost-items';
+import { indexDocumentBytes } from './document-text';
 import { runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { isConflictError } from './db/errors';
@@ -215,6 +217,8 @@ export async function storeDocument(
 		/** Optional SHA-256 hex digest and JSON draft when stored via the receipt inbox. */
 		contentHash?: string | null;
 		receiptDraft?: string | null;
+		/** Optional client-extracted pages (e.g. from pdf-reader.ts) for higher PDF fidelity. */
+		extractedPages?: readonly ExtractedDocumentPage[];
 		/** The id of the new document, e.g. the requestId of an API call; a new UUID if left out. */
 		id?: string;
 	},
@@ -294,6 +298,7 @@ export async function storeDocument(
 			return { ok: false, reason: 'unknown-link' };
 		throw error;
 	}
+	await indexDocumentBytes(db, accountId, id, input.bytes, mimeType, input.extractedPages);
 	return { ok: true, id };
 }
 
