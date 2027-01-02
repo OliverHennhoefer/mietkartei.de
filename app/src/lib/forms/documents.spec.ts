@@ -189,5 +189,9 @@ describe('parseExtractedPages', () => {
 		expect(parseExtractedPages(formDataOf({ extractedPages: '{}' }))).toBeUndefined();
 		expect(parseExtractedPages(formDataOf({ extractedPages: '[]' }))).toBeUndefined();
 		expect(parseExtractedPages(formDataOf({ extractedPages: pdf() }))).toBeUndefined();
+		const overLimit = JSON.stringify(
+			Array.from({ length: 105 }, (_, i) => ({ page: i + 1, content: `S${i + 1}` }))
+		);
+		expect(parseExtractedPages(formDataOf({ extractedPages: overLimit }))).toHaveLength(100);
 	});
 });

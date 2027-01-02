@@ -20,6 +20,7 @@ import {
 	contextB,
 	integrityProblems,
 	memoryStorage,
+	seedLease,
 	seedTenant,
 	seedUnit,
 	testDatabase
@@ -200,6 +201,87 @@ describe('extractDocumentText', () => {
 	it('returns empty array for corrupt PDF data', () => {
 		expect(extractDocumentText(strToU8('%PDF-1.4\nnot-valid-pdf'), 'application/pdf')).toEqual([]);
 	});
+
+	it('handles complex PDF dicts, escapes, comments, CRLF streams, Contents arrays and edge cases', () => {
+		const stream1 = [
+			'% leading comment inside BT block',
+			'ABT ignored BT',
+			'% inline comment',
+			'(Line\\nBreak\\r\\t\\b\\f\\\\\\',
+			'Cont\\\r\nMore (nested (parens))) Tj',
+			'50 0 Td',
+			'[<4142> -200 (CD) 50 <454>] TJ',
+			'1 0 0 1 10 700 Tm (First) Tj',
+			'1 0 0 1 10 680 Tm (Second) Tj',
+			'1 0 0 1 10 680 Tm (SameLine) Tj',
+			'0 0 Td (NoMove) Tj',
+			'[(Unclosed) ?] TJ',
+			'ET',
+			'BT (Unclosed block missing end) Tj %unclosed'
+		].join('\n');
+		const stream2 = 'BT (Fortsetzung Seite eins) Tj ET';
+		const binaryStream = 'BT (\x01\x02\x03\x04\x05\x06\x07\x08\x01\x02) Tj ET';
+		const rawPdf = [
+			'%PDF-1.4\r\n',
+			'1 0 obj\r\n<< /Type /Catalog /Pages 2 0 R /Title (Test \\(v1\\) \\\\ok) >>\r\nendobj\r\n',
+			'2 0 obj\r\n<< /Type /Pages /Kids [ 3 0 R 4 0 R 5 0 R 99 0 R 2 0 R ] >>\r\nendobj\r\n',
+			'3 0 obj\r\n<< /Type /Page /Contents [ 6 0 R 7 0 R 8 0 R 999 0 R ] >>\r\nendobj\r\n',
+			'4 0 obj\r\n<< /Type /Page /Contents 6 0 R >>\r\nendobj\r\n',
+			'5 0 obj\r\n<< /Type /Page >>\r\nendobj\r\n',
+			// Object 6: CRLF + no /Length (tests endstream scan) + empty /Filter []
+			`6 0 obj\r\n<< /Filter [] >>\r\nstream\r\n${stream1}\r\nendstream\r\nendobj\r\n`,
+			// Object 7: single-byte CR line ending + valid text
+			`7 0 obj\r<< /Length ${stream2.length} >>\rstream\r${stream2}\rendstream\rendobj\r`,
+			// Object 8: non-printable binary BT/ET rejected by isReadableText
+			`8 0 obj\n<< /Length ${binaryStream.length} >>\nstream\n${binaryStream}\nendstream\nendobj\n`,
+			// Object 9: non-dict object ignored
+			'9 0 obj\n42\nendobj\n',
+			// Object 10: unsupported filter in array
+			'10 0 obj\n<< /Filter [/DCTDecode] /Length 4 >>\nstream\nabcd\nendstream\nendobj\n',
+			// Object 11: unclosed literal/hex edge cases
+			'11 0 obj\n<< /Title (unclosed\n>>\nendobj\n',
+			'trailer\r\n<< /Root 1 0 R >>\r\n%%EOF\r\n'
+		].join('');
+		const extracted = extractDocumentText(strToU8(rawPdf), 'application/pdf');
+		expect(extracted.length).toBe(2);
+		expect(extracted[0].page).toBe(1);
+		expect(extracted[0].content).toContain('Line');
+		expect(extracted[0].content).toContain('nested (parens)');
+		expect(extracted[0].content).toContain('AB CD');
+		expect(extracted[0].content).toContain('First');
+		expect(extracted[0].content).toContain('Second');
+		expect(extracted[0].content).toContain('Fortsetzung Seite eins');
+		expect(extracted[0].content).toContain('Unclosed block missing end');
+		// Page 2 reuses stream 6 via decodedCache
+		expect(extracted[1].page).toBe(2);
+		expect(extracted[1].content).toContain('AB CD');
+	});
+
+	it('skips oversized uncompressed streams and non-BT/ET fallback streams', () => {
+		const big = 'A'.repeat(2 * 1024 * 1024 + 10);
+		const bigPdf = [
+			'%PDF-1.4\n',
+			'1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+			'2 0 obj\n<< /Type /Pages /Kids [ 3 0 R ] >>\nendobj\n',
+			'3 0 obj\n<< /Type /Page /Contents 4 0 R >>\nendobj\n',
+			`4 0 obj\n<< /Length ${big.length} >>\nstream\n${big}\nendstream\nendobj\n`,
+			'5 0 obj\n<< /Length 20 >>\nstream\nBT (   ) Tj ET\nendstream\nendobj\n',
+			'6 0 obj\n<< /Length 12 >>\nstream\nno text here\nendstream\nendobj\n',
+			'trailer\n<< /Root 1 0 R >>\n%%EOF\n'
+		].join('');
+		expect(extractDocumentText(strToU8(bigPdf), 'application/pdf')).toEqual([]);
+
+		// Fallback with non-BT stream, empty BT block, and valid BT/ET stream
+		const fallbackPdf = [
+			'%PDF-1.4\n',
+			'1 0 obj\n<< /Length 12 >>\nstream\njust drawing\nendstream\nendobj\n',
+			'2 0 obj\n<< /Length 16 >>\nstream\nBT (   ) Tj ET\nendstream\nendobj\n',
+			'3 0 obj\n<< /Length 16 >>\nstream\nBT (Valid) Tj ET\nendstream\nendobj\n'
+		].join('');
+		expect(extractDocumentText(strToU8(fallbackPdf), 'application/pdf')).toEqual([
+			{ page: 1, content: 'Valid' }
+		]);
+	});
 });
 
 describe('document text storage, search, pagination and lifecycle', () => {
@@ -370,12 +452,94 @@ describe('document text storage, search, pagination and lifecycle', () => {
 		expect(filtered.hits).toHaveLength(1);
 		expect(filtered.hits[0].page).toBe(2); // higher term frequency on page 2
 
-		// Empty query
+		// unitId, leaseId and tenantId filters + duplicate/1-char/numeric tokens + folded phrase + end/start excerpts
+		const leaseId = await seedLease(db, 'a', unitId, { baseRent: 75000 });
+		const linkedDoc = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'A-Protokoll.txt',
+				mimeType: 'text/plain',
+				bytes: strToU8(
+					'Beginn mit Sonderklausel 42 für Öl. ' +
+						'Neutraler Fülltext ohne Treffer in der Mitte. '.repeat(12) +
+						'Am Ende steht noch Rücklage für Heizöl.'
+				),
+				links: { propertyId, unitId, leaseId, tenantId }
+			},
+			{ storage }
+		);
+		const tieDoc = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'B-Protokoll.txt',
+				mimeType: 'text/plain',
+				bytes: strToU8('Identischer Treffer Heizkessel')
+			},
+			{ storage }
+		);
+		if (!linkedDoc.ok || !tieDoc.ok) throw new Error('setup failed');
+		await replaceDocumentPages(db, 'a', tieDoc.id, [
+			{ page: 1, content: 'Identischer Treffer Heizkessel' },
+			{ page: 2, content: 'Identischer Treffer Heizkessel' },
+			{ page: 3, content: 123 as unknown as string }
+		]);
+		const tieDocA = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'A-Heizung.txt',
+				mimeType: 'text/plain',
+				bytes: strToU8('Identischer Treffer Heizkessel')
+			},
+			{ storage }
+		);
+		if (!tieDocA.ok) throw new Error('setup failed');
+
+		const byLinks = await searchDocumentContents(db, 'a', {
+			query: 'a 42 42',
+			unitId,
+			leaseId,
+			tenantId
+		});
+		expect(byLinks.hits.map((h) => h.documentId)).toEqual([linkedDoc.id]);
+		expect(byLinks.hits[0].excerpt.startsWith('…')).toBe(false);
+		expect(byLinks.hits[0].excerpt.endsWith('…')).toBe(true);
+
+		const foldedPhrase = await searchDocumentContents(db, 'a', { query: 'Ruecklage fuer Heizoel' });
+		expect(foldedPhrase.hits[0].documentId).toBe(linkedDoc.id);
+		expect(foldedPhrase.hits[0].excerpt.startsWith('…')).toBe(true);
+		expect(foldedPhrase.hits[0].excerpt.endsWith('…')).toBe(false);
+
+		const tied = await searchDocumentContents(db, 'a', { query: 'Identischer Treffer Heizkessel' });
+		expect(tied.hits.map((h) => [h.name, h.page])).toEqual([
+			['A-Heizung.txt', 1],
+			['B-Protokoll.txt', 1],
+			['B-Protokoll.txt', 2],
+			['A-Protokoll.txt', 1]
+		]);
+
+		// Empty and 1-char queries + image indexing returning 0
 		expect(await searchDocumentContents(db, 'a', { query: '   ' })).toEqual({
 			query: '',
 			totalMatches: 0,
 			hits: []
 		});
+		expect(await searchDocumentContents(db, 'a', { query: 'x' })).toEqual({
+			query: 'x',
+			totalMatches: 0,
+			hits: []
+		});
+		expect(
+			await indexDocumentBytes(
+				db,
+				'a',
+				tieDocA.id,
+				new Uint8Array([0xff, 0xd8, 0xff]),
+				'image/jpeg'
+			)
+		).toBe(0);
 
 		// Account isolation on getDocumentText
 		expect(await getDocumentText(db, 'a', foreign.id)).toBeUndefined();

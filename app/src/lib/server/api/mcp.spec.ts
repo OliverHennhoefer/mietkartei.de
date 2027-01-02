@@ -229,6 +229,10 @@ describe('handleMessage', () => {
 			expect(defaultRes.result.messages[0].content.text.length).toBeGreaterThan(50);
 		}
 
+		expect(
+			await call('prompts/get', { name: 'monatsabschluss', arguments: { month: '' } })
+		).toMatchObject({ result: { messages: [{ role: 'user' }] } });
+		expect(await call('prompts/get', { name: 123 })).toMatchObject({ error: { code: -32602 } });
 		expect(await call('prompts/get', { name: 'unknown_prompt' })).toMatchObject({
 			error: { code: -32602 }
 		});
@@ -335,6 +339,9 @@ describe('handleMessage', () => {
 		expect(await call('resources/read', { uri: 'mietkartei://laws/%E0%A4%A/556' })).toMatchObject({
 			error: { code: -32602 }
 		});
+		expect(await call('resources/read', { uri: 'mietkartei://laws/bgb%2Fx/556' })).toMatchObject({
+			error: { code: -32602 }
+		});
 
 		const docRes = (await call('resources/read', {
 			uri: `mietkartei://documents/${docA.id}/text`
@@ -348,6 +355,9 @@ describe('handleMessage', () => {
 		expect(
 			await call('resources/read', { uri: `mietkartei://documents/${docB.id}/text` })
 		).toMatchObject({ error: { code: -32002 } });
+		expect(
+			await call('resources/read', { uri: 'mietkartei://documents/%E0%A4%A/text' })
+		).toMatchObject({ error: { code: -32602 } });
 		expect(await call('resources/read', { uri: 'mietkartei://unknown/item' })).toMatchObject({
 			error: { code: -32002 }
 		});
@@ -369,6 +379,22 @@ describe('handleMessage', () => {
 		expect(searchRes.result.structuredContent.hits[0]).toMatchObject({
 			documentId: docA.id,
 			page: 1
+		});
+		const docTextRes = (await call('tools/call', {
+			name: 'get_document_text',
+			arguments: { id: docA.id }
+		})) as {
+			result: {
+				structuredContent: {
+					documentId: string;
+					totalPages: number;
+					pages: Array<{ page: number; content: string }>;
+				};
+			};
+		};
+		expect(docTextRes.result.structuredContent).toMatchObject({
+			documentId: docA.id,
+			totalPages: 1
 		});
 		expect(
 			await call('tools/call', {

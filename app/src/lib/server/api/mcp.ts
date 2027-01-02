@@ -5,7 +5,6 @@ import type { Database } from '../db';
 import { deadlineLegalBasis, listDeadlines } from '../deadlines';
 import { getDocumentText } from '../document-text';
 import { findLawSection } from '../law';
-import { listLeases } from '../leases';
 import { listBalances } from '../ledger';
 import { propertyOverview } from '../properties';
 import { ApiError, operationByName, operations, permits, toJson, ToolFile } from './operations';
@@ -46,7 +45,6 @@ const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const RESOURCE_NOT_FOUND = -32002;
-const FORBIDDEN = -32003;
 
 function failure(id: JsonRpcId, code: number, message: string): JsonRpcResponse {
 	return { jsonrpc: '2.0', id, error: { code, message } };
@@ -303,18 +301,12 @@ async function readResource(
 	const accountId = caller.user.accountId;
 	const isOwner = caller.user.role === 'owner';
 
+	// All API scopes include read access to non-ownerOnly read operations (see permissions.ts),
+	// and resources/list + resources/templates/list still filter via permitsOperation.
 	if (uri === 'mietkartei://portfolio/summary') {
-		if (
-			!permitsOperation(caller, 'list_properties') ||
-			!permitsOperation(caller, 'list_leases') ||
-			!permitsOperation(caller, 'list_balances')
-		) {
-			return { ok: false, code: FORBIDDEN, message: 'Access to this resource is not permitted.' };
-		}
 		const day = today();
-		const [properties, activeLeases, balances] = await Promise.all([
+		const [properties, balances] = await Promise.all([
 			propertyOverview(db, accountId, day),
-			listLeases(db, accountId, { status: 'active' }),
 			listBalances(db, accountId)
 		]);
 		const inArrears = balances.filter((row) => row.overdue > 0);
@@ -332,7 +324,7 @@ async function readResource(
 					occupiedUnits: unitCount - vacantUnits - selfUsedUnits,
 					vacantUnits,
 					selfUsedUnits,
-					activeLeaseCount: activeLeases.length,
+					activeLeaseCount: properties.reduce((sum, property) => sum + property.activeLeases, 0),
 					arrearsCount: inArrears.length,
 					totalArrearsCents: inArrears.reduce((sum, row) => sum + row.overdue, 0),
 					properties
@@ -343,9 +335,6 @@ async function readResource(
 	}
 
 	if (uri === 'mietkartei://deadlines/upcoming') {
-		if (!permitsOperation(caller, 'list_deadlines')) {
-			return { ok: false, code: FORBIDDEN, message: 'Access to this resource is not permitted.' };
-		}
 		const day = today();
 		const through = addDays(day, 90);
 		const deadlines = await listDeadlines(db, accountId, { from: day, to: through });
@@ -372,9 +361,6 @@ async function readResource(
 
 	const lawMatch = /^mietkartei:\/\/laws\/([^/]+)\/([^/]+)$/.exec(uri);
 	if (lawMatch) {
-		if (!permitsOperation(caller, 'get_law_section')) {
-			return { ok: false, code: FORBIDDEN, message: 'Access to this resource is not permitted.' };
-		}
 		const code = safeDecodeSegment(lawMatch[1]);
 		const section = safeDecodeSegment(lawMatch[2]);
 		if (!code || !section) {
@@ -389,9 +375,6 @@ async function readResource(
 
 	const documentMatch = /^mietkartei:\/\/documents\/([^/]+)\/text$/.exec(uri);
 	if (documentMatch) {
-		if (!permitsOperation(caller, 'get_document_text')) {
-			return { ok: false, code: FORBIDDEN, message: 'Access to this resource is not permitted.' };
-		}
 		const documentId = safeDecodeSegment(documentMatch[1]);
 		if (!documentId) {
 			return { ok: false, code: INVALID_PARAMS, message: 'Invalid document resource URI.' };
