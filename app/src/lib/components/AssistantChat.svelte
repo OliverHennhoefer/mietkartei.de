@@ -2,6 +2,15 @@
 	import { onMount, tick } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import {
+		MAX_IMAGE_ATTACHMENTS,
+		MAX_IMAGE_BASE64_TOTAL,
+		MAX_PDF_ATTACHMENTS,
+		MAX_PDF_TEXT_CHARS,
+		MAX_RAW_INPUT_BYTES,
+		type ChatAttachment,
+		type ImageMimeType
+	} from '#lib/ai-attachments.ts';
 	import { chatMarkdown } from '#lib/chat-markdown.ts';
 	import AssistantResult from '#lib/components/AssistantResult.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -12,19 +21,12 @@
 		deriveThreadTitle,
 		fieldEntries,
 		loadThreads,
-		MAX_IMAGE_ATTACHMENTS,
-		MAX_IMAGE_BASE64_TOTAL,
-		MAX_PDF_ATTACHMENTS,
-		MAX_PDF_TEXT_CHARS,
-		MAX_RAW_INPUT_BYTES,
 		messageActions,
 		parseSseEvents,
 		saveThreads,
 		threadStorageKey,
 		upsertThread,
-		type ChatAttachment,
 		type ChatThread,
-		type ImageMimeType,
 		type Message,
 		type Pending
 	} from '#lib/chat-actions.ts';

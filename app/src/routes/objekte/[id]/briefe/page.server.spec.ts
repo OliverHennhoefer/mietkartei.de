@@ -16,6 +16,7 @@ import {
 	accounts,
 	auditLog,
 	documents,
+	documentTexts,
 	leaseTenants,
 	properties,
 	tenants,
@@ -200,6 +201,11 @@ describe('property correspondence', () => {
 			expect(docs).toMatchObject([
 				{ propertyId, letterBatchId: batch.id, sharedWithTenant: false, uploadedBy: 'user-a' }
 			]);
+			const indexed = await db
+				.select()
+				.from(documentTexts)
+				.where(eq(documentTexts.documentId, docs[0].id));
+			expect(indexed.length).toBeGreaterThan(0);
 			const bytes = entries[paths[index]];
 			expect(bytes).toEqual(storage.files.get(docs[0].storageKey));
 			expect((await PDFDocument.load(bytes)).getTitle()).toBe(

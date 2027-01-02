@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { settingsSectionOf, settingsSections } from './settings.ts';
 
 describe('settingsSections', () => {
-	const hrefs = (role: string, billing: boolean, selfHosted = false) =>
-		settingsSections(role, billing, selfHosted).map((section) => section.href);
+	const hrefs = (role: string, billing: boolean, selfHosted = false, inboundEmailEnabled = false) =>
+		settingsSections(role, billing, selfHosted, inboundEmailEnabled).map((section) => section.href);
 
 	it('leaves owner-only sections out for managers', () => {
 		expect(hrefs('owner', false, true)).toContain('/einstellungen/zugaenge');
@@ -31,6 +31,13 @@ describe('settingsSections', () => {
 		expect(hrefs('owner', false, false)).not.toContain('/einstellungen/paperless');
 	});
 
+	it('offers inbound email only to owners when configured', () => {
+		expect(hrefs('owner', false, false, true)).toContain('/einstellungen/e-mail-eingang');
+		expect(hrefs('owner', false, false, false)).not.toContain('/einstellungen/e-mail-eingang');
+		expect(hrefs('manager', false, false, true)).not.toContain('/einstellungen/e-mail-eingang');
+		expect(hrefs('viewer', false, false, true)).not.toContain('/einstellungen/e-mail-eingang');
+	});
+
 	it('shows updates only on self-hosted instances', () => {
 		expect(hrefs('owner', false, true)).toContain('/einstellungen/updates');
 		expect(hrefs('owner', false, false)).not.toContain('/einstellungen/updates');
@@ -43,6 +50,7 @@ describe('settingsSectionOf', () => {
 		expect(settingsSectionOf('/einstellungen/protokoll')?.label).toBe('Protokoll');
 		expect(settingsSectionOf('/einstellungen/export/herunterladen')?.label).toBe('Export');
 		expect(settingsSectionOf('/einstellungen/datenuebernahme')?.label).toBe('Datenübernahme');
+		expect(settingsSectionOf('/einstellungen/e-mail-eingang')?.label).toBe('E-Mail-Eingang');
 		expect(settingsSectionOf('/einstellungen/updates')?.label).toBe('Updates');
 		expect(settingsSectionOf('/abonnement')).toBeUndefined();
 		expect(settingsSectionOf('/objekte')).toBeUndefined();

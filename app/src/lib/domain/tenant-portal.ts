@@ -1,6 +1,7 @@
 import { addMonths, type IsoDate } from '../dates';
 import type { InquiryKind } from '../server/db/schema';
 import { landlordLine, type Landlord } from './applicants';
+import { formatDamageTriage, type DamageCategory, type DamageUrgency } from './damage-triage';
 
 // Mieterportal: what the secret link of a lease opens for its tenants, and how long. The rules
 // here are pure; the server module (server/tenant-portal.ts) applies them to the rows.
@@ -15,6 +16,8 @@ export const MAX_OPEN_DAMAGE_REPORTS = 10;
 export const MAX_DAMAGE_PHOTOS = 3;
 /** Only unanswered messages count, separately for each delivered statement. */
 export const MAX_OPEN_INQUIRIES = 20;
+/** Maximum total messages per inquiry thread (including the opening message and closing reply). */
+export const MAX_INQUIRY_MESSAGES = 20;
 export const inquiryLabels: Record<InquiryKind, string> = {
 	question: 'Rückfrage',
 	inspection: 'Belegeinsicht',
@@ -60,7 +63,13 @@ export function damageNote(report: {
 	reporter: string;
 	phone: string | null;
 	reportedOn: string;
+	category?: DamageCategory | null;
+	urgency?: DamageUrgency | null;
+	checks?: readonly string[];
 }): string {
+	const triage = formatDamageTriage(report);
+	const body =
+		triage.length > 0 ? `${triage.join('\n')}\n\n${report.description}` : report.description;
 	const contact = report.phone ? `, Rückruf unter ${report.phone}` : '';
-	return `${report.description}\n\nGemeldet über das Mieterportal von ${report.reporter} am ${report.reportedOn}${contact}.`;
+	return `${body}\n\nGemeldet über das Mieterportal von ${report.reporter} am ${report.reportedOn}${contact}.`;
 }

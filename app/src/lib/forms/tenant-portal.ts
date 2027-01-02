@@ -1,4 +1,11 @@
 import { isIsoDate } from '../dates';
+import {
+	damageCategories,
+	damageUrgencies,
+	filterCategoryChecks,
+	type DamageCategory,
+	type DamageUrgency
+} from '../domain/damage-triage';
 import { MAX_DAMAGE_PHOTOS } from '../domain/tenant-portal';
 import { MAX_DOCUMENT_BYTES } from '../server/documents';
 import { inquiryKinds, type InquiryKind } from '../server/db/schema';
@@ -22,6 +29,12 @@ export type StatementInquiryInput = {
 	message: string;
 };
 
+export type InquiryFollowUpInput = {
+	inquiryId: string;
+	reporter: string;
+	message: string;
+};
+
 export function parseStatementInquiry(form: FormData): ParseResult<StatementInquiryInput> {
 	const values = {
 		kind: text(form, 'kind'),
@@ -40,6 +53,24 @@ export function parseStatementInquiry(form: FormData): ParseResult<StatementInqu
 	else if (values.message.length > 2000) errors.message = 'Höchstens 2000 Zeichen.';
 	if (!kind || Object.keys(errors).length) return { ok: false, errors, values };
 	return { ok: true, data: { ...values, kind, itemId: values.itemId || null } };
+}
+
+export function parseInquiryFollowUp(form: FormData): ParseResult<InquiryFollowUpInput> {
+	const values = {
+		inquiryId: text(form, 'inquiryId'),
+		reporter: text(form, 'reporter'),
+		message: text(form, 'message')
+	};
+	const errors: Partial<Record<keyof InquiryFollowUpInput, string>> = {};
+	if (!values.inquiryId || values.inquiryId.length > 64) {
+		errors.inquiryId = 'Bitte wählen Sie ein Anliegen.';
+	}
+	if (!values.reporter) errors.reporter = 'Bitte geben Sie Ihren Namen an.';
+	else if (values.reporter.length > 100) errors.reporter = 'Höchstens 100 Zeichen.';
+	if (!values.message) errors.message = 'Bitte geben Sie Ihre Nachricht ein.';
+	else if (values.message.length > 2000) errors.message = 'Höchstens 2000 Zeichen.';
+	if (Object.keys(errors).length) return { ok: false, errors, values };
+	return { ok: true, data: values };
 }
 
 /** The chosen files of a field; a field left empty sends one nameless, empty file. */
@@ -103,12 +134,29 @@ export async function parseMeterReport(form: FormData): Promise<ParseResult<Mete
 
 export async function parseDamageReport(form: FormData): Promise<ParseResult<DamageReportInput>> {
 	const errors: Partial<Record<keyof DamageReportInput, string>> = {};
+	const rawChecks = form
+		.getAll('checks')
+		.filter((value): value is string => typeof value === 'string');
 	const values = {
 		title: text(form, 'title'),
 		description: text(form, 'description'),
 		reporter: text(form, 'reporter'),
-		phone: text(form, 'phone')
+		phone: text(form, 'phone'),
+		category: text(form, 'category'),
+		urgency: text(form, 'urgency'),
+		checks: rawChecks.join(',')
 	};
+	let category: DamageCategory | null = null;
+	if (values.category) {
+		category = damageCategories.find((entry) => entry === values.category) ?? null;
+		if (!category) errors.category = 'Bitte wählen Sie eine gültige Kategorie.';
+	}
+	let urgency: DamageUrgency | null = null;
+	if (values.urgency) {
+		urgency = damageUrgencies.find((entry) => entry === values.urgency) ?? null;
+		if (!urgency) errors.urgency = 'Bitte wählen Sie eine gültige Dringlichkeit.';
+	}
+	const checks = filterCategoryChecks(category, rawChecks);
 	if (!values.title) errors.title = 'Bitte beschreiben Sie den Schaden in wenigen Worten.';
 	else if (values.title.length > 100) errors.title = 'Höchstens 100 Zeichen.';
 	if (!values.description) errors.description = 'Bitte beschreiben Sie, was passiert ist.';
@@ -134,6 +182,9 @@ export async function parseDamageReport(form: FormData): Promise<ParseResult<Dam
 			description: values.description,
 			reporter: values.reporter,
 			phone: values.phone || null,
+			category,
+			urgency,
+			checks,
 			photos
 		}
 	};

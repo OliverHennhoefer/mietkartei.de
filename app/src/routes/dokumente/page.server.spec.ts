@@ -203,7 +203,7 @@ describe('dokumente inbox', () => {
 		expect(await run(actions.assign, { form: { ...opened, leaseId } })).toEqual({
 			redirect: '/dokumente'
 		});
-		expect(await setDocumentShared(db, contextA, leaseId, id, true)).toBe(true);
+		expect(await setDocumentShared(db, contextA, leaseId, id, true)).toBe('changed');
 
 		// Without the original values a combined edit is ambiguous.
 		expect(

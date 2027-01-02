@@ -20,6 +20,8 @@ const publicPaths = new Set([
 	'/passwort-vergessen',
 	// Stripe's deliveries carry a signature instead of a session.
 	'/api/webhooks/stripe',
+	// Inbound email deliveries authenticate with INBOUND_EMAIL_SECRET instead of a session.
+	'/api/inbound-email',
 	// Posted by server.js or worker.js with a token of the process instead of a session.
 	'/api/jobs',
 	// The central endpoint for the feedback of self-hosted instances, posted by their servers.
@@ -75,9 +77,12 @@ const authPrefixes = [
  * The bucket a post counts toward, or null for one that is not limited. Mieterportal and general
  * appointment booking posts get their own: tenants often share the landlord's connection (family,
  * one house), and reporting readings or booking slots must not lock the landlord out of signing
- * in, nor the other way round.
+ * in, nor the other way round. Chat and document extraction also have separate limits per user.
  */
-function limitBucket(pathname: string): 'auth' | 'portal' | 'appointment' | 'assistant' | null {
+function limitBucket(
+	pathname: string
+): 'auth' | 'portal' | 'appointment' | 'assistant' | 'extract' | null {
+	if (pathname === '/assistent/auslesen') return 'extract';
 	if (pathname.startsWith('/mieterportal/')) return 'portal';
 	if (pathname.startsWith('/termin/')) return 'appointment';
 	if (pathname === '/assistent' || pathname === '/assistent/aktion') return 'assistant';
@@ -175,10 +180,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (bucket) {
 		const limiter = await getAuthLimiter();
 		const key =
-			bucket === 'assistant' && event.locals.user
-				? `assistant:${event.locals.user.accountId}:${event.locals.user.id}`
+			(bucket === 'assistant' || bucket === 'extract') && event.locals.user
+				? `${bucket}:${event.locals.user.accountId}:${event.locals.user.id}`
 				: `${bucket}:${event.getClientAddress()}`;
 		if (!(await limiter.limit(key))) {
+			if (bucket === 'extract') {
+				return new Response(
+					JSON.stringify({
+						error: 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.'
+					}),
+					{
+						status: 429,
+						headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+					}
+				);
+			}
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}
@@ -193,6 +209,28 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace('%theme%', event.locals.theme)
 	});
+	// Count only authentication failures so legitimate relay bursts are never throttled.
+	if (
+		event.url.pathname === '/api/inbound-email' &&
+		event.request.method === 'POST' &&
+		response.status === 401
+	) {
+		const limiter = await getAuthLimiter();
+		if (!(await limiter.limit(`inbound:${event.getClientAddress()}`))) {
+			const limited = new Response(
+				JSON.stringify({
+					error: 'Zu viele fehlgeschlagene Versuche. Bitte warte eine Minute.'
+				}),
+				{ status: 429, headers: { 'content-type': 'application/json' } }
+			);
+			applySecurityHeaders(limited.headers, {
+				https: event.url.protocol === 'https:',
+				signedIn: false
+			});
+			limited.headers.set('X-Robots-Tag', 'noindex, nofollow');
+			return limited;
+		}
+	}
 	applySecurityHeaders(response.headers, {
 		https: event.url.protocol === 'https:',
 		signedIn: Boolean(event.locals.user)

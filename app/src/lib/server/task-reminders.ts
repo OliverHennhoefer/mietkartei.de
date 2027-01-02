@@ -8,7 +8,7 @@ import { formatCents } from '../money';
 import { appointmentLabel, upcomingAppointmentDays } from './appointments';
 import type { SessionUser } from './auth';
 import { listBankAccounts } from './bank/accounts';
-import { bankSyncOffered, connectionActive, listConnections } from './bank/sync';
+import { bankSyncOffered, buildBankSyncAlerts, listConnections } from './bank/sync';
 import { countUnmatched } from './bank/transactions';
 import type { Database } from './db';
 import { costCategories } from './db/schema';
@@ -239,21 +239,45 @@ export async function taskOverview(db: Database, user: SessionUser, minute = loc
 		});
 	}
 	// A bank account whose newest transaction is over a month old: its statements are not loaded.
-	// One the Bankabruf fetches on its own needs nothing, unless its authorization ran out.
-	const now = new Date();
+	// One the Bankabruf fetches on its own delegates to buildBankSyncAlerts (owner-only), which
+	// avoids duplicate reminders and applies the same 24h persistent-error threshold everywhere.
+	const asUtc = new Date(`${minute}:00Z`);
+	const local = new Date(`${localMinute(asUtc)}:00Z`);
+	const now = new Date(asUtc.getTime() + (asUtc.getTime() - local.getTime()));
+	const bankAlerts =
+		role === 'owner'
+			? buildBankSyncAlerts(
+					bankAccounts.flatMap((bankAccount) => {
+						const connection = connections.find((row) => row.bankAccountId === bankAccount.id);
+						return connection?.sessionId ? [{ connection, bankAccountName: bankAccount.name }] : [];
+					}),
+					date,
+					now
+				)
+			: [];
 	for (const bankAccount of bankAccounts) {
 		const connection = connections.find((row) => row.bankAccountId === bankAccount.id);
-		const fetching = connection !== undefined && connectionActive(connection, now);
-		if (fetching || role === 'viewer') continue;
+		if (role === 'viewer') continue;
 		if (connection?.sessionId) {
 			if (role !== 'owner') continue;
-			reminders.push({
-				id: `bank_import:${bankAccount.id}`,
-				kind: 'bank_import',
-				title: `Bankabruf erneuern: ${bankAccount.name}`,
-				detail: 'Die Freigabe bei der Bank ist abgelaufen, neue Umsätze kommen nicht mehr an.',
-				href: `/bank/konten/${bankAccount.id}/abruf`
-			});
+			for (const alert of bankAlerts) {
+				if (alert.bankAccountId !== bankAccount.id) continue;
+				const id =
+					alert.reason === 'expired'
+						? `bank_import:${bankAccount.id}`
+						: alert.reason === 'expiring'
+							? `bank_consent:${bankAccount.id}`
+							: `bank_sync_error:${bankAccount.id}`;
+				const title =
+					alert.reason === 'expired' ? `Bankabruf erneuern: ${bankAccount.name}` : alert.title;
+				reminders.push({
+					id,
+					kind: 'bank_import',
+					title,
+					detail: alert.detail,
+					href: alert.href
+				});
+			}
 			continue;
 		}
 		const latest = bankAccount.lastBookingDate;

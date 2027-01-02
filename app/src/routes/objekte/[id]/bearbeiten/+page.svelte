@@ -16,7 +16,7 @@
 <!-- The heading, address and tab bar come from +layout.svelte. -->
 <h2>Objekt bearbeiten</h2>
 <form method="POST" action="?/update" class="card" use:enhance>
-	<PortfolioPropertyFields {values} {errors} property={data.property} />
+	<PortfolioPropertyFields {values} {errors} property={data.property} capping={data.capping} />
 	<div class="form-actions">
 		<button type="submit">Speichern</button>
 		<a href="/objekte/{data.property.id}">Abbrechen</a>

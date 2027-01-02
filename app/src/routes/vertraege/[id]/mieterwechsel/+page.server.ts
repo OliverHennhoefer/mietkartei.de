@@ -4,6 +4,7 @@ import { addDays, today } from '#lib/dates.ts';
 import { leaseEndDeadlines } from '#lib/domain/lease-end.ts';
 import { partiesOn } from '#lib/domain/lease-parties.ts';
 import { statementRecipient } from '#lib/domain/statement-recipient.ts';
+import { landlordAddress } from '#lib/server/accounts.ts';
 import { selectInChunks } from '#lib/server/db/batch.ts';
 import { properties } from '#lib/server/db/schema.ts';
 import { getSettlement } from '#lib/server/deposit-settlements.ts';
@@ -32,7 +33,8 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		{ meters, statements },
 		movements,
 		settlement,
-		[ledger]
+		[ledger],
+		landlord
 	] = await Promise.all([
 		nextTenancy(db, accountId, lease.unitId, end, lease.roomId),
 		openLettingOfUnit(db, accountId, lease.unitId),
@@ -41,7 +43,8 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		leaseEndChecks(db, accountId, lease),
 		listDepositMovements(db, accountId, lease.id),
 		getSettlement(db, accountId, lease.id),
-		listBalances(db, accountId, { leaseIds: [lease.id], asOf: date })
+		listBalances(db, accountId, { leaseIds: [lease.id], asOf: date }),
+		landlordAddress(db, accountId)
 	]);
 	const out = protocols.move_out;
 	const deposit = depositSummary(movements, lease.securityDeposit);
@@ -62,6 +65,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		today: date,
 		end,
 		freeFrom: addDays(end, 1),
+		landlordComplete: landlord.complete,
 		next,
 		lettingId: next ? null : (lettingId ?? null),
 		moveOut: out

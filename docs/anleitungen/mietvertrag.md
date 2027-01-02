@@ -96,7 +96,7 @@ Liegen noch keine VPI-Werte vor, zeigt mietkartei nur den frühestmöglichen Ter
 
 Für einzeln vermietete WG-Zimmer erstellt mietkartei kein Erhöhungsverlangen nach § 558 BGB. Die Wohnfläche der gesamten Wohnung würde den Vergleich für ein einzelnes Zimmer verfälschen.
 
-Bei einer festen Wohnraummiete zeigt **Miethöhe → Mieterhöhung auf die Vergleichsmiete** die bisherige Miete und den Spielraum unter der eingestellten Kappungsgrenze. Prüfe, welche Grenze für das Objekt gilt, und passe sie bei Bedarf am Objekt an.
+Bei einer festen Wohnraummiete zeigt **Miethöhe → Mieterhöhung auf die Vergleichsmiete** die bisherige Miete und den Spielraum unter der eingestellten Kappungsgrenze. Im Reiter **Lage** des Objekts sowie beim Anlegen und Bearbeiten der Adresse weist mietkartei auf hinterlegte abgesenkte Kappungsgrenzenverordnungen (15 % statt 20 %) hin und warnt, falls am Objekt ein abweichender Wert eingestellt ist. Da Landesverordnungen auslaufen, verlängert oder geändert werden können, prüfe vor jedem Erhöhungsverlangen die aktuell gültige Verordnung deines Bundeslandes.
 
 Gib den erwarteten Zugang, die neue Kaltmiete und die ortsübliche Vergleichsmiete je Quadratmeter ein. Wähle die Begründung und ergänze die Angaben, etwa zum Feld im Mietspiegel. Mit **Erhöhung verlangen** erstellst du das Schreiben.
 
@@ -105,6 +105,16 @@ Nach der Zustimmung des Mieters erfasst du **Zugestimmt am** und die **Vereinbar
 ## Wenn der Vertrag endet
 
 Wähle **Kündigung eintragen** im Vertrag. Sobald das Ende feststeht, führt dich der Reiter **Mieterwechsel** durch [Übergabe, Zwischenablesung und Neuvermietung](neuvermietung.md#den-mieterwechsel-im-blick-behalten).
+
+## Bescheinigungen erstellen
+
+Auf der Vertragsübersicht unter **Bescheinigungen** lädst du vorausgefüllte DIN-5008-PDFs herunter:
+
+- **Wohnungsgeberbestätigung (§ 19 Abs. 3 BMG) / Auszugsbestätigung:** nur für Wohnraummietverhältnisse. Zum **Einzug** wird die gesetzliche Wohnungsgeberbestätigung erstellt; zum **Auszug** (bei eingetragenem Vertragsende auch direkt im Reiter **Mieterwechsel**) eine freiwillige **Auszugsbestätigung**. Über **Wohnungsgeber- oder Auszugsbestätigung anpassen** kannst du das tatsächliche Datum, einen abweichenden Eigentümer sowie weitere ein- oder ausziehende Personen eintragen.
+- **Mietschuldenfreiheitsbescheinigung:** streng bis zum Stichtag aus dem [Mietkonto](mietkonto.md) berechnet, ohne negatives Schuldanerkenntnis (§ 397 BGB). Liegt der Vertragsbeginn nach dem Stichtag oder gibt es offene fällige Rückstände beziehungsweise eine aktive oder ungeklärte Ratenvereinbarung, warnt mietkartei ausdrücklich und lädt statt einer Schuldenfreiheit einen Zahlungsstand herunter. Guthaben werden ausdrücklich als Guthaben ausgewiesen.
+- **Kündigungsbestätigung / Bestätigung des Vertragsendes:** verfügbar, sobald ein Vertragsende eingetragen ist (auch unter **Mieterwechsel**), passend formuliert für Mieterkündigung, Vermieterkündigung oder befristetes Vertragsende, mit Widerspruch nach § 545 BGB, Rückgabehinweis nach § 546 BGB sowie Checkliste zu Übergabe, Zählerständen, Schlüsselrückgabe, Kautionsabrechnung und Nachsendeanschrift.
+
+Prüfe die vorausgefüllten Angaben und die Absenderanschrift unter **Einstellungen → Profil** vor der Unterschrift. Bei unvollständigem Vermieterprofil zeigt mietkartei einen Warnhinweis direkt an.
 
 ## Schreiben mit dem KI-Assistenten prüfen und bearbeiten
 

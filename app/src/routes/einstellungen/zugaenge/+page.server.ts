@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { ORIGIN } from '$app/env/private';
+import { HOSTED, ORIGIN } from '$app/env/private';
 import {
 	confirmPasswordError,
 	parseInvitation,
@@ -76,6 +76,7 @@ async function assistantSettings(db: App.Locals['db'], accountId: string) {
 		available: await assistantAvailable(db, accountId),
 		ownKeys: ownKeysEnabled(),
 		ownKey: await ownKeySummary(db, accountId),
+		isHosted: HOSTED,
 		providers: providers.map((provider) => ({
 			value: provider,
 			label: providerInfo[provider].label
@@ -230,10 +231,15 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const parsed = parseOwnKey({
 			provider: String(form.get('provider') ?? ''),
-			apiKey: String(form.get('apiKey') ?? '')
+			apiKey: String(form.get('apiKey') ?? ''),
+			apiBase: String(form.get('apiBase') ?? ''),
+			model: String(form.get('model') ?? '')
 		});
 		if (!parsed.ok) return fail(400, { refused: parsed.error });
-		await saveOwnKey(locals.db, auditContext(locals), parsed.provider, parsed.apiKey);
+		await saveOwnKey(locals.db, auditContext(locals), parsed.provider, parsed.apiKey, {
+			apiBase: parsed.apiBase,
+			model: parsed.model
+		});
 		return { assistantKeySaved: true };
 	},
 

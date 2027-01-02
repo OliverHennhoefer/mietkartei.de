@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { instalmentReviewHref } from '#lib/arrears-summary.ts';
+	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Balance from '#lib/components/Balance.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { balanceLabel, periodLabel } from '#lib/domain/statement.ts';
@@ -24,6 +27,15 @@
 </script>
 
 <h2>Mieterwechsel zum {formatDate(data.end)}</h2>
+{#if !data.landlordComplete}
+	<Alert tone="warning">
+		<p>
+			Bitte ergänze Name und Anschrift des Vermieters unter <a href="/einstellungen"
+				>Einstellungen → Profil</a
+			>, damit die Bescheinigungen vollständig ausgefüllt werden.
+		</p>
+	</Alert>
+{/if}
 <ul class="card steps" aria-label="Mieterwechsel">
 	<li>
 		<div>
@@ -37,7 +49,26 @@
 				Letzter Miettag ist der {formatDate(data.end)}.
 			</p>
 		</div>
-		<a href={base}>Vertrag ansehen</a>
+		<div class="links">
+			<a href={base}>Vertrag ansehen</a>
+			<PreviewLink
+				href="{base}/bescheinigungen/kuendigung"
+				title="{lease.terminatedBy
+					? 'Kündigungsbestätigung'
+					: 'Bestätigung des Vertragsendes'} zum {formatDate(data.end)}"
+			>
+				<Icon name="file" size={14} />
+				{lease.terminatedBy ? 'Kündigungsbestätigung' : 'Bestätigung des Vertragsendes'}
+			</PreviewLink>
+			{#if lease.kind === 'residential'}
+				<PreviewLink
+					href="{base}/bescheinigungen/wohnungsgeber?art=auszug"
+					title="Auszugsbestätigung (freiwillig)"
+				>
+					<Icon name="file" size={14} /> Auszugsbestätigung
+				</PreviewLink>
+			{/if}
+		</div>
 	</li>
 	<li>
 		<div>

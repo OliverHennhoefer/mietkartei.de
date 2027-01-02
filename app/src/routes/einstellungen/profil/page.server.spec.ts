@@ -15,6 +15,7 @@ import { actions, load } from './+page.server';
 
 const env = vi.hoisted(() => ({
 	ACCOUNT_LIMITS: true,
+	DEMO: false,
 	HOSTED: false,
 	ORIGIN: '',
 	MAIL_TRANSPORT: 'outbox'

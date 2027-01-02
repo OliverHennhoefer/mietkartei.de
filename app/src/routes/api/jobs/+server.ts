@@ -8,16 +8,17 @@ import { isJobRequest } from '#lib/server/jobs.ts';
 import { deleteExpired } from '#lib/server/lettings.ts';
 import { sendDueNotifications } from '#lib/server/notifications.ts';
 import { purgeDiscarded, backUpDocuments } from '#lib/server/document-safety.ts';
+import { backfillDocumentTexts } from '#lib/server/document-text.ts';
 import { checkForUpdates } from '#lib/server/updates.ts';
 import type { RequestHandler } from './$types';
 
 // The scheduled jobs (the weekly Fristenübersicht, the day's Hinweise, deleting Mietinteressenten
 // whose retention period is over, deleting again accounts a restore brought back, emptying the
-// trash of documents, purging old feedback rate-limit rows, copying documents to the backup bucket,
-// checking for newer self-hosted releases and, on the node target, the daily copy of the database
-// and the documents), posted every hour by server.js or worker.js; see
-// #lib/server/jobs.ts. Any other request gets 404, like a page that does not exist. The demo sends
-// nothing, and its accounts are deleted after a day anyway.
+// trash of documents, purging old feedback rate-limit rows, indexing older documents for search,
+// copying documents to the backup bucket, checking for newer self-hosted releases and, on the node
+// target, the daily copy of the database and the documents), posted every hour by server.js or
+// worker.js; see #lib/server/jobs.ts. Any other request gets 404, like a page that does not exist.
+// The demo sends nothing, and its accounts are deleted after a day anyway.
 export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!isJobRequest(request)) error(404, 'Not found');
 	if (DEMO) {
@@ -29,6 +30,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			redeletedAccounts: 0,
 			purgedDocuments: 0,
 			purgedFeedbackSends: 0,
+			indexedDocuments: 0,
 			backedUpDocuments: 0,
 			backedUpDatabase: 0,
 			checkedUpdates: 0
@@ -51,6 +53,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const redeletedAccounts = await run('redeletedAccounts', () => redeleteAccounts(locals.db));
 	const purgedDocuments = await run('purgedDocuments', () => purgeDiscarded(locals.db));
 	const purgedFeedbackSends = await run('purgedFeedbackSends', () => purgeFeedbackSends(locals.db));
+	const indexedDocuments = await run('indexedDocuments', () => backfillDocumentTexts(locals.db));
 	const indexFetches = await run('indexFetches', () => refreshIndexForReminders(locals.db));
 	const deadlineMails = await run('deadlineMails', () => sendDueDeadlineMails(locals.db));
 	const notifications = await run('notifications', () => sendDueNotifications(locals.db));
@@ -73,6 +76,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			redeletedAccounts,
 			purgedDocuments,
 			purgedFeedbackSends,
+			indexedDocuments,
 			backedUpDocuments,
 			backedUpDatabase,
 			checkedUpdates,

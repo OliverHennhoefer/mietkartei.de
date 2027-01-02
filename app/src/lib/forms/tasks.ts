@@ -33,7 +33,7 @@ export function parseTask(form: FormData): TaskParseResult {
 	if (repeatMonths && !dueDate) {
 		parser.fail('dueDate', 'Eine wiederkehrende Aufgabe braucht ein Fälligkeitsdatum.');
 	}
-	const note = parser.optionalText('note', 2000);
+	const note = parser.optionalText('note', 3000);
 	const serviceProvider = parser.raw('serviceProviderId');
 	if (serviceProvider && !/^[\w-]{1,64}$/.test(serviceProvider)) {
 		parser.fail('serviceProviderId', 'Bitte wähle einen gültigen Eintrag aus.');

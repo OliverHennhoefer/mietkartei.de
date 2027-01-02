@@ -181,6 +181,15 @@ describe('refusesWrite', () => {
 		expect(refusesWrite('expired', 'POST', '/einstellungen/ki-assistenten', true, 'create')).toBe(
 			true
 		);
+		expect(refusesWrite('expired', 'POST', '/einstellungen/e-mail-eingang', true, 'revoke')).toBe(
+			false
+		);
+		expect(refusesWrite('expired', 'POST', '/einstellungen/e-mail-eingang', true, 'create')).toBe(
+			true
+		);
+		expect(refusesWrite('expired', 'POST', '/einstellungen/e-mail-eingang', true, 'defaults')).toBe(
+			true
+		);
 		expect(refusesWrite('canceled', 'POST', '/einstellungen/profil/', true, 'profile')).toBe(false);
 		// The Fristen mail can be turned off, as each mail says.
 		expect(refusesWrite('expired', 'POST', '/einstellungen/benachrichtigungen', true, 'mail')).toBe(

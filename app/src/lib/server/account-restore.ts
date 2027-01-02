@@ -27,6 +27,7 @@ const keptTables = new Set([
 	'oauth_codes',
 	'api_keys',
 	'calendar_feeds',
+	'inbound_email_inboxes',
 	'email_changes',
 	'invitations',
 	'notification_channels',
@@ -175,6 +176,10 @@ export function accountRestoreSql(
 			`DELETE FROM "lettings" WHERE id IN (${orphanedLettings})`
 		);
 	}
+	// A live inbound email inbox stays active; clear its default property if the restored copy lacks it.
+	statements.push(
+		`UPDATE "inbound_email_inboxes" SET default_property_id = NULL WHERE account_id = '${accountId}' AND default_property_id IS NOT NULL AND default_property_id NOT IN (SELECT id FROM "properties")`
+	);
 	return statements;
 }
 

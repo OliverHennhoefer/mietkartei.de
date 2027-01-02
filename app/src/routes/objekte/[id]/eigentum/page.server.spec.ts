@@ -242,8 +242,9 @@ describe('property co-ownership', () => {
 		const ownerLine = csvText
 			.split('\r\n')
 			.find((line) => line.startsWith('Ergebnis;85;Überschuss;Eigentümer: Anna'));
-		expect(ownerLine?.split(';')).toHaveLength(5);
+		expect(ownerLine?.split(';')).toHaveLength(6);
 		expect(ownerLine?.split(';')[4]).toBe('419,99');
+		expect(ownerLine?.split(';')[5]).toContain('Anlage V 2025 · Ergebnis · Zeile 85');
 		expect(await run(pdf, { url: year + '&anteil=unknown' })).toMatchObject({ error: 404 });
 		for (const user of [viewer, managerA]) {
 			expect(await run(pdf, { url: link, user })).toMatchObject({ error: 404 });

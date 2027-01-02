@@ -101,11 +101,12 @@ describe('parseTask', () => {
 		});
 	});
 
-	it('limits the note to 2000 characters and keeps the typed values', () => {
-		const result = parse({ title: 'Aufgabe', note: 'x'.repeat(2001) });
+	it('limits the note to 3000 characters and keeps the typed values', () => {
+		expect(parse({ title: 'Aufgabe', note: 'x'.repeat(3000) }).ok).toBe(true);
+		const result = parse({ title: 'Aufgabe', note: 'x'.repeat(3001) });
 		expect(result.ok).toBe(false);
 		if (result.ok) return;
-		expect(result.errors).toEqual({ note: 'Höchstens 2000 Zeichen.' });
+		expect(result.errors).toEqual({ note: 'Höchstens 3000 Zeichen.' });
 		expect(result.values.title).toBe('Aufgabe');
 	});
 });

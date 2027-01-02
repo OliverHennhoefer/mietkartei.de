@@ -2,6 +2,7 @@ import { DEMO, HOSTED } from '$app/env/private';
 import { assistantAvailable } from '#lib/server/assistant/index.ts';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
 import { feedbackMode } from '#lib/server/feedback.ts';
+import { inboundEmailEnabled } from '#lib/server/inbound-email.ts';
 import { hiddenNavSections, showsAssistant } from '#lib/server/preferences.ts';
 import { pendingUpdateCount } from '#lib/server/updates.ts';
 import type { LayoutServerLoad } from './$types';
@@ -20,6 +21,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		amountInput: locals.user?.amountInput ?? 'comma',
 		hiddenNavSections: locals.user ? await hiddenNavSections(locals.db, locals.user.id) : [],
 		billingEnabled: billingEnabled(),
+		inboundEmailEnabled: inboundEmailEnabled(),
 		demo: DEMO,
 		// The hosted variant before its public launch; the demo and self-hosted instances never are.
 		prelaunch: HOSTED && !DEMO,

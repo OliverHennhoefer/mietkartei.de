@@ -41,12 +41,18 @@
 	.alert :global(p) {
 		margin: 0;
 	}
+	.warning {
+		border-color: var(--color-text);
+	}
 	.danger {
 		border-color: var(--color-danger-border);
 		background: var(--color-danger-subtle);
 	}
 	.danger :global(.icon) {
 		color: var(--color-danger);
+	}
+	.warning {
+		border-color: var(--color-text);
 	}
 	.success :global(.icon) {
 		color: var(--color-success);
