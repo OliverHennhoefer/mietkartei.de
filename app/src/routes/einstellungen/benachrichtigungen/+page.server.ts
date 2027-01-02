@@ -2,6 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { DEMO, HOSTED, ORIGIN } from '$app/env/private';
 import { getDeadlineMail, setDeadlineMail } from '#lib/server/deadline-mails.ts';
 import type { NotificationChannelKind } from '#lib/server/db/schema.ts';
+import { mailConfigured } from '#lib/server/mail.ts';
 import {
 	addChannel,
 	getNotificationSettings,
@@ -45,6 +46,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		maxFailures: MAX_FAILURES,
 		allowHttp: !HOSTED,
 		demo: DEMO,
+		mailConfigured: mailConfigured(),
 		// The demo shows the card, but sends nothing and so needs no key.
 		push: { key: key ?? null, offered: key !== undefined || DEMO }
 	};

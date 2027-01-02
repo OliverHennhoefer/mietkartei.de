@@ -3,7 +3,7 @@ import { addDays, dayOf, formatDate, weekday, type IsoDate } from '../dates';
 import { calendarEntries, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import { memberships, users } from './db/schema';
-import { sendMail, type Mail } from './mail';
+import { mailConfigured, sendMail, type Mail } from './mail';
 
 // Fristenübersicht per E-Mail: once a week, on Monday from 6 o'clock, every user who turned it on
 // gets the account's deadlines and open tasks that are overdue or due in the next two weeks, the
@@ -121,6 +121,7 @@ export async function setDeadlineMail(
  * A user whose mail fails is tried again with the next run. Returns the number of mails sent.
  */
 export async function sendDueDeadlineMails(db: Database, now: Date = new Date()): Promise<number> {
+	if (!mailConfigured()) return 0;
 	const today = dayOf(now);
 	const recipients = await db
 		.select({

@@ -21,7 +21,7 @@ import {
 	type NotificationStage,
 	type StoredNotificationStage
 } from './db/schema';
-import { sendMail, type Mail } from './mail';
+import { mailConfigured, sendMail, type Mail } from './mail';
 import { allowedRemoteHost, validRemoteUrl } from './url-safety';
 import {
 	PushGoneError,
@@ -453,6 +453,8 @@ async function deliver(
 	test = false
 ): Promise<void> {
 	if (channel.kind === 'email') {
+		if (!mailConfigured())
+			throw new Error('Auf diesem Server ist kein E-Mail-Versand eingerichtet.');
 		await sendMail(
 			db,
 			test

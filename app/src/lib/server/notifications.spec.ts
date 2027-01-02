@@ -39,12 +39,24 @@ import {
 } from './notifications';
 import { contextA, contextB, seedLease, seedMember, seedUnit, testDatabase } from './testing';
 
-const env = vi.hoisted(() => ({ VAPID_PRIVATE_KEY: '' }));
+const env = vi.hoisted(() => ({
+	VAPID_PRIVATE_KEY: '',
+	MAIL_TRANSPORT: 'outbox',
+	MAIL_API_KEY: '',
+	DEMO: false
+}));
 
 vi.mock('$app/env/private', async (original) => ({
 	...(await original<Record<string, unknown>>()),
-	MAIL_TRANSPORT: 'outbox',
-	MAIL_API_KEY: '',
+	get DEMO() {
+		return env.DEMO;
+	},
+	get MAIL_TRANSPORT() {
+		return env.MAIL_TRANSPORT;
+	},
+	get MAIL_API_KEY() {
+		return env.MAIL_API_KEY;
+	},
 	MAIL_FROM: '',
 	get VAPID_PRIVATE_KEY() {
 		return env.VAPID_PRIVATE_KEY;
@@ -58,6 +70,9 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	env.MAIL_TRANSPORT = 'outbox';
+	env.MAIL_API_KEY = '';
+	env.DEMO = false;
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
@@ -497,6 +512,63 @@ describe('testChannel', () => {
 		expect(JSON.parse(String(init.body))).toMatchObject({ event: 'test', notices: [] });
 		const [channel] = await db.select().from(notificationChannels);
 		expect(channel).toMatchObject({ failures: 1, lastError: 'Antwort 401' });
+	});
+
+	it('fails honestly without logging when MAIL_TRANSPORT is console', async () => {
+		const added = await addChannel(
+			db,
+			contextA,
+			{ kind: 'email', urgentOnly: false, details: true },
+			ORIGIN,
+			false
+		);
+		if (!added.ok) throw new Error('not added');
+		env.MAIL_TRANSPORT = 'console';
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		expect(
+			await testChannel(db, contextA, added.id, { email: 'a@example.org', name: null })
+		).toEqual({
+			ok: false,
+			error: 'Auf diesem Server ist kein E-Mail-Versand eingerichtet.'
+		});
+		expect(log).not.toHaveBeenCalled();
+		const [channel] = await db.select().from(notificationChannels);
+		expect(channel).toMatchObject({
+			failures: 1,
+			lastError: 'Auf diesem Server ist kein E-Mail-Versand eingerichtet.'
+		});
+		const deliveries = await db.select().from(notificationDeliveries);
+		expect(deliveries).toMatchObject([
+			{ summary: 'Test', error: 'Auf diesem Server ist kein E-Mail-Versand eingerichtet.' }
+		]);
+		expect(await db.select().from(outbox)).toHaveLength(0);
+	});
+
+	it('fails honestly without calling fetch when resend has no API key', async () => {
+		const added = await addChannel(
+			db,
+			contextA,
+			{ kind: 'email', urgentOnly: false, details: true },
+			ORIGIN,
+			false
+		);
+		if (!added.ok) throw new Error('not added');
+		env.MAIL_TRANSPORT = 'resend';
+		env.MAIL_API_KEY = '';
+		const fetch = vi.fn();
+		vi.stubGlobal('fetch', fetch);
+		expect(
+			await testChannel(db, contextA, added.id, { email: 'a@example.org', name: null })
+		).toEqual({
+			ok: false,
+			error: 'Auf diesem Server ist kein E-Mail-Versand eingerichtet.'
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		const [channel] = await db.select().from(notificationChannels);
+		expect(channel).toMatchObject({
+			failures: 1,
+			lastError: 'Auf diesem Server ist kein E-Mail-Versand eingerichtet.'
+		});
 	});
 });
 
@@ -1275,5 +1347,33 @@ describe('sendDueNotifications', () => {
 		expect(mails[0].text).toContain(`${ORIGIN}/bank/konten`);
 		expect(mails[0].text).toContain('Geheimes Mietkonto');
 		expect(mails[0].text).toContain('Fehlerkonto');
+	});
+
+	it('does not mark email notices as delivered when outgoing mail is not configured', async () => {
+		await addChannel(
+			db,
+			contextA,
+			{ kind: 'email', urgentOnly: false, details: true },
+			ORIGIN,
+			false
+		);
+		await task('a', 'Rauchmelder prüfen', '2026-11-06');
+		env.MAIL_TRANSPORT = 'console';
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+		expect(await sendDueNotifications(db, morning('2026-11-02'))).toBe(0);
+		expect(log).not.toHaveBeenCalled();
+		expect(await db.select().from(outbox)).toHaveLength(0);
+		expect(await db.select().from(notificationStates)).toHaveLength(0);
+		const [user] = await db
+			.select({ checkedOn: users.notificationsCheckedOn })
+			.from(users)
+			.where(eq(users.id, 'user-a'));
+		expect(user.checkedOn).toBeNull();
+		const [channel] = await db.select().from(notificationChannels);
+		expect(channel).toMatchObject({
+			failures: 1,
+			lastError: 'Auf diesem Server ist kein E-Mail-Versand eingerichtet.'
+		});
 	});
 });
