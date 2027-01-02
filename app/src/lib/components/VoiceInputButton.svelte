@@ -99,9 +99,7 @@
 	<span class="voice-wrap">
 		<button
 			type="button"
-			class="secondary small voice-button"
-			class:active={listening}
-			class:compact
+			class={['secondary', 'small', 'voice-button', { active: listening, compact }]}
 			aria-pressed={listening}
 			aria-label={listening ? 'Diktat stoppen' : ariaLabel}
 			title={errorText || (listening ? 'Diktat stoppen' : ariaLabel)}
