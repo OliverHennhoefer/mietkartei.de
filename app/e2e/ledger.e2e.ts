@@ -400,3 +400,56 @@ test('shows no arrears or reminder for an early payout of a statement credit', a
 	await expect(page.getByRole('heading', { level: 1, name: 'Mietkonto' })).toBeVisible();
 	await expect(page.getByRole('row').filter({ hasText: paidOut })).toHaveCount(0);
 });
+
+test('selects rents and confirms only the checked bank suggestions', async ({ page }) => {
+	const names = ['Linde', 'Fichte', 'Tanne'].map((name) => name + '-' + suffix);
+	for (const lastName of names) {
+		await seedLease(page.request, { tenant: { lastName }, lease: { startDate } });
+	}
+	await page.goto('/mietkonto');
+	await page.getByRole('link', { name: 'Offene Mietzahlungen' }).click();
+	const manual = page.getByRole('form', { name: 'Mietzahlungen buchen' });
+	await expect(manual.getByRole('button')).toBeDisabled();
+	await manual.getByRole('checkbox', { name: new RegExp(names[0]) }).check();
+	await manual.getByRole('checkbox', { name: new RegExp(names[1]) }).check();
+	await manual.getByLabel('Zahlungsdatum').fill(addDays(today(), -1));
+	const book = manual.getByRole('button', { name: /2 Zahlungen buchen · 1\.600,00/ });
+	page.once('dialog', (dialog) => dialog.dismiss());
+	await book.click();
+	await expect(book).toBeEnabled();
+	confirmNextDialog(page);
+	await book.click();
+	await expect(page.getByRole('status')).toContainText('2 Zahlungen über insgesamt 1.600,00');
+	await expect(manual.getByRole('button')).toBeDisabled();
+
+	const {
+		ids: [bankAccountId]
+	} = await seedRows(page.request, 'bankAccounts', [
+		{ name: 'Vorschläge ' + suffix, holder: 'Erika Muster', iban: 'DE01' + suffix }
+	]);
+	await seedRows(
+		page.request,
+		'bankTransactions',
+		names.map((counterpartName, i) => ({
+			bankAccountId,
+			bookingDate: today(),
+			amount: 70000 + i * 1000,
+			counterpartName,
+			purpose: 'Miete',
+			fingerprint: crypto.randomUUID()
+		}))
+	);
+	await page.goto('/bank?konto=' + bankAccountId);
+	await page.getByRole('link', { name: 'Mit Zuordnungsvorschlag' }).click();
+	const form = page.getByRole('form', { name: 'Mietzahlungen zuordnen' });
+	await form.getByLabel('Alle auswählen').check();
+	await expect(form.getByRole('button')).toContainText('3 Zuordnungen bestätigen');
+	await form.getByRole('checkbox', { name: new RegExp(names[1]) }).uncheck();
+	await expect(form.getByLabel('Alle auswählen')).toBeChecked({ indeterminate: true });
+	confirmNextDialog(page);
+	await form.getByRole('button', { name: /2 Zuordnungen bestätigen · 1\.420,00/ }).click();
+	await expect(page.getByRole('status')).toContainText('2 Umsätze über insgesamt 1.420,00');
+	await expect(form.locator('tbody tr')).toHaveCount(1);
+	await expect(form.getByRole('checkbox', { name: new RegExp(names[1]) })).not.toBeChecked();
+	await expect(form.getByRole('button')).toBeDisabled();
+});

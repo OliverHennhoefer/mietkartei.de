@@ -6,10 +6,11 @@ import {
 	listLeases,
 	type LeaseSummary
 } from '#lib/server/leases.ts';
-import { addDays, today } from '#lib/dates.ts';
+import { addDays, isIsoDate, today } from '#lib/dates.ts';
 import { total } from '#lib/domain/rents.ts';
 import { currentReminders } from '#lib/domain/reminders.ts';
-import { createPayment, listBalances } from '#lib/server/ledger.ts';
+import { listBalances, receiveRents } from '#lib/server/ledger.ts';
+import { selectedRent, selectionChanged } from '#lib/server/rent-selection.ts';
 import { ADVANCE_DAYS, pendingPaymentsByLease } from '#lib/server/reminder-bank.ts';
 import { listRemindersByLease } from '#lib/server/reminders.ts';
 import type { ReminderLevel } from '#lib/server/db/schema.ts';
@@ -46,7 +47,7 @@ export type BalanceRow = {
 	reminder: { level: ReminderLevel; date: string; paymentDeadline: string } | null;
 };
 
-export type LedgerFilter = 'active' | 'all' | 'arrears';
+export type LedgerFilter = 'active' | 'all' | 'arrears' | 'open';
 
 const statusOrder: Record<BalanceRow['status'], number> = {
 	active: 0,
@@ -59,6 +60,7 @@ const labelCollator = new Intl.Collator('de', { numeric: true, sensitivity: 'bas
 function filterOf(value: string | null): LedgerFilter {
 	if (value === 'alle') return 'all';
 	if (value === 'rueckstaende') return 'arrears';
+	if (value === 'offen') return 'open';
 	return 'active';
 }
 
@@ -69,9 +71,19 @@ function rentReceivedAmount(lease: LeaseSummary, balance: number): number | null
 	return rent > 0 ? Math.min(balance, rent) : null;
 }
 
-export const load: PageServerLoad = async ({ locals, url }) => {
-	const accountId = requireAccount(locals);
+function offerFor({ leaseId, balance, rentReceived, lastPaymentDate, label, tenants }: BalanceRow) {
+	if (!rentReceived) return [];
+	const key = JSON.stringify([leaseId, balance, rentReceived, lastPaymentDate, label, tenants]);
+	return [{ key, leaseId, balance, amount: rentReceived, label, tenants }];
+}
+
+export const load: PageServerLoad = ({ locals, url }) => {
 	const filter = filterOf(url.searchParams.get('filter'));
+	return overview(locals, filter === 'open' && locals.user?.role === 'viewer' ? 'active' : filter);
+};
+
+async function overview(locals: App.Locals, filter: LedgerFilter) {
+	const accountId = requireAccount(locals);
 	const date = today();
 	const [leases, balances, reminders] = await Promise.all([
 		listLeases(locals.db, accountId),
@@ -152,16 +164,36 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	return {
 		leaseCount: rows.length,
-		rows: filtered,
+		rows: filter === 'open' ? [] : filtered,
+		offers: filter === 'open' ? rows.flatMap(offerFor) : [],
 		filter,
 		otherArrearsCount: otherArrears.length,
 		otherHasReview: otherArrears.some((row) => row.instalmentReview),
 		hasReview: rows.some((row) => row.instalmentReview),
 		today: date
 	};
-};
+}
 
 export const actions: Actions = {
+	receiveSelected: async ({ request, locals }) => {
+		const form = await request.formData();
+		const date = String(form.get('date') ?? '');
+		if (!isIsoDate(date) || date > today())
+			return fail(400, { message: 'Wähle ein gültiges Zahlungsdatum bis einschließlich heute.' });
+		const current = await overview(locals, 'open');
+		const selection = selectedRent(form, current.offers);
+		if (!selection) return selectionChanged();
+		const { selected, count, amount } = selection;
+		const booked = await receiveRents(
+			locals.db,
+			auditContext(locals),
+			selected,
+			date,
+			current.today
+		);
+		if (!booked) return selectionChanged();
+		return { booked: { count, amount, date } };
+	},
 	received: async ({ request, locals }) => {
 		const accountId = requireAccount(locals);
 		const leaseId = String((await request.formData()).get('leaseId') ?? '');
@@ -188,13 +220,14 @@ export const actions: Actions = {
 					'Prüfe zuerst die offenen Eingänge unter Bank, damit du die Miete nicht doppelt buchst.'
 			});
 		}
-		await createPayment(locals.db, auditContext(locals), {
-			leaseId,
+		const booked = await receiveRents(
+			locals.db,
+			auditContext(locals),
+			[{ leaseId, amount, balance: balances[0].balance }],
 			date,
-			amount,
-			source: 'manual',
-			note: null
-		});
+			date
+		);
+		if (!booked) return selectionChanged();
 		return { received: { leaseId, label: leaseLabel(lease), amount } };
 	}
 };

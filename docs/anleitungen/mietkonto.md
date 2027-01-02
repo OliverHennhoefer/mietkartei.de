@@ -21,6 +21,18 @@ Bei 850 € fälliger Miete und 800 € Zahlung beträgt der Rückstand 50 €. 
 
 Hast du den falschen Vertrag gewählt? Bei einem importierten Umsatz löst du die Zuordnung unter **Bank** und ordnest ihn neu zu. Eine von Hand erfasste Zahlung bearbeitest du im Mietkonto.
 
+### Mehrere Mieten mit demselben Zahlungsdatum buchen
+
+Hast du die Eingänge auf deinem Konto geprüft, öffne **Mietkonto → Offene Mietzahlungen**. Dort stehen die Verträge, bei denen du auch **Miete ist da** anklicken kannst. Bei einer laufenden Ratenvereinbarung erfasst du den tatsächlichen Betrag einzeln. Einen passenden offenen Bankumsatz [ordnest du unter Bank zu](kontoauszuege-importieren.md#mehrere-vorschlage-bestatigen).
+
+1. Hake die bezahlten Mieten an. Mit **Alle auswählen** markierst du die angezeigten Verträge und kannst einzelne Häkchen wieder entfernen.
+2. Vergleiche die Spalte **Zahlung** mit den Eingängen. Pro Vertrag buchst du höchstens eine Monatsmiete. Sind von 800 € nur noch 120 € offen, schlägt mietkartei 120 € vor. Weicht der Eingang davon ab, buche ihn einzeln im Vertrag.
+3. Wähle das gemeinsame **Zahlungsdatum**. Prüfe Anzahl und Summe auf der Schaltfläche und bestätige die Buchung.
+
+![Vier von fünf Mietzahlungen mit gemeinsamem Zahlungsdatum und Gesamtbetrag](../assets/screenshots/mietzahlungen-auswahl.png)
+
+Jeder Vertrag erhält eine eigene Zahlung. Hat sich ein ausgewählter Saldo inzwischen geändert, wird keine der ausgewählten Zahlungen gebucht. Prüfe dann die aktualisierte Liste und wähle erneut aus.
+
 ## SEPA-XML für Auszahlungen und Mieteinzug
 
 Als Kontoinhaber erzeugst du unter **Bank → SEPA** (auch direkt über **SEPA-Lastschrift** im Mietkonto oder **Guthaben als SEPA-XML** an einer freigegebenen Nebenkostenabrechnung) standardkonforme ISO-20022-Dateien für dein Online-Banking:

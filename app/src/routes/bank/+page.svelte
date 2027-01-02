@@ -6,6 +6,7 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import ConfirmButton from '#lib/components/ConfirmButton.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
+	import RentSelection from '#lib/components/RentSelection.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import { namedRentPeriod } from '#lib/domain/rent-period.ts';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
@@ -96,12 +97,15 @@
 	const otherKindEntries = Object.entries(otherBookingKindLabels);
 	const properties = $derived(data.scopes.map((group) => ({ id: group.id, label: group.label })));
 
-	const filters = [
+	const filters = $derived([
 		{ status: 'unmatched', label: bankTransactionStatusLabels.unmatched },
+		...(data.role === 'viewer'
+			? []
+			: [{ status: 'vorschlaege', label: 'Mit Zuordnungsvorschlag' }]),
 		{ status: 'matched', label: bankTransactionStatusLabels.matched },
 		{ status: 'ignored', label: bankTransactionStatusLabels.ignored },
 		{ status: 'all', label: 'Alle' }
-	] as const;
+	] as const);
 
 	function filterHref(status: string, bankAccountId: string | null = data.bankAccountId): string {
 		const params: string[] = [];
@@ -815,6 +819,14 @@
 
 {#if message}
 	<Alert tone="danger"><p>{message}</p></Alert>
+{:else if form?.booked}
+	<Alert tone="success"
+		><p>
+			{pluralize(form.booked.count, 'Umsatz', 'Umsätze')} über insgesamt {formatCents(
+				form.booked.amount
+			)} als Miete zugeordnet. <a href={filterHref('matched')}>Zugeordnete Umsätze anzeigen</a>
+		</p></Alert
+	>
 {/if}
 
 <!-- An ignored transaction leaves the list of open ones; this brings it back at once. Later it is
@@ -852,6 +864,31 @@
 	>
 		<CreateButton href="/bank/konten?neu" label="Bankverbindung anlegen" />
 	</EmptyState>
+{:else if data.status === 'vorschlaege'}
+	{#if data.page > 1 || data.more}
+		<nav class="row small" aria-label="Seiten mit offenen Umsätzen">
+			{#if data.page > 1}<a href="{filterHref(data.status)}&seite={data.page - 1}">Neuere Umsätze</a
+				>{/if}
+			<span>Seite {data.page} · bis zu 200 offene Umsätze je Seite</span>
+			{#if data.more}<a href="{filterHref(data.status)}&seite={data.page + 1}">Ältere Umsätze</a
+				>{/if}
+		</nav>
+	{/if}
+	{#if data.offers.length}
+		<p class="muted small">
+			Wähle die passenden Mieteingänge aus. Der Buchungstag bleibt erhalten. Es entstehen keine
+			neuen Regeln. <a href={filterHref('unmatched')}>Offene Umsätze einzeln prüfen</a>
+		</p>
+		{#key data.offers}
+			<RentSelection offers={data.offers} action={action('assignSelected')} />
+		{/key}
+	{:else}
+		<p class="muted">
+			Hier gibt es keine eindeutigen Vorschläge für Mieteingänge. <a href={filterHref('unmatched')}
+				>Offene Umsätze prüfen</a
+			>
+		</p>
+	{/if}
 {:else if data.transactions.length === 0}
 	{#if data.transactionId}
 		<p>Diesen Umsatz gibt es nicht mehr.</p>
