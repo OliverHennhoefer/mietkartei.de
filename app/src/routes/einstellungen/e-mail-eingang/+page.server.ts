@@ -51,13 +51,12 @@ export const actions: Actions = {
 			defaultCategory: categoryResult.category ?? null
 		});
 		if (!result.ok) {
-			const message =
-				result.reason === 'missing'
-					? 'Richte zuerst eine Eingangsadresse ein.'
-					: result.reason === 'unknown-property'
-						? 'Das gewählte Objekt gibt es nicht mehr.'
-						: 'Gib eine gültige Dokumentart ein.';
-			return fail(result.reason === 'missing' ? 404 : 400, { message });
+			const messages = {
+				missing: 'Richte zuerst eine Eingangsadresse ein.',
+				'unknown-property': 'Das gewählte Objekt gibt es nicht mehr.',
+				'invalid-category': 'Gib eine gültige Dokumentart ein.'
+			};
+			return fail(result.reason === 'missing' ? 404 : 400, { message: messages[result.reason] });
 		}
 		return { saved: true };
 	},

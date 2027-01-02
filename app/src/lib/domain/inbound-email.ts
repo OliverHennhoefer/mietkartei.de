@@ -133,7 +133,7 @@ export function sanitizeInboundFilename(raw: string | undefined, mimeType: strin
 	const ext = extMatch ? extMatch[1] : fallbackExt;
 	const stem = (extMatch ? cleaned.slice(0, -extMatch[1].length) : cleaned).trim();
 	const maxStem = Math.max(1, MAX_FILENAME_LENGTH - ext.length);
-	const safeStem = (stem || 'Beleg').slice(0, maxStem).trimEnd();
+	const safeStem = stem.slice(0, maxStem).trimEnd();
 	return `${safeStem}${ext}`;
 }
 

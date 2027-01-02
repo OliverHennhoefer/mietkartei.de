@@ -1,7 +1,8 @@
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toBase64 } from '#lib/encoding.ts';
 import type { Database } from '#lib/server/db/index.ts';
-import { documents } from '#lib/server/db/schema.ts';
+import { accounts, documents } from '#lib/server/db/schema.ts';
 import { createOrRotateInboundInbox } from '#lib/server/inbound-email.ts';
 import { contextA, memoryStorage, testDatabase } from '#lib/server/testing.ts';
 import { POST } from './+server';
@@ -35,6 +36,9 @@ beforeEach(async () => {
 	storage.current = memoryStorage();
 	env.INBOUND_EMAIL_SECRET = 'webhook-secret';
 	env.INBOUND_EMAIL_DOMAIN = 'eingang.mietkartei.de';
+	env.STRIPE_SECRET_KEY = '';
+	env.STRIPE_PRICE_ID = '';
+	env.BILLING_REQUIRED = false;
 });
 
 function call(request: Request) {
@@ -119,7 +123,7 @@ describe('POST /api/inbound-email', () => {
 		).toBe(400);
 	});
 
-	it('ingests structured JSON and raw message/rfc822 deliveries (including x-inbound-email-to)', async () => {
+	it('ingests structured JSON and raw message/rfc822 deliveries (with and without x-inbound-email-to)', async () => {
 		const created = await createOrRotateInboundInbox(db, contextA);
 		if (!created.ok) throw new Error('expected ok');
 		const auth = { authorization: 'Bearer webhook-secret' };
@@ -170,8 +174,30 @@ describe('POST /api/inbound-email', () => {
 		expect(mimeResponse.status).toBe(200);
 		expect(await mimeResponse.json()).toEqual({ ok: true, stored: 1, skipped: 0 });
 
+		const directMime = [
+			`To: ${created.address}`,
+			'Content-Type: multipart/mixed; boundary="m"',
+			'',
+			'--m',
+			'Content-Type: application/pdf; name="direct.pdf"',
+			'Content-Disposition: attachment; filename="direct.pdf"',
+			'Content-Transfer-Encoding: base64',
+			'',
+			toBase64(PDF_BYTES),
+			'--m--'
+		].join('\r\n');
+		const directMimeResponse = await call(
+			new Request('https://x/api/inbound-email', {
+				method: 'POST',
+				headers: { ...auth, 'content-type': 'message/rfc822' },
+				body: directMime
+			})
+		);
+		expect(directMimeResponse.status).toBe(200);
+		expect(await directMimeResponse.json()).toEqual({ ok: true, stored: 1, skipped: 0 });
+
 		const stored = await db.select({ name: documents.name }).from(documents);
-		expect(stored.map((d) => d.name).sort()).toEqual(['abrechnung.pdf', 'weg.pdf']);
+		expect(stored.map((d) => d.name).sort()).toEqual(['abrechnung.pdf', 'direct.pdf', 'weg.pdf']);
 
 		const unknown = await call(
 			new Request('https://x/api/inbound-email', {
@@ -181,5 +207,19 @@ describe('POST /api/inbound-email', () => {
 			})
 		);
 		expect(unknown.status).toBe(404);
+
+		env.STRIPE_SECRET_KEY = 'sk_test';
+		env.STRIPE_PRICE_ID = 'price_test';
+		env.BILLING_REQUIRED = true;
+		await db.update(accounts).set({ subscriptionStatus: 'canceled' }).where(eq(accounts.id, 'a'));
+		const readOnly = await call(
+			new Request('https://x/api/inbound-email', {
+				method: 'POST',
+				headers: { ...auth, 'content-type': 'application/json' },
+				body: JSON.stringify({ to: created.address, attachments: [] })
+			})
+		);
+		expect(readOnly.status).toBe(403);
+		expect(await readOnly.json()).toEqual({ error: 'Das Konto ist derzeit schreibgeschützt.' });
 	});
 });

@@ -1,6 +1,8 @@
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionUser } from '#lib/server/auth.ts';
 import type { Database } from '#lib/server/db/index.ts';
+import { inboundEmailInboxes } from '#lib/server/db/schema.ts';
 import {
 	integrityProblems,
 	managerA,
@@ -98,6 +100,12 @@ describe('einstellungen/e-mail-eingang', () => {
 
 		const rotated = (await run(actions.create)) as { data: { token: string } };
 		expect(rotated.data.token).not.toBe(created.data.token);
+
+		await db
+			.update(inboundEmailInboxes)
+			.set({ defaultCategory: 'invalid\nline' })
+			.where(eq(inboundEmailInboxes.accountId, 'a'));
+		expect(await run(actions.create)).toMatchObject({ fail: 400 });
 
 		expect(await run(actions.revoke)).toEqual({ data: { revoked: true } });
 		expect(await run(actions.revoke)).toMatchObject({ fail: 404 });

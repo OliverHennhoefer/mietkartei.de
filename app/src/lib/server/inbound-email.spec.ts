@@ -75,6 +75,16 @@ describe('inbound-email helpers', () => {
 	});
 
 	it('enforces body size limits on both declared length and streamed bytes', async () => {
+		const empty = new Request('https://x', { method: 'POST' });
+		expect((await readBodyWithLimit(empty, 10))!.byteLength).toBe(0);
+
+		const badLength = new Request('https://x', {
+			method: 'POST',
+			headers: { 'content-length': 'invalid' },
+			body: 'ok'
+		});
+		expect(new TextDecoder().decode((await readBodyWithLimit(badLength, 10))!)).toBe('ok');
+
 		const small = new Request('https://x', { method: 'POST', body: 'hello' });
 		expect(new TextDecoder().decode((await readBodyWithLimit(small, 10))!)).toBe('hello');
 
@@ -268,5 +278,63 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 			)
 		).toEqual({ ok: false, status: 403, reason: 'read-only' });
 		expect(await db.select().from(documents)).toHaveLength(0);
+	});
+
+	it('retries without defaultPropertyId on concurrent unknown-link, skips failed stores, and skips audit when stored is 0', async () => {
+		const { propertyId } = await seedUnit(db, 'a');
+		const storage = memoryStorage();
+		const created = await createOrRotateInboundInbox(db, contextA, {
+			defaultPropertyId: propertyId,
+			defaultCategory: 'Rechnung'
+		});
+		if (!created.ok) throw new Error('expected ok');
+
+		const emptyResult = await ingestInboundEmail(
+			db,
+			{ to: [created.address!], attachments: [], skipped: 2 },
+			{ storage }
+		);
+		expect(emptyResult).toEqual({ ok: true, stored: 0, skipped: 2 });
+		expect((await getInboundInbox(db, 'a'))?.receivedCount).toBe(0);
+
+		const docs = await import('./documents');
+		const spy = vi
+			.spyOn(docs, 'storeDocument')
+			.mockResolvedValueOnce({ ok: false, reason: 'unknown-link' });
+		try {
+			const retried = await ingestInboundEmail(
+				db,
+				{
+					to: [created.address!],
+					attachments: [
+						{ filename: 'fallback.pdf', contentType: 'application/pdf', bytes: PDF_BYTES }
+					],
+					skipped: 0
+				},
+				{ storage }
+			);
+			expect(retried).toEqual({ ok: true, stored: 1, skipped: 0 });
+			expect(spy).toHaveBeenCalledTimes(2);
+		} finally {
+			spy.mockRestore();
+		}
+
+		const quotaSpy = vi
+			.spyOn(docs, 'storeDocument')
+			.mockResolvedValueOnce({ ok: false, reason: 'quota' });
+		try {
+			const skippedRes = await ingestInboundEmail(
+				db,
+				{
+					to: [created.address!],
+					attachments: [{ filename: 'full.pdf', contentType: 'application/pdf', bytes: PDF_BYTES }],
+					skipped: 0
+				},
+				{ storage }
+			);
+			expect(skippedRes).toEqual({ ok: true, stored: 0, skipped: 1 });
+		} finally {
+			quotaSpy.mockRestore();
+		}
 	});
 });

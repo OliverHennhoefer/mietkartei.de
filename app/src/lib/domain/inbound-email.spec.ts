@@ -269,5 +269,193 @@ describe('parseInboundJsonPayload', () => {
 		const parsed = parseInboundJsonPayload({ to: [`belege+${TOKEN}@x.de`], attachments: many });
 		expect(parsed!.attachments).toHaveLength(MAX_INBOUND_ATTACHMENTS);
 		expect(parsed!.skipped).toBe(3);
+
+		expect(parseInboundJsonPayload({ to: ['ok@x.de', 42] })).toBeNull();
+		expect(parseInboundJsonPayload({ to: `belege+${TOKEN}@x.de` })).toEqual({
+			to: [`belege+${TOKEN}@x.de`],
+			attachments: [],
+			skipped: 0
+		});
+
+		const variants = parseInboundJsonPayload({
+			to: `belege+${TOKEN}@x.de`,
+			attachments: [
+				{
+					filename: 'inline-disp.png',
+					contentType: 'image/png',
+					contentBase64: toBase64(pngBytes(64)),
+					disposition: 'inline'
+				},
+				{
+					filename: 'inline-cid.png',
+					contentType: 'image/png',
+					contentBase64: toBase64(pngBytes(64)),
+					contentId: 'cid-1'
+				},
+				{
+					filename: 123,
+					contentType: 456,
+					contentBase64: toBase64(PDF_BYTES)
+				},
+				{
+					filename: 'ws.pdf',
+					contentType: 'application/pdf',
+					contentBase64: toBase64(PDF_BYTES)
+						.replace(/=+$/, '')
+						.replace(/(.{8})/g, '$1\n')
+				},
+				{
+					filename: 'atob-throw.pdf',
+					contentType: 'application/pdf',
+					contentBase64: 'AA=A'
+				},
+				{
+					filename: 'whitespace-bomb.pdf',
+					contentType: 'application/pdf',
+					contentBase64: ' '.repeat(Math.ceil(MAX_INBOUND_ATTACHMENT_BYTES / 3) * 8 + 10)
+				},
+				{
+					filename: 'bom.xml',
+					contentType: 'text/xml',
+					contentBase64: toBase64(
+						Uint8Array.from([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('<Invoice/>')])
+					)
+				},
+				{
+					filename: 'bad-utf8.xml',
+					contentType: 'application/xml',
+					contentBase64: toBase64(Uint8Array.from([0xff, 0xfe, 0x3c]))
+				},
+				{
+					filename: 'no-ext',
+					contentType: 'application/octet-stream',
+					contentBase64: toBase64(PDF_BYTES)
+				},
+				{
+					filename: 'empty-b64.pdf',
+					contentType: 'application/pdf',
+					contentBase64: '   '
+				}
+			]
+		});
+		expect(variants!.attachments.map((a) => a.filename)).toEqual(['ws.pdf', 'bom.xml']);
+		expect(variants!.skipped).toBe(8);
+	});
+});
+
+describe('MIME and header edge cases', () => {
+	it('handles escaped quotes, empty list segments, RFC 2231 variants, QP non-hex, and header quirks', () => {
+		expect(
+			extractInboundToken(`"A \\"B\\", C" <first@example.org>, , belege+${TOKEN}@eingang.de`)
+		).toBe(TOKEN);
+		expect(sanitizeInboundFilename(undefined, 'application/unknown')).toBe('Beleg');
+		expect(sanitizeInboundFilename('.pdf', 'application/pdf')).toBe('pdf.pdf');
+		expect(sanitizeInboundFilename('a'.repeat(500), 'application/pdf')).toHaveLength(200);
+
+		// Header-only email (no blank line separator) and no recipient headers.
+		expect(parseInboundMime('Subject: Only header\r\nNotAHeaderLine')).toEqual({
+			to: [],
+			attachments: [],
+			skipped: 0
+		});
+
+		const email = [
+			'To: first@example.org',
+			`To: belege+${TOKEN}@eingang.de`,
+			'NotAHeaderLine',
+			'Content-Type: multipart/mixed; boundary="b"',
+			'',
+			'--bX',
+			'ignored boundary prefix collision',
+			'--b',
+			'Content-Disposition: attachment; ; filename="Rechnung \\"A\\"; 1.pdf"; filename="dup.pdf"',
+			'Content-Type: application/pdf',
+			'Content-Transfer-Encoding: base64',
+			'',
+			toBase64(PDF_BYTES),
+			'--b',
+			"Content-Disposition: attachment; filename*=''Leer%20Zeichensatz.pdf",
+			'Content-Type: application/pdf',
+			'Content-Transfer-Encoding: base64',
+			'',
+			toBase64(PDF_BYTES),
+			'--b',
+			'Content-Disposition: attachment; filename*=plain-fallback.pdf',
+			'Content-Type: application/pdf',
+			'Content-Transfer-Encoding: base64',
+			'',
+			toBase64(PDF_BYTES),
+			'--b',
+			'Content-Disposition: attachment; filename*0=part-; filename*1=unencoded.xml',
+			'Content-Type: application/xml',
+			'Content-Transfer-Encoding: quoted-printable',
+			'',
+			'<?xml version=3D"1.0"?><Note>a=ZZb</Note>',
+			'--b',
+			"Content-Disposition: attachment; filename*0*=''empty-charset.pdf",
+			'Content-Type: application/pdf',
+			'Content-Transfer-Encoding: base64',
+			'',
+			toBase64(PDF_BYTES),
+			'--b',
+			"Content-Disposition: attachment; filename*0*=utf-8''mixed-; filename*1=two.pdf",
+			'Content-Type: application/pdf',
+			'Content-Transfer-Encoding: base64',
+			'',
+			toBase64(PDF_BYTES),
+			'--b',
+			'Content-Type: application/pgp-signature',
+			'',
+			'signature-without-filename-or-disposition',
+			'--b',
+			'',
+			'part without content-type defaults to text/plain',
+			'--b--'
+		].join('\r\n');
+
+		const parsed = parseInboundMime(email);
+		expect(parsed.to).toEqual(['first@example.org', `belege+${TOKEN}@eingang.de`]);
+		expect(parsed.attachments.map((a) => a.filename)).toEqual([
+			'Rechnung "A"; 1.pdf',
+			'Leer Zeichensatz.pdf',
+			'plain-fallback.pdf',
+			'part-unencoded.xml',
+			'empty-charset.pdf',
+			'mixed-two.pdf'
+		]);
+		expect(new TextDecoder().decode(parsed.attachments[3].bytes)).toContain('a=ZZb');
+		expect(parsed.skipped).toBe(0);
+
+		// Truncated multipart (no closing delimiter) stops safely.
+		const truncated = [
+			`To: ${TOKEN}@x.de`,
+			'Content-Type: multipart/mixed; boundary="t"',
+			'',
+			'--t',
+			'Content-Type: text/plain',
+			'',
+			'unterminated'
+		].join('\r\n');
+		expect(parseInboundMime(truncated).attachments).toEqual([]);
+
+		// Deeply nested multipart stops at MAX_MIME_DEPTH without throwing.
+		let nested = [
+			'Content-Type: application/pdf; name="deep.pdf"',
+			'Content-Disposition: attachment; filename="deep.pdf"',
+			'Content-Transfer-Encoding: base64',
+			'',
+			toBase64(PDF_BYTES)
+		].join('\r\n');
+		for (let depth = 0; depth < 8; depth += 1) {
+			const b = `d${depth}`;
+			nested = [
+				`Content-Type: multipart/mixed; boundary="${b}"`,
+				'',
+				`--${b}`,
+				nested,
+				`--${b}--`
+			].join('\r\n');
+		}
+		expect(parseInboundMime(`To: ${TOKEN}@x.de\r\n${nested}`).attachments).toEqual([]);
 	});
 });
