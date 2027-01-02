@@ -61,8 +61,13 @@ beforeEach(async () => {
 	db = await testDatabase();
 });
 
+// Minimal valid headers matching handoverPhotoType magic-byte checks.
+const JPEG_B64 = btoa('\xff\xd8\xff\xe0test');
+const PNG_B64 = btoa('\x89PNG\r\n\x1a\ntest');
+const WEBP_B64 = btoa('RIFF\x00\x00\x00\x00WEBP');
+
 describe('extraction request & JSON parsing', () => {
-	it('validates mode, text bounds, attachments and base64 limits', () => {
+	it('validates mode, text bounds, attachments, magic bytes, pdf text, and base64 limits', () => {
 		expect(parseExtractRequest(null)).toMatchObject({ ok: false });
 		expect(parseExtractRequest({ mode: 'other', text: 'x' })).toMatchObject({ ok: false });
 		expect(parseExtractRequest({ mode: 'receipt', text: 123 })).toMatchObject({ ok: false });
@@ -77,8 +82,10 @@ describe('extraction request & JSON parsing', () => {
 			parseExtractRequest({
 				mode: 'receipt',
 				attachments: Array.from({ length: EXTRACT_MAX_ATTACHMENTS + 1 }, () => ({
+					kind: 'image',
+					name: 'p.jpg',
 					mimeType: 'image/jpeg',
-					dataBase64: 'YWJj'
+					data: JPEG_B64
 				}))
 			})
 		).toMatchObject({ ok: false });
@@ -88,19 +95,55 @@ describe('extraction request & JSON parsing', () => {
 		expect(
 			parseExtractRequest({
 				mode: 'receipt',
-				attachments: [{ mimeType: 'image/gif', dataBase64: 'YWJj' }]
+				attachments: [{ kind: 'unknown', name: 'x' }]
 			})
 		).toMatchObject({ ok: false });
 		expect(
 			parseExtractRequest({
 				mode: 'receipt',
-				attachments: [{ mimeType: 'image/png', dataBase64: 'bad!' }]
+				attachments: [{ kind: 'image', name: 'x.gif', mimeType: 'image/gif', data: PNG_B64 }]
 			})
 		).toMatchObject({ ok: false });
 		expect(
 			parseExtractRequest({
 				mode: 'receipt',
-				attachments: [{ mimeType: 'image/png', dataBase64: 'AAAA'.repeat(2_200_000) }]
+				attachments: [{ kind: 'image', name: 'x.png', mimeType: 'image/png', data: 'bad!' }]
+			})
+		).toMatchObject({ ok: false });
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: [{ kind: 'image', name: 'x.png', mimeType: 'image/png', data: 'A=AA' }]
+			})
+		).toMatchObject({ ok: false });
+		// Mismatched magic bytes are rejected.
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: [{ kind: 'image', name: 'fake.png', mimeType: 'image/png', data: JPEG_B64 }]
+			})
+		).toMatchObject({ ok: false, error: expect.stringContaining('Bildformat') });
+		// Over 3 MB image payload is rejected.
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: [
+					{ kind: 'image', name: 'big.png', mimeType: 'image/png', data: 'AAAA'.repeat(1_100_000) }
+				]
+			})
+		).toMatchObject({ ok: false, error: expect.stringContaining('3 MB') });
+		// Empty or oversized PDF attachments are rejected.
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				attachments: [{ kind: 'pdf', name: 'empty.pdf', text: '   ' }]
+			})
+		).toMatchObject({ ok: false });
+		expect(
+			parseExtractRequest({
+				mode: 'receipt',
+				text: 'a'.repeat(EXTRACT_TEXT_MAX - 5),
+				attachments: [{ kind: 'pdf', name: 'big.pdf', text: '123456' }]
 			})
 		).toMatchObject({ ok: false });
 
@@ -108,21 +151,28 @@ describe('extraction request & JSON parsing', () => {
 			parseExtractRequest({
 				mode: 'receipt',
 				text: ' Rechnung ',
-				attachments: [{ mimeType: 'image/webp', dataBase64: 'YWJj', name: 'seite1.webp' }]
+				attachments: [
+					{ kind: 'image', name: 'seite1.webp', mimeType: 'image/webp', data: WEBP_B64 },
+					{ kind: 'pdf', name: '', text: ' Belegtext ' }
+				]
 			})
 		).toEqual({
 			ok: true,
 			request: {
 				mode: 'receipt',
 				text: 'Rechnung',
-				attachments: [{ mimeType: 'image/webp', dataBase64: 'YWJj', name: 'seite1.webp' }]
+				attachments: [
+					{ kind: 'image', name: 'seite1.webp', mimeType: 'image/webp', data: WEBP_B64 },
+					{ kind: 'pdf', name: 'dokument.pdf', text: 'Belegtext' }
+				]
 			}
 		});
 	});
 
-	it('parses JSON from plain replies, markdown fences, and prose wrappers', () => {
+	it('parses JSON from plain replies, think-tagged reasoning, markdown fences, and prose wrappers', () => {
 		expect(parseJsonReply('')).toBeUndefined();
 		expect(parseJsonReply('{"a":1}')).toEqual({ a: 1 });
+		expect(parseJsonReply('<think>internal {noise}</think>\n{"a":4}')).toEqual({ a: 4 });
 		expect(parseJsonReply('```json\n{"a":2}\n```')).toEqual({ a: 2 });
 		expect(parseJsonReply('Hier das Ergebnis: {"a":3} Danke!')).toEqual({ a: 3 });
 		expect(parseJsonReply('```json\nkaputt\n```')).toBeUndefined();
@@ -246,15 +296,15 @@ describe('validateExtraction', () => {
 					postalCode: '12345',
 					city: 'Berlin',
 					unitName: 'EG links',
-					floorArea: '68,50',
+					floorArea: '68.5 m²',
 					persons: '2',
 					tenantNames: 'Anna Muster',
 					startDate: '01.01.2026',
 					endDate: '2025-12-31',
-					baseRent: '850,00',
-					operatingCostPrepayment: 150,
-					heatingCostPrepayment: '100.00',
-					securityDeposit: '-50',
+					baseRent: '850,00 EUR',
+					operatingCostPrepayment: '150,00 H',
+					heatingCostPrepayment: '–100,00',
+					securityDeposit: '50,00-',
 					notes: 'Abrechnung 2025\n\n\nKostenanteil: 900 €'
 				}
 			})
@@ -267,9 +317,9 @@ describe('validateExtraction', () => {
 				floorArea: '68,5',
 				persons: '2',
 				tenantNames: 'Anna Muster',
+				startDate: '2026-01-01',
 				baseRent: '850,00',
 				operatingCostPrepayment: '150,00',
-				heatingCostPrepayment: '100,00',
 				notes: 'Abrechnung 2025\n\nKostenanteil: 900 €'
 			},
 			warnings: ['Vertragsende lag vor Mietbeginn und wurde ausgelassen.']
@@ -282,7 +332,7 @@ describe('validateExtraction', () => {
 				floorArea: 52.25,
 				postalCode: 'abc',
 				baseRent: Number.POSITIVE_INFINITY,
-				operatingCostPrepayment: '',
+				operatingCostPrepayment: '12,00 S',
 				heatingCostPrepayment: {},
 				notes: 123
 			})
@@ -301,22 +351,30 @@ describe('validateExtraction', () => {
 		});
 		expect(
 			validateExtraction('receipt', {
-				total: 'invalid',
+				total: '123,45 S',
 				date: 42,
 				start: '2026-01-01',
 				end: '2026-02-01',
 				evidence: 'not-array'
 			})
-		).toMatchObject({ total: '', date: '', start: '2026-01-01', end: '2026-02-01', evidence: [] });
+		).toMatchObject({
+			total: '-123,45',
+			date: '',
+			start: '2026-01-01',
+			end: '2026-02-01',
+			evidence: []
+		});
+		expect(validateExtraction('receipt', { total: 'invalid' })).toMatchObject({ total: '' });
 	});
 
-	it('validates bank statement rows, normalizes IBANs, drops invalid rows, and caps length', () => {
+	it('validates bank statement rows, checks IBAN checksums, drops invalid rows, and caps length', () => {
 		const many = Array.from({ length: EXTRACT_MAX_BANK_ROWS + 2 }, (_, i) => ({
 			bookingDate: '2026-12-01',
 			valueDate: i === 0 ? '2026-12-02' : null,
-			amount: i === 0 ? -124.9 : '10,00',
+			amount: i === 0 ? -124.9 : i === 1 ? '45,50 S' : '10,00',
 			counterpartName: 'Max Muster',
-			counterpartIban: i === 0 ? 'de89 3704 0044 0532 0130 00' : null,
+			counterpartIban:
+				i === 0 ? 'de89 3704 0044 0532 0130 00' : i === 1 ? 'DE00 3704 0044 0532 0130 00' : null,
 			purpose: 'Miete'
 		}));
 		const result = validateExtraction('bank_statement', {
@@ -325,7 +383,8 @@ describe('validateExtraction', () => {
 		expect(result).toMatchObject({
 			warnings: expect.arrayContaining([
 				expect.stringContaining('500 Buchungen'),
-				expect.stringContaining('2 unvollständige')
+				expect.stringContaining('2 unvollständige'),
+				expect.stringContaining('1 ungültige IBAN')
 			])
 		});
 		if (result && 'rows' in result) {
@@ -337,6 +396,10 @@ describe('validateExtraction', () => {
 				counterpartName: 'Max Muster',
 				counterpartIban: 'DE89370400440532013000',
 				purpose: 'Miete'
+			});
+			expect(result.rows[1]).toMatchObject({
+				amount: -4550,
+				counterpartIban: null
 			});
 		}
 	});
@@ -363,7 +426,10 @@ describe('extractDocument & extractionStatus', () => {
 	}));
 
 	it('enforces viewer, read-only, provider, role, and consent guardrails', async () => {
-		expect(await extractionStatus(db, viewerA)).toEqual({ available: false });
+		expect(await extractionStatus(db, viewerA)).toEqual({
+			available: false,
+			canManageSettings: false
+		});
 		expect(await extractDocument(db, viewerA, req, { send: okSend })).toMatchObject({
 			ok: false,
 			status: 403
@@ -375,7 +441,10 @@ describe('extractDocument & extractionStatus', () => {
 			BILLING_REQUIRED: true
 		});
 		await db.update(accounts).set({ subscriptionStatus: 'canceled' }).where(eq(accounts.id, 'a'));
-		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractionStatus(db, ownerA)).toEqual({
+			available: false,
+			canManageSettings: true
+		});
 		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
 			ok: false,
 			status: 403
@@ -384,14 +453,20 @@ describe('extractDocument & extractionStatus', () => {
 		await db.update(accounts).set({ subscriptionStatus: 'active' }).where(eq(accounts.id, 'a'));
 
 		env.ASSISTANT_PROVIDER = '';
-		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractionStatus(db, ownerA)).toEqual({
+			available: false,
+			canManageSettings: true
+		});
 		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
 			ok: false,
 			status: 404
 		});
 
 		env.ASSISTANT_PROVIDER = 'mistral';
-		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractionStatus(db, ownerA)).toEqual({
+			available: false,
+			canManageSettings: true
+		});
 		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
 			ok: false,
 			status: 403,
@@ -401,7 +476,10 @@ describe('extractDocument & extractionStatus', () => {
 		await setAssistantRole(db, contextA, 'read');
 		// Switching provider leaves data consent missing for the new provider.
 		env.ASSISTANT_PROVIDER = 'openai';
-		expect(await extractionStatus(db, ownerA)).toEqual({ available: false });
+		expect(await extractionStatus(db, ownerA)).toEqual({
+			available: false,
+			canManageSettings: true
+		});
 		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
 			ok: false,
 			status: 403,
@@ -413,7 +491,9 @@ describe('extractDocument & extractionStatus', () => {
 			available: true,
 			providerLabel: 'Mistral AI (EU)',
 			company: 'Mistral AI SAS',
-			country: 'Frankreich (EU)'
+			country: 'Frankreich (EU)',
+			consentNeeded: true,
+			canManageSettings: true
 		});
 		expect(await extractDocument(db, ownerA, req, { send: okSend })).toMatchObject({
 			ok: false,
@@ -422,11 +502,20 @@ describe('extractDocument & extractionStatus', () => {
 		});
 	});
 
-	it('counts usage, refunds on failure or invalid JSON, and succeeds once consented', async () => {
+	it('counts usage, refunds on failure or invalid JSON, warns on truncation, and succeeds once consented', async () => {
 		await setAssistantRole(db, contextA, 'read');
 		await recordConsent(db, ownerA);
 		env.ASSISTANT_MONTHLY_LIMIT = 2;
 		env.ASSISTANT_DAILY_LIMIT = 5;
+
+		expect(await extractionStatus(db, ownerA)).toEqual({
+			available: true,
+			providerLabel: 'Mistral AI (EU)',
+			company: 'Mistral AI SAS',
+			country: 'Frankreich (EU)',
+			consentNeeded: false,
+			canManageSettings: true
+		});
 
 		const failSend = vi.fn(async (): Promise<Completion> => ({
 			ok: false,
@@ -454,10 +543,13 @@ describe('extractDocument & extractionStatus', () => {
 
 		const captureSend = vi.fn(async (sent: CompletionRequest): Promise<Completion> => {
 			expect(sent.provider).toBe('mistral');
+			expect(sent.allowPrivate).toBe(false);
+			expect(sent.ownKey).toBe(false);
 			expect(sent.messages[0].attachments).toEqual([
-				{ mimeType: 'image/jpeg', dataBase64: 'YWJj' }
+				{ kind: 'image', name: 'scan.jpg', mimeType: 'image/jpeg', data: JPEG_B64 }
 			]);
-			return okSend();
+			const reply = await okSend();
+			return reply.ok ? { ...reply, truncated: true } : reply;
 		});
 		const res = await extractDocument(
 			db,
@@ -465,14 +557,18 @@ describe('extractDocument & extractionStatus', () => {
 			{
 				mode: 'receipt',
 				text: '',
-				attachments: [{ mimeType: 'image/jpeg', dataBase64: 'YWJj' }]
+				attachments: [{ kind: 'image', name: 'scan.jpg', mimeType: 'image/jpeg', data: JPEG_B64 }]
 			},
 			{ send: captureSend }
 		);
 		expect(res).toMatchObject({
 			ok: true,
 			mode: 'receipt',
-			data: { supplier: 'Stadtwerke', total: '99,00' }
+			data: {
+				supplier: 'Stadtwerke',
+				total: '99,00',
+				warnings: [expect.stringContaining('gekürzt')]
+			}
 		});
 		expect((await db.select().from(assistantUsage))[0]?.requests).toBe(1);
 
@@ -496,7 +592,7 @@ describe('extractDocument & extractionStatus', () => {
 		env.HOSTED = false;
 		await saveOwnKey(db, contextA, 'openai_compatible', '', {
 			apiBase: 'http://localhost:11434/v1',
-			model: 'llama3.2'
+			model: 'llama3.2-vision'
 		});
 		await setAssistantRole(db, contextA, 'read');
 		await recordConsent(db, ownerA);
@@ -505,7 +601,9 @@ describe('extractDocument & extractionStatus', () => {
 		const ownSend = vi.fn(async (sent: CompletionRequest): Promise<Completion> => {
 			expect(sent.provider).toBe('openai_compatible');
 			expect(sent.apiBase).toBe('http://localhost:11434/v1');
-			expect(sent.model).toBe('llama3.2');
+			expect(sent.model).toBe('llama3.2-vision');
+			expect(sent.allowPrivate).toBe(true);
+			expect(sent.ownKey).toBe(true);
 			return {
 				ok: true,
 				text: '{"rows":[{"bookingDate":"2026-12-01","amount":"50,00","purpose":"Miete"}],"warnings":[]}',

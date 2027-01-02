@@ -1,10 +1,10 @@
 import { ASSISTANT_KEY_SECRET, DEMO, HOSTED } from '$app/env/private';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { secretBox } from '../secret-box';
 import { auditEntry, type AuditContext } from '../audit';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
-import { assistantKeys } from '../db/schema';
+import { assistantConsents, assistantKeys } from '../db/schema';
 import { isProvider, providerInfo, validAssistantApiBase, type Provider } from './providers';
 
 // An account's own API key (or OpenAI-compatible endpoint config) for the chat assistant and
@@ -27,7 +27,8 @@ type StoredPayload = {
 };
 
 function decodeStoredPayload(
-	plaintext: string
+	plaintext: string,
+	provider: Provider
 ): { apiKey: string; apiBase?: string; model?: string } | undefined {
 	const trimmed = plaintext.trim();
 	if (trimmed.startsWith('{')) {
@@ -50,10 +51,10 @@ function decodeStoredPayload(
 						: undefined;
 				return { apiKey: payload.apiKey, apiBase, model };
 			}
-			return undefined;
 		} catch {
-			return undefined;
+			/* Fall through for non-custom legacy keys that may start with '{'. */
 		}
+		if (provider === 'openai_compatible') return undefined;
 	}
 	return plaintext ? { apiKey: plaintext } : undefined;
 }
@@ -101,7 +102,7 @@ export async function ownKeyState(db: Database, accountId: string): Promise<OwnK
 	if (!row || !isProvider(row.provider)) return { state: 'none' };
 	const plaintext = await decrypt(accountId, row.ciphertext);
 	if (plaintext === undefined) return { state: 'unreadable', provider: row.provider };
-	const decoded = decodeStoredPayload(plaintext);
+	const decoded = decodeStoredPayload(plaintext, row.provider);
 	if (!decoded) return { state: 'unreadable', provider: row.provider };
 	if (
 		row.provider === 'openai_compatible' &&
@@ -159,7 +160,7 @@ export function parseOwnKey(input: OwnKeyInput): ParsedOwnKey {
 				ok: false,
 				error: HOSTED
 					? 'Bitte gib eine öffentliche HTTPS-Basis-URL ohne Zugangsdaten oder Parameter an.'
-					: 'Bitte gib eine gültige Basis-URL (http:// oder https://) ohne Zugangsdaten oder Parameter an.'
+					: 'Bitte gib eine gültige Basis-URL (https:// oder lokal http://) ohne Zugangsdaten oder Parameter an.'
 			};
 		}
 		if (!model) return { ok: false, error: 'Bitte gib einen Modellnamen an.' };
@@ -178,7 +179,11 @@ export function parseOwnKey(input: OwnKeyInput): ParsedOwnKey {
 	};
 }
 
-/** Stores or replaces the account's key; the audit log names the provider, never the key. */
+/**
+ * Stores or replaces the account's key as a versioned encrypted JSON envelope; when an
+ * `openai_compatible` endpoint origin changes, clears stored consents for that provider in the
+ * same batch so both data and user consents are requested again.
+ */
 export async function saveOwnKey(
 	db: Database,
 	context: AuditContext,
@@ -188,15 +193,32 @@ export async function saveOwnKey(
 ): Promise<void> {
 	const apiBase = options.apiBase?.trim() || undefined;
 	const model = options.model?.trim() || undefined;
-	const plaintext =
-		provider === 'openai_compatible' || apiBase || model
-			? JSON.stringify({
-					v: 1,
-					apiKey,
-					...(apiBase ? { apiBase } : {}),
-					...(model ? { model } : {})
-				} satisfies StoredPayload)
-			: apiKey;
+	let clearCustomConsents = false;
+	if (provider === 'openai_compatible') {
+		const nextOrigin = apiBase && URL.canParse(apiBase) ? new URL(apiBase).origin : undefined;
+		const [existing] = await db
+			.select({ provider: assistantKeys.provider, ciphertext: assistantKeys.ciphertext })
+			.from(assistantKeys)
+			.where(eq(assistantKeys.accountId, context.accountId));
+		if (existing?.provider === 'openai_compatible') {
+			const previousText = await decrypt(context.accountId, existing.ciphertext);
+			const previousDecoded =
+				previousText !== undefined
+					? decodeStoredPayload(previousText, 'openai_compatible')
+					: undefined;
+			const previousOrigin =
+				previousDecoded?.apiBase && URL.canParse(previousDecoded.apiBase)
+					? new URL(previousDecoded.apiBase).origin
+					: undefined;
+			clearCustomConsents = !previousOrigin || previousOrigin !== nextOrigin;
+		}
+	}
+	const plaintext = JSON.stringify({
+		v: 1,
+		apiKey,
+		...(apiBase ? { apiBase } : {}),
+		...(model ? { model } : {})
+	} satisfies StoredPayload);
 	const ciphertext = await encrypt(context.accountId, plaintext);
 	const hint = buildHint(provider, apiKey, apiBase, model);
 	const summary =
@@ -211,6 +233,18 @@ export async function saveOwnKey(
 				target: assistantKeys.accountId,
 				set: { provider, ciphertext, hint, createdAt: new Date() }
 			}),
+		...(clearCustomConsents
+			? [
+					db
+						.delete(assistantConsents)
+						.where(
+							and(
+								eq(assistantConsents.accountId, context.accountId),
+								eq(assistantConsents.provider, 'openai_compatible')
+							)
+						)
+				]
+			: []),
 		auditEntry(db, context, 'account', context.accountId, 'update', summary)
 	]);
 }

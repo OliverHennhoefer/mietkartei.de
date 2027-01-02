@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CreateButton from '#lib/components/CreateButton.svelte';
 	import { applyAction, deserialize, enhance } from '$app/forms';
+	import AiConsentPrompt from '#lib/components/AiConsentPrompt.svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -56,6 +57,8 @@
 	let aiProgress = $state('');
 	let aiError = $state('');
 	let aiNeedsSettings = $state(false);
+	let aiConsentNeeded = $state<boolean | undefined>(undefined);
+	const needsConsent = $derived(aiConsentNeeded ?? !!data.aiExtraction?.consentNeeded);
 	let aiPreviewWarnings = $state<string[]>([]);
 	let aiPreviewActive = $state(false);
 
@@ -79,9 +82,12 @@
 			aiProgress = 'KI liest Umsätze aus …';
 			const extracted = await callAiExtraction<BankStatementExtraction>('bank_statement', prepared);
 			if (!extracted.ok) {
+				if (extracted.consentNeeded) {
+					aiConsentNeeded = true;
+				}
 				aiError = extracted.error;
 				aiNeedsSettings =
-					!!extracted.consentNeeded || extracted.error.includes('Einstellungen → Zugänge');
+					!extracted.consentNeeded && extracted.error.includes('Einstellungen → Zugänge');
 				return;
 			}
 			if (!extracted.data.rows.length) {
@@ -182,7 +188,9 @@
 		<p>
 			Datei <strong>{preview.fileName}</strong> für
 			<strong>{accountNames.get(preview.bankAccountId) ?? 'unbekanntes Konto'}</strong>:
-			{#if preview.presetName}
+			{#if aiPreviewActive}
+				Per KI aus der PDF übernommene Umsätze. Prüfe alle Zeilen vor dem Import.
+			{:else if preview.presetName}
 				Format <strong>{preview.presetName}</strong> erkannt.
 			{:else if preview.mappingError}
 				Format nicht erkannt; ordne die Spalten der Datei zu.
@@ -305,6 +313,7 @@
 			<select
 				name="bankAccountId"
 				value={selectedBankAccountId}
+				disabled={!!aiProgress}
 				onchange={(event) => (chosenBankAccountId = event.currentTarget.value)}
 				aria-invalid={errors?.bankAccountId ? 'true' : undefined}
 			>
@@ -328,6 +337,7 @@
 				accept={data.aiExtraction?.available
 					? '.csv,.xml,.zip,.pdf,text/csv,text/plain,text/xml,application/xml,application/zip,application/pdf'
 					: '.csv,.xml,.zip,text/csv,text/plain,text/xml,application/xml,application/zip'}
+				disabled={!!aiProgress}
 				required
 				onchange={(event) => {
 					selectedFile = event.currentTarget.files?.[0];
@@ -343,7 +353,11 @@
 					<p>
 						{aiError}
 						{#if aiNeedsSettings}
-							<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+							{#if data.aiExtraction?.canManageSettings}
+								<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+							{:else}
+								Bitte wende dich an den Kontoinhaber.
+							{/if}
 						{/if}
 					</p>
 				</Alert>
@@ -356,15 +370,29 @@
 				</Alert>
 			</div>
 		{/if}
+		{#if isPdfSelected && data.aiExtraction?.available && needsConsent}
+			<div class="form-wide">
+				<AiConsentPrompt
+					company={data.aiExtraction.company ?? data.aiExtraction.providerLabel ?? 'den Anbieter'}
+					onconsented={() => {
+						aiConsentNeeded = false;
+						aiError = '';
+					}}
+				/>
+			</div>
+		{/if}
 		<div class="form-actions form-wide">
 			{#if isPdfSelected && data.aiExtraction?.available}
-				<button type="button" disabled={!!aiProgress} onclick={extractPdfWithAi}>
-					{aiProgress ? aiProgress : 'Mit KI auslesen'}
-				</button>
-				<span class="muted small">
-					Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
-						data.aiExtraction.providerLabel}.
-				</span>
+				{#if !needsConsent}
+					<button type="button" disabled={!!aiProgress} onclick={extractPdfWithAi}>
+						Mit KI auslesen
+					</button>
+					{#if aiProgress}<span role="status">{aiProgress}</span>{/if}
+					<span class="muted small">
+						Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
+							data.aiExtraction.providerLabel}.
+					</span>
+				{/if}
 			{:else}
 				<button type="submit">Datei prüfen</button>
 			{/if}

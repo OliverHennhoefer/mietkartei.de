@@ -66,10 +66,13 @@
 {:else if form && 'assistantRoleChanged' in form}
 	<Alert tone="success"><p>Die Rolle des Hilfe-Assistenten wurde geändert.</p></Alert>
 {:else if form && 'assistantKeySaved' in form}
-	<Alert tone="success"><p>Der Schlüssel ist gespeichert. Er wird nicht wieder angezeigt.</p></Alert
+	<Alert tone="success"
+		><p>
+			Die Zugangsdaten wurden gespeichert. Ein API-Schlüssel wird nicht wieder angezeigt.
+		</p></Alert
 	>
 {:else if form && 'assistantKeyDeleted' in form}
-	<Alert tone="success"><p>Der Schlüssel wurde gelöscht.</p></Alert>
+	<Alert tone="success"><p>Die hinterlegten Zugangsdaten wurden gelöscht.</p></Alert>
 {/if}
 {#if data.assistant?.consentMissing}
 	<Alert tone="warning">
@@ -191,11 +194,11 @@
 {/if}
 
 {#if data.assistant?.ownKeys}
-	<h2>Eigener Schlüssel für den Hilfe-Assistenten</h2>
+	<h2>Eigener Schlüssel oder Endpunkt für den Hilfe-Assistenten</h2>
 	<p class="muted">
 		Mit einem eigenen API-Schlüssel oder einem eigenen OpenAI-kompatiblen Endpunkt fragt der
 		Assistent deinen Anbieter, und das Monatslimit entfällt. Die Kosten rechnet der Anbieter mit dir
-		ab; die Fragen gehen dann an ihn. Der Schlüssel wird verschlüsselt gespeichert und nie wieder
+		ab; die Fragen gehen dann an ihn. Zugangsdaten werden verschlüsselt gespeichert und nie wieder
 		angezeigt.
 	</p>
 	{#if data.assistant.ownKey}
@@ -210,8 +213,10 @@
 			<ConfirmButton
 				action="?/deleteAssistantKey"
 				small
-				label="Schlüssel löschen"
-				message="Eigenen Schlüssel löschen? Der Assistent nutzt dann wieder den Anbieter dieser Installation, falls es einen gibt."
+				label={data.assistant.ownKey.provider === 'openai_compatible'
+					? 'Zugangsdaten löschen'
+					: 'Schlüssel löschen'}
+				message="Hinterlegte Zugangsdaten löschen? Der Assistent nutzt dann wieder den Anbieter dieser Installation, falls es einen gibt."
 			/>
 		</div>
 	{/if}
@@ -227,9 +232,9 @@
 				{/each}
 			</select>
 		</Field>
-		<div hidden={ready && !isCustomEndpoint}>
+		{#if isCustomEndpoint}
 			<Field
-				label={isCustomEndpoint ? 'Basis-URL' : 'Basis-URL (nur für eigenen Endpunkt)'}
+				label="Basis-URL"
 				hint={data.assistant.isHosted
 					? 'Öffentliche HTTPS-Adresse, z. B. https://openrouter.ai/api/v1'
 					: 'z. B. http://localhost:11434/v1 für Ollama oder https://openrouter.ai/api/v1'}
@@ -242,15 +247,14 @@
 					placeholder={data.assistant.isHosted
 						? 'https://openrouter.ai/api/v1'
 						: 'http://localhost:11434/v1'}
-					required={ready && isCustomEndpoint}
-					disabled={ready && !isCustomEndpoint}
+					required
 				/>
 			</Field>
-		</div>
+		{/if}
 		<Field
 			label={isCustomEndpoint ? 'Modell' : 'Modell (optional)'}
 			hint={isCustomEndpoint
-				? 'Pflichtfeld für eigene Endpunkte, z. B. llama3.2 oder mistral-small-latest'
+				? 'Pflichtfeld für eigene Endpunkte, z. B. llama3.2-vision, qwen2.5vl oder mistral-small-latest'
 				: 'Leer lassen für das Standardmodell des Anbieters.'}
 		>
 			<input
@@ -258,8 +262,8 @@
 				name="model"
 				autocomplete="off"
 				maxlength="200"
-				placeholder={isCustomEndpoint ? 'z. B. llama3.2' : ''}
-				required={ready && isCustomEndpoint}
+				placeholder={isCustomEndpoint ? 'z. B. llama3.2-vision' : ''}
+				required={isCustomEndpoint}
 			/>
 		</Field>
 		<PasswordField
@@ -277,9 +281,13 @@
 			required={ready && !isCustomEndpoint}
 		/>
 		<div class="form-actions">
-			<button type="submit"
-				>{data.assistant.ownKey ? 'Schlüssel ersetzen' : 'Schlüssel speichern'}</button
-			>
+			<button type="submit">
+				{#if isCustomEndpoint}
+					{data.assistant.ownKey ? 'Verbindung ersetzen' : 'Verbindung speichern'}
+				{:else}
+					{data.assistant.ownKey ? 'Schlüssel ersetzen' : 'Schlüssel speichern'}
+				{/if}
+			</button>
 		</div>
 	</form>
 {/if}

@@ -377,7 +377,8 @@ describe('providers', () => {
 	});
 
 	it('builds requests and reads answers for mistral and openai_compatible', async () => {
-		const { normalizeOpenAiBase, validAssistantApiBase } = await import('./providers');
+		const { normalizeOpenAiBase, providerDisplay, validAssistantApiBase } =
+			await import('./providers');
 		expect(normalizeOpenAiBase('http://localhost:11434')).toBe(
 			'http://localhost:11434/v1/chat/completions'
 		);
@@ -387,19 +388,50 @@ describe('providers', () => {
 		expect(normalizeOpenAiBase('https://openrouter.ai/api/v1/chat/completions/')).toBe(
 			'https://openrouter.ai/api/v1/chat/completions'
 		);
+		expect(() => normalizeOpenAiBase('https://openrouter.ai//evil.example/v1')).toThrow();
+		expect(() => normalizeOpenAiBase('https://openrouter.ai/\\evil')).toThrow();
+
+		expect(providerDisplay('mistral')).toEqual({
+			label: 'Mistral AI (EU)',
+			company: 'Mistral AI SAS',
+			country: 'Frankreich (EU)'
+		});
+		expect(providerDisplay('openai_compatible', 'http://localhost:11434/v1')).toEqual({
+			label: 'Eigener Endpunkt (localhost:11434)',
+			company: 'Eigener Anbieter (localhost:11434)',
+			country: 'Selbst gewählt'
+		});
+		expect(providerDisplay('openai_compatible')).toEqual({
+			label: 'Eigener Endpunkt (OpenAI-kompatibel)',
+			company: 'Eigener Anbieter',
+			country: 'Selbst gewählt'
+		});
 
 		expect(validAssistantApiBase('https://openrouter.ai/api/v1', false)).toBe(true);
 		expect(validAssistantApiBase('http://localhost:11434/v1', true)).toBe(true);
 		expect(validAssistantApiBase('http://169.254.169.254/v1', true)).toBe(false);
 		expect(validAssistantApiBase('https://openrouter.ai/api/v1?x=1', false)).toBe(false);
 		expect(validAssistantApiBase('https://openrouter.ai/api/v1#frag', false)).toBe(false);
+		expect(validAssistantApiBase('https://openrouter.ai//evil.example/v1', false)).toBe(false);
+		expect(validAssistantApiBase('https://openrouter.ai/api\\v1', false)).toBe(false);
 		expect(validAssistantApiBase('http://localhost:11434/v1', false)).toBe(false);
+		expect(validAssistantApiBase('http://openrouter.ai/api/v1', true)).toBe(false);
 
 		const tools = [
 			{ name: 'list_tasks', description: 'Liest.', parameters: { type: 'object', properties: {} } }
 		];
 		const step = {
-			raw: { role: 'assistant', content: null, tool_calls: [{ id: 'm1' }] },
+			raw: {
+				role: 'assistant',
+				content: null,
+				tool_calls: [
+					{
+						id: 'm1',
+						type: 'function',
+						function: { name: 'list_tasks', arguments: { limit: 1 } }
+					}
+				]
+			},
 			results: [{ id: 'm1', name: 'list_tasks', output: '[]' }]
 		};
 		expect(
@@ -415,10 +447,59 @@ describe('providers', () => {
 				messages: [
 					{ role: 'system', content: 'Hilf.' },
 					...base.messages,
-					step.raw,
-					{ role: 'tool', tool_call_id: 'm1', content: '[]' }
+					{
+						role: 'assistant',
+						content: '',
+						tool_calls: [
+							{
+								id: 'm1',
+								type: 'function',
+								function: { name: 'list_tasks', arguments: '{"limit":1}' }
+							}
+						]
+					},
+					{ role: 'tool', tool_call_id: 'm1', name: 'list_tasks', content: '[]' }
 				]
 			}
+		});
+		expect(
+			buildRequest({
+				...base,
+				provider: 'openai_compatible',
+				apiBase: 'https://openrouter.ai/api/v1',
+				tools,
+				steps: [
+					{
+						raw: {
+							role: 'assistant',
+							content: [{ type: 'text', text: 'Moment' }],
+							tool_calls: [
+								{
+									function: { name: 'list_tasks', arguments: '{}' }
+								}
+							]
+						},
+						results: [{ id: 'list_tasks-0', name: 'list_tasks', output: '[]' }]
+					}
+				]
+			}).body
+		).toMatchObject({
+			messages: [
+				{ role: 'system', content: 'Hilf.' },
+				...base.messages,
+				{
+					role: 'assistant',
+					content: 'Moment',
+					tool_calls: [
+						{
+							id: 'list_tasks-0',
+							type: 'function',
+							function: { name: 'list_tasks', arguments: '{}' }
+						}
+					]
+				},
+				{ role: 'tool', tool_call_id: 'list_tasks-0', name: 'list_tasks', content: '[]' }
+			]
 		});
 		expect(
 			buildRequest({
@@ -493,13 +574,23 @@ describe('providers', () => {
 			await complete({
 				...base,
 				provider: 'openai_compatible',
-				apiBase: 'http://localhost:11434/v1'
+				apiBase: 'http://localhost:11434/v1',
+				allowPrivate: true
 			})
 		).toMatchObject({ ok: true, text: 'Mistral-Antwort', truncated: true });
 		expect(fetchMock).toHaveBeenCalledWith(
 			'http://localhost:11434/v1/chat/completions',
 			expect.objectContaining({ redirect: 'error' })
 		);
+		// Defense in depth: private base URL is rejected when allowPrivate is false.
+		expect(
+			await complete({
+				...base,
+				provider: 'openai_compatible',
+				apiBase: 'http://localhost:11434/v1',
+				allowPrivate: false
+			})
+		).toMatchObject({ ok: false, status: 502 });
 		expect(await complete({ ...base, provider: 'openai_compatible' })).toMatchObject({
 			ok: false,
 			status: 502
@@ -507,48 +598,101 @@ describe('providers', () => {
 		expect(
 			await complete({ ...base, provider: 'openai_compatible', apiBase: 'not-a-url' })
 		).toMatchObject({ ok: false, status: 502 });
+
+		// Own-key 4xx points users to Einstellungen → Zugänge instead of blaming the operator.
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('unauthorized', { status: 401 }))
+		);
+		expect(await complete({ ...base, provider: 'mistral', ownKey: true })).toEqual({
+			ok: false,
+			status: 502,
+			error:
+				'Der hinterlegte Zugang oder Endpunkt wurde vom Anbieter abgelehnt. Bitte prüfe Einstellungen → Zugänge.'
+		});
+		expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
+
+		// Oversized successful responses are dropped safely.
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(
+				async () =>
+					new Response('x'.repeat(2 * 1024 * 1024 + 10), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+			)
+		);
+		expect(await complete({ ...base, provider: 'mistral' })).toMatchObject({
+			ok: false,
+			status: 502,
+			error: expect.stringContaining('zu groß')
+		});
+
+		// Malformed JSON on 200 returns "keine Antwort".
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('{broken', { status: 200 }))
+		);
+		expect(await complete({ ...base, provider: 'mistral' })).toMatchObject({
+			ok: false,
+			status: 502,
+			error: expect.stringContaining('keine Antwort')
+		});
 	});
 
-	it('formats multimodal image attachments for all five providers', () => {
-		const withImage = {
+	it('formats multimodal image and pdf attachments for all five providers', () => {
+		const withAttachments = {
 			...base,
 			messages: [
 				{
 					role: 'user' as const,
 					content: 'Lies den Beleg.',
-					attachments: [{ mimeType: 'image/jpeg' as const, dataBase64: 'YWJj' }]
+					attachments: [
+						{
+							kind: 'image' as const,
+							name: 'scan.jpg',
+							mimeType: 'image/jpeg' as const,
+							data: 'YWJj'
+						},
+						{ kind: 'pdf' as const, name: 'rechnung.pdf', text: 'Rechnungsbetrag 42 EUR' }
+					]
 				}
 			]
 		};
-		expect(buildRequest({ ...withImage, provider: 'anthropic' }).body).toMatchObject({
+		expect(buildRequest({ ...withAttachments, provider: 'anthropic' }).body).toMatchObject({
 			messages: [
 				{
 					role: 'user',
 					content: [
 						{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'YWJj' } },
+						{ type: 'text', text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' },
 						{ type: 'text', text: 'Lies den Beleg.' }
 					]
 				}
 			]
 		});
-		expect(buildRequest({ ...withImage, provider: 'openai' }).body).toMatchObject({
+		expect(buildRequest({ ...withAttachments, provider: 'openai' }).body).toMatchObject({
 			input: [
 				{
 					role: 'user',
 					content: [
 						{ type: 'input_text', text: 'Lies den Beleg.' },
-						{ type: 'input_image', image_url: 'data:image/jpeg;base64,YWJj' }
+						{ type: 'input_image', image_url: 'data:image/jpeg;base64,YWJj' },
+						{ type: 'input_text', text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' }
 					]
 				}
 			]
 		});
-		expect(buildRequest({ ...withImage, provider: 'gemini' }).body).toMatchObject({
+		expect(buildRequest({ ...withAttachments, provider: 'gemini' }).body).toMatchObject({
 			contents: [
 				{
 					role: 'user',
 					parts: [
 						{ text: 'Lies den Beleg.' },
-						{ inlineData: { mimeType: 'image/jpeg', data: 'YWJj' } }
+						{ inlineData: { mimeType: 'image/jpeg', data: 'YWJj' } },
+						{ text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' }
 					]
 				}
 			]
@@ -556,7 +700,7 @@ describe('providers', () => {
 		for (const provider of ['mistral', 'openai_compatible'] as const) {
 			expect(
 				buildRequest({
-					...withImage,
+					...withAttachments,
 					provider,
 					apiBase: provider === 'openai_compatible' ? 'https://openrouter.ai/api/v1' : undefined
 				}).body
@@ -567,7 +711,8 @@ describe('providers', () => {
 						role: 'user',
 						content: [
 							{ type: 'text', text: 'Lies den Beleg.' },
-							{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,YWJj' } }
+							{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,YWJj' } },
+							{ type: 'text', text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' }
 						]
 					}
 				]

@@ -186,7 +186,8 @@ describe('own assistant keys', () => {
 		expect(await ownKeyState(db, 'a')).toEqual({ state: 'unreadable', provider: 'openai' });
 	});
 
-	it('rejects malformed JSON envelopes stored as ciphertext', async () => {
+	it('rejects malformed JSON envelopes for custom endpoints, keeps legacy {-prefixed keys, and clears consent on origin change', async () => {
+		const { assistantConsents } = await import('../db/schema');
 		const { secretBox } = await import('../secret-box');
 		const box = secretBox('mietkartei assistant keys', () => env.ASSISTANT_KEY_SECRET);
 		for (const payload of ['{"v":2,"apiKey":"x"}', '{not-json']) {
@@ -208,6 +209,15 @@ describe('own assistant keys', () => {
 				provider: 'openai_compatible'
 			});
 		}
+		// Legacy non-custom key starting with '{' falls back cleanly as a raw key string.
+		const legacyBraceKey = '{legacy-key-1234567890';
+		const encLegacy = await box.encrypt('a', legacyBraceKey);
+		await db
+			.update(assistantKeys)
+			.set({ provider: 'anthropic', ciphertext: encLegacy })
+			.where((await import('drizzle-orm')).eq(assistantKeys.accountId, 'a'));
+		expect(await ownKey(db, 'a')).toEqual({ provider: 'anthropic', apiKey: legacyBraceKey });
+
 		await saveOwnKey(db, contextA, 'openai_compatible', 'token-1234', {
 			apiBase: 'https://openrouter.ai/api/v1',
 			model: 'mistral-small'
@@ -216,6 +226,30 @@ describe('own assistant keys', () => {
 			provider: 'openai_compatible',
 			hint: 'openrouter.ai · mistral-small · …1234'
 		});
+		// Seed data and user consent for openai_compatible.
+		await db.insert(assistantConsents).values([
+			{ accountId: 'a', provider: 'openai_compatible', version: '2026-12-15', scope: 'data' },
+			{
+				accountId: 'a',
+				userId: 'user-a',
+				provider: 'openai_compatible',
+				version: '2026-12-15+daten',
+				scope: 'help'
+			}
+		]);
+		// Same origin keeps existing consents.
+		await saveOwnKey(db, contextA, 'openai_compatible', 'token-5678', {
+			apiBase: 'https://openrouter.ai/api/v1',
+			model: 'mistral-large'
+		});
+		expect(await db.select().from(assistantConsents)).toHaveLength(2);
+		// Different origin clears existing consents in the same batch.
+		await saveOwnKey(db, contextA, 'openai_compatible', 'token-9999', {
+			apiBase: 'http://localhost:11434/v1',
+			model: 'qwen2.5vl'
+		});
+		expect(await db.select().from(assistantConsents)).toHaveLength(0);
+
 		await saveOwnKey(db, contextA, 'mistral', key, { model: 'mistral-large-latest' });
 		expect(await ownKey(db, 'a')).toEqual({
 			provider: 'mistral',

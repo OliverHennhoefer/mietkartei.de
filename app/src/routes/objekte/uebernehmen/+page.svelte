@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { setContext, tick } from 'svelte';
+	import AiConsentPrompt from '#lib/components/AiConsentPrompt.svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -17,6 +18,7 @@
 	import type { PageProps } from './$types';
 
 	setContext('form-heading-level', 2);
+	const MAX_FILE_BYTES = 10 * 1024 * 1024;
 	let { data }: PageProps = $props();
 	const kinds = Object.keys(sources) as Source[];
 	// bind:files also picks up a file selected before hydration.
@@ -27,6 +29,10 @@
 	let problem = $state('');
 	let aiNotice = $state('');
 	let aiNeedsSettings = $state(false);
+	let aiConsentNeeded = $state<boolean | undefined>(undefined);
+	const needsConsent = $derived(aiConsentNeeded ?? !!data.aiExtraction?.consentNeeded);
+	let reviewEdited = $state(false);
+	let confirmAiOverwrite = $state(false);
 	let draft = $state.raw<Suggestions>();
 	let draftVersion = $state(0);
 	let original = $state<SourceLine>();
@@ -36,6 +42,7 @@
 		problem = '';
 		aiNotice = '';
 		aiNeedsSettings = false;
+		confirmAiOverwrite = false;
 		const lines: SourceLine[] = [];
 		const warnings: string[] = [];
 		for (const source of kinds) {
@@ -83,30 +90,51 @@
 				'Die Texterkennung kann Ziffern oder Namen verwechseln. Vergleiche die Vorschläge mit dem Scan.'
 			);
 		draft = { ...result, warnings: [...warnings, ...result.warnings] };
+		reviewEdited = false;
 		draftVersion += 1;
 		await tick();
 		heading?.focus();
 	}
 
-	async function readWithAi() {
+	async function readWithAi(force = false) {
 		if (progress) return;
-		const list = kinds.flatMap((source) =>
-			files[source] ? [{ file: files[source]!, label: sources[source] }] : []
+		if (draft && reviewEdited && !force) {
+			confirmAiOverwrite = true;
+			return;
+		}
+		confirmAiOverwrite = false;
+		const entries = kinds.flatMap((source) =>
+			files[source] ? [{ source, file: files[source]!, label: sources[source] }] : []
 		);
-		if (!list.length) return;
+		if (!entries.length) return;
+		for (const entry of entries) {
+			if (entry.file.size > MAX_FILE_BYTES) {
+				problem = `${entry.label} · Eine Datei darf höchstens 10 MB groß sein.`;
+				return;
+			}
+		}
 		problem = '';
 		aiNotice = '';
 		aiNeedsSettings = false;
 		progress = 'Unterlagen werden für die KI vorbereitet …';
 		try {
 			const { callAiExtraction, prepareAiInput } = await import('#lib/ai-document-input.ts');
-			const prepared = await prepareAiInput(list, (msg) => (progress = msg));
+			const prepared = await prepareAiInput(
+				entries.map(({ file, label }) => ({ file, label })),
+				(msg) => (progress = msg)
+			);
+			entries.forEach(({ source }, index) => {
+				const count = prepared.pages[index];
+				if (count > 0) pages[source] = count;
+			});
 			progress = 'KI liest Unterlagen aus …';
 			const result = await callAiExtraction<PortfolioExtraction>('portfolio', prepared);
 			if (!result.ok) {
+				if (result.consentNeeded) {
+					aiConsentNeeded = true;
+				}
 				problem = result.error;
-				aiNeedsSettings =
-					!!result.consentNeeded || result.error.includes('Einstellungen → Zugänge');
+				aiNeedsSettings = !result.consentNeeded && result.error.includes('Einstellungen → Zugänge');
 				return;
 			}
 			const existing = draft ?? { values: {}, evidence: {}, conflicts: [], warnings: [] };
@@ -122,6 +150,7 @@
 					...new Set([...existing.warnings, ...prepared.warnings, ...result.data.warnings])
 				]
 			};
+			reviewEdited = false;
 			draftVersion += 1;
 			aiNotice =
 				'Felder per KI ergänzt. Bitte vergleiche alle Angaben vor der Übernahme mit dem Original.';
@@ -147,8 +176,9 @@
 	<div class="card">
 		<h2>Unterlagen für eine Wohnung</h2>
 		<p>
-			Wähle einen Mietvertrag, eine Vorjahresabrechnung oder beides. Die Dateien bleiben auf deinem
-			Gerät. Erst wenn du die Angaben bestätigst, speichert mietkartei die geprüften Felder.
+			Wähle einen Mietvertrag, eine Vorjahresabrechnung oder beides. Beim lokalen Auslesen bleiben
+			die Dateien auf deinem Gerät. Erst wenn du die Angaben bestätigst, speichert mietkartei die
+			geprüften Felder.
 		</p>
 		<p class="muted small">
 			PDF, JPG oder PNG bis je 10 MB. Pro PDF bis zu 40 Seiten, davon bis zu 10 Scans mit deutscher
@@ -173,10 +203,23 @@
 				<p>
 					{problem}
 					{#if aiNeedsSettings}
-						<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+						{#if data.aiExtraction?.canManageSettings}
+							<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+						{:else}
+							Bitte wende dich an den Kontoinhaber.
+						{/if}
 					{/if}
 				</p>
 			</Alert>
+		{/if}
+		{#if data.aiExtraction?.available && needsConsent}
+			<AiConsentPrompt
+				company={data.aiExtraction.company ?? data.aiExtraction.providerLabel ?? 'den Anbieter'}
+				onconsented={() => {
+					aiConsentNeeded = false;
+					problem = '';
+				}}
+			/>
 		{/if}
 		<div class="toolbar">
 			<button
@@ -184,17 +227,17 @@
 				disabled={!!progress || (!files.lease && !files.statement)}
 				onclick={read}>Vorschläge prüfen</button
 			>
-			{#if data.aiExtraction?.available}
+			{#if data.aiExtraction?.available && !needsConsent}
 				<button
 					type="button"
 					class="secondary"
 					disabled={!!progress || (!files.lease && !files.statement)}
-					onclick={readWithAi}>Mit KI auslesen</button
+					onclick={() => readWithAi()}>Mit KI auslesen</button
 				>
 			{/if}
 			<span role="status">{progress}</span>
 		</div>
-		{#if data.aiExtraction?.available}
+		{#if data.aiExtraction?.available && !needsConsent}
 			<p class="muted small">
 				„Mit KI auslesen“ sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
 					data.aiExtraction.providerLabel}.
@@ -215,19 +258,57 @@
 				</button>
 			{/if}
 		{/each}
-		{#if data.aiExtraction?.available}
-			<button type="button" class="secondary small" disabled={!!progress} onclick={readWithAi}>
+		{#if data.aiExtraction?.available && !needsConsent}
+			<button
+				type="button"
+				class="secondary small"
+				disabled={!!progress}
+				onclick={() => readWithAi()}
+			>
 				Mit KI auslesen
 			</button>
+			<span class="muted small">
+				Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
+					data.aiExtraction.providerLabel}.
+			</span>
 		{/if}
 		{#if progress}<span role="status">{progress}</span>{/if}
 	</div>
+	{#if data.aiExtraction?.available && needsConsent}
+		<AiConsentPrompt
+			company={data.aiExtraction.company ?? data.aiExtraction.providerLabel ?? 'den Anbieter'}
+			onconsented={() => {
+				aiConsentNeeded = false;
+				problem = '';
+			}}
+		/>
+	{/if}
+	{#if confirmAiOverwrite}
+		<Alert tone="warning">
+			<p>
+				Du hast bereits Angaben geändert. „Mit KI auslesen“ überschreibt erkannte Felder mit den
+				neuen KI-Vorschlägen.
+			</p>
+			<div class="toolbar">
+				<button type="button" class="secondary small" onclick={() => readWithAi(true)}>
+					Trotzdem mit KI auslesen
+				</button>
+				<button type="button" class="secondary small" onclick={() => (confirmAiOverwrite = false)}>
+					Abbrechen
+				</button>
+			</div>
+		</Alert>
+	{/if}
 	{#if problem}
 		<Alert tone="danger">
 			<p>
 				{problem}
 				{#if aiNeedsSettings}
-					<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+					{#if data.aiExtraction?.canManageSettings}
+						<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+					{:else}
+						Bitte wende dich an den Kontoinhaber.
+					{/if}
 				{/if}
 			</p>
 		</Alert>
@@ -245,11 +326,14 @@
 			hasLease={!!files.lease}
 			hasStatement={!!files.statement}
 			show={(line) => (original = line)}
+			onedit={() => (reviewEdited = true)}
 			discard={() => {
 				selected = {};
 				draft = undefined;
 				aiNotice = '';
 				problem = '';
+				reviewEdited = false;
+				confirmAiOverwrite = false;
 			}}
 		/>
 	{/key}

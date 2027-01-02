@@ -3,6 +3,7 @@
 // fetch, as for Resend and Stripe, so the same code runs on Cloudflare Workers and Node without an
 // SDK per provider.
 
+import { readBytesLimited } from '../limited-response';
 import { validRemoteUrl } from '../url-safety';
 
 export const providers = ['anthropic', 'openai', 'gemini', 'mistral', 'openai_compatible'] as const;
@@ -49,14 +50,29 @@ export const providerInfo: Record<
 	}
 };
 
-export const attachmentMimeTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export type AttachmentMimeType = (typeof attachmentMimeTypes)[number];
+/** Display metadata for consent and settings UIs, including the configured host for custom endpoints. */
+export function providerDisplay(
+	provider: Provider,
+	apiBase?: string
+): { label: string; company: string; country: string } {
+	const info = providerInfo[provider];
+	if (provider !== 'openai_compatible' || !apiBase || !URL.canParse(apiBase)) {
+		return { label: info.label, company: info.company, country: info.country };
+	}
+	const host = new URL(apiBase).host;
+	return {
+		label: `Eigener Endpunkt (${host})`,
+		company: `Eigener Anbieter (${host})`,
+		country: info.country
+	};
+}
 
-export type ChatAttachment = {
-	mimeType: AttachmentMimeType;
-	dataBase64: string;
-	name?: string;
-};
+export const imageMimeTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type ImageMimeType = (typeof imageMimeTypes)[number];
+
+export type ChatAttachment =
+	| { kind: 'image'; name: string; mimeType: ImageMimeType; data: string }
+	| { kind: 'pdf'; name: string; text: string };
 
 export type ChatTurn = {
 	role: 'user' | 'assistant';
@@ -100,6 +116,10 @@ export type CompletionRequest = {
 	 * `https://openrouter.ai/api/v1`), normalized to `/chat/completions`.
 	 */
 	apiBase?: string;
+	/** Whether `openai_compatible` may connect to local/private HTTP(S) hosts (self-hosted only). */
+	allowPrivate?: boolean;
+	/** Whether the request uses the account's own key/endpoint (tailors 4xx error guidance). */
+	ownKey?: boolean;
 	tools?: ToolSpec[];
 	/** When true on the final round, keeps tool schemas for history/caching but forbids further tool calls. */
 	forbidToolCalls?: boolean;
@@ -115,6 +135,8 @@ export type Completion =
 export const MAX_ANSWER_TOKENS = 4000;
 /** How long a provider may take before the user gets an error instead of waiting on. */
 const TIMEOUT_MS = 45_000;
+/** Largest provider JSON body read into memory before rejecting (Cloudflare Workers headroom). */
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 type HttpRequest = { url: string; headers: Record<string, string>; body: unknown };
 
@@ -122,13 +144,21 @@ type HttpRequest = { url: string; headers: Record<string, string>; body: unknown
  * Checks a user-supplied base URL for an OpenAI-compatible endpoint.
  * On hosted instances (`allowPrivate = false`), only public HTTPS hosts are permitted;
  * on self-hosted instances, explicit local/private HTTP(S) endpoints (e.g. Ollama) are allowed
- * while cloud-metadata/link-local addresses and credentials remain forbidden.
+ * while cloud-metadata/link-local addresses, credentials, query/hash, `//` paths and `\` remain forbidden.
  */
 export function validAssistantApiBase(url: string, allowPrivate: boolean): boolean {
 	const trimmed = url.trim();
+	if (!trimmed || trimmed.includes('\\')) return false;
 	if (!validRemoteUrl(trimmed, allowPrivate)) return false;
 	const parsed = new URL(trimmed);
-	return !parsed.search && !parsed.hash;
+	if (parsed.search || parsed.hash) return false;
+	const schemeEnd = trimmed.indexOf('://');
+	const afterScheme = schemeEnd >= 0 ? trimmed.slice(schemeEnd + 3) : trimmed;
+	const pathPart = afterScheme.split(/[?#]/)[0] ?? '';
+	if (pathPart.includes('//') || parsed.pathname.includes('//') || parsed.pathname.includes('\\')) {
+		return false;
+	}
+	return true;
 }
 
 /**
@@ -138,15 +168,30 @@ export function validAssistantApiBase(url: string, allowPrivate: boolean): boole
  * - versioned base `.../v1` or `.../api/v1` becomes `.../chat/completions`
  */
 export function normalizeOpenAiBase(apiBase: string): string {
-	const trimmed = apiBase.trim().replace(/\/+$/, '');
+	const trimmed = apiBase.trim();
+	if (trimmed.includes('\\')) throw new Error('Invalid API base URL');
 	const parsed = new URL(trimmed);
-	const pathname = parsed.pathname.replace(/\/+$/, '');
-	const suffix = pathname.endsWith('/chat/completions')
-		? pathname
-		: pathname
-			? `${pathname}/chat/completions`
-			: 'v1/chat/completions';
-	return new URL(suffix, parsed.origin).href;
+	const originalOrigin = parsed.origin;
+	if (parsed.pathname.includes('//') || parsed.pathname.includes('\\')) {
+		throw new Error('Invalid API base URL');
+	}
+	const segments = parsed.pathname.split('/').filter(Boolean);
+	if (segments.length === 0) {
+		segments.push('v1', 'chat', 'completions');
+	} else if (!(
+		segments.length >= 2 &&
+		segments.at(-2) === 'chat' &&
+		segments.at(-1) === 'completions'
+	)) {
+		segments.push('chat', 'completions');
+	}
+	parsed.pathname = '/' + segments.join('/');
+	parsed.search = '';
+	parsed.hash = '';
+	if (parsed.origin !== originalOrigin) {
+		throw new Error('Invalid API base URL');
+	}
+	return parsed.href;
 }
 
 /** The provider's request for a conversation. Exported for the tests. */
@@ -163,8 +208,12 @@ function combinedSystem(request: CompletionRequest): string {
 	return request.systemDynamic ? `${request.system}\n\n${request.systemDynamic}` : request.system;
 }
 
-function dataUri(attachment: ChatAttachment): string {
-	return `data:${attachment.mimeType};base64,${attachment.dataBase64}`;
+function dataUri(attachment: Extract<ChatAttachment, { kind: 'image' }>): string {
+	return `data:${attachment.mimeType};base64,${attachment.data}`;
+}
+
+function pdfBlockText(attachment: Extract<ChatAttachment, { kind: 'pdf' }>): string {
+	return `[PDF: ${attachment.name}]\n${attachment.text}`;
 }
 
 function anthropicTurn(turn: ChatTurn) {
@@ -172,10 +221,14 @@ function anthropicTurn(turn: ChatTurn) {
 	return {
 		role: turn.role,
 		content: [
-			...turn.attachments.map((att) => ({
-				type: 'image',
-				source: { type: 'base64', media_type: att.mimeType, data: att.dataBase64 }
-			})),
+			...turn.attachments.map((att) =>
+				att.kind === 'image'
+					? {
+							type: 'image',
+							source: { type: 'base64', media_type: att.mimeType, data: att.data }
+						}
+					: { type: 'text', text: pdfBlockText(att) }
+			),
 			{ type: 'text', text: turn.content }
 		]
 	};
@@ -187,7 +240,11 @@ function openaiTurn(turn: ChatTurn) {
 		role: turn.role,
 		content: [
 			{ type: 'input_text', text: turn.content },
-			...turn.attachments.map((att) => ({ type: 'input_image', image_url: dataUri(att) }))
+			...turn.attachments.map((att) =>
+				att.kind === 'image'
+					? { type: 'input_image', image_url: dataUri(att) }
+					: { type: 'input_text', text: pdfBlockText(att) }
+			)
 		]
 	};
 }
@@ -197,9 +254,11 @@ function geminiTurn(turn: ChatTurn) {
 		role: turn.role === 'assistant' ? 'model' : 'user',
 		parts: [
 			{ text: turn.content },
-			...(turn.attachments ?? []).map((att) => ({
-				inlineData: { mimeType: att.mimeType, data: att.dataBase64 }
-			}))
+			...(turn.attachments ?? []).map((att) =>
+				att.kind === 'image'
+					? { inlineData: { mimeType: att.mimeType, data: att.data } }
+					: { text: pdfBlockText(att) }
+			)
 		]
 	};
 }
@@ -210,11 +269,49 @@ function chatCompletionsTurn(turn: ChatTurn) {
 		role: turn.role,
 		content: [
 			{ type: 'text', text: turn.content },
-			...turn.attachments.map((att) => ({
-				type: 'image_url',
-				image_url: { url: dataUri(att) }
-			}))
+			...turn.attachments.map((att) =>
+				att.kind === 'image'
+					? { type: 'image_url', image_url: { url: dataUri(att) } }
+					: { type: 'text', text: pdfBlockText(att) }
+			)
 		]
+	};
+}
+
+function chatCompletionsAssistantStep(provider: 'mistral' | 'openai_compatible', step: ToolStep) {
+	const raw = object(step.raw);
+	const rawContent =
+		typeof raw.content === 'string'
+			? raw.content
+			: Array.isArray(raw.content)
+				? texts(raw.content, (part) =>
+						part.type === 'text' && typeof part.text === 'string' ? part.text : undefined
+					)
+				: null;
+	const rawCalls = Array.isArray(raw.tool_calls) ? raw.tool_calls.map(object) : [];
+	const normalizedCalls = rawCalls
+		.filter((call) => {
+			const fn = object(call.function);
+			return typeof fn.name === 'string' && (call.type === undefined || call.type === 'function');
+		})
+		.map((call, index) => {
+			const fn = object(call.function);
+			const id =
+				typeof call.id === 'string' && call.id
+					? call.id
+					: (step.results[index]?.id ?? `${String(fn.name)}-${index}`);
+			const args =
+				typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(object(fn.arguments));
+			return {
+				id,
+				type: 'function',
+				function: { name: String(fn.name), arguments: args }
+			};
+		});
+	return {
+		role: 'assistant',
+		content: provider === 'mistral' ? (rawContent ?? '') : (rawContent ?? null),
+		...(normalizedCalls.length ? { tool_calls: normalizedCalls } : {})
 	};
 }
 
@@ -381,10 +478,11 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 						{ role: 'system', content: fullSystem },
 						...messages.map(chatCompletionsTurn),
 						...steps.flatMap((step) => [
-							step.raw,
+							chatCompletionsAssistantStep(provider, step),
 							...step.results.map((result) => ({
 								role: 'tool',
 								tool_call_id: result.id,
+								name: result.name,
 								content: result.output
 							}))
 						])
@@ -563,22 +661,20 @@ export function wasTruncated(provider: Provider, body: unknown): boolean {
 
 /** Sends the conversation to the provider. Errors come back as a German message for the chat. */
 export async function complete(request: CompletionRequest): Promise<Completion> {
-	if (request.provider === 'openai_compatible' && !request.apiBase) {
-		return {
-			ok: false,
-			status: 502,
-			error: 'Der Assistent ist falsch eingerichtet. Bitte wende dich an den Betreiber.'
-		};
+	const configError = request.ownKey
+		? 'Der hinterlegte Zugang oder Endpunkt wurde vom Anbieter abgelehnt. Bitte prüfe Einstellungen → Zugänge.'
+		: 'Der Assistent ist falsch eingerichtet. Bitte wende dich an den Betreiber.';
+	if (
+		request.provider === 'openai_compatible' &&
+		(!request.apiBase || !validAssistantApiBase(request.apiBase, request.allowPrivate ?? false))
+	) {
+		return { ok: false, status: 502, error: configError };
 	}
 	let http: HttpRequest;
 	try {
 		http = buildRequest(request);
 	} catch {
-		return {
-			ok: false,
-			status: 502,
-			error: 'Der Assistent ist falsch eingerichtet. Bitte wende dich an den Betreiber.'
-		};
+		return { ok: false, status: 502, error: configError };
 	}
 	let response: Response;
 	try {
@@ -586,16 +682,16 @@ export async function complete(request: CompletionRequest): Promise<Completion> 
 			method: 'POST',
 			headers: { 'content-type': 'application/json', ...http.headers },
 			body: JSON.stringify(http.body),
-			// Refuse redirects on user-configurable endpoints so SSRF checks cannot be bypassed.
-			...(request.provider === 'openai_compatible' ? { redirect: 'error' as const } : {}),
+			// Refuse redirects on every provider so SSRF checks and credentials cannot leak across hops.
+			redirect: 'error',
 			signal: AbortSignal.timeout(TIMEOUT_MS)
 		});
 	} catch (error) {
 		console.error(`assistant: ${request.provider} unreachable`, error);
 		return { ok: false, status: 502, error: 'Der Assistent ist gerade nicht erreichbar.' };
 	}
-	const body: unknown = await response.json().catch(() => undefined);
 	if (!response.ok) {
+		await response.body?.cancel().catch(() => {});
 		// The log names the status only: the provider's message may quote the question.
 		console.error(`assistant: ${request.provider} answered ${response.status}`);
 		const busy = response.status === 429 || response.status >= 500;
@@ -604,8 +700,22 @@ export async function complete(request: CompletionRequest): Promise<Completion> 
 			status: 502,
 			error: busy
 				? 'Der Assistent ist gerade ausgelastet. Bitte versuch es gleich noch einmal.'
-				: 'Der Assistent ist falsch eingerichtet. Bitte wende dich an den Betreiber.'
+				: configError
 		};
+	}
+	const bytes = await readBytesLimited(response, MAX_RESPONSE_BYTES);
+	if (!bytes) {
+		return {
+			ok: false,
+			status: 502,
+			error: 'Die Antwort des Assistenten war zu groß und wurde verworfen.'
+		};
+	}
+	let body: unknown;
+	try {
+		body = JSON.parse(new TextDecoder().decode(bytes));
+	} catch {
+		body = undefined;
 	}
 	const text = answerText(request.provider, body);
 	const calls = toolCalls(request.provider, body);

@@ -26,7 +26,7 @@ afterEach(() => {
 describe('ai-document-input', () => {
 	it('prepares image files, enforces attachment cap, handles unsupported types and oversized images', async () => {
 		const progress: string[] = [];
-		const big = 'A'.repeat(7_200_000);
+		const big = 'A'.repeat(3_600_000);
 		pdfReader.renderImageToCanvas
 			.mockResolvedValueOnce(fakeCanvas({ 0.8: 'YWJj' }))
 			.mockResolvedValueOnce(fakeCanvas({ 0.8: big, 0.55: 'YQ==' }))
@@ -46,11 +46,13 @@ describe('ai-document-input', () => {
 
 		const result = await prepareAiInput(files, (msg) => progress.push(msg));
 		expect(result.text).toBe('');
+		expect(result.pages).toEqual([1, 1, 1, 1, 1, 1, 0]);
 		expect(result.attachments).toHaveLength(3);
 		expect(result.attachments[0]).toEqual({
+			kind: 'image',
+			name: 'page1.jpg',
 			mimeType: 'image/jpeg',
-			dataBase64: 'YWJj',
-			name: 'page1.jpg'
+			data: 'YWJj'
 		});
 		expect(result.warnings).toEqual([
 			'Ein Seitenbild war zu groß und wurde ausgelassen.',
@@ -81,6 +83,7 @@ describe('ai-document-input', () => {
 		const result = await prepareAiInput([
 			{ file: new File(['%PDF'], 'auszug.pdf', { type: 'application/pdf' }), label: 'Auszug' }
 		]);
+		expect(result.pages).toEqual([20]);
 		expect(result.text).toContain('=== Auszug ===');
 		expect(result.text).toContain('--- Seite 1 ---');
 		expect(result.attachments).toHaveLength(3);
@@ -108,6 +111,7 @@ describe('ai-document-input', () => {
 			{ file: new File(['%PDF'], 'first.pdf', { type: '' }), fromPage: 1, toPage: 2 },
 			{ file: new File(['%PDF'], 'second.pdf', { type: 'application/pdf' }) }
 		]);
+		expect(result.pages).toEqual([3, 3]);
 		expect(result.text.length).toBe(40_000);
 		expect(result.warnings).toContain(
 			'Der Dokumenttext war sehr lang und wurde für die KI gekürzt.'

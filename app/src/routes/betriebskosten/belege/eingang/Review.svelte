@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { deserialize, enhance } from '$app/forms';
+	import AiConsentPrompt from '#lib/components/AiConsentPrompt.svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -49,6 +50,8 @@
 	let aiEvidence = $state<string[]>([]);
 	let aiNotice = $state('');
 	let aiNeedsSettings = $state(false);
+	let aiConsentNeeded = $state<boolean | undefined>(undefined);
+	const needsConsent = $derived(aiConsentNeeded ?? !!aiExtraction?.consentNeeded);
 
 	const propertyKeys = $derived(
 		keys.filter((k) => !k.propertyId || k.propertyId === fields.propertyId)
@@ -58,11 +61,12 @@
 		!!fields.billingCircleId && !propertyCircles.some((c) => c.id === fields.billingCircleId)
 	);
 	const isXml = $derived(['text/xml', 'application/xml'].includes(current.mimeType));
+	const isZugferd = $derived(current.facts.source === 'ZUGFeRD');
 	const isImage = $derived(current.mimeType.startsWith('image/'));
 	const fileUrl = $derived(`/dokumente/${current.id}/herunterladen?inline=1`);
 
 	async function extractWithAi() {
-		if (aiProgress) return;
+		if (aiProgress || !onstart()) return;
 		aiError = '';
 		aiNotice = '';
 		aiWarnings = [];
@@ -85,9 +89,11 @@
 			aiProgress = 'KI liest Beleg aus …';
 			const result = await callAiExtraction<ReceiptExtraction>('receipt', prepared);
 			if (!result.ok) {
+				if (result.consentNeeded) {
+					aiConsentNeeded = true;
+				}
 				aiError = result.error;
-				aiNeedsSettings =
-					!!result.consentNeeded || result.error.includes('Einstellungen → Zugänge');
+				aiNeedsSettings = !result.consentNeeded && result.error.includes('Einstellungen → Zugänge');
 				return;
 			}
 			const extracted = result.data;
@@ -109,6 +115,7 @@
 			aiError = 'Die KI-Auswertung konnte nicht abgeschlossen werden.';
 		} finally {
 			aiProgress = '';
+			await onfinish();
 		}
 	}
 
@@ -160,26 +167,41 @@
 			<strong>{current.name}</strong>
 			<Badge icon={false}>{current.facts.source}</Badge>
 		</div>
-		{#if aiExtraction?.available && !isXml}
-			<div class="ai-bar">
-				<button
-					type="button"
-					class="secondary small"
-					disabled={!!aiProgress}
-					onclick={extractWithAi}
-				>
-					{aiProgress ? aiProgress : 'Mit KI auslesen'}
-				</button>
-				<span class="muted small">
-					Sendet Text bzw. Seitenbilder an {aiExtraction.company ?? aiExtraction.providerLabel}.
-				</span>
-			</div>
+		{#if aiExtraction?.available && !isXml && !isZugferd}
+			{#if needsConsent}
+				<AiConsentPrompt
+					company={aiExtraction.company ?? aiExtraction.providerLabel ?? 'den Anbieter'}
+					onconsented={() => {
+						aiConsentNeeded = false;
+						aiError = '';
+					}}
+				/>
+			{:else}
+				<div class="ai-bar">
+					<button
+						type="button"
+						class="secondary small"
+						disabled={!!aiProgress}
+						onclick={extractWithAi}
+					>
+						Mit KI auslesen
+					</button>
+					{#if aiProgress}<span role="status">{aiProgress}</span>{/if}
+					<span class="muted small">
+						Sendet Text bzw. Seitenbilder an {aiExtraction.company ?? aiExtraction.providerLabel}.
+					</span>
+				</div>
+			{/if}
 			{#if aiError}
 				<Alert tone="danger">
 					<p>
 						{aiError}
 						{#if aiNeedsSettings}
-							<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+							{#if aiExtraction.canManageSettings}
+								<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+							{:else}
+								Bitte wende dich an den Kontoinhaber.
+							{/if}
 						{/if}
 					</p>
 				</Alert>

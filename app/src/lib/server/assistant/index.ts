@@ -30,6 +30,7 @@ import { relevantKnowledge, type KnowledgeChunk } from './knowledge';
 import {
 	complete,
 	MAX_ANSWER_TOKENS,
+	providerDisplay,
 	providerInfo,
 	type ChatTurn,
 	type Completion,
@@ -317,8 +318,9 @@ export async function roleSettings(db: Database, accountId: string) {
 			: lookup.state === 'ok'
 				? lookup.config.provider
 				: lookup.provider;
+	const apiBase = lookup.state === 'ok' ? lookup.config.apiBase : undefined;
 	const role = await accountRole(db, accountId);
-	const info = provider && providerInfo[provider];
+	const info = provider && providerDisplay(provider, apiBase);
 	return {
 		role,
 		company: info?.company,
@@ -349,7 +351,8 @@ export async function setAssistantRole(
 	const consentNeeded =
 		role !== 'help' && !!provider && !(await hasConsent(db, context.accountId, provider, 'data'));
 	if (before === role && !consentNeeded) return 'unchanged';
-	const company = provider && providerInfo[provider].company;
+	const apiBase = lookup.state === 'ok' ? lookup.config.apiBase : undefined;
+	const company = provider && providerDisplay(provider, apiBase).company;
 	await runBatch(db, [
 		db.update(accounts).set({ assistantRole: role }).where(eq(accounts.id, context.accountId)),
 		...(consentNeeded && provider
@@ -385,7 +388,7 @@ export async function assistantStatus(db: Database, user: SessionUser): Promise<
 			: lookup.state === 'ok'
 				? lookup.config.provider
 				: lookup.provider;
-	const info = provider && providerInfo[provider];
+	const info = provider && providerDisplay(provider, config?.apiBase);
 	const role = await effectiveRole(db, user, config?.provider);
 	const own = lookup.state === 'unreadable' || !!config?.own;
 	return {
@@ -729,6 +732,8 @@ export async function answer(
 			messages,
 			maxTokens: MAX_ANSWER_TOKENS,
 			apiBase: config.apiBase,
+			allowPrivate: !HOSTED,
+			ownKey: config.own,
 			tools,
 			...(tools && finalRound ? { forbidToolCalls: true } : {}),
 			steps

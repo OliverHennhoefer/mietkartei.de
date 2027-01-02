@@ -60,7 +60,8 @@ describe('/assistent/auslesen', () => {
 		).toMatchObject({ error: 401 });
 		const res = await GET({ locals: { db, user: ownerA } } as Parameters<typeof GET>[0]);
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ available: false });
+		expect(res.headers.get('cache-control')).toBe('no-store');
+		expect(await res.json()).toEqual({ available: false, canManageSettings: true });
 	});
 
 	it('rejects unauthenticated, cross-origin, non-JSON and invalid payloads', async () => {
@@ -68,15 +69,22 @@ describe('/assistent/auslesen', () => {
 		expect(await outcome(() => POST(event({}, { origin: 'https://evil.example' })))).toMatchObject({
 			error: 403
 		});
-		expect((await POST(event('x', { type: 'text/plain' }))).status).toBe(415);
-		expect((await POST(event('{kaputt'))).status).toBe(400);
-		expect((await POST(event({ mode: 'invalid', text: 'abc' }))).status).toBe(400);
+		const nonJson = await POST(event('x', { type: 'text/plain' }));
+		expect(nonJson.status).toBe(415);
+		expect(nonJson.headers.get('cache-control')).toBe('no-store');
+		const badJson = await POST(event('{kaputt'));
+		expect(badJson.status).toBe(400);
+		expect(badJson.headers.get('cache-control')).toBe('no-store');
+		const badMode = await POST(event({ mode: 'invalid', text: 'abc' }));
+		expect(badMode.status).toBe(400);
+		expect(badMode.headers.get('cache-control')).toBe('no-store');
 	});
 
 	it('returns 403 with consentNeeded when missing consent and 200 with extracted draft on success', async () => {
 		await setAssistantRole(db, contextA, 'read');
 		const missing = await POST(event({ mode: 'receipt', text: 'Rechnung 1' }));
 		expect(missing.status).toBe(403);
+		expect(missing.headers.get('cache-control')).toBe('no-store');
 		expect(await missing.json()).toMatchObject({ consentNeeded: true });
 
 		await recordConsent(db, ownerA);

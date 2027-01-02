@@ -478,7 +478,7 @@ describe('transfer', () => {
 						available: true,
 						ownKeys: true,
 						ownKey: { provider: 'openai_compatible', hint: 'localhost:11434 · llama3.2' },
-						company: 'Eigener Anbieter'
+						company: 'Eigener Anbieter (localhost:11434)'
 					}
 				}
 			});

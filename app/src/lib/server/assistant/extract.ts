@@ -1,8 +1,12 @@
-import { DEMO } from '$app/env/private';
+import { DEMO, HOSTED } from '$app/env/private';
 import { parseGermanDate } from '../../dates';
 import { lineKinds, maxImportLines, type LineKind } from '../../domain/association-import';
 import { normalizeIban } from '../../domain/bank-matching';
+import { handoverPhotoType } from '../../domain/documents';
 import type { FieldName } from '../../domain/portfolio-import';
+import { fromBase64 } from '../../encoding';
+import { parseDecimal } from '../../format';
+import { isValidIban } from '../../forms/fields';
 import { formatCentsPlain, parseCents } from '../../money';
 import type { SessionUser } from '../auth';
 import { apiReadOnly, READ_ONLY_MESSAGE } from '../billing';
@@ -10,9 +14,11 @@ import type { Database } from '../db';
 import {
 	accountRole,
 	assistantDailyLimit,
+	assistantEnabled,
 	assistantLimit,
 	currentDay,
 	currentPeriod,
+	effectiveRole,
 	hasConsent,
 	providerLookup,
 	returnQuestion,
@@ -21,13 +27,13 @@ import {
 	takeQuestion
 } from './index';
 import {
-	attachmentMimeTypes,
 	complete,
-	providerInfo,
-	type AttachmentMimeType,
+	imageMimeTypes,
+	providerDisplay,
 	type ChatAttachment,
 	type Completion,
-	type CompletionRequest
+	type CompletionRequest,
+	type ImageMimeType
 } from './providers';
 
 // Hybrid AI document extraction ("Mit KI auslesen"): turns extracted text and/or 1-3 rendered
@@ -39,9 +45,9 @@ export type ExtractionMode = (typeof extractionModes)[number];
 
 export const EXTRACT_TEXT_MAX = 40_000;
 export const EXTRACT_MAX_ATTACHMENTS = 3;
-export const EXTRACT_MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024;
-/** HTTP request limit: accommodates base64 overhead on 6 MB of images plus text and JSON keys. */
-export const EXTRACT_BODY_MAX_BYTES = 9 * 1024 * 1024;
+export const EXTRACT_MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+/** HTTP request limit: accommodates base64 overhead on 3 MB of images plus text and JSON keys. */
+export const EXTRACT_BODY_MAX_BYTES = Math.ceil(4.5 * 1024 * 1024);
 export const EXTRACT_MAX_BANK_ROWS = 500;
 const EXTRACT_MAX_TOKENS = 4000;
 
@@ -111,6 +117,8 @@ export type ExtractionStatus = {
 	providerLabel?: string;
 	company?: string;
 	country?: string;
+	consentNeeded?: boolean;
+	canManageSettings?: boolean;
 };
 
 export type ExtractResult =
@@ -119,21 +127,31 @@ export type ExtractResult =
 
 /** Whether the "Mit KI auslesen" button should be offered for this user on import pages. */
 export async function extractionStatus(db: Database, user: SessionUser): Promise<ExtractionStatus> {
-	if (user.role === 'viewer') return { available: false };
-	if (await apiReadOnly(db, user.accountId)) return { available: false };
-	const lookup = await providerLookup(db, user.accountId);
-	if (lookup.state !== 'ok') return { available: false };
-	const role = await accountRole(db, user.accountId);
-	if (role === 'help') return { available: false };
-	if (!DEMO && !(await hasConsent(db, user.accountId, lookup.config.provider, 'data'))) {
-		return { available: false };
+	const canManageSettings = user.role === 'owner';
+	if (user.role === 'viewer' || !assistantEnabled()) {
+		return { available: false, canManageSettings };
 	}
-	const info = providerInfo[lookup.config.provider];
+	if (await apiReadOnly(db, user.accountId)) return { available: false, canManageSettings };
+	const lookup = await providerLookup(db, user.accountId);
+	if (lookup.state !== 'ok') return { available: false, canManageSettings };
+	const role = await effectiveRole(db, user, lookup.config.provider);
+	if (role === 'help') return { available: false, canManageSettings };
+	const info = providerDisplay(lookup.config.provider, lookup.config.apiBase);
+	const consentNeeded = !(await hasConsent(
+		db,
+		user.accountId,
+		lookup.config.provider,
+		'help',
+		role,
+		user.id
+	));
 	return {
 		available: true,
 		providerLabel: info.label,
 		company: info.company,
-		country: info.country
+		country: info.country,
+		consentNeeded,
+		canManageSettings
 	};
 }
 
@@ -141,8 +159,8 @@ function isMode(value: unknown): value is ExtractionMode {
 	return typeof value === 'string' && (extractionModes as readonly string[]).includes(value);
 }
 
-function isMimeType(value: unknown): value is AttachmentMimeType {
-	return typeof value === 'string' && (attachmentMimeTypes as readonly string[]).includes(value);
+function isMimeType(value: unknown): value is ImageMimeType {
+	return typeof value === 'string' && (imageMimeTypes as readonly string[]).includes(value);
 }
 
 function decodedBase64Size(base64: string): number {
@@ -172,13 +190,14 @@ export function parseExtractRequest(
 			};
 		}
 	}
+	let totalText = text.length;
 	const attachments: ChatAttachment[] = [];
 	if (raw.attachments !== undefined) {
 		if (!Array.isArray(raw.attachments)) return { ok: false, error: 'Ungültige Anhänge.' };
 		if (raw.attachments.length > EXTRACT_MAX_ATTACHMENTS) {
 			return {
 				ok: false,
-				error: `Es dürfen höchstens ${EXTRACT_MAX_ATTACHMENTS} Seitenbilder mitgeschickt werden.`
+				error: `Es dürfen höchstens ${EXTRACT_MAX_ATTACHMENTS} Anhänge mitgeschickt werden.`
 			};
 		}
 		let totalBytes = 0;
@@ -186,27 +205,64 @@ export function parseExtractRequest(
 			if (!item || typeof item !== 'object' || Array.isArray(item)) {
 				return { ok: false, error: 'Ungültiger Anhang.' };
 			}
-			const { mimeType, dataBase64, name } = item as Record<string, unknown>;
+			const entry = item as Record<string, unknown>;
+			if (entry.kind === 'pdf') {
+				if (typeof entry.text !== 'string' || !entry.text.trim()) {
+					return { ok: false, error: 'Der PDF-Anhang enthält keinen Text.' };
+				}
+				const pdfText = entry.text.trim();
+				totalText += pdfText.length;
+				if (totalText > EXTRACT_TEXT_MAX) {
+					return {
+						ok: false,
+						error: `Der übergebene Text ist zu lang (höchstens ${EXTRACT_TEXT_MAX.toLocaleString('de-DE')} Zeichen).`
+					};
+				}
+				const cleanName =
+					typeof entry.name === 'string' && entry.name.trim()
+						? entry.name.trim().slice(0, 120)
+						: 'dokument.pdf';
+				attachments.push({ kind: 'pdf', name: cleanName, text: pdfText });
+				continue;
+			}
+			if (entry.kind !== 'image') {
+				return { ok: false, error: 'Ungültiger Anhang.' };
+			}
+			const { mimeType, data, name } = entry;
 			if (!isMimeType(mimeType)) {
 				return { ok: false, error: 'Nur JPEG-, PNG- und WebP-Bilder werden unterstützt.' };
 			}
 			if (
-				typeof dataBase64 !== 'string' ||
-				!dataBase64.length ||
-				dataBase64.length % 4 !== 0 ||
-				!/^[A-Za-z0-9+/]+=*$/.test(dataBase64)
+				typeof data !== 'string' ||
+				!data.length ||
+				data.length % 4 !== 0 ||
+				!/^[A-Za-z0-9+/]+=*$/.test(data)
 			) {
 				return { ok: false, error: 'Das Seitenbild ist nicht gültig kodiert.' };
 			}
-			totalBytes += decodedBase64Size(dataBase64);
+			totalBytes += decodedBase64Size(data);
 			if (totalBytes > EXTRACT_MAX_ATTACHMENT_BYTES) {
 				return {
 					ok: false,
-					error: 'Die Seitenbilder sind zusammen zu groß (höchstens 6 MB).'
+					error: 'Die Seitenbilder sind zusammen zu groß (höchstens 3 MB).'
 				};
 			}
-			const cleanName = typeof name === 'string' ? name.trim().slice(0, 120) : undefined;
-			attachments.push({ mimeType, dataBase64, ...(cleanName ? { name: cleanName } : {}) });
+			let bytes: Uint8Array;
+			try {
+				bytes = fromBase64(data);
+			} catch {
+				return { ok: false, error: 'Das Seitenbild ist nicht gültig kodiert.' };
+			}
+			const detected = handoverPhotoType(mimeType, bytes);
+			if (detected !== mimeType) {
+				return {
+					ok: false,
+					error: 'Das Seitenbild entspricht nicht dem angegebenen Bildformat (JPEG, PNG oder WebP).'
+				};
+			}
+			const cleanName =
+				typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : 'seite';
+			attachments.push({ kind: 'image', name: cleanName, mimeType, data });
 		}
 	}
 	if (!text && !attachments.length) {
@@ -253,10 +309,25 @@ function cleanEuroCents(value: unknown): number | undefined {
 		return Number.isSafeInteger(cents) && Math.abs(cents) <= 1_000_000_000 ? cents : undefined;
 	}
 	if (typeof value === 'string') {
-		const normalized = value.trim().replaceAll('−', '-');
+		let normalized = value
+			.trim()
+			.replaceAll('−', '-')
+			.replaceAll('–', '-')
+			.replace(/\bEUR\b/gi, '')
+			.replaceAll('€', '')
+			.trim();
 		if (!normalized) return undefined;
+		let forceNegative = false;
+		const marker = /\s*([SH-])$/i.exec(normalized);
+		if (marker && !normalized.startsWith('-')) {
+			const flag = marker[1].toUpperCase();
+			normalized = normalized.slice(0, marker.index).trim();
+			if (flag === '-' || flag === 'S') forceNegative = true;
+		}
 		const cents = parseCents(normalized);
-		return cents !== undefined && Math.abs(cents) <= 1_000_000_000 ? cents : undefined;
+		if (cents === undefined) return undefined;
+		const signed = forceNegative ? -Math.abs(cents) : cents;
+		return Math.abs(signed) <= 1_000_000_000 ? signed : undefined;
 	}
 	return undefined;
 }
@@ -266,9 +337,12 @@ function cleanPositiveNumber(value: unknown): number | undefined {
 		return Number.isFinite(value) && value > 0 && value < 1_000_000_000 ? value : undefined;
 	}
 	if (typeof value === 'string') {
-		const normalized = value.trim().replaceAll('.', '').replace(',', '.');
-		const num = Number(normalized);
-		return Number.isFinite(num) && num > 0 && num < 1_000_000_000 ? num : undefined;
+		const stripped = value
+			.trim()
+			.replace(/\s*(?:m²|m2|qm|mea)\.?$/i, '')
+			.trim();
+		const num = parseDecimal(stripped);
+		return num !== null && Number.isFinite(num) && num > 0 && num < 1_000_000_000 ? num : undefined;
 	}
 	return undefined;
 }
@@ -290,9 +364,9 @@ function record(value: unknown): Record<string, unknown> | undefined {
 		: undefined;
 }
 
-/** Parses JSON from an LLM answer, tolerating markdown code fences or surrounding prose. */
+/** Parses JSON from an LLM answer, tolerating reasoning blocks, code fences or surrounding prose. */
 export function parseJsonReply(rawText: string): unknown {
-	const trimmed = rawText.trim();
+	const trimmed = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 	if (!trimmed) return undefined;
 	try {
 		return JSON.parse(trimmed);
@@ -434,11 +508,11 @@ function validatePortfolio(raw: Record<string, unknown>): PortfolioExtraction {
 
 	const startDate = cleanDate(source.startDate);
 	const endDate = cleanDate(source.endDate);
+	if (startDate) values.startDate = startDate;
 	if (startDate && endDate && startDate > endDate) {
 		warnings.push('Vertragsende lag vor Mietbeginn und wurde ausgelassen.');
-	} else {
-		if (startDate) values.startDate = startDate;
-		if (endDate) values.endDate = endDate;
+	} else if (endDate) {
+		values.endDate = endDate;
 	}
 
 	const area = cleanPositiveNumber(source.floorArea);
@@ -478,6 +552,7 @@ function validateBankStatement(raw: Record<string, unknown>): BankStatementExtra
 	const warnings = cleanStringArray(raw.warnings, 16, 250);
 	const rows: BankStatementRow[] = [];
 	let dropped = 0;
+	let invalidIbans = 0;
 	const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
 	for (const entry of rawRows.slice(0, EXTRACT_MAX_BANK_ROWS)) {
 		const item = record(entry);
@@ -492,8 +567,10 @@ function validateBankStatement(raw: Record<string, unknown>): BankStatementExtra
 			continue;
 		}
 		const valueDateRaw = cleanDate(item.valueDate);
-		const iban =
+		const ibanRaw =
 			typeof item.counterpartIban === 'string' ? normalizeIban(item.counterpartIban) : null;
+		const iban = ibanRaw && isValidIban(ibanRaw) ? ibanRaw : null;
+		if (ibanRaw && !iban) invalidIbans += 1;
 		rows.push({
 			bookingDate,
 			valueDate: valueDateRaw || null,
@@ -510,6 +587,9 @@ function validateBankStatement(raw: Record<string, unknown>): BankStatementExtra
 	}
 	if (dropped > 0) {
 		warnings.push(`${dropped} unvollständige Buchungszeile(n) wurden übersprungen.`);
+	}
+	if (invalidIbans > 0) {
+		warnings.push(`${invalidIbans} ungültige IBAN(s) wurden ausgelassen.`);
 	}
 	return { rows, warnings: warnings.slice(0, 16) };
 }
@@ -612,7 +692,8 @@ function extractionPrompt(mode: ExtractionMode): string {
 			return (
 				`${base}\n\n` +
 				'Extrahiere alle gebuchten Kontoumsätze (keine Kontostände/Saldenzeilen, keine vorgemerkten Umsätze). ' +
-				'Eingänge (Haben/+) sind positiv, Ausgänge (Soll/-) negativ. ' +
+				'Eingänge (Haben/H/+) sind positiv, Ausgänge (Soll/S/-) negativ. ' +
+				'Bei Datumsangaben im Format TT.MM. ohne Jahr leite das Jahr aus dem Auszugszeitraum oder Ausstellungsdatum im Kopf ab.\n' +
 				'Gib genau dieses JSON-Schema zurück:\n' +
 				'{\n' +
 				'  "rows": [\n' +
@@ -667,8 +748,8 @@ export async function extractDocument(
 		};
 	}
 	const { config } = lookup;
-	const role = await accountRole(db, user.accountId);
-	if (role === 'help') {
+	const rawRole = await accountRole(db, user.accountId);
+	if (rawRole === 'help') {
 		return {
 			ok: false,
 			status: 403,
@@ -681,16 +762,15 @@ export async function extractDocument(
 			ok: false,
 			status: 403,
 			error:
-				'Für diesen Anbieter fehlt deine Zustimmung zur Datenweitergabe. Bitte bestätige die Rolle des Assistenten unter Einstellungen → Zugänge erneut.'
+				'Für diesen Anbieter fehlt die Zustimmung zur Datenweitergabe. Bitte bestätige die Rolle des Assistenten unter Einstellungen → Zugänge erneut.'
 		};
 	}
-	if (!(await hasConsent(db, user.accountId, config.provider, 'help', role, user.id))) {
+	if (!(await hasConsent(db, user.accountId, config.provider, 'help', rawRole, user.id))) {
 		return {
 			ok: false,
 			status: 403,
 			consentNeeded: true,
-			error:
-				'Bitte stimme zuerst im Hilfe-Assistenten (unten rechts) zu, dass Anfragen an den Anbieter weitergegeben werden, oder prüfe Einstellungen → Zugänge.'
+			error: 'Bitte stimme zuerst zu, dass Dokumentdaten an den Anbieter weitergegeben werden.'
 		};
 	}
 
@@ -722,12 +802,14 @@ export async function extractDocument(
 
 	const promptText = request.text
 		? `Extrahiere die Daten aus diesem Dokumenttext:\n\n${request.text}`
-		: 'Extrahiere die Daten aus den beigefügten Dokumentseiten.';
+		: 'Extrahiere die Daten aus den beigefügten Dokumenten.';
 	const completion = await send({
 		provider: config.provider,
 		apiKey: config.apiKey,
 		model: config.model,
 		apiBase: config.apiBase,
+		allowPrivate: !HOSTED,
+		ownKey: config.own,
 		system: extractionPrompt(request.mode),
 		messages: [
 			{
@@ -752,6 +834,11 @@ export async function extractDocument(
 			error:
 				'Die Antwort der KI konnte nicht als gültige Datenstruktur gelesen werden. Bitte versuche es erneut oder ergänze die Angaben von Hand.'
 		};
+	}
+	if (completion.truncated) {
+		const truncationWarning =
+			'Die KI-Antwort wurde wegen der Maximallänge gekürzt. Prüfe besonders, ob Positionen oder Buchungen fehlen.';
+		data.warnings = [truncationWarning, ...data.warnings].slice(0, 16);
 	}
 	return { ok: true, mode: request.mode, data };
 }

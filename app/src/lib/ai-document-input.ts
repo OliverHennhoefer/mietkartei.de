@@ -4,16 +4,20 @@ import { extractPageLines, renderImageToCanvas, renderPdfPage, withPdf } from '.
 // opt-in "Mit KI auslesen" endpoint (/assistent/auslesen). Always dynamically imported inside
 // browser event handlers so pdfjs-dist is never bundled for Cloudflare Workers.
 
-export type AiAttachment = {
-	mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
-	dataBase64: string;
-	name?: string;
-};
+export type AiAttachment =
+	| {
+			kind: 'image';
+			name: string;
+			mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+			data: string;
+	  }
+	| { kind: 'pdf'; name: string; text: string };
 
 export type AiDocumentInput = {
 	text: string;
 	attachments: AiAttachment[];
 	warnings: string[];
+	pages: number[];
 };
 
 export type AiDocumentSource = {
@@ -26,7 +30,7 @@ export type AiDocumentSource = {
 const MAX_TEXT_CHARS = 40_000;
 const MAX_TEXT_PAGES = 15;
 const MAX_ATTACHMENTS = 3;
-const MAX_TOTAL_BYTES = 5 * 1024 * 1024; // Leave headroom under the server's 6 MB cap.
+const MAX_TOTAL_BYTES = 2.5 * 1024 * 1024; // Leave headroom under the server's 3 MB cap.
 
 function canvasToBase64Jpeg(
 	canvas: HTMLCanvasElement,
@@ -55,6 +59,7 @@ export async function prepareAiInput(
 	let text = '';
 	const attachments: AiAttachment[] = [];
 	const warnings: string[] = [];
+	const pages: number[] = [];
 	let totalBytes = 0;
 
 	const pushCanvas = (canvas: HTMLCanvasElement, name: string): boolean => {
@@ -68,7 +73,7 @@ export async function prepareAiInput(
 			return false;
 		}
 		totalBytes += encoded.bytes;
-		attachments.push({ mimeType: 'image/jpeg', dataBase64: encoded.base64, name });
+		attachments.push({ kind: 'image', name, mimeType: 'image/jpeg', data: encoded.base64 });
 		return true;
 	};
 
@@ -80,6 +85,7 @@ export async function prepareAiInput(
 			/\.(jpe?g|png|webp)$/i.test(file.name);
 
 		if (isImage) {
+			pages.push(1);
 			progress(`${label ?? file.name}: Bild wird vorbereitet …`);
 			if (attachments.length >= MAX_ATTACHMENTS) {
 				warnings.push(`Es können höchstens ${MAX_ATTACHMENTS} Seitenbilder mitgeschickt werden.`);
@@ -91,11 +97,14 @@ export async function prepareAiInput(
 		}
 
 		if (!isPdf) {
+			pages.push(0);
 			warnings.push(`${file.name}: Dateityp wird für das KI-Auslesen nicht unterstützt.`);
 			continue;
 		}
 
+		let pageCount = 0;
 		await withPdf(file, async (doc) => {
+			pageCount = doc.numPages;
 			const start = Math.max(1, source.fromPage ?? 1);
 			const end = Math.min(doc.numPages, source.toPage ?? doc.numPages);
 			const last = Math.min(end, start + MAX_TEXT_PAGES - 1);
@@ -146,9 +155,10 @@ export async function prepareAiInput(
 				);
 			}
 		});
+		pages.push(pageCount);
 	}
 
-	return { text, attachments, warnings };
+	return { text, attachments, warnings, pages };
 }
 
 export async function callAiExtraction<T>(

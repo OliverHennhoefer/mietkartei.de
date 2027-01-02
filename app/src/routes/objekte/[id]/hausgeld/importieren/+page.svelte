@@ -3,6 +3,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { readAssociationPdf } from '#lib/association-pdf.ts';
+	import AiConsentPrompt from '#lib/components/AiConsentPrompt.svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -64,6 +65,8 @@
 	let aiNotice = $state('');
 	let aiError = $state('');
 	let aiNeedsSettings = $state(false);
+	let aiConsentNeeded = $state<boolean | undefined>(undefined);
+	const needsConsent = $derived(aiConsentNeeded ?? !!data.aiExtraction?.consentNeeded);
 
 	onMount(() => {
 		ready = true;
@@ -101,7 +104,7 @@
 	}
 
 	async function extractWithAi() {
-		if (!selectedFile || reading || saving) return;
+		if (!selectedFile || reading || saving || (pdf && from > to)) return;
 		aiError = '';
 		aiNotice = '';
 		aiNeedsSettings = false;
@@ -122,9 +125,11 @@
 			reading = 'KI liest Hausgeldabrechnung aus …';
 			const result = await callAiExtraction<AssociationExtraction>('association', prepared);
 			if (!result.ok) {
+				if (result.consentNeeded) {
+					aiConsentNeeded = true;
+				}
 				aiError = result.error;
-				aiNeedsSettings =
-					!!result.consentNeeded || result.error.includes('Einstellungen → Zugänge');
+				aiNeedsSettings = !result.consentNeeded && result.error.includes('Einstellungen → Zugänge');
 				return;
 			}
 			const extracted = result.data;
@@ -161,6 +166,7 @@
 		scopeWarnings = [];
 		if (!file) return;
 		if (file.size > data.maxBytes) {
+			selectedFile = undefined;
 			problem = 'Die Datei darf höchstens ' + formatFileSize(data.maxBytes) + ' groß sein.';
 			return;
 		}
@@ -175,10 +181,17 @@
 				return;
 			}
 			if (!result.lines.length) {
-				problem = data.aiExtraction?.available
-					? 'Diese PDF enthält keinen lesbaren Text. Du kannst sie unten mit „Mit KI auslesen“ auswerten oder die Abrechnung von Hand erfassen.'
-					: 'Diese PDF enthält keinen lesbaren Text. Bei einem Scan brauchst du zuerst eine Texterkennung (OCR).';
-				await result.document.loadingTask.destroy();
+				if (data.aiExtraction?.available) {
+					pdf = result.document;
+					from = 1;
+					to = pdf.numPages;
+					problem =
+						'Diese PDF enthält keinen lesbaren Text. Du kannst sie oben mit „Mit KI auslesen“ auswerten oder die Abrechnung von Hand erfassen.';
+				} else {
+					problem =
+						'Diese PDF enthält keinen lesbaren Text. Bei einem Scan brauchst du zuerst eine Texterkennung (OCR).';
+					await result.document.loadingTask.destroy();
+				}
 				return;
 			}
 			pdf = result.document;
@@ -366,19 +379,31 @@
 			</div>
 		{/if}
 		{#if data.aiExtraction?.available && selectedFile}
-			<div class="form-wide ai-bar">
-				<button
-					type="button"
-					class="secondary"
-					disabled={!!reading || saving}
-					onclick={extractWithAi}
-				>
-					Mit KI auslesen
-				</button>
-				<span class="muted small">
-					Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
-						data.aiExtraction.providerLabel}.
-				</span>
+			<div class="form-wide">
+				{#if needsConsent}
+					<AiConsentPrompt
+						company={data.aiExtraction.company ?? data.aiExtraction.providerLabel ?? 'den Anbieter'}
+						onconsented={() => {
+							aiConsentNeeded = false;
+							aiError = '';
+						}}
+					/>
+				{:else}
+					<div class="ai-bar">
+						<button
+							type="button"
+							class="secondary"
+							disabled={!!reading || saving || (!!pdf && from > to)}
+							onclick={extractWithAi}
+						>
+							Mit KI auslesen
+						</button>
+						<span class="muted small">
+							Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
+								data.aiExtraction.providerLabel}.
+						</span>
+					</div>
+				{/if}
 			</div>
 		{/if}
 		{#if rows.length}
@@ -396,7 +421,11 @@
 			<p>
 				{aiError}
 				{#if aiNeedsSettings}
-					<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+					{#if data.aiExtraction?.canManageSettings}
+						<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+					{:else}
+						Bitte wende dich an den Kontoinhaber.
+					{/if}
 				{/if}
 			</p>
 		</Alert>
@@ -405,12 +434,12 @@
 	{#if problem}
 		<Alert tone="danger"><p>{problem} <a href="{back}?neu">Von Hand erfassen</a></p></Alert>
 	{/if}
+	{#if scopeWarnings.length}
+		<Alert tone="warning">
+			{#each scopeWarnings as warning (warning)}<p>{warning}</p>{/each}
+		</Alert>
+	{/if}
 	{#if rows.length}
-		{#if scopeWarnings.length}
-			<Alert tone="warning">
-				{#each scopeWarnings as warning (warning)}<p>{warning}</p>{/each}
-			</Alert>
-		{/if}
 		{#if unit}<p>
 				Einheit im Original · <strong>{unit}</strong> · Zielobjekt ·
 				<strong>{data.property.name}</strong>
