@@ -285,7 +285,7 @@ export async function revokeInboundInbox(db: Database, context: AuditContext): P
 
 export type IngestResult =
 	| { ok: true; stored: number; skipped: number }
-	| { ok: false; status: 403 | 404; reason: 'unknown-inbox' | 'read-only' };
+	| { ok: false; status: 403 | 404 | 507; reason: 'unknown-inbox' | 'read-only' | 'quota' };
 
 async function digestBytesHex(bytes: Uint8Array): Promise<string> {
 	return toHex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
@@ -327,6 +327,7 @@ export async function ingestInboundEmail(
 	const context: AuditContext = { accountId: inbox.accountId, userId: null };
 	let stored = 0;
 	let skipped = payload.skipped;
+	let quotaExceeded = false;
 
 	const attachmentHashes = await Promise.all(
 		payload.attachments.map((attachment) => digestBytesHex(attachment.bytes))
@@ -379,6 +380,7 @@ export async function ingestInboundEmail(
 				stored += 1;
 				existingHashes.add(contentHash);
 			} else {
+				if (result.reason === 'quota') quotaExceeded = true;
 				skipped += 1;
 			}
 		}
@@ -412,5 +414,8 @@ export async function ingestInboundEmail(
 		}
 	}
 
+	if (quotaExceeded && stored === 0) {
+		return { ok: false, status: 507, reason: 'quota' };
+	}
 	return { ok: true, stored, skipped };
 }

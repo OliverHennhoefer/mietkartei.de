@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { dayOf } from '#lib/dates.ts';
+import { dayOf, daysBetween } from '#lib/dates.ts';
 import { parseBankAccount, parseBankDetails, type BankAccountInput } from '#lib/forms/bank.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import {
@@ -8,11 +8,14 @@ import {
 	listBankAccounts,
 	updateBankDetails
 } from '#lib/server/bank/accounts.ts';
-import { deleteSession } from '#lib/server/bank/enable-banking.ts';
 import {
+	BANK_CONSENT_ALERT_DAYS,
 	bankSyncOffered,
 	connectionActive,
+	deleteUnusedSession,
 	endConnection,
+	formatBankSyncError,
+	interactivePsuHeaders,
 	listConnections,
 	syncConnection
 } from '#lib/server/bank/sync.ts';
@@ -21,11 +24,19 @@ import type { Actions, PageServerLoad } from './$types';
 
 const NO_SYNC = 'Für dieses Konto gibt es keinen Bankabruf.';
 
+function linkedCountOf(value: string | null): number | null {
+	const parsed = value ? Number(value) : NaN;
+	return Number.isInteger(parsed) && parsed > 1 ? parsed : null;
+}
+
 // Bankverbindungen are an owner's business: a manager sees a short note instead of the list, and
 // every action insists on the owner role.
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals);
-	const query = { abruf: url.searchParams.get('abruf') };
+	const query = {
+		abruf: url.searchParams.get('abruf'),
+		verknuepft: linkedCountOf(url.searchParams.get('verknuepft'))
+	};
 	if (user.role !== 'owner') return { ownerOnly: true, bankAccounts: [], sync: null, query };
 	const offered = await bankSyncOffered(locals.db, user.accountId);
 	const [bankAccounts, connections] = await Promise.all([
@@ -33,20 +44,29 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		offered ? listConnections(locals.db, user.accountId) : []
 	]);
 	const now = new Date();
+	const today = dayOf(now);
 	// The Bankabruf of each bank account, by its id; only while the account gets it.
 	const sync = offered
 		? Object.fromEntries(
-				connections.map((connection) => [
-					connection.bankAccountId,
-					{
-						bank: connection.aspspName,
-						active: connectionActive(connection, now),
-						pending: !connection.sessionId,
-						validUntil: connection.validUntil ? dayOf(connection.validUntil) : null,
-						lastSyncedAt: connection.lastSyncedAt?.toISOString() ?? null,
-						lastError: connection.lastError
-					}
-				])
+				connections.map((connection) => {
+					const active = connectionActive(connection, now);
+					const validUntil = connection.validUntil ? dayOf(connection.validUntil) : null;
+					const expiringSoon = Boolean(
+						active && validUntil && daysBetween(today, validUntil) <= BANK_CONSENT_ALERT_DAYS
+					);
+					return [
+						connection.bankAccountId,
+						{
+							bank: connection.aspspName,
+							active,
+							pending: !connection.sessionId,
+							expiringSoon,
+							validUntil,
+							lastSyncedAt: connection.lastSyncedAt?.toISOString() ?? null,
+							lastError: connection.lastError ? formatBankSyncError(connection.lastError) : null
+						}
+					];
+				})
 			)
 		: null;
 	return { ownerOnly: false, bankAccounts, sync, query };
@@ -101,7 +121,7 @@ export const actions: Actions = {
 				)?.sessionId
 			: undefined;
 		const outcome = await deleteBankAccount(locals.db, auditContext(locals), id);
-		if (outcome === 'deleted' && session) await deleteSession(session).catch(() => undefined);
+		if (outcome === 'deleted' && session) await deleteUnusedSession(locals.db, session);
 		if (outcome === 'missing') error(404, 'Diese Bankverbindung gibt es nicht.');
 		if (outcome === 'assigned') {
 			return fail(400, {
@@ -119,7 +139,7 @@ export const actions: Actions = {
 	},
 
 	/** Fetches the transactions of one bank account now, whenever it last did. */
-	sync: async ({ request, locals }) => {
+	sync: async ({ request, locals, getClientAddress }) => {
 		const user = requireOwner(locals);
 		if (!(await bankSyncOffered(locals.db, user.accountId))) error(404, NO_SYNC);
 		const id = String((await request.formData()).get('id') ?? '');
@@ -131,9 +151,10 @@ export const actions: Actions = {
 		}
 		try {
 			const result = await syncConnection(locals.db, auditContext(locals), connection, {
-				force: true
+				force: true,
+				psuHeaders: interactivePsuHeaders({ getClientAddress, request })
 			});
-			return { synced: result ?? { imported: 0, assigned: 0 } };
+			return { synced: result ?? { imported: 0, assigned: 0, invalid: 0 } };
 		} catch {
 			return fail(502, {
 				message:

@@ -238,5 +238,37 @@ describe('POST /api/inbound-email', () => {
 		);
 		expect(readOnly.status).toBe(403);
 		expect(await readOnly.json()).toEqual({ error: 'Das Konto ist derzeit schreibgeschützt.' });
+
+		env.BILLING_REQUIRED = false;
+		const docs = await import('#lib/server/documents.ts');
+		const quotaSpy = vi
+			.spyOn(docs, 'storeDocument')
+			.mockResolvedValueOnce({ ok: false, reason: 'quota' });
+		try {
+			const quotaResp = await call(
+				new Request('https://x/api/inbound-email', {
+					method: 'POST',
+					headers: { ...auth, 'content-type': 'application/json' },
+					body: JSON.stringify({
+						to: created.address,
+						attachments: [
+							{
+								filename: 'quota.pdf',
+								contentType: 'application/pdf',
+								contentBase64: toBase64(
+									new TextEncoder().encode('%PDF-1.4\n4 0 obj\n<<>>\nendobj\n%%EOF\n')
+								)
+							}
+						]
+					})
+				})
+			);
+			expect(quotaResp.status).toBe(507);
+			expect(await quotaResp.json()).toEqual({
+				error: 'Speicherlimit oder Dokumentenkontingent des Kontos erreicht.'
+			});
+		} finally {
+			quotaSpy.mockRestore();
+		}
 	});
 });

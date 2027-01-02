@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { addMonths, firstOfMonth, monthOf, type DateRange, type IsoDate } from '../dates';
 import { loanTotals } from '../domain/loans';
 import { listLoans } from './loans';
@@ -33,7 +33,12 @@ export function windowRange(window: ReturnsWindow, date: IsoDate): DateRange {
 export async function loadReturns(
 	db: Database,
 	accountId: string,
-	options: { window: ReturnsWindow; propertyId: string | null; today: IsoDate }
+	options: {
+		window: ReturnsWindow;
+		propertyId: string | null;
+		today: IsoDate;
+		excludeArchived?: boolean;
+	}
 ): Promise<ReturnsPage> {
 	const leaseRows = await db
 		.select({ id: leases.id, unitId: leases.unitId })
@@ -55,7 +60,11 @@ export async function loadReturns(
 					loanAmount: properties.loanAmount
 				})
 				.from(properties)
-				.where(eq(properties.accountId, accountId))
+				.where(
+					options.excludeArchived
+						? and(eq(properties.accountId, accountId), isNull(properties.archivedAt))
+						: eq(properties.accountId, accountId)
+				)
 				.orderBy(properties.name),
 			db
 				.select({ id: units.id, propertyId: units.propertyId })

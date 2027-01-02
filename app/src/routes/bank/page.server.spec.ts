@@ -540,7 +540,12 @@ describe('bank/import', () => {
 describe('bank/konten', () => {
 	it('is for owners only', async () => {
 		expect(await run(loadAccounts, { user: managerA })).toEqual({
-			data: { ownerOnly: true, bankAccounts: [], sync: null, query: { abruf: null } }
+			data: {
+				ownerOnly: true,
+				bankAccounts: [],
+				sync: null,
+				query: { abruf: null, verknuepft: null }
+			}
 		});
 		await seedMember(db, {
 			id: 'manager-a',

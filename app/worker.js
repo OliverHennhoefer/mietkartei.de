@@ -69,6 +69,8 @@ export default {
 				message.setReject('Unknown recipient address.');
 			} else if (response.status === 403 || response.status === 413) {
 				message.setReject('Email rejected.');
+			} else if (response.status === 507) {
+				message.setReject('Account storage quota exceeded.');
 			} else {
 				throw new Error(`/api/inbound-email answered ${response.status}`);
 			}

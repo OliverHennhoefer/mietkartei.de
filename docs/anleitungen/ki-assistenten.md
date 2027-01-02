@@ -121,7 +121,7 @@ Mit `get_account_settings` liest du den Absender und die persönlichen Einstellu
 - [Übergabeprotokolle](#ubergabeprotokolle) zum Einzug oder Auszug mit Fotos und Zählerständen anlegen, bearbeiten und löschen,
 - Bankumsätze zuordnen (bei Ausgaben auch aufgeteilt auf mehrere Gegenkonten oder Kategorien), ignorieren oder zurücknehmen, Gegenkonten und Zuordnungsregeln pflegen,
 - eine Neuvermietung mit Besichtigungsterminen, Interessenten, Selbstauskunft und Zusage führen,
-- den Link zum Mieterportal erstellen, Dokumente dort freigeben und gemeldete Zählerstände übernehmen,
+- den Link zum Mieterportal erstellen, Dokumente und Belege dort freigeben, Anliegen im Nachrichtenverlauf beantworten (`inquiries[].messages`, ohne E-Mail-Versand) und gemeldete Zählerstände übernehmen,
 - Dokumente hochladen, lesen, zuordnen und löschen.
 
 So reicht es, dem Assistenten eine Rechnung oder das Foto eines Zählers zu zeigen: Er liest Betrag, Datum und Zählerstand ab, trägt sie ein und legt die Datei auf Wunsch gleich mit ab (über MCP bis 5 MB, über die [REST-API](#dokumente-hochladen) bis 10 MB).
@@ -201,7 +201,7 @@ Den Text des Aushangs liest du mit `get_appointment` und `includeNoticeText=true
 
 „Zeig mir die Räume aus dem Einzugsprotokoll und die Zähler, die am Auszugstag zur Wohnung gehören. Ich sage dir dann, was wir vor Ort festgestellt haben.“
 
-Mit `get_handover` oder `GET /api/v1/leases/{id}/handovers/{kind}` prüfst du ein [Übergabeprotokoll](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe). Die `id` gehört zum Mietvertrag, `kind` ist `move_in` für den Einzug oder `move_out` für den Auszug. Ohne gespeichertes Protokoll ist `protocol` leer (`null`). Mit `date` fragst du die Zähler für einen bestimmten Tag ab. Prüfe Raum- und Schlüsselvorschläge (`suggestions`) und zeitnahe Zählerstände (`nearby`) vor Ort. Unter `conflicts` findest du Abweichungen zwischen gespeichertem Protokoll und Zählerständen am selben Tag.
+Mit `get_handover` oder `GET /api/v1/leases/{id}/handovers/{kind}` prüfst du ein [Übergabeprotokoll](neuvermietung.md#fotos-unterschriften-diktierfunktion-und-zahlerstande-zur-ubergabe). Die `id` gehört zum Mietvertrag, `kind` ist `move_in` für den Einzug oder `move_out` für den Auszug. Ohne gespeichertes Protokoll ist `protocol` leer (`null`). Mit `date` fragst du die Zähler für einen bestimmten Tag ab. Prüfe Raum- und Schlüsselvorschläge (`suggestions`) und zeitnahe Zählerstände (`nearby`) vor Ort. Unter `conflicts` findest du Abweichungen zwischen gespeichertem Protokoll und Zählerständen am selben Tag.
 
 Zum Speichern brauchst du Schreibrechte. Sende die Angaben mit `save_handover` oder per `POST` an denselben Pfad. Für ein neues Protokoll sind Tag und Räume erforderlich. Gib für jeden Raum den beobachteten Zustand an, also in Ordnung (`good`), abgenutzt (`worn`) oder beschädigt (`damaged`). So sieht ein Beispiel für den REST-Aufruf aus. Ersetze die Zähler-Id durch die passende `id` aus `meters`.
 
@@ -217,11 +217,21 @@ Zum Speichern brauchst du Schreibrechte. Sende die Angaben mit `save_handover` o
 }
 ```
 
-Bei Änderungen bleiben ausgelassene Angaben erhalten. Jede mitgeschickte Liste ersetzt die bisherige vollständig. `clearAttendees=true` entfernt die Anwesenden, `clearNotes=true` die Bemerkungen. Neue Messwerte speichert mietkartei auch am Zähler. Bei einem anderen Datum musst du die Stände für diesen Tag neu angeben oder mit `readings: []` aus dem Protokoll entfernen. Bereits am Zähler gespeicherte Werte bleiben erhalten.
+Bei Änderungen bleiben ausgelassene Angaben erhalten. Jede mitgeschickte Liste ersetzt die bisherige vollständig. `clearAttendees=true` entfernt die Anwesenden, `clearNotes=true` die Bemerkungen. Neue Messwerte speichert mietkartei auch am Zähler. Bei einem anderen Datum musst du die Stände für diesen Tag neu angeben oder mit `readings: []` aus dem Protokoll entfernen. Bereits am Zähler gespeicherte Werte bleiben erhalten. Beim Ändern eines bereits unterschriebenen Protokolls werden gespeicherte digitale Unterschriften entfernt und müssen neu geleistet werden.
 
-Die Antwort auf das Speichern enthält die `handoverId`. Übergib sie zusammen mit der `leaseId` an `upload_document_content` oder beim [Dokumentenupload](#dokumente-hochladen), um Fotos im Format JPEG, PNG oder WebP anzuhängen. `get_handover` liefert die Dokument-Ids unter `photos`.
+Die Antwort auf das Speichern enthält die `handoverId`. Übergib sie zusammen mit der `leaseId` an `upload_document_content` oder beim [Dokumentenupload](#dokumente-hochladen), um Fotos im Format JPEG, PNG oder WebP anzuhängen. `get_handover` liefert die Dokument-Ids der Fotos unter `photos` sowie Metadaten gespeicherter digitaler Unterschriften unter `signatures`. Die reservierten Dokumentarten `Unterschrift Vermieter` und `Unterschrift Mieter` lassen sich weder über die API hochladen noch umwidmen oder im Mieterportal freigeben und erscheinen nicht in allgemeinen Dokumentenlisten.
 
-Das Protokoll zum Ausdrucken und Unterschreiben erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. Es wird weder verschickt noch unterschrieben. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
+Das Protokoll mit eingebetteten, EXIF-korrekt gedrehten JPEG- und PNG-Fotos (bis 20 Fotos, je 4 MB und insgesamt 16 MB) sowie gespeicherten digitalen Unterschriften erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. WebP-Fotos sowie größere oder überzählige Dateien erscheinen dort als Hinweis („separat archiviert“). Das Protokoll wird nicht verschickt. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll samt gespeicherten Unterschriften. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
+
+## Bescheinigungen abrufen
+
+Mit `get_lease_certificate` oder `GET /api/v1/leases/{id}/certificates/{kind}` rufst du eine vorausgefüllte Vorschau der deutschen Vermieterbescheinigungen ab (`wohnungsgeber`, `mietschuldenfreiheit` oder `kuendigung`):
+
+- Bei `wohnungsgeber` (nur für Wohnraummietverhältnisse, sonst `404`) wählst du mit `mode=einzug` (Standard, § 19 BMG) oder `mode=auszug` (freiwillige Auszugsbestätigung) den Vorgang sowie optional `moveDate`, `owner=false`, `ownerInfo` (Name und Anschrift des Eigentümers) und `occupants` (weitere Personen).
+- Bei `mietschuldenfreiheit` prüft mietkartei das Mietkonto streng bis `asOf` (Standard: heute; Daten in der Zukunft werden mit `400` abgelehnt) und liefert `debtFree`, `blocked`, `ledger` sowie Warnhinweise. Bei Vertragsbeginn nach dem Stichtag, Rückständen oder einer aktiven beziehungsweise ungeklärten Ratenvereinbarung wird keine Schuldenfreiheit bescheinigt.
+- Bei `kuendigung` muss am Vertrag ein `endDate` eingetragen sein; sonst antwortet die Schnittstelle mit `404`.
+
+Die Antwort enthält neben `text`, `subject` und `warnings` den Pfad `pdfPath` (`GET /api/v1/leases/{id}/certificates/{kind}/pdf`). Den PDF-Download gibt es ausschließlich über REST.
 
 ## REST-API
 
@@ -254,6 +264,12 @@ Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Ä
 ### Prognose der nächsten Nebenkostenabrechnung
 
 `get_forecast` und `GET /api/v1/analysis/forecast` schätzen die Kosten für jeden Mietvertrag unter `settlements` bei gleichbleibenden Preisen. Eigene Eingaben in der [Heizkostenprognose](nebenkostenabrechnung.md#5-vorauszahlungen-anpassen) gelten nur in der geöffneten Vorschau. Wenn eine Schätzung fehlt, enthalten `yearlyCosts`, `balance` und `suggestedPrepayment` den Wert `null`. Prüfe den Hinweis in `warning` und lass diesen Vertrag beim Addieren der Schätzwerte aus. Der Saldo der letzten Abrechnung bleibt unter `lastBalance` abrufbar.
+
+### Kappungsgrenze, Bankmappe PDF und SEPA-XML
+
+- `get_property` (`GET /api/v1/properties/{id}`) und `get_rent_increase_options` (`GET /api/v1/leases/{id}/rent-increase`) liefern ergänzend `suggestedCappingPercent` (`15` oder `20`) und `cappingOrdinance` (Verordnung, Gültigkeit und Prüfhinweis) auf Basis des Gemeindeschlüssels.
+- `GET /api/v1/analysis/bank-dossier/pdf` lädt die **Bankmappe (PDF)** als Finanzierungs-Exposé herunter (optional mit `propertyId`).
+- Nur für den Kontoinhaber mit Export-Schlüssel (`export`): `POST /api/v1/bank/sepa/credit-transfers` erzeugt eine ISO-20022-Überweisungsdatei (`pain.001.001.09`), `POST /api/v1/bank/sepa/direct-debits` eine CORE-Basis-Lastschriftdatei (`pain.008.001.08`) als `application/xml`.
 
 ### Anteile, Belege und Bankregeln ändern
 
@@ -437,3 +453,32 @@ Mit `get_datev_export` prüfst du Buchungen und übersprungene Umsätze eines Ze
 Die Steuerübersicht eines Objekts bekommst du unter `GET /api/v1/properties/{id}/tax/pdf?year=2025` oder als CSV unter `GET /api/v1/properties/{id}/tax/csv?year=2025`. Als Inhaber siehst du mit `get_tax_overview` auch die Eigentumsanteile. Das PDF für einen einzelnen Anteil (`coOwnerId`) kann die Steuernummer und DATEV-Nummern enthalten. Dafür brauchst du als Inhaber das Profil **Lesen und Konto verwalten** (`manage`).
 
 Das Belegpaket einer Betriebskostenabrechnung erhältst du über `GET /api/v1/statements/{id}/receipts`. Für das gesamte Steuerberaterpaket prüfst du als Inhaber zuerst mit `get_tax_package_review` die offenen Punkte. Für `GET /api/v1/tax-package/file?year=2025` brauchst du einen eigenen Exportschlüssel. Mit `includeOriginals=false` lässt du die Originalbelege weg.
+
+## Dokumentinhalte durchsuchen
+
+Mit `search_document_contents` oder `GET /api/v1/documents/search?query=…` durchsuchst du den indizierten Text deiner hochgeladenen Dokumente (etwa Mietverträge, Teilungserklärungen, ETV-Protokolle, Versicherungen und Rechnungen) direkt nach Begriffen oder Phrasen. Umlaute und Schreibweisen wie `ae`/`ä` oder `ss`/`ß` werden dabei berücksichtigt. Über optionale Filter (`propertyId`, `unitId`, `leaseId`, `tenantId`, `category`, `limit`) grenzt du die Treffer ein.
+
+Jeder Treffer liefert `documentId`, Dokumentname (`name`), Seitenzahl (`page`, ab 1 gezählt), Relevanzwert (`score`) und einen kurzen Textauszug (`excerpt`), sodass der Assistent seine Antwort mit Dokumentname und Seite belegen kann. Einzelne Seiten eines Dokuments liest du danach gezielt mit `get_document_text` oder `GET /api/v1/documents/{id}/text` (paginiert über `fromPage` und `maxPages`).
+
+Das Werkzeug steht über MCP, die REST-API und im eingebauten Hilfe-Assistenten (ab der Rolle **Leser**) zur Verfügung.
+
+## MCP-Prompts und MCP-Ressourcen
+
+Über MCP bietet mietkartei zusätzlich vorgefertigte Arbeitsabläufe (**Prompts**) und direkte Kontext-Schnappschüsse (**Ressourcen**) an:
+
+| Prompt | Optionale Angaben | Zweck |
+| --- | --- | --- |
+| `monatsabschluss` | `month` (`JJJJ-MM`) | Mieteingänge, Rückstände, offene Bankumsätze und anstehende Fristen prüfen |
+| `nebenkosten_pruefen` | `propertyId`, `year` | Abrechnungsentwurf vor Freigabe prüfen (Prüfhinweise, Vorjahr, Betriebskostenspiegel, fehlende Zahlungen, Adressen) |
+| `mieterwechsel_abwickeln` | `leaseId` | Checkliste für Aus- und Einzug (Übergabeprotokoll, Zählerstände, Kaution, Nachsendeadresse, Schlussabrechnung) |
+| `steuerjahr_pruefen` | `year` | Anlage V und Steuerberaterpaket prüfen (offene Bankumsätze, fehlende Belege, AfA/Zinsen, 10-Tage-Regel, § 82b EStDV) |
+| `rueckstand_pruefen` | `leaseId` | Rückstand und Mahnstand prüfen (zuerst offene Bankumsätze, dann Ratenpläne, Verzugszinsen und Rechtsgrundlagen) |
+
+Als Ressourcen stehen bereit:
+
+- `mietkartei://portfolio/summary`: kompakte Bestandsübersicht mit Objekten, Einheiten, aktiven Verträgen und offenen Mietrückständen des Kontos.
+- `mietkartei://deadlines/upcoming`: überfällige und in den nächsten 90 Tagen fällige Fristen mit Rechtsgrundlagen.
+- `mietkartei://laws/{code}/{section}`: amtlicher Wortlaut einzelner Paragraphen (z. B. `mietkartei://laws/bgb/556` oder `mietkartei://laws/heizkv/9a`).
+- `mietkartei://documents/{id}/text`: extrahierte Textseiten eines Dokuments aus deinem Konto.
+
+Alle Prompts und Ressourcen prüfen die Berechtigungen des Schlüssels und liefern ausschließlich Daten des eigenen Kontos.

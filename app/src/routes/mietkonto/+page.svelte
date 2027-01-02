@@ -82,6 +82,11 @@
 		>
 			nur Rückstände
 		</a>
+		{#if data.role === 'owner'}
+			<a class="button secondary small" href="/bank/sepa?art=lastschrift">
+				<Icon name="download" size={14} /> SEPA-Lastschrift
+			</a>
+		{/if}
 	</nav>
 
 	{#if data.filter === 'active' && data.otherArrearsCount > 0}

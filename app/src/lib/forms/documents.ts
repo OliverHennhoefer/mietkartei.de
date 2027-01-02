@@ -2,7 +2,11 @@ import {
 	documentLinkKeys,
 	MAX_DOCUMENT_CATEGORY,
 	MAX_DOCUMENT_ITEMS,
-	validDocumentCategory
+	MAX_DOCUMENT_PAGE_CHARS,
+	MAX_DOCUMENT_TEXT_PAGES,
+	MAX_EXTRACTED_PAGES_JSON_BYTES,
+	validDocumentCategory,
+	type ExtractedDocumentPage
 } from '../domain/documents';
 import {
 	MAX_ACCOUNT_DOCUMENT_BYTES,
@@ -88,19 +92,24 @@ export function documentName(typed: string | null, fileName: string): string {
 	return `${name.slice(0, MAX_DOCUMENT_NAME - extension.length).trimEnd()}${extension}`;
 }
 
-const errorMessages: Record<DocumentError | 'property-locked' | 'draft-locked', string> = {
+const errorMessages: Record<
+	DocumentError | 'property-locked' | 'draft-locked' | 'signature-locked',
+	string
+> = {
 	'too-large': `Die Datei ist zu groß (höchstens ${MAX_MEGABYTES} MB).`,
 	empty: 'Die Datei ist leer.',
 	'unknown-link': 'Die gewählte Verknüpfung gibt es nicht mehr.',
 	'property-locked': 'Wartungsverträge und Prüfprotokolle bleiben bei ihrem Objekt.',
 	'draft-locked':
 		'Diese Rechnung liegt im Belegeingang. Bitte prüfe oder entferne sie zuerst dort.',
+	'signature-locked':
+		'Digitale Unterschriften werden direkt am Übergabeprotokoll verwaltet und können hier nicht hochgeladen oder geändert werden.',
 	quota: `Der Speicher dieses Kontos ist voll (höchstens ${Math.round(MAX_ACCOUNT_DOCUMENT_BYTES / 1024 / 1024 / 1024)} GB oder ${MAX_ACCOUNT_DOCUMENTS.toLocaleString('de-DE')} Dokumente). Lösche Dokumente, die du nicht mehr brauchst.`
 };
 
 /** The German sentence for a refusal of storeDocument or updateDocumentLinks. */
 export function documentErrorMessage(
-	reason: DocumentError | 'property-locked' | 'draft-locked'
+	reason: DocumentError | 'property-locked' | 'draft-locked' | 'signature-locked'
 ): string {
 	return errorMessages[reason];
 }
@@ -147,4 +156,39 @@ export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId'
 /** The `documentId` a delete button sends, or undefined when it is missing or malformed. */
 export function parseDocumentId(form: FormData): string | undefined {
 	return formId(form, 'documentId') ?? undefined;
+}
+
+/**
+ * Parses optional client-extracted PDF pages submitted as JSON from the upload form. Invalid or
+ * oversized payloads are silently ignored so the server-side extractor runs as fallback.
+ */
+export function parseExtractedPages(form: FormData): ExtractedDocumentPage[] | undefined {
+	const raw = form.get('extractedPages');
+	if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_EXTRACTED_PAGES_JSON_BYTES) {
+		return undefined;
+	}
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return undefined;
+		const pages: ExtractedDocumentPage[] = [];
+		for (const item of parsed) {
+			if (pages.length >= MAX_DOCUMENT_TEXT_PAGES) break;
+			if (!item || typeof item !== 'object') continue;
+			const { page, content } = item as { page?: unknown; content?: unknown };
+			if (
+				typeof page !== 'number' ||
+				!Number.isInteger(page) ||
+				page < 1 ||
+				page > MAX_DOCUMENT_TEXT_PAGES ||
+				typeof content !== 'string'
+			) {
+				continue;
+			}
+			const trimmed = content.slice(0, MAX_DOCUMENT_PAGE_CHARS).trim();
+			if (trimmed) pages.push({ page, content: trimmed });
+		}
+		return pages.length > 0 ? pages : undefined;
+	} catch {
+		return undefined;
+	}
 }

@@ -167,10 +167,10 @@ describe('portalView', () => {
 			links: { leaseId }
 		});
 		if (!shared.ok || !hidden.ok) throw new Error('upload failed');
-		expect(await setDocumentShared(db, contextA, leaseId, shared.id, true)).toBe(true);
+		expect(await setDocumentShared(db, contextA, leaseId, shared.id, true)).toBe('changed');
 		// Unchanged, nothing is logged twice.
-		expect(await setDocumentShared(db, contextA, leaseId, shared.id, true)).toBe(true);
-		expect(await setDocumentShared(db, contextA, 'other-lease', hidden.id, true)).toBe(false);
+		expect(await setDocumentShared(db, contextA, leaseId, shared.id, true)).toBe('unchanged');
+		expect(await setDocumentShared(db, contextA, 'other-lease', hidden.id, true)).toBe('missing');
 
 		await seedCostItem(db, 'a', propertyId);
 		const statement = await createStatement(db, contextA, {

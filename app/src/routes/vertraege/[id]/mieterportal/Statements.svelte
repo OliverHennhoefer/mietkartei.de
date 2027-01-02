@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
+	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Money from '#lib/components/Money.svelte';
@@ -16,12 +17,14 @@
 		statements,
 		expired,
 		viewer,
+		notifyEmail,
 		form,
 		statementQuery
 	}: {
 		statements: PageProps['data']['statements'];
 		expired: boolean;
 		viewer: boolean;
+		notifyEmail: string | null;
 		form: PageProps['form'];
 		statementQuery: string;
 	} = $props();
@@ -100,31 +103,71 @@
 			</p>
 			<ul>
 				{#each statement.receipts as receipt (receipt.id)}
-					<li class="row">
-						<div>
-							<a
-								href="/dokumente/{receipt.id}/herunterladen?inline=1"
-								target="_blank"
-								rel="noopener">{receipt.name}</a
-							>
-							<div class="small muted">{receipt.line}</div>
-						</div>
-						{#if viewer}
-							<Badge>{receipt.shared ? 'freigegeben' : 'privat'}</Badge>
-						{:else}
-							<form method="POST" action="?/receipt{statementQuery}" use:enhance>
-								<input type="hidden" name="resultId" value={statement.id} />
-								<input type="hidden" name="documentId" value={receipt.id} />
-								<input type="hidden" name="shared" value={receipt.shared ? '0' : '1'} />
-								<button
-									type="submit"
-									class="secondary small"
-									aria-label="{receipt.shared
-										? 'Freigabe aufheben'
-										: 'Beleg freigeben'} · {receipt.name}"
-									>{receipt.shared ? 'Freigabe aufheben' : 'Beleg freigeben'}</button
+					<li>
+						<div class="row">
+							<div>
+								<a
+									href="/dokumente/{receipt.id}/herunterladen?inline=1"
+									target="_blank"
+									rel="noopener">{receipt.name}</a
 								>
-							</form>
+								<div class="small muted">{receipt.line}</div>
+							</div>
+							{#if viewer}
+								<Badge>{receipt.shared ? 'freigegeben' : 'privat'}</Badge>
+							{:else}
+								<form
+									method="POST"
+									action="?/receipt{statementQuery}"
+									use:enhance
+									class="share-form"
+								>
+									<input type="hidden" name="resultId" value={statement.id} />
+									<input type="hidden" name="documentId" value={receipt.id} />
+									<input type="hidden" name="shared" value={receipt.shared ? '0' : '1'} />
+									{#if !receipt.shared && notifyEmail && !expired}
+										<label class="inline notify small">
+											<input type="checkbox" name="notifyTenant" value="1" />
+											<span>Mieter per E-Mail über neue Freigabe informieren ({notifyEmail})</span>
+										</label>
+									{/if}
+									<button
+										type="submit"
+										class="secondary small"
+										aria-label="{receipt.shared
+											? 'Freigabe aufheben'
+											: 'Beleg freigeben'} · {receipt.name}"
+										>{receipt.shared ? 'Freigabe aufheben' : 'Beleg freigeben'}</button
+									>
+								</form>
+							{/if}
+						</div>
+						{#if form && 'receipt' in form && form.receipt === receipt.id && 'resultId' in form && form.resultId === statement.id}
+							{#if 'notified' in form && form.notified}
+								<div class="inline-feedback">
+									<Alert tone="success">
+										<p>Die Mieterseite wurde per E-Mail über die Belegfreigabe informiert.</p>
+									</Alert>
+								</div>
+							{:else if 'notifyFailed' in form && form.notifyFailed}
+								<div class="inline-feedback">
+									<Alert tone="danger">
+										<p>
+											Die Freigabe wurde gespeichert, aber die E-Mail-Benachrichtigung konnte nicht
+											gesendet werden.
+										</p>
+									</Alert>
+								</div>
+							{:else if 'notifySkipped' in form && form.notifySkipped}
+								<div class="inline-feedback">
+									<Alert tone="warning">
+										<p>
+											Die Freigabe wurde gespeichert. Eine E-Mail konnte nicht gesendet werden (kein
+											aktiver Link, keine E-Mail-Adresse oder kein Versandweg).
+										</p>
+									</Alert>
+								</div>
+							{/if}
 						{/if}
 					</li>
 				{/each}
@@ -149,18 +192,61 @@
 					</div>
 				{/if}
 				<p class="message">{entry.message}</p>
+				{#each entry.messages as msg (msg.id)}
+					<div class={['thread-message', msg.sender === 'landlord' && 'landlord']}>
+						<div class="muted small">
+							<strong
+								>{msg.sender === 'landlord'
+									? `Antwort (${msg.authorName})`
+									: `Nachfrage (${msg.authorName})`}</strong
+							>
+							· {formatDateTime(msg.createdAt)}
+						</div>
+						<p class="message">{msg.body}</p>
+					</div>
+				{/each}
+				{#if form && 'replied' in form && form.replied === entry.id}
+					{#if 'notified' in form && form.notified}
+						<div class="inline-feedback">
+							<Alert tone="success">
+								<p>Die Mieterseite wurde per E-Mail über deine Antwort informiert.</p>
+							</Alert>
+						</div>
+					{:else if 'notifyFailed' in form && form.notifyFailed}
+						<div class="inline-feedback">
+							<Alert tone="danger">
+								<p>
+									Deine Antwort wurde gespeichert, aber die E-Mail-Benachrichtigung konnte nicht
+									gesendet werden.
+								</p>
+							</Alert>
+						</div>
+					{:else if 'notifySkipped' in form && form.notifySkipped}
+						<div class="inline-feedback">
+							<Alert tone="warning">
+								<p>
+									Deine Antwort wurde gespeichert. Eine E-Mail konnte nicht gesendet werden (kein
+									aktiver Link, keine E-Mail-Adresse oder kein Versandweg).
+								</p>
+							</Alert>
+						</div>
+					{/if}
+				{/if}
 				{#if form && 'inquiryId' in form && form.inquiryId === entry.id}
 					<p class="error" role="alert">{form.replyError}</p>
 				{/if}
-				{#if entry.repliedAt}
-					<div class="muted small">Antwort vom {formatDateTime(entry.repliedAt)}</div>
-					<p class="message">{entry.reply}</p>
-				{:else if !viewer}
-					<form method="POST" action="?/reply{statementQuery}" use:enhance>
+				{#if !entry.repliedAt && !viewer}
+					<form method="POST" action="?/reply{statementQuery}" use:enhance class="reply-form">
 						<input type="hidden" name="inquiryId" value={entry.id} />
 						<Field label="Antwort im Mieterportal">
 							<textarea name="reply" rows="3" required maxlength="2000"></textarea>
 						</Field>
+						{#if notifyEmail && !expired}
+							<label class="inline notify small">
+								<input type="checkbox" name="notifyTenant" value="1" />
+								<span>Mieter per E-Mail über neue Nachricht informieren ({notifyEmail})</span>
+							</label>
+						{/if}
 						<button type="submit" class="small">
 							{expired ? 'Antwort im Portal speichern' : 'Antwort veröffentlichen'}
 						</button>
@@ -193,11 +279,42 @@
 		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.5rem 1rem;
+	}
+	.share-form {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.5rem 0.75rem;
+	}
+	.reply-form {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.75rem;
+		margin-top: 0.75rem;
+	}
+	.reply-form :global(.field) {
+		width: 100%;
+	}
+	.notify {
+		align-items: flex-start;
+		min-height: 2.75rem;
+		padding-block: 0.35rem;
+		cursor: pointer;
+	}
+	.notify input {
+		flex: none;
+		margin-top: 0.15rem;
+	}
+	.inline-feedback :global(.alert) {
+		margin: 0.5rem 0 0;
 	}
 	ul {
 		padding: 0;
 		margin: 0;
+		list-style: none;
 	}
 	li,
 	section {
@@ -206,8 +323,15 @@
 	}
 	.message {
 		white-space: pre-wrap;
+		margin: 0.35rem 0 0;
 	}
-	section button {
-		margin-top: 0.75rem;
+	.thread-message {
+		margin-top: 0.6rem;
+		padding: 0.6rem 0.85rem;
+		border-left: 3px solid var(--color-border);
+		background: var(--color-subtle);
+	}
+	.thread-message.landlord {
+		border-left-color: var(--color-text);
 	}
 </style>

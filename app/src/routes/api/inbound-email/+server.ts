@@ -58,7 +58,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const message =
 			result.reason === 'read-only'
 				? 'Das Konto ist derzeit schreibgeschützt.'
-				: 'Unbekannte Eingangsadresse.';
+				: result.reason === 'quota'
+					? 'Speicherlimit oder Dokumentenkontingent des Kontos erreicht.'
+					: 'Unbekannte Eingangsadresse.';
 		return json({ error: message }, { status: result.status });
 	}
 	return json({ ok: true, stored: result.stored, skipped: result.skipped });

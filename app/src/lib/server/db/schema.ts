@@ -1775,6 +1775,29 @@ export const documentCostItems = sqliteTable(
 	]
 );
 
+/** Extracted page text for full-text search across uploaded documents. Derived index, not exported. */
+export const documentTexts = sqliteTable(
+	'document_texts',
+	{
+		id: id(),
+		accountId: accountId(),
+		documentId: text('document_id')
+			.notNull()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		/** 1-indexed page number. */
+		page: integer('page').notNull(),
+		/** Normalized extracted text of the page. */
+		content: text('content').notNull(),
+		updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		uniqueIndex('document_texts_document_page_unique').on(table.documentId, table.page),
+		index('document_texts_account_id_idx').on(table.accountId, table.documentId)
+	]
+);
+
 /** One credential per account. The ciphertext is bound to the instance URL and account. */
 export const paperlessConnections = sqliteTable('paperless_connections', {
 	accountId: accountId().primaryKey(),
@@ -2648,6 +2671,29 @@ export const statementInquiries = sqliteTable(
 	(table) => [
 		index('statement_inquiries_account_id_idx').on(table.accountId, table.repliedAt),
 		index('statement_inquiries_result_id_idx').on(table.resultId)
+	]
+);
+
+export const inquiryMessageSenders = ['tenant', 'landlord'] as const;
+export type InquiryMessageSender = (typeof inquiryMessageSenders)[number];
+
+/** A follow-up or reply message within a statement inquiry conversation thread. */
+export const statementInquiryMessages = sqliteTable(
+	'statement_inquiry_messages',
+	{
+		id: id(),
+		accountId: accountId(),
+		inquiryId: text('inquiry_id')
+			.notNull()
+			.references(() => statementInquiries.id, { onDelete: 'no action' }),
+		sender: text('sender', { enum: inquiryMessageSenders }).notNull(),
+		authorName: text('author_name').notNull(),
+		body: text('body').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('statement_inquiry_messages_inquiry_id_idx').on(table.inquiryId, table.createdAt),
+		index('statement_inquiry_messages_account_id_idx').on(table.accountId)
 	]
 );
 

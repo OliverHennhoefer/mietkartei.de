@@ -9,6 +9,7 @@ import {
 	handoverPhotos,
 	handoverReadings,
 	handoverReport,
+	handoverSignatures,
 	listHandovers,
 	saveHandover,
 	type HandoverInput,
@@ -108,7 +109,7 @@ export const handoverOperations: Operation[] = [
 				[lease.unitId, ...lease.extraUnits.map((unit) => unit.id)],
 				date
 			);
-			const [nearby, conflicts, photos] = await Promise.all([
+			const [nearby, conflicts, photos, signatures] = await Promise.all([
 				handoverReadings(
 					db,
 					accountId,
@@ -116,7 +117,8 @@ export const handoverOperations: Operation[] = [
 					date
 				),
 				handoverConflicts(db, accountId, stored),
-				handoverPhotos(db, accountId, lease.id)
+				handoverPhotos(db, accountId, lease.id),
+				handoverSignatures(db, accountId, lease.id)
 			]);
 			return {
 				leaseId: lease.id,
@@ -134,14 +136,17 @@ export const handoverOperations: Operation[] = [
 					nearby: nearby.get(meter.id) ?? null
 				})),
 				conflicts,
-				photos: photos.filter((photo) => photo.handoverId === stored?.id)
+				photos: photos.filter((photo) => photo.handoverId === stored?.id),
+				signatures: signatures
+					.filter((signature) => signature.handoverId === stored?.id)
+					.map(({ id, role, name, createdAt }) => ({ id, role, name, createdAt }))
 			};
 		}
 	},
 	{
 		name: 'save_handover',
 		description:
-			'Creates or edits the move-in or move-out Übergabeprotokoll. Read get_handover first. Creation needs date and rooms. Omitted fields stay unchanged on edits. Each supplied list fully replaces that part of the protocol. New meter readings are also saved to the meters. Changing the date requires resubmitting any readings. Does not send or sign anything.',
+			'Creates or edits the move-in or move-out Übergabeprotokoll. Read get_handover first. Creation needs date and rooms. Omitted fields stay unchanged on edits. Each supplied list fully replaces that part of the protocol. New meter readings are also saved to the meters. Changing the date requires resubmitting any readings. Editing a signed protocol removes existing digital signatures so they must be captured again. Does not send or sign anything.',
 		method: 'POST',
 		path: route,
 		scope: 'write',

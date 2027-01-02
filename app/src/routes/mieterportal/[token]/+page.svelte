@@ -8,6 +8,13 @@
 	import { dayOf, formatDate } from '#lib/dates.ts';
 	import { formatFileSize } from '#lib/domain/documents.ts';
 	import Consumption from './Consumption.svelte';
+	import {
+		damageCategoryById,
+		damageCategoryDefinitions,
+		damageUrgencies,
+		damageUrgencyLabels,
+		type DamageCategory
+	} from '#lib/domain/damage-triage.ts';
 	import { MAX_DAMAGE_PHOTOS } from '#lib/domain/tenant-portal.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -32,6 +39,24 @@
 		(damageForm && 'values' in damageForm ? damageForm.values : undefined) ?? {}
 	);
 	const base = $derived(`/mieterportal/${page.params.token}`);
+
+	let selectedCategory = $derived(damageValues.category ?? '');
+	let selectedUrgency = $derived(damageValues.urgency || 'normal');
+	let checkedTriage = $derived((damageValues.checks ?? '').split(',').filter(Boolean));
+	const activeCategory = $derived(
+		selectedCategory && selectedCategory in damageCategoryById
+			? damageCategoryById[selectedCategory as DamageCategory]
+			: undefined
+	);
+	const showEmergencyAlert = $derived(
+		selectedUrgency === 'emergency' ||
+			(selectedCategory === 'water' && checkedTriage.includes('active_leak'))
+	);
+	function toggleCheck(id: string, checked: boolean) {
+		checkedTriage = checked
+			? [...new Set([...checkedTriage, id])]
+			: checkedTriage.filter((item) => item !== id);
+	}
 
 	// All photos go in one request, which the server accepts up to 12 MB; checked here so that a
 	// tenant sees a message instead of an error page. The server checks the same budget.
@@ -237,9 +262,74 @@
 			class="card"
 			enctype="multipart/form-data"
 			use:enhance={() =>
-				({ update }) =>
-					update({ reset: true })}
+				async ({ result, update }) => {
+					await update({ reset: true });
+					if (result.type === 'success') {
+						selectedCategory = '';
+						selectedUrgency = 'normal';
+						checkedTriage = [];
+					}
+				}}
 		>
+			<Field label="Schadenskategorie (freiwillig)" error={damageErrors?.category}>
+				<select name="category" bind:value={selectedCategory}>
+					<option value="">Bitte wählen</option>
+					{#each damageCategoryDefinitions as category (category.id)}
+						<option value={category.id}>{category.label}</option>
+					{/each}
+				</select>
+			</Field>
+			<Field label="Dringlichkeit" error={damageErrors?.urgency}>
+				<select name="urgency" bind:value={selectedUrgency}>
+					{#each damageUrgencies as urgency (urgency)}
+						<option value={urgency}>{damageUrgencyLabels[urgency]}</option>
+					{/each}
+				</select>
+			</Field>
+			{#if showEmergencyAlert}
+				<div class="form-wide">
+					<Alert tone="danger">
+						<p>
+							Bitte rufen Sie bei einem akuten Notfall (z. B. Wasserrohrbruch, Gasgeruch oder
+							Stromausfall) sofort den Vermieter oder den Notdienst an.
+						</p>
+					</Alert>
+				</div>
+			{/if}
+			{#if activeCategory}
+				<fieldset class="triage form-wide">
+					<legend>Vorab-Check: {activeCategory.label} (freiwillig)</legend>
+					<p class="muted small">Kurze Prüfung vorab hilft bei der schnelleren Einschätzung:</p>
+					{#each activeCategory.checks as check (check.id)}
+						<label class="inline triage-item">
+							<input
+								type="checkbox"
+								name="checks"
+								value={check.id}
+								checked={checkedTriage.includes(check.id)}
+								onchange={(event) => toggleCheck(check.id, event.currentTarget.checked)}
+							/>
+							<span>{check.label}</span>
+						</label>
+					{/each}
+					{#if activeCategory.emergencyHint}
+						<p class="muted small triage-hint">{activeCategory.emergencyHint}</p>
+					{/if}
+				</fieldset>
+			{/if}
+			<noscript class="form-wide">
+				{#each damageCategoryDefinitions as category (category.id)}
+					<fieldset class="triage">
+						<legend>Vorab-Check: {category.label} (freiwillig)</legend>
+						{#each category.checks as check (check.id)}
+							<label class="inline triage-item">
+								<input type="checkbox" name="checks" value={check.id} />
+								<span>{check.label}</span>
+							</label>
+						{/each}
+					</fieldset>
+				{/each}
+			</noscript>
 			<Field label="Was ist kaputt?" error={damageErrors?.title}>
 				<input
 					name="title"
@@ -324,6 +414,30 @@
 	}
 	.list li + li {
 		border-top: 1px solid var(--color-border);
+	}
+	.triage {
+		border: 1px solid var(--color-border);
+		border-radius: 0.5rem;
+		padding: 0.75rem 1rem;
+		margin: 0;
+		background: var(--color-subtle);
+	}
+	.triage legend {
+		font-weight: 600;
+		padding: 0 0.35rem;
+	}
+	.triage-item {
+		align-items: flex-start;
+		min-height: 2.75rem;
+		padding-block: 0.35rem;
+		cursor: pointer;
+	}
+	.triage-item input {
+		flex: none;
+		margin-top: 0.15rem;
+	}
+	.triage-hint {
+		margin: 0.5rem 0 0;
 	}
 	.notice p {
 		font-size: 0.9rem;

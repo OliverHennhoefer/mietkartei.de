@@ -307,4 +307,215 @@ describe('the Übergabe tab', () => {
 			await outcome(() => pdf(routeEvent(db, { params: { id: foreign, art: 'einzug' } })))
 		).toMatchObject({ error: 404 });
 	});
+
+	it('captures, replaces, deletes digital PNG signatures and embeds photos and signatures in PDF', async () => {
+		const tinyPngBase64 =
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const tinyPngBytes = Uint8Array.from(atob(tinyPngBase64), (char) => char.charCodeAt(0));
+		const dataUrl = `data:image/png;base64,${tinyPngBase64}`;
+
+		// Missing protocol refuses signing.
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'landlord', signatureData: dataUrl })
+		).toMatchObject({ fail: 400 });
+
+		await act('save', moveIn);
+		const handoverId = (await listHandovers(db, 'a', leaseId)).move_in!.id;
+
+		// Validation errors.
+		expect(await act('signature', { art: 'umzug', rolle: 'landlord' })).toMatchObject({
+			fail: 400
+		});
+		expect(await act('signature', { art: 'einzug', rolle: 'owner' })).toMatchObject({ fail: 400 });
+		expect(await act('signature', { art: 'einzug', rolle: 'landlord' })).toMatchObject({
+			fail: 400,
+			data: { signatureError: expect.stringContaining('PNG') }
+		});
+		expect(
+			await act('signature', {
+				art: 'einzug',
+				rolle: 'landlord',
+				signatureData: 'data:image/jpeg;base64,/9j/'
+			})
+		).toMatchObject({ fail: 400 });
+		expect(
+			await act('signature', {
+				art: 'einzug',
+				rolle: 'landlord',
+				signatureData: 'data:image/png;base64,!!!'
+			})
+		).toMatchObject({ fail: 400 });
+		expect(
+			await act('signature', {
+				art: 'einzug',
+				rolle: 'landlord',
+				signatureData: `data:image/png;base64,${btoa('%PDF-1.7')}`
+			})
+		).toMatchObject({ fail: 400 });
+
+		// Save landlord via canvas data URL and tenant via PNG file upload.
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'landlord', signatureData: dataUrl })
+		).toEqual({ redirect: `/vertraege/${leaseId}/uebergabe` });
+		expect(await listDocuments(db, 'a', { leaseId })).toEqual([]);
+		const firstId = (await listDocuments(db, 'a', { leaseId, includeSignatures: true }))[0].id;
+		const pngFile = new File([tinyPngBytes], 'sig.png', { type: 'image/png' });
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'tenant', signatureFile: pngFile })
+		).toEqual({ redirect: `/vertraege/${leaseId}/uebergabe` });
+
+		// Signatures cannot be shared in the tenant portal or relabeled via updateDocumentLinks.
+		const { setDocumentShared } = await import('#lib/server/tenant-portal.ts');
+		expect(await setDocumentShared(db, contextA, leaseId, firstId, true)).toBe('missing');
+		expect(await updateDocumentLinks(db, contextA, firstId, { leaseId })).toEqual({
+			ok: false,
+			reason: 'signature-locked'
+		});
+
+		// Replacing landlord deletes the old signature document.
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'landlord', signatureData: dataUrl })
+		).toEqual({ redirect: `/vertraege/${leaseId}/uebergabe` });
+		expect(await getDocument(db, 'a', firstId)).toBeUndefined();
+
+		// Add a real PNG photo and verify signatures are excluded from handoverPhotos and listDocuments.
+		await act('photo', { file: pngFile, handoverId, name: 'Flur' });
+		expect((await listDocuments(db, 'a', { leaseId })).map((doc) => doc.name)).toEqual([
+			'Flur.png'
+		]);
+		const loaded = (await page()) as {
+			data: { photos: { name: string }[]; signatures: { role: string }[] };
+		};
+		expect(loaded.data.photos).toEqual([expect.objectContaining({ name: 'Flur.png' })]);
+		expect(loaded.data.signatures.map((sig) => sig.role).sort()).toEqual(['landlord', 'tenant']);
+
+		// Verify PDF includes both embedded signatures and the photo appendix.
+		const report = await handoverReport(db, 'a', leaseId, 'move_in');
+		expect(report?.report.signatures).toMatchObject([
+			{ label: 'Vermieter', bytes: expect.any(Uint8Array), signedAt: expect.any(String) },
+			{ label: 'Mieter', bytes: expect.any(Uint8Array), signedAt: expect.any(String) }
+		]);
+		expect(report?.report.images).toHaveLength(1);
+		const printed = (await outcome(() =>
+			pdf(routeEvent(db, { params: { id: leaseId, art: 'einzug' } }))
+		)) as { data: Response };
+		expect(printed.data.headers.get('Content-Type')).toBe('application/pdf');
+		expect((await printed.data.arrayBuffer()).byteLength).toBeGreaterThan(500);
+
+		// Verify unshared signatures are hidden from the tenant portal tab load.
+		const { load: loadPortal } = await import('../mieterportal/+page.server');
+		const portalLease = await getLease(db, 'a', leaseId);
+		const portalData = (await outcome(() =>
+			loadPortal(
+				routeEvent(db, {
+					params: { id: leaseId },
+					parent: { lease: portalLease }
+				})
+			)
+		)) as { data: { documents: { name: string }[] } };
+		expect(portalData.data.documents.map((doc) => doc.name)).toEqual(['Flur.png']);
+
+		// Editing a signed protocol invalidates and removes stored digital signatures.
+		expect(await act('save', { ...moveIn, notes: 'Geändert nach Unterschrift' })).toEqual({
+			redirect: `/vertraege/${leaseId}/uebergabe`
+		});
+		expect((await page()) as { data: { signatures: unknown[] } }).toMatchObject({
+			data: { signatures: [] }
+		});
+		expect(await listDocuments(db, 'a', { leaseId, includeSignatures: true })).toHaveLength(1);
+
+		// Re-sign, remove one signature, verify 404 when missing, then delete protocol and verify
+		// remaining signature is deleted while the photo stays detached.
+		await act('signature', { art: 'einzug', rolle: 'landlord', signatureData: dataUrl });
+		await act('signature', { art: 'einzug', rolle: 'tenant', signatureFile: pngFile });
+		expect(await act('deleteSignature', { art: 'einzug', rolle: 'landlord' })).toEqual({
+			redirect: `/vertraege/${leaseId}/uebergabe`
+		});
+		expect(await act('deleteSignature', { art: 'einzug', rolle: 'landlord' })).toMatchObject({
+			fail: 404
+		});
+		await act('delete', { art: 'einzug' });
+		expect(await listDocuments(db, 'a', { leaseId, includeSignatures: true })).toMatchObject([
+			{ name: 'Flur.png', handoverId: null }
+		]);
+	});
+
+	it('skips reading unsupported, oversized, excess, cumulative-limit, and missing photos in handoverReport', async () => {
+		await act('save', moveIn);
+		const handoverId = (await listHandovers(db, 'a', leaseId)).move_in!.id;
+		const { documents: docTable } = await import('#lib/server/db/schema.ts');
+		const baseRow = (name: string, mimeType: string, size: number, key: string) => ({
+			accountId: 'a',
+			leaseId,
+			handoverId,
+			name,
+			mimeType,
+			size,
+			storageKey: key
+		});
+		await db
+			.insert(docTable)
+			.values([
+				baseRow('A-WebP.webp', 'image/webp', 100, 'a/webp'),
+				baseRow('B-Oversized.png', 'image/png', 4 * 1024 * 1024 + 1, 'a/big'),
+				baseRow('C-Missing.png', 'image/png', 100, 'a/missing'),
+				baseRow('D-StaleBig.png', 'image/png', 100, 'a/stale-big'),
+				...Array.from({ length: 4 }, (_, i) =>
+					baseRow(`E-Cum-${i}.png`, 'image/png', 3 * 1024 * 1024 + 500_000, `a/cum-${i}`)
+				),
+				baseRow('F-CumMeta.png', 'image/png', 3 * 1024 * 1024 + 500_000, 'a/cum-meta'),
+				baseRow('G-CumActual.png', 'image/png', 100, 'a/cum-actual')
+			]);
+		const got: string[] = [];
+		const fakeStorage = {
+			...memoryStorage(),
+			get: async (key: string) => {
+				got.push(key);
+				if (key === 'a/missing') return undefined;
+				const len =
+					key === 'a/stale-big'
+						? 4 * 1024 * 1024 + 1
+						: key === 'a/cum-actual'
+							? 3 * 1024 * 1024
+							: key.startsWith('a/cum-')
+								? 3 * 1024 * 1024 + 500_000
+								: 100;
+				return {
+					body: new Response(new Uint8Array(len)).body!,
+					contentType: 'image/png',
+					size: len
+				};
+			}
+		};
+		const result = await handoverReport(db, 'a', leaseId, 'move_in', { storage: fakeStorage });
+		expect(got).not.toContain('a/webp');
+		expect(got).not.toContain('a/big');
+		expect(got).not.toContain('a/cum-meta');
+		const reasons = Object.fromEntries(
+			(result?.report.images ?? []).map((img) => [img.name, img.skipReason ?? 'ok'])
+		);
+		expect(reasons).toMatchObject({
+			'A-WebP.webp': 'format',
+			'B-Oversized.png': 'too-large',
+			'C-Missing.png': 'missing',
+			'D-StaleBig.png': 'too-large',
+			'E-Cum-0.png': 'ok',
+			'F-CumMeta.png': 'total-limit',
+			'G-CumActual.png': 'total-limit'
+		});
+
+		// Verify the 20-photo count limit skips reading the 21st photo upfront.
+		await db.delete(docTable);
+		await db
+			.insert(docTable)
+			.values(
+				Array.from({ length: 21 }, (_, i) =>
+					baseRow(`Count-${String(i).padStart(2, '0')}.png`, 'image/png', 100, `a/cnt-${i}`)
+				)
+			);
+		got.length = 0;
+		const limited = await handoverReport(db, 'a', leaseId, 'move_in', { storage: fakeStorage });
+		expect(got).not.toContain('a/cnt-20');
+		expect(limited?.report.images?.[20]?.skipReason).toBe('limit');
+	});
 });

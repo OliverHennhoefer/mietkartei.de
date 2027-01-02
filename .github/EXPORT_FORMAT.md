@@ -1103,6 +1103,20 @@ A tenant's message about one delivered statement version and the landlord's publ
 | `reply`     | text                                  |          |                                                                    |
 | `repliedAt` | timestamp (ISO 8601)                  |          |                                                                    |
 
+### `statement_inquiry_messages`
+
+A follow-up or reply message within a statement inquiry conversation thread.
+
+| Field        | Type                 | Required | Description                          |
+| ------------ | -------------------- | -------- | ------------------------------------ |
+| `id`         | text                 |          |                                      |
+| `accountId`  | text                 | yes      | References `accounts.id`.            |
+| `inquiryId`  | text                 | yes      | References `statement_inquiries.id`. |
+| `sender`     | `tenant`, `landlord` | yes      |                                      |
+| `authorName` | text                 | yes      |                                      |
+| `body`       | text                 | yes      |                                      |
+| `createdAt`  | timestamp (ISO 8601) |          |                                      |
+
 ### `statement_receipt_shares`
 
 Permission to view one receipt in one lease's delivered statement version.

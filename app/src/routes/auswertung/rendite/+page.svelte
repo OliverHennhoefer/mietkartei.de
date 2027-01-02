@@ -2,8 +2,10 @@
 	import { enhance } from '$app/forms';
 	import CashflowChart from '#lib/components/CashflowChart.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import Sections from '../Sections.svelte';
 	import PropertySelect from '../PropertySelect.svelte';
@@ -47,6 +49,9 @@
 	const failedFor = $derived(form && 'values' in form ? form.values?.propertyId : undefined);
 	const savedFor = $derived(form && 'saved' in form ? form.saved : undefined);
 	const amount = (cents: number | null) => (cents === null ? '' : formatCentsPlain(cents));
+	const dossierHref = $derived(
+		`/auswertung/bankmappe/pdf${data.propertyId ? `?objekt=${encodeURIComponent(data.propertyId)}` : ''}`
+	);
 	const sort = new TableSort<PageProps['data']['properties'][number]>({
 		name: byText((row) => row.name),
 		gross: byNumber((row) => row.gross),
@@ -56,7 +61,16 @@
 	});
 </script>
 
-<PageHeader title="Rendite und Cashflow" />
+<PageHeader title="Rendite und Cashflow">
+	{#snippet actions()}
+		<PreviewLink
+			class="button secondary small"
+			href={dossierHref}
+			title="Bankmappe / Finanzierungs-Exposé"
+			><Icon name="file" size={14} /> Bankmappe (PDF)</PreviewLink
+		>
+	{/snippet}
+</PageHeader>
 
 <Sections />
 

@@ -357,7 +357,7 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 			.spyOn(docs, 'storeDocument')
 			.mockResolvedValueOnce({ ok: false, reason: 'quota' });
 		try {
-			const skippedRes = await ingestInboundEmail(
+			const quotaRes = await ingestInboundEmail(
 				db,
 				{
 					to: [created.address!],
@@ -368,7 +368,7 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 				},
 				{ storage }
 			);
-			expect(skippedRes).toEqual({ ok: true, stored: 0, skipped: 1 });
+			expect(quotaRes).toEqual({ ok: false, status: 507, reason: 'quota' });
 		} finally {
 			quotaSpy.mockRestore();
 		}

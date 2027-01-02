@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	defaultKeys,
 	defaultRooms,
+	HANDOVER_SIGNATURE_CATEGORIES,
+	handoverSignatureRoleOf,
+	isHandoverSignatureCategory,
 	protocolBlocks,
 	protocolDefaults,
 	type HandoverContent
@@ -101,5 +104,22 @@ describe('protocolBlocks', () => {
 		expect(blocks[2]).toEqual({
 			paragraph: 'Bemerkungen und Vereinbarungen:\nEin Schlüssel fehlt.'
 		});
+	});
+
+	it('omits plain text signature lines when requested', () => {
+		const blocks = protocolBlocks(moveIn, undefined, { includeSignatureLines: false });
+		expect(blocks).toHaveLength(3);
+	});
+});
+
+describe('signature categories', () => {
+	it('recognizes landlord and tenant signature categories and maps their roles', () => {
+		expect(isHandoverSignatureCategory(HANDOVER_SIGNATURE_CATEGORIES.landlord)).toBe(true);
+		expect(isHandoverSignatureCategory(HANDOVER_SIGNATURE_CATEGORIES.tenant)).toBe(true);
+		expect(isHandoverSignatureCategory('Übergabe')).toBe(false);
+		expect(isHandoverSignatureCategory(null)).toBe(false);
+		expect(handoverSignatureRoleOf(HANDOVER_SIGNATURE_CATEGORIES.landlord)).toBe('landlord');
+		expect(handoverSignatureRoleOf(HANDOVER_SIGNATURE_CATEGORIES.tenant)).toBe('tenant');
+		expect(handoverSignatureRoleOf('Foto')).toBeNull();
 	});
 });
