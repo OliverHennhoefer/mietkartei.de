@@ -111,8 +111,8 @@
 		<h2>Eigentümerprofile</h2>
 		<p class="muted">
 			Änderungen am Profil gelten für alle Objekte und Jahre. Nur der Kontoinhaber sieht diese
-			Angaben. Die IBAN dient dem internen Ausgleich. Absender, Mietkonto und DATEV-Buchungsstapel
-			bleiben gemeinsam. Ein Profil vergibt keinen Zugang.
+			Angaben. Die IBAN dient dem internen Ausgleich. Absender und Mietkonto lassen sich je Objekt
+			festlegen, der DATEV-Buchungsstapel bleibt gemeinsam. Ein Profil vergibt keinen Zugang.
 		</p>
 		{#each active as profile (profile.id)}
 			{@const errors =

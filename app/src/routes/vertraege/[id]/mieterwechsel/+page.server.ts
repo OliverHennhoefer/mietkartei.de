@@ -44,7 +44,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		listDepositMovements(db, accountId, lease.id),
 		getSettlement(db, accountId, lease.id),
 		listBalances(db, accountId, { leaseIds: [lease.id], asOf: date }),
-		landlordAddress(db, accountId)
+		landlordAddress(db, accountId, lease.property.id)
 	]);
 	const out = protocols.move_out;
 	const deposit = depositSummary(movements, lease.securityDeposit);

@@ -12,6 +12,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Neu
 
+- Unter **Einstellungen → Profil → Vermieter (Absender)** kannst du neben deinem Standard-Absender weitere Absender anlegen (z. B. für eine Erbengemeinschaft oder GbR) und beim jeweiligen Objekt unter **Vermieter (Absender)** auswählen. Briefe, Betriebskostenabrechnungen, Mahnungen, Bescheinigungen, Mieterportal, Terminvergabe, Vermietung und Auswertungen verwenden dann automatisch den Absender des Objekts. Bestehende Absenderangaben werden beim Update als Standard-Absender übernommen.
 - Unter **Mietkonto → Offene Mietzahlungen** kannst du mehrere eingegangene Mieten auswählen und mit demselben Zahlungsdatum buchen. Unter **Bank → Umsätze → Mit Zuordnungsvorschlag** bestätigst du mehrere vorgeschlagene Mietzahlungen zusammen. Dort behält jeder Umsatz seinen Buchungstag. In beiden Listen siehst du vor dem Buchen die Anzahl und die Summe der Auswahl.
 
 ### Geändert

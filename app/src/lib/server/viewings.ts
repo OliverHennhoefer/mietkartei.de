@@ -265,7 +265,11 @@ async function offerOf(db: Database, letting: LettingWithPlace): Promise<Offer> 
 		})
 		.from(properties)
 		.where(eq(properties.id, letting.property.id));
-	return { letting, address, landlord: await landlordAddress(db, letting.accountId) };
+	return {
+		letting,
+		address,
+		landlord: await landlordAddress(db, letting.accountId, letting.property.id)
+	};
 }
 
 /** A slot as the booking page shows it: when, and whether a place is left. */

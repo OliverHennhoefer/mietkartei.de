@@ -318,7 +318,7 @@ export async function settlementLetter(
 		return undefined;
 	const lease = await getLease(db, accountId, leaseId);
 	if (!lease) return undefined;
-	const landlord = await landlordAddress(db, accountId);
+	const landlord = await landlordAddress(db, accountId, lease.property.id);
 	const date = formatDate(settlement.date);
 	// What the deposit did not cover of the arrears, to be paid by the tenant.
 	const code = giroCode({

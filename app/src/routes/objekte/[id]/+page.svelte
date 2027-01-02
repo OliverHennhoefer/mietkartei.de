@@ -1,5 +1,6 @@
 <script lang="ts">
 	import RentAccount from '#lib/components/RentAccount.svelte';
+	import SenderProfile from '#lib/components/SenderProfile.svelte';
 	import { page } from '$app/state';
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -96,6 +97,13 @@
 {#if data.banks}
 	<RentAccount banks={data.banks} selected={data.property.rentBankAccountId} />
 {/if}
+<SenderProfile
+	profiles={data.senderProfiles}
+	selected={data.property.senderProfileId}
+	effective={data.effectiveLandlord}
+	defaultLabel={data.landlord.landlordName?.trim() || null}
+	editable={data.role !== 'viewer'}
+/>
 
 {#if creating}
 	<FormDialog

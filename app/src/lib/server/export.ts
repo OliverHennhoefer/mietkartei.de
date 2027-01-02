@@ -43,6 +43,7 @@ export const exportTables: AccountTable[] = [
 	schema.auditLog,
 	schema.calendarFeeds,
 	schema.bankAccounts,
+	schema.senderProfiles,
 	schema.properties,
 	schema.loans,
 	schema.units,

@@ -116,10 +116,14 @@ export function parseProfile(form: FormData, currentEmail: string): ParseResult<
 	return parser.result(() => ({ name, email, currentPassword }));
 }
 
-/** The landlord sender block; every field is optional, but a given postal code has five digits. */
-export function parseLandlord(form: FormData): ParseResult<LandlordInput> {
-	const parser = new FormParser<LandlordInput>(form);
+function parseLandlordFields(
+	parser: FormParser<LandlordInput>,
+	requireName: boolean
+): ParseResult<LandlordInput> {
 	const landlordName = parser.optionalText('landlordName', 200);
+	if (requireName && !landlordName) {
+		parser.fail('landlordName', 'Bitte gib einen Namen für den Absender an.');
+	}
 	const street = normalizeStreet(parser.optionalText('street', 200) ?? '') || null;
 	const postalCode = normalizePostalCode(parser.optionalText('postalCode', 10) ?? '') || null;
 	if (postalCode && !/^\d{5}$/.test(postalCode)) {
@@ -127,6 +131,16 @@ export function parseLandlord(form: FormData): ParseResult<LandlordInput> {
 	}
 	const city = singleLine(parser.optionalText('city', 200) ?? '') || null;
 	return parser.result(() => ({ landlordName, street, postalCode, city }));
+}
+
+/** The landlord sender block; every field is optional, but a given postal code has five digits. */
+export function parseLandlord(form: FormData): ParseResult<LandlordInput> {
+	return parseLandlordFields(new FormParser<LandlordInput>(form), false);
+}
+
+/** An additional reusable sender profile; requires a name and validates optional postal code. */
+export function parseSenderProfile(form: FormData): ParseResult<LandlordInput> {
+	return parseLandlordFields(new FormParser<LandlordInput>(form), true);
 }
 
 export type DeleteAccountInput = { password: string };

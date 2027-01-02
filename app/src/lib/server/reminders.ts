@@ -370,7 +370,7 @@ export async function reminderLetter(
 	if (!reminder) return undefined;
 	const lease = await getLease(db, accountId, leaseId);
 	if (!lease) return undefined;
-	const landlord = await landlordAddress(db, accountId);
+	const landlord = await landlordAddress(db, accountId, lease.property.id);
 
 	const label = reminderLevelLabels[reminder.level];
 	const date = formatDate(reminder.date);
