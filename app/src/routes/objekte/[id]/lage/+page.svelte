@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Alert from '#lib/components/Alert.svelte';
+	import { formatDate } from '#lib/dates.ts';
 	import { formatIndexValue, formatPercent } from '#lib/domain/index-rent.ts';
 	import { deviation } from '#lib/domain/rent-level.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
@@ -11,6 +12,14 @@
 	let { data }: PageProps = $props();
 
 	const municipality = $derived(data.municipality);
+	const capping = $derived(data.capping);
+	const cappingMismatch = $derived(
+		capping !== null &&
+			capping.byName &&
+			capping.percent !== null &&
+			!capping.expired &&
+			capping.percent !== data.property.cappingPercent
+	);
 	const average = $derived(municipality?.rentPerSquareMetre ?? null);
 	const own = $derived(data.rentLevel);
 </script>
@@ -78,8 +87,33 @@
 				: 'Regelfall nach § 558 Abs. 3 BGB'})
 		</span>
 		· <a href="/objekte/{data.property.id}/bearbeiten">Ändern</a>
+		{#if capping}
+			<p class="muted small ordinance">
+				{#if capping.percent !== null && capping.byName}
+					Erkannte Verordnung: <strong>{capping.percent} %</strong> · {capping.ordinance}{#if capping.validUntil}
+						· gültig bis {formatDate(capping.validUntil)}{/if}. {capping.note}
+				{:else if !capping.byName}
+					Hinweis zur Verordnung: Ort nicht eindeutig zugeordnet ({capping.municipalityName} über PLZ)
+					– prüfe die aktuelle Landesverordnung manuell.
+				{:else}
+					Hinweis zur Verordnung: <strong>nicht vollständig hinterlegt</strong> · {capping.ordinance}.
+					{capping.note}
+				{/if}
+			</p>
+			<p class="muted small ordinance">{capping.disclaimer}</p>
+		{/if}
 	</dd>
 </dl>
+{#if cappingMismatch && capping}
+	<Alert tone="warning">
+		<p>
+			Für <strong>{capping.municipalityName}</strong> weist die hinterlegte Verordnung
+			<strong>{capping.percent} %</strong> aus, im Objekt sind aber
+			<strong>{data.property.cappingPercent} %</strong> eingestellt.
+			<a href="/objekte/{data.property.id}/bearbeiten">Kappungsgrenze jetzt anpassen</a>
+		</p>
+	</Alert>
+{/if}
 <p class="muted small">
 	Der Durchschnitt stammt aus dem Zensus 2022 und gilt für alle vermieteten Wohnungen der Gemeinde
 	am 15. Mai 2022, alte wie neue Verträge. Er ist keine ortsübliche Vergleichsmiete und ersetzt
@@ -144,6 +178,9 @@
 </p>
 
 <style>
+	.ordinance {
+		margin: 0.35rem 0 0;
+	}
 	.sources {
 		margin-top: 2rem;
 	}

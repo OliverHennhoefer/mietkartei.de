@@ -588,3 +588,74 @@ describe('bank transaction assignment', () => {
 		]);
 	});
 });
+
+describe('SEPA XML exports', () => {
+	it('requires an owner export key and streams pain.001 / pain.008 XML', async () => {
+		const exporter: ApiCaller = { ...owner, scope: 'export' };
+		const managerExporter: ApiCaller = { ...owner, user: managerA, scope: 'export' };
+		const created = await createBankAccount(db, contextA, bank);
+		expect(created.ok).toBe(true);
+		if (!created.ok) return;
+
+		const ctInput = {
+			bankAccountId: created.id,
+			executionDate: '2027-01-05',
+			batchBooking: false,
+			transfers: [
+				{
+					creditorName: 'Max Müller',
+					creditorIban: 'DE89370400440532013000',
+					amountCents: 15000,
+					purpose: 'BK-Guthaben 2026'
+				}
+			]
+		};
+		await expect(run('export_sepa_credit_transfers', ctInput, owner)).rejects.toMatchObject({
+			status: 403
+		});
+		await expect(
+			run('export_sepa_credit_transfers', ctInput, managerExporter)
+		).rejects.toMatchObject({ status: 403 });
+		await expect(
+			run(
+				'export_sepa_credit_transfers',
+				{
+					...ctInput,
+					transfers: [{ ...ctInput.transfers[0], creditorIban: 'DE00' }]
+				},
+				exporter
+			)
+		).rejects.toMatchObject({ status: 400 });
+
+		const ct = (await run('export_sepa_credit_transfers', ctInput, exporter)) as Response;
+		expect(ct.headers.get('content-type')).toBe('application/xml; charset=utf-8');
+		expect(await ct.text()).toContain('pain.001.001.09');
+
+		const ddInput = {
+			bankAccountId: created.id,
+			collectionDate: '2027-01-05',
+			creditorId: 'DE98ZZZ09999999999',
+			sequenceType: 'RCUR',
+			debits: [
+				{
+					debtorName: 'Max Müller',
+					debtorIban: 'DE89370400440532013000',
+					amountCents: 95000,
+					mandateId: 'MK-001',
+					mandateSignedDate: '2025-01-01',
+					purpose: 'Miete Januar 2027'
+				}
+			]
+		};
+		await expect(run('export_sepa_direct_debits', ddInput, owner)).rejects.toMatchObject({
+			status: 403
+		});
+		await expect(
+			run('export_sepa_direct_debits', { ...ddInput, creditorId: 'INVALID' }, exporter)
+		).rejects.toMatchObject({ status: 400 });
+
+		const dd = (await run('export_sepa_direct_debits', ddInput, exporter)) as Response;
+		expect(dd.headers.get('content-type')).toBe('application/xml; charset=utf-8');
+		expect(await dd.text()).toContain('pain.008.001.08');
+	});
+});

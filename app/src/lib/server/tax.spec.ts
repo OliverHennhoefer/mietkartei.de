@@ -378,6 +378,9 @@ describe('exports', () => {
 			'Einnahmen;15;Mieteinnahmen für Wohnungen (ohne Umlagen);Kaltmiete Wohnungen;7.200,00'
 		);
 		expect(csv).toContain('Einnahmen;32;Summe der Einnahmen;;9.600,00');
+		expect(csv).toContain('ELSTER-Feld');
+		expect(csv).toContain('Anlage V 2025 · Einnahmen · Zeile 15');
+		expect(csv).toContain('Anlage V 2025 · Ergebnis · Zeile 32');
 		expect(csv).toContain('Ergebnis;85;Überschuss;;9.600,00');
 		expect(csv).toContain('Nicht abziehbar;;Darlehensraten;');
 		expect(csv).toContain('\r\nDiese Übersicht ist eine Hilfe');

@@ -1,6 +1,6 @@
-import { and, eq, lte } from 'drizzle-orm';
+import { and, eq, isNull, lte } from 'drizzle-orm';
 import { arrearsSummary } from '../arrears-summary';
-import { dayOf, monthOf, today, type IsoDate } from '../dates';
+import { dayOf, monthOf, today, type DateRange, type IsoDate } from '../dates';
 import { analyse, type Analysis, type AnalysisUnit } from '../domain/analysis';
 import type { Database } from './db';
 import {
@@ -39,7 +39,13 @@ export type AnalysisPeriod = number | 'all';
 export async function loadAnalysis(
 	db: Database,
 	accountId: string,
-	options: { period: AnalysisPeriod; propertyId: string | null; today?: IsoDate }
+	options: {
+		period: AnalysisPeriod;
+		propertyId: string | null;
+		today?: IsoDate;
+		excludeArchived?: boolean;
+		range?: DateRange;
+	}
 ): Promise<AnalysisPage> {
 	const date = options.today ?? today();
 	const balances = await listBalances(db, accountId, { untilMonth: monthOf(date), asOf: date });
@@ -61,7 +67,11 @@ export async function loadAnalysis(
 				acquisitionDate: properties.acquisitionDate
 			})
 			.from(properties)
-			.where(eq(properties.accountId, accountId))
+			.where(
+				options.excludeArchived
+					? and(eq(properties.accountId, accountId), isNull(properties.archivedAt))
+					: eq(properties.accountId, accountId)
+			)
 			.orderBy(properties.name),
 		db
 			.select({
@@ -170,14 +180,19 @@ export async function loadAnalysis(
 	for (let year = currentYear; year >= firstYear; year--) years.push(year);
 
 	const all = options.period === 'all';
-	const range = all
-		? { start: `${firstYear}-01-01`, end: `${currentYear}-12-31` }
-		: { start: `${options.period}-01-01`, end: `${options.period}-12-31` };
+	const range =
+		options.range ??
+		(all
+			? { start: `${firstYear}-01-01`, end: `${currentYear}-12-31` }
+			: { start: `${options.period}-01-01`, end: `${options.period}-12-31` });
+	const activeUnits = options.excludeArchived
+		? unitRows.filter((unit) => acquiredOn.has(unit.propertyId))
+		: unitRows;
 
 	const result = analyse(
 		{
 			properties: propertyRows,
-			units: unitRows.map((unit) => {
+			units: activeUnits.map((unit) => {
 				const acquired = acquiredOn.get(unit.propertyId);
 				const created = dayOf(unit.createdAt);
 				const first = firstLease.get(unit.id);
