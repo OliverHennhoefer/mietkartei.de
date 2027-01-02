@@ -821,7 +821,7 @@ export async function appointmentNoticeLetter(
 	const appointment = await getAppointment(db, accountId, appointmentId);
 	if (!appointment) return undefined;
 	const [landlord, slots] = await Promise.all([
-		landlordAddress(db, accountId),
+		landlordAddress(db, accountId, appointment.propertyId ?? undefined),
 		listAppointmentSlots(db, accountId, appointmentId, now)
 	]);
 	const { bookingUrl } = await appointmentShareLink(db, appointment, slots, origin, now);
@@ -910,7 +910,7 @@ export async function appointmentByCode(
 	const appointment = await getAppointment(db, row.accountId, row.id);
 	if (!appointment || appointment.closedAt || appointment.bookingCode !== code) return undefined;
 	const [landlord, slots] = await Promise.all([
-		landlordAddress(db, row.accountId),
+		landlordAddress(db, row.accountId, appointment.propertyId ?? undefined),
 		listAppointmentSlots(db, row.accountId, row.id, now)
 	]);
 	if (appointmentLinkExpired(slots, localMinute(now))) return undefined;
@@ -1128,7 +1128,7 @@ export async function appointmentBookingByToken(
 	const appointment = await getAppointment(db, booking.accountId, booking.appointmentId);
 	if (!appointment || appointment.closedAt) return undefined;
 	const [landlord, rows] = await Promise.all([
-		landlordAddress(db, booking.accountId),
+		landlordAddress(db, booking.accountId, appointment.propertyId ?? undefined),
 		listAppointmentSlots(db, booking.accountId, appointment.id, now)
 	]);
 	const slot = rows.find((row) => row.id === booking.slotId);

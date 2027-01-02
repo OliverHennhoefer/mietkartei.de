@@ -30,7 +30,7 @@ export async function loadBankDossier(
 	const range = windowRange('last12', date);
 	const [landlord, propertyRows, unitRows, leaseRows, balances, loanRows, analysis, returnsPage] =
 		await Promise.all([
-			landlordAddress(db, accountId),
+			landlordAddress(db, accountId, propertyId ?? undefined),
 			listProperties(db, accountId),
 			db
 				.select({

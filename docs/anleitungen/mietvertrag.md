@@ -114,7 +114,7 @@ Auf der Vertragsübersicht unter **Bescheinigungen** lädst du vorausgefüllte D
 - **Mietschuldenfreiheitsbescheinigung:** streng bis zum Stichtag aus dem [Mietkonto](mietkonto.md) berechnet, ohne negatives Schuldanerkenntnis (§ 397 BGB). Liegt der Vertragsbeginn nach dem Stichtag oder gibt es offene fällige Rückstände beziehungsweise eine aktive oder ungeklärte Ratenvereinbarung, warnt mietkartei ausdrücklich und lädt statt einer Schuldenfreiheit einen Zahlungsstand herunter. Guthaben werden ausdrücklich als Guthaben ausgewiesen.
 - **Kündigungsbestätigung / Bestätigung des Vertragsendes:** verfügbar, sobald ein Vertragsende eingetragen ist (auch unter **Mieterwechsel**), passend formuliert für Mieterkündigung, Vermieterkündigung oder befristetes Vertragsende, mit Widerspruch nach § 545 BGB, Rückgabehinweis nach § 546 BGB sowie Checkliste zu Übergabe, Zählerständen, Schlüsselrückgabe, Kautionsabrechnung und Nachsendeanschrift.
 
-Prüfe die vorausgefüllten Angaben und die Absenderanschrift unter **Einstellungen → Profil** vor der Unterschrift. Bei unvollständigem Vermieterprofil zeigt mietkartei einen Warnhinweis direkt an.
+Prüfe die vorausgefüllten Angaben und die Absenderanschrift unter **Einstellungen → Profil** (oder den am Objekt gewählten Absender) vor der Unterschrift. Bei unvollständigem Absender zeigt mietkartei einen Warnhinweis direkt an.
 
 ## Schreiben mit dem KI-Assistenten prüfen und bearbeiten
 

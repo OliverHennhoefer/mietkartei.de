@@ -365,6 +365,7 @@ export const auditEntityLabels: Record<string, string> = {
 	tax_year: 'Steuerjahr',
 	tax_self_use: 'Eigennutzung',
 	co_owner: 'Eigentümerprofil',
+	senderProfile: 'Absender',
 	calendar_feed: 'Kalender-Link',
 	inbound_email_inbox: 'E-Mail-Eingang',
 	notification_channel: 'Benachrichtigung',

@@ -657,3 +657,51 @@ it('0100 preserves existing recipients and copies a profile IBAN only within its
 		db.close();
 	}
 });
+
+it('0120 backfills non-empty account sender fields as one default sender profile per account', () => {
+	const db = new Sqlite(':memory:');
+	try {
+		db.pragma('foreign_keys = ON');
+		for (const file of files.filter((name) => name < '0120')) apply(db, file);
+		db.exec(`
+			INSERT INTO accounts (id, name, landlord_name, street, postal_code, city)
+			VALUES ('a', 'Konto A', '  Erika Vermieter  ', 'Hauptstraße 1', ' 10115 ', 'Berlin'),
+			       ('b', 'Konto B', null, 'Nebenweg 2', null, null),
+			       ('c', 'Konto C', '   ', null, '', ' '),
+			       ('d', 'Konto D', null, null, null, null);
+		`);
+		apply(db, '0120_sender_profiles.sql');
+		expect(
+			db
+				.prepare(
+					'SELECT account_id, landlord_name, street, postal_code, city, is_default FROM sender_profiles ORDER BY account_id'
+				)
+				.all()
+		).toEqual([
+			{
+				account_id: 'a',
+				landlord_name: 'Erika Vermieter',
+				street: 'Hauptstraße 1',
+				postal_code: '10115',
+				city: 'Berlin',
+				is_default: 1
+			},
+			{
+				account_id: 'b',
+				landlord_name: null,
+				street: 'Nebenweg 2',
+				postal_code: null,
+				city: null,
+				is_default: 1
+			}
+		]);
+		expect(() =>
+			db.exec(
+				`INSERT INTO sender_profiles (id, account_id, landlord_name, is_default) VALUES ('dup', 'a', 'Second', 1)`
+			)
+		).toThrow(/UNIQUE/);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+	} finally {
+		db.close();
+	}
+});

@@ -56,7 +56,8 @@ describe('export upgrades', () => {
 				exportUpgrades['0070_memberships'],
 				exportUpgrades['0071_soft_references_as_foreign_keys'],
 				exportUpgrades['0080_rule_direction'],
-				exportUpgrades['0100_rent_accounts']
+				exportUpgrades['0100_rent_accounts'],
+				exportUpgrades['0120_sender_profiles']
 			]
 		});
 		expect(upgradesFor(undefined)).toEqual(upgradesFor(unrecordedSchema));
@@ -110,5 +111,42 @@ describe('0080_rule_direction', () => {
 			['cost', 'both'],
 			['new', 'outgoing']
 		]);
+	});
+});
+
+describe('0120_sender_profiles', () => {
+	it('creates one trimmed default sender profile when account fields are present and none exists yet', () => {
+		const nonEmpty: Record<string, Record<string, unknown>[]> = {
+			accounts: [
+				{
+					id: 'a',
+					landlordName: '  Erika Vermieter  ',
+					street: 'Hauptstraße 1',
+					postalCode: ' 10115 ',
+					city: ''
+				}
+			]
+		};
+		exportUpgrades['0120_sender_profiles']!(nonEmpty);
+		expect(nonEmpty.sender_profiles).toMatchObject([
+			{
+				accountId: 'a',
+				landlordName: 'Erika Vermieter',
+				street: 'Hauptstraße 1',
+				postalCode: '10115',
+				city: null,
+				isDefault: true
+			}
+		]);
+		// Idempotent when run again.
+		exportUpgrades['0120_sender_profiles']!(nonEmpty);
+		expect(nonEmpty.sender_profiles).toHaveLength(1);
+
+		// Whitespace-only account creates no row.
+		const empty: Record<string, Record<string, unknown>[]> = {
+			accounts: [{ id: 'b', landlordName: '   ', street: null, postalCode: '', city: null }]
+		};
+		exportUpgrades['0120_sender_profiles']!(empty);
+		expect(empty.sender_profiles).toBeUndefined();
 	});
 });

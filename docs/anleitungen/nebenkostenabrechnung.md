@@ -204,7 +204,7 @@ Fehlt ein eindeutiges Mietkonto oder der Kontoinhaber, siehst du alle betroffene
 
 Du kannst die Abrechnung trotzdem freigeben. Im PDF stehen dann der Betrag und die Frist mit der Bitte, den Zahlungsweg mit dir abzustimmen. Es enthält keine Überweisungsaufforderung, IBAN oder GiroCode. Die Buchungen auf den Mietkonten bleiben gleich.
 
-Ändern sich die Zahlungsangaben vor der Freigabe, lade den Entwurf neu und prüfe sie erneut. Eine spätere Änderung des Mietkontos ändert den Zahlungsweg in einer bereits freigegebenen Fassung nicht. Eine Korrektur nutzt die aktuelle Zuordnung. Sie gilt auch für Mahnungen und Restforderungen nach einer Kautionsabrechnung. Der Absender bleibt der Vermieter aus dem Profil.
+Ändern sich die Zahlungsangaben vor der Freigabe, lade den Entwurf neu und prüfe sie erneut. Eine spätere Änderung des Mietkontos ändert den Zahlungsweg in einer bereits freigegebenen Fassung nicht. Eine Korrektur nutzt die aktuelle Zuordnung. Sie gilt auch für Mahnungen und Restforderungen nach einer Kautionsabrechnung. Als Absender nutzt die Abrechnung den Absender des Objekts oder den Standard-Absender aus dem Profil.
 
 Beim Update und beim Einlesen einer älteren Sicherung übernimmt mietkartei eine bisher im Profil gespeicherte IBAN unter **Bank → Konten**. Ist die IBAN dort schon vorhanden, bleiben die Kontodaten erhalten. Fehlte im Profil der Name, klicke auf die Bankverbindung und ergänze den Kontoinhaber. Bis dahin bleiben IBAN und GiroCode im Schreiben leer. Prüfe bei mehreren Konten die Zuordnung vor dem ersten Schreiben.
 

@@ -49,7 +49,6 @@ export async function taxPackageZip(
 	const createdAt = new Date();
 	const data = await reviewTaxPackage(db, accountId, year, storage);
 	const { summary, datev, reports, receipts } = data;
-	const landlord = addressLines(await landlordAddress(db, accountId)).join(', ');
 	const linked = receipts.filter((file) => file.guid);
 
 	async function original(file: Receipt) {
@@ -77,6 +76,7 @@ export async function taxPackageZip(
 			const number = String(index + 1).padStart(3, '0');
 			const name = sanitizeFilename(property.name, 'Objekt');
 			const base = `Anlage V/${number} ${[...name].slice(0, 50).join('')} ${year}`;
+			const landlord = addressLines(await landlordAddress(db, accountId, property.id)).join(', ');
 			yield [`${base}.pdf`, await renderReport(taxReportFor(property, page, landlord))];
 			yield [`${base}.csv`, taxCsv(property, page)];
 		}

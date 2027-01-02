@@ -21,7 +21,7 @@ export const scopeHelp: Record<ApiKeyScope, string> = {
 	write:
 		'Zusätzlich Fachdaten anlegen, ändern und löschen, Buchungen vornehmen und Zugangslinks für Mieter oder Interessenten ersetzen.',
 	manage:
-		'Nur für Inhaber. Der Assistent kann Einstellungen, Zugänge und manuelle Bankkonten verwalten, Kontoauszüge importieren und das Empfängerkonto für neue Briefe und GiroCodes ändern. Er kann auch Eigentumsanteile und private Zahlungs- und Steuerdaten von Miteigentümern verwalten.',
+		'Nur für Inhaber. Der Assistent kann Einstellungen, Absender, Zugänge und manuelle Bankkonten verwalten, Kontoauszüge importieren und das Empfängerkonto für neue Briefe und GiroCodes ändern. Er kann auch Eigentumsanteile und private Zahlungs- und Steuerdaten von Miteigentümern verwalten.',
 	export:
 		'Nur für Inhaber. Über REST die vollständige Datensicherung mit Dokumenten und das Steuerberaterpaket herunterladen.'
 };

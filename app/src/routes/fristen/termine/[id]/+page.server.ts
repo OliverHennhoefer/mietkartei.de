@@ -35,7 +35,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const now = new Date();
 	const [slots, landlord, properties] = await Promise.all([
 		listAppointmentSlots(locals.db, accountId, appointment.id, now),
-		landlordAddress(locals.db, accountId),
+		landlordAddress(locals.db, accountId, appointment.propertyId ?? undefined),
 		listProperties(locals.db, accountId)
 	]);
 	const link = await appointmentShareLink(locals.db, appointment, slots, url.origin, now);

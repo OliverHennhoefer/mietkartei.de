@@ -5,7 +5,7 @@ import { runBatch } from './db/batch';
 import { addDays, today } from '../dates';
 import { weekStart } from './deadline-mails';
 import type { Database } from './db';
-import { accounts, auditLog, outbox, users, memberships } from './db/schema';
+import { accounts, auditLog, outbox, senderProfiles, users, memberships } from './db/schema';
 import { createDemoData } from './demo';
 import { createDemoNotifications } from './demo-notifications';
 import { createReferenceData } from './reference-demo';
@@ -43,12 +43,13 @@ export async function startDemo(
 	// starts each see their own account and those before it, so no more than the limit get through.
 	const accountId = crypto.randomUUID();
 	const userId = crypto.randomUUID();
+	const landlordName = options?.example ? 'Eva Beispiel' : 'Katrin Hoffmann';
 	await runBatch(db, [
 		db.insert(accounts).values({
 			id: accountId,
 			name: 'Demo',
 			// The sender of the demo's letters and statements.
-			landlordName: options?.example ? 'Eva Beispiel' : 'Katrin Hoffmann',
+			landlordName,
 			street: 'Kastanienallee 25',
 			postalCode: '10435',
 			city: 'Berlin',
@@ -60,6 +61,14 @@ export async function startDemo(
 			// The help assistant may read and, after a confirmation in the chat, change the demo's
 			// made-up data, so visitors see what it can do.
 			assistantRole: 'write'
+		}),
+		db.insert(senderProfiles).values({
+			accountId,
+			landlordName,
+			street: 'Kastanienallee 25',
+			postalCode: '10435',
+			city: 'Berlin',
+			isDefault: true
 		}),
 		db.insert(users).values({
 			id: userId,

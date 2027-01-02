@@ -686,11 +686,11 @@ export async function taxReport(
 	property: TaxPropertyRow,
 	page: TaxPage
 ): Promise<Report> {
-	const landlord = addressLines(await landlordAddress(db, accountId)).join(', ');
+	const landlord = addressLines(await landlordAddress(db, accountId, property.id)).join(', ');
 	return taxReportFor(property, page, landlord);
 }
 
-/** Reuse the same sender for every property in one download. */
+/** Builds the tax report using the resolved sender string for the property. */
 export function taxReportFor(property: TaxPropertyRow, page: TaxPage, landlord: string): Report {
 	const blocks: Report['blocks'] = [
 		{
