@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionResult, conversation, fields, type Pending } from './chat-actions';
+import { actionResult, conversation, fields, threadStorageKey, type Pending } from './chat-actions';
 import { formatCents } from './money';
 import { operations } from './server/api/operations';
 
@@ -503,5 +503,22 @@ describe('assistant v2 helpers', () => {
 		mod.clearAllAssistantStorage(session, local);
 		expect([...session.data.keys()]).toEqual(['other:key']);
 		expect([...local.data.keys()]).toEqual(['theme']);
+	});
+
+	it('scopes threadStorageKey by provider/role and excludes failed abort messages from conversation', () => {
+		expect(threadStorageKey('a', '1')).toBe('mietkartei:assistant:v1:a:1');
+		expect(threadStorageKey('a', '1', 'OpenAI:data')).toBe(
+			'mietkartei:assistant:v1:a:1:OpenAI:data'
+		);
+		expect(
+			conversation([
+				{ role: 'user', content: 'Erste Frage' },
+				{ role: 'assistant', content: 'Anfrage abgebrochen.', error: false, failed: true },
+				{ role: 'user', content: 'Zweite Frage' }
+			])
+		).toEqual([
+			{ role: 'user', content: 'Erste Frage' },
+			{ role: 'user', content: 'Zweite Frage' }
+		]);
 	});
 });

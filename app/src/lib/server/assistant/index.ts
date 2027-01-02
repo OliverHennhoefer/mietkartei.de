@@ -952,6 +952,8 @@ export async function answer(
 	}
 	const aborted = { ok: false, status: 499, error: 'Anfrage abgebrochen.' } as const;
 	let completed = false;
+	let sentToProvider = false;
+	let clientAborted = false;
 	try {
 		const question = messages.at(-1)?.content ?? '';
 		// The earlier question helps find the sections for a short follow-up like "und bei Gewerbe?".
@@ -971,8 +973,12 @@ export async function answer(
 		const pendingActions: PendingAction[] = [];
 		options.onStatus?.('Denke nach …');
 		for (let round = 0; ; round++) {
-			if (options.signal?.aborted) return aborted;
+			if (options.signal?.aborted) {
+				clientAborted = true;
+				return aborted;
+			}
 			const finalRound = round + 1 >= MAX_TOOL_ROUNDS;
+			sentToProvider = true;
 			const result = await send({
 				provider: config.provider,
 				apiKey: config.apiKey,
@@ -989,7 +995,10 @@ export async function answer(
 				...(options.signal ? { signal: options.signal } : {}),
 				steps
 			});
-			if (options.signal?.aborted) return aborted;
+			if (options.signal?.aborted) {
+				clientAborted = true;
+				return aborted;
+			}
 			if (!result.ok) return result;
 			if (!tools || !result.calls.length || finalRound) {
 				const baseText =
@@ -1036,7 +1045,10 @@ export async function answer(
 			} else {
 				results = [];
 				for (const call of result.calls) {
-					if (options.signal?.aborted) return aborted;
+					if (options.signal?.aborted) {
+						clientAborted = true;
+						return aborted;
+					}
 					options.onStatus?.(toolStatusLabel(call.name, call.input));
 					const outcome = await runChatTool(db, caller, call, {
 						origin: toolOrigin,
@@ -1056,7 +1068,9 @@ export async function answer(
 			options.onStatus?.('Formuliere Antwort …');
 		}
 	} finally {
-		if (!completed) {
+		if (options.signal?.aborted) clientAborted = true;
+		// Keep quota/budget spent when the client aborts after a request was already sent to the provider.
+		if (!completed && !(clientAborted && sentToProvider)) {
 			if (!config.own) await returnQuestion(db, accountId, period);
 			await returnToBudget(db, day, dailyLimit);
 		}

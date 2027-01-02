@@ -88,9 +88,10 @@ export function parseSseEvents(buffer: string): { events: SseFrame[]; rest: stri
 	return { events, rest };
 }
 
-/** sessionStorage key scoped per account and signed-in user so threads never leak across logins. */
-export function threadStorageKey(accountId: string, userId: string): string {
-	return `${STORAGE_PREFIX}v1:${accountId}:${userId}`;
+/** sessionStorage key scoped per account, signed-in user, and optional provider/role scope. */
+export function threadStorageKey(accountId: string, userId: string, scope?: string): string {
+	const base = `${STORAGE_PREFIX}v1:${accountId}:${userId}`;
+	return scope ? `${base}:${scope}` : base;
 }
 
 /** Short German title derived from the first user prompt in a thread. */

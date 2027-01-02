@@ -184,9 +184,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 				? `${bucket}:${event.locals.user.accountId}:${event.locals.user.id}`
 				: `${bucket}:${event.getClientAddress()}`;
 		if (!(await limiter.limit(key))) {
-			if (bucket === 'extract') {
+			if (bucket === 'extract' || bucket === 'assistant') {
 				return new Response(
 					JSON.stringify({
+						ok: false,
 						error: 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.'
 					}),
 					{

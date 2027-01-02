@@ -77,8 +77,9 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	const streamAbort = new AbortController();
 	const signal = AbortSignal.any([request.signal, streamAbort.signal]);
 	let closed = false;
+	let run: Promise<void> | undefined;
 	const stream = new ReadableStream<Uint8Array>({
-		async start(controller) {
+		start(controller) {
 			const emit = (event: string, data: unknown) => {
 				if (closed) return;
 				try {
@@ -87,44 +88,51 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 					closed = true;
 				}
 			};
-			try {
-				const result = await answer(locals.db, user, parsed.messages, {
-					origin: url.origin,
-					context,
-					signal,
-					onStatus: (label) => emit('status', { label })
-				});
-				if (signal.aborted) return;
-				if (!result.ok) {
-					emit('error', {
-						error: result.error,
-						status: result.status,
-						...(result.consentNeeded ? { consentNeeded: result.consentNeeded } : {})
+			run = (async () => {
+				try {
+					const result = await answer(locals.db, user, parsed.messages, {
+						origin: url.origin,
+						context,
+						signal,
+						onStatus: (label) => emit('status', { label })
 					});
-				} else {
-					emit('done', result);
-				}
-			} catch (err) {
-				if (signal.aborted) return;
-				console.error('assistant: stream failed', err);
-				emit('error', {
-					error: 'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
-					status: 500
-				});
-			} finally {
-				if (!closed) {
-					closed = true;
-					try {
-						controller.close();
-					} catch {
-						// Stream was already cancelled or closed by the client.
+					if (signal.aborted) return;
+					if (!result.ok) {
+						emit('error', {
+							error: result.error,
+							status: result.status,
+							...(result.consentNeeded ? { consentNeeded: result.consentNeeded } : {})
+						});
+					} else {
+						emit('done', result);
+					}
+				} catch (err) {
+					if (signal.aborted) return;
+					console.error('assistant: stream failed', err);
+					emit('error', {
+						error: 'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
+						status: 500
+					});
+				} finally {
+					if (!closed) {
+						closed = true;
+						try {
+							controller.close();
+						} catch {
+							// Stream was already cancelled or closed by the client.
+						}
 					}
 				}
-			}
+			})();
+			return run;
 		},
-		cancel() {
+		async cancel() {
 			closed = true;
 			streamAbort.abort();
+			if (__DEPLOY_TARGET__ === 'cloudflare' && run) {
+				const { waitUntil } = await import('cloudflare:workers');
+				waitUntil(run.catch(() => {}));
+			}
 		}
 	});
 	return new Response(stream, {

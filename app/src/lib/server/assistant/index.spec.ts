@@ -838,7 +838,7 @@ describe('assistant', () => {
 		expect(single).toMatchObject({ ok: true, answer: 'Bitte bestätige die Änderung unten.' });
 	});
 
-	it('formats SSE events and refunds quota on abort or thrown error', async () => {
+	it('formats SSE events, keeps quota spent on post-send abort, and refunds pre-send abort or provider failures', async () => {
 		expect(formatSseEvent('status', { label: 'Lädt …' })).toBe(
 			'event: status\ndata: {"label":"Lädt …"}\n\n'
 		);
@@ -853,6 +853,7 @@ describe('assistant', () => {
 			error: 'Anfrage abgebrochen.'
 		});
 		expect((await db.select().from(assistantUsage))[0].requests).toBe(0);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 0 }]);
 
 		const midAbort = new AbortController();
 		const midRes = await answer(db, userA, question, {
@@ -874,7 +875,15 @@ describe('assistant', () => {
 			}
 		});
 		expect(midRes).toEqual({ ok: false, status: 499, error: 'Anfrage abgebrochen.' });
-		expect((await db.select().from(assistantUsage))[0].requests).toBe(0);
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(1);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 1 }]);
+
+		const failedRes = await answer(db, userA, question, {
+			send: async () => ({ ok: false, status: 502, error: 'Anbieter nicht erreichbar.' })
+		});
+		expect(failedRes).toEqual({ ok: false, status: 502, error: 'Anbieter nicht erreichbar.' });
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(1);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 1 }]);
 
 		await expect(
 			answer(db, userA, question, {
@@ -883,8 +892,8 @@ describe('assistant', () => {
 				}
 			})
 		).rejects.toThrow('network boom');
-		expect((await db.select().from(assistantUsage))[0].requests).toBe(0);
-		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 0 }]);
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(1);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 1 }]);
 	});
 
 	it('enables openai_compatible from env without ASSISTANT_API_KEY and passes apiBase/model', async () => {

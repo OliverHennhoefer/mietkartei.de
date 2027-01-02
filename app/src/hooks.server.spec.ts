@@ -299,7 +299,7 @@ describe('handle', () => {
 		);
 	});
 
-	it('limits assistant posts per account and user apart from sign-in forms', async () => {
+	it('limits assistant posts per account and user with JSON 429 and no-store apart from sign-in forms', async () => {
 		const { token } = await createSession(db, 'user-a');
 		const cookies = new Map([['session', token]]);
 		for (let attempt = 0; attempt < 10; attempt++) {
@@ -307,12 +307,16 @@ describe('handle', () => {
 			const { resolved } = await send(path, { method: 'POST', cookies, clientAddress: '10.0.0.5' });
 			expect(resolved).toBe(true);
 		}
-		const limited = await send('/assistent', {
-			method: 'POST',
-			cookies,
-			clientAddress: '10.0.0.5'
-		});
-		expect(limited.result).toMatchObject({ error: 429 });
+		for (const path of ['/assistent', '/assistent/aktion']) {
+			const limited = (await send(path, { method: 'POST', cookies, clientAddress: '10.0.0.5' }))
+				.result as { data: Response };
+			expect(limited.data.status).toBe(429);
+			expect(limited.data.headers.get('cache-control')).toBe('no-store');
+			expect(await limited.data.json()).toMatchObject({
+				ok: false,
+				error: expect.stringContaining('KI-Anfragen')
+			});
+		}
 		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.5' })).resolved).toBe(
 			true
 		);

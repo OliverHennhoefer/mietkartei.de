@@ -152,9 +152,12 @@
 	let fileInput = $state<HTMLInputElement>();
 	let log = $state<HTMLDivElement>();
 
-	const storageKey = $derived(
-		status?.accountId && status?.userId ? threadStorageKey(status.accountId, status.userId) : ''
-	);
+	function storageKeyFor(value: Status | undefined): string {
+		if (!value?.accountId || !value?.userId) return '';
+		const scope = `${value.provider?.label ?? 'none'}:${value.provider?.company ?? ''}:${value.role === 'help' ? 'help' : 'data'}`;
+		return threadStorageKey(value.accountId, value.userId, scope);
+	}
+	const storageKey = $derived(storageKeyFor(status));
 	const suggestions = $derived(
 		status?.role === 'write'
 			? writeSuggestions
@@ -293,20 +296,31 @@
 	}
 
 	async function load() {
+		const previousKey = storageKey;
 		loadError = '';
 		try {
 			const response = await fetch('/assistent', { headers: { accept: 'application/json' } });
 			if (!response.ok) throw new Error(String(response.status));
-			status = (await response.json()) as Status;
+			const next = (await response.json()) as Status;
+			status = next;
+			const nextKey = storageKeyFor(next);
+			if (previousKey && nextKey !== previousKey) {
+				messages = [];
+				threads = [];
+				activeThreadId = newThreadId();
+				uncheckedIds = {};
+				historyOpen = false;
+				confirmClearHistory = false;
+			}
 			restoreThreads();
 		} catch {
-			loadError = 'Der Assistent ist gerade nicht erreichbar.';
+			if (!status) loadError = 'Der Assistent ist gerade nicht erreichbar.';
 		}
 	}
 
 	async function show() {
 		open = true;
-		if (!status) await load();
+		if (!sending && !hasRunningAction) await load();
 		await tick();
 		(input ?? panel?.querySelector<HTMLElement>('.body input, .body button, button'))?.focus();
 	}
@@ -838,11 +852,12 @@
 		} catch (error) {
 			if (streamingIndex !== -1) messages.splice(streamingIndex, 1);
 			messages[questionIndex].failed = true;
-			const aborted = error instanceof DOMException && error.name === 'AbortError';
+			const aborted =
+				controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError');
 			const textOut = aborted
 				? 'Anfrage abgebrochen.'
 				: 'Keine Verbindung. Bitte versuch es später noch einmal.';
-			messages.push({ role: 'assistant', content: textOut, error: !aborted });
+			messages.push({ role: 'assistant', content: textOut, error: !aborted, failed: aborted });
 			announce(textOut);
 		} finally {
 			if (requestAbort === controller) requestAbort = undefined;
@@ -878,11 +893,17 @@
 				message?: string;
 			};
 			if (!response.ok || !body.ok) {
-				pending.state = 'failed';
-				pending.note = body.error ?? body.message ?? 'Das hat nicht geklappt.';
+				pending.state = response.status === 429 ? 'open' : 'failed';
+				pending.note =
+					body.error ??
+					body.message ??
+					(response.status === 429
+						? 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.'
+						: 'Das hat nicht geklappt.');
 				persistCurrentThread();
 				return;
 			}
+			pending.note = undefined;
 			pending.state = confirm ? 'done' : 'discarded';
 			if (confirm) pending.result = actionResult(pending.tool, body.result, location.origin);
 		} catch {
@@ -925,9 +946,14 @@
 				results?: { id: string; ok: boolean; result?: string; error?: string }[];
 			};
 			if (!response.ok || !body.ok || !Array.isArray(body.results)) {
-				const note = body.error ?? body.message ?? 'Das hat nicht geklappt.';
+				const note =
+					body.error ??
+					body.message ??
+					(response.status === 429
+						? 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.'
+						: 'Das hat nicht geklappt.');
 				for (const item of openActions) {
-					item.state = 'failed';
+					item.state = response.status === 429 ? 'open' : 'failed';
 					item.note = note;
 				}
 				persistCurrentThread();
@@ -946,10 +972,12 @@
 					item.state = 'failed';
 					item.note = outcome.error ?? 'Das hat nicht geklappt.';
 				} else if (entry.confirm) {
+					item.note = undefined;
 					item.state = 'done';
 					item.result = actionResult(item.tool, outcome.result, location.origin);
 					ranAnyConfirmed = true;
 				} else {
+					item.note = undefined;
 					item.state = 'discarded';
 				}
 			}
