@@ -3,10 +3,15 @@ import type { Database } from '#lib/server/db/index.ts';
 import { getDeadlineMail } from '#lib/server/deadline-mails.ts';
 import { notificationChannels } from '#lib/server/db/schema.ts';
 import { AUTH_LIMIT } from '#lib/server/rate-limit/index.ts';
-import { outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
+import { outcome, ownerA, routeEvent, testDatabase } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
-const env = vi.hoisted(() => ({ VAPID_PRIVATE_KEY: '', DEMO: false }));
+const env = vi.hoisted(() => ({
+	VAPID_PRIVATE_KEY: '',
+	DEMO: false,
+	MAIL_TRANSPORT: 'outbox',
+	MAIL_API_KEY: ''
+}));
 
 vi.mock('$app/env/private', () => ({
 	get DEMO() {
@@ -14,8 +19,12 @@ vi.mock('$app/env/private', () => ({
 	},
 	HOSTED: true,
 	ORIGIN: '',
-	MAIL_TRANSPORT: 'outbox',
-	MAIL_API_KEY: '',
+	get MAIL_TRANSPORT() {
+		return env.MAIL_TRANSPORT;
+	},
+	get MAIL_API_KEY() {
+		return env.MAIL_API_KEY;
+	},
 	MAIL_FROM: '',
 	get VAPID_PRIVATE_KEY() {
 		return env.VAPID_PRIVATE_KEY;
@@ -28,9 +37,12 @@ beforeEach(async () => {
 	db = await testDatabase();
 	env.VAPID_PRIVATE_KEY = '';
 	env.DEMO = false;
+	env.MAIL_TRANSPORT = 'outbox';
+	env.MAIL_API_KEY = '';
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
@@ -246,5 +258,34 @@ describe('einstellungen/benachrichtigungen', () => {
 			fail: 429,
 			data: { refused: 'Zu viele Tests in kurzer Zeit. Bitte warte eine Minute.' }
 		});
+	});
+
+	it('reports whether outgoing mail is configured and fails email tests honestly when not', async () => {
+		expect(await run(load)).toMatchObject({ data: { mailConfigured: true } });
+
+		env.MAIL_TRANSPORT = 'console';
+		expect(await run(load)).toMatchObject({ data: { mailConfigured: false } });
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const other = { ...ownerA, id: 'user-b', accountId: 'b', email: 'b@example.org' };
+		await run(actions.add, { user: other, form: { kind: 'email' } });
+		const [channel] = await db.select().from(notificationChannels);
+		expect(await run(actions.test, { user: other, form: { channelId: channel.id } })).toMatchObject(
+			{
+				fail: 502,
+				data: {
+					refused:
+						'Der Test ist nicht angekommen: Auf diesem Server ist kein E-Mail-Versand eingerichtet.'
+				}
+			}
+		);
+		expect(log).not.toHaveBeenCalled();
+
+		env.MAIL_TRANSPORT = 'resend';
+		env.MAIL_API_KEY = '';
+		expect(await run(load)).toMatchObject({ data: { mailConfigured: false } });
+		env.MAIL_API_KEY = 're_test';
+		expect(await run(load)).toMatchObject({ data: { mailConfigured: true } });
+		env.DEMO = true;
+		expect(await run(load)).toMatchObject({ data: { mailConfigured: false } });
 	});
 });

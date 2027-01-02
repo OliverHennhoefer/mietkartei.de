@@ -11,10 +11,22 @@ import {
 } from './deadline-mails';
 import { testDatabase } from './testing';
 
-vi.mock('$app/env/private', () => ({
+const env = vi.hoisted(() => ({
 	DEMO: false,
 	MAIL_TRANSPORT: 'outbox',
-	MAIL_API_KEY: '',
+	MAIL_API_KEY: ''
+}));
+
+vi.mock('$app/env/private', () => ({
+	get DEMO() {
+		return env.DEMO;
+	},
+	get MAIL_TRANSPORT() {
+		return env.MAIL_TRANSPORT;
+	},
+	get MAIL_API_KEY() {
+		return env.MAIL_API_KEY;
+	},
 	MAIL_FROM: ''
 }));
 
@@ -25,7 +37,11 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	env.DEMO = false;
+	env.MAIL_TRANSPORT = 'outbox';
+	env.MAIL_API_KEY = '';
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 /** Monday, 2 November 2026, at the given time in UTC; Germany is an hour ahead in November. */
@@ -145,5 +161,38 @@ describe('sendDueDeadlineMails', () => {
 
 		await setDeadlineMail(db, 'user-a', null);
 		expect(await getDeadlineMail(db, 'user-a')).toEqual({ origin: null, sentOn: null });
+	});
+
+	it('skips sending and leaves sentOn untouched when outgoing mail is not configured', async () => {
+		await setDeadlineMail(db, 'user-a', 'https://app.example.org');
+		await task('a', 'Rauchmelder prüfen', '2026-11-10');
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const fetch = vi.fn();
+		vi.stubGlobal('fetch', fetch);
+
+		env.MAIL_TRANSPORT = 'console';
+		expect(await sendDueDeadlineMails(db, monday('07:00:00'))).toBe(0);
+		expect(log).not.toHaveBeenCalled();
+		expect(await getDeadlineMail(db, 'user-a')).toEqual({
+			origin: 'https://app.example.org',
+			sentOn: null
+		});
+
+		env.MAIL_TRANSPORT = 'resend';
+		env.MAIL_API_KEY = '';
+		expect(await sendDueDeadlineMails(db, monday('07:00:00'))).toBe(0);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(await getDeadlineMail(db, 'user-a')).toEqual({
+			origin: 'https://app.example.org',
+			sentOn: null
+		});
+		expect(await db.select().from(outbox)).toHaveLength(0);
+
+		env.MAIL_TRANSPORT = 'outbox';
+		expect(await sendDueDeadlineMails(db, monday('08:00:00'))).toBe(1);
+		expect(await getDeadlineMail(db, 'user-a')).toEqual({
+			origin: 'https://app.example.org',
+			sentOn: '2026-11-02'
+		});
 	});
 });

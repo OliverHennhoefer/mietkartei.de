@@ -168,6 +168,8 @@
 								<span class="error">Pausiert: {channel.lastError}</span>
 							{:else if channel.failures > 0}
 								<span class="error">Fehler: {channel.lastError}</span>
+							{:else if channel.kind === 'email' && !data.mailConfigured && !data.demo}
+								<span class="error">Auf diesem Server ist kein E-Mail-Versand eingerichtet.</span>
 							{:else if channel.lastSentAt}
 								Zuletzt {formatDateTime(channel.lastSentAt)}
 							{:else}
@@ -212,6 +214,14 @@
 			<form method="POST" action="?/add" class="card" use:enhance>
 				<h3>E-Mail</h3>
 				<p class="muted">An {data.email}, mit Mieternamen und Links in die App.</p>
+				{#if !data.mailConfigured && !data.demo}
+					<Alert tone="warning" role="note">
+						<p>
+							Auf diesem Server ist kein E-Mail-Versand eingerichtet.
+							<a href="https://docs.mietkartei.de/selbst-hosten/">Anleitung für Selbsthoster</a>
+						</p>
+					</Alert>
+				{/if}
 				<input type="hidden" name="kind" value="email" />
 				<label class="inline">
 					<input type="checkbox" name="urgentOnly" />
@@ -298,6 +308,14 @@
 {/if}
 
 <h2>Wöchentliche Übersicht per E-Mail</h2>
+{#if !data.mailConfigured && !data.demo}
+	<Alert tone="warning" role="note">
+		<p>
+			Auf diesem Server ist kein E-Mail-Versand eingerichtet.
+			<a href="https://docs.mietkartei.de/selbst-hosten/">Anleitung für Selbsthoster</a>
+		</p>
+	</Alert>
+{/if}
 <p>
 	Jeden Montag eine Übersicht an {data.email}: die Fristen und deine offenen Aufgaben, die
 	überfällig sind oder in den nächsten zwei Wochen anstehen, jeweils mit Link. Steht nichts an,
@@ -311,13 +329,22 @@
 	</p>
 {/if}
 {#if form && 'mailSaved' in form}
-	<Alert tone="success">
-		<p>
-			{form.mailSaved
-				? 'Die wöchentliche Übersicht ist eingeschaltet. Die erste kommt mit dem nächsten Lauf, spätestens in einer Stunde.'
-				: 'Die wöchentliche Übersicht ist ausgeschaltet.'}
-		</p>
-	</Alert>
+	{#if form.mailSaved && !data.mailConfigured && !data.demo}
+		<Alert tone="warning">
+			<p>
+				Die wöchentliche Übersicht ist gespeichert, kann aber erst verschickt werden, sobald auf
+				diesem Server ein E-Mail-Versand eingerichtet ist.
+			</p>
+		</Alert>
+	{:else}
+		<Alert tone="success">
+			<p>
+				{form.mailSaved
+					? 'Die wöchentliche Übersicht ist eingeschaltet. Die erste kommt mit dem nächsten Lauf, spätestens in einer Stunde.'
+					: 'Die wöchentliche Übersicht ist ausgeschaltet.'}
+			</p>
+		</Alert>
+	{/if}
 {/if}
 <form method="POST" action="?/mail" use:enhance class="form-actions">
 	<input type="hidden" name="on" value={data.deadlineMail.on ? 'false' : 'true'} />
@@ -344,6 +371,9 @@
 	.channels form.card {
 		grid-template-columns: 1fr;
 		gap: 1rem;
+	}
+	.channels form.card :global(.alert) {
+		margin: 0;
 	}
 	.channels h3,
 	.channels p {
