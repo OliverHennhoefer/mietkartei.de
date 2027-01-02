@@ -430,6 +430,34 @@ describe('workflow tools', () => {
 		expect((await listExpenses(db, 'a', { id: String(expense.id) }))[0]).toMatchObject({
 			costItemId
 		});
+
+		const refund = await call('create_expense', {
+			date: '2026-04-23',
+			amount: 12000,
+			category: 'operating_costs',
+			description: 'Abschlag',
+			propertyId: ids.propertyId
+		});
+		await call('update_expense', { id: refund.id, amount: -10000 });
+		expect((await listExpenses(db, 'a', { id: String(refund.id) }))[0]).toMatchObject({
+			amount: -10000,
+			description: 'Abschlag'
+		});
+		// Omitting amount keeps the negative sign of a refund.
+		await call('update_expense', { id: refund.id, description: 'Guthaben 2025' });
+		expect((await listExpenses(db, 'a', { id: String(refund.id) }))[0]).toMatchObject({
+			amount: -10000,
+			description: 'Guthaben 2025'
+		});
+		await expect(call('update_expense', { id: refund.id, amount: 0 })).rejects.toMatchObject({
+			status: 400
+		});
+		// Passing a positive amount flips a refund back to a regular expense.
+		await call('update_expense', { id: refund.id, amount: 15000 });
+		expect((await listExpenses(db, 'a', { id: String(refund.id) }))[0]).toMatchObject({
+			amount: 15000,
+			description: 'Guthaben 2025'
+		});
 	});
 
 	it('refuses to delete a booked viewing and only deletes free slots', async () => {

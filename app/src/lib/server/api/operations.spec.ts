@@ -849,8 +849,22 @@ describe('write operations', () => {
 				description: 'Kontoführung'
 			})
 		).toMatchObject({ propertyId: null, unitId: null, scopeLabel: 'Gesamter Bestand' });
+		expect(
+			await write('create_expense', {
+				date: '2026-03-06',
+				amount: -10000,
+				category: 'operating_costs',
+				propertyId: ids.propertyId,
+				description: 'Guthaben Hausgeldabrechnung'
+			})
+		).toMatchObject({
+			amount: -10000,
+			propertyId: ids.propertyId,
+			unitId: null
+		});
 		const [entry] = await listAuditLog(db, 'a');
 		expect(entry).toMatchObject({ entity: 'expense', userEmail: 'a@example.org' });
+		expect(entry.summary).toContain('Erstattung 100,00\u00a0€');
 
 		const base = { date: '2026-03-04', amount: 100, category: 'other', description: 'x' };
 		await expect(

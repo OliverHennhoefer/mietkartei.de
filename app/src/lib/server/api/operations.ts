@@ -823,7 +823,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'list_expenses',
-		description: `Lists the expenses (Ausgaben) the landlord paid out, newest first, e.g. repairs, loan payments (category loan_payment: interest and repayment in one), Hausgeld or management fees, each for a unit, a property or the whole portfolio. Unlike cost items they are not passed on to tenants. ${AMOUNTS}`,
+		description: `Lists the expenses (Ausgaben) the landlord paid out, newest first, e.g. repairs, loan payments (category loan_payment: interest and repayment in one), Hausgeld or management fees, each for a unit, a property or the whole portfolio. Positive amounts are paid out, negative amounts are refunds (Erstattungen). Unlike cost items they are not passed on to tenants. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/expenses',
 		scope: 'read',
@@ -1631,7 +1631,7 @@ export const operations: Operation[] = [
 	},
 	{
 		name: 'create_expense',
-		description: `Records an expense (Ausgabe) the landlord paid out, e.g. a craftsman's invoice, an insurance premium or a management fee, for a unit, a property or (with neither) the whole portfolio. Operating costs to pass on to tenants are cost items instead (create_cost_item). If the payment is among the bank transactions, use assign_bank_transaction_as_expense so it is not counted twice. ${AMOUNTS}`,
+		description: `Records an expense (Ausgabe) the landlord paid out, or a refund (Erstattung) with a negative amount, e.g. a craftsman's invoice, an insurance premium or a management fee, for a unit, a property or (with neither) the whole portfolio. Operating costs to pass on to tenants are cost items instead (create_cost_item). If the payment is among the bank transactions, use assign_bank_transaction_as_expense so it is not counted twice. ${AMOUNTS}`,
 		method: 'POST',
 		path: '/expenses',
 		scope: 'write',
@@ -1641,9 +1641,9 @@ export const operations: Operation[] = [
 				date: { type: 'string', format: 'date', description: 'The day it was paid.' },
 				amount: {
 					type: 'integer',
-					minimum: 1,
+					minimum: -MAX_AMOUNT,
 					maximum: MAX_AMOUNT,
-					description: 'In cents, gross, as paid.'
+					description: 'In cents, gross; positive = paid out, negative = refund.'
 				},
 				...expenseFields,
 				...requestId
@@ -1651,6 +1651,7 @@ export const operations: Operation[] = [
 			['date', 'amount', 'category', 'description']
 		),
 		async run({ db, caller }, input) {
+			if (Number(input.amount) === 0) invalid('Amount must not be zero.');
 			const { accountId } = caller.user;
 			const expense = async (id: string) => (await listExpenses(db, accountId, { id }))[0];
 			const known = input.requestId && (await expense(String(input.requestId)));
