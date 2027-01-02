@@ -1,13 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from './db';
-import { accounts, auditLog, documents, inboundEmailInboxes } from './db/schema';
-import { deleteWithDependents } from './db/dependents';
 import { runBatch } from './db/batch';
+import { deleteWithDependents } from './db/dependents';
+import { accounts, auditLog, documents, inboundEmailInboxes, properties } from './db/schema';
 import {
 	createOrRotateInboundInbox,
 	generateInboundToken,
 	getInboundInbox,
+	inboundEmailEnabled,
 	ingestInboundEmail,
 	readBodyWithLimit,
 	revokeInboundInbox,
@@ -22,10 +23,13 @@ import {
 	seedUnit,
 	testDatabase
 } from './testing';
-import { properties } from './db/schema';
+
+const SECRET = 'test-inbound-secret-0123456789abcdef';
+const UNKNOWN_TOKEN = 'ffffffffffffffffffffffffffffffffffffffff';
 
 const env = vi.hoisted(() => ({
-	INBOUND_EMAIL_SECRET: 'test-inbound-secret',
+	DEMO: false,
+	INBOUND_EMAIL_SECRET: 'test-inbound-secret-0123456789abcdef',
 	INBOUND_EMAIL_DOMAIN: 'eingang.mietkartei.de',
 	STRIPE_SECRET_KEY: '',
 	STRIPE_PRICE_ID: '',
@@ -39,12 +43,15 @@ vi.mock('$app/env/private', async (importOriginal) => {
 });
 
 const PDF_BYTES = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+const PDF_BYTES_2 = new TextEncoder().encode('%PDF-1.4\n2 0 obj\n<<>>\nendobj\n%%EOF\n');
+const PDF_BYTES_3 = new TextEncoder().encode('%PDF-1.4\n3 0 obj\n<<>>\nendobj\n%%EOF\n');
 
 let db: Database;
 
 beforeEach(async () => {
 	db = await testDatabase();
-	env.INBOUND_EMAIL_SECRET = 'test-inbound-secret';
+	env.DEMO = false;
+	env.INBOUND_EMAIL_SECRET = SECRET;
 	env.INBOUND_EMAIL_DOMAIN = 'eingang.mietkartei.de';
 	env.STRIPE_SECRET_KEY = '';
 	env.STRIPE_PRICE_ID = '';
@@ -52,14 +59,22 @@ beforeEach(async () => {
 });
 
 describe('inbound-email helpers', () => {
-	it('generates 40-char lowercase hex tokens and verifies bearer secrets in constant time', async () => {
+	it('generates 40-char lowercase hex tokens, gates on !DEMO and >=32 chars, and verifies in constant time', async () => {
+		expect(inboundEmailEnabled()).toBe(true);
+		env.DEMO = true;
+		expect(inboundEmailEnabled()).toBe(false);
+		env.DEMO = false;
+		env.INBOUND_EMAIL_SECRET = 'too-short';
+		expect(inboundEmailEnabled()).toBe(false);
+		env.INBOUND_EMAIL_SECRET = SECRET;
+
 		const token = generateInboundToken();
 		expect(token).toMatch(/^[0-9a-f]{40}$/);
 
 		expect(
 			await verifyInboundSecret(
 				new Request('https://x/api/inbound-email', {
-					headers: { authorization: 'Bearer test-inbound-secret' }
+					headers: { authorization: `Bearer ${SECRET}` }
 				})
 			)
 		).toBe(true);
@@ -71,7 +86,9 @@ describe('inbound-email helpers', () => {
 			)
 		).toBe(false);
 		expect(await verifyInboundSecret(new Request('https://x/api/inbound-email'))).toBe(false);
-		expect(await verifyInboundSecret(new Request('https://x/api/inbound-email'), '')).toBe(false);
+		expect(await verifyInboundSecret(new Request('https://x/api/inbound-email'), 'short')).toBe(
+			false
+		);
 	});
 
 	it('enforces body size limits on both declared length and streamed bytes', async () => {
@@ -163,10 +180,11 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 		).toEqual({ ok: true });
 
 		const now = new Date('2026-06-01T10:00:00Z');
+		// Also verifies multi-token matching when an earlier valid-format token belongs to no inbox.
 		const ingested = await ingestInboundEmail(
 			db,
 			{
-				to: [created.address!],
+				to: [`belege+${UNKNOWN_TOKEN}@eingang.mietkartei.de`, created.address!],
 				attachments: [
 					{ filename: 'Stromrechnung.pdf', contentType: 'application/pdf', bytes: PDF_BYTES }
 				],
@@ -183,6 +201,21 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 			propertyId,
 			category: 'Rechnung'
 		});
+		expect(doc.contentHash).toHaveLength(64);
+
+		// Retry with identical attachment bytes is skipped idempotently.
+		const duplicate = await ingestInboundEmail(
+			db,
+			{
+				to: [created.address!],
+				attachments: [
+					{ filename: 'Stromrechnung.pdf', contentType: 'application/pdf', bytes: PDF_BYTES }
+				],
+				skipped: 0
+			},
+			{ storage, now }
+		);
+		expect(duplicate).toEqual({ ok: true, stored: 0, skipped: 1 });
 
 		const rotated = await createOrRotateInboundInbox(db, contextA);
 		expect(rotated.ok).toBe(true);
@@ -211,21 +244,22 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 		expect((await getInboundInbox(db, 'a'))?.defaultPropertyId).toBeNull();
 		expect(await integrityProblems(db)).toEqual([]);
 
-		// Empty-default inbox puts attachments into Dokumente -> Posteingang.
+		// Empty-default inbox puts attachments into Dokumente -> Posteingang and dedups within one mail.
 		expect(
 			await ingestInboundEmail(
 				db,
 				{
 					to: [rotated.address!],
 					attachments: [
-						{ filename: 'Wasser.pdf', contentType: 'application/pdf', bytes: PDF_BYTES },
-						{ filename: 'Gas.pdf', contentType: 'application/pdf', bytes: PDF_BYTES }
+						{ filename: 'Wasser.pdf', contentType: 'application/pdf', bytes: PDF_BYTES_2 },
+						{ filename: 'Wasser-dup.pdf', contentType: 'application/pdf', bytes: PDF_BYTES_2 },
+						{ filename: 'Gas.pdf', contentType: 'application/pdf', bytes: PDF_BYTES_3 }
 					],
 					skipped: 0
 				},
 				{ storage }
 			)
-		).toEqual({ ok: true, stored: 2, skipped: 0 });
+		).toEqual({ ok: true, stored: 2, skipped: 1 });
 		expect((await getInboundInbox(db, 'a'))?.receivedCount).toBe(3);
 
 		// Revoking removes the inbox immediately.
@@ -280,7 +314,7 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 		expect(await db.select().from(documents)).toHaveLength(0);
 	});
 
-	it('retries without defaultPropertyId on concurrent unknown-link, skips failed stores, and skips audit when stored is 0', async () => {
+	it('handles unknown-link retry, quota skips, empty mail, and preserves stats on partial failure', async () => {
 		const { propertyId } = await seedUnit(db, 'a');
 		const storage = memoryStorage();
 		const created = await createOrRotateInboundInbox(db, contextA, {
@@ -327,7 +361,9 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 				db,
 				{
 					to: [created.address!],
-					attachments: [{ filename: 'full.pdf', contentType: 'application/pdf', bytes: PDF_BYTES }],
+					attachments: [
+						{ filename: 'full.pdf', contentType: 'application/pdf', bytes: PDF_BYTES_2 }
+					],
 					skipped: 0
 				},
 				{ storage }
@@ -336,5 +372,33 @@ describe('inbound email inbox lifecycle & ingestion', () => {
 		} finally {
 			quotaSpy.mockRestore();
 		}
+
+		// Attachment #1 succeeds, attachment #2 throws: stats & audit are still recorded for #1.
+		const origStore = docs.storeDocument;
+		let callCount = 0;
+		const partialSpy = vi.spyOn(docs, 'storeDocument').mockImplementation(async (...args) => {
+			callCount += 1;
+			if (callCount === 2) throw new Error('storage boom');
+			return origStore(...args);
+		});
+		try {
+			await expect(
+				ingestInboundEmail(
+					db,
+					{
+						to: [created.address!],
+						attachments: [
+							{ filename: 'ok.pdf', contentType: 'application/pdf', bytes: PDF_BYTES_2 },
+							{ filename: 'fail.pdf', contentType: 'application/pdf', bytes: PDF_BYTES_3 }
+						],
+						skipped: 0
+					},
+					{ storage }
+				)
+			).rejects.toThrow('storage boom');
+		} finally {
+			partialSpy.mockRestore();
+		}
+		expect((await getInboundInbox(db, 'a'))?.receivedCount).toBe(2);
 	});
 });

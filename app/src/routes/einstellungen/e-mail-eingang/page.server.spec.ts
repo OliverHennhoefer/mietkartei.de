@@ -16,8 +16,11 @@ import { actions, load } from './+page.server';
 
 const viewerA: SessionUser = { ...ownerA, id: 'viewer-a', role: 'viewer' };
 
+const SECRET = 'settings-test-secret-0123456789abcdef';
+
 const env = vi.hoisted(() => ({
-	INBOUND_EMAIL_SECRET: 'settings-test-secret',
+	DEMO: false,
+	INBOUND_EMAIL_SECRET: 'settings-test-secret-0123456789abcdef',
 	INBOUND_EMAIL_DOMAIN: 'eingang.mietkartei.de',
 	STRIPE_SECRET_KEY: '',
 	STRIPE_PRICE_ID: '',
@@ -34,7 +37,8 @@ let db: Database;
 
 beforeEach(async () => {
 	db = await testDatabase();
-	env.INBOUND_EMAIL_SECRET = 'settings-test-secret';
+	env.DEMO = false;
+	env.INBOUND_EMAIL_SECRET = SECRET;
 	env.INBOUND_EMAIL_DOMAIN = 'eingang.mietkartei.de';
 });
 
@@ -43,11 +47,15 @@ function run(handler: (event: never) => unknown, options: Parameters<typeof rout
 }
 
 describe('einstellungen/e-mail-eingang', () => {
-	it('returns 404 when unconfigured and 403 for managers and viewers', async () => {
+	it('returns 404 when unconfigured or DEMO, and 403 for managers and viewers', async () => {
 		env.INBOUND_EMAIL_SECRET = '';
 		expect(await run(load)).toMatchObject({ error: 404 });
 
-		env.INBOUND_EMAIL_SECRET = 'settings-test-secret';
+		env.INBOUND_EMAIL_SECRET = SECRET;
+		env.DEMO = true;
+		expect(await run(load)).toMatchObject({ error: 404 });
+
+		env.DEMO = false;
 		expect(await run(load, { user: managerA })).toMatchObject({ error: 403 });
 		expect(await run(load, { user: viewerA })).toMatchObject({ error: 403 });
 		expect(await run(actions.create, { user: managerA })).toMatchObject({ error: 403 });

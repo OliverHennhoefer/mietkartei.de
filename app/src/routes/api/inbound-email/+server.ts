@@ -38,7 +38,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (contentType === 'message/rfc822') {
 		parsed = parseInboundMime(bytes);
 		const envelopeTo = request.headers.get('x-inbound-email-to')?.trim();
-		if (envelopeTo) parsed.to.unshift(envelopeTo);
+		// When the relay provides the SMTP envelope recipient, ignore forgeable MIME To/Cc headers.
+		if (envelopeTo) parsed.to = [envelopeTo];
 	} else {
 		let body: unknown;
 		try {

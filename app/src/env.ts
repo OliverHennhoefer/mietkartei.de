@@ -88,10 +88,17 @@ export const variables = defineEnvVars({
 	},
 	INBOUND_EMAIL_SECRET: {
 		description:
-			'Secret bearer token authenticating POST /api/inbound-email deliveries from Cloudflare ' +
-			'Email Routing, Resend Inbound, Postmark, Mailgun or automation tools like n8n. Unset, ' +
-			'the inbound email receipt inbox is disabled. A secret.',
-		schema: (value) => value || ''
+			'Secret bearer token (at least 32 characters) authenticating POST /api/inbound-email ' +
+			'deliveries from Cloudflare Email Routing or a webhook adapter. Unset, the inbound email ' +
+			'receipt inbox is disabled. A secret.',
+		schema: (value) => {
+			const trimmed = value?.trim() ?? '';
+			if (!trimmed) return '';
+			if (trimmed.length < 32) {
+				throw new Error('INBOUND_EMAIL_SECRET must be at least 32 characters');
+			}
+			return trimmed;
+		}
 	},
 	INBOUND_EMAIL_DOMAIN: {
 		description:

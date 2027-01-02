@@ -7,8 +7,11 @@ import { createOrRotateInboundInbox } from '#lib/server/inbound-email.ts';
 import { contextA, memoryStorage, testDatabase } from '#lib/server/testing.ts';
 import { POST } from './+server';
 
+const SECRET = 'webhook-test-secret-0123456789abcdef';
+
 const env = vi.hoisted(() => ({
-	INBOUND_EMAIL_SECRET: 'webhook-secret',
+	DEMO: false,
+	INBOUND_EMAIL_SECRET: 'webhook-test-secret-0123456789abcdef',
 	INBOUND_EMAIL_DOMAIN: 'eingang.mietkartei.de',
 	STRIPE_SECRET_KEY: '',
 	STRIPE_PRICE_ID: '',
@@ -28,13 +31,16 @@ vi.mock('#lib/server/storage/index.ts', async (original) => ({
 }));
 
 const PDF_BYTES = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+const PDF_BYTES_2 = new TextEncoder().encode('%PDF-1.4\n2 0 obj\n<<>>\nendobj\n%%EOF\n');
+const PDF_BYTES_3 = new TextEncoder().encode('%PDF-1.4\n3 0 obj\n<<>>\nendobj\n%%EOF\n');
 
 let db: Database;
 
 beforeEach(async () => {
 	db = await testDatabase();
 	storage.current = memoryStorage();
-	env.INBOUND_EMAIL_SECRET = 'webhook-secret';
+	env.DEMO = false;
+	env.INBOUND_EMAIL_SECRET = SECRET;
 	env.INBOUND_EMAIL_DOMAIN = 'eingang.mietkartei.de';
 	env.STRIPE_SECRET_KEY = '';
 	env.STRIPE_PRICE_ID = '';
@@ -46,13 +52,19 @@ function call(request: Request) {
 }
 
 describe('POST /api/inbound-email', () => {
-	it('returns 404 when unconfigured and 401 when bearer secret is missing or invalid', async () => {
+	it('returns 404 when unconfigured or DEMO, and 401 when bearer secret is missing or invalid', async () => {
 		env.INBOUND_EMAIL_SECRET = '';
 		expect(
 			(await call(new Request('https://x/api/inbound-email', { method: 'POST' }))).status
 		).toBe(404);
 
-		env.INBOUND_EMAIL_SECRET = 'webhook-secret';
+		env.INBOUND_EMAIL_SECRET = SECRET;
+		env.DEMO = true;
+		expect(
+			(await call(new Request('https://x/api/inbound-email', { method: 'POST' }))).status
+		).toBe(404);
+
+		env.DEMO = false;
 		expect(
 			(await call(new Request('https://x/api/inbound-email', { method: 'POST' }))).status
 		).toBe(401);
@@ -69,7 +81,7 @@ describe('POST /api/inbound-email', () => {
 	});
 
 	it('rejects unsupported content types, oversized payloads, and malformed JSON', async () => {
-		const auth = { authorization: 'Bearer webhook-secret' };
+		const auth = { authorization: `Bearer ${SECRET}` };
 		expect(
 			(
 				await call(
@@ -123,10 +135,10 @@ describe('POST /api/inbound-email', () => {
 		).toBe(400);
 	});
 
-	it('ingests structured JSON and raw message/rfc822 deliveries (with and without x-inbound-email-to)', async () => {
+	it('ingests JSON and raw MIME deliveries and treats x-inbound-email-to as authoritative', async () => {
 		const created = await createOrRotateInboundInbox(db, contextA);
 		if (!created.ok) throw new Error('expected ok');
-		const auth = { authorization: 'Bearer webhook-secret' };
+		const auth = { authorization: `Bearer ${SECRET}` };
 
 		const jsonResponse = await call(
 			new Request('https://x/api/inbound-email', {
@@ -157,7 +169,7 @@ describe('POST /api/inbound-email', () => {
 			'Content-Disposition: attachment; filename="weg.pdf"',
 			'Content-Transfer-Encoding: base64',
 			'',
-			toBase64(PDF_BYTES),
+			toBase64(PDF_BYTES_2),
 			'--m--'
 		].join('\r\n');
 		const mimeResponse = await call(
@@ -183,7 +195,7 @@ describe('POST /api/inbound-email', () => {
 			'Content-Disposition: attachment; filename="direct.pdf"',
 			'Content-Transfer-Encoding: base64',
 			'',
-			toBase64(PDF_BYTES),
+			toBase64(PDF_BYTES_3),
 			'--m--'
 		].join('\r\n');
 		const directMimeResponse = await call(
@@ -196,17 +208,22 @@ describe('POST /api/inbound-email', () => {
 		expect(directMimeResponse.status).toBe(200);
 		expect(await directMimeResponse.json()).toEqual({ ok: true, stored: 1, skipped: 0 });
 
-		const stored = await db.select({ name: documents.name }).from(documents);
-		expect(stored.map((d) => d.name).sort()).toEqual(['abrechnung.pdf', 'direct.pdf', 'weg.pdf']);
-
-		const unknown = await call(
+		// Authoritative x-inbound-email-to must NOT fall back to forgeable MIME To headers.
+		const forged = await call(
 			new Request('https://x/api/inbound-email', {
 				method: 'POST',
-				headers: { ...auth, 'content-type': 'application/json' },
-				body: JSON.stringify({ to: 'nobody@example.org', attachments: [] })
+				headers: {
+					...auth,
+					'content-type': 'message/rfc822',
+					'x-inbound-email-to': 'unknown@example.org'
+				},
+				body: directMime
 			})
 		);
-		expect(unknown.status).toBe(404);
+		expect(forged.status).toBe(404);
+
+		const stored = await db.select({ name: documents.name }).from(documents);
+		expect(stored.map((d) => d.name).sort()).toEqual(['abrechnung.pdf', 'direct.pdf', 'weg.pdf']);
 
 		env.STRIPE_SECRET_KEY = 'sk_test';
 		env.STRIPE_PRICE_ID = 'price_test';

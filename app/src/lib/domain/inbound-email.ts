@@ -1,4 +1,5 @@
 import { fromBase64 } from '../encoding';
+import { parseXml } from '../xml';
 import { storedMimeType } from './documents';
 
 // Pure, dual-runtime parser for inbound receipt emails (E-Mail-Belegeingang).
@@ -8,18 +9,21 @@ import { storedMimeType } from './documents';
 export const MAX_INBOUND_EMAIL_BYTES = 20 * 1024 * 1024;
 export const MAX_INBOUND_ATTACHMENTS = 10;
 export const MAX_INBOUND_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-export const MIN_INLINE_IMAGE_BYTES = 4 * 1024;
+export const MAX_INBOUND_XML_BYTES = 2 * 1024 * 1024;
+export const MIN_INLINE_IMAGE_BYTES = 25 * 1024;
 const MAX_FILENAME_LENGTH = 200;
 const MAX_MIME_DEPTH = 6;
+const MAX_MIME_PARTS = 100;
+const MAX_JSON_ATTACHMENTS = 50;
 
-const ALLOWED_MIME_TYPES = new Set([
-	'application/pdf',
-	'image/jpeg',
-	'image/png',
-	'image/webp',
-	'application/xml',
-	'text/xml'
-]);
+const ALLOWED_EXTENSIONS: Record<string, readonly string[]> = {
+	'application/pdf': ['.pdf'],
+	'image/jpeg': ['.jpg', '.jpeg'],
+	'image/png': ['.png'],
+	'image/webp': ['.webp'],
+	'application/xml': ['.xml'],
+	'text/xml': ['.xml']
+};
 
 const EXTENSION_MIME_TYPES: Record<string, string> = {
 	'.pdf': 'application/pdf',
@@ -30,16 +34,8 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
 	'.xml': 'application/xml'
 };
 
-const DEFAULT_EXTENSIONS: Record<string, string> = {
-	'application/pdf': '.pdf',
-	'image/jpeg': '.jpg',
-	'image/png': '.png',
-	'image/webp': '.webp',
-	'application/xml': '.xml',
-	'text/xml': '.xml'
-};
-
-const TOKEN_PATTERN = /^[\w-]{20,100}$/;
+/** Exact format of generated inbound inbox tokens (20 random bytes as lowercase hex). */
+const TOKEN_PATTERN = /^[0-9a-f]{40}$/i;
 
 export type InboundAttachment = {
 	filename: string;
@@ -48,7 +44,7 @@ export type InboundAttachment = {
 };
 
 export type ParsedInboundEmail = {
-	/** Recipient email addresses or header values inspected for the inbox token. */
+	/** Recipient email addresses or header values inspected for inbox tokens. */
 	to: string[];
 	attachments: InboundAttachment[];
 	/** Number of candidate attachment/file parts skipped (type, size, inline icon, or cap). */
@@ -96,14 +92,16 @@ function splitAddressList(header: string): string[] {
 }
 
 /**
- * Extracts the secret inbox token from recipient addresses (`<local>+<token>@domain` or
- * `<token>@domain`), normalized to lower case for SMTP case-insensitivity.
+ * Extracts all unique candidate 40-hex inbox tokens from recipient addresses
+ * (`<local>+<token>@domain` or `<token>@domain`), normalized to lower case.
  */
-export function extractInboundToken(
+export function extractInboundTokens(
 	recipients: string | readonly string[] | null | undefined
-): string | undefined {
-	if (!recipients) return undefined;
+): string[] {
+	if (!recipients) return [];
 	const list = typeof recipients === 'string' ? [recipients] : recipients;
+	const found: string[] = [];
+	const seen = new Set<string>();
 	for (const raw of list) {
 		for (const entry of splitAddressList(raw)) {
 			const angle = /<([^<>]+)>/.exec(entry);
@@ -113,13 +111,28 @@ export function extractInboundToken(
 			const local = address.slice(0, at).trim();
 			const plus = local.lastIndexOf('+');
 			const candidate = (plus >= 0 ? local.slice(plus + 1) : local).trim();
-			if (TOKEN_PATTERN.test(candidate)) return candidate.toLowerCase();
+			if (!TOKEN_PATTERN.test(candidate)) continue;
+			const normalized = candidate.toLowerCase();
+			if (!seen.has(normalized)) {
+				seen.add(normalized);
+				found.push(normalized);
+			}
 		}
 	}
-	return undefined;
+	return found;
 }
 
-/** Strips paths and control characters and ensures a bounded name with an appropriate extension. */
+/** First candidate token extracted from recipient addresses, or undefined. */
+export function extractInboundToken(
+	recipients: string | readonly string[] | null | undefined
+): string | undefined {
+	return extractInboundTokens(recipients)[0];
+}
+
+/**
+ * Strips paths and control characters, forces an extension matching `mimeType` (preserving
+ * numeric suffixes such as "Rechnung 15.03" as "Rechnung 15.03.pdf"), and bounds length.
+ */
 export function sanitizeInboundFilename(raw: string | undefined, mimeType: string): string {
 	const cleaned = (raw ?? '')
 		.replace(/\p{Cc}/gu, '')
@@ -127,10 +140,14 @@ export function sanitizeInboundFilename(raw: string | undefined, mimeType: strin
 		.pop()!
 		.trim()
 		.replace(/^[.\s]+|[.\s]+$/g, '');
-	const fallbackExt = DEFAULT_EXTENSIONS[mimeType] ?? '';
-	if (!cleaned) return `Beleg${fallbackExt}`;
-	const extMatch = /(\.[A-Za-z0-9]{1,8})$/.exec(cleaned);
-	const ext = extMatch ? extMatch[1] : fallbackExt;
+	const allowed = ALLOWED_EXTENSIONS[mimeType];
+	const canonicalExt = allowed?.[0] ?? '';
+	if (!cleaned) return `Beleg${canonicalExt}`;
+	if (!allowed) return cleaned.slice(0, MAX_FILENAME_LENGTH).trimEnd();
+
+	const extMatch = /(\.[A-Za-z][A-Za-z0-9]{1,7})$/.exec(cleaned);
+	const matchedExt = extMatch?.[1].toLowerCase();
+	const ext = matchedExt && allowed.includes(matchedExt) ? matchedExt : canonicalExt;
 	const stem = (extMatch ? cleaned.slice(0, -extMatch[1].length) : cleaned).trim();
 	const maxStem = Math.max(1, MAX_FILENAME_LENGTH - ext.length);
 	const safeStem = stem.slice(0, maxStem).trimEnd();
@@ -144,7 +161,7 @@ function normalizeMimeType(declared: string | undefined): string {
 
 function extensionOf(filename: string | undefined): string {
 	if (!filename) return '';
-	const match = /(\.[A-Za-z0-9]{1,8})$/.exec(filename.trim());
+	const match = /(\.[A-Za-z][A-Za-z0-9]{1,7})$/.exec(filename.trim());
 	return match ? match[1].toLowerCase() : '';
 }
 
@@ -153,7 +170,7 @@ function resolveAllowedMimeType(
 	filename: string | undefined
 ): string | undefined {
 	const normalized = normalizeMimeType(declared);
-	if (ALLOWED_MIME_TYPES.has(normalized)) return normalized;
+	if (normalized in ALLOWED_EXTENSIONS) return normalized;
 	if (!normalized || normalized === 'application/octet-stream') {
 		return EXTENSION_MIME_TYPES[extensionOf(filename)];
 	}
@@ -161,12 +178,12 @@ function resolveAllowedMimeType(
 }
 
 function isValidXml(bytes: Uint8Array): boolean {
+	if (bytes.byteLength > MAX_INBOUND_XML_BYTES) return false;
 	try {
-		const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-		return text
-			.replace(/^\uFEFF/, '')
-			.trimStart()
-			.startsWith('<');
+		const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
+		const root = parseXml(text);
+		const rootName = root.name.toLowerCase();
+		return rootName !== 'html' && rootName !== 'svg';
 	} catch {
 		return false;
 	}
@@ -175,17 +192,13 @@ function isValidXml(bytes: Uint8Array): boolean {
 function validateAttachment(
 	filename: string | undefined,
 	declaredMime: string | undefined,
-	bytes: Uint8Array | null,
-	isInline: boolean
+	bytes: Uint8Array | null
 ): InboundAttachment | null {
 	if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_INBOUND_ATTACHMENT_BYTES) {
 		return null;
 	}
 	const mimeType = resolveAllowedMimeType(declaredMime, filename);
 	if (!mimeType) return null;
-	if (isInline && mimeType.startsWith('image/') && bytes.byteLength < MIN_INLINE_IMAGE_BYTES) {
-		return null;
-	}
 	if (mimeType === 'application/xml' || mimeType === 'text/xml') {
 		if (!isValidXml(bytes)) return null;
 	} else if (storedMimeType(mimeType, bytes) !== mimeType) {
@@ -198,7 +211,9 @@ function validateAttachment(
 	};
 }
 
-const MAX_BASE64_COMPACT_LENGTH = Math.ceil(MAX_INBOUND_ATTACHMENT_BYTES / 3) * 4;
+function maxBase64Length(maxBytes: number): number {
+	return Math.ceil(maxBytes / 3) * 4;
+}
 
 function decodeBase64Safe(raw: string, maxCompactLength?: number): Uint8Array | null {
 	if (maxCompactLength !== undefined && raw.length > maxCompactLength * 2) return null;
@@ -215,22 +230,34 @@ function decodeBase64Safe(raw: string, maxCompactLength?: number): Uint8Array | 
 	}
 }
 
-function decodeQuotedPrintableBytes(raw: string): Uint8Array {
-	const unfolded = raw.replace(/=\r?\n/g, '');
-	const out: number[] = [];
-	for (let i = 0; i < unfolded.length; i += 1) {
-		const code = unfolded.charCodeAt(i);
-		if (code === 0x3d && i + 2 < unfolded.length) {
-			const hex = unfolded.slice(i + 1, i + 3);
-			if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
-				out.push(Number.parseInt(hex, 16));
+function decodeQuotedPrintableBytes(raw: string, maxBytes: number): Uint8Array | null {
+	const out = new Uint8Array(Math.min(raw.length, maxBytes));
+	let length = 0;
+	for (let i = 0; i < raw.length; i += 1) {
+		const code = raw.charCodeAt(i);
+		if (code === 0x3d) {
+			if (raw[i + 1] === '\r' && raw[i + 2] === '\n') {
 				i += 2;
 				continue;
 			}
+			if (raw[i + 1] === '\n') {
+				i += 1;
+				continue;
+			}
+			if (i + 2 < raw.length) {
+				const hex = raw.slice(i + 1, i + 3);
+				if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
+					if (length >= maxBytes) return null;
+					out[length++] = Number.parseInt(hex, 16);
+					i += 2;
+					continue;
+				}
+			}
 		}
-		out.push(code & 0xff);
+		if (length >= maxBytes) return null;
+		out[length++] = code & 0xff;
 	}
-	return Uint8Array.from(out);
+	return out.subarray(0, length);
 }
 
 function bytesToLatin1(bytes: Uint8Array): string {
@@ -268,8 +295,8 @@ export function decodeRfc2047(value: string): string {
 				const bytes = decodeBase64Safe(text);
 				return bytes ? decodeCharset(bytes, charset) : match;
 			}
-			const bytes = decodeQuotedPrintableBytes(text.replaceAll('_', ' '));
-			return decodeCharset(bytes, charset);
+			const bytes = decodeQuotedPrintableBytes(text.replaceAll('_', ' '), text.length);
+			return bytes ? decodeCharset(bytes, charset) : match;
 		}
 	);
 }
@@ -415,55 +442,109 @@ function splitMultipart(body: string, boundary: string): string[] {
 	return parts;
 }
 
-function decodeBody(rawBody: string, transferEncoding: string): Uint8Array | null {
+function decodeBody(
+	rawBody: string,
+	transferEncoding: string,
+	maxBytes: number
+): Uint8Array | null {
 	const encoding = transferEncoding.trim().toLowerCase();
-	if (encoding === 'base64') return decodeBase64Safe(rawBody, MAX_BASE64_COMPACT_LENGTH);
-	if (encoding === 'quoted-printable') return decodeQuotedPrintableBytes(rawBody);
-	return latin1ToBytes(rawBody);
+	if (encoding === 'base64') return decodeBase64Safe(rawBody, maxBase64Length(maxBytes));
+	if (rawBody.length > maxBytes * 2) return null;
+	if (encoding === 'quoted-printable') return decodeQuotedPrintableBytes(rawBody, maxBytes);
+	return rawBody.length > maxBytes ? null : latin1ToBytes(rawBody);
 }
 
-function parseMimeEntity(
-	raw: string,
-	state: { attachments: InboundAttachment[]; skipped: number },
-	depth: number
-): void {
-	if (depth > MAX_MIME_DEPTH) return;
+type ParseState = {
+	explicit: InboundAttachment[];
+	inlineImages: InboundAttachment[];
+	skipped: number;
+	partsSeen: number;
+};
+
+/**
+ * Prioritizes explicit attachments (plus PDF/XML parts) over inline images so signature logos
+ * never crowd out real invoices.
+ */
+function finalizeAttachments(
+	explicit: InboundAttachment[],
+	inlineImages: InboundAttachment[],
+	initialSkipped: number
+): { attachments: InboundAttachment[]; skipped: number } {
+	if (explicit.length > 0) {
+		const kept = explicit.slice(0, MAX_INBOUND_ATTACHMENTS);
+		return {
+			attachments: kept,
+			skipped: initialSkipped + (explicit.length - kept.length) + inlineImages.length
+		};
+	}
+	const largeInline = inlineImages.filter(
+		(item) => item.bytes.byteLength >= MIN_INLINE_IMAGE_BYTES
+	);
+	const kept = largeInline.slice(0, MAX_INBOUND_ATTACHMENTS);
+	return {
+		attachments: kept,
+		skipped: initialSkipped + (inlineImages.length - kept.length)
+	};
+}
+
+function isDocumentType(mimeType: string | undefined): boolean {
+	return (
+		mimeType === 'application/pdf' || mimeType === 'application/xml' || mimeType === 'text/xml'
+	);
+}
+
+function parseMimeEntity(raw: string, state: ParseState, depth: number, inRelated: boolean): void {
+	if (depth > MAX_MIME_DEPTH || state.partsSeen >= MAX_MIME_PARTS) return;
+	state.partsSeen += 1;
+
 	const { headers, body } = splitHeaderBody(raw);
 	const contentType = parseHeaderWithParams(headers.get('content-type')?.[0] ?? 'text/plain');
 	const disposition = parseHeaderWithParams(headers.get('content-disposition')?.[0] ?? '');
+	const encoding = headers.get('content-transfer-encoding')?.[0] ?? '7bit';
 
 	if (contentType.value.startsWith('multipart/') && contentType.params.boundary) {
+		const related = inRelated || contentType.value === 'multipart/related';
 		for (const part of splitMultipart(body, contentType.params.boundary)) {
-			parseMimeEntity(part, state, depth + 1);
+			if (state.partsSeen >= MAX_MIME_PARTS) break;
+			parseMimeEntity(part, state, depth + 1, related);
 		}
 		return;
 	}
 
+	if (contentType.value === 'message/rfc822') {
+		const nested = decodeBody(body, encoding, MAX_INBOUND_EMAIL_BYTES);
+		if (nested) parseMimeEntity(bytesToLatin1(nested), state, depth + 1, false);
+		else state.skipped += 1;
+		return;
+	}
+
 	const filename = disposition.params.filename ?? contentType.params.name;
-	const isExplicitAttachment = disposition.value === 'attachment';
+	const resolvedType = resolveAllowedMimeType(contentType.value, filename);
+	const isExplicit = disposition.value === 'attachment' || isDocumentType(resolvedType);
 	const isInline =
-		!isExplicitAttachment && (disposition.value === 'inline' || headers.has('content-id'));
+		!isExplicit && (disposition.value === 'inline' || inRelated || headers.has('content-id'));
 
 	// Skip ordinary message text/HTML bodies unless explicitly attached with a filename.
 	if (
-		!isExplicitAttachment &&
+		!isExplicit &&
 		!filename &&
 		(contentType.value === 'text/plain' || contentType.value === 'text/html')
 	) {
 		return;
 	}
-	if (!isExplicitAttachment && !isInline && !filename) return;
+	if (!isExplicit && !isInline && !filename) return;
 
-	if (state.attachments.length >= MAX_INBOUND_ATTACHMENTS) {
+	const bytes = decodeBody(body, encoding, MAX_INBOUND_ATTACHMENT_BYTES);
+	const validated = validateAttachment(filename, contentType.value, bytes);
+	if (!validated) {
 		state.skipped += 1;
 		return;
 	}
-
-	const encoding = headers.get('content-transfer-encoding')?.[0] ?? '7bit';
-	const bytes = decodeBody(body, encoding);
-	const validated = validateAttachment(filename, contentType.value, bytes, isInline);
-	if (validated) state.attachments.push(validated);
-	else state.skipped += 1;
+	if (isInline && validated.contentType.startsWith('image/')) {
+		state.inlineImages.push(validated);
+	} else {
+		state.explicit.push(validated);
+	}
 }
 
 /**
@@ -475,17 +556,20 @@ export function parseInboundMime(raw: Uint8Array | string): ParsedInboundEmail {
 		typeof raw === 'string' ? bytesToLatin1(new TextEncoder().encode(raw)) : bytesToLatin1(raw);
 	const { headers } = splitHeaderBody(latin1);
 	const recipientHeaders = [
-		...(headers.get('to') ?? []),
 		...(headers.get('delivered-to') ?? []),
-		...(headers.get('x-original-to') ?? [])
+		...(headers.get('x-original-to') ?? []),
+		...(headers.get('to') ?? []),
+		...(headers.get('cc') ?? [])
 	].map(decodeRfc2047);
 
-	const state: { attachments: InboundAttachment[]; skipped: number } = {
-		attachments: [],
-		skipped: 0
-	};
-	parseMimeEntity(latin1, state, 0);
-	return { to: recipientHeaders, attachments: state.attachments, skipped: state.skipped };
+	const state: ParseState = { explicit: [], inlineImages: [], skipped: 0, partsSeen: 0 };
+	parseMimeEntity(latin1, state, 0, false);
+	const { attachments, skipped } = finalizeAttachments(
+		state.explicit,
+		state.inlineImages,
+		state.skipped
+	);
+	return { to: recipientHeaders, attachments, skipped };
 }
 
 /**
@@ -507,35 +591,43 @@ export function parseInboundJsonPayload(input: unknown): ParsedInboundEmail | nu
 	const rawAttachments = record.attachments ?? [];
 	if (!Array.isArray(rawAttachments)) return null;
 
-	const attachments: InboundAttachment[] = [];
-	let skipped = 0;
+	const capped = rawAttachments.slice(0, MAX_JSON_ATTACHMENTS);
+	let initialSkipped = rawAttachments.length - capped.length;
+	const explicit: InboundAttachment[] = [];
+	const inlineImages: InboundAttachment[] = [];
 
-	for (const entry of rawAttachments) {
+	for (const entry of capped) {
 		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-			skipped += 1;
-			continue;
-		}
-		if (attachments.length >= MAX_INBOUND_ATTACHMENTS) {
-			skipped += 1;
+			initialSkipped += 1;
 			continue;
 		}
 		const item = entry as Record<string, unknown>;
 		const contentBase64 = typeof item.contentBase64 === 'string' ? item.contentBase64 : null;
 		if (!contentBase64) {
-			skipped += 1;
+			initialSkipped += 1;
 			continue;
 		}
 		const filename = typeof item.filename === 'string' ? item.filename : undefined;
 		const contentType = typeof item.contentType === 'string' ? item.contentType : undefined;
+		const resolvedType = resolveAllowedMimeType(contentType, filename);
 		const isInline =
-			item.inline === true ||
-			(typeof item.disposition === 'string' && item.disposition.toLowerCase() === 'inline') ||
-			(typeof item.contentId === 'string' && item.contentId.trim().length > 0);
-		const bytes = decodeBase64Safe(contentBase64, MAX_BASE64_COMPACT_LENGTH);
-		const validated = validateAttachment(filename, contentType, bytes, isInline);
-		if (validated) attachments.push(validated);
-		else skipped += 1;
+			!isDocumentType(resolvedType) &&
+			(item.inline === true ||
+				(typeof item.disposition === 'string' && item.disposition.toLowerCase() === 'inline') ||
+				(typeof item.contentId === 'string' && item.contentId.trim().length > 0));
+		const bytes = decodeBase64Safe(contentBase64, maxBase64Length(MAX_INBOUND_ATTACHMENT_BYTES));
+		const validated = validateAttachment(filename, contentType, bytes);
+		if (!validated) {
+			initialSkipped += 1;
+			continue;
+		}
+		if (isInline && validated.contentType.startsWith('image/')) {
+			inlineImages.push(validated);
+		} else {
+			explicit.push(validated);
+		}
 	}
 
+	const { attachments, skipped } = finalizeAttachments(explicit, inlineImages, initialSkipped);
 	return { to, attachments, skipped };
 }

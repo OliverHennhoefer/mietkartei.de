@@ -190,6 +190,28 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace('%theme%', event.locals.theme)
 	});
+	// Count only authentication failures so legitimate relay bursts are never throttled.
+	if (
+		event.url.pathname === '/api/inbound-email' &&
+		event.request.method === 'POST' &&
+		response.status === 401
+	) {
+		const limiter = await getAuthLimiter();
+		if (!(await limiter.limit(`inbound:${event.getClientAddress()}`))) {
+			const limited = new Response(
+				JSON.stringify({
+					error: 'Zu viele fehlgeschlagene Versuche. Bitte warte eine Minute.'
+				}),
+				{ status: 429, headers: { 'content-type': 'application/json' } }
+			);
+			applySecurityHeaders(limited.headers, {
+				https: event.url.protocol === 'https:',
+				signedIn: false
+			});
+			limited.headers.set('X-Robots-Tag', 'noindex, nofollow');
+			return limited;
+		}
+	}
 	applySecurityHeaders(response.headers, {
 		https: event.url.protocol === 'https:',
 		signedIn: Boolean(event.locals.user)

@@ -177,7 +177,12 @@
 	const notices = $derived(!!notice || (home && (data.demo || data.role === 'viewer')));
 	const selfHosted = $derived(!data.hosted && !data.demo);
 	const sections = $derived(
-		settingsSections(data.role, data.billingEnabled, selfHosted, data.inboundEmailEnabled)
+		settingsSections(
+			data.role,
+			data.billingEnabled,
+			selfHosted,
+			!data.demo && data.inboundEmailEnabled
+		)
 	);
 	// A settings page opened by its address renders the dialog itself (see SettingsFrame).
 	const onSettingsPage = $derived(!!settingsSectionOf(page.url.pathname));

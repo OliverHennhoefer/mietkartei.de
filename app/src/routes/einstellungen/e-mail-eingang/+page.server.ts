@@ -1,4 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
+import { DEMO } from '$app/env/private';
 import { parseDocumentCategory } from '#lib/forms/documents.ts';
 import { formId } from '#lib/forms/fields.ts';
 import {
@@ -14,7 +15,7 @@ import { auditContext, requireOwner } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 function owner(locals: App.Locals) {
-	if (!inboundEmailEnabled()) error(404, 'Nicht gefunden.');
+	if (DEMO || !inboundEmailEnabled()) error(404, 'Nicht gefunden.');
 	return requireOwner(locals);
 }
 

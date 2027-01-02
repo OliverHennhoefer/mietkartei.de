@@ -39,7 +39,9 @@ export default {
 		);
 	},
 	async email(message, env, ctx) {
-		if (!env.INBOUND_EMAIL_SECRET) {
+		const secret =
+			typeof env.INBOUND_EMAIL_SECRET === 'string' ? env.INBOUND_EMAIL_SECRET.trim() : '';
+		if (secret.length < 32) {
 			message.setReject('Inbound email is not configured.');
 			return;
 		}
@@ -47,19 +49,15 @@ export default {
 			message.setReject('Email exceeds the maximum size.');
 			return;
 		}
-		const raw = await new Response(message.raw).arrayBuffer();
-		if (raw.byteLength > MAX_INBOUND_EMAIL_BYTES) {
-			message.setReject('Email exceeds the maximum size.');
-			return;
-		}
 		const request = new Request('https://inbound.invalid/api/inbound-email', {
 			method: 'POST',
 			headers: {
-				authorization: `Bearer ${env.INBOUND_EMAIL_SECRET}`,
+				authorization: `Bearer ${secret}`,
 				'content-type': 'message/rfc822',
 				'x-inbound-email-to': message.to
 			},
-			body: raw
+			body: message.raw,
+			duplex: 'half'
 		});
 		const response = await app.fetch(request, env, ctx);
 		if (!response.ok) {

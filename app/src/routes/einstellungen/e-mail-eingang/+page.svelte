@@ -17,6 +17,11 @@
 	const createdAddress = $derived(form && 'address' in form ? form.address : undefined);
 	const displayValue = $derived(createdAddress ?? createdToken);
 
+	$effect(() => {
+		void displayValue;
+		copyState = 'ready';
+	});
+
 	async function copyValue() {
 		if (!displayValue) return;
 		try {
@@ -33,13 +38,14 @@
 <svelte:head><title>E-Mail-Eingang | mietkartei</title></svelte:head>
 <PageHeader title="E-Mail-Eingang" />
 
-<Alert tone="info">
-	<p>
+<Alert tone="info" role="note">
+	<p class="note-paragraph">
 		Leite Rechnungen, Versorgungsabrechnungen und WEG-Unterlagen als E-Mail an deine geheime
-		Eingangsadresse weiter. mietkartei speichert gültige Anhänge (PDF, JPG, PNG, WebP und XML bis
-		10&nbsp;MB, höchstens 10 je E-Mail) und ignoriert kleine Signaturbilder unter 4&nbsp;KB.
+		Eingangsadresse weiter. mietkartei speichert gültige Anhänge (PDF, JPG, PNG und WebP bis
+		10&nbsp;MB, XML bis 2&nbsp;MB, höchstens 10 je E-Mail) sowie weitergeleitete E-Mails (.eml).
+		Eingebettete Signaturbilder werden automatisch ignoriert.
 	</p>
-	<p>
+	<p class="note-paragraph">
 		Der Text der E-Mail wird aus Datenschutzgründen weder gespeichert noch protokolliert. Ohne
 		Standardobjekt landen neue Dateien im <a href="/dokumente?unassigned=1">Posteingang</a> und im
 		<a href="/betriebskosten/belege/eingang">Belegeingang</a>.
@@ -63,10 +69,14 @@
 			{#if createdAddress}
 				Leite Belege an diese Adresse weiter. Sie wird nur jetzt vollständig angezeigt.
 			{:else}
-				Es ist keine <code>INBOUND_EMAIL_DOMAIN</code> hinterlegt. Verwende dieses Token im
-				Empfängerteil (z.&nbsp;B. <code>belege+{createdToken}@deine-domain.de</code>) beim
-				Weiterleiten an <code>/api/inbound-email</code>. Es wird nur jetzt angezeigt.
+				Es ist keine Empfangsdomain hinterlegt. Verwende dieses Token im Empfängerteil (z.&nbsp;B.
+				<code>belege+{createdToken}@deine-domain.de</code>) beim Weiterleiten an
+				<code>/api/inbound-email</code>. Es wird nur jetzt angezeigt.
 			{/if}
+		</p>
+		<p class="muted">
+			Jede Person, die diese Adresse kennt, kann Dateien in dein Konto senden (kein Absenderfilter).
+			Gib sie nicht weiter; erstelle bei Bedarf eine neue Adresse.
 		</p>
 		<div class="copy-row">
 			<input
@@ -94,6 +104,18 @@
 		<p>
 			Eingangsadresse aktiv seit dem <strong>{formatDate(dayOf(data.inbox.createdAt))}</strong>.
 		</p>
+		{#if data.domain}
+			<p>
+				Adresse: <code class="mono">belege+••••••@{data.domain}</code>
+			</p>
+		{:else}
+			<p class="muted">
+				Noch keine Empfangsdomain hinterlegt.
+				<a href="https://docs.mietkartei.de/selbst-hosten/#e-mail-belegeingang"
+					>Anleitung für Selbsthoster</a
+				>
+			</p>
+		{/if}
 		<p>
 			Empfangene Dateien: <strong>{data.inbox.receivedCount}</strong>
 			{#if data.inbox.lastReceivedAt}
@@ -105,7 +127,14 @@
 	</section>
 
 	<h2>Standardzuordnung</h2>
-	<form method="POST" action="?/defaults" class="card form" {@attach enhance()}>
+	<form
+		method="POST"
+		action="?/defaults"
+		class="card form"
+		{@attach enhance(() => async ({ update }) => {
+			await update({ reset: false });
+		})}
+	>
 		<Field
 			label="Standardobjekt (optional)"
 			hint="Leer lassen, damit neue Belege zunächst im Posteingang und im Belegeingang landen."
@@ -129,7 +158,7 @@
 	<p>Es ist noch keine E-Mail-Eingangsadresse eingerichtet.</p>
 {/if}
 
-<div class="form-actions">
+<div class="form-actions inbox-actions">
 	{#if data.inbox}
 		<ConfirmButton
 			action="?/create"
@@ -150,6 +179,10 @@
 </div>
 
 <style>
+	:global(.alert) .note-paragraph + .note-paragraph {
+		margin-top: 0.5rem;
+	}
+
 	.copy-row {
 		display: flex;
 		gap: 0.5rem;
@@ -170,7 +203,15 @@
 		margin-bottom: 1rem;
 	}
 
+	.status {
+		margin-bottom: 1rem;
+	}
+
 	.status p {
 		margin: 0.25rem 0;
+	}
+
+	.inbox-actions {
+		margin-top: 1.25rem;
 	}
 </style>
