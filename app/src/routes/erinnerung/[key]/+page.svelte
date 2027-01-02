@@ -15,9 +15,15 @@
 <section class="card">
 	<h2>{data.entry.title}</h2>
 	<p>
-		{data.entry.kind === 'task' || data.entry.kind === 'arrears' ? 'Fällig' : 'Frist'} am {formatDate(
-			data.entry.date
-		)}{data.entry.overdue ? ', überfällig' : ''}
+		{#if data.entry.kind === 'bank_sync' && data.entry.key.startsWith('bank-sync-error-')}
+			Ohne erfolgreichen Abruf seit dem {formatDate(data.entry.date)}
+		{:else if data.entry.kind === 'bank_sync'}
+			Freigabe {data.entry.overdue ? 'abgelaufen am' : 'gültig bis'} {formatDate(data.entry.date)}
+		{:else}
+			{data.entry.kind === 'task' || data.entry.kind === 'arrears' ? 'Fällig' : 'Frist'} am {formatDate(
+				data.entry.date
+			)}{data.entry.overdue ? ', überfällig' : ''}
+		{/if}
 	</p>
 	{#if data.entry.description}<p class="muted">{data.entry.description}</p>{/if}
 	<p><a href={data.entry.href}>Öffnen</a></p>

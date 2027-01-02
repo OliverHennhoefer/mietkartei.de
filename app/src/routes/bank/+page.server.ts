@@ -37,7 +37,7 @@ import { scopeOptions } from '#lib/server/expenses.ts';
 import { serviceProviderOptions } from '#lib/server/service-providers.ts';
 import { listLeases } from '#lib/server/leases.ts';
 import { today } from '#lib/dates.ts';
-import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Umsätze: the review list. A fixed number of queries whatever the page shows: the bank
@@ -57,7 +57,8 @@ function statusOf(value: string | null): StatusFilter {
 }
 
 export const load: PageServerLoad = async ({ locals, url, request, getClientAddress }) => {
-	const accountId = requireAccount(locals);
+	const user = requireUser(locals);
+	const { accountId } = user;
 	// ?umsatz= shows the one transaction a payment or deposit movement links to, whatever its
 	// status, so its assignment can be undone without searching the list.
 	const transactionId = url.searchParams.get('umsatz') || null;
@@ -66,7 +67,8 @@ export const load: PageServerLoad = async ({ locals, url, request, getClientAddr
 	// The Bankabruf fetches what is new before the list is read, at most every six hours.
 	if (!(await apiReadOnly(locals.db, accountId))) {
 		await syncDue(locals.db, auditContext(locals), new Date(), {
-			psuHeaders: interactivePsuHeaders({ getClientAddress, request })
+			psuHeaders:
+				user.role === 'owner' ? interactivePsuHeaders({ getClientAddress, request }) : undefined
 		});
 	}
 

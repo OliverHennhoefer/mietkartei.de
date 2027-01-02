@@ -122,66 +122,103 @@ Kontrolliere vor dem Jahresabschluss **Nicht im Stapel**. Bereits früher import
 
 Wo der Bankabruf eingerichtet ist, musst du keine Kontoauszüge mehr herunterladen. Unter **Bank → Konten** klickst du beim Konto auf **Einrichten**, wählst bei Bedarf **Kontotyp** (**Privatkonto** oder **Geschäftskonto**) und **Land** (unterstützte Länder des Europäischen Wirtschaftsraums, vorbelegt anhand der IBAN, sonst Deutschland) und klickst **Banken anzeigen**. Danach wählst du deine Bank und gibst den Zugriff dort frei, mit derselben Anmeldung und TAN wie im Online-Banking. Den Abruf übernimmt der lizenzierte Kontoinformationsdienst [Enable Banking](https://enablebanking.com). mietkartei liest nur die gebuchten Umsätze, Überweisungen sind damit nicht möglich.
 
-Gibt deine Bank in derselben Freigabe mehrere deiner Konten frei, verknüpft mietkartei auch andere bereits angelegte Bankverbindungen mit passender IBAN in einem Schritt, sofern dort noch kein aktiver Abruf läuft oder dieselbe Bank erneuert wird.
+Gibt deine Bank in derselben Freigabe mehrere deiner Konten frei und aktivierst du die Option **Weitere Konten derselben Bank mit passender IBAN automatisch mitverknüpfen**, verknüpft mietkartei auch diese bestehenden Bankverbindungen in einem Schritt, sofern dort noch kein aktiver Abruf läuft oder dieselbe Bank erneuert wird.
 
-Danach holt mietkartei neue Umsätze, sobald du **Bank → Umsätze** öffnest, höchstens alle sechs Stunden. Bei interaktiven Abrufen über die Oberfläche leitet mietkartei die Anfrage als nutzerausgelöst weiter, um strenge PSD2-Tageslimits bei deutschen Banken zu schonen. Für einen sofortigen Abruf öffnest du unter **Bank → Konten** den Status **Aktiv bis …** oder **Abruf fehlgeschlagen** und klickst auf **Jetzt abrufen**. Beim ersten Abruf kommen die letzten 90 Tage. Die Umsätze durchlaufen denselben Import wie eine Datei: Duplikate werden übersprungen, und bestätigte Regeln ordnen gleich zu.
+Danach holt mietkartei neue Umsätze, sobald du **Bank → Umsätze** öffnest, höchstens alle sechs Stunden. Bei interaktiven Abrufen durch den Kontoinhaber leitet mietkartei eine öffentliche IP-Adresse (und den Browser-User-Agent) weiter, um strenge PSD2-Tageslimits bei deutschen Banken zu schonen; lehnt eine Bank diese Header mit HTTP 422 ab, wird der Abruf einmal ohne sie wiederholt. Für einen sofortigen Abruf öffnest du unter **Bank → Konten** den Status **Aktiv bis …** oder **Abruf fehlgeschlagen** und klickst auf **Jetzt abrufen**. Beim ersten Abruf kommen die letzten 90 Tage. Die Umsätze durchlaufen denselben Import wie eine Datei: Duplikate werden übersprungen, und bestätigte Regeln ordnen gleich zu.
 
-Die Freigabe gilt je nach Bank 90 bis 180 Tage, danach erneuerst du sie mit **Erneuern**. Läuft eine Freigabe in den nächsten 14 Tagen ab, ist sie abgelaufen oder schlägt der letzte Abruf fehl, erinnert mietkartei den Kontoinhaber unter **Aufgaben**, **Fristen** und – bei eingeschalteten Benachrichtigungen – per Hinweis (7 Tage und 3 Tage vor Ablauf, bei Ablauf sowie bei Abruffehlern) mit direktem Link zu **Bank → Konten**. Mitverwalter und Leser sehen diese Bankhinweise nicht. **Beenden** widerruft den Zugriff, die abgerufenen Umsätze bleiben. Gibt es für weitere Konten noch dieselbe aktive Freigabe, bleibt sie für die übrigen Konten bestehen.
+Die Freigabe gilt je nach Bank 90 bis 180 Tage, danach erneuerst du sie mit **Erneuern**. Abruffehler erscheinen sofort unter **Bank → Konten**. Läuft eine Freigabe in den nächsten 14 Tagen ab, ist sie abgelaufen oder schlägt der Abruf seit mindestens 24 Stunden fehl, erinnert mietkartei den Kontoinhaber unter **Aufgaben**, **Fristen** und – bei eingeschalteten Benachrichtigungen – per Hinweis (7 Tage und 3 Tage vor Ablauf, bei Ablauf sowie bei anhaltenden Abruffehlern) mit direktem Link zu **Bank → Konten**. Mitverwalter und Leser sehen diese Bankhinweise nicht. **Beenden** widerruft den Zugriff, die abgerufenen Umsätze bleiben. Gibt es für weitere Konten noch dieselbe aktive Freigabe, bleibt sie für die übrigen Konten bestehen.
 
 Auf app.mietkartei.de gibt es den Bankabruf vorerst nicht für Abo-Konten, dort lädst du Kontoauszüge als Datei hoch. Wer mietkartei selbst betreibt, braucht dafür eine eigene Anwendung bei Enable Banking, siehe [Selbst hosten](../selbst-hosten.md).
 
 ## Automatischer Import aus MoneyMoney, Hibiscus oder FinTS
 
-Wenn du deinen Kontoauszug lieber über ein lokales Banking-Programm wie **MoneyMoney**, **Hibiscus (Jameica)** oder ein eigenes **FinTS/HBCI**-Skript abholst, kannst du exportierte camt.053- (XML oder ZIP) oder CSV-Dateien automatisiert an die REST-API von mietkartei senden.
+Wenn du deinen Kontoauszug lieber über ein lokales Banking-Programm wie **MoneyMoney**, **Hibiscus (Jameica)** oder ein eigenes **FinTS/HBCI**-Skript abholst, kannst du exportierte **camt.053**- (XML oder ZIP) oder CSV-Dateien automatisiert an die REST-API von mietkartei senden.
 
 Dafür brauchst du als Kontoinhaber:
 
 1. Unter **Einstellungen → KI-Assistenten** einen API-Schlüssel mit dem Profil **Lesen und Konto verwalten** (`manage`).
 2. Die `id` der gewünschten Bankverbindung aus `GET /api/v1/bank-accounts`.
-3. Einen Export deines Banking-Programms als camt.053 (empfohlen) oder CSV (höchstens 2 MB und 10.000 Zeilen).
+3. Einen Export deines Banking-Programms als **camt.053** (für MoneyMoney und Hibiscus dringend empfohlen) oder CSV (höchstens 2 MB und 10.000 Zeilen).
+
+!!! tip "CSV-Exporte aus MoneyMoney und Hibiscus"
+
+    Nutze möglichst **camt.053 (XML)**, da dieses Format ohne Spaltenzuordnung auskommt. Bei generischen CSV-Exporten aus MoneyMoney oder Hibiscus meldet die Vorschau sonst `mappingError`; dann musst du beim Vorschau- und Import-Aufruf die Spaltennamen explizit mit `--form-string` angeben (etwa `--form-string "bookingDate=…" --form-string "amount=…" --form-string "counterpartIban=…"`).
 
 Der Import läuft in zwei Schritten, genau wie in der Oberfläche und beim [MCP-Import](ki-assistenten.md#kontoauszuge-prufen-und-importieren): Zuerst lädst du die Datei an `POST /api/v1/bank-accounts/{id}/imports/preview` hoch und erhältst eine `previewVersion` sowie die Zählwerte (`new`, `rules`, `duplicates`, `invalid`). Gibt es neue Umsätze (`new + rules > 0`), bestätigst du den Import mit derselben Datei, derselben `previewVersion` und `confirm=true` an `POST /api/v1/bank-accounts/{id}/imports`. Weil mietkartei jeden Umsatz anhand eines Fingerabdrucks wiedererkennt, kannst du denselben oder einen überlappenden Export beliebig oft schicken – Duplikate werden übersprungen.
 
-!!! tip "Bestätigte Regeln vorab prüfen"
-
-    Prüfe den Export einmal manuell in der Vorschau von mietkartei, bevor du ein Skript unbeaufsichtigt laufen lässt – insbesondere bei generischen CSV-Dateien ohne automatische Spaltenerkennung und bei aktiven Zuordnungsregeln (`rules`).
-
-Das folgende Beispielskript braucht `curl` und `jq` und lädt alle Exportdateien eines Ordners idempotent hoch:
+Das folgende Beispielskript braucht `curl` und `jq`, liest `MIETKARTEI_KEY` aus der Umgebung (übergibt ihn per `curl -K -` über stdin, damit er nicht in `ps aux` auftaucht; alternativ in einer Datei mit `chmod 600`), kopiert Dateien mit Kommas oder Semikolons im Namen sicher in einen temporären Ordner, prüft HTTP-Status je Datei und meldet ungültige Zeilen (`invalid > 0`):
 
 ```sh
 #!/bin/sh
 set -eu
-MIETKARTEI=https://app.mietkartei.de
-MIETKARTEI_KEY=mk_…        # Einstellungen → KI-Assistenten, Profil „manage“
-BANK_ACCOUNT_ID=…          # id aus GET /api/v1/bank-accounts
-EXPORT_DIR=/pfad/zu/exporten
+MIETKARTEI="${MIETKARTEI:-https://app.mietkartei.de}"
+: "${MIETKARTEI_KEY:?MIETKARTEI_KEY muss gesetzt sein (Einstellungen → KI-Assistenten, Profil manage)}"
+: "${BANK_ACCOUNT_ID:?BANK_ACCOUNT_ID muss gesetzt sein (id aus GET /api/v1/bank-accounts)}"
+EXPORT_DIR="${EXPORT_DIR:-/pfad/zu/exporten}"
 
-for file in "$EXPORT_DIR"/*.xml "$EXPORT_DIR"/*.zip "$EXPORT_DIR"/*.csv; do
+TMP_DIR=$(mktemp -d)
+RESP=$(mktemp)
+trap 'rm -rf "$TMP_DIR" "$RESP"' EXIT
+
+curl_auth() {
+  printf 'header = "Authorization: Bearer %s"\n' "$MIETKARTEI_KEY" | curl -sS -K - "$@"
+}
+
+for file in "$EXPORT_DIR"/*; do
   [ -f "$file" ] || continue
-  preview=$(curl -sf \
-    -H "Authorization: Bearer $MIETKARTEI_KEY" \
-    -F "file=@$file" \
-    "$MIETKARTEI/api/v1/bank-accounts/$BANK_ACCOUNT_ID/imports/preview")
+  lower=$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')
+  case "$lower" in
+    *.xml) ext=xml ;;
+    *.zip) ext=zip ;;
+    *.csv) ext=csv ;;
+    *) continue ;;
+  esac
 
-  mapping_error=$(printf '%s\n' "$preview" | jq -r '.data.mappingError // empty')
+  # Sicherer Dateiname ohne Kommas oder Semikolons für curl -F.
+  staged="$TMP_DIR/export.$ext"
+  cp -- "$file" "$staged"
+
+  code=$(curl_auth -o "$RESP" -w '%{http_code}' \
+    --form "file=@$staged" \
+    "$MIETKARTEI/api/v1/bank-accounts/$BANK_ACCOUNT_ID/imports/preview") || {
+    echo "$file: Vorschau fehlgeschlagen (Netzwerkfehler), übersprungen." >&2
+    continue
+  }
+  if [ "$code" != 200 ]; then
+    echo "$file: Vorschau abgelehnt (HTTP $code), übersprungen." >&2
+    continue
+  fi
+
+  mapping_error=$(jq -r '.data.mappingError // empty' "$RESP")
   if [ -n "$mapping_error" ]; then
     echo "$file: Spaltenzuordnung fehlt ($mapping_error), übersprungen." >&2
     continue
   fi
 
-  pending=$(printf '%s\n' "$preview" | jq -r '(.data.counts.new // 0) + (.data.counts.rules // 0)')
+  invalid=$(jq -r '.data.counts.invalid // 0' "$RESP")
+  if [ "$invalid" -gt 0 ]; then
+    echo "$file: Hinweis – $invalid ungültige Zeile(n) werden übersprungen." >&2
+  fi
+
+  pending=$(jq -r '(.data.counts.new // 0) + (.data.counts.rules // 0)' "$RESP")
   if [ "$pending" -eq 0 ]; then
     echo "$file: keine neuen Umsätze."
     continue
   fi
 
-  version=$(printf '%s\n' "$preview" | jq -r '.data.previewVersion')
-  curl -sf \
-    -H "Authorization: Bearer $MIETKARTEI_KEY" \
-    -F "file=@$file" \
-    -F "previewVersion=$version" \
-    -F "confirm=true" \
-    "$MIETKARTEI/api/v1/bank-accounts/$BANK_ACCOUNT_ID/imports" >/dev/null
+  version=$(jq -r '.data.previewVersion' "$RESP")
+  code=$(curl_auth -o "$RESP" -w '%{http_code}' \
+    --form "file=@$staged" \
+    --form-string "previewVersion=$version" \
+    --form-string "confirm=true" \
+    "$MIETKARTEI/api/v1/bank-accounts/$BANK_ACCOUNT_ID/imports") || {
+    echo "$file: Import fehlgeschlagen (Netzwerkfehler), übersprungen." >&2
+    continue
+  }
+  if [ "$code" != 200 ]; then
+    echo "$file: Import abgelehnt (HTTP $code), übersprungen." >&2
+    continue
+  fi
   echo "$file: $pending neue Umsätze importiert."
 done
 ```

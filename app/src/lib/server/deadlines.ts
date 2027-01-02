@@ -919,9 +919,10 @@ export type BankSyncDeadline = {
 export async function listBankSyncDeadlines(
 	db: Database,
 	accountId: string,
-	today: IsoDate = todayInBerlin()
+	today: IsoDate = todayInBerlin(),
+	now: Date = new Date()
 ): Promise<BankSyncDeadline[]> {
-	const alerts = await listBankSyncAlerts(db, accountId, today);
+	const alerts = await listBankSyncAlerts(db, accountId, today, now);
 	return alerts.map((alert) => ({
 		kind: 'bank_sync',
 		reason: alert.reason,

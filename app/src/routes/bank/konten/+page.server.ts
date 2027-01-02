@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { dayOf } from '#lib/dates.ts';
+import { dayOf, daysBetween } from '#lib/dates.ts';
 import { parseBankAccount, parseBankDetails, type BankAccountInput } from '#lib/forms/bank.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
 import {
@@ -9,10 +9,12 @@ import {
 	updateBankDetails
 } from '#lib/server/bank/accounts.ts';
 import {
+	BANK_CONSENT_ALERT_DAYS,
 	bankSyncOffered,
 	connectionActive,
 	deleteUnusedSession,
 	endConnection,
+	formatBankSyncError,
 	interactivePsuHeaders,
 	listConnections,
 	syncConnection
@@ -42,20 +44,29 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		offered ? listConnections(locals.db, user.accountId) : []
 	]);
 	const now = new Date();
+	const today = dayOf(now);
 	// The Bankabruf of each bank account, by its id; only while the account gets it.
 	const sync = offered
 		? Object.fromEntries(
-				connections.map((connection) => [
-					connection.bankAccountId,
-					{
-						bank: connection.aspspName,
-						active: connectionActive(connection, now),
-						pending: !connection.sessionId,
-						validUntil: connection.validUntil ? dayOf(connection.validUntil) : null,
-						lastSyncedAt: connection.lastSyncedAt?.toISOString() ?? null,
-						lastError: connection.lastError
-					}
-				])
+				connections.map((connection) => {
+					const active = connectionActive(connection, now);
+					const validUntil = connection.validUntil ? dayOf(connection.validUntil) : null;
+					const expiringSoon = Boolean(
+						active && validUntil && daysBetween(today, validUntil) <= BANK_CONSENT_ALERT_DAYS
+					);
+					return [
+						connection.bankAccountId,
+						{
+							bank: connection.aspspName,
+							active,
+							pending: !connection.sessionId,
+							expiringSoon,
+							validUntil,
+							lastSyncedAt: connection.lastSyncedAt?.toISOString() ?? null,
+							lastError: connection.lastError ? formatBankSyncError(connection.lastError) : null
+						}
+					];
+				})
 			)
 		: null;
 	return { ownerOnly: false, bankAccounts, sync, query };
@@ -143,7 +154,7 @@ export const actions: Actions = {
 				force: true,
 				psuHeaders: interactivePsuHeaders({ getClientAddress, request })
 			});
-			return { synced: result ?? { imported: 0, assigned: 0 } };
+			return { synced: result ?? { imported: 0, assigned: 0, invalid: 0 } };
 		} catch {
 			return fail(502, {
 				message:

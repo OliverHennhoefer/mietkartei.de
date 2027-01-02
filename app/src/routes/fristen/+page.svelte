@@ -10,7 +10,82 @@
 
 	/** Highlight overdue deadlines and those coming up in the next two weeks. */
 	const soon = (date: string) => daysBetween(data.today, date) <= 14;
+	const overdueBankAlerts = $derived(data.bankAlerts.filter((alert) => alert.overdue));
+	const upcomingBankAlerts = $derived(data.bankAlerts.filter((alert) => !alert.overdue));
+	const overdueDeadlines = $derived(data.deadlines.filter((deadline) => deadline.overdue));
+	const upcomingDeadlines = $derived(data.deadlines.filter((deadline) => !deadline.overdue));
 </script>
+
+{#snippet bankAlertRow(alert: PageProps['data']['bankAlerts'][number])}
+	<li class="card deadline soon">
+		<span class="leaf" aria-hidden="true">
+			<span class="month">{monthFormat.format(utc(alert.date)).replace('.', '')}</span>
+			<span class="day">{Number(alert.date.slice(8))}</span>
+		</span>
+		<div class="body">
+			<a href={alert.href}><strong>{alert.title}</strong></a>
+			<span class="muted small">{alert.detail}</span>
+		</div>
+		<span class="due">
+			<span class={['relative', { overdue: alert.overdue }]}>
+				{dueIn(data.today, alert.date, alert.overdue)}
+			</span>
+			<span class="muted">{formatDate(alert.date)}</span>
+		</span>
+	</li>
+{/snippet}
+
+{#snippet deadlineRow(deadline: PageProps['data']['deadlines'][number])}
+	<li class={['card deadline', { soon: soon(deadline.date) }]}>
+		<span class="leaf" aria-hidden="true">
+			<span class="month">{monthFormat.format(utc(deadline.date)).replace('.', '')}</span>
+			<span class="day">{Number(deadline.date.slice(8))}</span>
+		</span>
+		<div class="body">
+			<a href={deadline.href}><strong>{deadline.title}</strong></a>
+			{#if deadline.detail}<span class="muted small">{deadline.detail}</span>{/if}
+			{#if deadline.note}<span class="small">{deadline.note}</span>{/if}
+			{#if data.role !== 'viewer'}
+				<details>
+					<summary>Erinnerung bearbeiten</summary>
+					<form method="POST" action={data.hidden ? '?ausgeblendet&/save' : '?/save'} use:enhance>
+						<input type="hidden" name="occurrence" value={deadline.occurrence} />
+						<p class="muted small">
+							Termin und Sichtbarkeit gelten für alle Zugänge, auch im Kalender und in Hinweisen.
+							Die Notiz bleibt hier unter Fristen. Der ursprüngliche Termin am {formatDate(
+								deadline.originalDate ?? deadline.date
+							)} bleibt bestehen.
+						</p>
+						<label
+							>Später erinnern am (optional)
+							<input
+								type="date"
+								name="remindOn"
+								min={addDays(deadline.originalDate ?? deadline.date, 1)}
+								defaultValue={deadline.originalDate ? deadline.date : ''}
+							/>
+						</label>
+						<label
+							>Notiz (optional)
+							<textarea name="note" maxlength="500" rows="2" defaultValue={deadline.note ?? ''}
+							></textarea>
+						</label>
+						<label
+							><input type="checkbox" name="hidden" defaultChecked={deadline.hidden ?? false} /> Ausblenden</label
+						>
+						<button type="submit" class="small">Speichern</button>
+					</form>
+				</details>
+			{/if}
+		</div>
+		<span class="due">
+			<span class={['relative', { overdue: deadline.overdue }]}>
+				{dueIn(data.today, deadline.date, deadline.overdue)}
+			</span>
+			<span class="muted">{formatDate(deadline.date)}</span>
+		</span>
+	</li>
+{/snippet}
 
 <h2 class="visually-hidden">Fristen</h2>
 
@@ -46,78 +121,17 @@
 	</p>
 {:else}
 	<ul class="deadlines" aria-label="Fristen">
-		{#each data.bankAlerts as alert (`${alert.reason}:${alert.bankAccountId}`)}
-			<li class="card deadline soon">
-				<span class="leaf" aria-hidden="true">
-					<span class="month">{monthFormat.format(utc(alert.date)).replace('.', '')}</span>
-					<span class="day">{Number(alert.date.slice(8))}</span>
-				</span>
-				<div class="body">
-					<a href={alert.href}><strong>{alert.title}</strong></a>
-					<span class="muted small">{alert.detail}</span>
-				</div>
-				<span class="due">
-					<span class={['relative', { overdue: alert.overdue }]}>
-						{dueIn(data.today, alert.date, alert.overdue)}
-					</span>
-					<span class="muted">{formatDate(alert.date)}</span>
-				</span>
-			</li>
+		{#each overdueBankAlerts as alert (`${alert.reason}:${alert.bankAccountId}`)}
+			{@render bankAlertRow(alert)}
 		{/each}
-		{#each data.deadlines as deadline (deadline.occurrence)}
-			<li class={['card deadline', { soon: soon(deadline.date) }]}>
-				<span class="leaf" aria-hidden="true">
-					<span class="month">{monthFormat.format(utc(deadline.date)).replace('.', '')}</span>
-					<span class="day">{Number(deadline.date.slice(8))}</span>
-				</span>
-				<div class="body">
-					<a href={deadline.href}><strong>{deadline.title}</strong></a>
-					{#if deadline.detail}<span class="muted small">{deadline.detail}</span>{/if}
-					{#if deadline.note}<span class="small">{deadline.note}</span>{/if}
-					{#if data.role !== 'viewer'}
-						<details>
-							<summary>Erinnerung bearbeiten</summary>
-							<form
-								method="POST"
-								action={data.hidden ? '?ausgeblendet&/save' : '?/save'}
-								use:enhance
-							>
-								<input type="hidden" name="occurrence" value={deadline.occurrence} />
-								<p class="muted small">
-									Termin und Sichtbarkeit gelten für alle Zugänge, auch im Kalender und in
-									Hinweisen. Die Notiz bleibt hier unter Fristen. Der ursprüngliche Termin am {formatDate(
-										deadline.originalDate ?? deadline.date
-									)} bleibt bestehen.
-								</p>
-								<label
-									>Später erinnern am (optional)
-									<input
-										type="date"
-										name="remindOn"
-										min={addDays(deadline.originalDate ?? deadline.date, 1)}
-										defaultValue={deadline.originalDate ? deadline.date : ''}
-									/>
-								</label>
-								<label
-									>Notiz (optional)
-									<textarea name="note" maxlength="500" rows="2" defaultValue={deadline.note ?? ''}
-									></textarea>
-								</label>
-								<label
-									><input type="checkbox" name="hidden" defaultChecked={deadline.hidden ?? false} /> Ausblenden</label
-								>
-								<button type="submit" class="small">Speichern</button>
-							</form>
-						</details>
-					{/if}
-				</div>
-				<span class="due">
-					<span class={['relative', { overdue: deadline.overdue }]}>
-						{dueIn(data.today, deadline.date, deadline.overdue)}
-					</span>
-					<span class="muted">{formatDate(deadline.date)}</span>
-				</span>
-			</li>
+		{#each overdueDeadlines as deadline (deadline.occurrence)}
+			{@render deadlineRow(deadline)}
+		{/each}
+		{#each upcomingBankAlerts as alert (`${alert.reason}:${alert.bankAccountId}`)}
+			{@render bankAlertRow(alert)}
+		{/each}
+		{#each upcomingDeadlines as deadline (deadline.occurrence)}
+			{@render deadlineRow(deadline)}
 		{/each}
 	</ul>
 {/if}

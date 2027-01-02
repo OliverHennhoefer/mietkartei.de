@@ -3,6 +3,7 @@ import { createBankAccount } from '#lib/server/bank/accounts.ts';
 import { listConnections } from '#lib/server/bank/sync.ts';
 import type { Database } from '#lib/server/db/index.ts';
 import { contextA, managerA, outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
+import { load as loadBank } from './+page.server';
 import { load as loadCallback } from './abruf/+page.server';
 import { actions as accountActions, load as loadAccounts } from './konten/+page.server';
 import { actions as startActions, load as loadStart } from './konten/[id]/abruf/+page.server';
@@ -230,7 +231,7 @@ describe('bank/konten Bankabruf', () => {
 		});
 		await connect();
 		expect(await run(accountActions.sync, { form: { id: bankAccountId } })).toEqual({
-			data: { synced: { imported: 0, assigned: 0 } }
+			data: { synced: { imported: 0, assigned: 0, invalid: 0 } }
 		});
 		answers['GET /accounts/acc-1/transactions'] = () => ({ status: 503, body: {} });
 		expect(await run(accountActions.sync, { form: { id: bankAccountId } })).toMatchObject({
@@ -368,7 +369,7 @@ describe('bank/konten Bankabruf', () => {
 		});
 	});
 
-	it('syncs all linked accounts on callback, passes verknuepft, forwards client IP and preserves shared sessions on delete', async () => {
+	it('syncs all opted-in linked accounts on callback, passes verknuepft, forwards client IP and preserves shared sessions on delete', async () => {
 		const second = await createBankAccount(db, contextA, {
 			name: 'Rücklagen',
 			iban: 'DE89370400440532013000',
@@ -402,14 +403,23 @@ describe('bank/konten Bankabruf', () => {
 			})
 		);
 
-		await run(startActions.start, { params: { id: bankAccountId }, form: { bank: 'Testbank' } });
+		const jar = new Map<string, string>();
+		await run(startActions.start, {
+			params: { id: bankAccountId },
+			form: { bank: 'Testbank', linkMultiple: 'on' },
+			cookies: jar
+		});
+		expect(jar.get('bank_sync_pending')).toEqual(expect.any(String));
 		const [pending] = await listConnections(db, 'a');
+		expect(pending.state).toMatch(/^multi:/);
 		expect(
 			await run(loadCallback, {
 				url: `/bank/abruf?state=${pending.state}&code=code-1`,
-				clientAddress: '203.0.113.42'
+				clientAddress: '203.0.113.42',
+				cookies: jar
 			})
 		).toEqual({ redirect: '/bank/konten?abruf=ok&verknuepft=2' });
+		expect(jar.has('bank_sync_pending')).toBe(false);
 		expect(calls).toContain('GET /accounts/acc-1/transactions');
 		expect(calls).toContain('GET /accounts/acc-2/transactions');
 		expect(seenHeaders.some((h) => h['psu-ip-address'] === '203.0.113.42')).toBe(true);
@@ -432,5 +442,158 @@ describe('bank/konten Bankabruf', () => {
 			redirect: '/bank/konten'
 		});
 		expect(calls).toContain('DELETE /sessions/shared-1');
+	});
+
+	it('handles partial and primary sync failures on callback and ignores malformed pending cookies', async () => {
+		const second = await createBankAccount(db, contextA, {
+			name: 'Rücklagen',
+			iban: 'DE89370400440532013000',
+			bic: null,
+			holder: 'Oliver'
+		});
+		if (!second.ok) throw new Error('setup failed');
+		answers['POST /sessions'] = () => ({
+			body: {
+				session_id: 'shared-2',
+				accounts: [
+					{ uid: 'acc-1', account_id: { iban: IBAN } },
+					{ uid: 'acc-2', account_id: { iban: 'DE89370400440532013000' } }
+				]
+			}
+		});
+		answers['GET /accounts/acc-2/transactions'] = () => ({ status: 503, body: {} });
+		const jar = new Map<string, string>();
+		await run(startActions.start, {
+			params: { id: bankAccountId },
+			form: { bank: 'Testbank', linkMultiple: 'true' },
+			cookies: jar
+		});
+		const [pending] = await listConnections(db, 'a');
+		jar.set('bank_sync_pending', '{not-json');
+		expect(
+			await run(loadCallback, {
+				url: `/bank/abruf?state=${pending.state}&code=code-1`,
+				cookies: jar
+			})
+		).toEqual({ redirect: '/bank/konten?abruf=teilweise&verknuepft=2' });
+		expect(jar.has('bank_sync_pending')).toBe(false);
+
+		// Primary failure returns abruf=fehler and mismatched/invalid pending cookie fields fall back cleanly.
+		answers['GET /accounts/acc-1/transactions'] = () => ({ status: 503, body: {} });
+		await run(startActions.start, {
+			params: { id: bankAccountId },
+			form: { bank: 'Testbank' }
+		});
+		const [primaryPending] = (await listConnections(db, 'a')).filter(
+			(row) => row.bankAccountId === bankAccountId
+		);
+		jar.set(
+			'bank_sync_pending',
+			JSON.stringify({ state: 'other', aspspName: 'Wrong', validUntil: 'bad' })
+		);
+		expect(
+			await run(loadCallback, {
+				url: `/bank/abruf?state=${primaryPending.state}&code=code-2`,
+				cookies: jar
+			})
+		).toEqual({ redirect: '/bank/konten?abruf=fehler' });
+
+		// Pending cookie matching state with invalid/missing validUntil still works cleanly.
+		await run(startActions.start, {
+			params: { id: bankAccountId },
+			form: { bank: 'Testbank' }
+		});
+		const [thirdPending] = (await listConnections(db, 'a')).filter(
+			(row) => row.bankAccountId === bankAccountId
+		);
+		jar.set(
+			'bank_sync_pending',
+			JSON.stringify({ state: thirdPending.state, aspspName: 'Testbank', validUntil: 'invalid' })
+		);
+		answers['GET /accounts/acc-1/transactions'] = () => ({ body: { transactions: [] } });
+		expect(
+			await run(loadCallback, {
+				url: `/bank/abruf?state=${thirdPending.state}&code=code-3`,
+				cookies: jar
+			})
+		).toEqual({ redirect: '/bank/konten?abruf=ok' });
+	});
+
+	it('prefills country and bank on renewal and exposes expiringSoon and formatted errors on Konten', async () => {
+		const { bankConnections } = await import('#lib/server/db/schema.ts');
+		const soon = new Date(Date.now() + 5 * 86_400_000);
+		await db.insert(bankConnections).values({
+			accountId: 'a',
+			bankAccountId,
+			aspspName: 'NL Bank',
+			aspspCountry: 'NL',
+			sessionId: 's-renew',
+			accountUid: 'u-renew',
+			validUntil: soon,
+			lastError: '429 quota exceeded'
+		});
+		answers['GET /aspsps'] = () => ({
+			body: { aspsps: [{ name: 'NL Bank', country: 'NL' }] }
+		});
+		expect(await run(loadStart, { params: { id: bankAccountId } })).toMatchObject({
+			data: { country: 'NL', selected: 'NL Bank', banks: ['NL Bank'] }
+		});
+
+		answers['GET /aspsps'] = () => ({
+			body: { aspsps: [{ name: 'Other NL Bank', country: 'NL' }] }
+		});
+		expect(await run(loadStart, { params: { id: bankAccountId } })).toMatchObject({
+			data: { country: 'NL', selected: null, banks: ['Other NL Bank'] }
+		});
+
+		const page = (await run(loadAccounts)) as {
+			data: { sync: Record<string, { expiringSoon: boolean; lastError: string | null }> };
+		};
+		expect(page.data.sync[bankAccountId].expiringSoon).toBe(true);
+		expect(page.data.sync[bankAccountId].lastError).toContain('tägliche Abruflimit');
+	});
+
+	it('sends PSU headers from /bank load only for owners, not managers', async () => {
+		const { bankConnections } = await import('#lib/server/db/schema.ts');
+		await db.insert(bankConnections).values({
+			accountId: 'a',
+			bankAccountId,
+			aspspName: 'Testbank',
+			aspspCountry: 'DE',
+			sessionId: 's-1',
+			accountUid: 'acc-1',
+			validUntil: new Date('2099-01-01T00:00:00Z')
+		});
+		const seenHeaders: Record<string, string>[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string, init: RequestInit) => {
+				const parsed = new URL(url);
+				const call = `${init.method} ${parsed.pathname}`;
+				calls.push(call);
+				seenHeaders.push(init.headers as Record<string, string>);
+				const answer = answers[call]?.(undefined, parsed) ?? { status: 500, body: {} };
+				return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 });
+			})
+		);
+
+		await run(loadBank as never, {
+			url: '/bank',
+			user: managerA,
+			clientAddress: '203.0.113.77'
+		});
+		expect(seenHeaders[0]['psu-ip-address']).toBeUndefined();
+
+		const { eq } = await import('drizzle-orm');
+		await db
+			.update(bankConnections)
+			.set({ lastAttemptAt: null, lastSyncedAt: null })
+			.where(eq(bankConnections.bankAccountId, bankAccountId));
+		seenHeaders.length = 0;
+		await run(loadBank as never, {
+			url: '/bank',
+			clientAddress: '203.0.113.77'
+		});
+		expect(seenHeaders[0]['psu-ip-address']).toBe('203.0.113.77');
 	});
 });

@@ -1265,7 +1265,10 @@ describe('sendDueNotifications', () => {
 			ORIGIN,
 			false
 		);
-		expect(await sendDueNotifications(db, morning('2026-11-02'))).toBe(1);
+		const alertSpy = vi.mocked(bankSync.listBankSyncAlerts);
+		const sendAt = morning('2026-11-02');
+		expect(await sendDueNotifications(db, sendAt)).toBe(1);
+		expect(alertSpy).toHaveBeenCalledWith(db, 'a', '2026-11-02', sendAt);
 		const mails = await db.select().from(outbox);
 		expect(mails).toHaveLength(1);
 		expect(mails[0].to).toBe('a@example.org');

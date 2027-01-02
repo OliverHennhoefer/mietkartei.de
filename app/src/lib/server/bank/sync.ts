@@ -9,6 +9,7 @@ import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import { bankAccounts, bankConnections, memberships, users } from '../db/schema';
 import { parseEmailList } from '../email-list';
+import { publicIpAddress } from '../ip';
 import { getBankAccount } from './accounts';
 import {
 	bankSyncEnabled,
@@ -46,19 +47,47 @@ const OVERLAP_DAYS = 14;
 const DEFAULT_CONSENT_DAYS = 90;
 const MAX_CONSENT_DAYS = 180;
 
-/** Extracts PSU headers for user-initiated bank fetches; returns empty values if unavailable. */
+/** Maps common upstream Enable Banking errors to concise German hints for landlords. */
+export function formatBankSyncError(raw: string): string {
+	const lower = raw.toLowerCase();
+	if (/\b401\b|unauthorized|session.?expired|consent.?expired|invalid.?session/.test(lower)) {
+		return 'Die Freigabe ist abgelaufen oder wurde widerrufen. Bitte erneuere den Bankabruf.';
+	}
+	if (/\b429\b|quota|rate.?limit|too many requests/.test(lower)) {
+		return 'Das tägliche Abruflimit der Bank ist erreicht. Versuche es morgen noch einmal oder rufe die Umsätze später erneut ab.';
+	}
+	if (/\b(?:503|504)\b|timeout|timed out|aborted|fetch failed|bank down/.test(lower)) {
+		return 'Die Bank hat nicht rechtzeitig geantwortet. Bitte versuche es später noch einmal.';
+	}
+	return raw;
+}
+
+function sanitizeUserAgent(value: string | null): string | undefined {
+	const cleaned = value
+		?.replace(/[^\x20-\x7e]/g, '')
+		.trim()
+		.slice(0, 256);
+	return cleaned || undefined;
+}
+
+/**
+ * Extracts validated PSU headers for owner-initiated bank fetches. Enforces Enable Banking's
+ * all-or-nothing rule: if no valid public client IP is available, returns `{}`.
+ */
 export function interactivePsuHeaders(event: {
 	getClientAddress: () => string;
 	request: Request;
 }): PsuHeaders {
-	let ipAddress: string | undefined;
+	let rawIp: string | undefined;
 	try {
-		ipAddress = event.getClientAddress() || undefined;
+		rawIp = event.getClientAddress();
 	} catch {
-		// Some adapters or synthetic test events cannot report a client address.
+		return {};
 	}
-	const userAgent = event.request.headers.get('user-agent') || undefined;
-	return { ipAddress, userAgent };
+	const ipAddress = publicIpAddress(rawIp);
+	if (!ipAddress) return {};
+	const userAgent = sanitizeUserAgent(event.request.headers.get('user-agent'));
+	return userAgent ? { ipAddress, userAgent } : { ipAddress };
 }
 
 /**
@@ -136,39 +165,36 @@ export type BankSyncAlert = {
 };
 
 /**
- * Owner-only alerts for authorized bank connections that have expired, expire within
- * `BANK_CONSENT_ALERT_DAYS`, or failed during their last fetch.
+ * Computes owner-only alerts from authorized bank connection rows. Error alert dates are anchored
+ * to `lastSyncedAt ?? createdAt` so daily retries stay deduplicated and snoozable; transient errors
+ * within 24h of a successful sync stay on `/bank/konten` without sending overdue notifications.
  */
-export async function listBankSyncAlerts(
-	db: Database,
-	accountId: string,
-	today: IsoDate = dayOf(new Date()),
-	now: Date = new Date()
-): Promise<BankSyncAlert[]> {
-	if (!(await bankSyncOffered(db, accountId))) return [];
-	const rows = await db
-		.select({
-			connection: bankConnections,
-			bankAccountName: bankAccounts.name
-		})
-		.from(bankConnections)
-		.innerJoin(bankAccounts, eq(bankAccounts.id, bankConnections.bankAccountId))
-		.where(and(eq(bankConnections.accountId, accountId), isNotNull(bankConnections.sessionId)));
+export function buildBankSyncAlerts(
+	rows: readonly { connection: BankConnection; bankAccountName: string }[],
+	today: IsoDate,
+	now: Date
+): BankSyncAlert[] {
 	const alerts: BankSyncAlert[] = [];
 	for (const { connection, bankAccountName } of rows) {
+		if (!connection.sessionId) continue;
 		const expiryDate = connection.validUntil ? dayOf(connection.validUntil) : null;
-		const expired = Boolean(connection.validUntil && connection.validUntil <= now);
-		if (expired && expiryDate) {
-			const errorNote = connection.lastError ? ` Letzter Fehler: ${connection.lastError}` : '';
+		const stableDate = dayOf(connection.lastSyncedAt ?? connection.createdAt);
+		if (!connectionActive(connection, now)) {
+			const errorNote = connection.lastError
+				? ` Letzter Fehler: ${formatBankSyncError(connection.lastError)}`
+				: '';
+			const detail = expiryDate
+				? `Die Freigabe bei ${connection.aspspName} ist seit dem ${formatDate(expiryDate)} abgelaufen. Erneuere sie unter Bank → Konten.${errorNote}`
+				: `Die Freigabe bei ${connection.aspspName} ist nicht mehr gültig. Erneuere sie unter Bank → Konten.${errorNote}`;
 			alerts.push({
 				bankAccountId: connection.bankAccountId,
 				bankAccountName,
 				aspspName: connection.aspspName,
 				reason: 'expired',
-				date: expiryDate,
+				date: expiryDate ?? stableDate,
 				overdue: true,
 				title: `Bankabruf abgelaufen: ${bankAccountName}`,
-				detail: `Die Freigabe bei ${connection.aspspName} ist seit dem ${formatDate(expiryDate)} abgelaufen. Erneuere sie unter Bank → Konten.${errorNote}`,
+				detail,
 				href: `/bank/konten/${connection.bankAccountId}/abruf`
 			});
 			continue;
@@ -186,16 +212,22 @@ export async function listBankSyncAlerts(
 				href: `/bank/konten/${connection.bankAccountId}/abruf`
 			});
 		}
-		if (connection.lastError) {
+		const errorPersistent = Boolean(
+			connection.lastError &&
+			connection.lastAttemptAt &&
+			(!connection.lastSyncedAt ||
+				connection.lastAttemptAt.getTime() - connection.lastSyncedAt.getTime() >= DAY_MS)
+		);
+		if (errorPersistent && connection.lastError) {
 			alerts.push({
 				bankAccountId: connection.bankAccountId,
 				bankAccountName,
 				aspspName: connection.aspspName,
 				reason: 'error',
-				date: connection.lastAttemptAt ? dayOf(connection.lastAttemptAt) : today,
+				date: stableDate,
 				overdue: true,
 				title: `Bankabruf fehlgeschlagen: ${bankAccountName}`,
-				detail: `${connection.aspspName}: ${connection.lastError}`,
+				detail: `${connection.aspspName}: ${formatBankSyncError(connection.lastError)}`,
 				href: '/bank/konten'
 			});
 		}
@@ -208,13 +240,36 @@ export async function listBankSyncAlerts(
 	);
 }
 
-function randomState(): string {
-	return toHex(crypto.getRandomValues(new Uint8Array(24)));
+/**
+ * Owner-only alerts for authorized bank connections that have expired, expire within
+ * `BANK_CONSENT_ALERT_DAYS`, or have been failing for at least 24 hours.
+ */
+export async function listBankSyncAlerts(
+	db: Database,
+	accountId: string,
+	today: IsoDate = dayOf(new Date()),
+	now: Date = new Date()
+): Promise<BankSyncAlert[]> {
+	if (!(await bankSyncOffered(db, accountId))) return [];
+	const rows = await db
+		.select({
+			connection: bankConnections,
+			bankAccountName: bankAccounts.name
+		})
+		.from(bankConnections)
+		.innerJoin(bankAccounts, eq(bankAccounts.id, bankConnections.bankAccountId))
+		.where(and(eq(bankConnections.accountId, accountId), isNotNull(bankConnections.sessionId)));
+	return buildBankSyncAlerts(rows, today, now);
+}
+
+function randomState(linkMultiple: boolean): string {
+	return `${linkMultiple ? 'multi' : 'single'}:${toHex(crypto.getRandomValues(new Uint8Array(24)))}`;
 }
 
 /**
- * Starts the authorization of a bank account at its bank and returns where to send the
- * landlord. A renewal keeps the running session until the new one arrives.
+ * Starts the authorization of a bank account at its bank and returns where to send the landlord.
+ * A renewal keeps the running connection's session and bank metadata untouched until the callback
+ * succeeds.
  */
 export async function startConnection(
 	db: Database,
@@ -223,56 +278,85 @@ export async function startConnection(
 	aspsp: Aspsp,
 	origin: string,
 	now = new Date(),
-	options: { psuType?: PsuType } = {}
-): Promise<{ url: string } | undefined> {
+	options: { psuType?: PsuType; linkMultiple?: boolean } = {}
+): Promise<{ url: string; state: string; validUntil: Date } | undefined> {
 	const bankAccount = await getBankAccount(db, context.accountId, bankAccountId);
 	if (!bankAccount) return undefined;
+	const [existing] = await db
+		.select()
+		.from(bankConnections)
+		.where(
+			and(
+				eq(bankConnections.accountId, context.accountId),
+				eq(bankConnections.bankAccountId, bankAccountId)
+			)
+		);
 	const days = Math.min(
 		MAX_CONSENT_DAYS,
 		aspsp.maximum_consent_validity
 			? Math.floor(aspsp.maximum_consent_validity / 86_400)
 			: DEFAULT_CONSENT_DAYS
 	);
-	const state = randomState();
+	const validUntil = new Date(now.getTime() + days * DAY_MS);
+	const state = randomState(Boolean(options.linkMultiple));
 	const { url } = await startAuthorization({
 		aspsp: { name: aspsp.name, country: aspsp.country },
-		validUntil: new Date(now.getTime() + days * DAY_MS),
+		validUntil,
 		state,
 		redirectUrl: `${origin}/bank/abruf`,
 		psuType: options.psuType
 	});
-	await db
-		.insert(bankConnections)
-		.values({
-			accountId: context.accountId,
-			bankAccountId,
-			aspspName: aspsp.name,
-			aspspCountry: aspsp.country,
-			state
-		})
-		.onConflictDoUpdate({
-			target: bankConnections.bankAccountId,
-			set: { aspspName: aspsp.name, aspspCountry: aspsp.country, state }
-		});
-	return { url };
+	if (existing && connectionActive(existing, now)) {
+		await db.update(bankConnections).set({ state }).where(eq(bankConnections.id, existing.id));
+	} else {
+		await db
+			.insert(bankConnections)
+			.values({
+				accountId: context.accountId,
+				bankAccountId,
+				aspspName: aspsp.name,
+				aspspCountry: aspsp.country,
+				state
+			})
+			.onConflictDoUpdate({
+				target: bankConnections.bankAccountId,
+				set: { aspspName: aspsp.name, aspspCountry: aspsp.country, state }
+			});
+	}
+	return { url, state, validUntil };
 }
+
+export type PendingBankAuth = {
+	aspspName?: string;
+	aspspCountry?: string;
+	fallbackValidUntil?: Date;
+};
 
 export type FinishOutcome =
 	| { ok: true; bankAccountId: string; linkedBankAccountIds: string[]; linkedCount: number }
 	| { ok: false; reason: 'unknown' | 'iban'; iban?: string };
 
+function resolveValidUntil(raw: string | undefined, fallback: Date | undefined, now: Date): Date {
+	if (raw) {
+		const parsed = new Date(raw);
+		if (!Number.isNaN(parsed.getTime())) return parsed;
+	}
+	return fallback ?? new Date(now.getTime() + DEFAULT_CONSENT_DAYS * DAY_MS);
+}
+
 /**
  * Takes the code of the bank's redirect: opens the session, verifies the initiating bank account
- * is included by IBAN, and also links any other matching bank accounts in the same landlord account
- * that have no active connection or are renewing the same bank. A session without the initiating
- * IBAN is ended again, since it is of no use.
+ * is included by IBAN (preferring EUR accounts), and—only when opted in via `multi:` state—links
+ * other matching bank accounts in the same landlord account that have no active connection or are
+ * renewing the same bank. A session without the initiating IBAN is ended again and clears `state`.
  */
 export async function finishConnection(
 	db: Database,
 	context: AuditContext,
 	state: string,
 	code: string,
-	now = new Date()
+	now = new Date(),
+	pending?: PendingBankAuth
 ): Promise<FinishOutcome> {
 	const [connection] = await db
 		.select({ connection: bankConnections, iban: bankAccounts.iban, name: bankAccounts.name })
@@ -285,36 +369,30 @@ export async function finishConnection(
 	const sessionByIban = new Map<string, SessionAccount>();
 	for (const entry of session.accounts ?? []) {
 		const iban = normalizeIban(entry.account_id?.iban);
-		if (iban && !sessionByIban.has(iban)) sessionByIban.set(iban, entry);
+		if (!iban) continue;
+		const current = sessionByIban.get(iban);
+		const isEur = entry.currency?.trim().toUpperCase() === 'EUR';
+		if (!current || (isEur && current.currency?.trim().toUpperCase() !== 'EUR')) {
+			sessionByIban.set(iban, entry);
+		}
 	}
 	const account = initiatingIban ? sessionByIban.get(initiatingIban) : undefined;
 	if (!account) {
+		await db
+			.update(bankConnections)
+			.set({ state: null })
+			.where(eq(bankConnections.id, connection.connection.id));
 		await deleteSession(session.session_id).catch(() => undefined);
 		return { ok: false, reason: 'iban', iban: formatIban(connection.iban) };
 	}
-	const validUntil = session.access?.valid_until ? new Date(session.access.valid_until) : null;
-	const { aspspName, aspspCountry } = connection.connection;
-	const otherAccounts = await db
-		.select({
-			id: bankAccounts.id,
-			name: bankAccounts.name,
-			iban: bankAccounts.iban,
-			connection: bankConnections
-		})
-		.from(bankAccounts)
-		.leftJoin(
-			bankConnections,
-			and(
-				eq(bankConnections.bankAccountId, bankAccounts.id),
-				eq(bankConnections.accountId, context.accountId)
-			)
-		)
-		.where(
-			and(
-				eq(bankAccounts.accountId, context.accountId),
-				ne(bankAccounts.id, connection.connection.bankAccountId)
-			)
-		);
+	const validUntil = resolveValidUntil(
+		session.access?.valid_until,
+		pending?.fallbackValidUntil,
+		now
+	);
+	const aspspName = pending?.aspspName ?? connection.connection.aspspName;
+	const aspspCountry = pending?.aspspCountry ?? connection.connection.aspspCountry;
+	const linkMultiple = state.startsWith('multi:');
 
 	const previousSessions = new Set<string>();
 	if (connection.connection.sessionId && connection.connection.sessionId !== session.session_id) {
@@ -325,6 +403,8 @@ export async function finishConnection(
 		db
 			.update(bankConnections)
 			.set({
+				aspspName,
+				aspspCountry,
 				state: null,
 				sessionId: session.session_id,
 				accountUid: account.uid,
@@ -342,25 +422,63 @@ export async function finishConnection(
 		)
 	];
 
-	for (const extra of otherAccounts) {
-		const iban = normalizeIban(extra.iban);
-		const matched = iban ? sessionByIban.get(iban) : undefined;
-		if (!matched) continue;
-		const existing = extra.connection;
-		const sameBank =
-			existing !== null &&
-			existing.aspspName === aspspName &&
-			existing.aspspCountry === aspspCountry;
-		if (existing && connectionActive(existing, now) && !sameBank) continue;
-		if (existing?.sessionId && existing.sessionId !== session.session_id) {
-			previousSessions.add(existing.sessionId);
-		}
-		linkedBankAccountIds.push(extra.id);
-		if (existing) {
-			statements.push(
-				db
-					.update(bankConnections)
-					.set({
+	if (linkMultiple) {
+		const otherAccounts = await db
+			.select({
+				id: bankAccounts.id,
+				name: bankAccounts.name,
+				iban: bankAccounts.iban,
+				connection: bankConnections
+			})
+			.from(bankAccounts)
+			.leftJoin(
+				bankConnections,
+				and(
+					eq(bankConnections.bankAccountId, bankAccounts.id),
+					eq(bankConnections.accountId, context.accountId)
+				)
+			)
+			.where(
+				and(
+					eq(bankAccounts.accountId, context.accountId),
+					ne(bankAccounts.id, connection.connection.bankAccountId)
+				)
+			);
+
+		for (const extra of otherAccounts) {
+			const iban = normalizeIban(extra.iban);
+			const matched = iban ? sessionByIban.get(iban) : undefined;
+			if (!matched) continue;
+			const existing = extra.connection;
+			const sameBank =
+				existing !== null &&
+				existing.aspspName === aspspName &&
+				existing.aspspCountry === aspspCountry;
+			if (existing && connectionActive(existing, now) && !sameBank) continue;
+			if (existing?.sessionId && existing.sessionId !== session.session_id) {
+				previousSessions.add(existing.sessionId);
+			}
+			linkedBankAccountIds.push(extra.id);
+			if (existing) {
+				statements.push(
+					db
+						.update(bankConnections)
+						.set({
+							aspspName,
+							aspspCountry,
+							state: null,
+							sessionId: session.session_id,
+							accountUid: matched.uid,
+							validUntil,
+							lastError: null
+						})
+						.where(eq(bankConnections.id, existing.id))
+				);
+			} else {
+				statements.push(
+					db.insert(bankConnections).values({
+						accountId: context.accountId,
+						bankAccountId: extra.id,
 						aspspName,
 						aspspCountry,
 						state: null,
@@ -369,33 +487,19 @@ export async function finishConnection(
 						validUntil,
 						lastError: null
 					})
-					.where(eq(bankConnections.id, existing.id))
-			);
-		} else {
+				);
+			}
 			statements.push(
-				db.insert(bankConnections).values({
-					accountId: context.accountId,
-					bankAccountId: extra.id,
-					aspspName,
-					aspspCountry,
-					state: null,
-					sessionId: session.session_id,
-					accountUid: matched.uid,
-					validUntil,
-					lastError: null
-				})
+				auditEntry(
+					db,
+					context,
+					'bankAccount',
+					extra.id,
+					'update',
+					`Bankabruf für „${extra.name}“ bei ${aspspName} mit derselben Freigabe eingerichtet`
+				)
 			);
 		}
-		statements.push(
-			auditEntry(
-				db,
-				context,
-				'bankAccount',
-				extra.id,
-				'update',
-				`Bankabruf für „${extra.name}“ bei ${aspspName} mit derselben Freigabe eingerichtet`
-			)
-		);
 	}
 
 	await runBatch(db, statements);
@@ -410,7 +514,7 @@ export async function finishConnection(
 	};
 }
 
-export type SyncResult = { imported: number; assigned: number };
+export type SyncResult = { imported: number; assigned: number; invalid: number };
 
 /**
  * Fetches the transactions of one connection and imports what is new. The fetch is claimed by
@@ -450,7 +554,11 @@ export async function syncConnection(
 			toRow
 		);
 		const preview = await previewImport(db, context.accountId, connection.bankAccountId, results);
-		let outcome: SyncResult = { imported: 0, assigned: 0 };
+		const invalid = preview?.counts.invalid ?? 0;
+		if (invalid > 0) {
+			console.warn(`Bankabruf ${connection.aspspName}: ${invalid} invalid row(s) skipped`);
+		}
+		let outcome: SyncResult = { imported: 0, assigned: 0, invalid };
 		if (preview && preview.counts.new + preview.counts.rules > 0) {
 			const result = await commitImport(
 				db,
@@ -459,7 +567,7 @@ export async function syncConnection(
 				`Bankabruf ${connection.aspspName}`,
 				results
 			);
-			if (result) outcome = { imported: result.imported, assigned: result.assigned };
+			if (result) outcome = { imported: result.imported, assigned: result.assigned, invalid };
 		}
 		await db
 			.update(bankConnections)

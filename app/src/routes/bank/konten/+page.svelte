@@ -69,12 +69,14 @@
 		<Alert tone="success"><p>Der Bankabruf ist beendet. Die Umsätze bleiben erhalten.</p></Alert>
 	{/if}
 	{#if synced}
-		<Alert tone="success">
+		<Alert tone={synced.invalid > 0 ? 'warning' : 'success'}>
 			<p>
 				Abgerufen: {synced.imported === 1
 					? 'ein neuer Umsatz'
 					: `${synced.imported} neue Umsätze`}{#if synced.assigned > 0},
-					{synced.assigned} per Regel zugeordnet{/if}.
+					{synced.assigned} per Regel zugeordnet{/if}{#if synced.invalid > 0}. {synced.invalid === 1
+						? 'Ein Umsatz konnte nicht gelesen werden und wurde übersprungen'
+						: `${synced.invalid} Umsätze konnten nicht gelesen werden und wurden übersprungen`}{/if}.
 			</p>
 		</Alert>
 	{/if}
@@ -88,6 +90,25 @@
 					Der Bankabruf ist eingerichtet. Neue Umsätze holt mietkartei, sobald du die Umsätze
 					öffnest.
 				{/if}
+			</p>
+		</Alert>
+	{:else if data.query.abruf === 'teilweise'}
+		<Alert tone="warning">
+			<p>
+				{#if data.query.verknuepft && data.query.verknuepft > 1}
+					Der Bankabruf ist für {data.query.verknuepft} Konten eingerichtet, mindestens ein zusätzliches
+					Konto konnte aber noch nicht abgerufen werden. Du kannst den Abruf hier einzeln starten.
+				{:else}
+					Der Bankabruf ist eingerichtet, ein weiterer Abruf ist aber fehlgeschlagen. Du kannst ihn
+					hier direkt starten.
+				{/if}
+			</p>
+		</Alert>
+	{:else if data.query.abruf === 'fehler'}
+		<Alert tone="danger">
+			<p>
+				Der Bankabruf ist eingerichtet, der erste Abruf ist aber fehlgeschlagen. Versuche es hier
+				noch einmal oder prüfe die Fehlermeldung in der Tabelle.
 			</p>
 		</Alert>
 	{/if}
@@ -138,52 +159,74 @@
 								{@const sync = data.sync[account.id]}
 								<td class="sync">
 									{#if sync?.active}
-										<details>
-											<summary class:error={sync.lastError}>
-												{sync.lastError
-													? 'Abruf fehlgeschlagen'
-													: `Aktiv bis ${formatDate(sync.validUntil!)}`}
-											</summary>
-											<div>
-												<span>{sync.bank}</span>
-												{#if sync.lastError}
-													<span>Freigegeben bis {formatDate(sync.validUntil!)}</span>
-												{/if}
-												{#if sync.lastSyncedAt}
-													<span class="muted small"
-														>Zuletzt abgerufen {formatDateTime(new Date(sync.lastSyncedAt))}</span
-													>
-												{/if}
-												{#if sync.lastError}
-													<span class="error small"
-														>Letzter Abruf fehlgeschlagen: {sync.lastError}</span
-													>
-												{/if}
-												<div class="sync-actions">
-													<form
-														method="POST"
-														action="?/sync"
-														use:enhance={() =>
-															({ update }) =>
-																update({ refreshAll: true })}
-													>
-														<input type="hidden" name="id" value={account.id} />
-														<button type="submit" class="secondary small">Jetzt abrufen</button>
-													</form>
-													<a href="/bank/konten/{account.id}/abruf">Erneuern</a>
-													<ConfirmButton
-														action="?/end"
-														label="Beenden"
-														message="Bankabruf für „{account.name}“ beenden? Die Umsätze bleiben erhalten."
-													>
-														<input type="hidden" name="id" value={account.id} />
-													</ConfirmButton>
+										<div class="sync-cell">
+											<details>
+												<summary class={sync.lastError || sync.expiringSoon ? 'error' : undefined}>
+													{#if sync.lastError}
+														Abruf fehlgeschlagen
+													{:else if sync.expiringSoon && sync.validUntil}
+														Läuft ab am {formatDate(sync.validUntil)}
+													{:else if sync.validUntil}
+														Aktiv bis {formatDate(sync.validUntil)}
+													{:else}
+														Aktiv
+													{/if}
+												</summary>
+												<div>
+													<span>{sync.bank}</span>
+													{#if sync.lastError && sync.validUntil}
+														<span>Freigegeben bis {formatDate(sync.validUntil)}</span>
+													{/if}
+													{#if sync.lastSyncedAt}
+														<span class="muted small"
+															>Zuletzt abgerufen {formatDateTime(new Date(sync.lastSyncedAt))}</span
+														>
+													{/if}
+													{#if sync.lastError}
+														<span class="error small"
+															>Letzter Abruf fehlgeschlagen: {sync.lastError}</span
+														>
+													{/if}
+													<div class="sync-actions">
+														<form
+															method="POST"
+															action="?/sync"
+															use:enhance={() =>
+																({ update }) =>
+																	update({ refreshAll: true })}
+														>
+															<input type="hidden" name="id" value={account.id} />
+															<button type="submit" class="secondary small">Jetzt abrufen</button>
+														</form>
+														{#if !sync.lastError && !sync.expiringSoon}
+															<a href="/bank/konten/{account.id}/abruf">Erneuern</a>
+														{/if}
+														<ConfirmButton
+															action="?/end"
+															label="Beenden"
+															message="Bankabruf für „{account.name}“ beenden? Die Umsätze bleiben erhalten."
+														>
+															<input type="hidden" name="id" value={account.id} />
+														</ConfirmButton>
+													</div>
 												</div>
-											</div>
-										</details>
+											</details>
+											{#if sync.lastError || sync.expiringSoon}
+												<a href="/bank/konten/{account.id}/abruf">Erneuern</a>
+											{/if}
+										</div>
 									{:else if sync && !sync.pending}
 										<span class="error small">Freigabe bei {sync.bank} abgelaufen</span>
-										<a href="/bank/konten/{account.id}/abruf">Erneuern</a>
+										<div class="sync-actions">
+											<a href="/bank/konten/{account.id}/abruf">Erneuern</a>
+											<ConfirmButton
+												action="?/end"
+												label="Beenden"
+												message="Bankabruf für „{account.name}“ beenden? Die Umsätze bleiben erhalten."
+											>
+												<input type="hidden" name="id" value={account.id} />
+											</ConfirmButton>
+										</div>
 									{:else}
 										<a href="/bank/konten/{account.id}/abruf">Einrichten</a>
 									{/if}
@@ -340,6 +383,12 @@
 		gap: 0.125rem;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+	.sync-cell {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.25rem;
 	}
 	.sync summary {
 		cursor: pointer;

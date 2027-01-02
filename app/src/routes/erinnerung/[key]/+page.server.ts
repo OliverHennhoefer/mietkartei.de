@@ -25,6 +25,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const { user, entry } = await entryOf(locals, params.key, url.origin);
 	return {
 		entry: {
+			key: entry.key,
 			kind: entry.kind,
 			title: entry.title,
 			date: entry.date,

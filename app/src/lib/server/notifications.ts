@@ -22,6 +22,7 @@ import {
 	type StoredNotificationStage
 } from './db/schema';
 import { sendMail, type Mail } from './mail';
+import { ipv4Octets, isLinkLocalV4, isPrivateV4, mappedIpv4 } from './ip';
 import {
 	PushGoneError,
 	sendPush,
@@ -47,9 +48,10 @@ export async function bankSyncEntries(
 	db: Database,
 	accountId: string,
 	origin: string,
-	today: IsoDate
+	today: IsoDate,
+	now: Date = new Date()
 ): Promise<CalendarEntry[]> {
-	const alerts = await listBankSyncAlerts(db, accountId, today);
+	const alerts = await listBankSyncAlerts(db, accountId, today, now);
 	return alerts.map((alert) => {
 		const key =
 			alert.reason === 'error'
@@ -75,7 +77,7 @@ export async function notificationEntries(
 	accountId: string,
 	origin: string,
 	today: IsoDate,
-	options: { includeBankSync?: boolean } = {}
+	options: { includeBankSync?: boolean; now?: Date } = {}
 ): Promise<CalendarEntry[]> {
 	const [calendar, arrears, bankSync] = await Promise.all([
 		calendarEntries(db, accountId, origin, today),
@@ -85,7 +87,7 @@ export async function notificationEntries(
 			return [];
 		}),
 		options.includeBankSync
-			? bankSyncEntries(db, accountId, origin, today).catch((error) => {
+			? bankSyncEntries(db, accountId, origin, today, options.now).catch((error) => {
 					console.error(
 						`[notifications] The bank sync alerts of account ${accountId} were not read:`,
 						error
@@ -703,7 +705,10 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 			const cacheKey = `${user.accountId}\0${includeBankSync ? 'owner' : 'member'}`;
 			let entriesPromise = entriesByAccount.get(cacheKey);
 			if (!entriesPromise) {
-				entriesPromise = notificationEntries(db, user.accountId, '', today, { includeBankSync });
+				entriesPromise = notificationEntries(db, user.accountId, '', today, {
+					includeBankSync,
+					now
+				});
 				entriesByAccount.set(cacheKey, entriesPromise);
 			}
 			const [entries, states] = await Promise.all([entriesPromise, loadStates(db, user.id)]);
@@ -855,43 +860,6 @@ export type ChannelInput = {
 };
 
 export type ChannelError = 'limit' | 'email-exists' | 'url' | 'push-off';
-
-/** Parses a dotted IPv4 address into its four octets, or undefined for anything else. */
-function ipv4Octets(host: string): [number, number, number, number] | undefined {
-	const parts = host.split('.');
-	if (parts.length !== 4) return undefined;
-	const numbers = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : -1));
-	if (numbers.some((octet) => octet < 0 || octet > 255)) return undefined;
-	return numbers as [number, number, number, number];
-}
-
-/** Whether the IPv4 address is in link-local / cloud-metadata space (169.254.0.0/16). */
-function isLinkLocalV4([a, b]: [number, number, number, number]): boolean {
-	return a === 169 && b === 254;
-}
-
-/** Whether the IPv4 address is loopback, private, CGNAT, unspecified or link-local. */
-function isPrivateV4([a, b]: [number, number, number, number]): boolean {
-	return (
-		a === 0 ||
-		a === 10 ||
-		a === 127 ||
-		(a === 100 && b >= 64 && b <= 127) ||
-		(a === 169 && b === 254) ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 168) ||
-		a >= 224
-	);
-}
-
-/** Extracts an IPv4-mapped IPv6 address (WHATWG URL normalizes it to `::ffff:xxxx:yyyy`). */
-function mappedIpv4(ipv6: string): [number, number, number, number] | undefined {
-	const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ipv6);
-	if (!hex) return undefined;
-	const high = parseInt(hex[1], 16);
-	const low = parseInt(hex[2], 16);
-	return [high >> 8, high & 0xff, low >> 8, low & 0xff];
-}
 
 /**
  * Checks whether a URL host is allowed for webhooks: cloud-metadata/link-local addresses are
