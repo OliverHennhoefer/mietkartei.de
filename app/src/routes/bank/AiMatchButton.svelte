@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AssistantDraftConsent from '#lib/components/AssistantDraftConsent.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import {
@@ -6,21 +7,26 @@
 		type BankMatchConfidence,
 		type BankMatchDraft
 	} from '#lib/assistant-drafts.ts';
+	import { EXPENSE_SPLITS } from '#lib/expense-splits.ts';
 	import { formatCentsPlain } from '#lib/money.ts';
 
-	// Human-in-the-loop fuzzy bank match suggestion: explains the proposed match and pre-selects
-	// the corresponding form fields inside the row's booking panel without ever auto-booking.
+	// Human-in-the-loop fuzzy bank match suggestion: displays the proposed match with an explicit
+	// "Übernehmen" button so existing form input is never overwritten silently.
 	let {
 		transactionId,
-		containerId
+		containerId,
+		rowLabel
 	}: {
 		transactionId: string;
 		containerId: string;
+		rowLabel: string;
 	} = $props();
 
 	let loading = $state(false);
 	let errorMessage = $state('');
+	let consentNeeded = $state(false);
 	let suggestion = $state<BankMatchDraft | null>(null);
+	let applied = $state(false);
 	let missingCostItemNotice = $state(false);
 
 	const confidenceLabels: Record<BankMatchConfidence, string> = {
@@ -28,24 +34,22 @@
 		medium: 'mittlere Sicherheit',
 		low: 'unsicher'
 	};
-	const confidenceTones: Record<BankMatchConfidence, 'success' | 'warning' | 'neutral'> = {
-		high: 'success',
-		medium: 'warning',
+	const confidenceTones: Record<BankMatchConfidence, 'info' | 'neutral'> = {
+		high: 'info',
+		medium: 'info',
 		low: 'neutral'
 	};
 
 	function setSelect(form: HTMLFormElement, name: string, value: string | undefined): boolean {
-		if (!value) return false;
+		if (value === undefined) return false;
 		const field = form.elements.namedItem(name);
 		if (!(field instanceof HTMLSelectElement)) return false;
-		const exists = [...field.options].some((option) => option.value === value);
-		if (!exists) return false;
+		if (value !== '' && ![...field.options].some((option) => option.value === value)) return false;
 		field.value = value;
 		return true;
 	}
 
-	function setInput(form: HTMLFormElement, name: string, value: string | undefined): void {
-		if (!value) return;
+	function setInput(form: HTMLFormElement, name: string, value: string): void {
 		const field = form.elements.namedItem(name);
 		if (field instanceof HTMLInputElement) field.value = value;
 	}
@@ -76,18 +80,38 @@
 		if (!form) return;
 
 		if (mode === 'rent') {
+			// Reset untouched fields cleanly before applying the suggestion.
+			setSelect(form, 'leaseId', '');
+			setSelect(form, 'target', 'rent');
+			setInput(form, 'rentPeriod', '');
+			setSelect(form, 'splitLeaseId', '');
+			setInput(form, 'amount', '');
+			setInput(form, 'splitAmount', '');
+			const splitDetails = form.querySelector<HTMLDetailsElement>('details.split');
+			if (splitDetails) splitDetails.open = false;
+
+			if (draft.target) setSelect(form, 'target', draft.target);
 			setSelect(form, 'leaseId', draft.leaseId ?? draft.splits?.[0]?.leaseId);
-			setInput(form, 'rentPeriod', draft.rentPeriod);
+			if (draft.rentPeriod) setInput(form, 'rentPeriod', draft.rentPeriod);
 			const leaseSplits = (draft.splits ?? []).filter((part) => part.leaseId);
 			if (leaseSplits.length >= 2) {
 				setSelect(form, 'leaseId', leaseSplits[0].leaseId);
 				setInput(form, 'amount', formatCentsPlain(leaseSplits[0].amountCents));
 				setSelect(form, 'splitLeaseId', leaseSplits[1].leaseId);
 				setInput(form, 'splitAmount', formatCentsPlain(leaseSplits[1].amountCents));
-				const splitDetails = form.querySelector<HTMLDetailsElement>('details.split');
 				if (splitDetails) splitDetails.open = true;
 			}
 		} else if (mode === 'expense') {
+			setSelect(form, 'contraAccountId', '');
+			setSelect(form, 'category', '');
+			setSelect(form, 'costItemId', '');
+			for (let slot = 1; slot <= EXPENSE_SPLITS; slot++) {
+				setSelect(form, `split${slot}Target`, '');
+				setInput(form, `split${slot}Amount`, '');
+			}
+			const splitDetails = form.querySelector<HTMLDetailsElement>('details.split');
+			if (splitDetails) splitDetails.open = false;
+
 			setSelect(form, 'contraAccountId', draft.contraAccountId);
 			setSelect(form, 'category', draft.category);
 			if (draft.propertyId) setSelect(form, 'scope', `property:${draft.propertyId}`);
@@ -98,9 +122,8 @@
 				(part) => part.contraAccountId || part.category
 			);
 			if (expenseSplits.length > 0) {
-				const splitDetails = form.querySelector<HTMLDetailsElement>('details.split');
 				let appliedAny = false;
-				expenseSplits.forEach((part, index) => {
+				expenseSplits.slice(0, EXPENSE_SPLITS).forEach((part, index) => {
 					const target = part.contraAccountId
 						? `contra:${part.contraAccountId}`
 						: `category:${part.category}`;
@@ -113,16 +136,23 @@
 				if (appliedAny && splitDetails) splitDetails.open = true;
 			}
 		} else {
+			setSelect(form, 'contraAccountId', '');
+			setSelect(form, 'kind', '');
+			setSelect(form, 'propertyId', '');
 			setSelect(form, 'contraAccountId', draft.contraAccountId);
 			setSelect(form, 'kind', draft.otherKind);
 			setSelect(form, 'propertyId', draft.propertyId);
 		}
+		applied = true;
 	}
 
-	async function suggest() {
+	async function suggest(afterConsent = false) {
 		if (loading) return;
 		loading = true;
 		errorMessage = '';
+		consentNeeded = false;
+		applied = false;
+		missingCostItemNotice = false;
 		const currentId = transactionId;
 		const result = await requestDraft<BankMatchDraft>({
 			kind: 'bank_match',
@@ -132,22 +162,31 @@
 		loading = false;
 		if (!result.ok) {
 			errorMessage = result.error;
+			consentNeeded = Boolean(result.consentNeeded) && !afterConsent;
 			return;
 		}
 		if (result.draft.kind === 'bank_match') {
 			suggestion = result.draft;
-			applyToForm(result.draft);
 		}
 	}
 </script>
 
 <div class="ai-match">
-	<button type="button" class="secondary small" disabled={loading} onclick={suggest}>
+	<button
+		type="button"
+		class="secondary small"
+		disabled={loading}
+		aria-label="Zuordnung mit KI vorschlagen · {rowLabel}"
+		onclick={() => suggest()}
+	>
 		<Icon name="robot" size={14} />
-		{loading ? 'Suche Vorschlag …' : suggestion ? 'Erneut vorschlagen' : 'KI-Vorschlag'}
+		{loading ? 'Suche Vorschlag …' : suggestion ? 'Erneut vorschlagen' : 'Mit KI vorschlagen'}
 	</button>
 	{#if errorMessage}
 		<p class="error small" role="alert">{errorMessage}</p>
+	{/if}
+	{#if consentNeeded}
+		<AssistantDraftConsent onconsented={() => suggest(true)} />
 	{/if}
 	{#if suggestion}
 		<div class="suggestion" role="status">
@@ -158,6 +197,29 @@
 				<span class="muted small">KI-Vorschlag – vor dem Buchen prüfen</span>
 			</div>
 			<p class="small">{suggestion.reason}</p>
+			<div class="actions">
+				<button
+					type="button"
+					class="secondary small"
+					onclick={() => suggestion && applyToForm(suggestion)}
+				>
+					Übernehmen
+				</button>
+				<button
+					type="button"
+					class="secondary small"
+					onclick={() => {
+						suggestion = null;
+						applied = false;
+						missingCostItemNotice = false;
+					}}
+				>
+					Verwerfen
+				</button>
+			</div>
+			{#if applied}
+				<p class="muted small">Vorschlag ins Formular übernommen – bitte vor dem Buchen prüfen.</p>
+			{/if}
 			{#if missingCostItemNotice}
 				<p class="muted small">
 					Der vorgeschlagene Beleg steht nicht in der Vorauswahl dieses Umsatzes – bitte prüfe die
@@ -191,6 +253,12 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-top: 0.5rem;
 	}
 	p {
 		margin: 0.3rem 0 0;

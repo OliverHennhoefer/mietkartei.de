@@ -1010,6 +1010,7 @@
 							<AiMatchButton
 								transactionId={transaction.id}
 								containerId="booking-{transaction.id}"
+								rowLabel={`${transaction.counterpartName || 'ohne Namen'} · ${formatDate(transaction.bookingDate)} · ${formatCents(transaction.amount)}`}
 							/>
 						{/if}
 						<fieldset class="modes">

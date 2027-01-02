@@ -17,7 +17,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	const [hiddenSections, showAssistant, aiDrafts] = await Promise.all([
 		locals.user ? hiddenNavSections(locals.db, locals.user.id) : [],
 		hasAssistant && locals.user ? showsAssistant(locals.db, locals.user.id) : false,
-		hasAssistant && locals.user ? draftsEnabled(locals.db, locals.user) : false
+		hasAssistant && locals.user ? draftsEnabled(locals.db, locals.user, { readOnly: false }) : false
 	]);
 	return {
 		email: locals.user?.email,

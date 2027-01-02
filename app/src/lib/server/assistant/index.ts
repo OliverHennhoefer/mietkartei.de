@@ -290,15 +290,22 @@ export async function userRole(db: Database, user: SessionUser): Promise<Assista
 }
 
 /**
- * Whether proactive AI drafts and audits are available for this user: a usable provider/own key,
- * an account that is not read-only, and data access enabled (with owner consent outside the demo).
+ * Whether proactive AI drafts and audits are available for this user: a configured provider or own
+ * key metadata, an account that is not read-only, and data access enabled (with owner consent
+ * outside the demo). Reads metadata only so page layouts never decrypt stored API keys.
  */
-export async function draftsEnabled(db: Database, user: SessionUser): Promise<boolean> {
+export async function draftsEnabled(
+	db: Database,
+	user: SessionUser,
+	options: { readOnly?: boolean } = {}
+): Promise<boolean> {
 	if (!assistantEnabled()) return false;
-	if (await apiReadOnly(db, user.accountId)) return false;
-	const lookup = await providerLookup(db, user.accountId);
-	if (lookup.state !== 'ok') return false;
-	return (await effectiveRole(db, user, lookup.config.provider)) !== 'help';
+	const readOnly = options.readOnly ?? (await apiReadOnly(db, user.accountId));
+	if (readOnly) return false;
+	const own = await ownKeySummary(db, user.accountId);
+	const provider = own?.provider ?? configured()?.provider;
+	if (!provider) return false;
+	return (await effectiveRole(db, user, provider)) !== 'help';
 }
 
 /** What the settings show: the role, and whether the owner has to agree again for a new provider. */

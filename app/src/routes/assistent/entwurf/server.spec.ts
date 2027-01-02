@@ -115,7 +115,10 @@ describe('/assistent/entwurf', () => {
 				})
 			)
 		);
-		expect(await post({ kind: 'monthly_briefing', month: '2026-03' })).toEqual({
+		expect(await post({ kind: 'monthly_briefing', month: '2020-01' })).toMatchObject({
+			data: { status: 400, cacheControl: 'no-store' }
+		});
+		expect(await post({ kind: 'monthly_briefing' })).toEqual({
 			data: {
 				status: 200,
 				cacheControl: 'no-store',

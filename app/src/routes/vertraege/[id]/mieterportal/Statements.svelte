@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
+	import AssistantDraftConsent from '#lib/components/AssistantDraftConsent.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -33,12 +34,15 @@
 	let replyTexts = $state<Record<string, string>>({});
 	let draftingId = $state<string | null>(null);
 	let draftErrors = $state<Record<string, string>>({});
+	let draftConsentNeeded = $state<Record<string, boolean>>({});
 	let draftedIds = $state<Record<string, boolean>>({});
+	let pendingDrafts = $state<Record<string, string>>({});
 
-	async function draftReply(inquiryId: string) {
+	async function draftReply(inquiryId: string, afterConsent = false) {
 		if (draftingId) return;
 		draftingId = inquiryId;
 		draftErrors = { ...draftErrors, [inquiryId]: '' };
+		draftConsentNeeded = { ...draftConsentNeeded, [inquiryId]: false };
 		const leaseId = portal.lease.id;
 		const result = await requestDraft<InquiryReplyDraft>({
 			kind: 'inquiry_reply',
@@ -48,14 +52,29 @@
 		draftingId = null;
 		if (!result.ok) {
 			draftErrors = { ...draftErrors, [inquiryId]: result.error };
+			draftConsentNeeded = {
+				...draftConsentNeeded,
+				[inquiryId]: Boolean(result.consentNeeded) && !afterConsent
+			};
 			return;
 		}
 		if (result.draft.kind === 'inquiry_reply') {
-			replyTexts = { ...replyTexts, [inquiryId]: result.draft.reply };
-			draftedIds = { ...draftedIds, [inquiryId]: true };
-			const textarea = document.getElementById(`reply-${inquiryId}`);
-			if (textarea instanceof HTMLTextAreaElement) textarea.focus();
+			const existing = (replyTexts[inquiryId] ?? '').trim();
+			if (existing) {
+				pendingDrafts = { ...pendingDrafts, [inquiryId]: result.draft.reply };
+			} else {
+				replyTexts = { ...replyTexts, [inquiryId]: result.draft.reply };
+				draftedIds = { ...draftedIds, [inquiryId]: true };
+			}
 		}
+	}
+
+	function applyPendingDraft(inquiryId: string) {
+		const draft = pendingDrafts[inquiryId];
+		if (!draft) return;
+		replyTexts = { ...replyTexts, [inquiryId]: draft };
+		draftedIds = { ...draftedIds, [inquiryId]: true };
+		pendingDrafts = { ...pendingDrafts, [inquiryId]: '' };
 	}
 </script>
 
@@ -211,15 +230,46 @@
 									type="button"
 									class="secondary small ai-draft"
 									disabled={draftingId !== null}
+									aria-label="Antwort mit KI entwerfen · {inquiryLabels[entry.kind]} · {entry.line
+										?.label ?? 'Gesamte Abrechnung'}"
 									onclick={() => draftReply(entry.id)}
 								>
 									<Icon name="robot" size={14} />
-									{draftingId === entry.id ? 'Entwurf wird erstellt …' : 'Antwort entwerfen (KI)'}
+									{draftingId === entry.id ? 'Entwurf wird erstellt …' : 'Mit KI entwerfen'}
 								</button>
 							{/if}
 						</div>
 						{#if draftErrors[entry.id]}
 							<p class="error small" role="alert">{draftErrors[entry.id]}</p>
+						{/if}
+						{#if draftConsentNeeded[entry.id]}
+							<AssistantDraftConsent onconsented={() => draftReply(entry.id, true)} />
+						{/if}
+						{#if pendingDrafts[entry.id]}
+							<div class="draft-preview" role="status">
+								<p class="small muted">
+									Dein bisheriger Text bleibt erhalten. Möchtest du den KI-Entwurf übernehmen?
+								</p>
+								<p class="message small">{pendingDrafts[entry.id]}</p>
+								<div class="reply-actions">
+									<button
+										type="button"
+										class="secondary small"
+										onclick={() => applyPendingDraft(entry.id)}
+									>
+										In Antwort übernehmen
+									</button>
+									<button
+										type="button"
+										class="secondary small"
+										onclick={() => {
+											pendingDrafts = { ...pendingDrafts, [entry.id]: '' };
+										}}
+									>
+										Verwerfen
+									</button>
+								</div>
+							</div>
 						{/if}
 						{#if draftedIds[entry.id]}
 							<p class="muted small" role="status">
@@ -286,5 +336,18 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
+	}
+	.draft-preview {
+		margin-top: 0.75rem;
+		padding: 0.65rem 0.75rem;
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
+		background: var(--color-subtle);
+	}
+	.draft-preview p {
+		margin: 0;
+	}
+	.draft-preview .message {
+		margin-top: 0.4rem;
 	}
 </style>

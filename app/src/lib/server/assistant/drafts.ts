@@ -1,5 +1,5 @@
 import { ASSISTANT_API_BASE } from '$app/env/private';
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import {
 	draftKinds,
 	type AuditFindingSeverity,
@@ -33,6 +33,7 @@ import {
 	type LeaseStatement
 } from '../../domain/statement';
 import { inquiryLabels } from '../../domain/tenant-portal';
+import { EXPENSE_SPLITS } from '../../expense-splits';
 import { expenseCategoryLabels, otherBookingKindLabels } from '../../labels';
 import { formatCents, formatCentsSigned } from '../../money';
 import type { SessionUser } from '../auth';
@@ -106,6 +107,7 @@ export type DraftResult =
 
 const MAX_ID_LENGTH = 128;
 const MAX_REPLY_LENGTH = 2000;
+const MAX_LAW_EXCERPT_LENGTH = 2600;
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const SEVERITIES = new Set<AuditFindingSeverity>(['info', 'warning', 'action']);
@@ -148,6 +150,28 @@ function cleanText(value: unknown, maxLength: number): string | undefined {
 	return trimmed ? trimmed.slice(0, maxLength) : undefined;
 }
 
+/** Escapes angle brackets so untrusted data can never break out of <daten>...</daten>. */
+function serializeData(payload: unknown): string {
+	const json = JSON.stringify(payload).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+	return `<daten>\n${json}\n</daten>`;
+}
+
+/** Replaces IBAN-like sequences inside free-text bank purposes before sending to an LLM. */
+function redactIban(text: string): string {
+	return text.replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){10,30}\b/gi, '[IBAN]');
+}
+
+/** Current YYYY-MM in Europe/Berlin, used to keep briefing titles aligned with live data. */
+function currentBerlinMonth(now = new Date()): IsoMonth {
+	const parts = new Intl.DateTimeFormat('en-CA', {
+		timeZone: 'Europe/Berlin',
+		year: 'numeric',
+		month: '2-digit'
+	}).formatToParts(now);
+	const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+	return `${part('year')}-${part('month')}` as IsoMonth;
+}
+
 /** Validates and normalizes a client draft request before authorization or data loading. */
 export function parseDraftRequest(
 	body: unknown
@@ -177,20 +201,22 @@ export function parseDraftRequest(
 			return { ok: true, request: { kind: 'bank_match', transactionId } };
 		}
 		case 'monthly_briefing': {
+			const activeMonth = currentBerlinMonth();
 			const rawMonth = body.month;
 			if (rawMonth === undefined || rawMonth === null || rawMonth === '') {
-				return {
-					ok: true,
-					request: { kind: 'monthly_briefing', month: today().slice(0, 7) as IsoMonth }
-				};
+				return { ok: true, request: { kind: 'monthly_briefing', month: activeMonth } };
 			}
 			if (typeof rawMonth !== 'string' || !MONTH_PATTERN.test(rawMonth.trim())) {
 				return { ok: false, error: 'Bitte gib einen gültigen Monat im Format JJJJ-MM an.' };
 			}
-			return {
-				ok: true,
-				request: { kind: 'monthly_briefing', month: rawMonth.trim() as IsoMonth }
-			};
+			const requested = rawMonth.trim() as IsoMonth;
+			if (requested !== activeMonth) {
+				return {
+					ok: false,
+					error: 'Die Monatsübersicht ist nur für den aktuellen Monat verfügbar.'
+				};
+			}
+			return { ok: true, request: { kind: 'monthly_briefing', month: activeMonth } };
 		}
 	}
 }
@@ -230,12 +256,27 @@ export function isSafeAppHref(value: unknown, includeBank: boolean): string | un
 	const href = value.trim();
 	if (!href.startsWith('/') || href.startsWith('//')) return undefined;
 	if (hasUnsafeHrefChar(href)) return undefined;
-	const pathname = href.split(/[?#]/, 1)[0];
-	const allowed = includeBank ? [...SAFE_BRIEFING_PATHS, '/bank'] : SAFE_BRIEFING_PATHS;
-	if (!allowed.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
+	const rawPathname = href.split(/[?#]/, 1)[0];
+	if (/%2e|%2f|%5c/i.test(rawPathname)) return undefined;
+	if (rawPathname.split('/').some((segment) => segment === '.' || segment === '..')) {
 		return undefined;
 	}
-	return href.slice(0, 200);
+	let parsed: URL;
+	try {
+		parsed = new URL(href, 'https://app.local');
+	} catch {
+		return undefined;
+	}
+	if (parsed.origin !== 'https://app.local') return undefined;
+	const allowed = includeBank ? [...SAFE_BRIEFING_PATHS, '/bank'] : SAFE_BRIEFING_PATHS;
+	if (
+		!allowed.some(
+			(prefix) => parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`)
+		)
+	) {
+		return undefined;
+	}
+	return `${parsed.pathname}${parsed.search}${parsed.hash}`.slice(0, 200);
 }
 
 type PreparedPrompt = {
@@ -247,15 +288,30 @@ type PreparedPrompt = {
 type PrepareOutcome =
 	{ ok: true; prompt: PreparedPrompt } | { ok: false; status: number; error: string };
 
+/** Selects whole statute paragraphs up to maxChars so governing clauses are never cut mid-sentence. */
+export function selectLawParagraphs(text: string, maxChars = MAX_LAW_EXCERPT_LENGTH): string {
+	if (text.length <= maxChars) return text;
+	const paragraphs = text
+		.split(/\n\s*\n/)
+		.map((part) => part.trim())
+		.filter(Boolean);
+	const picked: string[] = [];
+	let length = 0;
+	for (const paragraph of paragraphs) {
+		const nextLength = length + (picked.length ? 2 : 0) + paragraph.length;
+		if (nextLength > maxChars) break;
+		picked.push(paragraph);
+		length = nextLength;
+	}
+	return picked.join('\n\n');
+}
+
 /** Collects relevant statute excerpts cited in the inquiry or linked cost line (at most 3). */
-function collectLawExcerpts(
-	text: string,
-	hasInspection: boolean,
-	hasHeizkv: boolean,
-	hasCo2: boolean
-) {
+function collectLawExcerpts(text: string, hasHeizkv: boolean, hasCo2: boolean) {
 	const candidates = ['§ 556 BGB'];
-	if (hasInspection || /belegeinsicht|einsicht/i.test(text)) candidates.push('§ 556a BGB');
+	if (/umlageschlüssel|verteilerschlüssel|wohnfläche|maßstab|556a/i.test(text)) {
+		candidates.push('§ 556a BGB');
+	}
 	if (hasHeizkv || /heizkv|heizkosten/i.test(text)) candidates.push('HeizkostenV § 7');
 	if (hasCo2 || /co2|kohlendioxid/i.test(text)) candidates.push('CO2KostAufG § 5');
 	if (/betrkv|umlagefähig/i.test(text)) candidates.push('§ 2 BetrKV');
@@ -273,7 +329,7 @@ function collectLawExcerpts(
 		excerpts.push({
 			citation: `§ ${found.section} ${found.law}`,
 			title: found.title,
-			text: found.text.slice(0, 1400)
+			text: selectLawParagraphs(found.text)
 		});
 		if (excerpts.length >= 3) break;
 	}
@@ -305,7 +361,13 @@ async function prepareInquiryReply(
 		.from(inquiries)
 		.innerJoin(results, eq(results.id, inquiries.resultId))
 		.innerJoin(statements, eq(statements.id, results.statementId))
-		.where(and(deliveredToLease(accountId, leaseId), eq(inquiries.id, inquiryId)));
+		.where(
+			and(
+				eq(inquiries.accountId, accountId),
+				deliveredToLease(accountId, leaseId),
+				eq(inquiries.id, inquiryId)
+			)
+		);
 
 	if (!row) return { ok: false, status: 404, error: 'Dieses Anliegen gibt es nicht.' };
 	if (row.repliedAt) {
@@ -323,7 +385,6 @@ async function prepareInquiryReply(
 		: undefined;
 	const laws = collectLawExcerpts(
 		`${row.message} ${referencedLine?.categoryName ?? ''}`,
-		row.kind === 'inspection',
 		Boolean(referencedLine?.heizkv),
 		Boolean(referencedLine?.co2)
 	);
@@ -340,7 +401,9 @@ async function prepareInquiryReply(
 			prepaymentsTotal: formatCents(parsed.prepaymentsTotal),
 			balanceLabel: balanceLabel(parsed.balance),
 			balanceAmount: formatCents(Math.abs(parsed.balance)),
-			claimAmount: formatCents(Math.abs(row.claim))
+			claimLabel: balanceLabel(row.claim),
+			claimAmount: formatCents(Math.abs(row.claim)),
+			claimSigned: formatCentsSigned(row.claim)
 		},
 		inquiry: {
 			kind: inquiryLabels[row.kind],
@@ -380,14 +443,14 @@ async function prepareInquiryReply(
 			system: [
 				'Du bist der Schreibassistent von mietkartei für private Vermieter in Deutschland.',
 				'Entwirf eine höfliche, sachliche, klare Antwort auf Deutsch in der formellen Sie-Form auf ein Anliegen eines Mieters im Mieterportal.',
-				'- Nutze ausschließlich die exakten Euro-Beträge, Daten, Verteilerschlüssel und Rechtsgrundlagen aus <daten>. Erfinde niemals Zahlen, Daten, Belege oder Paragraphen.',
+				'- Nutze ausschließlich die exakten Euro-Beträge, Vorzeichen (Nachzahlung vs. Guthaben), Daten, Verteilerschlüssel und Rechtsgrundlagen aus <daten>. Erfinde niemals Zahlen, Daten, Belege oder Paragraphen.',
 				'- Sage keine Gutschriften, Korrekturen oder Belegfreigaben verbindlich zu; formuliere Zusagen als Angebot zur Prüfung oder Terminabstimmung.',
 				'- Gib keine verbindliche Rechtsberatung.',
 				'- Halte die Antwort klar gegliedert (Anrede, konkrete Erläuterung, Abschlussgruß mit Vermieternamen falls angegeben) und unter 2000 Zeichen.',
 				`- ${PROMPT_INJECTION_RULE}`,
 				'Antworte ausschließlich als JSON-Objekt: {"reply":"..."}'
 			].join('\n'),
-			user: `<daten>\n${JSON.stringify(payload)}\n</daten>`,
+			user: serializeData(payload),
 			parse: (raw): InquiryReplyDraft | undefined => {
 				const reply = cleanText(raw.reply, MAX_REPLY_LENGTH);
 				return reply ? { kind: 'inquiry_reply', reply } : undefined;
@@ -516,7 +579,7 @@ async function prepareStatementAudit(
 				`- ${PROMPT_INJECTION_RULE}`,
 				'Antworte ausschließlich als JSON-Objekt: {"summary":"...","findings":[{"severity":"info|warning|action","title":"...","detail":"..."}]} (maximal 12 Hinweise).'
 			].join('\n'),
-			user: `<daten>\n${JSON.stringify(payload)}\n</daten>`,
+			user: serializeData(payload),
 			parse: (raw): StatementAuditDraft | undefined => {
 				const summary = cleanText(raw.summary, 800);
 				if (!summary || !Array.isArray(raw.findings)) return undefined;
@@ -550,36 +613,43 @@ async function prepareBankMatch(
 		return { ok: false, status: 409, error: 'Dieser Umsatz ist nicht mehr offen.' };
 	}
 
+	const isOutgoing = transaction.amount < 0;
 	const [leases, contraAccounts, propertyRows, candidateItems] = await Promise.all([
 		listLeases(db, accountId),
 		listContraAccounts(db, accountId),
 		listProperties(db, accountId),
-		db
-			.select({
-				id: costItems.id,
-				description: costItems.description,
-				supplier: costItems.supplier,
-				propertyId: costItems.propertyId,
-				amount: costItems.amount,
-				periodStart: costItems.periodStart,
-				periodEnd: costItems.periodEnd
-			})
-			.from(costItems)
-			.where(
-				and(
-					eq(costItems.accountId, accountId),
-					gte(costItems.periodEnd, addMonths(transaction.bookingDate, -18)),
-					lte(costItems.periodStart, addMonths(transaction.bookingDate, 6)),
-					sql`${costItems.amount} > 0`
-				)
-			)
+		isOutgoing
+			? db
+					.select({
+						id: costItems.id,
+						description: costItems.description,
+						supplier: costItems.supplier,
+						propertyId: costItems.propertyId,
+						amount: costItems.amount,
+						periodStart: costItems.periodStart,
+						periodEnd: costItems.periodEnd
+					})
+					.from(costItems)
+					.where(
+						and(
+							eq(costItems.accountId, accountId),
+							gte(costItems.periodEnd, addMonths(transaction.bookingDate, -18)),
+							lte(costItems.periodStart, addMonths(transaction.bookingDate, 6)),
+							sql`${costItems.amount} > 0`
+						)
+					)
+					.orderBy(desc(costItems.periodEnd))
+					.limit(200)
+			: Promise.resolve([])
 	]);
 
-	const paid = await paidByCostItem(
-		db,
-		accountId,
-		candidateItems.map((item) => item.id)
-	);
+	const paid = isOutgoing
+		? await paidByCostItem(
+				db,
+				accountId,
+				candidateItems.map((item) => item.id)
+			)
+		: new Map<string, number>();
 	const absAmount = Math.abs(transaction.amount);
 	const openCostItems = candidateItems
 		.map((item) => ({ ...item, open: item.amount - (paid.get(item.id) ?? 0) }))
@@ -599,27 +669,41 @@ async function prepareBankMatch(
 	const limitedProperties = propertyRows.slice(0, 40);
 
 	const validLeaseIds = new Set(rankedLeases.map((lease) => lease.id));
-	const validContraIds = new Set(limitedContra.map((account) => account.id));
+	const validExpenseContraIds = new Set(
+		limitedContra.filter((account) => account.kind === 'expense').map((account) => account.id)
+	);
+	const validOtherContraIds = new Set(
+		limitedContra
+			.filter(
+				(account) =>
+					account.kind === 'capital_income' ||
+					account.kind === 'private' ||
+					account.kind === 'other_income'
+			)
+			.map((account) => account.id)
+	);
 	const validPropertyIds = new Set(limitedProperties.map((property) => property.id));
-	const validCostItemIds = new Set(openCostItems.map((item) => item.id));
+	const costItemById = new Map(openCostItems.map((item) => [item.id, item]));
 
 	const payload = {
 		transaction: {
 			bookingDate: transaction.bookingDate,
 			amountCents: transaction.amount,
+			absAmountCents: absAmount,
 			amountFormatted: formatCentsSigned(transaction.amount),
-			direction: transaction.amount >= 0 ? 'incoming' : 'outgoing',
+			direction: isOutgoing ? 'outgoing' : 'incoming',
 			counterpartName: transaction.counterpartName.slice(0, 140),
 			counterpartIbanHint: transaction.counterpartIban
 				? transaction.counterpartIban.slice(-4)
 				: null,
-			purpose: transaction.purpose.slice(0, 400)
+			purpose: redactIban(transaction.purpose).slice(0, 400)
 		},
 		leases: rankedLeases.map((lease) => ({
 			id: lease.id,
 			label: leaseLabel(lease),
 			active: lease.active,
-			tenants: leaseTenantName(lease.tenants).slice(0, 120),
+			// Omit tenant names on outgoing transactions to minimize data sharing for supplier bills.
+			...(isOutgoing ? {} : { tenants: leaseTenantName(lease.tenants).slice(0, 120) }),
 			unit: lease.unit.name,
 			property: lease.property.name,
 			monthlySollCents:
@@ -660,14 +744,16 @@ async function prepareBankMatch(
 				'Du bist der Buchungsassistent von mietkartei für private Vermieter in Deutschland.',
 				'Analysiere genau einen offenen Bankumsatz und schlage eine wahrscheinliche Zuordnung vor. Der Vorschlag wird niemals automatisch gebucht.',
 				'- Nutze ausschließlich IDs exakt wie sie in <daten> stehen. Erfinde niemals eine ID.',
-				'- suggestionType: "lease" (Miete/Kaution), "expense" (Ausgabe/Erstattung), "other" (Privat/Zinsen/Sonstiges) oder "split" (Aufteilung auf mehrere Verträge oder Konten/Kategorien).',
+				'- suggestionType: "lease" (Miete/Kaution), "expense" (Ausgabe/Erstattung), "other" (Privat/Zinsen/Sonstiges) oder "split" (Aufteilung).',
+				'- Bei suggestionType="lease" kannst du optional target="rent" oder "deposit" angeben; rentPeriod nur bei Eingängen (YYYY-MM).',
+				`- Aufteilung (splits): Bei zwei Mietverträgen exakt 2 Einträge mit leaseId, deren amountCents zusammen genau absAmountCents ergeben. Bei Ausgaben stehen in splits bis zu ${EXPENSE_SPLITS} *weitere* Teile (contraAccountId mit kind="expense" oder category); der Rest bleibt auf dem Hauptkonto oben, daher muss die Summe der splits strikt kleiner als absAmountCents sein.`,
+				'- costItemId nur für Ausgaben und nur passend zu propertyId.',
 				'- confidence: "high", "medium" oder "low".',
 				'- Begründe den Vorschlag kurz auf Deutsch (1–3 Sätze, Du-Form).',
-				'- Bei splits gib amountCents als positiven Ganzzahl-Betrag in Cent an, höchstens so groß wie der Absolutbetrag des Umsatzes.',
 				`- ${PROMPT_INJECTION_RULE}`,
-				'Antworte ausschließlich als JSON-Objekt: {"suggestionType":"lease|expense|other|split","confidence":"high|medium|low","reason":"...","leaseId?":"...","contraAccountId?":"...","category?":"...","propertyId?":"...","otherKind?":"...","costItemId?":"...","rentPeriod?":"YYYY-MM","splits?":[{"leaseId?":"...","contraAccountId?":"...","category?":"...","amountCents":1234}]}'
+				'Antworte ausschließlich als JSON-Objekt: {"suggestionType":"lease|expense|other|split","confidence":"high|medium|low","reason":"...","leaseId?":"...","target?":"rent|deposit","contraAccountId?":"...","category?":"...","propertyId?":"...","otherKind?":"...","costItemId?":"...","rentPeriod?":"YYYY-MM","splits?":[{"leaseId?":"...","contraAccountId?":"...","category?":"...","amountCents":1234}]}'
 			].join('\n'),
-			user: `<daten>\n${JSON.stringify(payload)}\n</daten>`,
+			user: serializeData(payload),
 			parse: (raw): BankMatchDraft | undefined => {
 				if (
 					typeof raw.suggestionType !== 'string' ||
@@ -678,7 +764,7 @@ async function prepareBankMatch(
 				const reason = cleanText(raw.reason, 500);
 				if (!reason) return undefined;
 				const suggestionType = raw.suggestionType as BankMatchSuggestionType;
-				const confidence: BankMatchConfidence =
+				let confidence: BankMatchConfidence =
 					typeof raw.confidence === 'string' &&
 					CONFIDENCES.has(raw.confidence as BankMatchConfidence)
 						? (raw.confidence as BankMatchConfidence)
@@ -688,18 +774,23 @@ async function prepareBankMatch(
 					typeof raw.leaseId === 'string' && validLeaseIds.has(raw.leaseId)
 						? raw.leaseId
 						: undefined;
-				const contraAccountId =
-					typeof raw.contraAccountId === 'string' && validContraIds.has(raw.contraAccountId)
-						? raw.contraAccountId
-						: undefined;
-				const propertyId =
+				const target = raw.target === 'rent' || raw.target === 'deposit' ? raw.target : undefined;
+				let propertyId =
 					typeof raw.propertyId === 'string' && validPropertyIds.has(raw.propertyId)
 						? raw.propertyId
 						: undefined;
-				const costItemId =
-					typeof raw.costItemId === 'string' && validCostItemIds.has(raw.costItemId)
+				let costItemId =
+					isOutgoing && typeof raw.costItemId === 'string' && costItemById.has(raw.costItemId)
 						? raw.costItemId
 						: undefined;
+				if (costItemId) {
+					const costItem = costItemById.get(costItemId)!;
+					if (propertyId && costItem.propertyId !== propertyId) {
+						costItemId = undefined;
+					} else if (!propertyId && validPropertyIds.has(costItem.propertyId)) {
+						propertyId = costItem.propertyId;
+					}
+				}
 				const category =
 					typeof raw.category === 'string' && EXPENSE_CATEGORIES.has(raw.category)
 						? (raw.category as ExpenseCategory)
@@ -709,14 +800,29 @@ async function prepareBankMatch(
 						? (raw.otherKind as OtherBookingKind)
 						: undefined;
 				const rentPeriod =
-					typeof raw.rentPeriod === 'string' && MONTH_PATTERN.test(raw.rentPeriod.trim())
+					!isOutgoing &&
+					typeof raw.rentPeriod === 'string' &&
+					MONTH_PATTERN.test(raw.rentPeriod.trim())
 						? (raw.rentPeriod.trim() as IsoMonth)
 						: undefined;
 
+				const rawContraId = typeof raw.contraAccountId === 'string' ? raw.contraAccountId : '';
+				const contraAccountId =
+					suggestionType === 'other'
+						? validOtherContraIds.has(rawContraId)
+							? rawContraId
+							: undefined
+						: suggestionType === 'expense' || suggestionType === 'split'
+							? validExpenseContraIds.has(rawContraId)
+								? rawContraId
+								: undefined
+							: undefined;
+
 				let splits: BankMatchSplit[] | undefined;
 				if (Array.isArray(raw.splits)) {
-					const validSplits: BankMatchSplit[] = [];
-					for (const item of raw.splits.slice(0, 5)) {
+					const leaseSplits: BankMatchSplit[] = [];
+					const expenseSplits: BankMatchSplit[] = [];
+					for (const item of raw.splits) {
 						if (!isRecord(item)) continue;
 						const amountCents = item.amountCents;
 						if (
@@ -731,34 +837,51 @@ async function prepareBankMatch(
 							typeof item.leaseId === 'string' && validLeaseIds.has(item.leaseId)
 								? item.leaseId
 								: undefined;
+						if (splitLeaseId) {
+							leaseSplits.push({ leaseId: splitLeaseId, amountCents });
+							continue;
+						}
 						const splitContraId =
-							typeof item.contraAccountId === 'string' && validContraIds.has(item.contraAccountId)
+							typeof item.contraAccountId === 'string' &&
+							validExpenseContraIds.has(item.contraAccountId)
 								? item.contraAccountId
 								: undefined;
 						const splitCategory =
 							typeof item.category === 'string' && EXPENSE_CATEGORIES.has(item.category)
 								? (item.category as ExpenseCategory)
 								: undefined;
-						if (!splitLeaseId && !splitContraId && !splitCategory) continue;
-						validSplits.push({
-							...(splitLeaseId ? { leaseId: splitLeaseId } : {}),
-							...(splitContraId ? { contraAccountId: splitContraId } : {}),
-							...(splitCategory ? { category: splitCategory } : {}),
-							amountCents
-						});
+						if (splitContraId || splitCategory) {
+							expenseSplits.push({
+								...(splitContraId ? { contraAccountId: splitContraId } : {}),
+								...(splitCategory ? { category: splitCategory } : {}),
+								amountCents
+							});
+						}
 					}
-					if (validSplits.length > 0) splits = validSplits;
+
+					const leaseSum = leaseSplits.reduce((sum, part) => sum + part.amountCents, 0);
+					const expenseParts = expenseSplits.slice(0, EXPENSE_SPLITS);
+					const expenseSum = expenseParts.reduce((sum, part) => sum + part.amountCents, 0);
+					if (leaseSplits.length === 2 && leaseSum === absAmount) {
+						splits = leaseSplits;
+					} else if (expenseParts.length > 0 && expenseSum < absAmount) {
+						splits = expenseParts;
+					}
 				}
 
-				const strippedLeaseTarget = suggestionType === 'lease' && !leaseId;
-				const finalConfidence: BankMatchConfidence = strippedLeaseTarget ? 'low' : confidence;
+				if ((suggestionType === 'lease' && !leaseId) || (suggestionType === 'split' && !splits)) {
+					confidence = 'low';
+				}
 
 				return {
 					kind: 'bank_match',
 					suggestionType,
-					confidence: finalConfidence,
+					confidence,
 					reason,
 					...(leaseId ? { leaseId } : {}),
+					...(target && (suggestionType === 'lease' || suggestionType === 'split')
+						? { target }
+						: {}),
 					...(contraAccountId ? { contraAccountId } : {}),
 					...(category ? { category } : {}),
 					...(propertyId ? { propertyId } : {}),
@@ -778,7 +901,7 @@ async function prepareMonthlyBriefing(
 	month: IsoMonth
 ): Promise<PrepareOutcome> {
 	const { accountId, role } = user;
-	const isOwner = role === 'owner';
+	const canSeeBank = role === 'owner' || role === 'manager';
 	const date = today();
 	const toDate = addDays(date, 30);
 	const [balances, tasks, overview, deadlines, unmatchedCount] = await Promise.all([
@@ -786,7 +909,7 @@ async function prepareMonthlyBriefing(
 		listTasks(db, accountId),
 		taskOverview(db, user, localMinute()),
 		listDeadlines(db, accountId, { today: date, to: toDate, reminders: 'visible' }),
-		isOwner ? countUnmatched(db, accountId) : Promise.resolve(undefined)
+		canSeeBank ? countUnmatched(db, accountId) : Promise.resolve(undefined)
 	]);
 
 	const leaseById = new Map(overview.leases.map((lease) => [lease.id, lease]));
@@ -803,9 +926,11 @@ async function prepareMonthlyBriefing(
 			};
 		});
 
-	// Respect role privacy: omit bank-transaction reminders and counts for non-owners.
+	// Respect role privacy: omit bank-transaction reminders and counts for viewers.
 	const reminders = overview.reminders
-		.filter((reminder) => isOwner || (reminder.kind !== 'bank' && reminder.kind !== 'bank_import'))
+		.filter(
+			(reminder) => canSeeBank || (reminder.kind !== 'bank' && reminder.kind !== 'bank_import')
+		)
 		.slice(0, 20)
 		.map((reminder) => ({
 			title: reminder.title.slice(0, 140),
@@ -813,7 +938,7 @@ async function prepareMonthlyBriefing(
 			href: reminder.href
 		}));
 
-	const allowedPaths = isOwner ? [...SAFE_BRIEFING_PATHS, '/bank'] : SAFE_BRIEFING_PATHS;
+	const allowedPaths = canSeeBank ? [...SAFE_BRIEFING_PATHS, '/bank'] : SAFE_BRIEFING_PATHS;
 	const payload = {
 		month: formatMonth(month),
 		today: formatDate(date),
@@ -835,7 +960,7 @@ async function prepareMonthlyBriefing(
 			overdue: deadline.overdue,
 			href: deadline.href
 		})),
-		...(isOwner ? { openBankTransactions: unmatchedCount } : {}),
+		...(canSeeBank ? { openBankTransactions: unmatchedCount } : {}),
 		allowedHrefPrefixes: allowedPaths
 	};
 
@@ -851,7 +976,7 @@ async function prepareMonthlyBriefing(
 				`- ${PROMPT_INJECTION_RULE}`,
 				'Antworte ausschließlich als JSON-Objekt: {"headline":"...","summary":"...","priorities":[{"title":"...","detail":"...","href?":"/pfad"}]}'
 			].join('\n'),
-			user: `<daten>\n${JSON.stringify(payload)}\n</daten>`,
+			user: serializeData(payload),
 			parse: (raw): MonthlyBriefingDraft | undefined => {
 				const headline = cleanText(raw.headline, 120);
 				const summary = cleanText(raw.summary, 800);
@@ -862,7 +987,7 @@ async function prepareMonthlyBriefing(
 					const title = cleanText(item.title, 120);
 					const detail = cleanText(item.detail, 400);
 					if (!title || !detail) continue;
-					const href = isSafeAppHref(item.href, isOwner);
+					const href = isSafeAppHref(item.href, canSeeBank);
 					priorities.push(href ? { title, detail, href } : { title, detail });
 				}
 				return { kind: 'monthly_briefing', headline, summary, priorities };
@@ -874,7 +999,8 @@ async function prepareMonthlyBriefing(
 /**
  * Generates a single human-in-the-loop AI draft or audit. Enforces subscription read-only status,
  * provider/own-key availability, owner data consent, user chat consent, per-kind role checks,
- * account isolation, and atomic usage/daily-budget limits (refunded on provider or parse failure).
+ * account isolation, and atomic usage/daily-budget limits (refunded on provider, truncation,
+ * thrown, or parse failure).
  */
 export async function createDraft(
 	db: Database,
@@ -936,7 +1062,7 @@ export async function createDraft(
 			status: 403,
 			consentNeeded: true,
 			error:
-				'Bitte stimme zuerst im Hilfe-Assistenten (unten rechts) der Weitergabe deiner Anfragen und Kontodaten zu.'
+				'Bitte stimme zuerst zu, dass die benötigten Angaben und Kontodaten an den KI-Anbieter übermittelt werden.'
 		};
 	}
 
@@ -982,32 +1108,48 @@ export async function createDraft(
 		};
 	}
 
-	const completion = await send({
-		provider: config.provider,
-		apiKey: config.apiKey,
-		model: config.model,
-		system: prepared.prompt.system,
-		messages: [{ role: 'user', content: prepared.prompt.user }],
-		maxTokens: MAX_ANSWER_TOKENS,
-		apiBase: config.own ? undefined : ASSISTANT_API_BASE || undefined
-	});
-	if (!completion.ok) {
-		if (!config.own) await returnQuestion(db, accountId, period);
-		await returnToBudget(db, day, dailyLimit);
-		return { ok: false, status: completion.status, error: completion.error };
-	}
+	let refund = true;
+	try {
+		const completion = await send({
+			provider: config.provider,
+			apiKey: config.apiKey,
+			model: config.model,
+			system: prepared.prompt.system,
+			messages: [{ role: 'user', content: prepared.prompt.user }],
+			maxTokens: MAX_ANSWER_TOKENS,
+			apiBase:
+				('apiBase' in config ? (config as { apiBase?: string }).apiBase : undefined) ??
+				(config.own ? undefined : ASSISTANT_API_BASE || undefined)
+		});
+		if (!completion.ok) {
+			return { ok: false, status: completion.status, error: completion.error };
+		}
+		if (completion.truncated) {
+			return {
+				ok: false,
+				status: 502,
+				error:
+					'Der KI-Vorschlag wurde abgeschnitten und konnte nicht vollständig erstellt werden. Bitte versuch es noch einmal.'
+			};
+		}
 
-	const json = extractJsonObject(completion.text);
-	const draft = json ? prepared.prompt.parse(json) : undefined;
-	if (!draft) {
-		if (!config.own) await returnQuestion(db, accountId, period);
-		await returnToBudget(db, day, dailyLimit);
-		return {
-			ok: false,
-			status: 502,
-			error: 'Der Assistent hat keinen gültigen Vorschlag geliefert. Bitte versuch es noch einmal.'
-		};
-	}
+		const json = extractJsonObject(completion.text);
+		const draft = json ? prepared.prompt.parse(json) : undefined;
+		if (!draft) {
+			return {
+				ok: false,
+				status: 502,
+				error:
+					'Der Assistent hat keinen gültigen Vorschlag geliefert. Bitte versuch es noch einmal.'
+			};
+		}
 
-	return { ok: true, draft, used, limit };
+		refund = false;
+		return { ok: true, draft, used, limit };
+	} finally {
+		if (refund) {
+			if (!config.own) await returnQuestion(db, accountId, period);
+			await returnToBudget(db, day, dailyLimit);
+		}
+	}
 }

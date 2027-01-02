@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Alert from '#lib/components/Alert.svelte';
+	import AssistantDraftConsent from '#lib/components/AssistantDraftConsent.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import {
@@ -13,6 +14,7 @@
 
 	let loading = $state(false);
 	let errorMessage = $state('');
+	let consentNeeded = $state(false);
 	let audit = $state<StatementAuditDraft | null>(null);
 
 	const severityLabels: Record<AuditFindingSeverity, string> = {
@@ -26,10 +28,11 @@
 		info: 'info'
 	};
 
-	async function runAudit() {
+	async function runAudit(afterConsent = false) {
 		if (loading) return;
 		loading = true;
 		errorMessage = '';
+		consentNeeded = false;
 		const currentId = statementId;
 		const result = await requestDraft<StatementAuditDraft>({
 			kind: 'statement_audit',
@@ -39,6 +42,7 @@
 		loading = false;
 		if (!result.ok) {
 			errorMessage = result.error;
+			consentNeeded = Boolean(result.consentNeeded) && !afterConsent;
 			return;
 		}
 		if (result.draft.kind === 'statement_audit') {
@@ -56,7 +60,7 @@
 				zusammen. Es wird nichts verändert.
 			</p>
 		</div>
-		<button type="button" class="secondary small" disabled={loading} onclick={runAudit}>
+		<button type="button" class="secondary small" disabled={loading} onclick={() => runAudit()}>
 			<Icon name="robot" size={14} />
 			{loading ? 'Prüfung läuft …' : audit ? 'Erneut prüfen' : 'Mit KI prüfen'}
 		</button>
@@ -65,9 +69,12 @@
 	{#if errorMessage}
 		<p class="error small" role="alert">{errorMessage}</p>
 	{/if}
+	{#if consentNeeded}
+		<AssistantDraftConsent onconsented={() => runAudit(true)} />
+	{/if}
 
 	{#if audit}
-		<div class="result" role="status">
+		<div class="result">
 			<Alert tone="info">
 				<p>{audit.summary}</p>
 			</Alert>

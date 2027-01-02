@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AssistantDraftConsent from '#lib/components/AssistantDraftConsent.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatMonth } from '#lib/dates.ts';
 	import { requestDraft, type MonthlyBriefingDraft } from '#lib/assistant-drafts.ts';
@@ -8,12 +9,14 @@
 
 	let loading = $state(false);
 	let errorMessage = $state('');
+	let consentNeeded = $state(false);
 	let briefing = $state<MonthlyBriefingDraft | null>(null);
 
-	async function loadBriefing() {
+	async function loadBriefing(afterConsent = false) {
 		if (loading) return;
 		loading = true;
 		errorMessage = '';
+		consentNeeded = false;
 		const requestedMonth = month;
 		const result = await requestDraft<MonthlyBriefingDraft>({
 			kind: 'monthly_briefing',
@@ -22,6 +25,7 @@
 		loading = false;
 		if (!result.ok) {
 			errorMessage = result.error;
+			consentNeeded = Boolean(result.consentNeeded) && !afterConsent;
 			return;
 		}
 		if (result.draft.kind === 'monthly_briefing') {
@@ -32,22 +36,33 @@
 
 <details class="card briefing">
 	<summary>
-		<Icon name="robot" size={16} />
-		<strong>Monatsübersicht (KI)</strong>
-		<span class="muted small">{formatMonth(month)}</span>
+		<span class="summary-label">
+			<Icon name="robot" size={16} />
+			<strong>Monatsübersicht (KI)</strong>
+			<span class="muted small">{formatMonth(month)}</span>
+		</span>
 	</summary>
 	<div class="body">
 		<div class="toolbar">
 			<p class="muted small">
-				Fasst offene Rückstände, Aufgaben, Fristen der nächsten 30 Tage und ggf. offene Bankumsätze
-				zusammen.
+				Fasst offene Rückstände, Aufgaben, Fristen der nächsten 30 Tage und (soweit freigegeben)
+				offene Bankumsätze zusammen.
 			</p>
-			<button type="button" class="secondary small" disabled={loading} onclick={loadBriefing}>
-				{loading ? 'Wird erstellt …' : briefing ? 'Aktualisieren' : 'Übersicht erstellen'}
+			<button
+				type="button"
+				class="secondary small"
+				disabled={loading}
+				onclick={() => loadBriefing()}
+			>
+				<Icon name="robot" size={14} />
+				{loading ? 'Wird erstellt …' : briefing ? 'Aktualisieren' : 'Mit KI zusammenfassen'}
 			</button>
 		</div>
 		{#if errorMessage}
 			<p class="error small" role="alert">{errorMessage}</p>
+		{/if}
+		{#if consentNeeded}
+			<AssistantDraftConsent onconsented={() => loadBriefing(true)} />
 		{/if}
 		{#if briefing}
 			<div class="result" role="status">
@@ -82,11 +97,14 @@
 		margin-block: 1rem;
 	}
 	summary {
-		display: flex;
+		cursor: pointer;
+	}
+	.summary-label {
+		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
-		cursor: pointer;
+		vertical-align: middle;
 	}
 	.body {
 		margin-top: 0.75rem;
@@ -100,6 +118,11 @@
 	}
 	.toolbar p {
 		margin: 0;
+	}
+	.toolbar button {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
 	}
 	.error {
 		margin: 0.5rem 0 0;
@@ -125,7 +148,7 @@
 	.priorities p {
 		margin: 0.2rem 0 0;
 	}
-	.disclaimer {
-		margin-top: 0.75rem !important;
+	.result .disclaimer {
+		margin-top: 0.75rem;
 	}
 </style>

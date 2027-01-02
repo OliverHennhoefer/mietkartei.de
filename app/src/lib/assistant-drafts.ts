@@ -44,6 +44,7 @@ export type BankMatchDraft = {
 	confidence: BankMatchConfidence;
 	reason: string;
 	leaseId?: string;
+	target?: 'rent' | 'deposit';
 	contraAccountId?: string;
 	category?: ExpenseCategory;
 	propertyId?: string;
@@ -114,6 +115,37 @@ export async function requestDraft<T extends DraftPayload>(
 		return {
 			ok: false,
 			error: 'Der KI-Vorschlag ist gerade nicht erreichbar. Bitte versuch es noch einmal.'
+		};
+	}
+}
+
+/** Records the signed-in user's chat consent so inline AI draft buttons work without opening the chat bubble. */
+export async function acceptDraftConsent(
+	fetchFn: typeof fetch = fetch
+): Promise<{ ok: true } | { ok: false; error: string }> {
+	try {
+		const response = await fetchFn('/assistent/zustimmung', {
+			method: 'POST',
+			headers: { accept: 'application/json' }
+		});
+		if (!response.ok) {
+			const body = (await response.json().catch(() => ({}))) as {
+				error?: string;
+				message?: string;
+			};
+			return {
+				ok: false,
+				error:
+					body.error ??
+					body.message ??
+					'Die Zustimmung konnte nicht gespeichert werden. Bitte versuch es noch einmal.'
+			};
+		}
+		return { ok: true };
+	} catch {
+		return {
+			ok: false,
+			error: 'Die Zustimmung konnte gerade nicht gespeichert werden. Bitte versuch es noch einmal.'
 		};
 	}
 }

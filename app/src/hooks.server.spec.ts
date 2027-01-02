@@ -305,6 +305,28 @@ describe('handle', () => {
 		env.DEMO = true;
 		expect((await send('/api/jobs', { method: 'POST' })).resolved).toBe(true);
 	});
+
+	it('rate-limits POST /assistent/entwurf per account and user', async () => {
+		const { token: tokenA } = await createSession(db, 'user-a');
+		const { token: tokenB } = await createSession(db, 'user-b');
+		const cookiesA = new Map([['session', tokenA]]);
+		const cookiesB = new Map([['session', tokenB]]);
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const { resolved } = await send('/assistent/entwurf', {
+				method: 'POST',
+				cookies: cookiesA
+			});
+			expect(resolved).toBe(true);
+		}
+		const limited = await send('/assistent/entwurf', {
+			method: 'POST',
+			cookies: cookiesA
+		});
+		expect(limited.result).toMatchObject({ error: 429 });
+		expect((await send('/assistent/entwurf', { method: 'POST', cookies: cookiesB })).resolved).toBe(
+			true
+		);
+	});
 });
 
 describe('handleError', () => {

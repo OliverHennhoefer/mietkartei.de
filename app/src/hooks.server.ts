@@ -177,6 +177,16 @@ export const handle: Handle = async ({ event, resolve }) => {
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}
+	if (
+		event.request.method === 'POST' &&
+		event.url.pathname.replace(/\/$/, '') === '/assistent/entwurf' &&
+		event.locals.user
+	) {
+		const limiter = await getAuthLimiter();
+		if (!(await limiter.limit(`draft:${event.locals.user.accountId}:${event.locals.user.id}`))) {
+			error(429, 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.');
+		}
+	}
 	// With BILLING_REQUIRED, an account without subscription after the trial may only read.
 	if (event.locals.user) await enforceBilling(event);
 	// Viewers only read.
