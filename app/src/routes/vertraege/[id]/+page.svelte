@@ -10,7 +10,9 @@
 	import DeleteSection from '#lib/components/DeleteSection.svelte';
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth, isIsoDate } from '#lib/dates.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
@@ -496,6 +498,67 @@
 	{/if}
 {/if}
 
+<h2>Bescheinigungen</h2>
+{#if data.instalmentReview}
+	<Alert tone="warning">
+		<p>
+			Eine Ratenvereinbarung ist ungeklärt. Die Mietschuldenfreiheitsbescheinigung weist daher den
+			vorläufigen Stand aus und bestätigt keine Mietschuldenfreiheit.
+		</p>
+	</Alert>
+{:else if data.overdue > 0}
+	<Alert tone="warning">
+		<p>
+			Es besteht ein offener Mietrückstand von <Money cents={data.overdue} />. Die
+			Mietschuldenfreiheitsbescheinigung weist diesen Rückstand ausdrücklich aus statt
+			Schuldenfreiheit zu bestätigen.
+		</p>
+	</Alert>
+{:else if data.instalmentActive}
+	<Alert tone="warning">
+		<p>
+			Es läuft eine aktive Ratenvereinbarung. Die Mietschuldenfreiheitsbescheinigung bestätigt keine
+			uneingeschränkte Schuldenfreiheit.
+		</p>
+	</Alert>
+{/if}
+<div class="certificates">
+	<PreviewLink
+		href="/vertraege/{lease.id}/bescheinigungen/wohnungsgeber?art=einzug"
+		title="Wohnungsgeberbestätigung (Einzug)"
+		class="button secondary"
+	>
+		<Icon name="file" size={14} /> Wohnungsgeberbestätigung (Einzug)
+	</PreviewLink>
+	{#if lease.endDate}
+		<PreviewLink
+			href="/vertraege/{lease.id}/bescheinigungen/wohnungsgeber?art=auszug"
+			title="Wohnungsgeberbestätigung (Auszug)"
+			class="button secondary"
+		>
+			<Icon name="file" size={14} /> Wohnungsgeberbestätigung (Auszug)
+		</PreviewLink>
+		<PreviewLink
+			href="/vertraege/{lease.id}/bescheinigungen/kuendigung"
+			title="Kündigungsbestätigung zum {formatDate(lease.endDate)}"
+			class="button secondary"
+		>
+			<Icon name="file" size={14} /> Kündigungsbestätigung
+		</PreviewLink>
+	{/if}
+	<PreviewLink
+		href="/vertraege/{lease.id}/bescheinigungen/mietschuldenfreiheit"
+		title="Mietschuldenfreiheitsbescheinigung"
+		class="button secondary"
+	>
+		<Icon name="file" size={14} /> Mietschuldenfreiheitsbescheinigung
+	</PreviewLink>
+</div>
+<p class="muted small">
+	Die Bescheinigungen werden als DIN-5008-PDF vorausgefüllt und im Browser geöffnet oder
+	heruntergeladen. Prüfe die Angaben vor der Unterschrift.
+</p>
+
 <DeleteSection
 	heading="Löschen"
 	label="Mietvertrag löschen"
@@ -596,5 +659,11 @@
 	}
 	.end-note {
 		margin: 0;
+	}
+	.certificates {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-bottom: 0.5rem;
 	}
 </style>

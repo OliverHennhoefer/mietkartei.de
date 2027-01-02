@@ -106,6 +106,16 @@ Nach der Zustimmung des Mieters erfasst du **Zugestimmt am** und die **Vereinbar
 
 Wähle **Kündigung eintragen** im Vertrag. Sobald das Ende feststeht, führt dich der Reiter **Mieterwechsel** durch [Übergabe, Zwischenablesung und Neuvermietung](neuvermietung.md#den-mieterwechsel-im-blick-behalten).
 
+## Bescheinigungen erstellen
+
+Auf der Vertragsübersicht unter **Bescheinigungen** lädst du drei vorausgefüllte DIN-5008-PDFs herunter:
+
+- **Wohnungsgeberbestätigung (§ 19 BMG):** für den **Einzug** und – bei eingetragenem Vertragsende auch direkt im Reiter **Mieterwechsel** – für den **Auszug**, mit Wohnungsgeber, Eigentümerhinweis, Wohnungsanschrift, allen Personen, Datum und Unterschriftszeile.
+- **Mietschuldenfreiheitsbescheinigung:** automatisch aus dem [Mietkonto](mietkonto.md) berechnet. Gibt es offene fällige Rückstände oder eine aktive beziehungsweise ungeklärte Ratenvereinbarung, warnt mietkartei ausdrücklich und weist im PDF den genauen Stand statt einer Schuldenfreiheit aus.
+- **Kündigungsbestätigung:** verfügbar, sobald ein Vertragsende eingetragen ist (auch unter **Mieterwechsel**), mit Bestätigung des Enddatums sowie einer Checkliste zu Übergabe, Zählerständen, Schlüsselrückgabe, Kautionsabrechnung und Nachsendeanschrift.
+
+Prüfe die vorausgefüllten Angaben und die Absenderanschrift unter **Einstellungen → Profil** vor der Unterschrift.
+
 ## Schreiben mit dem KI-Assistenten prüfen und bearbeiten
 
 `list_lease_letters` oder `GET /api/v1/leases/{id}/letters` listet gespeicherte Zahlungserinnerungen und Mahnungen (`reminder`), Mieterhöhungen nach Index oder Vergleichsmiete (`rent_change`) und Kautionsabrechnungen (`deposit_settlement`). Ein gespeichertes Schreiben belegt keinen Versand.

@@ -6,8 +6,14 @@
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
+	import SignaturePad from '#lib/components/SignaturePad.svelte';
+	import VoiceInputButton from '#lib/components/VoiceInputButton.svelte';
 	import { formatDate } from '#lib/dates.ts';
-	import { protocolTitle } from '#lib/domain/handover.ts';
+	import {
+		HANDOVER_SIGNATURE_CATEGORIES,
+		protocolTitle,
+		type HandoverSignatureRole
+	} from '#lib/domain/handover.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import { roomConditionLabels } from '#lib/labels.ts';
 	import type { PageProps } from './$types';
@@ -15,6 +21,10 @@
 	let { data, form }: PageProps = $props();
 
 	const slugs = { move_in: 'einzug', move_out: 'auszug' } as const;
+	const signatureRoles: { role: HandoverSignatureRole; label: string }[] = [
+		{ role: 'landlord', label: HANDOVER_SIGNATURE_CATEGORIES.landlord },
+		{ role: 'tenant', label: HANDOVER_SIGNATURE_CATEGORIES.tenant }
+	];
 	const base = $derived(`/vertraege/${data.lease.id}/uebergabe`);
 	const errors = $derived<Partial<Record<string, string>>>(form?.errors ?? {});
 	const sent = $derived<Record<string, string> | undefined>(form?.values);
@@ -62,6 +72,23 @@
 				(!meter.removedAt || meter.removedAt >= shownDate)
 		)
 	);
+
+	function appendDictation(elementId: string, text: string) {
+		const el = document.getElementById(elementId) as HTMLInputElement | HTMLTextAreaElement | null;
+		if (!el) return;
+		el.value = el.value.trim() ? `${el.value.trim()} ${text}` : text;
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+	}
+
+	const signatureRoleParam = $derived(page.url.searchParams.get('rolle'));
+	const activeSignatureRole = $derived<HandoverSignatureRole | null>(
+		signatureRoleParam === 'landlord' || signatureRoleParam === 'tenant' ? signatureRoleParam : null
+	);
+	const timestampFormatter = new Intl.DateTimeFormat('de-DE', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+		timeZone: 'Europe/Berlin'
+	});
 </script>
 
 <!-- The heading and tab bar come from +layout.svelte; this page is the "Übergabe" tab. -->
@@ -73,9 +100,8 @@
 
 <p class="muted small">
 	Halte beim Einzug und beim Auszug fest, in welchem Zustand die Räume sind, welche Schlüssel
-	übergeben wurden und was die Zähler zeigen. Ausgedruckt und unterschrieben ist das Protokoll der
-	Beleg, wenn es später um Schäden oder die Kaution geht. Die Zählerstände kommen auch zu den
-	Zählern.
+	übergeben wurden und was die Zähler zeigen. Du kannst Fotos anhängen und das Protokoll direkt auf
+	dem Gerät oder ausgedruckt unterschreiben. Die Zählerstände kommen auch zu den Zählern.
 </p>
 
 {#each ['move_in', 'move_out'] as const as kind (kind)}
@@ -108,6 +134,7 @@
 				<legend>Räume</legend>
 				{#each rowNumbers(roomRows) as row (row)}
 					{@const room = startRooms[row - 1]}
+					{const noteId = $derived(`handover-room-note-${slugs[kind]}-${row}`)}
 					<div class="room">
 						<Field label="Raum" error={errors[`room${row}`]}>
 							<input name="room{row}" defaultValue={room?.name ?? ''} />
@@ -121,13 +148,24 @@
 								{/each}
 							</select>
 						</Field>
-						<Field label="Bemerkung" error={errors[`roomNote${row}`]}>
+						<div class="room-note">
+							<div class="notes-header">
+								<label for={noteId}>Bemerkung</label>
+								<VoiceInputButton
+									compact
+									ariaLabel="Bemerkung für Raum {row} diktieren"
+									onTranscript={(text) => appendDictation(noteId, text)}
+								/>
+							</div>
 							<input
+								id={noteId}
 								name="roomNote{row}"
 								defaultValue={room?.note ?? ''}
 								placeholder="z. B. Kratzer im Parkett am Fenster"
 							/>
-						</Field>
+							{#if errors[`roomNote${row}`]}<span class="error">{errors[`roomNote${row}`]}</span
+								>{/if}
+						</div>
 					</div>
 				{/each}
 				{#if roomRows < data.maxRooms}
@@ -188,10 +226,21 @@
 				</fieldset>
 			{/if}
 
-			<div class="form-wide">
-				<Field label="Bemerkungen und Vereinbarungen (optional)" error={errors.notes}>
-					<textarea name="notes" rows="3" defaultValue={value('notes', data.form.notes)}></textarea>
-				</Field>
+			<div class="form-wide notes-field">
+				<div class="notes-header">
+					<label for="handover-notes-{slugs[kind]}">Bemerkungen und Vereinbarungen (optional)</label
+					>
+					<VoiceInputButton
+						ariaLabel="Bemerkungen und Vereinbarungen diktieren"
+						onTranscript={(text) => appendDictation(`handover-notes-${slugs[kind]}`, text)}
+					/>
+				</div>
+				<textarea
+					id="handover-notes-{slugs[kind]}"
+					name="notes"
+					rows="3"
+					defaultValue={value('notes', data.form.notes)}></textarea>
+				{#if errors.notes}<span class="error">{errors.notes}</span>{/if}
 			</div>
 			<div class="form-actions">
 				<button type="submit">Protokoll speichern</button>
@@ -200,6 +249,9 @@
 		</form>
 	{:else if protocol}
 		{@const photos = data.photos.filter((photo) => photo.handoverId === protocol.id)}
+		{const protocolSignatures = $derived(
+			data.signatures.filter((sig) => sig.handoverId === protocol.id)
+		)}
 		<div class="card protocol">
 			{#if data.conflicts[kind].length}
 				<Alert tone="warning">
@@ -234,10 +286,58 @@
 					{/each}
 				</ul>
 				<p class="muted small">
-					Fotos verwaltest du unter <a href="/vertraege/{data.lease.id}/dokumente">Dokumente</a>.
-					Sie bleiben getrennt vom PDF.
+					JPEG- und PNG-Fotos erscheinen automatisch im Anhang des Protokoll-PDFs (WebP wird als
+					Hinweis aufgeführt). Du verwaltest sie unter
+					<a href="/vertraege/{data.lease.id}/dokumente">Dokumente</a>.
 				</p>
 			{/if}
+			<section class="signatures" aria-label="Unterschriften">
+				<h3>Unterschriften</h3>
+				<div class="signature-grid">
+					{#each signatureRoles as entry (entry.role)}
+						{const saved = $derived(protocolSignatures.findLast((sig) => sig.role === entry.role))}
+						<div class="signature-card">
+							<span class="signature-role">{entry.label}</span>
+							{#if saved}
+								<img
+									src="/dokumente/{saved.id}/herunterladen?inline=1"
+									alt={entry.label}
+									class="signature-preview"
+								/>
+								<span class="muted small">
+									{timestampFormatter.format(saved.createdAt)} Uhr
+								</span>
+								<div class="signature-actions">
+									<a
+										class="button secondary small"
+										href="?unterschrift={slugs[kind]}&rolle={entry.role}"
+										data-sveltekit-reset="false">Ersetzen</a
+									>
+									<ConfirmButton
+										action="?/deleteSignature"
+										label="Entfernen"
+										message="{entry.label} wirklich entfernen?"
+									>
+										<input type="hidden" name="art" value={slugs[kind]} />
+										<input type="hidden" name="rolle" value={entry.role} />
+									</ConfirmButton>
+								</div>
+							{:else}
+								<p class="muted small">Noch nicht digital unterschrieben.</p>
+								<a
+									class="button secondary small"
+									href="?unterschrift={slugs[kind]}&rolle={entry.role}"
+									data-sveltekit-reset="false">Digital unterschreiben</a
+								>
+							{/if}
+						</div>
+					{/each}
+				</div>
+				<p class="muted small">
+					Gespeicherte Unterschriften erscheinen direkt über den Unterschriftszeilen im PDF. Ohne
+					digitale Unterschrift bleiben die Linien zum Ausdrucken leer.
+				</p>
+			</section>
 			<div class="actions">
 				<PreviewLink
 					href="{base}/{slugs[kind]}"
@@ -285,6 +385,22 @@
 				</p>
 			</FormDialog>
 		{/if}
+		{#if page.url.searchParams.get('unterschrift') === slugs[kind] && activeSignatureRole}
+			<FormDialog
+				title="{HANDOVER_SIGNATURE_CATEGORIES[activeSignatureRole]} – {protocolTitle(kind)}"
+				upload
+				action="?/signature"
+				submitLabel="Unterschrift speichern"
+				close={base}
+				error={form?.signatureError}
+			>
+				<input type="hidden" name="art" value={slugs[kind]} />
+				<input type="hidden" name="rolle" value={activeSignatureRole} />
+				<div class="form-wide">
+					<SignaturePad label={HANDOVER_SIGNATURE_CATEGORIES[activeSignatureRole]} />
+				</div>
+			</FormDialog>
+		{/if}
 	{:else}
 		<p>
 			<a class="button secondary" href="?protokoll={slugs[kind]}">Protokoll anlegen</a>
@@ -309,6 +425,73 @@
 		object-fit: cover;
 		border-radius: var(--radius);
 		margin-bottom: 0.35rem;
+	}
+	.room-note,
+	.notes-field {
+		display: grid;
+		gap: 0.35rem;
+		align-content: end;
+		min-width: 0;
+	}
+	.notes-header {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.notes-header label {
+		font-weight: 500;
+		font-size: var(--text-sm);
+	}
+	.signatures {
+		margin-top: 1rem;
+		padding-top: 1rem;
+		border-top: 1px solid var(--color-border);
+	}
+	.signatures h3 {
+		margin: 0 0 0.6rem;
+		font-size: var(--text-sm);
+		font-weight: 600;
+	}
+	.signature-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+		gap: 0.75rem;
+		margin-bottom: 0.5rem;
+	}
+	.signature-card {
+		display: grid;
+		gap: 0.45rem;
+		align-content: start;
+		padding: 0.75rem;
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
+		background: var(--color-surface);
+	}
+	.signature-card p {
+		margin: 0;
+	}
+	.signature-role {
+		font-weight: 600;
+		font-size: var(--text-sm);
+	}
+	.signature-preview {
+		display: block;
+		max-width: 100%;
+		height: 3.5rem;
+		object-fit: contain;
+		object-position: left center;
+		background: #fff;
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius);
+		padding: 0.25rem;
+	}
+	.signature-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		align-items: center;
 	}
 	.rows {
 		border: 0;

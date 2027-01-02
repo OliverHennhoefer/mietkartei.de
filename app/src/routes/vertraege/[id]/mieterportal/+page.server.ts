@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { formatDate, today, type IsoDate } from '#lib/dates.ts';
+import { isHandoverSignatureCategory } from '#lib/domain/handover.ts';
 import { portalOpenOn, portalOpenUntil, portalPath } from '#lib/domain/tenant-portal.ts';
 import { listDocuments } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
@@ -47,13 +48,17 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		link,
 		statements,
 		...portalWindow(lease.endDate),
-		documents: documents.map((document) => ({
-			id: document.id,
-			name: document.name,
-			createdAt: document.createdAt,
-			shared: document.sharedWithTenant,
-			fromTenant: document.uploadedBy === null
-		})),
+		documents: documents
+			.filter(
+				(document) => document.sharedWithTenant || !isHandoverSignatureCategory(document.category)
+			)
+			.map((document) => ({
+				id: document.id,
+				name: document.name,
+				createdAt: document.createdAt,
+				shared: document.sharedWithTenant,
+				fromTenant: document.uploadedBy === null
+			})),
 		meterReports,
 		damages
 	};

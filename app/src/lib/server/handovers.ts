@@ -1,7 +1,16 @@
-import { and, asc, between, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, between, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
 import { addDays, formatDate, today, type IsoDate } from '../dates';
 import { EXACT_READING_DAYS, readingNear } from '../domain/consumption';
-import { protocolBlocks, protocolTitle, type HandoverContent } from '../domain/handover';
+import { storedMimeType } from '../domain/documents';
+import {
+	HANDOVER_SIGNATURE_CATEGORIES,
+	handoverSignatureCategoryValues,
+	handoverSignatureRoleOf,
+	protocolBlocks,
+	protocolTitle,
+	type HandoverContent,
+	type HandoverSignatureRole
+} from '../domain/handover';
 import { handoverKindLabels } from '../labels';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
@@ -16,15 +25,19 @@ import {
 	type HandoverKind,
 	type HandoverRoom
 } from './db/schema';
+import { deleteDocument, storeDocument } from './documents';
 import { getLease, leaseLabel } from './leases';
 import { meterLabel } from './operating-costs/meters';
-import type { Report } from './pdf';
+import type { Report, ReportImage, ReportSignature } from './pdf';
 import { assertQuota } from './quotas';
+import { getStorage, type Storage } from './storage';
 import { formatNumber, personName } from '../format';
 
 // Übergabeprotokolle of a lease: one for the move-in and one for the move-out. Saving one stores
 // its readings as Zählerstände on its date too, where the meter has none that day yet; deleting
 // the protocol keeps them, as they were read all the same.
+
+export const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;
 
 export type HandoverRow = typeof handoverProtocols.$inferSelect;
 
@@ -40,7 +53,7 @@ export type HandoverInput = {
 
 export type HandoverResult = { ok: true; id: string } | { ok: false; message: string };
 
-/** Photos stay in the document archive. Only send the links needed to preview them. */
+/** Photos stay in the document archive, excluding captured signature PNGs. */
 export function handoverPhotos(db: Database, accountId: string, leaseId: string) {
 	return db
 		.select({ id: documents.id, name: documents.name, handoverId: documents.handoverId })
@@ -49,10 +62,40 @@ export function handoverPhotos(db: Database, accountId: string, leaseId: string)
 			and(
 				eq(documents.accountId, accountId),
 				eq(documents.leaseId, leaseId),
-				isNotNull(documents.handoverId)
+				isNotNull(documents.handoverId),
+				or(
+					isNull(documents.category),
+					notInArray(documents.category, handoverSignatureCategoryValues)
+				)
 			)
 		)
 		.orderBy(asc(documents.createdAt), asc(documents.name));
+}
+
+/** Captured landlord/tenant signature PNGs linked to protocols of this lease. */
+export async function handoverSignatures(db: Database, accountId: string, leaseId: string) {
+	const rows = await db
+		.select({
+			id: documents.id,
+			name: documents.name,
+			category: documents.category,
+			handoverId: documents.handoverId,
+			createdAt: documents.createdAt
+		})
+		.from(documents)
+		.where(
+			and(
+				eq(documents.accountId, accountId),
+				eq(documents.leaseId, leaseId),
+				isNotNull(documents.handoverId),
+				inArray(documents.category, handoverSignatureCategoryValues)
+			)
+		)
+		.orderBy(asc(documents.createdAt), asc(documents.name));
+	return rows.flatMap((row) => {
+		const role = handoverSignatureRoleOf(row.category);
+		return role && row.handoverId ? [{ ...row, handoverId: row.handoverId, role }] : [];
+	});
 }
 
 /** The protocols of the lease by kind. */
@@ -282,18 +325,193 @@ export async function deleteHandover(
 	return true;
 }
 
+const signatureDateFormatter = new Intl.DateTimeFormat('de-DE', {
+	dateStyle: 'medium',
+	timeStyle: 'short',
+	timeZone: 'Europe/Berlin'
+});
+
+function formatSignatureTime(date: Date): string {
+	return `${signatureDateFormatter.format(date)} Uhr`;
+}
+
+async function readStorageBytes(storage: Storage, key: string): Promise<Uint8Array | undefined> {
+	const object = await storage.get(key);
+	if (!object) return undefined;
+	return new Uint8Array(await new Response(object.body).arrayBuffer());
+}
+
+/**
+ * Stores or replaces the landlord/tenant PNG signature linked to a handover protocol.
+ * Stores the new file first so an existing signature is never lost if storage or quota fails.
+ */
+export async function saveHandoverSignature(
+	db: Database,
+	context: AuditContext,
+	leaseId: string,
+	kind: HandoverKind,
+	role: HandoverSignatureRole,
+	bytes: Uint8Array,
+	options: { storage?: Storage } = {}
+): Promise<HandoverResult | undefined> {
+	const { accountId } = context;
+	const lease = await getLease(db, accountId, leaseId);
+	if (!lease) return undefined;
+	const protocol = (await listHandovers(db, accountId, leaseId))[kind];
+	if (!protocol) {
+		return { ok: false, message: 'Speichere das Übergabeprotokoll, bevor du es unterschreibst.' };
+	}
+	if (bytes.byteLength === 0) {
+		return { ok: false, message: 'Die Unterschrift ist leer.' };
+	}
+	if (bytes.byteLength > MAX_SIGNATURE_BYTES) {
+		return { ok: false, message: 'Die Unterschrift ist zu groß (höchstens 2 MB).' };
+	}
+	if (storedMimeType('image/png', bytes) !== 'image/png') {
+		return { ok: false, message: 'Die Unterschrift muss eine gültige PNG-Datei sein.' };
+	}
+	const category = HANDOVER_SIGNATURE_CATEGORIES[role];
+	const existing = await db
+		.select({ id: documents.id })
+		.from(documents)
+		.where(
+			and(
+				eq(documents.accountId, accountId),
+				eq(documents.leaseId, leaseId),
+				eq(documents.handoverId, protocol.id),
+				eq(documents.category, category)
+			)
+		);
+	const stored = await storeDocument(
+		db,
+		context,
+		{
+			name: `${category} ${protocolTitle(kind)}.png`,
+			category,
+			mimeType: 'image/png',
+			bytes,
+			handoverId: protocol.id,
+			links: { leaseId: lease.id, propertyId: lease.property.id }
+		},
+		options
+	);
+	if (!stored.ok) {
+		return {
+			ok: false,
+			message:
+				stored.reason === 'quota'
+					? 'Der Speicher dieses Kontos ist voll.'
+					: 'Die Unterschrift konnte nicht gespeichert werden.'
+		};
+	}
+	for (const old of existing) {
+		await deleteDocument(db, context, old.id, options);
+	}
+	return { ok: true, id: stored.id };
+}
+
+/** Deletes stored PNG signature(s) for a role on a handover protocol. */
+export async function deleteHandoverSignature(
+	db: Database,
+	context: AuditContext,
+	leaseId: string,
+	kind: HandoverKind,
+	role: HandoverSignatureRole,
+	options: { storage?: Storage } = {}
+): Promise<boolean> {
+	const protocol = (await listHandovers(db, context.accountId, leaseId))[kind];
+	if (!protocol) return false;
+	const category = HANDOVER_SIGNATURE_CATEGORIES[role];
+	const existing = await db
+		.select({ id: documents.id })
+		.from(documents)
+		.where(
+			and(
+				eq(documents.accountId, context.accountId),
+				eq(documents.leaseId, leaseId),
+				eq(documents.handoverId, protocol.id),
+				eq(documents.category, category)
+			)
+		);
+	if (!existing.length) return false;
+	for (const row of existing) {
+		await deleteDocument(db, context, row.id, options);
+	}
+	return true;
+}
+
 /** The protocol as a report for renderReport; undefined when the lease has none of the kind. */
 export async function handoverReport(
 	db: Database,
 	accountId: string,
 	leaseId: string,
-	kind: HandoverKind
+	kind: HandoverKind,
+	options: { storage?: Storage } = {}
 ): Promise<{ report: Report; filename: string } | undefined> {
 	const protocols = await listHandovers(db, accountId, leaseId);
 	const protocol = protocols[kind];
 	if (!protocol) return undefined;
 	const lease = await getLease(db, accountId, leaseId);
 	if (!lease) return undefined;
+
+	const linked = await db
+		.select({
+			id: documents.id,
+			name: documents.name,
+			category: documents.category,
+			mimeType: documents.mimeType,
+			storageKey: documents.storageKey,
+			createdAt: documents.createdAt
+		})
+		.from(documents)
+		.where(
+			and(
+				eq(documents.accountId, accountId),
+				eq(documents.leaseId, leaseId),
+				eq(documents.handoverId, protocol.id)
+			)
+		)
+		.orderBy(asc(documents.createdAt), asc(documents.name));
+
+	const photoRows = linked.filter((row) => handoverSignatureRoleOf(row.category) === null);
+	const latestSignature = new Map<HandoverSignatureRole, (typeof linked)[number]>();
+	for (const row of linked) {
+		const role = handoverSignatureRoleOf(row.category);
+		if (role) latestSignature.set(role, row);
+	}
+
+	const hasAssets = photoRows.length > 0 || latestSignature.size > 0;
+	const storage = hasAssets ? (options.storage ?? (await getStorage())) : undefined;
+
+	const images: ReportImage[] = [];
+	if (storage) {
+		for (const row of photoRows) {
+			const bytes = await readStorageBytes(storage, row.storageKey).catch(() => undefined);
+			images.push({
+				name: row.name,
+				bytes: bytes ?? new Uint8Array(0),
+				mimeType: row.mimeType,
+				date: formatDate(row.createdAt.toISOString().slice(0, 10))
+			});
+		}
+	}
+
+	const signatureSlot = async (
+		role: HandoverSignatureRole,
+		label: string
+	): Promise<ReportSignature> => {
+		const row = latestSignature.get(role);
+		if (!row || !storage) return { label };
+		const bytes = await readStorageBytes(storage, row.storageKey).catch(() => undefined);
+		if (!bytes) return { label };
+		return { label, bytes, signedAt: formatSignatureTime(row.createdAt) };
+	};
+
+	const signatures: ReportSignature[] = [
+		await signatureSlot('landlord', 'Vermieter'),
+		await signatureSlot('tenant', 'Mieter')
+	];
+
 	const tenants = lease.tenants.map(personName).join(', ');
 	const content: HandoverContent = protocol;
 	const report: Report = {
@@ -304,7 +522,9 @@ export async function handoverReport(
 			`Übergabe am ${formatDate(protocol.date)}`,
 			...(protocol.attendees ? [`Anwesend: ${protocol.attendees}`] : [])
 		],
-		blocks: protocolBlocks(content, protocols.move_in)
+		blocks: protocolBlocks(content, protocols.move_in, { includeSignatureLines: false }),
+		signatures,
+		...(images.length ? { images } : {})
 	};
 	const names = lease.tenants.map((tenant) => tenant.lastName).join(', ') || lease.unit.name;
 	return {

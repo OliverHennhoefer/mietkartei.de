@@ -519,13 +519,235 @@ export async function renderLetter(
 	return doc.save();
 }
 
+export type ReportImage = {
+	name: string;
+	bytes: Uint8Array;
+	mimeType: string;
+	/** Formatted upload date shown under the image, e.g. `02.01.2027`. */
+	date?: string;
+};
+
+export type ReportSignature = {
+	label: string;
+	/** Optional PNG bytes drawn above the signature line. */
+	bytes?: Uint8Array;
+	/** Formatted timestamp shown under the signature line when signed digitally. */
+	signedAt?: string;
+};
+
 export type Report = {
 	/** Bold at the top of the first page. */
 	title: string;
 	/** Smaller lines under the title, e.g. who and what the report is about. */
 	subtitle: string[];
 	blocks: LetterBlock[];
+	/** Optional signature slots drawn with PNG images (or blank lines for paper signing). */
+	signatures?: ReportSignature[];
+	/** Optional JPEG/PNG photo appendix rendered in a 2-column grid at the end of the report. */
+	images?: ReportImage[];
 };
+
+const MAX_EMBED_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_EMBED_IMAGES = 20;
+const SIGNATURE_IMG_MAX_HEIGHT = 22 * MM;
+const SIGNATURE_LINE_OFFSET = 6 * MM;
+const SIGNATURE_GAP = 10 * MM;
+const PHOTO_COL_GAP = 6 * MM;
+const PHOTO_MAX_HEIGHT = 60 * MM;
+const PHOTO_CARD_PADDING = 2.5 * MM;
+
+async function writeSignatures(ctx: Context, signatures: ReportSignature[]): Promise<void> {
+	if (!signatures.length) return;
+	const introHeight = 3 * LINE_HEIGHT;
+	const slotHeight = SIGNATURE_IMG_MAX_HEIGHT + SIGNATURE_LINE_OFFSET + 2.5 * LINE_HEIGHT;
+	const rowCount = Math.ceil(signatures.length / 2);
+	const totalHeight = introHeight + rowCount * slotHeight;
+	ensureSpace(ctx, Math.min(totalHeight, PAGE_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM));
+
+	writeLine(
+		ctx,
+		'Die Beteiligten bestätigen den festgehaltenen Zustand mit ihrer Unterschrift.',
+		ctx.regular
+	);
+	writeLine(ctx, '', ctx.regular);
+	writeLine(ctx, 'Ort, Datum: ______________________________', ctx.regular);
+	ctx.cursor.y -= LINE_HEIGHT;
+
+	const colWidth = (TEXT_WIDTH - SIGNATURE_GAP) / 2;
+	for (let rowStart = 0; rowStart < signatures.length; rowStart += 2) {
+		ensureSpace(ctx, slotHeight);
+		const pair = signatures.slice(rowStart, rowStart + 2);
+		const boxTop = ctx.cursor.y;
+		const lineY = boxTop - SIGNATURE_IMG_MAX_HEIGHT - SIGNATURE_LINE_OFFSET;
+		for (const [col, slot] of pair.entries()) {
+			const x = MARGIN_LEFT + col * (colWidth + SIGNATURE_GAP);
+			let failed = false;
+			if (slot.bytes) {
+				try {
+					const embedded = await ctx.doc.embedPng(slot.bytes);
+					const scale = Math.min(
+						colWidth / Math.max(1, embedded.width),
+						SIGNATURE_IMG_MAX_HEIGHT / Math.max(1, embedded.height)
+					);
+					const width = embedded.width * scale;
+					const height = embedded.height * scale;
+					ctx.cursor.page.drawImage(embedded, {
+						x: x + (colWidth - width) / 2,
+						y: lineY + 2,
+						width,
+						height
+					});
+				} catch {
+					failed = true;
+				}
+			}
+			ctx.cursor.page.drawLine({
+				start: { x, y: lineY },
+				end: { x: x + colWidth, y: lineY },
+				thickness: RULE_THICKNESS,
+				color: BLACK
+			});
+			drawText(ctx.cursor.page, slot.label, {
+				x,
+				y: lineY - LINE_HEIGHT * BASELINE,
+				font: ctx.bold,
+				size: SMALL_SIZE + 1
+			});
+			if (failed) {
+				drawText(ctx.cursor.page, '(Unterschrift konnte nicht eingebettet werden)', {
+					x,
+					y: lineY - LINE_HEIGHT * BASELINE - SMALL_SIZE - 3,
+					font: ctx.regular,
+					size: SMALL_SIZE,
+					color: GREY
+				});
+			} else if (slot.signedAt) {
+				drawText(ctx.cursor.page, `Digital unterschrieben: ${slot.signedAt}`, {
+					x,
+					y: lineY - LINE_HEIGHT * BASELINE - SMALL_SIZE - 3,
+					font: ctx.regular,
+					size: SMALL_SIZE,
+					color: GREY
+				});
+			}
+		}
+		ctx.cursor.y -= slotHeight;
+	}
+}
+
+async function embedReportImage(ctx: Context, image: ReportImage) {
+	if (image.mimeType !== 'image/jpeg' && image.mimeType !== 'image/png') {
+		const format = image.mimeType === 'image/webp' ? 'WebP-Format' : 'nicht unterstütztes Format';
+		return {
+			ok: false as const,
+			note: `„${image.name}“ (${format}) – bitte unter Dokumente ansehen.`
+		};
+	}
+	if (image.bytes.byteLength > MAX_EMBED_IMAGE_BYTES) {
+		return {
+			ok: false as const,
+			note: `„${image.name}“ (größer als 4 MB) – bitte unter Dokumente ansehen.`
+		};
+	}
+	try {
+		const embedded =
+			image.mimeType === 'image/jpeg'
+				? await ctx.doc.embedJpg(image.bytes)
+				: await ctx.doc.embedPng(image.bytes);
+		return { ok: true as const, embedded };
+	} catch {
+		return {
+			ok: false as const,
+			note: `„${image.name}“ (Bilddatei konnte nicht gelesen werden) – bitte unter Dokumente ansehen.`
+		};
+	}
+}
+
+async function writeImageAppendix(ctx: Context, images: ReportImage[]): Promise<void> {
+	if (!images.length) return;
+	newPage(ctx);
+	writeParagraph(ctx, 'Anhang: Fotos zur Übergabe', ctx.bold);
+
+	const colWidth = (TEXT_WIDTH - PHOTO_COL_GAP) / 2;
+	const innerWidth = colWidth - 2 * PHOTO_CARD_PADDING;
+	const cardHeight = PHOTO_MAX_HEIGHT + 2 * PHOTO_CARD_PADDING + 2 * LINE_HEIGHT;
+	const rowGap = 5 * MM;
+
+	const ready: {
+		image: ReportImage;
+		embedded: Awaited<ReturnType<PDFDocument['embedPng']>>;
+	}[] = [];
+	const skipped: string[] = [];
+
+	for (const [index, image] of images.entries()) {
+		if (index >= MAX_EMBED_IMAGES) {
+			skipped.push(
+				`„${image.name}“ (über das Limit von ${MAX_EMBED_IMAGES} eingebetteten Fotos hinaus) – bitte unter Dokumente ansehen.`
+			);
+			continue;
+		}
+		const result = await embedReportImage(ctx, image);
+		if (result.ok) ready.push({ image, embedded: result.embedded });
+		else skipped.push(result.note);
+	}
+
+	for (let rowStart = 0; rowStart < ready.length; rowStart += 2) {
+		ensureSpace(ctx, cardHeight);
+		const pair = ready.slice(rowStart, rowStart + 2);
+		const top = ctx.cursor.y;
+		for (const [col, entry] of pair.entries()) {
+			const x = MARGIN_LEFT + col * (colWidth + PHOTO_COL_GAP);
+			ctx.cursor.page.drawRectangle({
+				x,
+				y: top - cardHeight,
+				width: colWidth,
+				height: cardHeight,
+				borderWidth: RULE_THICKNESS,
+				borderColor: GREY
+			});
+			const { width: imgW, height: imgH } = entry.embedded;
+			const scale = Math.min(innerWidth / Math.max(1, imgW), PHOTO_MAX_HEIGHT / Math.max(1, imgH));
+			const drawW = imgW * scale;
+			const drawH = imgH * scale;
+			ctx.cursor.page.drawImage(entry.embedded, {
+				x: x + PHOTO_CARD_PADDING + (innerWidth - drawW) / 2,
+				y: top - PHOTO_CARD_PADDING - PHOTO_MAX_HEIGHT + (PHOTO_MAX_HEIGHT - drawH) / 2,
+				width: drawW,
+				height: drawH
+			});
+			const captionY = top - PHOTO_CARD_PADDING - PHOTO_MAX_HEIGHT - 1.5 * SMALL_SIZE - 2;
+			const titleLines = wrap(ctx.regular, SMALL_SIZE, entry.image.name, innerWidth).slice(0, 2);
+			for (const [lineIdx, line] of titleLines.entries()) {
+				drawText(ctx.cursor.page, line, {
+					x: x + PHOTO_CARD_PADDING,
+					y: captionY - lineIdx * (SMALL_SIZE + 2),
+					font: ctx.regular,
+					size: SMALL_SIZE
+				});
+			}
+			if (entry.image.date) {
+				drawText(ctx.cursor.page, entry.image.date, {
+					x: x + PHOTO_CARD_PADDING,
+					y: top - cardHeight + PHOTO_CARD_PADDING + 1,
+					font: ctx.regular,
+					size: SMALL_SIZE,
+					color: GREY
+				});
+			}
+		}
+		ctx.cursor.y -= cardHeight + rowGap;
+	}
+
+	if (skipped.length) {
+		ensureSpace(ctx, (skipped.length + 2) * LINE_HEIGHT);
+		writeLine(ctx, 'Nicht eingebettete Fotos (abrufbar unter Dokumente):', ctx.bold);
+		for (const note of skipped) {
+			for (const line of wrap(ctx.regular, BODY_SIZE, `– ${note}`, TEXT_WIDTH)) {
+				writeLine(ctx, line, ctx.regular);
+			}
+		}
+	}
+}
 
 /** Renders a report: like a letter, but with a title in place of the address field. */
 export async function renderReport(report: Report): Promise<Uint8Array> {
@@ -543,6 +765,8 @@ export async function renderReport(report: Report): Promise<Uint8Array> {
 	for (const line of report.subtitle) writeLine(ctx, line, ctx.regular);
 	if (report.subtitle.length) ctx.cursor.y -= LINE_HEIGHT;
 	for (const block of report.blocks) writeBlock(ctx, block);
+	if (report.signatures?.length) await writeSignatures(ctx, report.signatures);
+	if (report.images?.length) await writeImageAppendix(ctx, report.images);
 	writeFooters(ctx);
 	return doc.save();
 }

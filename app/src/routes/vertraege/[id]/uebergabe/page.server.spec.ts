@@ -307,4 +307,108 @@ describe('the Übergabe tab', () => {
 			await outcome(() => pdf(routeEvent(db, { params: { id: foreign, art: 'einzug' } })))
 		).toMatchObject({ error: 404 });
 	});
+
+	it('captures, replaces, deletes digital PNG signatures and embeds photos and signatures in PDF', async () => {
+		const tinyPngBase64 =
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const tinyPngBytes = Uint8Array.from(atob(tinyPngBase64), (char) => char.charCodeAt(0));
+		const dataUrl = `data:image/png;base64,${tinyPngBase64}`;
+
+		// Missing protocol refuses signing.
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'landlord', signatureData: dataUrl })
+		).toMatchObject({ fail: 400 });
+
+		await act('save', moveIn);
+		const handoverId = (await listHandovers(db, 'a', leaseId)).move_in!.id;
+
+		// Validation errors.
+		expect(await act('signature', { art: 'umzug', rolle: 'landlord' })).toMatchObject({
+			fail: 400
+		});
+		expect(await act('signature', { art: 'einzug', rolle: 'owner' })).toMatchObject({ fail: 400 });
+		expect(await act('signature', { art: 'einzug', rolle: 'landlord' })).toMatchObject({
+			fail: 400,
+			data: { signatureError: expect.stringContaining('PNG') }
+		});
+		expect(
+			await act('signature', {
+				art: 'einzug',
+				rolle: 'landlord',
+				signatureData: 'data:image/jpeg;base64,/9j/'
+			})
+		).toMatchObject({ fail: 400 });
+		expect(
+			await act('signature', {
+				art: 'einzug',
+				rolle: 'landlord',
+				signatureData: 'data:image/png;base64,!!!'
+			})
+		).toMatchObject({ fail: 400 });
+		expect(
+			await act('signature', {
+				art: 'einzug',
+				rolle: 'landlord',
+				signatureData: `data:image/png;base64,${btoa('%PDF-1.7')}`
+			})
+		).toMatchObject({ fail: 400 });
+
+		// Save landlord via canvas data URL and tenant via noscript PNG file upload.
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'landlord', signatureData: dataUrl })
+		).toEqual({ redirect: `/vertraege/${leaseId}/uebergabe` });
+		const firstId = (await listDocuments(db, 'a', { leaseId }))[0].id;
+		const pngFile = new File([tinyPngBytes], 'sig.png', { type: 'image/png' });
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'tenant', signatureFile: pngFile })
+		).toEqual({ redirect: `/vertraege/${leaseId}/uebergabe` });
+
+		// Replacing landlord deletes the old signature document.
+		expect(
+			await act('signature', { art: 'einzug', rolle: 'landlord', signatureData: dataUrl })
+		).toEqual({ redirect: `/vertraege/${leaseId}/uebergabe` });
+		expect(await getDocument(db, 'a', firstId)).toBeUndefined();
+
+		// Add a real PNG photo and verify signatures are excluded from handoverPhotos.
+		await act('photo', { file: pngFile, handoverId, name: 'Flur' });
+		const loaded = (await page()) as {
+			data: { photos: { name: string }[]; signatures: { role: string }[] };
+		};
+		expect(loaded.data.photos).toEqual([expect.objectContaining({ name: 'Flur.png' })]);
+		expect(loaded.data.signatures.map((sig) => sig.role).sort()).toEqual(['landlord', 'tenant']);
+
+		// Verify PDF includes both embedded signatures and the photo appendix.
+		const report = await handoverReport(db, 'a', leaseId, 'move_in');
+		expect(report?.report.signatures).toMatchObject([
+			{ label: 'Vermieter', bytes: expect.any(Uint8Array), signedAt: expect.any(String) },
+			{ label: 'Mieter', bytes: expect.any(Uint8Array), signedAt: expect.any(String) }
+		]);
+		expect(report?.report.images).toHaveLength(1);
+		const printed = (await outcome(() =>
+			pdf(routeEvent(db, { params: { id: leaseId, art: 'einzug' } }))
+		)) as { data: Response };
+		expect(printed.data.headers.get('Content-Type')).toBe('application/pdf');
+		expect((await printed.data.arrayBuffer()).byteLength).toBeGreaterThan(500);
+
+		// Verify unshared signatures are hidden from the tenant portal tab load.
+		const { load: loadPortal } = await import('../mieterportal/+page.server');
+		const portalLease = await getLease(db, 'a', leaseId);
+		const portalData = (await outcome(() =>
+			loadPortal(
+				routeEvent(db, {
+					params: { id: leaseId },
+					parent: { lease: portalLease }
+				})
+			)
+		)) as { data: { documents: { name: string }[] } };
+		expect(portalData.data.documents.map((doc) => doc.name)).toEqual(['Flur.png']);
+
+		// Remove landlord signature and confirm 404 when missing.
+		expect(await act('deleteSignature', { art: 'einzug', rolle: 'landlord' })).toEqual({
+			redirect: `/vertraege/${leaseId}/uebergabe`
+		});
+		expect(await act('deleteSignature', { art: 'einzug', rolle: 'landlord' })).toMatchObject({
+			fail: 404
+		});
+	});
 });

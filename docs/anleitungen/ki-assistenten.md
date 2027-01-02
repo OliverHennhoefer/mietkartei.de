@@ -221,7 +221,17 @@ Bei Änderungen bleiben ausgelassene Angaben erhalten. Jede mitgeschickte Liste 
 
 Die Antwort auf das Speichern enthält die `handoverId`. Übergib sie zusammen mit der `leaseId` an `upload_document_content` oder beim [Dokumentenupload](#dokumente-hochladen), um Fotos im Format JPEG, PNG oder WebP anzuhängen. `get_handover` liefert die Dokument-Ids unter `photos`.
 
-Das Protokoll zum Ausdrucken und Unterschreiben erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. Es wird weder verschickt noch unterschrieben. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
+Das Protokoll mit eingebetteten JPEG- und PNG-Fotos sowie gespeicherten digitalen Unterschriften erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. WebP-Fotos erscheinen dort als Hinweis. Das Protokoll wird nicht verschickt. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
+
+## Bescheinigungen abrufen
+
+Mit `get_lease_certificate` oder `GET /api/v1/leases/{id}/certificates/{kind}` rufst du eine vorausgefüllte Vorschau der deutschen Vermieterbescheinigungen ab (`wohnungsgeber`, `mietschuldenfreiheit` oder `kuendigung`):
+
+- Bei `wohnungsgeber` wählst du mit `mode=einzug` (Standard) oder `mode=auszug` den Vorgang sowie optional `owner=false`, wenn der Wohnungsgeber nicht Eigentümer ist.
+- Bei `mietschuldenfreiheit` prüft mietkartei das Mietkonto bis `asOf` (Standard: heute) und liefert `debtFree`, `blocked`, `ledger` sowie Warnhinweise. Bei Rückständen oder einer aktiven beziehungsweise ungeklärten Ratenvereinbarung wird keine Schuldenfreiheit bescheinigt.
+- Bei `kuendigung` muss am Vertrag ein `endDate` eingetragen sein; sonst antwortet die Schnittstelle mit `404`.
+
+Die Antwort enthält neben `text`, `subject` und `warnings` den Pfad `pdfPath` (`GET /api/v1/leases/{id}/certificates/{kind}/pdf`). Den PDF-Download gibt es ausschließlich über REST.
 
 ## REST-API
 

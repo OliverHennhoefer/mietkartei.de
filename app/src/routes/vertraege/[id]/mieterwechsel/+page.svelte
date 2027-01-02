@@ -2,7 +2,9 @@
 	import { instalmentReviewHref } from '#lib/arrears-summary.ts';
 	import Badge from '#lib/components/Badge.svelte';
 	import Balance from '#lib/components/Balance.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { balanceLabel, periodLabel } from '#lib/domain/statement.ts';
@@ -37,7 +39,21 @@
 				Letzter Miettag ist der {formatDate(data.end)}.
 			</p>
 		</div>
-		<a href={base}>Vertrag ansehen</a>
+		<div class="links">
+			<a href={base}>Vertrag ansehen</a>
+			<PreviewLink
+				href="{base}/bescheinigungen/kuendigung"
+				title="Kündigungsbestätigung zum {formatDate(data.end)}"
+			>
+				<Icon name="file" size={14} /> Kündigungsbestätigung
+			</PreviewLink>
+			<PreviewLink
+				href="{base}/bescheinigungen/wohnungsgeber?art=auszug"
+				title="Wohnungsgeberbestätigung (Auszug)"
+			>
+				<Icon name="file" size={14} /> Wohnungsgeberbestätigung (Auszug)
+			</PreviewLink>
+		</div>
 	</li>
 	<li>
 		<div>

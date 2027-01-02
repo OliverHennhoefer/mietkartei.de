@@ -79,6 +79,72 @@ describe('renderReport', () => {
 		expect(text).toContain('1.193,17 €');
 		expect(text).toContain('Seite 1 von 1');
 	});
+
+	it('embeds PNG signatures and a 2-column photo appendix while safely skipping invalid images', async () => {
+		const tinyPng = Uint8Array.from(
+			atob(
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+			),
+			(char) => char.charCodeAt(0)
+		);
+		const bytes = await renderReport({
+			title: 'Übergabeprotokoll Einzug',
+			subtitle: ['Wohnung 1'],
+			blocks: [{ paragraph: 'Alles in Ordnung.' }],
+			signatures: [
+				{ label: 'Vermieter', bytes: tinyPng, signedAt: '02.01.2027, 10:15 Uhr' },
+				{ label: 'Mieter', bytes: new Uint8Array([1, 2, 3]) },
+				{ label: 'Zeuge' }
+			],
+			images: [
+				{ name: 'Küche.png', bytes: tinyPng, mimeType: 'image/png', date: '02.01.2027' },
+				{ name: 'Bad.png', bytes: tinyPng, mimeType: 'image/png', date: '02.01.2027' },
+				{ name: 'Flur.webp', bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/webp' },
+				{ name: 'Defekt.jpg', bytes: new Uint8Array([0xff, 0xd8]), mimeType: 'image/jpeg' },
+				{
+					name: 'Gross.png',
+					bytes: new Uint8Array(4 * 1024 * 1024 + 1),
+					mimeType: 'image/png'
+				},
+				{ name: 'Sonstige.gif', bytes: new Uint8Array([1, 2]), mimeType: 'image/gif' }
+			]
+		});
+		const doc = await PDFDocument.load(bytes);
+		expect(doc.getPageCount()).toBe(2);
+		const mainText = pageText(doc.getPage(0));
+		expect(mainText).toContain('Digital unterschrieben: 02.01.2027, 10:15 Uhr');
+		expect(mainText).toContain('Unterschrift konnte nicht eingebettet werden');
+		expect(mainText).toContain('Zeuge');
+		const appendixText = pageText(doc.getPage(1));
+		expect(appendixText).toContain('Anhang: Fotos zur Übergabe');
+		expect(appendixText).toContain('Küche.png');
+		expect(appendixText).toContain('Bad.png');
+		expect(appendixText).toContain('WebP-Format');
+		expect(appendixText).toContain('konnte nicht gelesen werden');
+		expect(appendixText).toContain('größer als 4 MB');
+		expect(appendixText).toContain('nicht unterstütztes Format');
+	});
+
+	it('notes photos beyond the 20-image embedding limit without crashing', async () => {
+		const tinyPng = Uint8Array.from(
+			atob(
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+			),
+			(char) => char.charCodeAt(0)
+		);
+		const images = Array.from({ length: 21 }, (_, index) => ({
+			name: `Foto-${index + 1}.png`,
+			bytes: tinyPng,
+			mimeType: 'image/png',
+			date: '02.01.2027'
+		}));
+		const doc = await PDFDocument.load(
+			await renderReport({ title: 'Protokoll', subtitle: [], blocks: [], images })
+		);
+		const appendix = doc.getPages().slice(1).map(pageText).join('\n');
+		expect(appendix).toContain('Foto-21.png');
+		expect(appendix).toContain('Limit von 20 eingebetteten Fotos');
+	});
 });
 
 describe('renderLetter', () => {
