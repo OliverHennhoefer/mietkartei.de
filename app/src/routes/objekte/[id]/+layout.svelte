@@ -3,8 +3,8 @@
 	// from +layout.server.ts; child pages read it from the layout data (data.property) and render
 	// only h2 sections, no PageHeader; a first h2 that only repeats the tab name is .visually-hidden,
 	// as the current tab already shows it. The create action of each tab sits at the right of the
-	// heading, next to "Bearbeiten"; it is set here, by the current path, and opens the tab's create
-	// dialog (?neu).
+	// heading, next to "Objekt bearbeiten". The current path determines which create
+	// dialog (?neu) it opens.
 	import { page } from '$app/state';
 	import CreateButton from '#lib/components/CreateButton.svelte';
 	import { formatDate } from '#lib/dates.ts';
@@ -91,7 +91,7 @@
 		if (page.url.pathname === `${base}/wartung` && data.property.archivedAt) return undefined;
 		return creates[page.url.pathname];
 	});
-	// "Bearbeiten" edits the property, so it shows on the tabs, not on a unit or a form below them.
+	// Only the tabs show the property edit link. Nested pages have their own actions.
 	const onTab = $derived(tabs.some((tab) => tab.href === page.url.pathname));
 
 	/** For an Eigentumswohnung: the WEG, its MEA and its Verwalter. */
@@ -119,8 +119,9 @@
 	{tabs}
 >
 	{#snippet actions()}
-		{#if onTab}
-			<a class="button secondary" href="/objekte/{data.property.id}/bearbeiten">Bearbeiten</a>
+		{#if onTab && data.role !== 'viewer'}
+			<a class="button secondary" href="/objekte/{data.property.id}/bearbeiten">Objekt bearbeiten</a
+			>
 		{/if}
 		{#if create}<CreateButton {...create} data-sveltekit-reset={false} />{/if}
 	{/snippet}
