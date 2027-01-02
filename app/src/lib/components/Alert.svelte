@@ -51,6 +51,9 @@
 	.danger :global(.icon) {
 		color: var(--color-danger);
 	}
+	.warning {
+		border-color: var(--color-text);
+	}
 	.success :global(.icon) {
 		color: var(--color-success);
 	}

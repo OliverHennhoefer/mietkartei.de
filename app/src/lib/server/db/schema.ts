@@ -2650,6 +2650,29 @@ export const statementInquiries = sqliteTable(
 	]
 );
 
+export const inquiryMessageSenders = ['tenant', 'landlord'] as const;
+export type InquiryMessageSender = (typeof inquiryMessageSenders)[number];
+
+/** A follow-up or reply message within a statement inquiry conversation thread. */
+export const statementInquiryMessages = sqliteTable(
+	'statement_inquiry_messages',
+	{
+		id: id(),
+		accountId: accountId(),
+		inquiryId: text('inquiry_id')
+			.notNull()
+			.references(() => statementInquiries.id, { onDelete: 'no action' }),
+		sender: text('sender', { enum: inquiryMessageSenders }).notNull(),
+		authorName: text('author_name').notNull(),
+		body: text('body').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('statement_inquiry_messages_inquiry_id_idx').on(table.inquiryId, table.createdAt),
+		index('statement_inquiry_messages_account_id_idx').on(table.accountId)
+	]
+);
+
 /** Permission to view one receipt in one lease's delivered statement version. */
 export const statementReceiptShares = sqliteTable(
 	'statement_receipt_shares',

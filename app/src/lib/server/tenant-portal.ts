@@ -3,6 +3,7 @@ import { formatDate, today, type IsoDate } from '../dates';
 import { storedMimeType } from '../domain/documents';
 import { isHandoverSignatureCategory } from '../domain/handover';
 import { periodLabel } from '../domain/statement';
+import type { DamageCategory, DamageUrgency } from '../domain/damage-triage';
 import {
 	damageNote,
 	MAX_OPEN_DAMAGE_REPORTS,
@@ -55,6 +56,9 @@ export type DamageReportInput = {
 	description: string;
 	reporter: string;
 	phone: string | null;
+	category?: DamageCategory | null;
+	urgency?: DamageUrgency | null;
+	checks?: readonly string[];
 	photos: PortalPhoto[];
 };
 
@@ -495,7 +499,10 @@ export async function reportDamage(
 				description: input.description,
 				reporter: input.reporter,
 				phone: input.phone,
-				reportedOn: formatDate(day)
+				reportedOn: formatDate(day),
+				category: input.category,
+				urgency: input.urgency,
+				checks: input.checks
 			}),
 			reportedByTenant: true
 		}),
@@ -644,18 +651,18 @@ export async function discardMeterReport(
 	return true;
 }
 
-/** Shows a document of the lease in its portal, or stops showing it; false when not the lease's. */
+/** Shows a document of the lease in its portal, or stops showing it. */
 export async function setDocumentShared(
 	db: Database,
 	context: AuditContext,
 	leaseId: string,
 	documentId: string,
 	shared: boolean
-): Promise<boolean> {
+): Promise<'changed' | 'unchanged' | 'missing'> {
 	const document = await getDocument(db, context.accountId, documentId);
-	if (!document || document.leaseId !== leaseId) return false;
-	if (shared && isHandoverSignatureCategory(document.category)) return false;
-	if (document.sharedWithTenant === shared) return true;
+	if (!document || document.leaseId !== leaseId) return 'missing';
+	if (shared && isHandoverSignatureCategory(document.category)) return 'missing';
+	if (document.sharedWithTenant === shared) return 'unchanged';
 	await runBatch(db, [
 		db
 			.update(documents)
@@ -679,7 +686,7 @@ export async function setDocumentShared(
 				: `Dokument ${document.name} nicht mehr im Mieterportal gezeigt`
 		)
 	]);
-	return true;
+	return 'changed';
 }
 
 /** The Schadensmeldungen of the lease for its tab, newest first. */

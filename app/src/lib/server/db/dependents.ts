@@ -67,6 +67,7 @@ import {
 	sessions,
 	userFactors,
 	statementInquiries,
+	statementInquiryMessages,
 	statementReceiptShares,
 	statementResults,
 	tasks,
@@ -149,6 +150,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[statementReceiptShares.resultId, 'delete']
 		]
 	],
+	[statementInquiries, [[statementInquiryMessages.inquiryId, 'delete']]],
 	[
 		equipment,
 		[

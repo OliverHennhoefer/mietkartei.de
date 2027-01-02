@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_OPEN_INQUIRIES } from '#lib/domain/tenant-portal.ts';
+import { MAX_INQUIRY_MESSAGES, MAX_OPEN_INQUIRIES } from '#lib/domain/tenant-portal.ts';
 import { resetAccount } from '#lib/server/accounts.ts';
 import { operationByName } from '#lib/server/api/operations.ts';
 import { runOperation } from '#lib/server/api/request.ts';
@@ -9,8 +9,10 @@ import {
 	auditLog,
 	leases,
 	statementInquiries,
+	statementInquiryMessages,
 	statementReceiptShares,
-	statementResults
+	statementResults,
+	users
 } from '#lib/server/db/schema.ts';
 import { deleteDocument, storeDocument, updateDocumentLinks } from '#lib/server/documents.ts';
 import { exportJson } from '#lib/server/export.ts';
@@ -235,7 +237,9 @@ describe('delivered statements in the tenant portal', () => {
 			expect(await guest(receipt, undefined, params)).toMatchObject({ error: 404 });
 		}
 		expect(await listPortalStatements(db, 'b', leaseId)).toEqual([]);
-		expect(await setReceiptShared(db, contextB, leaseId, resultId, documentId, true)).toBe(false);
+		expect(await setReceiptShared(db, contextB, leaseId, resultId, documentId, true)).toBe(
+			'missing'
+		);
 		expect(await db.select().from(statementInquiries)).toEqual([]);
 	});
 
@@ -335,10 +339,13 @@ describe('delivered statements in the tenant portal', () => {
 		])
 			expect(hidden).not.toContain(text);
 		for (const id of [privateFile, assigned]) {
-			expect(await setReceiptShared(db, contextA, leaseId, resultId, id, true)).toBe(false);
+			expect(await setReceiptShared(db, contextA, leaseId, resultId, id, true)).toBe('missing');
 		}
 		expect(await guest(receipt)).toMatchObject({ error: 404 });
 		expect(await release()).toEqual({ data: { receipt: documentId, resultId } });
+		expect(await setReceiptShared(db, contextA, leaseId, resultId, documentId, true)).toBe(
+			'unchanged'
+		);
 		await release();
 		expect(await db.select().from(statementReceiptShares)).toHaveLength(1);
 		expect(await guest(receipt, undefined, { documentId: second })).toMatchObject({ error: 404 });
@@ -574,5 +581,218 @@ describe('delivered statements in the tenant portal', () => {
 			ok: true
 		});
 		expect(await guest(receipt)).toMatchObject({ error: 404 });
+	});
+
+	it('supports multi-turn threads, reopens inquiries under Aufgaben, preserves legacy replies and enforces thread caps', async () => {
+		await deliver();
+		await db.update(users).set({ name: 'Anna Vermieterin' }).where(eq(users.id, ownerA.id));
+		await guest(actions.default, inquiry('question'));
+		const [entry] = await db.select().from(statementInquiries);
+		expect(await owner(landlord.reply, { inquiryId: entry.id, reply: 'Erste Antwort.' })).toEqual({
+			data: { replied: entry.id }
+		});
+		expect(await countOpenInquiries(db, 'a')).toEqual([]);
+		expect(await guest(load)).toMatchObject({
+			data: {
+				statement: {
+					inquiries: [
+						{
+							id: entry.id,
+							reply: 'Erste Antwort.',
+							repliedAt: expect.any(Date),
+							messages: [
+								{ sender: 'landlord', authorName: 'Anna Vermieterin', body: 'Erste Antwort.' }
+							],
+							canFollowUp: true
+						}
+					]
+				}
+			}
+		});
+
+		// Tenant posts a follow-up: inquiry reopens under Aufgaben and keeps prior reply intact.
+		const followUp = {
+			inquiryId: entry.id,
+			reporter: 'Lena',
+			message: 'Vielen Dank, können Sie noch den Bescheid erläutern?'
+		};
+		expect(await guest(actions.default, followUp)).toEqual({
+			redirect: `/mieterportal/${token}/abrechnungen/${resultId}/details?nachfrage=${entry.id}#anliegen-${entry.id}`
+		});
+		expect(await countOpenInquiries(db, 'a')).toEqual([{ leaseId, kind: 'question', count: 1 }]);
+		expect(await guest(load, undefined, {}, `/?nachfrage=${entry.id}`)).toMatchObject({
+			data: {
+				sentFollowUp: entry.id,
+				statement: {
+					inquiries: [
+						{
+							id: entry.id,
+							reply: 'Erste Antwort.',
+							repliedAt: null,
+							messages: [
+								{ sender: 'landlord', body: 'Erste Antwort.' },
+								{ sender: 'tenant', authorName: 'Lena', body: followUp.message }
+							]
+						}
+					]
+				}
+			}
+		});
+
+		// Landlord can reply again once reopened, using display name (never login email).
+		await db.update(users).set({ name: '' }).where(eq(users.id, ownerA.id));
+		expect(await owner(landlord.reply, { inquiryId: entry.id, reply: 'Zweite Antwort.' })).toEqual({
+			data: { replied: entry.id }
+		});
+		expect(await countOpenInquiries(db, 'a')).toEqual([]);
+		const [afterSecond] = await db
+			.select()
+			.from(statementInquiries)
+			.where(eq(statementInquiries.id, entry.id));
+		expect(afterSecond.reply).toBe('Zweite Antwort.');
+		const apiDetail = (await runOperation(
+			db,
+			{ user: ownerA, scope: 'read', keyId: 'owner' },
+			operationByName.get('get_tenant_portal')!,
+			{ id: leaseId, includeInquiries: true }
+		)) as { statements: { inquiries: { messages: { authorName: string; body: string }[] }[] }[] };
+		const thread = apiDetail.statements[0].inquiries[0].messages;
+		expect(thread.map((msg) => msg.body)).toEqual([
+			'Erste Antwort.',
+			followUp.message,
+			'Zweite Antwort.'
+		]);
+		expect(thread[2].authorName).toBe('Vermieter');
+
+		// Export + restore retains threaded messages cleanly and preserves integrity.
+		let json = '';
+		for await (const part of exportJson(db, 'a')) json += part;
+		const target = await testDatabase();
+		expect(await restoreExport(target, contextB, JSON.parse(json))).toMatchObject({ ok: true });
+		expect(await target.select().from(statementInquiryMessages)).toHaveLength(3);
+		expect(await integrityProblems(target)).toEqual([]);
+
+		// Legacy single-reply inquiry (no message rows yet) reads cleanly and backfills on follow-up.
+		const legacyId = crypto.randomUUID();
+		await db.insert(statementInquiries).values({
+			id: legacyId,
+			accountId: 'a',
+			resultId,
+			itemId,
+			kind: 'objection',
+			reporter: 'Max',
+			message: 'Alte Frage',
+			reply: 'Alte Antwort',
+			repliedAt: new Date('2026-03-01T09:00:00Z')
+		});
+		const legacyView = (await listPortalStatements(db, 'a', leaseId))[0].inquiries.find(
+			(item) => item.id === legacyId
+		)!;
+		expect(legacyView.messages).toMatchObject([
+			{ sender: 'landlord', authorName: 'Vermieter', body: 'Alte Antwort' }
+		]);
+		expect(
+			await guest(actions.default, { inquiryId: legacyId, reporter: 'Max', message: 'Nachfrage' })
+		).toMatchObject({ redirect: expect.stringContaining(`nachfrage=${legacyId}`) });
+		const legacyThread = (
+			await db
+				.select()
+				.from(statementInquiryMessages)
+				.where(eq(statementInquiryMessages.inquiryId, legacyId))
+		).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+		expect(legacyThread.map((msg) => [msg.sender, msg.body])).toEqual([
+			['landlord', 'Alte Antwort'],
+			['tenant', 'Nachfrage']
+		]);
+
+		// Validation errors and thread cap leave the last slot for a closing landlord reply.
+		expect(
+			await guest(actions.default, { inquiryId: entry.id, reporter: ' ', message: '' })
+		).toMatchObject({
+			fail: 400,
+			data: { followUp: true, inquiryId: entry.id, errors: { reporter: expect.any(String) } }
+		});
+		expect(
+			await guest(actions.default, { inquiryId: 'missing', reporter: 'Lena', message: 'Hallo' })
+		).toMatchObject({ error: 404 });
+		const remaining = MAX_INQUIRY_MESSAGES - 2 - thread.length;
+		for (let i = 0; i < remaining; i++) {
+			await db.insert(statementInquiryMessages).values({
+				accountId: 'a',
+				inquiryId: entry.id,
+				sender: 'tenant',
+				authorName: 'Lena',
+				body: `Follow-up ${i}`
+			});
+		}
+		expect(
+			await guest(actions.default, { inquiryId: entry.id, reporter: 'Lena', message: 'Zu viel' })
+		).toMatchObject({ fail: 429, data: { followUp: true, inquiryId: entry.id } });
+
+		// Reopening an answered inquiry respects MAX_OPEN_INQUIRIES.
+		const answeredId = crypto.randomUUID();
+		await db.insert(statementInquiries).values({
+			id: answeredId,
+			accountId: 'a',
+			resultId,
+			itemId,
+			kind: 'question',
+			reporter: 'Max',
+			message: 'Beantwortet',
+			reply: 'Erledigt',
+			repliedAt: new Date('2026-04-01T09:00:00Z')
+		});
+		for (let i = 0; i < MAX_OPEN_INQUIRIES; i++) {
+			await db.insert(statementInquiries).values({
+				accountId: 'a',
+				resultId,
+				itemId,
+				kind: 'question',
+				reporter: 'Lena',
+				message: `Offen ${i}`
+			});
+		}
+		expect(
+			await guest(actions.default, {
+				inquiryId: answeredId,
+				reporter: 'Max',
+				message: 'Noch eine Nachfrage'
+			})
+		).toMatchObject({
+			fail: 429,
+			data: {
+				followUp: true,
+				inquiryId: answeredId,
+				errors: { message: expect.stringContaining('viele Anliegen') }
+			}
+		});
+		expect(
+			await db
+				.select()
+				.from(statementInquiryMessages)
+				.where(eq(statementInquiryMessages.inquiryId, answeredId))
+		).toEqual([]);
+	});
+
+	it('writes message, audit row and inquiry update atomically once per open turn', async () => {
+		await deliver();
+		await guest(actions.default, inquiry('question'));
+		const [entry] = await db.select().from(statementInquiries);
+		const [first, second] = await Promise.all([
+			owner(landlord.reply, { inquiryId: entry.id, reply: 'Erste Antwort.' }),
+			owner(landlord.reply, { inquiryId: entry.id, reply: 'Zweite Antwort.' })
+		]);
+		expect([first, second].filter((res) => !('fail' in res))).toHaveLength(1);
+		expect([first, second].filter((res) => 'fail' in res)).toHaveLength(1);
+		expect(
+			await db
+				.select()
+				.from(statementInquiryMessages)
+				.where(eq(statementInquiryMessages.inquiryId, entry.id))
+		).toHaveLength(1);
+		const updates = (
+			await db.select().from(auditLog).where(eq(auditLog.entityId, entry.id))
+		).filter((row) => row.action === 'update');
+		expect(updates).toHaveLength(1);
 	});
 });
