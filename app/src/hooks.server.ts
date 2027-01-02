@@ -174,6 +174,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (bucket) {
 		const limiter = await getAuthLimiter();
 		if (!(await limiter.limit(`${bucket}:${event.getClientAddress()}`))) {
+			if (event.route.id === '/termin/[code]') {
+				console.info('[appointment_booking] rejected', 'rate_limit');
+			}
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}

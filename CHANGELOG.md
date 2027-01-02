@@ -16,6 +16,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Behoben
 
+- Bei der **Terminvergabe** ist der Hinweis auf ein inzwischen belegtes Zeitfenster auch auf dem Handy direkt sichtbar. Die freien Zeiten werden aktualisiert, bereits eingegebene Angaben bleiben erhalten. Wer mit derselben E-Mail-Adresse oder Telefonnummer gleichzeitig zwei verschiedene Termine einer Terminvergabe bucht, erhält nur einen Platz.
 - Übersteigen die Gutschriften die Kosten, schlägt **Auswertung → Prognose** eine monatliche Vorauszahlung von 0,00 € vor. Das Guthaben bleibt vollständig im Saldo enthalten.
 
 ### Inkompatibel
