@@ -55,6 +55,10 @@ Für `create_loan` oder `POST /api/v1/properties/{id}/loans` brauchst du den Nam
 
 Bei `update_loan` oder `POST /api/v1/properties/{id}/loans/{loanId}` bleiben ausgelassene Felder unverändert. Mit `clearPredecessor` oder `clearSettlement` entfernst du gezielt die Verknüpfung oder das Ablösedatum. Mit `delete_loan` oder `POST /api/v1/properties/{id}/loans/{loanId}/delete` löschst du den Plan. Gebuchte Zahlungen und erfasste Zinsbescheinigungen bleiben erhalten.
 
+### Bankmappe (PDF) für Finanzierungsgespräche
+
+Auf **Auswertung** und **Auswertung → Rendite** öffnest du über **Bankmappe (PDF)** ein druckfertiges Finanzierungs-Exposé als DIN-A4-PDF (wahlweise für den gesamten Bestand oder das gefilterte Objekt). Es fasst Kennzahlen (Einheiten, Fläche, laufende Kaltmiete, Vermietungsquote, Rückstände, Finanzierungsvolumen, geschätzte Restschuld, Cashflow und Renditen), das Objektportfolio, die aktuelle Mieterliste sowie den Darlehensspiegel zusammen. Geschätzte Restschulden beruhen auf einer Annuitätenrechnung ohne Sondertilgungen. Über die REST-API lädst du dasselbe PDF mit `GET /api/v1/analysis/bank-dossier/pdf` (optional mit `propertyId`) herunter.
+
 ## Vorschau auf die nächsten zwölf Monate
 
 Unter **Auswertung → Prognose** siehst du, wie sich laufende Mieten und durchschnittliche Kosten auf den künftigen Cashflow auswirken könnten. Prüfe insbesondere, welche [Mieterhöhungen](mietvertrag.md) die Prognose annimmt. Sie zeigt mögliche Indexerhöhungen zum frühesten Termin. Das Schreiben dazu erstellst du im Mietvertrag.

@@ -26,6 +26,11 @@
 			label: 'DATEV',
 			more: !data.bookkeeping && 'Buchungsstapel für die Steuerkanzlei exportieren'
 		},
+		{
+			href: '/bank/sepa',
+			label: 'SEPA',
+			more: !data.bookkeeping && 'Überweisungen und Lastschriften als XML erzeugen'
+		},
 		{ href: '/bank/konten', label: 'Konten' }
 	]);
 

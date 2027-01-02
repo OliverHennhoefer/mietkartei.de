@@ -50,6 +50,7 @@ import {
 	roomAgreements,
 	roomPlans,
 	statementInquiries,
+	statementInquiryMessages,
 	statementReceiptShares,
 	statementResults,
 	tasks,
@@ -118,6 +119,11 @@ export const QUOTAS = {
 		table: statementInquiries,
 		max: 100_000,
 		label: 'Anliegen zu Abrechnungen'
+	},
+	statementInquiryMessages: {
+		table: statementInquiryMessages,
+		max: 500_000,
+		label: 'Nachrichten zu Abrechnungsanliegen'
 	},
 	statementReceiptShares: { table: statementReceiptShares, max: 200_000, label: 'Belegfreigaben' },
 	/** One per lease and year. */

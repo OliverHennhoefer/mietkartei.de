@@ -8,6 +8,7 @@ import {
 } from '#lib/server/association-import.ts';
 import { MAX_DOCUMENT_BYTES } from '#lib/server/documents.ts';
 import { ensureDefaults } from '#lib/server/operating-costs.ts';
+import { extractionStatus } from '#lib/server/assistant/extract.ts';
 import { getProperty } from '#lib/server/properties.ts';
 import { auditContext, requireUser } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -22,16 +23,18 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 	const { property } = await parent();
 	if (property.kind !== 'condominium') error(404, missing);
 	await ensureDefaults(locals.db, accountId);
-	const [options, review, associationKeys] = await Promise.all([
+	const [options, review, associationKeys, aiExtraction] = await Promise.all([
 		associationImportOptions(locals.db, accountId, property.id),
 		associationReview(locals.db, accountId, property.id),
-		listAssociationKeys(locals.db, accountId, property.id)
+		listAssociationKeys(locals.db, accountId, property.id),
+		extractionStatus(locals.db, user)
 	]);
 	return {
 		options,
 		associationKeys,
 		review,
-		maxBytes: MAX_DOCUMENT_BYTES
+		maxBytes: MAX_DOCUMENT_BYTES,
+		aiExtraction
 	};
 };
 

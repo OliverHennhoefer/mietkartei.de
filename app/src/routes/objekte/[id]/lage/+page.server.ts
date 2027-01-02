@@ -4,7 +4,7 @@ import { rentLevel } from '#lib/domain/rent-level.ts';
 import { currentIndexValues } from '#lib/server/consumer-price-index.ts';
 import { listLeases } from '#lib/server/leases.ts';
 import { municipalitySources } from '#lib/server/municipalities-data.ts';
-import { findMunicipality } from '#lib/server/municipalities.ts';
+import { cappingOrdinanceForProperty } from '#lib/server/municipalities.ts';
 import { listRentChanges } from '#lib/server/rents.ts';
 import { requireAccount } from '#lib/server/session.ts';
 import type { PageServerLoad } from './$types';
@@ -34,8 +34,10 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 			};
 		})
 	);
+	const { municipality, capping } = cappingOrdinanceForProperty(property, day);
 	return {
-		municipality: findMunicipality(property),
+		municipality,
+		capping,
 		rentLevel: rentLevel(leases),
 		propertyTaxYear: municipalitySources.propertyTaxYear,
 		indexLeases

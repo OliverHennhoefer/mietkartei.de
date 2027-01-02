@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { deserialize, enhance } from '$app/forms';
+	import AiConsentPrompt from '#lib/components/AiConsentPrompt.svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -11,6 +12,7 @@
 		applyPropertySelection,
 		type Fields
 	} from '#lib/domain/receipt-draft.ts';
+	import type { ReceiptExtraction } from '#lib/server/assistant/extract.ts';
 	import type { PageData } from './$types';
 
 	let {
@@ -19,6 +21,7 @@
 		categories,
 		keys,
 		circles,
+		aiExtraction,
 		onstart,
 		onfinish
 	}: {
@@ -27,6 +30,7 @@
 		categories: PageData['categories'];
 		keys: PageData['keys'];
 		circles: PageData['circles'];
+		aiExtraction?: PageData['aiExtraction'];
 		onstart: () => boolean;
 		onfinish: (message?: string, action?: 'save' | 'advance') => Promise<void>;
 	} = $props();
@@ -40,6 +44,14 @@
 	const checking = $derived(input !== checkedInput);
 	let errorText = $state('');
 	let existingLink = $state<string | undefined>();
+	let aiProgress = $state('');
+	let aiError = $state('');
+	let aiWarnings = $state<string[]>([]);
+	let aiEvidence = $state<string[]>([]);
+	let aiNotice = $state('');
+	let aiNeedsSettings = $state(false);
+	let aiConsentNeeded = $state<boolean | undefined>(undefined);
+	const needsConsent = $derived(aiConsentNeeded ?? !!aiExtraction?.consentNeeded);
 
 	const propertyKeys = $derived(
 		keys.filter((k) => !k.propertyId || k.propertyId === fields.propertyId)
@@ -49,8 +61,63 @@
 		!!fields.billingCircleId && !propertyCircles.some((c) => c.id === fields.billingCircleId)
 	);
 	const isXml = $derived(['text/xml', 'application/xml'].includes(current.mimeType));
+	const isZugferd = $derived(current.facts.source === 'ZUGFeRD');
 	const isImage = $derived(current.mimeType.startsWith('image/'));
 	const fileUrl = $derived(`/dokumente/${current.id}/herunterladen?inline=1`);
+
+	async function extractWithAi() {
+		if (aiProgress || !onstart()) return;
+		aiError = '';
+		aiNotice = '';
+		aiWarnings = [];
+		aiEvidence = [];
+		aiNeedsSettings = false;
+		aiProgress = 'Original wird geladen …';
+		try {
+			const response = await fetch(`/dokumente/${encodeURIComponent(current.id)}/herunterladen`, {
+				redirect: 'error'
+			});
+			if (!response.ok) {
+				aiError = 'Das Originaldokument konnte nicht geladen werden.';
+				return;
+			}
+			const file = new File([await response.blob()], current.name, { type: current.mimeType });
+			const { callAiExtraction, prepareAiInput } = await import('#lib/ai-document-input.ts');
+			const prepared = await prepareAiInput([{ file, label: current.name }], (msg) => {
+				aiProgress = msg;
+			});
+			aiProgress = 'KI liest Beleg aus …';
+			const result = await callAiExtraction<ReceiptExtraction>('receipt', prepared);
+			if (!result.ok) {
+				if (result.consentNeeded) {
+					aiConsentNeeded = true;
+				}
+				aiError = result.error;
+				aiNeedsSettings = !result.consentNeeded && result.error.includes('Einstellungen → Zugänge');
+				return;
+			}
+			const extracted = result.data;
+			fields = {
+				...fields,
+				...(extracted.supplier ? { supplier: extracted.supplier } : {}),
+				...(extracted.number ? { number: extracted.number } : {}),
+				...(extracted.date ? { invoiceDate: extracted.date } : {}),
+				...(extracted.start ? { periodStart: extracted.start } : {}),
+				...(extracted.end ? { periodEnd: extracted.end } : {}),
+				...(extracted.total ? { total: extracted.total } : {}),
+				...(extracted.description ? { description: extracted.description } : {})
+			};
+			aiWarnings = [...prepared.warnings, ...extracted.warnings];
+			aiEvidence = extracted.evidence;
+			aiNotice =
+				'Entwurf per KI ausgefüllt. Bitte prüfe alle Angaben gegen das Originaldokument, bevor du übernimmst.';
+		} catch {
+			aiError = 'Die KI-Auswertung konnte nicht abgeschlossen werden.';
+		} finally {
+			aiProgress = '';
+			await onfinish();
+		}
+	}
 
 	async function refreshChecks(values: string, signal: AbortSignal) {
 		try {
@@ -100,6 +167,52 @@
 			<strong>{current.name}</strong>
 			<Badge icon={false}>{current.facts.source}</Badge>
 		</div>
+		{#if aiExtraction?.available && !isXml && !isZugferd}
+			{#if needsConsent}
+				<AiConsentPrompt
+					company={aiExtraction.company ?? aiExtraction.providerLabel ?? 'den Anbieter'}
+					onconsented={() => {
+						aiConsentNeeded = false;
+						aiError = '';
+					}}
+				/>
+			{:else}
+				<div class="ai-bar">
+					<button
+						type="button"
+						class="secondary small"
+						disabled={!!aiProgress}
+						onclick={extractWithAi}
+					>
+						Mit KI auslesen
+					</button>
+					{#if aiProgress}<span role="status">{aiProgress}</span>{/if}
+					<span class="muted small">
+						Sendet Text bzw. Seitenbilder an {aiExtraction.company ?? aiExtraction.providerLabel}.
+					</span>
+				</div>
+			{/if}
+			{#if aiError}
+				<Alert tone="danger">
+					<p>
+						{aiError}
+						{#if aiNeedsSettings}
+							{#if aiExtraction.canManageSettings}
+								<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+							{:else}
+								Bitte wende dich an den Kontoinhaber.
+							{/if}
+						{/if}
+					</p>
+				</Alert>
+			{/if}
+			{#if aiNotice}<Alert tone="info"><p>{aiNotice}</p></Alert>{/if}
+			{#if aiWarnings.length}
+				<Alert tone="warning">
+					{#each aiWarnings as warning, i (i)}<p>{warning}</p>{/each}
+				</Alert>
+			{/if}
+		{/if}
 		{#if isXml}
 			<p class="muted small">Strukturierte E-Rechnung ({current.facts.source}).</p>
 			{#if current.facts.evidence.length}
@@ -121,6 +234,11 @@
 			<Alert tone="warning">
 				{#each current.facts.warnings as warning (warning)}<p>{warning}</p>{/each}
 			</Alert>
+		{/if}
+		{#if aiEvidence.length}
+			<ul class="evidence small">
+				{#each aiEvidence as entry, i (i)}<li>{entry}</li>{/each}
+			</ul>
 		{/if}
 		{#if current.hints.length}
 			<ul class="muted small hints">
@@ -335,6 +453,13 @@
 		gap: 0.75rem;
 		margin-bottom: 0.75rem;
 		overflow-wrap: anywhere;
+	}
+	.ai-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 0.75rem;
+		margin-bottom: 0.75rem;
 	}
 	iframe,
 	img {

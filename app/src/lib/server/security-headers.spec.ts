@@ -9,6 +9,7 @@ describe('applySecurityHeaders', () => {
 		expect(headers.get('X-Content-Type-Options')).toBe('nosniff');
 		expect(headers.get('Referrer-Policy')).toBe('same-origin');
 		expect(headers.get('Permissions-Policy')).toContain('camera=()');
+		expect(headers.get('Permissions-Policy')).toContain('microphone=(self)');
 		expect(headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
 	});
 

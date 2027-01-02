@@ -66,6 +66,7 @@ const interactiveActions = {
 	'/einladung/[token]': 'default',
 	'/einstellungen/benachrichtigungen': 'add push remove test mail',
 	'/einstellungen/darstellung': 'default',
+	'/einstellungen/e-mail-eingang': 'create defaults revoke',
 	'/einstellungen/ki-assistenten': 'create revoke',
 	'/einstellungen/konto': 'demo leave reset delete',
 	'/einstellungen/paperless': 'connect import disconnect',
@@ -84,7 +85,8 @@ const interactiveActions = {
 	'/registrieren/[token]': 'default',
 	'/selbstauskunft/[token]': 'default',
 	'/termin/[code]': 'default',
-	'/termin/buchung/[token]': 'move cancel'
+	'/termin/buchung/[token]': 'move cancel',
+	'/vertraege/[id]/uebergabe': 'signature deleteSignature'
 };
 
 // Uploading a document is not the same as processing an inbox or applying a bulk

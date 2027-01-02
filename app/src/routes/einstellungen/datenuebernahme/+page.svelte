@@ -152,7 +152,10 @@
 {:else}
 	<p>
 		Du hast einen Mietvertrag oder die letzte Nebenkostenabrechnung?
-		<a href="/objekte/uebernehmen">Bestand aus Dokumenten übernehmen</a>
+		<a href="/objekte/uebernehmen"
+			>Bestand aus Dokumenten übernehmen{#if data.aiExtraction?.available}
+				(auch mit „Mit KI auslesen“){/if}</a
+		>
 	</p>
 	<form method="POST" action="?/preview" enctype="multipart/form-data" class="card" use:enhance>
 		<Field label="Art der Daten" error={errors?.kind}>

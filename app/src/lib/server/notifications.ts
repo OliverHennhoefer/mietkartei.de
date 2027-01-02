@@ -5,13 +5,14 @@ import { hmacSha256Hex } from '../encoding';
 import { auditEntry, type AuditContext } from './audit';
 import { generateToken } from './auth';
 import { arrearsEntries } from './arrears-notices';
-import { syncDue } from './bank/sync';
+import { listBankSyncAlerts, syncDue } from './bank/sync';
 import { apiReadOnly } from './billing';
 import { calendarEntries, indexReminderKeys, type CalendarEntry } from './calendar';
 import type { Database } from './db';
 import { chunk, chunkIds, rowsPerStatement, runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import {
+	memberships,
 	notificationChannels,
 	notificationDeliveries,
 	notificationStates,
@@ -21,6 +22,7 @@ import {
 	type StoredNotificationStage
 } from './db/schema';
 import { sendMail, type Mail } from './mail';
+import { allowedRemoteHost, validRemoteUrl } from './url-safety';
 import {
 	PushGoneError,
 	sendPush,
@@ -38,24 +40,63 @@ import {
 // channels are the user's own mail address, the Mitteilungen of their browsers (push) and
 // webhooks. The job runs every hour, started like the Fristenübersicht (see jobs.ts). Besides the
 // deadlines and tasks it tells about rent that did not come in (arrears-notices.ts), after a
-// Bankabruf that is due, so the transactions are as new as they can be.
+// Bankabruf that is due, so the transactions are as new as they can be. Owners also get Hinweise
+// when a bank connection is about to expire, has expired, or failed to sync.
 
-/** Everything a Hinweis can be about: the entries of the calendar feed and missing payments. */
+/** Owner-only Hinweise about bank connections expiring soon, expired, or failing to sync. */
+export async function bankSyncEntries(
+	db: Database,
+	accountId: string,
+	origin: string,
+	today: IsoDate,
+	now: Date = new Date()
+): Promise<CalendarEntry[]> {
+	const alerts = await listBankSyncAlerts(db, accountId, today, now);
+	return alerts.map((alert) => {
+		const key =
+			alert.reason === 'error'
+				? `bank-sync-error-${alert.bankAccountId}`
+				: `bank-sync-consent-${alert.bankAccountId}`;
+		return {
+			uid: `${key}@mietkartei.de`,
+			key,
+			kind: 'bank_sync' as const,
+			date: alert.date,
+			title: alert.title,
+			overdue: alert.overdue,
+			summary: alert.overdue ? `${alert.title} (überfällig)` : alert.title,
+			description: alert.detail,
+			url: `${origin}/bank/konten`
+		};
+	});
+}
+
+/** Everything a Hinweis can be about: the entries of the calendar feed, missing payments, and (for owners) bank sync alerts. */
 export async function notificationEntries(
 	db: Database,
 	accountId: string,
 	origin: string,
-	today: IsoDate
+	today: IsoDate,
+	options: { includeBankSync?: boolean; now?: Date } = {}
 ): Promise<CalendarEntry[]> {
-	const [calendar, arrears] = await Promise.all([
+	const [calendar, arrears, bankSync] = await Promise.all([
 		calendarEntries(db, accountId, origin, today),
 		// The deadlines go out even when the balances cannot be read.
 		arrearsEntries(db, accountId, origin, today).catch((error) => {
 			console.error(`[notifications] The arrears of account ${accountId} were not read:`, error);
 			return [];
-		})
+		}),
+		options.includeBankSync
+			? bankSyncEntries(db, accountId, origin, today, options.now).catch((error) => {
+					console.error(
+						`[notifications] The bank sync alerts of account ${accountId} were not read:`,
+						error
+					);
+					return [];
+				})
+			: Promise.resolve([])
 	]);
-	return [...calendar, ...arrears];
+	return [...calendar, ...arrears, ...bankSync];
 }
 
 /** Failed sends in a row after which a channel is paused until a test goes through. */
@@ -98,7 +139,9 @@ export const notificationRules: Record<CalendarEntry['kind'], Rule> = {
 	insurance_end: { lead: 28, soon: false },
 	task: { lead: 7, soon: false },
 	// Only ever overdue: told once the money should have arrived.
-	arrears: { lead: 0, soon: false }
+	arrears: { lead: 0, soon: false },
+	// Consent expiry warns at 7 days (lead), 3 days (soon), and expired (overdue); errors are overdue immediately.
+	bank_sync: { lead: 7, soon: true }
 };
 
 const stageRank: Record<StoredNotificationStage, number> = {
@@ -228,11 +271,18 @@ export function noticeMail(recipient: Recipient, notices: Notice[], origin: stri
 		const rows = notices.filter((notice) => notice.stage === stage);
 		return rows.length > 0 ? [`${stageLabels[stage]}\n\n${rows.map(line).join('\n\n')}`] : [];
 	});
+	const hasArrears = notices.some(({ entry }) => entry.kind === 'arrears');
+	const hasBankSync = notices.some(({ entry }) => entry.kind === 'bank_sync');
+	const intro = hasBankSync
+		? hasArrears
+			? 'in deiner Mietkartei hat sich bei diesen Fristen, Aufgaben, Mietzahlungen und dem Bankabruf etwas getan:'
+			: 'in deiner Mietkartei hat sich bei diesen Fristen, Aufgaben und dem Bankabruf etwas getan:'
+		: hasArrears
+			? 'in deiner Mietkartei hat sich bei diesen Fristen, Aufgaben und Mietzahlungen etwas getan:'
+			: 'in deiner Mietkartei hat sich bei diesen Fristen und Aufgaben etwas getan:';
 	const paragraphs = [
 		recipient.name ? `Hallo ${recipient.name},` : 'Hallo,',
-		notices.some(({ entry }) => entry.kind === 'arrears')
-			? 'in deiner Mietkartei hat sich bei diesen Fristen, Aufgaben und Mietzahlungen etwas getan:'
-			: 'in deiner Mietkartei hat sich bei diesen Fristen und Aufgaben etwas getan:',
+		intro,
 		...sections,
 		'Zu jeder Frist kommt höchstens dreimal ein Hinweis: wenn sie ansteht, kurz vorher und wenn sie überfällig ist.',
 		`Einstellen oder abbestellen: ${origin}/einstellungen/benachrichtigungen`
@@ -263,12 +313,14 @@ export type WebhookPayload = {
 };
 
 /**
- * The title a push or webhook shows. A task's title is the landlord's own text and may name a
- * tenant ("Müller wegen Rückstand anrufen"), so without details it is only "Aufgabe"; the titles
- * of deadlines are made by the app and name no one.
+ * The title a push or webhook shows. A task's title or a bank sync title may include owner-defined
+ * text (a tenant or bank account name), so without details they fall back to generic labels; the
+ * titles of deadlines are made by the app and name no one.
  */
 function outsideTitle(entry: CalendarEntry, details: boolean): string {
-	return entry.kind === 'task' && !details ? 'Aufgabe' : entry.title;
+	if (!details && entry.kind === 'task') return 'Aufgabe';
+	if (!details && entry.kind === 'bank_sync') return 'Bankabruf';
+	return entry.title;
 }
 
 export function webhookPayload(
@@ -603,6 +655,7 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 		.selectDistinct({
 			id: users.id,
 			accountId: notificationChannels.accountId,
+			role: memberships.role,
 			email: users.email,
 			name: users.name,
 			notificationHour: users.notificationHour,
@@ -611,6 +664,13 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 		})
 		.from(users)
 		.innerJoin(notificationChannels, eq(notificationChannels.userId, users.id))
+		.innerJoin(
+			memberships,
+			and(
+				eq(memberships.userId, users.id),
+				eq(memberships.accountId, notificationChannels.accountId)
+			)
+		)
 		.where(
 			and(
 				lt(notificationChannels.failures, MAX_FAILURES),
@@ -640,10 +700,16 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 				}
 			}
 			// Relative links; each channel's lead to the address it was added at.
-			let entriesPromise = entriesByAccount.get(user.accountId);
+			// Cache owner and non-owner entry lists separately so bank alerts never reach members.
+			const includeBankSync = user.role === 'owner';
+			const cacheKey = `${user.accountId}\0${includeBankSync ? 'owner' : 'member'}`;
+			let entriesPromise = entriesByAccount.get(cacheKey);
 			if (!entriesPromise) {
-				entriesPromise = notificationEntries(db, user.accountId, '', today);
-				entriesByAccount.set(user.accountId, entriesPromise);
+				entriesPromise = notificationEntries(db, user.accountId, '', today, {
+					includeBankSync,
+					now
+				});
+				entriesByAccount.set(cacheKey, entriesPromise);
 			}
 			const [entries, states] = await Promise.all([entriesPromise, loadStates(db, user.id)]);
 			const notices = dueNotices(entries, states, today);
@@ -795,78 +861,9 @@ export type ChannelInput = {
 
 export type ChannelError = 'limit' | 'email-exists' | 'url' | 'push-off';
 
-/** Parses a dotted IPv4 address into its four octets, or undefined for anything else. */
-function ipv4Octets(host: string): [number, number, number, number] | undefined {
-	const parts = host.split('.');
-	if (parts.length !== 4) return undefined;
-	const numbers = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : -1));
-	if (numbers.some((octet) => octet < 0 || octet > 255)) return undefined;
-	return numbers as [number, number, number, number];
-}
-
-/** Whether the IPv4 address is in link-local / cloud-metadata space (169.254.0.0/16). */
-function isLinkLocalV4([a, b]: [number, number, number, number]): boolean {
-	return a === 169 && b === 254;
-}
-
-/** Whether the IPv4 address is loopback, private, CGNAT, unspecified or link-local. */
-function isPrivateV4([a, b]: [number, number, number, number]): boolean {
-	return (
-		a === 0 ||
-		a === 10 ||
-		a === 127 ||
-		(a === 100 && b >= 64 && b <= 127) ||
-		(a === 169 && b === 254) ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 168) ||
-		a >= 224
-	);
-}
-
-/** Extracts an IPv4-mapped IPv6 address (WHATWG URL normalizes it to `::ffff:xxxx:yyyy`). */
-function mappedIpv4(ipv6: string): [number, number, number, number] | undefined {
-	const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ipv6);
-	if (!hex) return undefined;
-	const high = parseInt(hex[1], 16);
-	const low = parseInt(hex[2], 16);
-	return [high >> 8, high & 0xff, low >> 8, low & 0xff];
-}
-
-/**
- * Checks whether a URL host is allowed for webhooks: cloud-metadata/link-local addresses are
- * refused everywhere; when `allowPrivate` is false (HOSTED), loopback, private IPs and internal
- * hostnames are refused as well.
- */
-function allowedWebhookHost(hostname: string, allowPrivate: boolean): boolean {
-	const host = hostname.toLowerCase().replace(/\.$/, '');
-	if (host.startsWith('[') && host.endsWith(']')) {
-		const ipv6 = host.slice(1, -1);
-		const mapped = mappedIpv4(ipv6);
-		if (mapped) return allowPrivate ? !isLinkLocalV4(mapped) : !isPrivateV4(mapped);
-		// Link-local fe80::/10 (fe80..febf) is refused everywhere.
-		if (/^fe[89ab][0-9a-f]:/.test(ipv6)) return false;
-		if (allowPrivate) return true;
-		// Loopback (::1), unspecified (::), unique local (fc00::/7), multicast (ff00::/8).
-		return !(ipv6 === '::' || ipv6 === '::1' || /^(?:fc|fd|ff)[0-9a-f]{2}:/.test(ipv6));
-	}
-	const ipv4 = ipv4Octets(host);
-	if (ipv4) return allowPrivate ? !isLinkLocalV4(ipv4) : !isPrivateV4(ipv4);
-	if (allowPrivate) return true;
-	if (
-		host === 'localhost' ||
-		host.endsWith('.localhost') ||
-		host.endsWith('.local') ||
-		host.endsWith('.internal') ||
-		!host.includes('.')
-	) {
-		return false;
-	}
-	return true;
-}
-
 /** Recognise local addresses in links shared with guests without looking up the host. */
 export function isLocalHostname(hostname: string): boolean {
-	return !allowedWebhookHost(hostname, false) || /\.(?:lan|home\.arpa)\.?$/i.test(hostname);
+	return !allowedRemoteHost(hostname, false) || /\.(?:lan|home\.arpa)\.?$/i.test(hostname);
 }
 
 /**
@@ -874,11 +871,7 @@ export function isLocalHostname(hostname: string): boolean {
  * may post into its own network (Home Assistant, n8n at home).
  */
 export function validChannelUrl(url: string, allowHttp: boolean): boolean {
-	if (url.length > 500 || !URL.canParse(url)) return false;
-	const parsed = new URL(url);
-	if (parsed.protocol !== 'https:' && !(allowHttp && parsed.protocol === 'http:')) return false;
-	if (parsed.username || parsed.password) return false;
-	return allowedWebhookHost(parsed.hostname, allowHttp);
+	return validRemoteUrl(url, allowHttp);
 }
 
 /**
@@ -1079,10 +1072,11 @@ export async function findEntry(
 	accountId: string,
 	key: string,
 	origin: string,
-	today: IsoDate = dayOf(new Date())
+	today: IsoDate = dayOf(new Date()),
+	options: { includeBankSync?: boolean } = {}
 ): Promise<CalendarEntry | undefined> {
-	if (!/^(task|deadline|arrears)-[-\w]{1,80}$/.test(key)) return undefined;
-	const entries = await notificationEntries(db, accountId, origin, today);
+	if (!/^(task|deadline|arrears|bank-sync)-[-\w]{1,80}$/.test(key)) return undefined;
+	const entries = await notificationEntries(db, accountId, origin, today, options);
 	return entries.find((entry) => entryKeys(entry).includes(key));
 }
 

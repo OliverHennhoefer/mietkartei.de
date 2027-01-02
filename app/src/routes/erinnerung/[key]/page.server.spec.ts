@@ -29,6 +29,7 @@ describe('erinnerung/[key]', () => {
 		expect(await run(load)).toMatchObject({
 			data: {
 				entry: {
+					key,
 					title: 'Rauchmelder prüfen',
 					href: expect.stringMatching(/^\/aufgaben\?bearbeiten=/)
 				},
