@@ -364,6 +364,80 @@ describe('/assistent', () => {
 			}
 		});
 		expect((await POST(withImage as never)).status).toBe(200);
+
+		// Null JSON body and non-consent SSE error event.
+		const nullBody = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		nullBody.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: 'null',
+			headers: { 'content-type': 'application/json', origin: 'http://localhost' }
+		});
+		expect((await POST(nullBody as never)).status).toBe(400);
+
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('down', { status: 503 }))
+		);
+		const providerErr = await streamPost(ask);
+		expect(providerErr.text).toContain('event: error');
+		expect(providerErr.text).not.toContain('consentNeeded');
+
+		// Cancelling the stream closes cleanly without enqueue errors.
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(
+				() =>
+					new Promise<Response>((resolve) =>
+						setTimeout(
+							() =>
+								resolve(
+									Response.json({
+										output: [{ type: 'message', content: [{ type: 'output_text', text: 'Spät.' }] }]
+									})
+								),
+							50
+						)
+					)
+			)
+		);
+		const cancelEvent = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		cancelEvent.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: JSON.stringify(ask),
+			headers: {
+				'content-type': 'application/json',
+				accept: 'text/event-stream',
+				origin: 'http://localhost'
+			}
+		});
+		const cancelResp = await POST(cancelEvent as never);
+		await cancelResp.body!.getReader().cancel();
+
+		// Unexpected exception inside answer() during streaming emits a 500 error event.
+		const brokenDb = new Proxy(db, {
+			get(target, prop) {
+				if (prop === 'all') {
+					return async () => {
+						throw new Error('boom');
+					};
+				}
+				const value = Reflect.get(target, prop, target);
+				return typeof value === 'function' ? value.bind(target) : value;
+			}
+		});
+		const crashEvent = routeEvent(brokenDb, { url: '/assistent' }) as { request: Request };
+		crashEvent.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: JSON.stringify(ask),
+			headers: {
+				'content-type': 'application/json',
+				accept: 'text/event-stream',
+				origin: 'http://localhost'
+			}
+		});
+		const crashResp = await POST(crashEvent as never);
+		expect(await crashResp.text()).toContain('"status":500');
 	});
 
 	it('executes or discards multi-step action plan batches sequentially', async () => {
@@ -388,6 +462,7 @@ describe('/assistent', () => {
 
 		// Invalid batch payloads are rejected with 400.
 		for (const bad of [
+			null,
 			{ actions: [] },
 			{ actions: [null] },
 			{ actions: [{ id: a1.id, confirm: 'yes' }] },

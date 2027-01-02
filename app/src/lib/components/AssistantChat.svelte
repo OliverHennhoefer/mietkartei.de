@@ -12,23 +12,21 @@
 		deriveThreadTitle,
 		fields,
 		loadThreads,
+		MAX_IMAGE_ATTACHMENTS,
+		MAX_IMAGE_BASE64_TOTAL,
+		MAX_PDF_ATTACHMENTS,
+		MAX_PDF_TEXT_CHARS,
 		messageActions,
 		parseSseEvents,
 		saveThreads,
 		threadStorageKey,
 		upsertThread,
+		type ChatAttachment,
 		type ChatThread,
+		type ImageMimeType,
 		type Message,
 		type Pending
 	} from '#lib/chat-actions.ts';
-	import {
-		MAX_IMAGE_ATTACHMENTS,
-		MAX_IMAGE_BASE64_TOTAL,
-		MAX_PDF_ATTACHMENTS,
-		MAX_PDF_TEXT_CHARS,
-		type ChatAttachment,
-		type ImageMimeType
-	} from '#lib/server/assistant/providers.ts';
 	import type { PendingAction } from '#lib/server/assistant/tools.ts';
 
 	// The chat assistant at the bottom right of every page of a signed-in user

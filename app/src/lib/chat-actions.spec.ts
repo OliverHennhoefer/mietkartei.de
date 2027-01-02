@@ -193,15 +193,19 @@ describe('assistant v2 helpers', () => {
 			{ role: 'assistant', content: 'Antwort' },
 			{ role: 'user', content: 'Zweite', attachments: att }
 		]);
+		expect(mod.conversation([{ role: 'assistant', content: 'Nur Assistent' }], att)).toEqual([
+			{ role: 'assistant', content: 'Nur Assistent' }
+		]);
 	});
 
-	it('parses complete SSE frames, handles CRLF and ignores comments and invalid JSON', async () => {
+	it('parses complete SSE frames, handles CRLF and ignores comments, empty blocks, and invalid JSON', async () => {
 		const { parseSseEvents } = await import('./chat-actions');
 		const parsed = parseSseEvents(
-			': keepalive\r\n\r\nevent: status\r\ndata: {"label":"Prüfe …"}\r\n\r\nevent: delta\ndata: {bad}\n\nevent: done\ndata: {"ok":true}\n\nevent: delta\ndata: {"text":"off'
+			'   \n\n: keepalive\r\n\r\nevent: orphan\r\n\r\nevent: status\r\ndata: {"label":"Prüfe …"}\r\n\r\ndata: {"msg":"ok"}\n\nevent: delta\ndata: {bad}\n\nevent: done\ndata: {"ok":true}\n\nevent: delta\ndata: {"text":"off'
 		);
 		expect(parsed.events).toEqual([
 			{ event: 'status', data: { label: 'Prüfe …' } },
+			{ event: 'message', data: { msg: 'ok' } },
 			{ event: 'done', data: { ok: true } }
 		]);
 		expect(parsed.rest).toBe('event: delta\ndata: {"text":"off');
@@ -223,6 +227,10 @@ describe('assistant v2 helpers', () => {
 		const secretUrl = `${origin}/mieterportal/${token}`;
 		const linkPending: Pending = {
 			...proposal('create_tenant_portal_link'),
+			destructive: true,
+			warning: 'Alter Link verfällt.',
+			contraAccountLabels: { a: '1200 Bank' },
+			note: 'Eigener Hinweis',
 			state: 'done',
 			result: { kind: 'link', text: secretUrl, label: 'Link' }
 		};
@@ -230,6 +238,11 @@ describe('assistant v2 helpers', () => {
 			...proposal('create_task'),
 			state: 'done',
 			result: { kind: 'data', text: secretUrl }
+		};
+		const dataPending: Pending = {
+			...proposal('create_task'),
+			state: 'done',
+			result: { kind: 'data', text: '{"ok":true,"id":"123"}' }
 		};
 		const runningPending: Pending = {
 			...proposal('create_task'),
@@ -240,35 +253,72 @@ describe('assistant v2 helpers', () => {
 			title: '',
 			updatedAt: 100,
 			messages: [
-				{ role: 'user' as const, content: 'Portal-Link bitte', attachmentNames: ['foto.jpg'] },
+				{
+					role: 'user' as const,
+					content: 'Portal-Link bitte',
+					attachmentNames: ['foto.jpg'],
+					failed: false
+				},
 				{
 					role: 'assistant' as const,
 					content: 'Hier prüfen',
+					fixed: true,
+					error: true,
+					failed: true,
 					pending: linkPending,
-					pendingActions: [linkPending, leakedPending, runningPending]
+					pendingActions: [linkPending, leakedPending, dataPending, runningPending]
 				}
 			]
 		};
-		const list = mod.upsertThread([], thread);
+		const olderThread = {
+			id: 't0',
+			title: 'Älter',
+			updatedAt: 50,
+			messages: [{ role: 'user' as const, content: 'Alte Frage' }]
+		};
+		const list = mod.upsertThread([olderThread], thread);
+		expect(list.map((item) => item.id)).toEqual(['t1', 't0']);
 		mod.saveThreads(storage, key, list);
 		const rawStored = map.get(key)!;
 		expect(rawStored).not.toContain(token);
 		const loaded = mod.loadThreads(storage, key);
-		expect(loaded).toHaveLength(1);
+		expect(loaded.map((item) => item.id)).toEqual(['t1', 't0']);
 		expect(loaded[0].title).toBe('Portal-Link bitte');
 		expect(loaded[0].messages[0].attachmentNames).toEqual(['foto.jpg']);
+		expect(loaded[0].messages[1]).toMatchObject({ fixed: true, error: true, failed: true });
 		expect(loaded[0].messages[1].pending?.result).toBeUndefined();
-		expect(loaded[0].messages[1].pending?.note).toContain('nicht gespeichert');
-		expect(loaded[0].messages[1].pendingActions?.[2]).toMatchObject({
+		expect(loaded[0].messages[1].pending?.note).toBe('Eigener Hinweis');
+		expect(loaded[0].messages[1].pendingActions?.[1].note).toContain('nicht gespeichert');
+		expect(loaded[0].messages[1].pendingActions?.[2].result).toEqual({
+			kind: 'data',
+			text: '{"ok":true,"id":"123"}'
+		});
+		expect(loaded[0].messages[1].pendingActions?.[3]).toMatchObject({
 			state: 'failed',
 			note: expect.stringContaining('unterbrochen')
 		});
 
-		// Corrupt or invalid storage entries degrade cleanly.
+		// Corrupt, non-array, empty, and mixed invalid entries degrade cleanly.
 		map.set(key, '{broken');
 		expect(mod.loadThreads(storage, key)).toEqual([]);
 		map.set(key, JSON.stringify({ not: 'an array' }));
 		expect(mod.loadThreads(storage, key)).toEqual([]);
+		map.set(
+			key,
+			JSON.stringify([
+				null,
+				{
+					id: 'bad-msg',
+					title: 'Bad',
+					updatedAt: 1,
+					messages: [null, { role: 'system', content: 'x' }]
+				},
+				{ id: 'ok-1', title: 'Eins', updatedAt: 10, messages: [{ role: 'user', content: 'A' }] },
+				{ id: 'ok-2', title: 'Zwei', updatedAt: 20, messages: [{ role: 'user', content: 'B' }] }
+			])
+		);
+		expect(mod.loadThreads(storage, key).map((item) => item.id)).toEqual(['ok-2', 'ok-1']);
+		expect(mod.loadThreads(storage, '')).toEqual([]);
 
 		// Enforce thread count cap (MAX_STORED_THREADS) and empty-list cleanup.
 		const many = Array.from({ length: mod.MAX_STORED_THREADS + 3 }, (_, i) => ({
@@ -313,13 +363,26 @@ describe('assistant v2 helpers', () => {
 			{ role: 'assistant', content: 'Kurz' }
 		]);
 
-		expect(mod.upsertThread(list, { ...thread, messages: [] })).toEqual([]);
+		const irreducible = [
+			{
+				id: 'too-big',
+				title: 'Big',
+				updatedAt: 10,
+				messages: [{ role: 'user' as const, content: 'x'.repeat(mod.MAX_STORAGE_BYTES) }]
+			}
+		];
+		expect(mod.saveThreads(storage, key, irreducible)).toEqual([]);
+
+		expect(mod.upsertThread(list, { ...thread, messages: [] }).map((item) => item.id)).toEqual([
+			't0'
+		]);
 		mod.saveThreads(storage, key, []);
 		expect(map.has(key)).toBe(false);
 
 		mod.saveThreads(storage, key, list);
 		mod.deleteStoredThreads(storage, key);
 		expect(map.has(key)).toBe(false);
+		mod.deleteStoredThreads(storage, '');
 
 		// Throwing storage does not crash.
 		const broken = {

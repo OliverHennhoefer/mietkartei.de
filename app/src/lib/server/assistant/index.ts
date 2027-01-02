@@ -692,16 +692,12 @@ export function formatPageContext(
 }
 
 function matchesImageMagic(mimeType: ImageMimeType, base64: string): boolean {
-	try {
-		const prefix = atob(base64.slice(0, 16));
-		const byte = (index: number) => prefix.charCodeAt(index);
-		if (mimeType === 'image/jpeg') return byte(0) === 0xff && byte(1) === 0xd8 && byte(2) === 0xff;
-		if (mimeType === 'image/png')
-			return byte(0) === 0x89 && byte(1) === 0x50 && byte(2) === 0x4e && byte(3) === 0x47;
-		return prefix.length >= 12 && prefix.slice(0, 4) === 'RIFF' && prefix.slice(8, 12) === 'WEBP';
-	} catch {
-		return false;
-	}
+	const prefix = atob(base64.slice(0, 16));
+	const byte = (index: number) => prefix.charCodeAt(index);
+	if (mimeType === 'image/jpeg') return byte(0) === 0xff && byte(1) === 0xd8 && byte(2) === 0xff;
+	if (mimeType === 'image/png')
+		return byte(0) === 0x89 && byte(1) === 0x50 && byte(2) === 0x4e && byte(3) === 0x47;
+	return prefix.length >= 12 && prefix.slice(0, 4) === 'RIFF' && prefix.slice(8, 12) === 'WEBP';
 }
 
 function parseAttachments(

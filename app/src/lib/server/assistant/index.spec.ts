@@ -635,6 +635,11 @@ describe('assistant', () => {
 			path: '/vertraege/123e4567-e89b-12d3-a456-426614174000',
 			title: 'Mietvertrag Musterstraße 1'
 		});
+		expect(parsePageContext({ path: '/aufgaben', title: '   ' })).toEqual({ path: '/aufgaben' });
+		expect(parsePageContext({ path: 123 })).toBeUndefined();
+		expect(formatPageContext({ path: '/aufgaben' }, 'read')).toBe(
+			'Aktuelle Seite des Nutzers: /aufgaben'
+		);
 		expect(formatPageContext(leaseCtx, 'read')).toBe(
 			'Aktuelle Seite des Nutzers: /vertraege/123e4567-e89b-12d3-a456-426614174000 (Mietvertrag Musterstraße 1)'
 		);
@@ -653,6 +658,12 @@ describe('assistant', () => {
 			String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0)
 		);
 		const webp = btoa('RIFFxxxxWEBP');
+		const hugeBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Uint8Array(1_250_000)]);
+		let hugeBin = '';
+		for (let i = 0; i < hugeBytes.length; i += 0x8000) {
+			hugeBin += String.fromCharCode(...hugeBytes.subarray(i, i + 0x8000));
+		}
+		const hugeJpeg = btoa(hugeBin);
 
 		expect(
 			parseConversation([
@@ -662,6 +673,7 @@ describe('assistant', () => {
 					attachments: [{ kind: 'pdf', name: 'old.pdf', text: 'skip' }]
 				},
 				{ role: 'assistant', content: 'Ok' },
+				{ role: 'user', content: 'Erst' },
 				{
 					role: 'user',
 					content: '',
@@ -679,7 +691,7 @@ describe('assistant', () => {
 				{ role: 'assistant', content: 'Ok' },
 				{
 					role: 'user',
-					content: 'Bitte werte den angehängten Inhalt aus.',
+					content: 'Erst\n\nBitte werte den angehängten Inhalt aus.',
 					attachments: [
 						{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg' },
 						{ kind: 'image', name: 'b.png', mimeType: 'image/png' },
@@ -688,6 +700,13 @@ describe('assistant', () => {
 				}
 			]
 		});
+
+		expect(
+			parseConversation([
+				{ role: 'user', content: 'Vorher' },
+				{ role: 'user', content: '   ', attachments: [] }
+			])
+		).toEqual({ ok: true, messages: [{ role: 'user', content: 'Vorher' }] });
 
 		expect(
 			parseConversation([
@@ -703,6 +722,11 @@ describe('assistant', () => {
 			'not-array',
 			[null],
 			[{ kind: 'image', name: '', mimeType: 'image/jpeg', data: jpeg }],
+			[{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg', data: 42 }],
+			[
+				{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: hugeJpeg },
+				{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: hugeJpeg }
+			],
 			[
 				{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: jpeg },
 				{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: jpeg },
@@ -712,6 +736,7 @@ describe('assistant', () => {
 			[{ kind: 'image', name: 'bad.jpg', mimeType: 'image/jpeg', data: 'not-base64!' }],
 			[{ kind: 'image', name: 'spoof.png', mimeType: 'image/png', data: jpeg }],
 			[{ kind: 'pdf', name: 'empty.pdf', text: '   ' }],
+			[{ kind: 'pdf', name: 'num.pdf', text: 123 }],
 			[
 				{ kind: 'pdf', name: '1.pdf', text: 'a' },
 				{ kind: 'pdf', name: '2.pdf', text: 'b' },
@@ -735,6 +760,15 @@ describe('assistant', () => {
 			input: { name: 'create_task', arguments: JSON.stringify({ title: `Aufgabe ${i}` }) }
 		}));
 		const replies: Completion[] = [
+			{
+				ok: true,
+				text: '',
+				calls: [
+					{ id: 'r1', name: 'list_properties', input: {} },
+					{ id: 'r2', name: 'list_tasks', input: {} }
+				],
+				raw: ['parallel']
+			},
 			{ ok: true, text: '', calls, raw: ['plan'] },
 			{ ok: true, text: '', calls: [], raw: null }
 		];
@@ -754,13 +788,35 @@ describe('assistant', () => {
 			expect(result.answer).toContain('8 vorgeschlagenen Änderungen');
 		}
 		expect(seen[0].systemDynamic).toContain('Aktuelle Seite des Nutzers: /aufgaben (Aufgaben)');
-		expect(seen[1].steps?.[0].results[8]).toMatchObject({
+		expect(seen[2].steps?.[1].results[8]).toMatchObject({
 			isError: true,
 			output: expect.stringContaining('höchstens 8 Änderungen')
 		});
 		expect(statuses[0]).toBe('Denke nach …');
+		expect(statuses).toContain('Prüfe Objekte …');
 		expect(statuses).toContain('Bereite vor: Aufgabe anlegen …');
 		expect(statuses.at(-1)).toBe('Formuliere Antwort …');
+
+		// Single-action fallback text when the model emits no text.
+		const singleReplies: Completion[] = [
+			{
+				ok: true,
+				text: '',
+				calls: [
+					{
+						id: 's1',
+						name: 'call_tool',
+						input: { name: 'create_task', arguments: '{"title":"Einzeln"}' }
+					}
+				],
+				raw: ['single']
+			},
+			{ ok: true, text: '', calls: [], raw: null }
+		];
+		const single = await answer(db, userA, question, {
+			send: async () => singleReplies.shift()!
+		});
+		expect(single).toMatchObject({ ok: true, answer: 'Bitte bestätige die Änderung unten.' });
 	});
 
 	it('formats SSE events and chunks long answers cleanly', () => {
@@ -774,5 +830,11 @@ describe('assistant', () => {
 		const chunks = chunkAnswerText(long, 24);
 		expect(chunks.length).toBeGreaterThan(2);
 		expect(chunks.join('')).toBe(long);
+		// Unbroken word longer than targetSize still advances cleanly.
+		expect(chunkAnswerText('a'.repeat(50), 20)).toEqual([
+			'a'.repeat(20),
+			'a'.repeat(20),
+			'a'.repeat(10)
+		]);
 	});
 });

@@ -604,6 +604,8 @@ describe('chat tools', () => {
 			'Bereite vor: Aufgabe anlegen …'
 		);
 		expect(toolStatusLabel('call_tool', { name: 'list_tasks' })).toBe('Prüfe Aufgaben …');
+		expect(toolStatusLabel('call_tool', { name: 'unknown_read' })).toBe('Prüfe Kontodaten …');
+		expect(toolStatusLabel('call_tool', {})).toBe('Prüfe Kontodaten …');
 		expect(toolStatusLabel('unknown_tool')).toBe('Prüfe Kontodaten …');
 	});
 });

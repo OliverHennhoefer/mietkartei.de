@@ -1,3 +1,17 @@
+import type { ChatAttachment, ImageAttachment } from '../../chat-actions';
+
+export {
+	IMAGE_MIME_TYPES,
+	MAX_IMAGE_ATTACHMENTS,
+	MAX_IMAGE_BASE64_TOTAL,
+	MAX_PDF_ATTACHMENTS,
+	MAX_PDF_TEXT_CHARS,
+	type ChatAttachment,
+	type ImageAttachment,
+	type ImageMimeType,
+	type TextAttachment
+} from '../../chat-actions';
+
 // One adapter per provider of language models: each turns the same conversation into its own
 // HTTP request and reads the text of the answer back, and the tools the model wants to call. Plain fetch, as for Resend and Stripe, so
 // the same code runs on Cloudflare Workers and Node without an SDK per provider.
@@ -33,31 +47,6 @@ export const providerInfo: Record<
 		defaultModel: 'gemini-3.5-flash-lite'
 	}
 };
-
-export const IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
-
-/** Strict attachment limits shared between client, parser, and provider adapters. */
-export const MAX_IMAGE_ATTACHMENTS = 2;
-export const MAX_IMAGE_BASE64_TOTAL = 3 * 1024 * 1024;
-export const MAX_PDF_ATTACHMENTS = 2;
-export const MAX_PDF_TEXT_CHARS = 12_000;
-
-export type ImageAttachment = {
-	kind: 'image';
-	name: string;
-	mimeType: ImageMimeType;
-	/** Raw base64 payload without a data URL prefix. */
-	data: string;
-};
-
-export type TextAttachment = {
-	kind: 'pdf';
-	name: string;
-	text: string;
-};
-
-export type ChatAttachment = ImageAttachment | TextAttachment;
 
 export type ChatTurn = {
 	role: 'user' | 'assistant';

@@ -79,11 +79,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 		async start(controller) {
 			const emit = (event: string, data: unknown) => {
 				if (closed) return;
-				try {
-					controller.enqueue(encoder.encode(formatSseEvent(event, data)));
-				} catch {
-					closed = true;
-				}
+				controller.enqueue(encoder.encode(formatSseEvent(event, data)));
 			};
 			try {
 				const result = await answer(locals.db, user, parsed.messages, {
