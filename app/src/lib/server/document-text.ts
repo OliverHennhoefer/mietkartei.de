@@ -660,36 +660,21 @@ function extractPdfPages(bytes: Uint8Array): ExtractedDocumentPage[] {
 	};
 
 	const { pageIds, hasPagesTree } = collectPageIds(objects, raw);
+	if (!hasPagesTree) return [];
 	const pages: ExtractedDocumentPage[] = [];
-	if (hasPagesTree) {
-		for (let index = 0; index < pageIds.length; index++) {
-			const pageObj = objects.get(pageIds[index]);
-			if (!pageObj) continue;
-			const refs = contentRefsOfPage(pageObj.dict);
-			const texts: string[] = [];
-			for (const ref of refs) {
-				const stream = decodeObjectStream(ref);
-				if (!stream) continue;
-				const extracted = extractTextFromContentStream(stream);
-				if (extracted) texts.push(extracted);
-			}
-			const combined = normalizeDocumentText(texts.join('\n'));
-			if (combined) pages.push({ page: index + 1, content: combined });
+	for (let index = 0; index < pageIds.length; index++) {
+		const pageObj = objects.get(pageIds[index]);
+		if (!pageObj) continue;
+		const refs = contentRefsOfPage(pageObj.dict);
+		const texts: string[] = [];
+		for (const ref of refs) {
+			const stream = decodeObjectStream(ref);
+			if (!stream) continue;
+			const extracted = extractTextFromContentStream(stream);
+			if (extracted) texts.push(extracted);
 		}
-		// A real /Pages tree with 0 extracted text means a scanned/image-only PDF, not ObjStm.
-		return normalizePages(pages);
-	}
-
-	// Fallback when page objects live inside compressed ObjStm containers: scan BT/ET streams directly.
-	let fallbackPage = 0;
-	for (const [objNum, obj] of [...objects.entries()].sort(([a], [b]) => a - b)) {
-		if (!obj.streamBytes || fallbackPage >= MAX_DOCUMENT_TEXT_PAGES) continue;
-		const stream = decodeObjectStream(objNum);
-		if (!stream || !stream.includes('BT') || !stream.includes('ET')) continue;
-		const extracted = extractTextFromContentStream(stream);
-		if (!extracted) continue;
-		fallbackPage++;
-		pages.push({ page: fallbackPage, content: extracted });
+		const combined = normalizeDocumentText(texts.join('\n'));
+		if (combined) pages.push({ page: index + 1, content: combined });
 	}
 	return normalizePages(pages);
 }

@@ -179,16 +179,13 @@ describe('extractDocumentText', () => {
 		]);
 	});
 
-	it('falls back to scanning BT/ET streams when no /Pages tree is present', () => {
+	it('leaves PDFs without a resolvable /Pages tree unindexed rather than fabricating page numbers', () => {
 		const pdf = buildPdf({
 			pages: ['BT (ObjStm Fallback Seite 1) Tj ET', 'BT (ObjStm Fallback Seite 2) Tj ET'],
 			compress: 'zlib',
 			omitPagesTree: true
 		});
-		expect(extractDocumentText(pdf, 'application/pdf')).toEqual([
-			{ page: 1, content: 'ObjStm Fallback Seite 1' },
-			{ page: 2, content: 'ObjStm Fallback Seite 2' }
-		]);
+		expect(extractDocumentText(pdf, 'application/pdf')).toEqual([]);
 	});
 
 	it('safely skips oversized compressed streams (zip bomb guard)', () => {
@@ -260,7 +257,7 @@ describe('extractDocumentText', () => {
 		expect(extracted[1].content).toContain('AB CD');
 	});
 
-	it('skips oversized uncompressed streams and non-BT/ET fallback streams', () => {
+	it('skips oversized uncompressed streams and PDFs without a /Pages tree', () => {
 		const big = 'A'.repeat(2 * 1024 * 1024 + 10);
 		const bigPdf = [
 			'%PDF-1.4\n',
@@ -274,16 +271,14 @@ describe('extractDocumentText', () => {
 		].join('');
 		expect(extractDocumentText(strToU8(bigPdf), 'application/pdf')).toEqual([]);
 
-		// Fallback with non-BT stream, empty BT block, and valid BT/ET stream
+		// Streams without a /Pages tree must not be assigned synthetic page numbers
 		const fallbackPdf = [
 			'%PDF-1.4\n',
 			'1 0 obj\n<< /Length 12 >>\nstream\njust drawing\nendstream\nendobj\n',
 			'2 0 obj\n<< /Length 16 >>\nstream\nBT (   ) Tj ET\nendstream\nendobj\n',
 			'3 0 obj\n<< /Length 16 >>\nstream\nBT (Valid) Tj ET\nendstream\nendobj\n'
 		].join('');
-		expect(extractDocumentText(strToU8(fallbackPdf), 'application/pdf')).toEqual([
-			{ page: 1, content: 'Valid' }
-		]);
+		expect(extractDocumentText(strToU8(fallbackPdf), 'application/pdf')).toEqual([]);
 	});
 });
 
