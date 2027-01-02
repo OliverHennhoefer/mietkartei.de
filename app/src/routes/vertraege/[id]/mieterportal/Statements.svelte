@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import Alert from '#lib/components/Alert.svelte';
 	import AssistantDraftConsent from '#lib/components/AssistantDraftConsent.svelte';
@@ -35,15 +35,16 @@
 	} = $props();
 
 	let replyTexts = $state<Record<string, string>>({});
-	let draftingId = $state<string | null>(null);
+	let drafting = $state.raw<{ inquiryId: string } | null>(null);
 	let draftErrors = $state<Record<string, string>>({});
 	let draftConsentNeeded = $state<Record<string, boolean>>({});
 	let draftedIds = $state<Record<string, boolean>>({});
 	let pendingDrafts = $state<Record<string, string>>({});
 
 	async function draftReply(inquiryId: string, afterConsent = false) {
-		if (draftingId) return;
-		draftingId = inquiryId;
+		if (drafting) return;
+		const request = { inquiryId };
+		drafting = request;
 		draftErrors = { ...draftErrors, [inquiryId]: '' };
 		draftConsentNeeded = { ...draftConsentNeeded, [inquiryId]: false };
 		const leaseId = portal.lease.id;
@@ -52,7 +53,8 @@
 			leaseId,
 			inquiryId
 		});
-		draftingId = null;
+		if (drafting !== request) return;
+		drafting = null;
 		if (!result.ok) {
 			draftErrors = { ...draftErrors, [inquiryId]: result.error };
 			draftConsentNeeded = {
@@ -78,6 +80,21 @@
 		replyTexts = { ...replyTexts, [inquiryId]: draft };
 		draftedIds = { ...draftedIds, [inquiryId]: true };
 		pendingDrafts = { ...pendingDrafts, [inquiryId]: '' };
+	}
+
+	function submittingReply(inquiryId: string): SubmitFunction {
+		return () =>
+			async ({ result, update }) => {
+				if (result.type === 'success') {
+					if (drafting?.inquiryId === inquiryId) drafting = null;
+					delete replyTexts[inquiryId];
+					delete draftErrors[inquiryId];
+					delete draftConsentNeeded[inquiryId];
+					delete draftedIds[inquiryId];
+					delete pendingDrafts[inquiryId];
+				}
+				await update();
+			};
 	}
 </script>
 
@@ -287,7 +304,12 @@
 					<p class="error" role="alert">{form.replyError}</p>
 				{/if}
 				{#if !entry.repliedAt && !viewer}
-					<form method="POST" action="?/reply{statementQuery}" use:enhance class="reply-form">
+					<form
+						method="POST"
+						action="?/reply{statementQuery}"
+						{@attach enhance(submittingReply(entry.id))}
+						class="reply-form"
+					>
 						<input type="hidden" name="inquiryId" value={entry.id} />
 						<Field label="Antwort im Mieterportal">
 							<textarea
@@ -315,13 +337,15 @@
 								<button
 									type="button"
 									class="secondary small ai-draft"
-									disabled={draftingId !== null}
+									disabled={drafting !== null}
 									aria-label="Antwort mit KI entwerfen · {inquiryLabels[entry.kind]} · {entry.line
 										?.label ?? 'Gesamte Abrechnung'}"
 									onclick={() => draftReply(entry.id)}
 								>
 									<Icon name="robot" size={14} />
-									{draftingId === entry.id ? 'Entwurf wird erstellt …' : 'Mit KI entwerfen'}
+									{drafting?.inquiryId === entry.id
+										? 'Entwurf wird erstellt …'
+										: 'Mit KI entwerfen'}
 								</button>
 							{/if}
 						</div>

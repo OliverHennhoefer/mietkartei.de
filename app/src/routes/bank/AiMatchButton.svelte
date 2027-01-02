@@ -40,13 +40,17 @@
 		low: 'neutral'
 	};
 
-	function setSelect(form: HTMLFormElement, name: string, value: string | undefined): boolean {
-		if (value === undefined) return false;
+	function setSelect(
+		form: HTMLFormElement,
+		name: string,
+		value: string | undefined
+	): HTMLSelectElement | undefined {
+		if (value === undefined) return;
 		const field = form.elements.namedItem(name);
-		if (!(field instanceof HTMLSelectElement)) return false;
-		if (value !== '' && ![...field.options].some((option) => option.value === value)) return false;
+		if (!(field instanceof HTMLSelectElement)) return;
+		if (value !== '' && ![...field.options].some((option) => option.value === value)) return;
 		field.value = value;
-		return true;
+		return field;
 	}
 
 	function setInput(form: HTMLFormElement, name: string, value: string): void {
@@ -112,7 +116,10 @@
 			const splitDetails = form.querySelector<HTMLDetailsElement>('details.split');
 			if (splitDetails) splitDetails.open = false;
 
-			setSelect(form, 'contraAccountId', draft.contraAccountId);
+			// Start with the same category and scope as a manual selection, then apply explicit fields.
+			setSelect(form, 'contraAccountId', draft.contraAccountId)?.dispatchEvent(
+				new Event('change', { bubbles: true })
+			);
 			setSelect(form, 'category', draft.category);
 			if (draft.propertyId) setSelect(form, 'scope', `property:${draft.propertyId}`);
 			if (draft.costItemId && !setSelect(form, 'costItemId', draft.costItemId)) {

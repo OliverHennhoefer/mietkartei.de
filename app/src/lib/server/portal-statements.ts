@@ -53,7 +53,7 @@ export type InquiryMessage = {
 	createdAt: Date;
 };
 
-const messageInsertOrder = sql`"statement_inquiry_messages"."rowid"`;
+export const inquiryMessageInsertOrder = sql`"statement_inquiry_messages"."rowid"`;
 
 function delivered(accountId: string) {
 	return and(
@@ -282,7 +282,7 @@ async function messages(db: Database, accountId: string, resultIds: string[]) {
 			})
 			.from(inquiryMessages)
 			.where(and(eq(inquiryMessages.accountId, accountId), inArray(inquiryMessages.inquiryId, ids)))
-			.orderBy(asc(inquiryMessages.createdAt), asc(messageInsertOrder))
+			.orderBy(asc(inquiryMessages.createdAt), asc(inquiryMessageInsertOrder))
 	);
 	const byInquiry = new Map<string, InquiryMessage[]>();
 	for (const { inquiryId, ...message } of threadRows) {

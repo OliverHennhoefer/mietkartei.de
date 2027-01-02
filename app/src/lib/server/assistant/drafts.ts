@@ -1,4 +1,4 @@
-import { ASSISTANT_API_BASE } from '$app/env/private';
+import { HOSTED } from '$app/env/private';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import {
 	draftKinds,
@@ -48,6 +48,7 @@ import {
 	operatingCostStatements as statements,
 	otherBookingKinds,
 	statementInquiries as inquiries,
+	statementInquiryMessages as inquiryMessages,
 	statementResults as results,
 	type ExpenseCategory,
 	type OtherBookingKind
@@ -57,7 +58,7 @@ import { findLawSection } from '../law';
 import { getLease, leaseLabel, listLeases } from '../leases';
 import { listBalances } from '../ledger';
 import { paidByCostItem } from '../operating-costs/cost-item-payments';
-import { deliveredToLease } from '../portal-statements';
+import { deliveredToLease, inquiryMessageInsertOrder } from '../portal-statements';
 import { listProperties } from '../properties';
 import { reviewStatement } from '../statement-review';
 import { statementClaim } from '../statements';
@@ -107,6 +108,7 @@ export type DraftResult =
 
 const MAX_ID_LENGTH = 128;
 const MAX_REPLY_LENGTH = 2000;
+const MAX_INQUIRY_THREAD_MESSAGES = 6;
 const MAX_LAW_EXCERPT_LENGTH = 2600;
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -374,17 +376,28 @@ async function prepareInquiryReply(
 		return { ok: false, status: 409, error: 'Dieses Anliegen wurde bereits beantwortet.' };
 	}
 
-	const [lease, landlord] = await Promise.all([
+	const [lease, landlord, recentMessages] = await Promise.all([
 		getLease(db, accountId, leaseId),
-		getLandlord(db, accountId)
+		getLandlord(db, accountId),
+		db
+			.select({ sender: inquiryMessages.sender, body: inquiryMessages.body })
+			.from(inquiryMessages)
+			.where(and(eq(inquiryMessages.accountId, accountId), eq(inquiryMessages.inquiryId, row.id)))
+			.orderBy(desc(inquiryMessages.createdAt), desc(inquiryMessageInsertOrder))
+			.limit(MAX_INQUIRY_THREAD_MESSAGES)
 	]);
+	const thread = recentMessages.reverse().map(({ sender, body }) => ({
+		sender,
+		body: body.slice(0, MAX_REPLY_LENGTH)
+	}));
+	const currentMessage = thread.findLast(({ sender }) => sender === 'tenant')?.body ?? row.message;
 	const parsed = JSON.parse(row.result) as LeaseStatement;
 	const correction = row.version > 1 ? ` (Korrektur ${row.version - 1})` : '';
 	const referencedLine = row.itemId
 		? parsed.lines.find((line) => line.itemId === row.itemId)
 		: undefined;
 	const laws = collectLawExcerpts(
-		`${row.message} ${referencedLine?.categoryName ?? ''}`,
+		`${currentMessage} ${referencedLine?.categoryName ?? ''}`,
 		Boolean(referencedLine?.heizkv),
 		Boolean(referencedLine?.co2)
 	);
@@ -408,7 +421,8 @@ async function prepareInquiryReply(
 		inquiry: {
 			kind: inquiryLabels[row.kind],
 			reporter: row.reporter.slice(0, 120),
-			message: row.message.slice(0, 2000),
+			message: row.message.slice(0, MAX_REPLY_LENGTH),
+			thread,
 			referencedLine: referencedLine
 				? {
 						category: referencedLine.categoryName,
@@ -443,6 +457,7 @@ async function prepareInquiryReply(
 			system: [
 				'Du bist der Schreibassistent von mietkartei für private Vermieter in Deutschland.',
 				'Entwirf eine höfliche, sachliche, klare Antwort auf Deutsch in der formellen Sie-Form auf ein Anliegen eines Mieters im Mieterportal.',
+				'- Wenn der Verlauf Nachfragen enthält, beantworte die aktuelle Nachfrage. Berücksichtige dafür die bisherigen Beiträge des Mieters (tenant) und Vermieters (landlord) in zeitlicher Reihenfolge.',
 				'- Nutze ausschließlich die exakten Euro-Beträge, Vorzeichen (Nachzahlung vs. Guthaben), Daten, Verteilerschlüssel und Rechtsgrundlagen aus <daten>. Erfinde niemals Zahlen, Daten, Belege oder Paragraphen.',
 				'- Sage keine Gutschriften, Korrekturen oder Belegfreigaben verbindlich zu; formuliere Zusagen als Angebot zur Prüfung oder Terminabstimmung.',
 				'- Gib keine verbindliche Rechtsberatung.',
@@ -1117,9 +1132,9 @@ export async function createDraft(
 			system: prepared.prompt.system,
 			messages: [{ role: 'user', content: prepared.prompt.user }],
 			maxTokens: MAX_ANSWER_TOKENS,
-			apiBase:
-				('apiBase' in config ? (config as { apiBase?: string }).apiBase : undefined) ??
-				(config.own ? undefined : ASSISTANT_API_BASE || undefined)
+			apiBase: config.apiBase,
+			allowPrivate: !HOSTED,
+			ownKey: config.own
 		});
 		if (!completion.ok) {
 			return { ok: false, status: completion.status, error: completion.error };

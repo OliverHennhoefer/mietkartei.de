@@ -12,6 +12,7 @@ import {
 	costItems,
 	expenses,
 	statementInquiries,
+	statementInquiryMessages,
 	statementResults
 } from '../db/schema';
 import {
@@ -21,10 +22,9 @@ import {
 	setDelivered,
 	getStatement
 } from '../statements';
-import * as assistantIndex from './index';
 import { draftsEnabled, recordConsent, setAssistantRole } from './index';
 import { saveOwnKey } from './keys';
-import type { Completion, CompletionRequest } from './providers';
+import { complete, type Completion, type CompletionRequest } from './providers';
 import {
 	createDraft,
 	extractJsonObject,
@@ -44,7 +44,11 @@ import {
 	testDatabase
 } from '../testing';
 import { openPortal } from '../tenant-portal';
-import { submitStatementInquiry } from '../portal-statements';
+import {
+	replyToInquiry,
+	submitInquiryFollowUp,
+	submitStatementInquiry
+} from '../portal-statements';
 import { createTask } from '../tasks';
 
 const env = vi.hoisted(() => ({
@@ -88,6 +92,7 @@ beforeEach(async () => {
 		ASSISTANT_API_KEY: 'key',
 		ASSISTANT_MONTHLY_LIMIT: undefined,
 		ASSISTANT_DAILY_LIMIT: undefined,
+		ASSISTANT_API_BASE: '',
 		ASSISTANT_KEY_SECRET: ''
 	});
 	db = await testDatabase();
@@ -469,49 +474,6 @@ describe('createDraft guards and quota accounting', () => {
 		expect((await db.select().from(assistantUsage))[0]?.requests ?? 0).toBe(0);
 		expect((await db.select().from(assistantBudget))[0]?.requests ?? 0).toBe(0);
 
-		// Forwards instance ASSISTANT_API_BASE and forward-compatible config.apiBase (#706).
-		env.ASSISTANT_API_BASE = 'https://proxy.example/v1';
-		const instanceBaseSend = fakeSend(
-			JSON.stringify({ headline: 'OK', summary: 'Kurz', priorities: [] })
-		);
-		expect(
-			await createDraft(
-				db,
-				ownerA,
-				{ kind: 'monthly_briefing', month: '2026-03' },
-				{ send: instanceBaseSend }
-			)
-		).toMatchObject({ ok: true });
-		expect(instanceBaseSend.mock.calls[0][0].apiBase).toBe('https://proxy.example/v1');
-
-		vi.spyOn(assistantIndex, 'providerLookup').mockResolvedValueOnce({
-			state: 'ok',
-			config: {
-				own: true,
-				provider: 'openai',
-				apiKey: 'local',
-				model: 'llama3',
-				apiBase: 'http://127.0.0.1:11434/v1'
-			} as Awaited<ReturnType<typeof assistantIndex.providerLookup>> extends infer R
-				? R extends { state: 'ok'; config: infer C }
-					? C
-					: never
-				: never
-		});
-		const customBaseSend = fakeSend(
-			JSON.stringify({ headline: 'OK', summary: 'Kurz', priorities: [] })
-		);
-		expect(
-			await createDraft(
-				db,
-				ownerA,
-				{ kind: 'monthly_briefing', month: '2026-03' },
-				{ send: customBaseSend }
-			)
-		).toMatchObject({ ok: true });
-		expect(customBaseSend.mock.calls[0][0].apiBase).toBe('http://127.0.0.1:11434/v1');
-		env.ASSISTANT_API_BASE = '';
-
 		// Monthly and daily limits are enforced cleanly.
 		env.ASSISTANT_DAILY_LIMIT = 1;
 		await db
@@ -547,6 +509,53 @@ describe('createDraft guards and quota accounting', () => {
 				{ send: fakeSend('{}') }
 			)
 		).toMatchObject({ ok: false, status: 429 });
+	});
+
+	it('passes the configured provider base for hosted drafts', async () => {
+		env.ASSISTANT_API_BASE = 'https://proxy.example/v1';
+		await enableDrafts(ownerA);
+		const send = fakeSend('{"headline":"OK","summary":"Kurz","priorities":[]}');
+		const request = { kind: 'monthly_briefing', month: '2026-03' } as const;
+		expect(await createDraft(db, ownerA, request, { send })).toMatchObject({ ok: true });
+		expect(send.mock.calls[0][0]).toMatchObject({
+			provider: 'openai',
+			apiBase: 'https://proxy.example/v1',
+			allowPrivate: false,
+			ownKey: false
+		});
+	});
+
+	it('sends a self-hosted draft to the account’s OpenAI-compatible endpoint', async () => {
+		env.HOSTED = false;
+		env.ASSISTANT_KEY_SECRET = 'test-secret-to-store-a-local-key';
+		const apiBase = 'http://127.0.0.1:11434/v1';
+		await saveOwnKey(db, contextA, 'openai_compatible', '', { apiBase, model: 'llama3' });
+		await enableDrafts(ownerA);
+		const fetchCompletion = vi.fn(async () =>
+			Response.json({
+				choices: [
+					{
+						message: { content: '{"headline":"OK","summary":"Kurz","priorities":[]}' },
+						finish_reason: 'stop'
+					}
+				]
+			})
+		);
+		vi.stubGlobal('fetch', fetchCompletion);
+		const send = vi.fn(complete);
+		const request = { kind: 'monthly_briefing', month: '2026-03' } as const;
+		expect(await createDraft(db, ownerA, request, { send })).toMatchObject({ ok: true });
+		expect(send.mock.calls[0][0]).toMatchObject({
+			provider: 'openai_compatible',
+			apiBase,
+			model: 'llama3',
+			allowPrivate: true,
+			ownKey: true
+		});
+		expect(fetchCompletion).toHaveBeenCalledWith(
+			`${apiBase}/chat/completions`,
+			expect.objectContaining({ method: 'POST' })
+		);
 	});
 });
 
@@ -595,6 +604,7 @@ describe('createDraft workflows', () => {
 		expect(sentPrompt).toContain('"claimLabel"');
 		expect(sentPrompt).toContain('"claimSigned"');
 		expect(sentPrompt).toContain('Max Mustermann');
+		expect(sentPrompt).toContain('"thread":[]');
 		expect(openPortal).toBeDefined();
 
 		// Already replied inquiry returns 409.
@@ -610,6 +620,91 @@ describe('createDraft workflows', () => {
 				{ send }
 			)
 		).toMatchObject({ ok: false, status: 409 });
+	});
+
+	it('drafts a reply to the latest follow-up with the original inquiry and replies in order', async () => {
+		await enableDrafts(ownerA);
+		const { leaseId, resultId, inquiryId } = await seedDeliveredInquiry();
+		const access = { accountId: 'a', lease: { id: leaseId } } as Parameters<
+			typeof submitInquiryFollowUp
+		>[1];
+		const legacyReply = 'Die Aufstellung enthält Ihren Anteil.';
+		const earlierQuestion = 'Auf welche Fläche bezieht sich mein Anteil?';
+		const earlierAnswer = 'Der Flächenschlüssel berücksichtigt das ganze Haus.';
+		const latestQuestion =
+			'Kann ich die Rechnung einsehen? Ist die Ausgabe nach der BetrKV umlagefähig?';
+		await db
+			.update(statementInquiries)
+			.set({ reply: legacyReply, repliedAt: new Date() })
+			.where(eq(statementInquiries.id, inquiryId));
+		expect(
+			await submitInquiryFollowUp(db, access, resultId, {
+				inquiryId,
+				reporter: 'Name der ersten Nachfrage',
+				message: earlierQuestion
+			})
+		).toMatchObject({ id: expect.any(String) });
+		expect(await replyToInquiry(db, contextA, leaseId, inquiryId, earlierAnswer)).toBe(true);
+		expect(
+			await submitInquiryFollowUp(db, access, resultId, {
+				inquiryId,
+				reporter: 'Name der aktuellen Nachfrage',
+				message: latestQuestion
+			})
+		).toMatchObject({ id: expect.any(String) });
+		// Even a row with this inquiry ID must pass the message's own account check.
+		await db.insert(statementInquiryMessages).values({
+			accountId: 'b',
+			inquiryId,
+			sender: 'tenant',
+			authorName: 'Fremder Mieter',
+			body: 'Fremder Nachrichtentext',
+			createdAt: new Date()
+		});
+
+		const send = fakeSend('{"reply":"Gerne vereinbare ich einen Termin zur Belegeinsicht."}');
+		const request = { kind: 'inquiry_reply', leaseId, inquiryId } as const;
+		expect(
+			await createDraft(db, ownerA, { ...request, leaseId: 'other-lease' }, { send })
+		).toMatchObject({ ok: false, status: 404 });
+		expect(send).not.toHaveBeenCalled();
+		expect(await createDraft(db, ownerA, request, { send })).toMatchObject({ ok: true });
+		const [completion] = send.mock.calls[0];
+		const { inquiry, legalBasis } = JSON.parse(completion.messages[0].content.split('\n')[1]);
+		expect(inquiry.message).toContain('Warum ist diese Position');
+		expect(inquiry.thread).toEqual([
+			{ sender: 'landlord', body: legacyReply },
+			{ sender: 'tenant', body: earlierQuestion },
+			{ sender: 'landlord', body: earlierAnswer },
+			{ sender: 'tenant', body: latestQuestion }
+		]);
+		expect(legalBasis).toContainEqual(expect.objectContaining({ citation: '§ 2 BetrKV' }));
+		const [saved] = await db
+			.select()
+			.from(statementInquiries)
+			.where(eq(statementInquiries.id, inquiryId));
+		expect(saved).toMatchObject({ reply: earlierAnswer, repliedAt: null });
+	});
+
+	it('keeps the most recent messages and caps their length in a long inquiry thread', async () => {
+		await enableDrafts(ownerA);
+		const { leaseId, inquiryId } = await seedDeliveredInquiry();
+		const messages = Array.from({ length: 8 }, (_, index) => ({
+			accountId: 'a',
+			inquiryId,
+			sender: index % 2 === 0 ? ('landlord' as const) : ('tenant' as const),
+			authorName: 'Nicht benötigter Name',
+			body: `Nachricht ${index + 1} ${'x'.repeat(2000)}`,
+			createdAt: new Date(Date.now() + index * 1000)
+		}));
+		await db.insert(statementInquiryMessages).values(messages);
+		const send = fakeSend('{"reply":"Vielen Dank für Ihre Nachricht."}');
+		const request = { kind: 'inquiry_reply', leaseId, inquiryId } as const;
+		expect(await createDraft(db, ownerA, request, { send })).toMatchObject({ ok: true });
+		const { inquiry } = JSON.parse(send.mock.calls[0][0].messages[0].content.split('\n')[1]);
+		expect(inquiry.thread).toEqual(
+			messages.slice(-6).map(({ sender, body }) => ({ sender, body: body.slice(0, 2000) }))
+		);
 	});
 
 	it('audits a draft operating cost statement and rejects approved or foreign statements', async () => {
