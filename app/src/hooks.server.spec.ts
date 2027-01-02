@@ -29,17 +29,22 @@ type Request = {
 	method?: 'GET' | 'POST';
 	cookies?: Map<string, string>;
 	clientAddress?: string;
+	routeId?: string;
 };
 
 /** Sends one request through the hook; the page behind it answers 200. */
-async function send(path: string, { method = 'GET', cookies, clientAddress }: Request = {}) {
+async function send(
+	path: string,
+	{ method = 'GET', cookies, clientAddress, routeId }: Request = {}
+) {
 	const event = routeEvent(db, {
 		url: path,
 		form: method === 'POST' ? {} : undefined,
 		cookies,
 		clientAddress,
 		user: null
-	}) as { locals: App.Locals };
+	}) as { locals: App.Locals; route: { id: string | null } };
+	if (routeId) event.route.id = routeId;
 	const resolve = vi.fn(async () => new Response('ok'));
 	const result = await outcome(() => handle({ event, resolve } as never));
 	return { result, resolved: resolve.mock.calls.length > 0, locals: event.locals };
@@ -280,8 +285,15 @@ describe('handle', () => {
 			});
 			expect(resolved).toBe(true);
 		}
-		const limited = await send('/termin/code', { method: 'POST', clientAddress: '10.0.0.4' });
+		const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+		const limited = await send('/termin/code', {
+			method: 'POST',
+			clientAddress: '10.0.0.4',
+			routeId: '/termin/[code]'
+		});
 		expect(limited.result).toMatchObject({ error: 429 });
+		expect(log.mock.calls).toEqual([['[appointment_booking] rejected', 'rate_limit']]);
+		log.mockRestore();
 		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.4' })).resolved).toBe(
 			true
 		);
