@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne, notExists, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, lt, ne, notExists, notInArray, sql } from 'drizzle-orm';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch } from './db/batch';
@@ -78,38 +78,36 @@ export async function landlordAddress(
 	accountId: string,
 	propertyId?: string | null
 ): Promise<LandlordAddress> {
-	const [account] = await db
-		.select({
-			name: accounts.name,
-			landlordName: accounts.landlordName,
-			street: accounts.street,
-			postalCode: accounts.postalCode,
-			city: accounts.city
-		})
-		.from(accounts)
-		.where(eq(accounts.id, accountId));
-	let chosen: LandlordInput | undefined;
-	if (propertyId) {
-		const [assigned] = await db
+	const [[account], assignedRows, defaultRows] = await Promise.all([
+		db
 			.select({
-				landlordName: senderProfiles.landlordName,
-				street: senderProfiles.street,
-				postalCode: senderProfiles.postalCode,
-				city: senderProfiles.city
+				name: accounts.name,
+				landlordName: accounts.landlordName,
+				street: accounts.street,
+				postalCode: accounts.postalCode,
+				city: accounts.city
 			})
-			.from(properties)
-			.innerJoin(
-				senderProfiles,
-				and(
-					eq(senderProfiles.id, properties.senderProfileId),
-					eq(senderProfiles.accountId, accountId)
-				)
-			)
-			.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId)));
-		chosen = assigned;
-	}
-	if (!chosen) {
-		const [fallback] = await db
+			.from(accounts)
+			.where(eq(accounts.id, accountId)),
+		propertyId
+			? db
+					.select({
+						landlordName: senderProfiles.landlordName,
+						street: senderProfiles.street,
+						postalCode: senderProfiles.postalCode,
+						city: senderProfiles.city
+					})
+					.from(properties)
+					.innerJoin(
+						senderProfiles,
+						and(
+							eq(senderProfiles.id, properties.senderProfileId),
+							eq(senderProfiles.accountId, accountId)
+						)
+					)
+					.where(and(eq(properties.accountId, accountId), eq(properties.id, propertyId)))
+			: Promise.resolve([]),
+		db
 			.select({
 				landlordName: senderProfiles.landlordName,
 				street: senderProfiles.street,
@@ -117,10 +115,9 @@ export async function landlordAddress(
 				city: senderProfiles.city
 			})
 			.from(senderProfiles)
-			.where(and(eq(senderProfiles.accountId, accountId), eq(senderProfiles.isDefault, true)));
-		chosen = fallback;
-	}
-	const source = chosen ?? account;
+			.where(and(eq(senderProfiles.accountId, accountId), eq(senderProfiles.isDefault, true)))
+	]);
+	const source = assignedRows[0] ?? defaultRows[0] ?? account;
 	const name = source?.landlordName?.trim() || account?.name || '';
 	const street = source?.street ?? null;
 	const postalCode = source?.postalCode ?? null;
@@ -143,12 +140,13 @@ export function addressLines(address: LandlordAddress): string[] {
 	return lines;
 }
 
-/** Exported tables kept on a factory reset (plus documents, which resetAccount handles itself). */
+/** Exported tables kept on a factory reset (plus documents and default sender, which resetAccount handles itself). */
 const resetKeptExportTables = new Set<unknown>([
 	memberships,
 	emailChanges,
 	invitations,
 	calendarFeeds,
+	senderProfiles,
 	documents
 ]);
 
@@ -176,6 +174,7 @@ const landlordDataTables = [
 
 /** Remaining account-scoped tables deleted only when the whole account is removed. */
 const accountOnlyTables = [
+	senderProfiles,
 	invitations,
 	emailChanges,
 	calendarFeeds,
@@ -344,6 +343,10 @@ export async function resetAccount(db: Database, context: AuditContext): Promise
 		db.delete(documentTexts).where(eq(documentTexts.accountId, accountId)),
 		db.delete(documents).where(ofAccount),
 		...landlordDataDeletes(db, accountId),
+		// Keep the default sender profile aligned with accounts; only drop additional sender profiles.
+		db
+			.delete(senderProfiles)
+			.where(and(eq(senderProfiles.accountId, accountId), eq(senderProfiles.isDefault, false))),
 		db
 			.update(accounts)
 			.set({ operatingCostDefaultsSeeded: false })
@@ -372,26 +375,20 @@ export async function updateLandlord(
 	context: AuditContext,
 	input: LandlordInput
 ): Promise<void> {
-	const [existing] = await db
-		.select({ id: senderProfiles.id })
-		.from(senderProfiles)
-		.where(
-			and(eq(senderProfiles.accountId, context.accountId), eq(senderProfiles.isDefault, true))
-		);
 	await runBatch(db, [
-		existing
-			? db
-					.update(senderProfiles)
-					.set(input)
-					.where(
-						and(eq(senderProfiles.accountId, context.accountId), eq(senderProfiles.id, existing.id))
-					)
-			: db.insert(senderProfiles).values({
-					id: crypto.randomUUID(),
-					accountId: context.accountId,
-					...input,
-					isDefault: true
-				}),
+		db
+			.insert(senderProfiles)
+			.values({
+				id: crypto.randomUUID(),
+				accountId: context.accountId,
+				...input,
+				isDefault: true
+			})
+			.onConflictDoUpdate({
+				target: senderProfiles.accountId,
+				targetWhere: sql`${senderProfiles.isDefault} = 1`,
+				set: input
+			}),
 		db.update(accounts).set(input).where(eq(accounts.id, context.accountId)),
 		auditEntry(
 			db,

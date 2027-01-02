@@ -56,7 +56,7 @@
 <details id="absender">
 	<summary>Vermieter (Absender) · {summary}</summary>
 	{#if editable && hasMultipleOptions}
-		<form method="POST" action="?/senderProfile" use:enhance>
+		<form method="POST" action="?/senderProfile" {@attach enhance()}>
 			<Field label="Absender für Briefe, Abrechnungen und Auswertungen">
 				<select name="senderProfileId">
 					<option value="" selected={!selected}>
@@ -79,13 +79,15 @@
 			einen abweichenden Absender zu wählen.
 		</p>
 	{/if}
-	{#if !effective.complete}
+	{#if editable && !effective.complete}
 		<p>
 			Die Absenderanschrift ist unvollständig. Ergänze sie unter
 			<a href="/einstellungen/profil#absender">Einstellungen → Profil</a>.
 		</p>
 	{/if}
-	<p class="small">
-		<a href="/einstellungen/profil#absender">Absender verwalten</a>
-	</p>
+	{#if editable}
+		<p class="small">
+			<a href="/einstellungen/profil#absender">Absender verwalten</a>
+		</p>
+	{/if}
 </details>

@@ -219,33 +219,37 @@
 				<Alert tone="success"><p>Der weitere Absender wurde angelegt.</p></Alert>
 			{/if}
 			{#each extraSenders as sender (sender.id)}
-				{@const address = senderAddressSummary(sender)}
-				{@const errors =
+				{const address = $derived(senderAddressSummary(sender))}
+				{const errors = $derived(
 					updateSender &&
-					'id' in updateSender &&
-					updateSender.id === sender.id &&
-					'errors' in updateSender
+						'id' in updateSender &&
+						updateSender.id === sender.id &&
+						'errors' in updateSender
 						? updateSender.errors
-						: undefined}
-				{@const values =
+						: undefined
+				)}
+				{const values = $derived(
 					updateSender &&
-					'id' in updateSender &&
-					updateSender.id === sender.id &&
-					'values' in updateSender
+						'id' in updateSender &&
+						updateSender.id === sender.id &&
+						'values' in updateSender
 						? updateSender.values
-						: undefined}
-				{@const savedHere =
+						: undefined
+				)}
+				{const savedHere = $derived(
 					updateSender &&
-					'id' in updateSender &&
-					updateSender.id === sender.id &&
-					'saved' in updateSender}
-				{@const deleteError =
+						'id' in updateSender &&
+						updateSender.id === sender.id &&
+						'saved' in updateSender
+				)}
+				{const deleteError = $derived(
 					deleteSender &&
-					'id' in deleteSender &&
-					deleteSender.id === sender.id &&
-					'error' in deleteSender
+						'id' in deleteSender &&
+						deleteSender.id === sender.id &&
+						'error' in deleteSender
 						? deleteSender.error
-						: undefined}
+						: undefined
+				)}
 				<details class="card" open={Boolean(errors || savedHere || deleteError)}>
 					<summary>
 						<strong>{sender.landlordName?.trim() || 'Ohne Namen'}</strong>{#if address}<span
@@ -267,7 +271,7 @@
 						{#if deleteError}
 							<Alert tone="danger"><p>{deleteError}</p></Alert>
 						{/if}
-						<form method="POST" action="?/updateSender" class="stack" use:enhance>
+						<form method="POST" action="?/updateSender" class="stack" {@attach enhance()}>
 							<input type="hidden" name="id" value={sender.id} />
 							<Field label="Name des Vermieters" error={errors?.landlordName}>
 								<input
@@ -304,11 +308,11 @@
 							</div>
 						</form>
 						<div class="form-actions">
-							<form method="POST" action="?/defaultSender" use:enhance>
+							<form method="POST" action="?/defaultSender" {@attach enhance()}>
 								<input type="hidden" name="id" value={sender.id} />
 								<button type="submit" class="secondary">Als Standard festlegen</button>
 							</form>
-							<form method="POST" action="?/deleteSender" use:enhance>
+							<form method="POST" action="?/deleteSender" {@attach enhance()}>
 								<input type="hidden" name="id" value={sender.id} />
 								<button type="submit" class="danger">Löschen</button>
 							</form>
@@ -326,7 +330,7 @@
 
 			<details class="card" open={Boolean(createSenderErrors)}>
 				<summary>Weiteren Absender anlegen</summary>
-				<form method="POST" action="?/createSender" class="stack" use:enhance>
+				<form method="POST" action="?/createSender" class="stack" {@attach enhance()}>
 					<Field label="Name des Vermieters" error={createSenderErrors?.landlordName}>
 						<input
 							name="landlordName"

@@ -80,10 +80,46 @@ describe('sender profile API/MCP operations', () => {
 		).rejects.toMatchObject({ status: 404 });
 
 		expect(
-			await call('update_sender_profile', { id: second.id, city: 'Bremen', clearStreet: true })
-		).toMatchObject({ id: second.id, landlordName: 'Nordhaus GbR', street: null, city: 'Bremen' });
+			await call('update_sender_profile', {
+				id: second.id,
+				city: 'Bremen',
+				clearStreet: true,
+				clearPostalCode: true
+			})
+		).toMatchObject({
+			id: second.id,
+			landlordName: 'Nordhaus GbR',
+			street: null,
+			postalCode: null,
+			city: 'Bremen'
+		});
+		expect(await call('update_sender_profile', { id: second.id, clearCity: true })).toMatchObject({
+			id: second.id,
+			city: null
+		});
+		await expect(
+			call('update_sender_profile', { id: second.id, postalCode: '20095', clearPostalCode: true })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			call('update_sender_profile', { id: second.id, city: 'Köln', clearCity: true })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			call('update_sender_profile', { id: second.id, postalCode: '123' })
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			call('update_sender_profile', { id: second.id, city: 'Bremen' })
+		).resolves.toMatchObject({ id: second.id, city: 'Bremen' });
 
 		// Assign & read property sender
+		await expect(call('get_property_sender', { id: 'missing' })).rejects.toMatchObject({
+			status: 404
+		});
+		await expect(call('set_default_sender_profile', { id: foreign.id })).rejects.toMatchObject({
+			status: 404
+		});
+		await expect(
+			call('delete_sender_profile', { id: foreign.id, confirm: true })
+		).rejects.toMatchObject({ status: 404 });
 		await expect(call('assign_property_sender', { id: propertyId })).rejects.toMatchObject({
 			status: 400
 		});
@@ -92,6 +128,9 @@ describe('sender profile API/MCP operations', () => {
 		).rejects.toMatchObject({ status: 400 });
 		await expect(
 			call('assign_property_sender', { id: propertyId, senderProfileId: foreign.id })
+		).rejects.toMatchObject({ status: 404 });
+		await expect(
+			call('assign_property_sender', { id: 'missing', clear: true })
 		).rejects.toMatchObject({ status: 404 });
 
 		expect(

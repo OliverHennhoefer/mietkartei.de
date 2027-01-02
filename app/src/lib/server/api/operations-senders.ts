@@ -102,7 +102,7 @@ export const senderOperations: Operation[] = [
 	{
 		name: 'update_sender_profile',
 		description:
-			'Updates a sender profile. Omitted fields keep their values; pass clear flags to remove optional address fields.',
+			'Updates a sender profile. Omitted fields keep their values; pass clear flags to remove optional address fields. A non-empty landlordName is required when completing a nameless legacy default.',
 		method: 'POST',
 		path: '/settings/senders/{id}',
 		ownerOnly: true,

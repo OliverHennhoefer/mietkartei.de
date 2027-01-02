@@ -514,4 +514,32 @@ describe('resetAccount', () => {
 		expect(await db.select().from(documents)).toHaveLength(1);
 		expect(await storedFiles('a')).toHaveLength(1);
 	});
+
+	it('keeps the default sender profile on reset and drops additional sender profiles', async () => {
+		const { createSenderProfile, listSenderProfiles } = await import('./sender-profiles');
+		await seedAccount(contextA);
+		await updateLandlord(db, contextA, {
+			landlordName: 'Erika Vermieter',
+			street: 'Hauptstraße 1',
+			postalCode: '10115',
+			city: 'Berlin'
+		});
+		await createSenderProfile(db, contextA, {
+			landlordName: 'Erbengemeinschaft Muster',
+			street: 'Nebenweg 5',
+			postalCode: '80331',
+			city: 'München'
+		});
+		expect(await listSenderProfiles(db, 'a')).toHaveLength(2);
+
+		await resetAccount(db, contextA);
+		expect(await listSenderProfiles(db, 'a')).toMatchObject([
+			{ landlordName: 'Erika Vermieter', isDefault: true }
+		]);
+		expect(await getLandlord(db, 'a')).toMatchObject({ landlordName: 'Erika Vermieter' });
+
+		// Deleting the whole account removes all sender profiles cleanly too.
+		expect(await deleteAccount(db, 'a', { storage })).toBe(true);
+		expect(await listSenderProfiles(db, 'a')).toEqual([]);
+	});
 });

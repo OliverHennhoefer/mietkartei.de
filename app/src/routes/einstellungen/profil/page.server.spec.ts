@@ -245,6 +245,27 @@ describe('sender profile actions', () => {
 		).toEqual({ data: { form: 'deleteSender', deleted: true } });
 
 		expect(
+			await outcome(() => actions.updateSender(routeEvent(db, { form: { landlordName: 'Nope' } })))
+		).toMatchObject({ fail: 400, data: { form: 'updateSender' } });
+		expect(
+			await outcome(() =>
+				actions.updateSender(
+					routeEvent(db, { form: { id: first.data.id, landlordName: ' ', postalCode: '12' } })
+				)
+			)
+		).toMatchObject({ fail: 400, data: { form: 'updateSender', id: first.data.id } });
+		expect(await outcome(() => actions.defaultSender(routeEvent(db, { form: {} })))).toMatchObject({
+			fail: 400,
+			data: { form: 'defaultSender' }
+		});
+		expect(
+			await outcome(() => actions.defaultSender(routeEvent(db, { form: { id: 'missing' } })))
+		).toMatchObject({ error: 404 });
+		expect(await outcome(() => actions.deleteSender(routeEvent(db, { form: {} })))).toMatchObject({
+			fail: 400,
+			data: { form: 'deleteSender' }
+		});
+		expect(
 			await outcome(() =>
 				actions.updateSender(routeEvent(db, { form: { id: 'missing', landlordName: 'Nope' } }))
 			)

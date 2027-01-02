@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { LandlordInput } from './accounts';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
@@ -9,8 +9,8 @@ import { assertQuota } from './quotas';
 export type SenderProfile = typeof senderProfiles.$inferSelect;
 export type SenderProfileWithCount = SenderProfile & { propertyCount: number };
 
-function senderLabel(profile: Pick<LandlordInput, 'landlordName'>): string {
-	return profile.landlordName?.trim() || 'Standard-Absender';
+function senderLabel(profile: Pick<LandlordInput, 'landlordName'>, isDefault = false): string {
+	return profile.landlordName?.trim() || (isDefault ? 'Standard-Absender' : 'Ohne Namen');
 }
 
 /** Lists all sender profiles of an account, default first, with assigned property counts. */
@@ -102,13 +102,13 @@ export async function createSenderProfile(
 			'senderProfile',
 			id,
 			'create',
-			`Absender „${senderLabel(fields)}“ angelegt`
+			`Absender „${senderLabel(fields, isDefault)}“ angelegt`
 		)
 	]);
 	return { id, accountId: context.accountId, ...fields, isDefault, createdAt };
 }
 
-/** Updates a sender profile and mirrors its fields to `accounts` when it is the default. */
+/** Updates a sender profile and atomically mirrors its fields to `accounts` when it is the default. */
 export async function updateSenderProfile(
 	db: Database,
 	context: AuditContext,
@@ -123,21 +123,29 @@ export async function updateSenderProfile(
 		postalCode: input.postalCode,
 		city: input.city
 	};
+	// Guard mirroring in SQL so a concurrent default switch cannot write stale or non-default data.
+	const targetIsDefault = sql`exists (
+		select 1 from ${senderProfiles}
+		where ${senderProfiles.accountId} = ${context.accountId}
+			and ${senderProfiles.id} = ${id}
+			and ${senderProfiles.isDefault} = 1
+	)`;
 	await runBatch(db, [
 		db
 			.update(senderProfiles)
 			.set(fields)
 			.where(and(eq(senderProfiles.accountId, context.accountId), eq(senderProfiles.id, id))),
-		...(existing.isDefault
-			? [db.update(accounts).set(fields).where(eq(accounts.id, context.accountId))]
-			: []),
+		db
+			.update(accounts)
+			.set(fields)
+			.where(and(eq(accounts.id, context.accountId), targetIsDefault)),
 		auditEntry(
 			db,
 			context,
 			'senderProfile',
 			id,
 			'update',
-			`Absender „${senderLabel(fields)}“ geändert`
+			`Absender „${senderLabel(fields, existing.isDefault)}“ geändert`
 		)
 	]);
 	return { ...existing, ...fields };
@@ -151,31 +159,43 @@ export async function setDefaultSenderProfile(
 ): Promise<boolean> {
 	const existing = await getSenderProfile(db, context.accountId, id);
 	if (!existing) return false;
-	const fields: LandlordInput = {
-		landlordName: existing.landlordName,
-		street: existing.street,
-		postalCode: existing.postalCode,
-		city: existing.city
-	};
+	// Guard every write on the target still existing and copy fields in SQL to avoid TOCTOU races.
+	const targetExists = sql`exists (
+		select 1 from ${senderProfiles}
+		where ${senderProfiles.accountId} = ${context.accountId}
+			and ${senderProfiles.id} = ${id}
+	)`;
 	await runBatch(db, [
 		db
 			.update(senderProfiles)
 			.set({ isDefault: false })
 			.where(
-				and(eq(senderProfiles.accountId, context.accountId), eq(senderProfiles.isDefault, true))
+				and(
+					eq(senderProfiles.accountId, context.accountId),
+					eq(senderProfiles.isDefault, true),
+					targetExists
+				)
 			),
 		db
 			.update(senderProfiles)
 			.set({ isDefault: true })
 			.where(and(eq(senderProfiles.accountId, context.accountId), eq(senderProfiles.id, id))),
-		db.update(accounts).set(fields).where(eq(accounts.id, context.accountId)),
+		db
+			.update(accounts)
+			.set({
+				landlordName: sql`(select ${senderProfiles.landlordName} from ${senderProfiles} where ${senderProfiles.accountId} = ${context.accountId} and ${senderProfiles.id} = ${id})`,
+				street: sql`(select ${senderProfiles.street} from ${senderProfiles} where ${senderProfiles.accountId} = ${context.accountId} and ${senderProfiles.id} = ${id})`,
+				postalCode: sql`(select ${senderProfiles.postalCode} from ${senderProfiles} where ${senderProfiles.accountId} = ${context.accountId} and ${senderProfiles.id} = ${id})`,
+				city: sql`(select ${senderProfiles.city} from ${senderProfiles} where ${senderProfiles.accountId} = ${context.accountId} and ${senderProfiles.id} = ${id})`
+			})
+			.where(and(eq(accounts.id, context.accountId), targetExists)),
 		auditEntry(
 			db,
 			context,
 			'senderProfile',
 			id,
 			'update',
-			`Absender „${senderLabel(existing)}“ als Standard festgelegt`
+			`Absender „${senderLabel(existing, true)}“ als Standard festgelegt`
 		)
 	]);
 	return true;
@@ -196,9 +216,16 @@ export async function deleteSenderProfile(
 		.where(and(eq(properties.accountId, context.accountId), eq(properties.senderProfileId, id)));
 	if (used.value > 0) return { ok: false, reason: 'in_use' };
 	await runBatch(db, [
+		// Re-check is_default = 0 in SQL so a concurrent default promotion cannot delete the default.
 		db
 			.delete(senderProfiles)
-			.where(and(eq(senderProfiles.accountId, context.accountId), eq(senderProfiles.id, id))),
+			.where(
+				and(
+					eq(senderProfiles.accountId, context.accountId),
+					eq(senderProfiles.id, id),
+					eq(senderProfiles.isDefault, false)
+				)
+			),
 		auditEntry(
 			db,
 			context,
@@ -235,7 +262,7 @@ export async function assignPropertySenderProfile(
 			propertyId,
 			'update',
 			profile
-				? `Absender „${senderLabel(profile)}“ zugeordnet`
+				? `Absender „${senderLabel(profile, profile.isDefault)}“ zugeordnet`
 				: 'Absender auf Standard zurückgesetzt'
 		)
 	]);
