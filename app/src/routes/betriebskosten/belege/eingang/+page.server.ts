@@ -10,17 +10,19 @@ import {
 	listKeys
 } from '#lib/server/operating-costs.ts';
 import { listProperties } from '#lib/server/properties.ts';
-import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { extractionStatus } from '#lib/server/assistant/extract.ts';
+import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import { accept, revise, type Result } from './accept.server';
 import { intake } from './intake.server';
 import { review } from './suggest.server';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const accountId = requireAccount(locals);
+	const user = requireUser(locals);
+	const accountId = user.accountId;
 	const { db } = locals;
 	await ensureDefaults(db, accountId);
-	const [properties, categories, keys, circles, rows, loose] = await Promise.all([
+	const [properties, categories, keys, circles, rows, loose, aiExtraction] = await Promise.all([
 		listProperties(db, accountId),
 		listCategories(db, accountId),
 		listKeys(db, accountId),
@@ -41,7 +43,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			.select({ id: documents.id, name: documents.name, mimeType: documents.mimeType })
 			.from(documents)
 			.where(and(eq(documents.accountId, accountId), ...unassigned))
-			.orderBy(desc(documents.createdAt))
+			.orderBy(desc(documents.createdAt)),
+		extractionStatus(db, user)
 	]);
 	const queue = rows.map(({ id, name, raw }) => {
 		const { fields, facts } = JSON.parse(raw!) as Draft;
@@ -69,7 +72,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		circles,
 		queue,
 		current,
-		loose: loose.filter((r) => /\.(xml|pdf|jpe?g|png|webp)$/i.test(r.name))
+		loose: loose.filter((r) => /\.(xml|pdf|jpe?g|png|webp)$/i.test(r.name)),
+		aiExtraction
 	};
 };
 

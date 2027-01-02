@@ -1,8 +1,12 @@
 // One adapter per provider of language models: each turns the same conversation into its own
-// HTTP request and reads the text of the answer back, and the tools the model wants to call. Plain fetch, as for Resend and Stripe, so
-// the same code runs on Cloudflare Workers and Node without an SDK per provider.
+// HTTP request and reads the text of the answer back, and the tools the model wants to call. Plain
+// fetch, as for Resend and Stripe, so the same code runs on Cloudflare Workers and Node without an
+// SDK per provider.
 
-export const providers = ['anthropic', 'openai', 'gemini'] as const;
+import { readBytesLimited } from '../limited-response';
+import { validRemoteUrl } from '../url-safety';
+
+export const providers = ['anthropic', 'openai', 'gemini', 'mistral', 'openai_compatible'] as const;
 export type Provider = (typeof providers)[number];
 
 export function isProvider(value: string): value is Provider {
@@ -31,10 +35,50 @@ export const providerInfo: Record<
 		company: 'Google LLC',
 		country: 'USA',
 		defaultModel: 'gemini-3.5-flash-lite'
+	},
+	mistral: {
+		label: 'Mistral AI (EU)',
+		company: 'Mistral AI SAS',
+		country: 'Frankreich (EU)',
+		defaultModel: 'mistral-small-latest'
+	},
+	openai_compatible: {
+		label: 'Eigener Endpunkt (OpenAI-kompatibel)',
+		company: 'Eigener Anbieter',
+		country: 'Selbst gewählt',
+		defaultModel: ''
 	}
 };
 
-export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+/** Display metadata for consent and settings UIs, including the configured host for custom endpoints. */
+export function providerDisplay(
+	provider: Provider,
+	apiBase?: string
+): { label: string; company: string; country: string } {
+	const info = providerInfo[provider];
+	if (provider !== 'openai_compatible' || !apiBase || !URL.canParse(apiBase)) {
+		return { label: info.label, company: info.company, country: info.country };
+	}
+	const host = new URL(apiBase).host;
+	return {
+		label: `Eigener Endpunkt (${host})`,
+		company: `Eigener Anbieter (${host})`,
+		country: info.country
+	};
+}
+
+export const imageMimeTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type ImageMimeType = (typeof imageMimeTypes)[number];
+
+export type ChatAttachment =
+	| { kind: 'image'; name: string; mimeType: ImageMimeType; data: string }
+	| { kind: 'pdf'; name: string; text: string };
+
+export type ChatTurn = {
+	role: 'user' | 'assistant';
+	content: string;
+	attachments?: ChatAttachment[];
+};
 
 /** A tool the model may call, with a JSON schema of its input. */
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
@@ -66,8 +110,16 @@ export type CompletionRequest = {
 	systemDynamic?: string;
 	messages: ChatTurn[];
 	maxTokens: number;
-	/** Another origin for the provider's API, e.g. a fake in tests; its path stays. */
+	/**
+	 * For cloud providers: another origin for the API (its path stays).
+	 * For `openai_compatible`: the full base URL (e.g. `http://localhost:11434/v1` or
+	 * `https://openrouter.ai/api/v1`), normalized to `/chat/completions`.
+	 */
 	apiBase?: string;
+	/** Whether `openai_compatible` may connect to local/private HTTP(S) hosts (self-hosted only). */
+	allowPrivate?: boolean;
+	/** Whether the request uses the account's own key/endpoint (tailors 4xx error guidance). */
+	ownKey?: boolean;
 	tools?: ToolSpec[];
 	/** When true on the final round, keeps tool schemas for history/caching but forbids further tool calls. */
 	forbidToolCalls?: boolean;
@@ -83,13 +135,69 @@ export type Completion =
 export const MAX_ANSWER_TOKENS = 4000;
 /** How long a provider may take before the user gets an error instead of waiting on. */
 const TIMEOUT_MS = 45_000;
+/** Largest provider JSON body read into memory before rejecting (Cloudflare Workers headroom). */
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 type HttpRequest = { url: string; headers: Record<string, string>; body: unknown };
+
+/**
+ * Checks a user-supplied base URL for an OpenAI-compatible endpoint.
+ * On hosted instances (`allowPrivate = false`), only public HTTPS hosts are permitted;
+ * on self-hosted instances, explicit local/private HTTP(S) endpoints (e.g. Ollama) are allowed
+ * while cloud-metadata/link-local addresses, credentials, query/hash, `//` paths and `\` remain forbidden.
+ */
+export function validAssistantApiBase(url: string, allowPrivate: boolean): boolean {
+	const trimmed = url.trim();
+	if (!trimmed || trimmed.includes('\\')) return false;
+	if (!validRemoteUrl(trimmed, allowPrivate)) return false;
+	const parsed = new URL(trimmed);
+	if (parsed.search || parsed.hash) return false;
+	const schemeEnd = trimmed.indexOf('://');
+	const afterScheme = schemeEnd >= 0 ? trimmed.slice(schemeEnd + 3) : trimmed;
+	const pathPart = afterScheme.split(/[?#]/)[0] ?? '';
+	if (pathPart.includes('//') || parsed.pathname.includes('//') || parsed.pathname.includes('\\')) {
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Normalizes a base URL for an OpenAI-compatible endpoint to its `/chat/completions` endpoint:
+ * - `.../chat/completions` stays as-is
+ * - bare origin `http://localhost:11434` becomes `.../v1/chat/completions`
+ * - versioned base `.../v1` or `.../api/v1` becomes `.../chat/completions`
+ */
+export function normalizeOpenAiBase(apiBase: string): string {
+	const trimmed = apiBase.trim();
+	if (trimmed.includes('\\')) throw new Error('Invalid API base URL');
+	const parsed = new URL(trimmed);
+	const originalOrigin = parsed.origin;
+	if (parsed.pathname.includes('//') || parsed.pathname.includes('\\')) {
+		throw new Error('Invalid API base URL');
+	}
+	const segments = parsed.pathname.split('/').filter(Boolean);
+	if (segments.length === 0) {
+		segments.push('v1', 'chat', 'completions');
+	} else if (!(
+		segments.length >= 2 &&
+		segments.at(-2) === 'chat' &&
+		segments.at(-1) === 'completions'
+	)) {
+		segments.push('chat', 'completions');
+	}
+	parsed.pathname = '/' + segments.join('/');
+	parsed.search = '';
+	parsed.hash = '';
+	if (parsed.origin !== originalOrigin) {
+		throw new Error('Invalid API base URL');
+	}
+	return parsed.href;
+}
 
 /** The provider's request for a conversation. Exported for the tests. */
 export function buildRequest(request: CompletionRequest): HttpRequest {
 	const http = providerRequest(request);
-	if (request.apiBase) {
+	if (request.apiBase && request.provider !== 'openai_compatible') {
 		const url = new URL(http.url);
 		http.url = new URL(url.pathname, request.apiBase).href;
 	}
@@ -98,6 +206,113 @@ export function buildRequest(request: CompletionRequest): HttpRequest {
 
 function combinedSystem(request: CompletionRequest): string {
 	return request.systemDynamic ? `${request.system}\n\n${request.systemDynamic}` : request.system;
+}
+
+function dataUri(attachment: Extract<ChatAttachment, { kind: 'image' }>): string {
+	return `data:${attachment.mimeType};base64,${attachment.data}`;
+}
+
+function pdfBlockText(attachment: Extract<ChatAttachment, { kind: 'pdf' }>): string {
+	return `[PDF: ${attachment.name}]\n${attachment.text}`;
+}
+
+function anthropicTurn(turn: ChatTurn) {
+	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	return {
+		role: turn.role,
+		content: [
+			...turn.attachments.map((att) =>
+				att.kind === 'image'
+					? {
+							type: 'image',
+							source: { type: 'base64', media_type: att.mimeType, data: att.data }
+						}
+					: { type: 'text', text: pdfBlockText(att) }
+			),
+			{ type: 'text', text: turn.content }
+		]
+	};
+}
+
+function openaiTurn(turn: ChatTurn) {
+	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	return {
+		role: turn.role,
+		content: [
+			{ type: 'input_text', text: turn.content },
+			...turn.attachments.map((att) =>
+				att.kind === 'image'
+					? { type: 'input_image', image_url: dataUri(att) }
+					: { type: 'input_text', text: pdfBlockText(att) }
+			)
+		]
+	};
+}
+
+function geminiTurn(turn: ChatTurn) {
+	return {
+		role: turn.role === 'assistant' ? 'model' : 'user',
+		parts: [
+			{ text: turn.content },
+			...(turn.attachments ?? []).map((att) =>
+				att.kind === 'image'
+					? { inlineData: { mimeType: att.mimeType, data: att.data } }
+					: { text: pdfBlockText(att) }
+			)
+		]
+	};
+}
+
+function chatCompletionsTurn(turn: ChatTurn) {
+	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	return {
+		role: turn.role,
+		content: [
+			{ type: 'text', text: turn.content },
+			...turn.attachments.map((att) =>
+				att.kind === 'image'
+					? { type: 'image_url', image_url: { url: dataUri(att) } }
+					: { type: 'text', text: pdfBlockText(att) }
+			)
+		]
+	};
+}
+
+function chatCompletionsAssistantStep(provider: 'mistral' | 'openai_compatible', step: ToolStep) {
+	const raw = object(step.raw);
+	const rawContent =
+		typeof raw.content === 'string'
+			? raw.content
+			: Array.isArray(raw.content)
+				? texts(raw.content, (part) =>
+						part.type === 'text' && typeof part.text === 'string' ? part.text : undefined
+					)
+				: null;
+	const rawCalls = Array.isArray(raw.tool_calls) ? raw.tool_calls.map(object) : [];
+	const normalizedCalls = rawCalls
+		.filter((call) => {
+			const fn = object(call.function);
+			return typeof fn.name === 'string' && (call.type === undefined || call.type === 'function');
+		})
+		.map((call, index) => {
+			const fn = object(call.function);
+			const id =
+				typeof call.id === 'string' && call.id
+					? call.id
+					: (step.results[index]?.id ?? `${String(fn.name)}-${index}`);
+			const args =
+				typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(object(fn.arguments));
+			return {
+				id,
+				type: 'function',
+				function: { name: String(fn.name), arguments: args }
+			};
+		});
+	return {
+		role: 'assistant',
+		content: provider === 'mistral' ? (rawContent ?? '') : (rawContent ?? null),
+		...(normalizedCalls.length ? { tool_calls: normalizedCalls } : {})
+	};
 }
 
 function providerRequest(request: CompletionRequest): HttpRequest {
@@ -124,7 +339,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 					max_tokens: maxTokens,
 					system: anthropicSystem,
 					messages: [
-						...messages,
+						...messages.map(anthropicTurn),
 						...steps.flatMap((step) => [
 							{ role: 'assistant', content: step.raw },
 							{
@@ -162,7 +377,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 					model,
 					instructions: fullSystem,
 					input: [
-						...messages.map((turn) => ({ role: turn.role, content: turn.content })),
+						...messages.map(openaiTurn),
 						...steps.flatMap((step) => [
 							...(Array.isArray(step.raw)
 								? step.raw.filter(
@@ -209,10 +424,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 				body: {
 					systemInstruction: { parts: [{ text: fullSystem }] },
 					contents: [
-						...messages.map((turn) => ({
-							role: turn.role === 'assistant' ? 'model' : 'user',
-							parts: [{ text: turn.content }]
-						})),
+						...messages.map(geminiTurn),
 						...steps.flatMap((step) => [
 							step.raw,
 							{
@@ -250,6 +462,47 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 					generationConfig: { maxOutputTokens: maxTokens }
 				}
 			};
+		case 'mistral':
+		case 'openai_compatible': {
+			const url =
+				provider === 'mistral'
+					? 'https://api.mistral.ai/v1/chat/completions'
+					: normalizeOpenAiBase(request.apiBase ?? '');
+			return {
+				url,
+				headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+				body: {
+					model,
+					max_tokens: maxTokens,
+					messages: [
+						{ role: 'system', content: fullSystem },
+						...messages.map(chatCompletionsTurn),
+						...steps.flatMap((step) => [
+							chatCompletionsAssistantStep(provider, step),
+							...step.results.map((result) => ({
+								role: 'tool',
+								tool_call_id: result.id,
+								name: result.name,
+								content: result.output
+							}))
+						])
+					],
+					...(tools.length
+						? {
+								tools: tools.map((tool) => ({
+									type: 'function',
+									function: {
+										name: tool.name,
+										description: tool.description,
+										parameters: tool.parameters
+									}
+								})),
+								...(forbidToolCalls ? { tool_choice: 'none' } : {})
+							}
+						: {})
+				}
+			};
+		}
 	}
 }
 
@@ -260,6 +513,10 @@ function texts(list: unknown, pick: (item: Json) => string | undefined): string 
 	return list
 		.map((item) => (item && typeof item === 'object' ? (pick(item as Json) ?? '') : ''))
 		.join('');
+}
+
+function firstChoice(json: Json): Json {
+	return object(Array.isArray(json.choices) ? json.choices[0] : undefined);
 }
 
 /** The text of a provider's answer, or '' when it has none (refused, filtered, cut off at once). */
@@ -284,6 +541,14 @@ export function answerText(provider: Provider, body: unknown): string {
 			const content = candidate?.content as Json | undefined;
 			return texts(content?.parts, (part) =>
 				typeof part.text === 'string' && part.thought !== true ? part.text : undefined
+			).trim();
+		}
+		case 'mistral':
+		case 'openai_compatible': {
+			const content = object(firstChoice(json).message).content;
+			if (typeof content === 'string') return content.trim();
+			return texts(content, (part) =>
+				part.type === 'text' && typeof part.text === 'string' ? part.text : undefined
 			).trim();
 		}
 	}
@@ -335,6 +600,25 @@ export function toolCalls(provider: Provider, body: unknown): ToolCall[] {
 					input: object(call.args)
 				}));
 		}
+		case 'mistral':
+		case 'openai_compatible': {
+			const message = object(firstChoice(json).message);
+			return list(message.tool_calls)
+				.filter((call) => {
+					const fn = object(call.function);
+					return (
+						typeof fn.name === 'string' && (call.type === undefined || call.type === 'function')
+					);
+				})
+				.map((call, index) => {
+					const fn = object(call.function);
+					return {
+						id: typeof call.id === 'string' && call.id ? call.id : `${String(fn.name)}-${index}`,
+						name: String(fn.name),
+						input: parsedArguments(fn.arguments)
+					};
+				});
+		}
 	}
 }
 
@@ -348,6 +632,9 @@ export function rawAnswer(provider: Provider, body: unknown): unknown {
 			return json.output;
 		case 'gemini':
 			return object(Array.isArray(json.candidates) ? json.candidates[0] : undefined).content;
+		case 'mistral':
+		case 'openai_compatible':
+			return firstChoice(json).message;
 	}
 }
 
@@ -366,26 +653,45 @@ export function wasTruncated(provider: Provider, body: unknown): boolean {
 			const [candidate] = Array.isArray(json.candidates) ? (json.candidates as Json[]) : [];
 			return object(candidate).finishReason === 'MAX_TOKENS';
 		}
+		case 'mistral':
+		case 'openai_compatible':
+			return firstChoice(json).finish_reason === 'length';
 	}
 }
 
 /** Sends the conversation to the provider. Errors come back as a German message for the chat. */
 export async function complete(request: CompletionRequest): Promise<Completion> {
-	const http = buildRequest(request);
+	const configError = request.ownKey
+		? 'Der hinterlegte Zugang oder Endpunkt wurde vom Anbieter abgelehnt. Bitte prüfe Einstellungen → Zugänge.'
+		: 'Der Assistent ist falsch eingerichtet. Bitte wende dich an den Betreiber.';
+	if (
+		request.provider === 'openai_compatible' &&
+		(!request.apiBase || !validAssistantApiBase(request.apiBase, request.allowPrivate ?? false))
+	) {
+		return { ok: false, status: 502, error: configError };
+	}
+	let http: HttpRequest;
+	try {
+		http = buildRequest(request);
+	} catch {
+		return { ok: false, status: 502, error: configError };
+	}
 	let response: Response;
 	try {
 		response = await fetch(http.url, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', ...http.headers },
 			body: JSON.stringify(http.body),
+			// Refuse redirects on every provider so SSRF checks and credentials cannot leak across hops.
+			redirect: 'error',
 			signal: AbortSignal.timeout(TIMEOUT_MS)
 		});
 	} catch (error) {
 		console.error(`assistant: ${request.provider} unreachable`, error);
 		return { ok: false, status: 502, error: 'Der Assistent ist gerade nicht erreichbar.' };
 	}
-	const body: unknown = await response.json().catch(() => undefined);
 	if (!response.ok) {
+		await response.body?.cancel().catch(() => {});
 		// The log names the status only: the provider's message may quote the question.
 		console.error(`assistant: ${request.provider} answered ${response.status}`);
 		const busy = response.status === 429 || response.status >= 500;
@@ -394,8 +700,22 @@ export async function complete(request: CompletionRequest): Promise<Completion> 
 			status: 502,
 			error: busy
 				? 'Der Assistent ist gerade ausgelastet. Bitte versuch es gleich noch einmal.'
-				: 'Der Assistent ist falsch eingerichtet. Bitte wende dich an den Betreiber.'
+				: configError
 		};
+	}
+	const bytes = await readBytesLimited(response, MAX_RESPONSE_BYTES);
+	if (!bytes) {
+		return {
+			ok: false,
+			status: 502,
+			error: 'Die Antwort des Assistenten war zu groß und wurde verworfen.'
+		};
+	}
+	let body: unknown;
+	try {
+		body = JSON.parse(new TextDecoder().decode(bytes));
+	} catch {
+		body = undefined;
 	}
 	const text = answerText(request.provider, body);
 	const calls = toolCalls(request.provider, body);

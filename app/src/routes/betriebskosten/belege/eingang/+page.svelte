@@ -250,6 +250,7 @@
 				categories={data.categories}
 				keys={data.keys}
 				circles={data.circles}
+				aiExtraction={data.aiExtraction}
 				onstart={beginWrite}
 				onfinish={finishWrite}
 			/>

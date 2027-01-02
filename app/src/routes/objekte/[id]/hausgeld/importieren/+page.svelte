@@ -3,6 +3,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { readAssociationPdf } from '#lib/association-pdf.ts';
+	import AiConsentPrompt from '#lib/components/AiConsentPrompt.svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -29,6 +30,7 @@
 	import { formatFileSize } from '#lib/domain/documents.ts';
 	import { parseDecimal } from '#lib/format.ts';
 	import { parseAmount } from '#lib/money.ts';
+	import type { AssociationExtraction } from '#lib/server/assistant/extract.ts';
 	import {
 		clearPreviousAgreement,
 		reviewLine,
@@ -42,6 +44,7 @@
 	let { data }: PageProps = $props();
 	const back = $derived('/objekte/' + data.property.id + '/hausgeld');
 	let pdf = $state.raw<PDFDocumentProxy>();
+	let selectedFile = $state<File>();
 	let preview = $state.raw<SourceLine>();
 	let rows = $state<Row[]>([]);
 	let lines = $state.raw<SourceLine[]>([]);
@@ -59,6 +62,11 @@
 	let unit = $state<string>();
 	let closed = false;
 	let ready = $state(false);
+	let aiNotice = $state('');
+	let aiError = $state('');
+	let aiNeedsSettings = $state(false);
+	let aiConsentNeeded = $state<boolean | undefined>(undefined);
+	const needsConsent = $derived(aiConsentNeeded ?? !!data.aiExtraction?.consentNeeded);
 
 	onMount(() => {
 		ready = true;
@@ -72,7 +80,8 @@
 	function evaluatePages() {
 		rows = [];
 		confirmed = rangeChanged = false;
-		problem = rejection = '';
+		problem = rejection = aiNotice = aiError = '';
+		aiNeedsSettings = false;
 		scopeWarnings = [];
 		const {
 			period,
@@ -94,16 +103,70 @@
 		}
 	}
 
+	async function extractWithAi() {
+		if (!selectedFile || reading || saving || (pdf && from > to)) return;
+		aiError = '';
+		aiNotice = '';
+		aiNeedsSettings = false;
+		problem = rejection = '';
+		reading = 'Dokument wird für die KI vorbereitet …';
+		try {
+			const { callAiExtraction, prepareAiInput } = await import('#lib/ai-document-input.ts');
+			const prepared = await prepareAiInput(
+				[
+					{
+						file: selectedFile,
+						label: selectedFile.name,
+						...(pdf ? { fromPage: from, toPage: to } : {})
+					}
+				],
+				(msg) => (reading = msg)
+			);
+			reading = 'KI liest Hausgeldabrechnung aus …';
+			const result = await callAiExtraction<AssociationExtraction>('association', prepared);
+			if (!result.ok) {
+				if (result.consentNeeded) {
+					aiConsentNeeded = true;
+				}
+				aiError = result.error;
+				aiNeedsSettings = !result.consentNeeded && result.error.includes('Einstellungen → Zugänge');
+				return;
+			}
+			const extracted = result.data;
+			if (!extracted.lines.length) {
+				problem = 'Die KI hat keine Positionen in der Datei gefunden.';
+				scopeWarnings = [...prepared.warnings, ...extracted.warnings];
+				return;
+			}
+			periodStart = extracted.periodStart || periodStart;
+			periodEnd = extracted.periodEnd || periodEnd;
+			unit = extracted.unit || unit;
+			scopeWarnings = [...prepared.warnings, ...extracted.warnings];
+			const nextPeriod = periodStart && periodEnd ? { periodStart, periodEnd } : undefined;
+			rows = reviewLines(data, extracted.lines, associationKeys.get('mea'), nextPeriod);
+			confirmed = rangeChanged = false;
+			aiNotice =
+				'Positionen per KI ausgelesen. Bitte prüfe jede Zeile und alle Beträge sorgfältig gegen das Original.';
+		} catch {
+			aiError = 'Die KI-Auswertung konnte nicht abgeschlossen werden.';
+		} finally {
+			reading = '';
+		}
+	}
+
 	async function choose(file?: File) {
 		void pdf?.loadingTask.destroy();
 		pdf = undefined;
+		selectedFile = file;
 		lines = [];
 		rows = [];
 		confirmed = false;
-		problem = rejection = '';
+		problem = rejection = aiNotice = aiError = '';
+		aiNeedsSettings = false;
 		scopeWarnings = [];
 		if (!file) return;
 		if (file.size > data.maxBytes) {
+			selectedFile = undefined;
 			problem = 'Die Datei darf höchstens ' + formatFileSize(data.maxBytes) + ' groß sein.';
 			return;
 		}
@@ -118,9 +181,17 @@
 				return;
 			}
 			if (!result.lines.length) {
-				problem =
-					'Diese PDF enthält keinen lesbaren Text. Bei einem Scan brauchst du zuerst eine Texterkennung (OCR).';
-				await result.document.loadingTask.destroy();
+				if (data.aiExtraction?.available) {
+					pdf = result.document;
+					from = 1;
+					to = pdf.numPages;
+					problem =
+						'Diese PDF enthält keinen lesbaren Text. Du kannst sie oben mit „Mit KI auslesen“ auswerten oder die Abrechnung von Hand erfassen.';
+				} else {
+					problem =
+						'Diese PDF enthält keinen lesbaren Text. Bei einem Scan brauchst du zuerst eine Texterkennung (OCR).';
+					await result.document.loadingTask.destroy();
+				}
 				return;
 			}
 			pdf = result.document;
@@ -307,6 +378,34 @@
 				</p>
 			</div>
 		{/if}
+		{#if data.aiExtraction?.available && selectedFile}
+			<div class="form-wide">
+				{#if needsConsent}
+					<AiConsentPrompt
+						company={data.aiExtraction.company ?? data.aiExtraction.providerLabel ?? 'den Anbieter'}
+						onconsented={() => {
+							aiConsentNeeded = false;
+							aiError = '';
+						}}
+					/>
+				{:else}
+					<div class="ai-bar">
+						<button
+							type="button"
+							class="secondary"
+							disabled={!!reading || saving || (!!pdf && from > to)}
+							onclick={extractWithAi}
+						>
+							Mit KI auslesen
+						</button>
+						<span class="muted small">
+							Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
+								data.aiExtraction.providerLabel}.
+						</span>
+					</div>
+				{/if}
+			</div>
+		{/if}
 		{#if rows.length}
 			<Field label="Wirtschaftsjahr von"
 				><input type="date" name="periodStart" bind:value={periodStart} required /></Field
@@ -317,15 +416,30 @@
 		{/if}
 	</div>
 	{#if reading}<p role="status">{reading}</p>{/if}
+	{#if aiError}
+		<Alert tone="danger">
+			<p>
+				{aiError}
+				{#if aiNeedsSettings}
+					{#if data.aiExtraction?.canManageSettings}
+						<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+					{:else}
+						Bitte wende dich an den Kontoinhaber.
+					{/if}
+				{/if}
+			</p>
+		</Alert>
+	{/if}
+	{#if aiNotice}<Alert tone="info"><p>{aiNotice}</p></Alert>{/if}
 	{#if problem}
 		<Alert tone="danger"><p>{problem} <a href="{back}?neu">Von Hand erfassen</a></p></Alert>
 	{/if}
+	{#if scopeWarnings.length}
+		<Alert tone="warning">
+			{#each scopeWarnings as warning (warning)}<p>{warning}</p>{/each}
+		</Alert>
+	{/if}
 	{#if rows.length}
-		{#if scopeWarnings.length}
-			<Alert tone="warning">
-				{#each scopeWarnings as warning (warning)}<p>{warning}</p>{/each}
-			</Alert>
-		{/if}
 		{#if unit}<p>
 				Einheit im Original · <strong>{unit}</strong> · Zielobjekt ·
 				<strong>{data.property.name}</strong>
@@ -533,6 +647,12 @@
 	}
 	.range + p {
 		margin: 0.5rem 0 0;
+	}
+	.ai-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 0.75rem;
 	}
 	.add {
 		margin-top: 1rem;

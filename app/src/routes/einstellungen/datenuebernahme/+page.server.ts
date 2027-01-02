@@ -27,7 +27,8 @@ import {
 	type ImportSummary,
 	type RowResult
 } from '#lib/server/import.ts';
-import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { extractionStatus } from '#lib/server/assistant/extract.ts';
+import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import { importToolState } from '#lib/server/statement-tool-import.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -59,7 +60,7 @@ export type ImportPreview = {
 export type ImportDone = { step: 'done'; summary: ImportSummary };
 
 export const load: PageServerLoad = async ({ locals }) => {
-	requireAccount(locals);
+	const user = requireUser(locals);
 	// The page cannot import the server module, so it gets the field lists from here.
 	const fields = Object.fromEntries(
 		importKinds.map((kind) => [
@@ -67,7 +68,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 			importFields[kind].map(({ name, label, required, hint }) => ({ name, label, required, hint }))
 		])
 	) as Record<ImportKind, { name: string; label: string; required: boolean; hint?: string }[]>;
-	return { kinds: importKinds, kindLabels: importKindLabels, fields };
+	const aiExtraction = await extractionStatus(locals.db, user);
+	return { kinds: importKinds, kindLabels: importKindLabels, fields, aiExtraction };
 };
 
 type FormFailure = ActionFailure<{

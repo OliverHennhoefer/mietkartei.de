@@ -79,7 +79,8 @@ const authPrefixes = [
  * one house), and reporting readings or booking slots must not lock the landlord out of signing
  * in, nor the other way round.
  */
-function limitBucket(pathname: string): 'auth' | 'portal' | 'appointment' | null {
+function limitBucket(pathname: string): 'auth' | 'portal' | 'appointment' | 'extract' | null {
+	if (pathname === '/assistent/auslesen') return 'extract';
 	if (pathname.startsWith('/mieterportal/')) return 'portal';
 	if (pathname.startsWith('/termin/')) return 'appointment';
 	return isAuthPath(pathname) ? 'auth' : null;
@@ -175,7 +176,22 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const bucket = event.request.method === 'POST' ? limitBucket(event.url.pathname) : null;
 	if (bucket) {
 		const limiter = await getAuthLimiter();
-		if (!(await limiter.limit(`${bucket}:${event.getClientAddress()}`))) {
+		const key =
+			bucket === 'extract' && event.locals.user
+				? `${bucket}:${event.locals.user.accountId}:${event.locals.user.id}`
+				: `${bucket}:${event.getClientAddress()}`;
+		if (!(await limiter.limit(key))) {
+			if (bucket === 'extract') {
+				return new Response(
+					JSON.stringify({
+						error: 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.'
+					}),
+					{
+						status: 429,
+						headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+					}
+				);
+			}
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}

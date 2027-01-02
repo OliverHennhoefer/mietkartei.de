@@ -306,6 +306,25 @@ describe('handle', () => {
 		expect((await send('/api/jobs', { method: 'POST' })).resolved).toBe(true);
 	});
 
+	it('rate limits POST /assistent/auslesen per account and user with JSON 429 and no-store', async () => {
+		const { token } = await createSession(db, 'user-a');
+		const cookies = new Map([['session', token]]);
+		for (let i = 0; i < 10; i++) {
+			expect(
+				(await send('/assistent/auslesen', { method: 'POST', cookies, clientAddress: '10.0.0.9' }))
+					.resolved
+			).toBe(true);
+		}
+		const limited = (
+			await send('/assistent/auslesen', { method: 'POST', cookies, clientAddress: '10.0.0.9' })
+		).result as { data: Response };
+		expect(limited.data.status).toBe(429);
+		expect(limited.data.headers.get('cache-control')).toBe('no-store');
+		expect(await limited.data.json()).toMatchObject({
+			error: expect.stringContaining('KI-Anfragen')
+		});
+	});
+
 	it('rate-limits 401 auth failures on POST /api/inbound-email without throttling valid deliveries', async () => {
 		const callInbound = async (status: number, clientAddress: string) => {
 			const event = routeEvent(db, {

@@ -229,24 +229,35 @@ export const variables = defineEnvVars({
 	ASSISTANT_PROVIDER: {
 		description:
 			'Provider of the chat assistant at the bottom right of the app, which answers questions ' +
-			'about using mietkartei and about renting from the documentation: "anthropic", "openai" or ' +
-			'"gemini". Together with ASSISTANT_API_KEY it turns the assistant on; unset, the app shows ' +
-			'none. Questions go to that provider, never data of the account. The demo shows the ' +
-			'assistant with a fixed text without a key.',
+			'about using mietkartei and about renting from the documentation: "anthropic", "openai", ' +
+			'"gemini", "mistral" or "openai_compatible". Together with ASSISTANT_API_KEY (or ' +
+			'ASSISTANT_API_BASE and ASSISTANT_MODEL for "openai_compatible") it turns the assistant on; ' +
+			'unset, the app shows none. Questions go to that provider, never data of the account. The ' +
+			'demo shows the assistant with a fixed text without a key.',
 		schema: (value) => {
 			if (!value) return '' as const;
-			if (value === 'anthropic' || value === 'openai' || value === 'gemini') return value;
-			throw new Error('ASSISTANT_PROVIDER is "anthropic", "openai" or "gemini"');
+			if (
+				value === 'anthropic' ||
+				value === 'openai' ||
+				value === 'gemini' ||
+				value === 'mistral' ||
+				value === 'openai_compatible'
+			)
+				return value;
+			throw new Error(
+				'ASSISTANT_PROVIDER is "anthropic", "openai", "gemini", "mistral" or "openai_compatible"'
+			);
 		}
 	},
 	ASSISTANT_API_KEY: {
-		description: 'API key at the provider of ASSISTANT_PROVIDER. A secret.',
+		description:
+			'API key at the provider of ASSISTANT_PROVIDER (optional for "openai_compatible", e.g. local Ollama). A secret.',
 		schema: (value) => value || ''
 	},
 	ASSISTANT_MODEL: {
 		description:
-			'Model of the chat assistant. Unset, a small, inexpensive model of the provider ' +
-			'(src/lib/server/assistant/providers.ts).',
+			'Model of the chat assistant. Required for "openai_compatible"; otherwise defaults to a ' +
+			'small, inexpensive model of the provider (src/lib/server/assistant/providers.ts).',
 		schema: (value) => value || ''
 	},
 	ASSISTANT_MONTHLY_LIMIT: {

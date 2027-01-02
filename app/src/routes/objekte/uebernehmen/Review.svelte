@@ -34,7 +34,8 @@
 		hasLease,
 		hasStatement,
 		show,
-		discard
+		discard,
+		onedit
 	}: {
 		data: PageData;
 		draft: Suggestions;
@@ -42,6 +43,7 @@
 		hasStatement: boolean;
 		show: (line: SourceLine) => void;
 		discard: () => void;
+		onedit?: () => void;
 	} = $props();
 
 	let values = $state(untrack(() => ({ ...draft.values })));
@@ -181,6 +183,8 @@
 <form
 	class="card"
 	method="POST"
+	oninput={() => onedit?.()}
+	onchange={() => onedit?.()}
 	use:enhance={() => {
 		saving = true;
 		return async ({ result, update }) => {

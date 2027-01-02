@@ -325,12 +325,12 @@ describe('channel addresses', () => {
 		// Public IPv4, IPv6, and 4-label domains stay allowed on hosted instances.
 		expect(validChannelUrl('https://93.184.216.34/hook', false)).toBe(true);
 		expect(validChannelUrl('https://[2001:db8::1]/hook', false)).toBe(true);
-		expect(validChannelUrl('https://[::ffff:93.184.216.34]/hook', false)).toBe(true);
+		expect(validChannelUrl('https://[::ffff:93.184.216.34]/hook', false)).toBe(false);
 		expect(validChannelUrl('https://a.b.c.example/hook', false)).toBe(true);
-		// Self-hosted instances may post into their LAN, but cloud metadata stays blocked.
+		// Self-hosted instances may post into their LAN, but cloud metadata and IPv4-mapped IPv6 stay blocked.
 		expect(validChannelUrl('http://192.168.1.2:8123/hook', true)).toBe(true);
 		expect(validChannelUrl('http://[::1]:8123/hook', true)).toBe(true);
-		expect(validChannelUrl('http://[::ffff:192.168.1.2]:8123/hook', true)).toBe(true);
+		expect(validChannelUrl('http://[::ffff:192.168.1.2]:8123/hook', true)).toBe(false);
 		expect(validChannelUrl('http://169.254.169.254/latest/meta-data/', true)).toBe(false);
 		expect(validChannelUrl('http://[fe80::1]/hook', true)).toBe(false);
 		expect(validChannelUrl('http://[::ffff:169.254.169.254]/hook', true)).toBe(false);

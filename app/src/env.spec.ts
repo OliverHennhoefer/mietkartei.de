@@ -39,7 +39,11 @@ describe('environment variables', () => {
 
 	it('takes only the known assistant providers and whole-number limits', () => {
 		expect(read('ASSISTANT_PROVIDER', 'gemini')).toEqual({ value: 'gemini' });
-		expect(read('ASSISTANT_PROVIDER', 'mistral').issues).toBeDefined();
+		expect(read('ASSISTANT_PROVIDER', 'mistral')).toEqual({ value: 'mistral' });
+		expect(read('ASSISTANT_PROVIDER', 'openai_compatible')).toEqual({
+			value: 'openai_compatible'
+		});
+		expect(read('ASSISTANT_PROVIDER', 'unknown').issues).toBeDefined();
 		for (const name of ['ASSISTANT_MONTHLY_LIMIT', 'ASSISTANT_DAILY_LIMIT'] as const) {
 			expect(read(name, '30')).toEqual({ value: 30 });
 			expect(read(name, '0')).toEqual({ value: 0 });
