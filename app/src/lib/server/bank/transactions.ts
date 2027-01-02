@@ -16,6 +16,7 @@ import {
 } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { formatDate } from '../../dates';
+import type { PaymentPart } from '../../domain/contra-accounts';
 import {
 	rememberStep,
 	suggestContraAccount,
@@ -91,7 +92,7 @@ export type TransactionFilter = {
 	offset?: number;
 };
 
-const DEFAULT_LIMIT = 200;
+export const DEFAULT_LIMIT = 200;
 
 /** Newest first; identical lines of one day in the order they stood in the file. */
 export async function listTransactions(
@@ -501,16 +502,19 @@ function statusGuard(
 async function runGuarded(
 	db: Database,
 	accountId: string,
-	transactionId: string,
+	transactionIds: string[],
 	status: BankTransactionStatus,
 	statements: BatchItem<'sqlite'>[]
 ): Promise<boolean> {
 	try {
-		await runBatch(db, [statusGuard(db, accountId, transactionId, status), ...statements]);
+		const guards = transactionIds.map((id) => statusGuard(db, accountId, id, status));
+		await runBatch(db, [...guards, ...statements]);
 		return true;
 	} catch (cause) {
-		const current = await getTransaction(db, accountId, transactionId);
-		if (current && current.status !== status) return false;
+		for (const id of transactionIds) {
+			const current = await getTransaction(db, accountId, id);
+			if (!current || current.status !== status) return false;
+		}
 		throw cause;
 	}
 }
@@ -623,6 +627,67 @@ async function rememberStatements(
 	}).statements;
 }
 
+function rentEntries(
+	db: Database,
+	context: AuditContext,
+	transaction: BankTransaction,
+	leaseId: string,
+	rentPeriod: string | null,
+	parts: PaymentPart[]
+) {
+	return parts.map(
+		(booked) =>
+			paymentEntry(db, context, {
+				leaseId,
+				date: transaction.bookingDate,
+				amount: booked.amount,
+				source: 'bank',
+				bankTransactionId: transaction.id,
+				contraAccountId: booked.contraAccountId,
+				rentPeriod,
+				note: transaction.purpose || null
+			}).statement
+	);
+}
+
+/** Only the reviewed transfers are authorised here. Unlike an individual assignment,
+ * confirming a list does not create rules for future imports. */
+export async function assignRentSuggestions(
+	db: Database,
+	context: AuditContext,
+	rows: readonly {
+		transaction: BankTransaction;
+		leaseId: string;
+		rentPeriod: string | null;
+		parts: PaymentPart[];
+	}[]
+) {
+	await assertQuota(
+		db,
+		context.accountId,
+		'payments',
+		rows.reduce((sum, row) => sum + row.parts.length, 0)
+	);
+	const statements = rows.flatMap(({ transaction, leaseId, rentPeriod, parts }) => [
+		...rentEntries(db, context, transaction, leaseId, rentPeriod, parts),
+		...statusEntries(
+			db,
+			context,
+			transaction,
+			'matched',
+			'assign',
+			`${transactionLabel(transaction)} als Zahlung zugeordnet`
+		)
+	]);
+	return runGuarded(
+		db,
+		context.accountId,
+		rows.map((row) => row.transaction.id),
+		'unmatched',
+		statements
+	);
+}
+
 /**
  * Books the transaction as payment(s) or a deposit movement on the chosen lease(s), marks it
  * matched and remembers the counterpart or demotes its rules (see rememberStep). One batch.
@@ -680,20 +745,9 @@ export async function assignTransaction(
 	const statements: BatchItem<'sqlite'>[] = [];
 	for (const [index, part] of input.parts.entries()) {
 		if (input.target === 'rent') {
-			for (const booked of planned[index].parts) {
-				statements.push(
-					paymentEntry(db, context, {
-						leaseId: part.leaseId,
-						date: transaction.bookingDate,
-						amount: booked.amount,
-						source: 'bank',
-						bankTransactionId: transaction.id,
-						contraAccountId: booked.contraAccountId,
-						rentPeriod,
-						note: transaction.purpose || null
-					}).statement
-				);
-			}
+			statements.push(
+				...rentEntries(db, context, transaction, part.leaseId, rentPeriod, planned[index].parts)
+			);
 		} else {
 			statements.push(
 				db.insert(depositTransactions).values({
@@ -1090,8 +1144,21 @@ async function setStatus(
 	summary: string,
 	statements: BatchItem<'sqlite'>[] = []
 ): Promise<boolean> {
-	return runGuarded(db, context.accountId, transaction.id, from, [
+	return runGuarded(db, context.accountId, [transaction.id], from, [
 		...statements,
+		...statusEntries(db, context, transaction, status, action, summary)
+	]);
+}
+
+function statusEntries(
+	db: Database,
+	context: AuditContext,
+	transaction: BankTransaction,
+	status: BankTransactionStatus,
+	action: 'assign' | 'undo' | 'ignore' | 'update',
+	summary: string
+) {
+	return [
 		db
 			.update(bankTransactions)
 			.set({ status })
@@ -1102,7 +1169,7 @@ async function setStatus(
 				)
 			),
 		auditEntry(db, context, 'bankTransaction', transaction.id, action, summary)
-	]);
+	];
 }
 
 /** An open transaction that is no rent (a fee, a refund): out of the review list. */

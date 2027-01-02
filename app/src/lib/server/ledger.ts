@@ -528,6 +528,49 @@ export async function createPayment(
 	return entry.id;
 }
 
+/** Recheck the balance inside the write batch. Two tabs can both have read the
+ * same offer, even when a second month's rent would still be outstanding. */
+export async function receiveRents(
+	db: Database,
+	context: AuditContext,
+	rows: readonly { leaseId: string; amount: number; balance: number }[],
+	date: IsoDate,
+	asOf: IsoDate
+) {
+	await assertQuota(db, context.accountId, 'payments', rows.length);
+	const checks = rows.map(({ leaseId, balance }) =>
+		and(
+			eq(leases.accountId, context.accountId),
+			eq(leases.id, leaseId),
+			sql`(
+				(select coalesce(sum(amount), 0) from ${rentCharges} where lease_id = leases.id and account_id = leases.account_id)
+				- (select coalesce(sum(amount), 0) from ${payments} where lease_id = leases.id and account_id = leases.account_id)
+				<> ${balance}
+				or exists (select 1 from ${instalmentAgreements} where lease_id = leases.id and account_id = leases.account_id
+					and start_date <= ${asOf} and (end_date is null or end_date > ${asOf}))
+			)`
+		)
+	);
+	// As in leaseLedger, a changed row would copy its own primary key, rolling back all writes.
+	const guards = checks.map((changed) =>
+		db.insert(leases).select(db.select().from(leases).where(changed))
+	);
+	const entries = rows.flatMap(({ leaseId, amount }) => [
+		paymentEntry(db, context, { leaseId, date, amount, source: 'manual' }).statement,
+		auditEntry(db, context, 'lease', leaseId, 'create', paymentSummary({ date, amount }, 'gebucht'))
+	]);
+	try {
+		await runBatch(db, [...guards, ...entries]);
+		return true;
+	} catch (cause) {
+		for (const changed of checks) {
+			const [row] = await db.select({ id: leases.id }).from(leases).where(changed);
+			if (row) return false;
+		}
+		throw cause;
+	}
+}
+
 /** A payment of the account, as the API answers for a booked one. */
 export async function getPayment(
 	db: Database,
