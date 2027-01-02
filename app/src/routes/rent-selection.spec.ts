@@ -171,16 +171,116 @@ describe('assigning selected rent suggestions', () => {
 		expect(await offers(bankUrl)).toHaveLength(2);
 	});
 
-	it('leaves ambiguous, non-rent, out-of-term and possibly duplicated manual entries for individual review', async () => {
-		await transfer('Lindner', { counterpartIban: 'shared' });
-		await transfer('Krüger', { counterpartIban: 'shared' });
+	it('keeps deposits, non-rent and out-of-term transfers in individual review', async () => {
 		await transfer('Lindner', { purpose: 'Mietkaution' });
+		await transfer('Lindner', { purpose: 'Erstattung Strom', amount: 926 });
+		await transfer('Krüger', { purpose: 'Rückzahlung Darlehen' });
 		await transfer('Krüger', { purpose: 'Miete Februar 2026' });
 		await transfer('Unbekannt');
 		await transfer('Lindner', { amount: -80000 });
+		expect(await offers(bankUrl)).toEqual([]);
+	});
+
+	it('excludes a possible manual duplicate', async () => {
 		await transfer('Lindner');
 		await createPayment(db, contextA, { leaseId: first, date, amount: 80000, source: 'manual' });
 		expect(await offers(bankUrl)).toEqual([]);
+	});
+
+	it('requires whole names and units and checks the unit even when the surname is unique', async () => {
+		await lease('Mayer');
+		const { unitId } = await seedUnit(db, 'a', { name: 'Wohnung 12' });
+		const other = await seedLease(db, 'a', unitId, {
+			tenantIds: [await seedTenant(db, 'a', { lastName: 'Fuchs' })],
+			startDate: '2026-03-01'
+		});
+		await transfer('Stadtwerke Mayerhausen GmbH', { purpose: 'Erstattung Strom', amount: 926 });
+		await transfer('Mayerhausen');
+		await transfer('Lindner', { purpose: 'Miete Wohnung 12' });
+		await transfer('Unbekannt', { purpose: 'Miete Wohnung 123' });
+		expect(await offers(bankUrl)).toEqual([]);
+		await transfer('Unbekannt', { purpose: 'Miete Wohnung 12, März' });
+		await transfer('KRÜGER, Erika');
+		expect((await offers(bankUrl)).map((row) => row.leaseId).sort()).toEqual(
+			[second, other].sort()
+		);
+	});
+
+	it('accepts a repeated unit label when the tenant identifies one of the leases', async () => {
+		for (const lastName of ['Mayer', 'Fuchs']) {
+			const { unitId } = await seedUnit(db, 'a', { name: 'EG links', propertyName: lastName });
+			await seedLease(db, 'a', unitId, {
+				tenantIds: [await seedTenant(db, 'a', { lastName })],
+				startDate: '2026-03-01'
+			});
+		}
+		await transfer('Mayer', { purpose: 'Miete EG links' });
+		await transfer('Unbekannt', { purpose: 'Miete EG links' });
+		expect(await offers(bankUrl)).toMatchObject([{ tenants: 'Erika Mayer' }]);
+	});
+
+	it('blocks shared senders across bank accounts and rechecks them before posting', async () => {
+		const url = bankUrl + '&konto=bank';
+		await transfer('Lindner', { counterpartIban: 'shared' });
+		const rows = await offers(url);
+		expect(rows).toMatchObject([{ leaseId: first }]);
+		const id = await transfer('Krüger', { counterpartIban: 'shared', bankAccountId: 'other' });
+		expect(await offers(bankUrl)).toEqual([]);
+		expect(await offers(url)).toEqual([]);
+		expect(await offers(bankUrl + '&konto=other')).toEqual([]);
+		expect(await submit(url, rows)).toMatchObject({ fail: 409 });
+		expect(await db.select().from(payments)).toHaveLength(0);
+		await ignoreTransaction(db, contextA, id);
+		expect(await offers(url)).toEqual(rows);
+	});
+
+	it('checks the sender on both sides of a page boundary without blocking repeated rent', async () => {
+		await transfer('Lindner', { counterpartIban: 'shared', bookingDate: '2026-03-01' });
+		await transfer('Krüger', { counterpartIban: 'shared', bookingDate: '2026-03-03' });
+		for (let i = 0; i < 199; i++) await transfer('Andere', { amount: -1 });
+		expect(await offers(bankUrl)).toEqual([]);
+		expect(await offers(bankUrl + '&seite=2')).toEqual([]);
+		await transfer('Lindner', { counterpartIban: 'same', bookingDate: '2026-03-04' });
+		await transfer('Lindner', { counterpartIban: 'same', bookingDate: '2026-03-05' });
+		expect(await offers(bankUrl)).toMatchObject([{ leaseId: first }, { leaseId: first }]);
+	});
+
+	it('checks conflicting names even when a known IBAN would suggest the same lease', async () => {
+		const id = await transfer('Lindner', { counterpartIban: 'known' });
+		await assignTransaction(db, contextA, id, {
+			target: 'rent',
+			parts: [{ leaseId: first, amount: 80000 }]
+		});
+		await transfer('Lindner', { counterpartIban: 'known' });
+		expect(await offers(bankUrl)).toMatchObject([{ leaseId: first }]);
+		await transfer('Krüger', { counterpartIban: 'known', bankAccountId: 'other' });
+		expect(await offers(bankUrl + '&konto=bank')).toEqual([]);
+	});
+
+	it('ignores the same sender in a different landlord account', async () => {
+		await db.insert(bankAccounts).values({
+			id: 'foreign',
+			accountId: 'b',
+			name: 'Fremd',
+			holder: 'Klaus',
+			iban: 'foreign'
+		});
+		await transfer('Krüger', { accountId: 'b', bankAccountId: 'foreign', counterpartIban: 'same' });
+		await transfer('Lindner', { counterpartIban: 'same' });
+		expect(await offers(bankUrl)).toMatchObject([{ leaseId: first }]);
+	});
+
+	it('rejects a stale accounting split even when the total has not changed', async () => {
+		await transfer('Lindner');
+		const rows = await offers(bankUrl);
+		await db.insert(contraAccounts).values({
+			accountId: 'a',
+			number: '8006',
+			name: 'Nebenkosten',
+			kind: 'operating_costs'
+		});
+		expect(await submit(bankUrl, rows)).toMatchObject({ fail: 409 });
+		expect(await db.select().from(payments)).toHaveLength(0);
 	});
 
 	it('rejects a changed target, conflicts between rules and a stale row as one selection', async () => {

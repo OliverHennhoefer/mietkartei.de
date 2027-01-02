@@ -62,10 +62,10 @@
 	</EmptyState>
 {:else}
 	{#if form && 'message' in form}
-		<Alert tone="danger"><p>{form.message}</p></Alert>
+		<Alert tone="danger"><p id="rent-result" tabindex="-1">{form.message}</p></Alert>
 	{:else if form?.booked}
 		<Alert tone="success"
-			><p>
+			><p id="rent-result" tabindex="-1">
 				{pluralize(form.booked.count, 'Zahlung', 'Zahlungen')} über insgesamt {formatCents(
 					form.booked.amount
 				)} zum {formatDate(form.booked.date)} gebucht.
@@ -128,13 +128,11 @@
 				Wähle die eingegangenen Mieten aus. Pro Vertrag buchst du höchstens eine Monatsmiete.
 				Zahlungen mit Ratenvereinbarung oder offenem Bankvorschlag prüfst du einzeln.
 			</p>
-			{#key data.offers}
-				<RentSelection
-					offers={data.offers}
-					action="?filter=offen&/receiveSelected"
-					today={data.today}
-				/>
-			{/key}
+			<RentSelection
+				offers={data.offers}
+				action="?filter=offen&/receiveSelected"
+				today={data.today}
+			/>
 		{:else}
 			<p class="muted">
 				Keine Mietzahlungen zum gemeinsamen Buchen. <a href="/mietkonto">Aktive Verträge anzeigen</a

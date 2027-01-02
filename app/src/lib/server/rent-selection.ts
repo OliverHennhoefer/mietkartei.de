@@ -1,4 +1,16 @@
 import { fail } from '@sveltejs/kit';
+import { sha256Hex } from '../encoding';
+
+// SvelteKit keeps selected keys in the tab's history. Keep names, amounts and
+// other booking details out of that storage while detecting changed offers.
+export function withRentKeys<T extends { snapshot: unknown[] }>(offers: T[]) {
+	return Promise.all(
+		offers.map(async ({ snapshot, ...offer }) => ({
+			...offer,
+			key: await sha256Hex(JSON.stringify(snapshot))
+		}))
+	);
+}
 
 // Each checkbox carries a snapshot of the proposed booking. Only accept an exact subset
 // of the fresh, account-scoped offers, never amounts or lease ids parsed from the POST.

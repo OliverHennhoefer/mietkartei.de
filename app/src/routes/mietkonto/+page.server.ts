@@ -10,7 +10,7 @@ import { addDays, isIsoDate, today } from '#lib/dates.ts';
 import { total } from '#lib/domain/rents.ts';
 import { currentReminders } from '#lib/domain/reminders.ts';
 import { listBalances, receiveRents } from '#lib/server/ledger.ts';
-import { selectedRent, selectionChanged } from '#lib/server/rent-selection.ts';
+import { selectedRent, selectionChanged, withRentKeys } from '#lib/server/rent-selection.ts';
 import { ADVANCE_DAYS, pendingPaymentsByLease } from '#lib/server/reminder-bank.ts';
 import { listRemindersByLease } from '#lib/server/reminders.ts';
 import type { ReminderLevel } from '#lib/server/db/schema.ts';
@@ -73,8 +73,8 @@ function rentReceivedAmount(lease: LeaseSummary, balance: number): number | null
 
 function offerFor({ leaseId, balance, rentReceived, lastPaymentDate, label, tenants }: BalanceRow) {
 	if (!rentReceived) return [];
-	const key = JSON.stringify([leaseId, balance, rentReceived, lastPaymentDate, label, tenants]);
-	return [{ key, leaseId, balance, amount: rentReceived, label, tenants }];
+	const snapshot = [leaseId, balance, rentReceived, lastPaymentDate, label, tenants];
+	return [{ snapshot, leaseId, balance, amount: rentReceived, label, tenants }];
 }
 
 export const load: PageServerLoad = ({ locals, url }) => {
@@ -165,7 +165,7 @@ async function overview(locals: App.Locals, filter: LedgerFilter) {
 	return {
 		leaseCount: rows.length,
 		rows: filter === 'open' ? [] : filtered,
-		offers: filter === 'open' ? rows.flatMap(offerFor) : [],
+		offers: filter === 'open' ? await withRentKeys(rows.flatMap(offerFor)) : [],
 		filter,
 		otherArrearsCount: otherArrears.length,
 		otherHasReview: otherArrears.some((row) => row.instalmentReview),

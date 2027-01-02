@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
-	import { onMount } from 'svelte';
+	import { snapshot } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
 	import { on } from 'svelte/events';
 	import { formatDate, formatMonth } from '../dates';
 	import { suggestionSourceLabels, type SuggestionSource } from '../domain/bank-matching';
@@ -35,16 +35,44 @@
 		ready = true;
 	});
 	let pending = $state(false);
+	let toolbar: HTMLDivElement;
+	let date = $derived(today);
 	let selected = $state<string[]>([]);
-	const count = $derived(selected.length);
 	const keys = $derived(new Set(selected));
-	const total = $derived(
-		offers.reduce((sum, row) => sum + (keys.has(row.key) ? row.amount : 0), 0)
-	);
+	const checked = $derived(offers.filter((row) => keys.has(row.key)));
+	const count = $derived(checked.length);
+	const total = $derived(checked.reduce((sum, row) => sum + row.amount, 0));
 	const items = $derived(
 		manual ? pluralize(count, 'Zahlung', 'Zahlungen') : pluralize(count, 'Zuordnung', 'Zuordnungen')
 	);
 	const verb = $derived(manual ? 'buchen' : 'bestätigen');
+
+	function clearSelection() {
+		selected = [];
+		date = today;
+	}
+
+	// Each history entry has its own draft. Only unchanged offers still have
+	// a checkbox with the captured key, even if the order has changed.
+	snapshot({
+		id: 'rent-selection',
+		capture: () => ({ action, date, keys: pending ? [] : checked.map((row) => row.key) }),
+		restore: (draft) => {
+			if (draft.action !== action) return clearSelection();
+			selected = draft.keys;
+			date = draft.date;
+		},
+		reset: clearSelection
+	});
+
+	// Shift+Tab can put the focus under the sticky toolbar. Its height changes
+	// with text size, date controls and the length of the button label.
+	function revealFocus(event: FocusEvent) {
+		const target = event.target;
+		if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return;
+		const offset = target.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom - 6;
+		if (offset < 0) window.scrollBy({ top: offset, behavior: 'instant' });
+	}
 
 	// Keep the checkbox as the only selection control. Native clicks on its label
 	// and links already have an action, and dragging to copy text must stay safe.
@@ -71,7 +99,7 @@
 			)
 				return;
 			const row = target.closest('tr');
-			if (hit && hit.closest('tr') !== row) {
+			if (hit && (hit.closest('tr') !== row || hit.closest('a') !== target.closest('a'))) {
 				event.preventDefault();
 				if (hit instanceof HTMLElement && body.contains(hit)) hit.click();
 				return;
@@ -98,8 +126,14 @@
 		pending = true;
 		return async ({ result, update }) => {
 			try {
-				await update();
-				if (result.type === 'failure' && result.status === 409) await invalidateAll();
+				const refresh =
+					result.type === 'success' || (result.type === 'failure' && result.status === 409);
+				if (refresh) clearSelection();
+				await update({ reset: false, refreshAll: refresh });
+				await tick();
+				const feedback = document.getElementById('rent-result');
+				feedback?.focus({ preventScroll: true });
+				feedback?.scrollIntoView({ block: 'center' });
 			} finally {
 				pending = false;
 			}
@@ -113,7 +147,7 @@
 	aria-label={manual ? 'Mietzahlungen buchen' : 'Mietzahlungen zuordnen'}
 	{@attach enhance(submit)}
 >
-	<div class={['selection row', { manual }]}>
+	<div class={['selection row', { manual }]} bind:this={toolbar}>
 		{#if ready}
 			<div class="summary">
 				<label class="inline">
@@ -133,7 +167,7 @@
 		{#if today}
 			<label class="inline date"
 				>Zahlungsdatum
-				<input type="date" name="date" value={today} max={today} required disabled={pending} />
+				<input type="date" name="date" bind:value={date} max={today} required disabled={pending} />
 			</label>
 		{/if}
 		<button type="submit" disabled={pending || (ready && !count)}>
@@ -144,6 +178,11 @@
 				{manual ? 'Zahlungen buchen' : 'Zuordnungen bestätigen'}
 			{/if}
 		</button>
+		{#if count < selected.length}
+			<span class="small" role="status"
+				>Die Liste hat sich geändert. Prüfe die verbleibende Auswahl.</span
+			>
+		{/if}
 	</div>
 	<div class="table-wrap">
 		<table class="table" aria-label={manual ? 'Offene Mietzahlungen' : 'Zuordnungsvorschläge'}>
@@ -157,7 +196,7 @@
 					<th class="num">Zahlung</th>
 				</tr>
 			</thead>
-			<tbody {@attach selectableRows}>
+			<tbody {@attach selectableRows} onfocusin={revealFocus}>
 				{#each offers as row (row.key)}
 					{const bank = $derived(row.bank)}
 					{const month = $derived(bank?.rentPeriod ? formatMonth(bank.rentPeriod) : '')}

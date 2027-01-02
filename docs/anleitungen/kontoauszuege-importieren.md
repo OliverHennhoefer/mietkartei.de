@@ -55,7 +55,9 @@ Passt der Vorschlag, klickst du **Zuordnen**. Ordnest du einen Umsatz als Miete 
 
 Unter **Bank → Umsätze → Mit Zuordnungsvorschlag** kannst du mehrere offene Eingänge als Miete zuordnen. Hast du mehrere Bankverbindungen, kannst du die Liste auf ein Konto eingrenzen.
 
-Hake die passenden Umsätze an oder nutze **Alle auswählen** für die angezeigten Vorschläge. Zum An- und Abwählen kannst du auch auf den Betrag oder eine freie Stelle in der Zeile tippen. Entferne das Häkchen, wenn du einen Eingang aufteilen oder den Mietmonat ändern möchtest. Der Buchungstag öffnet den einzelnen Umsatz.
+Hake die passenden Umsätze an oder nutze **Alle auswählen** für die angezeigten Vorschläge. Zum An- und Abwählen kannst du auch auf den Betrag oder eine freie Stelle in der Zeile tippen. Entferne das Häkchen, wenn du einen Eingang aufteilen oder den Mietmonat ändern möchtest.
+
+Über den Buchungstag öffnest du den einzelnen Umsatz. Gehst du im Browser zurück, bleiben deine Häkchen bei unveränderten Vorschlägen erhalten.
 
 Prüfe Betrag, Mietvertrag und Mietmonat der Auswahl und klicke auf **Zuordnungen bestätigen**. In der [Ansicht auf dem Smartphone](../assets/screenshots/zuordnungen-auswahl-mobil.png) steht der Buchungstag unten beim jeweiligen Umsatz. Hat mietkartei einen Mietmonat erkannt, siehst du ihn daneben.
 
@@ -63,7 +65,7 @@ Prüfe Betrag, Mietvertrag und Mietmonat der Auswahl und klicke auf **Zuordnunge
 
 Jeder Umsatz behält seinen Buchungstag. Die gemeinsame Bestätigung legt keine automatischen Regeln für spätere Importe an. Unter **Zugeordnet** kannst du jede Zuordnung einzeln aufheben.
 
-Unter **Offen** prüfst du die übrigen Umsätze einzeln, etwa bei widersprüchlichen Regeln oder wenn du denselben Betrag im Buchungs- oder Mietmonat schon von Hand erfasst hast. Ist ein ausgewählter Vorschlag inzwischen veraltet, bleibt die gesamte Auswahl ungebucht.
+Unter **Offen** prüfst du die übrigen Umsätze einzeln. Das gilt etwa, wenn Name und Wohnung auf unterschiedliche Verträge hinweisen oder du denselben Betrag im Buchungs- oder Mietmonat schon von Hand erfasst hast. Zahlt jemand von derselben IBAN für verschiedene Verträge, berücksichtigt mietkartei das auch über mehrere Konten und Seiten hinweg. Ist ein ausgewählter Vorschlag beim Bestätigen veraltet, bleibt die gesamte Auswahl ungebucht.
 
 ### Mietmonat prüfen
 

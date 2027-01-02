@@ -818,10 +818,10 @@
 </div>
 
 {#if message}
-	<Alert tone="danger"><p>{message}</p></Alert>
+	<Alert tone="danger"><p id="rent-result" tabindex="-1">{message}</p></Alert>
 {:else if form?.booked}
 	<Alert tone="success"
-		><p>
+		><p id="rent-result" tabindex="-1">
 			{pluralize(form.booked.count, 'Umsatz', 'Umsätze')} über insgesamt {formatCents(
 				form.booked.amount
 			)} als Miete zugeordnet. <a href={filterHref('matched')}>Zugeordnete Umsätze anzeigen</a>
@@ -879,9 +879,7 @@
 			Wähle die passenden Mieteingänge aus. Der Buchungstag bleibt erhalten. Es entstehen keine
 			neuen Regeln. <a href={filterHref('unmatched')}>Offene Umsätze einzeln prüfen</a>
 		</p>
-		{#key data.offers}
-			<RentSelection offers={data.offers} action={action('assignSelected')} />
-		{/key}
+		<RentSelection offers={data.offers} action={action('assignSelected')} />
 	{:else}
 		<p class="muted">
 			Hier gibt es keine eindeutigen Vorschläge für Mieteingänge. <a href={filterHref('unmatched')}

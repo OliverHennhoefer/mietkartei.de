@@ -423,6 +423,11 @@ test('selects rents and confirms only the checked bank suggestions', async ({ pa
 	await expect(first).toBeChecked();
 	await manual.getByRole('checkbox', { name: new RegExp(names[1]) }).check();
 	await manual.getByLabel('Zahlungsdatum').fill(addDays(today(), -1));
+	await row.getByRole('link').click();
+	await expect(page).toHaveURL(/\/vertraege\/[^/]+\/mietkonto$/);
+	await page.goBack();
+	await expect(first).toBeChecked();
+	await expect(manual.getByLabel('Zahlungsdatum')).toHaveValue(addDays(today(), -1));
 	const book = manual.getByRole('button', { name: /2 Zahlungen buchen · 1\.600,00/ });
 	page.once('dialog', (dialog) => dialog.dismiss());
 	await book.click();
@@ -430,6 +435,8 @@ test('selects rents and confirms only the checked bank suggestions', async ({ pa
 	confirmNextDialog(page);
 	await book.click();
 	await expect(page.getByRole('status')).toContainText('2 Zahlungen über insgesamt 1.600,00');
+	await expect(page.getByRole('status')).toBeInViewport({ ratio: 1 });
+	await expect(manual.getByLabel('Zahlungsdatum')).toHaveValue(today());
 	await expect(manual.getByRole('button')).toBeDisabled();
 
 	const {
@@ -455,12 +462,51 @@ test('selects rents and confirms only the checked bank suggestions', async ({ pa
 	await form.getByLabel('Alle auswählen').check();
 	await expect(form.getByRole('button')).toContainText('3 Zuordnungen bestätigen');
 	await form.locator('tbody tr').filter({ hasText: names[1] }).locator('.money').click();
+	await form.locator('tbody a').first().click();
+	await expect(page).toHaveURL(/\/bank\?umsatz=/);
+	await page.goBack();
+	await expect(form.locator('tbody input:checked')).toHaveCount(2);
 	await expect(form.getByRole('checkbox', { name: new RegExp(names[1]) })).not.toBeChecked();
 	await expect(form.getByLabel('Alle auswählen')).toBeChecked({ indeterminate: true });
 	confirmNextDialog(page);
 	await form.getByRole('button', { name: /2 Zuordnungen bestätigen · 1\.420,00/ }).click();
 	await expect(page.getByRole('status')).toContainText('2 Umsätze über insgesamt 1.420,00');
+	await expect(page.getByRole('status')).toBeInViewport({ ratio: 1 });
 	await expect(form.locator('tbody tr')).toHaveCount(1);
 	await expect(form.getByRole('checkbox', { name: new RegExp(names[1]) })).not.toBeChecked();
 	await expect(form.getByRole('button')).toBeDisabled();
+});
+
+test('restores unchanged rents only and reports conflicts in view', async ({ page }) => {
+	await page.setViewportSize({ width: 375, height: 760 });
+	const names = ['Eiche', 'Buche'].map((name) => name + '-' + suffix);
+	const leases = [];
+	for (const lastName of names) {
+		leases.push(await seedLease(page.request, { tenant: { lastName }, lease: { startDate } }));
+	}
+	await page.goto('/mietkonto?filter=offen');
+	const form = page.getByRole('form', { name: 'Mietzahlungen buchen' });
+	const [first, second] = names.map((name) => form.locator('tbody tr').filter({ hasText: name }));
+	await expect(form.getByLabel('Alle auswählen')).toBeVisible();
+	await first.getByRole('checkbox').check();
+	await second.getByRole('checkbox').check();
+	await first.getByRole('link').click();
+	await expect(page).toHaveURL('/vertraege/' + leases[0].leaseId + '/mietkonto');
+	const payment = { amount: 100, date: today(), source: 'manual' };
+	await seedRows(page.request, 'payments', [{ ...payment, leaseId: leases[0].leaseId }]);
+	await page.goBack();
+	await expect(second.getByRole('checkbox')).toBeChecked();
+	await expect(first.getByRole('checkbox')).not.toBeChecked();
+	await expect(form.getByRole('status')).toContainText('Liste hat sich geändert');
+	await expect(form.getByRole('button')).toContainText('1 Zahlung buchen · 800,00');
+
+	await seedRows(page.request, 'payments', [{ ...payment, leaseId: leases[1].leaseId }]);
+	await second.evaluate((row) => row.scrollIntoView({ block: 'center' }));
+	confirmNextDialog(page);
+	await form.getByRole('button').click();
+	const feedback = page.getByRole('alert').filter({ hasText: 'Es wurde nichts gebucht.' });
+	await expect(feedback).toBeInViewport({ ratio: 1 });
+	await expect(feedback.locator('p')).toBeFocused();
+	await expect(form.getByRole('button')).toBeDisabled();
+	await expect(form.locator('tbody input:checked')).toHaveCount(0);
 });

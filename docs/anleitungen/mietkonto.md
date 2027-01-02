@@ -25,11 +25,13 @@ Hast du den falschen Vertrag gewählt? Bei einem importierten Umsatz löst du di
 
 Hast du die Eingänge auf deinem Konto geprüft, öffne **Mietkonto → Offene Mietzahlungen**. Dort stehen die Verträge, bei denen du auch **Miete ist da** anklicken kannst. Bei einer laufenden Ratenvereinbarung erfasst du den tatsächlichen Betrag einzeln. Einen passenden offenen Bankumsatz [ordnest du unter Bank zu](kontoauszuege-importieren.md#mehrere-vorschlage-bestatigen).
 
-1. Sind fast alle Mieten eingegangen, klicke auf **Alle auswählen** und entferne die Häkchen bei den Ausnahmen. Zum An- und Abwählen kannst du auch auf den Betrag oder eine freie Stelle in der Zeile tippen. Der Name öffnet das Mietkonto des Vertrags.
+1. Sind fast alle Mieten eingegangen, klicke auf **Alle auswählen** und entferne die Häkchen bei den Ausnahmen. Zum An- und Abwählen kannst du auch auf den Betrag oder eine freie Stelle in der Zeile tippen.
 2. Vergleiche die Beträge mit den Eingängen. Pro Vertrag buchst du höchstens eine Monatsmiete. Sind von 800 € nur noch 120 € offen, schlägt mietkartei 120 € vor. Weicht der Eingang davon ab, buche ihn einzeln im Vertrag.
 3. Wähle das gemeinsame **Zahlungsdatum**. Prüfe Anzahl und Summe auf der Schaltfläche und bestätige die Buchung.
 
 ![Vier von fünf Mietzahlungen mit gemeinsamem Zahlungsdatum und Gesamtbetrag](../assets/screenshots/mietzahlungen-auswahl.png)
+
+Über den Namen öffnest du das Mietkonto des Vertrags. Gehst du im Browser zurück, bleiben das Zahlungsdatum und die Häkchen bei unveränderten Einträgen erhalten.
 
 In der [Ansicht auf dem Smartphone](../assets/screenshots/mietzahlungen-auswahl-mobil.png) steht der Zahlungsbetrag rechts neben dem Namen. Ist der offene Saldo höher, siehst du ihn zusätzlich unter dem Mietvertrag.
 
