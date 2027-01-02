@@ -96,7 +96,7 @@ Liegen noch keine VPI-Werte vor, zeigt mietkartei nur den frühestmöglichen Ter
 
 Für einzeln vermietete WG-Zimmer erstellt mietkartei kein Erhöhungsverlangen nach § 558 BGB. Die Wohnfläche der gesamten Wohnung würde den Vergleich für ein einzelnes Zimmer verfälschen.
 
-Bei einer festen Wohnraummiete zeigt **Miethöhe → Mieterhöhung auf die Vergleichsmiete** die bisherige Miete und den Spielraum unter der eingestellten Kappungsgrenze. Prüfe, welche Grenze für das Objekt gilt, und passe sie bei Bedarf am Objekt an.
+Bei einer festen Wohnraummiete zeigt **Miethöhe → Mieterhöhung auf die Vergleichsmiete** die bisherige Miete und den Spielraum unter der eingestellten Kappungsgrenze. Im Reiter **Lage** des Objekts sowie beim Anlegen und Bearbeiten der Adresse weist mietkartei auf hinterlegte abgesenkte Kappungsgrenzenverordnungen (15 % statt 20 %) hin und warnt, falls am Objekt ein abweichender Wert eingestellt ist. Da Landesverordnungen auslaufen, verlängert oder geändert werden können, prüfe vor jedem Erhöhungsverlangen die aktuell gültige Verordnung deines Bundeslandes.
 
 Gib den erwarteten Zugang, die neue Kaltmiete und die ortsübliche Vergleichsmiete je Quadratmeter ein. Wähle die Begründung und ergänze die Angaben, etwa zum Feld im Mietspiegel. Mit **Erhöhung verlangen** erstellst du das Schreiben.
 

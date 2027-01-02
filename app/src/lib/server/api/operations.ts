@@ -3,6 +3,7 @@ import { listRooms } from '../rooms';
 import { today } from '../../dates';
 import { loadAnalysis } from '../analysis';
 import { listAssociationStatements } from '../association-statements';
+import { cappingOrdinanceForProperty } from '../municipalities';
 import { applyCategoryDefaults } from '../../domain/operating-costs';
 import { isHandoverSignatureCategory } from '../../domain/handover';
 import { personName } from '../../format';
@@ -623,7 +624,7 @@ export const operations: Operation[] = [
 	{
 		name: 'get_property',
 		description:
-			'Returns one property with its units (Einheiten), whether each unit is self-used today (selfUsed) and who occupies it. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA.',
+			'Returns one property with its units (Einheiten), whether each unit is self-used today (selfUsed) and who occupies it. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA. suggestedCappingPercent and cappingOrdinance report the curated Kappungsgrenzenverordnung match for the address.',
 		method: 'GET',
 		path: '/properties/{id}',
 		scope: 'read',
@@ -633,10 +634,14 @@ export const operations: Operation[] = [
 			const { accountId } = caller.user;
 			const property = await getProperty(db, accountId, String(input.id));
 			if (!property) notFound('Property');
-			const units = await unitsWithOccupancy(db, accountId, property.id, today());
+			const date = today();
+			const units = await unitsWithOccupancy(db, accountId, property.id, date);
 			const rooms = await listRooms(db, accountId);
+			const { capping } = cappingOrdinanceForProperty(property, date);
 			return {
 				...property,
+				suggestedCappingPercent: capping?.byName ? capping.percent : null,
+				cappingOrdinance: capping,
 				units: units.map((unit) => ({
 					...unit,
 					rentableRooms: rooms.filter((r) => r.unitId === unit.id)

@@ -221,5 +221,22 @@ export const reportOperations: Operation[] = [
 			const { statementReceiptsDownload } = await import('../report-downloads');
 			return statementReceiptsDownload(db, caller.user.accountId, String(input.id));
 		}
+	},
+	{
+		name: 'download_bank_dossier',
+		description:
+			'Downloads the Bankmappe / Finanzierungs-Exposé PDF summarizing portfolio KPIs, properties, active rent roll, and financing schedule. Optionally pass propertyId to limit to one property.',
+		method: 'GET',
+		path: '/analysis/bank-dossier/pdf',
+		scope: 'read',
+		readOnly: true,
+		restOnly: true,
+		input: schema({ propertyId: id('property') }),
+		async run({ db, caller }, input) {
+			const { bankDossierDownload } = await import('../bank-dossier');
+			return bankDossierDownload(db, caller.user.accountId, {
+				propertyId: input.propertyId ? String(input.propertyId) : null
+			});
+		}
 	}
 ];

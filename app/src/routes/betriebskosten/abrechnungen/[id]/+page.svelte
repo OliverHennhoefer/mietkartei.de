@@ -990,15 +990,24 @@
 			message="Diesen Entwurf löschen? Belege und Zählerstände bleiben erhalten."
 		/>
 	{/if}
-{:else if !view.correctedBy && canEdit}
-	<h3>Korrektur</h3>
-	<p class="small muted">
-		Eine Korrektur erstellt einen neuen Entwurf mit den aktuellen Belegen und Zählerständen; ihre
-		Freigabe storniert die Buchungen dieser Version.
-	</p>
-	<form method="POST" action="?/correct" {@attach enhance()}>
-		<button type="submit" class="secondary">Korrektur erstellen</button>
-	</form>
+{:else}
+	{#if !view.superseded && data.role === 'owner' && view.leaseResults.some((row) => row.balance < 0)}
+		<p>
+			<a class="button secondary small" href="/bank/sepa?abrechnung={statement.id}">
+				<Icon name="download" size={14} /> Guthaben als SEPA-XML
+			</a>
+		</p>
+	{/if}
+	{#if !view.correctedBy && canEdit}
+		<h3>Korrektur</h3>
+		<p class="small muted">
+			Eine Korrektur erstellt einen neuen Entwurf mit den aktuellen Belegen und Zählerständen; ihre
+			Freigabe storniert die Buchungen dieser Version.
+		</p>
+		<form method="POST" action="?/correct" {@attach enhance()}>
+			<button type="submit" class="secondary">Korrektur erstellen</button>
+		</form>
+	{/if}
 {/if}
 
 <style>

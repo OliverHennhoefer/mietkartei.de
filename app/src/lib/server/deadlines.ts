@@ -48,6 +48,7 @@ import {
 	statementResults,
 	units
 } from './db/schema';
+import { listBankSyncAlerts, type BankSyncAlert } from './bank/sync';
 import { cite, type Citation } from './law';
 import { leaseLabel, listLeases, type LeaseSummary } from './leases';
 import { meterLabel } from './operating-costs/meters';
@@ -897,4 +898,39 @@ export async function listDeadlines(
 				(!filter.to || deadline.date <= filter.to)
 		)
 		.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'de'));
+}
+
+export type BankSyncDeadline = {
+	kind: 'bank_sync';
+	reason: BankSyncAlert['reason'];
+	bankAccountId: string;
+	date: IsoDate;
+	title: string;
+	detail: string;
+	href: string;
+	overdue: boolean;
+};
+
+/**
+ * Owner-only alerts for bank connections that expire soon, have expired, or failed to sync.
+ * Kept separate from `listDeadlines` because they have no propertyId and cannot be stored in
+ * `deadlineReminders`.
+ */
+export async function listBankSyncDeadlines(
+	db: Database,
+	accountId: string,
+	today: IsoDate = todayInBerlin(),
+	now: Date = new Date()
+): Promise<BankSyncDeadline[]> {
+	const alerts = await listBankSyncAlerts(db, accountId, today, now);
+	return alerts.map((alert) => ({
+		kind: 'bank_sync',
+		reason: alert.reason,
+		bankAccountId: alert.bankAccountId,
+		date: alert.date,
+		title: alert.title,
+		detail: alert.detail,
+		href: alert.href,
+		overdue: alert.overdue
+	}));
 }

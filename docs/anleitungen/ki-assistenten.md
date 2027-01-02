@@ -265,6 +265,12 @@ Mit `update_lease` änderst du die Beträge bei Vertragsbeginn. Für spätere Ä
 
 `get_forecast` und `GET /api/v1/analysis/forecast` schätzen die Kosten für jeden Mietvertrag unter `settlements` bei gleichbleibenden Preisen. Eigene Eingaben in der [Heizkostenprognose](nebenkostenabrechnung.md#5-vorauszahlungen-anpassen) gelten nur in der geöffneten Vorschau. Wenn eine Schätzung fehlt, enthalten `yearlyCosts`, `balance` und `suggestedPrepayment` den Wert `null`. Prüfe den Hinweis in `warning` und lass diesen Vertrag beim Addieren der Schätzwerte aus. Der Saldo der letzten Abrechnung bleibt unter `lastBalance` abrufbar.
 
+### Kappungsgrenze, Bankmappe PDF und SEPA-XML
+
+- `get_property` (`GET /api/v1/properties/{id}`) und `get_rent_increase_options` (`GET /api/v1/leases/{id}/rent-increase`) liefern ergänzend `suggestedCappingPercent` (`15` oder `20`) und `cappingOrdinance` (Verordnung, Gültigkeit und Prüfhinweis) auf Basis des Gemeindeschlüssels.
+- `GET /api/v1/analysis/bank-dossier/pdf` lädt die **Bankmappe (PDF)** als Finanzierungs-Exposé herunter (optional mit `propertyId`).
+- Nur für den Kontoinhaber mit Export-Schlüssel (`export`): `POST /api/v1/bank/sepa/credit-transfers` erzeugt eine ISO-20022-Überweisungsdatei (`pain.001.001.09`), `POST /api/v1/bank/sepa/direct-debits` eine CORE-Basis-Lastschriftdatei (`pain.008.001.08`) als `application/xml`.
+
 ### Anteile, Belege und Bankregeln ändern
 
 - `set_allocation_key_shares` ersetzt **alle Anteile** des Umlageschlüssels. Prüfe sie vorher mit `list_allocation_keys`. Nicht genannte Einheiten und Einheiten mit dem Anteil `0` verlieren ihren Anteil. Ist eine Einheit unbekannt, gehört sie zu einem anderen Objekt oder kommt sie doppelt vor, bleibt die gesamte Verteilung erhalten.
