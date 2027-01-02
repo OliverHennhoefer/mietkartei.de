@@ -212,6 +212,30 @@ describe('validateExtraction', () => {
 				'1 Position(en) ohne eindeutige Zuordnung wurden auf „Auslassen“ gesetzt.'
 			]
 		});
+		const overflow = validateExtraction('association', {
+			periodStart: '2026-01-01',
+			periodEnd: '2026-12-31',
+			lines: Array.from({ length: 205 }, (_, i) => ({
+				kind: 'allocableCosts',
+				description: `Pos ${i}`,
+				amount: 1,
+				betrkvItem: 99,
+				keyShare: -5,
+				keyTotal: 'invalid'
+			})),
+			warnings: Array.from({ length: 20 }, (_, i) => `W${i}`)
+		});
+		if (overflow && 'lines' in overflow) {
+			expect(overflow.lines).toHaveLength(200);
+			expect(overflow.warnings.length).toBeLessThanOrEqual(16);
+		}
+		expect(validateExtraction('association', {})).toEqual({
+			periodStart: '',
+			periodEnd: '',
+			unit: '',
+			lines: [],
+			warnings: []
+		});
 	});
 
 	it('validates portfolio fields including postal code, floor area, persons and money', () => {
@@ -250,6 +274,40 @@ describe('validateExtraction', () => {
 			},
 			warnings: ['Vertragsende lag vor Mietbeginn und wurde ausgelassen.']
 		});
+		expect(
+			validateExtraction('portfolio', {
+				startDate: '2026-01-01',
+				endDate: '2026-12-31',
+				persons: 3,
+				floorArea: 52.25,
+				postalCode: 'abc',
+				baseRent: Number.POSITIVE_INFINITY,
+				operatingCostPrepayment: '',
+				heatingCostPrepayment: {},
+				notes: 123
+			})
+		).toEqual({
+			values: {
+				startDate: '2026-01-01',
+				endDate: '2026-12-31',
+				persons: '3',
+				floorArea: '52,25'
+			},
+			warnings: []
+		});
+		expect(validateExtraction('portfolio', { persons: 'abc', floorArea: 0 })).toEqual({
+			values: {},
+			warnings: []
+		});
+		expect(
+			validateExtraction('receipt', {
+				total: 'invalid',
+				date: 42,
+				start: '2026-01-01',
+				end: '2026-02-01',
+				evidence: 'not-array'
+			})
+		).toMatchObject({ total: '', date: '', start: '2026-01-01', end: '2026-02-01', evidence: [] });
 	});
 
 	it('validates bank statement rows, normalizes IBANs, drops invalid rows, and caps length', () => {
@@ -467,6 +525,36 @@ describe('extractDocument & extractionStatus', () => {
 			mode: 'bank_statement',
 			data: { rows: [{ bookingDate: '2026-12-01', amount: 5000 }] }
 		});
+		expect(
+			await extractDocument(
+				db,
+				ownerA,
+				{ mode: 'association', text: 'Grundsteuer 200,00', attachments: [] },
+				{
+					send: vi.fn(async (): Promise<Completion> => ({
+						ok: true,
+						text: '{"periodStart":"2026-01-01","periodEnd":"2026-12-31","unit":"WE 1","lines":[],"warnings":[]}',
+						calls: [],
+						raw: null
+					}))
+				}
+			)
+		).toMatchObject({ ok: true, mode: 'association', data: { unit: 'WE 1' } });
+		expect(
+			await extractDocument(
+				db,
+				ownerA,
+				{ mode: 'portfolio', text: 'Mietvertrag', attachments: [] },
+				{
+					send: vi.fn(async (): Promise<Completion> => ({
+						ok: true,
+						text: '{"values":{"city":"Köln"},"warnings":[]}',
+						calls: [],
+						raw: null
+					}))
+				}
+			)
+		).toMatchObject({ ok: true, mode: 'portfolio', data: { values: { city: 'Köln' } } });
 
 		env.HOSTED = true;
 		expect(await extractDocument(db, ownerA, req, { send: ownSend })).toMatchObject({

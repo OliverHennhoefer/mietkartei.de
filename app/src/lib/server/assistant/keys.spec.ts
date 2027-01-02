@@ -189,16 +189,38 @@ describe('own assistant keys', () => {
 	it('rejects malformed JSON envelopes stored as ciphertext', async () => {
 		const { secretBox } = await import('../secret-box');
 		const box = secretBox('mietkartei assistant keys', () => env.ASSISTANT_KEY_SECRET);
-		const bad = await box.encrypt('a', '{"v":2,"apiKey":"x"}');
-		await db.insert(assistantKeys).values({
-			accountId: 'a',
-			provider: 'openai_compatible',
-			ciphertext: bad,
-			hint: 'bad'
+		for (const payload of ['{"v":2,"apiKey":"x"}', '{not-json']) {
+			const bad = await box.encrypt('a', payload);
+			await db
+				.insert(assistantKeys)
+				.values({
+					accountId: 'a',
+					provider: 'openai_compatible',
+					ciphertext: bad,
+					hint: 'bad'
+				})
+				.onConflictDoUpdate({
+					target: assistantKeys.accountId,
+					set: { ciphertext: bad }
+				});
+			expect(await ownKeyState(db, 'a')).toEqual({
+				state: 'unreadable',
+				provider: 'openai_compatible'
+			});
+		}
+		await saveOwnKey(db, contextA, 'openai_compatible', 'token-1234', {
+			apiBase: 'https://openrouter.ai/api/v1',
+			model: 'mistral-small'
 		});
-		expect(await ownKeyState(db, 'a')).toEqual({
-			state: 'unreadable',
-			provider: 'openai_compatible'
+		expect(await ownKeySummary(db, 'a')).toMatchObject({
+			provider: 'openai_compatible',
+			hint: 'openrouter.ai · mistral-small · …1234'
+		});
+		await saveOwnKey(db, contextA, 'mistral', key, { model: 'mistral-large-latest' });
+		expect(await ownKey(db, 'a')).toEqual({
+			provider: 'mistral',
+			apiKey: key,
+			model: 'mistral-large-latest'
 		});
 	});
 

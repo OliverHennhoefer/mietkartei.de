@@ -461,6 +461,10 @@ describe('providers', () => {
 			]
 		};
 		expect(answerText('mistral', reply)).toBe('Mistral-Antwort');
+		expect(answerText('mistral', { choices: [{}] })).toBe('');
+		expect(
+			answerText('mistral', { choices: [{ message: { content: [null, { type: 'other' }] } }] })
+		).toBe('');
 		expect(
 			answerText('openai_compatible', {
 				choices: [
@@ -479,7 +483,9 @@ describe('providers', () => {
 			{ id: 'tc1', name: 'list_tasks', input: { limit: 5 } },
 			{ id: 'search_tools-1', name: 'search_tools', input: {} }
 		]);
+		expect(toolCalls('mistral', {})).toEqual([]);
 		expect(rawAnswer('openai_compatible', reply)).toEqual(reply.choices[0].message);
+		expect(rawAnswer('openai_compatible', {})).toBeUndefined();
 
 		const fetchMock = vi.fn(async () => Response.json(reply));
 		vi.stubGlobal('fetch', fetchMock);

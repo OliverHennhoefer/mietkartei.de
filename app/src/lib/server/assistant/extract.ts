@@ -1,4 +1,4 @@
-import { DEMO, HOSTED } from '$app/env/private';
+import { DEMO } from '$app/env/private';
 import { parseGermanDate } from '../../dates';
 import { lineKinds, maxImportLines, type LineKind } from '../../domain/association-import';
 import { normalizeIban } from '../../domain/bank-matching';
@@ -24,7 +24,6 @@ import {
 	attachmentMimeTypes,
 	complete,
 	providerInfo,
-	validAssistantApiBase,
 	type AttachmentMimeType,
 	type ChatAttachment,
 	type Completion,
@@ -668,18 +667,6 @@ export async function extractDocument(
 		};
 	}
 	const { config } = lookup;
-	if (
-		config.own &&
-		config.provider === 'openai_compatible' &&
-		(!config.apiBase || !validAssistantApiBase(config.apiBase, !HOSTED))
-	) {
-		return {
-			ok: false,
-			status: 400,
-			error:
-				'Die Basis-URL des eigenen Endpunkts ist nicht zulässig. Bitte prüfe Einstellungen → Zugänge.'
-		};
-	}
 	const role = await accountRole(db, user.accountId);
 	if (role === 'help') {
 		return {

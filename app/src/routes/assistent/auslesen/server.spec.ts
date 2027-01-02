@@ -69,6 +69,7 @@ describe('/assistent/auslesen', () => {
 			error: 403
 		});
 		expect((await POST(event('x', { type: 'text/plain' }))).status).toBe(415);
+		expect((await POST(event('{kaputt'))).status).toBe(400);
 		expect((await POST(event({ mode: 'invalid', text: 'abc' }))).status).toBe(400);
 	});
 

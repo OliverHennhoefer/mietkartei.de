@@ -141,9 +141,12 @@ export function normalizeOpenAiBase(apiBase: string): string {
 	const trimmed = apiBase.trim().replace(/\/+$/, '');
 	const parsed = new URL(trimmed);
 	const pathname = parsed.pathname.replace(/\/+$/, '');
-	if (pathname.endsWith('/chat/completions')) return `${parsed.origin}${pathname}`;
-	if (!pathname) return `${parsed.origin}/v1/chat/completions`;
-	return `${parsed.origin}${pathname}/chat/completions`;
+	const suffix = pathname.endsWith('/chat/completions')
+		? pathname
+		: pathname
+			? `${pathname}/chat/completions`
+			: 'v1/chat/completions';
+	return new URL(suffix, parsed.origin).href;
 }
 
 /** The provider's request for a conversation. Exported for the tests. */
