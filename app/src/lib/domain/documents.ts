@@ -4,6 +4,10 @@
 const oneDecimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 
 export const MAX_DOCUMENT_CATEGORY = 60;
+export const MAX_DOCUMENT_TEXT_PAGES = 100;
+export const MAX_DOCUMENT_PAGE_CHARS = 20_000;
+
+export type ExtractedDocumentPage = { page: number; content: string };
 
 /** Categories are short, single-line labels. An empty field is stored as null. */
 export function validDocumentCategory(value: string) {

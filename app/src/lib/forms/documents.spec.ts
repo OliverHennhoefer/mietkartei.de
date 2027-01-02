@@ -6,7 +6,8 @@ import {
 	parseDocumentCategory,
 	parseDocumentFilter,
 	parseDocumentId,
-	parseDocumentUpload
+	parseDocumentUpload,
+	parseExtractedPages
 } from './documents';
 import { formDataOf } from './fields';
 
@@ -164,5 +165,29 @@ describe('parseDocumentId', () => {
 		expect(parseDocumentId(formDataOf({ documentId: '' }))).toBeUndefined();
 		expect(parseDocumentId(formDataOf({ documentId: 'x'.repeat(65) }))).toBeUndefined();
 		expect(parseDocumentId(formDataOf({ documentId: pdf() }))).toBeUndefined();
+	});
+});
+
+describe('parseExtractedPages', () => {
+	it('parses valid client-extracted page arrays and drops malformed entries', () => {
+		const valid = JSON.stringify([
+			{ page: 0, content: 'skip' },
+			{ page: 1.5, content: 'skip' },
+			{ page: 1, content: '  Seite 1  ' },
+			{ page: 2, content: '   ' },
+			null,
+			{ page: 3, content: 42 },
+			{ page: 4, content: 'Seite 4' }
+		]);
+		expect(parseExtractedPages(formDataOf({ extractedPages: valid }))).toEqual([
+			{ page: 1, content: 'Seite 1' },
+			{ page: 4, content: 'Seite 4' }
+		]);
+		expect(parseExtractedPages(formDataOf({}))).toBeUndefined();
+		expect(parseExtractedPages(formDataOf({ extractedPages: '' }))).toBeUndefined();
+		expect(parseExtractedPages(formDataOf({ extractedPages: 'not-json' }))).toBeUndefined();
+		expect(parseExtractedPages(formDataOf({ extractedPages: '{}' }))).toBeUndefined();
+		expect(parseExtractedPages(formDataOf({ extractedPages: '[]' }))).toBeUndefined();
+		expect(parseExtractedPages(formDataOf({ extractedPages: pdf() }))).toBeUndefined();
 	});
 });

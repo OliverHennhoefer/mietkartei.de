@@ -11,6 +11,7 @@ import {
 	parseDocumentLinks,
 	parseDocumentItems,
 	parseDocumentUpload,
+	parseExtractedPages,
 	type DocumentUploadInput
 } from '#lib/forms/documents.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
@@ -168,12 +169,14 @@ export async function uploadDocument(
 	const { file, name, category, ...chosen } = result.data;
 	const costItemIds = parseDocumentItems(form);
 	if (!costItemIds) return fail(400, { errors: { file: 'Ungültige Belegauswahl.' }, values: {} });
+	const extractedPages = parseExtractedPages(form);
 	const stored = await storeDocument(locals.db, context, {
 		name,
 		category,
 		mimeType: file.type,
 		bytes: new Uint8Array(await file.arrayBuffer()),
-		links: { ...chosen, costItemIds, ...fixed }
+		links: { ...chosen, costItemIds, ...fixed },
+		extractedPages
 	});
 	if (stored.ok) return { uploaded: name };
 

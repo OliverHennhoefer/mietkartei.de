@@ -135,6 +135,16 @@ const STOPWORDS = new Set(
 	).split(' ')
 );
 
+/** ASCII-folded form for German umlauts/ß before NFKD strips diacritics, so "Zaehler" matches "Zähler". */
+export function foldGerman(text: string): string {
+	return text
+		.toLowerCase()
+		.replaceAll('ä', 'ae')
+		.replaceAll('ö', 'oe')
+		.replaceAll('ü', 'ue')
+		.replaceAll('ß', 'ss');
+}
+
 /** Lower-case word stems of a text: umlauts folded, short and common words dropped, endings cut. */
 export function terms(text: string): string[] {
 	return (

@@ -4,7 +4,12 @@
 	import DocumentCategoryField from './DocumentCategoryField.svelte';
 	import { enhance } from '$app/forms';
 	import type { Snippet } from 'svelte';
-	import type { DocumentLinkOptions } from '../domain/documents';
+	import {
+		MAX_DOCUMENT_PAGE_CHARS,
+		MAX_DOCUMENT_TEXT_PAGES,
+		type DocumentLinkOptions,
+		type ExtractedDocumentPage
+	} from '../domain/documents';
 
 	// The upload form of /dokumente and of a lease's Dokumente tab. With `options` it offers the
 	// link selects (property, lease, tenant); without, the page fixes the links itself and passes
@@ -28,6 +33,48 @@
 
 	// MultiSelect holds its own state. Reset it with the native file input after a successful upload.
 	let selectionVersion = $state(0);
+	let extractedPagesJson = $state('');
+	let extractionRun = 0;
+
+	async function extractPdfPages(file: File | undefined) {
+		const run = ++extractionRun;
+		extractedPagesJson = '';
+		if (!file || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name))) return;
+		try {
+			const { withPdf, extractPageLines } = await import('#lib/pdf-reader.ts');
+			const pages = await withPdf(
+				file,
+				async (pdf) => {
+					const count = Math.min(pdf.numPages, MAX_DOCUMENT_TEXT_PAGES);
+					const collected: ExtractedDocumentPage[] = [];
+					for (let pageNumber = 1; pageNumber <= count; pageNumber++) {
+						if (run !== extractionRun) return [];
+						const page = await pdf.getPage(pageNumber);
+						try {
+							const { lines } = await extractPageLines(page, pageNumber);
+							const content = lines
+								.map((line) => line.text)
+								.join('\n')
+								.slice(0, MAX_DOCUMENT_PAGE_CHARS)
+								.trim();
+							if (content) collected.push({ page: pageNumber, content });
+						} finally {
+							page.cleanup();
+						}
+					}
+					return collected;
+				},
+				{ maxPages: MAX_DOCUMENT_TEXT_PAGES }
+			);
+			if (run === extractionRun && pages.length > 0) {
+				extractedPagesJson = JSON.stringify(pages);
+			}
+		} catch {
+			// Fall back to server-side extraction when the browser cannot read a PDF (e.g. encrypted).
+			if (run === extractionRun) extractedPagesJson = '';
+		}
+	}
+
 	const selects = $derived(
 		options
 			? [
@@ -45,13 +92,24 @@
 	enctype="multipart/form-data"
 	class="card"
 	aria-label="Dokument hochladen"
-	onreset={() => selectionVersion++}
+	onreset={() => {
+		selectionVersion++;
+		extractionRun++;
+		extractedPagesJson = '';
+	}}
 	use:enhance
 >
 	{#if children}{@render children()}{/if}
+	<input type="hidden" name="extractedPages" value={extractedPagesJson} />
 	<label class="form-wide">
 		Datei
-		<input type="file" name="file" aria-invalid={errors?.file ? 'true' : undefined} required />
+		<input
+			type="file"
+			name="file"
+			aria-invalid={errors?.file ? 'true' : undefined}
+			onchange={(event) => extractPdfPages(event.currentTarget.files?.[0])}
+			required
+		/>
 		{#if errors?.file}
 			<span class="error">{errors.file}</span>
 		{:else}

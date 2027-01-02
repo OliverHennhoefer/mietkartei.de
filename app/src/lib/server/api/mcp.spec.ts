@@ -1,15 +1,27 @@
+import { strToU8 } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPENSE_SPLITS } from '../../expense-splits';
 import type { ApiCaller } from '../api-keys';
 import type { Database } from '../db';
 import { insertInChunks, runBatch } from '../db/batch';
 import { auditLog } from '../db/schema';
-import { ownerA, seedUnit, testDatabase } from '../testing';
+import { storeDocument } from '../documents';
+import {
+	contextA,
+	contextB,
+	memoryStorage,
+	ownerA,
+	seedLease,
+	seedUnit,
+	testDatabase
+} from '../testing';
 import { handleMessage, listTools, PROTOCOL_VERSIONS } from './mcp';
 import { operations } from './operations';
 
 vi.mock('$app/env/private', () => ({
 	BILLING_REQUIRED: false,
+	HOSTED: false,
+	ACCOUNT_LIMITS: false,
 	STRIPE_SECRET_KEY: '',
 	GENESIS_API_TOKEN: ''
 }));
@@ -31,7 +43,11 @@ describe('handleMessage', () => {
 			id: 1,
 			result: {
 				protocolVersion: '2025-03-26',
-				capabilities: { tools: { listChanged: false } },
+				capabilities: {
+					tools: { listChanged: false },
+					prompts: { listChanged: false },
+					resources: { subscribe: false, listChanged: false }
+				},
 				serverInfo: { name: 'mietkartei' }
 			}
 		});
@@ -149,7 +165,7 @@ describe('handleMessage', () => {
 		expect(await call('tools/call', { name: 'drop_database' })).toMatchObject({
 			error: { code: -32602 }
 		});
-		expect(await call('resources/list')).toMatchObject({ error: { code: -32601 } });
+		expect(await call('sampling/createMessage')).toMatchObject({ error: { code: -32601 } });
 		expect(await handleMessage(db, reader, [])).toMatchObject({
 			id: null,
 			error: { code: -32600 }
@@ -178,5 +194,187 @@ describe('handleMessage', () => {
 				}
 			}
 		});
+	});
+
+	it('lists and resolves the 5 curated German landlord prompts with argument validation', async () => {
+		const listed = (await call('prompts/list')) as {
+			result: {
+				prompts: Array<{ name: string; title: string; arguments: Array<{ name: string }> }>;
+			};
+		};
+		expect(listed.result.prompts.map((prompt) => prompt.name)).toEqual([
+			'monatsabschluss',
+			'nebenkosten_pruefen',
+			'mieterwechsel_abwickeln',
+			'steuerjahr_pruefen',
+			'rueckstand_pruefen'
+		]);
+
+		const cases: Array<[string, Record<string, string>, string]> = [
+			['monatsabschluss', { month: '2026-12' }, '2026-12'],
+			['nebenkosten_pruefen', { propertyId: 'prop-1', year: '2026' }, 'prop-1'],
+			['mieterwechsel_abwickeln', { leaseId: 'lease-1' }, 'lease-1'],
+			['steuerjahr_pruefen', { year: '2025' }, '2025'],
+			['rueckstand_pruefen', { leaseId: 'lease-2' }, 'lease-2']
+		];
+		for (const [name, args, expected] of cases) {
+			const res = (await call('prompts/get', { name, arguments: args })) as {
+				result: { messages: Array<{ role: string; content: { type: string; text: string } }> };
+			};
+			expect(res.result.messages[0].role).toBe('user');
+			expect(res.result.messages[0].content.text).toContain(expected);
+			const defaultRes = (await call('prompts/get', { name })) as {
+				result: { messages: Array<{ content: { text: string } }> };
+			};
+			expect(defaultRes.result.messages[0].content.text.length).toBeGreaterThan(50);
+		}
+
+		expect(await call('prompts/get', { name: 'unknown_prompt' })).toMatchObject({
+			error: { code: -32602 }
+		});
+		expect(await call('prompts/get', { name: 'monatsabschluss', arguments: [] })).toMatchObject({
+			error: { code: -32602 }
+		});
+		expect(
+			await call('prompts/get', { name: 'monatsabschluss', arguments: { month: '2026-13' } })
+		).toMatchObject({ error: { code: -32602 } });
+		expect(
+			await call('prompts/get', { name: 'steuerjahr_pruefen', arguments: { year: 2025 } })
+		).toMatchObject({ error: { code: -32602 } });
+		expect(
+			await call('prompts/get', {
+				name: 'rueckstand_pruefen',
+				arguments: { leaseId: 'x'.repeat(101) }
+			})
+		).toMatchObject({ error: { code: -32602 } });
+	});
+
+	it('lists and reads static resources and templates with strict account isolation', async () => {
+		const storage = memoryStorage();
+		const { unitId } = await seedUnit(db, 'a', { propertyName: 'Lindenhaus' });
+		await seedLease(db, 'a', unitId, { baseRent: 80000 });
+		await seedUnit(db, 'b', { propertyName: 'Fremdes Haus' });
+		const docA = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Teilungserklaerung.txt',
+				mimeType: 'text/plain',
+				bytes: strToU8('Miteigentumsanteil beträgt 120/1000 gemäß Teilungserklärung.')
+			},
+			{ storage }
+		);
+		const docB = await storeDocument(
+			db,
+			contextB,
+			{
+				name: 'Geheim.txt',
+				mimeType: 'text/plain',
+				bytes: strToU8('Vertraulicher Vertrag Konto B')
+			},
+			{ storage }
+		);
+		if (!docA.ok || !docB.ok) throw new Error('setup failed');
+
+		const listRes = (await call('resources/list')) as {
+			result: { resources: Array<{ uri: string }> };
+		};
+		expect(listRes.result.resources.map((r) => r.uri)).toEqual([
+			'mietkartei://portfolio/summary',
+			'mietkartei://deadlines/upcoming'
+		]);
+
+		const templatesRes = (await call('resources/templates/list')) as {
+			result: { resourceTemplates: Array<{ uriTemplate: string }> };
+		};
+		expect(templatesRes.result.resourceTemplates.map((t) => t.uriTemplate)).toEqual([
+			'mietkartei://laws/{code}/{section}',
+			'mietkartei://documents/{id}/text'
+		]);
+
+		const portfolioRes = (await call('resources/read', {
+			uri: 'mietkartei://portfolio/summary'
+		})) as { result: { contents: Array<{ uri: string; mimeType: string; text: string }> } };
+		const portfolio = JSON.parse(portfolioRes.result.contents[0].text);
+		expect(portfolio).toMatchObject({
+			propertyCount: 1,
+			activeProperties: 1,
+			unitCount: 1,
+			occupiedUnits: 1,
+			vacantUnits: 0,
+			activeLeaseCount: 1
+		});
+		expect(portfolio.properties[0].name).toBe('Lindenhaus');
+		expect(portfolio.properties[0]).not.toHaveProperty('accountId');
+
+		const deadlinesRes = (await call('resources/read', {
+			uri: 'mietkartei://deadlines/upcoming'
+		})) as { result: { contents: Array<{ text: string }> } };
+		const deadlines = JSON.parse(deadlinesRes.result.contents[0].text);
+		expect(deadlines).toHaveProperty('asOf');
+		expect(deadlines).toHaveProperty('through');
+		expect(Array.isArray(deadlines.deadlines)).toBe(true);
+
+		const lawRes = (await call('resources/read', { uri: 'mietkartei://laws/bgb/556' })) as {
+			result: { contents: Array<{ text: string }> };
+		};
+		expect(JSON.parse(lawRes.result.contents[0].text)).toMatchObject({
+			law: 'BGB',
+			section: '556'
+		});
+		const lawAliasRes = (await call('resources/read', {
+			uri: 'mietkartei://laws/heizkv/9a'
+		})) as { result: { contents: Array<{ text: string }> } };
+		expect(JSON.parse(lawAliasRes.result.contents[0].text)).toMatchObject({
+			law: 'HeizkostenV',
+			section: '9a'
+		});
+		expect(await call('resources/read', { uri: 'mietkartei://laws/bgb/9999' })).toMatchObject({
+			error: { code: -32002 }
+		});
+		expect(await call('resources/read', { uri: 'mietkartei://laws/%E0%A4%A/556' })).toMatchObject({
+			error: { code: -32602 }
+		});
+
+		const docRes = (await call('resources/read', {
+			uri: `mietkartei://documents/${docA.id}/text`
+		})) as { result: { contents: Array<{ text: string }> } };
+		expect(JSON.parse(docRes.result.contents[0].text)).toMatchObject({
+			documentId: docA.id,
+			name: 'Teilungserklaerung.txt',
+			totalPages: 1
+		});
+		// Other account's document must not be readable
+		expect(
+			await call('resources/read', { uri: `mietkartei://documents/${docB.id}/text` })
+		).toMatchObject({ error: { code: -32002 } });
+		expect(await call('resources/read', { uri: 'mietkartei://unknown/item' })).toMatchObject({
+			error: { code: -32002 }
+		});
+		expect(await call('resources/read', {})).toMatchObject({ error: { code: -32602 } });
+
+		// Document RAG tools via MCP tools/call
+		const searchRes = (await call('tools/call', {
+			name: 'search_document_contents',
+			arguments: { query: 'Miteigentumsanteil' }
+		})) as {
+			result: {
+				structuredContent: {
+					totalMatches: number;
+					hits: Array<{ documentId: string; page: number }>;
+				};
+			};
+		};
+		expect(searchRes.result.structuredContent.totalMatches).toBe(1);
+		expect(searchRes.result.structuredContent.hits[0]).toMatchObject({
+			documentId: docA.id,
+			page: 1
+		});
+		expect(
+			await call('tools/call', {
+				name: 'get_document_text',
+				arguments: { id: docB.id }
+			})
+		).toMatchObject({ result: { isError: true, content: [{ text: 'Document not found.' }] } });
 	});
 });
