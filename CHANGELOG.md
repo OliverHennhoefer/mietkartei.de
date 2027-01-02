@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Mietkonto → Offene Mietzahlungen** kannst du mehrere eingegangene Mieten auswählen und mit demselben Zahlungsdatum buchen. Unter **Bank → Umsätze → Mit Zuordnungsvorschlag** bestätigst du mehrere vorgeschlagene Mietzahlungen zusammen. Dort behält jeder Umsatz seinen Buchungstag. In beiden Listen siehst du vor dem Buchen die Anzahl und die Summe der Auswahl.
+
 ### Geändert
 
 - Bei einer Abrechnung über weniger als zwölf Monate berücksichtigt mietkartei für die **Heizkostenvorauszahlung**, wie viel Heizbedarf auf die abgerechneten Monate entfällt. In der Abrechnung und unter **Auswertung → Prognose** kannst du den Rechenweg prüfen und bekannte Preisänderungen durchspielen. Reichen die Angaben für einen Vorschlag nicht aus, siehst du den Grund.
