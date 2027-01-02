@@ -122,6 +122,7 @@ export const unexportedTables: AccountTable[] = [
 	schema.assistantActions,
 	schema.apiKeys,
 	schema.bankConnections,
+	schema.inboundEmailInboxes,
 	schema.paperlessConnections,
 	schema.notificationChannels,
 	schema.notificationStates,

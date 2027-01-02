@@ -33,6 +33,7 @@
 	import Appearance from './einstellungen/darstellung/+page.svelte';
 	import Updates from './einstellungen/updates/+page.svelte';
 	import Paperless from './einstellungen/paperless/+page.svelte';
+	import InboundEmail from './einstellungen/e-mail-eingang/+page.svelte';
 
 	let { data, children }: LayoutProps = $props();
 	onMount(mobileViewport);
@@ -69,6 +70,7 @@
 		'/abo': Subscription,
 		'/einstellungen/updates': Updates,
 		'/einstellungen/paperless': Paperless,
+		'/einstellungen/e-mail-eingang': InboundEmail,
 		'/einstellungen/konto': Account
 	};
 
@@ -174,7 +176,9 @@
 	);
 	const notices = $derived(!!notice || (home && (data.demo || data.role === 'viewer')));
 	const selfHosted = $derived(!data.hosted && !data.demo);
-	const sections = $derived(settingsSections(data.role, data.billingEnabled, selfHosted));
+	const sections = $derived(
+		settingsSections(data.role, data.billingEnabled, selfHosted, data.inboundEmailEnabled)
+	);
 	// A settings page opened by its address renders the dialog itself (see SettingsFrame).
 	const onSettingsPage = $derived(!!settingsSectionOf(page.url.pathname));
 	// The Selbstauskunft, the viewing booking and the Mieterportal belong to the landlord, and the

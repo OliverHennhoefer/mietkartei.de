@@ -53,3 +53,13 @@ Du startest jeden Import selbst. In Paperless bleiben Originale und Tags unverä
 ## Verbindung trennen oder umziehen
 
 **Verbindung trennen** löscht das gespeicherte API-Token. Die übernommenen Dateien und ihre Importkennungen bleiben erhalten. Nach einem [Umzug](umziehen.md) verbindest du Paperless unter derselben Adresse erneut. Das Token ist im Export nicht enthalten.
+
+## Belege per E-Mail weiterleiten
+
+Ist auf der Instanz ein E-Mail-Eingang eingerichtet (`INBOUND_EMAIL_SECRET`, siehe [Selbst hosten](../selbst-hosten.md#e-mail-belegeingang)), kannst du Rechnungen, Versorgungsabrechnungen und WEG-Unterlagen direkt weiterleiten.
+
+1. Öffne als Kontoinhaber **Einstellungen → E-Mail-Eingang** und wähle **Eingangsadresse erstellen**. Die geheime Adresse (oder das Token ohne gesetzte `INBOUND_EMAIL_DOMAIN`) wird nur einmal angezeigt. Kopiere sie sofort.
+2. Lege auf Wunsch ein **Standardobjekt** und eine **Dokumentart** (zum Beispiel `Rechnung`) fest. Lässt du das Standardobjekt leer, landen eingehende Dateien im Posteingang unter **Dokumente** und im [Belegeingang](nebenkostenabrechnung.md#belegeingang-fur-rechnungen).
+3. Leite Belege an diese Adresse weiter. mietkartei übernimmt gültige Anhänge als PDF, JPG, PNG, WebP oder XML (jeweils höchstens 10 MB, bis zu 10 Anhänge je E-Mail). Kleine eingebettete Signaturbilder unter 4 KB werden übersprungen.
+
+Aus Datenschutzgründen wird der Text der E-Mail weder gespeichert noch protokolliert. Mit **Neue Adresse erstellen** machst du eine bisherige Adresse sofort ungültig, ohne deine Standardzuordnung zu verlieren. Mit **Adresse widerrufen** schaltest du den Eingang ab. Die Eingangsadresse ist im Kontoexport nicht enthalten.

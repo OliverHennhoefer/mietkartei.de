@@ -192,6 +192,18 @@ Du kannst eine Seite erneut abrufen. An der Adresse und der Paperless-Dokumentnu
 
 **Verbindung trennen** löscht das gespeicherte Token. Die Dokumente und ihre Importkennungen bleiben erhalten. Ein Kontoexport enthält die Kennungen, aber kein Token. Verbinde Paperless nach der Übernahme in eine neue Instanz erneut unter derselben Adresse.
 
+## E-Mail-Belegeingang
+
+Über **Einstellungen → E-Mail-Eingang** können Kontoinhaber eine geheime Weiterleitungsadresse anlegen, an die Rechnungen und Bescheide per E-Mail geschickt werden. Die App speichert nur gültige Anhänge (PDF, JPG, PNG, WebP, XML bis 10 MB, höchstens 10 je E-Mail), verwirft kleine Signaturbilder unter 4 KB und speichert keinen E-Mail-Text.
+
+1. Erzeuge einen zufälligen Wert mit `openssl rand -base64 32` und setze ihn als geheime Variable `INBOUND_EMAIL_SECRET`. Ohne diesen Wert ist der Endpunkt `/api/inbound-email` abgeschaltet (404) und der Menüpunkt bleibt ausgeblendet.
+2. Optional setzt du `INBOUND_EMAIL_DOMAIN` auf deine Empfangsdomain, etwa `eingang.example.de`. mietkartei zeigt dem Kontoinhaber dann fertige Adressen in der Form `belege+<token>@eingang.example.de` an.
+3. Verbinde einen Empfangsweg mit dem Endpunkt `POST /api/inbound-email` und dem Header `Authorization: Bearer <INBOUND_EMAIL_SECRET>`:
+   - **Cloudflare Email Routing:** Der Worker in `app/worker.js` bringt bereits einen `email`-Handler mit, der eingehende Nachrichten (`message/rfc822`) direkt an `/api/inbound-email` übergibt. Lege in Cloudflare unter **Email → Email Routing** eine Catch-all-Regel auf deinen Worker an.
+   - **Webhook / n8n / Resend Inbound / Postmark / Mailgun:** Sende entweder die rohe E-Mail mit `Content-Type: message/rfc822` oder ein JSON-Objekt mit `Content-Type: application/json` und dem Format `{ "to": "belege+<token>@eingang.example.de", "attachments": [{ "filename": "rechnung.pdf", "contentType": "application/pdf", "contentBase64": "…" }] }`.
+
+Für sehr große E-Mails bis 20 MB kannst du bei Docker/Node `BODY_SIZE_LIMIT=25M` setzen. Ein Kontoexport enthält die geheime Eingangsadresse nicht.
+
 ## Hilfe-Assistent
 
 Unten rechts in der App kann ein Hilfe-Assistent Fragen zur Bedienung und zur Vermietung beantworten, etwa zur Nebenkostenabrechnung oder zu Umlageschlüsseln. Er antwortet aus der Dokumentation, die in der Anwendung steckt. Daten eines Kontos liest oder ändert er nur, wenn dessen Vermieter das unter Einstellungen → Zugänge erlaubt (siehe [KI-Assistenten](anleitungen/ki-assistenten.md#der-hilfe-assistent-in-der-app)). Ohne Einstellung gibt es ihn nicht.

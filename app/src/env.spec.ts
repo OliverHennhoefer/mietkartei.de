@@ -53,4 +53,13 @@ describe('environment variables', () => {
 			value: 'https://example.org/datenschutz'
 		});
 	});
+
+	it('normalizes INBOUND_EMAIL_DOMAIN and keeps INBOUND_EMAIL_SECRET optional', () => {
+		expect(read('INBOUND_EMAIL_SECRET', undefined)).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_SECRET', 'super-secret')).toEqual({ value: 'super-secret' });
+		expect(read('INBOUND_EMAIL_DOMAIN', undefined)).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_DOMAIN', '  @Eingang.Mietkartei.DE ')).toEqual({
+			value: 'eingang.mietkartei.de'
+		});
+	});
 });

@@ -13,6 +13,7 @@ import {
 	deletedAccounts,
 	documents,
 	emailChanges,
+	inboundEmailInboxes,
 	invitations,
 	leases,
 	leaseTenants,
@@ -105,6 +106,7 @@ const resetKeptExportTables = new Set<unknown>([
 /** Unexported tables that belong to the landlord's data and go with a factory reset. */
 const resetDeletedUnexportedTables = new Set<unknown>([
 	bankConnections,
+	inboundEmailInboxes,
 	paperlessConnections,
 	tenantPortals,
 	// A change proposed before the reset must not write into the emptied account.

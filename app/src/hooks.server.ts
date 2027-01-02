@@ -20,6 +20,8 @@ const publicPaths = new Set([
 	'/passwort-vergessen',
 	// Stripe's deliveries carry a signature instead of a session.
 	'/api/webhooks/stripe',
+	// Inbound email deliveries authenticate with INBOUND_EMAIL_SECRET instead of a session.
+	'/api/inbound-email',
 	// Posted by server.js or worker.js with a token of the process instead of a session.
 	'/api/jobs',
 	// The central endpoint for the feedback of self-hosted instances, posted by their servers.
