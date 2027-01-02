@@ -1,21 +1,13 @@
+import { isImageMimeType, type ChatAttachment } from './ai-attachments';
 import { extractPageLines, renderImageToCanvas, renderPdfPage, withPdf } from './pdf-reader';
 
 // Browser-only helper that gathers bounded text and up to three rendered page images for the
 // opt-in "Mit KI auslesen" endpoint (/assistent/auslesen). Always dynamically imported inside
 // browser event handlers so pdfjs-dist is never bundled for Cloudflare Workers.
 
-export type AiAttachment =
-	| {
-			kind: 'image';
-			name: string;
-			mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
-			data: string;
-	  }
-	| { kind: 'pdf'; name: string; text: string };
-
 export type AiDocumentInput = {
 	text: string;
-	attachments: AiAttachment[];
+	attachments: ChatAttachment[];
 	warnings: string[];
 	pages: number[];
 };
@@ -57,7 +49,7 @@ export async function prepareAiInput(
 	progress: (message: string) => void = () => {}
 ): Promise<AiDocumentInput> {
 	let text = '';
-	const attachments: AiAttachment[] = [];
+	const attachments: ChatAttachment[] = [];
 	const warnings: string[] = [];
 	const pages: number[] = [];
 	let totalBytes = 0;
@@ -80,9 +72,7 @@ export async function prepareAiInput(
 	for (const source of sources) {
 		const { file, label } = source;
 		const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-		const isImage =
-			['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-			/\.(jpe?g|png|webp)$/i.test(file.name);
+		const isImage = isImageMimeType(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
 
 		if (isImage) {
 			pages.push(1);

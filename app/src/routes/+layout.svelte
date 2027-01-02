@@ -9,6 +9,7 @@
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
 	import WebsiteFooter from '#lib/components/WebsiteFooter.svelte';
 	import WebsiteHeader from '#lib/components/WebsiteHeader.svelte';
+	import { clearAllAssistantStorage } from '#lib/chat-actions.ts';
 	import { navGroups, visibleNavGroups, type NavSection } from '#lib/navigation.ts';
 	import { mobileViewport } from '#lib/mobile-viewport.ts';
 	import { settingsSectionOf, settingsSections } from '#lib/settings.ts';
@@ -353,7 +354,7 @@
 		aria-label="Hilfe und Dokumentation (neuer Tab)"
 		onclick={() => (accountOpen = false)}><Icon name="help" />Hilfe</a
 	>
-	<form method="POST" action={resolve('/abmelden')}>
+	<form method="POST" action={resolve('/abmelden')} onsubmit={() => clearAllAssistantStorage()}>
 		<button type="submit"><Icon name="logout" />Abmelden</button>
 	</form>
 {/snippet}
@@ -540,7 +541,8 @@
 			}}
 		/>
 	{/if}
-	{#if data.assistant && data.email && !guestPage}<AssistantChat />{/if}
+	{#if data.assistant && data.email && !guestPage}{#key `${data.accountId}:${data.userId}`}<AssistantChat
+			/>{/key}{/if}
 	{#if feedbackOpen && data.feedback !== 'off'}
 		<FeedbackDialog
 			mode={data.feedback}

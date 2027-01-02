@@ -15,6 +15,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		email: locals.user?.email,
 		name: locals.user?.name,
 		role: locals.user?.role,
+		accountId: locals.user?.accountId,
+		userId: locals.user?.id,
 		theme: locals.theme,
 		amountInput: locals.user?.amountInput ?? 'comma',
 		hiddenNavSections: locals.user ? await hiddenNavSections(locals.db, locals.user.id) : [],

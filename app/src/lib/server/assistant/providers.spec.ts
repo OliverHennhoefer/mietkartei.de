@@ -642,81 +642,163 @@ describe('providers', () => {
 		});
 	});
 
-	it('formats multimodal image and pdf attachments for all five providers', () => {
-		const withAttachments = {
+	it('formats image and extracted PDF text attachments for every provider', () => {
+		const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/';
+		const withBoth: Omit<CompletionRequest, 'provider'> = {
 			...base,
 			messages: [
+				{ role: 'user', content: 'Vorherige Frage' },
+				{ role: 'assistant', content: 'Vorherige Antwort' },
 				{
-					role: 'user' as const,
-					content: 'Lies den Beleg.',
+					role: 'user',
+					content: 'Lies den Stand ab.',
 					attachments: [
-						{
-							kind: 'image' as const,
-							name: 'scan.jpg',
-							mimeType: 'image/jpeg' as const,
-							data: 'YWJj'
-						},
-						{ kind: 'pdf' as const, name: 'rechnung.pdf', text: 'Rechnungsbetrag 42 EUR' }
+						{ kind: 'image', name: 'zaehler.jpg', mimeType: 'image/jpeg', data: jpeg },
+						{ kind: 'pdf', name: 'rechnung.pdf', text: 'Summe: 120,00 EUR' }
 					]
 				}
 			]
 		};
-		expect(buildRequest({ ...withAttachments, provider: 'anthropic' }).body).toMatchObject({
+		expect(buildRequest({ ...withBoth, provider: 'anthropic' }).body).toMatchObject({
 			messages: [
+				{ role: 'user', content: 'Vorherige Frage' },
+				{ role: 'assistant', content: 'Vorherige Antwort' },
 				{
 					role: 'user',
 					content: [
-						{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'YWJj' } },
-						{ type: 'text', text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' },
-						{ type: 'text', text: 'Lies den Beleg.' }
+						{
+							type: 'image',
+							source: { type: 'base64', media_type: 'image/jpeg', data: jpeg }
+						},
+						{
+							type: 'text',
+							text: expect.stringContaining('[Angehängtes PDF „rechnung.pdf“]\nSumme: 120,00 EUR')
+						}
 					]
 				}
 			]
 		});
-		expect(buildRequest({ ...withAttachments, provider: 'openai' }).body).toMatchObject({
+		expect(buildRequest({ ...withBoth, provider: 'openai' }).body).toMatchObject({
 			input: [
+				{ role: 'user', content: 'Vorherige Frage' },
+				{ role: 'assistant', content: 'Vorherige Antwort' },
 				{
 					role: 'user',
 					content: [
-						{ type: 'input_text', text: 'Lies den Beleg.' },
-						{ type: 'input_image', image_url: 'data:image/jpeg;base64,YWJj' },
-						{ type: 'input_text', text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' }
+						{
+							type: 'input_text',
+							text: expect.stringContaining('Lies den Stand ab.\n\n[Angehängtes PDF')
+						},
+						{ type: 'input_image', image_url: `data:image/jpeg;base64,${jpeg}` }
 					]
 				}
 			]
 		});
-		expect(buildRequest({ ...withAttachments, provider: 'gemini' }).body).toMatchObject({
+		expect(buildRequest({ ...withBoth, provider: 'gemini' }).body).toMatchObject({
 			contents: [
+				{ role: 'user', parts: [{ text: 'Vorherige Frage' }] },
+				{ role: 'model', parts: [{ text: 'Vorherige Antwort' }] },
 				{
 					role: 'user',
 					parts: [
-						{ text: 'Lies den Beleg.' },
-						{ inlineData: { mimeType: 'image/jpeg', data: 'YWJj' } },
-						{ text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' }
+						{ text: expect.stringContaining('Summe: 120,00 EUR') },
+						{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }
 					]
 				}
 			]
 		});
+
+		const pdfOnly: Omit<CompletionRequest, 'provider'> = {
+			...base,
+			messages: [
+				{
+					role: 'user',
+					content: 'Fass zusammen.',
+					attachments: [{ kind: 'pdf', name: 'info.pdf', text: 'Wichtiger Text' }]
+				}
+			]
+		};
+		expect(buildRequest({ ...pdfOnly, provider: 'anthropic' }).body).toMatchObject({
+			messages: [{ role: 'user', content: expect.stringContaining('Wichtiger Text') }]
+		});
+		expect(buildRequest({ ...pdfOnly, provider: 'openai' }).body).toMatchObject({
+			input: [{ role: 'user', content: expect.stringContaining('Wichtiger Text') }]
+		});
+		expect(buildRequest({ ...pdfOnly, provider: 'gemini' }).body).toMatchObject({
+			contents: [{ role: 'user', parts: [{ text: expect.stringContaining('Wichtiger Text') }] }]
+		});
 		for (const provider of ['mistral', 'openai_compatible'] as const) {
-			expect(
-				buildRequest({
-					...withAttachments,
-					provider,
-					apiBase: provider === 'openai_compatible' ? 'https://openrouter.ai/api/v1' : undefined
-				}).body
-			).toMatchObject({
+			const apiBase = provider === 'openai_compatible' ? 'https://openrouter.ai/api/v1' : undefined;
+			expect(buildRequest({ ...withBoth, provider, apiBase }).body).toMatchObject({
 				messages: [
 					{ role: 'system', content: 'Hilf.' },
+					...withBoth.messages.slice(0, 2),
 					{
 						role: 'user',
 						content: [
-							{ type: 'text', text: 'Lies den Beleg.' },
-							{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,YWJj' } },
-							{ type: 'text', text: '[PDF: rechnung.pdf]\nRechnungsbetrag 42 EUR' }
+							{
+								type: 'text',
+								text: 'Lies den Stand ab.\n\n[Angehängtes PDF „rechnung.pdf“]\nSumme: 120,00 EUR\n[/Angehängtes PDF]'
+							},
+							{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpeg}` } }
 						]
 					}
 				]
 			});
+			expect(buildRequest({ ...pdfOnly, provider, apiBase }).body).toMatchObject({
+				messages: [
+					{ role: 'system', content: 'Hilf.' },
+					{ role: 'user', content: expect.stringContaining('Wichtiger Text') }
+				]
+			});
 		}
 	});
+
+	it('returns status 499 without fetching or logging when the request is already aborted', async () => {
+		const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const controller = new AbortController();
+		controller.abort();
+		const fetch = vi.fn();
+		vi.stubGlobal('fetch', fetch);
+		expect(await complete({ ...base, provider: 'anthropic', signal: controller.signal })).toEqual({
+			ok: false,
+			status: 499,
+			error: 'Anfrage abgebrochen.'
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		expect(errorLog).not.toHaveBeenCalled();
+	});
+
+	it.each(['headers', 'body'])(
+		'returns status 499 on cancellation while reading provider %s',
+		async (phase) => {
+			const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const controller = new AbortController();
+			const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+				if (phase === 'headers') {
+					controller.abort();
+					throw init.signal?.reason;
+				}
+				return new Response(
+					new ReadableStream({
+						pull(stream) {
+							controller.abort();
+							stream.error(init.signal?.reason);
+						}
+					})
+				);
+			});
+			vi.stubGlobal('fetch', fetch);
+			expect(await complete({ ...base, provider: 'mistral', signal: controller.signal })).toEqual({
+				ok: false,
+				status: 499,
+				error: 'Anfrage abgebrochen.'
+			});
+			expect(fetch.mock.calls[0]?.[1]).toMatchObject({
+				redirect: 'error',
+				signal: expect.objectContaining({ aborted: true })
+			});
+			expect(errorLog).not.toHaveBeenCalled();
+		}
+	);
 });

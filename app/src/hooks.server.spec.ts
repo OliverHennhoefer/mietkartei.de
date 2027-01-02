@@ -299,6 +299,33 @@ describe('handle', () => {
 		);
 	});
 
+	it('limits assistant posts per account and user with JSON 429 and no-store apart from sign-in forms', async () => {
+		const { token } = await createSession(db, 'user-a');
+		const cookies = new Map([['session', token]]);
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const path = attempt % 2 === 0 ? '/assistent' : '/assistent/aktion';
+			const { resolved } = await send(path, { method: 'POST', cookies, clientAddress: '10.0.0.5' });
+			expect(resolved).toBe(true);
+		}
+		for (const path of ['/assistent', '/assistent/aktion']) {
+			const limited = (await send(path, { method: 'POST', cookies, clientAddress: '10.0.0.5' }))
+				.result as { data: Response };
+			expect(limited.data.status).toBe(429);
+			expect(limited.data.headers.get('cache-control')).toBe('no-store');
+			expect(await limited.data.json()).toMatchObject({
+				ok: false,
+				error: expect.stringContaining('KI-Anfragen')
+			});
+		}
+		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.5' })).resolved).toBe(
+			true
+		);
+		expect(
+			(await send('/assistent/auslesen', { method: 'POST', cookies, clientAddress: '10.0.0.5' }))
+				.resolved
+		).toBe(true);
+	});
+
 	it('refuses writes of an account whose trial ended without a subscription', async () => {
 		Object.assign(env, { BILLING_REQUIRED: true, STRIPE_SECRET_KEY: 'sk', STRIPE_PRICE_ID: 'p' });
 		await db
@@ -319,7 +346,7 @@ describe('handle', () => {
 	});
 
 	it('rate limits POST /assistent/auslesen per account and user with JSON 429 and no-store', async () => {
-		const { token } = await createSession(db, 'user-a');
+		const { token } = await createSession(db, 'user-b');
 		const cookies = new Map([['session', token]]);
 		for (let i = 0; i < 10; i++) {
 			expect(
@@ -335,6 +362,9 @@ describe('handle', () => {
 		expect(await limited.data.json()).toMatchObject({
 			error: expect.stringContaining('KI-Anfragen')
 		});
+		expect(
+			(await send('/assistent', { method: 'POST', cookies, clientAddress: '10.0.0.9' })).resolved
+		).toBe(true);
 	});
 
 	it('rate-limits 401 auth failures on POST /api/inbound-email without throttling valid deliveries', async () => {

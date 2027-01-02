@@ -249,4 +249,259 @@ describe('/assistent', () => {
 		env.ASSISTANT_API_KEY = '';
 		expect(await request(DECIDE, '/assistent/aktion', {})).toMatchObject({ error: 404 });
 	});
+
+	it('streams SSE status, delta, done, and error events when Accept includes text/event-stream', async () => {
+		const fetch = vi.fn(async () =>
+			Response.json({
+				output: [
+					{
+						type: 'message',
+						content: [
+							{
+								type: 'output_text',
+								text: 'Unter **Bank** findest du alle Kontoauszüge und Zuordnungsregeln.'
+							}
+						]
+					}
+				]
+			})
+		);
+		vi.stubGlobal('fetch', fetch);
+
+		const streamPost = async (body: unknown, extraHeaders: Record<string, string> = {}) => {
+			const event = routeEvent(db, { url: '/assistent' }) as { request: Request };
+			event.request = new Request('http://localhost/assistent', {
+				method: 'POST',
+				body: JSON.stringify(body),
+				headers: {
+					'content-type': 'application/json',
+					accept: 'text/event-stream',
+					origin: 'http://localhost',
+					...extraHeaders
+				}
+			});
+			const response = await POST(event as never);
+			return {
+				status: response.status,
+				contentType: response.headers.get('content-type'),
+				cacheControl: response.headers.get('cache-control'),
+				text: await response.text()
+			};
+		};
+
+		// Before consent: streams an error event.
+		const unconsented = await streamPost(ask);
+		expect(unconsented.status).toBe(200);
+		expect(unconsented.contentType).toContain('text/event-stream');
+		expect(unconsented.cacheControl).toBe('private, no-store, no-transform');
+		expect(unconsented.text).toContain('event: error');
+		expect(unconsented.text).toContain('"consentNeeded":true');
+
+		await request(CONSENT, '/assistent/zustimmung', {});
+		const okStream = await streamPost({
+			...ask,
+			context: { path: '/bank/import', title: 'Bankimport – mietkartei' }
+		});
+		expect(okStream.status).toBe(200);
+		expect(okStream.cacheControl).toBe('private, no-store, no-transform');
+		expect(okStream.text).toContain('event: status');
+		expect(okStream.text).not.toContain('event: delta');
+		expect(okStream.text).toContain('event: done');
+		expect(okStream.text).toContain('Unter **Bank**');
+
+		// Non-JSON / malformed JSON rejected cleanly before streaming.
+		const badType = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		badType.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: 'plain',
+			headers: { 'content-type': 'text/plain', origin: 'http://localhost' }
+		});
+		expect((await POST(badType as never)).status).toBe(415);
+
+		const badJson = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		badJson.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: '{broken',
+			headers: { 'content-type': 'application/json', origin: 'http://localhost' }
+		});
+		expect((await POST(badJson as never)).status).toBe(400);
+
+		// Attachment header permits larger body only when valid attachments are present.
+		const bigTextOnly = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		bigTextOnly.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: JSON.stringify({
+				messages: [{ role: 'user', content: 'x', padding: 'p'.repeat(70_000) }]
+			}),
+			headers: {
+				'content-type': 'application/json',
+				'x-assistant-attachments': '1',
+				origin: 'http://localhost'
+			}
+		});
+		expect((await POST(bigTextOnly as never)).status).toBe(413);
+
+		const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Uint8Array(60_000)]);
+		let bin = '';
+		for (let i = 0; i < jpegBytes.length; i += 0x8000) {
+			bin += String.fromCharCode(...jpegBytes.subarray(i, i + 0x8000));
+		}
+		const withImage = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		withImage.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: JSON.stringify({
+				messages: [
+					{
+						role: 'user',
+						content: 'Was zeigt das Bild?',
+						attachments: [
+							{ kind: 'image', name: 'foto.jpg', mimeType: 'image/jpeg', data: btoa(bin) }
+						]
+					}
+				]
+			}),
+			headers: {
+				'content-type': 'application/json',
+				'x-assistant-attachments': '1',
+				origin: 'http://localhost'
+			}
+		});
+		expect((await POST(withImage as never)).status).toBe(200);
+
+		// Null JSON body and non-consent SSE error event.
+		const nullBody = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		nullBody.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: 'null',
+			headers: { 'content-type': 'application/json', origin: 'http://localhost' }
+		});
+		expect((await POST(nullBody as never)).status).toBe(400);
+
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('down', { status: 503 }))
+		);
+		const providerErr = await streamPost(ask);
+		expect(providerErr.text).toContain('event: error');
+		expect(providerErr.text).not.toContain('consentNeeded');
+
+		// Cancelling the stream closes cleanly without enqueue errors.
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(
+				() =>
+					new Promise<Response>((resolve) =>
+						setTimeout(
+							() =>
+								resolve(
+									Response.json({
+										output: [{ type: 'message', content: [{ type: 'output_text', text: 'Spät.' }] }]
+									})
+								),
+							50
+						)
+					)
+			)
+		);
+		const cancelEvent = routeEvent(db, { url: '/assistent' }) as { request: Request };
+		cancelEvent.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: JSON.stringify(ask),
+			headers: {
+				'content-type': 'application/json',
+				accept: 'text/event-stream',
+				origin: 'http://localhost'
+			}
+		});
+		const cancelResp = await POST(cancelEvent as never);
+		await cancelResp.body!.getReader().cancel();
+
+		// Unexpected exception inside answer() during streaming emits a 500 error event.
+		const brokenDb = new Proxy(db, {
+			get(target, prop) {
+				if (prop === 'all') {
+					return async () => {
+						throw new Error('boom');
+					};
+				}
+				const value = Reflect.get(target, prop, target);
+				return typeof value === 'function' ? value.bind(target) : value;
+			}
+		});
+		const crashEvent = routeEvent(brokenDb, { url: '/assistent' }) as { request: Request };
+		crashEvent.request = new Request('http://localhost/assistent', {
+			method: 'POST',
+			body: JSON.stringify(ask),
+			headers: {
+				'content-type': 'application/json',
+				accept: 'text/event-stream',
+				origin: 'http://localhost'
+			}
+		});
+		const crashResp = await POST(crashEvent as never);
+		expect(await crashResp.text()).toContain('"status":500');
+	});
+
+	it('executes or discards multi-step action plan batches sequentially', async () => {
+		await setAssistantRole(db, contextA, 'write');
+		const caller = chatCaller(ownerA, 'write');
+		const a1 = (
+			await runChatTool(
+				db,
+				caller,
+				{ name: 'call_tool', input: { name: 'create_task', arguments: '{"title":"Schritt 1"}' } },
+				{ origin: 'http://localhost', mayPropose: true }
+			)
+		).pending!;
+		const a2 = (
+			await runChatTool(
+				db,
+				caller,
+				{ name: 'call_tool', input: { name: 'create_task', arguments: '{"title":"Schritt 2"}' } },
+				{ origin: 'http://localhost', mayPropose: true }
+			)
+		).pending!;
+
+		// Invalid batch payloads are rejected with 400.
+		for (const bad of [
+			null,
+			{ actions: [] },
+			{ actions: [null] },
+			{ actions: [{ id: a1.id, confirm: 'yes' }] },
+			{
+				actions: [
+					{ id: a1.id, confirm: true },
+					{ id: a1.id, confirm: false }
+				]
+			},
+			{
+				actions: Array.from({ length: 9 }, (_, i) => ({ id: `id-${i}`, confirm: true }))
+			}
+		]) {
+			expect(await request(DECIDE, '/assistent/aktion', bad)).toMatchObject({
+				data: { status: 400 }
+			});
+		}
+
+		const batch = await request(DECIDE, '/assistent/aktion', {
+			actions: [
+				{ id: a1.id, confirm: true },
+				{ id: a2.id, confirm: false }
+			]
+		});
+		expect(batch).toMatchObject({
+			data: {
+				status: 200,
+				body: {
+					ok: true,
+					results: [
+						{ id: a1.id, ok: true },
+						{ id: a2.id, ok: true }
+					]
+				}
+			}
+		});
+		expect(await db.select().from(tasks)).toMatchObject([{ title: 'Schritt 1' }]);
+	});
 });
