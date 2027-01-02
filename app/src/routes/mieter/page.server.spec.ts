@@ -209,6 +209,124 @@ describe('mieter', () => {
 		]);
 	});
 
+	it('only treats fixed-term leases ending within 12 months or terminated leases as move-outs', async () => {
+		const date = today();
+		const paidFixedLease = async (
+			owner: string,
+			endDate: string,
+			extra: { terminatedAt?: string; terminatedBy?: 'tenant' | 'landlord' } = {}
+		) => {
+			const unit = await seedUnit(db, 'a');
+			const leaseId = await seedLease(db, 'a', unit.unitId, {
+				tenantIds: [owner],
+				startDate: date,
+				endDate,
+				...extra
+			});
+			await createPayment(db, contextA, {
+				leaseId,
+				date,
+				amount: 80000,
+				source: 'manual'
+			});
+			return unit.propertyId;
+		};
+
+		const distant = await seedTenant(db, 'a', { firstName: 'Dana', lastName: 'Fern' });
+		const distantEnd = addMonths(date, 13);
+		const distantProperties = [
+			await paidFixedLease(distant, addMonths(date, 36)),
+			await paidFixedLease(distant, distantEnd)
+		].sort();
+		const distantProperty = distantProperties[0];
+
+		const atLimit = await seedTenant(db, 'a', { firstName: 'Emil', lastName: 'Grenze' });
+		const limitEnd = addMonths(date, 12);
+		await paidFixedLease(atLimit, limitEnd);
+
+		const soon = await seedTenant(db, 'a', { firstName: 'Fiona', lastName: 'Bald' });
+		const soonEnd = addMonths(date, 6);
+		await paidFixedLease(soon, soonEnd);
+
+		const terminatedByTenant = await seedTenant(db, 'a', {
+			firstName: 'Gustav',
+			lastName: 'Gekündigt'
+		});
+		const terminatedTenantEnd = addMonths(date, 18);
+		await paidFixedLease(terminatedByTenant, terminatedTenantEnd, {
+			terminatedAt: date,
+			terminatedBy: 'tenant'
+		});
+
+		const terminatedByLandlord = await seedTenant(db, 'a', {
+			firstName: 'Hanna',
+			lastName: 'Beendet'
+		});
+		const terminatedLandlordEnd = addMonths(date, 20);
+		await paidFixedLease(terminatedByLandlord, terminatedLandlordEnd, {
+			terminatedAt: date,
+			terminatedBy: 'landlord'
+		});
+
+		const mixedSoon = await seedTenant(db, 'a', { firstName: 'Ines', lastName: 'Kombi' });
+		await paidFixedLease(mixedSoon, addMonths(date, 24));
+		await paidFixedLease(mixedSoon, soonEnd);
+
+		const mixedTerminated = await seedTenant(db, 'a', { firstName: 'Jonas', lastName: 'Wechsel' });
+		await paidFixedLease(mixedTerminated, addMonths(date, 18));
+		await paidFixedLease(mixedTerminated, addMonths(date, 24), {
+			terminatedAt: date,
+			terminatedBy: 'tenant'
+		});
+
+		const { data } = (await run(load)) as { data: PageServerData };
+		const byId = new Map(data.tenants.map((row) => [row.id, row]));
+
+		expect(byId.get(tenantId)).toMatchObject({ moveOut: null, fixedTermEnd: null });
+		expect(byId.get(distant)).toMatchObject({
+			overdue: 0,
+			moveOut: null,
+			fixedTermEnd: distantEnd,
+			groupId: distantProperty
+		});
+		expect(byId.get(atLimit)).toMatchObject({
+			overdue: 0,
+			moveOut: { date: limitEnd, terminatedBy: null, label: expect.any(String) },
+			fixedTermEnd: null,
+			groupId: 'attention'
+		});
+		expect(byId.get(soon)).toMatchObject({
+			overdue: 0,
+			moveOut: { date: soonEnd, terminatedBy: null, label: expect.any(String) },
+			fixedTermEnd: null,
+			groupId: 'attention'
+		});
+		expect(byId.get(terminatedByTenant)).toMatchObject({
+			overdue: 0,
+			moveOut: { date: terminatedTenantEnd, terminatedBy: 'tenant', label: expect.any(String) },
+			fixedTermEnd: null,
+			groupId: 'attention'
+		});
+		expect(byId.get(terminatedByLandlord)).toMatchObject({
+			overdue: 0,
+			moveOut: { date: terminatedLandlordEnd, terminatedBy: 'landlord', label: expect.any(String) },
+			fixedTermEnd: null,
+			groupId: 'attention'
+		});
+		expect(byId.get(mixedSoon)).toMatchObject({
+			overdue: 0,
+			moveOut: { date: soonEnd, terminatedBy: null, label: expect.any(String) },
+			fixedTermEnd: null,
+			groupId: 'attention'
+		});
+		expect(byId.get(mixedTerminated)).toMatchObject({
+			overdue: 0,
+			moveOut: { date: addMonths(date, 24), terminatedBy: 'tenant', label: expect.any(String) },
+			fixedTermEnd: null,
+			groupId: 'attention'
+		});
+	});
+
 	it('lists every letter about the Rückstand oldest first, the latest as the reminder', async () => {
 		const { unitId } = await seedUnit(db, 'a');
 		// The fixture tenant pays nothing since January 2025; the letters are written out of order, the
