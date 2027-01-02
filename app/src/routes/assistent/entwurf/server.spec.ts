@@ -76,15 +76,33 @@ describe('/assistent/entwurf', () => {
 		expect(await post({ kind: 'monthly_briefing' })).toMatchObject({ error: 404 });
 	});
 
-	it('refuses viewers for write-drafting kinds and returns 403 when consent is missing', async () => {
+	it('refuses viewers for write-drafting kinds and distinguishes account role from user consent', async () => {
 		expect(
 			await post({ kind: 'inquiry_reply', leaseId: 'l1', inquiryId: 'i1' }, { user: viewerA })
 		).toMatchObject({ data: { status: 403, cacheControl: 'no-store' } });
 		expect(
 			await post({ kind: 'bank_match', transactionId: 't1' }, { user: viewerA })
 		).toMatchObject({ data: { status: 403, cacheControl: 'no-store' } });
+		const roleMissing = await post({ kind: 'monthly_briefing' });
+		expect(roleMissing).toMatchObject({ data: { status: 403, cacheControl: 'no-store' } });
+		expect(
+			(roleMissing as { data: { body: Record<string, unknown> } }).data.body.consentNeeded
+		).toBeUndefined();
+		await setAssistantRole(db, contextA, 'read');
 		expect(await post({ kind: 'monthly_briefing' })).toMatchObject({
-			data: { status: 403, body: { consentNeeded: true }, cacheControl: 'no-store' }
+			data: {
+				status: 403,
+				body: {
+					consentNeeded: true,
+					provider: {
+						label: 'OpenAI (ChatGPT)',
+						company: expect.any(String),
+						country: expect.any(String)
+					},
+					privacyUrl: expect.stringContaining('datenschutz')
+				},
+				cacheControl: 'no-store'
+			}
 		});
 	});
 

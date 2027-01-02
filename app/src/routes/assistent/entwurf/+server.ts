@@ -24,7 +24,16 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	const result = await createDraft(locals.db, user, parsed.request);
 	if (!result.ok) {
 		return json(
-			{ error: result.error, ...(result.consentNeeded ? { consentNeeded: true } : {}) },
+			{
+				error: result.error,
+				...(result.consentNeeded
+					? {
+							consentNeeded: true,
+							...(result.provider ? { provider: result.provider } : {}),
+							...(result.privacyUrl ? { privacyUrl: result.privacyUrl } : {})
+						}
+					: {})
+			},
 			{ status: result.status, headers: NO_STORE }
 		);
 	}

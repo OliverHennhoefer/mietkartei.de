@@ -1,5 +1,5 @@
 import { HOSTED } from '$app/env/private';
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm';
 import {
 	draftKinds,
 	type AuditFindingSeverity,
@@ -10,6 +10,7 @@ import {
 	type BriefingPriority,
 	type DraftKind,
 	type DraftPayload,
+	type DraftProviderInfo,
 	type InquiryReplyDraft,
 	type MonthlyBriefingDraft,
 	type StatementAuditDraft,
@@ -18,14 +19,16 @@ import {
 import {
 	addDays,
 	addMonths,
+	daysInclusive,
 	formatDate,
 	formatMonth,
 	localMinute,
+	overlapDays,
 	today,
 	type IsoMonth
 } from '../../dates';
 import { leaseTenantName } from '../../domain/addressee';
-import { benchmarkSource } from '../../domain/cost-benchmark';
+import { benchmarkGroups, benchmarkSource } from '../../domain/cost-benchmark';
 import {
 	balanceLabel,
 	changeLabel,
@@ -40,9 +43,9 @@ import type { SessionUser } from '../auth';
 import { contraAccountLabel, listContraAccounts } from '../bank/contra-accounts';
 import { countUnmatched, getTransaction } from '../bank/transactions';
 import { apiReadOnly, READ_ONLY_MESSAGE } from '../billing';
-import { loadCostBenchmark } from '../cost-benchmark';
 import type { Database } from '../db';
 import {
+	costCategories,
 	costItems,
 	expenseCategories,
 	operatingCostStatements as statements,
@@ -50,6 +53,7 @@ import {
 	statementInquiries as inquiries,
 	statementInquiryMessages as inquiryMessages,
 	statementResults as results,
+	units,
 	type ExpenseCategory,
 	type OtherBookingKind
 } from '../db/schema';
@@ -73,13 +77,20 @@ import {
 	currentPeriod,
 	effectiveRole,
 	hasConsent,
+	privacyUrl,
 	providerLookup,
 	returnQuestion,
 	returnToBudget,
 	takeFromBudget,
 	takeQuestion
 } from './index';
-import { complete, MAX_ANSWER_TOKENS, type Completion, type CompletionRequest } from './providers';
+import {
+	complete,
+	MAX_ANSWER_TOKENS,
+	providerDisplay,
+	type Completion,
+	type CompletionRequest
+} from './providers';
 
 export type {
 	AuditFindingSeverity,
@@ -104,7 +115,14 @@ export type DraftRequest =
 
 export type DraftResult =
 	| { ok: true; draft: DraftPayload; used: number; limit: number | null }
-	| { ok: false; status: number; error: string; consentNeeded?: boolean };
+	| {
+			ok: false;
+			status: number;
+			error: string;
+			consentNeeded?: boolean;
+			provider?: DraftProviderInfo;
+			privacyUrl?: string;
+	  };
 
 const MAX_ID_LENGTH = 128;
 const MAX_REPLY_LENGTH = 2000;
@@ -290,7 +308,7 @@ type PreparedPrompt = {
 type PrepareOutcome =
 	{ ok: true; prompt: PreparedPrompt } | { ok: false; status: number; error: string };
 
-/** Selects whole statute paragraphs up to maxChars so governing clauses are never cut mid-sentence. */
+/** Selects whole statute paragraphs (or lines for single-block lists like § 2 BetrKV) up to maxChars. */
 export function selectLawParagraphs(text: string, maxChars = MAX_LAW_EXCERPT_LENGTH): string {
 	if (text.length <= maxChars) return text;
 	const paragraphs = text
@@ -301,7 +319,24 @@ export function selectLawParagraphs(text: string, maxChars = MAX_LAW_EXCERPT_LEN
 	let length = 0;
 	for (const paragraph of paragraphs) {
 		const nextLength = length + (picked.length ? 2 : 0) + paragraph.length;
-		if (nextLength > maxChars) break;
+		if (nextLength > maxChars) {
+			if (picked.length === 0) {
+				const lines = paragraph
+					.split('\n')
+					.map((line) => line.trim())
+					.filter(Boolean);
+				const pickedLines: string[] = [];
+				let lineLength = 0;
+				for (const line of lines) {
+					const nextLineLength = lineLength + (pickedLines.length ? 1 : 0) + line.length;
+					if (nextLineLength > maxChars) break;
+					pickedLines.push(line);
+					lineLength = nextLineLength;
+				}
+				return pickedLines.join('\n');
+			}
+			break;
+		}
 		picked.push(paragraph);
 		length = nextLength;
 	}
@@ -491,25 +526,66 @@ async function prepareStatementAudit(
 
 	const { view, hints, unbilled, checks } = review;
 	const { statement, result, property } = view;
-	const benchmarkYear = Number(statement.periodStart.slice(0, 4));
-	const benchmark = await loadCostBenchmark(db, user.accountId, {
-		year: benchmarkYear,
-		propertyId: property.id,
-		currentYear: Number(review.today.slice(0, 4))
-	});
+	const [propertyUnits, propertyItems] = await Promise.all([
+		db
+			.select({ kind: units.kind, floorArea: units.floorArea })
+			.from(units)
+			.where(and(eq(units.accountId, user.accountId), eq(units.propertyId, property.id))),
+		db
+			.select({
+				betrkvItem: costCategories.betrkvItem,
+				amount: costItems.amount,
+				periodStart: costItems.periodStart,
+				periodEnd: costItems.periodEnd
+			})
+			.from(costItems)
+			.innerJoin(costCategories, eq(costCategories.id, costItems.categoryId))
+			.where(
+				and(
+					eq(costItems.accountId, user.accountId),
+					eq(costItems.propertyId, property.id),
+					eq(costItems.allocable, true),
+					eq(costCategories.allocable, true),
+					isNotNull(costCategories.betrkvItem)
+				)
+			)
+	]);
 
-	const benchmarkDeviations = benchmark.rows
-		.filter((row) => row.amount > 0 && row.perSqm !== null)
-		.map((row) => {
-			const actual = Math.round(row.perSqm!);
-			const deviationPercent = Math.round(((actual - row.reference) / row.reference) * 100);
-			return {
-				group: row.label,
+	// Mirror domain/cost-benchmark.ts: omit per-m² figures when any non-parking unit lacks area.
+	const hasIncompleteArea = propertyUnits.some(
+		(unit) => !unit.floorArea && unit.kind !== 'parking'
+	);
+	const houseArea = hasIncompleteArea
+		? 0
+		: propertyUnits.reduce((sum, unit) => sum + (unit.floorArea ?? 0), 0);
+	const periodRange = { start: statement.periodStart, end: statement.periodEnd };
+	const byBetrkvItem = new Map<number, number>();
+	for (const item of propertyItems) {
+		if (item.betrkvItem === null) continue;
+		const overlap = overlapDays({ start: item.periodStart, end: item.periodEnd }, periodRange);
+		if (overlap === 0) continue;
+		const share = Math.round(
+			(item.amount * overlap) / daysInclusive(item.periodStart, item.periodEnd)
+		);
+		byBetrkvItem.set(item.betrkvItem, (byBetrkvItem.get(item.betrkvItem) ?? 0) + share);
+	}
+	const months = (result.property.period.days * 12) / 365;
+	const benchmarkDeviations = benchmarkGroups.flatMap((group) => {
+		// Grundsteuer depends on the municipal Hebesatz; never flag it against the national average.
+		if (group.key === 'propertyTax' || houseArea <= 0 || months <= 0) return [];
+		const amount = group.items.reduce((sum, item) => sum + (byBetrkvItem.get(item) ?? 0), 0);
+		if (amount <= 0) return [];
+		const actual = Math.round(amount / houseArea / months);
+		const deviationPercent = Math.round(((actual - group.reference) / group.reference) * 100);
+		return [
+			{
+				group: group.label,
 				actualPerSqmMonth: formatCents(actual),
-				referencePerSqmMonth: formatCents(row.reference),
+				referencePerSqmMonth: formatCents(group.reference),
 				deviationPercent
-			};
-		});
+			}
+		];
+	});
 
 	const incompleteRecipients = result.leases
 		.filter((lease) => view.recipients[lease.leaseId]?.reviewReason)
@@ -517,6 +593,8 @@ async function prepareStatementAudit(
 			units: lease.units.map((unit) => unit.name).join(' + '),
 			reason: view.recipients[lease.leaseId].reviewReason
 		}));
+
+	const orderedHints = [...hints].sort((a, b) => Number(b.blocking) - Number(a.blocking));
 
 	const payload = {
 		property: property.name,
@@ -542,14 +620,14 @@ async function prepareStatementAudit(
 		checks: checks
 			? {
 					periodNotEnded: Boolean(checks.periodEnd),
-					missingReceipts: checks.missing,
+					missingReceiptsCount: checks.missing.length,
 					unbilledGroupsCount: checks.unbilled,
 					emptyCredit: checks.emptyCredit,
 					addressReviewCount: checks.addresses.length,
 					manualPayments: checks.payments
 				}
 			: null,
-		hints: hints.slice(0, 20).map((hint) => ({
+		hints: orderedHints.slice(0, 20).map((hint) => ({
 			code: hint.code,
 			blocking: hint.blocking,
 			dismissed: hint.dismissed,
@@ -571,7 +649,7 @@ async function prepareStatementAudit(
 			: null,
 		benchmark: {
 			source: `${benchmarkSource.name} (${benchmarkSource.year})`,
-			missingFloorArea: benchmark.withoutArea.length > 0,
+			missingFloorArea: houseArea <= 0,
 			rows: benchmarkDeviations
 		},
 		unbilledPayments: unbilled.slice(0, 15).map((group) => ({
@@ -778,7 +856,7 @@ async function prepareBankMatch(
 				}
 				const reason = cleanText(raw.reason, 500);
 				if (!reason) return undefined;
-				const suggestionType = raw.suggestionType as BankMatchSuggestionType;
+				let suggestionType = raw.suggestionType as BankMatchSuggestionType;
 				let confidence: BankMatchConfidence =
 					typeof raw.confidence === 'string' &&
 					CONFIDENCES.has(raw.confidence as BankMatchConfidence)
@@ -834,6 +912,7 @@ async function prepareBankMatch(
 							: undefined;
 
 				let splits: BankMatchSplit[] | undefined;
+				let hasLeaseSplits = false;
 				if (Array.isArray(raw.splits)) {
 					const leaseSplits: BankMatchSplit[] = [];
 					const expenseSplits: BankMatchSplit[] = [];
@@ -877,33 +956,85 @@ async function prepareBankMatch(
 					const leaseSum = leaseSplits.reduce((sum, part) => sum + part.amountCents, 0);
 					const expenseParts = expenseSplits.slice(0, EXPENSE_SPLITS);
 					const expenseSum = expenseParts.reduce((sum, part) => sum + part.amountCents, 0);
-					if (leaseSplits.length === 2 && leaseSum === absAmount) {
+					if (
+						leaseSplits.length === 2 &&
+						leaseSplits[0].leaseId !== leaseSplits[1].leaseId &&
+						leaseSum === absAmount
+					) {
 						splits = leaseSplits;
+						hasLeaseSplits = true;
 					} else if (expenseParts.length > 0 && expenseSum < absAmount) {
 						splits = expenseParts;
 					}
 				}
 
-				if ((suggestionType === 'lease' && !leaseId) || (suggestionType === 'split' && !splits)) {
+				if (suggestionType === 'split' && !splits) {
+					confidence = 'low';
+					if ((isOutgoing || contraAccountId || category || costItemId) && !leaseId) {
+						suggestionType = 'expense';
+					}
+				} else if (suggestionType === 'lease' && !leaseId) {
 					confidence = 'low';
 				}
 
+				if (suggestionType === 'lease') {
+					return {
+						kind: 'bank_match',
+						suggestionType,
+						confidence,
+						reason,
+						...(leaseId ? { leaseId } : {}),
+						...(target ? { target } : {}),
+						...(rentPeriod ? { rentPeriod } : {})
+					};
+				}
+				if (suggestionType === 'expense') {
+					return {
+						kind: 'bank_match',
+						suggestionType,
+						confidence,
+						reason,
+						...(contraAccountId ? { contraAccountId } : {}),
+						...(category ? { category } : {}),
+						...(propertyId ? { propertyId } : {}),
+						...(costItemId ? { costItemId } : {})
+					};
+				}
+				if (suggestionType === 'other') {
+					return {
+						kind: 'bank_match',
+						suggestionType,
+						confidence,
+						reason,
+						...(contraAccountId ? { contraAccountId } : {}),
+						...(otherKind ? { otherKind } : {}),
+						...(propertyId ? { propertyId } : {})
+					};
+				}
+				if (hasLeaseSplits && splits) {
+					return {
+						kind: 'bank_match',
+						suggestionType,
+						confidence,
+						reason,
+						target: 'rent',
+						...(rentPeriod ? { rentPeriod } : {}),
+						splits
+					};
+				}
 				return {
 					kind: 'bank_match',
 					suggestionType,
 					confidence,
 					reason,
-					...(leaseId ? { leaseId } : {}),
-					...(target && (suggestionType === 'lease' || suggestionType === 'split')
-						? { target }
-						: {}),
 					...(contraAccountId ? { contraAccountId } : {}),
 					...(category ? { category } : {}),
 					...(propertyId ? { propertyId } : {}),
-					...(otherKind ? { otherKind } : {}),
 					...(costItemId ? { costItemId } : {}),
-					...(rentPeriod ? { rentPeriod } : {}),
-					...(splits ? { splits } : {})
+					...(splits ? { splits } : {}),
+					...(!splits && leaseId ? { leaseId } : {}),
+					...(!splits && target ? { target } : {}),
+					...(!splits && rentPeriod ? { rentPeriod } : {})
 				};
 			}
 		}
@@ -928,18 +1059,18 @@ async function prepareMonthlyBriefing(
 	]);
 
 	const leaseById = new Map(overview.leases.map((lease) => [lease.id, lease]));
-	const arrears = balances
-		.filter((balance) => balance.overdue > 0)
-		.slice(0, 15)
-		.map((balance) => {
-			const lease = leaseById.get(balance.leaseId);
-			return {
-				lease: lease ? leaseLabel(lease) : balance.leaseId,
-				tenants: lease ? leaseTenantName(lease.tenants).slice(0, 100) : '',
-				overdue: formatCents(balance.overdue),
-				openSince: balance.openSinceDate ? formatDate(balance.openSinceDate) : null
-			};
-		});
+	const overdueBalances = balances.filter(
+		(balance) => balance.overdue > 0 && !balance.instalmentReview
+	);
+	const arrears = overdueBalances.slice(0, 15).map((balance) => {
+		const lease = leaseById.get(balance.leaseId);
+		return {
+			lease: lease ? leaseLabel(lease) : balance.leaseId,
+			tenants: lease ? leaseTenantName(lease.tenants).slice(0, 100) : '',
+			overdue: formatCents(balance.overdue),
+			openSince: balance.openSinceDate ? formatDate(balance.openSinceDate) : null
+		};
+	});
 
 	// Respect role privacy: omit bank-transaction reminders and counts for viewers.
 	const reminders = overview.reminders
@@ -957,9 +1088,9 @@ async function prepareMonthlyBriefing(
 	const payload = {
 		month: formatMonth(month),
 		today: formatDate(date),
-		arrearsCount: balances.filter((balance) => balance.overdue > 0).length,
+		arrearsCount: overdueBalances.length,
 		arrearsTotal: formatCents(
-			balances.reduce((sum, balance) => sum + Math.max(0, balance.overdue), 0)
+			overdueBalances.reduce((sum, balance) => sum + Math.max(0, balance.overdue), 0)
 		),
 		arrears,
 		openTasksCount: tasks.open.length,
@@ -1064,7 +1195,6 @@ export async function createDraft(
 		return {
 			ok: false,
 			status: 403,
-			consentNeeded: true,
 			error:
 				configuredRole === 'help'
 					? 'Bitte erlaube dem Assistenten unter Einstellungen → Zugänge zuerst den Zugriff auf Kontodaten.'
@@ -1076,6 +1206,8 @@ export async function createDraft(
 			ok: false,
 			status: 403,
 			consentNeeded: true,
+			provider: providerDisplay(config.provider, config.apiBase),
+			privacyUrl: privacyUrl(),
 			error:
 				'Bitte stimme zuerst zu, dass die benötigten Angaben und Kontodaten an den KI-Anbieter übermittelt werden.'
 		};

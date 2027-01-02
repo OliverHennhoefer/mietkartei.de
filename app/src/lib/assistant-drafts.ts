@@ -75,9 +75,21 @@ export type DraftInput =
 	| { kind: 'bank_match'; transactionId: string }
 	| { kind: 'monthly_briefing'; month?: string };
 
+export type DraftProviderInfo = {
+	label: string;
+	company: string;
+	country: string;
+};
+
 export type DraftClientResult<T extends DraftPayload = DraftPayload> =
 	| { ok: true; draft: T; used: number; limit: number | null }
-	| { ok: false; error: string; consentNeeded?: boolean };
+	| {
+			ok: false;
+			error: string;
+			consentNeeded?: boolean;
+			provider?: DraftProviderInfo;
+			privacyUrl?: string;
+	  };
 
 /** Requests a single proactive draft or audit from the server endpoint without modifying data. */
 export async function requestDraft<T extends DraftPayload>(
@@ -96,13 +108,19 @@ export async function requestDraft<T extends DraftPayload>(
 			used?: number;
 			limit?: number | null;
 			error?: string;
+			message?: string;
 			consentNeeded?: boolean;
+			provider?: DraftProviderInfo;
+			privacyUrl?: string;
 		};
 		if (!response.ok || !body.ok || !body.draft) {
 			return {
 				ok: false,
-				error: body.error ?? 'Der KI-Vorschlag konnte gerade nicht erstellt werden.',
-				...(body.consentNeeded ? { consentNeeded: true } : {})
+				error:
+					body.error ?? body.message ?? 'Der KI-Vorschlag konnte gerade nicht erstellt werden.',
+				...(body.consentNeeded ? { consentNeeded: true } : {}),
+				...(body.provider ? { provider: body.provider } : {}),
+				...(body.privacyUrl ? { privacyUrl: body.privacyUrl } : {})
 			};
 		}
 		return {

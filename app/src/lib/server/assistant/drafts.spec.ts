@@ -11,10 +11,13 @@ import {
 	contraAccounts,
 	costItems,
 	expenses,
+	instalmentAgreements,
+	rentCharges,
 	statementInquiries,
 	statementInquiryMessages,
 	statementResults
 } from '../db/schema';
+import { listCategories } from '../operating-costs/categories';
 import {
 	createCorrection,
 	createStatement,
@@ -281,6 +284,8 @@ describe('draft helpers', () => {
 		expect(selectLawParagraphs(sample, 200)).toBe(sample);
 		expect(selectLawParagraphs(sample, firstTwo.length)).toBe(firstTwo);
 		expect(selectLawParagraphs(sample, 10)).toBe('');
+		const listLaw = 'Einleitung:\n1. Erster Punkt.\n2. Zweiter Punkt.\n3. Dritter Punkt.';
+		expect(selectLawParagraphs(listLaw, 30)).toBe('Einleitung:\n1. Erster Punkt.');
 	});
 
 	it('returns false from draftsEnabled in demo mode when no provider or own key exists', async () => {
@@ -308,12 +313,30 @@ describe('draft helpers', () => {
 		});
 
 		const errFetch = vi.fn(async () =>
-			Response.json({ error: 'Zustimmung fehlt', consentNeeded: true }, { status: 403 })
+			Response.json(
+				{
+					error: 'Zustimmung fehlt',
+					consentNeeded: true,
+					provider: { label: 'OpenAI', company: 'OpenAI, L.L.C.', country: 'USA' },
+					privacyUrl: 'https://mietkartei.de/datenschutz/#chat-assistent'
+				},
+				{ status: 403 }
+			)
 		) as unknown as typeof fetch;
 		expect(await requestDraft({ kind: 'statement_audit', statementId: 's1' }, errFetch)).toEqual({
 			ok: false,
 			error: 'Zustimmung fehlt',
-			consentNeeded: true
+			consentNeeded: true,
+			provider: { label: 'OpenAI', company: 'OpenAI, L.L.C.', country: 'USA' },
+			privacyUrl: 'https://mietkartei.de/datenschutz/#chat-assistent'
+		});
+
+		const msgFetch = vi.fn(async () =>
+			Response.json({ message: 'Bitte warte eine Minute.' }, { status: 429 })
+		) as unknown as typeof fetch;
+		expect(await requestDraft({ kind: 'statement_audit', statementId: 's1' }, msgFetch)).toEqual({
+			ok: false,
+			error: 'Bitte warte eine Minute.'
 		});
 
 		const throwFetch = vi.fn(async () => {
@@ -381,16 +404,29 @@ describe('createDraft guards and quota accounting', () => {
 		).toMatchObject({ ok: false, status: 404 });
 
 		env.ASSISTANT_API_KEY = 'key';
-		// assistantRole is still 'help'
-		expect(
-			await createDraft(db, ownerA, { kind: 'monthly_briefing', month: '2026-03' })
-		).toMatchObject({ ok: false, status: 403, consentNeeded: true });
+		// assistantRole is still 'help' — inline user consent cannot grant account data access.
+		const roleMissing = await createDraft(db, ownerA, {
+			kind: 'monthly_briefing',
+			month: '2026-03'
+		});
+		expect(roleMissing).toMatchObject({ ok: false, status: 403 });
+		expect((roleMissing as { consentNeeded?: boolean }).consentNeeded).toBeUndefined();
 
 		// Enable role, missing user chat consent
 		await setAssistantRole(db, contextA, 'read');
 		expect(
 			await createDraft(db, ownerA, { kind: 'monthly_briefing', month: '2026-03' })
-		).toMatchObject({ ok: false, status: 403, consentNeeded: true });
+		).toMatchObject({
+			ok: false,
+			status: 403,
+			consentNeeded: true,
+			provider: {
+				label: 'OpenAI (ChatGPT)',
+				company: expect.any(String),
+				country: expect.any(String)
+			},
+			privacyUrl: expect.stringContaining('datenschutz')
+		});
 
 		// Unreadable own key returns 502 instead of falling back.
 		env.ASSISTANT_KEY_SECRET = 'secret-one-12345678901234567890';
@@ -678,7 +714,12 @@ describe('createDraft workflows', () => {
 			{ sender: 'landlord', body: earlierAnswer },
 			{ sender: 'tenant', body: latestQuestion }
 		]);
-		expect(legalBasis).toContainEqual(expect.objectContaining({ citation: '§ 2 BetrKV' }));
+		expect(legalBasis).toContainEqual(
+			expect.objectContaining({
+				citation: '§ 2 BetrKV',
+				text: expect.stringMatching(/\S/)
+			})
+		);
 		const [saved] = await db
 			.select()
 			.from(statementInquiries)
@@ -844,7 +885,6 @@ describe('createDraft workflows', () => {
 				reason: 'Name und Betrag passen.',
 				leaseId,
 				target: 'deposit',
-				category: 'operating_costs',
 				rentPeriod: '2026-03'
 			},
 			used: 1,
@@ -857,13 +897,13 @@ describe('createDraft workflows', () => {
 		expect(sentBankPrompt).toContain('"openCostItems":[]');
 		expect(sentBankPrompt).toContain('"tenants":');
 
-		// Valid 2-lease split summing exactly to absAmount is preserved.
+		// Valid 2-lease split summing exactly to absAmount is preserved and never uses target='deposit'.
 		const twoLeaseSplit = fakeSend(
 			JSON.stringify({
 				suggestionType: 'split',
 				confidence: 'high',
 				reason: 'Zwei Wohnungen zusammen überwiesen.',
-				target: 'rent',
+				target: 'deposit',
 				splits: [
 					{ leaseId, amountCents: 50000 },
 					{ leaseId: lease2, amountCents: 45000 }
@@ -892,6 +932,34 @@ describe('createDraft workflows', () => {
 			},
 			used: 2,
 			limit: 50
+		});
+
+		// Duplicate leaseId split is rejected with low confidence.
+		const duplicateLeaseSplit = fakeSend(
+			JSON.stringify({
+				suggestionType: 'split',
+				confidence: 'high',
+				reason: 'Doppelter Vertrag.',
+				splits: [
+					{ leaseId, amountCents: 50000 },
+					{ leaseId, amountCents: 45000 }
+				]
+			})
+		);
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{ kind: 'bank_match', transactionId: txA.txId },
+				{ send: duplicateLeaseSplit }
+			)
+		).toMatchObject({
+			ok: true,
+			draft: {
+				kind: 'bank_match',
+				suggestionType: 'split',
+				confidence: 'low'
+			}
 		});
 
 		// suggestionType 'other' accepts private contra account and rejects expense contra account.
@@ -943,7 +1011,7 @@ describe('createDraft workflows', () => {
 				confidence: 'medium',
 				reason: 'Falsche Kontoart.'
 			},
-			used: 4,
+			used: 5,
 			limit: 50
 		});
 
@@ -971,7 +1039,7 @@ describe('createDraft workflows', () => {
 				confidence: 'low',
 				reason: 'Vermutung.'
 			},
-			used: 5,
+			used: 6,
 			limit: 50
 		});
 
@@ -1339,20 +1407,51 @@ describe('createDraft workflows', () => {
 				confidence: 'low',
 				contraAccountId: expenseContra,
 				propertyId,
-				costItemId: itemOut,
-				otherKind: 'private',
-				splits: [{ contraAccountId: expenseContra, category: 'maintenance', amountCents: 4000 }]
+				costItemId: itemOut
 			}
 		});
-		expect(
-			(outMatch as { ok: true; draft: Record<string, unknown> }).draft.rentPeriod
-		).toBeUndefined();
+		const outDraft = (outMatch as { ok: true; draft: Record<string, unknown> }).draft;
+		expect(outDraft.rentPeriod).toBeUndefined();
+		expect(outDraft.otherKind).toBeUndefined();
+		expect(outDraft.splits).toBeUndefined();
 		const outPrompt = outMatchSend.mock.calls[0][0].messages[0].content;
 		expect(outPrompt).toContain('[IBAN]');
 		expect(outPrompt).not.toContain('DE89 3704 0044 0532 0130 00');
 		expect(outPrompt).not.toContain('"tenants":');
 
-		// Mismatched propertyId strips costItemId; expense split summing >= absAmount is dropped and lowers split confidence.
+		// Valid outgoing expense split preserves splits under suggestionType 'split'.
+		const validExpenseSplit = await createDraft(
+			db,
+			ownerA,
+			{ kind: 'bank_match', transactionId: txOut.txId },
+			{
+				send: fakeSend(
+					JSON.stringify({
+						suggestionType: 'split',
+						confidence: 'medium',
+						reason: 'Teilbetrag auf Wartung.',
+						contraAccountId: expenseContra,
+						propertyId,
+						costItemId: itemOut,
+						splits: [{ contraAccountId: expenseContra, category: 'maintenance', amountCents: 4000 }]
+					})
+				)
+			}
+		);
+		expect(validExpenseSplit).toMatchObject({
+			ok: true,
+			draft: {
+				kind: 'bank_match',
+				suggestionType: 'split',
+				confidence: 'medium',
+				contraAccountId: expenseContra,
+				propertyId,
+				costItemId: itemOut,
+				splits: [{ contraAccountId: expenseContra, category: 'maintenance', amountCents: 4000 }]
+			}
+		});
+
+		// Mismatched propertyId strips costItemId; stripped outgoing split downgrades to 'expense' with low confidence.
 		const mismatchedOut = await createDraft(
 			db,
 			ownerA,
@@ -1374,12 +1473,12 @@ describe('createDraft workflows', () => {
 			ok: true,
 			draft: {
 				kind: 'bank_match',
-				suggestionType: 'split',
+				suggestionType: 'expense',
 				confidence: 'low',
 				reason: 'Zu hohe Aufteilung.',
 				propertyId: otherPropertyId
 			},
-			used: 3,
+			used: 4,
 			limit: 50
 		});
 		expect(
@@ -1433,5 +1532,119 @@ describe('createDraft workflows', () => {
 				{ send: fakeSend(JSON.stringify({ headline: 'Ohne Liste', summary: 'Text' })) }
 			)
 		).toMatchObject({ ok: false, status: 502 });
+	});
+
+	it('scales statement audit benchmarks by period days, excludes Grundsteuer, hides receipt UUIDs, and puts blocking hints first', async () => {
+		await enableDrafts(ownerA);
+		const { propertyId, unitId } = await seedUnit(db, 'a', { floorArea: 100 });
+		await seedLease(db, 'a', unitId, {
+			startDate: '2025-01-01',
+			operatingCostPrepayment: 15000
+		});
+		const taxItemId = await seedCostItem(db, 'a', propertyId, {
+			periodStart: '2025-01-01',
+			periodEnd: '2025-06-30',
+			amount: 30000
+		});
+		const categories = await listCategories(db, 'a');
+		const water = categories.find((row) => row.betrkvItem === 2 && row.allocationKeyId);
+		expect(water).toBeDefined();
+		const waterItemId = await seedCostItem(db, 'a', propertyId, {
+			categoryId: water!.id,
+			allocationKeyId: water!.allocationKeyId!,
+			description: 'Wasser',
+			periodStart: '2025-01-01',
+			periodEnd: '2025-06-30',
+			amount: 18000
+		});
+		const created = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-06-30'
+		});
+		if (!created.ok) throw new Error(created.message);
+
+		const send = fakeSend(JSON.stringify({ summary: 'Kurzprüfung.', findings: [] }));
+		expect(
+			await createDraft(db, ownerA, { kind: 'statement_audit', statementId: created.id }, { send })
+		).toMatchObject({ ok: true });
+		const rawPrompt = send.mock.calls[0][0].messages[0].content;
+		expect(rawPrompt).not.toContain(taxItemId);
+		expect(rawPrompt).not.toContain(waterItemId);
+		const auditPayload = JSON.parse(rawPrompt.split('\n')[1]) as {
+			checks: { missingReceiptsCount: number };
+			hints: { blocking: boolean }[];
+			benchmark: {
+				missingFloorArea: boolean;
+				rows: { group: string; actualPerSqmMonth: string }[];
+			};
+		};
+		expect(auditPayload.checks.missingReceiptsCount).toBe(2);
+		expect(auditPayload.benchmark.missingFloorArea).toBe(false);
+		expect(auditPayload.benchmark.rows.map((row) => row.group)).not.toContain('Grundsteuer');
+		// 180 EUR / 100 m² / ((181 * 12) / 365) months ≈ 0,30 € per m² and month (not 0,15 €).
+		expect(auditPayload.benchmark.rows).toContainEqual(
+			expect.objectContaining({ group: 'Wasser und Abwasser', actualPerSqmMonth: '0,30\u00a0€' })
+		);
+		const firstNonBlocking = auditPayload.hints.findIndex((hint) => !hint.blocking);
+		if (firstNonBlocking !== -1) {
+			expect(auditPayload.hints.slice(firstNonBlocking).every((hint) => !hint.blocking)).toBe(true);
+		}
+	});
+
+	it('excludes instalmentReview balances from monthly briefing arrears totals', async () => {
+		await enableDrafts(ownerA);
+		const { unitId } = await seedUnit(db, 'a');
+		const leaseId = await seedLease(db, 'a', unitId, {
+			startDate: '2026-01-01',
+			baseRent: 90000
+		});
+		const briefingSend = fakeSend(
+			JSON.stringify({ headline: 'Überblick', summary: 'Alles geprüft.', priorities: [] })
+		);
+		await createDraft(
+			db,
+			ownerA,
+			{ kind: 'monthly_briefing', month: '2026-03' },
+			{ send: briefingSend }
+		);
+		const [charge] = await db.select().from(rentCharges).where(eq(rentCharges.leaseId, leaseId));
+		expect(charge).toBeDefined();
+		await db.insert(instalmentAgreements).values({
+			accountId: 'a',
+			leaseId,
+			chargeId: charge.id,
+			rentMonth: charge.period,
+			chargeDueDate: charge.dueDate!,
+			chargeAmount: charge.amount,
+			designatedAtStart: 100,
+			amount: charge.amount,
+			startDate: '2026-02-01',
+			terms: [
+				{ dueDate: '2026-02-15', amount: 40000 },
+				{ dueDate: '2026-04-15', amount: charge.amount - 40000 }
+			]
+		});
+		const reviewSend = fakeSend(
+			JSON.stringify({ headline: 'Überblick', summary: 'Ratenprüfung offen.', priorities: [] })
+		);
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{ kind: 'monthly_briefing', month: '2026-03' },
+				{ send: reviewSend }
+			)
+		).toMatchObject({ ok: true });
+		const before = JSON.parse(briefingSend.mock.calls[0][0].messages[0].content.split('\n')[1]) as {
+			arrearsCount: number;
+		};
+		const after = JSON.parse(reviewSend.mock.calls[0][0].messages[0].content.split('\n')[1]) as {
+			arrearsCount: number;
+			arrearsTotal: string;
+		};
+		expect(before.arrearsCount).toBe(1);
+		expect(after.arrearsCount).toBe(0);
+		expect(after.arrearsTotal).toBe('0,00\u00a0€');
 	});
 });

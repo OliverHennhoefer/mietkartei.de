@@ -55,7 +55,7 @@ Sobald der Hilfe-Assistent unter **Einstellungen → Zugänge** als **Leser** od
 - **Bankumsätze – Mit KI vorschlagen:** Bei offenen Umsätzen schlägt mietkartei einen passenden Mietvertrag, ein Gegenkonto, eine Ausgabe, eine sonstige Buchung oder eine Aufteilung vor. Vorgeschlagene IDs werden serverseitig gegen deine Kontodaten geprüft; erst mit **Übernehmen** füllt mietkartei die Formularfelder vor, und gebucht wird erst mit deinem Klick.
 - **Aufgaben – Mit KI zusammenfassen:** Eine einklappbare Karte (**Monatsübersicht (KI)**) fasst für den aktuellen Monat Rückstände, offene Aufgaben, Fristen der nächsten 30 Tage und (außer bei Lesezugriff) die Zahl offener Bankumsätze mit sicheren Direktlinks zusammen.
 
-Personen mit **Lesezugriff** können weder Antwortentwürfe noch Bankvorschläge anfordern und sehen in der Monatsübersicht keine Bankumsätze. Bei abgelaufener Testphase bleiben die Vorschläge gesperrt. Fehlt nur deine persönliche Zustimmung, kannst du sie direkt am jeweiligen Vorschlag mit einem Klick erteilen. Fehlgeschlagene, abgeschnittene oder ungültige Anfragen werden nicht auf dein Monatskontingent angerechnet.
+Personen mit **Lesezugriff** können weder Antwortentwürfe noch Bankvorschläge anfordern und sehen in der Monatsübersicht keine Bankumsätze. Bei abgelaufener Testphase bleiben die Vorschläge gesperrt. Fehlt nur deine persönliche Zustimmung, kannst du sie direkt am jeweiligen Vorschlag mit einem Haken erteilen. Fehlgeschlagene, abgeschnittene oder ungültige Anfragen werden nicht auf dein Monatskontingent angerechnet.
 
 ## claude.ai, Claude-App und ChatGPT
 

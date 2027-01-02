@@ -6,6 +6,7 @@
 	import {
 		requestDraft,
 		type AuditFindingSeverity,
+		type DraftProviderInfo,
 		type StatementAuditDraft
 	} from '#lib/assistant-drafts.ts';
 
@@ -15,6 +16,8 @@
 	let loading = $state(false);
 	let errorMessage = $state('');
 	let consentNeeded = $state(false);
+	let consentProvider = $state<DraftProviderInfo | undefined>();
+	let consentPrivacyUrl = $state<string | undefined>();
 	let audit = $state<StatementAuditDraft | null>(null);
 
 	const severityLabels: Record<AuditFindingSeverity, string> = {
@@ -33,6 +36,8 @@
 		loading = true;
 		errorMessage = '';
 		consentNeeded = false;
+		consentProvider = undefined;
+		consentPrivacyUrl = undefined;
 		const currentId = statementId;
 		const result = await requestDraft<StatementAuditDraft>({
 			kind: 'statement_audit',
@@ -43,6 +48,8 @@
 		if (!result.ok) {
 			errorMessage = result.error;
 			consentNeeded = Boolean(result.consentNeeded) && !afterConsent;
+			consentProvider = result.provider;
+			consentPrivacyUrl = result.privacyUrl;
 			return;
 		}
 		if (result.draft.kind === 'statement_audit') {
@@ -70,7 +77,11 @@
 		<p class="error small" role="alert">{errorMessage}</p>
 	{/if}
 	{#if consentNeeded}
-		<AssistantDraftConsent onconsented={() => runAudit(true)} />
+		<AssistantDraftConsent
+			provider={consentProvider}
+			privacyUrl={consentPrivacyUrl}
+			onconsented={() => runAudit(true)}
+		/>
 	{/if}
 
 	{#if audit}

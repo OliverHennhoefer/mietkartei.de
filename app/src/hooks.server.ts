@@ -81,11 +81,13 @@ const authPrefixes = [
  */
 function limitBucket(
 	pathname: string
-): 'auth' | 'portal' | 'appointment' | 'assistant' | 'extract' | null {
-	if (pathname === '/assistent/auslesen') return 'extract';
+): 'auth' | 'portal' | 'appointment' | 'assistant' | 'draft' | 'extract' | null {
+	const normalized = pathname.replace(/\/$/, '');
+	if (normalized === '/assistent/auslesen') return 'extract';
+	if (normalized === '/assistent/entwurf') return 'draft';
 	if (pathname.startsWith('/mieterportal/')) return 'portal';
 	if (pathname.startsWith('/termin/')) return 'appointment';
-	if (pathname === '/assistent' || pathname === '/assistent/aktion') return 'assistant';
+	if (normalized === '/assistent' || normalized === '/assistent/aktion') return 'assistant';
 	return isAuthPath(pathname) ? 'auth' : null;
 }
 
@@ -180,11 +182,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (bucket) {
 		const limiter = await getAuthLimiter();
 		const key =
-			(bucket === 'assistant' || bucket === 'extract') && event.locals.user
+			(bucket === 'assistant' || bucket === 'draft' || bucket === 'extract') && event.locals.user
 				? `${bucket}:${event.locals.user.accountId}:${event.locals.user.id}`
 				: `${bucket}:${event.getClientAddress()}`;
 		if (!(await limiter.limit(key))) {
-			if (bucket === 'extract' || bucket === 'assistant') {
+			if (bucket === 'extract' || bucket === 'assistant' || bucket === 'draft') {
 				return new Response(
 					JSON.stringify({
 						ok: false,
@@ -200,16 +202,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 				console.info('[appointment_booking] rejected', 'rate_limit');
 			}
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
-		}
-	}
-	if (
-		event.request.method === 'POST' &&
-		event.url.pathname.replace(/\/$/, '') === '/assistent/entwurf' &&
-		event.locals.user
-	) {
-		const limiter = await getAuthLimiter();
-		if (!(await limiter.limit(`draft:${event.locals.user.accountId}:${event.locals.user.id}`))) {
-			error(429, 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}
 	// With BILLING_REQUIRED, an account without subscription after the trial may only read.

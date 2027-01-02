@@ -5,7 +5,8 @@
 	import {
 		requestDraft,
 		type BankMatchConfidence,
-		type BankMatchDraft
+		type BankMatchDraft,
+		type DraftProviderInfo
 	} from '#lib/assistant-drafts.ts';
 	import { EXPENSE_SPLITS } from '#lib/expense-splits.ts';
 	import { formatCentsPlain } from '#lib/money.ts';
@@ -25,6 +26,8 @@
 	let loading = $state(false);
 	let errorMessage = $state('');
 	let consentNeeded = $state(false);
+	let consentProvider = $state<DraftProviderInfo | undefined>();
+	let consentPrivacyUrl = $state<string | undefined>();
 	let suggestion = $state<BankMatchDraft | null>(null);
 	let applied = $state(false);
 	let missingCostItemNotice = $state(false);
@@ -69,11 +72,14 @@
 		const hasExpenseSplit = Boolean(
 			draft.splits?.some((part) => part.contraAccountId || part.category)
 		);
+		const hasLeaseTarget = Boolean(draft.splits?.some((part) => part.leaseId) || draft.leaseId);
+		const hasExpenseTarget = Boolean(draft.contraAccountId || draft.category || draft.costItemId);
 		const mode: 'rent' | 'expense' | 'other' =
 			draft.suggestionType === 'other'
 				? 'other'
 				: draft.suggestionType === 'expense' ||
-					  (draft.suggestionType === 'split' && hasExpenseSplit)
+					  (draft.suggestionType === 'split' &&
+							(hasExpenseSplit || (!hasLeaseTarget && hasExpenseTarget)))
 					? 'expense'
 					: 'rent';
 
@@ -108,6 +114,8 @@
 		} else if (mode === 'expense') {
 			setSelect(form, 'contraAccountId', '');
 			setSelect(form, 'category', '');
+			setSelect(form, 'scope', '');
+			setSelect(form, 'serviceProviderId', '');
 			setSelect(form, 'costItemId', '');
 			for (let slot = 1; slot <= EXPENSE_SPLITS; slot++) {
 				setSelect(form, `split${slot}Target`, '');
@@ -158,6 +166,8 @@
 		loading = true;
 		errorMessage = '';
 		consentNeeded = false;
+		consentProvider = undefined;
+		consentPrivacyUrl = undefined;
 		applied = false;
 		missingCostItemNotice = false;
 		const currentId = transactionId;
@@ -170,6 +180,8 @@
 		if (!result.ok) {
 			errorMessage = result.error;
 			consentNeeded = Boolean(result.consentNeeded) && !afterConsent;
+			consentProvider = result.provider;
+			consentPrivacyUrl = result.privacyUrl;
 			return;
 		}
 		if (result.draft.kind === 'bank_match') {
@@ -193,7 +205,11 @@
 		<p class="error small" role="alert">{errorMessage}</p>
 	{/if}
 	{#if consentNeeded}
-		<AssistantDraftConsent onconsented={() => suggest(true)} />
+		<AssistantDraftConsent
+			provider={consentProvider}
+			privacyUrl={consentPrivacyUrl}
+			onconsented={() => suggest(true)}
+		/>
 	{/if}
 	{#if suggestion}
 		<div class="suggestion" role="status">

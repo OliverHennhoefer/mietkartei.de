@@ -345,7 +345,7 @@ describe('handle', () => {
 		expect((await send('/api/jobs', { method: 'POST' })).resolved).toBe(true);
 	});
 
-	it('rate-limits POST /assistent/entwurf per account and user', async () => {
+	it('rate-limits POST /assistent/entwurf per account and user with JSON 429 and no-store', async () => {
 		const { token: tokenA } = await createSession(db, 'user-a');
 		const { token: tokenB } = await createSession(db, 'user-b');
 		const cookiesA = new Map([['session', tokenA]]);
@@ -357,11 +357,18 @@ describe('handle', () => {
 			});
 			expect(resolved).toBe(true);
 		}
-		const limited = await send('/assistent/entwurf', {
-			method: 'POST',
-			cookies: cookiesA
+		const limited = (
+			await send('/assistent/entwurf', {
+				method: 'POST',
+				cookies: cookiesA
+			})
+		).result as { data: Response };
+		expect(limited.data.status).toBe(429);
+		expect(limited.data.headers.get('cache-control')).toBe('no-store');
+		expect(await limited.data.json()).toMatchObject({
+			ok: false,
+			error: expect.stringContaining('KI-Anfragen')
 		});
-		expect(limited.result).toMatchObject({ error: 429 });
 		expect((await send('/assistent/entwurf', { method: 'POST', cookies: cookiesB })).resolved).toBe(
 			true
 		);

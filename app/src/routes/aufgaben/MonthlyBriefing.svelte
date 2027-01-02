@@ -2,7 +2,11 @@
 	import AssistantDraftConsent from '#lib/components/AssistantDraftConsent.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatMonth } from '#lib/dates.ts';
-	import { requestDraft, type MonthlyBriefingDraft } from '#lib/assistant-drafts.ts';
+	import {
+		requestDraft,
+		type DraftProviderInfo,
+		type MonthlyBriefingDraft
+	} from '#lib/assistant-drafts.ts';
 
 	// Collapsible human-in-the-loop AI monthly landlord briefing on /aufgaben.
 	let { month }: { month: string } = $props();
@@ -10,6 +14,8 @@
 	let loading = $state(false);
 	let errorMessage = $state('');
 	let consentNeeded = $state(false);
+	let consentProvider = $state<DraftProviderInfo | undefined>();
+	let consentPrivacyUrl = $state<string | undefined>();
 	let briefing = $state<MonthlyBriefingDraft | null>(null);
 
 	async function loadBriefing(afterConsent = false) {
@@ -17,6 +23,8 @@
 		loading = true;
 		errorMessage = '';
 		consentNeeded = false;
+		consentProvider = undefined;
+		consentPrivacyUrl = undefined;
 		const requestedMonth = month;
 		const result = await requestDraft<MonthlyBriefingDraft>({
 			kind: 'monthly_briefing',
@@ -26,6 +34,8 @@
 		if (!result.ok) {
 			errorMessage = result.error;
 			consentNeeded = Boolean(result.consentNeeded) && !afterConsent;
+			consentProvider = result.provider;
+			consentPrivacyUrl = result.privacyUrl;
 			return;
 		}
 		if (result.draft.kind === 'monthly_briefing') {
@@ -62,7 +72,11 @@
 			<p class="error small" role="alert">{errorMessage}</p>
 		{/if}
 		{#if consentNeeded}
-			<AssistantDraftConsent onconsented={() => loadBriefing(true)} />
+			<AssistantDraftConsent
+				provider={consentProvider}
+				privacyUrl={consentPrivacyUrl}
+				onconsented={() => loadBriefing(true)}
+			/>
 		{/if}
 		{#if briefing}
 			<div class="result" role="status">

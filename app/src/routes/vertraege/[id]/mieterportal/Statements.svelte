@@ -7,7 +7,11 @@
 	import Field from '#lib/components/Field.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
-	import { requestDraft, type InquiryReplyDraft } from '#lib/assistant-drafts.ts';
+	import {
+		requestDraft,
+		type DraftProviderInfo,
+		type InquiryReplyDraft
+	} from '#lib/assistant-drafts.ts';
 	import { formatDate, formatDateTime, today } from '#lib/dates.ts';
 	import { inquiryLabels, portalLinkStatus } from '#lib/domain/tenant-portal.ts';
 	import { pluralize } from '#lib/format.ts';
@@ -38,6 +42,9 @@
 	let drafting = $state.raw<{ inquiryId: string } | null>(null);
 	let draftErrors = $state<Record<string, string>>({});
 	let draftConsentNeeded = $state<Record<string, boolean>>({});
+	let draftConsentMeta = $state<
+		Record<string, { provider?: DraftProviderInfo; privacyUrl?: string }>
+	>({});
 	let draftedIds = $state<Record<string, boolean>>({});
 	let pendingDrafts = $state<Record<string, string>>({});
 
@@ -47,6 +54,7 @@
 		drafting = request;
 		draftErrors = { ...draftErrors, [inquiryId]: '' };
 		draftConsentNeeded = { ...draftConsentNeeded, [inquiryId]: false };
+		draftConsentMeta = { ...draftConsentMeta, [inquiryId]: {} };
 		const leaseId = portal.lease.id;
 		const result = await requestDraft<InquiryReplyDraft>({
 			kind: 'inquiry_reply',
@@ -60,6 +68,10 @@
 			draftConsentNeeded = {
 				...draftConsentNeeded,
 				[inquiryId]: Boolean(result.consentNeeded) && !afterConsent
+			};
+			draftConsentMeta = {
+				...draftConsentMeta,
+				[inquiryId]: { provider: result.provider, privacyUrl: result.privacyUrl }
 			};
 			return;
 		}
@@ -90,6 +102,7 @@
 					delete replyTexts[inquiryId];
 					delete draftErrors[inquiryId];
 					delete draftConsentNeeded[inquiryId];
+					delete draftConsentMeta[inquiryId];
 					delete draftedIds[inquiryId];
 					delete pendingDrafts[inquiryId];
 				}
@@ -353,7 +366,11 @@
 							<p class="error small" role="alert">{draftErrors[entry.id]}</p>
 						{/if}
 						{#if draftConsentNeeded[entry.id]}
-							<AssistantDraftConsent onconsented={() => draftReply(entry.id, true)} />
+							<AssistantDraftConsent
+								provider={draftConsentMeta[entry.id]?.provider}
+								privacyUrl={draftConsentMeta[entry.id]?.privacyUrl}
+								onconsented={() => draftReply(entry.id, true)}
+							/>
 						{/if}
 						{#if pendingDrafts[entry.id]}
 							<div class="draft-preview" role="status">
