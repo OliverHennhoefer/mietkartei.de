@@ -1349,7 +1349,7 @@ describe('sendDueNotifications', () => {
 		expect(mails[0].text).toContain('Fehlerkonto');
 	});
 
-	it('does not mark email notices as delivered when outgoing mail is not configured', async () => {
+	it('skips unconfigured email channels without pausing them and sends once mail is configured', async () => {
 		await addChannel(
 			db,
 			contextA,
@@ -1365,15 +1365,17 @@ describe('sendDueNotifications', () => {
 		expect(log).not.toHaveBeenCalled();
 		expect(await db.select().from(outbox)).toHaveLength(0);
 		expect(await db.select().from(notificationStates)).toHaveLength(0);
+		expect(await db.select().from(notificationDeliveries)).toHaveLength(0);
 		const [user] = await db
 			.select({ checkedOn: users.notificationsCheckedOn })
 			.from(users)
 			.where(eq(users.id, 'user-a'));
 		expect(user.checkedOn).toBeNull();
 		const [channel] = await db.select().from(notificationChannels);
-		expect(channel).toMatchObject({
-			failures: 1,
-			lastError: 'Auf diesem Server ist kein E-Mail-Versand eingerichtet.'
-		});
+		expect(channel).toMatchObject({ failures: 0, lastError: null });
+
+		env.MAIL_TRANSPORT = 'outbox';
+		expect(await sendDueNotifications(db, morning('2026-11-02'))).toBe(1);
+		expect(await db.select().from(outbox)).toHaveLength(1);
 	});
 });

@@ -329,13 +329,22 @@
 	</p>
 {/if}
 {#if form && 'mailSaved' in form}
-	<Alert tone="success">
-		<p>
-			{form.mailSaved
-				? 'Die wöchentliche Übersicht ist eingeschaltet. Die erste kommt mit dem nächsten Lauf, spätestens in einer Stunde.'
-				: 'Die wöchentliche Übersicht ist ausgeschaltet.'}
-		</p>
-	</Alert>
+	{#if form.mailSaved && !data.mailConfigured && !data.demo}
+		<Alert tone="warning">
+			<p>
+				Die wöchentliche Übersicht ist gespeichert, kann aber erst verschickt werden, sobald auf
+				diesem Server ein E-Mail-Versand eingerichtet ist.
+			</p>
+		</Alert>
+	{:else}
+		<Alert tone="success">
+			<p>
+				{form.mailSaved
+					? 'Die wöchentliche Übersicht ist eingeschaltet. Die erste kommt mit dem nächsten Lauf, spätestens in einer Stunde.'
+					: 'Die wöchentliche Übersicht ist ausgeschaltet.'}
+			</p>
+		</Alert>
+	{/if}
 {/if}
 <form method="POST" action="?/mail" use:enhance class="form-actions">
 	<input type="hidden" name="on" value={data.deadlineMail.on ? 'false' : 'true'} />

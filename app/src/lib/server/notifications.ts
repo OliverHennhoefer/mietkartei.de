@@ -685,12 +685,15 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 	for (const user of candidates) {
 		if (!noticesDue(user, now)) continue;
 		try {
-			// Paused channels too: what only they would carry waits until they work again.
+			// Paused or unconfigured email channels too: what only they would carry waits until
+			// they work again, without counting failures or running bank syncs meanwhile.
 			const channels = await db
 				.select()
 				.from(notificationChannels)
 				.where(eq(notificationChannels.userId, user.id));
-			if (!channels.some((channel) => channel.failures < MAX_FAILURES)) continue;
+			const isAvailable = (channel: (typeof channels)[number]) =>
+				channel.failures < MAX_FAILURES && (channel.kind !== 'email' || mailConfigured());
+			if (!channels.some(isAvailable)) continue;
 			// Whether rent came in depends on the newest transactions: a Bankabruf that is due runs
 			// first, as when someone opens the Umsätze. Its failure stays on the connection.
 			if (!syncedAccounts.has(user.accountId)) {
@@ -718,7 +721,8 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 			// A notice is handled once a channel took it, or when no channel wants it (nothing
 			// urgent for an urgent-only channel). One whose working channels all failed is left for
 			// the next run, which then sends only what is still open; the day is done when none
-			// is. One that only a paused channel wants keeps waiting without holding up the day.
+			// is. One that only a paused or unconfigured channel wants keeps waiting without holding
+			// up the day.
 			const wanted = new Set<string>();
 			const tried = new Set<string>();
 			const taken = new Set<string>();
@@ -726,7 +730,7 @@ export async function sendDueNotifications(db: Database, now: Date = new Date())
 				const own = channel.urgentOnly ? notices.filter((n) => isUrgent(n.stage)) : notices;
 				if (own.length === 0) continue;
 				for (const notice of own) wanted.add(notice.entry.key);
-				if (channel.failures >= MAX_FAILURES) continue;
+				if (!isAvailable(channel)) continue;
 				for (const notice of own) tried.add(notice.entry.key);
 				const relinked = own.map((notice) => ({
 					...notice,
