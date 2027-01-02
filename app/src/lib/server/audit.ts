@@ -48,7 +48,8 @@ const OWNER_ONLY_ENTITIES: string[] = [
 	'bankImport',
 	'api_key',
 	'invitation',
-	'co_owner'
+	'co_owner',
+	'inbound_email_inbox'
 ];
 
 /**

@@ -305,12 +305,51 @@ describe('Übergabeprotokoll tools', () => {
 			}
 		});
 		await call('upload_document_content', photo);
+		// Reserved handover signature categories cannot be uploaded or assigned via API.
+		await expect(
+			call('upload_document_content', {
+				...photo,
+				requestId: crypto.randomUUID(),
+				category: 'Unterschrift Vermieter'
+			})
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			call('assign_document', {
+				id: photo.requestId,
+				leaseId: id,
+				category: 'Unterschrift Mieter'
+			})
+		).rejects.toMatchObject({ status: 400 });
 		expect(await read()).toMatchObject({
-			photos: [{ id: photo.requestId, handoverId, name: 'Bad.jpg' }]
+			photos: [{ id: photo.requestId, handoverId, name: 'Bad.jpg' }],
+			signatures: []
 		});
-		expect(await read('move_out')).toMatchObject({ photos: [] });
+		const { saveHandoverSignature } = await import('../handovers');
+		const tinyPng = Uint8Array.from(
+			atob(
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+			),
+			(char) => char.charCodeAt(0)
+		);
+		const sig = await saveHandoverSignature(
+			db,
+			{ accountId: 'a', userId: ownerA.id },
+			id,
+			'move_in',
+			'landlord',
+			tinyPng
+		);
+		expect(sig).toMatchObject({ ok: true });
+		expect(await read()).toMatchObject({
+			signatures: [
+				{ role: 'landlord', name: 'Unterschrift Vermieter Übergabeprotokoll Einzug.png' }
+			]
+		});
+		await save({ notes: 'Geändert nach Unterschrift' });
+		expect(await read()).toMatchObject({ signatures: [] });
+		expect(await read('move_out')).toMatchObject({ photos: [], signatures: [] });
 		expect(await call('delete_handover', { id, kind: 'move_in' })).toEqual({ ok: true });
-		expect(await read()).toMatchObject({ protocol: null, photos: [] });
+		expect(await read()).toMatchObject({ protocol: null, photos: [], signatures: [] });
 		expect(await db.select().from(meterReadings)).toMatchObject([{ meterId, value: 3 }]);
 		expect(await db.select().from(documents)).toMatchObject([
 			{ id: photo.requestId, handoverId: null, leaseId: id }

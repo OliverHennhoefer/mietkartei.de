@@ -81,8 +81,8 @@ export type CalendarEntry = {
 	key: string;
 	/** Other IDs used for the same statement in earlier mails. */
 	previousKeys?: string[];
-	/** `arrears` only in the Hinweise (arrears-notices.ts), not in the calendar feed. */
-	kind: DeadlineKind | 'task' | 'arrears';
+	/** `arrears` and `bank_sync` only in the Hinweise, not in the calendar feed. */
+	kind: DeadlineKind | 'task' | 'arrears' | 'bank_sync';
 	date: IsoDate;
 	/** When the account explicitly moved this reminder, the date it was moved from. */
 	originalDate?: IsoDate;

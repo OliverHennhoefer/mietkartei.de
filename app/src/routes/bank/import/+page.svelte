@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CreateButton from '#lib/components/CreateButton.svelte';
-	import { enhance } from '$app/forms';
+	import { applyAction, deserialize, enhance } from '$app/forms';
+	import AiConsentPrompt from '#lib/components/AiConsentPrompt.svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -11,6 +12,7 @@
 	import { GENERIC_PRESET_ID } from '#lib/domain/bank-matching.ts';
 	import { mappingFieldNames } from '#lib/forms/bank.ts';
 	import { pluralize } from '#lib/format.ts';
+	import type { BankStatementExtraction } from '#lib/server/assistant/extract.ts';
 	import { byDate, byNumber, bySeverity, byText, TableSort } from '#lib/table-sort.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -47,6 +49,71 @@
 		if (imported) return `Noch keine Umsätze · ${imported}.`;
 		return 'Noch keine Umsätze importiert.';
 	});
+
+	let selectedFile = $state<File>();
+	const isPdfSelected = $derived(
+		!!selectedFile && (selectedFile.type === 'application/pdf' || /\.pdf$/i.test(selectedFile.name))
+	);
+	let aiProgress = $state('');
+	let aiError = $state('');
+	let aiNeedsSettings = $state(false);
+	let aiConsentNeeded = $state<boolean | undefined>(undefined);
+	const needsConsent = $derived(aiConsentNeeded ?? !!data.aiExtraction?.consentNeeded);
+	let aiPreviewWarnings = $state<string[]>([]);
+	let aiPreviewActive = $state(false);
+
+	async function extractPdfWithAi() {
+		if (!selectedFile || !selectedBankAccountId || aiProgress) return;
+		aiError = '';
+		aiNeedsSettings = false;
+		aiPreviewWarnings = [];
+		aiPreviewActive = false;
+		aiProgress = 'PDF-Kontoauszug wird vorbereitet …';
+		try {
+			const [{ callAiExtraction, prepareAiInput }, { bankRowsToCsv, pdfCsvFileName }] =
+				await Promise.all([
+					import('#lib/ai-document-input.ts'),
+					import('#lib/domain/bank-statement-csv.ts')
+				]);
+			const prepared = await prepareAiInput(
+				[{ file: selectedFile, label: selectedFile.name }],
+				(msg) => (aiProgress = msg)
+			);
+			aiProgress = 'KI liest Umsätze aus …';
+			const extracted = await callAiExtraction<BankStatementExtraction>('bank_statement', prepared);
+			if (!extracted.ok) {
+				if (extracted.consentNeeded) {
+					aiConsentNeeded = true;
+				}
+				aiError = extracted.error;
+				aiNeedsSettings =
+					!extracted.consentNeeded && extracted.error.includes('Einstellungen → Zugänge');
+				return;
+			}
+			if (!extracted.data.rows.length) {
+				aiError = 'In dieser PDF wurden keine gebuchten Umsätze erkannt.';
+				aiPreviewWarnings = [...prepared.warnings, ...extracted.data.warnings];
+				return;
+			}
+			const csv = bankRowsToCsv(extracted.data.rows);
+			const csvName = pdfCsvFileName(selectedFile.name);
+			const csvFile = new File([csv], csvName, { type: 'text/csv;charset=utf-8' });
+			const formData = new FormData();
+			formData.set('bankAccountId', selectedBankAccountId);
+			formData.set('file', csvFile);
+			formData.set('fileName', csvName);
+			aiProgress = 'Vorschau wird erstellt …';
+			const response = await fetch('?/preview', { method: 'POST', body: formData });
+			const actionResult = deserialize(await response.text());
+			aiPreviewWarnings = [...prepared.warnings, ...extracted.data.warnings];
+			aiPreviewActive = actionResult.type === 'success';
+			await applyAction(actionResult);
+		} catch {
+			aiError = 'Die KI-Auswertung der PDF ist fehlgeschlagen.';
+		} finally {
+			aiProgress = '';
+		}
+	}
 
 	const mappingLabels: Record<(typeof mappingFieldNames)[number], string> = {
 		bookingDate: 'Buchungstag',
@@ -108,10 +175,22 @@
 		<input type="hidden" name="content" value={preview.content} />
 		<input type="hidden" name="preset" value={preview.preset} />
 
+		{#if aiPreviewActive}
+			<Alert tone="warning">
+				<p>
+					Diese Buchungen wurden per KI aus der PDF ausgelesen. Prüfe jedes Datum, jeden Betrag und
+					jedes Vorzeichen sorgfältig gegen den Kontoauszug, bevor du importierst.
+				</p>
+				{#each aiPreviewWarnings as warning, i (i)}<p>{warning}</p>{/each}
+			</Alert>
+		{/if}
+
 		<p>
 			Datei <strong>{preview.fileName}</strong> für
 			<strong>{accountNames.get(preview.bankAccountId) ?? 'unbekanntes Konto'}</strong>:
-			{#if preview.presetName}
+			{#if aiPreviewActive}
+				Per KI aus der PDF übernommene Umsätze. Prüfe alle Zeilen vor dem Import.
+			{:else if preview.presetName}
 				Format <strong>{preview.presetName}</strong> erkannt.
 			{:else if preview.mappingError}
 				Format nicht erkannt; ordne die Spalten der Datei zu.
@@ -214,11 +293,27 @@
 	</form>
 {:else}
 	<!-- Step 1: choose the account and the file. -->
-	<form method="POST" action="?/preview" class="card" enctype="multipart/form-data" use:enhance>
+	<form
+		method="POST"
+		action="?/preview"
+		class="card"
+		enctype="multipart/form-data"
+		use:enhance={({ cancel }) => {
+			if (isPdfSelected) {
+				cancel();
+				if (data.aiExtraction?.available) void extractPdfWithAi();
+				else {
+					aiError =
+						'PDF-Kontoauszüge können nur mit aktiviertem KI-Assistenten ausgelesen werden. Nutze sonst camt.053 oder CSV.';
+				}
+			}
+		}}
+	>
 		<Field label="Bankverbindung" error={errors?.bankAccountId} note={accountNote}>
 			<select
 				name="bankAccountId"
 				value={selectedBankAccountId}
+				disabled={!!aiProgress}
 				onchange={(event) => (chosenBankAccountId = event.currentTarget.value)}
 				aria-invalid={errors?.bankAccountId ? 'true' : undefined}
 			>
@@ -232,17 +327,75 @@
 		<Field
 			label="Kontoauszug"
 			error={errors?.file}
-			hint="Am besten als camt.053 (XML, auch mehrere als ZIP), das bietet jede Bank im Online-Banking an. CSV-Exporte von Sparkasse, Volksbank, ING, DKB und comdirect werden ebenfalls erkannt, andere CSV-Dateien ordnest du per Spalte zu."
+			hint={data.aiExtraction?.available
+				? 'Am besten als camt.053 (XML, auch mehrere als ZIP) oder CSV (Sparkasse, Volksbank, ING, DKB, comdirect oder eigene Spaltenzuordnung). Optional kannst du auch einen PDF-Kontoauszug wählen und per KI auslesen lassen.'
+				: 'Am besten als camt.053 (XML, auch mehrere als ZIP), das bietet jede Bank im Online-Banking an. CSV-Exporte von Sparkasse, Volksbank, ING, DKB und comdirect werden ebenfalls erkannt, andere CSV-Dateien ordnest du per Spalte zu.'}
 		>
 			<input
 				type="file"
 				name="file"
-				accept=".csv,.xml,.zip,text/csv,text/plain,text/xml,application/xml,application/zip"
+				accept={data.aiExtraction?.available
+					? '.csv,.xml,.zip,.pdf,text/csv,text/plain,text/xml,application/xml,application/zip,application/pdf'
+					: '.csv,.xml,.zip,text/csv,text/plain,text/xml,application/xml,application/zip'}
+				disabled={!!aiProgress}
 				required
+				onchange={(event) => {
+					selectedFile = event.currentTarget.files?.[0];
+					aiError = '';
+					aiPreviewWarnings = [];
+					aiPreviewActive = false;
+				}}
 			/>
 		</Field>
+		{#if aiError}
+			<div class="form-wide">
+				<Alert tone="danger">
+					<p>
+						{aiError}
+						{#if aiNeedsSettings}
+							{#if data.aiExtraction?.canManageSettings}
+								<a href="/einstellungen/zugaenge">Einstellungen → Zugänge</a>
+							{:else}
+								Bitte wende dich an den Kontoinhaber.
+							{/if}
+						{/if}
+					</p>
+				</Alert>
+			</div>
+		{/if}
+		{#if aiPreviewWarnings.length && !preview}
+			<div class="form-wide">
+				<Alert tone="warning">
+					{#each aiPreviewWarnings as warning, i (i)}<p>{warning}</p>{/each}
+				</Alert>
+			</div>
+		{/if}
+		{#if isPdfSelected && data.aiExtraction?.available && needsConsent}
+			<div class="form-wide">
+				<AiConsentPrompt
+					company={data.aiExtraction.company ?? data.aiExtraction.providerLabel ?? 'den Anbieter'}
+					onconsented={() => {
+						aiConsentNeeded = false;
+						aiError = '';
+					}}
+				/>
+			</div>
+		{/if}
 		<div class="form-actions form-wide">
-			<button type="submit">Datei prüfen</button>
+			{#if isPdfSelected && data.aiExtraction?.available}
+				{#if !needsConsent}
+					<button type="button" disabled={!!aiProgress} onclick={extractPdfWithAi}>
+						Mit KI auslesen
+					</button>
+					{#if aiProgress}<span role="status">{aiProgress}</span>{/if}
+					<span class="muted small">
+						Sendet Text bzw. Seitenbilder an {data.aiExtraction.company ??
+							data.aiExtraction.providerLabel}.
+					</span>
+				{/if}
+			{:else}
+				<button type="submit">Datei prüfen</button>
+			{/if}
 		</div>
 	</form>
 {/if}

@@ -147,7 +147,9 @@ Lass dir vor dem Speichern die vollständige Verteilung für das gewünschte Jah
 
 ## Einzelnes Objekt exportieren
 
-Mit **PDF** lädst du die Übersicht als Bericht herunter, mit den Zeilen, den Einnahmen je Mietvertrag, der AfA-Rechnung und den Hinweisen. **CSV** liefert dieselben Zahlen als Tabelle mit Semikolon und Dezimalkomma, die Excel und die meisten Programme direkt öffnen. Die Werte trägst du in ELSTER oder dein Steuerprogramm in die genannten Zeilen ein.
+Neben jeder Zeile der **Anlage V** steht der passende Feldhinweis für **Mein ELSTER** (Vordruck 2025, Abschnitt und Zeilennummer). Mit **Kopieren** übernimmst du den formatierten Eurobetrag direkt in die Zwischenablage, und über den Haken **Übertragen** hakst du abgearbeitete Zeilen ab. Die Haken bleiben lokal im Browser je Objekt und Steuerjahr gespeichert; **Haken zurücksetzen** leert die Liste.
+
+Mit **PDF** lädst du die Übersicht als Bericht herunter, mit den Zeilen samt ELSTER-Feldhinweisen, den Einnahmen je Mietvertrag, der AfA-Rechnung und den Hinweisen. **CSV** liefert dieselben Zahlen als Tabelle mit Semikolon und Dezimalkomma sowie der Spalte **ELSTER-Feld**, die Excel und die meisten Programme direkt öffnen. Die Werte trägst du in ELSTER oder dein Steuerprogramm in die genannten Zeilen ein.
 
 ## Steuerberaterpaket für alle Objekte
 

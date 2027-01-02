@@ -164,6 +164,69 @@ describe('/mieterportal/[token]', () => {
 		});
 	});
 
+	it('stores guided damage category, urgency, and valid self-triage checks in the repair note', async () => {
+		expect(
+			await run(actions.damage, {
+				form: {
+					title: 'Heizkörper kalt',
+					description: 'Bleibt auch nach dem Drehen kalt.',
+					reporter: 'Lena Vogt',
+					category: 'heating',
+					urgency: 'urgent',
+					checks: ['thermostat', 'all_radiators', 'rcd_checked']
+				}
+			})
+		).toEqual({
+			data: { which: 'damage', sent: true, photosMissing: 0 }
+		});
+		const [task] = await db.select({ note: tasks.note }).from(tasks);
+		expect(task.note).toContain('Kategorie: Heizung & Warmwasser');
+		expect(task.note).toContain('Dringlichkeit: Dringend');
+		expect(task.note).toContain('- Thermostat vollständig aufgedreht');
+		expect(task.note).not.toContain('Heizkörper entlüftet');
+		expect(task.note).toContain('- Alle Heizkörper sind betroffen');
+		expect(task.note).not.toContain('FI-Schutzschalter');
+
+		expect(
+			await run(actions.damage, {
+				form: {
+					title: 'Heizung',
+					description: 'Test',
+					reporter: 'Lena',
+					category: 'unknown',
+					urgency: 'whenever'
+				}
+			})
+		).toMatchObject({
+			fail: 400,
+			data: {
+				which: 'damage',
+				errors: { category: expect.any(String), urgency: expect.any(String) }
+			}
+		});
+
+		expect(
+			await run(actions.damage, {
+				form: {
+					title: 'Schaden',
+					description: 'Kein Foto',
+					reporter: 'Lena',
+					category: 'water',
+					urgency: 'emergency',
+					checks: ['shutoff_reachable'],
+					photos: new File(['%PDF-'], 'x.pdf', { type: 'application/pdf' })
+				}
+			})
+		).toMatchObject({
+			fail: 400,
+			data: {
+				which: 'damage',
+				errors: { photos: expect.any(String) },
+				values: { category: 'water', urgency: 'emergency', checks: 'shutoff_reachable' }
+			}
+		});
+	});
+
 	it('serves shared documents only, and no unknown statement', async () => {
 		const stored = await storeDocument(db, contextA, {
 			name: 'Hausordnung.pdf',

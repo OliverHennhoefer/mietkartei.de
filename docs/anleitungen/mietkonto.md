@@ -21,6 +21,15 @@ Bei 850 € fälliger Miete und 800 € Zahlung beträgt der Rückstand 50 €. 
 
 Hast du den falschen Vertrag gewählt? Bei einem importierten Umsatz löst du die Zuordnung unter **Bank** und ordnest ihn neu zu. Eine von Hand erfasste Zahlung bearbeitest du im Mietkonto.
 
+## SEPA-XML für Auszahlungen und Mieteinzug
+
+Als Kontoinhaber erzeugst du unter **Bank → SEPA** (auch direkt über **SEPA-Lastschrift** im Mietkonto oder **Guthaben als SEPA-XML** an einer freigegebenen Nebenkostenabrechnung) standardkonforme ISO-20022-Dateien für dein Online-Banking:
+
+- **Überweisungen (`pain.001.001.09`):** Sammelt offene Betriebskosten-Guthaben und Kautionsauszahlungen. Bekannte Mieter-IBANs werden aus dem Bankabgleich vorgeschlagen und lassen sich vor dem Export prüfen oder ergänzen.
+- **Basis-Lastschriften / CORE (`pain.008.001.08`):** Erstellt den monatlichen Mieteinzug für ausgewählte laufende Mietverträge. Gib deine SEPA-Gläubiger-ID, das Einzugsdatum, die Sequenzart (`RCUR`, `FRST` oder `OOFF`) sowie je Vertrag Mandatsreferenz, Mandatsdatum und Mieter-IBAN an.
+
+Umlaute und Sonderzeichen werden automatisch SEPA-konform umgeschrieben (`ä` → `ae` usw.). mietkartei sendet keine Aufträge an deine Bank; lade die XML-Datei selbst im Online-Banking hoch und prüfe die Buchungen vor der Freigabe.
+
 ## Mit einem bestehenden Saldo anfangen
 
 Beim [Anlegen des Mietvertrags](mietvertrag.md) bestimmst du mit **Mietkonto führen ab**, ab welchem Tag mietkartei die Miete ins Soll stellt. Übernimm den bis dahin offenen Betrag einmal als **Anfangssaldo**. Wähle **Rückstand (Soll)** oder **Guthaben (Haben)**.

@@ -1775,6 +1775,29 @@ export const documentCostItems = sqliteTable(
 	]
 );
 
+/** Extracted page text for full-text search across uploaded documents. Derived index, not exported. */
+export const documentTexts = sqliteTable(
+	'document_texts',
+	{
+		id: id(),
+		accountId: accountId(),
+		documentId: text('document_id')
+			.notNull()
+			.references(() => documents.id, { onDelete: 'no action' }),
+		/** 1-indexed page number. */
+		page: integer('page').notNull(),
+		/** Normalized extracted text of the page. */
+		content: text('content').notNull(),
+		updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		uniqueIndex('document_texts_document_page_unique').on(table.documentId, table.page),
+		index('document_texts_account_id_idx').on(table.accountId, table.documentId)
+	]
+);
+
 /** One credential per account. The ciphertext is bound to the instance URL and account. */
 export const paperlessConnections = sqliteTable('paperless_connections', {
 	accountId: accountId().primaryKey(),
@@ -2572,6 +2595,30 @@ export const tenantPortals = sqliteTable(
 );
 
 /**
+ * Inbound email receipt inbox (E-Mail-Belegeingang): one rotatable secret forwarding address per
+ * account. Only the SHA-256 hash of the token is stored; the plaintext token is shown once on
+ * creation or rotation.
+ */
+export const inboundEmailInboxes = sqliteTable(
+	'inbound_email_inboxes',
+	{
+		id: id(),
+		accountId: accountId().unique(),
+		tokenHash: text('token_hash').notNull().unique(),
+		/** Optional property assigned to documents arriving at this address. */
+		defaultPropertyId: text('default_property_id').references(() => properties.id, {
+			onDelete: 'no action'
+		}),
+		/** Optional document category assigned to arriving documents, e.g. "Rechnung". */
+		defaultCategory: text('default_category'),
+		lastReceivedAt: integer('last_received_at', { mode: 'timestamp_ms' }),
+		receivedCount: integer('received_count').notNull().default(0),
+		createdAt: createdAt()
+	},
+	(table) => [index('inbound_email_inboxes_default_property_id_idx').on(table.defaultPropertyId)]
+);
+
+/**
  * A Zählerstand a tenant reported in the Mieterportal, until the landlord takes it over as a
  * meter reading or discards it. The photo, if any, is a document of the lease.
  */
@@ -2624,6 +2671,29 @@ export const statementInquiries = sqliteTable(
 	(table) => [
 		index('statement_inquiries_account_id_idx').on(table.accountId, table.repliedAt),
 		index('statement_inquiries_result_id_idx').on(table.resultId)
+	]
+);
+
+export const inquiryMessageSenders = ['tenant', 'landlord'] as const;
+export type InquiryMessageSender = (typeof inquiryMessageSenders)[number];
+
+/** A follow-up or reply message within a statement inquiry conversation thread. */
+export const statementInquiryMessages = sqliteTable(
+	'statement_inquiry_messages',
+	{
+		id: id(),
+		accountId: accountId(),
+		inquiryId: text('inquiry_id')
+			.notNull()
+			.references(() => statementInquiries.id, { onDelete: 'no action' }),
+		sender: text('sender', { enum: inquiryMessageSenders }).notNull(),
+		authorName: text('author_name').notNull(),
+		body: text('body').notNull(),
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('statement_inquiry_messages_inquiry_id_idx').on(table.inquiryId, table.createdAt),
+		index('statement_inquiry_messages_account_id_idx').on(table.accountId)
 	]
 );
 

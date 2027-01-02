@@ -4,7 +4,7 @@ import {
 	ENABLE_BANKING_PRIVATE_KEY
 } from '$app/env/private';
 import { normalizeIban, normalizeText, type RowResult } from '../../domain/bank-matching';
-import type { IsoDate } from '../../dates';
+import { isIsoDate, type IsoDate } from '../../dates';
 import { pkcs8Bytes, toBase64Url } from '../../encoding';
 
 // A minimal client of the Enable Banking API (api.enablebanking.com), which holds the PSD2
@@ -76,10 +76,84 @@ export async function applicationToken(
 /** Enable Banking asks the bank while it answers, so its calls take longer than most. */
 const TIMEOUT_MS = 20_000;
 
+export type PsuType = 'personal' | 'business';
+
+export type PsuHeaders = {
+	ipAddress?: string;
+	userAgent?: string;
+};
+
+/** Countries in the European Economic Area offered by Enable Banking (Germany first, then A–Z). */
+export const bankCountries = [
+	{ code: 'DE', label: 'Deutschland' },
+	{ code: 'BE', label: 'Belgien' },
+	{ code: 'BG', label: 'Bulgarien' },
+	{ code: 'DK', label: 'Dänemark' },
+	{ code: 'EE', label: 'Estland' },
+	{ code: 'FI', label: 'Finnland' },
+	{ code: 'FR', label: 'Frankreich' },
+	{ code: 'GR', label: 'Griechenland' },
+	{ code: 'IE', label: 'Irland' },
+	{ code: 'IS', label: 'Island' },
+	{ code: 'IT', label: 'Italien' },
+	{ code: 'HR', label: 'Kroatien' },
+	{ code: 'LV', label: 'Lettland' },
+	{ code: 'LI', label: 'Liechtenstein' },
+	{ code: 'LT', label: 'Litauen' },
+	{ code: 'LU', label: 'Luxemburg' },
+	{ code: 'MT', label: 'Malta' },
+	{ code: 'NL', label: 'Niederlande' },
+	{ code: 'NO', label: 'Norwegen' },
+	{ code: 'AT', label: 'Österreich' },
+	{ code: 'PL', label: 'Polen' },
+	{ code: 'PT', label: 'Portugal' },
+	{ code: 'RO', label: 'Rumänien' },
+	{ code: 'SE', label: 'Schweden' },
+	{ code: 'SK', label: 'Slowakei' },
+	{ code: 'SI', label: 'Slowenien' },
+	{ code: 'ES', label: 'Spanien' },
+	{ code: 'CZ', label: 'Tschechien' },
+	{ code: 'HU', label: 'Ungarn' },
+	{ code: 'CY', label: 'Zypern' }
+] as const;
+
+export type BankCountry = (typeof bankCountries)[number]['code'];
+
+const bankCountryCodes = new Set<string>(bankCountries.map((country) => country.code));
+
+export function isBankCountry(value: string | null | undefined): value is BankCountry {
+	return Boolean(value && bankCountryCodes.has(value.trim().toUpperCase()));
+}
+
+/** Default country for an IBAN: its two-letter prefix when supported by Enable Banking, else DE. */
+export function countryOfIban(iban: string): BankCountry {
+	const prefix = normalizeIban(iban)?.slice(0, 2) ?? '';
+	return isBankCountry(prefix) ? prefix : 'DE';
+}
+
+function sanitizeUserAgent(value: string | undefined): string | undefined {
+	const cleaned = value
+		?.replace(/[^\x20-\x7e]/g, '')
+		.trim()
+		.slice(0, 256);
+	return cleaned || undefined;
+}
+
+/** Enable Banking requires `psu-ip-address` whenever PSU headers are sent. */
+function requestPsuHeaders(psuHeaders?: PsuHeaders): Record<string, string> {
+	const ip = psuHeaders?.ipAddress?.trim();
+	if (!ip) return {};
+	const headers: Record<string, string> = { 'psu-ip-address': ip };
+	const userAgent = sanitizeUserAgent(psuHeaders?.userAgent);
+	if (userAgent) headers['psu-user-agent'] = userAgent;
+	return headers;
+}
+
 async function call<T>(
 	method: 'GET' | 'POST' | 'DELETE',
 	path: string,
-	body?: unknown
+	body?: unknown,
+	extraHeaders?: Record<string, string>
 ): Promise<T> {
 	const token = await applicationToken(ENABLE_BANKING_APP_ID, ENABLE_BANKING_PRIVATE_KEY);
 	let response: Response;
@@ -89,6 +163,7 @@ async function call<T>(
 			method,
 			headers: {
 				authorization: `Bearer ${token}`,
+				...extraHeaders,
 				...(body === undefined ? {} : { 'content-type': 'application/json' })
 			},
 			body: body === undefined ? undefined : JSON.stringify(body),
@@ -125,12 +200,15 @@ export type Aspsp = {
 	maximum_consent_validity?: number | null;
 };
 
-/** The German banks that offer account information to private customers. */
-export async function listAspsps(): Promise<Aspsp[]> {
-	const answer = await call<{ aspsps?: Aspsp[] }>(
-		'GET',
-		'/aspsps?country=DE&psu_type=personal&service=AIS'
-	);
+/** The banks in `country` (default DE) that offer account information for `psuType` (default personal). */
+export async function listAspsps(
+	options: { country?: string; psuType?: PsuType } = {}
+): Promise<Aspsp[]> {
+	const rawCountry = options.country?.trim().toUpperCase();
+	const country = rawCountry && isBankCountry(rawCountry) ? rawCountry : 'DE';
+	const psuType: PsuType = options.psuType === 'business' ? 'business' : 'personal';
+	const query = new URLSearchParams({ country, psu_type: psuType, service: 'AIS' });
+	const answer = await call<{ aspsps?: Aspsp[] }>('GET', `/aspsps?${query}`);
 	return answer.aspsps ?? [];
 }
 
@@ -140,19 +218,21 @@ export async function startAuthorization(input: {
 	validUntil: Date;
 	state: string;
 	redirectUrl: string;
+	psuType?: PsuType;
 }): Promise<{ url: string; authorization_id?: string }> {
 	return call('POST', '/auth', {
 		access: { valid_until: input.validUntil.toISOString() },
 		aspsp: input.aspsp,
 		state: input.state,
 		redirect_url: input.redirectUrl,
-		psu_type: 'personal',
+		psu_type: input.psuType === 'business' ? 'business' : 'personal',
 		language: 'de'
 	});
 }
 
 export type SessionAccount = {
 	uid: string;
+	currency?: string | null;
 	account_id?: { iban?: string | null } | null;
 };
 
@@ -194,22 +274,38 @@ export type BankApiTransaction = {
 
 /**
  * The booked transactions of an account from `dateFrom` on, all pages. A history longer than the
- * page limit throws instead of coming back incomplete.
+ * page limit throws instead of coming back incomplete. Optional `psuHeaders` mark user-initiated
+ * requests so banks do not count them against unattended PSD2 daily quotas; if a bank rejects them
+ * with HTTP 422, the call retries once without PSU headers.
  */
 export async function listTransactions(
 	accountUid: string,
-	dateFrom: IsoDate
+	dateFrom: IsoDate,
+	psuHeaders?: PsuHeaders
 ): Promise<BankApiTransaction[]> {
 	const all: BankApiTransaction[] = [];
+	let headers = requestPsuHeaders(psuHeaders);
 	let continuation: string | undefined;
 	// A safety net against a bank that keeps handing out continuation keys.
 	for (let page = 0; page < MAX_PAGES; page++) {
 		const query = new URLSearchParams({ date_from: dateFrom, transaction_status: 'BOOK' });
 		if (continuation) query.set('continuation_key', continuation);
-		const answer = await call<{
-			transactions?: BankApiTransaction[];
-			continuation_key?: string | null;
-		}>('GET', `/accounts/${encodeURIComponent(accountUid)}/transactions?${query}`);
+		const path = `/accounts/${encodeURIComponent(accountUid)}/transactions?${query}`;
+		let answer: { transactions?: BankApiTransaction[]; continuation_key?: string | null };
+		try {
+			answer = await call('GET', path, undefined, headers);
+		} catch (cause) {
+			if (
+				cause instanceof EnableBankingError &&
+				cause.status === 422 &&
+				Object.keys(headers).length > 0
+			) {
+				headers = {};
+				answer = await call('GET', path);
+			} else {
+				throw cause;
+			}
+		}
 		all.push(...(answer.transactions ?? []));
 		continuation = answer.continuation_key ?? undefined;
 		if (!continuation) return all;
@@ -217,13 +313,48 @@ export async function listTransactions(
 	throw new EnableBankingError(0, `Mehr als ${MAX_PAGES} Seiten Umsätze`);
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+function isoDateOf(value: string | null | undefined): IsoDate | null {
+	if (typeof value !== 'string') return null;
+	const candidate = value.trim().slice(0, 10);
+	return isIsoDate(candidate) ? candidate : null;
+}
 
-/** "12.34" → 1234; undefined for anything else. */
-function cents(amount: string | undefined): number | undefined {
-	const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(amount?.trim() ?? '');
+/** "12.34" → { value: 1234 }; "-12.34" → { value: 1234, sign: -1 }; undefined for anything else. */
+function parseAmount(amount: string | undefined): { value: number; sign?: 1 | -1 } | undefined {
+	const match = /^([+-])?(\d+)(?:\.(\d{1,2}))?$/.exec(amount?.trim() ?? '');
 	if (!match) return undefined;
-	return Number(match[1]) * 100 + Number((match[2] ?? '0').padEnd(2, '0'));
+	const value = Number(match[2]) * 100 + Number((match[3] ?? '0').padEnd(2, '0'));
+	if (!Number.isSafeInteger(value)) return undefined;
+	const sign = match[1] === '-' ? -1 : match[1] === '+' ? 1 : undefined;
+	return { value, sign };
+}
+
+/**
+ * Resolves signed cents and direction from `credit_debit_indicator` and the amount string's sign.
+ * Rejects unknown indicators, contradictory signs, and zero amounts without an indicator.
+ */
+function resolveSignedAmount(
+	parsed: { value: number; sign?: 1 | -1 },
+	indicator: BankApiTransaction['credit_debit_indicator']
+): { ok: true; amount: number; incoming: boolean } | { ok: false; reason: string } {
+	if (indicator === 'CRDT') {
+		if (parsed.sign === -1) {
+			return { ok: false, reason: 'Umsatz mit widersprüchlicher Buchungsrichtung' };
+		}
+		return { ok: true, amount: parsed.value, incoming: true };
+	}
+	if (indicator === 'DBIT') {
+		if (parsed.sign === 1) {
+			return { ok: false, reason: 'Umsatz mit widersprüchlicher Buchungsrichtung' };
+		}
+		return { ok: true, amount: parsed.value === 0 ? 0 : -parsed.value, incoming: false };
+	}
+	if (indicator === undefined || indicator === null) {
+		if (parsed.value === 0) return { ok: false, reason: 'Umsatz ohne Buchungsrichtung' };
+		const incoming = parsed.sign !== -1;
+		return { ok: true, amount: incoming ? parsed.value : -parsed.value, incoming };
+	}
+	return { ok: false, reason: `Umsatz mit unbekannter Buchungsrichtung (${indicator})` };
 }
 
 /**
@@ -231,26 +362,33 @@ function cents(amount: string | undefined): number | undefined {
  * debtor of an incoming and the creditor of an outgoing amount.
  */
 export function toRow(transaction: BankApiTransaction): RowResult {
-	const bookingDate = transaction.booking_date ?? transaction.value_date ?? '';
-	if (!ISO_DATE.test(bookingDate)) return { ok: false, reason: 'Umsatz ohne Buchungsdatum' };
-	const currency = transaction.transaction_amount?.currency;
+	const status = transaction.status?.trim().toUpperCase();
+	if (status && status !== 'BOOK') {
+		return { ok: false, reason: `Umsatz nicht gebucht (${status})` };
+	}
+	const bookingDate = isoDateOf(transaction.booking_date) ?? isoDateOf(transaction.value_date);
+	if (!bookingDate) return { ok: false, reason: 'Umsatz ohne Buchungsdatum' };
+	const currency = transaction.transaction_amount?.currency?.trim().toUpperCase();
 	if (currency && currency !== 'EUR') return { ok: false, reason: `Umsatz in ${currency}` };
-	const value = cents(transaction.transaction_amount?.amount);
-	if (value === undefined) return { ok: false, reason: 'Umsatz ohne gültigen Betrag' };
-	const amount = transaction.credit_debit_indicator === 'DBIT' ? -value : value;
-	const incoming = amount >= 0;
+	const parsed = parseAmount(transaction.transaction_amount?.amount);
+	if (parsed === undefined) return { ok: false, reason: 'Umsatz ohne gültigen Betrag' };
+	const resolved = resolveSignedAmount(parsed, transaction.credit_debit_indicator);
+	if (!resolved.ok) return resolved;
+	const { amount, incoming } = resolved;
 	const party = incoming ? transaction.debtor : transaction.creditor;
 	const partyAccount = incoming ? transaction.debtor_account : transaction.creditor_account;
-	const valueDate = transaction.value_date ?? null;
+	const remittance = Array.isArray(transaction.remittance_information)
+		? transaction.remittance_information.filter((part): part is string => typeof part === 'string')
+		: [];
 	return {
 		ok: true,
 		row: {
-			bookingDate: bookingDate as IsoDate,
-			valueDate: valueDate && ISO_DATE.test(valueDate) ? (valueDate as IsoDate) : null,
+			bookingDate,
+			valueDate: isoDateOf(transaction.value_date),
 			amount,
 			counterpartName: normalizeText(party?.name ?? ''),
 			counterpartIban: normalizeIban(partyAccount?.iban),
-			purpose: normalizeText((transaction.remittance_information ?? []).join(' ')),
+			purpose: normalizeText(remittance.join(' ')),
 			externalId: transaction.entry_reference || transaction.transaction_id || null
 		}
 	};

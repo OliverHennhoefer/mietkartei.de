@@ -205,3 +205,37 @@ describe('documentRow', () => {
 		});
 	});
 });
+
+describe('handover signature category restrictions', () => {
+	it('refuses uploading or assigning a reserved signature category', async () => {
+		const { assignDocument, uploadDocument } = await import('./helpers.server');
+		const { ownerA } = await import('#lib/server/testing.ts');
+		const db = await testDatabase();
+		const locals = { db, user: ownerA } as unknown as App.Locals;
+
+		const uploadForm = new FormData();
+		uploadForm.set('file', new File(['png'], 'sig.png', { type: 'image/png' }));
+		uploadForm.set('category', 'Unterschrift Vermieter');
+		const uploadResult = await uploadDocument(
+			locals,
+			new Request('http://local/', { method: 'POST', body: uploadForm })
+		);
+		expect(uploadResult).toMatchObject({
+			status: 400,
+			data: { errors: { category: expect.stringContaining('Übergabeprotokoll') } }
+		});
+
+		const assignForm = new FormData();
+		assignForm.set('documentId', 'doc-1');
+		assignForm.set('category', 'Unterschrift Mieter');
+		const assignResult = await assignDocument(
+			locals,
+			new Request('http://local/', { method: 'POST', body: assignForm }),
+			'/dokumente'
+		);
+		expect(assignResult).toMatchObject({
+			status: 400,
+			data: { message: expect.stringContaining('Übergabeprotokoll') }
+		});
+	});
+});

@@ -4,6 +4,8 @@ import { portalOpenOn, portalOpenUntil, portalPath } from '#lib/domain/tenant-po
 import { listDocuments } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { formId } from '#lib/forms/fields.ts';
+import { mailConfigured } from '#lib/server/mail.ts';
+import { notifyTenantOfPortalUpdate, portalTenantEmail } from '#lib/server/portal-mail.ts';
 import {
 	listPortalStatements,
 	replyToInquiry,
@@ -31,6 +33,12 @@ function portalWindow(endDate: IsoDate | null) {
 	return { openUntil, expiryNotice };
 }
 
+function notifyMeta(outcome: 'sent' | 'skipped' | 'failed') {
+	if (outcome === 'sent') return { notified: true };
+	if (outcome === 'failed') return { notifyFailed: true };
+	return { notifySkipped: true };
+}
+
 // The Mieterportal tab of a lease: the secret link for its tenants, the documents shown there,
 // the meter readings they reported, waiting to be taken over, and their Schadensmeldungen.
 export const load: PageServerLoad = async ({ locals, parent }) => {
@@ -43,10 +51,16 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		listDamageReports(locals.db, accountId, lease.id),
 		listPortalStatements(locals.db, accountId, lease.id)
 	]);
+	const window = portalWindow(lease.endDate);
+	const tenantEmail = portalTenantEmail(lease.tenants);
+	const canNotifyTenant =
+		mailConfigured() && Boolean(link) && !window.expiryNotice && Boolean(tenantEmail);
 	return {
 		link,
 		statements,
-		...portalWindow(lease.endDate),
+		canNotifyTenant,
+		notifyEmail: canNotifyTenant ? tenantEmail : null,
+		...window,
 		documents: documents.map((document) => ({
 			id: document.id,
 			name: document.name,
@@ -77,11 +91,16 @@ export const actions: Actions = {
 				inquiryId,
 				replyError: 'Bitte gib eine Antwort mit höchstens 2000 Zeichen ein.'
 			});
-		if (!(await replyToInquiry(locals.db, auditContext(locals), params.id, inquiryId, reply)))
+		const context = auditContext(locals);
+		if (!(await replyToInquiry(locals.db, context, params.id, inquiryId, reply)))
 			return fail(409, {
 				inquiryId,
 				replyError: 'Das Anliegen wurde bereits beantwortet oder ist nicht mehr verfügbar.'
 			});
+		if (form.get('notifyTenant') === '1') {
+			const outcome = await notifyTenantOfPortalUpdate(locals.db, context, params.id, 'reply');
+			return { replied: inquiryId, ...notifyMeta(outcome) };
+		}
 		return { replied: inquiryId };
 	},
 	receipt: async ({ locals, params, request }) => {
@@ -91,17 +110,20 @@ export const actions: Actions = {
 		const shared = form.get('shared');
 		if (!resultId || !documentId || (shared !== '0' && shared !== '1'))
 			error(400, 'Bitte wähle einen Beleg und eine Abrechnung.');
-		if (
-			!(await setReceiptShared(
-				locals.db,
-				auditContext(locals),
-				params.id,
-				resultId,
-				documentId,
-				shared === '1'
-			))
-		)
-			error(404, 'Diesen Beleg gibt es in der Abrechnung nicht.');
+		const context = auditContext(locals);
+		const state = await setReceiptShared(
+			locals.db,
+			context,
+			params.id,
+			resultId,
+			documentId,
+			shared === '1'
+		);
+		if (state === 'missing') error(404, 'Diesen Beleg gibt es in der Abrechnung nicht.');
+		if (shared === '1' && state === 'changed' && form.get('notifyTenant') === '1') {
+			const outcome = await notifyTenantOfPortalUpdate(locals.db, context, params.id, 'receipt');
+			return { receipt: documentId, resultId, ...notifyMeta(outcome) };
+		}
 		return { receipt: documentId, resultId };
 	},
 	link: async ({ locals, params, url }) => {
@@ -121,10 +143,14 @@ export const actions: Actions = {
 		const documentId = formId(form, 'documentId');
 		if (!documentId) error(400, 'Bitte gib an, welches Dokument gemeint ist.');
 		const shared = form.get('shared') === '1';
-		if (
-			!(await setDocumentShared(locals.db, auditContext(locals), params.id, documentId, shared))
-		) {
+		const context = auditContext(locals);
+		const state = await setDocumentShared(locals.db, context, params.id, documentId, shared);
+		if (state === 'missing') {
 			error(404, 'Dieses Dokument gibt es nicht.');
+		}
+		if (shared && state === 'changed' && form.get('notifyTenant') === '1') {
+			const outcome = await notifyTenantOfPortalUpdate(locals.db, context, params.id, 'document');
+			return { shared, documentId, ...notifyMeta(outcome) };
 		}
 		return { shared };
 	},

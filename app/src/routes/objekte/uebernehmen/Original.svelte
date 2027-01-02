@@ -108,11 +108,11 @@
 		<button type="button" class="secondary small" disabled={number === 1} onclick={() => number--}
 			>Zurück</button
 		>
-		<span aria-live="polite">Seite {number} von {pages}</span>
+		<span aria-live="polite">Seite {number} von {Math.max(1, pages)}</span>
 		<button
 			type="button"
 			class="secondary small"
-			disabled={number === pages}
+			disabled={number >= Math.max(1, pages)}
 			onclick={() => number++}>Weiter</button
 		>
 	</div>

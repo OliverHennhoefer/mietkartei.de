@@ -11,7 +11,12 @@ import {
 } from './deadline-mails';
 import { testDatabase } from './testing';
 
-vi.mock('$app/env/private', () => ({ MAIL_TRANSPORT: 'outbox', MAIL_API_KEY: '', MAIL_FROM: '' }));
+vi.mock('$app/env/private', () => ({
+	DEMO: false,
+	MAIL_TRANSPORT: 'outbox',
+	MAIL_API_KEY: '',
+	MAIL_FROM: ''
+}));
 
 let db: Database;
 

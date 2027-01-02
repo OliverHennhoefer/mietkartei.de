@@ -31,12 +31,14 @@ import {
 	depositTransactions,
 	dismissedHints,
 	documentCostItems,
+	documentTexts,
 	documents,
 	paperlessImports,
 	equipment,
 	emailChanges,
 	expenses,
 	handoverProtocols,
+	inboundEmailInboxes,
 	insurancePolicies,
 	loans,
 	invitations,
@@ -66,6 +68,7 @@ import {
 	sessions,
 	userFactors,
 	statementInquiries,
+	statementInquiryMessages,
 	statementReceiptShares,
 	statementResults,
 	tasks,
@@ -134,6 +137,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 		documents,
 		[
 			[documentCostItems.documentId, 'delete'],
+			[documentTexts.documentId, 'delete'],
 			[paperlessImports.documentId, 'delete'],
 			[tenantMeterReports.documentId, 'clear'],
 			[statementReceiptShares.documentId, 'delete'],
@@ -147,6 +151,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[statementReceiptShares.resultId, 'delete']
 		]
 	],
+	[statementInquiries, [[statementInquiryMessages.inquiryId, 'delete']]],
 	[
 		equipment,
 		[
@@ -224,6 +229,7 @@ export const dependents = new Map<SQLiteTable, (readonly [SQLiteColumn, Dependen
 			[documents.propertyId, 'clear'],
 			[equipment.propertyId, 'delete'],
 			[expenses.propertyId, 'clear'],
+			[inboundEmailInboxes.defaultPropertyId, 'clear'],
 			[insurancePolicies.propertyId, 'delete'],
 			[loans.propertyId, 'delete'],
 			[meters.propertyId, 'delete'],

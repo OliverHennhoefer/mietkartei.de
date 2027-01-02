@@ -387,7 +387,7 @@ describe('heating in a draft', () => {
 			const share = (value: boolean) =>
 				setReceiptShared(db, contextA, leaseId, result.id, file.id, value);
 			expect(await open()).toBeUndefined();
-			expect(await share(true)).toBe(true);
+			expect(await share(true)).toBe('changed');
 			expect((await open())?.document.id).toBe(file.id);
 			const details = (await portalStatementDetails(db, access, result.id))!;
 			const withFile = details.lines.filter((line) =>
@@ -397,7 +397,7 @@ describe('heating in a draft', () => {
 			expect(withFile).toContainEqual(
 				expect.objectContaining({ itemId: `power-${costItemId}`, amount: 6000 })
 			);
-			expect(await share(false)).toBe(true);
+			expect(await share(false)).toBe('changed');
 			expect(await open()).toBeUndefined();
 		}
 	);

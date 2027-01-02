@@ -27,6 +27,12 @@ Filtere etwa nach Objekt oder Mietvertrag. Mit **Nur nicht zugeordnete** findest
 
 Für eine Rechnung wählst du **Rechnungen im Belegeingang prüfen**. Vergleiche die erkannten Angaben mit dem Original. Erst wenn du den [Beleg übernimmst](nebenkostenabrechnung.md#belegeingang-fur-rechnungen), kannst du ihn in der Abrechnung verwenden.
 
+## Inhalte durchsuchen (KI-Assistent & API)
+
+Beim Hochladen von Textdateien (`.txt`, `.csv`, `.xml`, `.json`) und textbasierten PDFs liest mietkartei den Text automatisch seitenweise aus. Bei Uploads über **Dokumente** oder den Reiter **Dokumente** eines Mietvertrags wertet der Browser PDFs direkt per PDF.js aus (bis zu 100 Seiten bzw. 512 KB extrahierter Text; längere PDFs werden trotzdem vollständig gespeichert, mit den ersten bis zu 100 Seiten im Suchindex). Uploads über API oder MCP, abgelegte Serienbriefe und wiederhergestellte Sicherungen nutzen eine leichte Auswertung direkt auf dem Server (ebenfalls als Ausweichweg, falls der Browser eine PDF nicht lesen kann). Bereits vor dieser Funktion vorhandene Dokumente werden automatisch im Hintergrund durch den stündlichen Job nachindiziert. Gescannte Bilder ohne Textebene bleiben als Datei abrufbar, erscheinen aber nicht in der Textsuche.
+
+Über den [Hilfe-Assistenten, MCP oder die REST-API](ki-assistenten.md#dokumentinhalte-durchsuchen) (`search_document_contents` und `get_document_text`) findest du Klauseln, Summen oder Beschlüsse in deinen abgelegten Dateien wieder – jeweils mit Dokumentname, Seitenzahl und passendem Auszug als Beleg. Der Suchindex wird aus den Dateien abgeleitet und beim Löschen eines Dokuments oder Zurücksetzen des Kontos automatisch mitentfernt; im Datenexport sind die Originaldateien enthalten.
+
 ## Eine Rechnung für mehrere Belege
 
 Du hast die Gasrechnung auf Raumheizung und Warmwasser aufgeteilt? Öffne unter **Dokumente** den Dateinamen oder wähle die Datei beim Hochladen aus. Suche im Feld **Betriebskostenbelege** nach dem ersten Beleg, wähle ihn aus und füge den zweiten hinzu. Prüfe Objekt, Zeitraum und Betrag und speichere die Auswahl. Du kannst bis zu 100 Belege desselben Objekts auswählen, auch aus verschiedenen Jahren.
@@ -53,3 +59,13 @@ Du startest jeden Import selbst. In Paperless bleiben Originale und Tags unverä
 ## Verbindung trennen oder umziehen
 
 **Verbindung trennen** löscht das gespeicherte API-Token. Die übernommenen Dateien und ihre Importkennungen bleiben erhalten. Nach einem [Umzug](umziehen.md) verbindest du Paperless unter derselben Adresse erneut. Das Token ist im Export nicht enthalten.
+
+## Belege per E-Mail weiterleiten
+
+Ist auf deiner Instanz ein E-Mail-Eingang eingerichtet (siehe [Selbst hosten](../selbst-hosten.md#e-mail-belegeingang)), kannst du Rechnungen, Versorgungsabrechnungen und WEG-Unterlagen direkt weiterleiten.
+
+1. Öffne als Kontoinhaber **Einstellungen → E-Mail-Eingang** und wähle **Eingangsadresse erstellen**. Die geheime Adresse (oder das Token ohne hinterlegte Empfangsdomain) wird nur einmal angezeigt. Kopiere sie sofort.
+2. Lege auf Wunsch ein **Standardobjekt** und eine **Dokumentart** (zum Beispiel `Rechnung`) fest. Lässt du das Standardobjekt leer, landen eingehende Dateien im Posteingang unter **Dokumente** und im [Belegeingang](nebenkostenabrechnung.md#belegeingang-fur-rechnungen).
+3. Leite Belege an diese Adresse weiter. mietkartei übernimmt gültige Anhänge als PDF, JPG, PNG oder WebP (jeweils höchstens 10 MB), Rechnungs-XML (bis 2 MB) sowie als Datei weitergeleitete E-Mails (`.eml`). Insgesamt speichert mietkartei bis zu 10 Anhänge je E-Mail. Eingebettete Signaturbilder werden automatisch ignoriert; enthält eine E-Mail ausschließlich Inline-Bilder, bleiben nur Dateien ab 25 KB erhalten.
+
+Jede Person, die die Eingangsadresse kennt, kann Dateien an dein Konto schicken. Aus Datenschutzgründen wird der Text der E-Mail weder gespeichert noch protokolliert. Mit **Neue Adresse erstellen** machst du eine bisherige Adresse sofort ungültig, ohne deine Standardzuordnung zu verlieren. Mit **Adresse widerrufen** schaltest du den Eingang ab – das funktioniert auch bei abgelaufenem Abo. Die Eingangsadresse ist im Kontoexport nicht enthalten.

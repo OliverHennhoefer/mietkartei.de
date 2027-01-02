@@ -15,6 +15,8 @@ export type SettingsSection = {
 	billingOnly?: boolean;
 	/** Only on self-hosted instances (Docker or Cloudflare), never on app.mietkartei.de or demo. */
 	selfHostedOnly?: boolean;
+	/** Only when INBOUND_EMAIL_SECRET is configured on the instance. */
+	inboundEmailOnly?: boolean;
 };
 
 const sections: SettingsSection[] = [
@@ -49,6 +51,13 @@ const sections: SettingsSection[] = [
 		ownerOnly: true,
 		selfHostedOnly: true
 	},
+	{
+		href: '/einstellungen/e-mail-eingang',
+		label: 'E-Mail-Eingang',
+		icon: 'mail',
+		ownerOnly: true,
+		inboundEmailOnly: true
+	},
 	{ href: '/einstellungen/konto', label: 'Konto', icon: 'settings' }
 ];
 
@@ -56,14 +65,16 @@ const sections: SettingsSection[] = [
 export function settingsSections(
 	role: string | undefined,
 	billingEnabled: boolean,
-	selfHosted = false
+	selfHosted = false,
+	inboundEmailEnabled = false
 ) {
 	return sections.filter(
 		(section) =>
 			(role === 'owner' || !section.ownerOnly) &&
 			(role !== 'viewer' || !section.writesOnly) &&
 			(billingEnabled || !section.billingOnly) &&
-			(selfHosted || !section.selfHostedOnly)
+			(selfHosted || !section.selfHostedOnly) &&
+			(inboundEmailEnabled || !section.inboundEmailOnly)
 	);
 }
 

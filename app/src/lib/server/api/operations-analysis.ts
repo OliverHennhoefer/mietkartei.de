@@ -11,6 +11,7 @@ import { loadCostBenchmark } from '../cost-benchmark';
 import { loadForecast } from '../forecast';
 import { loadLeaseProfitability } from '../lease-profitability';
 import { getLease, leaseLabel } from '../leases';
+import { cappingOrdinanceForProperty } from '../municipalities';
 import { getProperty } from '../properties';
 import { loadReturns } from '../returns';
 import { listRentChanges } from '../rents';
@@ -165,7 +166,7 @@ export const analysisOperations: Operation[] = [
 	},
 	{
 		name: 'get_rent_increase_options',
-		description: `Returns what the rent of one lease may do next (Mieterhöhung): the rent valid today, for an Indexmiete the VPI change since the last adjustment and the rent it allows from when, for a Staffelmiete whether the next step may be added, and for a usual lease the Mieterhöhung bis zur ortsüblichen Vergleichsmiete (§ 558 BGB): the earliest date, the Kappungsgrenze over three years and the highest rent it allows. The ortsübliche Vergleichsmiete itself (Mietspiegel) is not known to mietkartei. In rentToday and pending, ${LEASE_RENT} comparative.capBase and comparative.caps exclude parking, whereas currentBaseRent and newBaseRent include parking. ${AMOUNTS}`,
+		description: `Returns what the rent of one lease may do next (Mieterhöhung): the rent valid today, for an Indexmiete the VPI change since the last adjustment and the rent it allows from when, for a Staffelmiete whether the next step may be added, and for a usual lease the Mieterhöhung bis zur ortsüblichen Vergleichsmiete (§ 558 BGB): the earliest date, the Kappungsgrenze over three years and the highest rent it allows. suggestedCappingPercent and cappingOrdinance reflect the curated Kappungsgrenzenverordnung lookup for the property address. The ortsübliche Vergleichsmiete itself (Mietspiegel) is not known to mietkartei. In rentToday and pending, ${LEASE_RENT} comparative.capBase and comparative.caps exclude parking, whereas currentBaseRent and newBaseRent include parking. ${AMOUNTS}`,
 		method: 'GET',
 		path: '/leases/{id}/rent-increase',
 		scope: 'read',
@@ -180,11 +181,14 @@ export const analysisOperations: Operation[] = [
 				listRentChanges(db, accountId, lease.id),
 				currentIndexValues(db)
 			]);
+			const { capping } = cappingOrdinanceForProperty(lease.property, date);
 			return {
 				leaseId: lease.id,
 				label: leaseLabel(lease),
 				rentModel: lease.rentModel,
 				rentToday: rentForApi(rentOn(changes, date) ?? lease.currentRent),
+				suggestedCappingPercent: capping?.byName ? capping.percent : null,
+				cappingOrdinance: capping,
 				index:
 					lease.rentModel === 'indexed'
 						? withPendingRent(indexSituation(lease, changes, values, date))

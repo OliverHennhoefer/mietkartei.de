@@ -8,6 +8,7 @@ const env = vi.hoisted(() => ({
 	REGISTRATION_EMAILS: '',
 	FREE_ACCOUNT_EMAILS: '',
 	SETUP_CODE: '',
+	DEMO: false,
 	HOSTED: false,
 	ORIGIN: '',
 	TURNSTILE_SITE_KEY: '',
