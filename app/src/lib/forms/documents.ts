@@ -92,19 +92,24 @@ export function documentName(typed: string | null, fileName: string): string {
 	return `${name.slice(0, MAX_DOCUMENT_NAME - extension.length).trimEnd()}${extension}`;
 }
 
-const errorMessages: Record<DocumentError | 'property-locked' | 'draft-locked', string> = {
+const errorMessages: Record<
+	DocumentError | 'property-locked' | 'draft-locked' | 'signature-locked',
+	string
+> = {
 	'too-large': `Die Datei ist zu groß (höchstens ${MAX_MEGABYTES} MB).`,
 	empty: 'Die Datei ist leer.',
 	'unknown-link': 'Die gewählte Verknüpfung gibt es nicht mehr.',
 	'property-locked': 'Wartungsverträge und Prüfprotokolle bleiben bei ihrem Objekt.',
 	'draft-locked':
 		'Diese Rechnung liegt im Belegeingang. Bitte prüfe oder entferne sie zuerst dort.',
+	'signature-locked':
+		'Digitale Unterschriften werden direkt am Übergabeprotokoll verwaltet und können hier nicht hochgeladen oder geändert werden.',
 	quota: `Der Speicher dieses Kontos ist voll (höchstens ${Math.round(MAX_ACCOUNT_DOCUMENT_BYTES / 1024 / 1024 / 1024)} GB oder ${MAX_ACCOUNT_DOCUMENTS.toLocaleString('de-DE')} Dokumente). Lösche Dokumente, die du nicht mehr brauchst.`
 };
 
 /** The German sentence for a refusal of storeDocument or updateDocumentLinks. */
 export function documentErrorMessage(
-	reason: DocumentError | 'property-locked' | 'draft-locked'
+	reason: DocumentError | 'property-locked' | 'draft-locked' | 'signature-locked'
 ): string {
 	return errorMessages[reason];
 }

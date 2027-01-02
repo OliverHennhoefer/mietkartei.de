@@ -3,7 +3,9 @@ import { listRooms } from '../rooms';
 import { today } from '../../dates';
 import { loadAnalysis } from '../analysis';
 import { listAssociationStatements } from '../association-statements';
+import { cappingOrdinanceForProperty } from '../municipalities';
 import { applyCategoryDefaults } from '../../domain/operating-costs';
+import { isHandoverSignatureCategory } from '../../domain/handover';
 import { personName } from '../../format';
 import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
@@ -91,6 +93,7 @@ import { createReading, listMeters } from '../operating-costs/meters';
 import { propertyOperations } from './operations-properties';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
+import { certificateOperations } from './operations-certificates';
 import { letterOperations } from './operations-letters';
 import { listRentChanges } from '../rents';
 import { statementResponse } from '../statement-response';
@@ -478,6 +481,7 @@ function documentRefused(
 		| 'unknown-link'
 		| 'property-locked'
 		| 'draft-locked'
+		| 'signature-locked'
 		| 'quota'
 		| 'missing'
 ): never {
@@ -489,6 +493,11 @@ function documentRefused(
 	}
 	if (reason === 'draft-locked') {
 		invalid('This document is an open receipt draft. Review or dismiss it in the receipt inbox.');
+	}
+	if (reason === 'signature-locked') {
+		invalid(
+			'Handover signature documents are managed on the protocol and cannot be uploaded or reassigned here.'
+		);
 	}
 	if (reason === 'unknown-link') {
 		notFound('A linked record (or a unit or cost item of another property)');
@@ -538,6 +547,11 @@ const uploadDocument: Operation = {
 		if (known) return documentEntry(known);
 		if (!file) invalid('Send the file in the multipart field "file".');
 		const category = documentCategory(input) ?? null;
+		if (isHandoverSignatureCategory(category)) {
+			invalid(
+				'Handover signature documents are managed on the protocol and cannot be uploaded here.'
+			);
+		}
 		const links = documentLinks(input);
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		const handoverId = input.handoverId as string | undefined;
@@ -611,7 +625,7 @@ export const operations: Operation[] = [
 	{
 		name: 'get_property',
 		description:
-			'Returns one property with its units (Einheiten), whether each unit is self-used today (selfUsed) and who occupies it. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA.',
+			'Returns one property with its units (Einheiten), whether each unit is self-used today (selfUsed) and who occupies it. kind is "building" for an own building or "condominium" for an Eigentumswohnung in a WEG, which then has associationManager (Verwalter), ownershipShare (its MEA) and ownershipShareTotal (MEA of the WEG). acquisitionDate, acquisitionCost, buildingShare and depreciationRate (percent) are the basis of the AfA. suggestedCappingPercent and cappingOrdinance report the curated Kappungsgrenzenverordnung match for the address.',
 		method: 'GET',
 		path: '/properties/{id}',
 		scope: 'read',
@@ -621,10 +635,14 @@ export const operations: Operation[] = [
 			const { accountId } = caller.user;
 			const property = await getProperty(db, accountId, String(input.id));
 			if (!property) notFound('Property');
-			const units = await unitsWithOccupancy(db, accountId, property.id, today());
+			const date = today();
+			const units = await unitsWithOccupancy(db, accountId, property.id, date);
 			const rooms = await listRooms(db, accountId);
+			const { capping } = cappingOrdinanceForProperty(property, date);
 			return {
 				...property,
+				suggestedCappingPercent: capping?.byName ? capping.percent : null,
+				cappingOrdinance: capping,
 				units: units.map((unit) => ({
 					...unit,
 					rentableRooms: rooms.filter((r) => r.unitId === unit.id)
@@ -2163,6 +2181,7 @@ export const operations: Operation[] = [
 	...reportOperations,
 	...recordOperations,
 	...letterOperations,
+	...certificateOperations,
 	...workflowOperations
 ];
 

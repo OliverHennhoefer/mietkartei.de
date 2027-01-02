@@ -291,7 +291,7 @@ export async function exportZip(
 	context: AuditContext,
 	options?: { storage?: Storage }
 ): Promise<ReadableStream<Uint8Array>> {
-	const rows = await listDocuments(db, context.accountId);
+	const rows = await listDocuments(db, context.accountId, { includeSignatures: true });
 	const storage = options?.storage ?? (await getStorage());
 
 	return createZipStream(({ zip, stream }) => {

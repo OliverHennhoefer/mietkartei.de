@@ -84,7 +84,8 @@ const interactiveActions = {
 	'/registrieren/[token]': 'default',
 	'/selbstauskunft/[token]': 'default',
 	'/termin/[code]': 'default',
-	'/termin/buchung/[token]': 'move cancel'
+	'/termin/buchung/[token]': 'move cancel',
+	'/vertraege/[id]/uebergabe': 'signature deleteSignature'
 };
 
 // Uploading a document is not the same as processing an inbox or applying a bulk

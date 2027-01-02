@@ -10,7 +10,9 @@
 	import DeleteSection from '#lib/components/DeleteSection.svelte';
 	import FormDialog from '#lib/components/FormDialog.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth, isIsoDate } from '#lib/dates.ts';
 	import { leaseTenantName } from '#lib/domain/addressee.ts';
@@ -496,6 +498,145 @@
 	{/if}
 {/if}
 
+<h2>Bescheinigungen</h2>
+{#if !data.landlordComplete}
+	<Alert tone="warning">
+		<p>
+			Bitte ergänze Name und Anschrift des Vermieters unter <a href="/einstellungen"
+				>Einstellungen → Profil</a
+			>, damit die Bescheinigungen vollständig ausgefüllt werden.
+		</p>
+	</Alert>
+{/if}
+{#if lease.startDate > data.today}
+	<Alert tone="warning">
+		<p>
+			Der Mietbeginn liegt am {formatDate(lease.startDate)}. Bis dahin weist die
+			Mietschuldenfreiheitsbescheinigung ausdrücklich aus, dass das Mietverhältnis noch nicht
+			begonnen hat.
+		</p>
+	</Alert>
+{:else if data.instalmentReview}
+	<Alert tone="warning">
+		<p>
+			Eine Ratenvereinbarung ist ungeklärt. Die Mietschuldenfreiheitsbescheinigung weist daher den
+			vorläufigen Stand aus und bestätigt keine Mietschuldenfreiheit.
+		</p>
+	</Alert>
+{:else if data.overdue > 0}
+	<Alert tone="warning">
+		<p>
+			Es besteht ein offener Mietrückstand von <Money cents={data.overdue} />. Die
+			Mietschuldenfreiheitsbescheinigung weist diesen Rückstand ausdrücklich aus statt
+			Schuldenfreiheit zu bestätigen.
+		</p>
+	</Alert>
+{:else if data.instalmentActive}
+	<Alert tone="warning">
+		<p>
+			Es läuft eine aktive Ratenvereinbarung. Die Mietschuldenfreiheitsbescheinigung bestätigt keine
+			uneingeschränkte Schuldenfreiheit.
+		</p>
+	</Alert>
+{/if}
+{#if lease.ledgerStart && lease.ledgerStart > lease.startDate}
+	<p class="muted small">
+		Hinweis: Das Mietkonto wird ab {formatDate(lease.ledgerStart)} geführt (Vertragsbeginn: {formatDate(
+			lease.startDate
+		)}). Die Mietschuldenfreiheitsbescheinigung vermerkt dies entsprechend.
+	</p>
+{/if}
+<div class="certificates">
+	{#if lease.kind === 'residential'}
+		<PreviewLink
+			href="/vertraege/{lease.id}/bescheinigungen/wohnungsgeber?art=einzug"
+			title="Wohnungsgeberbestätigung (Einzug)"
+			class="button secondary"
+		>
+			<Icon name="file" size={14} /> Wohnungsgeberbestätigung (Einzug)
+		</PreviewLink>
+	{/if}
+	{#if lease.endDate}
+		{#if lease.kind === 'residential'}
+			<PreviewLink
+				href="/vertraege/{lease.id}/bescheinigungen/wohnungsgeber?art=auszug"
+				title="Auszugsbestätigung (freiwillig)"
+				class="button secondary"
+			>
+				<Icon name="file" size={14} /> Auszugsbestätigung
+			</PreviewLink>
+		{/if}
+		<PreviewLink
+			href="/vertraege/{lease.id}/bescheinigungen/kuendigung"
+			title="{lease.terminatedBy
+				? 'Kündigungsbestätigung'
+				: 'Bestätigung des Vertragsendes'} zum {formatDate(lease.endDate)}"
+			class="button secondary"
+		>
+			<Icon name="file" size={14} />
+			{lease.terminatedBy ? 'Kündigungsbestätigung' : 'Bestätigung des Vertragsendes'}
+		</PreviewLink>
+	{/if}
+	<PreviewLink
+		href="/vertraege/{lease.id}/bescheinigungen/mietschuldenfreiheit"
+		title="Mietschuldenfreiheitsbescheinigung"
+		class="button secondary"
+	>
+		<Icon name="file" size={14} /> Mietschuldenfreiheitsbescheinigung
+	</PreviewLink>
+</div>
+{#if lease.kind === 'residential'}
+	<details class="certificate-options">
+		<summary>Wohnungsgeber- oder Auszugsbestätigung anpassen</summary>
+		<form
+			method="GET"
+			action="/vertraege/{lease.id}/bescheinigungen/wohnungsgeber"
+			target="_blank"
+			class="card form"
+		>
+			<Field label="Art">
+				<select name="art">
+					<option value="einzug">Wohnungsgeberbestätigung (Einzug, § 19 BMG)</option>
+					{#if lease.endDate}
+						<option value="auszug">Auszugsbestätigung (freiwillig)</option>
+					{/if}
+				</select>
+			</Field>
+			<Field label="Tatsächliches Ein- bzw. Auszugsdatum (optional)">
+				<input name="datum" type="date" />
+			</Field>
+			<Field label="Wohnungsgeber ist Eigentümer">
+				<select name="eigentuemer">
+					<option value="1">Ja</option>
+					<option value="0">Nein (abweichender Eigentümer)</option>
+				</select>
+			</Field>
+			<Field label="Name und Anschrift des Eigentümers (falls abweichend)">
+				<input
+					name="eigentuemerName"
+					maxlength="300"
+					placeholder="z. B. Erika Beispiel, Hauptstr. 1, 12345 Berlin"
+				/>
+			</Field>
+			<div class="form-wide">
+				<Field
+					label="Weitere ein- oder ausziehende Personen (optional)"
+					hint="Mit Komma oder Zeilenumbruch trennen; leer lässt bei Bedarf Zeilen frei."
+				>
+					<textarea name="personen" rows="2" maxlength="500"></textarea>
+				</Field>
+			</div>
+			<div class="form-actions">
+				<button type="submit" class="secondary">PDF mit Angaben öffnen</button>
+			</div>
+		</form>
+	</details>
+{/if}
+<p class="muted small">
+	Die Bescheinigungen werden als DIN-5008-PDF vorausgefüllt und im Browser geöffnet oder
+	heruntergeladen. Prüfe die Angaben vor der Unterschrift.
+</p>
+
 <DeleteSection
 	heading="Löschen"
 	label="Mietvertrag löschen"
@@ -596,5 +737,20 @@
 	}
 	.end-note {
 		margin: 0;
+	}
+	.certificates {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-bottom: 0.5rem;
+	}
+	.certificate-options {
+		margin-bottom: 0.75rem;
+	}
+	.certificate-options summary {
+		cursor: pointer;
+		font-size: var(--text-sm);
+		font-weight: 500;
+		margin-bottom: 0.5rem;
 	}
 </style>

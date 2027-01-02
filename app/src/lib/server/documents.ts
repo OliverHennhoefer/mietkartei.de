@@ -10,6 +10,7 @@ import {
 	isNotNull,
 	isNull,
 	lte,
+	notInArray,
 	or,
 	sql,
 	sum
@@ -23,6 +24,7 @@ import {
 	storedMimeType,
 	type ExtractedDocumentPage
 } from '../domain/documents';
+import { handoverSignatureCategoryValues, isHandoverSignatureCategory } from '../domain/handover';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database, ListPage } from './db';
 import { additionalLinks, documentItemIds, linkedToItem } from './document-cost-items';
@@ -95,6 +97,8 @@ export type DocumentFilter = {
 	expenseId?: string;
 	/** Only the documents linked to nothing yet: the inbox of uploads, e.g. from the API. */
 	unassigned?: boolean;
+	/** Include internal handover signature PNGs (used by account export). */
+	includeSignatures?: boolean;
 };
 
 export type DocumentError = 'too-large' | 'empty' | 'unknown-link' | 'quota';
@@ -402,11 +406,26 @@ export async function updateDocumentLinks(
 	original?: { links: string; category: string | null }
 ): Promise<
 	| { ok: true }
-	| { ok: false; reason: 'missing' | 'unknown-link' | 'property-locked' | 'draft-locked' | 'stale' }
+	| {
+			ok: false;
+			reason:
+				| 'missing'
+				| 'unknown-link'
+				| 'property-locked'
+				| 'draft-locked'
+				| 'signature-locked'
+				| 'stale';
+	  }
 > {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
 	if (document.receiptDraft !== null) return { ok: false, reason: 'draft-locked' };
+	if (
+		isHandoverSignatureCategory(document.category) ||
+		(category !== undefined && isHandoverSignatureCategory(category))
+	) {
+		return { ok: false, reason: 'signature-locked' };
+	}
 	// Compare with what the user saw, not just with today's row. A label and the links
 	// can be edited independently. A combined edit needs both original values.
 	const currentLinks = documentLinkVersion(document);
@@ -560,6 +579,14 @@ export async function listDocuments(
 	if (filter.costItemId) conditions.push(linkedToItem(db, filter.costItemId)!);
 	if (filter.expenseId) conditions.push(eq(documents.expenseId, filter.expenseId));
 	if (filter.unassigned) conditions.push(...unassigned);
+	if (!filter.includeSignatures) {
+		conditions.push(
+			or(
+				isNull(documents.category),
+				notInArray(documents.category, handoverSignatureCategoryValues)
+			)!
+		);
+	}
 	const rows = db
 		.select(documentFields)
 		.from(documents)

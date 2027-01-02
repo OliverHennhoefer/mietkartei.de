@@ -26,6 +26,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
+	const user = requireUser(locals);
 	const { property } = await parent();
 	const year = taxYearOf(url.searchParams.get('jahr'), today());
 	const tax = await loadTaxOverview(
@@ -37,12 +38,12 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	);
 	const hints = await withDismissals(
 		locals.db,
-		requireUser(locals).id,
+		user.id,
 		`steuer:${property.id}:${year}`,
 		tax.findings
 	);
 	const januaryRents = await reviewJanuaryRent(locals.db, accountId, property.id, year);
-	return { year, tax, hints, januaryRents };
+	return { year, tax, hints, januaryRents, accountId, userId: user.id };
 };
 
 export const actions: Actions = {
