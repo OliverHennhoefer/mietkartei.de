@@ -14,6 +14,9 @@ describe('GET /auswertung/bankmappe/pdf', () => {
 		const pdf = await PDFDocument.load(new Uint8Array(await res.arrayBuffer()));
 		expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
 
+		const allRes = await GET(routeEvent(db, { url: '/auswertung/bankmappe/pdf' }));
+		expect(allRes.headers.get('Content-Type')).toBe('application/pdf');
+
 		expect(
 			await outcome(() => GET(routeEvent(db, { url: '/auswertung/bankmappe/pdf', user: null })))
 		).toMatchObject({ redirect: '/anmelden' });

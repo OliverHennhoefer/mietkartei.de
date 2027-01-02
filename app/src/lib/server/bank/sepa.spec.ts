@@ -252,5 +252,142 @@ describe('SEPA XML exports', () => {
 				]
 			})
 		).toMatchObject({ ok: false });
+
+		expect(
+			await exportCreditTransferXml(db, 'a', {
+				bankAccountId,
+				executionDate: '2027-01-05',
+				items: [
+					{
+						creditorName: 'Max',
+						creditorIban: TENANT_IBAN,
+						creditorBic: 'BAD',
+						amountCents: 100,
+						purpose: 'p'
+					}
+				]
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			await exportDirectDebitXml(db, 'b', {
+				bankAccountId,
+				collectionDate: '2027-01-04',
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'RCUR',
+				items: [
+					{
+						debtorName: 'Max',
+						debtorIban: TENANT_IBAN,
+						amountCents: 100,
+						mandateId: 'M1',
+						mandateSignedDate: '2025-01-01',
+						purpose: 'p'
+					}
+				]
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			await exportDirectDebitXml(db, 'a', {
+				bankAccountId,
+				collectionDate: '2027-01-04',
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'BAD' as 'RCUR',
+				items: [
+					{
+						debtorName: 'Max',
+						debtorIban: TENANT_IBAN,
+						amountCents: 100,
+						mandateId: 'M1',
+						mandateSignedDate: '2025-01-01',
+						purpose: 'p'
+					}
+				]
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			await exportDirectDebitXml(db, 'a', {
+				bankAccountId,
+				collectionDate: '2027-01-04',
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'RCUR',
+				items: [
+					{
+						debtorName: 'Max',
+						debtorIban: 'DE00',
+						amountCents: 100,
+						mandateId: 'M1',
+						mandateSignedDate: '2025-01-01',
+						purpose: 'p'
+					}
+				]
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			await exportDirectDebitXml(db, 'a', {
+				bankAccountId,
+				collectionDate: '2027-01-04',
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'RCUR',
+				items: [
+					{
+						debtorName: 'Max',
+						debtorIban: TENANT_IBAN,
+						debtorBic: 'BAD',
+						amountCents: 100,
+						mandateId: 'M1',
+						mandateSignedDate: '2025-01-01',
+						purpose: 'p'
+					}
+				]
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			await exportDirectDebitXml(db, 'a', {
+				bankAccountId,
+				collectionDate: '2027-01-04',
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'RCUR',
+				items: []
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			await exportCreditTransferXml(db, 'a', {
+				bankAccountId,
+				executionDate: 'invalid',
+				items: [
+					{
+						creditorName: 'Max',
+						creditorIban: TENANT_IBAN,
+						amountCents: 100,
+						purpose: 'p'
+					}
+				]
+			})
+		).toMatchObject({ ok: false });
+
+		expect(
+			await exportDirectDebitXml(db, 'a', {
+				bankAccountId,
+				collectionDate: '2027-01-04',
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'RCUR',
+				items: [
+					{
+						debtorName: 'Max',
+						debtorIban: TENANT_IBAN,
+						amountCents: 100,
+						mandateId: 'M1',
+						mandateSignedDate: 'invalid',
+						purpose: 'p'
+					}
+				]
+			})
+		).toMatchObject({ ok: false });
 	});
 });

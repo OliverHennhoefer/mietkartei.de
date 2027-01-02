@@ -80,5 +80,63 @@ describe('/bank/sepa and POST /bank/sepa/export', () => {
 		expect(
 			await outcome(() => POST(routeEvent(db, { url: '/bank/sepa/export', form: badKind })))
 		).toMatchObject({ error: 400 });
+
+		expect(
+			await outcome(() =>
+				POST(
+					routeEvent(db, {
+						url: '/bank/sepa/export',
+						form: { ...debitForm, sequenceType: 'BAD' }
+					})
+				)
+			)
+		).toMatchObject({ error: 400 });
+
+		expect(
+			await outcome(() =>
+				POST(
+					routeEvent(db, {
+						url: '/bank/sepa/export',
+						form: { ...debitForm, 'mandateDate:lease-1': 'not-a-date' }
+					})
+				)
+			)
+		).toMatchObject({ error: 400 });
+
+		expect(
+			await outcome(() =>
+				POST(
+					routeEvent(db, {
+						url: '/bank/sepa/export',
+						form: { ...creditForm, bankAccountId: '' }
+					})
+				)
+			)
+		).toMatchObject({ error: 400 });
+
+		expect(
+			await outcome(() =>
+				POST(
+					routeEvent(db, {
+						url: '/bank/sepa/export',
+						form: { ...creditForm, 'amount:row-1': '0' }
+					})
+				)
+			)
+		).toMatchObject({ error: 400 });
+
+		for (const form of [
+			{ ...creditForm, executionDate: 'invalid' },
+			{ ...creditForm, selected: [] },
+			{ ...creditForm, 'name:row-1': '' },
+			{ ...creditForm, 'iban:row-1': 'DE00' },
+			{ ...debitForm, 'name:lease-1': '' },
+			{ ...debitForm, 'amount:lease-1': '0' },
+			{ ...debitForm, 'iban:lease-1': 'DE00' }
+		]) {
+			expect(
+				await outcome(() => POST(routeEvent(db, { url: '/bank/sepa/export', form })))
+			).toMatchObject({ error: 400 });
+		}
 	});
 });

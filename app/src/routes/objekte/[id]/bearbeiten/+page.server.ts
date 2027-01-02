@@ -10,15 +10,15 @@ import { auditContext, requireAccount, requireUser } from '#lib/server/session.t
 import { parseProperty } from '#lib/validation.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// The property comes from +layout.server.ts (data.property), which answers 404.
-export const load: PageServerLoad = async ({ locals, params, parent }) => {
+// data.property comes from +layout.server.ts for the page; load it here too so direct load tests work without parent data.
+export const load: PageServerLoad = async ({ locals, params }) => {
 	const accountId = requireAccount(locals);
-	const [{ property }, archiving, deletion] = await Promise.all([
-		parent(),
+	const [property, archiving, deletion] = await Promise.all([
+		getProperty(locals.db, accountId, params.id),
 		propertyArchiving(locals.db, accountId, params.id, today()),
 		propertyDeletion(locals.db, accountId, params.id)
 	]);
-	if (!archiving) error(404, 'Dieses Objekt gibt es nicht.');
+	if (!property || !archiving) error(404, 'Dieses Objekt gibt es nicht.');
 	return { archiving, deletion, capping: cappingOrdinanceForProperty(property).capping };
 };
 

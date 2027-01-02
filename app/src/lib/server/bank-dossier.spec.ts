@@ -70,4 +70,12 @@ describe('bank dossier', () => {
 		const pdf = await PDFDocument.load(bytes);
 		expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
 	});
+
+	it('falls back to property.loanAmount with unknown remaining debt when no loan rows exist', async () => {
+		await db.delete(loans).where(eq(loans.propertyId, propertyId));
+		await db.update(properties).set({ loanAmount: 18000000 }).where(eq(properties.id, propertyId));
+		const dossier = await loadBankDossier(db, 'a', { propertyId, today: '2027-01-02' });
+		expect(dossier.kpis.totalFinancingVolume).toBe(18000000);
+		expect(dossier.kpis.estimatedRemainingDebt).toBeNull();
+	});
 });
