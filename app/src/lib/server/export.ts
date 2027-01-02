@@ -114,13 +114,15 @@ export const exportTables: AccountTable[] = [
  * Hinweise told and when goes with them. The Hinweise a user closed belong to that user's view, like the colour scheme.
  * The consents to the chat assistant, its counter of questions, an account's own key for it
  * (a credential) and the changes it proposed and nobody decided yet belong to this instance and
- * its provider, not to the landlord's records.
+ * its provider, not to the landlord's records. Extracted document page text is a derived search
+ * index rebuilt from the uploaded documents.
  */
 export const unexportedTables: AccountTable[] = [
 	schema.assistantConsents,
 	schema.assistantUsage,
 	schema.assistantKeys,
 	schema.assistantActions,
+	schema.documentTexts,
 	schema.apiKeys,
 	schema.bankConnections,
 	schema.paperlessConnections,
@@ -290,7 +292,7 @@ export async function exportZip(
 	context: AuditContext,
 	options?: { storage?: Storage }
 ): Promise<ReadableStream<Uint8Array>> {
-	const rows = await listDocuments(db, context.accountId);
+	const rows = await listDocuments(db, context.accountId, { includeSignatures: true });
 	const storage = options?.storage ?? (await getStorage());
 
 	return createZipStream(({ zip, stream }) => {

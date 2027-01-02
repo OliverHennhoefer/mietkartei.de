@@ -115,3 +115,14 @@ it('requires a separate export grant to stream the ZIP and validates the year', 
 	expect(zip.headers.get('content-type')).toEqual('application/zip');
 	expect(new Uint8Array(await zip.arrayBuffer()).slice(0, 2)).toEqual(new Uint8Array([80, 75]));
 });
+
+it('streams the Bankmappe PDF for the portfolio or a single property', async () => {
+	const { propertyId } = await seedUnit(db, 'a');
+	const full = (await run('download_bank_dossier', {}, owner)) as Response;
+	expect(full.headers.get('content-type')).toBe('application/pdf');
+	expect(new Uint8Array(await full.arrayBuffer()).slice(0, 4)).toEqual(
+		new Uint8Array([0x25, 0x50, 0x44, 0x46])
+	);
+	const single = (await run('download_bank_dossier', { propertyId }, manager)) as Response;
+	expect(single.headers.get('content-type')).toBe('application/pdf');
+});

@@ -11,6 +11,7 @@ import {
 	paperlessConnections,
 	calendarFeeds,
 	deletedAccounts,
+	documentTexts,
 	documents,
 	emailChanges,
 	invitations,
@@ -104,6 +105,7 @@ const resetKeptExportTables = new Set<unknown>([
 
 /** Unexported tables that belong to the landlord's data and go with a factory reset. */
 const resetDeletedUnexportedTables = new Set<unknown>([
+	documentTexts,
 	bankConnections,
 	paperlessConnections,
 	tenantPortals,
@@ -117,7 +119,9 @@ const resetDeletedUnexportedTables = new Set<unknown>([
  */
 const landlordDataTables = [
 	...[...exportTables].reverse().filter((table) => !resetKeptExportTables.has(table)),
-	...unexportedTables.filter((table) => resetDeletedUnexportedTables.has(table))
+	...unexportedTables.filter(
+		(table) => resetDeletedUnexportedTables.has(table) && table !== documentTexts
+	)
 ];
 
 /** Remaining account-scoped tables deleted only when the whole account is removed. */
@@ -208,6 +212,7 @@ export async function deleteAccount(
 	// The failed sign-ins go by the users' addresses, so before the users.
 	await runBatch(db, [
 		...storageRowsOf(db, prefix),
+		db.delete(documentTexts).where(eq(documentTexts.accountId, accountId)),
 		db.delete(documents).where(eq(documents.accountId, accountId)),
 		...landlordDataDeletes(db, accountId),
 		...accountOnlyTables.map((table) => db.delete(table).where(eq(table.accountId, accountId))),
@@ -286,6 +291,7 @@ export async function resetAccount(db: Database, context: AuditContext): Promise
 			.update(associationStatements)
 			.set({ documentId: null })
 			.where(eq(associationStatements.accountId, accountId)),
+		db.delete(documentTexts).where(eq(documentTexts.accountId, accountId)),
 		db.delete(documents).where(ofAccount),
 		...landlordDataDeletes(db, accountId),
 		db

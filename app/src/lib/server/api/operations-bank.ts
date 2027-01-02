@@ -314,7 +314,179 @@ const ownerOperations: Operation[] = [
 				offset: Number(input.offset ?? 0)
 			})
 	},
-	...bankImportOperations
+	...bankImportOperations,
+	{
+		name: 'export_sepa_credit_transfers',
+		description:
+			'Generates an ISO 20022 pain.001.001.09 SEPA Credit Transfer (Überweisung) XML file for open payouts or explicit transfers. Owner export key required.',
+		method: 'POST',
+		path: '/bank/sepa/credit-transfers',
+		scope: 'export',
+		ownerOnly: true,
+		readOnly: true,
+		restOnly: true,
+		input: schema(
+			{
+				bankAccountId: bankId,
+				executionDate: { type: 'string', description: 'Execution date (YYYY-MM-DD).' },
+				batchBooking: flag('Use batch booking (default true).'),
+				transfers: {
+					type: 'array',
+					description: 'List of credit transfer items.',
+					minItems: 1,
+					items: schema(
+						{
+							endToEndId: {
+								type: 'string',
+								maxLength: 35,
+								description: 'Optional EndToEndId reference.'
+							},
+							creditorName: {
+								type: 'string',
+								maxLength: 70,
+								description: 'Recipient name.'
+							},
+							creditorIban: {
+								type: 'string',
+								maxLength: 42,
+								description: 'Recipient IBAN.'
+							},
+							creditorBic: {
+								type: 'string',
+								maxLength: 11,
+								description: 'Optional recipient BIC.'
+							},
+							amountCents: { ...part, description: 'Positive amount in euro cents.' },
+							purpose: {
+								type: 'string',
+								maxLength: 140,
+								description: 'Payment purpose / Verwendungszweck.'
+							}
+						},
+						['creditorName', 'creditorIban', 'amountCents', 'purpose']
+					)
+				}
+			},
+			['bankAccountId', 'executionDate', 'transfers']
+		),
+		async run({ db, caller }, input) {
+			const { exportCreditTransferXml, sepaXmlResponse } = await import('../bank/sepa');
+			const transfers = input.transfers as {
+				endToEndId?: string;
+				creditorName: string;
+				creditorIban: string;
+				creditorBic?: string;
+				amountCents: number;
+				purpose: string;
+			}[];
+			const result = await exportCreditTransferXml(db, caller.user.accountId, {
+				bankAccountId: String(input.bankAccountId),
+				executionDate: String(input.executionDate),
+				batchBooking: input.batchBooking !== false,
+				items: transfers
+			});
+			if (!result.ok) throw new ApiError(400, 'invalid_input', result.message);
+			return sepaXmlResponse(result.xml, result.filename);
+		}
+	},
+	{
+		name: 'export_sepa_direct_debits',
+		description:
+			'Generates an ISO 20022 pain.008.001.08 SEPA CORE Direct Debit (Basis-Lastschrift) XML file for rent collection. Owner export key required.',
+		method: 'POST',
+		path: '/bank/sepa/direct-debits',
+		scope: 'export',
+		ownerOnly: true,
+		readOnly: true,
+		restOnly: true,
+		input: schema(
+			{
+				bankAccountId: bankId,
+				collectionDate: {
+					type: 'string',
+					format: 'date',
+					description: 'Collection date (YYYY-MM-DD).'
+				},
+				creditorId: { type: 'string', description: 'SEPA Gläubiger-ID.' },
+				sequenceType: {
+					type: 'string',
+					enum: ['RCUR', 'FRST', 'OOFF', 'FNAL'],
+					description: 'SEPA sequence type.'
+				},
+				batchBooking: flag('Use batch booking (default true).'),
+				debits: {
+					type: 'array',
+					description: 'List of direct debit items.',
+					minItems: 1,
+					items: schema(
+						{
+							endToEndId: {
+								type: 'string',
+								maxLength: 35,
+								description: 'Optional EndToEndId reference.'
+							},
+							debtorName: {
+								type: 'string',
+								maxLength: 70,
+								description: 'Tenant / debtor name.'
+							},
+							debtorIban: {
+								type: 'string',
+								maxLength: 42,
+								description: 'Tenant / debtor IBAN.'
+							},
+							debtorBic: {
+								type: 'string',
+								maxLength: 11,
+								description: 'Optional debtor BIC.'
+							},
+							amountCents: { ...part, description: 'Positive amount in euro cents.' },
+							mandateId: {
+								type: 'string',
+								maxLength: 35,
+								description: 'SEPA mandate reference (Mandatsreferenz).'
+							},
+							mandateSignedDate: {
+								type: 'string',
+								format: 'date',
+								description: 'Mandate signature date (YYYY-MM-DD).'
+							},
+							purpose: {
+								type: 'string',
+								maxLength: 140,
+								description: 'Payment purpose / Verwendungszweck.'
+							}
+						},
+						['debtorName', 'debtorIban', 'amountCents', 'mandateId', 'mandateSignedDate', 'purpose']
+					)
+				}
+			},
+			['bankAccountId', 'collectionDate', 'creditorId', 'sequenceType', 'debits']
+		),
+		async run({ db, caller }, input) {
+			const { exportDirectDebitXml, sepaXmlResponse } = await import('../bank/sepa');
+			const debits = input.debits as {
+				endToEndId?: string;
+				debtorName: string;
+				debtorIban: string;
+				debtorBic?: string;
+				amountCents: number;
+				mandateId: string;
+				mandateSignedDate: string;
+				purpose: string;
+			}[];
+			const result = await exportDirectDebitXml(db, caller.user.accountId, {
+				bankAccountId: String(input.bankAccountId),
+				collectionDate: String(input.collectionDate),
+				creditorId: String(input.creditorId),
+				sequenceType: String(input.sequenceType) as 'RCUR' | 'FRST' | 'OOFF' | 'FNAL',
+				batchBooking: input.batchBooking !== false,
+				items: debits
+			});
+			if (!result.ok) throw new ApiError(400, 'invalid_input', result.message);
+			return sepaXmlResponse(result.xml, result.filename);
+		}
+	}
 ];
 
 export const bankOperations: Operation[] = [

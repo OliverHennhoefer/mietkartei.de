@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c6b8fba1-6ceb-4793-8a75-5115cdbb903f",
+  "id": "dfa13027-180e-4941-a076-931abd3db1a4",
   "prevId": "d898d1de-26e9-4be9-accd-aee141aea984",
   "tables": {
     "accounts": {
@@ -4991,6 +4991,102 @@
           "name": "document_cost_items_document_id_cost_item_id_pk"
         }
       },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "document_texts": {
+      "name": "document_texts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "page": {
+          "name": "page",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "document_texts_document_page_unique": {
+          "name": "document_texts_document_page_unique",
+          "columns": [
+            "document_id",
+            "page"
+          ],
+          "isUnique": true
+        },
+        "document_texts_account_id_idx": {
+          "name": "document_texts_account_id_idx",
+          "columns": [
+            "account_id",
+            "document_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "document_texts_account_id_accounts_id_fk": {
+          "name": "document_texts_account_id_accounts_id_fk",
+          "tableFrom": "document_texts",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "document_texts_document_id_documents_id_fk": {
+          "name": "document_texts_document_id_documents_id_fk",
+          "tableFrom": "document_texts",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -11160,109 +11256,6 @@
           "tableTo": "statement_results",
           "columnsFrom": [
             "result_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "statement_inquiry_messages": {
-      "name": "statement_inquiry_messages",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "inquiry_id": {
-          "name": "inquiry_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sender": {
-          "name": "sender",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "author_name": {
-          "name": "author_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch('subsec') * 1000)"
-        }
-      },
-      "indexes": {
-        "statement_inquiry_messages_inquiry_id_idx": {
-          "name": "statement_inquiry_messages_inquiry_id_idx",
-          "columns": [
-            "inquiry_id",
-            "created_at"
-          ],
-          "isUnique": false
-        },
-        "statement_inquiry_messages_account_id_idx": {
-          "name": "statement_inquiry_messages_account_id_idx",
-          "columns": [
-            "account_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "statement_inquiry_messages_account_id_accounts_id_fk": {
-          "name": "statement_inquiry_messages_account_id_accounts_id_fk",
-          "tableFrom": "statement_inquiry_messages",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "statement_inquiry_messages_inquiry_id_statement_inquiries_id_fk": {
-          "name": "statement_inquiry_messages_inquiry_id_statement_inquiries_id_fk",
-          "tableFrom": "statement_inquiry_messages",
-          "tableTo": "statement_inquiries",
-          "columnsFrom": [
-            "inquiry_id"
           ],
           "columnsTo": [
             "id"

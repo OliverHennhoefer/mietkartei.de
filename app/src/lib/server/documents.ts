@@ -10,6 +10,7 @@ import {
 	isNotNull,
 	isNull,
 	lte,
+	notInArray,
 	or,
 	sql,
 	sum
@@ -20,11 +21,14 @@ import {
 	documentLinkVersion,
 	linkedItemIds,
 	MAX_DOCUMENT_ITEMS,
-	storedMimeType
+	storedMimeType,
+	type ExtractedDocumentPage
 } from '../domain/documents';
+import { handoverSignatureCategoryValues, isHandoverSignatureCategory } from '../domain/handover';
 import { auditEntry, type AuditContext } from './audit';
 import type { Database, ListPage } from './db';
 import { additionalLinks, documentItemIds, linkedToItem } from './document-cost-items';
+import { indexDocumentBytes } from './document-text';
 import { runBatch, selectInChunks } from './db/batch';
 import { deleteWithDependents } from './db/dependents';
 import { isConflictError } from './db/errors';
@@ -93,6 +97,8 @@ export type DocumentFilter = {
 	expenseId?: string;
 	/** Only the documents linked to nothing yet: the inbox of uploads, e.g. from the API. */
 	unassigned?: boolean;
+	/** Include internal handover signature PNGs (used by account export). */
+	includeSignatures?: boolean;
 };
 
 export type DocumentError = 'too-large' | 'empty' | 'unknown-link' | 'quota';
@@ -211,6 +217,8 @@ export async function storeDocument(
 		/** Optional SHA-256 hex digest and JSON draft when stored via the receipt inbox. */
 		contentHash?: string | null;
 		receiptDraft?: string | null;
+		/** Optional client-extracted pages (e.g. from pdf-reader.ts) for higher PDF fidelity. */
+		extractedPages?: readonly ExtractedDocumentPage[];
 		/** The id of the new document, e.g. the requestId of an API call; a new UUID if left out. */
 		id?: string;
 	},
@@ -290,6 +298,7 @@ export async function storeDocument(
 			return { ok: false, reason: 'unknown-link' };
 		throw error;
 	}
+	await indexDocumentBytes(db, accountId, id, input.bytes, mimeType, input.extractedPages);
 	return { ok: true, id };
 }
 
@@ -397,11 +406,26 @@ export async function updateDocumentLinks(
 	original?: { links: string; category: string | null }
 ): Promise<
 	| { ok: true }
-	| { ok: false; reason: 'missing' | 'unknown-link' | 'property-locked' | 'draft-locked' | 'stale' }
+	| {
+			ok: false;
+			reason:
+				| 'missing'
+				| 'unknown-link'
+				| 'property-locked'
+				| 'draft-locked'
+				| 'signature-locked'
+				| 'stale';
+	  }
 > {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document) return { ok: false, reason: 'missing' };
 	if (document.receiptDraft !== null) return { ok: false, reason: 'draft-locked' };
+	if (
+		isHandoverSignatureCategory(document.category) ||
+		(category !== undefined && isHandoverSignatureCategory(category))
+	) {
+		return { ok: false, reason: 'signature-locked' };
+	}
 	// Compare with what the user saw, not just with today's row. A label and the links
 	// can be edited independently. A combined edit needs both original values.
 	const currentLinks = documentLinkVersion(document);
@@ -555,6 +579,14 @@ export async function listDocuments(
 	if (filter.costItemId) conditions.push(linkedToItem(db, filter.costItemId)!);
 	if (filter.expenseId) conditions.push(eq(documents.expenseId, filter.expenseId));
 	if (filter.unassigned) conditions.push(...unassigned);
+	if (!filter.includeSignatures) {
+		conditions.push(
+			or(
+				isNull(documents.category),
+				notInArray(documents.category, handoverSignatureCategoryValues)
+			)!
+		);
+	}
 	const rows = db
 		.select(documentFields)
 		.from(documents)

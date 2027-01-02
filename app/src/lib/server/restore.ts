@@ -32,6 +32,7 @@ import {
 	properties,
 	users
 } from './db/schema';
+import { indexDocumentBytes } from './document-text';
 import { MAX_ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, MAX_DOCUMENT_BYTES } from './documents';
 import { EXPORT_FORMAT, EXPORT_VERSION, exportTables } from './export';
 import { upgradesFor, type ExportTables } from './export-upgrades';
@@ -738,5 +739,6 @@ export async function restoreDocument(
 			.set({ mimeType })
 			.where(and(eq(documents.id, documentId), eq(documents.accountId, accountId)));
 	}
+	await indexDocumentBytes(db, accountId, documentId, bytes, mimeType);
 	return { ok: true };
 }

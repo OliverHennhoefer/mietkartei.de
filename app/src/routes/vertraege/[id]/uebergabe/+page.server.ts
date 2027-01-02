@@ -1,21 +1,31 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { fromBase64 } from '#lib/encoding.ts';
 import { formId, stringValues } from '#lib/forms/fields.ts';
 import { handoverPhotoType } from '#lib/domain/documents.ts';
 import { documentErrorMessage, parseDocumentUpload } from '#lib/forms/documents.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { today } from '#lib/dates.ts';
-import { MAX_KEYS, MAX_ROOMS, protocolDefaults } from '#lib/domain/handover.ts';
+import {
+	MAX_KEYS,
+	MAX_ROOMS,
+	protocolDefaults,
+	type HandoverSignatureRole
+} from '#lib/domain/handover.ts';
 import { parseHandover } from '#lib/forms/handover.ts';
 import type { HandoverKind } from '#lib/server/db/schema.ts';
 import {
 	deleteHandover,
+	deleteHandoverSignature,
 	handoverConflicts,
 	handoverMeters,
 	handoverPhotos,
 	handoverReadings,
+	handoverSignatures,
 	listHandovers,
-	saveHandover
+	MAX_SIGNATURE_BYTES,
+	saveHandover,
+	saveHandoverSignature
 } from '#lib/server/handovers.ts';
 import { meterLabel } from '#lib/server/operating-costs/meters.ts';
 import { auditContext, requireAccount } from '#lib/server/session.ts';
@@ -29,12 +39,52 @@ function kindOf(value: FormDataEntryValue | null): HandoverKind | null {
 	return value === 'einzug' ? 'move_in' : value === 'auszug' ? 'move_out' : null;
 }
 
+function roleOf(value: FormDataEntryValue | null): HandoverSignatureRole | null {
+	return value === 'landlord' || value === 'tenant' ? value : null;
+}
+
+const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+
+async function parseSignatureBytes(
+	form: FormData
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; message: string }> {
+	const raw = form.get('signatureData');
+	if (typeof raw === 'string' && raw.trim()) {
+		const value = raw.trim();
+		if (!value.startsWith(PNG_DATA_URL_PREFIX)) {
+			return { ok: false, message: 'Die Unterschrift muss eine gültige PNG-Datei sein.' };
+		}
+		const base64 = value.slice(PNG_DATA_URL_PREFIX.length);
+		// Base64 inflates size by ~4/3; reject huge payloads before decoding.
+		if (base64.length > Math.ceil((MAX_SIGNATURE_BYTES * 4) / 3) + 16) {
+			return { ok: false, message: 'Die Unterschrift ist zu groß (höchstens 2 MB).' };
+		}
+		try {
+			return { ok: true, bytes: fromBase64(base64) };
+		} catch {
+			return { ok: false, message: 'Die Unterschrift konnte nicht gelesen werden.' };
+		}
+	}
+	const file = form.get('signatureFile');
+	if (file instanceof File && file.size > 0) {
+		if (file.size > MAX_SIGNATURE_BYTES) {
+			return { ok: false, message: 'Die Unterschrift ist zu groß (höchstens 2 MB).' };
+		}
+		return { ok: true, bytes: new Uint8Array(await file.arrayBuffer()) };
+	}
+	return {
+		ok: false,
+		message: 'Bitte unterschreibe zuerst im Feld oder lade eine PNG-Datei hoch.'
+	};
+}
+
 export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const accountId = requireAccount(locals);
 	const { lease } = await parent();
-	const [protocols, photos] = await Promise.all([
+	const [protocols, photos, signatures] = await Promise.all([
 		listHandovers(locals.db, accountId, lease.id),
-		handoverPhotos(locals.db, accountId, lease.id)
+		handoverPhotos(locals.db, accountId, lease.id),
+		handoverSignatures(locals.db, accountId, lease.id)
 	]);
 	const editing = kindOf(url.searchParams.get('protokoll'));
 	const day = today();
@@ -59,6 +109,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		protocols,
 		conflicts: { move_in: moveIn, move_out: moveOut },
 		photos,
+		signatures,
 		nearby: Object.fromEntries(nearby),
 		editing,
 		form: editing
@@ -110,6 +161,41 @@ export const actions: Actions = {
 		});
 		if (!result.ok) return fail(400, { photoError: documentErrorMessage(result.reason) });
 		redirect(303, `/vertraege/${lease.id}/uebergabe`);
+	},
+
+	signature: async ({ request, locals, params }) => {
+		const context = auditContext(locals);
+		const form = await request.formData();
+		const kind = kindOf(form.get('art'));
+		const role = roleOf(form.get('rolle'));
+		if (!kind || !role) return fail(400, { signatureError: 'Ungültige Unterschriftsangabe.' });
+		const parsed = await parseSignatureBytes(form);
+		if (!parsed.ok) return fail(400, { signatureError: parsed.message });
+		const saved = await saveHandoverSignature(
+			locals.db,
+			context,
+			params.id,
+			kind,
+			role,
+			parsed.bytes
+		);
+		if (!saved) error(404, 'Diesen Mietvertrag gibt es nicht.');
+		if (!saved.ok) return fail(400, { signatureError: saved.message });
+		redirect(303, `/vertraege/${params.id}/uebergabe`);
+	},
+
+	deleteSignature: async ({ request, locals, params }) => {
+		const form = await request.formData();
+		const kind = kindOf(form.get('art'));
+		const role = roleOf(form.get('rolle'));
+		if (
+			!kind ||
+			!role ||
+			!(await deleteHandoverSignature(locals.db, auditContext(locals), params.id, kind, role))
+		) {
+			return fail(404, { message: 'Diese Unterschrift gibt es nicht.' });
+		}
+		redirect(303, `/vertraege/${params.id}/uebergabe`);
 	},
 
 	save: async ({ request, locals, params }) => {

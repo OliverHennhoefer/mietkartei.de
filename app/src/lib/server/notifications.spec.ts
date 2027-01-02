@@ -1160,4 +1160,120 @@ describe('sendDueNotifications', () => {
 		);
 		errors.mockRestore();
 	});
+
+	it('notifies only owners about expiring, expired, or failing bank connections and hides account names when details are off', async () => {
+		const { bankAccounts, bankConnections } = await import('./db/schema');
+		const bankSync = await import('./bank/sync');
+		vi.spyOn(bankSync, 'listBankSyncAlerts').mockResolvedValue([
+			{
+				bankAccountId: 'b1',
+				bankAccountName: 'Geheimes Mietkonto',
+				aspspName: 'Testbank',
+				reason: 'expiring',
+				date: '2026-11-09',
+				overdue: false,
+				title: 'Bankabruf läuft bald ab: Geheimes Mietkonto',
+				detail: 'Die Freigabe bei Testbank gilt bis zum 09.11.2026.',
+				href: '/bank/konten/b1/abruf'
+			},
+			{
+				bankAccountId: 'b2',
+				bankAccountName: 'Fehlerkonto',
+				aspspName: 'Testbank',
+				reason: 'error',
+				date: '2026-11-02',
+				overdue: true,
+				title: 'Bankabruf fehlgeschlagen: Fehlerkonto',
+				detail: 'Testbank: Session expired',
+				href: '/bank/konten'
+			}
+		]);
+		// Keep fixtures valid even though listBankSyncAlerts is mocked here.
+		await db.insert(bankAccounts).values({
+			id: 'b1',
+			accountId: 'a',
+			name: 'Geheimes Mietkonto',
+			holder: 'Owner',
+			iban: 'DE02120300000000202051'
+		});
+		await db.insert(bankConnections).values({
+			accountId: 'a',
+			bankAccountId: 'b1',
+			aspspName: 'Testbank',
+			aspspCountry: 'DE',
+			sessionId: 's1',
+			accountUid: 'u1',
+			validUntil: new Date('2026-11-09T12:00:00Z')
+		});
+
+		const consentEntry = entry({
+			key: 'bank-sync-consent-b1',
+			kind: 'bank_sync',
+			date: '2026-11-09',
+			overdue: false,
+			title: 'Bankabruf läuft bald ab: Geheimes Mietkonto',
+			url: `${ORIGIN}/bank/konten`
+		});
+		expect(stageOf(consentEntry, '2026-11-01')).toBeNull();
+		expect(stageOf(consentEntry, '2026-11-02')).toBe('lead');
+		expect(stageOf(consentEntry, '2026-11-06')).toBe('soon');
+		expect(stageOf({ ...consentEntry, overdue: true }, '2026-11-10')).toBe('overdue');
+
+		const bankNotice = { entry: consentEntry, stage: 'lead' as const };
+		expect(noticeMail({ email: 'a@example.org', name: null }, [bankNotice], ORIGIN).text).toContain(
+			'und dem Bankabruf etwas getan'
+		);
+		expect(
+			noticeMail(
+				{ email: 'a@example.org', name: null },
+				[bankNotice, { entry: entry({ kind: 'arrears', key: 'arrears-1' }), stage: 'overdue' }],
+				ORIGIN
+			).text
+		).toContain('Mietzahlungen und dem Bankabruf');
+		expect(pushMessage([bankNotice], false, ORIGIN).body).toBe('09.11.2026: Bankabruf');
+		expect(
+			webhookPayload([bankNotice], false, new Date('2026-11-02T07:00:00Z')).notices[0]
+		).toMatchObject({
+			title: 'Bankabruf',
+			url: `${ORIGIN}/bank/konten`
+		});
+		expect(pushMessage([bankNotice], true, ORIGIN).body).toContain('Geheimes Mietkonto');
+
+		expect(await findEntry(db, 'a', 'bank-sync-consent-b1', ORIGIN, '2026-11-02')).toBeUndefined();
+		expect(
+			await findEntry(db, 'a', 'bank-sync-consent-b1', ORIGIN, '2026-11-02', {
+				includeBankSync: true
+			})
+		).toMatchObject({ key: 'bank-sync-consent-b1', url: `${ORIGIN}/bank/konten` });
+
+		const managerId = await seedMember(db, {
+			accountId: 'a',
+			role: 'manager',
+			email: 'manager@example.org'
+		});
+		await addChannel(
+			db,
+			contextA,
+			{ kind: 'email', urgentOnly: false, details: true },
+			ORIGIN,
+			false
+		);
+		await addChannel(
+			db,
+			{ accountId: 'a', userId: managerId },
+			{ kind: 'email', urgentOnly: false, details: true },
+			ORIGIN,
+			false
+		);
+		const alertSpy = vi.mocked(bankSync.listBankSyncAlerts);
+		const sendAt = morning('2026-11-02');
+		expect(await sendDueNotifications(db, sendAt)).toBe(1);
+		expect(alertSpy).toHaveBeenCalledWith(db, 'a', '2026-11-02', sendAt);
+		const mails = await db.select().from(outbox);
+		expect(mails).toHaveLength(1);
+		expect(mails[0].to).toBe('a@example.org');
+		expect(mails[0].text).toContain(`${ORIGIN}/bank/konten`);
+		expect(mails[0].text).toContain('Geheimes Mietkonto');
+		expect(mails[0].text).toContain('Fehlerkonto');
+	});
 });

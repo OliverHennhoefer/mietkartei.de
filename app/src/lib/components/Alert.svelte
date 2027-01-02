@@ -41,6 +41,9 @@
 	.alert :global(p) {
 		margin: 0;
 	}
+	.warning {
+		border-color: var(--color-text);
+	}
 	.danger {
 		border-color: var(--color-danger-border);
 		background: var(--color-danger-subtle);

@@ -16,7 +16,7 @@ import { contraAccountLabel } from '../bank/contra-accounts';
 import { apiReadOnly } from '../billing';
 import type { Database } from '../db';
 import { assistantActions, contraAccounts, type AssistantRole } from '../db/schema';
-import { terms } from './knowledge';
+import { foldGerman, terms } from './knowledge';
 import type { ToolSpec } from './providers';
 import { parsePage, resultPage, RESULT_MAX, serializeResult } from './results';
 
@@ -144,16 +144,6 @@ function usable(caller: ApiCaller) {
 
 /** Shorter words match only exactly; a longer one also inside another, as in German compounds. */
 const PART_MIN = 5;
-
-/** ASCII-folded form for German umlauts/ß before NFKD strips diacritics, so "Zaehler" matches "Zähler". */
-function foldGerman(text: string): string {
-	return text
-		.toLowerCase()
-		.replaceAll('ä', 'ae')
-		.replaceAll('ö', 'oe')
-		.replaceAll('ü', 'ue')
-		.replaceAll('ß', 'ss');
-}
 
 function expandedTerms(text: string): string[] {
 	return [...new Set([...terms(text), ...terms(foldGerman(text))])];

@@ -1084,7 +1084,12 @@ export function ledgerOpenItems(
 export async function listBalances(
 	db: Database,
 	accountId: string,
-	options: { untilMonth?: IsoMonth; asOf?: IsoDate; leaseIds?: readonly string[] } = {}
+	options: {
+		untilMonth?: IsoMonth;
+		asOf?: IsoDate;
+		leaseIds?: readonly string[];
+		strictAsOf?: boolean;
+	} = {}
 ): Promise<LeaseBalance[]> {
 	const asOf = options.asOf ?? today();
 	const requested = options.leaseIds && [...new Set(options.leaseIds)];
@@ -1136,7 +1141,7 @@ export async function listBalances(
 	]);
 	const rent = storedCharges.filter((row) => row.kind === 'rent');
 	const { statements } = await syncStatementsFrom(db, accountId, chargeLeases, rent, {
-		untilMonth: options.untilMonth
+		untilMonth: options.untilMonth ?? (options.strictAsOf ? monthOf(asOf) : undefined)
 	});
 	let chargeRows = storedCharges;
 	if (statements.length > 0) {
@@ -1148,8 +1153,14 @@ export async function listBalances(
 	const agreementsByLease = groupByLease(agreements);
 	const balances = chargeLeases.map((lease): LeaseBalance => {
 		const leaseId = lease.id;
-		const charges = chargesByLease.get(leaseId) ?? [];
-		const payments = paymentsByLease.get(leaseId) ?? [];
+		const allCharges = chargesByLease.get(leaseId) ?? [];
+		const allPayments = paymentsByLease.get(leaseId) ?? [];
+		const charges = options.strictAsOf
+			? allCharges.filter((charge) => charge.dueDate !== null && charge.dueDate <= asOf)
+			: allCharges;
+		const payments = options.strictAsOf
+			? allPayments.filter((payment) => payment.date <= asOf)
+			: allPayments;
 		const { items, lastPaymentDate, lastDue, instalmentActive, instalmentReview } = ledgerOpenItems(
 			charges,
 			payments,
@@ -1158,7 +1169,7 @@ export async function listBalances(
 			agreementsByLease.get(leaseId)
 		);
 		const openSinceDate = items[0]?.dueDate ?? null;
-		// The overall balance counts every booking, even if it is not due yet.
+		// The overall balance counts every booking (up to asOf when strictAsOf is set).
 		const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
 		const charged = charges.reduce((sum, charge) => sum + charge.amount, 0);
 		return {

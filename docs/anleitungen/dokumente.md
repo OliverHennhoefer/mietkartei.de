@@ -27,6 +27,12 @@ Filtere etwa nach Objekt oder Mietvertrag. Mit **Nur nicht zugeordnete** findest
 
 Für eine Rechnung wählst du **Rechnungen im Belegeingang prüfen**. Vergleiche die erkannten Angaben mit dem Original. Erst wenn du den [Beleg übernimmst](nebenkostenabrechnung.md#belegeingang-fur-rechnungen), kannst du ihn in der Abrechnung verwenden.
 
+## Inhalte durchsuchen (KI-Assistent & API)
+
+Beim Hochladen von Textdateien (`.txt`, `.csv`, `.xml`, `.json`) und textbasierten PDFs liest mietkartei den Text automatisch seitenweise aus. Bei Uploads über **Dokumente** oder den Reiter **Dokumente** eines Mietvertrags wertet der Browser PDFs direkt per PDF.js aus (bis zu 100 Seiten bzw. 512 KB extrahierter Text; längere PDFs werden trotzdem vollständig gespeichert, mit den ersten bis zu 100 Seiten im Suchindex). Uploads über API oder MCP, abgelegte Serienbriefe und wiederhergestellte Sicherungen nutzen eine leichte Auswertung direkt auf dem Server (ebenfalls als Ausweichweg, falls der Browser eine PDF nicht lesen kann). Bereits vor dieser Funktion vorhandene Dokumente werden automatisch im Hintergrund durch den stündlichen Job nachindiziert. Gescannte Bilder ohne Textebene bleiben als Datei abrufbar, erscheinen aber nicht in der Textsuche.
+
+Über den [Hilfe-Assistenten, MCP oder die REST-API](ki-assistenten.md#dokumentinhalte-durchsuchen) (`search_document_contents` und `get_document_text`) findest du Klauseln, Summen oder Beschlüsse in deinen abgelegten Dateien wieder – jeweils mit Dokumentname, Seitenzahl und passendem Auszug als Beleg. Der Suchindex wird aus den Dateien abgeleitet und beim Löschen eines Dokuments oder Zurücksetzen des Kontos automatisch mitentfernt; im Datenexport sind die Originaldateien enthalten.
+
 ## Eine Rechnung für mehrere Belege
 
 Du hast die Gasrechnung auf Raumheizung und Warmwasser aufgeteilt? Öffne unter **Dokumente** den Dateinamen oder wähle die Datei beim Hochladen aus. Suche im Feld **Betriebskostenbelege** nach dem ersten Beleg, wähle ihn aus und füge den zweiten hinzu. Prüfe Objekt, Zeitraum und Betrag und speichere die Auswahl. Du kannst bis zu 100 Belege desselben Objekts auswählen, auch aus verschiedenen Jahren.

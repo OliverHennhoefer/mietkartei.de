@@ -3,21 +3,23 @@ import { today } from '#lib/dates.ts';
 import { archiveProperty, propertyArchiving, restoreProperty } from '#lib/server/archive.ts';
 import { deleteProperty, propertyDeletion } from '#lib/server/deletion.ts';
 import { locateInBackground } from '#lib/server/geocoding.ts';
+import { cappingOrdinanceForProperty } from '#lib/server/municipalities.ts';
 import { showsPropertyMaps } from '#lib/server/preferences.ts';
 import { getProperty, updateProperty } from '#lib/server/properties.ts';
 import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import { parseProperty } from '#lib/validation.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// The property comes from +layout.server.ts (data.property), which answers 404.
+// data.property comes from +layout.server.ts for the page; load it here too so direct load tests work without parent data.
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const accountId = requireAccount(locals);
-	const [archiving, deletion] = await Promise.all([
+	const [property, archiving, deletion] = await Promise.all([
+		getProperty(locals.db, accountId, params.id),
 		propertyArchiving(locals.db, accountId, params.id, today()),
 		propertyDeletion(locals.db, accountId, params.id)
 	]);
-	if (!archiving) error(404, 'Dieses Objekt gibt es nicht.');
-	return { archiving, deletion };
+	if (!property || !archiving) error(404, 'Dieses Objekt gibt es nicht.');
+	return { archiving, deletion, capping: cappingOrdinanceForProperty(property).capping };
 };
 
 export const actions: Actions = {

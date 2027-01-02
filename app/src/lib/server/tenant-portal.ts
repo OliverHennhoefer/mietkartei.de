@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, inArray, isNull, or, gt } from 'drizzle-orm';
 import { formatDate, today, type IsoDate } from '../dates';
 import { storedMimeType } from '../domain/documents';
+import { isHandoverSignatureCategory } from '../domain/handover';
 import { periodLabel } from '../domain/statement';
 import type { DamageCategory, DamageUrgency } from '../domain/damage-triage';
 import {
@@ -660,6 +661,7 @@ export async function setDocumentShared(
 ): Promise<'changed' | 'unchanged' | 'missing'> {
 	const document = await getDocument(db, context.accountId, documentId);
 	if (!document || document.leaseId !== leaseId) return 'missing';
+	if (shared && isHandoverSignatureCategory(document.category)) return 'missing';
 	if (document.sharedWithTenant === shared) return 'unchanged';
 	await runBatch(db, [
 		db

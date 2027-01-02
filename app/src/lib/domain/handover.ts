@@ -12,6 +12,32 @@ import type { LetterBlock } from './letters';
 export const MAX_ROOMS = 15;
 export const MAX_KEYS = 8;
 
+export const HANDOVER_SIGNATURE_CATEGORIES = {
+	landlord: 'Unterschrift Vermieter',
+	tenant: 'Unterschrift Mieter'
+} as const;
+
+export type HandoverSignatureRole = keyof typeof HANDOVER_SIGNATURE_CATEGORIES;
+
+export const handoverSignatureCategoryValues = Object.values(HANDOVER_SIGNATURE_CATEGORIES);
+
+export function isHandoverSignatureCategory(
+	category: string | null | undefined
+): category is (typeof HANDOVER_SIGNATURE_CATEGORIES)[HandoverSignatureRole] {
+	return (
+		category === HANDOVER_SIGNATURE_CATEGORIES.landlord ||
+		category === HANDOVER_SIGNATURE_CATEGORIES.tenant
+	);
+}
+
+export function handoverSignatureRoleOf(
+	category: string | null | undefined
+): HandoverSignatureRole | null {
+	if (category === HANDOVER_SIGNATURE_CATEGORIES.landlord) return 'landlord';
+	if (category === HANDOVER_SIGNATURE_CATEGORIES.tenant) return 'tenant';
+	return null;
+}
+
 export type HandoverContent = {
 	kind: HandoverKind;
 	date: IsoDate;
@@ -73,10 +99,14 @@ const condition = (room: HandoverRoom) =>
 		: roomConditionLabels[room.condition];
 
 /**
- * The body of the protocol's PDF: rooms, keys, readings, notes and the lines to sign. With the
- * move-in protocol, rooms and keys of the move-out name what they were then.
+ * The body of the protocol's PDF: rooms, keys, readings, notes and optionally the lines to sign.
+ * With the move-in protocol, rooms and keys of the move-out name what they were then.
  */
-export function protocolBlocks(protocol: HandoverContent, moveIn?: HandoverContent): LetterBlock[] {
+export function protocolBlocks(
+	protocol: HandoverContent,
+	moveIn?: HandoverContent,
+	options: { includeSignatureLines?: boolean } = {}
+): LetterBlock[] {
 	const compare = protocol.kind === 'move_out' && moveIn !== undefined;
 	const earlier = (name: string) => moveIn?.rooms.find((room) => room.name === name);
 	const earlierKey = (label: string) => moveIn?.keys.find((key) => key.label === label);
@@ -131,12 +161,14 @@ export function protocolBlocks(protocol: HandoverContent, moveIn?: HandoverConte
 	}
 	if (protocol.notes)
 		blocks.push({ paragraph: `Bemerkungen und Vereinbarungen:\n${protocol.notes}` });
-	blocks.push({
-		paragraph:
-			'Die Beteiligten bestätigen den festgehaltenen Zustand mit ihrer Unterschrift.\n\n' +
-			'Ort, Datum: ______________________________\n\n' +
-			'Vermieter: ______________________________\n\n' +
-			'Mieter: ______________________________'
-	});
+	if (options.includeSignatureLines !== false) {
+		blocks.push({
+			paragraph:
+				'Die Beteiligten bestätigen den festgehaltenen Zustand mit ihrer Unterschrift.\n\n' +
+				'Ort, Datum: ______________________________\n\n' +
+				'Vermieter: ______________________________\n\n' +
+				'Mieter: ______________________________'
+		});
+	}
 	return blocks;
 }
