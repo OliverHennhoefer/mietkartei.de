@@ -49,6 +49,29 @@ const ing = [
 	'06.10.2026;06.10.2026;Stadtwerke;Lastschrift;Abschlag Strom;384,56;EUR;-850,00;EUR'
 ].join('\n');
 
+const ingNewWithBalance = [
+	'Umsatzanzeige;Datei erstellt am: 02.01.2027 10:00',
+	'',
+	'IBAN;DE02 1203 0000 0000 2020 51',
+	'Kontoname;Girokonto',
+	'Bank;ING',
+	'Kunde;Max Muster',
+	'Zeitraum;23.04.2026 - 23.04.2026',
+	'Saldo;1.000,00;EUR',
+	'',
+	'Sortierung;Datum absteigend',
+	'',
+	'Buchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Referenz;Saldo;Währung;Betrag;Währung',
+	'23.04.2026;24.04.2026;WEG Musterstr. 1;Gutschrift;Guthaben Hausgeld 2025;;1.000,00;EUR;100,00;EUR'
+].join('\n');
+
+const ingNewWithoutBalance = [
+	'Umsatzanzeige;Datei erstellt am: 02.01.2027 10:00',
+	'',
+	'Buchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Referenz;Betrag;Währung',
+	'23.04.2026;24.04.2026;WEG Musterstr. 1;Gutschrift;Guthaben Hausgeld 2025;REF-1;100,00;EUR'
+].join('\n');
+
 const dkb = [
 	'"Konto";"Girokonto DE02120300000000202051"',
 	'',
@@ -165,6 +188,26 @@ describe('detectPreset and mapRecords', () => {
 		]);
 	});
 
+	it('reads the new ING format with Wertstellungsdatum and Referenz, with or without Saldo', () => {
+		for (const fixture of [ingNewWithBalance, ingNewWithoutBalance]) {
+			const parsed = parseBankFile(fixture);
+			expect(parsed?.preset?.id).toBe('ing');
+			expect(parsed?.preset?.name).toBe('ING');
+			expect(parsed?.results.map(row)).toEqual([
+				{
+					bookingDate: '2026-04-23',
+					valueDate: '2026-04-24',
+					amount: 10000,
+					counterpartName: 'WEG Musterstr. 1',
+					counterpartIban: null,
+					purpose: 'Guthaben Hausgeld 2025',
+					externalId: null
+				}
+			]);
+		}
+		expect(parseBankFile(ing)?.preset?.id).toBe('ing');
+	});
+
 	it('reads a DKB export: payer for incoming, payee for outgoing, pending rows left out', () => {
 		const { preset, results } = records(dkb);
 		expect(preset.id).toBe('dkb');
@@ -233,6 +276,43 @@ describe('detectPreset and mapRecords', () => {
 	it('knows no preset for a spreadsheet of its own', () => {
 		const rows = parseCsv('Datum;Text;Betrag\n01.10.2026;Miete;850,00');
 		expect(detectPreset(rows)).toBeUndefined();
+	});
+
+	it('disambiguates duplicate column headers in generic CSV files and reads the chosen position', () => {
+		const csv = [
+			'Datum;;Betrag;Betrag;Betrag (2);Währung;Währung',
+			'01.10.2026;ignored;100,00;250,50;375,25;EUR;USD'
+		].join('\n');
+		const initial = parseBankFile(csv);
+		expect(initial?.preset).toBeUndefined();
+		expect(initial?.columns).toEqual([
+			'Datum',
+			'Betrag',
+			'Betrag (3)',
+			'Betrag (2)',
+			'Währung',
+			'Währung (2)'
+		]);
+		const proposed = proposeGenericMapping(initial!.columns);
+		expect(proposed.bookingDate).toBe('Datum');
+		expect(proposed.amount).toBe('Betrag');
+
+		const baseMapping = {
+			bookingDate: 'Datum',
+			valueDate: null,
+			counterpartName: null,
+			counterpartIban: null,
+			purpose: 'Währung (2)'
+		};
+		expect(row(parseBankFile(csv, { ...baseMapping, amount: 'Betrag' })!.results[0])).toMatchObject(
+			{ bookingDate: '2026-10-01', amount: 10000, purpose: 'USD' }
+		);
+		expect(
+			row(parseBankFile(csv, { ...baseMapping, amount: 'Betrag (3)' })!.results[0])
+		).toMatchObject({ bookingDate: '2026-10-01', amount: 25050, purpose: 'USD' });
+		expect(
+			row(parseBankFile(csv, { ...baseMapping, amount: 'Betrag (2)' })!.results[0])
+		).toMatchObject({ bookingDate: '2026-10-01', amount: 37525, purpose: 'USD' });
 	});
 });
 

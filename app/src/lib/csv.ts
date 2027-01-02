@@ -143,6 +143,29 @@ export function findHeaderRow(rows: string[][], required: string[]): number {
 }
 
 /**
+ * Strips a leading byte order mark and trims each header cell, preserving empty cells at their
+ * index so column alignment stays intact. Duplicate non-empty names receive ` (2)`, ` (3)`, ...
+ * while skipping any name already present in the header or already assigned.
+ */
+export function disambiguateHeaders(header: readonly string[]): string[] {
+	const trimmed = header.map((cell) => cell.replace(/^\ufeff/, '').trim());
+	const used = new Set(trimmed.filter((name) => name !== ''));
+	const seen = new Set<string>();
+	return trimmed.map((name) => {
+		if (name === '') return '';
+		if (!seen.has(name)) {
+			seen.add(name);
+			return name;
+		}
+		let suffix = 2;
+		while (used.has(`${name} (${suffix})`)) suffix += 1;
+		const unique = `${name} (${suffix})`;
+		used.add(unique);
+		return unique;
+	});
+}
+
+/**
  * The rows after the header as objects keyed by the header names (trimmed). A missing cell is '',
  * a cell beyond the header is dropped, a column without a name is dropped, the first of two
  * columns with the same name wins, and rows without any content are skipped.
