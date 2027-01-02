@@ -249,6 +249,44 @@ describe('appointments lifecycle & slots', () => {
 });
 
 describe('public booking, move, cancel, privacy and calendar', () => {
+	it('lets twelve households use one code independently, including guests without contacts', async () => {
+		const { appointment, code } = await setupAppointment();
+		await addAppointmentSlots(db, contextA, appointment.id, block({ from: '09:45', to: '12:00' }));
+		const slots = await listAppointmentSlots(db, 'a', appointment.id);
+		const results = await Promise.all(
+			slots.map(({ id }, i) =>
+				bookAppointment(db, code, guest(id, { email: i < 2 ? null : `guest${i}@example.org` }))
+			)
+		);
+		const tokens = results.flatMap((result) => (result.ok ? [result.token] : []));
+		expect(new Set(tokens).size).toBe(12);
+		expect((await getAppointment(db, 'a', appointment.id))?.bookingCode).toBe(code);
+	});
+
+	it.each([
+		[{ email: 'anna@example.org' }, { email: 'ANNA@example.org' }],
+		[
+			{ email: null, phone: '0170 (12) 34-56' },
+			{ email: 'ben@example.org', phone: '0170/123456' }
+		]
+	])('accepts one simultaneous booking per contact across slots: %o and %o', async (a, b) => {
+		const { appointment, code, slots } = await setupAppointment();
+		const results = await Promise.all([
+			bookAppointment(db, code, guest(slots[0].id, a)),
+			bookAppointment(db, code, guest(slots[1].id, b))
+		]);
+		expect(results.filter((result) => !result.ok)).toEqual([{ ok: false, reason: 'booked' }]);
+		expect(await db.select().from(appointmentBookings)).toHaveLength(1);
+		expect(
+			await db.select().from(auditLog).where(eq(auditLog.entity, 'appointment_booking'))
+		).toHaveLength(1);
+		expect((await getAppointment(db, 'a', appointment.id))?.bookingCode).toBe(code);
+
+		const winner = results.find((result) => result.ok)!;
+		expect(await cancelAppointmentBooking(db, winner.token)).toBe(true);
+		expect((await bookAppointment(db, code, guest(slots[2].id, b))).ok).toBe(true);
+	});
+
 	it('books a slot, prevents email/phone duplicates and enforces capacity under concurrency', async () => {
 		const { appointment, code, slots } = await setupAppointment();
 		const page = await appointmentByCode(db, code);
