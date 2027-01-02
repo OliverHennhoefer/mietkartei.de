@@ -10,6 +10,10 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- Unter **Mietkonto → Offene Mietzahlungen** kannst du mehrere eingegangene Mieten auswählen und mit demselben Zahlungsdatum buchen. Unter **Bank → Umsätze → Mit Zuordnungsvorschlag** bestätigst du mehrere vorgeschlagene Mietzahlungen zusammen. Dort behält jeder Umsatz seinen Buchungstag. In beiden Listen siehst du vor dem Buchen die Anzahl und die Summe der Auswahl.
+
 ### Geändert
 
 - Im Reiter **Einheiten** öffnet der Stift neben jeder Einheit direkt das Formular, etwa um die Wohnfläche zu korrigieren. Oben steht jetzt **Objekt bearbeiten**.

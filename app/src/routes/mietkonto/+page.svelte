@@ -8,6 +8,7 @@
 	import LeaseStatus from '#lib/components/LeaseStatus.svelte';
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import RentSelection from '#lib/components/RentSelection.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { formatDate, formatMonth } from '#lib/dates.ts';
 	import { pluralize } from '#lib/format.ts';
@@ -61,7 +62,15 @@
 	</EmptyState>
 {:else}
 	{#if form && 'message' in form}
-		<Alert tone="danger"><p>{form.message}</p></Alert>
+		<Alert tone="danger"><p id="rent-result" tabindex="-1">{form.message}</p></Alert>
+	{:else if form?.booked}
+		<Alert tone="success"
+			><p id="rent-result" tabindex="-1">
+				{pluralize(form.booked.count, 'Zahlung', 'Zahlungen')} über insgesamt {formatCents(
+					form.booked.amount
+				)} zum {formatDate(form.booked.date)} gebucht.
+			</p></Alert
+		>
 	{:else if form?.received}
 		<Alert tone="success">
 			<p>
@@ -82,6 +91,11 @@
 		>
 			nur Rückstände
 		</a>
+		{#if data.role !== 'viewer'}
+			<a href="/mietkonto?filter=offen" aria-current={data.filter === 'open' ? 'page' : undefined}
+				>Offene Mietzahlungen</a
+			>
+		{/if}
 		{#if data.role === 'owner'}
 			<a class="button secondary small" href="/bank/sepa?art=lastschrift">
 				<Icon name="download" size={14} /> SEPA-Lastschrift
@@ -108,7 +122,24 @@
 			</p></Alert
 		>
 	{/if}
-	{#if data.rows.length === 0}
+	{#if data.filter === 'open'}
+		{#if data.offers.length}
+			<p class="muted small">
+				Wähle die eingegangenen Mieten aus. Pro Vertrag buchst du höchstens eine Monatsmiete.
+				Zahlungen mit Ratenvereinbarung oder offenem Bankvorschlag prüfst du einzeln.
+			</p>
+			<RentSelection
+				offers={data.offers}
+				action="?filter=offen&/receiveSelected"
+				today={data.today}
+			/>
+		{:else}
+			<p class="muted">
+				Keine Mietzahlungen zum gemeinsamen Buchen. <a href="/mietkonto">Aktive Verträge anzeigen</a
+				>
+			</p>
+		{/if}
+	{:else if data.rows.length === 0}
 		{#if data.filter === 'active'}
 			<p class="muted">
 				Kein aktiver Mietvertrag. <a href="/mietkonto?filter=alle">Alle anzeigen</a>

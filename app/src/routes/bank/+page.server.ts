@@ -11,19 +11,22 @@ import {
 	listContraAccounts,
 	openGuthaben
 } from '#lib/server/bank/contra-accounts.ts';
+import { rentSuggestions } from '#lib/server/bank/rent-suggestions.ts';
 import { listRules } from '#lib/server/bank/rules.ts';
 import { interactivePsuHeaders, syncDue } from '#lib/server/bank/sync.ts';
 import { apiReadOnly } from '#lib/server/billing.ts';
 import {
 	assignExpense,
 	assignOther,
+	assignRentSuggestions,
 	assignTransaction,
 	countUnmatched,
+	DEFAULT_LIMIT,
 	expenseByCounterpart,
 	expensePreset,
 	getTransaction,
 	ignoreTransaction,
-	leaseByIban,
+	leasePaymentHistory,
 	leaseHints,
 	leaseOptions,
 	listTransactions,
@@ -33,6 +36,8 @@ import {
 	undoAssignment
 } from '#lib/server/bank/transactions.ts';
 import { bankTransactionStatuses, type BankTransactionStatus } from '#lib/server/db/schema.ts';
+import type { Database } from '#lib/server/db/index.ts';
+import { selectedRent, selectionChanged } from '#lib/server/rent-selection.ts';
 import { scopeOptions } from '#lib/server/expenses.ts';
 import { serviceProviderOptions } from '#lib/server/service-providers.ts';
 import { listLeases } from '#lib/server/leases.ts';
@@ -56,13 +61,72 @@ function statusOf(value: string | null): StatusFilter {
 		: 'unmatched';
 }
 
+function reviewPage(url: URL) {
+	const page = Number(url.searchParams.get('seite'));
+	return Number.isSafeInteger(page) && page > 0 && Number.isSafeInteger(page * DEFAULT_LIMIT)
+		? page
+		: 1;
+}
+
+// The same account, page and filter are reviewed again on POST. The action never
+// runs bank sync and never takes a proposed target from the browser.
+async function review(
+	db: Database,
+	accountId: string,
+	filter: {
+		status: StatusFilter | 'vorschlaege';
+		bankAccountId: string | null;
+		transactionId: string | null;
+		page: number;
+	}
+) {
+	const { status, bankAccountId, transactionId, page } = filter;
+	const suggestionsOnly = status === 'vorschlaege';
+	const [listed, leases, rules, history, presets, guthaben] = await Promise.all([
+		listTransactions(db, accountId, {
+			status: suggestionsOnly ? 'unmatched' : status,
+			bankAccountId,
+			transactionId,
+			offset: (page - 1) * DEFAULT_LIMIT
+		}),
+		listLeases(db, accountId),
+		listRules(db, accountId),
+		leasePaymentHistory(db, accountId),
+		suggestionsOnly ? null : expenseByCounterpart(db, accountId),
+		suggestionsOnly ? undefined : openGuthaben(db, accountId, today())
+	]);
+	const rows = suggestionsOnly ? listed.rows.filter((row) => row.amount > 0) : listed.rows;
+	const reviewed = await reviewTransactions(db, accountId, rows, {
+		rules,
+		leaseByIban: history.leaseByIban,
+		leases: leaseHints(leases),
+		guthaben
+	});
+	const transactions = !presets
+		? []
+		: reviewed.map((row) => ({
+				...row,
+				expensePreset: row.status === 'unmatched' ? (expensePreset(row, presets) ?? null) : null
+			}));
+	const offers = suggestionsOnly
+		? await rentSuggestions(db, accountId, reviewed, leases, rules, history)
+		: [];
+	return { transactions, leases, offers, more: listed.more };
+}
+
 export const load: PageServerLoad = async ({ locals, url, request, getClientAddress }) => {
 	const user = requireUser(locals);
 	const { accountId } = user;
 	// ?umsatz= shows the one transaction a payment or deposit movement links to, whatever its
 	// status, so its assignment can be undone without searching the list.
 	const transactionId = url.searchParams.get('umsatz') || null;
-	const status = transactionId ? 'all' : statusOf(url.searchParams.get('status'));
+	const requested = url.searchParams.get('status');
+	const status = transactionId
+		? 'all'
+		: requested === 'vorschlaege' && user.role !== 'viewer'
+			? 'vorschlaege'
+			: statusOf(requested);
+	const page = status === 'vorschlaege' ? reviewPage(url) : 1;
 	const bankAccountId = transactionId ? null : url.searchParams.get('konto') || null;
 	// The Bankabruf fetches what is new before the list is read, at most every six hours.
 	if (!(await apiReadOnly(locals.db, accountId))) {
@@ -74,39 +138,19 @@ export const load: PageServerLoad = async ({ locals, url, request, getClientAddr
 
 	const [
 		bankAccounts,
-		listed,
+		{ transactions, leases, offers, more },
 		openCount,
-		leases,
-		rules,
-		byIban,
 		scopes,
-		presets,
 		serviceProviders,
-		contraAccounts,
-		guthaben
+		contraAccounts
 	] = await Promise.all([
 		listBankAccounts(locals.db, accountId),
-		listTransactions(locals.db, accountId, { status, bankAccountId, transactionId }),
+		review(locals.db, accountId, { status, bankAccountId, transactionId, page }),
 		countUnmatched(locals.db, accountId),
-		listLeases(locals.db, accountId),
-		listRules(locals.db, accountId),
-		leaseByIban(locals.db, accountId),
 		scopeOptions(locals.db, accountId),
-		expenseByCounterpart(locals.db, accountId),
 		serviceProviderOptions(locals.db, accountId),
-		listContraAccounts(locals.db, accountId),
-		openGuthaben(locals.db, accountId, today())
+		listContraAccounts(locals.db, accountId)
 	]);
-	const reviewed = await reviewTransactions(locals.db, accountId, listed.rows, {
-		rules,
-		leaseByIban: byIban,
-		leases: leaseHints(leases),
-		guthaben
-	});
-	const transactions = reviewed.map((row) => ({
-		...row,
-		expensePreset: row.status === 'unmatched' ? (expensePreset(row, presets) ?? null) : null
-	}));
 	// Back from creating a Gegenkonto or Dienstleister for the one row of ?umsatz=: the form it was
 	// created from (?buchen=), with the new entry chosen.
 	const asked = url.searchParams.get('buchen');
@@ -134,7 +178,16 @@ export const load: PageServerLoad = async ({ locals, url, request, getClientAddr
 		preset,
 		bankAccounts,
 		transactions,
-		more: listed.more,
+		offers: offers.map(({ key, leaseId, amount, label, tenants, bank }) => ({
+			key,
+			leaseId,
+			amount,
+			label,
+			tenants,
+			bank
+		})),
+		page,
+		more,
 		openCount,
 		leases: leaseOptions(leases),
 		// Booking as a deposit only makes sense once some lease has one agreed.
@@ -166,6 +219,27 @@ const assignMessages = {
 } as const;
 
 export const actions: Actions = {
+	assignSelected: async ({ request, locals, url }) => {
+		const context = auditContext(locals);
+		const form = await request.formData();
+		const { offers } = await review(locals.db, context.accountId, {
+			status: 'vorschlaege',
+			bankAccountId: url.searchParams.get('konto') || null,
+			transactionId: null,
+			page: reviewPage(url)
+		});
+		const selection = selectedRent(form, offers);
+		if (!selection) return selectionChanged();
+		const { selected, count, amount } = selection;
+		const booked = await assignRentSuggestions(
+			locals.db,
+			context,
+			selected.map((row) => row.booking)
+		);
+		if (!booked) return selectionChanged();
+		return { booked: { count, amount } };
+	},
+
 	assign: async ({ request, locals }) => {
 		const accountId = requireAccount(locals);
 		const form = await request.formData();
