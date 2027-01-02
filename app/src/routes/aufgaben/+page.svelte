@@ -9,6 +9,7 @@
 	import Money from '#lib/components/Money.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import StatementTasks from './StatementTasks.svelte';
+	import MonthlyBriefing from './MonthlyBriefing.svelte';
 	import TaskFields from '#lib/components/TaskFields.svelte';
 	import { dayOf, daysBetween, dueIn, formatDate } from '#lib/dates.ts';
 	import { pluralize } from '#lib/format.ts';
@@ -232,6 +233,10 @@
 
 {#if data.statementTasks}
 	<StatementTasks tasks={data.statementTasks} />
+{/if}
+
+{#if data.aiDrafts}
+	<MonthlyBriefing month={data.today.slice(0, 7)} />
 {/if}
 
 <h2 id="offene-aufgaben">Offene Aufgaben</h2>

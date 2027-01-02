@@ -3,13 +3,17 @@
 	import { page } from '$app/state';
 	import Badge from '#lib/components/Badge.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Money from '#lib/components/Money.svelte';
+	import { requestDraft, type InquiryReplyDraft } from '#lib/assistant-drafts.ts';
 	import { formatDate, formatDateTime, today } from '#lib/dates.ts';
 	import { inquiryLabels, portalLinkStatus } from '#lib/domain/tenant-portal.ts';
 	import { pluralize } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
-	const portal = $derived(page.data as Pick<PageProps['data'], 'lease' | 'link'>);
+	const portal = $derived(
+		page.data as Pick<PageProps['data'], 'lease' | 'link'> & { aiDrafts?: boolean }
+	);
 	const requested = $derived(page.url.searchParams.get('abrechnung'));
 
 	let {
@@ -25,6 +29,34 @@
 		form: PageProps['form'];
 		statementQuery: string;
 	} = $props();
+
+	let replyTexts = $state<Record<string, string>>({});
+	let draftingId = $state<string | null>(null);
+	let draftErrors = $state<Record<string, string>>({});
+	let draftedIds = $state<Record<string, boolean>>({});
+
+	async function draftReply(inquiryId: string) {
+		if (draftingId) return;
+		draftingId = inquiryId;
+		draftErrors = { ...draftErrors, [inquiryId]: '' };
+		const leaseId = portal.lease.id;
+		const result = await requestDraft<InquiryReplyDraft>({
+			kind: 'inquiry_reply',
+			leaseId,
+			inquiryId
+		});
+		draftingId = null;
+		if (!result.ok) {
+			draftErrors = { ...draftErrors, [inquiryId]: result.error };
+			return;
+		}
+		if (result.draft.kind === 'inquiry_reply') {
+			replyTexts = { ...replyTexts, [inquiryId]: result.draft.reply };
+			draftedIds = { ...draftedIds, [inquiryId]: true };
+			const textarea = document.getElementById(`reply-${inquiryId}`);
+			if (textarea instanceof HTMLTextAreaElement) textarea.focus();
+		}
+	}
 </script>
 
 <h2 id="abrechnungen">Abrechnungen im Mieterportal</h2>
@@ -159,11 +191,41 @@
 					<form method="POST" action="?/reply{statementQuery}" use:enhance>
 						<input type="hidden" name="inquiryId" value={entry.id} />
 						<Field label="Antwort im Mieterportal">
-							<textarea name="reply" rows="3" required maxlength="2000"></textarea>
+							<textarea
+								id="reply-{entry.id}"
+								name="reply"
+								rows="3"
+								required
+								maxlength="2000"
+								value={replyTexts[entry.id] ?? ''}
+								oninput={(event) => {
+									replyTexts = { ...replyTexts, [entry.id]: event.currentTarget.value };
+								}}></textarea>
 						</Field>
-						<button type="submit" class="small">
-							{expired ? 'Antwort im Portal speichern' : 'Antwort veröffentlichen'}
-						</button>
+						<div class="reply-actions">
+							<button type="submit" class="small">
+								{expired ? 'Antwort im Portal speichern' : 'Antwort veröffentlichen'}
+							</button>
+							{#if portal.aiDrafts}
+								<button
+									type="button"
+									class="secondary small ai-draft"
+									disabled={draftingId !== null}
+									onclick={() => draftReply(entry.id)}
+								>
+									<Icon name="robot" size={14} />
+									{draftingId === entry.id ? 'Entwurf wird erstellt …' : 'Antwort entwerfen (KI)'}
+								</button>
+							{/if}
+						</div>
+						{#if draftErrors[entry.id]}
+							<p class="error small" role="alert">{draftErrors[entry.id]}</p>
+						{/if}
+						{#if draftedIds[entry.id]}
+							<p class="muted small" role="status">
+								KI-Entwurf eingefügt – bitte vor dem Veröffentlichen prüfen und bei Bedarf anpassen.
+							</p>
+						{/if}
 					</form>
 				{/if}
 			</section>
@@ -209,5 +271,20 @@
 	}
 	section button {
 		margin-top: 0.75rem;
+	}
+	.reply-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin-top: 0.75rem;
+	}
+	.reply-actions button {
+		margin-top: 0;
+	}
+	.ai-draft {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
 	}
 </style>

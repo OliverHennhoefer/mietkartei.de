@@ -11,6 +11,7 @@ export const viewerPaths = new Set([
 	'/abmelden',
 	'/suche',
 	'/assistent',
+	'/assistent/entwurf',
 	'/assistent/zustimmung',
 	'/feedback',
 	'/einstellungen/benachrichtigungen',

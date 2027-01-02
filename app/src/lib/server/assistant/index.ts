@@ -15,7 +15,7 @@ import { navGroups } from '../../navigation';
 import { settingsSections } from '../../settings';
 import { auditEntry, type AuditContext } from '../audit';
 import type { SessionUser } from '../auth';
-import { billingEnabled } from '../billing';
+import { apiReadOnly, billingEnabled } from '../billing';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import {
@@ -135,7 +135,7 @@ type ProviderLookup =
  * Who answers the account: its own key first, else the instance's provider. An undecryptable own
  * key does not silently fall back to another provider.
  */
-async function providerLookup(db: Database, accountId: string): Promise<ProviderLookup> {
+export async function providerLookup(db: Database, accountId: string): Promise<ProviderLookup> {
 	const own = await ownKeyState(db, accountId);
 	if (own.state === 'ok') {
 		return {
@@ -289,6 +289,18 @@ export async function userRole(db: Database, user: SessionUser): Promise<Assista
 	return effectiveRole(db, user, lookup.state === 'ok' ? lookup.config.provider : undefined);
 }
 
+/**
+ * Whether proactive AI drafts and audits are available for this user: a usable provider/own key,
+ * an account that is not read-only, and data access enabled (with owner consent outside the demo).
+ */
+export async function draftsEnabled(db: Database, user: SessionUser): Promise<boolean> {
+	if (!assistantEnabled()) return false;
+	if (await apiReadOnly(db, user.accountId)) return false;
+	const lookup = await providerLookup(db, user.accountId);
+	if (lookup.state !== 'ok') return false;
+	return (await effectiveRole(db, user, lookup.config.provider)) !== 'help';
+}
+
 /** What the settings show: the role, and whether the owner has to agree again for a new provider. */
 export async function roleSettings(db: Database, accountId: string) {
 	const lookup = await providerLookup(db, accountId);
@@ -405,7 +417,7 @@ export async function recordConsent(db: Database, user: SessionUser): Promise<bo
  * Counts a question toward the account's limit, in one statement, so two at once cannot both
  * take the last one. Returns the new count, or undefined when the limit is reached.
  */
-async function takeQuestion(
+export async function takeQuestion(
 	db: Database,
 	accountId: string,
 	period: string,
@@ -421,7 +433,7 @@ async function takeQuestion(
 }
 
 /** Counts one answer toward the instance's day; undefined when the day's limit is reached. */
-async function takeFromBudget(
+export async function takeFromBudget(
 	db: Database,
 	day: string,
 	limit: number | null
@@ -435,7 +447,11 @@ async function takeFromBudget(
 }
 
 /** Gives an answer back to the instance's day. */
-async function returnToBudget(db: Database, day: string, limit: number | null): Promise<void> {
+export async function returnToBudget(
+	db: Database,
+	day: string,
+	limit: number | null
+): Promise<void> {
 	if (limit === null) return;
 	await db
 		.update(assistantBudget)
@@ -444,7 +460,11 @@ async function returnToBudget(db: Database, day: string, limit: number | null): 
 }
 
 /** Gives a question back after the provider failed, so an error costs nothing. */
-async function returnQuestion(db: Database, accountId: string, period: string): Promise<void> {
+export async function returnQuestion(
+	db: Database,
+	accountId: string,
+	period: string
+): Promise<void> {
 	await db
 		.update(assistantUsage)
 		.set({ requests: sql`max(${assistantUsage.requests} - 1, 0)` })

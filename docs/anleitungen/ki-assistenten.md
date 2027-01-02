@@ -36,6 +36,17 @@ Für **Leser** und **Verwalter** bestätigst du, dass der Assistent dafür Daten
 
 Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schlüssel von Anthropic, OpenAI oder Google hinterlegen. Dann fragt der Assistent deinen Anbieter, rechnet direkt mit dir ab, und das Monatslimit entfällt. Der Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt. Löschen kannst du ihn jederzeit, auch wenn dein Konto nur noch lesbar ist.
 
+### KI-Vorschläge in der App
+
+Sobald der Hilfe-Assistent unter **Einstellungen → Zugänge** als **Leser** oder **Verwalter** freigegeben ist (mit Zustimmung zur Datenweitergabe), bietet mietkartei an vier Stellen vorbereitende KI-Vorschläge an. **Nichts wird automatisch verschickt oder gebucht** – du prüfst, änderst und bestätigst jeden Schritt selbst. Weder die gesendeten Daten noch die Vorschläge werden auf dem Server gespeichert.
+
+- **Mieterportal – Antwort entwerfen (KI):** Bei offenen Anliegen zu einer Abrechnung entwirft mietkartei eine sachliche Antwort in der Sie-Form auf Basis der genauen Beträge, Verteilerschlüssel und ggf. passenden Paragraphen (§ 556 BGB, HeizKV, CO2KostAufG). Der Entwurf wird nur in das Textfeld eingefügt.
+- **Nebenkostenabrechnung – Mit KI prüfen:** Bei Entwürfen fasst eine Vorprüfung auffällige Vorjahressprünge, Abweichungen zum Betriebskostenspiegel, fehlende Belege und Zahlungen ohne Beleg sowie offene Empfängerprüfungen zusammen.
+- **Bankumsätze – KI-Vorschlag:** Bei offenen Umsätzen schlägt mietkartei einen passenden Mietvertrag, ein Gegenkonto, eine Ausgabe, eine sonstige Buchung oder eine Aufteilung vor und wählt die Formularfelder vor. Vorgeschlagene IDs werden serverseitig gegen deine Kontodaten geprüft; gebucht wird erst mit deinem Klick.
+- **Aufgaben – Monatsübersicht (KI):** Eine einklappbare Karte fasst Rückstände, offene Aufgaben, Fristen der nächsten 30 Tage und (nur für Kontoinhaber) die Zahl offener Bankumsätze mit sicheren Direktlinks zusammen.
+
+Personen mit **Lesezugriff** können weder Antwortentwürfe noch Bankvorschläge anfordern und sehen in der Monatsübersicht keine Bankumsätze. Bei abgelaufener Testphase oder ohne Zustimmung im Hilfe-Assistenten bleiben die Vorschläge gesperrt. Fehlgeschlagene oder ungültige Anfragen werden nicht auf dein Monatskontingent angerechnet.
+
 ## claude.ai, Claude-App und ChatGPT
 
 Hier brauchst du keinen Schlüssel. Du trägst nur die Adresse ein und meldest dich bei mietkartei an:

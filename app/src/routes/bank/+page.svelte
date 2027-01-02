@@ -20,6 +20,7 @@
 	import { formatCents, formatCentsPlain } from '#lib/money.ts';
 	import { EXPENSE_SPLITS, splitTargetValue } from '#lib/expense-splits.ts';
 	import { initialScope, PORTFOLIO_SCOPE } from '#lib/expense-scope.ts';
+	import AiMatchButton from './AiMatchButton.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -1004,6 +1005,12 @@
 									{/each}
 								</ul>
 							</div>
+						{/if}
+						{#if data.role !== 'viewer' && data.aiDrafts}
+							<AiMatchButton
+								transactionId={transaction.id}
+								containerId="booking-{transaction.id}"
+							/>
 						{/if}
 						<fieldset class="modes">
 							<legend>Buchen als</legend>

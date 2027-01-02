@@ -1,5 +1,5 @@
 import { DEMO, HOSTED } from '$app/env/private';
-import { assistantAvailable } from '#lib/server/assistant/index.ts';
+import { assistantAvailable, draftsEnabled } from '#lib/server/assistant/index.ts';
 import { billingEnabled, billingNotice } from '#lib/server/billing.ts';
 import { feedbackMode } from '#lib/server/feedback.ts';
 import { hiddenNavSections, showsAssistant } from '#lib/server/preferences.ts';
@@ -10,13 +10,22 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	const notice = locals.user ? await billingNotice(locals) : undefined;
 	const pendingUpdates =
 		locals.user?.role === 'owner' && !HOSTED && !DEMO ? await pendingUpdateCount(locals.db) : 0;
+	const hasAssistant =
+		!!locals.user &&
+		notice?.tone !== 'danger' &&
+		(await assistantAvailable(locals.db, locals.user.accountId));
+	const [hiddenSections, showAssistant, aiDrafts] = await Promise.all([
+		locals.user ? hiddenNavSections(locals.db, locals.user.id) : [],
+		hasAssistant && locals.user ? showsAssistant(locals.db, locals.user.id) : false,
+		hasAssistant && locals.user ? draftsEnabled(locals.db, locals.user) : false
+	]);
 	return {
 		email: locals.user?.email,
 		name: locals.user?.name,
 		role: locals.user?.role,
 		theme: locals.theme,
 		amountInput: locals.user?.amountInput ?? 'comma',
-		hiddenNavSections: locals.user ? await hiddenNavSections(locals.db, locals.user.id) : [],
+		hiddenNavSections: hiddenSections,
 		billingEnabled: billingEnabled(),
 		demo: DEMO,
 		// The hosted variant before its public launch; the demo and self-hosted instances never are.
@@ -32,10 +41,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		// The chat assistant at the bottom right: only with a provider and key, and in the demo, not
 		// while an account is read-only after its trial, and not for a user who hid it under
 		// Einstellungen › Darstellung.
-		assistant:
-			!!locals.user &&
-			notice?.tone !== 'danger' &&
-			(await assistantAvailable(locals.db, locals.user.accountId)) &&
-			(await showsAssistant(locals.db, locals.user.id))
+		assistant: hasAssistant && showAssistant,
+		// Proactive AI drafts and audits ("KI-Vorschläge"): active whenever data access is enabled.
+		aiDrafts
 	};
 };

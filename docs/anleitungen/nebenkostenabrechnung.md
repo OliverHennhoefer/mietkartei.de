@@ -236,6 +236,8 @@ In der [Demo](https://demo.mietkartei.de/demo?ziel=abrechnung) liegt eine fertig
 
 ## Abrechnungen mit einem KI-Assistenten prüfen
 
+Ist der Hilfe-Assistent mit Datenzugriff aktiviert, findest du bei Abrechnungsentwürfen direkt in der App die Schaltfläche **Mit KI prüfen** für eine kompakte Vorprüfung (siehe [KI-Vorschläge](ki-assistenten.md#ki-vorschlaege-in-der-app)).
+
 Über MCP oder REST kannst du mit `list_association_keys` die WEG-Schlüssel für eine Eigentumswohnung lesen. `save_association_key` speichert eine Jahresfassung, `delete_association_key` löscht diese Fassung. Bereits erfasste Belege bleiben erhalten.
 
 Bei einer WG liest du die Zimmer und Vereinbarungen mit `get_room_allocation`. Für `set_room_plan` und `set_room_agreement` gibst du feste Anteile in Hundertstel Prozent an. 5.000 entspricht 50 Prozent. Eine neue Fassung zum selben Stichtag ersetzt die bisherige. Einzelne Regeln entfernst du mit `delete_room_rule`, ungenutzte Zimmer mit `delete_room`.
