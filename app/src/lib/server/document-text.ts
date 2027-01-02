@@ -659,6 +659,33 @@ function extractPdfPages(bytes: Uint8Array): ExtractedDocumentPage[] {
 		return text;
 	};
 
+	// Unpack PDF 1.5+ /ObjStm containers so /Catalog, /Pages, and /Page dictionaries
+	// stored in compressed object streams resolve with their true physical page order.
+	for (const [objNum, obj] of [...objects.entries()]) {
+		if (!obj.streamBytes || !/\/Type\s*\/ObjStm(?![A-Za-z])/.test(obj.dict)) continue;
+		const nMatch = /\/N\s+(\d+)/.exec(obj.dict);
+		const firstMatch = /\/First\s+(\d+)/.exec(obj.dict);
+		if (!nMatch || !firstMatch) continue;
+		const count = Number(nMatch[1]);
+		const first = Number(firstMatch[1]);
+		const decoded = decodeObjectStream(objNum);
+		if (!decoded || first > decoded.length) continue;
+		const headerNums = decoded.slice(0, first).match(/\d+/g);
+		if (!headerNums || headerNums.length < count * 2) continue;
+		for (let i = 0; i < count; i++) {
+			const innerId = Number(headerNums[i * 2]);
+			const innerOffset = first + Number(headerNums[i * 2 + 1]);
+			const nextOffset =
+				i + 1 < count ? first + Number(headerNums[(i + 1) * 2 + 1]) : decoded.length;
+			if (innerOffset < first || innerOffset >= decoded.length) continue;
+			const sliceEnd = Math.min(decoded.length, Math.max(innerOffset, nextOffset));
+			const parsed = readPdfDict(decoded.slice(innerOffset, sliceEnd), 0);
+			if (parsed && !objects.has(innerId)) {
+				objects.set(innerId, { dict: parsed.dict });
+			}
+		}
+	}
+
 	const { pageIds, hasPagesTree } = collectPageIds(objects, raw);
 	if (!hasPagesTree) return [];
 	const pages: ExtractedDocumentPage[] = [];

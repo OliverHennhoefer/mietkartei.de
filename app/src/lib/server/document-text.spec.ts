@@ -1,5 +1,6 @@
 import { count, eq } from 'drizzle-orm';
 import { deflateSync, strToU8, zlibSync } from 'fflate';
+import { PDFDocument } from 'pdf-lib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_DOCUMENT_PAGE_CHARS, MAX_DOCUMENT_TEXT_PAGES } from '../domain/documents';
 import { resetAccount, deleteAccount } from './accounts';
@@ -186,6 +187,27 @@ describe('extractDocumentText', () => {
 			omitPagesTree: true
 		});
 		expect(extractDocumentText(pdf, 'application/pdf')).toEqual([]);
+	});
+
+	it('resolves PDF 1.5+ /ObjStm compressed page trees with true physical page numbers', async () => {
+		const doc = await PDFDocument.create();
+		const p1 = doc.addPage();
+		p1.drawText('Erste physische Seite');
+		const p2 = doc.addPage();
+		p2.drawText('Zweite physische Seite');
+		const bytes = await doc.save({ useObjectStreams: true });
+		expect(extractDocumentText(bytes, 'application/pdf')).toEqual([
+			{ page: 1, content: 'Erste physische Seite' },
+			{ page: 2, content: 'Zweite physische Seite' }
+		]);
+
+		const malformedObjStm = [
+			'%PDF-1.5\n',
+			'1 0 obj\n<< /Type /ObjStm /Length 4 >>\nstream\ntest\nendstream\nendobj\n',
+			'2 0 obj\n<< /Type /ObjStm /N 1 /First 99 /Length 4 >>\nstream\ntest\nendstream\nendobj\n',
+			'3 0 obj\n<< /Type /ObjStm /N 2 /First 4 /Length 8 >>\nstream\n1 0 test\nendstream\nendobj\n'
+		].join('');
+		expect(extractDocumentText(strToU8(malformedObjStm), 'application/pdf')).toEqual([]);
 	});
 
 	it('safely skips oversized compressed streams (zip bomb guard)', () => {
