@@ -19,6 +19,7 @@ const populated: BankDossier = {
 		totalFinancingVolume: 30000000,
 		estimatedRemainingDebt: 26000000,
 		annualCashflow: 480000,
+		acquisitionCounted: 1,
 		grossYield: 0.048,
 		netYield: 0.036
 	},
@@ -119,20 +120,33 @@ describe('bankDossierReport', () => {
 		expect(text).toContain('Keine einzelnen Darlehen');
 	});
 
-	it('handles instalment review, missing acquisition/area values, unknown remaining balance, and zero arrears total', () => {
+	it('handles instalment review, missing acquisition/area values, refinanced loan footer, and zero arrears total', () => {
 		const report = bankDossierReport({
 			...populated,
-			kpis: { ...populated.kpis, totalArea: 0, totalArrears: 0 },
+			kpis: {
+				...populated.kpis,
+				propertyCount: 2,
+				acquisitionCounted: 1,
+				totalArea: 0,
+				totalArrears: 0,
+				estimatedRemainingDebt: 15000000
+			},
 			properties: [{ ...populated.properties[0], floorArea: 0, acquisitionCost: null }],
 			rentRoll: [{ ...populated.rentRoll[0], overdue: 0, instalmentReview: true }],
-			loans: [{ ...populated.loans[0], remainingBalance: null, status: 'refinanced' }]
+			loans: [
+				{ ...populated.loans[0], payment: 90000, remainingBalance: null, status: 'refinanced' },
+				{ ...populated.loans[0], payment: 80000, remainingBalance: 15000000, status: 'active' }
+			]
 		});
 		const tables = report.blocks.flatMap((block) => ('table' in block ? [block.table] : []));
+		expect(tables[0].rows.some((r) => r[0].includes('1 von 2 Objekten mit Kaufpreis'))).toBe(true);
 		expect(tables[1].rows[0][4]).toBe('–');
 		expect(tables[1].footer?.[4]).toBe('–');
 		expect(tables[1].footer?.[5]).toBe('–');
 		expect(tables[2].rows[0][6]).toContain('vorläufig');
 		expect(tables[2].footer?.[6]).toBe('ausgeglichen');
-		expect(tables[3].footer?.[5]).toBe('–');
+		expect(tables[3].footer?.[0]).toBe('Summe (aktiv)');
+		expect(tables[3].footer?.[3]).toContain('800,00');
+		expect(tables[3].footer?.[5]).toContain('150.000,00');
 	});
 });

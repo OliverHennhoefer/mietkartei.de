@@ -37,7 +37,6 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		const items = selected.map((key) => {
 			const creditorName = formText(form, `name:${key}`);
 			const creditorIban = formText(form, `iban:${key}`);
-			const creditorBic = formText(form, `bic:${key}`) || null;
 			const amount = amountCents(formText(form, `amount:${key}`));
 			const purpose = formText(form, `purpose:${key}`);
 			if (!creditorName) error(400, 'Bitte gib für jede ausgewählte Zeile einen Empfänger an.');
@@ -46,7 +45,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				endToEndId: key.replace(/[^A-Za-z0-9-]/g, '-').slice(0, 35),
 				creditorName,
 				creditorIban,
-				creditorBic,
+				creditorBic: null,
 				amountCents: amount,
 				purpose
 			};
@@ -71,7 +70,6 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		const items = selected.map((key) => {
 			const debtorName = formText(form, `name:${key}`);
 			const debtorIban = formText(form, `iban:${key}`);
-			const debtorBic = formText(form, `bic:${key}`) || null;
 			const amount = amountCents(formText(form, `amount:${key}`));
 			const mandateId = formText(form, `mandateId:${key}`);
 			const mandateSignedDate = formText(form, `mandateDate:${key}`);
@@ -85,7 +83,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				endToEndId: `MIETE-${key}`.replace(/[^A-Za-z0-9-]/g, '-').slice(0, 35),
 				debtorName,
 				debtorIban,
-				debtorBic,
+				debtorBic: null,
 				amountCents: amount,
 				mandateId,
 				mandateSignedDate,

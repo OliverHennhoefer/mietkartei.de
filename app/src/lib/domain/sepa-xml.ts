@@ -1,4 +1,4 @@
-import { isIsoDate, type IsoDate } from '../dates';
+import { addDays, isIsoDate, weekday, type IsoDate } from '../dates';
 import { normalizeIban } from './bank-matching';
 
 // Pure ISO 20022 SEPA XML generators (dual-runtime safe, no Node APIs):
@@ -11,6 +11,26 @@ export const PAIN_008_NAMESPACE = 'urn:iso:std:iso:20022:tech:xsd:pain.008.001.0
 
 export type SepaSequenceType = 'FRST' | 'RCUR' | 'OOFF' | 'FNAL';
 export const sepaSequenceTypes = ['RCUR', 'FRST', 'OOFF', 'FNAL'] as const;
+
+const FIXED_TARGET2_HOLIDAYS = new Set(['01-01', '05-01', '12-25', '12-26']);
+
+/** True on Monday–Friday excluding fixed TARGET2 closing days (01-01, 05-01, 12-25, 12-26). */
+export function isTarget2BusinessDay(date: IsoDate): boolean {
+	const day = weekday(date);
+	if (day === 0 || day === 6) return false;
+	return !FIXED_TARGET2_HOLIDAYS.has(date.slice(5));
+}
+
+/** Advances `start` by `days` TARGET2 business days (at least 1). */
+export function addTarget2BusinessDays(start: IsoDate, days: number): IsoDate {
+	let current = start;
+	let remaining = Math.max(1, days);
+	while (remaining > 0) {
+		current = addDays(current, 1);
+		if (isTarget2BusinessDay(current)) remaining--;
+	}
+	return current;
+}
 
 export type SepaPartyAccount = {
 	name: string;
@@ -67,7 +87,7 @@ export type SepaDirectDebitInput = {
 const IBAN_PATTERN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 const BIC_PATTERN = /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
 /** ISO 20022 SEPA Creditor Identifier (e.g. DE98ZZZ09999999999): country, check digits, 3-char business code, 1–28 national chars. */
-const CREDITOR_ID_PATTERN = /^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Za-z0-9]{1,28}$/;
+const CREDITOR_ID_PATTERN = /^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Z0-9]{1,28}$/;
 
 /** Maximum single SEPA transaction amount accepted by EPC rulebooks: 999,999,999.99 EUR. */
 const MAX_SEPA_AMOUNT_CENTS = 99_999_999_999;
@@ -140,11 +160,7 @@ const TRANSLITERATIONS: Record<string, string> = {
 	'·': '.'
 };
 
-/** Validates an IBAN with ISO 13616 / mod-97 checksum. */
-export function isValidSepaIban(raw: string | null | undefined): boolean {
-	const iban = normalizeIban(raw);
-	if (!iban || !IBAN_PATTERN.test(iban)) return false;
-	const rearranged = iban.slice(4) + iban.slice(0, 4);
+function mod97(rearranged: string): number {
 	let remainder = 0;
 	for (const char of rearranged) {
 		const code = char.charCodeAt(0);
@@ -153,7 +169,14 @@ export function isValidSepaIban(raw: string | null | undefined): boolean {
 			remainder = (remainder * 10 + Number(digit)) % 97;
 		}
 	}
-	return remainder === 1;
+	return remainder;
+}
+
+/** Validates an IBAN with ISO 13616 / mod-97 checksum. */
+export function isValidSepaIban(raw: string | null | undefined): boolean {
+	const iban = normalizeIban(raw);
+	if (!iban || !IBAN_PATTERN.test(iban)) return false;
+	return mod97(iban.slice(4) + iban.slice(0, 4)) === 1;
 }
 
 /** Validates an optional 8- or 11-character BIC/SWIFT code. */
@@ -163,10 +186,13 @@ export function isValidSepaBic(raw: string | null | undefined): boolean {
 	return BIC_PATTERN.test(bic);
 }
 
-/** Validates a SEPA Creditor Identifier (Gläubiger-ID). */
+/** Validates a SEPA Creditor Identifier (Gläubiger-ID) including 18-char DE length and ISO 7064 mod-97 checksum. */
 export function isValidCreditorId(raw: string | null | undefined): boolean {
 	const value = (raw ?? '').replace(/\s+/g, '').toUpperCase();
-	return CREDITOR_ID_PATTERN.test(value);
+	if (!CREDITOR_ID_PATTERN.test(value)) return false;
+	if (value.startsWith('DE') && value.length !== 18) return false;
+	const withoutBusinessCode = value.slice(0, 4) + value.slice(7);
+	return mod97(withoutBusinessCode.slice(4) + withoutBusinessCode.slice(0, 4)) === 1;
 }
 
 /**

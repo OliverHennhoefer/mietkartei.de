@@ -48,9 +48,16 @@ describe('/bank/sepa and POST /bank/sepa/export', () => {
 			)
 		).toMatchObject({ error: 403 });
 
-		const creditRes = await POST(routeEvent(db, { url: '/bank/sepa/export', form: creditForm }));
+		const creditRes = await POST(
+			routeEvent(db, {
+				url: '/bank/sepa/export',
+				form: { ...creditForm, 'bic:row-1': 'INVALID' }
+			})
+		);
 		expect(creditRes.headers.get('Content-Type')).toBe('application/xml; charset=utf-8');
-		expect(await creditRes.text()).toContain(PAIN_001_NAMESPACE);
+		const creditXml = await creditRes.text();
+		expect(creditXml).toContain(PAIN_001_NAMESPACE);
+		expect(creditXml).not.toContain('INVALID');
 
 		const debitForm = {
 			kind: 'debit',

@@ -187,7 +187,7 @@ export const analysisOperations: Operation[] = [
 				label: leaseLabel(lease),
 				rentModel: lease.rentModel,
 				rentToday: rentForApi(rentOn(changes, date) ?? lease.currentRent),
-				suggestedCappingPercent: capping?.percent ?? null,
+				suggestedCappingPercent: capping?.byName ? capping.percent : null,
 				cappingOrdinance: capping,
 				index:
 					lease.rentModel === 'indexed'

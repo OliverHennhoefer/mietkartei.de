@@ -18,6 +18,10 @@ describe('GET /auswertung/bankmappe/pdf', () => {
 		expect(allRes.headers.get('Content-Type')).toBe('application/pdf');
 
 		expect(
+			await outcome(() => GET(routeEvent(db, { url: '/auswertung/bankmappe/pdf?objekt=missing' })))
+		).toMatchObject({ error: 404 });
+
+		expect(
 			await outcome(() => GET(routeEvent(db, { url: '/auswertung/bankmappe/pdf', user: null })))
 		).toMatchObject({ redirect: '/anmelden' });
 	});

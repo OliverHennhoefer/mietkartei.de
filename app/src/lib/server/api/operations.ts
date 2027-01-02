@@ -627,7 +627,7 @@ export const operations: Operation[] = [
 			const { capping } = cappingOrdinanceForProperty(property, date);
 			return {
 				...property,
-				suggestedCappingPercent: capping?.percent ?? null,
+				suggestedCappingPercent: capping?.byName ? capping.percent : null,
 				cappingOrdinance: capping,
 				units: units.map((unit) => ({
 					...unit,

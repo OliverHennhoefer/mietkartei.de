@@ -63,6 +63,7 @@ export type BankDossier = {
 		totalFinancingVolume: number;
 		estimatedRemainingDebt: number | null;
 		annualCashflow: number;
+		acquisitionCounted: number;
 		grossYield: number | null;
 		netYield: number | null;
 	};
@@ -106,20 +107,23 @@ export function bankDossierReport(dossier: BankDossier): Report {
 	const totalPrepayments = dossier.rentRoll.reduce((sum, row) => sum + row.prepayments, 0);
 	const totalWarm = dossier.rentRoll.reduce((sum, row) => sum + row.warmRent, 0);
 	const totalOverdue = dossier.rentRoll.reduce((sum, row) => sum + row.overdue, 0);
-	const totalPrincipal = dossier.loans.reduce((sum, row) => sum + row.principal, 0);
-	const totalPayment = dossier.loans.reduce((sum, row) => sum + row.payment, 0);
-	const allBalancesKnown = dossier.loans.every((row) => row.remainingBalance !== null);
-	const totalRemaining = allBalancesKnown
-		? dossier.loans.reduce((sum, row) => sum + (row.remainingBalance ?? 0), 0)
-		: null;
+	const activeLoans = dossier.loans.filter(
+		(row) => row.status === 'active' || row.status === 'fixation_ended'
+	);
+	const hasInactiveLoans = activeLoans.length !== dossier.loans.length;
+	const totalPayment = activeLoans.reduce((sum, row) => sum + row.payment, 0);
+	const yieldScopeSuffix =
+		kpis.acquisitionCounted < kpis.propertyCount
+			? ` (${kpis.acquisitionCounted} von ${kpis.propertyCount} Objekten mit Kaufpreis)`
+			: '';
 
 	const blocks: Report['blocks'] = [
 		{
 			table: {
 				title: '1. Kennzahlen im Überblick',
 				columns: [
-					{ label: 'Kennzahl', width: 0.6 },
-					{ label: 'Wert', align: 'right', width: 0.4 }
+					{ label: 'Kennzahl', width: 0.64 },
+					{ label: 'Wert', align: 'right', width: 0.36 }
 				],
 				rows: [
 					['Objekte', String(kpis.propertyCount)],
@@ -128,13 +132,16 @@ export function bankDossierReport(dossier: BankDossier): Report {
 					['Laufende Kaltmiete (monatlich)', formatCents(kpis.monthlyBaseRent)],
 					['Laufende Kaltmiete (jährlich)', formatCents(kpis.annualBaseRent)],
 					['Vermietungsquote', formatPercentOrDash(kpis.occupancyRate)],
-					['Leerstandsquote (Zeitraum)', formatPercentOrDash(kpis.vacancyRate)],
-					['Offene Rückstände (Stichtag)', formatCents(kpis.totalArrears)],
+					[
+						`Leerstandsquote (${formatDate(dossier.rangeStart)} – ${formatDate(dossier.rangeEnd)})`,
+						formatPercentOrDash(kpis.vacancyRate)
+					],
+					['Offene Rückstände (alle Verträge, Stichtag)', formatCents(kpis.totalArrears)],
 					['Finanzierungsvolumen (ursprünglich)', formatCents(kpis.totalFinancingVolume)],
 					['Geschätzte Restschuld (Stichtag)', moneyOrDash(kpis.estimatedRemainingDebt)],
 					['Cashflow (12 Monate, nach Zins & Tilgung)', formatCents(kpis.annualCashflow)],
-					['Bruttomietrendite', formatPercentOrDash(kpis.grossYield)],
-					['Nettomietrendite', formatPercentOrDash(kpis.netYield)]
+					[`Bruttomietrendite${yieldScopeSuffix}`, formatPercentOrDash(kpis.grossYield)],
+					[`Nettomietrendite${yieldScopeSuffix}`, formatPercentOrDash(kpis.netYield)]
 				]
 			}
 		}
@@ -145,13 +152,13 @@ export function bankDossierReport(dossier: BankDossier): Report {
 			table: {
 				title: '2. Objektportfolio',
 				columns: [
-					{ label: 'Objekt', width: 0.2 },
-					{ label: 'Adresse', width: 0.24 },
-					{ label: 'Art', width: 0.14 },
+					{ label: 'Objekt', width: 0.17 },
+					{ label: 'Adresse', width: 0.21 },
+					{ label: 'Art', width: 0.12 },
 					{ label: 'Einh.', align: 'right', width: 0.07 },
-					{ label: 'Fläche', align: 'right', width: 0.1 },
-					{ label: 'Anschaffung', align: 'right', width: 0.13 },
-					{ label: 'Kaltm. / Jahr', align: 'right', width: 0.12 }
+					{ label: 'Fläche', align: 'right', width: 0.12 },
+					{ label: 'Anschaffung', align: 'right', width: 0.16 },
+					{ label: 'Kaltm. / Jahr', align: 'right', width: 0.15 }
 				],
 				rows: dossier.properties.map((row) => [
 					row.name,
@@ -182,13 +189,13 @@ export function bankDossierReport(dossier: BankDossier): Report {
 			table: {
 				title: '3. Aktuelle Mieterliste (Mietaufstellung)',
 				columns: [
-					{ label: 'Einheit', width: 0.18 },
-					{ label: 'Mieter', width: 0.2 },
+					{ label: 'Einheit', width: 0.16 },
+					{ label: 'Mieter', width: 0.16 },
 					{ label: 'Beginn', width: 0.11 },
-					{ label: 'Kaltmiete', align: 'right', width: 0.12 },
-					{ label: 'Vorausz.', align: 'right', width: 0.11 },
-					{ label: 'Warmmiete', align: 'right', width: 0.12 },
-					{ label: 'Status', align: 'right', width: 0.16 }
+					{ label: 'Kaltmiete', align: 'right', width: 0.14 },
+					{ label: 'Vorausz.', align: 'right', width: 0.12 },
+					{ label: 'Warmmiete', align: 'right', width: 0.14 },
+					{ label: 'Status', align: 'right', width: 0.17 }
 				],
 				rows: dossier.rentRoll.map((row) => [
 					`${row.unitName}\n${row.propertyName}`,
@@ -221,13 +228,13 @@ export function bankDossierReport(dossier: BankDossier): Report {
 			table: {
 				title: '4. Darlehensspiegel',
 				columns: [
-					{ label: 'Objekt / Bank', width: 0.26 },
-					{ label: 'Urspr. Betrag', align: 'right', width: 0.14 },
+					{ label: 'Objekt / Bank', width: 0.22 },
+					{ label: 'Urspr. Betrag', align: 'right', width: 0.15 },
 					{ label: 'Zins', align: 'right', width: 0.08 },
-					{ label: 'Rate / Monat', align: 'right', width: 0.13 },
-					{ label: 'Zinsbind. bis', width: 0.13 },
-					{ label: 'Restschuld', align: 'right', width: 0.14 },
-					{ label: 'Status', align: 'right', width: 0.12 }
+					{ label: 'Rate / Monat', align: 'right', width: 0.14 },
+					{ label: 'Zinsbind. bis', width: 0.12 },
+					{ label: 'Restschuld', align: 'right', width: 0.15 },
+					{ label: 'Status', align: 'right', width: 0.14 }
 				],
 				rows: dossier.loans.map((row) => [
 					`${row.propertyName}\n${row.bank}`,
@@ -239,12 +246,12 @@ export function bankDossierReport(dossier: BankDossier): Report {
 					loanStatusLabels[row.status]
 				]),
 				footer: [
-					'Summe',
-					formatCents(totalPrincipal),
+					hasInactiveLoans ? 'Summe (aktiv)' : 'Summe',
+					formatCents(kpis.totalFinancingVolume),
 					'',
 					formatCents(totalPayment),
 					'',
-					moneyOrDash(totalRemaining),
+					moneyOrDash(kpis.estimatedRemainingDebt),
 					''
 				]
 			}

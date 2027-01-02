@@ -1,9 +1,10 @@
-import { and, desc, eq, gt, lt } from 'drizzle-orm';
-import { addDays, monthOf, today, type IsoDate } from '../../dates';
+import { and, desc, eq, gt, isNotNull, lt } from 'drizzle-orm';
+import { dayOf, monthOf, today, type IsoDate } from '../../dates';
 import { leaseTenantName } from '../../domain/addressee';
 import { formatIban, normalizeIban } from '../../domain/bank-matching';
 import { total } from '../../domain/rents';
 import {
+	addTarget2BusinessDays,
 	buildSepaCreditTransferXml,
 	buildSepaDirectDebitXml,
 	isValidCreditorId,
@@ -14,13 +15,19 @@ import {
 	type SepaDirectDebitItem,
 	type SepaSequenceType
 } from '../../domain/sepa-xml';
-import { statementPostings } from '../../domain/statement-payouts';
+import { reconcileStatementCredits, statementPostings } from '../../domain/statement-payouts';
 import type { Database } from '../db';
-import { depositSettlements, operatingCostStatements, payments, rentCharges } from '../db/schema';
+import {
+	bankTransactions,
+	depositSettlements,
+	depositTransactions,
+	operatingCostStatements,
+	payments,
+	rentCharges
+} from '../db/schema';
 import { leaseLabel, listLeases } from '../leases';
 import { listBankAccounts } from './accounts';
 import { bankOfIban } from './bank-codes';
-import { leasePaymentHistory } from './transactions';
 
 // Server loader and XML builders for ISO 20022 SEPA exports (/bank/sepa and REST API).
 // Strictly owner-only at route/operation boundaries because landlord and tenant IBANs are exposed.
@@ -33,6 +40,8 @@ export type SepaAccountOption = {
 	bic: string | null;
 };
 
+export type SepaIbanSource = 'settlement' | 'last_payment' | null;
+
 export type SepaPayoutCandidate = {
 	key: string;
 	kind: 'statement_credit' | 'deposit_refund';
@@ -41,7 +50,9 @@ export type SepaPayoutCandidate = {
 	label: string;
 	recipientName: string;
 	recipientIban: string;
-	recipientBic: string;
+	ibanSource: SepaIbanSource;
+	payoutStatus: 'open' | 'possibly_paid';
+	matchedBankDate: IsoDate | null;
 	amountCents: number;
 	date: IsoDate | null;
 	purpose: string;
@@ -52,7 +63,7 @@ export type SepaDirectDebitCandidate = {
 	label: string;
 	debtorName: string;
 	debtorIban: string;
-	debtorBic: string;
+	ibanSource: 'last_payment' | null;
 	amountCents: number;
 	mandateId: string;
 	mandateSignedDate: IsoDate;
@@ -68,31 +79,61 @@ export type SepaPageContext = {
 	statementFilter: { id: string; periodStart: string; periodEnd: string } | null;
 };
 
-/** Latest counterpart IBAN per lease from matched rent or deposit bank transactions. */
+/** Latest incoming counterpart IBAN per lease, ordered by bank booking date descending. */
 export async function knownIbansByLease(
 	db: Database,
 	accountId: string
 ): Promise<Map<string, string>> {
-	const { leaseByIban } = await leasePaymentHistory(db, accountId);
+	const [paymentRows, depositRows] = await Promise.all([
+		db
+			.select({
+				leaseId: payments.leaseId,
+				iban: bankTransactions.counterpartIban,
+				bookingDate: bankTransactions.bookingDate
+			})
+			.from(payments)
+			.innerJoin(bankTransactions, eq(payments.bankTransactionId, bankTransactions.id))
+			.where(
+				and(
+					eq(payments.accountId, accountId),
+					gt(bankTransactions.amount, 0),
+					isNotNull(bankTransactions.counterpartIban)
+				)
+			),
+		db
+			.select({
+				leaseId: depositTransactions.leaseId,
+				iban: bankTransactions.counterpartIban,
+				bookingDate: bankTransactions.bookingDate
+			})
+			.from(depositTransactions)
+			.innerJoin(bankTransactions, eq(depositTransactions.bankTransactionId, bankTransactions.id))
+			.where(
+				and(
+					eq(depositTransactions.accountId, accountId),
+					gt(bankTransactions.amount, 0),
+					isNotNull(bankTransactions.counterpartIban)
+				)
+			)
+	]);
 	const ibanByLease = new Map<string, string>();
-	// `leasePaymentHistory` inserts oldest first, so iterating in order leaves the latest IBAN per lease.
-	for (const [iban, leaseId] of leaseByIban) {
-		ibanByLease.set(leaseId, iban);
+	const rows = [...paymentRows, ...depositRows].sort((a, b) =>
+		b.bookingDate.localeCompare(a.bookingDate)
+	);
+	for (const row of rows) {
+		if (row.iban && !ibanByLease.has(row.leaseId)) {
+			ibanByLease.set(row.leaseId, row.iban);
+		}
 	}
 	return ibanByLease;
-}
-
-function bicFor(iban: string): string {
-	return iban ? (bankOfIban(iban)?.bic ?? '') : '';
 }
 
 function tenantNameOf(tenants: Parameters<typeof leaseTenantName>[0]): string {
 	return leaseTenantName(tenants) || 'Mieter';
 }
 
-function ibanFields(ibanByLease: Map<string, string>, leaseId: string) {
-	const iban = ibanByLease.get(leaseId) ?? '';
-	return { formatted: iban ? formatIban(iban) : '', bic: bicFor(iban) };
+function formatIbanOrEmpty(iban: string): string {
+	return iban ? formatIban(iban) : '';
 }
 
 function defaultMandateId(leaseId: string): string {
@@ -102,111 +143,190 @@ function defaultMandateId(leaseId: string): string {
 		.toUpperCase()}`;
 }
 
-/** Loads bank accounts, open credit/deposit payouts, and active lease direct-debit candidates. */
+function normalizePartyName(name: string): string {
+	return name.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** Loads bank accounts, reconciled credit/deposit payouts, and active lease direct-debit candidates. */
 export async function loadSepaContext(
 	db: Database,
 	accountId: string,
 	options: { statementId?: string | null; today?: IsoDate } = {}
 ): Promise<SepaPageContext> {
 	const date = options.today ?? today();
-	const defaultExecutionDate = addDays(date, 2);
-	const [accounts, leases, ibanByLease, charges, refunds, settlements, statements] =
-		await Promise.all([
-			listBankAccounts(db, accountId),
-			listLeases(db, accountId),
-			knownIbansByLease(db, accountId),
-			db
-				.select({
-					id: rentCharges.id,
-					referenceId: rentCharges.referenceId,
-					leaseId: rentCharges.leaseId,
-					period: rentCharges.period,
-					dueDate: rentCharges.dueDate,
-					amount: rentCharges.amount,
-					reversesChargeId: rentCharges.reversesChargeId
-				})
-				.from(rentCharges)
-				.where(
-					and(eq(rentCharges.accountId, accountId), eq(rentCharges.kind, 'statement_balance'))
-				),
-			db
-				.select({ leaseId: payments.leaseId, amount: payments.amount })
-				.from(payments)
-				.where(and(eq(payments.accountId, accountId), lt(payments.amount, 0))),
-			db
-				.select({
-					id: depositSettlements.id,
-					leaseId: depositSettlements.leaseId,
-					date: depositSettlements.date,
-					payout: depositSettlements.payout
-				})
-				.from(depositSettlements)
-				.where(and(eq(depositSettlements.accountId, accountId), gt(depositSettlements.payout, 0)))
-				.orderBy(desc(depositSettlements.date)),
-			db
-				.select({
-					id: operatingCostStatements.id,
-					periodStart: operatingCostStatements.periodStart,
-					periodEnd: operatingCostStatements.periodEnd
-				})
-				.from(operatingCostStatements)
-				.where(eq(operatingCostStatements.accountId, accountId))
-		]);
+	const defaultExecutionDate = addTarget2BusinessDays(date, 2);
+	const [
+		accounts,
+		leases,
+		ibanByLease,
+		charges,
+		refunds,
+		settlements,
+		returnedDeposits,
+		outgoingBankTx,
+		statements
+	] = await Promise.all([
+		listBankAccounts(db, accountId),
+		listLeases(db, accountId),
+		knownIbansByLease(db, accountId),
+		db
+			.select({
+				id: rentCharges.id,
+				kind: rentCharges.kind,
+				referenceId: rentCharges.referenceId,
+				leaseId: rentCharges.leaseId,
+				period: rentCharges.period,
+				dueDate: rentCharges.dueDate,
+				amount: rentCharges.amount,
+				reversesChargeId: rentCharges.reversesChargeId
+			})
+			.from(rentCharges)
+			.where(and(eq(rentCharges.accountId, accountId), eq(rentCharges.kind, 'statement_balance'))),
+		db
+			.select({
+				id: payments.id,
+				leaseId: payments.leaseId,
+				date: payments.date,
+				amount: payments.amount
+			})
+			.from(payments)
+			.where(and(eq(payments.accountId, accountId), lt(payments.amount, 0))),
+		db
+			.select({
+				id: depositSettlements.id,
+				leaseId: depositSettlements.leaseId,
+				date: depositSettlements.date,
+				payout: depositSettlements.payout,
+				paymentIban: depositSettlements.paymentIban,
+				paymentHolder: depositSettlements.paymentHolder
+			})
+			.from(depositSettlements)
+			.where(and(eq(depositSettlements.accountId, accountId), gt(depositSettlements.payout, 0)))
+			.orderBy(desc(depositSettlements.date)),
+		db
+			.select({
+				leaseId: depositTransactions.leaseId,
+				date: depositTransactions.date,
+				amount: depositTransactions.amount,
+				settlementId: depositTransactions.settlementId,
+				bankTransactionId: depositTransactions.bankTransactionId
+			})
+			.from(depositTransactions)
+			.where(
+				and(eq(depositTransactions.accountId, accountId), eq(depositTransactions.kind, 'returned'))
+			),
+		db
+			.select({
+				amount: bankTransactions.amount,
+				bookingDate: bankTransactions.bookingDate,
+				counterpartIban: bankTransactions.counterpartIban,
+				counterpartName: bankTransactions.counterpartName
+			})
+			.from(bankTransactions)
+			.where(and(eq(bankTransactions.accountId, accountId), lt(bankTransactions.amount, 0)))
+			.orderBy(desc(bankTransactions.bookingDate)),
+		db
+			.select({
+				id: operatingCostStatements.id,
+				periodStart: operatingCostStatements.periodStart,
+				periodEnd: operatingCostStatements.periodEnd
+			})
+			.from(operatingCostStatements)
+			.where(eq(operatingCostStatements.accountId, accountId))
+	]);
 
 	const leaseById = new Map(leases.map((lease) => [lease.id, lease]));
 	const statementById = new Map(statements.map((row) => [row.id, row]));
-	const paidRefunds = refunds.map((row) => `${row.leaseId}:${row.amount}`);
+	const chargesByLease = Map.groupBy(charges, (row) => row.leaseId);
+	const refundsByLease = Map.groupBy(refunds, (row) => row.leaseId);
 
 	const statementFilter = options.statementId
 		? (statementById.get(options.statementId) ?? null)
 		: null;
 
+	const consumedRefundIds = new Set<string>();
 	const payouts: SepaPayoutCandidate[] = [];
-	for (const { root: charge, amount, successor } of statementPostings(charges)) {
-		if (charge.reversesChargeId !== null || successor || amount >= 0) continue;
-		const paidIndex = paidRefunds.indexOf(`${charge.leaseId}:${amount}`);
-		if (paidIndex >= 0) {
-			paidRefunds.splice(paidIndex, 1);
-			continue;
-		}
-		if (statementFilter && charge.referenceId !== statementFilter.id) continue;
-		const lease = leaseById.get(charge.leaseId);
+	for (const [leaseId, leaseCharges] of chargesByLease) {
+		const leaseRefunds = refundsByLease.get(leaseId) ?? [];
+		const reconciled = reconcileStatementCredits(leaseCharges, leaseRefunds);
+		for (const paid of reconciled.payouts.values()) consumedRefundIds.add(paid.id);
+		const lease = leaseById.get(leaseId);
 		if (!lease) continue;
-		const bank = ibanFields(ibanByLease, lease.id);
-		const statement = charge.referenceId ? statementById.get(charge.referenceId) : undefined;
-		const periodText = statement
-			? `${statement.periodStart.slice(0, 4)}`
-			: charge.period.slice(0, 7);
-		const recipientName = tenantNameOf(lease.tenants);
-		payouts.push({
-			key: `credit:${charge.id}`,
-			kind: 'statement_credit',
-			referenceId: charge.referenceId ?? charge.id,
-			leaseId: lease.id,
-			label: leaseLabel(lease),
-			recipientName,
-			recipientIban: bank.formatted,
-			recipientBic: bank.bic,
-			amountCents: Math.abs(amount),
-			date: charge.dueDate,
-			purpose: `BK-Guthaben ${periodText}, ${lease.unit.name}`
-		});
+		for (const { root: charge, amount, successor } of statementPostings(leaseCharges)) {
+			if (charge.reversesChargeId !== null || successor || amount >= 0) continue;
+			if (reconciled.payouts.has(charge)) continue;
+			if (statementFilter && charge.referenceId !== statementFilter.id) continue;
+			const rawIban = ibanByLease.get(lease.id) ?? '';
+			const statement = charge.referenceId ? statementById.get(charge.referenceId) : undefined;
+			const periodText = statement ? statement.periodStart.slice(0, 4) : charge.period.slice(0, 7);
+			payouts.push({
+				key: `credit:${charge.id}`,
+				kind: 'statement_credit',
+				referenceId: charge.referenceId ?? charge.id,
+				leaseId: lease.id,
+				label: leaseLabel(lease),
+				recipientName: tenantNameOf(lease.tenants),
+				recipientIban: formatIbanOrEmpty(rawIban),
+				ibanSource: rawIban ? 'last_payment' : null,
+				payoutStatus: 'open',
+				matchedBankDate: null,
+				amountCents: Math.abs(amount),
+				date: charge.dueDate,
+				purpose: `BK-Guthaben ${periodText}, ${lease.unit.name}`
+			});
+		}
 	}
 
 	if (!statementFilter) {
+		const bankReturnedDeposits = returnedDeposits.filter((row) => row.bankTransactionId !== null);
 		for (const settlement of settlements) {
 			const lease = leaseById.get(settlement.leaseId);
 			if (!lease) continue;
-			const bank = ibanFields(ibanByLease, lease.id);
+			const alreadyConfirmed = bankReturnedDeposits.some(
+				(row) =>
+					row.settlementId === settlement.id ||
+					(row.leaseId === settlement.leaseId &&
+						row.amount === -settlement.payout &&
+						row.date >= settlement.date)
+			);
+			if (alreadyConfirmed) continue;
+			const fallbackIban = ibanByLease.get(lease.id) ?? '';
+			const rawIban = settlement.paymentIban ?? fallbackIban;
+			const ibanSource: SepaIbanSource = settlement.paymentIban
+				? 'settlement'
+				: fallbackIban
+					? 'last_payment'
+					: null;
+			const recipientName = settlement.paymentHolder?.trim() || tenantNameOf(lease.tenants);
+			const targetIban = normalizeIban(rawIban);
+			const targetName = normalizePartyName(recipientName);
+			const bankMatch = outgoingBankTx.find((tx) => {
+				if (tx.amount !== -settlement.payout || tx.bookingDate < settlement.date) return false;
+				const txIban = tx.counterpartIban ? normalizeIban(tx.counterpartIban) : null;
+				if (targetIban && txIban && targetIban === txIban) return true;
+				const txName = normalizePartyName(tx.counterpartName);
+				return Boolean(targetName && txName && txName.includes(targetName));
+			});
+			const paymentMatch = bankMatch
+				? undefined
+				: (refundsByLease.get(settlement.leaseId) ?? []).find(
+						(row) =>
+							!consumedRefundIds.has(row.id) &&
+							row.amount === -settlement.payout &&
+							row.date >= settlement.date
+					);
+			const matchedBankDate = bankMatch?.bookingDate ?? paymentMatch?.date ?? null;
 			payouts.push({
 				key: `deposit:${settlement.id}`,
 				kind: 'deposit_refund',
 				referenceId: settlement.id,
 				leaseId: lease.id,
 				label: leaseLabel(lease),
-				recipientName: tenantNameOf(lease.tenants),
-				recipientIban: bank.formatted,
-				recipientBic: bank.bic,
+				recipientName,
+				recipientIban: formatIbanOrEmpty(rawIban),
+				ibanSource,
+				payoutStatus: matchedBankDate ? 'possibly_paid' : 'open',
+				matchedBankDate,
 				amountCents: settlement.payout,
 				date: settlement.date,
 				purpose: `Kautionsrueckzahlung, ${lease.unit.name}`
@@ -218,13 +338,13 @@ export async function loadSepaContext(
 	const debits: SepaDirectDebitCandidate[] = leases
 		.filter((lease) => lease.active && total(lease.currentRent) > 0)
 		.map((lease) => {
-			const bank = ibanFields(ibanByLease, lease.id);
+			const rawIban = ibanByLease.get(lease.id) ?? '';
 			return {
 				leaseId: lease.id,
 				label: leaseLabel(lease),
 				debtorName: tenantNameOf(lease.tenants),
-				debtorIban: bank.formatted,
-				debtorBic: bank.bic,
+				debtorIban: formatIbanOrEmpty(rawIban),
+				ibanSource: rawIban ? 'last_payment' : null,
 				amountCents: total(lease.currentRent),
 				mandateId: defaultMandateId(lease.id),
 				mandateSignedDate: lease.startDate,
@@ -274,6 +394,9 @@ export async function exportCreditTransferXml(
 	const accounts = await listBankAccounts(db, accountId);
 	const account = accounts.find((row) => row.id === request.bankAccountId);
 	if (!account) return { ok: false, message: 'Die gewählte Bankverbindung wurde nicht gefunden.' };
+	if (request.executionDate < dayOf(now)) {
+		return { ok: false, message: 'Das Ausführungsdatum darf nicht in der Vergangenheit liegen.' };
+	}
 	if (request.items.length === 0) {
 		return { ok: false, message: 'Wähle mindestens eine Auszahlung aus.' };
 	}
@@ -327,6 +450,9 @@ export async function exportDirectDebitXml(
 	const accounts = await listBankAccounts(db, accountId);
 	const account = accounts.find((row) => row.id === request.bankAccountId);
 	if (!account) return { ok: false, message: 'Die gewählte Bankverbindung wurde nicht gefunden.' };
+	if (request.collectionDate < dayOf(now)) {
+		return { ok: false, message: 'Das Einzugsdatum darf nicht in der Vergangenheit liegen.' };
+	}
 	if (!isValidCreditorId(request.creditorId)) {
 		return {
 			ok: false,

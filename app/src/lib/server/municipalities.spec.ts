@@ -115,8 +115,10 @@ describe('findMunicipality', () => {
 		);
 		expect(berlin.capping).toMatchObject({
 			percent: 15,
+			coverage: 'complete',
 			municipalityKey: '11000000',
 			municipalityName: 'Berlin',
+			byName: true,
 			expired: false
 		});
 		const unknown = cappingOrdinanceForProperty(

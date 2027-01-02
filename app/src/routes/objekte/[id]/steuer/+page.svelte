@@ -25,9 +25,13 @@
 	const tax = $derived(data.tax);
 	const property = $derived(data.property);
 	const query = $derived(`?jahr=${data.year}`);
-	const storageKey = $derived(`mietkartei:elster:${property.id}:${data.year}`);
+	const storageKey = $derived(
+		`mietkartei:elster:${data.accountId}:${data.userId}:${property.id}:${data.year}`
+	);
 	let transferred = $state<Record<string, boolean>>({});
 	let copiedKey = $state<string | null>(null);
+	let copyError = $state<{ key: string; text: string } | null>(null);
+	let copyAnnouncement = $state('');
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const allLines = $derived([...tax.income, ...tax.costs]);
@@ -41,6 +45,9 @@
 		} catch {
 			transferred = {};
 		}
+		return () => {
+			if (copyTimer) clearTimeout(copyTimer);
+		};
 	});
 
 	function toggleTransferred(lineKey: string) {
@@ -63,17 +70,22 @@
 		}
 	}
 
-	async function copyAmount(lineKey: string, cents: number) {
-		const formatted = formatCentsPlain(cents);
+	async function copyAmount(line: TaxLine) {
+		const formatted = formatCentsPlain(line.amount);
+		copyError = null;
 		try {
-			await navigator.clipboard?.writeText(formatted);
-			copiedKey = lineKey;
+			if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+			await navigator.clipboard.writeText(formatted);
+			copiedKey = line.key;
+			copyAnnouncement = `Betrag ${formatted} für Zeile ${line.line} kopiert.`;
 			if (copyTimer) clearTimeout(copyTimer);
 			copyTimer = setTimeout(() => {
-				if (copiedKey === lineKey) copiedKey = null;
+				if (copiedKey === line.key) copiedKey = null;
 			}, 2000);
 		} catch {
-			// Clipboard API may be unavailable or denied; silently ignore.
+			copiedKey = null;
+			copyError = { key: line.key, text: formatted };
+			copyAnnouncement = `Automatisches Kopieren nicht möglich. Betrag für Zeile ${line.line}: ${formatted}.`;
 		}
 	}
 
@@ -194,7 +206,8 @@
 {#if allLines.length > 0}
 	<div class="elster-progress small muted">
 		<span>
-			Mein-ELSTER-Checkliste (lokal im Browser gespeichert):
+			Mein-ELSTER-Checkliste (lokal im Browser gespeichert{#if data.year !== FORM_YEAR}
+				· Basis: Anlage V {FORM_YEAR}{/if}):
 			<strong>{transferredCount} von {allLines.length}</strong> Zeilen übertragen.
 		</span>
 		{#if transferredCount > 0}
@@ -202,6 +215,7 @@
 				Haken zurücksetzen
 			</button>
 		{/if}
+		<span class="visually-hidden" aria-live="polite">{copyAnnouncement}</span>
 	</div>
 {/if}
 
@@ -221,12 +235,12 @@
 				<tbody>
 					{#each tax.owners as owner (owner.coOwnerId)}
 						<tr>
-							<td>{owner.name}</td>
-							<td class="number">{percentOf(owner.basisPoints)} %</td>
-							<td class="number"><Money cents={owner.incomeTotal} /></td>
-							<td class="number"><Money cents={owner.costsTotal} /></td>
-							<td class="number"><Money cents={owner.result} signed /></td>
-							<td
+							<td data-label="Eigentümer">{owner.name}</td>
+							<td class="number" data-label="Anteil">{percentOf(owner.basisPoints)} %</td>
+							<td class="number" data-label="Einnahmen"><Money cents={owner.incomeTotal} /></td>
+							<td class="number" data-label="Werbungskosten"><Money cents={owner.costsTotal} /></td>
+							<td class="number" data-label="Ergebnis"><Money cents={owner.result} signed /></td>
+							<td data-label="Einzelblatt"
 								><PreviewLink
 									title="Anteil von {owner.name} {data.year}"
 									ariaLabel="PDF für {owner.name}"
@@ -266,8 +280,8 @@
 					<tbody>
 						{#each lines as line (line.key)}
 							<tr class={{ transferred: Boolean(transferred[line.key]) }}>
-								<td>{line.line}</td>
-								<td>
+								<td data-label="Zeile">{line.line}</td>
+								<td data-label="Bezeichnung & ELSTER-Feld">
 									{line.label}
 									{#if line.elsterHint}
 										<span class="elster-badge">{line.elsterHint}</span>
@@ -280,13 +294,13 @@
 										</ul>
 									{/if}
 								</td>
-								<td class="number"><Money cents={line.amount} /></td>
-								<td class="elster-actions">
+								<td class="number" data-label="Betrag"><Money cents={line.amount} /></td>
+								<td class="elster-actions" data-label="ELSTER-Hilfe">
 									<div class="elster-controls">
 										<button
 											type="button"
 											class="secondary small"
-											onclick={() => copyAmount(line.key, line.amount)}
+											onclick={() => copyAmount(line)}
 											aria-label="Betrag {formatCentsPlain(
 												line.amount
 											)} für Zeile {line.line} kopieren"
@@ -298,10 +312,16 @@
 												type="checkbox"
 												checked={Boolean(transferred[line.key])}
 												onchange={() => toggleTransferred(line.key)}
+												aria-label="Zeile {line.line} ({line.label}) als übertragen markieren"
 											/>
 											Übertragen
 										</label>
 									</div>
+									{#if copyError?.key === line.key}
+										<p class="small copy-fallback" role="alert">
+											Bitte manuell kopieren: <code>{copyError.text}</code>
+										</p>
+									{/if}
 								</td>
 							</tr>
 						{/each}
@@ -363,16 +383,18 @@
 				<tbody>
 					{#each leaseSort.rows(tax.leases) as lease (lease.leaseId)}
 						<tr>
-							<td>
+							<td data-label="Mietvertrag">
 								<a href="/vertraege/{lease.leaseId}/mietkonto">{lease.label}</a>
 								<span class="muted small">· {unitKindLabels[lease.unitKind]}</span>
 								{#if lease.prorated}<span class="muted small"> · anteilig aufgeteilt</span>{/if}
 							</td>
-							<td class="number"><Money cents={lease.charged} /></td>
-							<td class="number"><Money cents={lease.received} /></td>
-							<td class="number"><Money cents={lease.baseRent} /></td>
-							<td class="number"><Money cents={lease.prepayments} /></td>
-							<td class="number"><Money cents={lease.settlements + lease.other} /></td>
+							<td class="number" data-label="Soll"><Money cents={lease.charged} /></td>
+							<td class="number" data-label="Eingang"><Money cents={lease.received} /></td>
+							<td class="number" data-label="Kaltmiete"><Money cents={lease.baseRent} /></td>
+							<td class="number" data-label="Umlagen"><Money cents={lease.prepayments} /></td>
+							<td class="number" data-label="Abrechnung und Sonstiges"
+								><Money cents={lease.settlements + lease.other} /></td
+							>
 						</tr>
 					{/each}
 				</tbody>
@@ -546,6 +568,12 @@
 		cursor: pointer;
 	}
 	tr.transferred td {
-		opacity: 0.7;
+		background: var(--color-subtle);
+		color: var(--color-muted);
+	}
+	.copy-fallback {
+		margin: 0.35rem 0 0;
+		text-align: right;
+		color: var(--color-danger);
 	}
 </style>

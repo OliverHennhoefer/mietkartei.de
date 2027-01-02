@@ -14,7 +14,11 @@
 	const municipality = $derived(data.municipality);
 	const capping = $derived(data.capping);
 	const cappingMismatch = $derived(
-		capping !== null && capping.percent !== data.property.cappingPercent
+		capping !== null &&
+			capping.byName &&
+			capping.percent !== null &&
+			!capping.expired &&
+			capping.percent !== data.property.cappingPercent
 	);
 	const average = $derived(municipality?.rentPerSquareMetre ?? null);
 	const own = $derived(data.rentLevel);
@@ -85,8 +89,16 @@
 		· <a href="/objekte/{data.property.id}/bearbeiten">Ändern</a>
 		{#if capping}
 			<p class="muted small ordinance">
-				Erkannte Verordnung: <strong>{capping.percent} %</strong> · {capping.ordinance}{#if capping.validUntil}
-					· gültig bis {formatDate(capping.validUntil)}{/if}. {capping.note}
+				{#if capping.percent !== null && capping.byName}
+					Erkannte Verordnung: <strong>{capping.percent} %</strong> · {capping.ordinance}{#if capping.validUntil}
+						· gültig bis {formatDate(capping.validUntil)}{/if}. {capping.note}
+				{:else if !capping.byName}
+					Hinweis zur Verordnung: Ort nicht eindeutig zugeordnet ({capping.municipalityName} über PLZ)
+					– prüfe die aktuelle Landesverordnung manuell.
+				{:else}
+					Hinweis zur Verordnung: <strong>nicht vollständig hinterlegt</strong> · {capping.ordinance}.
+					{capping.note}
+				{/if}
 			</p>
 			<p class="muted small ordinance">{capping.disclaimer}</p>
 		{/if}

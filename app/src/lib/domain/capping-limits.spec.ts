@@ -57,13 +57,19 @@ describe('lookupCappingLimit', () => {
 		expect(saxonyAnhalt.percent).toBe(20);
 		expect(saxonyAnhalt.note).toContain('landesweit');
 
-		const unknown = lookupCappingLimit('99999999', 'BY', '2027-01-02');
-		expect(unknown.percent).toBe(20);
-		expect(unknown.expired).toBe(false);
-		expect(unknown.note).toContain('Landesverordnung');
+		const unknownPartial = lookupCappingLimit('99999999', 'BY', '2027-01-02');
+		expect(unknownPartial.percent).toBeNull();
+		expect(unknownPartial.coverage).toBe('partial');
+		expect(unknownPartial.expired).toBe(false);
+		expect(unknownPartial.note).toContain('Landesverordnung');
 
-		expect(lookupCappingLimit(null).percent).toBe(20);
-		expect(lookupCappingLimit('   ').percent).toBe(20);
+		const unknownComplete = lookupCappingLimit('99999999', 'SN', '2027-01-02');
+		expect(unknownComplete.percent).toBe(20);
+		expect(unknownComplete.coverage).toBe('complete');
+
+		expect(lookupCappingLimit(null).percent).toBeNull();
+		expect(lookupCappingLimit('   ').percent).toBeNull();
+		expect(loweredCappingLimits['09162000'].note).toContain('284');
 	});
 
 	it('stores valid 8-digit keys and ISO dates in the dataset', () => {

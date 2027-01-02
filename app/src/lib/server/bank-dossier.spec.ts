@@ -126,4 +126,26 @@ describe('bank dossier', () => {
 			dossier.loans.some((l) => l.status === 'refinanced' && l.remainingBalance === null)
 		).toBe(true);
 	});
+
+	it('excludes archived properties from KPIs and tables and returns 404 for unknown or archived propertyId', async () => {
+		const archived = await seedUnit(db, 'a');
+		await db
+			.update(properties)
+			.set({ archivedAt: '2026-06-01', acquisitionCost: 90000000 })
+			.where(eq(properties.id, archived.propertyId));
+
+		const dossier = await loadBankDossier(db, 'a', { today: '2027-01-02' });
+		expect(dossier.kpis.propertyCount).toBe(1);
+		expect(dossier.kpis.unitCount).toBe(1);
+		expect(dossier.kpis.acquisitionCounted).toBe(1);
+		expect(dossier.rangeStart).toBe('2026-02-01');
+		expect(dossier.rangeEnd).toBe('2027-01-02');
+
+		await expect(
+			loadBankDossier(db, 'a', { propertyId: archived.propertyId, today: '2027-01-02' })
+		).rejects.toMatchObject({ status: 404 });
+		await expect(
+			loadBankDossier(db, 'a', { propertyId: 'missing', today: '2027-01-02' })
+		).rejects.toMatchObject({ status: 404 });
+	});
 });

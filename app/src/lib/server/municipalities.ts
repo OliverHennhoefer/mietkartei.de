@@ -31,6 +31,7 @@ export type MunicipalityMatch = Municipality & {
 export type CappingOrdinanceMatch = CappingLimitLookup & {
 	municipalityKey: string;
 	municipalityName: string;
+	byName: boolean;
 };
 
 /** The first two digits of the Gemeindeschlüssel name the Land. */
@@ -179,7 +180,8 @@ export function cappingOrdinanceForProperty(
 		capping: {
 			...capping,
 			municipalityKey: municipality.key,
-			municipalityName: municipality.name.split(',')[0]
+			municipalityName: municipality.name.split(',')[0],
+			byName: municipality.byName
 		}
 	};
 }

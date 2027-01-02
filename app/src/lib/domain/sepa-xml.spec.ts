@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+	addTarget2BusinessDays,
 	buildSepaCreditTransferXml,
 	buildSepaDirectDebitXml,
 	escapeXml,
 	formatSepaAmount,
+	isTarget2BusinessDay,
 	isValidCreditorId,
 	isValidSepaBic,
 	isValidSepaIban,
@@ -18,7 +20,7 @@ const TENANT_IBAN = 'DE02120300000000202051';
 const TENANT_IBAN_2 = 'DE02500105170137075030';
 
 describe('SEPA helpers', () => {
-	it('validates IBAN checksums, BICs, and creditor IDs', () => {
+	it('validates IBAN checksums, BICs, creditor IDs, and TARGET2 business days', () => {
 		expect(isValidSepaIban('DE89 3704 0044 0532 0130 00')).toBe(true);
 		expect(isValidSepaIban('DE00370400440532013000')).toBe(false);
 		expect(isValidSepaIban('INVALID')).toBe(false);
@@ -31,7 +33,16 @@ describe('SEPA helpers', () => {
 
 		expect(isValidCreditorId('DE98ZZZ09999999999')).toBe(true);
 		expect(isValidCreditorId('de98 zzz 09999999999')).toBe(true);
+		expect(isValidCreditorId('DE00ZZZ09999999999')).toBe(false);
+		expect(isValidCreditorId('DE98ZZZ0999999999')).toBe(false);
 		expect(isValidCreditorId('1234')).toBe(false);
+
+		expect(isTarget2BusinessDay('2026-12-25')).toBe(false);
+		expect(isTarget2BusinessDay('2027-01-01')).toBe(false);
+		expect(isTarget2BusinessDay('2027-01-02')).toBe(false);
+		expect(isTarget2BusinessDay('2027-01-04')).toBe(true);
+		expect(addTarget2BusinessDays('2026-12-24', 2)).toBe('2026-12-29');
+		expect(addTarget2BusinessDays('2027-01-02', 2)).toBe('2027-01-05');
 	});
 
 	it('transliterates umlauts, strips disallowed chars, and escapes XML safely', () => {

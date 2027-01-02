@@ -1,3 +1,4 @@
+import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { today, type IsoDate } from '../dates';
 import { leaseTenantName } from '../domain/addressee';
@@ -13,11 +14,11 @@ import { listBalances } from './ledger';
 import { listLoans } from './loans';
 import { pdfResponse, renderReport } from './pdf';
 import { listProperties } from './properties';
-import { loadReturns } from './returns';
+import { loadReturns, windowRange } from './returns';
 import { sanitizeFilename } from './zip';
 
-// Loads portfolio, rent roll, return metrics, and financing data for the Bankmappe PDF.
-// Follows the same visibility rules as /auswertung and /auswertung/rendite (account-scoped).
+// Loads active portfolio, rent roll, return metrics, and financing data for the Bankmappe PDF.
+// Excludes archived properties consistently across KPIs, yields, vacancy, and tables.
 
 export async function loadBankDossier(
 	db: Database,
@@ -26,6 +27,7 @@ export async function loadBankDossier(
 ): Promise<BankDossier> {
 	const date = options.today ?? today();
 	const propertyId = options.propertyId || null;
+	const range = windowRange('last12', date);
 	const [landlord, propertyRows, unitRows, leaseRows, balances, loanRows, analysis, returnsPage] =
 		await Promise.all([
 			landlordAddress(db, accountId),
@@ -44,26 +46,32 @@ export async function loadBankDossier(
 			loadAnalysis(db, accountId, {
 				period: Number(date.slice(0, 4)),
 				propertyId,
-				today: date
+				today: date,
+				excludeArchived: true,
+				range
 			}),
 			loadReturns(db, accountId, {
 				window: 'last12',
 				propertyId,
-				today: date
+				today: date,
+				excludeArchived: true
 			})
 		]);
 
 	const selectedProperties = propertyId
 		? propertyRows.filter((row) => row.id === propertyId)
 		: propertyRows;
+	if (propertyId && selectedProperties.length === 0) {
+		error(404, 'Dieses Objekt gibt es nicht.');
+	}
 	const propertyIds = new Set(selectedProperties.map((row) => row.id));
 	const propertyById = new Map(selectedProperties.map((row) => [row.id, row]));
 	const selectedUnits = unitRows.filter((unit) => propertyIds.has(unit.propertyId));
 	const balanceByLease = new Map(balances.map((row) => [row.leaseId, row]));
 
-	const activeLeases = leaseRows.filter(
-		(lease) => lease.active && propertyIds.has(lease.property.id)
-	);
+	const propertyLeases = leaseRows.filter((lease) => propertyIds.has(lease.property.id));
+	const activeLeases = propertyLeases.filter((lease) => lease.active);
+	const propertyLeaseIds = new Set(propertyLeases.map((lease) => lease.id));
 
 	const annualBaseByProperty = new Map<string, number>();
 	for (const lease of activeLeases) {
@@ -150,10 +158,11 @@ export async function loadBankDossier(
 	const totalArea = dossierProperties.reduce((sum, row) => sum + row.floorArea, 0);
 	const vacancyRate = analysis.totals.vacancyRate;
 	const occupancyRate = vacancyRate === null ? null : Math.max(0, Math.min(1, 1 - vacancyRate));
-	const totalArrears = rentRoll.reduce((sum, row) => sum + row.overdue, 0);
+	const totalArrears = balances
+		.filter((row) => propertyLeaseIds.has(row.leaseId))
+		.reduce((sum, row) => sum + row.overdue, 0);
 
-	const scopeLabel =
-		propertyId && selectedProperties.length === 1 ? selectedProperties[0].name : 'Gesamtbestand';
+	const scopeLabel = propertyId ? selectedProperties[0].name : 'Gesamtbestand';
 
 	return {
 		generatedAt: date,
@@ -173,6 +182,7 @@ export async function loadBankDossier(
 			totalFinancingVolume,
 			estimatedRemainingDebt,
 			annualCashflow: returnsPage.totals.cashflow,
+			acquisitionCounted: returnsPage.rates.counted,
 			grossYield: returnsPage.rates.gross,
 			netYield: returnsPage.rates.net
 		},

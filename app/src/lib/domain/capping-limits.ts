@@ -13,6 +13,8 @@ export const CAPPING_LIMIT_DATA_DATE = '2026-12';
 export const CAPPING_LIMIT_DISCLAIMER =
 	'Landesverordnungen können auslaufen, verlängert oder geändert werden (Stand Dezember 2026). Prüfe vor jedem Mieterhöhungsverlangen die aktuell gültige Verordnung deines Bundeslandes.';
 
+export type CappingCoverage = 'complete' | 'partial' | 'none';
+
 export type CappingLimitEntry = {
 	percent: CappingPercent;
 	/** Short name and citation of the governing state ordinance. */
@@ -23,7 +25,11 @@ export type CappingLimitEntry = {
 	note: string;
 };
 
-export type CappingLimitLookup = CappingLimitEntry & {
+export type CappingLimitLookup = Omit<CappingLimitEntry, 'percent'> & {
+	/** Suggested cap percentage, or null when the state only has a partial curated list. */
+	percent: CappingPercent | null;
+	/** Completeness of the curated ordinance list for this state. */
+	coverage: CappingCoverage;
 	/** True when `asOf` is strictly after `validUntil` and the default 20 % applies pending renewal. */
 	expired: boolean;
 	/** Always included so UI and API consumers surface the legal verification disclaimer. */
@@ -64,7 +70,7 @@ export const loweredCappingLimits: Readonly<Record<string, CappingLimitEntry>> =
 		note: 'Gilt in der Stadtgemeinde Bremen; Bremerhaven ist ausgenommen (20 %).'
 	}),
 
-	// Bavaria — MiSchuV BY (285 municipalities since 01.01.2026; major cities and Munich belt)
+	// Bavaria — MiSchuV BY (284 municipalities since 01.01.2026; major cities and Munich belt)
 	...entries(
 		[
 			'09162000', // München
@@ -100,7 +106,7 @@ export const loweredCappingLimits: Readonly<Record<string, CappingLimitEntry>> =
 		{
 			ordinance: 'Bayerische Mieterschutzverordnung (MiSchuV BY, ab 01.01.2026)',
 			validUntil: '2029-12-31',
-			note: 'Auswahl aus 285 ausgewiesenen Städten und Gemeinden in Bayern.'
+			note: 'Auswahl aus 284 ausgewiesenen Städten und Gemeinden in Bayern.'
 		}
 	),
 
@@ -399,12 +405,37 @@ export const loweredCappingLimits: Readonly<Record<string, CappingLimitEntry>> =
 	)
 };
 
+/**
+ * Completeness of the curated 15 % ordinance dataset per Bundesland:
+ * - `complete`: all affected municipalities (or none statewide) are covered.
+ * - `partial`: only a curated subset of 15 % municipalities is stored; unlisted ones return `percent: null`.
+ */
+export const cappingCoverageByState: Readonly<Record<GermanState, CappingCoverage>> = {
+	BE: 'complete',
+	HH: 'complete',
+	HB: 'complete',
+	SN: 'complete',
+	TH: 'complete',
+	SL: 'complete',
+	ST: 'complete',
+	BY: 'partial',
+	BW: 'partial',
+	NW: 'partial',
+	HE: 'partial',
+	NI: 'partial',
+	SH: 'partial',
+	BB: 'partial',
+	MV: 'partial',
+	RP: 'partial'
+};
+
 const statesWithoutLoweredOrdinance = new Set<GermanState>(['SL', 'ST']);
 
 /**
  * Looks up the suggested Kappungsgrenze (§ 558 Abs. 3 BGB) for an 8-digit Amtlicher
- * Gemeindeschlüssel. Falls back to the statutory 20 % default when no lowered ordinance is listed
- * or when the recorded ordinance has expired as of `asOf`.
+ * Gemeindeschlüssel. Returns `percent: 20` only when coverage for the state is complete (or when an
+ * ordinance has expired pending renewal); returns `percent: null` for unlisted municipalities in
+ * states with partial coverage so landlords are never steered toward 20 % erroneously.
  */
 export function lookupCappingLimit(
 	municipalityKey: string | null | undefined,
@@ -412,11 +443,13 @@ export function lookupCappingLimit(
 	asOf?: IsoDate
 ): CappingLimitLookup {
 	const key = municipalityKey?.trim() ?? '';
+	const coverage: CappingCoverage = state ? cappingCoverageByState[state] : 'partial';
 	const entry = key ? loweredCappingLimits[key] : undefined;
 	if (entry) {
 		if (asOf && entry.validUntil && asOf > entry.validUntil) {
 			return {
 				percent: 20,
+				coverage,
 				ordinance: `${entry.ordinance} (abgelaufen)`,
 				validUntil: entry.validUntil,
 				note: `Die hinterlegte Verordnung galt bis ${entry.validUntil.split('-').reverse().join('.')}. Prüfe, ob sie verlängert oder neu erlassen wurde.`,
@@ -426,6 +459,7 @@ export function lookupCappingLimit(
 		}
 		return {
 			...entry,
+			coverage,
 			expired: false,
 			disclaimer: CAPPING_LIMIT_DISCLAIMER
 		};
@@ -434,6 +468,7 @@ export function lookupCappingLimit(
 	if (state && statesWithoutLoweredOrdinance.has(state)) {
 		return {
 			percent: 20,
+			coverage: 'complete',
 			ordinance: 'Gesetzlicher Regelfall (§ 558 Abs. 3 Satz 1 BGB)',
 			validUntil: null,
 			note: 'Für dieses Bundesland ist derzeit keine abgesenkte Kappungsgrenzenverordnung hinterlegt; landesweit gelten 20 %.',
@@ -445,6 +480,7 @@ export function lookupCappingLimit(
 	if (state === 'HB' && key === '04012000') {
 		return {
 			percent: 20,
+			coverage: 'complete',
 			ordinance: 'Gesetzlicher Regelfall (§ 558 Abs. 3 Satz 1 BGB)',
 			validUntil: null,
 			note: 'Die Bremer Kappungsgrenzen-Verordnung gilt nur für die Stadtgemeinde Bremen; Bremerhaven ist ausgenommen.',
@@ -453,11 +489,24 @@ export function lookupCappingLimit(
 		};
 	}
 
+	if (coverage === 'complete') {
+		return {
+			percent: 20,
+			coverage: 'complete',
+			ordinance: 'Gesetzlicher Regelfall (§ 558 Abs. 3 Satz 1 BGB)',
+			validUntil: null,
+			note: 'Diese Gemeinde ist nicht in der hinterlegten Kappungsgrenzenverordnung aufgeführt; prüfe bei Bedarf den aktuellen Stand.',
+			expired: false,
+			disclaimer: CAPPING_LIMIT_DISCLAIMER
+		};
+	}
+
 	return {
-		percent: 20,
-		ordinance: 'Gesetzlicher Regelfall (§ 558 Abs. 3 Satz 1 BGB)',
+		percent: null,
+		coverage,
+		ordinance: 'Nicht in hinterlegter Auswahl',
 		validUntil: null,
-		note: 'Nicht in der hinterlegten Auswahl von 15-%-Gemeinden enthalten. Prüfe bei Bedarf die vollständige Landesverordnung deines Bundeslandes.',
+		note: 'Für dieses Bundesland ist nur eine Auswahl von 15-%-Gemeinden hinterlegt. Ob hier 15 % oder 20 % gelten, muss in der aktuellen Landesverordnung geprüft werden.',
 		expired: false,
 		disclaimer: CAPPING_LIMIT_DISCLAIMER
 	};

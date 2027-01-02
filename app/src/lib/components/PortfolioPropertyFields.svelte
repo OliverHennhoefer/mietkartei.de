@@ -124,7 +124,9 @@
 	});
 
 	const cappingNote = $derived.by(() => {
-		if (!detectedCapping || detectedCapping.percent !== 15) return undefined;
+		if (!detectedCapping || !detectedCapping.byName || detectedCapping.percent !== 15) {
+			return undefined;
+		}
 		const validText = detectedCapping.validUntil
 			? ` (gültig bis ${formatDate(detectedCapping.validUntil)})`
 			: '';
