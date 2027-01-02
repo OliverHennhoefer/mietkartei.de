@@ -245,6 +245,8 @@
 												: tenant.moveOut.terminatedBy === 'landlord'
 													? 'Von dir gekündigt'
 													: 'Mietvertrag endet'}</span
+										>{:else if tenant.fixedTermEnd}<span class="muted small note"
+											>Befristet bis {formatDate(tenant.fixedTermEnd)}</span
 										>{/if}
 								</td>
 							</tr>

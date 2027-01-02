@@ -1,5 +1,5 @@
 import { arrearsSummary } from '#lib/arrears-summary.ts';
-import { today, type IsoDate, type IsoMonth } from '#lib/dates.ts';
+import { addMonths, today, type IsoDate, type IsoMonth } from '#lib/dates.ts';
 import { total } from '#lib/domain/rents.ts';
 import { currentReminders } from '#lib/domain/reminders.ts';
 import { leaseLabel, listLeases, type LeaseSummary } from '#lib/server/leases.ts';
@@ -10,22 +10,27 @@ import { requireAccount } from '#lib/server/session.ts';
 import { listTenants } from '#lib/server/tenants.ts';
 import type { PageServerLoad } from './$types';
 
+const MOVE_OUT_WINDOW_MONTHS = 12;
+
 // Tenants with their active leases, the archived ones (moved out) apart: one query for the
 // tenants, one set for the leases, so the number of queries does not grow with the number of
 // tenants. The tenants who need something done come first: the Rückstände, largest first, then
-// the coming moves (a notice given, a lease about to begin) by date. The rest are grouped by
-// property (by name; a tenant renting in several goes with the first), the tenants without an
-// active lease last; within a group they keep the name order. groupId ('attention' for the first
-// group, else the property's id, null for none) lets the page draw a divider between groups.
+// the coming moves (a notice given, a fixed-term lease ending within 12 months, or a lease about
+// to begin) by date. The rest are grouped by property (by name; a tenant renting in several goes
+// with the first), the tenants without an active lease last; within a group they keep the name
+// order. groupId ('attention' for the first group, else the property's id, null for none) lets
+// the page draw a divider between groups.
 //
 // Each tenant carries what matters today: the Warmmiete, the Rückstand with the letters about it,
-// since when they rent, a notice given and a lease about to begin; the page shows it on the row.
+// since when they rent, a notice given or soon-ending fixed term (distant fixed terms only as a
+// muted note), and a lease about to begin; the page shows it on the row.
 //
 // ?objekt=<id> keeps the tenants of one property: those with a running or coming lease there.
 // properties lists every property with such a tenant, for the filter and the group headings.
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const accountId = requireAccount(locals);
 	const date = today();
+	const moveOutLimit = addMonths(date, MOVE_OUT_WINDOW_MONTHS);
 	const [tenants, leases, balances, reminders] = await Promise.all([
 		listTenants(locals.db, accountId, { archived: true }),
 		listLeases(locals.db, accountId),
@@ -65,8 +70,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		letters.sort((a, b) => a.date.localeCompare(b.date) || a.level - b.level);
 		const reminder = letters.at(-1) ?? null;
 		const moveOut = active
-			.filter((lease) => lease.endDate)
+			.filter(
+				(lease) =>
+					Boolean(lease.endDate) &&
+					(Boolean(lease.terminatedBy || lease.terminatedAt) || lease.endDate! <= moveOutLimit)
+			)
 			.sort((a, b) => a.endDate!.localeCompare(b.endDate!))[0];
+		const fixedTermEnd = moveOut
+			? null
+			: (active
+					.map((lease) => lease.endDate)
+					.filter((endDate): endDate is IsoDate => Boolean(endDate))
+					.sort()[0] ?? null);
 		const moveIn = own
 			.filter((lease) => lease.upcoming)
 			.sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
@@ -104,6 +119,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 						label: leaseLabel(moveOut)
 					}
 				: null,
+			fixedTermEnd,
 			moveIn: moveIn
 				? {
 						id: moveIn.id,
