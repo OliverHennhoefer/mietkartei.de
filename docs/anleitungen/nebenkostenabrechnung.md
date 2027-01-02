@@ -13,7 +13,7 @@ Die Nebenkostenabrechnung, genauer Betriebskostenabrechnung, verteilt die Kosten
 
 Die Abrechnung braucht drei Dinge, die du einmal anlegst und danach jedes Jahr wiederverwendest:
 
-- **Objekt und Einheiten** mit Wohnfläche, unter **Objekte**.
+- **Objekt und Einheiten** mit Wohnfläche, unter **Objekte**. Um eine Wohnfläche zu korrigieren, öffne das Objekt und wähle im Reiter **Einheiten** das Stiftsymbol bei der Wohnung. Ändere unter **Größe** die **Fläche in m²** und speichere.
 - **Mietverträge** mit Beginn, gegebenenfalls Ende, Personenzahl und monatlicher Vorauszahlung auf Betriebs- und Heizkosten, unter **Mietverträge**.
 - **Zähler und Zählerstände**, falls du Kosten nach Verbrauch verteilst, im Objekt unter **Zähler**.
 

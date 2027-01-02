@@ -113,7 +113,7 @@ test('edits a property and shows its occupancy in the list', async ({ page }) =>
 	);
 
 	await page.goto(`/objekte/${propertyId}`);
-	await page.getByRole('link', { name: 'Bearbeiten' }).click();
+	await page.getByRole('link', { name: 'Objekt bearbeiten', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/objekte/${propertyId}/bearbeiten$`));
 	await expect(page.getByLabel('Bezeichnung')).toHaveValue(name);
 	await page.getByLabel('Bezeichnung').fill(`${name} (saniert)`);
@@ -185,6 +185,42 @@ test('skips a new letting when self-use follows the lease but keeps an open lett
 	);
 });
 
+test('corrects the area of a rented unit directly from the property', async ({ page }) => {
+	const { propertyId, unitId, leaseId } = await seedLease(page.request, {
+		property: { name: 'Lindenstraße 4' },
+		unit: { name: 'EG links', floorArea: 65 }
+	});
+	const { ids } = await seedRows(page.request, 'units', [
+		{ propertyId, name: 'EG rechts', kind: 'apartment', floorArea: 70 }
+	]);
+	const property = `/objekte/${propertyId}`;
+	await page.setViewportSize({ width: 320, height: 844 });
+	await page.goto(property);
+	const title = page.getByRole('heading', { level: 1 });
+	await expect(title).toHaveText('Lindenstraße 4');
+	expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+	const units = page.getByRole('list', { name: 'Einheiten' });
+	await expect(units.getByRole('link', { name: 'Einheit bearbeiten – EG rechts' })).toHaveAttribute(
+		'href',
+		`${property}/einheiten/${ids[0]}/bearbeiten`
+	);
+	const edit = units.getByRole('link', { name: 'Einheit bearbeiten – EG links' });
+	await expect(edit).toHaveText('');
+	await expect(edit.locator('svg')).toBeVisible();
+	await edit.click();
+	await expect(page).toHaveURL(`${property}/einheiten/${unitId}/bearbeiten`);
+	const area = page.getByLabel('Fläche in m² (optional)', { exact: true });
+	await expect(area).toHaveValue('65');
+	await area.fill('62');
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page).toHaveURL(`${property}/einheiten/${unitId}`);
+	await page.getByRole('link', { name: 'Alle Einheiten' }).click();
+	const rented = units.getByRole('listitem').filter({ hasText: 'EG links' });
+	await expect(rented).toContainText('62 m²');
+	await expect(rented.locator(`a[href="/vertraege/${leaseId}"]`)).toBeVisible();
+	await expect(units.getByRole('listitem').filter({ hasText: 'EG rechts' })).toContainText('70 m²');
+});
+
 test('opens a unit, shows its lease and edits the unit', async ({ page }) => {
 	const unitName = `Wohnung ${suffix()}`;
 	const { propertyId, unitId, leaseId } = await seedLease(page.request, {
@@ -198,7 +234,7 @@ test('opens a unit, shows its lease and edits the unit', async ({ page }) => {
 		'href',
 		`/vertraege/${leaseId}`
 	);
-	await units.getByRole('link', { name: unitName }).click();
+	await units.getByRole('link', { name: unitName, exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/objekte/${propertyId}/einheiten/${unitId}$`));
 	await expect(page.getByRole('heading', { level: 2, name: `Einheit ${unitName}` })).toBeVisible();
 	// The unit pages belong to the Einheiten tab.
@@ -288,7 +324,7 @@ test('deletes a unit without a lease and keeps the property while an ended lease
 	await page.getByRole('button', { name: 'Einheit anlegen' }).click();
 	const units = page.getByRole('list', { name: 'Einheiten' });
 	await expect(units.getByRole('listitem')).toHaveCount(2);
-	await units.getByRole('link', { name: unitName }).click();
+	await units.getByRole('link', { name: unitName, exact: true }).click();
 
 	acceptNextDialog(page);
 	await page.getByRole('button', { name: 'Einheit löschen' }).click();
@@ -322,7 +358,7 @@ test('deletes a property without leases', async ({ page }) => {
 	await page.getByRole('button', { name: 'Einheit anlegen' }).click();
 	await expect(page.getByRole('list', { name: 'Einheiten' })).toContainText('Garage');
 
-	await page.getByRole('link', { name: 'Bearbeiten' }).click();
+	await page.getByRole('link', { name: 'Objekt bearbeiten', exact: true }).click();
 	await expect(
 		page.getByRole('list', { name: 'Was mitgelöscht wird' }).getByRole('listitem')
 	).toHaveText(['1\u00a0Einheit', 'die Umlageschlüssel und Abrechnungskreise des Objekts']);

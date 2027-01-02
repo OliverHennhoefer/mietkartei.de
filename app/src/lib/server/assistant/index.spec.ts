@@ -28,7 +28,10 @@ import {
 	currentPeriod,
 	DEMO_TEXT,
 	effectiveRole,
+	formatPageContext,
+	formatSseEvent,
 	parseConversation,
+	parsePageContext,
 	privacyUrl,
 	recordConsent,
 	roleSettings,
@@ -459,7 +462,7 @@ describe('assistant', () => {
 				'call_tool'
 			])
 		);
-		expect(requests[0].system).toContain('schlage die Änderung dann mit call_tool vor');
+		expect(requests[0].system).toContain('schlage Änderungen dann mit call_tool vor');
 		expect(requests[1].steps?.[0]).toMatchObject({
 			raw: ['erste Runde'],
 			results: [{ id: '1', name: 'call_tool', output: expect.stringContaining('Heizung warten') }]
@@ -603,6 +606,296 @@ describe('assistant', () => {
 		expect((await assistantStatus(db, managerA)).consentNeeded).toBe(false);
 	});
 
+	it('includes accountId and userId in assistantStatus for scoped local thread storage', async () => {
+		expect(await assistantStatus(db, userA)).toMatchObject({
+			accountId: userA.accountId,
+			userId: userA.id
+		});
+	});
+
+	it('parses and formats page context safely and strips secret paths and help-mode IDs/titles', () => {
+		expect(parsePageContext(null)).toBeUndefined();
+		expect(parsePageContext({ path: 'relative' })).toBeUndefined();
+		expect(parsePageContext({ path: '//evil.example/x' })).toBeUndefined();
+		expect(parsePageContext({ path: `/${'a'.repeat(201)}` })).toBeUndefined();
+		expect(parsePageContext({ path: '/foo\nbar' })).toBeUndefined();
+		expect(parsePageContext({ path: '/mieterportal/secret-token-123' })).toBeUndefined();
+		expect(parsePageContext({ path: '/selbstauskunft/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/besichtigung/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/termin/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/einladung/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/passwort-zuruecksetzen/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/oauth/authorize' })).toBeUndefined();
+
+		const leaseCtx = parsePageContext({
+			path: '/vertraege/123e4567-e89b-12d3-a456-426614174000?tab=1#top',
+			title: 'Mietvertrag (Musterstraße 1) – mietkartei'
+		});
+		expect(leaseCtx).toEqual({
+			path: '/vertraege/123e4567-e89b-12d3-a456-426614174000',
+			title: 'Mietvertrag Musterstraße 1'
+		});
+		expect(parsePageContext({ path: '/aufgaben', title: '   ' })).toEqual({ path: '/aufgaben' });
+		expect(parsePageContext({ path: 123 })).toBeUndefined();
+		expect(formatPageContext({ path: '/aufgaben' }, 'read')).toBe(
+			'<aktuelle_seite path="/aufgaben" />'
+		);
+		expect(formatPageContext(leaseCtx, 'read')).toBe(
+			'<aktuelle_seite path="/vertraege/123e4567-e89b-12d3-a456-426614174000" title="Mietvertrag Musterstraße 1" />'
+		);
+		// Escapes XML attribute characters to prevent prompt-injection tag breakouts.
+		expect(formatPageContext({ path: '/objekte/1', title: 'Haus "A" <script>&x' }, 'read')).toBe(
+			'<aktuelle_seite path="/objekte/1" title="Haus &quot;A&quot; &lt;script&gt;&amp;x" />'
+		);
+		// Help mode never sends record IDs or page titles (no account data leak without consent).
+		expect(formatPageContext(leaseCtx, 'help')).toBe(
+			'<aktuelle_seite path="/vertraege/&lt;id&gt;" />'
+		);
+		expect(formatPageContext(undefined, 'read')).toBeUndefined();
+		// Redacts 40+ char token-like segments even on unexpected routes.
+		expect(parsePageContext({ path: `/vertraege/${'a'.repeat(43)}` })?.path).toBe(
+			'/vertraege/[entfernt]'
+		);
+		expect(systemPrompt([], false, 'help')).toContain('<aktuelle_seite>');
+		expect(systemPrompt([], false, 'read')).toContain('angehängte PDFs und Bilder');
+	});
+
+	it('validates image and PDF attachments strictly on the latest user turn', () => {
+		const jpeg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1));
+		const png = btoa(
+			String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0)
+		);
+		const webp = btoa('RIFFxxxxWEBP');
+		const hugeBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Uint8Array(1_250_000)]);
+		let hugeBin = '';
+		for (let i = 0; i < hugeBytes.length; i += 0x8000) {
+			hugeBin += String.fromCharCode(...hugeBytes.subarray(i, i + 0x8000));
+		}
+		const hugeJpeg = btoa(hugeBin);
+
+		expect(
+			parseConversation([
+				{
+					role: 'user',
+					content: 'Alt',
+					attachments: [{ kind: 'pdf', name: 'old.pdf', text: 'skip' }]
+				},
+				{ role: 'assistant', content: 'Ok' },
+				{ role: 'user', content: 'Erst' },
+				{
+					role: 'user',
+					content: '',
+					attachments: [
+						{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg', data: jpeg },
+						{ kind: 'image', name: 'b.png', mimeType: 'image/png', data: png },
+						{ kind: 'pdf', name: 'c.pdf', text: 'x'.repeat(13_000) }
+					]
+				}
+			])
+		).toMatchObject({
+			ok: true,
+			messages: [
+				{ role: 'user', content: 'Alt' },
+				{ role: 'assistant', content: 'Ok' },
+				{
+					role: 'user',
+					content: 'Erst\n\nBitte werte den angehängten Inhalt aus.',
+					attachments: [
+						{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg' },
+						{ kind: 'image', name: 'b.png', mimeType: 'image/png' },
+						{ kind: 'pdf', name: 'c.pdf', text: expect.stringMatching(/^x{12000}$/) }
+					]
+				}
+			]
+		});
+
+		expect(
+			parseConversation([
+				{ role: 'user', content: 'Vorher' },
+				{ role: 'user', content: '   ', attachments: [] }
+			])
+		).toEqual({ ok: true, messages: [{ role: 'user', content: 'Vorher' }] });
+
+		expect(
+			parseConversation([
+				{
+					role: 'user',
+					content: 'WebP',
+					attachments: [{ kind: 'image', name: 'w.webp', mimeType: 'image/webp', data: webp }]
+				}
+			]).ok
+		).toBe(true);
+
+		const tooLarge = parseConversation([
+			{
+				role: 'user',
+				content: 'Test',
+				attachments: [
+					{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: hugeJpeg },
+					{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: hugeJpeg }
+				]
+			}
+		]);
+		expect(tooLarge).toEqual({
+			ok: false,
+			error: 'Die angehängten Bilder sind zusammen zu groß (max. 2 MB).'
+		});
+
+		const badCases = [
+			'not-array',
+			[null],
+			[{ kind: 'image', name: '', mimeType: 'image/jpeg', data: jpeg }],
+			[{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg', data: 42 }],
+			[
+				{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: jpeg },
+				{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: jpeg },
+				{ kind: 'image', name: '3.jpg', mimeType: 'image/jpeg', data: jpeg }
+			],
+			[{ kind: 'image', name: 'g.gif', mimeType: 'image/gif', data: jpeg }],
+			[{ kind: 'image', name: 'bad.jpg', mimeType: 'image/jpeg', data: 'not-base64!' }],
+			[{ kind: 'image', name: 'spoof.png', mimeType: 'image/png', data: jpeg }],
+			[{ kind: 'pdf', name: 'empty.pdf', text: '   ' }],
+			[{ kind: 'pdf', name: 'num.pdf', text: 123 }],
+			[
+				{ kind: 'pdf', name: '1.pdf', text: 'a' },
+				{ kind: 'pdf', name: '2.pdf', text: 'b' },
+				{ kind: 'pdf', name: '3.pdf', text: 'c' }
+			],
+			[{ kind: 'audio', name: 'x.mp3' }]
+		];
+		for (const attachments of badCases) {
+			expect(parseConversation([{ role: 'user', content: 'Test', attachments }]).ok).toBe(false);
+		}
+	});
+
+	it('proposes multi-step action plans, enforces the cap, injects context, and reports live status', async () => {
+		await setAssistantRole(db, contextA, 'write');
+		await recordConsent(db, userA);
+		const seen: CompletionRequest[] = [];
+		const statuses: string[] = [];
+		const calls = Array.from({ length: 9 }, (_, i) => ({
+			id: `p${i}`,
+			name: 'call_tool',
+			input: { name: 'create_task', arguments: JSON.stringify({ title: `Aufgabe ${i}` }) }
+		}));
+		const replies: Completion[] = [
+			{
+				ok: true,
+				text: '',
+				calls: [
+					{ id: 'r1', name: 'list_properties', input: {} },
+					{ id: 'r2', name: 'list_tasks', input: {} }
+				],
+				raw: ['parallel']
+			},
+			{ ok: true, text: '', calls, raw: ['plan'] },
+			{ ok: true, text: '', calls: [], raw: null }
+		];
+		const send = vi.fn(async (request: CompletionRequest) => {
+			seen.push(structuredClone(request));
+			return replies.shift()!;
+		});
+		const result = await answer(db, userA, question, {
+			send,
+			context: { path: '/aufgaben', title: 'Aufgaben' },
+			onStatus: (label) => statuses.push(label)
+		});
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.pendingActions).toHaveLength(8);
+			expect(result.pending).toEqual(result.pendingActions?.[0]);
+			expect(result.answer).toContain('8 vorgeschlagenen Änderungen');
+		}
+		expect(seen[0].systemDynamic).toContain('<aktuelle_seite path="/aufgaben" title="Aufgaben" />');
+		expect(seen[2].steps?.[1].results[8]).toMatchObject({
+			isError: true,
+			output: expect.stringContaining('höchstens 8 Änderungen')
+		});
+		expect(statuses[0]).toBe('Denke nach …');
+		expect(statuses).toContain('Prüfe Objekte …');
+		expect(statuses).toContain('Bereite vor: Aufgabe anlegen …');
+		expect(statuses.at(-1)).toBe('Formuliere Antwort …');
+
+		// Single-action fallback text when the model emits no text.
+		const singleReplies: Completion[] = [
+			{
+				ok: true,
+				text: '',
+				calls: [
+					{
+						id: 's1',
+						name: 'call_tool',
+						input: { name: 'create_task', arguments: '{"title":"Einzeln"}' }
+					}
+				],
+				raw: ['single']
+			},
+			{ ok: true, text: '', calls: [], raw: null }
+		];
+		const single = await answer(db, userA, question, {
+			send: async () => singleReplies.shift()!
+		});
+		expect(single).toMatchObject({ ok: true, answer: 'Bitte bestätige die Änderung unten.' });
+	});
+
+	it('formats SSE events, keeps quota spent on post-send abort, and refunds pre-send abort or provider failures', async () => {
+		expect(formatSseEvent('status', { label: 'Lädt …' })).toBe(
+			'event: status\ndata: {"label":"Lädt …"}\n\n'
+		);
+		await setAssistantRole(db, contextA, 'write');
+		await recordConsent(db, userA);
+
+		const preAborted = new AbortController();
+		preAborted.abort();
+		expect(await answer(db, userA, question, { send: ok, signal: preAborted.signal })).toEqual({
+			ok: false,
+			status: 499,
+			error: 'Anfrage abgebrochen.'
+		});
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(0);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 0 }]);
+
+		const midAbort = new AbortController();
+		const midRes = await answer(db, userA, question, {
+			signal: midAbort.signal,
+			send: async () => {
+				midAbort.abort();
+				return {
+					ok: true,
+					text: '',
+					calls: [
+						{
+							id: 'm1',
+							name: 'call_tool',
+							input: { name: 'create_task', arguments: '{"title":"Nie"}' }
+						}
+					],
+					raw: ['mid']
+				};
+			}
+		});
+		expect(midRes).toEqual({ ok: false, status: 499, error: 'Anfrage abgebrochen.' });
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(1);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 1 }]);
+
+		const failedRes = await answer(db, userA, question, {
+			send: async () => ({ ok: false, status: 502, error: 'Anbieter nicht erreichbar.' })
+		});
+		expect(failedRes).toEqual({ ok: false, status: 502, error: 'Anbieter nicht erreichbar.' });
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(1);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 1 }]);
+
+		await expect(
+			answer(db, userA, question, {
+				send: async () => {
+					throw new Error('network boom');
+				}
+			})
+		).rejects.toThrow('network boom');
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(1);
+		expect(await db.select().from(assistantBudget)).toEqual([{ day: currentDay(), requests: 1 }]);
+	});
+
 	it('enables openai_compatible from env without ASSISTANT_API_KEY and passes apiBase/model', async () => {
 		Object.assign(env, {
 			HOSTED: false,
@@ -622,6 +915,8 @@ describe('assistant', () => {
 				expect(req.apiBase).toBe('http://localhost:11434/v1');
 				expect(req.model).toBe('llama3.2');
 				expect(req.apiKey).toBe('');
+				expect(req.allowPrivate).toBe(true);
+				expect(req.ownKey).toBe(false);
 				return { ok: true, text: 'Antwort', calls: [], raw: null };
 			});
 			expect(await answer(db, userA, question, { send: capture })).toMatchObject({
@@ -632,5 +927,42 @@ describe('assistant', () => {
 		} finally {
 			Object.assign(env, { ASSISTANT_API_BASE: '', ASSISTANT_MODEL: '' });
 		}
+	});
+
+	it('passes the account endpoint, model, and cancellation signal to the chat provider', async () => {
+		env.ASSISTANT_KEY_SECRET = 'geheim-genug-fuer-tests';
+		const apiBase = 'https://openrouter.ai/api/v1';
+		await saveOwnKey(db, contextA, 'openai_compatible', 'eigener-schluessel', {
+			apiBase,
+			model: 'vision-model'
+		});
+		expect(await assistantStatus(db, userA)).toMatchObject({
+			provider: { label: 'Eigener Endpunkt (openrouter.ai)' },
+			consentNeeded: true,
+			ownKey: true,
+			accountId: 'a',
+			userId: 'user-a'
+		});
+		await recordConsent(db, userA);
+		const controller = new AbortController();
+		const send = vi.fn(async (request: CompletionRequest): Promise<Completion> => {
+			expect(request).toMatchObject({
+				provider: 'openai_compatible',
+				apiKey: 'eigener-schluessel',
+				apiBase,
+				model: 'vision-model',
+				allowPrivate: false,
+				ownKey: true
+			});
+			expect(request.signal).toBe(controller.signal);
+			return { ok: true, text: 'Antwort', calls: [], raw: null };
+		});
+		expect(await answer(db, userA, question, { send, signal: controller.signal })).toMatchObject({
+			ok: true,
+			answer: 'Antwort',
+			used: 0,
+			limit: null
+		});
+		expect(send).toHaveBeenCalledOnce();
 	});
 });

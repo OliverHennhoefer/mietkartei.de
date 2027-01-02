@@ -1,4 +1,5 @@
 import { DEMO, HOSTED } from '$app/env/private';
+import { isImageMimeType, type ChatAttachment } from '../../ai-attachments';
 import { parseGermanDate } from '../../dates';
 import { lineKinds, maxImportLines, type LineKind } from '../../domain/association-import';
 import { normalizeIban } from '../../domain/bank-matching';
@@ -26,15 +27,7 @@ import {
 	takeFromBudget,
 	takeQuestion
 } from './index';
-import {
-	complete,
-	imageMimeTypes,
-	providerDisplay,
-	type ChatAttachment,
-	type Completion,
-	type CompletionRequest,
-	type ImageMimeType
-} from './providers';
+import { complete, providerDisplay, type Completion, type CompletionRequest } from './providers';
 
 // Hybrid AI document extraction ("Mit KI auslesen"): turns extracted text and/or 1-3 rendered
 // scan page images into strictly validated, reviewable drafts for Belegeingang, WEG-Import,
@@ -159,10 +152,6 @@ function isMode(value: unknown): value is ExtractionMode {
 	return typeof value === 'string' && (extractionModes as readonly string[]).includes(value);
 }
 
-function isMimeType(value: unknown): value is ImageMimeType {
-	return typeof value === 'string' && (imageMimeTypes as readonly string[]).includes(value);
-}
-
 function decodedBase64Size(base64: string): number {
 	const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
 	return Math.max(0, Math.floor((base64.length * 3) / 4) - padding);
@@ -229,7 +218,7 @@ export function parseExtractRequest(
 				return { ok: false, error: 'Ungültiger Anhang.' };
 			}
 			const { mimeType, data, name } = entry;
-			if (!isMimeType(mimeType)) {
+			if (!isImageMimeType(mimeType)) {
 				return { ok: false, error: 'Nur JPEG-, PNG- und WebP-Bilder werden unterstützt.' };
 			}
 			if (

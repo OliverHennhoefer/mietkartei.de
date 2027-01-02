@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { operations, permits } from '../api/operations';
 import type { Database } from '../db';
 import { assistantActions, contraAccounts, tasks } from '../db/schema';
@@ -9,11 +9,14 @@ import {
 	chatCaller,
 	chatTools,
 	decideAction,
+	decideActions,
+	MAX_PENDING_ACTIONS,
 	RESULT_MAX,
 	serializeResult,
 	isParallelSafeCall,
 	runChatTool,
 	searchTools,
+	toolStatusLabel,
 	writeToolLabels
 } from './tools';
 
@@ -464,7 +467,7 @@ describe('chat tools', () => {
 			{ origin, mayPropose: false }
 		);
 		expect(second).toMatchObject({
-			output: expect.stringContaining('nur eine Änderung'),
+			output: expect.stringContaining(`höchstens ${MAX_PENDING_ACTIONS} Änderungen`),
 			isError: true
 		});
 	});
@@ -573,5 +576,73 @@ describe('chat tools', () => {
 		expect(
 			await decideAction(db, chatCaller(ownerA, 'write'), missing.pending!.id, true, origin)
 		).toMatchObject({ ok: false, status: 404 });
+	});
+
+	it('executes and discards action plan batches sequentially, stops after failure, and reports status labels', async () => {
+		const writer = chatCaller(ownerA, 'write');
+		const first = (await propose(ownerA, 'Eins')).pending!;
+		const second = (await propose(ownerA, 'Zwei')).pending!;
+		const third = (await propose(ownerA, 'Drei')).pending!;
+		expect(typeof first.expiresAt).toBe('number');
+		const batch = await decideActions(
+			db,
+			writer,
+			[
+				{ id: first.id, confirm: true },
+				{ id: second.id, confirm: false },
+				{ id: 'missing-id', confirm: true },
+				{ id: third.id, confirm: true }
+			],
+			origin
+		);
+		expect(batch.ok).toBe(true);
+		expect(batch.results).toHaveLength(3);
+		expect(batch.results[0]).toMatchObject({ id: first.id, ok: true });
+		expect(batch.results[1]).toEqual({ id: second.id, ok: true });
+		expect(batch.results[2]).toMatchObject({ id: 'missing-id', ok: false, status: 404 });
+		// Remaining confirmed step stays open/retryable in assistantActions.
+		expect(await db.select().from(tasks)).toMatchObject([{ title: 'Eins' }]);
+		expect(await db.select().from(assistantActions)).toMatchObject([{ id: third.id }]);
+
+		// Unexpected error on a confirmed step is caught per item, logged, and stops later steps.
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const fourth = (await propose(ownerA, 'Vier')).pending!;
+		const brokenDb = new Proxy(db, {
+			get(target, prop) {
+				if (prop === 'delete') {
+					return () => {
+						throw new Error('boom');
+					};
+				}
+				return Reflect.get(target, prop, target);
+			}
+		});
+		const failedBatch = await decideActions(
+			brokenDb as Database,
+			writer,
+			[
+				{ id: third.id, confirm: true },
+				{ id: fourth.id, confirm: true }
+			],
+			origin
+		);
+		expect(failedBatch.results).toEqual([
+			{
+				id: third.id,
+				ok: false,
+				status: 500,
+				error: 'Die Änderung konnte nicht ausgeführt werden.'
+			}
+		]);
+
+		expect(toolStatusLabel('list_balances')).toBe('Prüfe Mietkonten …');
+		expect(toolStatusLabel('search_tools')).toBe('Suche passendes Werkzeug …');
+		expect(toolStatusLabel('call_tool', { name: 'create_task' })).toBe(
+			'Bereite vor: Aufgabe anlegen …'
+		);
+		expect(toolStatusLabel('call_tool', { name: 'list_tasks' })).toBe('Prüfe Aufgaben …');
+		expect(toolStatusLabel('call_tool', { name: 'unknown_read' })).toBe('Prüfe Kontodaten …');
+		expect(toolStatusLabel('call_tool', {})).toBe('Prüfe Kontodaten …');
+		expect(toolStatusLabel('unknown_tool')).toBe('Prüfe Kontodaten …');
 	});
 });

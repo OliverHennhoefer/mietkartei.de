@@ -3,6 +3,7 @@
 // fetch, as for Resend and Stripe, so the same code runs on Cloudflare Workers and Node without an
 // SDK per provider.
 
+import type { ChatAttachment, ImageAttachment } from '../../ai-attachments';
 import { readBytesLimited } from '../limited-response';
 import { validRemoteUrl } from '../url-safety';
 
@@ -67,13 +68,6 @@ export function providerDisplay(
 	};
 }
 
-export const imageMimeTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export type ImageMimeType = (typeof imageMimeTypes)[number];
-
-export type ChatAttachment =
-	| { kind: 'image'; name: string; mimeType: ImageMimeType; data: string }
-	| { kind: 'pdf'; name: string; text: string };
-
 export type ChatTurn = {
 	role: 'user' | 'assistant';
 	content: string;
@@ -125,6 +119,8 @@ export type CompletionRequest = {
 	forbidToolCalls?: boolean;
 	/** The rounds of tools of this answer so far, after `messages`. */
 	steps?: ToolStep[];
+	/** Aborts the provider fetch when the caller disconnects or cancels the request. */
+	signal?: AbortSignal;
 };
 
 export type Completion =
@@ -208,72 +204,78 @@ function combinedSystem(request: CompletionRequest): string {
 	return request.systemDynamic ? `${request.system}\n\n${request.systemDynamic}` : request.system;
 }
 
-function dataUri(attachment: Extract<ChatAttachment, { kind: 'image' }>): string {
-	return `data:${attachment.mimeType};base64,${attachment.data}`;
-}
-
-function pdfBlockText(attachment: Extract<ChatAttachment, { kind: 'pdf' }>): string {
-	return `[PDF: ${attachment.name}]\n${attachment.text}`;
+function splitAttachments(turn: ChatTurn): { text: string; images: ImageAttachment[] } {
+	const attachments = turn.attachments ?? [];
+	const images: ImageAttachment[] = [];
+	const pdfs: string[] = [];
+	for (const attachment of attachments) {
+		if (attachment.kind === 'image') images.push(attachment);
+		else
+			pdfs.push(`[Angehängtes PDF „${attachment.name}“]\n${attachment.text}\n[/Angehängtes PDF]`);
+	}
+	const text = pdfs.length ? `${turn.content}\n\n${pdfs.join('\n\n')}` : turn.content;
+	return { text, images };
 }
 
 function anthropicTurn(turn: ChatTurn) {
 	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	const { text, images } = splitAttachments(turn);
+	if (!images.length) return { role: turn.role, content: text };
 	return {
 		role: turn.role,
 		content: [
-			...turn.attachments.map((att) =>
-				att.kind === 'image'
-					? {
-							type: 'image',
-							source: { type: 'base64', media_type: att.mimeType, data: att.data }
-						}
-					: { type: 'text', text: pdfBlockText(att) }
-			),
-			{ type: 'text', text: turn.content }
+			...images.map((image) => ({
+				type: 'image',
+				source: { type: 'base64', media_type: image.mimeType, data: image.data }
+			})),
+			{ type: 'text', text }
 		]
 	};
 }
 
 function openaiTurn(turn: ChatTurn) {
 	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	const { text, images } = splitAttachments(turn);
+	if (!images.length) return { role: turn.role, content: text };
 	return {
 		role: turn.role,
 		content: [
-			{ type: 'input_text', text: turn.content },
-			...turn.attachments.map((att) =>
-				att.kind === 'image'
-					? { type: 'input_image', image_url: dataUri(att) }
-					: { type: 'input_text', text: pdfBlockText(att) }
-			)
+			{ type: 'input_text', text },
+			...images.map((image) => ({
+				type: 'input_image',
+				image_url: `data:${image.mimeType};base64,${image.data}`
+			}))
 		]
 	};
 }
 
 function geminiTurn(turn: ChatTurn) {
+	const role = turn.role === 'assistant' ? 'model' : 'user';
+	if (!turn.attachments?.length) return { role, parts: [{ text: turn.content }] };
+	const { text, images } = splitAttachments(turn);
 	return {
-		role: turn.role === 'assistant' ? 'model' : 'user',
+		role,
 		parts: [
-			{ text: turn.content },
-			...(turn.attachments ?? []).map((att) =>
-				att.kind === 'image'
-					? { inlineData: { mimeType: att.mimeType, data: att.data } }
-					: { text: pdfBlockText(att) }
-			)
+			{ text },
+			...images.map((image) => ({
+				inlineData: { mimeType: image.mimeType, data: image.data }
+			}))
 		]
 	};
 }
 
 function chatCompletionsTurn(turn: ChatTurn) {
 	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	const { text, images } = splitAttachments(turn);
+	if (!images.length) return { role: turn.role, content: text };
 	return {
 		role: turn.role,
 		content: [
-			{ type: 'text', text: turn.content },
-			...turn.attachments.map((att) =>
-				att.kind === 'image'
-					? { type: 'image_url', image_url: { url: dataUri(att) } }
-					: { type: 'text', text: pdfBlockText(att) }
-			)
+			{ type: 'text', text },
+			...images.map((image) => ({
+				type: 'image_url',
+				image_url: { url: `data:${image.mimeType};base64,${image.data}` }
+			}))
 		]
 	};
 }
@@ -661,6 +663,8 @@ export function wasTruncated(provider: Provider, body: unknown): boolean {
 
 /** Sends the conversation to the provider. Errors come back as a German message for the chat. */
 export async function complete(request: CompletionRequest): Promise<Completion> {
+	const aborted = { ok: false, status: 499, error: 'Anfrage abgebrochen.' } as const;
+	if (request.signal?.aborted) return aborted;
 	const configError = request.ownKey
 		? 'Der hinterlegte Zugang oder Endpunkt wurde vom Anbieter abgelehnt. Bitte prüfe Einstellungen → Zugänge.'
 		: 'Der Assistent ist falsch eingerichtet. Bitte wende dich an den Betreiber.';
@@ -676,34 +680,39 @@ export async function complete(request: CompletionRequest): Promise<Completion> 
 	} catch {
 		return { ok: false, status: 502, error: configError };
 	}
-	let response: Response;
+	const timeout = AbortSignal.timeout(TIMEOUT_MS);
+	const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
+	let bytes: Uint8Array | null;
 	try {
-		response = await fetch(http.url, {
+		const response = await fetch(http.url, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', ...http.headers },
 			body: JSON.stringify(http.body),
 			// Refuse redirects on every provider so SSRF checks and credentials cannot leak across hops.
 			redirect: 'error',
-			signal: AbortSignal.timeout(TIMEOUT_MS)
+			signal
 		});
+		if (!response.ok) {
+			await response.body?.cancel().catch(() => {});
+			if (request.signal?.aborted) return aborted;
+			// The log names the status only: the provider's message may quote the question.
+			console.error(`assistant: ${request.provider} answered ${response.status}`);
+			const busy = response.status === 429 || response.status >= 500;
+			return {
+				ok: false,
+				status: 502,
+				error: busy
+					? 'Der Assistent ist gerade ausgelastet. Bitte versuch es gleich noch einmal.'
+					: configError
+			};
+		}
+		bytes = await readBytesLimited(response, MAX_RESPONSE_BYTES);
 	} catch (error) {
+		if (request.signal?.aborted) return aborted;
 		console.error(`assistant: ${request.provider} unreachable`, error);
 		return { ok: false, status: 502, error: 'Der Assistent ist gerade nicht erreichbar.' };
 	}
-	if (!response.ok) {
-		await response.body?.cancel().catch(() => {});
-		// The log names the status only: the provider's message may quote the question.
-		console.error(`assistant: ${request.provider} answered ${response.status}`);
-		const busy = response.status === 429 || response.status >= 500;
-		return {
-			ok: false,
-			status: 502,
-			error: busy
-				? 'Der Assistent ist gerade ausgelastet. Bitte versuch es gleich noch einmal.'
-				: configError
-		};
-	}
-	const bytes = await readBytesLimited(response, MAX_RESPONSE_BYTES);
+	if (request.signal?.aborted) return aborted;
 	if (!bytes) {
 		return {
 			ok: false,
