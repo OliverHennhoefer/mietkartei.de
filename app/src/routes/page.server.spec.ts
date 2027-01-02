@@ -757,7 +757,8 @@ describe('layout', () => {
 				notice: undefined,
 				feedback: 'relay',
 				pendingUpdates: 0,
-				assistant: false
+				assistant: false,
+				aiDrafts: false
 			}
 		});
 		expect(await run(loadLayout, { user: null })).toMatchObject({

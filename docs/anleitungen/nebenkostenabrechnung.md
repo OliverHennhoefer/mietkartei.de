@@ -236,7 +236,7 @@ In der [Demo](https://demo.mietkartei.de/demo?ziel=abrechnung) liegt eine fertig
 
 ## Abrechnungen mit einem KI-Assistenten prüfen
 
-Ist der Hilfe-Assistent mit Datenzugriff aktiviert, findest du bei Abrechnungsentwürfen direkt in der App die Schaltfläche **Mit KI prüfen** für eine kompakte Vorprüfung (siehe [KI-Vorschläge](ki-assistenten.md#ki-vorschlaege-in-der-app)).
+Ist der Hilfe-Assistent mit Datenzugriff aktiviert, findest du bei Abrechnungsentwürfen direkt in der App die Schaltfläche **Mit KI prüfen** für eine kompakte Vorprüfung (siehe [KI-Vorschläge](ki-assistenten.md#ki-vorschlage-in-der-app)).
 
 Über MCP oder REST kannst du mit `list_association_keys` die WEG-Schlüssel für eine Eigentumswohnung lesen. `save_association_key` speichert eine Jahresfassung, `delete_association_key` löscht diese Fassung. Bereits erfasste Belege bleiben erhalten.
 

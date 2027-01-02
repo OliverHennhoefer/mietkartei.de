@@ -4,16 +4,24 @@ import type { Database } from '../db';
 import {
 	accounts,
 	assistantBudget,
+	assistantConsents,
 	assistantUsage,
 	bankAccounts,
 	bankTransactions,
 	contraAccounts,
 	costItems,
+	expenses,
 	statementInquiries,
 	statementResults
 } from '../db/schema';
-import { createStatement, approveStatement, setDelivered, getStatement } from '../statements';
-import { recordConsent, setAssistantRole } from './index';
+import {
+	createCorrection,
+	createStatement,
+	approveStatement,
+	setDelivered,
+	getStatement
+} from '../statements';
+import { draftsEnabled, recordConsent, setAssistantRole } from './index';
 import { saveOwnKey } from './keys';
 import type { Completion, CompletionRequest } from './providers';
 import { createDraft, extractJsonObject, isSafeAppHref, parseDraftRequest } from './drafts';
@@ -723,5 +731,283 @@ describe('createDraft workflows', () => {
 		);
 		expect(viewerResult.ok).toBe(true);
 		expect(send.mock.calls[2][0].messages[0].content).not.toContain('openBankTransactions');
+	});
+
+	it('covers draftsEnabled, requestDraft fallbacks, and remaining validation/data branches', async () => {
+		// draftsEnabled branches
+		env.ASSISTANT_API_KEY = '';
+		expect(await draftsEnabled(db, ownerA)).toBe(false);
+		env.ASSISTANT_API_KEY = 'key';
+		expect(await draftsEnabled(db, ownerA)).toBe(false);
+		await enableDrafts(ownerA);
+		expect(await draftsEnabled(db, ownerA)).toBe(true);
+
+		Object.assign(env, {
+			BILLING_REQUIRED: true,
+			STRIPE_SECRET_KEY: 'sk_test',
+			STRIPE_PRICE_ID: 'price_test'
+		});
+		await db.update(accounts).set({ subscriptionStatus: 'canceled' }).where(eq(accounts.id, 'a'));
+		expect(await draftsEnabled(db, ownerA)).toBe(false);
+		Object.assign(env, { BILLING_REQUIRED: false, STRIPE_SECRET_KEY: '', STRIPE_PRICE_ID: '' });
+
+		env.ASSISTANT_KEY_SECRET = 'secret-one-12345678901234567890';
+		await saveOwnKey(db, contextA, 'anthropic', 'sk-ant-api03-12345678901234567890');
+		env.ASSISTANT_KEY_SECRET = 'secret-two-12345678901234567890';
+		expect(await draftsEnabled(db, ownerA)).toBe(false);
+		env.ASSISTANT_KEY_SECRET = 'secret-one-12345678901234567890';
+		// Own key switches provider to anthropic without data consent -> role falls back to 'help'.
+		expect(
+			await createDraft(db, ownerA, { kind: 'monthly_briefing', month: '2026-03' })
+		).toMatchObject({ ok: false, status: 403, consentNeeded: true });
+
+		// Grant data + help consent for own key (anthropic) and exercise own-key success + refund skip.
+		await db.insert(assistantConsents).values({
+			accountId: 'a',
+			provider: 'anthropic',
+			version: '2026-12-15',
+			scope: 'data'
+		});
+		await recordConsent(db, ownerA);
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{ kind: 'monthly_briefing', month: '2026-03' },
+				{ send: vi.fn(async () => ({ ok: false, status: 502, error: 'Fehler' })) }
+			)
+		).toEqual({ ok: false, status: 502, error: 'Fehler' });
+
+		// Switch back to openai instance key for remaining workflow tests.
+		env.ASSISTANT_KEY_SECRET = '';
+
+		// requestDraft fallback branches (missing error, used, limit)
+		const emptyOk = vi.fn(async () =>
+			Response.json({ ok: true, draft: { kind: 'inquiry_reply', reply: 'Hi' } })
+		) as unknown as typeof fetch;
+		expect(
+			await requestDraft({ kind: 'inquiry_reply', leaseId: 'l1', inquiryId: 'i1' }, emptyOk)
+		).toEqual({
+			ok: true,
+			draft: { kind: 'inquiry_reply', reply: 'Hi' },
+			used: 0,
+			limit: null
+		});
+		const emptyErr = vi.fn(async () =>
+			Response.json({}, { status: 500 })
+		) as unknown as typeof fetch;
+		expect(await requestDraft({ kind: 'monthly_briefing' }, emptyErr)).toMatchObject({
+			ok: false,
+			error: expect.stringContaining('konnte gerade nicht')
+		});
+
+		// parseDraftRequest edge cases
+		expect(
+			parseDraftRequest({ kind: 'statement_audit', statementId: 'x'.repeat(130) })
+		).toMatchObject({ ok: false });
+		expect(parseDraftRequest({ kind: 'monthly_briefing', month: 202603 })).toMatchObject({
+			ok: false
+		});
+		expect(
+			parseDraftRequest({ kind: 'inquiry_reply', leaseId: ' ', inquiryId: 'i1' })
+		).toMatchObject({ ok: false });
+
+		// Statement audit with prior-year comparison, unbilled payment, malformed findings, and invalid JSON.
+		const { propertyId, unitId } = await seedUnit(db, 'a');
+		await seedLease(db, 'a', unitId, {
+			startDate: '2024-01-01',
+			operatingCostPrepayment: 10000
+		});
+		await seedCostItem(db, 'a', propertyId, {
+			periodStart: '2024-01-01',
+			periodEnd: '2024-12-31'
+		});
+		const prevCreated = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2024-01-01',
+			periodEnd: '2024-12-31'
+		});
+		if (!prevCreated.ok) throw new Error(prevCreated.message);
+		const prevView = await getStatement(db, 'a', prevCreated.id);
+		const prevApproved = await approveStatement(db, contextA, prevCreated.id, {
+			recipientVersion: prevView!.recipientVersion ?? undefined,
+			note: 'Begründung',
+			lateApprovalJustified: true
+		});
+		if (!prevApproved.ok) throw new Error(prevApproved.message);
+		const correction = await createCorrection(db, contextA, prevCreated.id);
+		if (!correction.ok) throw new Error(correction.message);
+		await db.insert(expenses).values({
+			accountId: 'a',
+			propertyId,
+			date: '2024-06-01',
+			amount: 12000,
+			category: 'operating_costs',
+			description: 'Abschlag Stadtwerke'
+		});
+
+		const auditWithExtras = await createDraft(
+			db,
+			ownerA,
+			{ kind: 'statement_audit', statementId: correction.id },
+			{
+				send: fakeSend(
+					JSON.stringify({
+						summary: 'Vorprüfung mit Vergleich.',
+						findings: [
+							null,
+							{ title: '', detail: 'skip' },
+							{ severity: 'info', title: 'OK', detail: 'Passt.' }
+						]
+					})
+				)
+			}
+		);
+		expect(auditWithExtras).toMatchObject({
+			ok: true,
+			draft: {
+				kind: 'statement_audit',
+				summary: 'Vorprüfung mit Vergleich.',
+				findings: [{ severity: 'info', title: 'OK', detail: 'Passt.' }]
+			}
+		});
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{ kind: 'statement_audit', statementId: correction.id },
+				{ send: fakeSend(JSON.stringify({ summary: 'Fehlende Liste' })) }
+			)
+		).toMatchObject({ ok: false, status: 502 });
+
+		// Inquiry reply: inspection kind with CO2/BetrKV/HeizKV keywords, no itemId, and invalid empty reply.
+		const delivered = await setDelivered(
+			db,
+			contextA,
+			prevCreated.id,
+			prevView!.result.leases[0].leaseId,
+			'2026-03-02'
+		);
+		if (!delivered.ok) throw new Error(delivered.message);
+		const [prevResult] = await db
+			.select()
+			.from(statementResults)
+			.where(eq(statementResults.statementId, prevCreated.id));
+		const inspection = await submitStatementInquiry(
+			db,
+			{
+				accountId: 'a',
+				lease: { id: prevView!.result.leases[0].leaseId }
+			} as Parameters<typeof submitStatementInquiry>[1],
+			prevResult.id,
+			{
+				itemId: null,
+				kind: 'inspection',
+				reporter: 'Erika Musterfrau',
+				message: 'Bitte um Belegeinsicht zu CO2, HeizKV und BetrKV § 556 BGB.'
+			}
+		);
+		if (typeof inspection === 'string') throw new Error(inspection);
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{
+					kind: 'inquiry_reply',
+					leaseId: prevView!.result.leases[0].leaseId,
+					inquiryId: inspection.id
+				},
+				{ send: fakeSend(JSON.stringify({ reply: '   ' })) }
+			)
+		).toMatchObject({ ok: false, status: 502 });
+
+		// Bank match: outgoing transaction, valid property/costItem/otherKind/expense split, and invalid shapes.
+		const txOut = await seedOpenTransaction('a', -12000);
+		const itemOut = await seedCostItem(db, 'a', propertyId, {
+			periodStart: '2026-01-01',
+			periodEnd: '2026-12-31',
+			amount: 12000
+		});
+		const outMatch = await createDraft(
+			db,
+			ownerA,
+			{ kind: 'bank_match', transactionId: txOut.txId },
+			{
+				send: fakeSend(
+					JSON.stringify({
+						suggestionType: 'expense',
+						confidence: 'bogus',
+						reason: 'Passt zum offenen Beleg.',
+						propertyId,
+						costItemId: itemOut,
+						otherKind: 'private',
+						splits: [null, { amountCents: 1000 }, { category: 'maintenance', amountCents: 12000 }]
+					})
+				)
+			}
+		);
+		expect(outMatch).toMatchObject({
+			ok: true,
+			draft: {
+				kind: 'bank_match',
+				suggestionType: 'expense',
+				confidence: 'low',
+				propertyId,
+				costItemId: itemOut,
+				otherKind: 'private',
+				splits: [{ category: 'maintenance', amountCents: 12000 }]
+			}
+		});
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{ kind: 'bank_match', transactionId: txOut.txId },
+				{ send: fakeSend(JSON.stringify({ suggestionType: 'invalid', reason: 'x' })) }
+			)
+		).toMatchObject({ ok: false, status: 502 });
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{ kind: 'bank_match', transactionId: txOut.txId },
+				{ send: fakeSend(JSON.stringify({ suggestionType: 'other', reason: '' })) }
+			)
+		).toMatchObject({ ok: false, status: 502 });
+
+		// Monthly briefing with overdue rent arrears and malformed priority entries.
+		const briefingSend = fakeSend(
+			JSON.stringify({
+				headline: 'März-Überblick',
+				summary: 'Es gibt Rückstände.',
+				priorities: [
+					null,
+					{ title: '', detail: 'skip' },
+					{ title: 'Rückstand', detail: 'Prüfen', href: '/mietkonto' }
+				]
+			})
+		);
+		const arrearsBriefing = await createDraft(
+			db,
+			ownerA,
+			{ kind: 'monthly_briefing', month: '2026-03' },
+			{ send: briefingSend }
+		);
+		expect(arrearsBriefing).toMatchObject({
+			ok: true,
+			draft: {
+				kind: 'monthly_briefing',
+				priorities: [{ title: 'Rückstand', detail: 'Prüfen', href: '/mietkonto' }]
+			}
+		});
+		expect(briefingSend.mock.calls[0][0].messages[0].content).toContain('"arrearsCount":1');
+		expect(
+			await createDraft(
+				db,
+				ownerA,
+				{ kind: 'monthly_briefing', month: '2026-03' },
+				{ send: fakeSend(JSON.stringify({ headline: 'Ohne Liste', summary: 'Text' })) }
+			)
+		).toMatchObject({ ok: false, status: 502 });
 	});
 });
