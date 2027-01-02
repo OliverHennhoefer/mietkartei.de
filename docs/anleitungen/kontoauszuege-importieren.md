@@ -21,6 +21,8 @@ Lade im Online-Banking die Umsätze des gewünschten Zeitraums herunter. Am best
 
 CSV-Exporte von **Sparkasse, Volksbank, ING, DKB und comdirect** erkennt mietkartei ebenfalls. Bei anderen CSV-Dateien ordnest du zu, welche Spalte Datum, Betrag, Name und Verwendungszweck enthält. Heißen die Spalten so wie üblich, etwa „Datum“, „Betrag“, „Name“ und „Verwendungszweck“, schlägt mietkartei die Zuordnung selbst vor und zeigt gleich die Vorschau; du prüfst sie nur noch.
 
+Ist der Hilfe-Assistent mit Datenzugriff und deiner Zustimmung eingerichtet (siehe [KI-Assistenten](ki-assistenten.md#der-hilfe-assistent-in-der-app)), kannst du unter **Bank → Import** optional auch einen **PDF-Kontoauszug** hochladen und mit **Mit KI auslesen** in dieselbe Vorschau überführen. Prüfe dabei jedes Datum, jeden Betrag und jedes Vorzeichen vor dem Import sorgfältig gegen das Original.
+
 ## 3. Importieren
 
 Unter **Bank → Import** wählst du Bankverbindung und Datei und klickst **Datei prüfen**. Die Vorschau zeigt jede Zeile:

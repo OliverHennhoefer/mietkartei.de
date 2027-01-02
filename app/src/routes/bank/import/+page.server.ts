@@ -9,10 +9,11 @@ import {
 	type ImportInput
 } from '#lib/forms/bank.ts';
 import type { FieldErrors } from '#lib/forms/fields.ts';
+import { extractionStatus } from '#lib/server/assistant/extract.ts';
 import { listBankAccounts } from '#lib/server/bank/accounts.ts';
 import { prepareImportFile, readImportRows, TOO_MANY_ROWS } from '#lib/server/bank/import-file.ts';
 import { commitImport, previewImport, type PreviewRow } from '#lib/server/bank/imports.ts';
-import { auditContext, requireAccount } from '#lib/server/session.ts';
+import { auditContext, requireAccount, requireUser } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Two steps without client JavaScript: "Datei prüfen" reads the upload and answers with the
@@ -26,11 +27,15 @@ import type { Actions, PageServerLoad } from './$types';
 const PREVIEW_ROWS = 500;
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const accountId = requireAccount(locals);
-	const bankAccounts = await listBankAccounts(locals.db, accountId);
+	const user = requireUser(locals);
+	const accountId = user.accountId;
+	const [bankAccounts, aiExtraction] = await Promise.all([
+		listBankAccounts(locals.db, accountId),
+		extractionStatus(locals.db, user)
+	]);
 	const requested = url.searchParams.get('konto');
 	const bankAccountId = bankAccounts.some((account) => account.id === requested) ? requested : null;
-	return { bankAccounts, bankAccountId };
+	return { bankAccounts, bankAccountId, aiExtraction };
 };
 
 type ReadFile = { bytes: Uint8Array; content: string };

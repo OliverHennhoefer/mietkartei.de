@@ -39,7 +39,11 @@ describe('environment variables', () => {
 
 	it('takes only the known assistant providers and whole-number limits', () => {
 		expect(read('ASSISTANT_PROVIDER', 'gemini')).toEqual({ value: 'gemini' });
-		expect(read('ASSISTANT_PROVIDER', 'mistral').issues).toBeDefined();
+		expect(read('ASSISTANT_PROVIDER', 'mistral')).toEqual({ value: 'mistral' });
+		expect(read('ASSISTANT_PROVIDER', 'openai_compatible')).toEqual({
+			value: 'openai_compatible'
+		});
+		expect(read('ASSISTANT_PROVIDER', 'unknown').issues).toBeDefined();
 		for (const name of ['ASSISTANT_MONTHLY_LIMIT', 'ASSISTANT_DAILY_LIMIT'] as const) {
 			expect(read(name, '30')).toEqual({ value: 30 });
 			expect(read(name, '0')).toEqual({ value: 0 });
@@ -51,6 +55,20 @@ describe('environment variables', () => {
 		});
 		expect(read('ASSISTANT_PRIVACY_URL', 'https://example.org/datenschutz')).toEqual({
 			value: 'https://example.org/datenschutz'
+		});
+	});
+
+	it('normalizes INBOUND_EMAIL_DOMAIN and validates INBOUND_EMAIL_SECRET length', () => {
+		expect(read('INBOUND_EMAIL_SECRET', undefined)).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_SECRET', '   ')).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_SECRET', 'too-short').issues).toEqual([
+			{ message: 'INBOUND_EMAIL_SECRET must be at least 32 characters' }
+		]);
+		const validSecret = 'a'.repeat(32);
+		expect(read('INBOUND_EMAIL_SECRET', `  ${validSecret}  `)).toEqual({ value: validSecret });
+		expect(read('INBOUND_EMAIL_DOMAIN', undefined)).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_DOMAIN', '  @Eingang.Mietkartei.DE ')).toEqual({
+			value: 'eingang.mietkartei.de'
 		});
 	});
 });

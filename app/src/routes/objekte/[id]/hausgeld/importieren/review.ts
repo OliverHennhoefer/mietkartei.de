@@ -1,9 +1,11 @@
-import type { Suggestion, LineKind } from '#lib/domain/association-import.ts';
+import type { Suggestion, LineKind, SourceLine } from '#lib/domain/association-import.ts';
 import { previousReceipts } from '#lib/domain/association-key-review.ts';
 import { agreedFields, decimal, type AssociationKey } from '#lib/domain/association-keys.ts';
 import { defaultTaxRelief } from '#lib/domain/operating-costs.ts';
 import { formatCentsPlain } from '#lib/money.ts';
 import type { PageData } from './$types';
+
+export type SuggestionInput = Omit<Suggestion, 'source'> & { source?: SourceLine };
 
 type Options = PageData['options'];
 type Defaults = {
@@ -25,7 +27,7 @@ export function categoryFields(options: Options, categoryId: string) {
 
 export function reviewLine(
 	{ options, property }: Defaults,
-	line?: Suggestion,
+	line?: SuggestionInput,
 	mea?: AssociationKey
 ) {
 	const category = line?.betrkvItem
@@ -68,7 +70,7 @@ export function reviewLines(
 		>;
 		review: Pick<PageData['review'], 'existing'>;
 	},
-	suggestions: Suggestion[],
+	suggestions: SuggestionInput[],
 	mea: AssociationKey | undefined,
 	period?: { periodStart: string; periodEnd: string }
 ) {

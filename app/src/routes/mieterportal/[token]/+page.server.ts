@@ -102,7 +102,10 @@ export const actions: Actions = {
 					title: result.data.title,
 					description: result.data.description,
 					reporter: result.data.reporter,
-					phone: result.data.phone ?? ''
+					phone: result.data.phone ?? '',
+					category: result.data.category ?? '',
+					urgency: result.data.urgency ?? '',
+					checks: (result.data.checks ?? []).join(',')
 				}
 			});
 		}

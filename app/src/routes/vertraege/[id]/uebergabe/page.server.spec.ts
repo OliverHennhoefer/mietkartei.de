@@ -366,7 +366,7 @@ describe('the Übergabe tab', () => {
 
 		// Signatures cannot be shared in the tenant portal or relabeled via updateDocumentLinks.
 		const { setDocumentShared } = await import('#lib/server/tenant-portal.ts');
-		expect(await setDocumentShared(db, contextA, leaseId, firstId, true)).toBe(false);
+		expect(await setDocumentShared(db, contextA, leaseId, firstId, true)).toBe('missing');
 		expect(await updateDocumentLinks(db, contextA, firstId, { leaseId })).toEqual({
 			ok: false,
 			reason: 'signature-locked'

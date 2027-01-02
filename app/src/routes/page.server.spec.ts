@@ -53,7 +53,10 @@ const env = vi.hoisted(() => ({
 	ASSISTANT_PROVIDER: '',
 	ASSISTANT_API_KEY: '',
 	ASSISTANT_MODEL: '',
-	ASSISTANT_KEY_SECRET: ''
+	ASSISTANT_API_BASE: '',
+	ASSISTANT_KEY_SECRET: '',
+	INBOUND_EMAIL_SECRET: '',
+	INBOUND_EMAIL_DOMAIN: ''
 }));
 vi.mock('$app/env/private', () => env);
 
@@ -852,6 +855,7 @@ describe('layout', () => {
 				amountInput: 'comma',
 				hiddenNavSections: [],
 				billingEnabled: false,
+				inboundEmailEnabled: false,
 				demo: false,
 				prelaunch: false,
 				hosted: false,

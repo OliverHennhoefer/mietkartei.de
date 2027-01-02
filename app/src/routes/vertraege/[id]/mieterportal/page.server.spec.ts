@@ -6,12 +6,16 @@ import {
 	documents,
 	leases,
 	meterReadings,
+	outbox,
+	statementInquiries,
+	statementResults,
 	tenantPortals
 } from '#lib/server/db/schema.ts';
 import { storeDocument } from '#lib/server/documents.ts';
 import { getLease } from '#lib/server/leases.ts';
 import { createMeter } from '#lib/server/operating-costs.ts';
 import { enforceRole } from '#lib/server/roles.ts';
+import { approveStatement, createStatement, setDelivered } from '#lib/server/statements.ts';
 import { openPortal, reportDamage, reportMeterReading } from '#lib/server/tenant-portal.ts';
 import {
 	contextA,
@@ -19,12 +23,36 @@ import {
 	outcome,
 	ownerA,
 	routeEvent,
+	seedCostItem,
 	seedLease,
+	seedTenant,
 	seedUnit,
 	testDatabase
 } from '#lib/server/testing.ts';
 import { load as guestPortal } from '../../../mieterportal/[token]/+page.server';
 import { actions, load } from './+page.server';
+
+const mailEnv = vi.hoisted(() => ({
+	DEMO: false,
+	MAIL_TRANSPORT: 'outbox' as 'outbox' | 'resend' | 'console',
+	MAIL_API_KEY: 're_unit',
+	MAIL_FROM: 'mietkartei <noreply@mietkartei.de>'
+}));
+vi.mock('$app/env/private', async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	get DEMO() {
+		return mailEnv.DEMO;
+	},
+	get MAIL_TRANSPORT() {
+		return mailEnv.MAIL_TRANSPORT;
+	},
+	get MAIL_API_KEY() {
+		return mailEnv.MAIL_API_KEY;
+	},
+	get MAIL_FROM() {
+		return mailEnv.MAIL_FROM;
+	}
+}));
 
 const storage = { current: memoryStorage() };
 vi.mock('#lib/server/storage/index.ts', async (original) => ({
@@ -39,6 +67,9 @@ let meterId: string;
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date('2026-11-27T10:00:00Z'));
+	mailEnv.DEMO = false;
+	mailEnv.MAIL_TRANSPORT = 'outbox';
+	mailEnv.MAIL_API_KEY = 're_unit';
 	storage.current = memoryStorage();
 	db = await testDatabase();
 	const { propertyId, unitId } = await seedUnit(db, 'a');
@@ -224,5 +255,170 @@ describe('/vertraege/[id]/mieterportal', () => {
 			error: 404
 		});
 		expect(await run(actions.discard, { form: {} })).toMatchObject({ error: 400 });
+	});
+
+	it('sends opt-in privacy-preserving email alerts only when checked and configured', async () => {
+		const { propertyId, unitId } = await seedUnit(db, 'a', { name: 'Wohnung Mail' });
+		const tenantId = await seedTenant(db, 'a', {
+			firstName: 'Max',
+			lastName: 'Muster',
+			email: 'max@example.org'
+		});
+		const mailLeaseId = await seedLease(db, 'a', unitId, {
+			tenantIds: [tenantId],
+			startDate: '2024-03-01',
+			endDate: '2027-02-28'
+		});
+		const runMail = (
+			handler: (event: never) => unknown,
+			options: Parameters<typeof routeEvent>[1] = {}
+		) =>
+			getLease(db, 'a', mailLeaseId).then((lease) =>
+				outcome(() =>
+					handler(
+						routeEvent(db, {
+							params: { id: mailLeaseId },
+							url: `/vertraege/${mailLeaseId}/mieterportal`,
+							parent: { lease },
+							...options
+						})
+					)
+				)
+			);
+
+		// No active portal link yet -> canNotifyTenant is false.
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: false, notifyEmail: null }
+		});
+		const linkRes = (await runMail(actions.link)) as { data: { linkUrl: string } };
+		const token = linkRes.data.linkUrl.split('/').pop()!;
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: true, notifyEmail: 'max@example.org' }
+		});
+
+		// Demo mode disables notification toggles even with outbox transport.
+		mailEnv.DEMO = true;
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: false, notifyEmail: null }
+		});
+		mailEnv.DEMO = false;
+
+		// Console transport -> canNotifyTenant is false.
+		mailEnv.MAIL_TRANSPORT = 'console';
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: false, notifyEmail: null }
+		});
+		mailEnv.MAIL_TRANSPORT = 'outbox';
+
+		// Sharing a document with notifyTenant unchecked sends nothing.
+		const doc = await storeDocument(db, contextA, {
+			name: 'Mietvertrag.pdf',
+			mimeType: 'application/pdf',
+			bytes: new TextEncoder().encode('%PDF-1.7'),
+			links: { leaseId: mailLeaseId }
+		});
+		if (!doc.ok) throw new Error(doc.reason);
+		expect(await runMail(actions.share, { form: { documentId: doc.id, shared: '1' } })).toEqual({
+			data: { shared: true }
+		});
+		expect(await db.select().from(outbox)).toEqual([]);
+
+		// Sharing with notifyTenant=1 sends a privacy-preserving alert, and repeating does not resend.
+		await runMail(actions.share, { form: { documentId: doc.id, shared: '0' } });
+		expect(
+			await runMail(actions.share, { form: { documentId: doc.id, shared: '1', notifyTenant: '1' } })
+		).toEqual({ data: { shared: true, documentId: doc.id, notified: true } });
+		expect(
+			await runMail(actions.share, { form: { documentId: doc.id, shared: '1', notifyTenant: '1' } })
+		).toEqual({ data: { shared: true } });
+
+		// Statement receipt and reply opt-in alerts.
+		const itemId = await seedCostItem(db, 'a', propertyId);
+		const receiptDoc = await storeDocument(db, contextA, {
+			name: 'Rechnung.pdf',
+			mimeType: 'application/pdf',
+			bytes: new TextEncoder().encode('%PDF-1.7'),
+			links: { propertyId, costItemId: itemId }
+		});
+		if (!receiptDoc.ok) throw new Error(receiptDoc.reason);
+		const draft = await createStatement(db, contextA, {
+			propertyId,
+			periodStart: '2025-01-01',
+			periodEnd: '2025-12-31'
+		});
+		if (!draft.ok) throw new Error(draft.message);
+		await approveStatement(db, contextA, draft.id, { lateApprovalJustified: false, note: null });
+		await setDelivered(db, contextA, draft.id, mailLeaseId, '2026-11-27');
+		const [result] = await db.select().from(statementResults);
+		expect(
+			await runMail(actions.receipt, {
+				form: { resultId: result.id, documentId: receiptDoc.id, shared: '1', notifyTenant: '1' }
+			})
+		).toEqual({ data: { receipt: receiptDoc.id, resultId: result.id, notified: true } });
+		// Repeating the receipt share must not send a duplicate email.
+		expect(
+			await runMail(actions.receipt, {
+				form: { resultId: result.id, documentId: receiptDoc.id, shared: '1', notifyTenant: '1' }
+			})
+		).toEqual({ data: { receipt: receiptDoc.id, resultId: result.id } });
+
+		const inquiryId = crypto.randomUUID();
+		await db.insert(statementInquiries).values({
+			id: inquiryId,
+			accountId: 'a',
+			resultId: result.id,
+			itemId,
+			kind: 'question',
+			reporter: 'Max',
+			message: 'Geheime Rückfrage 999 €'
+		});
+		expect(
+			await runMail(actions.reply, {
+				form: { inquiryId, reply: 'Vertrauliche Antwort 123,45 €', notifyTenant: '1' }
+			})
+		).toEqual({ data: { replied: inquiryId, notified: true } });
+
+		const mails = await db.select().from(outbox);
+		expect(mails).toHaveLength(3);
+		for (const sent of mails) {
+			expect(sent.to).toBe('max@example.org');
+			expect(sent.text).not.toContain(token);
+			expect(sent.text).not.toContain('999 €');
+			expect(sent.text).not.toContain('123,45 €');
+		}
+
+		// notifySkipped when mail transport is disabled on POST.
+		mailEnv.MAIL_TRANSPORT = 'console';
+		const doc2 = await storeDocument(db, contextA, {
+			name: 'Zusatz.pdf',
+			mimeType: 'application/pdf',
+			bytes: new TextEncoder().encode('%PDF-1.7'),
+			links: { leaseId: mailLeaseId }
+		});
+		if (!doc2.ok) throw new Error(doc2.reason);
+		expect(
+			await runMail(actions.share, {
+				form: { documentId: doc2.id, shared: '1', notifyTenant: '1' }
+			})
+		).toEqual({ data: { shared: true, documentId: doc2.id, notifySkipped: true } });
+
+		// notifyFailed when Resend rejects the request.
+		mailEnv.MAIL_TRANSPORT = 'resend';
+		mailEnv.MAIL_API_KEY = 're_test';
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal('fetch', async () => new Response('down', { status: 500 }));
+		const doc3 = await storeDocument(db, contextA, {
+			name: 'Zusatz2.pdf',
+			mimeType: 'application/pdf',
+			bytes: new TextEncoder().encode('%PDF-1.7'),
+			links: { leaseId: mailLeaseId }
+		});
+		if (!doc3.ok) throw new Error(doc3.reason);
+		expect(
+			await runMail(actions.share, {
+				form: { documentId: doc3.id, shared: '1', notifyTenant: '1' }
+			})
+		).toEqual({ data: { shared: true, documentId: doc3.id, notifyFailed: true } });
+		vi.unstubAllGlobals();
 	});
 });

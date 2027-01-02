@@ -22,7 +22,7 @@ import {
 	type StoredNotificationStage
 } from './db/schema';
 import { sendMail, type Mail } from './mail';
-import { ipv4Octets, isLinkLocalV4, isPrivateV4, mappedIpv4 } from './ip';
+import { allowedRemoteHost, validRemoteUrl } from './url-safety';
 import {
 	PushGoneError,
 	sendPush,
@@ -861,41 +861,9 @@ export type ChannelInput = {
 
 export type ChannelError = 'limit' | 'email-exists' | 'url' | 'push-off';
 
-/**
- * Checks whether a URL host is allowed for webhooks: cloud-metadata/link-local addresses are
- * refused everywhere; when `allowPrivate` is false (HOSTED), loopback, private IPs and internal
- * hostnames are refused as well.
- */
-function allowedWebhookHost(hostname: string, allowPrivate: boolean): boolean {
-	const host = hostname.toLowerCase().replace(/\.$/, '');
-	if (host.startsWith('[') && host.endsWith(']')) {
-		const ipv6 = host.slice(1, -1);
-		const mapped = mappedIpv4(ipv6);
-		if (mapped) return allowPrivate ? !isLinkLocalV4(mapped) : !isPrivateV4(mapped);
-		// Link-local fe80::/10 (fe80..febf) is refused everywhere.
-		if (/^fe[89ab][0-9a-f]:/.test(ipv6)) return false;
-		if (allowPrivate) return true;
-		// Loopback (::1), unspecified (::), unique local (fc00::/7), multicast (ff00::/8).
-		return !(ipv6 === '::' || ipv6 === '::1' || /^(?:fc|fd|ff)[0-9a-f]{2}:/.test(ipv6));
-	}
-	const ipv4 = ipv4Octets(host);
-	if (ipv4) return allowPrivate ? !isLinkLocalV4(ipv4) : !isPrivateV4(ipv4);
-	if (allowPrivate) return true;
-	if (
-		host === 'localhost' ||
-		host.endsWith('.localhost') ||
-		host.endsWith('.local') ||
-		host.endsWith('.internal') ||
-		!host.includes('.')
-	) {
-		return false;
-	}
-	return true;
-}
-
 /** Recognise local addresses in links shared with guests without looking up the host. */
 export function isLocalHostname(hostname: string): boolean {
-	return !allowedWebhookHost(hostname, false) || /\.(?:lan|home\.arpa)\.?$/i.test(hostname);
+	return !allowedRemoteHost(hostname, false) || /\.(?:lan|home\.arpa)\.?$/i.test(hostname);
 }
 
 /**
@@ -903,11 +871,7 @@ export function isLocalHostname(hostname: string): boolean {
  * may post into its own network (Home Assistant, n8n at home).
  */
 export function validChannelUrl(url: string, allowHttp: boolean): boolean {
-	if (url.length > 500 || !URL.canParse(url)) return false;
-	const parsed = new URL(url);
-	if (parsed.protocol !== 'https:' && !(allowHttp && parsed.protocol === 'http:')) return false;
-	if (parsed.username || parsed.password) return false;
-	return allowedWebhookHost(parsed.hostname, allowHttp);
+	return validRemoteUrl(url, allowHttp);
 }
 
 /**

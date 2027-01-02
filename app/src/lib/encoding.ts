@@ -60,3 +60,13 @@ export async function hmacSha256Hex(secret: string, message: string): Promise<st
 	);
 	return toHex(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
 }
+
+/** Constant-time comparison of two equal-length strings. */
+export function constantTimeEqual(a: string, b: string): boolean {
+	if (a.length !== b.length) return false;
+	let difference = 0;
+	for (let index = 0; index < a.length; index += 1) {
+		difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
+	}
+	return difference === 0;
+}

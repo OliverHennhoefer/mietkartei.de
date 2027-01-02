@@ -66,6 +66,7 @@ const interactiveActions = {
 	'/einladung/[token]': 'default',
 	'/einstellungen/benachrichtigungen': 'add push remove test mail',
 	'/einstellungen/darstellung': 'default',
+	'/einstellungen/e-mail-eingang': 'create defaults revoke',
 	'/einstellungen/ki-assistenten': 'create revoke',
 	'/einstellungen/konto': 'demo leave reset delete',
 	'/einstellungen/paperless': 'connect import disconnect',

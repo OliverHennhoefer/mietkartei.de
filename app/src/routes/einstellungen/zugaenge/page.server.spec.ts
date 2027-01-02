@@ -33,7 +33,7 @@ const env = vi.hoisted(() => ({
 	HOSTED: false,
 	ORIGIN: '',
 	MAIL_TRANSPORT: 'outbox',
-	ASSISTANT_PROVIDER: '' as '' | 'anthropic',
+	ASSISTANT_PROVIDER: '' as '' | 'anthropic' | 'mistral' | 'openai_compatible',
 	ASSISTANT_API_KEY: '',
 	ASSISTANT_KEY_SECRET: '',
 	STRIPE_SECRET_KEY: '',
@@ -454,6 +454,34 @@ describe('transfer', () => {
 				}
 			);
 			expect(await db.select().from(assistantKeys)).toEqual([]);
+		});
+
+		it('stores and shows an own openai_compatible endpoint without an API key', async () => {
+			Object.assign(env, { ASSISTANT_KEY_SECRET: 'geheim-genug-fuer-tests', HOSTED: false });
+			expect(
+				await outcome(() =>
+					actions.assistantKey(
+						routeEvent(db, {
+							form: {
+								provider: 'openai_compatible',
+								apiBase: 'http://localhost:11434/v1',
+								model: 'llama3.2',
+								apiKey: ''
+							}
+						})
+					)
+				)
+			).toEqual({ data: { assistantKeySaved: true } });
+			expect(await outcome(() => load(routeEvent(db)))).toMatchObject({
+				data: {
+					assistant: {
+						available: true,
+						ownKeys: true,
+						ownKey: { provider: 'openai_compatible', hint: 'localhost:11434 · llama3.2' },
+						company: 'Eigener Anbieter (localhost:11434)'
+					}
+				}
+			});
 		});
 	});
 });

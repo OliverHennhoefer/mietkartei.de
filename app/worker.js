@@ -6,6 +6,8 @@
 // src/lib/server/jobs.ts.
 import app from './app-worker.js';
 
+const MAX_INBOUND_EMAIL_BYTES = 20 * 1024 * 1024;
+
 export default {
 	fetch: app.fetch,
 	async scheduled(controller, env, ctx) {
@@ -35,5 +37,43 @@ export default {
 				}
 			})()
 		);
+	},
+	async email(message, env, ctx) {
+		const secret =
+			typeof env.INBOUND_EMAIL_SECRET === 'string' ? env.INBOUND_EMAIL_SECRET.trim() : '';
+		if (secret.length < 32) {
+			message.setReject('Inbound email is not configured.');
+			return;
+		}
+		if (typeof message.rawSize === 'number' && message.rawSize > MAX_INBOUND_EMAIL_BYTES) {
+			message.setReject('Email exceeds the maximum size.');
+			return;
+		}
+		const request = new Request('https://inbound.invalid/api/inbound-email', {
+			method: 'POST',
+			headers: {
+				authorization: `Bearer ${secret}`,
+				'content-type': 'message/rfc822',
+				'x-inbound-email-to': message.to
+			},
+			body: message.raw,
+			duplex: 'half'
+		});
+		const response = await app.fetch(request, env, ctx);
+		if (!response.ok) {
+			const body = await response.text().catch(() => '');
+			console.error(
+				`[inbound-email] /api/inbound-email answered ${response.status}${body ? `: ${body}` : ''}`
+			);
+			if (response.status === 404) {
+				message.setReject('Unknown recipient address.');
+			} else if (response.status === 403 || response.status === 413) {
+				message.setReject('Email rejected.');
+			} else if (response.status === 507) {
+				message.setReject('Account storage quota exceeded.');
+			} else {
+				throw new Error(`/api/inbound-email answered ${response.status}`);
+			}
+		}
 	}
 };
