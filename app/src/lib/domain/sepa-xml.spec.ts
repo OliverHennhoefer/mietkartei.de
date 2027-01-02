@@ -232,5 +232,71 @@ describe('buildSepaDirectDebitXml (pain.008.001.08)', () => {
 				]
 			})
 		).toThrow();
+		expect(() =>
+			buildSepaDirectDebitXml({
+				messageId: 'X',
+				requestedCollectionDate: '2027-01-04',
+				creditor: { name: 'A', iban: LANDLORD_IBAN },
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'BAD' as 'RCUR',
+				debits: [
+					{
+						debtorName: 'B',
+						debtorIban: TENANT_IBAN,
+						amountCents: 100,
+						mandateId: 'M1',
+						mandateSignedDate: '2024-01-01',
+						purpose: 'p'
+					}
+				]
+			})
+		).toThrow();
+		expect(() =>
+			buildSepaDirectDebitXml({
+				messageId: 'X',
+				requestedCollectionDate: '2027-01-04',
+				creditor: { name: '   ', iban: LANDLORD_IBAN },
+				creditorId: 'DE98ZZZ09999999999',
+				sequenceType: 'RCUR',
+				debits: [
+					{
+						debtorName: 'B',
+						debtorIban: TENANT_IBAN,
+						amountCents: 100,
+						mandateId: 'M1',
+						mandateSignedDate: '2024-01-01',
+						purpose: 'p'
+					}
+				]
+			})
+		).toThrow();
+		expect(isValidCreditorId(null)).toBe(false);
+		const fallbackPurposeDebit = buildSepaDirectDebitXml({
+			messageId: 'MK-DD-FB',
+			requestedCollectionDate: '2027-01-04',
+			creditor: { name: 'A', iban: LANDLORD_IBAN },
+			creditorId: 'DE98ZZZ09999999999',
+			sequenceType: 'RCUR',
+			batchBooking: false,
+			debits: [
+				{
+					debtorName: 'B',
+					debtorIban: TENANT_IBAN,
+					amountCents: 100,
+					mandateId: 'M1',
+					mandateSignedDate: '2024-01-01',
+					purpose: '   '
+				}
+			]
+		});
+		expect(fallbackPurposeDebit).toContain('<BtchBookg>false</BtchBookg>');
+		expect(fallbackPurposeDebit).toContain('<Ustrd>Miete</Ustrd>');
+		const fallbackPurposeCredit = buildSepaCreditTransferXml({
+			messageId: 'MK-CT-FB',
+			requestedExecutionDate: '2027-01-05',
+			debtor: { name: 'A', iban: LANDLORD_IBAN },
+			transfers: [{ creditorName: 'B', creditorIban: TENANT_IBAN, amountCents: 100, purpose: '' }]
+		});
+		expect(fallbackPurposeCredit).toContain('<Ustrd>Auszahlung</Ustrd>');
 	});
 });

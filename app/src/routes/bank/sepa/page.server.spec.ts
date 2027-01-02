@@ -125,6 +125,13 @@ describe('/bank/sepa and POST /bank/sepa/export', () => {
 			)
 		).toMatchObject({ error: 400 });
 
+		const defaultSeqDebit = { ...debitForm } as Record<string, string | string[]>;
+		delete defaultSeqDebit.sequenceType;
+		const defaultSeqRes = await POST(
+			routeEvent(db, { url: '/bank/sepa/export', form: defaultSeqDebit })
+		);
+		expect(await defaultSeqRes.text()).toContain('<SeqTp>RCUR</SeqTp>');
+
 		for (const form of [
 			{ ...creditForm, executionDate: 'invalid' },
 			{ ...creditForm, selected: [] },

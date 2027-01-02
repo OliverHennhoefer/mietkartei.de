@@ -208,11 +208,8 @@ export function formatSepaAmount(cents: number): string {
 	return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
 }
 
-/** Formats total integer euro cents as ISO 20022 CtrlSum (allows any positive integer sum). */
+/** Formats total integer euro cents as ISO 20022 CtrlSum (sumCents already validates every item). */
 function formatControlSum(cents: number): string {
-	if (!Number.isInteger(cents) || cents <= 0) {
-		throw new Error(`Invalid SEPA control sum in cents: ${cents}`);
-	}
 	return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
 }
 

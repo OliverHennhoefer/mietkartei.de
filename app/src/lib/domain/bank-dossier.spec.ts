@@ -118,4 +118,21 @@ describe('bankDossierReport', () => {
 		expect(text).toContain('Keine laufenden Mietverträge');
 		expect(text).toContain('Keine einzelnen Darlehen');
 	});
+
+	it('handles instalment review, missing acquisition/area values, unknown remaining balance, and zero arrears total', () => {
+		const report = bankDossierReport({
+			...populated,
+			kpis: { ...populated.kpis, totalArea: 0, totalArrears: 0 },
+			properties: [{ ...populated.properties[0], floorArea: 0, acquisitionCost: null }],
+			rentRoll: [{ ...populated.rentRoll[0], overdue: 0, instalmentReview: true }],
+			loans: [{ ...populated.loans[0], remainingBalance: null, status: 'refinanced' }]
+		});
+		const tables = report.blocks.flatMap((block) => ('table' in block ? [block.table] : []));
+		expect(tables[1].rows[0][4]).toBe('–');
+		expect(tables[1].footer?.[4]).toBe('–');
+		expect(tables[1].footer?.[5]).toBe('–');
+		expect(tables[2].rows[0][6]).toContain('vorläufig');
+		expect(tables[2].footer?.[6]).toBe('ausgeglichen');
+		expect(tables[3].footer?.[5]).toBe('–');
+	});
 });

@@ -141,6 +141,157 @@ describe('loadSepaContext', () => {
 		const afterRefund = await loadSepaContext(db, 'a', { today: '2027-01-02' });
 		expect(afterRefund.payouts.filter((p) => p.kind === 'statement_credit')).toEqual([]);
 	});
+
+	it('handles tenantless leases without IBAN, reversals, missing statement references, and filtered statements', async () => {
+		const secondUnit = await seedUnit(db, 'a');
+		const bareLeaseId = await seedLease(db, 'a', secondUnit.unitId, {
+			tenantIds: [],
+			startDate: '2025-02-01',
+			baseRent: 50000,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0
+		});
+		const otherStatementId = crypto.randomUUID();
+		await db.insert(operatingCostStatements).values({
+			id: otherStatementId,
+			accountId: 'a',
+			propertyId,
+			periodStart: '2024-01-01',
+			periodEnd: '2024-12-31',
+			status: 'approved',
+			version: 1
+		});
+		const origChargeId = crypto.randomUUID();
+		await db.insert(rentCharges).values([
+			{
+				id: origChargeId,
+				accountId: 'a',
+				leaseId: bareLeaseId,
+				period: '2026-08',
+				dueDate: '2026-08-01',
+				kind: 'statement_balance',
+				baseRent: 0,
+				operatingCostPrepayment: 0,
+				heatingCostPrepayment: 0,
+				amount: -5000,
+				referenceId: null
+			},
+			{
+				id: crypto.randomUUID(),
+				accountId: 'a',
+				leaseId: bareLeaseId,
+				period: '2026-09',
+				dueDate: '2026-09-01',
+				kind: 'statement_balance',
+				baseRent: 0,
+				operatingCostPrepayment: 0,
+				heatingCostPrepayment: 0,
+				amount: 5000,
+				reversesChargeId: origChargeId,
+				referenceId: null
+			},
+			{
+				id: crypto.randomUUID(),
+				accountId: 'a',
+				leaseId: bareLeaseId,
+				period: '2026-10',
+				dueDate: '2026-10-01',
+				kind: 'statement_balance',
+				baseRent: 0,
+				operatingCostPrepayment: 0,
+				heatingCostPrepayment: 0,
+				amount: -7500,
+				referenceId: null
+			},
+			{
+				id: crypto.randomUUID(),
+				accountId: 'a',
+				leaseId: bareLeaseId,
+				period: '2026-11',
+				dueDate: '2026-11-01',
+				kind: 'statement_balance',
+				baseRent: 0,
+				operatingCostPrepayment: 0,
+				heatingCostPrepayment: 0,
+				amount: -2500,
+				referenceId: otherStatementId
+			}
+		]);
+		const unknownFilter = await loadSepaContext(db, 'a', {
+			statementId: 'does-not-exist',
+			today: '2027-01-02'
+		});
+		expect(unknownFilter.statementFilter).toBeNull();
+		expect(
+			unknownFilter.payouts.some(
+				(p) => p.leaseId === bareLeaseId && p.recipientName === 'Mieter' && p.recipientIban === ''
+			)
+		).toBe(true);
+		expect(
+			unknownFilter.payouts.some((p) => p.purpose.includes('2026-10') && p.referenceId !== null)
+		).toBe(true);
+
+		const scoped = await loadSepaContext(db, 'a', { statementId, today: '2027-01-02' });
+		expect(scoped.payouts).toHaveLength(1);
+		expect(scoped.payouts[0].referenceId).toBe(statementId);
+
+		// Landlord account without stored BIC and unknown-bank counterpart IBAN exercises null BIC fallbacks.
+		const noBicAccountId = crypto.randomUUID();
+		await db.insert(bankAccounts).values({
+			id: noBicAccountId,
+			accountId: 'a',
+			name: 'Zweitkonto',
+			holder: 'Anna Vermieter',
+			iban: 'DE93999999990000000001',
+			bic: null
+		});
+		const ctRes = await exportCreditTransferXml(db, 'a', {
+			bankAccountId: noBicAccountId,
+			executionDate: '2027-01-05',
+			items: [
+				{
+					creditorName: 'Max',
+					creditorIban: 'DE93999999990000000001',
+					creditorBic: 'COBADEFFXXX',
+					amountCents: 100,
+					purpose: 'p'
+				},
+				{
+					creditorName: 'Erika',
+					creditorIban: 'DE93999999990000000001',
+					amountCents: 200,
+					purpose: 'p2'
+				}
+			]
+		});
+		expect(ctRes.ok).toBe(true);
+		const ddRes = await exportDirectDebitXml(db, 'a', {
+			bankAccountId: noBicAccountId,
+			collectionDate: '2027-01-05',
+			creditorId: 'DE98ZZZ09999999999',
+			sequenceType: 'RCUR',
+			items: [
+				{
+					debtorName: 'Max',
+					debtorIban: 'DE93999999990000000001',
+					debtorBic: 'COBADEFFXXX',
+					amountCents: 100,
+					mandateId: 'M1',
+					mandateSignedDate: '2025-01-01',
+					purpose: 'p'
+				},
+				{
+					debtorName: 'Erika',
+					debtorIban: 'DE93999999990000000001',
+					amountCents: 200,
+					mandateId: 'M2',
+					mandateSignedDate: '2025-01-01',
+					purpose: 'p2'
+				}
+			]
+		});
+		expect(ddRes.ok).toBe(true);
+	});
 });
 
 describe('SEPA XML exports', () => {

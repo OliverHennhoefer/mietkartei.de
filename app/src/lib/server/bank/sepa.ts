@@ -86,6 +86,15 @@ function bicFor(iban: string): string {
 	return iban ? (bankOfIban(iban)?.bic ?? '') : '';
 }
 
+function tenantNameOf(tenants: Parameters<typeof leaseTenantName>[0]): string {
+	return leaseTenantName(tenants) || 'Mieter';
+}
+
+function ibanFields(ibanByLease: Map<string, string>, leaseId: string) {
+	const iban = ibanByLease.get(leaseId) ?? '';
+	return { formatted: iban ? formatIban(iban) : '', bic: bicFor(iban) };
+}
+
 function defaultMandateId(leaseId: string): string {
 	return `MK-${leaseId
 		.replace(/[^A-Za-z0-9]/g, '')
@@ -163,12 +172,12 @@ export async function loadSepaContext(
 		if (statementFilter && charge.referenceId !== statementFilter.id) continue;
 		const lease = leaseById.get(charge.leaseId);
 		if (!lease) continue;
-		const iban = ibanByLease.get(lease.id) ?? '';
+		const bank = ibanFields(ibanByLease, lease.id);
 		const statement = charge.referenceId ? statementById.get(charge.referenceId) : undefined;
 		const periodText = statement
 			? `${statement.periodStart.slice(0, 4)}`
 			: charge.period.slice(0, 7);
-		const recipientName = leaseTenantName(lease.tenants) || 'Mieter';
+		const recipientName = tenantNameOf(lease.tenants);
 		payouts.push({
 			key: `credit:${charge.id}`,
 			kind: 'statement_credit',
@@ -176,8 +185,8 @@ export async function loadSepaContext(
 			leaseId: lease.id,
 			label: leaseLabel(lease),
 			recipientName,
-			recipientIban: iban ? formatIban(iban) : '',
-			recipientBic: bicFor(iban),
+			recipientIban: bank.formatted,
+			recipientBic: bank.bic,
 			amountCents: Math.abs(amount),
 			date: charge.dueDate,
 			purpose: `BK-Guthaben ${periodText}, ${lease.unit.name}`
@@ -188,17 +197,16 @@ export async function loadSepaContext(
 		for (const settlement of settlements) {
 			const lease = leaseById.get(settlement.leaseId);
 			if (!lease) continue;
-			const iban = ibanByLease.get(lease.id) ?? '';
-			const recipientName = leaseTenantName(lease.tenants) || 'Mieter';
+			const bank = ibanFields(ibanByLease, lease.id);
 			payouts.push({
 				key: `deposit:${settlement.id}`,
 				kind: 'deposit_refund',
 				referenceId: settlement.id,
 				leaseId: lease.id,
 				label: leaseLabel(lease),
-				recipientName,
-				recipientIban: iban ? formatIban(iban) : '',
-				recipientBic: bicFor(iban),
+				recipientName: tenantNameOf(lease.tenants),
+				recipientIban: bank.formatted,
+				recipientBic: bank.bic,
 				amountCents: settlement.payout,
 				date: settlement.date,
 				purpose: `Kautionsrueckzahlung, ${lease.unit.name}`
@@ -210,13 +218,13 @@ export async function loadSepaContext(
 	const debits: SepaDirectDebitCandidate[] = leases
 		.filter((lease) => lease.active && total(lease.currentRent) > 0)
 		.map((lease) => {
-			const iban = ibanByLease.get(lease.id) ?? '';
+			const bank = ibanFields(ibanByLease, lease.id);
 			return {
 				leaseId: lease.id,
 				label: leaseLabel(lease),
-				debtorName: leaseTenantName(lease.tenants) || 'Mieter',
-				debtorIban: iban ? formatIban(iban) : '',
-				debtorBic: bicFor(iban),
+				debtorName: tenantNameOf(lease.tenants),
+				debtorIban: bank.formatted,
+				debtorBic: bank.bic,
 				amountCents: total(lease.currentRent),
 				mandateId: defaultMandateId(lease.id),
 				mandateSignedDate: lease.startDate,

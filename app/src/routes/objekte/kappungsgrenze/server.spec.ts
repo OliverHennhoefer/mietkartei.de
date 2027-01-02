@@ -15,6 +15,9 @@ describe('GET /objekte/kappungsgrenze', () => {
 		const empty = await GET(routeEvent(db, { url: '/objekte/kappungsgrenze?plz=123&ort=' }));
 		expect(await empty.json()).toEqual({ capping: null });
 
+		const missing = await GET(routeEvent(db, { url: '/objekte/kappungsgrenze' }));
+		expect(await missing.json()).toEqual({ capping: null });
+
 		expect(
 			await outcome(() =>
 				GET(routeEvent(db, { url: '/objekte/kappungsgrenze?plz=10115&ort=Berlin', user: null }))

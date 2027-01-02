@@ -78,4 +78,52 @@ describe('bank dossier', () => {
 		expect(dossier.kpis.totalFinancingVolume).toBe(18000000);
 		expect(dossier.kpis.estimatedRemainingDebt).toBeNull();
 	});
+
+	it('handles default today, null floorArea, unleased properties, tenantless leases, and refinanced loan chains', async () => {
+		const extra = await seedUnit(db, 'a');
+		await db.update(units).set({ floorArea: null }).where(eq(units.id, extra.unitId));
+		const bareLeaseUnit = await seedUnit(db, 'a');
+		await db.update(units).set({ floorArea: null }).where(eq(units.id, bareLeaseUnit.unitId));
+		await seedLease(db, 'a', bareLeaseUnit.unitId, {
+			tenantIds: [],
+			startDate: '2026-01-01',
+			baseRent: 50000,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0
+		});
+		const oldLoanId = crypto.randomUUID();
+		await db.insert(loans).values([
+			{
+				id: oldLoanId,
+				accountId: 'a',
+				propertyId: bareLeaseUnit.propertyId,
+				bank: 'Alte Bank',
+				principal: 10000000,
+				disbursementDate: '2020-01-01',
+				annualRate: 2.0,
+				payment: 50000,
+				fixedUntilDate: '2026-01-01',
+				leadMonths: 6
+			},
+			{
+				id: crypto.randomUUID(),
+				accountId: 'a',
+				propertyId: bareLeaseUnit.propertyId,
+				bank: 'Neue Bank',
+				principal: 9000000,
+				disbursementDate: '2026-01-01',
+				annualRate: 3.5,
+				payment: 60000,
+				fixedUntilDate: '2036-01-01',
+				leadMonths: 6,
+				replacesLoanId: oldLoanId
+			}
+		]);
+		const dossier = await loadBankDossier(db, 'a');
+		expect(dossier.properties.find((p) => p.id === extra.propertyId)?.annualBaseRent).toBe(0);
+		expect(dossier.rentRoll.some((r) => r.tenants === 'Mieter')).toBe(true);
+		expect(
+			dossier.loans.some((l) => l.status === 'refinanced' && l.remainingBalance === null)
+		).toBe(true);
+	});
 });

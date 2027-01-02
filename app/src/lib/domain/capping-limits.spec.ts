@@ -61,6 +61,9 @@ describe('lookupCappingLimit', () => {
 		expect(unknown.percent).toBe(20);
 		expect(unknown.expired).toBe(false);
 		expect(unknown.note).toContain('Landesverordnung');
+
+		expect(lookupCappingLimit(null).percent).toBe(20);
+		expect(lookupCappingLimit('   ').percent).toBe(20);
 	});
 
 	it('stores valid 8-digit keys and ISO dates in the dataset', () => {

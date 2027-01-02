@@ -230,7 +230,7 @@ export type TaxLine = {
 	label: string;
 	elsterSection?: string;
 	elsterField?: string;
-	elsterHint?: string;
+	elsterHint: string;
 	amount: number;
 	entries: TaxEntry[];
 };

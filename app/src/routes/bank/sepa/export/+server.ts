@@ -10,17 +10,21 @@ import {
 import { requireOwner } from '#lib/server/session.ts';
 import type { RequestHandler } from './$types';
 
-function amountCents(raw: FormDataEntryValue | null): number | null {
-	const parsed = parseCents(String(raw ?? ''));
+function formText(form: FormData, key: string, fallback = ''): string {
+	return String(form.get(key) ?? fallback).trim();
+}
+
+function amountCents(raw: string): number | null {
+	const parsed = parseCents(raw);
 	return parsed !== undefined && Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	const user = requireOwner(locals);
 	const form = await request.formData();
-	const kind = String(form.get('kind') ?? '');
-	const bankAccountId = String(form.get('bankAccountId') ?? '').trim();
-	const executionDate = String(form.get('executionDate') ?? '').trim();
+	const kind = formText(form, 'kind');
+	const bankAccountId = formText(form, 'bankAccountId');
+	const executionDate = formText(form, 'executionDate');
 	const batchBooking = form.get('batchBooking') !== 'false';
 
 	if (!bankAccountId) error(400, 'Bitte wähle eine Bankverbindung aus.');
@@ -31,11 +35,11 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 	if (kind === 'credit') {
 		const items = selected.map((key) => {
-			const creditorName = String(form.get(`name:${key}`) ?? '').trim();
-			const creditorIban = String(form.get(`iban:${key}`) ?? '').trim();
-			const creditorBic = String(form.get(`bic:${key}`) ?? '').trim() || null;
-			const amount = amountCents(form.get(`amount:${key}`));
-			const purpose = String(form.get(`purpose:${key}`) ?? '').trim();
+			const creditorName = formText(form, `name:${key}`);
+			const creditorIban = formText(form, `iban:${key}`);
+			const creditorBic = formText(form, `bic:${key}`) || null;
+			const amount = amountCents(formText(form, `amount:${key}`));
+			const purpose = formText(form, `purpose:${key}`);
 			if (!creditorName) error(400, 'Bitte gib für jede ausgewählte Zeile einen Empfänger an.');
 			if (!amount) error(400, `Ungültiger Betrag für „${creditorName}“.`);
 			return {
@@ -58,20 +62,20 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	}
 
 	if (kind === 'debit') {
-		const creditorId = String(form.get('creditorId') ?? '').trim();
-		const rawSeq = String(form.get('sequenceType') ?? 'RCUR').toUpperCase();
+		const creditorId = formText(form, 'creditorId');
+		const rawSeq = formText(form, 'sequenceType', 'RCUR').toUpperCase();
 		if (!sepaSequenceTypes.includes(rawSeq as SepaSequenceType)) {
 			error(400, 'Bitte wähle eine gültige Sequenzart (RCUR, FRST, OOFF, FNAL).');
 		}
 		const sequenceType = rawSeq as SepaSequenceType;
 		const items = selected.map((key) => {
-			const debtorName = String(form.get(`name:${key}`) ?? '').trim();
-			const debtorIban = String(form.get(`iban:${key}`) ?? '').trim();
-			const debtorBic = String(form.get(`bic:${key}`) ?? '').trim() || null;
-			const amount = amountCents(form.get(`amount:${key}`));
-			const mandateId = String(form.get(`mandateId:${key}`) ?? '').trim();
-			const mandateSignedDate = String(form.get(`mandateDate:${key}`) ?? '').trim();
-			const purpose = String(form.get(`purpose:${key}`) ?? '').trim();
+			const debtorName = formText(form, `name:${key}`);
+			const debtorIban = formText(form, `iban:${key}`);
+			const debtorBic = formText(form, `bic:${key}`) || null;
+			const amount = amountCents(formText(form, `amount:${key}`));
+			const mandateId = formText(form, `mandateId:${key}`);
+			const mandateSignedDate = formText(form, `mandateDate:${key}`);
+			const purpose = formText(form, `purpose:${key}`);
 			if (!debtorName) error(400, 'Bitte gib für jeden Mietvertrag einen Zahlungspflichtigen an.');
 			if (!amount) error(400, `Ungültiger Betrag für „${debtorName}“.`);
 			if (!isIsoDate(mandateSignedDate)) {

@@ -482,7 +482,7 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 					line.label,
 					csvText(entry.label),
 					formatCentsPlain(entry.amount),
-					line.elsterHint ?? ''
+					line.elsterHint
 				]);
 			}
 		}
@@ -592,7 +592,7 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 					csvText(line.label),
 					position,
 					formatCentsPlain(line.amount),
-					line.elsterHint ?? ''
+					line.elsterHint
 				]);
 			rows.push([
 				'Einnahmen',
@@ -609,7 +609,7 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 					csvText(line.label),
 					position,
 					formatCentsPlain(line.amount),
-					line.elsterHint ?? ''
+					line.elsterHint
 				]);
 			rows.push([
 				'Werbungskosten',
@@ -653,8 +653,8 @@ export function csvResponse(text: string, filename: string): Response {
 	});
 }
 
-type ReportLine = Pick<TaxLine, 'line' | 'label' | 'amount'> &
-	Partial<Pick<TaxLine, 'entries' | 'elsterHint'>>;
+type ReportLine = Pick<TaxLine, 'line' | 'label' | 'amount' | 'elsterHint'> &
+	Partial<Pick<TaxLine, 'entries'>>;
 
 function lineTable(title: string, list: ReportLine[], totalLabel: string, total: number): PdfTable {
 	return {
@@ -668,7 +668,7 @@ function lineTable(title: string, list: ReportLine[], totalLabel: string, total:
 			String(line.line),
 			[
 				line.label,
-				...(line.elsterHint ? [line.elsterHint] : []),
+				line.elsterHint,
 				...(line.entries && (line.entries.length > 1 || line.entries[0]?.label !== line.label)
 					? line.entries.map((entry) => `${entry.label}: ${formatCents(entry.amount)}`)
 					: [])
