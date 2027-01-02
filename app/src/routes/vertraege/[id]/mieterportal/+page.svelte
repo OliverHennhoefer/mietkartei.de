@@ -171,31 +171,12 @@
 	{/if}
 </div>
 
-{#if form && 'notified' in form && form.notified}
-	<Alert tone="success">
-		<p>Die Mieterseite wurde per E-Mail über die Aktualisierung informiert.</p>
-	</Alert>
-{:else if form && 'notifyFailed' in form && form.notifyFailed}
-	<Alert tone="warning">
-		<p>
-			Die Änderung wurde gespeichert, aber die E-Mail-Benachrichtigung konnte nicht gesendet werden.
-		</p>
-	</Alert>
-{:else if form && 'notifySkipped' in form && form.notifySkipped}
-	<Alert tone="warning">
-		<p>
-			Die Änderung wurde gespeichert. Eine E-Mail konnte nicht gesendet werden (kein aktiver Link,
-			keine E-Mail-Adresse oder kein Versandweg).
-		</p>
-	</Alert>
-{/if}
-
 {#if data.statements.length}
 	<Statements
 		statements={data.statements}
 		expired={!!expiryNotice}
 		{viewer}
-		canNotifyTenant={data.canNotifyTenant}
+		notifyEmail={data.notifyEmail}
 		{form}
 		{statementQuery}
 	/>
@@ -295,31 +276,62 @@
 	</p>
 	<ul class="plain">
 		{#each data.documents as document (document.id)}
-			<li>
+			<li class="doc-item">
 				<form method="POST" action="?/share" use:enhance class="share-form">
 					<input type="hidden" name="documentId" value={document.id} />
 					<input type="hidden" name="shared" value={document.shared ? '0' : '1'} />
-					<button
-						type="submit"
-						class="secondary small"
-						disabled={viewer}
-						aria-pressed={document.shared ? 'true' : 'false'}
-						aria-label="{document.name} im Mieterportal zeigen"
-						>{document.shared ? '✓' : '○'}</button
-					>
-					<span>{document.name}</span>
-					<span class="muted small"
-						>{formatDate(dayOf(document.createdAt))}{document.fromTenant
-							? ' · vom Mieter'
-							: ''}</span
-					>
-					{#if !document.shared && !viewer && data.canNotifyTenant && !expiryNotice}
-						<label class="notify small">
-							<input type="checkbox" name="notifyTenant" value="1" />
-							Mieter per E-Mail über neue Freigabe informieren
-						</label>
-					{/if}
+					<div class="doc-meta">
+						<span>{document.name}</span>
+						<span class="muted small"
+							>{formatDate(dayOf(document.createdAt))}{document.fromTenant
+								? ' · vom Mieter'
+								: ''}</span
+						>
+					</div>
+					<div class="share-controls">
+						{#if !document.shared && !viewer && data.notifyEmail && !expiryNotice}
+							<label class="inline notify small">
+								<input type="checkbox" name="notifyTenant" value="1" />
+								<span>Mieter per E-Mail über neue Freigabe informieren ({data.notifyEmail})</span>
+							</label>
+						{/if}
+						<button
+							type="submit"
+							class="secondary small"
+							disabled={viewer}
+							aria-pressed={document.shared ? 'true' : 'false'}
+							aria-label="{document.name} im Mieterportal zeigen"
+							>{document.shared ? '✓' : '○'}</button
+						>
+					</div>
 				</form>
+				{#if form && 'documentId' in form && form.documentId === document.id}
+					{#if 'notified' in form && form.notified}
+						<div class="inline-feedback">
+							<Alert tone="success">
+								<p>Die Mieterseite wurde per E-Mail über die Freigabe informiert.</p>
+							</Alert>
+						</div>
+					{:else if 'notifyFailed' in form && form.notifyFailed}
+						<div class="inline-feedback">
+							<Alert tone="danger">
+								<p>
+									Die Freigabe wurde gespeichert, aber die E-Mail-Benachrichtigung konnte nicht
+									gesendet werden.
+								</p>
+							</Alert>
+						</div>
+					{:else if 'notifySkipped' in form && form.notifySkipped}
+						<div class="inline-feedback">
+							<Alert tone="warning">
+								<p>
+									Die Freigabe wurde gespeichert. Eine E-Mail konnte nicht gesendet werden (kein
+									aktiver Link, keine E-Mail-Adresse oder kein Versandweg).
+								</p>
+							</Alert>
+						</div>
+					{/if}
+				{/if}
 			</li>
 		{/each}
 	</ul>
@@ -362,17 +374,43 @@
 		gap: 0.5rem;
 		padding: 0.35rem 0;
 	}
+	.plain li.doc-item {
+		display: block;
+		padding: 0.5rem 0;
+		border-top: 1px solid var(--color-border);
+	}
 	.share-form {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+	}
+	.doc-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.25rem 0.5rem;
+	}
+	.share-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.5rem 0.75rem;
 	}
 	.notify {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
+		align-items: flex-start;
+		min-height: 2.75rem;
+		padding-block: 0.35rem;
 		cursor: pointer;
+	}
+	.notify input {
+		flex: none;
+		margin-top: 0.15rem;
+	}
+	.inline-feedback :global(.alert) {
+		margin: 0.5rem 0 0;
 	}
 	.actions {
 		display: flex;

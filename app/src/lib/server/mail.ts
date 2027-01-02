@@ -1,4 +1,4 @@
-import { MAIL_API_KEY, MAIL_FROM, MAIL_TRANSPORT } from '$app/env/private';
+import { DEMO, MAIL_API_KEY, MAIL_FROM, MAIL_TRANSPORT } from '$app/env/private';
 import type { Database } from './db';
 import { outbox } from './db/schema';
 
@@ -14,8 +14,9 @@ export type Mail = {
 	replyTo?: string;
 };
 
-/** Whether outgoing mail is configured for delivery (Resend with API key, or outbox). */
+/** Whether outgoing mail is configured for delivery (Resend with API key, or outbox; off in demo). */
 export function mailConfigured(): boolean {
+	if (DEMO) return false;
 	return MAIL_TRANSPORT === 'outbox' || (MAIL_TRANSPORT === 'resend' && Boolean(MAIL_API_KEY));
 }
 

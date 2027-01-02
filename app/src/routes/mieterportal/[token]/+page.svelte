@@ -42,12 +42,21 @@
 
 	let selectedCategory = $derived(damageValues.category ?? '');
 	let selectedUrgency = $derived(damageValues.urgency || 'normal');
-	const checkedDefaults = $derived(new Set((damageValues.checks ?? '').split(',').filter(Boolean)));
+	let checkedTriage = $derived((damageValues.checks ?? '').split(',').filter(Boolean));
 	const activeCategory = $derived(
 		selectedCategory && selectedCategory in damageCategoryById
 			? damageCategoryById[selectedCategory as DamageCategory]
 			: undefined
 	);
+	const showEmergencyAlert = $derived(
+		selectedUrgency === 'emergency' ||
+			(selectedCategory === 'water' && checkedTriage.includes('active_leak'))
+	);
+	function toggleCheck(id: string, checked: boolean) {
+		checkedTriage = checked
+			? [...new Set([...checkedTriage, id])]
+			: checkedTriage.filter((item) => item !== id);
+	}
 
 	// All photos go in one request, which the server accepts up to 12 MB; checked here so that a
 	// tenant sees a message instead of an error page. The server checks the same budget.
@@ -253,10 +262,16 @@
 			class="card"
 			enctype="multipart/form-data"
 			use:enhance={() =>
-				({ update }) =>
-					update({ reset: true })}
+				async ({ result, update }) => {
+					await update({ reset: true });
+					if (result.type === 'success') {
+						selectedCategory = '';
+						selectedUrgency = 'normal';
+						checkedTriage = [];
+					}
+				}}
 		>
-			<Field label="Schadenskategorie (optional)" error={damageErrors?.category}>
+			<Field label="Schadenskategorie (freiwillig)" error={damageErrors?.category}>
 				<select name="category" bind:value={selectedCategory}>
 					<option value="">Bitte wählen</option>
 					{#each damageCategoryDefinitions as category (category.id)}
@@ -271,9 +286,9 @@
 					{/each}
 				</select>
 			</Field>
-			{#if selectedUrgency === 'emergency'}
+			{#if showEmergencyAlert}
 				<div class="form-wide">
-					<Alert tone="warning">
+					<Alert tone="danger">
 						<p>
 							Bitte rufen Sie bei einem akuten Notfall (z. B. Wasserrohrbruch, Gasgeruch oder
 							Stromausfall) sofort den Vermieter oder den Notdienst an.
@@ -283,17 +298,16 @@
 			{/if}
 			{#if activeCategory}
 				<fieldset class="triage form-wide">
-					<legend>Vorab-Check: {activeCategory.label}</legend>
-					<p class="muted small">
-						Kurze Prüfung vorab hilft bei der schnelleren Einschätzung (freiwillig):
-					</p>
+					<legend>Vorab-Check: {activeCategory.label} (freiwillig)</legend>
+					<p class="muted small">Kurze Prüfung vorab hilft bei der schnelleren Einschätzung:</p>
 					{#each activeCategory.checks as check (check.id)}
-						<label class="triage-item">
+						<label class="inline triage-item">
 							<input
 								type="checkbox"
 								name="checks"
 								value={check.id}
-								checked={checkedDefaults.has(check.id)}
+								checked={checkedTriage.includes(check.id)}
+								onchange={(event) => toggleCheck(check.id, event.currentTarget.checked)}
 							/>
 							<span>{check.label}</span>
 						</label>
@@ -306,9 +320,9 @@
 			<noscript class="form-wide">
 				{#each damageCategoryDefinitions as category (category.id)}
 					<fieldset class="triage">
-						<legend>Vorab-Check: {category.label} (optional)</legend>
+						<legend>Vorab-Check: {category.label} (freiwillig)</legend>
 						{#each category.checks as check (check.id)}
-							<label class="triage-item">
+							<label class="inline triage-item">
 								<input type="checkbox" name="checks" value={check.id} />
 								<span>{check.label}</span>
 							</label>
@@ -413,11 +427,14 @@
 		padding: 0 0.35rem;
 	}
 	.triage-item {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		margin: 0.35rem 0;
+		align-items: flex-start;
+		min-height: 2.75rem;
+		padding-block: 0.35rem;
 		cursor: pointer;
+	}
+	.triage-item input {
+		flex: none;
+		margin-top: 0.15rem;
 	}
 	.triage-hint {
 		margin: 0.5rem 0 0;

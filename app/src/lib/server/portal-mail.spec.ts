@@ -96,7 +96,35 @@ describe('portal mail helpers', () => {
 					salutation: null,
 					firstName: 'C',
 					lastName: 'Three',
+					email: 'not-an-email',
+					isContact: true,
+					isMainTenant: true
+				},
+				{
+					salutation: null,
+					firstName: 'D',
+					lastName: 'Four',
 					email: '   ',
+					isContact: false,
+					isMainTenant: true
+				},
+				{
+					salutation: null,
+					firstName: 'E',
+					lastName: 'Five',
+					email: 'valid@example.org',
+					isContact: false,
+					isMainTenant: true
+				}
+			])
+		).toBe('valid@example.org');
+		expect(
+			portalTenantEmail([
+				{
+					salutation: null,
+					firstName: 'F',
+					lastName: 'Six',
+					email: 'bad@localhost',
 					isContact: true,
 					isMainTenant: true
 				}

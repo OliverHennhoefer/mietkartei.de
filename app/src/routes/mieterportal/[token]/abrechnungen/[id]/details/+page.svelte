@@ -41,7 +41,10 @@
 			try {
 				await update();
 				// The confirmation redirects to this same page, so SvelteKit keeps the form.
-				if (result.type === 'redirect') formElement.reset();
+				if (result.type === 'redirect') {
+					formElement.reset();
+					formElement.closest('details')?.removeAttribute('open');
+				}
 			} finally {
 				sending = false;
 			}
@@ -208,17 +211,21 @@
 							<p class="message">{msg.body}</p>
 						</div>
 					{/each}
-					{#if data.sentFollowUp === entry.id}
+					{#if data.sentFollowUp === entry.id && followUpInquiryId !== entry.id}
 						<Alert tone="success">
 							<p>Ihre Nachricht wurde diesem Verlauf hinzugefügt.</p>
 						</Alert>
 					{/if}
 					{#if entry.canFollowUp}
 						<details class="followup" open={followUpInquiryId === entry.id ? true : undefined}>
-							<summary class="small">Rückfrage oder Antwort ergänzen</summary>
+							<summary id="followup-heading-{entry.id}" class="small"
+								>Rückfrage oder Antwort ergänzen</summary
+							>
 							<form
 								method="POST"
 								action="{base}/details#anliegen-{entry.id}"
+								class="stack"
+								aria-labelledby="followup-heading-{entry.id}"
 								{@attach enhance(send)}
 							>
 								<input type="hidden" name="inquiryId" value={entry.id} />

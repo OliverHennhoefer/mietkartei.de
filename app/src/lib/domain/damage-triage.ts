@@ -11,7 +11,7 @@ export const damageCategories = [
 ] as const;
 export type DamageCategory = (typeof damageCategories)[number];
 
-export const damageUrgencies = ['emergency', 'urgent', 'normal'] as const;
+export const damageUrgencies = ['normal', 'urgent', 'emergency'] as const;
 export type DamageUrgency = (typeof damageUrgencies)[number];
 
 export type DamageCheck = {
@@ -31,9 +31,9 @@ export const damageCategoryDefinitions: readonly DamageCategoryDefinition[] = [
 		id: 'heating',
 		label: 'Heizung & Warmwasser',
 		checks: [
-			{ id: 'thermostat', label: 'Thermostat voll aufgedreht?' },
-			{ id: 'bled', label: 'Heizkörper entlüftet?' },
-			{ id: 'all_radiators', label: 'Betrifft es alle Heizkörper?' }
+			{ id: 'thermostat', label: 'Thermostat vollständig aufgedreht' },
+			{ id: 'bled', label: 'Heizkörper entlüftet' },
+			{ id: 'all_radiators', label: 'Alle Heizkörper sind betroffen' }
 		],
 		emergencyHint:
 			'Bei vollständigem Heizungsausfall im Winter oder Gasgeruch rufen Sie bitte sofort den Vermieter oder den Notdienst an.'
@@ -42,9 +42,9 @@ export const damageCategoryDefinitions: readonly DamageCategoryDefinition[] = [
 		id: 'water',
 		label: 'Wasser & Abfluss',
 		checks: [
-			{ id: 'shutoff_reachable', label: 'Eckventil / Absperrhahn erreichbar?' },
-			{ id: 'active_leak', label: 'Läuft aktiv Wasser aus?' },
-			{ id: 'siphon_checked', label: 'Abfluss / Siphon auf sichtbare Verstopfung geprüft?' }
+			{ id: 'shutoff_reachable', label: 'Eckventil / Absperrhahn ist erreichbar' },
+			{ id: 'active_leak', label: 'Es läuft aktiv Wasser aus' },
+			{ id: 'siphon_checked', label: 'Abfluss / Siphon auf sichtbare Verstopfung geprüft' }
 		],
 		emergencyHint:
 			'Bei aktiv austretendem Wasser schließen Sie bitte nach Möglichkeit den Absperrhahn und rufen Sie sofort an.'
@@ -55,10 +55,10 @@ export const damageCategoryDefinitions: readonly DamageCategoryDefinition[] = [
 		checks: [
 			{
 				id: 'rcd_checked',
-				label: 'FI-Schutzschalter und Sicherung im Sicherungskasten geprüft?'
+				label: 'FI-Schutzschalter und Sicherung im Sicherungskasten geprüft'
 			},
-			{ id: 'appliance_unplugged', label: 'Defekte Geräte probeweise ausgesteckt?' },
-			{ id: 'neighbors_affected', label: 'Sind auch andere Räume oder Nachbarn betroffen?' }
+			{ id: 'appliance_unplugged', label: 'Defekte Geräte probeweise ausgesteckt' },
+			{ id: 'neighbors_affected', label: 'Andere Räume oder Nachbarn sind ebenfalls betroffen' }
 		],
 		emergencyHint:
 			'Bei Brandgeruch, Funken oder komplettem Stromausfall schalten Sie die Sicherung aus und rufen Sie den Notdienst an.'
@@ -67,8 +67,8 @@ export const damageCategoryDefinitions: readonly DamageCategoryDefinition[] = [
 		id: 'windows_doors',
 		label: 'Fenster, Türen & Schloss',
 		checks: [
-			{ id: 'lock_obstruction', label: 'Griff, Dichtung oder Schließblech auf Blockade geprüft?' },
-			{ id: 'can_close', label: 'Lässt sich das Fenster bzw. die Tür noch sicher schließen?' }
+			{ id: 'lock_obstruction', label: 'Griff, Dichtung oder Schließblech auf Blockade geprüft' },
+			{ id: 'can_close', label: 'Fenster bzw. Tür lässt sich noch sicher schließen' }
 		],
 		emergencyHint:
 			'Wenn sich die Wohnung nicht mehr abschließen lässt, informieren Sie bitte umgehend den Vermieter.'
@@ -77,20 +77,20 @@ export const damageCategoryDefinitions: readonly DamageCategoryDefinition[] = [
 		id: 'moisture_mold',
 		label: 'Feuchtigkeit & Schimmel',
 		checks: [
-			{ id: 'ventilation', label: 'Stoßlüften und Heizen im Raum bereits verstärkt?' },
+			{ id: 'ventilation', label: 'Stoßlüften und Heizen im Raum bereits verstärkt' },
 			{
 				id: 'source_visible',
-				label: 'Feuchte Stelle, Tropfwasser oder Wasserfleck sichtbar?'
+				label: 'Feuchte Stelle, Tropfwasser oder Wasserfleck sichtbar'
 			},
-			{ id: 'size_noted', label: 'Ungefähre Größe und Lage in der Beschreibung vermerkt?' }
+			{ id: 'size_noted', label: 'Ungefähre Größe und Lage in der Beschreibung vermerkt' }
 		]
 	},
 	{
 		id: 'appliances_other',
 		label: 'Geräte & Sonstiges',
 		checks: [
-			{ id: 'supply_checked', label: 'Strom- bzw. Wasseranschluss des Geräts geprüft?' },
-			{ id: 'error_code', label: 'Fehlercode oder Typenschild in der Beschreibung vermerkt?' }
+			{ id: 'supply_checked', label: 'Strom- bzw. Wasseranschluss des Geräts geprüft' },
+			{ id: 'error_code', label: 'Fehlercode oder Typenschild in der Beschreibung vermerkt' }
 		]
 	}
 ];
@@ -102,9 +102,9 @@ export const damageCategoryById: Record<DamageCategory, DamageCategoryDefinition
 	>;
 
 export const damageUrgencyLabels: Record<DamageUrgency, string> = {
-	emergency: 'Notfall / sofort',
+	normal: 'Normal',
 	urgent: 'Dringend',
-	normal: 'Normal'
+	emergency: 'Notfall / sofort'
 };
 
 /** Keeps only valid, deduplicated check IDs that belong to the chosen damage category. */
@@ -117,7 +117,7 @@ export function filterCategoryChecks(
 	return [...new Set(rawChecks.filter((id) => allowed.has(id)))];
 }
 
-/** Formats category, urgency, and self-triage check results for inclusion in the task note. */
+/** Formats category, urgency, and checked self-triage items for inclusion in the task note. */
 export function formatDamageTriage(triage: {
 	category?: DamageCategory | null;
 	urgency?: DamageUrgency | null;
@@ -136,7 +136,7 @@ export function formatDamageTriage(triage: {
 		if (definition.checks.length > 0 && checked.size > 0) {
 			lines.push('Vorab-Check:');
 			for (const check of definition.checks) {
-				lines.push(`- [${checked.has(check.id) ? 'x' : ' '}] ${check.label}`);
+				if (checked.has(check.id)) lines.push(`- ${check.label}`);
 			}
 		}
 	}

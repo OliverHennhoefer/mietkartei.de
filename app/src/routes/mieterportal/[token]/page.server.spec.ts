@@ -182,9 +182,9 @@ describe('/mieterportal/[token]', () => {
 		const [task] = await db.select({ note: tasks.note }).from(tasks);
 		expect(task.note).toContain('Kategorie: Heizung & Warmwasser');
 		expect(task.note).toContain('Dringlichkeit: Dringend');
-		expect(task.note).toContain('- [x] Thermostat voll aufgedreht?');
-		expect(task.note).toContain('- [ ] Heizkörper entlüftet?');
-		expect(task.note).toContain('- [x] Betrifft es alle Heizkörper?');
+		expect(task.note).toContain('- Thermostat vollständig aufgedreht');
+		expect(task.note).not.toContain('Heizkörper entlüftet');
+		expect(task.note).toContain('- Alle Heizkörper sind betroffen');
 		expect(task.note).not.toContain('FI-Schutzschalter');
 
 		expect(

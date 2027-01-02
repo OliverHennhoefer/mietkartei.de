@@ -33,12 +33,16 @@ import { load as guestPortal } from '../../../mieterportal/[token]/+page.server'
 import { actions, load } from './+page.server';
 
 const mailEnv = vi.hoisted(() => ({
+	DEMO: false,
 	MAIL_TRANSPORT: 'outbox' as 'outbox' | 'resend' | 'console',
 	MAIL_API_KEY: 're_unit',
 	MAIL_FROM: 'mietkartei <noreply@mietkartei.de>'
 }));
 vi.mock('$app/env/private', async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
+	get DEMO() {
+		return mailEnv.DEMO;
+	},
 	get MAIL_TRANSPORT() {
 		return mailEnv.MAIL_TRANSPORT;
 	},
@@ -63,6 +67,7 @@ let meterId: string;
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date('2026-11-27T10:00:00Z'));
+	mailEnv.DEMO = false;
 	mailEnv.MAIL_TRANSPORT = 'outbox';
 	mailEnv.MAIL_API_KEY = 're_unit';
 	storage.current = memoryStorage();
@@ -282,14 +287,27 @@ describe('/vertraege/[id]/mieterportal', () => {
 			);
 
 		// No active portal link yet -> canNotifyTenant is false.
-		expect(await runMail(load)).toMatchObject({ data: { canNotifyTenant: false } });
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: false, notifyEmail: null }
+		});
 		const linkRes = (await runMail(actions.link)) as { data: { linkUrl: string } };
 		const token = linkRes.data.linkUrl.split('/').pop()!;
-		expect(await runMail(load)).toMatchObject({ data: { canNotifyTenant: true } });
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: true, notifyEmail: 'max@example.org' }
+		});
+
+		// Demo mode disables notification toggles even with outbox transport.
+		mailEnv.DEMO = true;
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: false, notifyEmail: null }
+		});
+		mailEnv.DEMO = false;
 
 		// Console transport -> canNotifyTenant is false.
 		mailEnv.MAIL_TRANSPORT = 'console';
-		expect(await runMail(load)).toMatchObject({ data: { canNotifyTenant: false } });
+		expect(await runMail(load)).toMatchObject({
+			data: { canNotifyTenant: false, notifyEmail: null }
+		});
 		mailEnv.MAIL_TRANSPORT = 'outbox';
 
 		// Sharing a document with notifyTenant unchecked sends nothing.
@@ -305,11 +323,14 @@ describe('/vertraege/[id]/mieterportal', () => {
 		});
 		expect(await db.select().from(outbox)).toEqual([]);
 
-		// Sharing with notifyTenant=1 sends a privacy-preserving alert.
+		// Sharing with notifyTenant=1 sends a privacy-preserving alert, and repeating does not resend.
 		await runMail(actions.share, { form: { documentId: doc.id, shared: '0' } });
 		expect(
 			await runMail(actions.share, { form: { documentId: doc.id, shared: '1', notifyTenant: '1' } })
-		).toEqual({ data: { shared: true, notified: true } });
+		).toEqual({ data: { shared: true, documentId: doc.id, notified: true } });
+		expect(
+			await runMail(actions.share, { form: { documentId: doc.id, shared: '1', notifyTenant: '1' } })
+		).toEqual({ data: { shared: true } });
 
 		// Statement receipt and reply opt-in alerts.
 		const itemId = await seedCostItem(db, 'a', propertyId);
@@ -334,6 +355,12 @@ describe('/vertraege/[id]/mieterportal', () => {
 				form: { resultId: result.id, documentId: receiptDoc.id, shared: '1', notifyTenant: '1' }
 			})
 		).toEqual({ data: { receipt: receiptDoc.id, resultId: result.id, notified: true } });
+		// Repeating the receipt share must not send a duplicate email.
+		expect(
+			await runMail(actions.receipt, {
+				form: { resultId: result.id, documentId: receiptDoc.id, shared: '1', notifyTenant: '1' }
+			})
+		).toEqual({ data: { receipt: receiptDoc.id, resultId: result.id } });
 
 		const inquiryId = crypto.randomUUID();
 		await db.insert(statementInquiries).values({
@@ -373,7 +400,7 @@ describe('/vertraege/[id]/mieterportal', () => {
 			await runMail(actions.share, {
 				form: { documentId: doc2.id, shared: '1', notifyTenant: '1' }
 			})
-		).toEqual({ data: { shared: true, notifySkipped: true } });
+		).toEqual({ data: { shared: true, documentId: doc2.id, notifySkipped: true } });
 
 		// notifyFailed when Resend rejects the request.
 		mailEnv.MAIL_TRANSPORT = 'resend';
@@ -391,7 +418,7 @@ describe('/vertraege/[id]/mieterportal', () => {
 			await runMail(actions.share, {
 				form: { documentId: doc3.id, shared: '1', notifyTenant: '1' }
 			})
-		).toEqual({ data: { shared: true, notifyFailed: true } });
+		).toEqual({ data: { shared: true, documentId: doc3.id, notifyFailed: true } });
 		vi.unstubAllGlobals();
 	});
 });

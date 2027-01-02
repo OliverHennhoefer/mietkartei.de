@@ -40,6 +40,17 @@ export const actions: Actions = {
 			}
 			const result = await submitInquiryFollowUp(locals.db, access, params.id, parsed.data);
 			if (result === 'missing') error(404, 'Dieses Anliegen ist nicht verfügbar.');
+			if (result === 'too-many') {
+				return fail(429, {
+					followUp: true as const,
+					inquiryId: parsed.data.inquiryId,
+					errors: {
+						message:
+							'Es sind bereits viele Anliegen offen. Bitte wenden Sie sich direkt an den Vermieter.'
+					},
+					values: parsed.data
+				});
+			}
 			if (result === 'thread-full') {
 				return fail(429, {
 					followUp: true as const,

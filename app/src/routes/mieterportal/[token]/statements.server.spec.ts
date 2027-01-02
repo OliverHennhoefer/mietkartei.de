@@ -237,7 +237,9 @@ describe('delivered statements in the tenant portal', () => {
 			expect(await guest(receipt, undefined, params)).toMatchObject({ error: 404 });
 		}
 		expect(await listPortalStatements(db, 'b', leaseId)).toEqual([]);
-		expect(await setReceiptShared(db, contextB, leaseId, resultId, documentId, true)).toBe(false);
+		expect(await setReceiptShared(db, contextB, leaseId, resultId, documentId, true)).toBe(
+			'missing'
+		);
 		expect(await db.select().from(statementInquiries)).toEqual([]);
 	});
 
@@ -337,10 +339,13 @@ describe('delivered statements in the tenant portal', () => {
 		])
 			expect(hidden).not.toContain(text);
 		for (const id of [privateFile, assigned]) {
-			expect(await setReceiptShared(db, contextA, leaseId, resultId, id, true)).toBe(false);
+			expect(await setReceiptShared(db, contextA, leaseId, resultId, id, true)).toBe('missing');
 		}
 		expect(await guest(receipt)).toMatchObject({ error: 404 });
 		expect(await release()).toEqual({ data: { receipt: documentId, resultId } });
+		expect(await setReceiptShared(db, contextA, leaseId, resultId, documentId, true)).toBe(
+			'unchanged'
+		);
 		await release();
 		expect(await db.select().from(statementReceiptShares)).toHaveLength(1);
 		expect(await guest(receipt, undefined, { documentId: second })).toMatchObject({ error: 404 });
@@ -723,5 +728,71 @@ describe('delivered statements in the tenant portal', () => {
 		expect(
 			await guest(actions.default, { inquiryId: entry.id, reporter: 'Lena', message: 'Zu viel' })
 		).toMatchObject({ fail: 429, data: { followUp: true, inquiryId: entry.id } });
+
+		// Reopening an answered inquiry respects MAX_OPEN_INQUIRIES.
+		const answeredId = crypto.randomUUID();
+		await db.insert(statementInquiries).values({
+			id: answeredId,
+			accountId: 'a',
+			resultId,
+			itemId,
+			kind: 'question',
+			reporter: 'Max',
+			message: 'Beantwortet',
+			reply: 'Erledigt',
+			repliedAt: new Date('2026-04-01T09:00:00Z')
+		});
+		for (let i = 0; i < MAX_OPEN_INQUIRIES; i++) {
+			await db.insert(statementInquiries).values({
+				accountId: 'a',
+				resultId,
+				itemId,
+				kind: 'question',
+				reporter: 'Lena',
+				message: `Offen ${i}`
+			});
+		}
+		expect(
+			await guest(actions.default, {
+				inquiryId: answeredId,
+				reporter: 'Max',
+				message: 'Noch eine Nachfrage'
+			})
+		).toMatchObject({
+			fail: 429,
+			data: {
+				followUp: true,
+				inquiryId: answeredId,
+				errors: { message: expect.stringContaining('viele Anliegen') }
+			}
+		});
+		expect(
+			await db
+				.select()
+				.from(statementInquiryMessages)
+				.where(eq(statementInquiryMessages.inquiryId, answeredId))
+		).toEqual([]);
+	});
+
+	it('writes message, audit row and inquiry update atomically once per open turn', async () => {
+		await deliver();
+		await guest(actions.default, inquiry('question'));
+		const [entry] = await db.select().from(statementInquiries);
+		const [first, second] = await Promise.all([
+			owner(landlord.reply, { inquiryId: entry.id, reply: 'Erste Antwort.' }),
+			owner(landlord.reply, { inquiryId: entry.id, reply: 'Zweite Antwort.' })
+		]);
+		expect([first, second].filter((res) => !('fail' in res))).toHaveLength(1);
+		expect([first, second].filter((res) => 'fail' in res)).toHaveLength(1);
+		expect(
+			await db
+				.select()
+				.from(statementInquiryMessages)
+				.where(eq(statementInquiryMessages.inquiryId, entry.id))
+		).toHaveLength(1);
+		const updates = (
+			await db.select().from(auditLog).where(eq(auditLog.entityId, entry.id))
+		).filter((row) => row.action === 'update');
+		expect(updates).toHaveLength(1);
 	});
 });

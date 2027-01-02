@@ -52,15 +52,14 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 		listPortalStatements(locals.db, accountId, lease.id)
 	]);
 	const window = portalWindow(lease.endDate);
+	const tenantEmail = portalTenantEmail(lease.tenants);
 	const canNotifyTenant =
-		mailConfigured() &&
-		Boolean(link) &&
-		!window.expiryNotice &&
-		Boolean(portalTenantEmail(lease.tenants));
+		mailConfigured() && Boolean(link) && !window.expiryNotice && Boolean(tenantEmail);
 	return {
 		link,
 		statements,
 		canNotifyTenant,
+		notifyEmail: canNotifyTenant ? tenantEmail : null,
 		...window,
 		documents: documents.map((document) => ({
 			id: document.id,
@@ -112,11 +111,16 @@ export const actions: Actions = {
 		if (!resultId || !documentId || (shared !== '0' && shared !== '1'))
 			error(400, 'Bitte wähle einen Beleg und eine Abrechnung.');
 		const context = auditContext(locals);
-		if (
-			!(await setReceiptShared(locals.db, context, params.id, resultId, documentId, shared === '1'))
-		)
-			error(404, 'Diesen Beleg gibt es in der Abrechnung nicht.');
-		if (shared === '1' && form.get('notifyTenant') === '1') {
+		const state = await setReceiptShared(
+			locals.db,
+			context,
+			params.id,
+			resultId,
+			documentId,
+			shared === '1'
+		);
+		if (state === 'missing') error(404, 'Diesen Beleg gibt es in der Abrechnung nicht.');
+		if (shared === '1' && state === 'changed' && form.get('notifyTenant') === '1') {
 			const outcome = await notifyTenantOfPortalUpdate(locals.db, context, params.id, 'receipt');
 			return { receipt: documentId, resultId, ...notifyMeta(outcome) };
 		}
@@ -140,12 +144,13 @@ export const actions: Actions = {
 		if (!documentId) error(400, 'Bitte gib an, welches Dokument gemeint ist.');
 		const shared = form.get('shared') === '1';
 		const context = auditContext(locals);
-		if (!(await setDocumentShared(locals.db, context, params.id, documentId, shared))) {
+		const state = await setDocumentShared(locals.db, context, params.id, documentId, shared);
+		if (state === 'missing') {
 			error(404, 'Dieses Dokument gibt es nicht.');
 		}
-		if (shared && form.get('notifyTenant') === '1') {
+		if (shared && state === 'changed' && form.get('notifyTenant') === '1') {
 			const outcome = await notifyTenantOfPortalUpdate(locals.db, context, params.id, 'document');
-			return { shared, ...notifyMeta(outcome) };
+			return { shared, documentId, ...notifyMeta(outcome) };
 		}
 		return { shared };
 	},

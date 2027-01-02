@@ -4,6 +4,7 @@ import { mailConfigured, sendMail, sendMailInBackground } from './mail';
 import { testDatabase } from './testing';
 
 const env = vi.hoisted(() => ({
+	DEMO: false,
 	MAIL_TRANSPORT: 'outbox' as 'outbox' | 'resend' | 'console',
 	MAIL_API_KEY: 're_unit',
 	MAIL_FROM: 'mietkartei <noreply@mietkartei.de>'
@@ -13,6 +14,7 @@ vi.mock('$app/env/private', () => env);
 const mail = { to: 'a@example.org', subject: 'Betreff', text: 'Hallo' };
 
 beforeEach(() => {
+	env.DEMO = false;
 	env.MAIL_TRANSPORT = 'outbox';
 	env.MAIL_API_KEY = 're_unit';
 });
@@ -23,9 +25,12 @@ afterEach(() => {
 });
 
 describe('mailConfigured', () => {
-	it('reports deliverable transports only', () => {
+	it('reports deliverable transports only and stays off in demo mode', () => {
 		env.MAIL_TRANSPORT = 'outbox';
 		expect(mailConfigured()).toBe(true);
+		env.DEMO = true;
+		expect(mailConfigured()).toBe(false);
+		env.DEMO = false;
 		env.MAIL_TRANSPORT = 'resend';
 		env.MAIL_API_KEY = 're_unit';
 		expect(mailConfigured()).toBe(true);

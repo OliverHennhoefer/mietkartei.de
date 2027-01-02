@@ -54,14 +54,16 @@ export function portalUpdateMail(to: string, kind: PortalUpdateKind): Mail {
 	});
 }
 
-/** First deliverable tenant email address for a lease, following contactOrder(). */
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** First valid deliverable tenant email address for a lease, following contactOrder(). */
 export function portalTenantEmail(
 	tenants: readonly (AddressedTenant & { email: string | null })[]
 ): string | null {
 	return (
 		contactOrder(tenants)
 			.map((tenant) => tenant.email?.trim() ?? '')
-			.find(Boolean) || null
+			.find((email) => email.length <= 254 && EMAIL_PATTERN.test(email)) ?? null
 	);
 }
 

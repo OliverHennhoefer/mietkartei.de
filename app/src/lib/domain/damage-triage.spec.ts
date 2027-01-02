@@ -19,13 +19,16 @@ describe('damage triage domain rules', () => {
 			'Geräte & Sonstiges'
 		]);
 		expect(damageUrgencies.map((urgency) => damageUrgencyLabels[urgency])).toEqual([
-			'Notfall / sofort',
+			'Normal',
 			'Dringend',
-			'Normal'
+			'Notfall / sofort'
 		]);
 		for (const definition of damageCategoryDefinitions) {
 			expect(damageCategoryById[definition.id]).toBe(definition);
 			expect(definition.checks.length).toBeGreaterThanOrEqual(2);
+			for (const check of definition.checks) {
+				expect(check.label).not.toContain('?');
+			}
 		}
 	});
 
@@ -48,9 +51,7 @@ describe('damage triage domain rules', () => {
 			'Kategorie: Strom & Sicherung',
 			'Dringlichkeit: Notfall / sofort',
 			'Vorab-Check:',
-			'- [x] FI-Schutzschalter und Sicherung im Sicherungskasten geprüft?',
-			'- [ ] Defekte Geräte probeweise ausgesteckt?',
-			'- [ ] Sind auch andere Räume oder Nachbarn betroffen?'
+			'- FI-Schutzschalter und Sicherung im Sicherungskasten geprüft'
 		]);
 		expect(formatDamageTriage({ category: 'water', checks: [] })).toEqual([
 			'Kategorie: Wasser & Abfluss'

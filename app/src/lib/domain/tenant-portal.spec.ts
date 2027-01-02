@@ -53,7 +53,7 @@ describe('tenant portal rules', () => {
 				checks: ['thermostat', 'all_radiators']
 			})
 		).toBe(
-			'Kategorie: Heizung & Warmwasser\nDringlichkeit: Dringend\nVorab-Check:\n- [x] Thermostat voll aufgedreht?\n- [ ] Heizkörper entlüftet?\n- [x] Betrifft es alle Heizkörper?\n\nHeizkörper bleibt kalt\n\nGemeldet über das Mieterportal von Lena am 27.11.2026, Rückruf unter 0170 111222.'
+			'Kategorie: Heizung & Warmwasser\nDringlichkeit: Dringend\nVorab-Check:\n- Thermostat vollständig aufgedreht\n- Alle Heizkörper sind betroffen\n\nHeizkörper bleibt kalt\n\nGemeldet über das Mieterportal von Lena am 27.11.2026, Rückruf unter 0170 111222.'
 		);
 	});
 

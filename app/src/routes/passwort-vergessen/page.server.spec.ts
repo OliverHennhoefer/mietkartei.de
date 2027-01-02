@@ -4,7 +4,7 @@ import { outbox, passwordResets } from '#lib/server/db/schema.ts';
 import { outcome, routeEvent, testDatabase } from '#lib/server/testing.ts';
 import { actions, load } from './+page.server';
 
-const env = vi.hoisted(() => ({ ORIGIN: '', MAIL_TRANSPORT: 'outbox' }));
+const env = vi.hoisted(() => ({ DEMO: false, ORIGIN: '', MAIL_TRANSPORT: 'outbox' }));
 vi.mock('$app/env/private', () => env);
 
 let db: Database;

@@ -9,6 +9,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	notExists,
 	sql
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
@@ -21,10 +22,11 @@ import {
 	portalLinkStatus
 } from '../domain/tenant-portal';
 import type { InquiryFollowUpInput, StatementInquiryInput } from '../forms/tenant-portal';
-import { auditEntry, type AuditContext } from './audit';
+import { actorName, auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { runBatch, selectInChunks } from './db/batch';
 import {
+	auditLog,
 	documents,
 	leases,
 	operatingCostStatements as statements,
@@ -429,23 +431,23 @@ export async function setReceiptShared(
 	resultId: string,
 	documentId: string,
 	shared: boolean
-) {
+): Promise<'changed' | 'unchanged' | 'missing'> {
 	const { accountId } = context;
 	const [result] = await deliveredResults(db, accountId, leaseId, resultId);
-	if (!result) return false;
+	if (!result) return 'missing';
 	const [file] = await db
 		.select(receiptFields)
 		.from(documents)
 		.where(and(receiptWhere(accountId), eq(documents.id, documentId)));
 	const costItemId = file && receiptLines(result, file)[0]?.receiptId;
-	if (!costItemId) return false;
+	if (!costItemId) return 'missing';
 	const where = and(
 		eq(shares.accountId, accountId),
 		eq(shares.resultId, resultId),
 		eq(shares.documentId, documentId)
 	);
 	const [existing] = await db.select({ id: shares.id }).from(shares).where(where);
-	if (Boolean(existing) === shared) return true;
+	if (Boolean(existing) === shared) return 'unchanged';
 	if (shared) await assertQuota(db, accountId, 'statementReceiptShares');
 	await runBatch(db, [
 		shared
@@ -460,7 +462,7 @@ export async function setReceiptShared(
 			`Beleg „${file.name}“ zur Abrechnung ${result.label} im Mieterportal ${shared ? 'freigegeben' : 'gesperrt'}`
 		)
 	]);
-	return true;
+	return 'changed';
 }
 
 export async function submitStatementInquiry(
@@ -513,7 +515,7 @@ export async function submitInquiryFollowUp(
 	{ accountId, lease }: PortalAccess,
 	resultId: string,
 	input: InquiryFollowUpInput
-): Promise<{ id: string } | 'missing' | 'thread-full'> {
+): Promise<{ id: string } | 'missing' | 'thread-full' | 'too-many'> {
 	const [result] = await deliveredResults(db, accountId, lease.id, resultId);
 	if (!result) return 'missing';
 	const [entry] = await db
@@ -532,6 +534,19 @@ export async function submitInquiryFollowUp(
 			)
 		);
 	if (!entry) return 'missing';
+	if (entry.repliedAt !== null) {
+		const [open] = await db
+			.select({ value: count() })
+			.from(inquiries)
+			.where(
+				and(
+					eq(inquiries.accountId, accountId),
+					eq(inquiries.resultId, resultId),
+					isNull(inquiries.repliedAt)
+				)
+			);
+		if (open.value >= MAX_OPEN_INQUIRIES) return 'too-many';
+	}
 	const [existingCount] = await db
 		.select({ value: count() })
 		.from(inquiryMessages)
@@ -544,17 +559,38 @@ export async function submitInquiryFollowUp(
 	await assertQuota(db, accountId, 'statementInquiryMessages', needsLegacyBackfill ? 2 : 1);
 	const now = new Date();
 	const id = crypto.randomUUID();
+	const legacyMessageId = crypto.randomUUID();
 	await runBatch(db, [
 		...(needsLegacyBackfill
 			? [
-					db.insert(inquiryMessages).values({
-						accountId,
-						inquiryId: entry.id,
-						sender: 'landlord',
-						authorName: 'Vermieter',
-						body: entry.reply!,
-						createdAt: entry.repliedAt!
-					})
+					// Guard backfill with NOT EXISTS so concurrent follow-ups never duplicate the legacy reply.
+					db.insert(inquiryMessages).select(
+						db
+							.select({
+								id: sql<string>`${legacyMessageId}`.as('id'),
+								accountId: inquiries.accountId,
+								inquiryId: inquiries.id,
+								sender: sql<InquiryMessageSender>`'landlord'`.as('sender'),
+								authorName: sql<string>`'Vermieter'`.as('author_name'),
+								body: sql<string>`${entry.reply!}`.as('body'),
+								createdAt: sql<Date>`${entry.repliedAt!.getTime()}`.as('created_at')
+							})
+							.from(inquiries)
+							.where(
+								and(
+									eq(inquiries.accountId, accountId),
+									eq(inquiries.id, entry.id),
+									isNotNull(inquiries.reply),
+									isNotNull(inquiries.repliedAt),
+									notExists(
+										db
+											.select({ one: sql`1` })
+											.from(inquiryMessages)
+											.where(eq(inquiryMessages.inquiryId, entry.id))
+									)
+								)
+							)
+					)
 				]
 			: []),
 		db.insert(inquiryMessages).values({
@@ -597,40 +633,57 @@ export async function replyToInquiry(
 		.from(results)
 		.innerJoin(statements, eq(statements.id, results.statementId))
 		.where(deliveredToLease(accountId, leaseId));
-	const now = new Date();
-	const [answered] = await db
-		.update(inquiries)
-		.set({ reply, repliedAt: now })
-		.where(
-			and(
-				eq(inquiries.accountId, accountId),
-				eq(inquiries.id, inquiryId),
-				inArray(inquiries.resultId, allowed),
-				isNull(inquiries.repliedAt)
-			)
-		)
-		.returning({ id: inquiries.id });
-	if (!answered) return false;
+	const canReply = and(
+		eq(inquiries.accountId, accountId),
+		eq(inquiries.id, inquiryId),
+		inArray(inquiries.resultId, allowed),
+		isNull(inquiries.repliedAt)
+	);
+	await assertQuota(db, accountId, 'statementInquiryMessages');
 	const authorName = await landlordAuthorName(db, context.userId);
+	const now = new Date();
+	const nowMs = now.getTime();
+	const messageId = crypto.randomUUID();
+	const auditId = crypto.randomUUID();
+	const summary = 'Anliegen zur Abrechnung im Mieterportal beantwortet';
 	await runBatch(db, [
-		db.insert(inquiryMessages).values({
-			accountId,
-			inquiryId,
-			sender: 'landlord',
-			authorName,
-			body: reply,
-			createdAt: now
-		}),
-		auditEntry(
-			db,
-			context,
-			'statement_inquiry',
-			inquiryId,
-			'update',
-			'Anliegen zur Abrechnung im Mieterportal beantwortet'
-		)
+		db.insert(inquiryMessages).select(
+			db
+				.select({
+					id: sql<string>`${messageId}`.as('id'),
+					accountId: inquiries.accountId,
+					inquiryId: inquiries.id,
+					sender: sql<InquiryMessageSender>`'landlord'`.as('sender'),
+					authorName: sql<string>`${authorName}`.as('author_name'),
+					body: sql<string>`${reply}`.as('body'),
+					createdAt: sql<Date>`${nowMs}`.as('created_at')
+				})
+				.from(inquiries)
+				.where(canReply)
+		),
+		db.insert(auditLog).select(
+			db
+				.select({
+					id: sql<string>`${auditId}`.as('id'),
+					accountId: inquiries.accountId,
+					userId: sql<string | null>`${context.userId}`.as('user_id'),
+					actorName: (actorName(context.userId) ?? sql<null>`null`).as('actor_name'),
+					at: sql<Date>`${nowMs}`.as('created_at'),
+					entity: sql<string>`'statement_inquiry'`.as('entity'),
+					entityId: inquiries.id,
+					action: sql<string>`'update'`.as('action'),
+					summary: sql<string>`${summary}`.as('summary')
+				})
+				.from(inquiries)
+				.where(canReply)
+		),
+		db.update(inquiries).set({ reply, repliedAt: now }).where(canReply)
 	]);
-	return true;
+	const [inserted] = await db
+		.select({ id: inquiryMessages.id })
+		.from(inquiryMessages)
+		.where(eq(inquiryMessages.id, messageId));
+	return Boolean(inserted);
 }
 
 /** Reminders on the Aufgaben page disappear as soon as the last open inquiry is answered. */

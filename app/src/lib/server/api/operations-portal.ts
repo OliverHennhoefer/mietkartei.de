@@ -242,14 +242,14 @@ export const portalOperations: Operation[] = [
 				documentId = String(input.documentId);
 			const shared = input.shared === true;
 			if (
-				!(await setReceiptShared(
+				(await setReceiptShared(
 					context.db,
 					auditContextOf(context.caller),
 					id,
 					resultId,
 					documentId,
 					shared
-				))
+				)) === 'missing'
 			) {
 				throw new ApiError(404, 'not_found', 'Diesen Beleg gibt es in der Abrechnung nicht.');
 			}
