@@ -136,7 +136,7 @@
 	.unit-edit {
 		display: grid;
 		place-items: center;
-		width: var(--touch-target, 44px);
+		width: var(--touch-target, calc(2.75 * var(--text-base)));
 		aspect-ratio: 1;
 		margin-block: -0.5rem;
 		border-radius: var(--radius);
@@ -149,7 +149,7 @@
 	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
 		.unit-summary {
 			width: 100%;
-			grid-template-columns: 1fr auto;
+			grid-template-columns: minmax(0, 1fr) auto;
 		}
 		.unit-info {
 			grid-row: 2;
@@ -160,6 +160,7 @@
 			content: none;
 		}
 		.unit-edit {
+			margin-block-end: 0;
 			margin-inline-end: -0.7rem;
 		}
 	}
