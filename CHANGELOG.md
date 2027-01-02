@@ -16,6 +16,7 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Geändert
 
+- Im Reiter **Einheiten** öffnet der Stift neben jeder Einheit direkt das Formular, etwa um die Wohnfläche zu korrigieren. Oben steht jetzt **Objekt bearbeiten**.
 - Bei einer Abrechnung über weniger als zwölf Monate berücksichtigt mietkartei für die **Heizkostenvorauszahlung**, wie viel Heizbedarf auf die abgerechneten Monate entfällt. In der Abrechnung und unter **Auswertung → Prognose** kannst du den Rechenweg prüfen und bekannte Preisänderungen durchspielen. Reichen die Angaben für einen Vorschlag nicht aus, siehst du den Grund.
 
 ### Behoben
