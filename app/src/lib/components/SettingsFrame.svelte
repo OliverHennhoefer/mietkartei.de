@@ -15,7 +15,8 @@
 	sections={settingsSections(
 		page.data.role,
 		page.data.billingEnabled,
-		!page.data.hosted && !page.data.demo
+		!page.data.hosted && !page.data.demo,
+		!page.data.demo && page.data.inboundEmailEnabled
 	)}
 	current={settingsSectionOf(page.url.pathname)?.href}
 	pendingUpdates={page.data.pendingUpdates ?? 0}

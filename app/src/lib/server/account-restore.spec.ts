@@ -202,12 +202,41 @@ describe('accountRestoreSql', () => {
 		expect(() => accountRestoreSql(copy, "a' or 1=1 --")).toThrow('Not an account id');
 	});
 
+	it('keeps the live inbound email inbox and clears its default property when absent from the copy', async () => {
+		const db = client(live);
+		const { propertyId } = await seedUnit(live, 'a');
+		db.prepare(
+			`insert into inbound_email_inboxes (id, account_id, token_hash, default_property_id, received_count, created_at)
+			 values ('inbox-live', 'a', 'hash-live', ?, 5, 1000)`
+		).run(propertyId);
+		copy.exec(
+			`insert into inbound_email_inboxes (id, account_id, token_hash, default_property_id, received_count, created_at)
+			 values ('inbox-revoked', 'a', 'hash-old', null, 1, 500)`
+		);
+		apply(db, accountRestoreSql(copy, 'a'));
+		const rows = db
+			.prepare(
+				`select id, token_hash, default_property_id, received_count from inbound_email_inboxes where account_id = 'a'`
+			)
+			.all();
+		expect(rows).toEqual([
+			{
+				id: 'inbox-live',
+				token_hash: 'hash-live',
+				default_property_id: null,
+				received_count: 5
+			}
+		]);
+		expect(await integrityProblems(live)).toEqual([]);
+	});
+
 	it('replaces every table of the landlord’s data and none of the logins', () => {
 		const names = replacedTables().map((table) => table.name);
 		expect(names).toContain('lease_tenants');
 		expect(names).toContain('documents');
 		expect(names).not.toContain('users');
 		expect(names).not.toContain('api_keys');
+		expect(names).not.toContain('inbound_email_inboxes');
 		for (const login of ['memberships', 'sessions', 'oauth_codes']) {
 			expect(names).not.toContain(login);
 		}

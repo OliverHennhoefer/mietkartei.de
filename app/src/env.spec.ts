@@ -53,4 +53,18 @@ describe('environment variables', () => {
 			value: 'https://example.org/datenschutz'
 		});
 	});
+
+	it('normalizes INBOUND_EMAIL_DOMAIN and validates INBOUND_EMAIL_SECRET length', () => {
+		expect(read('INBOUND_EMAIL_SECRET', undefined)).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_SECRET', '   ')).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_SECRET', 'too-short').issues).toEqual([
+			{ message: 'INBOUND_EMAIL_SECRET must be at least 32 characters' }
+		]);
+		const validSecret = 'a'.repeat(32);
+		expect(read('INBOUND_EMAIL_SECRET', `  ${validSecret}  `)).toEqual({ value: validSecret });
+		expect(read('INBOUND_EMAIL_DOMAIN', undefined)).toEqual({ value: '' });
+		expect(read('INBOUND_EMAIL_DOMAIN', '  @Eingang.Mietkartei.DE ')).toEqual({
+			value: 'eingang.mietkartei.de'
+		});
+	});
 });

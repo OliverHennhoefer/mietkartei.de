@@ -14,6 +14,7 @@ import {
 	documentTexts,
 	documents,
 	emailChanges,
+	inboundEmailInboxes,
 	invitations,
 	leases,
 	leaseTenants,
@@ -107,6 +108,7 @@ const resetKeptExportTables = new Set<unknown>([
 const resetDeletedUnexportedTables = new Set<unknown>([
 	documentTexts,
 	bankConnections,
+	inboundEmailInboxes,
 	paperlessConnections,
 	tenantPortals,
 	// A change proposed before the reset must not write into the emptied account.

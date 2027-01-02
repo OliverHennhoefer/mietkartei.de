@@ -86,6 +86,26 @@ export const variables = defineEnvVars({
 		description: 'Sender address, e.g. "mietkartei <noreply@mietkartei.de>".',
 		schema: (value) => value || 'mietkartei <noreply@mietkartei.de>'
 	},
+	INBOUND_EMAIL_SECRET: {
+		description:
+			'Secret bearer token (at least 32 characters) authenticating POST /api/inbound-email ' +
+			'deliveries from Cloudflare Email Routing or a webhook adapter. Unset, the inbound email ' +
+			'receipt inbox is disabled. A secret.',
+		schema: (value) => {
+			const trimmed = value?.trim() ?? '';
+			if (!trimmed) return '';
+			if (trimmed.length < 32) {
+				throw new Error('INBOUND_EMAIL_SECRET must be at least 32 characters');
+			}
+			return trimmed;
+		}
+	},
+	INBOUND_EMAIL_DOMAIN: {
+		description:
+			'Optional domain used to display the forwarding address in Einstellungen → E-Mail-Eingang, ' +
+			'e.g. "eingang.mietkartei.de" (produces "belege+<token>@eingang.mietkartei.de").',
+		schema: (value) => (value ? value.trim().replace(/^@+/, '').toLowerCase() : '')
+	},
 	GENESIS_API_TOKEN: {
 		description:
 			'API token of a GENESIS-Online account of Destatis (free registration at ' +

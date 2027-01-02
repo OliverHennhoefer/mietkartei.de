@@ -194,6 +194,18 @@ Du kannst eine Seite erneut abrufen. An der Adresse und der Paperless-Dokumentnu
 
 **Verbindung trennen** löscht das gespeicherte Token. Die Dokumente und ihre Importkennungen bleiben erhalten. Ein Kontoexport enthält die Kennungen, aber kein Token. Verbinde Paperless nach der Übernahme in eine neue Instanz erneut unter derselben Adresse.
 
+## E-Mail-Belegeingang
+
+Über **Einstellungen → E-Mail-Eingang** können Kontoinhaber eine geheime Weiterleitungsadresse anlegen, an die Rechnungen und Bescheide per E-Mail geschickt werden. Die App speichert nur gültige Anhänge (PDF, JPG, PNG, WebP bis 10 MB, XML bis 2 MB, höchstens 10 je E-Mail) sowie weitergeleitete `.eml`-Anhänge, ignoriert eingebettete Signaturbilder und speichert keinen E-Mail-Text. Doppelte Anhänge derselben E-Mail oder erneute SMTP-Zustellungen werden anhand ihrer Prüfsumme übersprungen.
+
+1. Erzeuge einen zufälligen Wert mit mindestens 32 Zeichen (`openssl rand -base64 32`) und setze ihn als geheime Variable `INBOUND_EMAIL_SECRET` – auf Docker/Node als Umgebungsvariable, auf Cloudflare mit `wrangler secret put INBOUND_EMAIL_SECRET`. Ohne diesen Wert (oder in der Demo) ist `/api/inbound-email` abgeschaltet (404) und der Menüpunkt bleibt ausgeblendet.
+2. Optional setzt du `INBOUND_EMAIL_DOMAIN` auf deine Empfangsdomain, etwa `eingang.example.de`. mietkartei zeigt dem Kontoinhaber dann fertige Adressen in der Form `belege+<token>@eingang.example.de` an.
+3. Verbinde einen Empfangsweg mit `POST /api/inbound-email` und dem Header `Authorization: Bearer <INBOUND_EMAIL_SECRET>`:
+   - **Cloudflare Email Routing:** Der Worker in `app/worker.js` bringt einen `email`-Handler mit, der eingehende Nachrichten direkt als Stream (`message/rfc822`) mit dem verbindlichen Umschlag-Header `x-inbound-email-to` an `/api/inbound-email` übergibt. Lege in Cloudflare unter **Email → Email Routing** eine Catch-all-Regel auf deinen Worker an.
+   - **Webhook / n8n / Adapter:** Sende entweder die rohe E-Mail mit `Content-Type: message/rfc822` (optional mit dem verbindlichen Header `x-inbound-email-to`) oder ein JSON-Objekt mit `Content-Type: application/json` im Format `{ "to": "belege+<token>@eingang.example.de", "attachments": [{ "filename": "rechnung.pdf", "contentType": "application/pdf", "contentBase64": "…" }] }`. Dienste wie Resend Inbound, Postmark oder Mailgun liefern abweichende JSON-Formate und benötigen daher einen kleinen Adapter (etwa in n8n oder einem Worker), der auf dieses Format umsetzt.
+
+Für E-Mails mit 10-MB-Anhängen (bis zu 20 MB roh) **musst** du bei Docker/Node `BODY_SIZE_LIMIT=25M` setzen, da der Standardwert bei `12M` liegt. Bei der Wiederherstellung eines einzelnen Kontos bleibt der aktive E-Mail-Eingang erhalten, damit widerrufene Adressen nicht wieder aufleben. Ein Kontoexport enthält die geheime Eingangsadresse nicht.
+
 ## Hilfe-Assistent
 
 Unten rechts in der App kann ein Hilfe-Assistent Fragen zur Bedienung und zur Vermietung beantworten, etwa zur Nebenkostenabrechnung oder zu Umlageschlüsseln. Er antwortet aus der Dokumentation, die in der Anwendung steckt. Daten eines Kontos liest oder ändert er nur, wenn dessen Vermieter das unter Einstellungen → Zugänge erlaubt (siehe [KI-Assistenten](anleitungen/ki-assistenten.md#der-hilfe-assistent-in-der-app)). Ohne Einstellung gibt es ihn nicht.

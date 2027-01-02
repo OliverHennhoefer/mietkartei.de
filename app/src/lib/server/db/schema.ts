@@ -2595,6 +2595,30 @@ export const tenantPortals = sqliteTable(
 );
 
 /**
+ * Inbound email receipt inbox (E-Mail-Belegeingang): one rotatable secret forwarding address per
+ * account. Only the SHA-256 hash of the token is stored; the plaintext token is shown once on
+ * creation or rotation.
+ */
+export const inboundEmailInboxes = sqliteTable(
+	'inbound_email_inboxes',
+	{
+		id: id(),
+		accountId: accountId().unique(),
+		tokenHash: text('token_hash').notNull().unique(),
+		/** Optional property assigned to documents arriving at this address. */
+		defaultPropertyId: text('default_property_id').references(() => properties.id, {
+			onDelete: 'no action'
+		}),
+		/** Optional document category assigned to arriving documents, e.g. "Rechnung". */
+		defaultCategory: text('default_category'),
+		lastReceivedAt: integer('last_received_at', { mode: 'timestamp_ms' }),
+		receivedCount: integer('received_count').notNull().default(0),
+		createdAt: createdAt()
+	},
+	(table) => [index('inbound_email_inboxes_default_property_id_idx').on(table.defaultPropertyId)]
+);
+
+/**
  * A Zählerstand a tenant reported in the Mieterportal, until the landlord takes it over as a
  * meter reading or discards it. The photo, if any, is a document of the lease.
  */

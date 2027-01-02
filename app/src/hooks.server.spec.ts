@@ -305,6 +305,31 @@ describe('handle', () => {
 		env.DEMO = true;
 		expect((await send('/api/jobs', { method: 'POST' })).resolved).toBe(true);
 	});
+
+	it('rate-limits 401 auth failures on POST /api/inbound-email without throttling valid deliveries', async () => {
+		const callInbound = async (status: number, clientAddress: string) => {
+			const event = routeEvent(db, {
+				url: '/api/inbound-email',
+				form: {},
+				clientAddress,
+				user: null
+			}) as { locals: App.Locals };
+			const resolve = vi.fn(async () => new Response('resp', { status }));
+			const result = await outcome(() => handle({ event, resolve } as never));
+			return (result as { data: Response }).data;
+		};
+		for (let attempt = 0; attempt < 10; attempt++) {
+			expect((await callInbound(401, '10.0.0.9')).status).toBe(401);
+		}
+		const blocked = await callInbound(401, '10.0.0.9');
+		expect(blocked.status).toBe(429);
+		expect(blocked.headers.get('X-Content-Type-Options')).toBe('nosniff');
+		expect(blocked.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+		// Valid deliveries (200) are not counted against or blocked by the failure bucket.
+		for (let ok = 0; ok < 12; ok++) {
+			expect((await callInbound(200, '10.0.0.9')).status).toBe(200);
+		}
+	});
 });
 
 describe('handleError', () => {
