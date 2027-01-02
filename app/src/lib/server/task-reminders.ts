@@ -1,5 +1,5 @@
 import { count, eq } from 'drizzle-orm';
-import { addDays, daysBetween, formatDate, localMinute } from '../dates';
+import { addDays, dayOf, daysBetween, formatDate, localMinute } from '../dates';
 import { instalmentReviewHref } from '../arrears-summary';
 import { leaseTenantName } from '../domain/addressee';
 import { inquiryLabels } from '../domain/tenant-portal';
@@ -8,7 +8,12 @@ import { formatCents } from '../money';
 import { appointmentLabel, upcomingAppointmentDays } from './appointments';
 import type { SessionUser } from './auth';
 import { listBankAccounts } from './bank/accounts';
-import { bankSyncOffered, connectionActive, listConnections } from './bank/sync';
+import {
+	BANK_CONSENT_ALERT_DAYS,
+	bankSyncOffered,
+	connectionActive,
+	listConnections
+} from './bank/sync';
 import { countUnmatched } from './bank/transactions';
 import type { Database } from './db';
 import { costCategories } from './db/schema';
@@ -239,12 +244,36 @@ export async function taskOverview(db: Database, user: SessionUser, minute = loc
 		});
 	}
 	// A bank account whose newest transaction is over a month old: its statements are not loaded.
-	// One the Bankabruf fetches on its own needs nothing, unless its authorization ran out.
+	// One the Bankabruf fetches on its own needs nothing, unless its authorization runs out soon,
+	// expired, or failed on the last fetch. Bank connection alerts are strictly owner-only.
 	const now = new Date();
 	for (const bankAccount of bankAccounts) {
 		const connection = connections.find((row) => row.bankAccountId === bankAccount.id);
 		const fetching = connection !== undefined && connectionActive(connection, now);
-		if (fetching || role === 'viewer') continue;
+		if (role === 'viewer') continue;
+		if (fetching) {
+			if (role !== 'owner') continue;
+			const expiryDate = connection.validUntil ? dayOf(connection.validUntil) : null;
+			if (expiryDate && daysBetween(date, expiryDate) <= BANK_CONSENT_ALERT_DAYS) {
+				reminders.push({
+					id: `bank_consent:${bankAccount.id}`,
+					kind: 'bank_import',
+					title: `Bankabruf läuft bald ab: ${bankAccount.name}`,
+					detail: `Die Freigabe bei ${connection.aspspName} gilt bis zum ${formatDate(expiryDate)}. Erneuere sie rechtzeitig.`,
+					href: `/bank/konten/${bankAccount.id}/abruf`
+				});
+			}
+			if (connection.lastError) {
+				reminders.push({
+					id: `bank_sync_error:${bankAccount.id}`,
+					kind: 'bank_import',
+					title: `Bankabruf fehlgeschlagen: ${bankAccount.name}`,
+					detail: `${connection.lastError} – prüfe den Status unter Bank → Konten.`,
+					href: '/bank/konten'
+				});
+			}
+			continue;
+		}
 		if (connection?.sessionId) {
 			if (role !== 'owner') continue;
 			reminders.push({
@@ -254,6 +283,15 @@ export async function taskOverview(db: Database, user: SessionUser, minute = loc
 				detail: 'Die Freigabe bei der Bank ist abgelaufen, neue Umsätze kommen nicht mehr an.',
 				href: `/bank/konten/${bankAccount.id}/abruf`
 			});
+			if (connection.lastError) {
+				reminders.push({
+					id: `bank_sync_error:${bankAccount.id}`,
+					kind: 'bank_import',
+					title: `Bankabruf fehlgeschlagen: ${bankAccount.name}`,
+					detail: `${connection.lastError} – prüfe den Status unter Bank → Konten.`,
+					href: '/bank/konten'
+				});
+			}
 			continue;
 		}
 		const latest = bankAccount.lastBookingDate;

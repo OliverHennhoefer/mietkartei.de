@@ -81,7 +81,13 @@
 	{#if data.query.abruf === 'ok'}
 		<Alert tone="success">
 			<p>
-				Der Bankabruf ist eingerichtet. Neue Umsätze holt mietkartei, sobald du die Umsätze öffnest.
+				{#if data.query.verknuepft && data.query.verknuepft > 1}
+					Der Bankabruf ist für {data.query.verknuepft} Konten gleichzeitig eingerichtet. Neue Umsätze
+					holt mietkartei, sobald du die Umsätze öffnest.
+				{:else}
+					Der Bankabruf ist eingerichtet. Neue Umsätze holt mietkartei, sobald du die Umsätze
+					öffnest.
+				{/if}
 			</p>
 		</Alert>
 	{/if}

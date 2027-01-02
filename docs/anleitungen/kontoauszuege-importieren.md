@@ -120,11 +120,73 @@ Kontrolliere vor dem Jahresabschluss **Nicht im Stapel**. Bereits früher import
 
 ## Bankabruf statt Datei
 
-Wo der Bankabruf eingerichtet ist, musst du keine Kontoauszüge mehr herunterladen. Unter **Bank → Konten** klickst du beim Konto auf **Einrichten**, wählst deine Bank und gibst den Zugriff dort frei, mit derselben Anmeldung und TAN wie im Online-Banking. Den Abruf übernimmt der lizenzierte Kontoinformationsdienst [Enable Banking](https://enablebanking.com). mietkartei liest nur die gebuchten Umsätze, Überweisungen sind damit nicht möglich.
+Wo der Bankabruf eingerichtet ist, musst du keine Kontoauszüge mehr herunterladen. Unter **Bank → Konten** klickst du beim Konto auf **Einrichten**, wählst bei Bedarf **Kontotyp** (**Privatkonto** oder **Geschäftskonto**) und **Land** (unterstützte Länder des Europäischen Wirtschaftsraums, vorbelegt anhand der IBAN, sonst Deutschland) und klickst **Banken anzeigen**. Danach wählst du deine Bank und gibst den Zugriff dort frei, mit derselben Anmeldung und TAN wie im Online-Banking. Den Abruf übernimmt der lizenzierte Kontoinformationsdienst [Enable Banking](https://enablebanking.com). mietkartei liest nur die gebuchten Umsätze, Überweisungen sind damit nicht möglich.
 
-Danach holt mietkartei neue Umsätze, sobald du **Bank → Umsätze** öffnest, höchstens alle sechs Stunden. Für einen sofortigen Abruf öffnest du unter **Bank → Konten** den Status **Aktiv bis …** oder **Abruf fehlgeschlagen** und klickst auf **Jetzt abrufen**. Beim ersten Abruf kommen die letzten 90 Tage. Die Umsätze durchlaufen denselben Import wie eine Datei: Duplikate werden übersprungen, und bestätigte Regeln ordnen gleich zu. Die Freigabe gilt je nach Bank 90 bis 180 Tage, danach erneuerst du sie mit **Erneuern**. **Beenden** widerruft den Zugriff, die abgerufenen Umsätze bleiben.
+Gibt deine Bank in derselben Freigabe mehrere deiner Konten frei, verknüpft mietkartei auch andere bereits angelegte Bankverbindungen mit passender IBAN in einem Schritt, sofern dort noch kein aktiver Abruf läuft oder dieselbe Bank erneuert wird.
+
+Danach holt mietkartei neue Umsätze, sobald du **Bank → Umsätze** öffnest, höchstens alle sechs Stunden. Bei interaktiven Abrufen über die Oberfläche leitet mietkartei die Anfrage als nutzerausgelöst weiter, um strenge PSD2-Tageslimits bei deutschen Banken zu schonen. Für einen sofortigen Abruf öffnest du unter **Bank → Konten** den Status **Aktiv bis …** oder **Abruf fehlgeschlagen** und klickst auf **Jetzt abrufen**. Beim ersten Abruf kommen die letzten 90 Tage. Die Umsätze durchlaufen denselben Import wie eine Datei: Duplikate werden übersprungen, und bestätigte Regeln ordnen gleich zu.
+
+Die Freigabe gilt je nach Bank 90 bis 180 Tage, danach erneuerst du sie mit **Erneuern**. Läuft eine Freigabe in den nächsten 14 Tagen ab, ist sie abgelaufen oder schlägt der letzte Abruf fehl, erinnert mietkartei den Kontoinhaber unter **Aufgaben**, **Fristen** und – bei eingeschalteten Benachrichtigungen – per Hinweis (7 Tage und 3 Tage vor Ablauf, bei Ablauf sowie bei Abruffehlern) mit direktem Link zu **Bank → Konten**. Mitverwalter und Leser sehen diese Bankhinweise nicht. **Beenden** widerruft den Zugriff, die abgerufenen Umsätze bleiben. Gibt es für weitere Konten noch dieselbe aktive Freigabe, bleibt sie für die übrigen Konten bestehen.
 
 Auf app.mietkartei.de gibt es den Bankabruf vorerst nicht für Abo-Konten, dort lädst du Kontoauszüge als Datei hoch. Wer mietkartei selbst betreibt, braucht dafür eine eigene Anwendung bei Enable Banking, siehe [Selbst hosten](../selbst-hosten.md).
+
+## Automatischer Import aus MoneyMoney, Hibiscus oder FinTS
+
+Wenn du deinen Kontoauszug lieber über ein lokales Banking-Programm wie **MoneyMoney**, **Hibiscus (Jameica)** oder ein eigenes **FinTS/HBCI**-Skript abholst, kannst du exportierte camt.053- (XML oder ZIP) oder CSV-Dateien automatisiert an die REST-API von mietkartei senden.
+
+Dafür brauchst du als Kontoinhaber:
+
+1. Unter **Einstellungen → KI-Assistenten** einen API-Schlüssel mit dem Profil **Lesen und Konto verwalten** (`manage`).
+2. Die `id` der gewünschten Bankverbindung aus `GET /api/v1/bank-accounts`.
+3. Einen Export deines Banking-Programms als camt.053 (empfohlen) oder CSV (höchstens 2 MB und 10.000 Zeilen).
+
+Der Import läuft in zwei Schritten, genau wie in der Oberfläche und beim [MCP-Import](ki-assistenten.md#kontoauszuge-prufen-und-importieren): Zuerst lädst du die Datei an `POST /api/v1/bank-accounts/{id}/imports/preview` hoch und erhältst eine `previewVersion` sowie die Zählwerte (`new`, `rules`, `duplicates`, `invalid`). Gibt es neue Umsätze (`new + rules > 0`), bestätigst du den Import mit derselben Datei, derselben `previewVersion` und `confirm=true` an `POST /api/v1/bank-accounts/{id}/imports`. Weil mietkartei jeden Umsatz anhand eines Fingerabdrucks wiedererkennt, kannst du denselben oder einen überlappenden Export beliebig oft schicken – Duplikate werden übersprungen.
+
+!!! tip "Bestätigte Regeln vorab prüfen"
+
+    Prüfe den Export einmal manuell in der Vorschau von mietkartei, bevor du ein Skript unbeaufsichtigt laufen lässt – insbesondere bei generischen CSV-Dateien ohne automatische Spaltenerkennung und bei aktiven Zuordnungsregeln (`rules`).
+
+Das folgende Beispielskript braucht `curl` und `jq` und lädt alle Exportdateien eines Ordners idempotent hoch:
+
+```sh
+#!/bin/sh
+set -eu
+MIETKARTEI=https://app.mietkartei.de
+MIETKARTEI_KEY=mk_…        # Einstellungen → KI-Assistenten, Profil „manage“
+BANK_ACCOUNT_ID=…          # id aus GET /api/v1/bank-accounts
+EXPORT_DIR=/pfad/zu/exporten
+
+for file in "$EXPORT_DIR"/*.xml "$EXPORT_DIR"/*.zip "$EXPORT_DIR"/*.csv; do
+  [ -f "$file" ] || continue
+  preview=$(curl -sf \
+    -H "Authorization: Bearer $MIETKARTEI_KEY" \
+    -F "file=@$file" \
+    "$MIETKARTEI/api/v1/bank-accounts/$BANK_ACCOUNT_ID/imports/preview")
+
+  mapping_error=$(printf '%s\n' "$preview" | jq -r '.data.mappingError // empty')
+  if [ -n "$mapping_error" ]; then
+    echo "$file: Spaltenzuordnung fehlt ($mapping_error), übersprungen." >&2
+    continue
+  fi
+
+  pending=$(printf '%s\n' "$preview" | jq -r '(.data.counts.new // 0) + (.data.counts.rules // 0)')
+  if [ "$pending" -eq 0 ]; then
+    echo "$file: keine neuen Umsätze."
+    continue
+  fi
+
+  version=$(printf '%s\n' "$preview" | jq -r '.data.previewVersion')
+  curl -sf \
+    -H "Authorization: Bearer $MIETKARTEI_KEY" \
+    -F "file=@$file" \
+    -F "previewVersion=$version" \
+    -F "confirm=true" \
+    "$MIETKARTEI/api/v1/bank-accounts/$BANK_ACCOUNT_ID/imports" >/dev/null
+  echo "$file: $pending neue Umsätze importiert."
+done
+```
+
+Auf macOS kannst du das Skript etwa nach einem MoneyMoney-Export per `launchd` oder Automator aufrufen, unter Linux neben Hibiscus/FinTS als Cron-Job oder systemd-Timer.
 
 ## Weiter
 

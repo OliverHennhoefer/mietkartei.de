@@ -14,7 +14,9 @@ const SNOOZE_DAYS = [3, 7, 14] as const;
 
 async function entryOf(locals: App.Locals, key: string, origin: string) {
 	const user = requireUser(locals);
-	const entry = await findEntry(locals.db, user.accountId, key, origin, today());
+	const entry = await findEntry(locals.db, user.accountId, key, origin, today(), {
+		includeBankSync: user.role === 'owner'
+	});
 	if (!entry) error(404, 'Diese Frist oder Aufgabe gibt es nicht mehr oder sie ist erledigt.');
 	return { user, entry };
 }

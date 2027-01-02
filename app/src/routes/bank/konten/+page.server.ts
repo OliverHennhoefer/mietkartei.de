@@ -8,11 +8,12 @@ import {
 	listBankAccounts,
 	updateBankDetails
 } from '#lib/server/bank/accounts.ts';
-import { deleteSession } from '#lib/server/bank/enable-banking.ts';
 import {
 	bankSyncOffered,
 	connectionActive,
+	deleteUnusedSession,
 	endConnection,
+	interactivePsuHeaders,
 	listConnections,
 	syncConnection
 } from '#lib/server/bank/sync.ts';
@@ -21,11 +22,19 @@ import type { Actions, PageServerLoad } from './$types';
 
 const NO_SYNC = 'Für dieses Konto gibt es keinen Bankabruf.';
 
+function linkedCountOf(value: string | null): number | null {
+	const parsed = value ? Number(value) : NaN;
+	return Number.isInteger(parsed) && parsed > 1 ? parsed : null;
+}
+
 // Bankverbindungen are an owner's business: a manager sees a short note instead of the list, and
 // every action insists on the owner role.
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals);
-	const query = { abruf: url.searchParams.get('abruf') };
+	const query = {
+		abruf: url.searchParams.get('abruf'),
+		verknuepft: linkedCountOf(url.searchParams.get('verknuepft'))
+	};
 	if (user.role !== 'owner') return { ownerOnly: true, bankAccounts: [], sync: null, query };
 	const offered = await bankSyncOffered(locals.db, user.accountId);
 	const [bankAccounts, connections] = await Promise.all([
@@ -101,7 +110,7 @@ export const actions: Actions = {
 				)?.sessionId
 			: undefined;
 		const outcome = await deleteBankAccount(locals.db, auditContext(locals), id);
-		if (outcome === 'deleted' && session) await deleteSession(session).catch(() => undefined);
+		if (outcome === 'deleted' && session) await deleteUnusedSession(locals.db, session);
 		if (outcome === 'missing') error(404, 'Diese Bankverbindung gibt es nicht.');
 		if (outcome === 'assigned') {
 			return fail(400, {
@@ -119,7 +128,7 @@ export const actions: Actions = {
 	},
 
 	/** Fetches the transactions of one bank account now, whenever it last did. */
-	sync: async ({ request, locals }) => {
+	sync: async ({ request, locals, getClientAddress }) => {
 		const user = requireOwner(locals);
 		if (!(await bankSyncOffered(locals.db, user.accountId))) error(404, NO_SYNC);
 		const id = String((await request.formData()).get('id') ?? '');
@@ -131,7 +140,8 @@ export const actions: Actions = {
 		}
 		try {
 			const result = await syncConnection(locals.db, auditContext(locals), connection, {
-				force: true
+				force: true,
+				psuHeaders: interactivePsuHeaders({ getClientAddress, request })
 			});
 			return { synced: result ?? { imported: 0, assigned: 0 } };
 		} catch {

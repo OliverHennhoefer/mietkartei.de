@@ -40,12 +40,30 @@
 {:else if form && 'saved' in form}
 	<p role="status">Erinnerung gespeichert.</p>
 {/if}
-{#if data.deadlines.length === 0}
+{#if data.deadlines.length === 0 && data.bankAlerts.length === 0}
 	<p class="muted">
 		{data.hidden ? 'Keine ausgeblendeten Fristen.' : 'Im gewählten Zeitraum steht keine Frist an.'}
 	</p>
 {:else}
 	<ul class="deadlines" aria-label="Fristen">
+		{#each data.bankAlerts as alert (`${alert.reason}:${alert.bankAccountId}`)}
+			<li class="card deadline soon">
+				<span class="leaf" aria-hidden="true">
+					<span class="month">{monthFormat.format(utc(alert.date)).replace('.', '')}</span>
+					<span class="day">{Number(alert.date.slice(8))}</span>
+				</span>
+				<div class="body">
+					<a href={alert.href}><strong>{alert.title}</strong></a>
+					<span class="muted small">{alert.detail}</span>
+				</div>
+				<span class="due">
+					<span class={['relative', { overdue: alert.overdue }]}>
+						{dueIn(data.today, alert.date, alert.overdue)}
+					</span>
+					<span class="muted">{formatDate(alert.date)}</span>
+				</span>
+			</li>
+		{/each}
 		{#each data.deadlines as deadline (deadline.occurrence)}
 			<li class={['card deadline', { soon: soon(deadline.date) }]}>
 				<span class="leaf" aria-hidden="true">

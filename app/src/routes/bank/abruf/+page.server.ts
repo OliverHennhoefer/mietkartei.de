@@ -3,6 +3,7 @@ import { EnableBankingError } from '#lib/server/bank/enable-banking.ts';
 import {
 	bankSyncOffered,
 	finishConnection,
+	interactivePsuHeaders,
 	listConnections,
 	syncConnection
 } from '#lib/server/bank/sync.ts';
@@ -13,7 +14,7 @@ import type { PageServerLoad } from './$types';
 // with `error` when it was refused or cancelled. A working one stores the session and fetches
 // the first transactions at once.
 
-export const load: PageServerLoad = async ({ locals, url }) => {
+export const load: PageServerLoad = async ({ locals, url, request, getClientAddress }) => {
 	const user = requireOwner(locals);
 	if (!(await bankSyncOffered(locals.db, user.accountId))) {
 		error(404, 'Für dieses Konto gibt es keinen Bankabruf.');
@@ -41,14 +42,21 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 					: 'Dieser Link ist nicht mehr gültig. Richte den Bankabruf unter Bank → Konten neu ein.'
 		};
 	}
-	const connection = (await listConnections(locals.db, user.accountId)).find(
-		(entry) => entry.bankAccountId === outcome.bankAccountId
-	);
-	if (connection) {
+	const connections = await listConnections(locals.db, user.accountId);
+	const linked = new Set(outcome.linkedBankAccountIds);
+	const psuHeaders = interactivePsuHeaders({ getClientAddress, request });
+	for (const connection of connections) {
+		if (!linked.has(connection.bankAccountId)) continue;
 		// The first fetch; should it fail, the Konten tab shows why.
-		await syncConnection(locals.db, auditContext(locals), connection, { force: true }).catch(
-			() => undefined
-		);
+		await syncConnection(locals.db, auditContext(locals), connection, {
+			force: true,
+			psuHeaders
+		}).catch(() => undefined);
 	}
-	redirect(303, '/bank/konten?abruf=ok');
+	redirect(
+		303,
+		outcome.linkedCount > 1
+			? `/bank/konten?abruf=ok&verknuepft=${outcome.linkedCount}`
+			: '/bank/konten?abruf=ok'
+	);
 };

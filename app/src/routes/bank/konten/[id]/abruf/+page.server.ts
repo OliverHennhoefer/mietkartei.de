@@ -3,7 +3,16 @@ import { ORIGIN } from '$app/env/private';
 import { formatIban } from '#lib/domain/bank-matching.ts';
 import { getBankAccount } from '#lib/server/bank/accounts.ts';
 import { bankOfIban } from '#lib/server/bank/bank-codes.ts';
-import { EnableBankingError, listAspsps, type Aspsp } from '#lib/server/bank/enable-banking.ts';
+import {
+	bankCountries,
+	countryOfIban,
+	EnableBankingError,
+	isBankCountry,
+	listAspsps,
+	type Aspsp,
+	type BankCountry,
+	type PsuType
+} from '#lib/server/bank/enable-banking.ts';
 import { bankSyncOffered, startConnection } from '#lib/server/bank/sync.ts';
 import { mailLinkOrigin } from '#lib/server/mail-links.ts';
 import { auditContext, requireOwner } from '#lib/server/session.ts';
@@ -26,6 +35,15 @@ function preselect(aspsps: readonly Aspsp[], iban: string, bic: string | null): 
 	return (name && aspsps.find((aspsp) => name.startsWith(aspsp.name.toLowerCase()))?.name) || null;
 }
 
+function selectedCountry(value: string | null, iban: string): BankCountry {
+	if (isBankCountry(value)) return value.trim().toUpperCase() as BankCountry;
+	return countryOfIban(iban);
+}
+
+function selectedPsuType(value: string | null): PsuType {
+	return value === 'business' ? 'business' : 'personal';
+}
+
 async function bankAccountOf(locals: App.Locals, id: string) {
 	const user = requireOwner(locals);
 	if (!(await bankSyncOffered(locals.db, user.accountId))) {
@@ -36,12 +54,16 @@ async function bankAccountOf(locals: App.Locals, id: string) {
 	return bankAccount;
 }
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const bankAccount = await bankAccountOf(locals, params.id);
+	const country = selectedCountry(url.searchParams.get('land'), bankAccount.iban);
+	const psuType = selectedPsuType(url.searchParams.get('kontotyp'));
 	let aspsps: Aspsp[] = [];
 	let unavailable = false;
 	try {
-		aspsps = (await listAspsps()).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+		aspsps = (await listAspsps({ country, psuType })).sort((a, b) =>
+			a.name.localeCompare(b.name, 'de')
+		);
 	} catch (cause) {
 		if (!(cause instanceof EnableBankingError)) throw cause;
 		console.error(cause.message);
@@ -49,6 +71,9 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	}
 	return {
 		bankAccount: { id: bankAccount.id, name: bankAccount.name, iban: formatIban(bankAccount.iban) },
+		country,
+		psuType,
+		countries: bankCountries,
 		banks: aspsps.map((aspsp) => aspsp.name),
 		selected: preselect(aspsps, bankAccount.iban, bankAccount.bic),
 		unavailable
@@ -58,7 +83,20 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 export const actions: Actions = {
 	start: async ({ locals, params, request, url }) => {
 		const bankAccount = await bankAccountOf(locals, params.id);
-		const name = String((await request.formData()).get('bank') ?? '');
+		const form = await request.formData();
+		const name = String(form.get('bank') ?? '');
+		const rawCountry = String(form.get('country') ?? '').trim();
+		if (rawCountry && !isBankCountry(rawCountry)) {
+			return fail(400, { message: 'Wähle ein unterstütztes Land aus.' });
+		}
+		const country = rawCountry
+			? (rawCountry.toUpperCase() as BankCountry)
+			: countryOfIban(bankAccount.iban);
+		const rawPsuType = String(form.get('psuType') ?? '').trim();
+		if (rawPsuType && rawPsuType !== 'personal' && rawPsuType !== 'business') {
+			return fail(400, { message: 'Wähle Privatkonto oder Geschäftskonto.' });
+		}
+		const psuType = selectedPsuType(rawPsuType || null);
 		const origin = mailLinkOrigin(url, ORIGIN, __DEPLOY_TARGET__);
 		if (!origin) {
 			return fail(503, {
@@ -68,14 +106,16 @@ export const actions: Actions = {
 		}
 		let location: string;
 		try {
-			const aspsp = (await listAspsps()).find((entry) => entry.name === name);
+			const aspsp = (await listAspsps({ country, psuType })).find((entry) => entry.name === name);
 			if (!aspsp) return fail(400, { message: 'Wähle deine Bank aus der Liste.' });
 			const started = await startConnection(
 				locals.db,
 				auditContext(locals),
 				bankAccount.id,
 				aspsp,
-				origin
+				origin,
+				new Date(),
+				{ psuType }
 			);
 			if (!started) error(404, 'Diese Bankverbindung gibt es nicht.');
 			location = started.url;
