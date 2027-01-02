@@ -1,6 +1,8 @@
+import { loweredCappingLimits } from '../domain/capping-limits.ts';
 import { describe, expect, it } from 'vitest';
 import { municipalityData } from './municipalities-data.ts';
 import {
+	cappingOrdinanceForProperty,
 	findMunicipality,
 	matchMunicipality,
 	normalizeName,
@@ -105,6 +107,24 @@ describe('findMunicipality', () => {
 	it('has no Gemeinde for an unknown postal code', () => {
 		expect(find('00000', 'Berlin')).toBeNull();
 	});
+
+	it('matches the Kappungsgrenzenverordnung for a property address', () => {
+		const berlin = cappingOrdinanceForProperty(
+			{ postalCode: '10115', city: 'Berlin', state: 'BE' },
+			'2027-01-02'
+		);
+		expect(berlin.capping).toMatchObject({
+			percent: 15,
+			municipalityKey: '11000000',
+			municipalityName: 'Berlin',
+			expired: false
+		});
+		const unknown = cappingOrdinanceForProperty(
+			{ postalCode: '00000', city: 'Berlin', state: 'BE' },
+			'2027-01-02'
+		);
+		expect(unknown).toEqual({ municipality: null, capping: null });
+	});
 });
 
 describe('the bundled table', () => {
@@ -120,6 +140,12 @@ describe('the bundled table', () => {
 			expect(row.lon).toBeGreaterThan(5.8);
 			expect(row.lon).toBeLessThan(15.1);
 		}
+	});
+
+	it('contains every Gemeindeschlüssel listed in loweredCappingLimits', () => {
+		const known = new Set(all.map((row) => row.key));
+		const missing = Object.keys(loweredCappingLimits).filter((key) => !known.has(key));
+		expect(missing).toEqual([]);
 	});
 
 	it('has plausible rents and rates', () => {

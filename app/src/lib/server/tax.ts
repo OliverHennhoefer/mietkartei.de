@@ -5,6 +5,7 @@ import { percentOf, SHARE_NOTE, sharesInYear, splitTax, type OwnerTax } from '..
 import { ownershipHistoryForProperties } from './ownership';
 import {
 	FORM_YEAR,
+	summaryElsterHints,
 	taxOverview,
 	type TaxLeaseIncome,
 	type TaxLine,
@@ -469,7 +470,9 @@ export function taxFilename(property: { name: string }, year: number, extension:
  * German Excel expects, one row per amount with its line of the Anlage V.
  */
 export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
-	const rows: string[][] = [['Bereich', 'Zeile', 'Bezeichnung', 'Position', 'Betrag in EUR']];
+	const rows: string[][] = [
+		['Bereich', 'Zeile', 'Bezeichnung', 'Position', 'Betrag in EUR', 'ELSTER-Feld']
+	];
 	const lines = (section: string, list: TaxLine[]) => {
 		for (const line of list) {
 			for (const entry of line.entries) {
@@ -478,39 +481,57 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 					String(line.line),
 					line.label,
 					csvText(entry.label),
-					formatCentsPlain(entry.amount)
+					formatCentsPlain(entry.amount),
+					line.elsterHint ?? ''
 				]);
 			}
 		}
 	};
 	lines('Einnahmen', page.income);
-	rows.push(['Einnahmen', '32', 'Summe der Einnahmen', '', formatCentsPlain(page.incomeTotal)]);
+	rows.push([
+		'Einnahmen',
+		'32',
+		'Summe der Einnahmen',
+		'',
+		formatCentsPlain(page.incomeTotal),
+		summaryElsterHints.incomeTotal
+	]);
 	lines('Werbungskosten', page.costs);
 	rows.push([
 		'Werbungskosten',
 		'83',
 		'Summe der Werbungskosten',
 		'',
-		formatCentsPlain(page.costsTotal)
+		formatCentsPlain(page.costsTotal),
+		summaryElsterHints.costsTotal
 	]);
-	rows.push(['Ergebnis', '85', 'Überschuss', '', formatCentsPlain(page.result)]);
+	rows.push([
+		'Ergebnis',
+		'85',
+		'Überschuss',
+		'',
+		formatCentsPlain(page.result),
+		summaryElsterHints.result
+	]);
 	for (const item of page.nonDeductible) {
 		rows.push([
 			'Nicht abziehbar',
 			'',
 			csvText(item.label),
 			csvText(item.reason),
-			formatCentsPlain(item.amount)
+			formatCentsPlain(item.amount),
+			''
 		]);
 	}
 	if (page.usage.manualShare !== null || page.usage.units.some((unit) => unit.privateDays)) {
-		rows.push(['Aufteilung', '', usageSummary(page.usage), '', '']);
+		rows.push(['Aufteilung', '', usageSummary(page.usage), '', '', '']);
 		for (const unit of page.usage.units) {
 			rows.push([
 				'Aufteilung',
 				'',
 				csvText(`Einheit ${unit.name}`),
 				`${unit.privateDays} von ${page.usage.days} Tagen privat · ${shareLabel(unit.rentalShare)} vermietet`,
+				'',
 				''
 			]);
 		}
@@ -521,7 +542,8 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 			'',
 			csvText(item.label),
 			`${shareLabel(item.share)} von ${formatCents(item.amount)}`,
-			item.rentalAmount === null ? '' : formatCentsPlain(item.rentalAmount)
+			item.rentalAmount === null ? '' : formatCentsPlain(item.rentalAmount),
+			''
 		]);
 	}
 	for (const plan of page.maintenancePlans) {
@@ -530,7 +552,8 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 			'',
 			csvText(plan.label),
 			`Basis · ${shareLabel(plan.share)} von ${formatCents(plan.amount)}`,
-			formatCentsPlain(plan.base)
+			formatCentsPlain(plan.base),
+			''
 		]);
 		for (const part of plan.instalments) {
 			rows.push([
@@ -538,7 +561,8 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 				'',
 				csvText(plan.label),
 				`Jahresbetrag ${part.year}`,
-				formatCentsPlain(part.amount)
+				formatCentsPlain(part.amount),
+				''
 			]);
 		}
 		rows.push([
@@ -546,14 +570,19 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 			'',
 			csvText(plan.label),
 			`Rest nach ${page.year}`,
-			formatCentsPlain(plan.remaining)
+			formatCentsPlain(plan.remaining),
+			''
 		]);
 	}
 	for (const finding of page.findings) {
-		rows.push(['Hinweis', '', csvText(finding.message), '', '']);
+		rows.push(['Hinweis', '', csvText(finding.message), '', '', '']);
 	}
 	if (page.owners?.length) {
-		rows.push([], [SHARE_NOTE], ['Bereich', 'Zeile', 'Bezeichnung', 'Position', 'Betrag in EUR']);
+		rows.push(
+			[],
+			[SHARE_NOTE],
+			['Bereich', 'Zeile', 'Bezeichnung', 'Position', 'Betrag in EUR', 'ELSTER-Feld']
+		);
 		for (const owner of page.owners) {
 			const position = csvText(`Eigentümer: ${owner.name} (${percentOf(owner.basisPoints)} %)`);
 			for (const line of owner.income)
@@ -562,14 +591,16 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 					String(line.line),
 					csvText(line.label),
 					position,
-					formatCentsPlain(line.amount)
+					formatCentsPlain(line.amount),
+					line.elsterHint ?? ''
 				]);
 			rows.push([
 				'Einnahmen',
 				'32',
 				'Summe der Einnahmen',
 				position,
-				formatCentsPlain(owner.incomeTotal)
+				formatCentsPlain(owner.incomeTotal),
+				summaryElsterHints.incomeTotal
 			]);
 			for (const line of owner.costs)
 				rows.push([
@@ -577,16 +608,25 @@ export function taxCsv(property: TaxPropertyRow, page: TaxPage): string {
 					String(line.line),
 					csvText(line.label),
 					position,
-					formatCentsPlain(line.amount)
+					formatCentsPlain(line.amount),
+					line.elsterHint ?? ''
 				]);
 			rows.push([
 				'Werbungskosten',
 				'83',
 				'Summe der Werbungskosten',
 				position,
-				formatCentsPlain(owner.costsTotal)
+				formatCentsPlain(owner.costsTotal),
+				summaryElsterHints.costsTotal
 			]);
-			rows.push(['Ergebnis', '85', 'Überschuss', position, formatCentsPlain(owner.result)]);
+			rows.push([
+				'Ergebnis',
+				'85',
+				'Überschuss',
+				position,
+				formatCentsPlain(owner.result),
+				summaryElsterHints.result
+			]);
 		}
 	}
 	const head = [
@@ -613,7 +653,8 @@ export function csvResponse(text: string, filename: string): Response {
 	});
 }
 
-type ReportLine = Pick<TaxLine, 'line' | 'label' | 'amount'> & Partial<Pick<TaxLine, 'entries'>>;
+type ReportLine = Pick<TaxLine, 'line' | 'label' | 'amount'> &
+	Partial<Pick<TaxLine, 'entries' | 'elsterHint'>>;
 
 function lineTable(title: string, list: ReportLine[], totalLabel: string, total: number): PdfTable {
 	return {
@@ -627,6 +668,7 @@ function lineTable(title: string, list: ReportLine[], totalLabel: string, total:
 			String(line.line),
 			[
 				line.label,
+				...(line.elsterHint ? [line.elsterHint] : []),
 				...(line.entries && (line.entries.length > 1 || line.entries[0]?.label !== line.label)
 					? line.entries.map((entry) => `${entry.label}: ${formatCents(entry.amount)}`)
 					: [])

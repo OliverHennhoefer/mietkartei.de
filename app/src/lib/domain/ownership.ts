@@ -53,7 +53,7 @@ function splitAmount(amount: number, weights: number[]): number[] {
 export function splitTax(shares: OwnershipShare[], tax: Pick<TaxOverview, 'income' | 'costs'>) {
 	const weights = shares.map((share) => share.basisPoints);
 	const split = (lines: TaxLine[]) =>
-		lines.map(({ line, label, amount, entries }) => {
+		lines.map(({ line, label, elsterHint, amount, entries }) => {
 			if (entries.length > 0) {
 				const splitEntries = entries.map((entry) => ({
 					label: entry.label,
@@ -62,17 +62,18 @@ export function splitTax(shares: OwnershipShare[], tax: Pick<TaxOverview, 'incom
 				const amounts = weights.map((_, ownerIndex) =>
 					splitEntries.reduce((sum, entry) => sum + entry.amounts[ownerIndex], 0)
 				);
-				return { line, label, amounts, splitEntries };
+				return { line, label, elsterHint, amounts, splitEntries };
 			}
-			return { line, label, amounts: splitAmount(amount, weights), splitEntries: [] };
+			return { line, label, elsterHint, amounts: splitAmount(amount, weights), splitEntries: [] };
 		});
 	const income = split(tax.income);
 	const costs = split(tax.costs);
 	return shares.map((share, index) => {
 		const own = (lines: typeof income) =>
-			lines.map(({ line, label, amounts, splitEntries }) => ({
+			lines.map(({ line, label, elsterHint, amounts, splitEntries }) => ({
 				line,
 				label,
+				elsterHint,
 				amount: amounts[index],
 				entries: splitEntries.map((entry) => ({
 					label: entry.label,

@@ -19,23 +19,107 @@ import {
 /** The form the line numbers follow; other years number some lines differently. */
 export const FORM_YEAR = 2025;
 
-/** Lines of the Anlage V 2025. */
+/** Lines of the Anlage V 2025 with official Mein ELSTER form references. */
 export const taxLines = {
-	apartments: { line: 15, label: 'Mieteinnahmen für Wohnungen (ohne Umlagen)' },
-	otherRooms: { line: 18, label: 'Mieteinnahmen für andere Räume (ohne Umlagen)' },
-	prepayments: { line: 20, label: 'Umlagen: laufende Neben- und Betriebskosten' },
-	settlements: { line: 21, label: 'Umlagen: Nachzahlungen und Erstattungen' },
-	parking: { line: 26, label: 'Einnahmen aus Garagen und Stellplätzen' },
-	otherIncome: { line: 29, label: 'Sonstige Einnahmen' },
-	depreciation: { line: 33, label: 'AfA Gebäude' },
-	interest: { line: 46, label: 'Schuldzinsen' },
-	maintenance: { line: 55, label: 'Erhaltungsaufwendungen, voll abzuziehen' },
+	apartments: {
+		line: 15,
+		label: 'Mieteinnahmen für Wohnungen (ohne Umlagen)',
+		elsterSection: 'Einnahmen',
+		elsterField: 'Wohnungen ohne Umlagen (Zeilen 13–15)',
+		elsterHint: 'Anlage V 2025 · Einnahmen · Zeile 15 (Wohnungen ohne Umlagen)'
+	},
+	otherRooms: {
+		line: 18,
+		label: 'Mieteinnahmen für andere Räume (ohne Umlagen)',
+		elsterSection: 'Einnahmen',
+		elsterField: 'Andere Räume ohne Umlagen',
+		elsterHint: 'Anlage V 2025 · Einnahmen · Zeile 18 (Andere Räume ohne Umlagen)'
+	},
+	prepayments: {
+		line: 20,
+		label: 'Umlagen: laufende Neben- und Betriebskosten',
+		elsterSection: 'Einnahmen',
+		elsterField: 'Vereinnahmte Umlagen (laufend)',
+		elsterHint: 'Anlage V 2025 · Einnahmen · Zeile 20 (Vereinnahmte Umlagen)'
+	},
+	settlements: {
+		line: 21,
+		label: 'Umlagen: Nachzahlungen und Erstattungen',
+		elsterSection: 'Einnahmen',
+		elsterField: 'Nachzahlungen / Erstattungen Umlagen',
+		elsterHint: 'Anlage V 2025 · Einnahmen · Zeile 21 (Nachzahlungen / Erstattungen)'
+	},
+	parking: {
+		line: 26,
+		label: 'Einnahmen aus Garagen und Stellplätzen',
+		elsterSection: 'Sonstige Einnahmen',
+		elsterField: 'Garagen und Stellplätze',
+		elsterHint: 'Anlage V 2025 · Sonstige Einnahmen · Zeile 26 (Garagen/Stellplätze)'
+	},
+	otherIncome: {
+		line: 29,
+		label: 'Sonstige Einnahmen',
+		elsterSection: 'Sonstige Einnahmen',
+		elsterField: 'Weitere Einnahmen (Zeilen 29–31)',
+		elsterHint: 'Anlage V 2025 · Sonstige Einnahmen · Zeile 29 (Weitere Einnahmen)'
+	},
+	depreciation: {
+		line: 33,
+		label: 'AfA Gebäude',
+		elsterSection: 'AfA für Gebäude',
+		elsterField: 'Lineare / degressive AfA (Zeilen 33–35)',
+		elsterHint: 'Anlage V 2025 · AfA Gebäude · Zeile 33 (Zeilen 33–35)'
+	},
+	interest: {
+		line: 46,
+		label: 'Schuldzinsen',
+		elsterSection: 'Finanzierung und Lasten',
+		elsterField: 'Schuldzinsen ohne Tilgung (Zeilen 46–48)',
+		elsterHint: 'Anlage V 2025 · Finanzierung · Zeile 46 (Zeilen 46–48)'
+	},
+	maintenance: {
+		line: 55,
+		label: 'Erhaltungsaufwendungen, voll abzuziehen',
+		elsterSection: 'Erhaltungsaufwand',
+		elsterField: 'Voll abzuziehen (Zeile 55)',
+		elsterHint: 'Anlage V 2025 · Erhaltungsaufwand · Zeile 55 (voll abzuziehen)'
+	},
 	// The form distinguishes the year paid and several previous years. Keep the statutory
 	// reference and the original year rather than assigning every instalment to line 55.
-	distributedMaintenance: { line: '§ 82b', label: 'Verteilte Erhaltungsaufwendungen (EStDV)' },
-	allocatedCosts: { line: 73, label: 'Umgelegte Kosten' },
-	unallocatedCosts: { line: 76, label: 'Nicht umgelegte Kosten' },
-	otherCosts: { line: 80, label: 'Sonstige Kosten' }
+	distributedMaintenance: {
+		line: '§ 82b',
+		label: 'Verteilte Erhaltungsaufwendungen (EStDV)',
+		elsterSection: 'Erhaltungsaufwand',
+		elsterField: 'Verteilt auf 2–5 Jahre (Zeilen 57–72)',
+		elsterHint: 'Anlage V 2025 · Erhaltungsaufwand · Zeilen 57–72 (§ 82b EStDV)'
+	},
+	allocatedCosts: {
+		line: 73,
+		label: 'Umgelegte Kosten',
+		elsterSection: 'Laufende Kosten',
+		elsterField: 'Umgelegte Kosten (Zeilen 73–75)',
+		elsterHint: 'Anlage V 2025 · Laufende Kosten · Zeile 73 (Zeilen 73–75)'
+	},
+	unallocatedCosts: {
+		line: 76,
+		label: 'Nicht umgelegte Kosten',
+		elsterSection: 'Laufende Kosten',
+		elsterField: 'Nicht umgelegte Kosten (Zeilen 76–78)',
+		elsterHint: 'Anlage V 2025 · Laufende Kosten · Zeile 76 (Zeilen 76–78)'
+	},
+	otherCosts: {
+		line: 80,
+		label: 'Sonstige Kosten',
+		elsterSection: 'Laufende Kosten',
+		elsterField: 'Sonstige Werbungskosten (Zeile 80)',
+		elsterHint: 'Anlage V 2025 · Laufende Kosten · Zeile 80 (Sonstige Kosten)'
+	}
+} as const;
+
+export const summaryElsterHints = {
+	incomeTotal: 'Anlage V 2025 · Ergebnis · Zeile 32 (Summe der Einnahmen)',
+	costsTotal: 'Anlage V 2025 · Ergebnis · Zeile 83 (Summe der Werbungskosten)',
+	result: 'Anlage V 2025 · Ergebnis · Zeile 85 (Überschuss / Verlust)'
 } as const;
 
 export type TaxLineKey = keyof typeof taxLines;
@@ -144,6 +228,9 @@ export type TaxLine = {
 	key: TaxLineKey;
 	line: number | '§ 82b';
 	label: string;
+	elsterSection?: string;
+	elsterField?: string;
+	elsterHint?: string;
 	amount: number;
 	entries: TaxEntry[];
 };

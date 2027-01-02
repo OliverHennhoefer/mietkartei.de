@@ -1,3 +1,5 @@
+import { today, type IsoDate } from '../dates.ts';
+import { lookupCappingLimit, type CappingLimitLookup } from '../domain/capping-limits.ts';
 import type { GermanState } from '../working-days.ts';
 import { municipalityData } from './municipalities-data.ts';
 import { locatePostalCode } from './postal-codes.ts';
@@ -24,6 +26,11 @@ export type Municipality = {
 export type MunicipalityMatch = Municipality & {
 	/** True when the city name matched; false when only the postal code's position did. */
 	byName: boolean;
+};
+
+export type CappingOrdinanceMatch = CappingLimitLookup & {
+	municipalityKey: string;
+	municipalityName: string;
 };
 
 /** The first two digits of the Gemeindeschlüssel name the Land. */
@@ -153,4 +160,26 @@ export function findMunicipality(property: {
 	if (!place) return null;
 	rows ??= parseMunicipalities(municipalityData);
 	return matchMunicipality(rows, place, property.city, property.state);
+}
+
+/** Looks up the Kappungsgrenzenverordnung matching a property's municipality, or null when unmatched. */
+export function cappingOrdinanceForProperty(
+	property: {
+		postalCode: string;
+		city: string;
+		state: GermanState | null;
+	},
+	asOf: IsoDate = today()
+): { municipality: MunicipalityMatch | null; capping: CappingOrdinanceMatch | null } {
+	const municipality = findMunicipality(property);
+	if (!municipality) return { municipality: null, capping: null };
+	const capping = lookupCappingLimit(municipality.key, municipality.state, asOf);
+	return {
+		municipality,
+		capping: {
+			...capping,
+			municipalityKey: municipality.key,
+			municipalityName: municipality.name.split(',')[0]
+		}
+	};
 }

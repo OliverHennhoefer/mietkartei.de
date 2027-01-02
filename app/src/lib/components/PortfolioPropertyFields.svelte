@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Field from './Field.svelte';
 	import FormSection from './FormSection.svelte';
+	import { formatDate } from '../dates';
 	import { cappingPercents, type CappingPercent } from '../domain/comparative-rent';
 	import { formatShareOf, parseDecimal } from '../format';
 	import {
@@ -9,6 +10,7 @@
 		propertyKindLabels,
 		stateLabels
 	} from '../labels';
+	import type { CappingOrdinanceMatch } from '../server/municipalities';
 	import type { BuildingUse, PropertyKind } from '../server/db/schema';
 	import type { GermanState } from '../working-days';
 
@@ -18,7 +20,8 @@
 	let {
 		values,
 		errors,
-		property
+		property,
+		capping: initialCapping = null
 	}: {
 		values?: Record<string, string>;
 		errors?: Partial<Record<string, string>>;
@@ -38,6 +41,7 @@
 			acquisitionDate: string | null;
 			notes: string | null;
 		};
+		capping?: CappingOrdinanceMatch | null;
 	} = $props();
 
 	const buildingUses = Object.entries(buildingUseLabels) as [BuildingUse, string][];
@@ -68,6 +72,65 @@
 		const whole = parseDecimal(shareTotal);
 		if (part === null || whole === null || part <= 0 || part > whole) return undefined;
 		return `Ergibt einen Miteigentumsanteil von ${formatShareOf(part, whole)}.`;
+	});
+
+	// Address inputs tracked for live Kappungsgrenzenverordnung lookup.
+	// svelte-ignore state_referenced_locally
+	let postalCode = $state(initial('postalCode', property?.postalCode));
+	// svelte-ignore state_referenced_locally
+	let city = $state(initial('city', property?.city));
+	// svelte-ignore state_referenced_locally
+	let stateCode = $state(initial('state', property?.state));
+	// svelte-ignore state_referenced_locally
+	let selectedCap = $state(initial('cappingPercent', property?.cappingPercent ?? 20));
+	// svelte-ignore state_referenced_locally
+	let detectedCapping = $state<CappingOrdinanceMatch | null>(initialCapping);
+
+	const initialAddressKey = `${initial('postalCode', property?.postalCode).trim()}|${initial('city', property?.city).trim()}|${initial('state', property?.state).trim()}`;
+	let lastLookedUpKey = initialAddressKey;
+
+	$effect(() => {
+		const plz = postalCode.trim();
+		const ort = city.trim();
+		const land = stateCode.trim();
+		const key = `${plz}|${ort}|${land}`;
+		if (key === lastLookedUpKey) return;
+		if (!/^\d{5}$/.test(plz) || !ort) {
+			lastLookedUpKey = key;
+			detectedCapping = null;
+			return;
+		}
+		const controller = new AbortController();
+		const timer = setTimeout(async () => {
+			try {
+				const query =
+					`plz=${encodeURIComponent(plz)}&ort=${encodeURIComponent(ort)}` +
+					(land ? `&land=${encodeURIComponent(land)}` : '');
+				const response = await fetch(`/objekte/kappungsgrenze?${query}`, {
+					signal: controller.signal
+				});
+				if (!response.ok) return;
+				const body = (await response.json()) as { capping: CappingOrdinanceMatch | null };
+				lastLookedUpKey = key;
+				detectedCapping = body.capping;
+			} catch {
+				// Ignore aborted or transient lookup failures; the form remains usable manually.
+			}
+		}, 250);
+		return () => {
+			clearTimeout(timer);
+			controller.abort();
+		};
+	});
+
+	const cappingNote = $derived.by(() => {
+		if (!detectedCapping || detectedCapping.percent !== 15) return undefined;
+		const validText = detectedCapping.validUntil
+			? ` (gültig bis ${formatDate(detectedCapping.validUntil)})`
+			: '';
+		const mismatch =
+			selectedCap !== '15' ? ' Aktuell sind 20 % ausgewählt – prüfe, ob 15 % gelten.' : '';
+		return `Hinweis: Für ${detectedCapping.municipalityName} gilt laut ${detectedCapping.ordinance}${validText} eine abgesenkte Kappungsgrenze von 15 %.${mismatch} ${detectedCapping.disclaimer}`;
 	});
 </script>
 
@@ -112,7 +175,8 @@
 	<Field label="Postleitzahl" error={errors?.postalCode}>
 		<input
 			name="postalCode"
-			defaultValue={initial('postalCode', property?.postalCode)}
+			defaultValue={postalCode}
+			oninput={(event) => (postalCode = event.currentTarget.value)}
 			inputmode="numeric"
 			autocomplete="postal-code"
 			aria-invalid={errors?.postalCode ? 'true' : undefined}
@@ -122,7 +186,8 @@
 	<Field label="Ort" error={errors?.city}>
 		<input
 			name="city"
-			defaultValue={initial('city', property?.city)}
+			defaultValue={city}
+			oninput={(event) => (city = event.currentTarget.value)}
 			autocomplete="address-level2"
 			aria-invalid={errors?.city ? 'true' : undefined}
 			required
@@ -133,10 +198,14 @@
 		error={errors?.state}
 		hint="Für die Feiertage bei Fälligkeiten und Fristen. Ohne Angabe zählen nur die bundesweiten."
 	>
-		<select name="state" aria-invalid={errors?.state ? 'true' : undefined}>
-			<option value="" selected={initial('state', property?.state) === ''}>nicht angegeben</option>
+		<select
+			name="state"
+			onchange={(event) => (stateCode = event.currentTarget.value)}
+			aria-invalid={errors?.state ? 'true' : undefined}
+		>
+			<option value="" selected={stateCode === ''}>nicht angegeben</option>
 			{#each states as [value, label] (value)}
-				<option {value} selected={initial('state', property?.state) === value}>{label}</option>
+				<option {value} selected={stateCode === value}>{label}</option>
 			{/each}
 		</select>
 	</Field>
@@ -144,12 +213,15 @@
 		label="Kappungsgrenze"
 		error={errors?.cappingPercent}
 		hint="Wähle 15 %, wenn für die Adresse eine abgesenkte Kappungsgrenze gilt (§ 558 Abs. 3 BGB). Die Auswahl gilt für Prognose und Fristen und ist bei neuen Erhöhungsverlangen voreingestellt."
+		note={cappingNote}
 	>
-		<select name="cappingPercent" aria-invalid={errors?.cappingPercent ? 'true' : undefined}>
+		<select
+			name="cappingPercent"
+			onchange={(event) => (selectedCap = event.currentTarget.value)}
+			aria-invalid={errors?.cappingPercent ? 'true' : undefined}
+		>
 			{#each cappingPercents as percent (percent)}
-				<option
-					value={String(percent)}
-					selected={initial('cappingPercent', property?.cappingPercent ?? 20) === String(percent)}
+				<option value={String(percent)} selected={selectedCap === String(percent)}
 					>{cappingPercentLabels[percent]}</option
 				>
 			{/each}

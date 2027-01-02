@@ -9,7 +9,7 @@
 	import PreviewLink from '#lib/components/PreviewLink.svelte';
 	import SortHeader from '#lib/components/SortHeader.svelte';
 	import { percentOf, SHARE_NOTE } from '#lib/domain/ownership.ts';
-	import { FORM_YEAR, type TaxLine } from '#lib/domain/tax.ts';
+	import { FORM_YEAR, summaryElsterHints, type TaxLine } from '#lib/domain/tax.ts';
 	import { formatNumber } from '#lib/format.ts';
 	import type { FieldErrors } from '#lib/forms/fields.ts';
 	import type { LoanInterestForm } from '#lib/forms/tax.ts';
@@ -25,6 +25,58 @@
 	const tax = $derived(data.tax);
 	const property = $derived(data.property);
 	const query = $derived(`?jahr=${data.year}`);
+	const storageKey = $derived(`mietkartei:elster:${property.id}:${data.year}`);
+	let transferred = $state<Record<string, boolean>>({});
+	let copiedKey = $state<string | null>(null);
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const allLines = $derived([...tax.income, ...tax.costs]);
+	const transferredCount = $derived(allLines.filter((line) => transferred[line.key]).length);
+
+	$effect(() => {
+		const key = storageKey;
+		try {
+			const raw = localStorage.getItem(key);
+			transferred = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+		} catch {
+			transferred = {};
+		}
+	});
+
+	function toggleTransferred(lineKey: string) {
+		const next = { ...transferred, [lineKey]: !transferred[lineKey] };
+		if (!next[lineKey]) delete next[lineKey];
+		transferred = next;
+		try {
+			localStorage.setItem(storageKey, JSON.stringify(next));
+		} catch {
+			// Ignore storage errors (e.g. private mode quota limits).
+		}
+	}
+
+	function resetTransferred() {
+		transferred = {};
+		try {
+			localStorage.removeItem(storageKey);
+		} catch {
+			// Ignore storage errors.
+		}
+	}
+
+	async function copyAmount(lineKey: string, cents: number) {
+		const formatted = formatCentsPlain(cents);
+		try {
+			await navigator.clipboard?.writeText(formatted);
+			copiedKey = lineKey;
+			if (copyTimer) clearTimeout(copyTimer);
+			copyTimer = setTimeout(() => {
+				if (copiedKey === lineKey) copiedKey = null;
+			}, 2000);
+		} catch {
+			// Clipboard API may be unavailable or denied; silently ignore.
+		}
+	}
+
 	// The errors of the form that was sent; the other form shows none.
 	const depreciationErrors = $derived(
 		form?.form === 'depreciation' ? (form.errors as FieldErrors<DepreciationInput>) : undefined
@@ -122,13 +174,36 @@
 <Hints hints={data.hints} blockingLabel="Ergebnis prüfen" />
 
 <dl class="card details" aria-label="Ergebnis {data.year}">
-	<dt>Summe der Einnahmen (Zeile 32)</dt>
+	<dt>
+		Summe der Einnahmen (Zeile 32)
+		<span class="elster-badge">{summaryElsterHints.incomeTotal}</span>
+	</dt>
 	<dd><Money cents={tax.incomeTotal} /></dd>
-	<dt>Summe der Werbungskosten (Zeile 83)</dt>
+	<dt>
+		Summe der Werbungskosten (Zeile 83)
+		<span class="elster-badge">{summaryElsterHints.costsTotal}</span>
+	</dt>
 	<dd><Money cents={tax.costsTotal} /></dd>
-	<dt>{tax.result < 0 ? 'Verlust' : 'Überschuss'} (Zeile 85)</dt>
+	<dt>
+		{tax.result < 0 ? 'Verlust' : 'Überschuss'} (Zeile 85)
+		<span class="elster-badge">{summaryElsterHints.result}</span>
+	</dt>
 	<dd><strong><Money cents={tax.result} signed /></strong></dd>
 </dl>
+
+{#if allLines.length > 0}
+	<div class="elster-progress small muted">
+		<span>
+			Mein-ELSTER-Checkliste (lokal im Browser gespeichert):
+			<strong>{transferredCount} von {allLines.length}</strong> Zeilen übertragen.
+		</span>
+		{#if transferredCount > 0}
+			<button type="button" class="secondary small" onclick={resetTransferred}>
+				Haken zurücksetzen
+			</button>
+		{/if}
+	</div>
+{/if}
 
 {#if tax.owners?.length}
 	<section aria-labelledby="owners">
@@ -183,16 +258,20 @@
 					<thead>
 						<tr>
 							<th>Zeile</th>
-							<th>Bezeichnung</th>
+							<th>Bezeichnung &amp; ELSTER-Feld</th>
 							<th class="number">Betrag</th>
+							<th class="elster-actions"><span class="visually-hidden">ELSTER-Hilfe</span></th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each lines as line (line.key)}
-							<tr>
+							<tr class={{ transferred: Boolean(transferred[line.key]) }}>
 								<td>{line.line}</td>
 								<td>
 									{line.label}
+									{#if line.elsterHint}
+										<span class="elster-badge">{line.elsterHint}</span>
+									{/if}
 									{#if showEntries(line)}
 										<ul class="entries muted small">
 											{#each line.entries as entry (entry.label)}
@@ -202,6 +281,28 @@
 									{/if}
 								</td>
 								<td class="number"><Money cents={line.amount} /></td>
+								<td class="elster-actions">
+									<div class="elster-controls">
+										<button
+											type="button"
+											class="secondary small"
+											onclick={() => copyAmount(line.key, line.amount)}
+											aria-label="Betrag {formatCentsPlain(
+												line.amount
+											)} für Zeile {line.line} kopieren"
+										>
+											{copiedKey === line.key ? 'Kopiert' : 'Kopieren'}
+										</button>
+										<label class="elster-check small">
+											<input
+												type="checkbox"
+												checked={Boolean(transferred[line.key])}
+												onchange={() => toggleTransferred(line.key)}
+											/>
+											Übertragen
+										</label>
+									</div>
+								</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -210,6 +311,7 @@
 							<td></td>
 							<th scope="row">{totalLabel}</th>
 							<td class="number"><strong><Money cents={total} /></strong></td>
+							<td></td>
 						</tr>
 					</tfoot>
 				</table>
@@ -410,5 +512,40 @@
 	.entries {
 		margin: 0.25rem 0 0;
 		padding-left: 1rem;
+	}
+	.elster-badge {
+		display: block;
+		margin-top: 0.15rem;
+		font-size: var(--text-xs);
+		font-weight: 400;
+		color: var(--color-muted);
+	}
+	.elster-progress {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+		margin: -0.5rem 0 1.25rem;
+	}
+	.elster-actions {
+		white-space: nowrap;
+		width: 1%;
+	}
+	.elster-controls {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.65rem;
+	}
+	.elster-check {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		color: var(--color-muted);
+		cursor: pointer;
+	}
+	tr.transferred td {
+		opacity: 0.7;
 	}
 </style>
