@@ -480,7 +480,7 @@
 			aria-invalid={errors?.calibrationDueDate ? 'true' : undefined}
 		/>
 	</Field>
-	<Field label="Regelfrist ab (Jahr, optional)" error={errors?.calibrationYear}>
+	<Field label="Regelfrist ab (Jahr) (optional)" error={errors?.calibrationYear}>
 		<input
 			name="calibrationYear"
 			inputmode="numeric"
