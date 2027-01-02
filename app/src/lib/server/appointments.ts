@@ -1000,31 +1000,39 @@ async function slotOfAppointment(
 	return slot;
 }
 
-const digits = (phone: string) => phone.replace(/\D/g, '');
-
-async function alreadyBooked(
+/** Match the same contact inside the write batch, even when two requests chose different slots. */
+function bookingForContact(
 	db: Database,
 	appointment: AppointmentWithProperty,
 	input: Pick<AppointmentBookingInput, 'email' | 'phone'>
-): Promise<boolean> {
-	if (!input.email && !input.phone) return false;
-	const rows = await db
-		.select({ email: appointmentBookings.email, phone: appointmentBookings.phone })
+) {
+	const email = input.email?.toLowerCase();
+	const phone = input.phone?.replace(/\D/g, '') ?? '';
+	if (!email && phone.length < 5) return null;
+	// SQLite has no regexp_replace. Keep the original formatting and compare only ASCII digits
+	// (at most 50 characters per phone), including for bookings made before this check.
+	const storedDigits = sql`(with recursive digits(rest, value) as (
+		select ${appointmentBookings.phone}, ''
+		union all
+		select substr(rest, 2), value || case when substr(rest, 1, 1) glob '[0-9]'
+			then substr(rest, 1, 1) else '' end
+		from digits where rest <> ''
+	) select value from digits where rest = '')`;
+	return db
+		.select()
 		.from(appointmentBookings)
 		.where(
 			and(
 				eq(appointmentBookings.accountId, appointment.accountId),
 				eq(appointmentBookings.appointmentId, appointment.id),
-				isNotNull(appointmentBookings.slotId)
+				isNotNull(appointmentBookings.slotId),
+				or(
+					email ? sql`lower(${appointmentBookings.email}) = ${email}` : undefined,
+					phone.length >= 5 ? sql`${storedDigits} = ${phone}` : undefined
+				)
 			)
-		);
-	const email = input.email?.toLowerCase();
-	const phone = input.phone ? digits(input.phone) : '';
-	return rows.some(
-		(row) =>
-			(email && row.email?.toLowerCase() === email) ||
-			(phone.length >= 5 && row.phone !== null && digits(row.phone) === phone)
-	);
+		)
+		.limit(1);
 }
 
 export type AppointmentBookingResult =
@@ -1049,7 +1057,7 @@ export async function bookAppointment(
 	}
 	if (openSlot.startsAt < localMinute(now)) return { ok: false, reason: 'past' };
 	if (openSlot.free <= 0) return { ok: false, reason: 'full' };
-	if (await alreadyBooked(db, appointment, input)) return { ok: false, reason: 'booked' };
+	const duplicate = bookingForContact(db, appointment, input);
 	try {
 		await assertQuota(db, appointment.accountId, 'appointmentBookings');
 	} catch {
@@ -1060,6 +1068,8 @@ export async function bookAppointment(
 	const tokenHash = await hashToken(token);
 	const booked = await runGuarded(() =>
 		runBatch(db, [
+			// Like capacityGuard, an existing match conflicts with its own primary key.
+			...(duplicate ? [db.insert(appointmentBookings).select(duplicate)] : []),
 			db.insert(appointmentBookings).values({
 				id,
 				accountId: appointment.accountId,
@@ -1087,6 +1097,7 @@ export async function bookAppointment(
 		])
 	);
 	if (booked) return { ok: true, token };
+	if (duplicate && (await duplicate).length) return { ok: false, reason: 'booked' };
 	const stillOpen = await appointmentByCode(db, code, now);
 	const stillHasSlot = stillOpen?.slots.some((slot) => slot.id === openSlot.id);
 	return { ok: false, reason: stillHasSlot ? 'full' : 'invalid' };

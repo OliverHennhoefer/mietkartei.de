@@ -18,7 +18,7 @@ Hast du die Aufgabe schon angelegt? Lass beim Anlegen des Geräts das Datum und 
 
 ## Welche Frist gilt?
 
-Bei Rauchwarnmeldern siehst du Hinweise zu den Räumen und zur Zuständigkeit für das Bundesland des Objekts. Fehlt es, ergänze es über **Bearbeiten** am Objekt. Prüfe die aktuelle Landesbauordnung, die Vereinbarungen mit den Bewohnern und die Herstellervorgaben. Bei anderen Anlagen helfen etwa der letzte Prüfbericht oder der Feuerstättenbescheid. Die vorgeschlagenen Intervalle dienen der Planung. Du legst die Fälligkeit selbst fest.
+Bei Rauchwarnmeldern siehst du Hinweise zu den Räumen und zur Zuständigkeit für das Bundesland des Objekts. Fehlt es, ergänze es über **Objekt bearbeiten** am Objekt. Prüfe die aktuelle Landesbauordnung, die Vereinbarungen mit den Bewohnern und die Herstellervorgaben. Bei anderen Anlagen helfen etwa der letzte Prüfbericht oder der Feuerstättenbescheid. Die vorgeschlagenen Intervalle dienen der Planung. Du legst die Fälligkeit selbst fest.
 
 ### Eichfrist für Wasser- und Wärmezähler
 

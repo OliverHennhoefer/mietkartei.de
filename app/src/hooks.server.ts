@@ -77,12 +77,15 @@ const authPrefixes = [
  * The bucket a post counts toward, or null for one that is not limited. Mieterportal and general
  * appointment booking posts get their own: tenants often share the landlord's connection (family,
  * one house), and reporting readings or booking slots must not lock the landlord out of signing
- * in, nor the other way round.
+ * in, nor the other way round. Chat and document extraction also have separate limits per user.
  */
-function limitBucket(pathname: string): 'auth' | 'portal' | 'appointment' | 'extract' | null {
+function limitBucket(
+	pathname: string
+): 'auth' | 'portal' | 'appointment' | 'assistant' | 'extract' | null {
 	if (pathname === '/assistent/auslesen') return 'extract';
 	if (pathname.startsWith('/mieterportal/')) return 'portal';
 	if (pathname.startsWith('/termin/')) return 'appointment';
+	if (pathname === '/assistent' || pathname === '/assistent/aktion') return 'assistant';
 	return isAuthPath(pathname) ? 'auth' : null;
 }
 
@@ -177,13 +180,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (bucket) {
 		const limiter = await getAuthLimiter();
 		const key =
-			bucket === 'extract' && event.locals.user
+			(bucket === 'assistant' || bucket === 'extract') && event.locals.user
 				? `${bucket}:${event.locals.user.accountId}:${event.locals.user.id}`
 				: `${bucket}:${event.getClientAddress()}`;
 		if (!(await limiter.limit(key))) {
-			if (bucket === 'extract') {
+			if (bucket === 'extract' || bucket === 'assistant') {
 				return new Response(
 					JSON.stringify({
+						ok: false,
 						error: 'Zu viele KI-Anfragen in kurzer Zeit. Bitte warte eine Minute.'
 					}),
 					{
@@ -191,6 +195,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 						headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
 					}
 				);
+			}
+			if (event.route.id === '/termin/[code]') {
+				console.info('[appointment_booking] rejected', 'rate_limit');
 			}
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}

@@ -1,3 +1,4 @@
+import type { ChatAttachment } from './ai-attachments';
 import { formatDate } from './dates';
 import { expenseCategoryLabels, taskCategoryLabels } from './labels';
 import { formatCents } from './money';
@@ -16,14 +17,309 @@ export type Message = {
 	error?: boolean;
 	failed?: boolean;
 	pending?: Pending;
+	pendingActions?: Pending[];
+	attachmentNames?: string[];
 };
 
+export type ChatThread = {
+	id: string;
+	title: string;
+	updatedAt: number;
+	messages: Message[];
+};
+
+export const MAX_STORED_THREADS = 10;
+export const MAX_STORAGE_BYTES = 250 * 1024;
+const MAX_THREAD_MESSAGES = 60;
+const STORAGE_PREFIX = 'mietkartei:assistant:';
+const SECRET_LINK_PATTERN = /\/(?:mieterportal|selbstauskunft|besichtigung)\/[\w-]{43}/;
+
+/** Returns every proposed action attached to an assistant message, handling single and batch shapes. */
+export function messageActions(message: Message): Pending[] {
+	if (message.pendingActions?.length) return message.pendingActions;
+	return message.pending ? [message.pending] : [];
+}
+
 /** Send eight earlier turns at most. Card contents, especially returned secrets, stay in the tab. */
-export function conversation(messages: Message[]) {
-	return messages
+export function conversation(messages: Message[], attachments?: ChatAttachment[]) {
+	const turns = messages
 		.filter((message) => !message.error && !message.failed)
 		.slice(-9)
-		.map(({ role, content }) => ({ role, content }));
+		.map(
+			({ role, content }) =>
+				({ role, content }) as {
+					role: 'user' | 'assistant';
+					content: string;
+					attachments?: ChatAttachment[];
+				}
+		);
+	if (attachments?.length) {
+		const lastUser = turns.findLast((turn) => turn.role === 'user');
+		if (lastUser) lastUser.attachments = attachments;
+	}
+	return turns;
+}
+
+export type SseFrame = { event: string; data: unknown };
+
+/** Parses complete SSE frames from a streaming chunk buffer, returning any unfinished trailing frame. */
+export function parseSseEvents(buffer: string): { events: SseFrame[]; rest: string } {
+	const normalized = buffer.replace(/\r\n/g, '\n');
+	const blocks = normalized.split('\n\n');
+	const rest = blocks.pop() ?? '';
+	const events: SseFrame[] = [];
+	for (const block of blocks) {
+		if (!block.trim()) continue;
+		let event = 'message';
+		const dataLines: string[] = [];
+		for (const line of block.split('\n')) {
+			if (line.startsWith(':')) continue;
+			if (line.startsWith('event:')) event = line.slice(6).trim();
+			else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+		}
+		if (!dataLines.length) continue;
+		const raw = dataLines.join('\n');
+		try {
+			events.push({ event, data: JSON.parse(raw) });
+		} catch {
+			// Skip malformed frames without breaking the stream.
+		}
+	}
+	return { events, rest };
+}
+
+/** sessionStorage key scoped per account, signed-in user, and optional provider/role scope. */
+export function threadStorageKey(accountId: string, userId: string, scope?: string): string {
+	const base = `${STORAGE_PREFIX}v1:${accountId}:${userId}`;
+	return scope ? `${base}:${scope}` : base;
+}
+
+/** Short German title derived from the first user prompt in a thread. */
+export function deriveThreadTitle(messages: Message[]): string {
+	const first = messages.find((message) => message.role === 'user' && message.content.trim());
+	if (!first) return 'Neuer Chat';
+	const text = first.content.replace(/\s+/g, ' ').trim();
+	return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+}
+
+/** Strips one-time secret link results, expires stale proposals, and clears running states before saving. */
+export function sanitizePendingForStorage(pending: Pending, now = Date.now()): Pending {
+	const isSecretLink =
+		pending.result?.kind === 'link' ||
+		Object.hasOwn(links, pending.tool) ||
+		(pending.result?.text !== undefined && SECRET_LINK_PATTERN.test(pending.result.text));
+	const expiresAt = typeof pending.expiresAt === 'number' ? pending.expiresAt : undefined;
+	const expired = pending.state === 'open' && expiresAt !== undefined && expiresAt <= now;
+	const next: Pending = {
+		id: pending.id,
+		tool: pending.tool,
+		actionLabel: pending.actionLabel,
+		...(pending.destructive ? { destructive: true } : {}),
+		...(pending.warning ? { warning: pending.warning } : {}),
+		...(expiresAt !== undefined ? { expiresAt } : {}),
+		title: pending.title,
+		input: pending.input,
+		...(pending.contraAccountLabels ? { contraAccountLabels: pending.contraAccountLabels } : {}),
+		state: pending.state === 'running' || expired ? 'failed' : pending.state
+	};
+	if (pending.state === 'running') {
+		next.note = 'Aktion wurde beim Neuladen unterbrochen.';
+	} else if (expired) {
+		next.note = 'Dieser Vorschlag ist abgelaufen. Bitte frag den Assistenten erneut.';
+	} else if (pending.note) {
+		next.note = pending.note;
+	}
+	if (pending.result) {
+		if (isSecretLink) {
+			next.note ??= 'Einmaliger Link wurde aus Sicherheitsgründen nicht gespeichert.';
+		} else {
+			next.result = pending.result;
+		}
+	}
+	return next;
+}
+
+/** Prepares messages for browser-tab storage without binary payloads or one-time secret links. */
+export function sanitizeMessagesForStorage(messages: Message[], now = Date.now()): Message[] {
+	return messages.slice(-MAX_THREAD_MESSAGES).map((message) => {
+		const cleaned: Message = {
+			role: message.role,
+			content: message.content,
+			...(message.fixed ? { fixed: true } : {}),
+			...(message.error ? { error: true } : {}),
+			...(message.failed ? { failed: true } : {}),
+			...(message.attachmentNames?.length ? { attachmentNames: [...message.attachmentNames] } : {})
+		};
+		if (message.pending) cleaned.pending = sanitizePendingForStorage(message.pending, now);
+		if (message.pendingActions?.length) {
+			cleaned.pendingActions = message.pendingActions.map((item) =>
+				sanitizePendingForStorage(item, now)
+			);
+		}
+		return cleaned;
+	});
+}
+
+function isStoredMessage(value: unknown): value is Message {
+	if (!value || typeof value !== 'object') return false;
+	const item = value as Record<string, unknown>;
+	return (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string';
+}
+
+/** Loads and validates saved threads from sessionStorage, newest first. */
+export function loadThreads(
+	storage: Pick<Storage, 'getItem'> | undefined,
+	key: string,
+	now = Date.now()
+): ChatThread[] {
+	if (!storage || !key) return [];
+	try {
+		const raw = storage.getItem(key);
+		if (!raw) return [];
+		const parsed: unknown = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		return parsed
+			.filter(
+				(item): item is ChatThread =>
+					!!item &&
+					typeof item === 'object' &&
+					typeof (item as ChatThread).id === 'string' &&
+					typeof (item as ChatThread).title === 'string' &&
+					typeof (item as ChatThread).updatedAt === 'number' &&
+					Array.isArray((item as ChatThread).messages)
+			)
+			.map((thread) => ({
+				id: thread.id,
+				title: thread.title,
+				updatedAt: thread.updatedAt,
+				messages: sanitizeMessagesForStorage(thread.messages.filter(isStoredMessage), now)
+			}))
+			.filter((thread) => thread.messages.length > 0)
+			.sort((a, b) => b.updatedAt - a.updatedAt)
+			.slice(0, MAX_STORED_THREADS);
+	} catch {
+		return [];
+	}
+}
+
+/** Inserts or updates a non-empty thread, sorts newest first, and caps total count. */
+export function upsertThread(
+	threads: ChatThread[],
+	thread: ChatThread,
+	now = Date.now()
+): ChatThread[] {
+	const cleanMessages = sanitizeMessagesForStorage(thread.messages, now);
+	if (!cleanMessages.length) return threads.filter((item) => item.id !== thread.id);
+	const next: ChatThread = {
+		id: thread.id,
+		title: thread.title || deriveThreadTitle(cleanMessages),
+		updatedAt: thread.updatedAt,
+		messages: cleanMessages
+	};
+	return [next, ...threads.filter((item) => item.id !== thread.id)]
+		.sort((a, b) => b.updatedAt - a.updatedAt)
+		.slice(0, MAX_STORED_THREADS);
+}
+
+function isQuotaExceeded(error: unknown): boolean {
+	if (!error || typeof error !== 'object') return false;
+	const err = error as { name?: string; code?: number };
+	return (
+		err.name === 'QuotaExceededError' ||
+		err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+		err.code === 22
+	);
+}
+
+/** Saves sanitized threads to sessionStorage, enforcing count, byte-size, and quota caps by evicting oldest items. */
+export function saveThreads(
+	storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined,
+	key: string,
+	threads: ChatThread[],
+	now = Date.now()
+): ChatThread[] {
+	let list = threads
+		.map((thread) => ({
+			id: thread.id,
+			title: thread.title,
+			updatedAt: thread.updatedAt,
+			messages: sanitizeMessagesForStorage(thread.messages, now)
+		}))
+		.filter((thread) => thread.messages.length > 0)
+		.sort((a, b) => b.updatedAt - a.updatedAt)
+		.slice(0, MAX_STORED_THREADS);
+	const encodedSize = (items: ChatThread[]) =>
+		new TextEncoder().encode(JSON.stringify(items)).length;
+	while (list.length > 1 && encodedSize(list) > MAX_STORAGE_BYTES) {
+		list = list.slice(0, -1);
+	}
+	if (list.length === 1 && encodedSize(list) > MAX_STORAGE_BYTES) {
+		const single = { ...list[0], messages: [...list[0].messages] };
+		while (single.messages.length > 1 && encodedSize([single]) > MAX_STORAGE_BYTES) {
+			single.messages.shift();
+		}
+		list = encodedSize([single]) <= MAX_STORAGE_BYTES ? [single] : [];
+	}
+	if (!storage || !key) return list;
+	for (;;) {
+		try {
+			if (!list.length) {
+				storage.removeItem(key);
+				return [];
+			}
+			storage.setItem(key, JSON.stringify(list));
+			return list;
+		} catch (error) {
+			if (!isQuotaExceeded(error)) return list;
+			if (list.length > 1) {
+				list = list.slice(0, -1);
+			} else if (list.length === 1 && list[0].messages.length > 1) {
+				list = [{ ...list[0], messages: list[0].messages.slice(1) }];
+			} else {
+				try {
+					storage.removeItem(key);
+				} catch {
+					// Ignore removal errors when storage is unavailable.
+				}
+				return [];
+			}
+		}
+	}
+}
+
+/** Removes all persisted threads for the given account+user scope. */
+export function deleteStoredThreads(
+	storage: Pick<Storage, 'removeItem'> | undefined,
+	key: string
+): void {
+	if (!storage || !key) return;
+	try {
+		storage.removeItem(key);
+	} catch {
+		// Ignore storage access failures.
+	}
+}
+
+function clearPrefixedKeys(storage: Storage | undefined): void {
+	if (!storage) return;
+	try {
+		const keys: string[] = [];
+		for (let i = 0; i < storage.length; i++) {
+			const key = storage.key(i);
+			if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
+		}
+		for (const key of keys) storage.removeItem(key);
+	} catch {
+		// Ignore privacy-mode or unavailable storage failures.
+	}
+}
+
+/** Clears every assistant thread key from sessionStorage and any legacy localStorage entries (used on logout). */
+export function clearAllAssistantStorage(session?: Storage, local?: Storage): void {
+	clearPrefixedKeys(
+		session ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : undefined)
+	);
+	clearPrefixedKeys(local ?? (typeof localStorage !== 'undefined' ? localStorage : undefined));
 }
 
 type ActionResult =
@@ -157,16 +453,22 @@ const fieldLabels: Record<string, string> = {
 	values: 'Werte je Zeile'
 };
 
-/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
-export function fields(pending: PendingAction): [string, string][] {
+/** The fields of a proposed change with stable keys; the requestId of a retry is left out. */
+export function fieldEntries(pending: PendingAction): [string, string, string][] {
 	const agreement =
 		pending.tool === 'record_instalment_agreement' || pending.tool === 'end_instalment_agreement';
 	return Object.entries(pending.input)
 		.filter(([key]) => key !== 'requestId')
 		.map(([key, value]) => [
+			key,
 			key === 'confirmed' && agreement ? 'Vereinbarung bestätigt' : (fieldLabels[key] ?? key),
 			shown(key, value, pending)
 		]);
+}
+
+/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
+export function fields(pending: PendingAction): [string, string][] {
+	return fieldEntries(pending).map(([, label, value]) => [label, value]);
 }
 
 /** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */

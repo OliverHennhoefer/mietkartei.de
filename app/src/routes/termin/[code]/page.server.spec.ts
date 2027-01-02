@@ -20,6 +20,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
 
@@ -53,6 +54,7 @@ async function offer() {
 
 describe('/termin/[code] and /termin/buchung/[token]', () => {
 	it('returns invalid for unknown codes/tokens and rejects incomplete booking forms', async () => {
+		const log = vi.spyOn(console, 'info').mockImplementation(() => {});
 		expect(await run(load, { params: { code: 'invalid' } })).toEqual({
 			data: { state: 'invalid' }
 		});
@@ -68,6 +70,7 @@ describe('/termin/[code] and /termin/buchung/[token]', () => {
 				form: { slotId: slots[0].id, firstName: 'Anna', lastName: '' }
 			})
 		).toMatchObject({ fail: 400, data: { errors: { lastName: expect.any(String) } } });
+		expect(log.mock.calls).toEqual([['[appointment_booking] rejected', 'validation']]);
 	});
 
 	it('accepts a name alone and keeps the slot reserved until the guest cancels', async () => {
@@ -89,6 +92,7 @@ describe('/termin/[code] and /termin/buchung/[token]', () => {
 	});
 
 	it('books a slot without leaking other guests, serves ICS, moves and cancels cleanly', async () => {
+		const log = vi.spyOn(console, 'info').mockImplementation(() => {});
 		const { code, slots } = await offer();
 		const params = { code };
 
@@ -137,6 +141,10 @@ describe('/termin/[code] and /termin/buchung/[token]', () => {
 			})
 		).toMatchObject({ fail: 409, data: { errors: { slotId: expect.any(String) } } });
 
+		expect(log.mock.calls).toEqual([
+			['[appointment_booking] rejected', 'full'],
+			['[appointment_booking] rejected', 'booked']
+		]);
 		const after = await run(load, { params });
 		expect(JSON.stringify(after)).not.toContain('Weber');
 		expect(after).toMatchObject({ data: { slots: [{ free: 0 }, { free: 1 }] } });

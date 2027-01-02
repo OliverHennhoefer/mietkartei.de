@@ -16,10 +16,12 @@ Die Abschnitte je Version heißen Neu, Geändert, Behoben, Sicherheit, Entfernt 
 
 ### Geändert
 
+- Im Reiter **Einheiten** öffnet der Stift neben jeder Einheit direkt das Formular, etwa um die Wohnfläche zu korrigieren. Oben steht jetzt **Objekt bearbeiten**.
 - Bei einer Abrechnung über weniger als zwölf Monate berücksichtigt mietkartei für die **Heizkostenvorauszahlung**, wie viel Heizbedarf auf die abgerechneten Monate entfällt. In der Abrechnung und unter **Auswertung → Prognose** kannst du den Rechenweg prüfen und bekannte Preisänderungen durchspielen. Reichen die Angaben für einen Vorschlag nicht aus, siehst du den Grund.
 
 ### Behoben
 
+- Bei der **Terminvergabe** ist der Hinweis auf ein inzwischen belegtes Zeitfenster auch auf dem Handy direkt sichtbar. Die freien Zeiten werden aktualisiert, bereits eingegebene Angaben bleiben erhalten. Wer mit derselben E-Mail-Adresse oder Telefonnummer gleichzeitig zwei verschiedene Termine einer Terminvergabe bucht, erhält nur einen Platz.
 - Übersteigen die Gutschriften die Kosten, schlägt **Auswertung → Prognose** eine monatliche Vorauszahlung von 0,00 € vor. Das Guthaben bleibt vollständig im Saldo enthalten.
 
 ### Inkompatibel

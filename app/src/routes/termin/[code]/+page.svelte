@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import Field from '#lib/components/Field.svelte';
 	import GuestFooter from '#lib/components/GuestFooter.svelte';
 	import type { PageProps } from './$types';
@@ -8,6 +8,23 @@
 	// leave a name and optionally contact details or a note, done.
 
 	let { data, form }: PageProps = $props();
+	let booking: HTMLDivElement;
+	let submitting = $state(false);
+
+	const submit: SubmitFunction = () => {
+		submitting = true;
+		return async ({ result, update }) => {
+			try {
+				// Another guest may have taken the slot while this form was open.
+				await update({ refreshAll: result.type === 'failure' && result.status === 409 });
+				if (result.type === 'failure') {
+					booking.querySelector('.error')?.scrollIntoView({ block: 'center' });
+				}
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 
 	const values = $derived<Record<string, string | null>>(form?.values ?? {});
 	const errors = $derived<Partial<Record<string, string>>>(form?.errors ?? {});
@@ -44,10 +61,10 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<div class="booking">
+<div class="booking" bind:this={booking}>
 	{#if data.state !== 'open'}
 		<h1>Termin buchen</h1>
-		<p>
+		<p class={{ error: !!form }}>
 			Dieser Link ist ungültig oder nicht mehr aktiv. Bitte prüfen Sie die Schreibweise oder wenden
 			Sie sich an den Vermieter.
 		</p>
@@ -61,12 +78,12 @@
 		</div>
 
 		{#if !bookable}
-			<p>
+			<p class={{ error: !!form }}>
 				Im Moment ist kein Termin frei. Schauen Sie später noch einmal vorbei oder wenden Sie sich
 				{data.contact ? ` unter ${data.contact}` : ''} an den Vermieter.
 			</p>
 		{:else}
-			<form method="POST" use:enhance>
+			<form method="POST" {@attach enhance(submit)}>
 				<fieldset class="step">
 					<legend><span class="step-number">1</span> Termin wählen</legend>
 					{#if errors.slotId}<p class="error" role="alert">{errors.slotId}</p>{/if}
@@ -156,7 +173,9 @@
 				</fieldset>
 
 				<div class="submit">
-					<button type="submit">{submitLabel}</button>
+					<button type="submit" disabled={submitting}
+						>{submitting ? 'Termin wird gebucht …' : submitLabel}</button
+					>
 				</div>
 			</form>
 		{/if}

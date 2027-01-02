@@ -49,7 +49,7 @@ flowchart LR
 - Guests have no account. The token in the link is their credential.
 - Most services stay off until they are configured. [`env.ts`](../app/src/env.ts) describes every variable and what happens without it.
 - Stripe is used by the hosted variant only, Turnstile by it and by the demo.
-- PDF files and scans are read in the browser ([`pdf-reader.ts`](../app/src/lib/pdf-reader.ts), [`ocr-reader.ts`](../app/src/lib/ocr-reader.ts)), not by an outside service.
+- PDF files and scans are read in the browser by default ([`pdf-reader.ts`](../app/src/lib/pdf-reader.ts), [`ocr-reader.ts`](../app/src/lib/ocr-reader.ts)), not by an outside service. Extracted text or page images are sent to a configured language model provider only when the user explicitly opts in after consent (e.g., AI document extraction or chat attachments).
 
 ## 4. Solution strategy
 

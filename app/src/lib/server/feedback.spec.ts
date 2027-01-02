@@ -332,8 +332,11 @@ describe('edge cases', () => {
 			headers: { 'content-length': String(BODY_MAX_BYTES + 1) }
 		});
 		expect(await readLimited(large)).toBeNull();
-		expect(await readLimited(new Request('http://localhost/feedback', { method: 'POST' }))).toBe(
-			''
+		expect(await readLimited(new Request('http://localhost/feedback', { method: 'POST' }))).toEqual(
+			{
+				text: '',
+				bytes: 0
+			}
 		);
 	});
 });

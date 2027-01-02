@@ -33,7 +33,7 @@ const refused = {
 	full: 'Dieser Termin ist inzwischen vergeben. Bitte wählen Sie einen anderen.',
 	past: 'Dieser Termin hat schon begonnen. Bitte wählen Sie einen anderen.',
 	booked:
-		'Mit dieser E-Mail-Adresse oder Telefonnummer ist schon ein Termin gebucht. Verlegen oder absagen können Sie ihn über den Link, den Sie nach der Buchung bekommen haben.',
+		'Mit dieser E-Mail-Adresse oder Telefonnummer ist schon ein Termin gebucht. Über Ihren persönlichen Link können Sie ihn verlegen oder absagen. Für eine weitere Wohnung wenden Sie sich bitte an den Vermieter.',
 	unavailable:
 		'Eine Buchung ist derzeit nicht möglich. Bitte wenden Sie sich direkt an den Vermieter.'
 };
@@ -41,9 +41,14 @@ const refused = {
 export const actions: Actions = {
 	default: async ({ locals, params, request }) => {
 		const result = parseAppointmentBooking(await request.formData());
-		if (!result.ok) return fail(400, { errors: result.errors, values: result.values });
+		// Only log the reason, never the booking code, slot or guest details.
+		if (!result.ok) {
+			console.info('[appointment_booking] rejected', 'validation');
+			return fail(400, { errors: result.errors, values: result.values });
+		}
 		const booking = await bookAppointment(locals.db, params.code, result.data);
 		if (!booking.ok) {
+			console.info('[appointment_booking] rejected', booking.reason);
 			return fail(409, {
 				errors: { slotId: refused[booking.reason] },
 				values: {

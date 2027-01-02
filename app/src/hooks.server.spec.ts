@@ -29,17 +29,22 @@ type Request = {
 	method?: 'GET' | 'POST';
 	cookies?: Map<string, string>;
 	clientAddress?: string;
+	routeId?: string;
 };
 
 /** Sends one request through the hook; the page behind it answers 200. */
-async function send(path: string, { method = 'GET', cookies, clientAddress }: Request = {}) {
+async function send(
+	path: string,
+	{ method = 'GET', cookies, clientAddress, routeId }: Request = {}
+) {
 	const event = routeEvent(db, {
 		url: path,
 		form: method === 'POST' ? {} : undefined,
 		cookies,
 		clientAddress,
 		user: null
-	}) as { locals: App.Locals };
+	}) as { locals: App.Locals; route: { id: string | null } };
+	if (routeId) event.route.id = routeId;
 	const resolve = vi.fn(async () => new Response('ok'));
 	const result = await outcome(() => handle({ event, resolve } as never));
 	return { result, resolved: resolve.mock.calls.length > 0, locals: event.locals };
@@ -280,11 +285,45 @@ describe('handle', () => {
 			});
 			expect(resolved).toBe(true);
 		}
-		const limited = await send('/termin/code', { method: 'POST', clientAddress: '10.0.0.4' });
+		const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+		const limited = await send('/termin/code', {
+			method: 'POST',
+			clientAddress: '10.0.0.4',
+			routeId: '/termin/[code]'
+		});
 		expect(limited.result).toMatchObject({ error: 429 });
+		expect(log.mock.calls).toEqual([['[appointment_booking] rejected', 'rate_limit']]);
+		log.mockRestore();
 		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.4' })).resolved).toBe(
 			true
 		);
+	});
+
+	it('limits assistant posts per account and user with JSON 429 and no-store apart from sign-in forms', async () => {
+		const { token } = await createSession(db, 'user-a');
+		const cookies = new Map([['session', token]]);
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const path = attempt % 2 === 0 ? '/assistent' : '/assistent/aktion';
+			const { resolved } = await send(path, { method: 'POST', cookies, clientAddress: '10.0.0.5' });
+			expect(resolved).toBe(true);
+		}
+		for (const path of ['/assistent', '/assistent/aktion']) {
+			const limited = (await send(path, { method: 'POST', cookies, clientAddress: '10.0.0.5' }))
+				.result as { data: Response };
+			expect(limited.data.status).toBe(429);
+			expect(limited.data.headers.get('cache-control')).toBe('no-store');
+			expect(await limited.data.json()).toMatchObject({
+				ok: false,
+				error: expect.stringContaining('KI-Anfragen')
+			});
+		}
+		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.5' })).resolved).toBe(
+			true
+		);
+		expect(
+			(await send('/assistent/auslesen', { method: 'POST', cookies, clientAddress: '10.0.0.5' }))
+				.resolved
+		).toBe(true);
 	});
 
 	it('refuses writes of an account whose trial ended without a subscription', async () => {
@@ -329,7 +368,7 @@ describe('handle', () => {
 	});
 
 	it('rate limits POST /assistent/auslesen per account and user with JSON 429 and no-store', async () => {
-		const { token } = await createSession(db, 'user-a');
+		const { token } = await createSession(db, 'user-b');
 		const cookies = new Map([['session', token]]);
 		for (let i = 0; i < 10; i++) {
 			expect(
@@ -345,6 +384,9 @@ describe('handle', () => {
 		expect(await limited.data.json()).toMatchObject({
 			error: expect.stringContaining('KI-Anfragen')
 		});
+		expect(
+			(await send('/assistent', { method: 'POST', cookies, clientAddress: '10.0.0.9' })).resolved
+		).toBe(true);
 	});
 
 	it('rate-limits 401 auth failures on POST /api/inbound-email without throttling valid deliveries', async () => {
