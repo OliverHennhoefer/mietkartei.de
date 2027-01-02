@@ -77,6 +77,120 @@ test('table cards respond to the row width and fit long values at twice the text
 	}
 });
 
+test('selects compact rent rows by touch and keeps their links separate', async ({ page }) => {
+	const suffix = crypto.randomUUID().slice(0, 6);
+	const lastName = 'Schneider-Wintergartenmeisterin-' + suffix;
+	const { leaseId } = await seedLease(page.request, {
+		tenant: { lastName },
+		lease: { baseRent: 123456789 }
+	});
+	const payer = 'Berg-' + suffix;
+	await seedLease(page.request, { tenant: { lastName: payer } });
+	const {
+		ids: [bankAccountId]
+	} = await seedRows(page.request, 'bankAccounts', [
+		{ name: 'Hauskonto', holder: 'Erika Muster', iban: 'DE02' + suffix }
+	]);
+	const {
+		ids: [transactionId]
+	} = await seedRows(page.request, 'bankTransactions', [
+		{
+			bankAccountId,
+			bookingDate: today(),
+			amount: 80000,
+			counterpartName: payer,
+			purpose: 'Miete Wohnung',
+			fingerprint: crypto.randomUUID()
+		}
+	]);
+	for (const [path, name, target] of [
+		['/mietkonto?filter=offen', lastName, '/vertraege/' + leaseId + '/mietkonto'],
+		[
+			'/bank?status=vorschlaege&konto=' + bankAccountId,
+			payer,
+			'/bank?umsatz=' + transactionId + '&buchen=rent'
+		]
+	]) {
+		await page.goto(path);
+		await expect(page.getByLabel('Alle auswählen')).toBeVisible();
+		const row = page.locator('tbody tr').filter({ hasText: name });
+		const checkbox = row.getByRole('checkbox');
+		const link = row.getByRole('link');
+		await expectTargets(link);
+		await row.tap({ position: { x: 5, y: 5 } });
+		await expect(checkbox).toBeChecked();
+		await expect(page.locator('tbody input:checked')).toHaveCount(1);
+		await row.locator('.money').last().tap();
+		await expect(checkbox).not.toBeChecked();
+		for (const scale of [1, 2]) {
+			await textScale(page, scale);
+			await expectFits(page, '.table-wrap, .table tbody tr, .table td');
+			const box = (await checkbox.boundingBox())!;
+			const text = (await link.boundingBox())!;
+			expect(box.x + box.width <= text.x || box.y + box.height <= text.y).toBe(true);
+		}
+		await textScale(page, 1);
+		await link.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+		const box = (await link.boundingBox())!;
+		await page.touchscreen.tap(box.x + box.width + 6, box.y + box.height / 2);
+		await expect(checkbox).toBeChecked();
+		await expect(page).toHaveURL(path);
+		await link.tap();
+		await expect(page).toHaveURL(target);
+		await page.goBack();
+		await expect(checkbox).toBeChecked();
+	}
+});
+
+test('keeps keyboard focus and the booking result visible in a long list', async ({ page }) => {
+	const suffix = crypto.randomUUID().slice(0, 6);
+	const lastName = 'Brandt-' + suffix;
+	await seedLease(page.request, { tenant: { lastName } });
+	const {
+		ids: [bankAccountId]
+	} = await seedRows(page.request, 'bankAccounts', [
+		{ name: 'Hauskonto', holder: 'Erika Muster', iban: 'DE03' + suffix }
+	]);
+	await seedRows(
+		page.request,
+		'bankTransactions',
+		Array.from({ length: 14 }, () => ({
+			bankAccountId,
+			bookingDate: today(),
+			amount: 80000,
+			counterpartName: lastName,
+			purpose: 'Miete',
+			fingerprint: crypto.randomUUID()
+		}))
+	);
+	await page.goto('/bank?status=vorschlaege&konto=' + bankAccountId);
+	const form = page.getByRole('form', { name: 'Mietzahlungen zuordnen' });
+	await expect(form.getByLabel('Alle auswählen')).toBeVisible();
+	const boxes = form.locator('tbody input');
+	for (const viewport of [
+		{ width: 1280, height: 670 },
+		{ width: 375, height: 760 }
+	]) {
+		await page.setViewportSize(viewport);
+		await boxes.nth(9).evaluate((input) => input.scrollIntoView({ block: 'center' }));
+		await boxes.nth(9).focus();
+		for (let i = 0; i < 12; i++) {
+			await page.keyboard.press('Shift+Tab');
+			const focused = form.locator('tbody :focus');
+			await expect(focused).toBeInViewport();
+			const top = (await focused.boundingBox())!.y;
+			const bar = (await form.locator('.selection').boundingBox())!;
+			expect(top).toBeGreaterThanOrEqual(bar.y + bar.height);
+		}
+	}
+	await boxes.last().check();
+	page.once('dialog', (dialog) => dialog.accept());
+	await form.getByRole('button').tap();
+	const result = page.getByRole('status').filter({ hasText: 'als Miete zugeordnet' });
+	await expect(result).toBeInViewport({ ratio: 1 });
+	await expect(result.locator('p')).toBeFocused();
+});
+
 test('keeps the deadline filter aligned and long due dates within the page', async ({ page }) => {
 	await seedLease(page.request);
 	await page.goto('/fristen?zeitraum=12');

@@ -89,11 +89,13 @@ const interactiveActions = {
 	'/vertraege/[id]/uebergabe': 'signature deleteSignature'
 };
 
-// Uploading a document is not the same as processing an inbox or applying a bulk
-// import. Keep these visible until a dedicated operation can be reviewed.
+// Review queues and bulk actions require a separate decision from their single-row
+// operations. Keep these visible until a dedicated operation can be reviewed.
 const separateWorkflows = {
+	'/bank': 'assignSelected',
 	'/betriebskosten/belege/eingang': 'upload check review',
 	'/einstellungen/datenuebernahme': 'preview commit tool',
+	'/mietkonto': 'receiveSelected',
 	'/objekte/[id]/hausgeld/importieren': 'default',
 	'/objekte/uebernehmen': 'default',
 	'/suche': 'default'
