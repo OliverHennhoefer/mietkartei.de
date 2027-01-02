@@ -157,6 +157,7 @@ exports[`keeps new server pages and standalone endpoints visible for an agent co
   "/vertraege/+page.server.ts",
   "/vertraege/[id]/+page.server.ts",
   "/vertraege/[id]/bearbeiten/+page.server.ts",
+  "/vertraege/[id]/bescheinigungen/[art]/+server.ts",
   "/vertraege/[id]/co2/+page.server.ts",
   "/vertraege/[id]/dokumente/+page.server.ts",
   "/vertraege/[id]/kaution/+page.server.ts",

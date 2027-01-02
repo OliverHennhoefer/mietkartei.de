@@ -9,6 +9,7 @@ import {
 	parseLeasePartyAdd,
 	parseLeasePersons
 } from '#lib/forms/leases.ts';
+import { landlordAddress } from '#lib/server/accounts.ts';
 import { deleteLease, leaseDeletion } from '#lib/server/deletion.ts';
 import { depositSummary, listDepositMovements } from '#lib/server/deposits.ts';
 import {
@@ -35,16 +36,25 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const { accountId, role } = requireUser(locals);
 	const { lease } = await parent();
 	const date = today();
-	const [banks, persons, [ledger], movements, deletion, allTenants, { statements, meters }] =
-		await Promise.all([
-			role === 'owner' ? rentAccounts(locals.db, accountId) : null,
-			listLeasePersons(locals.db, accountId, lease.id),
-			listBalances(locals.db, accountId, { leaseIds: [lease.id], asOf: date }),
-			listDepositMovements(locals.db, accountId, lease.id),
-			leaseDeletion(locals.db, accountId, lease.id),
-			listTenants(locals.db, accountId),
-			leaseEndChecks(locals.db, accountId, lease)
-		]);
+	const [
+		banks,
+		persons,
+		[ledger],
+		movements,
+		deletion,
+		allTenants,
+		{ statements, meters },
+		landlord
+	] = await Promise.all([
+		role === 'owner' ? rentAccounts(locals.db, accountId) : null,
+		listLeasePersons(locals.db, accountId, lease.id),
+		listBalances(locals.db, accountId, { leaseIds: [lease.id], asOf: date }),
+		listDepositMovements(locals.db, accountId, lease.id),
+		leaseDeletion(locals.db, accountId, lease.id),
+		listTenants(locals.db, accountId),
+		leaseEndChecks(locals.db, accountId, lease),
+		landlordAddress(locals.db, accountId)
+	]);
 	const deposit = depositSummary(movements, lease.securityDeposit);
 	const deadlines = lease.endDate ? leaseEndDeadlines(lease.endDate) : null;
 	const current = lease.currentRent;
@@ -65,6 +75,8 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 			(tenant) => !lease.parties.some((party) => party.tenant.id === tenant.id)
 		),
 		deletion,
+		today: date,
+		landlordComplete: landlord.complete,
 		currentRent: {
 			baseRent: current.baseRent,
 			parkingRent: current.parkingRent,

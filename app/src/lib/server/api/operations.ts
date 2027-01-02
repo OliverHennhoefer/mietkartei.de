@@ -5,6 +5,7 @@ import { loadAnalysis } from '../analysis';
 import { listAssociationStatements } from '../association-statements';
 import { cappingOrdinanceForProperty } from '../municipalities';
 import { applyCategoryDefaults } from '../../domain/operating-costs';
+import { isHandoverSignatureCategory } from '../../domain/handover';
 import { personName } from '../../format';
 import { repeatOptions } from '../../task-templates';
 import type { ApiCaller } from '../api-keys';
@@ -91,6 +92,7 @@ import { createReading, listMeters } from '../operating-costs/meters';
 import { propertyOperations } from './operations-properties';
 import { getProperty, propertyOverview, unitsWithOccupancy } from '../properties';
 import { listRemindersByLease, reminderState } from '../reminders';
+import { certificateOperations } from './operations-certificates';
 import { letterOperations } from './operations-letters';
 import { listRentChanges } from '../rents';
 import { statementResponse } from '../statement-response';
@@ -478,6 +480,7 @@ function documentRefused(
 		| 'unknown-link'
 		| 'property-locked'
 		| 'draft-locked'
+		| 'signature-locked'
 		| 'quota'
 		| 'missing'
 ): never {
@@ -489,6 +492,11 @@ function documentRefused(
 	}
 	if (reason === 'draft-locked') {
 		invalid('This document is an open receipt draft. Review or dismiss it in the receipt inbox.');
+	}
+	if (reason === 'signature-locked') {
+		invalid(
+			'Handover signature documents are managed on the protocol and cannot be uploaded or reassigned here.'
+		);
 	}
 	if (reason === 'unknown-link') {
 		notFound('A linked record (or a unit or cost item of another property)');
@@ -538,6 +546,11 @@ const uploadDocument: Operation = {
 		if (known) return documentEntry(known);
 		if (!file) invalid('Send the file in the multipart field "file".');
 		const category = documentCategory(input) ?? null;
+		if (isHandoverSignatureCategory(category)) {
+			invalid(
+				'Handover signature documents are managed on the protocol and cannot be uploaded here.'
+			);
+		}
 		const links = documentLinks(input);
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		const handoverId = input.handoverId as string | undefined;
@@ -2093,6 +2106,7 @@ export const operations: Operation[] = [
 	...reportOperations,
 	...recordOperations,
 	...letterOperations,
+	...certificateOperations,
 	...workflowOperations
 ];
 

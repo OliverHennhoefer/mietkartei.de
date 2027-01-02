@@ -201,7 +201,7 @@ Den Text des Aushangs liest du mit `get_appointment` und `includeNoticeText=true
 
 „Zeig mir die Räume aus dem Einzugsprotokoll und die Zähler, die am Auszugstag zur Wohnung gehören. Ich sage dir dann, was wir vor Ort festgestellt haben.“
 
-Mit `get_handover` oder `GET /api/v1/leases/{id}/handovers/{kind}` prüfst du ein [Übergabeprotokoll](neuvermietung.md#fotos-und-zahlerstande-zur-ubergabe). Die `id` gehört zum Mietvertrag, `kind` ist `move_in` für den Einzug oder `move_out` für den Auszug. Ohne gespeichertes Protokoll ist `protocol` leer (`null`). Mit `date` fragst du die Zähler für einen bestimmten Tag ab. Prüfe Raum- und Schlüsselvorschläge (`suggestions`) und zeitnahe Zählerstände (`nearby`) vor Ort. Unter `conflicts` findest du Abweichungen zwischen gespeichertem Protokoll und Zählerständen am selben Tag.
+Mit `get_handover` oder `GET /api/v1/leases/{id}/handovers/{kind}` prüfst du ein [Übergabeprotokoll](neuvermietung.md#fotos-unterschriften-diktierfunktion-und-zahlerstande-zur-ubergabe). Die `id` gehört zum Mietvertrag, `kind` ist `move_in` für den Einzug oder `move_out` für den Auszug. Ohne gespeichertes Protokoll ist `protocol` leer (`null`). Mit `date` fragst du die Zähler für einen bestimmten Tag ab. Prüfe Raum- und Schlüsselvorschläge (`suggestions`) und zeitnahe Zählerstände (`nearby`) vor Ort. Unter `conflicts` findest du Abweichungen zwischen gespeichertem Protokoll und Zählerständen am selben Tag.
 
 Zum Speichern brauchst du Schreibrechte. Sende die Angaben mit `save_handover` oder per `POST` an denselben Pfad. Für ein neues Protokoll sind Tag und Räume erforderlich. Gib für jeden Raum den beobachteten Zustand an, also in Ordnung (`good`), abgenutzt (`worn`) oder beschädigt (`damaged`). So sieht ein Beispiel für den REST-Aufruf aus. Ersetze die Zähler-Id durch die passende `id` aus `meters`.
 
@@ -217,11 +217,21 @@ Zum Speichern brauchst du Schreibrechte. Sende die Angaben mit `save_handover` o
 }
 ```
 
-Bei Änderungen bleiben ausgelassene Angaben erhalten. Jede mitgeschickte Liste ersetzt die bisherige vollständig. `clearAttendees=true` entfernt die Anwesenden, `clearNotes=true` die Bemerkungen. Neue Messwerte speichert mietkartei auch am Zähler. Bei einem anderen Datum musst du die Stände für diesen Tag neu angeben oder mit `readings: []` aus dem Protokoll entfernen. Bereits am Zähler gespeicherte Werte bleiben erhalten.
+Bei Änderungen bleiben ausgelassene Angaben erhalten. Jede mitgeschickte Liste ersetzt die bisherige vollständig. `clearAttendees=true` entfernt die Anwesenden, `clearNotes=true` die Bemerkungen. Neue Messwerte speichert mietkartei auch am Zähler. Bei einem anderen Datum musst du die Stände für diesen Tag neu angeben oder mit `readings: []` aus dem Protokoll entfernen. Bereits am Zähler gespeicherte Werte bleiben erhalten. Beim Ändern eines bereits unterschriebenen Protokolls werden gespeicherte digitale Unterschriften entfernt und müssen neu geleistet werden.
 
-Die Antwort auf das Speichern enthält die `handoverId`. Übergib sie zusammen mit der `leaseId` an `upload_document_content` oder beim [Dokumentenupload](#dokumente-hochladen), um Fotos im Format JPEG, PNG oder WebP anzuhängen. `get_handover` liefert die Dokument-Ids unter `photos`.
+Die Antwort auf das Speichern enthält die `handoverId`. Übergib sie zusammen mit der `leaseId` an `upload_document_content` oder beim [Dokumentenupload](#dokumente-hochladen), um Fotos im Format JPEG, PNG oder WebP anzuhängen. `get_handover` liefert die Dokument-Ids der Fotos unter `photos` sowie Metadaten gespeicherter digitaler Unterschriften unter `signatures`. Die reservierten Dokumentarten `Unterschrift Vermieter` und `Unterschrift Mieter` lassen sich weder über die API hochladen noch umwidmen oder im Mieterportal freigeben und erscheinen nicht in allgemeinen Dokumentenlisten.
 
-Das Protokoll zum Ausdrucken und Unterschreiben erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. Es wird weder verschickt noch unterschrieben. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
+Das Protokoll mit eingebetteten, EXIF-korrekt gedrehten JPEG- und PNG-Fotos (bis 20 Fotos, je 4 MB und insgesamt 16 MB) sowie gespeicherten digitalen Unterschriften erhältst du über `GET /api/v1/leases/{id}/handovers/{kind}/pdf`. WebP-Fotos sowie größere oder überzählige Dateien erscheinen dort als Hinweis („separat archiviert“). Das Protokoll wird nicht verschickt. `delete_handover` oder `POST /api/v1/leases/{id}/handovers/{kind}/delete` löscht das gewählte Protokoll samt gespeicherten Unterschriften. Die Zählerstände bleiben am Zähler und die Fotos im Dokumentenarchiv beim Mietvertrag.
+
+## Bescheinigungen abrufen
+
+Mit `get_lease_certificate` oder `GET /api/v1/leases/{id}/certificates/{kind}` rufst du eine vorausgefüllte Vorschau der deutschen Vermieterbescheinigungen ab (`wohnungsgeber`, `mietschuldenfreiheit` oder `kuendigung`):
+
+- Bei `wohnungsgeber` (nur für Wohnraummietverhältnisse, sonst `404`) wählst du mit `mode=einzug` (Standard, § 19 BMG) oder `mode=auszug` (freiwillige Auszugsbestätigung) den Vorgang sowie optional `moveDate`, `owner=false`, `ownerInfo` (Name und Anschrift des Eigentümers) und `occupants` (weitere Personen).
+- Bei `mietschuldenfreiheit` prüft mietkartei das Mietkonto streng bis `asOf` (Standard: heute; Daten in der Zukunft werden mit `400` abgelehnt) und liefert `debtFree`, `blocked`, `ledger` sowie Warnhinweise. Bei Vertragsbeginn nach dem Stichtag, Rückständen oder einer aktiven beziehungsweise ungeklärten Ratenvereinbarung wird keine Schuldenfreiheit bescheinigt.
+- Bei `kuendigung` muss am Vertrag ein `endDate` eingetragen sein; sonst antwortet die Schnittstelle mit `404`.
+
+Die Antwort enthält neben `text`, `subject` und `warnings` den Pfad `pdfPath` (`GET /api/v1/leases/{id}/certificates/{kind}/pdf`). Den PDF-Download gibt es ausschließlich über REST.
 
 ## REST-API
 

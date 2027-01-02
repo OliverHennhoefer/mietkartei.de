@@ -106,6 +106,16 @@ Nach der Zustimmung des Mieters erfasst du **Zugestimmt am** und die **Vereinbar
 
 Wähle **Kündigung eintragen** im Vertrag. Sobald das Ende feststeht, führt dich der Reiter **Mieterwechsel** durch [Übergabe, Zwischenablesung und Neuvermietung](neuvermietung.md#den-mieterwechsel-im-blick-behalten).
 
+## Bescheinigungen erstellen
+
+Auf der Vertragsübersicht unter **Bescheinigungen** lädst du vorausgefüllte DIN-5008-PDFs herunter:
+
+- **Wohnungsgeberbestätigung (§ 19 Abs. 3 BMG) / Auszugsbestätigung:** nur für Wohnraummietverhältnisse. Zum **Einzug** wird die gesetzliche Wohnungsgeberbestätigung erstellt; zum **Auszug** (bei eingetragenem Vertragsende auch direkt im Reiter **Mieterwechsel**) eine freiwillige **Auszugsbestätigung**. Über **Wohnungsgeber- oder Auszugsbestätigung anpassen** kannst du das tatsächliche Datum, einen abweichenden Eigentümer sowie weitere ein- oder ausziehende Personen eintragen.
+- **Mietschuldenfreiheitsbescheinigung:** streng bis zum Stichtag aus dem [Mietkonto](mietkonto.md) berechnet, ohne negatives Schuldanerkenntnis (§ 397 BGB). Liegt der Vertragsbeginn nach dem Stichtag oder gibt es offene fällige Rückstände beziehungsweise eine aktive oder ungeklärte Ratenvereinbarung, warnt mietkartei ausdrücklich und lädt statt einer Schuldenfreiheit einen Zahlungsstand herunter. Guthaben werden ausdrücklich als Guthaben ausgewiesen.
+- **Kündigungsbestätigung / Bestätigung des Vertragsendes:** verfügbar, sobald ein Vertragsende eingetragen ist (auch unter **Mieterwechsel**), passend formuliert für Mieterkündigung, Vermieterkündigung oder befristetes Vertragsende, mit Widerspruch nach § 545 BGB, Rückgabehinweis nach § 546 BGB sowie Checkliste zu Übergabe, Zählerständen, Schlüsselrückgabe, Kautionsabrechnung und Nachsendeanschrift.
+
+Prüfe die vorausgefüllten Angaben und die Absenderanschrift unter **Einstellungen → Profil** vor der Unterschrift. Bei unvollständigem Vermieterprofil zeigt mietkartei einen Warnhinweis direkt an.
+
 ## Schreiben mit dem KI-Assistenten prüfen und bearbeiten
 
 `list_lease_letters` oder `GET /api/v1/leases/{id}/letters` listet gespeicherte Zahlungserinnerungen und Mahnungen (`reminder`), Mieterhöhungen nach Index oder Vergleichsmiete (`rent_change`) und Kautionsabrechnungen (`deposit_settlement`). Ein gespeichertes Schreiben belegt keinen Versand.
