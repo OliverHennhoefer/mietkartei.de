@@ -2,7 +2,8 @@ import { and, desc, eq, gt, isNotNull, lt } from 'drizzle-orm';
 import { dayOf, monthOf, today, type IsoDate } from '../../dates';
 import { leaseTenantName } from '../../domain/addressee';
 import { formatIban, normalizeIban } from '../../domain/bank-matching';
-import { total } from '../../domain/rents';
+import { trackedFrom } from '../../domain/charges';
+import { monthlyAmounts, total, type RentChange } from '../../domain/rents';
 import {
 	addTarget2BusinessDays,
 	buildSepaCreditTransferXml,
@@ -23,9 +24,10 @@ import {
 	depositTransactions,
 	operatingCostStatements,
 	payments,
-	rentCharges
+	rentCharges,
+	rentChanges
 } from '../db/schema';
-import { leaseLabel, listLeases } from '../leases';
+import { isActive, leaseLabel, listLeases } from '../leases';
 import { listBankAccounts } from './accounts';
 import { bankOfIban } from './bank-codes';
 
@@ -160,6 +162,7 @@ export async function loadSepaContext(
 		leases,
 		ibanByLease,
 		charges,
+		rentChangeRows,
 		refunds,
 		settlements,
 		returnedDeposits,
@@ -182,6 +185,18 @@ export async function loadSepaContext(
 			})
 			.from(rentCharges)
 			.where(and(eq(rentCharges.accountId, accountId), eq(rentCharges.kind, 'statement_balance'))),
+		db
+			.select({
+				leaseId: rentChanges.leaseId,
+				validFrom: rentChanges.validFrom,
+				baseRent: rentChanges.baseRent,
+				parkingRent: rentChanges.parkingRent,
+				operatingCostPrepayment: rentChanges.operatingCostPrepayment,
+				heatingCostPrepayment: rentChanges.heatingCostPrepayment,
+				status: rentChanges.status
+			})
+			.from(rentChanges)
+			.where(and(eq(rentChanges.accountId, accountId), eq(rentChanges.status, 'approved'))),
 		db
 			.select({
 				id: payments.id,
@@ -236,6 +251,7 @@ export async function loadSepaContext(
 	const leaseById = new Map(leases.map((lease) => [lease.id, lease]));
 	const statementById = new Map(statements.map((row) => [row.id, row]));
 	const chargesByLease = Map.groupBy(charges, (row) => row.leaseId);
+	const changesByLease = Map.groupBy(rentChangeRows, (row) => row.leaseId);
 	const refundsByLease = Map.groupBy(refunds, (row) => row.leaseId);
 
 	const statementFilter = options.statementId
@@ -330,20 +346,34 @@ export async function loadSepaContext(
 
 	const currentMonth = monthOf(date);
 	const debits: SepaDirectDebitCandidate[] = leases
-		.filter((lease) => lease.active && total(lease.currentRent) > 0)
-		.map((lease) => {
+		.filter((lease) => isActive(lease, date))
+		.flatMap((lease) => {
+			const changes = changesByLease.get(lease.id);
+			const rentHistory: RentChange[] =
+				changes && changes.length > 0
+					? changes
+					: [{ ...lease.currentRent, validFrom: lease.startDate, status: 'approved' }];
+			const amounts = monthlyAmounts(
+				rentHistory,
+				{ startDate: trackedFrom(lease), endDate: lease.endDate },
+				currentMonth
+			);
+			const amountCents = total(amounts);
+			if (amountCents <= 0) return [];
 			const rawIban = ibanByLease.get(lease.id) ?? '';
-			return {
-				leaseId: lease.id,
-				label: leaseLabel(lease),
-				debtorName: tenantNameOf(lease.tenants),
-				debtorIban: formatIbanOrEmpty(rawIban),
-				ibanSource: rawIban ? 'last_payment' : null,
-				amountCents: total(lease.currentRent),
-				mandateId: defaultMandateId(lease.id),
-				mandateSignedDate: lease.startDate,
-				purpose: `Miete ${currentMonth}, ${lease.unit.name}`
-			};
+			return [
+				{
+					leaseId: lease.id,
+					label: leaseLabel(lease),
+					debtorName: tenantNameOf(lease.tenants),
+					debtorIban: formatIbanOrEmpty(rawIban),
+					ibanSource: rawIban ? 'last_payment' : null,
+					amountCents,
+					mandateId: defaultMandateId(lease.id),
+					mandateSignedDate: lease.startDate,
+					purpose: `Miete ${currentMonth}, ${lease.unit.name}`
+				}
+			];
 		});
 
 	return {

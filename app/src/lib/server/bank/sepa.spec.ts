@@ -8,7 +8,8 @@ import {
 	depositTransactions,
 	operatingCostStatements,
 	payments,
-	rentCharges
+	rentCharges,
+	rentChanges
 } from '../db/schema';
 import { seedLease, seedTenant, seedUnit, testDatabase } from '../testing';
 import {
@@ -543,6 +544,64 @@ describe('loadSepaContext', () => {
 			]
 		});
 		expect(ddRes.ok).toBe(true);
+	});
+
+	it('prorates direct-debit amounts for mid-month starts, ends, and rent changes', async () => {
+		const endUnit = await seedUnit(db, 'a');
+		const endLeaseId = await seedLease(db, 'a', endUnit.unitId, {
+			tenantIds: [],
+			startDate: '2026-01-01',
+			endDate: '2027-01-15',
+			baseRent: 62000,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0
+		});
+		const startUnit = await seedUnit(db, 'a');
+		const startLeaseId = await seedLease(db, 'a', startUnit.unitId, {
+			tenantIds: [],
+			startDate: '2027-01-16',
+			endDate: null,
+			baseRent: 93000,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0
+		});
+		const changeUnit = await seedUnit(db, 'a');
+		const changeLeaseId = await seedLease(db, 'a', changeUnit.unitId, {
+			tenantIds: [],
+			startDate: '2026-01-01',
+			endDate: null,
+			baseRent: 62000,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0
+		});
+		await db.insert(rentChanges).values({
+			id: crypto.randomUUID(),
+			accountId: 'a',
+			leaseId: changeLeaseId,
+			validFrom: '2027-01-16',
+			baseRent: 93000,
+			parkingRent: 0,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0,
+			status: 'approved',
+			reason: 'manual'
+		});
+		const zeroUnit = await seedUnit(db, 'a');
+		const zeroLeaseId = await seedLease(db, 'a', zeroUnit.unitId, {
+			tenantIds: [],
+			startDate: '2026-01-01',
+			baseRent: 0,
+			operatingCostPrepayment: 0,
+			heatingCostPrepayment: 0
+		});
+
+		const earlyCtx = await loadSepaContext(db, 'a', { today: '2027-01-10' });
+		expect(earlyCtx.debits.find((d) => d.leaseId === endLeaseId)?.amountCents).toBe(30000);
+
+		const ctx = await loadSepaContext(db, 'a', { today: '2027-01-20' });
+		expect(ctx.debits.find((d) => d.leaseId === startLeaseId)?.amountCents).toBe(48000);
+		expect(ctx.debits.find((d) => d.leaseId === changeLeaseId)?.amountCents).toBe(78000);
+		expect(ctx.debits.find((d) => d.leaseId === zeroLeaseId)).toBeUndefined();
 	});
 });
 
