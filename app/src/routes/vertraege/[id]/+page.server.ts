@@ -53,7 +53,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 		leaseDeletion(locals.db, accountId, lease.id),
 		listTenants(locals.db, accountId),
 		leaseEndChecks(locals.db, accountId, lease),
-		landlordAddress(locals.db, accountId)
+		landlordAddress(locals.db, accountId, lease.property.id)
 	]);
 	const deposit = depositSummary(movements, lease.securityDeposit);
 	const deadlines = lease.endDate ? leaseEndDeadlines(lease.endDate) : null;

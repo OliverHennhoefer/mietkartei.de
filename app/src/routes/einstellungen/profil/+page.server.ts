@@ -1,9 +1,10 @@
-import { fail } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { ORIGIN } from '$app/env/private';
 import {
 	parseLandlord,
 	parsePasswordChange,
 	parseProfile,
+	parseSenderProfile,
 	type PasswordChangeInput,
 	type ProfileInput
 } from '#lib/forms/auth.ts';
@@ -18,12 +19,20 @@ import {
 } from '#lib/server/email-changes.ts';
 import { sendMail } from '#lib/server/mail.ts';
 import { MAIL_LINKS_UNAVAILABLE, mailLinkOrigin } from '#lib/server/mail-links.ts';
+import {
+	createSenderProfile,
+	deleteSenderProfile,
+	listSenderProfiles,
+	setDefaultSenderProfile,
+	updateSenderProfile
+} from '#lib/server/sender-profiles.ts';
 import { auditContext, getSessionToken, requireUser } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// Three forms on one page: name and address, the password, the landlord sender block. Every
-// answer names the form it belongs to, so the page shows errors and confirmations in place. A new
-// address takes effect only through the link mailed to it (see email-changes.ts).
+// Forms on one page: name and address, password, default landlord sender block, and additional
+// reusable sender profiles. Every answer names the form it belongs to, so the page shows errors
+// and confirmations in place. A new address takes effect only through the link mailed to it (see
+// email-changes.ts).
 
 const LOCKED = 'Zu viele Fehlversuche. Bitte warte 15 Minuten.';
 const MAIL_NOT_SENT =
@@ -31,9 +40,14 @@ const MAIL_NOT_SENT =
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = requireUser(locals);
+	const [landlord, senderProfiles] = await Promise.all([
+		getLandlord(locals.db, user.accountId),
+		listSenderProfiles(locals.db, user.accountId)
+	]);
 	return {
 		user: { name: user.name, email: user.email },
-		landlord: await getLandlord(locals.db, user.accountId)
+		landlord,
+		senderProfiles
 	};
 };
 
@@ -125,5 +139,69 @@ export const actions: Actions = {
 		}
 		await updateLandlord(locals.db, auditContext(locals), result.data);
 		return { form: 'landlord' as const, saved: true };
+	},
+
+	createSender: async ({ request, locals }) => {
+		const result = parseSenderProfile(await request.formData());
+		if (!result.ok) {
+			return fail(400, {
+				form: 'createSender' as const,
+				errors: result.errors,
+				values: result.values
+			});
+		}
+		const created = await createSenderProfile(locals.db, auditContext(locals), result.data);
+		return { form: 'createSender' as const, saved: true, id: created.id };
+	},
+
+	updateSender: async ({ request, locals }) => {
+		const formData = await request.formData();
+		const id = formData.get('id');
+		if (typeof id !== 'string' || !id) {
+			return fail(400, { form: 'updateSender' as const, error: 'Dieser Absender fehlt.' });
+		}
+		const result = parseSenderProfile(formData);
+		if (!result.ok) {
+			return fail(400, {
+				form: 'updateSender' as const,
+				id,
+				errors: result.errors,
+				values: result.values
+			});
+		}
+		const updated = await updateSenderProfile(locals.db, auditContext(locals), id, result.data);
+		if (updated === 'missing') error(404, 'Diesen Absender gibt es nicht.');
+		return { form: 'updateSender' as const, id, saved: true };
+	},
+
+	defaultSender: async ({ request, locals }) => {
+		const id = (await request.formData()).get('id');
+		if (typeof id !== 'string' || !id) {
+			return fail(400, { form: 'defaultSender' as const, error: 'Dieser Absender fehlt.' });
+		}
+		if (!(await setDefaultSenderProfile(locals.db, auditContext(locals), id))) {
+			error(404, 'Diesen Absender gibt es nicht.');
+		}
+		return { form: 'defaultSender' as const, id, saved: true };
+	},
+
+	deleteSender: async ({ request, locals }) => {
+		const id = (await request.formData()).get('id');
+		if (typeof id !== 'string' || !id) {
+			return fail(400, { form: 'deleteSender' as const, error: 'Dieser Absender fehlt.' });
+		}
+		const result = await deleteSenderProfile(locals.db, auditContext(locals), id);
+		if (!result.ok) {
+			if (result.reason === 'missing') error(404, 'Diesen Absender gibt es nicht.');
+			return fail(409, {
+				form: 'deleteSender' as const,
+				id,
+				error:
+					result.reason === 'default'
+						? 'Der Standard-Absender kann nicht gelöscht werden.'
+						: 'Dieser Absender ist noch mindestens einem Objekt zugeordnet. Hebe die Zuordnung zuerst beim Objekt auf.'
+			});
+		}
+		return { form: 'deleteSender' as const, deleted: true };
 	}
 };

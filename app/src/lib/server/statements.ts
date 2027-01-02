@@ -186,7 +186,7 @@ export async function loadStatementInput(
 					eq(operatingCostStatements.periodEnd, period.end)
 				)
 			),
-		landlordAddress(db, accountId),
+		landlordAddress(db, accountId, propertyId),
 		rentAccounts(db, accountId),
 		previousPeriod(db, accountId, propertyId, period.start)
 	]);

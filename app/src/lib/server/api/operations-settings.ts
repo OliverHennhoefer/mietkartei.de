@@ -19,6 +19,7 @@ import { flag, id, integer, oneOf, text } from './fields';
 import { schema, type InputObject } from './input';
 import type { ApiContext, Operation } from './operations';
 import { ownershipOperations } from './operations-ownership';
+import { senderOperations } from './operations-senders';
 
 function audit({ caller }: ApiContext): AuditContext {
 	return { accountId: caller.user.accountId, userId: caller.user.id };
@@ -210,6 +211,7 @@ export const settingsOperations: Operation[] = [
 		}
 	},
 	...ownershipOperations,
+	...senderOperations,
 	{
 		name: 'download_account_export',
 		description:

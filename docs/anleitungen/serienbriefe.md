@@ -26,7 +26,7 @@ Wähle unter **Briefvorlage** das Beispiel **Zählerstände anfordern** oder beg
 | `{{Datum}}` | 26.12.2026 |
 | `{{Vermieter}}` | Vera Vermieterin |
 
-Den Absender hinterlegst du unter **Einstellungen → Profil → Vermieter (Absender)**. Das heutige Datum, die Grußformel und deinen Namen fügt mietkartei automatisch ein. Eine Leerzeile beginnt einen neuen Absatz.
+Den Standard-Absender hinterlegst du unter **Einstellungen → Profil → Vermieter (Absender)**. Dort legst du bei Bedarf weitere Absender an und wählst sie beim jeweiligen Objekt unter **Vermieter (Absender)** aus. Das heutige Datum, die Grußformel und den Namen des Absenders fügt mietkartei automatisch ein. Eine Leerzeile beginnt einen neuen Absatz.
 
 Mit **Als Vorlage speichern** legst du Betreff und Text für alle Objekte deines Kontos ab. Die Empfängerauswahl bleibt beim aktuellen Brief. Verwende für Namen und Anschriften Platzhalter, damit beim nächsten Mal keine persönlichen Angaben im Text stehen bleiben. Unter **Vorlage bearbeiten** kannst du eine eigene Vorlage aktualisieren, unter einem neuen Namen kopieren oder löschen.
 

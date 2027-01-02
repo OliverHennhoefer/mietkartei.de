@@ -851,7 +851,7 @@ export async function rentLetter(
 	if (!lease) return undefined;
 	const change = await getRentChange(db, accountId, leaseId, changeId);
 	if (!change || !change.letterText || !change.letterTable) return undefined;
-	const landlord = await landlordAddress(db, accountId);
+	const landlord = await landlordAddress(db, accountId, lease.property.id);
 
 	const date = formatDate(change.deliveredOn ?? today());
 	const letter: Letter = {

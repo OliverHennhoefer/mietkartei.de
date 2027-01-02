@@ -115,6 +115,29 @@ export const exportUpgrades: Record<string, ExportUpgrade | null> = {
 			holder: text(profile.landlordName),
 			fromProfile: true
 		});
+	},
+	// Existing account-level sender details become the default sender profile once, including on older JSON restores.
+	'0120_sender_profiles': (tables) => {
+		const [profile] = tables.accounts ?? [];
+		if (!profile) return;
+		const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() || null : null);
+		const landlordName = trimmed(profile.landlordName);
+		const street = trimmed(profile.street);
+		const postalCode = trimmed(profile.postalCode);
+		const city = trimmed(profile.city);
+		if (!landlordName && !street && !postalCode && !city) return;
+		const senders = (tables.sender_profiles ??= []);
+		if (senders.some((sender) => sender?.accountId === profile.id && sender?.isDefault === true))
+			return;
+		senders.push({
+			id: crypto.randomUUID(),
+			accountId: profile.id,
+			landlordName,
+			street,
+			postalCode,
+			city,
+			isDefault: true
+		});
 	}
 };
 

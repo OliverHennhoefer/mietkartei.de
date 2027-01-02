@@ -67,7 +67,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 	const [reminderOverview, recipient, landlord, latestPayment, editLine] = await Promise.all([
 		reminderStateWithReview(locals.db, accountId, lease.id, currentDate),
 		leaseRecipient(locals.db, accountId, lease),
-		landlordAddress(locals.db, accountId),
+		landlordAddress(locals.db, accountId, lease.property.id),
 		lastPayment(locals.db, accountId, lease.id),
 		editId ? getEditableLine(locals.db, accountId, lease.id, editId) : undefined
 	]);

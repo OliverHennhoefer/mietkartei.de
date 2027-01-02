@@ -133,7 +133,7 @@ Das **Einzelblatt** als PDF zeigt nur die eigenen Steuerzeilen der Person. Falls
 
 **Prüfe Sonderfälle mit deinem Steuerberater.** Die Aufteilung gilt für volle Kalenderjahre. Persönliche Aufwendungen, abweichende AfA und unterjährige Eigentümerwechsel erfasst sie nicht. Die Einzelblätter sind eine Rechenhilfe. Ob eine gesonderte und einheitliche Feststellung erforderlich ist, musst du separat klären.
 
-Nur der Kontoinhaber kann die Eigentümerprofile und die Aufteilung sehen und bearbeiten. Änderungen an einem Profil gelten für alle Objekte und Jahre. Ein Profil erteilt keinen Zugang. Mietkonto, Absender, Bankabgleich und DATEV-Buchungsstapel bleiben unverändert. Der vollständige Kontoexport enthält auch die Profile und ihre Bank- und Steuerdaten.
+Nur der Kontoinhaber kann die Eigentümerprofile und die Aufteilung sehen und bearbeiten. Änderungen an einem Profil gelten für alle Objekte und Jahre. Ein Profil erteilt keinen Zugang. Mietkonto und Absender lassen sich je Objekt festlegen, Bankabgleich und DATEV-Buchungsstapel bleiben gemeinsam. Der vollständige Kontoexport enthält auch die Profile und ihre Bank- und Steuerdaten.
 
 Wenn du ein Objekt löschst, entfallen seine Verteilungen. Die Profile bleiben erhalten. Unter **Objekte → Eigentümerprofile → Bearbeiten** kannst du ein Profil samt Bank- und Steuerdaten löschen, sobald es in keinem Jahr mehr einem Objekt zugeordnet ist. Auch archivierte Objekte und künftige Verteilungen zählen. Ungenutzte Profile kannst du außerdem wie bisher unter **Objekte → Eigentümerprofile ohne Objekt** löschen.
 

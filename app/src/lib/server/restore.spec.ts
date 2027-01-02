@@ -973,6 +973,57 @@ describe('restoreDocument', () => {
 			fields: ['accounts.name']
 		});
 	});
+
+	it('round-trips multiple sender profiles and upgrades older exports without sender_profiles', async () => {
+		const source = await testDatabase();
+		const { propertyId } = await seedUnit(source, 'a');
+		const { createSenderProfile, assignPropertySenderProfile } = await import('./sender-profiles');
+		const { landlordAddress } = await import('./accounts');
+		const { senderProfiles } = await import('./db/schema');
+		const def = await createSenderProfile(source, contextA, {
+			landlordName: 'Erika Vermieter',
+			street: 'Hauptstraße 1',
+			postalCode: '10115',
+			city: 'Berlin',
+			isDefault: true
+		});
+		const alt = await createSenderProfile(source, contextA, {
+			landlordName: 'Nordhaus GbR',
+			street: 'Alsterweg 10',
+			postalCode: '20095',
+			city: 'Hamburg'
+		});
+		await assignPropertySenderProfile(source, contextA, propertyId, alt.id);
+
+		const exported = await collect(source, 'a');
+		expect(exported.tables.sender_profiles).toHaveLength(2);
+		expect(await restoreExport(target, contextB, exported)).toMatchObject({ ok: true });
+		expect(await integrityProblems(target)).toEqual([]);
+		expect((await target.select().from(senderProfiles)).map((s) => s.id).sort()).toEqual(
+			[def.id, alt.id].sort()
+		);
+		expect(await landlordAddress(target, 'b', propertyId)).toMatchObject({
+			name: 'Nordhaus GbR',
+			city: 'Hamburg',
+			complete: true
+		});
+
+		// Restore an older 0119 export with legacy account sender fields only.
+		const legacyTarget = await testDatabase();
+		const legacy = structuredClone(exported);
+		legacy.schema = '0119_inbound_email_inboxes';
+		delete legacy.tables.sender_profiles;
+		delete legacy.tables.properties[0].senderProfileId;
+		expect(await restoreExport(legacyTarget, contextB, legacy)).toMatchObject({ ok: true });
+		expect(await integrityProblems(legacyTarget)).toEqual([]);
+		expect(await landlordAddress(legacyTarget, 'b', propertyId)).toMatchObject({
+			name: 'Erika Vermieter',
+			street: 'Hauptstraße 1',
+			postalCode: '10115',
+			city: 'Berlin',
+			complete: true
+		});
+	});
 });
 
 describe('gunzipText', () => {

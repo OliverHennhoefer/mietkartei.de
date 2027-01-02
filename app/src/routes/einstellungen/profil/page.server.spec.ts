@@ -171,3 +171,107 @@ describe('landlord', () => {
 		).toMatchObject({ fail: 400, data: { form: 'landlord' } });
 	});
 });
+
+describe('sender profile actions', () => {
+	it('creates, updates, promotes default, blocks in-use/default deletes and deletes unused profiles', async () => {
+		const { seedUnit } = await import('#lib/server/testing.ts');
+		const { assignPropertySenderProfile } = await import('#lib/server/sender-profiles.ts');
+		const { propertyId } = await seedUnit(db, 'a');
+
+		// Missing name fails validation.
+		expect(
+			await outcome(() =>
+				actions.createSender(routeEvent(db, { form: { landlordName: ' ', city: 'Berlin' } }))
+			)
+		).toMatchObject({ fail: 400, data: { form: 'createSender' } });
+
+		const first = (await outcome(() =>
+			actions.createSender(
+				routeEvent(db, {
+					form: {
+						landlordName: 'Erster Absender',
+						street: 'Straße 1',
+						postalCode: '10115',
+						city: 'Berlin'
+					}
+				})
+			)
+		)) as { data: { form: string; saved: boolean; id: string } };
+		expect(first.data).toMatchObject({ form: 'createSender', saved: true });
+
+		const second = (await outcome(() =>
+			actions.createSender(
+				routeEvent(db, { form: { landlordName: 'Zweiter Absender', city: 'Hamburg' } })
+			)
+		)) as { data: { form: string; saved: boolean; id: string } };
+
+		expect(
+			await outcome(() =>
+				actions.updateSender(
+					routeEvent(db, {
+						form: {
+							id: first.data.id,
+							landlordName: 'Erster Neu',
+							street: 'Straße 2',
+							postalCode: '10115',
+							city: 'Berlin'
+						}
+					})
+				)
+			)
+		).toEqual({ data: { form: 'updateSender', id: first.data.id, saved: true } });
+
+		expect(
+			await outcome(() => actions.defaultSender(routeEvent(db, { form: { id: first.data.id } })))
+		).toEqual({ data: { form: 'defaultSender', id: first.data.id, saved: true } });
+
+		expect(
+			await outcome(() => actions.deleteSender(routeEvent(db, { form: { id: first.data.id } })))
+		).toMatchObject({ fail: 409, data: { form: 'deleteSender' } });
+
+		await assignPropertySenderProfile(
+			db,
+			{ accountId: 'a', userId: 'user-a' },
+			propertyId,
+			second.data.id
+		);
+		expect(
+			await outcome(() => actions.deleteSender(routeEvent(db, { form: { id: second.data.id } })))
+		).toMatchObject({ fail: 409, data: { form: 'deleteSender' } });
+
+		await assignPropertySenderProfile(db, { accountId: 'a', userId: 'user-a' }, propertyId, null);
+		expect(
+			await outcome(() => actions.deleteSender(routeEvent(db, { form: { id: second.data.id } })))
+		).toEqual({ data: { form: 'deleteSender', deleted: true } });
+
+		expect(
+			await outcome(() => actions.updateSender(routeEvent(db, { form: { landlordName: 'Nope' } })))
+		).toMatchObject({ fail: 400, data: { form: 'updateSender' } });
+		expect(
+			await outcome(() =>
+				actions.updateSender(
+					routeEvent(db, { form: { id: first.data.id, landlordName: ' ', postalCode: '12' } })
+				)
+			)
+		).toMatchObject({ fail: 400, data: { form: 'updateSender', id: first.data.id } });
+		expect(await outcome(() => actions.defaultSender(routeEvent(db, { form: {} })))).toMatchObject({
+			fail: 400,
+			data: { form: 'defaultSender' }
+		});
+		expect(
+			await outcome(() => actions.defaultSender(routeEvent(db, { form: { id: 'missing' } })))
+		).toMatchObject({ error: 404 });
+		expect(await outcome(() => actions.deleteSender(routeEvent(db, { form: {} })))).toMatchObject({
+			fail: 400,
+			data: { form: 'deleteSender' }
+		});
+		expect(
+			await outcome(() =>
+				actions.updateSender(routeEvent(db, { form: { id: 'missing', landlordName: 'Nope' } }))
+			)
+		).toMatchObject({ error: 404 });
+		expect(
+			await outcome(() => actions.deleteSender(routeEvent(db, { form: { id: 'missing' } })))
+		).toMatchObject({ error: 404 });
+	});
+});

@@ -20,7 +20,7 @@ Bei mehreren Tagen kannst du die Zeiten für einzelne Tage ändern. Bereits vorh
 
 Unter **Link & Aushang** kannst du den Buchungslink kopieren oder **Aushang als PDF** öffnen. Prüfe den Text, den Kontakt und den QR-Code in der Vorschau. Den Text kannst du dort vor dem Drucken anpassen.
 
-Der Link ist öffentlich. Verwende im Titel und im Hinweis nur Angaben, die alle Empfänger sehen dürfen. Name und Anschrift für den Aushang prüfst du unter **Einstellungen → Profil**.
+Der Link ist öffentlich. Verwende im Titel und im Hinweis nur Angaben, die alle Empfänger sehen dürfen. Name und Anschrift für den Aushang prüfst du unter **Einstellungen → Profil** oder direkt beim verknüpften Objekt unter **Vermieter (Absender)**.
 
 Betreibst du mietkartei selbst, teste den QR-Code vor dem Aushang auf einem Handy mit ausgeschaltetem WLAN. Eine Adresse im Heimnetz ist von außerhalb meist nicht erreichbar.
 

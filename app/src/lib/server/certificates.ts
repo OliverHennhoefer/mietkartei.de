@@ -68,7 +68,7 @@ export async function buildLeaseCertificate(
 	const occupants = options.occupants?.trim() || undefined;
 
 	const [landlord, balances, movements, personRows] = await Promise.all([
-		landlordAddress(db, accountId),
+		landlordAddress(db, accountId, lease.property.id),
 		kind === 'mietschuldenfreiheit'
 			? listBalances(db, accountId, { leaseIds: [leaseId], asOf, strictAsOf: true })
 			: Promise.resolve([]),

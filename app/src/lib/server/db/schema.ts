@@ -53,7 +53,7 @@ export const accounts = sqliteTable(
 	{
 		id: id(),
 		name: text('name').notNull(),
-		/** The landlord as sender of letters and statements (Vermieter), all optional. */
+		/** Legacy default sender fields mirrored from the default sender_profiles row for older installations. */
 		landlordName: text('landlord_name'),
 		street: text('street'),
 		postalCode: text('postal_code'),
@@ -97,6 +97,35 @@ export const accounts = sqliteTable(
 		uniqueIndex('accounts_stripe_subscription_unique')
 			.on(table.stripeSubscriptionId)
 			.where(sql`${table.stripeSubscriptionId} is not null`)
+	]
+);
+
+/** Reusable landlord sender profile (Vermieter / Absender) for letters, statements and reports. */
+export const senderProfiles = sqliteTable(
+	'sender_profiles',
+	{
+		/** Unique identifier of the sender profile. */
+		id: id(),
+		/** Owning account of the sender profile. */
+		accountId: accountId(),
+		/** Name of the landlord or management company; nullable so legacy defaults without a name migrate cleanly. */
+		landlordName: text('landlord_name'),
+		/** Street and house number of the sender address. */
+		street: text('street'),
+		/** Five-digit German postal code of the sender address. */
+		postalCode: text('postal_code'),
+		/** City of the sender address. */
+		city: text('city'),
+		/** Whether this profile is the account's default sender (at most one per account). */
+		isDefault: bool('is_default', false),
+		/** When the sender profile was created. */
+		createdAt: createdAt()
+	},
+	(table) => [
+		index('sender_profiles_account_id_idx').on(table.accountId),
+		uniqueIndex('sender_profiles_account_default_unique')
+			.on(table.accountId)
+			.where(sql`${table.isDefault} = 1`)
 	]
 );
 
@@ -148,6 +177,10 @@ export const properties = sqliteTable(
 		rentBankAccountId: text('rent_bank_account_id').references(() => bankAccounts.id, {
 			onDelete: 'no action'
 		}),
+		/** Optional sender profile overriding the account's default landlord sender for this property. */
+		senderProfileId: text('sender_profile_id').references(() => senderProfiles.id, {
+			onDelete: 'no action'
+		}),
 		name: text('name').notNull(),
 		street: text('street').notNull(),
 		postalCode: text('postal_code').notNull(),
@@ -191,6 +224,7 @@ export const properties = sqliteTable(
 	},
 	(table) => [
 		index('properties_rent_bank_account_id_idx').on(table.rentBankAccountId),
+		index('properties_sender_profile_id_idx').on(table.senderProfileId),
 		index('properties_account_id_idx').on(table.accountId)
 	]
 );

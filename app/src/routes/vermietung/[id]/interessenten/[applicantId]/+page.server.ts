@@ -44,7 +44,7 @@ const text = (value: string | null) => value ?? '';
 
 export const load: PageServerLoad = async (event) => {
 	const { letting, applicant } = await context(event);
-	const landlord = await landlordAddress(event.locals.db, letting.accountId);
+	const landlord = await landlordAddress(event.locals.db, letting.accountId, letting.property.id);
 	const now = Date.now();
 	return {
 		letting,

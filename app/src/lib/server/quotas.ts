@@ -49,6 +49,7 @@ import {
 	rentCharges,
 	roomAgreements,
 	roomPlans,
+	senderProfiles,
 	statementInquiries,
 	statementInquiryMessages,
 	statementReceiptShares,
@@ -157,6 +158,7 @@ export const QUOTAS = {
 	taxSelfUse: { table: taxSelfUse, max: 50_000, label: 'Zeiträume der Eigennutzung' },
 	coOwners: { table: coOwners, max: 2_000, label: 'Eigentümerprofile' },
 	propertyShares: { table: propertyShares, max: 50_000, label: 'Eigentumsanteile' },
+	senderProfiles: { table: senderProfiles, max: 50, label: 'Absender' },
 	/** Closed invitations stay until a month after their expiry; this bounds them in between. */
 	invitations: { table: invitations, max: 500, label: 'Einladungen' },
 	/** Requests to change an email address; each user may make five a day. */

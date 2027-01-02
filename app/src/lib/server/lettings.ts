@@ -749,7 +749,7 @@ export async function disclosureByToken(
 		applicant,
 		letting,
 		address: property,
-		landlord: await landlordAddress(db, applicant.accountId),
+		landlord: await landlordAddress(db, applicant.accountId, letting.property.id),
 		submitted: applicant.disclosureSubmittedAt !== null
 	};
 }
@@ -1045,7 +1045,7 @@ export async function disclosureReport(
 	letting: LettingWithPlace,
 	applicant: Applicant | null
 ): Promise<{ report: Report; filename: string }> {
-	const landlord = await landlordAddress(db, accountId);
+	const landlord = await landlordAddress(db, accountId, letting.property.id);
 	const [address] = await db
 		.select({ street: properties.street, postalCode: properties.postalCode, city: properties.city })
 		.from(properties)

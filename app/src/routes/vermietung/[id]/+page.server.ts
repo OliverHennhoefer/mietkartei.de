@@ -43,7 +43,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!letting) error(404, missing);
 	const [applicants, landlord, slots] = await Promise.all([
 		listApplicants(locals.db, accountId, letting.id),
-		landlordAddress(locals.db, accountId),
+		landlordAddress(locals.db, accountId, letting.property.id),
 		listViewingSlots(locals.db, accountId, letting.id)
 	]);
 	const { bookingTokenHash, ...shown } = letting;

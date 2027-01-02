@@ -106,7 +106,7 @@ export async function deleteTemplate(db: Database, context: AuditContext, id: st
 export async function letterAudience(db: Database, accountId: string, propertyId: string) {
 	const day = today();
 	const [landlord, leases] = await Promise.all([
-		landlordAddress(db, accountId),
+		landlordAddress(db, accountId, propertyId),
 		activePropertyLeases(db, accountId, propertyId, day)
 	]);
 	const sender = addressLines(landlord);

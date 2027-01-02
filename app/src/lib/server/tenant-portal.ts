@@ -218,7 +218,7 @@ export async function portalView(
 	const { accountId, lease } = access;
 	const [landlord, statementRows, documentRows, meterRows, consumption, pendingRows, damageRows] =
 		await Promise.all([
-			landlordAddress(db, accountId),
+			landlordAddress(db, accountId, lease.property.id),
 			db
 				.select({
 					id: statementResults.id,

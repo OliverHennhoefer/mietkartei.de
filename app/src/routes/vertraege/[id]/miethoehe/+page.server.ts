@@ -40,7 +40,7 @@ export const load: PageServerLoad = async ({ locals, params, parent, url }) => {
 	const [changes, values, landlord] = await Promise.all([
 		listRentChanges(locals.db, accountId, params.id),
 		currentIndexValues(locals.db),
-		landlordAddress(locals.db, accountId)
+		landlordAddress(locals.db, accountId, lease.property.id)
 	]);
 	const day = today();
 	// ?prepayment=<cents>&heating=<cents> come from an approved statement ("Vorauszahlung
