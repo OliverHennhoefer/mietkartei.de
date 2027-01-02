@@ -30,6 +30,8 @@ export { RESULT_MAX, serializeResult };
 
 /** Operations search_tools names at most per call. */
 const SEARCH_RESULTS = 8;
+/** Maximum write actions the assistant may propose as a plan in one answer. */
+export const MAX_PENDING_ACTIONS = 8;
 /** How long a proposed change waits for the user's decision. */
 export const ACTION_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -97,7 +99,7 @@ export function chatTools(role: AssistantRole, userRole?: SessionUser['role']): 
 		{
 			name: 'search_tools',
 			description:
-				'Finds the tools of mietkartei that create, update or delete data, by English or German words (e.g. "create task", "Zahlung verbuchen", "Beleg erfassen", "Mieterhöhung", "Zählerstand"). Returns up to 8 write tools with their description and input schema; then propose one with call_tool. Call all reading tools directly instead of searching for them.',
+				'Finds the tools of mietkartei that create, update or delete data, by English or German words (e.g. "create task", "Zahlung verbuchen", "Beleg erfassen", "Mieterhöhung", "Zählerstand"). Returns up to 8 write tools with their description and input schema; then propose one or a plan of steps with call_tool. Call all reading tools directly instead of searching for them.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -113,8 +115,7 @@ export function chatTools(role: AssistantRole, userRole?: SessionUser['role']): 
 		},
 		{
 			name: 'call_tool',
-			description:
-				'Proposes a write tool found with search_tools. The tool is NOT executed immediately: its input is validated first, then shown to the user to confirm or discard in the chat. Look up all required IDs with your read tools first, and propose at most one change per answer.',
+			description: `Proposes a write tool found with search_tools. The tool is NOT executed immediately: its input is validated first, then shown to the user to confirm or discard in the chat. Look up all required IDs with your read tools first. You may propose a multi-step action plan of up to ${MAX_PENDING_ACTIONS} changes per answer.`,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -477,7 +478,7 @@ export async function runChatTool(
 	if (!operation.readOnly) {
 		if (!options.mayPropose) {
 			return {
-				output: 'Pro Antwort nur eine Änderung. Erwähne die weitere im Text.',
+				output: `Pro Antwort höchstens ${MAX_PENDING_ACTIONS} Änderungen. Erwähne die weiteren im Text.`,
 				isError: true
 			};
 		}
@@ -633,4 +634,85 @@ export async function decideAction(
 		if (!(error instanceof ApiError)) throw error;
 		return { ok: false, status: error.status, error: error.message };
 	}
+}
+
+export type BatchActionDecision = { id: string; confirm: boolean };
+export type BatchActionResult = {
+	id: string;
+	ok: boolean;
+	status?: number;
+	result?: string;
+	error?: string;
+};
+
+/** Executes or discards a batch of proposed actions sequentially in order. */
+export async function decideActions(
+	db: Database,
+	caller: ApiCaller,
+	actions: BatchActionDecision[],
+	origin: string
+): Promise<{ ok: true; results: BatchActionResult[] }> {
+	const results: BatchActionResult[] = [];
+	for (const item of actions) {
+		const outcome = await decideAction(db, caller, item.id, item.confirm, origin);
+		if (outcome.ok) {
+			results.push({
+				id: item.id,
+				ok: true,
+				...(outcome.result !== undefined ? { result: outcome.result } : {})
+			});
+		} else {
+			results.push({ id: item.id, ok: false, status: outcome.status, error: outcome.error });
+		}
+	}
+	return { ok: true, results };
+}
+
+const toolProgressLabels: Record<string, string> = {
+	search_tools: 'Suche passendes Werkzeug …',
+	list_properties: 'Prüfe Objekte …',
+	get_property: 'Prüfe Objekt …',
+	list_units: 'Prüfe Einheiten …',
+	list_tenants: 'Prüfe Mieter …',
+	get_tenant: 'Prüfe Mieterdaten …',
+	list_leases: 'Prüfe Mietverträge …',
+	get_lease: 'Prüfe Mietvertrag …',
+	get_rent_ledger: 'Prüfe Mietkonto …',
+	list_balances: 'Prüfe Mietkonten …',
+	get_rent_increase_options: 'Prüfe Mieterhöhungsoptionen …',
+	list_tasks: 'Prüfe Aufgaben …',
+	get_task: 'Prüfe Aufgabe …',
+	list_deadlines: 'Prüfe Fristen …',
+	list_deadline_reminders: 'Prüfe Fristerinnerungen …',
+	list_cost_items: 'Prüfe Belege …',
+	get_cost_item_payments: 'Prüfe Belegzahlungen …',
+	list_allocation_keys: 'Prüfe Umlageschlüssel …',
+	list_statements: 'Prüfe Abrechnungen …',
+	get_statement: 'Prüfe Abrechnung …',
+	list_expenses: 'Prüfe Ausgaben …',
+	list_bank_accounts: 'Prüfe Bankkonten …',
+	list_bank_transactions: 'Prüfe Bankumsätze …',
+	list_meters: 'Prüfe Zähler …',
+	list_meter_readings: 'Prüfe Zählerstände …',
+	list_documents: 'Prüfe Dokumente …',
+	list_appointments: 'Prüfe Terminvergaben …',
+	get_appointment: 'Prüfe Termine …',
+	get_handover: 'Prüfe Übergabeprotokoll …',
+	get_returns: 'Berechne Rendite …',
+	get_forecast: 'Berechne Prognose …',
+	get_lease_profitability: 'Vergleiche Mietverträge …',
+	get_cost_benchmark: 'Prüfe Nebenkosten-Vergleich …',
+	get_tax_overview: 'Prüfe Steuerübersicht …',
+	list_audit_log: 'Prüfe Änderungsprotokoll …'
+};
+
+/** German status label emitted over SSE while the assistant executes a tool call. */
+export function toolStatusLabel(name: string, input?: Record<string, unknown>): string {
+	if (name === 'call_tool' && typeof input?.name === 'string') {
+		const target = input.name;
+		const op = operationByName.get(target);
+		if (op && !op.readOnly) return `Bereite vor: ${actionLabelFor(target)} …`;
+		return toolProgressLabels[target] ?? 'Prüfe Kontodaten …';
+	}
+	return toolProgressLabels[name] ?? 'Prüfe Kontodaten …';
 }

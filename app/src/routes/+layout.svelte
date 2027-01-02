@@ -531,7 +531,7 @@
 			}}
 		/>
 	{/if}
-	{#if data.assistant && data.email && !guestPage}<AssistantChat />{/if}
+	{#if data.assistant && data.email && !guestPage}{#key data.email}<AssistantChat />{/key}{/if}
 	{#if feedbackOpen && data.feedback !== 'off'}
 		<FeedbackDialog
 			mode={data.feedback}

@@ -26,9 +26,17 @@ Unten rechts in mietkartei sitzt ein Hilfe-Assistent. Er nutzt dieselben Werkzeu
 
 - **Nur Hilfe** (Standard): Er beantwortet Fragen zur Bedienung und zur Vermietung aus der Dokumentation und sieht keine Daten deines Kontos.
 - **Leser**: Er liest die Daten deines Kontos und beantwortet Fragen wie „Wer ist mit der Miete im Rückstand?“. Ändern kann er nichts.
-- **Verwalter**: Er schlägt zusätzlich Änderungen vor, etwa eine neue Aufgabe oder eine Zahlung. Im Chat erscheint dann eine Karte mit allen Angaben. Ausgeführt wird erst, wenn die fragende Person auf **Ausführen** klickt. Die Änderung steht im Protokoll unter ihrem Namen.
+- **Verwalter**: Er schlägt zusätzlich Änderungen vor, etwa eine neue Aufgabe oder eine Zahlung. Bei zusammenhängenden Schritten legt er einen **Aktionsplan** mit bis zu acht Änderungen an. Im Chat erscheint dann eine Karte mit allen Angaben und Checkboxen; du kannst einzelne Schritte abwählen und mit **Ausgewählte ausführen** der Reihe nach starten oder **Alle verwerfen**. Ausgeführt wird erst, was du bestätigst. Die Änderung steht im Protokoll unter deinem Namen.
+
+Während der Assistent Kontodaten abruft oder einen Vorschlag vorbereitet, zeigt er live im Chat an, woran er gerade arbeitet, und blendet die Antwort schrittweise ein.
+
+Der Assistent kennt die Seite, auf der du dich gerade befindest, damit du etwa in einem Mietvertrag oder Objekt nicht erst die Zuordnung erklären musst. Bei **Nur Hilfe** sendet die App dabei weder den Seitentitel noch Datensatz-IDs mit; geheime Links (wie Mieterportal, Selbstauskunft oder Besichtigungsbuchung) werden nie übertragen.
+
+Über die Büroklammer im Eingabefeld (oder per Drag-and-Drop bzw. Einfügen aus der Zwischenablage) kannst du bis zu zwei Bilder (JPEG, PNG oder WebP, zusammen höchstens 3 MB) sowie PDF-Dateien anhängen. PDF-Text liest mietkartei lokal in deinem Browser aus und schickt nur den Textausschnitt mit – so funktionieren PDFs mit jedem Anbieter. In Browsern mit Spracherkennung bietet das Mikrofon-Symbol zudem ein deutsches Sprachdiktat.
 
 Nach dem Ausführen zeigt die Karte das Ergebnis der Änderung. Einen neuen Link zum Mieterportal, zur Selbstauskunft oder zur Besichtigung kopierst du direkt aus der Karte. Der vorherige Link wird dadurch ungültig. Kopiere den neuen Link vor dem Verlassen der Seite. Das Ergebnis der Bestätigung bleibt im Browser und wird bei der nächsten Frage nicht an das Sprachmodell geschickt.
+
+Deine letzten Chats speichert der Browser lokal (`localStorage`, getrennt je Konto und Zugang, höchstens zehn Verläufe). Über die Kopfzeile startest du mit **Neuer Chat** eine neue Unterhaltung, wechselst über das Verlaufs-Symbol zwischen gespeicherten Chats oder entfernst sie mit **Verlauf löschen**. Auf dem Server werden keine Chatverläufe gespeichert; einmalige Zugangslinks und angehängte Bilddateien werden auch lokal nicht abgelegt.
 
 Bei langen Listen und Abrechnungen kann der Assistent einzelne Abschnitte nachladen. Dabei liest er die aktuellen Daten erneut. Ändert sich der Bestand während der Abfrage, können sich Einträge verschieben. Frage bei großen Beständen möglichst gezielt nach einem Objekt oder Zeitraum.
 
@@ -150,7 +158,7 @@ Außerdem gilt:
 
 „Lege für die Lindenstraße eine Terminvergabe zur Heizungswartung an. Plane für nächsten Freitag von 9 bis 12 Uhr alle 15 Minuten einen Termin für je eine Wohnung und gib mir den Buchungslink.“
 
-Dafür braucht der Assistent Schreibrechte. Im Chat der App bestätigst du das Anlegen der Terminvergabe und das Hinzufügen der Zeitfenster einzeln. Unter **Termine & Fristen → Terminvergabe** findest du anschließend die Termine und den [Aushang mit QR-Code](terminvergabe.md). Titel, Objektadresse, Kontakt und Hinweis sind für Gäste sichtbar.
+Dafür braucht der Assistent Schreibrechte. Im Chat der App bestätigt die fragende Person das Anlegen der Terminvergabe und das Hinzufügen der Zeitfenster gemeinsam als Aktionsplan oder einzeln. Unter **Termine & Fristen → Terminvergabe** findest du anschließend die Termine und den [Aushang mit QR-Code](terminvergabe.md). Titel, Objektadresse, Kontakt und Hinweis sind für Gäste sichtbar.
 
 Mit Leserechten kann der Assistent nachsehen, welche Termine noch frei sind. Standardmäßig sieht er die Belegung ohne Namen. Er kann die Namen, Kontaktdaten und Hinweise der Gäste mit `includeBookings=true` und den öffentlichen Buchungslink mit `includeBookingUrl=true` getrennt abrufen. Nach dem letzten Zeitfenster oder bei gesperrtem Link erhält er keine Buchungsadresse mehr. Die persönlichen Links zum Verlegen oder Absagen bleiben bei den Gästen.
 

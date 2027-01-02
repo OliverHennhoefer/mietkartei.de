@@ -375,4 +375,91 @@ describe('providers', () => {
 			truncated: true
 		});
 	});
+
+	it('formats image and extracted PDF text attachments for every provider', () => {
+		const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/';
+		const withBoth: Omit<CompletionRequest, 'provider'> = {
+			...base,
+			messages: [
+				{ role: 'user', content: 'Vorherige Frage' },
+				{ role: 'assistant', content: 'Vorherige Antwort' },
+				{
+					role: 'user',
+					content: 'Lies den Stand ab.',
+					attachments: [
+						{ kind: 'image', name: 'zaehler.jpg', mimeType: 'image/jpeg', data: jpeg },
+						{ kind: 'pdf', name: 'rechnung.pdf', text: 'Summe: 120,00 EUR' }
+					]
+				}
+			]
+		};
+		expect(buildRequest({ ...withBoth, provider: 'anthropic' }).body).toMatchObject({
+			messages: [
+				{ role: 'user', content: 'Vorherige Frage' },
+				{ role: 'assistant', content: 'Vorherige Antwort' },
+				{
+					role: 'user',
+					content: [
+						{
+							type: 'image',
+							source: { type: 'base64', media_type: 'image/jpeg', data: jpeg }
+						},
+						{
+							type: 'text',
+							text: expect.stringContaining('[Angehängtes PDF „rechnung.pdf“]\nSumme: 120,00 EUR')
+						}
+					]
+				}
+			]
+		});
+		expect(buildRequest({ ...withBoth, provider: 'openai' }).body).toMatchObject({
+			input: [
+				{ role: 'user', content: 'Vorherige Frage' },
+				{ role: 'assistant', content: 'Vorherige Antwort' },
+				{
+					role: 'user',
+					content: [
+						{
+							type: 'input_text',
+							text: expect.stringContaining('Lies den Stand ab.\n\n[Angehängtes PDF')
+						},
+						{ type: 'input_image', image_url: `data:image/jpeg;base64,${jpeg}` }
+					]
+				}
+			]
+		});
+		expect(buildRequest({ ...withBoth, provider: 'gemini' }).body).toMatchObject({
+			contents: [
+				{ role: 'user', parts: [{ text: 'Vorherige Frage' }] },
+				{ role: 'model', parts: [{ text: 'Vorherige Antwort' }] },
+				{
+					role: 'user',
+					parts: [
+						{ text: expect.stringContaining('Summe: 120,00 EUR') },
+						{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }
+					]
+				}
+			]
+		});
+
+		const pdfOnly: Omit<CompletionRequest, 'provider'> = {
+			...base,
+			messages: [
+				{
+					role: 'user',
+					content: 'Fass zusammen.',
+					attachments: [{ kind: 'pdf', name: 'info.pdf', text: 'Wichtiger Text' }]
+				}
+			]
+		};
+		expect(buildRequest({ ...pdfOnly, provider: 'anthropic' }).body).toMatchObject({
+			messages: [{ role: 'user', content: expect.stringContaining('Wichtiger Text') }]
+		});
+		expect(buildRequest({ ...pdfOnly, provider: 'openai' }).body).toMatchObject({
+			input: [{ role: 'user', content: expect.stringContaining('Wichtiger Text') }]
+		});
+		expect(buildRequest({ ...pdfOnly, provider: 'gemini' }).body).toMatchObject({
+			contents: [{ role: 'user', parts: [{ text: expect.stringContaining('Wichtiger Text') }] }]
+		});
+	});
 });

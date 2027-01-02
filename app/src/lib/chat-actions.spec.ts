@@ -159,3 +159,185 @@ describe('assistant confirmation cards', () => {
 		expect(fields(proposal('update_cost_item', { unitAmounts: [] }))[0][1]).toBe('Keine');
 	});
 });
+
+describe('assistant v2 helpers', () => {
+	it('normalizes single and batch actions and attaches files only on the latest user turn', async () => {
+		const mod = await import('./chat-actions');
+		const first = proposal('create_task', { title: 'A' });
+		const second = { ...proposal('create_task', { title: 'B' }), id: 'p2' };
+		expect(mod.messageActions({ role: 'assistant', content: 'ok' })).toEqual([]);
+		expect(mod.messageActions({ role: 'assistant', content: 'ok', pending: first })).toEqual([
+			first
+		]);
+		expect(
+			mod.messageActions({
+				role: 'assistant',
+				content: 'ok',
+				pending: first,
+				pendingActions: [first, second]
+			})
+		).toEqual([first, second]);
+
+		const att = [{ kind: 'pdf' as const, name: 'doc.pdf', text: 'Hallo' }];
+		expect(
+			mod.conversation(
+				[
+					{ role: 'user', content: 'Erste' },
+					{ role: 'assistant', content: 'Antwort' },
+					{ role: 'user', content: 'Zweite' }
+				],
+				att
+			)
+		).toEqual([
+			{ role: 'user', content: 'Erste' },
+			{ role: 'assistant', content: 'Antwort' },
+			{ role: 'user', content: 'Zweite', attachments: att }
+		]);
+	});
+
+	it('parses complete SSE frames, handles CRLF and ignores comments and invalid JSON', async () => {
+		const { parseSseEvents } = await import('./chat-actions');
+		const parsed = parseSseEvents(
+			': keepalive\r\n\r\nevent: status\r\ndata: {"label":"Prüfe …"}\r\n\r\nevent: delta\ndata: {bad}\n\nevent: done\ndata: {"ok":true}\n\nevent: delta\ndata: {"text":"off'
+		);
+		expect(parsed.events).toEqual([
+			{ event: 'status', data: { label: 'Prüfe …' } },
+			{ event: 'done', data: { ok: true } }
+		]);
+		expect(parsed.rest).toBe('event: delta\ndata: {"text":"off');
+	});
+
+	it('persists sanitized threads scoped per account+user, strips secret links, and enforces limits', async () => {
+		const mod = await import('./chat-actions');
+		const map = new Map<string, string>();
+		const storage = {
+			getItem: (key: string) => map.get(key) ?? null,
+			setItem: (key: string, value: string) => void map.set(key, value),
+			removeItem: (key: string) => void map.delete(key)
+		};
+		const key = mod.threadStorageKey('acc-1', 'usr-1');
+		expect(key).toBe('mietkartei:assistant:v1:acc-1:usr-1');
+		expect(mod.deriveThreadTitle([])).toBe('Neuer Chat');
+		expect(mod.deriveThreadTitle([{ role: 'user', content: 'x'.repeat(80) }])).toHaveLength(58);
+
+		const secretUrl = `${origin}/mieterportal/${token}`;
+		const linkPending: Pending = {
+			...proposal('create_tenant_portal_link'),
+			state: 'done',
+			result: { kind: 'link', text: secretUrl, label: 'Link' }
+		};
+		const leakedPending: Pending = {
+			...proposal('create_task'),
+			state: 'done',
+			result: { kind: 'data', text: secretUrl }
+		};
+		const runningPending: Pending = {
+			...proposal('create_task'),
+			state: 'running'
+		};
+		const thread = {
+			id: 't1',
+			title: '',
+			updatedAt: 100,
+			messages: [
+				{ role: 'user' as const, content: 'Portal-Link bitte', attachmentNames: ['foto.jpg'] },
+				{
+					role: 'assistant' as const,
+					content: 'Hier prüfen',
+					pending: linkPending,
+					pendingActions: [linkPending, leakedPending, runningPending]
+				}
+			]
+		};
+		const list = mod.upsertThread([], thread);
+		mod.saveThreads(storage, key, list);
+		const rawStored = map.get(key)!;
+		expect(rawStored).not.toContain(token);
+		const loaded = mod.loadThreads(storage, key);
+		expect(loaded).toHaveLength(1);
+		expect(loaded[0].title).toBe('Portal-Link bitte');
+		expect(loaded[0].messages[0].attachmentNames).toEqual(['foto.jpg']);
+		expect(loaded[0].messages[1].pending?.result).toBeUndefined();
+		expect(loaded[0].messages[1].pending?.note).toContain('nicht gespeichert');
+		expect(loaded[0].messages[1].pendingActions?.[2]).toMatchObject({
+			state: 'failed',
+			note: expect.stringContaining('unterbrochen')
+		});
+
+		// Corrupt or invalid storage entries degrade cleanly.
+		map.set(key, '{broken');
+		expect(mod.loadThreads(storage, key)).toEqual([]);
+		map.set(key, JSON.stringify({ not: 'an array' }));
+		expect(mod.loadThreads(storage, key)).toEqual([]);
+
+		// Enforce thread count cap (MAX_STORED_THREADS) and empty-list cleanup.
+		const many = Array.from({ length: mod.MAX_STORED_THREADS + 3 }, (_, i) => ({
+			id: `t-${i}`,
+			title: `Chat ${i}`,
+			updatedAt: i + 1,
+			messages: [{ role: 'user' as const, content: `Frage ${i}` }]
+		}));
+		const savedMany = mod.saveThreads(storage, key, many);
+		expect(savedMany).toHaveLength(mod.MAX_STORED_THREADS);
+		expect(savedMany[0].id).toBe(`t-${mod.MAX_STORED_THREADS + 2}`);
+
+		// Enforce byte-size cap across threads and within a single huge thread.
+		const hugeTwo = [
+			{
+				id: 'new',
+				title: 'Neu',
+				updatedAt: 20,
+				messages: [{ role: 'user' as const, content: 'a'.repeat(100) }]
+			},
+			{
+				id: 'old',
+				title: 'Alt',
+				updatedAt: 10,
+				messages: [{ role: 'user' as const, content: 'b'.repeat(mod.MAX_STORAGE_BYTES) }]
+			}
+		];
+		expect(mod.saveThreads(storage, key, hugeTwo).map((item) => item.id)).toEqual(['new']);
+
+		const singleHuge = [
+			{
+				id: 'big',
+				title: 'Big',
+				updatedAt: 10,
+				messages: [
+					{ role: 'user' as const, content: 'x'.repeat(mod.MAX_STORAGE_BYTES) },
+					{ role: 'assistant' as const, content: 'Kurz' }
+				]
+			}
+		];
+		expect(mod.saveThreads(storage, key, singleHuge)[0].messages).toEqual([
+			{ role: 'assistant', content: 'Kurz' }
+		]);
+
+		expect(mod.upsertThread(list, { ...thread, messages: [] })).toEqual([]);
+		mod.saveThreads(storage, key, []);
+		expect(map.has(key)).toBe(false);
+
+		mod.saveThreads(storage, key, list);
+		mod.deleteStoredThreads(storage, key);
+		expect(map.has(key)).toBe(false);
+
+		// Throwing storage does not crash.
+		const broken = {
+			getItem: () => {
+				throw new Error('blocked');
+			},
+			setItem: () => {
+				throw new Error('quota');
+			},
+			removeItem: () => {
+				throw new Error('blocked');
+			}
+		};
+		expect(mod.loadThreads(broken, key)).toEqual([]);
+		expect(() => mod.saveThreads(broken, key, list)).not.toThrow();
+		expect(() => mod.deleteStoredThreads(broken, key)).not.toThrow();
+		expect(mod.loadThreads(undefined, key)).toEqual([]);
+		expect(mod.saveThreads(undefined, '', list)).toEqual(list);
+		expect(() => mod.deleteStoredThreads(undefined, key)).not.toThrow();
+	});
+});

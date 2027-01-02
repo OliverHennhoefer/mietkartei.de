@@ -3,17 +3,23 @@ import {
 	answer,
 	assistantAvailable,
 	assistantStatus,
-	parseConversation
+	chunkAnswerText,
+	formatSseEvent,
+	parseConversation,
+	parsePageContext
 } from '#lib/server/assistant/index.ts';
-import { readJson } from '#lib/server/feedback.ts';
+import { readLimited } from '#lib/server/feedback.ts';
 import type { RequestHandler } from './$types';
 
 // The chat assistant (AssistantChat.svelte): GET tells the panel whether it has to ask for
-// consent and how many questions are left, POST answers the last question of the conversation.
+// consent and how many questions are left, POST answers the last question of the conversation
+// (as JSON, or as Server-Sent Events when Accept includes text/event-stream).
 // Viewers may ask as well: with them the assistant reads at most, whatever the account's role.
 
 /** A conversation of a few turns; the browser sends only the last ones. */
 const BODY_MAX_BYTES = 64 * 1024;
+/** Raised limit only when image/PDF attachments are declared and present. */
+const BODY_WITH_ATTACHMENTS_MAX_BYTES = 4 * 1024 * 1024;
 
 export const GET: RequestHandler = async ({ locals }) => {
 	const user = locals.user;
@@ -29,15 +35,96 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	if (!user) error(401, 'Nicht angemeldet');
 	if (!(await assistantAvailable(locals.db, user.accountId))) error(404, 'Not found');
 	if (request.headers.get('origin') !== url.origin) error(403, 'Forbidden');
-	const read = await readJson(request, BODY_MAX_BYTES);
-	if (!read.ok) return json({ error: 'Ungültige Anfrage.' }, { status: read.status });
-	const parsed = parseConversation((read.body as { messages?: unknown } | null)?.messages);
+	const type = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+	if (type !== 'application/json') return json({ error: 'Ungültige Anfrage.' }, { status: 415 });
+	const hasAttachmentsHeader = request.headers.get('x-assistant-attachments') === '1';
+	const rawText = await readLimited(
+		request,
+		hasAttachmentsHeader ? BODY_WITH_ATTACHMENTS_MAX_BYTES : BODY_MAX_BYTES
+	);
+	if (rawText === null) return json({ error: 'Ungültige Anfrage.' }, { status: 413 });
+	let body: unknown;
+	try {
+		body = JSON.parse(rawText);
+	} catch {
+		return json({ error: 'Ungültige Anfrage.' }, { status: 400 });
+	}
+	const { messages, context: rawContext } = (body && typeof body === 'object' ? body : {}) as {
+		messages?: unknown;
+		context?: unknown;
+	};
+	const parsed = parseConversation(messages);
 	if (!parsed.ok) return json({ error: parsed.error }, { status: 400 });
-	const result = await answer(locals.db, user, parsed.messages, { origin: url.origin });
-	if (!result.ok)
-		return json(
-			{ error: result.error, consentNeeded: result.consentNeeded },
-			{ status: result.status }
-		);
-	return json(result);
+	const hasAttachments = parsed.messages.some((turn) => turn.attachments?.length);
+	if (!hasAttachments && new TextEncoder().encode(rawText).byteLength > BODY_MAX_BYTES) {
+		return json({ error: 'Ungültige Anfrage.' }, { status: 413 });
+	}
+	const context = parsePageContext(rawContext);
+	const wantsStream = (request.headers.get('accept') ?? '').includes('text/event-stream');
+	if (!wantsStream) {
+		const result = await answer(locals.db, user, parsed.messages, {
+			origin: url.origin,
+			context
+		});
+		if (!result.ok)
+			return json(
+				{ error: result.error, consentNeeded: result.consentNeeded },
+				{ status: result.status }
+			);
+		return json(result);
+	}
+	const encoder = new TextEncoder();
+	let closed = false;
+	const stream = new ReadableStream<Uint8Array>({
+		async start(controller) {
+			const emit = (event: string, data: unknown) => {
+				if (closed) return;
+				try {
+					controller.enqueue(encoder.encode(formatSseEvent(event, data)));
+				} catch {
+					closed = true;
+				}
+			};
+			try {
+				const result = await answer(locals.db, user, parsed.messages, {
+					origin: url.origin,
+					context,
+					onStatus: (label) => emit('status', { label })
+				});
+				if (!result.ok) {
+					emit('error', {
+						error: result.error,
+						status: result.status,
+						...(result.consentNeeded ? { consentNeeded: result.consentNeeded } : {})
+					});
+				} else {
+					for (const text of chunkAnswerText(result.answer)) {
+						emit('delta', { text });
+					}
+					emit('done', result);
+				}
+			} catch (err) {
+				console.error('assistant: stream failed', err);
+				emit('error', {
+					error: 'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
+					status: 500
+				});
+			} finally {
+				if (!closed) {
+					closed = true;
+					controller.close();
+				}
+			}
+		},
+		cancel() {
+			closed = true;
+		}
+	});
+	return new Response(stream, {
+		headers: {
+			'content-type': 'text/event-stream; charset=utf-8',
+			'cache-control': 'no-store',
+			'x-accel-buffering': 'no'
+		}
+	});
 };

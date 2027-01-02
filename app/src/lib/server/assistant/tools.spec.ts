@@ -9,11 +9,14 @@ import {
 	chatCaller,
 	chatTools,
 	decideAction,
+	decideActions,
+	MAX_PENDING_ACTIONS,
 	RESULT_MAX,
 	serializeResult,
 	isParallelSafeCall,
 	runChatTool,
 	searchTools,
+	toolStatusLabel,
 	writeToolLabels
 } from './tools';
 
@@ -464,7 +467,7 @@ describe('chat tools', () => {
 			{ origin, mayPropose: false }
 		);
 		expect(second).toMatchObject({
-			output: expect.stringContaining('nur eine Änderung'),
+			output: expect.stringContaining(`höchstens ${MAX_PENDING_ACTIONS} Änderungen`),
 			isError: true
 		});
 	});
@@ -573,5 +576,34 @@ describe('chat tools', () => {
 		expect(
 			await decideAction(db, chatCaller(ownerA, 'write'), missing.pending!.id, true, origin)
 		).toMatchObject({ ok: false, status: 404 });
+	});
+
+	it('executes and discards action plan batches sequentially and reports status labels', async () => {
+		const writer = chatCaller(ownerA, 'write');
+		const first = (await propose(ownerA, 'Eins')).pending!;
+		const second = (await propose(ownerA, 'Zwei')).pending!;
+		const batch = await decideActions(
+			db,
+			writer,
+			[
+				{ id: first.id, confirm: true },
+				{ id: second.id, confirm: false },
+				{ id: 'missing-id', confirm: true }
+			],
+			origin
+		);
+		expect(batch.ok).toBe(true);
+		expect(batch.results[0]).toMatchObject({ id: first.id, ok: true });
+		expect(batch.results[1]).toEqual({ id: second.id, ok: true });
+		expect(batch.results[2]).toMatchObject({ id: 'missing-id', ok: false, status: 404 });
+		expect(await db.select().from(tasks)).toMatchObject([{ title: 'Eins' }]);
+
+		expect(toolStatusLabel('list_balances')).toBe('Prüfe Mietkonten …');
+		expect(toolStatusLabel('search_tools')).toBe('Suche passendes Werkzeug …');
+		expect(toolStatusLabel('call_tool', { name: 'create_task' })).toBe(
+			'Bereite vor: Aufgabe anlegen …'
+		);
+		expect(toolStatusLabel('call_tool', { name: 'list_tasks' })).toBe('Prüfe Aufgaben …');
+		expect(toolStatusLabel('unknown_tool')).toBe('Prüfe Kontodaten …');
 	});
 });

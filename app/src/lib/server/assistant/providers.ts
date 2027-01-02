@@ -34,7 +34,36 @@ export const providerInfo: Record<
 	}
 };
 
-export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+export const IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
+
+/** Strict attachment limits shared between client, parser, and provider adapters. */
+export const MAX_IMAGE_ATTACHMENTS = 2;
+export const MAX_IMAGE_BASE64_TOTAL = 3 * 1024 * 1024;
+export const MAX_PDF_ATTACHMENTS = 2;
+export const MAX_PDF_TEXT_CHARS = 12_000;
+
+export type ImageAttachment = {
+	kind: 'image';
+	name: string;
+	mimeType: ImageMimeType;
+	/** Raw base64 payload without a data URL prefix. */
+	data: string;
+};
+
+export type TextAttachment = {
+	kind: 'pdf';
+	name: string;
+	text: string;
+};
+
+export type ChatAttachment = ImageAttachment | TextAttachment;
+
+export type ChatTurn = {
+	role: 'user' | 'assistant';
+	content: string;
+	attachments?: ChatAttachment[];
+};
 
 /** A tool the model may call, with a JSON schema of its input. */
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
@@ -100,6 +129,66 @@ function combinedSystem(request: CompletionRequest): string {
 	return request.systemDynamic ? `${request.system}\n\n${request.systemDynamic}` : request.system;
 }
 
+function splitAttachments(turn: ChatTurn): { text: string; images: ImageAttachment[] } {
+	const attachments = turn.attachments ?? [];
+	const images: ImageAttachment[] = [];
+	const pdfs: string[] = [];
+	for (const attachment of attachments) {
+		if (attachment.kind === 'image') images.push(attachment);
+		else
+			pdfs.push(`[Angehängtes PDF „${attachment.name}“]\n${attachment.text}\n[/Angehängtes PDF]`);
+	}
+	const text = pdfs.length ? `${turn.content}\n\n${pdfs.join('\n\n')}` : turn.content;
+	return { text, images };
+}
+
+function anthropicTurn(turn: ChatTurn) {
+	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	const { text, images } = splitAttachments(turn);
+	if (!images.length) return { role: turn.role, content: text };
+	return {
+		role: turn.role,
+		content: [
+			...images.map((image) => ({
+				type: 'image',
+				source: { type: 'base64', media_type: image.mimeType, data: image.data }
+			})),
+			{ type: 'text', text }
+		]
+	};
+}
+
+function openaiTurn(turn: ChatTurn) {
+	if (!turn.attachments?.length) return { role: turn.role, content: turn.content };
+	const { text, images } = splitAttachments(turn);
+	if (!images.length) return { role: turn.role, content: text };
+	return {
+		role: turn.role,
+		content: [
+			{ type: 'input_text', text },
+			...images.map((image) => ({
+				type: 'input_image',
+				image_url: `data:${image.mimeType};base64,${image.data}`
+			}))
+		]
+	};
+}
+
+function geminiTurn(turn: ChatTurn) {
+	const role = turn.role === 'assistant' ? 'model' : 'user';
+	if (!turn.attachments?.length) return { role, parts: [{ text: turn.content }] };
+	const { text, images } = splitAttachments(turn);
+	return {
+		role,
+		parts: [
+			{ text },
+			...images.map((image) => ({
+				inlineData: { mimeType: image.mimeType, data: image.data }
+			}))
+		]
+	};
+}
+
 function providerRequest(request: CompletionRequest): HttpRequest {
 	const { provider, apiKey, model, system, systemDynamic, messages, maxTokens, forbidToolCalls } =
 		request;
@@ -124,7 +213,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 					max_tokens: maxTokens,
 					system: anthropicSystem,
 					messages: [
-						...messages,
+						...messages.map(anthropicTurn),
 						...steps.flatMap((step) => [
 							{ role: 'assistant', content: step.raw },
 							{
@@ -162,7 +251,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 					model,
 					instructions: fullSystem,
 					input: [
-						...messages.map((turn) => ({ role: turn.role, content: turn.content })),
+						...messages.map(openaiTurn),
 						...steps.flatMap((step) => [
 							...(Array.isArray(step.raw)
 								? step.raw.filter(
@@ -209,10 +298,7 @@ function providerRequest(request: CompletionRequest): HttpRequest {
 				body: {
 					systemInstruction: { parts: [{ text: fullSystem }] },
 					contents: [
-						...messages.map((turn) => ({
-							role: turn.role === 'assistant' ? 'model' : 'user',
-							parts: [{ text: turn.content }]
-						})),
+						...messages.map(geminiTurn),
 						...steps.flatMap((step) => [
 							step.raw,
 							{

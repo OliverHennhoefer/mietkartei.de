@@ -23,12 +23,16 @@ import {
 	assistantEnabled,
 	assistantLimit,
 	assistantStatus,
+	chunkAnswerText,
 	CONSENT_VERSION,
 	currentDay,
 	currentPeriod,
 	DEMO_TEXT,
 	effectiveRole,
+	formatPageContext,
+	formatSseEvent,
 	parseConversation,
+	parsePageContext,
 	privacyUrl,
 	recordConsent,
 	roleSettings,
@@ -458,7 +462,7 @@ describe('assistant', () => {
 				'call_tool'
 			])
 		);
-		expect(requests[0].system).toContain('schlage die Änderung dann mit call_tool vor');
+		expect(requests[0].system).toContain('schlage Änderungen dann mit call_tool vor');
 		expect(requests[1].steps?.[0]).toMatchObject({
 			raw: ['erste Runde'],
 			results: [{ id: '1', name: 'call_tool', output: expect.stringContaining('Heizung warten') }]
@@ -600,5 +604,175 @@ describe('assistant', () => {
 		await setAssistantRole(db, contextA, 'help');
 		expect((await assistantStatus(db, userA)).consentNeeded).toBe(false);
 		expect((await assistantStatus(db, managerA)).consentNeeded).toBe(false);
+	});
+
+	it('includes accountId and userId in assistantStatus for scoped local thread storage', async () => {
+		expect(await assistantStatus(db, userA)).toMatchObject({
+			accountId: userA.accountId,
+			userId: userA.id
+		});
+	});
+
+	it('parses and formats page context safely and strips secret paths and help-mode IDs/titles', () => {
+		expect(parsePageContext(null)).toBeUndefined();
+		expect(parsePageContext({ path: 'relative' })).toBeUndefined();
+		expect(parsePageContext({ path: '//evil.example/x' })).toBeUndefined();
+		expect(parsePageContext({ path: `/${'a'.repeat(201)}` })).toBeUndefined();
+		expect(parsePageContext({ path: '/foo\nbar' })).toBeUndefined();
+		expect(parsePageContext({ path: '/mieterportal/secret-token-123' })).toBeUndefined();
+		expect(parsePageContext({ path: '/selbstauskunft/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/besichtigung/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/termin/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/einladung/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/passwort-zuruecksetzen/abc' })).toBeUndefined();
+		expect(parsePageContext({ path: '/oauth/authorize' })).toBeUndefined();
+
+		const leaseCtx = parsePageContext({
+			path: '/vertraege/123e4567-e89b-12d3-a456-426614174000?tab=1#top',
+			title: 'Mietvertrag (Musterstraße 1) – mietkartei'
+		});
+		expect(leaseCtx).toEqual({
+			path: '/vertraege/123e4567-e89b-12d3-a456-426614174000',
+			title: 'Mietvertrag Musterstraße 1'
+		});
+		expect(formatPageContext(leaseCtx, 'read')).toBe(
+			'Aktuelle Seite des Nutzers: /vertraege/123e4567-e89b-12d3-a456-426614174000 (Mietvertrag Musterstraße 1)'
+		);
+		// Help mode never sends record IDs or page titles (no account data leak without consent).
+		expect(formatPageContext(leaseCtx, 'help')).toBe('Aktuelle Seite des Nutzers: /vertraege/<id>');
+		expect(formatPageContext(undefined, 'read')).toBeUndefined();
+		// Redacts 40+ char token-like segments even on unexpected routes.
+		expect(parsePageContext({ path: `/vertraege/${'a'.repeat(43)}` })?.path).toBe(
+			'/vertraege/[entfernt]'
+		);
+	});
+
+	it('validates image and PDF attachments strictly on the latest user turn', () => {
+		const jpeg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1));
+		const png = btoa(
+			String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0)
+		);
+		const webp = btoa('RIFFxxxxWEBP');
+
+		expect(
+			parseConversation([
+				{
+					role: 'user',
+					content: 'Alt',
+					attachments: [{ kind: 'pdf', name: 'old.pdf', text: 'skip' }]
+				},
+				{ role: 'assistant', content: 'Ok' },
+				{
+					role: 'user',
+					content: '',
+					attachments: [
+						{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg', data: jpeg },
+						{ kind: 'image', name: 'b.png', mimeType: 'image/png', data: png },
+						{ kind: 'pdf', name: 'c.pdf', text: 'x'.repeat(13_000) }
+					]
+				}
+			])
+		).toMatchObject({
+			ok: true,
+			messages: [
+				{ role: 'user', content: 'Alt' },
+				{ role: 'assistant', content: 'Ok' },
+				{
+					role: 'user',
+					content: 'Bitte werte den angehängten Inhalt aus.',
+					attachments: [
+						{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg' },
+						{ kind: 'image', name: 'b.png', mimeType: 'image/png' },
+						{ kind: 'pdf', name: 'c.pdf', text: expect.stringMatching(/^x{12000}$/) }
+					]
+				}
+			]
+		});
+
+		expect(
+			parseConversation([
+				{
+					role: 'user',
+					content: 'WebP',
+					attachments: [{ kind: 'image', name: 'w.webp', mimeType: 'image/webp', data: webp }]
+				}
+			]).ok
+		).toBe(true);
+
+		const badCases = [
+			'not-array',
+			[null],
+			[{ kind: 'image', name: '', mimeType: 'image/jpeg', data: jpeg }],
+			[
+				{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: jpeg },
+				{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: jpeg },
+				{ kind: 'image', name: '3.jpg', mimeType: 'image/jpeg', data: jpeg }
+			],
+			[{ kind: 'image', name: 'g.gif', mimeType: 'image/gif', data: jpeg }],
+			[{ kind: 'image', name: 'bad.jpg', mimeType: 'image/jpeg', data: 'not-base64!' }],
+			[{ kind: 'image', name: 'spoof.png', mimeType: 'image/png', data: jpeg }],
+			[{ kind: 'pdf', name: 'empty.pdf', text: '   ' }],
+			[
+				{ kind: 'pdf', name: '1.pdf', text: 'a' },
+				{ kind: 'pdf', name: '2.pdf', text: 'b' },
+				{ kind: 'pdf', name: '3.pdf', text: 'c' }
+			],
+			[{ kind: 'audio', name: 'x.mp3' }]
+		];
+		for (const attachments of badCases) {
+			expect(parseConversation([{ role: 'user', content: 'Test', attachments }]).ok).toBe(false);
+		}
+	});
+
+	it('proposes multi-step action plans, enforces the cap, injects context, and reports live status', async () => {
+		await setAssistantRole(db, contextA, 'write');
+		await recordConsent(db, userA);
+		const seen: CompletionRequest[] = [];
+		const statuses: string[] = [];
+		const calls = Array.from({ length: 9 }, (_, i) => ({
+			id: `p${i}`,
+			name: 'call_tool',
+			input: { name: 'create_task', arguments: JSON.stringify({ title: `Aufgabe ${i}` }) }
+		}));
+		const replies: Completion[] = [
+			{ ok: true, text: '', calls, raw: ['plan'] },
+			{ ok: true, text: '', calls: [], raw: null }
+		];
+		const send = vi.fn(async (request: CompletionRequest) => {
+			seen.push(structuredClone(request));
+			return replies.shift()!;
+		});
+		const result = await answer(db, userA, question, {
+			send,
+			context: { path: '/aufgaben', title: 'Aufgaben' },
+			onStatus: (label) => statuses.push(label)
+		});
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.pendingActions).toHaveLength(8);
+			expect(result.pending).toEqual(result.pendingActions?.[0]);
+			expect(result.answer).toContain('8 vorgeschlagenen Änderungen');
+		}
+		expect(seen[0].systemDynamic).toContain('Aktuelle Seite des Nutzers: /aufgaben (Aufgaben)');
+		expect(seen[1].steps?.[0].results[8]).toMatchObject({
+			isError: true,
+			output: expect.stringContaining('höchstens 8 Änderungen')
+		});
+		expect(statuses[0]).toBe('Denke nach …');
+		expect(statuses).toContain('Bereite vor: Aufgabe anlegen …');
+		expect(statuses.at(-1)).toBe('Formuliere Antwort …');
+	});
+
+	it('formats SSE events and chunks long answers cleanly', () => {
+		expect(formatSseEvent('status', { label: 'Lädt …' })).toBe(
+			'event: status\ndata: {"label":"Lädt …"}\n\n'
+		);
+		expect(chunkAnswerText('')).toEqual([]);
+		expect(chunkAnswerText('Kurz.')).toEqual(['Kurz.']);
+		const long =
+			'Dies ist eine etwas längere Antwort mit mehreren Wörtern,\nund einem Zeilenumbruch am Ende.';
+		const chunks = chunkAnswerText(long, 24);
+		expect(chunks.length).toBeGreaterThan(2);
+		expect(chunks.join('')).toBe(long);
 	});
 });

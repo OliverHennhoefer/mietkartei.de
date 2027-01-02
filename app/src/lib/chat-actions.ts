@@ -1,6 +1,7 @@
 import { formatDate } from './dates';
 import { expenseCategoryLabels, taskCategoryLabels } from './labels';
 import { formatCents } from './money';
+import type { ChatAttachment } from './server/assistant/providers';
 import type { PendingAction } from './server/assistant/tools';
 
 export type Pending = PendingAction & {
@@ -16,14 +17,245 @@ export type Message = {
 	error?: boolean;
 	failed?: boolean;
 	pending?: Pending;
+	pendingActions?: Pending[];
+	attachmentNames?: string[];
 };
 
+export type ChatThread = {
+	id: string;
+	title: string;
+	updatedAt: number;
+	messages: Message[];
+};
+
+export const MAX_STORED_THREADS = 10;
+export const MAX_STORAGE_BYTES = 250 * 1024;
+const MAX_THREAD_MESSAGES = 60;
+const SECRET_LINK_PATTERN = /\/(?:mieterportal|selbstauskunft|besichtigung)\/[\w-]{43}/;
+
+/** Returns every proposed action attached to an assistant message, handling single and batch shapes. */
+export function messageActions(message: Message): Pending[] {
+	if (message.pendingActions?.length) return message.pendingActions;
+	return message.pending ? [message.pending] : [];
+}
+
 /** Send eight earlier turns at most. Card contents, especially returned secrets, stay in the tab. */
-export function conversation(messages: Message[]) {
-	return messages
+export function conversation(messages: Message[], attachments?: ChatAttachment[]) {
+	const turns = messages
 		.filter((message) => !message.error && !message.failed)
 		.slice(-9)
-		.map(({ role, content }) => ({ role, content }));
+		.map(
+			({ role, content }) =>
+				({ role, content }) as {
+					role: 'user' | 'assistant';
+					content: string;
+					attachments?: ChatAttachment[];
+				}
+		);
+	if (attachments?.length) {
+		const lastUser = turns.findLast((turn) => turn.role === 'user');
+		if (lastUser) lastUser.attachments = attachments;
+	}
+	return turns;
+}
+
+export type SseFrame = { event: string; data: unknown };
+
+/** Parses complete SSE frames from a streaming chunk buffer, returning any unfinished trailing frame. */
+export function parseSseEvents(buffer: string): { events: SseFrame[]; rest: string } {
+	const normalized = buffer.replace(/\r\n/g, '\n');
+	const blocks = normalized.split('\n\n');
+	const rest = blocks.pop() ?? '';
+	const events: SseFrame[] = [];
+	for (const block of blocks) {
+		if (!block.trim()) continue;
+		let event = 'message';
+		const dataLines: string[] = [];
+		for (const line of block.split('\n')) {
+			if (line.startsWith(':')) continue;
+			if (line.startsWith('event:')) event = line.slice(6).trim();
+			else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+		}
+		if (!dataLines.length) continue;
+		const raw = dataLines.join('\n');
+		try {
+			events.push({ event, data: JSON.parse(raw) });
+		} catch {
+			// Skip malformed frames without breaking the stream.
+		}
+	}
+	return { events, rest };
+}
+
+/** localStorage key scoped per account and signed-in user so threads never leak across logins. */
+export function threadStorageKey(accountId: string, userId: string): string {
+	return `mietkartei:assistant:v1:${accountId}:${userId}`;
+}
+
+/** Short German title derived from the first user prompt in a thread. */
+export function deriveThreadTitle(messages: Message[]): string {
+	const first = messages.find((message) => message.role === 'user' && message.content.trim());
+	if (!first) return 'Neuer Chat';
+	const text = first.content.replace(/\s+/g, ' ').trim();
+	return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+}
+
+/** Strips one-time secret link results and unfinished running states before saving to localStorage. */
+export function sanitizePendingForStorage(pending: Pending): Pending {
+	const isSecretLink =
+		pending.result?.kind === 'link' ||
+		Object.hasOwn(links, pending.tool) ||
+		(pending.result?.text !== undefined && SECRET_LINK_PATTERN.test(pending.result.text));
+	const next: Pending = {
+		id: pending.id,
+		tool: pending.tool,
+		actionLabel: pending.actionLabel,
+		...(pending.destructive ? { destructive: true } : {}),
+		...(pending.warning ? { warning: pending.warning } : {}),
+		title: pending.title,
+		input: pending.input,
+		...(pending.contraAccountLabels ? { contraAccountLabels: pending.contraAccountLabels } : {}),
+		state: pending.state === 'running' ? 'failed' : pending.state
+	};
+	if (pending.state === 'running') {
+		next.note = 'Aktion wurde beim Neuladen unterbrochen.';
+	} else if (pending.note) {
+		next.note = pending.note;
+	}
+	if (pending.result) {
+		if (isSecretLink) {
+			next.note ??= 'Einmaliger Link wurde aus Sicherheitsgründen nicht gespeichert.';
+		} else {
+			next.result = pending.result;
+		}
+	}
+	return next;
+}
+
+/** Prepares messages for browser-local storage without binary payloads or one-time secret links. */
+export function sanitizeMessagesForStorage(messages: Message[]): Message[] {
+	return messages.slice(-MAX_THREAD_MESSAGES).map((message) => {
+		const cleaned: Message = {
+			role: message.role,
+			content: message.content,
+			...(message.fixed ? { fixed: true } : {}),
+			...(message.error ? { error: true } : {}),
+			...(message.failed ? { failed: true } : {}),
+			...(message.attachmentNames?.length ? { attachmentNames: [...message.attachmentNames] } : {})
+		};
+		if (message.pending) cleaned.pending = sanitizePendingForStorage(message.pending);
+		if (message.pendingActions?.length) {
+			cleaned.pendingActions = message.pendingActions.map(sanitizePendingForStorage);
+		}
+		return cleaned;
+	});
+}
+
+function isStoredMessage(value: unknown): value is Message {
+	if (!value || typeof value !== 'object') return false;
+	const item = value as Record<string, unknown>;
+	return (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string';
+}
+
+/** Loads and validates saved threads from localStorage, newest first. */
+export function loadThreads(
+	storage: Pick<Storage, 'getItem'> | undefined,
+	key: string
+): ChatThread[] {
+	if (!storage || !key) return [];
+	try {
+		const raw = storage.getItem(key);
+		if (!raw) return [];
+		const parsed: unknown = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		return parsed
+			.filter(
+				(item): item is ChatThread =>
+					!!item &&
+					typeof item === 'object' &&
+					typeof (item as ChatThread).id === 'string' &&
+					typeof (item as ChatThread).title === 'string' &&
+					typeof (item as ChatThread).updatedAt === 'number' &&
+					Array.isArray((item as ChatThread).messages)
+			)
+			.map((thread) => ({
+				id: thread.id,
+				title: thread.title,
+				updatedAt: thread.updatedAt,
+				messages: sanitizeMessagesForStorage(thread.messages.filter(isStoredMessage))
+			}))
+			.filter((thread) => thread.messages.length > 0)
+			.sort((a, b) => b.updatedAt - a.updatedAt)
+			.slice(0, MAX_STORED_THREADS);
+	} catch {
+		return [];
+	}
+}
+
+/** Inserts or updates a non-empty thread, sorts newest first, and caps total count. */
+export function upsertThread(threads: ChatThread[], thread: ChatThread): ChatThread[] {
+	const cleanMessages = sanitizeMessagesForStorage(thread.messages);
+	if (!cleanMessages.length) return threads.filter((item) => item.id !== thread.id);
+	const next: ChatThread = {
+		id: thread.id,
+		title: thread.title || deriveThreadTitle(cleanMessages),
+		updatedAt: thread.updatedAt,
+		messages: cleanMessages
+	};
+	return [next, ...threads.filter((item) => item.id !== thread.id)]
+		.sort((a, b) => b.updatedAt - a.updatedAt)
+		.slice(0, MAX_STORED_THREADS);
+}
+
+/** Saves sanitized threads to localStorage, enforcing thread count and byte-size caps. */
+export function saveThreads(
+	storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined,
+	key: string,
+	threads: ChatThread[]
+): ChatThread[] {
+	let list = threads
+		.map((thread) => ({
+			id: thread.id,
+			title: thread.title,
+			updatedAt: thread.updatedAt,
+			messages: sanitizeMessagesForStorage(thread.messages)
+		}))
+		.filter((thread) => thread.messages.length > 0)
+		.sort((a, b) => b.updatedAt - a.updatedAt)
+		.slice(0, MAX_STORED_THREADS);
+	const encodedSize = (items: ChatThread[]) =>
+		new TextEncoder().encode(JSON.stringify(items)).length;
+	while (list.length > 1 && encodedSize(list) > MAX_STORAGE_BYTES) {
+		list = list.slice(0, -1);
+	}
+	if (list.length === 1 && encodedSize(list) > MAX_STORAGE_BYTES) {
+		const single = { ...list[0], messages: [...list[0].messages] };
+		while (single.messages.length > 1 && encodedSize([single]) > MAX_STORAGE_BYTES) {
+			single.messages.shift();
+		}
+		list = encodedSize([single]) <= MAX_STORAGE_BYTES ? [single] : [];
+	}
+	if (!storage || !key) return list;
+	try {
+		if (!list.length) storage.removeItem(key);
+		else storage.setItem(key, JSON.stringify(list));
+	} catch {
+		// Ignore quota or privacy-mode storage failures silently.
+	}
+	return list;
+}
+
+/** Removes all persisted threads for the given account+user scope. */
+export function deleteStoredThreads(
+	storage: Pick<Storage, 'removeItem'> | undefined,
+	key: string
+): void {
+	if (!storage || !key) return;
+	try {
+		storage.removeItem(key);
+	} catch {
+		// Ignore storage access failures.
+	}
 }
 
 type ActionResult =
