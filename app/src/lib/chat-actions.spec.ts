@@ -402,5 +402,106 @@ describe('assistant v2 helpers', () => {
 		expect(mod.loadThreads(undefined, key)).toEqual([]);
 		expect(mod.saveThreads(undefined, '', list)).toEqual(list);
 		expect(() => mod.deleteStoredThreads(undefined, key)).not.toThrow();
+
+		// fieldEntries exposes stable input keys alongside German labels and formatted values.
+		expect(
+			mod.fieldEntries(proposal('create_task', { title: 'Prüfen', dueDate: '2027-01-31' }))
+		).toEqual([
+			['title', 'Titel', 'Prüfen'],
+			['dueDate', 'Fällig am', '31.01.2027']
+		]);
+
+		// Expired open proposals transition to failed with an expiry note.
+		const expiring: Pending = { ...proposal('create_task'), expiresAt: 1000 };
+		expect(mod.sanitizePendingForStorage(expiring, 999)).toMatchObject({
+			state: 'open',
+			expiresAt: 1000
+		});
+		expect(mod.sanitizePendingForStorage(expiring, 1000)).toMatchObject({
+			state: 'failed',
+			expiresAt: 1000,
+			note: expect.stringContaining('abgelaufen')
+		});
+
+		// QuotaExceededError evicts oldest thread, then oldest message, then removes key.
+		let attempts = 0;
+		const quotaOnce = {
+			setItem: (_k: string, value: string) => {
+				attempts++;
+				if (attempts === 1) {
+					throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+				}
+				map.set(_k, value);
+			},
+			removeItem: (k: string) => void map.delete(k)
+		};
+		const savedAfterEvict = mod.saveThreads(quotaOnce, key, [
+			{ id: 'new', title: 'Neu', updatedAt: 20, messages: [{ role: 'user', content: 'A' }] },
+			{ id: 'old', title: 'Alt', updatedAt: 10, messages: [{ role: 'user', content: 'B' }] }
+		]);
+		expect(savedAfterEvict.map((item) => item.id)).toEqual(['new']);
+
+		let msgAttempts = 0;
+		const quotaMsg = {
+			setItem: (_k: string, value: string) => {
+				msgAttempts++;
+				if (msgAttempts === 1) {
+					throw Object.assign(new Error('quota'), { code: 22 });
+				}
+				map.set(_k, value);
+			},
+			removeItem: (k: string) => void map.delete(k)
+		};
+		const trimmed = mod.saveThreads(quotaMsg, key, [
+			{
+				id: 'one',
+				title: 'Eins',
+				updatedAt: 20,
+				messages: [
+					{ role: 'user', content: 'Alt' },
+					{ role: 'assistant', content: 'Neu' }
+				]
+			}
+		]);
+		expect(trimmed[0].messages).toEqual([{ role: 'assistant', content: 'Neu' }]);
+
+		const alwaysQuota = {
+			setItem: () => {
+				throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+			},
+			removeItem: (k: string) => void map.delete(k)
+		};
+		expect(
+			mod.saveThreads(alwaysQuota, key, [
+				{ id: 'one', title: 'Eins', updatedAt: 10, messages: [{ role: 'user', content: 'A' }] }
+			])
+		).toEqual([]);
+
+		// clearAllAssistantStorage removes only mietkartei:assistant: keys from both storages.
+		const makeStore = (entries: Record<string, string>) => {
+			const data = new Map(Object.entries(entries));
+			return {
+				data,
+				get length() {
+					return data.size;
+				},
+				key: (index: number) => [...data.keys()][index] ?? null,
+				getItem: (k: string) => data.get(k) ?? null,
+				setItem: (k: string, v: string) => void data.set(k, v),
+				removeItem: (k: string) => void data.delete(k),
+				clear: () => data.clear()
+			};
+		};
+		const session = makeStore({
+			'mietkartei:assistant:v1:a:1': '[]',
+			'other:key': 'keep'
+		});
+		const local = makeStore({
+			'mietkartei:assistant:v1:a:1': '[]',
+			theme: 'dark'
+		});
+		mod.clearAllAssistantStorage(session, local);
+		expect([...session.data.keys()]).toEqual(['other:key']);
+		expect([...local.data.keys()]).toEqual(['theme']);
 	});
 });

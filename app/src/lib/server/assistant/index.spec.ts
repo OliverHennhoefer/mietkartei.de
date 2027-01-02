@@ -23,7 +23,6 @@ import {
 	assistantEnabled,
 	assistantLimit,
 	assistantStatus,
-	chunkAnswerText,
 	CONSENT_VERSION,
 	currentDay,
 	currentPeriod,
@@ -638,18 +637,26 @@ describe('assistant', () => {
 		expect(parsePageContext({ path: '/aufgaben', title: '   ' })).toEqual({ path: '/aufgaben' });
 		expect(parsePageContext({ path: 123 })).toBeUndefined();
 		expect(formatPageContext({ path: '/aufgaben' }, 'read')).toBe(
-			'Aktuelle Seite des Nutzers: /aufgaben'
+			'<aktuelle_seite path="/aufgaben" />'
 		);
 		expect(formatPageContext(leaseCtx, 'read')).toBe(
-			'Aktuelle Seite des Nutzers: /vertraege/123e4567-e89b-12d3-a456-426614174000 (Mietvertrag Musterstraße 1)'
+			'<aktuelle_seite path="/vertraege/123e4567-e89b-12d3-a456-426614174000" title="Mietvertrag Musterstraße 1" />'
+		);
+		// Escapes XML attribute characters to prevent prompt-injection tag breakouts.
+		expect(formatPageContext({ path: '/objekte/1', title: 'Haus "A" <script>&x' }, 'read')).toBe(
+			'<aktuelle_seite path="/objekte/1" title="Haus &quot;A&quot; &lt;script&gt;&amp;x" />'
 		);
 		// Help mode never sends record IDs or page titles (no account data leak without consent).
-		expect(formatPageContext(leaseCtx, 'help')).toBe('Aktuelle Seite des Nutzers: /vertraege/<id>');
+		expect(formatPageContext(leaseCtx, 'help')).toBe(
+			'<aktuelle_seite path="/vertraege/&lt;id&gt;" />'
+		);
 		expect(formatPageContext(undefined, 'read')).toBeUndefined();
 		// Redacts 40+ char token-like segments even on unexpected routes.
 		expect(parsePageContext({ path: `/vertraege/${'a'.repeat(43)}` })?.path).toBe(
 			'/vertraege/[entfernt]'
 		);
+		expect(systemPrompt([], false, 'help')).toContain('<aktuelle_seite>');
+		expect(systemPrompt([], false, 'read')).toContain('angehängte PDFs und Bilder');
 	});
 
 	it('validates image and PDF attachments strictly on the latest user turn', () => {
@@ -718,15 +725,26 @@ describe('assistant', () => {
 			]).ok
 		).toBe(true);
 
+		const tooLarge = parseConversation([
+			{
+				role: 'user',
+				content: 'Test',
+				attachments: [
+					{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: hugeJpeg },
+					{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: hugeJpeg }
+				]
+			}
+		]);
+		expect(tooLarge).toEqual({
+			ok: false,
+			error: 'Die angehängten Bilder sind zusammen zu groß (max. 2 MB).'
+		});
+
 		const badCases = [
 			'not-array',
 			[null],
 			[{ kind: 'image', name: '', mimeType: 'image/jpeg', data: jpeg }],
 			[{ kind: 'image', name: 'a.jpg', mimeType: 'image/jpeg', data: 42 }],
-			[
-				{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: hugeJpeg },
-				{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: hugeJpeg }
-			],
 			[
 				{ kind: 'image', name: '1.jpg', mimeType: 'image/jpeg', data: jpeg },
 				{ kind: 'image', name: '2.jpg', mimeType: 'image/jpeg', data: jpeg },
@@ -787,7 +805,7 @@ describe('assistant', () => {
 			expect(result.pending).toEqual(result.pendingActions?.[0]);
 			expect(result.answer).toContain('8 vorgeschlagenen Änderungen');
 		}
-		expect(seen[0].systemDynamic).toContain('Aktuelle Seite des Nutzers: /aufgaben (Aufgaben)');
+		expect(seen[0].systemDynamic).toContain('<aktuelle_seite path="/aufgaben" title="Aufgaben" />');
 		expect(seen[2].steps?.[1].results[8]).toMatchObject({
 			isError: true,
 			output: expect.stringContaining('höchstens 8 Änderungen')
@@ -819,22 +837,51 @@ describe('assistant', () => {
 		expect(single).toMatchObject({ ok: true, answer: 'Bitte bestätige die Änderung unten.' });
 	});
 
-	it('formats SSE events and chunks long answers cleanly', () => {
+	it('formats SSE events and refunds quota on abort or thrown error', async () => {
 		expect(formatSseEvent('status', { label: 'Lädt …' })).toBe(
 			'event: status\ndata: {"label":"Lädt …"}\n\n'
 		);
-		expect(chunkAnswerText('')).toEqual([]);
-		expect(chunkAnswerText('Kurz.')).toEqual(['Kurz.']);
-		const long =
-			'Dies ist eine etwas längere Antwort mit mehreren Wörtern,\nund einem Zeilenumbruch am Ende.';
-		const chunks = chunkAnswerText(long, 24);
-		expect(chunks.length).toBeGreaterThan(2);
-		expect(chunks.join('')).toBe(long);
-		// Unbroken word longer than targetSize still advances cleanly.
-		expect(chunkAnswerText('a'.repeat(50), 20)).toEqual([
-			'a'.repeat(20),
-			'a'.repeat(20),
-			'a'.repeat(10)
-		]);
+		await setAssistantRole(db, contextA, 'write');
+		await recordConsent(db, userA);
+
+		const preAborted = new AbortController();
+		preAborted.abort();
+		expect(await answer(db, userA, question, { send: ok, signal: preAborted.signal })).toEqual({
+			ok: false,
+			status: 499,
+			error: 'Anfrage abgebrochen.'
+		});
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(0);
+
+		const midAbort = new AbortController();
+		const midRes = await answer(db, userA, question, {
+			signal: midAbort.signal,
+			send: async () => {
+				midAbort.abort();
+				return {
+					ok: true,
+					text: '',
+					calls: [
+						{
+							id: 'm1',
+							name: 'call_tool',
+							input: { name: 'create_task', arguments: '{"title":"Nie"}' }
+						}
+					],
+					raw: ['mid']
+				};
+			}
+		});
+		expect(midRes).toEqual({ ok: false, status: 499, error: 'Anfrage abgebrochen.' });
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(0);
+
+		await expect(
+			answer(db, userA, question, {
+				send: async () => {
+					throw new Error('network boom');
+				}
+			})
+		).rejects.toThrow('network boom');
+		expect((await db.select().from(assistantUsage))[0].requests).toBe(0);
 	});
 });

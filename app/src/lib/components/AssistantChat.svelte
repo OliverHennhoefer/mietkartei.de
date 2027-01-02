@@ -10,12 +10,13 @@
 		conversation,
 		deleteStoredThreads,
 		deriveThreadTitle,
-		fields,
+		fieldEntries,
 		loadThreads,
 		MAX_IMAGE_ATTACHMENTS,
 		MAX_IMAGE_BASE64_TOTAL,
 		MAX_PDF_ATTACHMENTS,
 		MAX_PDF_TEXT_CHARS,
+		MAX_RAW_INPUT_BYTES,
 		messageActions,
 		parseSseEvents,
 		saveThreads,
@@ -32,11 +33,11 @@
 	// The chat assistant at the bottom right of every page of a signed-in user
 	// (#lib/server/assistant): a round button that opens a panel. Before the first question it
 	// says where the questions go and asks for a tick; then it answers from the documentation.
-	// Threads persist locally in the browser (localStorage, scoped per account and user) so
-	// nothing is stored on the server and one-time secret links are stripped before saving.
-	// Where the owner let it read or change the account (Zugänge), it answers from the data too,
-	// streams live tool progress over SSE, accepts images/PDF text and voice dictation, and
-	// presents single or multi-step action plans that run only when confirmed.
+	// Threads persist temporarily in the browser tab (sessionStorage, scoped per account and user)
+	// and are cleared on logout or tab close; nothing is stored on the server and one-time secret
+	// links are stripped before saving. Where the owner let it read or change the account (Zugänge),
+	// it answers from the data too, streams live tool progress over SSE, accepts images/PDF text
+	// and voice dictation, and presents single or multi-step action plans that run only when confirmed.
 
 	type Status = {
 		provider?: { label: string; company: string; country: string };
@@ -58,18 +59,26 @@
 		sizeLabel: string;
 	};
 
+	type SpeechRecognitionResultLike = ArrayLike<{ transcript: string }> & {
+		isFinal?: boolean;
+	};
 	type SpeechRecognitionEventLike = {
-		results: ArrayLike<ArrayLike<{ transcript: string }>>;
+		resultIndex?: number;
+		results: ArrayLike<SpeechRecognitionResultLike>;
+	};
+	type SpeechRecognitionErrorEventLike = {
+		error?: string;
 	};
 	type SpeechRecognitionLike = {
 		lang: string;
 		continuous: boolean;
 		interimResults: boolean;
 		onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-		onerror: (() => void) | null;
+		onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
 		onend: (() => void) | null;
 		start(): void;
 		stop(): void;
+		abort(): void;
 	};
 	type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
@@ -117,19 +126,24 @@
 	let threads = $state<ChatThread[]>([]);
 	let activeThreadId = $state(newThreadId());
 	let historyOpen = $state(false);
+	let confirmClearHistory = $state(false);
 	let draft = $state('');
 	let attachments = $state<DraftAttachment[]>([]);
 	let attachError = $state('');
+	let attachNote = $state('');
 	let readingAttachment = $state(false);
 	let dragOver = $state(false);
 	let sending = $state(false);
 	let liveStatus = $state('');
+	let announcement = $state('');
 	let agreed = $state(false);
 	let consenting = $state(false);
 	let uncheckedIds = $state<Record<string, boolean>>({});
 	let speechSupported = $state(false);
 	let listening = $state(false);
+	let speechError = $state('');
 	let recognition: SpeechRecognitionLike | undefined;
+	let requestAbort: AbortController | undefined;
 	let launcher = $state<HTMLButtonElement>();
 	let panel = $state<HTMLDivElement>();
 	let input = $state<HTMLTextAreaElement>();
@@ -161,7 +175,7 @@
 
 	function browserStorage(): Storage | undefined {
 		try {
-			return typeof localStorage !== 'undefined' ? localStorage : undefined;
+			return typeof sessionStorage !== 'undefined' ? sessionStorage : undefined;
 		} catch {
 			return undefined;
 		}
@@ -179,8 +193,16 @@
 	onMount(() => {
 		speechSupported = Boolean(getSpeechCtor());
 		return () => {
-			recognition?.stop();
-			recognition = undefined;
+			if (recognition) {
+				try {
+					recognition.abort();
+				} catch {
+					// Ignore abort errors on unmount.
+				}
+				recognition = undefined;
+			}
+			requestAbort?.abort();
+			requestAbort = undefined;
 		};
 	});
 
@@ -197,13 +219,35 @@
 		}
 	}
 
+	function defaultUnchecked(list: Message[]): Record<string, boolean> {
+		const map: Record<string, boolean> = {};
+		for (const message of list) {
+			const actions = messageActions(message);
+			if (actions.length > 1) {
+				for (const item of actions) {
+					if (item.state === 'open' && item.destructive) map[item.id] = true;
+				}
+			}
+		}
+		return map;
+	}
+
+	function announce(text: string) {
+		if (!text) return;
+		announcement = '';
+		void tick().then(() => {
+			announcement = text;
+		});
+	}
+
 	function restoreThreads() {
 		if (!storageKey || status?.consentNeeded) return;
 		const stored = loadThreads(browserStorage(), storageKey);
 		threads = stored;
 		if (!messages.length && stored.length > 0) {
 			activeThreadId = stored[0].id;
-			messages = structuredClone(stored[0].messages);
+			messages = $state.snapshot(stored[0].messages);
+			uncheckedIds = defaultUnchecked(messages);
 		}
 	}
 
@@ -220,10 +264,15 @@
 
 	function selectThread(thread: ChatThread) {
 		if (sending || hasRunningAction) return;
-		activeThreadId = thread.id;
-		messages = structuredClone(thread.messages);
-		uncheckedIds = {};
 		historyOpen = false;
+		confirmClearHistory = false;
+		if (thread.id === activeThreadId) {
+			void tick().then(() => input?.focus());
+			return;
+		}
+		activeThreadId = thread.id;
+		messages = $state.snapshot(thread.messages);
+		uncheckedIds = defaultUnchecked(messages);
 		void scrollDown();
 		void tick().then(() => input?.focus());
 	}
@@ -236,6 +285,8 @@
 		activeThreadId = newThreadId();
 		uncheckedIds = {};
 		historyOpen = false;
+		confirmClearHistory = false;
+		announce('Chat-Verlauf gelöscht.');
 		void tick().then(() => input?.focus());
 	}
 
@@ -262,6 +313,7 @@
 		stopDictation();
 		open = false;
 		historyOpen = false;
+		confirmClearHistory = false;
 		launcher?.focus();
 	}
 
@@ -331,8 +383,15 @@
 		return `${Math.max(1, Math.round(chars / 1024))} KB`;
 	}
 
+	function parseDataUrl(url: string): { mimeType: ImageMimeType; base64: string } | undefined {
+		const match = /^data:(image\/(?:jpeg|png|webp));base64,(.*)$/.exec(url);
+		if (!match) return undefined;
+		return { mimeType: match[1] as ImageMimeType, base64: match[2] };
+	}
+
 	async function addFiles(fileList: FileList | File[]) {
 		attachError = '';
+		attachNote = '';
 		const files = Array.from(fileList);
 		if (!files.length) return;
 		readingAttachment = true;
@@ -343,6 +402,10 @@
 				? await import('#lib/pdf-reader.ts')
 				: undefined;
 			for (const file of files) {
+				if (file.size > MAX_RAW_INPUT_BYTES) {
+					attachError = 'Die Datei ist zu groß (höchstens 15 MB).';
+					continue;
+				}
 				const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 				if (isPdf) {
 					const pdfCount = attachments.filter((item) => item.kind === 'pdf').length;
@@ -351,6 +414,7 @@
 						break;
 					}
 					try {
+						let truncated = false;
 						const text = await pdfReader!.withPdf(
 							file,
 							async (doc) => {
@@ -359,16 +423,39 @@
 								for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
 									const pdfPage = await doc.getPage(pageNumber);
 									try {
-										const { lines } = await pdfReader!.extractPageLines(pdfPage, pageNumber);
+										const { lines } = await pdfReader!.extractPageLines(pdfPage, pageNumber, {
+											maxCharacters: MAX_PDF_TEXT_CHARS,
+											usedCharacters: used
+										});
 										for (const line of lines) {
-											if (used >= MAX_PDF_TEXT_CHARS) break;
+											if (used >= MAX_PDF_TEXT_CHARS) {
+												truncated = true;
+												break;
+											}
 											collected.push(line.text);
 											used += line.text.length + 1;
 										}
+									} catch (err) {
+										if (!(err instanceof RangeError)) throw err;
+										truncated = true;
+										if (!collected.length) {
+											const { items } = await pdfPage.getTextContent();
+											let fallback = '';
+											for (const item of items) {
+												if (!('str' in item) || !item.str.trim()) continue;
+												fallback += (fallback ? ' ' : '') + item.str.trim();
+												if (fallback.length >= MAX_PDF_TEXT_CHARS) break;
+											}
+											if (fallback) collected.push(fallback.slice(0, MAX_PDF_TEXT_CHARS));
+										}
+										break;
 									} finally {
 										pdfPage.cleanup();
 									}
-									if (used >= MAX_PDF_TEXT_CHARS) break;
+									if (used >= MAX_PDF_TEXT_CHARS) {
+										if (pageNumber < doc.numPages) truncated = true;
+										break;
+									}
 								}
 								return collected.join('\n').slice(0, MAX_PDF_TEXT_CHARS).trim();
 							},
@@ -381,6 +468,10 @@
 							attachError =
 								'Die PDF enthält keinen lesbaren Text. Hänge sie stattdessen als Foto an.';
 							continue;
+						}
+						if (truncated) {
+							attachNote = 'Der PDF-Text wurde auf 12.000 Zeichen gekürzt.';
+							announce(attachNote);
 						}
 						attachments.push({
 							id: newThreadId(),
@@ -409,16 +500,19 @@
 				try {
 					const { renderImageToCanvas } = await import('#lib/pdf-reader.ts');
 					const canvas = await renderImageToCanvas(file, { maxSide: 1600 });
-					let mimeType: ImageMimeType =
+					const requestedMime: ImageMimeType =
 						file.type === 'image/png' || file.type === 'image/webp' ? file.type : 'image/jpeg';
-					let dataUrl = canvas.toDataURL(mimeType, 0.84);
-					if (mimeType === 'image/png' && dataUrl.length > 1_400_000) {
-						mimeType = 'image/jpeg';
-						dataUrl = canvas.toDataURL(mimeType, 0.82);
+					let dataUrl = canvas.toDataURL(requestedMime, 0.84);
+					let parsed = parseDataUrl(dataUrl);
+					if (!parsed) throw new Error('Invalid image encoding');
+					if (parsed.mimeType === 'image/png' && dataUrl.length > 1_400_000) {
+						dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+						parsed = parseDataUrl(dataUrl);
+						if (!parsed) throw new Error('Invalid JPEG fallback');
 					}
-					const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+					const { mimeType, base64 } = parsed;
 					if (imageBase64Total(attachments) + base64.length > MAX_IMAGE_BASE64_TOTAL) {
-						attachError = 'Die angehängten Bilder sind zusammen zu groß (max. 3 MB).';
+						attachError = 'Die angehängten Bilder sind zusammen zu groß (max. 2 MB).';
 						continue;
 					}
 					attachments.push({
@@ -443,6 +537,7 @@
 	function removeAttachment(attachmentId: string) {
 		attachments = attachments.filter((item) => item.id !== attachmentId);
 		attachError = '';
+		if (!attachments.some((item) => item.kind === 'pdf')) attachNote = '';
 	}
 
 	function onFilePick(event: Event) {
@@ -485,6 +580,15 @@
 		if (event.dataTransfer?.files?.length) void addFiles(event.dataTransfer.files);
 	}
 
+	function speechErrorMessage(code: string | undefined): string {
+		if (code === 'not-allowed' || code === 'service-not-allowed')
+			return 'Mikrofonzugriff wurde nicht erlaubt.';
+		if (code === 'audio-capture') return 'Kein Mikrofon gefunden.';
+		if (code === 'no-speech') return 'Keine Sprache erkannt. Bitte versuch es noch einmal.';
+		if (code === 'network') return 'Die Spracherkennung ist gerade nicht erreichbar.';
+		return 'Die Spracheingabe konnte nicht gestartet werden.';
+	}
+
 	function stopDictation() {
 		if (recognition) {
 			try {
@@ -504,14 +608,18 @@
 		}
 		const Ctor = getSpeechCtor();
 		if (!Ctor) return;
+		speechError = '';
 		const instance = new Ctor();
 		instance.lang = 'de-DE';
 		instance.continuous = false;
 		instance.interimResults = false;
 		instance.onresult = (event) => {
 			const parts: string[] = [];
-			for (let i = 0; i < event.results.length; i++) {
-				const transcript = event.results[i][0]?.transcript?.trim();
+			const start = event.resultIndex ?? 0;
+			for (let i = start; i < event.results.length; i++) {
+				const result = event.results[i];
+				if (!result?.isFinal) continue;
+				const transcript = result[0]?.transcript?.trim();
 				if (transcript) parts.push(transcript);
 			}
 			if (parts.length) {
@@ -519,7 +627,11 @@
 				draft = (draft ? `${draft.trimEnd()} ${joined}` : joined).slice(0, QUESTION_MAX);
 			}
 		};
-		instance.onerror = () => {
+		instance.onerror = (event) => {
+			if (event.error !== 'aborted') {
+				speechError = speechErrorMessage(event.error);
+				announce(speechError);
+			}
 			stopDictation();
 		};
 		instance.onend = () => {
@@ -531,6 +643,8 @@
 		try {
 			instance.start();
 		} catch {
+			speechError = speechErrorMessage(undefined);
+			announce(speechError);
 			stopDictation();
 		}
 	}
@@ -539,9 +653,20 @@
 		const raw = list?.length ? list : single ? [single] : [];
 		if (!raw.length) return {};
 		const wrapped: Pending[] = raw.map((item) => ({ ...item, state: 'open' as const }));
+		if (wrapped.length > 1) {
+			const nextUnchecked = { ...uncheckedIds };
+			for (const item of wrapped) {
+				if (item.destructive) nextUnchecked[item.id] = true;
+			}
+			uncheckedIds = nextUnchecked;
+		}
 		return wrapped.length === 1
 			? { pending: wrapped[0] }
 			: { pending: wrapped[0], pendingActions: wrapped };
+	}
+
+	function stopAnswer() {
+		requestAbort?.abort();
 	}
 
 	async function ask(question: string) {
@@ -564,10 +689,16 @@
 		draft = '';
 		attachments = [];
 		attachError = '';
+		attachNote = '';
+		speechError = '';
 		sending = true;
 		liveStatus = 'Denke nach …';
+		announce(liveStatus);
+		const controller = new AbortController();
+		requestAbort = controller;
 		void scrollDown();
 		let streamingIndex = -1;
+		let gotTerminalEvent = false;
 		try {
 			const headers: Record<string, string> = {
 				'content-type': 'application/json',
@@ -577,6 +708,7 @@
 			const response = await fetch('/assistent', {
 				method: 'POST',
 				headers,
+				signal: controller.signal,
 				body: JSON.stringify({
 					messages: conversation(messages, sentAttachments.length ? sentAttachments : undefined),
 					context: currentPageContext()
@@ -587,7 +719,6 @@
 				const reader = response.body.getReader();
 				const decoder = new TextDecoder();
 				let buffer = '';
-				let gotTerminalEvent = false;
 				const handleFrame = (frame: { event: string; data: unknown }) => {
 					const data = (frame.data ?? {}) as {
 						label?: string;
@@ -602,6 +733,7 @@
 					};
 					if (frame.event === 'status' && typeof data.label === 'string') {
 						liveStatus = data.label;
+						announce(data.label);
 					} else if (frame.event === 'delta' && typeof data.text === 'string') {
 						if (streamingIndex === -1) {
 							streamingIndex = messages.length;
@@ -626,6 +758,7 @@
 							Object.assign(messages[streamingIndex], proposalFields);
 						}
 						if (typeof data.used === 'number' && status) status.used = data.used;
+						announce('Neue Antwort erhalten.');
 					} else if (frame.event === 'error') {
 						gotTerminalEvent = true;
 						if (streamingIndex !== -1) {
@@ -637,11 +770,10 @@
 							status.consentNeeded = true;
 							void load();
 						}
-						messages.push({
-							role: 'assistant',
-							content: data.error ?? 'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
-							error: true
-						});
+						const errorText =
+							data.error ?? 'Das hat nicht geklappt. Bitte versuch es später noch einmal.';
+						messages.push({ role: 'assistant', content: errorText, error: true });
+						announce(errorText);
 					}
 				};
 				for (;;) {
@@ -657,12 +789,14 @@
 					for (const frame of parseSseEvents(`${buffer}\n\n`).events) handleFrame(frame);
 				}
 				if (!gotTerminalEvent) {
+					if (streamingIndex !== -1) {
+						messages.splice(streamingIndex, 1);
+						streamingIndex = -1;
+					}
 					messages[questionIndex].failed = true;
-					messages.push({
-						role: 'assistant',
-						content: 'Die Antwort wurde unterbrochen. Bitte versuch es noch einmal.',
-						error: true
-					});
+					const note = 'Die Antwort wurde unterbrochen. Bitte versuch es noch einmal.';
+					messages.push({ role: 'assistant', content: note, error: true });
+					announce(note);
 				}
 			} else {
 				const body = (await response.json().catch(() => ({}))) as {
@@ -676,6 +810,7 @@
 					pendingActions?: PendingAction[];
 				};
 				if (response.ok && body.answer) {
+					gotTerminalEvent = true;
 					messages.push({
 						role: 'assistant',
 						content: body.answer,
@@ -683,37 +818,44 @@
 						...applyProposalList(body.pendingActions, body.pending)
 					});
 					if (typeof body.used === 'number') status.used = body.used;
+					announce('Neue Antwort erhalten.');
 				} else {
 					messages[questionIndex].failed = true;
 					if (body.consentNeeded) {
 						status.consentNeeded = true;
 						void load();
 					}
-					messages.push({
-						role: 'assistant',
-						content:
-							body.error ??
-							body.message ??
-							'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
-						error: true
-					});
+					const errorText =
+						body.error ??
+						body.message ??
+						'Das hat nicht geklappt. Bitte versuch es später noch einmal.';
+					messages.push({ role: 'assistant', content: errorText, error: true });
+					announce(errorText);
 				}
 			}
-		} catch {
+		} catch (error) {
 			if (streamingIndex !== -1) messages.splice(streamingIndex, 1);
 			messages[questionIndex].failed = true;
-			messages.push({
-				role: 'assistant',
-				content: 'Keine Verbindung. Bitte versuch es später noch einmal.',
-				error: true
-			});
+			const aborted = error instanceof DOMException && error.name === 'AbortError';
+			const textOut = aborted
+				? 'Anfrage abgebrochen.'
+				: 'Keine Verbindung. Bitte versuch es später noch einmal.';
+			messages.push({ role: 'assistant', content: textOut, error: !aborted });
+			announce(textOut);
 		} finally {
+			if (requestAbort === controller) requestAbort = undefined;
 			sending = false;
 			liveStatus = '';
 			persistCurrentThread();
 			void scrollToAnswer();
 			await tick();
-			input?.focus();
+			if (
+				open &&
+				typeof document !== 'undefined' &&
+				(document.activeElement === document.body || panel?.contains(document.activeElement))
+			) {
+				input?.focus();
+			}
 		}
 	}
 
@@ -724,10 +866,10 @@
 		try {
 			const response = await fetch('/assistent/aktion', {
 				method: 'POST',
-				headers: { 'content-type': 'application/json' },
+				headers: { 'content-type': 'application/json', accept: 'application/json' },
 				body: JSON.stringify({ id: pending.id, confirm })
 			});
-			const body = (await response.json()) as {
+			const body = (await response.json().catch(() => ({}))) as {
 				ok?: boolean;
 				result?: string;
 				error?: string;
@@ -771,10 +913,10 @@
 		try {
 			const response = await fetch('/assistent/aktion', {
 				method: 'POST',
-				headers: { 'content-type': 'application/json' },
+				headers: { 'content-type': 'application/json', accept: 'application/json' },
 				body: JSON.stringify({ actions: payload })
 			});
-			const body = (await response.json()) as {
+			const body = (await response.json().catch(() => ({}))) as {
 				ok?: boolean;
 				error?: string;
 				message?: string;
@@ -794,9 +936,13 @@
 				const item = openActions.find((candidate) => candidate.id === entry.id);
 				if (!item) continue;
 				const outcome = byId.get(entry.id);
-				if (!outcome || !outcome.ok) {
+				if (!outcome) {
+					item.state = 'open';
+					continue;
+				}
+				if (!outcome.ok) {
 					item.state = 'failed';
-					item.note = outcome?.error ?? 'Das hat nicht geklappt.';
+					item.note = outcome.error ?? 'Das hat nicht geklappt.';
 				} else if (entry.confirm) {
 					item.state = 'done';
 					item.result = actionResult(item.tool, outcome.result, location.origin);
@@ -833,6 +979,17 @@
 		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
 			void ask(draft);
+		}
+	}
+
+	function onComposerFocus() {
+		if (
+			historyOpen &&
+			typeof matchMedia !== 'undefined' &&
+			matchMedia('(max-width: 40rem), (width < 60rem) and (pointer: coarse)').matches
+		) {
+			historyOpen = false;
+			confirmClearHistory = false;
 		}
 	}
 
@@ -885,21 +1042,38 @@
 		}
 	}
 
+	function planSubmitLabel(actions: Pending[]): string {
+		const openSteps = actions.filter((item) => item.state === 'open');
+		const selected = openSteps.filter((item) => !uncheckedIds[item.id]).length;
+		const discard = openSteps.length - selected;
+		if (selected === 0) return 'Ausgewählte ausführen';
+		return discard === 0 ? `${selected} ausführen` : `${selected} ausführen, ${discard} verwerfen`;
+	}
+
 	function restart() {
 		if (sending || hasRunningAction) return;
 		messages = [];
 		activeThreadId = newThreadId();
 		attachments = [];
 		attachError = '';
+		attachNote = '';
+		speechError = '';
 		uncheckedIds = {};
 		historyOpen = false;
+		confirmClearHistory = false;
 		void tick().then(() => input?.focus());
 	}
 </script>
 
 <svelte:window
 	onkeydown={(event) => {
-		if (open && event.key === 'Escape' && !document.querySelector('dialog[open]')) hide();
+		if (!open || event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+		if (historyOpen) {
+			historyOpen = false;
+			confirmClearHistory = false;
+			return;
+		}
+		hide();
 	}}
 />
 
@@ -931,7 +1105,10 @@
 							aria-expanded={historyOpen}
 							title="Chat-Verlauf"
 							disabled={sending || hasRunningAction}
-							onclick={() => (historyOpen = !historyOpen)}><Icon name="history" size={18} /></button
+							onclick={() => {
+								historyOpen = !historyOpen;
+								if (!historyOpen) confirmClearHistory = false;
+							}}><Icon name="history" size={18} /></button
 						>
 					{/if}
 					{#if messages.length}
@@ -970,7 +1147,7 @@
 					</p>
 					<p class="proposal-title">{pending.title}</p>
 					<dl>
-						{#each fields(pending) as [label, value] (label)}
+						{#each fieldEntries(pending) as [key, label, value] (key)}
 							<dt>{label}</dt>
 							<dd>{value}</dd>
 						{/each}
@@ -1042,10 +1219,10 @@
 										<span class="proposal-title">{step.title}</span>
 									</span>
 								</label>
-								<details class="plan-details">
+								<details class="plan-details" open>
 									<summary>Details</summary>
 									<dl>
-										{#each fields(step) as [label, value] (label)}
+										{#each fieldEntries(step) as [key, label, value] (key)}
 											<dt>{label}</dt>
 											<dd>{value}</dd>
 										{/each}
@@ -1073,7 +1250,7 @@
 								disabled={actions.some((item) => item.state === 'running') ||
 									actions.filter((item) => item.state === 'open' && !uncheckedIds[item.id])
 										.length === 0}
-								onclick={() => decideBatch(actions, false)}>Ausgewählte ausführen</button
+								onclick={() => decideBatch(actions, false)}>{planSubmitLabel(actions)}</button
 							>
 							<button
 								type="button"
@@ -1106,7 +1283,8 @@
 					<ul>
 						{#if status.role === 'help'}
 							<li>
-								Daten aus deinem Konto, etwa Mieter, Verträge oder Zahlungen, gehen nicht mit.
+								Daten aus deinem Konto, etwa Mieter, Verträge oder Zahlungen, gehen nicht mit. Nur
+								der Pfad der aktuellen Seite (ohne IDs, Titel oder geheime Links) wird mitgesandt.
 							</li>
 							<li>Schreib bitte keine Namen oder anderen persönlichen Angaben in deine Fragen.</li>
 						{:else}
@@ -1127,8 +1305,14 @@
 							Frage an den Anbieter.
 						</li>
 						<li>
-							Verläufe werden nur lokal in deinem Browser gespeichert (nicht auf dem Server).
-							Einmalige Zugangslinks werden dabei ausgelassen.
+							Verläufe werden nur vorübergehend in diesem Browser-Tab gespeichert (<code
+								>sessionStorage</code
+							>, nicht auf dem Server) und beim Abmelden oder Schließen des Tabs gelöscht. Einmalige
+							Zugangslinks werden nicht abgelegt.
+						</li>
+						<li>
+							Nutzt du das Diktieren, kann dein Browser die Tonaufnahme an seinen eigenen Anbieter
+							übermitteln.
 						</li>
 					</ul>
 					{#if status.privacyUrl}
@@ -1153,8 +1337,9 @@
 					</p>
 				</form>
 			{:else}
+				<p class="sr-only" aria-live="polite">{announcement}</p>
 				{#if historyOpen}
-					<div class="thread-drawer" aria-label="Gespeicherte Chats">
+					<section class="thread-drawer" aria-label="Gespeicherte Chats">
 						<div class="thread-list">
 							{#each threads as thread (thread.id)}
 								<button
@@ -1167,14 +1352,32 @@
 								</button>
 							{/each}
 						</div>
-						<button type="button" class="secondary small thread-clear" onclick={clearHistory}>
-							<Icon name="trash" size={14} />Verlauf löschen
-						</button>
-					</div>
+						{#if confirmClearHistory}
+							<div class="thread-confirm">
+								<span class="muted">Alle gespeicherten Chats löschen?</span>
+								<button type="button" class="secondary small danger-button" onclick={clearHistory}
+									>Wirklich löschen</button
+								>
+								<button
+									type="button"
+									class="secondary small"
+									onclick={() => (confirmClearHistory = false)}>Abbrechen</button
+								>
+							</div>
+						{:else}
+							<button
+								type="button"
+								class="secondary small thread-clear"
+								onclick={() => (confirmClearHistory = true)}
+							>
+								<Icon name="trash" size={14} />Verlauf löschen
+							</button>
+						{/if}
+					</section>
 				{/if}
 				<!-- Links in answers are real links; a click on one to a page of the app is taken over. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-				<div class="body log" bind:this={log} aria-live="polite" onclick={openAppLink}>
+				<div class="body log" bind:this={log} onclick={openAppLink}>
 					{#if messages.length === 0}
 						<div class="welcome">
 							<p>
@@ -1211,7 +1414,7 @@
 							{#if message.role === 'user'}
 								{#if message.attachmentNames?.length}
 									<p class="user-attachments">
-										{#each message.attachmentNames as name (name)}
+										{#each message.attachmentNames as name, idx (idx)}
 											<span class="att-badge"><Icon name="paperclip" size={12} />{name}</span>
 										{/each}
 									</p>
@@ -1240,8 +1443,11 @@
 						</div>
 					{/if}
 				</div>
-				{#if attachments.length || attachError}
+				{#if readingAttachment || attachments.length || attachError || attachNote || speechError}
 					<div class="attachment-bar">
+						{#if readingAttachment}
+							<p class="muted attach-note" role="status">Datei wird gelesen …</p>
+						{/if}
 						{#each attachments as item (item.id)}
 							<span class="attachment-chip">
 								{#if item.previewUrl}
@@ -1259,7 +1465,9 @@
 								>
 							</span>
 						{/each}
+						{#if attachNote}<p class="muted attach-note" role="status">{attachNote}</p>{/if}
 						{#if attachError}<p class="error attach-error" role="alert">{attachError}</p>{/if}
+						{#if speechError}<p class="error attach-error" role="alert">{speechError}</p>{/if}
 					</div>
 				{/if}
 				<form class="composer" onsubmit={submit}>
@@ -1284,6 +1492,7 @@
 						bind:value={draft}
 						onkeydown={keydown}
 						onpaste={onPaste}
+						onfocus={onComposerFocus}
 						rows="1"
 						maxlength={QUESTION_MAX}
 						placeholder={readingAttachment ? 'Datei wird gelesen …' : 'Deine Frage …'}
@@ -1293,20 +1502,30 @@
 							type="button"
 							class={['tool-button', { listening }]}
 							aria-pressed={listening}
-							aria-label={listening ? 'Spracheingabe stoppen' : 'Spracheingabe starten'}
-							title={listening ? 'Spracheingabe stoppen' : 'Spracheingabe starten'}
+							aria-label="Diktieren"
+							title="Diktieren (der Browser kann Audio an seinen Anbieter senden)"
 							disabled={sending}
 							onclick={toggleDictation}><Icon name="mic" size={18} /></button
 						>
 					{/if}
-					<button
-						type="submit"
-						class="send"
-						aria-label="Senden"
-						title="Senden"
-						disabled={sending || readingAttachment || (!draft.trim() && !attachments.length)}
-						><Icon name="send" size={18} /></button
-					>
+					{#if sending}
+						<button
+							type="button"
+							class="secondary send"
+							aria-label="Antwort stoppen"
+							title="Antwort stoppen"
+							onclick={stopAnswer}><Icon name="stop" size={18} /></button
+						>
+					{:else}
+						<button
+							type="submit"
+							class="send"
+							aria-label="Senden"
+							title="Senden"
+							disabled={readingAttachment || (!draft.trim() && !attachments.length)}
+							><Icon name="send" size={18} /></button
+						>
+					{/if}
 				</form>
 				<p class="foot muted">
 					{#if remaining !== null}
@@ -1496,6 +1715,19 @@
 		align-self: flex-start;
 		align-items: center;
 		gap: 0.35rem;
+	}
+
+	.thread-confirm {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.35rem 0.5rem;
+		font-size: var(--text-xs);
+	}
+
+	.danger-button {
+		border-color: var(--color-danger-border);
+		color: var(--color-danger);
 	}
 
 	.body {
@@ -1907,9 +2139,11 @@
 
 	.chip-remove {
 		display: grid;
+		align-self: center;
 		place-items: center;
 		width: 1.15rem;
 		height: 1.15rem;
+		min-height: 0;
 		padding: 0;
 		border: 0;
 		border-radius: 999px;
@@ -1923,6 +2157,7 @@
 		color: var(--color-text);
 	}
 
+	.attach-note,
 	.attach-error {
 		width: 100%;
 		margin: 0;
@@ -1954,8 +2189,10 @@
 		display: grid;
 		flex: none;
 		place-items: center;
-		width: 2.35rem;
+		width: 2.5rem;
 		height: 2.5rem;
+		min-height: 2.5rem;
+		aspect-ratio: 1;
 		padding: 0;
 		border: 1px solid transparent;
 		border-radius: 999px;
@@ -1986,6 +2223,8 @@
 		place-items: center;
 		width: 2.5rem;
 		height: 2.5rem;
+		min-height: 2.5rem;
+		aspect-ratio: 1;
 		padding: 0;
 		border-radius: 999px;
 	}
@@ -2025,8 +2264,11 @@
 		}
 		.tool-button,
 		.send {
+			flex: none;
 			width: var(--touch-target);
 			height: var(--touch-target);
+			min-height: var(--touch-target);
+			aspect-ratio: 1;
 		}
 	}
 

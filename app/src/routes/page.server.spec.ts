@@ -744,6 +744,8 @@ describe('layout', () => {
 	it('passes the user and no billing notice while billing is off', async () => {
 		expect(await run(loadLayout)).toEqual({
 			data: {
+				accountId: 'a',
+				userId: 'user-a',
 				email: 'a@example.org',
 				name: null,
 				role: 'owner',

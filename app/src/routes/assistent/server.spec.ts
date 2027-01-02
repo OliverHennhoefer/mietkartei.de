@@ -284,6 +284,7 @@ describe('/assistent', () => {
 			return {
 				status: response.status,
 				contentType: response.headers.get('content-type'),
+				cacheControl: response.headers.get('cache-control'),
 				text: await response.text()
 			};
 		};
@@ -292,6 +293,7 @@ describe('/assistent', () => {
 		const unconsented = await streamPost(ask);
 		expect(unconsented.status).toBe(200);
 		expect(unconsented.contentType).toContain('text/event-stream');
+		expect(unconsented.cacheControl).toBe('private, no-store, no-transform');
 		expect(unconsented.text).toContain('event: error');
 		expect(unconsented.text).toContain('"consentNeeded":true');
 
@@ -301,8 +303,9 @@ describe('/assistent', () => {
 			context: { path: '/bank/import', title: 'Bankimport – mietkartei' }
 		});
 		expect(okStream.status).toBe(200);
+		expect(okStream.cacheControl).toBe('private, no-store, no-transform');
 		expect(okStream.text).toContain('event: status');
-		expect(okStream.text).toContain('event: delta');
+		expect(okStream.text).not.toContain('event: delta');
 		expect(okStream.text).toContain('event: done');
 		expect(okStream.text).toContain('Unter **Bank**');
 

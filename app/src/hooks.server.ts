@@ -77,9 +77,10 @@ const authPrefixes = [
  * one house), and reporting readings or booking slots must not lock the landlord out of signing
  * in, nor the other way round.
  */
-function limitBucket(pathname: string): 'auth' | 'portal' | 'appointment' | null {
+function limitBucket(pathname: string): 'auth' | 'portal' | 'appointment' | 'assistant' | null {
 	if (pathname.startsWith('/mieterportal/')) return 'portal';
 	if (pathname.startsWith('/termin/')) return 'appointment';
+	if (pathname === '/assistent' || pathname === '/assistent/aktion') return 'assistant';
 	return isAuthPath(pathname) ? 'auth' : null;
 }
 
@@ -173,7 +174,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const bucket = event.request.method === 'POST' ? limitBucket(event.url.pathname) : null;
 	if (bucket) {
 		const limiter = await getAuthLimiter();
-		if (!(await limiter.limit(`${bucket}:${event.getClientAddress()}`))) {
+		const key =
+			bucket === 'assistant' && event.locals.user
+				? `assistant:${event.locals.user.accountId}:${event.locals.user.id}`
+				: `${bucket}:${event.getClientAddress()}`;
+		if (!(await limiter.limit(key))) {
 			error(429, 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.');
 		}
 	}

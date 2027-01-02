@@ -287,6 +287,25 @@ describe('handle', () => {
 		);
 	});
 
+	it('limits assistant posts per account and user apart from sign-in forms', async () => {
+		const { token } = await createSession(db, 'user-a');
+		const cookies = new Map([['session', token]]);
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const path = attempt % 2 === 0 ? '/assistent' : '/assistent/aktion';
+			const { resolved } = await send(path, { method: 'POST', cookies, clientAddress: '10.0.0.5' });
+			expect(resolved).toBe(true);
+		}
+		const limited = await send('/assistent', {
+			method: 'POST',
+			cookies,
+			clientAddress: '10.0.0.5'
+		});
+		expect(limited.result).toMatchObject({ error: 429 });
+		expect((await send('/anmelden', { method: 'POST', clientAddress: '10.0.0.5' })).resolved).toBe(
+			true
+		);
+	});
+
 	it('refuses writes of an account whose trial ended without a subscription', async () => {
 		Object.assign(env, { BILLING_REQUIRED: true, STRIPE_SECRET_KEY: 'sk', STRIPE_PRICE_ID: 'p' });
 		await db

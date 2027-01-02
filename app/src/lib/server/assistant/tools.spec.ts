@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { operations, permits } from '../api/operations';
 import type { Database } from '../db';
 import { assistantActions, contraAccounts, tasks } from '../db/schema';
@@ -578,25 +578,62 @@ describe('chat tools', () => {
 		).toMatchObject({ ok: false, status: 404 });
 	});
 
-	it('executes and discards action plan batches sequentially and reports status labels', async () => {
+	it('executes and discards action plan batches sequentially, stops after failure, and reports status labels', async () => {
 		const writer = chatCaller(ownerA, 'write');
 		const first = (await propose(ownerA, 'Eins')).pending!;
 		const second = (await propose(ownerA, 'Zwei')).pending!;
+		const third = (await propose(ownerA, 'Drei')).pending!;
+		expect(typeof first.expiresAt).toBe('number');
 		const batch = await decideActions(
 			db,
 			writer,
 			[
 				{ id: first.id, confirm: true },
 				{ id: second.id, confirm: false },
-				{ id: 'missing-id', confirm: true }
+				{ id: 'missing-id', confirm: true },
+				{ id: third.id, confirm: true }
 			],
 			origin
 		);
 		expect(batch.ok).toBe(true);
+		expect(batch.results).toHaveLength(3);
 		expect(batch.results[0]).toMatchObject({ id: first.id, ok: true });
 		expect(batch.results[1]).toEqual({ id: second.id, ok: true });
 		expect(batch.results[2]).toMatchObject({ id: 'missing-id', ok: false, status: 404 });
+		// Remaining confirmed step stays open/retryable in assistantActions.
 		expect(await db.select().from(tasks)).toMatchObject([{ title: 'Eins' }]);
+		expect(await db.select().from(assistantActions)).toMatchObject([{ id: third.id }]);
+
+		// Unexpected error on a confirmed step is caught per item, logged, and stops later steps.
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const fourth = (await propose(ownerA, 'Vier')).pending!;
+		const brokenDb = new Proxy(db, {
+			get(target, prop) {
+				if (prop === 'delete') {
+					return () => {
+						throw new Error('boom');
+					};
+				}
+				return Reflect.get(target, prop, target);
+			}
+		});
+		const failedBatch = await decideActions(
+			brokenDb as Database,
+			writer,
+			[
+				{ id: third.id, confirm: true },
+				{ id: fourth.id, confirm: true }
+			],
+			origin
+		);
+		expect(failedBatch.results).toEqual([
+			{
+				id: third.id,
+				ok: false,
+				status: 500,
+				error: 'Die Änderung konnte nicht ausgeführt werden.'
+			}
+		]);
 
 		expect(toolStatusLabel('list_balances')).toBe('Prüfe Mietkonten …');
 		expect(toolStatusLabel('search_tools')).toBe('Suche passendes Werkzeug …');

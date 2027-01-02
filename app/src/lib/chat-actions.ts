@@ -11,6 +11,7 @@ export const MAX_IMAGE_ATTACHMENTS = 2;
 export const MAX_IMAGE_BASE64_TOTAL = 3 * 1024 * 1024;
 export const MAX_PDF_ATTACHMENTS = 2;
 export const MAX_PDF_TEXT_CHARS = 12_000;
+export const MAX_RAW_INPUT_BYTES = 15 * 1024 * 1024;
 
 export type ImageAttachment = {
 	kind: 'image';
@@ -55,6 +56,7 @@ export type ChatThread = {
 export const MAX_STORED_THREADS = 10;
 export const MAX_STORAGE_BYTES = 250 * 1024;
 const MAX_THREAD_MESSAGES = 60;
+const STORAGE_PREFIX = 'mietkartei:assistant:';
 const SECRET_LINK_PATTERN = /\/(?:mieterportal|selbstauskunft|besichtigung)\/[\w-]{43}/;
 
 /** Returns every proposed action attached to an assistant message, handling single and batch shapes. */
@@ -111,9 +113,9 @@ export function parseSseEvents(buffer: string): { events: SseFrame[]; rest: stri
 	return { events, rest };
 }
 
-/** localStorage key scoped per account and signed-in user so threads never leak across logins. */
+/** sessionStorage key scoped per account and signed-in user so threads never leak across logins. */
 export function threadStorageKey(accountId: string, userId: string): string {
-	return `mietkartei:assistant:v1:${accountId}:${userId}`;
+	return `${STORAGE_PREFIX}v1:${accountId}:${userId}`;
 }
 
 /** Short German title derived from the first user prompt in a thread. */
@@ -124,25 +126,30 @@ export function deriveThreadTitle(messages: Message[]): string {
 	return text.length > 60 ? `${text.slice(0, 57)}…` : text;
 }
 
-/** Strips one-time secret link results and unfinished running states before saving to localStorage. */
-export function sanitizePendingForStorage(pending: Pending): Pending {
+/** Strips one-time secret link results, expires stale proposals, and clears running states before saving. */
+export function sanitizePendingForStorage(pending: Pending, now = Date.now()): Pending {
 	const isSecretLink =
 		pending.result?.kind === 'link' ||
 		Object.hasOwn(links, pending.tool) ||
 		(pending.result?.text !== undefined && SECRET_LINK_PATTERN.test(pending.result.text));
+	const expiresAt = typeof pending.expiresAt === 'number' ? pending.expiresAt : undefined;
+	const expired = pending.state === 'open' && expiresAt !== undefined && expiresAt <= now;
 	const next: Pending = {
 		id: pending.id,
 		tool: pending.tool,
 		actionLabel: pending.actionLabel,
 		...(pending.destructive ? { destructive: true } : {}),
 		...(pending.warning ? { warning: pending.warning } : {}),
+		...(expiresAt !== undefined ? { expiresAt } : {}),
 		title: pending.title,
 		input: pending.input,
 		...(pending.contraAccountLabels ? { contraAccountLabels: pending.contraAccountLabels } : {}),
-		state: pending.state === 'running' ? 'failed' : pending.state
+		state: pending.state === 'running' || expired ? 'failed' : pending.state
 	};
 	if (pending.state === 'running') {
 		next.note = 'Aktion wurde beim Neuladen unterbrochen.';
+	} else if (expired) {
+		next.note = 'Dieser Vorschlag ist abgelaufen. Bitte frag den Assistenten erneut.';
 	} else if (pending.note) {
 		next.note = pending.note;
 	}
@@ -156,8 +163,8 @@ export function sanitizePendingForStorage(pending: Pending): Pending {
 	return next;
 }
 
-/** Prepares messages for browser-local storage without binary payloads or one-time secret links. */
-export function sanitizeMessagesForStorage(messages: Message[]): Message[] {
+/** Prepares messages for browser-tab storage without binary payloads or one-time secret links. */
+export function sanitizeMessagesForStorage(messages: Message[], now = Date.now()): Message[] {
 	return messages.slice(-MAX_THREAD_MESSAGES).map((message) => {
 		const cleaned: Message = {
 			role: message.role,
@@ -167,9 +174,11 @@ export function sanitizeMessagesForStorage(messages: Message[]): Message[] {
 			...(message.failed ? { failed: true } : {}),
 			...(message.attachmentNames?.length ? { attachmentNames: [...message.attachmentNames] } : {})
 		};
-		if (message.pending) cleaned.pending = sanitizePendingForStorage(message.pending);
+		if (message.pending) cleaned.pending = sanitizePendingForStorage(message.pending, now);
 		if (message.pendingActions?.length) {
-			cleaned.pendingActions = message.pendingActions.map(sanitizePendingForStorage);
+			cleaned.pendingActions = message.pendingActions.map((item) =>
+				sanitizePendingForStorage(item, now)
+			);
 		}
 		return cleaned;
 	});
@@ -181,10 +190,11 @@ function isStoredMessage(value: unknown): value is Message {
 	return (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string';
 }
 
-/** Loads and validates saved threads from localStorage, newest first. */
+/** Loads and validates saved threads from sessionStorage, newest first. */
 export function loadThreads(
 	storage: Pick<Storage, 'getItem'> | undefined,
-	key: string
+	key: string,
+	now = Date.now()
 ): ChatThread[] {
 	if (!storage || !key) return [];
 	try {
@@ -206,7 +216,7 @@ export function loadThreads(
 				id: thread.id,
 				title: thread.title,
 				updatedAt: thread.updatedAt,
-				messages: sanitizeMessagesForStorage(thread.messages.filter(isStoredMessage))
+				messages: sanitizeMessagesForStorage(thread.messages.filter(isStoredMessage), now)
 			}))
 			.filter((thread) => thread.messages.length > 0)
 			.sort((a, b) => b.updatedAt - a.updatedAt)
@@ -217,8 +227,12 @@ export function loadThreads(
 }
 
 /** Inserts or updates a non-empty thread, sorts newest first, and caps total count. */
-export function upsertThread(threads: ChatThread[], thread: ChatThread): ChatThread[] {
-	const cleanMessages = sanitizeMessagesForStorage(thread.messages);
+export function upsertThread(
+	threads: ChatThread[],
+	thread: ChatThread,
+	now = Date.now()
+): ChatThread[] {
+	const cleanMessages = sanitizeMessagesForStorage(thread.messages, now);
 	if (!cleanMessages.length) return threads.filter((item) => item.id !== thread.id);
 	const next: ChatThread = {
 		id: thread.id,
@@ -231,18 +245,29 @@ export function upsertThread(threads: ChatThread[], thread: ChatThread): ChatThr
 		.slice(0, MAX_STORED_THREADS);
 }
 
-/** Saves sanitized threads to localStorage, enforcing thread count and byte-size caps. */
+function isQuotaExceeded(error: unknown): boolean {
+	if (!error || typeof error !== 'object') return false;
+	const err = error as { name?: string; code?: number };
+	return (
+		err.name === 'QuotaExceededError' ||
+		err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+		err.code === 22
+	);
+}
+
+/** Saves sanitized threads to sessionStorage, enforcing count, byte-size, and quota caps by evicting oldest items. */
 export function saveThreads(
 	storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined,
 	key: string,
-	threads: ChatThread[]
+	threads: ChatThread[],
+	now = Date.now()
 ): ChatThread[] {
 	let list = threads
 		.map((thread) => ({
 			id: thread.id,
 			title: thread.title,
 			updatedAt: thread.updatedAt,
-			messages: sanitizeMessagesForStorage(thread.messages)
+			messages: sanitizeMessagesForStorage(thread.messages, now)
 		}))
 		.filter((thread) => thread.messages.length > 0)
 		.sort((a, b) => b.updatedAt - a.updatedAt)
@@ -260,13 +285,30 @@ export function saveThreads(
 		list = encodedSize([single]) <= MAX_STORAGE_BYTES ? [single] : [];
 	}
 	if (!storage || !key) return list;
-	try {
-		if (!list.length) storage.removeItem(key);
-		else storage.setItem(key, JSON.stringify(list));
-	} catch {
-		// Ignore quota or privacy-mode storage failures silently.
+	for (;;) {
+		try {
+			if (!list.length) {
+				storage.removeItem(key);
+				return [];
+			}
+			storage.setItem(key, JSON.stringify(list));
+			return list;
+		} catch (error) {
+			if (!isQuotaExceeded(error)) return list;
+			if (list.length > 1) {
+				list = list.slice(0, -1);
+			} else if (list.length === 1 && list[0].messages.length > 1) {
+				list = [{ ...list[0], messages: list[0].messages.slice(1) }];
+			} else {
+				try {
+					storage.removeItem(key);
+				} catch {
+					// Ignore removal errors when storage is unavailable.
+				}
+				return [];
+			}
+		}
 	}
-	return list;
 }
 
 /** Removes all persisted threads for the given account+user scope. */
@@ -280,6 +322,28 @@ export function deleteStoredThreads(
 	} catch {
 		// Ignore storage access failures.
 	}
+}
+
+function clearPrefixedKeys(storage: Storage | undefined): void {
+	if (!storage) return;
+	try {
+		const keys: string[] = [];
+		for (let i = 0; i < storage.length; i++) {
+			const key = storage.key(i);
+			if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
+		}
+		for (const key of keys) storage.removeItem(key);
+	} catch {
+		// Ignore privacy-mode or unavailable storage failures.
+	}
+}
+
+/** Clears every assistant thread key from sessionStorage and any legacy localStorage entries (used on logout). */
+export function clearAllAssistantStorage(session?: Storage, local?: Storage): void {
+	clearPrefixedKeys(
+		session ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : undefined)
+	);
+	clearPrefixedKeys(local ?? (typeof localStorage !== 'undefined' ? localStorage : undefined));
 }
 
 type ActionResult =
@@ -413,16 +477,22 @@ const fieldLabels: Record<string, string> = {
 	values: 'Werte je Zeile'
 };
 
-/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
-export function fields(pending: PendingAction): [string, string][] {
+/** The fields of a proposed change with stable keys; the requestId of a retry is left out. */
+export function fieldEntries(pending: PendingAction): [string, string, string][] {
 	const agreement =
 		pending.tool === 'record_instalment_agreement' || pending.tool === 'end_instalment_agreement';
 	return Object.entries(pending.input)
 		.filter(([key]) => key !== 'requestId')
 		.map(([key, value]) => [
+			key,
 			key === 'confirmed' && agreement ? 'Vereinbarung bestätigt' : (fieldLabels[key] ?? key),
 			shown(key, value, pending)
 		]);
+}
+
+/** The fields of a proposed change, in German where known; the requestId of a retry is left out. */
+export function fields(pending: PendingAction): [string, string][] {
+	return fieldEntries(pending).map(([, label, value]) => [label, value]);
 }
 
 /** A value of a proposed change as the card shows it: amounts in euros, dates as TT.MM.JJJJ. */

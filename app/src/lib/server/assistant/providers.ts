@@ -91,6 +91,8 @@ export type CompletionRequest = {
 	forbidToolCalls?: boolean;
 	/** The rounds of tools of this answer so far, after `messages`. */
 	steps?: ToolStep[];
+	/** Aborts the provider fetch when the caller disconnects or cancels the request. */
+	signal?: AbortSignal;
 };
 
 export type Completion =
@@ -447,15 +449,21 @@ export function wasTruncated(provider: Provider, body: unknown): boolean {
 /** Sends the conversation to the provider. Errors come back as a German message for the chat. */
 export async function complete(request: CompletionRequest): Promise<Completion> {
 	const http = buildRequest(request);
+	const signal = request.signal
+		? AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)])
+		: AbortSignal.timeout(TIMEOUT_MS);
 	let response: Response;
 	try {
 		response = await fetch(http.url, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', ...http.headers },
 			body: JSON.stringify(http.body),
-			signal: AbortSignal.timeout(TIMEOUT_MS)
+			signal
 		});
 	} catch (error) {
+		if (request.signal?.aborted) {
+			return { ok: false, status: 499, error: 'Anfrage abgebrochen.' };
+		}
 		console.error(`assistant: ${request.provider} unreachable`, error);
 		return { ok: false, status: 502, error: 'Der Assistent ist gerade nicht erreichbar.' };
 	}

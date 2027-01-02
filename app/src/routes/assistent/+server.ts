@@ -3,7 +3,6 @@ import {
 	answer,
 	assistantAvailable,
 	assistantStatus,
-	chunkAnswerText,
 	formatSseEvent,
 	parseConversation,
 	parsePageContext
@@ -38,14 +37,14 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	const type = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
 	if (type !== 'application/json') return json({ error: 'Ungültige Anfrage.' }, { status: 415 });
 	const hasAttachmentsHeader = request.headers.get('x-assistant-attachments') === '1';
-	const rawText = await readLimited(
+	const raw = await readLimited(
 		request,
 		hasAttachmentsHeader ? BODY_WITH_ATTACHMENTS_MAX_BYTES : BODY_MAX_BYTES
 	);
-	if (rawText === null) return json({ error: 'Ungültige Anfrage.' }, { status: 413 });
+	if (raw === null) return json({ error: 'Ungültige Anfrage.' }, { status: 413 });
 	let body: unknown;
 	try {
-		body = JSON.parse(rawText);
+		body = JSON.parse(raw.text);
 	} catch {
 		return json({ error: 'Ungültige Anfrage.' }, { status: 400 });
 	}
@@ -56,7 +55,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	const parsed = parseConversation(messages);
 	if (!parsed.ok) return json({ error: parsed.error }, { status: 400 });
 	const hasAttachments = parsed.messages.some((turn) => turn.attachments?.length);
-	if (!hasAttachments && new TextEncoder().encode(rawText).byteLength > BODY_MAX_BYTES) {
+	if (!hasAttachments && raw.bytes > BODY_MAX_BYTES) {
 		return json({ error: 'Ungültige Anfrage.' }, { status: 413 });
 	}
 	const context = parsePageContext(rawContext);
@@ -64,7 +63,8 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 	if (!wantsStream) {
 		const result = await answer(locals.db, user, parsed.messages, {
 			origin: url.origin,
-			context
+			context,
+			signal: request.signal
 		});
 		if (!result.ok)
 			return json(
@@ -74,19 +74,27 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 		return json(result);
 	}
 	const encoder = new TextEncoder();
+	const streamAbort = new AbortController();
+	const signal = AbortSignal.any([request.signal, streamAbort.signal]);
 	let closed = false;
 	const stream = new ReadableStream<Uint8Array>({
 		async start(controller) {
 			const emit = (event: string, data: unknown) => {
 				if (closed) return;
-				controller.enqueue(encoder.encode(formatSseEvent(event, data)));
+				try {
+					controller.enqueue(encoder.encode(formatSseEvent(event, data)));
+				} catch {
+					closed = true;
+				}
 			};
 			try {
 				const result = await answer(locals.db, user, parsed.messages, {
 					origin: url.origin,
 					context,
+					signal,
 					onStatus: (label) => emit('status', { label })
 				});
+				if (signal.aborted) return;
 				if (!result.ok) {
 					emit('error', {
 						error: result.error,
@@ -94,12 +102,10 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 						...(result.consentNeeded ? { consentNeeded: result.consentNeeded } : {})
 					});
 				} else {
-					for (const text of chunkAnswerText(result.answer)) {
-						emit('delta', { text });
-					}
 					emit('done', result);
 				}
 			} catch (err) {
+				if (signal.aborted) return;
 				console.error('assistant: stream failed', err);
 				emit('error', {
 					error: 'Das hat nicht geklappt. Bitte versuch es später noch einmal.',
@@ -108,18 +114,23 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 			} finally {
 				if (!closed) {
 					closed = true;
-					controller.close();
+					try {
+						controller.close();
+					} catch {
+						// Stream was already cancelled or closed by the client.
+					}
 				}
 			}
 		},
 		cancel() {
 			closed = true;
+			streamAbort.abort();
 		}
 	});
 	return new Response(stream, {
 		headers: {
 			'content-type': 'text/event-stream; charset=utf-8',
-			'cache-control': 'no-store',
+			'cache-control': 'private, no-store, no-transform',
 			'x-accel-buffering': 'no'
 		}
 	});

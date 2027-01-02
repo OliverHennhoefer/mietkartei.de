@@ -462,4 +462,22 @@ describe('providers', () => {
 			contents: [{ role: 'user', parts: [{ text: expect.stringContaining('Wichtiger Text') }] }]
 		});
 	});
+
+	it('returns status 499 without logging when the caller aborts the request', async () => {
+		const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const controller = new AbortController();
+		controller.abort();
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				throw new DOMException('Aborted', 'AbortError');
+			})
+		);
+		expect(await complete({ ...base, provider: 'anthropic', signal: controller.signal })).toEqual({
+			ok: false,
+			status: 499,
+			error: 'Anfrage abgebrochen.'
+		});
+		expect(errorLog).not.toHaveBeenCalled();
+	});
 });

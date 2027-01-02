@@ -392,6 +392,8 @@ export type PendingAction = {
 	input: Record<string, unknown>;
 	/** Account numbers and names for the confirmation card only. */
 	contraAccountLabels?: Record<string, string>;
+	/** Unix timestamp (ms) after which the proposal expires on the server. */
+	expiresAt?: number;
 };
 
 export type ToolOutcome = { output: string; isError?: boolean; pending?: PendingAction };
@@ -525,7 +527,8 @@ export async function runChatTool(
 						? call.input.summary.trim().slice(0, 200)
 						: title(operation.description),
 				input: validated,
-				contraAccountLabels
+				contraAccountLabels,
+				expiresAt: Date.now() + ACTION_LIFETIME_MS
 			}
 		};
 	}
@@ -654,15 +657,27 @@ export async function decideActions(
 ): Promise<{ ok: true; results: BatchActionResult[] }> {
 	const results: BatchActionResult[] = [];
 	for (const item of actions) {
-		const outcome = await decideAction(db, caller, item.id, item.confirm, origin);
-		if (outcome.ok) {
+		try {
+			const outcome = await decideAction(db, caller, item.id, item.confirm, origin);
+			if (outcome.ok) {
+				results.push({
+					id: item.id,
+					ok: true,
+					...(outcome.result !== undefined ? { result: outcome.result } : {})
+				});
+			} else {
+				results.push({ id: item.id, ok: false, status: outcome.status, error: outcome.error });
+				if (item.confirm) break;
+			}
+		} catch (error) {
+			console.error('assistant batch action failed', item.id, error);
 			results.push({
 				id: item.id,
-				ok: true,
-				...(outcome.result !== undefined ? { result: outcome.result } : {})
+				ok: false,
+				status: 500,
+				error: 'Die Änderung konnte nicht ausgeführt werden.'
 			});
-		} else {
-			results.push({ id: item.id, ok: false, status: outcome.status, error: outcome.error });
+			if (item.confirm) break;
 		}
 	}
 	return { ok: true, results };
