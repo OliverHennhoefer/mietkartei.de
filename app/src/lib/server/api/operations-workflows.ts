@@ -42,6 +42,7 @@ import { heatingFields, unitAmountsField, validateHeatingFigures } from './cost-
 import { cents, date, flag, id, ids, integer, number, oneOf, text, yesNo } from './fields';
 import type { ApiContext, Operation } from './operations';
 import {
+	centsText,
 	commandOperation,
 	pageOperation,
 	paramsFrom,
@@ -964,12 +965,15 @@ const providerFields: Record<string, ActionField> = {
 const everydayOperations: Operation[] = [
 	pageOperation({
 		name: 'update_expense',
-		description: `Changes an expense (Ausgabe). One booked from the bank is changed there. ${KEEP}`,
+		description: `Changes an expense (Ausgabe) or refund (Erstattung). One booked from the bank is changed there. ${KEEP}`,
 		path: '/expenses/{id}',
 		fields: {
 			id: id('expense'),
 			date: date('The day it was paid.'),
-			amount: cents('Gross amount, as paid.', 1),
+			amount: {
+				...cents('Gross amount; positive = paid out, negative = refund.', -100_000_000_00),
+				skip: true
+			},
 			category: oneOf(expenseCategories, 'The category.'),
 			...scopeFields,
 			description: text('What it was.'),
@@ -983,7 +987,17 @@ const everydayOperations: Operation[] = [
 			(await listExpenses(db, caller.user.accountId, { id: String(input.id) }))[0],
 		keep: ['propertyId', 'unitId'],
 		exclusive: ['propertyId', 'unitId'],
-		extraForm: expenseScope
+		extraForm: (values) => {
+			const rawAmount = Number(values.amount);
+			if (rawAmount === 0) {
+				throw new ApiError(400, 'invalid_input', 'Amount must not be zero.');
+			}
+			return {
+				...expenseScope(values),
+				amount: centsText(Math.abs(rawAmount)),
+				...(rawAmount < 0 ? { refund: 'on' } : {})
+			};
+		}
 	}),
 	pageOperation({
 		name: 'delete_expense',

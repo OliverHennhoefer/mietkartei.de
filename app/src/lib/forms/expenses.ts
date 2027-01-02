@@ -37,13 +37,14 @@ export type ExpenseAssignmentInput = {
 
 export type ExpenseInput = ExpenseAssignmentInput & {
 	date: string;
-	/** Cents paid out, always positive for a manual expense. */
+	/** Cents paid out (positive) or refunded (negative). */
 	amount: number;
 };
 
 export type ExpenseFields = {
 	date: string;
 	amount: string;
+	refund: string;
 	category: string;
 	scope: string;
 	description: string;
@@ -137,6 +138,7 @@ function parseSplits(parser: FormParser<ExpenseFields>): ExpenseSplit[] {
 export function parseExpense(form: FormData): ExpenseParseResult<ExpenseInput> {
 	const parser = new FormParser<ExpenseFields>(form);
 	const date = parser.date('date');
+	const refund = parser.raw('refund') === 'on';
 	const amount = parser.money('amount', { min: 1 });
 	const category = parser.oneOf('category', expenseCategories);
 	const scope = parseScope(parser);
@@ -144,7 +146,7 @@ export function parseExpense(form: FormData): ExpenseParseResult<ExpenseInput> {
 	const serviceProviderId = parseServiceProvider(parser);
 	return parser.resultWithValues(() => ({
 		date: date!,
-		amount: amount!,
+		amount: refund && amount !== null ? -amount : amount!,
 		category: category!,
 		scope,
 		description,

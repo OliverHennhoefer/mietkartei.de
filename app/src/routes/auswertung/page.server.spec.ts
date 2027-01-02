@@ -190,6 +190,76 @@ describe('auswertung/ausgaben', () => {
 		expect(await run(actions.delete, { form: { id: expense.id } })).toMatchObject({ fail: 404 });
 	});
 
+	it('creates and edits a manual refund and subtracts it from the Dienstleister total', async () => {
+		const caretaker = await createServiceProvider(db, contextA, {
+			name: 'WEG Verwaltung',
+			service: null,
+			phone: null,
+			email: null,
+			note: null
+		});
+		await run(actions.create, {
+			form: {
+				date: `${year}-01-15`,
+				amount: '300,00',
+				category: 'operating_costs',
+				scope: `property:${propertyId}`,
+				description: 'Hausgeld Januar',
+				serviceProviderId: caretaker
+			}
+		});
+		const bad = await run(actions.create, {
+			form: {
+				date: `${year}-04-23`,
+				amount: '0',
+				refund: 'on',
+				category: 'operating_costs',
+				scope: `property:${propertyId}`,
+				description: 'Guthaben Hausgeldabrechnung',
+				serviceProviderId: caretaker
+			}
+		});
+		expect(bad).toMatchObject({
+			fail: 400,
+			data: { errors: { amount: expect.any(String) }, values: { refund: 'on' } }
+		});
+		await run(actions.create, {
+			form: {
+				date: `${year}-04-23`,
+				amount: '100,00',
+				refund: 'on',
+				category: 'operating_costs',
+				scope: `property:${propertyId}`,
+				description: 'Guthaben Hausgeldabrechnung',
+				serviceProviderId: caretaker
+			}
+		});
+		const page = (await run(loadExpenses)) as {
+			data: {
+				expenses: { id: string; amount: number; description: string }[];
+				byServiceProvider: { id: string | null; count: number; total: number }[];
+			};
+		};
+		const refund = page.data.expenses.find((row) => row.amount < 0)!;
+		expect(refund).toMatchObject({ amount: -10000, description: 'Guthaben Hausgeldabrechnung' });
+		expect(page.data.byServiceProvider).toMatchObject([{ id: caretaker, count: 2, total: 20000 }]);
+		expect(
+			await run(actions.update, {
+				form: {
+					id: refund.id,
+					date: `${year}-04-23`,
+					amount: '125,00',
+					refund: 'on',
+					category: 'operating_costs',
+					scope: `property:${propertyId}`,
+					description: 'Guthaben Hausgeldabrechnung',
+					serviceProviderId: caretaker
+				}
+			})
+		).toEqual({ redirect: `/auswertung/ausgaben?jahr=${year}` });
+		expect((await listExpenses(db, 'a', { id: refund.id }))[0]).toMatchObject({ amount: -12500 });
+	});
+
 	it('names the Dienstleister or leaves it unknown and sums the year by Dienstleister', async () => {
 		const caretaker = await createServiceProvider(db, contextA, {
 			name: 'Hausmeisterservice Krüger',

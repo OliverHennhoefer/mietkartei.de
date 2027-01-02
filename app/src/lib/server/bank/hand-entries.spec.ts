@@ -213,4 +213,23 @@ describe('hand entries', () => {
 		expect(await db.select().from(expenses)).toHaveLength(1);
 		expect(await openTransaction()).toBeDefined();
 	});
+
+	it('offers and matches a manually recorded refund for an incoming bank transaction', async () => {
+		const refundId = await handEntry('2026-04-22', -100_00);
+		const incomingRefund = `DE02120300000000202051;23.04.26;23.04.26;X;Guthaben Hausgeldabrechnung 2025;;;;;;;WEG Verwaltung;DE89370400440532013000;INGDDEFFXXX;100,00;EUR;Umsatz gebucht`;
+		await commitImport(db, contextA, bankAccountId, 'erstattung.csv', results(incomingRefund));
+		const transaction = await openTransaction();
+		const entries = (await handEntriesFor(db, 'a', [transaction])).get(transaction.id);
+		expect(entries?.map((entry) => [entry.id, entry.amount])).toEqual([[refundId, -100_00]]);
+
+		expect(await matchHandEntry(db, contextA, transaction.id, refundId)).toBe('matched');
+		const [matched] = await db.select().from(expenses).where(eq(expenses.id, refundId));
+		expect(matched).toMatchObject({
+			bankTransactionId: transaction.id,
+			enteredByHand: true,
+			amount: -100_00,
+			date: '2026-04-23'
+		});
+		expect(await integrityProblems(db)).toEqual([]);
+	});
 });

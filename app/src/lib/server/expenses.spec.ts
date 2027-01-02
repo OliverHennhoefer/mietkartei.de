@@ -162,6 +162,96 @@ describe('expenses', () => {
 		expect(log.map((line) => line.action)).toEqual(['create', 'delete']);
 	});
 
+	it('parses a manual refund and keeps the checkbox on validation failure', () => {
+		const refund = parseExpense(
+			form({
+				date: '2026-04-23',
+				amount: '100,00',
+				refund: 'on',
+				category: 'management',
+				scope: `property:${propertyId}`,
+				description: 'Guthaben Hausgeldabrechnung'
+			})
+		);
+		expect(refund).toMatchObject({
+			ok: true,
+			data: { amount: -10000, scope: { kind: 'property', id: propertyId }, category: 'management' }
+		});
+		const bad = parseExpense(
+			form({
+				date: '2026-04-23',
+				amount: '-100,00',
+				refund: 'on',
+				category: 'management',
+				scope: 'portfolio',
+				description: 'Guthaben'
+			})
+		);
+		expect(bad.ok).toBe(false);
+		if (!bad.ok) {
+			expect(bad.errors.amount).toBeDefined();
+			expect(bad.values.refund).toBe('on');
+		}
+		const zero = parseExpense(
+			form({
+				date: '2026-04-23',
+				amount: '0',
+				refund: 'on',
+				category: 'management',
+				scope: 'portfolio',
+				description: 'Guthaben'
+			})
+		);
+		expect(zero.ok).toBe(false);
+		if (!zero.ok) {
+			expect(zero.errors.amount).toBeDefined();
+			expect(zero.values.refund).toBe('on');
+		}
+	});
+
+	it('creates, updates and clears maintenance spread for a manual refund', async () => {
+		const created = await createExpense(db, contextA, {
+			date: '2026-04-23',
+			amount: -10000,
+			category: 'maintenance',
+			scope: { kind: 'property', id: propertyId },
+			description: 'Gutschrift Handwerker'
+		});
+		if (!created.ok) throw new Error('not created');
+		expect((await listExpenses(db, 'a'))[0]).toMatchObject({ amount: -10000 });
+		const [createLog] = await db.select().from(auditLog).where(eq(auditLog.entity, 'expense'));
+		expect(createLog.summary).toContain('Erstattung 100,00\u00a0€');
+
+		// Spread a positive maintenance expense, then turn it into a refund: spread is cleared.
+		expect(
+			await updateExpense(db, contextA, created.id, {
+				date: '2026-04-23',
+				amount: 50000,
+				category: 'maintenance',
+				scope: { kind: 'property', id: propertyId },
+				description: 'Reparatur'
+			})
+		).toBe('updated');
+		await db
+			.update(expenses)
+			.set({ maintenanceYears: 3, maintenanceEndYear: 2028 })
+			.where(eq(expenses.id, created.id));
+		expect(
+			await updateExpense(db, contextA, created.id, {
+				date: '2026-04-23',
+				amount: -10000,
+				category: 'maintenance',
+				scope: { kind: 'property', id: propertyId },
+				description: 'Gutschrift Handwerker'
+			})
+		).toBe('updated');
+		expect((await listExpenses(db, 'a'))[0]).toMatchObject({
+			amount: -10000,
+			maintenanceYears: null,
+			maintenanceEndYear: null
+		});
+	});
+
 	it("refuses another account's unit or property", async () => {
 		const input = {
 			date: '2026-03-05',

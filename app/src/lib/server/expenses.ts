@@ -106,13 +106,14 @@ export async function scopeLabels(
 	};
 }
 
-/** The sentence of the audit log: "Ausgabe 120,00 € vom 03.05.2026 (Instandhaltung …)". */
+/** The sentence of the audit log: "Ausgabe 120,00 € vom 03.05.2026 (Instandhaltung …)" or "Erstattung …". */
 export function expenseSummary(expense: {
 	amount: number;
 	date: string;
 	category: Expense['category'];
 }): string {
-	return `Ausgabe ${formatCents(expense.amount)} vom ${formatDate(expense.date)} (${expenseCategoryLabels[expense.category]})`;
+	const kind = expense.amount < 0 ? 'Erstattung' : 'Ausgabe';
+	return `${kind} ${formatCents(Math.abs(expense.amount))} vom ${formatDate(expense.date)} (${expenseCategoryLabels[expense.category]})`;
 }
 
 /** Newest first. Parts of one split on the same day stay in booking order. */

@@ -38,7 +38,8 @@
 				? {
 						date: data.editing.date,
 						description: data.editing.description,
-						amount: formatCentsPlain(data.editing.amount),
+						amount: formatCentsPlain(Math.abs(data.editing.amount)),
+						refund: data.editing.amount < 0 ? 'on' : '',
 						category: data.editing.category,
 						scope: data.editing.scope,
 						serviceProviderId: data.editing.serviceProviderId ?? ''
@@ -57,7 +58,7 @@
 
 	/** The share of the year's sum in whole percent, "< 1 %" for a small one. */
 	function share(amount: number): string {
-		if (total <= 0) return '–';
+		if (total <= 0 || amount < 0) return '–';
 		const percent = (amount / total) * 100;
 		return percent > 0 && percent < 0.5 ? '< 1 %' : `${formatNumber(percent, 0)} %`;
 	}
@@ -209,8 +210,15 @@
 							{/if}
 						</td>
 						<td class="action">
-							{#if expense.bankTransactionId}
-								<a href="/bank?umsatz={expense.bankTransactionId}"><Badge>aus Bank</Badge></a>
+							{#if expense.amount < 0 || expense.bankTransactionId}
+								<span class="badges">
+									{#if expense.amount < 0}
+										<Badge tone="info">Erstattung</Badge>
+									{/if}
+									{#if expense.bankTransactionId}
+										<a href="/bank?umsatz={expense.bankTransactionId}"><Badge>aus Bank</Badge></a>
+									{/if}
+								</span>
 							{/if}
 						</td>
 					</tr>
@@ -312,6 +320,10 @@
 				required
 			/>
 		</Field>
+		<label class="inline refund">
+			<input type="checkbox" name="refund" checked={values.refund === 'on'} />
+			Erstattung / Gutschrift (mindert die Ausgaben)
+		</label>
 		<Field label="Kategorie" error={errors?.category}>
 			<select name="category" aria-invalid={errors?.category ? 'true' : undefined} required>
 				<option value="" selected={!values.category}>– bitte wählen –</option>
@@ -371,9 +383,8 @@
 			title="Ausgabe bearbeiten"
 			action="?/update"
 			deleteAction="?/delete"
-			deleteMessage="Ausgabe „{data.editing.description}“ über {formatCents(
-				data.editing.amount
-			)} wirklich löschen?"
+			deleteMessage="{data.editing.amount < 0 ? 'Erstattung' : 'Ausgabe'} „{data.editing
+				.description}“ über {formatCents(Math.abs(data.editing.amount))} wirklich löschen?"
 			close="/auswertung/ausgaben?jahr={data.year}"
 			error={form && 'message' in form ? form.message : undefined}
 			upload
@@ -400,11 +411,21 @@
 		gap: 0.75rem;
 		grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
 	}
+	.refund {
+		align-self: end;
+		min-height: 2.75rem;
+	}
 	.date {
 		white-space: nowrap;
 	}
 	.action {
 		text-align: right;
+	}
+	.badges {
+		display: inline-flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.35rem;
 	}
 	/* A readable column on wide screens; on a phone the cell is a line of the row's card. */
 	@media (min-width: 40.01rem) {
