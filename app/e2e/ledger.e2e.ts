@@ -410,7 +410,17 @@ test('selects rents and confirms only the checked bank suggestions', async ({ pa
 	await page.getByRole('link', { name: 'Offene Mietzahlungen' }).click();
 	const manual = page.getByRole('form', { name: 'Mietzahlungen buchen' });
 	await expect(manual.getByRole('button')).toBeDisabled();
-	await manual.getByRole('checkbox', { name: new RegExp(names[0]) }).check();
+	const first = manual.getByRole('checkbox', { name: new RegExp(names[0]) });
+	const row = manual.locator('tbody tr').filter({ hasText: names[0] });
+	await row
+		.locator('td')
+		.last()
+		.click({ position: { x: 4, y: 4 } });
+	await expect(first).toBeChecked();
+	await first.press('Space');
+	await expect(first).not.toBeChecked();
+	await row.locator('label').click();
+	await expect(first).toBeChecked();
 	await manual.getByRole('checkbox', { name: new RegExp(names[1]) }).check();
 	await manual.getByLabel('Zahlungsdatum').fill(addDays(today(), -1));
 	const book = manual.getByRole('button', { name: /2 Zahlungen buchen · 1\.600,00/ });
@@ -444,7 +454,8 @@ test('selects rents and confirms only the checked bank suggestions', async ({ pa
 	const form = page.getByRole('form', { name: 'Mietzahlungen zuordnen' });
 	await form.getByLabel('Alle auswählen').check();
 	await expect(form.getByRole('button')).toContainText('3 Zuordnungen bestätigen');
-	await form.getByRole('checkbox', { name: new RegExp(names[1]) }).uncheck();
+	await form.locator('tbody tr').filter({ hasText: names[1] }).locator('.money').click();
+	await expect(form.getByRole('checkbox', { name: new RegExp(names[1]) })).not.toBeChecked();
 	await expect(form.getByLabel('Alle auswählen')).toBeChecked({ indeterminate: true });
 	confirmNextDialog(page);
 	await form.getByRole('button', { name: /2 Zuordnungen bestätigen · 1\.420,00/ }).click();

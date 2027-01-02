@@ -55,7 +55,9 @@ Passt der Vorschlag, klickst du **Zuordnen**. Ordnest du einen Umsatz als Miete 
 
 Unter **Bank → Umsätze → Mit Zuordnungsvorschlag** kannst du mehrere offene Eingänge als Miete zuordnen. Hast du mehrere Bankverbindungen, kannst du die Liste auf ein Konto eingrenzen.
 
-Hake die passenden Umsätze an oder nutze **Alle auswählen** für die angezeigten Vorschläge. Entferne das Häkchen, wenn du einen Eingang aufteilen oder den Mietmonat ändern möchtest. Klicke für die Einzelprüfung auf den Buchungstag. Prüfe Betrag, Mietvertrag und Mietmonat der Auswahl und klicke auf **Zuordnungen bestätigen**.
+Hake die passenden Umsätze an oder nutze **Alle auswählen** für die angezeigten Vorschläge. Zum An- und Abwählen kannst du auch auf den Betrag oder eine freie Stelle in der Zeile tippen. Entferne das Häkchen, wenn du einen Eingang aufteilen oder den Mietmonat ändern möchtest. Der Buchungstag öffnet den einzelnen Umsatz.
+
+Prüfe Betrag, Mietvertrag und Mietmonat der Auswahl und klicke auf **Zuordnungen bestätigen**. In der [Ansicht auf dem Smartphone](../assets/screenshots/zuordnungen-auswahl-mobil.png) steht der Buchungstag unten beim jeweiligen Umsatz. Hat mietkartei einen Mietmonat erkannt, siehst du ihn daneben.
 
 ![Ausgewählte Mieteingänge mit Buchungstag, vorgeschlagenem Mietvertrag und Mietmonat](../assets/screenshots/zuordnungen-auswahl.png)
 

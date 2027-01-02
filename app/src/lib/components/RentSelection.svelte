@@ -2,6 +2,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { on } from 'svelte/events';
 	import { formatDate, formatMonth } from '../dates';
 	import { suggestionSourceLabels, type SuggestionSource } from '../domain/bank-matching';
 	import { pluralize } from '../format';
@@ -45,6 +46,45 @@
 	);
 	const verb = $derived(manual ? 'buchen' : 'bestätigen');
 
+	// Keep the checkbox as the only selection control. Native clicks on its label
+	// and links already have an action, and dragging to copy text must stay safe.
+	function selectableRows(body: HTMLTableSectionElement) {
+		// Touch browsers may move a tap to a nearby target, even across a row
+		// boundary. Remember the original hit, but wait for a click so scrolling is safe.
+		let touch: Element | null = null;
+		const stopPointer = on(body, 'pointerdown', (event) => {
+			touch =
+				event.pointerType === 'touch'
+					? document.elementFromPoint(event.clientX, event.clientY)
+					: null;
+		});
+		const stopClick = on(body, 'click', (event) => {
+			const target = event.target;
+			const hit = event.detail ? touch : null;
+			touch = null;
+			if (
+				pending ||
+				event.defaultPrevented ||
+				event.button !== 0 ||
+				!(target instanceof Element) ||
+				window.getSelection()?.isCollapsed === false
+			)
+				return;
+			const row = target.closest('tr');
+			if (hit && hit.closest('tr') !== row) {
+				event.preventDefault();
+				if (hit instanceof HTMLElement && body.contains(hit)) hit.click();
+				return;
+			}
+			if (target.closest('a, input, label, button, select, textarea, summary')) return;
+			row?.querySelector<HTMLInputElement>('input[name="selection"]')?.click();
+		});
+		return () => {
+			stopPointer();
+			stopClick();
+		};
+	}
+
 	const submit: SubmitFunction = ({ formData, cancel }) => {
 		const when = manual ? ` zum ${formatDate(String(formData.get('date')))}` : '';
 		if (
@@ -73,20 +113,22 @@
 	aria-label={manual ? 'Mietzahlungen buchen' : 'Mietzahlungen zuordnen'}
 	{@attach enhance(submit)}
 >
-	<div class="selection row">
+	<div class={['selection row', { manual }]}>
 		{#if ready}
-			<label class="inline">
-				<input
-					type="checkbox"
-					checked={count === offers.length}
-					indeterminate={count > 0 && count < offers.length}
-					disabled={pending}
-					onchange={(event) =>
-						(selected = event.currentTarget.checked ? offers.map((row) => row.key) : [])}
-				/>
-				Alle auswählen
-			</label>
-			<span class="small muted" aria-live="polite">{count} von {offers.length} ausgewählt</span>
+			<div class="summary">
+				<label class="inline">
+					<input
+						type="checkbox"
+						checked={count === offers.length}
+						indeterminate={count > 0 && count < offers.length}
+						disabled={pending}
+						onchange={(event) =>
+							(selected = event.currentTarget.checked ? offers.map((row) => row.key) : [])}
+					/>
+					Alle auswählen
+				</label>
+				<span class="small muted" aria-live="polite">{count} von {offers.length} ausgewählt</span>
+			</div>
 		{/if}
 		{#if today}
 			<label class="inline date"
@@ -115,11 +157,12 @@
 					<th class="num">Zahlung</th>
 				</tr>
 			</thead>
-			<tbody>
+			<tbody {@attach selectableRows}>
 				{#each offers as row (row.key)}
 					{const bank = $derived(row.bank)}
-					<tr class={{ selected: keys.has(row.key) }}>
-						<td>
+					{const month = $derived(bank?.rentPeriod ? formatMonth(bank.rentPeriod) : '')}
+					<tr class={{ selected: keys.has(row.key), bank: !!bank }}>
+						<td class="identity">
 							<label class="inline choice">
 								<input
 									type="checkbox"
@@ -134,38 +177,52 @@
 										<span class="visually-hidden"
 											>{formatDate(bank.date)} · {row.label} · {formatCents(row.amount)}</span
 										>
-										<span class="muted small">{bank.purpose || 'Ohne Verwendungszweck'}</span>
+										<span
+											class={[
+												'muted small',
+												{ repeated: month && bank.purpose === `Miete ${month}` }
+											]}>{bank.purpose || 'Ohne Verwendungszweck'}</span
+										>
 									{:else}
-										<span class="visually-hidden">{row.tenants}</span>
+										<span class="visually-hidden">{row.tenants} · {formatCents(row.amount)}</span>
 									{/if}
 								</span>
 							</label>
 						</td>
 						{#if bank}
-							<td>
+							<td class="booking">
 								<a
 									href="/bank?umsatz={encodeURIComponent(bank.id)}&buchen=rent"
 									data-sveltekit-preload-data="false"
 									aria-label="Umsatz vom {formatDate(bank.date)} einzeln prüfen"
 									title="Umsatz einzeln prüfen">{formatDate(bank.date)}</a
 								>
-								<span class="muted small">{bank.bankAccountName}</span>
+								<span class="muted small wide">{bank.bankAccountName}</span>
 							</td>
-							<td>
+							<td class="lease">
 								{row.label}
-								<span class="muted small"
+								<span class="muted small wide"
 									>{row.tenants} · {suggestionSourceLabels[bank.source]}</span
 								>
+								<span class="muted small compact">
+									{#if row.tenants && row.tenants !== bank.counterpartName}{row.tenants} ·
+									{/if}
+									{bank.bankAccountName} · {suggestionSourceLabels[bank.source]}
+								</span>
 							</td>
-							<td>{bank.rentPeriod ? formatMonth(bank.rentPeriod) : '–'}</td>
+							<td class="period">
+								{#if month}<span class="compact">Mietmonat</span> {month}{:else}–{/if}
+							</td>
 						{:else}
-							<td
+							<td class="tenant"
 								><a href="/vertraege/{row.leaseId}/mietkonto">{row.tenants || 'Zum Mietkonto'}</a
 								></td
 							>
-							<td class="num"><Money cents={row.balance!} /></td>
+							<td class={['num balance', { repeated: row.balance === row.amount }]}
+								><span class="compact">Offener Saldo</span> <Money cents={row.balance!} /></td
+							>
 						{/if}
-						<td class="num"><strong><Money cents={row.amount} /></strong></td>
+						<td class="num amount"><strong><Money cents={row.amount} /></strong></td>
 					</tr>
 				{/each}
 			</tbody>
@@ -174,6 +231,15 @@
 </form>
 
 <style>
+	.summary {
+		display: contents;
+	}
+	.table .compact {
+		display: none;
+	}
+	tbody tr {
+		cursor: pointer;
+	}
 	.selection {
 		position: sticky;
 		top: 0;
@@ -221,24 +287,179 @@
 			top: var(--header-height);
 		}
 	}
-	@media (max-width: 40rem) {
+	@media (max-width: 40rem), (width < 60rem) and (pointer: coarse) {
+		form {
+			container: rent-selection / inline-size;
+		}
 		.selection {
-			gap: 0.5rem;
+			gap: 0.4rem;
+			padding: 0.55rem 0.8rem 0.8rem;
 			justify-content: space-between;
 		}
+		.selection.manual .summary {
+			display: grid;
+			flex: 1;
+			min-width: 0;
+			gap: 0.15rem;
+		}
+		.manual .summary .small {
+			font-size: var(--text-xs);
+		}
 		.selection .date {
-			width: 100%;
-			justify-content: space-between;
+			display: grid;
+			gap: 0.15rem;
+			min-width: 0;
+			max-width: 100%;
+		}
+		.date input {
+			max-width: 100%;
+			padding-inline: 0.45rem;
 		}
 		.selection button {
 			width: 100%;
 			justify-content: center;
+			padding-inline: 0.5rem;
+			overflow-wrap: anywhere;
 		}
-		.selection label.inline {
+		.selection .summary label {
+			align-items: center;
+		}
+		.summary input {
+			margin-top: 0;
+		}
+		.table .compact {
+			display: inline;
+		}
+		.table .lease .compact {
+			display: block;
+		}
+
+		/* Keep one table and the same controls at every width. The amount belongs
+		   next to the name. Only a different outstanding balance needs a second figure. */
+		.table tbody tr {
+			position: relative;
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) fit-content(50%);
+			align-items: baseline;
+			column-gap: 0.5rem;
+			padding: 0 0.85rem 0.7rem 3.15rem;
+			font-size: var(--text-sm);
+		}
+		.table tbody td {
+			grid-column: 1 / -1;
+			margin: 0;
+			min-width: 0;
+		}
+		.table tbody td:global([data-label]) {
+			padding: 0;
+		}
+		.table tbody td:global([data-label]):not(:first-child)::before,
+		.table tbody tr .repeated,
+		.table tbody td.balance.repeated,
+		.table td .wide {
+			display: none;
+		}
+		.table tbody .tenant,
+		.table tbody .bank .identity {
+			grid-area: 1 / 1;
+		}
+		.table tbody tr td.amount {
+			grid-area: 1 / 2;
+			justify-self: end;
+			font-size: var(--text-base);
+		}
+		.table tbody tr .choice {
+			min-height: 0;
+			font-weight: 400;
+		}
+		.table tbody tr .choice input {
+			position: absolute;
+			top: 0.85rem;
+			left: 0.85rem;
+			width: 1.4rem;
+			height: 1.4rem;
 			margin: 0;
 		}
-		.selection .small {
-			margin-block: 0;
+		.table tbody tr td a {
+			display: inline-flex;
+			align-items: center;
+			min-height: var(--touch-target);
+			max-width: 100%;
+			text-decoration: underline;
+			text-underline-offset: 0.2em;
+			text-decoration-color: var(--color-muted);
+		}
+		.table tbody tr.bank {
+			padding-block: 0.7rem 0;
+		}
+		.tenant a,
+		.table tbody tr.bank .choice {
+			font-size: var(--text-base);
+			font-weight: 500;
+		}
+		.table tbody tr.bank .lease {
+			grid-row: 2;
+			margin-top: 0.2rem;
+		}
+		.table tbody tr.bank .booking {
+			grid-area: 3 / 1 / 4 / -1;
+			justify-self: start;
+		}
+		.table tbody tr.bank .period {
+			grid-area: 3 / 1 / 4 / -1;
+			justify-self: end;
+			align-self: center;
+			max-width: calc(100% - 6.5rem);
+			text-align: right;
+		}
+		.balance,
+		.period,
+		.table td .muted {
+			font-size: var(--text-xs);
+			color: var(--color-muted);
+		}
+		/* Large text can leave less space than a name and a payment need side by side. */
+		@container rent-selection (width < 18rem) {
+			.selection {
+				position: static;
+				padding-inline: 0.3rem;
+			}
+			.selection .date {
+				width: 100%;
+			}
+			.selection button :global(svg) {
+				display: none;
+			}
+			.table tbody tr {
+				padding-inline: 0.5rem;
+			}
+			.table tbody tr .choice input {
+				left: 0.5rem;
+			}
+			.table tbody tr td.tenant,
+			.table tbody tr.bank .identity {
+				grid-column: 1 / -1;
+				padding-inline-start: 1.8rem;
+			}
+			.table tbody tr td.amount {
+				grid-area: 2 / 1 / 3 / -1;
+				justify-self: start;
+			}
+			.table tbody tr.bank .lease {
+				grid-row: 3;
+			}
+			.table tbody tr.bank .period {
+				grid-row: 4;
+				justify-self: start;
+				max-width: 100%;
+			}
+			.table tbody tr.bank .booking {
+				grid-row: 5;
+			}
+			.table tbody tr td :global(.money) {
+				white-space: normal;
+				overflow-wrap: anywhere;
+			}
 		}
 	}
 	@media (max-height: 34rem) {
