@@ -205,7 +205,7 @@
 					<Field label={mappingLabels[field]}>
 						<select name={field}>
 							<option value="" selected={!preview.mapping[field]}>– keine Spalte –</option>
-							{#each preview.columns as column (column)}
+							{#each preview.columns as column, index (`${index}:${column}`)}
 								<option value={column} selected={preview.mapping[field] === column}>
 									{column}
 								</option>

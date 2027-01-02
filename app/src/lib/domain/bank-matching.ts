@@ -1,4 +1,4 @@
-import { findHeaderRow, parseCsv, toRecords } from '../csv';
+import { disambiguateHeaders, findHeaderRow, parseCsv, toRecords } from '../csv';
 import { parseGermanDate, type IsoDate } from '../dates';
 import { sha256Hex } from '../encoding';
 import { parseCents } from '../money';
@@ -117,6 +117,25 @@ const bankPresets: readonly BankPreset[] = [
 		mapping: {
 			bookingDate: 'Buchung',
 			valueDate: 'Valuta',
+			amount: 'Betrag',
+			counterpartName: 'Auftraggeber/Empfänger',
+			counterpartIban: null,
+			purpose: 'Verwendungszweck'
+		}
+	},
+	{
+		id: 'ing',
+		name: 'ING',
+		required: [
+			'Buchung',
+			'Wertstellungsdatum',
+			'Auftraggeber/Empfänger',
+			'Verwendungszweck',
+			'Betrag'
+		],
+		mapping: {
+			bookingDate: 'Buchung',
+			valueDate: 'Wertstellungsdatum',
 			amount: 'Betrag',
 			counterpartName: 'Auftraggeber/Empfänger',
 			counterpartIban: null,
@@ -278,13 +297,14 @@ export function parseBankFile(
 	}
 	const headerIndex = genericHeaderRow(rows);
 	if (headerIndex < 0) return undefined;
-	const columns = rows[headerIndex]
-		.map((cell) => cell.replace(/^\ufeff/, '').trim())
-		.filter((cell) => cell !== '');
+	const uniqueHeader = disambiguateHeaders(rows[headerIndex]);
+	const columns = uniqueHeader.filter((cell) => cell !== '');
 	return {
 		columns,
 		preset: undefined,
-		results: generic ? mapRecords(toRecords(rows, headerIndex), generic) : []
+		results: generic
+			? mapRecords(toRecords([uniqueHeader, ...rows.slice(headerIndex + 1)], 0), generic)
+			: []
 	};
 }
 

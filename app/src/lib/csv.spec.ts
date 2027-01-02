@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCsv, detectDelimiter, findHeaderRow, parseCsv, toRecords } from './csv';
+import {
+	decodeCsv,
+	detectDelimiter,
+	disambiguateHeaders,
+	findHeaderRow,
+	parseCsv,
+	toRecords
+} from './csv';
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
@@ -121,6 +128,30 @@ describe('findHeaderRow', () => {
 	it('returns -1 when a required column is missing', () => {
 		expect(findHeaderRow(parseCsv(ingExport), ['Buchung', 'Kontonummer'])).toBe(-1);
 		expect(findHeaderRow([], ['Buchung'])).toBe(-1);
+	});
+});
+
+describe('disambiguateHeaders', () => {
+	it('strips a leading byte order mark, trims cells, and keeps empty cells aligned', () => {
+		expect(disambiguateHeaders(['\ufeff Datum ', '', 'Währung', ' ', 'Währung'])).toEqual([
+			'Datum',
+			'',
+			'Währung',
+			'',
+			'Währung (2)'
+		]);
+	});
+
+	it('skips candidate names already present in the header or already assigned', () => {
+		expect(disambiguateHeaders(['Foo', 'Foo', 'Foo (2)'])).toEqual(['Foo', 'Foo (3)', 'Foo (2)']);
+		expect(disambiguateHeaders(['A', 'A', 'A'])).toEqual(['A', 'A (2)', 'A (3)']);
+		expect(disambiguateHeaders(['A', 'A (2)', 'A', 'A (2)'])).toEqual([
+			'A',
+			'A (2)',
+			'A (3)',
+			'A (2) (2)'
+		]);
+		expect(disambiguateHeaders([])).toEqual([]);
 	});
 });
 
