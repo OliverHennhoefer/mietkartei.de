@@ -20,6 +20,7 @@ exports[`keeps new server pages and standalone endpoints visible for an agent co
   "/assistent/+server.ts",
   "/assistent/aktion/+server.ts",
   "/assistent/auslesen/+server.ts",
+  "/assistent/entwurf/+server.ts",
   "/assistent/zustimmung/+server.ts",
   "/aufgaben/+page.server.ts",
   "/auswertung/+page.server.ts",

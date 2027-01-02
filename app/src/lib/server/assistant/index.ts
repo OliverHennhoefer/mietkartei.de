@@ -24,7 +24,7 @@ import { navGroups } from '../../navigation';
 import { settingsSections } from '../../settings';
 import { auditEntry, type AuditContext } from '../audit';
 import type { SessionUser } from '../auth';
-import { billingEnabled } from '../billing';
+import { apiReadOnly, billingEnabled } from '../billing';
 import type { Database } from '../db';
 import { runBatch } from '../db/batch';
 import {
@@ -321,6 +321,25 @@ export async function effectiveRole(
 export async function userRole(db: Database, user: SessionUser): Promise<AssistantRole> {
 	const lookup = await providerLookup(db, user.accountId);
 	return effectiveRole(db, user, lookup.state === 'ok' ? lookup.config.provider : undefined);
+}
+
+/**
+ * Whether proactive AI drafts and audits are available for this user: a configured provider or own
+ * key metadata, an account that is not read-only, and data access enabled (with owner consent
+ * outside the demo). Reads metadata only so page layouts never decrypt stored API keys.
+ */
+export async function draftsEnabled(
+	db: Database,
+	user: SessionUser,
+	options: { readOnly?: boolean } = {}
+): Promise<boolean> {
+	if (!assistantEnabled()) return false;
+	const readOnly = options.readOnly ?? (await apiReadOnly(db, user.accountId));
+	if (readOnly) return false;
+	const own = await ownKeySummary(db, user.accountId);
+	const provider = own?.provider ?? configured()?.provider;
+	if (!provider) return false;
+	return (await effectiveRole(db, user, provider)) !== 'help';
 }
 
 /** What the settings show: the role, and whether the owner has to agree again for a new provider. */

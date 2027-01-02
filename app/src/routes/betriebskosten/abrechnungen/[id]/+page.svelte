@@ -37,6 +37,7 @@
 	import RecipientAddress from './RecipientAddress.svelte';
 	import RecipientSpelling from '#lib/components/RecipientSpelling.svelte';
 	import PaymentReview from './PaymentReview.svelte';
+	import StatementAudit from './StatementAudit.svelte';
 	import type { PageProps } from './$types';
 
 	// One statement: a draft (recomputed on every load, warnings as links to the fix, approval)
@@ -243,6 +244,11 @@
 {/if}
 
 <div id="pruefung" tabindex="-1">
+	{#if draft && data.aiDrafts}
+		{#key statement.id}
+			<StatementAudit statementId={statement.id} />
+		{/key}
+	{/if}
 	<Hints hints={data.hints} bind:changed />
 
 	{#if data.unbilled.length > 0}

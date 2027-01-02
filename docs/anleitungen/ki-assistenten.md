@@ -46,6 +46,17 @@ Unter **Einstellungen → Zugänge** kannst du außerdem einen eigenen API-Schl�
 
 Wenn der Assistent mindestens die Rolle **Leser** hat und deine Zustimmung zur Datenweitergabe vorliegt, steht in mehreren Import-Dialogen zusätzlich die freiwillige Schaltfläche **Mit KI auslesen** bereit: im **Belegeingang**, beim **WEG-Import**, bei **Bestand aus Dokumenten übernehmen** (verlinkt unter **Einstellungen → Datenübernahme**) sowie für PDF-Kontoauszüge unter **Bank → Import**. Die KI füllt dabei nur einen prüfbaren Entwurf aus und speichert nichts ohne deine Bestätigung.
 
+### KI-Vorschläge in der App
+
+Sobald der Hilfe-Assistent unter **Einstellungen → Zugänge** als **Leser** oder **Verwalter** freigegeben ist (mit Zustimmung zur Datenweitergabe), bietet mietkartei an vier Stellen vorbereitende KI-Vorschläge an. **Nichts wird automatisch verschickt oder gebucht** – du prüfst, änderst und bestätigst jeden Schritt selbst. Weder die gesendeten Daten noch die Vorschläge werden auf dem Server gespeichert.
+
+- **Mieterportal – Mit KI entwerfen** erstellt bei offenen Anliegen zu einer Abrechnung eine sachliche Antwort in der Sie-Form. Der KI-Anbieter erhält dafür das ursprüngliche Anliegen, bis zu sechs der jüngsten Nachrichten im Verlauf sowie die genauen Beträge, Verteilerschlüssel und passende Rechtsgrundlagen. Ist das Textfeld leer, fügt mietkartei den Entwurf ein. Hast du bereits Text geschrieben, kannst du den Entwurf in einer Vorschau prüfen und übernehmen.
+- **Nebenkostenabrechnung – Mit KI prüfen:** Bei Entwürfen fasst eine Vorprüfung auffällige Vorjahressprünge, Abweichungen zum Betriebskostenspiegel, fehlende Belege und Zahlungen ohne Beleg sowie offene Empfängerprüfungen zusammen.
+- **Bankumsätze – Mit KI vorschlagen:** Bei offenen Umsätzen schlägt mietkartei einen passenden Mietvertrag, ein Gegenkonto, eine Ausgabe, eine sonstige Buchung oder eine Aufteilung vor. Vorgeschlagene IDs werden serverseitig gegen deine Kontodaten geprüft; erst mit **Übernehmen** füllt mietkartei die Formularfelder vor, und gebucht wird erst mit deinem Klick.
+- **Aufgaben – Mit KI zusammenfassen:** Eine einklappbare Karte (**Monatsübersicht (KI)**) fasst für den aktuellen Monat Rückstände, offene Aufgaben, Fristen der nächsten 30 Tage und (außer bei Lesezugriff) die Zahl offener Bankumsätze mit sicheren Direktlinks zusammen.
+
+Personen mit **Lesezugriff** können weder Antwortentwürfe noch Bankvorschläge anfordern und sehen in der Monatsübersicht keine Bankumsätze. Bei abgelaufener Testphase bleiben die Vorschläge gesperrt. Fehlt nur deine persönliche Zustimmung, kannst du sie direkt am jeweiligen Vorschlag mit einem Haken erteilen. Fehlgeschlagene, abgeschnittene oder ungültige Anfragen werden nicht auf dein Monatskontingent angerechnet.
+
 ## claude.ai, Claude-App und ChatGPT
 
 Hier brauchst du keinen Schlüssel. Du trägst nur die Adresse ein und meldest dich bei mietkartei an:
