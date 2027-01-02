@@ -1,14 +1,15 @@
-import { and, asc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, like, notExists, or, sql } from 'drizzle-orm';
 import { Inflate, Unzlib } from 'fflate';
 import {
 	MAX_DOCUMENT_PAGE_CHARS,
 	MAX_DOCUMENT_TEXT_PAGES,
 	type ExtractedDocumentPage
 } from '../domain/documents';
-import { foldGerman, terms } from './assistant/knowledge';
+import { foldGerman, STOPWORDS, terms } from './assistant/knowledge';
 import type { Database } from './db';
-import { chunk, runBatch } from './db/batch';
+import { runBatch } from './db/batch';
 import { documentTexts, documents } from './db/schema';
+import { getStorage, type Storage } from './storage';
 
 // Derived full-text index of uploaded documents (document_texts). Text extraction runs in pure JS
 // on both Node.js and Cloudflare Workers (no pdfjs-dist or native FTS5 dependency). Web uploads
@@ -16,13 +17,27 @@ import { documentTexts, documents } from './db/schema';
 
 /** Rows per INSERT statement: 15 rows × 6 columns = 90 bound parameters (D1 limit is 100). */
 export const DOCUMENT_TEXT_BATCH_ROWS = 15;
+/** Approximate UTF-8 byte budget per INSERT statement to stay well inside D1 statement limits. */
+const DOCUMENT_TEXT_BATCH_BYTES = 64 * 1024;
 /** Target length of the citation excerpt returned for each matching page. */
 const EXCERPT_TARGET_CHARS = 300;
 /** Safety caps for pure-JS FlateDecode inflation to prevent memory exhaustion on Workers. */
 const MAX_STREAM_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_INFLATED_BYTES = 10 * 1024 * 1024;
+/** Max documents indexed per hourly backfill run, matching MAX_DOCUMENT_BYTES without a circular import. */
+export const BACKFILL_BATCH = 25;
+const MAX_BACKFILL_BYTES = 10 * 1024 * 1024;
+/** Max candidate rows pulled from SQL prefilter before in-memory scoring on Workers. */
+const MAX_SEARCH_CANDIDATES = 500;
+/** Max SQL LIKE patterns bound in search prefilter (well below D1's 100 bound-parameter limit). */
+const MAX_LIKE_PATTERNS = 24;
 /** Shorter tokens match only exactly; longer ones also match inside German compound words. */
 const PART_MIN = 5;
+
+const utf8Encoder = new TextEncoder();
+const ARRAY_NUM_RE = /[+-]?(?:\d+\.?\d*|\.\d+)/y;
+const NUM_RE = /[+-]?(?:\d+\.?\d*|\.\d+)(?=[\s()<>[\]{}/%]|$)/y;
+const OP_RE = /[^\s()<>[\]{}/%]+/y;
 
 const WIN_ANSI_EXTRA: Record<number, string> = {
 	0x80: '€',
@@ -92,9 +107,31 @@ function normalizePages(pages: readonly ExtractedDocumentPage[]): ExtractedDocum
 		.map(([page, content]) => ({ page, content }));
 }
 
+function chunkByRowsAndBytes(
+	pages: readonly ExtractedDocumentPage[],
+	maxRows: number,
+	maxBytes: number
+): ExtractedDocumentPage[][] {
+	const groups: ExtractedDocumentPage[][] = [];
+	let current: ExtractedDocumentPage[] = [];
+	let currentBytes = 0;
+	for (const entry of pages) {
+		const entryBytes = utf8Encoder.encode(entry.content).byteLength + 128;
+		if (current.length > 0 && (current.length >= maxRows || currentBytes + entryBytes > maxBytes)) {
+			groups.push(current);
+			current = [];
+			currentBytes = 0;
+		}
+		current.push(entry);
+		currentBytes += entryBytes;
+	}
+	if (current.length > 0) groups.push(current);
+	return groups;
+}
+
 /**
- * Replaces the indexed pages of a document atomically in D1-safe batches (<= 15 rows per INSERT).
- * Empty pages are dropped and page counts/lengths are capped. Returns the number of stored pages.
+ * Replaces the indexed pages of a document atomically in D1-safe batches (<= 15 rows and ~64 KB
+ * UTF-8 per INSERT). Empty pages are dropped and page counts/lengths are capped.
  */
 export async function replaceDocumentPages(
 	db: Database,
@@ -107,7 +144,11 @@ export async function replaceDocumentPages(
 	const deleteExisting = db
 		.delete(documentTexts)
 		.where(and(eq(documentTexts.accountId, accountId), eq(documentTexts.documentId, documentId)));
-	const inserts = chunk(cleaned, DOCUMENT_TEXT_BATCH_ROWS).map((group) =>
+	const inserts = chunkByRowsAndBytes(
+		cleaned,
+		DOCUMENT_TEXT_BATCH_ROWS,
+		DOCUMENT_TEXT_BATCH_BYTES
+	).map((group) =>
 		db.insert(documentTexts).values(
 			group.map((entry) => ({
 				accountId,
@@ -147,12 +188,14 @@ function decodeWinAnsiBytes(bytes: readonly number[]): string {
 	return result;
 }
 
+type InflateResult = { ok: true; data: Uint8Array } | { ok: false; exceeded: boolean };
+
 function inflateWithLimit(
 	compressed: Uint8Array,
 	mode: 'zlib' | 'raw',
 	maxBytes: number
-): Uint8Array | undefined {
-	if (maxBytes <= 0) return undefined;
+): InflateResult {
+	if (maxBytes <= 0) return { ok: false, exceeded: true };
 	const parts: Uint8Array[] = [];
 	let total = 0;
 	let exceeded = false;
@@ -171,14 +214,14 @@ function inflateWithLimit(
 	} catch {
 		failed = true;
 	}
-	if (failed || exceeded) return undefined;
+	if (failed || exceeded) return { ok: false, exceeded };
 	const out = new Uint8Array(total);
 	let offset = 0;
 	for (const part of parts) {
 		out.set(part, offset);
 		offset += part.byteLength;
 	}
-	return out;
+	return { ok: true, data: out };
 }
 
 function hasOnlyFlateFilter(dict: string): 'none' | 'flate' | 'other' {
@@ -346,6 +389,11 @@ type PdfToken =
 	  }
 	| { kind: 'op'; value: string };
 
+function execSticky(pattern: RegExp, input: string, pos: number): RegExpExecArray | null {
+	pattern.lastIndex = pos;
+	return pattern.exec(input);
+}
+
 function tokenizeTextBlock(block: string): PdfToken[] {
 	const tokens: PdfToken[] = [];
 	let pos = 0;
@@ -390,10 +438,10 @@ function tokenizeTextBlock(block: string): PdfToken[] {
 					items.push({ kind: 'string', value: decoded.value });
 					pos = decoded.next;
 				} else {
-					const numMatch = /^[+-]?(?:\d+\.?\d*|\.\d+)/.exec(block.slice(pos));
+					const numMatch = execSticky(ARRAY_NUM_RE, block, pos);
 					if (numMatch) {
 						items.push({ kind: 'number', value: Number(numMatch[0]) });
-						pos += numMatch[0].length;
+						pos = ARRAY_NUM_RE.lastIndex;
 					} else {
 						pos++;
 					}
@@ -408,16 +456,16 @@ function tokenizeTextBlock(block: string): PdfToken[] {
 			while (pos < block.length && !/[\s()<>[\]{}/%]/.test(block[pos])) pos++;
 			continue;
 		}
-		const numMatch = /^[+-]?(?:\d+\.?\d*|\.\d+)(?=[\s()<>[\]{}/%]|$)/.exec(block.slice(pos));
+		const numMatch = execSticky(NUM_RE, block, pos);
 		if (numMatch) {
 			tokens.push({ kind: 'number', value: Number(numMatch[0]) });
-			pos += numMatch[0].length;
+			pos = NUM_RE.lastIndex;
 			continue;
 		}
-		const opMatch = /^[^\s()<>[\]{}/%]+/.exec(block.slice(pos));
+		const opMatch = execSticky(OP_RE, block, pos);
 		if (opMatch) {
 			tokens.push({ kind: 'op', value: opMatch[0] });
-			pos += opMatch[0].length;
+			pos = OP_RE.lastIndex;
 		} else {
 			pos++;
 		}
@@ -513,11 +561,16 @@ function extractTextFromContentStream(stream: string): string {
 		if (parts.length > 0) ensureBreak('\n');
 		searchFrom = et >= 0 ? et + 2 : stream.length;
 	}
-	const combined = normalizeDocumentText(parts.join(''));
-	return isReadableText(combined) ? combined : '';
+	// Check readability BEFORE normalizeDocumentText turns control characters into spaces.
+	const rawText = parts.join('');
+	if (!isReadableText(rawText)) return '';
+	return normalizeDocumentText(rawText);
 }
 
-function collectPageIds(objects: Map<number, PdfObject>, raw: string): number[] {
+function collectPageIds(
+	objects: Map<number, PdfObject>,
+	raw: string
+): { pageIds: number[]; hasPagesTree: boolean } {
 	const rootMatch = [...raw.matchAll(/\/Root\s+(\d+)\s+\d+\s+R\b/g)].at(-1);
 	const ordered: number[] = [];
 	if (rootMatch) {
@@ -542,12 +595,13 @@ function collectPageIds(objects: Map<number, PdfObject>, raw: string): number[] 
 			walk(Number(pagesRef[1]));
 		}
 	}
-	if (ordered.length > 0) return ordered;
-	return [...objects.entries()]
+	if (ordered.length > 0) return { pageIds: ordered, hasPagesTree: true };
+	const directPages = [...objects.entries()]
 		.filter(([, obj]) => /\/Type\s*\/Page(?![A-Za-z])/.test(obj.dict))
 		.sort(([a], [b]) => a - b)
 		.slice(0, MAX_DOCUMENT_TEXT_PAGES)
 		.map(([id]) => id);
+	return { pageIds: directPages, hasPagesTree: directPages.length > 0 };
 }
 
 function contentRefsOfPage(dict: string): number[] {
@@ -586,9 +640,14 @@ function extractPdfPages(bytes: Uint8Array): ExtractedDocumentPage[] {
 			}
 			data = obj.streamBytes;
 		} else {
-			data =
-				inflateWithLimit(obj.streamBytes, 'zlib', limit) ??
-				inflateWithLimit(obj.streamBytes, 'raw', limit);
+			const zlibResult = inflateWithLimit(obj.streamBytes, 'zlib', limit);
+			if (zlibResult.ok) {
+				data = zlibResult.data;
+			} else if (!zlibResult.exceeded) {
+				// Only retry raw deflate on format mismatch, never after hitting the zip-bomb cap.
+				const rawResult = inflateWithLimit(obj.streamBytes, 'raw', limit);
+				if (rawResult.ok) data = rawResult.data;
+			}
 		}
 		if (!data) {
 			decodedCache.set(objNum, null);
@@ -600,23 +659,26 @@ function extractPdfPages(bytes: Uint8Array): ExtractedDocumentPage[] {
 		return text;
 	};
 
-	const pageIds = collectPageIds(objects, raw);
+	const { pageIds, hasPagesTree } = collectPageIds(objects, raw);
 	const pages: ExtractedDocumentPage[] = [];
-	for (let index = 0; index < pageIds.length; index++) {
-		const pageObj = objects.get(pageIds[index]);
-		if (!pageObj) continue;
-		const refs = contentRefsOfPage(pageObj.dict);
-		const texts: string[] = [];
-		for (const ref of refs) {
-			const stream = decodeObjectStream(ref);
-			if (!stream) continue;
-			const extracted = extractTextFromContentStream(stream);
-			if (extracted) texts.push(extracted);
+	if (hasPagesTree) {
+		for (let index = 0; index < pageIds.length; index++) {
+			const pageObj = objects.get(pageIds[index]);
+			if (!pageObj) continue;
+			const refs = contentRefsOfPage(pageObj.dict);
+			const texts: string[] = [];
+			for (const ref of refs) {
+				const stream = decodeObjectStream(ref);
+				if (!stream) continue;
+				const extracted = extractTextFromContentStream(stream);
+				if (extracted) texts.push(extracted);
+			}
+			const combined = normalizeDocumentText(texts.join('\n'));
+			if (combined) pages.push({ page: index + 1, content: combined });
 		}
-		const combined = normalizeDocumentText(texts.join('\n'));
-		if (combined) pages.push({ page: index + 1, content: combined });
+		// A real /Pages tree with 0 extracted text means a scanned/image-only PDF, not ObjStm.
+		return normalizePages(pages);
 	}
-	if (pages.length > 0) return normalizePages(pages);
 
 	// Fallback when page objects live inside compressed ObjStm containers: scan BT/ET streams directly.
 	let fallbackPage = 0;
@@ -685,9 +747,67 @@ export async function indexDocumentBytes(
 		const pages = provided.length > 0 ? provided : extractDocumentText(bytes, mimeType);
 		if (pages.length === 0) return 0;
 		return await replaceDocumentPages(db, accountId, documentId, pages);
-	} catch {
+	} catch (error) {
+		console.warn(
+			'[document-text] Failed to index document:',
+			documentId,
+			error instanceof Error ? error.message : String(error)
+		);
 		return 0;
 	}
+}
+
+/**
+ * Incrementally indexes existing documents that have no rows in document_texts yet and have a
+ * supported MIME type. Called from the hourly /api/jobs cron so pre-PR uploads become searchable
+ * without blocking requests.
+ */
+export async function backfillDocumentTexts(
+	db: Database,
+	storage?: Storage,
+	options: { limit?: number } = {}
+): Promise<number> {
+	const limit = Math.max(1, Math.min(100, options.limit ?? BACKFILL_BATCH));
+	const candidates = await db
+		.select({
+			id: documents.id,
+			accountId: documents.accountId,
+			storageKey: documents.storageKey,
+			mimeType: documents.mimeType,
+			size: documents.size
+		})
+		.from(documents)
+		.where(
+			and(
+				or(
+					like(documents.mimeType, 'text/%'),
+					eq(documents.mimeType, 'application/pdf'),
+					eq(documents.mimeType, 'application/xml'),
+					eq(documents.mimeType, 'application/json')
+				),
+				notExists(
+					db
+						.select({ one: sql`1` })
+						.from(documentTexts)
+						.where(eq(documentTexts.documentId, documents.id))
+				)
+			)
+		)
+		.orderBy(desc(documents.createdAt), asc(documents.id))
+		.limit(limit);
+	if (candidates.length === 0) return 0;
+
+	const resolvedStorage = storage ?? (await getStorage());
+	let indexed = 0;
+	for (const doc of candidates) {
+		if (doc.size <= 0 || doc.size > MAX_BACKFILL_BYTES) continue;
+		const object = await resolvedStorage.get(doc.storageKey);
+		if (!object) continue;
+		const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+		const stored = await indexDocumentBytes(db, doc.accountId, doc.id, bytes, doc.mimeType);
+		if (stored > 0) indexed++;
+	}
+	return indexed;
 }
 
 export type SearchDocumentOptions = {
@@ -719,27 +839,68 @@ export type DocumentSearchResult = {
 	hits: DocumentSearchHit[];
 };
 
-function queryVariants(query: string): Array<[string, string]> {
+type QueryTerm = { raw: string; folded: string; source: string };
+
+function queryVariants(query: string): QueryTerm[] {
 	const tokens = query.match(/[\p{L}\p{N}§]+/gu) ?? [];
-	const pairs: Array<[string, string]> = [];
+	const pairs: QueryTerm[] = [];
 	const seen = new Set<string>();
 	for (const token of tokens) {
 		const raw = terms(token);
 		const folded = terms(foldGerman(token));
-		let pair: [string, string] | undefined;
+		let pair: QueryTerm | undefined;
 		if (raw.length > 0) {
-			pair = [raw[0], folded[0] ?? raw[0]];
+			pair = {
+				raw: raw[0],
+				folded: folded[0] ?? raw[0],
+				source: token.normalize('NFC').toLowerCase()
+			};
 		} else {
 			const clean = foldGerman(token).replace(/[^a-z0-9]/g, '');
-			if (clean.length >= 2) pair = [clean, clean];
+			if (clean.length >= 2 && !STOPWORDS.has(clean)) {
+				pair = { raw: clean, folded: clean, source: token.normalize('NFC').toLowerCase() };
+			}
 		}
 		if (!pair) continue;
-		const key = `${pair[0]}|${pair[1]}`;
+		const key = `${pair.raw}|${pair.folded}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
 		pairs.push(pair);
 	}
 	return pairs;
+}
+
+function escapeLike(value: string): string {
+	return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+}
+
+function buildSqlLikePatterns(wanted: readonly QueryTerm[]): string[] {
+	const patterns = new Set<string>();
+	const prioritized = [...wanted].sort((a, b) => b.source.length - a.source.length).slice(0, 8);
+	for (const term of prioritized) {
+		const stemSource = term.source
+			.replace(/§/g, '')
+			.replace(/(ern|en|er|es|e|n|s)$/, (suffix, _offset, full: string) =>
+				full.length - suffix.length >= 3 ? '' : suffix
+			);
+		const stemFolded = foldGerman(stemSource);
+		const reverseUmlaut = stemSource
+			.replaceAll('ae', 'ä')
+			.replaceAll('oe', 'ö')
+			.replaceAll('ue', 'ü')
+			.replaceAll('ss', 'ß');
+		for (const candidate of [stemSource, stemFolded, reverseUmlaut]) {
+			if (candidate.length < 2) continue;
+			patterns.add(candidate);
+			// SQLite LIKE is ASCII case-insensitive only; add uppercase leading umlaut for German nouns.
+			const first = candidate[0];
+			if (first === 'ä' || first === 'ö' || first === 'ü') {
+				patterns.add(`${first.toUpperCase()}${candidate.slice(1)}`);
+			}
+			if (patterns.size >= MAX_LIKE_PATTERNS) return [...patterns];
+		}
+	}
+	return [...patterns];
 }
 
 function tokenMatches(wanted: string, word: string): boolean {
@@ -753,8 +914,9 @@ function tokenMatches(wanted: string, word: string): boolean {
 /** Finds the best character offset in `content` to center a ~300-character excerpt. */
 function buildExcerpt(
 	content: string,
+	foldedContent: string,
 	query: string,
-	wantedTerms: Array<[string, string]>
+	wantedTerms: readonly QueryTerm[]
 ): string {
 	const flat = content.replace(/\s+/g, ' ').trim();
 	if (flat.length <= EXCERPT_TARGET_CHARS) return flat;
@@ -764,11 +926,10 @@ function buildExcerpt(
 	let focus = phrase.length >= 3 ? lower.indexOf(phrase) : -1;
 
 	if (focus < 0) {
-		const foldedFlat = foldGerman(flat);
 		const foldedPhrase = foldGerman(phrase);
 		if (foldedPhrase.length >= 3) {
-			const foldedPos = foldedFlat.indexOf(foldedPhrase);
-			if (foldedPos >= 0) focus = Math.floor((foldedPos / foldedFlat.length) * flat.length);
+			const foldedPos = foldedContent.indexOf(foldedPhrase);
+			if (foldedPos >= 0) focus = Math.floor((foldedPos / foldedContent.length) * flat.length);
 		}
 	}
 
@@ -781,11 +942,11 @@ function buildExcerpt(
 			const foldedWord = terms(foldGerman(match[0]))[0] ?? foldGerman(match[0]);
 			if (
 				wantedTerms.some(
-					([a, b]) =>
-						tokenMatches(a, rawWord) ||
-						tokenMatches(b, foldedWord) ||
-						tokenMatches(a, foldedWord) ||
-						tokenMatches(b, rawWord)
+					({ raw, folded }) =>
+						tokenMatches(raw, rawWord) ||
+						tokenMatches(folded, foldedWord) ||
+						tokenMatches(raw, foldedWord) ||
+						tokenMatches(folded, rawWord)
 				)
 			) {
 				hits.push(match.index);
@@ -829,9 +990,9 @@ function buildExcerpt(
 }
 
 /**
- * Searches indexed document pages within an account using German-aware tokenization and umlaut
- * folding. Returns citation-backed hits with document name, 1-indexed page number, score and
- * a focused excerpt.
+ * Searches indexed document pages within an account using a bounded SQL LIKE prefilter followed
+ * by single-pass German-aware tokenization and umlaut folding. Returns citation-backed hits with
+ * document name, 1-indexed page number, score and a focused excerpt.
  */
 export async function searchDocumentContents(
 	db: Database,
@@ -851,6 +1012,17 @@ export async function searchDocumentContents(
 	if (options.tenantId) conditions.push(eq(documents.tenantId, options.tenantId));
 	if (options.category) conditions.push(eq(documents.category, options.category));
 
+	const likePatterns = buildSqlLikePatterns(wanted);
+	if (likePatterns.length > 0) {
+		conditions.push(
+			or(
+				...likePatterns.map(
+					(term) => sql`${documentTexts.content} LIKE ${`%${escapeLike(term)}%`} ESCAPE '\\'`
+				)
+			)!
+		);
+	}
+
 	const rows = await db
 		.select({
 			documentId: documentTexts.documentId,
@@ -865,24 +1037,40 @@ export async function searchDocumentContents(
 		})
 		.from(documentTexts)
 		.innerJoin(documents, eq(documents.id, documentTexts.documentId))
-		.where(and(...conditions));
+		.where(and(...conditions))
+		.limit(MAX_SEARCH_CANDIDATES);
 
 	const normalizedPhrase = foldGerman(query).replace(/\s+/g, ' ').trim();
 	const matches: DocumentSearchHit[] = [];
 
 	for (const row of rows) {
-		const rawTokens = terms(row.content);
-		const foldedTokens = terms(foldGerman(row.content));
-		const words = [...rawTokens, ...foldedTokens];
-		const rawNumbers = row.content.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
-		const allWords = [...words, ...rawNumbers];
+		const foldedContent = foldGerman(row.content).replace(/\s+/g, ' ');
+		const docTokens = (row.content.match(/[\p{L}\p{N}]+/gu) ?? []).map((token) => {
+			const rawWord = terms(token)[0];
+			const foldedToken = foldGerman(token);
+			const foldedWord = terms(foldedToken)[0];
+			if (rawWord || foldedWord) {
+				const raw = rawWord ?? foldedWord;
+				return [raw, foldedWord ?? raw] as const;
+			}
+			const clean = foldedToken.replace(/[^a-z0-9]/g, '');
+			return [clean, clean] as const;
+		});
 
 		let termScore = 0;
 		let matchedTerms = 0;
-		for (const [a, b] of wanted) {
+		for (const { raw, folded } of wanted) {
 			let freq = 0;
-			for (const word of allWords) {
-				if (tokenMatches(a, word) || tokenMatches(b, word)) freq++;
+			for (const [dRaw, dFolded] of docTokens) {
+				if (!dRaw) continue;
+				if (
+					tokenMatches(raw, dRaw) ||
+					(folded !== raw && tokenMatches(folded, dRaw)) ||
+					(dFolded !== dRaw &&
+						(tokenMatches(raw, dFolded) || (folded !== raw && tokenMatches(folded, dFolded))))
+				) {
+					freq++;
+				}
 			}
 			if (freq > 0) {
 				matchedTerms++;
@@ -891,7 +1079,6 @@ export async function searchDocumentContents(
 			}
 		}
 
-		const foldedContent = foldGerman(row.content).replace(/\s+/g, ' ');
 		const hasPhrase = normalizedPhrase.length >= 3 && foldedContent.includes(normalizedPhrase);
 		if (matchedTerms === 0 && !hasPhrase) continue;
 
@@ -905,7 +1092,7 @@ export async function searchDocumentContents(
 			category: row.category,
 			page: row.page,
 			score,
-			excerpt: buildExcerpt(row.content, query, wanted),
+			excerpt: buildExcerpt(row.content, foldedContent, query, wanted),
 			propertyId: row.propertyId,
 			unitId: row.unitId,
 			leaseId: row.leaseId,

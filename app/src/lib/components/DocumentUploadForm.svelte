@@ -5,6 +5,7 @@
 	import { enhance } from '$app/forms';
 	import type { Snippet } from 'svelte';
 	import {
+		MAX_CLIENT_EXTRACTED_PAGES_BYTES,
 		MAX_DOCUMENT_PAGE_CHARS,
 		MAX_DOCUMENT_TEXT_PAGES,
 		type DocumentLinkOptions,
@@ -34,44 +35,56 @@
 	// MultiSelect holds its own state. Reset it with the native file input after a successful upload.
 	let selectionVersion = $state(0);
 	let extractedPagesJson = $state('');
+	let extracting = $state(false);
 	let extractionRun = 0;
 
 	async function extractPdfPages(file: File | undefined) {
 		const run = ++extractionRun;
 		extractedPagesJson = '';
-		if (!file || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name))) return;
+		if (!file || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name))) {
+			extracting = false;
+			return;
+		}
+		extracting = true;
 		try {
 			const { withPdf, extractPageLines } = await import('#lib/pdf-reader.ts');
-			const pages = await withPdf(
-				file,
-				async (pdf) => {
-					const count = Math.min(pdf.numPages, MAX_DOCUMENT_TEXT_PAGES);
-					const collected: ExtractedDocumentPage[] = [];
-					for (let pageNumber = 1; pageNumber <= count; pageNumber++) {
-						if (run !== extractionRun) return [];
-						const page = await pdf.getPage(pageNumber);
-						try {
-							const { lines } = await extractPageLines(page, pageNumber);
-							const content = lines
-								.map((line) => line.text)
-								.join('\n')
-								.slice(0, MAX_DOCUMENT_PAGE_CHARS)
-								.trim();
-							if (content) collected.push({ page: pageNumber, content });
-						} finally {
-							page.cleanup();
-						}
+			const encoder = new TextEncoder();
+			// Omit maxPages so PDFs longer than 100 pages still upload and index pages 1–100.
+			const pages = await withPdf(file, async (pdf) => {
+				const count = Math.min(pdf.numPages, MAX_DOCUMENT_TEXT_PAGES);
+				const collected: ExtractedDocumentPage[] = [];
+				let payloadBytes = 2; // "[]"
+				for (let pageNumber = 1; pageNumber <= count; pageNumber++) {
+					if (run !== extractionRun) return [];
+					const page = await pdf.getPage(pageNumber);
+					try {
+						const { lines } = await extractPageLines(page, pageNumber);
+						const content = lines
+							.map((line) => line.text)
+							.join('\n')
+							.slice(0, MAX_DOCUMENT_PAGE_CHARS)
+							.trim();
+						if (!content) continue;
+						const entry: ExtractedDocumentPage = { page: pageNumber, content };
+						const entryBytes =
+							encoder.encode(JSON.stringify(entry)).byteLength + (collected.length > 0 ? 1 : 0);
+						if (payloadBytes + entryBytes > MAX_CLIENT_EXTRACTED_PAGES_BYTES) break;
+						payloadBytes += entryBytes;
+						collected.push(entry);
+					} finally {
+						page.cleanup();
 					}
-					return collected;
-				},
-				{ maxPages: MAX_DOCUMENT_TEXT_PAGES }
-			);
+				}
+				return collected;
+			});
 			if (run === extractionRun && pages.length > 0) {
 				extractedPagesJson = JSON.stringify(pages);
 			}
 		} catch {
 			// Fall back to server-side extraction when the browser cannot read a PDF (e.g. encrypted).
 			if (run === extractionRun) extractedPagesJson = '';
+		} finally {
+			if (run === extractionRun) extracting = false;
 		}
 	}
 
@@ -96,6 +109,7 @@
 		selectionVersion++;
 		extractionRun++;
 		extractedPagesJson = '';
+		extracting = false;
 	}}
 	use:enhance
 >
@@ -139,7 +153,11 @@
 	{/each}
 	{#if options}{#key selectionVersion}<DocumentCostItems options={options.costItems} />{/key}{/if}
 	<div class="form-actions">
-		<button type="submit">Hochladen</button>
-		{#if uploaded}<span role="status">„{uploaded}“ wurde hochgeladen.</span>{/if}
+		<button type="submit" disabled={extracting}>Hochladen</button>
+		{#if extracting}
+			<span class="muted small" role="status">Text wird für die Suche vorbereitet…</span>
+		{:else if uploaded}
+			<span role="status">„{uploaded}“ wurde hochgeladen.</span>
+		{/if}
 	</div>
 </form>

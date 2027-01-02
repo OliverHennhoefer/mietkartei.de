@@ -125,7 +125,7 @@ export function knowledge(): KnowledgeChunk[] {
 	return all;
 }
 
-const STOPWORDS = new Set(
+export const STOPWORDS = new Set(
 	(
 		'aber alle als also auch auf aus bei bin bis bitte dann das dass dem den der des die dies diese ' +
 		'dieser doch dort durch ein eine einem einen einer eines etwa fur gibt hab habe haben hat hier ' +
@@ -138,6 +138,7 @@ const STOPWORDS = new Set(
 /** ASCII-folded form for German umlauts/ß before NFKD strips diacritics, so "Zaehler" matches "Zähler". */
 export function foldGerman(text: string): string {
 	return text
+		.normalize('NFC')
 		.toLowerCase()
 		.replaceAll('ä', 'ae')
 		.replaceAll('ö', 'oe')

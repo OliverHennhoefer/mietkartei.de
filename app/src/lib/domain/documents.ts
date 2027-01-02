@@ -6,6 +6,9 @@ const oneDecimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 export const MAX_DOCUMENT_CATEGORY = 60;
 export const MAX_DOCUMENT_TEXT_PAGES = 100;
 export const MAX_DOCUMENT_PAGE_CHARS = 20_000;
+/** Cap serialized client-extracted pages well below BODY_SIZE_LIMIT (12 MiB) alongside a 10 MiB PDF. */
+export const MAX_CLIENT_EXTRACTED_PAGES_BYTES = 512 * 1024;
+export const MAX_EXTRACTED_PAGES_JSON_BYTES = 1024 * 1024;
 
 export type ExtractedDocumentPage = { page: number; content: string };
 

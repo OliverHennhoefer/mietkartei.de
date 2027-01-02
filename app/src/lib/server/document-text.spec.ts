@@ -1,12 +1,14 @@
 import { count, eq } from 'drizzle-orm';
 import { deflateSync, strToU8, zlibSync } from 'fflate';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_DOCUMENT_PAGE_CHARS, MAX_DOCUMENT_TEXT_PAGES } from '../domain/documents';
 import { resetAccount, deleteAccount } from './accounts';
+import { foldGerman } from './assistant/knowledge';
 import type { Database } from './db';
-import { documentTexts } from './db/schema';
+import { documents, documentTexts } from './db/schema';
 import { deleteDocument, storeDocument } from './documents';
 import {
+	backfillDocumentTexts,
 	extractDocumentText,
 	getDocumentText,
 	indexDocumentBytes,
@@ -15,6 +17,7 @@ import {
 	searchDocumentContents
 } from './document-text';
 import { integrityChecks } from './integrity';
+import { restoreDocument } from './restore';
 import {
 	contextA,
 	contextB,
@@ -418,9 +421,9 @@ describe('document text storage, search, pagination and lifecycle', () => {
 		);
 		if (!contract.ok || !bill.ok || !foreign.ok) throw new Error('setup failed');
 
-		// Umlaut folding ("Zaehlerstaende Waerme" ranks exact multi-term page 1 above single-term compound matches)
+		// Umlaut folding ("Zaehlerstaende Waerme" ranks exact multi-term page 1 above single-term compound matches; page 2 has only "Zähler" and is excluded by the SQL LIKE prefilter)
 		const res = await searchDocumentContents(db, 'a', { query: 'Zaehlerstaende Waerme' });
-		expect(res.totalMatches).toBe(3);
+		expect(res.totalMatches).toBe(2);
 		expect(res.hits[0]).toMatchObject({
 			documentId: contract.id,
 			name: 'Mietvertrag Lindenhaus.pdf',
@@ -607,5 +610,281 @@ describe('document text storage, search, pagination and lifecycle', () => {
 		await deleteAccount(db, 'b', { storage });
 		expect(await countTexts('b')).toBe(0);
 		expect(await integrityProblems(db)).toEqual([]);
+	});
+
+	it('backfills unindexed documents newest-first, skips unsupported/missing/oversized files, and indexes restored documents', async () => {
+		const storage = memoryStorage();
+		const pdfBytes = buildPdf({
+			pages: ['BT (Backfill PDF Inhalt Heizung) Tj ET'],
+			compress: 'zlib'
+		});
+		const txtBytes = strToU8('Backfill Textdatei Nebenkosten');
+
+		// Insert directly into documents + storage without indexing (simulates pre-PR uploads)
+		storage.files.set('a/old.txt', txtBytes);
+		storage.files.set('a/new.pdf', pdfBytes);
+		storage.files.set('a/photo.jpg', new Uint8Array([0xff, 0xd8, 0xff]));
+		await db.insert(documents).values([
+			{
+				id: 'doc-old-txt',
+				accountId: 'a',
+				name: 'Alt.txt',
+				mimeType: 'text/plain',
+				size: txtBytes.byteLength,
+				storageKey: 'a/old.txt',
+				createdAt: new Date('2026-01-01T00:00:00Z')
+			},
+			{
+				id: 'doc-new-pdf',
+				accountId: 'a',
+				name: 'Neu.pdf',
+				mimeType: 'application/pdf',
+				size: pdfBytes.byteLength,
+				storageKey: 'a/new.pdf',
+				createdAt: new Date('2026-06-01T00:00:00Z')
+			},
+			{
+				id: 'doc-missing',
+				accountId: 'a',
+				name: 'Fehlend.txt',
+				mimeType: 'text/plain',
+				size: 10,
+				storageKey: 'a/missing.txt',
+				createdAt: new Date('2026-07-01T00:00:00Z')
+			},
+			{
+				id: 'doc-oversized',
+				accountId: 'a',
+				name: 'Riesig.pdf',
+				mimeType: 'application/pdf',
+				size: 11 * 1024 * 1024,
+				storageKey: 'a/oversized.pdf',
+				createdAt: new Date('2026-07-02T00:00:00Z')
+			},
+			{
+				id: 'doc-zero',
+				accountId: 'a',
+				name: 'Leer.txt',
+				mimeType: 'text/plain',
+				size: 0,
+				storageKey: 'a/zero.txt',
+				createdAt: new Date('2026-07-03T00:00:00Z')
+			},
+			{
+				id: 'doc-image',
+				accountId: 'a',
+				name: 'Foto.jpg',
+				mimeType: 'image/jpeg',
+				size: 3,
+				storageKey: 'a/photo.jpg',
+				createdAt: new Date('2026-08-01T00:00:00Z')
+			}
+		]);
+
+		// limit=4 picks zero, oversized, missing, and newest PDF (newest-first)
+		expect(await backfillDocumentTexts(db, storage, { limit: 4 })).toBe(1);
+		expect(await getDocumentText(db, 'a', 'doc-new-pdf')).toMatchObject({
+			totalPages: 1,
+			pages: [{ page: 1, content: 'Backfill PDF Inhalt Heizung' }]
+		});
+		expect(await getDocumentText(db, 'a', 'doc-old-txt')).toMatchObject({
+			totalPages: 0,
+			pages: []
+		});
+
+		// Remaining run indexes the older text file
+		expect(await backfillDocumentTexts(db, storage, { limit: 10 })).toBe(1);
+		expect(await getDocumentText(db, 'a', 'doc-old-txt')).toMatchObject({
+			totalPages: 1,
+			pages: [{ page: 1, content: 'Backfill Textdatei Nebenkosten' }]
+		});
+		// Caught up (only missing/oversized/zero remain)
+		expect(await backfillDocumentTexts(db, storage)).toBe(0);
+
+		// restoreDocument indexes bytes immediately after putting them into storage
+		const restoredBytes = strToU8('Wiederhergestellter Mietvertrag Kaution');
+		await db.insert(documents).values({
+			id: 'doc-restored',
+			accountId: 'a',
+			name: 'Restored.txt',
+			mimeType: 'text/plain',
+			size: restoredBytes.byteLength,
+			storageKey: 'a/restored.txt'
+		});
+		const restoreResult = await restoreDocument(db, 'a', 'doc-restored', restoredBytes, {
+			storage
+		});
+		expect(restoreResult).toEqual({ ok: true });
+		const found = await searchDocumentContents(db, 'a', { query: 'Wiederhergestellter Kaution' });
+		expect(found.hits.map((h) => h.documentId)).toEqual(['doc-restored']);
+	});
+
+	it('logs indexing failures without leaking document content and chunks batches by UTF-8 bytes', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		try {
+			const secret = 'STRENG_GEHEIMER_INHALT_999';
+			expect(await indexDocumentBytes(db, 'a', 'missing-id', strToU8(secret), 'text/plain')).toBe(
+				0
+			);
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(warn.mock.calls[0].join(' ')).not.toContain(secret);
+			expect(warn.mock.calls[0]).toContain('missing-id');
+		} finally {
+			warn.mockRestore();
+		}
+
+		// 5 pages of ~18 KB (~90 KB total) must flush across multiple batches under the 64 KB byte budget
+		const storage = memoryStorage();
+		const doc = await storeDocument(
+			db,
+			contextA,
+			{ name: 'Gross.txt', mimeType: 'text/plain', bytes: strToU8('Init') },
+			{ storage }
+		);
+		if (!doc.ok) throw new Error('upload failed');
+		const pages = Array.from({ length: 5 }, (_, i) => ({
+			page: i + 1,
+			content: `P${i + 1} ` + 'ä'.repeat(9_000)
+		}));
+		expect(await replaceDocumentPages(db, 'a', doc.id, pages)).toBe(5);
+		const read = await getDocumentText(db, 'a', doc.id, { fromPage: 1, maxPages: 10 });
+		expect(read?.totalPages).toBe(5);
+		expect(read?.pages.map((p) => p.page)).toEqual([1, 2, 3, 4, 5]);
+	});
+
+	it('handles NFC folding, stopwords, leading umlaut prefilter, long queries and single-pass scoring', async () => {
+		expect(foldGerman('Za\u0308hler'.normalize('NFD'))).toBe('zaehler');
+
+		const storage = memoryStorage();
+		const doc = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Sonderfaelle.txt',
+				mimeType: 'text/plain',
+				bytes: strToU8(
+					'Ärger mit Öl im Heizungsraum und Überprüfung der Wartungskosten sowie Wärmepumpe und Schornsteinfeger.'
+				)
+			},
+			{ storage }
+		);
+		if (!doc.ok) throw new Error('upload failed');
+
+		// Stopword-only query returns empty result cleanly
+		expect(await searchDocumentContents(db, 'a', { query: 'fur und die' })).toEqual({
+			query: 'fur und die',
+			totalMatches: 0,
+			hits: []
+		});
+
+		// Leading lowercase umlaut matches German capitalized noun despite SQLite ASCII-only LIKE
+		expect((await searchDocumentContents(db, 'a', { query: 'ärger' })).hits).toHaveLength(1);
+		expect((await searchDocumentContents(db, 'a', { query: 'öl' })).hits).toHaveLength(1);
+		expect((await searchDocumentContents(db, 'a', { query: 'überprüfung' })).hits).toHaveLength(1);
+
+		// Long multi-term query exercises 5-term prioritization and MAX_LIKE_PATTERNS cap
+		const many = await searchDocumentContents(db, 'a', {
+			query: 'Wartungskosten Wärmepumpe Schornsteinfeger Überprüfung Heizungsraum Extraone Extratwo'
+		});
+		expect(many.hits.map((h) => h.documentId)).toEqual([doc.id]);
+
+		// Single-pass scoring: 1 occurrence of an ASCII word must produce TF = 2.2/(1+1.2) = 1.0 (+2.0 coverage +1.0 single-term phrase = 4.0)
+		const scoreDoc = await storeDocument(
+			db,
+			contextA,
+			{ name: 'Score.txt', mimeType: 'text/plain', bytes: strToU8('Hausmeister') },
+			{ storage }
+		);
+		if (!scoreDoc.ok) throw new Error('upload failed');
+		const scored = await searchDocumentContents(db, 'a', { query: 'Hausmeister' });
+		expect(scored.hits[0].documentId).toBe(scoreDoc.id);
+		expect(scored.hits[0].score).toBeCloseTo(4.0, 5);
+	});
+
+	it('does not fall back to ObjStm on scanned PDFs with a real /Pages tree and rejects raw control chars', () => {
+		const scannedWithUnreferencedStream = [
+			'%PDF-1.4\n',
+			'1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+			'2 0 obj\n<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>\nendobj\n',
+			'3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n',
+			'4 0 obj\n<< /Length 20 >>\nstream\nBT /F1 12 Tf ET\nendstream\nendobj\n',
+			'5 0 obj\n<< /Length 29 >>\nstream\nBT (ShouldNotMatchFallback) Tj ET\nendstream\nendobj\n',
+			'trailer\n<< /Root 1 0 R >>\n%%EOF\n'
+		].join('');
+		expect(extractDocumentText(strToU8(scannedWithUnreferencedStream), 'application/pdf')).toEqual(
+			[]
+		);
+
+		// Raw control characters make up >15% of the extracted text before normalization turns them into spaces
+		const rawBinary = 'OK' + '\x01'.repeat(6);
+		const controlPdf = buildPdf({ pages: [`BT (${rawBinary}) Tj ET`] });
+		expect(extractDocumentText(controlPdf, 'application/pdf')).toEqual([]);
+
+		// Zip-bomb zlib stream exceeding cap short-circuits cleanly
+		const bomb = new Uint8Array(3 * 1024 * 1024);
+		bomb.fill(0x42);
+		const bombPdf = buildPdf({
+			pages: [],
+			extraStream: { filter: '/FlateDecode', data: zlibSync(bomb) }
+		});
+		expect(extractDocumentText(bombPdf, 'application/pdf')).toEqual([]);
+
+		// Nested parens in dict, ABT delimiter outside BT block, direct /Page objects without /Pages root, and unsupported /Contents filter
+		const directPagesPdf = [
+			'%PDF-1.4\n',
+			'1 0 obj\n<< /Type /Page /Title (Dict (nested) ok) /Contents [ 3 0 R 4 0 R ] >>\nendobj\n',
+			'2 0 obj\n<< /Type /Page /Contents 4 0 R >>\nendobj\n',
+			'3 0 obj\n<< /Length 26 >>\nstream\nABT BT (Direct Page) Tj ET\nendstream\nendobj\n',
+			'4 0 obj\n<< /Filter [/DCTDecode] /Length 4 >>\nstream\nabcd\nendstream\nendobj\n',
+			'trailer\n<< >>\n%%EOF\n'
+		].join('');
+		expect(extractDocumentText(strToU8(directPagesPdf), 'application/pdf')).toEqual([
+			{ page: 1, content: 'Direct Page' }
+		]);
+	});
+
+	it('covers backfill empty-text skip and prefilter edge cases', async () => {
+		const storage = memoryStorage();
+		const blankBytes = strToU8('   \n\t  ');
+		storage.files.set('a/blank.txt', blankBytes);
+		await db.insert(documents).values({
+			id: 'doc-blank-txt',
+			accountId: 'a',
+			name: 'Leertext.txt',
+			mimeType: 'text/plain',
+			size: blankBytes.byteLength,
+			storageKey: 'a/blank.txt',
+			createdAt: new Date('2026-09-01T00:00:00Z')
+		});
+		expect(await backfillDocumentTexts(db, storage, { limit: 1 })).toBe(0);
+
+		const edgeDoc = await storeDocument(
+			db,
+			contextA,
+			{
+				name: 'Edge.txt',
+				mimeType: 'text/plain',
+				bytes: strToU8('Kellner ø Gasverbrauch Äpfel')
+			},
+			{ storage }
+		);
+		if (!edgeDoc.ok) throw new Error('upload failed');
+
+		// Short suffix ('gas' keeps 'gas'), 1-char reverse umlaut ('ae' -> 'ä' skipped), and LIKE-only false positive ('keller' vs 'Kellner')
+		expect(await searchDocumentContents(db, 'a', { query: 'gas' })).toMatchObject({
+			totalMatches: 1
+		});
+		expect(await searchDocumentContents(db, 'a', { query: 'ae' })).toMatchObject({
+			totalMatches: 0
+		});
+		expect(await searchDocumentContents(db, 'a', { query: 'keller' })).toMatchObject({
+			totalMatches: 0
+		});
+		// Leading-umlaut + ss terms generate >24 variants and hit the MAX_LIKE_PATTERNS=24 cap cleanly
+		expect(
+			await searchDocumentContents(db, 'a', {
+				query: 'Äußerstrasse Übermassband Ärgerstrasse Ölstrasse Österreichss Übelstrasse'
+			})
+		).toMatchObject({ totalMatches: 0 });
 	});
 });

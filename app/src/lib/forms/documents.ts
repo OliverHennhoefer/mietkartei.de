@@ -4,6 +4,7 @@ import {
 	MAX_DOCUMENT_ITEMS,
 	MAX_DOCUMENT_PAGE_CHARS,
 	MAX_DOCUMENT_TEXT_PAGES,
+	MAX_EXTRACTED_PAGES_JSON_BYTES,
 	validDocumentCategory,
 	type ExtractedDocumentPage
 } from '../domain/documents';
@@ -151,8 +152,6 @@ export function parseDocumentLinks(form: FormData): Omit<DocumentLinks, 'taskId'
 export function parseDocumentId(form: FormData): string | undefined {
 	return formId(form, 'documentId') ?? undefined;
 }
-
-const MAX_EXTRACTED_PAGES_JSON_BYTES = 2 * 1024 * 1024;
 
 /**
  * Parses optional client-extracted PDF pages submitted as JSON from the upload form. Invalid or

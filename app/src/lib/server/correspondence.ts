@@ -15,6 +15,7 @@ import { auditEntry, type AuditContext } from './audit';
 import type { Database } from './db';
 import { insertInChunks, runBatch } from './db/batch';
 import { documents, letterTemplates } from './db/schema';
+import { indexDocumentBytes } from './document-text';
 import { fitsDocumentQuota, MAX_DOCUMENT_BYTES } from './documents';
 import { activePropertyLeases, isPartyOn } from './leases';
 import { renderLetter } from './pdf';
@@ -239,6 +240,9 @@ export async function fileLetters(
 	} catch (error) {
 		await storage.deleteMany(keys).catch(() => undefined);
 		throw error;
+	}
+	for (const { row, bytes } of files) {
+		await indexDocumentBytes(db, accountId, row.id, bytes, row.mimeType);
 	}
 	return { ok: true, id: letterBatchId };
 }
