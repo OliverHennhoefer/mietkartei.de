@@ -223,7 +223,7 @@
 							>
 								<input type="hidden" name="inquiryId" value={entry.id} />
 								<Field
-									label="Ihr Name"
+									label="Name für Ihre Rückmeldung"
 									error={followUpInquiryId === entry.id ? followUpErrors.reporter : undefined}
 								>
 									<input
@@ -237,7 +237,7 @@
 									/>
 								</Field>
 								<Field
-									label="Ihre Nachricht"
+									label="Ihre Rückmeldung"
 									error={followUpInquiryId === entry.id ? followUpErrors.message : undefined}
 								>
 									<textarea name="message" rows="3" required maxlength="2000"
